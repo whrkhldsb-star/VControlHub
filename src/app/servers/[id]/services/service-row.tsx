@@ -2,10 +2,12 @@
 
 import { ActionButton, ButtonLink } from "@/components/action-button";
 import { RowActions, type RowAction } from "@/components/row-actions-menu";
+import { IconBell } from "@/components/nav-icons";
 import { StatusBadge, type StatusTone } from "@/components/status-badge";
 import { formatDateTime } from "@/lib/datetime/format";
 import { useI18n } from "@/lib/i18n/use-locale";
 import type { ManagedService, ServiceAction, ServiceState } from "@/lib/server-services/types";
+import type { ServiceWatchDto } from "@/lib/server-services/watch-types";
 import { askAiHref, commandRequestHref } from "@/lib/ui/deep-links";
 import type { TrackedServiceCommand } from "./use-service-commands";
 
@@ -58,7 +60,7 @@ function CommandLine({ entry, canAskAi, askHref, onLog }: { entry: TrackedServic
 	);
 }
 
-export function ServiceRow({ service, serverId, serverName, entry, canFile, canAskAi, onAction, onLog }: {
+export function ServiceRow({ service, serverId, serverName, entry, canFile, canAskAi, onAction, onLog, watch, onWatch, watchBusy }: {
 	service: ManagedService;
 	serverId: string;
 	serverName: string;
@@ -68,6 +70,11 @@ export function ServiceRow({ service, serverId, serverName, entry, canFile, canA
 	onAction: (action: ServiceAction) => void;
 	/** Absent for an account that may not read what commands and services print. */
 	onLog?: () => void;
+	/** Its mark ("tell me when it stops"), when it has one. */
+	watch?: ServiceWatchDto;
+	/** Absent where this account may not mark, and for the platform's own services (the offline rule covers them). */
+	onWatch?: () => void;
+	watchBusy?: boolean;
 }) {
 	const { t, locale } = useI18n();
 	const busy = entry?.phase === "filing" || entry?.phase === "running";
@@ -94,9 +101,16 @@ export function ServiceRow({ service, serverId, serverName, entry, canFile, canA
 				<div className="flex flex-wrap items-center gap-2">
 					<span className="break-all font-mono text-sm text-[var(--text-primary)]">{service.name}</span>
 					<StatusBadge tone={TONES[service.state]}>{t(`serverServices.state.${service.state}`)}</StatusBadge>
+					{watch ? (
+						<span className="inline-flex items-center text-[var(--accent)]" title={t("serverServices.watch.marked")}>
+							<IconBell size={14} aria-hidden="true" />
+							<span className="sr-only">{t("serverServices.watch.marked")}</span>
+						</span>
+					) : null}
 				</div>
 				{service.description ? <p className="mt-0.5 break-words text-sm text-[var(--text-secondary)]">{service.description}</p> : null}
 				<p className="mt-0.5 text-xs text-[var(--text-muted)]">{facts.join(" · ")}</p>
+				{watch?.resting ? <p className="mt-0.5 text-xs text-[var(--text-secondary)]">{t("serverServices.watch.resting")}</p> : null}
 				{entry ? <CommandLine entry={entry} canAskAi={canAskAi} askHref={askHref} onLog={onLog} /> : null}
 			</div>
 			<RowActions
@@ -106,6 +120,7 @@ export function ServiceRow({ service, serverId, serverName, entry, canFile, canA
 				items={[
 					...rest.map(action),
 					onLog ? { label: t("serverServices.action.log"), onSelect: onLog } : null,
+					onWatch ? { label: t(watch ? "serverServices.watch.unmark" : "serverServices.watch.mark"), onSelect: onWatch, busy: watchBusy } : null,
 					service.state === "failed" && canAskAi ? { label: t("serverServices.action.askAi"), href: askHref } : null,
 				]}
 			/>

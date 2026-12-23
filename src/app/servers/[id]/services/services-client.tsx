@@ -16,15 +16,16 @@ import { UI_INPUT } from "@/lib/ui/classes";
 import { ServiceLogDialog } from "./service-log-dialog";
 import { ServiceRow } from "./service-row";
 import { useServiceCommands } from "./use-service-commands";
+import { useServiceWatches } from "./use-service-watches";
 
-type Filter = "attention" | "running" | "all";
+type Filter = "attention" | "running" | "watched" | "all";
 /** A Windows server has some 300 services: the list grows on demand instead of rendering them all at once. */
 const PAGE = 60;
 
 const RUNNING = new Set(["running", "restarting", "starting", "stopping", "paused"]);
 
-const matches = (filter: Filter) => (service: ManagedService) =>
-	filter === "all" ? true : filter === "attention" ? service.attention !== null : RUNNING.has(service.state);
+const matches = (filter: Filter, watched: ReadonlySet<string>) => (service: ManagedService) =>
+	filter === "all" ? true : filter === "watched" ? watched.has(service.name) : filter === "attention" ? service.attention !== null : RUNNING.has(service.state);
 
 export function ServerServicesClient({ server, canFile, canFollow, canAskAi }: {
 	server: { id: string; name: string; windows: boolean };
@@ -46,19 +47,29 @@ export function ServerServicesClient({ server, canFile, canFollow, canAskAi }: {
 	const [logOf, setLogOf] = useState<string | null>(null);
 
 	const services = useMemo(() => list.data?.services ?? [], [list.data]);
+	const watches = useServiceWatches({ serverId: server.id, refreshKey: list.data?.readAt ?? null });
+	const watched = useMemo(() => new Set(watches.byName.keys()), [watches.byName]);
 	const counts = useMemo(() => ({
-		attention: services.filter(matches("attention")).length,
-		running: services.filter(matches("running")).length,
+		attention: services.filter(matches("attention", watched)).length,
+		running: services.filter(matches("running", watched)).length,
+		watched: services.filter(matches("watched", watched)).length,
 		all: services.length,
-	}), [services]);
+	}), [services, watched]);
 	// Opened with nothing to look at first, the page shows what runs. Decided once: repairing the last one changes no list.
 	const [opened, setOpened] = useState<Filter | null>(null);
 	if (opened === null && list.data) setOpened(counts.attention > 0 ? "attention" : "running");
-	const filter: Filter = chosen ?? opened ?? "running";
+	const filter: Filter = chosen === "watched" && counts.watched === 0 ? "all" : chosen ?? opened ?? "running";
 	const needle = query.trim().toLowerCase();
-	// What was changed on this visit stays in sight with its outcome, whatever list it belongs to now.
-	const shown = useMemo(() => services.filter((service) => matches(filter)(service) || tracked[service.name] !== undefined).filter((service) =>
-		!needle || service.name.toLowerCase().includes(needle) || service.description.toLowerCase().includes(needle)), [services, filter, needle, tracked]);
+	// What was changed on this visit stays in sight with its outcome, whatever list it belongs to now. Within all of
+	// them, the marked ones come first.
+	const shown = useMemo(() => services.filter((service) => matches(filter, watched)(service) || tracked[service.name] !== undefined).filter((service) =>
+		!needle || service.name.toLowerCase().includes(needle) || service.description.toLowerCase().includes(needle))
+		.sort((a, b) => (filter === "all" ? Number(watched.has(b.name)) - Number(watched.has(a.name)) : 0)), [services, filter, needle, tracked, watched]);
+	const filters = (["attention", "running", "watched", "all"] as const).filter((id) => id !== "watched" || counts.watched > 0);
+	// After a mark, what it did to the rule; otherwise only a rule that does not tell about these marks is worth a line.
+	const rule = watches.note ? watches.note.rule : watches.byName.size > 0 ? watches.data?.rule ?? null : undefined;
+	const ruleLine = watches.note?.created ? `created.${watches.note.created}`
+		: rule === undefined || rule?.state === "on" ? null : rule === null ? "none" : rule.state;
 
 	const empty = needle ? t("serverServices.empty.search", { query: query.trim() })
 		: services.length === 0 ? t("serverServices.empty.none") : t(`serverServices.empty.${filter === "all" ? "none" : filter}`);
@@ -91,7 +102,7 @@ export function ServerServicesClient({ server, canFile, canFollow, canAskAi }: {
 							ariaLabel={t("serverServices.filter.label")}
 							value={filter}
 							onChange={(id) => { setChosen(id as Filter); setLimit(PAGE); }}
-							items={(["attention", "running", "all"] as const).map((id) => ({ id, label: t(`serverServices.filter.${id}`), badge: counts[id] }))}
+							items={filters.map((id) => ({ id, label: t(`serverServices.filter.${id}`), badge: counts[id] }))}
 						/>
 						<input
 							type="search"
@@ -106,6 +117,21 @@ export function ServerServicesClient({ server, canFile, canFollow, canAskAi }: {
 						{t("serverServices.readAt", { time: formatDateTime(list.data.readAt, locale), channel: t(`serverServices.channel.${list.data.transport}`) })}
 						{shown.length > 0 ? ` · ${t("serverServices.shown", { shown: Math.min(limit, shown.length), total: shown.length })}` : null}
 					</p>
+					{watches.byName.size > 0 ? (
+						<p className="mb-2 text-xs text-[var(--text-muted)]">
+							{watches.data?.checkedAt
+								? t("serverServices.watch.checkedAt", { time: formatDateTime(watches.data.checkedAt, locale) })
+								: t("serverServices.watch.notChecked")}
+							{watches.data?.checkError ? <span className="text-[var(--warning)]"> · {t("serverServices.watch.checkFailed", { reason: watches.data.checkError })}</span> : null}
+						</p>
+					) : null}
+					{ruleLine && rule !== undefined ? (
+						<p role="status" className="mb-2 flex flex-wrap items-center gap-2 text-xs text-[var(--text-secondary)]">
+							<span>{t(`serverServices.watch.rule.${ruleLine}`, { rule: rule?.name ?? "" })}</span>
+							<ButtonLink size="xs" variant="ghost" href="/alert-rules">{t("serverServices.watch.rule.open")}</ButtonLink>
+						</p>
+					) : null}
+					{watches.error ? <Notice tone="danger" compact className="mb-2">{watches.error}</Notice> : null}
 					{shown.length === 0 ? (
 						<p data-inset className="px-3 py-6 text-center text-sm text-[var(--text-muted)]">{empty}</p>
 					) : (
@@ -122,6 +148,9 @@ export function ServerServicesClient({ server, canFile, canFollow, canAskAi }: {
 									onAction={(action) => (service.platformNeeds && (action === "stop" || action === "disable")
 										? commands.ask(service.name, action) : void commands.run(service.name, action))}
 									onLog={canFollow ? () => setLogOf(service.name) : undefined}
+									watch={watches.byName.get(service.name)}
+									onWatch={watches.data?.canMark && !service.platformOwn ? () => void watches.toggle(service.name, watched.has(service.name)) : undefined}
+									watchBusy={watches.busy === service.name}
 								/>
 							))}
 						</ul>

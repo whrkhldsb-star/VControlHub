@@ -8,7 +8,7 @@ import { actionsFor, isPlatformOwnService } from "./availability";
 export const NO_SYSTEMD_MARK = "@@vch-no-systemd@@";
 const UNIT_FILES_MARK = "@@vch-unit-files@@";
 
-const PROPERTIES = "Id,Description,LoadState,ActiveState,SubState,UnitFileState,ActiveEnterTimestamp,NRestarts,Result,ExecMainStatus";
+export const SYSTEMD_PROPERTIES = "Id,Description,LoadState,ActiveState,SubState,UnitFileState,ActiveEnterTimestamp,NRestarts,Result,ExecMainStatus";
 
 /**
  * Every loaded service with what the page shows, then the unit files (a disabled service that never ran is not
@@ -17,7 +17,7 @@ const PROPERTIES = "Id,Description,LoadState,ActiveState,SubState,UnitFileState,
  */
 export const SYSTEMD_LIST_PROGRAM = [
 	`if [ ! -d /run/systemd/system ]; then echo '${NO_SYSTEMD_MARK}'; exit 0; fi`,
-	`LC_ALL=C TZ=UTC systemctl show --no-pager --property=${PROPERTIES} '*.service'`,
+	`LC_ALL=C TZ=UTC systemctl show --no-pager --property=${SYSTEMD_PROPERTIES} '*.service'`,
 	`echo '${UNIT_FILES_MARK}'`,
 	"LC_ALL=C systemctl list-unit-files --type=service --no-legend --no-pager",
 ].join("; ");
@@ -27,11 +27,11 @@ export function systemdLogProgram(quotedUnit: string, sudoPattern: string): stri
 	return `${sudoPattern ? `${sudoPattern} ` : ""}journalctl -u ${quotedUnit} -n 200 --no-pager -o short-iso 2>&1`;
 }
 
-type Unit = Record<string, string>;
+export type SystemdUnit = Record<string, string>;
 
-function parseBlocks(text: string): Unit[] {
-	const units: Unit[] = [];
-	let current: Unit = {};
+export function parseSystemdBlocks(text: string): SystemdUnit[] {
+	const units: SystemdUnit[] = [];
+	let current: SystemdUnit = {};
 	for (const line of text.split(/\r?\n/)) {
 		if (!line.trim()) {
 			if (current.Id) units.push(current);
@@ -54,7 +54,7 @@ function parseUnitFiles(text: string): Map<string, string> {
 	return files;
 }
 
-function stateOf(unit: Unit): { state: ServiceState; attention: ServiceAttention | null } {
+function stateOf(unit: SystemdUnit): { state: ServiceState; attention: ServiceAttention | null } {
 	const active = unit.ActiveState ?? "";
 	const sub = unit.SubState ?? "";
 	const restarts = Number.parseInt(unit.NRestarts ?? "0", 10) || 0;
@@ -81,7 +81,7 @@ function utcTimestamp(value: string | undefined): string | null {
 	return match ? `${match[1]}T${match[2]}Z` : null;
 }
 
-function serviceOf(unit: Unit, fileState: string): ManagedService {
+export function systemdServiceOf(unit: SystemdUnit, fileState: string): ManagedService {
 	const { state, attention } = stateOf(unit);
 	const startup = startupOf(fileState);
 	const platformOwn = isPlatformOwnService(unit.Id!);
@@ -114,17 +114,17 @@ export function parseSystemdServices(output: string): SystemdListing {
 	const shown = split >= 0 ? output.slice(0, split) : output;
 	const files = parseUnitFiles(split >= 0 ? output.slice(split + UNIT_FILES_MARK.length) : "");
 	const services = new Map<string, ManagedService>();
-	for (const unit of parseBlocks(shown)) {
+	for (const unit of parseSystemdBlocks(shown)) {
 		if (!unit.Id!.endsWith(".service")) continue;
 		// A unit something refers to that has no file: nothing to manage, unless it failed before its file went away.
 		if (unit.LoadState === "not-found" && unit.ActiveState !== "failed") continue;
-		services.set(unit.Id!, serviceOf(unit, unit.UnitFileState || files.get(unit.Id!) || ""));
+		services.set(unit.Id!, systemdServiceOf(unit, unit.UnitFileState || files.get(unit.Id!) || ""));
 	}
 	for (const [name, fileState] of files) {
 		// A template (`getty@.service`) runs only as an instance; its instances are listed when loaded. An alias
 		// (`sshd.service` on Ubuntu) is another name of a service that is listed under its own.
 		if (services.has(name) || name.endsWith("@.service") || fileState === "alias") continue;
-		services.set(name, serviceOf({ Id: name, LoadState: "not-loaded", ActiveState: "inactive", SubState: "dead" }, fileState));
+		services.set(name, systemdServiceOf({ Id: name, LoadState: "not-loaded", ActiveState: "inactive", SubState: "dead" }, fileState));
 	}
 	return { supported: true, services: [...services.values()] };
 }

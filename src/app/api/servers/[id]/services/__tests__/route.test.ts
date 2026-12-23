@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/auth/require-api-permission", () => ({ requireApiPermission: mocks.requireApiPermission }));
-vi.mock("@/lib/db", () => ({ prisma: { server: { findFirst: mocks.findFirst } } }));
+vi.mock("@/lib/db", () => ({ prisma: { server: { findFirst: mocks.findFirst }, serverServiceWatch: { findMany: vi.fn(async () => []), updateMany: vi.fn(async () => ({ count: 0 })) } } }));
 vi.mock("@/lib/command/direct-channel", () => ({ runDirectServerCommand: mocks.runDirectServerCommand }));
 vi.mock("@/lib/command/person-submission", () => ({ submitPersonCommand: mocks.submitPersonCommand }));
 vi.mock("@/lib/command/service", () => ({ previewCommandSubmission: mocks.previewCommandSubmission }));

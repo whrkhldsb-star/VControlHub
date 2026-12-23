@@ -93,6 +93,7 @@ const ENGLISH_FORMS: Array<[RegExp, Render]> = [
 	[/^Ensuring default alert rules$/, say("backend.stored.progress.defaultAlertRules")],
 	[/^Evaluating alert rules$/, say("backend.stored.progress.alertEvaluation")],
 	[/^Collecting fleet metrics$/, say("backend.stored.progress.fleetMetrics")],
+	[/^Checking watched services$/, say("backend.stored.progress.serviceWatch")],
 	[/^Delivering ITSM event$/, say("backend.stored.progress.itsmDelivery")],
 	[/^Sampling local and remote traffic counters$/, say("backend.stored.progress.trafficAll")],
 	[/^Sampling traffic counters$/, say("backend.stored.progress.traffic")],

@@ -195,6 +195,8 @@ describe("the services page", () => {
 	});
 
 	it("says why a server's services cannot be read, with a way to try again and to its details", async () => {
+		// The marks are read beside the list: only the list fails.
+		answer([]);
 		vi.mocked(api.get).mockRejectedValueOnce(new ApiError(502, { code: "SERVICE_UNAVAILABLE", message: "无法连接服务器：SSH handshake timed out" }));
 		page();
 		expect(await screen.findByText("无法连接服务器：SSH handshake timed out")).toBeInTheDocument();

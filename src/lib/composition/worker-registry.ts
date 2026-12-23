@@ -25,6 +25,7 @@ import { startVpsBackupScheduleWorker, stopVpsBackupScheduleForTests } from "@/l
 import { startTicketSlaWorker, stopTicketSlaWorkerForTests } from "@/lib/ticket/sla-worker";
 import { startTrafficSamplingWorker, stopTrafficSamplingWorkerForTests } from "@/lib/monitoring/traffic-sampling-worker";
 import { startItsmOutboundWorker, stopItsmOutboundWorkerForTests } from "@/lib/itsm/outbound-worker";
+import { startServiceWatchWorker, stopServiceWatchWorkerForTests } from "@/lib/server-services/watch-worker";
 
 export type WorkerStatus = WorkerDefinition & { started: boolean };
 type Lifecycle = { start: () => Promise<unknown>; stop: () => void };
@@ -67,6 +68,10 @@ const lifecycles: Record<WorkerId, Lifecycle> = {
   "traffic-sampling": {
     start: () => startTrafficSamplingWorker(),
     stop: () => stopTrafficSamplingWorkerForTests(),
+  },
+  "service-watch": {
+    start: () => startServiceWatchWorker(),
+    stop: () => stopServiceWatchWorkerForTests(),
   },
   "download-execution": {
     start: () => startDownloadJobWorker(),

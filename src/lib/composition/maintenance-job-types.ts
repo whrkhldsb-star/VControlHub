@@ -20,6 +20,7 @@ export const KNOWN_JOB_TYPES: ReadonlySet<string> = new Set([
   "health.sample",
   "alert.evaluate",
   "traffic.sample",
+  "services.watch",
   "cost.snapshot",
   "ticket.sla-escalate",
   "itsm.outbound",

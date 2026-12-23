@@ -48,6 +48,7 @@ const JOB_TITLES: Array<[RegExp, (t: Translator, match: RegExpMatchArray) => str
   [/^Alert rule evaluation$/, (t) => t("operationTasks.jobTitle.alertEvaluation")],
   [/^Background traffic sampling$/, (t) => t("operationTasks.jobTitle.trafficSampling")],
   [/^Sample fleet health$/, (t) => t("operationTasks.jobTitle.healthSampling")],
+  [/^Check watched services$/, (t) => t("operationTasks.jobTitle.serviceWatch")],
   [/^Backup schedule dispatch tick$/, (t) => t("operationTasks.jobTitle.backupScheduleTick")],
   [/^Scheduled task dispatch tick$/, (t) => t("operationTasks.jobTitle.scheduledTaskTick")],
   [/^Playbook Cron trigger dispatch tick$/, (t) => t("operationTasks.jobTitle.playbookTriggerTick")],

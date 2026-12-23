@@ -30,6 +30,7 @@ describe("TR-002 R2: job lease 公式统一", () => {
 			"playbook-trigger",
 			"quick-service",
 			"scheduled-task",
+			"service-watch",
 			"sftp-stale-inventory",
 			"sftp-sync",
 			"ticket-sla",

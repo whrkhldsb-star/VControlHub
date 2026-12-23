@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import { ActionButton } from "@/components/action-button";
+import { ActionButton, ButtonLink } from "@/components/action-button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { RefreshCw } from "@/components/icons";
 import { EmptyState, ListPanel, ListRow, ToggleChip } from "@/components/page-shell";
@@ -12,6 +12,7 @@ import { MenuItem } from "@/components/ui/menu";
 import { Badge, Notice } from "@/components/ui-primitives";
 import { formatDateTime } from "@/lib/datetime/format";
 import { useI18n } from "@/lib/i18n/use-locale";
+import { serverServicesHref } from "@/lib/ui/deep-links";
 
 import type { AlertIncident } from "./alert-rule-types";
 import { incidentDetail, incidentTitle } from "./incident-labels";
@@ -242,6 +243,10 @@ function IncidentRow({ incident, focused, busyAction, ackIncident, resolveIncide
 					) : null}
 				</div>
 				<p className="mt-1 break-words text-xs text-[var(--text-secondary)]">{incidentDetail(incident, t)}</p>
+				{/* A stopped service is mended on its server's services page, not read off its status page. */}
+				{incident.metric === "service_down" && incident.serverId ? (
+					<ButtonLink size="xs" variant="ghost" className="mt-1" href={serverServicesHref(incident.serverId)}>{t("alertRulesPage.incidents.openServices")}</ButtonLink>
+				) : null}
 				{(incident.openingsInDay ?? 0) > 1 || incident.pushesHeld ? (
 					<p className="mt-1 text-xs text-[var(--text-secondary)]">
 						{[

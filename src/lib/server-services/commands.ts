@@ -27,7 +27,7 @@ function sudoFor(server: ServiceHost): string {
 }
 
 /** A unit of another type would let `start` reach targets such as `reboot.target`: only services are named. */
-function checkedName(system: ServiceSystem, name: string): string {
+export function checkedServiceName(system: ServiceSystem, name: string): string {
 	const valid = system === "windows" ? isWindowsServiceName(name) : isServiceUnitName(name) && name.endsWith(".service");
 	if (!valid) throw new ValidationError(apiCopy("apiCopy.services.name.refused", { v0: name.slice(0, 80) }));
 	return name;
@@ -45,7 +45,7 @@ const TITLES: Record<ServiceAction, string> = {
 export function buildServiceCommand(server: ServiceHost, action: ServiceAction, name: string): { command: string; title: string } {
 	const system = serviceSystemOf(server);
 	if (!system) throw new ValidationError(apiCopy("apiCopy.services.system.unsupported"));
-	const service = checkedName(system, name);
+	const service = checkedServiceName(system, name);
 	if (isPlatformOwnService(service)) throw new ValidationError(apiCopy("apiCopy.services.platform.own"));
 	const command = system === "windows"
 		? windowsPowerShellCommand(windowsServiceLine(action, service))
@@ -55,9 +55,9 @@ export function buildServiceCommand(server: ServiceHost, action: ServiceAction, 
 
 /** The read program of a service's log on Linux; on Windows the caller runs `windowsLogScript`. */
 export function systemdLogCommand(server: ServiceHost, name: string): string {
-	return systemdLogProgram(shellQuote(checkedName("systemd", name)), sudoFor(server));
+	return systemdLogProgram(shellQuote(checkedServiceName("systemd", name)), sudoFor(server));
 }
 
 export function checkedWindowsServiceName(name: string): string {
-	return checkedName("windows", name);
+	return checkedServiceName("windows", name);
 }

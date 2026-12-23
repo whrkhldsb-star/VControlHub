@@ -16,7 +16,7 @@ import type { OperationTaskSessionScope } from "./service";
 export { evaluateDownloadTargetsReadable } from "./detail-visibility";
 
 // Both the list and its unfiltered counts must use the same status buckets and folding rules.
-export const FOLDABLE_COMPLETED_JOB_TYPES = new Set(["alert.evaluate"]);
+export const FOLDABLE_COMPLETED_JOB_TYPES = new Set(["alert.evaluate", "services.watch"]);
 
 /**
  * A deployment is one task, not two. Its command request is how it runs, and listing both showed every deployment

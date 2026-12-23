@@ -475,6 +475,8 @@ export const zh: Record<string, string> = {
 	"settingsClient.field.storage.contentSearchMaxFileBytes.helper": "大于此值的文件不参与全文内容搜索（64 KiB–64 MiB）。",
 	"settingsClient.field.monitoring.healthSampleIntervalMinutes.label": "指标采样间隔（分钟）",
 	"settingsClient.field.monitoring.healthSampleIntervalMinutes.helper": "每隔多久采集一次各服务器指标并评估告警（1–60）；修改后需重启 worker。",
+	"settingsClient.field.monitoring.serviceWatchIntervalMinutes.label": "关注的服务检查间隔（分钟）",
+	"settingsClient.field.monitoring.serviceWatchIntervalMinutes.helper": "每隔多久检查一次服务页上关注的服务（1–60）；两次检查都未运行才告警；修改后需重启 worker。",
 	"settingsClient.field.monitoring.capacityWindowHours.label": "容量预测历史窗口（小时）",
 	"settingsClient.field.monitoring.capacityWindowHours.helper": "预测磁盘等容量趋势时回看的历史长度（24–720）。",
 	"settingsClient.field.monitoring.capacityHorizonDays.label": "容量预测跨度（天）",

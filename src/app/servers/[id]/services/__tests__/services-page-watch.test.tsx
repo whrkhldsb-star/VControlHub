@@ -1,0 +1,108 @@
+/**
+ * "Tell me when it stops" on the services page: marking and unmarking from a row's menu, the bell, the Watched filter,
+ * the line about the rule a mark created, the paused line after a stop, and when the marks were last checked.
+ */
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { api } from "@/lib/http/api-client";
+import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
+import type { ManagedService } from "@/lib/server-services/types";
+import type { ServiceWatchDto, ServiceWatchListDto } from "@/lib/server-services/watch-types";
+import { ServerServicesClient } from "../services-client";
+
+vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn(), post: vi.fn(), delete: vi.fn() } }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }), usePathname: () => "/servers/srv-1/services", useSearchParams: () => new URLSearchParams() }));
+
+const service = (name: string, overrides: Partial<ManagedService> = {}): ManagedService => ({
+	name, description: "", state: "running", startup: "boot", delayed: false, since: "2026-12-22T08:00:00Z",
+	attention: null, exitCode: null, result: null, platformOwn: false, actions: ["restart", "stop", "disable"], ...overrides,
+});
+const SERVICES = [service("maibot.service"), service("nginx.service"), service("napcat.service", { state: "stopped", since: null, actions: ["start", "enable"] }), service("vch-agent.service", { platformOwn: true, actions: [] })];
+const mark = (name: string, overrides: Partial<ServiceWatchDto> = {}): ServiceWatchDto => ({
+	name, state: "running", exitCode: null, down: false, resting: false, seenAt: "2026-12-23T03:00:00Z", downSince: null, ...overrides,
+});
+
+let marks: ServiceWatchDto[] = [];
+let checkError: string | null = null;
+function answer() {
+	vi.mocked(api.get).mockImplementation(async (url: string) => (url.endsWith("/services/watches")
+		? { watches: marks, checkedAt: marks.length ? "2026-12-23T03:00:00Z" : null, checkError, canMark: true, rule: { id: "rule-1", name: "关注的服务停止运行", state: "on" } } satisfies ServiceWatchListDto
+		: { system: "systemd", services: SERVICES, transport: "agent", readAt: "2026-12-23T03:00:00Z" }) as never);
+}
+const page = (locale: "zh" | "en" = "zh") => renderWithI18n(
+	<ServerServicesClient server={{ id: "srv-1", name: "web-1", windows: false }} canFile canFollow canAskAi />, { locale });
+const row = (name: string) => screen.getByText(name).closest("[data-service]") as HTMLElement;
+const openMenu = (name: string) => fireEvent.click(within(row(name)).getByRole("button", { name: /更多|More/ }));
+
+beforeEach(() => {
+	vi.resetAllMocks();
+	sessionStorage.clear();
+	marks = [];
+	checkError = null;
+	answer();
+});
+
+describe("watching a service from the services page", () => {
+	it("marks a service from its menu and says that the rule was created", async () => {
+		vi.mocked(api.post).mockImplementation(async () => {
+			marks = [mark("maibot.service", { state: null, seenAt: null })];
+			return { watch: marks[0], rule: { id: "rule-1", name: "关注的服务停止运行", state: "on" }, ruleCreated: "on" } as never;
+		});
+		page();
+		fireEvent.click(await screen.findByRole("tab", { name: /全部/ }));
+		expect(screen.queryByRole("tab", { name: /已关注/ })).toBeNull();
+		openMenu("maibot.service");
+		fireEvent.click(await screen.findByRole("menuitem", { name: "停止时提醒我" }));
+		expect(await screen.findByText("已创建告警规则“关注的服务停止运行”：关注的服务停止时会通知你。")).toBeInTheDocument();
+		expect(api.post).toHaveBeenCalledWith("/api/servers/srv-1/services/watches", { name: "maibot.service" });
+		expect(await within(row("maibot.service")).findByText("已关注：它停止时会提醒")).toBeInTheDocument();
+		expect(screen.getByRole("tab", { name: /已关注/ })).toBeInTheDocument();
+	});
+
+	it("offers no mark for the platform's own Agent", async () => {
+		page();
+		fireEvent.click(await screen.findByRole("tab", { name: /全部/ }));
+		openMenu("vch-agent.service");
+		expect(await screen.findByRole("menuitem", { name: "查看日志" })).toBeInTheDocument();
+		expect(screen.queryByRole("menuitem", { name: "停止时提醒我" })).toBeNull();
+	});
+
+	it("lists the marked ones under Watched and first among all, and unmarks one", async () => {
+		marks = [mark("napcat.service", { state: "stopped", resting: true })];
+		vi.mocked(api.delete).mockImplementation(async () => { marks = []; return { ok: true } as never; });
+		page();
+		fireEvent.click(await screen.findByRole("tab", { name: /已关注/ }));
+		expect(screen.getByText("napcat.service")).toBeInTheDocument();
+		expect(screen.queryByText("maibot.service")).toBeNull();
+		expect(row("napcat.service")).toHaveTextContent("提醒已暂停，直到它再次运行");
+		fireEvent.click(screen.getByRole("tab", { name: /全部/ }));
+		const names = [...document.querySelectorAll("[data-service]")].map((element) => element.getAttribute("data-service"));
+		expect(names[0]).toBe("napcat.service");
+		openMenu("napcat.service");
+		fireEvent.click(await screen.findByRole("menuitem", { name: "不再提醒" }));
+		await waitFor(() => expect(api.delete).toHaveBeenCalledWith("/api/servers/srv-1/services/watches?name=napcat.service"));
+		await waitFor(() => expect(screen.queryByRole("tab", { name: /已关注/ })).toBeNull());
+	});
+
+	it("says when the marks were last checked and why the server could not be read", async () => {
+		marks = [mark("maibot.service")];
+		checkError = "The Agent did not answer";
+		page();
+		expect(await screen.findByText(/关注的服务上次检查于/)).toBeInTheDocument();
+		expect(screen.getByText(/上次检查没能读取这台服务器：The Agent did not answer/)).toBeInTheDocument();
+	});
+
+	it("says in English that an administrator has to switch on a rule created switched off", async () => {
+		vi.mocked(api.post).mockImplementation(async () => {
+			marks = [mark("maibot.service", { state: null, seenAt: null })];
+			return { watch: marks[0], rule: { id: "rule-1", name: "A watched service stopped", state: "off" }, ruleCreated: "off" } as never;
+		});
+		page("en");
+		fireEvent.click(await screen.findByRole("tab", { name: /All/ }));
+		openMenu("maibot.service");
+		fireEvent.click(await screen.findByRole("menuitem", { name: "Tell me when it stops" }));
+		expect(await screen.findByText("Alert rule “A watched service stopped” created but switched off: an administrator has to switch it on.")).toBeInTheDocument();
+		expect(screen.getByRole("link", { name: "Alert rules" })).toHaveAttribute("href", "/alert-rules");
+	});
+});

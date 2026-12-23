@@ -43,6 +43,8 @@ export const LEASE_PRESETS_MS: Record<string, number> = {
 	"backup-schedule": 5 * 60 * 1000,
 	"health-sampling": 5 * 60 * 1000,
 	"traffic-sampling": 15 * 60 * 1000,
+	// One short read per marked server, four at a time: a minute or two at most.
+	"service-watch": 5 * 60 * 1000,
 	"job-maintenance": 5 * 60 * 1000,
 	"media-scan": 5 * 60 * 1000,
 	"sftp-sync": 5 * 60 * 1000,

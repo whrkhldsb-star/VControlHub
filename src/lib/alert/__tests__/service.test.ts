@@ -305,9 +305,9 @@ describe("alert service", () => {
 		// Asked for by hand, or once the customer has somebody of its own to tell, they are installed.
 		expect(prismaMock.setting.upsert).not.toHaveBeenCalled();
 		prismaMock.alertRule.create.mockResolvedValue({ id: "d" });
-		await expect(ensureDefaultAlertRules(session)).resolves.toMatchObject({ created: 4 });
+		await expect(ensureDefaultAlertRules(session)).resolves.toMatchObject({ created: 5 });
 		prismaMock.user.count.mockResolvedValueOnce(0);
-		await expect(ensureDefaultAlertRules(session, undefined, "manual")).resolves.toMatchObject({ created: 4 });
+		await expect(ensureDefaultAlertRules(session, undefined, "manual")).resolves.toMatchObject({ created: 5 });
 		prismaMock.alertRule.create.mockReset();
 	});
 
@@ -317,15 +317,16 @@ describe("alert service", () => {
 			.mockResolvedValueOnce({ id: "d1" })
 			.mockResolvedValueOnce({ id: "d2" })
 			.mockResolvedValueOnce({ id: "d3" })
-			.mockResolvedValueOnce({ id: "d4" });
+			.mockResolvedValueOnce({ id: "d4" })
+			.mockResolvedValueOnce({ id: "d5" });
 
 		const created = await ensureDefaultAlertRules({
 			userId: "u1",
 			roles: ["admin"],
 			currentTeamId: "team-a",
 		});
-		expect(created).toEqual(expect.objectContaining({ created: 4, skipped: false }));
-		expect(prismaMock.alertRule.create).toHaveBeenCalledTimes(4);
+		expect(created).toEqual(expect.objectContaining({ created: 5, skipped: false }));
+		expect(prismaMock.alertRule.create).toHaveBeenCalledTimes(5);
 		expect(prismaMock.alertRule.create).toHaveBeenCalledWith(
 			expect.objectContaining({
 				data: expect.objectContaining({
@@ -337,7 +338,7 @@ describe("alert service", () => {
 		);
 		// Named in the language of the request that seeds them (they were fixed English).
 		expect(prismaMock.alertRule.create.mock.calls.map(([args]) => args.data.name)).toEqual([
-			"服务器离线", "CPU 使用率过高（≥ 90%）", "内存使用率过高（≥ 90%）", "磁盘使用率过高（≥ 90%）",
+			"服务器离线", "关注的服务停止运行", "CPU 使用率过高（≥ 90%）", "内存使用率过高（≥ 90%）", "磁盘使用率过高（≥ 90%）",
 		]);
 
 		existingRules(0, 2);
@@ -347,7 +348,7 @@ describe("alert service", () => {
 			currentTeamId: "team-a",
 		});
 		expect(skipped).toEqual({ created: 0, skipped: true });
-		expect(prismaMock.alertRule.create).toHaveBeenCalledTimes(4);
+		expect(prismaMock.alertRule.create).toHaveBeenCalledTimes(5);
 		// Both outcomes record that the starter pack was offered to this customer.
 		expect(prismaMock.setting.upsert).toHaveBeenCalledWith(expect.objectContaining({ create: { key: "alerts.defaultRulesSeeded:team-a", value: "true" } }));
 	});

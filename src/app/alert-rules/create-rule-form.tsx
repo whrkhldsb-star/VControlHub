@@ -197,7 +197,12 @@ export function CreateRuleForm({
 							const next = e.target.value;
 							setMetric(next);
 							const nextMax = percentMetrics.has(next) ? 100 : 100_000;
-							if (isOfflineMetric || isCapacityMetric(next) !== isCapacityMetric(metric)) {
+							if (next === "service_down") {
+								// How many watched services are down: one is enough, and two checks in a row are the duration.
+								setOperator("gte");
+								setThreshold(1);
+								setDurationSeconds(0);
+							} else if (isOfflineMetric || isCapacityMetric(next) !== isCapacityMetric(metric)) {
 								// Days remaining and a usage level alarm in opposite directions: start each from its own default.
 								const defaults = isCapacityMetric(next) ? CAPACITY_RULE_DEFAULTS : USAGE_RULE_DEFAULTS;
 								setOperator(defaults.operator);
@@ -216,6 +221,7 @@ export function CreateRuleForm({
 						<option value="network_out">{t("alertRulesPage.createForm.metric.network_out")}</option>
 						<option value="load_avg">{t("alertRulesPage.createForm.metric.load_avg")}</option>
 						<option value="swap_usage">{t("alertRulesPage.createForm.metric.swap_usage")}</option>
+						<option value="service_down">{t("alertRulesPage.createForm.metric.service_down")}</option>
 						<option value="capacity_cpu_days">{t("alertRulesPage.createForm.metric.capacity_cpu_days")}</option>
 						<option value="capacity_mem_days">{t("alertRulesPage.createForm.metric.capacity_mem_days")}</option>
 						<option value="capacity_disk_days">{t("alertRulesPage.createForm.metric.capacity_disk_days")}</option>

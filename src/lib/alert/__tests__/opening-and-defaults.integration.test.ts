@@ -94,13 +94,13 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("alert trans
     expect(await prisma.alertRule.count({ where: { teamId: defaultsTeam } })).toBe(0);
     expect(await prisma.setting.findUnique({ where: { key: marker } })).toBeNull();
     await prisma.alertRule.delete({ where: { id: collision } });
-    expect((await Promise.all([seed(), seed(), seed()])).map((x) => x.created).sort()).toEqual([0, 0, 4]);
-    expect(await prisma.alertRule.count({ where: { teamId: defaultsTeam } })).toBe(4);
+    expect((await Promise.all([seed(), seed(), seed()])).map((x) => x.created).sort()).toEqual([0, 0, 5]);
+    expect(await prisma.alertRule.count({ where: { teamId: defaultsTeam } })).toBe(5);
     expect(await prisma.setting.findUnique({ where: { key: marker } })).toMatchObject({ value: "true" });
     await prisma.alertRule.deleteMany({ where: { teamId: defaultsTeam } });
     expect((await seed()).created).toBe(0);
     const install = () => ensureDefaultAlertRules({ ...customer, currentTeamId: defaultsTeam }, undefined, "manual");
-    expect((await Promise.all([install(), install()])).map(x => x.created).sort()).toEqual([0, 4]);
+    expect((await Promise.all([install(), install()])).map(x => x.created).sort()).toEqual([0, 5]);
   });
 
   it("requires approval of the effective platform channels and invalidates a changed or imported configuration", async () => {

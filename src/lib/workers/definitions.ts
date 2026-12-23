@@ -9,6 +9,7 @@ const definitions = [
   { id: "cost-snapshot", label: "Cost daily aggregation snapshot", jobType: "cost.snapshot" },
   { id: "health-sampling", label: "Fleet health background sampling", jobType: "health.sample" },
   { id: "traffic-sampling", label: "Background traffic sampling", jobType: "traffic.sample" },
+  { id: "service-watch", label: "Watched services check", jobType: "services.watch" },
   { id: "download-execution", label: "Download execution", jobType: "download.execute" },
   { id: "job-maintenance", label: "Orphan job maintenance", jobType: "job.maintenance" },
   { id: "media-scan", label: "Media library scan", jobType: "media.scan" },

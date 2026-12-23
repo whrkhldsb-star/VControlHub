@@ -22,6 +22,8 @@ export function incidentDetail(
 	t: Translate,
 ): string {
 	if (incident.metric === "server_offline") return t("alertRulesPage.incidents.detailOffline", { rule: incident.ruleName ?? "" });
+	// Which services and what is wrong with each: the sentence the rule stored, not a count beside its threshold.
+	if (incident.metric === "service_down") return incident.message;
 	const metricKey = `alertRulesPage.createForm.metric.${incident.metric}`;
 	if (t(metricKey) === metricKey) {
 		const { message: notification, ruleName } = incident;

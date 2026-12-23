@@ -44,6 +44,8 @@ const metrics = [
   "network_out",
   "load_avg",
   "swap_usage",
+  // How many watched services of a server are not running (the services page marks them).
+  "service_down",
   // Capacity-forecast metrics (days until projected 85%) — UI + capacity-alert-link
   "capacity_cpu_days",
   "capacity_mem_days",

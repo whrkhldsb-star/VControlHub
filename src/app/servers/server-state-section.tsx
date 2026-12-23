@@ -9,6 +9,7 @@ import { dockerHref, folderHref, nodeStatusHref } from "@/lib/ui/deep-links";
 
 import { commandStatusLine, serverConnectionLabel, serverEnabledLabel } from "./server-labels";
 import { InfoRow } from "./server-overview-detail-sections";
+import { WatchedServicesRow } from "./watched-services-row";
 import type { ServerOverviewDetailsProps, ServerOverviewDetailsServer } from "./server-overview-details";
 
 /** Where a server's details stand after its actions: how it is reached, whether it answers, and where the rest of it is. */
@@ -35,6 +36,7 @@ export function ServerStateSection({ server, diagnosticRun, onRunRealtimeDiagnos
 				<InfoRow label={t("serverOverviewDetails.nodeStatus")} value={serverEnabledLabel(server.enabled, t)} />
 			</div>
 			<p className="mt-2 text-xs leading-5 text-[var(--text-muted)]">{t("serverOverviewDetails.enabledMeaning")}</p>
+			<WatchedServicesRow serverId={server.id} />
 			<div className="mt-3 flex flex-wrap items-center gap-2">
 				<ActionButton size="sm" variant="secondary" onClick={onRunRealtimeDiagnostics} loading={diagnosticRun.status === "loading"} disabled={diagnosticRun.status === "loading" || !server.enabled}>
 					{diagnosticRun.status === "loading" ? t("serverOverviewDetails.diagnosing") : t("serverOverviewDetails.runRealtimeDiagnostics")}

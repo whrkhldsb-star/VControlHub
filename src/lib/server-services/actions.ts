@@ -16,6 +16,7 @@ import { ConflictError, NotFoundError } from "@/lib/errors";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { buildServiceCommand } from "./commands";
 import type { ServiceAction, ServiceActionFiled } from "./types";
+import { restServiceWatch } from "./watch-store";
 
 export async function fileServiceAction(
 	session: SessionPayload,
@@ -36,5 +37,7 @@ export async function fileServiceAction(
 		}
 	}
 	const filed = await submitPersonCommand(session, { title, command, serverIds: [server.id], ...review });
+	// Whoever stops a marked service here means it: no alert until it runs again (a stop typed elsewhere is not known).
+	if (input.action === "stop") await restServiceWatch(server.id, input.name, filed.id);
 	return { commandId: filed.id, status: filed.status, requiresApproval: Boolean(filed.requiresApproval), riskLevel: String(filed.riskLevel ?? "") };
 }

@@ -30,6 +30,7 @@ import {
   evaluateCapacityLinkedAlerts,
   isCapacityAlertMetric,
 } from "./capacity-alert-link";
+import { evaluateServiceWatchAlerts, isServiceWatchMetric } from "./service-watch-alerts";
 
 export { parseAlertMatchState, matchStartedAtForServer, type AlertMatchState } from "./alert-match-state";
 
@@ -102,9 +103,20 @@ export async function evaluateAlerts(options?: { ruleWhere?: Record<string, unkn
 
   // Optional capacity-forecast rules (threshold = days until projected 85%).
   const capacityRules = rules.filter((r) => isCapacityAlertMetric(r.metric));
-  const liveRules = rules.filter((r) => !isCapacityAlertMetric(r.metric));
+  // Watched services are read from the marks the services check stored, not from a fresh sample.
+  const serviceRules = rules.filter((r) => isServiceWatchMetric(r.metric));
+  const liveRules = rules.filter((r) => !isCapacityAlertMetric(r.metric) && !isServiceWatchMetric(r.metric));
   if (capacityRules.length > 0) {
     await evaluateCapacityLinkedAlerts(capacityRules, { session: options?.session, claim: options?.claim });
+  }
+  if (serviceRules.length > 0) {
+    try {
+      await evaluateServiceWatchAlerts(serviceRules, { session: options?.session, claim: options?.claim });
+    } catch (error) {
+      if (options?.claim?.signal.aborted || error instanceof LeaseLostError || isAbortError(error)) throw error;
+      // The other rules still run: a broken read of the marks must not silence the offline alert.
+      alertEvalLogger.error("watched service rule evaluation failed; continuing with the other rules", error);
+    }
   }
 
   if (!liveRules.length) {

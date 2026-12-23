@@ -18,6 +18,7 @@ import { checkedWindowsServiceName, serviceSystemOf, systemdLogCommand } from ".
 import { parseSystemdServices, SYSTEMD_LIST_PROGRAM } from "./systemd";
 import type { ServiceListDto, ServiceLogDto, ServiceSystem } from "./types";
 import { parseWindowsServices, WINDOWS_LIST_SCRIPT, windowsLogScript } from "./windows";
+import { recordListedServices } from "./watch-store";
 
 export const SERVICE_READ_TIMEOUT_MS = 20_000;
 const LIST_OUTPUT_LIMIT = 2 * 1024 * 1024;
@@ -30,12 +31,8 @@ function refuse(reason: ServiceReadRefusal, message: string, status = 409): neve
 	throw new BusinessError(message, { reason }, status);
 }
 
-async function loadReadableServer(session: SessionPayload, serverId: string): Promise<{ server: DirectChannelServer; system: ServiceSystem }> {
-	const server = await prisma.server.findFirst({
-		where: { AND: [{ id: serverId }, serverTeamWhere(session, "connect")] },
-		include: { sshKey: true },
-	});
-	if (!server) throw new NotFoundError(apiCopy("apiCopy.server.not.found.d7783f94"));
+/** The service manager a server is read through, or the refusal that says why it cannot be read. */
+export function readableSystem(server: DirectChannelServer): ServiceSystem {
 	if (!server.enabled) refuse("disabled", apiCopy("apiCopy.services.server.disabled"));
 	const windows = server.operatingSystem === "WINDOWS";
 	if (windows && server.managementMode !== "AGENT") refuse("agent_required", apiCopy("apiCopy.services.windows.agent.required"));
@@ -43,7 +40,16 @@ async function loadReadableServer(session: SessionPayload, serverId: string): Pr
 	if (!windows && server.managementMode !== "AGENT" && !login) refuse("no_login", apiCopy("apiCopy.services.no.login"));
 	const system = serviceSystemOf(server);
 	if (!system) refuse("unsupported", apiCopy("apiCopy.services.system.unsupported"));
-	return { server, system };
+	return system;
+}
+
+async function loadReadableServer(session: SessionPayload, serverId: string): Promise<{ server: DirectChannelServer; system: ServiceSystem }> {
+	const server = await prisma.server.findFirst({
+		where: { AND: [{ id: serverId }, serverTeamWhere(session, "connect")] },
+		include: { sshKey: true },
+	});
+	if (!server) throw new NotFoundError(apiCopy("apiCopy.server.not.found.d7783f94"));
+	return { server, system: readableSystem(server) };
 }
 
 /** The server the services page is about, when this account may read its services; null answers like an unknown one. */
@@ -56,12 +62,13 @@ export async function findServicesServer(session: SessionPayload, serverId: stri
 
 const firstLine = (text: string) => text.split(/\r?\n/).map((line) => line.trim()).find(Boolean)?.slice(0, 300) ?? "";
 
-async function readFrom(session: SessionPayload, server: DirectChannelServer, command: string) {
+/** `access`: the scope the server was loaded under, checked again before an SSH fallback. */
+export async function readFrom(access: Record<string, unknown>, server: DirectChannelServer, command: string) {
 	const signal = AbortSignal.timeout(SERVICE_READ_TIMEOUT_MS + 2_000);
 	let outcome: Awaited<ReturnType<typeof runDirectServerCommand>>;
 	try {
 		outcome = await runDirectServerCommand({
-			server, command, teamId: server.teamId, access: serverTeamWhere(session, "connect"),
+			server, command, teamId: server.teamId, access,
 			timeoutMs: SERVICE_READ_TIMEOUT_MS, signal,
 		});
 	} catch (error) {
@@ -78,7 +85,7 @@ async function readFrom(session: SessionPayload, server: DirectChannelServer, co
 export async function listServerServices(session: SessionPayload, serverId: string): Promise<ServiceListDto> {
 	const { server, system } = await loadReadableServer(session, serverId);
 	const program = system === "windows" ? encodePowerShellProgram(WINDOWS_LIST_SCRIPT) : SYSTEMD_LIST_PROGRAM;
-	const read = await readFrom(session, server, program);
+	const read = await readFrom(serverTeamWhere(session, "connect"), server, program);
 	const stdout = read.stdout.slice(0, LIST_OUTPUT_LIMIT);
 	const reason = () => firstLine(maskCommandOutput(read.stderr, 2_000) ?? "") || `exit ${read.exitCode}`;
 	let services;
@@ -90,6 +97,8 @@ export async function listServerServices(session: SessionPayload, serverId: stri
 		services = listing.services.length > 0 || read.exitCode === 0 ? markPlatformHost(listing.services) : null;
 	}
 	if (!services) refuse("failed", apiCopy("apiCopy.services.read.failed", { v0: reason() }), 502);
+	// What the list has just seen holds for the marks it lists; an answer that ended with an error is not all of it.
+	if (system === "windows" || read.exitCode === 0) await recordListedServices(server.id, services);
 	return { system, services: sortServices(services), transport: read.transport, readAt: new Date().toISOString() };
 }
 
@@ -99,7 +108,7 @@ export async function readServiceLog(session: SessionPayload, serverId: string, 
 	const program = system === "windows"
 		? encodePowerShellProgram(windowsLogScript(checkedWindowsServiceName(name)))
 		: systemdLogCommand(server, name);
-	const read = await readFrom(session, server, program);
+	const read = await readFrom(serverTeamWhere(session, "connect"), server, program);
 	const raw = [read.stdout, read.stderr].filter((part) => part.trim()).join("\n");
 	if (read.exitCode !== 0 && !read.stdout.trim()) {
 		refuse("failed", apiCopy("apiCopy.services.log.read.failed", { v0: firstLine(maskCommandOutput(raw, 2_000) ?? "") || `exit ${read.exitCode}` }), 502);

@@ -54,6 +54,7 @@ const applies: Record<RuntimeSettingKey, string> = {
   "alerts.notifyMaxAttempts": "settingsClient.runtime.applies.alert",
   "alerts.repeatPushLimit": "settingsClient.runtime.applies.alert",
   "monitoring.healthSampleIntervalMinutes": "settingsClient.runtime.applies.sampleTimer",
+  "monitoring.serviceWatchIntervalMinutes": "settingsClient.runtime.applies.serviceWatchTimer",
   "monitoring.capacityWindowHours": "settingsClient.runtime.applies.forecast",
   "monitoring.capacityHorizonDays": "settingsClient.runtime.applies.forecast",
   "retention.auditLogDays": "settingsClient.runtime.applies.audit",

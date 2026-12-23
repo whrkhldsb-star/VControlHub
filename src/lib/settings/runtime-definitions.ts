@@ -307,6 +307,16 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     applies: "Requires service restart to reschedule the sampling timer",
     requiresRestart: true,
   },
+  "monitoring.serviceWatchIntervalMinutes": {
+    env: "SERVICE_WATCH_INTERVAL_MINUTES",
+    defaultValue: 3,
+    min: 1,
+    max: 60,
+    label: "Interval for watched services",
+    unit: "minutes",
+    applies: "Requires service restart to reschedule the check",
+    requiresRestart: true,
+  },
   "monitoring.capacityWindowHours": {
     env: "CAPACITY_WINDOW_HOURS",
     defaultValue: 168,

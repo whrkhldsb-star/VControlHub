@@ -5,6 +5,7 @@ import type { WorkerId } from "@/lib/workers/definitions";
 import { startMediaScanWorker, stopMediaScanWorker } from "@/lib/media/scan-job";
 vi.mock("@/lib/media/scan-job", () => ({ startMediaScanWorker: vi.fn(), stopMediaScanWorker: vi.fn() }));
 vi.mock("@/lib/files/operation-job", () => ({ startFileOperationWorker: vi.fn(async () => undefined), stopFileOperationWorker: vi.fn() }));
+vi.mock("@/lib/server-services/watch-worker", () => ({ startServiceWatchWorker: vi.fn(async () => undefined), stopServiceWatchWorkerForTests: vi.fn() }));
 
 /**
  * These tests verify the surface contract (start/stop/status)
@@ -252,6 +253,7 @@ const EXPECTED_WORKER_IDS: WorkerId[] = [
   "cost-snapshot",
   "health-sampling",
   "traffic-sampling",
+  "service-watch",
   "download-execution",
   "job-maintenance",
   "media-scan",

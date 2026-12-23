@@ -452,6 +452,8 @@ export const en: Record<string, string> = {
 	"settingsClient.field.storage.contentSearchMaxFileBytes.helper": "Files above this size are skipped by full-text content search (64 KiB to 64 MiB).",
 	"settingsClient.field.monitoring.healthSampleIntervalMinutes.label": "Metric sampling interval (minutes)",
 	"settingsClient.field.monitoring.healthSampleIntervalMinutes.helper": "How often server metrics are collected and alerts evaluated (1–60); needs a worker restart.",
+	"settingsClient.field.monitoring.serviceWatchIntervalMinutes.label": "Interval for watched services (minutes)",
+	"settingsClient.field.monitoring.serviceWatchIntervalMinutes.helper": "How often the services marked on the services page are checked (1–60); two checks in a row that find one not running raise the alert; needs a worker restart.",
 	"settingsClient.field.monitoring.capacityWindowHours.label": "Capacity forecast window (hours)",
 	"settingsClient.field.monitoring.capacityWindowHours.helper": "How much history the disk and capacity trend looks back over (24–720).",
 	"settingsClient.field.monitoring.capacityHorizonDays.label": "Capacity forecast horizon (days)",

@@ -141,6 +141,7 @@ export const MONITORING_SETTINGS_SECTIONS: SectionDef[] = [
 		saveMessageKey: "settingsClient.schema.section.monitoring.saveMessage",
 		fields: [
 			knob("monitoring.healthSampleIntervalMinutes", "5", 1, 60, "high"),
+			knob("monitoring.serviceWatchIntervalMinutes", "3", 1, 60),
 			knob("monitoring.capacityWindowHours", "168", 24, 720, "low"),
 			knob("monitoring.capacityHorizonDays", "14", 1, 90, "low"),
 		],

@@ -1,7 +1,7 @@
 # Server services (`src/lib/server-services`)
 
-The services of one server, for the services page (`/servers/[id]/services`) and the assistant's `restart_service`.
-Public entry `index.ts`; `types.ts` and `availability.ts` are browser-safe.
+The services of one server, for the services page (`/servers/[id]/services`) and the assistant's `restart_service`, and the
+services marked "tell me when it stops". Public entry `index.ts`; `types.ts`, `watch-types.ts` and `availability.ts` are browser-safe.
 
 ## Invariants
 
@@ -12,6 +12,24 @@ Public entry `index.ts`; `types.ts` and `availability.ts` are browser-safe.
 5. **The platform's own Agent is not changed here** (`isPlatformOwnService`): on Windows the Agent ends the command's job object when it stops, so a restart through it leaves it stopped; on Linux the result is lost with the old process. Restarting `sshd` over SSH is safe: the distro units use `KillMode=process`.
 6. **What needs attention**: Linux `failed`, and `auto-restart` (or activating after restarts); Windows automatic services stopped with an exit code other than 0 and 1077. Automatic and stopped alone is no fault.
 
+7. **Marks** (`watch-store.ts`, table `server_service_watches`, unique per server and name, deleted with its server by the
+   database): who may file commands on the server (`command:create` and `connect` in scope) marks and unmarks; whoever may
+   read its list sees them. The customer is the server's, so a server moved keeps its marks. At most 50 per server; the
+   platform's own Agent is refused (the offline rule covers it). The config export leaves them out on purpose: they carry
+   the newest check's state and a stop's request id, and a restored copy must not start reading those servers by itself.
+8. **The check** (`watch-check.ts`, job `services.watch` every `monitoring.serviceWatchIntervalMinutes`) reads only marked
+   servers that are enabled, of a live customer and not in maintenance on the status board, one direct read naming only
+   the marked services (`watch-program.ts`: the list's parsers and name checks), no command request, no audit entry. A
+   read that could not be made records why (`checkError`) and changes no state. The services page's list read records
+   the marks it lists when the read completed (exit 0); a name the list does not show is left to the check.
+9. **The state machine** (`watch-state.ts`) is the one place that decides: failed, stopped, restarting and gone are not
+   running; two reads in a row make a mark down; a stop from the page rests it until it is seen running after that stop
+   (its command still open keeps the rest, a rejected or cancelled one ends it). The alert never reads a server: it asks
+   `watchedServiceStatus`, which says unknown for a server with a mark never seen or older than three intervals.
+   `alert` and `health` reach marks only through `index.ts`.
+
 ## Tests
 
-`__tests__/service-listing.test.ts` (parsers, attention, actions; Windows rows are real output), `__tests__/service-commands.test.ts` (builder, hostile names, refusals, classification of every command it makes), `src/app/api/servers/[id]/services/__tests__/route.test.ts`.
+`__tests__/service-listing.test.ts` (parsers, attention, actions; Windows rows are real output), `__tests__/service-watch.test.ts`
+(watch program and parser on both systems, the state machine, the sentence), `__tests__/service-watch.integration.test.ts`
+(the rule a first mark creates, the incident, rest, scope, deletion), the marks route and page tests, `__tests__/service-commands.test.ts` (builder, hostile names, refusals, classification of every command it makes), `src/app/api/servers/[id]/services/__tests__/route.test.ts`.

@@ -73,7 +73,7 @@ VControlHub 是面向个人运维及多客户服务场景的自托管服务器�
 
 ### 1.3 当前代码规模与口径
 
-项目包含：60 个 `page.tsx` 页面文件、238 个 API 路由文件和 91 个 Prisma 数据模型。业务权限、内置身份模板、后台 Worker、系统设置、个人偏好、AI 托管工具和快捷服务模板的逐项清单见第 24.6 节所列各节。
+项目包含：60 个 `page.tsx` 页面文件、239 个 API 路由文件和 92 个 Prisma 数据模型。业务权限、内置身份模板、后台 Worker、系统设置、个人偏好、AI 托管工具和快捷服务模板的逐项清单见第 24.6 节所列各节。
 
 这里的“页面”包含详情页、登录页和兼容跳转入口；“API 路由文件”可能同时处理多个 HTTP 方法；“应用模板”表示存在安装定义，不代表所有第三方应用在所有硬件和网络环境中都已逐项验收。
 
@@ -478,7 +478,21 @@ Linux 网关可以按配置安装 HTTP 入口，或配合域名和 HTTPS 反代�
 
 日志在对话框中显示，和所有命令输出一样经过脱敏，可复制：Linux 为 `journalctl -u` 的最后 200 行；Windows 为 System 日志里服务控制管理器提到它的最新 50 条，加上 Application 日志里以它为来源的最新 50 条。AI 助手的 `restart_service` 在 Windows 服务器上使用同一个命令构造。
 
-依据：[服务模块](../src/lib/server-services/index.ts)、[命令构造](../src/lib/server-services/commands.ts)、[读取](../src/lib/server-services/read.ts)、[页面](../src/app/servers/[id]/services/services-client.tsx)
+#### 停止时提醒我
+
+在服务的“⋯”里选“停止时提醒我”，平台就会关注这个服务（再选“不再提醒”取消）。被关注的服务名称旁有一个铃铛；至少关注了一个时，筛选里多出“已关注”及其数量，“全部”里关注的服务排在最前。可以提交命令的人（`command:create`，并对这台服务器有连接权限）可以关注和取消；能看列表的人都能看到哪些服务被关注了。VControlHub 自己的 Agent 不能关注：离线规则已经负责它。一台服务器最多关注 50 个服务。
+
+平台每隔“关注的服务检查间隔”（默认 3 分钟，见设置）检查一次被关注的服务：每台有关注服务的服务器一次简短的直接读取，只点名这些服务——Linux 为 `systemctl show --property=… -- 'a.service' 'b.service'`，Windows 为只查这些名字的 `Win32_Service` 查询；和列表一样先走 Agent，Linux 没有 Agent 时走 SSH，Windows 只走 Agent，名字的校验和加引号方式也相同。没有关注服务的服务器、已停用的服务器、已删除客户的服务器和状态展示页上标为维护中的服务器都不会被读取。检查不创建命令申请，不会每次都在任务中心留下一条，也不写审计日志。页面上方写明关注的服务上次检查的时间；上次检查读不到这台服务器时，同时写出原因。在服务页刷新列表时，列表里出现的被关注服务也随之更新，修好的服务不用等下一次检查就能恢复告警；一次没有读完整的列表不会改变它们。
+
+一个被关注的服务连续两次检查都不在运行，就产生告警：启动失败、已停止、反复重启，或者已不存在（服务被删除了，告警里也这样写）。只执行一次的 oneshot 单元运行结束后的“已退出”算运行中；正在启动、正在停止和已暂停不算。每台服务器一条事件，事件写明哪些服务、各自怎么了，例如“maibot.service 启动失败（退出码 1）、napcat.service 反复重启”，用平台语言，和其他告警一样；出问题的服务有变化时事件随之更新，全部重新运行后事件恢复，恢复消息写明持续了多久。事件里有“查看这台服务器的服务”，打开服务页而不是状态页。读不到的服务器不对它的服务下结论：既不新开告警，也不报恢复（由离线和“无法管理”规则负责）；检查结果超过三个检查间隔没有更新时同样视为未知。
+
+在服务页停止一个被关注的服务（或者经审批后执行了这条停止），不算故障：这个服务的提醒暂停，直到再次看到它运行；行内写“提醒已暂停，直到它再次运行”。停止申请被拒绝或取消时，暂停随之结束。在别处（终端、命令框、AI 助手）停止的服务平台无法识别，照常告警。
+
+告警用指标“关注的服务未运行”（`service_down`），数值是这台服务器上未运行的关注服务的个数，默认条件 ≥ 1，没有持续时间（两次检查就是持续时间）。一个客户第一次关注服务、而且没有已启用的这类规则覆盖这台服务器时，平台为这个客户新建规则“关注的服务停止运行”，通知渠道沿用这个客户（没有时用平台）已启用的离线规则的渠道，都没有时只发站内通知；邮件、Telegram、微信和 QQ 只在平台管理员关注时沿用。页面用一行说明并链接到告警规则。没有告警规则写权限的账号也可以关注，但新建的规则是关闭的，页面写明需要管理员开启。规则和其他规则一样可以修改、排除服务器，冷却时间和“24 小时内最多推送次数”照常生效；每个客户只自动新建一次，删除后不会再自动出现。基础规则按钮也会建这条规则。
+
+服务器详情里写“关注的服务：3 个运行中”，有未运行的则列出它们的名字，并链接到服务页；AI 助手和 MCP 的 `get_server_status` 返回 `watchedServices`（每项含 `name`、`state`、`since`）。配置导出不包含关注的服务：它们带着最近一次检查的状态和停止申请，导入到另一套平台没有意义，导入后的副本也不应自行开始读取这些服务器。
+
+依据：[服务模块](../src/lib/server-services/index.ts)、[命令构造](../src/lib/server-services/commands.ts)、[读取](../src/lib/server-services/read.ts)、[关注与检查](../src/lib/server-services/watch-store.ts)、[检查程序](../src/lib/server-services/watch-program.ts)、[告警评估](../src/lib/health/service-watch-alerts.ts)、[页面](../src/app/servers/[id]/services/services-client.tsx)
 
 <a id="remote-access"></a>
 
@@ -1166,9 +1180,9 @@ Docker 资源区域支持查看、创建、检查详情和删除网络／数据�
 
 入口：`/alert-rules`。
 
-可一键生成离线、CPU、内存、磁盘基础规则，也可自定义：
+可一键生成离线、关注的服务停止运行、CPU、内存、磁盘基础规则，也可自定义：
 
-- 指标：CPU、内存、磁盘、离线、网络流入／流出、负载、Swap，以及容量预测到 85% 的剩余天数。
+- 指标：CPU、内存、磁盘、离线、网络流入／流出、负载、Swap、关注的服务未运行（个数，见 [4.9](#servers) 的“停止时提醒我”），以及容量预测到 85% 的剩余天数。
 - 比较关系：大于、大于等于、小于、小于等于、等于。
 - 阈值、持续命中时长、冷却时间。
 - 监视哪些服务器：全部服务器、按名称指定的几台，或全部服务器但排除几台。本来就满载的机器（开发机、编译机）可以从 CPU 规则里排除，其余服务器照常监视，以后新增的服务器也自动包含。
@@ -1882,6 +1896,7 @@ Linux 服务器用登录 shell 执行命令；Windows 服务器通过 Agent 用 
 | `storage.fileVersionMaxBytes` | 覆盖前保留历史版本的最大文件（1 MiB–1 GiB） |
 | `storage.contentSearchMaxFileBytes` | 参与全文内容搜索的最大文件（64 KiB–64 MiB） |
 | `monitoring.healthSampleIntervalMinutes` | 采集服务器指标并评估告警的间隔（1–60 分钟），修改后需重启 Worker |
+| `monitoring.serviceWatchIntervalMinutes` | 检查服务页上关注的服务的间隔（1–60 分钟，默认 3），连续两次检查未运行才告警；修改后需重启 Worker |
 | `monitoring.capacityWindowHours` | 容量趋势预测回看的历史长度（24–720 小时） |
 | `monitoring.capacityHorizonDays` | 向前预测多少天内会达到阈值（1–90 天） |
 | `retention.auditLogDays` | 审计日志保留天数，0 表示永久保留 |
@@ -2061,7 +2076,7 @@ RDP：浏览器领取单次票据 → 连接 `/rdp` → 校验票据、用户、
 | 业务域 | 模型 | 记录的主要内容 |
 | --- | --- | --- |
 | 身份与权限，13 个 | `User`、`Team`、`TeamMember`、`Role`、`Permission`、`UserRole`、`RolePermission`、`UserServerAccess`、`UserStorageAccess`、`IdentityTemplate`、`ApiToken`、`RevokedSession`、`UserSession` | 账号、客户成员、平台角色、身份模板、单资源授权、单设备会话撤销、已登录设备和集成凭据 |
-| 服务器与连接，11 个 | `SshKey`、`Server`、`RdpTicket`、`ServerAgentJob`、`AgentInstallSlot`、`AgentFileShare`、`AgentFileCall`、`AgentFileWriteFence`、`ServerFileProxy`、`ServerUptimeSnapshot`、`ServerMetricLatest` | 服务器、认证材料、桌面票据、Agent 任务、待接管的 Agent 安装凭据、文件网关与尚未确认的文件写入、可用率和每台最新标准化指标 |
+| 服务器与连接，12 个 | `SshKey`、`Server`、`RdpTicket`、`ServerAgentJob`、`AgentInstallSlot`、`AgentFileShare`、`AgentFileCall`、`AgentFileWriteFence`、`ServerFileProxy`、`ServerUptimeSnapshot`、`ServerMetricLatest`、`ServerServiceWatch` | 服务器、认证材料、桌面票据、Agent 任务、待接管的 Agent 安装凭据、文件网关与尚未确认的文件写入、可用率、每台最新标准化指标和关注的服务（停止时提醒我） |
 | 命令，6 个 | `CommandRequest`、`CommandApproval`、`CommandTarget`、`ExecutionLog`、`CommandTemplate`、`ApprovalPolicyOverride` | 请求、审批、逐服务器目标、执行输出、可复用模板和分层审批策略覆盖 |
 | 存储与同步，7 个 | `StorageNode`、`FileEntry`、`FilePreference`、`FileVersion`、`SyncJob`、`SyncLog`、`MediaUploadSession` | 存储节点、索引、个人整理、版本、同步和上传会话 |
 | 任务与编排，7 个 | `Job`、`JobEvent`、`WorkerRuntime`、`ScheduledTask`、`ScheduledTaskRun`、`Playbook`、`PlaybookRun` | 队列、事件、心跳、调度和分步执行 |
@@ -2546,7 +2561,7 @@ CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用
 
 ### 24.3 全部 API 路由分组
 
-按 `/api/` 下第一层路径分为 56 组，共 238 个 `route.ts` 文件。一个文件可提供多个方法，动态路径和协议入口也计入。完整路径、方法和声明权限可继续查看 [route-catalog.json](../src/generated/route-catalog.json) 与运行实例中的 API 文档。
+按 `/api/` 下第一层路径分为 56 组，共 239 个 `route.ts` 文件。一个文件可提供多个方法，动态路径和协议入口也计入。完整路径、方法和声明权限可继续查看 [route-catalog.json](../src/generated/route-catalog.json) 与运行实例中的 API 文档。
 
 | 路径前缀 | 路由文件数 | 主要接口能力 |
 | --- | ---: | --- |
@@ -2590,7 +2605,7 @@ CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用
 | [`/api/quick-services`](../src/app/api/quick-services/) | 4 | 应用目录、实例动作与端口检查 |
 | [`/api/scheduled-tasks`](../src/app/api/scheduled-tasks/) | 1 | 周期及一次性命令计划 |
 | [`/api/search`](../src/app/api/search/) | 1 | 全局动态资源搜索 |
-| [`/api/servers`](../src/app/api/servers/) | 30 | 采样、操作目标查询、SFTP、OS 探测、重载、RDP、网关、服务器备份及客户间转移 |
+| [`/api/servers`](../src/app/api/servers/) | 31 | 采样、操作目标查询、SFTP、OS 探测、重载、RDP、网关、服务器备份及客户间转移 |
 | [`/api/settings`](../src/app/api/settings/) | 6 | 平台设置、通知渠道测试与分层审批策略覆盖 |
 | [`/api/share`](../src/app/api/share/) | 2 | 持链接访问的公开文件／目录 |
 | [`/api/share-links`](../src/app/api/share-links/) | 1 | 创建、列出和撤销分享 |
@@ -2606,7 +2621,7 @@ CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用
 | [`/api/traffic`](../src/app/api/traffic/) | 3 | 各服务器流量、宿主机网卡与历史 |
 | [`/api/users`](../src/app/api/users/) | 2 | 用户及细粒度权限 |
 | [`/api/webdav`](../src/app/api/webdav/) | 1 | 对外 DAV 协议入口 |
-| **合计** | **238** | **所有 API 路由文件** |
+| **合计** | **239** | **所有 API 路由文件** |
 
 公开分享使用持链接及密码策略；Agent 使用服务器令牌；ITSM 入站使用签名；WebDAV 使用平台 API Token；浏览器会话和 Bearer Token 的支持范围由各接口守卫决定。路径出现在本表中不表示可以匿名调用或允许全部 Token 使用。
 
@@ -2829,6 +2844,7 @@ HTTP 方法列来自实际源码导出，包括转导出的下载及 OpenAPI 路
 | [`/api/servers/[id]/reload`](../src/app/api/servers/[id]/reload/route.ts) | POST | 服务重载及指定 Compose 目录更新 | [存储节点与文件管理](#files) |
 | [`/api/servers/[id]/services`](../src/app/api/servers/[id]/services/route.ts) | GET / POST | 直接读取服务器的服务列表；以命令提交重启、启动、停止和开机启动设置 | [服务器纳管与服务器管理](#servers) |
 | [`/api/servers/[id]/services/log`](../src/app/api/servers/[id]/services/log/route.ts) | GET | 直接读取一个服务的最新日志（脱敏） | [服务器纳管与服务器管理](#servers) |
+| [`/api/servers/[id]/services/watches`](../src/app/api/servers/[id]/services/watches/route.ts) | GET / POST / DELETE | 关注的服务（停止时提醒我）、上次检查和负责的告警规则；关注一个服务（客户第一次关注时可能新建规则）；取消关注 | [服务器纳管与服务器管理](#servers) |
 | [`/api/servers/[id]/sftp/delete`](../src/app/api/servers/[id]/sftp/delete/route.ts) | DELETE | 服务器文件面板删除文件／目录 | [浏览器 SSH、文件面板与 Windows 远程桌面](#remote-access) |
 | [`/api/servers/[id]/sftp/download`](../src/app/api/servers/[id]/sftp/download/route.ts) | GET | 服务器文件面板下载文件 | [浏览器 SSH、文件面板与 Windows 远程桌面](#remote-access) |
 | [`/api/servers/[id]/sftp/list`](../src/app/api/servers/[id]/sftp/list/route.ts) | POST | 服务器文件面板列出允许目录 | [浏览器 SSH、文件面板与 Windows 远程桌面](#remote-access) |

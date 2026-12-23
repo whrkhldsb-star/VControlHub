@@ -444,7 +444,7 @@ const importedServer = serverExportSchema.extend({
 
 export const importAlertConditions = {
   metric: z.enum(["cpu_usage", "mem_usage", "disk_usage", "server_offline", "network_in", "network_out", "load_avg",
-    "swap_usage", "capacity_cpu_days", "capacity_mem_days", "capacity_disk_days"]),
+    "swap_usage", "service_down", "capacity_cpu_days", "capacity_mem_days", "capacity_disk_days"]),
   operator: z.enum(["gt", "gte", "lt", "lte", "eq"]),
   threshold: z.number().min(0).max(100000),
   durationSeconds: z.number().int().min(0).max(86400),

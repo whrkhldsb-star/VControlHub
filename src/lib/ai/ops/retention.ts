@@ -10,7 +10,7 @@ function excessCompletedJobs(cutoff: Date, partitions = Prisma.empty) {
 		SELECT id, type, "updatedAt",
 			row_number() OVER (PARTITION BY type, "teamId" ORDER BY "updatedAt" DESC, id DESC) AS position
 		FROM jobs WHERE status = 'COMPLETED' ${partitions}
-	) ranked WHERE "updatedAt" < ${cutoff} AND position > CASE WHEN type IN ('health.sample', 'traffic.sample') THEN 50 ELSE 200 END`;
+	) ranked WHERE "updatedAt" < ${cutoff} AND position > CASE WHEN type IN ('health.sample', 'traffic.sample', 'services.watch') THEN 50 ELSE 200 END`;
 }
 
 export async function planJobCleanup(cutoff: Date) {

@@ -1,6 +1,5 @@
 import { checkSamplingClaim, type SamplingClaim } from "@/lib/monitoring/sampling-claim";
 import { intentPrefix } from "./delivery-intent";
-import { createHash } from "node:crypto";
 import { getLockKeys, lockForTransaction } from "@/lib/concurrency/advisory-lock";
 import { recordChannelGrant } from "./channel-grants";
 import { alertRuleLines } from "./metric-unit";
@@ -14,6 +13,7 @@ import { isGlobalTeamManager, activeCustomerTeamWhere, serverTeamWhere, teamCrea
 import { prisma } from "@/lib/db";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { defaultAlertEscalationMinutes } from "./rule-defaults";
+import { starterRuleId } from "./service-down-rule";
 import { isPlatformChannel, PLATFORM_CHANNELS } from "@/lib/notification/channel-names";
 import { configuredPlatformChannels, sendToPlatformChannel } from "@/lib/notification/platform-channels";
 import { createNotification } from "@/lib/notification/service";
@@ -515,48 +515,17 @@ export async function ensureDefaultAlertRules(session?: TeamSession | null, clai
 	if (mode === "automatic" && teamId && await platformRulesTellTheSamePeople(teamId)) return { created: 0, skipped: true as const };
 	const notifyChannels = await resolveDefaultNotifyChannels(session);
 
-	const defaults: Array<CreateAlertRuleInput & { escalationMinutes: number }> = [
-		{
-			name: t("backend.alert.starter.offline"),
-			metric: "server_offline",
-			operator: "eq",
-			threshold: 1,
-			durationSeconds: 60,
-			notifyChannels,
-			cooldownMinutes: 15,
-			escalationMinutes: 30,
-		},
-		{
-			name: t("backend.alert.starter.cpu"),
-			metric: "cpu_usage",
-			operator: "gte",
-			threshold: 90,
-			durationSeconds: 120,
-			notifyChannels,
-			cooldownMinutes: 30,
-			escalationMinutes: 45,
-		},
-		{
-			name: t("backend.alert.starter.memory"),
-			metric: "mem_usage",
-			operator: "gte",
-			threshold: 90,
-			durationSeconds: 120,
-			notifyChannels,
-			cooldownMinutes: 30,
-			escalationMinutes: 45,
-		},
-		{
-			name: t("backend.alert.starter.disk"),
-			metric: "disk_usage",
-			operator: "gte",
-			threshold: 90,
-			durationSeconds: 300,
-			notifyChannels,
-			cooldownMinutes: 60,
-			escalationMinutes: 60,
-		},
-	];
+	// Name, metric, condition, duration (s), cooldown and escalation (min). A watched service says nothing until a
+	// service is marked on the services page.
+	const defaults: Array<CreateAlertRuleInput & { escalationMinutes: number }> = ([
+		["backend.alert.starter.offline", "server_offline", "eq", 1, 60, 15, 30],
+		["backend.alert.starter.serviceDown", "service_down", "gte", 1, 0, 15, 30],
+		["backend.alert.starter.cpu", "cpu_usage", "gte", 90, 120, 30, 45],
+		["backend.alert.starter.memory", "mem_usage", "gte", 90, 120, 30, 45],
+		["backend.alert.starter.disk", "disk_usage", "gte", 90, 300, 60, 60],
+	] as const).map(([name, metric, operator, threshold, durationSeconds, cooldownMinutes, escalationMinutes]) => ({
+		name: t(name), metric, operator, threshold, durationSeconds, notifyChannels, cooldownMinutes, escalationMinutes,
+	}));
 
 	return prisma.$transaction(async (tx) => {
 		await lockForTransaction(tx, "default-alert-rules", markerKey);
@@ -566,7 +535,7 @@ export async function ensureDefaultAlertRules(session?: TeamSession | null, clai
 		const created = [];
 		if (!await tx.alertRule.count({ where: session ? teamWhere(session) : {} })) {
 			for (const input of defaults) {
-				const id = "starter-" + createHash("sha256").update(JSON.stringify([teamId, input.metric])).digest("hex");
+				const id = starterRuleId(teamId, input.metric);
 				const rule = await tx.alertRule.create({ data: { id, ...ruleData(input, teamId) } });
 				if (teamId && session && notifyChannels.some(isPlatformChannel)) {
 					await recordChannelGrant(tx, rule, session.userId);

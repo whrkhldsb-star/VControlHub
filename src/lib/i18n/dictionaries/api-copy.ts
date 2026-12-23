@@ -457,6 +457,12 @@ export const en = {
   "apiCopy.services.list.failed": "The services could not be read",
   "apiCopy.services.action.failed": "The command for this service could not be filed",
   "apiCopy.services.log.failed": "The service’s log could not be read",
+  "apiCopy.services.watch.platformOwn": "The platform’s own Agent is watched by the offline rule: it cannot be marked here",
+  "apiCopy.services.watch.limit": "At most {v0} services of one server can be watched",
+  "apiCopy.services.watch.list.failed": "The watched services could not be read",
+  "apiCopy.services.watch.mark.failed": "The service could not be watched",
+  "apiCopy.services.watch.unmark.failed": "The service could not be unwatched",
+  "apiCopy.services.watch.incomplete": "The server’s answer left out a watched service; nothing was concluded from it",
   "apiCopy.services.action.severe": "This change can cut off the access to the server and would run at once: confirm it first",
 } as const;
 
@@ -918,5 +924,11 @@ export const zh: Record<keyof typeof en, string> = {
   "apiCopy.services.list.failed": "无法读取服务",
   "apiCopy.services.action.failed": "无法为此服务提交命令",
   "apiCopy.services.log.failed": "无法读取此服务的日志",
+  "apiCopy.services.watch.platformOwn": "平台自己的 Agent 由离线规则负责提醒，不能在这里关注",
+  "apiCopy.services.watch.limit": "一台服务器最多关注 {v0} 个服务",
+  "apiCopy.services.watch.list.failed": "无法读取关注的服务",
+  "apiCopy.services.watch.mark.failed": "无法关注此服务",
+  "apiCopy.services.watch.unmark.failed": "无法取消关注此服务",
+  "apiCopy.services.watch.incomplete": "服务器的回答缺少关注的服务，没有据此下结论",
   "apiCopy.services.action.severe": "这项更改可能切断对服务器的访问，并且会立即执行：请先确认",
 };

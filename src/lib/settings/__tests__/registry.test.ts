@@ -44,7 +44,7 @@ describe("public setting definitions", () => {
 			if (requiresRestart) restart.push(key);
 		}
 		expect(restart.sort()).toEqual([
-			"monitoring.healthSampleIntervalMinutes", "runtime.commandReconcileIntervalMs",
+			"monitoring.healthSampleIntervalMinutes", "monitoring.serviceWatchIntervalMinutes", "runtime.commandReconcileIntervalMs",
 			"runtime.sshKeepaliveCountMax", "runtime.sshKeepaliveIntervalMs", "runtime.sshWsHeartbeatIntervalMs",
 		]);
 	});
