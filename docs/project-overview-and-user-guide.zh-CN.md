@@ -470,7 +470,7 @@ Linux 网关可以按配置安装 HTTP 入口，或配合域名和 HTTPS 反代�
 
 入口：服务器详情里的“服务”（Linux 和 Windows 都有），打开 `/servers/[id]/services`。页面列出这台服务器的服务：名称、说明（Windows 为显示名称，服务名在旁边）、状态（运行中、已停止、启动失败、正在重启等）、启动方式（开机启动、手动、已禁用）和开始运行的时间。需要留意的排在最前：Linux 上 `failed` 的单元和 systemd 正在反复自动重启的单元；Windows 上设为自动启动、以 0 和 1077 以外的退出码结束的服务（“自动但已停止”本身不算故障，很多服务按触发条件启动、做完自己停止）。“需要留意 / 运行中 / 全部”三个筛选带数量，搜索覆盖名称和说明；服务很多时列表按需再显示更多。
 
-读取是直接读取：不创建命令申请、不需要审批、不进任务中心，只在打开页面或点“刷新”时读一次，不轮询，最多等 20 秒。权限与读取这台服务器的容器相同：`server:read`，并且对这台服务器有连接权限、在当前客户范围内；别的客户的服务器按不存在处理。Linux 先走 Agent，没有 Agent 时走 SSH（读 `systemctl show` 和 `systemctl list-unit-files`）；Windows 只走 Agent（读 `Win32_Service`）。服务器已停用、没有登录凭据、Windows 没有 Agent、或者服务管理器不是 systemd（如 Alpine 的 OpenRC）时，页面直接用一句话说明原因和该做什么。
+读取是直接读取：不创建命令申请、不需要审批、不进任务中心，只在打开页面或点“刷新”时读一次，不轮询，最多等 20 秒。看列表需要 `server:read`，并且对这台服务器有连接权限、在当前客户范围内；看日志另需 `command:read`，与读取命令输出相同。别的客户的服务器按不存在处理。Linux 先走 Agent，没有 Agent 时走 SSH（读 `systemctl show` 和 `systemctl list-unit-files`）；Windows 只走 Agent（读 `Win32_Service`）。服务器已停用、没有登录凭据、Windows 没有 Agent、或者服务管理器不是 systemd（如 Alpine 的 OpenRC）时，页面直接用一句话说明原因和该做什么。
 
 每个运行中或启动失败的服务有“重启”，已停止的有“启动”；“⋯”里有停止、设为开机启动、取消开机启动、查看日志，启动失败的还有“问 AI”（带着这台服务器和问题打开 AI 助手）。每个改动都是一条命令，由服务器端按动作拼好命令文本，再经和命令框同一条路径以本人名义提交：审批规则、风险分级、审计日志、任务中心和通知看到的都与平时一样。Linux 为 `sudo -n systemctl restart -- nginx.service`（以 root 登录时不加 sudo）；Windows 为编码后发送的一行 PowerShell，审批卡片、任务中心和风险分级看到的就是这一行，例如 `Stop-Service -Name 'MSSQL$SQLEXPRESS'`。Windows 上的重启会先记下依赖它、正在运行的服务，`Restart-Service -Force` 之后再把它们启动（`-Force` 会停掉它们而不重新启动）；停止不加 `-Force`，还有正在运行的服务依赖它时由 Windows 拒绝并说明原因。服务名来自列表，但经过浏览器，所以服务器端会校验并按所经过的 shell 加引号；无法安全传递的名字（引号、通配符等）直接拒绝并说明。只能操作 `.service` 单元，不能借“启动”去启动 `reboot.target` 这类目标。
 

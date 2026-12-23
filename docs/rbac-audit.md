@@ -1,6 +1,6 @@
 # VControlHub RBAC Audit Report
 
-> Generated: 2026-12-23T04:59:00.051Z | Permissions: 54 | Roles: 4 | API routes: 238 | Pages: 60 | Drift: 0
+> Generated: 2026-12-23T06:44:38.695Z | Permissions: 54 | Roles: 4 | API routes: 238 | Pages: 60 | Drift: 0
 
 This report cross-references four RBAC sources of truth:
 1. `src/lib/auth/rbac.ts` — `PERMISSIONS` tuple + `DEFAULT_ROLE_PERMISSIONS` map
@@ -43,7 +43,7 @@ This report cross-references four RBAC sources of truth:
 | `command:approve` | admin | 5 | 4 | 39 |
 | `command:create` | admin, operator | 8 | 1 | 37 |
 | `command:execute` | admin, operator | 4 | 1 | 23 |
-| `command:read` | admin, operator, viewer, storage_manager | 8 | 3 | 46 |
+| `command:read` | admin, operator, viewer, storage_manager | 8 | 3 | 47 |
 | `cost:manage` | admin, operator | 1 | 0 | 26 |
 | `cost:read` | admin, operator, viewer | 0 | 0 | 15 |
 | `deploy:export` | admin, operator | 1 | 0 | 7 |

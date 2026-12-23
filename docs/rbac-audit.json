@@ -1,11 +1,11 @@
 {
-  "generatedAt": "2026-12-23T04:59:00.051Z",
+  "generatedAt": "2026-12-23T06:44:38.695Z",
   "summary": {
     "permissionsInList": 54,
     "rolesDefined": 4,
     "apiRoutesAudited": 238,
     "pagesAudited": 60,
-    "callSitesAudited": 1057,
+    "callSitesAudited": 1058,
     "driftCount": 0,
     "driftByCode": {
       "perm-not-in-list": 0,
@@ -1424,6 +1424,10 @@
           "line": 192
         },
         {
+          "path": "src/app/api/servers/[id]/services/log/route.ts",
+          "line": 18
+        },
+        {
           "path": "src/app/api/tickets/[id]/route.ts",
           "line": 44
         },
@@ -2724,11 +2728,11 @@
         },
         {
           "path": "src/app/api/servers/[id]/services/log/route.ts",
-          "line": 17
+          "line": 18
         },
         {
           "path": "src/app/api/servers/[id]/services/log/route.ts",
-          "line": 17
+          "line": 18
         },
         {
           "path": "src/app/api/servers/[id]/services/route.ts",
