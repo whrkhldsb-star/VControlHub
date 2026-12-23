@@ -88,9 +88,9 @@ export async function GET(request: Request) {
       return jsonResponse({
         nextCursor: rows.length > INCIDENT_PAGE_SIZE && last ? encodeAlertIncidentCursor(last) : null,
         incidents: incidents.map((i) => {
-          // Only an open incident is waiting for its channels: once a person acknowledged or resolved it,
-          // "retries stopped, check the channels" is no longer news about it.
-          const awaitingDelivery = i.status === "OPEN";
+          // Once a person has taken it on, "retries stopped, check the channels" is no longer news about it. A recovery is
+          // owed to its channels like the alert was.
+          const awaitingDelivery = i.status !== "ACKNOWLEDGED";
           // Delivery state of a platform rule (its mail/bot errors, on-call admins) is the owner's, not the customer's.
           const delivery = canSeeIncidentDelivery(session, i.rule);
           return {

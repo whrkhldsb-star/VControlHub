@@ -272,7 +272,7 @@ function IncidentRow({ incident, focused, busyAction, ackIncident, resolveIncide
 					</p>
 				)}
 				{/* An acknowledged incident has been seen by a person: its unsent channels are no longer waited for. */}
-				{incident.status === "OPEN" && incident.pendingNotifyChannels?.length ? (
+				{incident.status !== "ACKNOWLEDGED" && incident.pendingNotifyChannels?.length ? (
 					<p className="mt-1 text-xs text-[var(--warning)]" title={incident.lastNotifyError ?? undefined}>
 						{t(incident.nextNotifyAt ? "alertRulesPage.incidents.notifyRetrying" : "alertRulesPage.incidents.notifyFailed", {
 							channels: incident.pendingNotifyChannels.join(t("common.listSeparator")),

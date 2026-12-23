@@ -111,7 +111,7 @@ export async function notifyMaxAttempts(): Promise<number> {
 }
 
 /** 1, 2, 4 … minutes after attempt n, capped at an hour. */
-function nextNotifyRetryAt(now: Date, attempts: number): Date {
+export function nextNotifyRetryAt(now: Date, attempts: number): Date {
   return new Date(now.getTime() + Math.min(60, 2 ** Math.max(0, attempts - 1)) * 60_000);
 }
 
@@ -236,13 +236,14 @@ function openFor(openedAt: Date | null | undefined, resolvedAt: Date): string | 
   return t("backend.alert.duration.days", { days: Math.floor(minutes / 1440), hours: Math.floor((minutes % 1440) / 60) });
 }
 
-export async function dispatchResolvedNotice(input: AlertResolutionInput, existing: AlertIncident, now: Date) {
+/** `resolvedAt` names the round: this recovery and no later one. */
+export async function dispatchResolvedNotice(input: AlertResolutionInput, existing: AlertIncident, resolvedAt: Date, attempt = 1) {
   await settleNotices({ incidentId: existing.id });
   const recipients = await alertRecipients({ ...input, also: await toldOf(existing) });
   // Every opening stamps createdAt: the recovery says how long this round lasted.
-  const lasted = openFor(existing.createdAt, now);
+  const lasted = openFor(existing.createdAt, resolvedAt);
   return dispatchChannels({
-    target: input, round: { id: existing.id, status: "RESOLVED", resolvedAt: now, level: existing.level, lastNotifiedAt: existing.lastNotifiedAt }, recipients,
+    target: input, round: { id: existing.id, status: "RESOLVED", resolvedAt, level: existing.level, lastNotifiedAt: existing.lastNotifiedAt, notifyAttempts: attempt }, recipients,
     type: "alert_resolved",
     notice: input.ruleName ? incidentNotice("resolved", { ...existing, ruleName: input.ruleName }) : undefined,
     title: input.title,

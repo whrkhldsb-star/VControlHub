@@ -18,6 +18,7 @@ vi.mock("@/lib/security/webhook-url", async (importOriginal) => ({
 vi.mock("@/lib/notification/platform-channels", () => ({ sendToPlatformChannel: platformSend }));
 
 const { buildAlertFingerprint, openOrRefreshAlertIncident, resolveAlertIncident } = await import("../incidents");
+const { retryPendingRecoveries } = await import("../recovery-delivery");
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("an alert that keeps coming back (PostgreSQL)", () => {
 	const ruleId = `repeat-${randomUUID().slice(0, 8)}`;
@@ -62,5 +63,39 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("an alert th
 		const row = await prisma.alertIncident.findUniqueOrThrow({ where: { fingerprint } });
 		expect(row.recentOpenings).toHaveLength(5);
 		expect(row).toMatchObject({ pushesHeld: true, status: "RESOLVED", pendingNotifyChannels: [] });
+	});
+
+	it("tells a channel that was away of the recovery once it is back, and the others only once", async () => {
+		const read = () => prisma.alertIncident.findUniqueOrThrow({ where: { fingerprint } });
+		const later = () => prisma.alertIncident.updateMany({ where: { fingerprint }, data: { nextNotifyAt: new Date(Date.now() - 1_000) } });
+		await prisma.alertIncident.deleteMany({ where: { fingerprint } });
+		await open();
+		platformSend.mockClear();
+		platformSend.mockImplementation(async (channel: string) => channel === "email" ? Promise.reject(new Error("connect ECONNREFUSED")) : { accepted: ["owner"], rejected: [] });
+		await resolve();
+		expect(await read()).toMatchObject({ status: "RESOLVED", pendingNotifyChannels: ["email"], notifyAttempts: 1, lastNotifyError: expect.stringContaining("ECONNREFUSED") });
+
+		await retryPendingRecoveries();
+		expect(platformSend).toHaveBeenCalledTimes(2);
+		await later();
+		await retryPendingRecoveries();
+		expect(await read()).toMatchObject({ pendingNotifyChannels: ["email"], notifyAttempts: 2 });
+
+		platformSend.mockResolvedValue({ accepted: ["owner"], rejected: [] });
+		await later();
+		await retryPendingRecoveries();
+		expect(platformSend.mock.lastCall).toEqual(["email", expect.objectContaining({ title: expect.stringContaining("dev-box"), message: expect.stringContaining("CPU high") })]);
+		expect(await read()).toMatchObject({ pendingNotifyChannels: [], nextNotifyAt: null, notifyAttempts: 3, lastNotifyError: null });
+		expect(platformSend.mock.calls.filter(([channel]) => channel === "qq")).toHaveLength(1);
+
+		// A recovery that never got through is not sent into the next alert.
+		platformSend.mockRejectedValue(new Error("away"));
+		await open();
+		await resolve();
+		await open();
+		await later();
+		platformSend.mockClear();
+		await retryPendingRecoveries();
+		expect(platformSend).not.toHaveBeenCalled();
 	});
 });

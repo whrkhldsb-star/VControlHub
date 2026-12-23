@@ -17,6 +17,7 @@ import { liveCustomerRowsWhere, type TeamSession } from "@/lib/auth/team-scope";
 import type { SamplingClaim } from "@/lib/monitoring/sampling-claim";
 import { configurationDigest, verifiedRuleChannels } from "@/lib/alert/channel-grants";
 import { escalateOverdueAlertIncidents } from "@/lib/alert/incidents";
+import { retryPendingRecoveries } from "@/lib/alert/recovery-delivery";
 import { ruleServerIdFilter } from "@/lib/alert/rule-targets";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { createLogger } from "@/lib/logging";
@@ -96,10 +97,11 @@ export async function evaluateAlerts(options?: { ruleWhere?: Record<string, unkn
   const ruleScope = options?.ruleWhere ? { AND: [liveCustomerRowsWhere(), options.ruleWhere] } : liveCustomerRowsWhere();
   const escalateOptions = { ruleTeamWhere: options?.ruleWhere, session: options?.session, claim: options?.claim };
   const rules = await loadEnabledAlertRules(ruleScope, options?.claim);
-  if (rules.length === 0) {
+  const finish = async () => {
     await escalateOverdueAlertIncidents(escalateOptions);
-    return;
-  }
+    await retryPendingRecoveries(escalateOptions);
+  };
+  if (rules.length === 0) return finish();
 
   // Optional capacity-forecast rules (threshold = days until projected 85%).
   const capacityRules = rules.filter((r) => isCapacityAlertMetric(r.metric));
@@ -119,10 +121,7 @@ export async function evaluateAlerts(options?: { ruleWhere?: Record<string, unkn
     }
   }
 
-  if (!liveRules.length) {
-    await escalateOverdueAlertIncidents(escalateOptions);
-    return;
-  }
+  if (!liveRules.length) return finish();
   const targets = liveRules.map((rule) => {
     const id = ruleServerIdFilter(rule);
     return { ...(rule.teamId ? { teamId: rule.teamId } : {}), ...(id ? { id } : {}) };
@@ -161,5 +160,5 @@ export async function evaluateAlerts(options?: { ruleWhere?: Record<string, unkn
     }
   }
 
-  await escalateOverdueAlertIncidents(escalateOptions);
+  await finish();
 }

@@ -292,7 +292,8 @@ export async function resolveAlertIncident(input: AlertResolutionInput): Promise
   const claimed = await incidentWrite(input, async (tx) => {
     const result = await tx.alertIncident.updateMany({
       where: { id: existing.id, createdAt: existing.createdAt, status: { in: ["OPEN", "ACKNOWLEDGED"] }, lastNotifiedAt: existing.lastNotifiedAt },
-      data: { status: "RESOLVED", resolvedAt: now, pendingNotifyChannels: [], nextNotifyAt: null },
+      // The recovery is owed to every channel until it has it (see ./recovery-delivery).
+      data: { status: "RESOLVED", resolvedAt: now, ...initialDeliveryState(now, channelsOfOpening(input.notifyChannels, existing.pushesHeld)) },
     });
     if (result.count) await recordSample(tx, input, existing.id);
     return result.count;
@@ -305,6 +306,10 @@ export async function resolveAlertIncident(input: AlertResolutionInput): Promise
     }, "INFO", input.teamId);
   }
   const dispatch = await dispatchResolvedNotice(input, existing, now);
+  await prisma.alertIncident.updateMany({
+    where: { id: existing.id, status: "RESOLVED", resolvedAt: now, notifyAttempts: 1 },
+    data: deliveryState(now, 1, dispatch, await notifyMaxAttempts()),
+  });
   if (dispatch.failed.length > 0) {
     logger.warn("alert resolution notification partially or fully failed", {
       incidentId: existing.id,
