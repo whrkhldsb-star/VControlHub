@@ -93,6 +93,17 @@ describe("server diagnostic lifecycle", () => {
     expect(result.current.diagnosticRun).toMatchObject({ status: "error", message: "探测返回的指标数据无效" });
   });
 
+  it("[F-21] calls a server whose host answers while its login fails not manageable, and a silent host offline", async () => {
+    vi.mocked(api.get)
+      .mockResolvedValueOnce(Response.json({ error: "SSH 登录被拒绝", serverId: "a", errorKind: "ssh", probeStatus: "ok" }))
+      .mockResolvedValueOnce(Response.json({ error: "连接超时", serverId: "a", errorKind: "network", probeStatus: "failed" }));
+    const { result } = renderHookWithI18n(() => useServerDiagnostics("a", true));
+    await act(async () => { await result.current.runRealtimeDiagnostics(); });
+    expect(result.current.diagnosticRun).toMatchObject({ status: "error", message: "SSH 登录被拒绝", unmanageable: true });
+    await act(async () => { await result.current.runRealtimeDiagnostics(); });
+    expect(result.current.diagnosticRun).toMatchObject({ status: "error", message: "连接超时", unmanageable: false });
+  });
+
   it("does not probe disabled nodes", async () => {
     prefs.enabled = true;
     const { result } = renderHookWithI18n(() => useServerDiagnostics("a", false));

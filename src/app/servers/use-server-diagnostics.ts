@@ -6,10 +6,17 @@ import { api } from "@/lib/http/api-client";
 import { formatDateTime } from "@/lib/datetime/format";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { useVisibilityInterval } from "@/lib/hooks/use-visibility-interval";
+import { isUnmanageable } from "@/lib/monitoring/manageability";
 import { useAutoProbeSettings } from "./auto-probe-context";
 import type { ServerOverviewDetailsProps } from "./server-overview-details";
 
 const percent = z.number().min(0).max(100);
+/** A check that could not read the server says whether its host answered the probe (`checkServerNow`). */
+const failureSchema = z.object({
+  error: z.string().min(1),
+  errorKind: z.enum(["network", "ssh"]).optional(),
+  probeStatus: z.enum(["ok", "failed"]).optional(),
+});
 const metricsSchema = z.object({
   cpu: z.object({ usagePercent: percent.nullable() }),
   memory: z.object({ usagePercent: percent }),
@@ -75,8 +82,11 @@ export function useServerDiagnostics(serverId: string, enabled: boolean, mode: "
       });
       const payload: unknown = await response.json().catch(() => null);
       if (requestRef.current !== controller) return;
-      const remoteError = z.object({ error: z.string().min(1) }).safeParse(payload);
-      if (remoteError.success) throw new Error(remoteError.data.error);
+      const failure = failureSchema.safeParse(payload);
+      if (failure.success) {
+        setDiagnosticRun({ status: "error", checkedAt: checkedAt(), message: failure.data.error, unmanageable: isUnmanageable({ enabled, ...failure.data }) });
+        return;
+      }
       if (!response.ok) throw new Error(t("serverOverviewCard.monitorStatusReturned", { status: response.status }));
       const parsed = metricsSchema.safeParse(payload);
       if (!parsed.success) throw new Error(t("serverOverviewCard.invalidMonitorResponse"));

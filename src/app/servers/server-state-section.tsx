@@ -44,7 +44,9 @@ export function ServerStateSection({ server, diagnosticRun, onRunRealtimeDiagnos
 				<Notice tone="success" compact className="mt-3">{t("serverOverviewDetails.diagnosticSuccess", { summary: diagnosticRun.summary, checkedAt: diagnosticRun.checkedAt })}</Notice>
 			) : null}
 			{diagnosticRun.status === "error" ? (
-				<Notice tone="danger" compact className="mt-3">{t("serverOverviewDetails.diagnosticFailure", { message: diagnosticRun.message, checkedAt: diagnosticRun.checkedAt })}</Notice>
+				<Notice tone={diagnosticRun.unmanageable ? "warning" : "danger"} compact className="mt-3">
+					{t(diagnosticRun.unmanageable ? "serverOverviewCard.unmanageableDescription" : "serverOverviewDetails.diagnosticFailure", { message: diagnosticRun.message, checkedAt: diagnosticRun.checkedAt })}
+				</Notice>
 			) : null}
 			<nav aria-label={t("serverOverviewDetails.linksLabel", { name: server.name })} className="mt-3 flex flex-wrap gap-2">
 				<ButtonLink size="sm" variant="ghost" href={nodeStatusHref(server.id)}>{t("serverOverviewDetails.link.metrics")}</ButtonLink>

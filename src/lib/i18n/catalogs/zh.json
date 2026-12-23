@@ -6663,6 +6663,8 @@
   "serverOverviewCard.checking": "检测中",
   "serverOverviewCard.checkingDescription": "正在实时探测节点状态，请稍候。",
   "serverOverviewCard.offline": "离线",
+  "serverOverviewCard.unmanageable": "无法管理",
+  "serverOverviewCard.unmanageableDescription": "主机有回应，但平台登录不上，在这台服务器上什么也执行不了：{message}（探测于 {checkedAt}）",
   "serverOverviewCard.online": "在线",
   "serverOverviewCard.lastProbeSuccessWithSummary": "最近一次实时探测成功：{summary}（{checkedAt}）",
   "serverOverviewCard.lastProbeSuccess": "最近一次实时探测成功（{checkedAt}）",

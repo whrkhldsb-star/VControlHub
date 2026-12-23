@@ -33,7 +33,7 @@ vi.mock("@/lib/db", () => ({
 }));
 
 vi.mock("@/lib/server/monitor", () => ({
-  collectServerMetrics: collectServerMetricsMock,
+  checkServerNow: collectServerMetricsMock,
 }));
 
 import { GET } from "../route";
@@ -72,7 +72,7 @@ describe("/api/servers/monitor", () => {
     expect(response.status).toBe(200);
     expect(requireApiPermissionMock).toHaveBeenCalledWith("server:read");
     // Not bound to the request signal: one probe serves every caller for 30 s.
-    expect(collectServerMetricsMock).toHaveBeenCalledWith("srv_1", undefined, expect.objectContaining({ id: "srv_1" }));
+    expect(collectServerMetricsMock).toHaveBeenCalledWith("srv_1", expect.objectContaining({ id: "srv_1" }));
     await expect(response.json()).resolves.toMatchObject({ ok: true });
   });
   it("rechecks the target after collection and isolates the cache when it moves", async () => {
@@ -86,7 +86,7 @@ describe("/api/servers/monitor", () => {
     serverFindUniqueMock.mockResolvedValue(changed);
     collectServerMetricsMock.mockResolvedValueOnce({ cpu: 20 });
     expect(await (await read()).json()).toEqual({ cpu: 20 });
-    expect(collectServerMetricsMock).toHaveBeenLastCalledWith(identity.id, undefined, changed);
+    expect(collectServerMetricsMock).toHaveBeenLastCalledWith(identity.id, changed);
   });
 
 });

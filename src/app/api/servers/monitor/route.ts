@@ -4,7 +4,7 @@ import { z } from "zod";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
-import { collectServerMetrics } from "@/lib/server/monitor";
+import { checkServerNow } from "@/lib/server/monitor";
 import { assertServerTeamAccess, isCurrentServerEndpoint } from "@/lib/server/team-access";
 import { jsonResponse } from "@/lib/http/json-response";
 
@@ -20,7 +20,7 @@ const serverMonitorQuerySchema = z.object({
  * probe now serves every caller for a short while, and the route is limited.
  */
 const MONITOR_CACHE_MS = 30_000;
-const monitorCache = new Map<string, { at: number; value: Promise<Awaited<ReturnType<typeof collectServerMetrics>>> }>();
+const monitorCache = new Map<string, { at: number; value: Promise<Awaited<ReturnType<typeof checkServerNow>>> }>();
 
 export async function GET(request: Request) {
   return withApiRoute(
@@ -38,7 +38,7 @@ export async function GET(request: Request) {
       const cached = monitorCache.get(key);
       let value = cached?.value;
       if (!cached || !value || now - cached.at >= MONITOR_CACHE_MS) {
-        value = collectServerMetrics(serverId, undefined, endpoint);
+        value = checkServerNow(serverId, endpoint);
         monitorCache.set(key, { at: now, value });
         value.catch(() => { if (monitorCache.get(key)?.value === value) monitorCache.delete(key); });
         if (monitorCache.size > 500) monitorCache.delete(monitorCache.keys().next().value!);

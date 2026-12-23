@@ -301,6 +301,8 @@ export const en: Record<string, string> = {
 	"serverOverviewCard.checking": "Checking",
 	"serverOverviewCard.checkingDescription": "Probing node status in realtime, please wait.",
 	"serverOverviewCard.offline": "Offline",
+	"serverOverviewCard.unmanageable": "Not manageable",
+	"serverOverviewCard.unmanageableDescription": "The host answers, but the platform cannot log in, so nothing can be run on this server: {message} (probed at {checkedAt})",
 	"serverOverviewCard.online": "Online",
 	"serverOverviewCard.lastProbeSuccessWithSummary": "Last realtime probe succeeded: {summary} ({checkedAt})",
 	"serverOverviewCard.lastProbeSuccess": "Last realtime probe succeeded ({checkedAt})",

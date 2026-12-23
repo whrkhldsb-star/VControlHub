@@ -15,8 +15,7 @@ import { Prisma } from "@prisma/client";
 import { startOfMonthInAppTimeZone } from "@/lib/datetime/time-zone";
 import { prisma } from "@/lib/db";
 import { collectServerMetrics } from "@/lib/server/monitor";
-import { tcpProbe, type TcpProbeResult } from "@/lib/server/connectivity";
-import { resolvePinnedCustomerSshHost } from "@/lib/ssh/client";
+import { probeBeforeSample } from "@/lib/server/sample-probe";
 import type { HealthOverview } from "./service-types";
 import type { ServerHealth } from "@/lib/monitoring";
 import { evaluateHealth } from "./service-types";
@@ -27,21 +26,9 @@ import { fullestDisk, parseUptimeSeconds } from "@/lib/public-status/normalize";
 import { createLimiter } from "@/lib/concurrency/limiter";
 import { withSampleTiming } from "./fleet-sample-timing";
 
-/** Default TCP probe deadline; tight enough to keep the health rollup snappy
- *  even when dozens of servers are probed in parallel. */
-const TCP_PROBE_TIMEOUT_MS = 2_000;
 const SERVER_PAGE_SIZE = 200;
 /** At most this many servers are probed and collected at once (the sibling fan-outs cap at 5). */
 const HEALTH_CHECK_CONCURRENCY = 8;
-
-async function probeEndpoint(server: { host: string; port: number; origin: string }): Promise<TcpProbeResult> {
-  try {
-    const host = server.origin === "CUSTOMER" ? await resolvePinnedCustomerSshHost(server.host) : server.host;
-    return await tcpProbe(host, server.port, TCP_PROBE_TIMEOUT_MS);
-  } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : String(error) };
-  }
-}
 
 /**
  * Process-local last-sample cache so network_in/out can be expressed as
@@ -166,11 +153,8 @@ export async function collectAllHealth(
     // Lightweight TCP probe before the heavy SSH pull. A failed
     // probe means the host is unreachable on the network — mark offline
     // with a clear "网络不可达" reason instead of the generic SSH error.
-    const agentFresh = server.managementMode === "AGENT" && server.agentLastSeenAt && Date.now() - server.agentLastSeenAt.getTime() < 90_000;
-    const probe = agentFresh
-      ? { ok: true as const, latencyMs: undefined }
-      : await probeEndpoint(server);
-    const probeStatus = agentFresh ? undefined : probe.ok ? ("ok" as const) : ("failed" as const);
+    const probe = await probeBeforeSample(server);
+    const { probeStatus } = probe;
     if (!probe.ok) {
       return {
         serverId: server.id,

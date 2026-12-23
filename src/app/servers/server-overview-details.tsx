@@ -119,7 +119,8 @@ export type ServerOverviewDetailsProps = {
 		| { status: "idle" }
 		| { status: "loading" }
 		| { status: "success"; summary: string; checkedAt: string }
-		| { status: "error"; message: string; checkedAt: string };
+		/** `unmanageable`: the host answered the probe, but SSH or the Agent did not (`isUnmanageable`). */
+		| { status: "error"; message: string; checkedAt: string; unmanageable?: boolean };
 	onRunRealtimeDiagnostics: () => void;
 	/** Where "Run a command" on this server leads; absent when the viewer may not start commands. */
 	commandHref?: string;

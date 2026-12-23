@@ -9,8 +9,11 @@ import { describeSshFailure } from "@/lib/ssh/failure-sentence";
 import { sshFailureKind } from "@/lib/ssh/host-key-error";
 import { SSH_KEY_CREDENTIAL_SELECT } from "@/lib/ssh/ssh-key-crypto";
 import { HOST_FACTS_SCRIPT, parseHostFacts } from "./host-facts";
+import { probeBeforeSample } from "./sample-probe";
 
 export type MonitorError = { error: string; serverId: string };
+/** A live check that could not read the server, and whether its host answered the probe a sample starts with. */
+export type LiveCheckFailure = MonitorError & { errorKind?: "network" | "ssh"; probeStatus?: "ok" | "failed" };
 
 /** One statement per line; joined by "; " into the single line the remote shell runs. */
 const BASE_MONITOR_SCRIPT = [
@@ -257,8 +260,25 @@ export async function collectServerMetrics(serverId: string, signal?: AbortSigna
 		const message = err instanceof Error ? err.message : tr("backend.server.monitor.unknownError");
 		const known = sshFailureKind(message) !== null;
 		return {
-			error: known ? describeSshFailure(message) : tr("backend.server.monitor.connectionFailed", { message }),
+			error: known ? describeSshFailure(message, locale) : tr("backend.server.monitor.connectionFailed", { message }),
 			serverId,
 		};
 	}
+}
+
+/**
+ * A server card's live check: the metrics, or why they could not be read and whether the host answered the same probe
+ * the health collector starts a sample with, so the card judges the server with `isUnmanageable` as the node status
+ * page and the offline alert do.
+ */
+export async function checkServerNow(serverId: string, endpoint: SshEndpointIdentity & { teamId: string | null }): Promise<ServerMetrics | LiveCheckFailure> {
+	const result = await collectServerMetrics(serverId, undefined, endpoint);
+	if (!("error" in result)) return result;
+	const server = await prisma.server.findUnique({
+		where: { ...endpoint, id: serverId, enabled: true },
+		select: { host: true, port: true, origin: true, managementMode: true, agentLastSeenAt: true },
+	});
+	if (!server) return result;
+	const probe = await probeBeforeSample(server);
+	return { ...result, errorKind: probe.ok ? "ssh" : "network", ...(probe.probeStatus ? { probeStatus: probe.probeStatus } : {}) };
 }

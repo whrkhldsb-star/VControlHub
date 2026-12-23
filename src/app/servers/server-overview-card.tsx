@@ -112,6 +112,11 @@ export function ServerOverviewCard({
       diagnosticRun.summary
         ? t("serverOverviewCard.lastProbeSuccessWithSummary", { summary: diagnosticRun.summary, checkedAt: diagnosticRun.checkedAt })
         : t("serverOverviewCard.lastProbeSuccess", { checkedAt: diagnosticRun.checkedAt });
+  } else if (diagnosticRun.status === "error" && diagnosticRun.unmanageable) {
+    listHealthLabel = t("serverOverviewCard.unmanageable");
+    listHealthToneClass =
+      "border-[var(--warning-border)] bg-[var(--warning-bg)] text-[var(--warning)] light:border-[var(--warning-border)]";
+    listHealthDescription = t("serverOverviewCard.unmanageableDescription", { message: diagnosticRun.message, checkedAt: diagnosticRun.checkedAt });
   } else if (diagnosticRun.status === "error") {
     listHealthLabel = t("serverOverviewCard.offline");
     listHealthToneClass =
@@ -147,7 +152,7 @@ export function ServerOverviewCard({
                   ? "bg-[var(--text-disabled)]"
                   : diagnosticRun.status === "success"
                     ? "bg-[var(--success)] shadow-[0_0_0_3px_color-mix(in_srgb,var(--success)_20%,transparent)]"
-                    : diagnosticRun.status === "error"
+                    : diagnosticRun.status === "error" && !diagnosticRun.unmanageable
                       ? "bg-[var(--danger)] shadow-[0_0_0_3px_color-mix(in_srgb,var(--danger)_20%,transparent)]"
                       : diagnosticRun.status === "loading"
                         ? "bg-[var(--info)] animate-pulse shadow-[0_0_0_3px_color-mix(in_srgb,var(--info)_20%,transparent)]"
