@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createPortal } from "react-dom";
-import { useEffect, useState, useCallback, useMemo, useRef, useLayoutEffect } from "react";
+import { useEffect, useState, useCallback, useMemo, useRef, useLayoutEffect, type MouseEvent } from "react";
 import { useWsNotifications } from "@/lib/ws/use-ws-notifications";
 import { api } from "@/lib/http/api-client";
 import { getSafeNotificationActionUrl } from "@/lib/notification/action-url";
@@ -249,6 +249,11 @@ export function NotificationBell() {
 		}
 	};
 
+	// On a phone the panel covers the page a notice leads to. A link opened in another tab leaves it as it is.
+	const leavePanel = (event: MouseEvent) => {
+		if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) setIsOpen(false);
+	};
+
 	const notificationLabel = t("notificationBell.title");
 	const realtimeLabel = t("notificationBell.realtime");
 	const manualLabel = t("notificationBell.manual");
@@ -338,6 +343,7 @@ export function NotificationBell() {
 										data-scope-switch-link={wouldSwitch(n) ? "true" : undefined}
 										onClick={event => {
 											if (!n.isRead) void markRead(n.id);
+											leavePanel(event);
 											onOpen(n)(event);
 										}}
 										className={`block px-4 py-3 transition hover:bg-[var(--surface-hover)] ${n.isRead ? "opacity-70" : "bg-[color-mix(in_srgb,var(--accent-bg)_35%,transparent)]"}`}
@@ -358,7 +364,7 @@ export function NotificationBell() {
 						</ul>
 					) : null}
 					<div className="sticky bottom-0 border-t border-[var(--border)] bg-[color-mix(in_srgb,var(--modal-bg)_94%,transparent)] backdrop-blur">
-						<Link href="/notifications" className="block px-4 py-2.5 text-center text-xs font-medium text-[var(--accent)] transition hover:bg-[var(--surface-hover)] hover:text-[var(--accent-hover)]">
+						<Link href="/notifications" onClick={leavePanel} className="block px-4 py-2.5 text-center text-xs font-medium text-[var(--accent)] transition hover:bg-[var(--surface-hover)] hover:text-[var(--accent-hover)]">
 							{viewAllLabel}
 						</Link>
 					</div>

@@ -1,5 +1,5 @@
 import type React from "react";
-import { screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -169,8 +169,9 @@ describe("NotificationBell", () => {
       await userEvent.click(bell); await userEvent.click(bell);
       if (action === "all") await userEvent.click(screen.getByRole("button", { name: "Mark all read" }));
       else {
+        // Opened in another tab: the panel stays, and with it the list the old answer would overwrite.
         link().addEventListener("click", event => event.preventDefault(), { once: true });
-        await userEvent.click(link());
+        fireEvent.click(link(), { ctrlKey: true });
       }
       expect(api.patch).toHaveBeenCalledWith("/api/notifications",
         action === "all" ? { markAllAsRead: true } : { action: "markAsRead", notificationId: "unread" },
@@ -372,6 +373,24 @@ describe("NotificationBell", () => {
 
     expect(screen.queryByRole("dialog", { name: "Notifications" })).not.toBeInTheDocument();
     expect(trigger).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("closes with a notice that is opened here, and stays for one opened in another tab", async () => {
+    vi.mocked(api.get).mockResolvedValue({
+      unreadCount: 0,
+      notifications: [{ id: "n1", title: "Alert: web-1", message: "down", isRead: true, actionUrl: "/alert-rules?incident=i1", createdAt: new Date().toISOString() }],
+    });
+    const user = userEvent.setup();
+    render(<NotificationBell />, { locale: "en" });
+    await user.click(screen.getByRole("button", { name: "Notifications" }));
+    const link = await screen.findByRole("link", { name: /Alert: web-1/ });
+    link.addEventListener("click", (event) => event.preventDefault());
+    await user.keyboard("{Control>}");
+    await user.click(link);
+    await user.keyboard("{/Control}");
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    await user.click(link);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("uses client-side Next links for notification navigation targets", async () => {
