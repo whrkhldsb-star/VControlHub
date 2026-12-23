@@ -54,7 +54,7 @@ export type { FolderProp } from "./file-list-model";
 export function FileListClient(props: FileListClientProps) {
   const model = useFileListSelection(props);
   return (
-    <FileActionsProvider onChanged={props.onRefresh} onCleared={model.selection.clearSelection}>
+    <FileActionsProvider onChanged={props.onRefresh} onCleared={model.selection.clearSelection} nodes={props.nodes}>
       <FileListBody {...props} model={model} />
     </FileActionsProvider>
   );

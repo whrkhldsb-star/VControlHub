@@ -30,6 +30,7 @@ import { ShareDialog } from "./file-sharing-dialogs";
 import { FilePreferencesDialog } from "./file-preferences-dialog";
 import { containingFolderPath } from "./file-entry-utils";
 import { FolderBrowser } from "./folder-destination-picker";
+import { DestinationNodeList, type DestinationNode } from "./destination-nodes";
 import { submitFileOperation } from "./file-operation-controls";
 import { randomId } from "@/lib/ui/random-id";
 
@@ -90,8 +91,10 @@ export function validateEntryName(name: string): "required" | "invalidChars" | "
 	return null;
 }
 
-export function FileActionsProvider({ children, onChanged, onCleared }: {
+export function FileActionsProvider({ children, onChanged, onCleared, nodes }: {
 	children: ReactNode;
+	/** The storage nodes of the page, for "copy to" and "move to" another node. */
+	nodes?: DestinationNode[];
 	/** Refresh the listing after a change finished. */
 	onChanged?: () => void;
 	/** Clear the selection after a batch action was accepted. */
@@ -152,7 +155,7 @@ export function FileActionsProvider({ children, onChanged, onCleared }: {
 			{children}
 			{pending?.kind === "rename" ? <RenameDialog key={pending.target.id} target={pending.target} onClose={close} onDone={changed} /> : null}
 			{pending?.kind === "move" || pending?.kind === "copy" ? (
-				<TransferDialog key={pending.kind} mode={pending.kind} targets={pending.targets} onClose={close} onDone={changed} onQueued={cleared} />
+				<TransferDialog key={pending.kind} mode={pending.kind} targets={pending.targets} nodes={nodes} onClose={close} onDone={changed} onQueued={cleared} />
 			) : null}
 			{pending?.kind === "delete" ? <DeleteDialog targets={pending.targets} onClose={close} onDone={changed} onQueued={cleared} /> : null}
 			{pending?.kind === "share" ? <ShareDialog targets={pending.targets} onClose={close} /> : null}
@@ -243,9 +246,10 @@ function RenameDialog({ target, onClose, onDone }: { target: FileActionTarget; o
 	);
 }
 
-function TransferDialog({ mode, targets, onClose, onDone, onQueued }: {
+function TransferDialog({ mode, targets, nodes, onClose, onDone, onQueued }: {
 	mode: "move" | "copy";
 	targets: FileActionTarget[];
+	nodes?: DestinationNode[];
 	onClose: () => void;
 	onDone: () => void;
 	onQueued: () => void;
@@ -256,7 +260,14 @@ function TransferDialog({ mode, targets, onClose, onDone, onQueued }: {
 	const { addToast } = useToast();
 	const first = targets[0]!;
 	const sourceFolders = useMemo(() => new Set(targets.map((target) => containingFolderPath(target.relativePath))), [targets]);
-	const [path, setPath] = useState(() => (sourceFolders.size === 1 ? [...sourceFolders][0]! : ""));
+	const startPath = sourceFolders.size === 1 ? [...sourceFolders][0]! : "";
+	const [path, setPath] = useState(startPath);
+	// The node the items go to: the one they are on until another is opened from "Locations".
+	const [nodeId, setNodeId] = useState(first.storageNodeId);
+	const [choosing, setChoosing] = useState(false);
+	const across = nodeId !== first.storageNodeId;
+	const destination = nodes?.find((node) => node.id === nodeId);
+	const canChoose = (nodes?.filter((node) => node.canWrite !== false).length ?? 0) > 1;
 	const [ready, setReady] = useState(false);
 	const [policy, setPolicy] = useState<"rename" | "skip" | "overwrite">("rename");
 	const [busy, setBusy] = useState(false);
@@ -265,17 +276,18 @@ function TransferDialog({ mode, targets, onClose, onDone, onQueued }: {
 	const policyId = useId();
 	const movedFolders = useMemo(() => new Set(targets.filter((target) => target.entryType === "DIRECTORY").map((target) => target.relativePath)), [targets]);
 	// Moving into the folder the items already sit in, or into a moved folder, is a no-op or a loop.
-	const sameFolder = mode === "move" && sourceFolders.size === 1 && sourceFolders.has(path);
-	const insideMoved = [...movedFolders].some((folder) => path === folder || path.startsWith(`${folder}/`));
+	const sameFolder = !across && mode === "move" && sourceFolders.size === 1 && sourceFolders.has(path);
+	const insideMoved = !across && [...movedFolders].some((folder) => path === folder || path.startsWith(`${folder}/`));
+	const blocked = choosing || !ready || sameFolder || insideMoved;
 	const label = targets.length === 1 ? first.name : t("filesPage.drive.itemCount", { count: targets.length });
 
 	async function submit() {
-		if (busy || !ready || sameFolder || insideMoved) return;
+		if (busy || blocked) return;
 		setBusy(true);
 		setError("");
 		const targetDir = path || ".";
 		try {
-			if (mode === "move" && targets.length === 1) {
+			if (mode === "move" && targets.length === 1 && !across) {
 				const result = await api.patch<{ success?: string }>(`/api/files/${encodeURIComponent(first.id)}`, {
 					operation: "move", targetDir, conflictPolicy: policy,
 				}, { expectedTeamId: currentTeamId });
@@ -285,9 +297,9 @@ function TransferDialog({ mode, targets, onClose, onDone, onQueued }: {
 				return;
 			}
 			const ids = targets.map((target) => target.id);
-			const key = JSON.stringify([mode, ids, targetDir, policy]);
+			const key = JSON.stringify([mode, ids, targetDir, policy, nodeId]);
 			if (attempt.current?.key !== key) attempt.current = { key, id: randomId() };
-			await submitFileOperation({ action: mode, fileEntryIds: ids, targetDir, policy }, attempt.current.id);
+			await submitFileOperation({ action: mode, fileEntryIds: ids, targetDir, policy, ...(across && { targetNodeId: nodeId }) }, attempt.current.id);
 			attempt.current = null;
 			addToast("info", t("fileOperations.queued"));
 			onClose();
@@ -312,21 +324,35 @@ function TransferDialog({ mode, targets, onClose, onDone, onQueued }: {
 			description={<span className="break-all">{label}</span>}
 			footer={<>
 				<ActionButton variant="secondary" disabled={busy} onClick={onClose}>{t("common.cancel")}</ActionButton>
-				<ActionButton loading={busy} disabled={!ready || sameFolder || insideMoved} onClick={() => void submit()}>
+				<ActionButton loading={busy} disabled={blocked} onClick={() => void submit()}>
 					{t(mode === "move" ? "filesPage.drive.moveHere" : "filesPage.drive.copyHere")}
 				</ActionButton>
 			</>}
 		>
 			<div className="flex flex-col gap-4">
-				<FolderBrowser
-					nodeId={first.storageNodeId}
-					nodeName={first.storageNodeName}
-					path={path}
-					onPathChange={setPath}
-					disabledPaths={mode === "move" ? movedFolders : undefined}
-					onReadyChange={setReady}
-					allowCreate
-				/>
+				{choosing && nodes ? (
+					<DestinationNodeList nodes={nodes} currentNodeId={first.storageNodeId} onOpen={(next) => {
+						setReady(false);
+						setNodeId(next);
+						setPath(next === first.storageNodeId ? startPath : "");
+						setChoosing(false);
+					}} />
+				) : (
+					<FolderBrowser
+						key={nodeId}
+						nodeId={nodeId}
+						nodeName={destination?.name ?? first.storageNodeName}
+						path={path}
+						onPathChange={setPath}
+						disabledPaths={mode === "move" && !across ? movedFolders : undefined}
+						onReadyChange={setReady}
+						allowCreate
+						onLocations={canChoose ? () => setChoosing(true) : undefined}
+					/>
+				)}
+				{across && !choosing ? (
+					<Notice tone="info">{t(mode === "move" ? "filesPage.transfer.moveAcross" : "filesPage.transfer.copyAcross", { node: destination?.name ?? "" })}</Notice>
+				) : null}
 				{sameFolder ? <p className="text-xs text-[var(--text-muted)]">{t("filesPage.drive.sameFolderHint")}</p> : null}
 				{insideMoved ? <p className="text-xs text-[var(--warning)]">{t("filesPage.drive.insideMovedHint")}</p> : null}
 				<FormField label={t("fileOperations.conflict")} htmlFor={policyId}>

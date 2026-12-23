@@ -90,10 +90,11 @@ export function DriveSidebar({
 						<span className="truncate">{t("filePreferences.tags")}</span>
 					</button>
 					<FileOperationTasks
-						trigger={({ active, open }) => (
+						trigger={({ active, open, percent }) => (
 							<button type="button" onClick={open} className={cn(ITEM_CLASS, ITEM_IDLE)}>
 								<ListIcon size={16} className="shrink-0" aria-hidden />
 								<span className="truncate">{t("fileOperations.tasks")}</span>
+								{percent !== null ? <span className="shrink-0 text-xs tabular-nums text-[var(--text-muted)]">{percent}%</span> : null}
 								{active > 0 ? (
 									<span className="ml-auto inline-flex min-w-5 items-center justify-center rounded-full bg-[var(--color-action)] px-1.5 text-[11px] font-semibold text-[var(--solid-action-fg)]">
 										{active}

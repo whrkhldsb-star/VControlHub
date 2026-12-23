@@ -6,7 +6,8 @@ import { Dialog } from "@/components/ui/dialog";
 import { Disclosure } from "@/components/ui/disclosure";
 import { EmptyState } from "@/components/page-shell";
 import { ActionButton } from "@/components/action-button";
-import { IconButton, Notice } from "@/components/ui-primitives";
+import { IconButton, Notice, ProgressBar } from "@/components/ui-primitives";
+import { formatBytes } from "@/lib/format/bytes";
 import { useToast } from "@/components/toast-provider";
 import { api } from "@/lib/http/api-client";
 import { getErrorMessage } from "@/lib/http/error-message";
@@ -36,6 +37,8 @@ type Job = {
   count: number | null;
   status: string;
   progress: string | null;
+  /** A copy or move to another node: bytes so far of the indexed total. */
+  bytes?: { done: number; total: number } | null;
   errorMessage: string | null;
   result?: { items?: FileOperationResult[] } | null;
   cancelRequested?: boolean;
@@ -55,8 +58,8 @@ async function fetchOperations(signal: AbortSignal) {
  * toast — the list opens only when asked, through `trigger`.
  */
 export function FileOperationTasks({ trigger }: {
-  /** Renders the control that opens the task list; `active` counts running jobs. */
-  trigger: (state: { active: number; open: () => void }) => ReactNode;
+  /** Renders the control that opens the task list; `active` counts running jobs, `percent` their bytes so far. */
+  trigger: (state: { active: number; open: () => void; percent: number | null }) => ReactNode;
 }) {
   const { t } = useI18n();
   const { addToast } = useToast();
@@ -104,7 +107,12 @@ export function FileOperationTasks({ trigger }: {
     },
   });
   const jobs = data ?? [];
-  const active = jobs.filter((job) => ACTIVE.includes(job.status)).length;
+  const running = jobs.filter((job) => ACTIVE.includes(job.status));
+  const active = running.length;
+  const measured = running.flatMap((job) => (job.bytes && job.bytes.total > 0 ? [job.bytes] : []));
+  const percent = measured.length
+    ? Math.floor((100 * measured.reduce((sum, bytes) => sum + Math.min(bytes.done, bytes.total), 0)) / measured.reduce((sum, bytes) => sum + bytes.total, 0))
+    : null;
   const error = actionError ?? loadError;
 
   useEffect(() => {
@@ -121,7 +129,7 @@ export function FileOperationTasks({ trigger }: {
 
   return (
     <>
-      {trigger({ active, open: () => setOpen(true) })}
+      {trigger({ active, open: () => setOpen(true), percent })}
       <Dialog size="xl" open={open} onClose={() => setOpen(false)} title={t("fileOperations.tasks")}>
         {error ? (
           <Notice tone="danger" action={{ label: t("storageUpload.retry"), onClick: () => void refresh() }}>
@@ -161,6 +169,15 @@ export function FileOperationTasks({ trigger }: {
                     </IconButton>
                   ) : null}
                 </div>
+                {job.bytes && job.bytes.total > 0 ? (
+                  <div className="mt-2 flex items-center gap-2">
+                    <ProgressBar value={job.bytes.done} max={job.bytes.total} height="sm" className="flex-1"
+                      label={t("filesPage.transfer.bytes", { done: formatBytes(job.bytes.done), total: formatBytes(job.bytes.total) })} />
+                    <span className="shrink-0 text-xs tabular-nums text-[var(--text-muted)]">
+                      {t("filesPage.transfer.bytes", { done: formatBytes(job.bytes.done), total: formatBytes(job.bytes.total) })}
+                    </span>
+                  </div>
+                ) : null}
                 {job.retry ? (
                   <ActionButton
                     size="sm"

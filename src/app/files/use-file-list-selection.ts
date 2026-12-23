@@ -29,7 +29,7 @@ export type FileListClientProps = {
   /** Show the storage node of each entry (all-nodes and search listings). */
   showSource?: boolean;
   /** Storage nodes, to show node roots as locations rather than folders. */
-  nodes?: Array<{ id: string; name: string; driver: string; teamName?: string | null }>;
+  nodes?: Array<{ id: string; name: string; driver: string; teamName?: string | null; canWrite?: boolean; healthStatus?: string | null }>;
   selectionScopeSeed?: string;
   selectionPage?: number;
   onFolderClick?: (path: string) => void;

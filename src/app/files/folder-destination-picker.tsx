@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { redirectForSession } from "@/app/account/password/redirect-for-session";
 import { useEffect, useId, useRef, useState } from "react";
 import { ActionButton } from "@/components/action-button";
-import { ChevronRight, Folder, FolderPlus, Home } from "@/components/icons";
+import { ChevronRight, Folder, FolderPlus, HardDrive, Home } from "@/components/icons";
 import { Pagination } from "@/components/pagination";
 import { IconButton, InlineLoading, Notice } from "@/components/ui-primitives";
 import { useApiResource } from "@/lib/hooks/use-api-resource";
@@ -23,7 +23,7 @@ type FolderPage = Pick<FilesApiResponse, "folders" | "pagination" | "syncWarning
  * acts on the folder that is on screen. Only the first page syncs the remote
  * directory; later pages read the index (`sync=0`).
  */
-export function FolderBrowser({ nodeId, nodeName, path, onPathChange, disabledPaths, onReadyChange, allowCreate }: {
+export function FolderBrowser({ nodeId, nodeName, path, onPathChange, disabledPaths, onReadyChange, allowCreate, onLocations }: {
 	nodeId: string;
 	/** Shown as the root of the location bar. */
 	nodeName?: string;
@@ -35,6 +35,8 @@ export function FolderBrowser({ nodeId, nodeName, path, onPathChange, disabledPa
 	onReadyChange?: (ready: boolean) => void;
 	/** Offer "New folder" in the folder on screen, and open the folder once it is made. */
 	allowCreate?: boolean;
+	/** A first crumb above the node's root, and "up" from it, go back to the list of storage nodes. */
+	onLocations?: () => void;
 }) {
 	const { t } = useI18n();
 	const createId = useId();
@@ -99,11 +101,21 @@ export function FolderBrowser({ nodeId, nodeName, path, onPathChange, disabledPa
 	return (
 		<div className="flex flex-col gap-3">
 			<nav aria-label={t("filesBrowserSpa.breadcrumbAria")} className="flex min-w-0 items-center gap-1 text-sm">
-				<IconButton label={t("fileListClient.upLevel")} disabled={!path || loading}
-					onClick={() => navigate(segments.slice(0, -1).join("/"))}>
+				<IconButton label={t("fileListClient.upLevel")} disabled={(!path && !onLocations) || loading}
+					onClick={() => (path ? navigate(segments.slice(0, -1).join("/")) : onLocations?.())}>
 					<ChevronRight size={18} className="-rotate-90" aria-hidden />
 				</IconButton>
 				<div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+					{onLocations ? (
+						<span className="flex items-center gap-1">
+							<button type="button" onClick={onLocations}
+								className="inline-flex items-center gap-1.5 rounded-md px-1.5 py-1 text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]">
+								<HardDrive size={14} aria-hidden />
+								<span>{t("filesPage.transfer.locations")}</span>
+							</button>
+							<ChevronRight size={14} className="shrink-0 text-[var(--text-muted)]" aria-hidden />
+						</span>
+					) : null}
 					<button type="button" onClick={() => navigate("")} disabled={!path}
 						className="inline-flex max-w-[12rem] items-center gap-1.5 truncate rounded-md px-1.5 py-1 text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] disabled:pointer-events-none disabled:text-[var(--text-primary)]">
 						<Home size={14} aria-hidden />
