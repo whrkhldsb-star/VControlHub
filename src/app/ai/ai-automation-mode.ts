@@ -16,6 +16,7 @@
  */
 
 import { DEFAULT_FULL_AUTO_TTL_MINUTES, isAutomaticMode, MAX_FULL_AUTO_TTL_MINUTES } from "@/lib/ai/execution-mode-limits";
+import { FULL_AUTO_TTL_MINUTES } from "@/lib/settings/field-predicates";
 import type { CommandRiskAssessment } from "@/lib/command/risk-classifier";
 import { maxRiskLevel, type CommandRiskLevel } from "@/lib/command/risk-level";
 import { parseParams } from "./ai-hosted-action-utils";
@@ -78,7 +79,7 @@ export const DEFAULT_AI_CAPABILITIES: AiCapabilities = {
 	isPlatformAdmin: false,
 	aiCommandPolicy: "always",
 	fullAutoAllowCritical: false,
-	maxFullAutoTtlMinutes: DEFAULT_FULL_AUTO_TTL_MINUTES,
+	maxFullAutoTtlMinutes: FULL_AUTO_TTL_MINUTES.default,
 	defaultFullAutoTtlMinutes: DEFAULT_FULL_AUTO_TTL_MINUTES,
 };
 
@@ -255,10 +256,10 @@ export function nextCycleMode(current: AutomationMode, caps: AiCapabilities): Au
 }
 
 /**
- * The Full auto windows offered: half an hour for a quick fix up to a seven-day maintenance week. Four hours is the
+ * The Full auto windows offered: half an hour for a quick fix up to a seven-day maintenance week. Half an hour is the
  * platform default (DEFAULT_FULL_AUTO_TTL_MINUTES), so it is one of them.
  */
-export const FULL_AUTO_TTL_CHOICES = [30, 120, DEFAULT_FULL_AUTO_TTL_MINUTES, 480, 1_440, MAX_FULL_AUTO_TTL_MINUTES] as const;
+export const FULL_AUTO_TTL_CHOICES = [DEFAULT_FULL_AUTO_TTL_MINUTES, 120, 240, 480, 1_440, MAX_FULL_AUTO_TTL_MINUTES] as const;
 
 /** The Full auto windows offered, capped by the platform's maximum. */
 export function fullAutoTtlOptions(maxMinutes: number): number[] {

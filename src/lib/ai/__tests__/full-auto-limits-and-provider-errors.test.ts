@@ -67,9 +67,9 @@ const decide = (overrides: Partial<Parameters<typeof decideAiAutoExecution>[0]> 
 /* ── 1C Full auto that can finish the job ──────────────────────────── */
 
 describe("1C Full auto lasts long enough and does enough to finish a job, inside every hard limit", () => {
-  it("bounds grants by the configured ceiling while keeping the seven-day request limit and four-hour default", () => {
+  it("[F-18a] bounds grants by the configured ceiling while keeping the seven-day request limit and a half-hour default", () => {
     expect(MAX_FULL_AUTO_TTL_MINUTES).toBe(10_080);
-    expect(DEFAULT_FULL_AUTO_TTL_MINUTES).toBe(240);
+    expect(DEFAULT_FULL_AUTO_TTL_MINUTES).toBe(30);
     expect(FULL_AUTO_TTL_MAX_MINUTES).toBe(MAX_FULL_AUTO_TTL_MINUTES);
     const base = { providerId: "p", model: "m", automationMode: "FULL_AUTO" as const };
     expect(createConversationSchema.safeParse({ ...base, automationModeTtlMinutes: 10_080 }).success).toBe(true);
@@ -79,8 +79,9 @@ describe("1C Full auto lasts long enough and does enough to finish a job, inside
     expect(updateConversationSchema.safeParse({ automationMode: "FULL_AUTO", automationModeTtlMinutes: 10_081 }).success).toBe(false);
     expect(updateConversationSchema.safeParse({ automationMode: "PLAN_ONLY" }).success).toBe(true);
     expect(limits.clampFullAutoTtlMinutes(10_080, 60)).toBe(60);
-    expect(limits.clampFullAutoTtlMinutes(undefined, 60)).toBe(60);
-    expect(limits.clampFullAutoTtlMinutes(undefined, 10_080)).toBe(240);
+    expect(limits.clampFullAutoTtlMinutes(undefined, 60)).toBe(30);
+    expect(limits.clampFullAutoTtlMinutes(undefined, 10)).toBe(10);
+    expect(limits.clampFullAutoTtlMinutes(undefined, 10_080)).toBe(30);
     expect(limits.clampFullAutoTtlMinutes(20_000, 20_000)).toBe(10_080);
   });
 
@@ -90,11 +91,12 @@ describe("1C Full auto lasts long enough and does enough to finish a job, inside
     expect(fullAutoTtlOptions(1_440)).toEqual([30, 120, 240, 480, 1_440]);
     expect(fullAutoTtlOptions(60)).toEqual([30]);
     expect(fullAutoTtlOptions(10)).toEqual([10]);
+    expect(defaultFullAutoTtl({ maxFullAutoTtlMinutes: 10_080, defaultFullAutoTtlMinutes: DEFAULT_FULL_AUTO_TTL_MINUTES })).toBe(30);
     expect(defaultFullAutoTtl({ maxFullAutoTtlMinutes: 10_080, defaultFullAutoTtlMinutes: 240 })).toBe(240);
     // A default that is not offered: the longest window that does not exceed it.
     expect(defaultFullAutoTtl({ maxFullAutoTtlMinutes: 10_080, defaultFullAutoTtlMinutes: 300 })).toBe(240);
     expect(defaultFullAutoTtl({ maxFullAutoTtlMinutes: 60, defaultFullAutoTtlMinutes: 240 })).toBe(30);
-    expect(DEFAULT_AI_CAPABILITIES).toMatchObject({ maxFullAutoTtlMinutes: 240, defaultFullAutoTtlMinutes: 240 });
+    expect(DEFAULT_AI_CAPABILITIES).toMatchObject({ maxFullAutoTtlMinutes: 240, defaultFullAutoTtlMinutes: 30 });
   });
 
   it("names a window in hours and days, never 10080 minutes", () => {

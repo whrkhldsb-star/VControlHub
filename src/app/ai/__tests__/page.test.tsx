@@ -109,7 +109,8 @@ describe("/ai page", () => {
 			aiCommandPolicy: "never",
 			fullAutoAllowCritical: true,
 			maxFullAutoTtlMinutes: 240,
-			defaultFullAutoTtlMinutes: 240,
+			// [F-18a] Full auto preselects its shortest window; the saved ceiling stays as it was.
+			defaultFullAutoTtlMinutes: 30,
 		});
 	});
 
@@ -120,11 +121,11 @@ describe("/ai page", () => {
 		expect(minimum).toMatchObject({ maxFullAutoTtlMinutes: 5, defaultFullAutoTtlMinutes: 5 });
 		expect(fullAutoTtlOptions(minimum.maxFullAutoTtlMinutes)).toEqual([5]);
 		const lowered = await load();
-		expect(lowered).toMatchObject({ maxFullAutoTtlMinutes: 60, defaultFullAutoTtlMinutes: 60 });
+		expect(lowered).toMatchObject({ maxFullAutoTtlMinutes: 60, defaultFullAutoTtlMinutes: 30 });
 		expect(fullAutoTtlOptions(lowered.maxFullAutoTtlMinutes)).toEqual([30]);
 		const raised = await load();
 		expect(fullAutoTtlOptions(raised.maxFullAutoTtlMinutes)).toContain(10_080);
-		expect(defaultFullAutoTtl(raised)).toBe(240);
+		expect(defaultFullAutoTtl(raised)).toBe(30);
 	});
 
 	it("names only the modes an operator's permissions allow", async () => {

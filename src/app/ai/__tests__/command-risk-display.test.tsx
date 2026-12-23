@@ -30,7 +30,7 @@ describe("the command risk and the assistant's tool floor", () => {
 	it("shows the same risk as command review and explains the more restrictive automation rule", () => {
 		render(<AiToolApprovalCard approval={proposal} busy={false} onDecide={vi.fn()} />);
 		expect(screen.getByText("低风险")).toBeInTheDocument();
-		expect(screen.getByText(/至少按中风险/)).toBeInTheDocument();
+		expect(screen.getByText(/命令本身是低风险；.*按中风险处理/)).toBeInTheDocument();
 		expect(proposal.effectiveRisk).toBe("medium");
 		fireEvent.click(screen.getByRole("button", { name: "编辑命令" }));
 		for (const [command, risk] of [["systemctl restart nginx", "中风险"], ["rm -rf /srv/app/old", "高风险"]] as const) {
@@ -52,14 +52,17 @@ describe("the command risk and the assistant's tool floor", () => {
 			trackedActions={{}} canReviewOwn={false} canCancel={false} cancel={vi.fn()} rollbackById={{}}
 		/>, { locale: "en" });
 		expect(screen.getByText(/Risk.*Low/i)).toBeInTheDocument();
-		expect(screen.getByText(/at least Medium risk/)).toBeInTheDocument();
+		// [F-18c] The badge's level and the floor are one statement, not two that disagree.
+		expect(screen.getByText("The command itself is Low risk; this tool can run commands or change server settings, so the assistant treats it as Medium risk for automatic execution.")).toBeInTheDocument();
+		// [F-18b] The card names the tool in words only, never by its internal name.
+		expect(screen.queryByText("execute_command")).not.toBeInTheDocument();
 	});
 
 	it("names the protected file, not the tool, when the file raised the level", () => {
 		const [restored] = pendingApprovalsFromMessages([{ hostedActions: [protectedRollback] } as unknown as Message]);
 		render(<AiToolApprovalCard approval={restored!} busy={false} onDecide={vi.fn()} />);
 		expect(screen.getByText("高风险")).toBeInTheDocument();
-		expect(screen.getByText("这是受保护的文件，AI 按严重风险处理此更改，并始终请你确认。")).toBeInTheDocument();
+		expect(screen.getByText("命令本身是高风险；这是受保护的文件，AI 按严重风险处理此更改，并始终请你确认。")).toBeInTheDocument();
 		expect(screen.queryByText(/至少按/)).not.toBeInTheDocument();
 	});
 
@@ -69,7 +72,7 @@ describe("the command risk and the assistant's tool floor", () => {
 			trackedActions={{}} canReviewOwn={false} canCancel={false} cancel={vi.fn()} rollbackById={{}}
 		/>, { locale: "en" });
 		expect(screen.getByText(/Risk.*High/i)).toBeInTheDocument();
-		expect(screen.getByText("This is a protected file, so the assistant treats the change as Critical risk and always asks for your confirmation.")).toBeInTheDocument();
+		expect(screen.getByText("The command itself is High risk; this is a protected file, so the assistant treats the change as Critical risk and always asks for your confirmation.")).toBeInTheDocument();
 		expect(screen.queryByText(/at least/)).not.toBeInTheDocument();
 	});
 
@@ -84,7 +87,7 @@ describe("the command risk and the assistant's tool floor", () => {
 		fireEvent.click(screen.getByRole("button", { name: "编辑命令" }));
 		fireEvent.change(screen.getByRole("textbox"), { target: { value: "df -h" } });
 		expect(screen.getByText("低风险")).toBeInTheDocument();
-		expect(screen.getByText(/至少按中风险/)).toBeInTheDocument();
+		expect(screen.getByText(/命令本身是低风险；.*按中风险处理/)).toBeInTheDocument();
 	});
 
 	it("shows a card that does not record the command's own level at the level that governed it", () => {

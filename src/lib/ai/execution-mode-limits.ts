@@ -13,8 +13,11 @@ import type { AiAutomationMode } from "@prisma/client";
 export const MAX_MUTATING_STEPS_PER_TURN = 20;
 /** Absolute request limit. The installation may set a shorter ceiling for new grants and renewals. */
 export const MAX_FULL_AUTO_TTL_MINUTES = 10_080;
-/** The window when none is chosen (an API client): half a working day. */
-export const DEFAULT_FULL_AUTO_TTL_MINUTES = 240;
+/**
+ * The window when none is chosen, and the one the Full auto dialog preselects: the shortest offered, since Full auto
+ * runs high-risk changes unasked. A longer one is a deliberate choice; the installation's ceiling is a setting of its own.
+ */
+export const DEFAULT_FULL_AUTO_TTL_MINUTES = 30;
 
 /** The request schema and installation setting each validate their inputs before a grant. */
 export function clampFullAutoTtlMinutes(requested: number | undefined, platformMax: number): number {

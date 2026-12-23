@@ -242,7 +242,7 @@ export function AiToolApprovalCard({
 
 				{display.floor && (
 					<p className="mt-1 text-xs text-[var(--text-secondary)]">
-						{t(display.floor.note, { risk: label(`aiPage.risk.${display.floor.level}`, display.floor.level) })}
+						{t(display.floor.note, { risk: label(`aiPage.risk.${display.floor.level}`, display.floor.level), own: label(`aiPage.risk.${display.risk}`, display.risk) })}
 					</p>
 				)}
 				{!isAutomation ? (

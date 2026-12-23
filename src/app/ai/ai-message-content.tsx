@@ -1,4 +1,5 @@
 import Image from "next/image";
+import { Disclosure } from "@/components/ui/disclosure";
 import { memo, type ReactNode } from "react";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { renderMessageMarkdown } from "./ai-markdown-renderer";
@@ -53,14 +54,9 @@ export function AiMessageBody({
   return (
     <>
       {msg.reasoningContent && (
-        <details className="mb-2">
-          <summary className="text-xs text-[var(--text-muted)] cursor-pointer hover:text-[var(--text-muted)]">
-            {t("aiPage.thinkingProcess")}
-          </summary>
-          <div className="mt-1 p-2 bg-[var(--input-bg)] rounded-lg text-xs text-[var(--text-muted)] whitespace-pre-wrap">
-            {msg.reasoningContent}
-          </div>
-        </details>
+        <Disclosure variant="inset" className="mb-2" title={t("aiPage.thinkingProcess")}>
+          <div className="whitespace-pre-wrap text-xs text-[var(--text-muted)]">{msg.reasoningContent}</div>
+        </Disclosure>
       )}
       {withheld ? (
         <div data-withheld-reply={msg.withheldReason ?? "access_changed"} className="flex items-start gap-2 text-[var(--text-muted)]">
@@ -198,14 +194,9 @@ export function AiStreamingReply({
       </div>
       <div data-tile className="max-w-[88%] px-3 py-2 text-sm leading-relaxed text-[var(--text-secondary)] sm:max-w-[80%] sm:px-4 sm:py-2.5">
         {streamReasoning && (
-          <details open className="mb-2">
-            <summary className="text-xs text-[var(--color-action-text)]/60 cursor-pointer">
-              {t("aiPage.thinking")}
-            </summary>
-            <div className="mt-1 p-2 bg-[var(--input-bg)] rounded-lg text-xs text-[var(--text-muted)] whitespace-pre-wrap">
-              {streamReasoning}
-            </div>
-          </details>
+          <Disclosure variant="inset" defaultOpen className="mb-2" title={t("aiPage.thinking")}>
+            <div className="whitespace-pre-wrap text-xs text-[var(--text-muted)]">{streamReasoning}</div>
+          </Disclosure>
         )}
         {streamContent ? <div className="break-words"><MessageMarkdown content={streamContent} {...copyLabels} /></div> : null}
         {streamSteps.length > 0 ? (

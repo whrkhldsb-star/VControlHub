@@ -8,6 +8,7 @@
  */
 import { Check, Clock, Loader2, X } from "@/components/icons";
 import { Badge } from "@/components/ui-primitives";
+import { Disclosure } from "@/components/ui/disclosure";
 import { useI18n } from "@/lib/i18n/use-locale";
 
 import { AiLiveActionPanel } from "./ai-live-action-panel";
@@ -82,10 +83,9 @@ export function AiStreamSteps({
 							</p>
 						) : null}
 						{step.output && !tracked ? (
-							<details className="ml-[18px] mt-0.5">
-								<summary className="cursor-pointer hover:text-[var(--text-primary)]">{t("aiPage.step.output")}</summary>
-								<pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-all border-l border-[var(--border)] pl-2 font-mono text-[11px] text-[var(--text-secondary)]">{step.output}</pre>
-							</details>
+							<Disclosure variant="inset" className="ml-[18px] mt-0.5" title={t("aiPage.step.output")}>
+								<pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all font-mono text-[11px] text-[var(--text-secondary)]">{step.output}</pre>
+							</Disclosure>
 						) : null}
 						{tracked ? (
 							<div className="ml-[18px]">

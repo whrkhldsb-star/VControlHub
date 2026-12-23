@@ -6,6 +6,7 @@ import {
   summarizeActionResult,
 } from "./ai-hosted-action-utils";
 import { Badge } from "@/components/ui-primitives";
+import { Disclosure } from "@/components/ui/disclosure";
 import { cn } from "@/lib/ui/cn";
 import { AiConfigRollbackButton, AiLiveActionPanel } from "./ai-live-action-panel";
 import { useLabel } from "./ai-tool-approval-card";
@@ -112,7 +113,6 @@ export function AiMessageActions({
               ) : null}
             </div>
             <div className="mt-0.5 flex flex-wrap gap-x-3 gap-y-1 text-xs text-[var(--text-muted)]">
-              <span>{action.actionType}</span>
               <span className={risk === "critical" ? "text-[var(--danger)]" : risk === "high" ? "text-[var(--warning)]" : undefined}>
                 {t("aiPage.riskLabel")}
                 {label(`aiPage.risk.${risk}`, risk)}
@@ -124,7 +124,7 @@ export function AiMessageActions({
               )}
             </div>
             {floor && action.status !== "PENDING_APPROVAL" && <p className="mt-1 text-xs text-[var(--text-secondary)]">
-              {t(floor.note, { risk: label(`aiPage.risk.${floor.level}`, floor.level) })}
+              {t(floor.note, { risk: label(`aiPage.risk.${floor.level}`, floor.level), own: label(`aiPage.risk.${risk}`, risk) })}
             </p>}
             {action.errorMessage && (
               <p className="mt-1 break-words text-xs text-[var(--danger)]">
@@ -205,14 +205,11 @@ export function AiMessageActions({
               );
             })()}
             {action.result && action.result !== "null" && (
-              <details className="mt-1 text-xs">
-                <summary className="cursor-pointer text-[var(--text-muted)] hover:text-[var(--text-primary)]">
-                  {t("aiPage.actionResult")}
-                </summary>
-                <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-all border-l border-[var(--border)] pl-2 text-xs text-[var(--text-secondary)]">
+              <Disclosure variant="inset" className="mt-1" title={t("aiPage.actionResult")}>
+                <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all text-xs text-[var(--text-secondary)]">
                   {formatActionResult(action.result)}
                 </pre>
-              </details>
+              </Disclosure>
             )}
           </div>
         );
