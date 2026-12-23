@@ -1732,7 +1732,7 @@
   "auth.2fa-recovery-leave-stay": "Stay and save them",
   "auth.2fa-recovery-leave-confirm": "Leave anyway",
   "auth.account-security": "Account security",
-  "auth.account-security-description": "Manage this account’s sign-in password, two-factor authentication and signed-in sessions.",
+  "auth.account-security-description": "Manage this account’s sign-in password and two-factor authentication, or sign it out on every device.",
   "auth.2fa-prerequisite": "Before you turn on two-factor, install an authenticator app on your phone (such as Google Authenticator, Microsoft Authenticator or 1Password); setup asks you to scan a QR code with it.",
   "accountSecurity.signOutAllTitle": "Sign out of all devices",
   "accountSecurity.signOutAllDescription": "Revoke this account's sessions on every device, including long-lived “remember me” sessions, together with the API tokens it created. Use when you suspect a session has leaked.",

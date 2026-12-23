@@ -1732,7 +1732,7 @@
   "auth.2fa-recovery-leave-stay": "留在此页保存",
   "auth.2fa-recovery-leave-confirm": "仍然离开",
   "auth.account-security": "账户安全",
-  "auth.account-security-description": "管理此账号的登录密码、两步验证和已登录的设备会话。",
+  "auth.account-security-description": "管理此账号的登录密码和两步验证，也可以让此账号在所有设备上退出登录。",
   "auth.2fa-prerequisite": "开启两步验证前，请先在手机上安装身份验证器应用（如 Google Authenticator、Microsoft Authenticator 或 1Password），开启时需要用它扫描二维码。",
   "accountSecurity.signOutAllTitle": "退出所有设备",
   "accountSecurity.signOutAllDescription": "撤销此账号在所有设备上的登录会话（包括“记住我”的长效会话），并吊销它创建的 API 令牌。适合怀疑会话泄漏时使用。",
