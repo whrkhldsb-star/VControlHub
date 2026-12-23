@@ -6,7 +6,7 @@ import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 import { getVisibleNotificationForPush } from "../inbox";
 import { createNotification, getUnreadCount, notifyCommandResult, type NotificationType } from "../service";
-import { settleAllNotices } from "../settled";
+import { settleAllNotices, settleNotices } from "../settled";
 
 const pushed = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/notification/publisher", () => ({ pushUnreadCount: pushed, pushNotification: vi.fn() }));
@@ -71,6 +71,16 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("what the un
 		await resolveAlertIncidentManually({ incidentId: `${id}-closed`, userId: id, session });
 		for (const userId of [id, colleague]) expect(await unread(userId)).toEqual(["server_alert open"]);
 		expect(new Set(pushed.mock.calls.map(([userId]) => userId))).toEqual(new Set([id, colleague]));
+	});
+
+	it("keeps one notice of an alert that is still open, the newest: an escalation says what the ones before it said", async () => {
+		await incident("loud");
+		await alert("loud");
+		await alert("loud", colleague);
+		const escalation = await alert("loud");
+		await settleNotices({ incidentId: `${id}-loud` });
+		expect((await prisma.notification.findMany({ where: { userId: id, isRead: false } })).map((row) => row.id)).toEqual([escalation.id]);
+		expect(await unread(colleague)).toEqual(["server_alert loud"]);
 	});
 
 	it("drops what waited for a decision, and an approval once its command has ended", async () => {

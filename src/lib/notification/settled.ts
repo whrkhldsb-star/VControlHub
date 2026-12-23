@@ -2,7 +2,8 @@
  * The unread count is what needs somebody. Good news (a command that succeeded, an alert that is over) is stored read:
  * it stands in the list and is told to an open page, and adds nothing to the count. And a matter that is settled takes
  * the notices that called for somebody with it, for everybody they went to: an alert that closed or that a person took
- * over, a request that was decided, an approved one that ended. A failure stays unread until somebody reads it.
+ * over, a request that was decided, an approved one that ended. Of an open alert only the newest notice counts, because an
+ * escalation says all the ones before it said. A failure stays unread until somebody reads it.
  */
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
@@ -23,7 +24,9 @@ const INCIDENT_LINK = incidentUrl("");
 const REQUEST_ID = Prisma.sql`COALESCE(n."messageParams"->>'requestId', substring(n."actionUrl" FROM 'requestId=([^&#]+)'))`;
 
 const ALERT_SETTLED = Prisma.sql`(n.type = 'server_alert' AND starts_with(COALESCE(n."actionUrl", ''), ${INCIDENT_LINK})
-	AND NOT EXISTS (SELECT 1 FROM alert_incidents i WHERE i.id = substr(n."actionUrl", ${INCIDENT_LINK.length + 1}::int) AND i.status = 'OPEN'))`;
+	AND (NOT EXISTS (SELECT 1 FROM alert_incidents i WHERE i.id = substr(n."actionUrl", ${INCIDENT_LINK.length + 1}::int) AND i.status = 'OPEN')
+		OR EXISTS (SELECT 1 FROM notifications later WHERE later."userId" = n."userId" AND later.type = 'server_alert'
+			AND later."actionUrl" = n."actionUrl" AND later."createdAt" > n."createdAt")))`;
 const REQUEST_SETTLED = Prisma.sql`((n.type = 'command_pending' AND NOT EXISTS (SELECT 1 FROM command_requests c WHERE c.id = ${REQUEST_ID} AND c.status = 'PENDING_APPROVAL'))
 	OR (n.type = 'command_approved' AND NOT EXISTS (SELECT 1 FROM command_requests c WHERE c.id = ${REQUEST_ID} AND c.status IN ('PENDING_APPROVAL', 'APPROVED', 'RUNNING', 'CANCELLING'))))`;
 
@@ -33,7 +36,7 @@ async function markSettled(settled: Prisma.Sql): Promise<number> {
 	return rows.length;
 }
 
-/** Right after an incident closed or was taken over, or a request was decided or ended. A failure here holds nothing up. */
+/** Right after an incident closed, escalated or was taken over, or a request was decided or ended. A failure here holds nothing up. */
 export async function settleNotices(about: { incidentId: string } | { commandRequestId: string }): Promise<void> {
 	try {
 		await markSettled("incidentId" in about

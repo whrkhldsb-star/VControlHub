@@ -174,7 +174,7 @@ export async function dispatchEscalationNotice({ incident, rule, level, minutes,
   const userIds = await resolveNotifyUserIds(rule.onCallUserIds, rule.teamId, target.serverId);
   // On L2+, also include notification:manage users in the same team scope.
   const adminIds = await resolveNotifyUserIds([], rule.teamId, target.serverId);
-  return dispatchChannels({
+  const dispatch = await dispatchChannels({
     target, round, userIds: Array.from(new Set([...userIds, ...adminIds])),
     type: "server_alert",
     notice: incidentNotice("escalated", { ...incident, ruleName: rule.name }, { level, minutes }),
@@ -194,6 +194,8 @@ export async function dispatchEscalationNotice({ incident, rule, level, minutes,
     level,
     teamId: rule.teamId,
   });
+  await settleNotices({ incidentId: incident.id });
+  return dispatch;
 }
 
 /** How long an incident was open, in the platform's language: "6 分钟", "2 小时 5 分钟", "3 天 4 小时". */
