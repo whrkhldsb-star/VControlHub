@@ -230,15 +230,16 @@ artifacts). Rationale, in order of importance:
    `domcontentloaded`. That killed the server mid-suite. `src/server.ts` now
    tolerates `aborted` / `ECONNRESET` / `ERR_STREAM_PREMATURE_CLOSE` / `EPIPE`
    and logs them at `warn` level instead of exiting.
-2. **Local build is still cheaper than artifact transfer.** With the Next.js
-   build cache (`actions/cache@v4` on `.next/cache`) warm, a rebuild in the
-   e2e/dast job is ~1 min. Cross-job artifact upload + download of `.next/`
-   (~200 MB, must include hidden files via `include-hidden-files: true`) plus
+2. **Local build is still cheaper than artifact transfer.** It takes about two
+   minutes. Cross-job artifact upload + download of `.next/` (~200 MB, must
+   include hidden files via `include-hidden-files: true`) plus
    `prisma db push` in the consumer job costs roughly the same wall-clock and
    adds a failure mode (stale `BUILD_ID`, partial upload).
-3. **`.next/cache` is shared across jobs via the cache action**, so the e2e/dast
-   rebuild benefits from the static gate's compiled webpack modules without ever
-   transferring `.next/` itself.
+3. **Every build starts afresh** (`next.config.ts` switches webpack's cache on
+   disk off, and no job stores `.next/cache`). Restored from an earlier run it
+   made the compiler of the server hold 4.2 GB instead of 1.9 GB, which is more
+   than a build is given, and the build no faster (measured 2026-12-23: 210 s
+   with it, 181 s without).
 
 If you reintroduce cross-job `.next` artifact reuse later: set
 `include-hidden-files: true`, verify `BUILD_ID` matches, migrate schema with

@@ -80,17 +80,6 @@ jobs:
           npm run i18n:key-check
           npx prisma format --check
 
-      - &next-cache
-        name: Cache Next.js build
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: |
-            .next/cache
-          key: ${{ runner.os }}-next-${{ hashFiles('package-lock.json') }}-${{ hashFiles('next.config.*') }}
-          restore-keys: |
-            ${{ runner.os }}-next-${{ hashFiles('package-lock.json') }}-
-            ${{ runner.os }}-next-
-
       - name: Build
         run: npm run build
 
@@ -408,7 +397,6 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - *generate-prisma
-      - *next-cache
 
       - &e2e-schema
         name: Apply database schema
@@ -419,8 +407,8 @@ jobs:
         run: npx tsx prisma/seed.ts
 
       # Build in this job (same runner as the server) so .next is never
-      # transferred across jobs. Local rebuild + .next/cache is cheaper and
-      # more reliable than cross-job .next artifacts (see docs/ci-gates.md).
+      # transferred across jobs: more reliable than cross-job artifacts, and
+      # hardly slower (see docs/ci-gates.md).
       - &e2e-build
         name: Build app + runtime
         run: |
@@ -522,7 +510,6 @@ jobs:
         run: npx playwright install --with-deps chromium firefox webkit
 
       - *generate-prisma
-      - *next-cache
       - *e2e-schema
       - *e2e-seed
       - *e2e-build
@@ -597,7 +584,6 @@ jobs:
       - *npm-ci
       - *install-chromium
       - *generate-prisma
-      - *next-cache
       - *e2e-schema
       - *e2e-seed
       - *e2e-build
@@ -647,7 +633,6 @@ jobs:
       - *setup-node
       - *npm-ci
       - *generate-prisma
-      - *next-cache
 
       - *e2e-schema
       - *e2e-build

@@ -17,7 +17,18 @@ const PROXY_CLIENT_MAX_BODY_BYTES = 34 * 1024 * 1024;
 const nextConfig: NextConfig = {
 	experimental: {
 		proxyClientMaxBodySize: PROXY_CLIENT_MAX_BODY_BYTES,
+		// Compile the server, the proxy and the browser one after the other in processes of their own, as Next does
+		// by itself as long as there is no `webpack` setting.
+		webpackBuildWorker: true,
 	},
+	// Every build starts afresh. With webpack's cache of the last build on disk the next one needed twice the memory
+	// (4.2 GB instead of 1.9 GB, more than a build is given), took no less time, and left two gigabytes more behind.
+	webpack: (config, { dev }) => {
+		if (!dev) config.cache = false;
+		return config;
+	},
+	// Next asks for it beside a `webpack` setting: `next dev` and `build:turbopack` do without that one.
+	turbopack: {},
 	// The build checks the application, not its tests (see the file).
 	typescript: { tsconfigPath: "tsconfig.build.json" },
 	// Do not announce the framework in every response ("X-Powered-By: Next.js").
