@@ -17,14 +17,13 @@
 import { createHmac, createHash, randomBytes } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
-import { isIP } from "node:net";
 import { Readable } from "node:stream";
 import { readResponseTextLimited } from "@/lib/http/response-body";
 import { sha256File, verifyRecordedChecksum } from "@/lib/crypto/sha256-file";
 import { fetchWithPinnedDns } from "@/lib/security/pinned-fetch";
 import { isBlockedS3EndpointHost, normalizeOffsiteEndpoint } from "@/lib/settings/offsite-endpoint";
+import { isValidOffsiteBucketName } from "@/lib/settings/offsite-fields";
 
-const VALID_S3_BUCKET_PATTERN = /^(?!.*\.\.)[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/i;
 
 /* ── Public types ────────────────────────────────────────── */
 
@@ -267,7 +266,7 @@ export class S3Client {
 		if (!config.accessKeyId) throw new S3Error("accessKeyId is required", 0, "InvalidAccessKeyId");
 		if (!config.secretAccessKey) throw new S3Error("secretAccessKey is required", 0, "InvalidSecretAccessKey");
 		if (!config.bucket) throw new S3Error("bucket is required", 0, "InvalidBucket");
-		if (!VALID_S3_BUCKET_PATTERN.test(config.bucket) || isIP(config.bucket) !== 0) {
+		if (!isValidOffsiteBucketName(config.bucket)) {
 			throw new S3Error("bucket name is invalid", 0, "InvalidBucket");
 		}
 		if (!config.region) throw new S3Error("region is required", 0, "InvalidRegion");

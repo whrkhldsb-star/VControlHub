@@ -24,6 +24,7 @@ import { zh as opsHardeningZh, en as opsHardeningEn } from "./dictionaries/ops-h
 import { zh as mcpApiZh, en as mcpApiEn } from "./dictionaries/mcp-api";
 import { zh as publicStatusApiZh, en as publicStatusApiEn } from "./dictionaries/public-status-api";
 import { zh as storedSentencesZh, en as storedSentencesEn } from "./dictionaries/stored-sentences";
+import { zh as settingsPageZh, en as settingsPageEn } from "./dictionaries/settings-page";
 import { type Locale } from "./core";
 import { currentCopyLocale } from "./api-copy";
 import { makeT } from "./make-t";
@@ -38,6 +39,10 @@ const fileActionCopy = (files: Record<string, string>, storage: Record<string, s
 const jobTypeCopy = (operationTasks: Record<string, string>) => Object.fromEntries(
 	Object.entries(operationTasks).filter(([key]) => key.startsWith("operationTasks.jobType.")),
 );
+// A refused setting is named as the settings page labels it, and an offsite field's problem as the form says it.
+const settingsFieldCopy = (settings: Record<string, string>) => Object.fromEntries(
+	Object.entries(settings).filter(([key]) => /^settingsClient\.field\..+\.label$/.test(key) || key.startsWith("settingsClient.validate.offsite.")),
+);
 const auditChainTargetCopy = (audit: Record<string, string>) => Object.fromEntries(
 	Object.entries(audit).filter(([key]) => key.startsWith("audit.chain.target.")),
 );
@@ -46,6 +51,7 @@ const zh: Record<string, string> = {
 	...fileActionCopy(filesZh, storageZh, sharesZh),
 	...jobTypeCopy(operationTasksZh),
 	...auditChainTargetCopy(auditZh),
+	...settingsFieldCopy(settingsPageZh),
 	...aiChatApiZh, ...apiCommonZh, ...backendServicesZh, ...downloadsApiZh,
 	...downloadsPageZh, ...openApiSpecZh, ...serversDetectOsApiZh,
 	...serversFileProxyApiZh, ...serversReloadApiZh, ...shareTokenApiZh,
@@ -58,6 +64,7 @@ const en: Record<string, string> = {
 	...fileActionCopy(filesEn, storageEn, sharesEn),
 	...jobTypeCopy(operationTasksEn),
 	...auditChainTargetCopy(auditEn),
+	...settingsFieldCopy(settingsPageEn),
 	...aiChatApiEn, ...apiCommonEn, ...backendServicesEn, ...downloadsApiEn,
 	...downloadsPageEn, ...openApiSpecEn, ...serversDetectOsApiEn,
 	...serversFileProxyApiEn, ...serversReloadApiEn, ...shareTokenApiEn,

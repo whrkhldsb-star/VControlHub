@@ -1,5 +1,9 @@
 import { isValidEmail, parseInteger, type FieldValidationError, type SectionDef } from "./field-schema-core";
 import { IconArchive, IconBot, IconDashboard } from "@/components/nav-icons";
+import { offsiteBucketFieldProblem, offsiteEndpointFieldProblem, offsitePathPrefixFieldProblem } from "@/lib/settings/offsite-fields";
+
+/** An offsite field's problem by the save's own rule, said under the field before the save asks to confirm. */
+const refusal = (key: string | null): FieldValidationError | null => (key ? { key } : null);
 
 /** As the server reads an offsite schedule number: whole digits (spaces around them ignored) within the range. A blank is no policy. */
 function offsiteWholeNumber(value: string, min: number, max: number): FieldValidationError | null {
@@ -64,6 +68,7 @@ export const OFFSITE_SETTINGS_SECTIONS: SectionDef[] = [
 				type: "text",
 				placeholderKey: "settingsClient.field.offsite.endpoint.placeholder",
 				helperTextKey: "settingsClient.field.offsite.endpoint.helper",
+				validate: (value) => refusal(offsiteEndpointFieldProblem(value)),
 			},
 			{
 				key: "offsite.region",
@@ -78,6 +83,7 @@ export const OFFSITE_SETTINGS_SECTIONS: SectionDef[] = [
 				type: "text",
 				placeholderKey: "settingsClient.field.offsite.bucket.placeholder",
 				helperTextKey: "settingsClient.field.offsite.bucket.helper",
+				validate: (value) => refusal(offsiteBucketFieldProblem(value)),
 			},
 			{
 				key: "offsite.accessKeyId",
@@ -102,11 +108,7 @@ export const OFFSITE_SETTINGS_SECTIONS: SectionDef[] = [
 				type: "text",
 				placeholderKey: "settingsClient.field.offsite.pathPrefix.placeholder",
 				helperTextKey: "settingsClient.field.offsite.pathPrefix.helper",
-				validate: (value) => {
-					const trimmed = value.trim();
-					if (!trimmed) return null;
-					return trimmed.endsWith("/") ? null : { key: "settingsClient.validate.offsite.pathPrefix.noSlash" };
-				},
+				validate: (value, settings) => refusal(offsitePathPrefixFieldProblem(value, settings["offsite.enabled"] === "true")),
 			},
 			{
 				key: "offsite.dailyWindowHour",

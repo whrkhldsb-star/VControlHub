@@ -14,8 +14,6 @@
  * 192.168/16, 198.18/15 (benchmark), 224/4 (multicast), 240/4 (reserved).
  */
 
-import { isIPv6 } from "node:net";
-
 export type IpBlocklistOptions = {
 	allowPrivate?: boolean;
 	allowLoopback?: boolean;
@@ -48,9 +46,15 @@ function parseDottedQuad(hostname: string): number[] | null {
  */
 export function expandIpv6Address(address: string): number[] | null {
 	const normalized = address.toLowerCase().replace(/^\[|\]$/g, "");
-	if (!isIPv6(normalized) || normalized.includes("%")) return null;
-	// WHATWG canonicalization converts every dotted IPv4 tail to two hex words.
-	const canonical = new URL(`http://[${normalized}]`).hostname.slice(1, -1);
+	// Only IPv6 characters reach the URL parser, which accepts exactly the IPv6 literals (no zone) and canonicalizes
+	// every dotted IPv4 tail to two hex words. It is the browser's parser too: a settings form checks with this policy.
+	if (!normalized.includes(":") || !/^[0-9a-f:.]+$/.test(normalized)) return null;
+	let canonical: string;
+	try {
+		canonical = new URL(`http://[${normalized}]`).hostname.slice(1, -1);
+	} catch {
+		return null;
+	}
 	const [left, right] = canonical.split("::");
 	const words = (part: string | undefined) => part ? part.split(":").map(word => Number.parseInt(word, 16)) : [];
 	const head = words(left);

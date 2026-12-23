@@ -56,8 +56,9 @@ export const zh: Record<string, string> = {
 	"backend.system.importLocalRootConflict": "无法为本地存储节点 {id} 自动映射客户专用目录，请核对其根路径",
 	"backend.system.importAccountTypeConflict": "导入账号 {id} 的平台管理员身份与客户成员身份冲突，请核对账号和角色",
 
-	"backend.settings.invalidValue": "{key} 的设置值无效",
-	"backend.settings.importCredentialRequired": "导入更改了连接设置，请为 {key} 提供新凭据。",
+	"backend.settings.invalidValue": "「{field}」的值无效",
+	"backend.settings.importCredentialRequired": "导入更改了连接设置，请为「{field}」提供新凭据。",
+	"backend.settings.thisSetting": "此设置",
 	"backend.settings.storedSecretUnreadable": "无法读取已保存的设置 {key}：它不是用本安装的 ENCRYPTION_KEY 加密保存的（加密密钥已更换或记录已损坏），因此没有发送给任何服务。请在设置页重新填写。",
 	"backend.settings.mustBeNumber": "{label} 必须是数字",
 	"backend.settings.mustBeBetween": "{label} 必须在 {min}–{max} 之间",
@@ -164,8 +165,9 @@ export const en: Record<string, string> = {
 	"backend.system.importLocalRootConflict": "Cannot map the customer directory of local storage node {id}. Check its root path.",
 	"backend.system.importAccountTypeConflict": "Account {id} has conflicting platform administrator and customer membership assignments. Review the account and its roles.",
 
-	"backend.settings.invalidValue": "Invalid value for setting {key}",
-	"backend.settings.importCredentialRequired": "The import changes connection settings. Supply a replacement credential for {key}.",
+	"backend.settings.invalidValue": "The value of “{field}” is not valid",
+	"backend.settings.importCredentialRequired": "The import changes connection settings. Supply a new credential for “{field}”.",
+	"backend.settings.thisSetting": "this setting",
 	"backend.settings.storedSecretUnreadable": "The saved setting {key} cannot be read: it is not sealed with this installation's ENCRYPTION_KEY (the key changed or the record is damaged), so it was not sent anywhere. Enter it again on the settings page.",
 	"backend.settings.mustBeNumber": "{label} must be a number",
 	"backend.settings.mustBeBetween": "{label} must be between {min} and {max}",

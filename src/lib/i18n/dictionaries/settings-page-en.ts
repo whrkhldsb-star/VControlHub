@@ -262,7 +262,7 @@ export const en: Record<string, string> = {
 	"settingsClient.field.offsite.bucket.helper": "Target bucket; create it in the provider console first.",
 	"settingsClient.field.offsite.accessKeyId.helper": "Access key obtained from the provider console; do not use the root account key.",
 	"settingsClient.field.offsite.secretAccessKey.helper": "Stored encrypted; shown as *** once saved.",
-	"settingsClient.field.offsite.pathPrefix.helper": "Object key prefix; must end with /.",
+	"settingsClient.field.offsite.pathPrefix.helper": "Object key prefix such as vcontrolhub/; a missing trailing / is added on save. Required while offsite backup is on.",
 	"settingsClient.field.offsite.dailyWindowHour.helper": "Integer 0\u201323: the hour of the day, in the platform's time zone ({zone}), at which the upload starts; default 03:00.",
 	"settingsClient.field.offsite.retentionDays.helper": "Retention days on the offsite side; older backups are removed by the scheduled cleanup.",
 	"settingsClient.field.offsite.failureAlertRecipient.helper": "Offsite push failures send an alert email to this address; blank to disable alerting.",
@@ -278,7 +278,6 @@ export const en: Record<string, string> = {
 	"settingsClient.validate.sshIdle.outOfRange": "SSH idle timeout must be between 60 and 7200 seconds (0 means never)",
 	"settingsClient.validate.telegram.chatId.required": "Enter at least one chat ID",
 	"settingsClient.validate.telegram.chatId.invalidPrefix": "Telegram Chat ID format invalid: {invalid} (expected a number or @channelusername)",
-	"settingsClient.validate.offsite.pathPrefix.noSlash": "Path prefix must end with /",
 	"settingsClient.validate.offsite.failureRecipient.invalid": "Failure alert recipient is not a valid email",
 
 	"settingsPage.unsavedChangesAria": "Unsaved changes",

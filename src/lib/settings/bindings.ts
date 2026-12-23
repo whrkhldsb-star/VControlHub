@@ -3,6 +3,7 @@ import { ZodError } from "zod";
 import { ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { normalizeOffsiteEndpoint } from "./offsite-endpoint";
+import { offsiteFieldProblem } from "./offsite-fields";
 import { OFFSITE_SETTING_KEYS, parseConfigFromMap } from "./offsite-schema";
 import { isSensitiveKey, isValidSettingKey, SETTING_DEFAULTS, type SettingKey } from "./schema";
 import { openSettingSecret, repeatsStoredSecret } from "./secrets";
@@ -65,28 +66,31 @@ export function publicOffsiteEndpoint(value: string): string {
 	}
 }
 
+/** A setting as the settings page labels it: its key is the code's name, never a person's. */
+function settingLabel(field: string): string {
+	const labelKey = `settingsClient.field.${field}.label`;
+	const label = t(labelKey);
+	return label === labelKey ? t("backend.settings.thisSetting") : label;
+}
+
 function invalidBinding(field: string, reason: string) {
-	return new ValidationError(t(reason, { key: field }), { field, reason });
+	return new ValidationError(t(reason, { field: settingLabel(field) }), { field, reason });
 }
 
 export function validateSettingBindings(current: Map<string, string>, writes: Map<string, string>) {
 	const previousValue = (key: SettingKey) => current.get(key) ?? SETTING_DEFAULTS[key];
 	const effective = (key: SettingKey) => writes.get(key) ?? previousValue(key);
 	if ([...writes.keys()].some((key) => key.startsWith("offsite."))) {
-		let field = "offsite.endpoint";
+		let config;
 		try {
-			const config = parseConfigFromMap(Object.fromEntries(OFFSITE_SETTING_KEYS.filter((k) => !isSensitiveKey(k))
+			config = parseConfigFromMap(Object.fromEntries(OFFSITE_SETTING_KEYS.filter((k) => !isSensitiveKey(k))
 				.map((k) => [k, writes.get(k) ?? current.get(k)]).filter(([, v]) => v !== undefined)));
-			if (config.endpoint) {
-				normalizeOffsiteEndpoint(config.endpoint);
-				const url = new URL(config.endpoint);
-				if (url.search || url.hash) throw new Error();
-			}
-			if (config.enabled && !config.pathPrefix) { field = "offsite.pathPrefix"; throw new Error(); }
 		} catch (error) {
-			if (error instanceof ZodError) field = "offsite." + String(error.issues[0]?.path[0] ?? "");
+			const field = error instanceof ZodError ? "offsite." + String(error.issues[0]?.path[0] ?? "") : "offsite.endpoint";
 			throw invalidBinding(field, "backend.settings.invalidValue");
 		}
+		const problem = offsiteFieldProblem(config);
+		if (problem) throw invalidBinding(problem.field, problem.reason);
 	}
 	for (const { endpoints, secrets } of bindings) {
 		if (!endpoints.some((k) => writes.has(k) && effective(k) !== previousValue(k))) continue;

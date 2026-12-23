@@ -282,7 +282,7 @@ export const zh: Record<string, string> = {
 	"settingsClient.field.offsite.bucket.helper": "目标存储桶；需先在提供商的控制台创建。",
 	"settingsClient.field.offsite.accessKeyId.helper": "从提供商控制台获取的 Access Key；不要使用主账号的根密钥。",
 	"settingsClient.field.offsite.secretAccessKey.helper": "加密保存；保存后只显示 ***。",
-	"settingsClient.field.offsite.pathPrefix.helper": "对象 key 前缀；必须以 / 结尾。",
+	"settingsClient.field.offsite.pathPrefix.helper": "对象 key 前缀，例如 vcontrolhub/；结尾的 / 可省略，保存时会补上。启用时必须填写。",
 	"settingsClient.field.offsite.dailyWindowHour.helper": "0–23 的整数：每天在平台时区（{zone}）的这个整点开始推送；默认 03:00。",
 	"settingsClient.field.offsite.retentionDays.helper": "异地端保留天数；超过天数的备份会被定期清理。",
 	"settingsClient.field.offsite.failureAlertRecipient.helper": "异地推送失败时发告警邮件到此地址；留空则不告警。",
@@ -301,7 +301,6 @@ export const zh: Record<string, string> = {
 	"settingsClient.validate.sshIdle.outOfRange": "SSH 空闲超时必须在 60 到 7200 秒之间（0 表示永不）",
 	"settingsClient.validate.telegram.chatId.required": "Telegram Chat ID 至少配置 1 个目标",
 	"settingsClient.validate.telegram.chatId.invalidPrefix": "Telegram Chat ID 格式不正确：{invalid}（应为数字或 @channelusername）",
-	"settingsClient.validate.offsite.pathPrefix.noSlash": "路径前缀必须以 / 结尾",
 	"settingsClient.validate.offsite.failureRecipient.invalid": "失败告警收件人不是合法邮箱",
 
 	"settingsPage.unsavedChangesAria": "未保存的更改",
