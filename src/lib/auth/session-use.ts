@@ -17,6 +17,8 @@ import { createLogger } from "@/lib/logging";
 const logger = createLogger("auth:session-use");
 
 export const SESSION_USE_WRITE_INTERVAL_MS = 5 * 60_000;
+/** After a failed write: soon enough for the list, and not with every request while the table cannot be written. */
+const FAILED_WRITE_RETRY_MS = 30_000;
 /** Sign-ins remembered per process; the oldest are forgotten first (a forgotten one only writes a little early). */
 const MAX_REMEMBERED_SIGN_INS = 10_000;
 /** Writes waiting on the table at once: a stalled table holds at most this many pooled connections. */
@@ -58,7 +60,10 @@ export function noteSessionUse(use: SessionUse, now = Date.now()): void {
     if (lastWrites.size > MAX_REMEMBERED_SIGN_INS) lastWrites.delete(lastWrites.keys().next().value!);
     writesInFlight++;
     void writeSessionUse(use, now)
-      .catch((error: unknown) => logger.warn("signed-in device not recorded", { error: error instanceof Error ? error.message : String(error) }))
+      .catch((error: unknown) => {
+        lastWrites.set(use.sid, { at: now - SESSION_USE_WRITE_INTERVAL_MS + FAILED_WRITE_RETRY_MS, epoch: use.epoch });
+        logger.warn("signed-in device not recorded", { error: error instanceof Error ? error.message : String(error) });
+      })
       .finally(() => { writesInFlight--; });
   } catch (error) {
     logger.warn("signed-in device not recorded", { error: error instanceof Error ? error.message : String(error) });
