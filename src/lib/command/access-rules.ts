@@ -6,10 +6,12 @@ export function stopsService(names: string): CommandTest {
   const service = new RegExp(String.raw`(?:^|[\s\\/,:=])(?:${names})(?:\.service|\.socket)?(?=[\s,]|$)`, "i");
   const manager = program("systemctl|service|rc-service|net1?|sc|schtasks|Set-Service|ansible");
   const stops = word("stop|(?:state=)?stopped|disabled?|mask|kill|delete|/(?:end|delete|disable)", "i");
+  // Windows' words for "not with the system": the next restart leaves the host without it, as `systemctl disable` does.
+  const notAtBoot = /\s-StartupType[\s:]+Manual\b|\bstart=\s*demand\b/i;
   const cmdlet = program("(?:Stop|Remove)-Service|(?:Stop|Disable|Unregister)-ScheduledTask");
   // `Get-Service sshd | Stop-Service` names it one stage earlier.
   return ({ pipelines }) => pipelines.some((pipeline) =>
-    service.test(pipeline) && (cmdlet.test(pipeline) || (stops.test(pipeline) && (manager.test(pipeline) || pipeline.includes("/init.d/")))));
+    service.test(pipeline) && (cmdlet.test(pipeline) || ((stops.test(pipeline) || notAtBoot.test(pipeline)) && (manager.test(pipeline) || pipeline.includes("/init.d/")))));
 }
 
 /** What keeps a host reachable and managed: its remote access, its network and this platform's own services. */

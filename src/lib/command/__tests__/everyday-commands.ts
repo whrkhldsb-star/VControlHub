@@ -323,7 +323,7 @@ export const EVERYDAY_WINDOWS = [
   "sc failure app reset= 60 actions= restart/5000", "tzutil /s \"China Standard Time\"", "manage-bde -status", "cleanmgr /sagerun:1", "winrm quickconfig -q",
   "reg export HKLM\\SOFTWARE\\X C:\\x.reg /y", "setx PATH \"%PATH%;C:\\app\"", "for /f %i in ('dir /b C:\\logs') do @echo %i",
   // sites, tasks, firewall, updates and files
-  "dir C:\\inetpub\\wwwroot", "type C:\\inetpub\\logs\\LogFiles\\W3SVC1\\u_ex1.log", "iisreset /restart", "systeminfo", "tasklist /svc", "sc query w32time", "sc config w32time start= auto",
+  "dir C:\\inetpub\\wwwroot", "type C:\\inetpub\\logs\\LogFiles\\W3SVC1\\u_ex1.log", "iisreset /restart", "systeminfo", "tasklist /svc", "sc query w32time", "sc config w32time start= auto", "sc config Spooler start= demand", powershell("Set-Service -Name Spooler -StartupType Manual"),
   "net localgroup administrators", "net user bob NewPass1! /active:yes", "schtasks /query /fo LIST /tn Backup", "schtasks /create /tn Backup /tr C:\\b.cmd /sc daily /st 03:00",
   "reg query HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion", "reg add HKLM\\SYSTEM\\CurrentControlSet\\Services\\W32Time /v Start /t REG_DWORD /d 2 /f",
   "netsh advfirewall firewall add rule name=web dir=in action=allow protocol=TCP localport=443", "netsh wlan show profiles", "winget upgrade --all --silent", "choco install git -y",
