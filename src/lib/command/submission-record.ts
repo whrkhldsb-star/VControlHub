@@ -9,7 +9,7 @@ import { isCommandDerivedTitle } from "@/lib/audit/command-title";
 import { auditSystemAction, auditUserAction } from "@/lib/auth/audit-log";
 import { maskSecretsOnly } from "./output-masker";
 import { isHighOrCriticalRisk, type CommandRiskLevel } from "./risk-level";
-import { readTemplateCommand } from "./template-command";
+import { typedCommand } from "./template-command";
 
 type FiledCommand = { id: string; title: string; command: string; status: string; riskLevel: string | null; requiresApproval?: boolean };
 
@@ -24,7 +24,7 @@ export async function commandSubmissionDetail(command: FiledCommand, serverIds: 
     // The command is filed by now: names that cannot be read must not make that look like a failure.
     serverNames: await auditTargetNames(serverIds).catch(() => []),
     // As a person would have typed it, masked like its output.
-    command: commandExcerpt(maskSecretsOnly(readTemplateCommand(command.command) ?? command.command) ?? ""),
+    command: commandExcerpt(maskSecretsOnly(typedCommand(command.command)) ?? ""),
     targetCount: serverIds.length,
     requiresApproval: Boolean(command.requiresApproval),
     submissionMode,

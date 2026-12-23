@@ -6,6 +6,7 @@ import type { BearerOperation } from "@/lib/auth/bearer-token";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { SessionPayload } from "@/lib/auth/session";
 import { getCommandRequestDetailForViewer, getCommandRequestForViewer } from "@/lib/command/service";
+import { typedCommand } from "@/lib/command/template-command";
 import type { McpCallContext } from "./tool-types";
 
 /** GET /api/commands/[id]: what reading a request takes from a token, and what it may add. */
@@ -70,7 +71,7 @@ export function describeCommand(detail: CommandDetail, session: SessionPayload, 
     updatedAt: detail.updatedAt,
     url: links.commandRequest(detail.id),
     // The text and output belong to whoever submitted it and to approvers (GET /api/commands/[id]).
-    ...(detail.commandHidden ? { commandHidden: true } : { command: detail.command }),
+    ...(detail.commandHidden ? { commandHidden: true } : { command: typedCommand(detail.command) }),
     // Targets, and so their output, are shown only with server:read, as on the website.
     ...(sessionHasPermission(session, "server:read") ? {} : { targetsHidden: true }),
     targets: detail.targets.map((target) => ({

@@ -92,6 +92,11 @@ export function readTemplateCommand(command: string): string | null {
 	return readPosixTemplateCommand(command) ?? readWindowsTemplateCommand(command);
 }
 
+/** Any command as a person would have typed it: what a reader is shown, a person as well as a model. */
+export function typedCommand(command: string): string {
+	return readTemplateCommand(command) ?? command;
+}
+
 const QUOTED = "'((?:[^']|'\\\\'')*)'";
 const POSIX_FORM = new RegExp(`^sh -c ${QUOTED} deploy((?: ${QUOTED})+)$`);
 const unquote = (quoted: string) => quoted.replaceAll("'\\''", "'");

@@ -8,7 +8,7 @@ import { getSnippet, snippetViewer } from "@/lib/snippet/service";
 import { STARTER_SNIPPETS } from "@/lib/snippet/starters";
 import { PageHeader, PageShell } from "@/components/page-shell";
 import { Notice } from "@/components/ui-primitives";
-import { readTemplateCommand } from "@/lib/command/template-command";
+import { typedCommand } from "@/lib/command/template-command";
 import { localizeRequestTitle } from "@/lib/i18n/request-title";
 import { getServerLocale, t } from "@/lib/i18n/translations";
 import { DirectCommandComposer, type CommandDraft } from "./direct-command-composer";
@@ -34,7 +34,7 @@ export default async function CommandsPage({ searchParams }: { searchParams?: Pr
 			// "Run again on the servers where it failed": the canary stays what it was only when it is among them.
 			const again = targets === "failed" ? detail.targets.filter(target => target.status === "FAILED") : detail.targets;
 			initial = {
-			title: localizeRequestTitle(detail.title, tr), command: readTemplateCommand(detail.command) ?? detail.command, reason: detail.reason ?? "",
+			title: localizeRequestTitle(detail.title, tr), command: typedCommand(detail.command), reason: detail.reason ?? "",
 			// Without a recorded reason, resubmitting a rejection should still start in review mode.
 			peerReview: detail.approvalReason === "requested" || (detail.status === "REJECTED" && detail.approvalReason === "unknown"),
 			reviewComment: detail.latestApproval?.comment ?? undefined,

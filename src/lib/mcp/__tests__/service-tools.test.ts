@@ -248,6 +248,14 @@ describe("change_service", () => {
 		expect(mocks.createCommandRequest).not.toHaveBeenCalled();
 	});
 
+	it("[MCP-SVC] answers with the line a person would have typed, not the encoded program a Windows server is sent", async () => {
+		const detail = await mocks.getCommandRequestDetailForViewer();
+		mocks.getCommandRequestDetailForViewer.mockResolvedValue({ ...detail, command: buildServiceCommand(windowsServer, "restart", "Spooler").command });
+		const { value } = await call("change_service", { server: "win-1", service: "Spooler", action: "restart", waitSeconds: 0 });
+		expect(value.command).toContain("Restart-Service -Name 'Spooler'");
+		expect(value.command).not.toContain("EncodedCommand");
+	});
+
 	it("[MCP-SVC] refuses the platform's own units under whatever prefix they were installed", async () => {
 		mocks.runDirectServerCommand.mockResolvedValue(read(listing(["console-next.service", "console-worker.service", "console-ssh-ws.service", "nginx.service"])));
 		for (const [service, action] of [["console-next.service", "stop"], ["console-worker.service", "restart"]]) {

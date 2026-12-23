@@ -4,6 +4,7 @@ import { serverTeamWhere, teamWhere } from "@/lib/auth/team-scope";
 import { isOutcomeUnknown } from "@/lib/command/dispatch-evidence";
 import { maskCommandOutput } from "@/lib/command/output-masker";
 import { COMMAND_DETAIL_OUTPUT_TAIL_CHARS, fetchTargetOutputTails } from "@/lib/command/target-output";
+import { typedCommand } from "@/lib/command/template-command";
 import { prisma } from "@/lib/db";
 import { HOSTED_ACTION_SELECT } from "./conversation-access";
 import {
@@ -150,7 +151,7 @@ export async function getHostedActionLiveStatus(actionId: string, session: Hoste
       command = {
         id: cmdRow.id,
         status: cmdRow.status,
-        command: !canReadServers || !allTargetsVisible ? "" : configAction ? (typeof configPath === "string" ? configPath : "") : cmdRow.command,
+        command: !canReadServers || !allTargetsVisible ? "" : configAction ? (typeof configPath === "string" ? configPath : "") : typedCommand(cmdRow.command),
         ...(configAction ? { commandHidden: true } : {}),
         origin: cmdRow.origin,
         riskLevel: cmdRow.riskLevel,

@@ -14,6 +14,7 @@
 import type { AiHostedActionStatus, CommandRequestStatus, Prisma } from "@prisma/client";
 import { assertRequesterMayExecuteCommand } from "@/lib/auth/command-execution-authz";
 import { isOutcomeUnknown } from "@/lib/command/dispatch-evidence";
+import { typedCommand } from "@/lib/command/template-command";
 import { maskCommandOutput } from "@/lib/command/output-masker";
 import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
@@ -268,7 +269,7 @@ export async function projectCommandOutcomeToHostedAction(commandRequestId: stri
       executed,
       status: mappedStatus,
       // A config program carries the compressed new content; the request itself keeps it, the card does not.
-      command: configAction ? null : command.command,
+      command: configAction ? null : typedCommand(command.command),
       exitCode: firstTarget?.exitCode ?? null,
       stdout: redactOutput ? null : (firstTarget?.stdout ?? null),
       stderr: redactOutput ? null : (firstTarget?.stderr ?? null),
@@ -287,7 +288,7 @@ export async function projectCommandOutcomeToHostedAction(commandRequestId: stri
       retryable: false,
       status: mappedStatus,
       commandRequestId: command.id,
-      ...(configAction ? {} : { command: command.command }),
+      ...(configAction ? {} : { command: typedCommand(command.command) }),
       exitCode: firstTarget?.exitCode ?? null,
       ...(configChange ? { configChange } : {}),
       ...(rollbackResult ? { rollback: rollbackResult } : {}),
