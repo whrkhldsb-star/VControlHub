@@ -878,6 +878,7 @@
   "alertRulesPage.incidents.loadingMore": "Loading…",
   "alertRulesPage.error.resolve": "Failed to close the incident",
   "alertRulesPage.createForm.thresholdDays": "Threshold (days)",
+  "alertRulesPage.createForm.serviceHint": "Services are watched from a server's services page: “Tell me when it stops” in a service's “⋯” menu. One that is not running at two checks in a row raises the alert.",
   "alertRulesPage.createForm.capacityHint": "A capacity forecast counts the days left until the resource reaches 85%: fewer days is more urgent. Use “less than or equal”, for example to alert when it will fill up within 14 days.",
   "alertRulesPage.createForm.capacityOperatorWarning": "This condition fires while more days remain than the threshold: it alerts on hosts with plenty of room and stays silent on the ones about to fill up. For a capacity forecast use “less than” or “less than or equal”.",
   "alertRulesPage.createForm.platformChannelsHint": "Email, Telegram, WeChat and QQ deliver to the platform's own recipients, so only a platform administrator can choose them for a rule.",

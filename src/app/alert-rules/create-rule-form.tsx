@@ -94,6 +94,8 @@ export function CreateRuleForm({
 		.filter((key) => canUsePlatformChannels || !isPlatformChannel(key) || grantedPlatformChannels.includes(key))
 		.map((key) => ({ key, i18nKey: `alertRulesPage.channel.${key}` }));
 	const isOfflineMetric = metric === "server_offline";
+	// Offline, or a watched service that does not run: there is nothing to compare.
+	const yesOrNoMetric = isOfflineMetric || metric === "service_down";
 	const capacityMetric = isCapacityMetric(metric);
 	const invertedCapacityRule = capacityMetric && (operator === "gt" || operator === "gte");
 
@@ -202,7 +204,7 @@ export function CreateRuleForm({
 								setOperator("gte");
 								setThreshold(1);
 								setDurationSeconds(0);
-							} else if (isOfflineMetric || isCapacityMetric(next) !== isCapacityMetric(metric)) {
+							} else if (yesOrNoMetric || isCapacityMetric(next) !== isCapacityMetric(metric)) {
 								// Days remaining and a usage level alarm in opposite directions: start each from its own default.
 								const defaults = isCapacityMetric(next) ? CAPACITY_RULE_DEFAULTS : USAGE_RULE_DEFAULTS;
 								setOperator(defaults.operator);
@@ -227,7 +229,7 @@ export function CreateRuleForm({
 						<option value="capacity_disk_days">{t("alertRulesPage.createForm.metric.capacity_disk_days")}</option>
 					</select>
 				</FormField>
-				{metric !== "server_offline" && (
+				{!yesOrNoMetric && (
 					<FormField label={t("alertRulesPage.createForm.operator")} htmlFor="alertRuleOperator">
 						<select
 							id="alertRuleOperator"
@@ -243,7 +245,7 @@ export function CreateRuleForm({
 						</select>
 					</FormField>
 				)}
-				{metric !== "server_offline" && (
+				{!yesOrNoMetric && (
 					<FormField label={t(capacityMetric ? "alertRulesPage.createForm.thresholdDays" : "alertRulesPage.createForm.threshold")} htmlFor="alertThreshold">
 						<NumberInput
 							id="alertThreshold"
@@ -259,6 +261,9 @@ export function CreateRuleForm({
 
 			{capacityMetric && (
 				<p className="text-xs text-[var(--text-muted)]">{t("alertRulesPage.createForm.capacityHint")}</p>
+			)}
+			{metric === "service_down" && (
+				<p className="text-xs text-[var(--text-muted)]">{t("alertRulesPage.createForm.serviceHint")}</p>
 			)}
 			{invertedCapacityRule && (
 				<Notice tone="warning" compact data-testid="capacity-operator-warning">

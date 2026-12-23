@@ -878,6 +878,7 @@
   "alertRulesPage.incidents.loadingMore": "正在加载…",
   "alertRulesPage.error.resolve": "关闭告警事件失败",
   "alertRulesPage.createForm.thresholdDays": "阈值（天）",
+  "alertRulesPage.createForm.serviceHint": "在服务器的“服务”页里关注：打开服务的“⋯”，选“停止时提醒我”。连续两次检查都不在运行就告警。",
   "alertRulesPage.createForm.capacityHint": "容量预测的数值是距离资源用到 85% 还剩的天数：剩余天数越少越紧急，通常使用“小于等于”，例如 14 天内将用满时告警。",
   "alertRulesPage.createForm.capacityOperatorWarning": "当前条件会在剩余天数“大于”阈值时触发，也就是容量充足时告警、即将用满时反而不告警。容量预测请改用“小于”或“小于等于”。",
   "alertRulesPage.createForm.platformChannelsHint": "邮件、Telegram、微信和 QQ 发送到平台自己的收件人，只有平台管理员可以为规则选择。",

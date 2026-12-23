@@ -110,6 +110,23 @@ describe("CreateRuleForm", () => {
 		});
 	});
 
+	it("asks for no comparison when it watches services, says where they are marked, and starts the next metric at its own threshold", async () => {
+		vi.mocked(api.post).mockResolvedValue({ rule: {} });
+		render(<CreateRuleForm defaultEscalationMinutes={30} servers={[]} playbooks={[]} onClose={vi.fn()} />);
+		const metric = screen.getByLabelText("监控指标");
+		fireEvent.change(metric, { target: { value: "service_down" } });
+		expect(screen.queryByLabelText("比较方式")).toBeNull();
+		expect(screen.queryByLabelText("阈值")).toBeNull();
+		expect(screen.getByText(/选“停止时提醒我”/)).toBeInTheDocument();
+		fireEvent.change(metric, { target: { value: "cpu_usage" } });
+		expect(screen.getByLabelText("阈值")).toHaveValue(85);
+
+		fireEvent.change(metric, { target: { value: "service_down" } });
+		fireEvent.change(screen.getByLabelText(/规则名称/), { target: { value: "Bots" } });
+		fireEvent.submit(metric.closest("form")!);
+		await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/alert-rules", expect.objectContaining({ metric: "service_down", operator: "gte", threshold: 1, durationSeconds: 0 })));
+	});
+
 	it("starts a new rule at the platform's escalation window, and an edited one at its own", async () => {
 		const onClose = vi.fn();
 		const { unmount } = render(<CreateRuleForm defaultEscalationMinutes={45} servers={[]} playbooks={[]} onClose={onClose} />);

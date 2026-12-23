@@ -48,6 +48,8 @@ export function AlertRuleCard({
 	const { t, locale } = useI18n();
 	const silenceWindows = rule.silenceWindows ?? [];
 	const playbookCount = rule.playbookIds?.length ?? 0;
+	// "One or more" is what a stopped service means anyway.
+	const compared = rule.metric !== "server_offline" && !(rule.metric === "service_down" && rule.operator === "gte" && rule.threshold === 1);
 
 	return (
 		<Card as="article" className={rule.enabled ? undefined : "bg-[var(--surface-subtle)]"}>
@@ -64,7 +66,7 @@ export function AlertRuleCard({
 					<p className="mt-1.5 flex flex-wrap items-center gap-x-1.5 text-[13px] leading-6 text-[var(--text-secondary)]">
 						<span>{t("alertRulesPage.condition.when")}</span>
 						<span className="font-medium text-[var(--text-primary)]">{metricLabel(t, rule.metric)}</span>
-						{rule.metric !== "server_offline" ? (
+						{compared ? (
 							<>
 								<span>{operatorLabel(t, rule.operator)}</span>
 								<code className="rounded bg-[var(--surface-elevated)] px-1.5 py-0.5 text-[12.5px] font-medium text-[var(--text-primary)]">
