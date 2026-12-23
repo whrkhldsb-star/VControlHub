@@ -22,6 +22,9 @@ import { ruleWatches } from "./rule-targets";
 
 export const SERVICE_DOWN_METRIC = "service_down";
 
+/** Short: the alert is one per server, and a cooldown after one service holds back the next. */
+export const SERVICE_DOWN_COOLDOWN_MINUTES = 5;
+
 export type ServiceDownRule = { id: string; name: string; state: "on" | "off" | "excluded" };
 
 type Db = Prisma.TransactionClient | typeof prisma;
@@ -63,7 +66,8 @@ export async function ensureServiceDownRule(session: TeamSession, server: { id: 
 	const platformChannels = !teamId || isGlobalTeamManager(session);
 	const webhookUrl = offline?.notifyChannels.includes("webhook") ? offline.webhookUrl : null;
 	const routed = (offline?.notifyChannels ?? []).filter((channel) => (platformChannels || !isPlatformChannel(channel)) && (channel !== "webhook" || webhookUrl));
-	const notifyChannels = routed.length ? routed : ["in_app"];
+	// Whoever marked the service reads it on the site in any case.
+	const notifyChannels = [...new Set(["in_app", ...routed])];
 	const enabled = sessionHasPermission(session, "notification:manage");
 	const escalationMinutes = await defaultAlertEscalationMinutes();
 	return prisma.$transaction(async (tx) => {
@@ -78,7 +82,7 @@ export async function ensureServiceDownRule(session: TeamSession, server: { id: 
 			data: {
 				...(taken ? {} : { id }), name: t("backend.alert.starter.serviceDown"), metric: SERVICE_DOWN_METRIC,
 				operator: "gte", threshold: 1, durationSeconds: 0, notifyChannels, webhookUrl: webhookUrl ?? null,
-				cooldownMinutes: 15, escalationMinutes, enabled, teamId,
+				cooldownMinutes: SERVICE_DOWN_COOLDOWN_MINUTES, escalationMinutes, enabled, teamId,
 			},
 		});
 		if (teamId && notifyChannels.some(isPlatformChannel)) await recordChannelGrant(tx, rule, session.userId);

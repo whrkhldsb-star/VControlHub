@@ -28,6 +28,10 @@ services marked "tell me when it stops". Public entry `index.ts`; `types.ts`, `w
    keeps the rest, a rejected or cancelled one ends it). The alert never reads a server: it asks
    `watchedServiceStatus`, which says unknown for a server with a mark never seen or older than three intervals.
    `alert` and `health` reach marks only through `index.ts`.
+10. **Who is told** (`health/service-watch-alerts.ts`, `alert/incident-channels.ts`): one alert per server. A further service
+    that stops while it is open opens it again and is told again; the rule's match state keeps which services the alert
+    has named (`<server>/<service>`). In-site notices go to the rule's audience and to whoever marked a service that is
+    down, as long as they may read the server; its recovery and escalation go to everybody who was told.
 
 ## Tests
 

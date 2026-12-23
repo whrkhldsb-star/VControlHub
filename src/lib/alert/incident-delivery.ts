@@ -8,7 +8,7 @@ import type { NotificationMessage } from "@/lib/notification/message";
 import { incidentUrl, settleNotices } from "@/lib/notification/settled";
 import { getRuntimeSettingNumber } from "@/lib/settings/runtime";
 import { readDeliveryIntent, type AlertEvaluation, type DeliveryRound, type DeliveryTarget } from "./delivery-intent";
-import { dispatchChannels, resolveNotifyUserIds, type AlertDispatchResult } from "./incident-channels";
+import { alertRecipients, dispatchChannels, type AlertDispatchResult } from "./incident-channels";
 import { alertMetricUnit } from "./metric-unit";
 import { channelsOfOpening, openingPushes, repeatPushLimit } from "./repeat-openings";
 
@@ -33,6 +33,10 @@ export type AlertFireInput = {
   message: string;
   /** The watched services that are down: names, which the in-app notice shows in every language. */
   services?: string[];
+  /** Who asked to be told (they marked one of these services), beside the rule's audience. */
+  askedBy?: string[];
+  /** Something new under an alert that is open already (a further service stopped): it opens again and is told again. */
+  again?: boolean;
   /** Multi-tenant stamp for in-app notifications (from AlertRule.teamId). */
   teamId?: string | null;
   /**
@@ -149,8 +153,8 @@ export function initialDeliveryState(now: Date, notifyChannels: string[]) {
 type FireDispatchInput = AlertFireInput & { incidentId: string; round: DeliveryRound; lastPush?: number };
 
 export function dispatchFiredNotice(input: FireDispatchInput, notifyChannels: string[]) {
-  return resolveNotifyUserIds(input.onCallUserIds, input.teamId, input.serverId).then((userIds) => dispatchChannels({
-    target: input, round: input.round, userIds,
+  return alertRecipients({ ...input, also: input.askedBy }).then((recipients) => dispatchChannels({
+    target: input, round: input.round, recipients,
     type: "server_alert",
     notice: incidentNotice("fired", input),
     title: input.title,
@@ -181,13 +185,22 @@ type EscalationDispatchInput = {
   minutes: number;
 };
 
+/** Who was told of an alert about a watched service hears how it goes on: the marks may have changed since. */
+async function toldOf({ id, metric }: { id: string; metric: string }): Promise<string[]> {
+  if (metric !== "service_down") return [];
+  const link = incidentUrl(id);
+  const rows = await prisma.notification.findMany({ where: { type: "server_alert", actionUrl: link }, distinct: ["userId"], select: { userId: true }, take: 50 });
+  return rows.map(({ userId }) => userId);
+}
+
 /** Escalation copy to on-call plus the notification managers of the same scope. */
 export async function dispatchEscalationNotice({ incident, rule, level, minutes, target, round }: EscalationDispatchInput, notifyChannels: string[]) {
-  const userIds = await resolveNotifyUserIds(rule.onCallUserIds, rule.teamId, target.serverId);
+  const { teamId } = rule, { serverId } = target;
+  const onCall = await alertRecipients({ onCallUserIds: rule.onCallUserIds, teamId, serverId, also: await toldOf(incident) });
   // On L2+, also include notification:manage users in the same team scope.
-  const adminIds = await resolveNotifyUserIds([], rule.teamId, target.serverId);
+  const managers = await alertRecipients({ teamId, serverId });
   const dispatch = await dispatchChannels({
-    target, round, userIds: Array.from(new Set([...userIds, ...adminIds])),
+    target, round, recipients: [...new Map([...onCall, ...managers].map((recipient) => [recipient.userId, recipient])).values()],
     type: "server_alert",
     notice: incidentNotice("escalated", { ...incident, ruleName: rule.name }, { level, minutes }),
     title: incident.title,
@@ -222,11 +235,11 @@ function openFor(openedAt: Date | null | undefined, resolvedAt: Date): string | 
 
 export async function dispatchResolvedNotice(input: AlertResolutionInput, existing: AlertIncident, now: Date) {
   await settleNotices({ incidentId: existing.id });
-  const userIds = await resolveNotifyUserIds(input.onCallUserIds, input.teamId, input.serverId);
+  const recipients = await alertRecipients({ ...input, also: await toldOf(existing) });
   // Every opening stamps createdAt: the recovery says how long this round lasted.
   const lasted = openFor(existing.createdAt, now);
   return dispatchChannels({
-    target: input, round: { id: existing.id, status: "RESOLVED", resolvedAt: now, level: existing.level, lastNotifiedAt: existing.lastNotifiedAt }, userIds,
+    target: input, round: { id: existing.id, status: "RESOLVED", resolvedAt: now, level: existing.level, lastNotifiedAt: existing.lastNotifiedAt }, recipients,
     type: "alert_resolved",
     notice: input.ruleName ? incidentNotice("resolved", { ...existing, ruleName: input.ruleName }) : undefined,
     title: input.title,

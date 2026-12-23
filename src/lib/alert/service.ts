@@ -13,7 +13,7 @@ import { isGlobalTeamManager, activeCustomerTeamWhere, serverTeamWhere, teamCrea
 import { prisma } from "@/lib/db";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { defaultAlertEscalationMinutes } from "./rule-defaults";
-import { starterRuleId } from "./service-down-rule";
+import { SERVICE_DOWN_COOLDOWN_MINUTES, starterRuleId } from "./service-down-rule";
 import { isPlatformChannel, PLATFORM_CHANNELS } from "@/lib/notification/channel-names";
 import { configuredPlatformChannels, sendToPlatformChannel } from "@/lib/notification/platform-channels";
 import { createNotification } from "@/lib/notification/service";
@@ -519,7 +519,7 @@ export async function ensureDefaultAlertRules(session?: TeamSession | null, clai
 	// service is marked on the services page.
 	const defaults: Array<CreateAlertRuleInput & { escalationMinutes: number }> = ([
 		["backend.alert.starter.offline", "server_offline", "eq", 1, 60, 15, 30],
-		["backend.alert.starter.serviceDown", "service_down", "gte", 1, 0, 15, 30],
+		["backend.alert.starter.serviceDown", "service_down", "gte", 1, 0, SERVICE_DOWN_COOLDOWN_MINUTES, 30],
 		["backend.alert.starter.cpu", "cpu_usage", "gte", 90, 120, 30, 45],
 		["backend.alert.starter.memory", "mem_usage", "gte", 90, 120, 30, 45],
 		["backend.alert.starter.disk", "disk_usage", "gte", 90, 300, 60, 60],

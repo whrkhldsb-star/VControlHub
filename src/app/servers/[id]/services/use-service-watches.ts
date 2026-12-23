@@ -47,5 +47,5 @@ export function useServiceWatches({ serverId, refreshKey }: { serverId: string; 
 		}
 	}, [addToast, resource, serverId, t]);
 
-	return { data: resource.data, byName, busy, toggle };
+	return { data: resource.data, failed: resource.error !== null, byName, busy, toggle };
 }

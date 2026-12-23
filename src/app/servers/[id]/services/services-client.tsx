@@ -11,6 +11,7 @@ import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import type { ManagedService, ServiceListDto } from "@/lib/server-services/types";
+import type { ServiceWatchDto } from "@/lib/server-services/watch-types";
 import { serverDetailsHref } from "@/lib/ui/deep-links";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { ServiceLogDialog } from "./service-log-dialog";
@@ -24,8 +25,12 @@ const PAGE = 60;
 
 const RUNNING = new Set(["running", "restarting", "starting", "stopping", "paused"]);
 
-const matches = (filter: Filter, watched: ReadonlySet<string>) => (service: ManagedService) =>
-	filter === "all" ? true : filter === "watched" ? watched.has(service.name) : filter === "attention" ? service.attention !== null : RUNNING.has(service.state);
+/** A service of the server's own accord, or a watched one that stopped: the alert about it leads here. */
+const needsAttention = (service: ManagedService, watched: ReadonlyMap<string, ServiceWatchDto>) =>
+	service.attention !== null || watched.get(service.name)?.down === true;
+
+const matches = (filter: Filter, watched: ReadonlyMap<string, ServiceWatchDto>) => (service: ManagedService) =>
+	filter === "all" ? true : filter === "watched" ? watched.has(service.name) : filter === "attention" ? needsAttention(service, watched) : RUNNING.has(service.state);
 
 export function ServerServicesClient({ server, canFile, canFollow, canAskAi }: {
 	server: { id: string; name: string; windows: boolean };
@@ -48,16 +53,18 @@ export function ServerServicesClient({ server, canFile, canFollow, canAskAi }: {
 
 	const services = useMemo(() => list.data?.services ?? [], [list.data]);
 	const watches = useServiceWatches({ serverId: server.id, refreshKey: list.data?.readAt ?? null });
-	const watched = useMemo(() => new Set(watches.byName.keys()), [watches.byName]);
+	const watched = watches.byName;
 	const counts = useMemo(() => ({
 		attention: services.filter(matches("attention", watched)).length,
 		running: services.filter(matches("running", watched)).length,
 		watched: services.filter(matches("watched", watched)).length,
 		all: services.length,
 	}), [services, watched]);
+	// The marks are read beside the list and are here first, as a rule: which of the two lists opens depends on them.
+	const known = list.data !== null && (watches.data !== null || watches.failed);
 	// Opened with nothing to look at first, the page shows what runs. Decided once: repairing the last one changes no list.
 	const [opened, setOpened] = useState<Filter | null>(null);
-	if (opened === null && list.data) setOpened(counts.attention > 0 ? "attention" : "running");
+	if (opened === null && known) setOpened(counts.attention > 0 ? "attention" : "running");
 	const filter: Filter = chosen === "watched" && counts.watched === 0 ? "all" : chosen ?? opened ?? "running";
 	const needle = query.trim().toLowerCase();
 	// What was changed on this visit stays in sight with its outcome, whatever list it belongs to now. Within all of
@@ -98,8 +105,8 @@ export function ServerServicesClient({ server, canFile, canFollow, canAskAi }: {
 					<ButtonLink size="sm" variant="ghost" className="mt-2" href={serverDetailsHref(server.id)}>{t("serverServices.error.details")}</ButtonLink>
 				</Notice>
 			) : null}
-			{list.loading && !list.data ? <InlineLoading label={t("serverServices.loading")} /> : null}
-			{list.data ? (
+			{(list.loading || list.data) && !known ? <InlineLoading label={t("serverServices.loading")} /> : null}
+			{list.data && known ? (
 				<>
 					<div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
 						<SegmentedTabs

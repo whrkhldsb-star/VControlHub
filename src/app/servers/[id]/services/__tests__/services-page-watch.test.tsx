@@ -101,6 +101,14 @@ describe("watching a service from the services page", () => {
 		await waitFor(() => expect(screen.queryByRole("tab", { name: /已关注/ })).toBeNull());
 	});
 
+	it("opens on a watched service that stopped: the alert about it leads here", async () => {
+		marks = [mark("napcat.service", { state: "stopped", down: true, downSince: "2026-12-23T02:00:00Z" })];
+		page();
+		expect(await screen.findByRole("tab", { name: /需要留意/ })).toHaveAttribute("aria-selected", "true");
+		expect(row("napcat.service")).toHaveTextContent("已停止");
+		expect(screen.queryByText("maibot.service")).toBeNull();
+	});
+
 	it("names a watched service that was removed from the server and takes its mark off", async () => {
 		marks = [mark("old.service", { state: "gone", down: true })];
 		vi.mocked(api.delete).mockImplementation(async () => { marks = []; return { ok: true } as never; });

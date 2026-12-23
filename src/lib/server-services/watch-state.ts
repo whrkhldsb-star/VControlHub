@@ -32,6 +32,8 @@ export type WatchMark = {
 	downCount: number;
 	resting: boolean;
 	restCommandId: string | null;
+	/** Who asked to be told. */
+	markedById: string | null;
 };
 
 /** Where the stop that rests a mark stands: still open (waiting, approved, running), ended, or one that never ran. */
@@ -68,7 +70,7 @@ export function isStale(seenAt: Date | null, now: Date, intervalMs: number): boo
 	return seenAt === null || now.getTime() - seenAt.getTime() > 3 * intervalMs;
 }
 
-export type DownService = { name: string; state: WatchedState; exitCode: number | null; downSince: Date | null };
+export type DownService = { name: string; state: WatchedState; exitCode: number | null; downSince: Date | null; markedById: string | null };
 
 /** A server's marks as the alert reads them: unknown while any mark is, else the ones that are down. */
 export type WatchStatus = { known: false } | { known: true; down: DownService[]; seenAt: Date | null };
@@ -77,7 +79,7 @@ export function watchStatus(marks: readonly WatchMark[], now: Date, intervalMs: 
 	if (marks.some((mark) => isStale(mark.seenAt, now, intervalMs))) return { known: false };
 	const seenAt = marks.reduce<Date | null>((newest, mark) => (mark.seenAt && (!newest || mark.seenAt > newest) ? mark.seenAt : newest), null);
 	const down = marks.filter(isDown).sort((a, b) => a.name.localeCompare(b.name, "en"))
-		.map((mark) => ({ name: mark.name, state: mark.state as WatchedState, exitCode: mark.exitCode, downSince: mark.downSince }));
+		.map((mark) => ({ name: mark.name, state: mark.state as WatchedState, exitCode: mark.exitCode, downSince: mark.downSince, markedById: mark.markedById }));
 	return { known: true, down, seenAt };
 }
 

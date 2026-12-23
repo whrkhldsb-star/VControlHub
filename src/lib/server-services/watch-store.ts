@@ -23,7 +23,7 @@ const logger = createLogger("service-watch");
 
 const MARK_SELECT = {
 	id: true, name: true, state: true, exitCode: true, seenAt: true, downSince: true, downCount: true, resting: true,
-	restCommandId: true, checkedAt: true, checkError: true, updatedAt: true,
+	restCommandId: true, markedById: true, checkedAt: true, checkError: true, updatedAt: true,
 } as const;
 
 type MarkRow = Prisma.ServerServiceWatchGetPayload<{ select: typeof MARK_SELECT }>;

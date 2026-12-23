@@ -11,22 +11,26 @@ import { claimInboxReceipt, currentDeliveryChannels, intentKey, type DeliveryRou
 
 const logger = createLogger("alert:incidents");
 
-export async function resolveNotifyUserIds(
+/** Platform administrators, and the accounts of that customer. */
+const accountsOf = (teamId: string | null | undefined) => (teamId ? { OR: [PLATFORM_ADMIN_WHERE, { teamMembership: { is: { teamId } } }] } : PLATFORM_ADMIN_WHERE);
+
+/** Not an account this server was taken away from. */
+const readersOf = (serverId: string | null | undefined) =>
+  (serverId ? { OR: [PLATFORM_ADMIN_WHERE, { serverAccess: { none: { serverId, canRead: false } } }] } : {});
+
+async function resolveNotifyUserIds(
   onCallUserIds: string[] | undefined,
   teamId?: string | null,
   serverId?: string | null,
 ): Promise<string[]> {
   const preferred = (onCallUserIds ?? []).map((id) => id.trim()).filter(Boolean);
-  const hostAccess = serverId ? { OR: [PLATFORM_ADMIN_WHERE, { serverAccess: { none: { serverId, canRead: false } } }] } : {};
-  const teamMemberFilter = teamId
-    ? { OR: [PLATFORM_ADMIN_WHERE, { teamMembership: { is: { teamId } } }] }
-    : PLATFORM_ADMIN_WHERE;
+  const hostAccess = readersOf(serverId);
   if (preferred.length > 0) {
     const users = await prisma.user.findMany({
       where: {
         id: { in: preferred },
         status: { not: "DISABLED" },
-        AND: [teamMemberFilter, hostAccess],
+        AND: [accountsOf(teamId), hostAccess],
       },
       select: { id: true },
       take: 50,
@@ -51,6 +55,32 @@ export async function resolveNotifyUserIds(
   return admins.map((u) => u.id);
 }
 
+/** Who reads an in-site notice, and in which customer's inbox (null: the platform's). */
+export type AlertRecipient = { userId: string; teamId: string | null };
+
+/**
+ * The rule's audience, and beside them `also`: who asked to be told (they marked the service that stopped), or was told
+ * of this alert before. They are told as long as they may read the server, in the inbox of its customer, also when the
+ * rule is the platform's.
+ */
+export async function alertRecipients({ onCallUserIds, teamId, serverId, also = [] }: {
+  onCallUserIds?: string[];
+  teamId?: string | null;
+  serverId?: string | null;
+  also?: readonly string[];
+}): Promise<AlertRecipient[]> {
+  const audience = (await resolveNotifyUserIds(onCallUserIds, teamId, serverId)).map((userId) => ({ userId, teamId: teamId ?? null }));
+  const others = also.filter((id) => !audience.some(({ userId }) => userId === id));
+  const server = others.length && serverId ? await prisma.server.findUnique({ where: { id: serverId }, select: { teamId: true } }) : null;
+  if (!server) return audience;
+  const readers = await prisma.user.findMany({
+    where: { id: { in: others }, status: { not: "DISABLED" }, AND: [accountsOf(server.teamId), readersOf(serverId)] },
+    select: { id: true },
+    take: 50,
+  });
+  return [...audience, ...readers.map(({ id }) => ({ userId: id, teamId: server.teamId }))];
+}
+
 /** Per-channel delivery outcome, so callers never report a phantom "notified". */
 export interface AlertDispatchResult {
   /** Channels that were configured AND delivered at least one message. */
@@ -63,7 +93,7 @@ export interface AlertDispatchResult {
 export async function dispatchChannels(input: {
   target: DeliveryTarget;
   round: DeliveryRound;
-  userIds: string[];
+  recipients: AlertRecipient[];
   type: NotificationType;
   /** Localizable in-app copy; title/message remain the text for other channels. */
   notice?: NotificationMessage;
@@ -95,7 +125,7 @@ export async function dispatchChannels(input: {
     // The receipt and notification commit together. Deleting a successful inbox
     // item while another recipient is pending must not cause it to be sent again.
     const { id, status, level, lastNotifiedAt, resolvedAt } = input.round;
-    const recipients = input.userIds.map(userId => ({ userId,
+    const recipients = input.recipients.map(({ userId, teamId }) => ({ userId, teamId,
       key: `${intentKey(input.target.ruleId, id)}.inbox.${createHash("sha256").update(userId).digest("hex")}`,
       deliveryId: "alert-" + createHash("sha256").update(JSON.stringify([id, status, level, lastNotifiedAt, resolvedAt, userId])).digest("hex"),
     }));
@@ -104,7 +134,7 @@ export async function dispatchChannels(input: {
     }) : [];
     const deliveredIds = new Set(previous.map(row => row.value));
     const results = await Promise.allSettled(
-      recipients.filter(r => !deliveredIds.has(r.deliveryId)).map(({ userId, key, deliveryId }) =>
+      recipients.filter(r => !deliveredIds.has(r.deliveryId)).map(({ userId, teamId, key, deliveryId }) =>
         createNotificationOnce({
           userId,
           type: input.type,
@@ -112,13 +142,13 @@ export async function dispatchChannels(input: {
           title: input.level > 1 ? `[L${input.level}] ${input.title}` : input.title,
           message: input.message,
           actionUrl: input.actionUrl,
-          teamId: input.teamId ?? null,
+          teamId,
         }, deliveryId, tx => claimInboxReceipt(tx, input.round, key, deliveryId)),
       ),
     );
     // No recipients at all is a silent failure too: the rule looks armed but
     // nobody is on call.
-    if (input.userIds.length === 0) {
+    if (recipients.length === 0) {
       failed.push({ channel: "in_app", error: "no recipients resolved" });
     } else if (results.every((r) => r.status === "fulfilled")) {
       delivered.push("in_app");

@@ -85,7 +85,7 @@ describe("the watch read on Windows", () => {
 	});
 });
 
-const fresh: WatchMark = { name: "maibot.service", state: null, exitCode: null, seenAt: null, downSince: null, downCount: 0, resting: false, restCommandId: null };
+const fresh: WatchMark = { name: "maibot.service", state: null, exitCode: null, seenAt: null, downSince: null, downCount: 0, resting: false, restCommandId: null, markedById: "user-1" };
 const at = (minute: number) => new Date(Date.UTC(2026, 11, 23, 2, minute));
 /** Marked, and seen running once. */
 const ran: WatchMark = { ...fresh, state: "running", seenAt: at(0) };

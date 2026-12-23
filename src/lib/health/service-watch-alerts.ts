@@ -4,7 +4,9 @@
  * stored by the scheduled check and the services page, never by contacting a server here. A server whose marks are
  * unknown (a state older than three check intervals, or one never seen) says nothing: no new alert and no recovery;
  * the offline and "not manageable" rules speak for a server that cannot be read. A server without marks has none down,
- * so an alert left from marks since removed resolves. Cooldown, silence windows, escalation, the repeat limit, the
+ * so an alert left from marks since removed resolves. One alert per server names all that are down; a further one that
+ * stops while it is open opens it again and is told, to whoever marked it and to the rule's audience: "tell me when it
+ * stops" is about each service. Cooldown, silence windows, escalation, the repeat limit, the
  * remediation and "leave this server out" are the incident lifecycle's, as for every rule.
  */
 import { liveCustomerRowsWhere, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
@@ -53,8 +55,14 @@ export async function evaluateServiceWatchAlerts(rules: EvaluatedAlertRule[], op
 			const fingerprint = buildAlertFingerprint(rule.id, server.id, rule.metric);
 			const evaluation = { version: rule.version, sampledAt: seen.seenAt ?? now, claim: options.claim };
 			const value = seen.down.length;
-			if (!alertThresholdCrossed(rule.operator, value, rule.threshold)) {
-				if (matchState[server.id]) { delete matchState[server.id]; dirty = true; }
+			const crossed = alertThresholdCrossed(rule.operator, value, rule.threshold);
+			// Which services the open alert has named, beside the start of the match: `<server>/<service>` in the rule's state.
+			const named = (service: string) => `${server.id}/${service}`;
+			const down = new Set(crossed ? [server.id, ...seen.down.map(({ name }) => named(name))] : []);
+			for (const key of Object.keys(matchState)) {
+				if ((key === server.id || key.startsWith(`${server.id}/`)) && !down.has(key)) { delete matchState[key]; dirty = true; }
+			}
+			if (!crossed) {
 				if (!openFingerprints.has(fingerprint)) continue;
 				await resolveAlertIncident({
 					ruleId: rule.id, evaluation, silenceWindows: rule.silenceWindows, ruleName: rule.name, serverId: server.id, metric: rule.metric,
@@ -76,9 +84,13 @@ export async function evaluateServiceWatchAlerts(rules: EvaluatedAlertRule[], op
 				notifyChannels: rule.notifyChannels, webhookUrl: rule.webhookUrl, onCallUserIds: rule.onCallUserIds ?? [],
 				title: t("backend.alert.title.serviceDown", { server: server.name }),
 				message: t("backend.alert.message.serviceDown", { rule: rule.name, services: downServicesSentence(seen.down, t) }),
-				services: seen.down.map(({ name }) => name), teamId: rule.teamId ?? null, cooldownMinutes: rule.cooldownMinutes,
+				services: seen.down.map(({ name }) => name), askedBy: seen.down.flatMap(({ markedById }) => markedById ?? []),
+				again: seen.down.some(({ name }) => !matchState[named(name)]), teamId: rule.teamId ?? null, cooldownMinutes: rule.cooldownMinutes,
 			});
-			if (fire.fired) firedAt = now;
+			if (fire.fired) {
+				firedAt = now;
+				for (const { name } of seen.down) matchState[named(name)] = now.toISOString();
+			}
 			if (!matchState[server.id]) { matchState[server.id] = now.toISOString(); dirty = true; }
 		}
 		if (dirty || firedAt) await persistMatchState(rule, matchState, firedAt ? { lastTriggeredAt: firedAt } : {}, options.claim);

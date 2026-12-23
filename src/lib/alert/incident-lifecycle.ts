@@ -100,13 +100,14 @@ export async function openOrRefreshAlertIncident(input: AlertFireInput): Promise
 }> {
   const fingerprint = buildAlertFingerprint(input.ruleId, input.serverId, input.metric);
   const existing = await prisma.alertIncident.findUnique({ where: { fingerprint } });
+  const opensAgain = Boolean(existing && (existing.status === "RESOLVED" || input.again));
   // A new opening must have its own stamp even with a fixed clock, or a
   // resolve/reopen within one millisecond could reuse the old delivery key.
-  const now = existing?.status === "RESOLVED"
+  const now = existing && opensAgain
     ? new Date(Math.max(Date.now(), (existing.createdAt?.getTime() ?? 0) + 1, (existing.lastNotifiedAt?.getTime() ?? 0) + 1))
     : new Date();
 
-  if (existing && (existing.status === "OPEN" || existing.status === "ACKNOWLEDGED")) {
+  if (existing && !opensAgain) {
     if (!await refreshIncident(existing, input)) return alreadyReopened(existing.id);
     const retry = await retryPendingIncidentDelivery(existing, input, now);
     return {
@@ -167,7 +168,7 @@ export async function openOrRefreshAlertIncident(input: AlertFireInput): Promise
   };
   const reopen = (previous: AlertIncident) => saveOpening(input, now, async (tx) => {
     const [row] = await tx.alertIncident.updateManyAndReturn({
-      where: { id: previous.id, status: "RESOLVED", lastNotifiedAt: previous.lastNotifiedAt, resolvedAt: previous.resolvedAt },
+      where: { id: previous.id, status: previous.status, lastNotifiedAt: previous.lastNotifiedAt, resolvedAt: previous.resolvedAt },
       data: reopenData,
     });
     return row ?? null;
