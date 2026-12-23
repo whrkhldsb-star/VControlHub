@@ -36,7 +36,9 @@ export type HostedActionType =
   | "read_file"
   | "get_docker_logs"
   | "search_knowledge"
-  | "rollback_config";
+  | "rollback_config"
+  | "list_services"
+  | "read_service_log";
 
 export interface HostedTool {
   name: string;
@@ -135,7 +137,7 @@ export const HOSTED_TOOLS: HostedTool[] = [
   },
   {
     name: "check_service_status",
-    description: "Check the running status of a service on the server: a systemd (or the server's init system) service on Linux, a Windows service (by its service name, e.g. W3SVC, wuauserv) on Agent-managed Windows servers. You may pass serverId; if the user only provided a server name/IP/keyword, pass serverQuery to let the backend resolve and bind.",
+    description: "Check the running status of a service on the server: a systemd (or the server's init system) service on Linux, a Windows service (by its service name, e.g. W3SVC, wuauserv) on Agent-managed Windows servers. list_services finds the exact name. You may pass serverId; if the user only provided a server name/IP/keyword, pass serverQuery to let the backend resolve and bind.",
     parameters: {
       type: "object",
       properties: {
@@ -149,6 +151,43 @@ export const HOSTED_TOOLS: HostedTool[] = [
     autoApproved: true,
     actionType: "check_service_status",
     actionName: "Check service status",
+  },
+  {
+    name: "list_services",
+    description: "List the services of a Linux (systemd) or Agent-managed Windows server as its services page shows them, read from the server now: without show, what needs attention (failed, restarting over and over, an automatic Windows service that ended with an error) and the services the user marked to be told about when they stop. Each has its exact name (what check_service_status, read_service_log and restart_service take), description, state, how it starts, since when it runs, why it needs attention with its exit code, whether it is watched (down, resting), the actions the services page offers, and platformOwn / platformNeeds when the platform itself runs on it or stands on it. The answer counts all four lists (attention, running, watched, all) and says truncated when it cut the list: narrow it with query or show. You may pass serverId; if the user only provided a server name/IP/keyword, pass serverQuery to let the backend resolve and bind.",
+    parameters: {
+      type: "object",
+      properties: {
+        serverId: { type: "string", description: "Server ID" },
+        serverQuery: { type: "string", description: "Optional: server name/IP/notes keyword, used to bind a server from natural language" },
+        show: { type: "string", enum: ["attention", "running", "watched", "all"], description: "Which list (default: what needs attention and the watched ones)" },
+        query: { type: "string", description: "Only services whose name or description contains this text" },
+        limit: { type: "integer", minimum: 1, maximum: 60, description: "Services to return at most (1-60, default 30)" },
+      },
+      required: [],
+    },
+    riskLevel: "low",
+    autoApproved: true,
+    actionType: "list_services",
+    actionName: "List services",
+  },
+  {
+    name: "read_service_log",
+    description: "Read the newest lines of one service's log as the services page shows it, masked: on Linux journalctl -u (newest last), on Windows the Service Control Manager's events about it and the Application events it wrote, program crashes included (each part newest first). Pass the exact name list_services shows. You may pass serverId; if the user only provided a server name/IP/keyword, pass serverQuery to let the backend resolve and bind.",
+    parameters: {
+      type: "object",
+      properties: {
+        serverId: { type: "string", description: "Server ID" },
+        serverQuery: { type: "string", description: "Optional: server name/IP/notes keyword, used to bind a server from natural language" },
+        serviceName: { type: "string", description: "Exact service name, e.g. nginx.service, MSSQL$SQLEXPRESS" },
+        lines: { type: "integer", minimum: 1, maximum: 200, description: "Newest lines to return (1-200, default 50; on Windows per part)" },
+      },
+      required: ["serviceName"],
+    },
+    riskLevel: "low",
+    autoApproved: true,
+    actionType: "read_service_log",
+    actionName: "Read service log",
   },
 
   // === 中等风险操作（需审批） ===
@@ -176,7 +215,7 @@ export const HOSTED_TOOLS: HostedTool[] = [
   },
   {
     name: "restart_service",
-    description: `Restart a service on the server: a systemd unit on Linux, a Windows service by its service name (not the display name, e.g. MSSQL$SQLEXPRESS) on Windows, where the services that depend on it and were running are started again. ${MODE_NOTE} You may pass serverId; if the user only provided a server name/IP/keyword, pass serverQuery to let the backend resolve and bind.`,
+    description: `Restart a service on the server: a systemd unit on Linux, a Windows service by its service name (not the display name, e.g. MSSQL$SQLEXPRESS) on Windows, where the services that depend on it and were running are started again. list_services finds the exact name. ${MODE_NOTE} You may pass serverId; if the user only provided a server name/IP/keyword, pass serverQuery to let the backend resolve and bind.`,
     parameters: {
       type: "object",
       properties: {

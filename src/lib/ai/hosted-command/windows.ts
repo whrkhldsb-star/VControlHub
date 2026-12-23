@@ -50,6 +50,8 @@ export const WINDOWS_SUPPORTED_ACTION_TYPES: ReadonlySet<HostedActionType> = new
   "check_service_status",
   "restart_service",
   "execute_command",
+  "list_services",
+  "read_service_log",
 ]);
 
 export function buildWindowsCommand(actionType: HostedActionType, params: Record<string, unknown>): string | null {

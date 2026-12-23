@@ -17,6 +17,7 @@ import {
   type HostedActionExecutionContext,
 } from "./hosted-helpers";
 import { executeServerlessQuery } from "./hosted-safe-queries";
+import { executeServiceRead, SERVICE_READ_ACTION_TYPES } from "./hosted-service-reads";
 import { runDirectServerCommand } from "@/lib/command/direct-channel";
 import { watchedServicesOf } from "@/lib/server-services";
 
@@ -120,6 +121,11 @@ export async function executeSafeAction(
     // Windows (Agent-only): refuse Linux-only tools before building or dispatching anything.
     if (server.operatingSystem === "WINDOWS" && !windowsSupportsAction(action.actionType)) {
       return { success: false, data: null, error: windowsToolUnsupportedMessage(action.actionType, locale) };
+    }
+    // The services page's own reads, with its access: no command text of their own.
+    if (SERVICE_READ_ACTION_TYPES.has(action.actionType)) {
+      if (!scope) return { success: false, data: null, error: t("backend.ai.serverNotFound", locale) };
+      return await executeServiceRead(action.actionType, server.id, action.params, scope, locale);
     }
     const dialect = server.osDialect ? deserializeDialect(server.osDialect) : undefined;
     const command = buildCommand(action.actionType, action.params, dialect, server.operatingSystem);

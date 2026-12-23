@@ -120,6 +120,9 @@ export function requiredPermissionForAction(actionType: string): Permission {
   if (actionType === "create_automation_task") return "command:create";
   if (actionType === "manage_cron") return "command:create";
   if (actionType === "search_knowledge") return "ai:chat";
+  // The services page's own reads, with its permissions: the list takes server:read, a log what commands print.
+  if (actionType === "list_services") return "server:read";
+  if (actionType === "read_service_log") return "command:read";
   // list_files / search_files / read_file run find/grep/tail on arbitrary
   // absolute paths of the VPS as its SSH user — nothing like the storage nodes
   // that storage:read scopes — so they need the same permission as read_logs.
@@ -132,6 +135,7 @@ export function missingHostedPermission(session: HostedActionSession, actionType
   if (["execute_command", "restart_service", "modify_config", "deploy_docker", "rollback_config"].includes(actionType) &&
       !sessionHasPermission(session, "command:create")) return "command:create";
   if (actionType === "create_automation_task" && !sessionHasPermission(session, "server:ssh")) return "server:ssh";
+  if (actionType === "read_service_log" && !sessionHasPermission(session, "server:read")) return "server:read";
 }
 
 export function permissionDeniedMessage(
@@ -158,7 +162,7 @@ export function permissionDeniedMessage(
 
 export const SERVERLESS_ACTION_TYPES = new Set<string>(["list_servers","list_backups","query_traffic","list_scheduled_tasks","manage_cron","list_command_templates","create_automation_task","search_knowledge","run_playbook"]);
 
-const HOSTED_ACTION_TYPES = new Set<HostedActionType>(["list_servers","get_status","read_logs","list_docker_containers","check_service_status","execute_command","restart_service","modify_config","deploy_docker","list_backups","run_playbook","query_traffic","list_scheduled_tasks","manage_cron","list_command_templates","create_automation_task","list_files","search_files","read_file","get_docker_logs","search_knowledge","rollback_config"]);
+const HOSTED_ACTION_TYPES = new Set<HostedActionType>(["list_servers","get_status","read_logs","list_docker_containers","check_service_status","execute_command","restart_service","modify_config","deploy_docker","list_backups","run_playbook","query_traffic","list_scheduled_tasks","manage_cron","list_command_templates","create_automation_task","list_files","search_files","read_file","get_docker_logs","search_knowledge","rollback_config","list_services","read_service_log"]);
 
 export function isHostedActionType(actionType: string): actionType is HostedActionType {
   return HOSTED_ACTION_TYPES.has(actionType as HostedActionType);
