@@ -1049,6 +1049,7 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 <p>每个运行中或启动失败的服务有“重启”，已停止的有“启动”；“⋯”里有停止、设为开机启动、取消开机启动、查看日志，启动失败的还有“问 AI”（带着这台服务器和问题打开 AI 助手）。每个改动都是一条命令，由服务器端按动作拼好命令文本，再经和命令框同一条路径以本人名义提交：审批规则、风险分级、审计日志、任务中心和通知看到的都与平时一样。Linux 为 <code>sudo -n systemctl restart -- nginx.service</code>（以 root 登录时不加 sudo）；Windows 为编码后发送的一行 PowerShell，审批卡片、任务中心和风险分级看到的就是这一行，例如 <code>Stop-Service -Name 'MSSQL$SQLEXPRESS'</code>。Windows 上的重启会先记下依赖它、正在运行的服务，<code>Restart-Service -Force</code> 之后再把它们启动（<code>-Force</code> 会停掉它们而不重新启动）；停止不加 <code>-Force</code>，还有正在运行的服务依赖它时由 Windows 拒绝并说明原因。服务名来自列表，但经过浏览器，所以服务器端会校验并按所经过的 shell 加引号；无法安全传递的名字（引号、通配符等）直接拒绝并说明。只能操作 <code>.service</code> 单元，不能借“启动”去启动 <code>reboot.target</code> 这类目标。</p>
 <p>按下之后，这一行显示“正在重启…”，结束后显示结果并重新读取状态；失败时显示原因的第一行，并提供日志和申请链接；审批规则需要人工审批时显示“等待审批”和申请链接。只有分级为高或严重的命令才需要审批：停止或禁用 <code>sshd</code>、远程桌面服务 <code>TermService</code>、WinRM、网络服务。Linux 发行版自带的 sshd 单元使用 <code>KillMode=process</code>，经 SSH 重启 sshd 不会切断正在执行的这条命令。VControlHub 自己的 Agent（<code>vch-agent</code>、<code>VControlHubAgent</code>）会列出但不在此页更改：命令正是经它执行的，Windows 上 Agent 停止时会结束这条命令的进程，重启它会让它停在已停止状态，服务器从此无法管理；请在服务器详情中更新或重新安装 Agent。</p>
 <p>日志在对话框中显示，和所有命令输出一样经过脱敏，可复制：Linux 为 <code>journalctl -u</code> 的最后 200 行；Windows 为 System 日志里服务控制管理器提到它的最新 50 条，加上 Application 日志里与它有关的最新 50 条：它自己写的（来源是服务名、显示名或程序名，来源没有在系统里登记过也算）、<code>nssm</code> 写到它的，以及它的程序崩溃的记录（“Application Error”和“.NET Runtime”，后者写明是什么异常）。AI 助手的 <code>restart_service</code> 在 Windows 服务器上使用同一个命令构造。</p>
+<p>AI 也能直接用这个页面：AI 助手的 <code>list_services</code>、<code>read_service_log</code> 和外部 AI 代理（MCP）的同名工具读取的就是本页的列表和日志，权限、客户范围、脱敏和关注状态的记录都与本页相同，不产生命令申请；不指定列表时先给需要留意的和关注的服务，一次最多返回一定数量（助手 60 个、MCP 300 个），截断时注明。外部 AI 代理的 <code>change_service</code> 提交的是本页同一条命令和同一个标题，审批中心、审计日志和任务中心里看到的与本人在本页操作相同，只是按代理的规则提交（见 <a href="#settings-api">AI 代理接入（MCP）</a>）。</p>
 <h4>停止时提醒我</h4>
 <p>在服务的“⋯”里选“停止时提醒我”，平台就会关注这个服务（再选“不再提醒”取消）。被关注的服务名称旁有一个铃铛；至少关注了一个时，筛选里多出“已关注”及其数量，“全部”里关注的服务排在最前。可以提交命令的人（<code>command:create</code>，并对这台服务器有连接权限）可以关注和取消；能看列表的人都能看到哪些服务被关注了。VControlHub 自己的 Agent 不能关注：离线规则已经负责它。一台服务器最多关注 50 个服务。</p>
 <p>平台每隔“关注的服务检查间隔”（默认 3 分钟，见设置）检查一次被关注的服务：每台有关注服务的服务器一次简短的直接读取，只点名这些服务——Linux 为 <code>systemctl show --property=… -- 'a.service' 'b.service'</code>，Windows 为只查这些名字的 <code>Win32_Service</code> 查询；和列表一样先走 Agent，Linux 没有 Agent 时走 SSH，Windows 只走 Agent，名字的校验和加引号方式也相同。没有关注服务的服务器、已停用的服务器、已删除客户的服务器和状态展示页上标为维护中的服务器都不会被读取。检查不创建命令申请，不会每次都在任务中心留下一条，也不写审计日志。页面上方写明关注的服务上次检查的时间；上次检查读不到这台服务器时，同时写出原因。在服务页刷新列表时，列表里出现的被关注服务也随之更新，修好的服务不用等下一次检查就能恢复告警；一次没有读完整的列表不会改变它们。</p>
@@ -1964,7 +1965,7 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 <p><strong>撤销或续期。</strong> 选择「手动」可立即停止后续自动执行。全自动也可在对话顶部点「退回手动」，到期会自动退回手动。点击倒计时重新确认后，从当前时间重新计时。离开页面或切换对话不会撤销授权。已经提交的命令需在对应任务中单独取消。</p>
 <p>旧对话或平台策略可能显示「只读规划」（<code>PLAN_ONLY</code>）。它允许查询和拟定方案，提交自动化任务仍需确认。新对话的模式按钮只有上表三档。</p>
 <h3 id="section-14-4">14.4 全部托管工具能力</h3>
-<p>当前工具定义涵盖以下 21 项。工具名用于方便维护者定位，用户通常通过自然语言或动作卡片使用。</p>
+<p>当前工具定义涵盖以下 24 项。工具名用于方便维护者定位，用户通常通过自然语言或动作卡片使用。</p>
 <div class="table-scroll" tabindex="0"><table>
 <thead>
 <tr>
@@ -1993,6 +1994,16 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 <td>服务</td>
 <td><code>check_service_status</code></td>
 <td>查询服务运行状态</td>
+</tr>
+<tr>
+<td>服务</td>
+<td><code>list_services</code></td>
+<td>按服务页列出服务器的服务：默认先列需要留意的和关注的服务，可按列表或关键字筛选，最多 60 个</td>
+</tr>
+<tr>
+<td>服务</td>
+<td><code>read_service_log</code></td>
+<td>按服务页读取一个服务最新的日志行（已脱敏），需要 <code>command:read</code></td>
 </tr>
 <tr>
 <td>Docker</td>
@@ -2058,6 +2069,11 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 <td>配置变更</td>
 <td><code>modify_config</code></td>
 <td>提出配置修改动作</td>
+</tr>
+<tr>
+<td>配置变更</td>
+<td><code>patch_config</code></td>
+<td>提出对现有配置文件的局部替换</td>
 </tr>
 <tr>
 <td>应用变更</td>
@@ -2449,7 +2465,7 @@ sudo npm run admin:reset-2fa -- 账号名
 <p>Token 创建时绑定一个客户，后续不跟随浏览器切换客户。使用时同时检查 Token 状态、用户状态、所属客户、scopes 和业务资源授权。API Token 不是把管理员浏览器全部权限复制给脚本的通用凭据，也不能假定所有内部 API 都接受它执行写操作。</p>
 <h4>AI 代理接入（MCP）</h4>
 <p>外部 AI 代理（Claude Code、Codex 等）可以通过平台的 MCP 接口 <a href="../src/app/api/mcp/route.ts"><code>POST /api/mcp</code></a> 直接查看服务器、提交命令和读取结果，不必再操作网页或远程桌面。接口只接受个人 API Token，不接受登录会话。代理能做的事是 Token 权限范围与令牌所有者当前权限的交集，并限于 Token 绑定的客户；命令仍按平台的审批策略、风险分级、受保护路径和客户隔离处理，不会比网页更宽松。</p>
-<p><strong>创建 Token</strong>：在 <code>/api-tokens</code> 点“创建 API Token”，勾选“AI 运维（MCP）”。它一次选中 <code>server:read</code>、<code>command:read</code>、<code>command:create</code>、<code>task:read</code>：代理可以查看服务器、提交命令、读取命令结果和最近任务，但每条命令都要在审批中心等人批准。如果希望代理直接执行日常命令，再勾选其下单独的“允许 AI 代理直接执行日常命令（<code>command:execute</code>）”。即使勾选，被评为高风险或严重风险的命令（分级见 <a href="#automation">11.1</a>）也一定等人批准，因为代理不能替你做决定；审批中心会写明这类申请的送审原因。</p>
+<p><strong>创建 Token</strong>：在 <code>/api-tokens</code> 点“创建 API Token”，勾选“AI 运维（MCP）”。它一次选中 <code>server:read</code>、<code>command:read</code>、<code>command:create</code>、<code>task:read</code>：代理可以查看服务器、提交命令、读取命令结果和最近任务，但每条命令都要在审批中心等人批准。如果希望代理直接执行日常命令，再勾选其下单独的“允许 AI 代理直接执行日常命令（<code>command:execute</code>）”。即使勾选，被评为高风险或严重风险的命令（分级见 <a href="#automation">11.1</a>）也一定等人批准，因为代理不能替你做决定；在平台自身所在的服务器上停止或禁用平台依赖的服务（数据库、Web 服务器）也是如此，服务页对本人同样会先确认；审批中心会写明这类申请的送审原因。</p>
 <p><strong>连接 Claude Code</strong>：创建后，明文 Token 下方显示“连接 AI 代理（MCP）”，列出接口地址（平台公开地址加 <code>/api/mcp</code>）和可复制的配置，其中 <code>&lt;TOKEN&gt;</code> 要换成刚创建的 Token：</p>
 <pre><code class="language-bash">claude mcp add --transport http vcontrolhub https://&lt;平台地址&gt;/api/mcp --header &quot;Authorization: Bearer &lt;TOKEN&gt;&quot;
 </code></pre>
@@ -2475,6 +2491,21 @@ sudo npm run admin:reset-2fa -- 账号名
 <td>按 ID 或准确名称查看一台服务器：上述信息、完整的最近采样、现在能否执行命令及原因、最近三条命令</td>
 </tr>
 <tr>
+<td><code>list_services</code></td>
+<td><code>server:read</code></td>
+<td>与服务页相同地列出一台服务器的服务：默认是需要留意的和关注的服务，可选列表（需要留意、运行中、关注、全部）和关键字；每项含名称、说明、状态、启动方式、开始运行时间、退出码和需要留意的原因、是否关注（是否已停止或暂停提醒）、可做的操作、是否是平台自身的服务或平台依赖的服务；最多返回 300 项，截断时注明</td>
+</tr>
+<tr>
+<td><code>read_service_log</code></td>
+<td><code>server:read</code> 与 <code>command:read</code></td>
+<td>与服务页相同地读取一个服务最新的日志（Linux 为 <code>journalctl</code>，Windows 为相关事件），已脱敏，最多 200 行</td>
+</tr>
+<tr>
+<td><code>change_service</code></td>
+<td><code>command:create</code>，可加 <code>command:execute</code></td>
+<td>重启、启动、停止服务，或设为／取消开机启动：命令由平台按服务页的方式拼好，按 <code>run_command</code> 的规则提交、审批和返回结果</td>
+</tr>
+<tr>
 <td><code>run_command</code></td>
 <td><code>command:create</code>，可加 <code>command:execute</code></td>
 <td>在一台或多台服务器上执行命令，规则与网页提交相同；最多等待 60 秒直接返回结果，否则返回申请 ID、状态、风险等级和审批页面链接</td>
@@ -2496,7 +2527,7 @@ sudo npm run admin:reset-2fa -- 账号名
 </tr>
 </tbody>
 </table></div>
-<p>Linux 服务器用登录 shell 执行命令；Windows 服务器通过 Agent 用 <code>cmd.exe</code> 执行，PowerShell 命令要写成 <code>powershell -NoProfile -Command &quot;…&quot;</code>。两种系统使用同一套风险分级（见 <a href="#automation">11.1</a>）：重启服务、安装软件和修改配置等日常操作不需要额外确认，严重风险命令一律等待人工批准。代理提交的命令在审批中心显示来源“API”，申请人后面注明“经令牌 &lt;名称&gt;（&lt;前缀&gt;…&lt;后缀&gt;）”，命令详情和证据链同样如此，Token 之后改名或撤销也不变；审计日志中的 <code>command.submit</code> 和 <code>command.cancel</code> 记录带有所用 Token 的 ID、名称和前后缀；已撤销、已过期或所属账号已停用的 Token 仍被使用时，记一条“已失效的令牌仍在使用”（令牌名称、前后缀、拒绝原因和来源地址，每个 Token 每小时最多一条），请求照常返回 401；不属于任何 Token 的乱写字符串不记录。命令提交与网页的命令框共用同一频率限制（同一来源地址每分钟 5 条）；网页上一按就执行的服务和容器操作另计，每分钟 20 次。被限流时会说明还要等多久。工具说明末尾会写明当前 Token 能不能直接执行命令。</p>
+<p>Linux 服务器用登录 shell 执行命令；Windows 服务器通过 Agent 用 <code>cmd.exe</code> 执行，PowerShell 命令要写成 <code>powershell -NoProfile -Command &quot;…&quot;</code>。两种系统使用同一套风险分级（见 <a href="#automation">11.1</a>）：重启服务、安装软件和修改配置等日常操作不需要额外确认，严重风险命令一律等待人工批准。代理提交的命令在审批中心显示来源“API”，申请人后面注明“经令牌 &lt;名称&gt;（&lt;前缀&gt;…&lt;后缀&gt;）”，命令详情和证据链同样如此，Token 之后改名或撤销也不变；审计日志中的 <code>command.submit</code> 和 <code>command.cancel</code> 记录带有所用 Token 的 ID、名称和前后缀；已撤销、已过期或所属账号已停用的 Token 仍被使用时，记一条“已失效的令牌仍在使用”（令牌名称、前后缀、拒绝原因和来源地址，每个 Token 每小时最多一条），请求照常返回 401；不属于任何 Token 的乱写字符串不记录。命令提交与网页的命令框共用同一频率限制（同一来源地址每分钟 20 条），<code>change_service</code> 也计入；<code>list_services</code> 和 <code>read_service_log</code> 每次都直接读取服务器，每个 Token 合计每分钟最多 30 次；网页上一按就执行的服务和容器操作另计，每分钟 20 次。被限流时会说明还要等多久。工具说明末尾会写明当前 Token 能不能直接执行命令。</p>
 <p><strong>撤销</strong>：在 <code>/api-tokens</code> 列表中撤销该 Token，代理立即失去访问。令牌所有者的权限被收回、账号被停用或不再属于绑定客户时，Token 同样随即失效。</p>
 <h3 id="section-18-4">18.4 API 文档与接口</h3>
 <p>入口：<code>/api-docs</code>；OpenAPI 输出有 <code>/api/docs/openapi</code> 和 <code>/api/docs/openapi.json</code>。搜索支持完整路径（如 <code>/api/storage/nodes</code>）和去掉 <code>/api</code> 的路径。每项列出认证方式、所需账号权限和适用的 Token 范围，∧ 表示同时满足，∨ 表示任选其一。</p>

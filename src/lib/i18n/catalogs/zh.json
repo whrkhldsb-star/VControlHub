@@ -150,6 +150,8 @@
   "aiPage.actionType.read_logs": "读取服务器日志",
   "aiPage.actionType.list_docker_containers": "列出 Docker 容器",
   "aiPage.actionType.check_service_status": "检查服务状态",
+  "aiPage.actionType.list_services": "列出服务",
+  "aiPage.actionType.read_service_log": "读取服务日志",
   "aiPage.actionType.execute_command": "执行命令",
   "aiPage.actionType.restart_service": "重启服务",
   "aiPage.actionType.modify_config": "修改配置",

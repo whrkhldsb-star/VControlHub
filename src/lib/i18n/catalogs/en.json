@@ -150,6 +150,8 @@
   "aiPage.actionType.read_logs": "Read server logs",
   "aiPage.actionType.list_docker_containers": "List Docker containers",
   "aiPage.actionType.check_service_status": "Check service status",
+  "aiPage.actionType.list_services": "List services",
+  "aiPage.actionType.read_service_log": "Read service log",
   "aiPage.actionType.execute_command": "Execute command",
   "aiPage.actionType.restart_service": "Restart service",
   "aiPage.actionType.modify_config": "Modify configuration",
