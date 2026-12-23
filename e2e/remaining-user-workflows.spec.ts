@@ -420,8 +420,9 @@ test("server detail, OS detection and realtime diagnostics", async ({ page }) =>
 	await details.click();
 	const dialog = page.getByRole("dialog");
 	await expect(dialog).toBeVisible();
-	// What is measured rarely is folded away under "Diagnosis".
-	await dialog.locator("summary").filter({ hasText: /^(?:诊断|Diagnosis)$/ }).click();
+	// What is measured rarely is folded away under "Diagnosis"; other folded sections have status lines of their own.
+	const diagnosis = dialog.locator("details").filter({ has: page.locator("summary", { hasText: /^(?:诊断|Diagnosis)$/ }) });
+	await diagnosis.locator("summary").first().click();
 	const detect = dialog.getByRole("button", { name: /探测 OS|Detect OS/i });
 	await expect(detect).toBeVisible();
 	await detect.click();
@@ -430,7 +431,7 @@ test("server detail, OS detection and realtime diagnostics", async ({ page }) =>
 	await expect(diagnose).toBeVisible();
 	await expect(diagnose).toBeEnabled();
 	await diagnose.click();
-	await expect(dialog.locator('[role="status"], [role="alert"]').last()).toBeVisible({ timeout: 45_000 });
+	await expect(dialog.locator('[role="status"], [role="alert"]').filter({ visible: true }).last()).toBeVisible({ timeout: 45_000 });
 	await dialog.getByRole("button", { name: /收起详情|Collapse details/i }).click();
 	await expect(dialog).toBeHidden();
 });

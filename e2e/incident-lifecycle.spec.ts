@@ -30,3 +30,24 @@ test("incident UI: acknowledge, filter and confirm resolution only in its custom
 	await expect(row).toContainText("Closed manually. Recovery unverified.");
 	expect(await filter(ctx, "RESOLVED")).toContain(incident.id);
 });
+
+test("incident UI: its menu takes the server out of the rule, which goes on watching the others", async ({ lab }) => {
+	const teamId = await lab.team("leave-out");
+	const ctx = await lab.context(await lab.actor(teamId, ["notification:manage", "server:read"]));
+	const [busy, calm] = [await lab.server(teamId, true), await lab.server(teamId, true)];
+	const rule = await prisma.alertRule.create({ data: { name: lab.key, teamId, metric: "cpu_usage", operator: "gt", threshold: 90, notifyChannels: [] } });
+	lab.defer(() => prisma.alertRule.deleteMany({ where: { id: rule.id } }));
+	const open = (serverId: string) => prisma.alertIncident.create({ data: { fingerprint: `${rule.id}::${serverId}::cpu_usage`, ruleId: rule.id, serverId, serverName: serverId, title: lab.key, message: "Threshold exceeded", metric: rule.metric, operator: rule.operator, threshold: 90, value: 95 } });
+	const [noise, kept] = [await open(busy), await open(calm)];
+	const page = await lab.page(ctx, `/alert-rules?incident=${noise.id}`);
+	const row = page.locator("[data-list-row]").filter({ has: page.locator("[data-incident-focused]") });
+	await row.getByRole("button", { name: /^More actions for / }).click();
+	await page.getByRole("menuitem", { name: `Stop watching ${busy} with this rule` }).click();
+	const reply = responseFor(page, "/api/alert-rules", "PATCH");
+	await page.getByRole("dialog").getByRole("button", { name: "Stop watching", exact: true }).click();
+	expect((await reply).status()).toBe(200);
+	await expect(page.getByText(/^\(all nodes except /)).toBeVisible();
+	expect(await prisma.alertRule.findUniqueOrThrow({ where: { id: rule.id } })).toMatchObject({ enabled: true, serverIds: [], excludedServerIds: [busy] });
+	expect((await prisma.alertIncident.findUniqueOrThrow({ where: { id: noise.id } })).status).toBe("RESOLVED");
+	expect((await prisma.alertIncident.findUniqueOrThrow({ where: { id: kept.id } })).status).toBe("OPEN");
+});
