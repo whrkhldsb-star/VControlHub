@@ -2,12 +2,14 @@
 import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { encodePowerShellProgram } from "@/lib/command/template-command";
+import { plainPowerShellErrors } from "@/lib/text/powershell-errors";
+import { buildServiceCommand } from "../commands";
 import { parseWindowsWatch, windowsWatchScript } from "../watch-program";
 import { parseWindowsServices, WINDOWS_LIST_SCRIPT, windowsLogScript } from "../windows";
 
 /** As the Agent runs it: under cmd.exe, which takes 8,191 characters. */
-function run(script: string) {
-	const command = encodePowerShellProgram(script);
+const run = (script: string) => runCommand(encodePowerShellProgram(script));
+function runCommand(command: string) {
 	expect(command.length).toBeLessThan(8_100);
 	return spawnSync("cmd.exe", ["/d", "/s", "/c", `"chcp 65001 >nul & ${command}"`], { encoding: "utf8", windowsVerbatimArguments: true, timeout: 100_000, maxBuffer: 1 << 26 });
 }
@@ -29,6 +31,13 @@ describe.skipIf(process.platform !== "win32")("the programs that read a Windows 
 		expect(log.stdout).toMatch(/^== System \/ Service Control Manager ==/);
 		expect(log.stdout).toContain("== Application / Spooler ==");
 		expect(run(windowsLogScript("No Such $ervice (1)")).status).not.toBe(0);
+	}, 120_000);
+
+	it("says in words why a service could not be changed", () => {
+		const stop = runCommand(buildServiceCommand({ operatingSystem: "WINDOWS", osDialect: null, username: "" }, "stop", "NoSuchService1").command);
+		expect(stop.status).not.toBe(0);
+		// The page and the task center show the first line of it.
+		expect(plainPowerShellErrors(stop.stderr).split("\n")[0]).toMatch(/^Stop-Service : .*NoSuchService1/);
 	}, 120_000);
 
 	it("fits the command line with the longest names in use", () => {

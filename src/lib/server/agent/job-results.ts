@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { maskOutputAtRestFor } from "@/lib/command/output-masker-settings";
 import { prisma } from "@/lib/db";
+import { plainPowerShellErrors } from "@/lib/text/powershell-errors";
 import { stripNul } from "@/lib/text/strip-nul";
 import { AGENT_JOB_HEARTBEAT_MS, AGENT_OUTPUT_LIMIT } from "./constants";
 import { claimCredentialWhere } from "./job-receipts";
@@ -28,10 +29,10 @@ export async function completeServerAgentJob(input: AuthenticatedJob & {
   stderr?: string;
   exitCode?: number;
 }): Promise<boolean> {
-  // PostgreSQL refuses U+0000: strip NULs first, then apply at-rest secret masking
-  // (`command.maskOutputAtRest`, default true, fail-closed, without truncating).
+  // PostgreSQL refuses U+0000: strip NULs first, make PowerShell's serialized errors text again, then apply at-rest
+  // secret masking (`command.maskOutputAtRest`, default true, fail-closed, without truncating).
   const rawStdout = stripNul(input.stdout?.slice(0, AGENT_OUTPUT_LIMIT) ?? "") || null;
-  const rawStderr = stripNul(input.stderr?.slice(0, AGENT_OUTPUT_LIMIT) ?? "") || null;
+  const rawStderr = plainPowerShellErrors(stripNul(input.stderr?.slice(0, AGENT_OUTPUT_LIMIT) ?? "")) || null;
   const masked = await maskOutputAtRestFor({ stdout: rawStdout, stderr: rawStderr });
   const resultData = {
     stdout: masked.stdout,
