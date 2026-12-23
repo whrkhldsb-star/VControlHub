@@ -134,6 +134,15 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("ITSM inboun
     expect((await prisma.ticket.findUniqueOrThrow({ where: { id: target.id } })).status).toBe("IN_PROGRESS");
   });
 
+  it("closes at once what an outside system reports as closed, with its comment, and creates a ticket that is solved already", async () => {
+    const target = await ticket("Closed elsewhere");
+    await expect(deliver({ id: 7310, ticketId: target.id, commentBody: "Fixed by the vendor", status: "closed" })).resolves.toMatchObject({ action: "comment_status_update" });
+    expect(await prisma.ticket.findUniqueOrThrow({ where: { id: target.id } })).toMatchObject({ status: "CLOSED", closedAt: expect.any(Date) });
+    expect(await prisma.ticketEscalation.findMany({ where: { ticketId: target.id }, select: { fromStatus: true, toStatus: true } })).toEqual([{ fromStatus: "OPEN", toStatus: "CLOSED" }]);
+    const created = await deliver({ type: "ticket.create", id: 7311, title: `${prefix} solved already`, status: "resolved" });
+    expect((await prisma.ticket.findUniqueOrThrow({ where: { id: created.ticketId! } })).status).toBe("RESOLVED");
+  });
+
   it("rejects an unknown status before the comment, accepts a correction, and acknowledges an unchanged status", async () => {
     const target = await ticket("State sync");
     const input = { id: 7301, ticketId: target.id, commentBody: "Note", status: "unmapped" };

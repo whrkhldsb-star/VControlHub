@@ -241,6 +241,8 @@ export async function updateTicketStatus(input: {
   skipItsmFanOut?: boolean;
   db?: Prisma.TransactionClient;
   session?: TeamSession | null;
+  /** The word of an outside system, which has steps of its own: it may close at once what is open here. */
+  outside?: boolean;
 }) {
   if (input.status !== undefined && !STATUSES.has(input.status)) throw new ValidationError(t("backend.ticket.ticketStatusIsInvalid"));
   if (input.status === undefined && input.priority === undefined && input.assigneeId === undefined) {
@@ -253,7 +255,7 @@ export async function updateTicketStatus(input: {
     const where = { id: input.id, ...ticketTeamFilter(input.session) };
     const current = await tx.ticket.findUnique({ where });
     if (!current) throw new NotFoundError(t("backend.ticket.ticketNotFound"));
-    if (input.status !== undefined && !TRANSITIONS[current.status]?.has(input.status)) {
+    if (input.status !== undefined && !input.outside && !TRANSITIONS[current.status]?.has(input.status)) {
       throw new ValidationError(t("backend.ticket.ticketStatusTransitionInvalid", { from: current.status, to: input.status }));
     }
     // Checked when the ticket changes hands, whoever asks. An assignee who has since lost access stays on the

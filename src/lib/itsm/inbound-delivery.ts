@@ -113,7 +113,7 @@ async function applyTicketEvent(
     if (normalized.commentBody) await addTicketComment({
       ticketId: created.id, authorId: systemUserId, body: `[ITSM inbound] ${normalized.commentBody}`, skipItsmFanOut: true, db: tx,
     });
-    if (status && status !== created.status) await updateTicketStatus({ id: created.id, status, skipItsmFanOut: true, db: tx });
+    if (status && status !== created.status) await updateTicketStatus({ id: created.id, status, outside: true, skipItsmFanOut: true, db: tx });
     ticketId = created.id;
     action = "create";
   } else if (ticketId && (normalized.commentBody || status)) {
@@ -135,7 +135,7 @@ async function applyTicketEvent(
     }
     // Comment notifications can repeat the ticket's current status.
     if (status && status !== target.status) {
-      await updateTicketStatus({ id: targetId, status, skipItsmFanOut: true, db: tx });
+      await updateTicketStatus({ id: targetId, status, outside: true, skipItsmFanOut: true, db: tx });
       appliedAction = normalized.commentBody ? "comment_status_update" : "status_update";
     }
     action = appliedAction;
