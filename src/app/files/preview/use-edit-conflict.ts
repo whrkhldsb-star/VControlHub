@@ -31,7 +31,7 @@ export type DraftVersion = LoadedText["draftVersion"];
 /** `version` is the version compared with, which a save over it states; null when the editor cannot take that file any more. */
 export type TheirsState = { status: "idle" | "loading" } | { status: "ready"; rows: DiffRow[]; version: DraftVersion | null } | { status: "error"; error: string };
 export type CopyState = { status: "idle" | "saving" } | { status: "saved"; path: string } | { status: "error"; error: string };
-export type EditConflict = { message: string; theirs: TheirsState; copyName: string; copy: CopyState };
+export type EditConflict = { theirs: TheirsState; copyName: string; copy: CopyState };
 
 /**
  * What the editor offers when a save is refused because the file changed since it was read: the typed text stays,
@@ -56,10 +56,10 @@ export function useEditConflict({ href, fileEntryId, sshBound, nodeId, relativeP
   const reading = useRef<AbortController | null>(null);
   const fileName = name || relativePath?.split("/").pop() || "";
 
-  const openConflict = useCallback((message: string) => {
+  const openConflict = useCallback(() => {
     generation.current += 1;
     reading.current?.abort();
-    setConflict({ message, theirs: { status: "idle" }, copyName: suggestedCopyName(fileName), copy: { status: "idle" } });
+    setConflict({ theirs: { status: "idle" }, copyName: suggestedCopyName(fileName), copy: { status: "idle" } });
   }, [fileName]);
 
   const closeConflict = useCallback(() => {

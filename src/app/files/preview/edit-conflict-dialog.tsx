@@ -49,7 +49,6 @@ export function EditConflictDialog({ conflict, folderHref, onCompare, onOverwrit
 				)}
 			>
 				<div className="space-y-4">
-					<Notice tone="warning">{conflict.message}</Notice>
 					<section>
 						<div className="flex flex-wrap items-center justify-between gap-2">
 							<p className="text-sm text-[var(--text-secondary)]">{t("textPreview.conflict.compareHint")}</p>

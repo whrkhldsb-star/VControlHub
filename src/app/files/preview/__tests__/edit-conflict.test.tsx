@@ -34,7 +34,8 @@ describe("a save refused because somebody else saved in between", () => {
 
 	it("[P3-16] keeps the typed text and shows how it differs from the version saved now", async () => {
 		const { actor, dialog } = await editAndSave();
-		expect(dialog).toHaveTextContent("文件已被其他操作更新");
+		// The dialog says what can be done; the server's "reload, then save" would lose the text.
+		expect(dialog).not.toHaveTextContent("请重新加载后再保存");
 		expect(screen.queryByRole("dialog", { name: "保存前差异预览" })).not.toBeInTheDocument();
 		expect(screen.getByRole("textbox", { name: "在线编辑文件内容" })).toHaveValue("alpha\nmine\n");
 

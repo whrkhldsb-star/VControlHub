@@ -42,7 +42,7 @@ export function useTextPreviewSave({
   setSaveMessage: (next: string) => void;
   setReloadMessage: (next: string) => void;
   /** The file changed since it was read: the draft stays, and the editor asks what to do with it. */
-  onConflict: (message: string) => void;
+  onConflict: () => void;
   t: TFn;
 }) {
   const performSave = useCallback(async (against: DraftVersion = draftVersion): Promise<number | null> => {
@@ -111,7 +111,7 @@ export function useTextPreviewSave({
       if (isEditConflict(err)) {
         setSaveMessage(t("textPreview.conflict.notSaved"));
         setShowDiffReview(false);
-        onConflict(getErrorMessage(err, t("textPreview.error.saveFailed")));
+        onConflict();
         return null;
       }
       setSaveMessage(getErrorMessage(err, t("textPreview.error.saveFailed")));
