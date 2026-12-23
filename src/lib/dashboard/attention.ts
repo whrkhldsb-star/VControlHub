@@ -4,7 +4,10 @@
  * page that deals with it.
  */
 
-export type AttentionKind = "alerts" | "failedTasks" | "approvals";
+export type AttentionKind = "offline" | "unmanageable" | "alerts" | "failedTasks" | "approvals";
+
+/** How many servers a row names before it says how many more there are. */
+export const NAMED_SERVERS = 3;
 
 export type AttentionCheck = {
 	kind: AttentionKind;
@@ -18,6 +21,12 @@ export type AttentionCheck = {
 	href: string;
 	/** "danger" for something broken now (an alert firing, a task that failed), "warning" for something waiting on a person. */
 	tone: "danger" | "warning";
+	/** Server rows: the first few of them by name, newest server first. */
+	names?: string[];
+	/** Server rows with a single server: when it last answered, as the page shows the time. */
+	since?: string | null;
+	/** Every open alert is about a server a server row already names: the row stays, the heading counts the matter once. */
+	sameMatter?: boolean;
 };
 
 /** A failed task stops being news after a day: the task centre keeps it, the dashboard stops asking for it. */
@@ -25,9 +34,15 @@ export const FAILED_TASK_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 type Summary = Pick<AttentionCheck, "count" | "latest" | "atLeast">;
 
+/** An enabled server that does not answer or cannot be managed (`fleetStateOf`), newest first. */
+export type DownServer = { id: string; name: string; state: "offline" | "unmanageable"; lastAnsweredAt: string | null };
+
 export type AttentionInput = {
-	/** Open (not yet acknowledged) alert incidents, newest first; null when the account does not manage alerts. */
-	openIncidents: Summary | ReadonlyArray<{ title: string }> | null;
+	/** The enabled servers in trouble; null when the account cannot read servers. */
+	servers?: ReadonlyArray<DownServer> | null;
+	/** Open (not yet acknowledged) alert incidents, newest first; null when the account does not manage alerts. The page
+	 * of the newest one, and the server of each (null for an alert about no server), when known. */
+	openIncidents: (Summary & { href?: string; serverIds?: ReadonlyArray<string | null> }) | ReadonlyArray<{ title: string }> | null;
 	/** Failed tasks of any age; null when the account cannot read the task centre. */
 	failedTasks: Summary | ReadonlyArray<{ title: string; updatedAt: string | Date }> | null;
 	/** Commands waiting for approval, newest first; null when the account cannot approve. */
@@ -41,12 +56,34 @@ export type AttentionInput = {
  */
 export function buildAttentionChecks(input: AttentionInput): AttentionCheck[] {
 	const checks: AttentionCheck[] = [];
+	const down = new Set<string>();
+	if (input.servers) {
+		for (const kind of ["offline", "unmanageable"] as const) {
+			const servers = input.servers.filter((server) => server.state === kind);
+			for (const server of servers) down.add(server.id);
+			checks.push({
+				kind,
+				count: servers.length,
+				latest: null,
+				names: servers.slice(0, NAMED_SERVERS).map((server) => server.name),
+				since: servers.length === 1 ? servers[0]!.lastAnsweredAt : null,
+				href: `/servers?status=${kind}`,
+				tone: kind === "offline" ? "danger" : "warning",
+			});
+		}
+	}
 	if (input.openIncidents) {
+		const { href, serverIds, ...summary } = "count" in input.openIncidents ? input.openIncidents
+			: { count: input.openIncidents.length, latest: input.openIncidents[0]?.title ?? null, href: undefined, serverIds: undefined };
+		// Every open alert is about a server named above (a server that stopped answering raises one): one matter.
+		const sameMatter = Boolean(serverIds?.length) && serverIds!.length === summary.count && serverIds!.every((id) => id !== null && down.has(id));
 		checks.push({
 			kind: "alerts",
-			...("count" in input.openIncidents ? input.openIncidents : { count: input.openIncidents.length, latest: input.openIncidents[0]?.title ?? null }),
-			href: "/alert-rules#incidents",
+			...summary,
+			// The alert the row names, as its notification links to it; the list's top when there is none.
+			href: href ?? "/alert-rules#incidents",
 			tone: "danger",
+			...(sameMatter ? { sameMatter } : {}),
 		});
 	}
 	if (input.failedTasks) {
@@ -73,9 +110,9 @@ export function buildAttentionChecks(input: AttentionInput): AttentionCheck[] {
 	return checks;
 }
 
-/** How many of the checks found something. */
+/** How many matters the checks found: alerts about servers a server row already names are the same matter. */
 export function countAttention(checks: ReadonlyArray<AttentionCheck>): number {
-	return checks.filter((check) => check.count > 0).length;
+	return checks.filter((check) => check.count > 0 && !check.sameMatter).length;
 }
 
 /** The tone of the block: the worst one found, or null when nothing was. */

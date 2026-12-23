@@ -2,12 +2,22 @@
 
 import { ButtonLink } from "@/components/action-button";
 import { AlertTriangle, Check, Clock, Info } from "@/components/icons";
-import { attentionTone, countAttention, type AttentionCheck, type AttentionKind } from "@/lib/dashboard/attention";
+import { attentionTone, countAttention, NAMED_SERVERS, type AttentionCheck, type AttentionKind } from "@/lib/dashboard/attention";
 import { localizeRequestTitle } from "@/lib/i18n/request-title";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { cn } from "@/lib/ui/cn";
 
 const COPY: Record<AttentionKind, { found: string; foundAtLeast?: string; clear: string; action: string }> = {
+	offline: {
+		found: "dashboard.attention.offline.found",
+		clear: "dashboard.attention.offline.clear",
+		action: "dashboard.attention.offline.action",
+	},
+	unmanageable: {
+		found: "dashboard.attention.unmanageable.found",
+		clear: "dashboard.attention.unmanageable.clear",
+		action: "dashboard.attention.unmanageable.action",
+	},
 	alerts: {
 		found: "dashboard.attention.alerts.found",
 		clear: "dashboard.attention.alerts.clear",
@@ -104,6 +114,9 @@ export function DashboardAttention({ checks, checkedAt, serverState }: {
 								</span>
 								<div className="min-w-0">
 									<p className="text-sm font-medium text-[var(--text-primary)]">{t((check.atLeast && COPY[check.kind].foundAtLeast) || COPY[check.kind].found, { count: check.count })}</p>
+									{check.names?.length ? (
+										<p className="mt-0.5 line-clamp-2 break-words text-xs text-[var(--text-muted)]">{serverNames(check, t)}</p>
+									) : null}
 									{check.latest ? (
 										<p className="mt-0.5 truncate text-xs text-[var(--text-muted)]" title={localizeRequestTitle(check.latest, t)}>
 											{t("dashboard.attention.latest", { title: localizeRequestTitle(check.latest, t) })}
@@ -132,4 +145,11 @@ export function DashboardAttention({ checks, checkedAt, serverState }: {
 			</ul>}
 		</section>
 	);
+}
+
+/** "r3-down, r4-db and 2 more", or for a single server when it last answered or could be managed. */
+function serverNames(check: AttentionCheck, t: (key: string, vars?: Record<string, string | number>) => string) {
+	const names = (check.names ?? []).join(t("common.listSeparator"));
+	if (check.count === 1 && check.since) return t(`dashboard.attention.${check.kind}.since`, { name: names, time: check.since });
+	return check.count > NAMED_SERVERS ? t("dashboard.attention.server.more", { names, count: check.count - NAMED_SERVERS }) : names;
 }

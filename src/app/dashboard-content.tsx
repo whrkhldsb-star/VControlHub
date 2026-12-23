@@ -17,6 +17,7 @@ import { logError } from "@/lib/logging";
 import { getUnreadCount } from "@/lib/notification/service";
 import { downloadSummary } from "@/lib/dashboard/download-summary";
 import { listServerProfiles } from "@/lib/server/service";
+import { downServersOf } from "@/lib/server/fleet-state";
 import { configuredPlatformChannels } from "@/lib/notification/platform-channels";
 import { getSetting } from "@/lib/settings/service";
 import { getStorageOverview } from "@/lib/storage/service";
@@ -66,6 +67,7 @@ export async function DashboardContent({ sessionPath }: { sessionPath: "/" | "/d
 		announcements,
 		openIncidents,
 		failedTasks,
+		downServers,
 	] = await Promise.all([
 		canReadServers ? listServerProfiles(session) : Promise.resolve([]),
 		canReadStorage
@@ -92,6 +94,11 @@ export async function DashboardContent({ sessionPath }: { sessionPath: "/" | "/d
 			? failedTaskSummary(session, checkedAt)
 				.catch(() => null)
 			: Promise.resolve(null),
+		// The servers page's reading of the stored verdicts: what does not answer, what cannot be managed.
+		canReadServers ? downServersOf(session, checkedAt).catch((error) => {
+			logError("Dashboard server states unavailable", error);
+			return null;
+		}) : Promise.resolve(null),
 	]);
 
 	const enabledServers = servers.filter((server) => server.enabled);
@@ -147,8 +154,12 @@ export async function DashboardContent({ sessionPath }: { sessionPath: "/" | "/d
 	// outbound channels, and a backup task's stored title reads "DATABASE backup".
 	const translate = (key: string, vars?: Record<string, string | number>) => t(key, locale, vars);
 	const attentionChecks = buildAttentionChecks({
+		servers: downServers && downServers.map((server) => ({
+			...server, lastAnsweredAt: server.lastAnsweredAt ? formatDateTime(server.lastAnsweredAt, locale) : null,
+		})),
 		openIncidents: openIncidents && {
 			count: openIncidents.count, latest: openIncidents.latest ? incidentTitle(openIncidents.latest, translate) : null,
+			href: openIncidents.href, serverIds: openIncidents.serverIds,
 		},
 		failedTasks: failedTasks && {
 			count: failedTasks.count, latest: failedTasks.latest ? getOperationTaskTitle(translate, failedTasks.latest) : null,

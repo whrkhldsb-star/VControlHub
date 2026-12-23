@@ -58,3 +58,40 @@ describe("buildAttentionChecks", () => {
 		expect(attentionTone(both)).toBe("danger");
 	});
 });
+
+describe("servers that do not answer or cannot be managed", () => {
+	const down = [
+		{ id: "a", name: "r3-down", state: "offline" as const, lastAnsweredAt: "2026/11/13 09:40" },
+		{ id: "b", name: "r4-db", state: "offline" as const, lastAnsweredAt: null },
+		{ id: "c", name: "r5-web", state: "offline" as const, lastAnsweredAt: null },
+		{ id: "d", name: "r6-cache", state: "offline" as const, lastAnsweredAt: null },
+		{ id: "e", name: "r7-new", state: "unmanageable" as const, lastAnsweredAt: "2026/11/13 11:00" },
+	];
+
+	it("leads with one row for each, naming the first few and, for a single one, since when", () => {
+		const checks = buildAttentionChecks({ servers: down, openIncidents: null, failedTasks: null, pendingApprovals: null, now });
+		expect(checks).toEqual([
+			{ kind: "offline", count: 4, latest: null, names: ["r3-down", "r4-db", "r5-web"], since: null, href: "/servers?status=offline", tone: "danger" },
+			{ kind: "unmanageable", count: 1, latest: null, names: ["r7-new"], since: "2026/11/13 11:00", href: "/servers?status=unmanageable", tone: "warning" },
+		]);
+		expect(countAttention(checks)).toBe(2);
+		expect(buildAttentionChecks({ servers: [], openIncidents: null, failedTasks: null, pendingApprovals: null, now }).map((check) => check.count)).toEqual([0, 0]);
+	});
+
+	it("counts an open alert about a server already named as the same matter, and any other alert as its own", () => {
+		const incidents = (serverIds: (string | null)[]) => ({ count: serverIds.length, latest: "r3-down 服务器离线", href: "/alert-rules?incident=i1", serverIds });
+		const same = buildAttentionChecks({ servers: down, openIncidents: incidents(["a", "b", "a"]), failedTasks: null, pendingApprovals: null, now });
+		expect(same[2]).toMatchObject({ kind: "alerts", count: 3, sameMatter: true, href: "/alert-rules?incident=i1" });
+		expect(countAttention(same)).toBe(2);
+		for (const other of [["a", "z"], ["a", null]]) {
+			const checks = buildAttentionChecks({ servers: down, openIncidents: incidents(other), failedTasks: null, pendingApprovals: null, now });
+			expect(checks[2]?.sameMatter).toBeUndefined();
+			expect(countAttention(checks)).toBe(3);
+		}
+	});
+
+	it("leads the alert row to the alert it names", () => {
+		const [alerts] = buildAttentionChecks({ openIncidents: { count: 1, latest: "x", href: "/alert-rules?incident=i9" }, failedTasks: null, pendingApprovals: null, now });
+		expect(alerts?.href).toBe("/alert-rules?incident=i9");
+	});
+});

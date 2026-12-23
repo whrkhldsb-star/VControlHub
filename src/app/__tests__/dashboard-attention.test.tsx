@@ -108,4 +108,21 @@ describe("DashboardAttention", () => {
 		const { container } = renderBlock([]);
 		expect(container).toBeEmptyDOMElement();
 	});
+
+	it("names the servers that do not answer, since when for a single one, and counts their alerts once", () => {
+		const servers = [
+			{ id: "a", name: "r3-down", state: "offline" as const, lastAnsweredAt: "2026/11/13 09:40" },
+			{ id: "b", name: "r7-new", state: "unmanageable" as const, lastAnsweredAt: null },
+			{ id: "c", name: "r8-db", state: "unmanageable" as const, lastAnsweredAt: null },
+		];
+		renderBlock(buildAttentionChecks({
+			servers, openIncidents: { count: 1, latest: "r3-down 服务器离线", href: "/alert-rules?incident=i1", serverIds: ["a"] }, failedTasks: null, pendingApprovals: null, now,
+		}));
+		const block = screen.getByRole("region", { name: "2 件事需要处理" });
+		expect(within(block).getByText("1 台服务器没有回应")).toBeInTheDocument();
+		expect(within(block).getByText("r3-down · 自 2026/11/13 09:40 起没有回应")).toBeInTheDocument();
+		expect(within(block).getByText("r7-new、r8-db")).toBeInTheDocument();
+		expect(within(block).getByRole("link", { name: "查看离线的" })).toHaveAttribute("href", "/servers?status=offline");
+		expect(within(block).getByRole("link", { name: "查看告警" })).toHaveAttribute("href", "/alert-rules?incident=i1");
+	});
 });

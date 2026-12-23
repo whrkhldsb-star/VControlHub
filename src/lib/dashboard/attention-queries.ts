@@ -8,6 +8,7 @@ import { canViewerReadCommandBody, isCommandDerivedTitle, resolveCommandBodyOwne
 import { maySelfReviewCommands } from "@/lib/command/review-scope";
 import { getApprovalPolicySettings } from "@/lib/command/approval-policy-settings";
 import { summarizeRecentFailures } from "@/lib/operation-task/recent-failures";
+import { incidentUrl } from "@/lib/notification/settled";
 import { FAILED_TASK_WINDOW_MS } from "./attention";
 
 export async function openIncidentSummary(session: TeamSession) {
@@ -23,15 +24,16 @@ export async function openIncidentSummary(session: TeamSession) {
 			SELECT 1 FROM servers s WHERE s.id = i."serverId" AND (${rawServerScope(session, "canRead")})
 		))
 	)` : Prisma.empty;
-	const [latest] = await prisma.$queryRaw<{ count: number; title: string; metric: string; serverName: string }[]>`
-		SELECT count(*) OVER ()::int AS count, i.title, i.metric, i."serverName"
+	const [latest] = await prisma.$queryRaw<{ count: number; serverIds: (string | null)[]; id: string; title: string; metric: string; serverName: string }[]>`
+		SELECT count(*) OVER ()::int AS count, array_agg(i."serverId") OVER () AS "serverIds", i.id, i.title, i.metric, i."serverName"
 		FROM alert_incidents i LEFT JOIN alert_rules r ON r.id = i."ruleId"
 		WHERE i.status = 'OPEN' ${scope}
 		AND NOT EXISTS (SELECT 1 FROM teams owner WHERE owner.id = r."teamId" AND owner."deletedAt" IS NOT NULL)
 		AND (i."serverId" IS NULL OR EXISTS (SELECT 1 FROM servers s WHERE s.id = i."serverId" AND (${rawServerScope(session, "canRead")})))
 		ORDER BY i."createdAt" DESC, i.id LIMIT 1
 	`;
-	return { count: latest?.count ?? 0, latest };
+	// The server of each open alert lets the dashboard count an offline server and its alert as one matter.
+	return { count: latest?.count ?? 0, latest, serverIds: latest?.serverIds ?? [], href: latest ? incidentUrl(latest.id) : undefined };
 }
 
 /**
