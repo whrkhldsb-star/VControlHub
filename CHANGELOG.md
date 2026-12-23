@@ -4,6 +4,16 @@ All notable changes to VControlHub are documented here. Versions follow Semantic
 
 ## [Unreleased]
 
+- **Files can go to another server.** Copy and move open every storage node in their folder picker, with the space it has left: a file or a whole folder goes from one server to another through the hub. The task shows bytes, compares what arrived with what was read, and goes on where it was after a restart of the platform; a move puts the source in the recycle bin only once everything has arrived. The list of file tasks says what each one does, where it goes and why it failed; it said "Copy 1 · completed 100%" for all of them.
+- **An edit conflict keeps what was typed.** When somebody else had saved the file in between, the editor said "reload", and reloading threw the text away. It now shows the difference, saves yours over it once you have seen that, saves it as a copy beside the file, or loads the other version, which asks first.
+- **The audit search finds a command** by its text, its servers and every other field a record shows, over the last 30 days unless a start time is given. "Submit command" under the high-risk actions opens exactly what was counted.
+- **A folder that a mounted drive deleted comes back in one step.** Network drives and rclone delete a folder file by file: the bin held hundreds of entries, none of which could be restored before its folder.
+- **A server's backup schedules check their cron expression while it is typed** and say how their last run ended, with a link to it.
+- **Deleting a server says what becomes of each storage node that goes through it.** The node made with a server is named in the language of whoever adds it.
+- **Restoring several entries from the recycle bin says which came back under another name.** A file that is called a picture and is none shows the picture icon in the media library and the image page, and is no longer logged as a server error.
+- **A direct download may not send a server to its own address on a port**, past the firewall in front of it.
+- **On a phone,** a sub-page's way back up is an arrow in the top bar, and the form of an alert rule stays inside its card. **On a tablet** the top bar names page and sub-page in full, and the menu of a cost entry stays in sight.
+
 ## [0.2.3] - 2026-12-23
 
 - **The traffic page shows every server at once.** It opened an SSH session to each server on every refresh: one server that did not answer held the whole list back for twelve seconds, the first view read 0 B/s everywhere, and Windows servers had no figures. It now reads the samples the hub takes anyway: the current rate, this month's traffic, the share of a monthly allowance and the time of the sample, the busiest server first and the totals on top. `GET /api/traffic/servers` is new; `/api/traffic/summary` describes the hub's own interfaces only.
