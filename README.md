@@ -1,6 +1,6 @@
 # VControlHub
 
-面向个人运维及多客户服务场景的自托管 VPS 管理平台。通过一个 Web 界面管理服务器、SSH 终端、文件存储、应用部署、监控和运维任务。平台管理员集中管理客户与资源，客户账号按身份模板在各自隔离的范围内操作。
+面向个人运维及多客户服务场景的自托管服务器管理平台，管理 VPS、独立服务器和 Windows 主机。通过一个 Web 界面管理服务器、SSH 终端、文件存储、应用部署、监控和运维任务。平台管理员集中管理客户与资源，客户账号按身份模板在各自隔离的范围内操作。
 
 VControlHub 使用 Next.js、React、TypeScript、PostgreSQL 和 Prisma，生产环境由独立的 Web、后台 Worker 与 SSH WebSocket 进程组成。
 
@@ -91,7 +91,7 @@ Windows 上的开发、构建与运行同样受支持（平台差异与功能边
                     │
        PostgreSQL + 后台 Worker
                     │
-       VPS / 存储节点 / 外部服务
+       服务器 / 存储节点 / 外部服务
 ```
 
 ```text
@@ -113,8 +113,8 @@ docs/             功能设计、兼容性与维护文档
 
 项目中的 WebDAV 分为两种用途：
 
-- **连接外部 WebDAV 存储**：通过服务端代理读取或写入远端节点，凭据不发送给浏览器。
-- **对外提供 WebDAV 接口**：通过 `/api/webdav/{nodeId}` 和 API Token 挂载受支持的节点，仍执行权限校验。
+- **连接外部 WebDAV 存储**：通过服务端代理读取或写入远端存储，凭据不发送给浏览器。
+- **对外提供 WebDAV 接口**：通过 `/api/webdav/{nodeId}` 和 API Token 挂载受支持的存储节点，仍执行权限校验。
 
 ### 能力边界
 
@@ -159,9 +159,9 @@ python3 scripts/webdav-http-smoke.py http://127.0.0.1:3000
 
 ## 进阶文档与运维指南
 
-- [VPS 部署说明](docs/deploy-vps.md) · [CI 校验与质量门禁](docs/ci-gates.md) · [界面设计规范](docs/ui-system.md)
+- [部署说明](docs/deploy-vps.md) · [CI 校验与质量门禁](docs/ci-gates.md) · [界面设计规范](docs/ui-system.md)
 - [Windows Agent 设计](docs/windows-agent.md) · [Windows 远程桌面（RDP）](docs/windows-remote-desktop.md) · [RDP 证书固定](docs/rdp-certificate-pinning.md)
-- [公开节点状态展示页](docs/public-status-board.zh-CN.md) · [存储直连访问](docs/storage-direct-access.md) · [断点上传恢复](docs/upload-recovery.md)
+- [公开状态展示页](docs/public-status-board.zh-CN.md) · [存储直连访问](docs/storage-direct-access.md) · [断点上传恢复](docs/upload-recovery.md)
 
 ## 参与开发
 
