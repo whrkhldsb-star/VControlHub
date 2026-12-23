@@ -125,7 +125,7 @@ describe("S3Client — operations", () => {
 	});
 
 	it("putFile: streams the local file with a signed payload hash and content length", async () => {
-		const dir = await mkdtemp("/tmp/vch-s3-stream-");
+		const dir = await mkdtemp(path.join(tmpdir(), "vch-s3-stream-"));
 		const filePath = path.join(dir, "artifact.bin");
 		const expected = Buffer.from("streamed-backup-content".repeat(1024));
 		await writeFile(filePath, expected);

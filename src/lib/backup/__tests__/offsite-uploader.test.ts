@@ -12,6 +12,8 @@
  * 用 vitest.mock 拦截 S3Client + prisma + getSetting + loadOffsiteConfig, 跟 M03 s3-client test
  * 一样的 fetchImpl 注入模式, 不去碰真 S3。
  */
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/concurrency/advisory-lock", () => ({ tryAcquireAdvisoryLock: async () => async () => {} }));
@@ -205,7 +207,7 @@ describe("uploadBackupToOffsite", () => {
 		// 用真 backup 文件路径: 临时建一个 .sql 让 fs.readFile 成功
 		const { mkdtemp, writeFile, rm, mkdir } = await import("node:fs/promises");
 		const { join } = await import("node:path");
-		const dir = await mkdtemp("/tmp/55a-test-");
+		const dir = await mkdtemp(path.join(tmpdir(), "offsite-upload-"));
 		try {
 			// resolveBackupPath(projectRoot, filePath) → join(projectRoot, "backups", filePath)
 			// 所以 filePath 只能是 "test.sql", 文件放在 dir/backups/test.sql
@@ -259,7 +261,7 @@ describe("uploadBackupToOffsite", () => {
 		});
 		const { mkdtemp, writeFile, rm, mkdir } = await import("node:fs/promises");
 		const { join } = await import("node:path");
-		const dir = await mkdtemp("/tmp/55a-test-");
+		const dir = await mkdtemp(path.join(tmpdir(), "offsite-upload-"));
 		try {
 			await mkdir(join(dir, "backups"));
 			await writeFile(join(dir, "backups", "test.sql"), "SELECT 1;\n");
@@ -282,7 +284,7 @@ describe("uploadBackupToOffsite", () => {
 		putObjectMock.mockRejectedValue(new (S3ErrorMock as any)("bucket not found", 404, "NoSuchBucket"));
 		const { mkdtemp, writeFile, rm, mkdir } = await import("node:fs/promises");
 		const { join } = await import("node:path");
-		const dir = await mkdtemp("/tmp/55a-test-");
+		const dir = await mkdtemp(path.join(tmpdir(), "offsite-upload-"));
 		try {
 			await mkdir(join(dir, "backups"));
 			await writeFile(join(dir, "backups/test.sql"), "x".repeat(2000));
@@ -311,7 +313,7 @@ describe("uploadBackupToOffsite", () => {
 		putObjectMock.mockResolvedValue({ etag: "etag-raw" });
 		const { mkdtemp, writeFile, rm, mkdir } = await import("node:fs/promises");
 		const { join } = await import("node:path");
-		const dir = await mkdtemp("/tmp/55a-test-");
+		const dir = await mkdtemp(path.join(tmpdir(), "offsite-upload-"));
 		try {
 			await mkdir(join(dir, "backups"));
 			await writeFile(join(dir, "backups/test.sql"), "raw content");
@@ -360,7 +362,7 @@ describe("uploadBackupToOffsite", () => {
 		putFileMock.mockResolvedValue({ etag: "etag-stream" });
 		const { mkdtemp, writeFile, rm, mkdir } = await import("node:fs/promises");
 		const { join } = await import("node:path");
-		const dir = await mkdtemp("/tmp/55a-stream-test-");
+		const dir = await mkdtemp(path.join(tmpdir(), "offsite-stream-"));
 		try {
 			await mkdir(join(dir, "backups"));
 			await writeFile(join(dir, "backups/large.sql.gz"), Buffer.alloc(8 * 1024 * 1024, 7));
@@ -391,7 +393,7 @@ describe("uploadBackupToOffsite", () => {
 		});
 		const { access, mkdir, mkdtemp, rm, writeFile } = await import("node:fs/promises");
 		const { join } = await import("node:path");
-		const dir = await mkdtemp("/tmp/55a-stream-test-");
+		const dir = await mkdtemp(path.join(tmpdir(), "offsite-stream-"));
 		try {
 			await mkdir(join(dir, "backups"));
 			await writeFile(join(dir, "backups/large.sql"), Buffer.alloc(8 * 1024 * 1024, 7));
