@@ -111,6 +111,7 @@ export function ShareDialog({ targets, onClose }: { targets: FileActionTarget[];
 						))}
 					</ul>
 					<p className="text-xs text-[var(--text-muted)]">
+						{t(created.length === 1 ? "sharesPage.button.expiresIn" : "sharesPage.button.expireIn", { hours: QUICK_SHARE_DEFAULT_EXPIRY_HOURS })}{" "}
 						{t("filesPage.drive.shareManageHint")}{" "}
 						<Link href="/shares" className="text-[var(--accent)] hover:underline">{t("filesPage.drive.shareManageLink")}</Link>
 					</p>

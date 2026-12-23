@@ -86,6 +86,22 @@ describe("share page", () => {
 		expect(screen.getByText("下载文件")).toBeInTheDocument();
 	});
 
+	it("shows a shared photo that may be downloaded, and leaves one with a download limit to a press: a look counts as one", async () => {
+		const photo = { ...directoryShare, entryType: "FILE", name: "beach.jpg", path: "team/photos/beach.jpg", hasPassword: false, locked: false, accessCount: 0 };
+		mocks.peekShareToken.mockResolvedValue({ ...photo, maxDownloads: null });
+		const view = render(await SharePage({ params: Promise.resolve({ token: "tok" }) }));
+		expect(screen.getByRole("img", { name: "beach.jpg" })).toHaveAttribute("src", "/api/share/tok?inline=1");
+		expect(screen.getByText("下载文件")).toBeInTheDocument();
+		view.unmount();
+
+		for (const share of [{ ...photo, maxDownloads: 3 }, { ...photo, maxDownloads: null, locked: true }, { ...photo, maxDownloads: null, name: "notes.pdf", path: "team/notes.pdf" }]) {
+			mocks.peekShareToken.mockResolvedValue(share);
+			const other = render(await SharePage({ params: Promise.resolve({ token: "tok" }) }));
+			expect(screen.queryByRole("img")).toBeNull();
+			other.unmount();
+		}
+	});
+
 	it("limits a spent folder to the child this browser already opened", async () => {
 		mocks.peekShareToken.mockResolvedValue({ ...directoryShare, locked: false, maxDownloads: 1, accessCount: 1 });
 		mocks.listShareDirectoryFiles.mockResolvedValueOnce(["a.jpg", "b.jpg"].map(name => ({

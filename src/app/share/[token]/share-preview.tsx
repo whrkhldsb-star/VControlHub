@@ -2,9 +2,10 @@ import { Eye } from "@/components/icons";
 import type { SharePreviewKind } from "@/lib/share-link/preview";
 
 /**
- * The file of a preview-only link, shown in the page. Images, video and sound play in the page's own
- * elements; a PDF or a text opens in the browser's viewer in a new tab, inline — the response refuses to be
- * framed. The link only ever asks for `?inline=1`, which is all a preview-only link serves.
+ * The file of a link, shown in the page: of a preview-only one whatever the browser can show, of one that may be
+ * downloaded a picture, a video or a sound. Those play in the page's own elements; a PDF or a text opens in the
+ * browser's viewer in a new tab, inline — the response refuses to be framed. The page only ever asks for
+ * `?inline=1`, which is all a preview-only link serves.
  */
 export function SharePreview({
 	href,

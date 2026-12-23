@@ -106,8 +106,11 @@ export default async function SharePage({
 
   const isPreviewOnly = share?.permissionLevel === "preview";
   // What a preview-only file link can show: it used to show nothing but "downloads are disabled".
-  const sharedFileName = isPreviewOnly && share ? (share.path ?? "").split("/").filter(Boolean).pop() || share.name || "" : "";
-  const filePreviewKind = isPreviewOnly && share?.entryType !== "DIRECTORY" ? sharePreviewKind(sharedFileName) : null;
+  const sharedFileName = share ? (share.path ?? "").split("/").filter(Boolean).pop() || share.name || "" : "";
+  const filePreviewKind = share && share.entryType !== "DIRECTORY" ? sharePreviewKind(sharedFileName) : null;
+  // A picture, a video or a sound is shown here as well when it may be downloaded. Under a download limit it waits for
+  // a press: looking at the file counts as one.
+  const shownHere = !isPreviewOnly && share && !share.locked && share.maxDownloads == null && (filePreviewKind === "image" || filePreviewKind === "video" || filePreviewKind === "audio");
   // `locked` is true until this visitor holds a valid ticket; `hasPassword`
   // stays true after the password was given, so it must not keep the gate up.
   const isLocked = Boolean(share && (share as { locked?: boolean }).locked);
@@ -209,6 +212,15 @@ export default async function SharePage({
                 )
               ) : (
    <div className="grid gap-2 sm:grid-cols-2">
+     {shownHere && filePreviewKind ? (
+       <SharePreview
+         className="sm:col-span-2"
+         href={`/api/share/${encodeURIComponent(token)}?inline=1`}
+         name={sharedFileName}
+         kind={filePreviewKind}
+         openLabel={t("sharePage.openPreview", locale)}
+       />
+     ) : null}
      <a href={`/api/share/${encodeURIComponent(token)}?inline=1`} target="_blank" rel="noreferrer" data-action-button data-size="lg" data-variant="primary" className="flex items-center justify-center gap-2">
        <LinkIcon aria-hidden="true" className="h-4 w-4" />
        {t("sharePage.openFile", locale)}
