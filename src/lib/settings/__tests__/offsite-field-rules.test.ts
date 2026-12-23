@@ -51,7 +51,7 @@ describe("offsite endpoint, bucket and prefix", () => {
 		const provider = refusal({ "offsite.provider": "dropbox" });
 		expect(provider.message).toContain("提供商");
 		const credential = refusal({ "smtp.host": "smtp.new.example.com" }, { "smtp.host": "smtp.old.example.com", "smtp.pass": encrypt("old-password") });
-		expect(credential.message).toContain("「密码」");
+		expect(credential.message).toContain("“密码”");
 		for (const message of [endpoint.message, prefix.message, provider.message, credential.message]) {
 			expect(message).not.toMatch(/offsite\.|smtp\.|settingsClient\./);
 		}

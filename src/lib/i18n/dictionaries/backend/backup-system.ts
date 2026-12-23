@@ -56,8 +56,8 @@ export const zh: Record<string, string> = {
 	"backend.system.importLocalRootConflict": "无法为本地存储节点 {id} 自动映射客户专用目录，请核对其根路径",
 	"backend.system.importAccountTypeConflict": "导入账号 {id} 的平台管理员身份与客户成员身份冲突，请核对账号和角色",
 
-	"backend.settings.invalidValue": "「{field}」的值无效",
-	"backend.settings.importCredentialRequired": "导入更改了连接设置，请为「{field}」提供新凭据。",
+	"backend.settings.invalidValue": "“{field}”的值无效",
+	"backend.settings.importCredentialRequired": "导入更改了连接设置，请为“{field}”提供新凭据。",
 	"backend.settings.thisSetting": "此设置",
 	"backend.settings.storedSecretUnreadable": "无法读取已保存的设置 {key}：它不是用本安装的 ENCRYPTION_KEY 加密保存的（加密密钥已更换或记录已损坏），因此没有发送给任何服务。请在设置页重新填写。",
 	"backend.settings.mustBeNumber": "{label} 必须是数字",
