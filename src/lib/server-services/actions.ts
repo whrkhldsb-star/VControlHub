@@ -33,7 +33,7 @@ async function changedServer(session: SessionPayload, serverId: string): Promise
 }
 
 /**
- * Whoever stops a marked service here means it: no alert until it runs again (a stop typed elsewhere is not known).
+ * Whoever stops a marked service here means it: no alert until it runs again (one stopped by hand on the server is not known).
  * One that waits for an approver has stopped nothing yet, so until it is approved the service is watched as before.
  */
 async function afterFiled(serverId: string, change: ServiceChange, filed: { id: string; status: string }) {

@@ -166,6 +166,26 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("tell me whe
 		expect(list.watches).toEqual([expect.objectContaining({ name: "maibot.service", state: "stopped", resting: true, down: false })]);
 	});
 
+	it("rests a mark whose service a command stopped, whoever filed it, and not one whose command did more", async () => {
+		const names = ["typed.service", "deployed.service", "crashed.service"];
+		for (const name of names) await markServiceWatch(admin, db, name);
+		const read = (minutes: number, state: "running" | "stopped") => recordServiceReadings(db, names.map((name) => ({ name, state, exitCode: null })), minutesAgo(minutes), { checked: true });
+		await read(9, "running");
+		for (const [command, minutes] of [["systemctl stop crashed", 60], ["sudo -n systemctl stop typed.service && systemctl status typed.service", 8], ["systemctl stop deployed && ./deploy.sh", 8]] as const) {
+			await prisma.commandRequest.create({ data: { requesterId: admin.userId, teamId: own, title: command, command, status: "COMPLETED", origin: "AI_CHAT", initiatedByType: "ASSISTANT",
+				targets: { create: { serverId: db, status: "COMPLETED", exitCode: 0, finishedAt: minutesAgo(minutes) } } } });
+		}
+		for (const minutes of [7, 4]) await read(minutes, "stopped");
+		const { list } = await listServiceWatches(admin, db);
+		const state = Object.fromEntries(list.watches.filter(({ name }) => names.includes(name)).map(({ name, resting, down }) => [name, { resting, down }]));
+		expect(state).toEqual({
+			"typed.service": { resting: true, down: false },
+			"deployed.service": { resting: false, down: true },
+			// Stopped by a command an hour ago, seen running since: this time it stopped by itself.
+			"crashed.service": { resting: false, down: true },
+		});
+	});
+
 	it("keeps another customer's member from seeing or setting the marks", async () => {
 		await expect(listServiceWatches(outsider, web)).rejects.toMatchObject({ code: "NOT_FOUND" });
 		await expect(markServiceWatch(outsider, web, "evil.service")).rejects.toMatchObject({ code: "NOT_FOUND" });

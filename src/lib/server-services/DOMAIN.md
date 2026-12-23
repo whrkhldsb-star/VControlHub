@@ -28,7 +28,10 @@ when it stops". Public entry `index.ts`; `types.ts`, `watch-types.ts` and `avail
    running; two reads in a row, at least 45 seconds apart, make a mark down; a service that did not run when it was marked
    rests until it has; a stop from the page or by an agent rests it until it is seen running after that stop (its command
    still open keeps the rest, a rejected or cancelled one ends it). A stop that waits for approval is only noted: the
-   service is watched as before, and the first read after the approval begins the rest. The alert never reads a server: it asks
+   service is watched as before, and the first read after the approval begins the rest. A service found down for the
+   first time is not news either when a command that only stops it ran here since it was last seen running, whoever filed
+   it (`typed-stops.ts`: `systemctl stop`, `Stop-Service`, `net stop`, and looks at the result); a command that does more
+   than that is taken for no stop. The alert never reads a server: it asks
    `watchedServiceStatus`, which says unknown for a server with a mark never seen or older than three intervals.
    `alert` and `health` reach marks only through `index.ts`.
 10. **Who is told** (`health/service-watch-alerts.ts`, `alert/incident-channels.ts`): one alert per server. A further service

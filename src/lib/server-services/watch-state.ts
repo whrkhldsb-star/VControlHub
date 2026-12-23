@@ -12,7 +12,8 @@
  * - A mark rests from a stop filed on the services page or by an agent until it is seen running again after that
  *   stop; while the stop runs, a running service keeps the rest. A stop that waits for approval has stopped nothing: a
  *   service that dies meanwhile is news like any other. The first read that finds the stop approved begins the rest.
- *   A stop that was rejected or cancelled never happened, and what rests because of it ends at the next read.
+ *   A stop that was rejected or cancelled never happened, and what rests because of it ends at the next read. A command
+ *   that only stops the service, typed or run by the assistant, an agent or a schedule, counts as ended (`typed-stops.ts`).
  * - A state older than three check intervals is unknown, and a server with one unknown mark says nothing: no new
  *   alert, no recovery. A clock that jumps back makes a state look younger, never older; the next check replaces it.
  */

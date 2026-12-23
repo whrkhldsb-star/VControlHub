@@ -15,9 +15,10 @@ import { createLogger } from "@/lib/logging";
 import { getRuntimeSettingNumber } from "@/lib/settings/runtime";
 import { isPlatformOwnService } from "./availability";
 import { checkedServiceName, serviceSystemOf } from "./commands";
+import { commandStops } from "./typed-stops";
 import type { WatchReading } from "./watch-program";
 import { isDown, observeWatch, watchStatus, type RestingStop, type WatchMark, type WatchStatus } from "./watch-state";
-import { MAX_WATCHES_PER_SERVER, type ServiceWatchDto, type ServiceWatchListDto, type WatchedState } from "./watch-types";
+import { isNotRunning, MAX_WATCHES_PER_SERVER, type ServiceWatchDto, type ServiceWatchListDto, type WatchedState } from "./watch-types";
 
 const logger = createLogger("service-watch");
 
@@ -125,6 +126,29 @@ async function restingStops(tx: Prisma.TransactionClient, marks: MarkRow[]): Pro
 	}));
 }
 
+/** A command's end is recorded a moment after its effect, and the server's clock is not the hub's. */
+const STOP_RECORD_MARGIN_MS = 2 * 60_000;
+
+/**
+ * Of the services a read has just found down for the first time, those somebody stopped with a command through this
+ * platform since they were last seen running: typed in the command box, run by the assistant, an agent or a schedule.
+ */
+async function stoppedByCommand(tx: Prisma.TransactionClient, serverId: string, newlyDown: readonly MarkRow[]): Promise<Set<string>> {
+	const stopped = new Set<string>();
+	if (!newlyDown.length) return stopped;
+	const since = new Date(Math.min(...newlyDown.map((mark) => mark.seenAt!.getTime())) - STOP_RECORD_MARGIN_MS);
+	const server = await tx.server.findUnique({ where: { id: serverId }, select: { operatingSystem: true } });
+	const targets = await tx.commandTarget.findMany({
+		where: { serverId, OR: [{ status: "RUNNING" }, { status: "COMPLETED", finishedAt: { gte: since } }] },
+		select: { commandRequest: { select: { command: true } } }, orderBy: { finishedAt: "desc" }, take: 100,
+	});
+	const system = server?.operatingSystem === "WINDOWS" ? "windows" : "systemd";
+	for (const { commandRequest } of targets) {
+		for (const mark of newlyDown) if (commandStops(commandRequest.command, system, mark.name)) stopped.add(mark.id);
+	}
+	return stopped;
+}
+
 /**
  * What a read saw, applied to the marks it covers. `checked`: the scheduled check, which also stamps its time and
  * clears its last failure. Each mark is written only if no other read changed it meanwhile: two reads at once count
@@ -135,9 +159,11 @@ export async function recordServiceReadings(serverId: string, readings: readonly
 	await prisma.$transaction(async (tx) => {
 		const marks = await tx.serverServiceWatch.findMany({ where: { serverId, name: { in: readings.map((reading) => reading.name) } }, select: MARK_SELECT });
 		const stops = await restingStops(tx, marks);
+		const seen = new Map(readings.map((reading) => [reading.name, reading]));
+		const typed = await stoppedByCommand(tx, serverId, marks.filter((mark) => mark.seenAt && !mark.resting && mark.downCount === 0 && isNotRunning(seen.get(mark.name)!.state)));
 		for (const mark of marks) {
-			const reading = readings.find((candidate) => candidate.name === mark.name)!;
-			const next: WatchMark = observeWatch(mark, reading, at, mark.restCommandId ? stops.get(mark.restCommandId) ?? null : null);
+			const stop = typed.has(mark.id) ? "ended" : mark.restCommandId ? stops.get(mark.restCommandId) ?? null : null;
+			const next: WatchMark = observeWatch(mark, seen.get(mark.name)!, at, stop);
 			await tx.serverServiceWatch.updateMany({
 				where: { id: mark.id, updatedAt: mark.updatedAt },
 				data: {
