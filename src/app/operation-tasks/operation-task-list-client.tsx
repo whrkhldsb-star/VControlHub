@@ -272,7 +272,9 @@ export function OperationTaskListClient({
             className={`${CONTROL_CLASS} w-full`}
           />
         </label>
-        <label className="ui-label">
+        {/* Two by two on a phone: in a row each they filled its first screen, and the list began below it. */}
+        <div className="grid grid-cols-2 gap-3 sm:contents">
+        <label className="ui-label min-w-0">
           <span className="mb-1 block">{t("operationTasksPage.filter.status")}</span>
           <select
             data-input
@@ -283,7 +285,7 @@ export function OperationTaskListClient({
             {statusFilters.map((filter) => <option key={filter.value} value={filter.value}>{filter.label}</option>)}
           </select>
         </label>
-        <label className="ui-label">
+        <label className="ui-label min-w-0">
           <span className="mb-1 block">{t("operationTasksPage.filter.taskType")}</span>
           <select
             data-input
@@ -295,7 +297,7 @@ export function OperationTaskListClient({
             {taskTypeOptions.map((taskType) => <option key={taskType} value={taskType}>{getTaskTypeLabel(t, taskType)}</option>)}
           </select>
         </label>
-        <label className="ui-label">
+        <label className="ui-label min-w-0">
           <span className="mb-1 block">{t("operationTasksPage.filter.source")}</span>
           <select
             data-input
@@ -307,7 +309,7 @@ export function OperationTaskListClient({
             {COMMAND_ORIGIN_FILTERS.map((origin) => <option key={origin} value={origin.toLowerCase()}>{t(`requestsPage.originFilter.${origin}`)}</option>)}
           </select>
         </label>
-        <label className="ui-label">
+        <label className="ui-label min-w-0">
           <span className="mb-1 block">{t("operationTasksPage.filter.sort")}</span>
           <select
             data-input
@@ -318,6 +320,7 @@ export function OperationTaskListClient({
             {sortOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
           </select>
         </label>
+        </div>
         <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
           <ActionButton size="sm" variant="secondary" onClick={() => void refresh(needle)} disabled={refreshing}>
             {refreshing ? t("operationTasks.action.refreshing") : t("operationTasks.action.refresh")}
