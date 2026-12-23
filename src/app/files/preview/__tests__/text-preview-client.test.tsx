@@ -107,7 +107,7 @@ describe("TextPreviewClient editable mode", () => {
     await actor.click(screen.getByRole("button", { name: "编辑" }));
     fireEvent.change(screen.getByRole("textbox", { name: "在线编辑文件内容" }), { target: { value: "alpha\nchanged\n" } });
     await actor.click(screen.getByRole("button", { name: "预览并保存" }));
-    expect(screen.getByRole("dialog", { name: "保存前差异预览" })).toHaveTextContent("保存时会校验打开草稿后的文件时间戳");
+    expect(screen.getByRole("dialog", { name: "保存前差异预览" })).toHaveTextContent("保存时会核对你打开后文件有没有被改过");
 
     await actor.click(screen.getByRole("button", { name: "确认保存" }));
 

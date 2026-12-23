@@ -2,6 +2,8 @@
 
 import { useMemo } from "react";
 import { DiffReviewDialog } from "./diff-review-dialog";
+import { EditConflictDialog } from "./edit-conflict-dialog";
+import { buildSearchHref, containingFolderPath } from "../file-entry-utils";
 import { highlightLine } from "./syntax-highlighter";
 import { TextPreviewBody, TextPreviewToolbar } from "./text-preview-renderers";
 import { TextPreviewError, TextPreviewLoading } from "./text-preview-states";
@@ -122,6 +124,19 @@ export function TextPreviewClient({
 					onClose={() => ctrl.setShowDiffReview(false)}
 					onSave={ctrl.handleSave}
 					onSaveAndReload={ctrl.handleSaveAndReload}
+				/>
+			) : null}
+
+			{ctrl.editConflict.conflict ? (
+				<EditConflictDialog
+					conflict={ctrl.editConflict.conflict}
+					folderHref={buildSearchHref(containingFolderPath(relativePath ?? ""), { nodeId: nodeId ?? "" })}
+					onCompare={() => void ctrl.editConflict.compare()}
+					onOverwrite={ctrl.overwriteTheirs}
+					onCopyNameChange={ctrl.editConflict.setCopyName}
+					onSaveCopy={() => void ctrl.editConflict.saveCopy()}
+					onLoadTheirs={ctrl.loadTheirs}
+					onClose={ctrl.editConflict.closeConflict}
 				/>
 			) : null}
 

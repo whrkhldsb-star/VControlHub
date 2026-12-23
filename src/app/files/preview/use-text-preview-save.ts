@@ -5,10 +5,10 @@ import { useCallback, type Dispatch, type MutableRefObject, type SetStateAction 
 import { api } from "@/lib/http/api-client";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { withFileLineEndings } from "./text-preview-helpers";
+import { isEditConflict, type DraftVersion } from "./use-edit-conflict";
 import type { PreviewMetaState, PreviewState, SaveResponse } from "./text-preview-types";
 
 type TFn = (key: string, vars?: Record<string, string | number>) => string;
-type DraftVersion = { updatedAt?: string | null; contentVersion?: string; lastModifiedMs?: number | null };
 
 /**
  * Saving the edited text, against the version it was read at, and on a server-bound node reloading the service
@@ -17,7 +17,7 @@ type DraftVersion = { updatedAt?: string | null; contentVersion?: string; lastMo
 export function useTextPreviewSave({
   fileEntryId, sshBound, nodeId, relativePath, serverId, reloadUnit, reloadKind, editMode,
   draft, originalContent, draftVersion, setDraftVersion, setState, loadVersionRef, draftRevision,
-  setEditMode, setShowDiffReview, setSaveStatus, setSaveMessage, setReloadMessage, t,
+  setEditMode, setShowDiffReview, setSaveStatus, setSaveMessage, setReloadMessage, onConflict, t,
 }: {
   fileEntryId?: string;
   sshBound: boolean;
@@ -41,9 +41,11 @@ export function useTextPreviewSave({
   setSaveStatus: (next: PreviewMetaState["saveStatus"]) => void;
   setSaveMessage: (next: string) => void;
   setReloadMessage: (next: string) => void;
+  /** The file changed since it was read: the draft stays, and the editor asks what to do with it. */
+  onConflict: (message: string) => void;
   t: TFn;
 }) {
-  const performSave = useCallback(async (): Promise<number | null> => {
+  const performSave = useCallback(async (against: DraftVersion = draftVersion): Promise<number | null> => {
     if (!fileEntryId) return null;
     const versionAtSave = loadVersionRef.current;
     const revision = draftRevision.current;
@@ -76,9 +78,9 @@ export function useTextPreviewSave({
           path: relativePath,
           content,
           // Refused with 409 when the remote file changed since load.
-          ...(draftVersion.contentVersion ? { expectedContentVersion: draftVersion.contentVersion } : {}),
-          ...(typeof draftVersion.lastModifiedMs === "number"
-            ? { expectedLastModifiedMs: draftVersion.lastModifiedMs }
+          ...(against.contentVersion ? { expectedContentVersion: against.contentVersion } : {}),
+          ...(typeof against.lastModifiedMs === "number"
+            ? { expectedLastModifiedMs: against.lastModifiedMs }
             : {}),
         });
         if (versionAtSave !== loadVersionRef.current) return null;
@@ -94,8 +96,8 @@ export function useTextPreviewSave({
       }
       const response = await api.put<SaveResponse>(`/api/files/editable/${fileEntryId}`, {
         content,
-        expectedUpdatedAt: draftVersion.updatedAt,
-        expectedLastModifiedMs: draftVersion.lastModifiedMs,
+        expectedUpdatedAt: against.updatedAt,
+        expectedLastModifiedMs: against.lastModifiedMs,
       });
       if (versionAtSave !== loadVersionRef.current) return null;
       setDraftVersion({
@@ -106,6 +108,12 @@ export function useTextPreviewSave({
     } catch (err) {
       if (versionAtSave !== loadVersionRef.current) return null;
       setSaveStatus("error");
+      if (isEditConflict(err)) {
+        setSaveMessage(t("textPreview.conflict.notSaved"));
+        setShowDiffReview(false);
+        onConflict(getErrorMessage(err, t("textPreview.error.saveFailed")));
+        return null;
+      }
       setSaveMessage(getErrorMessage(err, t("textPreview.error.saveFailed")));
       return null;
     }
@@ -119,10 +127,9 @@ export function useTextPreviewSave({
     relativePath,
     draft,
     originalContent,
-    draftVersion.contentVersion,
-    draftVersion.lastModifiedMs,
-    draftVersion.updatedAt,
+    draftVersion,
     fileEntryId,
+    onConflict,
     setEditMode,
     setReloadMessage,
     setSaveMessage,
@@ -195,5 +202,5 @@ export function useTextPreviewSave({
     t,
   ]);
 
-  return { handleSave, handleSaveAndReload, canReloadAfterSave };
+  return { handleSave, handleSaveAndReload, canReloadAfterSave, saveAgainst: performSave };
 }

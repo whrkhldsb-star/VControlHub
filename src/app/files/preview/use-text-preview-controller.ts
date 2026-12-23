@@ -22,6 +22,7 @@ import { getErrorMessage } from "@/lib/http/error-message";
 import { loadTextPreview } from "./text-preview-load";
 import { useTextEditorInput } from "./use-text-editor-input";
 import { useTextPreviewSave } from "./use-text-preview-save";
+import { useEditConflict, type DraftVersion } from "./use-edit-conflict";
 
 type TFn = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -60,7 +61,7 @@ export function useTextPreviewController(options: {
   const [jumpLine, setJumpLine] = useState(options.initialLine?.toString() ?? "");
   const [previewMeta, setPreviewMeta] = useState<PreviewMetaState>(INITIAL_PREVIEW_META);
   const [draft, setDraftState] = useState("");
-  const [draftVersion, setDraftVersion] = useState<{ updatedAt?: string | null; contentVersion?: string; lastModifiedMs?: number | null }>({});
+  const [draftVersion, setDraftVersion] = useState<DraftVersion>({});
   const [editorFind, setEditorFind] = useState<EditorFindState>(INITIAL_EDITOR_FIND);
   // Every draft change recounts the open find bar's matches: the n/m
   // display used to go stale as soon as the user kept typing.
@@ -197,11 +198,26 @@ export function useTextPreviewController(options: {
     initialLine: !state.loading && sanitizeHighlight ? options.initialLine : undefined,
   });
 
-  const { handleSave, handleSaveAndReload, canReloadAfterSave } = useTextPreviewSave({
+  const editConflict = useEditConflict({ href, fileEntryId, sshBound, nodeId, relativePath, name, draft, originalContent, t });
+  const { closeConflict } = editConflict;
+  const { handleSave, handleSaveAndReload, canReloadAfterSave, saveAgainst } = useTextPreviewSave({
     fileEntryId, sshBound, nodeId, relativePath, serverId, reloadUnit, reloadKind, editMode,
     draft, originalContent, draftVersion, setDraftVersion, setState, loadVersionRef, draftRevision,
-    setEditMode, setShowDiffReview, setSaveStatus, setSaveMessage, setReloadMessage, t,
+    setEditMode, setShowDiffReview, setSaveStatus, setSaveMessage, setReloadMessage, onConflict: editConflict.openConflict, t,
   });
+  // Reads the file again and puts its text, and the version a save compares against, in place of the draft.
+  const loadTheirs = useCallback(() => {
+    closeConflict();
+    resetForLoad();
+  }, [closeConflict]);
+  // Saves the draft over the version just compared with; one saved since is refused again, and asked about again.
+  const theirs = editConflict.conflict?.theirs;
+  const seenVersion = theirs?.status === "ready" ? theirs.version : null;
+  const overwriteTheirs = useCallback(() => {
+    if (!seenVersion) return;
+    closeConflict();
+    void saveAgainst(seenVersion);
+  }, [closeConflict, saveAgainst, seenVersion]);
 
 
   const cancelEdit = useCallback(() => {
@@ -255,5 +271,8 @@ export function useTextPreviewController(options: {
     handleSaveAndReload,
     canReloadAfterSave,
     cancelEdit,
+    editConflict,
+    loadTheirs,
+    overwriteTheirs,
   };
 }
