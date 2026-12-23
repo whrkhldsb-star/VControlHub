@@ -1,0 +1,6 @@
+{
+  // What `next build` checks: the application. Its tests are two fifths of the files and nearly half of the memory, and
+  // `npm run typecheck` (tsconfig.json) checks everything before a merge.
+  "extends": "./tsconfig.json",
+  "exclude": ["node_modules", "node_modules.*", ".next.*", "dist", "dist.*", "**/__tests__/**", "**/*.test.ts", "**/*.test.tsx", "e2e", "scripts", "src/test"]
+}

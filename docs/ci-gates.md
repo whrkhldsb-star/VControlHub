@@ -40,6 +40,10 @@ make ci-local-full
 # or: npm run ci:local:full
 ```
 
+`npm run typecheck` checks everything, tests included, and takes about 6 GB of memory (its heap may grow to 8 GB;
+`VCONTROLHUB_BUILD_HEAP_MB` sets another limit). `next build` checks the application alone (`tsconfig.build.json`), within
+the build's 4 GB.
+
 In `agent-files/`, build `.` and `./cmd/vch-agent` with `go build -trimpath`. Alongside `TEST_DATABASE_URL`,
 set `VCH_TEST_FILE_AGENT` and `VCH_TEST_CONTROL_AGENT` to their respective absolute binary paths.
 Both suites need OpenSSL. On Windows use Go 1.27+ for `SSL_CERT_FILE` trust. Linux also tests graceful SIGTERM.

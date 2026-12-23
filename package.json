@@ -37,7 +37,7 @@
     "prisma:generate": "prisma generate",
     "prisma:format": "prisma format",
     "prisma:seed": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local --env-file-if-exists=.env.runtime prisma/seed.ts",
-    "typecheck": "node scripts/run-with-build-memory.mjs typescript/bin/tsc -p tsconfig.json --noEmit",
+    "typecheck": "node scripts/run-with-build-memory.mjs --heap-mb=8192 typescript/bin/tsc -p tsconfig.json --noEmit",
     "prisma:deploy": "prisma migrate deploy",
     "db:seed": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local --env-file-if-exists=.env.runtime prisma/seed.ts",
     "verify:deploy-assets": "node scripts/verify-assets.mjs",

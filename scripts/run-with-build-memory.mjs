@@ -3,11 +3,14 @@ import { createRequire } from "node:module";
 
 // Build tools fork TypeScript workers. Use NODE_OPTIONS so their children
 // receive the same heap budget on Linux, Windows and inside image builds.
-const [entry, ...args] = process.argv.slice(2);
+// `--heap-mb=…` before the entry: what a tool needs that takes more than a build.
+const given = process.argv.slice(2);
+const own = /^--heap-mb=(\d+)$/.exec(given[0] ?? "")?.[1];
+const [entry, ...args] = own ? given.slice(1) : given;
 if (!entry) throw new Error("A Node build tool entry point is required");
 const env = { ...process.env };
 if (!/--max[-_]old[-_]space[-_]size(?:=|\s)/.test(env.NODE_OPTIONS ?? "")) {
-  const heap = Number(env.VCONTROLHUB_BUILD_HEAP_MB ?? 4096);
+  const heap = Number(env.VCONTROLHUB_BUILD_HEAP_MB ?? own ?? 4096);
   if (!Number.isSafeInteger(heap) || heap < 1024 || heap > 32768) {
     throw new Error("VCONTROLHUB_BUILD_HEAP_MB must be an integer from 1024 to 32768");
   }

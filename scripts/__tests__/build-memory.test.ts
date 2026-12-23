@@ -16,6 +16,13 @@ it("passes the default heap budget into an actual build child", () => {
   expect(child.status, child.stderr).toBe(0);
   expect(JSON.parse(child.stdout)).toEqual({ options: "--max-old-space-size=4096", args: ["fixture-argument"] });
 });
+it("gives a tool that needs more its own default, which the operator's setting overrides", () => {
+  const { VCONTROLHUB_BUILD_HEAP_MB: _unset, ...env } = process.env;
+  const own = spawnSync(process.execPath, [wrapper, "--heap-mb=8192", entry, "-p"], { encoding: "utf8", env: { ...env, NODE_OPTIONS: "" } });
+  expect(JSON.parse(own.stdout)).toEqual({ options: "--max-old-space-size=8192", args: ["-p"] });
+  const set = spawnSync(process.execPath, [wrapper, "--heap-mb=8192", entry], { encoding: "utf8", env: { ...env, NODE_OPTIONS: "", VCONTROLHUB_BUILD_HEAP_MB: "6144" } });
+  expect(JSON.parse(set.stdout).options).toBe("--max-old-space-size=6144");
+});
 it("preserves an operator's explicit heap option and the child's failure code", () => {
   const child = spawnSync(process.execPath, [wrapper, entry], { encoding: "utf8", env: { ...process.env, NODE_OPTIONS: "--max-old-space-size=1536", VCONTROLHUB_BUILD_HEAP_MB: "1024", FIXTURE_EXIT_CODE: "7" } });
   expect(child.status).toBe(7);

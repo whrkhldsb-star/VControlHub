@@ -18,6 +18,8 @@ const nextConfig: NextConfig = {
 	experimental: {
 		proxyClientMaxBodySize: PROXY_CLIENT_MAX_BODY_BYTES,
 	},
+	// The build checks the application, not its tests (see the file).
+	typescript: { tsconfigPath: "tsconfig.build.json" },
 	// Do not announce the framework in every response ("X-Powered-By: Next.js").
 	poweredByHeader: false,
 	// Disable streaming metadata for this SSR-heavy admin console
