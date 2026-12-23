@@ -7,7 +7,7 @@ import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { serverT } from "@/lib/i18n/server-locale";
 import { findManagedProfile } from "@/lib/server/profile-management";
-import { deleteServerProfile, getBlockingServerDeletionImpact, getServerDeletionImpact, updateServerProfile } from "@/lib/server/service";
+import { deleteServerProfile, describeServerStorageFates, getBlockingServerDeletionImpact, getServerDeletionImpact, updateServerProfile } from "@/lib/server/service";
 import { describeServerDeletionBlockers } from "@/lib/server/service-deletion-impact";
 import { profileFailure, refreshProfiles, serverIdFrom, type ServerContext } from "../mutation";
 import { profileBilling, profileChanges, profileSchema } from "../profile-input";
@@ -66,17 +66,19 @@ export async function DELETE(request: Request, context: ServerContext) {
 
     const impact = await getServerDeletionImpact(serverId);
     const relatedStorageCount = impact.storageNodes;
+    // The dialog names each node and what becomes of it.
+    const relatedStorage = await describeServerStorageFates(serverId);
     const blockers = getBlockingServerDeletionImpact(impact);
     if (blockers.length > 0) {
       return apiError({
-        status: 409, code: "CONFLICT", details: { relatedStorageCount },
+        status: 409, code: "CONFLICT", details: { relatedStorageCount, relatedStorage },
         message: tr("serversPage.action.deleteBlocked", { dependencies: describeServerDeletionBlockers(blockers, tr) }),
       });
     }
-    if (!body.confirmDelete) return jsonResponse({ relatedStorageCount });
+    if (!body.confirmDelete) return jsonResponse({ relatedStorageCount, relatedStorage });
     if (body.confirmName !== current.name) {
       return apiError({
-        status: 400, code: "VALIDATION_FAILED", details: { relatedStorageCount },
+        status: 400, code: "VALIDATION_FAILED", details: { relatedStorageCount, relatedStorage },
         message: tr("serversPage.action.deleteConfirmName", { name: current.name }),
       });
     }

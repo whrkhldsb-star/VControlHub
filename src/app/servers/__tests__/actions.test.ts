@@ -5,6 +5,7 @@ const {
   createServerProfileMock,
   deleteServerProfileMock,
   getServerDeletionImpactMock,
+  describeServerStorageFatesMock,
   getBlockingServerDeletionImpactMock,
   prismaServerFindFirstMock,
   prismaStorageNodeCountMock,
@@ -20,6 +21,7 @@ const {
   createServerProfileMock: vi.fn(),
   deleteServerProfileMock: vi.fn(),
   getServerDeletionImpactMock: vi.fn(),
+  describeServerStorageFatesMock: vi.fn(),
   getBlockingServerDeletionImpactMock: vi.fn(),
   prismaServerFindFirstMock: vi.fn(),
   prismaStorageNodeCountMock: vi.fn(),
@@ -62,6 +64,7 @@ vi.mock("@/lib/server/service", () => ({
   createSshKey: vi.fn(),
   deleteServerProfile: deleteServerProfileMock,
   getServerDeletionImpact: getServerDeletionImpactMock,
+  describeServerStorageFates: describeServerStorageFatesMock,
   getBlockingServerDeletionImpact: getBlockingServerDeletionImpactMock,
   setServerDirectGatewayEnabled: vi.fn(),
   toggleServerEnabled: toggleServerEnabledMock,
@@ -87,6 +90,7 @@ describe("server routes", () => {
     prismaServerFindFirstMock.mockResolvedValue({ name: "prod" });
     prismaStorageNodeCountMock.mockResolvedValue(0);
     getServerDeletionImpactMock.mockResolvedValue({ storageNodes: 0 });
+    describeServerStorageFatesMock.mockResolvedValue([]);
     getBlockingServerDeletionImpactMock.mockReturnValue([]);
   });
 
@@ -270,6 +274,16 @@ describe("server routes", () => {
     expect(updateServerProfileMock.mock.calls.at(-1)![1]).not.toHaveProperty("syncTargetAuth");
     await serverRequest("create", form({}));
     expect(createServerProfileMock.mock.calls.at(-1)![0]).not.toHaveProperty("syncTargetAuth");
+  });
+
+  it("[r3] names each storage node that goes through the VPS, and what deleting it does to it, before asking for the name", async () => {
+    describeServerStorageFatesMock.mockResolvedValueOnce([{ name: "prod 的存储", fate: "deleted" }, { name: "prod drive", fate: "kept" }]);
+    const formData = new FormData();
+    formData.set("serverId", "srv_1");
+    const result = await serverRequest("delete", formData);
+    expect(result).toMatchObject({ relatedStorage: [{ name: "prod 的存储", fate: "deleted" }, { name: "prod drive", fate: "kept" }] });
+    expect(describeServerStorageFatesMock).toHaveBeenCalledWith("srv_1");
+    expect(deleteServerProfileMock).not.toHaveBeenCalled();
   });
 
   it("refuses to delete a VPS until the current node name is typed", async () => {

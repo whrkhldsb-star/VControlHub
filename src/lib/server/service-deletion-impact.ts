@@ -1,4 +1,4 @@
-import { fileShareDrivers } from "@/lib/storage/drivers/capabilities";
+import { fileShareDrivers, findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
 import { countLostFileWrites } from "@/lib/storage/agent-file-queue";
 import { countServerDownloadDependencies } from "@/lib/downloads/relay-cleanup";
 import type { Prisma } from "@prisma/client";
@@ -44,8 +44,20 @@ function jsonReferencesServer(value: unknown, serverId: string): boolean {
 export function listServerStorageNodes(serverId: string, db: Prisma.TransactionClient = prisma) {
   return db.storageNode.findMany({
     where: { OR: [{ serverId }, { driver: { in: fileShareDrivers }, agentFileShare: { is: { serverId } } }] },
-    select: { id: true, driver: true, teamId: true, directAccessMode: true, publicBaseUrl: true },
+    select: { id: true, name: true, driver: true, teamId: true, directAccessMode: true, publicBaseUrl: true },
   });
+}
+
+/**
+ * The storage nodes that go through a server and what deleting it does to each (deleteServerProfile): a node the
+ * Hub reaches over the server's SSH is deleted with it, its files left on the server's disk; an Agent's drive is
+ * kept, empty of a pairing, to be paired again.
+ */
+export async function describeServerStorageFates(serverId: string, db: Prisma.TransactionClient = prisma) {
+  return (await listServerStorageNodes(serverId, db)).map((node) => ({
+    name: node.name,
+    fate: findStorageDriverCapabilities(node.driver)?.serverBinding === "file-share" ? "kept" as const : "deleted" as const,
+  }));
 }
 
 export async function getServerDeletionImpact(serverId: string, db: Prisma.TransactionClient = prisma,

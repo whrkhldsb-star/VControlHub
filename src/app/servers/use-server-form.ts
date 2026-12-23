@@ -27,6 +27,8 @@ export type ServerActionState = {
   directRdp?: boolean;
   commandReady?: boolean;
   relatedStorageCount?: number;
+  /** The storage nodes that go through the server, and what deleting it does to each. */
+  relatedStorage?: Array<{ name: string; fate: "deleted" | "kept" }>;
   hostKeySha256?: string;
   /** The saved pin the presented key replaces; absent on first contact. */
   previousHostKeySha256?: string;
@@ -130,6 +132,7 @@ export function useServerForm(operation: Operation) {
         error: changed ? t("serversPage.action.customerScopeChanged") : message,
         ...(details.field === "host" ? { errorField: "host" } : {}),
         ...(typeof details.relatedStorageCount === "number" ? { relatedStorageCount: details.relatedStorageCount } : {}),
+        ...(Array.isArray(details.relatedStorage) ? { relatedStorage: details.relatedStorage as ServerActionState["relatedStorage"] } : {}),
         ...(typeof details.hostKeySha256 === "string" ? { hostKeySha256: details.hostKeySha256 } : {}),
         ...(typeof details.previousHostKeySha256 === "string" ? { previousHostKeySha256: details.previousHostKeySha256 } : {}),
       };

@@ -35,7 +35,6 @@ export function ServerCardDeleteForm({
     deleteState.relatedStorageCount !== undefined &&
     !deleteState.success &&
     !deleteState.error;
-  const relatedStorageCount = deleteState.relatedStorageCount ?? 0;
 
   return (
     <form action={deleteAction} className="space-y-2">
@@ -55,10 +54,12 @@ export function ServerCardDeleteForm({
               {t("serversPage.delete.confirmTitle", { name: serverName })}
             </p>
             <div id={`delete-server-description-${serverId}`}>
-              {relatedStorageCount > 0 ? (
-                <p className="mt-1 text-xs text-[var(--danger)]">
-                  {t("serverCardActions.delete.relatedStorageHint", { count: relatedStorageCount })}
-                </p>
+              {deleteState.relatedStorage?.length ? (
+                <ul className="mt-1 list-disc space-y-0.5 pl-4 text-xs text-[var(--danger)]">
+                  {deleteState.relatedStorage.map((node) => (
+                    <li key={node.name}>{t(node.fate === "kept" ? "serverCardActions.delete.storageKept" : "serverCardActions.delete.storageDeleted", { name: node.name })}</li>
+                  ))}
+                </ul>
               ) : null}
               <p className="mt-1 text-xs text-[var(--danger)]">
                 {t("serverCardActions.delete.postConfirmHint")}

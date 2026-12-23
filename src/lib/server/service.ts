@@ -37,6 +37,7 @@ export {
 export { deleteServerProfile } from "./service-profile-deletion";
 
 export {
+  describeServerStorageFates,
   getServerDeletionImpact,
   getBlockingServerDeletionImpact,
 } from "./service-deletion-impact";
