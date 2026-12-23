@@ -306,8 +306,8 @@ banner is not in that sum, and it pushes the page's foot off the screen.
     and so does a plain "saved";
   - a failed load is a `Notice` with a retry, with no "nothing here" under
     it — an empty state means the load succeeded and found nothing.
-- A form submitted to a Server Action keeps what was typed when the action
-  answers with an error: React resets uncontrolled fields after any answer,
+- A form with an action (`useActionState`) keeps what was typed when the
+  action answers with an error: React resets uncontrolled fields after any answer,
   so wire `usePreservedActionForm` (`src/lib/forms/use-preserved-action-form.ts`)
   into the form. File inputs cannot be restored; say so near them.
 - What people make, they can change: an edit opens the form it was made
