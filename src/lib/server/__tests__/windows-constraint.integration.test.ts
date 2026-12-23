@@ -9,9 +9,8 @@ import { assertDisposableTestDatabase } from "@/test/assert-test-db";
  * mode with its token, and the optional SFTP binding's password. It still
  * refuses an SSH key, which Windows nodes never use.
  *
- * CHECK constraints come only from migrations: CI's main suite runs on a
- * `db push` schema without them, so CI also runs this file against the
- * database its migration-chain step built (see ci.yml).
+ * CHECK constraints come only from migrations: a database made with `prisma
+ * db push` does not have them.
  */
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("Windows server constraint in PostgreSQL", () => {
 	const prefix = `win-check-${randomUUID()}`;

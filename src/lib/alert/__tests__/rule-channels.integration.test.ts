@@ -9,7 +9,7 @@ import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 import { verifiedRuleChannels } from "../channel-grants";
 import { addChannelToPlatformRules, platformRuleChannels } from "../rule-channels";
 
-/** Counts and changes the rules of the whole database: runs alone (databaseWideTests in vitest.config.ts). Real PostgreSQL. */
+/** Counts and changes the rules of the whole database. Real PostgreSQL. */
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("the administrators' rules and a channel set up after them", () => {
 	const prefix = `rule-channels-${randomUUID()}`;
 	const platform = { userId: `${prefix}-admin`, username: "admin", roles: ["admin"], permissions: ["team:manage", "notification:manage"], currentTeamId: null, mustChangePassword: false } as unknown as SessionPayload;

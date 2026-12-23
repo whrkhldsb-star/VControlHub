@@ -1,9 +1,10 @@
 import "@testing-library/jest-dom/vitest";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, vi } from "vitest";
+import { afterEach, expect, vi } from "vitest";
 
 import { clearDeploymentEnv } from "./deployment-env";
+import { takeOwnDatabase } from "./own-database";
 import { loadBrowserCatalog } from "@/lib/i18n/browser-translations";
 
 // Standalone component and formatter tests have no root layout to await these resources.
@@ -12,6 +13,18 @@ await Promise.all([loadBrowserCatalog("en"), loadBrowserCatalog("zh")]);
 // The shell's deployment variables (a secret, the proxy hops, a time zone) changed what the code under test
 // did, so a run from a shell with them exported failed where CI passed. Cleared before the test file loads.
 clearDeploymentEnv();
+
+await takeOwnDatabase(expect.getState().testPath);
+
+// A condition is waited for as long as a slow machine may need: one second, the default of both libraries, is shorter
+// than the pauses of a busy runner. Waiting longer costs nothing once the condition holds.
+const WAIT_MS = 15_000;
+const waitFor = vi.waitFor;
+vi.waitFor = (callback, options) => waitFor(callback, typeof options === "number" ? options : { timeout: WAIT_MS, ...options });
+if (typeof document !== "undefined") {
+  const { configure } = await import("@testing-library/react");
+  configure({ asyncUtilTimeout: WAIT_MS });
+}
 
 // File-version blobs default to the host's real data root
 // (/var/lib/vcontrolhub/file-versions). Any integration test that overwrites

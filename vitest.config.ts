@@ -3,19 +3,6 @@ import { parseCLI } from "vitest/node";
 import react from "@vitejs/plugin-react";
 import path from "node:path";
 
-// Database suites that assert database-wide totals (every customer's servers, platform backups, global averages,
-// whole-table pruning): another file's rows written meanwhile change what they count. Each runs alone, in its own
-// group after the parallel ones.
-const databaseWideTests = [
-  "src/lib/public-status/__tests__/platform.integration.test.ts",
-  "src/lib/backup/__tests__/platform-retention-scope.integration.test.ts",
-  "src/lib/dashboard/__tests__/analytics-queries.integration.test.ts",
-  "src/lib/ai/ops/__tests__/action-receipts.integration.test.ts",
-  "src/lib/notification/__tests__/settled-notices.integration.test.ts",
-  "src/lib/server-services/__tests__/watch-check.integration.test.ts",
-  "src/lib/alert/__tests__/rule-channels.integration.test.ts",
-];
-const isolateDatabaseWide = process.env.RUN_DATABASE_INTEGRATION_TESTS === "1";
 // Vitest 5 does not forward --exclude or --environment to inline projects.
 // In particular, the two unit shards exclude database integration suites.
 const { options: cli } = parseCLI(["vitest", ...process.argv.slice(2)], { allowUnknownOptions: true });
@@ -39,25 +26,14 @@ export default defineConfig({
     // Glob `node_modules**`/`dist**` (not bare names) so upgrade/rollback copies
     // (node_modules.previous-*, dist.failed-*, …) are never picked up as tests.
     exclude: ["**/node_modules*/**", "**/dist*/**", "**/.next*/**", "e2e/**", "playwright.config.*", ...(cli.exclude ?? [])],
-    // This suite measures platform-wide server and storage totals. Other files create and delete
-    // those rows concurrently. Give it a separate run group on a shared integration database.
     projects: [
-      { extends: true, test: {
-        name: "server", environment: cli.environment ?? "node", include: serverTests,
-        exclude: isolateDatabaseWide ? databaseWideTests : [], sequence: { groupOrder: 1 },
-      } },
-      { extends: true, test: { name: "suite", exclude: serverTests, sequence: { groupOrder: 1 } } },
-      ...(isolateDatabaseWide ? databaseWideTests.map((file, index) => ({ extends: true as const, test: {
-        name: `database-wide-${index + 1}`, include: [file], sequence: { groupOrder: 2 + index },
-      } })) : []),
+      { extends: true, test: { name: "server", environment: cli.environment ?? "node", include: serverTests } },
+      { extends: true, test: { name: "suite", exclude: serverTests } },
     ],
-    // Pool config (vitest 4 API: poolOptions removed, use top-level).
-    // Keep the suite reliable on two-vCPU CI runners. Four V8 coverage workers
-    // oversubscribe them and make timer-driven user-event and bcrypt tests
-    // cross the 5s test timeout despite passing alone. Developers can still
-    // override this through the Vitest CLI on a larger machine.
     pool: "threads",
-    maxWorkers: 2,
+    // One per core of a GitHub runner. Files share nothing: each that uses PostgreSQL has a database of its own
+    // (src/test/own-database.ts).
+    maxWorkers: 4,
     isolate: true,
     // Full V8 coverage on the small CI runners can briefly pause jsdom/user-event
     // and bcrypt work. Keep the default long enough to avoid false negatives while
