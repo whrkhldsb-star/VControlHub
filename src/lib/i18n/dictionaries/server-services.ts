@@ -1,7 +1,8 @@
 /** The services page of a server (`/servers/[id]/services`). */
 export const zh: Record<string, string> = {
 	"serverServices.title": "服务",
-	"serverServices.description": "{name} 上的服务：哪些在运行、哪个出了问题，在这里重启或启动它。",
+	"serverServices.titleOf": "{name} 的服务",
+	"serverServices.description": "哪些在运行、哪个出了问题；在这里重启、启动、停止或查看日志。",
 	"serverServices.back": "返回服务器",
 	"serverServices.refresh": "刷新",
 	"serverServices.readAt": "读取于 {time}，经由 {channel}",
@@ -91,7 +92,8 @@ export const zh: Record<string, string> = {
 
 export const en: Record<string, string> = {
 	"serverServices.title": "Services",
-	"serverServices.description": "The services on {name}: which run, which failed, and restart or start them here.",
+	"serverServices.titleOf": "Services of {name}",
+	"serverServices.description": "What runs and what failed; restart, start or stop it here, or read its log.",
 	"serverServices.back": "Back to the server",
 	"serverServices.refresh": "Refresh",
 	"serverServices.readAt": "Read at {time} over {channel}",

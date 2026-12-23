@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { ActionButton } from "@/components/action-button";
 import { Dialog } from "@/components/ui/dialog";
 import { InlineLoading, Notice } from "@/components/ui-primitives";
@@ -19,6 +19,11 @@ export function ServiceLogDialog({ serverId, name, system, onClose }: { serverId
 		fetcher: (signal) => api.get<ServiceLogDto>(`/api/servers/${encodeURIComponent(serverId)}/services/log?name=${encodeURIComponent(name ?? "")}`, { signal }),
 	});
 	const text = log.data?.text ?? "";
+	// The journal's newest line is its last; the Windows entries come newest first.
+	const box = useRef<HTMLPreElement>(null);
+	useLayoutEffect(() => {
+		if (system === "systemd" && box.current) box.current.scrollTop = box.current.scrollHeight;
+	}, [system, text]);
 	const copy = async () => setCopied(await copyText(text));
 	return (
 		<Dialog
@@ -41,7 +46,7 @@ export function ServiceLogDialog({ serverId, name, system, onClose }: { serverId
 				<>
 					{log.data.truncated ? <Notice tone="info" compact className="mb-2">{t("serverServices.log.truncated")}</Notice> : null}
 					{text.trim()
-						? <pre tabIndex={0} data-inset className="max-h-[60vh] overflow-auto whitespace-pre-wrap break-all px-3 py-2 font-mono text-xs text-[var(--text-primary)]">{text}</pre>
+						? <pre ref={box} tabIndex={0} data-inset className="max-h-[60vh] overflow-auto whitespace-pre-wrap break-all px-3 py-2 font-mono text-xs text-[var(--text-primary)]">{text}</pre>
 						: <p className="text-sm text-[var(--text-muted)]">{t("serverServices.log.empty")}</p>}
 				</>
 			) : null}

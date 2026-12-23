@@ -64,9 +64,9 @@ export function ServerServicesClient({ server, canFile, canFollow, canAskAi }: {
 	return (
 		<PageShell>
 			<PageHeader
-				eyebrow={server.name}
-				title={t("serverServices.title")}
-				description={t("serverServices.description", { name: server.name })}
+				eyebrow={t("serverServices.title")}
+				title={t("serverServices.titleOf", { name: server.name })}
+				description={t("serverServices.description")}
 			>
 				<ButtonLink variant="ghost" href={serverDetailsHref(server.id)}>{t("serverServices.back")}</ButtonLink>
 				<ActionButton variant="secondary" onClick={() => void list.reload()} loading={list.loading && Boolean(list.data)} disabled={list.loading}>
@@ -106,7 +106,7 @@ export function ServerServicesClient({ server, canFile, canFollow, canAskAi }: {
 					{shown.length === 0 ? (
 						<p data-inset className="px-3 py-6 text-center text-sm text-[var(--text-muted)]">{empty}</p>
 					) : (
-						<ul data-card aria-label={t("serverServices.title")}>
+						<ul data-card className="p-0" aria-label={t("serverServices.title")}>
 							{shown.slice(0, limit).map((service) => (
 								<ServiceRow
 									key={service.name}

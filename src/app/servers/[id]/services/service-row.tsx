@@ -1,6 +1,6 @@
 "use client";
 
-import { ButtonLink } from "@/components/action-button";
+import { ActionButton, ButtonLink } from "@/components/action-button";
 import { RowActions, type RowAction } from "@/components/row-actions-menu";
 import { StatusBadge, type StatusTone } from "@/components/status-badge";
 import { formatDateTime } from "@/lib/datetime/format";
@@ -40,7 +40,7 @@ function CommandLine({ entry, canAskAi, askHref, onLog }: { entry: TrackedServic
 				? <ButtonLink size="xs" variant="ghost" href={commandRequestHref(entry.commandId)}>{t("serverServices.progress.viewRequest")}</ButtonLink> : null}
 			{entry.phase === "failed" && entry.commandId ? (
 				<>
-					<button type="button" className="underline underline-offset-2" onClick={onLog}>{t("serverServices.action.log")}</button>
+					<ActionButton size="xs" variant="ghost" onClick={onLog}>{t("serverServices.action.log")}</ActionButton>
 					{canAskAi ? <ButtonLink size="xs" variant="ghost" href={askHref}>{t("serverServices.action.askAi")}</ButtonLink> : null}
 				</>
 			) : null}
@@ -75,7 +75,7 @@ export function ServiceRow({ service, serverId, serverName, entry, canFile, canA
 		service.platformOwn ? t("serverServices.platformOwn") : null,
 	].filter(Boolean);
 	return (
-		<li data-service={service.name} className="flex flex-col gap-2 border-b border-[var(--border)] px-3 py-3 last:border-b-0 sm:flex-row sm:items-start sm:justify-between">
+		<li data-service={service.name} className="flex flex-col gap-2 border-b border-[var(--border)] px-4 py-3 last:border-b-0 sm:flex-row sm:items-start sm:justify-between sm:px-5">
 			<div className="min-w-0 flex-1">
 				<div className="flex flex-wrap items-center gap-2">
 					<span className="break-all font-mono text-sm text-[var(--text-primary)]">{service.name}</span>
