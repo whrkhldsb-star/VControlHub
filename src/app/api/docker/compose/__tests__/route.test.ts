@@ -119,11 +119,11 @@ describe("/api/docker/compose", () => {
 			});
 		});
 
-		it("acts under docker:manage with the tighter command limit", async () => {
+		it("acts under docker:manage with the limit for changes on a page", async () => {
 			await route.POST(post({ project: "app", action: "ps" }));
 			expect(mocks.guardCalls[0]).toMatchObject({
 				permission: "docker:manage",
-				rateLimit: { maxRequests: 5, windowMs: 60_000 },
+				rateLimit: { maxRequests: 20, windowMs: 60_000 },
 			});
 		});
 	});
