@@ -52,14 +52,26 @@ export type SessionSignoutMessage = { type: typeof SESSION_SIGNOUT_MESSAGE_TYPE;
  */
 export function sessionTokenHash(token: string): string {
 	const signIn = verifiedSessionRevocationKey(token);
-	return createHash("sha256")
-		.update(signIn ? `vch-session-signout:sid:${signIn}` : `vch-session-signout:${token}`)
-		.digest("hex");
+	return signIn ? signInDigest(signIn) : createHash("sha256").update(`vch-session-signout:${token}`).digest("hex");
+}
+
+/** The digest of one sign-in, named by its revocation key: what {@link sessionTokenHash} gives every cookie of it. */
+function signInDigest(sid: string): string {
+	return createHash("sha256").update(`vch-session-signout:sid:${sid}`).digest("hex");
 }
 
 /** Tell every process that this session cookie's sign-in was signed out. */
 export function publishSessionSignout(userId: string, token: string): void {
 	const message: SessionSignoutMessage = { type: SESSION_SIGNOUT_MESSAGE_TYPE, tokenHash: sessionTokenHash(token) };
+	getNotificationBus().publish(userId, message);
+}
+
+/**
+ * The same for a sign-in named by its revocation key, without its cookie: a device the account signed out from
+ * another one (its list of signed-in devices). What that device opened closes as if it had signed out itself.
+ */
+export function publishSignInSignout(userId: string, sid: string): void {
+	const message: SessionSignoutMessage = { type: SESSION_SIGNOUT_MESSAGE_TYPE, tokenHash: signInDigest(sid) };
 	getNotificationBus().publish(userId, message);
 }
 

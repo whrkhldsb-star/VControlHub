@@ -9,7 +9,7 @@ import { decodeBase64Url, signHmacToken, verifyHmacTokenSignature } from "./hmac
 import type { Permission, RoleKey } from "./rbac";
 import { getConfiguredSessionTtlSeconds, getSessionIdentity } from "./session-config";
 import { credentialBindingMatches, credentialFingerprint, type SessionCredentialBinding } from "./session-credentials";
-import { hasSessionId, pending2faRevocationKey } from "./session-revocation-key";
+import { hasSessionId, pending2faRevocationKey, SESSION_ID_RE } from "./session-revocation-key";
 import { getSessionSecret } from "./session-secret";
 
 const FINAL_CODE_RECOVERY_TTL_MS = 10 * 60_000;
@@ -56,8 +56,10 @@ export type SessionTokenEnvelope = SessionPayload & {
    * Per-sign-in session id (22 base64url chars). Signing out one device
    * records it in `revoked_session_ids`, so that cookie stops verifying on
    * every instance and across restarts while the account's other devices stay
-   * signed in. Kept across a customer switch (same sign-in), freshly minted by
-   * every login and credential refresh. A cookie without one is refused.
+   * signed in. Kept across a customer switch and the re-mint after a password or
+   * two-factor change (same sign-in: one device stays one entry of the account's
+   * list of signed-in devices, and signing it out ends both copies), freshly
+   * minted by every login. A cookie without one is refused.
    */
   sid: string;
   /** Only a sign-in that spent the final recovery code receives this signed grant. */
@@ -89,6 +91,11 @@ export async function createSessionToken(payload: SessionPayload, options: {
    * Never later than a remember-me lifetime from now.
    */
   expiresAt?: number | null;
+  /**
+   * Keep this sign-in's revocation identity (the verified cookie's `sid`) in a
+   * cookie re-minted after a password or two-factor change. A login never passes it.
+   */
+  sessionId?: string;
 } = {}, db: Pick<Prisma.TransactionClient, "user" | "revokedSession"> = prisma) {
   const now = Date.now();
   // Credential refreshes inherit the lifetime of the session that authorized the change.
@@ -132,7 +139,7 @@ export async function createSessionToken(payload: SessionPayload, options: {
     exp: now + ttlMs,
     ...(credentialOwner ? { cfp: credentialFingerprint(credentialOwner.passwordHash) } : {}),
     sep: credentialOwner?.sessionEpoch ?? 0,
-    sid: newSessionId(),
+    sid: options.sessionId && !challenge && SESSION_ID_RE.test(options.sessionId) ? options.sessionId : newSessionId(),
     ...(challenge && options.lastRecoveryCode ? { recoveryGraceUntil: now + Math.min(ttlMs, FINAL_CODE_RECOVERY_TTL_MS) } : {}),
   };
 

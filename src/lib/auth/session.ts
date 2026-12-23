@@ -11,6 +11,7 @@ import { captureSessionCredentialBinding, credentialFingerprint, type SessionCre
 import { hasSessionId } from "./session-revocation-key";
 import { getSessionSecret } from "./session-secret";
 import { readSessionEnvelope, type SessionPayload, type SessionTokenEnvelope } from "./session-token";
+import { noteSessionUse, type SessionSeenFrom } from "./session-use";
 
 export { HOST_COOKIE_PREFIX, hostPrefixedCookieName } from "./cookie-prefix";
 export {
@@ -40,6 +41,8 @@ type VerifiedSessionBinding = SessionCredentialBinding & {
   expiresAt: number;
   /** The sign-in's `revoked_session_ids` key: the cookie's `sid`. */
   revocationKey: string;
+  /** When the cookie was minted (epoch ms): the sign-in time of a device first seen after it. */
+  signedInAt: number;
   userId: string;
   recoveryGraceUntil?: number;
 };
@@ -50,6 +53,12 @@ const verifiedSessionBindings = new WeakMap<SessionPayload, VerifiedSessionBindi
 
 export function verifiedSessionExpiresAt(session: SessionPayload): number | undefined {
   return verifiedSessionBindings.get(session)?.expiresAt;
+}
+
+/** The verified cookie's sign-in: its revocation key and when it was minted; undefined for any other session. */
+export function verifiedSessionSignIn(session: SessionPayload): { sid: string; signedInAt: number } | undefined {
+  const binding = verifiedSessionBindings.get(session);
+  return binding && binding.userId === session.userId ? { sid: binding.revocationKey, signedInAt: binding.signedInAt } : undefined;
 }
 
 export function sessionRecoveryGraceExpiresAt(session: SessionPayload): number | undefined {
@@ -178,7 +187,11 @@ function readLiveSession(userId: string, selectedTeamId: string | null, sid: str
   });
 }
 
-export async function verifySessionToken(token: string) {
+/**
+ * Accept or refuse one session cookie. `seenFrom` (the request's address and browser) notes an accepted cookie
+ * in the account's list of signed-in devices, after the decision and without waiting for it (see ./session-use).
+ */
+export async function verifySessionToken(token: string, seenFrom?: SessionSeenFrom) {
   const payload = readSessionEnvelope(token);
   const revocationKey = payload.sid;
   const user = await readLiveSession(payload.userId, payload.currentTeamId ?? null, revocationKey);
@@ -231,15 +244,20 @@ export async function verifySessionToken(token: string) {
     mustChangePassword: user.mustChangePassword,
     currentTeamId,
   } satisfies SessionPayload;
+  const signedInAt = Number.isFinite(payload.iat) ? payload.iat : Date.now();
   verifiedSessionBindings.set(session, {
     ...captureSessionCredentialBinding(user),
     userId: user.id,
     expiresAt: payload.exp,
     revocationKey,
+    signedInAt,
     ...(typeof payload.recoveryGraceUntil === "number" && Number.isFinite(payload.recoveryGraceUntil)
       ? { recoveryGraceUntil: Math.min(payload.recoveryGraceUntil, payload.exp) }
       : {}),
   });
+  if (seenFrom) {
+    noteSessionUse({ sid: revocationKey, userId: user.id, signedInAt, expiresAt: payload.exp, epoch: user.sessionEpoch ?? 0, ...seenFrom });
+  }
   return session;
 }
 
@@ -273,18 +291,33 @@ export async function revokeSessionToken(token: string, userId: string): Promise
   if (!payload || payload.userId !== userId) return false;
   if (typeof payload.exp !== "number" || !Number.isFinite(payload.exp) || payload.exp <= Date.now()) return false;
   if (!hasSessionId(payload)) return false;
-  const revocation = {
-    sid: payload.sid,
-    userId,
-    expiresAt: new Date(payload.exp),
-  };
-  await prisma.$transaction(async (tx) => {
+  const signIn = { sid: payload.sid, expiresAt: new Date(payload.exp) };
+  await revokeSignIns(userId, async () => [signIn]);
+  return true;
+}
+
+/**
+ * Record sign-outs of the account's sign-ins, named by revocation key, under the lock {@link revokeSessionToken}
+ * documents. `choose` runs inside that transaction, after the lock, and names the sign-ins to revoke (each with
+ * the expiry of its cookie); the list of signed-in devices chooses them from its rows there. Returns them.
+ */
+export async function revokeSignIns<T extends { sid: string; expiresAt: Date }>(
+  userId: string,
+  choose: (tx: Prisma.TransactionClient) => Promise<T[]>,
+): Promise<T[]> {
+  return prisma.$transaction(async (tx) => {
     // Update the user row in place (preserving updatedAt) so concurrent
     // SERIALIZABLE readers holding FOR UPDATE OF u (such as system import)
     // fail with 40001 and retry on a fresh snapshot that sees the revocation,
     // while still serializing with READ COMMITTED FOR UPDATE callers.
     await tx.$queryRaw`UPDATE "User" SET "updatedAt" = "updatedAt" WHERE id = ${userId} RETURNING id`;
-    await tx.revokedSession.createMany({ data: [revocation], skipDuplicates: true });
+    const signIns = await choose(tx);
+    if (signIns.length > 0) {
+      await tx.revokedSession.createMany({
+        data: signIns.map(({ sid, expiresAt }) => ({ sid, userId, expiresAt })),
+        skipDuplicates: true,
+      });
+    }
+    return signIns;
   });
-  return true;
 }

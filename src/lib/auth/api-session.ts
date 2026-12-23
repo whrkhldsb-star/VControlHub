@@ -12,6 +12,7 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 
 import { expireCookieInStore, readPrefixedCookieFromStore } from "@/lib/auth/cookie-prefix";
+import { currentRequestSeenFrom } from "@/lib/auth/request-device";
 import { getSessionCookieName, sessionRecoveryGraceExpiresAt, verifySessionToken, type SessionPayload } from "@/lib/auth/session";
 import { AuthError } from "@/lib/errors";
 
@@ -37,7 +38,8 @@ export async function getApiSession(presentedToken?: string | null): Promise<Ses
 	if (!sessionToken) return null;
 
 	try {
-		return await verifySessionToken(sessionToken);
+		// The request's address and browser note this device in the account's list, once the cookie is accepted.
+		return await verifySessionToken(sessionToken, await currentRequestSeenFrom());
 	} catch (error) {
 		// Only a token that is really not valid (bad signature, expired, account disabled or its
 		// credentials changed) ends the session. A database error while checking it says nothing

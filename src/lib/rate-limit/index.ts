@@ -68,7 +68,7 @@ export async function checkRateLimitAsync(
  * Returns "unknown" when no trusted address is present — callers already treat
  * that as a shared bucket, which is safe (conservative), unlike a spoofed one.
  */
-export function getClientIp(request: Request): string {
+export function getClientIp(request: Pick<Request, "headers">): string {
 	const hops = config.http.trustedProxyHops;
 	if (hops <= 0) {
 		if (!peerAddressIsStamped()) return "unknown";

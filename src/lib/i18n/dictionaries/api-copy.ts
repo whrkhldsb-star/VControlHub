@@ -439,6 +439,8 @@ export const en = {
   "apiCopy.backup.deleteActive": "A backup that is queued or running cannot be deleted",
   "apiCopy.backup.platformOnly": "Only a platform administrator can download or delete the platform's backups",
   "apiCopy.backup.busy": "Another request is working on this backup; try again shortly",
+  "apiCopy.signedInDevice.notFound": "This device is no longer signed in to your account",
+  "apiCopy.signedInDevice.isThisDevice": "This is the device you are using: sign it out with Sign out",
 } as const;
 
 export const zh: Record<keyof typeof en, string> = {
@@ -881,4 +883,6 @@ export const zh: Record<keyof typeof en, string> = {
   "apiCopy.backup.deleteActive": "排队中或执行中的备份不能删除",
   "apiCopy.backup.platformOnly": "只有平台管理员可以下载或删除平台备份",
   "apiCopy.backup.busy": "该备份正被其他操作处理，请稍后重试",
+  "apiCopy.signedInDevice.notFound": "此设备已不再登录你的账号",
+  "apiCopy.signedInDevice.isThisDevice": "这是你正在使用的设备，请用“退出登录”退出",
 };

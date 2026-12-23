@@ -10,13 +10,14 @@ Proof of identity, the live account behind a request, effective permissions and 
 |---|---|
 | `service.ts`, `login-lockout.ts`, `two-factor-challenge.ts`, `two-factor-recovery.ts` | Sign-in, lockout, authenticator and recovery-code verification |
 | `session.ts`, `session-revocation-key.ts`, `session-revocation.ts`, `cookie-prefix.ts` | Signed session and pending challenge envelopes, credential binding, sign-out and cookie names |
+| `session-use.ts`, `user-sessions.ts`, `user-agent-label.ts`, `request-device.ts` | The account's list of signed-in devices (`user_sessions`): noting a use, listing, signing one or all others out |
 | `rbac.ts`, `identity-templates.ts`, `authorization.ts` | Permission identifiers, account roles, customer templates and `sessionHasPermission` |
 | `api-guard.ts`, `api-session.ts`, `bearer-token.ts`, `bearer-route-policy.ts` | API guard, forced-password gate and scoped API-token authentication |
 | `team-scope.ts`, `command-execution-authz.ts`, `execution-actor.ts` | Prisma/SQL scopes and fresh authority for deferred operations |
 
 ## Lifecycle
 
-Password proof → pending second factor when required → full signed cookie → live verification on use → expiry or revocation. Switching the selected customer preserves the session's original expiration and revocation identity.
+Password proof → pending second factor when required → full signed cookie → live verification on use → expiry or revocation. Switching the selected customer, and the re-mint after a password or two-factor change, preserve the session's original expiration and revocation identity (`sid`): one sign-in stays one device.
 
 ## Invariants
 
@@ -29,9 +30,12 @@ Password proof → pending second factor when required → full signed cookie �
 7. **Recheck background work.** `assertRequesterMayExecuteCommand` reloads the account, the command's customer and enabled target with `connect`. An approved request still needs `command:create`; one running without approval needs `command:execute`.
 8. **One test for the platform role.** `isGlobalTeamManager` (the `admin` role, never a permission) decides every surface reserved for platform administrators: `requirePlatformAdminPage`, `assertPlatformAdmin`, the AI operations check and system config import and export. A surface is reserved in three places that must agree: `PLATFORM_ONLY_PAGES` for navigation, `CUSTOMER_PERMISSIONS` for what an identity template may grant, and the surface's own check.
 
+9. **A device row is information, never authority.** `verifySessionToken` decides exactly as without `user_sessions`; only after it accepted a cookie does a page or API guard note the use (`seenFrom`), without awaiting it: at most one write per sign-in and five minutes in a process, a compare-and-set on the stored time across processes, at most two writes waiting on the table. A missing row, a failed write or a slow table never refuses, delays or ends a request. The list shows what would still be accepted (not expired, not revoked, minted under the current epoch: every password write advances the epoch, the legacy-hash rewrite at sign-in included), with the device in use always first. Signing one or all others out is `revokeSignIns`, the sign-out's revocation under its row lock, only for the account's own sign-ins (another account's id is not found), and the route then tears down that sign-in's sockets as its own sign-out would. Rows hold no token and no hash of one; an audit record names a device by browser, system and address, never its `sid`. API tokens, pending second-factor tickets and share visitors are never rows. Rows go in the maintenance step that prunes expired revocations, and when their account is gone; the configuration package never carries them.
+
 ## Tests
 
 - `__tests__/session.test.ts`, `session-revocation-row-lock.test.ts`, `signout-revocation-and-pending-challenges.test.ts`, `two-factor-replay.test.ts` and `totp-consumption.integration.test.ts` cover identity and replay.
+- `__tests__/signed-in-devices.integration.test.ts` and `user-agent-label.test.ts` cover the list of signed-in devices.
 - `__tests__/api-guard.test.ts`, `bearer-token.test.ts`, `platform-admin-boundary.test.ts`, `team-scope.test.ts`, `server-scope-sql-parity.integration.test.ts`, `platform-only-surfaces.test.ts`, `archived-resources.integration.test.ts` and `command-execution-authz.test.ts` cover access. `../__tests__/external-persisted-contracts.test.ts` freezes permission keys and login routes.
 
 ## Known debt (do not copy)

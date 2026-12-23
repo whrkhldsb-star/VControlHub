@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   sessionTokenExpiresAt: vi.fn(),
   headerGet: vi.fn(),
   revalidatePath: vi.fn(),
+  verifiedSessionSignIn: vi.fn(() => ({ sid: "this-sign-in-sid-00001", signedInAt: 0 })),
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
@@ -43,6 +44,7 @@ vi.mock("@/lib/auth/session", () => ({
   getConfiguredSessionTtlSeconds: mocks.getConfiguredSessionTtlSeconds,
   getSessionCookieName: () => "vch_session",
   sessionTokenExpiresAt: mocks.sessionTokenExpiresAt,
+  verifiedSessionSignIn: mocks.verifiedSessionSignIn,
 }));
 vi.mock("@/lib/i18n/translations", () => ({
   getServerLocale: async () => "en",
@@ -139,7 +141,8 @@ describe("POST /api/account/password", () => {
         mustChangePassword: false,
         currentTeamId: "team_a",
       }),
-      { credentialBinding: { fingerprint: "new-password-proof", epoch: 2 }, expiresAt: null },
+      // Same sign-in: the replacement keeps its identity, so the device stays one entry of the account's list.
+      { credentialBinding: { fingerprint: "new-password-proof", epoch: 2 }, expiresAt: null, sessionId: "this-sign-in-sid-00001" },
     );
   });
 

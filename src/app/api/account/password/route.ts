@@ -15,6 +15,7 @@ import {
   getConfiguredSessionTtlSeconds,
   getSessionCookieName,
   sessionTokenExpiresAt,
+  verifiedSessionSignIn,
 } from "@/lib/auth/session";
 import { changePassword, precheckPasswordChange, reservePasswordChangeAttempt } from "@/lib/auth/service";
 import { isRequestHttps } from "@/lib/http/request-https";
@@ -82,7 +83,7 @@ async function rotatePassword(request: Request, session: SessionPayload, input: 
       // pre-change one, or a forced-reset user would be sent back to this page.
       mustChangePassword: false,
       currentTeamId: session.currentTeamId,
-    }, { credentialBinding: result.credentialBinding, expiresAt });
+    }, { credentialBinding: result.credentialBinding, expiresAt, sessionId: verifiedSessionSignIn(session)?.sid });
     const cookieSecure = isRequestHttps(request);
     const sessionWriteName = hostPrefixedCookieName(baseSessionName, cookieSecure, !config.auth.sessionCookieName);
     cookieStore.set(sessionWriteName, refreshedToken, {

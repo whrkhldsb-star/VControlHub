@@ -12,6 +12,7 @@
 import { cache } from "react";
 import { cookies } from "next/headers";
 import { AuthError } from "@/lib/errors";
+import { currentRequestSeenFrom } from "./request-device";
 
 import {
 	getSessionCookieName,
@@ -26,7 +27,7 @@ export const getCurrentSession = cache(async (): Promise<SessionPayload | null> 
 	const sessionCookie = cookieStore.get(hostName) ?? cookieStore.get(baseName);
 	if (!sessionCookie?.value) return null;
 	try {
-		return await verifySessionToken(sessionCookie.value);
+		return await verifySessionToken(sessionCookie.value, await currentRequestSeenFrom());
 	} catch (error) {
 		if (!(error instanceof AuthError)) throw error;
 		return null;

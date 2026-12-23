@@ -2760,6 +2760,26 @@ model RevokedSession {
   @@map("revoked_session_ids")
 }
 
+/// The devices an account is signed in on, for its security page: one row per sign-in, keyed by the session's
+/// revocation identity (`sid`, kept by customer switches and credential refreshes). Information, never authority:
+/// written after a cookie was accepted, never read to accept one. FK-less for automatic upgrades, like
+/// `RevokedSession`; rows go with the expired revocations, and with the account, in the same maintenance step.
+model UserSession {
+  sid        String   @id
+  userId     String
+  signedInAt DateTime
+  lastSeenAt DateTime
+  expiresAt  DateTime
+  /// `User.sessionEpoch` the cookie was minted under: a later epoch retired it.
+  epoch      Int
+  ip         String?
+  userAgent  String?
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("user_sessions")
+}
+
 /// Layered per-customer & per-policy-tag approval/AI policy overrides.
 /// Deliberately FK-less (`teamId` is a plain indexed column) so bare-metal
 /// upgrades stay auto-approved without blocking locks on `teams`.

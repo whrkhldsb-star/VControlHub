@@ -11,6 +11,7 @@ import {
   createSessionToken,
   getSessionCookieName,
   verifiedSessionExpiresAt,
+  verifiedSessionSignIn,
   type SessionPayload,
   type SessionCredentialBinding,
 } from "@/lib/auth/session";
@@ -35,7 +36,8 @@ export async function refreshedSessionResponse(
     return response;
   };
   if (!expiresAt || expiresAt <= Date.now()) return signedOut();
-  const refreshedToken = await createSessionToken(session, { credentialBinding, expiresAt });
+  // Same sign-in, same identity: the device keeps its entry in the account's list.
+  const refreshedToken = await createSessionToken(session, { credentialBinding, expiresAt, sessionId: verifiedSessionSignIn(session)?.sid });
   if (expiresAt <= Date.now()) return signedOut();
   const response = NextResponse.json(body);
   response.cookies.set(writeName, refreshedToken, { ...cookie, expires: new Date(expiresAt) });

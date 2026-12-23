@@ -308,11 +308,12 @@ async function tick(reason: string, canClaim: () => boolean) {
     });
 
     // A single-device sign-out leaves one revoked_session_ids row that only
-    // matters until that cookie would have expired; drop the rest.
+    // matters until that cookie would have expired; drop the rest, and the
+    // signed-in device rows of those sign-ins with them.
     await runStep("prune-revoked-sessions", async () => {
       const pruned = await pruneExpiredRevokedSessions();
-      if (pruned.count > 0) {
-        logger.info("pruned expired session revocations", { workerId: WORKER_ID, deleted: pruned.count });
+      if (pruned.count > 0 || pruned.devices > 0) {
+        logger.info("pruned expired session revocations", { workerId: WORKER_ID, deleted: pruned.count, devices: pruned.devices });
       }
     });
 

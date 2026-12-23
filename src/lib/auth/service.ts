@@ -135,7 +135,9 @@ export async function authenticateUser(input: LoginInput): Promise<Authenticated
  // Upgrade only the credential we proved. A concurrent reset/disable wins;
  // never mint a session bound to a newer password we have not verified.
  // Sessions are bound to the hash, so the rewrite signs the account out
- // everywhere else. For a 2FA account that would let anyone holding only the
+ // everywhere else; it advances the session epoch as well, as every other
+ // password write does, so the list of signed-in devices drops them too.
+ // For a 2FA account that would let anyone holding only the
  // password trigger that before the second factor: those accounts keep the
  // legacy hash until their next password change.
  const twoFactorGuarded = user.twoFactorEnabled && Boolean(user.twoFactorSecret);
@@ -144,10 +146,11 @@ export async function authenticateUser(input: LoginInput): Promise<Authenticated
    const mustChangePassword = user.mustChangePassword || Buffer.byteLength(payload.password, "utf8") >= 72;
    const upgraded = await prisma.user.updateMany({
      where: { id: user.id, passwordHash: user.passwordHash, sessionEpoch: user.sessionEpoch ?? 0, status: { not: "DISABLED" } },
-     data: { passwordHash: nextHash, mustChangePassword },
+     data: { passwordHash: nextHash, mustChangePassword, sessionEpoch: { increment: 1 } },
    });
    if (upgraded.count !== 1) return null;
    user.passwordHash = nextHash;
+   user.sessionEpoch = (user.sessionEpoch ?? 0) + 1;
    user.mustChangePassword = mustChangePassword;
  }
 
