@@ -73,9 +73,7 @@ VControlHub 是面向个人运维及多客户服务场景的自托管服务器�
 
 ### 1.3 当前代码规模与口径
 
-项目包含：59 个 `page.tsx` 页面文件、232 个 API 路由文件、90 个 Prisma 数据模型、54 个业务权限项、4 个内置身份模板、25 类后台 Worker，以及 42 个本地快捷服务模板。
-
-配置与调用入口包括 9 个模块中的 25 个 Server Action 运行时导出、77 个系统设置表单字段、9 个持久化个人偏好字段和 21 个 AI 托管工具；逐项对应关系见第 24 章。
+项目包含：59 个 `page.tsx` 页面文件、233 个 API 路由文件和 90 个 Prisma 数据模型。业务权限、内置身份模板、后台 Worker、系统设置、个人偏好、AI 托管工具和快捷服务模板的逐项清单见第 24.6 节所列各节。
 
 这里的“页面”包含详情页、登录页和兼容跳转入口；“API 路由文件”可能同时处理多个 HTTP 方法；“应用模板”表示存在安装定义，不代表所有第三方应用在所有硬件和网络环境中都已逐项验收。
 
@@ -179,7 +177,7 @@ VControlHub 是面向个人运维及多客户服务场景的自托管服务器�
 | 核对层次 | 本文提供的依据 | 能据此得出的结论 |
 | --- | --- | --- |
 | 功能归属 | 47 个固定功能编号、详细章节及源码入口 | 每个已列功能域都能定位现有实现；不是每个目标只对应一个按钮或文件 |
-| 入口完整性 | 第 24 章的页面、API、Server Action、工具、设置等清单 | 所列源码入口都有文档位置，便于发现新增入口遗漏 |
+| 入口完整性 | 第 24 章的页面、API、工具、设置等清单 | 所列源码入口都有文档位置，便于发现新增入口遗漏 |
 | 行为与限制 | 用户流程、驱动／操作系统对照、权限和数值限制 | 可作为该基准版本的使用及变更分析依据；发现差异时要回到实际处理逻辑核对 |
 | 实际可用性 | 指定环境、账号权限、输入及输出下的执行证据 | 需要相应集成测试或实机验收，源码映射和文档链接检查不能代替 |
 
@@ -989,7 +987,7 @@ Docker 资源区域支持查看、创建、检查详情和删除网络／数据�
 
 当前支持的源类型包括 LinuxServer 官方目录、GitHub JSON 和通用 JSON，可选择预设后修改源地址。同步结果进入社区应用区域，并保留来源信息。来源可达及元数据有效后才会有可用目录，不会在刚添加空源时自动产生应用。
 
-### 10.4 全部 42 个本地模板
+### 10.4 全部本地模板
 
 | 分类 | 当前模板 |
 | --- | --- |
@@ -1771,7 +1769,7 @@ Linux 服务器用登录 shell 执行命令；Windows 服务器通过 Agent 用 
 
 入口：`/api-docs`；OpenAPI 输出有 `/api/docs/openapi` 和 `/api/docs/openapi.json`。搜索支持完整路径（如 `/api/storage/nodes`）和去掉 `/api` 的路径。每项列出认证方式、所需账号权限和适用的 Token 范围，∧ 表示同时满足，∨ 表示任选其一。
 
-可查看接口路径、方法和认证说明。当前 OpenAPI 区分 `catalog` 路由目录与 `documented` 已补充合约的接口，页面描述也标出差异；目录覆盖不表示每个请求参数和响应结构均已完整描述。Agent 安装／轮询和图片分页列表提供明确参数及响应结构，其余接口需核对实现。Agent 使用节点专用 Bearer Token，与用户 API Token 分开；会话 Cookie 名跟随当前部署配置。Web 界面还使用 Server Actions，因此仅数 HTTP 路由不能完整解释所有页面操作。
+可查看接口路径、方法和认证说明。当前 OpenAPI 区分 `catalog` 路由目录与 `documented` 已补充合约的接口，页面描述也标出差异；目录覆盖不表示每个请求参数和响应结构均已完整描述。Agent 安装／轮询和图片分页列表提供明确参数及响应结构，其余接口需核对实现。Agent 使用节点专用 Bearer Token，与用户 API Token 分开；会话 Cookie 名跟随当前部署配置。
 
 内部浏览器请求使用统一 API 客户端处理错误、认证与 CSRF；WebDAV、Agent、分享和集成回调使用各自明确的认证协议。集成时应选对应接口，避免模拟页面内部动作来代替稳定的 API 合约。
 
@@ -1779,9 +1777,9 @@ Linux 服务器用登录 shell 执行命令；Windows 服务器通过 Agent 用 
 
 依据：[设置结构](../src/app/settings/field-schema.ts)、[配置迁移业务](../src/lib/system/)、[Token 服务](../src/lib/api-token/service.ts)、[Token 授权](../src/lib/api-token/authorization.ts)、[API 页面](../src/app/api-docs/page.tsx)。
 
-### 18.5 系统设置表单的全部 70 个配置项
+### 18.5 系统设置表单的全部配置项
 
-下列清单按当前声明式设置表单核对，便于查找每个开关或输入项的用途。个人偏好的 9 个字段见第 3.3 节；MFA、客户、身份模板及配置迁移使用独立交互，不能因为没有列入这 70 个字段就认为没有这些功能。
+下列清单按当前声明式设置表单核对，便于查找每个开关或输入项的用途。个人偏好的字段见第 3.3 节；MFA、客户、身份模板及配置迁移使用独立交互，不能因为没有列入这 70 个字段就认为没有这些功能。
 
 | 配置项 | 含义与用户用途 |
 | --- | --- |
@@ -1890,7 +1888,7 @@ Linux 服务器用登录 shell 执行命令；Windows 服务器通过 Agent 用 
 
 | 层次 | 当前主要技术 | 职责 |
 | --- | --- | --- |
-| Web 框架 | Next.js 16、React 19、TypeScript | 页面、App Router、Server Components、Server Actions、API |
+| Web 框架 | Next.js 16、React 19、TypeScript | 页面、App Router、Server Components、API |
 | 样式与交互 | Tailwind CSS 4、共享组件、CSS 主题变量、dnd-kit | 响应式布局、主题、对话框、拖动、表单 |
 | 输入验证 | Zod | API／业务输入结构、字段约束和错误边界 |
 | 数据库 | PostgreSQL、Prisma 7、pg adapter | 业务对象、任务状态、事务和数据迁移 |
@@ -1936,13 +1934,13 @@ flowchart TB
 
 典型调用链为：
 
-`页面／组件 → API 或 Server Action → 会话与权限守卫 → 输入验证 → 业务服务 → 数据库／文件后端／远端适配 → 结果、任务、通知和审计`。
+`页面／组件 → API → 会话与权限守卫 → 输入验证 → 业务服务 → 数据库／文件后端／远端适配 → 结果、任务、通知和审计`。
 
 目录职责：
 
 | 目录／入口 | 内容 |
 | --- | --- |
-| `src/app/` | 路由页面、页面组件、Server Actions、API 路由 |
+| `src/app/` | 路由页面、页面组件、API 路由 |
 | `src/components/` | 导航、通用表单／对话框、SSH／RDP、上传等共享组件 |
 | `src/lib/auth/` | 登录会话、RBAC、CSRF、MFA、客户边界与身份模板权限 |
 | `src/lib/<业务域>/` | 服务器、文件、任务、备份、AI、成本、工单等服务 |
@@ -2030,7 +2028,7 @@ RDP：浏览器领取单次票据 → 连接 `/rdp` → 校验票据、用户、
 
 ## 20. 数据模型与后台任务设计
 
-### 20.1 90 个数据模型按职责分组
+### 20.1 数据模型按职责分组
 
 | 业务域 | 模型 | 记录的主要内容 |
 | --- | --- | --- |
@@ -2069,7 +2067,7 @@ RDP：浏览器领取单次票据 → 连接 `/rdp` → 校验票据、用户、
 
 Web 进程读取持久化 Worker 心跳判断后台是否工作，不用“当前 Web 进程里有没有一个定时器”替代真实 Worker 健康。
 
-### 20.4 全部 25 类 Worker
+### 20.4 全部后台 Worker
 
 | Worker ID | 职责 |
 | --- | --- |
@@ -2388,7 +2386,7 @@ CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用
 本章用于检查模块覆盖及快速定位实现；日常使用可按前面的功能章节阅读。
 
 <!-- GENERATED_REFERENCE_START -->
-### 24.1 全部 59 个页面入口
+### 24.1 全部页面入口
 
 动态段 `[id]`、`[token]` 需要真实对象标识；本表包含兼容跳转和公开页面。
 
@@ -2454,7 +2452,7 @@ CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用
 | [`/users`](../src/app/users/page.tsx) | 用户管理 | [账号类型、所属客户、身份模板与资源授权](#permissions) |
 | [`/vps-status`](../src/app/vps-status/page.tsx) | 节点状态 | [节点资源、在线状态、采样与趋势](#observability) |
 
-### 24.2 全部 54 项权限与内置身份模板
+### 24.2 全部权限与内置身份模板
 
 ✓ 表示默认授予，— 表示未授予，“平台专属”表示任何身份模板都不能包含。平台管理员拥有全部权限；客户账号的权限只来自身份模板（另含查看所属客户与同事的基础权限），实际操作还需满足 Token scopes、逐台服务器收窄和存储路径授权，见第 17 章。
 
@@ -2519,12 +2517,13 @@ CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用
 
 ### 24.3 全部 API 路由分组
 
-按 `/api/` 下第一层路径分为 54 组，共 201 个 `route.ts` 文件。一个文件可提供多个方法，动态路径和协议入口也计入。完整路径、方法和声明权限可继续查看 [route-catalog.json](../src/generated/route-catalog.json) 与运行实例中的 API 文档。
+按 `/api/` 下第一层路径分为 56 组，共 233 个 `route.ts` 文件。一个文件可提供多个方法，动态路径和协议入口也计入。完整路径、方法和声明权限可继续查看 [route-catalog.json](../src/generated/route-catalog.json) 与运行实例中的 API 文档。
 
 | 路径前缀 | 路由文件数 | 主要接口能力 |
 | --- | ---: | --- |
+| [`/api/account`](../src/app/api/account/) | 1 | 修改本人密码 |
 | [`/api/admin`](../src/app/api/admin/) | 4 | 后台 Worker 状态、公开展示页站点与节点发布 |
-| [`/api/agent`](../src/app/api/agent/) | 2 | Agent 引导安装与轮询 |
+| [`/api/agent`](../src/app/api/agent/) | 3 | Agent 引导安装与轮询 |
 | [`/api/ai`](../src/app/api/ai/) | 18 | 提供商、模型、对话、自动续写、托管动作实时状态／配置回滚、运维扫描与日志 |
 | [`/api/alert-incidents`](../src/app/api/alert-incidents/) | 1 | 告警事件生命周期 |
 | [`/api/alert-rules`](../src/app/api/alert-rules/) | 1 | 规则、测试、检测及默认规则 |
@@ -2536,7 +2535,7 @@ CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用
 | [`/api/backup-schedules`](../src/app/api/backup-schedules/) | 2 | 平台备份计划 |
 | [`/api/backups`](../src/app/api/backups/) | 9 | 备份、恢复、演练、迁移、保留及异地 |
 | [`/api/command-templates`](../src/app/api/command-templates/) | 1 | 命令模板 |
-| [`/api/commands`](../src/app/api/commands/) | 4 | 命令请求、风险预览、单条详情、审批及关联工单 |
+| [`/api/commands`](../src/app/api/commands/) | 5 | 命令请求、风险预览、单条详情、审批及关联工单 |
 | [`/api/cost`](../src/app/api/cost/) | 10 | 费用、预算、快照、账单账户及同步 |
 | [`/api/dashboard`](../src/app/api/dashboard/) | 1 | 仪表盘趋势分析 |
 | [`/api/deploy-export`](../src/app/api/deploy-export/) | 2 | 部署模板导出和包下载 |
@@ -2544,7 +2543,7 @@ CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用
 | [`/api/docker`](../src/app/api/docker/) | 3 | 容器、Compose、网络和数据卷 |
 | [`/api/docs`](../src/app/api/docs/) | 2 | OpenAPI 两种输出地址 |
 | [`/api/downloads`](../src/app/api/downloads/) | 2 | 下载任务及最近完成记录 |
-| [`/api/files`](../src/app/api/files/) | 11 | 列表、批量操作、搜索、压缩、编辑、版本及偏好 |
+| [`/api/files`](../src/app/api/files/) | 18 | 列表、批量操作、搜索、压缩、编辑、版本及偏好 |
 | [`/api/health`](../src/app/api/health/) | 2 | 节点健康及容量预测 |
 | [`/api/identity-templates`](../src/app/api/identity-templates/) | 2 | 客户账号使用的身份模板 |
 | [`/api/images`](../src/app/api/images/) | 11 | 图片上传、分片、发布、统计和批量操作 |
@@ -2559,17 +2558,17 @@ CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用
 | [`/api/operation-tasks`](../src/app/api/operation-tasks/) | 1 | 聚合业务任务 |
 | [`/api/playbooks`](../src/app/api/playbooks/) | 6 | 编排配置、运行、演练、历史和取消运行 |
 | [`/api/preferences`](../src/app/api/preferences/) | 1 | 个人偏好 |
-| [`/api/quick-services`](../src/app/api/quick-services/) | 3 | 应用目录、实例动作与端口检查 |
+| [`/api/quick-services`](../src/app/api/quick-services/) | 4 | 应用目录、实例动作与端口检查 |
 | [`/api/scheduled-tasks`](../src/app/api/scheduled-tasks/) | 1 | 周期及一次性命令计划 |
 | [`/api/search`](../src/app/api/search/) | 1 | 全局动态资源搜索 |
-| [`/api/servers`](../src/app/api/servers/) | 20 | 采样、操作目标查询、SFTP、OS 探测、重载、RDP、网关、VPS 备份及客户间转移 |
-| [`/api/settings`](../src/app/api/settings/) | 5 | 平台设置、通知渠道测试与分层审批策略覆盖 |
+| [`/api/servers`](../src/app/api/servers/) | 28 | 采样、操作目标查询、SFTP、OS 探测、重载、RDP、网关、VPS 备份及客户间转移 |
+| [`/api/settings`](../src/app/api/settings/) | 6 | 平台设置、通知渠道测试与分层审批策略覆盖 |
 | [`/api/share`](../src/app/api/share/) | 2 | 持链接访问的公开文件／目录 |
 | [`/api/share-links`](../src/app/api/share-links/) | 1 | 创建、列出和撤销分享 |
 | [`/api/shares`](../src/app/api/shares/) | 2 | 分享访问明细与报告 |
 | [`/api/snippets`](../src/app/api/snippets/) | 1 | 代码片段 |
 | [`/api/status`](../src/app/api/status/) | 4 | 公开总体状态及授权详情、公开看板、节点详情与历史 |
-| [`/api/storage`](../src/app/api/storage/) | 12 | 节点、后端传输、直连、归档、索引和上传 |
+| [`/api/storage`](../src/app/api/storage/) | 15 | 节点、后端传输、直连、归档、索引和上传 |
 | [`/api/sync-jobs`](../src/app/api/sync-jobs/) | 4 | 跨节点同步任务、运行和报告 |
 | [`/api/system`](../src/app/api/system/) | 3 | 配置导入、导出和可用率汇总 |
 | [`/api/system-health`](../src/app/api/system-health/) | 1 | 平台系统自检 |
@@ -2578,7 +2577,7 @@ CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用
 | [`/api/traffic`](../src/app/api/traffic/) | 3 | 各服务器流量、宿主机网卡与历史 |
 | [`/api/users`](../src/app/api/users/) | 2 | 用户及细粒度权限 |
 | [`/api/webdav`](../src/app/api/webdav/) | 1 | 对外 DAV 协议入口 |
-| **合计** | **229** | **所有 API 路由文件** |
+| **合计** | **233** | **所有 API 路由文件** |
 
 公开分享使用持链接及密码策略；Agent 使用节点令牌；ITSM 入站使用签名；WebDAV 使用平台 API Token；浏览器会话和 Bearer Token 的支持范围由各接口守卫决定。路径出现在本表中不表示可以匿名调用或允许全部 Token 使用。
 
@@ -2604,7 +2603,7 @@ CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用
 | 计划与编排 | [src/lib/playbook](../src/lib/playbook) | 触发、步骤、Dry-run 和恢复处理 |
 | 定时命令 | [src/lib/scheduled-task](../src/lib/scheduled-task) | 周期／一次性计划 |
 | 任务底座 | [src/lib/job](../src/lib/job) | 持久化队列、租约、事件和维护 |
-| 后台注册 | [src/lib/composition/worker-registry.ts](../src/lib/composition/worker-registry.ts) | 25 类 Worker |
+| 后台注册 | [src/lib/composition/worker-registry.ts](../src/lib/composition/worker-registry.ts) | 全部后台 Worker |
 | 健康与容量 | [src/lib/health](../src/lib/health) | 采样、预测和告警评估 |
 | 监控和流量 | [src/lib/monitoring](../src/lib/monitoring) | Hub 指标、流量与应用观测 |
 | 备份和恢复 | [src/lib/backup](../src/lib/backup) | 平台、VPS、异地、迁移和演练 |
@@ -2619,9 +2618,9 @@ CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用
 
 ### 24.5 文档维护约定
 
-新增或修改页面、API、Server Action、设置项、个人偏好、权限、Worker、数据模型、AI 工具或应用模板时，除更新代码及专项说明，也应更新对应功能目标、用户操作章节和本章清单，并同步离线 HTML 阅读版。明确区分已实现、需配置、后端限制与尚未提供的能力；部署采用的提交和日期另记在发布记录中。Markdown 是正文唯一来源；修改后运行 `npm run guide:build` 生成 HTML，`npm run docs:check` 检查统计、页面／API／模型清单、链接、HTML 锚点和生成物一致性。离线架构图及阅读布局由 `scripts/project-guide/` 管理，图源变化时需同步更新相应 SVG。功能名称与行为冲突时，先核对实际界面及 API／业务实现，再修订用户说明。
+新增或修改页面、API、设置项、个人偏好、权限、Worker、数据模型、AI 工具或应用模板时，除更新代码及专项说明，也应更新对应功能目标、用户操作章节和本章清单，并同步离线 HTML 阅读版。明确区分已实现、需配置、后端限制与尚未提供的能力；部署采用的提交和日期另记在发布记录中。Markdown 是正文唯一来源；修改后运行 `npm run guide:build` 生成 HTML，`npm run docs:check` 检查统计（页面、API 路由和数据模型的个数由 `guide:build` 按代码改写）、页面／API／模型清单、链接、HTML 锚点和生成物一致性。离线架构图及阅读布局由 `scripts/project-guide/` 管理，图源变化时需同步更新相应 SVG。功能名称与行为冲突时，先核对实际界面及 API／业务实现，再修订用户说明。
 
-需求变化使用固定功能编号及[功能变更模板](feature-change-template.zh-CN.md)记录；需求状态、当前实现状态和实际部署状态分别注明。具体流程见[第 24.9 节](#feature-upgrades)。
+需求变化使用固定功能编号及[功能变更模板](feature-change-template.zh-CN.md)记录；需求状态、当前实现状态和实际部署状态分别注明。具体流程见[第 24.8 节](#feature-upgrades)。
 <!-- GENERATED_REFERENCE_END -->
 
 <!-- FUNCTION_COVERAGE_START -->
@@ -2631,24 +2630,23 @@ CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用
 
 以下清单按实现入口组织，便于从用户功能定位到页面、配置、接口、数据与后台处理。一个功能通常跨越多种入口，同一个接口也可能服务多个页面。
 
-| 实现对象 | 数量 | 文档位置 |
-| --- | ---: | --- |
-| 页面文件 | 59 | 第 24.1 节及对应功能章节 |
-| API 路由文件 | 229 | 第 24.3 节分组及第 24.7 节逐项索引 |
-| 原 Server Action 迁移状态 | 全部迁至 Route Handler（0 个 `'use server'` 模块） | 见第 24.7 节与第 24.8 节对照表 |
-| 系统设置表单字段 | 77 | 第 18.5 节 |
-| 持久化个人偏好字段 | 9 | 第 3.3 节 |
-| 内置身份模板／业务权限 | 4／54 | 第 17 章及第 24.2 节 |
-| 本地快捷服务模板 | 42 | 第 10.4 节 |
-| AI 托管工具 | 21 | 第 14.4 节 |
-| Worker 类型 | 24 | 第 20.4 节 |
-| Prisma 数据模型 | 87 | 第 20.1 节 |
+| 实现对象 | 文档位置 |
+| --- | --- |
+| 页面文件 | 第 24.1 节及对应功能章节 |
+| API 路由文件 | 第 24.3 节分组及第 24.7 节逐项索引 |
+| 系统设置表单字段 | 第 18.5 节 |
+| 持久化个人偏好字段 | 第 3.3 节 |
+| 内置身份模板和业务权限 | 第 17 章及第 24.2 节 |
+| 本地快捷服务模板 | 第 10.4 节 |
+| AI 托管工具 | 第 14.4 节 |
+| 后台 Worker | 第 20.4 节 |
+| Prisma 数据模型 | 第 20.1 节 |
 
 通知 `/ws`、SSH `/ssh`、RDP `/rdp`、自定义 WebDAV 方法、Agent 轮询、系统恢复归档及部署入口，分别在实时链路、文件接入、服务器管理、备份和运行维护章节说明。
 
-查阅某个功能时，先确认业务页面，再沿接口或 Server Action 定位服务实现；涉及耗时操作时继续查看 Worker 与任务模型。这里的入口数量不是业务成功率或第三方兼容性承诺，具体驱动和操作系统的能力对照见第 23 章。
+查阅某个功能时，先确认业务页面，再沿接口定位服务实现；涉及耗时操作时继续查看 Worker 与任务模型。入口清单不是业务成功率或第三方兼容性承诺，具体驱动和操作系统的能力对照见第 23 章。
 
-### 24.7 全部 229 个 API 路由的功能索引
+### 24.7 全部 API 路由的功能索引
 
 HTTP 方法列来自实际源码导出，包括转导出的下载及 OpenAPI 路由。方法声明用于定位接口；具体操作仍由输入、权限和处理器决定。WebDAV 的 PROPFIND、MKCOL、COPY、MOVE 等扩展方法经自定义 Web 入口派发，见第 7 章。
 
@@ -2741,6 +2739,7 @@ HTTP 方法列来自实际源码导出，包括转导出的下载及 OpenAPI 路
 | [`/api/files/[id]/versions/[versionId]/restore`](../src/app/api/files/[id]/versions/[versionId]/restore/route.ts) | POST | 将指定历史版本恢复到当前文件 | [存储节点与文件管理](#files) |
 | [`/api/files/archive-list`](../src/app/api/files/archive-list/route.ts) | GET | 查看受支持 LOCAL 压缩包的目录 | [存储节点与文件管理](#files) |
 | [`/api/files/compress`](../src/app/api/files/compress/route.ts) | POST | 将本地选中条目打包为 tar.gz | [存储节点与文件管理](#files) |
+| [`/api/files/destinations`](../src/app/api/files/destinations/route.ts) | GET | 复制、移动时可选的存储节点及各自的剩余空间 | [存储节点与文件管理](#files) |
 | [`/api/files/editable/[id]`](../src/app/api/files/editable/[id]/route.ts) | GET / PUT | 读取及保存本地文本草稿，校验并发修改 | [存储节点与文件管理](#files) |
 | [`/api/files/extract`](../src/app/api/files/extract/route.ts) | POST | 执行有限额的本地解压：ZIP／JAR、TAR、TAR.GZ／TGZ 和单文件 GZ | [存储节点与文件管理](#files) |
 | [`/api/files/list`](../src/app/api/files/list/route.ts) | GET | 文件／目录列表、节点、分页及条目能力 | [存储节点与文件管理](#files) |
@@ -2887,27 +2886,11 @@ HTTP 方法列来自实际源码导出，包括转导出的下载及 OpenAPI 路
 | [`/api/storage/nodes/[id]/health`](../src/app/api/storage/nodes/[id]/health/route.ts) | POST | 检查并更新存储节点健康状态 | [存储节点与文件管理](#files) |
 | [`/api/storage/nodes/[id]/pair`](../src/app/api/storage/nodes/[id]/pair/route.ts) | POST | 为 Agent 存储节点签发或更换文件 Agent 配对凭据 | [存储节点与文件管理](#files) |
 
-### 24.8 原 Server Action 入口迁移对照（已全部收敛为 Route Handler）
-
-所有历史 `'use server'` 模块已统一迁移至第 24.7 节的 REST Route Handler，使用一致的 `withApiRoute` 权限、CSRF、速率限制与审计守卫。
-
-| 原操作／客户端辅助 | 现接口入口／源码 | 对应章节 |
-| --- | --- | --- |
-| 修改本人密码 | [`POST /api/account/password`](../src/app/api/account/password/route.ts) | [账号、客户与资源授权](#permissions) |
-| 提交平台备份 | [`POST /api/backups`](../src/app/api/backups/route.ts) | [平台备份、VPS 备份、恢复与迁移](#backup) |
-| 目录创建、重命名、移动、删除与回收站操作 | [`/api/files/folders`](../src/app/api/files/folders/route.ts)、[`/api/files/[id]`](../src/app/api/files/[id]/route.ts)、[`/api/files/recycle-bin`](../src/app/api/files/recycle-bin/route.ts)、[`/api/files/recycle-bin/[id]`](../src/app/api/files/recycle-bin/[id]/route.ts) | [存储节点与文件管理](#files) |
-| 目录递归重建索引 | [`POST /api/files/reindex`](../src/app/api/files/reindex/route.ts) | [存储节点与文件管理](#files) |
-| 快捷服务作业状态查询 | [`POST /api/quick-services/job-states`](../src/app/api/quick-services/job-states/route.ts) | [快捷服务与应用源](#quick-services) |
-| 单条／批量命令审批 | [`POST /api/commands/review`](../src/app/api/commands/review/route.ts) | [审批、定时任务、Playbook 与任务中心](#automation) |
-| 服务器与 SSH 密钥全生命周期操作 | [`/api/servers`](../src/app/api/servers/route.ts)、[`/api/servers/[id]`](../src/app/api/servers/[id]/route.ts)、[`/api/servers/ssh-keys`](../src/app/api/servers/ssh-keys/route.ts)、[`/api/servers/[id]/toggle`](../src/app/api/servers/[id]/toggle/route.ts)、[`/api/servers/[id]/host-key`](../src/app/api/servers/[id]/host-key/route.ts)、[`/api/servers/[id]/direct-gateway`](../src/app/api/servers/[id]/direct-gateway/route.ts)、[`/api/servers/batch-disable`](../src/app/api/servers/batch-disable/route.ts)、[`/api/servers/[id]/agent`](../src/app/api/servers/[id]/agent/route.ts) | [服务器纳管与节点管理](#servers) |
-| 加载批量操作目标（客户端辅助） | [`loadServerOperationTargets`](../src/app/servers/inventory-actions.ts) | [服务器纳管与节点管理](#servers) |
-| 存储节点创建、编辑、健康检查、配对与删除 | [`/api/storage/nodes`](../src/app/api/storage/nodes/route.ts)、[`/api/storage/nodes/[id]`](../src/app/api/storage/nodes/[id]/route.ts)、[`/api/storage/nodes/[id]/health`](../src/app/api/storage/nodes/[id]/health/route.ts)、[`/api/storage/nodes/[id]/pair`](../src/app/api/storage/nodes/[id]/pair/route.ts) | [存储节点与文件管理](#files) |
-
 <!-- FUNCTION_COVERAGE_END -->
 
 <a id="feature-upgrades"></a>
 
-### 24.9 指南使用方式
+### 24.8 指南使用方式
 
 本指南描述项目实际提供的功能。第 1 章的 `F-01` 至 `F-47` 是稳定功能编号，用于在产品目标、使用章节和源码之间建立联系；第 24 章提供页面、接口、权限和后台处理入口。
 

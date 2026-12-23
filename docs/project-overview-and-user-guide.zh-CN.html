@@ -108,8 +108,7 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 </tbody>
 </table></div>
 <h3 id="section-1-3">1.3 当前代码规模与口径</h3>
-<p>项目包含：59 个 <code>page.tsx</code> 页面文件、232 个 API 路由文件、90 个 Prisma 数据模型、54 个业务权限项、4 个内置身份模板、25 类后台 Worker，以及 42 个本地快捷服务模板。</p>
-<p>配置与调用入口包括 9 个模块中的 25 个 Server Action 运行时导出、77 个系统设置表单字段、9 个持久化个人偏好字段和 21 个 AI 托管工具；逐项对应关系见第 24 章。</p>
+<p>项目包含：59 个 <code>page.tsx</code> 页面文件、233 个 API 路由文件和 90 个 Prisma 数据模型。业务权限、内置身份模板、后台 Worker、系统设置、个人偏好、AI 托管工具和快捷服务模板的逐项清单见第 24.6 节所列各节。</p>
 <p>这里的“页面”包含详情页、登录页和兼容跳转入口；“API 路由文件”可能同时处理多个 HTTP 方法；“应用模板”表示存在安装定义，不代表所有第三方应用在所有硬件和网络环境中都已逐项验收。</p>
 <p>依据：<a href="../README.md">README</a>、<a href="../src/generated/route-catalog.json">页面与接口目录</a>、<a href="../prisma/schema.prisma">数据模型</a>、<a href="../src/lib/composition/worker-registry.ts">Worker 注册表</a>。</p>
 <p><a id="functional-goals"></a></p>
@@ -542,7 +541,7 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 </tr>
 <tr>
 <td>入口完整性</td>
-<td>第 24 章的页面、API、Server Action、工具、设置等清单</td>
+<td>第 24 章的页面、API、工具、设置等清单</td>
 <td>所列源码入口都有文档位置，便于发现新增入口遗漏</td>
 </tr>
 <tr>
@@ -890,7 +889,7 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 <h3 id="section-4-1">4.1 资产列表与筛选</h3>
 <p>服务器页可查看节点名称、地址、操作系统、标签、描述、启用状态、连接方式、管理通道、存储绑定和连接诊断摘要。</p>
 <p>列表支持搜索名称、主机或标签，按操作系统、节点状态和管理通道筛选，分页浏览并保持相应页面状态。批量目标选择可按搜索结果和分页选择节点，不依赖一次性把全部服务器加载到浏览器。</p>
-<p>可添加、编辑、启用、停用、删除节点，也可跳转到 SSH、RDP、云盘、审批记录、部署和审计。批量停用仅列出已启用且可管理的节点，客户账号还须满足客户自建节点的限制。启用需逐台操作。删除时须确认节点名称并先处理业务依赖。</p>
+<p>可添加、编辑、启用、停用、删除节点，也可跳转到 SSH、RDP、云盘、审批记录、部署和审计。批量停用仅列出已启用且可管理的节点，客户账号还须满足客户自建节点的限制。启用需逐台操作。删除时须确认节点名称并先处理业务依赖。确认框逐个列出经这台服务器访问的存储节点和它们的去向：经它的 SSH 访问的节点随服务器一起从文件管理中删除（服务器磁盘上的文件不动），Agent 的存储保留、解除配对，可以再与 Agent 配对。添加服务器时自动建的存储节点按添加者的界面语言命名（“&lt;名称&gt; 的存储”／“<name> storage”）。</p>
 <h3 id="section-4-2">4.2 Linux 节点添加流程</h3>
 <p>填写节点名称、主机名／IP、SSH 端口、登录用户名、密码或 SSH 密钥，可附加描述、标签、存储根路径、管理模式、直连网关及月费信息。</p>
 <p>正常流程是“填写信息 → 检测连接 → 查看观测到的 SSH SHA-256 主机指纹 → 通过云厂商控制台等独立渠道核对 → 确认信任并保存”。后续连接固定校验已信任指纹；重装系统或更换主机密钥后，需要重新确认身份并更新配置。</p>
@@ -1267,7 +1266,7 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 <ul>
 <li>左栏是快速访问（全部文件、收藏、最近访问、标签、回收站、文件任务）、存储位置（各节点及健康状态，管理员可看到所属客户）和当前节点的目录树；窄屏下左栏收起，从页头按钮展开。</li>
 <li>顶部是面包屑（路径过长时折叠中间层级）、搜索框（当前目录、全部文件或文件内容）、上传、新建文件夹，以及列表／图标视图切换；图标视图另有排序菜单，列表视图点列头排序。</li>
-<li>列表视图显示名称、修改时间、大小，在“全部文件”或跨节点搜索时再显示来源；图标视图为图片显示服务端生成的缩略图（本机与 SFTP 节点），其余文件显示带扩展名的类型图标。超过 5000 万像素、又不能边读边解码的图片（隔行 PNG、渐进式 JPEG、GIF 等）不生成缩略图，同样显示类型图标；一个文件夹的缩略图最多 4 张同时生成。</li>
+<li>列表视图显示名称、修改时间、大小，在“全部文件”或跨节点搜索时再显示来源；图标视图为图片显示服务端生成的缩略图（本机与 SFTP 节点），其余文件显示带扩展名的类型图标。超过 5000 万像素、又不能边读边解码的图片（隔行 PNG、渐进式 JPEG、GIF 等）不生成缩略图，同样显示类型图标；内容不是图片的文件（例如改了扩展名的文本）也显示类型图标，缩略图接口对它答 415，不记成服务端错误；媒体库和图片外链的网格同样如此。一个文件夹的缩略图最多 4 张同时生成。</li>
 <li>点名称打开：文件夹进入目录；图片在查看器中打开，可用 ← → 浏览同目录图片；可预览的文件进入预览页；其余文件打开详情。双击行也会打开。</li>
 <li>每行的“⋯”和右键菜单提供同一组操作：预览、下载、分享、详情、收藏、编辑标签、重命名、移动到、复制到、删除。重命名、新建文件夹、移动和复制都在对话框中完成，名称允许空格。</li>
 <li>单击行选中，Ctrl／⌘ 单击加选，Shift 单击连选，Ctrl／⌘+A 全选当前页，Esc 取消；选中后列头换成操作栏（下载、移动到、复制到、压缩、删除），Delete 删除所选，F2 重命名单个所选。</li>
@@ -1275,8 +1274,18 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 <li>复制冲突可按支持的流程选择跳过、自动改名或覆盖；移动不会把目标同名文件静默当成成功。</li>
 <li>详情抽屉提供大图预览、下载、分享、收藏、在媒体库中查找和版本历史。</li>
 </ul>
-<p>文件复制／移动主要在所选节点的目录内进行；跨主机文件复制需求应使用对应同步或传输功能，不应假定一个批量“移动”操作能任意跨所有存储驱动迁移数据。</p>
 <p>批量复制、移动和删除可成为持久化文件操作任务，提供进度、逐项结果及取消请求。提交后左栏“文件任务”显示进行中的数量，完成时弹出提示，未全部成功时可到任务列表查看逐项结果并重试。取消主要阻止后续处理，不会自动撤回已经完成的文件变更；需要查看取消前已处理的条目。</p>
+<h4>复制或移动到另一个存储节点</h4>
+<p>“复制到…”和“移动到…”打开时停在项目所在节点的当前文件夹，节点内复制与以前一样直接选文件夹。点位置栏最前面的“存储位置”（或在节点根目录点“上一级”）回到节点列表：列出当前客户中你可以写入的存储节点，当前节点排在第一并标“当前位置”，每个节点写明类型，你的授权有配额时显示剩余配额；离线或配额已用完的节点直接写明原因，不能打开。选好另一个节点的文件夹后，对话框说明文件会怎样传过去。</p>
+<ul>
+<li>文件经平台逐个传输。本机节点直接写在目标文件夹旁的暂存名下；SFTP、WebDAV 和文件 Agent 节点先写在平台的上传暂存目录，写之前确认那里的剩余空间（扣除保留空间）放得下，放不下就说明大小与剩余空间，不会写满平台磁盘。每个文件写完后核对字节数、源文件在读取期间有没有变化，以及索引中已知的校验和；核对通过才由目标节点以原名发布，并记录 SHA-256。没写完的文件从不以原名出现。</li>
+<li>文件夹连同其中全部内容复制。同名项目的选择与节点内复制相同：跳过、自动改名（“名称 (1)”）或替换（被替换的文件留一个历史版本，同名文件夹合并）。</li>
+<li>权限与“上传到目标、从源下载”相同，移动另需源的删除权限；提交时检查一次，任务执行时再检查一次，目标的路径授权和配额照常生效。两端节点的操作锁总按同一顺序获取，方向相反的两个任务不会互相等待。</li>
+<li>移动 = 先复制，全部到达并核对后，源（文件，或作为一个整体的文件夹）才放入回收站，不会直接删除。源在复制期间被改动、目标中途出错或被停止时，源原样保留，任务结果写明有多少条目已到达、源留在原处。</li>
+<li>进度以字节显示在“文件任务”中，左栏“文件任务”旁显示百分比，可随时停止；正在写的文件只留在暂存名下并被清理，已到达的文件完整可用。</li>
+<li>平台的 Worker 在任务中途重启时，下一个 Worker 接手同一任务：继续写入原来选定的目标位置，已到达的文件重新读取源并核对，一致就不再重写，不会多出第二份；前一个 Worker 留下的半截暂存文件在重新写入前清除。</li>
+<li>限制：没有 SSH 凭据、只经命令 Agent 管理的服务器上的 SFTP 节点，单个文件最多读写 6 MB，更大的文件会被拒绝并说明原因。</li>
+</ul>
 <h3 id="section-6-3">6.3 上传与上传队列</h3>
 <p>上传支持选择多个文件、拖放文件、文件夹模式及保留浏览器提供的相对目录结构。打开某个节点时，“上传”直接传到当前目录；在“全部文件”下则先选择目标节点和目录。上传进度显示在页面角落的浮动面板中，跨页面保留，可折叠；可查看每个任务的状态、进度、失败原因，按可用操作暂停、继续、重试或取消，结束后可清除。</p>
 <p>分片上传流程会先建立会话，记录已收到的分片，再合并并写入目标存储，最后更新文件索引。普通存储文件的分片接口默认总大小上限为 2 GiB，可用 <code>STORAGE_UPLOAD_MAX_BYTES</code> 调整，建立会话前还会确认暂存目录剩余空间足够（暂存目录默认在数据目录下，与 Worker 共用，可用 <code>MEDIA_UPLOAD_TMP_DIR</code> 指定；每个进行中的上传约占文件大小的 2 倍）；默认分片为 5 MiB；图片处理接口上限更低，为 20 MiB。旧单次上传入口、直连入口和不同后端还各有请求限制，不能把某一个上限套用到所有入口。</p>
@@ -1351,7 +1360,7 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 <h3 id="section-6-6">6.6 在线编辑与配置重载</h3>
 <p>当前在线编辑支持 <code>LOCAL</code> 和 <code>SFTP</code> 节点中的文本文件，保存内容上限为 512 KiB。本地编辑读取时同样限制为 512 KiB；SFTP 文本读取接口上限为 1 MiB，能够读取不代表超出 512 KiB 的内容也能保存。二进制文件不能按普通文本编辑。</p>
 <p>编辑器提供查找、上一个／下一个匹配、行号、缩进辅助、取消编辑，以及保存前差异预览，展示新增、删除和修改的行。编辑状态下可用 <code>Ctrl/Cmd+F</code> 查找，Esc 关闭查找条。</p>
-<p>保存时沿用文件原有的换行符（CRLF、LF 或 CR）。如果文件混用了多种换行符，新增行沿用文件的第一种换行符。遇到版本冲突时，差异预览会显示失败原因，可点“返回编辑”查看并复制草稿。</p>
+<p>保存时沿用文件原有的换行符（CRLF、LF 或 CR）。如果文件混用了多种换行符，新增行沿用文件的第一种换行符。遇到版本冲突（打开后别人保存过这个文件）时，草稿留在编辑器里，并弹出对话框：可以查看现在保存的版本和草稿的差异，看过后也可以用草稿覆盖它；把草稿另存为同一文件夹里的新文件（默认在原名后加 <code>.mine</code>，按 <code>*.conf</code> 之类读取配置的服务不会读到它；已有同名文件时拒绝，不覆盖）；或者载入对方的版本，草稿还没另存时会先问一次。</p>
 <p>本地保存核对索引更新时间和磁盘修改时间，并按版本策略保存旧内容。SFTP 保存核对加载时内容的 SHA-256 摘要：远端文件在此期间被改动即拒绝保存；升级前打开、保存时只带修改时间的编辑页面会被拒绝，并提示先重新加载页面。两种保存都检查相应存储路径的写权限和容量。需要可靠保留远端旧内容时，应先手动创建版本快照或下载副本。</p>
 <p>绑定服务器的 SFTP 配置文件可衔接“保存并重载”，例如 <code>nginx.conf</code>、<code>redis.conf</code>、<code>sshd_config</code> 等已识别的服务配置。重载接口要求 <code>server:ssh</code> 权限及目标服务器管理授权，使用目标支持的服务管理器；接口另有 Compose 更新能力。实际成功仍取决于配置语法、服务名称、执行账号和目标依赖。普通文本保存不意味着自动重启业务服务，文件已保存与服务重载成功应分别确认。</p>
 <p>外部 WebDAV 当前没有这套在线编辑入口；可以下载修改后重新上传。Markdown、CSV 等专用预览器也不等于通用文本编辑器。</p>
@@ -1363,7 +1372,7 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 <p>入口：<code>/files/recycle-bin</code>。</p>
 <p>普通删除先标记为已删除，用户可在回收站中查看、搜索或分页、恢复、彻底删除。列表要求文件读取权限，并按客户限制节点；平台管理员和具有存储节点管理权限的账号在可管理范围内查看，设置了路径授权的账号仅看到授权覆盖的路径。被回收的文件不会继续作为正常文件展示或通过普通分享下载；目录归档也需要排除回收站内容。</p>
 <p>恢复依赖底层文件仍然存在。平台外直接删除磁盘文件后，仅有数据库中的回收站记录并不能重建文件字节。永久删除不可通过回收站撤销。</p>
-<p>删除后可以马上用同一个名字上传、新建文件夹、重命名、移动、复制或解压到那里：回收站里的旧对象会自动让出位置，挪到同一存储节点内、原位置旁边一个隐藏名称下（<code>.vcontrolhub-recycled-…</code>），仍留在回收站里，照旧计入配额，版本、已撤销的分享和回收站的保留规则都不变。文件列表、同步、搜索、WebDAV 和目录归档都看不到这个隐藏名称。回收站仍按原来的路径显示它；恢复时放回原位置，原位置已有同名文件时放到旁边并加上编号（如“报告 (2).txt”），并在提示里写明新名称；彻底删除则在它所在的位置删除。连续删除再上传同名文件，每一份旧文件都会各自留在回收站里。</p>
+<p>删除后可以马上用同一个名字上传、新建文件夹、重命名、移动、复制或解压到那里：回收站里的旧对象会自动让出位置，挪到同一存储节点内、原位置旁边一个隐藏名称下（<code>.vcontrolhub-recycled-…</code>），仍留在回收站里，照旧计入配额，版本、已撤销的分享和回收站的保留规则都不变。文件列表、同步、搜索、WebDAV 和目录归档都看不到这个隐藏名称。回收站仍按原来的路径显示它；恢复时放回原位置，原位置已有同名文件时放到旁边并加上编号（如“报告 (2).txt”），并在提示里写明新名称，一次恢复多项时提示逐个列出哪些换了名字（“报告.txt → 报告 (2).txt”）；彻底删除则在它所在的位置删除。连续删除再上传同名文件，每一份旧文件都会各自留在回收站里。</p>
 <p>以下情况仍会拒绝写入，上传面板会给出“在回收站中查看”按钮，直接打开回收站里挡住目标的那一项：目标的上级文件夹本身在回收站中（这时上级文件夹不会自动让开，需要先恢复或彻底删除它）；回收的对象在磁盘上已被平台外的程序改动；存储后端拒绝改名。</p>
 <h3 id="section-6-9">6.9 文件搜索与索引同步</h3>
 <p>入口：<code>/files/search</code>。</p>
@@ -1412,7 +1421,7 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 <li>读取需要 <code>storage:read</code>；写入增加 <code>storage:write</code>；删除增加 <code>storage:delete</code>，同时受用户和路径授权限制。</li>
 </ul>
 <p>已实现的方法包括 OPTIONS、PROPFIND、GET、PUT、DELETE、MKCOL、MOVE、COPY 等入口。当前只声明 DAV class 1 范围，不提供完整锁／解锁及 DAV class 2 兼容承诺。COPY 只能复制文件；复制文件夹返回 422，请在文件管理中复制文件夹，或在客户端逐个复制其中的文件。</p>
-<p>通过 WebDAV 删除（DELETE）的文件和文件夹进入回收站，和在文件管理中删除完全一样：索引标记为已删除，指向它们的分享链接被撤销，字节留在存储上，在彻底删除之前可以在回收站恢复，并且仍计入配额和占用空间。用 rclone sync、WinSCP 或访达挂载后误删、或同步任务带删除，都可以在回收站里找回；需要腾出空间时请到回收站彻底删除。客户端删除后立刻写入同名文件或文件夹时，回收站里的旧对象会自动让出位置（见<a href="#files">第 6 章</a>“回收站”一节）。带 <code>If-Match</code>／<code>If-None-Match</code> 的删除在删除的路径锁内核对版本，不符时返回 412。</p>
+<p>通过 WebDAV 删除（DELETE）的文件和文件夹进入回收站，和在文件管理中删除完全一样：索引标记为已删除，指向它们的分享链接被撤销，字节留在存储上，在彻底删除之前可以在回收站恢复，并且仍计入配额和占用空间。用 rclone sync、WinSCP 或访达挂载后误删、或同步任务带删除，都可以在回收站里找回；这些客户端删文件夹时先逐个删里面的文件、再删文件夹，同一账号在删文件夹前十分钟内删掉的、位于它下面的内容会并进这个文件夹，回收站只列出这个文件夹，还原它就一起回来；更早或别人删掉的仍是单独的条目。需要腾出空间时请到回收站彻底删除。客户端删除后立刻写入同名文件或文件夹时，回收站里的旧对象会自动让出位置（见<a href="#files">第 6 章</a>“回收站”一节）。带 <code>If-Match</code>／<code>If-None-Match</code> 的删除在删除的路径锁内核对版本，不符时返回 412。</p>
 <p>必须使用项目自定义 Node Web 服务及能转发这些方法的反向代理。普通 <code>next start</code>、只验证登录页，或代理层拦截 DAV 方法，都不足以证明 WebDAV 客户端可用。</p>
 <p>同一来源地址累计出示 60 次不存在（或已过期、已吊销）的 Token 后（中间停顿 15 分钟以上则重新计数），这个地址的带凭据请求会被拒绝 5 分钟（429），不论访问哪个路径；有效 Token 权限不够时不计入，未带凭据、等待客户端补发登录信息的请求也不计入。每个路径另有每分钟 1,200 次的请求上限。</p>
 <h3 id="section-7-6">7.6 双向与镜像文件同步</h3>
@@ -1451,7 +1460,7 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 <h2 id="media-downloads">8. 远程下载、媒体库与图片外链</h2>
 <h3 id="section-8-1">8.1 远程下载</h3>
 <p>入口：<code>/downloads</code>。</p>
-<p>用户可以输入 HTTP／HTTPS URL 或单独的磁力链接，选择目标 VPS、存储路径、分类和可选速度限制。链接可以带端口（例如 <code>:8080</code>、<code>:8443</code>），但不能是邮件、SSH、DNS 等其他协议的端口（Fetch 标准列出的“危险端口”），输入框下方写明了这条规则；内网、本机和保留地址无论端口一律拒绝。平台解析出的地址连同端口一起固定给下载程序使用，每一次重定向也按同样的规则检查。批量模式每行一个 HTTP／HTTPS 链接；磁力／BT 流程按单任务处理，不能与普通 URL 混入同一批量提交。</p>
+<p>用户可以输入 HTTP／HTTPS URL 或单独的磁力链接，选择目标 VPS、存储路径、分类和可选速度限制。链接可以带端口（例如 <code>:8080</code>、<code>:8443</code>），但不能是邮件、SSH、DNS 等其他协议的端口（Fetch 标准列出的“危险端口”），输入框下方写明了这条规则；内网、本机和保留地址无论端口一律拒绝。带端口的链接也不能指向平台自己，直连下载时不能指向执行下载的那台服务器自己（按服务器的地址和它的域名解析出的地址比较）：服务器从本机访问自己会绕过只拦外来流量的防火墙。创建任务时拒绝并说明原因，重定向到那里的在运行时同样拒绝。平台解析出的地址连同端口一起固定给下载程序使用，每一次重定向也按同样的规则检查。批量模式每行一个 HTTP／HTTPS 链接；磁力／BT 流程按单任务处理，不能与普通 URL 混入同一批量提交。</p>
 <p>任务列表显示等待、运行、完成、失败、取消等状态，提供进度、当前速度、活跃／排队任务数量和全局限速概况。根据任务类型和状态可暂停、继续、刷新、重试、取消或删除记录。</p>
 <p>列表支持加载更多，刷新时按当前筛选重新读取已经展开的页数。切换筛选会从第一页开始，已结束的任务不能再改成“已取消”；并发操作使状态改变时，接口提示刷新查看结果。后台派发任务会读取下载执行结果，执行器已记录的失败或取消不会被报告为派发成功；直连下载的派发完成仍不等于远端文件下载完成。</p>
 <p>直连下载启动前，平台会连接目标服务器检查保存目录。如果任务提示 SSH 连接超时或无法连接，请检查目标服务器是否在线、地址与 SSH 端口是否正确，以及防火墙是否允许管理端连接，然后在任务中点“重试”。</p>
@@ -1532,7 +1541,7 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 <h3 id="section-10-3">10.3 第三方应用源</h3>
 <p>应用源管理支持添加、启用／停用、删除、单个同步和同步全部，查看同步次数、最近时间和错误。</p>
 <p>当前支持的源类型包括 LinuxServer 官方目录、GitHub JSON 和通用 JSON，可选择预设后修改源地址。同步结果进入社区应用区域，并保留来源信息。来源可达及元数据有效后才会有可用目录，不会在刚添加空源时自动产生应用。</p>
-<h3 id="section-10-4">10.4 全部 42 个本地模板</h3>
+<h3 id="section-10-4">10.4 全部本地模板</h3>
 <div class="table-scroll" tabindex="0"><table>
 <thead>
 <tr>
@@ -1836,7 +1845,7 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 <h3 id="section-13-7">13.7 远程 VPS 备份</h3>
 <p>入口：服务器详情中的“VPS 远程备份”。设置保留天数后，计划只清理自身生成的过期本地归档，每种类型保留最新一份。手动备份需自行删除。</p>
 <p>删除时请核对服务器、预设、时间、状态和大小。确认框会列出一并删除的本地归档和异地副本。没有关联归档时仅删除记录。</p>
-<p>支持手动触发、创建／编辑／暂停／恢复／删除 Cron 计划、保留天数、查看记录、下载、失败重试及删除记录。预设包括：</p>
+<p>支持手动触发、创建／编辑／暂停／恢复／删除 Cron 计划、保留天数、查看记录、下载、失败重试及删除记录。计划表单和平台备份计划一样，边输入边按调度器的规则预览 Cron（如“每天 3:00”），调度器不能执行的表达式（例如 2 月 31 日）当场说明、不能保存；每个计划显示它最近一次运行留下的记录现在的状态（等待执行、正在执行、已完成及大小、失败及原因），并可跳到下方那条记录。预设包括：</p>
 <div class="table-scroll" tabindex="0"><table>
 <thead>
 <tr>
@@ -2251,7 +2260,7 @@ sudo npm run admin:reset-2fa -- 账号名
 <p>入口：<code>/audit</code>。</p>
 <p>审计记录按 INFO、WARNING、CRITICAL 分类，关联时间、操作者、动作、资源及细节。支持搜索、动作／严重程度／来源筛选、排序和分页，并汇总最近 24 小时、高风险占比和常见动作。托管 AI 未经逐项确认就自动执行（<code>ai.hosted-action.auto_execute</code>）或自动提交审批（<code>ai.hosted-action.submit</code>）的动作，来源记为“AI 助手”，操作者仍是发起对话的账号，来源筛选选“AI 助手”即可列出。用户点击确认后执行或提交的动作来源是“用户”。本版本之前的自动执行记录来源仍是“用户”，需按动作名查找。</p>
 <p>覆盖登录、改密、MFA、Token、节点、文件、命令审批执行、部署、容器、备份、客户、身份模板、权限和相关业务操作。客户账号只能查阅本客户的记录。平台管理员的登录、登录失败、改密码、两步验证和 Token 变更不属于任何客户（不让上次选中的客户看到管理员的地址和时间）；平台管理员选定某个客户时，这些平台账号安全记录也一并列出、计数和导出，并标为“平台记录”，其他账号看到的范围不变。编辑节点（“更新节点”）只记下实际改动的设置及改动前后的值；SSH 密码、SSH 密钥、RDP 密码、SFTP 密码和 Agent 凭据只记“已替换”或“已清除”，从不记内容，留空保留的密码不出现。记录归属节点所属客户，平台管理员在“全部客户”下的编辑也会出现在该客户的审计中。更早的“更新节点”记录只有表单提交的字段清单，页面和导出会注明当时未记录实际改动。涉及服务器时，须能查看事件涉及的每台服务器，包括命令、同步任务、定时任务和指标触发的 Playbook 所涉及的服务器；没有服务器查看权限的账号看不到任何涉及服务器的事件，已删除服务器的历史仍会保留。列表、统计、搜索、仪表盘的审计组件与 CSV、JSON 导出均按此范围筛选。</p>
-<p>提交命令（<code>command.submit</code>）的记录本身就回答“谁在哪台机器上跑了什么”：带风险等级、目标服务器名称和命令的前 120 个字符（按命令输出的同一套规则遮盖密码和令牌），高风险命令记为 WARNING、严重风险记为 CRITICAL；没有权限查看命令内容的账号（既非审批人也非提交者）看不到这段命令，只看到服务器和风险。AI 代理经 <code>/api/mcp</code> 提交的命令记录同样的内容。定时任务、部署、Playbook 和 AI 助手发出的高风险、严重风险命令也各有一条提交记录，并注明来源；普通命令只留执行结束的记录。页面顶部的“高风险动作”只计高风险和严重风险的命令提交，每条命令计一次。命令执行结束的记录（<code>command.execute.*</code>）保存数字和结果代码，页面按阅读者的语言写成“3 台服务器中 2 台成功”；更早记录里的英文摘要同样按阅读者的语言显示。记录中的状态、备份类型、指标和原因代码显示为文字（如“已批准”“数据库备份”“磁盘使用率”）。</p>
+<p>提交命令（<code>command.submit</code>）的记录本身就回答“谁在哪台机器上跑了什么”：带风险等级、目标服务器名称和命令的前 120 个字符（按命令输出的同一套规则遮盖密码和令牌），高风险命令记为 WARNING、严重风险记为 CRITICAL；没有权限查看命令内容的账号（既非审批人也非提交者）看不到这段命令，只看到服务器和风险。AI 代理经 <code>/api/mcp</code> 提交的命令记录同样的内容。定时任务、部署、Playbook 和 AI 助手发出的高风险、严重风险命令也各有一条提交记录，并注明来源；普通命令只留执行结束的记录。页面顶部的“高风险动作”只计高风险和严重风险的命令提交，每条命令计一次。其下的“按动作筛查：提交命令”打开的正是这些（严重程度“警告和严重”）。搜索框查记录显示的每个字段：动作、操作者、命令开头、服务器名称、地址、文件等；命令开头和命令请求的标题只有能查看该命令的账号（审批人，或有命令查看权限的提交者）才搜得到。没有填开始时间时，搜索只查最近 30 天，页面在搜索框下说明；要查更早的记录请填写开始时间。命令执行结束的记录（<code>command.execute.*</code>）保存数字和结果代码，页面按阅读者的语言写成“3 台服务器中 2 台成功”；更早记录里的英文摘要同样按阅读者的语言显示。记录中的状态、备份类型、指标和原因代码显示为文字（如“已批准”“数据库备份”“磁盘使用率”）。</p>
 <p>在选定客户后使用“只看此操作者”，列表和导出只包含归属该客户的事件（平台管理员还包含上面的平台账号安全记录）。平台管理员可点击“切换到全部客户并保留筛选”，继续用同一操作者和时间范围查找其他不属于客户的平台活动。审计用于操作追踪，不代表完整录制每个 SSH 屏幕或具有外部不可篡改存证能力。数据保留策略可能清理旧记录，需要长期留档时应按管理流程导出。</p>
 <p>依据：<a href="../src/lib/auth/rbac.ts">角色定义</a>、<a href="../src/lib/auth/identity-templates.ts">身份模板</a>、<a href="multi-tenant.md">客户边界</a>、<a href="../src/lib/auth/session.ts">会话实现</a>、<a href="../src/lib/auth/server-access.ts">资源授权</a>、<a href="../src/lib/storage/access-control.ts">存储授权</a>、<a href="../src/lib/audit/service.ts">审计服务</a>。</p>
 <h2 id="settings-api">18. 系统设置、配置导入导出与开放 API</h2>
@@ -2471,12 +2480,12 @@ sudo npm run admin:reset-2fa -- 账号名
 <p><strong>撤销</strong>：在 <code>/api-tokens</code> 列表中撤销该 Token，代理立即失去访问。令牌所有者的权限被收回、账号被停用或不再属于绑定客户时，Token 同样随即失效。</p>
 <h3 id="section-18-4">18.4 API 文档与接口</h3>
 <p>入口：<code>/api-docs</code>；OpenAPI 输出有 <code>/api/docs/openapi</code> 和 <code>/api/docs/openapi.json</code>。搜索支持完整路径（如 <code>/api/storage/nodes</code>）和去掉 <code>/api</code> 的路径。每项列出认证方式、所需账号权限和适用的 Token 范围，∧ 表示同时满足，∨ 表示任选其一。</p>
-<p>可查看接口路径、方法和认证说明。当前 OpenAPI 区分 <code>catalog</code> 路由目录与 <code>documented</code> 已补充合约的接口，页面描述也标出差异；目录覆盖不表示每个请求参数和响应结构均已完整描述。Agent 安装／轮询和图片分页列表提供明确参数及响应结构，其余接口需核对实现。Agent 使用节点专用 Bearer Token，与用户 API Token 分开；会话 Cookie 名跟随当前部署配置。Web 界面还使用 Server Actions，因此仅数 HTTP 路由不能完整解释所有页面操作。</p>
+<p>可查看接口路径、方法和认证说明。当前 OpenAPI 区分 <code>catalog</code> 路由目录与 <code>documented</code> 已补充合约的接口，页面描述也标出差异；目录覆盖不表示每个请求参数和响应结构均已完整描述。Agent 安装／轮询和图片分页列表提供明确参数及响应结构，其余接口需核对实现。Agent 使用节点专用 Bearer Token，与用户 API Token 分开；会话 Cookie 名跟随当前部署配置。</p>
 <p>内部浏览器请求使用统一 API 客户端处理错误、认证与 CSRF；WebDAV、Agent、分享和集成回调使用各自明确的认证协议。集成时应选对应接口，避免模拟页面内部动作来代替稳定的 API 合约。</p>
 <p>定时任务、告警规则和平台备份计划的 <code>PATCH</code> 一次只做一件事。告警规则另有一种修改：<code>{ &quot;id&quot;: &quot;&lt;规则&gt;&quot;, &quot;leaveOutServerId&quot;: &quot;&lt;服务器&gt;&quot; }</code> 让规则不再监视这台服务器，回答中的 <code>paused</code> 说明规则是否因此暂停。一个请求同时包含启停、测试、立即运行和编辑中的两项，或指向两个不同对象，会被拒绝（400）。启停请提交目标状态（<code>status</code> 或 <code>enabled</code>），重复提交结果不变；旧的翻转字段 <code>toggleId</code> 仍可使用，但重复提交会把状态翻回去。定时任务的立即运行（<code>retryId</code>）可以带上 <code>idempotencyKey</code>：同一账号在同一客户下再次提交同一个键，返回第一次的运行，不会再下发；同一个键用于另一个任务会被拒绝（409）。不带这个键时，每次提交都会运行一次。</p>
 <p>依据：<a href="../src/app/settings/field-schema.ts">设置结构</a>、<a href="../src/lib/system/">配置迁移业务</a>、<a href="../src/lib/api-token/service.ts">Token 服务</a>、<a href="../src/lib/api-token/authorization.ts">Token 授权</a>、<a href="../src/app/api-docs/page.tsx">API 页面</a>。</p>
-<h3 id="section-18-5">18.5 系统设置表单的全部 70 个配置项</h3>
-<p>下列清单按当前声明式设置表单核对，便于查找每个开关或输入项的用途。个人偏好的 9 个字段见第 3.3 节；MFA、客户、身份模板及配置迁移使用独立交互，不能因为没有列入这 70 个字段就认为没有这些功能。</p>
+<h3 id="section-18-5">18.5 系统设置表单的全部配置项</h3>
+<p>下列清单按当前声明式设置表单核对，便于查找每个开关或输入项的用途。个人偏好的字段见第 3.3 节；MFA、客户、身份模板及配置迁移使用独立交互，不能因为没有列入这 70 个字段就认为没有这些功能。</p>
 <div class="table-scroll" tabindex="0"><table>
 <thead>
 <tr>
@@ -2828,7 +2837,7 @@ sudo npm run admin:reset-2fa -- 账号名
 <tr>
 <td>Web 框架</td>
 <td>Next.js 16、React 19、TypeScript</td>
-<td>页面、App Router、Server Components、Server Actions、API</td>
+<td>页面、App Router、Server Components、API</td>
 </tr>
 <tr>
 <td>样式与交互</td>
@@ -2921,7 +2930,7 @@ sudo npm run admin:reset-2fa -- 账号名
 <p>单机生产部署通常由 Web、Worker、WebSocket 三个应用进程组成，PostgreSQL提供共享状态。guacd、aria2、Redis及外部服务根据启用功能增加。代码按业务模块组织，不能把每个 Worker 类型理解为需要独立部署的一套微服务。</p>
 <h3 id="section-19-3">19.3 Web 与业务分层</h3>
 <p>典型调用链为：</p>
-<p><code>页面／组件 → API 或 Server Action → 会话与权限守卫 → 输入验证 → 业务服务 → 数据库／文件后端／远端适配 → 结果、任务、通知和审计</code>。</p>
+<p><code>页面／组件 → API → 会话与权限守卫 → 输入验证 → 业务服务 → 数据库／文件后端／远端适配 → 结果、任务、通知和审计</code>。</p>
 <p>目录职责：</p>
 <div class="table-scroll" tabindex="0"><table>
 <thead>
@@ -2933,7 +2942,7 @@ sudo npm run admin:reset-2fa -- 账号名
 <tbody>
 <tr>
 <td><code>src/app/</code></td>
-<td>路由页面、页面组件、Server Actions、API 路由</td>
+<td>路由页面、页面组件、API 路由</td>
 </tr>
 <tr>
 <td><code>src/components/</code></td>
@@ -3090,7 +3099,7 @@ sudo npm run admin:reset-2fa -- 账号名
 <p>这些机制是实现中的控制点，不构成“绝对安全”或特定合规认证。具体安全属性还依赖运行账号、环境密钥、数据库权限、反向代理和管理员配置。</p>
 <p>依据：<a href="../src/server.ts">Web 入口</a>、<a href="../src/ssh-ws-proxy.ts">WebSocket 入口</a>、<a href="../src/worker.ts">Worker 入口</a>、<a href="../src/lib/auth/api-guard.ts">API 守卫</a>、<a href="../src/lib/crypto/service.ts">加密服务</a>。</p>
 <h2 id="data-workers">20. 数据模型与后台任务设计</h2>
-<h3 id="section-20-1">20.1 90 个数据模型按职责分组</h3>
+<h3 id="section-20-1">20.1 数据模型按职责分组</h3>
 <div class="table-scroll" tabindex="0"><table>
 <thead>
 <tr>
@@ -3192,7 +3201,7 @@ sudo npm run admin:reset-2fa -- 账号名
 <p>任务数据包含类型、负载、状态、优先级、可运行时间、尝试次数、锁／租约、心跳、执行器和结果。基本过程是等待认领、执行中、成功／失败／取消，以及符合策略时的重试或过期租约恢复。</p>
 <p>数据库事务和锁控制多个执行者竞争，避免同一时间重复认领。运行时可配置全局、按用户、按节点并发限制；不同业务再增加自己的互斥和去重规则。</p>
 <p>Web 进程读取持久化 Worker 心跳判断后台是否工作，不用“当前 Web 进程里有没有一个定时器”替代真实 Worker 健康。</p>
-<h3 id="section-20-4">20.4 全部 25 类 Worker</h3>
+<h3 id="section-20-4">20.4 全部后台 Worker</h3>
 <div class="table-scroll" tabindex="0"><table>
 <thead>
 <tr>
@@ -3890,7 +3899,7 @@ npm run docs:check
 <h2 id="reference">24. 完整页面、权限、接口与源码索引</h2>
 <p>本章用于检查模块覆盖及快速定位实现；日常使用可按前面的功能章节阅读。</p>
 <!-- GENERATED_REFERENCE_START -->
-<h3 id="section-24-1">24.1 全部 59 个页面入口</h3>
+<h3 id="section-24-1">24.1 全部页面入口</h3>
 <p>动态段 <code>[id]</code>、<code>[token]</code> 需要真实对象标识；本表包含兼容跳转和公开页面。</p>
 <div class="table-scroll" tabindex="0"><table>
 <thead>
@@ -4198,7 +4207,7 @@ npm run docs:check
 </tr>
 </tbody>
 </table></div>
-<h3 id="section-24-2">24.2 全部 54 项权限与内置身份模板</h3>
+<h3 id="section-24-2">24.2 全部权限与内置身份模板</h3>
 <p>✓ 表示默认授予，— 表示未授予，“平台专属”表示任何身份模板都不能包含。平台管理员拥有全部权限；客户账号的权限只来自身份模板（另含查看所属客户与同事的基础权限），实际操作还需满足 Token scopes、逐台服务器收窄和存储路径授权，见第 17 章。</p>
 <div class="table-scroll" tabindex="0"><table>
 <thead>
@@ -4703,7 +4712,7 @@ npm run docs:check
 </table></div>
 <p>权限项是代码定义的授权词汇，不等于每项都有一个独立按钮。部分操作组合使用多个权限，部分平台级操作还明确检查内置 <code>admin</code> 身份。</p>
 <h3 id="section-24-3">24.3 全部 API 路由分组</h3>
-<p>按 <code>/api/</code> 下第一层路径分为 54 组，共 201 个 <code>route.ts</code> 文件。一个文件可提供多个方法，动态路径和协议入口也计入。完整路径、方法和声明权限可继续查看 <a href="../src/generated/route-catalog.json">route-catalog.json</a> 与运行实例中的 API 文档。</p>
+<p>按 <code>/api/</code> 下第一层路径分为 56 组，共 233 个 <code>route.ts</code> 文件。一个文件可提供多个方法，动态路径和协议入口也计入。完整路径、方法和声明权限可继续查看 <a href="../src/generated/route-catalog.json">route-catalog.json</a> 与运行实例中的 API 文档。</p>
 <div class="table-scroll" tabindex="0"><table>
 <thead>
 <tr>
@@ -4714,13 +4723,18 @@ npm run docs:check
 </thead>
 <tbody>
 <tr>
+<td><a href="../src/app/api/account/"><code>/api/account</code></a></td>
+<td style="text-align:right">1</td>
+<td>修改本人密码</td>
+</tr>
+<tr>
 <td><a href="../src/app/api/admin/"><code>/api/admin</code></a></td>
 <td style="text-align:right">4</td>
 <td>后台 Worker 状态、公开展示页站点与节点发布</td>
 </tr>
 <tr>
 <td><a href="../src/app/api/agent/"><code>/api/agent</code></a></td>
-<td style="text-align:right">2</td>
+<td style="text-align:right">3</td>
 <td>Agent 引导安装与轮询</td>
 </tr>
 <tr>
@@ -4780,7 +4794,7 @@ npm run docs:check
 </tr>
 <tr>
 <td><a href="../src/app/api/commands/"><code>/api/commands</code></a></td>
-<td style="text-align:right">4</td>
+<td style="text-align:right">5</td>
 <td>命令请求、风险预览、单条详情、审批及关联工单</td>
 </tr>
 <tr>
@@ -4820,7 +4834,7 @@ npm run docs:check
 </tr>
 <tr>
 <td><a href="../src/app/api/files/"><code>/api/files</code></a></td>
-<td style="text-align:right">11</td>
+<td style="text-align:right">18</td>
 <td>列表、批量操作、搜索、压缩、编辑、版本及偏好</td>
 </tr>
 <tr>
@@ -4895,7 +4909,7 @@ npm run docs:check
 </tr>
 <tr>
 <td><a href="../src/app/api/quick-services/"><code>/api/quick-services</code></a></td>
-<td style="text-align:right">3</td>
+<td style="text-align:right">4</td>
 <td>应用目录、实例动作与端口检查</td>
 </tr>
 <tr>
@@ -4910,12 +4924,12 @@ npm run docs:check
 </tr>
 <tr>
 <td><a href="../src/app/api/servers/"><code>/api/servers</code></a></td>
-<td style="text-align:right">20</td>
+<td style="text-align:right">28</td>
 <td>采样、操作目标查询、SFTP、OS 探测、重载、RDP、网关、VPS 备份及客户间转移</td>
 </tr>
 <tr>
 <td><a href="../src/app/api/settings/"><code>/api/settings</code></a></td>
-<td style="text-align:right">5</td>
+<td style="text-align:right">6</td>
 <td>平台设置、通知渠道测试与分层审批策略覆盖</td>
 </tr>
 <tr>
@@ -4945,7 +4959,7 @@ npm run docs:check
 </tr>
 <tr>
 <td><a href="../src/app/api/storage/"><code>/api/storage</code></a></td>
-<td style="text-align:right">12</td>
+<td style="text-align:right">15</td>
 <td>节点、后端传输、直连、归档、索引和上传</td>
 </tr>
 <tr>
@@ -4990,7 +5004,7 @@ npm run docs:check
 </tr>
 <tr>
 <td><strong>合计</strong></td>
-<td style="text-align:right"><strong>229</strong></td>
+<td style="text-align:right"><strong>233</strong></td>
 <td><strong>所有 API 路由文件</strong></td>
 </tr>
 </tbody>
@@ -5099,7 +5113,7 @@ npm run docs:check
 <tr>
 <td>后台注册</td>
 <td><a href="../src/lib/composition/worker-registry.ts">src/lib/composition/worker-registry.ts</a></td>
-<td>25 类 Worker</td>
+<td>全部后台 Worker</td>
 </tr>
 <tr>
 <td>健康与容量</td>
@@ -5159,8 +5173,8 @@ npm run docs:check
 </tbody>
 </table></div>
 <h3 id="section-24-5">24.5 文档维护约定</h3>
-<p>新增或修改页面、API、Server Action、设置项、个人偏好、权限、Worker、数据模型、AI 工具或应用模板时，除更新代码及专项说明，也应更新对应功能目标、用户操作章节和本章清单，并同步离线 HTML 阅读版。明确区分已实现、需配置、后端限制与尚未提供的能力；部署采用的提交和日期另记在发布记录中。Markdown 是正文唯一来源；修改后运行 <code>npm run guide:build</code> 生成 HTML，<code>npm run docs:check</code> 检查统计、页面／API／模型清单、链接、HTML 锚点和生成物一致性。离线架构图及阅读布局由 <code>scripts/project-guide/</code> 管理，图源变化时需同步更新相应 SVG。功能名称与行为冲突时，先核对实际界面及 API／业务实现，再修订用户说明。</p>
-<p>需求变化使用固定功能编号及<a href="feature-change-template.zh-CN.md">功能变更模板</a>记录；需求状态、当前实现状态和实际部署状态分别注明。具体流程见<a href="#feature-upgrades">第 24.9 节</a>。</p>
+<p>新增或修改页面、API、设置项、个人偏好、权限、Worker、数据模型、AI 工具或应用模板时，除更新代码及专项说明，也应更新对应功能目标、用户操作章节和本章清单，并同步离线 HTML 阅读版。明确区分已实现、需配置、后端限制与尚未提供的能力；部署采用的提交和日期另记在发布记录中。Markdown 是正文唯一来源；修改后运行 <code>npm run guide:build</code> 生成 HTML，<code>npm run docs:check</code> 检查统计（页面、API 路由和数据模型的个数由 <code>guide:build</code> 按代码改写）、页面／API／模型清单、链接、HTML 锚点和生成物一致性。离线架构图及阅读布局由 <code>scripts/project-guide/</code> 管理，图源变化时需同步更新相应 SVG。功能名称与行为冲突时，先核对实际界面及 API／业务实现，再修订用户说明。</p>
+<p>需求变化使用固定功能编号及<a href="feature-change-template.zh-CN.md">功能变更模板</a>记录；需求状态、当前实现状态和实际部署状态分别注明。具体流程见<a href="#feature-upgrades">第 24.8 节</a>。</p>
 <!-- GENERATED_REFERENCE_END -->
 <!-- FUNCTION_COVERAGE_START -->
 <p><a id="coverage-review"></a></p>
@@ -5170,66 +5184,51 @@ npm run docs:check
 <thead>
 <tr>
 <th>实现对象</th>
-<th style="text-align:right">数量</th>
 <th>文档位置</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td>页面文件</td>
-<td style="text-align:right">59</td>
 <td>第 24.1 节及对应功能章节</td>
 </tr>
 <tr>
 <td>API 路由文件</td>
-<td style="text-align:right">229</td>
 <td>第 24.3 节分组及第 24.7 节逐项索引</td>
 </tr>
 <tr>
-<td>原 Server Action 迁移状态</td>
-<td style="text-align:right">全部迁至 Route Handler（0 个 <code>'use server'</code> 模块）</td>
-<td>见第 24.7 节与第 24.8 节对照表</td>
-</tr>
-<tr>
 <td>系统设置表单字段</td>
-<td style="text-align:right">77</td>
 <td>第 18.5 节</td>
 </tr>
 <tr>
 <td>持久化个人偏好字段</td>
-<td style="text-align:right">9</td>
 <td>第 3.3 节</td>
 </tr>
 <tr>
-<td>内置身份模板／业务权限</td>
-<td style="text-align:right">4／54</td>
+<td>内置身份模板和业务权限</td>
 <td>第 17 章及第 24.2 节</td>
 </tr>
 <tr>
 <td>本地快捷服务模板</td>
-<td style="text-align:right">42</td>
 <td>第 10.4 节</td>
 </tr>
 <tr>
 <td>AI 托管工具</td>
-<td style="text-align:right">21</td>
 <td>第 14.4 节</td>
 </tr>
 <tr>
-<td>Worker 类型</td>
-<td style="text-align:right">24</td>
+<td>后台 Worker</td>
 <td>第 20.4 节</td>
 </tr>
 <tr>
 <td>Prisma 数据模型</td>
-<td style="text-align:right">87</td>
 <td>第 20.1 节</td>
 </tr>
 </tbody>
 </table></div>
 <p>通知 <code>/ws</code>、SSH <code>/ssh</code>、RDP <code>/rdp</code>、自定义 WebDAV 方法、Agent 轮询、系统恢复归档及部署入口，分别在实时链路、文件接入、服务器管理、备份和运行维护章节说明。</p>
-<p>查阅某个功能时，先确认业务页面，再沿接口或 Server Action 定位服务实现；涉及耗时操作时继续查看 Worker 与任务模型。这里的入口数量不是业务成功率或第三方兼容性承诺，具体驱动和操作系统的能力对照见第 23 章。</p>
-<h3 id="section-24-7">24.7 全部 229 个 API 路由的功能索引</h3>
+<p>查阅某个功能时，先确认业务页面，再沿接口定位服务实现；涉及耗时操作时继续查看 Worker 与任务模型。入口清单不是业务成功率或第三方兼容性承诺，具体驱动和操作系统的能力对照见第 23 章。</p>
+<h3 id="section-24-7">24.7 全部 API 路由的功能索引</h3>
 <p>HTTP 方法列来自实际源码导出，包括转导出的下载及 OpenAPI 路由。方法声明用于定位接口；具体操作仍由输入、权限和处理器决定。WebDAV 的 PROPFIND、MKCOL、COPY、MOVE 等扩展方法经自定义 Web 入口派发，见第 7 章。</p>
 <div class="table-scroll" tabindex="0"><table>
 <thead>
@@ -5761,6 +5760,12 @@ npm run docs:check
 <td><a href="../src/app/api/files/compress/route.ts"><code>/api/files/compress</code></a></td>
 <td>POST</td>
 <td>将本地选中条目打包为 tar.gz</td>
+<td><a href="#files">存储节点与文件管理</a></td>
+</tr>
+<tr>
+<td><a href="../src/app/api/files/destinations/route.ts"><code>/api/files/destinations</code></a></td>
+<td>GET</td>
+<td>复制、移动时可选的存储节点及各自的剩余空间</td>
 <td><a href="#files">存储节点与文件管理</a></td>
 </tr>
 <tr>
@@ -6635,67 +6640,9 @@ npm run docs:check
 </tr>
 </tbody>
 </table></div>
-<h3 id="section-24-8">24.8 原 Server Action 入口迁移对照（已全部收敛为 Route Handler）</h3>
-<p>所有历史 <code>'use server'</code> 模块已统一迁移至第 24.7 节的 REST Route Handler，使用一致的 <code>withApiRoute</code> 权限、CSRF、速率限制与审计守卫。</p>
-<div class="table-scroll" tabindex="0"><table>
-<thead>
-<tr>
-<th>原操作／客户端辅助</th>
-<th>现接口入口／源码</th>
-<th>对应章节</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>修改本人密码</td>
-<td><a href="../src/app/api/account/password/route.ts"><code>POST /api/account/password</code></a></td>
-<td><a href="#permissions">账号、客户与资源授权</a></td>
-</tr>
-<tr>
-<td>提交平台备份</td>
-<td><a href="../src/app/api/backups/route.ts"><code>POST /api/backups</code></a></td>
-<td><a href="#backup">平台备份、VPS 备份、恢复与迁移</a></td>
-</tr>
-<tr>
-<td>目录创建、重命名、移动、删除与回收站操作</td>
-<td><a href="../src/app/api/files/folders/route.ts"><code>/api/files/folders</code></a>、<a href="../src/app/api/files/%5Bid%5D/route.ts"><code>/api/files/[id]</code></a>、<a href="../src/app/api/files/recycle-bin/route.ts"><code>/api/files/recycle-bin</code></a>、<a href="../src/app/api/files/recycle-bin/%5Bid%5D/route.ts"><code>/api/files/recycle-bin/[id]</code></a></td>
-<td><a href="#files">存储节点与文件管理</a></td>
-</tr>
-<tr>
-<td>目录递归重建索引</td>
-<td><a href="../src/app/api/files/reindex/route.ts"><code>POST /api/files/reindex</code></a></td>
-<td><a href="#files">存储节点与文件管理</a></td>
-</tr>
-<tr>
-<td>快捷服务作业状态查询</td>
-<td><a href="../src/app/api/quick-services/job-states/route.ts"><code>POST /api/quick-services/job-states</code></a></td>
-<td><a href="#quick-services">快捷服务与应用源</a></td>
-</tr>
-<tr>
-<td>单条／批量命令审批</td>
-<td><a href="../src/app/api/commands/review/route.ts"><code>POST /api/commands/review</code></a></td>
-<td><a href="#automation">审批、定时任务、Playbook 与任务中心</a></td>
-</tr>
-<tr>
-<td>服务器与 SSH 密钥全生命周期操作</td>
-<td><a href="../src/app/api/servers/route.ts"><code>/api/servers</code></a>、<a href="../src/app/api/servers/%5Bid%5D/route.ts"><code>/api/servers/[id]</code></a>、<a href="../src/app/api/servers/ssh-keys/route.ts"><code>/api/servers/ssh-keys</code></a>、<a href="../src/app/api/servers/%5Bid%5D/toggle/route.ts"><code>/api/servers/[id]/toggle</code></a>、<a href="../src/app/api/servers/%5Bid%5D/host-key/route.ts"><code>/api/servers/[id]/host-key</code></a>、<a href="../src/app/api/servers/%5Bid%5D/direct-gateway/route.ts"><code>/api/servers/[id]/direct-gateway</code></a>、<a href="../src/app/api/servers/batch-disable/route.ts"><code>/api/servers/batch-disable</code></a>、<a href="../src/app/api/servers/%5Bid%5D/agent/route.ts"><code>/api/servers/[id]/agent</code></a></td>
-<td><a href="#servers">服务器纳管与节点管理</a></td>
-</tr>
-<tr>
-<td>加载批量操作目标（客户端辅助）</td>
-<td><a href="../src/app/servers/inventory-actions.ts"><code>loadServerOperationTargets</code></a></td>
-<td><a href="#servers">服务器纳管与节点管理</a></td>
-</tr>
-<tr>
-<td>存储节点创建、编辑、健康检查、配对与删除</td>
-<td><a href="../src/app/api/storage/nodes/route.ts"><code>/api/storage/nodes</code></a>、<a href="../src/app/api/storage/nodes/%5Bid%5D/route.ts"><code>/api/storage/nodes/[id]</code></a>、<a href="../src/app/api/storage/nodes/%5Bid%5D/health/route.ts"><code>/api/storage/nodes/[id]/health</code></a>、<a href="../src/app/api/storage/nodes/%5Bid%5D/pair/route.ts"><code>/api/storage/nodes/[id]/pair</code></a></td>
-<td><a href="#files">存储节点与文件管理</a></td>
-</tr>
-</tbody>
-</table></div>
 <!-- FUNCTION_COVERAGE_END -->
 <p><a id="feature-upgrades"></a></p>
-<h3 id="section-24-9">24.9 指南使用方式</h3>
+<h3 id="section-24-8">24.8 指南使用方式</h3>
 <p>本指南描述项目实际提供的功能。第 1 章的 <code>F-01</code> 至 <code>F-47</code> 是稳定功能编号，用于在产品目标、使用章节和源码之间建立联系；第 24 章提供页面、接口、权限和后台处理入口。</p>
 <div class="table-scroll" tabindex="0"><table>
 <thead>

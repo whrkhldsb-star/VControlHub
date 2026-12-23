@@ -7,7 +7,44 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const source = resolve(root, "docs/project-overview-and-user-guide.zh-CN.md");
 const output = source.replace(/\.md$/, ".html");
 const markdown = readFileSync(source, "utf8");
-const text = markdown.replaceAll("\r\n", "\n");
+let text = markdown.replaceAll("\r\n", "\n");
+const writing = process.argv.includes("--write");
+function walk(dir) {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = resolve(dir, entry.name);
+    return entry.isDirectory() ? walk(path) : [path];
+  });
+}
+const files = walk(resolve(root, "src/app")).map((path) => relative(root, path).replaceAll("\\", "/"));
+const pages = files.filter((path) => path.endsWith("/page.tsx")).length;
+const routeFiles = files.filter((path) => /^src\/app\/api\/.*\/route\.ts$/.test(path));
+const schema = readFileSync(resolve(root, "prisma/schema.prisma"), "utf8");
+const models = [...schema.matchAll(/^model\s+(\w+)\s*\{/gm)].map((m) => m[1]);
+const routeGroups = new Set(routeFiles.map((path) => path.split("/")[3]));
+const inGroup = (group) => routeFiles.filter((path) => path.startsWith(`src/app/api/${group}/`)).length;
+/** The numbers the guide states about the code: a build corrects them, the check refuses a stale one. */
+const counted = [
+  [/\d+(?= 个 `page\.tsx`)/g, () => pages],
+  [/\d+(?= 个 API 路由文件)/g, () => routeFiles.length],
+  [/\d+(?= 个 Prisma 数据模型)/g, () => models.length],
+  [/(?<=第一层路径分为 )\d+(?= 组)/g, () => routeGroups.size],
+  [/\d+(?= 个 `route\.ts` 文件)/g, () => routeFiles.length],
+  [/(?<=^\| \[`\/api\/[^`]+`\]\(\.\.\/src\/app\/api\/([^)/]+)\/\) \| )\d+(?= \|)/gm, (group) => inGroup(group)],
+  [/(?<=^\| \*\*合计\*\* \| \*\*)\d+/gm, () => routeFiles.length],
+];
+for (const [place, count] of counted) {
+  let places = 0;
+  text = text.replace(place, (stated, group) => {
+    places += 1;
+    const actual = String(count(group));
+    if (stated !== actual && !writing) throw new Error(`Guide counts stale: ${stated} where the code has ${actual}. Run npm run guide:build`);
+    return actual;
+  });
+  if (!places) throw new Error(`Guide count not found: ${place}`);
+}
+for (const group of routeGroups) {
+  if (!text.includes(`](../src/app/api/${group}/) | `)) throw new Error(`Guide route group missing: /api/${group}`);
+}
 const md = new MarkdownIt({ html: true }); // trusted repository document only
 const assets = JSON.parse(readFileSync(resolve(root, "scripts/project-guide/diagrams.json"), "utf8"));
 const defaultFence = md.renderer.rules.fence;
@@ -40,25 +77,10 @@ for (const link of links) {
   const pathname = decodeURIComponent(link.split("#")[0]);
   if (!existsSync(resolve(dirname(source), pathname))) throw new Error(`Broken guide link: ${link}`);
 }
-function walk(dir) {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    const path = resolve(dir, entry.name);
-    return entry.isDirectory() ? walk(path) : [path];
-  });
+for (const path of files.filter((path) => /\/(page\.tsx|route\.ts)$/.test(path))) {
+  if (!links.includes(`../${path}`)) throw new Error(`Guide entry missing: ../${path}`);
 }
-const files = walk(resolve(root, "src/app"));
-for (const path of files.filter((p) => /[/\\](page\.tsx|route\.ts)$/.test(p))) {
-  const link = "../" + relative(root, path).replaceAll("\\", "/");
-  if (!links.includes(link)) throw new Error(`Guide entry missing: ${link}`);
-}
-const schema = readFileSync(resolve(root, "prisma/schema.prisma"), "utf8");
-const models = [...schema.matchAll(/^model\s+(\w+)\s*\{/gm)].map((m) => m[1]);
 for (const name of models) if (!text.includes(`\`${name}\``)) throw new Error(`Guide model missing: ${name}`);
-const pages = files.filter((p) => /[/\\]page\.tsx$/.test(p)).length;
-const routes = files.filter((p) => /[/\\]api[/\\].*[/\\]route\.ts$/.test(p)).length;
-for (const phrase of [`${pages} 个 \`page.tsx\``, `${routes} 个 API 路由文件`, `${models.length} 个 Prisma 数据模型`]) {
-  if (!text.includes(phrase)) throw new Error(`Guide counts stale: expected ${phrase}`);
-}
 // The reader already has a mobile and desktop TOC.
 const body = text.replace(/## 目录\n[\s\S]*?(?=<a id="project")/, "");
 const rendered = md.render(body).replace(/(?:<p>)?<a id="([^"]+)"><\/a>(?:<\/p>)?\s*<h2>/g, '<h2 id="$1">');
@@ -74,12 +96,12 @@ if (ids.length !== new Set(ids).size) throw new Error("Duplicate guide HTML anch
 for (const [, anchor] of markup.matchAll(/href="#([^"]+)"/g)) {
   if (!ids.includes(anchor)) throw new Error(`Missing guide anchor: ${anchor}`);
 }
-if (process.argv.includes("--write")) {
+if (writing) {
   if (markdown !== text) writeFileSync(source, text);
   writeFileSync(output, html);
   console.log("Project guide HTML generated");
 } else if (readFileSync(output, "utf8") !== html) {
   throw new Error("Project guide HTML is stale. Run npm run guide:build");
 } else {
-  console.log(`Project guide verified: ${pages} pages, ${routes} routes, ${models.length} models; links, anchors and HTML match`);
+  console.log(`Project guide verified: ${pages} pages, ${routeFiles.length} routes, ${models.length} models; links, anchors and HTML match`);
 }
