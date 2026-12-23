@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ActionButton } from "@/components/action-button";
+import { AlertChannelUse } from "@/components/alert-channel-use";
 import { Notice } from "@/components/ui-primitives";
 import { Card, CountBadge, EmptyState, PageHeader, Section } from "@/components/page-shell";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -143,6 +144,8 @@ export function AlertRuleListClient({
 			) : (
 				<AlertRulesGuide canManageSettings={canManageSettings} canReadPlaybooks={canReadPlaybooks} canReadHealth={canReadHealth} />
 			)}
+
+			{canManage && canUsePlatformChannels ? <AlertChannelUse onlyUnused onChanged={() => void refresh()} /> : null}
 
 			{/* While the delete question is open its failure is shown there, not behind it. */}
 			{actionError && !rulePendingDelete && <Notice tone="danger">{actionError}</Notice>}

@@ -14,8 +14,9 @@ describe("buildSetupChecklist", () => {
 		expect(countPendingSetupItems(items)).toBe(5);
 		expect(items.map((i) => i.href)).toEqual([
 			"/servers",
-			"/alert-rules",
+			// The channels before the rules, which take the channels that are set up when they are written.
 			"/settings#notifications",
+			"/alert-rules",
 			"/backups",
 			"/servers",
 		]);

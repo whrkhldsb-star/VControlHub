@@ -11,6 +11,7 @@ import {
   latestSectionMetadata,
 } from "./settings-section";
 import { ButtonLink } from "@/components/action-button";
+import { AlertChannelUse } from "@/components/alert-channel-use";
 import { IconShield } from "@/components/nav-icons";
 import { QqBindingPanel } from "./qq-binding-panel";
 import { ChannelTestPanel, TurnstileProbe } from "./settings-section-extras";
@@ -113,6 +114,8 @@ export function SettingsClient({
             ? <>
               {section.id === "qq" ? <QqBindingPanel settings={settings} onFound={(openId) => updateField("qq.openId", [...new Set([...(settings["qq.openId"] ?? "").split(/[\n,;，；]+/).map((id) => id.trim()).filter(Boolean), openId])].join("\n"))} /> : null}
               <ChannelTestPanel channel={section.testChannel} settings={settings} />
+              <AlertChannelUse channel={section.testChannel === "smtp" ? "email" : section.testChannel}
+                refreshKey={getSectionSaveKeys(section).map((key) => baselineSettings[key] ?? "").join("\n")} />
             </>
             : needsTurnstileProbe && section.fields.some((field) => TURNSTILE_KEYS.has(field.key))
               ? <TurnstileProbe key={turnstileProbeRound} siteKey={(settings["security.turnstileSiteKey"] ?? "").trim()} token={turnstileToken} onToken={setTurnstileToken} />

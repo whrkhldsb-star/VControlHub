@@ -1,11 +1,11 @@
 {
-  "generatedAt": "2026-12-23T08:49:52.935Z",
+  "generatedAt": "2026-12-23T13:28:52.991Z",
   "summary": {
     "sidebarMain": 28,
     "sidebarSystem": 11,
     "sidebarMobile": 4,
     "pages": 60,
-    "apiRoutes": 239,
+    "apiRoutes": 240,
     "permissionsDefined": 54
   },
   "sidebar": {
@@ -1721,6 +1721,38 @@
       "methodPermissionGroups": {
         "GET": [],
         "POST": []
+      }
+    },
+    {
+      "path": "/api/alert-rules/channels",
+      "file": "src/app/api/alert-rules/channels/route.ts",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "guardMode": "withApiRoute",
+      "declaredPermissions": [
+        "notification:manage"
+      ],
+      "methodPermissions": {
+        "GET": [
+          "notification:manage"
+        ],
+        "POST": [
+          "notification:manage"
+        ]
+      },
+      "methodPermissionGroups": {
+        "GET": [
+          [
+            "notification:manage"
+          ]
+        ],
+        "POST": [
+          [
+            "notification:manage"
+          ]
+        ]
       }
     },
     {

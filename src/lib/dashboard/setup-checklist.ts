@@ -57,17 +57,18 @@ export function buildSetupChecklist(input: SetupChecklistInput): SetupChecklistI
 			href: draft ? `/servers?serverId=${encodeURIComponent(draft)}` : "/servers",
 			permission: "server:write",
 		},
-		{
-			id: "alertRules",
-			done: input.enabledAlertRuleCount > 0,
-			href: "/alert-rules",
-			permission: "notification:manage",
-		},
+		// Before the rules: they take the channels that are set up when they are written.
 		{
 			id: "notificationOutbound",
 			done: input.outboundConfigured,
 			href: "/settings#notifications",
 			permission: "user:manage",
+		},
+		{
+			id: "alertRules",
+			done: input.enabledAlertRuleCount > 0,
+			href: "/alert-rules",
+			permission: "notification:manage",
 		},
 		{
 			id: "backupSchedule",
