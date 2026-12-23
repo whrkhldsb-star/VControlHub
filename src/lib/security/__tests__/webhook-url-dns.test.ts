@@ -70,6 +70,31 @@ describe("a webhook host that resolves where it must not", () => {
 		expect(lookupMock).toHaveBeenCalledOnce();
 	});
 
+	it.each([
+		[{ code: "ECONNREFUSED", syscall: "connect" }, "ECONNREFUSED"],
+		[{ code: "ETIMEDOUT", syscall: "connect" }, "ETIMEDOUT"],
+		[{ code: "UND_ERR_CONNECT_TIMEOUT" }, "UND_ERR_CONNECT_TIMEOUT"],
+		[{ code: "DEPTH_ZERO_SELF_SIGNED_CERT" }, "DEPTH_ZERO_SELF_SIGNED_CERT"],
+	])("knows that nothing was sent when no connection came about: %j", async (cause, code) => {
+		lookupMock.mockResolvedValue([{ address: "203.0.113.30", family: 4 }]);
+		fetchMock.mockRejectedValue(new TypeError("fetch failed", { cause: Object.assign(new Error("transport"), cause) }));
+		await expect(fetchWebhookSafely("https://hooks.example.com/x", { method: "POST" }))
+			.resolves.toEqual({ ok: false, dispatched: false, error: `Webhook could not be reached: ${code}` });
+	});
+
+	it.each(["ECONNRESET", "ETIMEDOUT", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_SOCKET"])("does not know it when the connection breaks later: %s", async (code) => {
+		lookupMock.mockResolvedValue([{ address: "203.0.113.30", family: 4 }]);
+		fetchMock.mockRejectedValue(new TypeError("fetch failed", { cause: Object.assign(new Error("transport"), { code, syscall: "read" }) }));
+		await expect(fetchWebhookSafely("https://hooks.example.com/x", { method: "POST" })).resolves.toMatchObject({ ok: false, dispatched: true });
+	});
+
+	it("asks once more right before sending, and sends nothing when that is refused", async () => {
+		lookupMock.mockResolvedValue([{ address: "203.0.113.30", family: 4 }]);
+		const refused = new Error("the run was cancelled");
+		await expect(fetchWebhookSafely("https://hooks.example.com/x", { method: "POST", beforeSend: () => Promise.reject(refused) })).rejects.toBe(refused);
+		expect(fetchMock).not.toHaveBeenCalled();
+	});
+
 	it("says so when the host does not resolve at all", async () => {
 		lookupMock.mockRejectedValue(Object.assign(new Error("getaddrinfo ENOTFOUND"), { code: "ENOTFOUND" }));
 		await expect(assertWebhookUrlSafeForServerFetch("https://hooks.example.com/x")).resolves.toEqual({ ok: false, error: "Webhook URL 的域名解析失败" });

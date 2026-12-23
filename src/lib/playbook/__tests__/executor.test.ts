@@ -25,7 +25,6 @@ vi.mock("@/lib/db", () => ({
 		teamMember: { findUnique: mocks.teamMemberFindUnique },
 	},
 }));
-vi.mock("../webhook-dispatch", () => ({ fetchPlaybookWebhook: mocks.fetchWebhookSafely }));
 vi.mock("@/lib/security/webhook-url", () => ({
 	fetchWebhookSafely: mocks.fetchWebhookSafely,
 	validateWebhookUrlSyntax: (url: string) => ({ ok: true as const, url }),
@@ -318,7 +317,7 @@ describe("executePlaybookChain", () => {
 		expect(JSON.stringify([results, onProgress.mock.calls, mocks.playbookRunUpdateMany.mock.calls])).not.toMatch(/private-hook|token=/);
 		expect(mocks.fetchWebhookSafely).toHaveBeenCalledWith(
 			url,
-			expect.objectContaining({ method: "POST", headers: { "Content-Type": "application/json" }, signal: expect.any(AbortSignal) }), undefined,
+			expect.objectContaining({ method: "POST", headers: { "Content-Type": "application/json" }, signal: expect.any(AbortSignal) }),
 		);
 	});
 

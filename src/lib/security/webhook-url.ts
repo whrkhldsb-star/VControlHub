@@ -119,9 +119,27 @@ export async function detachWebhookResponse(response: Response, failOnBodyReadEr
 	});
 }
 
+const FAILED_BEFORE_SENDING = /^(?:ECONNREFUSED|EHOSTUNREACH|ENETUNREACH|ENETDOWN|ENOTFOUND|EAI_AGAIN|UND_ERR_CONNECT_TIMEOUT|CERT_\w+|ERR_TLS_\w+|ERR_SSL_\w+|\w*SELF_SIGNED_CERT\w*|UNABLE_TO_\w+)$/;
+
+/**
+ * The code of a failure that came before anything was sent: no address, no connection, no certificate to trust. Null for
+ * any other: the receiver may have acted on the request, and only its missing answer is known.
+ */
+export function failedBeforeSending(error: unknown): string | null {
+	for (let cause = error; cause instanceof Error; cause = cause.cause) {
+		const { code, syscall } = cause as NodeJS.ErrnoException;
+		if (code && (syscall === "connect" || FAILED_BEFORE_SENDING.test(code))) return code;
+	}
+	return null;
+}
+
+/**
+ * Sends to the checked address only. `dispatched` says of a failure whether the receiver may have had the request.
+ * `beforeSend` is the last word before it leaves; what it throws goes to the caller, and nothing was sent.
+ */
 export async function fetchWebhookSafely(
 	url: string,
-	{ failOnBodyReadError, ...init }: Omit<Dispatcher.RequestOptions, "origin" | "path"> & { failOnBodyReadError?: boolean },
+	{ failOnBodyReadError, beforeSend, ...init }: Omit<Dispatcher.RequestOptions, "origin" | "path"> & { failOnBodyReadError?: boolean; beforeSend?: () => Promise<void> },
 ) {
 	const started = performance.now();
 	const finish = (ok: boolean) => {
@@ -134,11 +152,16 @@ export async function fetchWebhookSafely(
 	const safe = await resolveWebhookTarget(url, signal);
 	if (signal.aborted) {
 		finish(false);
-		return { ok: false as const, error: "Webhook request aborted before dispatch", dispatched: false as const };
+		return { ok: false as const, error: "Webhook request aborted before dispatch", dispatched: false };
 	}
 	if (!safe.ok) {
 		finish(false);
-		return { ...safe, dispatched: false as const };
+		return { ...safe, dispatched: false };
+	}
+	await beforeSend?.();
+	if (signal.aborted) {
+		finish(false);
+		return { ok: false as const, error: "Webhook request aborted before dispatch", dispatched: false };
 	}
 	const { addresses } = safe;
 	const dispatcher = new Agent({
@@ -173,9 +196,10 @@ export async function fetchWebhookSafely(
 		const detached = await detachWebhookResponse(response as unknown as Response, failOnBodyReadError);
 		finish(detached.ok);
 		return { ok: true as const, response: detached };
-	} catch {
+	} catch (error) {
 		finish(false);
-		return { ok: false as const, error: "Webhook request failed", dispatched: true as const };
+		const code = failedBeforeSending(error);
+		return { ok: false as const, error: code ? `Webhook could not be reached: ${code}` : "Webhook request failed", dispatched: !code };
 	} finally {
 		await dispatcher.destroy().catch(() => undefined);
 	}

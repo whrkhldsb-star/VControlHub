@@ -16,7 +16,7 @@ import { commandRequestTitle } from "@/lib/command/schema";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { recordJobEvent } from "@/lib/job/events";
 import { createNotification } from "@/lib/notification/service";
-import { fetchPlaybookWebhook } from "./webhook-dispatch";
+import { fetchWebhookSafely } from "@/lib/security/webhook-url";
 import { renderPlaybookCommand } from "./execution-definition";
 
 import type { PlaybookRecord, PlaybookStep, PlaybookStepResult } from "./types";
@@ -242,20 +242,21 @@ async function dispatchStep(input: {
       const timer = setTimeout(() => controller.abort(), Math.max(1, step.timeoutSec) * 1_000);
       try {
         const marker = await markSideEffectDispatched(input, step.id);
-        const result = await fetchPlaybookWebhook(step.config.url, {
+        const result = await fetchWebhookSafely(step.config.url, {
           method: step.config.method,
           headers: step.config.headers && Object.keys(step.config.headers).length ? step.config.headers : { "Content-Type": "application/json" },
           body: step.config.method === "GET" ? undefined : step.config.body,
           signal: input.signal ? AbortSignal.any([input.signal, controller.signal]) : controller.signal,
-        }, input.beforeDispatch).catch((error) => {
+          failOnBodyReadError: true, beforeSend: input.beforeDispatch,
+        }).catch((error: unknown) => {
           if (error instanceof ForbiddenError || error instanceof LeaseLostError) throw error;
-          // An unexpected transport exception cannot prove that nothing was sent.
-          throw new WebhookOutcomeUnknownError(`${label}: delivery outcome unknown`);
+          // Only the check before sending throws.
+          return { ok: false as const, dispatched: false, error: "blocked before dispatch" };
         });
         if (!result.ok) {
-          if (result.dispatched !== false) throw new WebhookOutcomeUnknownError(`${label}: delivery outcome unknown`);
+          if (result.dispatched) throw new WebhookOutcomeUnknownError(`${label}: delivery outcome unknown`);
           delete marker.sideEffectDispatched;
-          throw new Error(`${label}: blocked before dispatch`);
+          throw new Error(`${label}: ${result.error}`);
         }
         marker.httpStatus = result.response.status;
         const receipt = describeWebhookStep(step, marker);
