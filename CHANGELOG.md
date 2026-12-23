@@ -4,6 +4,8 @@ All notable changes to VControlHub are documented here. Versions follow Semantic
 
 ## [Unreleased]
 
+## [0.2.9] - 2026-12-23
+
 - **Every version on `main` has passed all of its checks.** A change is checked on a branch of its own first, in about ten minutes instead of thirty, and GitHub refuses it on `main` until then. For contributors: `npm run ship`.
 - **A PowerShell script that uses the members of its values no longer waits for a person as if it read a key.** In the program of `powershell -Command "…"`, and in a line the platform encodes, `$_.Key`, `$cert.Pem` or `(Get-Item x).Key` were taken for files named `*.key` or `*.pem`: an agent's script that printed the keys of a table was held for approval. A file name still counts wherever PowerShell reads one: in a string (`"$name.key"`), in a word that goes on after the variable (`$dir\server.key`), and in any command outside PowerShell's quotes. A key file named just before a member, as in `Get-Content (Get-Item C:\certs\server.key).FullName`, now asks first; it was missed.
 - **`-Encoding UTF8` is no longer taken for `-EncodedCommand`.** A PowerShell script that read a file with an encoding given waited for a person as one nobody can read. Two ways of reading a key that went unnoticed ask now: `(Get-Content C:\certs\server.key)[0]` and `${C:\certs\server.key}`.
