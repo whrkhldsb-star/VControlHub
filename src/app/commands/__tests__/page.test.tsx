@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 import { t } from "@/lib/i18n/translations";
@@ -46,6 +46,8 @@ it("links an unavailable command target to its inventory row outside the selecti
 		{ ...server, id: "quiet", name: "Quiet agent server", managementMode: "AGENT", hostKeySha256: null, agentLastSeenAt: new Date(Date.now() - 60 * 60_000) },
 	]);
 	renderWithI18n(await CommandsPage({}), { locale: "en" });
+	// The ones it cannot reach wait in one row, opened here to read their reasons.
+	fireEvent.click(screen.getByText("4 servers unavailable for now"));
 	expect(screen.getByRole("checkbox", { name: /Available server/ })).toBeEnabled();
 	expect(screen.getByRole("checkbox", { name: /Fallback server/ })).toBeEnabled();
 	expect(screen.getByText(t("serversPage.command.sshFallback", "en"))).toBeVisible();

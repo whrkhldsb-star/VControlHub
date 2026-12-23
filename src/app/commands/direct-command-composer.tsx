@@ -21,6 +21,7 @@ import { StatusBadge } from "@/components/status-badge";
 import { randomId } from "@/lib/ui/random-id";
 import { ServerTargetPicker, type ServerTarget } from "@/app/servers/server-target-picker";
 import { ServerTargetStatus, type ServerTargetReason } from "@/app/servers/server-target-status";
+import { ReachableFirst } from "./reachable-first";
 
 export type CommandTargetOption = {
 	id: string;
@@ -58,9 +59,11 @@ type Receipt = { id: string; status: string; riskLevel: string; targets: unknown
 	results?: CommandTargetDetail[] };
 type Template = { name: string; description?: string; command: string };
 
-function LocalCommandTargets({ servers, selected, setSelected, canAddServers }: {
+function LocalCommandTargets({ servers, selected, preselected = [], setSelected, canAddServers }: {
 	servers: CommandTargetOption[];
 	selected: string[];
+	/** Named in the address (`?serverId=`): one that cannot be reached is left unchecked, with its reason in sight. */
+	preselected?: readonly string[];
 	setSelected: Dispatch<SetStateAction<string[]>>;
 	canAddServers?: boolean;
 }) {
@@ -89,7 +92,7 @@ function LocalCommandTargets({ servers, selected, setSelected, canAddServers }: 
 			</ActionButton>
 		</div>
 		<div className="grid max-h-72 gap-2 overflow-auto sm:grid-cols-2">
-			{visible.map(s => (
+			<ReachableFirst rows={visible} chosen={id => selected.includes(id) || preselected.includes(id)} gridClassName="grid gap-2 sm:grid-cols-2">{s => (
 				<div key={s.id} data-tile className="min-w-0 break-words p-2 text-sm">
 					<label className="flex items-start gap-3">
 						<input type="checkbox" disabled={s.available === false} checked={selected.includes(s.id)}
@@ -102,7 +105,7 @@ function LocalCommandTargets({ servers, selected, setSelected, canAddServers }: 
 					</label>
 					{s.reason && <div className="pl-6"><ServerTargetStatus serverId={s.id} reason={s.reason} /></div>}
 				</div>
-			))}
+			)}</ReachableFirst>
 		</div>
 		{!visible.length && <p>{t("serversPage.inventory.noResults")}</p>}
 	</>;
@@ -256,7 +259,7 @@ export function DirectCommandComposer({ servers, allowDirectExecution, remoteTar
 				setRemote(rows);
 				const ids = new Set(rows.map(s => s.id));
 				setSelected(prev => [...prev.filter(id => ids.delete(id)), ...ids]);
-			}} /> : <LocalCommandTargets servers={servers} selected={selected} setSelected={setSelected} canAddServers={canAddServers} />}
+			}} /> : <LocalCommandTargets servers={servers} selected={selected} preselected={initial?.serverIds} setSelected={setSelected} canAddServers={canAddServers} />}
 			{!emptyInventory && <p className="text-xs" role="status">{selected.length ? t("serversPage.command.selectedSummary", { count: selected.length, names: targets.map(s => s.name).join(t("common.listSeparator")) }) : t("serversPage.command.selectRequired")}</p>}
 			{!withinTargetLimit && <Notice tone="warning">{t("commandsPage.tooManyTargets")}</Notice>}
 		</section>
