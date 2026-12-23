@@ -11,6 +11,7 @@ vi.mock("../storage-node-manager",() => ({StorageNodeManager:mocks.manager}));
 vi.mock("../files-subpage-nav",() => ({FilesSubpageNav:() => null}));
 const probe = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/storage/health",() => ({scheduleStorageNodeHealthProbe:probe}));
+import { NotFoundError } from "@/lib/errors";
 import FilesPage from "../page";
 const session = {userId:"viewer",username:"viewer",roles:["viewer"]};
 const listing = {
@@ -39,6 +40,18 @@ describe("FilesPage",() => {
     expect(mocks.listing).toHaveBeenCalledWith(session,expect.objectContaining({nodeId:"one",page:1,pageSize:100,sort:"name",direction:"asc"}));
     expect(mocks.listing.mock.calls[0]![1].path).toBeUndefined();
     expect(mocks.browser).toHaveBeenCalled();
+  });
+  it("opens on what is still there for a link to a storage node or folder that is gone, and says so",async () => {
+    mocks.listing.mockRejectedValueOnce(new NotFoundError("no such node")).mockRejectedValueOnce(new NotFoundError("no such node"));
+    const view = render(await FilesPage({searchParams:Promise.resolve({nodeId:"deleted",path:"docs"})}));
+    expect(mocks.listing.mock.calls.map(([,query]) => [query.nodeId,query.path])).toEqual([["deleted","docs"],["deleted",undefined],[undefined,undefined]]);
+    expect(view.container).toHaveTextContent("filesPage.linkGone");
+    expect(mocks.browser).toHaveBeenCalled();
+    view.unmount();
+    render(await FilesPage({searchParams:Promise.resolve({nodeId:"one"})}));
+    expect(document.body).not.toHaveTextContent("filesPage.linkGone");
+    mocks.listing.mockRejectedValue(new Error("database down"));
+    await expect(FilesPage({searchParams:Promise.resolve({nodeId:"one"})})).rejects.toThrow("database down");
   });
   it("does not fetch privileged form options for a read-only viewer",async () => {
     await FilesPage({});expect(mocks.formOptions).not.toHaveBeenCalled();

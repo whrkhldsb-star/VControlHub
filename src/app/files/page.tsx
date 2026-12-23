@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { requirePagePermission } from "@/lib/auth/page-guard";
 import { sessionHasPermission } from "@/lib/auth/authorization";
+import { NotFoundError } from "@/lib/errors";
 import { getFilesListing } from "@/lib/files/listing-service";
 import { readListFilesAddress } from "@/lib/files/schema";
 import { getStorageFormOptions } from "@/app/storage/actions-form-options";
@@ -8,6 +9,7 @@ import { scheduleStorageNodeHealthProbe } from "@/lib/storage/health";
 import { getServerLocale, t } from "@/lib/i18n/translations";
 import { FilesBrowserSpa } from "./files-browser-spa";
 import { PageShell, PageHeader } from "@/components/page-shell";
+import { Notice } from "@/components/ui-primitives";
 import { StorageNodeManager } from "./storage-node-manager";
 import { FilesSubpageNav } from "./files-subpage-nav";
 
@@ -27,6 +29,22 @@ function withoutConnectionDetails(node: Awaited<ReturnType<typeof getFilesListin
   };
 }
 
+/**
+ * The listing an address asks for. A link kept from before its storage node or folder was deleted (with a server its
+ * own node goes as well) opens on what is still there instead of the error page: the node, or else all files.
+ */
+async function openListing(session: Parameters<typeof getFilesListing>[0], asked: ReturnType<typeof readListFilesAddress>) {
+  const attempts = [asked, ...(asked.nodeId && asked.path ? [readListFilesAddress({ nodeId: asked.nodeId })] : []), readListFilesAddress({})];
+  for (const [index, query] of attempts.entries()) {
+    try {
+      return { ...(await getFilesListing(session, query)), gone: index > 0 };
+    } catch (error) {
+      if (!(error instanceof NotFoundError) || index === attempts.length - 1) throw error;
+    }
+  }
+  throw new NotFoundError();
+}
+
 type FilesPageProps = {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
 };
@@ -43,8 +61,8 @@ export default async function FilesPage({ searchParams }: FilesPageProps) {
   // 10-04" weeks later, so a node that went down kept showing healthy.
   // Fire-and-forget; only nodes not checked in five minutes are probed.
   scheduleStorageNodeHealthProbe();
-  const [{ listing: initialData, nodes }, formOptions] = await Promise.all([
-    getFilesListing(session, query),
+  const [{ listing: initialData, nodes, gone }, formOptions] = await Promise.all([
+    openListing(session, query),
     canManageNodes
       ? getStorageFormOptions()
       : Promise.resolve({ servers: [], nodes: [] }),
@@ -81,6 +99,7 @@ export default async function FilesPage({ searchParams }: FilesPageProps) {
         {manageDrives}
       </PageHeader>
       <FilesSubpageNav recycleBinCount={initialData.stats.deletedEntries} />
+      {gone ? <Notice tone="warning" className="mb-4">{t("filesPage.linkGone", locale)}</Notice> : null}
       <FilesBrowserSpa key={browserSnapshotKey} initialData={initialData} manageDrives={manageDrives} />
     </PageShell>
   );
