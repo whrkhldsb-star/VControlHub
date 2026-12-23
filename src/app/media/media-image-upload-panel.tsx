@@ -197,7 +197,7 @@ export function MediaImageUploadPanel({ canWriteStorage = true, canScan = true }
 					success++;
 				} catch (uploadError) {
 					failure++;
-					const uploadMessage = getErrorMessage(uploadError, t("mediaUploadPanel.chunkedError"));
+					const uploadMessage = getErrorMessage(uploadError, t("common.requestFailed"));
 					const itemErrorMsg = t("mediaUploadPanel.itemError", { message: uploadMessage });
 					setProgress((prev) => prev ? {
 						...prev,

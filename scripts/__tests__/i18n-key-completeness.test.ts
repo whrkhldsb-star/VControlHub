@@ -61,6 +61,32 @@ describe.skipIf(!existsSync(tsxCli))("i18n:key-check gate", () => {
 		expect(result.stdout).toContain("missingInDict=0  orphanInDict=0  zhEnMismatch=0");
 	});
 
+	it("reports a call that leaves a place of its text empty, in either language and on either side of a condition", () => {
+		const dictionary = `export const zh = { "fixture.named": "回滚“{name}”？", "fixture.counted": "共 3 天" };
+export const en = { "fixture.named": "Roll back “{name}”?", "fixture.counted": "{count} {count|day|days} in all" };`;
+		source(`export const a = t("fixture.named");
+export const b = t(short ? "fixture.named" : "fixture.counted", locale, { name: value });
+export const c = apiCopy("fixture.named", { key: value });`);
+		const result = run(undefined, dictionary);
+		expect(result.status).toBe(1);
+		expect(result.stdout).toContain("unfilled=3");
+		expect(result.stderr).toContain("src/code.ts:1 fixture.named: {name}");
+		expect(result.stderr).toContain("src/code.ts:2 fixture.counted: {count}");
+		expect(result.stderr).toContain("src/code.ts:3 fixture.named: {name}");
+	});
+
+	it("takes values that are passed, that come from elsewhere, and the braces a text shows on purpose", () => {
+		const dictionary = `export const zh = { "fixture.named": "回滚“{name}”？", "fixture.syntax": "用 {{变量名}} 占位" };
+export const en = { "fixture.named": "Roll back “{name}”?", "fixture.syntax": "Use {{variable}} as a placeholder" };`;
+		source(`export const a = t("fixture.named", { name: value });
+export const b = t("fixture.named", locale, values) + t("fixture.named", { ...values });
+export const c = t("fixture.syntax");
+export const d = t("fixture.named", locale, { name: "{name}" });`);
+		const result = run(undefined, dictionary);
+		expect(result.status, result.stdout + result.stderr).toBe(0);
+		expect(result.stdout).toContain("unfilled=0");
+	});
+
 	it("passes when every key that is asked for exists", () => {
 		source(`export const a = t("fixture.known");\nexport const b = apiCopy("fixture.known");\n`);
 		const result = run();

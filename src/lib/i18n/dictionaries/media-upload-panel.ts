@@ -43,7 +43,6 @@ export const zh: Record<string, string> = {
 	"mediaUploadPanel.chunkedProgress": "分片 {current}/{total}（{pct}%）",
 	"mediaUploadPanel.chunkedResumeNotice": "检测到未完成的上传会话，已跳过 {skipped} 个已上传分片",
 	"mediaUploadPanel.chunkedSizeHint": "≥ 5 MB 文件自动启用分片 + 断点续传",
-	"mediaUploadPanel.chunkedError": "分片上传失败：{message}",
 };
 
 export const en: Record<string, string> = {
@@ -85,5 +84,4 @@ export const en: Record<string, string> = {
 	"mediaUploadPanel.chunkedProgress": "Chunk {current}/{total} ({pct}%)",
 	"mediaUploadPanel.chunkedResumeNotice": "Found an unfinished upload session; skipped {skipped} already-uploaded {skipped|chunk|chunks}",
 	"mediaUploadPanel.chunkedSizeHint": "Files ≥ 5 MB automatically use chunked upload with resume",
-	"mediaUploadPanel.chunkedError": "Chunked upload failed: {message}",
 };

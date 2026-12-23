@@ -10,19 +10,19 @@
  *
  * Why this exists: a key that no dictionary has is shown to people as the
  * key itself (`sharesPage.button.compact` instead of "分享"), a key in one
- * language only leaks the other language, and a key nothing asks for is
- * copy that silently drifts from the page. Catching all three at verify
- * time keeps them out of production.
+ * language only leaks the other language, a key nothing asks for is copy
+ * that silently drifts from the page, and a call that does not pass every
+ * value its text has a place for prints the place ("Roll back “{name}”?").
+ * Catching all four at verify time keeps them out of production.
  *
  * Usage:
  *   tsx scripts/i18n-key-completeness.ts
  *
- * Exits non-zero if any missing or orphaned keys are found, so it can
- * be wired into CI / pre-commit.
+ * Exits non-zero if any of these is found, so it can be wired into CI / pre-commit.
  */
 
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { join, sep } from "node:path";
+import { join, relative, sep } from "node:path";
 import ts from "typescript";
 
 // The repository this file is in; the gate's own test points it at a fixture.
@@ -60,6 +60,29 @@ const keyShape = new RegExp(`^[a-zA-Z][${KEY_CHARS}]+$`);
 const keyPart = new RegExp(`^[${KEY_CHARS}]*$`);
 const translators = new Set(["t", "tr", "tt", "tplT", "trTpl", "apiCopy", "browserT", "serviceT", "translate", "tRef.current"]);
 const labelHelpers = new Set(["label", "enumLabel", "eventLabel"]);
+/** Calls whose values are written out, with the names they pass: { key, at: "file:line", passed }. */
+const calls: { key: string; at: string; passed: Set<string> }[] = [];
+
+/** The keys a call may ask for: a literal, or either side of a condition. */
+function literalKeys(node: ts.Expression): string[] {
+  if (ts.isStringLiteralLike(node)) return [node.text];
+  if (ts.isParenthesizedExpression(node)) return literalKeys(node.expression);
+  return ts.isConditionalExpression(node) ? [...literalKeys(node.whenTrue), ...literalKeys(node.whenFalse)] : [];
+}
+
+/** The names of the values a call passes; null when they come from elsewhere (a variable, a spread). */
+function passedValues(rest: ts.Expression[], source: ts.SourceFile): Set<string> | null {
+  const names = new Set<string>();
+  for (const argument of rest) {
+    if (ts.isObjectLiteralExpression(argument)) {
+      for (const property of argument.properties) {
+        if (ts.isSpreadAssignment(property)) return null;
+        names.add(property.name.getText(source).replace(/["']/g, ""));
+      }
+    } else if (!ts.isStringLiteralLike(argument) && !/locale/i.test(argument.getText(source))) return null;
+  }
+  return names;
+}
 
 function recordTemplate(parts: string[]) {
   // Only dictionary-shaped templates with a fixed namespace identify a key family.
@@ -68,14 +91,20 @@ function recordTemplate(parts: string[]) {
 }
 
 for (const file of CODE_FILES) {
+  const isTest = /__tests__|\.test\.tsx?$/.test(file);
   const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest);
   function visit(node: ts.Node) {
     if (ts.isCallExpression(node)) {
       const callee = node.expression;
       const name = ts.isIdentifier(callee) ? callee.text : callee.getText(source);
-      const [key, prefix] = node.arguments;
-      if (translators.has(name) && key && ts.isStringLiteralLike(key) && keyShape.test(key.text)) {
-        used.add(key.text);
+      const [key, ...rest] = node.arguments;
+      const prefix = rest[0];
+      const asked = translators.has(name) && key ? literalKeys(key).filter((literal) => keyShape.test(literal)) : [];
+      for (const literal of asked) used.add(literal);
+      const passed = asked.length > 0 && !isTest ? passedValues(rest, source) : null;
+      if (passed) {
+        const at = `${relative(ROOT, file).split(sep).join("/")}:${source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1}`;
+        calls.push(...asked.map((literal) => ({ key: literal, at, passed })));
       }
       if (labelHelpers.has(name) && prefix && ts.isStringLiteralLike(prefix) && node.arguments.length >= 3) {
         recordTemplate([prefix.text + ".", ""]);
@@ -118,8 +147,12 @@ const dictionaries = DICT_FILES.map((file) => {
 });
 const definedZh = new Set<string>();
 const definedEn = new Set<string>();
-for (const { key, locale } of dictionaries.flatMap(({ entries }) => entries)) {
+/** The places of a text ("{name}", "{count|day|days}") in either language; "{{name}}" shows a template's own braces. */
+const places = new Map<string, Set<string>>();
+for (const { key, locale, node } of dictionaries.flatMap(({ entries }) => entries)) {
   (locale === "zh" ? definedZh : definedEn).add(key);
+  const found = [...node.initializer.getText().matchAll(/(?<!\{)\{(\w+)(?:\|[^}]*)?\}(?!\})/g)].map((match) => match[1]!);
+  places.set(key, new Set([...(places.get(key) ?? []), ...found]));
 }
 
 const definedAll = new Set<string>([...definedZh, ...definedEn]);
@@ -134,6 +167,10 @@ for (const key of definedAll) {
 const missingInDict = [...used].filter((k) => !definedAll.has(k)).sort();
 const orphanInDict = [...definedAll].filter((k) => !used.has(k)).sort();
 const zhEnMismatch = [...definedAll].filter((k) => definedZh.has(k) !== definedEn.has(k)).sort();
+const unfilled = calls.flatMap(({ key, at, passed }) => {
+  const missing = [...(places.get(key) ?? [])].filter((name) => !passed.has(name));
+  return missing.length ? [`${at} ${key}: ${missing.map((name) => `{${name}}`).join(" ")}`] : [];
+}).sort();
 
 if (process.argv.includes("--prune") && orphanInDict.length > 0) {
 	const orphanSet = new Set(orphanInDict);
@@ -158,7 +195,7 @@ if (process.argv.includes("--prune") && orphanInDict.length > 0) {
 
 console.log(`\n[ i18n-key-completeness ]`);
 console.log(`  used=${used.size}  definedZh=${definedZh.size}  definedEn=${definedEn.size}`);
-console.log(`  missingInDict=${missingInDict.length}  orphanInDict=${orphanInDict.length}  zhEnMismatch=${zhEnMismatch.length}`);
+console.log(`  missingInDict=${missingInDict.length}  orphanInDict=${orphanInDict.length}  zhEnMismatch=${zhEnMismatch.length}  unfilled=${unfilled.length}`);
 
 if (missingInDict.length > 0) {
   console.error(`\n[FAIL] ${missingInDict.length} t() key(s) used in code but not in any dictionary (UI falls back to key string):`);
@@ -181,7 +218,12 @@ if (orphanInDict.length > 0) {
   if (orphanInDict.length > preview.length) console.error(`  ... and ${orphanInDict.length - preview.length} more`);
 }
 
-if (missingInDict.length > 0 || zhEnMismatch.length > 0 || orphanInDict.length > 0) {
+if (unfilled.length > 0) {
+  console.error(`\n[FAIL] ${unfilled.length} call(s) leave a place of their text empty, and people read the braces. Pass the value; for a template that is filled in later pass the place itself (\`{ status: "{status}" }\`):`);
+  for (const line of unfilled) console.error(`  - ${line}`);
+}
+
+if (missingInDict.length > 0 || zhEnMismatch.length > 0 || orphanInDict.length > 0 || unfilled.length > 0) {
   process.exit(1);
 }
 console.log("\n[OK] all keys are referenced and resolve in both languages");

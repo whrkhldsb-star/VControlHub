@@ -152,7 +152,7 @@ export default async function SharePage({
                 placeholder="••••••"
                 submitLabel={t(share.entryType === "DIRECTORY" ? "sharePage.unlock" : "sharePage.downloadFile", locale)}
                 failedLabel={t(share.entryType === "DIRECTORY" ? "sharePage.unlockFailed" : "sharePage.downloadFailed", locale)}
-                failedStatusTemplate={t(share.entryType === "DIRECTORY" ? "sharePage.unlockFailedStatus" : "sharePage.downloadFailedStatus", locale)}
+                failedStatusTemplate={t(share.entryType === "DIRECTORY" ? "sharePage.unlockFailedStatus" : "sharePage.downloadFailedStatus", locale, { status: "{status}" })}
                 networkLabel={t("common.networkError", locale)}
               />
             )}

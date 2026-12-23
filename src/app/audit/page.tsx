@@ -3,7 +3,6 @@ import { sessionHasPermission } from "@/lib/auth/authorization";
 import { requirePagePermission } from "@/lib/auth/page-guard";
 import { isGlobalTeamManager } from "@/lib/auth/team-scope";
 import { getAuditStats, HIGH_RISK_AUDIT_ACTIONS } from "@/lib/audit/service";
-import { interpolate } from "@/lib/i18n/core";
 import { getServerLocale, t, type Locale } from "@/lib/i18n/translations";
 import { AuditLogClient } from "./audit-client";
 import { Card, PageShell, PageHeader, StatCard, StatGrid } from "@/components/page-shell";
@@ -32,7 +31,6 @@ function getAuditPageCopy(locale: Locale) {
 		statsRecent24h: t("audit.page.stats.recent24h", locale),
 		statsHighRisk: t("audit.page.stats.highRisk", locale),
 		highRiskTitle: t("audit.page.highRisk.title", locale),
-		highRiskDescription: t("audit.page.highRisk.description", locale),
 		highRiskFilterPrefix: t("audit.page.highRisk.filterPrefix", locale),
 		topActionsTitle: t("audit.page.topActions.title", locale),
 		topActionsEmpty: t("audit.page.topActions.empty", locale),
@@ -84,7 +82,7 @@ export default async function AuditPage() {
 							<div className="grid gap-4 lg:grid-cols-[1.2fr_1fr]">
 								<Card
 									title={copy.highRiskTitle}
-									description={interpolate(copy.highRiskDescription, { warningRatio, criticalRatio })}
+									description={t("audit.page.highRisk.description", locale, { warningRatio, criticalRatio })}
 								>
 									<div className="flex flex-wrap gap-2">
 										{HIGH_RISK_ACTIONS.slice(0, 4).map((action) => (
