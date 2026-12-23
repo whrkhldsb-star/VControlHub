@@ -82,13 +82,13 @@ export const zh: Record<string, string> = {
   "fileUploadDropzone.status.cancelled": "已取消",
   "fileUploadDropzone.status.cancel-error": "取消失败",
   "fileUploadDropzone.status.unknown": "结果待确认",
-  "fileUploadDropzone.uploadToNode": "上传到节点",
+  "fileUploadDropzone.uploadToNode": "上传到存储节点",
   "fileUploadDropzone.selectStorageNode": "请选择存储节点",
   "fileUploadDropzone.selectFolderAriaLabel": "选择整个文件夹",
   "fileUploadDropzone.selectFolder": "选择文件夹",
   "fileUploadDropzone.pathPlaceholder": "docs 或 media/videos",
   "fileUploadDropzone.errorNoNode": "请先选择存储节点。",
-  "fileUploadDropzone.pendingFiles": "已拖入 {count} 个文件，确认上方的目标节点和目录后上传。",
+  "fileUploadDropzone.pendingFiles": "已拖入 {count} 个文件，确认上方的目标存储节点和目录后上传。",
   "fileUploadDropzone.uploadPending": "上传这 {count} 个文件",
   "fileUploadDropzone.errorUnsupportedNode":
     "请选择 LOCAL 或 SFTP 存储节点后再上传。",
@@ -128,7 +128,7 @@ export const zh: Record<string, string> = {
   "filesBrowserSpa.uploadPathLabel": "上传目录路径",
   "filesBrowserSpa.breadcrumbAria": "面包屑",
   "filesBrowserSpa.sidebarAria": "目录树",
-  "filesBrowserSpa.searchPlaceholder": "节点名称、类型或 ID",
+  "filesBrowserSpa.searchPlaceholder": "存储节点名称、类型或 ID",
   "filesBrowserSpa.collapseNode": "折叠",
   "filesBrowserSpa.expandNode": "展开",
   "filesBrowserSpa.readOnlyHere": "这里只能查看和下载，没有上传或新建的权限。",
@@ -136,7 +136,7 @@ export const zh: Record<string, string> = {
     "没有文件编辑权限，无法新建文件夹",
   "filesBrowserSpa.cannotCreateFolderNoNode":
     "当前没有可用的存储节点，无法新建文件夹",
-  "filesBrowserSpa.allNodes": "全部节点",
+  "filesBrowserSpa.allNodes": "全部存储节点",
   "filesBrowserSpa.searchLabel": "搜索",
 
   "fileListClient.emptyFolder": "当前目录暂无内容。",
@@ -162,7 +162,7 @@ export const zh: Record<string, string> = {
 
   // files-browser-spa
   "filesBrowserSpa.searchStorageNode": "搜索存储节点",
-  "filesBrowserSpa.noMatchingNode": "没有匹配的节点",
+  "filesBrowserSpa.noMatchingNode": "没有匹配的存储节点",
   "filesBrowserSpa.openChild": "打开 {name}",
   "filesBrowserSpa.loading": "加载中…",
   "filesBrowserSpa.searchFileName": "搜索文件名",
@@ -271,13 +271,13 @@ export const en: Record<string, string> = {
   "fileUploadDropzone.status.cancelled": "Cancelled",
   "fileUploadDropzone.status.cancel-error": "Cancellation failed",
   "fileUploadDropzone.status.unknown": "Unconfirmed",
-  "fileUploadDropzone.uploadToNode": "Upload to node",
+  "fileUploadDropzone.uploadToNode": "Upload to storage node",
   "fileUploadDropzone.selectStorageNode": "Select a storage node",
   "fileUploadDropzone.selectFolderAriaLabel": "Select an entire folder",
   "fileUploadDropzone.selectFolder": "Select folder",
   "fileUploadDropzone.pathPlaceholder": "docs or media/videos",
   "fileUploadDropzone.errorNoNode": "Select a storage node first.",
-  "fileUploadDropzone.pendingFiles": "{count} dropped {count|file is|files are} waiting. Check the target node and folder above, then upload.",
+  "fileUploadDropzone.pendingFiles": "{count} dropped {count|file is|files are} waiting. Check the target storage node and folder above, then upload.",
   "fileUploadDropzone.uploadPending": "Upload {count} {count|file|files}",
   "fileUploadDropzone.errorUnsupportedNode":
     "Select a LOCAL or SFTP storage node before uploading.",
@@ -320,7 +320,7 @@ export const en: Record<string, string> = {
   "filesBrowserSpa.uploadPathLabel": "Upload directory path",
   "filesBrowserSpa.breadcrumbAria": "Breadcrumb",
   "filesBrowserSpa.sidebarAria": "Directory tree",
-  "filesBrowserSpa.searchPlaceholder": "Node name, type, or ID",
+  "filesBrowserSpa.searchPlaceholder": "Storage node name, type, or ID",
   "filesBrowserSpa.collapseNode": "Collapse",
   "filesBrowserSpa.expandNode": "Expand",
   "filesBrowserSpa.readOnlyHere": "View and download only: you may not upload or create anything here.",
@@ -328,7 +328,7 @@ export const en: Record<string, string> = {
     "No file edit permission, cannot create folder",
   "filesBrowserSpa.cannotCreateFolderNoNode":
     "No storage node available, cannot create folder",
-  "filesBrowserSpa.allNodes": "All nodes",
+  "filesBrowserSpa.allNodes": "All storage nodes",
   "filesBrowserSpa.searchLabel": "Search",
 
   "fileListClient.emptyFolder": "Current folder is empty.",
@@ -354,7 +354,7 @@ export const en: Record<string, string> = {
 
   // files-browser-spa
   "filesBrowserSpa.searchStorageNode": "Search storage nodes",
-  "filesBrowserSpa.noMatchingNode": "No matching nodes",
+  "filesBrowserSpa.noMatchingNode": "No matching storage nodes",
   "filesBrowserSpa.openChild": "Open {name}",
   "filesBrowserSpa.loading": "Loading…",
   "filesBrowserSpa.searchFileName": "Search file name",

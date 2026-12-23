@@ -24,7 +24,7 @@ function showReport(error: string, locale: "zh" | "en" = "zh") {
 
 it("shows one measured duration and one localized SSH failure with the affected server", () => {
 	showReport("[target] SSH handshake timed out");
-	expect(screen.getByText(/目标节点.*Paris.*SSH.*超时/)).toBeVisible();
+	expect(screen.getByText(/目标服务器.*Paris.*SSH.*超时/)).toBeVisible();
 	expect(screen.getAllByText(/16 秒/)).toHaveLength(1);
 	expect(screen.queryByText(/ERROR|bidirectional/)).toBeNull();
 	const detail = screen.getByText(/SSH handshake timed out/);
@@ -51,5 +51,5 @@ it.each([["zh", /源端服务器 Shanghai 上的目录 \/srv\/photos 不存在/]
 			patchSchedule={vi.fn()} openEdit={vi.fn()} requestRun={vi.fn()} openPreview={vi.fn()} openReport={vi.fn()} onCancel={vi.fn()} onDelete={vi.fn()} />, { locale });
 		expect(screen.getByText(sentence)).toBeVisible();
 		// Not the generic "check both servers" line of a failure that did not say where it happened.
-		expect(screen.queryByText(/源节点和目标节点|both servers/)).toBeNull();
+		expect(screen.queryByText(/源服务器和目标服务器|both servers/)).toBeNull();
 	});

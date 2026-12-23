@@ -39,7 +39,7 @@ describe("StorageNodeList health UI", () => {
   });
 
   it("shows health status, last check time, latency, error summary and can trigger a manual check", async () => {
-    post.mockResolvedValueOnce({ success: "节点健康检查完成：健康", health: { healthStatus: "HEALTHY" } });
+    post.mockResolvedValueOnce({ success: "存储节点健康检查完成：健康", health: { healthStatus: "HEALTHY" } });
 
     render(
       <StorageNodeList
@@ -68,7 +68,7 @@ describe("StorageNodeList health UI", () => {
     expect(screen.getByText(/最近检测/)).toBeInTheDocument();
     expect(screen.getByText(/321 毫秒/)).toBeInTheDocument();
     // The SSH message is told in words, as transfers and sync do; the message itself stays under Technical details.
-    expect(screen.getByText("无法连接节点的 SSH 服务。请检查服务器地址、SSH 端口和防火墙设置。")).toBeVisible();
+    expect(screen.getByText("无法连接服务器的 SSH 服务。请检查服务器地址、SSH 端口和防火墙设置。")).toBeVisible();
     const technical = screen.getByText("connect ECONNREFUSED").closest("details");
     expect(technical).not.toHaveAttribute("open");
     expect(technical).toHaveTextContent("技术详情");
@@ -76,14 +76,14 @@ describe("StorageNodeList health UI", () => {
     fireEvent.click(screen.getByRole("button", { name: "立即检测" }));
 
     await waitFor(() => expect(post).toHaveBeenCalledWith("/api/storage/nodes/node-1/health", {}, { expectedTeamId: null }));
-    await waitFor(() => expect(screen.getByText("节点健康检查完成：健康")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("存储节点健康检查完成：健康")).toBeInTheDocument());
     expect(refresh).toHaveBeenCalledOnce();
   });
 
   it.each([
-    ["Timed out while waiting for handshake", "连接节点的 SSH 服务超时。请检查服务器是否在线、SSH 端口和防火墙设置。"],
-    ["Host denied (verification failed)", "节点的 SSH 主机指纹验证失败。请向服务器管理员核对指纹后，在服务器详情中重新验证。"],
-    ["All configured authentication methods failed", "节点的 SSH 登录没有成功。请检查用户名，以及节点所用的密钥或密码是否已配置且仍然有效。"],
+    ["Timed out while waiting for handshake", "连接服务器的 SSH 服务超时。请检查服务器是否在线、SSH 端口和防火墙设置。"],
+    ["Host denied (verification failed)", "服务器的 SSH 主机指纹验证失败。请向服务器管理员核对指纹后，在服务器详情中重新验证。"],
+    ["All configured authentication methods failed", "服务器的 SSH 登录没有成功。请检查用户名，以及服务器所用的密钥或密码是否已配置且仍然有效。"],
   ])("explains the stored SSH failure %j in words", (error, explained) => {
     render(<StorageNodeList canManageNodes={false} servers={[]} nodes={[{
       id: "node-1", name: "远端素材库", driver: "SFTP", basePath: "/data", isDefault: false, connectionSummary: "",
@@ -145,7 +145,7 @@ describe("StorageNodeList health UI", () => {
     );
 
     expect(screen.getByText("服务器绑定")).toBeVisible();
-    expect(screen.getByText("默认节点")).toBeVisible();
+    expect(screen.getByText("默认存储节点")).toBeVisible();
     expect(screen.queryByRole("button", { name: "删除" })).not.toBeInTheDocument();
   });
 });

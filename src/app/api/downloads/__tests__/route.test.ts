@@ -1090,7 +1090,7 @@ describe("/api/downloads", () => {
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({
       status: "RUNNING",
-      progress: "下载完成，正在传输到目标 VPS…",
+      progress: "下载完成，正在传输到目标服务器…",
       completedBytes: "4096",
       totalBytes: "4096",
       downloadSpeed: "0",

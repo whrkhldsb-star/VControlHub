@@ -383,7 +383,7 @@ describe("FileUploadDropzone", () => {
       />,
     );
 
-    expect(screen.getByLabelText("上传到节点")).toHaveValue("node_local");
+    expect(screen.getByLabelText("上传到存储节点")).toHaveValue("node_local");
 
     rerender(
       <FileUploadDropzone
@@ -396,7 +396,7 @@ describe("FileUploadDropzone", () => {
       />,
     );
 
-    expect(screen.getByLabelText("上传到节点")).toHaveValue("node_sftp");
+    expect(screen.getByLabelText("上传到存储节点")).toHaveValue("node_sftp");
   });
 
   it("rejects unsafe upload directories on the client before sending files", async () => {

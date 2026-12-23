@@ -131,7 +131,7 @@ describe("FilesBrowserSpa", () => {
 		renderWithI18n(<FilesBrowserSpa initialData={{ ...baseData, nodeIdFilter: "", currentPath: "", nodes: twoNodes }} />);
 		fireEvent.click(screen.getByRole("button", { name: "新建文件夹" }));
 		const dialog = screen.getByRole("dialog", { name: "新建文件夹" });
-		expect(within(dialog).getByLabelText("目标节点")).toHaveValue("node_1");
+		expect(within(dialog).getByLabelText("目标服务器")).toHaveValue("node_1");
 		expect(within(dialog).getByRole("option", { name: /香港 VPS · Acme/ })).toBeInTheDocument();
 	});
 

@@ -22,12 +22,12 @@ describe("StorageNodeFields", () => {
     expect(screen.getByLabelText("WebDAV password")).not.toBeRequired();
     fireEvent.change(screen.getByLabelText("WebDAV endpoint (HTTPS)"), { target: { value: "https://other.example.com/" } });
     expect(screen.getByLabelText("WebDAV password")).toBeRequired();
-    expect(screen.queryByLabelText(/Bind VPS/)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Bind server/)).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/Public base URL/)).not.toBeInTheDocument();
   });
   it("renders common fields without remote-only fields for local storage", () => {
     renderFields("LOCAL");
-    expect(screen.getByLabelText("Node name")).toBeVisible();
+    expect(screen.getByLabelText("Storage node name")).toBeVisible();
     expect(screen.getByLabelText("Driver")).toBeVisible();
     expect(screen.getByLabelText("Base path")).toBeVisible();
     expect(screen.queryByLabelText(/Remote host/)).not.toBeInTheDocument();
@@ -45,12 +45,12 @@ describe("StorageNodeFields", () => {
   it("requires a bound VPS for SFTP and points at Servers to add one", () => {
     renderFields("SFTP");
 
-    const server = screen.getByLabelText(/Bind VPS/) as HTMLSelectElement;
+    const server = screen.getByLabelText(/Bind server/) as HTMLSelectElement;
     expect(server).toBeRequired();
     expect(server.checkValidity()).toBe(false);
-    expect(Array.from(server.options, (option) => option.textContent)).toEqual(["Select a VPS", "Tokyo · 10.0.0.1"]);
+    expect(Array.from(server.options, (option) => option.textContent)).toEqual(["Select a server", "Tokyo · 10.0.0.1"]);
     expect(screen.getByLabelText(/Remote host/)).not.toBeRequired();
-    expect(screen.getByTestId("sftp-endpoint-hint")).toHaveTextContent(/bound VPS is required/i);
+    expect(screen.getByTestId("sftp-endpoint-hint")).toHaveTextContent(/bound server is required/i);
     expect(screen.getByRole("link", { name: "Add it under Servers first" })).toHaveAttribute("href", "/servers");
     expect(screen.queryByTestId("sftp-legacy-unbound")).not.toBeInTheDocument();
 
@@ -70,13 +70,13 @@ describe("StorageNodeFields", () => {
         <StorageNodeFields driver="SFTP" onDriverChange={() => undefined} servers={[{ id: "s1", name: "Tokyo", host: "10.0.0.1", storageNodeId: "other" }]} />
       </I18nProvider>,
     );
-    expect(screen.getByTestId("sftp-no-servers")).toHaveTextContent(/Add the VPS under Servers first/);
+    expect(screen.getByTestId("sftp-no-servers")).toHaveTextContent(/Add the server under Servers first/);
   });
 
   it("does not draw an untouched field as if it were wrong", () => {
-    // "Bind VPS" and "Remote host" carried the danger border at all times.
+    // "Bind server" and "Remote host" carried the danger border at all times.
     renderFields("SFTP");
-    expect(screen.getByLabelText(/Bind VPS/).className).not.toMatch(/danger/);
+    expect(screen.getByLabelText(/Bind server/).className).not.toMatch(/danger/);
     expect(screen.getByLabelText(/Remote host/).className).not.toMatch(/danger/);
   });
 
@@ -85,7 +85,7 @@ describe("StorageNodeFields", () => {
 
     expect(screen.getByLabelText("Driver")).toBeDisabled();
     expect(screen.getByLabelText("Set as default storage node")).toBeDisabled();
-    expect(screen.getByText(/Set another node as default/)).toBeVisible();
+    expect(screen.getByText(/Set another storage node as default/)).toBeVisible();
   });
 
   it("gives each form its own fields: a label opens the field of its own form", () => {
@@ -99,7 +99,7 @@ describe("StorageNodeFields", () => {
     );
     const ids = Array.from(container.querySelectorAll("[id]"), (element) => element.id);
     expect(new Set(ids).size).toBe(ids.length);
-    for (const label of ["Node name", "Base path", "Port", "Username"]) {
+    for (const label of ["Storage node name", "Base path", "Port", "Username"]) {
       const [inEdit, inCreate] = screen.getAllByLabelText(label);
       expect(screen.getByTestId("edit")).toContainElement(inEdit!);
       expect(screen.getByTestId("create")).toContainElement(inCreate!);

@@ -34,21 +34,21 @@ describe("storage node forms", () => {
 		mocks.post.mockRejectedValue(new Error("无法连接到 sftp.example.com:2200"));
 		renderWithI18n(<StorageNodeCreateForm servers={servers} />);
 		fireEvent.change(screen.getByLabelText("驱动"), { target: { value: "SFTP" } });
-		fireEvent.change(screen.getByLabelText("节点名称"), { target: { value: "素材库" } });
+		fireEvent.change(screen.getByLabelText("存储节点名称"), { target: { value: "素材库" } });
 		fireEvent.change(screen.getByLabelText("根目录"), { target: { value: "/data/media" } });
 		// An SFTP node signs in with a bound server's credentials: the form does not submit without one.
-		fireEvent.change(screen.getByLabelText("绑定 VPS"), { target: { value: servers[0]!.id } });
+		fireEvent.change(screen.getByLabelText("绑定服务器"), { target: { value: servers[0]!.id } });
 		fireEvent.change(screen.getByLabelText(/远端主机/), { target: { value: "sftp.example.com" } });
 		fireEvent.change(screen.getByLabelText("端口"), { target: { value: "2200" } });
 		fireEvent.change(screen.getByLabelText("用户名"), { target: { value: "deploy" } });
-		await press("创建节点");
+		await press("创建存储节点");
 
 		expect(mocks.post).toHaveBeenCalledWith("/api/storage/nodes", expect.objectContaining({
 			driver: "SFTP", serverId: "s1", name: "素材库", host: "sftp.example.com", port: "2200",
 		}), { expectedTeamId: "customer" });
 		expect(mocks.refresh).not.toHaveBeenCalled();
 		expect(await screen.findByText("无法连接到 sftp.example.com:2200")).toBeInTheDocument();
-		expect(screen.getByLabelText("节点名称")).toHaveValue("素材库");
+		expect(screen.getByLabelText("存储节点名称")).toHaveValue("素材库");
 		expect(screen.getByLabelText("根目录")).toHaveValue("/data/media");
 		expect(screen.getByLabelText(/远端主机/)).toHaveValue("sftp.example.com");
 		expect(screen.getByLabelText("端口")).toHaveValue(2200);
@@ -58,7 +58,7 @@ describe("storage node forms", () => {
 	it("preserves inherited SSH settings when renaming a server's storage node", async () => {
 		mocks.patch.mockResolvedValue({});
 		renderWithI18n(<StorageNodeEditForm servers={servers} node={{ id: "node-1", driver: "SFTP", name: "VPS", serverId: "s1", basePath: "/srv", port: null, username: null }} />);
-		fireEvent.change(screen.getByLabelText("节点名称"), { target: { value: "Renamed" } });
+		fireEvent.change(screen.getByLabelText("存储节点名称"), { target: { value: "Renamed" } });
 		await press("保存修改");
 		expect(mocks.patch).toHaveBeenCalledWith("/api/storage/nodes/node-1", expect.objectContaining({
 			name: "Renamed", port: null, username: null, serverId: "s1",
@@ -94,22 +94,22 @@ describe("storage node forms", () => {
 		set("webdavUrl", "https://dav.example.com");
 		set("webdavUsername", "alice");
 		set("webdavPassword", "secret");
-		await press("创建节点");
+		await press("创建存储节点");
 		expect(mocks.post).toHaveBeenCalledWith("/api/storage/nodes", expect.objectContaining({
 			webdavConfig: { url: "https://dav.example.com", authType: "basic", username: "alice", password: "secret" },
 		}), { expectedTeamId: "customer" });
 		expect(mocks.refresh).toHaveBeenCalledOnce();
-		expect(screen.getByLabelText("节点名称")).toHaveValue("");
+		expect(screen.getByLabelText("存储节点名称")).toHaveValue("");
 	});
 
 	it("keeps the unmount dialog on failure and closes it after a successful retry", async () => {
 		mocks.delete.mockRejectedValueOnce(new Error("Still in use")).mockResolvedValueOnce({ success: "Removed" });
 		renderWithI18n(<StorageNodeDeleteButton storageNodeId="node-1" nodeName="Storage" />, { locale: "en" });
 		await press("Delete");
-		await press("Remove node (keep files)");
+		await press("Remove storage node (keep files)");
 		expect(await screen.findByText("Still in use")).toBeVisible();
 		expect(mocks.refresh).not.toHaveBeenCalled();
-		await press("Remove node (keep files)");
+		await press("Remove storage node (keep files)");
 		expect(mocks.delete).toHaveBeenCalledWith("/api/storage/nodes/node-1", { expectedTeamId: "customer" });
 		expect(mocks.refresh).toHaveBeenCalledOnce();
 		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();

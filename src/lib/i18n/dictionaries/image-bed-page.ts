@@ -249,7 +249,7 @@ export const en: Record<string, string> = {
 	"imageBedPage.publishFromStorage.filenamePlaceholder": "Optional filename",
 	"imageBedPage.publishFromStorage.cancel": "Cancel",
 	"imageBedPage.publishFromStorage.submit": "Publish",
-	"imageBedPage.picker.title": "Choose an image on the node",
+	"imageBedPage.picker.title": "Choose an image on a storage node",
 	"imageBedPage.picker.chooseNode": "Choose a storage node to browse its images.",
 	"imageBedPage.picker.location": "Location",
 	"imageBedPage.picker.root": "Root",

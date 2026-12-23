@@ -218,7 +218,7 @@ describe("storage service", () => {
     });
 
     expect(result.connectionSummary).toContain(
-      "SFTP 存储：root@203.0.113.11:22（绑定节点 hk-media-1），根目录 /data/media",
+      "SFTP 存储：root@203.0.113.11:22（绑定服务器 hk-media-1），根目录 /data/media",
     );
     expect(result.directAccess.mode).toBe("direct-url");
     expect(result.directAccess.description).toContain(
@@ -684,7 +684,7 @@ describe("storage service", () => {
   it("refuses to create an SFTP node from a remote host alone", async () => {
     vi.clearAllMocks();
     await expect(createStorageNode({ name: "Host only", driver: "SFTP", basePath: "/data", host: "203.0.113.40", username: "root" }))
-      .rejects.toThrow(/必须绑定一台 VPS[\s\S]*\/servers/);
+      .rejects.toThrow(/必须绑定一台服务器[\s\S]*\/servers/);
     expect(prisma.storageNode.create).not.toHaveBeenCalled();
   });
 
@@ -702,13 +702,13 @@ describe("storage service", () => {
 
     mockPrisma.storageNode.updateMany.mockClear();
     mockPrisma.storageNode.findUnique.mockResolvedValueOnce(legacy);
-    await expect(updateStorageNode({ storageNodeId: "legacy", host: "new.test" })).rejects.toThrow(/必须绑定一台 VPS/);
+    await expect(updateStorageNode({ storageNodeId: "legacy", host: "new.test" })).rejects.toThrow(/必须绑定一台服务器/);
 
     mockPrisma.storageNode.findUnique.mockResolvedValueOnce({ ...legacy, id: "bound", host: null, serverId: "srv_1" });
-    await expect(updateStorageNode({ storageNodeId: "bound", serverId: null, host: "203.0.113.9" })).rejects.toThrow(/必须绑定一台 VPS/);
+    await expect(updateStorageNode({ storageNodeId: "bound", serverId: null, host: "203.0.113.9" })).rejects.toThrow(/必须绑定一台服务器/);
 
     mockPrisma.storageNode.findUnique.mockResolvedValueOnce({ ...legacy, id: "local", driver: "LOCAL", host: null });
-    await expect(updateStorageNode({ storageNodeId: "local", driver: "SFTP", host: "203.0.113.9" })).rejects.toThrow(/必须绑定一台 VPS/);
+    await expect(updateStorageNode({ storageNodeId: "local", driver: "SFTP", host: "203.0.113.9" })).rejects.toThrow(/必须绑定一台服务器/);
     expect(mockPrisma.storageNode.updateMany).not.toHaveBeenCalled();
   });
 
@@ -1342,7 +1342,7 @@ describe("storage service", () => {
 
     await updateStorageNode({
       storageNodeId: "node_1",
-      name: "绑定 VPS",
+      name: "绑定服务器",
       driver: "SFTP",
       basePath: "/data/files",
       host: null,

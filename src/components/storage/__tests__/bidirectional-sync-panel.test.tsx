@@ -33,7 +33,7 @@ describe("BidirectionalSyncPanel", () => {
 		vi.mocked(globalThis.fetch).mockResolvedValueOnce(jsonResponse({ jobs: [{ id: "existing", name: "Existing job", status: "READY", sourceServer: servers[0], targetServer: servers[1] }] }));
 		renderWithI18n(<BidirectionalSyncPanel canManage={canManage} servers={[]} />);
 		expect(await screen.findByText("Existing job")).toBeVisible();
-		expect(screen.getByText(canManage ? "请先添加至少一台服务器节点。" : /你可以查看任务和报告/)).toBeVisible();
+		expect(screen.getByText(canManage ? "请先添加至少一台服务器。" : /你可以查看任务和报告/)).toBeVisible();
 		if (!canManage) expect(screen.queryByText(/请先添加/)).not.toBeInTheDocument();
 		expect(screen.queryByPlaceholderText(/.+/)).not.toBeInTheDocument();
 		expect(screen.queryAllByRole("combobox")).toHaveLength(canManage ? 1 : 0);
@@ -206,7 +206,7 @@ describe("BidirectionalSyncPanel", () => {
 		fireEvent.change(within(dialog).getByLabelText("调度频率"), { target: { value: "every:6h" } });
 		fireEvent.click(within(dialog).getByLabelText("传输时压缩（rsync -z）"));
 		// The servers of a job stay as they are.
-		expect(within(dialog).getByText("源节点和目标节点不能修改；需要换节点时请新建任务。")).toBeVisible();
+		expect(within(dialog).getByText("源服务器和目标服务器不能修改；需要换服务器时请新建任务。")).toBeVisible();
 		fireEvent.click(within(dialog).getByRole("button", { name: "保存" }));
 
 		await waitFor(() => expect(vi.mocked(globalThis.fetch).mock.calls[1]?.[0]).toBe("/api/sync-jobs/job-edit"));

@@ -55,7 +55,7 @@ describe("RecycleBinSectionClient", () => {
 		const nodes = [{ id: "node-1", name: "本机存储" }, { id: "node-2", name: "东京 VPS" }];
 		render(<RecycleBinSectionClient canDelete deletedEntries={entries} nodes={nodes} nodeId={null} pagination={{ page: 3, pageSize: 50, totalItems: 120 }} />);
 		const filter = screen.getByLabelText("存储节点");
-		expect(within(filter).getAllByRole("option").map((option) => option.textContent)).toEqual(["全部节点", "本机存储", "东京 VPS"]);
+		expect(within(filter).getAllByRole("option").map((option) => option.textContent)).toEqual(["全部存储节点", "本机存储", "东京 VPS"]);
 		fireEvent.change(filter, { target: { value: "node-2" } });
 		// Back to the first page of that node.
 		expect(mocks.push).toHaveBeenCalledWith(expect.stringMatching(/\?nodeId=node-2&page=1$/), { scroll: false });

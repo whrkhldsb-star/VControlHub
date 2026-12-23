@@ -37,7 +37,7 @@ describe("StorageNodeManager", () => {
       target: { value: "SFTP" },
     });
 
-    const serverSelect = screen.getByLabelText(/Bind VPS/);
+    const serverSelect = screen.getByLabelText(/Bind server/);
     expect(within(serverSelect).queryByRole("option", { name: /Bound VPS/ })).not.toBeInTheDocument();
     expect(within(serverSelect).getByRole("option", { name: /Legacy VPS/ })).toBeInTheDocument();
   });
