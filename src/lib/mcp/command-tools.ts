@@ -1,63 +1,24 @@
 /**
- * `run_command`, `get_command_result` and `cancel_command`: the website's command path for an outside agent.
- *
- * A command is filed exactly as POST /api/commands files it: the same schema, `createCommandRequest(…, "api")`
- * (approval policy, risk classification, protected paths, customer scope, disabled and unreachable servers), the
- * same `command.submit` audit entry and the same command budget. Two differences only ever hold a command back: a
- * token without `command:execute` files it for approval where the website refuses it, and a command of high or
- * critical risk always waits for a person, because an agent cannot answer for its owner.
+ * `run_command`, `get_command_result` and `cancel_command`: the website's command path for an outside agent
+ * (`agent-command.ts`), and the website's reads of a request.
  */
 import { z } from "zod";
 import { auditUserAction } from "@/lib/auth/audit-log";
-import { sessionHasPermission } from "@/lib/auth/authorization";
-import { bearerSessionForOperation, verifiedBearerToken } from "@/lib/auth/bearer-token";
-import { commandRecordSeverity } from "@/lib/audit/command-record";
-import { COMMAND_REASON_MAX_LENGTH, COMMAND_TITLE_MAX_LENGTH, createCommandSchema } from "@/lib/command/schema";
-import { cancelCommandRequest, createCommandRequest, listCommandTargetOptions } from "@/lib/command/service";
-import { commandSubmissionDetail } from "@/lib/command/submission-record";
-import { NotFoundError, RateLimitError, ValidationError } from "@/lib/errors";
-import { zodIssueDetails } from "@/lib/http/parse-search-params";
+import { COMMAND_REASON_MAX_LENGTH, COMMAND_TITLE_MAX_LENGTH } from "@/lib/command/schema";
+import { cancelCommandRequest } from "@/lib/command/service";
+import { NotFoundError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
-import { describeCommand, MAX_WAIT_SECONDS, READ_COMMAND_ACCESS, readCommandResult } from "./command-result";
-import { defineTool, type McpCallContext } from "./tool-types";
+import {
+  agentCommandAnswer, DEFAULT_RUN_WAIT_SECONDS, executeGrantNote, fileAgentCommand, resolveTargets, spendAgentCommandBudget, tokenAuditDetail,
+  waitSeconds,
+} from "./agent-command";
+import { describeCommand, READ_COMMAND_ACCESS, readCommandResult } from "./command-result";
+import { defineTool } from "./tool-types";
 
 /** Most targets one call may name: well above a fleet one person runs, and far below the website's bulk limit. */
 const MAX_TARGETS = 50;
-const DEFAULT_RUN_WAIT_SECONDS = 30;
 
 const serverReference = z.string().trim().min(1).max(200);
-
-/** The token a call came with, named as its page shows it: the audit entry must say which agent acted. */
-function tokenAuditDetail(session: object): Record<string, string> {
-  const token = verifiedBearerToken(session);
-  return token ? { tokenId: token.id, tokenName: token.name, tokenPrefix: token.tokenPrefix, tokenSuffix: token.tokenSuffix } : {};
-}
-const waitSeconds = z.number().int().min(0).max(MAX_WAIT_SECONDS);
-
-/**
- * Server ids for the references an agent gave: an id, else an exact name (case-sensitive first), among the targets
- * the website's command picker offers this token. An unreachable match is refused with its reason. Without
- * server:read the picker is closed to the token, and each reference goes to the service as an id, which checks it.
- */
-async function resolveTargets(references: string[], context: McpCallContext): Promise<string[]> {
-  const picker = bearerSessionForOperation(context.tokenSession, { required: ["server:read"], readOnly: true });
-  if (!picker) return references;
-  const options = await listCommandTargetOptions(picker);
-  return references.map((reference) => {
-    const byId = options.filter((option) => option.id === reference);
-    const exact = byId.length ? byId : options.filter((option) => option.name === reference);
-    const matches = exact.length ? exact : options.filter((option) => option.name.toLowerCase() === reference.toLowerCase());
-    if (matches.length > 1) {
-      throw new ValidationError(t("backend.mcp.serverAmbiguous", { count: matches.length, server: reference, ids: matches.map((option) => option.id).join(", ") }));
-    }
-    const match = matches[0];
-    if (!match) throw new NotFoundError(t("backend.mcp.serverNotFound", { server: reference }));
-    if (!match.available) {
-      throw new ValidationError(t("backend.mcp.serverUnavailable", { server: match.name, reason: t(`backend.mcp.targetReason.${match.reason ?? "disabled"}`) }));
-    }
-    return match.id;
-  });
-}
 
 const runCommand = defineTool({
   name: "run_command",
@@ -87,46 +48,20 @@ const runCommand = defineTool({
       .describe("Any unique string: a retried call with the same key and command returns the first request instead of filing another."),
     waitSeconds: waitSeconds.optional().describe("Seconds to wait for the result (0-60, default 30)."),
   }).strict(),
-  grantNote: (session) => sessionHasPermission(session, "command:execute")
-    ? "This token holds command:execute."
-    : "This token does not hold command:execute: every command it files waits for a person.",
+  grantNote: executeGrantNote,
   access: { required: ["command:create"], optional: ["command:execute"], readOnly: false },
   annotations: { title: "Run a command", readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
   async run(input, session, context) {
-    // POST /api/commands spends this budget before it reads anything.
-    const budget = await context.spendCommandBudget();
-    if (!budget.allowed) throw new RateLimitError(t("backend.mcp.commandRateLimited", { seconds: Math.max(1, Math.ceil(budget.retryAfterMs / 1_000)) }));
+    await spendAgentCommandBudget(context);
     const serverIds = await resolveTargets(input.servers, context);
-    const parsed = createCommandSchema.safeParse({
+    const command = await fileAgentCommand({
       title: input.title ?? t("backend.mcp.defaultTitle"),
       command: input.command,
       reason: input.reason,
       idempotencyKey: input.idempotencyKey,
       serverIds,
-      requesterId: session.userId,
-      submissionMode: "user",
-    });
-    if (!parsed.success) throw new ValidationError(zodIssueDetails(parsed.error).summary);
-    // Without command:execute the service files it for approval (no_execute_permission); the website refuses instead.
-    const command = await createCommandRequest(parsed.data, session, "api", undefined, { viaToken: true, filedByAgent: true });
-    await auditUserAction(session.userId, "command.submit", {
-      ...await commandSubmissionDetail(command, parsed.data.serverIds, parsed.data.submissionMode), ...tokenAuditDetail(session),
-    }, commandRecordSeverity(command.riskLevel), command.teamId ?? session.currentTeamId);
-
-    const reader = bearerSessionForOperation(context.tokenSession, READ_COMMAND_ACCESS);
-    const detail = reader
-      ? await readCommandResult(reader, command.id, { seconds: input.waitSeconds ?? DEFAULT_RUN_WAIT_SECONDS, untilApproved: false, signal: context.signal })
-      : null;
-    if (reader && detail) return describeCommand(detail, reader, context.links);
-    // Without command:read the token may file a command but not read one back: the receipt is all it gets.
-    return {
-      id: command.id,
-      status: command.status,
-      waitingForApproval: command.status === "PENDING_APPROVAL",
-      riskLevel: command.riskLevel,
-      url: context.links.commandRequest(command.id),
-      resultHidden: true,
-    };
+    }, session);
+    return agentCommandAnswer(command, context, input.waitSeconds ?? DEFAULT_RUN_WAIT_SECONDS);
   },
 });
 
@@ -169,8 +104,7 @@ const cancelCommand = defineTool({
   access: { required: ["command:execute", "command:create"], optional: ["command:approve"], readOnly: false },
   annotations: { title: "Cancel a command", readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   async run(input, session, context) {
-    const budget = await context.spendCommandBudget();
-    if (!budget.allowed) throw new RateLimitError(t("backend.mcp.commandRateLimited", { seconds: Math.max(1, Math.ceil(budget.retryAfterMs / 1_000)) }));
+    await spendAgentCommandBudget(context);
     const command = await cancelCommandRequest({ commandRequestId: input.id, actorId: session.userId, reason: input.reason, session });
     await auditUserAction(session.userId, "command.cancel", {
       commandRequestId: command.id,
