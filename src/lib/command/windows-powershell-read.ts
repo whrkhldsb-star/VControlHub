@@ -35,9 +35,14 @@ function pipelines(program: string): string[][] | null {
   return quoted ? null : statements;
 }
 
+/** The program between the quotes of `powershell … -Command "…"`, or null for any other command. */
+export function quotedPowerShellProgram(command: string): string | null {
+  return QUOTED_PROGRAM.exec(command.trim())?.[1] ?? null;
+}
+
 /** Whether a command is a quoted PowerShell program that only reads: Get- cmdlets, their output at most shaped. */
 export function isPowerShellReadProgram(command: string): boolean {
-  const program = QUOTED_PROGRAM.exec(command.trim())?.[1]?.trim();
+  const program = quotedPowerShellProgram(command)?.trim();
   if (!program || !PLAIN_TEXT.test(program) || leavesWindowsHostOrFiles(program)) return false;
   // A closing semicolon leaves an empty statement behind.
   const statements = pipelines(program.replace(/\s*;$/, ""));

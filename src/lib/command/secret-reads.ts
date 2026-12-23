@@ -8,6 +8,7 @@
  */
 import { anyOf, commandText, inStatement, program, word } from "./command-text";
 import { withoutHereDocuments } from "./posix-shell";
+import { withoutPowerShellMembers } from "./powershell-members";
 import { commandMentionsSensitivePath, isSensitiveRemotePath } from "./sensitive-paths";
 
 /** Commands that print a stored secret and name no file. */
@@ -164,9 +165,11 @@ const ENTERS_DIRECTORY = String.raw`(?:^|[;&|\n("])[ \t]*(?:cd|pushd|Set-Locatio
 const ENTERED_DIRECTORY = new RegExp(String.raw`${ENTERS_DIRECTORY}([^\s"';&|]+)["']?([\s\S]*)`, "i");
 const ENTERING = new RegExp(String.raw`${ENTERS_DIRECTORY}[^\s"';&|]+`, "gi");
 
-export function readsSecret(command: string, operatingSystem: string): boolean {
+/** `powerShellProgram` says a Windows command is a PowerShell program itself, which no cmd.exe reads first. */
+export function readsSecret(command: string, operatingSystem: string, powerShellProgram = false): boolean {
   if (asksSecretStore(commandText(command, operatingSystem))) return true;
-  const opened = withoutMereNames(operatingSystem.toUpperCase() === "WINDOWS" ? command : withLiveDocuments(command));
+  const windows = operatingSystem.toUpperCase() === "WINDOWS";
+  const opened = withoutMereNames(windows ? withoutPowerShellMembers(command, powerShellProgram) : withLiveDocuments(command));
   if (commandMentionsSensitivePath(opened.replace(ENTERING, " ; "), operatingSystem)) return true;
   // `cd /etc && cat shadow` names the file in two parts.
   const entered = ENTERED_DIRECTORY.exec(opened);

@@ -22,7 +22,7 @@ import { classifySingleSegment } from "./posix-segment-risk";
 import { parseShellChain, withoutHereDocuments } from "./posix-shell";
 import { maxRiskLevel, type CommandRiskLevel } from "./risk-level";
 import { readsSecret } from "./secret-reads";
-import { readPosixTemplateCommand, readWindowsTemplateCommand } from "./template-command";
+import { readPosixTemplateCommand, readWindowsPowerShellLine, readWindowsTemplateCommand } from "./template-command";
 import { isPowerShellReadProgram } from "./windows-powershell-read";
 import { hasWindowsChainOrPipe, isSafeWindowsReadOnlyCommand } from "./windows-read-only";
 
@@ -143,7 +143,8 @@ export function classifyCommandRisk(
   const windows = operatingSystem.toUpperCase() === "WINDOWS";
   const typed = (windows ? readWindowsTemplateCommand(command) : readPosixTemplateCommand(command))?.trim();
   if (!typed) return assess(command, operatingSystem);
-  if (windows) return assess(typed, operatingSystem);
+  // A line the platform encoded reaches PowerShell as it stands; the program of a launcher goes through cmd.exe first.
+  if (windows) return assess(typed, operatingSystem, readWindowsPowerShellLine(command) !== null);
   return combine(assess(typed, operatingSystem), withoutReason(assess(command, operatingSystem), "medium.shell_or_interpreter_wrapper"));
 }
 
@@ -152,11 +153,11 @@ function withoutReason(assessment: CommandRiskAssessment, reason: string): Comma
   return { ...assessment, reasons, level: maxRiskLevel(...reasons.map(levelOfReason)) };
 }
 
-function assess(command: string, operatingSystem: string): CommandRiskAssessment {
+function assess(command: string, operatingSystem: string, powerShellProgram = false): CommandRiskAssessment {
   const work = operatingSystem.toUpperCase() === "WINDOWS" ? windowsWork(command) : posixWork(command);
   const text = commandText(work.acting, operatingSystem);
   const denied = CRITICAL_DENYLIST_RULES.filter((rule) => rule.test(text)).map((rule) => rule.reason);
-  const sensitivePath = readsSecret(command, operatingSystem);
+  const sensitivePath = readsSecret(command, operatingSystem, powerShellProgram);
   const reasons = Array.from(new Set([
     ...denied,
     ...(sensitivePath ? ["high.sensitive_path"] : []),

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { classifyCommandRisk } from "@/lib/command/risk-classifier";
 import { commandMentionsSensitivePath } from "@/lib/command/sensitive-paths";
+import { windowsPowerShellCommand } from "@/lib/command/template-command";
+import { powershell } from "./everyday-commands";
 
 describe("shell quoting in sensitive path assessments", () => {
   it.each([
@@ -62,4 +64,41 @@ it.each([
   ["Get-ChildItem C:\\certs | Where-Object { $_.Name -like '*.pfx' }", true],
 ])("takes braces for a script block in PowerShell: %s", (command, sensitive) => {
   expect(commandMentionsSensitivePath(command, "WINDOWS")).toBe(sensitive);
+});
+
+describe("key files beside the member names of PowerShell", () => {
+  it.each([
+    ["WINDOWS", "Get-Content server.key"], ["WINDOWS", "gc C:\\certs\\server.key"], ["WINDOWS", "type server.key"], ["WINDOWS", 'Get-Content "$name.key"'],
+    ["WINDOWS", 'Get-Content "$($n).key"'], ["WINDOWS", 'Get-Content "$_.key"'], ["WINDOWS", "Get-Content $dir\\server.key"], ["WINDOWS", "Get-Content $env:USERPROFILE\\server.key"],
+    // A POSIX shell puts the value in and keeps the rest of the word.
+    ["LINUX", "cat $f.key"], ["LINUX", "cat ${name}.key"], ["LINUX", 'cat "$HOME/server.key"'], ["LINUX", "cat $_.key"],
+  ])("on %s reads the key file in %j", (system, command) => {
+    expect(classifyCommandRisk(command, system).reasons).toContain("high.sensitive_path");
+  });
+
+  /** As the hub asks for it, `\"` standing for a quote inside, and as the platform encodes a line. */
+  const forms = (program: string) => [powershell(program.replaceAll('"', '\\"')), windowsPowerShellCommand(program)];
+
+  it.each([
+    "Get-Content server.key", "Get-Content 'server.key'", "Get-Content '$name.key'", "Get-Content abc$name.key", "Get-Content `$name.key", "Get-Content $dir\\server.key",
+    "Get-Content $env:USERPROFILE\\server.key", "Get-Content (Get-Item C:\\certs\\server.key).FullName", "(Get-Item C:\\certs\\server.key).OpenText().ReadToEnd()",
+    "$h.GetEnumerator() | % { $_.Key }; Get-Content C:\\certs\\server.key",
+    // An expandable string: the variable is put in and what follows it is text.
+    'Get-Content "$name.key"', 'Get-Content "$($n).key"', 'Get-Content "$_.key"', 'Get-Content " $name.key "', 'Get-Content "$("x") $name.key"', "Get-Content \"$('a\"b') $name.key\"",
+    // Quotation marks PowerShell takes for quotes as well.
+    "Get-Content \u201c $name.key \u201d", "Get-Content \u2018 $name.key \u2019",
+  ])("in PowerShell reads the key file in %j", (program) => {
+    for (const command of forms(program)) expect(classifyCommandRisk(command, "WINDOWS").reasons, command).toContain("high.sensitive_path");
+  });
+
+  it.each([
+    // Outside PowerShell's quotes cmd.exe, or the shell an SSH server starts, reads the words.
+    ["WINDOWS", "Get-Content $f.key"], ["WINDOWS", "$h.GetEnumerator() | ForEach-Object { $_.Key }"], ["LINUX", "pwsh -c 'Get-Content $f.key'"],
+    // cmd.exe expands its variables inside the quotes too, and can put quotes in that way.
+    ["WINDOWS", powershell("Get-Content %CMDCMDLINE:~17,1% $name.key %CMDCMDLINE:~17,1%")], ["WINDOWS", powershell("Get-Content !Q! $name.key !Q!")],
+    // A comment is not looked into.
+    ["WINDOWS", powershell("Get-Content $name.key # it's")], ["WINDOWS", windowsPowerShellCommand("Get-Content $name.key <# it's #>")],
+  ])("keeps the answer on %s where it cannot be sure how the words are read: %j", (system, command) => {
+    expect(classifyCommandRisk(command, system).reasons).toContain("high.sensitive_path");
+  });
 });

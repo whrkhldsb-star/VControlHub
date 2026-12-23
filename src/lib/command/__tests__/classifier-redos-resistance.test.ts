@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import { classifyCommandRisk } from "@/lib/command/risk-classifier";
 import { commandMentionsSensitivePath } from "@/lib/command/sensitive-paths";
+import { windowsPowerShellCommand } from "@/lib/command/template-command";
+import { powershell } from "./everyday-commands";
 
 function timedMs(fn: () => void): number {
   const start = performance.now();
@@ -113,5 +115,16 @@ describe("command risk classifier & sensitive-path ReDoS resistance", () => {
     expect(commandMentionsSensitivePath("type C:\\Windows\\System32\\config\\SAM")).toBe(true);
     // Benign log globs must not false-positive.
     expect(commandMentionsSensitivePath("cat /var/log/*.log")).toBe(false);
+  });
+
+  it("stays fast on deep and long PowerShell programs whose member names it reads", () => {
+    const programs = ["(", "$(", "{", "$h[", "$x.Key ", "$x.a", ".a", "'a'", "\"$(", "\"a", "${a", "`$", "$_.Key }", "(Get-Date).ToString('o')."]
+      .map((unit) => unit.repeat(10_000 / unit.length));
+    for (const program of programs) for (const command of [powershell(program), windowsPowerShellCommand(program)]) {
+      const elapsed = timedMs(() => {
+        classifyCommandRisk(command, "WINDOWS");
+      });
+      expect(elapsed, program.slice(0, 32)).toBeLessThan(500);
+    }
   });
 });

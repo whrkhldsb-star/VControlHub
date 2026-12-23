@@ -118,12 +118,16 @@ export function readPosixTemplateCommand(command: string): string | null {
 	});
 }
 
+/** The line of a command `windowsPowerShellCommand` made, which PowerShell runs as it stands; null for any other. */
+export function readWindowsPowerShellLine(command: string): string | null {
+	if (!command.startsWith(POWERSHELL_START)) return null;
+	const script = fromBase64(command.slice(POWERSHELL_START.length), "utf-16le");
+	const line = script?.startsWith(POWERSHELL_PROLOGUE) ? script.slice(POWERSHELL_PROLOGUE.length) : null;
+	return line && !/[\r\n]/.test(line) && windowsPowerShellCommand(line) === command ? line : null;
+}
+
 export function readWindowsTemplateCommand(command: string): string | null {
-	if (command.startsWith(POWERSHELL_START)) {
-		const script = fromBase64(command.slice(POWERSHELL_START.length), "utf-16le");
-		const line = script?.startsWith(POWERSHELL_PROLOGUE) ? script.slice(POWERSHELL_PROLOGUE.length) : null;
-		return line && !/[\r\n]/.test(line) && windowsPowerShellCommand(line) === command ? line : null;
-	}
+	if (command.startsWith(POWERSHELL_START)) return readWindowsPowerShellLine(command);
 	if (!command.startsWith(WINDOWS_START)) return null;
 	const launcher = fromBase64(command.slice(WINDOWS_START.length), "utf-16le");
 	const data = launcher === null ? undefined : /FromBase64String\('([A-Za-z0-9+/=]*)'\)/.exec(launcher)?.[1];

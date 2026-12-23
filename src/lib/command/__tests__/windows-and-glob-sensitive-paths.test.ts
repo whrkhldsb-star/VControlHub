@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { classifyCommandRisk } from "@/lib/command/risk-classifier";
 import { commandMentionsSensitivePath, isSensitiveRemotePath } from "@/lib/command/sensitive-paths";
+import { windowsPowerShellCommand } from "@/lib/command/template-command";
+import { powershell } from "./everyday-commands";
 
 const r = String.raw;
 
@@ -93,5 +95,28 @@ describe("R3 Opus Half A: absolute glob paths outside the canonical probe direct
   ])("keeps %s low risk", (command) => {
     expect(commandMentionsSensitivePath(command)).toBe(false);
     expect(classifyCommandRisk(command).level).toBe("low");
+  });
+});
+
+describe("member names in PowerShell", () => {
+  /** What an assistant ran to see which addresses three processes talk to, in the form the hub asks for. */
+  const CONNECTION_WATCH = powershell(
+    "$ErrorActionPreference='SilentlyContinue'; $seen=@{}; for($i=0;$i -lt 75;$i++){ Get-NetTCPConnection -RemotePort 443 | Where-Object { $_.OwningProcess -in 18208,6068,10136 } | " +
+    "ForEach-Object { $k=''+$_.OwningProcess+' '+$_.RemoteAddress+' '+$_.State; if(-not $seen[$k]){ $seen[$k]=(Get-Date).ToUniversalTime().ToString('HH:mm:ss') } }; Start-Sleep -Milliseconds 700 }; " +
+    "'connections of the plugin processes'; $seen.GetEnumerator() | Sort-Object Value | ForEach-Object { $_.Value + ' ' + $_.Key }; 'end ' + (Get-Date).ToUniversalTime().ToString('o')",
+  );
+
+  it("rates a script that prints the members of its values by what it does", () => {
+    expect(classifyCommandRisk(CONNECTION_WATCH, "WINDOWS")).toMatchObject({ level: "medium", sensitivePath: false, reasons: ["medium.windows_non_readonly"] });
+    expect(classifyCommandRisk(`${CONNECTION_WATCH.slice(0, -1)}; Get-Content C:\\certs\\server.key"`, "WINDOWS").sensitivePath).toBe(true);
+  });
+
+  it.each([
+    "$h.GetEnumerator() | ForEach-Object { $_.Key }", "$h.GetEnumerator() | % { $PSItem.Key }", "foreach ($entry in $h.GetEnumerator()) { $entry.Key }", "$e.Current.Key",
+    "(Get-Item C:\\app\\app.exe).Key", "$h.Keys", "$cert.Pem", "$_.ENV", "$x.Rdp", "$x.Pfx", "$x.Keystore", "$x.P12", "$x.Env.Name", "$h[$_.Key]", "$_.Key, $_.Value",
+    "Write-Output ($x.Key)", "$x.ToString().Pem", "Get-Content $f.key", "@{ a = 1 }.GetEnumerator() | % { $_.Key }",
+  ])("takes %j for the member of a value, not for a file", (program) => {
+    expect(classifyCommandRisk(powershell(program), "WINDOWS").sensitivePath).toBe(false);
+    expect(classifyCommandRisk(windowsPowerShellCommand(program), "WINDOWS").sensitivePath).toBe(false);
   });
 });
