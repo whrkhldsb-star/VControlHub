@@ -40,6 +40,15 @@ describe("summarizeAuditDetail", () => {
 		expect(describeAuditDetailValue({ action: "command.execute.failed", t: zh }, "ending", "partial")).toBe("部分成功");
 	});
 
+	it("names a command by the title every other page gives it, and leaves a title somebody typed", () => {
+		const detail = { title: "Restart service: nginx.service" };
+		for (const [t, title] of [[zh, "重启服务：nginx.service"], [en, "Restart service: nginx.service"]] as const) {
+			expect(summarizeAuditDetail(detail, { action: "command.submit", t })).toContain(title);
+			expect(describeAuditDetailValue({ action: "command.approve", t }, "title", detail.title)).toBe(title);
+			expect(describeAuditDetailValue({ action: "ticket.create", t }, "title", detail.title)).toBe(detail.title);
+		}
+	});
+
 	it("[F-14] says the codes a record keeps by their labels", () => {
 		const reader = { action: "x.y", t: zh };
 		expect(summarizeAuditDetail({ status: "CANCELLING" }, reader)).toBe("状态：正在取消");

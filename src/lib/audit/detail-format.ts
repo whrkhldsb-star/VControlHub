@@ -11,6 +11,7 @@ import { stringifyWithBigInt } from "@/lib/format/bigint-json";
 import { formatBytes } from "@/lib/format/bytes";
 import type { TFn } from "@/lib/i18n/core";
 import { getBackupTypeLabel, getDomainStatusLabel } from "@/lib/i18n/domain-labels";
+import { localizeRequestTitle } from "@/lib/i18n/request-title";
 import { isRecord } from "@/lib/type-guards";
 
 /** Who reads a record: the viewer's translator and the record's action. Without one, values read as stored. */
@@ -58,6 +59,10 @@ export function auditFieldLabel(field: string, t: TFn): string {
 
 type CredentialChange = { credential: "replaced" | "cleared" };
 type SettingChange = { before: unknown; after: unknown };
+
+/** A command's title as every other page names it ("Restart service: …" is stored in English). */
+const commandTitle = ({ action, t }: AuditDetailReader, field: string, value: unknown) =>
+	(field === "title" && typeof value === "string" && action.startsWith("command.") ? localizeRequestTitle(value, t) : null);
 
 const isCredentialChange = (change: unknown): change is CredentialChange =>
 	isRecord(change) && (change.credential === "replaced" || change.credential === "cleared");
@@ -165,7 +170,7 @@ export function summarizeAuditDetail(detail: Record<string, unknown> | null | un
 		const label = auditFieldLabel(field, t);
 		const unset = value === null || value === undefined || value === "" || value === false || (Array.isArray(value) && value.length === 0);
 		if (label === field || INTERNAL.test(field) || unset || (typeof value === "object" && !Array.isArray(value))) return [];
-		const words = /size$/iu.test(field) && typeof value === "number" ? formatBytes(value) : describeValue(field, value, t);
+		const words = commandTitle(reader, field, value) ?? (/size$/iu.test(field) && typeof value === "number" ? formatBytes(value) : describeValue(field, value, t));
 		const rank = TELLING.indexOf(field);
 		return [{ rank: rank === -1 ? TELLING.length : rank, text: t("audit.change.credential", { field: label, state: words }) }];
 	});
@@ -174,7 +179,10 @@ export function summarizeAuditDetail(detail: Record<string, unknown> | null | un
 }
 
 /** One detail value as a viewer reads it: a change list in words, anything else as stored. */
-export function describeAuditDetailValue({ action, t }: AuditDetailReader, key: string, value: unknown): string {
+export function describeAuditDetailValue(reader: AuditDetailReader, key: string, value: unknown): string {
+	const { action, t } = reader;
+	const title = commandTitle(reader, key, value);
+	if (title !== null) return title;
 	if (key === "changes") {
 		const lines = describeAuditChanges(value, t);
 		if (lines) return lines.length ? lines.join(t("common.sentenceSeparator")) : t("audit.change.none");
