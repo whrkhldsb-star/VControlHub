@@ -7,6 +7,13 @@ import type { ServiceState } from "./types";
 /** What a read saw of a marked service: its state, or "gone" when the system no longer knows the name. */
 export type WatchedState = ServiceState | "gone";
 
+const NOT_RUNNING: ReadonlySet<string> = new Set<WatchedState>(["failed", "stopped", "restarting", "gone"]);
+
+/** Starting, stopping and paused are on their way somewhere; "exited" is a oneshot unit that ran. */
+export function isNotRunning(state: string | null): boolean {
+	return state !== null && NOT_RUNNING.has(state);
+}
+
 /** At most this many marks per server: the check names each one on the command line. */
 export const MAX_WATCHES_PER_SERVER = 50;
 

@@ -15,13 +15,7 @@
  * - A state older than three check intervals is unknown, and a server with one unknown mark says nothing: no new
  *   alert, no recovery. A clock that jumps back makes a state look younger, never older; the next check replaces it.
  */
-import type { WatchedState } from "./watch-types";
-
-const NOT_RUNNING: ReadonlySet<string> = new Set<WatchedState>(["failed", "stopped", "restarting", "gone"]);
-
-export function isNotRunning(state: string | null): boolean {
-	return state !== null && NOT_RUNNING.has(state);
-}
+import { isNotRunning, type WatchedState } from "./watch-types";
 
 export type WatchMark = {
 	name: string;

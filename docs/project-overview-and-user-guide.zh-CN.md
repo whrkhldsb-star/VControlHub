@@ -492,7 +492,7 @@ AI 也能直接用这个页面：AI 助手的 `list_services`、`read_service_lo
 
 告警用指标“关注的服务未运行”（`service_down`），数值是这台服务器上未运行的关注服务的个数，默认条件 ≥ 1，没有持续时间（两次检查就是持续时间）。一个客户第一次关注服务、而且没有已启用的这类规则覆盖这台服务器时，平台为这个客户新建规则“服务停止提醒”，通知渠道沿用这个客户（没有时用平台）已启用的离线规则的渠道，站内通知总在其中；邮件、Telegram、微信和 QQ 只在平台管理员关注时沿用。冷却时间为 5 分钟：一台服务器只有一条事件，冷却太长会耽误下一个服务的提醒。页面用一行说明并链接到告警规则。没有告警规则写权限的账号也可以关注，但新建的规则是关闭的，页面写明需要管理员开启。规则和其他规则一样可以修改、排除服务器，冷却时间和“24 小时内最多推送次数”照常生效；每个客户只自动新建一次，删除后不会再自动出现。基础规则按钮也会建这条规则。
 
-服务器详情里写“关注的服务：3 个运行中”，有未运行的则列出它们的名字，并链接到服务页；AI 助手和 MCP 的 `get_server_status` 返回 `watchedServices`（每项含 `name`、`state`、`since`）。配置导出不包含关注的服务：它们带着最近一次检查的状态和停止申请，导入到另一套平台没有意义，导入后的副本也不应自行开始读取这些服务器。
+服务器详情里写关注的服务各自怎么样，例如“关注的服务：2 个运行中、maibot.service 启动失败（提醒已暂停）”，上次检查没能读取服务器时也写明，并链接到服务页；AI 助手和 MCP 的 `get_server_status` 返回 `watchedServices`（每项含 `name`、`state`、`since`）。配置导出不包含关注的服务：它们带着最近一次检查的状态和停止申请，导入到另一套平台没有意义，导入后的副本也不应自行开始读取这些服务器。
 
 依据：[服务模块](../src/lib/server-services/index.ts)、[命令构造](../src/lib/server-services/commands.ts)、[读取](../src/lib/server-services/read.ts)、[关注与检查](../src/lib/server-services/watch-store.ts)、[检查程序](../src/lib/server-services/watch-program.ts)、[告警评估](../src/lib/health/service-watch-alerts.ts)、[页面](../src/app/servers/[id]/services/services-client.tsx)
 
