@@ -23,7 +23,7 @@ vi.mock("@/lib/alert/service", () => ({
 		operator: "gte",
 		threshold: 90,
 		durationSeconds: 0,
-		serverIds: [],
+		serverIds: [], excludedServerIds: [],
 		notifyChannels: ["webhook"],
 		webhookUrl: "https://hooks.example.com/path/secret-token",
 		cooldownMinutes: 10,
@@ -101,7 +101,7 @@ describe("alert rules client", () => {
 				operator: "gte",
 				threshold: 91,
 				durationSeconds: 0,
-				serverIds: [],
+				serverIds: [], excludedServerIds: [],
 				playbookIds: [],
 				notifyChannels: ["in_app"],
 				cooldownMinutes: 30,
@@ -122,7 +122,7 @@ describe("alert rules client", () => {
 				operator: "gte",
 				threshold: 90,
 				durationSeconds: 0,
-				serverIds: [],
+				serverIds: [], excludedServerIds: [],
 				notifyChannels: ["webhook"],
 				webhookConfigured: true,
 				cooldownMinutes: 10, playbookIds: [], escalationMinutes: 30, onCallUserIds: [], silenceWindows: [],
@@ -143,7 +143,7 @@ describe("alert rules client", () => {
 
 	it("warns about a webhook channel that has no address", () => {
 		const rule = {
-			id: "rule1", name: "Load", metric: "cpu_usage", operator: "gte", threshold: 90, durationSeconds: 0, serverIds: [], cooldownMinutes: 10,
+			id: "rule1", name: "Load", metric: "cpu_usage", operator: "gte", threshold: 90, durationSeconds: 0, serverIds: [], excludedServerIds: [], cooldownMinutes: 10,
 			playbookIds: [], escalationMinutes: 30, onCallUserIds: [], silenceWindows: [], enabled: true, lastTriggeredAt: null, createdAt: "2026-01-01T00:00:00.000Z",
 		};
 		render(wrap(<AlertRuleListClient header={header} defaultEscalationMinutes={30} servers={[]} canManage={true} rules={[
@@ -158,7 +158,7 @@ describe("alert rules client", () => {
 		render(wrap(<AlertRuleListClient header={header} defaultEscalationMinutes={30}
 			rules={[{
 				id: "rule1", name: "Sustained load", metric: "cpu_usage", operator: "gte", threshold: 90, durationSeconds: 300,
-				serverIds: ["s1", "s2"], notifyChannels: ["in_app"], webhookConfigured: false,
+				serverIds: ["s1", "s2"], excludedServerIds: [], notifyChannels: ["in_app"], webhookConfigured: false,
 				cooldownMinutes: 10, playbookIds: [], escalationMinutes: 30, onCallUserIds: [], silenceWindows: [],
 				enabled: true, lastTriggeredAt: null, createdAt: "2026-01-01T00:00:00.000Z",
 			}]}
@@ -178,7 +178,7 @@ describe("alert rules client", () => {
 		vi.mocked(api.get).mockResolvedValue({ rules: [] });
 		render(wrap(<AlertRuleListClient header={header} defaultEscalationMinutes={30}
 			rules={[{
-				id: "rule1", name: "Webhook rule", metric: "cpu_usage", operator: "gte", threshold: 90, durationSeconds: 0, serverIds: [],
+				id: "rule1", name: "Webhook rule", metric: "cpu_usage", operator: "gte", threshold: 90, durationSeconds: 0, serverIds: [], excludedServerIds: [],
 				notifyChannels: ["webhook"], webhookConfigured: true, cooldownMinutes: 10, playbookIds: [], escalationMinutes: 30,
 				onCallUserIds: [], silenceWindows: [], enabled: true, lastTriggeredAt: null, createdAt: "2026-01-01T00:00:00.000Z",
 			}]}
@@ -216,7 +216,7 @@ describe("alert rules client", () => {
 			operator: "gte",
 			threshold: 90,
 			durationSeconds: 0,
-			serverIds: [],
+			serverIds: [], excludedServerIds: [],
 			notifyChannels: ["in_app"],
 			webhookConfigured: false,
 			cooldownMinutes: 10, playbookIds: [], escalationMinutes: 30, onCallUserIds: [], silenceWindows: [],
@@ -249,7 +249,7 @@ describe("alert rules client", () => {
 			operator: "gte",
 			threshold: 95,
 			durationSeconds: 0,
-			serverIds: [],
+			serverIds: [], excludedServerIds: [],
 			notifyChannels: ["in_app"],
 			webhookConfigured: false,
 			cooldownMinutes: 10, playbookIds: [], escalationMinutes: 30, onCallUserIds: [], silenceWindows: [],
@@ -284,7 +284,7 @@ describe("alert rules client", () => {
 			operator: "gte",
 			threshold: 95,
 			durationSeconds: 0,
-			serverIds: [],
+			serverIds: [], excludedServerIds: [],
 			notifyChannels: ["in_app"],
 			webhookConfigured: false,
 			cooldownMinutes: 10, playbookIds: [], escalationMinutes: 30, onCallUserIds: [], silenceWindows: [],
@@ -341,7 +341,7 @@ describe("alert rules client", () => {
 			operator: "gte",
 			threshold: 90,
 			durationSeconds: 0,
-			serverIds: [],
+			serverIds: [], excludedServerIds: [],
 			notifyChannels: ["webhook"],
 			webhookConfigured: true,
 			cooldownMinutes: 10, playbookIds: [], escalationMinutes: 30, onCallUserIds: [], silenceWindows: [],
@@ -378,7 +378,7 @@ describe("alert rules client", () => {
 			operator: "gte",
 			threshold: 90,
 			durationSeconds: 0,
-			serverIds: [],
+			serverIds: [], excludedServerIds: [],
 			notifyChannels: ["webhook"],
 			webhookConfigured: true,
 			cooldownMinutes: 10, playbookIds: [], escalationMinutes: 30, onCallUserIds: [], silenceWindows: [],
@@ -398,6 +398,75 @@ describe("alert rules client", () => {
 		expect(await ruleAction(user, "Webhook rule", "测试发送")).toBeEnabled();
 	});
 
+	describe("a server a rule leaves out", () => {
+		const servers = [{ id: "s1", name: "web" }, { id: "s2", name: "build" }, { id: "s3", name: "db" }, { id: "s4", name: "mail" }];
+		const rule = {
+			id: "rule1", name: "CPU", metric: "cpu_usage", operator: "gte", threshold: 90, durationSeconds: 0, serverIds: [] as string[], excludedServerIds: [] as string[],
+			notifyChannels: ["in_app", "email"], webhookConfigured: false, cooldownMinutes: 10, playbookIds: [], escalationMinutes: 30, onCallUserIds: [],
+			silenceWindows: [], enabled: true, lastTriggeredAt: null, createdAt: "2026-01-01T00:00:00.000Z",
+		};
+		const incident = {
+			id: "i1", ruleId: "rule1", ruleName: "CPU", serverId: "s2", serverName: "build", metric: "cpu_usage", status: "OPEN", level: 1, title: "t", message: "m",
+			value: 97, threshold: 90, operator: "gte", acknowledgedAt: null, acknowledgedBy: null, escalatedAt: null, createdAt: "2026-11-01T00:00:00.000Z",
+		};
+		const page = (props: Partial<React.ComponentProps<typeof AlertRuleListClient>> = {}) =>
+			render(wrap(<AlertRuleListClient header={header} defaultEscalationMinutes={30} rules={[rule]} servers={servers} canManage {...props} />));
+		const answer = (rules: unknown[] = [rule]) => vi.mocked(api.get).mockImplementation(async (url) => String(url).startsWith("/api/alert-incidents") ? { incidents: [incident] } : { rules });
+
+		it("is named on the rule while there are few, and counted beyond that or where names may not be read", () => {
+			const coverage = (excludedServerIds: string[], known = servers) => {
+				const { unmount } = page({ rules: [{ ...rule, excludedServerIds }], servers: known });
+				const text = screen.getByText(/^（全部节点/).textContent;
+				unmount();
+				return text;
+			};
+			expect(coverage([])).toBe("（全部节点）");
+			expect(coverage(["s2", "s3"])).toBe("（全部节点，除了 build、db）");
+			expect(coverage(["s1", "s2", "s3", "s4"])).toBe("（全部节点，除了 4 个）");
+			expect(coverage(["s2"], [])).toBe("（全部节点，除了 1 个）");
+			expect(coverage(["gone-since"])).toBe("（全部节点）");
+		});
+
+		it("is chosen on its incident, which asks first and says what stays watched", async () => {
+			const user = userEvent.setup();
+			answer();
+			page();
+			await screen.findByRole("heading", { name: "build · CPU 使用率" });
+			await user.click(await ruleAction(user, "build · CPU 使用率 · CPU", "这条规则不再监视 build"));
+			const dialog = screen.getByRole("dialog");
+			expect(dialog).toHaveTextContent("不再监视 build？");
+			expect(dialog).toHaveTextContent("“CPU”不再检查 build，其余节点照常监视");
+			expect(dialog).not.toHaveTextContent("平台管理员");
+			vi.mocked(api.patch).mockResolvedValueOnce({ paused: false });
+			answer([{ ...rule, excludedServerIds: ["s2"] }]);
+			await user.click(within(dialog).getByRole("button", { name: "不再监视" }));
+			await waitFor(() => expect(api.patch).toHaveBeenCalledWith("/api/alert-rules", { id: "rule1", leaveOutServerId: "s2" }));
+			expect(await screen.findByText("“CPU”不再监视 build")).toBeInTheDocument();
+			expect(await screen.findByText("（全部节点，除了 build）")).toBeInTheDocument();
+			// The rule no longer watches it: there is nothing left to choose.
+			expect(screen.queryByRole("button", { name: "build · CPU 使用率 · CPU 的更多操作" })).not.toBeInTheDocument();
+		});
+
+		it("pauses a rule for that server alone, tells a customer which channels then wait, and is not offered beside an open form", async () => {
+			const user = userEvent.setup();
+			answer();
+			const alone = page({ rules: [{ ...rule, serverIds: ["s2"] }] });
+			await screen.findByRole("heading", { name: "build · CPU 使用率" });
+			await user.click(await ruleAction(user, "build · CPU 使用率 · CPU", "这条规则不再监视 build"));
+			expect(screen.getByRole("dialog")).toHaveTextContent("“CPU”只监视 build，因此会暂停这条规则");
+			expect(within(screen.getByRole("dialog")).getByRole("button", { name: "暂停规则" })).toBeEnabled();
+			alone.unmount();
+
+			page({ canUsePlatformChannels: false });
+			await screen.findByRole("heading", { name: "build · CPU 使用率" });
+			await user.click(await ruleAction(user, "build · CPU 使用率 · CPU", "这条规则不再监视 build"));
+			expect(screen.getByRole("dialog")).toHaveTextContent("邮件渠道由平台管理员开通：修改规则后会暂停发送");
+			await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "取消" }));
+			await user.click(screen.getByRole("button", { name: "编辑" }));
+			expect(screen.queryByRole("button", { name: "build · CPU 使用率 · CPU 的更多操作" })).not.toBeInTheDocument();
+		});
+	});
+
 	it("filters and paginates large rule sets without offering starter-rule creation on an empty search", async () => {
 		const user = userEvent.setup();
 		const manyRules = Array.from({ length: 20 }, (_, i) => ({
@@ -407,7 +476,7 @@ describe("alert rules client", () => {
 			operator: "gte" as const,
 			threshold: 90,
 			durationSeconds: 0,
-			serverIds: [],
+			serverIds: [], excludedServerIds: [],
 			notifyChannels: ["in_app"],
 			webhookConfigured: false,
 			cooldownMinutes: 10,

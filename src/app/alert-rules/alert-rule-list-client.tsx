@@ -4,16 +4,16 @@ import { useEffect, useRef, useState } from "react";
 import { ActionButton } from "@/components/action-button";
 import { Notice } from "@/components/ui-primitives";
 import { Card, CountBadge, EmptyState, PageHeader, Section } from "@/components/page-shell";
-import { PageGuide } from "@/components/page-guide";
 import { useI18n } from "@/lib/i18n/use-locale";
 
 import { AlertIncidentsSection } from "./alert-incidents-section";
 import { AlertRuleCard } from "./alert-rule-card";
 import type { AlertRule, PlaybookOption, ServerOption } from "./alert-rule-types";
-import { AlertRulesHeaderActions, TestResultPanel } from "./alert-rules-sections";
+import { AlertRulesGuide, AlertRulesHeaderActions, TestResultPanel } from "./alert-rules-sections";
 import { CreateRuleForm } from "./create-rule-form";
 import { DeleteRuleDialog } from "./delete-rule-dialog";
 import { useAlertRuleActions } from "./use-alert-rule-actions";
+import { useLeaveServerOut } from "./use-leave-server-out";
 import { IconSiren } from "@/components/nav-icons";
 import { Pagination } from "@/components/pagination";
 import { UI_INPUT } from "@/lib/ui/classes";
@@ -108,6 +108,13 @@ export function AlertRuleListClient({
 		setEditingRule(rule);
 	};
 
+	const { leaveOut, leaveOutDialog } = useLeaveServerOut({
+		// Not beside an open form, whose save would undo it.
+		rules: canManage && !formOpen ? rules : [], canUsePlatformChannels,
+		// A failed refresh says so on the page itself.
+		onDone: () => void Promise.all([refresh(), loadIncidents()]).catch(() => undefined),
+	});
+
 	return (
 		<div className="flex flex-col gap-5">
 			<DeleteRuleDialog
@@ -117,6 +124,8 @@ export function AlertRuleListClient({
 				setRulePendingDelete={setRulePendingDelete}
 				deleteRule={deleteRule}
 			/>
+
+			{leaveOutDialog}
 
 			{header ? (
 				<PageHeader eyebrow={header.eyebrow} title={header.title} description={header.description} className="">
@@ -132,20 +141,7 @@ export function AlertRuleListClient({
 			{onCallOnly ? (
 				<Notice tone="info" title={t("alertRulesPage.onCall.title")}>{t("alertRulesPage.onCall.body")}</Notice>
 			) : (
-				<PageGuide
-					title={t("alertRulesPage.guide.title")}
-					summary={t("alertRulesPage.guide.summary")}
-					steps={[
-						t("alertRulesPage.guide.step1"),
-						t("alertRulesPage.guide.step2"),
-						t("alertRulesPage.guide.step3"),
-					]}
-					links={[
-						...(canManageSettings ? [{ label: t("alertRulesPage.openNotificationSettings"), href: "/settings#notifications" }] : []),
-						...(canReadPlaybooks ? [{ label: t("alertRulesPage.openPlaybooks"), href: "/playbooks" }] : []),
-						...(canReadHealth ? [{ label: t("alertRulesPage.openVpsStatus"), href: "/vps-status" }] : []),
-					]}
-				/>
+				<AlertRulesGuide canManageSettings={canManageSettings} canReadPlaybooks={canReadPlaybooks} canReadHealth={canReadHealth} />
 			)}
 
 			{/* While the delete question is open its failure is shown there, not behind it. */}
@@ -185,6 +181,7 @@ export function AlertRuleListClient({
 				loadIncidents={loadIncidents}
 				ackIncident={ackIncident}
 				resolveIncident={resolveIncident}
+				leaveOut={leaveOut}
 				hasMore={incidentsHasMore}
 				loadingMore={incidentsLoadingMore}
 				loadMore={loadMoreIncidents}
@@ -218,6 +215,7 @@ export function AlertRuleListClient({
 						<AlertRuleCard
 							key={rule.id}
 							rule={rule}
+							servers={servers}
 							canManage={canManage}
 							busyAction={busyAction}
 							toggleRule={toggleRule}

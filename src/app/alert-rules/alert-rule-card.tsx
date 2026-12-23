@@ -14,11 +14,15 @@ import {
 	isCapacityMetric,
 	metricLabel,
 	operatorLabel,
+	ruleCoverage,
 	type AlertRule,
+	type ServerOption,
 } from "./alert-rule-types";
 
 type Props = {
 	rule: AlertRule;
+	/** Names the servers the rule leaves out. */
+	servers: readonly ServerOption[];
 	canManage: boolean;
 	busyAction: string | null;
 	toggleRule: (id: string, enabled: boolean) => Promise<void>;
@@ -34,6 +38,7 @@ const PERCENT_METRICS = new Set(["cpu_usage", "mem_usage", "disk_usage", "swap_u
 
 export function AlertRuleCard({
 	rule,
+	servers,
 	canManage,
 	busyAction,
 	toggleRule,
@@ -74,11 +79,7 @@ export function AlertRuleCard({
 						{rule.durationSeconds > 0
 							? <span>{t("alertRulesPage.condition.duration", { seconds: rule.durationSeconds })}</span>
 							: null}
-						<span className="text-[var(--text-muted)]">
-							{rule.serverIds.length === 0
-								? t("alertRulesPage.condition.allNodes")
-								: t("alertRulesPage.condition.nodeCount", { count: rule.serverIds.length })}
-						</span>
+						<span className="min-w-0 break-words text-[var(--text-muted)]">{ruleCoverage(t, rule, servers)}</span>
 					</p>
 
 					<div className="mt-2.5 flex flex-wrap gap-1.5">

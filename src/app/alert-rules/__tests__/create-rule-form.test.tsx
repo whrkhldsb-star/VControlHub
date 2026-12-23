@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -12,7 +12,7 @@ vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn(), post: vi.fn(), pa
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }), usePathname: () => "/alert-rules" }));
 
 const rule: AlertRule = {
-	id: "rule_1", name: "Disk forecast", metric: "cpu_usage", operator: "gte", threshold: 90, durationSeconds: 0, serverIds: [],
+	id: "rule_1", name: "Disk forecast", metric: "cpu_usage", operator: "gte", threshold: 90, durationSeconds: 0, serverIds: [], excludedServerIds: [],
 	notifyChannels: ["in_app", "email"], webhookConfigured: false, playbookIds: [], cooldownMinutes: 30, escalationMinutes: 30,
 	onCallUserIds: [], silenceWindows: [], enabled: true, lastTriggeredAt: null, createdAt: "2026-01-01T00:00:00.000Z",
 };
@@ -80,6 +80,33 @@ describe("CreateRuleForm", () => {
 			expect(screen.getByLabelText("比较方式")).toHaveValue("gte");
 			expect(screen.getByLabelText("阈值（天）")).toHaveValue(85);
 			expect(screen.getByTestId("capacity-operator-warning")).toBeInTheDocument();
+		});
+	});
+
+	describe("servers a rule leaves out", () => {
+		const servers = [{ id: "s1", name: "web" }, { id: "s2", name: "build" }, { id: "s3", name: "db" }];
+		const saved = () => vi.mocked(api.patch).mock.calls.at(-1)?.[1];
+
+		it("leaves one out of a rule for all of them, and takes it back", async () => {
+			const user = userEvent.setup();
+			render(<CreateRuleForm defaultEscalationMinutes={30} servers={servers} playbooks={[]} onClose={vi.fn()} initialRule={{ ...rule, excludedServerIds: ["s3", "gone-since"] }} />);
+			// The one that is left out can be watched again; a server that no longer exists is not offered, and not lost either.
+			expect(screen.getByRole("button", { name: "重新监视 db" })).toBeVisible();
+			const choose = screen.getByRole("combobox", { name: "选择不监视的节点…" });
+			expect(within(choose).getAllByRole("option").map((option) => option.textContent)).toEqual(["选择不监视的节点…", "web", "build"]);
+			await user.selectOptions(choose, "build");
+			await user.click(screen.getByRole("button", { name: "重新监视 db" }));
+			await user.click(screen.getByRole("button", { name: "保存修改" }));
+			await waitFor(() => expect(saved()).toMatchObject({ serverIds: [], excludedServerIds: ["gone-since", "s2"] }));
+		});
+
+		it("names servers instead: then none is left out", async () => {
+			const user = userEvent.setup();
+			render(<CreateRuleForm defaultEscalationMinutes={30} servers={servers} playbooks={[]} onClose={vi.fn()} initialRule={{ ...rule, excludedServerIds: ["s3"] }} />);
+			await user.click(screen.getByRole("button", { name: "web" }));
+			expect(screen.queryByRole("combobox", { name: "选择不监视的节点…" })).not.toBeInTheDocument();
+			await user.click(screen.getByRole("button", { name: "保存修改" }));
+			await waitFor(() => expect(saved()).toMatchObject({ serverIds: ["s1"], excludedServerIds: [] }));
 		});
 	});
 

@@ -1,4 +1,5 @@
 import type { AlertRuleDto } from "@/lib/alert/rule-dto";
+import { ruleWatches } from "@/lib/alert/rule-targets";
 import type { AlertRuleTestOutcome } from "@/lib/alert/service";
 
 /** A rule as the page and the API hand it out (one shape for both: lib/alert/rule-dto.ts). */
@@ -66,6 +67,27 @@ export function channelLabel(t: (key: string, vars?: Record<string, string | num
 	const key = `alertRulesPage.channel.${ch}`;
 	const value = t(key);
 	return value === key ? ch : value;
+}
+
+/** Left-out servers are named while they are this few. */
+const NAMED_AT_MOST = 3;
+
+/** Which servers a rule watches, in words: every one, every one without some, or how many it names. */
+export function ruleCoverage(
+	t: (key: string, vars?: Record<string, string | number>) => string,
+	rule: Pick<AlertRule, "serverIds" | "excludedServerIds">,
+	servers: readonly ServerOption[],
+): string {
+	if (rule.serverIds.length > 0) {
+		return t("alertRulesPage.condition.nodeCount", { count: rule.serverIds.filter((id) => ruleWatches(rule, id)).length });
+	}
+	const names = servers.filter((server) => rule.excludedServerIds.includes(server.id)).map((server) => server.name);
+	// A reader who may not list servers gets the number; otherwise one that is gone since is not worth a word.
+	const count = servers.length > 0 ? names.length : rule.excludedServerIds.length;
+	if (count === 0) return t("alertRulesPage.condition.allNodes");
+	return names.length > 0 && count <= NAMED_AT_MOST
+		? t("alertRulesPage.condition.allNodesBut", { names: names.join(t("common.listSeparator")) })
+		: t("alertRulesPage.condition.allNodesButCount", { count });
 }
 
 /** Capacity forecasts count days until the resource runs out; everything else is a level or a rate. */

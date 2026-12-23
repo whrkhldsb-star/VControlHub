@@ -14,6 +14,7 @@ import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
 
 import { isCapacityMetric, type PlaybookOption, type ServerOption, type AlertRule } from "./alert-rule-types";
+import { RuleTargetsField, type RuleTargets } from "./rule-targets-field";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { APP_TIME_ZONE } from "@/lib/datetime/time-zone";
 
@@ -62,7 +63,7 @@ export function CreateRuleForm({
 		"swap_usage",
 	]);
 	const thresholdMax = percentMetrics.has(metric) ? 100 : 100_000;
-	const [selectedServerIds, setSelectedServerIds] = useState<string[]>(initialRule?.serverIds ?? []);
+	const [targets, setTargets] = useState<RuleTargets>({ serverIds: initialRule?.serverIds ?? [], excludedServerIds: initialRule?.excludedServerIds ?? [] });
 	const [selectedPlaybookIds, setSelectedPlaybookIds] = useState<string[]>(initialRule?.playbookIds ?? []);
 	const [cooldown, setCooldown] = useState(initialRule?.cooldownMinutes ?? 30);
 	const [escalationMinutes, setEscalationMinutes] = useState(initialRule?.escalationMinutes ?? defaultEscalationMinutes);
@@ -106,12 +107,6 @@ export function CreateRuleForm({
 			}
 			return [...prev, ch];
 		});
-	};
-	const toggleServer = (serverId: string) => {
-		setDirty(true);
-		setSelectedServerIds((prev) =>
-			prev.includes(serverId) ? prev.filter((id) => id !== serverId) : [...prev, serverId],
-		);
 	};
 	const togglePlaybook = (playbookId: string) => {
 		setDirty(true);
@@ -158,7 +153,8 @@ export function CreateRuleForm({
 				operator: resolvedOperator,
 				threshold: resolvedThreshold,
 				durationSeconds,
-				serverIds: selectedServerIds,
+				serverIds: targets.serverIds,
+				excludedServerIds: targets.serverIds.length > 0 ? [] : targets.excludedServerIds,
 				playbookIds: selectedPlaybookIds,
 				notifyChannels: channels,
 				cooldownMinutes: cooldown,
@@ -279,36 +275,7 @@ export function CreateRuleForm({
 						className="font-mono"
 					/>
 				</FormField>
-				<div className="space-y-1.5">
-					<label className="ui-label">
-						{t("alertRulesPage.createForm.targetNodes")}
-					</label>
-					<div data-tile className="flex flex-wrap gap-1.5 p-2">
-						{servers.length === 0 ? (
-							<span className="text-xs text-[var(--text-muted)]">
-								{t("alertRulesPage.createForm.noNodes")}
-							</span>
-						) : (
-							<>
-								<Chip
-									selected={selectedServerIds.length === 0}
-									onClick={() => setSelectedServerIds([])}
-								>
-									{t("alertRulesPage.createForm.allNodes")}
-								</Chip>
-								{servers.map((server) => (
-									<Chip
-										key={server.id}
-										selected={selectedServerIds.includes(server.id)}
-										onClick={() => toggleServer(server.id)}
-									>
-										{server.name}
-									</Chip>
-								))}
-							</>
-						)}
-					</div>
-				</div>
+				<RuleTargetsField servers={servers} value={targets} onChange={(next) => { setDirty(true); setTargets(next); }} />
 			</div>
 
 			<div data-tile className="space-y-1.5 p-3">

@@ -1,11 +1,33 @@
 "use client";
 
 import { ActionButton } from "@/components/action-button";
+import { PageGuide } from "@/components/page-guide";
 import { Plus } from "@/components/icons";
 import { Notice } from "@/components/ui-primitives";
 import { useI18n } from "@/lib/i18n/use-locale";
 
 import { channelLabel, deliveryStatusLabel, type TestResult } from "./alert-rule-types";
+
+/** How a rule turns into an alert, with links to the pages this reader may open. */
+export function AlertRulesGuide({ canManageSettings, canReadPlaybooks, canReadHealth }: {
+	canManageSettings: boolean;
+	canReadPlaybooks: boolean;
+	canReadHealth: boolean;
+}) {
+	const { t } = useI18n();
+	return (
+		<PageGuide
+			title={t("alertRulesPage.guide.title")}
+			summary={t("alertRulesPage.guide.summary")}
+			steps={[t("alertRulesPage.guide.step1"), t("alertRulesPage.guide.step2"), t("alertRulesPage.guide.step3")]}
+			links={[
+				...(canManageSettings ? [{ label: t("alertRulesPage.openNotificationSettings"), href: "/settings#notifications" }] : []),
+				...(canReadPlaybooks ? [{ label: t("alertRulesPage.openPlaybooks"), href: "/playbooks" }] : []),
+				...(canReadHealth ? [{ label: t("alertRulesPage.openVpsStatus"), href: "/vps-status" }] : []),
+			]}
+		/>
+	);
+}
 
 /** The page's commands, in its header: check the rules now, and create one. */
 export function AlertRulesHeaderActions({

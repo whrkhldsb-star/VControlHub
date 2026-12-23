@@ -6,7 +6,9 @@ import { ActionButton } from "@/components/action-button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { RefreshCw } from "@/components/icons";
 import { EmptyState, ListPanel, ListRow, ToggleChip } from "@/components/page-shell";
+import { RowActionsMenu } from "@/components/row-actions-menu";
 import { StatusBadge } from "@/components/status-badge";
+import { MenuItem } from "@/components/ui/menu";
 import { Badge, Notice } from "@/components/ui-primitives";
 import { formatDateTime } from "@/lib/datetime/format";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -26,6 +28,8 @@ type Props = {
 	ackIncident: (incidentId: string, openedAt: string) => Promise<void>;
 	/** Close an incident by hand. Absent: the list offers no such action. */
 	resolveIncident?: (incidentId: string, openedAt: string) => Promise<void>;
+	/** What takes an incident's server out of its rule; undefined where this reader may not change the rule. */
+	leaveOut?: (incident: AlertIncident) => (() => void) | undefined;
 	/** More incidents than the first page: the list used to stop at 100. */
 	hasMore?: boolean;
 	loadingMore?: boolean;
@@ -49,6 +53,7 @@ export function AlertIncidentsSection({
 	loadIncidents,
 	ackIncident,
 	resolveIncident,
+	leaveOut,
 	hasMore = false,
 	loadingMore = false,
 	loadMore,
@@ -128,6 +133,7 @@ export function AlertIncidentsSection({
 								busyAction={busyAction}
 								ackIncident={ackIncident}
 								resolveIncident={resolveIncident ? setPendingResolve : undefined}
+								leaveOut={leaveOut?.(incident)}
 							/>
 						))}
 					</div>
@@ -188,15 +194,17 @@ function ruleOwner(incident: AlertIncident, t: ReturnType<typeof useI18n>["t"]) 
 	return incident.ruleTeamName ? t("alertRulesPage.incidents.customerRule", { name: incident.ruleTeamName }) : "";
 }
 
-function IncidentRow({ incident, focused, busyAction, ackIncident, resolveIncident }: Pick<Props, "busyAction" | "ackIncident"> & {
+function IncidentRow({ incident, focused, busyAction, ackIncident, resolveIncident, leaveOut }: Pick<Props, "busyAction" | "ackIncident"> & {
 	incident: AlertIncident;
 	focused: boolean;
 	resolveIncident?: (incident: AlertIncident) => void;
+	leaveOut?: () => void;
 }) {
 	const { t, locale } = useI18n();
 	const closed = incident.status === "RESOLVED";
 	const openedAt = formatDateTime(incident.createdAt, locale);
 	const managedByPlatform = incident.canAcknowledge === false;
+	const mayAct = !closed && !managedByPlatform;
 	return (
 		<ListRow
 			className={`flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between${focused ? " bg-[var(--accent-bg)] ring-1 ring-inset ring-[var(--accent)]" : ""}`}
@@ -259,9 +267,9 @@ function IncidentRow({ incident, focused, busyAction, ackIncident, resolveIncide
 					</p>
 				) : null}
 			</div>
-			{!closed && !managedByPlatform && (incident.status === "OPEN" || resolveIncident) ? (
-				<div className="flex shrink-0 flex-wrap gap-2">
-					{incident.status === "OPEN" ? (
+			{(mayAct && (incident.status === "OPEN" || resolveIncident)) || leaveOut ? (
+				<div className="flex shrink-0 flex-wrap items-center gap-2">
+					{mayAct && incident.status === "OPEN" ? (
 						<ActionButton
 							size="sm"
 							variant="secondary"
@@ -271,7 +279,7 @@ function IncidentRow({ incident, focused, busyAction, ackIncident, resolveIncide
 							{t("alertRulesPage.incidents.ack")}
 						</ActionButton>
 					) : null}
-					{resolveIncident ? (
+					{mayAct && resolveIncident ? (
 						<ActionButton
 							size="sm"
 							variant="ghost"
@@ -280,6 +288,11 @@ function IncidentRow({ incident, focused, busyAction, ackIncident, resolveIncide
 						>
 							{t("alertRulesPage.incidents.resolve")}
 						</ActionButton>
+					) : null}
+					{leaveOut ? (
+						<RowActionsMenu name={[incidentTitle(incident, t), incident.ruleName].filter(Boolean).join(" · ")}>
+							<MenuItem onSelect={leaveOut}>{t("alertRulesPage.incidents.leaveOut", { server: incident.serverName })}</MenuItem>
+						</RowActionsMenu>
 					) : null}
 				</div>
 			) : null}
