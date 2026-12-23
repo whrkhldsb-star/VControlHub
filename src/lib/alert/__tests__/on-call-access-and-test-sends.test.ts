@@ -132,8 +132,9 @@ describe("S4-P1-2: an account that is paged can open and acknowledge the inciden
 		const { incidents } = await res.json() as { incidents: Array<Record<string, unknown>> };
 		expect(incidents).toEqual([expect.objectContaining({ id: "inc_1", canAcknowledge: true, ownedByPlatform: false })]);
 
-		const listed = sqlText(db.$queryRaw.mock.calls.at(-1)!);
-		expect(listed).toContain(`r."teamId" = <team_a> AND <u_call> = ANY(r."onCallUserIds")`);
+		// The list is read first; whether its servers still send data is asked about the rows it found.
+		const listed = db.$queryRaw.mock.calls.map((call: unknown[]) => sqlText(call));
+		expect(listed.join("\n")).toContain(`r."teamId" = <team_a> AND <u_call> = ANY(r."onCallUserIds")`);
 	});
 
 	it("leaves an alert manager's list unnarrowed", async () => {
