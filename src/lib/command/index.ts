@@ -26,3 +26,4 @@ export { assertWholeOnWindows, losesLinesOnWindows } from "./windows-command-lin
 export { registerCommandOutcomeHooks } from "./outcome-hooks";
 export { localizeCommandLog } from "./execution-log-messages";
 export { readCommandReissue, type CommandReissue, type CommandReissueRefusal } from "./reissue";
+export { firstRunFailures } from "./run-failures";

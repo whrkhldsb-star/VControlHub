@@ -24,6 +24,7 @@ Running shell commands on managed servers under change control. A `CommandReques
 | `cancellation.ts`, `dispatch-evidence.ts`, `policy-evidence.ts`, `visibility.ts` | Cross-process cancel monitor; `targetMayHaveRun`; policy evidence; who may read the command text |
 | `live-output.ts`, `platform-notices.ts` | What a running SSH command has printed so far; the executors' own sentences in `stderr` and their translation on display |
 | `reissue.ts` | Whether a producer that retries on its own may issue a request's operation again (`readCommandReissue`, exported from `@/lib/command`) |
+| `run-failures.ts` | The first failed target of each command request a reader may see, its stderr masked and cut to a line (`firstRunFailures`, exported from `@/lib/command`): scheduled task and playbook run lists show it |
 | `service.ts` | Barrel of the request and recovery functions |
 
 ## Lifecycle

@@ -1,5 +1,5 @@
 import { Prisma } from "@prisma/client";
-import { firstRunFailures } from "@/lib/scheduled-task/run-failures";
+import { firstRunFailures } from "@/lib/command";
 import { auditUserAction } from "@/lib/auth/audit-log";
 import { liveCustomerRowsWhere, playbookTeamWhere, rawActiveCustomerScope, type TeamSession } from "@/lib/auth/team-scope";
 import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";

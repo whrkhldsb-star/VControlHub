@@ -4,7 +4,7 @@ import { classifyCommandRiskForTargets } from "@/lib/command/risk-classifier";
 import type { Locale } from "@/lib/i18n/core";
 import { localizeStoredText } from "@/lib/i18n/stored-sentences";
 import { describeCron } from "./describe-cron";
-import { firstRunFailures } from "./run-failures";
+import { firstRunFailures } from "@/lib/command";
 import { listRecentScheduledTaskRuns, listScheduledTasks, scheduledTargetSystems } from "./task-queries";
 import { canReadScheduledTaskBody, projectScheduledTask } from "./visibility";
 

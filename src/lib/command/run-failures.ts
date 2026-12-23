@@ -1,6 +1,6 @@
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { rawServerScope, type TeamSession } from "@/lib/auth/team-scope";
-import { maskSecretsOnly } from "@/lib/command/output-masker";
+import { maskSecretsOnly } from "./output-masker";
 import { prisma } from "@/lib/db";
 
 type Failure = {
