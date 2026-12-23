@@ -17,7 +17,9 @@ vi.mock("@/lib/auth/api-guard", () => ({ withApiRoute: async (request: Request, 
   handler({ body: await request.json(), session: { userId: state.userId, currentTeamId: state.userId, roles: ["admin"] } }) }));
 vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: vi.fn() }));
 vi.mock("@/lib/server/team-access", () => ({ assertServerTeamAccess: async () => ({ ok: true }) }));
-vi.mock("@/lib/downloads/source-url", () => ({ assertDownloadSourceUrlSafe: async () => ({ ok: true }) }));
+vi.mock("@/lib/downloads/source-url", async (original) => ({
+  ...await original<typeof import("@/lib/downloads/source-url")>(), assertDownloadSourceUrlSafe: async () => ({ ok: true }),
+}));
 vi.mock("@/lib/i18n/translations", () => ({ t: (key: string) => key, getServerLocale: async () => "en" }));
 
 it.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("commits each batch item and its job together when a later enqueue fails", async () => {

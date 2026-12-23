@@ -56,10 +56,12 @@ describe("S5-P2-4: the audit log narrows to an incident and exports it without h
 		mocks.prisma.$queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([{ total: 0 }]);
 		const before = Date.now();
 		await listAuditLogs({ search: "web-1" });
+		const after = Date.now();
 		const { values } = mocks.prisma.$queryRaw.mock.calls.at(-2)![0];
 		const start = values.find((value: unknown) => value instanceof Date) as Date;
-		expect(before - start.getTime()).toBeGreaterThanOrEqual(AUDIT_SEARCH_DEFAULT_DAYS * 24 * 60 * 60 * 1000);
-		expect(before - start.getTime()).toBeLessThan((AUDIT_SEARCH_DEFAULT_DAYS + 1) * 24 * 60 * 60 * 1000);
+		const searched = start.getTime() + AUDIT_SEARCH_DEFAULT_DAYS * 24 * 60 * 60 * 1000;
+		expect(searched).toBeGreaterThanOrEqual(before);
+		expect(searched).toBeLessThanOrEqual(after);
 	});
 
 	it("reads the window from the query string as instants, and rejects a date it cannot read", () => {
