@@ -106,7 +106,8 @@ describe.runIf(runIntegration)("MCP command tools against PostgreSQL", () => {
 		expect((await prisma.commandRequest.findUniqueOrThrow({ where: { id: website.id } })).status).toBe("RUNNING");
 		const audit = await prisma.auditLog.findFirstOrThrow({ where: { action: "command.submit", actorId: owner, detail: { path: ["commandRequestId"], equals: row.id } } });
 		expect(audit.teamId).toBe(teamA);
-		expect(audit.detail).toMatchObject({ tokenId: tokens.execute.id, status: "APPROVED", targetCount: 1, requiresApproval: false, title: row.title });
+		expect(audit.detail).toMatchObject({ tokenId: tokens.execute.id, status: "APPROVED", targetCount: 1, requiresApproval: false, title: row.title, serverNames: [serverA.name], command: "uptime", riskLevel: "low" });
+		expect(audit.severity).toBe("INFO");
 	});
 
 	it("[MCP] refuses a server of another customer by name and by id, also when the id reaches the service unchecked", async () => {

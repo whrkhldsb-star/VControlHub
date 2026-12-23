@@ -90,6 +90,7 @@ function describeCode(field: string, value: string, t: TFn): string | null {
 	if (field === "type") return getBackupTypeLabel(t, value) === value ? null : getBackupTypeLabel(t, value);
 	if (field === "metric") return known(t, `alertRulesPage.metric.${value}`);
 	if (field === "riskLevel") return known(t, `aiPage.risk.${value.toLowerCase()}`);
+	if (field === "origin") return known(t, `requestsPage.origin.${value}`);
 	return null;
 }
 

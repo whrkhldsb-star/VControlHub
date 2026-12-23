@@ -10,9 +10,10 @@
 import { z } from "zod";
 import { auditUserAction } from "@/lib/auth/audit-log";
 import { bearerSessionForOperation, verifiedBearerToken } from "@/lib/auth/bearer-token";
-import { isCommandDerivedTitle } from "@/lib/audit/command-title";
+import { commandRecordSeverity } from "@/lib/audit/command-record";
 import { COMMAND_REASON_MAX_LENGTH, COMMAND_TITLE_MAX_LENGTH, createCommandSchema } from "@/lib/command/schema";
 import { cancelCommandRequest, createCommandRequest, listCommandTargetOptions } from "@/lib/command/service";
+import { commandSubmissionDetail } from "@/lib/command/submission-record";
 import { NotFoundError, RateLimitError, ValidationError } from "@/lib/errors";
 import { zodIssueDetails } from "@/lib/http/parse-search-params";
 import { t } from "@/lib/i18n/service-translations";
@@ -105,15 +106,8 @@ const runCommand = defineTool({
     // Without command:execute the service files it for approval (no_execute_permission); the website refuses instead.
     const command = await createCommandRequest(parsed.data, session, "api", undefined, { viaToken: true, filedByAgent: true });
     await auditUserAction(session.userId, "command.submit", {
-      commandRequestId: command.id,
-      // Audit readers need not be allowed to read the command: a title that repeats it is not copied here.
-      ...(isCommandDerivedTitle(command.title, command.command) ? { titleHidden: true } : { title: command.title }),
-      status: command.status,
-      targetCount: parsed.data.serverIds.length,
-      requiresApproval: Boolean(command.requiresApproval),
-      submissionMode: parsed.data.submissionMode,
-      ...tokenAuditDetail(session),
-    }, undefined, session.currentTeamId);
+      ...await commandSubmissionDetail(command, parsed.data.serverIds, parsed.data.submissionMode), ...tokenAuditDetail(session),
+    }, commandRecordSeverity(command.riskLevel), session.currentTeamId);
 
     const reader = bearerSessionForOperation(context.tokenSession, READ_COMMAND_ACCESS);
     const detail = reader

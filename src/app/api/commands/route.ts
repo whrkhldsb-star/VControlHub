@@ -8,9 +8,8 @@ import { ForbiddenError } from "@/lib/errors";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { COMMAND_LIMIT } from "@/lib/http/rate-limit-presets";
 import { auditUserAction } from "@/lib/auth/audit-log";
-import { isCommandDerivedTitle } from "@/lib/audit/command-title";
-import { auditTargetNames, commandExcerpt, commandRecordSeverity } from "@/lib/audit/command-record";
-import { maskSecretsOnly } from "@/lib/command/output-masker";
+import { commandRecordSeverity } from "@/lib/audit/command-record";
+import { commandSubmissionDetail } from "@/lib/command/submission-record";
 import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
@@ -81,21 +80,8 @@ export async function POST(request: Request) {
         );
       }
       const command = await createCommandRequest(parsed, session, "api");
-      await auditUserAction(session.userId, "command.submit", {
-        commandRequestId: command.id,
-        // A title that repeats the command (an API client's first-line default) is not copied: the command is kept
-        // below, and a reader who may not read it sees neither (redactHiddenCommandTitles).
-        ...(isCommandDerivedTitle(command.title, command.command) ? { titleHidden: true } : { title: command.title }),
-        status: command.status,
-        // Who ran what, where, on the record's own line: the risk, the servers by name, the command's start masked
-        // like its output.
-        riskLevel: command.riskLevel,
-        serverNames: await auditTargetNames(parsed.serverIds),
-        command: commandExcerpt(maskSecretsOnly(command.command) ?? ""),
-        targetCount: parsed.serverIds.length,
-        requiresApproval: Boolean(command.requiresApproval),
-        submissionMode: parsed.submissionMode,
-      }, commandRecordSeverity(command.riskLevel), session.currentTeamId);
+      await auditUserAction(session.userId, "command.submit", await commandSubmissionDetail(command, parsed.serverIds, parsed.submissionMode),
+        commandRecordSeverity(command.riskLevel), session.currentTeamId);
       const {
         id,
         title,

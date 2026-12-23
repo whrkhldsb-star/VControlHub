@@ -26,6 +26,7 @@ import { matchesCommandReview, verifyLockedCommandContent } from "./reviewed-con
 import { classifyCommandRiskForTargets, isHighOrCriticalRisk } from "./risk-classifier";
 import { clampRolloutConcurrency, createCommandSchema, type CreateCommandInput } from "./schema";
 import { enqueueApprovedCommandExecution } from "./service-execution";
+import { recordPlatformSubmission } from "./submission-record";
 import { losesLinesOnWindows } from "./windows-command-line";
 
 const SUBMISSION_TARGET_SELECT = { id: true, serverId: true, status: true, dispatchOrder: true, skipReason: true } as const;
@@ -386,6 +387,13 @@ export async function createCommandRequest(
     teamId: commandRequest.teamId,
     ownerUserId: payload.requesterId,
   });
+
+  // The command page and the agents' endpoint record what they file themselves (`source` "api").
+  if (source !== "api") {
+    await recordPlatformSubmission({ ...commandRequest, riskLevel: assessment.level, requiresApproval }, {
+      origin, requesterId: payload.requesterId, teamId: commandRequest.teamId, serverIds: payload.serverIds, submissionMode: payload.submissionMode,
+    }).catch((error: unknown) => commandLogger.warn("could not record a filed command", { commandRequestId: commandRequest.id, error: String(error) }));
+  }
 
   if (!requiresApproval) {
     // The request is durably APPROVED: if enqueuing fails now, the command

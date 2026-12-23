@@ -30,7 +30,7 @@ vi.mock("@/lib/command/service", () => ({
 vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
 vi.mock("@/lib/operation-task/service", () => ({ listOperationTaskResult: mocks.listOperationTaskResult }));
 vi.mock("@/lib/server/inventory", () => ({ getServerInventory: vi.fn() }));
-vi.mock("@/lib/db", () => ({ prisma: {} }));
+vi.mock("@/lib/db", () => ({ prisma: { server: { findMany: async () => [{ id: "s1", name: "web-1" }] } } }));
 
 const { handleMcpPost } = await import("../endpoint");
 const { withApiCopyLocale } = await import("@/lib/i18n/api-copy");
@@ -100,9 +100,9 @@ describe("MCP command tools", () => {
 		expect(session).toMatchObject({ userId: "u_owner", currentTeamId: "team_1", roles: [], permissions: ["command:create", "command:execute"] });
 		expect([source, recordCreation, options]).toEqual(["api", undefined, { viaToken: true, filedByAgent: true }]);
 		expect(mocks.auditUserAction).toHaveBeenCalledWith("u_owner", "command.submit", {
-			commandRequestId: "cmd1", title: "Command from an AI agent (MCP)", status: "APPROVED", targetCount: 1,
-			requiresApproval: false, submissionMode: "user", tokenId: "tok_1",
-		}, undefined, "team_1");
+			commandRequestId: "cmd1", title: "Command from an AI agent (MCP)", status: "APPROVED", riskLevel: "low", serverNames: ["web-1"],
+			command: "uptime", targetCount: 1, requiresApproval: false, submissionMode: "user", tokenId: "tok_1",
+		}, "INFO", "team_1");
 		expect(mocks.spendCommandBudget).toHaveBeenCalledOnce();
 		expect(result.value).toMatchObject({ id: "cmd1", status: "COMPLETED", finished: true, url: `${HUB}/requests?requestId=cmd1` });
 		expect(result.value.targets[0]).toMatchObject({ server: "web-1", exitCode: 0, stdout: "up 3 days", stdoutTruncated: true });
