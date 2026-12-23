@@ -28,7 +28,7 @@ export function BackupHeadlineNotice({ headline, t, locale, canCreate, canRestor
   // A failure already said explains a late schedule whose occurrence came before it.
   const lateShown = late && !(failedSince && failedSince.at >= late.dueAt) ? late : null;
   const warnings = [
-    failedSince ? <>{t("backupsPage.headline.failedSince", { time: time(failedSince.at) })} <a href={`#backup-${failedSince.id}`} className="underline">{t("backupsPage.headline.seeRecord")}</a></> : null,
+    failedSince ? <>{t(latest ? "backupsPage.headline.failedSince" : "backupsPage.headline.failedOnly", { time: time(failedSince.at) })} <a href={`#backup-${failedSince.id}`} className="underline">{t("backupsPage.headline.seeRecord")}</a></> : null,
     lateShown ? t("backupsPage.headline.late", { name: lateShown.schedule, time: time(lateShown.dueAt) }) : null,
     hostOverdue ? t("backupsPage.headline.hostOverdue", { time: time(hostOverdue) }) : null,
     latest?.offsite === "failed" ? t("backupsPage.headline.offsite.failed") : null,

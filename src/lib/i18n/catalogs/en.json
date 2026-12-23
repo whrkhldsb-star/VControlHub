@@ -1955,6 +1955,7 @@
   "backupsPage.headline.noneHint": "Make one under “{create}” below, or set a plan under “{schedule}”.",
   "backupsPage.headline.noneAsk": "Ask an administrator who may back up to make one or set a schedule.",
   "backupsPage.headline.failedSince": "A backup failed after it, at {time}.",
+  "backupsPage.headline.failedOnly": "The last backup failed at {time}.",
   "backupsPage.headline.seeRecord": "See the record",
   "backupsPage.headline.byHost": "made by the host's own timer",
   "backupsPage.headline.hostOverdue": "The host's own full backup has not come again since {time}: look at vcontrolhub-backup.timer on the host.",

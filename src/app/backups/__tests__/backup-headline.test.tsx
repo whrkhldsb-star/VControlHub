@@ -58,7 +58,8 @@ describe("the line at the top of the backups page", () => {
   });
 
   it("says in words that there is none yet, and what to do", () => {
-    const line = show({ latest: null, drill: null });
+    const line = show({ latest: null, drill: null, failedSince: { id: "b3", at } });
+    expect(line).toHaveTextContent("最近一次备份在 2026/12/23 05:27:00 失败了。");
     expect(line).toHaveAttribute("data-backup-headline", "warning");
     expect(line).toHaveTextContent("还没有成功的备份");
     expect(line).toHaveTextContent("在下方“创建并执行备份”做一次，或在“定时备份”里设一个计划。");
