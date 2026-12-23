@@ -22,6 +22,7 @@ import next from "next";
 import { isWebDavRequestTarget, stripWebDavTrailingSlash, WEBDAV_OVERRIDE_METHODS } from "@/lib/webdav/request-rewrite";
 import { closeWebSocketServer, setupWebSocketServer } from "@/lib/ws/notification-ws";
 import { forwardSshUpgrade } from "@/lib/ws/ssh-upgrade-forwarder";
+import { keepAnswerBehindCloudflare } from "@/lib/http/answered-status";
 import { stampPeerAddress } from "@/lib/http/peer-address";
 import { markPeerAddressStamping } from "@/lib/rate-limit/peer-address";
 import { createLogger, sanitizedRequestPath } from "@/lib/logging";
@@ -81,6 +82,7 @@ async function main() {
 	const server = createServer(async (req, res) => {
 		if (getWebDrainSignal().aborted) { res.writeHead(503, { Connection: "close" }).end(); return; }
 		stampPeerAddress(req);
+		keepAnswerBehindCloudflare(req, res);
 		const method = (req.method ?? "GET").toUpperCase();
 		if (isWebDavRequestTarget(req.url)) {
 			// Collections are addressed with a trailing slash, which Next would

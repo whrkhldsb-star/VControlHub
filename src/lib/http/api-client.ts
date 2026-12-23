@@ -2,6 +2,7 @@
 
 import { stringifyWithBigInt } from "@/lib/format/bigint-json";
 import { getCsrfTokenFromCookie } from "@/lib/http/csrf-token";
+import { asAnswered } from "@/lib/http/answered-status";
 import { ApiError, NetworkError } from "@/lib/http/api-client-error";
 import { encodeExpectedTeam, EXPECTED_TEAM_HEADER, EXPECTED_USER_HEADER } from "@/lib/http/expected-team";
 import { browserT, pageLocale } from "@/lib/i18n/browser-translations";
@@ -98,7 +99,7 @@ export async function apiRequest<T>(input: RequestInfo | URL, init: ApiRequestIn
 	const redirect = guarded ? "error" : fetchInit.redirect;
 	let response: Response;
 	try {
-		response = await fetch(target, { ...fetchInit, method, headers, ...(redirect ? { redirect } : {}) });
+		response = asAnswered(await fetch(target, { ...fetchInit, method, headers, ...(redirect ? { redirect } : {}) }));
 	} catch (error) {
 		throw unanswered(error, fetchInit.signal ?? request?.signal);
 	}
