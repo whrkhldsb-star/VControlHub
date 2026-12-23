@@ -27,6 +27,7 @@ import { t } from "@/lib/i18n/service-translations";
 import { largestAllowedWrite, type StorageWriteCapacity } from "@/lib/storage/access-control";
 import type { DownloadSourceResolution } from "@/lib/downloads/source-url";
 import { resolveDownloadRedirects } from "@/lib/downloads/redirect-chain";
+import { linkReachesServerItself } from "@/lib/downloads/source-url";
 import {
   notifyLogger,
   loadDownloadTeamId,
@@ -103,6 +104,10 @@ signal?: AbortSignal,
   // error 47 ("Maximum (0) redirects followed").
   const resolved = await resolveDownloadRedirects(url);
   if (!resolved.ok) throw new DownloadSourceRejectedError(resolved.reason);
+  // A redirect may lead where the link itself was refused for when the task was made.
+  if (await linkReachesServerItself(resolved.url, resolved.resolution, server.host)) {
+    throw new DownloadSourceRejectedError(t("apiDownloads.source.serverOwnAddress", { server: server.host }));
+  }
 
   const finalName = fileName || deriveDownloadFileNameFromUrl(url) || "download";
   const node = server.storageNode;

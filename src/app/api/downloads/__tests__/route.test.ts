@@ -476,6 +476,21 @@ describe("/api/downloads", () => {
     expect(execRemoteCommandMock).not.toHaveBeenCalled();
   });
 
+  it("[R4-5] refuses a direct download whose link with a port leads to the server that would fetch it", async () => {
+    lookupMock.mockResolvedValueOnce([{ address: "203.0.113.10", family: 4 }]);
+
+    const response = await POST(request({
+      url: "http://panel.example:8443/backup.tar",
+      serverId: "srv_1",
+      targetPath: "/srv/cloud/downloads",
+    }));
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toMatchObject({ error: expect.stringContaining("node-1") });
+    expect(prismaMock.downloadTask.create).not.toHaveBeenCalled();
+    expect(execRemoteCommandMock).not.toHaveBeenCalled();
+  });
+
   it("checks storage path grants before creating a download task", async () => {
     assertStorageAccessMock.mockResolvedValueOnce({ allowed: false, reason: "没有此存储节点或路径的访问授权" });
 

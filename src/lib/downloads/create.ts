@@ -14,7 +14,7 @@ import { storageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
 import { enqueueDownloadExecutionJob } from "./execution-worker";
 import { DownloadOutcomeError } from "./outcome-error";
 import { deriveDownloadFileNameFromUrl, isMagnetLink, normalizeDownloadFileName } from "./helpers";
-import { assertDownloadSourceUrlSafe, type DownloadSourceResolution } from "./source-url";
+import { assertDownloadSourceUrlSafe, linkReachesServerItself, type DownloadSourceResolution } from "./source-url";
 import { getDownloadTargetRelativePath, resolveDownloadTargetPath } from "./target-path";
 import { downloadWriteCapacity } from "./write-capacity";
 
@@ -120,6 +120,13 @@ export async function createDownloadTasks(
   }
 
   const relayMode = hasMagnet || isFileShare;
+  if (!relayMode) {
+    for (const url of urls) {
+      if (await linkReachesServerItself(url, sourceResolutions.get(url), server.host)) {
+        throw new DownloadOutcomeError("INVALID_INPUT", t("apiDownloads.source.serverOwnAddress", locale, { server: server.name }));
+      }
+    }
+  }
 
   for (const taskUrl of urls) {
     const name = (!isHttpBatch && safeFileName) || (isMagnetLink(taskUrl) ? null : deriveDownloadFileNameFromUrl(taskUrl) || "download");

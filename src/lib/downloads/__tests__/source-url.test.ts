@@ -5,7 +5,7 @@ const { lookupMock } = vi.hoisted(() => ({
   lookupMock: vi.fn(),
 }));
 
-import { assertDownloadSourceUrlSafe, sanitizeMagnetLink, validateDownloadSourceUrl } from "@/lib/downloads/source-url";
+import { assertDownloadSourceUrlSafe, linkReachesServerItself, sanitizeMagnetLink, validateDownloadSourceUrl } from "@/lib/downloads/source-url";
 import { withApiCopyLocale } from "@/lib/i18n/api-copy";
 
 vi.mock("node:dns/promises", () => ({
@@ -192,5 +192,23 @@ describe("a download link may name a port", () => {
 
   it("[P3-9] still refuses a private address whatever its port", () => {
     expect(validateDownloadSourceUrl("http://127.0.0.1:3202/file")).toMatchObject({ ok: false, reason: "不允许下载内网、本机或链路本地地址的资源" });
+  });
+});
+
+describe("linkReachesServerItself", () => {
+  const resolution = { hostname: "files.example.com", address: "203.0.113.20", port: 8080 };
+
+  it("[R4-5] finds a link with a port that leads to the server fetching it, by its address or its host name", async () => {
+    expect(await linkReachesServerItself("http://files.example.com:8080/x", resolution, "203.0.113.20")).toBe(true);
+    expect(await linkReachesServerItself("http://files.example.com:8080/x", resolution, "FILES.example.com")).toBe(true);
+    lookupMock.mockResolvedValueOnce([{ address: "::ffff:203.0.113.20", family: 6 }]);
+    expect(await linkReachesServerItself("http://files.example.com:8080/x", resolution, "vps.example.net")).toBe(true);
+  });
+
+  it("[R4-5] leaves alone a link without a port, and one leading to another server", async () => {
+    expect(await linkReachesServerItself("http://files.example.com/x", { ...resolution, port: 80 }, "203.0.113.20")).toBe(false);
+    expect(await linkReachesServerItself("http://files.example.com:8080/x", resolution, "198.51.100.7")).toBe(false);
+    lookupMock.mockRejectedValueOnce(new Error("ENOTFOUND"));
+    expect(await linkReachesServerItself("http://files.example.com:8080/x", resolution, "gone.example.net")).toBe(false);
   });
 });

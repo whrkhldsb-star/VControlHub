@@ -89,6 +89,27 @@ function isOwnAddress(address: string): boolean {
   return Object.values(os.networkInterfaces()).some((entries) => entries?.some((entry) => entry.address === address));
 }
 
+const unmapped = (address: string) => address.toLowerCase().replace(/^::ffff:/u, "");
+
+/**
+ * Whether a link with a port leads to the server that would fetch it: by the server's host name, or by an address
+ * the link resolved to that the server's host is or resolves to. That server reaches its own public address over
+ * its loopback, past a firewall that only guards what comes from outside, and the response would be kept as a file
+ * readable by whoever started the download. A link without a port reaches its ordinary web server, as it would from
+ * anywhere.
+ */
+export async function linkReachesServerItself(
+  url: string,
+  resolution: DownloadSourceResolution | undefined,
+  serverHost: string | null | undefined,
+): Promise<boolean> {
+  if (!resolution || !serverHost || !new URL(url).port) return false;
+  const host = serverHost.trim().toLowerCase().replace(/^\[(.*)\]$/u, "$1");
+  if (host === resolution.hostname) return true;
+  const own = isIP(host) ? [host] : (await lookup(host, { all: true, verbatim: true }).catch(() => [])).map((entry) => entry.address);
+  return own.some((address) => unmapped(address) === unmapped(resolution.address));
+}
+
 function hostnameMatchesBlockedSuffix(hostname: string, suffixes: string[]): boolean {
   const lower = hostname.toLowerCase();
   return suffixes.some((suffix) => {
