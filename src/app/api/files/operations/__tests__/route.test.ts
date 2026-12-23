@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
   list: vi.fn(),
   active: vi.fn(),
   requestCancel: vi.fn(),
+  count: vi.fn(),
   unique: vi.fn(),
   entries: vi.fn(),
   access: vi.fn(),
@@ -13,7 +14,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/db", () => ({
   prisma: {
-    job: { findMany: mocks.list, findUnique: mocks.unique, findFirst: mocks.active, updateMany: mocks.requestCancel },
+    job: { findMany: mocks.list, findUnique: mocks.unique, findFirst: mocks.active, updateMany: mocks.requestCancel, count: mocks.count },
     fileEntry: { findMany: mocks.entries },
     $transaction: mocks.transaction,
   },
@@ -58,6 +59,11 @@ describe("file operation task listing", () => {
     mocks.body = { id: payload.requestId };
     mocks.active.mockResolvedValue({ id: payload.requestId, payload });
     mocks.requestCancel.mockResolvedValue({ count: 0 });
+    mocks.count.mockResolvedValue(1);
+    // Ended a moment before the press: nothing was stopped, and it is no error either.
+    const late = await PATCH(new Request("http://local/api/files/operations", { method: "PATCH" }));
+    expect(await late.json()).toEqual({ requested: false });
+    mocks.count.mockResolvedValue(0);
     await expect(PATCH(new Request("http://local/api/files/operations", { method: "PATCH" }))).rejects.toThrow();
     expect(mocks.requestCancel).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ id: payload.requestId, createdBy: "user", teamId: "team" }),

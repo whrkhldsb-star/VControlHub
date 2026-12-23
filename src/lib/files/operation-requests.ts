@@ -264,15 +264,15 @@ export async function listFileOperations(session: SessionPayload) {
 }
 
 export async function cancelFileOperation(session: SessionPayload, id: string) {
-  const where: Prisma.JobWhereInput = {
-    id,
-    createdBy: session.userId,
-    type: FILE_OPERATION_JOB_TYPE,
-    ...teamWhere(session),
-    status: { in: ["PENDING", "RUNNING"] },
+  const own: Prisma.JobWhereInput = { id, createdBy: session.userId, type: FILE_OPERATION_JOB_TYPE, ...teamWhere(session) };
+  const where: Prisma.JobWhereInput = { ...own, status: { in: ["PENDING", "RUNNING"] } };
+  // It ended between the last look at the list and the press: nothing is left to stop, which is no failure.
+  const ended = async () => {
+    if (await prisma.job.count({ where: own }) === 0) throw new ValidationError(apiCopy("apiCopy.files.op.taskUnavailable"));
+    return { requested: false };
   };
   const job = await prisma.job.findFirst({ where, select: { payload: true } });
-  if (!job) throw new ValidationError(apiCopy("apiCopy.files.op.taskUnavailable"));
+  if (!job) return ended();
   const requested = await prisma.job.updateMany({
     where,
     data: {
@@ -282,6 +282,5 @@ export async function cancelFileOperation(session: SessionPayload, id: string) {
       },
     },
   });
-  if (!requested.count) throw new ValidationError(apiCopy("apiCopy.files.op.taskUnavailable"));
-  return { requested: true };
+  return requested.count ? { requested: true } : ended();
 }
