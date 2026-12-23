@@ -165,7 +165,7 @@ describe("SSH connection pool", () => {
     const lock = Promise.withResolvers<typeof releaseLock>();
     acquireLock.mockReturnValueOnce(lock.promise);
     const pending = execRemoteCommand(target);
-    await vi.waitFor(() => expect(acquireLock).toHaveBeenCalledWith("server-delete", "srv"));
+    await vi.waitFor(() => expect(acquireLock).toHaveBeenCalledWith("server-delete", "srv", { shared: true }));
     expect(state.connectCount).toBe(0);
     findServer.mockResolvedValueOnce(null);
     lock.resolve(releaseLock);

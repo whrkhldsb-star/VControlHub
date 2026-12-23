@@ -1,4 +1,4 @@
-import { withServerLifecycleLock } from "@/lib/ssh/lifecycle-lock";
+import { withServerInUse } from "@/lib/ssh/lifecycle-lock";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { t } from "@/lib/i18n/service-translations";
 import { createWriteStream, openSync, unlinkSync } from "node:fs";
@@ -46,7 +46,7 @@ export async function runVpsBackupRecord(recordId: string, options: BackupExecut
     return { success: false, fileSize: null, checksumSha256: null, localPath: null, remotePath: null,
       errorMessage: apiCopy("apiCopy.vpsbackuprecord.not.found.54bb3bdf", { v0: recordId }) };
   }
-  return withServerLifecycleLock(parent.serverId, () => runLockedBackup(recordId, parent.serverId, options));
+  return withServerInUse(parent.serverId, () => runLockedBackup(recordId, parent.serverId, options));
 }
 
 function loadBackup(recordId: string, serverId: string, options: BackupExecutionOptions) {

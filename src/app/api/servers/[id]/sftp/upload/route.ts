@@ -17,7 +17,7 @@ import { CSRF_FAILURE_MESSAGE, requestPassesCsrfCheck } from "@/lib/auth/csrf-re
 import type { SessionPayload } from "@/lib/auth/session";
 import { GENERAL_WRITE_LIMIT, withRateLimit, rateLimitResponse } from "@/lib/http/rate-limit-presets";
 import { uploadFile, sanitizeRemotePath, sanitizeFileName } from "@/lib/ssh/sftp-service";
-import { withServerLifecycleLock } from "@/lib/ssh/lifecycle-lock";
+import { withServerInUse } from "@/lib/ssh/lifecycle-lock";
 import { loadEnabledServerForSftp } from "@/lib/ssh/server-target";
 import { assertSftpPathAccess } from "@/lib/ssh/sftp-access-control";
 import { assertServerTeamAccess } from "@/lib/server/team-access";
@@ -127,9 +127,9 @@ async function handleUpload(
     const safeName = sanitizeFileName(file.name);
     const safeDir = sanitizeRemotePath(remoteDir);
     const fullPath = `${safeDir.replace(/\/$/, "")}/${safeName}`;
-    // A transfer takes this lock too. Keep the authorized endpoint through
+    // A transfer waits for this. Keep the authorized endpoint through
     // both realpath checks and the final byte of the upload.
-    const bytesWritten = await withServerLifecycleLock(id, async () => {
+    const bytesWritten = await withServerInUse(id, async () => {
       const target = await loadEnabledServerForSftp(id, teamAccess.server.teamId, teamAccess.server, request.signal);
       const root = await assertSftpPathAccess({ session, serverId: id, paths: [fullPath], mutation: true, target, signal: request.signal });
       const stream = Readable.fromWeb(file.stream() as import("node:stream/web").ReadableStream);

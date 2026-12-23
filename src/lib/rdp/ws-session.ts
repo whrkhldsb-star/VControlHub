@@ -1,17 +1,17 @@
 /**
  * The first frame of an RDP WebSocket: the ticket is claimed, the session
  * slot taken and the guacd tunnel opened, whose handshake hands Windows the
- * credentials only after the authorization is checked again under the
- * server's delete lock. The connection itself lives in ./ws-connection.
+ * credentials only after the authorization is checked again while the
+ * server is held against a transfer. The connection itself lives in ./ws-connection.
  */
 import { createConnection } from "node:net";
 import { StringDecoder } from "node:string_decoder";
 import { WebSocket } from "ws";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { verifySessionToken } from "@/lib/auth/session";
-import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { decrypt } from "@/lib/crypto/service";
 import { getRdpSessionRuntimeConfig } from "@/lib/settings/runtime";
+import { withServerInUse } from "@/lib/ssh/lifecycle-lock";
 import { closeSocket } from "@/lib/ws/close-socket";
 import { rdpCertificateOptions } from "./certificate";
 import { RDP_AUDIO_MIMETYPES, rdpAudioEnabled, rdpClipboardEnabled, rdpImageMimetypes } from "./features";
@@ -70,21 +70,16 @@ function onGuacdError(conn: RdpConnection, row: string[]) {
  conn.close("Windows RDP connection failed (check credentials, NLA and certificate)", 1011, upstreamFailureStatus(status, row[1] ?? ""));
 }
 
-/** guacd named the parameters it wants: check the authorization again under the server's delete lock, then connect. */
+/** guacd named the parameters it wants: check the authorization again while no transfer can start, then connect. */
 function authorizeAndConnect(conn: RdpConnection, target: RdpTarget, args: string[], options: Record<string, string>, tunnel: TunnelPhase) {
- void (async () => {
-  const release = await acquireAdvisoryLock("server-delete", target.id);
-  try {
-   await conn.revalidate!();
-   if (conn.stopped || conn.tunnelEnding || conn.ws.readyState !== WebSocket.OPEN) return;
-   const password = decrypt(target.rdpPassword!);
-   conn.tunnel?.write(instruction("size", String(conn.desktop.width), String(conn.desktop.height), "96") + instruction("audio", ...(conn.audioAllowed ? RDP_AUDIO_MIMETYPES : [])) + instruction("video") + instruction("image", ...conn.imageMimetypes) +
-    instruction("connect", ...args.map(key => key === "password" ? password : key.startsWith("VERSION_") ? "VERSION_1_5_0" : options[key] ?? "")));
-   tunnel.phase = "ready";
-  } finally {
-   await release();
-  }
- })().catch(() => conn.close("RDP session authorization expired", 1008));
+ void withServerInUse(target.id, async () => {
+  await conn.revalidate!();
+  if (conn.stopped || conn.tunnelEnding || conn.ws.readyState !== WebSocket.OPEN) return;
+  const password = decrypt(target.rdpPassword!);
+  conn.tunnel?.write(instruction("size", String(conn.desktop.width), String(conn.desktop.height), "96") + instruction("audio", ...(conn.audioAllowed ? RDP_AUDIO_MIMETYPES : [])) + instruction("video") + instruction("image", ...conn.imageMimetypes) +
+   instruction("connect", ...args.map(key => key === "password" ? password : key.startsWith("VERSION_") ? "VERSION_1_5_0" : options[key] ?? "")));
+  tunnel.phase = "ready";
+ }).catch(() => conn.close("RDP session authorization expired", 1008));
 }
 
 function onGuacdInstruction(conn: RdpConnection, target: RdpTarget, options: Record<string, string>, tunnel: TunnelPhase, row: string[]) {

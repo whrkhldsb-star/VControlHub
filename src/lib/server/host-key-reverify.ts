@@ -8,7 +8,7 @@ import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import { serviceT } from "@/lib/i18n/service-locale";
 import { canonicalHostKeyFingerprint } from "@/lib/ssh/fingerprint";
 import { probeSshHostKey, SshHostKeyApprovalRequiredError } from "@/lib/ssh/host-key";
-import { withServerLifecycleLock } from "@/lib/ssh/lifecycle-lock";
+import { withServerExclusive } from "@/lib/ssh/lifecycle-lock";
 import { findServerProfileForSession, probeEndpointWhere, type ServerProfileRecord } from "./service-profile-includes";
 
 type TeamSession = Pick<SessionPayload, "userId" | "roles" | "currentTeamId">;
@@ -90,7 +90,7 @@ export async function reverifyServerHostKey(
   session?: TeamSession | null,
   approvedHostKeySha256?: string | null,
 ): Promise<HostKeyReverifyResult> {
-  return withServerLifecycleLock(serverId, async () => {
+  return withServerExclusive(serverId, async () => {
     const t = await serviceT();
     const current = await findServerProfileForSession(serverId, session);
     if (!current) throw new NotFoundError(t("backend.server.nodeNotFound"));

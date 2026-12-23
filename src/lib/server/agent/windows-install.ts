@@ -2,7 +2,7 @@ import type { Prisma } from "@prisma/client";
 import { config } from "@/lib/config/env";
 import { prisma } from "@/lib/db";
 import { powershellLiteral, withWindowsAgentInstallLock } from "../agent-lifecycle-scripts";
-import { withServerLifecycleLock } from "@/lib/ssh/lifecycle-lock";
+import { withServerExclusive } from "@/lib/ssh/lifecycle-lock";
 import { AGENT_WINDOWS_TASK_NAME } from "./constants";
 import { POWERSHELL_ENABLE_TLS12 } from "./host-scripts";
 import { PROTECT_WINDOWS_AGENT_PATH } from "@/lib/agent-install/service-templates";
@@ -154,7 +154,7 @@ export function buildWindowsAgentInstaller(hubUrl: string) {
  * and the old one drained.
  */
 export function prepareWindowsAgentInstall(serverId: string, teamId?: string | null, scope: Prisma.ServerWhereInput = {}) {
-  return withServerLifecycleLock(serverId, () => prepareWindowsAgentInstallUnderLock(serverId, teamId, scope));
+  return withServerExclusive(serverId, () => prepareWindowsAgentInstallUnderLock(serverId, teamId, scope));
 }
 
 async function prepareWindowsAgentInstallUnderLock(serverId: string, teamId?: string | null, scope: Prisma.ServerWhereInput = {}) {

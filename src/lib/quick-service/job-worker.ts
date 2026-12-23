@@ -1,4 +1,4 @@
-import { withServerLifecycleLock } from "@/lib/ssh/lifecycle-lock";
+import { withServerInUse } from "@/lib/ssh/lifecycle-lock";
 import { t } from "@/lib/i18n/service-translations";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { JobStatus, type Prisma } from "@prisma/client";
@@ -396,7 +396,7 @@ const quickServiceWorker = defineJob<Prisma.InputJsonValue>({
 	retryAfterMs: 60_000,
 	withLock(job, work) {
 		const { serverId } = parseQuickServiceJobPayload(job.payload);
-		return serverId ? withServerLifecycleLock(serverId, work) : work();
+		return serverId ? withServerInUse(serverId, work) : work();
 	},
 	async run(context) {
 		// The terminal transition scrubs install credentials in the same transaction.

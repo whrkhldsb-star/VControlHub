@@ -3,7 +3,7 @@ import { config } from "@/lib/config/env";
 import { getLockKeys, lockForTransaction } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
 import type { Prisma } from "@prisma/client";
-import { withServerLifecycleLock } from "@/lib/ssh/lifecycle-lock";
+import { withServerInUse } from "@/lib/ssh/lifecycle-lock";
 
 const channel = "vch_terminal_handover";
 const namespace = "server-terminal-session";
@@ -47,7 +47,7 @@ export async function closeTerminalRegistry() {
 
 /** Register before the final authorization check or opening the transport. */
 export function registerTerminalSession(serverId: string, close: () => void) {
-  return withServerLifecycleLock(serverId, async () => {
+  return withServerInUse(serverId, async () => {
     const registry = await (connecting ??= openRegistry());
     const { k1, k2 } = getLockKeys(namespace, serverId);
     await registry.client.query("SELECT pg_advisory_lock_shared($1,$2)", [k1, k2]);

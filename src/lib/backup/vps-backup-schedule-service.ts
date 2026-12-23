@@ -236,8 +236,8 @@ export async function dispatchDueVpsBackupSchedules(signal?: AbortSignal): Promi
 				});
 				if (!parent) return "claimed-elsewhere" as const;
 				// Overlap guard: if the previous cycle for this server is still
-				// PENDING/RUNNING (slow backup + short cron), skip this occurrence
-				// even when the active backup holds the exclusive server-delete lock.
+				// PENDING/RUNNING (slow backup + short cron), skip this occurrence,
+				// also while a change of the server holds its lifecycle lock.
 				const inFlight = await tx.vpsBackupRecord.count({
 					where: { serverId: schedule.serverId, status: { in: ["PENDING", "RUNNING"] } },
 				});

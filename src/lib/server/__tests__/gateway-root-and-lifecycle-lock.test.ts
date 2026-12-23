@@ -5,10 +5,10 @@ vi.mock("@/lib/concurrency/advisory-lock", () => ({
 	acquireAdvisoryLock: vi.fn(async () => async () => {}),
 }));
 
-import { withServerLifecycleSharedLock as withSshSharedLock, withServerLifecycleLock, withServerLifecycleSharedLock } from "@/lib/ssh/lifecycle-lock";
+import { withServerExclusive, withServerInUse } from "@/lib/ssh/lifecycle-lock";
 import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 
-describe("R13 deep remediation regressions", () => {
+describe("direct gateway root and server lifecycle lock", () => {
 	it("hardens python direct gateway canonical root comparison and hex signature validation", () => {
 		const src = pythonGatewaySource();
 		expect(src).toContain("CANONICAL_ROOT = os.path.realpath(ROOT)");
@@ -17,14 +17,14 @@ describe("R13 deep remediation regressions", () => {
 
 	it("reuses a server operation's lock inside the SSH transport", async () => {
 		vi.mocked(acquireAdvisoryLock).mockClear();
-		await withServerLifecycleLock("srv-1", () => withSshSharedLock("srv-1", async () => "ok"));
+		await withServerExclusive("srv-1", () => withServerInUse("srv-1", async () => "ok"));
 		expect(acquireAdvisoryLock).toHaveBeenCalledTimes(1);
 	});
 
 	it("fails fast instead of self-deadlocking when upgrading a held shared lifecycle lock to exclusive", async () => {
 		await expect(
-			withServerLifecycleSharedLock("srv-1", async () =>
-				withServerLifecycleLock("srv-1", async () => "unreachable"),
+			withServerInUse("srv-1", async () =>
+				withServerExclusive("srv-1", async () => "unreachable"),
 			),
 		).rejects.toThrow(/Cannot upgrade shared server lifecycle lock to exclusive/);
 	});

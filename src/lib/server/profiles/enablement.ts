@@ -10,7 +10,7 @@ import { detectOsDialect, serializeDialect } from "@/lib/ssh/os-dialect";
 import { checkStorageNodeHealth } from "@/lib/storage/service-nodes";
 import { resolveStorageSshCredentials } from "@/lib/ssh/sftp-credentials";
 import { isNativeAgentVersion } from "../agent-version";
-import { withServerLifecycleLock } from "@/lib/ssh/lifecycle-lock";
+import { withServerExclusive } from "@/lib/ssh/lifecycle-lock";
 import { normalizeServerInput } from "../config";
 import { auditHostKeyRetrust } from "../host-key-reverify";
 import { applyServerDirectGatewayState } from "../service-direct-gateway";
@@ -30,7 +30,7 @@ export async function toggleServerEnabled(
   approvedHostKeySha256?: string | null,
   enabled?: boolean,
 ) {
-  return withServerLifecycleLock(serverId, () => toggleServerEnabledUnderLock(serverId, session, approvedHostKeySha256, enabled));
+  return withServerExclusive(serverId, () => toggleServerEnabledUnderLock(serverId, session, approvedHostKeySha256, enabled));
 }
 
 async function toggleServerEnabledUnderLock(

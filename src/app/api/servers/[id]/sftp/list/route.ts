@@ -1,4 +1,4 @@
-import { withServerLifecycleLock } from "@/lib/ssh/lifecycle-lock";
+import { withServerInUse } from "@/lib/ssh/lifecycle-lock";
 import { apiCopy } from "@/lib/i18n/api-copy";
 /**
  * POST /api/servers/[id]/sftp/list — list directory contents on remote server
@@ -30,7 +30,7 @@ export async function POST(
     },
     async ({ body, session }) => {
       const { id } = await params;
-      return withServerLifecycleLock(id, async () => {
+      return withServerInUse(id, async () => {
         const teamAccess = await assertServerTeamAccess(session, id, "fileRead");
         if (!teamAccess.ok) return teamAccess.response;
         const target = await loadEnabledServerForSftp(id, teamAccess.server.teamId, teamAccess.server, request.signal);

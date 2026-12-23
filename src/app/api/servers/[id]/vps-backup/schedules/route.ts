@@ -1,4 +1,4 @@
-import { withServerLifecycleLock } from "@/lib/ssh/lifecycle-lock";
+import { withServerInUse } from "@/lib/ssh/lifecycle-lock";
 /**
  * GET  /api/servers/[id]/vps-backup/schedules — list VPS backup schedules
  * POST /api/servers/[id]/vps-backup/schedules — create a VPS backup schedule
@@ -57,7 +57,7 @@ export async function POST(
 			rateLimit: GENERAL_WRITE_LIMIT,
 			bodySchema: createSchema,
 		},
-		async ({ session, body }) => withServerLifecycleLock(serverId, async () => {
+		async ({ session, body }) => withServerInUse(serverId, async () => {
 			const teamAccess = await assertServerTeamAccess(session, serverId, "manage");
 			if (!teamAccess.ok) return teamAccess.response;
 

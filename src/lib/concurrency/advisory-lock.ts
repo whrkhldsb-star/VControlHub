@@ -110,6 +110,8 @@ const NAMESPACE_KEYS: Record<string, number> = {
   "storage-node-default": 45090,
   /** Serialize AI Ops mode/provider binding reads and writes without a full-table lock on settings. */
   "ai-ops-settings": 45091,
+  /** Serialize starting, stopping and checking a server's file proxy (one row and one remote process). */
+  "server-file-proxy": 45092,
 };
 
 function connectionStringForPg() {

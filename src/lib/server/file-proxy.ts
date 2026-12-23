@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { ServerFileProxy } from "@prisma/client";
 import { auditUserAction } from "@/lib/auth/audit-log";
 import type { SessionPayload } from "@/lib/auth/session";
+import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
 import { AppError, NotFoundError } from "@/lib/errors";
 import type { Locale } from "@/lib/i18n/core";
@@ -11,7 +12,7 @@ import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select
 import { decryptServerPassword, decryptStoredSshKey } from "@/lib/ssh/ssh-key-crypto";
 import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
 import { buildFileProxyScript, fileProxyProcessCommand, startFileProxyCommand, sanitizeFileProxyOrigin } from "./file-proxy-script";
-import { withServerLifecycleLock } from "@/lib/ssh/lifecycle-lock";
+import { withServerInUse } from "@/lib/ssh/lifecycle-lock";
 import { isServerStorageEndpoint } from "./storage-endpoint";
 
 const FILE_PROXY_TTL_MS = 2 * 60 * 60 * 1000;
@@ -274,15 +275,21 @@ export function manageFileProxy(
   session: SessionPayload, id: string, teamId: string | null, locale: Locale,
   operation: "status" | "start" | "stop", origin: string | null,
 ) {
-  // Transfer holds this lock through commit. After waiting, recheck the owner before loading secrets.
-  return withServerLifecycleLock(id, async () => {
-    const server = await loadProxyServer(id, teamId, operation === "stop");
-    if (!server) throw new NotFoundError(t("apiServersFileProxy.serverNotFound", locale));
-    const proxy = await prisma.serverFileProxy.findUnique({
-      where: { serverId_proxyType: { serverId: id, proxyType: "python_http" } },
-    });
-    if (operation === "start") return startProxy(server, proxy, locale, session, origin);
-    if (operation === "stop") return stopProxy(server, proxy, locale, session);
-    return getProxyStatus(server, proxy, locale);
+  // A transfer holds the server through commit. After waiting, recheck the owner before loading secrets.
+  return withServerInUse(id, async () => {
+    // One at a time: a status check of a proxy that is still starting stops its process.
+    const release = await acquireAdvisoryLock("server-file-proxy", id);
+    try {
+      const server = await loadProxyServer(id, teamId, operation === "stop");
+      if (!server) throw new NotFoundError(t("apiServersFileProxy.serverNotFound", locale));
+      const proxy = await prisma.serverFileProxy.findUnique({
+        where: { serverId_proxyType: { serverId: id, proxyType: "python_http" } },
+      });
+      if (operation === "start") return await startProxy(server, proxy, locale, session, origin);
+      if (operation === "stop") return await stopProxy(server, proxy, locale, session);
+      return await getProxyStatus(server, proxy, locale);
+    } finally {
+      await release();
+    }
   });
 }

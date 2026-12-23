@@ -10,7 +10,7 @@ import { delayAgentPoll } from "@/lib/ssh/agent-transport";
 import { buildSshParamsFromServer, execRemoteCommand } from "@/lib/ssh/client";
 import { withLinuxAgentInstallLock } from "../agent-lifecycle-scripts";
 import { isNativeAgentVersion } from "../agent-version";
-import { withServerLifecycleLock } from "@/lib/ssh/lifecycle-lock";
+import { withServerExclusive } from "@/lib/ssh/lifecycle-lock";
 import { AGENT_DRAIN_BUDGET_MS } from "./constants";
 import { asRoot } from "./host-scripts";
 import { awaitPreviousAgentIdle, stageLinuxAgentToken, tokenHash } from "./identity";
@@ -21,7 +21,7 @@ const ACTIVATION_WINDOW_MS = 100_000;
 
 // compat(remove by 2027-06-30): legacy script agent sunset
 export function installServerAgent(serverId: string, teamId?: string | null, scope: Prisma.ServerWhereInput = {}) {
-  return withServerLifecycleLock(serverId, () => installServerAgentUnderLock(serverId, teamId, scope));
+  return withServerExclusive(serverId, () => installServerAgentUnderLock(serverId, teamId, scope));
 }
 
 // compat(remove by 2027-06-30): legacy script agent sunset

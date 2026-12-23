@@ -24,7 +24,7 @@ const { db, ssh, audit, ownerSession, profile } = vi.hoisted(() => {
 vi.mock("@/lib/db", () => ({ prisma: db, isUniqueViolation: () => false }));
 vi.mock("@/lib/ssh/client", () => ({ execRemoteCommand: ssh.execRemoteCommand }));
 vi.mock("@/lib/auth/audit-log", () => audit);
-vi.mock("@/lib/ssh/lifecycle-lock", () => ({ withServerLifecycleLock: (_id: string, work: () => unknown) => work() }));
+vi.mock("@/lib/ssh/lifecycle-lock", () => ({ withServerExclusive: (_id: string, work: () => unknown) => work() }));
 vi.mock("@/lib/server/service-profile-includes", () => ({
 	findServerProfileForSession: profile.findServerProfileForSession,
 	probeEndpointWhere: (server: { id: string; hostKeySha256: string | null }, enabled: boolean) => ({ id: server.id, hostKeySha256: server.hostKeySha256, enabled }),

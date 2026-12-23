@@ -2,7 +2,7 @@
 import { PassThrough } from "node:stream";
 import { getLockKeys } from "@/lib/concurrency/advisory-lock";
 import { pollFileAgent } from "@/lib/storage/agent-file-queue";
-import { holdServerLockForDownload, withServerLifecycleLock } from "@/lib/ssh/lifecycle-lock";
+import { holdServerLockForDownload, withServerInUse } from "@/lib/ssh/lifecycle-lock";
 import { closeTerminalRegistry, registerTerminalSession } from "../terminal-handover";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -21,6 +21,13 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("handover wi
   const tokenHash = "12".repeat(32);
   const actor: SessionPayload = { userId: id, username: id, currentTeamId: null, roles: ["admin"], mustChangePassword: false };
   const transfer = () => transferServerToCustomer(id, newTeam, actor, { previousTeamId: oldTeam, credentialsRotated: true });
+  /** A request for the server's lock is queued in PostgreSQL behind its holders. */
+  const lockWaiting = async (serverId: string) => {
+    const { k1, k2 } = getLockKeys("server-delete", serverId);
+    const [row] = await prisma.$queryRaw<Array<{ waiting: boolean }>>`
+      SELECT EXISTS(SELECT FROM pg_locks WHERE locktype='advisory' AND NOT granted AND classid = ${k1 >>> 0}::oid AND objid = ${k2 >>> 0}::oid) AS waiting`;
+    return row?.waiting;
+  };
 
   beforeAll(async () => {
     assertDisposableTestDatabase();
@@ -35,7 +42,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("handover wi
   afterAll(async () => {
     await closeTerminalRegistry();
     await prisma.costEntry.deleteMany({ where: { id: { startsWith: id } } });
-    await prisma.server.deleteMany({ where: { id: id + "-ledger" } });
+    await prisma.server.deleteMany({ where: { id: { in: [id + "-ledger", id + "-busy"] } } });
     await prisma.storageNode.deleteMany({ where: { id } });
     await prisma.server.deleteMany({ where: { id } });
     await prisma.auditLog.deleteMany({ where: { actorId: id } });
@@ -60,6 +67,27 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("handover wi
       [`${id}-source-1`]: oldTeam, [`${id}-adjust-1`]: oldTeam, [other.id]: oldTeam,
       [`${id}-source0`]: newTeam, [`${id}-adjust0`]: newTeam, [`${id}-source1`]: newTeam, [`${id}-adjust1`]: newTeam,
     });
+  });
+
+  it("runs ordinary operations on the server side by side, and hands it over once the last has finished", async () => {
+    const serverId = id + "-busy";
+    await prisma.server.create({ data: { id: serverId, name: serverId, host: "busy.test", username: "ops", teamId: oldTeam } });
+    const inside = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    const finish = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    const work = inside.map((entered, index) => withServerInUse(serverId, async () => {
+      entered.resolve();
+      await finish[index]!.promise;
+    }));
+    await Promise.all(inside.map(({ promise }) => promise));
+    const handover = transferServerToCustomer(serverId, newTeam, actor, { previousTeamId: oldTeam, credentialsRotated: true });
+    await expect.poll(() => lockWaiting(serverId)).toBe(true);
+    finish[0]!.resolve();
+    await work[0];
+    expect(await lockWaiting(serverId)).toBe(true);
+    expect((await prisma.server.findUniqueOrThrow({ where: { id: serverId } })).teamId).toBe(oldTeam);
+    finish[1]!.resolve();
+    await Promise.all([work[1], handover]);
+    expect((await prisma.server.findUniqueOrThrow({ where: { id: serverId } })).teamId).toBe(newTeam);
   });
 
   it("requires a terminal receipt even if the transport has lost its unlogged call", async () => {
@@ -101,15 +129,10 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("handover wi
     const closures = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
     const release = await Promise.all(closures.map(done => registerTerminalSession(id, done.resolve)));
     const stream = new PassThrough();
-    await withServerLifecycleLock(id, () => withServerLifecycleLock(id, async () => holdServerLockForDownload(stream)));
+    await withServerInUse(id, () => withServerInUse(id, async () => holdServerLockForDownload(stream)));
     const handover = transferServerToCustomer(id, newTeam, actor, { credentialsRotated: true, previousTeamId: oldTeam, fileAgentStopped: true });
     try {
-      const { k1, k2 } = getLockKeys("server-delete", id);
-      await expect.poll(async () => {
-        const [row] = await prisma.$queryRaw<Array<{ waiting: boolean }>>`
-          SELECT EXISTS(SELECT FROM pg_locks WHERE locktype='advisory' AND NOT granted AND classid = ${k1 >>> 0}::oid AND objid = ${k2 >>> 0}::oid) AS waiting`;
-        return row?.waiting;
-      }).toBe(true);
+      await expect.poll(() => lockWaiting(id)).toBe(true);
       stream.destroy();
       await Promise.all(closures.map(done => done.promise));
       release[0]!();

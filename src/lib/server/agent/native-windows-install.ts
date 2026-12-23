@@ -8,7 +8,7 @@ import { prisma } from "@/lib/db";
 import { BusinessError, ForbiddenError } from "@/lib/errors";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { t } from "@/lib/i18n/service-translations";
-import { withServerLifecycleLock } from "@/lib/ssh/lifecycle-lock";
+import { withServerExclusive } from "@/lib/ssh/lifecycle-lock";
 import { powershellLiteral, removeWindowsAgent, withWindowsAgentInstallLock } from "../agent-lifecycle-scripts";
 import { AGENT_WINDOWS_TASK_NAME } from "./constants";
 import { stageUnifiedAgentToken } from "./identity";
@@ -145,7 +145,7 @@ export function prepareNativeWindowsAgentInstall(serverId: string, session: Sess
   if (!release) throw new BusinessError(t("backend.server.nativeAgentUnpublished"));
   const hub = agentHubOrigin.safeParse(config.app.baseUrl);
   if (!hub.success) throw new BusinessError(t("backend.server.agentHubOrigin"));
-  return withServerLifecycleLock(serverId, () => prisma.$transaction(async tx => {
+  return withServerExclusive(serverId, () => prisma.$transaction(async tx => {
     const staged = await stageUnifiedAgentToken(tx, serverId, { ...serverProfileTeamWhere(session), teamId });
     // Throwing rolls the staging back, and with it the older candidate it superseded.
     if (staged.operatingSystem !== "WINDOWS") throw new BusinessError(t("backend.server.nativeWindowsInstallOnly"));

@@ -1,4 +1,4 @@
-import { withServerLifecycleLock } from "@/lib/ssh/lifecycle-lock";
+import { withServerInUse } from "@/lib/ssh/lifecycle-lock";
 /**
  * DELETE /api/servers/[id]/vps-backup/records/[recordId] — delete a VPS backup record + local file
  *
@@ -22,7 +22,7 @@ export async function DELETE(
 	return withApiRoute(
 		request,
 		{ permission: "server:write", rateLimit: GENERAL_WRITE_LIMIT },
-		async ({ session }) => withServerLifecycleLock(serverId, async () => {
+		async ({ session }) => withServerInUse(serverId, async () => {
 			const teamAccess = await assertServerTeamAccess(session, serverId, "manage");
 			if (!teamAccess.ok) return teamAccess.response;
 

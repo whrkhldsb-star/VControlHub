@@ -20,7 +20,7 @@ const permissionArgs = new Map([
   ["verifyBearerToken", 1], ["authenticateBearerForPermissions", 1],
 ]);
 const handlerArgs = new Map([
-  ["withApiRoute", 2], ["withApiCopyLocale", 1], ["withServerLifecycleLock", 1], ["withServerLifecycleSharedLock", 1],
+  ["withApiRoute", 2], ["withApiCopyLocale", 1], ["withServerInUse", 1], ["withServerExclusive", 1],
 ]);
 
 type Target = { unit: Module; node: ts.Node };

@@ -1,4 +1,4 @@
-import { withServerLifecycleLock } from "@/lib/ssh/lifecycle-lock";
+import { withServerInUse } from "@/lib/ssh/lifecycle-lock";
 /**
  * PATCH  /api/servers/[id]/vps-backup/schedules/[scheduleId] — update schedule
  * DELETE /api/servers/[id]/vps-backup/schedules/[scheduleId] — delete schedule
@@ -37,7 +37,7 @@ export async function PATCH(
 	return withApiRoute(
 		request,
 		{ permission: "server:write", rateLimit: GENERAL_WRITE_LIMIT, bodySchema: updateSchema },
-		async ({ session, body }) => withServerLifecycleLock(serverId, async () => {
+		async ({ session, body }) => withServerInUse(serverId, async () => {
 			const teamAccess = await assertServerTeamAccess(session, serverId, "manage");
 			if (!teamAccess.ok) return teamAccess.response;
 
@@ -56,7 +56,7 @@ export async function DELETE(
 	return withApiRoute(
 		request,
 		{ permission: "server:write", rateLimit: GENERAL_WRITE_LIMIT },
-		async ({ session }) => withServerLifecycleLock(serverId, async () => {
+		async ({ session }) => withServerInUse(serverId, async () => {
 			const teamAccess = await assertServerTeamAccess(session, serverId, "manage");
 			if (!teamAccess.ok) return teamAccess.response;
 

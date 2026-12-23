@@ -1,6 +1,6 @@
 import type { TFn } from "@/lib/i18n/core";
 import { prisma } from "@/lib/db";
-import { withServerLifecycleLock } from "@/lib/ssh/lifecycle-lock";
+import { withServerExclusive } from "@/lib/ssh/lifecycle-lock";
 import { serverProfileTeamWhere } from "@/lib/auth/team-scope";
 import { BusinessError, NotFoundError, ValidationError } from "@/lib/errors";
 import { serviceT } from "@/lib/i18n/service-locale";
@@ -30,7 +30,7 @@ export function removeDeletedServerGateway(server: GatewayServer) {
 }
 
 export async function applyServerDirectGatewayState(input: GatewayOptions) {
-  return withServerLifecycleLock(input.serverId, () => applyServerDirectGatewayStateUnderLock(input));
+  return withServerExclusive(input.serverId, () => applyServerDirectGatewayStateUnderLock(input));
 }
 
 export async function applyServerDirectGatewayStateUnderLock(input: GatewayOptions) {
@@ -301,7 +301,7 @@ export async function setServerDirectGatewayEnabled(
   } = {},
   session?: DirectGatewaySession | null,
 ) {
-  return withServerLifecycleLock(serverId, async () => {
+  return withServerExclusive(serverId, async () => {
     const result = await applyServerDirectGatewayStateUnderLock({
       serverId,
       enabled,

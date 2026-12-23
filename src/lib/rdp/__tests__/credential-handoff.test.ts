@@ -60,7 +60,7 @@ describe("established RDP authorization", () => {
     const gate = Promise.withResolvers<typeof locking.release>();
     locking.acquire.mockReturnValueOnce(gate.promise);
     const { ws, tunnel } = await connect();
-    expect(locking.acquire).toHaveBeenCalledWith("server-delete", "s");
+    expect(locking.acquire).toHaveBeenCalledWith("server-delete", "s", { shared: true });
     expect(tunnel.write).not.toHaveBeenCalled();
     mocks.getServer.mockRejectedValueOnce(new Error("transferred"));
     gate.resolve(locking.release);

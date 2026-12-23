@@ -1,4 +1,4 @@
-import { withServerLifecycleSharedLock, holdServerLockForDownload } from "@/lib/ssh/lifecycle-lock";
+import { withServerInUse, holdServerLockForDownload } from "@/lib/ssh/lifecycle-lock";
 import { apiCopy } from "@/lib/i18n/api-copy";
 /**
  * GET /api/servers/[id]/sftp/download?path=... — download a file from remote server
@@ -33,7 +33,7 @@ export async function GET(
     },
     async ({ query, session }) => {
       const { id } = await params;
-      return withServerLifecycleSharedLock(id, async () => {
+      return withServerInUse(id, async () => {
         const teamAccess = await assertServerTeamAccess(session, id, "fileRead");
         if (!teamAccess.ok) return teamAccess.response;
         const target = await loadEnabledServerForSftp(id, teamAccess.server.teamId, teamAccess.server, request.signal);

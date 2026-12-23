@@ -1,6 +1,6 @@
 import { serverProfileTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
-import { withServerLifecycleLock } from "@/lib/ssh/lifecycle-lock";
+import { withServerExclusive } from "@/lib/ssh/lifecycle-lock";
 
 export async function findProfileCustomer(id: string) {
   if (id.length > 64) return null;
@@ -29,7 +29,7 @@ export async function disableServerProfiles(
   let completed = false;
   try {
     for (const { id } of rows) {
-      await withServerLifecycleLock(id, async () => {
+      await withServerExclusive(id, async () => {
         const updated = await prisma.server.updateMany({ where: { id, enabled: true, ...scope }, data: { enabled: false } });
         if (updated.count > 0) updatedIds.push(id);
       });

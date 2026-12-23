@@ -8,7 +8,7 @@ import { prisma } from "@/lib/db";
 import { BusinessError, ForbiddenError } from "@/lib/errors";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { t } from "@/lib/i18n/service-translations";
-import { withServerLifecycleLock } from "@/lib/ssh/lifecycle-lock";
+import { withServerExclusive } from "@/lib/ssh/lifecycle-lock";
 import { stageUnifiedAgentToken } from "./identity";
 import {
   buildLinuxAgentRecoveryUnit, buildLinuxAgentUnit, buildLinuxAgentUpdateUnit, buildWindowsAgentTask,
@@ -23,7 +23,7 @@ export function prepareUnifiedAgentInstall(
   }
   const hub = agentHubOrigin.safeParse(config.app.baseUrl);
   if (!hub.success) throw new BusinessError(t("backend.server.agentHubOrigin"));
-  return withServerLifecycleLock(serverId, () => prisma.$transaction(async tx => {
+  return withServerExclusive(serverId, () => prisma.$transaction(async tx => {
     const staged = await stageUnifiedAgentToken(tx, serverId, serverProfileTeamWhere(session));
     const windows = staged.operatingSystem === "WINDOWS";
     const agentConfig = buildUnifiedAgentConfig({

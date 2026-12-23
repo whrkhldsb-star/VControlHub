@@ -182,7 +182,7 @@ describe("QuickService lifecycle job worker observability", () => {
 		expect(release).not.toHaveBeenCalled();
 		completion.reject(new Error("connection lost during commit"));
 		await expect(tick).resolves.toBe(false);
-		expect(acquireAdvisoryLock).toHaveBeenCalledWith("server-delete", "srv_1");
+		expect(acquireAdvisoryLock).toHaveBeenCalledWith("server-delete", "srv_1", { shared: true });
 		expect(mocks.completeJob).toHaveBeenCalledExactlyOnceWith("job_remote", expect.any(String), expect.objectContaining({ status: "running" }), 2);
 		expect(release).toHaveBeenCalledOnce();
 		expect(mocks.failJob).not.toHaveBeenCalled();

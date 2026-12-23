@@ -372,7 +372,7 @@ describe("/api/servers/[id]/file-proxy", () => {
     expect(proxyUpdateMock).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "stopped", accessToken: null }) }));
     expect(sshStdin[0]).toContain("TOKEN = ");
     expect(sshCommands.every(command => !command.includes("TOKEN = "))).toBe(true);
-    expect(releaseLockMock).toHaveBeenCalledTimes(1);
+    expect(releaseLockMock).toHaveBeenCalledTimes(2);
   });
 
   it.each([{ host: "other" }, { port: 2222 }, { teamId: "former-owner" }])("rejects a storage node on a different endpoint %o before SSH", async (override) => {
@@ -390,10 +390,24 @@ describe("/api/servers/[id]/file-proxy", () => {
     serverFindUniqueMock.mockImplementation(async ({ where }) => "teamId" in where ? null : { id: "srv_1", teamId: "old" });
     const response = await GET(new Request("http://local"), params);
     expect(response.status).toBe(404);
-    expect(acquireLockMock).toHaveBeenCalledWith("server-delete", "srv_1");
+    expect(acquireLockMock).toHaveBeenCalledWith("server-delete", "srv_1", { shared: true });
     expect(serverFindUniqueMock).toHaveBeenLastCalledWith(expect.objectContaining({ where: { id: "srv_1", teamId: "old", enabled: true } }));
     expect(proxyFindUniqueMock).not.toHaveBeenCalled();
     expect(sshCommands).toEqual([]);
+  });
+
+  it("leaves the server open to other work but reads its proxy only once no other start, stop or check runs", async () => {
+    // A check of a proxy that is still starting would stop its process.
+    const turn = Promise.withResolvers<typeof releaseLockMock>();
+    acquireLockMock.mockImplementation(async (namespace: string) => namespace === "server-file-proxy" ? turn.promise : releaseLockMock);
+    const response = GET(new Request("http://local"), params);
+    await vi.waitFor(() => expect(acquireLockMock).toHaveBeenCalledWith("server-file-proxy", "srv_1"));
+    expect(acquireLockMock).toHaveBeenCalledWith("server-delete", "srv_1", { shared: true });
+    expect(proxyFindUniqueMock).not.toHaveBeenCalled();
+    turn.resolve(releaseLockMock);
+    expect((await response).status).toBe(200);
+    expect(proxyFindUniqueMock).toHaveBeenCalledOnce();
+    expect(releaseLockMock).toHaveBeenCalledTimes(2);
   });
 
   it("generates a scoped proxy script with header tokens and restricted CORS", () => {

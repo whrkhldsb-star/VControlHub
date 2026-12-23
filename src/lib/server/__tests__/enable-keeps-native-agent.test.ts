@@ -23,7 +23,7 @@ vi.mock("@/lib/ssh/sftp-credentials", () => ({ resolveStorageSshCredentials: vi.
 vi.mock("../agent-service", () => ({
   installServerAgent: mocks.installServerAgent,
 }));
-vi.mock("@/lib/ssh/lifecycle-lock", () => ({ withServerLifecycleLock: (_id: string, work: () => unknown) => work() }));
+vi.mock("@/lib/ssh/lifecycle-lock", () => ({ withServerExclusive: (_id: string, work: () => unknown) => work() }));
 vi.mock("../config", () => ({ normalizeServerInput: (input: unknown) => input }));
 vi.mock("../host-key-reverify", () => ({ auditHostKeyRetrust: vi.fn() }));
 vi.mock("../service-direct-gateway", () => ({ applyServerDirectGatewayState: vi.fn() }));

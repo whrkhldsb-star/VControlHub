@@ -1,6 +1,6 @@
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { ForbiddenError } from "@/lib/errors";
-import { withServerLifecycleLock } from "@/lib/ssh/lifecycle-lock";
+import { withServerInUse } from "@/lib/ssh/lifecycle-lock";
 /**
  * GET /api/servers/[id]/vps-backup/records/[recordId]/download — download a VPS backup archive
  *
@@ -24,7 +24,7 @@ export async function GET(
 	return withApiRoute(
 		request,
 		{ permission: "server:ssh", optionalTokenPermissions: ["server:sftp:unrestricted"], rateLimit: GENERAL_WRITE_LIMIT },
-		async ({ session }) => withServerLifecycleLock(serverId, async () => {
+		async ({ session }) => withServerInUse(serverId, async () => {
 			if (!sessionHasPermission(session, "server:sftp:unrestricted")) throw new ForbiddenError();
 			const teamAccess = await assertServerTeamAccess(session, serverId, "fileRead");
 			if (!teamAccess.ok) return teamAccess.response;

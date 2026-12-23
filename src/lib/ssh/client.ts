@@ -41,11 +41,11 @@ export async function execRemoteCommand(input: RemoteCommandInput): Promise<{ st
    if (usesAgentOnly(input)) throw new AgentOfflineError();
  }
  // The Agent enqueue transaction already fences transfers. Direct SSH has no
- // job row: take the transfer lock for this command (including SSH fallback)
+ // job row: hold the server in use for this command (including SSH fallback)
  // so its last ownership check remains valid until the remote command ends.
  if (!input.expectedIdentity) return executeSshCommand(input, tryAgent);
- const { withServerLifecycleLock } = await import("./lifecycle-lock");
- return withServerLifecycleLock(input.expectedIdentity.serverId, () => {
+ const { withServerInUse } = await import("./lifecycle-lock");
+ return withServerInUse(input.expectedIdentity.serverId, () => {
    input.signal?.throwIfAborted();
    return executeSshCommand(input, tryAgent);
  });

@@ -5,7 +5,7 @@ import type { TFn } from "@/lib/i18n/core";
 import { serviceT } from "@/lib/i18n/service-locale";
 import { isNativeAgentVersion } from "./agent-version";
 import { normalizeServerBilling } from "./billing";
-import { withServerLifecycleLock } from "@/lib/ssh/lifecycle-lock";
+import { withServerExclusive } from "@/lib/ssh/lifecycle-lock";
 import { createServerSchema } from "./schema";
 import type { ProfileSession } from "./service-internals";
 import { findServerProfileForSession } from "./service-profile-includes";
@@ -41,7 +41,7 @@ export async function updateProfileForPlatform<T>(
 ) {
   const t = await serviceT();
   const billing = normalizeServerBilling(input.billing);
-  return withServerLifecycleLock(serverId, async () => {
+  return withServerExclusive(serverId, async () => {
     const current = await findServerProfileForSession(serverId, session);
     if (!current) throw new NotFoundError(t("backend.server.nodeNotFound"));
     if (input.operatingSystem && input.operatingSystem !== (current.operatingSystem ?? "LINUX")) {

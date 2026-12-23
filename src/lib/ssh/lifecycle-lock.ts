@@ -36,14 +36,17 @@ async function runWithServerLifecycleLock<T>(
   }
 }
 
-/** Nested commands share the operation's transfer lock until the outermost caller finishes. */
-export async function withServerLifecycleLock<T>(serverId: string, work: () => Promise<T>): Promise<T> {
-  return runWithServerLifecycleLock(serverId, "exclusive", work);
+/**
+ * Ordinary work on a server: any number at once, each waiting only for a change of owner, endpoint, identity or
+ * existence. Nested work on the same server reuses the outermost caller's lock.
+ */
+export async function withServerInUse<T>(serverId: string, work: () => Promise<T>): Promise<T> {
+  return runWithServerLifecycleLock(serverId, "shared", work);
 }
 
-/** Shared server lifecycle lock for read-only / concurrent operations that only need to fence delete/transfer. */
-export async function withServerLifecycleSharedLock<T>(serverId: string, work: () => Promise<T>): Promise<T> {
-  return runWithServerLifecycleLock(serverId, "shared", work);
+/** A change of the server's owner, endpoint, identity or existence: waits for all its work and holds it off. */
+export async function withServerExclusive<T>(serverId: string, work: () => Promise<T>): Promise<T> {
+  return runWithServerLifecycleLock(serverId, "exclusive", work);
 }
 
 export function holdServerLockForDownload(stream: Readable) {

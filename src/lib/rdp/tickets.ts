@@ -1,4 +1,4 @@
-import { withServerLifecycleLock } from "@/lib/ssh/lifecycle-lock";
+import { withServerInUse } from "@/lib/ssh/lifecycle-lock";
 import { registerTerminalSession } from "@/lib/server/terminal-handover";
 import { rdpCertificateOptions } from "./certificate";
 import { createHash, randomBytes } from "node:crypto";
@@ -95,5 +95,5 @@ export async function consumeRdpTicket(token: string, session: TeamSession, cook
   if (!onRevoke) return server;
   return { ...server, releaseRegistration: await registerTerminalSession(ticket.serverId, onRevoke) };
  };
- return onRevoke ? withServerLifecycleLock(ticket.serverId, claim) : claim();
+ return onRevoke ? withServerInUse(ticket.serverId, claim) : claim();
 }

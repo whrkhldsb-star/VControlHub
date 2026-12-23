@@ -16,7 +16,7 @@ vi.mock("@/lib/db", () => {
   return { prisma: { ...client, $transaction: (work: (tx: typeof client) => unknown) => work(client) } };
 });
 vi.mock("@/lib/concurrency/advisory-lock", () => ({ acquireAdvisoryLock: vi.fn(async () => async () => undefined) }));
-vi.mock("@/lib/ssh/lifecycle-lock", () => ({ withServerLifecycleLock: (_id: string, work: () => unknown) => work() }));
+vi.mock("@/lib/ssh/lifecycle-lock", () => ({ withServerExclusive: (_id: string, work: () => unknown) => work() }));
 vi.mock("@/lib/i18n/service-locale", () => ({ serviceT: async () => (key: string) => key }));
 vi.mock("@/lib/ssh/client", () => ({ buildSshParamsFromServer: vi.fn(async () => ({ host: "203.0.113.20" })) }));
 vi.mock("@/lib/ssh/host-key", () => ({

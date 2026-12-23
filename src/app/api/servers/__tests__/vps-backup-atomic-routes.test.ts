@@ -12,7 +12,7 @@ vi.mock("@/lib/auth/require-api-permission", () => ({
   requireApiPermission: async () => ({ session: { userId: "admin", roles: ["admin"], currentTeamId: null } }),
 }));
 vi.mock("@/lib/server/team-access", () => ({ assertServerTeamAccess: async () => ({ ok: true }) }));
-vi.mock("@/lib/ssh/lifecycle-lock", () => ({ withServerLifecycleLock: (_id: string, work: () => Promise<unknown>) => work() }));
+vi.mock("@/lib/ssh/lifecycle-lock", () => ({ withServerInUse: (_id: string, work: () => Promise<unknown>) => work() }));
 vi.mock("@/lib/db", () => ({
   prisma: {
     $transaction: mocks.transaction,
