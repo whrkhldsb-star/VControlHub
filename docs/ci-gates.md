@@ -8,7 +8,7 @@ npm run ship             # check here, then on GitHub, then move main
 npm run ship -- --here   # only what is checked here
 ```
 
-`scripts/ship.mjs` checks types, lint, the static rules and the tests of what changed on this
+`scripts/ship.mjs` checks types, lint, the static rules and the tests beside what changed on this
 machine, pushes the commit to `gate/<commit>`, follows its CI run, prints why a job failed as
 soon as that job ends, and moves `main` to that very commit once all are green. A commit that
 fails leaves `main` as it was. The run the move starts finds the commit checked and ends after
@@ -56,6 +56,8 @@ for. What was behind them, and what keeps it away:
   (`Passed only on the second try`): `npm run ship` lists such tests at the end. Look at the first
   try's trace before calling one flaky: a list that keeps its old rows, or a page that loads again
   after a save, only shows up in some orders of events.
+- **One client, one allowance.** The server counts requests and sign-ins per client address. Each try of each
+  browser test has an address of its own (`e2e/helpers/test.ts`); import `test` from there.
 - **The registry or a mirror did not answer.** Installing packages, browsers and the PostgreSQL
   client is tried again.
 - **Linux and Windows differ.** Tests write below `os.tmpdir()`, never to `/tmp`.

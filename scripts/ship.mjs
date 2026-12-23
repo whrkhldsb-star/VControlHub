@@ -10,6 +10,7 @@
  *   npm run ship -- --here    only what is checked here
  */
 import { execFileSync, spawn } from "node:child_process";
+import { dirname } from "node:path/posix";
 import { setTimeout as delay } from "node:timers/promises";
 
 const hereOnly = process.argv.includes("--here");
@@ -45,16 +46,21 @@ function here(title, command) {
 	});
 }
 
-/** The tests a change touches, unless it touches so many that GitHub's runners are done with them sooner. */
-async function relatedTests() {
-	const { passed, output } = await here("tests this change touches, found", "npx vitest list --changed origin/main --filesOnly");
-	const files = output.split(/\r?\n/).map((line) => line.trim().replace(/^\[.*?\]\s*/, "")).filter((line) => /\.test\.tsx?$/.test(line));
-	if (!passed || files.length === 0) return true;
+/**
+ * The tests that were changed and those that stand beside a changed file. All tests run on GitHub in four minutes; these
+ * find most mistakes in one. (Vitest's own `--changed` reads every module first, which alone takes longer.)
+ */
+async function nearbyTests() {
+	const changed = git("diff", "--name-only", "--diff-filter=d", "origin/main...HEAD").split("\n").filter(Boolean);
+	const folders = new Set(changed.map((file) => dirname(file)));
+	const files = git("ls-files", "*.test.ts", "*.test.tsx").split("\n")
+		.filter((file) => changed.includes(file) || folders.has(dirname(file).replace(/\/__tests__$/, "")));
+	if (files.length === 0) return true;
 	if (files.length > 150) {
-		console.log(`  ${files.length} test files: they run on GitHub`);
+		console.log(`  ${files.length} test files stand beside what changed: they run on GitHub`);
 		return true;
 	}
-	return (await here(`${files.length} test files`, `npx vitest run ${files.join(" ")} --maxWorkers=75%`)).passed;
+	return (await here(`${files.length} test files beside what changed`, `npx vitest run ${files.map((file) => `"${file}"`).join(" ")} --maxWorkers=75%`)).passed;
 }
 
 /** The lines of a job's log that say why it failed. */
@@ -110,7 +116,7 @@ const results = await Promise.all([
 	here("types", "npm run -s typecheck -- --incremental --tsBuildInfoFile .cache/ship.tsbuildinfo"),
 	here("lint", "npx eslint --max-warnings=0 --cache --cache-strategy content --cache-location .cache/eslint/"),
 	here("rules and generated files", "npm run -s check:static"),
-	relatedTests().then((passed) => ({ passed })),
+	nearbyTests().then((passed) => ({ passed })),
 ]);
 if (!results.every(({ passed }) => passed)) fail("nothing was pushed.");
 if (hereOnly) process.exit(0);
