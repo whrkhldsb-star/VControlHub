@@ -522,6 +522,36 @@ describe("scheduled task service", () => {
       }));
     });
 
+    describe("[R4-9] a command that cannot be undone", () => {
+      const owner: SessionScope = { ...approver, permissions: ["command:create", "command:approve", "command:execute"] };
+      const severe = { name: "clean up", command: "rm -rf /srv/data/*", cronExpression: "*/5 * * * *", serverIds: ["srv1"], approvalRequired: false };
+      const asks = { status: 409, details: { requiresConfirmation: true, riskLevel: expect.stringMatching(/high|critical/), riskReasons: expect.arrayContaining([expect.any(String)]) } };
+
+      it("asks once before it is left to run unapproved: when it is made, rewritten, or its approval taken off", async () => {
+        await expect(service.createScheduledTask(severe, owner)).rejects.toMatchObject(asks);
+        expect(mockPrisma.scheduledTask.create).not.toHaveBeenCalled();
+        await service.createScheduledTask({ ...severe, acknowledgeRisk: true }, owner);
+        expect(mockPrisma.scheduledTask.create).toHaveBeenCalledOnce();
+        expect(mockPrisma.scheduledTask.create.mock.calls[0]![0].data).not.toHaveProperty("acknowledgeRisk");
+
+        await expect(service.updateScheduledTask("task1", { command: severe.command }, owner)).rejects.toMatchObject(asks);
+        mockPrisma.scheduledTask.findFirst.mockResolvedValue({ ...unattended, command: severe.command, approvalRequired: true });
+        await expect(service.updateScheduledTask("task1", { approvalRequired: false }, owner)).rejects.toMatchObject(asks);
+        expect(mockPrisma.scheduledTask.updateMany).not.toHaveBeenCalled();
+        await service.updateScheduledTask("task1", { approvalRequired: false, acknowledgeRisk: true }, owner);
+        expect(mockPrisma.scheduledTask.updateMany.mock.calls[0]![0].data).toEqual({ definitionVersion: { increment: 1 }, approvalRequired: false });
+      });
+
+      it("does not ask when every run is approved, when an ordinary command runs alone, or when something else changes", async () => {
+        await service.createScheduledTask({ ...severe, approvalRequired: true }, owner);
+        await service.createScheduledTask({ ...severe, command: "df -h" }, owner);
+        expect(mockPrisma.scheduledTask.create).toHaveBeenCalledTimes(2);
+        mockPrisma.scheduledTask.findFirst.mockResolvedValue({ ...unattended, command: severe.command });
+        await service.updateScheduledTask("task1", { name: "Nightly clean-up", command: severe.command }, owner);
+        expect(mockPrisma.scheduledTask.updateMany).toHaveBeenCalledOnce();
+      });
+    });
+
     it("leaves a task that does need approval to anyone who may create requests", async () => {
       mockPrisma.scheduledTask.findFirst.mockResolvedValue({ ...unattended, approvalRequired: true });
       await service.updateScheduledTask("task1", { command: "systemctl restart app2" }, createOnly);

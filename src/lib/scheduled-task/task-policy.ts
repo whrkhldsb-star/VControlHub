@@ -2,18 +2,19 @@ import type { ScheduledTask } from "@prisma/client";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { isGlobalTeamManager, serverTeamWhere } from "@/lib/auth/team-scope";
 import {
-	allowsUnattendedSchedule,
+	judgeUnattendedSchedule,
 	HOSTED_ENDPOINT_SELECT,
 	hostedEndpointChangedError,
 	hostedEndpointFingerprint,
 	hostedEndpointMatches,
 	type ScheduleTarget,
 } from "@/lib/command";
+import { isHighOrCriticalRisk } from "@/lib/command/risk-level";
 import { canReadCommandBody } from "@/lib/command/visibility";
 import { commandTemplateScopeWhere } from "@/lib/command-template/service";
 import { canReadTemplateBody } from "@/lib/command-template/visibility";
 import { prisma } from "@/lib/db";
-import { BusinessError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
+import { BusinessError, ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { t } from "@/lib/i18n/service-translations";
 import { reviewedScheduleEndpoints } from "./dispatch-guard";
@@ -23,6 +24,23 @@ import type { SessionScope } from "./task-queries";
 export function assertUnattendedAuthority(session: SessionScope) {
 	if (!sessionHasPermission(session, "command:approve")) throw new ForbiddenError(t("backend.scheduled-task.disableApprovalRequiresApprover"));
 	if (!sessionHasPermission(session, "command:execute")) throw new ForbiddenError(t("backend.scheduled-task.manageUnattendedRequiresExecutor"));
+}
+
+/**
+ * What runs unattended is settled when it is saved, because from then on nobody is asked. The approval policy may
+ * still hold the command; one that cannot be undone asks once, as it does when a person types it: the refusal says so
+ * (`requiresConfirmation`) with the risk, and the same save with `acknowledgeRisk` goes through.
+ */
+export async function assertMayRunUnattended(
+	session: SessionScope,
+	what: { command: string; servers: readonly ScheduleTarget[]; teamId: string | null; acknowledgeRisk?: boolean },
+	PolicyError = ValidationError,
+) {
+	const { allowed, riskLevel, riskReasons } = await judgeUnattendedSchedule(session, what.command, what.servers, what.teamId);
+	if (!allowed) throw new PolicyError(t("backend.scheduled-task.unattendedHeldByPolicy"));
+	if (isHighOrCriticalRisk(riskLevel) && !what.acknowledgeRisk) {
+		throw new ConflictError(t("backend.scheduled-task.severeUnattended"), { requiresConfirmation: true, riskLevel, riskReasons });
+	}
 }
 
 export function normalizeServerIds(serverIds: string[]) {
@@ -129,9 +147,7 @@ export async function assertScheduledTaskEditAllowed(
 	}
 	if (needsUnattendedPolicyCheck) {
 		const servers = scopedServers ?? await assertScheduledTaskServersInScope(input.serverIds ?? existing.serverIds, session, teamId, ForbiddenError, true);
-		if (!await allowsUnattendedSchedule(session, input.command ?? existing.command, servers, teamId)) {
-			throw new ForbiddenError(t("backend.scheduled-task.unattendedHeldByPolicy"));
-		}
+		await assertMayRunUnattended(session, { command: input.command ?? existing.command, servers, teamId, acknowledgeRisk: input.acknowledgeRisk }, ForbiddenError);
 	}
 	if (input.teamId !== undefined && !isGlobalTeamManager(session) && input.teamId !== session.currentTeamId) {
 		throw new ValidationError(t("backend.scheduled-task.teamChangeRequiresManager"));

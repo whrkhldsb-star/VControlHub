@@ -6,6 +6,8 @@ import { expectTouchTarget } from "@/test/ui-assertions";
 
 import { ScheduledTaskListClient } from "../scheduled-task-list-client";
 import { api } from "@/lib/http/api-client";
+import { ApiError } from "@/lib/http/api-client-error";
+import { posixTemplateCommand } from "@/lib/command/template-command";
 import type { ScheduledTaskListRow } from "@/lib/scheduled-task/task-list";
 import { isTouchTarget } from "@/test/ui-assertions";
 import { MORE_ACTIONS, openRowMenuItem } from "@/test/row-actions";
@@ -102,6 +104,38 @@ describe("ScheduledTaskListClient", () => {
     await actor.click(screen.getByRole("checkbox", { name: "主节点" }));
     await actor.click(screen.getByRole("button", { name: "创建任务" }));
     await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/scheduled-tasks", expect.objectContaining({ name: "看负载", approvalRequired: false })));
+  });
+
+  it("[R4-9] asks once before a severe command is left to run on its own, and saves it only then", async () => {
+    const actor = userEvent.setup();
+    vi.mocked(api.post).mockRejectedValueOnce(new ApiError(409, { code: "CONFLICT", message: "请先确认",
+      details: { requiresConfirmation: true, riskLevel: "critical", riskReasons: ["critical.recursive_deletion"] } }));
+    render(<ScheduledTaskListClient tasks={[]} servers={servers} canCreate canManage canApprove />);
+    await actor.click(screen.getByRole("button", { name: "创建定时任务" }));
+    await actor.type(screen.getByRole("textbox", { name: "任务名称" }), "清空目录");
+    await actor.type(screen.getByRole("textbox", { name: "命令内容" }), "rm -rf /srv/data/*");
+    await actor.click(screen.getByRole("checkbox", { name: "主节点" }));
+    await actor.click(screen.getByRole("button", { name: "创建任务" }));
+    const dialog = await screen.findByRole("dialog", { name: "让“清空目录”自动运行？" });
+    expect(dialog).toHaveTextContent("这是一条严重风险命令：到点会直接在 1 台服务器上执行，不再询问");
+    expect(dialog).toHaveTextContent("请取消并勾选“每次运行前需要审批”");
+    expect(dialog).toHaveTextContent("rm -rf /srv/data/*");
+    expect(dialog).toHaveTextContent("主节点");
+    // Said in the question, not as a failure of the form.
+    expect(screen.queryByText("请先确认")).not.toBeInTheDocument();
+
+    // Dismissed, nothing is saved and the form is as it was.
+    await actor.click(within(dialog).getByRole("button", { name: "取消" }));
+    expect(screen.getByRole("textbox", { name: "命令内容" })).toHaveValue("rm -rf /srv/data/*");
+    expect(api.post).toHaveBeenCalledTimes(1);
+
+    vi.mocked(api.post).mockRejectedValueOnce(new ApiError(409, { code: "CONFLICT", message: "请先确认", details: { requiresConfirmation: true, riskLevel: "high", riskReasons: [] } }));
+    vi.mocked(api.post).mockResolvedValueOnce({ task: { id: "task_3" } });
+    vi.mocked(api.get).mockResolvedValueOnce({ tasks: [] });
+    await actor.click(screen.getByRole("button", { name: "创建任务" }));
+    await actor.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "保存并自动运行" }));
+    await waitFor(() => expect(api.post).toHaveBeenLastCalledWith("/api/scheduled-tasks", expect.objectContaining({ command: "rm -rf /srv/data/*", approvalRequired: false, acknowledgeRisk: true })));
+    await waitFor(() => expect(screen.queryByRole("textbox", { name: "命令内容" })).not.toBeInTheDocument());
   });
 
   it("[F-15] keeps approval on for an account that may not run commands unreviewed, and says why", async () => {
@@ -537,6 +571,16 @@ describe("ScheduledTaskListClient: runs, confirmation and approval floods", () =
     await actor.click(within(dialog).getByRole("button", { name: "取消" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(api.patch).not.toHaveBeenCalled();
+  });
+
+  it("[R4-8] shows a command made from a template as a person would have typed it, with what is sent beneath", async () => {
+    const actor = userEvent.setup();
+    const sent = posixTemplateCommand('rm -rf "${VCH_DEPLOY_VALUE_1}"', ["/var/log/archive"], "VCH_DEPLOY_VALUE_");
+    render(<ScheduledTaskListClient tasks={[{ ...risky, command: sent }]} servers={servers} canCreate canManage />);
+    await actor.click(screen.getByRole("button", { name: "立即运行" }));
+    const dialog = await screen.findByRole("dialog", { name: /立即运行“清理日志”/ });
+    expect(dialog.querySelector("pre")).toHaveTextContent("rm -rf /var/log/archive");
+    expect(dialog.querySelector("details")).toHaveTextContent("VCH_DEPLOY_VALUE_1");
   });
 
   it("S1-P1-9: warns when a short interval is combined with approval for every run, on the card and in the form", async () => {

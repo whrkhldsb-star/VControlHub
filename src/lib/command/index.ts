@@ -16,7 +16,7 @@ export {
   type HostedEndpointRow,
 } from "./reviewed-endpoint";
 export {
-  allowsUnattendedSchedule,
+  judgeUnattendedSchedule,
   expireSupersededScheduledRequest,
   scheduledRequestStanding,
   SUPERSEDED_RUN_STATUS,

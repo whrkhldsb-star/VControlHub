@@ -4,12 +4,13 @@ import { useCallback, useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useToast } from "@/components/toast-provider";
 import { TargetSummary } from "@/app/deployments/target-summary";
-import { isHighOrCriticalRisk, riskReasonKey } from "@/lib/command/risk-level";
+import { isHighOrCriticalRisk } from "@/lib/command/risk-level";
 import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import type { ScheduledTaskListRow as Task } from "@/lib/scheduled-task/task-list";
 import { commandRequestHref } from "@/lib/ui/deep-links";
 import { randomId } from "@/lib/ui/random-id";
+import { SevereCommand } from "./severe-command";
 
 /** Where a manual run went: the request it filed, and whether that waits for a person. */
 type RunOutcome = { commandRequestId: string; awaitsApproval: boolean };
@@ -67,19 +68,17 @@ export function useRunNow({ runAction, onRan }: { runAction: RunAction; onRan: (
 	}, [addToast, runAction, send, t]);
 
 	const task = pending?.task ?? null;
-	const reason = task?.riskReasons[0];
-	const reasonLabel = reason ? t(riskReasonKey(reason)) : "";
 	const dialog = (
 		<ConfirmDialog
 			open={task !== null}
 			title={t("scheduledTasksPage.runNow.confirmTitle", { name: task?.name ?? "" })}
 			description={task ? (
-				<div className="space-y-2">
-					<p>{t(task.riskLevel === "critical" ? "scheduledTasksPage.runNow.confirmCritical" : "scheduledTasksPage.runNow.confirmHigh", { count: task.serverIds.length })}</p>
-					{reason && reasonLabel !== riskReasonKey(reason) ? <p data-risk-reason={reason}>{reasonLabel}</p> : null}
-					<TargetSummary targets={task.targets} />
-					{task.command && <pre data-inset className="max-h-40 overflow-auto whitespace-pre-wrap break-all px-3 py-2 font-mono text-xs">{task.command}</pre>}
-				</div>
+				<SevereCommand
+					lead={t(task.riskLevel === "critical" ? "scheduledTasksPage.runNow.confirmCritical" : "scheduledTasksPage.runNow.confirmHigh", { count: task.serverIds.length })}
+					riskReasons={task.riskReasons}
+					where={<TargetSummary targets={task.targets} />}
+					command={task.command}
+				/>
 			) : undefined}
 			cancelLabel={t("scheduledTasksPage.cancel")}
 			confirmLabel={t("scheduledTasksPage.retry")}

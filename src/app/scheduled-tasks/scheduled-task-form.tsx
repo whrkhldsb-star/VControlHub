@@ -10,6 +10,7 @@ import { Chip, Notice, SegmentedControl } from "@/components/ui-primitives";
 import { UI_INPUT, UI_LABEL } from "@/lib/ui/classes";
 import { APP_TIME_ZONE, appTimeZoneDateTimeLocal, zonedDateTimeToIso } from "@/lib/datetime/time-zone";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
+import { SevereScheduleDialog, severeRefusal, type SevereSchedule } from "./severe-command";
 import { changedTaskFields, type TaskFormValues } from "./task-changes";
 import {
 	describeCron,
@@ -62,6 +63,7 @@ export function TaskForm({ task, servers, templates, canApprove, canReadServers 
 	const [selectedServerIds, setSelectedServerIds] = useState<Set<string>>(() => new Set(task?.serverIds ?? []));
 	const { run, busyKey, error, setError } = useAsyncAction();
 	const submitting = busyKey !== null;
+	const [severe, setSevere] = useState<SevereSchedule | null>(null);
 	// Cancel asked nothing and dropped what was typed (the playbook form asks).
 	const [dirty, setDirty] = useState(false);
 	const { requestDiscard, discardDialog } = useUnsavedChangesGuard({ dirty, onDiscard: onClose });
@@ -112,19 +114,27 @@ export function TaskForm({ task, servers, templates, canApprove, canReadServers 
 				onClose();
 				return;
 			}
-			if (editing) {
-				await api.patch("/api/scheduled-tasks", { id: task.id, ...changes });
-			} else {
-				await api.post("/api/scheduled-tasks", {
-					...values,
-					plan: plan || undefined,
-					verificationCommand: verificationCommand || undefined,
-					rollbackCommand: renderedRollback || undefined,
-				});
-			}
-			addToast("success", editing ? t("scheduledTasksPage.updated", { name }) : t("scheduledTasksPage.created", { name }));
-			setDirty(false);
-			onClose();
+			const save = async (confirmed?: { acknowledgeRisk: true }) => {
+				if (editing) {
+					await api.patch("/api/scheduled-tasks", { id: task.id, ...changes, ...confirmed });
+				} else {
+					await api.post("/api/scheduled-tasks", {
+						...values,
+						plan: plan || undefined,
+						verificationCommand: verificationCommand || undefined,
+						rollbackCommand: renderedRollback || undefined,
+						...confirmed,
+					});
+				}
+				addToast("success", editing ? t("scheduledTasksPage.updated", { name }) : t("scheduledTasksPage.created", { name }));
+				setDirty(false);
+				onClose();
+			};
+			await save().catch((refused: unknown) => {
+				const risk = severeRefusal(refused);
+				if (!risk) throw refused;
+				setSevere({ ...risk, command: renderedCommand, serverNames: servers.filter((s) => selectedServerIds.has(s.id)).map((s) => s.name), save: () => save({ acknowledgeRisk: true }) });
+			});
 		}, { fallback: t(editing ? "scheduledTasks.updateFailed" : "scheduledTasks.createFailed") });
 	};
 
@@ -332,6 +342,7 @@ export function TaskForm({ task, servers, templates, canApprove, canReadServers 
 				</ActionButton>
 			</div>
 			{discardDialog}
+			<SevereScheduleDialog name={name} severe={severe} onClose={() => setSevere(null)} />
 		</form>
 	);
 }

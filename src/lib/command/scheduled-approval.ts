@@ -1,16 +1,20 @@
 import type { Prisma } from "@prisma/client";
 import type { TeamSession } from "@/lib/auth/team-scope";
 import { t } from "@/lib/i18n/service-translations";
+import type { CommandRiskLevel } from "./risk-level";
 
 export type ScheduleTarget = { id: string; operatingSystem?: string | null; teamId?: string | null; policyTags?: string[] | null };
 
-/** Use the same scoped rows for the target OS and customer/tag policy on creation and edit. */
-export async function allowsUnattendedSchedule(
+/**
+ * Whether the approval policy lets this command run on these servers with nobody approving each run, and how severe
+ * it is. The same scoped rows serve for the target OS and the customer/tag policy, on creation and on an edit.
+ */
+export async function judgeUnattendedSchedule(
 	session: TeamSession,
 	command: string,
 	servers: readonly ScheduleTarget[],
 	teamId: string | null,
-) {
+): Promise<{ allowed: boolean; riskLevel: CommandRiskLevel; riskReasons: string[] }> {
 	const [{ getScopedApprovalPolicies }, { decideCommandApproval }, { classifyCommandRiskForTargets }, { maySelfReviewCommands }] = await Promise.all([
 		import("./approval-policy-settings"),
 		import("./approval-policy"),
@@ -30,8 +34,10 @@ export async function allowsUnattendedSchedule(
 		policies, origin: "SCHEDULED_TASK", riskLevel: risk.level, denylisted: risk.denylisted,
 		submitterMayExecute: true, requestedReview: false,
 	});
-	return policies.commandApprovalPolicy !== "always" &&
-		(!decision.requiresApproval || maySelfReviewCommands(session, policies.commandSelfReview));
+	return {
+		allowed: policies.commandApprovalPolicy !== "always" && (!decision.requiresApproval || maySelfReviewCommands(session, policies.commandSelfReview)),
+		riskLevel: risk.level, riskReasons: risk.reasons,
+	};
 }
 
 /** `ScheduledTaskRun.status` of a run whose request expired unapproved. Neither a success nor a failure. */

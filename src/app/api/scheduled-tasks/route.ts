@@ -44,6 +44,7 @@ const scheduledTaskPostSchema = z.object({
   verificationCommand: z.string().max(10000).optional(),
   rollbackCommand: z.string().max(10000).optional(),
   approvalRequired: z.boolean().optional(),
+  acknowledgeRisk: z.boolean().optional(),
   templateId: z.string().min(1).nullable().optional(),
 });
 
@@ -68,6 +69,7 @@ const scheduledTaskPatchSchema = z.object({
   verificationCommand: z.string().max(10000).optional(),
   rollbackCommand: z.string().max(10000).optional(),
   approvalRequired: z.boolean().optional(),
+  acknowledgeRisk: z.boolean().optional(),
   templateId: z.string().min(1).nullable().optional(),
 });
 
@@ -168,6 +170,7 @@ export async function POST(request: Request) {
           verificationCommand: data.verificationCommand,
           rollbackCommand: data.rollbackCommand,
           approvalRequired: data.approvalRequired,
+          acknowledgeRisk: data.acknowledgeRisk,
           templateId: data.templateId,
         },
         session,
@@ -236,6 +239,7 @@ export async function PATCH(request: Request) {
       verificationCommand: data.verificationCommand,
       rollbackCommand: data.rollbackCommand,
       approvalRequired: data.approvalRequired,
+      acknowledgeRisk: data.acknowledgeRisk,
       templateId: data.templateId,
         },
         session,

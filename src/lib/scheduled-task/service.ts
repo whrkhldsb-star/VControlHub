@@ -1,7 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { activeCustomerTeamWhere, teamCreateData } from "@/lib/auth/team-scope";
-import { allowsUnattendedSchedule, assertWholeOnWindows, hostedEndpointChangedError } from "@/lib/command";
+import { assertWholeOnWindows, hostedEndpointChangedError } from "@/lib/command";
 import { manualRunKey } from "@/lib/command/approval-identity";
 import { createCommandSchema, commandRequestTitle } from "@/lib/command/schema";
 import { createCommandRequest } from "@/lib/command/service";
@@ -24,6 +24,7 @@ import {
 	assertScheduledTaskOperatingSystem,
 	assertScheduledTaskServersInScope,
 	assertTemplateInScope,
+	assertMayRunUnattended,
 	assertUnattendedAuthority,
 	changesWhatRuns,
 	freezeScheduledEndpoints,
@@ -75,9 +76,7 @@ export async function createScheduledTask(
 	const command = createCommandSchema.shape.command.parse(input.command);
 	await assertWholeOnWindows(command, serverIds);
 	// The account may run tasks unattended; this command on these servers is one the approval policy still holds.
-	if (checkPolicy && !await allowsUnattendedSchedule(session, command, servers, teamId)) {
-		throw new ValidationError(t("backend.scheduled-task.unattendedHeldByPolicy"));
-	}
+	if (checkPolicy) await assertMayRunUnattended(session, { command, servers, teamId, acknowledgeRisk: input.acknowledgeRisk });
 	await assertTemplateInScope(input.templateId, teamId, session);
 	const reviewed = reviewedScheduleEndpoints({ ...input, serverIds });
 	const insert = (db: Prisma.TransactionClient) => db.scheduledTask.create({
@@ -115,6 +114,7 @@ export async function updateScheduledTask(
 	session: SessionScope,
 ) {
 	const existing = await requireScheduledTask(id, session);
+	if (input.command !== undefined) input = { ...input, command: createCommandSchema.shape.command.parse(input.command) };
 	if (input.serverIds) {
 		const supplied = normalizeServerIds(input.serverIds);
 		const omitted = existing.serverIds.filter(id => !supplied.includes(id));
@@ -159,7 +159,7 @@ export async function updateScheduledTask(
 		// A pending claim belongs to the old schedule's occurrence.
 		data.claimedOccurrenceAt = null;
 	}
-	if (input.command !== undefined) data.command = createCommandSchema.shape.command.parse(input.command);
+	if (input.command !== undefined) data.command = input.command;
 	if (input.reason !== undefined) data.reason = input.reason;
 	if (input.plan !== undefined) data.plan = input.plan;
 	if (input.verificationCommand !== undefined) data.verificationCommand = input.verificationCommand;

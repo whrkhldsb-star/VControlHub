@@ -14,6 +14,8 @@ export type CreateScheduledTaskInput = {
 	verificationCommand?: string;
 	rollbackCommand?: string;
 	approvalRequired?: boolean;
+	/** The person was told that this severe command will run with nobody approving it. */
+	acknowledgeRisk?: boolean;
 	source?: string;
 	templateId?: string | null;
 	serverIds: string[];
