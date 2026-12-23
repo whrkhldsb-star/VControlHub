@@ -13,7 +13,7 @@ const { checkWatchedServices } = await import("../watch-check");
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("the check of the watched services", () => {
 	const id = randomUUID();
 	const team = `${id}-team`;
-	const [marked, off, maintained, unmarked, gone] = [`${id}-marked`, `${id}-off`, `${id}-maintained`, `${id}-unmarked`, `${id}-gone`] as const;
+	const [marked, off, unmarked, gone] = [`${id}-marked`, `${id}-off`, `${id}-unmarked`, `${id}-gone`] as const;
 	const deadTeam = `${id}-dead`;
 	const unit = (name: string, active: string, sub: string) => `Names=${name}\nId=${name}\nLoadState=loaded\nActiveState=${active}\nSubState=${sub}\nUnitFileState=enabled\nNRestarts=0\nResult=success\nExecMainStatus=0\n`;
 
@@ -22,11 +22,10 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("the check o
 		await prisma.team.create({ data: { id: team, name: team, slug: team } });
 		await prisma.team.create({ data: { id: deadTeam, name: deadTeam, slug: deadTeam, deletedAt: new Date() } });
 		const agent = { host: "fixture.invalid", username: "root", managementMode: "AGENT" as const, onboardingStatus: "READY" as const, agentLastSeenAt: new Date(), operatingSystem: "LINUX" as const };
-		for (const [server, enabled, teamId] of [[marked, true, team], [off, false, team], [maintained, true, team], [unmarked, true, team], [gone, true, deadTeam]] as const) {
+		for (const [server, enabled, teamId] of [[marked, true, team], [off, false, team], [unmarked, true, team], [gone, true, deadTeam]] as const) {
 			await prisma.server.create({ data: { ...agent, id: server, name: server, enabled, teamId } });
 		}
-		await prisma.publicStatusNode.create({ data: { publicId: `${id}-public`, serverId: maintained, displayName: "m", maintenance: true } });
-		for (const server of [marked, off, maintained, gone]) {
+		for (const server of [marked, off, gone]) {
 			const ran = { serverId: server, state: "running", seenAt: new Date(Date.now() - 180_000) };
 			await prisma.serverServiceWatch.createMany({ data: [{ ...ran, name: "maibot.service" }, { ...ran, name: "napcat.service" }] });
 		}
@@ -40,7 +39,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("the check o
 	const marksOf = (serverId: string) => prisma.serverServiceWatch.findMany({ where: { serverId }, orderBy: { name: "asc" } });
 	const readServers = () => mocks.runDirectServerCommand.mock.calls.map(([input]) => input.server.id).filter((serverId: string) => serverId.startsWith(id));
 
-	it("reads only an enabled, live server with marks that is not in maintenance, naming only the marked services", async () => {
+	it("reads only an enabled, live server with marks, naming only the marked services", async () => {
 		mocks.runDirectServerCommand.mockResolvedValue({ ok: true, transport: "agent", result: { stdout: [unit("maibot.service", "failed", "failed"), unit("napcat.service", "active", "running")].join("\n"), stderr: "", exitCode: 0 } });
 		const commands = await prisma.commandRequest.count();
 		await checkWatchedServices(new AbortController().signal, 0);

@@ -1,8 +1,8 @@
 /**
  * The scheduled check of the marked services: one short direct read per server that has marks, naming only them,
- * over the channel the services page reads through. A server that is switched off, belongs to a deleted customer or
- * is in maintenance on the status board is not contacted. No command request, no task per server, no audit entry:
- * a read is no change. It records what it saw; the alert evaluation decides what that means.
+ * over the channel the services page reads through. A server that is switched off or belongs to a deleted customer is
+ * not contacted. No command request, no task per server, no audit entry: a read is no change. It records what it saw;
+ * the alert evaluation decides what that means.
  */
 import { setTimeout as delay } from "node:timers/promises";
 import { liveCustomerRowsWhere } from "@/lib/auth/team-scope";
@@ -14,14 +14,28 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { readableSystem, readFrom } from "./read";
 import { NO_SYSTEMD_MARK } from "./systemd";
+import type { ServiceSystem } from "./types";
 import { parseWatch, watchProgram, type WatchReading } from "./watch-program";
 import { recordServiceReadings, recordWatchCheckFailure } from "./watch-store";
 
 /** Servers read at once: each read waits for an Agent or an SSH login. */
 const CONCURRENCY = 4;
 
-/** The Agent runs a Windows program under cmd.exe, which takes 8,191 characters: more names than these are asked for in turn. */
-const WINDOWS_NAMES_PER_READ = 25;
+/** The Agent runs a Windows program under cmd.exe, which takes 8,191 characters, its own prefix among them. */
+const WINDOWS_COMMAND_LIMIT = 8_100;
+
+/** The commands that ask for these names: one, or as many as a Windows command line needs. */
+export function watchCommands(system: ServiceSystem, names: readonly string[]): { asked: string[]; command: string }[] {
+	const of = (asked: string[]) => ({ asked, command: system === "windows" ? encodePowerShellProgram(watchProgram(system, asked)) : watchProgram(system, asked) });
+	const parts: { asked: string[]; command: string }[] = [];
+	for (const name of names) {
+		const last = parts.at(-1);
+		const longer = last && of([...last.asked, name]);
+		if (longer && (system !== "windows" || longer.command.length <= WINDOWS_COMMAND_LIMIT)) parts[parts.length - 1] = longer;
+		else parts.push(of([name]));
+	}
+	return parts;
+}
 
 /** A service just seen down is looked at again after this long, not at the next check: the alert needs two looks. */
 const SECOND_LOOK_MS = 60_000;
@@ -33,12 +47,9 @@ async function checkServer(server: Awaited<ReturnType<typeof markedServers>>[num
 	const at = new Date();
 	try {
 		const system = readableSystem(server);
-		const perRead = system === "windows" ? WINDOWS_NAMES_PER_READ : names.length;
 		const readings: WatchReading[] = [];
-		for (let from = 0; from < names.length; from += perRead) {
-			const asked = names.slice(from, from + perRead);
-			const program = watchProgram(system, asked);
-			const read = await readFrom({}, server, system === "windows" ? encodePowerShellProgram(program) : program);
+		for (const { asked, command } of watchCommands(system, names)) {
+			const read = await readFrom({}, server, command);
 			signal.throwIfAborted();
 			const seen = read.exitCode === 0 ? parseWatch(system, read.stdout, asked) : null;
 			if (!seen) {
@@ -62,7 +73,7 @@ async function checkServer(server: Awaited<ReturnType<typeof markedServers>>[num
 
 function markedServers() {
 	return prisma.server.findMany({
-		where: { enabled: true, serviceWatches: { some: {} }, ...liveCustomerRowsWhere(), NOT: { publicStatusNode: { is: { maintenance: true } } } },
+		where: { enabled: true, serviceWatches: { some: {} }, ...liveCustomerRowsWhere() },
 		include: { sshKey: true, serviceWatches: { select: { name: true }, orderBy: { name: "asc" } } },
 		orderBy: { id: "asc" },
 	});

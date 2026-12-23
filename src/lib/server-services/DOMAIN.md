@@ -19,7 +19,7 @@ when it stops". Public entry `index.ts`; `types.ts`, `watch-types.ts` and `avail
    platform's own Agent is refused (the offline rule covers it). The config export leaves them out on purpose: they carry
    the newest check's state and a stop's request id, and a restored copy must not start reading those servers by itself.
 8. **The check** (`watch-check.ts`, job `services.watch` every `monitoring.serviceWatchIntervalMinutes`) reads only marked
-   servers that are enabled, of a live customer and not in maintenance on the status board, one direct read naming only
+   servers that are enabled and of a live customer, one direct read naming only
    the marked services (`watch-program.ts`: the list's parsers and name checks), no command request, no audit entry. A
    read that could not be made records why (`checkError`) and changes no state. The services page's list read records
    the marks it lists when the read completed (exit 0); a name the list does not show is left to the check. A server

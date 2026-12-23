@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { t } from "@/lib/i18n/service-translations";
 import { encodePowerShellProgram } from "@/lib/command/template-command";
+import { t } from "@/lib/i18n/service-translations";
 import { NO_SYSTEMD_MARK } from "../systemd";
+import { watchCommands } from "../watch-check";
 import { parseSystemdWatch, parseWindowsWatch, systemdWatchProgram, windowsWatchScript } from "../watch-program";
 import { downServicesSentence, isDown, observeWatch, watchStatus, type WatchMark } from "../watch-state";
 
@@ -58,9 +59,14 @@ describe("the watch read on Windows", () => {
 		expect(encodePowerShellProgram(script)).toMatch(/^powershell/i);
 	});
 
-	it("fits the command line of the Agent with the names one read asks for", () => {
-		const names = Array.from({ length: 25 }, (_, index) => `Vendor Service ${String(index).padStart(2, "0")} with a longer name`);
-		expect(encodePowerShellProgram(windowsWatchScript(names)).length).toBeLessThan(8_100);
+	it("asks for as many names at once as the Agent's command line takes, and for all of them", () => {
+		const names = Array.from({ length: 50 }, (_, index) => `Vendor Service ${String(index).padStart(2, "0")} ${"with a very long name ".repeat(4).trim()}`);
+		const parts = watchCommands("windows", names);
+		expect(parts.length).toBeGreaterThan(1);
+		expect(parts.every(({ command }) => command.length <= 8_100)).toBe(true);
+		expect(parts.flatMap(({ asked }) => asked)).toEqual(names);
+		expect(watchCommands("windows", ["W3SVC", "NapCat"])).toHaveLength(1);
+		expect(watchCommands("systemd", names.map((_, index) => `worker-${index}.service`))).toHaveLength(1);
 	});
 
 	it("refuses a name that could leave its literal", () => {

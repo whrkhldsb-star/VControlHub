@@ -9,6 +9,7 @@ import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { computeLeaseMs } from "@/lib/job/lease";
 import { defineJob } from "@/lib/job/runner";
 import { createLogger } from "@/lib/logging";
+import { withPlatformCopyLocale } from "@/lib/settings/background-locale";
 import { checkWatchedServices } from "./watch-check";
 import { serviceWatchIntervalMs } from "./watch-store";
 
@@ -37,7 +38,8 @@ const worker = defineJob({
 	}, reason),
 	async run({ signal }) {
 		try {
-			return { result: await checkWatchedServices(signal) };
+			// Why a server could not be read is kept for whoever opens its page.
+			return { result: await withPlatformCopyLocale(() => checkWatchedServices(signal)) };
 		} catch (error) {
 			if (error instanceof LeaseLostError || signal.aborted) throw error;
 			return { terminalError: (error instanceof Error ? error.message : String(error)).slice(0, 2000) };
