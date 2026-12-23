@@ -74,7 +74,7 @@ export const zh: Record<string, string> = {
 export const en: Record<string, string> = {
 	"shell.skipToContent": "Skip to main content",
 	"shell.breadcrumb": "Breadcrumb",
-	"shell.search.trigger": "Search pages, servers or actions…",
+	"shell.search.trigger": "Search pages, servers, actions…",
 	"shell.search.open": "Open search",
 	"shell.sidebar.collapse": "Collapse sidebar",
 	"shell.sidebar.expand": "Expand sidebar",
