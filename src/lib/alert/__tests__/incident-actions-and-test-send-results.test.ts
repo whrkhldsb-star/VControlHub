@@ -140,7 +140,7 @@ describe("S4-5: a customer keeps the channels a platform administrator granted",
 	it("is refused only for adding a platform channel, not for keeping one", async () => {
 		const existing = (channels: string[]) => ({
 			teamId: "team_a", updatedAt: new Date(), metric: "cpu_usage", operator: "gte", threshold: 90, webhookUrl: null,
-			enabled: true, playbookIds: [], serverIds: [], notifyChannels: channels,
+			enabled: true, playbookIds: [], serverIds: [], excludedServerIds: [], notifyChannels: channels,
 		});
 		db.alertRule.findFirst.mockResolvedValueOnce(existing(["in_app", "email"]));
 		// Past the channel check, the edit reaches its transaction: stopped there on purpose.

@@ -401,6 +401,7 @@ describe("alert incidents", () => {
           id: "r1",
           name: "High CPU",
           escalationMinutes: 15,
+          excludedServerIds: [],
           onCallUserIds: ["oncall1"],
           notifyChannels: ["in_app"],
           webhookUrl: null,
@@ -442,6 +443,7 @@ describe("alert incidents", () => {
           id: "r1",
           name: "High CPU",
           escalationMinutes: 15,
+          excludedServerIds: [],
           onCallUserIds: ["oncall1"],
           notifyChannels: ["in_app", "webhook"],
           webhookUrl: "https://hooks.example.test/alert",
@@ -487,6 +489,7 @@ describe("alert incidents", () => {
         id: "r1",
         name: "High CPU",
         escalationMinutes: 15,
+        excludedServerIds: [],
         onCallUserIds: ["oncall1"],
         notifyChannels: ["in_app"],
         webhookUrl: null,
@@ -554,6 +557,7 @@ describe("alert incidents", () => {
           id: "r1",
           name: "High CPU",
           escalationMinutes: 15,
+          excludedServerIds: [],
           onCallUserIds: ["oncall1"],
           notifyChannels: ["in_app"],
           webhookUrl: null,
@@ -588,7 +592,7 @@ describe("alert incidents", () => {
 
   it("keeps incidents whose target server still exists and is enabled", async () => {
     prismaMock.alertIncident.findMany
-      .mockResolvedValueOnce([{ id: "inc-live", serverId: "live-srv", metric: "cpu_usage", createdAt: new Date(), rule: { teamId: null, enabled: true, metric: "cpu_usage", serverIds: [] } }])
+      .mockResolvedValueOnce([{ id: "inc-live", serverId: "live-srv", metric: "cpu_usage", createdAt: new Date(), rule: { teamId: null, enabled: true, metric: "cpu_usage", serverIds: [], excludedServerIds: [] } }])
       .mockResolvedValue([]);
     prismaMock.server.findMany.mockResolvedValue([{ id: "live-srv" }]);
     prismaMock.alertIncident.updateMany.mockResolvedValue({ count: 0 });

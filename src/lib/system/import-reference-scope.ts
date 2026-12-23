@@ -83,20 +83,21 @@ export function hasImportableQuickServiceTarget(row: Tables["quickServices"][num
   return isQuickServiceTargetConsistent(instanceKey, serverId) && (serverId === null || servers.has(serverId));
 }
 
+function alertRuleMayTarget(rule: Tables["alertRules"][number], owners: ReadonlyMap<string, TeamOwner>, id: string): boolean {
+  const owner = owners.get(id);
+  return !!owner && canAlertRuleTargetTeam(rule.teamId, owner.teamId);
+}
+
 function hasImportableAlertReferences(
   rule: Tables["alertRules"][number],
   servers: ReadonlyMap<string, TeamOwner>,
   playbooks: ReadonlyMap<string, TeamOwner>,
   users: ReadonlyMap<string, GrantUser>,
 ): boolean {
-  const allows = (owners: ReadonlyMap<string, TeamOwner>, id: string) => {
-    const owner = owners.get(id);
-    return !!owner && canAlertRuleTargetTeam(rule.teamId, owner.teamId);
-  };
   // Reject the whole rule if its explicit list is invalid: an empty server list
   // would expand the rule to every server in its scope.
-  return rule.serverIds.every((id) => allows(servers, id))
-    && (rule.playbookIds ?? []).every((id) => allows(playbooks, id))
+  return rule.serverIds.every((id) => alertRuleMayTarget(rule, servers, id))
+    && (rule.playbookIds ?? []).every((id) => alertRuleMayTarget(rule, playbooks, id))
     && (rule.onCallUserIds ?? []).every((id) => canImportResourceGrant(users.get(id), { teamId: rule.teamId ?? null }));
 }
 
@@ -109,7 +110,9 @@ export async function planAlertRuleImport(
   users: ReadonlyMap<string, GrantUser>,
   mode?: ExportFile["exportMode"],
 ) {
-  const valid = records.filter((rule) => hasImportableAlertReferences(rule, servers, playbooks, users));
+  const valid = records.filter((rule) => hasImportableAlertReferences(rule, servers, playbooks, users))
+    // A server that is not here needs no leaving out: unlike a named one, it does not stop the rule.
+    .map((rule) => ({ ...rule, excludedServerIds: (rule.excludedServerIds ?? []).filter((id) => alertRuleMayTarget(rule, servers, id)) }));
   const existing = await loadImportReferences(valid.map((row) => row.id), (ids) => db.alertRule.findMany({
     where: { id: { in: ids } }, select: { id: true, teamId: true, metric: true, threshold: true, operator: true, webhookUrl: true },
   }));

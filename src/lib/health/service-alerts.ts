@@ -17,6 +17,7 @@ import { liveCustomerRowsWhere, type TeamSession } from "@/lib/auth/team-scope";
 import type { SamplingClaim } from "@/lib/monitoring/sampling-claim";
 import { configurationDigest, verifiedRuleChannels } from "@/lib/alert/channel-grants";
 import { escalateOverdueAlertIncidents } from "@/lib/alert/incidents";
+import { ruleServerIdFilter } from "@/lib/alert/rule-targets";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { createLogger } from "@/lib/logging";
 
@@ -110,10 +111,10 @@ export async function evaluateAlerts(options?: { ruleWhere?: Record<string, unkn
     await escalateOverdueAlertIncidents(escalateOptions);
     return;
   }
-  const targets = liveRules.map((rule) => ({
-    ...(rule.teamId ? { teamId: rule.teamId } : {}),
-    ...(rule.serverIds.length ? { id: { in: rule.serverIds } } : {}),
-  }));
+  const targets = liveRules.map((rule) => {
+    const id = ruleServerIdFilter(rule);
+    return { ...(rule.teamId ? { teamId: rule.teamId } : {}), ...(id ? { id } : {}) };
+  });
   const health = await collectAllHealth(options?.session, {
     claim: options?.claim, serverWhere: { enabled: true, ...(targets.some((scope) => !Object.keys(scope).length) ? {} : { OR: targets }) },
   });

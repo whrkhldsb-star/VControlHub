@@ -592,7 +592,7 @@ export async function exportAlertRules(
       operator: r.operator,
       threshold: r.threshold,
       durationSeconds: r.durationSeconds,
-      serverIds: r.serverIds,
+      serverIds: r.serverIds, excludedServerIds: r.excludedServerIds,
       notifyChannels: r.notifyChannels,
       playbookIds: r.playbookIds,
       // A webhook address usually carries its token: like passwords and keys, only the full export holds it.

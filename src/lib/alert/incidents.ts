@@ -19,6 +19,7 @@ import { checkSamplingClaim, withSamplingClaim, type SamplingClaim } from "@/lib
 import { configurationDigest, verifiedRuleChannels } from "./channel-grants";
 import { encodeDeliveryIntent, intentKey } from "./delivery-intent";
 import { deliveryState, dispatchEscalationNotice, initialDeliveryState, notifyMaxAttempts } from "./incident-delivery";
+import { ruleWatches } from "./rule-targets";
 import { canAlertRuleTargetTeam } from "@/lib/monitoring";
 
 export {
@@ -109,7 +110,7 @@ export async function resolveOrphanedAlertIncidents(options?: {
       },
       select: {
         id: true, createdAt: true, serverId: true, metric: true,
-        rule: { select: { enabled: true, metric: true, serverIds: true, teamId: true, team: { select: { deletedAt: true } } } },
+        rule: { select: { enabled: true, metric: true, serverIds: true, excludedServerIds: true, teamId: true, team: { select: { deletedAt: true } } } },
       },
       take: 500,
       orderBy: { id: "asc" },
@@ -154,7 +155,7 @@ export async function resolveOrphanedAlertIncidents(options?: {
         if (!rule) return false;
         if (!rule.enabled || rule.team?.deletedAt || rule.metric !== incident.metric) return true;
         if (!canAlertRuleTargetTeam(rule.teamId, server.teamId)) return true;
-        return rule.serverIds.length > 0 && !rule.serverIds.includes(incident.serverId);
+        return !ruleWatches(rule, incident.serverId);
       });
     if (orphans.length) {
       const reviewed = orphans.map((row) => Prisma.sql`(${row.id}, ${row.createdAt}::timestamp, ${row.rule.teamId}::text)`);
@@ -168,6 +169,7 @@ export async function resolveOrphanedAlertIncidents(options?: {
         WHERE i.id = v.id AND i."createdAt" = v.opened AND i.status IN ('OPEN', 'ACKNOWLEDGED')
           AND r.id = i."ruleId" AND r."teamId" IS NOT DISTINCT FROM v.owner AND i."serverId" IS NOT NULL${hostScopeGuard}
           AND NOT (r.enabled AND r.metric = i.metric AND (cardinality(r."serverIds") = 0 OR i."serverId" = ANY(r."serverIds"))
+            AND NOT (i."serverId" = ANY(r."excludedServerIds"))
             AND EXISTS (SELECT 1 FROM servers s LEFT JOIN teams t ON t.id = s."teamId"
               WHERE s.id = i."serverId" AND s.enabled AND t."deletedAt" IS NULL AND (r."teamId" IS NULL OR r."teamId" = s."teamId")))`);
     }
@@ -232,7 +234,7 @@ export async function escalateOverdueAlertIncidents(options?: {
       const nextLevel = Math.min(3, incident.level + 1);
       if (incident.serverId) {
         const rule = incident.rule;
-        if (rule.metric !== incident.metric || (rule.serverIds.length && !rule.serverIds.includes(incident.serverId))) continue;
+        if (rule.metric !== incident.metric || !ruleWatches(rule, incident.serverId)) continue;
         const host = await prisma.server.findFirst({
           where: {
             id: incident.serverId,

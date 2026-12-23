@@ -21,6 +21,7 @@ import {
 } from "@/lib/alert/incidents";
 import { liveCustomerRowsWhere, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { alertOperatorSign } from "@/lib/alert/operator";
+import { ruleWatches } from "@/lib/alert/rule-targets";
 import { t } from "@/lib/i18n/service-translations";
 import { getCapacityForecast, type CapacityForecastResult } from "./capacity-service";
 import type { CapacityMetricKey, ServerCapacityForecast } from "./capacity-predict";
@@ -117,6 +118,7 @@ export type CapacityAlertRuleSlice = {
   cooldownMinutes: number;
   silenceWindows: string[];
   serverIds: string[];
+  excludedServerIds: string[];
   notifyChannels: string[];
   playbookIds: string[];
   webhookUrl: string | null;
@@ -173,10 +175,7 @@ export async function evaluateCapacityLinkedAlerts(
       Boolean(rule.lastTriggeredAt) &&
       Date.now() - (rule.lastTriggeredAt as Date).getTime() < rule.cooldownMinutes * 60_000;
 
-    let targets =
-      rule.serverIds.length > 0
-        ? forecast.servers.filter((s) => rule.serverIds.includes(s.serverId))
-        : forecast.servers;
+    let targets = forecast.servers.filter((s) => ruleWatches(rule, s.serverId));
     const allowed = new Set<string>();
     for (let offset = 0; offset < targets.length; offset += 500) {
       options?.claim?.signal.throwIfAborted();

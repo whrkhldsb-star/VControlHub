@@ -13,6 +13,8 @@ const { mocks } = vi.hoisted(() => ({
     ensureDefaultAlertRules: vi.fn(),
     auditUserAction: vi.fn(),
     getPlatformDefaults: vi.fn(),
+    leaveServerOut: vi.fn(),
+    auditTargetNames: vi.fn(),
   },
 }));
 
@@ -28,6 +30,8 @@ vi.mock("@/lib/alert/service", () => ({
   toggleAlertRule: mocks.toggleAlertRule,
   ensureDefaultAlertRules: mocks.ensureDefaultAlertRules,
 }));
+vi.mock("@/lib/alert/leave-server-out", () => ({ leaveServerOut: mocks.leaveServerOut }));
+vi.mock("@/lib/audit/command-record", () => ({ auditTargetNames: mocks.auditTargetNames }));
 vi.mock("@/lib/health/service", () => ({
   evaluateAlerts: mocks.evaluateAlerts,
 }));
@@ -47,7 +51,7 @@ const { currentCopyLocale } = await import("@/lib/i18n/api-copy");
 const session = { userId: "u1", username: "alice", roles: ["admin"], currentTeamId: null };
 /** A rule as the database holds it, address included. */
 const row = (over: Record<string, unknown> = {}) => ({
-  id: "rule1", name: "CPU", metric: "cpu_usage", operator: "gte", threshold: 90, durationSeconds: 0, serverIds: [],
+  id: "rule1", name: "CPU", metric: "cpu_usage", operator: "gte", threshold: 90, durationSeconds: 0, serverIds: [], excludedServerIds: [],
   notifyChannels: ["in_app", "webhook"], webhookUrl: "https://hooks.example.com/secret", playbookIds: [], cooldownMinutes: 30,
   escalationMinutes: 30, onCallUserIds: [], silenceWindows: [], enabled: true, lastTriggeredAt: null,
   createdAt: new Date("2026-01-01T00:00:00.000Z"), updatedAt: new Date("2026-01-01T00:00:00.000Z"), matchState: null, teamId: null,
@@ -148,7 +152,7 @@ describe("/api/alert-rules", () => {
         webhookUrl: "https://hooks.example.com/secret",
         cooldownMinutes: 10,
         silenceWindows: ["22:00-08:00"],
-        serverIds: ["srv1"],
+        serverIds: ["srv1"], excludedServerIds: [],
       }),
       expect.anything(),
     );
@@ -263,11 +267,26 @@ describe("/api/alert-rules", () => {
     { testId: "rule1", id: "rule2" },
     { ensureDefaults: true, id: "rule1", threshold: 95 },
     { ensureDefaults: true, toggleId: "rule1" },
+    { id: "rule1", leaveOutServerId: "srv1", threshold: 95 },
+    { toggleId: "rule1", leaveOutServerId: "srv1" },
+    { ensureDefaults: true, leaveOutServerId: "srv1" },
+    { leaveOutServerId: "srv1" },
   ])("refuses a change that names two intents or two rules: %j", async (body) => {
     const res = await patch(body);
     expect(res.status).toBe(400);
-    for (const service of [mocks.toggleAlertRule, mocks.testAlertRule, mocks.updateAlertRule, mocks.ensureDefaultAlertRules]) expect(service).not.toHaveBeenCalled();
+    for (const service of [mocks.toggleAlertRule, mocks.testAlertRule, mocks.updateAlertRule, mocks.ensureDefaultAlertRules, mocks.leaveServerOut]) expect(service).not.toHaveBeenCalled();
     expect(mocks.auditUserAction).not.toHaveBeenCalled();
+  });
+
+  it("takes one server out of a rule, says whether that paused it, and records the server by name", async () => {
+    mocks.leaveServerOut.mockResolvedValueOnce({ rule: row({ excludedServerIds: ["srv1"] }), paused: false });
+    mocks.auditTargetNames.mockResolvedValueOnce(["build-machine"]);
+    const response = await patch({ id: "rule1", leaveOutServerId: "srv1" });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ paused: false, rule: { id: "rule1", excludedServerIds: ["srv1"] } });
+    expect(mocks.leaveServerOut).toHaveBeenCalledWith("rule1", "srv1", expect.anything());
+    expect(mocks.auditUserAction).toHaveBeenCalledWith("u1", "alert_rule.update", expect.objectContaining({ ruleId: "rule1", leftOutServer: "build-machine" }), undefined, null);
+    expect(mocks.updateAlertRule).not.toHaveBeenCalled();
   });
 
   it("keeps the toggle, the test send and the starter rules, alone or naming their rule twice", async () => {

@@ -12,7 +12,7 @@ const readText = (rel: string) => readFileSync(path.join(root, rel), "utf8");
 
 describe("W5 — Shard 5 remaining findings (Backups, Alerts, ITSM, Jobs, Cost)", () => {
 	it("S5 P1-6: alert rules scope listAlertRules, edit existing coverage, and deleteAlertRule to readable servers", async () => {
-		const rule = (id: string, serverIds: string[], enabled = true) => ({ id, teamId: "a", serverIds, enabled });
+		const rule = (id: string, serverIds: string[], enabled = true) => ({ id, teamId: "a", serverIds, excludedServerIds: [], enabled });
 		db.alertRule.findMany.mockResolvedValue([
 			rule("eligible", ["one", "two"]), rule("missing", ["one", "gone"]), rule("moved", ["one", "transferred"]),
 			rule("team-wide", []), rule("disabled-unbound", [], false),

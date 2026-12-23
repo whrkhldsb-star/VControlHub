@@ -122,7 +122,7 @@ describe("evaluateAlerts", () => {
 	const rule = {
 		id: "sustained", name: "CPU", metric: "cpu_usage", threshold: 80, operator: "gte", enabled: true,
 		teamId: null, webhookUrl: null, escalationMinutes: 30, onCallUserIds: [],
-		durationSeconds: 0, matchState: {}, cooldownMinutes: 0, silenceWindows: [], serverIds: [], notifyChannels: ["in_app"], playbookIds: [],
+		durationSeconds: 0, matchState: {}, cooldownMinutes: 0, silenceWindows: [], serverIds: [], excludedServerIds: [], notifyChannels: ["in_app"], playbookIds: [],
 	};
 
 	it("scopes the manual probe query to readable targets and skips all probes for capacity-only rules", async () => {
@@ -132,7 +132,7 @@ describe("evaluateAlerts", () => {
 		await evaluateAlerts(options);
 		expect(prismaMock.server.findMany).not.toHaveBeenCalled();
 		expect(tcpProbeMock).not.toHaveBeenCalled();
-		prismaMock.alertRule.findMany.mockResolvedValueOnce([{ ...rule, teamId: "own", serverIds: ["srv1"] }]);
+		prismaMock.alertRule.findMany.mockResolvedValueOnce([{ ...rule, teamId: "own", serverIds: ["srv1"], excludedServerIds: [] }]);
 		collectServerMetricsMock.mockResolvedValue(cpuMetrics(10));
 		await evaluateAlerts(options);
 		expect(prismaMock.server.findMany.mock.calls[0]![0].where.AND).toEqual([
@@ -192,7 +192,7 @@ describe("evaluateAlerts", () => {
 				lastTriggeredAt: null,
 				cooldownMinutes: 0,
 				silenceWindows: [],
-				serverIds: [],
+				serverIds: [], excludedServerIds: [],
 				notifyChannels: ["in_app"],
 				webhookUrl: null,
 			},
@@ -224,7 +224,7 @@ describe("evaluateAlerts", () => {
 				matchState: { srv1: "2026-05-25T00:00:00.000Z" },
 				cooldownMinutes: 0,
 				silenceWindows: [],
-				serverIds: [],
+				serverIds: [], excludedServerIds: [],
 				notifyChannels: ["in_app"],
 				webhookUrl: null,
 			},
@@ -257,7 +257,7 @@ describe("evaluateAlerts", () => {
 				lastTriggeredAt: null,
 				cooldownMinutes: 0,
 				silenceWindows: [],
-				serverIds,
+				serverIds, excludedServerIds: [],
 				teamId: "team1",
 				notifyChannels: ["in_app"],
 				playbookIds: ["pb_restart", "pb_notify"],
@@ -287,6 +287,27 @@ describe("evaluateAlerts", () => {
 		});
 	});
 
+	it("passes over a server the rule leaves out, and forgets when it began to match there", async () => {
+		vi.useFakeTimers({ toFake: ["Date"] });
+		vi.setSystemTime(new Date("2026-05-25T00:10:00.000Z"));
+		prismaMock.alertRule.findMany.mockResolvedValue([{
+			...rule, durationSeconds: 60, excludedServerIds: ["busy"], matchState: { busy: "2026-05-25T00:00:00.000Z", calm: "2026-05-25T00:00:00.000Z" },
+		}]);
+		prismaMock.server.findMany.mockResolvedValue(["busy", "calm"].map((id) => ({ id, name: id, host: id, port: 22, enabled: true })));
+		collectServerMetricsMock.mockResolvedValue(cpuMetrics(95));
+
+		await evaluateAlerts();
+
+		// Neither measured for this rule nor reported by it.
+		expect(prismaMock.server.findMany.mock.calls[0]![0].where.AND).toContainEqual({ enabled: true, OR: [{ id: { notIn: ["busy"] } }] });
+		expect(prismaMock.alertIncident.create).toHaveBeenCalledExactlyOnceWith({ data: expect.objectContaining({ serverId: "calm" }) });
+		// Watched again later, the server starts its duration anew.
+		expect(prismaMock.alertRule.updateMany).toHaveBeenCalledWith({
+			where: expect.objectContaining({ id: "sustained" }),
+			data: expect.objectContaining({ matchState: { calm: "2026-05-25T00:00:00.000Z" } }),
+		});
+	});
+
 	it("clears pending sustained alert state once the condition recovers", async () => {
 		vi.useFakeTimers();
 		vi.setSystemTime(new Date("2026-05-25T00:02:00.000Z"));
@@ -306,7 +327,7 @@ describe("evaluateAlerts", () => {
 				matchState: { srv1: "2026-05-25T00:00:00.000Z" },
 				cooldownMinutes: 0,
 				silenceWindows: [],
-				serverIds: [],
+				serverIds: [], excludedServerIds: [],
 				notifyChannels: ["in_app"],
 				webhookUrl: null,
 			},
@@ -344,7 +365,7 @@ describe("evaluateAlerts", () => {
 				matchState: {},
 				cooldownMinutes: 0,
 				silenceWindows: [],
-				serverIds: [],
+				serverIds: [], excludedServerIds: [],
 				notifyChannels: ["in_app"],
 				webhookUrl: null,
 			},
@@ -381,7 +402,7 @@ describe("evaluateAlerts", () => {
 				matchState: {},
 				cooldownMinutes: 0,
 				silenceWindows: [],
-				serverIds: ["srv1"],
+				serverIds: ["srv1"], excludedServerIds: [],
 				notifyChannels: ["in_app"],
 				webhookUrl: null,
 			},
@@ -411,7 +432,7 @@ describe("evaluateAlerts", () => {
 				matchState: null,
 				cooldownMinutes: 0,
 				silenceWindows: [],
-				serverIds: [],
+				serverIds: [], excludedServerIds: [],
 				notifyChannels: ["in_app"],
 				webhookUrl: null,
 			},
@@ -457,7 +478,7 @@ describe("evaluateAlerts", () => {
 				matchState: { srv1: "2026-05-25T01:00:00.000Z" },
 				cooldownMinutes: 0,
 				silenceWindows: [],
-				serverIds: [],
+				serverIds: [], excludedServerIds: [],
 				notifyChannels: ["in_app"],
 				webhookUrl: null,
 			},
@@ -508,7 +529,7 @@ describe("evaluateAlerts", () => {
 				matchState: { srv1: "2026-05-25T00:58:00.000Z" },
 				cooldownMinutes: 0,
 				silenceWindows: [],
-				serverIds: [],
+				serverIds: [], excludedServerIds: [],
 				notifyChannels: ["in_app"],
 				webhookUrl: null,
 			},
@@ -563,7 +584,7 @@ describe("evaluateAlerts", () => {
 				lastTriggeredAt: null,
 				cooldownMinutes: 0,
 				silenceWindows: [],
-				serverIds: [],
+				serverIds: [], excludedServerIds: [],
 				notifyChannels: ["email"],
 				webhookUrl: null,
 			},
@@ -605,7 +626,7 @@ describe("evaluateAlerts", () => {
 				lastTriggeredAt: null,
 				cooldownMinutes: 0,
 				silenceWindows: [],
-				serverIds: [],
+				serverIds: [], excludedServerIds: [],
 				notifyChannels: ["telegram"],
 				webhookUrl: null,
 			},
@@ -641,7 +662,7 @@ describe("evaluateAlerts", () => {
 				lastTriggeredAt: null,
 				cooldownMinutes: 0,
 				silenceWindows: [],
-				serverIds: [],
+				serverIds: [], excludedServerIds: [],
 				notifyChannels: ["telegram"],
 				webhookUrl: null,
 			},
@@ -674,7 +695,7 @@ describe("evaluateAlerts", () => {
 				lastTriggeredAt: null,
 				cooldownMinutes: 0,
 				silenceWindows: ["22:00-08:00"],
-				serverIds: [],
+				serverIds: [], excludedServerIds: [],
 				notifyChannels: ["in_app", "webhook"],
 				webhookUrl: "https://hooks.example.com/alert",
 			},
@@ -705,7 +726,7 @@ describe("evaluateAlerts", () => {
 				matchState: {},
 				cooldownMinutes: 0,
 				silenceWindows: [],
-				serverIds: [],
+				serverIds: [], excludedServerIds: [],
 				notifyChannels: ["in_app"],
 				webhookUrl: null,
 				updatedAt: ruleUpdatedAt,
@@ -741,7 +762,7 @@ describe("evaluateAlerts", () => {
 				matchState: {},
 				cooldownMinutes: 0,
 				silenceWindows: [],
-				serverIds: [],
+				serverIds: [], excludedServerIds: [],
 				notifyChannels: ["in_app"],
 				webhookUrl: null,
 				updatedAt: new Date("2026-05-25T00:06:59.000Z"),

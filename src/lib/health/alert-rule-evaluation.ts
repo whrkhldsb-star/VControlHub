@@ -9,6 +9,7 @@ import type { TeamSession } from "@/lib/auth/team-scope";
 import type { verifiedRuleChannels } from "@/lib/alert/channel-grants";
 import { buildAlertFingerprint, openOrRefreshAlertIncident, resolveAlertIncident } from "@/lib/alert/incidents";
 import { alertOperatorSign } from "@/lib/alert/operator";
+import { ruleWatches } from "@/lib/alert/rule-targets";
 import { isNowInAlertSilenceWindow } from "@/lib/alert/silence-window";
 import { t } from "@/lib/i18n/service-translations";
 import { isUnmanageable, sampledEndpoint } from "@/lib/monitoring";
@@ -29,6 +30,7 @@ export const ALERT_RULE_SELECT = {
   cooldownMinutes: true,
   silenceWindows: true,
   serverIds: true,
+  excludedServerIds: true,
   notifyChannels: true,
   playbookIds: true,
   webhookUrl: true,
@@ -237,7 +239,7 @@ async function evaluateServer(pass: RulePass, server: HealthServer) {
 
 /**
  * Prune match stamps for servers that have left this rule's scope —
- * deleted, disabled, removed from serverIds, or moved to another team.
+ * deleted, disabled, removed from serverIds, left out, or moved to another team.
  * Their recovery branch never runs (they are no longer iterated), so
  * without this the matchState JSON accretes dead serverId keys forever,
  * and re-adding the same server later would inherit a stale match-start
@@ -255,10 +257,8 @@ function pruneOutOfScopeStamps(pass: RulePass, targetServers: HealthServer[]) {
 
 /** Evaluate one rule against the servers it targets and persist what changed. */
 export async function evaluateAlertRule(rule: EvaluatedAlertRule, context: AlertRuleContext) {
-  let targetServers =
-    rule.serverIds.length > 0
-      ? context.servers.filter((s) => rule.serverIds.includes(s.serverId))
-      : context.servers.filter((s) => s.enabled);
+  // A server the rule names is looked at even while it is switched off; a rule for all of them skips those.
+  let targetServers = context.servers.filter((s) => ruleWatches(rule, s.serverId) && (rule.serverIds.length > 0 || s.enabled));
   if (rule.teamId != null) {
     const allowed = await context.serverIdsForTeam(rule.teamId);
     targetServers = targetServers.filter((s) => allowed.has(s.serverId) && (s.sampledTeamId === undefined || s.sampledTeamId === rule.teamId));

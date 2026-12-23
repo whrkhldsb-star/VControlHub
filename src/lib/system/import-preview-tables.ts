@@ -312,7 +312,7 @@ export async function previewAlertRules(
   const records = t.alertRules;
   if (records.length === 0) return { ...ZERO };
   const [servers, playbooks, { users }] = await Promise.all([
-    projectServers(records.flatMap((row) => row.serverIds), t),
+    projectServers(records.flatMap((row) => [...row.serverIds, ...(row.excludedServerIds ?? [])]), t),
     projectOwnedRows(records.flatMap((row) => row.playbookIds ?? []), await projectedPlaybooks(t, options), options.overwriteExisting, (ids) => prisma.playbook.findMany({
       where: { id: { in: ids } }, select: { id: true, teamId: true },
     })),

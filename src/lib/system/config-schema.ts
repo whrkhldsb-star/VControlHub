@@ -292,6 +292,7 @@ const alertRuleSchema = z.object({
   threshold: z.number(),
   durationSeconds: z.number(),
   serverIds: z.array(z.string()),
+  excludedServerIds: z.array(z.string()).optional().default([]),
   notifyChannels: z.array(z.string()),
   playbookIds: z.array(z.string()).optional().default([]),
   webhookUrl: z.string().nullable(),

@@ -265,6 +265,7 @@ export async function importAlertRules(
     threshold: r.threshold,
     durationSeconds: r.durationSeconds,
     serverIds: r.serverIds,
+    excludedServerIds: r.excludedServerIds,
     notifyChannels: r.notifyChannels,
     playbookIds: r.playbookIds ?? [],
     webhookUrl: r.webhookUrl,
@@ -283,7 +284,7 @@ export async function importAlertRules(
   }) : [];
   await lockAlertPlaybookBindings(tx, [...records, ...existing].flatMap(row => row.playbookIds ?? []));
   const [servers, playbooks, users] = await Promise.all([
-    loadImportReferences(records.flatMap((r) => r.serverIds), (ids) => tx.server.findMany({
+    loadImportReferences(records.flatMap((r) => [...r.serverIds, ...(r.excludedServerIds ?? [])]), (ids) => tx.server.findMany({
       where: { id: { in: ids } }, select: { id: true, teamId: true },
     })).then(byId),
     loadImportReferences(records.flatMap((r) => r.playbookIds ?? []), (ids) => tx.playbook.findMany({

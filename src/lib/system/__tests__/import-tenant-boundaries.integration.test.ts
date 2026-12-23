@@ -245,7 +245,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("tenant-scop
   it("skips cross-customer server, Playbook and on-call links without widening the alert", async () => {
     const alert = (name: string, links: Partial<Tables["alertRules"][number]> = {}) => ({
       id: id(name), teamId: a, name, operator: "gte", metric: "cpu_usage", threshold: 90, durationSeconds: 0,
-      serverIds: [serverA], playbookIds: [pbA], onCallUserIds: [userA], notifyChannels: ["in_app"], webhookUrl: null,
+      serverIds: [serverA], excludedServerIds: [], playbookIds: [pbA], onCallUserIds: [userA], notifyChannels: ["in_app"], webhookUrl: null,
       cooldownMinutes: 5, silenceWindows: [], escalationMinutes: 30, enabled: true, createdAt: stamp, ...links,
     });
     const existing = id("alert-existing");
@@ -258,9 +258,12 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("tenant-scop
         alert("alert-ok"), alert("alert-server", { serverIds: [serverA, serverB] }),
         alert("alert-playbook", { playbookIds: [pbB] }), alert("alert-on-call", { onCallUserIds: [userB] }),
         alert("alert-existing", { serverIds: [], playbookIds: [pbB] }),
+        // What a rule leaves out may be missing here, or another customer's: there is nothing to leave out then.
+        alert("alert-without", { serverIds: [], excludedServerIds: [serverA, serverB, "not-in-this-instance"] }),
       ],
     }));
-    expect(preview.summary["systemConfig.import.preview.table.alertRules"]).toEqual({ create: 1, update: 0, skip: 4 });
+    expect(preview.summary["systemConfig.import.preview.table.alertRules"]).toEqual({ create: 2, update: 0, skip: 4 });
+    expect(await prisma.alertRule.findUniqueOrThrow({ where: { id: id("alert-without") } })).toMatchObject({ serverIds: [], excludedServerIds: [serverA] });
     expect(await prisma.alertRule.findUniqueOrThrow({ where: { id: existing } })).toMatchObject({ name: "Original", serverIds: [serverA], playbookIds: [pbA] });
     expect(await prisma.alertRule.findUniqueOrThrow({ where: { id: id("alert-ok") } })).toMatchObject({ serverIds: [serverA], playbookIds: [pbA], onCallUserIds: [userA] });
   });
@@ -371,7 +374,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("tenant-scop
 
   it("resets metric state on metric changes and disables undeliverable imported rules", async () => {
     const row = { id: id("metric-change"), name: "CPU", teamId: a, metric: "mem_usage", operator: "gt", threshold: 80,
-      durationSeconds: 120, cooldownMinutes: 5, serverIds: [], notifyChannels: ["webhook"], webhookUrl: null,
+      durationSeconds: 120, cooldownMinutes: 5, serverIds: [], excludedServerIds: [], notifyChannels: ["webhook"], webhookUrl: null,
       playbookIds: [], onCallUserIds: [], escalationMinutes: null, silenceWindows: [], enabled: true, createdAt: stamp };
     await prisma.alertRule.create({ data: { id: row.id, teamId: a, name: row.name, metric: "cpu_usage", operator: "gt",
       threshold: 80, matchState: { fixture: stamp }, webhookUrl: "https://example.test/delivery" } });

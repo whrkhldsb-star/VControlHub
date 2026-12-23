@@ -14,6 +14,8 @@ export type AlertRuleDto = {
 	threshold: number;
 	durationSeconds: number;
 	serverIds: string[];
+	/** Servers the rule leaves out, whichever it names. */
+	excludedServerIds: string[];
 	notifyChannels: string[];
 	/** Whether an address is stored; the address itself stays on the server. */
 	webhookConfigured: boolean;
@@ -35,6 +37,7 @@ export type AlertRuleRow = {
 	threshold: number;
 	durationSeconds: number;
 	serverIds: string[];
+	excludedServerIds: string[];
 	notifyChannels: string[];
 	webhookUrl: string | null;
 	playbookIds: string[] | null;
@@ -56,6 +59,7 @@ export function toAlertRuleDto(rule: AlertRuleRow): AlertRuleDto {
 		threshold: rule.threshold,
 		durationSeconds: rule.durationSeconds,
 		serverIds: rule.serverIds,
+		excludedServerIds: rule.excludedServerIds,
 		notifyChannels: rule.notifyChannels,
 		webhookConfigured: Boolean(rule.webhookUrl),
 		playbookIds: rule.playbookIds ?? [],

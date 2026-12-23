@@ -31,6 +31,8 @@ import { MAX_NON_FILE_FORM_BYTES } from "@/lib/http/request-body";
 import { withPlatformCopyLocale } from "@/lib/settings/background-locale";
 import { t } from "@/lib/i18n/service-translations";
 import { jsonResponse } from "@/lib/http/json-response";
+import { leaveServerOut } from "@/lib/alert/leave-server-out";
+import { auditTargetNames } from "@/lib/audit/command-record";
 export const dynamic = "force-dynamic";
 
 const metrics = [
@@ -61,6 +63,7 @@ const alertRuleFields = {
   threshold: z.coerce.number().finite().min(0).max(100000),
   durationSeconds: z.coerce.number().int().min(0).max(86_400).optional(),
   serverIds: z.array(z.string().trim().min(1).max(128)).max(500).transform((v) => [...new Set(v)]),
+  excludedServerIds: z.array(z.string().trim().min(1).max(128)).max(500).transform((v) => [...new Set(v)]),
   notifyChannels: z.array(z.enum(ALERT_CHANNELS)).max(8).transform((v) => [...new Set(v)]),
   playbookIds: z.array(z.string().trim().min(1).max(128)).max(32).transform((v) => [...new Set(v)]),
   webhookUrl: z.preprocess(
@@ -90,6 +93,7 @@ const alertRuleFields = {
 const alertRuleSchemaBase = z.object({
   ...alertRuleFields,
   serverIds: alertRuleFields.serverIds.default([]),
+  excludedServerIds: alertRuleFields.excludedServerIds.default([]),
   notifyChannels: alertRuleFields.notifyChannels.default(["in_app"]),
   playbookIds: alertRuleFields.playbookIds.default([]),
   silenceWindows: alertRuleFields.silenceWindows.default([]),
@@ -138,25 +142,29 @@ const patchAlertRuleSchema = z.object(alertRuleFields)
     toggleId: z.string().trim().min(1).optional(),
     testId: z.string().trim().min(1).optional(),
     ensureDefaults: z.literal(true).optional(),
+    /** With `id`: this one server is no longer watched by the rule (an incident's menu). */
+    leaveOutServerId: z.string().trim().min(1).max(128).optional(),
   })
   .transform(normalizeOfflineAlertRuleFields);
 
 /**
- * A change is one intent: turn the rule over (the older toggle), send a test, add the starter rules, or edit the rule
- * (turning it on or off is an edit of enabled). A body that names the rule twice with the same id still means that
- * rule. Any other mix let the first matching branch swallow the rest and is refused.
+ * A change is one intent: turn the rule over (the older toggle), send a test, add the starter rules, take one server
+ * out of the rule, or edit the rule (turning it on or off is an edit of enabled). A body that names the rule twice
+ * with the same id still means that rule. Any other mix let the first matching branch swallow the rest and is refused.
  */
 function patchIntent(body: z.infer<typeof patchAlertRuleSchema>) {
-  const { id, toggleId, testId, ensureDefaults, ...changes } = body;
+  const { id, toggleId, testId, ensureDefaults, leaveOutServerId, ...changes } = body;
   const rules = new Set([id, toggleId, testId].filter(Boolean));
   const edits = Object.values(changes).some((value) => value !== undefined);
-  if (rules.size > 1 || (toggleId && testId) || ((toggleId || testId) && edits) || (ensureDefaults && (rules.size > 0 || edits))) {
+  const other = toggleId || testId || ensureDefaults;
+  if (rules.size > 1 || (toggleId && testId) || ((other || leaveOutServerId) && edits) || (ensureDefaults && rules.size > 0) || (leaveOutServerId && other)) {
     throw new ValidationError(t("backend.request.oneChangeAtATime"));
   }
   if (ensureDefaults) return { kind: "ensureDefaults" } as const;
   if (toggleId) return { kind: "toggle", id: toggleId } as const;
   if (testId) return { kind: "test", id: testId } as const;
   if (!id) throw new ValidationError(apiCopy("apiCopy.missing.rule.id.be309df5"));
+  if (leaveOutServerId) return { kind: "leaveOut", id, serverId: leaveOutServerId } as const;
   return { kind: "update", id, changes } as const;
 }
 
@@ -180,6 +188,7 @@ async function parseBody(request: Request) {
       ? String(form.get("durationSeconds"))
       : undefined,
     serverIds: form.getAll("serverIds").map(String).filter(Boolean),
+    excludedServerIds: form.getAll("excludedServerIds").map(String).filter(Boolean),
     notifyChannels: form.getAll("notifyChannels").map(String).filter(Boolean),
     playbookIds: form.getAll("playbookIds").map(String).filter(Boolean),
     webhookUrl: form.get("webhookUrl")
@@ -315,6 +324,12 @@ export async function PATCH(request: Request) {
         }, undefined, session.currentTeamId);
         const rules = await listAlertRules(session);
         return jsonResponse({ ...result, rules: rules.map(toAlertRuleDto) });
+      }
+      if (intent.kind === "leaveOut") {
+        const { rule, paused } = await leaveServerOut(intent.id, intent.serverId, session);
+        const [serverName] = await auditTargetNames([intent.serverId]);
+        await auditUserAction(session.userId, "alert_rule.update", { ...auditRuleDetail(rule), leftOutServer: serverName ?? intent.serverId }, undefined, rule.teamId);
+        return jsonResponse({ rule: toAlertRuleDto(rule), paused });
       }
       const { id, changes } = intent;
       const result = await updateAlertRule(id, changes, session);

@@ -5,6 +5,7 @@ import { checkSamplingClaim, type SamplingClaim } from "@/lib/monitoring/samplin
 import { isNowInAlertSilenceWindow } from "./silence-window";
 import { sampledEndpoint, sampledServerScope, type HealthEndpoint } from "@/lib/monitoring";
 import { configurationDigest, verifiedRuleChannels } from "./channel-grants";
+import { ruleWatches } from "./rule-targets";
 
 export type AlertEvaluation = { version: string; sampledAt: Date; claim?: SamplingClaim; [sampledEndpoint]?: HealthEndpoint };
 export type DeliveryTarget = {
@@ -58,7 +59,7 @@ export async function currentDeliveryChannels(db: Prisma.TransactionClient, targ
   if (!rule || (target.evaluation && configurationDigest(rule) !== target.evaluation.version)) return null;
   if (isNowInAlertSilenceWindow(rule.silenceWindows)) return round ? "silenced" as const : null;
   if (target.serverId) {
-    if (rule.serverIds.length && !rule.serverIds.includes(target.serverId)) return null;
+    if (!ruleWatches(rule, target.serverId)) return null;
     const endpoint = target.evaluation?.[sampledEndpoint];
     if (endpoint && (!endpoint.enabled || (rule.teamId && rule.teamId !== endpoint.teamId))) return null;
     const host = endpoint ? (await db.$queryRaw<{ id: string }[]>`SELECT s.id FROM servers s

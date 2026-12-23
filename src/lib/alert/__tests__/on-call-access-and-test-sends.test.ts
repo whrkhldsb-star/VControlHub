@@ -226,7 +226,7 @@ describe("S4-P2-2: the link in an alert notification leads to that incident", ()
 
 describe("Shard 4 polish", () => {
 	it("reports an in-app test with nobody to receive it as skipped, not as sent to 0 administrators", async () => {
-		db.alertRule.findUnique.mockResolvedValue({ id: "rule_1", teamId: "team_a", name: "cpu", metric: "cpu_usage", threshold: 90, notifyChannels: ["in_app"], webhookUrl: null, serverIds: [], enabled: true });
+		db.alertRule.findUnique.mockResolvedValue({ id: "rule_1", teamId: "team_a", name: "cpu", metric: "cpu_usage", threshold: 90, notifyChannels: ["in_app"], webhookUrl: null, serverIds: [], excludedServerIds: [], enabled: true });
 		db.user.findMany.mockResolvedValue([]);
 		const result = await testAlertRule("rule_1");
 		expect(result.deliveries).toEqual([{ channel: "in_app", status: "skipped", message: expect.any(String) }]);

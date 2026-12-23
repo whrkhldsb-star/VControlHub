@@ -145,7 +145,7 @@ export function describeAuditChanges(value: unknown, t: TFn): string[] | null {
 }
 
 /** What tells one record from the next, most telling first; the other fields follow as recorded. */
-const TELLING = ["serverNames", "command", "riskLevel", "serverName", "targetUsername", "username", "name", "title", "entryName", "filename", "folderName", "templateName", "oldPath", "newPath",
+const TELLING = ["serverNames", "command", "riskLevel", "serverName", "leftOutServer", "targetUsername", "username", "name", "title", "entryName", "filename", "folderName", "templateName", "oldPath", "newPath",
 	"path", "relativePath", "summary", "message", "reason", "error", "failedError", "status"];
 /** Ids, digests and lengths lead to a record or prove it; nobody tells records apart by them. */
 const INTERNAL = /(?:^id|Ids?|Sha256|Fingerprint|Length|Prefix|Suffix)$/u;

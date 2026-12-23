@@ -15,6 +15,8 @@ export function configurationDigest(rule: DeliveryRule) {
 		rule.id, rule.teamId, rule.name, rule.metric, rule.operator, rule.threshold, rule.enabled,
 		rule.durationSeconds, rule.cooldownMinutes, rule.escalationMinutes, rule.silenceWindows,
 		rule.serverIds, rule.playbookIds, rule.onCallUserIds, rule.webhookUrl, rule.notifyChannels,
+		// Only when there are any: a channel approved before rules could leave servers out stays approved.
+		...(rule.excludedServerIds.length ? [rule.excludedServerIds] : []),
 	])).digest("hex");
 }
 

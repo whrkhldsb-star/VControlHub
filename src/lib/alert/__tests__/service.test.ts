@@ -71,7 +71,7 @@ describe("alert service", () => {
 			operator: "gte",
 			threshold: 90,
 			durationSeconds: 0,
-			serverIds: [],
+			serverIds: [], excludedServerIds: [],
 			notifyChannels: ["in_app", "webhook"],
 			webhookUrl: "https://hooks.example.com/secret",
 			cooldownMinutes: 30,
@@ -108,7 +108,7 @@ describe("alert service", () => {
 			operator: "gte",
 			threshold: 90,
 			durationSeconds: 0,
-			serverIds: [],
+			serverIds: [], excludedServerIds: [],
 			notifyChannels: ["email"],
 			webhookUrl: null,
 			cooldownMinutes: 30,
@@ -148,7 +148,7 @@ describe("alert service", () => {
 			operator: "gte",
 			threshold: 90,
 			durationSeconds: 0,
-			serverIds: [],
+			serverIds: [], excludedServerIds: [],
 			notifyChannels: ["telegram"],
 			webhookUrl: null,
 			cooldownMinutes: 30,
@@ -181,7 +181,7 @@ describe("alert service", () => {
 			operator: "gte",
 			threshold: 90,
 			durationSeconds: 0,
-			serverIds: [],
+			serverIds: [], excludedServerIds: [],
 			notifyChannels: ["telegram"],
 			webhookUrl: null,
 			cooldownMinutes: 30,
@@ -210,7 +210,7 @@ describe("alert service", () => {
 			operator: "gte",
 			threshold: 90,
 			durationSeconds: 0,
-			serverIds: [],
+			serverIds: [], excludedServerIds: [],
 			notifyChannels: ["webhook"],
 			webhookUrl: "https://hooks.example.com/secret-token",
 			cooldownMinutes: 30,
@@ -240,7 +240,7 @@ describe("alert service", () => {
 			operator: "gte",
 			threshold: 90,
 			durationSeconds: 0,
-			serverIds: [],
+			serverIds: [], excludedServerIds: [],
 			notifyChannels: ["webhook"],
 			webhookUrl: "https://hooks.example.com/secret-token",
 			cooldownMinutes: 30,
@@ -368,7 +368,7 @@ describe("alert service", () => {
 		// Adding one to a rule that has none is refused; keeping one an administrator granted is not.
 		prismaMock.alertRule.findFirst.mockResolvedValueOnce({
 			id: "rule1", teamId: "team_c", updatedAt: new Date(), metric: "cpu_usage", operator: "gte", threshold: 90, webhookUrl: null,
-			enabled: true, playbookIds: [], serverIds: [], notifyChannels: ["in_app"],
+			enabled: true, playbookIds: [], serverIds: [], excludedServerIds: [], notifyChannels: ["in_app"],
 		});
 		await expect(updateAlertRule("rule1", { notifyChannels: ["telegram"] }, customer)).rejects.toThrow(/platformChannelsAdminOnly|平台管理员|platform administrator/);
 		expect(prismaMock.alertRule.create).not.toHaveBeenCalled();
@@ -394,7 +394,7 @@ describe("alert service", () => {
 			operator: "gte",
 			threshold: 90,
 			durationSeconds: 0,
-			serverIds: [],
+			serverIds: [], excludedServerIds: [],
 			notifyChannels: ["in_app"],
 			webhookUrl: null,
 			cooldownMinutes: 30,
@@ -477,7 +477,7 @@ describe("editing what a rule watches", () => {
 
 describe("binding playbooks to a rule", () => {
 	// The rule starts the playbook with nobody approving it: the caller must be allowed to run playbooks by hand.
-	const rule = { teamId: "team_1", updatedAt: new Date(), notifyChannels: ["in_app"], name: "Disk full", metric: "disk_usage", operator: "gte" as const, threshold: 95, playbookIds: ["pb_1"], serverIds: [] };
+	const rule = { teamId: "team_1", updatedAt: new Date(), notifyChannels: ["in_app"], name: "Disk full", metric: "disk_usage", operator: "gte" as const, threshold: 95, playbookIds: ["pb_1"], serverIds: [], excludedServerIds: [] };
 	const notifier = { userId: "u_9", roles: ["operator" as const], currentTeamId: "team_1", permissions: ["notification:manage" as const] };
 
 	beforeEach(() => {
@@ -566,7 +566,7 @@ describe("binding playbooks to a rule", () => {
 
 	it("requires restricted readers to select readable targets on creation, edit and enable", async () => {
 		prismaMock.userServerAccess.findFirst.mockResolvedValue({ serverId: "hidden" });
-		const unbound = { ...rule, serverIds: [], playbookIds: [], enabled: false };
+		const unbound = { ...rule, serverIds: [], excludedServerIds: [], playbookIds: [], enabled: false };
 		prismaMock.alertRule.findFirst.mockResolvedValue(unbound);
 		await expect(createAlertRule(unbound, notifier)).rejects.toMatchObject({ status: 403 });
 		await expect(updateAlertRule("rule1", { webhookUrl: "https://example.test/hook" }, notifier)).rejects.toMatchObject({ status: 403 });

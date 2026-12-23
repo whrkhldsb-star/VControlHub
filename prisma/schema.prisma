@@ -1199,6 +1199,7 @@ model AlertRule {
   threshold         Float
   durationSeconds   Int             @default(0) // 0 = instant alert
   serverIds         String[]        @default([]) // empty = all servers
+  excludedServerIds String[]        @default([]) // left out, whichever servers the rule names
   notifyChannels    String[]        @default([]) // ["in_app", "email", "webhook"]
   webhookUrl        String?
   playbookIds       String[]        @default([]) // playbooks to run when this alert triggers

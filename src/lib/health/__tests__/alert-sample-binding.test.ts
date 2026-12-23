@@ -8,7 +8,7 @@ it("rejects a health sample after endpoint replacement even if the server ID sti
   const rule = {
     id: "rule", name: "CPU", teamId: "team", enabled: true, metric: "cpu_usage", operator: "gt",
     threshold: 75, durationSeconds: 0, cooldownMinutes: 30, escalationMinutes: 30,
-    silenceWindows: [], serverIds: [], playbookIds: [], onCallUserIds: [], webhookUrl: null, notifyChannels: ["in_app"],
+    silenceWindows: [], serverIds: [], excludedServerIds: [], playbookIds: [], onCallUserIds: [], webhookUrl: null, notifyChannels: ["in_app"],
   };
   const db = {
     alertRule: { findFirst: vi.fn().mockResolvedValue(rule) },
