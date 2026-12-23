@@ -186,7 +186,7 @@ describe("FileListClient", () => {
 	it("labels the columns it shows and adds the source only for mixed listings", () => {
 		const { unmount } = renderFileList();
 		for (const label of ["名称", "修改时间", "大小"]) expect(screen.getByRole("button", { name: `按 ${label} 排序` })).toBeInTheDocument();
-		// [r8 part 8] Sort headings and a row's name are thumb-high on a phone or a touch screen; a desktop keeps its lines.
+		// Sort headings and a row's name are thumb-high on a phone or a touch screen; a desktop keeps its lines.
 		expect(screen.getByRole("button", { name: "按 名称 排序" })).toHaveClass("max-lg:min-h-11", "any-pointer-coarse:min-h-11");
 		expect(screen.getByRole("link", { name: "photos" })).toHaveClass("max-lg:py-3", "max-lg:-my-3", "any-pointer-coarse:py-3", "any-pointer-coarse:-my-3");
 		expect(screen.queryByRole("button", { name: "按 来源 排序" })).not.toBeInTheDocument();
