@@ -35,9 +35,10 @@ function validateVpsRetentionDays(value: number | null | undefined): void {
 
 /* ── CRUD ────────────────────────────────────────────────── */
 
+/** Each schedule with how its newest run ended: the record that run made (`lastBackup`), null before the first. */
 export async function listVpsBackupSchedules(serverId: string, session: TeamSession) {
 	// Prisma loads included relations separately. Keep them on the same ownership snapshot.
-	return prisma.$transaction(tx => collectOptionPages(page => tx.vpsBackupSchedule.findMany({
+	const schedules = await prisma.$transaction(tx => collectOptionPages(page => tx.vpsBackupSchedule.findMany({
 		where: { serverId, server: serverTeamWhere(session) },
 		orderBy: [{ createdAt: "desc" }, { id: "desc" }],
 		...page,
@@ -45,8 +46,16 @@ export async function listVpsBackupSchedules(serverId: string, session: TeamSess
 			server: { select: { id: true, name: true, host: true } },
 			creator: { select: { status: true, mustChangePassword: true } },
 			_count: { select: { records: true } },
+			records: {
+				orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 1,
+				select: { id: true, status: true, fileSize: true, createdAt: true, errorMessage: true },
+			},
 		},
 	})), { isolationLevel: "RepeatableRead" });
+	return schedules.map(({ records, ...schedule }) => {
+		const last = records[0];
+		return { ...schedule, lastBackup: last ? { id: last.id, status: last.status, fileSize: last.fileSize, createdAt: last.createdAt, reason: last.errorMessage } : null };
+	});
 }
 
 /** Reject custom paths a backup could not take as given (see invalidCustomBackupPaths). */

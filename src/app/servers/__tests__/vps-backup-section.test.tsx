@@ -215,3 +215,40 @@ describe("VpsBackupSection", () => {
     expect(screen.queryByRole("button", { name: /Nginx configuration/ })).not.toBeInTheDocument();
   });
 });
+
+describe("VpsBackupSection schedules, like the platform's", () => {
+  beforeEach(() => vi.restoreAllMocks());
+
+  it("checks the cron expression while it is typed and refuses to create one the scheduler cannot run", async () => {
+    const fetchMock = vi.fn();
+    mockInitialLoad(fetchMock);
+    vi.stubGlobal("fetch", fetchMock);
+    render(<VpsBackupSection serverId="srv-1" serverName="Order DB" canManage />, { locale: "en" });
+    fireEvent.click(await screen.findByRole("button", { name: "Quick: Nginx daily 03:00" }));
+
+    const cron = screen.getByLabelText("Cron expression");
+    expect(cron).toHaveAccessibleDescription(/Preview:Every day at 3:00/);
+    fireEvent.change(cron, { target: { value: "0 3 31 2 *" } });
+    expect(cron).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("button", { name: "Create" })).toBeDisabled();
+    fireEvent.change(cron, { target: { value: "0 4 * * 1" } });
+    expect(cron).not.toHaveAttribute("aria-invalid");
+    expect(screen.getByRole("button", { name: "Create" })).toBeEnabled();
+  });
+
+  it("says how a schedule's last run ended and leads to its record", async () => {
+    const fetchMock = vi.fn();
+    mockInitialLoad(fetchMock, [{
+      id: "sch-1", name: "Nightly", cronExpression: "0 3 * * *", backupType: "mysql", status: "ACTIVE", retentionDays: 7,
+      lastRunAt: "2026-12-22T03:00:00Z", nextRunAt: "2026-12-23T03:00:00Z",
+      lastBackup: { id: "rec-9", status: "FAILED", fileSize: null, createdAt: "2026-12-22T03:00:00Z", reason: "mysqldump: access denied" },
+    }], [{ id: "rec-9", backupType: "mysql", status: "FAILED", fileSize: null, localPath: null, offsiteKey: null, errorMessage: "mysqldump: access denied", createdAt: "2026-12-22T03:00:00Z", durationMs: null }]);
+    vi.stubGlobal("fetch", fetchMock);
+    const { container } = render(<VpsBackupSection serverId="srv-1" serverName="Order DB" canManage />, { locale: "en" });
+
+    const line = (await screen.findByText(/Last backup \(.*\): failed: mysqldump: access denied/)).closest("p")!;
+    const link = within(line).getByRole("link");
+    expect(link).toHaveAttribute("href", "#vps-backup-record-rec-9");
+    expect(container.querySelector("#vps-backup-record-rec-9")).not.toBeNull();
+  });
+});

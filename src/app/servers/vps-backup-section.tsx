@@ -12,6 +12,8 @@ import { CountBadge } from "@/components/page-shell";
 import { StatusBadge } from "@/components/status-badge";
 import { FormField, IconButton, InlineLoading, Notice } from "@/components/ui-primitives";
 import { UI_INPUT } from "@/lib/ui/classes";
+import { cn } from "@/lib/ui/cn";
+import { lastBackupState } from "@/app/backups/schedule-preview";
 import { getDomainStatusLabel } from "@/lib/i18n/domain-labels";
 import { useVpsBackup } from "./use-vps-backup";
 import { PRESET_OPTIONS, ScheduleFormFields, formatDuration, scheduleFormFrom, scheduleOwnerActive } from "./vps-backup-schedule-form";
@@ -204,6 +206,14 @@ export function VpsBackupSection({
 													<span>{t("vpsBackup.lastRun", { time: formatDateTime(s.lastRunAt, locale) })}</span>
 													<span>{t("vpsBackup.nextRun", { time: s.status === "ACTIVE" ? formatDateTime(s.nextRunAt, locale) : t("vpsBackup.noNextRun") })}</span>
 												</div>
+												{s.lastBackup ? (
+													<p className={cn("mt-1 text-xs", s.lastBackup.status === "FAILED" ? "text-[var(--danger)]" : "text-[var(--text-muted)]")}>
+														{t("backupsPage.schedule.lastBackup", { state: lastBackupState(t, s.lastBackup), time: formatDateTime(s.lastBackup.createdAt, locale) })}{" "}
+														<a href={`#vps-backup-record-${s.lastBackup.id}`} className="underline">{t("backupsPage.schedule.openBackup")}</a>
+													</p>
+												) : s.lastResult ? (
+													<p className="mt-1 line-clamp-2 text-xs text-[var(--text-muted)]">{t("backupsPage.schedule.lastResult", { result: s.lastResult })}</p>
+												) : null}
 												{!scheduleOwnerActive(s) && (
 													<p className="mt-1 text-xs text-[var(--warning)]">
 														{t("vpsBackup.ownerInvalid")}
@@ -257,7 +267,8 @@ export function VpsBackupSection({
 						{records.map((r) => (
 							<div
 								key={r.id}
-							 data-tile className="flex items-start justify-between px-3 py-2"
+								id={`vps-backup-record-${r.id}`}
+								data-tile className="flex scroll-mt-20 items-start justify-between px-3 py-2"
 							>
 								<div className="min-w-0 flex-1">
 									<div className="flex items-center gap-2">

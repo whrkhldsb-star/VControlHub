@@ -11,14 +11,12 @@ import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import type { BackupType } from "@/lib/backup/service";
 import { formatDateTime } from "@/lib/datetime/format";
-import { formatBytes } from "@/lib/format/bytes";
 import { APP_TIME_ZONE } from "@/lib/datetime/time-zone";
 import { ActionButton } from "@/components/action-button";
 import { Badge, type BadgeTone } from "@/components/ui-primitives";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
-import { describeCron, isFiveFieldCron } from "@/lib/scheduled-task/describe-cron";
-import { cronExpressionProblem } from "@/lib/backup/schedule-cron";
+import { describeCronPreview, lastBackupState } from "./schedule-preview";
 import { clearIfUnchanged } from "@/lib/ui/form-draft";
 
 /* ── Types ────────────────────────────────────────────────── */
@@ -49,16 +47,6 @@ function scheduleOwnerActive(schedule: BackupSchedule): boolean {
 
 /* ── Helpers ──────────────────────────────────────────────── */
 
-/** How the newest backup of a schedule ended (or that it has not yet), in one line. */
-function lastBackupState(t: (k: string, vars?: Record<string, string | number>) => string, backup: NonNullable<BackupSchedule["lastBackup"]>) {
-	if (backup.status === "COMPLETED") return t("backupsPage.schedule.lastBackup.completed", { size: formatBytes(backup.fileSize) });
-	if (backup.status === "FAILED") return t("backupsPage.schedule.lastBackup.failed", { reason: backup.reason ?? t("backupsPage.schedule.lastBackup.noReason") });
-	if (backup.status === "PENDING" || backup.status === "RUNNING" || backup.status === "VOIDED" || backup.status === "PRUNING") {
-		return t(`backupsPage.schedule.lastBackup.${backup.status.toLowerCase()}`);
-	}
-	return backup.status;
-}
-
 function getTypeLabel(t: (k: string, vars?: Record<string, string | number>) => string, type: BackupType): string {
 	const map: Record<BackupType, string> = {
 		DATABASE: t("backupsPage.schedule.type.database"),
@@ -66,14 +54,6 @@ function getTypeLabel(t: (k: string, vars?: Record<string, string | number>) => 
 		FULL: t("backupsPage.schedule.type.full"),
 	};
 	return map[type];
-}
-
-/** The preview reads the expression with the scheduler's own rule: it never describes one the save would refuse. */
-function describeCronPreview(expr: string, t: (k: string, vars?: Record<string, string | number>) => string) {
-	if (!isFiveFieldCron(expr)) return { text: t("backupsPage.schedule.cronError.5parts"), invalid: true };
-	const problem = cronExpressionProblem(expr);
-	if (problem) return { text: t(problem === "neverDue" ? "backupsPage.schedule.cronError.neverDue" : "backupsPage.schedule.cronError.invalid"), invalid: true };
-	return { text: describeCron(expr, t) ?? t("backupsPage.schedule.cronPreview.custom"), invalid: false };
 }
 
 function statusBadgeTone(status: string): BadgeTone {

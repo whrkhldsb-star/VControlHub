@@ -1,13 +1,15 @@
 "use client";
 
 /** A VPS backup schedule and record as the section shows them, and the fields of the schedule forms. */
-import { useId } from "react";
+import { useId, useMemo } from "react";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { APP_TIME_ZONE } from "@/lib/datetime/format";
 
 import { ActionButton } from "@/components/action-button";
 import { FormField } from "@/components/ui-primitives";
 import { UI_INPUT } from "@/lib/ui/classes";
+import { cn } from "@/lib/ui/cn";
+import { describeCronPreview, type ScheduleLastBackup } from "@/app/backups/schedule-preview";
 
 export type BackupSchedule = {
 	id: string;
@@ -19,6 +21,9 @@ export type BackupSchedule = {
 	retentionDays: number | null;
 	lastRunAt: string | null;
 	nextRunAt: string | null;
+	lastResult?: string | null;
+	/** The newest record a run of it made; null before its first run. */
+	lastBackup?: ScheduleLastBackup | null;
 	/** Null once the creator was deleted; runs then fail until someone claims the schedule. */
 	creator?: { status: string; mustChangePassword: boolean } | null;
 };
@@ -116,6 +121,7 @@ export function ScheduleFormFields({
 	const id = useId();
 	const days = Number(form.retentionDays);
 	const validRetention = !form.retentionDays || (Number.isInteger(days) && days >= 1 && days <= 365);
+	const cronPreview = useMemo(() => describeCronPreview(form.cronExpression, t), [form.cronExpression, t]);
 	const set = (field: keyof ScheduleForm) =>
 		(event: { target: { value: string } }) => onChange({ ...form, [field]: event.target.value });
 	return (
@@ -150,12 +156,17 @@ export function ScheduleFormFields({
 						aria-label={t("vpsBackup.cronExpression")}
 						value={form.cronExpression}
 						onChange={set("cronExpression")}
+						aria-invalid={cronPreview.invalid || undefined}
+						aria-describedby={`${id}-cron-preview`}
 						data-input
-						className={UI_INPUT}
+						className={cn(UI_INPUT, "font-mono")}
 					/>
 				</FormField>
 			</div>
-			<p className="text-xs text-[var(--text-muted)]">{t("vpsBackup.timezone", { timezone: APP_TIME_ZONE })}</p>
+			<p id={`${id}-cron-preview`} data-inset className={cn("px-3 py-2 text-xs", cronPreview.invalid ? "text-[var(--danger)]" : "text-[var(--text-secondary)]")}>
+				{t("common.preview")}{cronPreview.text}
+				{cronPreview.invalid ? null : <span className="ml-1 text-[var(--text-muted)]">{t("vpsBackup.timezone", { timezone: APP_TIME_ZONE })}</span>}
+			</p>
 			{form.backupType === "custom" ? (
 				<FormField label={t("vpsBackup.pathsPlaceholder")} htmlFor={`${id}-pathsPlaceholder`}>
 					<textarea id={`${id}-pathsPlaceholder`}
@@ -184,7 +195,7 @@ export function ScheduleFormFields({
 						className={`w-32 ${UI_INPUT}`}
 					/>
 				</FormField>
-				<ActionButton size="sm" type="button" onClick={onSubmit} disabled={!form.name.trim() || !validRetention || submitting}>
+				<ActionButton size="sm" type="button" onClick={onSubmit} disabled={!form.name.trim() || !validRetention || cronPreview.invalid || submitting}>
 					{submitting ? t("common.submitting") : submitLabel}
 				</ActionButton>
 			</div>
