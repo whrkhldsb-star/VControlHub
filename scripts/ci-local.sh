@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Local static, unit, integration and production build gates.
-# Run before push so main does not go red for typecheck/lint/test/build.
+# Everything a CI run checks that needs no browser, on this machine. `npm run ship` takes a change to main.
 #
 # Usage:
 #   bash scripts/ci-local.sh           # typecheck + lint + unit tests
@@ -36,13 +35,8 @@ done
 
 step() { printf '\n==> %s\n' "$*"; }
 
-step "checked-in route, accessibility and documentation snapshots (read-only)"
-npm run route:catalog -- --check
-npm run a11y:audit -- --check
-npm run docs:check
-
-step "architecture ratchet (layering, cycles, audit hygiene, file size, legacy patterns)"
-npm run arch:check
+step "layers, permissions, texts, documents and generated files"
+npm run check:static
 
 step "toolchain security regression"
 npm run toolchain:security
@@ -67,22 +61,12 @@ npm run audit:high
 
 step "prisma generate"
 npx prisma generate >/dev/null
-npx prisma format --check
 
 step "typecheck (CI gate #1)"
 npm run typecheck
 
 step "lint (CI gate #2 — max-warnings=0)"
 npm run lint
-
-step "RBAC drift gate"
-npm run rbac:audit -- --no-write
-
-step "translation keys present in both languages"
-npm run i18n:key-check
-
-step "API copy audit"
-npm run api-copy:audit
 
 if [ "$FULL" = "1" ]; then
   step "test:coverage (CI gate #3 — same as GitHub Actions)"

@@ -80,16 +80,16 @@ jobs:
       - name: Verify tag
         run: npm run version:check -- "$GITHUB_REF_NAME"
 
-      # CI runs every check of `verify` and more. A commit it found green on main is not checked a second time,
-      # which took three quarters of a release's half hour; any other commit is checked here.
+      # A commit whose version is not released yet gets the full CI run before main takes it, every check of `verify`
+      # and more. It is not checked a second time here, which took three quarters of a release's half hour.
       - name: Verify project
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           green="$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
-            -f head_sha="$(git rev-parse HEAD)" -f branch=main -f event=push -f status=success --jq .total_count)" || green=0
+            -f head_sha="$(git rev-parse HEAD)" -f event=push -f status=success --jq .total_count)" || green=0
           if [ "$green" -gt 0 ]; then
-            echo "CI verified this commit on main."
+            echo "CI verified this commit."
           else
             npm run verify
           fi

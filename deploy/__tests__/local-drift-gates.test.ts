@@ -28,21 +28,24 @@ it("each stale snapshot stops the fast gate before regeneration and leaves the s
       await mkdir(join(root, dir), { recursive: true });
     }
     await symlink(resolve("node_modules"), join(root, "node_modules"), process.platform === "win32" ? "junction" : "dir");
-    for (const file of ["ci-local.sh", "accessibility-audit.ts", "build-route-catalog.ts", "readme-metrics.ts", "lib/route-method-permissions.ts"]) {
+    for (const file of ["ci-local.sh", "check-static.mjs", "accessibility-audit.ts", "build-route-catalog.ts", "readme-metrics.ts", "lib/route-method-permissions.ts"]) {
       await copyFile(resolve("scripts", file), join(root, "scripts", file));
     }
     const { scripts } = JSON.parse(await readFile("package.json", "utf8")) as { scripts: Record<string, string> };
+    // The checks under test are the real ones; the others have nothing to look at here and pass.
+    const real = ["check:static", "route:catalog", "a11y:audit", "docs:check", "readme:metrics"];
+    const others = ["route:verify", "rbac:audit", "arch:check", "api-copy:audit", "i18n:key-check", "i18n:compile"];
     await writeFile(join(root, "package.json"), JSON.stringify({ scripts: Object.fromEntries(
-      ["route:catalog", "a11y:audit", "docs:check", "readme:metrics"].map(key => [key, scripts[key]])) }));
+      [...real.map(key => [key, scripts[key]]), ...others.map(key => [key, "node -e 0"])]) }));
     await writeFile(join(root, "src/components/nav-items.ts"), "export const mainNavItems = [], mobileNavItems = [], systemNavItems = [];\n");
     await writeFile(join(root, "src/lib/auth/rbac.ts"), "export const PERMISSIONS = [];\n");
     await writeFile(join(root, "src/app/api/sample/route.ts"), "export async function GET() { return Response.json({}); }\n");
     await writeFile(join(root, "src/app/page.tsx"), "export default function Page() { return <p>Hello</p>; }\n");
     await writeFile(join(root, "prisma/schema.prisma"), "");
     const fixtures = [
-      ["src/generated/route-catalog.json", "{}\n", /stale .*route-catalog\.json/i, "build-route-catalog.ts"],
-      ["docs/accessibility-audit.json", "{}\n", /Accessibility snapshot is stale/, "accessibility-audit.ts"],
-      ["README.md", "<!-- README_METRICS_START -->\nstale\n<!-- README_METRICS_END -->\n", /README metrics are stale/, null],
+      ["src/generated/route-catalog.json", "{}\n", /FAILED route catalog\n[^\0]*?stale .*route-catalog\.json/i, "build-route-catalog.ts"],
+      ["docs/accessibility-audit.json", "{}\n", /FAILED accessibility snapshot\n[^\0]*?Accessibility snapshot is stale/, "accessibility-audit.ts"],
+      ["README.md", "<!-- README_METRICS_START -->\nstale\n<!-- README_METRICS_END -->\n", /FAILED documents and guide\n[^\0]*?README metrics are stale/, null],
     ] as const;
     for (const [file, stale, diagnostic, generator] of fixtures) {
       const snapshot = join(root, file);
@@ -58,5 +61,5 @@ it("each stale snapshot stops the fast gate before regeneration and leaves the s
         expect(generated.status, generated.output).toBe(0);
       }
     }
-  } finally { await rm(root, { recursive: true, force: true }); }
+  } finally { await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 }); }
 }, 100_000);

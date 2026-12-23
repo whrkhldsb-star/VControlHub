@@ -4,6 +4,8 @@ All notable changes to VControlHub are documented here. Versions follow Semantic
 
 ## [Unreleased]
 
+- **Every version on `main` has passed all of its checks.** A change is checked on a branch of its own first, in about ten minutes instead of thirty, and GitHub refuses it on `main` until then. For contributors: `npm run ship`.
+
 ## [0.2.8] - 2026-12-23
 
 - **Windows servers are offered the native Agent of 0.2.7**, the first one built with the current Go. The servers page updates the connected ones with one press; the details of a Windows server offer it for a first install.

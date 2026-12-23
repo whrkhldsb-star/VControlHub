@@ -1,0 +1,86 @@
+#!/usr/bin/env node
+/**
+ * Decides what a CI run has to check, and prints it as job outputs (`node scripts/ci-scope.mjs >> "$GITHUB_OUTPUT"`).
+ *
+ * - main only ever takes a commit that was checked on its own branch: a run for it finds that and checks nothing twice.
+ * - A change to documents runs the static checks alone; the Go Agent and the container image are checked when they changed.
+ * - Everything (the other browsers, Windows) runs every night and for a version that has not been released yet.
+ */
+import { readFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+
+const DOCUMENT = /^(docs\/|LICENSE$)|\.(md|txt)$/;
+const WORKFLOW = /^\.github\/workflows\//;
+const AGENT = /^agent-files\//;
+const IMAGE = /^(Dockerfile|\.dockerignore|docker|package(-lock)?\.json$|prisma\/|scripts\/(docker-smoke|release-migrate|seal-stored-secrets))/;
+const PACKAGES = /^package(-lock)?\.json$/;
+
+const WORKFLOW_SHARDS = 3;
+const pages = (browser) => ({ name: `pages, ${browser}`, browser, groups: "public authenticated" });
+const site = (browser) => ({ name: `site, ${browser}`, browser, groups: "ui" });
+
+/** The browser jobs: every page and journey on Chromium, and in a full run the pages on the other two engines. */
+function browserJobs({ full, nightly }) {
+  const journeys = Array.from({ length: WORKFLOW_SHARDS }, (_, index) => {
+    const shard = `${index + 1}/${WORKFLOW_SHARDS}`;
+    return { name: `journeys ${shard}`, browser: "chromium", groups: "workflows", shard };
+  });
+  return [
+    pages("chromium"), site("chromium"), ...journeys,
+    ...(full ? ["firefox", "webkit"].flatMap((browser) => [pages(browser), site(browser)]) : []),
+    ...(nightly ? [{ name: "every page and view", browser: "chromium", groups: "matrix" }] : []),
+  ];
+}
+
+/**
+ * `files` is null when the list is not known or too long to know in full: then everything is checked.
+ * @param {{ event: string, verified: boolean, released: boolean, files: string[] | null }} run
+ */
+export function scopeOf({ event, verified, released, files }) {
+  const nightly = event === "schedule";
+  const full = nightly || event === "workflow_dispatch" || !released || files === null;
+  const touches = (pattern) => full || files.some((file) => pattern.test(file) || WORKFLOW.test(file));
+  const code = full || files.some((file) => !DOCUMENT.test(file) && !AGENT.test(file));
+  const run = !verified;
+  return {
+    run,
+    code: run && code,
+    agent: run && touches(AGENT),
+    image: run && touches(IMAGE),
+    packages: run && touches(PACKAGES),
+    full: run && full,
+    nightly: run && nightly,
+    browsers: run && code ? browserJobs({ full, nightly }) : [],
+  };
+}
+
+async function main() {
+  const { GITHUB_EVENT_NAME: event, GITHUB_REF: ref, GITHUB_SHA: sha, GITHUB_REPOSITORY: repository, GITHUB_RUN_ID: runId, GH_TOKEN: token } = process.env;
+  const ask = async (path) => {
+    const response = await fetch(`https://api.github.com/repos/${repository}/${path}`, {
+      headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json" }, signal: AbortSignal.timeout(20_000),
+    });
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error(`GitHub answered ${response.status} to ${path}`);
+    return response.json();
+  };
+  /** An unanswered question never skips a check. */
+  const orElse = (fallback, question) => question().catch((error) => { console.error(String(error)); return fallback; });
+
+  const { version } = JSON.parse(readFileSync("package.json", "utf8"));
+  const verified = event === "push" && ref === "refs/heads/main" && await orElse(false, async () => {
+    const { workflow_runs: runs } = await ask(`actions/workflows/ci.yml/runs?head_sha=${sha}&status=success`);
+    return runs.some((run) => String(run.id) !== runId);
+  });
+  const released = await orElse(false, async () => (await ask(`git/ref/tags/v${version}`)) !== null);
+  // A comparison lists at most 300 files.
+  const files = event === "schedule" ? null : await orElse(null, async () => {
+    const changed = (await ask(`compare/main...${sha}`))?.files;
+    return changed && changed.length > 0 && changed.length < 300 ? changed.flatMap((file) => [file.filename, file.previous_filename ?? []].flat()) : null;
+  });
+  for (const [name, value] of Object.entries(scopeOf({ event, verified, released, files }))) {
+    console.log(`${name}=${typeof value === "boolean" ? value : JSON.stringify(value)}`);
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();

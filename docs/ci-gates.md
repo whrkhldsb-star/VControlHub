@@ -1,61 +1,76 @@
 # CI gates & branch protection
 
-GitHub Actions runs `.github/workflows/ci.yml` on every pull request, pushes
-to `main`, nightly at 02:23 UTC, and manual dispatch. A new run cancels an
-older run for the same ref outside `main`. Four merge gates start in parallel
-on every run, and pull requests add a fifth.
+`main` holds only commits that have passed. Nobody pushes to it directly, administrators
+included: GitHub refuses a commit whose `CI` check is not green.
 
-- `static-gates` checks security, docs, architecture, types, lint, permissions,
-  routes, translations, API copy, Prisma formatting and production builds.
-  It rejects `server-only` imports in standalone bundles.
-- `unit-tests` splits Vitest across two runners with database tests disabled.
-- `pg-integration` checks migrations, drift and upgrades on PostgreSQL 16. Its database suites
-  run native file transfers and control polls against the real POST handlers over loopback HTTPS.
-- `go-agent` verifies modules, formatting, Linux and Windows vet checks, race
-  tests and cross-builds all three executables.
-- `e2e-smoke` (pull requests only, check name `E2E smoke (Chromium)`) builds the
-  production server and runs the public and authenticated smoke on Chromium.
-  Both suites fail on any page error, so a client runtime or hydration error
-  (such as a minified React error) cannot merge unseen. On other events the
-  job is skipped, which GitHub reports as passing.
+```bash
+npm run ship             # check here, then on GitHub, then move main
+npm run ship -- --here   # only what is checked here
+```
 
-Pushes to `main`, nightly runs and manual dispatch also run full coverage
-(`coverage`), Docker smoke, Windows (`test-windows` for types, lint, Go and the
-build, `unit-tests-windows` for the suite on two runners), cross-browser E2E, the
-product workflows on Chromium and the non-blocking Turbopack probe. DAST runs on
-`main` pushes and nightly, and on dispatch with `run_dast`. The exhaustive UI
-matrix runs nightly and on dispatch with `run_full_ui_matrix`. Run local gates
-before pushing.
+`scripts/ship.mjs` checks types, lint, the static rules and the tests of what changed on this
+machine, pushes the commit to `gate/<commit>`, follows its CI run, prints why a job failed as
+soon as that job ends, and moves `main` to that very commit once all are green. A commit that
+fails leaves `main` as it was. The run the move starts finds the commit checked and ends after
+a few seconds.
 
-`known-vulnerabilities` runs nightly and on dispatch: `npm audit` over the production
-packages and `govulncheck` over the native Agent, standard library included. The Agent is
-built with the Go release its `go.mod` names under `toolchain`, in CI and for a release:
-raise that line when the check names the standard library, publish a release and pin it
+`scripts/ci-scope.mjs` decides from what changed what a run checks:
+
+| Jobs | Run for |
+|---|---|
+| `checks`: `npm run check:static` (layers, permissions, texts, documents, generated files), types, lint | every change |
+| `build`, `unit-tests` (four runners), `pg-integration`, `browser` on Chromium (pages, site, three parts of the journeys) | a change to anything but documents |
+| `go-agent` | `agent-files/` |
+| `docker` | the image, the packages, the migrations |
+| `browser` on Firefox and WebKit, `windows`, `unit-tests-windows`, `dast-baseline` | every night, and a version that is not released yet |
+| `coverage`, every page in every size and theme, `turbopack-smoke`, `known-vulnerabilities` | every night (02:23 UTC) |
+
+All jobs of a run start together, so one run tells everything that is wrong. The job `CI` waits
+for all of them and is the one check `main` asks for. Keep a suite that takes more than a few
+minutes in a job of its own, and name every new job under the `needs` of `CI`.
+
+`known-vulnerabilities` looks through the production packages (`npm audit`) and the native Agent,
+standard library included (`govulncheck`), and keeps one GitHub issue about what it finds: a
+problem published today is no fault of the commit it is found on. The Agent is built with the Go
+release its `go.mod` names under `toolchain`, in CI and for a release: raise that line when the
+issue names the standard library, publish a release and pin it
 (`scripts/pin-native-agent-release.mjs`), or installed Agents keep the old one.
 
 A `v*` tag starts `.github/workflows/release.yml`, which builds and publishes the release. It runs
-`npm run verify` only for a commit without a green CI run on `main`: tag a commit after its run has
-passed and the release is there within ten minutes.
+`npm run verify` only for a commit without a green CI run: tag a commit after its run has passed
+and the release is there within ten minutes.
 
-A run on `main` takes about half an hour, because no long job waits for another:
-the browser jobs and DAST wait for `static-gates` alone (a tree that does not build
-has no pages to look at), not for the unit and database suites. One run therefore
-tells everything that is wrong. Keep a new suite that takes more than a few minutes
-in a job of its own.
+## What keeps a run from failing for no reason
 
-## Required before push to `main`
+Of sixteen red runs in four days in December 2026, ten said nothing about the change they ran
+for. What was behind them, and what keeps it away:
+
+- **The machine was slow.** A test limit ends what is stuck and measures nothing: 60 seconds in
+  Vitest, 90 in Playwright. `vi.waitFor`, `expect.poll` and Testing Library wait up to
+  15 seconds for a condition (`src/test/setup.ts`, `vitest.config.ts`). Do not give a wait a
+  shorter limit, and never pause for a fixed time and then expect a result.
+- **Two suites met in one database.** With `RUN_DATABASE_INTEGRATION_TESTS=1` each test file works
+  in its own copy of the migrated database (`src/test/own-database.ts`). It may count whole tables,
+  and as many files run at once as there are cores.
+- **A test passed on its second try.** It is tried once more, the run goes on, and it is named
+  (`Passed only on the second try`): `npm run ship` lists such tests at the end. Look at the first
+  try's trace before calling one flaky: a list that keeps its old rows, or a page that loads again
+  after a save, only shows up in some orders of events.
+- **The registry or a mirror did not answer.** Installing packages, browsers and the PostgreSQL
+  client is tried again.
+- **Linux and Windows differ.** Tests write below `os.tmpdir()`, never to `/tmp`.
+
+## Checking by hand
 
 ```bash
-# Fast (typecheck + lint + unit tests) — use for most commits
-make ci-local
-# or: npm run ci:local
+# Everything static, types, lint and all unit tests
+npm run ci:local
 
-# Include PostgreSQL integration tests against a dedicated disposable database
+# With the PostgreSQL integration tests, against a dedicated disposable database
 TEST_DATABASE_URL=postgresql://... npm run ci:local
 
 # Full local gate adds coverage, Next.js and runtime builds
-make ci-local-full
-# or: npm run ci:local:full
+npm run ci:local:full
 ```
 
 `npm run typecheck` checks everything, tests included, and takes about 6 GB of memory (its heap may grow to 8 GB;
@@ -82,18 +97,9 @@ at the first failing suite with retries disabled. Traces and logs are in `.playw
 Run one group with `npm run ci:local:e2e -- workflows` or substitute `public`,
 `authenticated` or `ui`. Set `UI_FULL_MATRIX=1` to include the nightly Chromium matrix.
 
-In CI a failed browser test runs once more, but a pass on the second try still
-fails the job (`e2e/helpers/second-try-reporter.ts`), unless the browser process
-itself had crashed. Open the first try's trace before calling
-the test flaky: a list that keeps its old rows, or a page that loads again after
-a save, only shows up in some orders of events.
-
-Both the fast and full gates start with `npm run route:catalog -- --check`,
-`npm run a11y:audit -- --check`, and `npm run docs:check`. These compare the
-checked-in route catalog, accessibility snapshot, and project documentation
-without rewriting them. Drift stops the gate before generation or a build;
-regenerate and review the affected snapshot separately. The architecture
-ratchet (`npm run arch:check`, below) runs right after them.
+Every gate starts with `npm run check:static` (`scripts/check-static.mjs`), which runs its checks side by
+side. It compares the checked-in route catalog, accessibility snapshot, browser catalogs and documents with
+what they are made from, without rewriting them: regenerate and review the one it names.
 
 On Linux outside CI, `npm run build` first asks systemd about
 `vcontrolhub-next.service` and refuses when it cannot tell that no live
@@ -102,17 +108,9 @@ that has no such service. In a checkout that is not an installation, run the
 full gate as `VCONTROLHUB_ALLOW_BUILD=1 npm run ci:local:full`. Never set it in
 the directory an installation serves; use `deploy.sh` there.
 
-Optional pre-push hook (repo-local, not forced):
-
-```bash
-git config core.hooksPath .githooks
-# then every push runs `make ci-local` unless CI_SKIP=1
-```
-
 ## RBAC drift gate
 
-`npm run rbac:audit -- --no-write` runs in the CI `static-gates` job and in
-`ci:local`. It exits 1 on any blocking drift — every drift code except the
+`npm run rbac:audit -- --no-write` is part of `npm run check:static`. It exits 1 on any blocking drift — every drift code except the
 soft `page-button-perm-unused` signal — e.g. a route whose
 `declaredPermissions` it never enforces, or a permission missing from
 `PERMISSIONS`.
@@ -137,7 +135,7 @@ exit 0.
 
 ## Architecture ratchet
 
-`npm run arch:check` runs in `ci:local` and in the CI `static-gates` job. It measures
+`npm run arch:check` is part of `npm run check:static`. It measures
 domain and runtime import cycles in `src/lib`, undated re-export shims,
 names forwarded from another domain by non-index `src/lib` files,
 foundation and platform back-edges, private domain imports, `src/app` imports of
@@ -185,35 +183,18 @@ dictionary completeness and runs `deploy/verify-assets.sh` where
 `systemd-analyze` is available. It checks shell entrypoints, systemd units
 and the Compose configuration.
 
-## GitHub Branch protection (one-time, repo admin)
+## GitHub branch protection (one-time, repo admin)
 
-In **Settings → Branches → Branch protection rules → main**:
-
-1. Enable **Require a pull request before merging** (recommended) *or*
-   **Require status checks to pass before merging** for direct pushes.
-2. Require all six status checks from the five merge gates.
-   - `static-gates`
-   - `unit-tests (1/2)`
-   - `unit-tests (2/2)`
-   - `pg-integration`
-   - `go-agent`
-   - `E2E smoke (Chromium)`
-3. Enable **Do not allow bypassing the above settings** for admins if the team
-   agrees.
-
-CLI (needs `admin:repo_hook` / repo admin token):
+`main` requires the check `CI` and lets nobody bypass it:
 
 ```bash
-# Example — adjust owner/repo
-gh api -X PUT repos/OWNER/REPO/branches/main/protection \
-  -f required_status_checks='{"strict":true,"contexts":["static-gates","unit-tests (1/2)","unit-tests (2/2)","pg-integration","go-agent","E2E smoke (Chromium)"]}' \
-  -F enforce_admins=true \
-  -F required_pull_request_reviews=null \
-  -F restrictions=null
+gh api -X PUT repos/OWNER/REPO/branches/main/protection --input - <<'JSON'
+{
+  "required_status_checks": { "strict": false, "checks": [{ "context": "CI", "app_id": 15368 }] },
+  "enforce_admins": true, "required_pull_request_reviews": null, "restrictions": null
+}
+JSON
 ```
-
-If the API shape above fails on your plan, use the GitHub UI — the check names
-must match the Actions job names exactly.
 
 ## Known CI footguns (do not reintroduce)
 
@@ -258,9 +239,8 @@ and do **not** re-introduce a bare `process.exit(1)` on `uncaughtException`.
 
 ### Authenticated and product workflow gates
 
-Pull requests run the Chromium smoke job described above. Pushes to `main`,
-nightly runs and manual dispatch run the cross-browser job and, beside it, the
-product workflows. Each job uploads
+`e2e/groups.json` names the specs of each group and `scripts/run-browser-groups.mjs` runs them, in the
+`browser` jobs and locally. A new spec that no group names fails `e2e-groups.test.ts`. Each job uploads
 `.playwright-output/` with `include-hidden-files: true`: upload-artifact skips
 hidden directories by default, which left the traces, screenshots and
 page-error stacks out of the artifact. Every Playwright suite writes to its
@@ -268,14 +248,11 @@ own subdirectory, because Playwright empties its output directory when a run
 starts, and the server log is copied next to them. The DAST job uploads
 `.dast-output/` the same way.
 
-The cross-browser job also checks the shared component reference (18 states) and the
-whole-site UI plus populated AI workspace on Chromium, Firefox and WebKit.
-The regular route matrix uses English/light/320px and Chinese/dark/1440px.
-Nightly runs and manual runs with `run_full_ui_matrix` inspect all 540
-Chromium route combinations. These suites run sequentially because their
-global setup/teardown share an isolated account. Artifacts use separate output
-directories so later suites do not erase earlier evidence. Long documents are
-captured in slices to respect Firefox/WebKit bitmap dimension limits.
+The `site` group opens every page and the populated AI workspace; on Chromium its job also checks the
+shared component reference (18 states). The regular route matrix uses English/light/320px and
+Chinese/dark/1440px; the nightly job `every page and view` inspects all 540 combinations. The groups of
+one job run one after the other because their global setup and teardown share an isolated account. Long
+documents are captured in slices to respect Firefox/WebKit bitmap dimension limits.
 
 The server-inventory workflow exercises 513 nodes, searching beyond the former
 500-row limit, URL pagination/reload/back navigation and lazy batch targets.
@@ -286,8 +263,7 @@ checking the result count; equal page sizes alone do not prove a search ran.
 Local rollback trees (`.next.*`, `node_modules.*`, `dist.*`) are excluded from
 Git, TypeScript and ESLint inputs. Keep this exclusion when changing tooling.
 
-The E2E job runs `e2e/authenticated-flow.spec.ts` on Chromium, Firefox, and
-WebKit after public smoke:
+The `pages` jobs run `e2e/authenticated-flow.spec.ts` after the public pages:
 
 - `prisma/seed.ts` seeds roles/admin so the app can boot cleanly
 - `E2E_ISOLATED_ACCOUNT=1` creates `vcontrolhub_e2e` (ACTIVE, no password reset).
@@ -302,7 +278,7 @@ WebKit after public smoke:
   `mustChangePassword` redirects)
 - Path covered: `/` → `/servers` → `/files` → `/settings` → dashboard chrome
 
-The same step runs `e2e/public-status-board.spec.ts` on all three browsers: it
+The same group runs `e2e/public-status-board.spec.ts`: it
 inserts public, hidden, maintenance, offline, never-sampled and 230 bulk status
 board fixtures under a random prefix, restores the board's site row and deletes
 the fixtures afterwards, and refuses any database that is not a loopback
@@ -311,8 +287,8 @@ audit/test/`_ci` database. The browser-test server runs with
 default five minutes the fleet sampler probed the fixture hosts during the run
 and replaced the metric rows the spec asserts on.
 
-The job `e2e-workflows` runs the complete non-destructive product workflow suite on
-Chromium. It renders every concrete authenticated page and exercises CRUD, files,
+The `journeys` jobs run the complete non-destructive product workflow suite on Chromium,
+split into three parts. It renders every concrete authenticated page and exercises CRUD, files,
 media/image-bed, settings, monitoring, downloads, server diagnostics, and team
 workspaces against an isolated account and synthetic unreachable VPS. Missing
 fixtures are assertions, not silent skips. Full multi-browser coverage for all
@@ -320,9 +296,7 @@ workflow specs remains available through `npm run test:e2e:cross-browser`.
 
 The workflow suite also includes populated provider/search/job-event dialogs
 at narrow widths and short heights, plus live tenant and role-revocation API
-checks. Tenant fixtures require a loopback audit/test database. CI uses
-`vcontrolhub_ci_test` for application tests and `vcontrolhub_migrate_ci_test`
-for the migration chain and its integration tests.
+checks. Tenant fixtures require a loopback audit/test database.
 
 Its cross-page journeys (`e2e/helpers/local-journey.ts`) follow one task from
 start to end: AI execution modes, audit export, backup and restore drill, budget
@@ -357,8 +331,7 @@ invisible to the signed-in account, and the files spec drove the drive as it was
 before its redesign): `ui-upgrade` (servers, files, settings, monitoring ×
 language × theme × width, with axe) and `file-enhancements` (paused upload across
 pages, favourites and tags, copy / move / delete jobs) are now part of
-`npm run test:e2e:workflows`, which the E2E job already runs, so no workflow
-changed. The specs below still run only when someone starts them; run them after
+the `workflows` group. The specs below still run only when someone starts them; run them after
 changing the pages they cover:
 
 | Spec | Needs |

@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { Client } from "pg";
+import groups from "../e2e/groups.json";
 import { assertDisposableTestDatabase } from "../src/test/assert-test-db";
 import { runNode } from "./release-migrate.mjs";
 
@@ -123,21 +124,19 @@ async function runSuites(npm: string, database: string, controller: AbortControl
 				await delay(1000);
 			}
 			if (!group || group === "public") {
-				await test("public", ["public-smoke", "ssh-terminal-clipboard", "ssh-terminal-modes-xterm"]);
+				await test("public", groups.public);
 			}
 			if (!group || group === "authenticated") {
-				await test("authenticated", ["authenticated-flow", "rdp-clipboard", "rdp-touch", "public-status-board", "server-credential-edit"]);
+				await test("authenticated", groups.authenticated);
 			}
 			if (!group || group === "workflows") {
-				await run([npm, "--script-shell=bash", "run", "test:e2e:workflows", "--", "--retries=0", "--reporter=list"], {
-					...authenticated, PLAYWRIGHT_OUTPUT_DIR: ".playwright-output/local/workflows",
-				});
+				await test("workflows", groups.workflows, ["--project=chromium"]);
 			}
 			if (!group || group === "ui") {
 				const components = ".playwright-output/local/components";
 				await run([npm, "run", "ui:showcase", "--", components]);
 				await run([npm, "run", "ui:check", "--", components]);
-				await test("site-ui", ["ui-site", "ui-workspace"], browsers, 2);
+				await test("site-ui", groups.ui, browsers, 2);
 				if (process.env.UI_FULL_MATRIX === "1") await test("full-site-ui", ["ui-site"], ["--project=chromium"], 2);
 			}
 		} finally {

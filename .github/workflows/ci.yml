@@ -1,88 +1,99 @@
 name: CI
 
+# A change is checked on a branch of its own before main can take it: `npm run ship` pushes the commit to gate/<commit>,
+# waits for this run and moves main to that very commit. main is protected and accepts only a commit whose `CI` check is
+# green. What a run has to check is decided in scripts/ci-scope.mjs; docs/ci-gates.md describes the whole way.
 on:
   push:
-    branches: [main]
+    branches: [main, "gate/**"]
   pull_request:
   schedule:
     - cron: "23 2 * * *"
   workflow_dispatch:
-    inputs:
-      run_full_ui_matrix:
-        description: "Run exhaustive 540-case Chromium UI matrix"
-        type: boolean
-        default: false
-      run_dast:
-        description: "Run DAST baseline surface probe"
-        type: boolean
-        default: false
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
 jobs:
-  static-gates:
+  scope:
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
-    env:
-      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_ci_test
-      NEXT_TELEMETRY_DISABLED: 1
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      run: ${{ steps.scope.outputs.run }}
+      code: ${{ steps.scope.outputs.code }}
+      agent: ${{ steps.scope.outputs.agent }}
+      image: ${{ steps.scope.outputs.image }}
+      packages: ${{ steps.scope.outputs.packages }}
+      full: ${{ steps.scope.outputs.full }}
+      nightly: ${{ steps.scope.outputs.nightly }}
+      browsers: ${{ steps.scope.outputs.browsers }}
     steps:
       - &checkout
         name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Decide what this commit needs
+        id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci-scope.mjs | tee -a "$GITHUB_OUTPUT"
+
+  checks:
+    needs: scope
+    if: needs.scope.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_ci_test
+      NEXT_TELEMETRY_DISABLED: 1
+    steps:
+      - *checkout
       - &setup-node
         name: Setup Node
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
           node-version: 22
           cache: npm
-
+      # The registry answers with an error now and then, which says nothing about the change.
       - &npm-ci
         name: Install dependencies
-        run: npm ci
-
+        shell: bash
+        run: for try in 1 2 3; do npm ci && exit 0; echo "::warning::npm ci failed on try $try"; sleep 15; done; exit 1
       - &generate-prisma
         name: Generate Prisma client
         run: npx prisma generate
 
-      - name: Verify toolchain security regression
-        run: npm run toolchain:security
-
-      - name: Verify high-severity dependency audit
-        run: npm run audit:high
-
-      - name: Verify project documentation
-        run: npm run docs:check
-
-      - name: Architecture ratchet
-        run: npm run arch:check
-
+      - name: Documents, rules, permissions, texts and generated files
+        run: npm run check:static
       - name: Typecheck
         run: npm run typecheck
-
       - name: Lint
         run: npm run lint
+      - name: Known vulnerabilities in new packages
+        if: needs.scope.outputs.packages == 'true'
+        run: npm run toolchain:security && npm run audit:high
 
-      - name: API copy audit
-        run: npm run api-copy:audit
-
-      - name: RBAC drift gate
-        run: npm run rbac:audit -- --no-write
-
-      - name: Verify route catalog and translation keys
-        run: |
-          npm run route:verify
-          npm run i18n:key-check
-          npx prisma format --check
-
+  build:
+    needs: scope
+    if: needs.scope.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_ci_test
+      NEXT_TELEMETRY_DISABLED: 1
+    steps:
+      - *checkout
+      - *setup-node
+      - *npm-ci
+      - *generate-prisma
       - name: Build
         run: npm run build
-
       - name: Build and verify standalone runtime bundles
         run: |
           npm run build:runtime
@@ -91,19 +102,16 @@ jobs:
             exit 1
           fi
 
-      - name: Check generated snapshots after prebuild
-        run: |
-          npm run a11y:audit -- --check
-          git diff --exit-code -- src/generated/route-catalog.json
-
   unit-tests:
-    name: unit-tests (${{ matrix.shard }}/2)
+    needs: scope
+    if: needs.scope.outputs.code == 'true'
+    name: unit-tests (${{ matrix.shard }}/4)
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4]
     env:
       DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_ci_test
       NEXT_TELEMETRY_DISABLED: 1
@@ -113,66 +121,12 @@ jobs:
       - *setup-node
       - *npm-ci
       - *generate-prisma
-
       - name: Unit tests
-        run: npx vitest run --shard=${{ matrix.shard }}/2 --exclude '**/*.integration.test.*'
-
-  go-agent:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: agent-files
-    steps:
-      - *checkout
-      - &setup-go
-        name: Set up Go
-        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
-        with:
-          go-version-file: agent-files/go.mod
-          cache: false
-      - name: Verify and test Go packages
-        run: |
-          go mod verify
-          test -z "$(gofmt -l .)"
-          go vet ./...
-          GOOS=windows go vet ./...
-          go test -race -count=1 ./...
-
-      - name: Cross-build native executables
-        env:
-          CGO_ENABLED: "0"
-        run: |
-          for os in linux windows; do
-            for arch in amd64 arm64; do
-              export GOOS="$os" GOARCH="$arch"
-              go build -trimpath -o "$RUNNER_TEMP/vch-files-$os-$arch" .
-              go build -trimpath -o "$RUNNER_TEMP/vch-agent-$os-$arch" ./cmd/vch-agent
-              go build -trimpath -o "$RUNNER_TEMP/vch-manifest-$os-$arch" ./cmd/vch-manifest
-            done
-          done
-
-  # A known security problem is published at any time: it fails the nightly run, not somebody's push.
-  known-vulnerabilities:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - *checkout
-      - *setup-node
-      - *setup-go
-      - name: Production packages
-        run: npm audit --audit-level=moderate --omit=dev
-      - name: Native Agent on Linux and Windows
-        if: ${{ !cancelled() }}
-        working-directory: agent-files
-        run: |
-          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
-          for os in linux windows; do
-            GOOS="$os" "$(go env GOPATH)/bin/govulncheck" ./...
-          done
+        run: npx vitest run --shard=${{ matrix.shard }}/4 --exclude '**/*.integration.test.*'
 
   pg-integration:
+    needs: scope
+    if: needs.scope.outputs.code == 'true' || needs.scope.outputs.agent == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env: &database-tests-env
@@ -198,7 +152,12 @@ jobs:
       - *checkout
       - *setup-node
       - *npm-ci
-      - *setup-go
+      - &setup-go
+        name: Set up Go
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: agent-files/go.mod
+          cache: false
       - &database-tests-agents
         name: Build native Go Agents for PostgreSQL control and transfer tests
         working-directory: agent-files
@@ -206,33 +165,27 @@ jobs:
           CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/vch-files" .
           CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/vch-agent" ./cmd/vch-agent
           printf '%s\n' "VCH_TEST_FILE_AGENT=$RUNNER_TEMP/vch-files" "VCH_TEST_CONTROL_AGENT=$RUNNER_TEMP/vch-agent" >> "$GITHUB_ENV"
-
       # Match pg_dump to the PostgreSQL 16 service: newer clients emit SET
       # transaction_timeout, which PG16 rejects on restore. Keep the real
       # restore integration assertions; do not filter SQL or skip the suite.
       - &postgres-client
         name: Match PostgreSQL client to the database service
         run: |
-          sudo apt-get update
-          sudo apt-get install -y postgresql-client-16
+          for try in 1 2 3; do sudo apt-get update && sudo apt-get install -y postgresql-client-16 && break; sleep 15; done
           printf '%s\n' /usr/lib/postgresql/16/bin >> "$GITHUB_PATH"
           /usr/lib/postgresql/16/bin/pg_dump --version
-
       - *generate-prisma
 
-      - name: Verify migration chain applies to a fresh database
-        env:
-          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_migrate_ci_test
-        run: |
-          PGPASSWORD=postgres psql -h 127.0.0.1 -U postgres -d vcontrolhub_ci_test -v ON_ERROR_STOP=1 -c 'CREATE DATABASE vcontrolhub_migrate_ci_test;'
-          npx prisma migrate deploy
+      # The tests run on the schema the migrations make, as an installation has it.
+      - &database-tests-schema
+        name: Verify migration chain applies to a fresh database
+        run: npx prisma migrate deploy
 
       - name: Fail on schema/migration drift
         env:
-          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_migrate_ci_test
           SHADOW_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_migrate_shadow
         run: |
-          PGPASSWORD=postgres psql -h 127.0.0.1 -U postgres -d vcontrolhub_ci_test -v ON_ERROR_STOP=1 -c 'CREATE DATABASE vcontrolhub_migrate_shadow;'
+          PGPASSWORD=postgres psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -c 'CREATE DATABASE vcontrolhub_migrate_shadow;'
           if ! npx prisma migrate diff --exit-code \
             --from-migrations prisma/migrations \
             --to-schema prisma/schema.prisma \
@@ -249,50 +202,50 @@ jobs:
           echo 'No drift between schema and migrations.'
 
       - name: Verify upgrade preflight on the migrated database
-        env:
-          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_migrate_ci_test
         run: node deploy/check-upgrade-migrations.mjs
 
+      # Each file works in a copy of this database (src/test/own-database.ts).
       - name: Integration tests on the migrated schema
-        env:
-          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_migrate_ci_test
         run: |
           # Include mixed unit/database suites whose filenames omit "integration".
           mapfile -t mixed < <(git grep -l RUN_DATABASE_INTEGRATION_TESTS -- '*.test.ts' '*.test.tsx' ':!*.integration.test.*')
-          npx vitest run integration "${mixed[@]}" --maxWorkers=1 --no-file-parallelism
+          npx vitest run integration "${mixed[@]}"
 
-  # Every suite once more, those on the database included, for the coverage thresholds.
-  coverage:
-    if: github.event_name != 'pull_request'
+  go-agent:
+    needs: scope
+    if: needs.scope.outputs.agent == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env: *database-tests-env
-    services: *postgres-service
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: agent-files
     steps:
       - *checkout
-      - *setup-node
-      - *npm-ci
       - *setup-go
-      - *database-tests-agents
-      - *postgres-client
-      - *generate-prisma
+      - name: Verify and test Go packages
+        run: |
+          go mod verify
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          GOOS=windows go vet ./...
+          go test -race -count=1 ./...
 
-      - name: Apply database schema for full coverage
-        run: npx prisma db push --accept-data-loss
-
-      - name: Test with coverage
-        run: npm run test:coverage
-
-      - name: Upload coverage report
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
-        if: always()
-        with:
-          name: coverage-report
-          path: coverage/
-          if-no-files-found: ignore
+      - name: Cross-build native executables
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          for os in linux windows; do
+            for arch in amd64 arm64; do
+              export GOOS="$os" GOARCH="$arch"
+              go build -trimpath -o "$RUNNER_TEMP/vch-files-$os-$arch" .
+              go build -trimpath -o "$RUNNER_TEMP/vch-agent-$os-$arch" ./cmd/vch-agent
+              go build -trimpath -o "$RUNNER_TEMP/vch-manifest-$os-$arch" ./cmd/vch-manifest
+            done
+          done
 
   docker:
-    if: github.event_name != 'pull_request'
+    needs: scope
+    if: needs.scope.outputs.image == 'true'
     name: Docker fresh-install smoke
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -303,90 +256,26 @@ jobs:
         with:
           node-version: 22
       - name: Build production image
-        run: docker build --tag vcontrolhub:ci .
+        run: for try in 1 2; do docker build --tag vcontrolhub:ci . && exit 0; sleep 20; done; exit 1
       - name: Verify disposable fresh installation
         run: node scripts/docker-smoke.mjs vcontrolhub:ci
 
-  # Service containers are unavailable on Windows, so database tests run on Linux.
-  test-windows:
-    if: github.event_name != 'pull_request'
-    runs-on: windows-latest
-    timeout-minutes: 30
-    env: &windows-env
-      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_ci_test
-      NODE_ENV: test
-      NEXT_TELEMETRY_DISABLED: 1
-    steps:
-      # Keep the working tree byte-identical to the Linux job: the default
-      # autocrlf=true checkout rewrites sources to CRLF and can skew
-      # source-scanning scripts and tests that assume LF.
-      - &lf-working-tree
-        name: Disable autocrlf (LF working tree)
-        run: git config --global core.autocrlf false
-
-      - *checkout
-      - *setup-node
-      - *npm-ci
-      - *generate-prisma
-
-      - name: Typecheck
-        run: npm run typecheck
-
-      - name: Lint
-        run: npm run lint
-
-      - *setup-go
-      - name: Test native Go Agents (vch-files & vch-agent)
-        shell: bash
-        working-directory: agent-files
-        run: |
-          go mod verify
-          test -z "$(gofmt -l .)"
-          go vet ./...
-          go test -race ./...
-          CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/vch-agent" ./cmd/vch-agent
-
-      - name: Build
-        run: npm run build
-
-      - name: Build runtime bundle
-        run: npm run build:runtime
-
-  # The suite takes four times as long as on Linux.
-  unit-tests-windows:
-    if: github.event_name != 'pull_request'
-    name: unit-tests-windows (${{ matrix.shard }}/2)
-    runs-on: windows-latest
-    timeout-minutes: 35
+  # The production server in a real browser. A page error on any route fails the group that opened it.
+  browser:
+    needs: scope
+    if: needs.scope.outputs.code == 'true'
+    name: browser (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
-    env: *windows-env
-    steps:
-      - *lf-working-tree
-      - *checkout
-      - *setup-node
-      - *npm-ci
-      - *generate-prisma
-
-      - name: Unit tests
-        run: npx vitest run --shard=${{ matrix.shard }}/2
-
-  # Every pull request builds the production server and runs the public and
-  # authenticated smoke on Chromium, so a client runtime or hydration error
-  # (a page error on any of these routes) fails before merge. Pushes to main,
-  # nightly and manual runs repeat these suites on all three engines below.
-  e2e-smoke:
-    if: github.event_name == 'pull_request'
-    name: E2E smoke (Chromium)
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    # Shared with the cross-browser job: on CI (CI=true) playwright.config.ts defines all three browser projects.
+        include: ${{ fromJSON(needs.scope.outputs.browsers) }}
     env: &e2e-env
       NEXT_TELEMETRY_DISABLED: 1
       PLAYWRIGHT_SKIP_WEB_SERVER: "1"
       PLAYWRIGHT_BASE_URL: http://127.0.0.1:3000
+      PLAYWRIGHT_OUTPUT_DIR: .playwright-output
       # NODE_ENV=production only on the server and test steps: npm ci needs devDependencies.
       NEXT_HOST: 127.0.0.1
       PORT: "3000"
@@ -411,19 +300,13 @@ jobs:
       - *checkout
       - *setup-node
       - *npm-ci
-
-      - &install-chromium
-        name: Install Playwright Chromium
-        run: npx playwright install --with-deps chromium
-
+      - name: Install the browser
+        run: for try in 1 2 3; do npx playwright install --with-deps ${{ matrix.browser }} && exit 0; sleep 15; done; exit 1
       - *generate-prisma
-
       - &e2e-schema
         name: Apply database schema
         run: npx prisma db push --accept-data-loss
-
-      - &e2e-seed
-        name: Seed admin roles (for authenticated smoke)
+      - name: Seed admin roles (for the signed-in groups)
         run: npx tsx prisma/seed.ts
 
       # Build in this job (same runner as the server) so .next is never
@@ -434,7 +317,6 @@ jobs:
         run: |
           npm run build
           npm run build:runtime
-
       - &start-e2e-server
         name: Start production custom server
         env:
@@ -446,8 +328,6 @@ jobs:
           for i in $(seq 1 90); do
             if curl -fsS http://127.0.0.1:3000/login >/dev/null 2>&1; then
               echo "server ready (pid=$(cat /tmp/vch-e2e-server.pid))"
-              # Keep the step alive only long enough to confirm readiness.
-              # Server continues via nohup for subsequent steps.
               exit 0
             fi
             if ! kill -0 "$(cat /tmp/vch-e2e-server.pid)" 2>/dev/null; then
@@ -461,19 +341,10 @@ jobs:
           cat /tmp/vch-e2e-server.log || true
           exit 1
 
-      # Each suite writes to its own directory: Playwright empties its output
-      # directory when a run starts, which would erase the previous suite's traces.
-      - name: Run public smoke on Chromium
+      # An account of its own and a session minted for it: the seeded administrator
+      # has to choose a password first and could open no page.
+      - name: Run the browser specs
         env:
-          NODE_ENV: production
-          PLAYWRIGHT_OUTPUT_DIR: .playwright-output/public-smoke
-        run: |
-          set -euo pipefail
-          curl -fsS http://127.0.0.1:3000/login >/dev/null
-          npx playwright test e2e/public-smoke.spec.ts --project=chromium --workers=1 --retries=1
-
-      - name: Run authenticated smoke on Chromium
-        env: &authenticated-e2e-env
           NODE_ENV: production
           E2E_DIRECT_SESSION: "1"
           E2E_TRUST_LOCAL_DB_SESSION: "1"
@@ -481,10 +352,15 @@ jobs:
           E2E_USER: vcontrolhub_e2e
           E2E_PASS: VControlHub-E2E-2026!
           E2E_DIRECT_USER: vcontrolhub_e2e
+        run: >-
+          node scripts/run-browser-groups.mjs "${{ matrix.groups }}" --project=${{ matrix.browser }} --retries=1
+          ${{ matrix.shard && format('--shard={0}', matrix.shard) || '' }}
+
+      - name: Verify shared UI components
+        if: ${{ !cancelled() && matrix.groups == 'ui' && matrix.browser == 'chromium' && needs.scope.outputs.nightly != 'true' }}
         run: |
-          set -euo pipefail
-          curl -fsS http://127.0.0.1:3000/login >/dev/null
-          PLAYWRIGHT_OUTPUT_DIR=.playwright-output/authenticated-smoke npx playwright test e2e/authenticated-flow.spec.ts --project=chromium --workers=1 --retries=1
+          npm run ui:showcase -- .playwright-output/components
+          npm run ui:check -- .playwright-output/components
 
       - &dump-e2e-log
         name: Dump server log on failure
@@ -494,148 +370,86 @@ jobs:
           cat /tmp/vch-e2e-server.pid || true
           echo "--- server log ---"
           cat /tmp/vch-e2e-server.log || true
-
-      - &keep-e2e-log
-        name: Keep the server log with the browser evidence
+      - name: Keep the server log with the browser evidence
         if: always()
         run: |
           mkdir -p .playwright-output
           cp /tmp/vch-e2e-server.log .playwright-output/server.log 2>/dev/null || true
-
-      - name: Upload Playwright evidence
+      - name: Upload the browser evidence
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
-          name: playwright-smoke-chromium
+          name: browser-${{ strategy.job-index }}
           # Traces, screenshots and page-error stacks live in this hidden
           # directory, which upload-artifact skips unless told otherwise.
           path: .playwright-output/
           include-hidden-files: true
           if-no-files-found: ignore
 
-  e2e-public-cross-browser:
-    if: github.event_name != 'pull_request'
-    name: E2E public smoke (Chromium + Firefox + WebKit)
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    needs: static-gates
-    env: *e2e-env
-    services: *postgres-service
+  # ── Every night and for a new version ──
+
+  windows:
+    needs: scope
+    if: needs.scope.outputs.full == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env: &windows-env
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_ci_test
+      NODE_ENV: test
+      NEXT_TELEMETRY_DISABLED: 1
     steps:
+      # Keep the working tree byte-identical to the Linux job: the default
+      # autocrlf=true checkout rewrites sources to CRLF and can skew
+      # source-scanning scripts and tests that assume LF.
+      - &lf-working-tree
+        name: Disable autocrlf (LF working tree)
+        run: git config --global core.autocrlf false
       - *checkout
       - *setup-node
       - *npm-ci
-
-      - name: Install Playwright browsers
-        run: npx playwright install --with-deps chromium firefox webkit
-
       - *generate-prisma
-      - *e2e-schema
-      - *e2e-seed
-      - *e2e-build
-      - *start-e2e-server
-
-      - name: Run public smoke across browsers
-        env:
-          NODE_ENV: production
-          PLAYWRIGHT_OUTPUT_DIR: .playwright-output/public-smoke
+      - *setup-go
+      - name: Test native Go Agents (vch-files & vch-agent)
+        shell: bash
+        working-directory: agent-files
         run: |
-          set -euo pipefail
-          # Confirm server still up before Playwright starts.
-          curl -fsS http://127.0.0.1:3000/login >/dev/null
-          npx playwright test e2e/public-smoke.spec.ts e2e/ssh-terminal-clipboard.spec.ts e2e/ssh-terminal-modes-xterm.spec.ts \
-            --project=chromium --project=firefox --project=webkit \
-            --workers=1 --retries=1
+          go mod verify
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          go test -race ./...
+          CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/vch-agent" ./cmd/vch-agent
+      - name: Build
+        run: npm run build
+      - name: Build runtime bundle
+        run: npm run build:runtime
 
-      # Uses isolated admin + direct session minting so seed PENDING_PASSWORD_RESET
-      # does not block navigation. Keep this cross-browser: protected routes load
-      # client modules and CSP paths that the public smoke cannot exercise.
-      - name: Run authenticated smoke across browsers
-        env: *authenticated-e2e-env
-        run: |
-          set -euo pipefail
-          curl -fsS http://127.0.0.1:3000/login >/dev/null
-          PLAYWRIGHT_OUTPUT_DIR=.playwright-output/authenticated-smoke npx playwright test e2e/authenticated-flow.spec.ts e2e/rdp-clipboard.spec.ts e2e/rdp-touch.spec.ts e2e/public-status-board.spec.ts e2e/server-credential-edit.spec.ts \
-            --project=chromium --project=firefox --project=webkit \
-            --workers=1 --retries=1
-
-      - name: Verify shared UI components
-        run: |
-          npm run ui:showcase -- .playwright-output/components
-          npm run ui:check -- .playwright-output/components
-
-      - name: Run whole-site UI and populated AI checks across browsers
-        env: *authenticated-e2e-env
-        run: |
-          PLAYWRIGHT_OUTPUT_DIR=.playwright-output/site-ui npx playwright test e2e/ui-site.spec.ts e2e/ui-workspace.spec.ts \
-            --project=chromium --project=firefox --project=webkit \
-            --workers=2 --retries=1
-
-      - name: Run exhaustive Chromium UI matrix
-        if: github.event_name == 'schedule' || inputs.run_full_ui_matrix == true
-        env: *authenticated-e2e-env
-        run: UI_FULL_MATRIX=1 PLAYWRIGHT_OUTPUT_DIR=.playwright-output/full-site-ui npx playwright test e2e/ui-site.spec.ts --project=chromium --workers=2 --retries=1
-
-      - *dump-e2e-log
-      - *keep-e2e-log
-
-      - name: Upload Playwright report
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
-        with:
-          name: playwright-public-cross-browser
-          path: |
-            .playwright-output/
-            playwright-report/
-          include-hidden-files: true
-          if-no-files-found: ignore
-
-  e2e-workflows:
-    if: github.event_name != 'pull_request'
-    name: E2E product workflows (Chromium)
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    needs: static-gates
-    env: *e2e-env
-    services: *postgres-service
+  # Service containers are unavailable on Windows, so database tests run on Linux.
+  unit-tests-windows:
+    needs: scope
+    if: needs.scope.outputs.full == 'true'
+    name: unit-tests-windows (${{ matrix.shard }}/4)
+    runs-on: windows-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    env: *windows-env
     steps:
+      - *lf-working-tree
       - *checkout
       - *setup-node
       - *npm-ci
-      - *install-chromium
       - *generate-prisma
-      - *e2e-schema
-      - *e2e-seed
-      - *e2e-build
-      - *start-e2e-server
-
-      - name: Run complete product workflows on Chromium
-        env: *authenticated-e2e-env
-        run: |
-          set -euo pipefail
-          curl -fsS http://127.0.0.1:3000/login >/dev/null
-          PLAYWRIGHT_OUTPUT_DIR=.playwright-output/workflows npm run test:e2e:workflows -- --retries=1
-
-      - *dump-e2e-log
-      - *keep-e2e-log
-
-      - name: Upload Playwright report
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
-        with:
-          name: playwright-workflows
-          path: |
-            .playwright-output/
-            playwright-report/
-          include-hidden-files: true
-          if-no-files-found: ignore
+      - name: Unit tests
+        run: npx vitest run --shard=${{ matrix.shard }}/4 --exclude '**/*.integration.test.*'
 
   dast-baseline:
+    needs: scope
+    if: needs.scope.outputs.full == 'true'
     name: DAST baseline (optional surface probe)
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    needs: static-gates
-    if: github.event_name == 'schedule' || github.event_name == 'push' || inputs.run_dast == true
     env:
       NEXT_TELEMETRY_DISABLED: 1
       BASE_URL: http://127.0.0.1:3000
@@ -653,11 +467,9 @@ jobs:
       - *setup-node
       - *npm-ci
       - *generate-prisma
-
       - *e2e-schema
       - *e2e-build
       - *start-e2e-server
-
       - name: Run DAST baseline probe
         env:
           NODE_ENV: production
@@ -665,15 +477,12 @@ jobs:
           set -euo pipefail
           curl -fsS http://127.0.0.1:3000/login >/dev/null
           npm run dast:baseline
-
       - *dump-e2e-log
-
       - name: Keep the server log with the DAST output
         if: always()
         run: |
           mkdir -p .dast-output
           cp /tmp/vch-e2e-server.log .dast-output/server.log 2>/dev/null || true
-
       - name: Upload DAST output
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
@@ -684,12 +493,42 @@ jobs:
           include-hidden-files: true
           if-no-files-found: ignore
 
+  # ── Every night only ──
+
+  # Every suite once more, those on the database included, for the coverage thresholds.
+  coverage:
+    needs: scope
+    if: needs.scope.outputs.nightly == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: *database-tests-env
+    services: *postgres-service
+    steps:
+      - *checkout
+      - *setup-node
+      - *npm-ci
+      - *setup-go
+      - *database-tests-agents
+      - *postgres-client
+      - *generate-prisma
+      - *database-tests-schema
+      - name: Test with coverage
+        run: npm run test:coverage
+      - name: Upload coverage report
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        if: always()
+        with:
+          name: coverage-report
+          path: coverage/
+          if-no-files-found: ignore
+
   # Turbopack build probe (non-blocking). Production builds run webpack
   # (`npm run build`); this job keeps `build:turbopack` continuously verified
   # so the switch can happen the day Turbopack is declared stable, instead of
   # discovering a quarter's worth of incompatibilities at once.
   turbopack-smoke:
-    if: github.event_name != 'pull_request'
+    needs: scope
+    if: needs.scope.outputs.nightly == 'true'
     name: Turbopack build probe (non-blocking)
     runs-on: ubuntu-24.04
     continue-on-error: true
@@ -702,6 +541,57 @@ jobs:
       - *setup-node
       - *npm-ci
       - *generate-prisma
-
       - name: Build with Turbopack
         run: npm run build:turbopack
+
+  # A security problem in a package is published at any time and is no fault of the commit it is found on: it opens an
+  # issue instead of failing a run.
+  known-vulnerabilities:
+    needs: scope
+    if: needs.scope.outputs.nightly == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - *checkout
+      - *setup-node
+      - *setup-go
+      - name: Look at the production packages and the native Agent
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/report-known-vulnerabilities.sh
+
+  # The one check main asks for: every job above that this commit needed has passed.
+  ci:
+    name: CI
+    needs:
+      - scope
+      - checks
+      - build
+      - unit-tests
+      - pg-integration
+      - go-agent
+      - docker
+      - browser
+      - windows
+      - unit-tests-windows
+      - dast-baseline
+      - coverage
+      - turbopack-smoke
+      - known-vulnerabilities
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every job this commit needed has passed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          node -e '
+            const results = Object.entries(JSON.parse(process.env.RESULTS));
+            for (const [job, { result }] of results) console.log(result.padEnd(10), job);
+            const missing = results.filter(([job, { result }]) => result !== "success" && !(result === "skipped" && job !== "scope"));
+            if (missing.length) { console.log("::error::Not passed: " + missing.map(([job]) => job).join(", ")); process.exit(1); }
+          '

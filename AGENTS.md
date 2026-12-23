@@ -125,15 +125,14 @@ An improvement also fails `arch:check` until it is recorded. Run `npm run arch:c
 
 ## CI & Local Verification (Mandatory for All Agents)
 
-- **GitHub Actions CI runs automatically** on pull requests, pushes to `main` and nightly at 02:23 UTC. The parallel merge gates are `static-gates`, `unit-tests` (two shards), `pg-integration` and `go-agent`; pull requests add `e2e-smoke` (`E2E smoke (Chromium)`), a production build with the public and authenticated smoke that fails on any page error.
-- Pushes to `main`, nightly and manual runs add coverage, Docker, Windows and cross-browser E2E. DAST runs on pushes to `main` and nightly. Nightly also runs the exhaustive Chromium matrix and checks packages and the Go Agent for known vulnerabilities. Dispatch manually only when requested, using `run_full_ui_matrix` and `run_dast` as needed.
-- **Run all verification locally before committing/merging:**
-  - Fast gate (typecheck + lint + architecture ratchet + RBAC/i18n/copy/docs audits + unit tests): `npm run ci:local`
-  - Architecture ratchet alone (~10 s): `npm run arch:check`. Every metric in `scripts/arch-check-baseline.json` may only go down. A regression fails; so does an unrecorded improvement — run `npm run arch:check:baseline` and commit the baseline in the same commit. Never raise the baseline to get a change through (`--allow-regression` needs owner sign-off).
-  - Full gate (+ coverage + Next.js build + runtime bundle): `npm run ci:local:full`
-  - Faster local Vitest concurrency (default `vitest.config.ts` caps `maxWorkers: 2` for 2-vCPU runners): `npx vitest run --maxWorkers=8` (or with `--coverage`)
-  - PostgreSQL integration tests (against a dedicated disposable `*_test` DB): set `TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_test` and run `npm run ci:local` (or `RUN_DATABASE_INTEGRATION_TESTS=1 npx vitest run integration --maxWorkers=1 --no-file-parallelism`)
-  - Targeted E2E (Chromium only, against a disposable `*_test` DB): `npx playwright test <spec> --project=chromium`
+- **`main` takes only commits that have passed, from everybody.** Commit, then `npm run ship`: it checks types, lint, the static rules and the tests of what changed on this machine, pushes the commit to `gate/<commit>`, waits for CI on it (about ten minutes, four for documents) and moves `main` to exactly that commit. GitHub refuses any other push to `main`. Never work around it, and never push unfinished work to see what CI says: `npm run ship -- --here` tells most of it in a few minutes.
+- **What CI checks depends on what changed** (`scripts/ci-scope.mjs`). Firefox, WebKit and Windows run every night and for a version that is not released yet; coverage, every page in every size and theme, and the search for known vulnerabilities run every night at 02:23 UTC.
+- **A test must not depend on luck.** Wait for a condition, never for a fixed time; give no wait a shorter limit than the default; write below `os.tmpdir()`; expect nothing from the order of files. Each PostgreSQL test file has a database of its own. A test that `ship` lists as passed only on the second try is a race to find, not noise.
+- **By hand:**
+  - Static rules and generated files: `npm run check:static`. Every metric in `scripts/arch-check-baseline.json` may only go down. A regression fails; so does an unrecorded improvement — run `npm run arch:check:baseline` and commit the baseline in the same commit. Never raise the baseline to get a change through (`--allow-regression` needs owner sign-off).
+  - Everything but the browser: `npm run ci:local` (`ci:local:full` adds coverage and the production build). The whole unit suite takes several minutes; `npx vitest run --changed origin/main` runs what a change touches.
+  - PostgreSQL integration tests, against a dedicated disposable `*_test` database: `RUN_DATABASE_INTEGRATION_TESTS=1 DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_test npx vitest run integration`.
+  - Browser specs on Chromium: `npm run ci:local:e2e -- workflows` after `ci:local:full`, or `npx playwright test <spec> --project=chromium`.
 - On Windows dev machines where `node`, `bash`, or `pg_ctl` are not on the default `PATH`, prepend the local toolchain paths (e.g. `E:\platform\node-v22.23.2-win-x64;C:\Program Files\Git\bin;E:\platform\pgsql\bin`) before running commands.
 
 See [docs/ci-gates.md](docs/ci-gates.md) for local gates, branch protection, and CI footguns.
