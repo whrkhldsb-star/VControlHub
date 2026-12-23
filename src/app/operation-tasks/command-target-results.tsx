@@ -80,7 +80,8 @@ function TargetResult({ target, label, canary, hidden }: { target: CommandTarget
           {canary ? <Badge tone="accent">{t("operationTasksPage.commandDialog.rolloutCanary")}</Badge> : null}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {target.exitCode !== null && target.exitCode !== undefined ? (
+          {/* The status and the exit code are two reads, the exit code the later one: a line still running says only that. */}
+          {!running && target.exitCode !== null && target.exitCode !== undefined ? (
             <Badge>{t("operationTasksPage.commandDialog.exitCode", { code: target.exitCode })}</Badge>
           ) : null}
           {target.status === "CANCELLED" && target.skipReason ? (
