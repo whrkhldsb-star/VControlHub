@@ -14,8 +14,12 @@ describe("what a CI run checks", () => {
 		expect(browsers(scope)).toEqual(["pages, chromium", "site, chromium", "layout 1/2", "layout 2/2", "journeys 1", "journeys 2", "journeys 3"]);
 	});
 
-	it("leaves everything but the static checks out for documents", () => {
+	it("leaves the build, the database and the browsers out for documents", () => {
 		expect(change(["README.md", "docs/guide.html", "CHANGELOG.md"])).toMatchObject({ run: true, code: false, agent: false, image: false, full: false, browsers: [] });
+	});
+
+	it("takes a text file that a script reads for code", () => {
+		expect(change(["deploy/lib/release-directories.txt"])).toMatchObject({ code: true });
 	});
 
 	it("adds the Agent, the image and the packages when they changed", () => {
@@ -43,8 +47,13 @@ describe("what a CI run checks", () => {
 });
 
 describe("the CI check that main asks for", () => {
+	const { jobs } = load(readFileSync(join(__dirname, "../../.github/workflows/ci.yml"), "utf8")) as { jobs: Record<string, { name?: string; if?: string; needs?: string[] }> };
+
+	it("runs the unit tests for documents and the Agent too, which some of them read", () => {
+		for (const job of ["checks", "unit-tests"]) expect(jobs[job]!.if).toBe("needs.scope.outputs.run == 'true'");
+	});
+
 	it("waits for every other job, so that none can fail unnoticed", () => {
-		const { jobs } = load(readFileSync(join(__dirname, "../../.github/workflows/ci.yml"), "utf8")) as { jobs: Record<string, { name?: string; needs?: string[] }> };
 		const { ci, ...others } = jobs;
 		expect(ci).toMatchObject({ name: "CI", if: "always()" });
 		expect(ci!.needs!.toSorted()).toEqual(Object.keys(others).toSorted());

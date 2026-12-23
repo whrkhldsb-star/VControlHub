@@ -3,13 +3,14 @@
  * Decides what a CI run has to check, and prints it as job outputs (`node scripts/ci-scope.mjs >> "$GITHUB_OUTPUT"`).
  *
  * - main only ever takes a commit that was checked on its own branch: a run for it finds that and checks nothing twice.
- * - A change to documents runs the static checks alone; the Go Agent and the container image are checked when they changed.
+ * - Rules, types, lint and unit tests run for every change: some tests read documents, others the Agent's sources.
+ * - The build, the database and the browsers run for code, the Go Agent and the container image when they changed.
  * - Everything (the other browsers, Windows) runs every night and for a version that has not been released yet.
  */
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
-const DOCUMENT = /^(docs\/|LICENSE$)|\.(md|txt)$/;
+export const DOCUMENT = /^(docs\/|LICENSE$)|\.md$/;
 const WORKFLOW = /^\.github\/workflows\//;
 const AGENT = /^agent-files\//;
 const IMAGE = /^(Dockerfile|\.dockerignore|docker|package(-lock)?\.json$|prisma\/|scripts\/(docker-smoke|release-migrate|seal-stored-secrets))/;

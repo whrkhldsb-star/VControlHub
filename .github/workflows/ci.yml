@@ -110,7 +110,7 @@ jobs:
 
   unit-tests:
     needs: scope
-    if: needs.scope.outputs.code == 'true'
+    if: needs.scope.outputs.run == 'true'
     name: unit-tests (${{ matrix.shard }}/4)
     runs-on: ubuntu-24.04
     timeout-minutes: 25

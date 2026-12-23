@@ -18,9 +18,9 @@ a few seconds.
 
 | Jobs | Run for |
 |---|---|
-| `checks`: `npm run check:static` (layers, permissions, texts, documents, generated files), types, lint | every change |
-| `build`, `unit-tests` (four runners), `pg-integration`, `browser` on Chromium (pages, site, layout, journeys) | a change to anything but documents |
-| `go-agent` | `agent-files/` |
+| `checks` (`npm run check:static`: layers, permissions, texts, documents, generated files; then types and lint), `unit-tests` (four runners) | every change: some tests read documents, others the Agent's sources |
+| `build`, `pg-integration`, `browser` on Chromium (pages, site, layout, journeys) | a change to anything but documents and the Agent |
+| `go-agent`, `pg-integration` | `agent-files/` |
 | `docker` | the image, the packages, the migrations |
 | `browser` on Firefox and WebKit, `windows`, `unit-tests-windows`, `dast-baseline` | every night, and a version that is not released yet |
 | `coverage`, every page in every size and theme, `turbopack-smoke`, `known-vulnerabilities` | every night (02:23 UTC), and by hand: `gh workflow run ci.yml -f nightly=true` |
