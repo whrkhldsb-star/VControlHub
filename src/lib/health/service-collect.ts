@@ -192,6 +192,20 @@ export async function collectAllHealth(
       const endpoint = endpoints[index]!;
       const result = await collectServerMetrics(server.id, options.claim?.signal, endpoint);
       options.claim?.signal.throwIfAborted();
+      if ("error" in result && result.connected) {
+        // The login works and the script ran: a reduced or foreign system without readings, not one out of reach.
+        return {
+          serverId: server.id,
+          serverName: server.name,
+          host: server.host,
+          enabled: true,
+          status: "warning" as const,
+          lastCheck: new Date().toISOString(),
+          latencyMs: probe.latencyMs,
+          probeStatus,
+          error: result.error,
+        };
+      }
       if ("error" in result) {
         // TCP succeeded but SSH failed — host is up, but the daemon
         // is hung / misconfigured / refusing our key. Mark warning

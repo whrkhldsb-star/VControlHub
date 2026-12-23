@@ -11,7 +11,8 @@ import { SSH_KEY_CREDENTIAL_SELECT } from "@/lib/ssh/ssh-key-crypto";
 import { HOST_FACTS_SCRIPT, parseHostFacts } from "./host-facts";
 import { probeBeforeSample } from "./sample-probe";
 
-export type MonitorError = { error: string; serverId: string };
+/** `connected`: the platform got in and ran its script; only what came back was no reading. */
+export type MonitorError = { error: string; serverId: string; connected?: true };
 /** A live check that could not read the server, and whether its host answered the probe a sample starts with. */
 export type LiveCheckFailure = MonitorError & { errorKind?: "network" | "ssh"; probeStatus?: "ok" | "failed" };
 
@@ -225,7 +226,7 @@ export async function collectServerMetrics(serverId: string, signal?: AbortSigna
 		) {
 			const agentMetrics = parseMonitorScriptOutput(server.agentMetricsRaw);
 			if (!isUsableMonitorOutput(server.agentMetricsRaw, agentMetrics)) {
-				return { error: tr("backend.server.monitor.metricsUnavailable"), serverId };
+				return { error: tr("backend.server.monitor.metricsUnavailable"), serverId, connected: true };
 			}
 			// The values are the Agent's last report, not a reading taken now.
 			return { ...agentMetrics, timestamp: server.agentMetricsAt.toISOString(), source: "agent" };
@@ -247,12 +248,12 @@ export async function collectServerMetrics(serverId: string, signal?: AbortSigna
 		const { stdout, exitCode } = await execRemoteCommand({ ...sshParams, command: MONITOR_SCRIPT, timeout: 15_000, ...(signal ? { signal } : {}) });
 
 		if (exitCode !== 0 && !stdout) {
-			return { error: tr("backend.server.monitor.sshCommandFailed"), serverId };
+			return { error: tr("backend.server.monitor.sshCommandFailed"), serverId, connected: true };
 		}
 
 		const metrics = parseMonitorScriptOutput(stdout);
 		if (!isUsableMonitorOutput(stdout, metrics)) {
-			return { error: tr("backend.server.monitor.metricsUnavailable"), serverId };
+			return { error: tr("backend.server.monitor.metricsUnavailable"), serverId, connected: true };
 		}
 		return { ...metrics, source: sshParams.agentServerId && !sshParams.privateKey && !sshParams.password ? "agent" : "ssh" };
 	} catch (err) {
@@ -273,7 +274,7 @@ export async function collectServerMetrics(serverId: string, signal?: AbortSigna
  */
 export async function checkServerNow(serverId: string, endpoint: SshEndpointIdentity & { teamId: string | null }): Promise<ServerMetrics | LiveCheckFailure> {
 	const result = await collectServerMetrics(serverId, undefined, endpoint);
-	if (!("error" in result)) return result;
+	if (!("error" in result) || result.connected) return result;
 	const server = await prisma.server.findUnique({
 		where: { ...endpoint, id: serverId, enabled: true },
 		select: { host: true, port: true, origin: true, managementMode: true, agentLastSeenAt: true },

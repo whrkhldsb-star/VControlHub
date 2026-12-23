@@ -43,6 +43,16 @@ describe("a server card's live check", () => {
 		expect(isUnmanageable({ enabled: true, ...(result as object) })).toBe(false);
 	});
 
+	it("[R4-4] says only that there are no readings when the login works and the script brings none back", async () => {
+		mocks.tcpProbe.mockResolvedValue({ ok: true, latencyMs: 27 });
+		for (const answer of [{ stdout: "This is not Linux\n", exitCode: 0 }, { stdout: "", exitCode: 127 }]) {
+			mocks.execRemoteCommand.mockResolvedValueOnce(answer);
+			const result = await checkServerNow("srv", endpoint);
+			expect(result).toMatchObject({ error: expect.any(String) });
+			expect(isUnmanageable({ enabled: true, ...(result as object) })).toBe(false);
+		}
+	});
+
 	it("does not probe a server whose metrics were read", async () => {
 		mocks.execRemoteCommand.mockResolvedValue({ stdout: "===CPU===\n2\n0 0 0\n10 20\n===MEM===\n1024 512 512\n", exitCode: 0 });
 		const result = await checkServerNow("srv", endpoint);

@@ -35,6 +35,7 @@ vi.mock("@/lib/server/connectivity", () => ({ tcpProbe: tcpProbeMock }));
 vi.mock("@/lib/ssh/client", () => ({ resolvePinnedCustomerSshHost: vi.fn() }));
 
 import { startOfMonthInAppTimeZone } from "@/lib/datetime/time-zone";
+import { isUnmanageable } from "@/lib/monitoring/manageability";
 import { collectAllHealth } from "../service-collect";
 import { resolvePinnedCustomerSshHost } from "@/lib/ssh/client";
 
@@ -111,6 +112,19 @@ describe("collectAllHealth — TR-050 TCP probe integration", () => {
 		expect(tcpProbeMock).toHaveBeenCalledWith("203.0.113.19", 3389, 2_000);
 		expect((await collectAllHealth()).servers[0]).toMatchObject({ host: row.host, status: "offline", probeStatus: "failed" });
 		expect(tcpProbeMock).toHaveBeenCalledTimes(1);
+	});
+
+	it("[R4-4] does not call a server out of reach when the login works and only its readings are missing", async () => {
+		// A reduced or foreign system answers the login and has no /proc readings: the offline alert would open on it and never close.
+		const row = { id: "s1", name: "Router", host: "10.0.0.5", port: 22, enabled: true, managementMode: "DIRECT", operatingSystem: "LINUX" };
+		prismaMock.server.findMany.mockResolvedValue([row]);
+		tcpProbeMock.mockResolvedValue({ ok: true, latencyMs: 4 });
+		collectServerMetricsMock.mockResolvedValueOnce({ error: "监控数据不可用", serverId: "s1", connected: true });
+		const reachable = (await collectAllHealth()).servers[0]!;
+		expect(reachable).toMatchObject({ status: "warning", probeStatus: "ok", error: "监控数据不可用" });
+		expect(isUnmanageable(reachable)).toBe(false);
+		collectServerMetricsMock.mockResolvedValueOnce({ error: "SSH 登录被拒绝", serverId: "s1" });
+		expect(isUnmanageable((await collectAllHealth()).servers[0]!)).toBe(true);
 	});
 
 	it("probes a large fleet a few at a time, not all at once", async () => {

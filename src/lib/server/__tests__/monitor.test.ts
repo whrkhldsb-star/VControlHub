@@ -304,6 +304,8 @@ describe("collectServerMetrics", () => {
 
 		expect(result).toEqual({
 			serverId: "server_trunc",
+			// The login works: only the readings are missing, so this is not a server out of reach.
+			connected: true,
 			error: "Monitoring data unavailable (SSH reachable but no valid /proc metrics returned)",
 		});
 	});
@@ -335,6 +337,8 @@ describe("collectServerMetrics", () => {
 
 		expect(result).toEqual({
 			serverId: "server_nomem",
+			// The login works: only the readings are missing, so this is not a server out of reach.
+			connected: true,
 			error: "Monitoring data unavailable (SSH reachable but no valid /proc metrics returned)",
 		});
 	});
