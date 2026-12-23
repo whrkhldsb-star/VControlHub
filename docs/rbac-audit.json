@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-23T11:33:17.821Z",
+  "generatedAt": "2026-12-23T11:43:27.833Z",
   "summary": {
     "permissionsInList": 54,
     "rolesDefined": 4,
@@ -236,7 +236,7 @@
         },
         {
           "path": "src/app/requests/page.tsx",
-          "line": 96
+          "line": 94
         },
         {
           "path": "src/app/servers/[id]/services/page.tsx",
@@ -492,7 +492,7 @@
         },
         {
           "path": "src/app/requests/page.tsx",
-          "line": 98
+          "line": 96
         }
       ],
       "pages": [
@@ -625,11 +625,11 @@
         },
         {
           "path": "src/app/operation-tasks/page.tsx",
-          "line": 35
+          "line": 36
         },
         {
           "path": "src/app/requests/page.tsx",
-          "line": 66
+          "line": 64
         }
       ],
       "pages": [
@@ -735,11 +735,11 @@
         },
         {
           "path": "src/app/backups/page.tsx",
-          "line": 45
+          "line": 47
         },
         {
           "path": "src/app/operation-tasks/page.tsx",
-          "line": 40
+          "line": 41
         }
       ],
       "pages": [
@@ -796,11 +796,11 @@
         },
         {
           "path": "src/app/api/operation-tasks/route.ts",
-          "line": 91
+          "line": 94
         },
         {
           "path": "src/app/operation-tasks/page.tsx",
-          "line": 33
+          "line": 34
         }
       ],
       "pages": [
@@ -840,7 +840,7 @@
         },
         {
           "path": "src/app/backups/page.tsx",
-          "line": 46
+          "line": 48
         }
       ],
       "pages": [
@@ -952,7 +952,7 @@
         },
         {
           "path": "src/app/api/operation-tasks/route.ts",
-          "line": 91
+          "line": 94
         },
         {
           "path": "src/app/api/playbooks/[id]/runs/[runId]/cancel/route.ts",
@@ -1000,7 +1000,7 @@
         },
         {
           "path": "src/app/requests/page.tsx",
-          "line": 63
+          "line": 61
         },
         {
           "path": "src/app/scheduled-tasks/page.tsx",
@@ -1169,11 +1169,11 @@
         },
         {
           "path": "src/app/operation-tasks/page.tsx",
-          "line": 29
+          "line": 30
         },
         {
           "path": "src/app/requests/page.tsx",
-          "line": 67
+          "line": 65
         },
         {
           "path": "src/app/scheduled-tasks/page.tsx",
@@ -1421,7 +1421,7 @@
         },
         {
           "path": "src/app/api/operation-tasks/route.ts",
-          "line": 91
+          "line": 94
         },
         {
           "path": "src/app/api/scheduled-tasks/route.ts",
@@ -1493,7 +1493,7 @@
         },
         {
           "path": "src/app/operation-tasks/page.tsx",
-          "line": 31
+          "line": 32
         },
         {
           "path": "src/app/playbooks/page.tsx",
@@ -1501,7 +1501,7 @@
         },
         {
           "path": "src/app/requests/page.tsx",
-          "line": 65
+          "line": 63
         },
         {
           "path": "src/app/servers/[id]/services/page.tsx",
@@ -1801,7 +1801,7 @@
         },
         {
           "path": "src/app/api/operation-tasks/route.ts",
-          "line": 91
+          "line": 94
         },
         {
           "path": "src/app/docker/page.tsx",
@@ -1809,7 +1809,7 @@
         },
         {
           "path": "src/app/operation-tasks/page.tsx",
-          "line": 32
+          "line": 33
         },
         {
           "path": "src/app/templates/page.tsx",
@@ -1861,7 +1861,7 @@
         },
         {
           "path": "src/app/operation-tasks/page.tsx",
-          "line": 39
+          "line": 40
         },
         {
           "path": "src/app/templates/page.tsx",
@@ -2724,7 +2724,7 @@
         },
         {
           "path": "src/app/api/operation-tasks/route.ts",
-          "line": 91
+          "line": 94
         },
         {
           "path": "src/app/api/scheduled-tasks/route.ts",
@@ -2884,7 +2884,7 @@
         },
         {
           "path": "src/app/backups/page.tsx",
-          "line": 47
+          "line": 49
         },
         {
           "path": "src/app/commands/page.tsx",
@@ -2912,7 +2912,7 @@
         },
         {
           "path": "src/app/operation-tasks/page.tsx",
-          "line": 30
+          "line": 31
         },
         {
           "path": "src/app/playbooks/page.tsx",
@@ -2924,7 +2924,7 @@
         },
         {
           "path": "src/app/requests/page.tsx",
-          "line": 64
+          "line": 62
         },
         {
           "path": "src/app/scheduled-tasks/page.tsx",
@@ -3085,7 +3085,7 @@
         },
         {
           "path": "src/app/api/operation-tasks/route.ts",
-          "line": 91
+          "line": 94
         },
         {
           "path": "src/app/api/servers/[id]/detect-os/route.ts",
@@ -3644,7 +3644,7 @@
         },
         {
           "path": "src/app/api/operation-tasks/route.ts",
-          "line": 91
+          "line": 94
         },
         {
           "path": "src/app/api/servers/[id]/file-proxy/route.ts",
@@ -3930,7 +3930,7 @@
         },
         {
           "path": "src/app/api/operation-tasks/route.ts",
-          "line": 91
+          "line": 94
         },
         {
           "path": "src/app/api/share-links/route.ts",
@@ -4050,7 +4050,7 @@
         },
         {
           "path": "src/app/operation-tasks/page.tsx",
-          "line": 34
+          "line": 35
         },
         {
           "path": "src/app/shares/page.tsx",
@@ -4301,7 +4301,7 @@
         },
         {
           "path": "src/app/operation-tasks/page.tsx",
-          "line": 41
+          "line": 42
         },
         {
           "path": "src/app/storage/actions-form-options.ts",
@@ -4348,15 +4348,15 @@
         },
         {
           "path": "src/app/api/operation-tasks/route.ts",
-          "line": 90
+          "line": 93
         },
         {
           "path": "src/app/api/operation-tasks/route.ts",
-          "line": 90
+          "line": 93
         },
         {
           "path": "src/app/backups/page.tsx",
-          "line": 48
+          "line": 50
         },
         {
           "path": "src/app/commands/page.tsx",
@@ -4497,7 +4497,7 @@
         },
         {
           "path": "src/app/api/operation-tasks/route.ts",
-          "line": 91
+          "line": 94
         },
         {
           "path": "src/app/api/servers/[id]/transfer/route.ts",
@@ -4613,7 +4613,7 @@
         },
         {
           "path": "src/app/requests/page.tsx",
-          "line": 98
+          "line": 96
         },
         {
           "path": "src/app/settings/page.tsx",
@@ -5088,7 +5088,7 @@
         },
         {
           "path": "src/app/backups/page.tsx",
-          "line": 49
+          "line": 51
         },
         {
           "path": "src/app/dashboard-content.tsx",
