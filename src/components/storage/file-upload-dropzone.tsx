@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { formatBytes } from "@/lib/format/bytes";
 import { useRouter } from "next/navigation";
 import { Folder as FolderUp, Upload } from "@/components/icons";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -124,7 +125,7 @@ export function FileUploadDropzone({
         // The translator fills the sentence in literally: a file named "cost$$.xlsx" used to be shown as "cost$.xlsx".
         text: t(`fileUploadDropzone.summary.${key}`, {
           path: batch[0]!.path,
-          size: batch[0]!.size,
+          size: formatBytes(batch[0]!.size),
           success,
           failure,
           total,

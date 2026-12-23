@@ -98,7 +98,7 @@ export const zh: Record<string, string> = {
   "fileUploadDropzone.pathError.dotSegments": "路径不能包含 . 或 ..",
   "fileUploadDropzone.pathError.segmentTooLong": "路径段过长",
   "fileUploadDropzone.pathError.pathTooLong": "路径过长",
-  "fileUploadDropzone.summary.singleSuccess": "上传完成：{path}（{size} B）",
+  "fileUploadDropzone.summary.singleSuccess": "上传完成：{path}（{size}）",
   "fileUploadDropzone.summary.allSuccess": "上传完成 {success}/{total} 个文件",
   "fileUploadDropzone.summary.partialSuccess":
     "上传完成 {success}/{total} 个文件，{failure} 个失败",
@@ -288,7 +288,7 @@ export const en: Record<string, string> = {
   "fileUploadDropzone.pathError.dotSegments": "Path cannot contain . or ..",
   "fileUploadDropzone.pathError.segmentTooLong": "Path segment is too long",
   "fileUploadDropzone.pathError.pathTooLong": "Path is too long",
-  "fileUploadDropzone.summary.singleSuccess": "Uploaded: {path} ({size} B)",
+  "fileUploadDropzone.summary.singleSuccess": "Uploaded: {path} ({size})",
   "fileUploadDropzone.summary.allSuccess": "Uploaded {success}/{total} {total|file|files}",
   "fileUploadDropzone.summary.partialSuccess":
     "Uploaded {success}/{total} {total|file|files}, {failure} failed",

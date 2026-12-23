@@ -2,6 +2,7 @@
 
 import { useCallback, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 
+import { formatBytes } from "@/lib/format/bytes";
 import { api } from "@/lib/http/api-client";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { withFileLineEndings } from "./text-preview-helpers";
@@ -55,12 +56,12 @@ export function useTextPreviewSave({
       setShowDiffReview(false);
       if (revision !== draftRevision.current) {
         setSaveStatus("idle");
-        setSaveMessage(t("textPreview.saved.newerDraft", { bytes }));
+        setSaveMessage(t("textPreview.saved.newerDraft", { bytes: formatBytes(bytes) }));
         return null;
       }
       setEditMode(false);
       setSaveStatus("saved");
-      setSaveMessage(t("textPreview.saved.success", { bytes }));
+      setSaveMessage(t("textPreview.saved.success", { bytes: formatBytes(bytes) }));
       return bytes;
     }
     setSaveStatus("saving");
@@ -172,11 +173,11 @@ export function useTextPreviewSave({
       if (versionAtSave !== loadVersionRef.current) return;
       if (response.success) {
         setSaveStatus("reloaded");
-        setSaveMessage(t("textPreview.saved.reloaded", { bytes }));
+        setSaveMessage(t("textPreview.saved.reloaded", { bytes: formatBytes(bytes) }));
         setReloadMessage(t("textPreview.reloaded.message"));
       } else {
         setSaveStatus("error");
-        setSaveMessage(t("textPreview.saved.reloadedFailed", { bytes }));
+        setSaveMessage(t("textPreview.saved.reloadedFailed", { bytes: formatBytes(bytes) }));
         setReloadMessage(
           `exit=${response.exitCode ?? "?"}${response.stderr ? ` · ${response.stderr.split("\n")[0]?.slice(0, 200) ?? ""}` : ""}`,
         );
@@ -184,7 +185,7 @@ export function useTextPreviewSave({
     } catch (err) {
       if (versionAtSave !== loadVersionRef.current) return;
       setSaveStatus("error");
-      setSaveMessage(t("textPreview.saved.reloadFailed", { bytes }));
+      setSaveMessage(t("textPreview.saved.reloadFailed", { bytes: formatBytes(bytes) }));
       setReloadMessage(getErrorMessage(err, t("textPreview.error.reloadFailed")));
     }
   }, [
