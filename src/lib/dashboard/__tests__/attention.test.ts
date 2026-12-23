@@ -90,6 +90,18 @@ describe("servers that do not answer or cannot be managed", () => {
 		}
 	});
 
+	it("does not say that every server answers while some have no result, and names those whose result is overdue", () => {
+		const unchecked = (id: string, waiting: boolean) => ({ id, name: id, state: "unchecked" as const, waiting, lastAnsweredAt: "2026/11/13 09:00" });
+		const added = buildAttentionChecks({ servers: [unchecked("new", true)], openIncidents: null, failedTasks: null, pendingApprovals: null, now });
+		expect(added.map(({ kind, count, withoutResult }) => [kind, count, withoutResult])).toEqual([["offline", 0, 1], ["unmanageable", 0, undefined]]);
+		expect(countAttention(added)).toBe(0);
+		// Results stopped coming: for all of them when the sampler stands still.
+		const silent = buildAttentionChecks({ servers: [unchecked("web", false), unchecked("db", false), unchecked("new", true)], openIncidents: null, failedTasks: null, pendingApprovals: null, now });
+		expect(silent[0]).toMatchObject({ kind: "offline", count: 0, withoutResult: 3 });
+		expect(silent[2]).toEqual({ kind: "unchecked", count: 2, latest: null, names: ["web", "db"], since: null, href: "/servers?status=unchecked", tone: "warning" });
+		expect(attentionTone(silent)).toBe("warning");
+	});
+
 	it("leads the alert row to the alert it names", () => {
 		const [alerts] = buildAttentionChecks({ openIncidents: { count: 1, latest: "x", href: "/alert-rules?incident=i9" }, failedTasks: null, pendingApprovals: null, now });
 		expect(alerts?.href).toBe("/alert-rules?incident=i9");

@@ -4,7 +4,7 @@
  * page that deals with it.
  */
 
-export type AttentionKind = "offline" | "unmanageable" | "alerts" | "failedTasks" | "approvals";
+export type AttentionKind = "offline" | "unmanageable" | "unchecked" | "alerts" | "failedTasks" | "approvals";
 
 /** How many servers a row names before it says how many more there are. */
 export const NAMED_SERVERS = 3;
@@ -25,6 +25,8 @@ export type AttentionCheck = {
 	names?: string[];
 	/** Server rows with a single server: when it last answered, as the page shows the time. */
 	since?: string | null;
+	/** The offline row: enabled servers without a current result, for which "every server answers" would not be true. */
+	withoutResult?: number;
 	/** Every open alert is about a server a server row already names: the row stays, the heading counts the matter once. */
 	sameMatter?: boolean;
 };
@@ -34,12 +36,12 @@ export const FAILED_TASK_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 type Summary = Pick<AttentionCheck, "count" | "latest" | "atLeast">;
 
-/** An enabled server that does not answer or cannot be managed (`fleetStateOf`), newest first. */
-export type DownServer = { id: string; name: string; state: "offline" | "unmanageable"; lastAnsweredAt: string | null };
+/** An enabled server that is not known to be online (`fleetStateOf`), newest first; `waiting`: unchecked, and its first result is due. */
+export type ServerNotOnline = { id: string; name: string; state: "offline" | "unmanageable" | "unchecked"; waiting?: boolean; lastAnsweredAt: string | null };
 
 export type AttentionInput = {
-	/** The enabled servers in trouble; null when the account cannot read servers. */
-	servers?: ReadonlyArray<DownServer> | null;
+	/** The enabled servers not known to be online; null when the account cannot read servers. */
+	servers?: ReadonlyArray<ServerNotOnline> | null;
 	/** Open (not yet acknowledged) alert incidents, newest first; null when the account does not manage alerts. The page
 	 * of the newest one, and the server of each (null for an alert about no server), when known. */
 	openIncidents: (Summary & { href?: string; serverIds?: ReadonlyArray<string | null> }) | ReadonlyArray<{ title: string }> | null;
@@ -58,9 +60,12 @@ export function buildAttentionChecks(input: AttentionInput): AttentionCheck[] {
 	const checks: AttentionCheck[] = [];
 	const down = new Set<string>();
 	if (input.servers) {
-		for (const kind of ["offline", "unmanageable"] as const) {
-			const servers = input.servers.filter((server) => server.state === kind);
-			for (const server of servers) down.add(server.id);
+		const withoutResult = input.servers.filter((server) => server.state === "unchecked").length;
+		for (const kind of ["offline", "unmanageable", "unchecked"] as const) {
+			const servers = input.servers.filter((server) => server.state === kind && !server.waiting);
+			// A row of its own only while there is one: results stopped coming, for one server or (the sampler) for all.
+			if (kind === "unchecked" && !servers.length) continue;
+			if (kind !== "unchecked") for (const server of servers) down.add(server.id);
 			checks.push({
 				kind,
 				count: servers.length,
@@ -69,6 +74,7 @@ export function buildAttentionChecks(input: AttentionInput): AttentionCheck[] {
 				since: servers.length === 1 ? servers[0]!.lastAnsweredAt : null,
 				href: `/servers?status=${kind}`,
 				tone: kind === "offline" ? "danger" : "warning",
+				...(kind === "offline" && withoutResult ? { withoutResult } : {}),
 			});
 		}
 	}

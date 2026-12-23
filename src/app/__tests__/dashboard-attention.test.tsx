@@ -39,6 +39,20 @@ describe("DashboardAttention", () => {
 		expect(screen.queryByText("All clear")).not.toBeInTheDocument();
 	});
 
+	it("waits for the first result of a server just added, and says when results stopped coming", () => {
+		const server = (waiting: boolean) => ({ id: "a", name: "web-01", state: "unchecked" as const, waiting, lastAnsweredAt: "2026/11/13 19:00" });
+		const checks = (waiting: boolean) => buildAttentionChecks({ servers: [server(waiting)], openIncidents: [], failedTasks: null, pendingApprovals: null, now });
+		const first = render(<I18nProvider initialLocale="zh"><DashboardAttention checks={checks(true)} checkedAt="20:00" serverState="waiting" /></I18nProvider>);
+		expect(screen.getByRole("region", { name: "正在等待第一次检测结果" })).toHaveAttribute("data-attention", "idle");
+		expect(screen.getByText("没有发现离线的服务器；1 台还没有检测结果")).toBeInTheDocument();
+		first.unmount();
+		renderBlock(checks(false));
+		expect(screen.getByRole("region", { name: "1 件事需要处理" })).toHaveAttribute("data-attention", "warning");
+		expect(screen.getByText("1 台服务器没有新的检测结果")).toBeInTheDocument();
+		expect(screen.getByText("web-01 · 最近一次有结果是 2026/11/13 19:00")).toBeInTheDocument();
+		expect(screen.getByRole("link", { name: "查看未检测的" })).toHaveAttribute("href", "/servers?status=unchecked");
+	});
+
 	it("limits a task-only verdict to the task check", () => {
 		renderBlock(buildAttentionChecks({ openIncidents: null, failedTasks: [], pendingApprovals: null, now }), "en");
 		expect(screen.getByRole("region", { name: "No failed tasks" })).toHaveAttribute("data-attention", "idle");

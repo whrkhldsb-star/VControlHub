@@ -17,7 +17,7 @@ import { logError } from "@/lib/logging";
 import { getUnreadCount } from "@/lib/notification/service";
 import { downloadSummary } from "@/lib/dashboard/download-summary";
 import { listServerProfiles } from "@/lib/server/service";
-import { downServersOf } from "@/lib/server/fleet-state";
+import { serversNotOnlineOf } from "@/lib/server/fleet-state";
 import { configuredPlatformChannels } from "@/lib/notification/platform-channels";
 import { getSetting } from "@/lib/settings/service";
 import { getStorageOverview } from "@/lib/storage/service";
@@ -67,7 +67,7 @@ export async function DashboardContent({ sessionPath }: { sessionPath: "/" | "/d
 		announcements,
 		openIncidents,
 		failedTasks,
-		downServers,
+		notOnline,
 	] = await Promise.all([
 		canReadServers ? listServerProfiles(session) : Promise.resolve([]),
 		canReadStorage
@@ -94,8 +94,8 @@ export async function DashboardContent({ sessionPath }: { sessionPath: "/" | "/d
 			? failedTaskSummary(session, checkedAt)
 				.catch(() => null)
 			: Promise.resolve(null),
-		// The servers page's reading of the stored verdicts: what does not answer, what cannot be managed.
-		canReadServers ? downServersOf(session, checkedAt).catch((error) => {
+		// The servers page's reading of the stored verdicts: what does not answer, cannot be managed, or has no result.
+		canReadServers ? serversNotOnlineOf(session, checkedAt).catch((error) => {
 			logError("Dashboard server states unavailable", error);
 			return null;
 		}) : Promise.resolve(null),
@@ -154,7 +154,7 @@ export async function DashboardContent({ sessionPath }: { sessionPath: "/" | "/d
 	// outbound channels, and a backup task's stored title reads "DATABASE backup".
 	const translate = (key: string, vars?: Record<string, string | number>) => t(key, locale, vars);
 	const attentionChecks = buildAttentionChecks({
-		servers: downServers && downServers.map((server) => ({
+		servers: notOnline && notOnline.map((server) => ({
 			...server, lastAnsweredAt: server.lastAnsweredAt ? formatDateTime(server.lastAnsweredAt, locale) : null,
 		})),
 		openIncidents: openIncidents && {
@@ -172,7 +172,9 @@ export async function DashboardContent({ sessionPath }: { sessionPath: "/" | "/d
 		now: checkedAt,
 	});
 	const firstRun = canReadServers && enabledServers.length === 0;
-	const serverState = !firstRun ? undefined
+	// Servers were just added and nothing is known of any: neither all right nor a matter.
+	const allWaiting = Boolean(notOnline?.length) && notOnline!.length === enabledServers.length && notOnline!.every((server) => server.waiting);
+	const serverState = !firstRun ? (allWaiting ? "waiting" : undefined)
 		: servers.length > 0 ? "disabled"
 		: enabledAlertRuleCount === 0 ? "unconfigured" : "empty";
 	// The feature map lists the pages the sidebar would show this account.

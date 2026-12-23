@@ -48,14 +48,21 @@ export function countFleetStates(states: Iterable<FleetState>): FleetCounts {
   return counts;
 }
 
-/** The enabled servers in the reader's scope that do not answer or cannot be managed, newest first: the dashboard's rows. */
-export async function downServersOf(session: TeamSession, now = new Date()) {
-  const rows = await prisma.$queryRaw<Array<FleetVerdictRow & { id: string; name: string; lastAnsweredAt: Date | null }>>(Prisma.sql`
-    SELECT s.id, s.name, ${FLEET_VERDICT_COLUMNS}
+/** A server added, changed or enabled this recently has a result coming: its silence says nothing yet. */
+const RESULT_DUE_MS = 15 * 60_000;
+
+/** The enabled servers in the reader's scope that are not known to be online, newest first: the dashboard's rows. */
+export async function serversNotOnlineOf(session: TeamSession, now = new Date()) {
+  const rows = await prisma.$queryRaw<Array<FleetVerdictRow & { id: string; name: string; updatedAt: Date; lastAnsweredAt: Date | null }>>(Prisma.sql`
+    SELECT s.id, s.name, s."updatedAt", ${FLEET_VERDICT_COLUMNS}
     FROM servers s LEFT JOIN server_metric_latest m ON m."serverId" = s.id
     WHERE s.enabled AND ${rawServerScope(session, "canRead")} ORDER BY s."createdAt" DESC, s.id DESC`);
   return rows.flatMap((row) => {
     const state = fleetStateOf(row, now);
-    return state === "offline" || state === "unmanageable" ? [{ id: row.id, name: row.name, state, lastAnsweredAt: row.lastAnsweredAt }] : [];
+    if (state === "online") return [];
+    return [{
+      id: row.id, name: row.name, state, lastAnsweredAt: row.lastAnsweredAt,
+      waiting: state === "unchecked" && now.getTime() - row.updatedAt.getTime() < RESULT_DUE_MS,
+    }];
   });
 }

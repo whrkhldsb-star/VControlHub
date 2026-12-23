@@ -18,6 +18,12 @@ const COPY: Record<AttentionKind, { found: string; foundAtLeast?: string; clear:
 		clear: "dashboard.attention.unmanageable.clear",
 		action: "dashboard.attention.unmanageable.action",
 	},
+	unchecked: {
+		found: "dashboard.attention.unchecked.found",
+		// Never shown: the row is only there while it found something.
+		clear: "dashboard.attention.unchecked.found",
+		action: "dashboard.attention.unchecked.action",
+	},
 	alerts: {
 		found: "dashboard.attention.alerts.found",
 		clear: "dashboard.attention.alerts.clear",
@@ -41,6 +47,7 @@ const IDLE_TITLE = {
 	unconfigured: "dashboard.attention.notSetUp",
 	disabled: "dashboard.attention.noEnabledServers",
 	empty: "dashboard.attention.noVisibleServers",
+	waiting: "dashboard.attention.waitingForResults",
 };
 
 /**
@@ -137,7 +144,9 @@ export function DashboardAttention({ checks, checkedAt, serverState }: {
 								<span aria-hidden className={idle ? "text-[var(--text-muted)]" : "text-[var(--success)]"}>
 									<Check size={16} strokeWidth={2.5} />
 								</span>
-								<p className="min-w-0 text-sm text-[var(--text-secondary)]">{t(COPY[check.kind].clear)}</p>
+								<p className="min-w-0 text-sm text-[var(--text-secondary)]">
+									{check.withoutResult ? t("dashboard.attention.offline.clearWithoutResult", { count: check.withoutResult }) : t(COPY[check.kind].clear)}
+								</p>
 							</>
 						)}
 					</li>
