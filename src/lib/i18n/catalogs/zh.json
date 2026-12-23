@@ -1865,6 +1865,7 @@
   "backupsPage.records.completedAt": "完成：{time}",
   "backupsPage.records.notCompleted": "未完成",
   "backupsPage.records.error": "错误：{message}",
+  "backupsPage.records.errorOutput": "查看工具输出",
   "backupsPage.records.restoreHint": "只有已完成的备份可以恢复。",
   "backupsPage.records.voidedLabel": "已作废（不可重试）",
   "backupsPage.records.voidHint": "将历史等待中或失败记录标记为已作废，不删除备份审计记录。",

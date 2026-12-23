@@ -133,8 +133,18 @@ let cachedTar;
 /** Resolve the tar binary once per process (TAR_BIN override wins). */
 export async function findTar() {
   if (process.env.TAR_BIN) return process.env.TAR_BIN;
-  if (!cachedTar) cachedTar = (await findBinary("tar")) || "tar";
+  if (!cachedTar) cachedTar = (await windowsTar()) || (await findBinary("tar")) || "tar";
   return cachedTar;
+}
+
+/**
+ * On Windows, the system's own tar (bsdtar) reads drive paths. Git for Windows puts GNU tar first on PATH, and it
+ * reads "E:\backups\x.tar.gz" as host "E" and fails ("Cannot connect to E: resolve failed").
+ */
+async function windowsTar() {
+  if (process.platform !== "win32") return null;
+  const candidate = path.join(process.env.SystemRoot || process.env.SYSTEMROOT || "C:\\Windows", "System32", "tar.exe");
+  return fs.access(candidate).then(() => candidate, () => null);
 }
 
 /**

@@ -1871,6 +1871,7 @@
   "backupsPage.records.completedAt": "Completed: {time}",
   "backupsPage.records.notCompleted": "Not completed",
   "backupsPage.records.error": "Error: {message}",
+  "backupsPage.records.errorOutput": "Show the tool's output",
   "backupsPage.records.restoreHint": "Only completed backups can be restored.",
   "backupsPage.records.voidedLabel": "Voided (cannot retry)",
   "backupsPage.records.voidHint": "Historical waiting or failed records are marked void but not deleted; the audit record is preserved.",

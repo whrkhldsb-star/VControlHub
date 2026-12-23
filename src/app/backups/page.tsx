@@ -21,6 +21,7 @@ import { DeleteBackupRecordButton } from "./delete-backup-record-button";
 import { Download } from "@/components/icons";
 import { loadOffsitePanel, OffsitePanel } from "./offsite-panel";
 import { OffsiteIssue } from "./offsite-problem";
+import { BackupFailure } from "./backup-failure";
 import { LatestDrill } from "./drill-report";
 import { BackupDrillButton } from "./backup-drill-button";
 import { MigrationWizardPanel } from "./migration-wizard-panel";
@@ -224,8 +225,8 @@ export default async function BackupsPage({ searchParams }: { searchParams?: Pro
 							<div className="mt-2 flex flex-wrap gap-3 text-xs text-[var(--text-muted)]">
 								<span>{t("backupsPage.records.size", { size: formatBackupSize(b.fileSize) })}</span>
 								<span>{b.completedAt ? t("backupsPage.records.completedAt", { time: formatDateTime(b.completedAt, locale) }) : t("backupsPage.records.notCompleted")}</span>
-								{b.errorMessage && !hasOffsiteFailure(b) && <span className="text-[var(--danger)]">{t("backupsPage.records.error", { message: localizeStoredSentence(b.errorMessage, locale) })}</span>}
 							</div>
+							{b.errorMessage && !hasOffsiteFailure(b) && <BackupFailure t={t} message={localizeStoredSentence(b.errorMessage, locale)} />}
 							{hasOffsiteFailure(b) && <OffsiteIssue t={t} diagnostic={b.errorMessage} />}
 							{b.note && <p className="mt-2 text-xs text-[var(--text-muted)]">{b.note}</p>}
 							{canRestore && <LatestDrill drill={drills.get(b.id)} locale={locale} t={t} />}
