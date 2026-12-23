@@ -1,5 +1,6 @@
 import http from "node:http";
 
+import { maskCommandOutput } from "@/lib/command/output-masker";
 import { createLogger } from "@/lib/logging";
 import { execRemoteCommand, buildSshParamsFromServer } from "@/lib/ssh/client";
 import { prisma } from "@/lib/db";
@@ -93,7 +94,10 @@ export function demuxDockerLogs(raw: Buffer): string {
 type DockerResponseDecoding = "json" | "docker-logs";
 
 function decodeDockerBody(raw: Buffer, ok: boolean, decode: DockerResponseDecoding | undefined): DockerData {
-	if (ok && decode === "docker-logs") return demuxDockerLogs(raw);
+	// A container's log leaves the hub masked like a service's log or a command's output (a token an app printed, a
+	// password in a connection string): here, so the log dialog and any later reader get the same text. Its size is
+	// already capped by the body limit, so nothing more is cut.
+	if (ok && decode === "docker-logs") return maskCommandOutput(demuxDockerLogs(raw), MAX_LOCAL_ENGINE_RESPONSE_BYTES) ?? "";
 	const text = raw.toString("utf-8");
 	try { return text ? JSON.parse(text) : null; } catch { return text || null; }
 }

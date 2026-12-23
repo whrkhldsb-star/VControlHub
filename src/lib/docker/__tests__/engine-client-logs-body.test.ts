@@ -42,6 +42,22 @@ describe("container logs", () => {
 		expect(demuxDockerLogs(framed)).toBe(clean);
 	});
 
+	it("[F1] masks a secret in a container's log as a service's log is masked, from the hub's socket and from a server", async () => {
+		const secret = Buffer.concat([frame(1, "boot token=sk-live-abcdefghijklmnop0123456789\n"), frame(2, "ready\n")]);
+		vi.mocked(execRemoteCommand).mockResolvedValueOnce({ stdout: `${secret.toString("base64")}\n200`, stderr: "", exitCode: 0 });
+		const remote = await requestRemoteDockerEngine("srv", "/containers/web/logs?stdout=true&stderr=true&tail=100", { unavailableData: {}, loggerScope: "t", decode: "docker-logs" });
+		expect(remote.data).toBe("boot token=[REDACTED_TOKEN]\nready\n");
+
+		const request = Object.assign(new EventEmitter(), { destroy: vi.fn(), write: vi.fn(), end: vi.fn() });
+		const response = Object.assign(new EventEmitter(), { statusCode: 200, complete: true });
+		httpRequestMock.mockImplementationOnce((_options: unknown, cb: (res: typeof response) => void) => {
+			queueMicrotask(() => { cb(response); response.emit("data", secret); response.emit("end"); });
+			return request;
+		});
+		const local = await requestDockerEngine("/containers/web/logs?stdout=true&stderr=true&tail=100", { unavailableData: {}, loggerScope: "t", decode: "docker-logs" });
+		expect(local.data).toBe("boot token=[REDACTED_TOKEN]\nready\n");
+	});
+
 	it("leaves a TTY container's raw stream as it is", () => {
 		expect(demuxDockerLogs(Buffer.from("plain tty output\n"))).toBe("plain tty output\n");
 	});
