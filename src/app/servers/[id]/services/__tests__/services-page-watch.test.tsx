@@ -85,6 +85,16 @@ describe("watching a service from the services page", () => {
 		await waitFor(() => expect(screen.queryByRole("tab", { name: /已关注/ })).toBeNull());
 	});
 
+	it("names a watched service that was removed from the server and takes its mark off", async () => {
+		marks = [mark("old.service", { state: "gone", down: true })];
+		vi.mocked(api.delete).mockImplementation(async () => { marks = []; return { ok: true } as never; });
+		page();
+		const line = (await screen.findByText("关注的服务 old.service 已不在这台服务器上。")).closest("p") as HTMLElement;
+		fireEvent.click(within(line).getByRole("button", { name: "不再提醒" }));
+		await waitFor(() => expect(api.delete).toHaveBeenCalledWith("/api/servers/srv-1/services/watches?name=old.service"));
+		await waitFor(() => expect(screen.queryByText(/已不在这台服务器上/)).toBeNull());
+	});
+
 	it("says when the marks were last checked and why the server could not be read", async () => {
 		marks = [mark("maibot.service")];
 		checkError = "The Agent did not answer";

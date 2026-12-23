@@ -68,6 +68,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("tell me whe
 	it("opens one incident after two bad checks, refreshes it when the set changes, and resolves it when all run", async () => {
 		const rule = (await prisma.alertRule.findFirstOrThrow({ where: { teamId: own, metric: "service_down" } })).id;
 		await markServiceWatch(admin, web, "napcat.service");
+		await recordServiceReadings(web, [{ name: "maibot.service", state: "running", exitCode: null }, { name: "napcat.service", state: "running", exitCode: null }], minutesAgo(8), { checked: true });
 		await recordServiceReadings(web, [{ name: "maibot.service", state: "failed", exitCode: 1 }, { name: "napcat.service", state: "running", exitCode: null }], minutesAgo(5), { checked: true });
 		expect(await evaluate(rule)).toEqual([]);
 		await recordServiceReadings(web, [{ name: "maibot.service", state: "failed", exitCode: 1 }, { name: "napcat.service", state: "running", exitCode: null }], minutesAgo(2), { checked: true });
@@ -79,8 +80,8 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("tell me whe
 		expect(opened[0]!.message).toContain("maibot.service");
 		expect(opened[0]!.message).not.toContain("napcat.service");
 
-		await recordServiceReadings(web, [{ name: "maibot.service", state: "failed", exitCode: 1 }, { name: "napcat.service", state: "restarting", exitCode: null }], minutesAgo(1.5), { checked: true });
-		await recordServiceReadings(web, [{ name: "maibot.service", state: "failed", exitCode: 1 }, { name: "napcat.service", state: "restarting", exitCode: null }], minutesAgo(1), { checked: true });
+		await recordServiceReadings(web, [{ name: "maibot.service", state: "failed", exitCode: 1 }, { name: "napcat.service", state: "restarting", exitCode: null }], minutesAgo(1.8), { checked: true });
+		await recordServiceReadings(web, [{ name: "maibot.service", state: "failed", exitCode: 1 }, { name: "napcat.service", state: "restarting", exitCode: null }], minutesAgo(0.9), { checked: true });
 		const refreshed = await evaluate(rule);
 		expect(refreshed).toHaveLength(1);
 		expect(refreshed[0]).toMatchObject({ id: opened[0]!.id, status: "OPEN", value: 2 });

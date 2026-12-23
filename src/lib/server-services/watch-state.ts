@@ -4,8 +4,11 @@
  *
  * - Not running is failed, stopped, in a restart loop, or gone. Starting, stopping and paused are on their way
  *   somewhere; "exited" is a oneshot unit that ran and counts as running.
- * - Two reads in a row that find it not running make it down; one is not enough. A read that could not be made changes
- *   nothing: the store does not call this for it.
+ * - Two reads in a row that find it not running make it down; one is not enough, and reads a moment apart (the page
+ *   opened again while the service restarts) are one. A read that could not be made changes nothing: the store does not
+ *   call this for it.
+ * - A service that did not run when it was marked rests until it has: "tell me when it stops" is not news of what the
+ *   person saw when they marked it.
  * - A mark rests from a stop filed on the services page until it is seen running again after that stop. While the
  *   stop waits for approval or runs, a running service keeps the rest; a stop that was rejected or cancelled never
  *   happened, and the rest ends at the next read.
@@ -37,9 +40,13 @@ export type RestingStop = "open" | "ended" | "dropped";
 /** Two reads in a row make a service down. */
 export const DOWN_AFTER_READS = 2;
 
+/** Less than the shortest check interval (a minute), more than a restart takes. */
+const READS_APART_MS = 45_000;
+
 export function observeWatch(mark: WatchMark, seen: { state: WatchedState; exitCode: number | null }, at: Date, stop: RestingStop | null): WatchMark {
 	const notRunning = isNotRunning(seen.state);
 	let { resting, restCommandId } = mark;
+	if (mark.seenAt === null && notRunning) resting = true;
 	if (resting && (stop === "dropped" || (!notRunning && stop !== "open"))) {
 		resting = false;
 		restCommandId = null;
@@ -48,7 +55,9 @@ export function observeWatch(mark: WatchMark, seen: { state: WatchedState; exitC
 	}
 	const next = { ...mark, state: seen.state, exitCode: notRunning ? seen.exitCode : null, seenAt: at, resting, restCommandId };
 	if (!notRunning || resting) return { ...next, downSince: null, downCount: 0 };
-	return { ...next, downSince: mark.downCount > 0 && mark.downSince ? mark.downSince : at, downCount: Math.min(mark.downCount + 1, 1_000) };
+	const since = mark.downCount > 0 ? mark.downSince : null;
+	const sameRead = since !== null && Math.abs(at.getTime() - since.getTime()) < READS_APART_MS;
+	return { ...next, downSince: since ?? at, downCount: sameRead ? mark.downCount : Math.min(mark.downCount + 1, 1_000) };
 }
 
 export function isDown(mark: Pick<WatchMark, "state" | "downCount" | "resting">): boolean {

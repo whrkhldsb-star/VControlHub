@@ -27,7 +27,8 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("the check o
 		}
 		await prisma.publicStatusNode.create({ data: { publicId: `${id}-public`, serverId: maintained, displayName: "m", maintenance: true } });
 		for (const server of [marked, off, maintained, gone]) {
-			await prisma.serverServiceWatch.createMany({ data: [{ serverId: server, name: "maibot.service" }, { serverId: server, name: "napcat.service" }] });
+			const ran = { serverId: server, state: "running", seenAt: new Date(Date.now() - 180_000) };
+			await prisma.serverServiceWatch.createMany({ data: [{ ...ran, name: "maibot.service" }, { ...ran, name: "napcat.service" }] });
 		}
 	});
 	afterAll(async () => {
@@ -60,6 +61,8 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("the check o
 			{ name: "maibot.service", state: "failed", downCount: 1, checkError: expect.stringContaining("The Agent did not answer") },
 			{ name: "napcat.service", state: "running", downCount: 0 },
 		]);
+		// The checks run minutes apart.
+		await prisma.serverServiceWatch.updateMany({ where: { serverId: marked, name: "maibot.service" }, data: { downSince: new Date(Date.now() - 180_000) } });
 		mocks.runDirectServerCommand.mockResolvedValue({ ok: true, transport: "agent", result: { stdout: [unit("maibot.service", "failed", "failed"), unit("napcat.service", "active", "running")].join("\n"), stderr: "", exitCode: 0 } });
 		await checkWatchedServices(new AbortController().signal);
 		expect(await marksOf(marked)).toMatchObject([{ name: "maibot.service", downCount: 2, checkError: null }, { name: "napcat.service", downCount: 0 }]);

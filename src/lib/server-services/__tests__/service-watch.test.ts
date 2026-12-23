@@ -82,10 +82,12 @@ describe("the watch read on Windows", () => {
 
 const fresh: WatchMark = { name: "maibot.service", state: null, exitCode: null, seenAt: null, downSince: null, downCount: 0, resting: false, restCommandId: null };
 const at = (minute: number) => new Date(Date.UTC(2026, 11, 23, 2, minute));
+/** Marked, and seen running once. */
+const ran: WatchMark = { ...fresh, state: "running", seenAt: at(0) };
 
 describe("a mark across reads", () => {
 	it("is not down after one bad read, and is after two in a row", () => {
-		const once = observeWatch(fresh, { state: "failed", exitCode: 1 }, at(0), null);
+		const once = observeWatch(ran, { state: "failed", exitCode: 1 }, at(0), null);
 		expect(once).toMatchObject({ state: "failed", exitCode: 1, downCount: 1, downSince: at(0) });
 		expect(isDown(once)).toBe(false);
 		const twice = observeWatch(once, { state: "failed", exitCode: 1 }, at(3), null);
@@ -98,8 +100,25 @@ describe("a mark across reads", () => {
 
 	it("counts a oneshot unit that ran as running, and a stopped, looping or removed one as not", () => {
 		expect(observeWatch(fresh, { state: "exited", exitCode: null }, at(0), null).downCount).toBe(0);
-		for (const state of ["stopped", "restarting", "gone"] as const) expect(observeWatch(fresh, { state, exitCode: null }, at(0), null).downCount).toBe(1);
-		for (const state of ["starting", "stopping", "paused"] as const) expect(observeWatch(fresh, { state, exitCode: null }, at(0), null).downCount).toBe(0);
+		for (const state of ["stopped", "restarting", "gone"] as const) expect(observeWatch(ran, { state, exitCode: null }, at(0), null).downCount).toBe(1);
+		for (const state of ["starting", "stopping", "paused"] as const) expect(observeWatch(ran, { state, exitCode: null }, at(0), null).downCount).toBe(0);
+	});
+
+	it("takes two reads a moment apart, as of a page opened again during a restart, for one", () => {
+		const once = observeWatch(ran, { state: "stopped", exitCode: null }, at(3), null);
+		const again = observeWatch(once, { state: "stopped", exitCode: null }, new Date(at(3).getTime() + 20_000), null);
+		expect(again).toMatchObject({ downCount: 1, downSince: at(3) });
+		expect(isDown(again)).toBe(false);
+		expect(isDown(observeWatch(again, { state: "stopped", exitCode: null }, at(4), null))).toBe(true);
+	});
+
+	it("rests for a service that did not run when it was marked, until it has run", () => {
+		const seen = observeWatch(observeWatch(fresh, { state: "failed", exitCode: 1 }, at(0), null), { state: "failed", exitCode: 1 }, at(3), null);
+		expect(seen).toMatchObject({ resting: true, downCount: 0 });
+		expect(isDown(seen)).toBe(false);
+		const repaired = observeWatch(seen, { state: "running", exitCode: null }, at(6), null);
+		expect(repaired.resting).toBe(false);
+		expect(isDown(observeWatch(observeWatch(repaired, { state: "failed", exitCode: 1 }, at(9), null), { state: "failed", exitCode: 1 }, at(12), null))).toBe(true);
 	});
 
 	it("rests after a stop from the page until it is seen running after that stop", () => {

@@ -65,6 +65,11 @@ export function ServerServicesClient({ server, canFile, canFollow, canAskAi }: {
 	const shown = useMemo(() => services.filter((service) => matches(filter, watched)(service) || tracked[service.name] !== undefined).filter((service) =>
 		!needle || service.name.toLowerCase().includes(needle) || service.description.toLowerCase().includes(needle))
 		.sort((a, b) => (filter === "all" ? Number(watched.has(b.name)) - Number(watched.has(a.name)) : 0)), [services, filter, needle, tracked, watched]);
+	// A service that was removed has no row to take its mark off.
+	const gone = useMemo(() => {
+		const listed = new Set(services.map((service) => service.name));
+		return [...watches.byName.values()].filter((watch) => watch.state === "gone" && !listed.has(watch.name));
+	}, [services, watches.byName]);
 	const filters = (["attention", "running", "watched", "all"] as const).filter((id) => id !== "watched" || counts.watched > 0);
 	// After a mark, what it did to the rule; otherwise only a rule that does not tell about these marks is worth a line.
 	const rule = watches.note ? watches.note.rule : watches.byName.size > 0 ? watches.data?.rule ?? null : undefined;
@@ -125,6 +130,16 @@ export function ServerServicesClient({ server, canFile, canFollow, canAskAi }: {
 							{watches.data?.checkError ? <span className="text-[var(--warning)]"> · {t("serverServices.watch.checkFailed", { reason: watches.data.checkError })}</span> : null}
 						</p>
 					) : null}
+					{gone.map((watch) => (
+						<p key={watch.name} className="mb-2 flex flex-wrap items-center gap-2 text-xs text-[var(--warning)]">
+							<span>{t("serverServices.watch.gone", { name: watch.name })}</span>
+							{watches.data?.canMark ? (
+								<ActionButton size="xs" variant="ghost" loading={watches.busy === watch.name} onClick={() => void watches.toggle(watch.name, true)}>
+									{t("serverServices.watch.unmark")}
+								</ActionButton>
+							) : null}
+						</p>
+					))}
 					{ruleLine && rule !== undefined ? (
 						<p role="status" className="mb-2 flex flex-wrap items-center gap-2 text-xs text-[var(--text-secondary)]">
 							<span>{t(`serverServices.watch.rule.${ruleLine}`, { rule: rule?.name ?? "" })}</span>
