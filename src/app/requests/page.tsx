@@ -9,6 +9,7 @@ import {
 } from "@/lib/command/service";
 import { getApprovalPolicySettings } from "@/lib/command/approval-policy-settings";
 import { mayCancelCommandRequest, mayReviewCommandRequest } from "@/lib/command/review-scope";
+import { COMMAND_ORIGIN_FILTERS, type CommandOriginFilter } from "@/lib/command/filed-through";
 import { firstSearchParam } from "@/lib/http/first-search-param";
 import { aiConversationHref } from "@/lib/ui/deep-links";
 import { BatchReviewToolbar } from "./batch-review-toolbar";
@@ -32,18 +33,15 @@ export const dynamic = "force-dynamic";
 type RequestTab = Exclude<CommandRequestListFilter, "all">;
 const REQUEST_TABS: readonly RequestTab[] = ["waiting_on_me", "my_submissions", "open", "history"];
 
-/** The origin chips, in their order (`?origin=`). */
-const ORIGIN_FILTERS = ["USER_UI", "AI_CHAT", "AI_AUTOMATION", "DEPLOYMENT", "DEPLOYMENT_ROLLBACK", "SCHEDULED_TASK", "PLAYBOOK", "API"] as const;
-type OriginFilter = (typeof ORIGIN_FILTERS)[number];
-
 
 function parseTab(value: string | undefined): RequestTab | null {
 	const normalized = value === "all_open" ? "open" : value;
 	return REQUEST_TABS.find((tab) => tab === normalized) ?? null;
 }
 
-function parseOrigin(value: string | undefined): OriginFilter | null {
-	return ORIGIN_FILTERS.find((origin) => origin === value) ?? null;
+/** The origin chips (`?origin=`), in the order the task centre offers them too. */
+function parseOrigin(value: string | undefined): CommandOriginFilter | null {
+	return COMMAND_ORIGIN_FILTERS.find((origin) => origin === value) ?? null;
 }
 
 type SearchParams = {
@@ -81,7 +79,7 @@ export default async function RequestsPage({ searchParams }: { searchParams?: Pr
 	const cursor = firstSearchParam(params?.after) || undefined;
 
 	/** This page with one thing changed; the tab, the origin and a deep-linked request are kept otherwise. */
-	const pageUrl = (next: { tab?: RequestTab; origin?: OriginFilter | null; after?: string | null; requestId?: string | null }) => {
+	const pageUrl = (next: { tab?: RequestTab; origin?: CommandOriginFilter | null; after?: string | null; requestId?: string | null }) => {
 		const query = new URLSearchParams();
 		const nextTab = next.tab ?? tab;
 		if (nextTab !== defaultTab) query.set("tab", nextTab);
@@ -230,7 +228,7 @@ export default async function RequestsPage({ searchParams }: { searchParams?: Pr
 						<OriginChip href={pageUrl({ origin: null, after: null })} selected={origin === null} id="ALL">
 							{t("requestsPage.originFilter.all", locale)}
 						</OriginChip>
-						{ORIGIN_FILTERS.map((id) => (
+						{COMMAND_ORIGIN_FILTERS.map((id) => (
 							<OriginChip key={id} href={pageUrl({ origin: id, after: null })} selected={origin === id} id={id}>
 								{t(`requestsPage.originFilter.${id}`, locale)}
 							</OriginChip>

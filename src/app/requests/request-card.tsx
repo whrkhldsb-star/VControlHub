@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { riskReasonKey } from "@/lib/command/risk-level";
+import { commandFiledThrough, sayFiledThrough } from "@/lib/command/filed-through";
 import type { listCommandRequestPage } from "@/lib/command/service";
 import { ReviewCommandForm } from "./review-command-form";
 import { CancelCommandButton } from "./cancel-command-button";
@@ -83,6 +84,7 @@ export function RequestCard({ request, viewer }: { request: CommandRequestRow; v
 		const isActionable = ACTIVE_REQUEST_STATUSES.has(request.status);
 		const source = request.origin;
 		const title = localizeRequestTitle(request.title, (key, vars) => t(key, locale, vars));
+		const filedThrough = sayFiledThrough(commandFiledThrough(request, "full"), (key, values) => t(key, locale, values));
 		const riskReasons = Array.isArray(request.riskReasons) ? request.riskReasons : [];
 		return (
 								<article id={`command-${request.id}`} key={request.id} data-id={request.id} data-origin={source} data-card className={`p-4 max-sm:!rounded-none max-sm:!border-x-0 max-sm:!border-t-0 max-sm:!shadow-none sm:p-5 transition-colors duration-150 hover:bg-[var(--surface-elevated)] ${isActionable ? "" : "bg-[var(--surface-subtle)]"} ${request.id === requestedId ? "ring-2 ring-[var(--accent)]" : ""}`}>
@@ -158,7 +160,7 @@ export function RequestCard({ request, viewer }: { request: CommandRequestRow; v
 												) : null}
 											</p>
 										) : null}
-										<p className="mt-1 text-xs text-[var(--text-muted)]" data-requester>{t("requestsPage.card.requester", locale)}{request.requester.displayName || request.requester.username}{request.apiToken && <> · {t("requestsPage.card.viaToken", locale, { name: request.apiToken.name, hint: request.apiToken.hint })}</>}</p>
+										<p className="mt-1 text-xs text-[var(--text-muted)]" data-requester>{t("requestsPage.card.requester", locale)}{request.requester.displayName || request.requester.username}{filedThrough && <> · {filedThrough}</>}</p>
 										{request.decisionSource ? (
 											<p className="mt-1 text-xs text-[var(--text-muted)]" data-decision-source={request.decisionSource}>
 												{t("requestsPage.card.decisionSource", locale, { source: translated(`requestsPage.decisionSource.${request.decisionSource}`, request.decisionSource) })}

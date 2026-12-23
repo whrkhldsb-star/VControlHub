@@ -9,6 +9,7 @@ import { CommandText } from "@/components/command-text";
 import { Dialog } from "@/components/ui/dialog";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Badge, InlineLoading, Notice } from "@/components/ui-primitives";
+import { commandFiledThrough, sayFiledThrough } from "@/lib/command/filed-through";
 import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { api } from "@/lib/http/api-client";
 import { useVisibilityInterval } from "@/lib/hooks/use-visibility-interval";
@@ -172,6 +173,7 @@ export function CommandDetailDialog({
   const failed = detail?.targets.filter((target) => target.status === "FAILED").length ?? 0;
   const failedTargets = !inFlight && detail && failed < detail.targets.length ? failed : 0;
   const showCancel = Boolean(canCancel && detail && CANCELLABLE_STATUSES.has(detail.status));
+  const filedThrough = detail ? sayFiledThrough(commandFiledThrough(detail, "full"), t) : "";
 
   return (
     <Dialog
@@ -257,7 +259,7 @@ export function CommandDetailDialog({
             {detail.requester ? (
               <p className="text-xs text-[var(--text-muted)]" data-requester>
                 {t("requestsPage.card.requester")}{detail.requester.displayName || detail.requester.username}
-                {detail.apiToken ? <> · {t("requestsPage.card.viaToken", { name: detail.apiToken.name, hint: detail.apiToken.hint })}</> : null}
+                {filedThrough ? <> · {filedThrough}</> : null}
               </p>
             ) : null}
             {detail.haltReason ? (

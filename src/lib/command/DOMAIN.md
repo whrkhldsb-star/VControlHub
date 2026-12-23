@@ -13,6 +13,7 @@ Running shell commands on managed servers under change control. A `CommandReques
 | `request-creation.ts` | Idempotent replay, approval decision, transactional guards, review digest verification and endpoint receipts |
 | `request-approval.ts`, `request-cancellation.ts` | Individual and batch review checks, locked approval, rejection, withdrawal and cancellation |
 | `request-view.ts`, `request-config-review.ts` | Request DTOs, approval reasons, title redaction and masked config previews |
+| `filed-through.ts` | What filed a request for its requester (its origin and the API token of its submission), said after the requester's name by every list of commands, and the origin filter the approval centre and the task centre share |
 | `service-execution.ts` | Enqueue, rollout reservation, per-target dispatch, request heartbeat, settlement, audit |
 | `service-recovery.ts`, `staged-recovery.ts` | Recovery of stale `RUNNING` requests (archive, conservative fail, or epoch-fenced reconciliation); re-queues stuck `APPROVED` ones |
 | `reviewed-content.ts` | Canonical `execute_command` digest and verification against locked request, targets and timeout |
