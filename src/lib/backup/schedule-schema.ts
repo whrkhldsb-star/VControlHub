@@ -15,7 +15,7 @@ export const backupTypeSchema = z.enum(["DATABASE", "FILES", "FULL"]);
 
 export const createBackupScheduleSchema = z.object({
   name: z.string().trim().min(1, "Schedule name is required").max(100, "Schedule name is too long"),
-  cronExpression: z.string().trim().min(1, "Cron expression is required"),
+  cronExpression: z.string().trim().min(1, "Cron expression is required").max(100),
   backupType: backupTypeSchema,
   note: z.string().trim().max(500, "Note is too long").optional(),
   retentionDays: z.number().int().min(1).max(3650, "Retention days must be between 1 and 3650").nullable().optional(),

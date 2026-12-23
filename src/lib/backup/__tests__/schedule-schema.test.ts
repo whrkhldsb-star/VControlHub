@@ -58,7 +58,8 @@ describe("createBackupScheduleSchema", () => {
 		expect(createBackupScheduleSchema.safeParse({ ...valid, retentionDays: 3650 }).success).toBe(true);
 	});
 
-	it("enforces the name and note length caps", () => {
+	it("enforces the name, cron and note length caps", () => {
+		expect(createBackupScheduleSchema.safeParse({ ...valid, cronExpression: `${"*,".repeat(50)}* * * * *` }).success).toBe(false);
 		expect(createBackupScheduleSchema.safeParse({ ...valid, name: "x".repeat(101) }).success).toBe(false);
 		expect(createBackupScheduleSchema.safeParse({ ...valid, note: "n".repeat(501) }).success).toBe(false);
 	});
