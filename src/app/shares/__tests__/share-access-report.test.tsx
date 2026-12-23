@@ -22,4 +22,14 @@ describe("ShareAccessReport", () => {
     await waitFor(() => expect(getMock).toHaveBeenLastCalledWith(expect.stringContaining("days=7"), { signal: expect.any(AbortSignal) }));
     expect(screen.getByRole("link", { name: "sharesPage.report.export" })).toHaveAttribute("href", expect.stringContaining("format=csv"));
   });
+
+  it("names the client of a visit, with what it sent in full on hover", async () => {
+    const visit = (id: string, userAgent: string | null) => ({ id, action: "view", ip: "203.0.113.20", userAgent, accessedAt: "2026-12-23T01:00:00.000Z", share: { name: "Report", path: "docs/report.pdf" } });
+    const chrome = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36";
+    getMock.mockResolvedValue({ report: { ...report, logs: [visit("v1", chrome), visit("v2", "curl/8.5.0 (x86_64)"), visit("v3", null)] } });
+    render(<ShareAccessReport />);
+    expect(await screen.findByTitle(chrome)).toHaveTextContent("accountSecurity.devices.name");
+    expect(screen.getByTitle("curl/8.5.0 (x86_64)")).toHaveTextContent(/^curl\/8\.5\.0$/);
+    expect(screen.getByText("-")).toBeInTheDocument();
+  });
 });

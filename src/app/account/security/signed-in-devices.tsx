@@ -15,6 +15,7 @@ import { api } from "@/lib/http/api-client";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { formatNotificationTimeAgo } from "@/lib/notification/time-ago";
+import { useDeviceName } from "@/lib/ui/use-device-name";
 
 type DeviceList = { devices: SignedInDevice[]; truncated: boolean };
 
@@ -28,6 +29,7 @@ const FIRST_ROWS = 10;
  */
 export function SignedInDevices() {
 	const { t, locale } = useI18n();
+	const name = useDeviceName();
 	const { addToast } = useToast();
 	const [showAll, setShowAll] = useState(false);
 	const [busy, setBusy] = useState<string | null>(null);
@@ -42,10 +44,6 @@ export function SignedInDevices() {
 	const devices = list.data?.devices ?? [];
 	const others = devices.filter((device) => !device.current);
 	const shown = showAll ? devices : devices.slice(0, FIRST_ROWS);
-	const name = (device: SignedInDevice) => t("accountSecurity.devices.name", {
-		browser: t(`accountSecurity.devices.browser.${device.browser ?? "unknown"}`),
-		system: t(`accountSecurity.devices.system.${device.system ?? "unknown"}`),
-	});
 
 	const signOut = async (device: SignedInDevice | null) => {
 		setBusy(device?.id ?? "others");

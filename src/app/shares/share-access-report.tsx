@@ -9,6 +9,7 @@ import { getErrorMessage } from "@/lib/http/error-message";
 import { InlineLoading, Notice } from "@/components/ui-primitives";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
+import { useClientName } from "@/lib/ui/use-device-name";
 
 type Report = {
   range: { days: number; action: string };
@@ -25,6 +26,7 @@ const PLAIN_CELL = "max-sm:!border-0 max-sm:!p-0";
 
 export function ShareAccessReport() {
   const { t, locale } = useI18n();
+  const clientName = useClientName();
   const [days, setDays] = useState("30");
   const [action, setAction] = useState("all");
   // A new range or action supersedes the previous read: its late answer never lands.
@@ -143,7 +145,7 @@ export function ShareAccessReport() {
                       <td className={cn("max-w-80 truncate py-2 pr-3 text-[var(--text-primary)]", PLAIN_CELL)} title={log.share.path}>{log.share.name || log.share.path}</td>
                       <td className={cn("pr-3 max-sm:text-right", PLAIN_CELL)}>{t(`sharesPage.accessLogs.action.${log.action}`)}</td>
                       <td className={cn("pr-3 font-mono text-[var(--text-muted)]", PLAIN_CELL)}>{log.ip || "-"}</td>
-                      <td className="max-w-72 truncate pr-3 text-[var(--text-muted)] max-sm:hidden" title={log.userAgent || ""}>{log.userAgent || "-"}</td>
+                      <td className={cn("max-w-48 truncate pr-3 text-[var(--text-muted)] max-sm:order-last max-sm:col-span-2 max-sm:max-w-none", PLAIN_CELL)} title={log.userAgent || undefined}>{clientName(log.userAgent) ?? "-"}</td>
                       <td className={cn("whitespace-nowrap text-right text-[var(--text-muted)]", PLAIN_CELL)}>{formatDateTime(log.accessedAt, locale)}</td>
                     </tr>
                   ))}

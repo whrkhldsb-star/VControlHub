@@ -7,6 +7,7 @@ import { api } from "@/lib/http/api-client";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { ActionButton } from "@/components/action-button";
 import { InlineLoading } from "@/components/ui-primitives";
+import { useClientName } from "@/lib/ui/use-device-name";
 
 interface AccessLog {
   id: string;
@@ -18,6 +19,7 @@ interface AccessLog {
 
 export function ShareAccessLogsButton({ shareId }: { shareId: string }) {
   const { t, locale } = useI18n();
+  const clientName = useClientName();
   const [open, setOpen] = useState(false);
   const [logs, setLogs] = useState<AccessLog[]>([]);
   const [loading, setLoading] = useState(false);
@@ -66,6 +68,7 @@ export function ShareAccessLogsButton({ shareId }: { shareId: string }) {
                   <tr className="border-b border-[var(--border)] text-left text-[var(--text-muted)]">
                     <th className="pb-1 pr-3 font-medium">{t("sharesPage.accessLogs.action")}</th>
                     <th className="pb-1 pr-3 font-medium">{t("sharesPage.accessLogs.ip")}</th>
+                    <th className="pb-1 pr-3 font-medium max-sm:hidden">{t("sharesPage.report.userAgent")}</th>
                     <th className="pb-1 pr-3 font-medium">{t("sharesPage.accessLogs.time")}</th>
                   </tr>
                 </thead>
@@ -82,6 +85,7 @@ export function ShareAccessLogsButton({ shareId }: { shareId: string }) {
                         </span>
                       </td>
                       <td className="py-1.5 pr-3 text-[var(--text-muted)]">{log.ip || "-"}</td>
+                      <td className="py-1.5 pr-3 text-[var(--text-muted)] max-sm:hidden" title={log.userAgent || undefined}>{clientName(log.userAgent) ?? "-"}</td>
                       <td className="py-1.5 pr-3 text-[var(--text-muted)]">{formatDateTime(log.accessedAt, locale)}</td>
                     </tr>
                   ))}
