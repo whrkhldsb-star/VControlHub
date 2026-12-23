@@ -9,10 +9,10 @@ npm run ship -- --here   # only what is checked here
 ```
 
 `scripts/ship.mjs` checks types, lint, the static rules and the tests beside what changed on this
-machine, pushes the commit to `gate/<commit>`, follows its CI run, prints why a job failed as
-soon as that job ends, and moves `main` to that very commit once all are green. A commit that
-fails leaves `main` as it was. The run the move starts finds the commit checked and ends after
-a few seconds.
+machine for at most a minute and a half, pushes the commit to `gate/<commit>`, follows its CI run,
+prints why a job failed as soon as that job ends, and moves `main` to that very commit once all
+are green. A commit that fails leaves `main` as it was. The run the move starts finds the commit
+checked and ends after a few seconds.
 
 `scripts/ci-scope.mjs` decides from what changed what a run checks:
 

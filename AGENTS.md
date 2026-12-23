@@ -125,7 +125,7 @@ An improvement also fails `arch:check` until it is recorded. Run `npm run arch:c
 
 ## CI & Local Verification (Mandatory for All Agents)
 
-- **`main` takes only commits that have passed, from everybody.** Commit, then `npm run ship`: it checks types, lint, the static rules and the tests beside what changed on this machine, pushes the commit to `gate/<commit>`, waits for CI on it (about ten minutes, four for documents) and moves `main` to exactly that commit. GitHub refuses any other push to `main`. Never work around it, and never push unfinished work to see what CI says: `npm run ship -- --here` tells most of it in a few minutes.
+- **`main` takes only commits that have passed, from everybody.** Commit, then `npm run ship`: it checks types, lint, the static rules and the tests beside what changed on this machine, pushes the commit to `gate/<commit>`, waits for CI on it (about ten minutes, five for documents) and moves `main` to exactly that commit. GitHub refuses any other push to `main`. Never work around it, and never push unfinished work to see what CI says: `npm run ship -- --here` tells most of it in a few minutes.
 - **What CI checks depends on what changed** (`scripts/ci-scope.mjs`). Firefox, WebKit and Windows run every night and for a version that is not released yet; coverage, every page in every size and theme, and the search for known vulnerabilities run every night at 02:23 UTC.
 - **A test must not depend on luck.** Wait for a condition, never for a fixed time; give no wait a shorter limit than the default; write below `os.tmpdir()`; expect nothing from the order of files. Each PostgreSQL test file has a database of its own. A test that `ship` lists as passed only on the second try is a race to find, not noise.
 - **By hand:**

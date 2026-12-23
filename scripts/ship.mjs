@@ -6,12 +6,14 @@
  * and moves main to exactly that commit once everything is green. A commit that fails never reaches main, and main is
  * not checked a second time. What failed is printed with the reason as soon as its job ends.
  *
- *   npm run ship              check here, then on GitHub, then main
- *   npm run ship -- --here    only what is checked here
+ *   npm run ship              check here for at most a minute and a half, then on GitHub, then main
+ *   npm run ship -- --here    only what is checked here, to its end
  */
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { dirname } from "node:path/posix";
 import { setTimeout as delay } from "node:timers/promises";
+import { DOCUMENT } from "./ci-scope.mjs";
 
 const hereOnly = process.argv.includes("--here");
 process.env.CI_SKIP = "1"; // .githooks/pre-push would check everything once more
@@ -31,36 +33,54 @@ async function gh(...args) {
 }
 const ask = async (path) => JSON.parse(await gh("api", path));
 
-/** Runs a command, says how it ended, and shows what it printed when it failed. */
-function here(title, command) {
+/** What this machine has not finished by then is left to GitHub, which checks everything anyway. */
+const PATIENCE_MS = 100_000;
+
+/** Ends a shell command with everything it started. */
+function stop(child) {
+	if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
+	else process.kill(-child.pid, "SIGTERM");
+}
+
+/**
+ * Runs a command and resolves to whether it passed; shows what it printed when it did not. `blameless` tells from the
+ * output that the machine failed, not the change.
+ */
+function here(title, command, blameless = () => false) {
 	const from = Date.now();
 	return new Promise((resolve) => {
-		const child = spawn(command, { shell: true });
-		let output = "";
+		const child = spawn(command, { shell: true, detached: process.platform !== "win32" });
+		let output = "", left = false;
+		const patience = hereOnly ? undefined : setTimeout(() => { left = true; stop(child); }, PATIENCE_MS);
 		for (const stream of [child.stdout, child.stderr]) stream.on("data", (chunk) => { output += chunk; });
 		child.on("close", (code) => {
-			console.log(`  ${code === 0 ? "ok    " : "FAILED"} ${title} (${Math.round((Date.now() - from) / 1000)} s)`);
-			if (code !== 0) console.log(output.trim().split(/\r?\n/).slice(-60).join("\n"));
-			resolve({ passed: code === 0, output });
+			clearTimeout(patience);
+			left ||= code !== 0 && !hereOnly && blameless(output);
+			const passed = left || code === 0;
+			console.log(`  ${left ? "left  " : passed ? "ok    " : "FAILED"} ${title} (${Math.round((Date.now() - from) / 1000)} s${left ? ", GitHub checks it" : ""})`);
+			if (!passed) console.log(output.trim().split(/\r?\n/).slice(-60).join("\n"));
+			resolve(passed);
 		});
 	});
 }
+
+/** Vitest gives a worker one minute to start, and no setting changes that. */
+const workerNeverStarted = (output) => /Timeout (waiting for worker|starting)/.test(output) && !/\bFAIL\b/.test(output);
 
 /**
  * The tests that were changed and those that stand beside a changed file. All tests run on GitHub in four minutes; these
  * find most mistakes in one. (Vitest's own `--changed` reads every module first, which alone takes longer.)
  */
-async function nearbyTests() {
-	const changed = git("diff", "--name-only", "--diff-filter=d", "origin/main...HEAD").split("\n").filter(Boolean);
+async function nearbyTests(changed) {
 	const folders = new Set(changed.map((file) => dirname(file)));
 	const files = git("ls-files", "*.test.ts", "*.test.tsx").split("\n")
-		.filter((file) => changed.includes(file) || folders.has(dirname(file).replace(/\/__tests__$/, "")));
+		.filter((file) => existsSync(file) && (changed.includes(file) || folders.has(dirname(file).replace(/\/__tests__$/, ""))));
 	if (files.length === 0) return true;
 	if (files.length > 150) {
 		console.log(`  ${files.length} test files stand beside what changed: they run on GitHub`);
 		return true;
 	}
-	return (await here(`${files.length} test files beside what changed`, `npx vitest run ${files.map((file) => `"${file}"`).join(" ")} --maxWorkers=75%`)).passed;
+	return here(`${files.length} test files beside what changed`, `npx vitest run ${files.map((file) => `"${file}"`).join(" ")} --maxWorkers=75%`, workerNeverStarted);
 }
 
 /** The lines of a job's log that say why it failed. */
@@ -111,14 +131,17 @@ const commit = git("rev-parse", "HEAD"), base = git("rev-parse", "origin/main");
 if (commit === base) fail("main is at this commit already.");
 if (git("merge-base", "HEAD", "origin/main") !== base) fail("main has moved on: rebase onto origin/main first.");
 
+const changed = git("diff", "--name-only", "--no-renames", "origin/main...HEAD").split("\n").filter(Boolean);
 console.log("ship: on this machine");
 const results = await Promise.all([
-	here("types", "npm run -s typecheck -- --incremental --tsBuildInfoFile .cache/ship.tsbuildinfo"),
-	here("lint", "npx eslint --max-warnings=0 --cache --cache-strategy content --cache-location .cache/eslint/"),
 	here("rules and generated files", "npm run -s check:static"),
-	nearbyTests().then((passed) => ({ passed })),
+	...(changed.every((file) => DOCUMENT.test(file)) ? [] : [
+		here("types", "npm run -s typecheck -- --incremental --tsBuildInfoFile .cache/ship.tsbuildinfo"),
+		here("lint", "npx eslint --max-warnings=0 --cache --cache-strategy content --cache-location .cache/eslint/"),
+		nearbyTests(changed),
+	]),
 ]);
-if (!results.every(({ passed }) => passed)) fail("nothing was pushed.");
+if (!results.every(Boolean)) fail("nothing was pushed.");
 if (hereOnly) process.exit(0);
 
 const repository = JSON.parse(await gh("repo", "view", "--json", "nameWithOwner")).nameWithOwner;
