@@ -68,7 +68,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("the backup 
   });
 
   it("says nothing succeeded yet, and what failed", async () => {
-    expect(await getBackupHeadline(session("none"), false, now)).toEqual({ latest: null, failedSince: null, late: null, drill: null });
+    expect(await getBackupHeadline(session("none"), false, now)).toEqual({ latest: null, failedSince: null, late: null, hostOverdue: null, drill: null });
     const failedOnly = await getBackupHeadline(session("failed-only"), false, now);
     expect(failedOnly.latest).toBeNull();
     expect(failedOnly.failedSince?.at).toEqual(ago(30));
@@ -79,6 +79,15 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("the backup 
     expect(headline.latest).toMatchObject({ type: "FULL", completedAt: ago(60), fileSize: "48234567", offsite: "uploaded" });
     expect(headline).toMatchObject({ failedSince: null, late: null });
     expect(headline.drill).toMatchObject({ id: `${prefix}-drill-40`, status: "COMPLETED", backupId: headline.latest!.id });
+  });
+
+  it("tells a platform administrator of the host's own backup when it is the newer one, and nobody else", async () => {
+    const host = async () => ({ completedAt: ago(10), fileSize: "3757259491", uploaded: false, overdue: false });
+    const admin = { ...session("fresh"), roles: ["admin" as const] as never[] };
+    expect((await getBackupHeadline(admin, true, now, host)).latest).toEqual({ id: null, type: "FULL", completedAt: ago(10), fileSize: "3757259491", offsite: null });
+    expect((await getBackupHeadline(session("fresh"), true, now, host)).latest?.completedAt).toEqual(ago(60));
+    const older = async () => ({ completedAt: ago(3 * 24 * 60), fileSize: "1", uploaded: true, overdue: true });
+    expect(await getBackupHeadline(admin, true, now, older)).toMatchObject({ latest: { completedAt: ago(60) }, hostOverdue: ago(3 * 24 * 60) });
   });
 
   it("says a backup that failed after the newest success, not one before it", async () => {

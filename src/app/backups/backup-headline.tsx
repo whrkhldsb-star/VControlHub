@@ -21,7 +21,7 @@ export function BackupHeadlineNotice({ headline, t, locale, canCreate, canRestor
   canCreate: boolean;
   canRestore: boolean;
 }) {
-  const { latest, failedSince, late, drill } = headline;
+  const { latest, failedSince, late, hostOverdue, drill } = headline;
   const time = (value: Date) => formatDateTime(value, locale);
   const drilling = drill ? isActiveBackupStatus(drill.status) : false;
   const drillOutcome = !drill ? null : drilling ? "running" : drillPassed(drill) ? "passed" : "failed";
@@ -30,12 +30,14 @@ export function BackupHeadlineNotice({ headline, t, locale, canCreate, canRestor
   const warnings = [
     failedSince ? <>{t("backupsPage.headline.failedSince", { time: time(failedSince.at) })} <a href={`#backup-${failedSince.id}`} className="underline">{t("backupsPage.headline.seeRecord")}</a></> : null,
     lateShown ? t("backupsPage.headline.late", { name: lateShown.schedule, time: time(lateShown.dueAt) }) : null,
+    hostOverdue ? t("backupsPage.headline.hostOverdue", { time: time(hostOverdue) }) : null,
     latest?.offsite === "failed" ? t("backupsPage.headline.offsite.failed") : null,
   ].filter(Boolean);
   const tone = !latest || warnings.length || drillOutcome === "failed" ? "warning" : drillOutcome === "passed" && latest.offsite !== "pending" ? "success" : "info";
   const title = latest
     ? [
       t("backupsPage.headline.latest", { type: getBackupTypeLabel(t, latest.type), time: time(latest.completedAt), size: formatBackupSize(latest.fileSize) }),
+      latest.id === null ? t("backupsPage.headline.byHost") : null,
       latest.offsite === "uploaded" ? t("backupsPage.headline.offsite.uploaded") : latest.offsite === "pending" ? t("backupsPage.headline.offsite.pending") : null,
     ].filter(Boolean).join(" · ")
     : t("backupsPage.headline.none");
@@ -48,10 +50,11 @@ export function BackupHeadlineNotice({ headline, t, locale, canCreate, canRestor
           {drill ? t(`backupsPage.headline.drill.${drillOutcome}`, { time: time(drill.time) }) : t("backupsPage.headline.drill.never")}
           {drill ? <> <Link href={operationTaskHref(`job:${drill.id}`)} className="underline">{t("backupsPage.drill.openTasks")}</Link></> : null}
         </span>
-        {canRestore && latest && !drilling ? (
+        {canRestore && latest?.id && !drilling ? (
           <BackupDrillButton backupId={latest.id} disabled={false} label={t(drill ? "backupsPage.headline.drill.again" : "backupsPage.headline.drill.first")} />
         ) : null}
       </div>
+      {canCreate && latest?.id === null ? <p className="mt-1">{t("backupsPage.headline.hostDrillHint", { create: t("backupsPage.create.title") })}</p> : null}
     </Notice>
   );
 }

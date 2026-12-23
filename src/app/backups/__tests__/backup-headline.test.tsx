@@ -12,7 +12,7 @@ const t = (key: string, vars?: Record<string, string | number>) => translate(key
 const at = new Date("2026-12-22T21:27:00Z");
 const latest = { id: "b1", type: "FULL", completedAt: at, fileSize: "48234567", offsite: "uploaded" as const };
 const passedDrill = { id: "j1", backupId: "b1", status: "COMPLETED", time: new Date("2026-12-22T22:00:00Z"), errorMessage: null, result: { drillReport: { checks: [{ name: "sha256", status: "passed" }, { name: "archive-index", status: "passed" }] } } };
-const fine: BackupHeadline = { latest, failedSince: null, late: null, drill: passedDrill };
+const fine: BackupHeadline = { latest, failedSince: null, late: null, hostOverdue: null, drill: passedDrill };
 
 function show(headline: Partial<BackupHeadline>, { canCreate = true, canRestore = true } = {}) {
   renderWithI18n(<BackupHeadlineNotice headline={{ ...fine, ...headline }} t={t} locale="zh" canCreate={canCreate} canRestore={canRestore} />);
@@ -41,6 +41,20 @@ describe("the line at the top of the backups page", () => {
     expect(screen.getByRole("link", { name: "查看记录" })).toHaveAttribute("href", "#backup-b2");
     // The failure is why the schedule's backup is missing: said once.
     expect(line).not.toHaveTextContent("该有的备份还没有成功");
+  });
+
+  it("names the host's own backup, which cannot be rehearsed here, and says when it stopped coming", () => {
+    const line = show({ latest: { ...latest, id: null, offsite: null }, drill: null });
+    expect(line).toHaveTextContent("最近一次成功的备份：完整备份 · 2026/12/23 05:27:00 · 46.0 MB · 由主机的定时任务完成");
+    expect(line).toHaveTextContent("要在这里演练恢复，请先用“创建并执行备份”做一份。");
+    expect(line).toHaveAttribute("data-backup-headline", "info");
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("warns when the host's own backup stopped coming", () => {
+    const line = show({ latest: { ...latest, id: null, offsite: null }, hostOverdue: at });
+    expect(line).toHaveAttribute("data-backup-headline", "warning");
+    expect(line).toHaveTextContent("自 2026/12/23 05:27:00 之后没有再出现");
   });
 
   it("says in words that there is none yet, and what to do", () => {

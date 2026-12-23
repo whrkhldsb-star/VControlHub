@@ -18,6 +18,7 @@ Platform database, files and full backups (`BackupRecord`), per-server archives 
 | `vps-backup-service.ts`, `vps-backup-job-worker.ts`, `vps-backup-schedule-*.ts`, `vps-backup-retention.ts` | Server-scoped archives, their queue, schedules, offsite retry and resumable local removal |
 | `stale-records.ts` | Set-based recovery of orphaned running records and pending VPS records |
 | `headline.ts` | The page's one line: newest successful backup and its offsite copy, a failure since, a schedule whose occurrence passed without a success of its type (due time read from the schedule, one scheduler tick of slack), and the newest drill |
+| `host-archives.ts` | The full archives the host's own timer leaves in the backup directory, which have no record: the newest one for the headline of a platform administrator, and whether it is overdue by its own rhythm |
 
 ## Lifecycle
 
