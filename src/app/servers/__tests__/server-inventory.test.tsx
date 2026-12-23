@@ -7,7 +7,7 @@ import type { ServerInventoryData } from "@/lib/server/inventory";
 const push = vi.hoisted(() => vi.fn());
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
 vi.mock("../server-overview-card", () => ({ ServerOverviewCard: ({ server }: { server: { name: string } }) => <article>{server.name}</article> }));
-const inventory = { servers: [{ id: "node-512", name: "Node beyond old limit" }], stats: { total: 600, matching: 600, enabled: 300, storage: 0 }, query: { operatingSystem: "all", query: "", status: "all", mode: "all", page: 2 }, pageSize: 12 } as ServerInventoryData;
+const inventory = { servers: [{ id: "node-512", name: "Node beyond old limit" }], stats: { total: 600, matching: 600, online: 300, offline: 0, unmanageable: 0, unchecked: 0 }, query: { operatingSystem: "all", query: "", status: "all", mode: "all", page: 2 }, pageSize: 12 } as ServerInventoryData;
 beforeEach(() => { push.mockReset(); window.history.replaceState({}, "", "/servers?page=2#servers-nodes"); });
 describe("server inventory navigation", () => {
   it("uses server counts and preserves panel location while paging", () => {

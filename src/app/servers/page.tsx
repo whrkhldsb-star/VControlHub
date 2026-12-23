@@ -5,7 +5,8 @@ import { currentCustomerLabel } from "@/lib/team/service";
 import { listLiveCustomerOptions } from "@/lib/user";
 import { seesAllCustomers } from "@/lib/auth/team-scope";
 import { PageGuide } from "@/components/page-guide";
-import { PageShell, PageHeader, StatCard, StatGrid } from "@/components/page-shell";
+import { PageShell, PageHeader } from "@/components/page-shell";
+import { downWatchedServicesOf } from "@/lib/server-services";
 import { logError } from "@/lib/logging";
 import { getServerLocale, t as translate, type TFn } from "@/lib/i18n/translations";
 
@@ -16,6 +17,7 @@ import { SshKeyCreateForm } from "./ssh-key-create-form";
 import { ServerTabLayout } from "./server-tab-layout";
 import { SshKeyOptionsProvider } from "./ssh-key-options";
 import { ServerInventory } from "./server-inventory";
+import { ServerFleetCounts } from "./server-fleet-counts";
 import { AutoProbeProvider } from "./auto-probe-context";
 import { ButtonLink } from "@/components/action-button";
 import { Plus } from "@/components/icons";
@@ -50,6 +52,8 @@ export default async function ServersPage({ searchParams }: { searchParams?: Pro
 	}
 
 	const { stats } = inventory;
+	// What is wrong on each card beside its live probe: the watched services that are down, read once for the page.
+	const downServices = Object.fromEntries(await downWatchedServicesOf(inventory.servers.map((server) => server.id)));
 	const createTarget = targetCustomer && customerOptions ? { ...targetCustomer, options: customerOptions } : targetCustomer;
 
 	return (
@@ -75,11 +79,7 @@ export default async function ServersPage({ searchParams }: { searchParams?: Pro
 			</PageHeader>
 			<PageGuide className="mb-5" title={t("serversPage.connectionGuide")} steps={[t("serversPage.terminalModes"), t("serversPage.desktopModes")]} />
 
-			{stats.total > 0 ? <StatGrid cols={3} className="mb-5">
-				<StatCard label={t("serversPage.stat.total")} value={String(stats.total)} />
-				<StatCard label={t("serversPage.stat.enabled")} value={String(stats.enabled)} accent={stats.enabled > 0} accentColor="emerald" />
-				<StatCard label={t("serversPage.stat.storage")} value={String(stats.storage)} accent={stats.storage > 0} accentColor="cyan" />
-			</StatGrid> : null}
+			{stats.total > 0 ? <ServerFleetCounts counts={stats} active={inventory.query.status} t={t} /> : null}
 
 			<AutoProbeProvider>
 			<ServerTabLayout
@@ -87,7 +87,7 @@ export default async function ServersPage({ searchParams }: { searchParams?: Pro
 				initialPanel={stats.total === 0 && canManageServers ? "create" : "nodes"}
 				nodesPanel={
 					<SshKeyOptionsProvider sshKeys={formOptions.sshKeys}>
-						<ServerInventory inventory={inventory} canManageServers={canManageServers} canUseSshTerminal={canUseSshTerminal} canLaunchCommands={canLaunchCommands} />
+						<ServerInventory inventory={inventory} downServices={downServices} canManageServers={canManageServers} canUseSshTerminal={canUseSshTerminal} canLaunchCommands={canLaunchCommands} />
 					</SshKeyOptionsProvider>
 				}
 				commandPanel={canLaunchCommands ? <ServerOperationPanel key={inventory.loadedAt} kind="command" allowDirectExecution={canExecuteCommands} /> : undefined}

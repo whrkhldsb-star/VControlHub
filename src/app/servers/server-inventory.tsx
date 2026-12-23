@@ -11,9 +11,13 @@ import { UI_INPUT } from "@/lib/ui/classes";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { ServerOverviewCard } from "./server-overview-card";
 import type { InventoryQuery, ServerInventoryData } from "@/lib/server/inventory";
+import { FLEET_STATES } from "@/lib/server/fleet-state-types";
 
-export function ServerInventory({ inventory, canManageServers, canUseSshTerminal, canLaunchCommands = false }: {
-  inventory: ServerInventoryData; canManageServers: boolean; canUseSshTerminal: boolean; canLaunchCommands?: boolean;
+export function ServerInventory({ inventory, downServices = {}, canManageServers, canUseSshTerminal, canLaunchCommands = false }: {
+  inventory: ServerInventoryData;
+  /** The watched services that are down, by server id (only servers with one). */
+  downServices?: Record<string, string[]>;
+  canManageServers: boolean; canUseSshTerminal: boolean; canLaunchCommands?: boolean;
 }) {
   const { t } = useI18n();
   const router = useRouter();
@@ -53,18 +57,25 @@ export function ServerInventory({ inventory, canManageServers, canUseSshTerminal
           placeholder={t("serversPage.inventory.search")} className={UI_INPUT} onChange={event => { if (!event.target.value && query.query) navigate({ query: "", page: 1 }); }} defaultValue={query.query} />
         <IconButton type="submit" className="!h-auto w-10 self-stretch shrink-0" disabled={pending} label={t("serversPage.inventory.search")}><Search size={18} aria-hidden /></IconButton>
       </form>
+      {/* Side by side on a phone: one row each pushed the first card below the first screen. */}
+      <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto">
       <select disabled={pending} aria-label={t("serversPage.inventory.status")} className={`${UI_INPUT} sm:!w-auto`} value={query.status}
         onChange={(event) => navigate({ status: event.target.value as InventoryQuery["status"], page: 1 })}>
-        <option value="all">{t("serversPage.inventory.allStatuses")}</option><option value="enabled">{t("serversPage.inventory.enabled")}</option><option value="disabled">{t("serverOverviewCard.disabled")}</option>
+        <option value="all">{t("serversPage.inventory.allStatuses")}</option>
+        {FLEET_STATES.map((state) => <option key={state} value={state}>{t(`serversPage.fleet.${state}`)}</option>)}
+        <option value="disabled">{t("serverOverviewCard.disabled")}</option>
+        {/* compat(remove by 2027-06-30): an old address may still say status=enabled. */}
+        {query.status === "enabled" ? <option value="enabled">{t("serversPage.inventory.enabled")}</option> : null}
       </select>
       <select disabled={pending} aria-label={t("serversPage.management.title")} className={`${UI_INPUT} sm:!w-auto`} value={query.mode}
         onChange={(event) => navigate({ mode: event.target.value as InventoryQuery["mode"], page: 1 })}>
         <option value="all">{t("serversPage.inventory.allModes")}</option><option value="DIRECT">{t("serversPage.management.directAny")}</option><option value="AGENT">{t("serversPage.management.agent")}</option>
       </select>
+      </div>
       {filtered && servers.length > 0 && <IconButton disabled={pending} label={t("serversPage.inventory.clear")} onClick={clear}><X size={18} aria-hidden /></IconButton>}
     </Toolbar>}
     <section aria-label={t("serversPage.overview.aria")} className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-      {servers.map((server) => <ServerOverviewCard key={inventory.serverId === server.id ? `details-${server.id}` : server.id} server={server} openDetails={inventory.serverId === server.id}
+      {servers.map((server) => <ServerOverviewCard key={inventory.serverId === server.id ? `details-${server.id}` : server.id} server={server} downServices={downServices[server.id]} openDetails={inventory.serverId === server.id}
         canManageServers={canManageServers} canUseSshTerminal={canUseSshTerminal} canLaunchCommands={canLaunchCommands} />)}
       {servers.length === 0 && <div className="col-span-full"><EmptyState title={filtered ? t("serversPage.inventory.noResults") : undefined} action={filtered && <ActionButton variant="secondary" onClick={clear}>{t("serversPage.inventory.clear")}</ActionButton>} text={filtered ? undefined : t(stats.total ? "serversPage.inventory.noResults" : canManageServers ? "serversPage.overview.empty" : "serversPage.readEmpty")} /></div>}
     </section>

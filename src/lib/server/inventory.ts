@@ -7,20 +7,33 @@ import { config } from "@/lib/config/env";
 import { isGlobalTeamManager, rawServerProfileScope, rawServerScope, serverProfileTeamWhere, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { serverCommandCounts } from "./service-profile-includes";
 import { inventoryRows } from "./inventory-projection";
+import { countFleetStates, FLEET_VERDICT_COLUMNS, fleetStateOf, type FleetVerdictRow } from "./fleet-state";
+import { FLEET_STATES, type FleetState } from "./fleet-state-types";
 import { enrichServer, isLocalHostLiteral } from "./service-internals";
 import { OPERATION_TARGET_SELECT, operationTargetAvailability } from "@/lib/command/target-availability";
 
 export const SERVER_PAGE_SIZE = 12;
-export type InventoryQuery = { query: string; operatingSystem: "all" | "LINUX" | "WINDOWS"; status: "all" | "enabled" | "disabled"; mode: "all" | "DIRECT" | "AGENT"; page: number };
+/** `disabled` and `enabled` filter by the switch; the others by what an enabled server is now (`fleetStateOf`). */
+export type InventoryStatus = "all" | FleetState | "disabled" | "enabled";
+export type InventoryQuery = { query: string; operatingSystem: "all" | "LINUX" | "WINDOWS"; status: InventoryStatus; mode: "all" | "DIRECT" | "AGENT"; page: number };
+// compat(remove by 2027-06-30): "enabled" is what the status filter offered before it named states; bookmarks from then still carry it.
+const STATUS_FILTERS: ReadonlySet<unknown> = new Set<InventoryStatus>([...FLEET_STATES, "disabled", "enabled"]);
 export function normalizeInventoryQuery(input: Record<string, unknown> = {}): InventoryQuery {
   const page = Number(input.page);
   return {
     operatingSystem: input.operatingSystem === "LINUX" || input.operatingSystem === "WINDOWS" ? input.operatingSystem : "all",
     query: typeof input.query === "string" ? input.query.trim().slice(0, 200) : "",
-    status: input.status === "enabled" || input.status === "disabled" ? input.status : "all",
+    status: STATUS_FILTERS.has(input.status) ? input.status as InventoryStatus : "all",
     mode: input.mode === "DIRECT" || input.mode === "AGENT" ? input.mode : "all",
     page: Number.isSafeInteger(page) && page > 0 ? Math.min(page, 1_000_000) : 1,
   };
+}
+
+function statusMatches(status: InventoryStatus, row: { enabled: boolean; state: FleetState | null }) {
+  if (status === "all") return true;
+  if (status === "disabled") return !row.enabled;
+  if (status === "enabled") return row.enabled;
+  return row.state === status;
 }
 
 /** A bound drive is visible under the same node and path grants as file listings. */
@@ -37,40 +50,36 @@ export function windowsAgentHub(address: string | undefined) {
   return { origin: url.origin, local: isLocalHostLiteral(url.hostname) };
 }
 
-/** Count and select from one snapshot; hydrate relations only for the visible page. */
+/**
+ * Count and select from one snapshot: one statement reads every server in the reader's scope with its stored verdict,
+ * so the counts, the filter by state and the page agree. Relations are hydrated only for the visible page.
+ */
 export async function getServerInventory(session: TeamSession, input: Record<string, unknown> = {}) {
   const query = normalizeInventoryQuery(input);
   const serverId = typeof input.serverId === "string" ? input.serverId.trim().slice(0, 128) : "";
   const scope = rawServerScope(session, "canRead");
   const readable = await readableBoundDriveIds(session);
   const manageStorage = sessionHasPermission(session, "storage:manage-node");
-  const visibleNode = readable === null ? Prisma.sql`TRUE` : readable.size ? Prisma.sql`n.id IN (${Prisma.join([...readable])})` : Prisma.sql`FALSE`;
   const pattern = `%${query.query.replace(/[\\%_]/g, "\\$&")}%`;
   const search = serverId ? Prisma.sql`s.id = ${serverId}` : query.query ? Prisma.sql`(s.name ILIKE ${pattern} OR s.host ILIKE ${pattern}
     OR EXISTS (SELECT 1 FROM unnest(s.tags) AS tag WHERE tag ILIKE ${pattern}))` : Prisma.sql`TRUE`;
-  const status = query.status === "all" ? Prisma.sql`TRUE` : Prisma.sql`s.enabled = ${query.status === "enabled"}`;
   const mode = query.mode === "all" ? Prisma.sql`TRUE` : Prisma.sql`s."managementMode"::text = ${query.mode}`;
   const os = query.operatingSystem === "all" ? Prisma.sql`TRUE` : Prisma.sql`s."operatingSystem"::text = ${query.operatingSystem}`;
-  // The snapshot covers what must agree: the counts and the page of ids.
-  const { stats, page, ids } = await prisma.$transaction(async (tx) => {
-    const [counts] = await tx.$queryRaw<{ total: number; enabled: number; storage: number; matching: number }[]>(Prisma.sql`
-      SELECT count(*)::int AS total, count(*) FILTER (WHERE s.enabled)::int AS enabled,
-        count(*) FILTER (WHERE EXISTS (SELECT 1 FROM "StorageNode" n WHERE n."serverId" = s.id AND n."teamId" IS NOT DISTINCT FROM s."teamId" AND ${visibleNode})
-          OR EXISTS (SELECT 1 FROM agent_file_shares sh JOIN "StorageNode" n ON n.id = sh."storageNodeId" WHERE ${visibleNode} AND n."teamId" IS NOT DISTINCT FROM s."teamId" AND sh."serverId" = s.id AND sh."teamId" IS NOT DISTINCT FROM s."teamId"))::int AS storage,
-        count(*) FILTER (WHERE ${search} AND ${status} AND ${mode} AND ${os})::int AS matching
-      FROM servers s WHERE ${scope}`);
-    const stats = counts!;
-    const page = Math.min(query.page, Math.max(1, Math.ceil(stats.matching / SERVER_PAGE_SIZE)));
-    const ids = await tx.$queryRaw<{ id: string }[]>(Prisma.sql`SELECT s.id FROM servers s
-      WHERE ${scope} AND ${search} AND ${status} AND ${mode} AND ${os}
-      ORDER BY s."createdAt" DESC, s.id DESC LIMIT ${SERVER_PAGE_SIZE} OFFSET ${(page - 1) * SERVER_PAGE_SIZE}`);
-    return { stats, page, ids };
-  }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
-  // Hydrated after the snapshot: Prisma loads an include's relations in
-  // parallel, and inside an interactive transaction they all queue on its one
-  // connection — pg warns "Calling client.query() when the client is already
-  // executing a query" (pg 9 will refuse it). A server deleted in between is
-  // simply not shown.
+  const fleet = await prisma.$queryRaw<Array<FleetVerdictRow & { id: string; enabled: boolean; matches: boolean }>>(Prisma.sql`
+    SELECT s.id, s.enabled, ${FLEET_VERDICT_COLUMNS}, (${search} AND ${mode} AND ${os}) AS matches
+    FROM servers s LEFT JOIN server_metric_latest m ON m."serverId" = s.id
+    WHERE ${scope} ORDER BY s."createdAt" DESC, s.id DESC`);
+  const now = new Date();
+  const classified = fleet.map((row) => ({ id: row.id, enabled: row.enabled, matches: row.matches, state: row.enabled ? fleetStateOf(row, now) : null }));
+  const matching = classified.filter((row) => row.matches && statusMatches(query.status, row));
+  const stats = {
+    total: classified.length,
+    matching: matching.length,
+    ...countFleetStates(classified.flatMap((row) => row.state ?? [])),
+  };
+  const page = Math.min(query.page, Math.max(1, Math.ceil(stats.matching / SERVER_PAGE_SIZE)));
+  const ids = matching.slice((page - 1) * SERVER_PAGE_SIZE, page * SERVER_PAGE_SIZE);
+  // Hydrated after the snapshot: a server deleted in between is simply not shown.
   const rows = await inventoryRows(ids.map(({ id }) => id), session);
   // Customer accounts may not edit servers the platform assigned to them.
   const customerAccount = !isGlobalTeamManager(session);

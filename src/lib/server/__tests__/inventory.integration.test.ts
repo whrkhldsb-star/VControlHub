@@ -48,7 +48,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("server inve
     const seen = new Set<string>();
     for (let page = 1; page <= 44; page++) {
       const result = await getServerInventory(session, { page });
-      expect(result.stats).toMatchObject({ total: 525, matching: 525, enabled: 263 });
+      expect(result.stats).toMatchObject({ total: 525, matching: 525, online: 0, offline: 0, unmanageable: 0, unchecked: 263 });
       expect(result.servers.length).toBeLessThanOrEqual(12);
       for (const row of result.servers) { expect(seen.has(row.id)).toBe(false); seen.add(row.id); expect(JSON.stringify(row)).not.toContain("fixture-secret"); }
     }

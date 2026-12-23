@@ -185,3 +185,14 @@ export async function watchedServicesOf(serverId: string): Promise<Array<{ name:
 		name: row.name, state: row.state as WatchedState | null, since: row.downSince?.toISOString() ?? null, down: isDown(row), resting: row.resting,
 	}));
 }
+
+/** The marked services that are down, by name, for each of the given servers (the cards of the servers page); the caller scopes the ids. */
+export async function downWatchedServicesOf(serverIds: readonly string[]): Promise<Map<string, string[]>> {
+	if (!serverIds.length) return new Map();
+	const rows = await prisma.serverServiceWatch.findMany({
+		where: { serverId: { in: [...serverIds] } }, select: { serverId: true, name: true, state: true, downCount: true, resting: true },
+	});
+	const down = new Map<string, string[]>();
+	for (const row of rows.filter(isDown).sort(byName)) down.set(row.serverId, [...(down.get(row.serverId) ?? []), row.name]);
+	return down;
+}

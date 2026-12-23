@@ -6,6 +6,7 @@ import { ToastProvider } from "@/components/toast-provider";
 
 const serviceMocks = vi.hoisted(() => ({
   listServerProfilesMock: vi.fn(),
+  downWatchedServicesOf: vi.fn(async (_ids: string[]) => new Map<string, string[]>()),
 }));
 
 const defaultServer = {
@@ -114,9 +115,10 @@ vi.mock("@/lib/user", () => ({ listLiveCustomerOptions: async () => [{ id: "team
 vi.mock("@/lib/server/inventory", () => ({
   getServerInventory: async () => {
     const servers = await serviceMocks.listServerProfilesMock();
-    return { servers, stats: { total: servers.length, matching: servers.length, enabled: servers.filter((s: { enabled: boolean }) => s.enabled).length, storage: servers.filter((s: { storageNode?: unknown }) => s.storageNode).length }, query: { query: "", status: "all", mode: "all", page: 1 }, pageSize: 12 };
+    return { servers, stats: { total: servers.length, matching: servers.length, online: 1, offline: 2, unmanageable: 0, unchecked: 0 }, query: { query: "", status: "all", mode: "all", page: 1 }, pageSize: 12 };
   },
 }));
+vi.mock("@/lib/server-services", () => ({ downWatchedServicesOf: serviceMocks.downWatchedServicesOf }));
 
 import { api, apiRequest } from "@/lib/http/api-client";
 
@@ -189,6 +191,23 @@ describe("ServersPage", () => {
     expect(within(details).getByRole("link", { name: "命令记录" })).toHaveAttribute("href", "/operation-tasks?q=win-node");
     expect(within(details).queryByRole("link", { name: "Docker" })).toBeNull();
     expect(within(details).getByText("诊断", { selector: "summary *" })).toBeInTheDocument();
+  });
+
+  it("answers whether the servers are all right: counts that filter, and a card that names its down watched services", async () => {
+    serviceMocks.listServerProfilesMock.mockResolvedValueOnce([defaultServer, { ...defaultServer, id: "srv_2", name: "quiet-node" }]);
+    serviceMocks.downWatchedServicesOf.mockResolvedValueOnce(new Map([[defaultServer.id, ["nginx.service", "napcat.service"]]]));
+
+    renderPage(await ServersPage({}));
+    await waitForAutoProbePreferences();
+
+    const counts = screen.getByRole("region", { name: "已启用的服务器现在的状况" });
+    expect(within(counts).getByRole("link", { name: /离线\s*2/ })).toHaveAttribute("href", "/servers?status=offline");
+    expect(within(counts).getByRole("link", { name: /在线\s*1/ })).toHaveAttribute("href", "/servers?status=online");
+    expect(within(counts).queryByText("未检测")).not.toBeInTheDocument();
+    expect(screen.queryByText("服务器总数")).not.toBeInTheDocument();
+    const line = screen.getByRole("link", { name: "关注的服务未运行：nginx.service、napcat.service" });
+    expect(line).toHaveAttribute("href", `/servers/${defaultServer.id}/services`);
+    expect(screen.getAllByRole("link", { name: /关注的服务未运行/ })).toHaveLength(1);
   });
 
   it("renders managed server cards and management form", async () => {

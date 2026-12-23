@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
@@ -12,7 +13,7 @@ import { Badge } from "@/components/ui-primitives";
 import { Dialog } from "@/components/ui/dialog";
 import { ServerConnectionAction } from "./server-connection-action";
 import { directGatewayModeLabel, serverConnectionLabel } from "./server-labels";
-import { directCommandHref } from "@/lib/ui/deep-links";
+import { directCommandHref, serverServicesHref } from "@/lib/ui/deep-links";
 import type {
   ServerOverviewDetailsServer,
 } from "./server-overview-details";
@@ -40,6 +41,8 @@ type ServerOverviewCardProps = {
   canUseSshTerminal: boolean;
   /** The viewer may start commands: the details offer "Run a command" on this server. */
   canLaunchCommands?: boolean;
+  /** Watched services that are down, by name: said under the live probe, with the way to the services page. */
+  downServices?: readonly string[];
 };
 
 export function ServerOverviewCard({
@@ -48,6 +51,7 @@ export function ServerOverviewCard({
   canManageServers,
   canUseSshTerminal,
   canLaunchCommands = false,
+  downServices,
 }: ServerOverviewCardProps) {
   const { t } = useI18n();
   const [expanded, setExpanded] = useState(openDetails);
@@ -191,6 +195,12 @@ export function ServerOverviewCard({
           )}
         </span>
       </div>
+
+      {downServices?.length ? (
+        <Link data-card-down-services href={serverServicesHref(server.id)} className="mt-2 block break-words text-xs font-medium text-[var(--danger)] underline-offset-2 hover:underline">
+          {t("serverOverviewDetails.watched.down", { names: downServices.join(t("common.listSeparator")) })}
+        </Link>
+      ) : null}
 
       <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 text-xs text-[var(--text-muted)]">
         {isWindows ? <>
