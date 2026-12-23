@@ -1027,7 +1027,11 @@ function inspectDumpStatement(sql, schema, enums) {
     if (take("CONSTRAINT")) { ident(); need("CHECK"); predicate(); return; }
     ident(); type();
     if (take("DEFAULT")) {
-      if (take("ARRAY")) { list(literal, "[", "]"); if (take("::")) type(); } else literal();
+      const array = () => { need("ARRAY"); list(literal, "[", "]"); if (take("::")) type(); };
+      // Elements with a precision are cast twice: (ARRAY[]::timestamp without time zone[])::timestamp(3) without time zone[].
+      if (take("(")) { array(); need(")"); need("::"); type(); }
+      else if (typeof peek() === "string" && peek().toUpperCase() === "ARRAY") array();
+      else literal();
     }
     if (take("NOT")) need("NULL");
   };
