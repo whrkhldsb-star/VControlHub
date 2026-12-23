@@ -25,9 +25,10 @@ const mark = (name: string, overrides: Partial<ServiceWatchDto> = {}): ServiceWa
 
 let marks: ServiceWatchDto[] = [];
 let checkError: string | null = null;
+let ruleState: "on" | "off" | "excluded" = "on";
 function answer() {
 	vi.mocked(api.get).mockImplementation(async (url: string) => (url.endsWith("/services/watches")
-		? { watches: marks, checkedAt: marks.length ? "2026-12-23T03:00:00Z" : null, checkError, canMark: true, rule: { id: "rule-1", name: "关注的服务停止运行", state: "on" } } satisfies ServiceWatchListDto
+		? { watches: marks, checkedAt: marks.length ? "2026-12-23T03:00:00Z" : null, checkError, canMark: true, rule: { id: "rule-1", name: "关注的服务停止运行", state: ruleState } } satisfies ServiceWatchListDto
 		: { system: "systemd", services: SERVICES, transport: "agent", readAt: "2026-12-23T03:00:00Z" }) as never);
 }
 const page = (locale: "zh" | "en" = "zh") => renderWithI18n(
@@ -40,6 +41,7 @@ beforeEach(() => {
 	sessionStorage.clear();
 	marks = [];
 	checkError = null;
+	ruleState = "on";
 	answer();
 });
 
@@ -58,6 +60,20 @@ describe("watching a service from the services page", () => {
 		expect(api.post).toHaveBeenCalledWith("/api/servers/srv-1/services/watches", { name: "maibot.service" });
 		expect(await within(row("maibot.service")).findByText("已关注：它停止时会提醒")).toBeInTheDocument();
 		expect(screen.getByRole("tab", { name: /已关注/ })).toBeInTheDocument();
+	});
+
+	it("says at the mark, and above the list, that a rule which is switched off tells nobody", async () => {
+		ruleState = "off";
+		vi.mocked(api.post).mockImplementation(async () => {
+			marks = [mark("maibot.service")];
+			return { watch: marks[0], rule: { id: "rule-1", name: "关注的服务停止运行", state: "off" }, ruleCreated: null } as never;
+		});
+		page();
+		fireEvent.click(await screen.findByRole("tab", { name: /全部/ }));
+		openMenu("maibot.service");
+		fireEvent.click(await screen.findByRole("menuitem", { name: "停止时提醒我" }));
+		await waitFor(() => expect(screen.getAllByText("告警规则“关注的服务停止运行”已关闭：开启后才会提醒。")).toHaveLength(2));
+		expect(screen.getAllByRole("link", { name: "告警规则" })[0]).toHaveAttribute("href", "/alert-rules");
 	});
 
 	it("offers no mark for the platform's own Agent", async () => {

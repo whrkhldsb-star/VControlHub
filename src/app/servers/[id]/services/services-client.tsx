@@ -71,10 +71,9 @@ export function ServerServicesClient({ server, canFile, canFollow, canAskAi }: {
 		return [...watches.byName.values()].filter((watch) => watch.state === "gone" && !listed.has(watch.name));
 	}, [services, watches.byName]);
 	const filters = (["attention", "running", "watched", "all"] as const).filter((id) => id !== "watched" || counts.watched > 0);
-	// After a mark, what it did to the rule; otherwise only a rule that does not tell about these marks is worth a line.
-	const rule = watches.note ? watches.note.rule : watches.byName.size > 0 ? watches.data?.rule ?? null : undefined;
-	const ruleLine = watches.note?.created ? `created.${watches.note.created}`
-		: rule === undefined || rule?.state === "on" ? null : rule === null ? "none" : rule.state;
+	// Only a rule that does not tell about these marks is worth a line.
+	const rule = watches.data?.rule ?? null;
+	const ruleLine = watches.byName.size === 0 || rule?.state === "on" ? null : rule?.state ?? "none";
 
 	const empty = needle ? t("serverServices.empty.search", { query: query.trim() })
 		: services.length === 0 ? t("serverServices.empty.none") : t(`serverServices.empty.${filter === "all" ? "none" : filter}`);
@@ -140,13 +139,12 @@ export function ServerServicesClient({ server, canFile, canFollow, canAskAi }: {
 							) : null}
 						</p>
 					))}
-					{ruleLine && rule !== undefined ? (
-						<p role="status" className="mb-2 flex flex-wrap items-center gap-2 text-xs text-[var(--text-secondary)]">
+					{ruleLine ? (
+						<p className="mb-2 flex flex-wrap items-center gap-2 text-xs text-[var(--warning)]">
 							<span>{t(`serverServices.watch.rule.${ruleLine}`, { rule: rule?.name ?? "" })}</span>
 							<ButtonLink size="xs" variant="ghost" href="/alert-rules">{t("serverServices.watch.rule.open")}</ButtonLink>
 						</p>
 					) : null}
-					{watches.error ? <Notice tone="danger" compact className="mb-2">{watches.error}</Notice> : null}
 					{shown.length === 0 ? (
 						<p data-inset className="px-3 py-6 text-center text-sm text-[var(--text-muted)]">{empty}</p>
 					) : (
