@@ -34,7 +34,7 @@ export { createFileEntry, listFileEntries, resolveLocalAbsolutePath, restoreFile
 export { summarizeStorageNodes } from "./service-overview";
 export { getFileIndexStatistics, getFileIndexStatisticsCached, queryFolderCounts, queryListingCounts } from "./service-statistics";
 export { readDirectoryIndex } from "./directory-index";
-export { directorySyncFor } from "./recursive-index";
+export { directorySyncFor, indexStorageTree } from "./recursive-index";
 export { syncLocalDirectoryEntries } from "./local-sync";
 export { contentDownloadQuerySchema, validateStorageFileIndex } from "./schema";
 export { writeFileIndex } from "./file-write-index";
@@ -70,7 +70,7 @@ export { moveMeasurement } from "./move-capacity";
 export { publishLocalFile } from "./publish-local-file";
 export { deleteRecycledBackingObjects } from "./recycled-backing";
 export { recycledDisplayPaths, returnParkedEntry, type ParkedReturn } from "./recycled-parking";
-export { assertUploadDiskReserve } from "./upload-chunks";
+export { assertUploadDiskReserve, reserveUploadAssembly } from "./upload-chunks";
 export { freeBytesOn, readStorageUploadMaxBytes, UPLOAD_DISK_RESERVE_BYTES } from "./upload-limits";
 export { MediaUploadError } from "./upload-types";
 

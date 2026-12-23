@@ -2,7 +2,8 @@ import { prisma } from "@/lib/db";
 import type { Prisma } from "@prisma/client";
 import { teamWhere } from "@/lib/auth/team-scope";
 import { ForbiddenError, ValidationError } from "@/lib/errors";
-import { assertStorageAccess, indexedAncestors, isCaseInsensitiveStorageNode, normalizeStorageTargetDirectory } from "@/lib/storage";
+import { assertStorageAccess, indexedAncestors, isCaseInsensitiveStorageNode, normalizeStorageTargetDirectory, storageAccessDeniedCopy } from "@/lib/storage";
+import { isStorageDriverName } from "@/lib/storage/client";
 import {
   FILE_OPERATION_JOB_TYPE,
   type FileOperationInput,
@@ -32,6 +33,7 @@ export async function enqueueFileOperation(session: SessionPayload, body: FileOp
       saved.action === body.action &&
       saved.targetDir === body.targetDir &&
       saved.policy === body.policy &&
+      saved.targetNodeId === body.targetNodeId &&
       Array.isArray(requestedIds) &&
       JSON.stringify([...requestedIds].sort()) ===
         JSON.stringify([...body.fileEntryIds].sort())
@@ -61,6 +63,9 @@ export async function enqueueFileOperation(session: SessionPayload, body: FileOp
   });
   if (entries.length !== body.fileEntryIds.length)
     throw new ValidationError(apiCopy("apiCopy.files.op.unavailable"));
+  const crossing = body.action !== "delete" && body.targetNodeId
+    ? entries.filter(entry => entry.storageNodeId !== body.targetNodeId) : [];
+  if (crossing.length && body.targetNodeId) await assertTransferTarget(session, { ...body, targetNodeId: body.targetNodeId }, crossing);
   for (let offset = 0; offset < entries.length; offset += 20) {
     const slice = entries.slice(offset, offset + 20);
     const ops: Array<"read" | "write" | "delete"> =
@@ -140,12 +145,35 @@ export async function enqueueFileOperation(session: SessionPayload, body: FileOp
         payload,
         createdBy: session.userId,
         teamId: session.currentTeamId,
-        maxAttempts: 1,
-        targetStorageNodeId: entries[0]?.storageNodeId,
+        // A copy to another node survives a worker restart: the next attempt goes on where it stopped.
+        maxAttempts: crossing.length ? 3 : 1,
+        targetStorageNodeId: crossing.length ? body.targetNodeId : entries[0]?.storageNodeId,
       },
     });
   });
   return { id: job.id };
+}
+
+/**
+ * Before a copy or move to another node is queued: the target is a node of this customer the person may write to at
+ * the destination, both nodes have a driver that can stream and publish, and a move may also delete its sources.
+ */
+async function assertTransferTarget(
+  session: SessionPayload,
+  body: FileOperationInput & { targetNodeId: string },
+  crossing: Array<{ storageNodeId: string; relativePath: string; storageNode: { driver: string } }>,
+) {
+  const target = await prisma.storageNode.findFirst({ where: { id: body.targetNodeId, ...teamWhere(session) }, select: { id: true, name: true, driver: true } });
+  if (!target) throw new ValidationError(apiCopy("apiCopy.files.transfer.targetMissing"));
+  const unsupported = [target.driver, ...crossing.map(entry => entry.storageNode.driver)].find(driver => !isStorageDriverName(driver));
+  if (unsupported) throw new ValidationError(apiCopy("apiCopy.files.transfer.unsupported", { v0: unsupported }));
+  const write = await assertStorageAccess({ session, storageNodeId: target.id, relativePath: body.targetDir, operation: "write" });
+  if (!write.allowed) throw new ForbiddenError(storageAccessDeniedCopy(write.reason));
+  if (body.action !== "move") return;
+  for (const entry of crossing) {
+    const access = await assertStorageAccess({ session, storageNodeId: entry.storageNodeId, relativePath: entry.relativePath, operation: "delete" });
+    if (!access.allowed) throw new ForbiddenError(storageAccessDeniedCopy(access.reason));
+  }
 }
 
 export async function listFileOperations(session: SessionPayload) {
@@ -198,8 +226,13 @@ export async function listFileOperations(session: SessionPayload) {
               ),
           )
         : [];
+      // A copy to another node ends its progress with "<done>/<total>B": the page draws that as a bar.
+      const bytes = /^(.*) (\d+)\/(\d+)B$/.exec(job.progress ?? "");
       return {
         ...job,
+        progress: bytes ? bytes[1]! : job.progress,
+        bytes: bytes ? { done: Number(bytes[2]), total: Number(bytes[3]) } : null,
+        targetNodeId: parsed.success ? parsed.data.targetNodeId ?? null : null,
         // Structured action + count so clients never have to parse the
         // display title (`"${action} ${count}"`) to derive i18n keys.
         action: parsed.success ? parsed.data.action : null,

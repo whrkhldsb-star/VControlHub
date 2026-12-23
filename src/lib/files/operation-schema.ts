@@ -12,6 +12,8 @@ export const fileOperationSchema = z.object({
     .max(1000)
     .transform((ids) => [...new Set(ids)]),
   targetDir: z.string().max(512).default("."),
+  /** The node a copy or move goes to. Without it, or naming the entry's own node, it stays on that node. */
+  targetNodeId: z.string().min(1).max(128).optional(),
   policy: z.enum(["skip", "rename", "overwrite"]).default("rename"),
 });
 export type FileOperationInput = z.infer<typeof fileOperationSchema>;
@@ -21,4 +23,6 @@ export type FileOperationResult = {
   state: "running" | "success" | "skipped" | "error";
   error?: string;
   path?: string;
+  /** When a copy to another node started this entry: a worker that takes the job over continues into `path`. */
+  since?: string;
 };

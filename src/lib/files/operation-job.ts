@@ -14,6 +14,7 @@ import {
   STORAGE_OPERATION_JOB_WAIT_MS,
 } from "@/lib/storage";
 import { copyFileEntry } from "./copy-operation";
+import { leavesNode, transferFileEntry } from "./transfer-operation";
 import { FILE_OPERATION_JOB_TYPE, FileOperationBusyError, fileOperationSchema, type FileOperationResult } from "./operation-schema";
 import { createLogger } from "@/lib/logging";
 import type { JobEvent } from "@/lib/job/events";
@@ -89,7 +90,12 @@ const worker = defineJob({
     async () => {
       const input = fileOperationSchema.parse(job.payload);
       const results: FileOperationResult[] = [];
-      let progress = `0/${input.fileEntryIds.length}`;
+      // A worker that takes a copy to another node over keeps what was settled and goes on with the running entry.
+      const earlier = new Map(((job.result as { items?: FileOperationResult[] } | null)?.items ?? []).map(item => [item.id, item]));
+      const bytes = { done: 0, total: 0 };
+      const stop = new AbortController();
+      const withBytes = (text: string) => input.targetNodeId ? `${text} ${bytes.done}/${bytes.total}B` : text;
+      let progress = withBytes(`0/${input.fileEntryIds.length}`);
       const liveAttempt = () => ({ ...claim, status: "RUNNING" as const, leaseExpiresAt: { gt: new Date() } });
       const cancel = (session: SessionPayload) => ({ settle: () => cancelJob(job.id, session, liveAttempt()) });
       async function cancellationRequested() {
@@ -108,8 +114,22 @@ const worker = defineJob({
         if (!saved.count) throw new LeaseLostError(job.id);
         signal.throwIfAborted();
       }
-      const onProgress = (done: number, total: number) =>
-        reportProgress(`${results.length - 1}/${input.fileEntryIds.length} (${done}/${total})`, null);
+      let itemProgress = "";
+      const onProgress = (done: number, total: number) => {
+        itemProgress = ` (${done}/${total})`;
+        return reportProgress(withBytes(`${results.length - 1}/${input.fileEntryIds.length}${itemProgress}`), null);
+      };
+      let polled = 0;
+      // Every second of a long file: the bytes so far, and whether the person asked to stop.
+      const addBytes = (count: number) => {
+        bytes.done += count;
+        if (Date.now() - polled < 1000) return;
+        polled = Date.now();
+        void cancellationRequested().then(cancelled => {
+          if (cancelled) stop.abort(new Error(apiCopy("apiCopy.files.transfer.stopped")));
+          return reportProgress(withBytes(`${results.length - 1}/${input.fileEntryIds.length}${itemProgress}`), null);
+        }).catch(() => undefined);
+      };
 
       async function requireOwner(waiting?: FileOperationResult) {
         // A null team denotes the administrator's all-customers view.
@@ -132,16 +152,42 @@ const worker = defineJob({
       const names = payload.names as Record<string, string> | undefined;
       const locale = payload.locale === "zh" ? "zh" : "en";
       for (const id of input.fileEntryIds) {
+        const settled = earlier.get(id);
+        if (settled && settled.state !== "running") {
+          results.push(settled);
+          continue;
+        }
         const cancelled = await cancellationRequested();
         let session = await requireOwner();
         if (cancelled) return cancel(session);
 
-        const result: FileOperationResult = { id, name: names?.[id], state: "running" };
+        const result: FileOperationResult = { id, name: names?.[id], state: "running", ...(settled?.since && { path: settled.path, since: settled.since }) };
         results.push(result);
         await saveProgress();
+        const transfer = input.action !== "delete" && input.targetNodeId ? await leavesNode(id, input.targetNodeId) : false;
+        // The entry joins the byte total once its files are known; a takeover counts what arrived before again.
+        const before = { done: bytes.done, total: bytes.total };
         const busySince = Date.now();
         for (;;) try {
-          if (input.action === "copy") {
+          if (transfer && input.targetNodeId) {
+            const moved = await transferFileEntry({
+              session, claim, fileEntryId: id, targetNodeId: input.targetNodeId, targetDir: input.targetDir, policy: input.policy,
+              move: input.action === "move", locale, signal: AbortSignal.any([signal, stop.signal]),
+              lockWaitMs: STORAGE_OPERATION_JOB_WAIT_MS, onProgress, bytes: { add: addBytes },
+              onPlanned(planned) {
+                bytes.done = before.done;
+                bytes.total = before.total + planned;
+              },
+              async onRoot(root) {
+                result.path = root;
+                result.since ??= new Date().toISOString();
+                await saveProgress();
+              },
+              resume: result.path && result.since ? { root: result.path, since: new Date(result.since) } : undefined,
+            });
+            result.state = moved.skipped ? "skipped" : "success";
+            result.path = moved.path;
+          } else if (input.action === "copy") {
             const copied = await copyFileEntry({
               session,
               claim,
@@ -201,11 +247,14 @@ const worker = defineJob({
           result.error = (error instanceof Error ? error.message : String(error)).slice(0, 1000);
           break;
         }
-        progress = `${results.length}/${input.fileEntryIds.length}`;
+        progress = withBytes(`${results.length}/${input.fileEntryIds.length}`);
         await saveProgress();
+        if (stop.signal.aborted) return cancel(session);
       }
       const unsettled = results.filter((item) => item.state === "error" || item.state === "running").length;
-      if (unsettled) return { retryError: apiCopy("apiCopy.files.op.failedCount", { v0: unsettled }) };
+      const failed = apiCopy("apiCopy.files.op.failedCount", { v0: unsettled });
+      // A copy to another node may be taken over after a crash, never repeated because an entry failed.
+      if (unsettled) return input.targetNodeId ? { terminalError: failed, result: { items: results } } : { retryError: failed };
       return { result: { items: results } };
     },
   ),

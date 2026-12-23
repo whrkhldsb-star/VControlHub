@@ -1,0 +1,240 @@
+/**
+ * One file of a copy to another node: read from the source node, written beside the destination (a node on the
+ * platform's filesystem) or in the platform's temporary folder, compared, published under its name by the target's
+ * driver and indexed. Until it is published nothing carries the final name.
+ */
+import { createHash, randomUUID } from "node:crypto";
+import { createWriteStream } from "node:fs";
+import { mkdir, rm } from "node:fs/promises";
+import path from "node:path";
+import { Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { prisma } from "@/lib/db";
+import { BusinessError } from "@/lib/errors";
+import { formatBytes } from "@/lib/format/bytes";
+import { apiCopy } from "@/lib/i18n/api-copy";
+import { lockJobAttempt } from "@/lib/job/checkpoint";
+import { uploadTmpDir } from "@/lib/runtime/work-dirs";
+import { AGENT_FILE_MAX_BYTES } from "@/lib/ssh/client";
+import {
+  assertStorageAccess,
+  FileOperationUncertainError,
+  freeBytesOn,
+  lockStorageWriteAccess,
+  MediaUploadError,
+  releaseStorageQuotaGuard,
+  reserveUploadAssembly,
+  resolveManagedLocalEntryPath,
+  snapshotFileVersionBeforeOverwrite,
+  statBackingObject,
+  storageAccessDeniedCopy,
+  streamStorageFile,
+  UPLOAD_DISK_RESERVE_BYTES,
+  writeStorageFileFromLocalPath,
+  type StorageDriver,
+  type StorageFileNode,
+} from "@/lib/storage";
+import { assertOverwriteType, indexCopy, type ConflictPolicy, type CopyContext, type CopyFileWriter } from "./copy-items";
+import { transferMatches, transferStaging } from "./transfer-plan";
+
+/** Bytes moved so far; `add` runs for every chunk and must not wait. */
+export type TransferBytes = { add: (bytes: number) => void };
+
+export type TransferSource = {
+  context: CopyContext;
+  capabilities: StorageDriver["capabilities"];
+};
+
+type WriterInput = {
+  source: TransferSource;
+  targetCapabilities: StorageDriver["capabilities"];
+  /** The conflict policy the person chose; the target context may merge folders on a resumed attempt. */
+  policy: ConflictPolicy;
+  bytes: TransferBytes;
+  /** A worker that takes the job over: files this job indexed since then are compared again, not written twice. */
+  resume?: { since: Date };
+};
+
+type Staged = { file: string; release?: () => void };
+
+const sentence = (key: Parameters<typeof apiCopy>[0], name: string, size: number, limit: number) =>
+  apiCopy(key, { v0: name, v1: formatBytes(size), v2: formatBytes(limit) });
+
+/**
+ * A queued job names its stage after itself and the destination: a worker that takes the job over removes what its
+ * predecessor left half-written there before it starts again.
+ */
+async function stage(input: WriterInput, target: StorageFileNode, destination: string, size: number, jobId?: string): Promise<Staged> {
+  const name = path.posix.basename(destination);
+  const parent = path.posix.dirname(destination);
+  const beside = input.targetCapabilities.transport === "filesystem"
+    ? (await resolveManagedLocalEntryPath({ basePath: target.basePath, relativePath: parent === "." ? "" : parent })).absolutePath
+    : null;
+  const directory = beside ?? uploadTmpDir();
+  if (!beside) await mkdir(directory, { recursive: true, mode: 0o700 });
+  const stageId = jobId ? createHash("sha256").update(`${jobId}\0${target.id}\0${destination}`).digest("hex").slice(0, 32) : randomUUID();
+  const file = path.join(directory, `.vch-transfers-${stageId}`);
+  if (jobId) await rm(file, { force: true });
+  const freeBytes = await freeBytesOn(directory);
+  const plan = transferStaging({
+    source: input.source.capabilities, target: input.targetCapabilities, size,
+    freeBytes, reserveBytes: UPLOAD_DISK_RESERVE_BYTES, boundedBytes: AGENT_FILE_MAX_BYTES,
+  });
+  if ("refused" in plan) {
+    const key = ({
+      "source-bounded": "apiCopy.files.transfer.sourceBounded",
+      "target-bounded": "apiCopy.files.transfer.targetBounded",
+      "platform-space": "apiCopy.files.transfer.platformSpace",
+      "target-space": "apiCopy.files.transfer.targetSpace",
+    } as const)[plan.refused];
+    throw new BusinessError(sentence(key, name, size, plan.limitBytes));
+  }
+  let release: (() => void) | undefined;
+  if (plan.at === "platform") {
+    // Uploads assemble on the same volume: one account of what is promised keeps them from filling it together.
+    release = await reserveUploadAssembly(size).catch((error: unknown) => {
+      const room = Math.max(0, (freeBytes ?? 0) - UPLOAD_DISK_RESERVE_BYTES);
+      if (error instanceof MediaUploadError) throw new BusinessError(sentence("apiCopy.files.transfer.platformSpace", name, size, room));
+      throw error;
+    });
+  }
+  return { file, release };
+}
+
+/** Read a whole source file through `onChunk`, as its bytes arrive. */
+async function readSource(
+  node: StorageFileNode, relativePath: string, signal: AbortSignal, sinkAt: string | null, onChunk: (n: number) => void,
+) {
+  const opened = await streamStorageFile(node, relativePath, undefined, signal);
+  const sink = sinkAt ? createWriteStream(sinkAt, { flags: "wx", mode: 0o600 }) : null;
+  const hash = createHash("sha256");
+  let size = 0;
+  const count = new Transform({
+    transform(chunk: Buffer, _encoding, done) {
+      hash.update(chunk);
+      size += chunk.length;
+      onChunk(chunk.length);
+      done(null, sink ? chunk : undefined);
+    },
+  });
+  try {
+    if (sink) await pipeline(opened.stream, count, sink, { signal });
+    else await pipeline(opened.stream, count, { signal });
+  } finally {
+    opened.close();
+  }
+  return { size, checksum: hash.digest("hex"), reported: opened.size };
+}
+
+/** Whether this job already put this very file there: indexed since it started, with the source's bytes. */
+async function arrivedBefore(input: WriterInput, occupantId: string, node: StorageFileNode, relativePath: string, size: number, signal: AbortSignal) {
+  if (!input.resume) return false;
+  const row = await prisma.fileEntry.findUnique({ where: { id: occupantId }, select: { size: true, checksumSha256: true, updatedAt: true, isDeleted: true } });
+  if (!row || row.isDeleted || !row.checksumSha256 || row.updatedAt < input.resume.since || Number(row.size) !== size) return false;
+  const read = await readSource(node, relativePath, signal, null, () => undefined);
+  return read.size === size && read.checksum === row.checksumSha256;
+}
+
+/** The file writer `copyItems` calls for each file when the copy goes to another node. */
+export function transferFileWriter(input: WriterInput): CopyFileWriter {
+  const sourceNode = input.source.context.node;
+  return async (context, _destinationRoot, item, destination, occupant, physical) => {
+    const target = context.node;
+    const sourceStat = await statBackingObject({ storageNode: sourceNode, relativePath: item.path });
+    if (!sourceStat || sourceStat.isDirectory) throw new Error(apiCopy("apiCopy.files.op.sourceMissing", { v0: item.path }));
+    const jobSignal = context.signal ?? new AbortController().signal;
+    if (occupant && physical && await arrivedBefore(input, occupant.id, sourceNode, item.path, sourceStat.size, jobSignal)) {
+      input.bytes.add(sourceStat.size);
+      return;
+    }
+    if ((occupant || physical) && input.policy !== "overwrite" && !input.resume) {
+      throw new Error(apiCopy("apiCopy.files.op.exists", { v0: destination }));
+    }
+    const request = {
+      session: context.session, storageNodeId: target.id, relativePath: destination, operation: "write" as const, writeBytes: sourceStat.size,
+    };
+    // Admitted before the bytes travel. The quota lock is node-wide: it is held again, and checked again, only from
+    // the comparison to the index row, not while a large file crosses a slow link.
+    const admitted = await assertStorageAccess(request);
+    await releaseStorageQuotaGuard(admitted);
+    if (!admitted.allowed) throw new BusinessError(storageAccessDeniedCopy(admitted.reason));
+    let access: Awaited<ReturnType<typeof lockStorageWriteAccess>> | undefined;
+    let staged: Staged | undefined;
+    let publishAttempted = false;
+    let written = -1;
+    try {
+      staged = await stage(input, target, destination, sourceStat.size, context.claim?.id);
+      const read = await readSource(sourceNode, item.path, jobSignal, staged.file, input.bytes.add);
+      written = read.size;
+      access = await lockStorageWriteAccess(request);
+      if (!access.allowed) throw new BusinessError(storageAccessDeniedCopy(access.reason));
+      const held = access;
+      const signal = AbortSignal.any([jobSignal, held.signal]);
+      const assertHeld = () => {
+        held.assertHeld();
+        signal.throwIfAborted();
+      };
+      // Compared before anything carries the name: the bytes counted, the size the driver reported, the source
+      // after the read, and the source's checksum where the index knows one.
+      const sourceRow = await prisma.fileEntry.findUnique({
+        where: { storageNodeId_relativePath: { storageNodeId: sourceNode.id, relativePath: item.path } },
+        select: { mimeType: true, checksumSha256: true },
+      });
+      const after = await statBackingObject({ storageNode: sourceNode, relativePath: item.path });
+      if ((read.reported !== null && read.reported !== sourceStat.size) || !after || after.size !== sourceStat.size ||
+          after.lastModifiedMs !== sourceStat.lastModifiedMs ||
+          !transferMatches({ size: sourceStat.size, checksum: sourceRow?.checksumSha256 }, read)) {
+        throw new Error(apiCopy("apiCopy.files.transfer.sourceChanged", { v0: item.path }));
+      }
+      if (physical) await assertOverwriteType(context, destination, false);
+      if (occupant && physical) {
+        await snapshotFileVersionBeforeOverwrite({ fileEntryId: occupant.id, userId: context.session.userId, reason: "UPLOAD", assertHeld });
+      }
+      assertHeld();
+      publishAttempted = true;
+      await writeStorageFileFromLocalPath(target, destination, staged.file, {
+        guard: { signal, assertHeld },
+        checksum: read.checksum,
+        // A new name must still be free when it is published; a replacement uses the driver's own check.
+        expectedVersion: physical ? undefined : null,
+        beforePublish: async () => {
+          if (context.claim) await lockJobAttempt(prisma, context.claim);
+          assertHeld();
+        },
+      });
+      const published = await statBackingObject({ storageNode: target, relativePath: destination });
+      if (!published || published.isDirectory || published.size !== read.size) {
+        throw new FileOperationUncertainError(apiCopy("apiCopy.files.transfer.unconfirmed", {
+          v0: destination, v1: `${published ? formatBytes(published.size) : "—"} ≠ ${formatBytes(read.size)}`,
+        }));
+      }
+      const indexedPath = occupant?.relativePath ?? destination;
+      await indexCopy(context, async tx => {
+        assertHeld();
+        await tx.fileEntry.upsert({
+          where: { storageNodeId_relativePath: { storageNodeId: target.id, relativePath: indexedPath } },
+          create: {
+            storageNodeId: target.id, relativePath: indexedPath, name: path.posix.basename(indexedPath), entryType: "FILE",
+            size: BigInt(read.size), mimeType: sourceRow?.mimeType, checksumSha256: read.checksum,
+          },
+          update: { size: BigInt(read.size), mimeType: sourceRow?.mimeType, checksumSha256: read.checksum },
+        });
+        assertHeld();
+      });
+    } catch (error) {
+      if (publishAttempted && !(error instanceof FileOperationUncertainError)) {
+        // A publication whose answer was lost may still have put the file there: a file of its size at the name, or a
+        // target that cannot be asked, is not known not to be ours.
+        const there = await statBackingObject({ storageNode: target, relativePath: destination }).catch(() => undefined);
+        if (there === undefined || (there && !there.isDirectory && there.size === written)) {
+          throw new FileOperationUncertainError(apiCopy("apiCopy.files.transfer.unconfirmed", { v0: destination, v1: String(error) }));
+        }
+      }
+      throw error;
+    } finally {
+      if (access) await releaseStorageQuotaGuard(access);
+      staged?.release?.();
+      if (staged) await rm(staged.file, { force: true }).catch(() => undefined);
+    }
+  };
+}
