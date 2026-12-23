@@ -1,6 +1,6 @@
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { requirePagePermission } from "@/lib/auth/page-guard";
-import { buildBackupRestoreCommand, buildPortableBackupCommand, formatBackupSize, isBackupType, latestBackupDrills, listBackupRecords, listCompletedBackupOptions, resolveBackupPath, summarizeBackupPolicy } from "@/lib/backup/service";
+import { buildBackupRestoreCommand, buildPortableBackupCommand, formatBackupSize, getBackupHeadline, isBackupType, latestBackupDrills, listBackupRecords, listCompletedBackupOptions, resolveBackupPath, summarizeBackupPolicy } from "@/lib/backup/service";
 import { getLocalStorageBackupCoverage, type LocalStorageBackupCoverage } from "@/lib/backup/coverage";
 import { DELETABLE_BACKUP_STATUSES } from "@/lib/backup/record-actions";
 import { config } from "@/lib/config/env";
@@ -25,6 +25,8 @@ import { BackupFailure } from "./backup-failure";
 import { LatestDrill } from "./drill-report";
 import { BackupDrillButton } from "./backup-drill-button";
 import { MigrationWizardPanel } from "./migration-wizard-panel";
+import { BackupHeadlineNotice } from "./backup-headline";
+import { loadOffsiteConfig } from "@/lib/settings/offsite";
 import { hasOffsiteFailure } from "@/lib/backup/offsite-status";
 import { formatDateTime } from "@/lib/datetime/format";
 import { getBackupTypeLabel, getDomainStatusLabel } from "@/lib/i18n/domain-labels";
@@ -49,7 +51,7 @@ export default async function BackupsPage({ searchParams }: { searchParams?: Pro
 	const canManageSettings = sessionHasPermission(session, "user:manage");
 	const page = Math.max(1, Math.min(1_000_000, Number.parseInt((await searchParams)?.page ?? "", 10) || 1));
 	const pageSize = 20;
-	const [records, completed, offsiteState, coverageState] = await Promise.all([
+	const [records, completed, offsiteState, coverageState, headline] = await Promise.all([
 		listBackupRecords(session, pageSize + 1, (page - 1) * pageSize),
 		canCreate ? listCompletedBackupOptions(session) : null,
 		canCreate ? loadOffsitePanel() : null,
@@ -59,6 +61,8 @@ export default async function BackupsPage({ searchParams }: { searchParams?: Pro
 				logger.warn("Failed to work out which storage directories backups hold", error);
 				return { value: { uncovered: [], fullOnly: [] }, failed: true };
 			}),
+		// Whether a copy outside is set up: unreadable settings are the offsite panel's to explain.
+		loadOffsiteConfig().catch(() => null).then((offsite) => getBackupHeadline(session, Boolean(offsite?.enabled))),
 	]);
 	const coverage = coverageState.value;
 	// At most three paths are spelled out; the count says how many there are.
@@ -76,6 +80,7 @@ export default async function BackupsPage({ searchParams }: { searchParams?: Pro
 	return (
 		<PageShell>
 			<PageHeader eyebrow={t("backupsPage.eyebrow")} title={t("backupsPage.title")} description={t("backupsPage.description")} />
+			<BackupHeadlineNotice headline={headline} t={t} locale={locale} canCreate={canCreate} canRestore={canRestore} />
 			{/* A queued or running backup finishes on its own: keep the list current until it has. */}
 			<BackupsAutoRefresh active={drilling || summary.runningRecords > 0 || backups.some((backup) => isActiveBackupStatus(backup.status))} />
 			<PageGuide
@@ -205,7 +210,6 @@ export default async function BackupsPage({ searchParams }: { searchParams?: Pro
 				description={<>
 					<p>{t("backupsPage.records.count", { count: backups.length })}</p>
 					{/* Said once for the list, not under every record it concerns. */}
-					{unfinished && canRestore ? <p>{t("backupsPage.records.restoreHint")}</p> : null}
 					{unfinished && canCreate ? <p>{t("backupsPage.records.voidHint")}</p> : null}
 				</>}
 				count={summary.totalRecords}
@@ -250,6 +254,12 @@ export default async function BackupsPage({ searchParams }: { searchParams?: Pro
 									) : null}
 									{canCreate && DELETABLE_BACKUP_STATUSES.some((status) => status === b.status) ? <DeleteBackupRecordButton backupId={b.id} filePath={b.filePath} /> : null}
 								</div>
+							) : null}
+							{/* Why the greyed restore and rehearsal buttons cannot be pressed, beside them. */}
+							{canRestore && b.status !== "COMPLETED" ? (
+								<p className="mt-2 text-xs text-[var(--text-muted)]" data-restore-blocked>{t("backupsPage.records.restoreBlocked", { status: getDomainStatusLabel(t, b.status) })}</p>
+							) : canRestore && isActiveBackupStatus(drills.get(b.id)?.status ?? "") ? (
+								<p className="mt-2 text-xs text-[var(--text-muted)]" data-restore-blocked>{t("backupsPage.drill.busy")}</p>
 							) : null}
 							{b.status === "VOIDED" && (canRestore || canCreate) ? (
 								<p className="mt-2 text-xs text-[var(--text-muted)]">{t("backupsPage.records.voidedLabel")}</p>

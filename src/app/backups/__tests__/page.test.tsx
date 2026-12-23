@@ -50,6 +50,7 @@ vi.mock("@/lib/backup/service", async () => {
       result: { drillReport: { checks: ["artifact", "sha256", "gzip", "database-format"].map(name => ({ name, status: "passed" })) } },
     }]])),
     getBackupPolicySummary: vi.fn(),
+    getBackupHeadline: vi.fn().mockResolvedValue({ latest: null, failedSince: null, late: null, drill: null }),
     listCompletedBackupOptions: vi.fn().mockResolvedValue({ backups: [
       { id: "bak-db", type: "DATABASE", filePath: "backups/database.sql.gz" },
       { id: "bak-files", type: "FILES", filePath: "backups/files.tar.gz" },
@@ -151,10 +152,11 @@ describe("BackupsPage", () => {
     get.mockRestore();
   });
 
-  it("says once for the list which records can be restored or voided, not under every unfinished record", async () => {
+  it("[B9] says beside greyed restore and rehearsal buttons why they cannot be pressed, and once for the list which records can be voided", async () => {
     await act(async () => { render(await BackupsPage({})); });
-    // Two unfinished records (pending, failed): each sentence stands once, under the list's title.
-    expect(screen.getAllByText("只有已完成的备份可以恢复。")).toHaveLength(1);
+    // Two unfinished records (pending, failed): each says why its restore and rehearsal are off, beside them.
+    expect(screen.getAllByText(/^只有已完成的备份可以恢复或演练（这份：/)).toHaveLength(2);
+    expect(screen.getByText("只有已完成的备份可以恢复或演练（这份：失败）。")).toBeInTheDocument();
     expect(screen.getAllByText("将历史等待中或失败记录标记为已作废，不删除备份审计记录。")).toHaveLength(1);
   });
 

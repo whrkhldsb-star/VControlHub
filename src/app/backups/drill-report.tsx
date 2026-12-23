@@ -7,10 +7,16 @@ import type { Locale, TFn } from "@/lib/i18n/core";
 import { localizeStoredSentence } from "@/lib/i18n/stored-sentences";
 import { DrillChecks, readDrillChecks } from "./drill-checks";
 
+/** A rehearsal passed when it finished and every check it reports passed. */
+export function drillPassed(drill: Pick<BackupDrill, "status" | "result">) {
+  const checks = readDrillChecks(drill.result);
+  return drill.status === "COMPLETED" && Boolean(checks?.length) && checks!.every(check => check.passed);
+}
+
 export function LatestDrill({ drill, locale, t }: { drill?: BackupDrill; locale: Locale; t: TFn }) {
   if (!drill) return null;
   const checks = readDrillChecks(drill.result);
-  const passed = drill.status === "COMPLETED" && checks?.length && checks.every(check => check.passed);
+  const passed = drillPassed(drill);
   const status = passed ? t("backupsPage.drill.passed") : getDomainStatusLabel(t, drill.status);
   return (
     <div data-inset className="mt-3 space-y-2 p-3 text-xs text-[var(--text-secondary)]">

@@ -9,7 +9,7 @@ import { useI18n } from "@/lib/i18n/use-locale";
 import { ActionButton } from "@/components/action-button";
 import { operationTaskHref } from "@/lib/ui/deep-links";
 
-export function BackupDrillButton({ backupId, disabled }: { backupId: string; disabled: boolean }) {
+export function BackupDrillButton({ backupId, disabled, label }: { backupId: string; disabled: boolean; label?: string }) {
   const { t } = useI18n();
   const router = useRouter();
   const drill = useAsyncAction();
@@ -27,7 +27,7 @@ export function BackupDrillButton({ backupId, disabled }: { backupId: string; di
     }, { fallback: t("backupsPage.drill.error") });
   }
   return <div>
-    <ActionButton size="sm" variant="secondary" disabled={disabled} loading={pending} onClick={run}>{pending ? t("backupsPage.drill.pending") : t("backupsPage.drill.submit")}</ActionButton>
+    <ActionButton size="sm" variant="secondary" disabled={disabled} loading={pending} onClick={run}>{pending ? t("backupsPage.drill.pending") : label ?? t("backupsPage.drill.submit")}</ActionButton>
     {message ? <p className="mt-1 text-xs text-[var(--success)]">{message} <Link href={taskId ? operationTaskHref(taskId) : "/operation-tasks"} className="underline">{t("backupsPage.drill.openTasks")}</Link></p> : null}
     {error ? <p className="mt-1 text-xs text-[var(--danger)]">{error}</p> : null}
   </div>;

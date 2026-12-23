@@ -8,6 +8,7 @@ import { computeLeaseMs } from "@/lib/job/lease";
 import { defineJob } from "@/lib/job/runner";
 import { enqueueJob } from "@/lib/job/service";
 import { createLogger } from "@/lib/logging";
+import { BACKUP_SCHEDULE_TICK_MS } from "./schedule-policy";
 import { dispatchDueSchedule } from "./schedule-service";
 
 const logger = createLogger("backup-schedule-worker");
@@ -147,7 +148,7 @@ const worker = defineJob({
   type: BACKUP_SCHEDULE_TICK_JOB_TYPE,
   workerId,
   globalKey: "__vcontrolhubBackupScheduleWorker",
-  intervalMs: 60_000,
+  intervalMs: BACKUP_SCHEDULE_TICK_MS,
   leaseMs: computeLeaseMs("backup-schedule"),
   retryAfterMs: 60_000,
   keepLatest: 50,

@@ -2,6 +2,9 @@ import { ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { cronExpressionProblem } from "./schedule-cron";
 
+/** How often the scheduler dispatches due occurrences: a due one older than this was missed, not just not reached yet. */
+export const BACKUP_SCHEDULE_TICK_MS = 60_000;
+
 export function validateScheduleName(value: string) {
   const name = value.trim();
   if (!name) throw new ValidationError(t("backend.backup.scheduleNameRequired"));
