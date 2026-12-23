@@ -1,6 +1,6 @@
 # VControlHub RBAC Audit Report
 
-> Generated: 2026-12-23T03:28:25.928Z | Permissions: 54 | Roles: 4 | API routes: 238 | Pages: 60 | Drift: 0
+> Generated: 2026-12-23T04:59:00.051Z | Permissions: 54 | Roles: 4 | API routes: 238 | Pages: 60 | Drift: 0
 
 This report cross-references four RBAC sources of truth:
 1. `src/lib/auth/rbac.ts` — `PERMISSIONS` tuple + `DEFAULT_ROLE_PERMISSIONS` map

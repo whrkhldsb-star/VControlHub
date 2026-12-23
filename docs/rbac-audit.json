@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-23T03:28:25.928Z",
+  "generatedAt": "2026-12-23T04:59:00.051Z",
   "summary": {
     "permissionsInList": 54,
     "rolesDefined": 4,
@@ -3724,7 +3724,7 @@
         },
         {
           "path": "src/app/files/page.tsx",
-          "line": 39
+          "line": 57
         },
         {
           "path": "src/app/storage/actions-form-options.ts",
