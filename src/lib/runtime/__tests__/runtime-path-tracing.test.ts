@@ -78,7 +78,8 @@ it("names no large directory of the host in what the pages and routes load", asy
     .map((file) => path.join("src/app", file));
   expect(entries.length).toBeGreaterThan(250);
   const { externalProbes } = await traced(entries);
-  const named = [...externalProbes].map((file) => file.slice(path.parse(file).root.length).split(path.sep));
+  // Looking for a package goes up to the root (`/home/node_modules`).
+  const named = [...externalProbes].map((file) => file.slice(path.parse(file).root.length).split(path.sep)).filter((parts) => !parts.includes("node_modules"));
   expect(named.filter((parts) => HOST_ROOTS.has(parts[0]!) && parts.length <= (HOST_BRANCHES.has(parts[0]!) ? 2 : 1))
     .map((parts) => `/${parts.join("/")}`)).toEqual([]);
 }, 180_000);
