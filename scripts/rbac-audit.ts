@@ -410,6 +410,9 @@ export function sourceMethodPermissions(permissions: readonly string[]): MethodP
 // Explicitly reviewed public, self-scoped and independently authenticated methods.
 export const INTENTIONALLY_PUBLIC: Readonly<Record<string, readonly string[]>> = {
   "/api/account/password": ["POST"],
+  "/api/account/sessions/signout-others": ["POST"],
+  "/api/account/sessions/signout": ["POST"],
+  "/api/account/sessions": ["GET"],
   "/api/agent/v1/bootstrap": ["GET"],
   "/api/agent/v1/files": ["POST"],
   "/api/agent/v1/poll": ["POST"],

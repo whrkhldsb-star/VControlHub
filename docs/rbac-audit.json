@@ -1,11 +1,11 @@
 {
-  "generatedAt": "2026-12-23T01:32:46.709Z",
+  "generatedAt": "2026-12-23T02:49:37.295Z",
   "summary": {
     "permissionsInList": 54,
     "rolesDefined": 4,
-    "apiRoutesAudited": 232,
+    "apiRoutesAudited": 236,
     "pagesAudited": 59,
-    "callSitesAudited": 1047,
+    "callSitesAudited": 1049,
     "driftCount": 0,
     "driftByCode": {
       "perm-not-in-list": 0,
@@ -2818,7 +2818,7 @@
         },
         {
           "path": "src/app/audit/page.tsx",
-          "line": 67
+          "line": 68
         },
         {
           "path": "src/app/backups/page.tsx",
@@ -4060,6 +4060,14 @@
         {
           "path": "src/app/api/files/compress/route.ts",
           "line": 15
+        },
+        {
+          "path": "src/app/api/files/destinations/route.ts",
+          "line": 12
+        },
+        {
+          "path": "src/app/api/files/destinations/route.ts",
+          "line": 12
         },
         {
           "path": "src/app/api/files/editable/[id]/route.ts",
