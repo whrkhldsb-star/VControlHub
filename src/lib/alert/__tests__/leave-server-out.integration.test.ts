@@ -63,6 +63,14 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("a server ta
 		expect(await statusOf(id, calm)).toBe("RESOLVED");
 	});
 
+	it("takes a customer's server out of the platform's own rule for an administrator who has that customer selected, and for nobody else", async () => {
+		const id = await openRule("platform", []);
+		await prisma.alertRule.update({ where: { id }, data: { teamId: null } });
+		await expect(leaveServerOut(id, busy, { ...session, roles: ["operator"] })).rejects.toMatchObject({ status: 404 });
+		await expect(leaveServerOut(id, busy, session)).resolves.toMatchObject({ paused: false, rule: { teamId: null, excludedServerIds: [busy] } });
+		expect([await statusOf(id, busy), await statusOf(id, calm)]).toEqual(["RESOLVED", "OPEN"]);
+	});
+
 	it("neither reaches another customer's rule nor takes another customer's server, and keeps one that has gone since", async () => {
 		const id = await openRule("scoped", []);
 		await expect(leaveServerOut(id, busy, { ...session, roles: ["operator"], currentTeamId: other })).rejects.toMatchObject({ status: 404 });

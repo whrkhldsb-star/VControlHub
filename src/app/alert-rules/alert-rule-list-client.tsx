@@ -25,7 +25,7 @@ type Props = {
 	rules: AlertRule[];
 	servers: ServerOption[];
 	/** Platform rules that watch the selected customer's servers as well; they are listed under all customers. */
-	platformRuleCount?: number;
+	platformRules?: AlertRule[];
 	/** The escalation window a new rule starts with (the platform setting). */
 	defaultEscalationMinutes: number;
 	playbooks?: PlaybookOption[];
@@ -45,7 +45,7 @@ export function AlertRuleListClient({
 	header,
 	rules: initialRules,
 	servers,
-	platformRuleCount = 0,
+	platformRules = [],
 	defaultEscalationMinutes,
 	playbooks = [],
 	canManage,
@@ -110,7 +110,7 @@ export function AlertRuleListClient({
 
 	const { leaveOut, leaveOutDialog } = useLeaveServerOut({
 		// Not beside an open form, whose save would undo it.
-		rules: canManage && !formOpen ? rules : [], canUsePlatformChannels,
+		rules: canManage && !formOpen ? [...rules, ...platformRules] : [], canUsePlatformChannels,
 		// A failed refresh says so on the page itself.
 		onDone: () => void Promise.all([refresh(), loadIncidents()]).catch(() => undefined),
 	});
@@ -192,9 +192,9 @@ export function AlertRuleListClient({
 					<EmptyState
 						icon={<IconSiren />}
 						variant="boxed"
-						title={t(platformRuleCount > 0 ? "alertRulesPage.watchedByPlatform" : "alertRulesPage.empty")}
-						text={platformRuleCount > 0 ? t("alertRulesPage.watchedByPlatformHint", { count: platformRuleCount }) : t("alertRulesPage.emptyHint")}
-						action={canManage && platformRuleCount === 0 ? (
+						title={t(platformRules.length > 0 ? "alertRulesPage.watchedByPlatform" : "alertRulesPage.empty")}
+						text={platformRules.length > 0 ? t("alertRulesPage.watchedByPlatformHint", { count: platformRules.length }) : t("alertRulesPage.emptyHint")}
+						action={canManage && platformRules.length === 0 ? (
 							<ActionButton
 								variant="primary"
 								onClick={() => void ensureDefaults()}

@@ -594,8 +594,8 @@ async function platformRulesTellTheSamePeople(teamId: string): Promise<boolean> 
 }
 
 /** The platform's rules that watch the servers of the customer a platform administrator has selected; its own list leaves them out. */
-export async function countPlatformRulesBehind(session: TeamSession): Promise<number> {
-	return isGlobalTeamManager(session) && session.currentTeamId ? prisma.alertRule.count({ where: { teamId: null, enabled: true } }) : 0;
+export async function listPlatformRulesBehind(session: TeamSession): Promise<AlertRule[]> {
+	return isGlobalTeamManager(session) && session.currentTeamId ? prisma.alertRule.findMany({ where: { teamId: null, enabled: true } }) : [];
 }
 
 async function assertOnCallUserIdsInTeam(userIds: string[], session?: TeamSession | null) {

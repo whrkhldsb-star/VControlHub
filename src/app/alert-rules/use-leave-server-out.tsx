@@ -25,14 +25,16 @@ export function useLeaveServerOut({ rules, canUsePlatformChannels, onDone }: {
 	onDone: () => void;
 }) {
 	const [target, setTarget] = useState<Target | null>(null);
+	// A platform's rule shown behind a customer comes with the page and is not read again: what was done here counts.
+	const [done, setDone] = useState<readonly string[]>([]);
 	const leaveOut = ({ ruleId, serverId, serverName }: AlertIncident) => {
 		const rule = serverId ? rules.find((candidate) => candidate.id === ruleId) : undefined;
-		return rule && serverId && ruleWatches(rule, serverId) ? () => setTarget({ rule, serverId, serverName }) : undefined;
+		return rule && serverId && ruleWatches(rule, serverId) && !done.includes(`${ruleId} ${serverId}`) ? () => setTarget({ rule, serverId, serverName }) : undefined;
 	};
 	return {
 		leaveOut,
 		leaveOutDialog: target
-			? <LeaveServerOutDialog target={target} canUsePlatformChannels={canUsePlatformChannels} onClose={() => setTarget(null)} onDone={onDone} />
+			? <LeaveServerOutDialog target={target} canUsePlatformChannels={canUsePlatformChannels} onClose={() => setTarget(null)} onDone={() => { setDone((current) => [...current, `${target.rule.id} ${target.serverId}`]); onDone(); }} />
 			: null,
 	};
 }

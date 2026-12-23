@@ -32,7 +32,7 @@ vi.mock("@/lib/alert/service", () => ({
 		lastTriggeredAt: null,
 		createdAt: new Date("2026-01-01T00:00:00Z"),
 	}]),
-	countPlatformRulesBehind: vi.fn(async () => 0),
+	listPlatformRulesBehind: vi.fn(async () => []),
 	ensureDefaultAlertRules: vi.fn(async () => ({ created: 0, skipped: true })),
 }));
 vi.mock("@/lib/server/service", () => ({
@@ -445,6 +445,18 @@ describe("alert rules client", () => {
 			expect(await screen.findByText("（全部节点，除了 build）")).toBeInTheDocument();
 			// The rule no longer watches it: there is nothing left to choose.
 			expect(screen.queryByRole("button", { name: "build · CPU 使用率 · CPU 的更多操作" })).not.toBeInTheDocument();
+		});
+
+		it("is offered for a platform's rule while a customer is selected, whose own rules do not list it", async () => {
+			const user = userEvent.setup();
+			answer([]);
+			page({ rules: [], platformRules: [rule] });
+			await screen.findByRole("heading", { name: "build · CPU 使用率" });
+			await user.click(await ruleAction(user, "build · CPU 使用率 · CPU", "这条规则不再监视 build"));
+			vi.mocked(api.patch).mockResolvedValueOnce({ paused: false });
+			await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "不再监视" }));
+			await waitFor(() => expect(api.patch).toHaveBeenCalledWith("/api/alert-rules", { id: "rule1", leaveOutServerId: "s2" }));
+			await waitFor(() => expect(screen.queryByRole("button", { name: "build · CPU 使用率 · CPU 的更多操作" })).not.toBeInTheDocument());
 		});
 
 		it("pauses a rule for that server alone, tells a customer which channels then wait, and is not offered beside an open form", async () => {

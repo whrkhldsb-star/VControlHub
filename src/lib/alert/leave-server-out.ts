@@ -1,5 +1,5 @@
 import type { AlertRule } from "@prisma/client";
-import { teamWhere, type TeamSession } from "@/lib/auth/team-scope";
+import { isGlobalTeamManager, teamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { NotFoundError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
@@ -9,14 +9,18 @@ import { updateAlertRule, type CreateAlertRuleInput } from "./service";
 
 /**
  * Takes one server out of a rule, as an incident's menu does, and closes what the rule still has open for it; every
- * other server stays watched. Asked twice, the second time changes nothing.
+ * other server stays watched. Asked twice, the second time changes nothing. With a customer selected, an
+ * administrator sees the alerts of the platform's own rules on that customer's servers, and takes a server out of
+ * such a rule from there as well.
  */
 export async function leaveServerOut(ruleId: string, serverId: string, session: TeamSession): Promise<{ rule: AlertRule; paused: boolean }> {
-	const rule = await prisma.alertRule.findFirst({ where: { id: ruleId, ...teamWhere(session) } });
+	const administrator = isGlobalTeamManager(session);
+	const rule = await prisma.alertRule.findFirst({ where: { id: ruleId, ...(administrator ? { OR: [teamWhere(session), { teamId: null }] } : teamWhere(session)) } });
 	if (!rule) throw new NotFoundError(t("backend.alert.ruleNotFound"));
+	const scope = administrator && rule.teamId === null ? { ...session, currentTeamId: null } : session;
 	const change = ruleWatches(rule, serverId) ? withoutServer(rule, serverId) : null;
-	const changed = change ? await updateAlertRule(ruleId, change, session) : rule;
-	await resolveOrphanedAlertIncidents({ ruleTeamWhere: { id: ruleId }, session });
+	const changed = change ? await updateAlertRule(ruleId, change, scope) : rule;
+	await resolveOrphanedAlertIncidents({ ruleTeamWhere: { id: ruleId }, session: scope });
 	return { rule: changed, paused: change?.enabled === false };
 }
 
