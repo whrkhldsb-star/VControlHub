@@ -12,6 +12,7 @@ import type { WebDavStorageNode } from "./webdav-credentials";
 import { normalizeStorageTargetDirectory } from "./path-utils";
 import { isStorageStagingPath } from "./staging-paths";
 import { readDirectoryIndex } from "./directory-index";
+import { keptIndexOfEmptyRoot, removeMissingIndexRows } from "./sync-reconcile";
 
 const logger = createLogger("storage.webdav-sync");
 const WRITE_BATCH_SIZE = 500;
@@ -49,7 +50,7 @@ export async function syncWebDavDirectoryEntries(input: { node: WebDavStorageNod
     const paths = new Set(entries.map((entry) => entry.relativePath));
     phase = "index";
     if (dir.path) await assertNotRecycled(input.node.id, dir.path);
-    const counts = await prisma.$transaction(async (tx) => {
+    const committed = await prisma.$transaction(async (tx) => {
       const counts = { synced: 0, created: 0, updated: 0, deleted: 0 };
       const indexed = new Map<string, IndexedEntry>();
       // Include tombstones in the batch lookup. Read every page before pruning.
@@ -110,26 +111,14 @@ export async function syncWebDavDirectoryEntries(input: { node: WebDavStorageNod
         }
       }
       const stale = [...indexed.values()].filter((entry) => !entry.isDeleted && entry.updatedAt < listingStartedAt && !paths.has(entry.relativePath));
-      // Remote absence is not a user deletion. Remove only live index rows, so a
-      // returning remote object can be indexed again. Existing isDeleted rows are
-      // ambiguous legacy tombstones and MUST NOT be automatically resurrected.
-      for (let offset = 0; offset < stale.length; offset += WRITE_BATCH_SIZE) {
-        counts.deleted += (await tx.fileEntry.deleteMany({
-          where: { storageNodeId: input.node.id, id: { in: stale.slice(offset, offset + WRITE_BATCH_SIZE).map((entry) => entry.id) }, isDeleted: false, updatedAt: { lt: listingStartedAt }, versions: { none: {} }, children: { none: {} } },
-        })).count;
-      }
-      // Conservatively preserve history/children. Do not disguise remote absence as
-      // a recycle-bin tombstone or silently report a completely reconciled listing.
-      // A future remoteMissingAt field must be wired through every reader/writer,
-      // including raw SQL, share/download access and ancestor visibility, atomically.
-      return { ...counts, retainedMissing: stale.length - counts.deleted };
+      const kept = keptIndexOfEmptyRoot({ storageNodeId: input.node.id, driver: input.node.driver, directory: dir.path, listed: paths.size, liveIndexed: stale.length });
+      if (kept) return { counts, kept };
+      const { deleted } = await removeMissingIndexRows({ storageNodeId: input.node.id, stale, listedAt: listingStartedAt, db: tx });
+      return { counts: { ...counts, deleted }, kept };
     }, { isolationLevel: "Serializable", timeout: 60_000 });
     // Only report counters after commit; any page/write/prune failure rolls back.
-    const { retainedMissing, ...committedCounts } = counts;
-    Object.assign(result, committedCounts);
-    if (retainedMissing > 0) {
-      result.errors.push("Some remote-missing entries were retained to preserve file history or child indexes");
-    }
+    Object.assign(result, committed.counts);
+    if (committed.kept) result.errors.push(committed.kept);
   } catch {
     // Allowlisted context only: no exception, upstream body, URL, path or credentials.
     const agent = findStorageDriverCapabilities(input.node.driver)?.serverBinding === "file-share";

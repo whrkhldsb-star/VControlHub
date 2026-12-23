@@ -74,14 +74,24 @@ describe("WebDAV inventory sync", () => {
     expect(mocks.fileEntry.deleteMany).not.toHaveBeenCalled();
   });
 
-  it("reports retained missing indexes instead of silently claiming a clean inventory", async () => {
-    mocks.queryRaw.mockResolvedValueOnce([row("protected", "private-secret.txt")]);
+  it("does not call the folder unreadable because a missing file with saved versions stays listed", async () => {
+    mocks.queryRaw.mockResolvedValueOnce([row("versioned", "dir/versioned.txt")]);
     mocks.fileEntry.deleteMany.mockResolvedValueOnce({ count: 0 });
-    const result = await syncWebDavDirectoryEntries({ node });
-    expect(result.deleted).toBe(0);
-    expect(result.errors).toEqual(["Some remote-missing entries were retained to preserve file history or child indexes"]);
-    expect(JSON.stringify(result)).not.toContain("private-secret");
+    expect(await syncWebDavDirectoryEntries({ node, relativePath: "dir" })).toEqual({ synced: 0, created: 0, updated: 0, deleted: 0, errors: [] });
     expect(mocks.fileEntry.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("keeps the index of a root that is listed as empty: the volume behind it may not be there", async () => {
+    mocks.queryRaw.mockResolvedValueOnce([row("one", "one.txt"), row("two", "two.txt")]);
+    const result = await syncWebDavDirectoryEntries({ node });
+    expect(result).toMatchObject({ deleted: 0, errors: [expect.stringContaining("2")] });
+    expect(mocks.fileEntry.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it("takes what was indexed below a folder that is gone along with it", async () => {
+    mocks.queryRaw.mockResolvedValueOnce([{ ...row("folder", "dir/album"), entryType: "DIRECTORY" }]);
+    await syncWebDavDirectoryEntries({ node, relativePath: "dir" });
+    expect(mocks.fileEntry.deleteMany).toHaveBeenCalledWith({ where: expect.objectContaining({ relativePath: { startsWith: "dir/album/" }, isDeleted: false, versions: { none: {} } }) });
   });
 
   it("reads existing entries in batches and never resurrects tombstones", async () => {
@@ -99,7 +109,7 @@ describe("WebDAV inventory sync", () => {
     mocks.queryRaw.mockResolvedValueOnce([row("gone", "dir/gone.txt"), row("trash", "dir/trash.txt", true)]);
     const result = await syncWebDavDirectoryEntries({ node, relativePath: "dir" });
     expect(result.deleted).toBe(1);
-    expect(mocks.fileEntry.deleteMany).toHaveBeenCalledWith({ where: { storageNodeId: node.id, id: { in: ["gone"] }, isDeleted: false, updatedAt: { lt: expect.any(Date) }, versions: { none: {} }, children: { none: {} } } });
+    expect(mocks.fileEntry.deleteMany).toHaveBeenCalledWith({ where: { storageNodeId: node.id, OR: [{ id: "gone", updatedAt: new Date(0) }], isDeleted: false, versions: { none: {} }, children: { none: {} } } });
     expect(mocks.fileEntry.updateMany).not.toHaveBeenCalled();
     mocks.list.mockResolvedValue([remote("dir/gone.txt")]);
     mocks.queryRaw.mockResolvedValueOnce([]);
@@ -154,20 +164,20 @@ describe("WebDAV inventory sync", () => {
   });
 
   it("prunes in bounded batches only after the complete paginated read", async () => {
-    mocks.queryRaw.mockResolvedValueOnce(Array.from({ length: 2000 }, (_, i) => row(`id-${i}`, `file-${i}`))).mockResolvedValueOnce([row("last", "last.txt")]);
-    mocks.fileEntry.deleteMany.mockImplementation(async ({ where }) => ({ count: where.id.in.length }));
-    const result = await syncWebDavDirectoryEntries({ node });
+    mocks.queryRaw.mockResolvedValueOnce(Array.from({ length: 2000 }, (_, i) => row(`id-${i}`, `dir/file-${i}`))).mockResolvedValueOnce([row("last", "dir/last.txt")]);
+    mocks.fileEntry.deleteMany.mockImplementation(async ({ where }) => ({ count: where.OR.length }));
+    const result = await syncWebDavDirectoryEntries({ node, relativePath: "dir" });
     expect(result.deleted).toBe(2001);
     expect(mocks.queryRaw.mock.calls[1]![0].values).toContain("id-1999");
     expect(mocks.fileEntry.deleteMany).toHaveBeenCalledTimes(5);
-    expect(mocks.fileEntry.deleteMany.mock.calls.every(([arg]) => arg.where.id.in.length <= 500)).toBe(true);
+    expect(mocks.fileEntry.deleteMany.mock.calls.every(([arg]) => arg.where.OR.length <= 500)).toBe(true);
     expect(mocks.queryRaw.mock.invocationCallOrder[1]).toBeLessThan(mocks.fileEntry.deleteMany.mock.invocationCallOrder[0]!);
   });
 
   it("discards counters when a later prune batch fails", async () => {
-    mocks.queryRaw.mockResolvedValueOnce(Array.from({ length: 501 }, (_, i) => row(`id-${i}`, `file-${i}`)));
+    mocks.queryRaw.mockResolvedValueOnce(Array.from({ length: 501 }, (_, i) => row(`id-${i}`, `dir/file-${i}`)));
     mocks.fileEntry.deleteMany.mockResolvedValueOnce({ count: 500 }).mockRejectedValueOnce(new Error("secret"));
-    const result = await syncWebDavDirectoryEntries({ node });
+    const result = await syncWebDavDirectoryEntries({ node, relativePath: "dir" });
     expect(result.deleted).toBe(0);
     expect(result.errors).toHaveLength(1);
     expect(mocks.warn).toHaveBeenCalledWith("WebDAV directory sync failed", { storageNodeId: node.id, phase: "index" });
