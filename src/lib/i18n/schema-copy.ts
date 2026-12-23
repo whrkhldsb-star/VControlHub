@@ -217,6 +217,7 @@ export const SCHEMA_COPY_ZH: Readonly<Record<string, string>> = {
 	"totalSize must be at least 1": "totalSize 至少为 1",
 	"totalSize must be an integer": "totalSize 必须是整数",
 	"Unknown operation task status": "未知的操作任务状态",
+	"Unknown task source": "未知的任务来源",
 	"Unsupported action": "不支持的操作",
 	"Use 64 hexadecimal characters or 32 colon-separated bytes": "请填写 64 位十六进制字符，或 32 个以冒号分隔的字节",
 	"Use a Windows OpenSSH path such as /C:/VControlHub/Files": "请使用 Windows OpenSSH 路径，例如 /C:/VControlHub/Files",
