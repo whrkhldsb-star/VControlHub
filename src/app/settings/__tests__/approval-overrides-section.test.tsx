@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { configure, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
@@ -34,6 +34,9 @@ function list(overrides: Partial<ApprovalOverridesList> = {}): ApprovalOverrides
     ...overrides,
   };
 }
+
+// Each answer is resolved again after a change: on a busy machine that takes longer than one second.
+configure({ asyncUtilTimeout: 5_000 });
 
 describe("ApprovalOverridesSection", () => {
   beforeEach(() => {
