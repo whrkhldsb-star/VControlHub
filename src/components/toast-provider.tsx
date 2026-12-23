@@ -101,9 +101,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <ToastContext.Provider value={{ toasts, addToast, removeToast }}>
       {children}
       {/* A phone's bottom edge holds the navigation and a page's own controls: a sheet's actions, the AI page's
-          composer and its stop button. Its toasts take the top, under the top bar, and never reach down that far. */}
-      <div className="pointer-events-none fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-3 z-[var(--z-toast,60)] flex max-h-[calc(100dvh-6rem)] w-[min(24rem,calc(100vw-1.5rem))] flex-col gap-2 overflow-y-auto lg:bottom-5 lg:right-5
-        max-sm:bottom-auto max-sm:top-[calc(var(--topbar-height)+0.5rem+env(safe-area-inset-top))] max-sm:max-h-[30dvh]">
+          composer and its stop button. Its toasts take the top, under the top bar, and never reach down that far.
+          The AI's approval sheet fills a phone: the decision's title and risk stand at its top, its two buttons at
+          its foot, so meanwhile toasts stand just above those buttons, over neither. */}
+      <div data-toast-region="" className="pointer-events-none fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-3 z-[var(--z-toast,60)] flex max-h-[calc(100dvh-6rem)] w-[min(24rem,calc(100vw-1.5rem))] flex-col gap-2 overflow-y-auto lg:bottom-5 lg:right-5
+        max-sm:bottom-auto max-sm:top-[calc(var(--topbar-height)+0.5rem+env(safe-area-inset-top))] max-sm:max-h-[30dvh]
+        max-sm:[:root:has([data-approval-sheet])_&]:top-auto max-sm:[:root:has([data-approval-sheet])_&]:bottom-[calc(5.5rem+env(safe-area-inset-bottom))]">
         {toasts.map((toast) => {
           const style = TOAST_STYLES[toast.type];
           const Icon = TOAST_ICONS[toast.type];

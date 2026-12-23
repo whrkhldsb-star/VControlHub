@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef } from "react";
 
 import type { ToastFn } from "@/components/toast-provider";
 import { useI18n } from "@/lib/i18n/use-locale";
+import { useResultsShownOnPage } from "@/lib/ui/results-on-page";
 import {
   mergePendingApprovals,
   pendingApprovalsFromMessages,
@@ -68,6 +69,14 @@ export function useAiTrackedChat(
     ).filter((approval) => !decidedActionIds.has(approval.actionId))
       .map((approval) => (unconfirmableIds.has(approval.actionId) ? { ...approval, unconfirmable: true } : approval));
   }, [messages, streamedPendingApprovals, decidedActionIds, unconfirmableIds]);
+
+  // The open conversation prints the result of every command it ran on that command's card: no toast for it here.
+  const ranHere = useMemo(() => [
+    ...messages.filter((message) => !activeConvId || !message.conversationId || message.conversationId === activeConvId)
+      .flatMap((message) => (message.hostedActions ?? []).map((action) => action.commandRequestId)),
+    ...Object.values(tracker.tracked).map((action) => action.commandRequestId),
+  ].filter((id): id is string => Boolean(id)), [messages, activeConvId, tracker.tracked]);
+  useResultsShownOnPage(ranHere);
 
   return { stream, tracker, pendingApprovals };
 }

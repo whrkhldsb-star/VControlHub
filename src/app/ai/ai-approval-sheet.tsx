@@ -44,7 +44,7 @@ export function AiApprovalSheet({ approvals, highlighted, onClose, renderCard }:
         </div>
       )}
       {approvals.map((item) => (
-        <div key={item.actionId} hidden={item !== current} className="min-h-0 flex-1">
+        <div key={item.actionId} hidden={item !== current} data-approval-sheet="" className="min-h-0 flex-1">
           {renderCard(item)}
         </div>
       ))}

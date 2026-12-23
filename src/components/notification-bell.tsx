@@ -17,6 +17,8 @@ import { getErrorMessage } from "@/lib/http/error-message";
 import { localizeNotification, type NotificationMessageCode } from "@/lib/notification/message";
 import { useNotificationLink } from "@/components/use-notification-link";
 import { formatNotificationTimeAgo } from "@/lib/notification/time-ago";
+import { isRecord } from "@/lib/type-guards";
+import { resultShownOnPage } from "@/lib/ui/results-on-page";
 import { IconBell } from "./nav-icons";
 import { useDismiss } from "./ui/menu";
 import { useToast } from "./toast-provider";
@@ -46,6 +48,14 @@ function playNotificationSound() {
  * and a toast per step covered the composer and its stop button on a phone. The inbox and its badge still count them.
  */
 const SHOWN_ON_AI_CARD: ReadonlySet<string> = new Set<NotificationMessageCode>(["commandAutoCompleted", "commandAutoFailed"]);
+
+/** What became of a command: no toast where the page already shows that command's result (`useResultsShownOnPage`). */
+const COMMAND_RESULTS: ReadonlySet<string> = new Set<NotificationMessageCode>([
+	"commandCompleted", "commandFailed", "commandCancelled", "commandAutoCompleted", "commandAutoFailed",
+]);
+function resultOnThisPage(code: string | null | undefined, params: unknown): boolean {
+	return COMMAND_RESULTS.has(code ?? "") && isRecord(params) && typeof params.requestId === "string" && resultShownOnPage(params.requestId);
+}
 
 /* ── Notification bell with real-time WebSocket push ──────── */
 
@@ -165,6 +175,7 @@ export function NotificationBell() {
 		const preferences = readUserPreferencesCache() ?? defaultUserPreferences;
 		if (!preferences.notificationsEnabled) return;
 		if (onAiPage && SHOWN_ON_AI_CARD.has(lastNotification.messageCode ?? "")) return;
+		if (resultOnThisPage(lastNotification.messageCode, lastNotification.messageParams)) return;
 		const { title, message } = localizeNotification(lastNotification, t);
 		if (!isOpen) addToast("info", title || message);
 		if (preferences.notificationSound) playNotificationSound();

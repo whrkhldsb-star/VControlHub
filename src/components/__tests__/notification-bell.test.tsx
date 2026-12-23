@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 
 import { NotificationBell } from "../notification-bell";
+import { useResultsShownOnPage } from "@/lib/ui/results-on-page";
 import { api } from "@/lib/http/api-client";
 
 const ws = vi.hoisted(() => ({ state: {
@@ -63,6 +64,33 @@ describe("NotificationBell", () => {
     ws.state = { ...ws.state, lastNotification: notice("step-3", "commandAutoCompleted"), unreadCount: 4 };
     view.rerender(<NotificationBell />);
     expect(await screen.findByText("Command run by the AI completed")).toBeInTheDocument();
+  });
+
+  it("[r8 C2] raises no toast for the result of a command the open page shows, and still counts it", async () => {
+    ws.state = { ...ws.state, connected: true, hasInitialCount: true };
+    window.localStorage.setItem("vps-preferences", JSON.stringify({ notificationsEnabled: true, notificationSound: false }));
+    navigation.pathname = "/ai";
+    function Conversation({ ran }: { ran: string[] }) {
+      useResultsShownOnPage(ran);
+      return <NotificationBell />;
+    }
+    const notice = (id: string, messageCode: string, requestId: string) => ({
+      id, title: id, message: "", messageCode, messageParams: { titleKey: "notification.command.generic", requestId }, createdAt: new Date().toISOString(),
+    });
+    const view = render(<Conversation ran={["req-restart"]} />, { locale: "en" });
+    ws.state = { ...ws.state, lastNotification: notice("restarted", "commandCompleted", "req-restart"), unreadCount: 1 };
+    view.rerender(<Conversation ran={["req-restart"]} />);
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Notifications" })).toHaveTextContent("1");
+
+    // A command the page does not show still announces its result, and so does this one once the page is gone.
+    ws.state = { ...ws.state, lastNotification: notice("elsewhere", "commandCompleted", "req-other"), unreadCount: 2 };
+    view.rerender(<Conversation ran={["req-restart"]} />);
+    expect(await screen.findByRole("status")).toHaveTextContent("Command execution completed");
+    view.rerender(<Conversation ran={[]} />);
+    ws.state = { ...ws.state, lastNotification: notice("restarted-again", "commandFailed", "req-restart"), unreadCount: 3 };
+    view.rerender(<Conversation ran={[]} />);
+    expect(await screen.findByText("Command execution failed")).toBeInTheDocument();
   });
 
   it("applies notification preferences to new alerts while keeping the inbox count", async () => {
