@@ -15,11 +15,11 @@ export const zh: Record<string, string> = {
 	"qsPage.title": "快捷服务",
 	"qsPage.description": "一键安装常用自托管服务，自动 Docker 部署，安装即用。",
 	"qsPage.eyebrow": "快捷服务",
-	"qsPage.targetNode": "部署节点",
+	"qsPage.targetNode": "部署服务器",
 	"qsPage.targetHubHost": "本机（控制面）",
-	"qsPage.targetNodeRemote": "所选 VPS",
+	"qsPage.targetNodeRemote": "所选服务器",
 	"qsPage.targetNodeHubHint": "安装/启停将在 VControlHub 本机 Docker 上执行。",
-	"qsPage.targetNodeRemoteHint": "安装/启停将通过 SSH 在所选 VPS 的 Docker 上执行。",
+	"qsPage.targetNodeRemoteHint": "安装/启停将通过 SSH 在所选服务器的 Docker 上执行。",
 	// quick-service-card
 	"qsPage.statusAvailable": "未安装",
 	"qsPage.statusInstalling": "安装中…",
@@ -70,7 +70,7 @@ export const zh: Record<string, string> = {
 	"qsPage.uninstallBody": "将卸载 {name}，容器将被删除。默认保留宿主机数据目录，方便重新安装后继续使用。",
 	"qsPage.alsoDeleteData": "同时删除数据目录",
 	"qsPage.dataDeleteHint": "仅删除该服务模板记录的 `/opt/` 或 `/srv/` 下挂载目录；不会删除 Docker socket、时区文件或根目录。",
-	"qsPage.remoteDataDeleteUnsupported": "远程 VPS 不支持自动删除宿主机目录；卸载只会删除容器并保留数据。",
+	"qsPage.remoteDataDeleteUnsupported": "远程服务器不支持自动删除宿主机目录；卸载只会删除容器并保留数据。",
 	"qsPage.confirmUninstall": "确认卸载",
 
 	// pending-source-delete-dialog
@@ -111,7 +111,7 @@ export const zh: Record<string, string> = {
 	// quick-services-client
 	"qsPage.loading": "加载中…",
 	"qsPage.loadFailedFallback": "加载失败",
-	"qsPage.noInstallTargets": "当前账号没有可安装服务的节点；快捷服务需要在你有管理权限的节点上运行。",
+	"qsPage.noInstallTargets": "当前账号没有可安装服务的服务器；快捷服务需要在你有管理权限的服务器上运行。",
 	"qsPage.sourcesLoadFailed": "应用源加载失败，内置服务仍可正常使用",
 	"qsPage.categoryFilter": "应用分类",
 	"qsPage.categoryAll": "全部分类",
@@ -376,11 +376,11 @@ export const en: Record<string, string> = {
 	"qsPage.title": "Quick services",
 	"qsPage.description": "One-click install for common self-hosted services with automatic Docker deployment.",
 	"qsPage.eyebrow": "Quick services",
-	"qsPage.targetNode": "Target node",
+	"qsPage.targetNode": "Target server",
 	"qsPage.targetHubHost": "Hub host (control plane)",
-	"qsPage.targetNodeRemote": "Selected VPS",
+	"qsPage.targetNodeRemote": "Selected server",
 	"qsPage.targetNodeHubHint": "Install/start/stop runs on the VControlHub host Docker.",
-	"qsPage.targetNodeRemoteHint": "Install/start/stop runs on the selected VPS Docker over SSH.",
+	"qsPage.targetNodeRemoteHint": "Install/start/stop runs on the selected server Docker over SSH.",
 	// quick-service-card
 	"qsPage.statusAvailable": "Not installed",
 	"qsPage.statusInstalling": "Installing…",
@@ -431,7 +431,7 @@ export const en: Record<string, string> = {
 	"qsPage.uninstallBody": "{name} will be uninstalled; the container will be removed. Host data directories are kept by default so you can reuse them on reinstall.",
 	"qsPage.alsoDeleteData": "Also delete data directory",
 	"qsPage.dataDeleteHint": "Only `/opt/` or `/srv/` mounts tracked for this template will be removed. Docker socket, timezone files, and root are not touched.",
-	"qsPage.remoteDataDeleteUnsupported": "Automatic host-directory deletion is unavailable for remote VPS targets; uninstall removes the container and retains its data.",
+	"qsPage.remoteDataDeleteUnsupported": "Automatic host-directory deletion is unavailable for remote server targets; uninstall removes the container and retains its data.",
 	"qsPage.confirmUninstall": "Uninstall",
 
 	// pending-source-delete-dialog
@@ -472,7 +472,7 @@ export const en: Record<string, string> = {
 	// quick-services-client
 	"qsPage.loading": "Loading…",
 	"qsPage.loadFailedFallback": "Load failed",
-	"qsPage.noInstallTargets": "This account has no node to install services on; quick services run on a node you may manage.",
+	"qsPage.noInstallTargets": "This account has no server to install services on; quick services run on a server you may manage.",
 	"qsPage.sourcesLoadFailed": "App sources failed to load; built-in services remain available",
 	"qsPage.categoryFilter": "App category",
 	"qsPage.categoryAll": "All categories",

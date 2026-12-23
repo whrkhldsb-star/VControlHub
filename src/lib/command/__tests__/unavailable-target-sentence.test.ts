@@ -34,6 +34,6 @@ describe("a command refused for its targets", () => {
 			{ ...ready, id: "s1", name: "web-1", metricSnapshots: offlineSample("ok") },
 			{ ...ready, id: "s2", name: "db-1", onboardingStatus: "PENDING", metricSnapshots: [] },
 		]);
-		await expect(assertCommandTargetServersInScope(["s1", "s2"], session)).rejects.toThrow("一个或多个目标 VPS 尚未完成初始化");
+		await expect(assertCommandTargetServersInScope(["s1", "s2"], session)).rejects.toThrow("一个或多个目标服务器尚未完成初始化");
 	});
 });

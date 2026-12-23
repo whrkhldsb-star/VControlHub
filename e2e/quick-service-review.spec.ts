@@ -16,7 +16,7 @@ test("changed remote catalog definition requires a second review before enqueue"
 		await route.fulfill({ response, json: { ...catalog, docker: { ...catalog.docker, available: true }, usedPorts: [] } });
 	});
 	const page = await lab.page(ctx, `/quick-services?server=${serverId}`);
-	await page.getByRole("combobox", { name: /Target node/i }).selectOption(serverId);
+	await page.getByRole("combobox", { name: /Target server/i }).selectOption(serverId);
 	await page.getByRole("tab", { name: /Community/i }).click();
 	await page.locator("#quick-service-search").fill(slug);
 	const card = page.locator("[data-card]").filter({ has: page.getByRole("heading", { name: slug, exact: true }) }).last();

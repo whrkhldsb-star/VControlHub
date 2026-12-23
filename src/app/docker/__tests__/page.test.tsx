@@ -157,7 +157,7 @@ describe("DockerPage", () => {
 		vi.mocked(api.get).mockRejectedValue(new ApiError(502, { dockerIssue: "ssh", message: "SSH 连接失败", installHint: "请检查端口" }));
 		render(wrap(<DockerPageClient initialServers={[{ id: "srv_1", name: "web", host: "example.test" }]} canManageHubHost={false} />));
 		expect(await screen.findAllByText("SSH 连接失败 请检查端口")).toHaveLength(1);
-		expect(screen.getByRole("link", { name: "去节点诊断" })).toHaveAttribute("href", "/servers?serverId=srv_1");
+		expect(screen.getByRole("link", { name: "去服务器诊断" })).toHaveAttribute("href", "/servers?serverId=srv_1");
 		expect(screen.queryByText(/API Error/)).not.toBeInTheDocument();
 	});
 

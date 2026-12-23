@@ -45,7 +45,7 @@ export function remoteVpsDockerScope(serverId: string, serverName: string): Dock
 		socketPath: "/var/run/docker.sock",
 		serverId,
 		serverName,
-		warning: `Managing Docker on remote VPS "${serverName}" via SSH. Container operations are executed on the remote host.`,
+		warning: `Managing Docker on remote server "${serverName}" via SSH. Container operations are executed on the remote host.`,
 	};
 }
 

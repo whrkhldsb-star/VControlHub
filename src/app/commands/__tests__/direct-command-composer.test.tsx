@@ -26,11 +26,11 @@ it("keeps the search available when a populated inventory has no matches", () =>
 	mount({ initial: {} });
 	const search = screen.getByRole("searchbox");
 	fireEvent.change(search, { target: { value: "unlisted" } });
-	expect(screen.getByText("No matching nodes")).toBeVisible();
+	expect(screen.getByText("No matching servers")).toBeVisible();
 	expect(screen.queryByText("No servers to select yet")).toBeNull();
 	fireEvent.change(search, { target: { value: "Alpha" } });
 	expect(screen.getByLabelText(/Alpha/)).toBeEnabled();
-	expect(screen.queryByText("No matching nodes")).toBeNull();
+	expect(screen.queryByText("No matching servers")).toBeNull();
 });
 
 it("preselects only available targets, dispatches to several servers at once and uses the server receipt", async () => {
@@ -45,7 +45,7 @@ it("preselects only available targets, dispatches to several servers at once and
 	expect(await screen.findByText("Pending approval")).toBeVisible(); expect(screen.queryByText("PENDING_APPROVAL")).toBeNull();
 	expect(screen.getByText("Targets: 1")).toBeVisible(); expect(screen.getByText(/High/)).toBeVisible();
 	// A blank title is a neutral label, never a copy of the (possibly secret) command line.
-	expect(command.mock.calls[0]![0]).toMatchObject({ title: "Run VPS command", serverIds: ["a", "b"] });
+	expect(command.mock.calls[0]![0]).toMatchObject({ title: "Run server command", serverIds: ["a", "b"] });
 	expect(command.mock.calls[0]![0].title).not.toContain("uptime");
 	expect(command.mock.calls[0]![0]).not.toHaveProperty("approvalRequired");
 	expect(screen.getByRole("link", { name: "View request details" })).toHaveAttribute("href", "/requests?requestId=cmd%2F1");

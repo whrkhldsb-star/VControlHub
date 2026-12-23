@@ -76,7 +76,7 @@ describe("ScheduledTaskListClient", () => {
     expect(screen.getByText("预览：每天 2:00 执行")).toBeInTheDocument();
     await actor.type(screen.getByRole("textbox", { name: "命令内容" }), "journalctl --vacuum-time=7d");
     await actor.click(screen.getByRole("checkbox", { name: "主节点" }));
-    expect(screen.getByRole("group", { name: "目标节点" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "目标服务器" })).toBeInTheDocument();
     await actor.click(screen.getByRole("button", { name: "创建任务" }));
 
     await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/scheduled-tasks", {
@@ -235,7 +235,7 @@ describe("ScheduledTaskListClient", () => {
 
     await actor.click(screen.getByRole("button", { name: "创建定时任务" }));
 
-    expect(screen.getByText(/当前没有已启用的 VPS/)).toBeInTheDocument();
+    expect(screen.getByText(/当前没有已启用的服务器/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "创建任务" })).toBeDisabled();
     expect(api.post).not.toHaveBeenCalled();
   });
@@ -378,7 +378,7 @@ describe("ScheduledTaskListClient", () => {
     await actor.type(screen.getByRole("textbox", { name: "命令内容" }), "df -h");
     await actor.click(screen.getByRole("button", { name: "创建任务" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("请至少选择一台目标服务器");
-    expect(screen.queryByText(/当前没有已启用的 VPS/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/当前没有已启用的服务器/)).not.toBeInTheDocument();
     expect(api.post).not.toHaveBeenCalled();
   });
 

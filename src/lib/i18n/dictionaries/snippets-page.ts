@@ -58,7 +58,7 @@ export const zh: Record<string, string> = {
 	"snippetsPage.guide.title": "代码片段库适合保存什么",
 	"snippetsPage.guide.summary": "随时复制的参考脚本和配置，不会直接执行",
 	"snippetsPage.guide.step1": "代码片段用于保存常用命令、Nginx 配置或排障脚本，点击卡片上的“复制”即可带到终端或编辑器使用。",
-	"snippetsPage.guide.step2": "如果需要带变量占位符、审批流并一键下发到多台 VPS，请使用“命令模板”。",
+	"snippetsPage.guide.step2": "如果需要带变量占位符、审批流并一键下发到多台服务器，请使用“命令模板”。",
 	"snippetsPage.eyebrow": "代码片段",
 	"snippetsPage.empty": "暂无代码片段",
 	"snippetsPage.noMatch": "无匹配结果",

@@ -241,7 +241,7 @@ describe("deployment service", () => {
   });
 
   it("rejects deployment requests without at least one target server", async () => {
-    await expect(createDeploymentRunFromTemplate({ templateId: "tmpl1", serverIds: [], variables: { pkg: "nginx" }, requesterId: "u1" }, PLATFORM)).rejects.toThrow("至少选择 1 台目标 VPS");
+    await expect(createDeploymentRunFromTemplate({ templateId: "tmpl1", serverIds: [], variables: { pkg: "nginx" }, requesterId: "u1" }, PLATFORM)).rejects.toThrow("至少选择 1 台目标服务器");
     expect(mockPrisma.deploymentRun.create).not.toHaveBeenCalled();
   });
 

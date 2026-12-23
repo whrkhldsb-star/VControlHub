@@ -111,10 +111,10 @@ describe("QuickServicesClient", () => {
 
 		render(<QuickServicesClient canManage canManageHubHost />);
 		const user = userEvent.setup();
-		await user.selectOptions(await screen.findByLabelText("部署节点"), "srv_win");
+		await user.selectOptions(await screen.findByLabelText("部署服务器"), "srv_win");
 
 		expect(await screen.findByText("Quick services need a Linux node")).toBeInTheDocument();
-		const select = screen.getByLabelText("部署节点");
+		const select = screen.getByLabelText("部署服务器");
 		await user.selectOptions(select, "");
 		await waitFor(() => expect(select).toHaveValue(""));
 	});
@@ -213,7 +213,7 @@ describe("QuickServicesClient", () => {
 		await tick(12_000);
 		expect(reads).toHaveBeenCalledTimes(3);
 		await act(async () => {
-			if (changeTarget) fireEvent.change(screen.getByLabelText("部署节点"), { target: { value: target.id } });
+			if (changeTarget) fireEvent.change(screen.getByLabelText("部署服务器"), { target: { value: target.id } });
 			else fireEvent.click(screen.getByRole("button", { name: "重试" }));
 		});
 		expect(reads).toHaveBeenCalledTimes(4);
@@ -261,7 +261,7 @@ describe("QuickServicesClient", () => {
 
 		render(<QuickServicesClient canManage canManageHubHost />);
 
-		const targetSelect = await screen.findByRole("combobox", { name: "部署节点" });
+		const targetSelect = await screen.findByRole("combobox", { name: "部署服务器" });
 		const firstInstall = screen.getAllByRole("button", { name: "一键安装" })[0]!;
 		expect(targetSelect.compareDocumentPosition(firstInstall) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 		await user.selectOptions(targetSelect, "server-remote");
@@ -269,7 +269,7 @@ describe("QuickServicesClient", () => {
 		await user.click(screen.getAllByRole("button", { name: "一键安装" })[0]!);
 
 		const dialog = await screen.findByRole("dialog", { name: "安装 AList 网盘" });
-		expect(dialog).toHaveTextContent("部署节点：Production VPS");
+		expect(dialog).toHaveTextContent("部署服务器：Production VPS");
 		await waitFor(() => {
 			expect(api.get).toHaveBeenCalledWith(
 				"/api/quick-services/check-port?port=5244&serverId=server-remote",
@@ -570,7 +570,7 @@ describe("QuickServicesClient", () => {
 
 			render(<QuickServicesClient canManage canManageHubHost={false} />);
 
-			const select = await screen.findByRole("combobox", { name: "部署节点" });
+			const select = await screen.findByRole("combobox", { name: "部署服务器" });
 			await waitFor(() => expect((select as HTMLSelectElement).value).toBe("srv_a"));
 			expect(within(select).queryByRole("option", { name: /本机/ })).toBeNull();
 		});
@@ -583,7 +583,7 @@ describe("QuickServicesClient", () => {
 
 			render(<QuickServicesClient canManage canManageHubHost />);
 
-			const select = await screen.findByRole("combobox", { name: "部署节点" });
+			const select = await screen.findByRole("combobox", { name: "部署服务器" });
 			expect(within(select).getByRole("option", { name: /本机/ })).toBeTruthy();
 			expect((select as HTMLSelectElement).value).toBe("");
 		});
@@ -598,7 +598,7 @@ describe("QuickServicesClient", () => {
 
 		await waitFor(() => expect(api.get).toHaveBeenCalledWith("/api/quick-services?serverId=server-remote"));
 		expect(api.get).not.toHaveBeenCalledWith("/api/app-sources?includeApps=false");
-		expect(screen.getByRole("combobox", { name: /部署节点|Target node/ })).toHaveValue("server-remote");
+		expect(screen.getByRole("combobox", { name: /部署服务器|Target server/ })).toHaveValue("server-remote");
 		expect(screen.queryByText(/应用源|App sources/)).not.toBeInTheDocument();
 	});
 });

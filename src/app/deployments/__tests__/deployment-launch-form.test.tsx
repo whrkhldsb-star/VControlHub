@@ -32,7 +32,7 @@ describe("DeploymentLaunchForm", () => {
 		loadTargets.mockResolvedValue({ rows: servers, total: 1, enabledCount: 1, page: 1, pageSize: 24 });
 		render(<DeploymentLaunchForm templates={templates} />);
 
-		expect(screen.getByText("该模板没有变量，可直接选择目标 VPS 提交。")).toBeInTheDocument();
+		expect(screen.getByText("该模板没有变量，可直接选择目标服务器提交。")).toBeInTheDocument();
 
 		fireEvent.change(screen.getByLabelText("部署模板"), { target: { value: "tmpl_2" } });
 
@@ -40,7 +40,7 @@ describe("DeploymentLaunchForm", () => {
 		expect(screen.getByLabelText("version")).toHaveAttribute("name", "variables.version");
 		expect(screen.getByText("部署指定版本")).toBeInTheDocument();
 		expect(screen.getByText(/deploy <app> --version <version>/)).toBeInTheDocument();
-		const serverList = screen.getByText("目标 VPS").closest("div")?.parentElement;
+		const serverList = screen.getByText("目标服务器").closest("div")?.parentElement;
 		expect(serverList).toBeTruthy();
 		expect(await within(serverList as HTMLElement).findByText(/香港 VPS/)).toBeInTheDocument();
 		expect(serverList).toHaveTextContent("提交前可预览命令和目标。选择多台服务器后，可先在一台上验证，并设置失败后停止派发。");
@@ -50,8 +50,8 @@ describe("DeploymentLaunchForm", () => {
 		loadTargets.mockResolvedValue({ rows: [], total: 0, enabledCount: 0, page: 1, pageSize: 24 });
 		render(<DeploymentLaunchForm templates={templates} />);
 
-		expect(await screen.findByText("暂无可用 VPS，不能发起部署。")).toBeInTheDocument();
-		expect(screen.getByRole("link", { name: "去添加 VPS" })).toHaveAttribute("href", "/servers");
+		expect(await screen.findByText("暂无可用服务器，不能发起部署。")).toBeInTheDocument();
+		expect(screen.getByRole("link", { name: "去添加服务器" })).toHaveAttribute("href", "/servers");
 		expect(screen.queryByRole("button", { name: "提交部署审批" })).not.toBeInTheDocument();
 	});
 

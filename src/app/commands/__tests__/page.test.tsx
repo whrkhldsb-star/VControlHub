@@ -23,10 +23,10 @@ it.each([true, false])("shows the next step for an empty inventory according to 
 	renderWithI18n(await CommandsPage({}), { locale: "en" });
 	expect(screen.getByText("No servers to select yet")).toBeVisible();
 	expect(screen.queryByRole("searchbox")).toBeNull();
-	expect(screen.queryByRole("button", { name: "Select all enabled nodes" })).toBeNull();
-	expect(screen.queryByText("No matching nodes")).toBeNull();
-	expect(screen.queryByText("Select at least one target node.")).toBeNull();
-	const add = screen.queryByRole("link", { name: "Add VPS" });
+	expect(screen.queryByRole("button", { name: "Select all enabled servers" })).toBeNull();
+	expect(screen.queryByText("No matching servers")).toBeNull();
+	expect(screen.queryByText("Select at least one target server.")).toBeNull();
+	const add = screen.queryByRole("link", { name: "Add server" });
 	if (canAdd) expect(add).toHaveAttribute("href", "/servers#servers-create");
 	else {
 		expect(add).toBeNull();

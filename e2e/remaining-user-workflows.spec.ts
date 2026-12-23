@@ -294,7 +294,7 @@ test("primary operator workflows expose target context and progressive controls"
 	await login(page);
 
 	await page.goto("/quick-services");
-	const target = page.getByRole("combobox", { name: /部署节点|Target node/i });
+	const target = page.getByRole("combobox", { name: /部署服务器|Target server/i });
 	await expect(target).toBeVisible();
 	await expect(target).toHaveValue("");
 	await expect(page.locator("body")).toContainText(/Hub 本机|Hub host/i);
@@ -315,7 +315,7 @@ test("primary operator workflows expose target context and progressive controls"
 	await expect(page.getByText(/迁移部署导出|Migration deployment export/i).locator("xpath=ancestor::details[1]")).not.toHaveAttribute("open", "");
 
 	await page.goto("/servers");
-	await page.getByRole("tab", { name: /添加 VPS|Add VPS/i }).click();
+	await page.getByRole("tab", { name: /添加服务器|Add server/i }).click();
 	await expect(page.getByText(/成本同步（可选）|Cost tracking \(optional\)/i).locator("xpath=ancestor::details[1]")).not.toHaveAttribute("open", "");
 	await expect(page.getByText(/云盘与高级设置（可选）|Storage and advanced settings \(optional\)/i).locator("xpath=ancestor::details[1]")).not.toHaveAttribute("open", "");
 	await expect(page.getByRole("button", { name: /检测连接并获取指纹|Check connection and get fingerprint/i })).toBeVisible();
