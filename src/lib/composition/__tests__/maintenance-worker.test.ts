@@ -81,6 +81,8 @@ vi.mock("@/lib/upload/service", () => ({
   sweepExpiredMediaUploadSessions: vi.fn(async () => 0),
 }));
 
+vi.mock("@/lib/upload/staging", () => ({ sweepOrphanedUploadStaging: vi.fn(async () => ({ directories: 0, files: 0 })) }));
+
 vi.mock("@/lib/auth/session-revocation", () => ({
   pruneExpiredRevokedSessions: mocks.pruneExpiredRevokedSessions,
 }));
