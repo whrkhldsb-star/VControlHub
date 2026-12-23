@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ToastProvider } from "@/components/toast-provider";
+import { SessionGateProvider } from "@/lib/auth/session-context";
+import { gateFromRoles } from "@/lib/auth/session-gate";
 import { AlertRuleListClient } from "../alert-rule-list-client";
 
 vi.mock("@/lib/auth/require-session", () => ({
@@ -204,6 +206,29 @@ describe("alert rules client", () => {
 
 		await waitFor(() => expect(screen.getByText("Webhook rule")).toBeInTheDocument());
 		expect(screen.queryByText(/secret-token/)).not.toBeInTheDocument();
+	});
+
+	it("[B4] offers the switch to all customers where it says the platform's rules are listed there", async () => {
+		const user = userEvent.setup();
+		const reload = vi.fn();
+		vi.stubGlobal("location", { ...window.location, reload });
+		vi.mocked(api.post).mockResolvedValueOnce({ success: true });
+		const platformRule = {
+			id: "platform-rule", name: "CPU 使用率过高", metric: "cpu_usage", operator: "gte", threshold: 90, durationSeconds: 0,
+			serverIds: [], excludedServerIds: [], notifyChannels: ["in_app"], webhookConfigured: false, cooldownMinutes: 10,
+			playbookIds: [], escalationMinutes: 30, onCallUserIds: [], silenceWindows: [], enabled: true, lastTriggeredAt: null,
+			createdAt: "2026-01-01T00:00:00.000Z",
+		};
+		render(wrap(
+			<SessionGateProvider value={gateFromRoles(["admin"], undefined, "team-own")}>
+				<AlertRuleListClient header={header} defaultEscalationMinutes={30} rules={[]} platformRules={[platformRule]} servers={[]} canManage={true} />
+			</SessionGateProvider>,
+		));
+		expect(screen.getByText(/1 条平台规则对所有客户的服务器生效/)).toBeInTheDocument();
+		await user.click(screen.getByRole("button", { name: "切换到全部客户" }));
+		await waitFor(() => expect(reload).toHaveBeenCalledOnce());
+		expect(api.post).toHaveBeenCalledWith("/api/teams/switch", { teamId: null });
+		vi.unstubAllGlobals();
 	});
 
 	it("surfaces alert rule toggle failures and keeps the rule unchanged", async () => {

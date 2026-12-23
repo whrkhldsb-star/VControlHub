@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ActionButton } from "@/components/action-button";
 import { AlertChannelUse } from "@/components/alert-channel-use";
+import { LookInAllCustomers } from "@/components/look-in-all-customers";
 import { Notice } from "@/components/ui-primitives";
 import { Card, CountBadge, EmptyState, PageHeader, Section } from "@/components/page-shell";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -197,7 +198,10 @@ export function AlertRuleListClient({
 						variant="boxed"
 						title={t(platformRules.length > 0 ? "alertRulesPage.watchedByPlatform" : "alertRulesPage.empty")}
 						text={platformRules.length > 0 ? t("alertRulesPage.watchedByPlatformHint", { count: platformRules.length }) : t("alertRulesPage.emptyHint")}
-						action={canManage && platformRules.length === 0 ? (
+						action={platformRules.length > 0 ? (
+							// The platform's rules are listed under all customers: the sentence above names the switch, this is it.
+							<LookInAllCustomers text={null} label={t("alertRulesPage.switchToAllCustomers")} />
+						) : canManage ? (
 							<ActionButton
 								variant="primary"
 								onClick={() => void ensureDefaults()}
