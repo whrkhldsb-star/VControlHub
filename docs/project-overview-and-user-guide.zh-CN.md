@@ -1800,6 +1800,8 @@ Linux 服务器用登录 shell 执行命令；Windows 服务器通过 Agent 用 
 
 定时任务、告警规则和平台备份计划的 `PATCH` 一次只做一件事。告警规则另有一种修改：`{ "id": "<规则>", "leaveOutServerId": "<服务器>" }` 让规则不再监视这台服务器，回答中的 `paused` 说明规则是否因此暂停。一个请求同时包含启停、测试、立即运行和编辑中的两项，或指向两个不同对象，会被拒绝（400）。启停请提交目标状态（`status` 或 `enabled`），重复提交结果不变；旧的翻转字段 `toggleId` 仍可使用，但重复提交会把状态翻回去。定时任务的立即运行（`retryId`）可以带上 `idempotencyKey`：同一账号在同一客户下再次提交同一个键，返回第一次的运行，不会再下发；同一个键用于另一个任务会被拒绝（409）。不带这个键时，每次提交都会运行一次。
 
+站点经过 Cloudflare 时，接口原本用 502 或 504 说明的失败（远端服务器、存储节点、AI 服务商没有正常回答）改以 424 送达，正文不变，原来的状态写在 `X-Answered-Status` 响应头里：Cloudflare 会把 502 和 504 的正文换成它自己的错误页，原因就丢了。网页已按原状态处理，脚本经 Cloudflare 调用接口时读这个响应头即可；不经过 Cloudflare 的请求照旧收到 502 和 504。
+
 依据：[设置结构](../src/app/settings/field-schema.ts)、[配置迁移业务](../src/lib/system/)、[Token 服务](../src/lib/api-token/service.ts)、[Token 授权](../src/lib/api-token/authorization.ts)、[API 页面](../src/app/api-docs/page.tsx)。
 
 ### 18.5 系统设置表单的全部配置项

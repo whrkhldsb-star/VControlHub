@@ -2496,6 +2496,7 @@ sudo npm run admin:reset-2fa -- 账号名
 <p>可查看接口路径、方法和认证说明。当前 OpenAPI 区分 <code>catalog</code> 路由目录与 <code>documented</code> 已补充合约的接口，页面描述也标出差异；目录覆盖不表示每个请求参数和响应结构均已完整描述。Agent 安装／轮询和图片分页列表提供明确参数及响应结构，其余接口需核对实现。Agent 使用服务器专用 Bearer Token，与用户 API Token 分开；会话 Cookie 名跟随当前部署配置。</p>
 <p>内部浏览器请求使用统一 API 客户端处理错误、认证与 CSRF；WebDAV、Agent、分享和集成回调使用各自明确的认证协议。集成时应选对应接口，避免模拟页面内部动作来代替稳定的 API 合约。</p>
 <p>定时任务、告警规则和平台备份计划的 <code>PATCH</code> 一次只做一件事。告警规则另有一种修改：<code>{ &quot;id&quot;: &quot;&lt;规则&gt;&quot;, &quot;leaveOutServerId&quot;: &quot;&lt;服务器&gt;&quot; }</code> 让规则不再监视这台服务器，回答中的 <code>paused</code> 说明规则是否因此暂停。一个请求同时包含启停、测试、立即运行和编辑中的两项，或指向两个不同对象，会被拒绝（400）。启停请提交目标状态（<code>status</code> 或 <code>enabled</code>），重复提交结果不变；旧的翻转字段 <code>toggleId</code> 仍可使用，但重复提交会把状态翻回去。定时任务的立即运行（<code>retryId</code>）可以带上 <code>idempotencyKey</code>：同一账号在同一客户下再次提交同一个键，返回第一次的运行，不会再下发；同一个键用于另一个任务会被拒绝（409）。不带这个键时，每次提交都会运行一次。</p>
+<p>站点经过 Cloudflare 时，接口原本用 502 或 504 说明的失败（远端服务器、存储节点、AI 服务商没有正常回答）改以 424 送达，正文不变，原来的状态写在 <code>X-Answered-Status</code> 响应头里：Cloudflare 会把 502 和 504 的正文换成它自己的错误页，原因就丢了。网页已按原状态处理，脚本经 Cloudflare 调用接口时读这个响应头即可；不经过 Cloudflare 的请求照旧收到 502 和 504。</p>
 <p>依据：<a href="../src/app/settings/field-schema.ts">设置结构</a>、<a href="../src/lib/system/">配置迁移业务</a>、<a href="../src/lib/api-token/service.ts">Token 服务</a>、<a href="../src/lib/api-token/authorization.ts">Token 授权</a>、<a href="../src/app/api-docs/page.tsx">API 页面</a>。</p>
 <h3 id="section-18-5">18.5 系统设置表单的全部配置项</h3>
 <p>下列清单按当前声明式设置表单核对，便于查找每个开关或输入项的用途。个人偏好的字段见第 3.3 节；MFA、客户、身份模板及配置迁移使用独立交互，不能因为没有列入这 70 个字段就认为没有这些功能。</p>
