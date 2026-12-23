@@ -22,6 +22,9 @@ export default defineConfig({
     // Main-process setup: keeps the bcrypt addon loaded for the whole run.
     globalSetup: ["./src/test/global-setup.ts"],
     globals: true,
+    // A test that passes only on its second try does not stop a change, but it is named: it has met a race.
+    retry: process.env.CI ? 1 : 0,
+    reporters: process.env.GITHUB_ACTIONS ? ["default", "github-actions", "./src/test/second-try-reporter.ts"] : ["default"],
     // Exclude Playwright e2e specs — they run via `npx playwright test`, not vitest.
     // Glob `node_modules**`/`dist**` (not bare names) so upgrade/rollback copies
     // (node_modules.previous-*, dist.failed-*, …) are never picked up as tests.
@@ -35,10 +38,11 @@ export default defineConfig({
     // (src/test/own-database.ts).
     maxWorkers: 4,
     isolate: true,
-    // Full V8 coverage on the small CI runners can briefly pause jsdom/user-event
-    // and bcrypt work. Keep the default long enough to avoid false negatives while
-    // still failing genuinely stuck tests promptly.
-    testTimeout: 15_000,
+    // How slow the machine is says nothing about the code. A busy runner needs seconds for what takes a tenth here, so
+    // a limit only ends what is stuck (src/test/setup.ts does the same for the conditions a test waits for).
+    testTimeout: 60_000,
+    hookTimeout: 60_000,
+    expect: { poll: { timeout: 15_000 } },
     coverage: {
       provider: "v8",
       reporter: ["text", "json-summary", "lcov"],

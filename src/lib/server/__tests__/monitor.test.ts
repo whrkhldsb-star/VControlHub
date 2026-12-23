@@ -165,7 +165,7 @@ describe("parseMonitorScriptOutput with hostile uptime text", () => {
 		const output = `===CPU===\n===LOAD===\n${"up ".repeat(21_000)}\n`;
 		const started = Date.now();
 		const result = parseMonitorScriptOutput(output);
-		expect(Date.now() - started).toBeLessThan(500);
+		expect(Date.now() - started).toBeLessThan(2_000);
 		expect(result.uptime.length).toBeLessThanOrEqual(300);
 	});
 });

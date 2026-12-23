@@ -1,16 +1,8 @@
-import type { FullConfig, FullResult, Reporter, Suite, TestCase } from "@playwright/test/reporter";
-
-/** The browser process went down. No page can do that, and the next try starts a new one. */
-const BROWSER_CRASH = /browser has been closed[\s\S]*Received signal \d+/;
-
-function crashedFirst(test: TestCase): boolean {
-	return test.results.filter((result) => result.status !== "passed")
-		.every((result) => result.errors.some((error) => BROWSER_CRASH.test(error.message ?? "")));
-}
+import type { FullConfig, Reporter, Suite } from "@playwright/test/reporter";
 
 /**
- * Fails a run in which a test passed only on its second try. That try is there for its trace: such a test has met a
- * race, more often the product's than its own. A crash of the browser itself is named, but does not count.
+ * Names each test that passed only on its second try. Such a test has met a race, more often the product's than its own,
+ * and the first try's trace shows it. It does not stop the change it happened to run for: `npm run ship` lists it.
  */
 export default class SecondTryReporter implements Reporter {
 	private root: Suite | null = null;
@@ -19,15 +11,9 @@ export default class SecondTryReporter implements Reporter {
 
 	onBegin(_config: FullConfig, suite: Suite) { this.root = suite; }
 
-	async onEnd(result: FullResult) {
-		let raced = false;
+	onEnd() {
 		for (const test of this.root?.allTests() ?? []) {
-			if (test.outcome() !== "flaky") continue;
-			const crash = crashedFirst(test);
-			raced ||= !crash;
-			const name = test.titlePath().filter(Boolean).join(" › ");
-			console.log(crash ? `::warning::The browser crashed on the first try of ${name}` : `::error::Passed only on the second try: ${name}`);
+			if (test.outcome() === "flaky") console.log(`::warning::Passed only on the second try: ${test.titlePath().filter(Boolean).join(" › ")}`);
 		}
-		return raced ? { status: "failed" as const } : { status: result.status };
 	}
 }

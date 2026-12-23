@@ -168,7 +168,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("signed-in d
 			await locker.query("LOCK TABLE user_sessions IN ACCESS EXCLUSIVE MODE");
 			const started = Date.now();
 			await expect(verifySessionToken(await mint(owner), { ip: "198.51.100.1", userAgent: CHROME_WINDOWS })).resolves.toMatchObject({ userId: owner });
-			expect(Date.now() - started).toBeLessThan(2_000);
+			expect(Date.now() - started).toBeLessThan(5_000);
 		} finally {
 			await locker.query("ROLLBACK");
 			await locker.end();

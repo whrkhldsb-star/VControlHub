@@ -10,10 +10,11 @@ const enableCrossBrowser = process.env.PLAYWRIGHT_CROSS_BROWSER === "1" || proce
 export default defineConfig({
 	testDir: "./e2e",
 	globalSetup: "./e2e/global-setup.ts",
-	timeout: 30_000,
-	expect: { timeout: 5_000 },
+	// A runner that is busy says nothing about the page: a limit only ends what is stuck.
+	timeout: process.env.CI ? 90_000 : 30_000,
+	expect: { timeout: process.env.CI ? 15_000 : 5_000 },
 	fullyParallel: true,
-	retries: process.env.CI ? 2 : 0,
+	retries: process.env.CI ? 1 : 0,
 	reporter: process.env.CI ? [["github"], ["./e2e/helpers/second-try-reporter.ts"]] : "list",
 	outputDir: process.env.PLAYWRIGHT_OUTPUT_DIR ?? ".playwright-output/test-results",
 	use: {

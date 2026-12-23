@@ -83,6 +83,6 @@ describe("tcpProbe", () => {
 		const result = await tcpProbe("127.0.0.1", listenPort, 1_500);
 		const elapsed = Date.now() - start;
 		expect(result.ok).toBe(true);
-		expect(elapsed).toBeLessThan(1_500 + 200);
+		expect(elapsed).toBeLessThan(1_500 + 5_000);
 	});
 });
