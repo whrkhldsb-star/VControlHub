@@ -4,14 +4,14 @@ import { load } from "js-yaml";
 import { describe, expect, it } from "vitest";
 import { scopeOf } from "../ci-scope.mjs";
 
-const change = (files: string[] | null, run: Partial<Parameters<typeof scopeOf>[0]> = {}) => scopeOf({ event: "push", verified: false, released: true, files, ...run });
+const change = (files: string[] | null, run: Partial<Parameters<typeof scopeOf>[0]> = {}) => scopeOf({ byHand: false, nightly: false, verified: false, released: true, files, ...run });
 const browsers = (scope: ReturnType<typeof scopeOf>) => scope.browsers.map((job) => job.name);
 
 describe("what a CI run checks", () => {
 	it("runs the code's checks for code, on Chromium alone", () => {
 		const scope = change(["src/lib/files/service.ts", "docs/ci-gates.md"]);
 		expect(scope).toMatchObject({ run: true, code: true, agent: false, image: false, packages: false, full: false });
-		expect(browsers(scope)).toEqual(["pages, chromium", "site, chromium", "journeys 1/3", "journeys 2/3", "journeys 3/3"]);
+		expect(browsers(scope)).toEqual(["pages, chromium", "site, chromium", "journeys 1/5", "journeys 2/5", "journeys 3/5", "journeys 4/5", "journeys 5/5"]);
 	});
 
 	it("leaves everything but the static checks out for documents", () => {
@@ -29,11 +29,11 @@ describe("what a CI run checks", () => {
 	});
 
 	it("runs everything for a version that is not released yet, at night, by hand, and when the change is not known", () => {
-		for (const scope of [change(["README.md"], { released: false }), change(null, { event: "schedule" }), change(["README.md"], { event: "workflow_dispatch" }), change(null)]) {
+		for (const scope of [change(["README.md"], { released: false }), change(null, { nightly: true }), change(["README.md"], { byHand: true }), change(null)]) {
 			expect(scope).toMatchObject({ code: true, agent: true, image: true, packages: true, full: true });
 			expect(browsers(scope)).toEqual(expect.arrayContaining(["pages, firefox", "site, webkit"]));
 		}
-		expect(browsers(change(null, { event: "schedule" }))).toContain("every page and view");
+		expect(browsers(change(null, { nightly: true }))).toContain("every page and view");
 		expect(change(["README.md"], { released: false }).nightly).toBe(false);
 	});
 

@@ -15,7 +15,7 @@ const AGENT = /^agent-files\//;
 const IMAGE = /^(Dockerfile|\.dockerignore|docker|package(-lock)?\.json$|prisma\/|scripts\/(docker-smoke|release-migrate|seal-stored-secrets))/;
 const PACKAGES = /^package(-lock)?\.json$/;
 
-const WORKFLOW_SHARDS = 3;
+const WORKFLOW_SHARDS = 5;
 const pages = (browser) => ({ name: `pages, ${browser}`, browser, groups: "public authenticated" });
 const site = (browser) => ({ name: `site, ${browser}`, browser, groups: "ui" });
 
@@ -34,11 +34,10 @@ function browserJobs({ full, nightly }) {
 
 /**
  * `files` is null when the list is not known or too long to know in full: then everything is checked.
- * @param {{ event: string, verified: boolean, released: boolean, files: string[] | null }} run
+ * @param {{ byHand: boolean, nightly: boolean, verified: boolean, released: boolean, files: string[] | null }} run
  */
-export function scopeOf({ event, verified, released, files }) {
-  const nightly = event === "schedule";
-  const full = nightly || event === "workflow_dispatch" || !released || files === null;
+export function scopeOf({ byHand, nightly, verified, released, files }) {
+  const full = nightly || byHand || !released || files === null;
   const touches = (pattern) => full || files.some((file) => pattern.test(file) || WORKFLOW.test(file));
   const code = full || files.some((file) => !DOCUMENT.test(file) && !AGENT.test(file));
   const run = !verified;
@@ -55,6 +54,7 @@ export function scopeOf({ event, verified, released, files }) {
 }
 
 async function main() {
+  const nightly = process.env.NIGHTLY === "true";
   const { GITHUB_EVENT_NAME: event, GITHUB_REF: ref, GITHUB_SHA: sha, GITHUB_REPOSITORY: repository, GITHUB_RUN_ID: runId, GH_TOKEN: token } = process.env;
   const ask = async (path) => {
     const response = await fetch(`https://api.github.com/repos/${repository}/${path}`, {
@@ -74,11 +74,11 @@ async function main() {
   });
   const released = await orElse(false, async () => (await ask(`git/ref/tags/v${version}`)) !== null);
   // A comparison lists at most 300 files.
-  const files = event === "schedule" ? null : await orElse(null, async () => {
+  const files = nightly ? null : await orElse(null, async () => {
     const changed = (await ask(`compare/main...${sha}`))?.files;
     return changed && changed.length > 0 && changed.length < 300 ? changed.flatMap((file) => [file.filename, file.previous_filename ?? []].flat()) : null;
   });
-  for (const [name, value] of Object.entries(scopeOf({ event, verified, released, files }))) {
+  for (const [name, value] of Object.entries(scopeOf({ byHand: event === "workflow_dispatch", nightly, verified, released, files }))) {
     console.log(`${name}=${typeof value === "boolean" ? value : JSON.stringify(value)}`);
   }
 }

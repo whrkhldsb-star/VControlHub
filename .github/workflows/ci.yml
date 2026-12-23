@@ -10,6 +10,11 @@ on:
   schedule:
     - cron: "23 2 * * *"
   workflow_dispatch:
+    inputs:
+      nightly:
+        description: "Run what runs every night: every page and view, coverage, known vulnerabilities"
+        type: boolean
+        default: false
 
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref }}
@@ -42,6 +47,7 @@ jobs:
         id: scope
         env:
           GH_TOKEN: ${{ github.token }}
+          NIGHTLY: ${{ github.event_name == 'schedule' || inputs.nightly == true }}
         run: node scripts/ci-scope.mjs | tee -a "$GITHUB_OUTPUT"
 
   checks:

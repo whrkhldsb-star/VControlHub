@@ -19,11 +19,11 @@ a few seconds.
 | Jobs | Run for |
 |---|---|
 | `checks`: `npm run check:static` (layers, permissions, texts, documents, generated files), types, lint | every change |
-| `build`, `unit-tests` (four runners), `pg-integration`, `browser` on Chromium (pages, site, three parts of the journeys) | a change to anything but documents |
+| `build`, `unit-tests` (four runners), `pg-integration`, `browser` on Chromium (pages, site, five parts of the journeys) | a change to anything but documents |
 | `go-agent` | `agent-files/` |
 | `docker` | the image, the packages, the migrations |
 | `browser` on Firefox and WebKit, `windows`, `unit-tests-windows`, `dast-baseline` | every night, and a version that is not released yet |
-| `coverage`, every page in every size and theme, `turbopack-smoke`, `known-vulnerabilities` | every night (02:23 UTC) |
+| `coverage`, every page in every size and theme, `turbopack-smoke`, `known-vulnerabilities` | every night (02:23 UTC), and by hand: `gh workflow run ci.yml -f nightly=true` |
 
 All jobs of a run start together, so one run tells everything that is wrong. The job `CI` waits
 for all of them and is the one check `main` asks for. Keep a suite that takes more than a few
@@ -288,7 +288,7 @@ default five minutes the fleet sampler probed the fixture hosts during the run
 and replaced the metric rows the spec asserts on.
 
 The `journeys` jobs run the complete non-destructive product workflow suite on Chromium,
-split into three parts. It renders every concrete authenticated page and exercises CRUD, files,
+split into five parts. It renders every concrete authenticated page and exercises CRUD, files,
 media/image-bed, settings, monitoring, downloads, server diagnostics, and team
 workspaces against an isolated account and synthetic unreachable VPS. Missing
 fixtures are assertions, not silent skips. Full multi-browser coverage for all
