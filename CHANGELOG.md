@@ -4,6 +4,12 @@ All notable changes to VControlHub are documented here. Versions follow Semantic
 
 ## [Unreleased]
 
+## [0.2.6] - 2026-12-23
+
+- **A failure on a Windows server says why.** When a Windows service could not be restarted or stopped, or its services or log not be read, the reason was "#< CLIXML": PowerShell writes its errors as serialized objects when the platform starts it. The services page, the task center, the assistant and outside agents get the sentence PowerShell means, "Stop-Service : Cannot find any service with service name …".
+- **A Windows service's restart reads as a line of PowerShell** on the assistant's cards and to outside agents. They were shown the encoded program that is sent, a kilobyte of letters.
+- **The bell lets go of old requests.** Notices about approvals from before they named their request stood unread for ever; after a month they no longer count.
+
 ## [0.2.5] - 2026-12-23
 
 - **"Tell me when it stops."** A service on a server's services page can be watched from its "⋯" menu, on Linux and Windows. The hub looks at the watched ones every three minutes (a setting), and when one is not running at two looks in a row, one alert for the server names each and what is wrong with it: failed with exit code 1, keeps restarting, stopped, removed. Whoever asked for it is told, beside the people the alert rule names, again when a further one stops, and when they run again. The first watched service creates the alert rule, which goes where the offline alert goes. A stop that was meant is no alarm, whether it came from the page, from a command that does nothing else, or from the assistant or an agent: the service is watched again once it runs. A server that cannot be read raises nothing about its services. The server's details, the assistant and MCP say how the watched services stand.
