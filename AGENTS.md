@@ -37,7 +37,7 @@ Search before you write a helper (`git grep -n "function <name>"`). If you find 
 
 | Need | Use | Not |
 |---|---|---|
-| API route handler | `withApiRoute(request, { permission, rateLimit, bodySchema, errorMessage }, handler)` from `@/lib/auth/api-guard`, in every exported method: `rbac:audit` fails a method with no guard or reviewed exemption even when its siblings are guarded | hand-rolled session, permission or try/catch code |
+| API route handler | `withApiRoute(request, { permission, rateLimit, bodySchema, errorMessage }, handler)` from `@/lib/auth/api-guard`, in every exported method: `route:verify` refuses a method with no guard or reviewed exemption even when its siblings are guarded | hand-rolled session, permission or try/catch code |
 | JSON response from a route | `jsonResponse(dto)` from `@/lib/http/json-response`, which checks the DTO is JSON-safe | new `NextResponse.json` / `Response.json` calls |
 | Browser → JSON API | `api.get/post/put/patch/delete<T>()` from `@/lib/http/api-client` | `csrfFetch`; bare `fetch` for JSON APIs |
 | Loading data in a page or component | `useApiResource` from `@/lib/hooks/use-api-resource` for keyed reads, `useResourcePolling` from `@/lib/http/use-resource-polling` for polling, or the shared team and user directory hooks | a hand-written `useEffect` that calls `api.get` |
@@ -66,7 +66,7 @@ Expected failures inside the process are `AppError`s too; there is no second res
 - **Never patch both copies of an inconsistency.** Delete one copy and route its callers to the other.
 - **Never raise a ratchet baseline** (`scripts/arch-check-baseline.json`, `docs/api-copy-audit-baseline.json`) to get a change through. Raising one needs owner sign-off.
 - **Never compare storage driver names** (`node.driver === "SFTP"`) in new code outside `src/lib/storage/drivers/`.
-- **Never edit generated snapshots by hand** (`src/generated/route-catalog.json`, `docs/accessibility-audit.json`, README metrics). Regenerate them.
+- **Never edit generated files by hand** (`src/generated/*`, `src/lib/i18n/catalogs/*`, `docs/*.json`, `docs/*.html`, the numbers in the README, `scripts/arch-check-baseline.json`). `npm run gen` writes all of them anew; they belong to the commit that changed their source.
 - **Never add audit or review reports to `docs/`.** Put decisions in commit messages and keep long reports outside the repository.
 
 ## 4. Size and change budgets
@@ -121,15 +121,15 @@ Each budget may only go down. For `size.oversizedFiles`, the table reports file 
 
 ESLint also enforces the two zero baselines `layers.libImportsUi` and `dup.helperDefinitions` in production code. `no-restricted-imports` rejects `@/app` and `@/components` imports from `src/lib`; `no-restricted-syntax` rejects local helper copies. ESLint and the ratchet share helper names and canonical paths in `scripts/arch/helpers.mjs`.
 
-An improvement also fails `arch:check` until it is recorded. Run `npm run arch:check:baseline` and commit the updated baseline in the same commit. `npm run arch:check -- --verbose` lists the files behind every number.
+An improvement also fails `arch:check` until it is recorded: `npm run gen` does it. `npm run arch:check -- --verbose` lists the files behind every number.
 
 ## CI & Local Verification (Mandatory for All Agents)
 
-- **`main` takes only commits that have passed, from everybody.** Commit, then `npm run ship`: it checks types, lint, the static rules and the tests beside what changed on this machine, pushes the commit to `gate/<commit>`, waits for CI on it (about ten minutes, five for documents) and moves `main` to exactly that commit. GitHub refuses any other push to `main`. Never work around it, and never push unfinished work to see what CI says: `npm run ship -- --here` tells most of it in a few minutes.
+- **`main` takes only commits that have passed, from everybody.** Run `npm run gen`, commit, then `npm run ship`: it checks types, lint, the static rules and the tests beside what changed on this machine, pushes the commit to `gate/<commit>`, waits for CI on it (about ten minutes, five for documents) and moves `main` to exactly that commit. GitHub refuses any other push to `main`. Never work around it, and never push unfinished work to see what CI says: `npm run ship -- --here` tells most of it in a few minutes.
 - **What CI checks depends on what changed** (`scripts/ci-scope.mjs`). Firefox, WebKit and Windows run every night and for a version that is not released yet; coverage, every page in every size and theme, and the search for known vulnerabilities run every night at 02:23 UTC.
 - **A test must not depend on luck.** Wait for a condition, never for a fixed time; give no wait a shorter limit than the default; write below `os.tmpdir()`; expect nothing from the order of files. Each PostgreSQL test file has a database of its own. A test that `ship` lists as passed only on the second try is a race to find, not noise.
 - **By hand:**
-  - Static rules and generated files: `npm run check:static`. Every metric in `scripts/arch-check-baseline.json` may only go down. A regression fails; so does an unrecorded improvement — run `npm run arch:check:baseline` and commit the baseline in the same commit. Never raise the baseline to get a change through (`--allow-regression` needs owner sign-off).
+  - Static rules and generated files: `npm run check:static`. Every metric in `scripts/arch-check-baseline.json` may only go down; `npm run gen` records what has improved and refuses to record what has become worse. Never raise the baseline to get a change through (`--allow-regression` needs owner sign-off).
   - Everything but the browser: `npm run ci:local` (`ci:local:full` adds coverage and the production build). The whole unit suite takes several minutes; `npx vitest run --changed origin/main` runs what a change touches.
   - PostgreSQL integration tests, against a dedicated disposable `*_test` database: `RUN_DATABASE_INTEGRATION_TESTS=1 DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_test npx vitest run integration`.
   - Browser specs on Chromium: `npm run ci:local:e2e -- workflows` after `ci:local:full`, or `npx playwright test <spec> --project=chromium`.

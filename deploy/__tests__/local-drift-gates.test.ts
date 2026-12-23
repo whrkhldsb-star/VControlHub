@@ -34,7 +34,7 @@ it("each stale snapshot stops the fast gate before regeneration and leaves the s
     const { scripts } = JSON.parse(await readFile("package.json", "utf8")) as { scripts: Record<string, string> };
     // The checks under test are the real ones; the others have nothing to look at here and pass.
     const real = ["check:static", "route:catalog", "a11y:audit", "docs:check", "readme:metrics"];
-    const others = ["route:verify", "rbac:audit", "arch:check", "api-copy:audit", "i18n:key-check", "i18n:compile"];
+    const others = ["route:verify", "arch:check", "api-copy:audit", "i18n:key-check", "i18n:compile"];
     await writeFile(join(root, "package.json"), JSON.stringify({ scripts: Object.fromEntries(
       [...real.map(key => [key, scripts[key]]), ...others.map(key => [key, "node -e 0"])]) }));
     await writeFile(join(root, "src/components/nav-items.ts"), "export const mainNavItems = [], mobileNavItems = [], systemNavItems = [];\n");

@@ -2247,7 +2247,6 @@ npm run typecheck
 npm run lint
 npm test
 npm run route:verify
-npm run rbac:audit
 npm run i18n:key-check
 npm run api-copy:audit
 npm run docs:check

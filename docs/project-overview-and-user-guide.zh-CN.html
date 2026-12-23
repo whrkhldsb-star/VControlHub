@@ -1647,6 +1647,8 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 <ul>
 <li>Cron 为五字段表达式，周期计划按平台时区计算（环境变量 <code>APP_TIME_ZONE</code>，默认 <code>Asia/Shanghai</code>）。</li>
 <li>一次性计划使用明确的执行时间，完成后不应继续当作循环计划调度。</li>
+<li>平台停机期间错过的执行，晚于 30 分钟不再补跑（Playbook 的定时触发相同，可用环境变量 <code>PLAYBOOK_CRON_GRACE_MINUTES</code> 调整），上次结果写明错过了哪一次；一次性计划，以及下一次还在一小时以后的计划，会通知创建者。</li>
+<li>连续失败到第 2、4、8……次时通知创建者。目标服务器停用或不可用、创建者失去权限而无法执行，也算失败；一次性计划失败一次就通知。创建者账号已停用时，改为通知能审批该客户命令的账号。</li>
 <li>同时具备 <code>command:approve</code> 与 <code>command:execute</code> 的账号，新建的计划默认到点直接运行，也可以勾选“每次运行前需要审批”；其他账号的计划每次运行都先提交审批。编辑免逐次审批的计划仍需执行权限，修改其命令和目标还需审批权限。</li>
 <li>执行后无法撤回的高风险、严重风险命令，在保存为到点直接运行、改写命令或目标、或取消逐次审批时会先问一次，之后每次运行不再询问。通过接口保存时带上 <code>acknowledgeRisk: true</code> 表示已确认；不带则返回 409，并附风险等级和原因。</li>
 <li>“立即运行”对普通命令直接开始；不经审批的高风险命令先在确认框里核对目标和命令。点确认后若页面没有收到结果（例如网络中断），可以在同一个确认框里再点一次，平台只会下发一次；取消后重新点“立即运行”算作新的一次运行。</li>
@@ -3543,7 +3545,6 @@ sudo npm run admin:reset-2fa -- 账号名
 npm run lint
 npm test
 npm run route:verify
-npm run rbac:audit
 npm run i18n:key-check
 npm run api-copy:audit
 npm run docs:check

@@ -43,7 +43,7 @@ describe("S3-P1-4 Image Bed uploads: 60 a minute per user, and the page retries 
     expect(route).toContain("withUserRateLimit(session.userId, IMAGE_BED_UPLOAD_LIMIT)");
     expect(route).toContain("rateLimit: IMAGE_BED_UPLOAD_IP_CEILING");
     expect(route).not.toContain("rateLimit: IMAGE_UPLOAD_LIMIT");
-    // Token uploads keep their literal permission list (rbac:audit reads it from the route file).
+    // Token uploads keep their literal permission list (route:verify reads it from the route file).
     expect(route).toContain('optionalTokenPermissions: ["storage:write"]');
   });
 

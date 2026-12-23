@@ -14,10 +14,10 @@ import {
   mobileNavItems,
   systemNavItems,
 } from '../src/components/nav-items';
+import { PERMISSIONS } from '../src/lib/auth/rbac';
 
 const ROOT = process.cwd();
 const APP = join(ROOT, 'src', 'app');
-const RBAC_FILE = join(ROOT, 'src', 'lib', 'auth', 'rbac.ts');
 const OUT = join(ROOT, 'src', 'generated', 'route-catalog.json');
 
 /** Catalog paths are always POSIX-style so output is identical on every OS. */
@@ -39,24 +39,8 @@ function walk(dir: string): string[] {
   return out;
 }
 
-/**
- * Build a Set of every permission key declared in src/lib/auth/rbac.ts.
- * Treating the RBAC PERMISSIONS list as the authoritative dictionary lets us
- * match permission references in pages/routes by exact membership instead of
- * guessing a suffix list that misses multi-segment permissions.
- */
-function loadPermissionVocabulary(): Set<string> {
-  const text = readFileSync(RBAC_FILE, 'utf8');
-  const match = text.match(/export const PERMISSIONS\s*=\s*\[([\s\S]*?)\];/);
-  const set = new Set<string>();
-  if (!match) return set;
-  for (const m of match[1]!.matchAll(/"([^"]+)"/g)) {
-    set.add(m[1]!);
-  }
-  return set;
-}
-
-const PERMISSION_VOCAB = loadPermissionVocabulary();
+/** A string in a page or a route counts as a permission only when it is one of these. */
+const PERMISSION_VOCAB: ReadonlySet<string> = new Set(PERMISSIONS);
 
 function declaredPerms(text: string): string[] {
   // Match any single- or double-quoted string and keep only those that appear

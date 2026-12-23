@@ -4,6 +4,7 @@
 included: GitHub refuses a commit whose `CI` check is not green.
 
 ```bash
+npm run gen              # write every generated file anew; they belong to your commit
 npm run ship             # check here, then on GitHub, then move main
 npm run ship -- --here   # only what is checked here
 ```
@@ -120,14 +121,14 @@ that has no such service. In a checkout that is not an installation, run the
 full gate as `VCONTROLHUB_ALLOW_BUILD=1 npm run ci:local:full`. Never set it in
 the directory an installation serves; use `deploy.sh` there.
 
-## RBAC drift gate
+## Routes and permissions
 
-`npm run rbac:audit -- --no-write` is part of `npm run check:static`. It exits 1 on any blocking drift — every drift code except the
-soft `page-button-perm-unused` signal — e.g. a route whose
-`declaredPermissions` it never enforces, or a permission missing from
-`PERMISSIONS`.
+`npm run route:verify` is part of `npm run check:static` and runs before every build. It refuses a
+navigation entry without a page, a method that asks for no permission, and a
+route that names a permission it does not ask for. TypeScript refuses a
+permission that is not in `PERMISSIONS`.
 
-Enforcement is checked per exported HTTP method. `scripts/lib/route-method-permissions.ts`
+Every exported HTTP method is looked at on its own. `scripts/lib/route-method-permissions.ts`
 follows each exported `GET`/`POST`/`PUT`/`PATCH`/`DELETE`/`HEAD`/`OPTIONS`,
 including methods re-exported from sibling modules and local or `@/app`
 helpers a method delegates to, and collects the permissions passed to
@@ -135,15 +136,12 @@ helpers a method delegates to, and collects the permissions passed to
 `sessionHasPermission`, `verifyBearerToken` and other permission checks. A
 route whose `GET` is guarded fails the gate while its `DELETE` enforces
 nothing. `npm run route:catalog` records the result as `methodPermissions`
-next to `declaredPermissions`, and `route:verify` checks that it covers exactly
-the exported methods. A permission check delegated to `@/lib` domain code is
+next to `declaredPermissions`. A permission check delegated to `@/lib` domain code is
 not followed: name the permission in the route module.
 
-The reviewed exemptions in `scripts/rbac-audit.ts` apply to individual HTTP
-methods. A missing route or method, a new unreviewed method, or a permission
-on an exempt route or method fails the gate. Without `--no-write` the command also refreshes
-`docs/rbac-audit.{json,md}`; `--report-only` keeps the old informational
-exit 0.
+Methods that are open on purpose stand in `OPEN_METHODS` in `scripts/verify-route-catalog.ts`,
+each on its own. An entry whose method is gone or asks for a permission by now
+has to be taken off.
 
 ## Architecture ratchet
 
