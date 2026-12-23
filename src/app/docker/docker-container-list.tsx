@@ -120,8 +120,8 @@ export function DockerContainerList({
 									<ActionButton size="sm" variant={variant}
 										key={action}
 										onClick={() => void handleProjectAction(group.project, action)}
-										title={selfBlocked ? t("dockerPage.controlPlane.selfBlocked") : undefined}
-										disabled={projectActionLoading !== null || selfBlocked}>
+										blockedReason={selfBlocked ? t("dockerPage.controlPlane.selfBlocked") : undefined}
+										disabled={projectActionLoading !== null}>
 										{busy ? t("dockerPage.project.busy") : t(labelKey)}
 									</ActionButton>
 								);

@@ -1,8 +1,9 @@
 "use client";
 
-import { createContext, useContext, useState, useCallback, useEffect, useRef, type ReactNode } from "react";
+import { useContext, useState, useCallback, useEffect, useRef, type ReactNode } from "react";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { AlertTriangle, Bell, Check, X } from "./icons";
+import { ToastContext } from "./toast-context";
 import { IconButton } from "./ui-primitives";
 
 import { ActionButton, ButtonLink } from "@/components/action-button";
@@ -28,13 +29,11 @@ type Toast = {
  */
 type ToastOptions = number | { duration?: number; action?: ToastAction };
 
-type ToastContextValue = {
+export type ToastContextValue = {
   toasts: Toast[];
   addToast: (type: ToastType, message: string, options?: ToastOptions) => void;
   removeToast: (id: string) => void;
 };
-
-const ToastContext = createContext<ToastContextValue | null>(null);
 
 export function useToast() {
   const ctx = useContext(ToastContext);

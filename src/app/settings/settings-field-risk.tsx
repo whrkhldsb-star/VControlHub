@@ -67,8 +67,9 @@ export function FieldRollbackButton({
       variant="ghost"
       square
       onClick={() => onChange(field.defaultValue ?? "")}
-      disabled={disabled || isAtDefault}
-      title={isAtDefault ? t("settingsClient.fieldIsDefault") : t("settingsClient.fieldRestoreDefault", { value: field.defaultValue ?? "" })}
+      disabled={disabled}
+      blockedReason={isAtDefault ? t("settingsClient.fieldIsDefault") : undefined}
+      title={t("settingsClient.fieldRestoreDefault", { value: field.defaultValue ?? "" })}
       aria-label={t("settingsClient.fieldRestoreAria", { label: t(field.labelKey) })}
     >
       <RotateCcw size={14} aria-hidden />

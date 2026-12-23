@@ -259,8 +259,8 @@ export function FilesBrowserSpa({
                 <ActionButton
                   variant="secondary"
                   icon={<FolderPlus aria-hidden />}
-                  disabled={uploadNodes.length === 0 || loading}
-                  title={uploadNodes.length === 0 ? t("filesBrowserSpa.cannotCreateFolderNoNode") : undefined}
+                  disabled={loading}
+                  blockedReason={uploadNodes.length === 0 ? t("filesBrowserSpa.cannotCreateFolderNoNode") : undefined}
                   onClick={() => setNewFolderOpen(true)}
                 >
                   {t("common.newFolder")}

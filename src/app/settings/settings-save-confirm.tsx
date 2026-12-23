@@ -160,8 +160,8 @@ export function SaveButtonWithDiff({
         <ActionButton variant={highCount > 0 ? "danger" : "primary"}
           onClick={onClick}
           onMouseDown={(event) => event.preventDefault()}
-          disabled={saving || disabled || count === 0}
-          title={count === 0 && !saving ? t("settingsClient.saveNothingChanged") : undefined}
+          disabled={saving || disabled}
+          blockedReason={count === 0 ? t("settingsClient.saveNothingChanged") : undefined}
           data-component="save-button">
           {saving ? t("settingsClient.saving") : t("settingsClient.save")}
         </ActionButton>

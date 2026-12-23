@@ -116,7 +116,7 @@ export function FileAgentPairing({ nodeId }: { nodeId: string }) {
                 {buildFileAgentCommands(setup)}
               </pre>
               <div className="flex flex-wrap items-center gap-2">
-                <ActionButton size="sm" disabled={!rootReady} title={rootReady ? undefined : t("storagePage.agent.rootFirst")} onClick={() => void copy("commands", buildFileAgentCommands(setup))}>
+                <ActionButton size="sm" blockedReason={rootReady ? undefined : t("storagePage.agent.rootFirst")} onClick={() => void copy("commands", buildFileAgentCommands(setup))}>
                   {t("storagePage.agent.copyCommands")}
                 </ActionButton>
                 <ActionButton size="sm" variant="secondary" onClick={() => void copy("config", buildFileAgentConfig(setup))}>

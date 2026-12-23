@@ -218,15 +218,18 @@ describe("FileListClient", () => {
 		expect(within(screen.getByRole("region", { name: "文件批量操作" })).queryByRole("button", { name: "分享" })).not.toBeInTheDocument();
 	});
 
-	it("offers batch compress disabled, with the reason, for writable SFTP selections (the API is LOCAL-only)", () => {
-		// The action used to be missing without a word on any other node.
+	it("[r8 D1] offers batch compress blocked, with the reason a press tells, for writable SFTP selections (the API is LOCAL-only)", () => {
+		// The action used to be missing without a word on any other node; then greyed with the reason only on hover.
 		renderFileList({ files: [{ ...sftpDirectFile, capabilities: { canRead: true, canWrite: true, canDelete: true } }], canDelete: true });
 		fireEvent.click(checkbox("movie.mp4"));
 		const bar = screen.getByRole("region", { name: "文件批量操作" });
 		expect(within(bar).getByRole("button", { name: "移动到…" })).toBeInTheDocument();
 		const compress = within(bar).getByRole("button", { name: "压缩" });
-		expect(compress).toBeDisabled();
+		expect(compress).not.toBeDisabled();
+		expect(compress).toHaveAttribute("aria-disabled", "true");
 		expect(compress).toHaveAttribute("title", expect.stringContaining("只有本地存储节点"));
+		fireEvent.click(compress);
+		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 		expect(within(bar).getByRole("button", { name: "删除" })).toBeInTheDocument();
 	});
 

@@ -261,8 +261,8 @@
 		transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
 	}
 	:where([data-action-button], [data-primary], [data-secondary], [data-ghost]) > svg { flex-shrink: 0; width: 1rem; height: 1rem; }
-	[data-action-button]:active:not(:disabled), [data-primary]:active:not(:disabled) { transform: translateY(0.5px); }
-	[data-action-button]:disabled, [data-primary]:disabled, [data-secondary]:disabled, [data-ghost]:disabled { cursor: not-allowed; opacity: 0.5; }
+	[data-action-button]:active:not(:disabled, [aria-disabled="true"]), [data-primary]:active:not(:disabled) { transform: translateY(0.5px); }
+	[data-action-button]:disabled, [data-action-button][aria-disabled="true"], [data-primary]:disabled, [data-secondary]:disabled, [data-ghost]:disabled { cursor: not-allowed; opacity: 0.5; }
 	[data-action-button][aria-busy="true"] { cursor: progress; opacity: 0.75; }
 	/* Sizes: md is the default (no attribute). */
 	[data-action-button][data-size="xs"] { min-height: var(--control-height-xs); gap: 0.25rem; padding: 0.125rem 0.5rem; font-size: 12px; border-radius: var(--radius-sm); }
@@ -283,7 +283,7 @@
 		color: var(--color-action-fg);
 		box-shadow: var(--highlight-inset), var(--shadow-xs), 0 2px 10px -4px var(--color-action-ring);
 	}
-	[data-action-button][data-variant="primary"]:hover:not(:disabled), [data-action-button]:not([data-variant]):hover:not(:disabled), [data-primary]:hover:not(:disabled) { background-color: var(--color-action-hover); }
+	[data-action-button][data-variant="primary"]:hover:not(:disabled, [aria-disabled="true"]), [data-action-button]:not([data-variant]):hover:not(:disabled, [aria-disabled="true"]), [data-primary]:hover:not(:disabled) { background-color: var(--color-action-hover); }
 
 	[data-action-button][data-variant="secondary"], [data-secondary] {
 		background: var(--surface);
@@ -291,27 +291,27 @@
 		color: var(--text-primary);
 		box-shadow: var(--shadow-xs);
 	}
-	[data-action-button][data-variant="secondary"]:hover:not(:disabled), [data-secondary]:hover:not(:disabled) { background: var(--surface-hover); border-color: var(--border-strong); }
+	[data-action-button][data-variant="secondary"]:hover:not(:disabled, [aria-disabled="true"]), [data-secondary]:hover:not(:disabled) { background: var(--surface-hover); border-color: var(--border-strong); }
 
 	/* Brand-tinted, borderless: for prominent but secondary commands. */
 	[data-action-button][data-variant="outline"] { background: var(--color-action-bg); color: var(--accent); }
-	[data-action-button][data-variant="outline"]:hover:not(:disabled) { background: var(--color-action-bg-hover); }
+	[data-action-button][data-variant="outline"]:hover:not(:disabled, [aria-disabled="true"]) { background: var(--color-action-bg-hover); }
 
 	[data-action-button][data-variant="ghost"], [data-ghost] { color: var(--text-secondary); }
-	[data-action-button][data-variant="ghost"]:hover:not(:disabled), [data-ghost]:hover:not(:disabled) { background: var(--surface-hover); color: var(--text-primary); }
+	[data-action-button][data-variant="ghost"]:hover:not(:disabled, [aria-disabled="true"]), [data-ghost]:hover:not(:disabled) { background: var(--surface-hover); color: var(--text-primary); }
 
 	/* Semantic commands stay neutral at rest and only colour their text, so a
 	   list of rows does not turn into a rainbow of outlined buttons. */
 	[data-action-button][data-variant="success"] { background: var(--surface); border-color: var(--border); color: var(--success); box-shadow: var(--shadow-xs); }
-	[data-action-button][data-variant="success"]:hover:not(:disabled) { background: var(--success-bg); border-color: var(--success-border); }
+	[data-action-button][data-variant="success"]:hover:not(:disabled, [aria-disabled="true"]) { background: var(--success-bg); border-color: var(--success-border); }
 	[data-action-button][data-variant="danger"] { background: var(--surface); border-color: var(--border); color: var(--danger); box-shadow: var(--shadow-xs); }
-	[data-action-button][data-variant="danger"]:hover:not(:disabled) { background: var(--danger-bg); border-color: var(--danger-border); }
+	[data-action-button][data-variant="danger"]:hover:not(:disabled, [aria-disabled="true"]) { background: var(--danger-bg); border-color: var(--danger-border); }
 	[data-action-button][data-variant="warning"] { background: var(--surface); border-color: var(--border); color: var(--warning); box-shadow: var(--shadow-xs); }
-	[data-action-button][data-variant="warning"]:hover:not(:disabled) { background: var(--warning-bg); border-color: var(--warning-border); }
+	[data-action-button][data-variant="warning"]:hover:not(:disabled, [aria-disabled="true"]) { background: var(--warning-bg); border-color: var(--warning-border); }
 	[data-action-button][data-variant="success-solid"] { background: var(--color-success-action); color: var(--solid-action-fg); box-shadow: var(--highlight-inset), var(--shadow-xs); }
-	[data-action-button][data-variant="success-solid"]:hover:not(:disabled) { background: var(--color-success-hover); }
+	[data-action-button][data-variant="success-solid"]:hover:not(:disabled, [aria-disabled="true"]) { background: var(--color-success-hover); }
 	[data-action-button][data-variant="danger-solid"] { background: var(--color-danger-action); color: var(--solid-action-fg); box-shadow: var(--highlight-inset), var(--shadow-xs); }
-	[data-action-button][data-variant="danger-solid"]:hover:not(:disabled) { background: var(--color-danger-hover); }
+	[data-action-button][data-variant="danger-solid"]:hover:not(:disabled, [aria-disabled="true"]) { background: var(--color-danger-hover); }
 
 	/* ── Chips ────────────────────────────────────────────────────────── */
 	/* Filter pills, multi-select toggles and suggestion chips (<Chip>).

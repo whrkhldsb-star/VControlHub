@@ -65,6 +65,10 @@ checks the token file; `npm run ui:check` runs axe on every component state.
   for a spinner and disables the button; `square` makes an icon-only button
   (give it an `aria-label`); `block` stretches it. `className` is for layout
   only (`ml-auto`, `w-full`), never for size or colour.
+  A button that cannot be used here for a standing reason takes
+  `blockedReason`, not `disabled` with a `title`: it looks disabled, stays
+  reachable, and a press tells the reason in a short toast, because a phone
+  never shows a `title`. `disabled` is for a moment (busy, sending).
 - **`ButtonLink`** — the same look on a link (`next/link`, or a plain `<a>`
   with `external`). Plain `<a download>` links to API routes may carry the
   data attributes directly: `data-action-button data-variant data-size`.

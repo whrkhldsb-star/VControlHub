@@ -176,12 +176,12 @@ function SelectionBar({ model, canDelete, canShare, isPending, setArchiveName }:
         </ActionButton>
       ) : null}
       {selectionSummary.selectedEntriesCanMove ? (
-        <ActionButton size="sm" variant="ghost" icon={<FolderInput aria-hidden />} disabled={batchBusy || !singleNode} title={!singleNode ? t("fileOperations.sameNode") : undefined} onClick={() => actions.move(selectedTargets)}>
+        <ActionButton size="sm" variant="ghost" icon={<FolderInput aria-hidden />} disabled={batchBusy} blockedReason={!singleNode ? t("fileOperations.sameNode") : undefined} onClick={() => actions.move(selectedTargets)}>
           {t("filesPage.drive.moveToEllipsis")}
         </ActionButton>
       ) : null}
       {selectionSummary.selectedEntriesCanMove && selectionReadable ? (
-        <ActionButton size="sm" variant="ghost" icon={<Copy aria-hidden />} disabled={batchBusy || !singleNode} title={!singleNode ? t("fileOperations.sameNode") : undefined} onClick={() => actions.copy(selectedTargets)}>
+        <ActionButton size="sm" variant="ghost" icon={<Copy aria-hidden />} disabled={batchBusy} blockedReason={!singleNode ? t("fileOperations.sameNode") : undefined} onClick={() => actions.copy(selectedTargets)}>
           {t("filesPage.drive.copyToEllipsis")}
         </ActionButton>
       ) : null}
@@ -197,8 +197,8 @@ function SelectionBar({ model, canDelete, canShare, isPending, setArchiveName }:
           variant="ghost"
           icon={<IconArchive size={16} aria-hidden />}
           loading={selection.batchAction === "compressing"}
-          disabled={batchBusy || !singleNode || !selectionSummary.selectedEntriesCanCompress}
-          title={!singleNode ? t("fileOperations.sameNode") : !selectionSummary.selectedEntriesCanCompress ? t("filesPage.drive.compressLocalOnlyHint") : undefined}
+          disabled={batchBusy}
+          blockedReason={!singleNode ? t("fileOperations.sameNode") : !selectionSummary.selectedEntriesCanCompress ? t("filesPage.drive.compressLocalOnlyHint") : undefined}
           onClick={() => setArchiveName(defaultArchiveName(selectedFileEntries.map((entry) => entry.name)))}
         >
           {selection.batchAction === "compressing" ? t("filesPage.batchToolbar.compressing") : t("filesPage.drive.compress")}

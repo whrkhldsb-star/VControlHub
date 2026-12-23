@@ -1,7 +1,10 @@
-import { describe, expect, it } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+
+import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 
 import { ActionButton } from "../action-button";
+import { ToastProvider } from "../toast-provider";
 
 describe("ActionButton", () => {
 	it("renders with data-action-button and default variant=primary", () => {
@@ -46,5 +49,47 @@ describe("ActionButton", () => {
 	it("does not lose extra className when provided", () => {
 		render(<ActionButton className="w-full">Full</ActionButton>);
 		expect(screen.getByRole("button").className).toContain("w-full");
+	});
+});
+
+describe("ActionButton with a blocked reason", () => {
+	const reason = "Only files on a local node can be compressed here.";
+
+	it("stays reachable, looks disabled and keeps the reason as its title", () => {
+		renderWithI18n(<ToastProvider><ActionButton blockedReason={reason}>Compress</ActionButton></ToastProvider>);
+		const button = screen.getByRole("button", { name: "Compress" }) as HTMLButtonElement;
+		expect(button.disabled).toBe(false);
+		expect(button.getAttribute("aria-disabled")).toBe("true");
+		expect(button.getAttribute("title")).toBe(reason);
+	});
+
+	it("does nothing but tell the reason when pressed, on a phone as on a desktop", () => {
+		const pressed = vi.fn();
+		const submitted = vi.fn((event: { preventDefault: () => void }) => event.preventDefault());
+		renderWithI18n(
+			<ToastProvider>
+				<form onSubmit={submitted}>
+					<ActionButton type="submit" blockedReason={reason} onClick={pressed}>Compress</ActionButton>
+				</form>
+			</ToastProvider>,
+		);
+		fireEvent.click(screen.getByRole("button", { name: "Compress" }));
+		expect(pressed).not.toHaveBeenCalled();
+		expect(submitted).not.toHaveBeenCalled();
+		expect(screen.getByRole("status").textContent).toContain(reason);
+	});
+
+	it("a busy button is disabled outright, the reason still its title", () => {
+		renderWithI18n(<ToastProvider><ActionButton blockedReason={reason} disabled>Compress</ActionButton></ToastProvider>);
+		const button = screen.getByRole("button", { name: "Compress" }) as HTMLButtonElement;
+		expect(button.disabled).toBe(true);
+		expect(button.getAttribute("title")).toBe(reason);
+	});
+
+	it("without a provider a press still does nothing", () => {
+		const pressed = vi.fn();
+		render(<ActionButton blockedReason={reason} onClick={pressed}>Compress</ActionButton>);
+		fireEvent.click(screen.getByRole("button", { name: "Compress" }));
+		expect(pressed).not.toHaveBeenCalled();
 	});
 });

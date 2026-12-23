@@ -79,12 +79,12 @@ export function DockerContainerCard({
 				)}
 				{canManage && c.State === "running" && (
 					<>
-						<ActionButton size="sm" variant="secondary" onClick={() => requestAction(c,"stop")} disabled={busy || isSelf} title={isSelf ? t("dockerPage.controlPlane.selfBlocked") : undefined}>{t("dockerPage.action.stop")}</ActionButton>
+						<ActionButton size="sm" variant="secondary" onClick={() => requestAction(c,"stop")} disabled={busy} blockedReason={isSelf ? t("dockerPage.controlPlane.selfBlocked") : undefined}>{t("dockerPage.action.stop")}</ActionButton>
 						<ActionButton size="sm" variant="secondary" onClick={() => requestAction(c,"restart")} disabled={busy}>{t("dockerPage.action.restart")}</ActionButton>
 					</>
 				)}
 				<ActionButton size="sm" variant="secondary" onClick={() => fetchLogs(c.Id)}>{t("dockerPage.action.logs")}</ActionButton>
-				{canManage && <ActionButton size="sm" variant="danger" onClick={() => requestRemoval(c)} disabled={busy || isSelf} title={isSelf ? t("dockerPage.controlPlane.selfBlocked") : undefined}>{t("dockerPage.action.remove")}</ActionButton>}
+				{canManage && <ActionButton size="sm" variant="danger" onClick={() => requestRemoval(c)} disabled={busy} blockedReason={isSelf ? t("dockerPage.controlPlane.selfBlocked") : undefined}>{t("dockerPage.action.remove")}</ActionButton>}
 			</div>
 		</div>
 	);

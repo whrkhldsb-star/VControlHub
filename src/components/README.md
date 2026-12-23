@@ -20,7 +20,7 @@ rejects pasted button sizes, hand-rolled overlays and button-styled `<Link>`s.
 
 ## Commands (`action-button.tsx`)
 
-- `ActionButton` (alias `Button`) — `variant` primary · secondary · outline · ghost · success · warning · danger · success-solid · danger-solid; `size` xs · sm · md · lg; `icon`, `iconRight`, `loading`, `square`, `block`. `className` is for layout only.
+- `ActionButton` (alias `Button`) — `variant` primary · secondary · outline · ghost · success · warning · danger · success-solid · danger-solid; `size` xs · sm · md · lg; `icon`, `iconRight`, `loading`, `square`, `block`. `className` is for layout only. A standing reason why it cannot be used goes in `blockedReason` (it looks disabled, stays reachable, and a press tells the reason in a toast: a phone shows no `title`); `disabled` is for a moment's state such as busy.
 - `ButtonLink` — the same look on a link (`external` for new-tab `<a>`).
 - `SubmitButton` (`submit-button.tsx`) — form submit wired to `useFormStatus()` with a pending label.
 - `IconButton` (`ui-primitives.tsx`) — borderless icon control with a required `label`.

@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import type { AnchorHTMLAttributes, ButtonHTMLAttributes, ReactNode, Ref } from "react";
+import { useContext, type AnchorHTMLAttributes, type ButtonHTMLAttributes, type ReactNode, type Ref } from "react";
 
 import { cn } from "@/lib/ui/cn";
+
+import { ToastContext } from "./toast-context";
 
 /**
  * Buttons. The look of every variant and size lives in one place —
@@ -73,6 +75,12 @@ type ActionButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children
 		children?: ReactNode;
 		/** Shows a spinner, disables the button and sets aria-busy. */
 		loading?: boolean;
+		/**
+		 * Why the button cannot be used here. It looks disabled but stays reachable (aria-disabled): a press only
+		 * tells this reason in a short toast, which a phone shows where it never shows a `title`. `disabled` is
+		 * for a moment's state (busy); a standing reason goes here.
+		 */
+		blockedReason?: string;
 		/** React 19 style ref prop (dialog focus management etc.). */
 		ref?: Ref<HTMLButtonElement>;
 	};
@@ -89,15 +97,26 @@ export function ActionButton({
 	type = "button",
 	className,
 	disabled,
+	blockedReason,
+	onClick,
+	title,
 	...rest
 }: ActionButtonProps) {
+	const toasts = useContext(ToastContext);
+	const blocked = Boolean(blockedReason);
 	return (
 		<button
 			type={type}
 			{...lookAttributes({ variant, size, block, square })}
 			disabled={disabled || loading}
 			aria-busy={loading || undefined}
+			aria-disabled={blocked || undefined}
+			title={blockedReason || title}
 			className={cn(className)}
+			onClick={blocked ? (event) => {
+				event.preventDefault();
+				toasts?.addToast("info", blockedReason!, BLOCKED_REASON_MS);
+			} : onClick}
 			{...rest}
 		>
 			{loading ? <ButtonSpinner /> : icon}
@@ -106,6 +125,9 @@ export function ActionButton({
 		</button>
 	);
 }
+
+/** Long enough to read a sentence, short enough not to stand over the next thing pressed. */
+const BLOCKED_REASON_MS = 3500;
 
 type ButtonLinkProps = Omit<AnchorHTMLAttributes<HTMLAnchorElement>, "children" | "href"> &
 	ButtonLookProps & {
