@@ -214,7 +214,7 @@ describe("ApprovalOverridesSection", () => {
     await waitFor(() => expect(line()).toHaveTextContent("rule “Acme is trusted” (Customer: Acme)"));
     expect(line()).not.toHaveTextContent("team:team_a");
 
-    let finishList = () => {};
+    let finishList: (() => void) | undefined;
     api.get.mockImplementation(() => new Promise((resolve) => { finishList = () => resolve(list({ overrides: [] })); }));
     api.delete.mockResolvedValue({ deleted: true });
     api.post.mockResolvedValueOnce({ policies: platform, platform, overridden: false, degraded: false, matchedRules: [], perTarget: [{ ...target, ruleIds: [] }], servers });
@@ -222,7 +222,9 @@ describe("ApprovalOverridesSection", () => {
     fireEvent.click(screen.getByRole("button", { name: "Confirm delete" }));
     // The answer about the deleted rule is gone while the rules are read again, then the same server is asked again.
     await waitFor(() => expect(container.querySelector("[data-policy-preview]")).toBeNull());
-    finishList();
+    // The preview can be gone a moment before the list is asked for again.
+    await waitFor(() => expect(finishList).toBeDefined());
+    finishList!();
     await waitFor(() => expect(line()).toHaveTextContent("no rules"));
     expect(screen.getByText("Platform defaults only")).toBeInTheDocument();
     expect(api.post).toHaveBeenLastCalledWith("/api/settings/approval-overrides/resolve", { serverIds: ["srv_1"] }, { signal: expect.any(AbortSignal) });
