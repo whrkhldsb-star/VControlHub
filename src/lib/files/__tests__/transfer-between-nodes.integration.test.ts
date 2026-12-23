@@ -94,6 +94,16 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("copy and mo
     expect(await liveSource()).toBe(4);
   });
 
+  it("copies and moves a single file into the other node's top folder", async () => {
+    const file = await prisma.fileEntry.findFirstOrThrow({ where: { storageNodeId: source, relativePath: "docs/a.txt" } });
+    expect(await transfer({ fileEntryId: file.id })).toMatchObject({ path: "a.txt", copied: 1 });
+    expect(await transfer({ fileEntryId: file.id, move: true })).toMatchObject({ path: "a (1).txt" });
+    expect(await tree(roots.target)).toEqual(["a (1).txt", "a.txt"]);
+    expect(await readFile(join(roots.target, "a.txt"), "utf8")).toBe("alpha");
+    expect((await targetRows()).map(row => row.checksumSha256)).toEqual([sha("alpha"), sha("alpha")]);
+    expect((await prisma.fileEntry.findUniqueOrThrow({ where: { id: file.id } })).isDeleted).toBe(true);
+  });
+
   it("moves a folder: the source goes to the recycle bin only once everything arrived, and its bytes stay", async () => {
     const outcome = await transfer({ move: true });
     expect(outcome.path).toBe("docs");

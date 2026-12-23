@@ -67,9 +67,9 @@ const sentence = (key: Parameters<typeof apiCopy>[0], name: string, size: number
  */
 async function stage(input: WriterInput, target: StorageFileNode, destination: string, size: number, jobId?: string): Promise<Staged> {
   const name = path.posix.basename(destination);
-  const parent = path.posix.dirname(destination);
+  // The folder of the resolved destination, not the resolved folder: a node's root has no path of its own.
   const beside = input.targetCapabilities.transport === "filesystem"
-    ? (await resolveManagedLocalEntryPath({ basePath: target.basePath, relativePath: parent === "." ? "" : parent })).absolutePath
+    ? path.dirname((await resolveManagedLocalEntryPath({ basePath: target.basePath, relativePath: destination })).absolutePath)
     : null;
   const directory = beside ?? uploadTmpDir();
   if (!beside) await mkdir(directory, { recursive: true, mode: 0o700 });
