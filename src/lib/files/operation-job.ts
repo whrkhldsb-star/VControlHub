@@ -161,7 +161,7 @@ const worker = defineJob({
         let session = await requireOwner();
         if (cancelled) return cancel(session);
 
-        const result: FileOperationResult = { id, name: names?.[id], state: "running", ...(settled?.since && { path: settled.path, since: settled.since }) };
+        const result: FileOperationResult = { id, name: names?.[id], state: "running", ...(settled?.since && { path: settled.path, since: settled.since, arrived: settled.arrived }) };
         results.push(result);
         await saveProgress();
         const transfer = input.action !== "delete" && input.targetNodeId ? await leavesNode(id, input.targetNodeId) : false;
@@ -183,7 +183,11 @@ const worker = defineJob({
                 result.since ??= new Date().toISOString();
                 await saveProgress();
               },
-              resume: result.path && result.since ? { root: result.path, since: new Date(result.since) } : undefined,
+              async onArrived() {
+                result.arrived = true;
+                await saveProgress();
+              },
+              resume: result.path && result.since ? { root: result.path, since: new Date(result.since), arrived: result.arrived } : undefined,
             });
             result.state = moved.skipped ? "skipped" : "success";
             result.path = moved.path;

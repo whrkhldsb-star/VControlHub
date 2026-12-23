@@ -12,6 +12,7 @@ import {
   createRemoteStorageClient,
   getStorageAccessCapabilities,
   getStorageAccessCapabilityKey,
+  isStorageStagingPath,
   normalizeStorageRelativePath,
   pathStartsWith,
   resolveManagedLocalEntryPath,
@@ -221,7 +222,9 @@ export async function collectCopyItems(context: CopyContext, rootIsDirectory: bo
       // Deleted directories are excluded before traversal, so descendants
       // never enter the queue and only exact membership is needed here.
       const key = keyOf(child.path);
-      if (deletedPaths.has(key)) continue;
+      // The platform's own bytes in progress, left behind by a crash: the file manager does not show them and the
+      // index does not know them, so they are no part of what a person copies or moves.
+      if (deletedPaths.has(key) || isStorageStagingPath(key)) continue;
       if (seen.has(key))
         throw new Error(apiCopy("apiCopy.files.op.repeated"));
       seen.add(key);

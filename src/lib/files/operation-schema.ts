@@ -25,4 +25,6 @@ export type FileOperationResult = {
   path?: string;
   /** When a copy to another node started this entry: a worker that takes the job over continues into `path`. */
   since?: string;
+  /** All of a move had arrived and its source was about to be recycled: a takeover that finds it in the bin is done. */
+  arrived?: boolean;
 };

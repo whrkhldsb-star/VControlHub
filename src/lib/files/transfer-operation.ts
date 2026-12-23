@@ -53,10 +53,13 @@ export type TransferInput = {
   onRoot?: (root: string) => Promise<void>;
   /** The bytes this entry will bring, once its files are known. */
   onPlanned?: (bytes: number) => void;
-  resume?: { root: string; since: Date };
+  /** Called when all of a move has arrived, before its source goes to the recycle bin. */
+  onArrived?: () => Promise<void>;
+  resume?: { root: string; since: Date; arrived?: boolean };
 };
 
-export type TransferOutcome = { path: string; skipped: boolean; copied: number };
+/** `copied` is unknown when an earlier attempt had finished the move without being able to say so. */
+export type TransferOutcome = { path: string; skipped: boolean; copied?: number };
 
 /** Whether an entry goes to another node; the copy within a node handles one whose `targetNodeId` is its own. */
 export async function leavesNode(fileEntryId: string, targetNodeId: string) {
@@ -192,6 +195,7 @@ async function transferUnderLocks(input: TransferInput, plans: Awaited<ReturnTyp
     },
     async () => {
       if (!locks.source || !verifySource) return undefined;
+      await input.onArrived?.();
       const form = new FormData();
       form.set("fileEntryId", entry.id);
       return executeDeleteFile(input.session, form, input.locale, {
@@ -215,7 +219,23 @@ async function transferUnderLocks(input: TransferInput, plans: Awaited<ReturnTyp
   return { path: root, skipped: false, copied: progress.copied };
 }
 
+/** A move that an earlier attempt finished: everything had arrived, and the source is in the recycle bin. */
+async function finishedMove(input: TransferInput): Promise<TransferOutcome | null> {
+  if (!input.move || !input.resume?.arrived) return null;
+  const recycled = await prisma.fileEntry.findFirst({
+    where: { id: input.fileEntryId, isDeleted: true, storageNode: { ...teamWhere(input.session) } },
+    select: { storageNodeId: true, relativePath: true, storageNode: { select: { teamId: true } } },
+  });
+  if (!recycled) return null;
+  await auditUserAction(input.session.userId, "storage.file_move", {
+    sourceNodeId: recycled.storageNodeId, sourcePath: recycled.relativePath, targetNodeId: input.targetNodeId, targetPath: input.resume.root, status: "completed",
+  }, "INFO", recycled.storageNode.teamId);
+  return { path: input.resume.root, skipped: false };
+}
+
 export async function transferFileEntry(input: TransferInput): Promise<TransferOutcome> {
+  const finished = await finishedMove(input);
+  if (finished) return finished;
   const plans = await planTransfer(input);
   const { entry, sourcePlan, targetPlan } = plans;
   const audit = (targetPath: string, status: string, copied?: number) =>

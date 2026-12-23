@@ -58,6 +58,9 @@ type WriterInput = {
 
 type Staged = { file: string; release?: () => void };
 
+/** A file is written before its index row; coarse file times and the clocks of two machines differ by a little. */
+const INDEX_DELAY_MS = 2_000;
+
 const sentence = (key: Parameters<typeof apiCopy>[0], name: string, size: number, limit: number) =>
   apiCopy(key, { v0: name, v1: formatBytes(size), v2: formatBytes(limit) });
 
@@ -180,15 +183,17 @@ export function transferFileWriter(input: WriterInput): CopyFileWriter {
         signal.throwIfAborted();
       };
       // Compared before anything carries the name: the bytes counted, the size the driver reported, the source
-      // after the read, and the source's checksum where the index knows one.
+      // after the read, and the source's checksum where the index knows one of these bytes: a program on the server
+      // that rewrites a file in place (a database, a disk image) leaves the index with the checksum of the old ones.
       const sourceRow = await prisma.fileEntry.findUnique({
         where: { storageNodeId_relativePath: { storageNodeId: sourceNode.id, relativePath: item.path } },
-        select: { mimeType: true, checksumSha256: true },
+        select: { mimeType: true, checksumSha256: true, updatedAt: true },
       });
       const after = await statBackingObject({ storageNode: sourceNode, relativePath: item.path });
+      const rewritten = (after?.lastModifiedMs ?? 0) > (sourceRow?.updatedAt.getTime() ?? 0) + INDEX_DELAY_MS;
       if ((read.reported !== null && read.reported !== sourceStat.size) || !after || after.size !== sourceStat.size ||
           after.lastModifiedMs !== sourceStat.lastModifiedMs ||
-          !transferMatches({ size: sourceStat.size, checksum: sourceRow?.checksumSha256 }, read)) {
+          !transferMatches({ size: sourceStat.size, checksum: rewritten ? null : sourceRow?.checksumSha256 }, read)) {
         throw new Error(apiCopy("apiCopy.files.transfer.sourceChanged", { v0: item.path }));
       }
       if (physical) await assertOverwriteType(context, destination, false);

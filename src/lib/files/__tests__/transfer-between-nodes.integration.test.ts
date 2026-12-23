@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { createHash, randomUUID } from "node:crypto";
 import { appendFileSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -111,6 +111,40 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("copy and mo
     expect(await liveSource()).toBe(0);
     expect(await prisma.fileEntry.count({ where: { storageNodeId: source, isDeleted: true } })).toBe(4);
     expect(await readFile(join(roots.source, "docs/a.txt"), "utf8")).toBe("alpha");
+  });
+
+  it("moves a folder in which a crash left one of the platform's hidden files, without that file", async () => {
+    await writeFile(join(roots.source, `docs/.vch-transfers-${"a".repeat(32)}`), "half a file");
+    expect((await transfer({ move: true })).path).toBe("docs");
+    expect(await tree(roots.target)).toEqual(["docs", "docs/a.txt", "docs/sub", "docs/sub/b.txt"]);
+    expect(await liveSource()).toBe(0);
+  });
+
+  it("copies a file that a program on the server rewrote in place, whatever checksum the index still has", async () => {
+    await writeFile(join(roots.source, "docs/a.txt"), "ALPHA");
+    const later = new Date(Date.now() + 60_000);
+    await utimes(join(roots.source, "docs/a.txt"), later, later);
+    expect(await transfer()).toMatchObject({ path: "docs", copied: 4 });
+    expect(await readFile(join(roots.target, "docs/a.txt"), "utf8")).toBe("ALPHA");
+    expect((await targetRows()).find(row => row.relativePath === "docs/a.txt")?.checksumSha256).toBe(sha("ALPHA"));
+  });
+
+  it("refuses bytes that differ from the checksum of a file nobody wrote since", async () => {
+    await writeFile(join(roots.source, "docs/a.txt"), "ALPHA");
+    const before = new Date(Date.now() - 60_000);
+    await utimes(join(roots.source, "docs/a.txt"), before, before);
+    await expect(transfer()).rejects.toThrow(/changed/i);
+    expect(await liveSource()).toBe(4);
+  });
+
+  it("settles a move whose worker ended after the source was recycled and before it could say so", async () => {
+    let arrived = false;
+    const moved = await transfer({ move: true, onArrived: async () => { arrived = true; } });
+    expect(arrived).toBe(true);
+    const since = new Date(Date.now() - 1_000);
+    expect(await transfer({ move: true, resume: { root: moved.path, since, arrived: true } })).toMatchObject({ path: "docs", skipped: false });
+    // Without that mark the source may have been deleted by a person before everything had arrived.
+    await expect(transfer({ move: true, resume: { root: moved.path, since } })).rejects.toThrow();
   });
 
   it("moves a folder with a file the index does not know yet, indexing it first so it goes to the bin too", async () => {
