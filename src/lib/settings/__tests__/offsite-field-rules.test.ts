@@ -49,9 +49,9 @@ describe("offsite endpoint, bucket and prefix", () => {
 		const prefix = refusal({ "offsite.enabled": "true", "offsite.endpoint": "https://s3.example.com", "offsite.pathPrefix": "" });
 		expect(prefix.field).toBe("offsite.pathPrefix");
 		const provider = refusal({ "offsite.provider": "dropbox" });
-		expect(provider.message).toContain("提供商");
+		expect(provider.message).toContain("“异地备份（S3 兼容） · 提供商”");
 		const credential = refusal({ "smtp.host": "smtp.new.example.com" }, { "smtp.host": "smtp.old.example.com", "smtp.pass": encrypt("old-password") });
-		expect(credential.message).toContain("“密码”");
+		expect(credential.message).toContain("“邮件通知（SMTP） · 密码”");
 		for (const message of [endpoint.message, prefix.message, provider.message, credential.message]) {
 			expect(message).not.toMatch(/offsite\.|smtp\.|settingsClient\./);
 		}

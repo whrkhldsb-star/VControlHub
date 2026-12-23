@@ -41,7 +41,7 @@ const jobTypeCopy = (operationTasks: Record<string, string>) => Object.fromEntri
 );
 // A refused setting is named as the settings page labels it, and an offsite field's problem as the form says it.
 const settingsFieldCopy = (settings: Record<string, string>) => Object.fromEntries(
-	Object.entries(settings).filter(([key]) => /^settingsClient\.field\..+\.label$/.test(key) || key.startsWith("settingsClient.validate.offsite.")),
+	Object.entries(settings).filter(([key]) => /^settingsClient\.(field\..+\.label|schema\.section\..+\.title)$/.test(key) || key.startsWith("settingsClient.validate.offsite.")),
 );
 const auditChainTargetCopy = (audit: Record<string, string>) => Object.fromEntries(
 	Object.entries(audit).filter(([key]) => key.startsWith("audit.chain.target.")),

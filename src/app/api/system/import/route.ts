@@ -14,6 +14,7 @@ import { auditUserAction } from "@/lib/auth/audit-log";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { CONFIG_IMPORT_MAX_BODY_BYTES, exportFileSchema, importOptionsSchema } from "@/lib/system/config-schema";
 import { previewImport, executeImport } from "@/lib/system/import-service";
+import { describeImportIssues } from "@/lib/system/import-issue-text";
 import { safeImportFailureReason } from "@/lib/system/import-failure";
 import { assertPlatformAdminForConfigImport } from "@/lib/system/platform-admin";
 import { jsonResponse } from "@/lib/http/json-response";
@@ -66,7 +67,7 @@ export async function POST(request: Request) {
           totalRecords: preview.totalRecords,
           schemaVersion: file.schemaVersion,
         }, undefined, null);
-        return jsonResponse({ preview });
+        return jsonResponse({ preview: preview.issues ? { ...preview, issues: describeImportIssues(preview.issues, file.tables) } : preview });
       }
 
       await assertImportOverrideAccess(session, file, options);

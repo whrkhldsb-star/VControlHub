@@ -100,7 +100,7 @@ describe("/api/settings audit coverage", () => {
       expect((await patch({ "offsite.retentionDays": bad, "platform.name": "changed" })).status).toBe(400);
     }
     const refused = await patch({ "offsite.dailyWindowHour": "24", "offsite.retentionDays": "12.3" });
-    expect((await refused.json()).details).toEqual(["Offsite daily push window (hour) must be between 0 and 23", "Offsite retention days must be a number"]);
+    expect((await refused.json()).details).toEqual(["“Offsite backup (S3-compatible) · Daily push window (hour)” must be between 0 and 23", "“Offsite backup (S3-compatible) · Retention days” must be a number"]);
     expect((await patch({ "offsite.enabled": "off" })).status).toBe(400);
     expect(mocks.setManySettings).not.toHaveBeenCalled();
     expect((await patch({ "offsite.retentionDays": " 0365 ", "offsite.pathPrefix": "archive", "offsite.enabled": "1" })).status).toBe(200);
@@ -277,6 +277,7 @@ describe("/api/settings audit coverage", () => {
   // The setting's name inside the sentence was an English literal: a Chinese page read
   // "Session timeout 必须在 300–2592000 之间".
   it("names the setting in the language of the request too", async () => {
+    mocks.isValidSettingKey.mockReturnValue(true);
     vi.stubEnv("TRUSTED_PROXY_HOPS", "1");
     const save = (language: string, body: Record<string, string>) => route.PATCH(new Request("http://local/api/settings", {
       method: "PATCH",
@@ -285,12 +286,16 @@ describe("/api/settings audit coverage", () => {
       body: JSON.stringify(body),
     })).then(async (response) => String((await response.json()).error));
 
-    expect(await save("zh", { "session.timeout": "10" })).toBe("会话超时 必须在 300–2592000 之间");
-    expect(await save("zh", { "password.minLength": "abc" })).toBe("密码最小长度 必须是数字");
-    expect(await save("zh", { "smtp.port": "70000" })).toBe("SMTP 端口 必须在 1–65535 之间");
-    expect(await save("en", { "session.timeout": "10" })).toBe("Session timeout must be between 300 and 2592000");
-    expect(await save("en", { "password.minLength": "abc" })).toBe("Minimum password length must be a number");
-    expect(await save("en", { "smtp.port": "70000" })).toBe("SMTP port must be between 1 and 65535");
+    expect(await save("zh", { "session.timeout": "10" })).toBe("“会话超时（秒）”必须在 300–2592000 之间");
+    expect(await save("zh", { "password.minLength": "abc" })).toBe("“密码最小长度”必须是数字");
+    expect(await save("zh", { "smtp.port": "70000" })).toBe("“邮件通知（SMTP） · 端口”必须在 1–65535 之间");
+    expect(await save("en", { "session.timeout": "10" })).toBe("“Session timeout (seconds)” must be between 300 and 2592000");
+    expect(await save("en", { "password.minLength": "abc" })).toBe("“Minimum password length” must be a number");
+    expect(await save("en", { "smtp.port": "70000" })).toBe("“Email notifications (SMTP) · Port” must be between 1 and 65535");
+    // A choice that does not exist, a switch and a runtime number are named the same way, with no place left open.
+    expect(await save("zh", { "command.approvalPolicy": "sometimes" })).toBe("“直接命令审批”的值无效");
+    expect(await save("zh", { "smtp.enabled": "maybe" })).toBe("“邮件通知（SMTP） · 启用 SMTP”只能是 true 或 false");
+    expect(await save("zh", { "runtime.commandExecutionTimeoutMs": "1" })).toBe("“命令执行超时（毫秒）”必须在 5000–3600000 之间");
     vi.unstubAllEnvs();
   });
 

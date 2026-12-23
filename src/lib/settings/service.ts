@@ -12,6 +12,7 @@ import {
 } from "@/lib/settings/schema";
 import { encrypt } from "@/lib/crypto/service";
 import { openSettingSecret } from "./secrets";
+import { settingRefusal } from "./setting-refusal";
 import { isRuntimeSettingKey } from "./runtime-definitions";
 import { normalizeRuntimeSettingValue } from "./runtime-values";
 import { smtpTestFailureCode } from "./runtime-channel-test";
@@ -147,7 +148,7 @@ export function normalizeStoredSetting(key: string, value: string): string {
 	if (!isValidSettingKey(key)) return value;
 	if (isRuntimeSettingKey(key)) return normalizeRuntimeSettingValue(key, value);
 	const result = SETTING_VALUE_SCHEMAS[key].safeParse(value);
-	if (!result.success) throw new ValidationError(t("backend.settings.invalidValue", { key }), { field: key, reason: "backend.settings.invalidValue" });
+	if (!result.success) throw settingRefusal(key);
 	return result.data;
 }
 

@@ -1,12 +1,11 @@
 import type { Prisma } from "@prisma/client";
 import { ZodError } from "zod";
-import { ValidationError } from "@/lib/errors";
-import { t } from "@/lib/i18n/service-translations";
 import { normalizeOffsiteEndpoint } from "./offsite-endpoint";
 import { offsiteFieldProblem } from "./offsite-fields";
 import { OFFSITE_SETTING_KEYS, parseConfigFromMap } from "./offsite-schema";
 import { isSensitiveKey, isValidSettingKey, SETTING_DEFAULTS, type SettingKey } from "./schema";
 import { openSettingSecret, repeatsStoredSecret } from "./secrets";
+import { settingRefusal } from "./setting-refusal";
 import { TURNSTILE_KEYS } from "./turnstile";
 
 const bindings: Array<{ endpoints: SettingKey[]; secrets: SettingKey[] }> = [
@@ -66,17 +65,6 @@ export function publicOffsiteEndpoint(value: string): string {
 	}
 }
 
-/** A setting as the settings page labels it: its key is the code's name, never a person's. */
-function settingLabel(field: string): string {
-	const labelKey = `settingsClient.field.${field}.label`;
-	const label = t(labelKey);
-	return label === labelKey ? t("backend.settings.thisSetting") : label;
-}
-
-function invalidBinding(field: string, reason: string) {
-	return new ValidationError(t(reason, { field: settingLabel(field) }), { field, reason });
-}
-
 export function validateSettingBindings(current: Map<string, string>, writes: Map<string, string>) {
 	const previousValue = (key: SettingKey) => current.get(key) ?? SETTING_DEFAULTS[key];
 	const effective = (key: SettingKey) => writes.get(key) ?? previousValue(key);
@@ -87,10 +75,10 @@ export function validateSettingBindings(current: Map<string, string>, writes: Ma
 				.map((k) => [k, writes.get(k) ?? current.get(k)]).filter(([, v]) => v !== undefined)));
 		} catch (error) {
 			const field = error instanceof ZodError ? "offsite." + String(error.issues[0]?.path[0] ?? "") : "offsite.endpoint";
-			throw invalidBinding(field, "backend.settings.invalidValue");
+			throw settingRefusal(field);
 		}
 		const problem = offsiteFieldProblem(config);
-		if (problem) throw invalidBinding(problem.field, problem.reason);
+		if (problem) throw settingRefusal(problem.field, problem.reason);
 	}
 	for (const { endpoints, secrets } of bindings) {
 		if (!endpoints.some((k) => writes.has(k) && effective(k) !== previousValue(k))) continue;
@@ -100,12 +88,12 @@ export function validateSettingBindings(current: Map<string, string>, writes: Ma
 			if (!stored || typed === "") continue;
 			// A stored secret the write keeps or hands back would go to the new endpoint; one that opens to nothing is none.
 			const kept = typed === undefined ? openSettingSecret(key, stored) !== "" : repeatsStoredSecret(key, stored, typed);
-			if (kept) throw invalidBinding(key, "backend.settings.importCredentialRequired");
+			if (kept) throw settingRefusal(key, "backend.settings.importCredentialRequired");
 		}
 	}
 	for (const [enabled, needs] of CHANNEL_NEEDS) {
 		if (effective(enabled) !== "true" || ![enabled, ...needs.map(([need]) => need)].some((key) => writes.has(key))) continue;
 		const missing = needs.find(([key]) => !effective(key).trim());
-		if (missing) throw invalidBinding(...missing);
+		if (missing) throw settingRefusal(...missing);
 	}
 }

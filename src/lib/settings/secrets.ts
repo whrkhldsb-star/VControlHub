@@ -1,6 +1,7 @@
 import { decrypt, type StoredSecretProblem } from "@/lib/crypto/service";
 import { BusinessError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
+import { settingLabel } from "./setting-label";
 
 /**
  * A stored secret setting that does not open with this installation's ENCRYPTION_KEY: plain text, another key's
@@ -13,7 +14,7 @@ export class SettingSecretError extends BusinessError {
 	readonly problem: StoredSecretProblem;
 
 	constructor(key: string, problem: StoredSecretProblem) {
-		super(t("backend.settings.storedSecretUnreadable", { key }));
+		super(t("backend.settings.storedSecretUnreadable", { field: settingLabel(key, t) }));
 		this.name = "SettingSecretError";
 		this.key = key;
 		this.problem = problem;

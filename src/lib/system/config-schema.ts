@@ -285,7 +285,6 @@ export const importPlaybooksSchema = z.array(createPlaybookSchema.safeExtend({
 
 const alertRuleSchema = z.object({
   teamId: z.string().nullable().optional(),
-
   id: z.string(),
   name: z.string(),
   metric: z.string(),
@@ -512,12 +511,12 @@ export function parseImportFile(file: ExportFile): ExportFile {
 export type ImportIssue = {
   table: "servers" | "storageNodes" | "sshKeys" | "aiProviders" | "alertRules" | "commandTemplates" | "playbooks" | "storageAccess" | "settings" | "approvalPolicyOverrides" | "announcements" | "users";
   id: string;
-  reason: string;
-  blocking?: boolean;
+  /** The key of the problem's text, and the text where the browser has none under that key. */
+  reason: string; text?: string;
+  name?: string; blocking?: boolean;
   ownerMismatch?: { incoming: string | null; existing: string | null };
   replacementId?: string;
 };
-
 export type ImportPreview = {
   issues?: ImportIssue[];
   summary: Record<string, { create: number; update: number; skip: number }>;

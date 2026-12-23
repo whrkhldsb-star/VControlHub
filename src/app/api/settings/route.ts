@@ -14,6 +14,7 @@ import { SettingKey, MASKED_VALUE, fullAutoTtlMinutesSchema, isPlatformLogoUrl, 
 import { isApprovalPolicySettingKey } from "@/lib/settings/command-policy";
 import { isRuntimeSettingKey } from "@/lib/settings/runtime-definitions";
 import { normalizeRuntimeSettingValue } from "@/lib/settings/runtime-values";
+import { settingRefusal } from "@/lib/settings/setting-refusal";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { auditUserAction } from "@/lib/auth/audit-log";
@@ -44,34 +45,24 @@ const patchBodySchema = z.object({
 	turnstileProbeToken: z.string().max(4096).optional(),
 }).catchall(z.string());
 
-function normalizeIntegerSetting(
-	key: string,
-	value: string,
-	label: string,
-	min: number,
-	max: number,
-) {
+function normalizeIntegerSetting(key: string, value: string, min: number, max: number) {
 	const parsed = Number(value);
-	if (!Number.isFinite(parsed)) {
-		throw new ValidationError(t("backend.settings.mustBeNumber", { label }));
-	}
+	if (!Number.isFinite(parsed)) throw settingRefusal(key, "backend.settings.mustBeNumber");
 	const integer = Math.trunc(parsed);
-	if (integer < min || integer > max) {
-		throw new ValidationError(t("backend.settings.mustBeBetween", { label, min, max }));
-	}
+	if (integer < min || integer > max) throw settingRefusal(key, "backend.settings.mustBeBetween", { min, max });
 	return { key, value: String(integer) };
 }
 
 /** A number whose blank or fraction is refused rather than read as 0 or cut short. */
-function normalizeWholeNumberSetting(key: string, value: string, label: string, min: number, max: number) {
+function normalizeWholeNumberSetting(key: string, value: string, min: number, max: number) {
 	const text = value.trim();
-	if (!/^\d+$/.test(text)) throw new ValidationError(t("backend.settings.mustBeNumber", { label }));
-	return normalizeIntegerSetting(key, text, label, min, max);
+	if (!/^\d+$/.test(text)) throw settingRefusal(key, "backend.settings.mustBeNumber");
+	return normalizeIntegerSetting(key, text, min, max);
 }
 
 function normalizeBooleanSetting(key: string, value: string) {
 	if (value !== "true" && value !== "false") {
-		throw new ValidationError(t("backend.settings.mustBeBoolean", { key }));
+		throw settingRefusal(key, "backend.settings.mustBeBoolean");
 	}
 	return { key, value };
 }
@@ -96,9 +87,9 @@ function normalizeSettingValue(key: string, value: string) {
 		case "platform.logo":
 			return normalizeOptionalHttpUrl(key, value);
 		case "session.timeout":
-			return normalizeIntegerSetting(key, value, t("backend.settings.label.sessionTimeout"), 300, 2_592_000);
+			return normalizeIntegerSetting(key, value, 300, 2_592_000);
 		case "password.minLength":
-			return normalizeIntegerSetting(key, value, t("backend.settings.label.passwordMinLength"), 8, 128);
+			return normalizeIntegerSetting(key, value, 8, 128);
 		case "password.requireUppercase":
 		case "password.requireNumber":
 		case "password.requireSpecial":
@@ -107,11 +98,11 @@ function normalizeSettingValue(key: string, value: string) {
 		case "smtp.requireTls":
 			return normalizeBooleanSetting(key, value);
 		case "smtp.port":
-			return normalizeIntegerSetting(key, value || "587", t("backend.settings.label.smtpPort"), 1, 65_535);
+			return normalizeIntegerSetting(key, value || "587", 1, 65_535);
 		case "offsite.dailyWindowHour":
-			return normalizeWholeNumberSetting(key, value, t("backend.settings.label.offsiteDailyWindowHour"), 0, 23);
+			return normalizeWholeNumberSetting(key, value, 0, 23);
 		case "offsite.retentionDays":
-			return normalizeWholeNumberSetting(key, value, t("backend.settings.label.offsiteRetentionDays"), 1, 3650);
+			return normalizeWholeNumberSetting(key, value, 1, 3650);
 		case "smtp.from": {
 			const trimmed = value.trim();
 			if (trimmed && !isSettingsEmail(trimmed)) {
@@ -165,7 +156,7 @@ function normalizeSettingValue(key: string, value: string) {
 		case "command.approvalPolicy": {
 			const trimmed = value.trim();
 			if (trimmed !== "always" && trimmed !== "high_risk" && trimmed !== "never") {
-				throw new ValidationError(t("backend.settings.invalidValue", { key }));
+				throw settingRefusal(key);
 			}
 			return { key, value: trimmed };
 		}
@@ -173,27 +164,27 @@ function normalizeSettingValue(key: string, value: string) {
 		case "deploy.approvalPolicy": {
 			const trimmed = value.trim();
 			if (trimmed !== "inherit" && trimmed !== "always" && trimmed !== "high_risk" && trimmed !== "never") {
-				throw new ValidationError(t("backend.settings.invalidValue", { key }));
+				throw settingRefusal(key);
 			}
 			return { key, value: trimmed };
 		}
 		case "command.selfReview": {
 			const trimmed = value.trim();
 			if (trimmed !== "platform_admins" && trimmed !== "approvers") {
-				throw new ValidationError(t("backend.settings.invalidValue", { key }));
+				throw settingRefusal(key);
 			}
 			return { key, value: trimmed };
 		}
 		case "ai.maxAutomationMode": {
 			const trimmed = value.trim();
 			if (trimmed !== "plan" && trimmed !== "confirm" && trimmed !== "auto" && trimmed !== "full_auto") {
-				throw new ValidationError(t("backend.settings.invalidValue", { key }));
+				throw settingRefusal(key);
 			}
 			return { key, value: trimmed };
 		}
 		case "ai.maxFullAutoTtlMinutes": {
 			const parsed = fullAutoTtlMinutesSchema.safeParse(value);
-			if (!parsed.success) throw new ValidationError(t("backend.settings.invalidValue", { key }));
+			if (!parsed.success) throw settingRefusal(key);
 			return { key, value: String(parsed.data) };
 		}
 		case "ai.fullAutoAllowCritical":

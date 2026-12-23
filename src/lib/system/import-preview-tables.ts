@@ -340,7 +340,7 @@ export async function previewSettings(t: ExportFile["tables"], options: ImportOp
     return { create: writes.size - update, update, skip: t.settings.length - writes.size };
   } catch (error) {
     const details = error instanceof ValidationError ? error.details as { field?: string; reason?: string } | undefined : undefined;
-    issues.push({ table: "settings", id: details?.field ?? "settings", reason: details?.reason ?? "systemConfig.import.result.error", blocking: true });
+    issues.push({ table: "settings", id: details?.field ?? "settings", reason: details?.reason ?? "systemConfig.import.result.error", ...(details?.reason?.startsWith("backend.") ? { text: (error as ValidationError).message } : {}), blocking: true });
     return { ...ZERO, skip: t.settings.length };
   }
 }

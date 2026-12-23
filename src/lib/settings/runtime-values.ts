@@ -1,7 +1,6 @@
-import { apiCopy } from "@/lib/i18n/api-copy";
-import { ValidationError } from "@/lib/errors";
 import { RUNTIME_SETTING_DEFINITIONS, type RuntimeSettingKey } from "./runtime-definitions";
 import type { RuntimeSettingSourceDto, RuntimeSettingSummaryDto } from "./runtime-dto";
+import { settingRefusal } from "./setting-refusal";
 
 export function normalizeRuntimeSettingValue(key: RuntimeSettingKey, value: string | number | undefined | null): string {
   const definition = RUNTIME_SETTING_DEFINITIONS[key];
@@ -11,13 +10,9 @@ export function normalizeRuntimeSettingValue(key: RuntimeSettingKey, value: stri
     return String(definition.defaultValue);
   }
   const parsed = Number(value);
-  if (!Number.isFinite(parsed)) {
-    throw new ValidationError(apiCopy("apiCopy.must.be.a.number.ab7c6a3d", { v0: String(definition.label) }));
-  }
+  if (!Number.isFinite(parsed)) throw settingRefusal(key, "backend.settings.mustBeNumber");
   const integer = Math.trunc(parsed);
-  if (integer < definition.min || integer > definition.max) {
-    throw new ValidationError(apiCopy("apiCopy.must.be.between.and.a3120c5a", { v0: String(definition.label), v1: String(definition.min), v2: String(definition.max), v3: String(definition.unit) }));
-  }
+  if (integer < definition.min || integer > definition.max) throw settingRefusal(key, "backend.settings.mustBeBetween", definition);
   return String(integer);
 }
 

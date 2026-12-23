@@ -156,20 +156,20 @@ describe("settings import and historical secret masking", () => {
     expect(db.update).not.toHaveBeenCalled();
   });
   it.each(["smtp.host", "smtp.user", "smtp.port"])("requires a new password when the import changes %s", async (key) => {
-    const db = importer({ "smtp.host": "a.test", "smtp.port": "587", "smtp.user": "old", "smtp.pass": "existing" });
+    const db = importer({ "smtp.host": "a.test", "smtp.port": "587", "smtp.user": "old", "smtp.pass": encrypt("existing") });
     for (const password of [{}, { "smtp.pass": "" }, { "smtp.pass": "***" }] as Record<string, string>[]) {
-      await expect(db.write({ ...password, [key]: key === "smtp.port" ? "465" : "other" })).rejects.toThrow(/smtp\.pass/);
+      await expect(db.write({ ...password, [key]: key === "smtp.port" ? "465" : "other" })).rejects.toThrow("“邮件通知（SMTP） · 密码”");
     }
     expect(db.update).not.toHaveBeenCalled();
   });
   it.each([
-    [{ "offsite.endpoint": "https://user:secret-in-url@storage.example" }, { "offsite.retentionDays": "7" }, "offsite.endpoint"],
-    [{ "offsite.pathPrefix": "/" }, { "offsite.enabled": "true" }, "offsite.pathPrefix"],
-    [{ "offsite.provider": "invalid" }, { "offsite.region": "auto" }, "offsite.provider"],
-  ])("validates the merged offsite configuration, exposing only the field name", async (existing, patch, key) => {
+    [{ "offsite.endpoint": "https://user:secret-in-url@storage.example" }, { "offsite.retentionDays": "7" }, "offsite.endpoint", "端点地址"],
+    [{ "offsite.pathPrefix": "/" }, { "offsite.enabled": "true" }, "offsite.pathPrefix", "路径前缀"],
+    [{ "offsite.provider": "invalid" }, { "offsite.region": "auto" }, "offsite.provider", "提供商"],
+  ])("validates the merged offsite configuration, exposing only the field's name", async (existing, patch, key, name) => {
     const db = importer(existing as Record<string, string>);
     const write = db.write(patch as Record<string, string>);
-    await expect(write).rejects.toThrow(key as string);
+    await expect(write).rejects.toMatchObject({ message: expect.stringContaining(name as string), details: { field: key } });
     await expect(write).rejects.not.toThrow(/secret-in-url/);
     expect(db.update).not.toHaveBeenCalled();
     expect(db.createMany).not.toHaveBeenCalled();
@@ -194,7 +194,7 @@ describe("settings import and historical secret masking", () => {
     const db = importer({ "smtp.host": "a.test", "smtp.pass": current });
     for (const mode of ["standard", "full"] as const) {
       for (const password of ["existing", current]) {
-        await expect(db.write({ "smtp.host": "b.test", "smtp.pass": password }, mode)).rejects.toThrow(/smtp\.pass/);
+        await expect(db.write({ "smtp.host": "b.test", "smtp.pass": password }, mode)).rejects.toThrow("“邮件通知（SMTP） · 密码”");
       }
     }
     expect(db.update).not.toHaveBeenCalled();

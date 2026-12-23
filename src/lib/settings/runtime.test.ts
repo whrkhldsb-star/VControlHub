@@ -97,7 +97,7 @@ describe("runtime settings", () => {
   });
 
   it("rejects out-of-range runtime values", () => {
-    expect(() => normalizeRuntimeSettingValue("runtime.commandExecutionTimeoutMs", "1")).toThrow(/must be between/);
+    expect(() => normalizeRuntimeSettingValue("runtime.commandExecutionTimeoutMs", "1")).toThrow("“命令执行超时（毫秒）”必须在 5000–3600000 之间");
   });
 
   /** Serve the same rows to the batch (findMany) and single-key (findUnique) reads. */
@@ -262,7 +262,7 @@ describe("runtime settings", () => {
     prismaMock.setting.findUnique.mockResolvedValueOnce({ value: "250" });
 
     await expect(getOperationTaskListLimit()).resolves.toBe(250);
-    expect(() => normalizeRuntimeSettingValue("runtime.operationTaskListLimit", "9999")).toThrow(/Task center list limit/);
+    expect(() => normalizeRuntimeSettingValue("runtime.operationTaskListLimit", "9999")).toThrow("“任务中心列表上限（条）”必须在 20–500 之间");
   });
 
   it("reads AI list limits from runtime settings", async () => {
@@ -272,8 +272,8 @@ describe("runtime settings", () => {
 
     await expect(getAiProviderListLimit()).resolves.toBe(80);
     await expect(getAiConversationListLimit()).resolves.toBe(350);
-    expect(() => normalizeRuntimeSettingValue("runtime.aiProviderListLimit", "1")).toThrow(/AI provider list limit/);
-    expect(() => normalizeRuntimeSettingValue("runtime.aiConversationListLimit", "5000")).toThrow(/AI conversation list limit/);
+    expect(() => normalizeRuntimeSettingValue("runtime.aiProviderListLimit", "1")).toThrow("“AI 提供商列表上限（条）”必须在 10–500 之间");
+    expect(() => normalizeRuntimeSettingValue("runtime.aiConversationListLimit", "5000")).toThrow("“AI 对话列表上限（条）”必须在 20–1000 之间");
   });
 
   it("uses environment fallback when summarizing runtime values without persisted rows", () => {

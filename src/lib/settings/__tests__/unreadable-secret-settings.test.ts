@@ -62,12 +62,18 @@ const smtp = (pass: string) => {
 	})) state.rows.set(key, value);
 };
 
+const NAMES: Record<string, string> = {
+	"smtp.pass": "邮件通知（SMTP） · 密码", "telegram.botToken": "Telegram 告警 · Bot Token",
+	"offsite.secretAccessKey": "异地备份（S3 兼容） · Secret Access Key", "security.turnstileSecretKey": "登录人机验证 Secret Key",
+};
 /** The refusal names the setting and never carries what is stored. */
 async function refused(work: Promise<unknown>, key: string) {
 	const error = await work.then(() => null, (caught: unknown) => caught);
 	expect(error).toBeInstanceOf(SettingSecretError);
 	expect(error).toMatchObject({ key, status: 422, code: "BUSINESS_RULE_FAILED" });
-	expect((error as Error).message).toContain(key);
+	// As the settings page labels it, with its section where the label alone could be anybody's; never by its key.
+	expect((error as Error).message).toContain(`“${NAMES[key]}”`);
+	expect((error as Error).message).not.toContain(key);
 	expect((error as Error).message).not.toContain(foreign);
 	expect((error as Error).message).not.toContain("old-password");
 }

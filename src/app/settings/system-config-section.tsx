@@ -278,7 +278,7 @@ export function SystemConfigSection({
             {/* Warnings */}
             {preview.issues?.map((issue) => (
               <Notice tone={issue.blocking ? "danger" : "warning"} compact key={issue.table + ":" + issue.id + ":" + issue.reason}>
-                {t(`systemConfig.import.preview.table.${issue.table}`)} · {issue.id} · {t(issue.reason, { key: issue.id })}
+                {t(`systemConfig.import.preview.table.${issue.table}`)} · {issue.name ?? issue.id} · {issue.text ?? t(issue.reason)}
                 {issue.ownerMismatch && ` (${issue.ownerMismatch.incoming ?? t("monitoringPage.field.platform")} ≠ ${issue.ownerMismatch.existing ?? t("monitoringPage.field.platform")})`}
                 {issue.replacementId && ` → ${issue.replacementId}`}
               </Notice>
