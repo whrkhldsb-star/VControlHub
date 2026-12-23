@@ -596,14 +596,8 @@ describe("evaluateAlerts", () => {
 		expect(sendAlertEmailMock).toHaveBeenCalledWith(expect.objectContaining({
 			title: "告警：Prod CPU 使用率",
 			message: "CPU email：CPU 使用率 ≥ 80%（当前 95%）",
-			contextLines: expect.arrayContaining([
-				"Server: Prod",
-				"Metric: cpu_usage",
-				"Current: 95",
-				"Threshold: gte 80",
-				"Level: 1",
-				"Incident: inc1",
-			]),
+			// The sentence says it all: metric keys and incident ids are for the webhook's receiver, a program.
+			contextLines: expect.not.arrayContaining([expect.stringMatching(/cpu_usage|inc1/)]),
 		}));
 		expect(prismaMock.alertRule.updateMany).toHaveBeenCalledWith({
 			where: { id: "rule_email" },
@@ -638,7 +632,6 @@ describe("evaluateAlerts", () => {
 		expect(sendAlertTelegramMock).toHaveBeenCalledWith(expect.objectContaining({
 			title: "告警：Prod CPU 使用率",
 			message: "CPU telegram：CPU 使用率 ≥ 80%（当前 95%）",
-			contextLines: expect.arrayContaining(["Server: Prod", "Current: 95", "Metric: cpu_usage"]),
 		}));
 		expect(prismaMock.alertRule.updateMany).toHaveBeenCalledWith({
 			where: { id: "rule_telegram" },

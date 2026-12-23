@@ -1,6 +1,6 @@
 /**
- * The unit of what an alert rule measures, for every sentence that names a threshold or a measured value: the
- * messages a rule sends, the incident list, the dashboard and the rule's card. Client-safe.
+ * The name and the unit of what an alert rule measures, for every sentence that names a threshold or a measured
+ * value: the messages a rule sends, the incident list, the dashboard and the rule's card. Client-safe.
  */
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -21,6 +21,13 @@ const UNITS: Record<string, AlertMetricUnit> = {
 /** Null for a count without a unit (the load) and for a metric this list does not know. */
 export function alertMetricUnit(metric: string): AlertMetricUnit {
 	return UNITS[metric] ?? null;
+}
+
+/** A metric as the messages name it ("CPU 使用率"); one without a name is said as it is called. */
+export function alertMetricName(metric: string, t: Translate): string {
+	const key = `backend.metric.${metric}`;
+	const name = t(key);
+	return name === key ? metric.replaceAll("_", " ") : name;
 }
 
 /** A threshold or a sample with at most one decimal and the metric's unit: "90.6%", "120 KB/s", "14 天". */

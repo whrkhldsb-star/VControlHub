@@ -3,6 +3,8 @@ import { intentPrefix } from "./delivery-intent";
 import { createHash } from "node:crypto";
 import { getLockKeys, lockForTransaction } from "@/lib/concurrency/advisory-lock";
 import { recordChannelGrant } from "./channel-grants";
+import { alertMetricName, alertValueText } from "./metric-unit";
+import { alertOperatorSign } from "./operator";
 import type { AlertRule, Prisma } from "@prisma/client";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { sessionHasPermission } from "@/lib/auth/authorization";
@@ -463,8 +465,8 @@ export async function testAlertRule(id: string, session?: TeamSession | null): P
 
 	const contextLines = [
 		t("backend.alert.testContext.rule", { value: rule.name }),
-		t("backend.alert.testContext.metric", { value: rule.metric }),
-		t("backend.alert.testContext.threshold", { value: rule.threshold }),
+		t("backend.alert.testContext.metric", { value: alertMetricName(rule.metric, t) }),
+		t("backend.alert.testContext.threshold", { value: `${alertOperatorSign(rule.operator)} ${alertValueText(rule.metric, rule.threshold, t)}` }),
 	];
 
 	// A customer's test never reaches the platform's own mailbox or bot (see PLATFORM_CHANNELS); rules saved

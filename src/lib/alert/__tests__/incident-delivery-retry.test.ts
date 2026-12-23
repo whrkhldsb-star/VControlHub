@@ -214,7 +214,7 @@ describe("alert notification delivery retry", () => {
 		expect(later).toMatchObject({ fired: false, notified: true, deliveredChannels: ["webhook"], level: 2 });
 		expect(sendEmail).not.toHaveBeenCalled(); // email had received the escalation
 		expect(webhook).toHaveBeenCalledTimes(1);
-		expect(JSON.stringify(webhook.mock.calls[0])).toContain("escalated to L2 (no acknowledgement within 15m)");
+		expect(JSON.stringify(webhook.mock.calls[0])).toContain("15 分钟内没有人确认，已升级到第 2 级");
 		expect(store.get("inc-esc")).toMatchObject({ level: 2, pendingNotifyChannels: [], nextNotifyAt: null });
 	});
 

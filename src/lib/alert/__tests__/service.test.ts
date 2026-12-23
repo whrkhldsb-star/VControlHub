@@ -123,7 +123,7 @@ describe("alert service", () => {
 		expect(sendAlertEmailMock).toHaveBeenCalledWith(expect.objectContaining({
 			title: expect.stringMatching(/Test alert|测试告警|backend\.alert\.testTitle|rule/i),
 			message: expect.any(String),
-			contextLines: expect.arrayContaining(["规则：Email rule", "指标：cpu_usage"]),
+			contextLines: expect.arrayContaining(["规则：Email rule", "指标：CPU 使用率", "阈值：≥ 90%"]),
 		}));
 		expect(result.deliveries).toEqual([
 			expect.objectContaining({ channel: "email", status: "sent", message: "测试消息已发送给 1 个接收人" }),
@@ -136,7 +136,7 @@ describe("alert service", () => {
 			expect.objectContaining({ channel: "email", status: "sent", message: "Test message sent to 1 recipient" }),
 		]);
 		expect(sendAlertEmailMock).toHaveBeenLastCalledWith(expect.objectContaining({
-			contextLines: expect.arrayContaining(["Rule: Email rule", "Metric: cpu_usage"]),
+			contextLines: expect.arrayContaining(["Rule: Email rule", "Metric: CPU usage", "Threshold: ≥ 90%"]),
 		}));
 	});
 
@@ -166,7 +166,7 @@ describe("alert service", () => {
 
 		expect(sendAlertTelegramMock).toHaveBeenCalledWith(expect.objectContaining({
 			title: expect.stringMatching(/Test alert|测试告警|backend\.alert\.testTitle|rule/i),
-			contextLines: expect.arrayContaining(["规则：Telegram rule", "指标：cpu_usage"]),
+			contextLines: expect.arrayContaining(["规则：Telegram rule", "指标：CPU 使用率", "阈值：≥ 90%"]),
 		}));
 		expect(result.deliveries).toEqual([
 			expect.objectContaining({ channel: "telegram", status: "sent", message: "测试消息已发送给 2 个接收人" }),

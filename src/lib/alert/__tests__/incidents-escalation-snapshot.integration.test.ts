@@ -81,7 +81,7 @@ describe.skipIf(!RUN)("alert escalation minutes snapshot (PostgreSQL)", () => {
 		await makeRetryDue();
 		webhookMock.mockClear();
 		await expect(fire()).resolves.toMatchObject({ notified: true, level: 2 });
-		expect(sentMessages()).toEqual(["cpu high — escalated to L2 (no acknowledgement within 15m)"]);
+		expect(sentMessages()).toEqual(["cpu high。15 分钟内没有人确认，已升级到第 2 级。"]);
 		expect((await incident()).pendingNotifyChannels).toEqual([]);
 	});
 
@@ -89,7 +89,7 @@ describe.skipIf(!RUN)("alert escalation minutes snapshot (PostgreSQL)", () => {
 		await prisma.alertIncident.update({ where: { fingerprint }, data: { lastNotifiedAt: new Date(Date.now() - 61 * 60_000) } });
 		await expect(escalateOverdueAlertIncidents({ ruleTeamWhere: { id: ruleId } })).resolves.toMatchObject({ escalated: 1 });
 		expect(await incident()).toMatchObject({ level: 3, escalationMinutes: 60 });
-		expect(sentMessages()).toEqual(["cpu high — escalated to L3 (no acknowledgement within 60m)"]);
+		expect(sentMessages()).toEqual(["cpu high。60 分钟内没有人确认，已升级到第 3 级。"]);
 	});
 
 	it("gives an incident escalated before the window was recorded its rule's window, which the retry then quotes", async () => {
@@ -103,7 +103,7 @@ describe.skipIf(!RUN)("alert escalation minutes snapshot (PostgreSQL)", () => {
 		await applyMigrationSql(MIGRATION, { alert_incidents: `"ruleId" = '${ruleId}'` });
 		expect(await incident()).toMatchObject({ level: 3, escalationMinutes: 45 });
 		await fire();
-		expect(sentMessages()).toEqual(["cpu high — escalated to L3 (no acknowledgement within 45m)"]);
+		expect(sentMessages()).toEqual(["cpu high。45 分钟内没有人确认，已升级到第 3 级。"]);
 		await prisma.alertRule.update({ where: { id: ruleId }, data: { escalationMinutes: 60 } });
 		await applyMigrationSql(MIGRATION, { alert_incidents: `"ruleId" = '${ruleId}'` });
 		expect((await incident()).escalationMinutes).toBe(45);

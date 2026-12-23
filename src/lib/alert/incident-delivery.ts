@@ -8,6 +8,7 @@ import type { NotificationMessage } from "@/lib/notification/message";
 import { getRuntimeSettingNumber } from "@/lib/settings/runtime";
 import { readDeliveryIntent, type AlertEvaluation, type DeliveryRound, type DeliveryTarget } from "./delivery-intent";
 import { dispatchChannels, resolveNotifyUserIds, type AlertDispatchResult } from "./incident-channels";
+import { alertMetricUnit } from "./metric-unit";
 import { channelsOfOpening, openingPushes, repeatPushLimit } from "./repeat-openings";
 
 const logger = createLogger("alert:incidents");
@@ -68,14 +69,16 @@ function incidentNotice(
   if (event === "resolved") return offline ? { code: "alertBackOnline", params: base } : { code: "alertResolved", params: { ...base, metricKey } };
   if (offline) return { code: "alertOffline", params: base };
   const value = incident.value ?? 0;
+  // Every reader sees this in their own language: a percent sign needs none, and the other names carry their unit.
+  const unit = alertMetricUnit(incident.metric) === "percent" ? "%" : "";
   return {
     code: "alertFired",
     params: {
       ...base,
       metricKey,
       operatorKey: `alertRulesPage.createForm.operator.${incident.operator}`,
-      threshold: incident.threshold ?? 0,
-      value: Number.isInteger(value) ? value : value.toFixed(1),
+      threshold: `${incident.threshold ?? 0}${unit}`,
+      value: `${Number.isInteger(value) ? value : value.toFixed(1)}${unit}`,
     },
   };
 }
@@ -175,7 +178,7 @@ export async function dispatchEscalationNotice({ incident, rule, level, minutes,
     type: "server_alert",
     notice: incidentNotice("escalated", { ...incident, ruleName: rule.name }, { level, minutes }),
     title: incident.title,
-    message: `${incident.message} — escalated to L${level} (no acknowledgement within ${minutes}m)`,
+    message: t("backend.alert.escalated", { message: incident.message, minutes, level }),
     actionUrl: `/alert-rules?incident=${incident.id}`,
     notifyChannels,
     webhookUrl: rule.webhookUrl,

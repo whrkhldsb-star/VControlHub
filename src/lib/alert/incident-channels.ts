@@ -74,6 +74,7 @@ export async function dispatchChannels(input: {
   actionUrl: string;
   notifyChannels: string[];
   webhookUrl?: string | null;
+  /** What a webhook's receiver, a program, reads beside the message (its `context`); a person has it all in the message. */
   contextLines: string[];
   level: number;
   teamId?: string | null;
@@ -164,7 +165,6 @@ export async function dispatchChannels(input: {
       const { accepted, rejected } = await sendToPlatformChannel(channel, {
         title: input.level > 1 ? `[L${input.level}] ${input.title}` : input.title,
         message: input.pushMessage ?? input.message,
-        contextLines: input.contextLines,
         path: input.actionUrl,
       });
       // A channel counts once one recipient got the message; with none, `notified` would report a phantom page.
