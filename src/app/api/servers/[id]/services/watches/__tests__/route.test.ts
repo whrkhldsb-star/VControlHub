@@ -36,7 +36,7 @@ const write = (method: string, body?: unknown, query = "") => new Request(url + 
 });
 
 const watch = { name: "maibot.service", state: null, exitCode: null, down: false, resting: false, seenAt: null, downSince: null };
-const rule = { id: "rule-1", name: "A watched service stopped", state: "on" };
+const rule = { id: "rule-1", name: "Service watch", state: "on" };
 
 beforeEach(() => {
 	vi.clearAllMocks();

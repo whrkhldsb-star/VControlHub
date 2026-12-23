@@ -338,7 +338,7 @@ describe("alert service", () => {
 		);
 		// Named in the language of the request that seeds them (they were fixed English).
 		expect(prismaMock.alertRule.create.mock.calls.map(([args]) => args.data.name)).toEqual([
-			"服务器离线", "关注的服务停止运行", "CPU 使用率过高（≥ 90%）", "内存使用率过高（≥ 90%）", "磁盘使用率过高（≥ 90%）",
+			"服务器离线", "服务停止提醒", "CPU 使用率过高（≥ 90%）", "内存使用率过高（≥ 90%）", "磁盘使用率过高（≥ 90%）",
 		]);
 
 		existingRules(0, 2);

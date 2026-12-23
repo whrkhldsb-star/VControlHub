@@ -28,7 +28,7 @@ let checkError: string | null = null;
 let ruleState: "on" | "off" | "excluded" = "on";
 function answer() {
 	vi.mocked(api.get).mockImplementation(async (url: string) => (url.endsWith("/services/watches")
-		? { watches: marks, checkedAt: marks.length ? "2026-12-23T03:00:00Z" : null, checkError, canMark: true, rule: { id: "rule-1", name: "关注的服务停止运行", state: ruleState } } satisfies ServiceWatchListDto
+		? { watches: marks, checkedAt: marks.length ? "2026-12-23T03:00:00Z" : null, checkError, canMark: true, rule: { id: "rule-1", name: "服务停止提醒", state: ruleState } } satisfies ServiceWatchListDto
 		: { system: "systemd", services: SERVICES, transport: "agent", readAt: "2026-12-23T03:00:00Z" }) as never);
 }
 const page = (locale: "zh" | "en" = "zh") => renderWithI18n(
@@ -49,14 +49,14 @@ describe("watching a service from the services page", () => {
 	it("marks a service from its menu and says that the rule was created", async () => {
 		vi.mocked(api.post).mockImplementation(async () => {
 			marks = [mark("maibot.service", { state: null, seenAt: null })];
-			return { watch: marks[0], rule: { id: "rule-1", name: "关注的服务停止运行", state: "on" }, ruleCreated: "on" } as never;
+			return { watch: marks[0], rule: { id: "rule-1", name: "服务停止提醒", state: "on" }, ruleCreated: "on" } as never;
 		});
 		page();
 		fireEvent.click(await screen.findByRole("tab", { name: /全部/ }));
 		expect(screen.queryByRole("tab", { name: /已关注/ })).toBeNull();
 		openMenu("maibot.service");
 		fireEvent.click(await screen.findByRole("menuitem", { name: "停止时提醒我" }));
-		expect(await screen.findByText("已创建告警规则“关注的服务停止运行”：关注的服务停止时会通知你。")).toBeInTheDocument();
+		expect(await screen.findByText("已创建告警规则“服务停止提醒”：关注的服务停止时会通知你。")).toBeInTheDocument();
 		expect(api.post).toHaveBeenCalledWith("/api/servers/srv-1/services/watches", { name: "maibot.service" });
 		expect(await within(row("maibot.service")).findByText("已关注：它停止时会提醒")).toBeInTheDocument();
 		expect(screen.getByRole("tab", { name: /已关注/ })).toBeInTheDocument();
@@ -66,13 +66,13 @@ describe("watching a service from the services page", () => {
 		ruleState = "off";
 		vi.mocked(api.post).mockImplementation(async () => {
 			marks = [mark("maibot.service")];
-			return { watch: marks[0], rule: { id: "rule-1", name: "关注的服务停止运行", state: "off" }, ruleCreated: null } as never;
+			return { watch: marks[0], rule: { id: "rule-1", name: "服务停止提醒", state: "off" }, ruleCreated: null } as never;
 		});
 		page();
 		fireEvent.click(await screen.findByRole("tab", { name: /全部/ }));
 		openMenu("maibot.service");
 		fireEvent.click(await screen.findByRole("menuitem", { name: "停止时提醒我" }));
-		await waitFor(() => expect(screen.getAllByText("告警规则“关注的服务停止运行”已关闭：开启后才会提醒。")).toHaveLength(2));
+		await waitFor(() => expect(screen.getAllByText("告警规则“服务停止提醒”已关闭：开启后才会提醒。")).toHaveLength(2));
 		expect(screen.getAllByRole("link", { name: "告警规则" })[0]).toHaveAttribute("href", "/alert-rules");
 	});
 
@@ -130,13 +130,13 @@ describe("watching a service from the services page", () => {
 	it("says in English that an administrator has to switch on a rule created switched off", async () => {
 		vi.mocked(api.post).mockImplementation(async () => {
 			marks = [mark("maibot.service", { state: null, seenAt: null })];
-			return { watch: marks[0], rule: { id: "rule-1", name: "A watched service stopped", state: "off" }, ruleCreated: "off" } as never;
+			return { watch: marks[0], rule: { id: "rule-1", name: "Service watch", state: "off" }, ruleCreated: "off" } as never;
 		});
 		page("en");
 		fireEvent.click(await screen.findByRole("tab", { name: /All/ }));
 		openMenu("maibot.service");
 		fireEvent.click(await screen.findByRole("menuitem", { name: "Tell me when it stops" }));
-		expect(await screen.findByText("Alert rule “A watched service stopped” created but switched off: an administrator has to switch it on.")).toBeInTheDocument();
+		expect(await screen.findByText("Alert rule “Service watch” created but switched off: an administrator has to switch it on.")).toBeInTheDocument();
 		expect(screen.getByRole("link", { name: "Alert rules" })).toHaveAttribute("href", "/alert-rules");
 	});
 });
