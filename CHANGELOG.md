@@ -5,6 +5,9 @@ All notable changes to VControlHub are documented here. Versions follow Semantic
 ## [Unreleased]
 
 - **Files can go to another server.** Copy and move open every storage node in their folder picker, with the space it has left: a file or a whole folder goes from one server to another through the hub. The task shows bytes, compares what arrived with what was read, and goes on where it was after a restart of the platform; a move puts the source in the recycle bin only once everything has arrived. The list of file tasks says what each one does, where it goes and why it failed; it said "Copy 1 · completed 100%" for all of them.
+- **The security page lists the devices an account is signed in on**: browser and system, address, when each signed in and was last used. One can be signed out, or all others, without signing this one out; what they had open, a terminal or a remote desktop, closes at once. A device that signed in before the update appears with its first use.
+- **An alert that keeps coming back stops pushing.** After three messages about the same alert within 24 hours (a setting; 0 for no limit) mail, Telegram, WeChat and QQ get no more of it, and the last one says so; the website and the webhook go on, and an alert that nobody acknowledged still escalates. Its row says how often it opened within the day.
+- **Alert messages read like sentences.** "Offline = 1 (current 1)" became "the host does not answer: connection timed out"; values carry their unit, a recovery says how long it lasted, and the list of keys and ids under every message is gone from mail and phone.
 - **An edit conflict keeps what was typed.** When somebody else had saved the file in between, the editor said "reload", and reloading threw the text away. It now shows the difference, saves yours over it once you have seen that, saves it as a copy beside the file, or loads the other version, which asks first.
 - **The audit search finds a command** by its text, its servers and every other field a record shows, over the last 30 days unless a start time is given. "Submit command" under the high-risk actions opens exactly what was counted.
 - **A folder that a mounted drive deleted comes back in one step.** Network drives and rclone delete a folder file by file: the bin held hundreds of entries, none of which could be restored before its folder.
@@ -12,6 +15,8 @@ All notable changes to VControlHub are documented here. Versions follow Semantic
 - **Deleting a server says what becomes of each storage node that goes through it.** The node made with a server is named in the language of whoever adds it.
 - **Restoring several entries from the recycle bin says which came back under another name.** A file that is called a picture and is none shows the picture icon in the media library and the image page, and is no longer logged as a server error.
 - **A direct download may not send a server to its own address on a port**, past the firewall in front of it.
+- **A tab that was still loading** hears that another tab switched the customer; it went on showing the other customer's servers.
+- **The visit logs of share links name the client** ("Chrome · Windows", "curl/8.5.0") instead of a line of browser identification.
 - **On a phone,** a sub-page's way back up is an arrow in the top bar, and the form of an alert rule stays inside its card. **On a tablet** the top bar names page and sub-page in full, and the menu of a cost entry stays in sight.
 
 ## [0.2.3] - 2026-12-23
