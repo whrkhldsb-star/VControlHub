@@ -38,13 +38,13 @@ export function getServerTargetAvailability(input: ServerAvailabilityInput, now 
 export const OPERATION_TARGET_SELECT = {
   operatingSystem: true, onboardingStatus: true, managementMode: true, agentLastSeenAt: true,
   connectionType: true, sshKeyId: true, password: true, hostKeySha256: true,
-  metricSnapshots: { select: { isOnline: true, createdAt: true }, orderBy: { createdAt: "desc" }, take: 1 },
+  metricSnapshots: { select: { isOnline: true, createdAt: true, probeStatus: true }, orderBy: { createdAt: "desc" }, take: 1 },
 } as const;
 
 export function operationTargetAvailability(server: {
   operatingSystem: string; onboardingStatus: string; managementMode: string; agentLastSeenAt: Date | null;
   connectionType: string; sshKeyId: string | null; password: string | null; hostKeySha256: string | null;
-  metricSnapshots: { isOnline: boolean; createdAt: Date }[];
+  metricSnapshots: { isOnline: boolean; createdAt: Date; probeStatus?: string | null }[];
 }) {
   return getServerTargetAvailability({
     operatingSystem: server.operatingSystem, onboardingStatus: server.onboardingStatus,

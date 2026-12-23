@@ -6,6 +6,7 @@ import { prisma } from "@/lib/db";
 import { ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { createLogger } from "@/lib/logging";
+import { isUnmanageable } from "@/lib/monitoring/manageability";
 import { decideCommandApproval, resolveEffectivePolicyForOrigin, type CommandDecisionSource } from "./approval-policy";
 import { getScopedApprovalPolicies } from "./approval-policy-settings";
 import type { CommandReview } from "./reviewed-content";
@@ -97,6 +98,7 @@ export async function assertCommandTargetServersInScope(
     },
     select: {
       id: true,
+      name: true,
       enabled: true,
       teamId: true,
       policyTags: true,
@@ -109,9 +111,8 @@ export async function assertCommandTargetServersInScope(
   if (servers.some((server) => server.enabled === false)) {
     throw new ValidationError(t("backend.command.targetsDisabled"));
   }
-  if (servers.some((server) => !operationTargetAvailability(server).available)) {
-    throw new ValidationError(t("backend.command.targetsUnavailable"));
-  }
+  const unavailable = servers.filter((server) => !operationTargetAvailability(server).available);
+  if (unavailable.length > 0) throw new ValidationError(unavailableTargetsSentence(unavailable));
   const byId = new Map(servers.map((server) => [server.id, server]));
   return serverIds.map((id) => {
     const server = byId.get(id)!;
@@ -122,6 +123,20 @@ export async function assertCommandTargetServersInScope(
       operatingSystem: typeof server.operatingSystem === "string" && server.operatingSystem ? server.operatingSystem : "LINUX",
     };
   });
+}
+
+/**
+ * Why the targets cannot run a command. A single target is named with its own reason. An offline sample whose probe
+ * did not fail was an SSH or collection failure, so that server is "not manageable" (`isUnmanageable`), as the node
+ * status page and the offline alert call it: the host answers, the platform cannot log in.
+ */
+function unavailableTargetsSentence(servers: Array<Parameters<typeof operationTargetAvailability>[0] & { name: string }>) {
+  const [server] = servers;
+  if (!server || servers.length > 1) return t("backend.command.targetsUnavailable");
+  const { reason } = operationTargetAvailability(server);
+  const latest = server.metricSnapshots[0];
+  const unmanageable = reason === "recently-offline" && latest !== undefined && isUnmanageable({ probeStatus: latest.probeStatus, errorKind: "ssh" });
+  return t(`backend.command.targetUnavailable.${unmanageable ? "unmanageable" : reason}`, { server: server.name });
 }
 
 export function deriveCommandOrigin(input: {
