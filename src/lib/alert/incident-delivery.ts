@@ -10,6 +10,7 @@ import { getRuntimeSettingNumber } from "@/lib/settings/runtime";
 import { readDeliveryIntent, type AlertEvaluation, type DeliveryRound, type DeliveryTarget } from "./delivery-intent";
 import { alertRecipients, dispatchChannels, type AlertDispatchResult } from "./incident-channels";
 import { alertMetricUnit } from "./metric-unit";
+import { alertOperatorSign } from "./operator";
 import { channelsOfOpening, openingPushes, repeatPushLimit } from "./repeat-openings";
 
 const logger = createLogger("alert:incidents");
@@ -70,7 +71,7 @@ function namesOf(services: string[]): string {
 }
 
 /** In-app copy for an incident event, rendered in each viewer's language. */
-function incidentNotice(
+export function incidentNotice(
   event: "fired" | "resolved" | "escalated",
   incident: { serverName: string; ruleName: string; metric: string; operator?: string; threshold?: number; value?: number; services?: string[] },
   escalation?: { level: number; minutes: number },
@@ -93,7 +94,9 @@ function incidentNotice(
     params: {
       ...base,
       metricKey,
-      operatorKey: `alertRulesPage.createForm.operator.${incident.operator}`,
+      // The sign, as the rules page writes the condition: the rule form's words ("Greater than or equal") stood in the
+      // middle of a sentence. A sign needs no language.
+      operator: alertOperatorSign(incident.operator ?? ""),
       threshold: `${incident.threshold ?? 0}${unit}`,
       value: `${Number.isInteger(value) ? value : value.toFixed(1)}${unit}`,
     },
