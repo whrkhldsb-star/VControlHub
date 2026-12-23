@@ -160,10 +160,11 @@ describe("ticket SLA service", () => {
 			expect(loggerMocks.info).not.toHaveBeenCalledWith("SLA escalation sweep complete", expect.anything());
 		});
 
-		it("marks URGENT breaches without re-notifying or writing no-op escalation rows", async () => {
+		it.each([[null, 1], [new Date("2026-01-01T02:00:00Z"), 0]])("tells once that an urgent ticket is late, and raises nothing (last told %s)", async (escalatedAt, told) => {
 			const dueAt = new Date("2026-01-01T00:00:00Z");
+			txMocks.createNotifications.mockResolvedValue([]);
 			prismaMocks.findMany.mockResolvedValue([
-				{ id: "ticket-urgent", teamId: "team-1", status: "OPEN", priority: "URGENT", assigneeId: null, title: "Top", slaDueAt: dueAt, escalatedAt: null },
+				{ id: "ticket-urgent", teamId: "team-1", status: "OPEN", priority: "URGENT", assigneeId: null, title: "Top", slaDueAt: dueAt, escalatedAt },
 			]);
 			txMocks.findManagers.mockResolvedValue([{ id: "mgr-1" }]);
 
@@ -179,7 +180,8 @@ describe("ticket SLA service", () => {
 			expect(data.priority).toBeUndefined();
 			expect(txMocks.createEscalation).not.toHaveBeenCalled();
 			expect(enqueueTicketEvent).not.toHaveBeenCalled();
-			expect(txMocks.createNotifications).not.toHaveBeenCalled();
+			expect(txMocks.createNotifications).toHaveBeenCalledTimes(told);
+			if (told) expect(txMocks.createNotifications.mock.calls[0]![0].data[0]).toMatchObject({ messageCode: "ticketSlaBreached", userId: "mgr-1" });
 		});
 
 		describe("telling the managers", () => {

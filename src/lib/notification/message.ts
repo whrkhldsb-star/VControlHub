@@ -35,6 +35,7 @@ export type NotificationMessageCode =
 	| "costBudgetAlert"
 	| "costBudgetExhausted"
 	| "ticketSlaEscalated"
+	| "ticketSlaBreached"
 	| "ticketAssigned"
 	| "ticketStatusChanged"
 	| "ticketCommented"

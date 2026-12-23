@@ -69,6 +69,8 @@ export async function escalateBreachedTickets(input: { teamId?: string | null; s
     // Already at the top of the chain (URGENT→URGENT): still stamp escalatedAt so the
     // hourly re-sweep does not re-notify managers, but do not write a no-op escalation row.
     const priorityChanges = newPriority !== ticket.priority;
+    // The most urgent ticket has no step left to tell of: it is told of once, when it is late.
+    const tells = priorityChanges || !ticket.escalatedAt;
     try {
       // Announced to the managers' open pages once the transaction has committed.
       const notices: StoredNotification[] = [];
@@ -109,7 +111,8 @@ export async function escalateBreachedTickets(input: { teamId?: string | null; s
               reason: `SLA breach: due ${claimed.slaDueAt?.toISOString()}`,
             },
           });
-
+        }
+        if (tells) {
           for (let after: string | undefined; ;) {
             const managers = await tx.user.findMany({
               where: { ...(after ? { id: { gt: after } } : {}), status: { not: "DISABLED" }, ...permissionHoldersWhere("ticket:manage", ticket.teamId) },
@@ -124,14 +127,9 @@ export async function escalateBreachedTickets(input: { teamId?: string | null; s
                 userId: manager.id,
                 teamId: ticket.teamId,
                 ...notificationContentData({
-                  notice: {
-                    code: "ticketSlaEscalated",
-                    params: {
-                      title: claimed.title,
-                      fromKey: `ticketsDetail.priority.${ticket.priority}`,
-                      toKey: `ticketsDetail.priority.${newPriority}`,
-                    },
-                  },
+                  notice: priorityChanges
+                    ? { code: "ticketSlaEscalated", params: { title: claimed.title, fromKey: `ticketsDetail.priority.${ticket.priority}`, toKey: `ticketsDetail.priority.${newPriority}` } }
+                    : { code: "ticketSlaBreached", params: { title: claimed.title, priorityKey: `ticketsDetail.priority.${ticket.priority}` } },
                 }),
                 type: "ticket_escalation",
                 actionUrl: `/tickets/${ticket.id}`,
@@ -152,7 +150,7 @@ export async function escalateBreachedTickets(input: { teamId?: string | null; s
           escalated += 1;
           logger.info("Ticket SLA escalated", { ticketId: ticket.id, fromPriority: ticket.priority, toPriority: newPriority });
         } else {
-          logger.debug("Ticket SLA already at max priority; marked escalatedAt without re-notify", {
+          logger.debug("Ticket SLA breached at the highest priority", {
             ticketId: ticket.id,
             priority: ticket.priority,
           });
