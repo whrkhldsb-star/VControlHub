@@ -6648,7 +6648,7 @@
   "serversPage.fleet.offline": "Offline",
   "serversPage.fleet.unmanageable": "Not manageable",
   "serversPage.fleet.unchecked": "Unchecked",
-  "serversPage.fleet.allOnline": "All {count} enabled servers are online (newest check).",
+  "serversPage.fleet.allOnline": "All {count} enabled {count|server is|servers are} online (newest check).",
   "serversPage.autoProbe.saveFailed": "Failed to save auto-probe preference",
   "serversPage.title": "Servers",
   "serversPage.tabs.overview": "Server overview",
