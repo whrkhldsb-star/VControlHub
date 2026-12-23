@@ -167,7 +167,7 @@ async function loadTaskRow(taskId: string) {
 function buildServerForExec(
   // Required here (the loaded row always carries the column): an Agent server's
   // identity check is keyed by its token hash, so a projection must not drop it.
-  server: NonNullable<StorageSshCredentialNode["server"]> & { origin: string; sshKeyId: string | null; agentTokenHash: string | null },
+  server: NonNullable<StorageSshCredentialNode["server"]> & { name?: string; origin: string; sshKeyId: string | null; agentTokenHash: string | null },
   node: Omit<StorageSshCredentialNode, "server"> & { id: string; basePath: string; driver: string },
   agentDrive: boolean,
 ): DownloadServer {
@@ -177,6 +177,7 @@ function buildServerForExec(
   const credentials = agentDrive ? null : resolveBoundDownloadEndpoint({ ...node, server });
   return {
     id: server.id,
+    name: server.name,
     teamId: server.teamId,
     origin: server.origin,
     host: credentials?.host ?? server.host,

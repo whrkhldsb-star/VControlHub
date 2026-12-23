@@ -19,6 +19,8 @@ export type DownloadServer = {
  agentStorageNodeId?: string;
  agentRootIdentity?: string;
  id: string;
+ /** What a refusal calls it. */
+ name?: string;
  host: string;
  port: number;
  username: string;

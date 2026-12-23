@@ -106,7 +106,7 @@ signal?: AbortSignal,
   if (!resolved.ok) throw new DownloadSourceRejectedError(resolved.reason);
   // A redirect may lead where the link itself was refused for when the task was made.
   if (await linkReachesServerItself(resolved.url, resolved.resolution, server.host)) {
-    throw new DownloadSourceRejectedError(t("apiDownloads.source.serverOwnAddress", { server: server.host }));
+    throw new DownloadSourceRejectedError(t("apiDownloads.source.serverOwnAddress", { server: server.name ?? server.host }));
   }
 
   const finalName = fileName || deriveDownloadFileNameFromUrl(url) || "download";
