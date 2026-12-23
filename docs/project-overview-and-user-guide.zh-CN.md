@@ -476,7 +476,7 @@ Linux 网关可以按配置安装 HTTP 入口，或配合域名和 HTTPS 反代�
 
 按下之后，这一行显示“正在重启…”，结束后显示结果并重新读取状态；失败时显示原因的第一行，并提供日志和申请链接；审批规则需要人工审批时显示“等待审批”和申请链接。只有分级为高或严重的命令才需要审批：停止或禁用 `sshd`、远程桌面服务 `TermService`、WinRM、网络服务。Linux 发行版自带的 sshd 单元使用 `KillMode=process`，经 SSH 重启 sshd 不会切断正在执行的这条命令。VControlHub 自己的 Agent（`vch-agent`、`VControlHubAgent`）会列出但不在此页更改：命令正是经它执行的，Windows 上 Agent 停止时会结束这条命令的进程，重启它会让它停在已停止状态，服务器从此无法管理；请在服务器详情中更新或重新安装 Agent。
 
-日志在对话框中显示，和所有命令输出一样经过脱敏，可复制：Linux 为 `journalctl -u` 的最后 200 行；Windows 为 System 日志里服务控制管理器提到它的最新 50 条，加上 Application 日志里与它有关的最新 50 条：它自己写的（来源是服务名、显示名或程序名，来源没有在系统里登记过也算）、`nssm` 写到它的，以及它的程序崩溃的记录（“Application Error”和“.NET Runtime”，后者写明是什么异常）。AI 助手的 `restart_service` 在 Windows 服务器上使用同一个命令构造。
+日志在对话框中显示，和所有命令输出一样经过脱敏，可复制：Linux 为 `journalctl -u` 的最后 200 行；Windows 为 System 日志里服务控制管理器提到它的最新 50 条（直接按这个服务查询，不受其他服务的记录多少影响），加上 Application 日志里与它有关的最新 50 条：它自己写的（来源是服务名、显示名或程序名，来源没有在系统里登记过也算）、`nssm` 写到它的，以及它的程序崩溃的记录（“Application Error”和“.NET Runtime”，后者写明是什么异常）。AI 助手的 `restart_service` 在 Windows 服务器上使用同一个命令构造。
 
 AI 也能直接用这个页面：AI 助手的 `list_services`、`read_service_log` 和外部 AI 代理（MCP）的同名工具读取的就是本页的列表和日志，权限、客户范围、脱敏和关注状态的记录都与本页相同，不产生命令申请；不指定列表时先给需要留意的和关注的服务，一次最多返回一定数量（助手 60 个、MCP 300 个），截断时注明。外部 AI 代理的 `change_service` 提交的是本页同一条命令和同一个标题，审批中心、审计日志和任务中心里看到的与本人在本页操作相同，只是按代理的规则提交（见 [AI 代理接入（MCP）](#settings-api)）。
 

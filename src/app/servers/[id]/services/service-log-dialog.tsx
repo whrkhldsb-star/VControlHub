@@ -38,7 +38,7 @@ export function ServiceLogDialog({ serverId, name, system, askHref, onClose }: {
 			onClose={() => { setCopied(false); onClose(); }}
 			title={t("serverServices.log.title", { name: name ?? "" })}
 			description={t(system === "windows" ? "serverServices.log.sourceWindows" : "serverServices.log.sourceSystemd")}
-			size="lg"
+			size="2xl"
 			footer={(
 				<>
 					<ActionButton variant="secondary" onClick={() => void copy()} disabled={!text}>{copied ? t("serverServices.log.copied") : t("serverServices.log.copy")}</ActionButton>
@@ -54,7 +54,7 @@ export function ServiceLogDialog({ serverId, name, system, askHref, onClose }: {
 				<>
 					{log.data.truncated ? <Notice tone="info" compact className="mb-2">{t("serverServices.log.truncated")}</Notice> : null}
 					{text.trim()
-						? <pre ref={box} tabIndex={0} data-inset className="max-h-[60vh] overflow-auto whitespace-pre-wrap break-all px-3 py-2 font-mono text-xs text-[var(--text-primary)]">{text}</pre>
+						? <pre ref={box} tabIndex={0} data-inset className="max-h-[60vh] overflow-auto whitespace-pre-wrap break-words px-3 py-2 font-mono text-xs text-[var(--text-primary)]">{text}</pre>
 						: <p className="text-sm text-[var(--text-muted)]">{t("serverServices.log.empty")}</p>}
 				</>
 			) : null}
