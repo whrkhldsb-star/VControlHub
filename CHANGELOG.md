@@ -4,6 +4,8 @@ All notable changes to VControlHub are documented here. Versions follow Semantic
 
 ## [Unreleased]
 
+- **Windows servers are offered the native Agent of 0.2.7**, the first one built with the current Go. The servers page updates the connected ones with one press; the details of a Windows server offer it for a first install.
+
 ## [0.2.7] - 2026-12-23
 
 - **Windows Agents are updated with one press.** When the site offers a newer native Agent, the servers page names the servers that run an older one and updates the connected ones one after the other: the next only when the one before is back with the new version, so a version that does not connect stops at one server. Only each server's own details said that there was a newer one, and each had to be opened.

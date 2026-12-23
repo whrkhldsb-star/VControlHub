@@ -1,16 +1,16 @@
 // Written by scripts/pin-native-agent-release.mjs from a published release: change it only by running that script.
 export const NATIVE_AGENT_PIN: unknown = {
-  "tag": "v0.2.1",
+  "tag": "v0.2.7",
   "windows": {
     "amd64": {
       "name": "vch-agent-windows-amd64.exe",
-      "size": 7258624,
-      "sha256": "f9138cf3e8079403809e1abf703dcc0c3e71671aa9c5ff4d855812d5c085d39e"
+      "size": 8020992,
+      "sha256": "83a4551901a1a182449ae1c389bd5bf831f3f66830342c71283831c336ab8b16"
     },
     "arm64": {
       "name": "vch-agent-windows-arm64.exe",
-      "size": 6631936,
-      "sha256": "f80b0f54e437af5161919fb95266002051af94bca335629a66927b46cc3ed32b"
+      "size": 7253504,
+      "sha256": "7737d389b79e11829bba1ed966d67d89ececc0ff43af0830f9fde81aa5b5398b"
     }
   }
 };
