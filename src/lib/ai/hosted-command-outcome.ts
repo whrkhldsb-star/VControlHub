@@ -21,6 +21,7 @@ import { createLogger } from "@/lib/logging";
 import {
   configChangeFromTrailer,
   configRollbackFromTrailer,
+  type ConfigRollbackResultV1,
   parseConfigResultTrailer,
 } from "./hosted-config-change";
 import { parseStoredObject } from "./hosted-result-visibility";
@@ -107,6 +108,17 @@ export async function persistHostedToolOutcome(
     update: { content },
     create: { id: action.id, conversationId: action.conversationId, role: "tool", toolCallId: action.toolCallId, content },
   });
+}
+
+/**
+ * The model reads the messages, not the cards. A change taken back from the page stood as applied in its history, and it
+ * built on content that was no longer there: the reply to the change says from then on that it was rolled back.
+ */
+async function noteRollback(tx: Prisma.TransactionClient, conversationId: string, rollback: ConfigRollbackResultV1, at: Date) {
+  const where = { id: rollback.sourceActionId, conversationId, role: "tool" };
+  const reply = await tx.aiMessage.findFirst({ where, select: { content: true } });
+  if (!reply) return;
+  await tx.aiMessage.updateMany({ where, data: { content: JSON.stringify({ ...parseStoredObject(reply.content), rolledBack: { at: at.toISOString(), restoredSha256: rollback.restoredSha256 } }) } });
 }
 
 /**
@@ -340,6 +352,7 @@ export async function projectCommandOutcomeToHostedAction(commandRequestId: stri
       });
       if (claimed.count === 0) return false;
       await persistHostedToolOutcome(action, toolOutcome, tx);
+      if (rollbackResult && mappedStatus === "COMPLETED") await noteRollback(tx, action.conversationId, rollbackResult, now);
       return true;
     });
 

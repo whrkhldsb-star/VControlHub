@@ -274,6 +274,27 @@ describe("config change / rollback outcome projection (frozen shapes)", () => {
     expect(prismaMock.aiMessage.upsert).not.toHaveBeenCalled();
   });
 
+  it("tells the model in the reply to the change that it was rolled back, once it was", async () => {
+    const { projectCommandOutcomeToHostedAction } = await import("../hosted-outcome");
+    prismaMock.aiHostedAction.findFirst.mockResolvedValue({
+      id: "act_rb", conversationId: "conv", toolCallId: null, requesterId: "user_1", teamId: "team_a", status: "EXECUTING", riskReasons: [],
+      commandRequestId: "cmd_1", completedAt: null, actionType: "rollback_config", createdAt: new Date(),
+      params: JSON.stringify({ configPath: "/etc/nginx/nginx.conf", backupId: BACKUP, rollbackOf: "act_src" }),
+    });
+    prismaMock.aiMessage.findFirst.mockResolvedValue({ content: JSON.stringify({ actionId: "act_src", success: true, configChange: { status: "applied" } }) });
+    command({ status: "FAILED", idempotencyKey: "ai-hosted-action:act_rb" });
+    prismaMock.commandTarget.findMany.mockResolvedValue([target('VCH_CONFIG_RESULT {"ok":false,"op":"restore","error":"after_changed"}\n', { status: "FAILED", exitCode: 3 })]);
+    await projectCommandOutcomeToHostedAction("cmd_1");
+    expect(prismaMock.aiMessage.updateMany).not.toHaveBeenCalled();
+
+    command({ idempotencyKey: "ai-hosted-action:act_rb" });
+    prismaMock.commandTarget.findMany.mockResolvedValue([target(`VCH_CONFIG_RESULT ${JSON.stringify({ ok: true, op: "restore", status: "restored", path: "/etc/nginx/nginx.conf", backupId: BACKUP, restoredSha256: BEFORE, previousSha256: AFTER })}\n`)]);
+    await projectCommandOutcomeToHostedAction("cmd_1");
+    const [{ where, data }] = prismaMock.aiMessage.updateMany.mock.calls.at(-1)! as [{ where: unknown; data: { content: string } }];
+    expect(where).toEqual({ id: "act_src", conversationId: "conv", role: "tool" });
+    expect(JSON.parse(data.content)).toEqual({ actionId: "act_src", success: true, configChange: { status: "applied" }, rolledBack: { at: expect.any(String), restoredSha256: BEFORE } });
+  });
+
   it("summarizes canary, halt and skipped targets of a multi-target run for the model and the page", async () => {
     const { projectCommandOutcomeToHostedAction } = await import("../hosted-outcome");
     command({ status: "FAILED", command: "uptime", canaryFirst: true, maxConcurrency: 2, stopOnFailure: true, haltReason: "CANARY_FAILED", haltedAt: new Date("2026-11-28T00:00:00Z") });
