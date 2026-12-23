@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { backupFailureSentence } from "../failure-sentence";
-import { isRunnableCronExpression } from "../schedule-cron";
+import { cronExpressionProblem, isRunnableCronExpression } from "../schedule-cron";
 import { validateCronExpression } from "../schedule-policy";
 
 it.each(["0 3 * * *", "*/15 * * * *", "0 2 * * 1-5"])("[P3-10] runs %s, by the same rule the form previews with", (expression) => {
@@ -11,6 +11,17 @@ it.each(["0 3 * * *", "*/15 * * * *", "0 2 * * 1-5"])("[P3-10] runs %s, by the s
 it.each(["99 99 * * *", "0 24 * * *", "* * 32 * *", "not cron", ""])("[P3-10] refuses %j in the form and on the server alike", (expression) => {
 	expect(isRunnableCronExpression(expression)).toBe(false);
 	expect(() => validateCronExpression(expression)).toThrow();
+});
+
+it.each(["0 0 31 2 *", "0 0 30 2 *", "0 0 31 4 *"])("[G-10] says %j names a date that never comes, not that a field is out of range", (expression) => {
+	expect(cronExpressionProblem(expression)).toBe("neverDue");
+	expect(() => validateCronExpression(expression)).toThrow(/2 月 31 日|31 February/);
+});
+
+it("still runs 29 February, which comes every four years, and calls an out-of-range field invalid", () => {
+	expect(cronExpressionProblem("0 0 29 2 *")).toBeNull();
+	expect(cronExpressionProblem("0 0 32 1 *")).toBe("invalid");
+	expect(cronExpressionProblem("0 0 31 13 *")).toBe("invalid");
 });
 
 it("says a failed backup's reason in one sentence, without the tool output after it", () => {

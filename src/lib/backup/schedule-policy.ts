@@ -1,6 +1,6 @@
 import { ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
-import { isRunnableCronExpression } from "./schedule-cron";
+import { cronExpressionProblem } from "./schedule-cron";
 
 export function validateScheduleName(value: string) {
   const name = value.trim();
@@ -12,7 +12,8 @@ export function validateScheduleName(value: string) {
 export function validateCronExpression(expr: string): string {
   const trimmed = expr.trim();
   if (!trimmed) throw new ValidationError(t("backend.backup.cronRequired"));
-  if (!isRunnableCronExpression(trimmed)) throw new ValidationError(t("backend.backup.cronInvalid"));
+  const problem = cronExpressionProblem(trimmed);
+  if (problem) throw new ValidationError(t(problem === "neverDue" ? "backend.backup.cronNeverDue" : "backend.backup.cronInvalid"));
   return trimmed;
 }
 

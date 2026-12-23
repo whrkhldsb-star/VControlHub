@@ -18,7 +18,7 @@ import { Badge, type BadgeTone } from "@/components/ui-primitives";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
 import { describeCron, isFiveFieldCron } from "@/lib/scheduled-task/describe-cron";
-import { isRunnableCronExpression } from "@/lib/backup/schedule-cron";
+import { cronExpressionProblem } from "@/lib/backup/schedule-cron";
 import { clearIfUnchanged } from "@/lib/ui/form-draft";
 
 /* ── Types ────────────────────────────────────────────────── */
@@ -71,7 +71,8 @@ function getTypeLabel(t: (k: string, vars?: Record<string, string | number>) => 
 /** The preview reads the expression with the scheduler's own rule: it never describes one the save would refuse. */
 function describeCronPreview(expr: string, t: (k: string, vars?: Record<string, string | number>) => string) {
 	if (!isFiveFieldCron(expr)) return { text: t("backupsPage.schedule.cronError.5parts"), invalid: true };
-	if (!isRunnableCronExpression(expr)) return { text: t("backupsPage.schedule.cronError.invalid"), invalid: true };
+	const problem = cronExpressionProblem(expr);
+	if (problem) return { text: t(problem === "neverDue" ? "backupsPage.schedule.cronError.neverDue" : "backupsPage.schedule.cronError.invalid"), invalid: true };
 	return { text: describeCron(expr, t) ?? t("backupsPage.schedule.cronPreview.custom"), invalid: false };
 }
 
