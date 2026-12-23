@@ -289,7 +289,20 @@ describe("ai provider-http adapter", () => {
 
     await expect(
       fetchProviderModels({ apiKey: "sk-x", baseUrl: "https://api.example.com/v1" }),
-    ).rejects.toThrow("AI provider model list request timed out after 30 seconds");
+    ).rejects.toMatchObject({ status: 504, message: expect.stringContaining("30") });
+  });
+
+  it.each([
+    ["ECONNREFUSED", /拒绝了连接|refused/], ["ENOTFOUND", /域名|domain name/], ["UND_ERR_CONNECT_TIMEOUT", /连接超时|timed out/],
+    ["DEPTH_ZERO_SELF_SIGNED_CERT", /证书|certificate/], ["ECONNRESET", /中断|closed/], ["EWHATEVER", /核对地址|address/],
+  ])("says why nothing answered, from the code fetch keeps in the cause: %s", async (code, words) => {
+    globalThis.fetch = vi.fn(async () => {
+      throw Object.assign(new TypeError("fetch failed"), { cause: new AggregateError([Object.assign(new Error("connect"), { code })]) });
+    }) as unknown as typeof fetch;
+
+    await expect(
+      fetchProviderModels({ apiKey: "sk-x", baseUrl: "https://api.example.com/v1" }),
+    ).rejects.toMatchObject({ status: 502, code: "EXTERNAL_SERVICE_ERROR", message: expect.stringMatching(words) });
   });
 
     it("rejects empty API keys with the same business-side validation error", async () => {

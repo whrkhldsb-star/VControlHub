@@ -22,6 +22,7 @@ import { fetchWithPinnedDns, isLinkLocalAddress } from "@/lib/security/pinned-fe
 import { config } from "@/lib/config/env";
 import { t } from "@/lib/i18n/service-translations";
 import { apiCopy, currentCopyLocale } from "@/lib/i18n/api-copy";
+import { isRecord } from "@/lib/type-guards";
 import { readResponseTextLimited } from "@/lib/http/response-body";
 import { isLocalOllamaEndpoint, resolveDefaultProviderBaseUrl } from "./provider-endpoint";
 import { AiProviderHttpError } from "./provider-errors";
@@ -227,10 +228,29 @@ async function fetchPrivateHttpProvider(url: URL, init: RequestInit): Promise<Re
 	}
 }
 
+/** What kept a request from the provider, by the code of the failure. */
+const UNREACHABLE: ReadonlyArray<readonly [RegExp, string]> = [
+	[/^(?:ENOTFOUND|EAI_AGAIN)$/, "dns"],
+	[/^ECONNREFUSED$/, "refused"],
+	[/^(?:ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|UND_ERR_CONNECT_TIMEOUT)$/, "timeout"],
+	[/CERT|SELF_SIGNED|UNABLE_TO_VERIFY|^ERR_(?:TLS|SSL)/, "certificate"],
+	[/^(?:ECONNRESET|EPIPE|UND_ERR_SOCKET)$/, "reset"],
+];
+
+/** `fetch` says "fetch failed" and keeps the code in what caused it; an address tried twice, in a list. */
+function unreachableReason(failure: unknown): string {
+	for (let error = failure, depth = 0; isRecord(error) && depth < 6; depth++) {
+		const code = typeof error.code === "string" ? error.code : "";
+		const known = UNREACHABLE.find(([pattern]) => pattern.test(code));
+		if (known) return known[1];
+		error = error.cause ?? (Array.isArray(error.errors) ? error.errors[0] : undefined);
+	}
+	return "other";
+}
+
 async function fetchProviderResponse(
 	url: string,
 	init: RequestInit,
-	kind: "models" | "chat",
 	timeoutMs: number,
 	callerSignal?: AbortSignal,
 ): Promise<Response> {
@@ -249,15 +269,15 @@ async function fetchProviderResponse(
 				? String(error.name)
 				: "";
 		if (name === "TimeoutError" || name === "AbortError") {
-			if (kind === "chat") {
-				throw new AppError({
-					code: "EXTERNAL_SERVICE_ERROR", status: 504,
-					message: apiCopy("apiCopy.ai.provider.timeout", { seconds: timeoutMs / 1000 }),
-				});
-			}
-			throw new Error(`AI provider model list request timed out after ${timeoutMs / 1000} seconds`);
+			throw new AppError({
+				code: "EXTERNAL_SERVICE_ERROR", status: 504,
+				message: apiCopy("apiCopy.ai.provider.timeout", { seconds: timeoutMs / 1000 }),
+			});
 		}
-		throw new Error("Unable to connect to AI provider");
+		throw new AppError({
+			code: "EXTERNAL_SERVICE_ERROR", status: 502, cause: error,
+			message: apiCopy(`apiCopy.ai.provider.unreachable.${unreachableReason(error)}`),
+		});
 	}
 }
 
@@ -284,7 +304,7 @@ export async function fetchProviderModels(
 			headers: anthropic
 				? { "x-api-key": input.apiKey.trim(), "anthropic-version": "2023-06-01" }
 				: input.apiKey.trim() ? { Authorization: `Bearer ${input.apiKey.trim()}` } : {},
-		}, "models", AI_PROVIDER_MODELS_TIMEOUT_MS);
+		}, AI_PROVIDER_MODELS_TIMEOUT_MS);
 		if (!response.ok) {
 			const errText = await readResponseTextLimited(response, AI_PROVIDER_ERROR_MAX_BYTES).catch(() => "");
 			throw new AiProviderHttpError(aiHttpErrorMessage(response.status, errText, "models"), response.status, errText, response.headers.get("retry-after"));
@@ -370,7 +390,7 @@ export async function postProviderChat(input: ProviderChatRequest): Promise<Resp
 			},
 			body: JSON.stringify(input.body),
 			signal: requestSignal,
-		}, "chat", timeoutMs, input.signal);
+		}, timeoutMs, input.signal);
 		if (!response.ok) {
 			const errText = await readResponseTextLimited(
 				response,
