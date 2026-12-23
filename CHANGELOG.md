@@ -4,6 +4,11 @@ All notable changes to VControlHub are documented here. Versions follow Semantic
 
 ## [Unreleased]
 
+- **The bell counts what needs somebody.** Every command that had succeeded and every alert that was over stood there as unread, hundreds of them after a few weeks. Good news is still listed and shown on an open page, but arrives read; and once an alert is over, taken over or closed, or a request is decided or has ended, the notices about it are read for everybody. A failure stays unread. What earlier versions left is cleared within a quarter of an hour of the update.
+- **The services page asks before it takes this site down.** On the host VControlHub itself runs on, its database and its web server are marked, and stopping one says what follows: the site does not open, and it cannot be started again from here.
+- **A service's restart is followed after one has left the page**, and a service that was repaired or stopped stays in sight with its outcome. A refusal such as "sudo: a password is required" is followed by what it asks for, and "Ask AI" passes it on.
+- **"Not found" offers an administrator who has a customer selected to look among all customers.**
+
 ## [0.2.4] - 2026-12-23
 
 - **A server's services on a page.** "Services" in a server's details lists what runs on it and how it starts, on Linux (systemd) and Windows, what failed first. Restart, start, stop and "start with the system" are one press each; the row says how it went, and why not, with the service's log one press away. Every change is a command like any other: the same approval rules, audit log and task center; stopping what one logs in through asks first. The assistant's "restart service" works on Windows servers too.
