@@ -60,7 +60,11 @@ async function authorizeDeleteDescendants(
 type DeleteFileOptions = {
   lockWaitMs?: number;
   attempt?: Pick<JobContext, "claim" | "signal">;
-  replacement?: LockedMove & { verifySource: Awaited<ReturnType<typeof captureMoveSource>> };
+  /** The entry's copy is complete: recycle exactly what was copied, under the locks the copy holds. */
+  replacement?: Pick<LockedMove, "lock" | "signal"> & {
+    target: { entry: Pick<LockedMove["target"]["entry"], "id" | "storageNodeId" | "relativePath" | "entryType"> };
+    verifySource: Awaited<ReturnType<typeof captureMoveSource>>;
+  };
   /** Runs under the path locks once the entry is read again, before anything changes: a WebDAV If-Match. */
   beforeDelete?: () => Promise<void>;
 };

@@ -41,7 +41,7 @@ type CopyInput = {
   lockWaitMs?: number;
 };
 
-type CopyPlan = CopyContext & {
+export type CopyPlan = CopyContext & {
   entry: { id: string; name: string; relativePath: string; storageNodeId: string; entryType: string };
   /** The destination path of the copy's root for a given rename index. */
   candidatePath: (index: number) => string;
@@ -90,7 +90,7 @@ async function planCopy(input: CopyInput): Promise<CopyPlan> {
  * so that only the source and that one destination are locked instead of the
  * whole node. The choice is made again under the lock.
  */
-async function probeRoot(plan: CopyPlan) {
+export async function probeRoot(plan: CopyPlan) {
   if (plan.policy !== "rename") return plan.candidatePath(0);
   const { node, caseInsensitive } = plan;
   // The index alone: what is on the node but not listed is found under the lock, which then moves to that name.
@@ -115,7 +115,7 @@ async function probeRoot(plan: CopyPlan) {
   throw new Error(apiCopy("apiCopy.files.op.names"));
 }
 
-async function assertEntryUnchanged(plan: CopyPlan) {
+export async function assertEntryUnchanged(plan: CopyPlan) {
   const { entry } = plan;
   const currentEntry = await prisma.fileEntry.findFirst({
     where: {
@@ -134,8 +134,11 @@ async function assertEntryUnchanged(plan: CopyPlan) {
     throw new Error(apiCopy("apiCopy.files.op.changed"));
 }
 
-/** Pick the destination root under the lock: the first free name, or the policy's answer to a taken one. */
-async function chooseCopyRoot(
+/**
+ * Pick the destination root under the lock: the first free name, or the policy's answer to a taken one.
+ * `plan.node` is the node written to; a copy to another node passes that node with the copied entry.
+ */
+export async function chooseCopyRoot(
   plan: CopyPlan,
   physicalExists: (relativePath: string) => Promise<boolean>,
   lockedRoot: string,
@@ -180,7 +183,7 @@ async function chooseCopyRoot(
     if (plan.policy === "skip")
       return { path: root, skipped: true, copied: 0 };
     if (plan.policy === "overwrite") {
-      if (keyOf(root) === keyOf(plan.sourcePath))
+      if (plan.entry.storageNodeId === node.id && keyOf(root) === keyOf(plan.sourcePath))
         throw new Error(apiCopy("apiCopy.files.op.same"));
       if (indexed?.isDeleted)
         throw new Error(apiCopy("apiCopy.files.op.trash"));

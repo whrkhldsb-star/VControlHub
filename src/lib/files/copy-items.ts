@@ -49,7 +49,13 @@ export type CopyDestination = {
   physicalExists: (relativePath: string) => Promise<boolean>;
 };
 
-type Occupant = { id: string; relativePath: string; entryType: string; isDeleted: boolean };
+export type Occupant = { id: string; relativePath: string; entryType: string; isDeleted: boolean };
+
+/** Writes one file of the copy at `destination`; `occupant` and `physical` say what already holds that name. */
+export type CopyFileWriter = (
+  context: CopyContext, destinationRoot: CopyDestination, item: CopyItem, destination: string,
+  occupant: Occupant | undefined, physical: boolean,
+) => Promise<void>;
 
 const OCCUPANT_SELECT = { id: true, relativePath: true, entryType: true, isDeleted: true } as const;
 
@@ -83,13 +89,13 @@ async function prefetchOccupants(context: CopyContext, destinations: string[]): 
 
 // A scan can lag the backing store. An unindexed collection must never enter
 // the single-file backup path, where a WebDAV DELETE would remove its children.
-async function assertOverwriteType(context: CopyContext, destination: string, directory: boolean) {
+export async function assertOverwriteType(context: CopyContext, destination: string, directory: boolean) {
   const actual = await statBackingObject({ storageNode: context.node, relativePath: destination });
   if (!actual) throw new Error(apiCopy("apiCopy.files.op.changed"));
   if (actual.isDirectory !== directory) throw new Error(apiCopy("apiCopy.files.op.type", { v0: destination }));
 }
 
-async function indexCopy(context: CopyContext, write: (tx: Prisma.TransactionClient) => Promise<unknown>, file?: FileWrite) {
+export async function indexCopy(context: CopyContext, write: (tx: Prisma.TransactionClient) => Promise<unknown>, file?: Pick<FileWrite, "commitPending">) {
   await prisma.$transaction(async tx => {
     if (context.claim) await lockJobAttempt(tx, context.claim);
     context.signal?.throwIfAborted();
@@ -359,12 +365,16 @@ async function copyFileItem(
     });
 }
 
-/** Copy every item under the chosen root; `progress.copied` counts what is already written. */
+/**
+ * Copy every item under the chosen root; `progress.copied` counts what is already written. `context.node` is the
+ * node written to. A copy to another node passes its own `writeFile`, which reads each file from the source node.
+ */
 export async function copyItems(
   context: CopyContext,
   destinationRoot: CopyDestination,
   items: CopyItem[],
   progress: { copied: number },
+  writeFile: CopyFileWriter = copyFileItem,
 ) {
   const { node, sourcePath, caseInsensitive, keyOf } = context;
   const { root } = destinationRoot;
@@ -390,7 +400,7 @@ export async function copyItems(
       throw new Error(apiCopy("apiCopy.files.op.type", { v0: destination }));
     const physical = await destinationRoot.physicalExists(destination);
     if (item.directory) await copyDirectoryItem(context, destinationRoot, destination, occupant, physical);
-    else await copyFileItem(context, destinationRoot, item, destination, occupant, physical);
+    else await writeFile(context, destinationRoot, item, destination, occupant, physical);
     progress.copied++;
     await context.onProgress?.(progress.copied, items.length);
   }
