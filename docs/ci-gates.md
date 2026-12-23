@@ -19,11 +19,19 @@ on every run, and pull requests add a fifth.
   (such as a minified React error) cannot merge unseen. On other events the
   job is skipped, which GitHub reports as passing.
 
-Pushes to `main`, nightly runs and manual dispatch also run full coverage,
-Docker smoke, Windows compatibility, cross-browser E2E and the non-blocking
-Turbopack probe. DAST runs on `main` pushes and nightly, and on dispatch with
-`run_dast`. The exhaustive UI matrix runs nightly and on dispatch with
-`run_full_ui_matrix`. Run local gates before pushing.
+Pushes to `main`, nightly runs and manual dispatch also run full coverage
+(`coverage`), Docker smoke, Windows (`test-windows` for types, lint, Go and the
+build, `unit-tests-windows` for the suite on two runners), cross-browser E2E, the
+product workflows on Chromium and the non-blocking Turbopack probe. DAST runs on
+`main` pushes and nightly, and on dispatch with `run_dast`. The exhaustive UI
+matrix runs nightly and on dispatch with `run_full_ui_matrix`. Run local gates
+before pushing.
+
+A run on `main` takes about half an hour, because no long job waits for another:
+the browser jobs and DAST wait for `static-gates` alone (a tree that does not build
+has no pages to look at), not for the unit and database suites. One run therefore
+tells everything that is wrong. Keep a new suite that takes more than a few minutes
+in a job of its own.
 
 ## Required before push to `main`
 
@@ -240,7 +248,8 @@ and do **not** re-introduce a bare `process.exit(1)` on `uncaughtException`.
 ### Authenticated and product workflow gates
 
 Pull requests run the Chromium smoke job described above. Pushes to `main`,
-nightly runs and manual dispatch run the cross-browser job. Each job uploads
+nightly runs and manual dispatch run the cross-browser job and, beside it, the
+product workflows. Each job uploads
 `.playwright-output/` with `include-hidden-files: true`: upload-artifact skips
 hidden directories by default, which left the traces, screenshots and
 page-error stacks out of the artifact. Every Playwright suite writes to its
@@ -291,8 +300,8 @@ audit/test/`_ci` database. The browser-test server runs with
 default five minutes the fleet sampler probed the fixture hosts during the run
 and replaced the metric rows the spec asserts on.
 
-It then runs the complete non-destructive product workflow suite on Chromium.
-That gate renders every concrete authenticated page and exercises CRUD, files,
+The job `e2e-workflows` runs the complete non-destructive product workflow suite on
+Chromium. It renders every concrete authenticated page and exercises CRUD, files,
 media/image-bed, settings, monitoring, downloads, server diagnostics, and team
 workspaces against an isolated account and synthetic unreachable VPS. Missing
 fixtures are assertions, not silent skips. Full multi-browser coverage for all

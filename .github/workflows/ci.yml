@@ -165,8 +165,8 @@ jobs:
 
   pg-integration:
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
-    env:
+    timeout-minutes: 30
+    env: &database-tests-env
       DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_ci_test
       NEXT_TELEMETRY_DISABLED: 1
       NODE_ENV: test
@@ -190,7 +190,8 @@ jobs:
       - *setup-node
       - *npm-ci
       - *setup-go
-      - name: Build native Go Agents for PostgreSQL control and transfer tests
+      - &database-tests-agents
+        name: Build native Go Agents for PostgreSQL control and transfer tests
         working-directory: agent-files
         run: |
           CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/vch-files" .
@@ -200,7 +201,8 @@ jobs:
       # Match pg_dump to the PostgreSQL 16 service: newer clients emit SET
       # transaction_timeout, which PG16 rejects on restore. Keep the real
       # restore integration assertions; do not filter SQL or skip the suite.
-      - name: Match PostgreSQL client to the database service
+      - &postgres-client
+        name: Match PostgreSQL client to the database service
         run: |
           sudo apt-get update
           sudo apt-get install -y postgresql-client-16
@@ -250,17 +252,31 @@ jobs:
           mapfile -t mixed < <(git grep -l RUN_DATABASE_INTEGRATION_TESTS -- '*.test.ts' '*.test.tsx' ':!*.integration.test.*')
           npx vitest run integration "${mixed[@]}" --maxWorkers=1 --no-file-parallelism
 
+  # Every suite once more, those on the database included, for the coverage thresholds.
+  coverage:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env: *database-tests-env
+    services: *postgres-service
+    steps:
+      - *checkout
+      - *setup-node
+      - *npm-ci
+      - *setup-go
+      - *database-tests-agents
+      - *postgres-client
+      - *generate-prisma
+
       - name: Apply database schema for full coverage
-        if: github.event_name != 'pull_request'
         run: npx prisma db push --accept-data-loss
 
       - name: Test with coverage
-        if: github.event_name != 'pull_request'
         run: npm run test:coverage
 
       - name: Upload coverage report
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
-        if: always() && github.event_name != 'pull_request'
+        if: always()
         with:
           name: coverage-report
           path: coverage/
@@ -286,8 +302,8 @@ jobs:
   test-windows:
     if: github.event_name != 'pull_request'
     runs-on: windows-latest
-    timeout-minutes: 45
-    env:
+    timeout-minutes: 30
+    env: &windows-env
       DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_ci_test
       NODE_ENV: test
       NEXT_TELEMETRY_DISABLED: 1
@@ -295,7 +311,8 @@ jobs:
       # Keep the working tree byte-identical to the Linux job: the default
       # autocrlf=true checkout rewrites sources to CRLF and can skew
       # source-scanning scripts and tests that assume LF.
-      - name: Disable autocrlf (LF working tree)
+      - &lf-working-tree
+        name: Disable autocrlf (LF working tree)
         run: git config --global core.autocrlf false
 
       - *checkout
@@ -320,14 +337,32 @@ jobs:
           go test -race ./...
           CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/vch-agent" ./cmd/vch-agent
 
-      - name: Unit tests
-        run: npm test
-
       - name: Build
         run: npm run build
 
       - name: Build runtime bundle
         run: npm run build:runtime
+
+  # The suite takes four times as long as on Linux.
+  unit-tests-windows:
+    if: github.event_name != 'pull_request'
+    name: unit-tests-windows (${{ matrix.shard }}/2)
+    runs-on: windows-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    env: *windows-env
+    steps:
+      - *lf-working-tree
+      - *checkout
+      - *setup-node
+      - *npm-ci
+      - *generate-prisma
+
+      - name: Unit tests
+        run: npx vitest run --shard=${{ matrix.shard }}/2
 
   # Every pull request builds the production server and runs the public and
   # authenticated smoke on Chromium, so a client runtime or hydration error
@@ -368,7 +403,8 @@ jobs:
       - *setup-node
       - *npm-ci
 
-      - name: Install Playwright Chromium
+      - &install-chromium
+        name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
 
       - *generate-prisma
@@ -474,7 +510,7 @@ jobs:
     name: E2E public smoke (Chromium + Firefox + WebKit)
     runs-on: ubuntu-latest
     timeout-minutes: 90
-    needs: [static-gates, unit-tests, pg-integration, go-agent]
+    needs: static-gates
     env: *e2e-env
     services: *postgres-service
     steps:
@@ -516,13 +552,6 @@ jobs:
             --project=chromium --project=firefox --project=webkit \
             --workers=1 --retries=1
 
-      - name: Run complete product workflows on Chromium
-        env: *authenticated-e2e-env
-        run: |
-          set -euo pipefail
-          curl -fsS http://127.0.0.1:3000/login >/dev/null
-          PLAYWRIGHT_OUTPUT_DIR=.playwright-output/workflows npm run test:e2e:workflows -- --retries=1
-
       - name: Verify shared UI components
         run: |
           npm run ui:showcase -- .playwright-output/components
@@ -554,11 +583,52 @@ jobs:
           include-hidden-files: true
           if-no-files-found: ignore
 
+  e2e-workflows:
+    if: github.event_name != 'pull_request'
+    name: E2E product workflows (Chromium)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    needs: static-gates
+    env: *e2e-env
+    services: *postgres-service
+    steps:
+      - *checkout
+      - *setup-node
+      - *npm-ci
+      - *install-chromium
+      - *generate-prisma
+      - *next-cache
+      - *e2e-schema
+      - *e2e-seed
+      - *e2e-build
+      - *start-e2e-server
+
+      - name: Run complete product workflows on Chromium
+        env: *authenticated-e2e-env
+        run: |
+          set -euo pipefail
+          curl -fsS http://127.0.0.1:3000/login >/dev/null
+          PLAYWRIGHT_OUTPUT_DIR=.playwright-output/workflows npm run test:e2e:workflows -- --retries=1
+
+      - *dump-e2e-log
+      - *keep-e2e-log
+
+      - name: Upload Playwright report
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: playwright-workflows
+          path: |
+            .playwright-output/
+            playwright-report/
+          include-hidden-files: true
+          if-no-files-found: ignore
+
   dast-baseline:
     name: DAST baseline (optional surface probe)
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    needs: [static-gates, unit-tests, pg-integration, go-agent]
+    needs: static-gates
     if: github.event_name == 'schedule' || github.event_name == 'push' || inputs.run_dast == true
     env:
       NEXT_TELEMETRY_DISABLED: 1
