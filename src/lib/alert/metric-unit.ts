@@ -1,0 +1,31 @@
+/**
+ * The unit of what an alert rule measures, for every sentence that names a threshold or a measured value: the
+ * messages a rule sends, the incident list, the dashboard and the rule's card. Client-safe.
+ */
+type Translate = (key: string, vars?: Record<string, string | number>) => string;
+
+export type AlertMetricUnit = "percent" | "kbps" | "days" | null;
+
+const UNITS: Record<string, AlertMetricUnit> = {
+	cpu_usage: "percent",
+	mem_usage: "percent",
+	disk_usage: "percent",
+	swap_usage: "percent",
+	network_in: "kbps",
+	network_out: "kbps",
+	capacity_cpu_days: "days",
+	capacity_mem_days: "days",
+	capacity_disk_days: "days",
+};
+
+/** Null for a count without a unit (the load) and for a metric this list does not know. */
+export function alertMetricUnit(metric: string): AlertMetricUnit {
+	return UNITS[metric] ?? null;
+}
+
+/** A threshold or a sample with at most one decimal and the metric's unit: "90.6%", "120 KB/s", "14 天". */
+export function alertValueText(metric: string, value: number, t: Translate): string {
+	const rounded = String(Math.round(value * 10) / 10);
+	const unit = alertMetricUnit(metric);
+	return unit ? t(`alertRulesPage.value.${unit}`, { value: rounded }) : rounded;
+}

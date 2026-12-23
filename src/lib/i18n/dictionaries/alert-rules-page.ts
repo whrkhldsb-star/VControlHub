@@ -209,7 +209,9 @@ export const zh: Record<string, string> = {
 	"alertRulesPage.createForm.capacityOperatorWarning": "当前条件会在剩余天数“大于”阈值时触发，也就是容量充足时告警、即将用满时反而不告警。容量预测请改用“小于”或“小于等于”。",
 	"alertRulesPage.createForm.platformChannelsHint": "邮件、Telegram、微信和 QQ 发送到平台自己的收件人，只有平台管理员可以为规则选择。",
 	"alertRulesPage.createForm.platformChannelsGranted": "这条规则的{channels}渠道由平台管理员开通，保存时会保留。修改规则后，这些渠道会暂停发送，直到平台管理员确认这次修改；取消勾选后只有平台管理员能重新开通。",
-	"alertRulesPage.condition.days": "{count} 天",
+	"alertRulesPage.value.percent": "{value}%",
+	"alertRulesPage.value.kbps": "{value} KB/s",
+	"alertRulesPage.value.days": "{value} 天",
 };
 
 export const en: Record<string, string> = {
@@ -417,5 +419,7 @@ export const en: Record<string, string> = {
 	"alertRulesPage.createForm.capacityOperatorWarning": "This condition fires while more days remain than the threshold: it alerts on hosts with plenty of room and stays silent on the ones about to fill up. For a capacity forecast use “less than” or “less than or equal”.",
 	"alertRulesPage.createForm.platformChannelsHint": "Email, Telegram, WeChat and QQ deliver to the platform's own recipients, so only a platform administrator can choose them for a rule.",
 	"alertRulesPage.createForm.platformChannelsGranted": "A platform administrator enabled {channels} on this rule, and saving keeps them. After you change the rule they pause until a platform administrator confirms the change; once cleared, only a platform administrator can enable them again.",
-	"alertRulesPage.condition.days": "{count} {count|day|days}",
+	"alertRulesPage.value.percent": "{value}%",
+	"alertRulesPage.value.kbps": "{value} KB/s",
+	"alertRulesPage.value.days": "{value} {value|day|days}",
 };

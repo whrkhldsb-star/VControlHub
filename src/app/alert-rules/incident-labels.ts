@@ -1,3 +1,4 @@
+import { alertValueText } from "@/lib/alert/metric-unit";
 import { alertOperatorSign } from "@/lib/alert/operator";
 
 import type { AlertIncident } from "./alert-rule-types";
@@ -29,7 +30,7 @@ export function incidentDetail(
 	return t("alertRulesPage.incidents.detail", {
 		rule: incident.ruleName ?? "",
 		operator: alertOperatorSign(incident.operator),
-		threshold: incident.threshold,
-		value: Number.isInteger(incident.value) ? incident.value : incident.value.toFixed(1),
+		threshold: alertValueText(incident.metric, incident.threshold, t),
+		value: alertValueText(incident.metric, incident.value, t),
 	});
 }

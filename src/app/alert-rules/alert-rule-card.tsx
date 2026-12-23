@@ -6,12 +6,12 @@ import { MenuItem } from "@/components/ui/menu";
 import { Card } from "@/components/page-shell";
 import { StatusBadge } from "@/components/status-badge";
 import { Badge } from "@/components/ui-primitives";
+import { alertValueText } from "@/lib/alert/metric-unit";
 import { formatDateTime } from "@/lib/datetime/format";
 import { useI18n } from "@/lib/i18n/use-locale";
 
 import {
 	channelLabel,
-	isCapacityMetric,
 	metricLabel,
 	operatorLabel,
 	ruleCoverage,
@@ -33,8 +33,6 @@ type Props = {
 	/** Another create/edit form is currently open; prevent silent draft loss. */
 	editDisabled?: boolean;
 };
-
-const PERCENT_METRICS = new Set(["cpu_usage", "mem_usage", "disk_usage", "swap_usage"]);
 
 export function AlertRuleCard({
 	rule,
@@ -70,9 +68,7 @@ export function AlertRuleCard({
 							<>
 								<span>{operatorLabel(t, rule.operator)}</span>
 								<code className="rounded bg-[var(--surface-elevated)] px-1.5 py-0.5 text-[12.5px] font-medium text-[var(--text-primary)]">
-									{isCapacityMetric(rule.metric)
-										? t("alertRulesPage.condition.days", { count: rule.threshold })
-										: <>{rule.threshold}{PERCENT_METRICS.has(rule.metric) ? "%" : ""}</>}
+									{alertValueText(rule.metric, rule.threshold, t)}
 								</code>
 							</>
 						) : null}

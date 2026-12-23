@@ -8,11 +8,13 @@ import type { Prisma } from "@prisma/client";
 import type { TeamSession } from "@/lib/auth/team-scope";
 import type { verifiedRuleChannels } from "@/lib/alert/channel-grants";
 import { buildAlertFingerprint, openOrRefreshAlertIncident, resolveAlertIncident } from "@/lib/alert/incidents";
+import { alertValueText } from "@/lib/alert/metric-unit";
 import { alertOperatorSign } from "@/lib/alert/operator";
 import { ruleWatches } from "@/lib/alert/rule-targets";
 import { isNowInAlertSilenceWindow } from "@/lib/alert/silence-window";
 import { t } from "@/lib/i18n/service-translations";
 import { isUnmanageable, sampledEndpoint } from "@/lib/monitoring";
+import { sampleErrorReason } from "@/lib/monitoring/sample-error-reason";
 import type { SamplingClaim } from "@/lib/monitoring/sampling-claim";
 import { matchStartedAtForServer, parseAlertMatchState, persistMatchState, type AlertMatchState } from "./alert-match-state";
 import type { collectAllHealth } from "./service-collect";
@@ -144,7 +146,7 @@ async function recoverServer(pass: RulePass, server: HealthServer, evaluation: A
   const resolvedMessage =
     rule.metric === "server_offline"
       ? t("backend.alert.resolvedMessage.offline", { rule: rule.name, server: server.serverName })
-      : t("backend.alert.resolvedMessage.metric", { rule: rule.name, metric: alertMetricLabel(rule.metric), operator: alertOperatorSign(rule.operator), threshold: rule.threshold });
+      : t("backend.alert.resolvedMessage.metric", { rule: rule.name, metric: alertMetricLabel(rule.metric), operator: alertOperatorSign(rule.operator), threshold: alertValueText(rule.metric, rule.threshold, t) });
   await resolveAlertIncident({
     ruleId: rule.id, evaluation,
     silenceWindows: rule.silenceWindows,
@@ -190,10 +192,15 @@ async function fireServer(pass: RulePass, server: HealthServer, evaluation: Aler
     : rule.metric === "server_offline"
       ? t("backend.alert.title.offline", { server: server.serverName })
       : t("backend.alert.title.metric", { server: server.serverName, metric: alertMetricLabel(rule.metric) });
-  // What is wrong, and that the host itself still answers.
+  // What is wrong, in words: why the host does not answer, that it still answers, or the value beside the threshold.
   const message = unmanageable
-    ? t("backend.alert.message.unmanageable", { rule: rule.name, rtt: server.latencyMs ?? "?", error: server.errorDetail ?? server.error ?? "" })
-    : t("backend.alert.message.metric", { rule: rule.name, metric: alertMetricLabel(rule.metric), operator: alertOperatorSign(rule.operator), threshold: rule.threshold, value });
+    ? t("backend.alert.message.unmanageable", { rule: rule.name, rtt: server.latencyMs ?? "?", error: sampleErrorReason(server.errorDetail ?? server.error, t) })
+    : rule.metric === "server_offline"
+      ? t("backend.alert.message.offline", { rule: rule.name, reason: sampleErrorReason(server.errorDetail, t) })
+      : t("backend.alert.message.metric", {
+        rule: rule.name, metric: alertMetricLabel(rule.metric), operator: alertOperatorSign(rule.operator),
+        threshold: alertValueText(rule.metric, rule.threshold, t), value: alertValueText(rule.metric, value, t),
+      });
 
   const fire = await openOrRefreshAlertIncident({
     ruleId: rule.id, evaluation,

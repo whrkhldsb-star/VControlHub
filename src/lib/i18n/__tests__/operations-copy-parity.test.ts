@@ -53,7 +53,7 @@ describe("copy added by the wave exists in both languages", () => {
 			"alertRulesPage.incidents.focusMissingTitle", "alertRulesPage.incidents.focusMissing",
 			"alertRulesPage.toast.testSkipped", "alertRulesPage.createForm.thresholdDays", "alertRulesPage.createForm.capacityHint",
 			"alertRulesPage.createForm.capacityOperatorWarning", "alertRulesPage.createForm.platformChannelsHint",
-			"alertRulesPage.createForm.platformChannelsGranted", "alertRulesPage.condition.days",
+			"alertRulesPage.createForm.platformChannelsGranted", "alertRulesPage.value.days",
 		],
 		itsm: [
 			"itsmPage.action.edit", "itsmPage.action.markReceived", "itsmPage.action.resend", "itsmPage.backlog.blocked",

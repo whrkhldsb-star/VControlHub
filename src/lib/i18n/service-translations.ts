@@ -25,6 +25,8 @@ import { zh as mcpApiZh, en as mcpApiEn } from "./dictionaries/mcp-api";
 import { zh as publicStatusApiZh, en as publicStatusApiEn } from "./dictionaries/public-status-api";
 import { zh as storedSentencesZh, en as storedSentencesEn } from "./dictionaries/stored-sentences";
 import { zh as settingsPageZh, en as settingsPageEn } from "./dictionaries/settings-page";
+import { zh as alertRulesPageZh, en as alertRulesPageEn } from "./dictionaries/alert-rules-page";
+import { zh as vpsStatusPageZh, en as vpsStatusPageEn } from "./dictionaries/vps-status-page";
 import { type Locale } from "./core";
 import { currentCopyLocale } from "./api-copy";
 import { makeT } from "./make-t";
@@ -46,11 +48,17 @@ const settingsFieldCopy = (settings: Record<string, string>) => Object.fromEntri
 const auditChainTargetCopy = (audit: Record<string, string>) => Object.fromEntries(
 	Object.entries(audit).filter(([key]) => key.startsWith("audit.chain.target.")),
 );
+// An alert message writes a value with its unit as the rule's card does, and why a host does not answer as the node status page does.
+const alertMessageCopy = (alertRules: Record<string, string>, vpsStatus: Record<string, string>) => Object.fromEntries([
+	...Object.entries(alertRules).filter(([key]) => key.startsWith("alertRulesPage.value.")),
+	...Object.entries(vpsStatus).filter(([key]) => key.startsWith("vpsStatusPage.error.reason.") || key === "vpsStatusPage.error.unknownReason"),
+]);
 
 const zh: Record<string, string> = {
 	...fileActionCopy(filesZh, storageZh, sharesZh),
 	...jobTypeCopy(operationTasksZh),
 	...auditChainTargetCopy(auditZh),
+	...alertMessageCopy(alertRulesPageZh, vpsStatusPageZh),
 	...settingsFieldCopy(settingsPageZh),
 	...aiChatApiZh, ...apiCommonZh, ...backendServicesZh, ...downloadsApiZh,
 	...downloadsPageZh, ...openApiSpecZh, ...serversDetectOsApiZh,
@@ -64,6 +72,7 @@ const en: Record<string, string> = {
 	...fileActionCopy(filesEn, storageEn, sharesEn),
 	...jobTypeCopy(operationTasksEn),
 	...auditChainTargetCopy(auditEn),
+	...alertMessageCopy(alertRulesPageEn, vpsStatusPageEn),
 	...settingsFieldCopy(settingsPageEn),
 	...aiChatApiEn, ...apiCommonEn, ...backendServicesEn, ...downloadsApiEn,
 	...downloadsPageEn, ...openApiSpecEn, ...serversDetectOsApiEn,
