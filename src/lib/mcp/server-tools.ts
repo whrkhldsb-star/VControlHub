@@ -9,6 +9,7 @@ import { prisma } from "@/lib/db";
 import { NotFoundError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { getServerInventory } from "@/lib/server/inventory";
+import { watchedServicesOf } from "@/lib/server-services";
 import { defineTool } from "./tool-types";
 
 /** Inventory pages read per call (12 servers each): far above a fleet one person runs, and bounded. */
@@ -126,8 +127,9 @@ const getServerStatus = defineTool({
   description: [
     "Show one server by id or exact name: everything list_servers returns, plus the full newest stored sample (memory",
     "and disk used/total, load 1/5/15, uptime, and why the hub last found it offline), whether run_command can reach it",
-    "now (and if not, why), and its three most recent commands with their status and a link to each request in the",
-    "website. Use get_command_result with a command's id to read its output.",
+    "now (and if not, why), its three most recent commands with their status and a link to each request in the",
+    "website, and `watchedServices`: the services its owner marked to be told about when they stop, each with the state",
+    "the newest check saw and since when it is down. Use get_command_result with a command's id to read its output.",
   ].join(" "),
   input: z.object({
     server: z.string().trim().min(1).max(200).describe("The server's id, or its exact name as list_servers shows it."),
@@ -136,7 +138,7 @@ const getServerStatus = defineTool({
   annotations: { title: "Get server status", readOnlyHint: true, openWorldHint: false },
   async run(input, session, context) {
     const server = await findServer(session, input.server);
-    const [metrics, targets] = await Promise.all([latestMetrics(session, [server.id]), listCommandTargetOptions(session)]);
+    const [metrics, targets, watchedServices] = await Promise.all([latestMetrics(session, [server.id]), listCommandTargetOptions(session), watchedServicesOf(server.id)]);
     const metric = metrics.get(server.id);
     const target = targets.find((option) => option.id === server.id);
     const summary = serverSummary(server, metric);
@@ -154,6 +156,8 @@ const getServerStatus = defineTool({
         diskTotalBytes: metric.diskTotalBytes,
         uptimeSeconds: metric.uptimeSeconds,
       } : null,
+      // The services marked "tell me when it stops" on the services page, as the newest check saw them.
+      watchedServices,
       // Not offered at all: the token's owner may see this server but not connect to it.
       commandTarget: target ? { available: target.available, reason: target.reason } : { available: false, reason: "no-access" },
       recentCommands: server.latestCommands.map((command) => ({

@@ -18,6 +18,7 @@ import {
 } from "./hosted-helpers";
 import { executeServerlessQuery } from "./hosted-safe-queries";
 import { runDirectServerCommand } from "@/lib/command/direct-channel";
+import { watchedServicesOf } from "@/lib/server-services";
 
 // ── 执行安全操作（Agent 优先，SSH 回退） ───────────────────
 
@@ -143,6 +144,8 @@ export async function executeSafeAction(
     if (action.actionType === "read_file" && code === 0) {
       return { success: true, data: { ...readFileToolData(result.stdout), stderr, exitCode: code, transport } };
     }
+    // What the platform last saw of the services marked "tell me when it stops", beside the summary.
+    const watched = action.actionType === "get_status" ? { watchedServices: await watchedServicesOf(server.id) } : {};
     return {
       success: code === 0,
       data: {
@@ -150,6 +153,7 @@ export async function executeSafeAction(
         stderr,
         exitCode: code,
         transport,
+        ...watched,
       },
       error: code !== 0
         ? t("backend.ai.commandExecutionFailed", locale, { code })

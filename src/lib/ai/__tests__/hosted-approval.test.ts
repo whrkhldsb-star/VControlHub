@@ -4,6 +4,8 @@ import { commandContentSha256 } from "@/lib/command/reviewed-content";
 
 const prismaMock = vi.hoisted(() => ({
 	$transaction: vi.fn(), setting: { findUnique: vi.fn(async () => ({ value: "300000" })) },
+	// The status check also reports the services marked "tell me when it stops": none here.
+	serverServiceWatch: { findMany: async () => [] },
 	$queryRaw: vi.fn(),
 	aiHostedAction: {
 		create: vi.fn(),

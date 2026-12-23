@@ -6,6 +6,8 @@ const prismaMock = vi.hoisted(() => ({
   $transaction: vi.fn(),
   $queryRaw: vi.fn(),
   $executeRaw: vi.fn(),
+  // The status check also reports the services marked "tell me when it stops": none here.
+  serverServiceWatch: { findMany: async () => [] },
   aiHostedAction: {
     create: vi.fn(),
     findFirst: vi.fn(),
