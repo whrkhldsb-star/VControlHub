@@ -4,6 +4,13 @@ All notable changes to VControlHub are documented here. Versions follow Semantic
 
 ## [Unreleased]
 
+## [0.2.7] - 2026-12-23
+
+- **Windows Agents are updated with one press.** When the site offers a newer native Agent, the servers page names the servers that run an older one and updates the connected ones one after the other: the next only when the one before is back with the new version, so a version that does not connect stops at one server. Only each server's own details said that there was a newer one, and each had to be opened.
+- **The native Agent is built with a current Go.** The published builds were made with the Go release of August 2025, whose standard library has more than twenty known security problems on the Agent's paths, two of them in what keeps the clients of a shared folder inside it. The next native Agent this site offers has none of them, and a nightly check looks for new ones in the Agent and in the site's packages.
+- **A backup schedule's cron expression has a length limit**, as every other schedule's had, and the library that reads the expressions refuses a long one before it expands it: one could use up much of the server's memory.
+- **An English page no longer gives a server's reason in Chinese** when somebody else had just looked at the server in Chinese, nor the other way round.
+
 ## [0.2.6] - 2026-12-23
 
 - **A failure on a Windows server says why.** When a Windows service could not be restarted or stopped, or its services or log not be read, the reason was "#< CLIXML": PowerShell writes its errors as serialized objects when the platform starts it. The services page, the task center, the assistant and outside agents get the sentence PowerShell means, "Stop-Service : Cannot find any service with service name …".
