@@ -281,11 +281,14 @@ describe("Windows Agent hosted tools", () => {
     expect(script).toContain("$ErrorActionPreference = 'Stop'");
     expect(script).toContain("$name = 'W3SVC'");
     expect(script).toContain("Get-CimInstance -ClassName Win32_Service");
-    for (const bad of ["W3SVC'; Stop-Computer", "a b", "*", "svc$", "-svc", "a".repeat(129), ""]) {
+    for (const bad of ["W3SVC'; Stop-Computer", "sv‘c", "*", "a[1]", "a\nb", "a".repeat(257), ""]) {
       expect(buildCommand("check_service_status", { serviceName: bad }, undefined, "WINDOWS"), bad).toBeNull();
       expect(windowsServiceStatusScript(bad)).toBeNull();
     }
-    expect(buildCommand("check_service_status", { serviceName: "wuauserv.helper_1-2" }, undefined, "WINDOWS")).not.toBeNull();
+    // The names a restart accepts: SQL Server's have a "$", Tomcat's a space.
+    for (const good of ["wuauserv.helper_1-2", "MSSQL$SQLEXPRESS", "Tomcat (9)"]) {
+      expect(buildCommand("check_service_status", { serviceName: good }, undefined, "WINDOWS"), good).not.toBeNull();
+    }
   });
 
   it("passes the reviewed execute_command through verbatim (never wrapped or changed)", () => {

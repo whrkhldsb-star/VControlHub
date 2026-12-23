@@ -1,12 +1,9 @@
 import type { HostedActionType } from "../hosted-tools";
 import { encodePowerShellProgram } from "@/lib/command/template-command";
-import { buildServiceCommand } from "@/lib/server-services";
+import { buildServiceCommand, isWindowsServiceName } from "@/lib/server-services";
 import { normalizeShellLiteral } from "./command-text";
 
 // ── Windows (Agent only): fixed, non-interactive PowerShell programs ──
-
-/** Windows service names accepted by `check_service_status` (no quotes, wildcards or separators). */
-export const WINDOWS_SERVICE_NAME_REGEX = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 
 /** Fixed status summary: no value of the request is interpolated into it. */
 export const WINDOWS_STATUS_SCRIPT = String.raw`$ErrorActionPreference = 'Stop'
@@ -33,7 +30,7 @@ Get-CimInstance -ClassName Win32_LogicalDisk -Filter 'DriveType=3' | ForEach-Obj
 
 /** Fixed service probe; the (strictly validated) name is the only value placed in it, as a literal. */
 export function windowsServiceStatusScript(serviceName: string): string | null {
-  if (!WINDOWS_SERVICE_NAME_REGEX.test(serviceName)) return null;
+  if (!isWindowsServiceName(serviceName)) return null;
   return String.raw`$ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $name = '${serviceName}'

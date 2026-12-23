@@ -257,7 +257,7 @@ describe("R20 hosted service", () => {
       ]);
     });
 
-    it.each(["modify_config", "restart_service", "read_server_logs", "list_docker_containers", "get_docker_logs", "deploy_docker"])(
+    it.each(["modify_config", "read_server_logs", "list_docker_containers", "get_docker_logs", "deploy_docker"])(
       "refuses the Linux-only tool %s on a Windows server with guidance",
       async (name) => {
         const args: Record<string, unknown> = { serverId: "win_agent", reason: "r", serviceName: "W3SVC", configPath: "/x.conf", content: "x", logPath: "/var/log/x", containerId: "c", imageName: "nginx", containerName: "web" };

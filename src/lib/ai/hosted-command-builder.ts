@@ -31,7 +31,6 @@ export {
   type ReadFileRange,
 } from "./hosted-command/file-commands";
 export {
-  WINDOWS_SERVICE_NAME_REGEX,
   WINDOWS_STATUS_SCRIPT,
   WINDOWS_SUPPORTED_ACTION_TYPES,
   windowsServiceStatusScript,

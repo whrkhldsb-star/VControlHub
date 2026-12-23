@@ -308,7 +308,7 @@ describe("AI hosted action approvals", () => {
 		const { getToolByName } = await import("../hosted-tools");
 		prismaMock.server.findFirst.mockResolvedValue({ operatingSystem: "WINDOWS", osDialect: null, teamId: "team_a" });
 		await expect(buildAssistantCommandRequestPayload({
-			tool: getToolByName("restart_service")!, args: { serviceName: "example" },
+			tool: getToolByName("deploy_docker")!, args: { imageName: "web", containerName: "web" },
 			userId: "operator", serverId: "win", teamId: "team_a",
 		})).rejects.toThrow(/Windows/);
 		expect(prismaMock.server.findFirst).toHaveBeenCalledWith(expect.objectContaining({
