@@ -93,7 +93,8 @@ export function SignedInDevices() {
 								<h3 className="ui-title-group">{name(device)}</h3>
 								{device.current ? <StatusBadge tone="success">{t("accountSecurity.devices.thisDevice")}</StatusBadge> : null}
 							</div>
-							<dl className="mt-2 grid gap-x-6 gap-y-1 text-xs text-[var(--text-muted)] sm:grid-cols-3">
+							{/* Columns of one width, so that the addresses and times of all rows stand under one another. */}
+							<dl className="mt-2 grid gap-x-6 gap-y-1 text-xs text-[var(--text-muted)] sm:grid-cols-[12rem_13rem_auto]">
 								<div><dt className="inline">{t("accountSecurity.devices.address")}: </dt><dd className="inline font-mono text-[var(--text-secondary)]">{device.ip ?? t("accountSecurity.devices.addressUnknown")}</dd></div>
 								<div><dt className="inline">{t("accountSecurity.devices.signedInAt")}: </dt><dd className="inline text-[var(--text-secondary)]">{formatDateTime(device.signedInAt, locale)}</dd></div>
 								<div><dt className="inline">{t("accountSecurity.devices.lastSeen")}: </dt><dd className="inline text-[var(--text-secondary)]" title={formatDateTime(device.lastSeenAt, locale)}>

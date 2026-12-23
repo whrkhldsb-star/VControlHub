@@ -187,25 +187,27 @@ export function TwoFactorSettings({ enabled, recoveryGraceUntil }: { enabled: bo
 			{isEnabled && recoveryGrace && <Notice tone="warning" compact>{t("auth.2fa-recovery-grace")}</Notice>}
 
 			{step === "idle" && !isEnabled && (
-				<div>
+				<form onSubmit={(event) => { event.preventDefault(); void handleSetup(); }}>
 					<p className="text-xs text-[var(--text-secondary)] mb-3">
 						{t("auth.2fa-setup-description")}
 					</p>
 					<label htmlFor="two-factor-current-password" className="ui-label block">
 						{t("auth.2fa-current-password-label")}
 					</label>
-					<input
-						id="two-factor-current-password"
-						type="password"
-						autoComplete="current-password"
-						value={currentPassword}
-						onChange={(event) => setCurrentPassword(event.target.value)}
-						className={cn(UI_INPUT, "mb-3 max-w-xs")}
-					/>
-					<ActionButton size="sm" variant="primary" onClick={handleSetup} loading={loading} disabled={!currentPassword}>
-						{loading ? t("auth.2fa-generating") : t("auth.2fa-enable")}
-					</ActionButton>
-				</div>
+					<div className="mb-3 flex flex-wrap items-center gap-2">
+						<input
+							id="two-factor-current-password"
+							type="password"
+							autoComplete="current-password"
+							value={currentPassword}
+							onChange={(event) => setCurrentPassword(event.target.value)}
+							className={cn(UI_INPUT, "max-w-xs")}
+						/>
+						<ActionButton size="sm" type="submit" variant="primary" loading={loading} disabled={!currentPassword}>
+							{loading ? t("auth.2fa-generating") : t("auth.2fa-enable")}
+						</ActionButton>
+					</div>
+				</form>
 			)}
 
 			{step === "idle" && isEnabled && (
