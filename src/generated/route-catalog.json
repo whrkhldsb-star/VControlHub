@@ -1,11 +1,11 @@
 {
-  "generatedAt": "2026-12-23T02:40:50.326Z",
+  "generatedAt": "2026-12-23T03:28:15.710Z",
   "summary": {
     "sidebarMain": 28,
     "sidebarSystem": 11,
     "sidebarMobile": 4,
-    "pages": 59,
-    "apiRoutes": 236,
+    "pages": 60,
+    "apiRoutes": 238,
     "permissionsDefined": 54
   },
   "sidebar": {
@@ -745,6 +745,21 @@
       ],
       "navigationPermissions": [
         "server:ssh"
+      ]
+    },
+    {
+      "path": "/servers/[id]/services",
+      "file": "src/app/servers/[id]/services/page.tsx",
+      "inSidebarMain": false,
+      "inSidebarSystem": false,
+      "declaredPermissions": [
+        "ai:chat",
+        "command:create",
+        "command:read",
+        "server:read"
+      ],
+      "navigationPermissions": [
+        "server:read"
       ]
     },
     {
@@ -2643,8 +2658,7 @@
           "command:read"
         ],
         "POST": [
-          "command:create",
-          "command:execute"
+          "command:create"
         ],
         "PATCH": [
           "command:create",
@@ -5395,6 +5409,62 @@
         "DELETE": [
           [
             "server:write"
+          ]
+        ]
+      }
+    },
+    {
+      "path": "/api/servers/[id]/services/log",
+      "file": "src/app/api/servers/[id]/services/log/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "guardMode": "withApiRoute",
+      "declaredPermissions": [
+        "server:read"
+      ],
+      "methodPermissions": {
+        "GET": [
+          "server:read"
+        ]
+      },
+      "methodPermissionGroups": {
+        "GET": [
+          [
+            "server:read"
+          ]
+        ]
+      }
+    },
+    {
+      "path": "/api/servers/[id]/services",
+      "file": "src/app/api/servers/[id]/services/route.ts",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "guardMode": "withApiRoute",
+      "declaredPermissions": [
+        "command:create",
+        "server:read"
+      ],
+      "methodPermissions": {
+        "GET": [
+          "server:read"
+        ],
+        "POST": [
+          "command:create"
+        ]
+      },
+      "methodPermissionGroups": {
+        "GET": [
+          [
+            "server:read"
+          ]
+        ],
+        "POST": [
+          [
+            "command:create"
           ]
         ]
       }

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><meta name="description" content="VControlHub 项目全景、各模块功能与使用指南：24 章、59 个页面、设计架构、权限、后台任务和操作流程。"><title>VControlHub · 项目全景与使用指南</title><style>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><meta name="description" content="VControlHub 项目全景、各模块功能与使用指南：24 章、60 个页面、设计架构、权限、后台任务和操作流程。"><title>VControlHub · 项目全景与使用指南</title><style>
 :root{--ink:#192b3e;--muted:#5c7083;--line:#dfe7ef;--brand:#146858;--tint:#edf6f2;--paper:#fff;--bg:#f3f6fa;--nav-width:296px}
 *{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:88px}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.85 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans CJK SC","Microsoft YaHei",sans-serif}a{color:#176494;text-decoration:none;overflow-wrap:anywhere}a:hover{text-decoration:underline}a:focus-visible,button:focus-visible,input:focus-visible,.table-scroll:focus-visible{outline:3px solid #1d856f;outline-offset:3px}button,input{font:inherit}button{cursor:pointer}
 .topbar{position:sticky;top:0;z-index:5;background:#153b37;color:white;display:flex;justify-content:space-between;align-items:center;gap:18px;padding:13px 28px;box-shadow:0 3px 16px #1b394c14}.brand{font-size:17px;letter-spacing:.3px;font-weight:750}.brand small{font-size:12px;font-weight:400;opacity:.75;margin-left:12px}.toolbar{display:flex;align-items:center;gap:18px;font-size:13px}.toolbar a{color:#e1f3ef}.toolbar button{border:1px solid #7daba2;background:transparent;color:white;padding:4px 12px;border-radius:6px}.search-tip{color:#bdd7d0;font-size:12px}
@@ -108,7 +108,7 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 </tbody>
 </table></div>
 <h3 id="section-1-3">1.3 当前代码规模与口径</h3>
-<p>项目包含：59 个 <code>page.tsx</code> 页面文件、236 个 API 路由文件和 91 个 Prisma 数据模型。业务权限、内置身份模板、后台 Worker、系统设置、个人偏好、AI 托管工具和快捷服务模板的逐项清单见第 24.6 节所列各节。</p>
+<p>项目包含：60 个 <code>page.tsx</code> 页面文件、238 个 API 路由文件和 91 个 Prisma 数据模型。业务权限、内置身份模板、后台 Worker、系统设置、个人偏好、AI 托管工具和快捷服务模板的逐项清单见第 24.6 节所列各节。</p>
 <p>这里的“页面”包含详情页、登录页和兼容跳转入口；“API 路由文件”可能同时处理多个 HTTP 方法；“应用模板”表示存在安装定义，不代表所有第三方应用在所有硬件和网络环境中都已逐项验收。</p>
 <p>依据：<a href="../README.md">README</a>、<a href="../src/generated/route-catalog.json">页面与接口目录</a>、<a href="../prisma/schema.prisma">数据模型</a>、<a href="../src/lib/composition/worker-registry.ts">Worker 注册表</a>。</p>
 <p><a id="functional-goals"></a></p>
@@ -1043,6 +1043,13 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 <p>除托管的文件直连网关外，代码还保留 <code>/api/servers/[id]/file-proxy</code> 临时代理接口，可查询、启动和停止受控的远端文件代理，记录端口、状态及到期时间；当前租期为 2 小时。它通过 SSH 启动相应代理程序，并要求服务器连接、文件访问及节点管理等校验，适合维护或兼容已有客户端。</p>
 <p>这个接口不等于长期文件网关开关，也不代表普通目录授权用户可以取得整个节点根目录的访问凭据。另外，<code>/api/storage/direct-access</code> 的旧 <code>DELETE</code> 入口仅保留兼容响应，不会实际停止目标网关；改变直连策略应使用节点或网关管理操作。</p>
 <p>依据：<a href="../src/lib/server/service.ts">服务器业务层</a>、<a href="../src/lib/server/schema.ts">服务器输入模型</a>、<a href="../src/lib/server/agent-service.ts">Agent 实现</a>、<a href="../src/app/api/servers/%5Bid%5D/file-proxy/route.ts">临时文件代理</a>、<a href="windows-development.md">Windows 指南</a>。</p>
+<h3 id="section-4-9">4.9 服务器上的服务</h3>
+<p>入口：服务器详情里的“服务”（Linux 和 Windows 都有），打开 <code>/servers/[id]/services</code>。页面列出这台服务器的服务：名称、说明（Windows 为显示名称，服务名在旁边）、状态（运行中、已停止、启动失败、正在重启等）、启动方式（开机启动、手动、已禁用）和开始运行的时间。需要留意的排在最前：Linux 上 <code>failed</code> 的单元和 systemd 正在反复自动重启的单元；Windows 上设为自动启动、以 0 和 1077 以外的退出码结束的服务（“自动但已停止”本身不算故障，很多服务按触发条件启动、做完自己停止）。“需要留意 / 运行中 / 全部”三个筛选带数量，搜索覆盖名称和说明；服务很多时列表按需再显示更多。</p>
+<p>读取是直接读取：不创建命令申请、不需要审批、不进任务中心，只在打开页面或点“刷新”时读一次，不轮询，最多等 20 秒。权限与读取这台服务器的容器相同：<code>server:read</code>，并且对这台服务器有连接权限、在当前客户范围内；别的客户的服务器按不存在处理。Linux 先走 Agent，没有 Agent 时走 SSH（读 <code>systemctl show</code> 和 <code>systemctl list-unit-files</code>）；Windows 只走 Agent（读 <code>Win32_Service</code>）。服务器已停用、没有登录凭据、Windows 没有 Agent、或者服务管理器不是 systemd（如 Alpine 的 OpenRC）时，页面直接用一句话说明原因和该做什么。</p>
+<p>每个运行中或启动失败的服务有“重启”，已停止的有“启动”；“⋯”里有停止、设为开机启动、取消开机启动、查看日志，启动失败的还有“问 AI”（带着这台服务器和问题打开 AI 助手）。每个改动都是一条命令，由服务器端按动作拼好命令文本，再经和命令框同一条路径以本人名义提交：审批规则、风险分级、审计日志、任务中心和通知看到的都与平时一样。Linux 为 <code>sudo -n systemctl restart -- nginx.service</code>（以 root 登录时不加 sudo）；Windows 为编码后发送的一行 PowerShell，审批卡片、任务中心和风险分级看到的就是这一行，例如 <code>Stop-Service -Name 'MSSQL$SQLEXPRESS'</code>。Windows 上的重启会先记下依赖它、正在运行的服务，<code>Restart-Service -Force</code> 之后再把它们启动（<code>-Force</code> 会停掉它们而不重新启动）；停止不加 <code>-Force</code>，还有正在运行的服务依赖它时由 Windows 拒绝并说明原因。服务名来自列表，但经过浏览器，所以服务器端会校验并按所经过的 shell 加引号；无法安全传递的名字（引号、通配符等）直接拒绝并说明。只能操作 <code>.service</code> 单元，不能借“启动”去启动 <code>reboot.target</code> 这类目标。</p>
+<p>按下之后，这一行显示“正在重启…”，结束后显示结果并重新读取状态；失败时显示原因的第一行，并提供日志和申请链接；审批规则需要人工审批时显示“等待审批”和申请链接。只有分级为高或严重的命令才需要审批：停止或禁用 <code>sshd</code>、远程桌面服务 <code>TermService</code>、WinRM、网络服务。Linux 发行版自带的 sshd 单元使用 <code>KillMode=process</code>，经 SSH 重启 sshd 不会切断正在执行的这条命令。VControlHub 自己的 Agent（<code>vch-agent</code>、<code>VControlHubAgent</code>）会列出但不在此页更改：命令正是经它执行的，Windows 上 Agent 停止时会结束这条命令的进程，重启它会让它停在已停止状态，服务器从此无法管理；请在服务器详情中更新或重新安装 Agent。</p>
+<p>日志在对话框中显示，和所有命令输出一样经过脱敏，可复制：Linux 为 <code>journalctl -u</code> 的最后 200 行；Windows 为 System 日志里服务控制管理器提到它的最新 50 条，加上 Application 日志里以它为来源的最新 50 条。AI 助手的 <code>restart_service</code> 在 Windows 服务器上使用同一个命令构造。</p>
+<p>依据：<a href="../src/lib/server-services/index.ts">服务模块</a>、<a href="../src/lib/server-services/commands.ts">命令构造</a>、<a href="../src/lib/server-services/read.ts">读取</a>、<a href="../src/app/servers/%5Bid%5D/services/services-client.tsx">页面</a></p>
 <h2 id="remote-access">5. 浏览器 SSH、文件面板与 Windows 远程桌面</h2>
 <h3 id="section-5-1">5.1 浏览器 SSH 终端</h3>
 <p>入口：服务器卡片或详情中的“SSH 终端”。需要 <code>server:ssh</code> 权限、相应节点访问授权、已启用的节点和可用的 SSH 凭据。Linux 纯 Agent 节点没有 SSH 凭据时不能打开交互式 SSH；Windows 终端使用已绑定 SFTP 存储中的独立 SSH 配置，实际 shell 由目标 Windows OpenSSH 决定。</p>
@@ -4148,6 +4155,11 @@ npm run docs:check
 <td><a href="#remote-access">单节点浏览器 RDP</a></td>
 </tr>
 <tr>
+<td><a href="../src/app/servers/%5Bid%5D/services/page.tsx"><code>/servers/[id]/services</code></a></td>
+<td>服务器上的服务</td>
+<td><a href="#servers">服务器纳管与节点管理</a></td>
+</tr>
+<tr>
 <td><a href="../src/app/settings/page.tsx"><code>/settings</code></a></td>
 <td>统一设置</td>
 <td><a href="#settings-api">个人、平台、通知、运行参数和配置迁移</a></td>
@@ -4719,7 +4731,7 @@ npm run docs:check
 </table></div>
 <p>权限项是代码定义的授权词汇，不等于每项都有一个独立按钮。部分操作组合使用多个权限，部分平台级操作还明确检查内置 <code>admin</code> 身份。</p>
 <h3 id="section-24-3">24.3 全部 API 路由分组</h3>
-<p>按 <code>/api/</code> 下第一层路径分为 56 组，共 236 个 <code>route.ts</code> 文件。一个文件可提供多个方法，动态路径和协议入口也计入。完整路径、方法和声明权限可继续查看 <a href="../src/generated/route-catalog.json">route-catalog.json</a> 与运行实例中的 API 文档。</p>
+<p>按 <code>/api/</code> 下第一层路径分为 56 组，共 238 个 <code>route.ts</code> 文件。一个文件可提供多个方法，动态路径和协议入口也计入。完整路径、方法和声明权限可继续查看 <a href="../src/generated/route-catalog.json">route-catalog.json</a> 与运行实例中的 API 文档。</p>
 <div class="table-scroll" tabindex="0"><table>
 <thead>
 <tr>
@@ -4931,7 +4943,7 @@ npm run docs:check
 </tr>
 <tr>
 <td><a href="../src/app/api/servers/"><code>/api/servers</code></a></td>
-<td style="text-align:right">28</td>
+<td style="text-align:right">30</td>
 <td>采样、操作目标查询、SFTP、OS 探测、重载、RDP、网关、VPS 备份及客户间转移</td>
 </tr>
 <tr>
@@ -5011,7 +5023,7 @@ npm run docs:check
 </tr>
 <tr>
 <td><strong>合计</strong></td>
-<td style="text-align:right"><strong>236</strong></td>
+<td style="text-align:right"><strong>238</strong></td>
 <td><strong>所有 API 路由文件</strong></td>
 </tr>
 </tbody>
@@ -6122,6 +6134,18 @@ npm run docs:check
 <td>POST</td>
 <td>服务重载及指定 Compose 目录更新</td>
 <td><a href="#files">存储节点与文件管理</a></td>
+</tr>
+<tr>
+<td><a href="../src/app/api/servers/%5Bid%5D/services/route.ts"><code>/api/servers/[id]/services</code></a></td>
+<td>GET / POST</td>
+<td>直接读取服务器的服务列表；以命令提交重启、启动、停止和开机启动设置</td>
+<td><a href="#servers">服务器纳管与节点管理</a></td>
+</tr>
+<tr>
+<td><a href="../src/app/api/servers/%5Bid%5D/services/log/route.ts"><code>/api/servers/[id]/services/log</code></a></td>
+<td>GET</td>
+<td>直接读取一个服务的最新日志（脱敏）</td>
+<td><a href="#servers">服务器纳管与节点管理</a></td>
 </tr>
 <tr>
 <td><a href="../src/app/api/servers/%5Bid%5D/sftp/delete/route.ts"><code>/api/servers/[id]/sftp/delete</code></a></td>
