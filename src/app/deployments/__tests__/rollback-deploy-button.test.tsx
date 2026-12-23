@@ -33,15 +33,15 @@ describe("RollbackDeployButton", () => {
 
   it("requires an inline confirmation before submitting rollback", async () => {
     const user = userEvent.setup();
-    postMock.mockResolvedValueOnce(undefined);
+    postMock.mockResolvedValueOnce({ rollback: { status: "RUNNING" } }).mockResolvedValueOnce({ rollback: { status: "PENDING" } });
 
     render(<RollbackDeployButton runId="run_1" templateName="Nginx" />, { wrapper });
 
     // First click enters confirmation mode
     await user.click(screen.getByRole("button", { name: /回滚到上一版本/ }));
 
-    // Warning text should appear
-    expect(screen.getByText(/确认执行部署/)).toBeInTheDocument();
+    // It names the deployment, and does not promise a review that the risk rules may not ask for.
+    expect(screen.getByText(/^确认回滚部署“Nginx”？.*风险较高时会先等待审批/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /确认回滚/ })).toBeInTheDocument();
     expect(postMock).not.toHaveBeenCalled();
 
@@ -52,6 +52,11 @@ describe("RollbackDeployButton", () => {
       expect(postMock).toHaveBeenCalledWith("/api/deployments/run_1/rollback", expect.objectContaining({ reason: expect.any(String) })),
     );
     expect(refresh).toHaveBeenCalled();
+    // What became of it is what the server answered.
+    expect(await screen.findByText("回滚已开始执行")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /回滚到上一版本/ }));
+    await user.click(screen.getByRole("button", { name: /确认回滚/ }));
+    expect(await screen.findByText("回滚命令已提交审批")).toBeInTheDocument();
   });
 
   it("cancels the inline confirmation without submitting rollback", async () => {

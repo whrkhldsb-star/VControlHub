@@ -41,14 +41,15 @@ export function RollbackDeployButton({ runId, templateName, disabled = false, ca
     setPending(true);
     setError(null);
     try {
-      await api.post(`/api/deployments/${runId}/rollback`, {
+      const answer = await api.post<{ rollback?: { status: string } }>(`/api/deployments/${runId}/rollback`, {
         reason: t("deploymentsPage.rollback.reason", { name: templateName }),
         ...(canSelfApprove && autoApprove ? { autoApprove: true, ...(needsRiskAck ? { acknowledgeRisk: riskAcknowledged } : {}) } : {}),
       });
       setConfirming(false);
       setNeedsRiskAck(false);
       setRiskAcknowledged(false);
-      addToast("success", t(canSelfApprove && autoApprove ? "deploymentsPage.rollback.toast.started" : "deploymentsPage.rollback.toast.success"));
+      // The approval rules decide by the command's risk whether it runs at once: the answer says which it was.
+      addToast("success", t(answer?.rollback?.status === "RUNNING" ? "deploymentsPage.rollback.toast.started" : "deploymentsPage.rollback.toast.success"));
       router.refresh();
     } catch (err) {
       const msg = getErrorMessage(err, t("deploymentsPage.rollback.toast.failed"));
@@ -65,7 +66,7 @@ export function RollbackDeployButton({ runId, templateName, disabled = false, ca
     <div className="flex flex-wrap items-center gap-2">
       {confirming ? (
         <span id={`rollback-deploy-${runId}-warning`} className="text-xs text-[var(--warning)]">
-          {t("deploymentsPage.rollback.confirmWarning")}
+          {t("deploymentsPage.rollback.confirmWarning", { name: templateName })}
         </span>
       ) : null}
       <ActionButton size="sm" variant="success"

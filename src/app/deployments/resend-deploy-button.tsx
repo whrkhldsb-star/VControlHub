@@ -58,7 +58,7 @@ export function ResendDeployButton({ templateId, variables, serverIds, reason, l
 				return;
 			}
 			setConfirming(false);
-			addToast("success", t("deploymentsPage.resend.toast.success"));
+			addToast("success", t(result?.deployment?.status === "RUNNING" ? "deploymentsPage.launch.toast.started" : "deploymentsPage.resend.toast.success"));
 			router.refresh();
 		} catch (err) {
 			const msg = getErrorMessage(err, t("deploymentsPage.resend.toast.failed"));
