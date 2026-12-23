@@ -151,6 +151,19 @@ prune_pre_migrate_snapshots() {
     sed -nE 's/^pre-(migrate|upgrade)-([0-9]{8}T[0-9]{6}Z)\.sql\.gz$/\2 &/p' | sort -r)
 }
 
+# Keep the newest UPGRADE_RELEASES_KEEP (default 3) of the programs upgrades have
+# replaced: each is a complete one of about 1.5 GB. Only directories under the name
+# an upgrade archives them by are removed, in the order they were replaced.
+prune_archived_releases() {
+  local dir=$1 keep=$2 name
+  [[ ${keep} =~ ^[0-9]+$ ]] || keep=3
+  (( keep >= 1 )) || keep=1
+  while read -r _ name; do
+    rm -rf --one-file-system -- "${dir}/${name}" || warn "Kept an older release: ${dir}/${name}"
+  done < <(find "${dir}" -mindepth 1 -maxdepth 1 -type d -name '.vch-upgrade.????????' -printf '%T@ %f\n' |
+    sort -rn | tail -n "+$((keep + 1))")
+}
+
 # On a separate mount, copy to an unnamed inode on that mount and link the
 # open descriptor only after the complete snapshot has the intended owner.
 copy_pre_migrate_snapshot() {

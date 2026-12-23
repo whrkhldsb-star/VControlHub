@@ -18,6 +18,9 @@
 # in another form and runs the seed, exactly as the Docker entrypoint does. A
 # stored secret that does not open with ENCRYPTION_KEY stops it like a failed
 # migration: the previous release is restored.
+#
+# The replaced program is kept in APP_DIR/dist.releases; UPGRADE_RELEASES_KEEP says
+# how many (default 3), older ones are removed.
 
 set -euo pipefail
 
@@ -440,6 +443,7 @@ UNIT
   mkdir -p -- "${APP_DIR}/dist.releases"
   local archive="${APP_DIR}/dist.releases/${work##*/}"
   mv -T -- "${old}" "${archive}"
+  prune_archived_releases "${APP_DIR}/dist.releases" "${UPGRADE_RELEASES_KEEP:-3}"
   log "Upgrade completed. Previous release: ${archive}"
 }
 main "$@"

@@ -7,6 +7,7 @@ All notable changes to VControlHub are documented here. Versions follow Semantic
 ## [0.2.8] - 2026-12-23
 
 - **Windows servers are offered the native Agent of 0.2.7**, the first one built with the current Go. The servers page updates the connected ones with one press; the details of a Windows server offer it for a first install.
+- **An upgrade no longer leaves every earlier program on the disk.** Each upgrade kept the one it replaced, about 1.5 GB, and nothing removed them: a host upgraded twenty times had 30 GB of them. The newest three stay (`UPGRADE_RELEASES_KEEP`).
 
 ## [0.2.7] - 2026-12-23
 
