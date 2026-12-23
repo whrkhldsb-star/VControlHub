@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import type { Dispatch, SetStateAction } from "react";
+import { useState, type Dispatch, type SetStateAction } from "react";
 import { Dialog } from "@/components/ui/dialog";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Card } from "@/components/page-shell";
@@ -10,7 +10,7 @@ import { formatImageSize, type ImageBedT } from "./image-bed-sections";
 
 import { ActionButton } from "@/components/action-button";
 import { UI_INPUT } from "@/lib/ui/classes";
-import { Check, LinkIcon, Trash2 } from "@/components/icons";
+import { Check, ImageIcon, LinkIcon, Trash2 } from "@/components/icons";
 import { StorageImagePicker } from "./storage-image-picker";
 import { PrivateImageActions } from "./private-image-actions";
 
@@ -21,6 +21,23 @@ type PublishForm = {
   album: string;
 };
 type StorageNodeOption = { id: string; name: string };
+
+/** The WebP thumbnail (the preview dialog loads the original); the picture icon when it cannot be loaded. */
+function GridThumbnail({ src, alt }: { src: string; alt: string }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) {
+    return (
+      <span role="img" aria-label={alt} className="absolute inset-0 grid place-items-center text-[var(--text-muted)]">
+        <ImageIcon size={32} aria-hidden />
+      </span>
+    );
+  }
+  return (
+    <Image src={src} alt={alt} fill unoptimized onError={() => setFailed(true)}
+      sizes="(min-width: 1280px) 25vw, (min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw"
+      className="cursor-pointer object-cover transition-transform duration-200 hover:scale-105" />
+  );
+}
 
 export function ImageGrid({
   images,
@@ -70,15 +87,7 @@ export function ImageGrid({
               {batchMode && <span aria-hidden className={`pointer-events-none absolute left-2 top-2 z-10 grid size-6 place-items-center rounded border-2 ${selectedIds.has(img.id) ? "bg-[var(--accent)] text-[var(--on-accent)]" : "bg-[var(--overlay)]"}`}>
                 {selectedIds.has(img.id) && <Check size={14} />}
               </span>}
-              <Image
-                // The grid shows the WebP thumbnail; the preview dialog loads the original.
-                src={`${img.publicUrl}${img.publicUrl.includes("?") ? "&" : "?"}thumb=1`}
-                alt={img.filename}
-                fill
-                sizes="(min-width: 1280px) 25vw, (min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw"
-                unoptimized
-                className="cursor-pointer object-cover transition-transform duration-200 hover:scale-105"
-              />
+              <GridThumbnail src={`${img.publicUrl}${img.publicUrl.includes("?") ? "&" : "?"}thumb=1`} alt={img.filename} />
             </button>
             {!batchMode && (
               <div

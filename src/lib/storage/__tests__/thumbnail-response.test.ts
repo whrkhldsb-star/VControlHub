@@ -8,8 +8,9 @@ import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as localFiles from "../open-local-file";
 
+const loggerError = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/logging", () => ({
-	createLogger: () => ({ error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() }),
+	createLogger: () => ({ error: loggerError, warn: vi.fn(), info: vi.fn(), debug: vi.fn() }),
 }));
 
 const connectSshMock = vi.hoisted(() => vi.fn());
@@ -135,14 +136,16 @@ describe("respondWithStorageThumbnail", () => {
 		expect(response.headers.get("X-Thumbnail-Placeholder")).toBe("offline");
 	});
 
-	it("gives concurrent callers independent error bodies for a failed decode", async () => {
+	it("[P3-17] answers a file whose content is no picture with 415, to each concurrent caller, and logs no server error", async () => {
+		loggerError.mockClear();
 		await writeFile(path.join(tempRoot, "pics/invalid.png"), "invalid image");
 		const input = { id: "invalid", relativePath: "pics/invalid.png", node: { ...noSsh, id: "local", driver: "LOCAL", basePath: tempRoot } };
 		const responses = await Promise.all([respondWithStorageThumbnail(input), respondWithStorageThumbnail(input)]);
 		for (const response of responses) {
-			expect(response.status).toBe(500);
-			expect(await response.json()).toMatchObject({ code: "INTERNAL_ERROR" });
+			expect(response.status).toBe(415);
+			expect(await response.json()).toMatchObject({ code: "UNSUPPORTED_MEDIA_TYPE" });
 		}
+		expect(loggerError).not.toHaveBeenCalled();
 	});
 
 	it("answers 503 instead when the caller draws its own fallback", async () => {

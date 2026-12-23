@@ -1,5 +1,5 @@
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -48,6 +48,14 @@ describe("MediaItemCard", () => {
     expect(within(cover).getByText("视频")).toBeInTheDocument();
   });
 
+  it("[P3-17] shows the picture icon when the thumbnail cannot be made", () => {
+    render(<MediaItemCard item={{ ...item, id: "img_2", mediaType: "image", mimeType: "image/png", name: "fake.png", relativePath: "images/fake.png" }} canManage={false} />);
+    fireEvent.error(screen.getByRole("img", { name: "fake.png 缩略图" }));
+    const cover = screen.getByRole("link", { name: /fake\.png 图片预览/ });
+    expect(cover.querySelector("img")).toBeNull();
+    expect(cover.querySelector("svg")).toBeInTheDocument();
+  });
+
   it("renders image thumbnails and audio icon covers with one visual style", () => {
     render(
       <>
@@ -56,7 +64,7 @@ describe("MediaItemCard", () => {
       </>,
     );
 
-    expect(screen.getByRole("img", { name: "photo.png 缩略图" })).toHaveAttribute("src", "/api/media/img_1/thumbnail");
+    expect(new URL((screen.getByRole("img", { name: "photo.png 缩略图" }) as HTMLImageElement).src).pathname).toBe("/api/media/img_1/thumbnail");
     expect(within(screen.getByRole("link", { name: /song\.mp3 音频预览/ })).getByText("音频")).toBeInTheDocument();
   });
 

@@ -1,5 +1,8 @@
+"use client";
+
 import Image from "next/image";
 import Link from "next/link";
+import { useState } from "react";
 import { ImageIcon, Music2, Video } from "@/components/icons";
 import { formatBytes } from "@/lib/format/bytes";
 
@@ -18,6 +21,8 @@ export function MediaCover({
   sourceHref: string | null;
   t: MediaTFn;
 }) {
+  // A picture the server cannot make a thumbnail of (its content is no picture, it is gone) shows the type icon.
+  const [thumbnailFailed, setThumbnailFailed] = useState(false);
   const fileHref = `/api/media/${encodeURIComponent(item.id)}/stream`;
   const thumbHref = `/api/media/${encodeURIComponent(item.id)}/thumbnail`;
   const coverClass ="absolute inset-0 h-full w-full object-cover transition duration-300 group-hover:scale-105";
@@ -41,9 +46,10 @@ export function MediaCover({
   );
   // Avoid N concurrent /stream opens for video covers; the thumbnail API is image-only.
   const visual =
-    item.mediaType ==="image" && fileHref ? (
+    item.mediaType ==="image" && !thumbnailFailed ? (
       <Image
         src={thumbHref}
+        onError={() => setThumbnailFailed(true)}
         alt={t("mediaItemCard.thumbnailAlt", { name: item.name })}
         fill
         sizes="(min-width: 1024px) 25vw, (min-width: 640px) 50vw, 100vw"

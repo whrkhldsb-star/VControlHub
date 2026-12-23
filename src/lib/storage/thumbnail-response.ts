@@ -168,21 +168,23 @@ async function getCachedThumbnail(filePath: string): Promise<Buffer | null> {
 const MAX_THUMBNAIL_SOURCE_PIXELS = 50_000_000;
 
 /**
- * Whether making the thumbnail would decode more than the ceiling in memory.
- * A baseline JPEG and a non-interlaced PNG are read as a stream and shrunk on
- * the way (72 MB and 141 MB of process memory for 256 megapixels), so a large
- * camera photo or scan keeps its thumbnail. An interlaced PNG, a progressive
- * JPEG and a GIF are decoded whole: files under 1.5 MB took the process to
- * 848 MB, 804 MB and 1.15 GB for one thumbnail. Past the ceiling only the
- * two streamed kinds are accepted. Read from the header; nothing is decoded.
+ * Whether the source is a picture, and whether making the thumbnail would
+ * decode more than the ceiling in memory. A baseline JPEG and a non-interlaced
+ * PNG are read as a stream and shrunk on the way (72 MB and 141 MB of process
+ * memory for 256 megapixels), so a large camera photo or scan keeps its
+ * thumbnail. An interlaced PNG, a progressive JPEG and a GIF are decoded
+ * whole: files under 1.5 MB took the process to 848 MB, 804 MB and 1.15 GB for
+ * one thumbnail. Past the ceiling only the two streamed kinds are accepted.
+ * Read from the header; nothing is decoded. A header sharp cannot read is the
+ * file's doing (a renamed text file, a cut-off download), not the server's.
  */
-async function exceedsDecodeBudget(buffer: Buffer): Promise<boolean> {
+async function sourceVerdict(buffer: Buffer): Promise<"decodable" | "tooLarge" | "notAPicture"> {
   const sharp = (await import("sharp")).default;
-  const meta = await sharp(buffer, { failOn: "none", limitInputPixels: false }).metadata();
-  const pixels = (meta.width ?? 0) * (meta.height ?? 0);
-  if (pixels <= MAX_THUMBNAIL_SOURCE_PIXELS) return false;
+  const meta = await sharp(buffer, { failOn: "none", limitInputPixels: false }).metadata().catch(() => null);
+  if (!meta?.format || !meta.width || !meta.height) return "notAPicture";
+  if (meta.width * meta.height <= MAX_THUMBNAIL_SOURCE_PIXELS) return "decodable";
   const streamed = (meta.format === "jpeg" || meta.format === "png") && meta.isProgressive !== true;
-  return !streamed;
+  return streamed ? "decodable" : "tooLarge";
 }
 
 async function generateThumbnailFromBuffer(buffer: Buffer): Promise<Buffer> {
@@ -407,9 +409,13 @@ export async function respondWithStorageThumbnail(input: {
       return unavailable("offline");
     }
 
+    const verdict = await sourceVerdict(sourceBuffer);
+    if (verdict === "notAPicture") {
+      return apiError({ code: "UNSUPPORTED_MEDIA_TYPE", message: apiCopy("apiCopy.thumbnail.notAPicture"), status: 415 });
+    }
+    if (verdict === "tooLarge") return apiError(new ThumbnailSourceTooLargeError());
     let thumbnail: Buffer;
     try {
-      if (await exceedsDecodeBudget(sourceBuffer)) return apiError(new ThumbnailSourceTooLargeError());
       thumbnail = await generateThumbnailFromBuffer(sourceBuffer);
     } catch (error) {
       logger.error("thumbnail generate failed", error, { id });
