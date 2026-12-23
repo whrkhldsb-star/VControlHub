@@ -16,21 +16,23 @@ describe("useProviderForm", () => {
 		result.current.setProvForm((form) => ({ ...form, name: "OpenAI", apiKey: "sk-test", baseUrl: " https://api.example.com/v1 ", availableModels: "gpt-a, gpt-b ,," }));
 	});
 
-	it("creates the provider with a trimmed address and model list, then empties the form", async () => {
-		api.post.mockResolvedValue({});
+	it("creates the provider with a trimmed address and model list, then empties the form and answers with the provider", async () => {
+		api.post.mockResolvedValue({ provider: { id: "p-new", name: "OpenAI" } });
 		const refreshProviders = vi.fn();
 		const addToast = vi.fn();
 		const { result } = renderHook(() => useProviderForm({ refreshProviders, addToast }));
 		filled(result);
-		await act(async () => { await result.current.handleCreateProvider(); });
+		let created: Awaited<ReturnType<typeof result.current.handleCreateProvider>> = null;
+		await act(async () => { created = await result.current.handleCreateProvider(); });
 
 		const [url, body] = api.post.mock.calls[0]!;
 		expect(url).toBe("/api/ai/providers");
 		expect(body).toMatchObject({ name: "OpenAI", baseUrl: "https://api.example.com/v1", availableModels: ["gpt-a", "gpt-b"] });
 		expect(refreshProviders).toHaveBeenCalledOnce();
 		expect(result.current.provForm.name).toBe("");
-		// [F-17] The new provider joins a list out of view on a phone: the toast says it was added.
-		expect(addToast).toHaveBeenCalledWith("success", "aiPage.providerAdded");
+		// [B3] The panel names the new provider where the form stood, not a toast far from the button pressed.
+		expect(created).toEqual({ id: "p-new", name: "OpenAI" });
+		expect(addToast).not.toHaveBeenCalled();
 	});
 
 	it("says why the provider was refused in the server's words and keeps what was typed", async () => {

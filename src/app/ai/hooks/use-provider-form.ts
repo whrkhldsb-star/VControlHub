@@ -3,7 +3,8 @@
 /**
  * `useProviderForm` — owns the create-provider form state plus the
  * `handleCreateProvider` mutation that POSTs to /api/ai/providers and
- * refreshes the parent's provider list on success.
+ * refreshes the parent's provider list on success. It answers with the
+ * provider it made: the panel says so in place of the emptied form.
  *
  * Extracted from ai-client.tsx.
  */
@@ -16,6 +17,8 @@ import { useI18n } from "@/lib/i18n/use-locale";
 import { DEFAULT_PROV_FORM } from "../ai-types";
 import type { ToastFn } from "@/components/toast-provider";
 
+/** The provider just made; `id` is absent only when the server's answer did not carry it. */
+export type CreatedProvider = { id: string | null; name: string };
 
 export function useProviderForm({
   refreshProviders,
@@ -29,11 +32,11 @@ export function useProviderForm({
   const [creating, setCreating] = useState(false);
   const creatingRef = useRef(false);
 
-  const handleCreateProvider = useCallback(async () => {
-    if (creatingRef.current) return;
+  const handleCreateProvider = useCallback(async (): Promise<CreatedProvider | null> => {
+    if (creatingRef.current) return null;
     if (!provForm.name.trim() || (!provForm.apiKey.trim() && !isLocalOllamaEndpoint(provForm.baseUrl, provForm.type))) {
       addToast("error", t("aiPage.nameAndKeyRequired"));
-      return;
+      return null;
     }
     const baseUrl = provForm.baseUrl.trim();
     const models = provForm.availableModels
@@ -43,7 +46,7 @@ export function useProviderForm({
     creatingRef.current = true;
     setCreating(true);
     try {
-      await api.post("/api/ai/providers", {
+      const data = await api.post<{ provider?: { id?: string; name?: string } }>("/api/ai/providers", {
         ...provForm,
         defaultModel: provForm.defaultModel.trim() || undefined,
         ...(baseUrl ? { baseUrl } : {}),
@@ -51,11 +54,11 @@ export function useProviderForm({
       });
       await refreshProviders();
       setProvForm({ ...DEFAULT_PROV_FORM });
-      // The form empties and the provider joins the list above it, out of view on a phone: say it worked.
-      addToast("success", t("aiPage.providerAdded", { name: provForm.name.trim() }));
+      return { id: data?.provider?.id ?? null, name: data?.provider?.name ?? provForm.name.trim() };
     } catch (error) {
       // Provider creation failed: the server's reason (an address it may not call, a name in use) or the plain label.
       addToast("error", getErrorMessage(error, t("aiPage.addProviderFailed")));
+      return null;
     } finally {
       creatingRef.current = false;
       setCreating(false);

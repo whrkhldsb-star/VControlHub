@@ -15,6 +15,7 @@ import { modelsForEditing, parseStoredModels } from "./provider-models";
 
 import { ActionButton } from "@/components/action-button";
 import { getErrorMessage } from "@/lib/http/error-message";
+import type { CreatedProvider } from "./hooks/use-provider-form";
 export interface ProviderFormState {
   name: string;
   type: string;
@@ -41,7 +42,10 @@ interface ProviderPanelProps {
   providers: Provider[];
   provForm: ProviderFormState;
   onClose: () => void;
-  onCreateProvider: () => void;
+  /** Answers with the provider it made, which the panel then names where the emptied form would stand. */
+  onCreateProvider: () => Promise<CreatedProvider | null> | void;
+  /** "开始对话" after adding: the panel closes and a conversation starts with that provider. */
+  onStartConversation?: (providerId: string | null) => void;
   onDeleteProvider: (id: string) => void;
   onRefreshProviders: () => void;
   setProvForm: React.Dispatch<React.SetStateAction<ProviderFormState>>;
@@ -54,6 +58,7 @@ export function AiProviderPanel({
   provForm,
   onClose,
   onCreateProvider,
+  onStartConversation,
   onDeleteProvider,
   onRefreshProviders,
   setProvForm,
@@ -66,6 +71,12 @@ export function AiProviderPanel({
   const [original, setOriginal] = useState<Provider | null>(null);
   const [editForm, setEditForm] = useState<ProviderFormState | null>(null);
   const [saving, setSaving] = useState(false);
+  // The provider just made, named where its form stood, because on a phone a toast stands far from the button that
+  // was pressed. It stays until another provider is to be added or the panel closes.
+  const [added, setAdded] = useState<CreatedProvider | null>(null);
+  const startRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (added) startRef.current?.focus(); }, [added]);
+  const close = () => { setAdded(null); onClose(); };
   // Models read for the provider being edited (its stored key, or the key and endpoint typed into the form).
   const [editModels, setEditModels] = useState<string[]>([]);
   // Why `editModels` is the list saved earlier: the provider did not give its own (a revoked key, an outage).
@@ -192,6 +203,7 @@ export function AiProviderPanel({
     probeRef.current = null;
     setModelsLoading(false);
     forgetEditModels();
+    setAdded(null);
     setOriginal(provider);
     setEditForm({
       name: provider.name,
@@ -245,7 +257,7 @@ export function AiProviderPanel({
     <Dialog
       size="xl"
       open={show}
-      onClose={onClose}
+      onClose={close}
       busy={busy}
       title={t("aiPage.providerPanelTitle")}
       closeLabel={t("aiPage.closeProviderAria")}
@@ -322,8 +334,19 @@ export function AiProviderPanel({
               </div>
               <ActionButton type="submit" disabled={busy || editModelsLoading} className="w-full">{t("common.saveChanges")}</ActionButton>
             </form>
+          ) : added ? (
+            <div className="space-y-3 border-t border-[var(--border-subtle)] pt-4">
+              <Notice tone="success" title={t("aiPage.providerAdded", { name: added.name })}>{t("aiPage.providerAddedNext")}</Notice>
+              <div className="flex flex-wrap gap-2 max-sm:flex-col">
+                <ActionButton ref={startRef} variant="primary" onClick={() => { close(); onStartConversation?.(added.id); }}>{t("aiPage.quickStart.start")}</ActionButton>
+                <ActionButton variant="secondary" onClick={() => setAdded(null)}>{t("aiPage.addAnotherProvider")}</ActionButton>
+              </div>
+            </div>
           ) : (
-            <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); onCreateProvider(); }}>
+            <form className="space-y-4" onSubmit={(event) => {
+              event.preventDefault();
+              void Promise.resolve(onCreateProvider()).then((created) => { if (created) setAdded(created); });
+            }}>
               <h4 className="ui-title-group">{t("aiPage.addNewProvider")}</h4>
               <AiProviderFields form={provForm} models={modelOptions} onChange={(patch) => setProvForm((form) => ({ ...form, ...patch }))} />
               <div data-inset className="space-y-2 p-3">

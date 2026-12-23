@@ -390,6 +390,10 @@ export function AiClient({
         show={showProviders}
         {...provider.providerPanel}
         onClose={() => setShowProviders(false)}
+        onStartConversation={(providerId) => leaveGuarded(() => requestSettingsAction(() => {
+          setShowSettings(false);
+          void handleNewConv(providerId ? { providerId } : undefined);
+        }))}
         onDeleteProvider={(id) => {
           const target = providers.find((p) => p.id === id);
           confirm.open({

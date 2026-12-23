@@ -30,6 +30,8 @@ export type NewConversationOptions = {
    * the conversation starts in Manual and its confirmation dialog opens, which asks for the duration.
    */
   automationMode?: "ASSISTED" | "AUTO";
+  /** The provider to talk to ("开始对话" right after adding one); the default provider otherwise. */
+  providerId?: string;
 };
 
 export function useAiSendActions({
@@ -147,6 +149,7 @@ export function useAiSendActions({
    */
   const handleNewConv = useCallback(async (options?: NewConversationOptions): Promise<string | null> => {
     const defaultProvider =
+      (options?.providerId ? providers.find((p) => p.id === options.providerId && p.enabled) : undefined) ||
       providers.find((p) => p.isDefault && p.enabled) ||
       providers.find((p) => p.enabled);
     if (!defaultProvider) {

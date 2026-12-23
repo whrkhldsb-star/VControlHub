@@ -57,6 +57,36 @@ describe("AiProviderPanel", () => {
     expect(api.post).toHaveBeenLastCalledWith("/api/ai/providers", expect.objectContaining({ defaultModel: selected }));
   });
 
+  it("[B3] names the provider just added where the form stood, and starts a chat with it or brings the form back", async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    const onStartConversation = vi.fn();
+    function Panel() {
+      const { provForm, setProvForm, handleCreateProvider } = useProviderForm({ refreshProviders: vi.fn(), addToast: addToastMock });
+      return <AiProviderPanel show providers={[]} provForm={provForm} setProvForm={setProvForm} onClose={onClose}
+        onCreateProvider={handleCreateProvider} onStartConversation={onStartConversation} onDeleteProvider={vi.fn()} onRefreshProviders={vi.fn()} />;
+    }
+    vi.mocked(api.post).mockResolvedValue({ provider: { id: "p-new", name: "替身模型" } });
+    render(<Panel />);
+    await user.type(screen.getByLabelText("名称"), "替身模型");
+    await user.type(screen.getByLabelText("API Key"), "sk-standin");
+    await user.click(screen.getByRole("button", { name: "添加提供商" }));
+
+    expect(await screen.findByText("已添加提供商“替身模型”")).toBeInTheDocument();
+    // The emptied form does not stand there as if nothing had happened.
+    expect(screen.queryByLabelText("名称")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "开始对话" })).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "再添加一个" }));
+    expect(screen.getByLabelText("名称")).toHaveValue("");
+
+    await user.type(screen.getByLabelText("名称"), "替身模型");
+    await user.type(screen.getByLabelText("API Key"), "sk-standin");
+    await user.click(screen.getByRole("button", { name: "添加提供商" }));
+    await user.click(await screen.findByRole("button", { name: "开始对话" }));
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(onStartConversation).toHaveBeenCalledWith("p-new");
+  });
+
   it("lists a provider by its endpoint and model, and by its model alone on the type's default endpoint", () => {
     const panel = (baseUrl: string) => <AiProviderPanel show providers={[{ ...providerFixture, baseUrl }]} provForm={DEFAULT_PROV_FORM}
       onClose={vi.fn()} onCreateProvider={vi.fn()} onDeleteProvider={vi.fn()} onRefreshProviders={vi.fn()} setProvForm={vi.fn()} />;
