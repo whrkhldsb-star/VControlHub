@@ -342,6 +342,15 @@ describe("AI hosted action approvals", () => {
 		expect(prismaMock.aiHostedAction.updateMany).not.toHaveBeenCalled();
 	});
 
+	it("refuses to restart the platform's own service where it is proposed, and says why", async () => {
+		const { createHostedAction } = await import("../hosted-service");
+		const { getToolByName } = await import("../hosted-tools");
+		const session = { userId: "operator", roles: [], currentTeamId: "team_a", permissions: ["ai:chat", "server:ssh", "command:create"] as Permission[] };
+		await expect(createHostedAction({ conversationId: "c", messageId: "m", toolCallId: "t", tool: getToolByName("restart_service")!,
+			args: { serverId: "s", serviceName: "vcontrolhub-agent", reason: "stuck" }, userId: session.userId, session })).rejects.toThrow(/Agent/);
+		expect(prismaMock.aiHostedAction.create).not.toHaveBeenCalled();
+	});
+
 	it("refuses a proposal with an unresolved required server", async () => {
 		const { createHostedAction } = await import("../hosted-service");
 		const { getToolByName } = await import("../hosted-tools");
@@ -614,7 +623,7 @@ describe("AI hosted action approvals", () => {
 
 		expect(prismaMock.server.findFirst).toHaveBeenCalledWith({
 			where: { id: "srv_prod", teamId: "team_a" },
-			select: { operatingSystem: true, osDialect: true, teamId: true },
+			select: { operatingSystem: true, osDialect: true, username: true, teamId: true },
 		});
 		expect(commandServiceMock.createCommandRequest).toHaveBeenCalledWith(
 			expect.objectContaining({

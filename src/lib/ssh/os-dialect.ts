@@ -311,7 +311,8 @@ export function serviceCommand(
   // systemd writes a `-` inside a path or an instance as `\x2d`: the backslash would be the shell's, so such a name is quoted.
   unit = unit.includes("\\") ? shellQuote(unit) : unit;
   // The prefix is interpolated unquoted: only allowlisted values may reach the shell.
-  sudoPattern = normalizeSudoPattern(sudoPattern);
+  const prefix = normalizeSudoPattern(sudoPattern);
+  const sudo = prefix ? `${prefix} ` : "";
   switch (manager) {
     case "systemd":
       if (action === "status") return `systemctl status --no-pager -l -- ${unit}`;
@@ -319,23 +320,23 @@ export function serviceCommand(
       // on one that has it, the usual cause is a config the unit's own check refused: the old process is still
       // serving, and a restart would stop it and fail to start the new one. The failure is reported instead.
       if (action === "reload") {
-        return `${sudoPattern} systemctl reload -- ${unit} || { rc=$?; if [ "$(systemctl show -p CanReload --value -- ${unit} 2>/dev/null)" = "no" ]; then ${sudoPattern} systemctl restart -- ${unit}; else (exit $rc); fi; }`;
+        return `${sudo}systemctl reload -- ${unit} || { rc=$?; if [ "$(systemctl show -p CanReload --value -- ${unit} 2>/dev/null)" = "no" ]; then ${sudo}systemctl restart -- ${unit}; else (exit $rc); fi; }`;
       }
-      return `${sudoPattern} systemctl ${action} -- ${unit}`;
+      return `${sudo}systemctl ${action} -- ${unit}`;
 
     case "openrc":
       // OpenRC: rc-service <service> <action>; enable/disable uses rc-update
-      if (action === "enable") return `${sudoPattern} rc-update add ${unit} default`;
-      if (action === "disable") return `${sudoPattern} rc-update del ${unit} default`;
+      if (action === "enable") return `${sudo}rc-update add ${unit} default`;
+      if (action === "disable") return `${sudo}rc-update del ${unit} default`;
       if (action === "status") return `rc-service ${unit} status`;
-      return `${sudoPattern} rc-service ${unit} ${action}`;
+      return `${sudo}rc-service ${unit} ${action}`;
 
     case "sysvinit":
       // SysVinit: service <name> <action>; enable/disable uses update-rc.d or chkconfig
-      if (action === "enable") return `${sudoPattern} update-rc.d ${unit} enable`;
-      if (action === "disable") return `${sudoPattern} update-rc.d ${unit} disable`;
+      if (action === "enable") return `${sudo}update-rc.d ${unit} enable`;
+      if (action === "disable") return `${sudo}update-rc.d ${unit} disable`;
       if (action === "status") return `service ${unit} status`;
-      return `${sudoPattern} service ${unit} ${action}`;
+      return `${sudo}service ${unit} ${action}`;
   }
 }
 
@@ -392,6 +393,11 @@ function isServiceManager(value: unknown): value is ServiceManager {
 
 function stringOr(value: unknown, fallback: string): string {
   return typeof value === "string" ? value : fallback;
+}
+
+/** Logged in as root, a command needs no sudo, and a minimal system has none; any other login uses the dialect's prefix. */
+export function sudoFor(server: { username: string; osDialect: string | null }): string {
+  return server.username === "root" ? "" : deserializeDialect(server.osDialect).sudoPattern;
 }
 
 /** Any prefix outside the allowlist falls back to the non-interactive default rather than reaching a shell. */

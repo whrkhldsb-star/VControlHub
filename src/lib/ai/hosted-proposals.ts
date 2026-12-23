@@ -5,8 +5,10 @@ import { classifyCommandRisk, maxRiskLevel, type CommandRiskLevel } from "@/lib/
 import { createCommandSchema } from "@/lib/command/schema";
 import { prisma } from "@/lib/db";
 import { ForbiddenError, NotFoundError } from "@/lib/errors";
+import { apiCopy } from "@/lib/i18n/api-copy";
 import { firstSchemaSentence } from "@/lib/i18n/schema-copy";
 import { t } from "@/lib/i18n/service-translations";
+import { isPlatformOwnService } from "@/lib/server-services/availability";
 import { materializeAutomationProposal } from "./automation-service";
 import { assertChatGeneration } from "./chat-generation";
 import { withHostedActionMode, type HostedPolicyScopeSource } from "./hosted-action-mode";
@@ -115,6 +117,9 @@ export async function createHostedAction(input: {
   if (tool.actionType === "execute_command" && !multiTarget) {
     // A single-target card is stored exactly as before: rollout settings mean nothing to one server.
     args = Object.fromEntries(Object.entries(args).filter(([key]) => !(ROLLOUT_ARG_KEYS as readonly string[]).includes(key)));
+  }
+  if (tool.actionType === "restart_service" && isPlatformOwnService(String(args.serviceName).trim())) {
+    throw new HostedNonDisclosingError(apiCopy("apiCopy.services.platform.own"));
   }
   const needsServer = !SERVERLESS_ACTION_TYPES.has(tool.actionType);
   let multiTargets: HostedCommandTarget[] | null = null;

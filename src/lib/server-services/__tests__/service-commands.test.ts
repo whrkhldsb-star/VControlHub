@@ -3,7 +3,7 @@ import { classifyCommandRisk } from "@/lib/command/risk-classifier";
 import { readTemplateCommand, windowsPowerShellCommand } from "@/lib/command/template-command";
 import { ValidationError } from "@/lib/errors";
 import { serviceCommand } from "@/lib/ssh/os-dialect";
-import { buildServiceCommand, type ServiceHost } from "../commands";
+import { buildServiceCommand, reloadServiceCommand, type ServiceHost } from "../commands";
 import { SERVICE_ACTIONS } from "../types";
 
 const linux: ServiceHost = { operatingSystem: "LINUX", osDialect: null, username: "deploy" };
@@ -18,6 +18,17 @@ describe("the service command builder", () => {
 	it("builds systemctl with sudo for a login that is not root, and without it for root", () => {
 		expect(buildServiceCommand(linux, "restart", "nginx.service")).toEqual({ command: "sudo -n systemctl restart -- nginx.service", title: "Restart service: nginx.service" });
 		expect(buildServiceCommand(root, "disable", "nginx.service").command).toBe("systemctl disable -- nginx.service");
+	});
+
+	it("reloads a service by the name people write, without sudo for root, and restarts it where there is no reload", () => {
+		expect(reloadServiceCommand(root, "nginx")).toMatch(/^systemctl reload -- nginx\.service \|\| /);
+		expect(reloadServiceCommand(root, "nginx")).not.toContain("sudo");
+		expect(reloadServiceCommand(linux, "php8.2-fpm")).toMatch(/^sudo -n systemctl reload -- php8\.2-fpm\.service \|\| /);
+		expect(reloadServiceCommand(alpine, "nginx")).toBe("sudo -n rc-service nginx restart");
+	});
+
+	it("never reloads a unit of another type: its restart would be the machine's", () => {
+		for (const unit of ["reboot.target", "ssh.socket", "-x"]) expect(() => reloadServiceCommand(root, unit), unit).toThrow(ValidationError);
 	});
 
 	it("quotes a unit name with systemd's escapes, and keeps template instances", () => {

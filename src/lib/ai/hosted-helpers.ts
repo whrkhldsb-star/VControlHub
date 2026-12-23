@@ -14,7 +14,7 @@ import { prisma } from "@/lib/db";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { BusinessError } from "@/lib/errors";
 import { t, type Locale } from "@/lib/i18n/service-translations";
-import { deserializeDialect } from "@/lib/ssh/os-dialect";
+import { deserializeDialect, sudoFor } from "@/lib/ssh/os-dialect";
 import { clampRolloutConcurrency, commandRequestTitle, COMMAND_REASON_MAX_LENGTH } from "@/lib/command/schema";
 
 import { WINDOWS_SUPPORTED_ACTION_TYPES } from "./hosted-command-builder";
@@ -370,13 +370,13 @@ export async function buildAssistantCommandRequestPayload(input: {
 }) {
   const multi = input.tool.actionType === "execute_command" && Array.isArray(input.args.serverIds);
   let serverIds = [input.serverId];
-  let server: { operatingSystem: string; osDialect: string | null; teamId: string | null } | null;
+  let server: { operatingSystem: string; osDialect: string | null; username: string; teamId: string | null } | null;
   if (multi) {
     // Every frozen target is checked again in its customer: one missing, moved or changed server refuses all.
     serverIds = normalizeHostedServerIds(input.args.serverIds);
     const rows = await prisma.server.findMany({
       where: { id: { in: serverIds }, teamId: input.teamId ?? null },
-      select: { id: true, operatingSystem: true, osDialect: true, teamId: true },
+      select: { id: true, operatingSystem: true, osDialect: true, username: true, teamId: true },
     });
     const list = Array.isArray(rows) ? rows : [];
     if (list.length !== serverIds.length) throw new HostedNonDisclosingError(t("backend.ai.serverNotFoundOrOutsideTeamScope"));
@@ -387,13 +387,13 @@ export async function buildAssistantCommandRequestPayload(input: {
   } else {
     server = await prisma.server.findFirst({
       where: { id: input.serverId, teamId: input.teamId ?? null },
-      select: { operatingSystem: true, osDialect: true, teamId: true },
+      select: { operatingSystem: true, osDialect: true, username: true, teamId: true },
     });
   }
   if (!server) throw new HostedNonDisclosingError(t("backend.ai.serverNotFoundOrOutsideTeamScope"));
   const dialect = server.osDialect ? deserializeDialect(server.osDialect) : undefined;
   const { buildCommand } = await import("./hosted-command-builder");
-  const command = buildCommand(input.tool.actionType, input.args, dialect, server.operatingSystem);
+  const command = buildCommand(input.tool.actionType, input.args, dialect, server.operatingSystem, sudoFor(server));
   if (!command) {
     if (server.operatingSystem === "WINDOWS") throw new HostedNonDisclosingError(windowsToolUnsupportedMessage(input.tool.actionType));
     throw new HostedNonDisclosingError(t("backend.ai.invalidActionParameters"));

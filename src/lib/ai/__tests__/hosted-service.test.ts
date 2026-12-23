@@ -29,6 +29,11 @@ describe("AI hosted command builder", () => {
 		expect(buildCommand("check_service_status", { serviceName: "nginx;reboot" })).toBeNull();
 	});
 
+	it("restarts a service without sudo for a root login, and never one of the platform's own", () => {
+		expect(buildCommand("restart_service", { serviceName: "nginx" }, undefined, "LINUX", "")).toBe("systemctl restart -- nginx && systemctl status --no-pager -l -- nginx");
+		for (const serviceName of ["vcontrolhub-agent", "vcontrolhub-next.service", "vch-agent"]) expect(buildCommand("restart_service", { serviceName }), serviceName).toBeNull();
+	});
+
 	it("rejects unsafe high-risk command parameters before creating command requests", () => {
 		expect(buildCommand("restart_service", { serviceName: "nginx;reboot" })).toBeNull();
 		expect(buildCommand("modify_config", { configPath: "../../etc/passwd", content: "x" })).toBeNull();

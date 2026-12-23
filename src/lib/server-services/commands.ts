@@ -7,7 +7,7 @@ import { ValidationError } from "@/lib/errors";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { windowsPowerShellCommand } from "@/lib/command/template-command";
 import { shellQuote } from "@/lib/shell-quote";
-import { deserializeDialect, isServiceUnitName, serviceCommand } from "@/lib/ssh/os-dialect";
+import { deserializeDialect, isServiceUnitName, serviceCommand, sudoFor } from "@/lib/ssh/os-dialect";
 import { isPlatformOwnService } from "./availability";
 import type { ServiceAction, ServiceSystem } from "./types";
 import { isWindowsServiceName, windowsServiceLine } from "./windows";
@@ -19,11 +19,6 @@ export type ServiceHost = { operatingSystem: string; osDialect: string | null; u
 export function serviceSystemOf(server: ServiceHost): ServiceSystem | null {
 	if (server.operatingSystem === "WINDOWS") return "windows";
 	return deserializeDialect(server.osDialect).serviceManager === "systemd" ? "systemd" : null;
-}
-
-/** Logged in as root, a command needs no sudo; any other login uses the dialect's non-interactive prefix. */
-function sudoFor(server: ServiceHost): string {
-	return server.username === "root" ? "" : deserializeDialect(server.osDialect).sudoPattern;
 }
 
 /** A unit of another type would let `start` reach targets such as `reboot.target`: only services are named. */
@@ -49,8 +44,20 @@ export function buildServiceCommand(server: ServiceHost, action: ServiceAction, 
 	if (isPlatformOwnService(service)) throw new ValidationError(apiCopy("apiCopy.services.platform.own"));
 	const command = system === "windows"
 		? windowsPowerShellCommand(windowsServiceLine(action, service))
-		: serviceCommand("systemd", action, service, sudoFor(server)).trimStart();
+		: serviceCommand("systemd", action, service, sudoFor(server));
 	return { command, title: `${TITLES[action]}: ${service}` };
+}
+
+const UNIT_TYPE = /\.(?:service|socket|target|timer|path|slice|scope|mount|automount|swap|device)$/;
+
+/**
+ * Makes a service read its configuration again: a reload, or a restart where it has none. `nginx` is `nginx.service`; a
+ * unit of another type is refused as above, because the restart would be the machine's for `reboot.target`.
+ */
+export function reloadServiceCommand(server: ServiceHost, name: string): string {
+	const { serviceManager } = deserializeDialect(server.osDialect);
+	if (serviceManager !== "systemd") return serviceCommand(serviceManager, "restart", name, sudoFor(server));
+	return serviceCommand("systemd", "reload", checkedServiceName("systemd", UNIT_TYPE.test(name) ? name : `${name}.service`), sudoFor(server));
 }
 
 /** The read program of a service's log on Linux; on Windows the caller runs `windowsLogScript`. */

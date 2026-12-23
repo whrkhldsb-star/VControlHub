@@ -128,14 +128,14 @@ describe("POST /api/servers/[id]/reload", () => {
       success: true,
       exitCode: 0,
       // dialect-aware command uses serviceCommand() — systemd reload with restart fallback
-      command: expect.stringContaining("systemctl reload -- nginx"),
+      command: expect.stringContaining("systemctl reload -- nginx.service"),
     });
     expect(execRemoteCommandMock).toHaveBeenCalledWith(
       expect.objectContaining({
         host: "203.0.113.10",
         port: 22,
         username: "root",
-        command: expect.stringContaining("systemctl reload -- nginx"),
+        command: expect.stringContaining("systemctl reload -- nginx.service"),
         timeout: 30_000,
       }),
     );
@@ -144,7 +144,7 @@ describe("POST /api/servers/[id]/reload", () => {
       "server.reload_ok",
       expect.objectContaining({ serverId: "srv_1", kind: "systemd", unit: "nginx" }),
       "INFO",
-      undefined,
+      null,
     );
   });
 
@@ -185,7 +185,7 @@ describe("POST /api/servers/[id]/reload", () => {
       "server.reload_failed",
       expect.objectContaining({ serverId: "srv_1", kind: "systemd", unit: "nginx", exitCode: 1 }),
       "WARNING",
-      undefined,
+      null,
     );
   });
 
@@ -233,7 +233,7 @@ describe("POST /api/servers/[id]/reload", () => {
       "server.reload_error",
       expect.objectContaining({ serverId: "srv_1", kind: "systemd", unit: "nginx" }),
       "CRITICAL",
-      undefined,
+      null,
     );
   });
 

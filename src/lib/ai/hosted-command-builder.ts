@@ -1,6 +1,7 @@
 import { serviceCommand, type OsDialect } from "@/lib/ssh/os-dialect";
 import { shellQuote } from "@/lib/shell-quote";
 import { isValidTcpPort } from "@/lib/runtime/listen-port";
+import { isPlatformOwnService } from "@/lib/server-services/availability";
 import type { HostedActionType } from "./hosted-tools";
 import { normalizeShellLiteral, normalizeTail } from "./hosted-command/command-text";
 import { buildConfigRestoreCommand, buildConfigWriteCommand } from "./hosted-command/config-commands";
@@ -91,13 +92,13 @@ function normalizeEnvVars(value: unknown): string | null {
   }
 }
 
-export function buildCommand(actionType: HostedActionType, params: Record<string, unknown>, dialect?: OsDialect, operatingSystem = "LINUX"): string | null {
+/** `sudo`: the prefix of this login (`sudoFor`). */
+export function buildCommand(actionType: HostedActionType, params: Record<string, unknown>, dialect?: OsDialect, operatingSystem = "LINUX", sudo = dialect?.sudoPattern ?? "sudo -n"): string | null {
   // Windows targets are Agent-managed and get their own fixed PowerShell programs (or the verbatim command).
   if (operatingSystem === "WINDOWS") return buildWindowsCommand(actionType, params);
   // Every command below runs in a POSIX shell.
   if (operatingSystem !== "LINUX") return null;
   const sm = dialect?.serviceManager ?? "systemd";
-  const sudo = dialect?.sudoPattern ?? "sudo -n";
   switch (actionType) {
     case "get_status":
       return "echo '=== UPTIME ===' && uptime && echo '=== MEMORY ===' && free -h && echo '=== DISK ===' && df -h / && echo '=== CPU ===' && top -bn1 | head -5";
@@ -137,7 +138,8 @@ export function buildCommand(actionType: HostedActionType, params: Record<string
 
     case "restart_service": {
       const svc = normalizeIdentifier(params.serviceName);
-      if (!svc) return null;
+      // The command would travel through what it stops: refused with a sentence where it is proposed.
+      if (!svc || isPlatformOwnService(svc)) return null;
       return `${serviceCommand(sm, "restart", svc, sudo)} && ${serviceCommand(sm, "status", svc, sudo)}`;
     }
 

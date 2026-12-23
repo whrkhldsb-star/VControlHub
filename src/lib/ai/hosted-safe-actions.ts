@@ -4,7 +4,7 @@ import { maskSecretsOnly, truncateHeadTail } from "@/lib/command/output-masker";
 import { prisma } from "@/lib/db";
 import { ForbiddenError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
-import { deserializeDialect } from "@/lib/ssh/os-dialect";
+import { deserializeDialect, sudoFor } from "@/lib/ssh/os-dialect";
 import { buildCommand, parseReadFileOutput } from "./hosted-command-builder";
 import {
   isHostedActionType,
@@ -128,7 +128,7 @@ export async function executeSafeAction(
       return await executeServiceRead(action.actionType, server.id, action.params, scope, locale);
     }
     const dialect = server.osDialect ? deserializeDialect(server.osDialect) : undefined;
-    const command = buildCommand(action.actionType, action.params, dialect, server.operatingSystem);
+    const command = buildCommand(action.actionType, action.params, dialect, server.operatingSystem, sudoFor(server));
     if (!command) {
       const error = server.operatingSystem === "WINDOWS"
         ? windowsToolUnsupportedMessage(action.actionType, locale)

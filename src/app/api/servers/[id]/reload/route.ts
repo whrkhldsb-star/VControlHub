@@ -32,7 +32,7 @@ import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { createLogger } from "@/lib/logging";
 import { buildSshParamsFromServer, execRemoteCommand } from "@/lib/ssh/client";
-import { deserializeDialect, serviceCommand, type OsDialect } from "@/lib/ssh/os-dialect";
+import { reloadServiceCommand, type ServiceHost } from "@/lib/server-services/commands";
 import { getServerLocale, t, type Locale } from "@/lib/i18n/translations";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { assertServerTeamAccess } from "@/lib/server/team-access";
@@ -86,16 +86,8 @@ const buildReloadBodySchema = (locale: Locale) => z.discriminatedUnion("kind", [
 
 type ReloadBody = z.infer<ReturnType<typeof buildReloadBodySchema>>;
 
-function buildCommand(body: ReloadBody, dialect: OsDialect, composeProjectDir = "", composeFile?: string): string {
-  if (body.kind === "systemd") {
-    // 使用方言感知的 serviceCommand 替代硬编码 systemctl
-    // systemd kind 始终用 reload → fallback restart 语义
-    if (dialect.serviceManager === "systemd") {
-      return serviceCommand("systemd", "reload", body.unit, dialect.sudoPattern);
-    }
-    // 非 systemd（openrc/sysvinit）不支持 reload 语义，直接 restart
-    return serviceCommand(dialect.serviceManager, "restart", body.unit, dialect.sudoPattern);
-  }
+function buildCommand(body: ReloadBody, server: ServiceHost, composeProjectDir = "", composeFile?: string): string {
+  if (body.kind === "systemd") return reloadServiceCommand(server, body.unit);
   // A resolved directory may hold spaces or other characters a shell reads: quoted unless it is plainly safe.
   const cd = `cd ${/^[A-Za-z0-9._/-]+$/.test(composeProjectDir) ? composeProjectDir : `-- ${shellQuote(composeProjectDir)}`}`;
   const file = composeFile ? ` -f ${shellQuote(composeFile)}` : "";
@@ -186,8 +178,7 @@ export async function POST(
         }
       }
 
-      const dialect = deserializeDialect(server.osDialect);
-      const command = buildCommand(body, dialect, composeProjectDir, composeFile);
+      const command = buildCommand(body, server, composeProjectDir, composeFile);
       const commandTimeout = timeoutFor(body);
 
       // audit 前置记录 (input 摘要，不含密码 / 完整密钥)
@@ -214,7 +205,7 @@ export async function POST(
           success ? "server.reload_ok" : "server.reload_failed",
           { ...auditBase, exitCode: exitCode ?? -1, stdoutBytes: stdout.length, stderrBytes: stderr.length },
           success ? "INFO" : "WARNING",
-          session.currentTeamId,
+          teamAccess.server.teamId,
         );
 
         return jsonResponse({
@@ -232,7 +223,7 @@ export async function POST(
           "server.reload_error",
           { ...auditBase, error: message },
           "CRITICAL",
-          session.currentTeamId,
+          teamAccess.server.teamId,
         );
         return jsonResponse(
           { error: t("apiServersReload.reloadFailedWithMessage", locale, { message }), command },
