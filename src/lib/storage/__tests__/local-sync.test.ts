@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readdir, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -46,6 +46,20 @@ describe("local storage directory sync", () => {
 
   afterEach(async () => {
     if (root) await rm(root, { recursive: true, force: true });
+  });
+
+  it("removes a transfer's stage that nobody has written to for a day, and leaves one in progress alone", async () => {
+    const abandoned = path.join(root, `.vch-transfers-${"a".repeat(32)}`);
+    const current = path.join(root, `.vch-transfers-${"b".repeat(32)}`);
+    await writeFile(abandoned, "half a file");
+    await writeFile(current, "half a file");
+    const yesterday = new Date(Date.now() - 25 * 60 * 60_000);
+    await utimes(abandoned, yesterday, yesterday);
+
+    const result = await syncLocalDirectoryEntries({ node: { id: "node_local", name: "Local", driver: "LOCAL", basePath: root } });
+
+    expect(result.created).toBe(0);
+    expect(await readdir(root)).toEqual([path.basename(current)]);
   });
 
   it("indexes files and folders already present on disk", async () => {

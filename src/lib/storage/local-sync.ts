@@ -2,8 +2,8 @@ import { assertNotRecycled } from "./archive-access";
 import { storageDirectoryListing } from "./drivers/capabilities";
 import { lockStorageFileOverwrite } from "./file-overwrite-lock";
 import { localObjectVersion } from "./local-identity";
-import { isStorageStagingPath } from "./staging-paths";
-import { readdir, stat } from "node:fs/promises";
+import { isStorageStagingPath, TRANSFER_STAGING_PREFIX } from "./staging-paths";
+import { lstat, readdir, rm, stat } from "node:fs/promises";
 import path from "node:path";
 
 import { Prisma } from "@prisma/client";
@@ -84,6 +84,18 @@ async function upsertLocalEntry(input: {
     data: contentChanged ? { ...data, checksumSha256: null, storageVersion: null } : data,
   });
   return updated.count;
+}
+
+/** A stage that is still being filled is written to all the time. */
+const ABANDONED_STAGE_MS = 24 * 60 * 60_000;
+
+/**
+ * A file on its way from another storage node lies beside its destination until it is complete. When its job ends
+ * with its worker on the last attempt nothing takes it up again, and nobody sees it: it only fills the disk.
+ */
+async function removeAbandonedStage(file: string) {
+  const info = await lstat(file).catch(() => null);
+  if (info?.isFile() && Date.now() - info.mtimeMs > ABANDONED_STAGE_MS) await rm(file, { force: true }).catch(() => undefined);
 }
 
 /**
@@ -177,6 +189,7 @@ async function inventory(node: Pick<LocalSyncNode, "id" | "driver" | "basePath">
   const diskRelativePaths = new Set<string>();
   const missing: Prisma.FileEntryCreateManyInput[] = [];
   for (const entry of entries) {
+    if (entry.isFile() && entry.name.startsWith(TRANSFER_STAGING_PREFIX)) await removeAbandonedStage(path.join(directoryPath.path, entry.name));
     // Symlinks and special files are intentionally not exposed by the file manager.
     if ((!entry.isDirectory() && !entry.isFile()) || isStorageStagingPath(keyOf(`${directory}/${entry.name}`))) continue;
     const relativePath = joinStoragePath(directory, entry.name);
