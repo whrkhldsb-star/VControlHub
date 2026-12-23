@@ -247,10 +247,9 @@ async function dispatchStep(input: {
           headers: step.config.headers && Object.keys(step.config.headers).length ? step.config.headers : { "Content-Type": "application/json" },
           body: step.config.method === "GET" ? undefined : step.config.body,
           signal: input.signal ? AbortSignal.any([input.signal, controller.signal]) : controller.signal,
-          failOnBodyReadError: true, beforeSend: input.beforeDispatch,
+          failOnBodyReadError: true, beforeSend: input.beforeDispatch, // The only part that throws.
         }).catch((error: unknown) => {
           if (error instanceof ForbiddenError || error instanceof LeaseLostError) throw error;
-          // Only the check before sending throws.
           return { ok: false as const, dispatched: false, error: "blocked before dispatch" };
         });
         if (!result.ok) {

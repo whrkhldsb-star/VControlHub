@@ -155,6 +155,23 @@ export function providerRejection(provider: ItsmProvider, body: string): string 
 	return `${provider} rejected the message: ${code}${typeof message === "string" && message ? ` ${message}` : ""}`.slice(0, 500);
 }
 
+/** What the other side answered: its HTTP status, then its own verdict. */
+async function readReceipt(provider: ItsmProvider, response: Response): Promise<ItsmOutboundResult> {
+	const body = stripNul(await readResponseTextLimited(response, ITSM_RESPONSE_MAX_BYTES).catch(() => ""));
+	const receipt = { statusCode: response.status, responseBody: body.slice(0, 500) };
+	if (!response.ok) {
+		const error = `${provider === "telegram" ? "Telegram API" : "Webhook"} HTTP ${response.status}`;
+		return { ok: false, ...receipt, outcomeUnknown: response.status >= 500, error };
+	}
+	// DingTalk and Feishu answer a rejected message with HTTP 200 and an
+	// error code in the body (e.g. Feishu 19024 "Key Words Not Found"):
+	// that is a failed delivery, to be recorded and retried.
+	const rejected = providerRejection(provider, body);
+	if (!rejected) return { ok: true, ...receipt };
+	if (rejected !== UNKNOWN_RECEIPT) return { ok: false, ...receipt, outcomeUnknown: false, error: rejected };
+	return { ok: false, ...receipt, outcomeUnknown: true, error: "Invalid provider receipt; verify delivery before resending" };
+}
+
 export async function deliverOutbound(input: {
 	provider: ItsmProvider;
 	config: ItsmConnectionConfig;
@@ -180,20 +197,7 @@ export async function deliverOutbound(input: {
 				redirect: "error",
 				signal: AbortSignal.timeout(15_000),
 			});
-			const responseBody = stripNul(await readResponseTextLimited(
-				res,
-				ITSM_RESPONSE_MAX_BYTES,
-			).catch(() => ""));
-			if (!res.ok) {
-				return {
-					ok: false,
-					statusCode: res.status,
-					outcomeUnknown: res.status >= 500,
-					error: `Telegram API HTTP ${res.status}`,
-					responseBody: responseBody.slice(0, 500),
-				};
-			}
-			return { ok: true, statusCode: res.status, responseBody: responseBody.slice(0, 500) };
+			return await readReceipt(input.provider, res);
 		} catch (err) {
 			const code = failedBeforeSending(err);
 			return {
@@ -265,37 +269,7 @@ export async function deliverOutbound(input: {
 		if (!result.ok) {
 			return { ok: false, error: result.error, outcomeUnknown: result.dispatched };
 		}
-		const responseBody = stripNul(await readResponseTextLimited(
-			result.response,
-			ITSM_RESPONSE_MAX_BYTES,
-		).catch(() => ""));
-		if (!result.response.ok) {
-			return {
-				ok: false,
-				statusCode: result.response.status,
-				outcomeUnknown: result.response.status >= 500,
-				error: `Webhook HTTP ${result.response.status}`,
-				responseBody: responseBody.slice(0, 500),
-			};
-		}
-		// DingTalk and Feishu answer a rejected message with HTTP 200 and an
-		// error code in the body (e.g. Feishu 19024 "Key Words Not Found"):
-		// that is a failed delivery, to be recorded and retried.
-		const rejected = providerRejection(input.provider, responseBody);
-		if (rejected) {
-			return {
-				ok: false,
-				statusCode: result.response.status,
-				outcomeUnknown: rejected === UNKNOWN_RECEIPT,
-				error: rejected === UNKNOWN_RECEIPT ? "Invalid provider receipt; verify delivery before resending" : rejected,
-				responseBody: responseBody.slice(0, 500),
-			};
-		}
-		return {
-			ok: true,
-			statusCode: result.response.status,
-			responseBody: responseBody.slice(0, 500),
-		};
+		return await readReceipt(input.provider, result.response);
 	} catch (err) {
 		return {
 			ok: false,
