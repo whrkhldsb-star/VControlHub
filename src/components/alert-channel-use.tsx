@@ -11,7 +11,7 @@ import { useI18n } from "@/lib/i18n/use-locale";
 import type { PlatformChannel } from "@/lib/notification/channel-names";
 
 /**
- * Whether the platform's alert rules send to a channel that is set up, and one press that makes them. A rule takes its
+ * Whether the alert rules that tell the reader send to a channel that is set up, and one press that makes them. A rule takes its
  * channels when it is written, so one set up later is in none of them until somebody adds it.
  *
  * Settings show it under the channel (`channel`), also when every rule sends there; the rules page shows only channels

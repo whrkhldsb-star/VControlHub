@@ -26,13 +26,13 @@ describe("/api/alert-rules/channels", () => {
 
 	it("adds a channel and leaves an entry for each rule it changed", async () => {
 		mocks.addChannelToPlatformRules.mockResolvedValue([
-			{ id: "r1", name: "离线", metric: "server_offline", notifyChannels: ["in_app", "wechat"] }, { id: "r2", name: "CPU", metric: "cpu_usage", notifyChannels: ["in_app", "wechat"] },
+			{ id: "r1", name: "离线", metric: "server_offline", notifyChannels: ["in_app", "wechat"] }, { id: "r2", name: "CPU", metric: "cpu_usage", notifyChannels: ["in_app", "wechat"], teamId: "own" },
 		]);
 		const response = await post({ channel: "wechat" });
 		expect(await response.json()).toEqual({ changed: 2 });
 		expect(mocks.addChannelToPlatformRules).toHaveBeenCalledWith("wechat", session);
 		expect(mocks.auditUserAction).toHaveBeenCalledTimes(2);
-		expect(mocks.auditUserAction).toHaveBeenCalledWith("u1", "alert_rule.update", expect.objectContaining({ ruleId: "r2", addedChannel: "wechat" }), undefined, null);
+		expect(mocks.auditUserAction).toHaveBeenCalledWith("u1", "alert_rule.update", expect.objectContaining({ ruleId: "r2", addedChannel: "wechat" }), undefined, "own");
 	});
 
 	it("refuses what is no channel of the platform", async () => {

@@ -1200,7 +1200,7 @@ Docker 资源区域支持查看、创建、检查详情和删除网络／数据�
 
 告警消息写明数值的单位，最多一位小数（“CPU 使用率 ≥ 90%（当前 90.6%）”，网络为 KB/s，容量预测为天，负载没有单位）；离线告警写明主机没有响应及原因（“主机没有响应：连接超时”），原因与服务器状态页的说法一致；恢复消息写明告警持续了多久。
 
-规则可启用／暂停、修改和删除，可立即检测、测试发送并查看各渠道成功／失败／跳过原因。邮件、Telegram、微信和 QQ 需要先在设置中启用并完成配置（见 [18.1](#settings-api)），只有平台管理员可以为规则选择。规则在建立时记下渠道：之后才开通的渠道不会自己进入已有规则。设置页在该渠道的“发送测试”下面写明平台的几条规则会发到它，点“让全部规则都发到微信”（或相应渠道）一次加上；一个已开通的渠道没有任何规则使用时，告警规则页也会提示。客户还没有自己的告警管理人时，它的服务器由平台规则监控，不再自动生成一套重复的基础规则。
+规则可启用／暂停、修改和删除，可立即检测、测试发送并查看各渠道成功／失败／跳过原因。邮件、Telegram、微信和 QQ 需要先在设置中启用并完成配置（见 [18.1](#settings-api)），只有平台管理员可以为规则选择。规则在建立时记下渠道：之后才开通的渠道不会自己进入已有规则。设置页在该渠道的“发送测试”下面写明通知你的告警规则有几条会发到它，点“让全部规则都发到微信”（或相应渠道）一次加上；一个已开通的渠道没有任何规则使用时，告警规则页也会提示。这里算的是平台规则，以及没有自己告警管理人的客户（通常就是你自己的服务器）的规则；有自己告警管理人的客户，它的告警不会发到你的手机。客户还没有自己的告警管理人时，它的服务器由平台规则监控，不再自动生成一套重复的基础规则。
 
 ### 12.7 告警事件处理
 
@@ -2739,7 +2739,7 @@ HTTP 方法列来自实际源码导出，包括转导出的下载及 OpenAPI 路
 | [`/api/ai/providers/[id]`](../src/app/api/ai/providers/[id]/route.ts) | GET / PATCH / DELETE | 读取、编辑、启停或删除提供商配置 | [AI 助手、知识库与 AI 运维](#ai) |
 | [`/api/alert-incidents`](../src/app/api/alert-incidents/route.ts) | GET / POST | 按条件查询告警事件及确认／处理事件 | [监控、健康检查、流量与告警](#observability) |
 | [`/api/alert-rules`](../src/app/api/alert-rules/route.ts) | GET / POST / PUT / PATCH / DELETE | 规则增删改查、默认规则、渠道测试与立即评估 | [监控、健康检查、流量与告警](#observability) |
-| [`/api/alert-rules/channels`](../src/app/api/alert-rules/channels/route.ts) | GET / POST | 平台规则中有几条会发到每个已开通的渠道；把一个渠道加到全部平台规则 | [监控、健康检查、流量与告警](#observability) |
+| [`/api/alert-rules/channels`](../src/app/api/alert-rules/channels/route.ts) | GET / POST | 通知平台管理员的规则有几条会发到每个已开通的渠道；把一个渠道加到这些规则 | [监控、健康检查、流量与告警](#observability) |
 | [`/api/announcements`](../src/app/api/announcements/route.ts) | GET / POST / PATCH / DELETE | 公告查询、发布、修改及删除 | [工单、ITSM、通知、公告与代码片段](#collaboration) |
 | [`/api/api-tokens`](../src/app/api/api-tokens/route.ts) | GET / POST / DELETE | 列出、签发及撤销个人 API Token | [系统设置、配置导入导出与开放 API](#settings-api) |
 | [`/api/app-sources`](../src/app/api/app-sources/route.ts) | GET / POST / PATCH / DELETE | 应用源增删、启停及单个／全部同步 | [快捷服务与应用目录](#quick-services) |

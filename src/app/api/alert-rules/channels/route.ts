@@ -7,12 +7,12 @@ import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { PLATFORM_CHANNELS } from "@/lib/notification/channel-names";
 
-/** How many of the platform's rules send to each channel that is set up. */
+/** How many of the rules that tell the administrators send to each channel that is set up. */
 export async function GET(request: Request) {
 	return withApiRoute(request, { permission: "notification:manage" }, async ({ session }) => jsonResponse({ channels: await platformRuleChannels(session) }));
 }
 
-/** Adds a channel to every platform rule that lacks it; each changed rule has its own audit entry, as when it is edited. */
+/** Adds a channel to each of those rules that lacks it; each changed rule has its own audit entry, as when it is edited. */
 export async function POST(request: Request) {
 	return withApiRoute(
 		request,
@@ -27,7 +27,7 @@ export async function POST(request: Request) {
 			for (const rule of changed) {
 				await auditUserAction(session.userId, "alert_rule.update", {
 					ruleId: rule.id, name: rule.name, metric: rule.metric, notifyChannels: rule.notifyChannels, addedChannel: body.channel,
-				}, undefined, null);
+				}, undefined, rule.teamId);
 			}
 			return jsonResponse({ changed: changed.length });
 		},
