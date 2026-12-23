@@ -260,6 +260,7 @@ export const en: Record<string, string> = {
 	"serverOverviewDetails.link.metrics": "Node status",
 	"serverOverviewDetails.link.files": "Files",
 	"serverOverviewDetails.link.docker": "Docker",
+	"serverOverviewDetails.link.services": "Services",
 	"serverOverviewDetails.link.commands": "Command history",
 	"serverOverviewDetails.section.direct": "Direct access",
 	"serverOverviewDetails.section.cost": "Cost and expiry",

@@ -466,6 +466,20 @@ Linux 网关可以按配置安装 HTTP 入口，或配合域名和 HTTPS 反代�
 
 依据：[服务器业务层](../src/lib/server/service.ts)、[服务器输入模型](../src/lib/server/schema.ts)、[Agent 实现](../src/lib/server/agent-service.ts)、[临时文件代理](../src/app/api/servers/[id]/file-proxy/route.ts)、[Windows 指南](windows-development.md)。
 
+### 4.9 服务器上的服务
+
+入口：服务器详情里的“服务”（Linux 和 Windows 都有），打开 `/servers/[id]/services`。页面列出这台服务器的服务：名称、说明（Windows 为显示名称，服务名在旁边）、状态（运行中、已停止、启动失败、正在重启等）、启动方式（开机启动、手动、已禁用）和开始运行的时间。需要留意的排在最前：Linux 上 `failed` 的单元和 systemd 正在反复自动重启的单元；Windows 上设为自动启动、以 0 和 1077 以外的退出码结束的服务（“自动但已停止”本身不算故障，很多服务按触发条件启动、做完自己停止）。“需要留意 / 运行中 / 全部”三个筛选带数量，搜索覆盖名称和说明；服务很多时列表按需再显示更多。
+
+读取是直接读取：不创建命令申请、不需要审批、不进任务中心，只在打开页面或点“刷新”时读一次，不轮询，最多等 20 秒。权限与读取这台服务器的容器相同：`server:read`，并且对这台服务器有连接权限、在当前客户范围内；别的客户的服务器按不存在处理。Linux 先走 Agent，没有 Agent 时走 SSH（读 `systemctl show` 和 `systemctl list-unit-files`）；Windows 只走 Agent（读 `Win32_Service`）。服务器已停用、没有登录凭据、Windows 没有 Agent、或者服务管理器不是 systemd（如 Alpine 的 OpenRC）时，页面直接用一句话说明原因和该做什么。
+
+每个运行中或启动失败的服务有“重启”，已停止的有“启动”；“⋯”里有停止、设为开机启动、取消开机启动、查看日志，启动失败的还有“问 AI”（带着这台服务器和问题打开 AI 助手）。每个改动都是一条命令，由服务器端按动作拼好命令文本，再经和命令框同一条路径以本人名义提交：审批规则、风险分级、审计日志、任务中心和通知看到的都与平时一样。Linux 为 `sudo -n systemctl restart -- nginx.service`（以 root 登录时不加 sudo）；Windows 为编码后发送的一行 PowerShell，审批卡片、任务中心和风险分级看到的就是这一行，例如 `Stop-Service -Name 'MSSQL$SQLEXPRESS'`。Windows 上的重启会先记下依赖它、正在运行的服务，`Restart-Service -Force` 之后再把它们启动（`-Force` 会停掉它们而不重新启动）；停止不加 `-Force`，还有正在运行的服务依赖它时由 Windows 拒绝并说明原因。服务名来自列表，但经过浏览器，所以服务器端会校验并按所经过的 shell 加引号；无法安全传递的名字（引号、通配符等）直接拒绝并说明。只能操作 `.service` 单元，不能借“启动”去启动 `reboot.target` 这类目标。
+
+按下之后，这一行显示“正在重启…”，结束后显示结果并重新读取状态；失败时显示原因的第一行，并提供日志和申请链接；审批规则需要人工审批时显示“等待审批”和申请链接。只有分级为高或严重的命令才需要审批：停止或禁用 `sshd`、远程桌面服务 `TermService`、WinRM、网络服务。Linux 发行版自带的 sshd 单元使用 `KillMode=process`，经 SSH 重启 sshd 不会切断正在执行的这条命令。VControlHub 自己的 Agent（`vch-agent`、`VControlHubAgent`）会列出但不在此页更改：命令正是经它执行的，Windows 上 Agent 停止时会结束这条命令的进程，重启它会让它停在已停止状态，服务器从此无法管理；请在服务器详情中更新或重新安装 Agent。
+
+日志在对话框中显示，和所有命令输出一样经过脱敏，可复制：Linux 为 `journalctl -u` 的最后 200 行；Windows 为 System 日志里服务控制管理器提到它的最新 50 条，加上 Application 日志里以它为来源的最新 50 条。AI 助手的 `restart_service` 在 Windows 服务器上使用同一个命令构造。
+
+依据：[服务模块](../src/lib/server-services/index.ts)、[命令构造](../src/lib/server-services/commands.ts)、[读取](../src/lib/server-services/read.ts)、[页面](../src/app/servers/[id]/services/services-client.tsx)
+
 <a id="remote-access"></a>
 
 ## 5. 浏览器 SSH、文件面板与 Windows 远程桌面
@@ -2445,6 +2459,7 @@ CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用
 | [`/scheduled-tasks`](../src/app/scheduled-tasks/page.tsx) | 定时任务 | [Cron／一次性计划、审批与运行记录](#automation) |
 | [`/servers`](../src/app/servers/page.tsx) | VPS 管理 | [节点、密钥、连接诊断、Agent、命令、VPS 备份](#servers) |
 | [`/servers/[id]/remote-desktop`](../src/app/servers/[id]/remote-desktop/page.tsx) | Windows 远程桌面 | [单节点浏览器 RDP](#remote-access) |
+| [`/servers/[id]/services`](../src/app/servers/[id]/services/page.tsx) | 服务器上的服务 | [服务器纳管与节点管理](#servers) |
 | [`/settings`](../src/app/settings/page.tsx) | 统一设置 | [个人、平台、通知、运行参数和配置迁移](#settings-api) |
 | [`/share/[token]`](../src/app/share/[token]/page.tsx) | 公开分享页 | [访客按链接策略访问文件或目录](#sharing-sync) |
 | [`/shares`](../src/app/shares/page.tsx) | 分享管理 | [创建、撤销、限制、访问报告](#sharing-sync) |
@@ -2805,6 +2820,8 @@ HTTP 方法列来自实际源码导出，包括转导出的下载及 OpenAPI 路
 | [`/api/servers/[id]/file-proxy`](../src/app/api/servers/[id]/file-proxy/route.ts) | GET / POST / DELETE | 受控临时文件代理的状态、启动与停止 | [服务器纳管与节点管理](#servers) |
 | [`/api/servers/[id]/rdp-probe`](../src/app/api/servers/[id]/rdp-probe/route.ts) | GET | 检查 RDP TCP 端口可达性 | [浏览器 SSH、文件面板与 Windows 远程桌面](#remote-access) |
 | [`/api/servers/[id]/reload`](../src/app/api/servers/[id]/reload/route.ts) | POST | 服务重载及指定 Compose 目录更新 | [存储节点与文件管理](#files) |
+| [`/api/servers/[id]/services`](../src/app/api/servers/[id]/services/route.ts) | GET / POST | 直接读取服务器的服务列表；以命令提交重启、启动、停止和开机启动设置 | [服务器纳管与节点管理](#servers) |
+| [`/api/servers/[id]/services/log`](../src/app/api/servers/[id]/services/log/route.ts) | GET | 直接读取一个服务的最新日志（脱敏） | [服务器纳管与节点管理](#servers) |
 | [`/api/servers/[id]/sftp/delete`](../src/app/api/servers/[id]/sftp/delete/route.ts) | DELETE | 服务器文件面板删除文件／目录 | [浏览器 SSH、文件面板与 Windows 远程桌面](#remote-access) |
 | [`/api/servers/[id]/sftp/download`](../src/app/api/servers/[id]/sftp/download/route.ts) | GET | 服务器文件面板下载文件 | [浏览器 SSH、文件面板与 Windows 远程桌面](#remote-access) |
 | [`/api/servers/[id]/sftp/list`](../src/app/api/servers/[id]/sftp/list/route.ts) | POST | 服务器文件面板列出允许目录 | [浏览器 SSH、文件面板与 Windows 远程桌面](#remote-access) |

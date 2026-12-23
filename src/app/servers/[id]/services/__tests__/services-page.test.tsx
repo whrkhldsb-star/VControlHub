@@ -1,0 +1,122 @@
+/**
+ * The services of a server: what needs attention first, a restart followed to its end in the row, a severe change
+ * asked about once, and a server that cannot be read saying so.
+ */
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { api } from "@/lib/http/api-client";
+import { ApiError } from "@/lib/http/api-client-error";
+import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
+import type { ManagedService } from "@/lib/server-services/types";
+import { ServerServicesClient } from "../services-client";
+
+vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn(), post: vi.fn() } }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }), usePathname: () => "/servers/srv-1/services", useSearchParams: () => new URLSearchParams() }));
+
+const service = (name: string, overrides: Partial<ManagedService> = {}): ManagedService => ({
+	name, description: "", state: "running", startup: "boot", delayed: false, since: "2026-12-22T08:00:00Z",
+	attention: null, exitCode: null, result: null, platformOwn: false, actions: ["restart", "stop", "disable"], ...overrides,
+});
+const NGINX = service("nginx.service", { description: "A high performance web server" });
+const BROKEN = service("app.service", { state: "failed", since: null, attention: "failed", exitCode: 3, result: "exit-code", actions: ["restart", "disable"] });
+const IDLE = service("cups.service", { state: "stopped", since: null, startup: "manual", actions: ["start", "enable"] });
+const AGENT = service("vch-agent.service", { platformOwn: true, actions: [] });
+
+/** The list, and the request each filed command is followed through. */
+function answer(services: ManagedService[], command?: () => object) {
+	vi.mocked(api.get).mockImplementation(async (url: string) => (url.startsWith("/api/commands/")
+		? { command: { id: "cmd-1", ...command?.() } }
+		: { system: "systemd", services, transport: "agent", readAt: "2026-12-23T03:00:00Z" }) as never);
+}
+const page = (props: Partial<Parameters<typeof ServerServicesClient>[0]> = {}, locale: "zh" | "en" = "zh") => renderWithI18n(
+	<ServerServicesClient server={{ id: "srv-1", name: "web-1", windows: false }} canFile canFollow canAskAi {...props} />, { locale });
+const row = (name: string) => screen.getByText(name).closest("[data-service]") as HTMLElement;
+const listReads = () => vi.mocked(api.get).mock.calls.filter(([url]) => url === "/api/servers/srv-1/services").length;
+
+beforeEach(() => { vi.resetAllMocks(); });
+
+describe("the services page", () => {
+	it("opens on what needs attention, and finds the others by filter and search", async () => {
+		answer([BROKEN, NGINX, IDLE, AGENT]);
+		page();
+		expect(await screen.findByText("app.service")).toBeInTheDocument();
+		expect(row("app.service")).toHaveTextContent("启动失败");
+		expect(row("app.service")).toHaveTextContent("退出码 3");
+		expect(screen.queryByText("nginx.service")).toBeNull();
+
+		fireEvent.click(screen.getByRole("tab", { name: /全部/ }));
+		expect(screen.getByText("cups.service")).toBeInTheDocument();
+		expect(within(row("vch-agent.service")).queryByRole("button", { name: "重启" })).toBeNull();
+		fireEvent.change(screen.getByRole("searchbox", { name: "搜索服务" }), { target: { value: "web server" } });
+		expect(screen.getByText("nginx.service")).toBeInTheDocument();
+		expect(screen.queryByText("cups.service")).toBeNull();
+	});
+
+	it("follows a restart to its end in the row and reads the list again", async () => {
+		answer([NGINX], () => ({ status: "COMPLETED", targets: [{ status: "COMPLETED" }] }));
+		vi.mocked(api.post).mockResolvedValue({ commandId: "cmd-1", status: "RUNNING", requiresApproval: false, riskLevel: "medium" });
+		page();
+		await screen.findByText("nginx.service");
+		fireEvent.click(within(row("nginx.service")).getByRole("button", { name: "重启" }));
+		await waitFor(() => expect(row("nginx.service")).toHaveTextContent("已重启"), { timeout: 5_000 });
+		expect(api.post).toHaveBeenCalledWith("/api/servers/srv-1/services", { action: "restart", name: "nginx.service" });
+		await waitFor(() => expect(listReads()).toBeGreaterThan(1));
+	});
+
+	it("says why a start failed, with the log and the request at hand", async () => {
+		answer([IDLE], () => ({ status: "FAILED", targets: [{ status: "FAILED", stderr: "\nJob for cups.service failed because the control process exited\nSee systemctl status" }] }));
+		vi.mocked(api.post).mockResolvedValue({ commandId: "cmd-1", status: "RUNNING", requiresApproval: false, riskLevel: "medium" });
+		page();
+		fireEvent.click(await screen.findByRole("tab", { name: /全部/ }));
+		fireEvent.click(within(row("cups.service")).getByRole("button", { name: "启动" }));
+		await waitFor(() => expect(row("cups.service")).toHaveTextContent("失败：Job for cups.service failed because the control process exited"), { timeout: 5_000 });
+		expect(within(row("cups.service")).getByRole("button", { name: "查看日志" })).toBeInTheDocument();
+		expect(within(row("cups.service")).getByRole("link", { name: "查看申请" })).toHaveAttribute("href", expect.stringContaining("cmd-1"));
+	});
+
+	it("says that a change waits for approval, and where", async () => {
+		answer([NGINX], () => ({ status: "PENDING_APPROVAL" }));
+		vi.mocked(api.post).mockResolvedValue({ commandId: "cmd-1", status: "PENDING_APPROVAL", requiresApproval: true, riskLevel: "high" });
+		page();
+		await screen.findByText("nginx.service");
+		fireEvent.click(within(row("nginx.service")).getByRole("button", { name: "重启" }));
+		await waitFor(() => expect(row("nginx.service")).toHaveTextContent("等待审批"));
+		expect(within(row("nginx.service")).getByRole("link", { name: "查看申请" })).toBeInTheDocument();
+	});
+
+	it("asks once before a change that can cut the server off, and sends it when it is confirmed", async () => {
+		answer([service("ssh.service", { actions: ["stop"] })], () => ({ status: "COMPLETED", targets: [{ status: "COMPLETED" }] }));
+		vi.mocked(api.post)
+			.mockRejectedValueOnce(new ApiError(409, { code: "CONFLICT", message: "请先确认", details: { requiresConfirmation: true, riskLevel: "high", riskReasons: ["high.access_cut"] } }))
+			.mockResolvedValueOnce({ commandId: "cmd-1", status: "RUNNING", requiresApproval: false, riskLevel: "high" });
+		page();
+		await screen.findByText("ssh.service");
+		fireEvent.click(within(row("ssh.service")).getByRole("button", { name: "停止" }));
+		const dialog = await screen.findByRole("dialog", { name: "停止 ssh.service？" });
+		expect(dialog).toHaveTextContent("它会在“web-1”上立即执行，没有人再审批。");
+		expect(row("ssh.service")).not.toHaveTextContent("失败");
+		fireEvent.click(within(dialog).getByRole("button", { name: "停止" }));
+		await waitFor(() => expect(api.post).toHaveBeenLastCalledWith("/api/servers/srv-1/services", { action: "stop", name: "ssh.service", acknowledgeRisk: true }));
+		await waitFor(() => expect(row("ssh.service")).toHaveTextContent("已停止"), { timeout: 5_000 });
+		expect(screen.queryByRole("dialog", { name: "停止 ssh.service？" })).toBeNull();
+	});
+
+	it("offers a reader the list and the log, and no change", async () => {
+		answer([NGINX]);
+		page({ canFile: false }, "en");
+		expect(await screen.findByText("nginx.service")).toBeInTheDocument();
+		expect(screen.getByText("You can see the services but cannot file commands.")).toBeInTheDocument();
+		expect(within(row("nginx.service")).queryByRole("button", { name: "Restart" })).toBeNull();
+	});
+
+	it("says why a server's services cannot be read, with a way to try again and to its details", async () => {
+		vi.mocked(api.get).mockRejectedValueOnce(new ApiError(502, { code: "SERVICE_UNAVAILABLE", message: "无法连接服务器：SSH handshake timed out" }));
+		page();
+		expect(await screen.findByText("无法连接服务器：SSH handshake timed out")).toBeInTheDocument();
+		expect(screen.getByRole("link", { name: "打开服务器详情" })).toBeInTheDocument();
+		answer([NGINX]);
+		fireEvent.click(screen.getByRole("button", { name: "重试" }));
+		expect(await screen.findByText("nginx.service")).toBeInTheDocument();
+	});
+});

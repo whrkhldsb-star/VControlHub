@@ -14,6 +14,7 @@
  */
 
 import { ValidationError } from "@/lib/errors";
+import { shellQuote } from "@/lib/shell-quote";
 import { t } from "@/lib/i18n/service-translations";
 import type { SshConnectionParams } from "./client";
 import { execRemoteCommand } from "./client";
@@ -284,6 +285,14 @@ export async function detectOsDialect(sshParams: SshConnectionParams): Promise<O
 /* ── Command Builders ─────────────────────────────────────── */
 
 /**
+ * A service name a command may carry: letters, digits, `.`, `_`, `@`, `:`, `-` and systemd's `\xNN` escapes
+ * (`systemd-fsck@dev-disk-by\x2duuid-….service`), at most 255 characters. Never an option (`-x`) or a glob.
+ */
+export function isServiceUnitName(unit: string): boolean {
+  return unit.length <= 255 && /^(?:[A-Za-z0-9._@]|\\x[0-9a-f]{2})(?:[A-Za-z0-9._@:-]|\\x[0-9a-f]{2})*$/.test(unit);
+}
+
+/**
  * 生成服务管理器命令。
  *
  * @param manager  服务管理器类型
@@ -298,7 +307,9 @@ export function serviceCommand(
   unit: string,
   sudoPattern = "sudo -n",
 ): string {
-  if (!/^[A-Za-z0-9._@][A-Za-z0-9._@:-]{0,127}$/.test(unit)) throw new ValidationError(t("apiServersReload.unitNamePatternError"));
+  if (!isServiceUnitName(unit)) throw new ValidationError(t("apiServersReload.unitNamePatternError"));
+  // systemd writes a `-` inside a path or an instance as `\x2d`: the backslash would be the shell's, so such a name is quoted.
+  unit = unit.includes("\\") ? shellQuote(unit) : unit;
   // The prefix is interpolated unquoted: only allowlisted values may reach the shell.
   sudoPattern = normalizeSudoPattern(sudoPattern);
   switch (manager) {

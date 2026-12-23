@@ -270,6 +270,7 @@ export const zh: Record<string, string> = {
 	"serverOverviewDetails.link.metrics": "节点状态",
 	"serverOverviewDetails.link.files": "文件",
 	"serverOverviewDetails.link.docker": "Docker",
+	"serverOverviewDetails.link.services": "服务",
 	"serverOverviewDetails.link.commands": "命令记录",
 	"serverOverviewDetails.section.direct": "直连访问",
 	"serverOverviewDetails.section.cost": "费用与到期",

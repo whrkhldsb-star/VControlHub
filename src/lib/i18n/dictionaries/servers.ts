@@ -1,4 +1,5 @@
 import { zh as remoteDesktopZh, en as remoteDesktopEn } from "./remote-desktop";
+import { zh as serverServicesZh, en as serverServicesEn } from "./server-services";
 import { zh as zhEntries } from "./servers-zh";
 import { en as enEntries } from "./servers-en";
 
@@ -47,6 +48,7 @@ export const zh: Record<string, string> = {
 	"serversPage.windows.nativeUnpublished": "原生 Agent 程序尚未发布到此 Hub，暂时只能安装脚本 Agent。",
 	...zhEntries,
 	...remoteDesktopZh,
+	...serverServicesZh,
 };
 
 export const en: Record<string, string> = {
@@ -94,4 +96,5 @@ export const en: Record<string, string> = {
 	"serversPage.windows.nativeUnpublished": "The native Agent program has not been published for this Hub yet, so only the script Agent can be installed for now.",
 	...enEntries,
 	...remoteDesktopEn,
+	...serverServicesEn,
 };

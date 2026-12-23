@@ -12,6 +12,11 @@ const LABELS: ReadonlyArray<readonly [prefix: RegExp, key: string]> = [
 	[/^Scheduled task retry: /, "common.requestTitle.scheduleRetry"],
 	[/^AI automation: /, "common.requestTitle.automation"],
 	[/^Playbook [a-z0-9]{20,}: /, "common.requestTitle.playbookStep"],
+	[/^Restart service: /, "common.requestTitle.serviceRestart"],
+	[/^Start service: /, "common.requestTitle.serviceStart"],
+	[/^Stop service: /, "common.requestTitle.serviceStop"],
+	[/^Start service with the system: /, "common.requestTitle.serviceEnable"],
+	[/^Do not start service with the system: /, "common.requestTitle.serviceDisable"],
 ];
 
 export function localizeRequestTitle(title: string, t: TFn): string {

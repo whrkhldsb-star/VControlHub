@@ -5,7 +5,7 @@ import { ExecutionEvidence } from "@/components/execution-evidence";
 import { Badge, Notice } from "@/components/ui-primitives";
 import { localizeRequestTitle } from "@/lib/i18n/request-title";
 import { useI18n } from "@/lib/i18n/use-locale";
-import { dockerHref, folderHref, nodeStatusHref } from "@/lib/ui/deep-links";
+import { dockerHref, folderHref, nodeStatusHref, serverServicesHref } from "@/lib/ui/deep-links";
 
 import { commandStatusLine, serverConnectionLabel, serverEnabledLabel } from "./server-labels";
 import { InfoRow } from "./server-overview-detail-sections";
@@ -55,6 +55,7 @@ export function ServerStateSection({ server, diagnosticRun, onRunRealtimeDiagnos
 						{t("serverOverviewDetails.link.files")}{drives.length > 1 ? ` · ${drive.name}` : null}
 					</ButtonLink>
 				))}
+				<ButtonLink size="sm" variant="ghost" href={serverServicesHref(server.id)}>{t("serverOverviewDetails.link.services")}</ButtonLink>
 				{windows ? null : <ButtonLink size="sm" variant="ghost" href={dockerHref(server.id)}>{t("serverOverviewDetails.link.docker")}</ButtonLink>}
 				<ButtonLink size="sm" variant="ghost" href={`/operation-tasks?q=${encodeURIComponent(server.name)}`}>{t("serverOverviewDetails.link.commands")}</ButtonLink>
 			</nav>

@@ -42,6 +42,23 @@ export function dockerHref(serverId: string): string {
 	return `/docker?server=${encodeURIComponent(serverId)}`;
 }
 
+/** The services of this server. */
+export function serverServicesHref(serverId: string): string {
+	return `/servers/${encodeURIComponent(serverId)}/services`;
+}
+
+/** The server inventory with this server's details open. */
+export function serverDetailsHref(serverId: string): string {
+	return `/servers?serverId=${encodeURIComponent(serverId)}`;
+}
+
+/** A new assistant conversation pinned to this server, its first question already typed. */
+export function askAiHref(question: string, serverId?: string): string {
+	const params = new URLSearchParams({ q: question });
+	if (serverId) params.set("server", serverId);
+	return `/ai?${params.toString()}`;
+}
+
 export function aiConversationHref(conversationId: string, actionId?: string): string {
 	const params = new URLSearchParams({ c: conversationId });
 	if (actionId) params.set("action", actionId);
