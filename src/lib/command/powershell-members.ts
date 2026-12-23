@@ -1,6 +1,7 @@
 /**
- * The member names of a PowerShell program (`$_.Key`, `$cert.Pem`, `(Get-Item x).Key`). What follows a value after a
- * dot names a property or a method of that value, never a file, so the sensitive-path matcher is not shown it.
+ * What of a PowerShell program names a file, for the sensitive-path matcher. The member names (`$_.Key`, `$cert.Pem`,
+ * `(Get-Item x).Key`) do not: what follows a value after a dot is a property or a method of it. A word before a closing
+ * bracket (`(Get-Content C:\x.key)[0]`) and a file read as a variable (`${C:\x.key}`) do, and are set apart.
  *
  * Only text that reaches PowerShell as it stands is read this way: the program of `powershell -Command "…"`, which
  * cmd.exe hands on whole, and a line the platform encoded. Everywhere else `$f.key` stays what cmd.exe or a POSIX shell
@@ -17,10 +18,14 @@ const ENDS_WORD = new Set([" ", "\t", "\r", "\n", ";", ",", "|", "&"]);
 const CURLY_QUOTES = /[\u2018-\u201e]/;
 const MAX_DEPTH = 64;
 
+/** `${C:\x.key}` is what the file holds, in a string as well. */
+const FILE_AS_VARIABLE = /^[a-z]\w*:[\\/]/i;
+
+/** A stretch of the program that a space takes the place of; an empty one only sets apart what stands beside it. */
 type Range = [start: number, end: number];
 
-/** Where the member names of a program stand, or null where the program cannot be followed. */
-function memberNames(program: string): Range[] | null {
+/** The member names of a program and the borders of the paths in it, or null where the program cannot be followed. */
+function spaces(program: string): Range[] | null {
   const found: Range[] = [];
   let i = 0;
   let depth = 0;
@@ -51,11 +56,18 @@ function memberNames(program: string): Range[] | null {
         if (!group(")", false)) return false;
       } else if (c === "$" && program[i + 1] === "{") {
         // Where a quote inside the braces ends the string is not worth knowing.
-        for (i += 2; i < program.length && program[i] !== "}"; i += 1) if (program[i] === '"' || program[i] === "`") return false;
+        const start = i + 2;
+        for (i = start; i < program.length && program[i] !== "}"; i += 1) if (program[i] === '"' || program[i] === "`") return false;
+        file(start, i);
         i += 1;
       } else i += 1;
     }
     return false;
+  }
+
+  /** The name between the braces of a variable, when it is a file's. */
+  function file(start: number, end: number) {
+    if (FILE_AS_VARIABLE.test(program.slice(start, end))) found.push([start, start], [end, end]);
   }
 
   /** The bracket at `i`, what it holds and the one that closes it. */
@@ -63,7 +75,10 @@ function memberNames(program: string): Range[] | null {
     if (++depth > MAX_DEPTH) return false;
     i += 1;
     const closed = code(close, record) && program[i] === close;
-    if (closed) i += 1;
+    if (closed) {
+      if (record) found.push([i, i]);
+      i += 1;
+    }
     depth -= 1;
     return closed;
   }
@@ -92,8 +107,10 @@ function memberNames(program: string): Range[] | null {
   function variable(close: string | null, record: boolean, startsWord: boolean): boolean {
     const next = program[i + 1];
     if (next === "{") {
-      for (i += 2; i < program.length && program[i] !== "}"; i += program[i] === "`" ? 2 : 1);
+      const start = i + 2;
+      for (i = start; i < program.length && program[i] !== "}"; i += program[i] === "`" ? 2 : 1);
       if (i >= program.length) return false;
+      file(start, i);
       i += 1;
     } else if (next === "$" || next === "^") i += 2;
     else if (next !== undefined && /[\w?:]/.test(next)) for (i += 2; /[\w?:]/.test(program[i] ?? ""); i += 1);
@@ -139,13 +156,13 @@ function memberNames(program: string): Range[] | null {
   return code(null, true) ? found : null;
 }
 
-/** A space where each member name stood, so that a path just before one (`(Get-Item C:\x.key).OpenText()`) stands alone. */
+/** The program with its paths standing alone and a space where each member name was. */
 function withoutMemberNames(program: string): string | null {
-  const names = CURLY_QUOTES.test(program) ? null : memberNames(program);
-  if (!names) return null;
+  const ranges = CURLY_QUOTES.test(program) ? null : spaces(program);
+  if (!ranges) return null;
   let text = "";
   let from = 0;
-  for (const [start, end] of names.sort((a, b) => a[0] - b[0])) {
+  for (const [start, end] of ranges.sort((a, b) => a[0] - b[0] || a[1] - b[1])) {
     text += `${program.slice(from, start)} `;
     from = end;
   }

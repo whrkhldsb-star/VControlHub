@@ -110,7 +110,10 @@ export const runsDecodedProgram: CommandTest = anyOf(
 
 export const evaluatesText: CommandTest = anyOf(inStatement(program("eval"), SETS_NO_ENVIRONMENT), runsPowerShellText);
 
+/** PowerShell takes every beginning of `-EncodedCommand`, and `-ec`. `-Encoding UTF8` is an argument of what it runs. */
+const ENCODED_COMMAND = String.raw`[-/](?:e|ec|en|enc|enco|encod|encode[a-z]*)`;
+
 export const runsEncodedPowerShell: CommandTest = anyOf(
-  inStatement(program("powershell|pwsh"), word("[-/](?:e|ec|en|enc|enco[a-z]*)", "i")),
+  inStatement(program("powershell|pwsh"), word(ENCODED_COMMAND, "i")),
   (command) => /\bFromBase64String\b/i.test(command.text) && runsPowerShellText(command),
 );

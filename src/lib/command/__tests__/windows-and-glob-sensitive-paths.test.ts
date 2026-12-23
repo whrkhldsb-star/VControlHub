@@ -119,4 +119,17 @@ describe("member names in PowerShell", () => {
     expect(classifyCommandRisk(powershell(program), "WINDOWS").sensitivePath).toBe(false);
     expect(classifyCommandRisk(windowsPowerShellCommand(program), "WINDOWS").sensitivePath).toBe(false);
   });
+
+  it.each([
+    "(Get-Content C:\\certs\\server.key)[0]", "$k=(Get-Content C:\\certs\\server.key)[0..5]; $k", "(Get-Content C:\\certs\\server.key).Length", "foreach ($line in (Get-Content C:\\certs\\server.key)) { $line }",
+    // A file by the name of a variable: its value is what the file holds.
+    "${C:\\certs\\server.key}", "${C:\\certs\\server.key}[0]", "$x=${c:/certs/server.key}; $x",
+  ])("sees the key that %j reads", (program) => {
+    expect(classifyCommandRisk(powershell(program), "WINDOWS").sensitivePath).toBe(true);
+    expect(classifyCommandRisk(windowsPowerShellCommand(program), "WINDOWS").sensitivePath).toBe(true);
+  });
+
+  it("sees a key in a string that PowerShell fills in", () => {
+    expect(classifyCommandRisk(windowsPowerShellCommand('"the key: ${C:\\certs\\server.key}"'), "WINDOWS").sensitivePath).toBe(true);
+  });
 });

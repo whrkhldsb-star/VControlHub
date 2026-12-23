@@ -188,7 +188,7 @@ export const SEVERE_WINDOWS: Record<string, string[]> = {
   ],
   "critical.windows_encoded_command": [
     "powershell -w hidden -enc SQBFAFgA",
-    "powershell /enc SQBFAFgA",
+    "powershell /enc SQBFAFgA", "powershell -NoProfile -ec SQBFAFgA", "powershell.exe -Encode SQBFAFgA", "pwsh -NonInteractive -encodedcommand SQBFAFgA",
   ],
   "high.access_cut": [
     "net user Administrator /active:no", powershell("Disable-LocalUser -Name Administrator"),

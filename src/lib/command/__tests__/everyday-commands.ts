@@ -266,6 +266,7 @@ export const EVERYDAY_WINDOWS = [
   powershell("Get-ChildItem C:\\logs | Where-Object { $_.Length -gt 1MB } | Select-Object Name,Length"), powershell("Get-Process | Sort-Object CPU -Descending | Select-Object -First 5"),
   powershell("if (Test-Path C:\\x) { 'yes' } else { 'no' }"), powershell("Get-Service | Where-Object { $_.Status -eq 'Stopped' } | Start-Service"),
   powershell("1..3 | ForEach-Object { Test-Connection 1.1.1.1 -Count 1 }"), powershell("$s = Get-Service Spooler; if ($s.Status -ne 'Running') { Start-Service Spooler }"),
+  powershell("$c=Get-Content -Raw -Encoding UTF8 'C:\\app\\config.toml'; $c.Length"), powershell("Set-Content C:\\app\\list.txt -Value done -Encoding utf8"),
   powershell("Restart-Service -Name W3SVC -Force"), powershell("Stop-Process -Name chrome -Force"),
   powershell("Get-WinEvent -FilterHashtable @{LogName='System';ID=1074} -MaxEvents 5 | Format-List"),
   powershell("Get-WinEvent -LogName System -MaxEvents 50 | Where-Object { $_.Message -match 'shutdown|restart' }"),
