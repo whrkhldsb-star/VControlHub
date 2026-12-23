@@ -62,6 +62,16 @@ for. What was behind them, and what keeps it away:
   client is tried again.
 - **Linux and Windows differ.** Tests write below `os.tmpdir()`, never to `/tmp`.
 
+To find a test that passes by luck, run it often, crowded and without a second try:
+
+```bash
+npx vitest run <files> --retry=0 --maxWorkers=200% --sequence.shuffle.files --sequence.seed=1
+npx playwright test <spec> --project=chromium --retries=0 --repeat-each=5
+```
+
+On 2026-12-23 every suite passed three to six such rounds. The order of files makes no difference; the tests
+inside a file still have to run in theirs, because about fifty of them leave a prepared answer behind for the next.
+
 ## Checking by hand
 
 ```bash
