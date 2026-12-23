@@ -176,6 +176,12 @@ async function assertTransferTarget(
   }
 }
 
+function firstName(payload: unknown, id: string | undefined): string | null {
+  const names = (payload as { names?: Record<string, unknown> } | null)?.names;
+  const path = id === undefined ? undefined : names?.[id];
+  return typeof path === "string" ? path.slice(path.lastIndexOf("/") + 1) || null : null;
+}
+
 export async function listFileOperations(session: SessionPayload) {
   const scope = {
     type: FILE_OPERATION_JOB_TYPE,
@@ -209,6 +215,10 @@ export async function listFileOperations(session: SessionPayload) {
   const jobs = [
     ...new Map([...active, ...recent].map((job) => [job.id, job])).values(),
   ];
+  const targets = jobs.flatMap((job) => (job.payload as { targetNodeId?: unknown } | null)?.targetNodeId ?? []).filter((id): id is string => typeof id === "string");
+  const nodes = targets.length
+    ? await prisma.storageNode.findMany({ where: { id: { in: [...new Set(targets)] }, ...teamWhere(session) }, select: { id: true, name: true } }) : [];
+  const nodeNames = new Map(nodes.map((node) => [node.id, node.name]));
   return {
     jobs: jobs.map(({ payload, ...job }) => {
       const parsed = fileOperationSchema.safeParse(payload);
@@ -232,7 +242,9 @@ export async function listFileOperations(session: SessionPayload) {
         ...job,
         progress: bytes ? bytes[1]! : job.progress,
         bytes: bytes ? { done: Number(bytes[2]), total: Number(bytes[3]) } : null,
-        targetNodeId: parsed.success ? parsed.data.targetNodeId ?? null : null,
+        // What it is about: the first item by name, and the node a copy or move goes to when that is another one.
+        name: parsed.success ? firstName(payload, parsed.data.fileEntryIds[0]) : null,
+        targetNodeName: parsed.success ? nodeNames.get(parsed.data.targetNodeId ?? "") ?? null : null,
         // Structured action + count so clients never have to parse the
         // display title (`"${action} ${count}"`) to derive i18n keys.
         action: parsed.success ? parsed.data.action : null,

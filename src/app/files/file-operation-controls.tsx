@@ -18,6 +18,8 @@ import type {
   FileOperationResult,
 } from "@/lib/files/operation-schema";
 import { randomId } from "@/lib/ui/random-id";
+import { formatDateTime } from "@/lib/datetime/format";
+import { fileOperationLabel, fileOperationProgress, type LabelledFileOperation } from "./file-operation-label";
 
 export async function submitFileOperation(
   input: Omit<FileOperationInput, "requestId">,
@@ -28,14 +30,10 @@ export async function submitFileOperation(
   return result;
 }
 
-type Job = {
+type Job = LabelledFileOperation & {
   id: string;
-  title: string;
-  /** Structured action from the server (payload-derived); null on unparsable rows. */
-  action: "copy" | "move" | "delete" | null;
-  /** Number of entries the job covers; null on unparsable rows. */
-  count: number | null;
   status: string;
+  createdAt?: string;
   progress: string | null;
   /** A copy or move to another node: bytes so far of the indexed total. */
   bytes?: { done: number; total: number } | null;
@@ -46,6 +44,12 @@ type Job = {
 };
 
 const ACTIVE = ["PENDING", "RUNNING"];
+
+/** Why a task of one item failed, said at once; of several, the list below tells each. */
+function onlyFailure(job: Job): string | null {
+  const items = job.result?.items ?? [];
+  return items.length === 1 ? items[0]!.error ?? null : null;
+}
 
 async function fetchOperations(signal: AbortSignal) {
   const { jobs } = await api.get<{ jobs?: Job[] }>("/api/files/operations", { signal });
@@ -61,7 +65,7 @@ export function FileOperationTasks({ trigger }: {
   /** Renders the control that opens the task list; `active` counts running jobs, `percent` their bytes so far. */
   trigger: (state: { active: number; open: () => void; percent: number | null }) => ReactNode;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { addToast } = useToast();
   const [open, setOpen] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -94,12 +98,9 @@ export function FileOperationTasks({ trigger }: {
         if (!restored.current && !watched) continue;
         window.dispatchEvent(new Event("file-operation-completed"));
         if (!watched) continue;
-        const action = job.action ? t(`fileOperations.${job.action}`) : job.title;
         const failed = job.status !== "COMPLETED" && job.status !== "SUCCEEDED"
           || (job.result?.items ?? []).some((item) => item.state === "error");
-        addToast(failed ? "warning" : "success", t(failed ? "filesPage.drive.taskIncomplete" : "filesPage.drive.taskDone", {
-          action, count: job.count ?? 0,
-        }));
+        addToast(failed ? "warning" : "success", t(failed ? "filesPage.drive.taskIncomplete" : "filesPage.drive.taskDone", { what: fileOperationLabel(t, job) }));
       }
       restored.current = true;
       setWatching(listed.some((job) => ACTIVE.includes(job.status)));
@@ -143,12 +144,13 @@ export function FileOperationTasks({ trigger }: {
             {jobs.map((job) => (
               <li key={job.id} className="py-3 text-sm">
                 <div className="flex items-center justify-between gap-2">
-                  <p className="min-w-0 break-words">
-                    {job.action
-                      ? `${t(`fileOperations.${job.action}`)}${job.count !== null ? ` ${job.count}` : ""}`
-                      : job.title}{" "}
-                    · {t(`fileOperations.status.${job.status}`)} {job.progress}
-                  </p>
+                  <div className="min-w-0">
+                    <p className="break-words font-medium text-[var(--text-primary)]">{fileOperationLabel(t, job)}</p>
+                    <p className="text-xs text-[var(--text-muted)]">
+                      {[t(`fileOperations.status.${job.status}`), ACTIVE.includes(job.status) && fileOperationProgress(t, job.progress), job.createdAt && formatDateTime(job.createdAt, locale)]
+                        .filter(Boolean).join(" · ")}
+                    </p>
+                  </div>
                   {ACTIVE.includes(job.status) ? (
                     <IconButton
                       label={t("common.cancel")}
@@ -204,8 +206,8 @@ export function FileOperationTasks({ trigger }: {
                 {job.cancelRequested && ACTIVE.includes(job.status) ? (
                   <p className="text-xs text-[var(--text-muted)]">{t("fileOperations.cancelNotice")}</p>
                 ) : null}
-                {job.errorMessage ? <p className="break-words text-xs text-[var(--danger)]">{job.errorMessage}</p> : null}
-                {job.result?.items?.length ? (
+                {job.errorMessage ? <p className="break-words text-xs text-[var(--danger)]">{onlyFailure(job) ?? job.errorMessage}</p> : null}
+                {job.result?.items?.length && (job.result.items.length > 1 || !onlyFailure(job)) ? (
                   <Disclosure variant="inset" title={t("fileOperations.results")} className="mt-2">
                     <ul className="max-h-52 overflow-y-auto">
                       {job.result.items.map((item) => (

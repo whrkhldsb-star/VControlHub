@@ -125,6 +125,7 @@ const STORAGE_DRIVER_KEYS: Record<string, string> = {
   LOCAL: "common.storageDriver.local",
   SFTP: "common.storageDriver.sftp",
   WEBDAV: "common.storageDriver.webdav",
+  AGENT: "common.storageDriver.agent",
 };
 
 // A proxy-only connection shows the same description in place of a filesystem path.

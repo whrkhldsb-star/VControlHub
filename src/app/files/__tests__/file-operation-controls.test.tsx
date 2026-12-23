@@ -54,7 +54,7 @@ describe("FileOperationTasks", () => {
 		await act(async () => {
 			await vi.advanceTimersByTimeAsync(2600);
 		});
-		expect(mocks.toast).toHaveBeenCalledWith("success", "移动 2 项已完成");
+		expect(mocks.toast).toHaveBeenCalledWith("success", "移动 2 项：已完成");
 		expect(completed).toHaveBeenCalledOnce();
 		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 		window.removeEventListener("file-operation-completed", completed);
@@ -89,7 +89,7 @@ describe("FileOperationTasks", () => {
 			await vi.advanceTimersByTimeAsync(2600);
 		});
 		expect(mocks.toast).toHaveBeenCalledOnce();
-		expect(mocks.toast).toHaveBeenCalledWith("success", "移动 2 项已完成");
+		expect(mocks.toast).toHaveBeenCalledWith("success", "移动 2 项：已完成");
 		// The job that finished before the reload is history: it neither toasts nor refreshes the listing.
 		expect(completed).toHaveBeenCalledOnce();
 		expect(screen.getByRole("button", { name: "tasks 0" })).toBeInTheDocument();
@@ -110,6 +110,24 @@ describe("FileOperationTasks", () => {
 		});
 		expect(mocks.patch).toHaveBeenCalledWith("/api/files/operations", { id: "job_1" });
 		expect(screen.getByRole("dialog", { name: "文件任务" })).toHaveTextContent("请求失败");
+	});
+
+	it("names what each task is about, where it goes, how far it is, and why a single item failed", async () => {
+		mocks.get.mockResolvedValue({ jobs: [
+			job("RUNNING", { id: "a", action: "copy", count: 3, name: "report.pdf", targetNodeName: "NAS", progress: "0/3 (4/12)", bytes: { done: 1024, total: 4096 } }),
+			job("RUNNING", { id: "b", action: "delete", count: 5, name: "old", progress: "2/5" }),
+			job("FAILED", { id: "c", count: 1, name: "photo.jpg", targetNodeName: "NAS", errorMessage: "1 个条目失败或结果待确认", result: { items: [{ id: "x", state: "error", error: "目标存储空间不足" }] } }),
+		] });
+		renderTasks();
+		await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+		fireEvent.click(screen.getByRole("button", { name: "tasks 2" }));
+		await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+		const [copy, remove, failed] = screen.getAllByRole("listitem");
+		expect(copy).toHaveTextContent("复制“report.pdf”等 3 项到 NAS");
+		expect(copy).toHaveTextContent("进行中 · 已处理 4/12 个文件");
+		expect(remove).toHaveTextContent("删除“old”等 5 项进行中 · 已处理 2/5 项");
+		expect(failed).toHaveTextContent("移动“photo.jpg”到 NAS失败目标存储空间不足");
+		expect(failed).not.toHaveTextContent("1 个条目失败");
 	});
 
 	it("does not toast old history and opens the list on request", async () => {
