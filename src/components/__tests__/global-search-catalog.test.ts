@@ -33,6 +33,19 @@ describe("global search catalog", () => {
 		}
 	});
 
+	// The servers page was "VPS 管理" and the server status page "节点状态": the words people knew still find them.
+	it.each([
+		["zh", "vps"],
+		["zh", "节点"],
+		["en", "vps"],
+		["en", "node"],
+	] as const)("finds the server pages by what they were called before (%s, “%s”)", (locale, word) => {
+		const found = getSearchItems(locale)
+			.filter((item) => [item.label, ...(item.keywords ?? [])].some((text) => text.toLowerCase().includes(word)))
+			.map((item) => item.href);
+		expect(found).toEqual(expect.arrayContaining(["/servers", "/vps-status"]));
+	});
+
 	it("describes every navigation page under its name", () => {
 		const items = getSearchItems("en");
 		for (const navItem of navItems) {

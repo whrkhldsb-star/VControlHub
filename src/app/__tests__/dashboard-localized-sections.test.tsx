@@ -48,7 +48,7 @@ describe("localized dashboard sections", () => {
     expect(screen.getByRole("heading", { name: "Dashboard" })).toBeInTheDocument();
     // The account is named by the user menu; the header said "Current user: alice" again.
     expect(screen.queryByText(/Current user/)).not.toBeInTheDocument();
-    expect(screen.getByText("VPS status overview")).toBeInTheDocument();
+    expect(screen.getByText("Server status overview")).toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: "Servers" })[0]).toHaveAttribute("href", "/servers");
     expect(screen.getByText("Operations queue")).toBeInTheDocument();
     expect(screen.getByText("1 running · 7 completed · 2 failed · Completed and failed: last 7 days")).toBeInTheDocument();

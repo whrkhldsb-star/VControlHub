@@ -5,8 +5,8 @@
  */
 
 export const zh: Record<string, string> = {
-	"preferencesPage.category.autoProbe.subtitle": "节点状态采样",
-	"preferencesPage.category.autoProbe.title": "VPS 自动探测",
+	"preferencesPage.category.autoProbe.subtitle": "服务器状态采样",
+	"preferencesPage.category.autoProbe.title": "服务器自动探测",
 	"preferencesPage.category.rdpProbe.subtitle": "Windows 远程桌面端口检测",
 	"preferencesPage.category.rdpProbe.title": "RDP 自动探测",
 	"preferencesPage.category.autoRefresh.subtitle": "页面刷新频率",
@@ -23,8 +23,8 @@ export const zh: Record<string, string> = {
 	"preferencesPage.error.load": "偏好设置加载失败",
 	"preferencesPage.error.save": "偏好设置保存失败",
 	"preferencesPage.eyebrow": "偏好设置",
-	"preferencesPage.hint.autoProbe": "周期性 SSH 只读采样，仅在节点启用且“自动探测”打开时生效。调短间隔可以更快发现异常，调长则减轻 VPS 负载。",
-	"preferencesPage.hint.rdpProbe": "对 Windows 节点周期性检测 RDP 端口（默认 3389）的连通性，卡片状态芯片据此显示在线/离线。仅做 TCP 连接测试，不验证登录凭据；手动探测按钮不受此开关影响。",
+	"preferencesPage.hint.autoProbe": "周期性 SSH 只读采样，仅在服务器启用且“自动探测”打开时生效。调短间隔可以更快发现异常，调长则减轻服务器负载。",
+	"preferencesPage.hint.rdpProbe": "对 Windows 服务器周期性检测 RDP 端口（默认 3389）的连通性，卡片状态芯片据此显示在线/离线。仅做 TCP 连接测试，不验证登录凭据；手动探测按钮不受此开关影响。",
 	"preferencesPage.toggle.rdpProbe": "Windows RDP 连通性自动探测",
 	"preferencesPage.hint.autoRefresh": "控制服务器卡片、系统监控、流量中心和 Docker 统计的查询频率；调大间隔或关闭自动刷新可以明显减少请求和远程采样流量。",
 	"preferencesPage.interval.0": "关闭",
@@ -43,10 +43,10 @@ export const zh: Record<string, string> = {
 	"preferencesPage.page.downloads": "远程下载",
 	"preferencesPage.page.files": "文件管理",
 	"preferencesPage.page.monitoring": "Hub 主机监控",
-	"preferencesPage.page.servers": "VPS 管理",
+	"preferencesPage.page.servers": "服务器",
 	"preferencesPage.status.saved": "设置已保存",
 	"preferencesPage.title": "个性化设置",
-	"preferencesPage.toggle.autoProbe": "进入 VPS 管理时自动探测节点状态",
+	"preferencesPage.toggle.autoProbe": "打开服务器页面时自动探测服务器状态",
 	"preferencesPage.toggle.notificationSound": "通知声音",
 	"preferencesPage.toggle.notifications": "启用通知",
 	"preferencesPage.widget.analytics": "数据图表",
@@ -56,7 +56,7 @@ export const zh: Record<string, string> = {
 };
 
 export const en: Record<string, string> = {
-	"preferencesPage.category.autoProbe.subtitle": "Node status sampling",
+	"preferencesPage.category.autoProbe.subtitle": "Server status sampling",
 	"preferencesPage.category.autoProbe.title": "Auto probe",
 	"preferencesPage.category.rdpProbe.subtitle": "Windows remote desktop port check",
 	"preferencesPage.category.rdpProbe.title": "RDP auto probe",
@@ -74,8 +74,8 @@ export const en: Record<string, string> = {
 	"preferencesPage.error.load": "Failed to load preferences",
 	"preferencesPage.error.save": "Failed to save preferences",
 	"preferencesPage.eyebrow": "Preferences",
-	"preferencesPage.hint.autoProbe": "Periodic SSH read-only sampling; only effective on enabled nodes when auto probe is on. Shorter intervals catch anomalies faster, longer intervals reduce VPS load.",
-	"preferencesPage.hint.rdpProbe": "Periodically TCP-checks the RDP endpoint (3389 by default) of Windows nodes so the card status chip shows online/offline. Connection test only — no logon credentials are verified; the manual probe button is unaffected.",
+	"preferencesPage.hint.autoProbe": "Periodic SSH read-only sampling; only effective on enabled servers when auto probe is on. Shorter intervals catch anomalies faster, longer intervals reduce server load.",
+	"preferencesPage.hint.rdpProbe": "Periodically TCP-checks the RDP endpoint (3389 by default) of Windows servers so the card status chip shows online/offline. Connection test only — no logon credentials are verified; the manual probe button is unaffected.",
 	"preferencesPage.toggle.rdpProbe": "Windows RDP reachability auto-probe",
 	"preferencesPage.hint.autoRefresh": "Controls how often server cards, system monitoring, traffic center, and Docker stats refresh. Increase the interval or disable auto-refresh to reduce request volume and remote sampling load.",
 	"preferencesPage.interval.0": "Off",
@@ -97,7 +97,7 @@ export const en: Record<string, string> = {
 	"preferencesPage.page.servers": "Servers",
 	"preferencesPage.status.saved": "Saved",
 	"preferencesPage.title": "Preferences",
-	"preferencesPage.toggle.autoProbe": "Auto-probe node status when entering VPS management",
+	"preferencesPage.toggle.autoProbe": "Auto-probe server status when opening Servers",
 	"preferencesPage.toggle.notificationSound": "Notification sound",
 	"preferencesPage.toggle.notifications": "Enable notifications",
 	"preferencesPage.widget.analytics": "Charts",

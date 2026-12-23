@@ -17,7 +17,7 @@ describe("alert incident labels", () => {
 	it("rebuilds the stored English title and message in the viewer's language", () => {
 		expect(incidentTitle(incident, t)).toBe("hk-db-01 · CPU 使用率");
 		expect(incidentDetail(incident, t)).toBe("CPU 过高：触发值 91.3%，触发条件 > 80%");
-		expect(incidentDetail({ ...incident, metric: "server_offline" }, t)).toBe("CPU 过高：触发时节点离线");
+		expect(incidentDetail({ ...incident, metric: "server_offline" }, t)).toBe("CPU 过高：触发时服务器离线");
 	});
 
 	it("writes the rule's comparison as a sign, not the code the rule stores", () => {

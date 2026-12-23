@@ -1,6 +1,6 @@
 import { getAppName, getAppSlug } from "./settings/app-identity";
 
-const DEFAULT_DESCRIPTION = "Unified VPS management, approval-based command execution, distributed cloud drive, and media browsing platform";
+const DEFAULT_DESCRIPTION = "Unified server management, approval-based command execution, distributed cloud drive, and media browsing platform";
 // Direct NEXT_PUBLIC_* property access is required for Next.js to inline the
 // same value into client bundles. Reading it through a dynamic env object
 // makes the browser fall back to English while SSR uses the configured value.

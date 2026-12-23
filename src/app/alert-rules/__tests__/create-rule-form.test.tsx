@@ -92,8 +92,8 @@ describe("CreateRuleForm", () => {
 			render(<CreateRuleForm defaultEscalationMinutes={30} servers={servers} playbooks={[]} onClose={vi.fn()} initialRule={{ ...rule, excludedServerIds: ["s3", "gone-since"] }} />);
 			// The one that is left out can be watched again; a server that no longer exists is not offered, and not lost either.
 			expect(screen.getByRole("button", { name: "重新监视 db" })).toBeVisible();
-			const choose = screen.getByRole("combobox", { name: "选择不监视的节点…" });
-			expect(within(choose).getAllByRole("option").map((option) => option.textContent)).toEqual(["选择不监视的节点…", "web", "build"]);
+			const choose = screen.getByRole("combobox", { name: "选择不监视的服务器…" });
+			expect(within(choose).getAllByRole("option").map((option) => option.textContent)).toEqual(["选择不监视的服务器…", "web", "build"]);
 			await user.selectOptions(choose, "build");
 			await user.click(screen.getByRole("button", { name: "重新监视 db" }));
 			await user.click(screen.getByRole("button", { name: "保存修改" }));
@@ -104,7 +104,7 @@ describe("CreateRuleForm", () => {
 			const user = userEvent.setup();
 			render(<CreateRuleForm defaultEscalationMinutes={30} servers={servers} playbooks={[]} onClose={vi.fn()} initialRule={{ ...rule, excludedServerIds: ["s3"] }} />);
 			await user.click(screen.getByRole("button", { name: "web" }));
-			expect(screen.queryByRole("combobox", { name: "选择不监视的节点…" })).not.toBeInTheDocument();
+			expect(screen.queryByRole("combobox", { name: "选择不监视的服务器…" })).not.toBeInTheDocument();
 			await user.click(screen.getByRole("button", { name: "保存修改" }));
 			await waitFor(() => expect(saved()).toMatchObject({ serverIds: ["s1"], excludedServerIds: [] }));
 		});

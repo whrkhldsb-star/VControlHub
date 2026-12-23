@@ -65,11 +65,11 @@ describe("DashboardAnalyticsPanel", () => {
 
     expect(await screen.findByText("Data trends")).toBeInTheDocument();
     expect(screen.getByText("Server resources, last 24 hours")).toBeInTheDocument();
-    expect(screen.getByText("No node metric snapshots yet.")).toBeInTheDocument();
+    expect(screen.getByText("No server metric snapshots yet.")).toBeInTheDocument();
     expect(screen.getByText("Download tasks, last 7 days")).toBeInTheDocument();
     expect(screen.getByText("No download tasks in the last 7 days.")).toBeInTheDocument();
     expect(screen.queryByText("数据趋势")).not.toBeInTheDocument();
-    expect(screen.queryByText("暂无节点指标快照。")).not.toBeInTheDocument();
+    expect(screen.queryByText("暂无服务器指标快照。")).not.toBeInTheDocument();
   });
 });
 

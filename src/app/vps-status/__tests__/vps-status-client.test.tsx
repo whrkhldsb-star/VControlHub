@@ -93,7 +93,7 @@ describe("VpsStatusClient (split fleet surface)", () => {
 	it("explains the initial SSH sampling delay instead of showing a blank board", () => {
 		vi.mocked(api.get).mockImplementation(() => new Promise(() => undefined));
 		renderVps();
-		expect(screen.getByRole("status")).toHaveTextContent("正在采集远程节点指标");
+		expect(screen.getByRole("status")).toHaveTextContent("正在采集远程服务器指标");
 		expect(screen.getByRole("status")).toHaveTextContent("SSH");
 	});
 
@@ -149,7 +149,7 @@ describe("VpsStatusClient (split fleet surface)", () => {
 		const trend = await screen.findByRole("button", { name: /趋势 · US Edge/ });
 		expect(screen.getByText("在线正常").closest("article")).toHaveTextContent("在线正常1");
 		expect(screen.getAllByRole("heading", { level: 3 })[0]).toHaveTextContent("US Edge");
-		expect(trend.compareDocumentPosition(screen.getByText("跨节点资源汇总")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		expect(trend.compareDocumentPosition(screen.getByText("跨服务器资源汇总")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 		await user.click(trend);
 		expect(trend).toHaveAttribute("aria-expanded", "true");
 	});
@@ -203,7 +203,7 @@ describe("VpsStatusClient (split fleet surface)", () => {
 		renderVps();
 		expect((await screen.findAllByText("HK Prod")).length).toBeGreaterThan(0);
 		await user.click(screen.getByRole("button", { name: "表格" }));
-		expect(screen.getByRole("columnheader", { name: "节点" })).toBeInTheDocument();
+		expect(screen.getByRole("columnheader", { name: "服务器" })).toBeInTheDocument();
 		expect(screen.getByRole("columnheader", { name: "CPU" })).toBeInTheDocument();
 		const table = screen.getByRole("table");
 		expect(table.parentElement).toHaveClass("relative", "overflow-x-auto");
@@ -274,12 +274,12 @@ describe("VpsStatusClient (split fleet surface)", () => {
 			</I18nProvider>,
 		);
 		// No filter is set and nothing is managed yet: not "no node under the current filter".
-		expect(await screen.findByText("还没有纳管的 VPS 节点")).toBeInTheDocument();
-		expect(screen.getByRole("link", { name: "前往 VPS 管理" })).toHaveAttribute("href", "/servers");
-		expect(screen.queryByText("当前筛选下没有节点")).not.toBeInTheDocument();
+		expect(await screen.findByText("还没有纳管的服务器")).toBeInTheDocument();
+		expect(screen.getByRole("link", { name: "前往服务器页面" })).toHaveAttribute("href", "/servers");
+		expect(screen.queryByText("当前筛选下没有服务器")).not.toBeInTheDocument();
 
 		await user.click(screen.getByRole("button", { name: "异常" }));
-		expect(await screen.findByText("当前筛选下没有节点")).toBeInTheDocument();
+		expect(await screen.findByText("当前筛选下没有服务器")).toBeInTheDocument();
 	});
 
 	it("gates the platform diagnostics link to platform admins", async () => {

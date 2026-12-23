@@ -10,10 +10,10 @@
  */
 export const zh: Record<string, string> = {
 	"healthPage.systemTitle": "平台健康",
-	"healthPage.systemDescription": "查看控制台自检、修复建议与重要公告。纳管服务器的运行情况请查看“节点状态”。",
+	"healthPage.systemDescription": "查看控制台自检、修复建议与重要公告。纳管服务器的运行情况请查看“服务器状态”。",
 	"healthPage.openIncidents": "查看未关闭告警",
 	"healthPage.enabledChannels": "可用渠道：{channels}。Webhook 按告警规则配置。",
-	"healthPage.ui.gotoVpsStatus": "查看节点状态",
+	"healthPage.ui.gotoVpsStatus": "查看服务器状态",
 
 	"healthPage.eyebrow": "健康中心",
 	"healthPage.error.loadStatus": "加载健康状态失败",
@@ -27,13 +27,13 @@ export const zh: Record<string, string> = {
 	"healthPage.status.unknown": "未知",
 
 	// Summary cards
-	"healthPage.summary.total": "节点总数",
+	"healthPage.summary.total": "服务器总数",
 	"healthPage.summary.online": "在线正常",
 	"healthPage.summary.warning": "性能警告",
 	"healthPage.summary.critical": "严重告警",
 	"healthPage.fleet.eyebrow": "舰队资源总览",
-	"healthPage.fleet.title": "跨节点资源汇总",
-	"healthPage.fleet.basedOn": "基于 {count} 台在线节点",
+	"healthPage.fleet.title": "跨服务器资源汇总",
+	"healthPage.fleet.basedOn": "基于 {count} 台在线服务器",
 	"healthPage.fleet.avgCpu": "平均 CPU",
 	"healthPage.fleet.avgMem": "平均内存",
 	"healthPage.fleet.avgDisk": "平均磁盘",
@@ -109,8 +109,8 @@ export const zh: Record<string, string> = {
 
 	// Repair: resources and notifications
 	"healthPage.repair.inventory.label": "纳管资源",
-	"healthPage.repair.inventory.description": "还没有可用的 VPS 或存储节点，或读取它们时出错；纳管后才能使用终端、文件和监控。",
-	"healthPage.repair.inventory.action": "在 VPS 管理中添加节点，在文件管理中添加存储节点",
+	"healthPage.repair.inventory.description": "还没有可用的服务器或存储节点，或读取它们时出错；纳管后才能使用终端、文件和监控。",
+	"healthPage.repair.inventory.action": "在服务器页面中添加服务器，在文件管理中添加存储节点",
 	"healthPage.repair.notifications.label": "配置通知渠道",
 	"healthPage.repair.notifications.description": "站内通知可用。邮件、Telegram、微信和 QQ 都还没有配置。若规则也未启用 Webhook，离开控制台后将收不到告警提醒。",
 	"healthPage.repair.notifications.action": "在设置中配置邮件、微信、QQ 或 Telegram，或为告警规则设置 Webhook",
@@ -119,7 +119,7 @@ export const zh: Record<string, string> = {
 
 	// System health check labels (rendered via healthPage.check.{id}.label)
 	"healthPage.check.database.label": "数据库连接",
-	"healthPage.check.server-inventory.label": "VPS 节点资产",
+	"healthPage.check.server-inventory.label": "服务器资产",
 	"healthPage.check.storage-inventory.label": "云盘存储节点",
 	"healthPage.check.runtime-directories.label": "运行目录基线",
 	"healthPage.check.dir.label": "运行目录 {name}",
@@ -134,8 +134,8 @@ export const zh: Record<string, string> = {
 	// System health check messages (rendered via healthPage.check.{id}.message.{messageCode})
 	"healthPage.check.database.message.healthy": "数据库可查询",
 	"healthPage.check.database.message.critical": "数据库不可用",
-	"healthPage.check.server-inventory.message.healthy": "已纳管 {count} 个 VPS 节点",
-	"healthPage.check.server-inventory.message.warning": "无法读取 VPS 节点",
+	"healthPage.check.server-inventory.message.healthy": "已纳管 {count} 台服务器",
+	"healthPage.check.server-inventory.message.warning": "无法读取服务器",
 	"healthPage.check.storage-inventory.message.healthy": "已配置 {count} 个存储节点",
 	"healthPage.check.storage-inventory.message.warning": "尚未配置存储节点",
 	"healthPage.check.storage-inventory.message.unavailable": "无法读取存储节点",
@@ -172,10 +172,10 @@ export const zh: Record<string, string> = {
 
 export const en: Record<string, string> = {
 	"healthPage.systemTitle": "Platform health",
-	"healthPage.systemDescription": "Review console checks, repair suggestions and important announcements. See Node status for managed servers.",
+	"healthPage.systemDescription": "Review console checks, repair suggestions and important announcements. See Server status for managed servers.",
 	"healthPage.openIncidents": "View open incidents",
 	"healthPage.enabledChannels": "Available channels: {channels}. Webhooks are configured per rule.",
-	"healthPage.ui.gotoVpsStatus": "Open node status",
+	"healthPage.ui.gotoVpsStatus": "Open server status",
 
 	"healthPage.eyebrow": "Health center",
 	"healthPage.error.loadStatus": "Failed to load health status",
@@ -189,13 +189,13 @@ export const en: Record<string, string> = {
 	"healthPage.status.unknown": "Unknown",
 
 	// Summary cards
-	"healthPage.summary.total": "Total nodes",
+	"healthPage.summary.total": "Total servers",
 	"healthPage.summary.online": "Online and healthy",
 	"healthPage.summary.warning": "Performance warnings",
 	"healthPage.summary.critical": "Critical alerts",
 	"healthPage.fleet.eyebrow": "Fleet resource overview",
-	"healthPage.fleet.title": "Cross-node resource summary",
-	"healthPage.fleet.basedOn": "Based on {count} online {count|node|nodes}",
+	"healthPage.fleet.title": "Cross-server resource summary",
+	"healthPage.fleet.basedOn": "Based on {count} online {count|server|servers}",
 	"healthPage.fleet.avgCpu": "Avg CPU",
 	"healthPage.fleet.avgMem": "Avg memory",
 	"healthPage.fleet.avgDisk": "Avg disk",
@@ -282,7 +282,7 @@ export const en: Record<string, string> = {
 
 	// System health check labels
 	"healthPage.check.database.label": "Database connection",
-	"healthPage.check.server-inventory.label": "VPS node inventory",
+	"healthPage.check.server-inventory.label": "Server inventory",
 	"healthPage.check.storage-inventory.label": "Cloud storage nodes",
 	"healthPage.check.runtime-directories.label": "Runtime directory baseline",
 	"healthPage.check.dir.label": "Runtime directory {name}",
@@ -297,8 +297,8 @@ export const en: Record<string, string> = {
 	// System health check messages
 	"healthPage.check.database.message.healthy": "Database is queryable",
 	"healthPage.check.database.message.critical": "Database is unavailable",
-	"healthPage.check.server-inventory.message.healthy": "Managed {count} VPS {count|node|nodes}",
-	"healthPage.check.server-inventory.message.warning": "Unable to read VPS nodes",
+	"healthPage.check.server-inventory.message.healthy": "Managed {count} {count|server|servers}",
+	"healthPage.check.server-inventory.message.warning": "Unable to read servers",
 	"healthPage.check.storage-inventory.message.healthy": "Configured {count} storage {count|node|nodes}",
 	"healthPage.check.storage-inventory.message.warning": "No storage nodes configured",
 	"healthPage.check.storage-inventory.message.unavailable": "Unable to read storage nodes",

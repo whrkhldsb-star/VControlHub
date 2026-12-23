@@ -46,7 +46,7 @@ test("incident UI: its menu takes the server out of the rule, which goes on watc
 	const reply = responseFor(page, "/api/alert-rules", "PATCH");
 	await page.getByRole("dialog").getByRole("button", { name: "Stop watching", exact: true }).click();
 	expect((await reply).status()).toBe(200);
-	await expect(page.getByText(/^\(all nodes except /)).toBeVisible();
+	await expect(page.getByText(/^\(all servers except /)).toBeVisible();
 	expect(await prisma.alertRule.findUniqueOrThrow({ where: { id: rule.id } })).toMatchObject({ enabled: true, serverIds: [], excludedServerIds: [busy] });
 	expect((await prisma.alertIncident.findUniqueOrThrow({ where: { id: noise.id } })).status).toBe("RESOLVED");
 	expect((await prisma.alertIncident.findUniqueOrThrow({ where: { id: kept.id } })).status).toBe("OPEN");

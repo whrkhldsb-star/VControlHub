@@ -217,7 +217,7 @@ describe("UnifiedSettingsPageClient", () => {
     expect(screen.getAllByRole("tab")).toHaveLength(8);
 
     // Personal preferences content is visible by default
-    expect(await screen.findByRole("button", { name: "VPS 管理" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "服务器" })).toBeInTheDocument();
     expect(screen.getByRole("switch", { name: "启用通知" })).toBeInTheDocument();
   });
 
@@ -231,7 +231,7 @@ describe("UnifiedSettingsPageClient", () => {
     );
 
     // ── Tab 1: Personal preferences ──
-    await user.click(await screen.findByRole("button", { name: "VPS 管理" }));
+    await user.click(await screen.findByRole("button", { name: "服务器" }));
     expect(await screen.findByRole("status")).toHaveTextContent("设置已保存");
     expect(api.put).toHaveBeenCalledWith("/api/preferences", expect.objectContaining({ defaultPage: "/servers" }));
 

@@ -178,7 +178,7 @@ describe("SystemHealthClient (split health surface)", () => {
 		renderSystem();
 		expect(await screen.findByText("通知渠道配置")).toBeInTheDocument();
 		expect(screen.queryByText("HK Prod")).not.toBeInTheDocument();
-		expect(screen.queryByText("节点总数")).not.toBeInTheDocument();
+		expect(screen.queryByText("服务器总数")).not.toBeInTheDocument();
 	});
 
 	it("lists the checks that found a problem first, worst first, each group in its own order", () => {

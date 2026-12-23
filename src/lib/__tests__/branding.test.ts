@@ -9,7 +9,7 @@ describe("branding helpers", () => {
 		expect(getAppSlug({} as NodeJS.ProcessEnv)).toBe("vcontrolhub");
 		expect(getSiteName({} as NodeJS.ProcessEnv)).toBe("VControlHub");
 		expect(getPublicLabel({} as NodeJS.ProcessEnv)).toBeUndefined();
-		expect(getAppMetadataTitle({} as NodeJS.ProcessEnv)).toBe("VControlHub | Unified VPS management, approval-based command execution, distributed cloud drive, and media browsing platform");
+		expect(getAppMetadataTitle({} as NodeJS.ProcessEnv)).toBe("VControlHub | Unified server management, approval-based command execution, distributed cloud drive, and media browsing platform");
 	});
 
 	it("falls back to the generic public label when env uses app branding tokens or install domain", () => {
@@ -39,6 +39,6 @@ describe("branding helpers", () => {
 		expect(getAppSlug(env)).toBe("my-app");
 		expect(getSiteName(env)).toBe("云盘中心");
 		expect(getPublicLabel(env)).toBe("统一入口");
-		expect(getAppMetadataTitle(env)).toBe("云盘中心 | Unified VPS management, approval-based command execution, distributed cloud drive, and media browsing platform");
+		expect(getAppMetadataTitle(env)).toBe("云盘中心 | Unified server management, approval-based command execution, distributed cloud drive, and media browsing platform");
 	});
 });

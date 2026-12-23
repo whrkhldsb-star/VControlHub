@@ -37,7 +37,7 @@ describe("LoginPage", () => {
 		// Not only administrators sign in here, and there is no self-service reset: say who to ask.
 		expect(screen.getByText("使用你的账号登录控制台。")).toBeInTheDocument();
 		expect(screen.getByText("忘记密码或还没有账号？请联系平台管理员。")).toBeInTheDocument();
-		expect(screen.getByText("VPS 管理")).toBeInTheDocument();
+		expect(screen.getByText("服务器管理")).toBeInTheDocument();
 		expect(screen.getByText("安全审批")).toBeInTheDocument();
 		expect(screen.getByText("分布式云盘")).toBeInTheDocument();
 
@@ -79,7 +79,7 @@ describe("LoginPage", () => {
 		expect(header).toContainElement(screen.getByRole("button", { name: "切换到英文" }));
 		expect(header).toContainElement(screen.getByRole("button", { name: /切换到(浅色|深色)模式/ }));
 		expect(header).toAppearBefore(username);
-		expect(screen.getByRole("button", { name: "登录" })).toAppearBefore(screen.getByText("VPS 管理"));
+		expect(screen.getByRole("button", { name: "登录" })).toAppearBefore(screen.getByText("服务器管理"));
 	});
 
 	it("prints only a number as the lockout minutes, never text taken from the URL", async () => {

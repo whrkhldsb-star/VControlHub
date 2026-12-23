@@ -68,7 +68,7 @@ export const zh: Record<string, string> = {
 	"common.saveChanges": "保存修改",
 	"common.saveNewPassword": "保存新密码",
 	"common.setAsDefault": "设为默认提供商",
-	"common.targetNode": "目标节点",
+	"common.targetNode": "目标服务器",
 	"common.validUntil": "有效期至",
 	"common.backupNote": "备份备注",
 
@@ -214,7 +214,7 @@ export const en: Record<string, string> = {
 	"common.saveChanges": "Save changes",
 	"common.saveNewPassword": "Save new password",
 	"common.setAsDefault": "Set as default provider",
-	"common.targetNode": "Target node",
+	"common.targetNode": "Target server",
 	"common.validUntil": "Valid until",
 	"common.backupNote": "Backup notes",
 

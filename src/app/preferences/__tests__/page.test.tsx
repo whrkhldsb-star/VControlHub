@@ -62,7 +62,7 @@ describe("PreferencesPage", () => {
 
 		const alert = await screen.findByRole("alert");
 		await user.click(within(alert).getByRole("button", { name: "重试" }));
-		await waitFor(() => expect(screen.getByRole("button", { name: "VPS 管理" })).toHaveAttribute("aria-pressed", "true"));
+		await waitFor(() => expect(screen.getByRole("button", { name: "服务器" })).toHaveAttribute("aria-pressed", "true"));
 		expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 	});
 
@@ -72,7 +72,7 @@ describe("PreferencesPage", () => {
 		vi.mocked(api.put).mockRejectedValueOnce(new Error(""));
 
 		render(wrap(<PreferencesPageClient />));
-		await user.click(await screen.findByRole("button", { name: "VPS 管理" }));
+		await user.click(await screen.findByRole("button", { name: "服务器" }));
 
 		const alerts = await screen.findAllByRole("alert");
 		expect(alerts).toHaveLength(1);
@@ -119,7 +119,7 @@ describe("PreferencesPage", () => {
 		render(wrap(<PreferencesSettingsContent defaultPageOptions={["/", "/servers"]} />));
 
 		expect(await screen.findByRole("button", { name: "仪表盘" })).toBeInTheDocument();
-		expect(screen.getByRole("button", { name: "VPS 管理" })).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "服务器" })).toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: "文件管理" })).not.toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: "Docker 管理" })).not.toBeInTheDocument();
 	});
@@ -131,8 +131,8 @@ describe("PreferencesPage", () => {
 
 		render(wrap(<PreferencesPageClient />));
 
-		expect(await screen.findByRole("button", { name: "VPS 管理" })).toBeInTheDocument();
-		await user.click(screen.getByRole("button", { name: "VPS 管理" }));
+		expect(await screen.findByRole("button", { name: "服务器" })).toBeInTheDocument();
+		await user.click(screen.getByRole("button", { name: "服务器" }));
 
 		expect(await screen.findByRole("alert")).toHaveTextContent("偏好设置保存失败");
 		expect(JSON.parse(localStorage.getItem("vps-preferences") || "{}").defaultPage).toBe("/");
@@ -164,12 +164,12 @@ describe("PreferencesPage", () => {
 		render(wrap(<PreferencesPageClient />));
 
 		expect(screen.getByRole("button", { name: "文件管理" })).toHaveAttribute("aria-pressed", "true");
-		await user.click(screen.getByRole("button", { name: "VPS 管理" }));
+		await user.click(screen.getByRole("button", { name: "服务器" }));
 		expect(await screen.findByRole("status")).toHaveTextContent("设置已保存");
 
 		resolveInitialLoad?.(serverPrefs);
 		await waitFor(() => {
-			expect(screen.getByRole("button", { name: "VPS 管理" })).toHaveAttribute("aria-pressed", "true");
+			expect(screen.getByRole("button", { name: "服务器" })).toHaveAttribute("aria-pressed", "true");
 		});
 		expect(screen.getByRole("button", { name: "仪表盘" })).toHaveAttribute("aria-pressed", "false");
 		expect(JSON.parse(localStorage.getItem("vps-preferences") || "{}").defaultPage).toBe("/servers");
@@ -183,8 +183,8 @@ describe("PreferencesPage", () => {
 
 		render(wrap(<PreferencesPageClient />));
 
-		expect(await screen.findByRole("button", { name: "VPS 管理" })).toBeInTheDocument();
-		await user.click(screen.getByRole("button", { name: "VPS 管理" }));
+		expect(await screen.findByRole("button", { name: "服务器" })).toBeInTheDocument();
+		await user.click(screen.getByRole("button", { name: "服务器" }));
 
 		expect(await screen.findByRole("status")).toHaveTextContent("设置已保存");
 		expect(api.put).toHaveBeenCalledWith("/api/preferences", { defaultPage: "/servers" });
@@ -202,9 +202,9 @@ describe("PreferencesPage", () => {
 		render(wrap(<PreferencesPageClient />));
 
 		// 等 /api/preferences 加载 + 切到 enabled=true
-		const section = (await screen.findByRole("heading", { name: /VPS 自动探测/ })).closest("section");
+		const section = (await screen.findByRole("heading", { name: /服务器自动探测/ })).closest("section");
 		expect(section).not.toBeNull();
-		const toggle = screen.getByRole("switch", { name: "进入 VPS 管理时自动探测节点状态" }) as HTMLButtonElement;
+		const toggle = screen.getByRole("switch", { name: "打开服务器页面时自动探测服务器状态" }) as HTMLButtonElement;
 		expect(toggle).toHaveAttribute("aria-checked", "true");
 		expect(within(section!).getByRole("button", { name: "1 分钟" })).toHaveAttribute("aria-pressed", "true");
 	});
@@ -218,9 +218,9 @@ describe("PreferencesPage", () => {
 
 		render(wrap(<PreferencesPageClient />));
 
-		const toggle = await screen.findByRole("switch", { name: "进入 VPS 管理时自动探测节点状态" });
+		const toggle = await screen.findByRole("switch", { name: "打开服务器页面时自动探测服务器状态" });
 		expect(toggle).toHaveAttribute("aria-checked", "false");
-		const section = screen.getByRole("heading", { name: /VPS 自动探测/ }).closest("section");
+		const section = screen.getByRole("heading", { name: /服务器自动探测/ }).closest("section");
 		expect(section).not.toBeNull();
 		const intervalButton = within(section!).getByRole("button", { name: "1 分钟" });
 		expect(intervalButton).toBeDisabled();

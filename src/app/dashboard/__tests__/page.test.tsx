@@ -55,7 +55,7 @@ vi.mock("@/lib/storage/service", () => ({
         name: "香港媒体库",
         driver: "SFTP",
         isDefault: false,
-        connectionSummary: "SFTP 存储：root@203.0.113.11:22（绑定节点 hk-media-1），根目录 /data/media",
+        connectionSummary: "SFTP 存储：root@203.0.113.11:22（绑定服务器 hk-media-1），根目录 /data/media",
         directAccess: { mode: "managed-download", description: "远端文件经管理端 SFTP 代理中转下载（来自 203.0.113.11:22）。", href: "/api/storage/sftp-download?nodeId=node_2&path=" },
         fileCount: 8,
       },
@@ -171,7 +171,7 @@ describe("Dashboard", () => {
     vi.mocked(listServerProfiles).mockResolvedValueOnce([{ ...server, name: "draft & demo", enabled: false, onboardingStatus: "DRAFT" }]);
     vi.mocked(openIncidentSummary).mockResolvedValueOnce({ count: 0, latest: undefined });
     render(<I18nProvider initialLocale="zh">{await Dashboard()}</I18nProvider>);
-    expect(screen.getByRole("link", { name: /继续验证并启用节点/ })).toHaveAttribute("href", `/servers?serverId=${server.id}`);
+    expect(screen.getByRole("link", { name: /继续验证并启用服务器/ })).toHaveAttribute("href", `/servers?serverId=${server.id}`);
     expect(screen.getByRole("region", { name: "暂无已启用的服务器" })).toHaveAttribute("data-attention", "idle");
   });
 
@@ -280,7 +280,7 @@ describe("Dashboard", () => {
     vi.mocked(prisma.alertRule.count).mockResolvedValueOnce(0);
     render(<I18nProvider initialLocale="zh">{await Dashboard()}</I18nProvider>);
     const checklist = screen.getByRole("region", { name: "首次设置清单" });
-    expect(within(checklist).getByText(/填写节点月费/)).toHaveTextContent("(已完成)");
+    expect(within(checklist).getByText(/填写服务器月费/)).toHaveTextContent("(已完成)");
     expect(prisma.server.count).toHaveBeenCalledWith({ where: { AND: [serverProfileTeamWhere(editor), { costMonthlyAmount: { gt: 0 } }] } });
   });
 
@@ -360,11 +360,11 @@ describe("Dashboard", () => {
     render(<I18nProvider initialLocale="zh">{await Dashboard()}</I18nProvider>);
 
     expect(screen.getByRole("heading", { name: "仪表盘" })).toBeInTheDocument();
-    expect(screen.getByText("VPS 状态总览")).toBeInTheDocument();
-    expect(screen.getAllByText("启用节点").length).toBeGreaterThan(0);
+    expect(screen.getByText("服务器状态总览")).toBeInTheDocument();
+    expect(screen.getAllByText("已启用").length).toBeGreaterThan(0);
     expect(screen.queryByText("在线 VPS")).not.toBeInTheDocument();
-    expect(screen.getAllByRole("link", { name: /VPS 管理/ })[0]).toHaveAttribute("href", "/servers");
-    expect(screen.getByText("VPS 节点")).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: /^服务器(?!状态)/ })[0]).toHaveAttribute("href", "/servers");
+    expect(screen.getAllByText("服务器").length).toBeGreaterThan(0);
     expect(screen.getByText("核心资源")).toBeInTheDocument();
     expect(screen.getByText("运维队列")).toBeInTheDocument();
     // Unread notifications and active schedules are separate tiles, not one "a / b" cell.
@@ -396,7 +396,7 @@ describe("Dashboard", () => {
     });
     render(<I18nProvider initialLocale="zh">{await Dashboard()}</I18nProvider>);
     const header = screen.getByRole("heading", { name: "仪表盘" }).closest("header") ?? document.body;
-    expect(within(header as HTMLElement).queryByRole("link", { name: /^VPS 管理$/ })).not.toBeInTheDocument();
+    expect(within(header as HTMLElement).queryByRole("link", { name: /^服务器$/ })).not.toBeInTheDocument();
     expect(within(header as HTMLElement).queryByRole("link", { name: /^任务中心$/ })).not.toBeInTheDocument();
   });
 });

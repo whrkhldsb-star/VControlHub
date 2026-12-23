@@ -179,7 +179,7 @@ describe("GlobalSearch", () => {
 
 	it("routes health search results to the real health dashboard page", () => {
 		const healthItem = getSearchItems().find((item) => item.label === "平台健康");
-		const vpsItem = getSearchItems().find((item) => item.label === "节点状态");
+		const vpsItem = getSearchItems().find((item) => item.label === "服务器状态");
 
 		expect(healthItem?.href).toBe("/health");
 		expect(vpsItem?.href).toBe("/vps-status");

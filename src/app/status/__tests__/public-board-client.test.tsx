@@ -126,7 +126,7 @@ describe("PublicBoardClient", () => {
 		const user = userEvent.setup();
 		renderBoard(board([node("aaaaaaaaaaaa", "Tokyo 1")]));
 		await user.click(screen.getByRole("button", { name: "Table" }));
-		expect(screen.getByRole("table", { name: "Public nodes" })).toBeInTheDocument();
+		expect(screen.getByRole("table", { name: "Public servers" })).toBeInTheDocument();
 		expect(window.localStorage.getItem("vch.publicStatus.view")).toBe("table");
 	});
 
@@ -160,14 +160,14 @@ describe("PublicBoardClient", () => {
 		const url = String(fetchMock.mock.calls.at(-1)?.[0]);
 		expect(url).toMatch(/^\/api\/status\/board\?/);
 		expect(url).toContain("q=osaka");
-		await waitFor(() => expect(screen.getByText("No node matches these filters.")).toBeInTheDocument());
+		await waitFor(() => expect(screen.getByText("No server matches these filters.")).toBeInTheDocument());
 		await user.click(screen.getByRole("button", { name: "Clear filters" }));
 		await waitFor(() => expect(window.location.search).not.toContain("q="));
 	});
 
 	it("shows an empty board message and an admin hint in preview", () => {
 		const { unmount } = renderBoard(board([]));
-		expect(screen.getByText("No public nodes yet")).toBeInTheDocument();
+		expect(screen.getByText("No public servers yet")).toBeInTheDocument();
 		unmount();
 		renderBoard(board([]), { preview: true, signedIn: true });
 		expect(screen.getByRole("note")).toHaveTextContent(/Guest preview/);

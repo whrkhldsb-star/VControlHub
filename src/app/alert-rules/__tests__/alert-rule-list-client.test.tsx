@@ -166,7 +166,7 @@ describe("alert rules client", () => {
 			canManage={true}
 		/>));
 		const condition = screen.getByText("持续 300 秒").closest("p")!;
-		expect([...condition.children].map((part) => part.textContent)).toEqual(["当", "CPU 使用率", "大于等于", "90%", "持续 300 秒", "（2 个节点）"]);
+		expect([...condition.children].map((part) => part.textContent)).toEqual(["当", "CPU 使用率", "大于等于", "90%", "持续 300 秒", "（2 台服务器）"]);
 		// No part begins or ends with a space of its own.
 		expect([...condition.children].every((part) => part.textContent === part.textContent!.trim())).toBe(true);
 	});
@@ -416,15 +416,15 @@ describe("alert rules client", () => {
 		it("is named on the rule while there are few, and counted beyond that or where names may not be read", () => {
 			const coverage = (excludedServerIds: string[], known = servers) => {
 				const { unmount } = page({ rules: [{ ...rule, excludedServerIds }], servers: known });
-				const text = screen.getByText(/^（全部节点/).textContent;
+				const text = screen.getByText(/^（全部服务器/).textContent;
 				unmount();
 				return text;
 			};
-			expect(coverage([])).toBe("（全部节点）");
-			expect(coverage(["s2", "s3"])).toBe("（全部节点，除了 build、db）");
-			expect(coverage(["s1", "s2", "s3", "s4"])).toBe("（全部节点，除了 4 个）");
-			expect(coverage(["s2"], [])).toBe("（全部节点，除了 1 个）");
-			expect(coverage(["gone-since"])).toBe("（全部节点）");
+			expect(coverage([])).toBe("（全部服务器）");
+			expect(coverage(["s2", "s3"])).toBe("（全部服务器，除了 build、db）");
+			expect(coverage(["s1", "s2", "s3", "s4"])).toBe("（全部服务器，除了 4 台）");
+			expect(coverage(["s2"], [])).toBe("（全部服务器，除了 1 台）");
+			expect(coverage(["gone-since"])).toBe("（全部服务器）");
 		});
 
 		it("is chosen on its incident, which asks first and says what stays watched", async () => {
@@ -435,14 +435,14 @@ describe("alert rules client", () => {
 			await user.click(await ruleAction(user, "build · CPU 使用率 · CPU", "这条规则不再监视 build"));
 			const dialog = screen.getByRole("dialog");
 			expect(dialog).toHaveTextContent("不再监视 build？");
-			expect(dialog).toHaveTextContent("“CPU”继续监视其余节点，不再检查它");
+			expect(dialog).toHaveTextContent("“CPU”继续监视其余服务器，不再检查它");
 			expect(dialog).not.toHaveTextContent("平台管理员");
 			vi.mocked(api.patch).mockResolvedValueOnce({ paused: false });
 			answer([{ ...rule, excludedServerIds: ["s2"] }]);
 			await user.click(within(dialog).getByRole("button", { name: "不再监视" }));
 			await waitFor(() => expect(api.patch).toHaveBeenCalledWith("/api/alert-rules", { id: "rule1", leaveOutServerId: "s2" }));
 			expect(await screen.findByText("“CPU”不再监视 build")).toBeInTheDocument();
-			expect(await screen.findByText("（全部节点，除了 build）")).toBeInTheDocument();
+			expect(await screen.findByText("（全部服务器，除了 build）")).toBeInTheDocument();
 			// The rule no longer watches it: there is nothing left to choose.
 			expect(screen.queryByRole("button", { name: "build · CPU 使用率 · CPU 的更多操作" })).not.toBeInTheDocument();
 		});

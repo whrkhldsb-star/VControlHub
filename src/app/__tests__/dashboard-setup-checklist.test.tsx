@@ -37,8 +37,8 @@ describe("DashboardSetupChecklist", () => {
 			</I18nProvider>,
 		);
 		expect(await screen.findByText("还有 3 项建议完成，配置后告警/备份/成本才能真正工作。")).toBeInTheDocument();
-		expect(screen.queryByText("填写节点月费")).not.toBeInTheDocument();
-		const row = screen.getByRole("link", { name: /节点月费由平台维护.*其他费用可以在成本页手工录入/, hidden: true });
+		expect(screen.queryByText("填写服务器月费")).not.toBeInTheDocument();
+		const row = screen.getByRole("link", { name: /服务器月费由平台维护.*其他费用可以在成本页手工录入/, hidden: true });
 		expect(row).toHaveAttribute("href", "/cost-summary");
 		expect(row.closest("details")).not.toBeNull();
 	});
@@ -88,7 +88,7 @@ describe("DashboardSetupChecklist", () => {
 			</I18nProvider>,
 		);
 		expect(await screen.findByRole("link", { name: /Enable alert rules.*\(Pending\)/ })).toBeInTheDocument();
-		const completedLink = screen.getByRole("link", { name: /VPS.*\(Completed\)/, hidden: true });
+		const completedLink = screen.getByRole("link", { name: /Add a server.*\(Completed\)/, hidden: true });
 		expect(completedLink.closest("details")).not.toHaveAttribute("open");
 		expect(completedLink.closest("details")?.querySelector("summary")).toHaveTextContent("Completed steps 1");
 	});

@@ -251,9 +251,9 @@ test("visitor: root entry lands on the board, with summary, filters, views and p
 
 	// Table view persists across reloads.
 	await page.getByRole("button", { name: "Table" }).click();
-	await expect(page.getByRole("table", { name: "Public nodes" })).toBeVisible();
+	await expect(page.getByRole("table", { name: "Public servers" })).toBeVisible();
 	await page.reload();
-	await expect(page.getByRole("table", { name: "Public nodes" })).toBeVisible();
+	await expect(page.getByRole("table", { name: "Public servers" })).toBeVisible();
 	await shot(page, testInfo, "board-table-en-dark");
 
 	// Pagination beyond 200 nodes: every page reachable, last page complete.
@@ -276,9 +276,9 @@ test("visitor: root entry lands on the board, with summary, filters, views and p
 
 	// No result state with a way back.
 	await search.fill(`${prefix}-nothing-matches`);
-	await expect(page.getByText("No node matches these filters.")).toBeVisible();
+	await expect(page.getByText("No server matches these filters.")).toBeVisible();
 	await page.getByRole("button", { name: "Clear filters" }).click();
-	await expect(page.getByText("No node matches these filters.")).toHaveCount(0);
+	await expect(page.getByText("No server matches these filters.")).toHaveCount(0);
 
 	// The visitor page only ever called the public read API.
 	expect(apiCalls.length).toBeGreaterThan(0);
@@ -296,7 +296,7 @@ test("visitor: node detail with history ranges, latency and the 90-day strip", a
 	});
 	await page.goto(`/status/nodes/${pid.online}`);
 	await expect(page.getByRole("heading", { level: 1, name: NAMES.online })).toBeVisible();
-	await expect(page.getByText("控制端到节点的 TCP 连接耗时（非 ICMP Ping）")).toBeVisible();
+	await expect(page.getByText("控制端到服务器的 TCP 连接耗时（非 ICMP Ping）")).toBeVisible();
 	await expect(page.getByText("近 24 小时可用率")).toBeVisible();
 	await expect(page.locator("body")).not.toContainText(HOST_MARK);
 	for (const label of ["1 小时", "6 小时", "7 天", "24 小时"]) {
@@ -307,7 +307,7 @@ test("visitor: node detail with history ranges, latency and the 90-day strip", a
 	await expect(page).toHaveURL(/range=7d/);
 	await expect(page.getByRole("img", { name: "CPU / 内存 / 磁盘" })).toBeVisible();
 	await expect(page.getByRole("img", { name: "网络速率" })).toBeVisible();
-	await expect(page.getByRole("img", { name: "控制端到节点 TCP 延迟" })).toBeVisible();
+	await expect(page.getByRole("img", { name: "控制端到服务器 TCP 延迟" })).toBeVisible();
 	await expect(page.getByText(/次探测，\d+ 次失败/)).toBeVisible();
 	await expect(page.getByRole("list", { name: "近 90 天每日可用率" }).locator("li")).toHaveCount(90);
 	// Keyboard readout on a chart.

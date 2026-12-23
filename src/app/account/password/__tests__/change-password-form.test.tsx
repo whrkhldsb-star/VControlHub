@@ -151,7 +151,7 @@ describe("ChangePasswordForm redirect", () => {
     mockUseSearchParams.mockReturnValue(new URLSearchParams("next=/servers"));
     const view = render(<ChangePasswordForm />);
     await submit();
-    expect(screen.getByRole("button", { name: "立即跳到VPS 管理" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "立即跳到服务器" })).toBeInTheDocument();
     view.unmount();
 
     mockUseSearchParams.mockReturnValue(new URLSearchParams("next=/no-such-page"));

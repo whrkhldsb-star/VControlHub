@@ -103,9 +103,9 @@ export async function collectSystemHealthChecks(options: { projectRoot?: string;
   ]);
   checks.push({
     id: "server-inventory",
-    label: "VPS node inventory",
+    label: "Server inventory",
     status: serverCount >= 0 ? "healthy" : "warning",
-    message: serverCount >= 0 ? `${serverCount} VPS nodes under management` : "Unable to read VPS nodes",
+    message: serverCount >= 0 ? `${serverCount} ${serverCount === 1 ? "server" : "servers"} under management` : "Unable to read servers",
     params: serverCount >= 0 ? { count: serverCount } : undefined,
     messageCode: serverCount >= 0 ? "healthy" : "warning",
   });

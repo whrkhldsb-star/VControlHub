@@ -60,9 +60,9 @@ export async function getPublicStatus(probe = true) {
 	]);
 	checks.push({
 		id: "servers",
-		label: "VPS management",
+		label: "Servers",
 		status: serverCount > 0 ? "healthy" : "warning",
-		message: serverCount > 0 ? `${serverCount} VPS instances enabled; no real-time SSH/network probing` : "Awaiting configuration",
+		message: serverCount > 0 ? `${serverCount} ${serverCount === 1 ? "server" : "servers"} enabled; no real-time SSH/network probing` : "Awaiting configuration",
 		messageCode: serverCount > 0 ? "enabled" : "awaiting",
 		params: { count: serverCount },
 	});

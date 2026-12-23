@@ -50,7 +50,7 @@ vi.mock("@/lib/storage/service", () => ({
         name: "香港媒体库",
         driver: "SFTP",
         isDefault: false,
-        connectionSummary: "SFTP 存储：root@203.0.113.11:22（绑定节点 hk-media-1），根目录 /data/media",
+        connectionSummary: "SFTP 存储：root@203.0.113.11:22（绑定服务器 hk-media-1），根目录 /data/media",
         directAccess: { mode: "managed-download", description: "远端文件经管理端 SFTP 代理中转下载（来自 203.0.113.11:22）。", href: "/api/storage/sftp-download?nodeId=node_2&path=" },
         fileCount: 8,
       },
@@ -151,11 +151,11 @@ describe("Home", () => {
     render(<I18nProvider initialLocale="zh">{await Home()}</I18nProvider>);
 
     expect(screen.getByRole("heading", { name: "仪表盘" })).toBeInTheDocument();
-    expect(screen.getByText("VPS 状态总览")).toBeInTheDocument();
-    expect(screen.getAllByText("启用节点").length).toBeGreaterThan(0);
+    expect(screen.getByText("服务器状态总览")).toBeInTheDocument();
+    expect(screen.getAllByText("已启用").length).toBeGreaterThan(0);
     expect(screen.queryByText("在线 VPS")).not.toBeInTheDocument();
-    expect(screen.getAllByRole("link", { name: /VPS 管理/ })[0]).toHaveAttribute("href", "/servers");
-    expect(screen.getByText("VPS 节点")).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: /^服务器(?!状态)/ })[0]).toHaveAttribute("href", "/servers");
+    expect(screen.getAllByText("服务器").length).toBeGreaterThan(0);
     expect(screen.getByText("核心资源")).toBeInTheDocument();
     expect(screen.getByText("运维队列")).toBeInTheDocument();
     // Unread notifications and active schedules are separate tiles, not one "a / b" cell.

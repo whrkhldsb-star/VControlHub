@@ -197,7 +197,7 @@ describe("AppSidebar permission-gated render", () => {
 		// /dashboard has no declared permissions → visible to anyone authenticated.
 		expect(screen.getAllByRole("link", { name: /仪表盘/ }).length).toBeGreaterThan(0);
 		// Read permissions are enough to discover and open the read-only pages.
-		expect(screen.getAllByRole("link", { name: /VPS 管理/ }).length).toBeGreaterThan(0);
+		expect(screen.getAllByRole("link", { name: /^服务器$/ }).length).toBeGreaterThan(0);
 		expect(screen.getAllByRole("link", { name: /文件管理/ }).length).toBeGreaterThan(0);
 		expect(screen.queryByRole("link", { name: /备份与迁移/ })).not.toBeInTheDocument();
 		expect(screen.queryByRole("link", { name: /用户管理/ })).not.toBeInTheDocument();
@@ -245,7 +245,7 @@ describe("AppSidebar permission-gated render", () => {
 		await expandNavGroup(/^组织与系统$/);
 
 		expect(screen.getAllByRole("link", { name: /仪表盘/ }).length).toBeGreaterThan(0);
-		expect(screen.getAllByRole("link", { name: /VPS 管理/ }).length).toBeGreaterThan(0);
+		expect(screen.getAllByRole("link", { name: /^服务器$/ }).length).toBeGreaterThan(0);
 		expect(screen.getAllByRole("link", { name: /文件管理/ }).length).toBeGreaterThan(0);
 		expect(screen.getAllByRole("link", { name: /备份与迁移/ }).length).toBeGreaterThan(0);
 		expect(screen.getAllByRole("link", { name: /用户管理/ }).length).toBeGreaterThan(0);
@@ -265,7 +265,7 @@ describe("AppSidebar permission-gated render", () => {
 		// Dashboard has no declared perms → still visible.
 		expect(screen.getAllByRole("link", { name: /仪表盘/ }).length).toBeGreaterThan(0);
 		// Every permission-gated item is hidden.
-		expect(screen.queryByRole("link", { name: /VPS 管理/ })).not.toBeInTheDocument();
+		expect(screen.queryByRole("link", { name: /^服务器$/ })).not.toBeInTheDocument();
 		expect(screen.queryByRole("link", { name: /备份与迁移/ })).not.toBeInTheDocument();
 	});
 });

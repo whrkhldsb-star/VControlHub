@@ -79,7 +79,7 @@ describe("PublicStatusAdminClient", () => {
 		const row = async (name: string) => (await screen.findByText(name)).closest("tr")!;
 		expect(within(await row("internal-db-01")).getByText("Acme · Direct SSH")).toBeInTheDocument();
 		expect(within(await row("billing-win")).getByText("Qinghe · Direct RDP · no monitoring data")).toBeInTheDocument();
-		expect(within(await row("edge-agent")).getByText("Platform · Node Agent")).toBeInTheDocument();
+		expect(within(await row("edge-agent")).getByText("Platform · Agent")).toBeInTheDocument();
 		expect(screen.getByText("Whole platform · all customers")).toBeInTheDocument();
 	});
 
