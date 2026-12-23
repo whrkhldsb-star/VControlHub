@@ -137,7 +137,7 @@ export function ScheduleFormFields({
 					className={UI_INPUT}
 				/>
 			</FormField>
-			<div className="grid grid-cols-2 gap-2">
+			<div className="grid gap-2 sm:grid-cols-2">
 				<FormField label={t("vpsBackup.backupType")} htmlFor={`${id}-backupType`}>
 					<select id={`${id}-backupType`}
 						value={form.backupType}

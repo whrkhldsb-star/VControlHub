@@ -227,7 +227,7 @@ describe("VpsBackupSection schedules, like the platform's", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Quick: Nginx daily 03:00" }));
 
     const cron = screen.getByLabelText("Cron expression");
-    expect(cron).toHaveAccessibleDescription(/Preview:Every day at 3:00/);
+    expect(cron).toHaveAccessibleDescription(/Preview: Every day at 3:00/);
     fireEvent.change(cron, { target: { value: "0 3 31 2 *" } });
     expect(cron).toHaveAttribute("aria-invalid", "true");
     expect(screen.getByRole("button", { name: "Create" })).toBeDisabled();

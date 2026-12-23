@@ -205,7 +205,7 @@ export const en: Record<string, string> = {
 	"common.optional": "Optional",
 	"common.submitting": "Submitting…",
 	"common.pinned": "Pinned",
-	"common.preview": "Preview:",
+	"common.preview": "Preview: ",
 	"common.restore": "Restore",
 	"common.restoring": "Restoring…",
 	"common.retry": "Retry",
