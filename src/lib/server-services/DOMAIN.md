@@ -21,7 +21,8 @@ services marked "tell me when it stops". Public entry `index.ts`; `types.ts`, `w
    servers that are enabled, of a live customer and not in maintenance on the status board, one direct read naming only
    the marked services (`watch-program.ts`: the list's parsers and name checks), no command request, no audit entry. A
    read that could not be made records why (`checkError`) and changes no state. The services page's list read records
-   the marks it lists when the read completed (exit 0); a name the list does not show is left to the check.
+   the marks it lists when the read completed (exit 0); a name the list does not show is left to the check. A server
+   with a service just seen down is read again a minute later in the same run, so an alert does not wait for the next.
 9. **The state machine** (`watch-state.ts`) is the one place that decides: failed, stopped, restarting and gone are not
    running; two reads in a row, at least 45 seconds apart, make a mark down; a service that did not run when it was marked
    rests until it has; a stop from the page rests it until it is seen running after that stop (its command still open

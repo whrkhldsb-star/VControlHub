@@ -43,8 +43,9 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("the check o
 	it("reads only an enabled, live server with marks that is not in maintenance, naming only the marked services", async () => {
 		mocks.runDirectServerCommand.mockResolvedValue({ ok: true, transport: "agent", result: { stdout: [unit("maibot.service", "failed", "failed"), unit("napcat.service", "active", "running")].join("\n"), stderr: "", exitCode: 0 } });
 		const commands = await prisma.commandRequest.count();
-		await checkWatchedServices(new AbortController().signal);
-		expect(readServers()).toEqual([marked]);
+		await checkWatchedServices(new AbortController().signal, 0);
+		// Twice: the service that is down is looked at again, and two looks at once are one.
+		expect(readServers()).toEqual([marked, marked]);
 		const [{ command }] = mocks.runDirectServerCommand.mock.calls.find(([input]) => input.server.id === marked)!;
 		expect(command).toContain("-- 'maibot.service' 'napcat.service'");
 		expect(await marksOf(marked)).toMatchObject([
@@ -56,7 +57,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("the check o
 
 	it("keeps what it knew when the server cannot be read, says why, and counts the next bad read as the second", async () => {
 		mocks.runDirectServerCommand.mockResolvedValue({ ok: false, error: "The Agent did not answer" });
-		await checkWatchedServices(new AbortController().signal);
+		await checkWatchedServices(new AbortController().signal, 0);
 		expect(await marksOf(marked)).toMatchObject([
 			{ name: "maibot.service", state: "failed", downCount: 1, checkError: expect.stringContaining("The Agent did not answer") },
 			{ name: "napcat.service", state: "running", downCount: 0 },
@@ -64,13 +65,28 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("the check o
 		// The checks run minutes apart.
 		await prisma.serverServiceWatch.updateMany({ where: { serverId: marked, name: "maibot.service" }, data: { downSince: new Date(Date.now() - 180_000) } });
 		mocks.runDirectServerCommand.mockResolvedValue({ ok: true, transport: "agent", result: { stdout: [unit("maibot.service", "failed", "failed"), unit("napcat.service", "active", "running")].join("\n"), stderr: "", exitCode: 0 } });
-		await checkWatchedServices(new AbortController().signal);
+		await checkWatchedServices(new AbortController().signal, 0);
 		expect(await marksOf(marked)).toMatchObject([{ name: "maibot.service", downCount: 2, checkError: null }, { name: "napcat.service", downCount: 0 }]);
 	});
 
+	it("looks again after a moment at a service just seen down, and not at one long known to be", async () => {
+		await prisma.serverServiceWatch.updateMany({ where: { serverId: marked }, data: { state: "running", downCount: 0, downSince: null } });
+		const answer = (maibot: string) => ({ ok: true, transport: "agent", result: { stdout: [unit("maibot.service", maibot, maibot === "active" ? "running" : "failed"), unit("napcat.service", "active", "running")].join("\n"), stderr: "", exitCode: 0 } });
+		mocks.runDirectServerCommand.mockResolvedValueOnce(answer("failed")).mockResolvedValue(answer("active"));
+		await checkWatchedServices(new AbortController().signal, 0);
+		expect(readServers()).toEqual([marked, marked]);
+		expect(await marksOf(marked)).toMatchObject([{ name: "maibot.service", state: "running", downCount: 0 }, { name: "napcat.service" }]);
+
+		mocks.runDirectServerCommand.mockReset().mockResolvedValue(answer("failed"));
+		await prisma.serverServiceWatch.updateMany({ where: { serverId: marked, name: "maibot.service" }, data: { state: "failed", downCount: 2, downSince: new Date(Date.now() - 600_000) } });
+		await checkWatchedServices(new AbortController().signal, 0);
+		expect(readServers()).toEqual([marked]);
+	});
+
 	it("concludes nothing from an answer that lacks a marked service", async () => {
+		await prisma.serverServiceWatch.updateMany({ where: { serverId: marked, name: "maibot.service" }, data: { state: "failed", downCount: 2 } });
 		mocks.runDirectServerCommand.mockResolvedValue({ ok: true, transport: "agent", result: { stdout: unit("napcat.service", "failed", "failed"), stderr: "", exitCode: 0 } });
-		await checkWatchedServices(new AbortController().signal);
+		await checkWatchedServices(new AbortController().signal, 0);
 		expect(await marksOf(marked)).toMatchObject([{ name: "maibot.service", downCount: 2, checkError: expect.any(String) }, { name: "napcat.service", state: "running", downCount: 0 }]);
 	});
 });

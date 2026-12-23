@@ -4,6 +4,7 @@
  * is in maintenance on the status board is not contacted. No command request, no task per server, no audit entry:
  * a read is no change. It records what it saw; the alert evaluation decides what that means.
  */
+import { setTimeout as delay } from "node:timers/promises";
 import { liveCustomerRowsWhere } from "@/lib/auth/team-scope";
 import { encodePowerShellProgram } from "@/lib/command/template-command";
 import { maskCommandOutput } from "@/lib/command/output-masker";
@@ -21,6 +22,9 @@ const CONCURRENCY = 4;
 
 /** The Agent runs a Windows program under cmd.exe, which takes 8,191 characters: more names than these are asked for in turn. */
 const WINDOWS_NAMES_PER_READ = 25;
+
+/** A service just seen down is looked at again after this long, not at the next check: the alert needs two looks. */
+const SECOND_LOOK_MS = 60_000;
 
 const firstLine = (text: string) => text.split(/\r?\n/).map((line) => line.trim()).find(Boolean)?.slice(0, 300) ?? "";
 
@@ -64,13 +68,20 @@ function markedServers() {
 	});
 }
 
-export async function checkWatchedServices(signal: AbortSignal): Promise<{ servers: number; read: number; unreadable: number }> {
+export async function checkWatchedServices(signal: AbortSignal, secondLookMs = SECOND_LOOK_MS): Promise<{ servers: number; read: number; unreadable: number }> {
 	const servers = await markedServers();
 	const limit = createLimiter(CONCURRENCY);
-	const outcomes = await Promise.all(servers.map((server) => limit(() => {
+	const look = (some: typeof servers) => Promise.all(some.map((server) => limit(() => {
 		signal.throwIfAborted();
 		return checkServer(server, signal);
 	})));
-	const read = outcomes.filter(Boolean).length;
+	const read = (await look(servers)).filter(Boolean).length;
+	const suspected = await prisma.serverServiceWatch.findMany({
+		where: { serverId: { in: servers.map(({ id }) => id) }, downCount: 1 }, distinct: ["serverId"], select: { serverId: true },
+	});
+	if (suspected.length) {
+		await delay(secondLookMs, undefined, { signal });
+		await look(servers.filter(({ id }) => suspected.some(({ serverId }) => serverId === id)));
+	}
 	return { servers: servers.length, read, unreadable: servers.length - read };
 }
