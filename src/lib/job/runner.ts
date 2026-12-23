@@ -50,7 +50,8 @@ type Attempt<T> = AttemptOptions & {
   /** Claim related types together so priority, capacity and fairness apply across the queue. */
   types?: readonly [string, ...string[]];
   withLock?: (job: Readonly<Job>, work: () => Promise<T | undefined>) => Promise<T | undefined>;
-  retryAfterMs?: number;
+  /** The pause before the next try, the same each time or by the number of the one that failed. */
+  retryAfterMs?: number | ((attempt: number) => number);
   run(context: JobAttemptContext): Promise<Outcome<T>>;
   onError?: (error: unknown, job: Readonly<Job>, claim: Claim, deadline: AbortSignal) => Promise<Failure>;
   onLeaseLost?: (job: Readonly<Job>) => Promise<unknown>;
@@ -75,7 +76,7 @@ async function runAttempt<T extends JobResult>(
   };
 
   async function retry(message: string) {
-    confirm(await failJob(id, workerId, message, { attempts, retryAfterMs }));
+    confirm(await failJob(id, workerId, message, { attempts, retryAfterMs: typeof retryAfterMs === "function" ? retryAfterMs(attempts) : retryAfterMs }));
     await definition.afterFailure?.(job, message, reason);
   }
 

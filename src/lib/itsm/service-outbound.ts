@@ -8,7 +8,7 @@ import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { createLogger } from "@/lib/logging";
 import { eventsWithQueuedDelivery } from "./outbox";
-import { lockOutboundStream, readTicketSnapshot, scheduleDelivery } from "@/lib/ticket";
+import { ITSM_OUTBOUND_JOB_TYPE, lockOutboundStream, readTicketSnapshot, scheduleDelivery } from "@/lib/ticket";
 import type { ItsmEvent, Prisma } from "@prisma/client";
 
 import { assertOutboundReady, deliverOutbound } from "./adapters";
@@ -104,7 +104,10 @@ async function withDeliveryLock<T>(id: string, work: () => Promise<T>, timeoutMs
   }
 }
 
-export function deliverQueuedEvent(id: string, options?: { signal?: AbortSignal }) {
+/** `unanswered`: it was sent and may have arrived, and this receiver would take a second one for another message. */
+type Delivered = { sent: number; failed: number; unanswered?: true };
+
+export function deliverQueuedEvent(id: string, options?: { signal?: AbortSignal }): Promise<Delivered> {
   options?.signal?.throwIfAborted();
   return withDeliveryLock(id, () => {
     options?.signal?.throwIfAborted();
@@ -115,7 +118,7 @@ export function deliverQueuedEvent(id: string, options?: { signal?: AbortSignal 
 /** Reserve a delivery before any network I/O. A process death after this point
  * leaves a visible unknown receipt. A receiver without an idempotency contract
  * must be reconciled before its next event can run. */
-async function deliverReservedEvent(id: string, signal?: AbortSignal): Promise<{ sent: number; failed: number }> {
+async function deliverReservedEvent(id: string, signal?: AbortSignal): Promise<Delivered> {
   signal?.throwIfAborted();
   const event = await prisma.itsmEvent.findUniqueOrThrow({ where: { id } });
   if (!event.ownerBound || event.direction !== "outbound" || !event.ticketId || !event.externalId) throw new Error("Invalid ITSM outbox event");
@@ -174,7 +177,7 @@ async function deliverReservedEvent(id: string, signal?: AbortSignal): Promise<{
     idempotencyScope = row.provider === "generic_webhook" && config.idempotentDelivery === true
       ? createHash("sha256").update(JSON.stringify([config.webhookUrl, config.headers, row.credentialsEnc])).digest("hex")
       : null;
-    if (event.status === "unknown" && (!idempotencyScope || payload.idempotencyScope !== idempotencyScope)) return { sent: 0, failed: 1 };
+    if (event.status === "unknown" && (!idempotencyScope || payload.idempotencyScope !== idempotencyScope)) return { sent: 0, failed: 1, unanswered: true };
     assertOutboundReady(row.provider as ItsmProvider, config, credentials);
   } catch (error) {
     await finish(event.status === "unknown" ? "unknown" : "error", error instanceof Error ? error.message : "Invalid connection configuration");
@@ -195,7 +198,7 @@ async function deliverReservedEvent(id: string, signal?: AbortSignal): Promise<{
   const status = delivery.ok ? "ok" : delivery.outcomeUnknown || event.status === "unknown" ? "unknown" : "error";
   await finish(status, delivery.error ?? null, { idempotencyScope, statusCode: delivery.statusCode ?? null, responseBody: delivery.responseBody ?? null });
   logger.info("ticket event delivery", { id, status, connectionId: row.id });
-  return { sent: Number(delivery.ok), failed: Number(!delivery.ok) };
+  return { sent: Number(delivery.ok), failed: Number(!delivery.ok), ...(status === "unknown" && !idempotencyScope && { unanswered: true }) };
 }
 
 /** An operator checked the stable event ID with the receiver. Serialize that
@@ -231,7 +234,10 @@ export async function reconcileDelivery(session: SessionPayload, id: string, rec
       payload: { ...payload, reconciledBy: session.userId, reconciledAt: new Date().toISOString(), ...(received ? { terminalAtMs: Date.now() } : {}) },
     } });
     if (received) await advanceStream(tx, updated);
-    else if (!(await eventsWithQueuedDelivery([id], tx)).has(id)) await scheduleDelivery(tx, updated);
+    // The try that is queued may be half an hour away: somebody is waiting for it now.
+    else if ((await eventsWithQueuedDelivery([id], tx)).has(id)) await tx.$executeRaw`UPDATE jobs SET "availableAt" = now() AT TIME ZONE 'UTC'
+      WHERE type = ${ITSM_OUTBOUND_JOB_TYPE} AND status = 'PENDING' AND payload->>'eventId' = ${id}`;
+    else await scheduleDelivery(tx, updated);
     return { id, status: updated.status };
   }), 5_000);
 }

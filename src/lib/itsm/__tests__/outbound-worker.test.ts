@@ -53,9 +53,16 @@ describe("ITSM outbound worker", () => {
       "job-1",
       expect.stringContaining(":itsm-outbound:"),
       "1 ITSM connection(s) failed; 1 delivered",
-      { attempts: 2, retryAfterMs: 30_000 },
+      { attempts: 2, retryAfterMs: 60_000 },
     );
     expect(jobMocks.completeJob).not.toHaveBeenCalled();
+  });
+
+  it("does not try again what was sent and got no answer: that waits for a person", async () => {
+    deliveryMock.mockResolvedValue({ sent: 0, failed: 1, unanswered: true });
+    await expect(runItsmOutboundWorkerOnce()).resolves.toBe(true);
+    expect(jobMocks.failJob).not.toHaveBeenCalled();
+    expect(jobMocks.failJobTerminal.mock.calls[0]?.[2]).toContain("no answer");
   });
 
   it("ends a job that names no outbox event at once instead of retrying it", async () => {

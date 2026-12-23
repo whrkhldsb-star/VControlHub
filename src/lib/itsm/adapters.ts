@@ -10,7 +10,7 @@
 import { createDecipheriv, createHmac, timingSafeEqual, createHash } from "node:crypto";
 
 import { ValidationError } from "@/lib/errors";
-import { fetchWebhookSafely, validateWebhookUrlSyntax } from "@/lib/security/webhook-url";
+import { failedBeforeSending, fetchWebhookSafely, validateWebhookUrlSyntax } from "@/lib/security/webhook-url";
 import { readResponseTextLimited } from "@/lib/http/response-body";
 import { stripNul } from "@/lib/text/strip-nul";
 
@@ -195,10 +195,11 @@ export async function deliverOutbound(input: {
 			}
 			return { ok: true, statusCode: res.status, responseBody: responseBody.slice(0, 500) };
 		} catch (err) {
+			const code = failedBeforeSending(err);
 			return {
 				ok: false,
-				outcomeUnknown: true,
-				error: err instanceof Error ? err.message : "Telegram delivery failed",
+				outcomeUnknown: !code,
+				error: code ? `Telegram could not be reached: ${code}` : err instanceof Error ? err.message : "Telegram delivery failed",
 			};
 		}
 	}
@@ -262,7 +263,7 @@ export async function deliverOutbound(input: {
 			signal: controller.signal,
 		});
 		if (!result.ok) {
-			return { ok: false, error: result.error, outcomeUnknown: result.dispatched !== false };
+			return { ok: false, error: result.error, outcomeUnknown: result.dispatched };
 		}
 		const responseBody = stripNul(await readResponseTextLimited(
 			result.response,

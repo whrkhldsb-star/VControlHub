@@ -48,7 +48,7 @@ export async function scheduleDelivery(
 ) {
   await enqueueJob({
     type: ITSM_OUTBOUND_JOB_TYPE, title: `ITSM ${event.eventType}: ${deliveryLabel(event)}`,
-    payload: { eventId: event.id }, teamId: event.teamId, maxAttempts: 5, priority: 1,
+    payload: { eventId: event.id }, teamId: event.teamId, maxAttempts: 8, priority: 1,
   }, tx);
 }
 

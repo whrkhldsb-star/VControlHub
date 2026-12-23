@@ -156,7 +156,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("ITSM outbou
 			throw new Error("lost after remote commit");
 		});
 		await expect(deliverQueuedEvent(first!.id)).rejects.toThrow("lost after remote commit");
-		expect(await deliverQueuedEvent(first!.id)).toEqual({ sent: 0, failed: 1 });
+		expect(await deliverQueuedEvent(first!.id)).toEqual({ sent: 0, failed: 1, unanswered: true });
 		expect(vi.mocked(deliverOutbound)).toHaveBeenCalledTimes(1);
 		expect(await queued(next!.id)).toBe(0);
 		await expect(reconcileDelivery({ ...session, currentTeamId: "other-team" }, first!.id, true)).rejects.toMatchObject({ status: 404 });
@@ -190,7 +190,8 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("ITSM outbou
 			await deliverQueuedEvent(prior!.id);
 			await deliverQueuedEvent(prior!.id);
 			await prisma.itsmConnection.update({ where: { id }, data: { config: { idempotentDelivery: true }, credentialsEnc: encryptJsonCredentials({ webhookUrl: "https://another.example.test/events" }) } });
-			expect(await deliverQueuedEvent(prior!.id)).toEqual({ sent: 0, failed: 1 });
+			// The new receiver knows nothing of the first request, so it cannot tell a repetition.
+			expect(await deliverQueuedEvent(prior!.id)).toEqual({ sent: 0, failed: 1, unanswered: true });
 			expect(deliverOutbound).toHaveBeenCalledTimes(2);
 			await reconcileDelivery(session, prior!.id, false);
 			expect(await deliverQueuedEvent(prior!.id)).toEqual({ sent: 1, failed: 0 });
