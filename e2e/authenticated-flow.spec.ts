@@ -86,7 +86,7 @@ test.describe("authenticated golden path", () => {
 		// A WebSocket count can arrive before polling starts. Opening the bell always fetches the list.
 		const notifications = /^(通知|Notifications)$/;
 		const [list] = await Promise.all([
-			page.waitForResponse("**/api/notifications", { timeout: 15_000 }),
+			page.waitForResponse(/\/api\/notifications\?unreadFirst=1$/, { timeout: 15_000 }),
 			page.getByRole("button", { name: notifications }).click(),
 		]);
 		expect(list.ok()).toBe(true);
