@@ -92,6 +92,10 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("what the un
 		const general = await notice("command_pending", "/requests", colleague);
 		await settleAllNotices();
 		expect((await prisma.notification.findUniqueOrThrow({ where: { id: general.id } })).isRead).toBe(false);
+		// Or for a month: such rows are from before notices named their request, and nobody waits for them any more.
+		await prisma.notification.update({ where: { id: general.id }, data: { createdAt: new Date(Date.now() - 31 * 86_400_000) } });
+		await settleAllNotices();
+		expect((await prisma.notification.findUniqueOrThrow({ where: { id: general.id } })).isRead).toBe(true);
 		await prisma.notification.delete({ where: { id: general.id } });
 
 		await prisma.commandRequest.update({ where: { id: `${id}-run` }, data: { status: "RUNNING" } });
