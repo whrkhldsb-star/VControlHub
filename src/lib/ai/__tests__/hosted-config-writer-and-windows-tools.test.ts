@@ -7,11 +7,11 @@ import { inflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 
 import { classifyCommandRisk } from "@/lib/command/risk-classifier";
+import { encodePowerShellProgram, readTemplateCommand } from "@/lib/command/template-command";
 import {
   buildCommand,
   buildConfigProbeCommand,
   CONFIG_RESULT_MARKER,
-  encodePowerShellProgram,
   normalizeConfigContentForWrite,
   WINDOWS_STATUS_SCRIPT,
   windowsServiceStatusScript,
@@ -295,7 +295,17 @@ describe("Windows Agent hosted tools", () => {
     expect(buildCommand("execute_command", { command: "   " }, undefined, "WINDOWS")).toBeNull();
   });
 
-  it.each(["modify_config", "rollback_config", "restart_service", "read_logs", "list_docker_containers", "get_docker_logs", "deploy_docker", "list_files", "search_files", "read_file"] as const)(
+  it("restarts a Windows service with the services page's builder, and builds nothing for a name it refuses", () => {
+    const command = buildCommand("restart_service", { serviceName: "MSSQL$SQLEXPRESS" }, undefined, "WINDOWS");
+    expect(command).not.toBeNull();
+    expect(readTemplateCommand(command!)).toContain("Restart-Service -Name 'MSSQL$SQLEXPRESS' -Force");
+    expect(classifyCommandRisk(command!, "WINDOWS").level).toBe("medium");
+    for (const bad of ["x'; Stop-Computer", "W3*", "VControlHubAgent", ""]) {
+      expect(buildCommand("restart_service", { serviceName: bad }, undefined, "WINDOWS")).toBeNull();
+    }
+  });
+
+  it.each(["modify_config", "rollback_config", "read_logs", "list_docker_containers", "get_docker_logs", "deploy_docker", "list_files", "search_files", "read_file"] as const)(
     "builds no command for the Linux-only tool %s on Windows",
     (actionType) => {
       expect(buildCommand(actionType, { serviceName: "W3SVC", configPath: "C:\\app.conf", content: "x", path: "C:\\", query: "x", containerId: "c", imageName: "nginx", containerName: "web" }, undefined, "WINDOWS")).toBeNull();

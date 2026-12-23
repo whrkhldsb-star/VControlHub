@@ -176,7 +176,7 @@ export const HOSTED_TOOLS: HostedTool[] = [
   },
   {
     name: "restart_service",
-    description: `Restart a systemd service on the server. ${MODE_NOTE} You may pass serverId; if the user only provided a VPS name/IP/keyword, pass serverQuery to let the backend resolve and bind.`,
+    description: `Restart a service on the server: a systemd unit on Linux, a Windows service by its service name (not the display name, e.g. MSSQL$SQLEXPRESS) on Windows, where the services that depend on it and were running are started again. ${MODE_NOTE} You may pass serverId; if the user only provided a VPS name/IP/keyword, pass serverQuery to let the backend resolve and bind.`,
     parameters: {
       type: "object",
       properties: {

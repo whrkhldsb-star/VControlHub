@@ -1,15 +1,12 @@
 import type { HostedActionType } from "../hosted-tools";
+import { encodePowerShellProgram } from "@/lib/command/template-command";
+import { buildServiceCommand } from "@/lib/server-services";
 import { normalizeShellLiteral } from "./command-text";
 
 // ── Windows (Agent only): fixed, non-interactive PowerShell programs ──
 
 /** Windows service names accepted by `check_service_status` (no quotes, wildcards or separators). */
 export const WINDOWS_SERVICE_NAME_REGEX = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
-
-/** A PowerShell program run by the Windows Agent (which starts commands under `cmd.exe /c`). */
-export function encodePowerShellProgram(script: string): string {
-  return `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ${Buffer.from(script, "utf16le").toString("base64")}`;
-}
 
 /** Fixed status summary: no value of the request is interpolated into it. */
 export const WINDOWS_STATUS_SCRIPT = String.raw`$ErrorActionPreference = 'Stop'
@@ -54,6 +51,7 @@ if (-not $svc) { [Console]::Error.WriteLine('Service not found: ' + $name); exit
 export const WINDOWS_SUPPORTED_ACTION_TYPES: ReadonlySet<HostedActionType> = new Set<HostedActionType>([
   "get_status",
   "check_service_status",
+  "restart_service",
   "execute_command",
 ]);
 
@@ -65,6 +63,15 @@ export function buildWindowsCommand(actionType: HostedActionType, params: Record
       const name = typeof params.serviceName === "string" ? params.serviceName.trim() : "";
       const script = windowsServiceStatusScript(name);
       return script ? encodePowerShellProgram(script) : null;
+    }
+    case "restart_service": {
+      // The services page's builder: the same validated name, the same line, the dependents started again.
+      const name = typeof params.serviceName === "string" ? params.serviceName.trim() : "";
+      try {
+        return buildServiceCommand({ operatingSystem: "WINDOWS", osDialect: null, username: "" }, "restart", name).command;
+      } catch {
+        return null;
+      }
     }
     case "execute_command": {
       // The reviewed command, exactly: never wrapped, quoted or otherwise changed.
