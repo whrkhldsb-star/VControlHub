@@ -426,6 +426,7 @@ model Server {
   agentFileWriteFences         AgentFileWriteFence[]
   targetedJobs                 Job[]
   publicStatusNode             PublicStatusNode?
+  serviceWatches               ServerServiceWatch[]
   metricLatest                 ServerMetricLatest?
   origin                       ServerOrigin           @default(PLATFORM)
   addedById                    String?
@@ -2783,6 +2784,41 @@ model UserSession {
   @@index([userId])
   @@index([expiresAt])
   @@map("user_sessions")
+}
+
+/// A service of a server its owner wants to hear about when it stops ("Tell me when it stops" on the services page).
+/// The scheduled check and the page's list read record what they saw; the `service_down` alert reads it. The
+/// customer is the server's; the row goes with its server.
+model ServerServiceWatch {
+  id            String    @id @default(cuid())
+  serverId      String
+  /// The unit (`nginx.service`) or Windows service name, as the services page lists it.
+  name          String
+  /// Who marked it (no relation: an account deleted later leaves the mark).
+  markedById    String?
+  /// What the last read saw: a service state, or "gone" when the system no longer knows the name; null before the first.
+  state         String?
+  /// The exit code that came with a failure, for the alert's sentence.
+  exitCode      Int?
+  seenAt        DateTime?
+  /// The first of the reads in a row that found it not running; null while it runs or rests.
+  downSince     DateTime?
+  /// How many reads in a row found it not running: two raise the alert.
+  downCount     Int       @default(0)
+  /// Stopped from the services page: no alert until it is seen running again after that stop.
+  resting       Boolean   @default(false)
+  /// The stop's command request while it may still be waiting for approval or running.
+  restCommandId String?
+  /// The last scheduled check of this mark, and why it could not read the server then.
+  checkedAt     DateTime?
+  checkError    String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  server Server @relation(fields: [serverId], references: [id], onDelete: Cascade)
+
+  @@unique([serverId, name])
+  @@map("server_service_watches")
 }
 
 /// Layered per-customer & per-policy-tag approval/AI policy overrides.
