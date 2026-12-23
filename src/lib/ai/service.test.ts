@@ -269,9 +269,10 @@ describe("Full auto conversation grants", () => {
     expect(prismaMock.setting.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { key } }));
   });
 
-  it("caps an omitted duration, preserves a shorter request and defaults an unset ceiling to four hours", async () => {
-    prismaMock.setting.findUnique.mockResolvedValueOnce(stored(60)).mockResolvedValueOnce(stored(60));
-    expect((await createConversation(grant, admin)).automationModeExpiresAt).toEqual(expiresIn(60));
+  it("starts at half an hour or the ceiling below it, preserves a shorter request and defaults an unset ceiling to four hours", async () => {
+    prismaMock.setting.findUnique.mockResolvedValueOnce(stored(60)).mockResolvedValueOnce(stored(20)).mockResolvedValueOnce(stored(60));
+    expect((await createConversation(grant, admin)).automationModeExpiresAt).toEqual(expiresIn(30));
+    expect((await createConversation(grant, admin)).automationModeExpiresAt).toEqual(expiresIn(20));
     expect((await createConversation({ ...grant, automationModeTtlMinutes: 15 }, admin)).automationModeExpiresAt).toEqual(expiresIn(15));
     expect((await createConversation({ ...grant, automationModeTtlMinutes: 10_080 }, admin)).automationModeExpiresAt).toEqual(expiresIn(240));
   });
