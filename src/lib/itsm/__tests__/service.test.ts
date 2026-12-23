@@ -764,7 +764,7 @@ describe("ITSM service", () => {
 			ticketId, authorId: "sys", body: "[ITSM inbound] Investigating", skipItsmFanOut: true, db: tx,
 		});
 		expect(updateTicketStatus).toHaveBeenCalledExactlyOnceWith({
-			id: ticketId, status: "IN_PROGRESS", skipItsmFanOut: true, db: tx,
+			id: ticketId, status: "IN_PROGRESS", outside: true, skipItsmFanOut: true, db: tx,
 		});
 		expect(tx?.itsmEvent.update).toHaveBeenCalledExactlyOnceWith({
 			where: { id: expect.any(String) },
