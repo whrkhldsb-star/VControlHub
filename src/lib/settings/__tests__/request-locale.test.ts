@@ -127,7 +127,7 @@ describe("an API route speaks one language per request", () => {
 			return ((await response.json()) as { message: string }).message;
 		};
 
-		expect(await refused({ cookie: "vps-locale=zh" })).toBe("请求过于频繁，请稍后再试");
-		expect(await refused({ cookie: "vps-locale=en" })).toBe("Too many requests; please try again later");
+		expect(await refused({ cookie: "vps-locale=zh" })).toBe("请求过于频繁，请 2 秒后再试");
+		expect(await refused({ cookie: "vps-locale=en" })).toBe("Too many requests; try again in 2 seconds");
 	});
 });

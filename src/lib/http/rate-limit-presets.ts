@@ -31,6 +31,10 @@ export const UPLOAD_LIMIT: RateLimitConfig = { maxRequests: 10, windowMs: 60_000
 /** Command execution: 5 per minute per IP */
 export const COMMAND_LIMIT: RateLimitConfig = { maxRequests: 5, windowMs: 60_000 };
 
+/** One press on a page that changes one thing on a server (a service, a container): 20 per minute per IP. Going
+ * through a list takes more presses than anybody types commands. */
+export const REMOTE_ACTION_LIMIT: RateLimitConfig = { maxRequests: 20, windowMs: 60_000 };
+
 /** General API read: 120 per minute per IP */
 export const GENERAL_READ_LIMIT: RateLimitConfig = { maxRequests: 120, windowMs: 60_000 };
 
@@ -147,12 +151,20 @@ export async function withUserRateLimit(
 	return checkRateLimitAsync(`${config.bucketKey.trim()}:${config.maxRequests}/${config.windowMs}:user:${userId}`, config);
 }
 
+/** "Try again in 40 seconds": one who is told to wait is told how long. */
+function waitSentence(retryAfterMs: number): string {
+	const seconds = Math.max(1, Math.ceil(retryAfterMs / 1000));
+	return seconds < 120
+		? apiCopy("apiCopy.request.tooManyRequestsSeconds", { v0: seconds })
+		: apiCopy("apiCopy.request.tooManyRequestsMinutes", { v0: Math.ceil(seconds / 60) });
+}
+
 /**
  * Create a 429 response with proper headers and API error envelope. The
  * message follows the request's language (English outside one): it was an
  * English sentence on every page, and a page shows it as it comes.
  */
-export function rateLimitResponse(retryAfterMs: number, message = apiCopy("apiCopy.request.tooManyRequests")): Response {
+export function rateLimitResponse(retryAfterMs: number, message = waitSentence(retryAfterMs)): Response {
 	return new Response(
 		JSON.stringify({
 			code: "RATE_LIMITED",

@@ -16,7 +16,7 @@ import { auditUserAction } from "@/lib/auth/audit-log";
 import { dockerReadStatus, dockerRequest, type DockerEngineResult } from "@/lib/docker/engine-client";
 import { parseDockerStats } from "@/lib/docker/stats";
 import { withApiRoute } from "@/lib/auth/api-guard";
-import { COMMAND_LIMIT, GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
+import { GENERAL_READ_LIMIT, REMOTE_ACTION_LIMIT } from "@/lib/http/rate-limit-presets";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { assertServerTeamAccess } from "@/lib/server/team-access";
 import { sessionHasPermission } from "@/lib/auth/authorization";
@@ -230,7 +230,7 @@ export async function POST(req: NextRequest) {
     req,
     {
       permission: "docker:manage",
-      rateLimit: COMMAND_LIMIT,
+      rateLimit: REMOTE_ACTION_LIMIT,
       errorMessage: apiCopy("apiCopy.docker.operation.failed.c1019727"),
       bodySchema: containerActionSchema,
     },

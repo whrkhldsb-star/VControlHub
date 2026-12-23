@@ -4,7 +4,7 @@
  */
 import { z } from "zod";
 import { withApiRoute } from "@/lib/auth/api-guard";
-import { COMMAND_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
+import { GENERAL_WRITE_LIMIT, REMOTE_ACTION_LIMIT } from "@/lib/http/rate-limit-presets";
 import { jsonResponse } from "@/lib/http/json-response";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { fileServiceAction, listServerServices, SERVICE_ACTIONS } from "@/lib/server-services";
@@ -34,7 +34,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   return withApiRoute(
     request,
     // What filing a command takes; running it without approval also takes command:execute (submitPersonCommand).
-    { permission: "command:create", rateLimit: COMMAND_LIMIT, bodySchema: serviceActionSchema, errorMessage: apiCopy("apiCopy.services.action.failed") },
+    { permission: "command:create", rateLimit: REMOTE_ACTION_LIMIT, bodySchema: serviceActionSchema, errorMessage: apiCopy("apiCopy.services.action.failed") },
     async ({ session, body }) => {
       const { id } = await params;
       return jsonResponse(await fileServiceAction(session, id, body), { status: 201 });

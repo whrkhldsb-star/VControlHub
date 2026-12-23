@@ -5,7 +5,7 @@ import { z } from "zod";
 import { auditUserAction } from "@/lib/auth/audit-log";
 import { dockerReadStatus, dockerRequest } from "@/lib/docker/engine-client";
 import { withApiRoute } from "@/lib/auth/api-guard";
-import { COMMAND_LIMIT, GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
+import { GENERAL_READ_LIMIT, REMOTE_ACTION_LIMIT } from "@/lib/http/rate-limit-presets";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { authorizeDockerTarget } from "../target";
 import { jsonResponse } from "@/lib/http/json-response";
@@ -49,7 +49,7 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   return withApiRoute(
     req,
-    { permission: "docker:manage", rateLimit: COMMAND_LIMIT, errorMessage: apiCopy("apiCopy.docker.resource.operation.failed.6769d4ca"), bodySchema: postBodySchema },
+    { permission: "docker:manage", rateLimit: REMOTE_ACTION_LIMIT, errorMessage: apiCopy("apiCopy.docker.resource.operation.failed.6769d4ca"), bodySchema: postBodySchema },
     async ({ session, body: input }) => {
       const { type, action, name, driver = type === "networks" ? "bridge" : "local", serverId } = input;
 

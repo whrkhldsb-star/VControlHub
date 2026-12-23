@@ -1,6 +1,8 @@
 /** Typed API/backend copy. English remains stable outside a request locale. */
 export const en = {
   "apiCopy.request.tooManyRequests": "Too many requests; please try again later",
+  "apiCopy.request.tooManyRequestsMinutes": "Too many requests; try again in {v0} {v0|minute|minutes}",
+  "apiCopy.request.tooManyRequestsSeconds": "Too many requests; try again in {v0} {v0|second|seconds}",
   "apiCopy.validation.invalidValue": "Invalid value",
   "apiCopy.validation.listSeparator": ", ",
   "apiCopy.validation.sentenceSeparator": "; ",
@@ -460,6 +462,8 @@ export const en = {
 
 export const zh: Record<keyof typeof en, string> = {
   "apiCopy.request.tooManyRequests": "请求过于频繁，请稍后再试",
+  "apiCopy.request.tooManyRequestsMinutes": "请求过于频繁，请 {v0} 分钟后再试",
+  "apiCopy.request.tooManyRequestsSeconds": "请求过于频繁，请 {v0} 秒后再试",
   "apiCopy.validation.invalidValue": "值无效",
   "apiCopy.validation.listSeparator": "、",
   "apiCopy.validation.sentenceSeparator": "；",

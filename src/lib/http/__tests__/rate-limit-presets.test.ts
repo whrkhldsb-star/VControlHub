@@ -3,7 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { getRateLimitStore, rateLimitNamespace } from "@/lib/rate-limit/store";
 
-import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT, withRateLimit } from "../rate-limit-presets";
+import { withApiCopyLocale } from "@/lib/i18n/api-copy";
+
+import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT, rateLimitResponse, withRateLimit } from "../rate-limit-presets";
 
 let path = 0;
 /** A path no other test has counted against (the store is one per process). */
@@ -28,6 +30,18 @@ beforeEach(() => {
 afterEach(() => {
 	vi.useRealTimers();
 	vi.unstubAllEnvs();
+});
+
+describe("rateLimitResponse", () => {
+	const told = async (retryAfterMs: number, locale: "zh" | "en") =>
+		((await withApiCopyLocale(locale, () => rateLimitResponse(retryAfterMs)).json()) as { message: string }).message;
+
+	it("says how long to wait, in seconds or in minutes", async () => {
+		expect(await told(41_200, "zh")).toBe("请求过于频繁，请 42 秒后再试");
+		expect(await told(300, "en")).toBe("Too many requests; try again in 1 second");
+		expect(await told(290_000, "zh")).toBe("请求过于频繁，请 5 分钟后再试");
+		expect(await told(120_000, "en")).toBe("Too many requests; try again in 2 minutes");
+	});
 });
 
 describe("withRateLimit", () => {

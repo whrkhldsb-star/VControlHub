@@ -13,7 +13,7 @@ import {
   runComposeProjectAction,
 } from "@/lib/docker/compose-projects";
 import { withApiRoute } from "@/lib/auth/api-guard";
-import { COMMAND_LIMIT, GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
+import { GENERAL_READ_LIMIT, REMOTE_ACTION_LIMIT } from "@/lib/http/rate-limit-presets";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { authorizeDockerTarget } from "../target";
 import { ControlPlaneTargetError } from "@/lib/docker/self-protection";
@@ -64,7 +64,7 @@ export async function POST(request: Request) {
     request,
     {
       permission: "docker:manage",
-      rateLimit: COMMAND_LIMIT,
+      rateLimit: REMOTE_ACTION_LIMIT,
       bodySchema: actionSchema,
       errorMessage: apiCopy("apiCopy.compose.project.action.failed.aa46095b"),
     },
