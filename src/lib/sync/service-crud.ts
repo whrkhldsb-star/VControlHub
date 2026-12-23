@@ -13,7 +13,7 @@ import posixPath from "node:path/posix";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { prisma } from "@/lib/db";
 import { getPermissionsFromRoles, type Permission } from "@/lib/auth/rbac";
-import { serverTeamWhere, syncJobTeamWhere, teamCreateData } from "@/lib/auth/team-scope";
+import { serverTeamWhere, syncJobTeamWhere, teamCreateDataForServers } from "@/lib/auth/team-scope";
 import type { SessionPayload } from "@/lib/auth/session";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { assertNotRecycled } from "@/lib/storage/archive-access";
@@ -203,7 +203,7 @@ export async function createSyncJob(input: SyncJobInput) {
 		],
 		input.session,
 	);
-	const teamData: { teamId?: string } = input.session ? teamCreateData(input.session) : {};
+	const teamData: { teamId?: string } = input.session ? await teamCreateDataForServers(input.session, [input.sourceServerId, input.targetServerId]) : {};
 	const deleteOrphans = effectiveDeleteOrphans(input.syncType ?? "MIRROR", input.deleteOrphans ?? false);
 	return prisma.$transaction(async tx => {
 		// The scope check above is a plain read, followed by slow remote probes. Hold both servers

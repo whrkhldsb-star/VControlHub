@@ -30,7 +30,7 @@ vi.mock("@/lib/auth/team-scope", async importOriginal => ({
   ...await importOriginal<typeof import("@/lib/auth/team-scope")>(),
   teamWhere: mockTeamWhere,
   deploymentRunTeamWhere: mockDeploymentRunTeamWhere,
-  teamCreateData: mockTeamCreateData,
+  teamCreateDataForServers: mockTeamCreateData,
   isGlobalTeamManager: (session: { roles?: string[] }) => session.roles?.includes("admin") ?? false,
 }));
 const commandService = await import("@/lib/command/service");
@@ -123,7 +123,7 @@ describe("deployment service", () => {
       teamSession,
     );
 
-    expect(mockTeamCreateData).toHaveBeenCalledWith(teamSession);
+    expect(mockTeamCreateData).toHaveBeenCalledWith(teamSession, ["srv1"]);
     expect(mockPrisma.deploymentRun.create.mock.calls[0]![0].data.teamId).toBe("team_a");
     expect(commandService.createCommandRequest).toHaveBeenCalledWith(
       expect.objectContaining({ teamId: "team_a", submissionMode: "assistant" }),

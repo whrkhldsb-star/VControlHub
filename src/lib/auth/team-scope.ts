@@ -262,6 +262,24 @@ export function teamCreateData(
 }
 
 /**
+ * {@link teamCreateData} for a record about servers: a command, a deployment, a schedule. An administrator looking
+ * at all customers need not select one first when the servers say whose the record is, as a share follows its storage
+ * node. Servers of several customers, or of none, still need the choice.
+ */
+export async function teamCreateDataForServers(session: TeamSession, serverIds: readonly string[]): Promise<{ teamId?: string }> {
+	if (seesAllCustomers(session) && serverIds.length) {
+		const owners = await prisma.server.findMany({
+			where: { id: { in: [...serverIds] }, ...serverTeamWhere(session) },
+			select: { teamId: true },
+			distinct: ["teamId"],
+			take: 2,
+		});
+		if (owners.length === 1 && owners[0]!.teamId) return { teamId: owners[0]!.teamId };
+	}
+	return teamCreateData(session);
+}
+
+/**
  * Quarantine check: if a user tries to access a specific record by id,
  * this returns an additional `where` fragment to ensure the record
  * belongs to their team. Returns `undefined` if no team filter applies.

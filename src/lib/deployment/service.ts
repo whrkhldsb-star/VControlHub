@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { Prisma } from "@prisma/client";
-import { deploymentRunTeamWhere, teamCreateData } from "@/lib/auth/team-scope";
+import { deploymentRunTeamWhere, teamCreateDataForServers } from "@/lib/auth/team-scope";
 import type { ApprovalDecisionReason } from "@/lib/command/approval-policy";
 import type { ApprovalPolicyMode } from "@/lib/settings/command-policy";
 import { clampRolloutConcurrency, commandRequestTitle } from "@/lib/command/schema";
@@ -190,7 +190,7 @@ async function createDeploymentRunFromTemplateUnlocked(
   session: SessionScope,
 ) {
   const normalized = normalizeDeploymentInput(input);
-  const teamId = teamCreateData(session).teamId ?? null;
+  const teamId = (await teamCreateDataForServers(session, normalized.serverIds)).teamId ?? null;
   const idempotencyKey = input.idempotencyKey?.trim() || null;
   const existing = idempotencyKey ? await prisma.deploymentRun.findFirst({
     where: { idempotencyKey, teamId, ...deploymentRunTeamWhere(session) },

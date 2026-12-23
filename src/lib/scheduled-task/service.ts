@@ -1,6 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import { activeCustomerTeamWhere, teamCreateData } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere, teamCreateDataForServers } from "@/lib/auth/team-scope";
 import { assertWholeOnWindows, hostedEndpointChangedError } from "@/lib/command";
 import { manualRunKey } from "@/lib/command/approval-identity";
 import { createCommandSchema, commandRequestTitle } from "@/lib/command/schema";
@@ -62,14 +62,12 @@ export async function createScheduledTask(
 ) {
 	const schedule = resolveSchedule(input);
 	if (input.approvalRequired === false) assertUnattendedAuthority(session);
-	// An explicit teamId (the AI automation passes the target server's) wins; only without one does the caller
-	// need a selected customer. teamCreateData throws in "all customers" mode, which failed those confirmations.
-	const teamId =
-		input.teamId !== undefined ? input.teamId : ((session ? teamCreateData(session).teamId : undefined) ?? null);
 	const serverIds = normalizeServerIds(input.serverIds);
 	if (serverIds.length === 0) {
 		throw new ValidationError(t("backend.scheduled-task.atLeastOneTargetServer"));
 	}
+	// An explicit teamId (the AI automation passes the target server's) wins.
+	const teamId = input.teamId !== undefined ? input.teamId : ((session ? (await teamCreateDataForServers(session, serverIds)).teamId : undefined) ?? null);
 	// AI proposals have already passed the AI_AUTOMATION policy at confirmation.
 	const checkPolicy = input.approvalRequired === false && input.source !== "AI";
 	const servers = await assertScheduledTaskServersInScope(serverIds, session, teamId, ValidationError, checkPolicy);

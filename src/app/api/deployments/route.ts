@@ -199,7 +199,7 @@ export async function POST(request: Request) {
           ...(canaryFirst ? { canaryFirst: true } : {}),
           ...(stopOnFailure ? { stopOnFailure: true } : {}),
           ...(autoApprove ? { autoApproveRequested: true } : {}),
-        }, undefined, session.currentTeamId);
+        }, undefined, deployment.teamId ?? session.currentTeamId);
         if (wantsHtmlResponse(request)) {
           if (UNSUCCESSFUL_DEPLOYMENT_STATUSES.has(deployment.status)) {
             return redirectToDeployments(request, { error: translatePage("deploymentsPage.launch.errorFallback", await requestLocale(request)) });

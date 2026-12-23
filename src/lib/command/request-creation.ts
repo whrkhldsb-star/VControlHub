@@ -49,7 +49,7 @@ export async function createCommandRequest(
   internalOptions?: CreateCommandInternalOptions,
 ) {
   const payload = createCommandSchema.parse(input);
-  const teamId = resolveCommandTeamId(payload.teamId, session);
+  const teamId = await resolveCommandTeamId(payload.teamId, session, payload.serverIds);
   const canaryFirst = Boolean(payload.canaryFirst);
   const maxConcurrency = clampRolloutConcurrency(payload.maxConcurrency);
   const stopOnFailure = Boolean(payload.stopOnFailure);

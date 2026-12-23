@@ -43,7 +43,7 @@ vi.mock("@/lib/notification/service", () => ({
 }));
 vi.mock("@/lib/auth/team-scope", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/auth/team-scope")>(),
-  teamCreateData: mockTeamCreateData,
+  teamCreateDataForServers: mockTeamCreateData,
 }));
 
 const service = await import("../service");
@@ -133,7 +133,7 @@ describe("scheduled task service", () => {
       teamSession,
     );
 
-    expect(mockTeamCreateData).toHaveBeenCalledWith(teamSession);
+    expect(mockTeamCreateData).toHaveBeenCalledWith(teamSession, ["srv1"]);
     expect(mockPrisma.scheduledTask.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         teamId: "team_a",

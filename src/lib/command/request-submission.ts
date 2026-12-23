@@ -1,7 +1,7 @@
 import type { CommandOrigin, Prisma } from "@prisma/client";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { RoleKey } from "@/lib/auth/rbac";
-import { isGlobalTeamManager, serverTeamWhere, teamCreateData, type TeamSession } from "@/lib/auth/team-scope";
+import { isGlobalTeamManager, serverTeamWhere, teamCreateDataForServers, type TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
@@ -47,18 +47,19 @@ export type CommandSessionScope = {
 /**
  * Resolve teamId for a new CommandRequest.
  * - Explicit payload.teamId is only honoured for team:manage (admin).
- * - Otherwise stamp from session.currentTeamId via teamCreateData.
+ * - Otherwise the selected customer; an administrator who selected none files it under the target servers' customer.
  * - System callers without session keep payload.teamId or null.
  */
-export function resolveCommandTeamId(
+export async function resolveCommandTeamId(
   payloadTeamId: string | null | undefined,
-  session?: CommandSessionScope | null,
-): string | null {
+  session: CommandSessionScope | null | undefined,
+  serverIds: readonly string[],
+): Promise<string | null> {
   if (session && sessionHasPermission(session, "team:manage") && payloadTeamId !== undefined) {
     return payloadTeamId;
   }
   if (session) {
-    return teamCreateData(session).teamId ?? null;
+    return (await teamCreateDataForServers(session, serverIds)).teamId ?? null;
   }
   return payloadTeamId ?? null;
 }
@@ -210,8 +211,8 @@ export async function previewCommandSubmission(
   },
   session: CommandSessionScope,
 ) {
-  const teamId = resolveCommandTeamId(undefined, session);
   const serverIds = Array.from(new Set((input.serverIds ?? []).map((id) => id.trim()).filter(Boolean)));
+  const teamId = await resolveCommandTeamId(undefined, session, serverIds);
   const targets = serverIds.length > 0
     ? await assertCommandTargetServersInScope(serverIds, session, teamId)
     : [];

@@ -13,10 +13,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { TeamSession } from "../team-scope";
 
-const mocks = vi.hoisted(() => ({ teamMemberFindUnique: vi.fn() }));
+const mocks = vi.hoisted(() => ({ teamMemberFindUnique: vi.fn(), serverFindMany: vi.fn() }));
 
 vi.mock("@/lib/db", () => ({
-  prisma: { teamMember: { findUnique: mocks.teamMemberFindUnique } },
+  prisma: { teamMember: { findUnique: mocks.teamMemberFindUnique }, server: { findMany: mocks.serverFindMany } },
 }));
 vi.mock("@/lib/i18n/service-translations", () => ({ t: (key: string) => key }));
 
@@ -33,6 +33,7 @@ const {
   syncJobTeamWhere,
   teamAccessFilter,
   teamCreateData,
+  teamCreateDataForServers,
   teamWhere,
   userDirectoryWhere,
 } = await import("../team-scope");
@@ -222,6 +223,35 @@ describe("teamCreateData", () => {
 
   it("rejects tenant resource creation without a selected workspace", () => {
     expect(() => teamCreateData({ currentTeamId: null })).toThrow("backend.team.activeTeamRequired");
+  });
+});
+
+describe("teamCreateDataForServers", () => {
+  const customer = (...teamIds: Array<string | null>) => mocks.serverFindMany.mockResolvedValue(teamIds.map((teamId) => ({ teamId })));
+  beforeEach(() => mocks.serverFindMany.mockReset());
+
+  it("keeps the selected customer without asking whose the servers are", async () => {
+    await expect(teamCreateDataForServers(MEMBER, ["s1"])).resolves.toEqual({ teamId: MEMBER.currentTeamId });
+    expect(mocks.serverFindMany).not.toHaveBeenCalled();
+  });
+
+  it("takes the servers' customer when an administrator looks at all customers", async () => {
+    customer("team_b");
+    await expect(teamCreateDataForServers(ADMIN, ["s1", "s2"])).resolves.toEqual({ teamId: "team_b" });
+  });
+
+  it("still asks for the choice when the servers do not say: of several customers, of none, or no server", async () => {
+    for (const owners of [["team_a", "team_b"], [null], []] as const) {
+      customer(...owners);
+      await expect(teamCreateDataForServers(ADMIN, ["s1", "s2"])).rejects.toThrow("backend.team.activeTeamRequired");
+    }
+    await expect(teamCreateDataForServers(ADMIN, [])).rejects.toThrow("backend.team.activeTeamRequired");
+  });
+
+  it("never looks past an account that has no customer", async () => {
+    customer("team_b");
+    await expect(teamCreateDataForServers({ ...MEMBER, currentTeamId: null }, ["s1"])).rejects.toThrow("backend.team.activeTeamRequired");
+    expect(mocks.serverFindMany).not.toHaveBeenCalled();
   });
 });
 

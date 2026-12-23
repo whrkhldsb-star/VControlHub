@@ -178,7 +178,7 @@ export async function POST(request: Request) {
       await auditUserAction(
         session.userId,
         "scheduled_task.create",
-        auditScheduledTaskDetail(task), undefined, session.currentTeamId);
+        auditScheduledTaskDetail(task), undefined, task.teamId ?? session.currentTeamId);
       return jsonResponse({ task: projectScheduledTask(task, session) });
     },
   );
@@ -203,7 +203,7 @@ export async function PATCH(request: Request) {
         await auditUserAction(
           session.userId,
           "scheduled_task.toggle",
-          auditScheduledTaskDetail(result), undefined, session.currentTeamId);
+          auditScheduledTaskDetail(result), undefined, result.teamId ?? session.currentTeamId);
         return jsonResponse({ task: projectScheduledTask(result, session) });
       }
       if (intent.kind === "run") {
@@ -213,7 +213,7 @@ export async function PATCH(request: Request) {
           await auditUserAction(
             session.userId,
             "scheduled_task.retry",
-            auditScheduledTaskDetail(task), undefined, session.currentTeamId);
+            auditScheduledTaskDetail(task), undefined, task.teamId ?? session.currentTeamId);
         }
         // The page says where the run went (running, or waiting for approval) and links to its request.
         return jsonResponse({ task: projectScheduledTask(task, session), run });
@@ -247,7 +247,7 @@ export async function PATCH(request: Request) {
       await auditUserAction(
         session.userId,
         "scheduled_task.update",
-        auditScheduledTaskDetail(result), undefined, session.currentTeamId);
+        auditScheduledTaskDetail(result), undefined, result.teamId ?? session.currentTeamId);
       return jsonResponse({ task: projectScheduledTask(result, session) });
     },
   );
@@ -271,7 +271,7 @@ export async function DELETE(request: Request) {
         "scheduled_task.delete",
         auditScheduledTaskDetail(deleted),
         "WARNING",
-        session.currentTeamId,
+        deleted.teamId ?? session.currentTeamId,
       );
       return jsonResponse({ success: true });
     },

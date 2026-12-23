@@ -79,7 +79,7 @@ export async function POST(request: Request) {
       const node = await createStorageNode(body, session);
       await auditUserAction(session.userId, "storage.node.create", {
         storageNodeId: node.id, name: node.name, driver: node.driver,
-      }, undefined, session.currentTeamId);
+      }, undefined, node.teamId ?? session.currentTeamId);
       refreshStorage();
       return jsonResponse({ success: t("storagePage.action.createNodeSuccess") }, { status: 201 });
     } catch (error) {

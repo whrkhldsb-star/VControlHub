@@ -9,6 +9,11 @@ import { canReceivePlaybookNotification } from "./notification-recipient";
 import { PLAYBOOK_COMMAND_PERMISSION } from "./permissions";
 import type { PlaybookStep } from "./types";
 
+/** Every server the command steps run on. */
+export function playbookServerIds(steps: PlaybookStep[]): string[] {
+  return [...new Set(steps.flatMap((step) => (step.type === "run_command" ? step.config.serverIds : [])))];
+}
+
 /**
  * Reject playbook steps that target servers outside the caller's team.
  * Defense-in-depth: executor also scopes createCommandRequest by teamId,
@@ -20,13 +25,7 @@ async function assertPlaybookCommandServersInScope(
   session?: TeamSession | null,
   db: Prisma.TransactionClient = prisma,
 ): Promise<void> {
-  const serverIds = [
-    ...new Set(
-      steps
-        .filter((step): step is Extract<PlaybookStep, { type: "run_command" }> => step.type === "run_command")
-        .flatMap((step) => step.config.serverIds),
-    ),
-  ];
+  const serverIds = playbookServerIds(steps);
   if (serverIds.length === 0) return;
 
   const scope = session ? serverTeamWhere(session, "connect") : liveCustomerRowsWhere();

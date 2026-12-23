@@ -15,7 +15,7 @@ import {
   isGlobalTeamManager,
   liveCustomerRowsWhere,
   lockLiveCustomer,
-  teamCreateData,
+  teamCreateDataForServers,
   type TeamSession,
 } from "@/lib/auth/team-scope";
 import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
@@ -27,7 +27,7 @@ import { creatorSelect, getPlaybookDefinition, narrowPlaybook, projectPlaybook }
 import { PLAYBOOK_RUN_PERMISSION } from "./permissions";
 import { reconcileTerminalPlaybookJobs } from "./run-service";
 import type { CreatePlaybookInput, UpdatePlaybookInput } from "./schema";
-import { assertPlaybookCommandStepsInScope, assertPlaybookStepsInScope } from "./step-scope";
+import { assertPlaybookCommandStepsInScope, assertPlaybookStepsInScope, playbookServerIds } from "./step-scope";
 import {
   assertValidPlaybookTriggerConfig,
   computeNextPlaybookCronRun,
@@ -79,10 +79,11 @@ export async function createPlaybook(
   if (input.enabled && input.triggerType !== "manual" && session && !sessionHasPermission(session, PLAYBOOK_RUN_PERMISSION)) {
     throw new ForbiddenError(t("backend.playbook.triggerChangeRequiresRun"));
   }
-  await assertPlaybookStepsInScope(input.steps as PlaybookStep[], session?.currentTeamId ?? null, session);
+  const steps = input.steps as PlaybookStep[];
+  const teamData = session ? await teamCreateDataForServers(session, playbookServerIds(steps)) : {};
+  await assertPlaybookStepsInScope(steps, teamData.teamId ?? null, session);
   const triggerConfig = validateTriggerConfig(input.triggerType, input.triggerConfig);
   const nextRunAt = nextRunForDefinition(input.triggerType, triggerConfig, input.enabled);
-  const teamData = session ? teamCreateData(session) : {};
   const row = await prisma.$transaction(async tx => {
     if (teamData.teamId) await lockLiveCustomer(tx, teamData.teamId);
     return tx.playbook.create({

@@ -1,7 +1,7 @@
 import type { Prisma } from "@prisma/client";
 
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import { activeCustomerTeamWhere, isGlobalTeamManager, seesAllCustomers, teamCreateData, teamWhere } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere, isGlobalTeamManager, seesAllCustomers, teamCreateDataForServers, teamWhere } from "@/lib/auth/team-scope";
 import { lockForTransaction } from "@/lib/concurrency/advisory-lock";
 import { isUniqueViolation, prisma } from "@/lib/db";
 import { BusinessError, NotFoundError, ValidationError } from "@/lib/errors";
@@ -66,7 +66,7 @@ export async function createStorageNode(
       throw new ValidationError(t("backend.storage.serverAlreadyHasStorageNode"));
     }
   }
-  const teamData = session ? teamCreateData(session) : {};
+  const teamData = session ? await teamCreateDataForServers(session, payload.serverId ? [payload.serverId] : []) : {};
 
   let storageNode;
   try {

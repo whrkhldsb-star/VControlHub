@@ -83,7 +83,7 @@ export async function POST(request: Request) {
         syncType: job.syncType,
         sourceServerId: job.sourceServerId,
         targetServerId: job.targetServerId,
-      }, undefined, session.currentTeamId);
+      }, undefined, job.teamId ?? session.currentTeamId);
       return jsonResponse({ job: serializeSyncJob(job, session) }, { status: 201 });
     },
   );
