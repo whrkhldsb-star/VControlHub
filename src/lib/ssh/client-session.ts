@@ -15,14 +15,21 @@ import {
   stripHostKeyFingerprintPrefix,
   type SshConnectionParams,
 } from "./client-connection";
-import { HostKeyNotPinnedError } from "./refusals";
+import { HostKeyNotPinnedError, SshChannelsBusyError } from "./refusals";
 
 type PooledSsh = {
   client: Client;
   active: number;
+  /** Operations waiting for a channel, longest first. */
+  waiting: Array<() => void>;
   idleTimer: NodeJS.Timeout | null;
   closed: boolean;
 };
+
+/** sshd refuses a channel past its MaxSessions, 10 by default ("Channel open failure"). */
+const MAX_POOLED_CHANNELS = 8;
+/** How long an operation with no deadline of its own waits for a channel. */
+const CHANNEL_WAIT_MS = 30_000;
 
 const sshPool = new Map<string, { pending: Promise<PooledSsh>; dial: AbortController }>();
 const sshFailureBackoff = new Map<string, { until: number; message: string; level: string | undefined }>();
@@ -56,7 +63,7 @@ function shouldPoolSsh(input: SshConnectionParams) {
   return !input.freshConnection && !input.onHostKeySha256 && !input.rejectUnknownHostKeyAfterCapture;
 }
 
-async function acquirePooledSsh(rawInput: SshConnectionParams) {
+async function acquirePooledSsh(rawInput: SshConnectionParams, deadline: number): Promise<{ key: string; entry: PooledSsh }> {
   const input = await resolveDialParams(rawInput);
   const key = sshPoolKey(input);
   const backoff = sshFailureBackoff.get(key);
@@ -72,11 +79,13 @@ async function acquirePooledSsh(rawInput: SshConnectionParams) {
     const pending = connectSsh(createSshConfig(input), dial.signal).then((client) => {
       handshakeCompleted = true;
       assertSshClientOpen(client);
-      const entry: PooledSsh = { client, active: 0, idleTimer: null, closed: false };
+      const entry: PooledSsh = { client, active: 0, waiting: [], idleTimer: null, closed: false };
       const close = () => {
         entry.closed = true;
         if (entry.idleTimer) clearTimeout(entry.idleTimer);
         if (sshPool.get(key) === slot) sshPool.delete(key);
+        // Waiting operations dial a connection of their own.
+        for (const wake of entry.waiting.splice(0)) wake();
       };
       client.once("close", close);
       client.once("end", close);
@@ -102,17 +111,49 @@ async function acquirePooledSsh(rawInput: SshConnectionParams) {
   slot.dial.signal.throwIfAborted();
   if (entry.closed) {
     if (sshPool.get(key) === slot) sshPool.delete(key);
-    return acquirePooledSsh(input);
+    return acquirePooledSsh(input, deadline);
   }
   if (entry.idleTimer) {
     clearTimeout(entry.idleTimer);
     entry.idleTimer = null;
   }
-  entry.active += 1;
+  if (entry.active < MAX_POOLED_CHANNELS) entry.active += 1;
+  else {
+    await waitForChannel(entry, input.signal, deadline);
+    if (entry.closed) return acquirePooledSsh(input, deadline);
+  }
   return { key, entry };
 }
 
+/** Wait in turn for the channel a finishing operation hands over, until this operation's deadline or abort. */
+function waitForChannel(entry: PooledSsh, signal: AbortSignal | undefined, deadline: number) {
+  return new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) return reject(new DOMException("SSH channel wait cancelled", "AbortError"));
+    const stop = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", aborted);
+    };
+    const take = () => {
+      stop();
+      resolve();
+    };
+    const leave = (error: Error) => {
+      const place = entry.waiting.indexOf(take);
+      if (place >= 0) entry.waiting.splice(place, 1);
+      stop();
+      reject(error);
+    };
+    const aborted = () => leave(new DOMException("SSH channel wait cancelled", "AbortError"));
+    const timer = setTimeout(() => leave(new SshChannelsBusyError()), deadline - Date.now());
+    signal?.addEventListener("abort", aborted, { once: true });
+    entry.waiting.push(take);
+  });
+}
+
 function releasePooledSsh(key: string, entry: PooledSsh) {
+  // The channel passes straight to the operation that has waited longest.
+  const next = entry.closed ? undefined : entry.waiting.shift();
+  if (next) return next();
   entry.active = Math.max(0, entry.active - 1);
   if (entry.active === 0 && !entry.closed) {
     entry.idleTimer = setTimeout(() => {
@@ -168,7 +209,8 @@ export async function withReusableSshClient<T>(
       client.end();
     }
   }
-  const { key, entry } = await waitForSshResource(acquirePooledSsh(input), input.signal, ({ key, entry }) => releasePooledSsh(key, entry));
+  const pooled = acquirePooledSsh(input, Date.now() + CHANNEL_WAIT_MS);
+  const { key, entry } = await waitForSshResource(pooled, input.signal, ({ key, entry }) => releasePooledSsh(key, entry));
   try {
     assertSshClientOpen(entry.client);
     return await operation(entry.client);
@@ -319,7 +361,9 @@ export async function executeSshCommand(input: RemoteCommandInput, agentFallback
      client.end();
    }
  }
- const { key, entry } = await waitForSshResource(acquirePooledSsh(input), input.signal, ({ key, entry }) => releasePooledSsh(key, entry));
+ // A command waits for a channel no longer than it may run.
+ const pooled = acquirePooledSsh(input, Date.now() + (input.timeout ?? 120_000));
+ const { key, entry } = await waitForSshResource(pooled, input.signal, ({ key, entry }) => releasePooledSsh(key, entry));
  try {
    await assertCurrentCommandEndpoint(input);
    return await execCommandOnClient(entry.client, input.command, input.timeout ?? 120_000, input.signal, input.stdin);

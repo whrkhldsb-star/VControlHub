@@ -3,7 +3,9 @@ import type { EventEmitter as EventEmitterType } from "node:events";
 import { PassThrough } from "node:stream";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const state = vi.hoisted(() => ({ handshake: "ready", connectCount: 0, endCount: 0, sftpOpenCount: 0, sftpEndCount: 0, read: vi.fn(), lastConfig: null as Record<string, unknown> | null }));
+const state = vi.hoisted(() => ({ handshake: "ready", connectCount: 0, endCount: 0, sftpOpenCount: 0, sftpEndCount: 0, read: vi.fn(), lastConfig: null as Record<string, unknown> | null,
+  /** Commands that run until the test ends them, when holdCommands is set. */
+  holdCommands: false, running: [] as Array<{ command: string; end: () => void }> }));
 
 vi.mock("ssh2", async () => {
   const { EventEmitter } = await import("node:events");
@@ -21,14 +23,16 @@ vi.mock("ssh2", async () => {
       });
       return this;
     }
-    exec(_command: string, callback: (error: Error | undefined, stream: EventEmitterType & { stderr: EventEmitterType }) => void) {
+    exec(command: string, callback: (error: Error | undefined, stream: EventEmitterType & { stderr: EventEmitterType }) => void) {
       const stream = new EventEmitter() as EventEmitterType & { stderr: EventEmitterType };
       stream.stderr = new EventEmitter();
       callback(undefined, stream);
-      queueMicrotask(() => {
+      const end = () => {
         stream.emit("data", Buffer.from("ok"));
         stream.emit("close", 0);
-      });
+      };
+      if (state.holdCommands) state.running.push({ command, end });
+      else queueMicrotask(end);
     }
     sftp(callback: (error: Error | undefined, sftp: {
       opendir: (path: string, done: (error: undefined, handle: Buffer) => void) => void;
@@ -61,6 +65,7 @@ vi.mock("@/lib/db", () => ({ prisma: { server: { findUnique: findServer } } }));
 vi.mock("@/lib/ssh/agent-transport", () => ({ executeAgentCommand: agent }));
 
 import { buildSshParamsFromServer, closeSshPool, execRemoteCommand, listRemoteDirectory, readRemoteFile } from "../client";
+import { SshChannelsBusyError } from "../refusals";
 import { encryptServerPassword } from "../ssh-key-crypto";
 
 describe("SSH connection pool", () => {
@@ -72,6 +77,8 @@ describe("SSH connection pool", () => {
     state.endCount = 0;
     state.sftpOpenCount = 0;
     state.sftpEndCount = 0;
+    state.holdCommands = false;
+    state.running = [];
   });
 
   const command = { host: "fixture", port: 22, username: "ops", command: "uptime" };
@@ -198,6 +205,41 @@ describe("SSH connection pool", () => {
     await expect(execRemoteCommand({ ...connection, command: "second" })).resolves.toMatchObject({ stdout: "ok", exitCode: 0 });
     expect(state.connectCount).toBe(1);
     expect(state.endCount).toBe(0);
+  });
+
+  it("runs at most eight commands on one connection and starts the others in the order they came", async () => {
+    state.holdCommands = true;
+    const connection = { host: "203.0.113.10", port: 22, username: "root", password: "secret" };
+    const commands = Array.from({ length: 10 }, (_, index) => execRemoteCommand({ ...connection, command: `job-${index}` }));
+    await vi.waitFor(() => expect(state.running).toHaveLength(8));
+    expect(state.running.map(({ command }) => command)).toEqual(["job-0", "job-1", "job-2", "job-3", "job-4", "job-5", "job-6", "job-7"]);
+    state.running[3]!.end();
+    await vi.waitFor(() => expect(state.running).toHaveLength(9));
+    state.running[0]!.end();
+    await vi.waitFor(() => expect(state.running).toHaveLength(10));
+    expect(state.running.slice(8).map(({ command }) => command)).toEqual(["job-8", "job-9"]);
+    for (const { end } of state.running) end();
+    await expect(Promise.all(commands)).resolves.toHaveLength(10);
+    expect(state.connectCount).toBe(1);
+  });
+
+  it("lets a waiting command leave at its own deadline or abort, and hands the channel to the next in line", async () => {
+    state.holdCommands = true;
+    const connection = { host: "203.0.113.10", port: 22, username: "root", password: "secret" };
+    const holders = Array.from({ length: 8 }, (_, index) => execRemoteCommand({ ...connection, command: `long-${index}` }));
+    await vi.waitFor(() => expect(state.running).toHaveLength(8));
+    const abort = new AbortController();
+    const cancelled = execRemoteCommand({ ...connection, command: "cancelled", signal: abort.signal });
+    const late = execRemoteCommand({ ...connection, command: "late", timeout: 50 });
+    const next = execRemoteCommand({ ...connection, command: "next" });
+    await expect(late).rejects.toBeInstanceOf(SshChannelsBusyError);
+    abort.abort();
+    await expect(cancelled).rejects.toMatchObject({ name: "AbortError" });
+    state.running[0]!.end();
+    await vi.waitFor(() => expect(state.running).toHaveLength(9));
+    expect(state.running[8]!.command).toBe("next");
+    for (const { end } of state.running) end();
+    await expect(Promise.all([...holders, next])).resolves.toHaveLength(9);
   });
 
   it("closes every SFTP channel while retaining the pooled SSH connection", async () => {
