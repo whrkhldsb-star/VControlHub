@@ -3,8 +3,9 @@ import { test, expect, prisma, responseFor } from "./helpers/local-journey";
 test("incident UI: acknowledge, filter and confirm resolution only in its customer", async ({ lab }) => {
 	const teamId = await lab.team("incident"), other = await lab.team("outside");
 	const user = await lab.actor(teamId, ["notification:manage"]), ctx = await lab.context(user);
-	const serverId = await lab.server(teamId);
-	const rule = await prisma.alertRule.create({ data: { name: lab.key, teamId, metric: "cpu_usage", operator: "gt", threshold: 90, enabled: false, serverIds: [serverId], notifyChannels: [] } });
+	// Both switched on: the evaluation, which runs every minute, closes an alert of a rule or a server that is off.
+	const serverId = await lab.server(teamId, true);
+	const rule = await prisma.alertRule.create({ data: { name: lab.key, teamId, metric: "cpu_usage", operator: "gt", threshold: 90, serverIds: [serverId], notifyChannels: [] } });
 	lab.defer(() => prisma.alertRule.deleteMany({ where: { id: rule.id } }));
 	const incident = await prisma.alertIncident.create({ data: { fingerprint: lab.key, ruleId: rule.id, serverId, serverName: serverId, title: lab.key, message: "Threshold exceeded", metric: rule.metric, operator: rule.operator, threshold: 90, value: 95 } });
 	const page = await lab.page(ctx, `/alert-rules?incident=${incident.id}`);
