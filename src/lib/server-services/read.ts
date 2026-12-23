@@ -13,7 +13,7 @@ import { encodePowerShellProgram } from "@/lib/command/template-command";
 import { prisma } from "@/lib/db";
 import { AppError, BusinessError, ForbiddenError, NotFoundError } from "@/lib/errors";
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { sortServices } from "./availability";
+import { markPlatformHost, sortServices } from "./availability";
 import { checkedWindowsServiceName, serviceSystemOf, systemdLogCommand } from "./commands";
 import { parseSystemdServices, SYSTEMD_LIST_PROGRAM } from "./systemd";
 import type { ServiceListDto, ServiceLogDto, ServiceSystem } from "./types";
@@ -87,7 +87,7 @@ export async function listServerServices(session: SessionPayload, serverId: stri
 	} else {
 		const listing = parseSystemdServices(stdout);
 		if (!listing.supported) refuse("unsupported", apiCopy("apiCopy.services.system.unsupported"));
-		services = listing.services.length > 0 || read.exitCode === 0 ? listing.services : null;
+		services = listing.services.length > 0 || read.exitCode === 0 ? markPlatformHost(listing.services) : null;
 	}
 	if (!services) refuse("failed", apiCopy("apiCopy.services.read.failed", { v0: reason() }), 502);
 	return { system, services: sortServices(services), transport: read.transport, readAt: new Date().toISOString() };

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sortServices } from "../availability";
+import { markPlatformHost, sortServices } from "../availability";
 import { NO_SYSTEMD_MARK, parseSystemdServices } from "../systemd";
 import type { ManagedService } from "../types";
 import { parseWindowsServices } from "../windows";
@@ -81,5 +81,30 @@ describe("the Windows list", () => {
 	it("reads a single object as one service, and refuses output that is no list", () => {
 		expect(parseWindowsServices(WINDOWS_ONE)).toEqual([expect.objectContaining({ name: "W3SVC", state: "running" })]);
 		expect(parseWindowsServices("Get-CimInstance : Access denied")).toBeNull();
+	});
+});
+
+describe("the host the platform itself runs on", () => {
+	const unit = (name: string, state: ManagedService["state"] = "running"): ManagedService => ({
+		name, description: "", state, startup: "boot", delayed: false, since: null, attention: null, exitCode: null, result: null, platformOwn: false, actions: ["restart", "stop", "disable"],
+	});
+	const marked = (...services: ManagedService[]) => new Map(markPlatformHost(services).map((service) => [service.name, service]));
+	const platform = (prefix: string) => [unit(`${prefix}-next.service`), unit(`${prefix}-worker.service`), unit(`${prefix}-ssh-ws.service`)];
+
+	it("is told by its units, whatever prefix they were installed with; they are left alone and what they need is marked", () => {
+		for (const prefix of ["vcontrolhub", "console"]) {
+			const list = marked(...platform(prefix), unit("postgresql@16-main.service"), unit("caddy.service"), unit("nginx.service", "stopped"), unit("cron.service"));
+			expect(list.get(`${prefix}-worker.service`)).toMatchObject({ platformOwn: true, actions: [] });
+			expect(list.get("postgresql@16-main.service")).toMatchObject({ platformNeeds: true, actions: ["restart", "stop", "disable"] });
+			expect(list.get("caddy.service")?.platformNeeds).toBe(true);
+			// A web server that does not run serves nobody.
+			expect(list.get("nginx.service")?.platformNeeds).toBeUndefined();
+			expect(list.get("cron.service")?.platformNeeds).toBeUndefined();
+		}
+	});
+
+	it("is not any other host with a database, or with a program called next", () => {
+		const list = marked(unit("shop-next.service"), unit("postgresql.service"), unit("nginx.service"));
+		expect([...list.values()].every((service) => !service.platformOwn && !service.platformNeeds)).toBe(true);
 	});
 });

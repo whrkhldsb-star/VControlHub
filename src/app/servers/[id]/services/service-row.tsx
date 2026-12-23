@@ -16,9 +16,18 @@ const TONES: Record<ServiceState, StatusTone> = {
 
 const KNOWN_RESULTS = new Set(["exit-code", "signal", "timeout", "core-dump", "watchdog", "start-limit-hit", "resources"]);
 
+/** What a refusal in the server's own words asks of its owner. */
+export function refusalHint(reason: string | undefined): string | null {
+	if (!reason) return null;
+	if (/\bsudo: (?:a password is required|a terminal is required|no tty present)|is not in the sudoers file|Interactive authentication required/i.test(reason)) return "serverServices.hint.sudo";
+	if (/Access is denied|拒绝访问|PermissionDenied/i.test(reason)) return "serverServices.hint.protected";
+	return null;
+}
+
 /** What the last press did, in the row: in progress, waiting for a person, or how it ended. */
 function CommandLine({ entry, canAskAi, askHref, onLog }: { entry: TrackedServiceCommand; canAskAi: boolean; askHref: string; onLog?: () => void }) {
 	const { t } = useI18n();
+	const hint = entry.phase === "failed" ? refusalHint(entry.reason) : null;
 	const tone = entry.phase === "done" ? "text-[var(--success)]" : entry.phase === "failed" || entry.phase === "rejected" ? "text-[var(--danger)]" : "text-[var(--text-secondary)]";
 	const words = (() => {
 		switch (entry.phase) {
@@ -36,6 +45,7 @@ function CommandLine({ entry, canAskAi, askHref, onLog }: { entry: TrackedServic
 	return (
 		<div role="status" className={`mt-1 flex flex-wrap items-center gap-2 text-xs ${tone}`}>
 			<span className="break-words">{words}</span>
+			{hint ? <span className="break-words text-[var(--text-secondary)]">{t(hint)}</span> : null}
 			{entry.commandId && (entry.phase === "waiting" || entry.phase === "failed" || entry.phase === "unknown" || entry.phase === "unfollowed")
 				? <ButtonLink size="xs" variant="ghost" href={commandRequestHref(entry.commandId)}>{t("serverServices.progress.viewRequest")}</ButtonLink> : null}
 			{entry.phase === "failed" && entry.commandId ? (
@@ -62,7 +72,9 @@ export function ServiceRow({ service, serverId, serverName, entry, canFile, canA
 	const { t, locale } = useI18n();
 	const busy = entry?.phase === "filing" || entry?.phase === "running";
 	const actions = canFile ? service.actions : [];
-	const askHref = askAiHref(t("serverServices.askAiQuestion", { service: service.name, server: serverName }), serverId);
+	const askHref = askAiHref(entry?.phase === "failed" && entry.reason
+		? t("serverServices.askAiRefusedQuestion", { action: t(`serverServices.action.${entry.action}`), service: service.name, server: serverName, reason: entry.reason })
+		: t("serverServices.askAiQuestion", { service: service.name, server: serverName }), serverId);
 	const action = (name: ServiceAction): RowAction => ({ label: t(`serverServices.action.${name}`), onSelect: () => onAction(name), busy, danger: name === "stop" });
 	const [primary, ...rest] = actions;
 	const startup = service.startup === "boot" && service.delayed ? "bootDelayed" : service.startup;
@@ -73,7 +85,8 @@ export function ServiceRow({ service, serverId, serverName, entry, canFile, canA
 		service.result && service.result.startsWith("service-specific:") ? null
 			: service.result ? (KNOWN_RESULTS.has(service.result) ? t(`serverServices.result.${service.result}`) : t("serverServices.result.other", { result: service.result })) : null,
 		service.attention === "restart_loop" ? t("serverServices.restartLoop") : null,
-		service.platformOwn ? t("serverServices.platformOwn") : null,
+		service.platformOwn ? t(/^vch-|agent/i.test(service.name) ? "serverServices.platformOwn" : "serverServices.platformItself") : null,
+		service.platformNeeds ? t("serverServices.platformNeeds") : null,
 	].filter(Boolean);
 	return (
 		<li data-service={service.name} className="flex flex-col gap-2 border-b border-[var(--border)] px-4 py-3 last:border-b-0 sm:flex-row sm:items-start sm:justify-between sm:px-5">

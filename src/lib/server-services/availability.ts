@@ -32,6 +32,23 @@ export function actionsFor(input: {
 	return actions;
 }
 
+/** What a platform installed from deploy/systemd stands on when it runs on the same host. */
+const PLATFORM_NEEDS = /^(?:postgres(?:ql)?(?:[@-][\w.@-]+)?|caddy|nginx|apache2|httpd|haproxy|traefik|redis(?:-server)?|valkey(?:-server)?)\.service$/;
+
+/**
+ * The host the platform itself runs on is told by its units, which share a prefix an installation may choose
+ * (`<prefix>-next`, `-worker`, `-ssh-ws`). They are not changed from the page, and what they need is marked: with its
+ * database or its web server stopped, this page cannot be opened to start it again.
+ */
+export function markPlatformHost(services: ManagedService[]): ManagedService[] {
+	const names = new Set(services.map(({ name }) => name));
+	const prefix = services.map(({ name }) => /^([\w.-]+)-next\.service$/.exec(name)?.[1])
+		.find((found) => found && names.has(`${found}-worker.service`) && names.has(`${found}-ssh-ws.service`));
+	if (!prefix) return services;
+	return services.map((service) => (service.name.startsWith(`${prefix}-`) ? { ...service, platformOwn: true, actions: [] }
+		: RUNNING.has(service.state) && PLATFORM_NEEDS.test(service.name) ? { ...service, platformNeeds: true } : service));
+}
+
 /** What needs attention first, then by name. */
 export function sortServices(services: ManagedService[]): ManagedService[] {
 	return [...services].sort((a, b) => Number(Boolean(b.attention)) - Number(Boolean(a.attention))

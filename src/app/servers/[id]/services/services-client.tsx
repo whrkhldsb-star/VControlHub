@@ -39,7 +39,7 @@ export function ServerServicesClient({ server, canFile, canFollow, canAskAi }: {
 		keepPreviousData: true,
 	});
 	const commands = useServiceCommands({ serverId: server.id, canFollow, onSettled: () => void list.reload() });
-	const { severe } = commands;
+	const { severe, tracked } = commands;
 	const [chosen, setChosen] = useState<Filter | null>(null);
 	const [query, setQuery] = useState("");
 	const [limit, setLimit] = useState(PAGE);
@@ -51,11 +51,14 @@ export function ServerServicesClient({ server, canFile, canFollow, canAskAi }: {
 		running: services.filter(matches("running")).length,
 		all: services.length,
 	}), [services]);
-	// Opened with nothing to look at first, the page shows what runs.
-	const filter: Filter = chosen ?? (counts.attention > 0 ? "attention" : "running");
+	// Opened with nothing to look at first, the page shows what runs. Decided once: repairing the last one changes no list.
+	const [opened, setOpened] = useState<Filter | null>(null);
+	if (opened === null && list.data) setOpened(counts.attention > 0 ? "attention" : "running");
+	const filter: Filter = chosen ?? opened ?? "running";
 	const needle = query.trim().toLowerCase();
-	const shown = useMemo(() => services.filter(matches(filter)).filter((service) =>
-		!needle || service.name.toLowerCase().includes(needle) || service.description.toLowerCase().includes(needle)), [services, filter, needle]);
+	// What was changed on this visit stays in sight with its outcome, whatever list it belongs to now.
+	const shown = useMemo(() => services.filter((service) => matches(filter)(service) || tracked[service.name] !== undefined).filter((service) =>
+		!needle || service.name.toLowerCase().includes(needle) || service.description.toLowerCase().includes(needle)), [services, filter, needle, tracked]);
 
 	const empty = needle ? t("serverServices.empty.search", { query: query.trim() })
 		: services.length === 0 ? t("serverServices.empty.none") : t(`serverServices.empty.${filter === "all" ? "none" : filter}`);
@@ -113,10 +116,11 @@ export function ServerServicesClient({ server, canFile, canFollow, canAskAi }: {
 									service={service}
 									serverId={server.id}
 									serverName={server.name}
-									entry={commands.tracked[service.name]}
+									entry={tracked[service.name]}
 									canFile={canFile}
 									canAskAi={canAskAi}
-									onAction={(action) => void commands.run(service.name, action)}
+									onAction={(action) => (service.platformNeeds && (action === "stop" || action === "disable")
+										? commands.ask(service.name, action) : void commands.run(service.name, action))}
 									onLog={canFollow ? () => setLogOf(service.name) : undefined}
 								/>
 							))}
@@ -134,8 +138,8 @@ export function ServerServicesClient({ server, canFile, canFollow, canAskAi }: {
 			<ServiceLogDialog serverId={server.id} name={logOf} system={system} onClose={() => setLogOf(null)} />
 			<ConfirmDialog
 				open={severe !== null}
-				title={severe ? t("serverServices.severe.title", { action: t(`serverServices.action.${severe.action}`), service: severe.name }) : ""}
-				description={severe ? <SevereCommand lead={t("serverServices.severe.lead", { server: server.name })} riskReasons={severe.riskReasons} where={null} command={null} /> : undefined}
+				title={severe ? t(`serverServices.severe.title.${severe.action}`, { service: severe.name }) : ""}
+				description={severe ? <SevereCommand lead={t(severe.platformNeeds ? "serverServices.severe.platformLead" : "serverServices.severe.lead", { server: server.name, service: severe.name })} riskReasons={severe.riskReasons} where={null} command={null} /> : undefined}
 				cancelLabel={t("common.cancel")}
 				confirmLabel={severe ? t(`serverServices.action.${severe.action}`) : ""}
 				confirmVariant="danger-solid"

@@ -34,7 +34,7 @@ const page = (props: Partial<Parameters<typeof ServerServicesClient>[0]> = {}, l
 const row = (name: string) => screen.getByText(name).closest("[data-service]") as HTMLElement;
 const listReads = () => vi.mocked(api.get).mock.calls.filter(([url]) => url === "/api/servers/srv-1/services").length;
 
-beforeEach(() => { vi.resetAllMocks(); });
+beforeEach(() => { vi.resetAllMocks(); sessionStorage.clear(); });
 
 describe("the services page", () => {
 	it("opens on what needs attention, and finds the others by filter and search", async () => {
@@ -108,6 +108,83 @@ describe("the services page", () => {
 		expect(await screen.findByText("nginx.service")).toBeInTheDocument();
 		expect(screen.getByText("You can see the services but cannot file commands.")).toBeInTheDocument();
 		expect(within(row("nginx.service")).queryByRole("button", { name: "Restart" })).toBeNull();
+	});
+
+	it("follows a command that was still running when the page was left, and says once how it ended", async () => {
+		answer([NGINX], () => ({ status: "RUNNING", targets: [{ status: "RUNNING" }] }));
+		vi.mocked(api.post).mockResolvedValue({ commandId: "cmd-1", status: "RUNNING", requiresApproval: false, riskLevel: "medium" });
+		const first = page();
+		await screen.findByText("nginx.service");
+		fireEvent.click(within(row("nginx.service")).getByRole("button", { name: "重启" }));
+		await waitFor(() => expect(row("nginx.service")).toHaveTextContent("正在重启"));
+		first.unmount();
+
+		answer([NGINX], () => ({ status: "COMPLETED", targets: [{ status: "COMPLETED" }] }));
+		const second = page();
+		await screen.findByText("nginx.service");
+		await waitFor(() => expect(row("nginx.service")).toHaveTextContent("已重启"), { timeout: 5_000 });
+		second.unmount();
+
+		page();
+		await screen.findByText("nginx.service");
+		expect(row("nginx.service")).not.toHaveTextContent("已重启");
+	});
+
+	it("stops following a request that is gone, instead of asking for it for ever", async () => {
+		sessionStorage.setItem("vch-service-commands:srv-1", JSON.stringify({ "nginx.service": { action: "restart", phase: "running", commandId: "cmd-old" }, "app.service": { action: "explode", commandId: "x" } }));
+		vi.mocked(api.get).mockImplementation(async (url: string) => {
+			if (url.startsWith("/api/commands/")) throw new ApiError(404, { code: "NOT_FOUND", message: "没有这个命令" });
+			return { system: "systemd", services: [NGINX, BROKEN], transport: "agent", readAt: "2026-12-23T03:00:00Z" } as never;
+		});
+		page();
+		fireEvent.click(await screen.findByRole("tab", { name: /全部/ }));
+		await waitFor(() => expect(row("nginx.service")).toHaveTextContent("结果未知"), { timeout: 5_000 });
+		expect(sessionStorage.getItem("vch-service-commands:srv-1")).toBeNull();
+		expect(vi.mocked(api.get).mock.calls.filter(([url]) => String(url).startsWith("/api/commands/")).map(([url]) => url)).toEqual(["/api/commands/cmd-old"]);
+	});
+
+	it("says what a refusal in the server's own words asks for, and hands it to the assistant", async () => {
+		answer([NGINX], () => ({ status: "FAILED", targets: [{ status: "FAILED", stderr: "sudo: a password is required\n" }] }));
+		vi.mocked(api.post).mockResolvedValue({ commandId: "cmd-1", status: "RUNNING", requiresApproval: false, riskLevel: "medium" });
+		page();
+		await screen.findByText("nginx.service");
+		fireEvent.click(within(row("nginx.service")).getByRole("button", { name: "重启" }));
+		await waitFor(() => expect(row("nginx.service")).toHaveTextContent("登录账号需要免密码的 sudo"), { timeout: 5_000 });
+		expect(decodeURIComponent(within(row("nginx.service")).getByRole("link", { name: "问 AI" }).getAttribute("href")!).replaceAll("+", " "))
+			.toContain("对服务 nginx.service 执行“重启”失败了：sudo: a password is required");
+	});
+
+	it("keeps a service that was repaired or stopped here in sight, with how it went", async () => {
+		const ended = () => ({ status: "COMPLETED", targets: [{ status: "COMPLETED" }] });
+		answer([BROKEN, NGINX], ended);
+		vi.mocked(api.post).mockResolvedValue({ commandId: "cmd-1", status: "RUNNING", requiresApproval: false, riskLevel: "medium" });
+		page();
+		await screen.findByText("app.service");
+		answer([service("app.service"), NGINX], ended);
+		fireEvent.click(within(row("app.service")).getByRole("button", { name: "重启" }));
+		await waitFor(() => expect(row("app.service")).toHaveTextContent("运行中"), { timeout: 5_000 });
+		expect(row("app.service")).toHaveTextContent("已重启");
+		expect(screen.getByRole("tab", { name: /需要留意/ })).toHaveAttribute("aria-selected", "true");
+		expect(screen.queryByText("nginx.service")).toBeNull();
+	});
+
+	it("asks before what this site itself needs is stopped, and says what follows", async () => {
+		const database = service("postgresql.service", { actions: ["restart", "stop", "disable"], platformNeeds: true });
+		answer([database, service("vcontrolhub-next.service", { platformOwn: true, actions: [] })], () => ({ status: "COMPLETED", targets: [{ status: "COMPLETED" }] }));
+		vi.mocked(api.post).mockResolvedValue({ commandId: "cmd-1", status: "RUNNING", requiresApproval: false, riskLevel: "medium" });
+		page();
+		await screen.findByText("postgresql.service");
+		expect(row("postgresql.service")).toHaveTextContent("VControlHub 自己在用");
+		expect(row("vcontrolhub-next.service")).toHaveTextContent("VControlHub 自己：不在此页更改");
+		fireEvent.click(within(row("postgresql.service")).getByRole("button", { name: /更多操作/ }));
+		fireEvent.click(await screen.findByRole("menuitem", { name: "停止" }));
+		const dialog = await screen.findByRole("dialog", { name: "停止 postgresql.service？" });
+		expect(dialog).toHaveTextContent("停了它，这个网站就打不开");
+		expect(api.post).not.toHaveBeenCalled();
+		fireEvent.click(within(dialog).getByRole("button", { name: "取消" }));
+		// A restart leaves it running: one press, as everywhere.
+		fireEvent.click(within(row("postgresql.service")).getByRole("button", { name: "重启" }));
+		await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/servers/srv-1/services", { action: "restart", name: "postgresql.service" }));
 	});
 
 	it("does not offer a log to an account that may not read what commands print", async () => {

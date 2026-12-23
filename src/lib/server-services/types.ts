@@ -33,8 +33,10 @@ export type ManagedService = {
 	/** The exit code Windows recorded, or systemd's result of the last run ("exit-code", "timeout"…). */
 	exitCode: number | null;
 	result: string | null;
-	/** One of this platform's own services on the server (its Agent): shown, never changed from the page. */
+	/** One of this platform's own services on the server (its Agent, or the platform itself): shown, never changed from the page. */
 	platformOwn: boolean;
+	/** On the host the platform runs on, what it stands on (its database, its web server): stopping it asks first. */
+	platformNeeds?: true;
 	/** What the page offers for it, the primary action first. */
 	actions: ServiceAction[];
 };
