@@ -3,6 +3,7 @@
 import { ButtonLink } from "@/components/action-button";
 import { AlertTriangle, Check, Clock, Info } from "@/components/icons";
 import { attentionTone, countAttention, type AttentionCheck, type AttentionKind } from "@/lib/dashboard/attention";
+import { localizeRequestTitle } from "@/lib/i18n/request-title";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { cn } from "@/lib/ui/cn";
 
@@ -104,8 +105,8 @@ export function DashboardAttention({ checks, checkedAt, serverState }: {
 								<div className="min-w-0">
 									<p className="text-sm font-medium text-[var(--text-primary)]">{t((check.atLeast && COPY[check.kind].foundAtLeast) || COPY[check.kind].found, { count: check.count })}</p>
 									{check.latest ? (
-										<p className="mt-0.5 truncate text-xs text-[var(--text-muted)]" title={check.latest}>
-											{t("dashboard.attention.latest", { title: check.latest })}
+										<p className="mt-0.5 truncate text-xs text-[var(--text-muted)]" title={localizeRequestTitle(check.latest, t)}>
+											{t("dashboard.attention.latest", { title: localizeRequestTitle(check.latest, t) })}
 										</p>
 									) : null}
 								</div>

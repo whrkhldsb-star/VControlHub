@@ -96,6 +96,14 @@ describe("DashboardAttention", () => {
 		expect(within(block).queryByText(/24 h/)).not.toBeInTheDocument();
 	});
 
+	it("names a request the platform filed in the reader's language", () => {
+		for (const [locale, latest] of [["zh", "最近一条：部署：升级 nginx"], ["en", "Latest: Deployment: 升级 nginx"]] as const) {
+			const { unmount } = renderBlock(buildAttentionChecks({ openIncidents: null, failedTasks: null, pendingApprovals: [{ title: "Deployment: 升级 nginx" }], now }), locale);
+			expect(screen.getByText(latest)).toBeInTheDocument();
+			unmount();
+		}
+	});
+
 	it("is not drawn for an account that can see none of the checks", () => {
 		const { container } = renderBlock([]);
 		expect(container).toBeEmptyDOMElement();
