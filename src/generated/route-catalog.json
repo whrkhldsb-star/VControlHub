@@ -1,11 +1,11 @@
 {
-  "generatedAt": "2026-12-23T01:49:55.611Z",
+  "generatedAt": "2026-12-23T02:40:50.326Z",
   "summary": {
     "sidebarMain": 28,
     "sidebarSystem": 11,
     "sidebarMobile": 4,
     "pages": 59,
-    "apiRoutes": 233,
+    "apiRoutes": 236,
     "permissionsDefined": 54
   },
   "sidebar": {
@@ -929,6 +929,51 @@
     {
       "path": "/api/account/password",
       "file": "src/app/api/account/password/route.ts",
+      "methods": [
+        "POST"
+      ],
+      "guardMode": "withApiRoute",
+      "declaredPermissions": [],
+      "methodPermissions": {
+        "POST": []
+      },
+      "methodPermissionGroups": {
+        "POST": []
+      }
+    },
+    {
+      "path": "/api/account/sessions",
+      "file": "src/app/api/account/sessions/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "guardMode": "withApiRoute",
+      "declaredPermissions": [],
+      "methodPermissions": {
+        "GET": []
+      },
+      "methodPermissionGroups": {
+        "GET": []
+      }
+    },
+    {
+      "path": "/api/account/sessions/signout-others",
+      "file": "src/app/api/account/sessions/signout-others/route.ts",
+      "methods": [
+        "POST"
+      ],
+      "guardMode": "withApiRoute",
+      "declaredPermissions": [],
+      "methodPermissions": {
+        "POST": []
+      },
+      "methodPermissionGroups": {
+        "POST": []
+      }
+    },
+    {
+      "path": "/api/account/sessions/signout",
+      "file": "src/app/api/account/sessions/signout/route.ts",
       "methods": [
         "POST"
       ],
