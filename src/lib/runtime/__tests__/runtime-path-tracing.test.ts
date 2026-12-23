@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { statSync } from "node:fs";
+import { readdirSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { transform } from "esbuild";
@@ -14,13 +14,8 @@ function outsideRepo(relative: string) {
   return path.isAbsolute(relative) || relative === ".." || relative.startsWith(".." + path.sep);
 }
 
-it("keeps host directories out of Next's trace of runtime, SSH and backup paths", async () => {
-  const entries = [
-    "src/lib/runtime/platform-paths.ts",
-    "src/lib/runtime/work-dirs.ts",
-    "src/lib/command/service-ssh.ts",
-    "scripts/lib/backup-common.mjs",
-  ];
+/** What Next's build would trace from these sources, and every path outside the repository it would have looked at. */
+async function traced(entries: string[]) {
   const externalProbes = new Set<string>();
   const trace = await nodeFileTrace(entries, {
     base,
@@ -45,7 +40,7 @@ it("keeps host directories out of Next's trace of runtime, SSH and backup paths"
       }
       if (!/\.tsx?$/.test(file)) return source;
       const loader = file.endsWith(".tsx") ? "tsx" : "ts";
-      return (await transform(source, { loader, format: "esm", target: "node22" })).code;
+      return (await transform(source, { loader, format: "esm", target: "node22", jsx: "automatic" })).code;
     },
     async stat(file: string) {
       // Catch a regression before NFT can recurse through the actual user profile.
@@ -56,8 +51,34 @@ it("keeps host directories out of Next's trace of runtime, SSH and backup paths"
       return statSync(file, { throwIfNoEntry: false }) ?? null;
     },
   });
+  return { trace, externalProbes };
+}
+
+it("keeps host directories out of Next's trace of runtime, SSH and backup paths", async () => {
+  const entries = [
+    "src/lib/runtime/platform-paths.ts",
+    "src/lib/runtime/work-dirs.ts",
+    "src/lib/command/service-ssh.ts",
+    "scripts/lib/backup-common.mjs",
+  ];
+  const { trace, externalProbes } = await traced(entries);
   expect([...trace.warnings]).toEqual([]);
   for (const entry of entries) expect(trace.fileList).toContain(path.normalize(entry));
   expect([...externalProbes]).toEqual([]);
   expect([...trace.fileList, ...trace.esmFileList].filter(outsideRepo)).toEqual([]);
 });
+
+/** Large directories of a Linux host: named alone or with something unknown behind it, each is listed file by file. */
+const HOST_ROOTS = new Set(["bin", "boot", "dev", "etc", "home", "lib", "mnt", "opt", "proc", "root", "run", "sbin", "srv", "sys", "tmp", "usr", "var"]);
+const HOST_BRANCHES = new Set(["home", "usr", "var"]);
+
+it("names no large directory of the host in what the pages and routes load", async () => {
+  const entries = readdirSync("src/app", { recursive: true, encoding: "utf8" })
+    .filter((file) => /(?:^|[\\/])(?:route\.ts|page\.tsx|layout\.tsx)$/.test(file) && !file.includes("__tests__"))
+    .map((file) => path.join("src/app", file));
+  expect(entries.length).toBeGreaterThan(250);
+  const { externalProbes } = await traced(entries);
+  const named = [...externalProbes].map((file) => file.slice(path.parse(file).root.length).split(path.sep));
+  expect(named.filter((parts) => HOST_ROOTS.has(parts[0]!) && parts.length <= (HOST_BRANCHES.has(parts[0]!) ? 2 : 1))
+    .map((parts) => `/${parts.join("/")}`)).toEqual([]);
+}, 180_000);

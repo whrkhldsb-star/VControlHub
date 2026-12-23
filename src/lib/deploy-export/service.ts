@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { hostPath } from "@/lib/runtime/platform-paths";
 import { getAppSlug } from "@/lib/settings/app-identity";
 import { prisma } from "@/lib/db";
 import { apiCopy } from "@/lib/i18n/api-copy";
@@ -75,7 +76,7 @@ export function buildPortableDeploymentPackage(options: { domain?: string; appNa
 		`SSH_WS_ALLOWED_ORIGINS="https://${domain}"`,
 		...DANGEROUS_ENV_FLAGS.map((key) => `${key}="false"`),
 	].join("\n");
-	const appDir = "/opt/" + appName;
+	const appDir = hostPath("/opt/" + appName);
 	const unitParams: Record<string, string> = {
 		SITE_NAME: appName, APP_DIR: appDir, APP_SLUG: appName, SERVICE_PREFIX: appName, APP_USER: "vcontrolhub",
 		RUNTIME_ENV_FILE: appDir + "/.env.production", SYSTEMD_PATH: "/usr/local/bin:/usr/bin:/bin",

@@ -21,7 +21,7 @@ All notable changes to VControlHub are documented here. Versions follow Semantic
 - **Adding a server on a phone** starts at the form instead of above it, asks for the login right after the address, and has the customer of the last server chosen.
 - **An AI provider that cannot be reached says why**: refused, domain not found, timed out, certificate, and what to check. It said "AI request failed".
 - **A shared photo, video or recording is shown on its page.** Whoever opened the link saw a file name and two buttons. With a download limit it still waits for a press.
-- **Building from source takes 3 GB of memory instead of 5**, and a minute and a half less: an upgrade checks the application, not its tests.
+- **Building from source takes 3 GB of memory instead of 5**, and a minute and a half less: an upgrade checks the application, not its tests, and no longer lists every file in the machine's `/proc` and `/opt` while it builds.
 - **Only the platform's own services are taken for them.** On the services page a script somebody had named `vcontrolhub-…` was called the platform's Agent and could not be restarted.
 - **"Not found" offers an administrator who has a customer selected to look among all customers.**
 

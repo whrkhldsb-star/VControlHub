@@ -5,7 +5,7 @@ import os from "os";
 
 import { formatBytes } from "@/lib/format/bytes";
 import { readLocalNetworkDeviceStats } from "@/lib/monitoring/local-network";
-import { isWindows } from "@/lib/runtime/platform-paths";
+import { hostPath, isWindows } from "@/lib/runtime/platform-paths";
 
 /**
  * execFile promisified so Windows collectors (PowerShell, netstat) never block
@@ -168,12 +168,12 @@ async function topProcesses(): Promise<TopProcessRow[]> {
 		const totalMemKb = Math.max(os.totalmem() / 1024, 1);
 		const uptime = os.uptime();
 		const cores = os.cpus().length;
-		for (const entry of readdirSync("/proc")) {
+		for (const entry of readdirSync(hostPath("/proc"))) {
 			const pid = Number(entry);
 			if (!pid || pid <= 0) continue;
 			try {
 				const parsed = parseProcessStat(
-					readFileSync(`/proc/${pid}/stat`, "utf-8"),
+					readFileSync(hostPath(`/proc/${pid}/stat`), "utf-8"),
 					uptime,
 					cores,
 				);

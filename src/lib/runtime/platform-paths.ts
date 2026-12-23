@@ -24,6 +24,15 @@ export function runtimeTempRoot(): string {
 }
 
 /**
+ * A path on the host, named where Next's file tracer does not follow it. The tracer takes an absolute path it can
+ * work out for a part of the program, and a directory, or one with something unknown behind it, for everything in it:
+ * `readdirSync("/proc")` and `"/opt/" + name` had every file there listed and kept in memory during a build.
+ */
+export function hostPath(file: string): string {
+  return file;
+}
+
+/**
  * Null device used for OpenSSH `UserKnownHostsFile=` and similar sink paths.
  * Windows OpenSSH resolves the DOS device name `NUL`; POSIX uses /dev/null.
  */
