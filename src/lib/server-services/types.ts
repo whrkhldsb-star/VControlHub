@@ -51,6 +51,8 @@ export type ServiceListDto = {
 
 export type ServiceLogDto = {
 	name: string;
+	/** journalctl ends with the newest line; the Windows log lists each of its two parts newest first. */
+	system: ServiceSystem;
 	/** Masked like every command output. */
 	text: string;
 	truncated: boolean;

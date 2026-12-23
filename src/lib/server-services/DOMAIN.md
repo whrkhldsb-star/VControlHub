@@ -1,7 +1,8 @@
 # Server services (`src/lib/server-services`)
 
-The services of one server, for the services page (`/servers/[id]/services`) and the assistant's `restart_service`, and the
-services marked "tell me when it stops". Public entry `index.ts`; `types.ts`, `watch-types.ts` and `availability.ts` are browser-safe.
+The services of one server, for the services page (`/servers/[id]/services`), the assistant (`restart_service`, `list_services`,
+`read_service_log`) and the MCP endpoint (`list_services`, `read_service_log`, `change_service`), and the services marked "tell me
+when it stops". Public entry `index.ts`; `types.ts`, `watch-types.ts` and `availability.ts` are browser-safe.
 
 ## Invariants
 
@@ -34,8 +35,19 @@ services marked "tell me when it stops". Public entry `index.ts`; `types.ts`, `w
     has named (`<server>/<service>`). In-site notices go to the rule's audience and to whoever marked a service that is
     down, as long as they may read the server; its recovery and escalation go to everybody who was told.
 
+11. **An AI reads what the page reads** (`overview.ts`): `overviewServerServices` is `listServerServices` (so it records the
+   marks it lists) counted in the page's four lists, which `availability.ts` defines once for the page and for it
+   (`inServiceGroup`, `serviceMatchesQuery`); without a list chosen, what needs attention and the marked ones; cut to the
+   caller's bound with the number that matched. `readServiceLogLines` is `readServiceLog` cut to its newest lines.
+12. **An agent's change is the page's command on the agent's path** (`fileAgentServiceAction`): the same builder and title,
+   filed by the caller's command path (the MCP endpoint's, which holds high and critical risk for a person), and a stop
+   rests the mark as the page's does. Stopping or disabling what the platform stands on, on the host it runs on
+   (`platformNeeds`, which only the list tells), is filed for a person: the page asks its person first, an agent cannot
+   answer for one. A list that cannot be read to tell counts as that host.
+
 ## Tests
 
 `__tests__/service-listing.test.ts` (parsers, attention, actions; Windows rows are real output), `__tests__/service-watch.test.ts`
 (watch program and parser on both systems, the state machine, the sentence), `__tests__/service-watch.integration.test.ts`
-(the rule a first mark creates, the incident, rest, scope, deletion), the marks route and page tests, `__tests__/service-commands.test.ts` (builder, hostile names, refusals, classification of every command it makes), `src/app/api/servers/[id]/services/__tests__/route.test.ts`.
+(the rule a first mark creates, the incident, rest, scope, deletion), the marks route and page tests, `__tests__/service-commands.test.ts` (builder, hostile names, refusals, classification of every command it makes), `src/app/api/servers/[id]/services/__tests__/route.test.ts`. The AI's reads and an agent's change: `src/lib/mcp/__tests__/service-tools.test.ts`,
+`service-tools.integration.test.ts` and `src/lib/ai/__tests__/service-read-tools.test.ts`.

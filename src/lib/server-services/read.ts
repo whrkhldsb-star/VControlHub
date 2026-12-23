@@ -5,8 +5,7 @@
  * unknown one. Bounded in time and size, run only when asked.
  */
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import type { SessionPayload } from "@/lib/auth/session";
-import { serverTeamWhere } from "@/lib/auth/team-scope";
+import { serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { runDirectServerCommand, type DirectChannelServer } from "@/lib/command/direct-channel";
 import { maskCommandOutput } from "@/lib/command/output-masker";
 import { encodePowerShellProgram } from "@/lib/command/template-command";
@@ -43,7 +42,7 @@ export function readableSystem(server: DirectChannelServer): ServiceSystem {
 	return system;
 }
 
-async function loadReadableServer(session: SessionPayload, serverId: string): Promise<{ server: DirectChannelServer; system: ServiceSystem }> {
+async function loadReadableServer(session: TeamSession, serverId: string): Promise<{ server: DirectChannelServer; system: ServiceSystem }> {
 	const server = await prisma.server.findFirst({
 		where: { AND: [{ id: serverId }, serverTeamWhere(session, "connect")] },
 		include: { sshKey: true },
@@ -53,7 +52,7 @@ async function loadReadableServer(session: SessionPayload, serverId: string): Pr
 }
 
 /** The server the services page is about, when this account may read its services; null answers like an unknown one. */
-export async function findServicesServer(session: SessionPayload, serverId: string) {
+export async function findServicesServer(session: TeamSession, serverId: string) {
 	return prisma.server.findFirst({
 		where: { AND: [{ id: serverId }, serverTeamWhere(session, "connect")] },
 		select: { id: true, name: true, operatingSystem: true },
@@ -82,7 +81,7 @@ export async function readFrom(access: Record<string, unknown>, server: DirectCh
 	return { transport: outcome.transport, ...outcome.result };
 }
 
-export async function listServerServices(session: SessionPayload, serverId: string): Promise<ServiceListDto> {
+export async function listServerServices(session: TeamSession, serverId: string): Promise<ServiceListDto> {
 	const { server, system } = await loadReadableServer(session, serverId);
 	const program = system === "windows" ? encodePowerShellProgram(WINDOWS_LIST_SCRIPT) : SYSTEMD_LIST_PROGRAM;
 	const read = await readFrom(serverTeamWhere(session, "connect"), server, program);
@@ -102,7 +101,7 @@ export async function listServerServices(session: SessionPayload, serverId: stri
 	return { system, services: sortServices(services), transport: read.transport, readAt: new Date().toISOString() };
 }
 
-export async function readServiceLog(session: SessionPayload, serverId: string, name: string): Promise<ServiceLogDto> {
+export async function readServiceLog(session: TeamSession, serverId: string, name: string): Promise<ServiceLogDto> {
 	if (!sessionHasPermission(session, "command:read")) throw new ForbiddenError(apiCopy("apiCopy.insufficient.permissions.37e6815b"));
 	const { server, system } = await loadReadableServer(session, serverId);
 	const program = system === "windows"
@@ -114,5 +113,5 @@ export async function readServiceLog(session: SessionPayload, serverId: string, 
 		refuse("failed", apiCopy("apiCopy.services.log.read.failed", { v0: firstLine(maskCommandOutput(raw, 2_000) ?? "") || `exit ${read.exitCode}` }), 502);
 	}
 	const text = maskCommandOutput(raw, LOG_OUTPUT_LIMIT) ?? "";
-	return { name, text, truncated: raw.length > LOG_OUTPUT_LIMIT, readAt: new Date().toISOString() };
+	return { name, system, text, truncated: raw.length > LOG_OUTPUT_LIMIT, readAt: new Date().toISOString() };
 }

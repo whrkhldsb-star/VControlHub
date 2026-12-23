@@ -55,3 +55,37 @@ export function sortServices(services: ManagedService[]): ManagedService[] {
 	return [...services].sort((a, b) => Number(Boolean(b.attention)) - Number(Boolean(a.attention))
 		|| a.name.localeCompare(b.name, "en", { sensitivity: "base" }));
 }
+
+/** A unit `markPlatformHost` would mark as what the platform stands on, where the platform runs beside it. */
+export function mayBePlatformNeed(name: string): boolean {
+	return PLATFORM_NEEDS.test(name);
+}
+
+/** The page's four lists of a server's services, in the order it offers them. */
+export const SERVICE_GROUPS = ["attention", "running", "watched", "all"] as const;
+export type ServiceGroup = (typeof SERVICE_GROUPS)[number];
+
+/** Running now: a oneshot unit that ran and exited is not in the "running" list. */
+const RUNNING_NOW: ReadonlySet<ServiceState> = new Set(["running", "restarting", "starting", "stopping", "paused"]);
+
+/** The services marked "tell me when it stops", by name, and whether each is down. */
+export type WatchedByName = ReadonlyMap<string, { down: boolean }>;
+
+/** Whether a service is in one of the page's lists. A marked one that stopped needs attention: the alert about it leads there. */
+export function inServiceGroup(group: ServiceGroup, service: Pick<ManagedService, "name" | "state" | "attention">, watched: WatchedByName): boolean {
+	if (group === "all") return true;
+	if (group === "watched") return watched.has(service.name);
+	if (group === "running") return RUNNING_NOW.has(service.state);
+	return service.attention !== null || watched.get(service.name)?.down === true;
+}
+
+export function countServiceGroups(services: readonly ManagedService[], watched: WatchedByName): Record<ServiceGroup, number> {
+	const count = (group: ServiceGroup) => services.filter((service) => inServiceGroup(group, service, watched)).length;
+	return { attention: count("attention"), running: count("running"), watched: count("watched"), all: services.length };
+}
+
+/** The page's search: the text anywhere in the name or the description, in any case. */
+export function serviceMatchesQuery(service: Pick<ManagedService, "name" | "description">, query: string): boolean {
+	const needle = query.trim().toLowerCase();
+	return !needle || service.name.toLowerCase().includes(needle) || service.description.toLowerCase().includes(needle);
+}

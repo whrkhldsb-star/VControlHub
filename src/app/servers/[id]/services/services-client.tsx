@@ -10,8 +10,8 @@ import { formatDateTime } from "@/lib/datetime/format";
 import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
-import type { ManagedService, ServiceListDto } from "@/lib/server-services/types";
-import type { ServiceWatchDto } from "@/lib/server-services/watch-types";
+import { countServiceGroups, inServiceGroup, SERVICE_GROUPS, serviceMatchesQuery, type ServiceGroup } from "@/lib/server-services/availability";
+import type { ServiceListDto } from "@/lib/server-services/types";
 import { serverDetailsHref } from "@/lib/ui/deep-links";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { ServiceLogDialog } from "./service-log-dialog";
@@ -19,18 +19,9 @@ import { ServiceRow } from "./service-row";
 import { useServiceCommands } from "./use-service-commands";
 import { useServiceWatches } from "./use-service-watches";
 
-type Filter = "attention" | "running" | "watched" | "all";
+type Filter = ServiceGroup;
 /** A Windows server has some 300 services: the list grows on demand instead of rendering them all at once. */
 const PAGE = 60;
-
-const RUNNING = new Set(["running", "restarting", "starting", "stopping", "paused"]);
-
-/** A service of the server's own accord, or a watched one that stopped: the alert about it leads here. */
-const needsAttention = (service: ManagedService, watched: ReadonlyMap<string, ServiceWatchDto>) =>
-	service.attention !== null || watched.get(service.name)?.down === true;
-
-const matches = (filter: Filter, watched: ReadonlyMap<string, ServiceWatchDto>) => (service: ManagedService) =>
-	filter === "all" ? true : filter === "watched" ? watched.has(service.name) : filter === "attention" ? needsAttention(service, watched) : RUNNING.has(service.state);
 
 export function ServerServicesClient({ server, canFile, canFollow, canAskAi }: {
 	server: { id: string; name: string; windows: boolean };
@@ -54,12 +45,7 @@ export function ServerServicesClient({ server, canFile, canFollow, canAskAi }: {
 	const services = useMemo(() => list.data?.services ?? [], [list.data]);
 	const watches = useServiceWatches({ serverId: server.id, refreshKey: list.data?.readAt ?? null });
 	const watched = watches.byName;
-	const counts = useMemo(() => ({
-		attention: services.filter(matches("attention", watched)).length,
-		running: services.filter(matches("running", watched)).length,
-		watched: services.filter(matches("watched", watched)).length,
-		all: services.length,
-	}), [services, watched]);
+	const counts = useMemo(() => countServiceGroups(services, watched), [services, watched]);
 	// The marks are read beside the list and are here first, as a rule: which of the two lists opens depends on them.
 	const known = list.data !== null && (watches.data !== null || watches.failed);
 	// Opened with nothing to look at first, the page shows what runs. Decided once: repairing the last one changes no list.
@@ -69,15 +55,15 @@ export function ServerServicesClient({ server, canFile, canFollow, canAskAi }: {
 	const needle = query.trim().toLowerCase();
 	// What was changed on this visit stays in sight with its outcome, whatever list it belongs to now. Within all of
 	// them, the marked ones come first.
-	const shown = useMemo(() => services.filter((service) => matches(filter, watched)(service) || tracked[service.name] !== undefined).filter((service) =>
-		!needle || service.name.toLowerCase().includes(needle) || service.description.toLowerCase().includes(needle))
+	const shown = useMemo(() => services.filter((service) => inServiceGroup(filter, service, watched) || tracked[service.name] !== undefined)
+		.filter((service) => serviceMatchesQuery(service, needle))
 		.sort((a, b) => (filter === "all" ? Number(watched.has(b.name)) - Number(watched.has(a.name)) : 0)), [services, filter, needle, tracked, watched]);
 	// A service that was removed has no row to take its mark off.
 	const gone = useMemo(() => {
 		const listed = new Set(services.map((service) => service.name));
 		return [...watches.byName.values()].filter((watch) => watch.state === "gone" && !listed.has(watch.name));
 	}, [services, watches.byName]);
-	const filters = (["attention", "running", "watched", "all"] as const).filter((id) => id !== "watched" || counts.watched > 0);
+	const filters = SERVICE_GROUPS.filter((id) => id !== "watched" || counts.watched > 0);
 	// Only a rule that does not tell about these marks is worth a line.
 	const rule = watches.data?.rule ?? null;
 	const ruleLine = watches.byName.size === 0 || rule?.state === "on" ? null : rule?.state ?? "none";
