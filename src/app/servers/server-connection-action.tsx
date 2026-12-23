@@ -19,7 +19,7 @@ export function ServerConnectionAction(props: Props) {
   const look = {
     variant: "ghost" as const, size: props.size, block: props.block,
     "data-tone": "cyan", "data-server-connection": props.protocol,
-    className: props.block ? undefined : "w-36",
+    className: props.block ? undefined : "w-32 sm:w-36",
     icon: <Server aria-hidden="true" />,
   };
   if (props.protocol === "ssh") {

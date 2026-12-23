@@ -40,12 +40,13 @@ export function ServiceLogDialog({ serverId, name, system, askHref, onClose }: {
 			description={t(system === "windows" ? "serverServices.log.sourceWindows" : "serverServices.log.sourceSystemd")}
 			size="2xl"
 			footer={(
-				<>
+				// One row on a phone too: stacked, the four took a quarter of the screen from the log.
+				<div className="flex w-full gap-2 *:flex-1 sm:w-auto sm:*:flex-none">
 					<ActionButton variant="secondary" onClick={() => void copy()} disabled={!text}>{copied ? t("serverServices.log.copied") : t("serverServices.log.copy")}</ActionButton>
 					<ActionButton variant="ghost" onClick={() => void log.reload()} disabled={log.loading}>{t("serverServices.refresh")}</ActionButton>
 					{askHref ? <ButtonLink variant="secondary" href={askHref}>{t("serverServices.action.askAi")}</ButtonLink> : null}
 					<ActionButton variant="primary" onClick={() => { setCopied(false); onClose(); }}>{t("serverServices.log.close")}</ActionButton>
-				</>
+				</div>
 			)}
 		>
 			{log.loading && !log.data ? <InlineLoading label={t("serverServices.log.loading")} /> : null}
