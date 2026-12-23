@@ -78,6 +78,23 @@ describe("shared files listing",() => {
     expect(manager.listing.syncWarning).toBe(diagnostic);
     expect(manager.listing.files[0]?.storageNodeServerId).toBe("server_1");
   });
+  it("calls a directory that is gone from the storage and from the index not found, instead of showing the storage's error", async () => {
+    mocks.permission.mockReturnValue(true);
+    const open = (path?: string) => getFilesListing(session, listFilesQuerySchema.parse({ nodeId: node.id, ...(path ? { path } : {}) }));
+    for (const refusal of ["Scanning /srv/data/gone failed: ENOENT: no such file or directory, scandir '/srv/data/gone'", "Scanning /srv/data/gone failed: No such file"]) {
+      mocks.sync.mockResolvedValue({ errors: [refusal] });
+      // Something of it is still indexed: shown, with the warning.
+      expect((await open("docs")).listing.syncWarning).toBe(refusal);
+      mocks.query.mockResolvedValue({ rows: [], total: 0, page: 1 });
+      await expect(open("docs")).rejects.toMatchObject({ status: 404 });
+      // The node's own root is a setting to repair, not a link that went stale.
+      expect((await open()).listing.syncWarning).toBe(refusal);
+      mocks.query.mockResolvedValue({ rows: [{ storageNodeId: node.id, relativePath: file.relativePath, name: file.name, entryId: file.id, directory: false }], total: 1, page: 1 });
+    }
+    mocks.sync.mockResolvedValue({ errors: ["Scanning /srv/data/docs failed: EACCES: permission denied"] });
+    mocks.query.mockResolvedValue({ rows: [], total: 0, page: 1 });
+    expect((await open("docs")).listing.syncWarning).toContain("EACCES");
+  });
   it("hides a directory under a recycled ancestor before listing or refreshing it", async () => {
     mocks.recycled.mockResolvedValue({ id: "trash" });
     await expect(getFilesListing(session, listFilesQuerySchema.parse({ nodeId: node.id, path: "trash/child" }))).rejects.toMatchObject({ status: 404 });

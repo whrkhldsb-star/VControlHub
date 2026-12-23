@@ -33,6 +33,9 @@ import type { SerializedTreeFolderDto, SerializedTreeNodeDto } from "./dto";
 import type { ListFilesQuery } from "./schema";
 import { queryFileListing, type FileListingRow } from "./listing-query";
 
+/** What a storage says when the directory it was asked to list is not there: a file system's word, and SFTP's. */
+const DIRECTORY_IS_GONE = /\bENOENT\b|no such file/i;
+
 async function synchronizeDirectory(
   node: { id: string; driver: string },
   path: string,
@@ -88,6 +91,7 @@ export async function getFilesListing(
   const nodeMap = new Map(nodes.map((node) => [node.id, node]));
   const searchQuery = query.q ?? "";
   const recursive = query.scope === "all" && Boolean(searchQuery);
+  const directoryGone = Boolean(currentPath) && syncWarning !== null && DIRECTORY_IS_GONE.test(syncWarning);
   const [indexStats, page] = await Promise.all([
     getFileIndexStatisticsCached(nodes.map((node) => node.id), readable),
     !selectedNode && !recursive
@@ -104,6 +108,8 @@ export async function getFilesListing(
           direction: query.direction,
         }),
   ]);
+  // A saved link, or somebody deleted it meanwhile: gone on the storage, and nothing of it is left in the index.
+  if (directoryGone && page && Number(page.total) === 0) throw new NotFoundError(apiCopy("apiCopy.directory.not.found.33df1f77"));
   let rows: FileListingRow[];
   let total: JsonInteger;
   let currentPage: number;
