@@ -103,7 +103,7 @@ describe("S4-P1-2: an account that is paged can open and acknowledge the inciden
 		id: "inc_1", fingerprint: "fp", ruleId: "rule_1", serverId: "srv_1", serverName: "web-01", metric: "cpu_usage",
 		operator: "gte", threshold: 90, value: 97, status: "OPEN", level: 1, title: "CPU", message: "m",
 		acknowledgedAt: null, acknowledgedBy: null, escalatedAt: null, lastNotifiedAt: null, resolvedAt: null,
-		pendingNotifyChannels: [], nextNotifyAt: null, lastNotifyError: null, createdAt: new Date("2026-11-01T00:00:00Z"),
+		pendingNotifyChannels: [], nextNotifyAt: null, lastNotifyError: null, recentOpenings: [], pushesHeld: false, createdAt: new Date("2026-11-01T00:00:00Z"),
 		rule: { id: "rule_1", name: "cpu guard", escalationMinutes: 15, onCallUserIds: ["u_call"], teamId: "team_a" },
 	};
 	const get = () => incidentsRoute.GET(new Request("https://hub.test/api/alert-incidents"));

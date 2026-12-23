@@ -463,6 +463,8 @@ export const zh: Record<string, string> = {
 	"settingsClient.field.alerts.defaultEscalationMinutes.helper": "新建告警规则时预填的升级等待：事件无人确认多久后升级并通知值班与管理员（1–1440）。每条规则保存自己的升级等待，修改此项不会改变已有规则。",
 	"settingsClient.field.alerts.notifyMaxAttempts.label": "通知最多投递次数",
 	"settingsClient.field.alerts.notifyMaxAttempts.helper": "同一条告警通知对失败渠道最多重试到第几次（1–20），间隔 1、2、4… 分钟递增，最长 1 小时。",
+	"settingsClient.field.alerts.repeatPushLimit.label": "同一告警 24 小时内最多推送次数",
+	"settingsClient.field.alerts.repeatPushLimit.helper": "同一规则、同一台服务器的告警在 24 小时内打开超过这个次数后，邮件、Telegram、微信和 QQ 不再收到它的打开和恢复，站内通知和 Webhook 照常；24 小时内的次数回落到这个数以下后恢复推送。升级照常推送。0 表示不限（0–50）。",
 	"settingsClient.field.storage.uploadMaxBytes.label": "单次上传上限（字节）",
 	"settingsClient.field.storage.uploadMaxBytes.helper": "1 MiB–1 TiB；2 GiB = 2147483648。环境变量 STORAGE_UPLOAD_MAX_BYTES 为未设置时的回退值。",
 	"settingsClient.field.storage.fileVersionKeep.label": "每个文件保留版本数",

@@ -97,6 +97,8 @@ function incidentRow(overrides: Record<string, unknown> = {}) {
 		escalatedAt: null as Date | null,
 		lastNotifiedAt: null as Date | null,
 		resolvedAt: null as Date | null,
+		recentOpenings: [] as Date[],
+		pushesHeld: false,
 		createdAt: new Date("2026-08-31T10:00:00.000Z"),
 		// The caller's own rule; a platform rule (teamId null) is covered separately.
 		rule: { id: "rule_1", name: "cpu guard", escalationMinutes: 15, onCallUserIds: ["u_2"], teamId: "team_1", team: { name: "Ops" } },
@@ -214,6 +216,8 @@ describe("/api/alert-incidents", () => {
 				canAcknowledge: true,
 				ownedByPlatform: false,
 				dataStopped: null,
+				openingsInDay: 0,
+				pushesHeld: false,
 			});
 		});
 

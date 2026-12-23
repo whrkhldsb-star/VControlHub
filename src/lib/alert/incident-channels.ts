@@ -69,6 +69,8 @@ export async function dispatchChannels(input: {
   notice?: NotificationMessage;
   title: string;
   message: string;
+  /** The text for mail, Telegram, WeChat and QQ where it says more than `message`. */
+  pushMessage?: string;
   actionUrl: string;
   notifyChannels: string[];
   webhookUrl?: string | null;
@@ -161,7 +163,7 @@ export async function dispatchChannels(input: {
     try {
       const { accepted, rejected } = await sendToPlatformChannel(channel, {
         title: input.level > 1 ? `[L${input.level}] ${input.title}` : input.title,
-        message: input.message,
+        message: input.pushMessage ?? input.message,
         contextLines: input.contextLines,
         path: input.actionUrl,
       });

@@ -242,6 +242,14 @@ function IncidentRow({ incident, focused, busyAction, ackIncident, resolveIncide
 					) : null}
 				</div>
 				<p className="mt-1 break-words text-xs text-[var(--text-secondary)]">{incidentDetail(incident, t)}</p>
+				{(incident.openingsInDay ?? 0) > 1 || incident.pushesHeld ? (
+					<p className="mt-1 text-xs text-[var(--text-secondary)]">
+						{[
+							(incident.openingsInDay ?? 0) > 1 && t("alertRulesPage.incidents.openingsInDay", { count: incident.openingsInDay ?? 0 }),
+							incident.pushesHeld && t("alertRulesPage.incidents.pushesHeld"),
+						].filter(Boolean).join(" · ")}
+					</p>
+				) : null}
 				{!closed && incident.dataStopped ? (
 					<p className="mt-1 text-xs text-[var(--warning)]">
 						{incident.dataStopped.since

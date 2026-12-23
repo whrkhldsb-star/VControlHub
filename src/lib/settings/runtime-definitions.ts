@@ -286,6 +286,16 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     applies: "Takes effect at the next alert evaluation",
     requiresRestart: false,
   },
+  "alerts.repeatPushLimit": {
+    env: "ALERT_REPEAT_PUSH_LIMIT",
+    defaultValue: 3,
+    min: 0,
+    max: 50,
+    label: "Pushes of the same alert within 24 hours (0: no limit)",
+    unit: "times",
+    applies: "Takes effect at the next opening of an alert",
+    requiresRestart: false,
+  },
   // ── Monitoring ────────────────────────────────────────────
   "monitoring.healthSampleIntervalMinutes": {
     env: "HEALTH_SAMPLE_INTERVAL_MINUTES",

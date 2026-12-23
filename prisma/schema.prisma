@@ -1263,6 +1263,11 @@ model AlertIncident {
   notifyAttempts        Int                 @default(0)
   nextNotifyAt          DateTime?
   lastNotifyError       String?
+  /// When it opened within the last 24 hours, oldest first and at most 64: an alert that keeps coming back stops
+  /// pushing outside the site (alerts.repeatPushLimit). The fingerprint has one row, so this counts every opening.
+  recentOpenings        DateTime[]          @default([])
+  /// This opening pushes nothing to mail, Telegram, WeChat or QQ, nor does its recovery: it came back too often.
+  pushesHeld            Boolean             @default(false)
   resolvedAt            DateTime?
   createdAt             DateTime            @default(now())
   updatedAt             DateTime            @updatedAt

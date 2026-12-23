@@ -52,6 +52,7 @@ const applies: Record<RuntimeSettingKey, string> = {
   "quickService.healthGateTimeoutMs": "settingsClient.runtime.applies.install",
   "alerts.defaultEscalationMinutes": "settingsClient.runtime.applies.newAlertRule",
   "alerts.notifyMaxAttempts": "settingsClient.runtime.applies.alert",
+  "alerts.repeatPushLimit": "settingsClient.runtime.applies.alert",
   "monitoring.healthSampleIntervalMinutes": "settingsClient.runtime.applies.sampleTimer",
   "monitoring.capacityWindowHours": "settingsClient.runtime.applies.forecast",
   "monitoring.capacityHorizonDays": "settingsClient.runtime.applies.forecast",

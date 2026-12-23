@@ -26,6 +26,10 @@ export type AlertIncident = {
 	createdAt: string;
 	resolvedAt?: string | null;
 	closureCause?: "manual" | "sample";
+	/** How often it opened within the last 24 hours. */
+	openingsInDay?: number;
+	/** This opening and its recovery push nothing to mail, Telegram, WeChat or QQ: it came back too often. */
+	pushesHeld?: boolean;
 	/** An open measurement incident whose server sends no values any more, with when the last ones came (null: none kept). */
 	dataStopped?: { since: string | null } | null;
 	/** False for a platform rule's incident seen by a customer: only the rule's owner may acknowledge. */

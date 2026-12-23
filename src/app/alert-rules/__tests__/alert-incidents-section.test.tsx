@@ -51,6 +51,21 @@ describe("AlertIncidentsSection", () => {
 		expect(document.getElementById(incidentRowId("live"))).not.toHaveTextContent("没有数据");
 	});
 
+	// A development machine crossed the CPU rule again and again, and every opening was another message on a phone.
+	it("says how often an incident opened within a day, and when its pushes were held back", () => {
+		render(<AlertIncidentsSection {...actions} incidents={[
+			incident("held", { serverId: "s1", openingsInDay: 5, pushesHeld: true }),
+			incident("again", { serverId: "s2", openingsInDay: 2, pushesHeld: false }),
+			incident("once", { serverId: "s3", openingsInDay: 1 }),
+		]} />);
+		expect(document.getElementById(incidentRowId("held"))).toHaveTextContent("24 小时内第 5 次 · 这一次没有推送到邮件、Telegram、微信和 QQ，只在站内提示");
+		expect(document.getElementById(incidentRowId("again"))).toHaveTextContent("24 小时内第 2 次");
+		expect(document.getElementById(incidentRowId("again"))).not.toHaveTextContent("没有推送");
+		expect(document.getElementById(incidentRowId("once"))).not.toHaveTextContent("24 小时内");
+		// Its value carries the unit, as the message on the phone does.
+		expect(document.getElementById(incidentRowId("once"))).toHaveTextContent("触发值 97%，触发条件 ≥ 90%");
+	});
+
 	describe("S4-P2-1: an incident of a platform rule", () => {
 		it("shows “managed by platform” where the acknowledge button could only answer “not found”", async () => {
 			render(<AlertIncidentsSection {...actions} incidents={[

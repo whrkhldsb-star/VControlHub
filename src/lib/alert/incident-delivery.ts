@@ -1,12 +1,14 @@
 import type { AlertIncident } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { isNowInAlertSilenceWindow } from "./silence-window";
+import { t } from "@/lib/i18n/service-translations";
 import { createLogger } from "@/lib/logging";
 import { withSamplingClaim } from "@/lib/monitoring/sampling-claim";
 import type { NotificationMessage } from "@/lib/notification/message";
 import { getRuntimeSettingNumber } from "@/lib/settings/runtime";
 import { readDeliveryIntent, type AlertEvaluation, type DeliveryRound, type DeliveryTarget } from "./delivery-intent";
 import { dispatchChannels, resolveNotifyUserIds, type AlertDispatchResult } from "./incident-channels";
+import { channelsOfOpening, openingPushes, repeatPushLimit } from "./repeat-openings";
 
 const logger = createLogger("alert:incidents");
 
@@ -127,7 +129,8 @@ export function initialDeliveryState(now: Date, notifyChannels: string[]) {
   };
 }
 
-type FireDispatchInput = AlertFireInput & { incidentId: string; round: DeliveryRound };
+/** The last opening that pushes (the n-th of n allowed within 24 hours) says so to the channels it is the last for. */
+type FireDispatchInput = AlertFireInput & { incidentId: string; round: DeliveryRound; lastPush?: number };
 
 export function dispatchFiredNotice(input: FireDispatchInput, notifyChannels: string[]) {
   return resolveNotifyUserIds(input.onCallUserIds, input.teamId, input.serverId).then((userIds) => dispatchChannels({
@@ -136,6 +139,7 @@ export function dispatchFiredNotice(input: FireDispatchInput, notifyChannels: st
     notice: incidentNotice("fired", input),
     title: input.title,
     message: input.message,
+    pushMessage: input.lastPush ? t("backend.alert.repeatLimit", { message: input.message, count: input.lastPush }) : undefined,
     actionUrl: `/alert-rules?incident=${input.incidentId}`,
     notifyChannels,
     webhookUrl: input.webhookUrl,
@@ -188,16 +192,29 @@ export async function dispatchEscalationNotice({ incident, rule, level, minutes,
   });
 }
 
+/** How long an incident was open, in the platform's language: "6 分钟", "2 小时 5 分钟", "3 天 4 小时". */
+function openFor(openedAt: Date | null | undefined, resolvedAt: Date): string | null {
+  if (!openedAt) return null;
+  const minutes = Math.round((resolvedAt.getTime() - openedAt.getTime()) / 60_000);
+  if (!Number.isFinite(minutes) || minutes < 0) return null;
+  if (minutes < 60) return t("backend.alert.duration.minutes", { minutes: Math.max(1, minutes) });
+  if (minutes < 1440) return t("backend.alert.duration.hours", { hours: Math.floor(minutes / 60), minutes: minutes % 60 });
+  return t("backend.alert.duration.days", { days: Math.floor(minutes / 1440), hours: Math.floor((minutes % 1440) / 60) });
+}
+
 export async function dispatchResolvedNotice(input: AlertResolutionInput, existing: AlertIncident, now: Date) {
   const userIds = await resolveNotifyUserIds(input.onCallUserIds, input.teamId, input.serverId);
+  // Every opening stamps createdAt: the recovery says how long this round lasted.
+  const lasted = openFor(existing.createdAt, now);
   return dispatchChannels({
     target: input, round: { id: existing.id, status: "RESOLVED", resolvedAt: now, level: existing.level, lastNotifiedAt: existing.lastNotifiedAt }, userIds,
     type: "alert_resolved",
     notice: input.ruleName ? incidentNotice("resolved", { ...existing, ruleName: input.ruleName }) : undefined,
     title: input.title,
-    message: input.message,
+    message: lasted ? t("backend.alert.lasted", { message: input.message, duration: lasted }) : input.message,
     actionUrl: `/alert-rules?incident=${existing.id}`,
-    notifyChannels: input.notifyChannels,
+    // An opening that pushed nothing outside the site does not push its recovery either.
+    notifyChannels: channelsOfOpening(input.notifyChannels, existing.pushesHeld),
     webhookUrl: input.webhookUrl,
     contextLines: [
       `Server: ${existing.serverName}`,
@@ -208,6 +225,12 @@ export async function dispatchResolvedNotice(input: AlertResolutionInput, existi
     level: existing.level,
     teamId: input.teamId ?? null,
   });
+}
+
+/** The count a retried fired notice still names when its opening was the last that pushes. */
+async function lastPushOf(openings: Date[] | undefined) {
+  const count = openings?.length ?? 0;
+  return openingPushes(count, await repeatPushLimit()).last ? count : undefined;
 }
 
 /**
@@ -236,6 +259,8 @@ export async function retryPendingIncidentDelivery(
     escalationMinutes?: number | null;
     /** Stamped by each opening and escalation: which round this is. */
     lastNotifiedAt?: Date | null;
+    /** The openings within 24 hours of this one, this one last. */
+    recentOpenings?: Date[];
   },
   input: AlertFireInput,
   now: Date,
@@ -276,7 +301,7 @@ export async function retryPendingIncidentDelivery(
         level: existing.level,
         minutes: escalationMinutes,
       }, pending)
-    : await dispatchFiredNotice({ ...input, incidentId: existing.id, round: claimedRound }, pending);
+    : await dispatchFiredNotice({ ...input, incidentId: existing.id, round: claimedRound, lastPush: await lastPushOf(existing.recentOpenings) }, pending);
   // Only for the round it sent: an escalation in the meantime replaced the
   // pending state, and this late level-N result must not clear it — nor the
   // state of a later opening of the same incident (same id, OPEN, level 1).

@@ -290,6 +290,8 @@ export async function escalateOverdueAlertIncidents(options?: {
             escalatedAt,
             lastNotifiedAt: escalatedAt,
             escalationMinutes: minutes,
+            // More than a repeat: it and its recovery push to every channel, whatever the openings before it.
+            pushesHeld: false,
             ...initialDeliveryState(escalatedAt, channels),
           },
         });

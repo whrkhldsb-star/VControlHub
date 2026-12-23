@@ -17,6 +17,7 @@ import {
   type AlertResolutionInput,
 } from "./incident-delivery";
 import { queueIncidentRemediation } from "./remediation";
+import { channelsOfOpening, openingPushes, rememberOpening, repeatPushLimit } from "./repeat-openings";
 
 const logger = createLogger("alert:incidents");
 
@@ -138,6 +139,10 @@ export async function openOrRefreshAlertIncident(input: AlertFireInput): Promise
     };
   }
 
+  // An alert that keeps coming back pushes nothing more outside the site (see ./repeat-openings).
+  const recentOpenings = rememberOpening(existing?.recentOpenings ?? [], now);
+  const pushes = openingPushes(recentOpenings.length, await repeatPushLimit());
+  const channels = channelsOfOpening(input.notifyChannels, pushes.held);
   const reopenData = {
     status: "OPEN" as const,
     createdAt: now,
@@ -154,7 +159,9 @@ export async function openOrRefreshAlertIncident(input: AlertFireInput): Promise
     escalationMinutes: null,
     resolvedAt: null,
     lastNotifiedAt: now,
-    ...initialDeliveryState(now, input.notifyChannels),
+    recentOpenings,
+    pushesHeld: pushes.held,
+    ...initialDeliveryState(now, channels),
   };
   const reopen = (previous: AlertIncident) => saveOpening(input, now, async (tx) => {
     const [row] = await tx.alertIncident.updateManyAndReturn({
@@ -186,7 +193,9 @@ export async function openOrRefreshAlertIncident(input: AlertFireInput): Promise
           title: input.title,
           message: input.message,
           lastNotifiedAt: now,
-          ...initialDeliveryState(now, input.notifyChannels),
+          recentOpenings,
+          pushesHeld: pushes.held,
+          ...initialDeliveryState(now, channels),
         },
       }));
       created = true;
@@ -214,7 +223,10 @@ export async function openOrRefreshAlertIncident(input: AlertFireInput): Promise
   // claim its opening and remediation together when the window ends.
   if (!incident) return { incidentId: null, created: false, fired: false, notified: false, level: 1 };
   const incidentId = incident.id;
-  const dispatch = await dispatchFiredNotice({ ...input, incidentId, round: { id: incidentId, status: "OPEN", level: 1, lastNotifiedAt: now, notifyAttempts: 1 } }, input.notifyChannels);
+  const dispatch = await dispatchFiredNotice({
+    ...input, incidentId, round: { id: incidentId, status: "OPEN", level: 1, lastNotifiedAt: now, notifyAttempts: 1 },
+    lastPush: pushes.last ? recentOpenings.length : undefined,
+  }, channels);
   // Delivery state is kept apart from the incident state so a failed channel
   // is retried by later evaluations instead of being forgotten. Best effort:
   // losing this bookkeeping must not turn a recorded fire into a failure — the

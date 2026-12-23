@@ -440,6 +440,8 @@ export const en: Record<string, string> = {
 	"settingsClient.field.alerts.defaultEscalationMinutes.helper": "The escalation delay a new alert rule starts with: how long an incident may stay unacknowledged before it escalates to on-call and administrators (1–1440). Each rule keeps its own delay; changing this one does not change existing rules.",
 	"settingsClient.field.alerts.notifyMaxAttempts.label": "Delivery attempts per notice",
 	"settingsClient.field.alerts.notifyMaxAttempts.helper": "How many attempts a failed channel gets for one alert notice (1–20), spaced 1, 2, 4… minutes apart up to an hour.",
+	"settingsClient.field.alerts.repeatPushLimit.label": "Pushes of the same alert within 24 hours",
+	"settingsClient.field.alerts.repeatPushLimit.helper": "Once the alert of one rule and server has opened more often than this within 24 hours, email, Telegram, WeChat and QQ get neither its openings nor its recoveries; in-app notices and the webhook go on. Pushes resume when fewer openings lie within the last 24 hours. Escalations always push. 0 means no limit (0–50).",
 	"settingsClient.field.storage.uploadMaxBytes.label": "Largest single upload (bytes)",
 	"settingsClient.field.storage.uploadMaxBytes.helper": "1 MiB to 1 TiB; 2 GiB = 2147483648. STORAGE_UPLOAD_MAX_BYTES is the fallback when unset.",
 	"settingsClient.field.storage.fileVersionKeep.label": "Versions kept per file",

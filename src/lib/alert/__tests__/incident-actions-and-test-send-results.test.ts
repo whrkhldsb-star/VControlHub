@@ -126,7 +126,7 @@ describe("S4-4: an acknowledged incident is not waiting for its channels", () =>
 			id: `i_${status}`, fingerprint: "f", ruleId: "r1", rule: { id: "r1", name: "cpu", escalationMinutes: 30, onCallUserIds: [], teamId: null },
 			serverId: null, serverName: "web", metric: "cpu_usage", operator: "gte", threshold: 90, value: 95, status, level: 1, title: "t", message: "m",
 			acknowledgedAt: null, acknowledgedBy: null, escalatedAt: null, lastNotifiedAt: null, pendingNotifyChannels: ["email"],
-			nextNotifyAt: null, lastNotifyError: "smtp down", resolvedAt: null, createdAt: new Date("2026-12-01T00:00:00Z"),
+			nextNotifyAt: null, lastNotifyError: "smtp down", resolvedAt: null, recentOpenings: [], pushesHeld: false, createdAt: new Date("2026-12-01T00:00:00Z"),
 		});
 		db.alertIncident.findMany.mockResolvedValueOnce([row("OPEN"), row("ACKNOWLEDGED")]);
 		const response = await incidentsRoute.GET(new Request("https://hub.test/api/alert-incidents"));
