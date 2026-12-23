@@ -114,7 +114,6 @@ export function CustomerScopeGuard({ userId, teamId }: { userId: string; teamId:
 	const [reloading, setReloading] = useState(false);
 
 	useEffect(() => {
-		const mountedAt = Date.now();
 		const accept = (raw: unknown) => {
 			const message = parseCustomerScopeMessage(raw);
 			if (!message || message.tabId === TAB_ID || message.userId !== userId) return;
@@ -128,15 +127,17 @@ export function CustomerScopeGuard({ userId, teamId }: { userId: string; teamId:
 		const onStorage = (event: StorageEvent) => {
 			if (event.key === CUSTOMER_SCOPE_STORAGE_KEY && event.newValue) accept(event.newValue);
 		};
-		// A tab that was frozen or restored from the back/forward cache got neither event: read the last switch.
-		// Switches from before this tab rendered are already part of what it shows.
+		// A tab that was still loading, frozen or restored from the back/forward cache got neither event: read the last
+		// switch. One from before this page was asked for is part of what the server rendered; one made since may have
+		// come after that render, before this component listened, and is told by the customer it names.
 		const recheck = () => {
 			if (document.visibilityState === "hidden") return;
 			try {
 				const stored = parseCustomerScopeMessage(window.localStorage.getItem(CUSTOMER_SCOPE_STORAGE_KEY));
-				if (stored && stored.at > mountedAt) accept(stored);
+				if (stored && stored.at > performance.timeOrigin) accept(stored);
 			} catch { /* Storage blocked. */ }
 		};
+		recheck();
 		const clear = () => setLatest(null);
 		window.addEventListener("storage", onStorage);
 		window.addEventListener("pageshow", recheck);

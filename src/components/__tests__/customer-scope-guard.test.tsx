@@ -54,6 +54,7 @@ beforeEach(() => {
 	resetActiveWorkRegistryForTests();
 });
 afterEach(() => {
+	vi.restoreAllMocks();
 	vi.unstubAllGlobals();
 	resetActiveWorkRegistryForTests();
 });
@@ -103,6 +104,21 @@ describe("CustomerScopeGuard", () => {
 			window.dispatchEvent(new StorageEvent("storage", { key: CUSTOMER_SCOPE_STORAGE_KEY, newValue: JSON.stringify(fromOtherTab({ teamId: null, name: null })) }));
 		});
 		expect(await screen.findByRole("alertdialog")).toHaveTextContent("“All customers”");
+	});
+
+	it("blocks a tab that was still loading when another tab switched the customer", async () => {
+		// Rendered for team A by the server; the switch was announced before the page's scripts ran.
+		vi.spyOn(performance, "timeOrigin", "get").mockReturnValue(Date.now() - 5_000);
+		window.localStorage.setItem(CUSTOMER_SCOPE_STORAGE_KEY, JSON.stringify(fromOtherTab({ at: Date.now() - 2_000 })));
+		render(<CustomerScopeGuard userId="u1" teamId="team_a" />, { locale: "en" });
+		expect(await screen.findByTestId("customer-scope-stale")).toHaveTextContent("Beta");
+	});
+
+	it("takes a switch from before the page was asked for as part of what it shows", () => {
+		vi.spyOn(performance, "timeOrigin", "get").mockReturnValue(Date.now() - 5_000);
+		window.localStorage.setItem(CUSTOMER_SCOPE_STORAGE_KEY, JSON.stringify(fromOtherTab({ at: Date.now() - 60_000 })));
+		render(<CustomerScopeGuard userId="u1" teamId="team_a" />, { locale: "en" });
+		expect(screen.queryByTestId("customer-scope-stale")).toBeNull();
 	});
 
 	it("ignores another account, the same customer and its own announcements", () => {
