@@ -7,7 +7,8 @@ import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 import { applyMigrationSql } from "@/test/helpers/migration-sql";
 import { localizeCommandLog } from "../execution-log-messages";
 
-const MIGRATION = "20261222020800_command_enqueue_notices_without_the_ssh_channel";
+// The later one gives them the word every page uses for a managed machine.
+const MIGRATIONS = ["20261222020800_command_enqueue_notices_without_the_ssh_channel", "20261223050000_stored_notices_say_server"];
 
 /**
  * The queue notices of a command's journal are stored as rendered sentences and recognised by their text. They named
@@ -24,7 +25,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("command enq
   ];
   const KEYS = ["backend.command.enqueuedFromCreate", "backend.command.enqueuedFromCreate", "backend.command.enqueuedFromApproval", "backend.command.enqueuedFromApproval"];
   const OTHER = ["host: connect ECONNREFUSED", "命令已进入后台 SSH 执行队列，可在任务中心查看节点状态。 "];
-  const migrate = () => applyMigrationSql(MIGRATION, { execution_logs: `"commandRequestId" = '${id}'` });
+  const migrate = async () => { for (const name of MIGRATIONS) await applyMigrationSql(name, { execution_logs: `"commandRequestId" = '${id}'`, download_tasks: "false" }); };
   const summaries = async () => (await prisma.executionLog.findMany({ where: { commandRequestId: id }, orderBy: { id: "asc" } })).map((row) => row.summary);
 
   beforeAll(async () => {
