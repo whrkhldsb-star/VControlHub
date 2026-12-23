@@ -19,16 +19,19 @@ export type DestinationNode = {
 	teamName?: string | null;
 };
 
-type Quotas = { nodes: Array<{ id: string; remainingBytes: string | null }> };
+/** What is left of a person's quota there, and of the disk where the platform can see it. */
+type Room = { remainingBytes: string | null; freeBytes?: string | null };
+type Quotas = { nodes: Array<{ id: string } & Room> };
 
 /** Why a node cannot take files now, said before anything is pressed; null when it can. */
 export function destinationRefusal(
 	t: (key: string, vars?: Record<string, string | number>) => string,
 	node: DestinationNode,
-	remainingBytes: string | null | undefined,
+	room: Room | undefined,
 ): string | null {
 	if (node.healthStatus === "UNHEALTHY") return t("filesPage.transfer.offline");
-	if (remainingBytes === "0") return t("filesPage.transfer.quotaFull");
+	if (room?.remainingBytes === "0") return t("filesPage.transfer.quotaFull");
+	if (room?.freeBytes === "0") return t("filesPage.transfer.diskFull");
 	return null;
 }
 
@@ -39,8 +42,8 @@ export function useDestinationQuotas() {
 		fetcher: (signal) => api.get<Quotas>("/api/files/destinations", { signal }),
 		errorFallback: t("common.requestFailed"),
 	});
-	const remaining = new Map((quotas.data?.nodes ?? []).map((node) => [node.id, node.remainingBytes]));
-	return { remaining, loading: quotas.loading, error: quotas.error };
+	const rooms = new Map((quotas.data?.nodes ?? []).map((node) => [node.id, node]));
+	return { rooms, loading: quotas.loading, error: quotas.error };
 }
 
 /**
@@ -53,7 +56,7 @@ export function DestinationNodeList({ nodes, currentNodeId, onOpen }: {
 	onOpen: (nodeId: string) => void;
 }) {
 	const { t } = useI18n();
-	const { remaining, loading, error } = useDestinationQuotas();
+	const { rooms, loading, error } = useDestinationQuotas();
 	const writable = nodes.filter((node) => node.canWrite !== false);
 	const ordered = [...writable.filter((node) => node.id === currentNodeId), ...writable.filter((node) => node.id !== currentNodeId)];
 	return (
@@ -62,8 +65,10 @@ export function DestinationNodeList({ nodes, currentNodeId, onOpen }: {
 			{error ? <Notice tone="warning">{error}</Notice> : null}
 			<ul data-inset className="max-h-80 min-h-40 overflow-y-auto" aria-busy={loading}>
 				{ordered.map((node) => {
-					const left = remaining.get(node.id);
-					const refusal = destinationRefusal(t, node, left);
+					const room = rooms.get(node.id);
+					const refusal = destinationRefusal(t, node, room);
+					const left = room?.remainingBytes ? t("filesPage.transfer.free", { size: formatBytes(room.remainingBytes) })
+						: room?.freeBytes && !refusal ? t("filesPage.transfer.diskFree", { size: formatBytes(room.freeBytes) }) : null;
 					const kind = getStorageDriverLabel(t, node.driver);
 					return (
 						<li key={node.id} className="border-b border-[var(--border-subtle)] last:border-b-0">
@@ -77,7 +82,7 @@ export function DestinationNodeList({ nodes, currentNodeId, onOpen }: {
 										{node.healthStatus === "UNHEALTHY" ? <Badge tone="danger">{t("filesPage.transfer.offlineBadge")}</Badge> : null}
 									</span>
 									<span className="block text-xs text-[var(--text-muted)]">
-										{[node.teamName, kind, left ? t("filesPage.transfer.free", { size: formatBytes(left) }) : null].filter(Boolean).join(" · ")}
+										{[node.teamName, kind, left].filter(Boolean).join(" · ")}
 									</span>
 									{refusal ? <span className="mt-0.5 block text-xs text-[var(--danger)]">{refusal}</span> : null}
 								</span>
