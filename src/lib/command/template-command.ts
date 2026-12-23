@@ -55,10 +55,33 @@ export function windowsTemplateCommand(program: string, values: readonly string[
 	// Double quotes and the backslashes before them, as native argument parsing reads them.
 	const args = values.map((value) => value.replace(/(\\*)"/g, '$1$1\\"').replace(/\\+$/, "$&$&"));
 	const data = toBase64(new TextEncoder().encode(JSON.stringify({ program, args })));
-	const launcher = windowsLauncher(data);
-	const bytes = new Uint8Array(launcher.length * 2);
-	for (let i = 0; i < launcher.length; i += 1) bytes.set([launcher.charCodeAt(i) & 0xff, launcher.charCodeAt(i) >> 8], i * 2);
-	return WINDOWS_START + toBase64(bytes);
+	return WINDOWS_START + toBase64(utf16(windowsLauncher(data)));
+}
+
+/** UTF-16LE, what `-EncodedCommand` decodes. */
+function utf16(text: string): Uint8Array {
+	const bytes = new Uint8Array(text.length * 2);
+	for (let i = 0; i < text.length; i += 1) bytes.set([text.charCodeAt(i) & 0xff, text.charCodeAt(i) >> 8], i * 2);
+	return bytes;
+}
+
+const POWERSHELL_START = "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ";
+
+/** A PowerShell program for the Windows Agent, which starts commands under `cmd.exe /c`: encoded, cmd.exe reads none of it. */
+export function encodePowerShellProgram(script: string): string {
+	return POWERSHELL_START + toBase64(utf16(script));
+}
+
+/** Every error stops the line, so its exit code says whether all of it worked. */
+const POWERSHELL_PROLOGUE = "$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'\n";
+
+/**
+ * One PowerShell line the platform built (a service action), filed as an encoded program: the values in it never
+ * pass through cmd.exe. `readTemplateCommand` gives the line back as it reads.
+ */
+export function windowsPowerShellCommand(line: string): string {
+	if (/[\r\n]/.test(line)) throw new RangeError("A PowerShell command is one line");
+	return encodePowerShellProgram(POWERSHELL_PROLOGUE + line);
 }
 
 /**
@@ -91,6 +114,11 @@ export function readPosixTemplateCommand(command: string): string | null {
 }
 
 export function readWindowsTemplateCommand(command: string): string | null {
+	if (command.startsWith(POWERSHELL_START)) {
+		const script = fromBase64(command.slice(POWERSHELL_START.length), "utf-16le");
+		const line = script?.startsWith(POWERSHELL_PROLOGUE) ? script.slice(POWERSHELL_PROLOGUE.length) : null;
+		return line && !/[\r\n]/.test(line) && windowsPowerShellCommand(line) === command ? line : null;
+	}
 	if (!command.startsWith(WINDOWS_START)) return null;
 	const launcher = fromBase64(command.slice(WINDOWS_START.length), "utf-16le");
 	const data = launcher === null ? undefined : /FromBase64String\('([A-Za-z0-9+/=]*)'\)/.exec(launcher)?.[1];
