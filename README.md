@@ -12,13 +12,13 @@ VControlHub 使用 Next.js、React、TypeScript、PostgreSQL 和 Prisma，生产
 
 | 模块 | 能力 |
 | --- | --- |
-| 服务器 | 纳管 Linux 与 Windows 服务器；浏览器 SSH 终端（手机上有 Esc、Ctrl 等按键，断开后可接回）、批量命令、按风险审批、每台服务器的备份 |
+| 服务器 | 纳管 Linux 与 Windows 服务器；浏览器 SSH 终端（手机上有 Esc、Ctrl 等按键，断开后可接回）；系统服务一页看全，一键重启，停止时提醒；批量命令、按风险审批、每台服务器的备份 |
 | Windows 服务器 | 浏览器 RDP；原生 Agent 负责监控和命令，可在网页里升级；可选 OpenSSH/SFTP 云盘及文件直连网关（见 [Windows 指南](docs/windows-development.md)） |
 | 云盘 | LOCAL / SFTP / WebDAV / Agent 存储节点；上传续传、在服务器之间复制和移动文件、回收站、分享链接、在线预览与编辑 |
 | 应用管理 | Quick Services 应用模板、Docker 与 Compose 项目管理 |
 | 监控 | 资源与流量采样、历史趋势、公开状态页、告警规则；通知可发到邮件、Telegram、微信、QQ 和 Webhook |
 | 运维 | 定时任务、Playbook、备份、部署记录、工单与审计 |
-| AI 助手 | 模型配置、知识库检索和受权限控制的运维工具；外部 AI 代理（如 Claude Code、Codex）可经 MCP 接口按同样的审批规则操作服务器 |
+| AI 助手 | 模型配置、知识库检索和受权限控制的运维工具；外部 AI 代理（如 Claude Code、Codex）可经 MCP 接口按同样的审批规则操作服务器：执行命令，查看、重启服务并读取日志 |
 | 访问控制 | 平台管理员与客户账号、身份模板、逐服务器／目录收窄、API Token、可选 TOTP 双因子认证、已登录设备列表 |
 | 界面 | 中文与英文、深色与浅色主题、响应式布局 |
 
@@ -180,9 +180,9 @@ python3 scripts/webdav-http-smoke.py http://127.0.0.1:3000
 | 指标            | 数量                                             |
 | --------------- | ------------------------------------------------ |
 | 功能页面            | 60                                               |
-| API 路由文件        | 239                                              |
+| API 路由文件        | 240                                              |
 | 数据模型            | 92                                               |
-| UI 组件           | 118                                              |
+| UI 组件           | 119                                              |
 | Docker 应用模板     | 42 (本地) + 社区源实时同步                                |
 | i18n            | 113 字典文件                                         |
 <!-- README_METRICS_END -->
