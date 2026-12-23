@@ -142,6 +142,16 @@ describe("POST /api/mcp", () => {
 		expect((await missing.json()).error.code).toBe(-32602);
 	});
 
+	it("says with run_command whether this token runs commands itself or files them for a person", async () => {
+		const described = async (scopes: string[]) => {
+			presentToken(scopes);
+			const { result } = await (await route.POST(post(rpc("tools/list")))).json();
+			return (result.tools as Array<{ name: string; description: string }>).find((tool) => tool.name === "run_command")!.description;
+		};
+		expect(await described(MCP_SCOPES)).toMatch(/This token does not hold command:execute: every command it files waits for a person\.$/);
+		expect(await described([...MCP_SCOPES, "command:execute"])).toMatch(/This token holds command:execute\.$/);
+	});
+
 	it("answers an unknown method with method-not-found under the request's id", async () => {
 		const response = await route.POST(post(rpc("resources/list", {}, "req-9")));
 		expect(response.status).toBe(200);

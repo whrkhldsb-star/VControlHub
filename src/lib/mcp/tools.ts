@@ -34,13 +34,16 @@ const INPUT_SCHEMAS = new Map(MCP_TOOLS.map((tool) => {
 
 /** What `tools/list` shows this token: only the tools it may call. */
 export function listTools(session: SessionPayload) {
-  return MCP_TOOLS.filter((tool) => bearerSessionForOperation(session, tool.access)).map((tool) => ({
-    name: tool.name,
-    title: tool.annotations.title,
-    description: tool.description,
-    inputSchema: INPUT_SCHEMAS.get(tool.name)!,
-    annotations: tool.annotations,
-  }));
+  return MCP_TOOLS.flatMap((tool) => {
+    const granted = bearerSessionForOperation(session, tool.access);
+    return granted ? [{
+      name: tool.name,
+      title: tool.annotations.title,
+      description: tool.grantNote ? `${tool.description} ${tool.grantNote(granted)}` : tool.description,
+      inputSchema: INPUT_SCHEMAS.get(tool.name)!,
+      annotations: tool.annotations,
+    }] : [];
+  });
 }
 
 const callParams = z.object({

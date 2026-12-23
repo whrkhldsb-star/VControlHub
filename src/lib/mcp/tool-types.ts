@@ -22,6 +22,8 @@ export type McpTool<Input = unknown> = {
   name: string;
   /** Written for the model: what the tool does, what it returns and which tool to call next. */
   description: string;
+  /** What this token may do with the tool, said after the description when the tools are listed. */
+  grantNote?: (session: SessionPayload) => string;
   /** A strict object schema: it validates the arguments and is published as the tool's input schema. */
   input: z.ZodType<Input>;
   /** The permissions of the REST route this tool stands for: the session is narrowed to them before `run`. */

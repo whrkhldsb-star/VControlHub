@@ -9,6 +9,7 @@
  */
 import { z } from "zod";
 import { auditUserAction } from "@/lib/auth/audit-log";
+import { sessionHasPermission } from "@/lib/auth/authorization";
 import { bearerSessionForOperation, verifiedBearerToken } from "@/lib/auth/bearer-token";
 import { commandRecordSeverity } from "@/lib/audit/command-record";
 import { COMMAND_REASON_MAX_LENGTH, COMMAND_TITLE_MAX_LENGTH, createCommandSchema } from "@/lib/command/schema";
@@ -86,6 +87,9 @@ const runCommand = defineTool({
       .describe("Any unique string: a retried call with the same key and command returns the first request instead of filing another."),
     waitSeconds: waitSeconds.optional().describe("Seconds to wait for the result (0-60, default 30)."),
   }).strict(),
+  grantNote: (session) => sessionHasPermission(session, "command:execute")
+    ? "This token holds command:execute."
+    : "This token does not hold command:execute: every command it files waits for a person.",
   access: { required: ["command:create"], optional: ["command:execute"], readOnly: false },
   annotations: { title: "Run a command", readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
   async run(input, session, context) {
@@ -107,7 +111,7 @@ const runCommand = defineTool({
     const command = await createCommandRequest(parsed.data, session, "api", undefined, { viaToken: true, filedByAgent: true });
     await auditUserAction(session.userId, "command.submit", {
       ...await commandSubmissionDetail(command, parsed.data.serverIds, parsed.data.submissionMode), ...tokenAuditDetail(session),
-    }, commandRecordSeverity(command.riskLevel), session.currentTeamId);
+    }, commandRecordSeverity(command.riskLevel), command.teamId ?? session.currentTeamId);
 
     const reader = bearerSessionForOperation(context.tokenSession, READ_COMMAND_ACCESS);
     const detail = reader
