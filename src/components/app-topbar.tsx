@@ -49,7 +49,9 @@ const SUB_CRUMBS: Array<[RegExp, string]> = [
 	[/^\/files\/webdav(\/|$)/, "shell.crumb.filesWebdav"],
 	[/^\/files\/preview(\/|$)/, "shell.crumb.filesPreview"],
 	[/^\/servers\/[^/]+\/remote-desktop/, "shell.crumb.remoteDesktop"],
-	[/^\/(tickets|media)\/[^/]+$/, "shell.crumb.detail"],
+	// The last crumb names the browser tab too: "详情 · VControlHub" did not say whose details.
+	[/^\/tickets\/[^/]+$/, "shell.crumb.ticketDetail"],
+	[/^\/media\/[^/]+$/, "shell.crumb.mediaDetail"],
 ];
 
 const ACCOUNT_CRUMBS: Record<string, string> = {

@@ -80,6 +80,13 @@ describe("AppTopbar", () => {
 		expect(document.title).toBe("告警规则 · VControlHub");
 	});
 
+	it("[G-10] names a ticket's tab after a ticket, not only \"details\"", () => {
+		navigation.pathname = "/tickets/ticket-1";
+		renderTopbar();
+
+		expect(document.title).toBe("工单详情 · VControlHub");
+	});
+
 	it("exposes a visible search control that opens global search without relying on hidden shortcuts", async () => {
 		const user = userEvent.setup();
 		const opened = vi.fn();
