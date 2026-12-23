@@ -77,6 +77,15 @@ describe("KnowledgeClient", () => {
     );
   });
 
+  it("[G-10] opens on the first enabled base when the first in the list is disabled", async () => {
+    seed({ bases: [{ ...bases[0], isActive: false }, bases[1]] });
+    renderClient();
+    await waitFor(() =>
+      expect(api.get).toHaveBeenCalledWith("/api/knowledge/kb_2", { signal: expect.any(AbortSignal) }),
+    );
+    expect(api.get).not.toHaveBeenCalledWith("/api/knowledge/kb_1", expect.anything());
+  });
+
   it("reads each list once, also when the translator settles after the first paint", async () => {
     // The documents were asked for again whenever the translator changed, as it does once the catalog arrives.
     const view = renderClient();

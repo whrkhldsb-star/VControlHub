@@ -52,10 +52,14 @@ async function readDocuments(baseId: string, offset: number, signal?: AbortSigna
   return { documents: data.knowledgeBase?.documents ?? [], hasMore: Boolean(data.knowledgeBase?.documentsHasMore) };
 }
 
-/** A base named on purpose (the one just created) wins; otherwise the choice stays while it exists, else the first. */
+/**
+ * A base named on purpose (the one just created) wins; otherwise the choice stays while it exists, else the first
+ * enabled one: a disabled base takes no documents and answers no search, so opening on it showed only its notice.
+ */
 function pickBase(bases: KnowledgeBase[], current: string, preferred?: string): string {
   if (preferred && bases.some((base) => base.id === preferred)) return preferred;
-  return current && bases.some((base) => base.id === current) ? current : (bases[0]?.id ?? "");
+  if (current && bases.some((base) => base.id === current)) return current;
+  return (bases.find((base) => base.isActive !== false) ?? bases[0])?.id ?? "";
 }
 
 export function useKnowledgeLibrary({ run, setError }: ReturnType<typeof useAsyncAction>) {
