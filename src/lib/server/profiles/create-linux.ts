@@ -127,7 +127,8 @@ export async function createLinuxServerProfile(
       // Auto-create associated storage node in the same transaction
       await lockForTransaction(tx, "storage-node-default", teamData.teamId ?? "platform");
       const defaultCount = await tx.storageNode.count({ where: { teamId: teamData.teamId ?? null, isDefault: true } });
-      const storageNodeName = `${created.name} storage`;
+      // Named in the language of whoever adds the server: the node is theirs to read in the file manager.
+      const storageNodeName = t("backend.server.storageNodeName", { name: created.name });
       const createdStorageNode = await tx.storageNode.create({
         data: {
           name: storageNodeName,

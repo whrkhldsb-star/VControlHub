@@ -232,7 +232,7 @@ describe("server service", () => {
     expect(decryptServerPassword(serverData.password!)).toBe("sftp-secret");
     expect(serverData.rdpPassword).not.toBe(serverData.password);
     expect(listRemoteDirectory).toHaveBeenCalledWith(expect.objectContaining({ port: 2222, username: "storage-user", remotePath: "/C:/VControlHub/Files", hostKeySha256: "SHA256:verified" }));
-    expect(prisma.storageNode.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ serverId: "win-sftp", driver: "SFTP", port: 2222 }) }));
+    expect(prisma.storageNode.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ serverId: "win-sftp", driver: "SFTP", port: 2222, name: "Windows files 的存储" }) }));
     expect(result.storageNode?.id).toBe("node-win");
     expect(result.password).not.toBe("sftp-secret");
   });
@@ -1074,7 +1074,7 @@ describe("server service", () => {
     expect(prisma.storageNode.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
-          name: "hk-prod-1 storage",
+          name: "hk-prod-1 的存储",
           driver: "SFTP",
           serverId: "srv_1",
           basePath: "/root/drive",
@@ -1431,7 +1431,7 @@ describe("server service", () => {
     expect(prisma.storageNode.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
-          name: "shared-name storage",
+          name: "shared-name 的存储",
           basePath: "/data/custom",
           serverId: "srv_same_name",
         }),

@@ -88,7 +88,7 @@ export async function createWindowsServerProfile(
       ? await prisma.$transaction(async (tx) => {
           const created = await tx.server.create({ data: serverData, include: SERVER_PROFILE_INCLUDE });
           await tx.storageNode.create({ data: {
-            name: `${payload.name} storage`, driver: "SFTP", basePath: payload.windowsSftpPath!,
+            name: t("backend.server.storageNodeName", { name: payload.name }), driver: "SFTP", basePath: payload.windowsSftpPath!,
             host: null, port: payload.windowsSftpPort, username: payload.windowsSftpUsername!,
             hostKeySha256: sftpHostKey, serverId: created.id, directAccessMode: "PROXY",
             ...(session ? teamCreateData(session) : {}),
@@ -257,7 +257,7 @@ export async function updateWindowsServerProfile(
         } });
       } else {
         await tx.storageNode.create({ data: {
-          name: `${payload.name} storage`, driver: "SFTP", basePath: nextSftp.basePath,
+          name: t("backend.server.storageNodeName", { name: payload.name }), driver: "SFTP", basePath: nextSftp.basePath,
           host: null, port: nextSftp.port, username: nextSftp.username,
           hostKeySha256: nextSftpHostKey, serverId,
           directAccessMode: "PROXY", teamId: current.teamId,
