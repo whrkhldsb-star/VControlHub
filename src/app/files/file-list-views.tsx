@@ -189,7 +189,7 @@ function SortHeader({ column, label, sortKey, sortDir, onSort, className }: {
 			aria-label={t("fileListClient.sortByAria", { label })}
 			aria-pressed={active}
 			data-sort-direction={active ? sortDir : undefined}
-			className={cn("inline-flex min-w-0 items-center gap-1 rounded-md px-1 py-0.5 text-left hover:text-[var(--text-primary)]", active && "text-[var(--text-primary)]", className)}
+			className={cn("inline-flex min-w-0 items-center gap-1 rounded-md px-1 py-0.5 text-left hover:text-[var(--text-primary)] max-lg:min-h-11 any-pointer-coarse:min-h-11", active && "text-[var(--text-primary)]", className)}
 		>
 			<span className="truncate">{label}</span>
 			<span aria-hidden="true" className={cn("shrink-0", !active && "opacity-0")}>{sortDir === "asc" || !active ? <ArrowUp size={12} /> : <ArrowDown size={12} />}</span>
@@ -276,7 +276,8 @@ export function FileListView({ rows, handlers, empty, showSource, header }: {
 								</span>
 								<div className="min-w-0 flex-1">
 									<div className="flex min-w-0 items-center gap-1.5">
-										<EntryName row={row} />
+										{/* A thumb-high target over the row's own height: the padding reaches into the row, the margin keeps its lines where they were. */}
+										<EntryName row={row} className="max-lg:relative max-lg:-my-3 max-lg:py-3 any-pointer-coarse:relative any-pointer-coarse:-my-3 any-pointer-coarse:py-3" />
 										{row.favorite ? <Star size={13} fill="currentColor" className="shrink-0 text-[var(--chart-3)]" aria-label={t("filePreferences.favorite")} /> : null}
 									</div>
 									{row.detail ? <p className="truncate text-xs text-[var(--text-muted)]" title={row.detail}>{row.detail}</p> : null}

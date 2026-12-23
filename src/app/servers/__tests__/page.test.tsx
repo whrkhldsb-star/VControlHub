@@ -207,6 +207,8 @@ describe("ServersPage", () => {
     expect(screen.queryByText("服务器总数")).not.toBeInTheDocument();
     const line = screen.getByRole("link", { name: "关注的服务未运行：nginx.service、napcat.service" });
     expect(line).toHaveAttribute("href", `/servers/${defaultServer.id}/services`);
+    // [r8 part 8] The card's most pressing line is as high as a thumb on a phone or a touch screen, as the menu's links are.
+    expect(line).toHaveClass("max-lg:min-h-11", "any-pointer-coarse:min-h-11");
     expect(screen.getAllByRole("link", { name: /关注的服务未运行/ })).toHaveLength(1);
   });
 

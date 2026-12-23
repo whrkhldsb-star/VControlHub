@@ -197,7 +197,7 @@ export function ServerOverviewCard({
       </div>
 
       {downServices?.length ? (
-        <Link data-card-down-services href={serverServicesHref(server.id)} className="mt-2 block break-words text-xs font-medium text-[var(--danger)] underline-offset-2 hover:underline">
+        <Link data-card-down-services href={serverServicesHref(server.id)} className="mt-2 flex items-center break-words text-xs font-medium text-[var(--danger)] underline-offset-2 hover:underline max-lg:min-h-11 any-pointer-coarse:min-h-11">
           {t("serverOverviewDetails.watched.down", { names: downServices.join(t("common.listSeparator")) })}
         </Link>
       ) : null}
