@@ -159,7 +159,10 @@ export function AiToolApprovalCard({
 			? t("aiPage.approvalCard.confirmRun")
 			: t("aiPage.approve");
 	const confirmDisabled = busy || emptyDraft || (critical && !acknowledged);
-	const reasons = draftAssessment ? draftAssessment.reasons : (approval.riskReasons ?? []);
+	// The platform builds every other action's command itself (a restart and a look at the result): that it is more than
+	// one command is no reason a person can weigh, and the command is not on the card.
+	const reasons = (draftAssessment ? draftAssessment.reasons : (approval.riskReasons ?? []))
+		.filter((reason) => approval.actionType === "execute_command" || reason !== "medium.command_chaining");
 	const display = approvalRiskDisplay(approval, draftAssessment);
 	const isAutomation = approval.actionType === "create_automation_task";
 	const reviewSteps = approval.actionType === "run_playbook" && Array.isArray(approval.params.reviewSteps)

@@ -1,6 +1,7 @@
 import type { CommandRequestStatus } from "@prisma/client";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { serverTeamWhere, teamWhere } from "@/lib/auth/team-scope";
+import { isOutcomeUnknown } from "@/lib/command/dispatch-evidence";
 import { maskCommandOutput } from "@/lib/command/output-masker";
 import { COMMAND_DETAIL_OUTPUT_TAIL_CHARS, fetchTargetOutputTails } from "@/lib/command/target-output";
 import { prisma } from "@/lib/db";
@@ -166,7 +167,8 @@ export async function getHostedActionLiveStatus(actionId: string, session: Hoste
             serverName: target.server.name,
             status: target.status,
             exitCode: target.exitCode,
-            outcomeUnknown: target.outcomeUnknown,
+            // The marker is set from the moment the command is sent: while it runs, it says nothing.
+            outcomeUnknown: isOutcomeUnknown(target),
             stdout: maskCommandOutput(tail?.stdout ?? null, 5_000),
             stderr: maskCommandOutput(tail?.stderr ?? null, 2_000),
             finishedAt: target.finishedAt ? target.finishedAt.toISOString() : null,

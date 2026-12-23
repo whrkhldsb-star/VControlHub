@@ -195,7 +195,8 @@ export async function readChatFrames(reader: ReadableStreamDefaultReader<Uint8Ar
           toolCallId: tc.id,
           actionType: tc.actionType,
           name: tc.actionName,
-          state: tc.autoApproved ? "running" : "awaiting",
+          // Whether it runs or waits is not decided yet: the next frame about it says so.
+          state: tc.autoApproved ? "running" : "proposed",
           riskLevel: tc.riskLevel,
         }));
         return;

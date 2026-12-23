@@ -38,6 +38,8 @@ describe("the answer's tool steps", () => {
 		{ toolCallId: "c2", actionType: "execute_command", name: "Execute command", state: "running", riskLevel: "medium" },
 		{ toolCallId: "c3", actionType: "restart_service", name: "Restart service", state: "awaiting", riskLevel: "high" },
 		{ toolCallId: "c4", name: null, state: "failed" },
+		// Nobody has decided yet whether it runs by itself (Full auto) or waits: neither is said.
+		{ toolCallId: "c5", actionType: "execute_command", name: "Execute command", state: "proposed", riskLevel: "high" },
 	];
 
 	it("lists them under the text, in the page's language", () => {
@@ -49,6 +51,7 @@ describe("the answer's tool steps", () => {
 			["running", "正在执行：执行命令…"],
 			["awaiting", "等待审批：重启服务（风险：高）"],
 			["failed", "有一个操作没有执行"],
+			["proposed", "提出：执行命令（风险：高）"],
 		]);
 		expect(list.textContent).not.toMatch(/[⚡✅❌⏳🔒]/u);
 	});

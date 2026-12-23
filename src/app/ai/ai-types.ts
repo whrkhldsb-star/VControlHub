@@ -380,14 +380,14 @@ export interface ToolCallEvent {
 }
 
 /**
- * One tool call while an answer streams, as the stream reports it: called (running, or waiting for approval),
- * then answered. A call the server answers without naming it first (an unknown tool) has no name.
+ * One tool call while an answer streams, as the stream reports it: called (running, or proposed until the server says
+ * whether it runs or waits for approval), then answered. A call the server answers without naming it first (an unknown tool) has no name.
  */
 export interface StreamStep {
  toolCallId: string;
  actionType?: string;
  name: string | null;
- state: "running" | "awaiting" | "succeeded" | "failed";
+ state: "running" | "proposed" | "awaiting" | "succeeded" | "failed";
  riskLevel?: string;
  /** The hosted action behind the call, once the server names it. */
  actionId?: string;

@@ -18,7 +18,7 @@ import type { TrackedAction } from "./hooks/use-hosted-action-tracker";
 
 /** The state of one tool call while the answer streams. */
 function StreamStepIcon({ state }: { state: StreamStep["state"] }) {
-	if (state === "running") return <Loader2 size={12} aria-hidden className="mt-0.5 shrink-0 animate-spin" />;
+	if (state === "running" || state === "proposed") return <Loader2 size={12} aria-hidden className="mt-0.5 shrink-0 animate-spin" />;
 	if (state === "awaiting") return <Clock size={12} aria-hidden className="mt-0.5 shrink-0 text-[var(--warning)]" />;
 	if (state === "succeeded") return <Check size={12} aria-hidden className="mt-0.5 shrink-0 text-[var(--success)]" />;
 	return <X size={12} aria-hidden className="mt-0.5 shrink-0 text-[var(--danger)]" />;
@@ -47,7 +47,7 @@ export function AiStreamSteps({
 	const stepText = (step: StreamStep) => {
 		const name = step.actionType ? label(`aiPage.actionType.${step.actionType}`, step.name ?? step.actionType) : step.name;
 		if (!name) return t("aiPage.step.failedUnnamed");
-		if (step.state === "awaiting") return t("aiPage.step.awaiting", { name, risk: riskName(step.riskLevel ?? "") });
+		if (step.state === "awaiting" || step.state === "proposed") return t(`aiPage.step.${step.state}`, { name, risk: riskName(step.riskLevel ?? "") });
 		if (step.auto && step.phase === "timeout") return t("aiPage.step.timeout", { name });
 		if (step.auto && step.state === "running") return t("aiPage.step.auto", { name });
 		return t(`aiPage.step.${step.state}`, { name });

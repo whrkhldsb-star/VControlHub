@@ -29,6 +29,7 @@ export const zh: Record<string, string> = {
 	"aiPage.requestFailed": "请求失败",
 	"aiPage.networkError": "网络连接中断，没有收到回答",
 	"aiPage.step.running": "正在执行：{name}…",
+	"aiPage.step.proposed": "提出：{name}（风险：{risk}）",
 	"aiPage.step.awaiting": "等待审批：{name}（风险：{risk}）",
 	"aiPage.step.succeeded": "已执行：{name}",
 	"aiPage.step.failed": "执行失败：{name}",
@@ -450,7 +451,7 @@ export const zh: Record<string, string> = {
 
 	// Loop continuation (ai-continue-banner.tsx)
 	"aiPage.continue.available": "操作已经有结果，可以让 AI 查看输出并继续回答。",
-	"aiPage.continue.rejected": "提议均已拒绝，未执行任何操作。可让 AI 根据拒绝结果继续回答。",
+	"aiPage.continue.rejected": "最后的提议已被拒绝，没有执行。可让 AI 根据拒绝结果继续回答。",
 	"aiPage.continue.button": "继续 AI 回答",
 	"aiPage.continue.auto": "AI 即将读取执行结果并继续回答…",
 	"aiPage.continue.now": "立即继续",
@@ -582,6 +583,7 @@ export const en: Record<string, string> = {
 	"aiPage.requestFailed": "Request failed",
 	"aiPage.networkError": "The connection dropped before the answer arrived",
 	"aiPage.step.running": "Running: {name}…",
+	"aiPage.step.proposed": "Proposed: {name} (risk: {risk})",
 	"aiPage.step.awaiting": "Waiting for approval: {name} (risk: {risk})",
 	"aiPage.step.succeeded": "Done: {name}",
 	"aiPage.step.failed": "Failed: {name}",
@@ -1003,7 +1005,7 @@ export const en: Record<string, string> = {
 
 	// Loop continuation
 	"aiPage.continue.available": "The results are in. Let the assistant read them and finish its answer.",
-	"aiPage.continue.rejected": "All proposals were rejected. Nothing ran. The assistant can continue based on the rejection.",
+	"aiPage.continue.rejected": "The last proposal was rejected and did not run. The assistant can continue based on the rejection.",
 	"aiPage.continue.button": "Continue AI response",
 	"aiPage.continue.auto": "The assistant is about to read the results and continue…",
 	"aiPage.continue.now": "Continue now",

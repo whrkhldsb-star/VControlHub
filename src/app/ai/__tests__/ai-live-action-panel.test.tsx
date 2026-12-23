@@ -151,7 +151,7 @@ describe("AiMessageList with followed actions", () => {
 		const continueNow = vi.fn();
 		render(<AiMessageList {...base} messages={[message("REJECTED")]}
 			continuation={{ state: "available", rejectedOnly: true, limitReached: false, continueNow, pause: vi.fn(), resetAutoBudget: vi.fn() }} />);
-		expect(screen.getByText(/未执行任何操作/)).toBeVisible();
+		expect(screen.getByText(/最后的提议已被拒绝/)).toBeVisible();
 		expect(screen.queryByText(/查看输出/)).not.toBeInTheDocument();
 		fireEvent.click(screen.getByRole("button", { name: "继续 AI 回答" }));
 		expect(continueNow).toHaveBeenCalledOnce();
