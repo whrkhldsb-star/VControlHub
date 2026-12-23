@@ -67,11 +67,12 @@ export function createLocalDriver(node: StorageNodeWithCredentials): StorageDriv
             (await lstat(absolutePath)).isDirectory()) return { created: false };
         throw error;
       }
-      const identity = await lstat(absolutePath);
+      // Exact: NTFS file numbers do not fit a double, in which one folder in forty passed for the one made beside it.
+      const identity = await lstat(absolutePath, { bigint: true });
       return {
         created: true,
         async removeIfEmpty() {
-          const current = await lstat(absolutePath);
+          const current = await lstat(absolutePath, { bigint: true });
           if (current.dev !== identity.dev || current.ino !== identity.ino) {
             throw new ConflictError(apiCopy("apiCopy.files.op.changed"));
           }
@@ -237,13 +238,13 @@ async function moveLocal(basePath: string, sourcePath: string, destinationPath: 
   const source = await resolveManagedLocalEntryPath({ basePath, relativePath: sourcePath });
   const target = await resolveManagedLocalEntryPath({ basePath, relativePath: destinationPath });
   await mkdir(target.path.dirname(target.absolutePath), { recursive: true });
-  const stat = await lstat(source.absolutePath);
+  const stat = await lstat(source.absolutePath, { bigint: true });
   if (stat.isDirectory()) {
     // POSIX rename can replace an empty directory. Reserve it exclusively first.
     // Windows already refuses to replace a directory.
     if (process.platform === "win32") return rename(source.absolutePath, target.absolutePath);
     await mkdir(target.absolutePath);
-    const reserved = await lstat(target.absolutePath);
+    const reserved = await lstat(target.absolutePath, { bigint: true });
     try {
       await rename(source.absolutePath, target.absolutePath);
     } catch (error) {
@@ -257,16 +258,16 @@ async function moveLocal(basePath: string, sourcePath: string, destinationPath: 
   try {
     await unlink(source.absolutePath);
   } catch (error) {
-    const remaining = await lstat(source.absolutePath).catch(() => null);
+    const remaining = await lstat(source.absolutePath, { bigint: true }).catch(() => null);
     if (remaining?.ino === stat.ino && remaining.dev === stat.dev) await undoMoveTarget(target.absolutePath, stat, false);
     else createLogger("storage:move").error("Could not confirm source after link publication", { source: source.absolutePath, target: target.absolutePath });
     throw error;
   }
 }
 
-async function undoMoveTarget(target: string, owned: { ino: number; dev: number }, directory: boolean) {
+async function undoMoveTarget(target: string, owned: { ino: bigint; dev: bigint }, directory: boolean) {
   try {
-    const current = await lstat(target);
+    const current = await lstat(target, { bigint: true });
     if (current.ino !== owned.ino || current.dev !== owned.dev) throw new Error("Target identity changed");
     if (directory) await rmdir(target);
     else await unlink(target);

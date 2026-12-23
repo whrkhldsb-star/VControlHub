@@ -212,8 +212,10 @@ export async function extractFiles(
         });
         if (!admission.allowed) return storageResult({ error: storageAccessDeniedCopy(admission.reason) }, 403);
         await assertNotRecycled(node.id, outputRelativePath, "create", "LOCAL", undefined, admission.assertHeld);
-        const identity = await fs.stat(staged);
-        await journal.prepare(outputName, [{ relativePath: outputRelativePath, size: identity.size }], staged);
+        // Exact: a file number rounded to a double may be another file's.
+        const identity = await fs.stat(staged, { bigint: true });
+        const size = Number(identity.size);
+        await journal.prepare(outputName, [{ relativePath: outputRelativePath, size }], staged);
         try {
           await publishLocalFile(staged, outputPath.path, outputRelativePath);
         } catch (error) {
@@ -223,13 +225,13 @@ export async function extractFiles(
         try {
           await createFileEntry({
             storageNodeId: node.id, name: outputName, entryType: "FILE", mimeType: "application/octet-stream",
-            size: identity.size, relativePath: outputRelativePath,
+            size, relativePath: outputRelativePath,
           });
         } catch (error) {
           const indexed = await prisma.fileEntry.findFirst({
             where: { storageNodeId: node.id, relativePath: outputRelativePath }, select: { id: true },
           });
-          const current = await fs.lstat(outputPath.path);
+          const current = await fs.lstat(outputPath.path, { bigint: true });
           if (!indexed && current.dev === identity.dev && current.ino === identity.ino) {
             await fs.unlink(outputPath.path);
             await journal.clear();
