@@ -47,17 +47,32 @@ describe("AppTopbar", () => {
 		expect(screen.getByText("WebDAV 接入")).toHaveAttribute("aria-current", "page");
 	});
 
-	it("keeps the parent page in the breadcrumb on phones and leaves out only the group", () => {
-		// A sub-page showed its own name alone on a phone: there was no way back up to the page it belongs to.
+	it("makes a sub-page's parent an arrow back up on a phone, where its name was squeezed to nothing", () => {
 		renderTopbar();
 
-		const parent = screen.getByRole("link", { name: "文件管理" }).closest("li");
+		const link = screen.getByRole("link", { name: "文件管理" });
+		const parent = link.closest("li");
 		expect(parent).not.toHaveClass("max-sm:hidden");
-		const group = screen.getByText("文件与传输").closest("li");
+		expect(parent).toHaveClass("max-sm:shrink-0");
+		expect(link.querySelector("svg")).toHaveClass("sm:hidden");
+		expect(within(link).getByText("文件管理")).toHaveClass("max-sm:sr-only");
+		// The arrow takes the separator's place; from a tablet on the names stand with a separator between them.
+		expect(screen.getByText("WebDAV 接入").closest("li")?.querySelector("svg")).toHaveClass("max-sm:hidden");
+	});
+
+	it("leaves out the group before it cuts three names on a tablet, and only on a phone when there are two", () => {
+		const { unmount } = renderTopbar();
+
+		expect(screen.getByText("文件与传输").closest("li")).toHaveClass("max-lg:hidden");
+		// The separator after the hidden group goes with it.
+		expect(screen.getByRole("link", { name: "文件管理" }).closest("li")?.querySelector("svg")).toHaveClass("max-lg:hidden");
+		unmount();
+
+		navigation.pathname = "/backups";
+		renderTopbar();
+		const group = screen.getByText("平台运维").closest("li");
 		expect(group).toHaveClass("max-sm:hidden");
-		// The separator after the hidden group goes with it; the one before the sub-page stays.
-		expect(parent?.querySelector("svg")).toHaveClass("max-sm:hidden");
-		expect(screen.getByText("WebDAV 接入").closest("li")?.querySelector("svg")).not.toHaveClass("max-sm:hidden");
+		expect(group).not.toHaveClass("max-lg:hidden");
 	});
 
 	it.each([

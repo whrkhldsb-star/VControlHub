@@ -17,7 +17,7 @@ import { recordRecentPage, toggleSidebarCollapsed, useSidebarCollapsed } from "@
 import { cn } from "@/lib/ui/cn";
 import { useModifierKey } from "@/lib/ui/use-modifier-key";
 import { OPEN_MOBILE_NAV_EVENT } from "./app-sidebar";
-import { Globe } from "./icons";
+import { ArrowLeft, Globe } from "./icons";
 import { LanguageToggle } from "./language-toggle";
 import { NotificationBell } from "./notification-bell";
 import { ThemeToggle } from "./theme-toggle";
@@ -37,7 +37,7 @@ export function useActiveCustomerScope(enabled: boolean): { name: string | null;
 	return { name: data.teams.find((team) => team.id === data.currentTeamId)?.name ?? null, all: false };
 }
 
-/** `group` marks the navigation group (or the account area): phones keep only the page and its sub-page. */
+/** `group` marks the navigation group (or the account area), which a narrow bar leaves out. */
 type Crumb = { label: string; href?: string; group?: boolean };
 
 /** Pages below a navigation entry that deserve their own crumb. */
@@ -143,15 +143,18 @@ export function AppTopbar({ appName }: { appName: string }) {
 				<ol className="flex min-w-0 items-center gap-1 text-[13.5px]">
 					{crumbs.map((crumb, index) => {
 						const last = index === crumbs.length - 1;
-						// On a phone the group goes; a sub-page keeps its parent page as the way back up.
-						const hiddenOnPhone = Boolean(crumb.group) && !last;
-						const separatorHiddenOnPhone = Boolean(crumbs[index - 1]?.group);
+						// Three names need a laptop's width: a tablet leaves the group out before each is cut to a letter. A phone
+						// has room for one, so the parent page of a sub-page is an arrow back up to it there.
+						const groupHidden = crumbs.length > 2 ? "max-lg:hidden" : "max-sm:hidden";
+						const parent = Boolean(crumb.href) && !last;
+						const belowParent = Boolean(crumbs[index - 1]?.href);
 						return (
-							<li key={`${index}-${crumb.label}`} className={cn("flex min-w-0 items-center gap-1", hiddenOnPhone && "max-sm:hidden", last ? "max-w-full shrink-0" : "shrink-[2]")}>
-								{index > 0 ? <IconChevronRight size={13} className={cn("shrink-0 text-[var(--text-disabled)]", separatorHiddenOnPhone && "max-sm:hidden")} /> : null}
+							<li key={`${index}-${crumb.label}`} className={cn("flex min-w-0 items-center gap-1", crumb.group && !last && groupHidden, last ? "max-w-full shrink-0 max-sm:shrink" : "shrink-[2]", parent && "max-sm:shrink-0")}>
+								{index > 0 ? <IconChevronRight size={13} className={cn("shrink-0 text-[var(--text-disabled)]", crumbs[index - 1]?.group && groupHidden, belowParent && "max-sm:hidden")} /> : null}
 								{crumb.href && !last ? (
-									<Link href={crumb.href} className="truncate text-[var(--text-muted)] transition hover:text-[var(--text-primary)]">
-										{crumb.label}
+									<Link href={crumb.href} className="truncate text-[var(--text-muted)] transition hover:text-[var(--text-primary)] max-sm:-ml-1 max-sm:flex max-sm:size-9 max-sm:items-center max-sm:justify-center">
+										<ArrowLeft size={17} aria-hidden className="sm:hidden" />
+										<span className="max-sm:sr-only">{crumb.label}</span>
 									</Link>
 								) : (
 									<span
