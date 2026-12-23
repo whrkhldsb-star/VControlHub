@@ -5,7 +5,7 @@
  */
 
 export const zh: Record<string, string> = {
-	"announcementsPage.action.deleteAria": "删除公告 {title}",
+	"announcementsPage.action.delete": "删除",
 	"announcementsPage.action.edit": "编辑",
 	"announcementsPage.count": "{count} 条",
 	"announcementsPage.loadedMatches": "已加载的公告中有 {count} 条符合条件，加载更多可继续筛选",
@@ -67,7 +67,7 @@ export const zh: Record<string, string> = {
 };
 
 export const en: Record<string, string> = {
-	"announcementsPage.action.deleteAria": "Delete announcement {title}",
+	"announcementsPage.action.delete": "Delete",
 	"announcementsPage.action.edit": "Edit",
 	"announcementsPage.count": "{count} {count|announcement|announcements}",
 	"announcementsPage.loadedMatches": "{count} matches in loaded announcements. Load more to extend the search.",

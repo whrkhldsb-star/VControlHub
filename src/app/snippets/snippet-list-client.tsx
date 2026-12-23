@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useMemo, useRef, useState } from "react";
 import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { api } from "@/lib/http/api-client";
 import { useToast } from "@/components/toast-provider";
@@ -8,11 +8,12 @@ import { useI18n } from "@/lib/i18n/use-locale";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { SnippetEditModal } from "./snippet-edit-modal";
 import { CreateSnippetModal } from "./create-snippet-modal";
-import { Pencil, Trash2, Copy, Check, Search, Plus } from "@/components/icons";
+import { Search, Plus } from "@/components/icons";
 import { EmptyState, ListPanel, PageHeader, Toolbar } from "@/components/page-shell";
 import { PageGuide } from "@/components/page-guide";
 import { copyText } from "@/lib/ui/clipboard";
 import { ActionButton, ButtonLink } from "@/components/action-button";
+import { RowActions } from "@/components/row-actions-menu";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { PaginatedList } from "@/components/paginated-list";
 import { useUrlQueryState } from "@/lib/hooks/use-url-query-state";
@@ -42,13 +43,13 @@ type SnippetCardProps = {
   canRun: boolean;
   snippet: Snippet;
   t: (k: string, vars?: Record<string, string | number>) => string;
-  copied: boolean;
   onCopy: (snippet: Snippet) => void;
   onEdit: (snippet: Snippet) => void;
   onDelete: (snippet: Snippet) => void;
 };
 
-const SnippetCard = memo(function SnippetCard({ snippet: s, t, copied, onCopy, onEdit, onDelete, canRun }: SnippetCardProps) {
+const SnippetCard = memo(function SnippetCard({ snippet: s, t, onCopy, onEdit, onDelete, canRun }: SnippetCardProps) {
+  const copy = { label: t("snippetsPage.action.copy"), onSelect: () => onCopy(s) };
   return (
     <div data-card className="group p-4 transition hover:bg-[var(--surface-elevated)]">
       <div className="flex items-start justify-between gap-2">
@@ -66,26 +67,23 @@ const SnippetCard = memo(function SnippetCard({ snippet: s, t, copied, onCopy, o
           )}
         </div>
         <div className="flex items-center gap-1">
-          <ActionButton type="button" variant="ghost" onClick={() => onCopy(s)} title={t("snippetsPage.action.copy")} aria-label={t("snippetsPage.action.copy")} icon={copied ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}>
-            {copied ? t("snippetsPage.action.copied") : t("snippetsPage.action.copy")}
-          </ActionButton>
           {/* A shared snippet of another author: the server refuses to change it, so nothing offers to. */}
-          {s.canEdit === false ? (
+          {s.canEdit === false && (
             <span className="px-2 text-xs text-[var(--text-muted)]" title={t("snippetsPage.readOnlyHint")}>{t("snippetsPage.readOnly")}</span>
-          ) : (
-            <>
-              <ActionButton type="button" variant="ghost" onClick={() => onEdit(s)} title={t("snippetsPage.action.edit")} aria-label={t("snippetsPage.action.edit")} square>
-                <Pencil size={14} />
-              </ActionButton>
-              <ActionButton type="button" variant="ghost" onClick={() => onDelete(s)} title={t("snippetsPage.action.delete")} aria-label={`${t("snippetsPage.deleteDialog.title")} ${s.title}`} square className="text-[var(--danger)]">
-                <Trash2 size={14} />
-              </ActionButton>
-            </>
           )}
+          {/* A snippet is there to be run on servers; whoever may not run commands copies it. */}
+          <RowActions
+            name={s.title}
+            primary={canRun ? { label: t("snippetsPage.run"), href: directCommandHref({ snippetId: s.id }) } : copy}
+            items={[
+              canRun && copy,
+              s.canEdit !== false && { label: t("snippetsPage.action.edit"), onSelect: () => onEdit(s) },
+              s.canEdit !== false && { label: t("snippetsPage.action.delete"), onSelect: () => onDelete(s), danger: true },
+            ]}
+          />
         </div>
       </div>
       {s.description && <p className="mt-1 text-xs text-[var(--text-muted)]">{s.description}</p>}
-      {canRun && <ButtonLink variant="secondary" size="sm" href={directCommandHref({ snippetId: s.id })}>{t("snippetsPage.run")}</ButtonLink>}
       <pre data-inset="" tabIndex={0} className="mt-3 max-h-48 overflow-auto p-3 font-mono text-xs text-[var(--text-secondary)]">{s.content ?? s.contentPreview ?? ""}</pre>
     </div>
   );
@@ -105,9 +103,7 @@ export function SnippetList({ snippets: initial, header, canReadTemplates = fals
   const [items, setItems] = useState(initial);
   const [editing, setEditing] = useState<FullSnippet | null>(null);
   const [pendingDelete, setPendingDelete] = useState<Snippet | null>(null);
-  const [copiedId, setCopiedId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
-  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { state: filters, setField: setFilter } = useUrlQueryState({ q: "", lang: "ALL" });
   const search = filters.q;
   const langFilter = filters.lang;
@@ -126,13 +122,6 @@ export function SnippetList({ snippets: initial, header, canReadTemplates = fals
     debounceMs: 250,
   });
   const fullTextFailed = bodySearch.error !== null;
-
-  useEffect(
-    () => () => {
-      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
-    },
-    [],
-  );
 
   const searchableItems = useMemo(() => {
     if (!bodySearch.data) return items;
@@ -178,12 +167,8 @@ export function SnippetList({ snippets: initial, header, canReadTemplates = fals
     try {
       const full = await fetchFullSnippet(snippet);
       if (!(await copyText(full.content ?? ""))) throw new Error("copy");
-      setCopiedId(full.id);
-      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
-      copiedTimerRef.current = setTimeout(() => {
-        copiedTimerRef.current = null;
-        setCopiedId(null);
-      }, 2000);
+      // The copy may be chosen from the row's menu, which closes: the toast says it worked.
+      addToast("success", t("snippetsPage.toast.copied"));
     } catch {
       // The snippet could not be read or copied: say so.
       addToast("error", t("snippetsPage.toast.copyFailed"));
@@ -315,7 +300,7 @@ export function SnippetList({ snippets: initial, header, canReadTemplates = fals
         <PaginatedList pageSize={20} resetKey={`${search}\u0000${langFilter}`}>
           {filtered.map((s) => (
             <div key={s.id} className="mb-2.5 last:mb-0">
-              <SnippetCard canRun={canRun} snippet={s} t={t} copied={copiedId === s.id} onCopy={handleCopy} onEdit={handleEdit} onDelete={handleDeleteClick} />
+              <SnippetCard canRun={canRun} snippet={s} t={t} onCopy={handleCopy} onEdit={handleEdit} onDelete={handleDeleteClick} />
             </div>
           ))}
         </PaginatedList>

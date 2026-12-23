@@ -38,6 +38,12 @@ function renderList() {
   );
 }
 
+/** A row's actions open from its "⋯" button, named after the row. */
+async function chooseRowAction(row: string, action: string) {
+  await userEvent.click(screen.getByRole("button", { name: `${row} 的更多操作` }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: action }));
+}
+
 describe("AnnouncementList", () => {
   beforeEach(() => {
     vi.resetAllMocks();
@@ -74,7 +80,7 @@ describe("AnnouncementList", () => {
     const confirmSpy = vi.spyOn(window, "confirm");
     renderList();
 
-    await userEvent.click(screen.getByRole("button", { name: "删除公告 维护公告" }));
+    await chooseRowAction("维护公告", "删除");
 
     expect(confirmSpy).not.toHaveBeenCalled();
     expect(screen.getByRole("dialog", { name: "删除公告" })).toBeInTheDocument();
@@ -89,7 +95,7 @@ describe("AnnouncementList", () => {
   it("deletes only after modal confirmation and shows success feedback", async () => {
     renderList();
 
-    await userEvent.click(screen.getByRole("button", { name: "删除公告 维护公告" }));
+    await chooseRowAction("维护公告", "删除");
     await userEvent.click(screen.getByRole("button", { name: "确认删除" }));
 
     await waitFor(() => expect(api.delete).toHaveBeenCalledWith("/api/announcements?id=ann-1"));
@@ -101,7 +107,7 @@ describe("AnnouncementList", () => {
     vi.mocked(api.delete).mockRejectedValueOnce(new Error("没有权限"));
     renderList();
 
-    await userEvent.click(screen.getByRole("button", { name: "删除公告 维护公告" }));
+    await chooseRowAction("维护公告", "删除");
     await userEvent.click(screen.getByRole("button", { name: "确认删除" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("没有权限");

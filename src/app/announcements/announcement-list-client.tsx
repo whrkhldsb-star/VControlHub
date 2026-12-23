@@ -7,10 +7,11 @@ import { useToast } from "@/components/toast-provider";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { formatDate, formatDateTime } from "@/lib/datetime/format";
 import { AnnouncementEditModal } from "./announcement-edit-modal";
-import { Pencil, Plus, Trash2, Search } from "@/components/icons";
+import { Plus, Search } from "@/components/icons";
 import { ActionButton } from "@/components/action-button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { Badge, IconButton } from "@/components/ui-primitives";
+import { Badge } from "@/components/ui-primitives";
+import { RowActions } from "@/components/row-actions-menu";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
 import { PaginatedList } from "@/components/paginated-list";
@@ -64,14 +65,13 @@ const AnnouncementCard = memo(function AnnouncementCard({ announcement: a, now, 
         <div className="flex items-center gap-2">
           <span className="text-xs text-[var(--text-muted)] whitespace-nowrap">{formatDate(a.startsAt, locale as"zh" |"en")}</span>
           {canManage && (
-            <div className="flex items-center gap-1 opacity-100 transition sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
-              <IconButton label={t("announcementsPage.action.edit")} tone="accent" onClick={() => onEdit(a)} className="h-11 w-11">
-                <Pencil size={14} />
-              </IconButton>
-              <IconButton label={t("announcementsPage.action.deleteAria", { title: a.title })} tone="danger" onClick={() => onDelete(a)} className="h-11 w-11">
-                <Trash2 size={14} />
-              </IconButton>
-            </div>
+            <RowActions
+              name={a.title}
+              items={[
+                { label: t("announcementsPage.action.edit"), onSelect: () => onEdit(a) },
+                { label: t("announcementsPage.action.delete"), onSelect: () => onDelete(a), danger: true },
+              ]}
+            />
           )}
         </div>
       </div>

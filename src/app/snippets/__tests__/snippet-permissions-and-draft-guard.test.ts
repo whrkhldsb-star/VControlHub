@@ -1,5 +1,5 @@
 import { createElement } from "react";
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -62,9 +62,11 @@ describe("S5-P2-2: snippets offer Edit and Delete only where the server allows t
 		render(createElement(SnippetList, { snippets: rows }), { locale: "en" });
 		const own = screen.getByText("Mine").closest("[data-card]") as HTMLElement;
 		const shared = screen.getByText("Theirs").closest("[data-card]") as HTMLElement;
-		expect(within(own).getByRole("button", { name: "Edit" })).toBeInTheDocument();
-		expect(within(shared).queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
-		expect(within(shared).queryByRole("button", { name: /Delete/ })).not.toBeInTheDocument();
+		// Copy stands on both rows; the others are in the row's menu, which a shared snippet has nothing for.
+		expect(within(shared).getByRole("button", { name: "Copy" })).toBeInTheDocument();
+		expect(within(shared).queryByRole("button", { name: "More actions for Theirs" })).not.toBeInTheDocument();
+		fireEvent.click(within(own).getByRole("button", { name: "More actions for Mine" }));
+		expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Edit", "Delete"]);
 		expect(within(shared).getByText("Read only")).toHaveAttribute("title", expect.stringContaining("Only its author"));
 	});
 
@@ -82,12 +84,14 @@ describe("S5-P2-3: the snippet editor asks before it drops what was typed", () =
 		const user = userEvent.setup();
 		api.get.mockResolvedValue({ snippet: { ...{ id: "own", title: "Mine", content: "uptime", language: "bash", description: null, tags: [], isPrivate: false } } });
 		render(createElement(SnippetList, { snippets: [{ id: "own", title: "Mine", content: "uptime", language: "bash", description: null, tags: [], isPrivate: false, canEdit: true }] }), { locale: "en" });
-		await user.click(screen.getByRole("button", { name: "Edit" }));
+		await user.click(screen.getByRole("button", { name: "More actions for Mine" }));
+		await user.click(await screen.findByRole("menuitem", { name: "Edit" }));
 		let dialog = await screen.findByRole("dialog");
 		await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
 		await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
-		await user.click(screen.getByRole("button", { name: "Edit" }));
+		await user.click(screen.getByRole("button", { name: "More actions for Mine" }));
+		await user.click(await screen.findByRole("menuitem", { name: "Edit" }));
 		dialog = await screen.findByRole("dialog");
 		await user.type(within(dialog).getByLabelText("Content"), " -p");
 		await user.click(within(dialog).getByRole("button", { name: "Cancel" }));

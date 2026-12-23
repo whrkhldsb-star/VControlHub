@@ -35,6 +35,12 @@ function renderList() {
   );
 }
 
+/** A row's actions open from its "⋯" button, named after the row. */
+async function chooseRowAction(actor: Pick<typeof userEvent, "click">, row: string, action: string) {
+  await actor.click(screen.getByRole("button", { name: `${row} 的更多操作` }));
+  await actor.click(await screen.findByRole("menuitem", { name: action }));
+}
+
 describe("SnippetList", () => {
   it("offers the starter shelf without management actions to a command creator", async () => {
     render(<SnippetList snippets={[]} canManage={false} canRun header={{ title: "Library" }} />, { locale: "en" });
@@ -100,7 +106,7 @@ describe("SnippetList", () => {
     const confirmSpy = vi.spyOn(window, "confirm");
     renderList();
 
-    await userEvent.click(screen.getByRole("button", { name: "删除代码片段 部署脚本" }));
+    await chooseRowAction(userEvent, "部署脚本", "删除");
 
     expect(confirmSpy).not.toHaveBeenCalled();
     expect(screen.getByRole("dialog", { name: "删除代码片段" })).toBeInTheDocument();
@@ -110,7 +116,7 @@ describe("SnippetList", () => {
   it("deletes only after modal confirmation and shows success feedback", async () => {
     renderList();
 
-    await userEvent.click(screen.getByRole("button", { name: "删除代码片段 部署脚本" }));
+    await chooseRowAction(userEvent, "部署脚本", "删除");
     await userEvent.click(screen.getByRole("button", { name: "确认删除" }));
 
     await waitFor(() => expect(api.delete).toHaveBeenCalledWith("/api/snippets?id=snip-1"));
@@ -122,7 +128,7 @@ describe("SnippetList", () => {
     vi.mocked(api.delete).mockRejectedValueOnce(new Error("删除失败"));
     renderList();
 
-    await userEvent.click(screen.getByRole("button", { name: "删除代码片段 部署脚本" }));
+    await chooseRowAction(userEvent, "部署脚本", "删除");
     await userEvent.click(screen.getByRole("button", { name: "确认删除" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("删除失败");
@@ -152,7 +158,7 @@ describe("SnippetList", () => {
       const restore = mockHeightsBySelector({ "min-h-11": 44 });
       try {
         renderList();
-        for (const label of ["复制", "编辑", "删除代码片段 部署脚本"]) {
+        for (const label of ["复制", "部署脚本 的更多操作"]) {
           const btn = screen.getByRole("button", { name: label });
           const rect = btn.getBoundingClientRect();
           expect(rect.height).toBeGreaterThanOrEqual(44);
@@ -194,7 +200,7 @@ describe("SnippetList", () => {
       try {
         const actor = userEvent.setup();
         renderList();
-        await actor.click(screen.getByRole("button", { name: "删除代码片段 部署脚本" }));
+        await chooseRowAction(actor, "部署脚本", "删除");
         const dialog = await screen.findByRole("dialog", { name: "删除代码片段" });
         expect(within(dialog).getByRole("button", { name: "确认删除" }).getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
         expect(within(dialog).getByRole("button", { name: "取消" }).getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
@@ -252,7 +258,7 @@ describe("SnippetList", () => {
     renderList();
     await userEvent.type(screen.getByRole("searchbox", { name: "搜索代码片段" }), "updated");
     await screen.findByText("Current");
-    await userEvent.click(screen.getByRole("button", { name: "编辑" }));
+    await chooseRowAction(userEvent, "Current", "编辑");
     expect(await screen.findByDisplayValue("updated script")).toBeInTheDocument();
   });
 
@@ -260,7 +266,7 @@ describe("SnippetList", () => {
     // Left out of a PATCH, both kept their old values while the save "succeeded".
     vi.mocked(api.patch).mockResolvedValue({ snippet: { ...snippets[0], description: null, tags: [] } });
     renderList();
-    await userEvent.click(screen.getByRole("button", { name: "编辑" }));
+    await chooseRowAction(userEvent, "部署脚本", "编辑");
     const dialog = await screen.findByRole("dialog");
     await userEvent.clear(within(dialog).getByLabelText("语言"));
     await userEvent.clear(within(dialog).getByLabelText("描述（可选）"));
@@ -288,9 +294,8 @@ describe("SnippetList", () => {
     });
     render(<ToastProvider><SnippetList snippets={previews as never} /></ToastProvider>);
 
-    const [editA, editB] = screen.getAllByRole("button", { name: "编辑" });
-    await user.click(editA!);
-    await user.click(editB!);
+    await chooseRowAction(user, "Original A", "编辑");
+    await chooseRowAction(user, "Original B", "编辑");
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByDisplayValue("Original B")).toBeInTheDocument();
     releaseA();

@@ -54,12 +54,14 @@ test("snippet create, search, edit and delete", async ({ page }) => {
 	await expect(page.getByText(marker, { exact: true })).toBeVisible();
 	await page.getByRole("searchbox", { name: /搜索代码片段|Search snippets/i }).fill(marker);
 	await expect(page.getByText(marker, { exact: true })).toBeVisible();
-	await page.getByRole("button", { name: /编辑|Edit/i }).first().click();
+	// Edit and delete are in the row's actions menu.
+	const snippetCard = (title: string) => page.getByText(title, { exact: true }).locator("xpath=ancestor::*[@data-card][1]");
+	await chooseRowAction(page, snippetCard(marker), /^(?:编辑|Edit)$/);
 	const edit = page.getByRole("dialog", { name: /编辑代码片段|Edit code snippet/i });
 	await edit.getByLabel(/标题|Title/i).fill(`${marker}-edited`);
 	await edit.getByRole("button", { name: /保存|Save/i }).click();
 	await expect(page.getByText(`${marker}-edited`, { exact: true })).toBeVisible();
-	await page.getByRole("button", { name: /删除代码片段|Delete code snippet/i }).click();
+	await chooseRowAction(page, snippetCard(`${marker}-edited`), /^(?:删除|Delete)$/);
 	await page.getByRole("dialog", { name: /删除代码片段|Delete code snippet/i }).getByRole("button", { name: /^(确认删除|Delete)$/i }).click();
 	await expect(page.getByText(`${marker}-edited`, { exact: true })).toBeHidden();
 });
@@ -73,12 +75,14 @@ test("announcement create, search, edit and delete", async ({ page }) => {
 	await page.getByRole("button", { name: /发布公告|Publish announcement/i }).click();
 	await expect(page.getByText(marker, { exact: true })).toBeVisible();
 	await page.getByRole("searchbox", { name: /搜索公告|Search announcements/i }).fill(marker);
-	await page.getByRole("button", { name: /^编辑$|^Edit$/i }).click();
+	// Edit and delete are in the row's actions menu.
+	const announcementCard = (title: string) => page.getByText(title, { exact: true }).locator("xpath=ancestor::*[@data-card][1]");
+	await chooseRowAction(page, announcementCard(marker), /^(?:编辑|Edit)$/);
 	const edit = page.getByRole("dialog");
 	await edit.getByLabel(/标题|Title/i).fill(`${marker}-edited`);
 	await edit.getByRole("button", { name: /保存|Save/i }).click();
 	await expect(page.getByText(`${marker}-edited`, { exact: true })).toBeVisible();
-	await page.getByRole("button", { name: /删除公告|Delete announcement/i }).click();
+	await chooseRowAction(page, announcementCard(`${marker}-edited`), /^(?:删除|Delete)$/);
 	await page.getByRole("dialog", { name: /删除公告|Delete announcement/i }).getByRole("button", { name: /^(确认删除|Delete)$/i }).click();
 	await expect(page.getByText(`${marker}-edited`, { exact: true })).toBeHidden();
 });
