@@ -52,7 +52,8 @@ test("inventory filters span all pages and keyboard tabs have named panels", asy
   await expect(page).toHaveURL(new RegExp(`query=${fixturePrefix}unique`));
   await expect(page.locator("[data-server-card]")).toHaveCount(1);
   await expect(page.getByRole("heading", { name: "UI sample 25" })).toBeVisible();
-  await page.getByRole("combobox", { name: /服务器状态|Server status/ }).selectOption("enabled");
+  // Number 25 is disabled: no state of an enabled server lists it.
+  await page.getByRole("combobox", { name: /服务器状态|Server status/ }).selectOption("offline");
   await expect(page.locator("[data-server-card]")).toHaveCount(0);
   await page.getByRole("button", { name: /清除筛选|Clear filters/ }).click();
   await expect(page.locator("[data-server-card]")).toHaveCount(12);
