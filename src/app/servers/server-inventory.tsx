@@ -56,6 +56,7 @@ export function ServerInventory({ inventory, downServices = {}, canManageServers
         <input type="search" name="query" maxLength={200} aria-label={t("serversPage.inventory.search")}
           placeholder={t("serversPage.inventory.search")} className={UI_INPUT} onChange={event => { if (!event.target.value && query.query) navigate({ query: "", page: 1 }); }} defaultValue={query.query} />
         <IconButton type="submit" className="!h-auto w-10 self-stretch shrink-0" disabled={pending} label={t("serversPage.inventory.search")}><Search size={18} aria-hidden /></IconButton>
+        {filtered && servers.length > 0 && <IconButton type="button" className="!h-auto w-10 self-stretch shrink-0" disabled={pending} label={t("serversPage.inventory.clear")} onClick={clear}><X size={18} aria-hidden /></IconButton>}
       </form>
       {/* Side by side on a phone: one row each pushed the first card below the first screen. */}
       <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto">
@@ -72,7 +73,6 @@ export function ServerInventory({ inventory, downServices = {}, canManageServers
         <option value="all">{t("serversPage.inventory.allModes")}</option><option value="DIRECT">{t("serversPage.management.directAny")}</option><option value="AGENT">{t("serversPage.management.agent")}</option>
       </select>
       </div>
-      {filtered && servers.length > 0 && <IconButton disabled={pending} label={t("serversPage.inventory.clear")} onClick={clear}><X size={18} aria-hidden /></IconButton>}
     </Toolbar>}
     <section aria-label={t("serversPage.overview.aria")} className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
       {servers.map((server) => <ServerOverviewCard key={inventory.serverId === server.id ? `details-${server.id}` : server.id} server={server} downServices={downServices[server.id]} openDetails={inventory.serverId === server.id}

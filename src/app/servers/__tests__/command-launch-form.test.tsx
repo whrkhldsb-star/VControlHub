@@ -78,6 +78,10 @@ describe("CommandLaunchForm", () => {
 			</ToastProvider>,
 		);
 
+		// Folded into one row under those that can be reached; opened, each says why.
+		const fold = screen.getByText("1 台暂不可用").closest("details")!;
+		expect(fold).not.toHaveAttribute("open");
+		fold.open = true;
 		const unavailable = screen.getByRole("checkbox", { name: /故障节点/ });
 		expect(unavailable).toBeDisabled();
 		expect(screen.getByText("最近健康检查失败")).toBeVisible();

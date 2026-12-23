@@ -33,9 +33,9 @@ export function ServerFleetCounts({ counts, active, t }: { counts: FleetCounts; 
 							data-fleet-count={state}
 							data-selected={selected ? "" : undefined}
 							aria-current={selected ? "page" : undefined}
-							className="flex min-w-0 flex-col gap-1 px-3 py-2"
+							className="flex min-w-0 flex-col justify-between gap-1 px-3 py-2"
 						>
-							<span className="truncate text-xs text-[var(--text-muted)]">{t(`serversPage.fleet.${state}`)}</span>
+							<span className="break-words text-xs text-[var(--text-muted)]">{t(`serversPage.fleet.${state}`)}</span>
 							<span className={cn("text-xl font-semibold leading-none tabular-nums", tone)}>{counts[state]}</span>
 						</Link>
 					);

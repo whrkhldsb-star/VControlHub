@@ -53,7 +53,8 @@ export default async function ServersPage({ searchParams }: { searchParams?: Pro
 
 	const { stats } = inventory;
 	// What is wrong on each card beside its live probe: the watched services that are down, read once for the page.
-	const downServices = Object.fromEntries(await downWatchedServicesOf(inventory.servers.map((server) => server.id)));
+	// A server that is switched off is not looked at: what was seen of it last is no news.
+	const downServices = Object.fromEntries(await downWatchedServicesOf(inventory.servers.filter((server) => server.enabled).map((server) => server.id)));
 	const createTarget = targetCustomer && customerOptions ? { ...targetCustomer, options: customerOptions } : targetCustomer;
 
 	return (
