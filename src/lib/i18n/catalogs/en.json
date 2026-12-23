@@ -3680,7 +3680,6 @@
   "costPage.budget.alertsOffBadge": "Alerts off",
   "costPage.budget.turnAlertsOff": "Turn off alerts",
   "costPage.budget.turnAlertsOn": "Turn on alerts",
-  "costPage.budget.otherCurrencyBucket": "{amount} {currency} ({count} {count|entry|entries})",
   "costPage.summary.otherCurrencyBucket": "{amount} ({count} {count|entry|entries})",
   "costPage.billing.editTitle": "Edit billing account: {name}",
   "costPage.billing.updated": "Saved the changes to “{name}”",

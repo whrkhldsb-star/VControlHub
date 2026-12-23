@@ -11,11 +11,12 @@ import { EmptyState } from "@/components/page-shell";
 import { api } from "@/lib/http/api-client";
 import { useSessionGate } from "@/lib/auth/session-context";
 import { useI18n } from "@/lib/i18n/use-locale";
+import { toDateLocale } from "@/lib/i18n/locale-format";
 import { useToast } from "@/components/toast-provider";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import type { CostBudgetRecord, CostCategory, CostCurrency } from "@/lib/cost/types";
-import { CATEGORIES, inputClass, plainAmount } from "./cost-page-shared";
+import { CATEGORIES, formatAmount, inputClass, plainAmount } from "./cost-page-shared";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { UI_TONE } from "@/lib/ui/classes";
 import { persistBudgetDraft, restoreBudgetDraft, type BudgetDraft, type BudgetFormValues } from "./budget-draft";
@@ -71,7 +72,9 @@ export function CostBudgetPanel({
   selectedBudget?: string;
   refreshToken?: number;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  // The same money format as the page's totals: "¥1,966.76", not "1966.76 CNY".
+  const localeTag = toDateLocale(locale);
   const { addToast } = useToast();
   const teamId = useSessionGate().currentTeamId ?? null;
   const [budgets, setBudgets] = useState(initialBudgets);
@@ -409,7 +412,7 @@ export function CostBudgetPanel({
               />
               <p className="mt-2 flex flex-wrap items-center justify-between gap-x-3 text-xs text-[var(--text-secondary)]">
                 <span className="font-mono">
-                  {budget.usageAmount} / {budget.limitAmount} {budget.currency}
+                  {formatAmount(budget.usageAmount, budget.currency, localeTag)} / {formatAmount(budget.limitAmount, budget.currency, localeTag)}
                 </span>
                 <span className="inline-flex items-center gap-1.5 font-mono">
                   {`${budget.usagePercent.toFixed(1)}%`}
@@ -423,7 +426,7 @@ export function CostBudgetPanel({
                   {t("costPage.budget.otherCurrencies", {
                     // Each amount says what its number in brackets counts; "、" read as a stray mark in English.
                     detail: budget.otherCurrencyUsage
-                      .map((bucket) => t("costPage.budget.otherCurrencyBucket", { amount: bucket.totalAmount, currency: bucket.currency, count: bucket.entryCount }))
+                      .map((bucket) => t("costPage.summary.otherCurrencyBucket", { amount: formatAmount(bucket.totalAmount, bucket.currency, localeTag), count: bucket.entryCount }))
                       .join(t("common.listSeparator")),
                   })}
                 </p>

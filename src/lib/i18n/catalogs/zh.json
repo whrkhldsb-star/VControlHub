@@ -3680,7 +3680,6 @@
   "costPage.budget.turnAlertsOn": "启用提醒",
   "costPage.budget.overLimit": "已超额",
   "costPage.budget.reloadFailed": "预算使用量刷新失败，当前显示的可能是旧数据",
-  "costPage.budget.otherCurrencyBucket": "{amount} {currency}（{count} 条）",
   "costPage.summary.otherCurrencyBucket": "{amount}（{count} 条）",
   "costPage.billing.editTitle": "编辑账单账户：{name}",
   "costPage.billing.updated": "已保存对“{name}”的修改",

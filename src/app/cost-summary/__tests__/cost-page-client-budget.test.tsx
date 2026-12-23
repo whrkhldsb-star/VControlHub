@@ -48,6 +48,15 @@ describe("CostPageClient budgets", () => {
 		expect(api.post).toHaveBeenCalledWith("/api/cost/budgets/check", undefined, { expectedTeamId: null });
 	});
 
+	it("[G-10] writes a budget's spending and limit in the money format of the page's totals", () => {
+		render(<CostPageClient initialMonth="2026-06" initialCurrency="CNY" initialSummary={null} initialEntries={[]}
+			initialBudgets={[{ id: "budget-1", category: "vps", name: "Production VPS", limitAmount: "2000.00", currency: "CNY", period: "monthly", alertThresholdPercent: 80, enabled: true, usageAmount: "1966.76", usagePercent: 98.3, usageStatus: "threshold" as const, periodStart: "2026-06-01", periodEnd: "2026-06-30", otherCurrencyUsage: [{ currency: "USD", totalAmount: "1250.50", entryCount: 2 }], createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" }]}
+			initialBillingAccounts={[]}
+			canManage availableCurrencies={["CNY", "USD"]} />);
+		expect(screen.getByText("CN¥1,966.76 / CN¥2,000.00")).toBeInTheDocument();
+		expect(screen.queryByText(/1966\.76/)).not.toBeInTheDocument();
+	});
+
 	it.each([false, true])("keeps a newer budget draft while the previous one is saving (remount: %s)", async remount => {
 		// The fields stay editable while saving; clearing them on success threw
 		// away a draft that had not been submitted.
