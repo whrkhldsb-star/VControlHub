@@ -90,6 +90,8 @@ export function AppTopbar({ appName }: { appName: string }) {
 	const crumbs = useCrumbs(pathname);
 	const leaf = crumbs.at(-1)?.label;
 	const subPage = crumbs.slice(0, -1).some((crumb) => crumb.href);
+	// About fourteen Latin letters fit beside the customer's name on a phone; a Chinese character takes the room of two.
+	const longName = [...(leaf ?? "")].reduce((width, letter) => width + (letter > "\u2e7f" ? 2 : 1), 0) > 14;
 	const canSeeCustomers = useGateRoute().can("team:read");
 	const scope = useActiveCustomerScope(canSeeCustomers);
 	const scopeName = scope ? (scope.all ? t("nav.allCustomers") : scope.name) : null;
@@ -190,9 +192,9 @@ export function AppTopbar({ appName }: { appName: string }) {
 					)}
 				>
 					<Globe size={13} aria-hidden className="shrink-0 text-[var(--text-muted)]" />
-					{/* On a phone a sub-page needs the room for its own name beside the way back, and the narrowest phones for any
-					    page's: the globe alone stands for the customer there. */}
-					<span className={cn("min-w-0 truncate max-[359px]:hidden", subPage && "max-sm:hidden")}>{scopeName}</span>
+					{/* On a phone a sub-page needs the room for its own name beside the way back, a long name takes it, and the
+					    narrowest phones have none for any page's: the globe alone stands for the customer there. */}
+					<span className={cn("min-w-0 truncate max-[359px]:hidden", (subPage || longName) && "max-sm:hidden")}>{scopeName}</span>
 				</button>
 			) : null}
 
