@@ -4,6 +4,8 @@ All notable changes to VControlHub are documented here. Versions follow Semantic
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-23
+
 - **A server's services on a page.** "Services" in a server's details lists what runs on it and how it starts, on Linux (systemd) and Windows, what failed first. Restart, start, stop and "start with the system" are one press each; the row says how it went, and why not, with the service's log one press away. Every change is a command like any other: the same approval rules, audit log and task center; stopping what one logs in through asks first. The assistant's "restart service" works on Windows servers too.
 - **Files can go to another server.** Copy and move open every storage node in their folder picker, with the space it has left where that is known: a file or a whole folder goes from one server to another through the hub. The task shows bytes, compares what arrived with what was read, and goes on where it was after a restart of the platform; a move puts the source in the recycle bin only once everything has arrived. The list of file tasks says what each one does, where it goes and why it failed; it said "Copy 1 · completed 100%" for all of them. On a phone the toolbar says how far a running one is.
 - **The security page lists the devices an account is signed in on**: browser and system, address, when each signed in and was last used. One can be signed out, or all others, without signing this one out; what they had open, a terminal or a remote desktop, closes at once. A device that signed in before the update appears with its first use.
@@ -21,7 +23,7 @@ All notable changes to VControlHub are documented here. Versions follow Semantic
 - **One word for a server.** The same machine was a "VPS", a "node" or a "server", often two of them on one screen ("VPS management · total nodes"). Every page, message and the guide say server now, 服务器 in Chinese; a storage node keeps its name. The command palette still finds the pages by the old words.
 - **"Select a customer first" is asked only where the choice is open.** An administrator who looked at all customers could not run a command, restart a service, deploy, or save a schedule, a playbook, a sync job or a server's storage node, although the servers belong to one customer. These go to that customer now, with their audit entries.
 - **A refusal for too many requests says how long to wait**, and changing services or containers one after another may go up to twenty times a minute; it stopped after five. An agent that lists the MCP tools is told whether its token runs commands itself.
-- **A link to a deleted storage node** opens on the files that are still there and says so; it ended on an error page.
+- **A link to a deleted storage node or folder** opens on the files that are still there and says so; it ended on an error page, or in a red box with the server's path.
 - **Limits are told in MB and in the reader's language.** A file that is too large to upload or to edit was refused with a count of bytes, some refusals were English on a Chinese page, and the import of a configuration named 20 policy tags as the most a server may have, where it is 10.
 - **On a phone,** a sub-page's way back up is an arrow in the top bar, and the form of an alert rule stays inside its card. **On a tablet** the top bar names page and sub-page in full, and the menu of a cost entry stays in sight.
 
