@@ -11,7 +11,7 @@ describe("what a CI run checks", () => {
 	it("runs the code's checks for code, on Chromium alone", () => {
 		const scope = change(["src/lib/files/service.ts", "docs/ci-gates.md"]);
 		expect(scope).toMatchObject({ run: true, code: true, agent: false, image: false, packages: false, full: false });
-		expect(browsers(scope)).toEqual(["pages, chromium", "site, chromium", "journeys 1/5", "journeys 2/5", "journeys 3/5", "journeys 4/5", "journeys 5/5"]);
+		expect(browsers(scope)).toEqual(["pages, chromium", "site, chromium", "layout 1/2", "layout 2/2", "journeys 1", "journeys 2", "journeys 3"]);
 	});
 
 	it("leaves everything but the static checks out for documents", () => {

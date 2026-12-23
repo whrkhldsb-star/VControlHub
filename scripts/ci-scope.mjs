@@ -15,20 +15,21 @@ const AGENT = /^agent-files\//;
 const IMAGE = /^(Dockerfile|\.dockerignore|docker|package(-lock)?\.json$|prisma\/|scripts\/(docker-smoke|release-migrate|seal-stored-secrets))/;
 const PACKAGES = /^package(-lock)?\.json$/;
 
-const WORKFLOW_SHARDS = 5;
 const pages = (browser) => ({ name: `pages, ${browser}`, browser, groups: "public authenticated" });
 const site = (browser) => ({ name: `site, ${browser}`, browser, groups: "ui" });
+const chromium = (name, groups, shard) => ({ name, browser: "chromium", groups, ...(shard && { shard }) });
 
-/** The browser jobs: every page and journey on Chromium, and in a full run the pages on the other two engines. */
+/**
+ * The browser jobs: every page and journey on Chromium, and in a full run the pages on the other two engines. The groups
+ * (e2e/groups.json) are cut so that no job has more than about four minutes of tests: move a spec when one has.
+ */
 function browserJobs({ full, nightly }) {
-  const journeys = Array.from({ length: WORKFLOW_SHARDS }, (_, index) => {
-    const shard = `${index + 1}/${WORKFLOW_SHARDS}`;
-    return { name: `journeys ${shard}`, browser: "chromium", groups: "workflows", shard };
-  });
   return [
-    pages("chromium"), site("chromium"), ...journeys,
+    pages("chromium"), site("chromium"),
+    chromium("layout 1/2", "layout", "1/2"), chromium("layout 2/2", "layout", "2/2"),
+    chromium("journeys 1", "journeys-1"), chromium("journeys 2", "journeys-2"), chromium("journeys 3", "journeys-3"),
     ...(full ? ["firefox", "webkit"].flatMap((browser) => [pages(browser), site(browser)]) : []),
-    ...(nightly ? [{ name: "every page and view", browser: "chromium", groups: "matrix" }] : []),
+    ...(nightly ? [chromium("every page and view", "matrix")] : []),
   ];
 }
 

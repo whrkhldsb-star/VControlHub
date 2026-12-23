@@ -130,7 +130,7 @@ async function runSuites(npm: string, database: string, controller: AbortControl
 				await test("authenticated", groups.authenticated);
 			}
 			if (!group || group === "workflows") {
-				await test("workflows", groups.workflows, ["--project=chromium"]);
+				await test("workflows", [...groups.layout, ...groups["journeys-1"], ...groups["journeys-2"], ...groups["journeys-3"]], ["--project=chromium"]);
 			}
 			if (!group || group === "ui") {
 				const components = ".playwright-output/local/components";

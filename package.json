@@ -32,7 +32,7 @@
     "test:deploy": "npm run build && npm run build:runtime && npm run verify:deploy-assets && npm run docs:check",
     "test:e2e:nightly": "E2E_DIRECT_SESSION=1 E2E_TRUST_LOCAL_DB_SESSION=1 E2E_ISOLATED_ACCOUNT=1 E2E_USER=vcontrolhub_e2e E2E_PASS=\"${E2E_PASS:-$(node -p \"require('node:crypto').randomBytes(24).toString('base64url')\")}\" playwright test --project=chromium --workers=1",
     "test:e2e:cross-browser": "PLAYWRIGHT_CROSS_BROWSER=1 E2E_DIRECT_SESSION=1 E2E_TRUST_LOCAL_DB_SESSION=1 E2E_ISOLATED_ACCOUNT=1 E2E_USER=vcontrolhub_e2e E2E_PASS=\"${E2E_PASS:-$(node -p \"require('node:crypto').randomBytes(24).toString('base64url')\")}\" playwright test --project=chromium --project=firefox --project=webkit --workers=1",
-    "test:e2e:workflows": "E2E_DIRECT_SESSION=1 E2E_TRUST_LOCAL_DB_SESSION=1 E2E_ISOLATED_ACCOUNT=1 E2E_USER=vcontrolhub_e2e E2E_PASS=\"${E2E_PASS:-$(node -p \"require('node:crypto').randomBytes(24).toString('base64url')\")}\" E2E_DIRECT_USER=vcontrolhub_e2e node scripts/run-browser-groups.mjs workflows --project=chromium",
+    "test:e2e:workflows": "E2E_DIRECT_SESSION=1 E2E_TRUST_LOCAL_DB_SESSION=1 E2E_ISOLATED_ACCOUNT=1 E2E_USER=vcontrolhub_e2e E2E_PASS=\"${E2E_PASS:-$(node -p \"require('node:crypto').randomBytes(24).toString('base64url')\")}\" E2E_DIRECT_USER=vcontrolhub_e2e node scripts/run-browser-groups.mjs 'layout journeys-1 journeys-2 journeys-3' --project=chromium",
     "test:e2e:public": "node scripts/run-browser-groups.mjs public",
     "dast:baseline": "bash scripts/dast-baseline.sh",
     "load:baseline": "bash scripts/load/run-k6-baseline.sh",

@@ -2,11 +2,17 @@
 	"public": ["public-smoke", "ssh-terminal-clipboard", "ssh-terminal-modes-xterm"],
 	"authenticated": ["authenticated-flow", "rdp-clipboard", "rdp-touch", "public-status-board", "server-credential-edit"],
 	"ui": ["ui-site", "ui-workspace"],
-	"workflows": [
-		"crud-workflows", "dense-dialogs", "exploratory-ui", "file-workflows", "frontend-quality", "media-image-workflows",
-		"remaining-user-workflows", "responsive-layout", "server-inventory", "tenant-boundaries", "webdav-workflows",
-		"file-enhancements", "file-transfer-nodes", "ui-upgrade", "ai-mode-grants", "audit-window-export", "auth-recovery-rbac",
-		"backup-drill", "budget-scope-draft", "customer-route-guards", "deployment-rollback", "incident-lifecycle",
-		"media-scan-links", "notification-bell-live", "quick-service-review", "share-consent-visitor", "storage-grant-boundaries"
+	"layout": ["responsive-layout"],
+	"journeys-1": [
+		"ui-upgrade", "media-scan-links", "frontend-quality", "share-consent-visitor", "deployment-rollback", "tenant-boundaries",
+		"storage-grant-boundaries"
+	],
+	"journeys-2": [
+		"remaining-user-workflows", "media-image-workflows", "file-enhancements", "file-workflows", "ai-mode-grants",
+		"budget-scope-draft", "server-inventory", "notification-bell-live", "audit-window-export", "webdav-workflows"
+	],
+	"journeys-3": [
+		"exploratory-ui", "crud-workflows", "dense-dialogs", "auth-recovery-rbac", "backup-drill", "customer-route-guards",
+		"file-transfer-nodes", "incident-lifecycle", "quick-service-review"
 	]
 }

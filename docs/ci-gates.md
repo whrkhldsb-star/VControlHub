@@ -19,7 +19,7 @@ a few seconds.
 | Jobs | Run for |
 |---|---|
 | `checks`: `npm run check:static` (layers, permissions, texts, documents, generated files), types, lint | every change |
-| `build`, `unit-tests` (four runners), `pg-integration`, `browser` on Chromium (pages, site, five parts of the journeys) | a change to anything but documents |
+| `build`, `unit-tests` (four runners), `pg-integration`, `browser` on Chromium (pages, site, layout, journeys) | a change to anything but documents |
 | `go-agent` | `agent-files/` |
 | `docker` | the image, the packages, the migrations |
 | `browser` on Firefox and WebKit, `windows`, `unit-tests-windows`, `dast-baseline` | every night, and a version that is not released yet |
@@ -242,7 +242,8 @@ and do **not** re-introduce a bare `process.exit(1)` on `uncaughtException`.
 ### Authenticated and product workflow gates
 
 `e2e/groups.json` names the specs of each group and `scripts/run-browser-groups.mjs` runs them, in the
-`browser` jobs and locally. A new spec that no group names fails `e2e-groups.test.ts`. Each job uploads
+`browser` jobs and locally. A new spec that no group names fails `e2e-groups.test.ts`; add it to the shortest
+of the journeys. Each job uploads
 `.playwright-output/` with `include-hidden-files: true`: upload-artifact skips
 hidden directories by default, which left the traces, screenshots and
 page-error stacks out of the artifact. Every Playwright suite writes to its
@@ -289,8 +290,8 @@ audit/test/`_ci` database. The browser-test server runs with
 default five minutes the fleet sampler probed the fixture hosts during the run
 and replaced the metric rows the spec asserts on.
 
-The `journeys` jobs run the complete non-destructive product workflow suite on Chromium,
-split into five parts. It renders every concrete authenticated page and exercises CRUD, files,
+The `layout` and `journeys` jobs run the complete non-destructive product workflow suite on Chromium,
+cut into parts of about equal length. It renders every concrete authenticated page and exercises CRUD, files,
 media/image-bed, settings, monitoring, downloads, server diagnostics, and team
 workspaces against an isolated account and synthetic unreachable VPS. Missing
 fixtures are assertions, not silent skips. Full multi-browser coverage for all
@@ -333,7 +334,7 @@ invisible to the signed-in account, and the files spec drove the drive as it was
 before its redesign): `ui-upgrade` (servers, files, settings, monitoring ×
 language × theme × width, with axe) and `file-enhancements` (paused upload across
 pages, favourites and tags, copy / move / delete jobs) are now part of
-the `workflows` group. The specs below still run only when someone starts them; run them after
+the journeys. The specs below still run only when someone starts them; run them after
 changing the pages they cover:
 
 | Spec | Needs |
