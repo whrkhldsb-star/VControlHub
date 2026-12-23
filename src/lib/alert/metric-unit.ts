@@ -2,6 +2,8 @@
  * The name and the unit of what an alert rule measures, for every sentence that names a threshold or a measured
  * value: the messages a rule sends, the incident list, the dashboard and the rule's card. Client-safe.
  */
+import { alertOperatorSign } from "./operator";
+
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
 export type AlertMetricUnit = "percent" | "kbps" | "days" | null;
@@ -35,4 +37,13 @@ export function alertValueText(metric: string, value: number, t: Translate): str
 	const rounded = String(Math.round(value * 10) / 10);
 	const unit = alertMetricUnit(metric);
 	return unit ? t(`alertRulesPage.value.${unit}`, { value: rounded }) : rounded;
+}
+
+/** What a rule's test message names: the rule, what it measures and its threshold. */
+export function alertRuleLines(rule: { name: string; metric: string; operator: string; threshold: number }, t: Translate): string[] {
+	return [
+		t("backend.alert.testContext.rule", { value: rule.name }),
+		t("backend.alert.testContext.metric", { value: alertMetricName(rule.metric, t) }),
+		t("backend.alert.testContext.threshold", { value: `${alertOperatorSign(rule.operator)} ${alertValueText(rule.metric, rule.threshold, t)}` }),
+	];
 }
