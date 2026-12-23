@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { createRemoteDirectory, execRemoteCommand } from "@/lib/ssh/client";
 import { encryptServerPassword } from "@/lib/ssh/ssh-key-crypto";
-import { authenticateServerAgent, claimNextServerAgentJob, issueServerAgentToken, updateServerAgentHeartbeat } from "../agent-service";
+import { authenticateServerAgent, claimNextServerAgentJob, completeServerAgentJob, issueServerAgentToken, updateServerAgentHeartbeat } from "../agent-service";
 import { toggleServerEnabled, updateServerProfile } from "../service-profiles";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
@@ -125,6 +125,30 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("management 
       expect(await authenticateServerAgent(token)).toBeNull();
       expect(await prisma.serverAgentJob.findUniqueOrThrow({ where: { id: pending.id } })).toMatchObject({ status: "CANCELLED" });
     }
+  });
+
+  it("lets a Windows Agent report the work it has claimed before a new address retires it", async () => {
+    const id = prefix + "-busy-windows";
+    await prisma.server.create({ data: { id, name: id, host: "203.0.113.221", port: 3389, username: "Admin", operatingSystem: "WINDOWS",
+      connectionType: "PASSWORD", password: "old", rdpPassword: "old", managementMode: "AGENT" } });
+    const { agentTokenHash } = (await authenticateServerAgent(await issueServerAgentToken(id)))!;
+    await updateServerAgentHeartbeat({ serverId: id, agentTokenHash, version: "busy" });
+    const job = await prisma.serverAgentJob.create({ data: { serverId: id, command: "fixture" } });
+    expect(await claimNextServerAgentJob(id, agentTokenHash)).toMatchObject({ status: "claimed", job: { id: job.id } });
+    const edited = updateServerProfile(id, { host: "203.0.113.222", rdpPassword: "new" });
+    // The edit holds the lock of the new address and waits; the receipt still arrives over the old credential.
+    await expect.poll(async () => (await prisma.$queryRaw<unknown[]>`SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND classid = 45070::oid`).length).toBeGreaterThan(0);
+    await expect(completeServerAgentJob({ serverId: id, agentTokenHash, jobId: job.id, exitCode: 0 })).resolves.toBe(true);
+    // Only then is it asked to remove itself.
+    const removal = await vi.waitFor(async () => {
+      const claim = await claimNextServerAgentJob(id, agentTokenHash);
+      if (claim.status !== "claimed") throw new Error(claim.status);
+      return claim.job.id;
+    });
+    await completeServerAgentJob({ serverId: id, agentTokenHash, jobId: removal, exitCode: 0 });
+    await edited;
+    expect(await prisma.serverAgentJob.findUniqueOrThrow({ where: { id: job.id } })).toMatchObject({ status: "COMPLETED", exitCode: 0 });
+    expect(await prisma.server.findUniqueOrThrow({ where: { id } })).toMatchObject({ host: "203.0.113.222", agentTokenHash: null });
   });
 
   it("revokes an offline Windows Agent while preserving its separate SFTP binding", async () => {

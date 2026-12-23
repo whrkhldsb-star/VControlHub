@@ -1,6 +1,5 @@
 import { Prisma, type Server } from "@prisma/client";
 import { isGlobalTeamManager } from "@/lib/auth/team-scope";
-import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
 import { BusinessError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import type { TFn } from "@/lib/i18n/core";
@@ -27,7 +26,7 @@ import {
   verifyServerSshConnectivity,
   type ServerWithRelations,
 } from "../service-internals";
-import { assertNoDuplicateServerHost } from "../duplicate-host";
+import { assertNoDuplicateServerHost, lockServerHost } from "../duplicate-host";
 import { serverProfileChanges, type ServerProfileChanges } from "../profile-audit";
 import { findServerProfileForSession, probeEndpointWhere, savedProfileBinding } from "../service-profile-includes";
 import { profileUpdateWhere, resolveAuthorizedPolicyTags, type ProfileUpdate } from "../service-profile-input";
@@ -113,7 +112,7 @@ export async function updateLinuxServerProfile({ current, input, session, billin
   let updated: Server;
   let profileChanges: ServerProfileChanges = {};
   const onboardingWarnings: string[] = [];
-  const releaseHostLock = await acquireAdvisoryLock("server-host", normalized.host.toLowerCase());
+  const releaseHostLock = await lockServerHost(normalized.host);
   try {
     await assertNoDuplicateServerHost({ host: normalized.host, port: normalized.port, operatingSystem: "LINUX" }, { excludeId: serverId, session: sessionForTeamWhere(session) });
 

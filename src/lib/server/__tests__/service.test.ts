@@ -488,7 +488,7 @@ describe("server service", () => {
     );
 
     expect(prisma.server.findFirst).toHaveBeenCalledWith(expect.objectContaining({
-      where: expect.objectContaining({ host: "198.51.100.45", port: 61834, operatingSystem: "LINUX" }),
+      where: expect.objectContaining({ host: { equals: "198.51.100.45", mode: "insensitive" }, port: 61834, operatingSystem: "LINUX" }),
     }));
     expect(prisma.server.create).not.toHaveBeenCalled();
     expect(prisma.storageNode.create).not.toHaveBeenCalled();
@@ -959,7 +959,7 @@ describe("server service", () => {
 
     // The edited endpoint is what is looked for, the row itself excluded.
     expect(prisma.server.findFirst).toHaveBeenCalledWith(expect.objectContaining({
-      where: expect.objectContaining({ host: "198.51.100.45", port: 61834, operatingSystem: "LINUX", id: { not: "srv_edit" } }),
+      where: expect.objectContaining({ host: { equals: "198.51.100.45", mode: "insensitive" }, port: 61834, operatingSystem: "LINUX", id: { not: "srv_edit" } }),
     }));
     expect(prisma.server.update).not.toHaveBeenCalled();
   });

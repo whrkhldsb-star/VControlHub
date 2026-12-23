@@ -6,13 +6,12 @@ import { encrypt } from "@/lib/crypto/service";
 import { prisma } from "@/lib/db";
 import { NotFoundError, ValidationError } from "@/lib/errors";
 import type { TFn } from "@/lib/i18n/core";
-import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { listRemoteDirectory } from "@/lib/ssh/client";
 import { isHostKeyReplacement } from "@/lib/ssh/host-key";
 import { requireProfileHostKey } from "./profiles/ssh-preflight";
 import { auditHostKeyRetrust } from "./host-key-reverify";
 import { decryptServerPassword, encryptServerPassword } from "@/lib/ssh/ssh-key-crypto";
-import { discardInstallSlots, removeAgentFromHost, resetAgentForModeChange } from "./agent-service";
+import { awaitPreviousAgentIdle, discardInstallSlots, removeAgentFromHost, resetAgentForModeChange } from "./agent-service";
 import { firstDirectGatewayKeyVersion, mayHaveManagedGateway } from "./direct-gateway-key";
 import { assertRdpHostAllowed, rdpCertificatePinSupported, rdpProfileSchema } from "./rdp-profile";
 import { createServerSchema, type CreateServerInput } from "./schema";
@@ -24,7 +23,7 @@ import {
   sessionForTeamWhere,
   type ProfileSession,
 } from "./service-internals";
-import { assertNoDuplicateServerHost } from "./duplicate-host";
+import { assertNoDuplicateServerHost, lockServerHost } from "./duplicate-host";
 import { profileUpdateWhere, resolveAuthorizedPolicyTags, type ProfileCreate, type ProfileUpdate } from "./service-profile-input";
 import { serverProfileChanges, windowsSftpChanges } from "./profile-audit";
 import { revokeInheritedSftpShares, revokeNodeShares } from "@/lib/storage/node-root";
@@ -62,7 +61,7 @@ export async function createWindowsServerProfile(
   // A pin this gateway cannot enforce would make the node unreachable:
   // refuse it at save time with the reason, not at the first connection.
   if (payload.rdpCertificateSha256 && !rdpCertificatePinSupported()) throw new ValidationError(t("backend.server.rdpPinUnsupported"));
-  const release = await acquireAdvisoryLock("server-host", payload.host);
+  const release = await lockServerHost(payload.host);
   try {
     await assertNoDuplicateServerHost({ host: payload.host, port: payload.port, operatingSystem: "WINDOWS" }, { session: sessionForTeamWhere(session) });
     const serverData = {
@@ -206,11 +205,13 @@ export async function updateWindowsServerProfile(
   // Before the lock, not between taking it and the block that releases it: thrown there, each refusal kept the
   // host lock and one of the lock pool's few connections until the process restarted.
   if (payload.certificateSha256 && !rdpCertificatePinSupported()) throw new ValidationError(t("backend.server.rdpPinUnsupported"));
-  const release = await acquireAdvisoryLock("server-host", payload.host);
+  const release = await lockServerHost(payload.host);
   try {
     await assertNoDuplicateServerHost({ host: payload.host, port: payload.port, operatingSystem: "WINDOWS" }, { excludeId: serverId, session: sessionForTeamWhere(session) });
     const onboardingWarnings: string[] = [];
     if (reconfigureAgent && current.managementMode === "AGENT") {
+      // Retiring the identity revokes the credential the running Agent reports its claimed work with.
+      await awaitPreviousAgentIdle(serverId);
       const cleanup = await removeAgentFromHost(serverId);
       if (!cleanup.removed) onboardingWarnings.push(t(cleanup.requested ? "backend.server.agentCleanupRequested" : "backend.server.agentCleanupPending"));
     }

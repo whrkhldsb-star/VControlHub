@@ -14,13 +14,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  */
 const mocks = vi.hoisted(() => ({
 	findFirst: vi.fn(),
+	acquireAdvisoryLock: vi.fn(async () => async () => undefined),
 }));
+
+vi.mock("@/lib/concurrency/advisory-lock", () => ({ acquireAdvisoryLock: mocks.acquireAdvisoryLock }));
 
 vi.mock("@/lib/db", () => ({
 	prisma: { server: { findFirst: mocks.findFirst } },
 }));
 
-import { assertNoDuplicateServerHost, buildDuplicateServerError, formatServerEndpoint } from "../duplicate-host";
+import { assertNoDuplicateServerHost, buildDuplicateServerError, duplicateServerEndpointWhere, formatServerEndpoint, lockServerHost } from "../duplicate-host";
 
 type Normalized = Parameters<typeof assertNoDuplicateServerHost>[0];
 
@@ -49,7 +52,7 @@ describe("assertNoDuplicateServerHost", () => {
 		await assertNoDuplicateServerHost(normalized, { session: operator });
 		expect(mocks.findFirst).toHaveBeenCalledWith(
 			expect.objectContaining({
-				where: expect.objectContaining({ host: "203.0.113.10", AND: expect.arrayContaining([{ teamId: "team_1" }]) }),
+				where: expect.objectContaining({ host: { equals: "203.0.113.10", mode: "insensitive" }, AND: expect.arrayContaining([{ teamId: "team_1" }]) }),
 			}),
 		);
 	});
@@ -97,7 +100,7 @@ describe("assertNoDuplicateServerHost", () => {
 			session: { userId: "admin", roles: ["admin"] as never, currentTeamId: null },
 		});
 		expect(mocks.findFirst).toHaveBeenCalledWith(
-			expect.objectContaining({ where: { host: "203.0.113.10", port: 22, operatingSystem: "LINUX", team: { isNot: { deletedAt: { not: null } } } } }),
+			expect.objectContaining({ where: { host: { equals: "203.0.113.10", mode: "insensitive" }, port: 22, operatingSystem: "LINUX", team: { isNot: { deletedAt: { not: null } } } } }),
 		);
 	});
 
@@ -105,7 +108,7 @@ describe("assertNoDuplicateServerHost", () => {
 		await assertNoDuplicateServerHost(normalized, { excludeId: "srv_self", session: operator });
 		expect(mocks.findFirst).toHaveBeenCalledWith(
 			expect.objectContaining({
-				where: expect.objectContaining({ host: "203.0.113.10", id: { not: "srv_self" }, AND: expect.arrayContaining([{ teamId: "team_1" }]) }),
+				where: expect.objectContaining({ host: { equals: "203.0.113.10", mode: "insensitive" }, id: { not: "srv_self" }, AND: expect.arrayContaining([{ teamId: "team_1" }]) }),
 			}),
 		);
 	});
@@ -116,7 +119,7 @@ describe("assertNoDuplicateServerHost", () => {
 		// than an accident a future edit can reintroduce at a request path.
 		await assertNoDuplicateServerHost(normalized);
 		expect(mocks.findFirst).toHaveBeenCalledWith(
-			expect.objectContaining({ where: { host: "203.0.113.10", port: 22, operatingSystem: "LINUX" } }),
+			expect.objectContaining({ where: { host: { equals: "203.0.113.10", mode: "insensitive" }, port: 22, operatingSystem: "LINUX" } }),
 		);
 	});
 
@@ -140,6 +143,13 @@ describe("buildDuplicateServerError", () => {
 		expect(message).toContain("web-01");
 		expect(message).toContain("deploy@203.0.113.10:2222");
 	});
+});
+
+it("takes two spellings of a host name for one address, in the lock and in the lookup", async () => {
+	await lockServerHost("Desk.Example.com");
+	await lockServerHost("desk.example.com");
+	expect(new Set(mocks.acquireAdvisoryLock.mock.calls.map((call) => JSON.stringify(call))).size).toBe(1);
+	expect(duplicateServerEndpointWhere({ host: "Desk.Example.com", port: 3389, operatingSystem: "WINDOWS" })).toMatchObject({ host: { mode: "insensitive" } });
 });
 
 it("formats an endpoint as user@host:port", () => {

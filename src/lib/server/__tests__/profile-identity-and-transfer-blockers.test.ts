@@ -94,11 +94,11 @@ afterEach(() => {
 describe("S2-P2-3 · two profiles are the same machine only on the same address, port and kind", () => {
   it("looks up host, port and operating system together", async () => {
     const { assertNoDuplicateServerHost, duplicateServerEndpointWhere } = await import("@/lib/server/duplicate-host");
-    expect(duplicateServerEndpointWhere({ host: "198.51.100.7", port: 2222 })).toEqual({ host: "198.51.100.7", port: 2222, operatingSystem: "LINUX" });
-    expect(duplicateServerEndpointWhere({ host: "198.51.100.7", port: 3389, operatingSystem: "WINDOWS" })).toEqual({ host: "198.51.100.7", port: 3389, operatingSystem: "WINDOWS" });
+    expect(duplicateServerEndpointWhere({ host: "198.51.100.7", port: 2222 })).toEqual({ host: { equals: "198.51.100.7", mode: "insensitive" }, port: 2222, operatingSystem: "LINUX" });
+    expect(duplicateServerEndpointWhere({ host: "198.51.100.7", port: 3389, operatingSystem: "WINDOWS" })).toEqual({ host: { equals: "198.51.100.7", mode: "insensitive" }, port: 3389, operatingSystem: "WINDOWS" });
     db.server.findFirst.mockResolvedValueOnce(null);
     await assertNoDuplicateServerHost({ host: "198.51.100.7", port: 2222 });
-    expect(db.server.findFirst).toHaveBeenLastCalledWith(expect.objectContaining({ where: { host: "198.51.100.7", port: 2222, operatingSystem: "LINUX" } }));
+    expect(db.server.findFirst).toHaveBeenLastCalledWith(expect.objectContaining({ where: { host: { equals: "198.51.100.7", mode: "insensitive" }, port: 2222, operatingSystem: "LINUX" } }));
     db.server.findFirst.mockResolvedValueOnce({ id: "s", name: "web", host: "198.51.100.7", port: 2222, username: "root", enabled: true });
     await expect(assertNoDuplicateServerHost({ host: "198.51.100.7", port: 2222 })).rejects.toBeInstanceOf(ConflictError);
   });

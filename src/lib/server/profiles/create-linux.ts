@@ -1,6 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { serverOriginData, teamCreateData } from "@/lib/auth/team-scope";
-import { lockForTransaction, acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
+import { lockForTransaction } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
 import { NotFoundError, ValidationError } from "@/lib/errors";
 import type { TFn } from "@/lib/i18n/core";
@@ -20,7 +20,7 @@ import {
   verifyServerSshConnectivity,
   type ProfileSession,
 } from "../service-internals";
-import { assertNoDuplicateServerHost } from "../duplicate-host";
+import { assertNoDuplicateServerHost, lockServerHost } from "../duplicate-host";
 import { probeEndpointWhere, SERVER_PROFILE_INCLUDE, type ServerProfileRecord } from "../service-profile-includes";
 import type { ProfileCreate } from "../service-profile-input";
 import { onboardingState, provisionNewServer, tryInstallLinuxAgent } from "./provisioning";
@@ -55,7 +55,7 @@ export async function createLinuxServerProfile(
   let createdStorageNodeId = "";
   // Assigned under host lock before mkdir/onboarding uses them.
   let server!: ServerProfileRecord;
-  const releaseHostLock = await acquireAdvisoryLock("server-host", normalized.host.toLowerCase());
+  const releaseHostLock = await lockServerHost(normalized.host);
   try {
     await assertNoDuplicateServerHost({ host: normalized.host, port: normalized.port, operatingSystem: "LINUX" }, { session: sessionForTeamWhere(session) });
 

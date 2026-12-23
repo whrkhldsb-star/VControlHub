@@ -1,5 +1,6 @@
 import type { SessionPayload } from "@/lib/auth/session";
 import { serverTeamWhere } from "@/lib/auth/team-scope";
+import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
 import { ConflictError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
@@ -13,6 +14,9 @@ type ExistingServerForDuplicateCheck = {
   username: string;
   enabled: boolean;
 };
+
+/** Held while a server at this address is created, edited or deleted. A host name is one address in any case of its letters. */
+export const lockServerHost = (host: string) => acquireAdvisoryLock("server-host", host.toLowerCase());
 
 export function formatServerEndpoint(
   server: Pick<ExistingServerForDuplicateCheck, "host" | "port" | "username">,
@@ -33,7 +37,7 @@ export function buildDuplicateServerError(existing: ExistingServerForDuplicateCh
 export type DuplicateServerEndpoint = Pick<NormalizedServerInput, "host" | "port"> & { operatingSystem?: "LINUX" | "WINDOWS" | string };
 
 export function duplicateServerEndpointWhere(endpoint: DuplicateServerEndpoint) {
-  return { host: endpoint.host, port: Number(endpoint.port), operatingSystem: endpoint.operatingSystem === "WINDOWS" ? "WINDOWS" : "LINUX" };
+  return { host: { equals: endpoint.host, mode: "insensitive" as const }, port: Number(endpoint.port), operatingSystem: endpoint.operatingSystem === "WINDOWS" ? "WINDOWS" : "LINUX" };
 }
 
 export async function assertNoDuplicateServerHost(

@@ -43,7 +43,7 @@ vi.mock("../config", () => ({ normalizeServerInput: (input: unknown) => input })
 vi.mock("../direct-gateway-key", () => ({ mayHaveManagedGateway: () => false, firstDirectGatewayKeyVersion: () => 1 }));
 vi.mock("../host-key-reverify", () => ({ auditHostKeyRetrust: vi.fn(), boundStorageNodeWhere: () => ({}) }));
 vi.mock("../service-deletion-impact", () => ({ countActiveFileProxies: vi.fn(async () => 0) }));
-vi.mock("../duplicate-host", () => ({ assertNoDuplicateServerHost: vi.fn() }));
+vi.mock("../duplicate-host", () => ({ assertNoDuplicateServerHost: vi.fn(), lockServerHost: async () => async () => undefined }));
 vi.mock("../service-internals", () => ({
   assertServerHostAllowedForSession: vi.fn(),
   enrichServerForSession: async (server: unknown) => server,

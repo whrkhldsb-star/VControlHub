@@ -6,6 +6,7 @@ import { BusinessError, NotFoundError } from "@/lib/errors";
 import { serviceT } from "@/lib/i18n/service-locale";
 import { loadServerForDirectGateway, removeDeletedServerGateway } from "./service-direct-gateway";
 import { discardInstallSlots, removeDeletedServerAgent } from "./agent-service";
+import { lockServerHost } from "./duplicate-host";
 import { mayHaveManagedGateway } from "./direct-gateway-key";
 import {
   countActiveFileProxies,
@@ -26,7 +27,7 @@ export async function deleteServerProfile(
     const t = await serviceT();
     const initial = await loadServerForDirectGateway(serverId, session);
     if (!initial) throw new NotFoundError(t("backend.server.nodeNotFound"));
-    const releaseHost = await acquireAdvisoryLock("server-host", initial.host.toLowerCase());
+    const releaseHost = await lockServerHost(initial.host);
     try {
       const current = await prisma.$transaction(async tx => {
         await tx.$queryRaw`SELECT id FROM servers WHERE id = ${serverId} FOR UPDATE`;
