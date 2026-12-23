@@ -33,8 +33,10 @@ export async function runDirectServerCommand(input: {
   const { server, command, signal } = input;
   const timeoutMs = input.timeoutMs ?? 60_000;
   const windows = server.operatingSystem === "WINDOWS";
+  // The caller's language, else that of the request this read runs in.
+  const say = (key: string, params?: Record<string, string>) => (input.locale ? t(key, input.locale, params) : t(key, params));
   if (windows && server.managementMode !== "AGENT") {
-    return { ok: false, error: t("backend.ai.windowsRequiresAgent", input.locale ?? "zh", { name: server.name }) };
+    return { ok: false, error: say("backend.ai.windowsRequiresAgent", { name: server.name }) };
   }
   let result: { stdout: string; stderr: string; exitCode: number | null } | null = null;
   if (server.managementMode === "AGENT") {
@@ -50,16 +52,16 @@ export async function runDirectServerCommand(input: {
   if (result) return { ok: true, transport: "agent", result };
   // Hard stop: Windows nodes have no SSH channel to fall back to.
   if (windows) {
-    return { ok: false, error: t("backend.ai.windowsAgentOffline", input.locale ?? "zh", { name: server.name }) };
+    return { ok: false, error: say("backend.ai.windowsAgentOffline", { name: server.name }) };
   }
   const hasSshCredential = server.connectionType === "SSH_KEY"
     ? Boolean(server.sshKey?.privateKey)
     : Boolean(server.password);
   if (!hasSshCredential) {
-    return { ok: false, error: t("backend.ai.agentOfflineNoSshFallback") };
+    return { ok: false, error: say("backend.ai.agentOfflineNoSshFallback") };
   }
   if (!server.hostKeySha256?.trim()) {
-    return { ok: false, error: t("backend.ssh.hostKeyNotPinned", input.locale ?? "zh") };
+    return { ok: false, error: say("backend.ssh.hostKeyNotPinned") };
   }
   if (server.managementMode === "AGENT") {
     // The Agent wait can outlive a credential rotation, transfer or access revocation.
@@ -74,12 +76,12 @@ export async function runDirectServerCommand(input: {
       },
       select: { id: true },
     });
-    if (!current) return { ok: false, error: t("backend.command.connectionChanged", input.locale ?? "zh") };
+    if (!current) return { ok: false, error: say("backend.command.connectionChanged") };
   }
   const ssh = await buildSshParamsFromServer(server, server.sshKey, input.teamId);
   await input.revalidate?.();
   signal?.throwIfAborted();
   const remote = await execRemoteCommand({ ...ssh, command, timeout: timeoutMs, signal });
-  if (!remote) return { ok: false, error: t("backend.ai.executionFailed", input.locale ?? "zh", { error: "No execution result" }) };
+  if (!remote) return { ok: false, error: say("backend.ai.executionFailed", { error: "No execution result" }) };
   return { ok: true, transport: "ssh", result: remote };
 }
