@@ -183,7 +183,7 @@ describe("AiMessageList with followed actions", () => {
 		render(<AiMessageList {...base} messages={[]} streaming streamSteps={steps} trackedActions={{ "act-1": tracked() }} capabilities={{ canExecute: true } as never} />);
 		const list = screen.getByRole("list", { name: "这次回答执行的操作" });
 		const rows = Array.from(list.querySelectorAll(":scope > li"));
-		expect(rows[0]).toHaveTextContent("已执行：列出可管理 VPS");
+		expect(rows[0]).toHaveTextContent("已执行：列出可管理服务器");
 		expect(rows[0]).toHaveTextContent("3 条结果");
 		expect(rows[0]!.querySelector("details")).toHaveTextContent("查看输出");
 		expect(rows[1]).toHaveTextContent("执行失败：执行命令");

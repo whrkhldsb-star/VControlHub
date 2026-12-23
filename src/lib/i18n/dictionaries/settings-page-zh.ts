@@ -240,7 +240,7 @@ export const zh: Record<string, string> = {
 	"settingsClient.option.aiOps.mode.autonomous": "自主模式（白名单内自动执行）",
 
 	// ── Field placeholders (21 unique) ──
-	"settingsClient.field.platform.name.placeholder": "VPS 统一管控平台",
+	"settingsClient.field.platform.name.placeholder": "服务器统一管控平台",
 	"settingsClient.field.platform.logo.placeholder": "https://example.com/logo.png",
 	"settingsClient.field.session.timeout.placeholder": "86400",
 	"settingsClient.field.password.minLength.placeholder": "8",
@@ -474,7 +474,7 @@ export const zh: Record<string, string> = {
 	"settingsClient.field.storage.contentSearchMaxFileBytes.label": "内容搜索扫描的最大文件（字节）",
 	"settingsClient.field.storage.contentSearchMaxFileBytes.helper": "大于此值的文件不参与全文内容搜索（64 KiB–64 MiB）。",
 	"settingsClient.field.monitoring.healthSampleIntervalMinutes.label": "指标采样间隔（分钟）",
-	"settingsClient.field.monitoring.healthSampleIntervalMinutes.helper": "每隔多久采集一次各节点指标并评估告警（1–60）；修改后需重启 worker。",
+	"settingsClient.field.monitoring.healthSampleIntervalMinutes.helper": "每隔多久采集一次各服务器指标并评估告警（1–60）；修改后需重启 worker。",
 	"settingsClient.field.monitoring.capacityWindowHours.label": "容量预测历史窗口（小时）",
 	"settingsClient.field.monitoring.capacityWindowHours.helper": "预测磁盘等容量趋势时回看的历史长度（24–720）。",
 	"settingsClient.field.monitoring.capacityHorizonDays.label": "容量预测跨度（天）",
@@ -482,7 +482,7 @@ export const zh: Record<string, string> = {
 	"settingsClient.field.retention.auditLogDays.label": "审计日志保留（天）",
 	"settingsClient.field.retention.auditLogDays.helper": "0 表示永久保留；其余 1–3650 天，超期记录由维护任务分批删除。",
 	"settingsClient.field.retention.healthSamplesDays.label": "指标样本保留（天）",
-	"settingsClient.field.retention.healthSamplesDays.helper": "节点指标历史的保留天数（1–365），影响图表可回看的范围。",
+	"settingsClient.field.retention.healthSamplesDays.helper": "服务器指标历史的保留天数（1–365），影响图表可回看的范围。",
 	"settingsClient.field.retention.trafficSnapshotsDays.label": "流量快照保留（天）",
 	"settingsClient.field.retention.trafficSnapshotsDays.helper": "流量采样快照的保留天数（1–365）。当月的快照总会保留，用于统计本月流量。",
 	"settingsClient.field.retention.terminalJobsDays.label": "失败、取消及 AI 运维回执作业保留（天）",

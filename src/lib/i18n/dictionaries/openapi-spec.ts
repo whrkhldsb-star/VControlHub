@@ -4,17 +4,17 @@
  */
 
 export const zh: Record<string, string> = {
-	"openapiSpec.generated.agentAuth": "使用节点专用 Agent Bearer Token；不接受普通用户 API Token 代替。",
+	"openapiSpec.generated.agentAuth": "使用服务器专用 Agent Bearer Token；不接受普通用户 API Token 代替。",
 	"openapiSpec.generated.catalog": "路由目录：参数和响应结构尚未完整描述，请核对接口实现后集成。",
 	"openapiSpec.generated.documented": "已提供参数、响应及认证合约。",
-	"openapiSpec.info.title": 'VPS 统一管控平台 API',
+	"openapiSpec.info.title": '服务器统一管控平台 API',
 	"openapiSpec.info.description": '平台 API 路由目录及已补充合约的接口。目录条目可能缺少参数或响应结构，请勿将路由覆盖等同于完整集成合约。',
-	"openapiSpec.info.contact.name": 'VPS管控平台',
+	"openapiSpec.info.contact.name": '服务器管控平台',
 	"openapiSpec.info.serverDescription": '当前服务器',
 	"openapiSpec.generated.permissions": '所需权限：{permissions}',
 	"openapiSpec.generated.authenticated": "仅接受已登录会话。",
 	"openapiSpec.generated.sessionOrToken": "接受已登录会话或 Bearer Token（范围为 {scopes}）。",
-	"openapiSpec.generated.storageNodes": "接受已登录会话或 Bearer Token。默认读取需 storage:read 或 read，查询可写节点（?operation=write）需 storage:write。",
+	"openapiSpec.generated.storageNodes": "接受已登录会话或 Bearer Token。默认读取需 storage:read 或 read，查询可写存储节点（?operation=write）需 storage:write。",
 	"openapiSpec.generated.public": "公开接口，无需登录或 Token。",
 	"openapiSpec.generated.image": "公开图片可直接读取。私有图片需使用有 image:read 权限的会话或 Bearer Token（image:read ∨ read）。",
 	"openapiSpec.generated.dav": "使用 Bearer Token 或以 Token 为密码的 Basic 认证，所需范围为 {scopes}。read 可用于 storage:read。",
@@ -135,7 +135,7 @@ export const zh: Record<string, string> = {
 };
 
 export const en: Record<string, string> = {
-	"openapiSpec.generated.agentAuth": "Requires the node's Agent Bearer Token, not a personal API token.",
+	"openapiSpec.generated.agentAuth": "Requires the server's Agent Bearer Token, not a personal API token.",
 	"openapiSpec.generated.catalog": "Route index only: parameters and response schemas are incomplete. Check the implementation before integrating.",
 	"openapiSpec.generated.documented": "Parameters, response schemas and authentication are documented.",
 	"openapiSpec.info.title": 'VControlHub Unified Management Platform API',
@@ -145,7 +145,7 @@ export const en: Record<string, string> = {
 	"openapiSpec.generated.permissions": 'Required permissions: {permissions}',
 	"openapiSpec.generated.authenticated": "Signed-in session only.",
 	"openapiSpec.generated.sessionOrToken": "Use a signed-in session or a Bearer token scoped to {scopes}.",
-	"openapiSpec.generated.storageNodes": "Use a signed-in session or a Bearer token. The default list needs storage:read or read. Use storage:write for writable nodes (?operation=write).",
+	"openapiSpec.generated.storageNodes": "Use a signed-in session or a Bearer token. The default list needs storage:read or read. Use storage:write for writable storage nodes (?operation=write).",
 	"openapiSpec.generated.public": "Public endpoint. No session or token required.",
 	"openapiSpec.generated.image": "Public images are open. Private images require an image:read session or a Bearer token scoped to image:read ∨ read.",
 	"openapiSpec.generated.dav": "Use a Bearer token or Basic authentication with the token as password. Required scope is {scopes}. The read scope also covers storage:read.",

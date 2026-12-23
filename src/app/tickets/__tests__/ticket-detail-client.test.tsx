@@ -161,7 +161,7 @@ describe("TicketDetailClient", () => {
 
     const input = await screen.findByLabelText("Server ID");
     fireEvent.change(input, { target: { value: "new-server" } });
-    fireEvent.click(screen.getByRole("button", { name: "Link VPS" }));
+    fireEvent.click(screen.getByRole("button", { name: "Link server" }));
     expect(await screen.findByText(/New linked server/)).toBeInTheDocument();
     expect(api.post).toHaveBeenCalledWith("/api/tickets/ticket-1/timeline", expect.anything());
 

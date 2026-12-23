@@ -120,7 +120,7 @@ describe("ApiTokenManagerClient", () => {
 		expect(all).not.toBeChecked();
 		expect(screen.getByRole("button", { name: "创建 Token" })).toBeDisabled();
 		fireEvent.click(server);
-		expect(screen.getByText("此 Token 的权限范围为VPS 读取。")).toBeVisible();
+		expect(screen.getByText("此 Token 的权限范围为服务器读取。")).toBeVisible();
 		fireEvent.click(storage);
 		fireEvent.click(screen.getByLabelText("storage:write"));
 		fireEvent.click(all);

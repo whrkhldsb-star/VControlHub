@@ -70,7 +70,7 @@ const MODE_NOTE = "Changes the server: whether it runs at once or first waits fo
 export const HOSTED_TOOLS: HostedTool[] = [
   {
     name: "list_servers",
-    description: "List VPS targets that the current user can bind/operate. When the user says 'bind VPS' or 'operate on a VPS' but does not provide a serverId, call this tool first to get the id, name, and IP. Does not return passwords, keys, or connection credentials; this tool does not require serverId/serverQuery.",
+    description: "List servers that the current user can bind/operate. When the user says 'bind a server' or 'operate on a server' (or calls it a VPS or a node) but does not provide a serverId, call this tool first to get the id, name, and IP. Does not return passwords, keys, or connection credentials; this tool does not require serverId/serverQuery.",
     parameters: {
       type: "object",
       properties: {},
@@ -79,17 +79,17 @@ export const HOSTED_TOOLS: HostedTool[] = [
     riskLevel: "low",
     autoApproved: true,
     actionType: "list_servers",
-    actionName: "List bindable VPS",
+    actionName: "List bindable servers",
   },
   // === 安全操作（自动批准） ===
   {
     name: "get_server_status",
-    description: "Get the server's running status, including CPU, memory, disk usage, and uptime. Works on Linux servers and on Agent-managed Windows servers (a fixed PowerShell summary). You may pass serverId; if the user only provided a VPS name/IP/keyword, pass serverQuery to let the backend resolve and bind.",
+    description: "Get the server's running status, including CPU, memory, disk usage, and uptime. Works on Linux servers and on Agent-managed Windows servers (a fixed PowerShell summary). You may pass serverId; if the user only provided a server name/IP/keyword, pass serverQuery to let the backend resolve and bind.",
     parameters: {
       type: "object",
       properties: {
         serverId: { type: "string", description: "Server ID" },
-        serverQuery: { type: "string", description: "Optional: server name/IP/notes keyword, used to bind a VPS from natural language" },
+        serverQuery: { type: "string", description: "Optional: server name/IP/notes keyword, used to bind a server from natural language" },
       },
       required: [],
     },
@@ -100,12 +100,12 @@ export const HOSTED_TOOLS: HostedTool[] = [
   },
   {
     name: "read_server_logs",
-    description: "Read log file contents on the server, supports tail line count and keyword filtering. You may pass serverId; if the user only provided a VPS name/IP/keyword, pass serverQuery to let the backend resolve and bind.",
+    description: "Read log file contents on the server, supports tail line count and keyword filtering. You may pass serverId; if the user only provided a server name/IP/keyword, pass serverQuery to let the backend resolve and bind.",
     parameters: {
       type: "object",
       properties: {
         serverId: { type: "string", description: "Server ID" },
-        serverQuery: { type: "string", description: "Optional: server name/IP/notes keyword, used to bind a VPS from natural language" },
+        serverQuery: { type: "string", description: "Optional: server name/IP/notes keyword, used to bind a server from natural language" },
         logPath: { type: "string", description: "Log file path, e.g. /var/log/syslog" },
         tail: { type: "number", description: "Read the last N lines, default 50" },
         filter: { type: "string", description: "Keyword filter" },
@@ -119,12 +119,12 @@ export const HOSTED_TOOLS: HostedTool[] = [
   },
   {
     name: "list_docker_containers",
-    description: "List Docker containers on the server and their status. You may pass serverId; if the user only provided a VPS name/IP/keyword, pass serverQuery to let the backend resolve and bind.",
+    description: "List Docker containers on the server and their status. You may pass serverId; if the user only provided a server name/IP/keyword, pass serverQuery to let the backend resolve and bind.",
     parameters: {
       type: "object",
       properties: {
         serverId: { type: "string", description: "Server ID" },
-        serverQuery: { type: "string", description: "Optional: server name/IP/notes keyword, used to bind a VPS from natural language" },
+        serverQuery: { type: "string", description: "Optional: server name/IP/notes keyword, used to bind a server from natural language" },
       },
       required: [],
     },
@@ -135,12 +135,12 @@ export const HOSTED_TOOLS: HostedTool[] = [
   },
   {
     name: "check_service_status",
-    description: "Check the running status of a service on the server: a systemd (or the server's init system) service on Linux, a Windows service (by its service name, e.g. W3SVC, wuauserv) on Agent-managed Windows servers. You may pass serverId; if the user only provided a VPS name/IP/keyword, pass serverQuery to let the backend resolve and bind.",
+    description: "Check the running status of a service on the server: a systemd (or the server's init system) service on Linux, a Windows service (by its service name, e.g. W3SVC, wuauserv) on Agent-managed Windows servers. You may pass serverId; if the user only provided a server name/IP/keyword, pass serverQuery to let the backend resolve and bind.",
     parameters: {
       type: "object",
       properties: {
         serverId: { type: "string", description: "Server ID" },
-        serverQuery: { type: "string", description: "Optional: server name/IP/notes keyword, used to bind a VPS from natural language" },
+        serverQuery: { type: "string", description: "Optional: server name/IP/notes keyword, used to bind a server from natural language" },
         serviceName: { type: "string", description: "Service name, e.g. nginx, postgresql" },
       },
       required: ["serviceName"],
@@ -154,12 +154,12 @@ export const HOSTED_TOOLS: HostedTool[] = [
   // === 中等风险操作（需审批） ===
   {
     name: "execute_command",
-    description: `Execute a specified shell command on one server, or the same command on several servers of one customer as a rolling run. ${MODE_NOTE} For one server pass serverId (or serverQuery to let the backend resolve a VPS name/IP/keyword). For several pass serverIds instead (1-20 ids, in the order they should run, all of one customer and all Linux or all Agent-managed Windows): the first server runs alone as a canary by default, and a failure stops the rest by default. On Windows servers the command runs exactly as written under cmd.exe, as one line without line breaks; write PowerShell as powershell.exe -NoProfile -Command followed by the quoted script, its statements separated by semicolons.`,
+    description: `Execute a specified shell command on one server, or the same command on several servers of one customer as a rolling run. ${MODE_NOTE} For one server pass serverId (or serverQuery to let the backend resolve a server name/IP/keyword). For several pass serverIds instead (1-20 ids, in the order they should run, all of one customer and all Linux or all Agent-managed Windows): the first server runs alone as a canary by default, and a failure stops the rest by default. On Windows servers the command runs exactly as written under cmd.exe, as one line without line breaks; write PowerShell as powershell.exe -NoProfile -Command followed by the quoted script, its statements separated by semicolons.`,
     parameters: {
       type: "object",
       properties: {
         serverId: { type: "string", description: "Server ID (single target; do not combine with serverIds)" },
-        serverQuery: { type: "string", description: "Optional: server name/IP/notes keyword, used to bind a VPS from natural language (single target)" },
+        serverQuery: { type: "string", description: "Optional: server name/IP/notes keyword, used to bind a server from natural language (single target)" },
         serverIds: { type: "array", items: { type: "string" }, minItems: 1, maxItems: MAX_AI_COMMAND_TARGETS, description: "Ordered target server IDs for a multi-server run (1-20, unique, one customer, one operating system); the first is the canary" },
         canaryFirst: { type: "boolean", description: "Multi-server only: run the first server alone before the rest (default true for more than one server)" },
         maxConcurrency: { type: "integer", minimum: 1, maximum: 5, description: "Multi-server only: servers running at the same time after the canary (1-5, default 2)" },
@@ -176,12 +176,12 @@ export const HOSTED_TOOLS: HostedTool[] = [
   },
   {
     name: "restart_service",
-    description: `Restart a service on the server: a systemd unit on Linux, a Windows service by its service name (not the display name, e.g. MSSQL$SQLEXPRESS) on Windows, where the services that depend on it and were running are started again. ${MODE_NOTE} You may pass serverId; if the user only provided a VPS name/IP/keyword, pass serverQuery to let the backend resolve and bind.`,
+    description: `Restart a service on the server: a systemd unit on Linux, a Windows service by its service name (not the display name, e.g. MSSQL$SQLEXPRESS) on Windows, where the services that depend on it and were running are started again. ${MODE_NOTE} You may pass serverId; if the user only provided a server name/IP/keyword, pass serverQuery to let the backend resolve and bind.`,
     parameters: {
       type: "object",
       properties: {
         serverId: { type: "string", description: "Server ID" },
-        serverQuery: { type: "string", description: "Optional: server name/IP/notes keyword, used to bind a VPS from natural language" },
+        serverQuery: { type: "string", description: "Optional: server name/IP/notes keyword, used to bind a server from natural language" },
         serviceName: { type: "string", description: "Service name" },
         reason: { type: "string", description: "Restart reason" },
       },
@@ -194,12 +194,12 @@ export const HOSTED_TOOLS: HostedTool[] = [
   },
   {
     name: "modify_config",
-    description: `Replace the WHOLE content of a configuration file on a Linux server (or create a new file). Prefer patch_config for a change to part of an existing file. ${MODE_NOTE} The backend shows the person a diff against the current file (never to you), writes the file atomically and keeps a verified backup that can be rolled back in one click. Never copy a redaction placeholder ([REDACTED], [REDACTED_TOKEN], ...) from something you read into content: file reads mask secrets, and writing the placeholder back would overwrite the real secret; such content is refused. Content with far fewer lines than the existing file is refused unless allowTruncation is true (read_file returns files in pages: make sure you have read all of it). Credential stores, system password/sudo files, pseudo-filesystems and the platform's backup directory are refused; credential-shaped files (.env, *.pem, *.key, ...) always need the person's explicit critical acknowledgement and are written with mode 0600. Not available on Windows servers. You may pass serverId; if the user only provided a VPS name/IP/keyword, pass serverQuery to let the backend resolve and bind.`,
+    description: `Replace the WHOLE content of a configuration file on a Linux server (or create a new file). Prefer patch_config for a change to part of an existing file. ${MODE_NOTE} The backend shows the person a diff against the current file (never to you), writes the file atomically and keeps a verified backup that can be rolled back in one click. Never copy a redaction placeholder ([REDACTED], [REDACTED_TOKEN], ...) from something you read into content: file reads mask secrets, and writing the placeholder back would overwrite the real secret; such content is refused. Content with far fewer lines than the existing file is refused unless allowTruncation is true (read_file returns files in pages: make sure you have read all of it). Credential stores, system password/sudo files, pseudo-filesystems and the platform's backup directory are refused; credential-shaped files (.env, *.pem, *.key, ...) always need the person's explicit critical acknowledgement and are written with mode 0600. Not available on Windows servers. You may pass serverId; if the user only provided a server name/IP/keyword, pass serverQuery to let the backend resolve and bind.`,
     parameters: {
       type: "object",
       properties: {
         serverId: { type: "string", description: "Server ID" },
-        serverQuery: { type: "string", description: "Optional: server name/IP/notes keyword, used to bind a VPS from natural language" },
+        serverQuery: { type: "string", description: "Optional: server name/IP/notes keyword, used to bind a server from natural language" },
         configPath: { type: "string", description: "Absolute config file path (no symlinked directories)" },
         content: { type: "string", description: "The complete new file content (no redaction placeholders)" },
         allowTruncation: { type: "boolean", description: "Set true only when the file is really meant to lose more than half of its lines" },
@@ -219,7 +219,7 @@ export const HOSTED_TOOLS: HostedTool[] = [
       type: "object",
       properties: {
         serverId: { type: "string", description: "Server ID" },
-        serverQuery: { type: "string", description: "Optional: server name/IP/notes keyword, used to bind a VPS from natural language" },
+        serverQuery: { type: "string", description: "Optional: server name/IP/notes keyword, used to bind a server from natural language" },
         configPath: { type: "string", description: "Absolute path of the existing config file" },
         edits: {
           type: "array",
@@ -249,12 +249,12 @@ export const HOSTED_TOOLS: HostedTool[] = [
   },
   {
     name: "deploy_docker",
-    description: `Deploy a Docker container on the server (docker run -d). ${MODE_NOTE} You may pass serverId; if the user only provided a VPS name/IP/keyword, pass serverQuery to let the backend resolve and bind.`,
+    description: `Deploy a Docker container on the server (docker run -d). ${MODE_NOTE} You may pass serverId; if the user only provided a server name/IP/keyword, pass serverQuery to let the backend resolve and bind.`,
     parameters: {
       type: "object",
       properties: {
         serverId: { type: "string", description: "Server ID" },
-        serverQuery: { type: "string", description: "Optional: server name/IP/notes keyword, used to bind a VPS from natural language" },
+        serverQuery: { type: "string", description: "Optional: server name/IP/notes keyword, used to bind a server from natural language" },
         imageName: { type: "string", description: "Docker image name" },
         containerName: { type: "string", description: "Container name" },
         ports: { type: "string", description: "Port mapping, e.g. 80:8080" },
@@ -398,19 +398,19 @@ export const HOSTED_TOOLS: HostedTool[] = [
   },
   {
     name: "list_files",
-    description: "List files and directories on a VPS. The path must be absolute and cannot contain traversal segments.",
+    description: "List files and directories on a server. The path must be absolute and cannot contain traversal segments.",
     parameters: { type: "object", properties: { serverId: { type: "string" }, serverQuery: { type: "string" }, path: { type: "string", description: "Absolute directory path" } }, required: ["path"] },
     riskLevel: "low", autoApproved: true, actionType: "list_files", actionName: "List files",
   },
   {
     name: "search_file_contents",
-    description: "Search text content under a VPS directory using a literal query. Results are capped for safety.",
+    description: "Search text content under a server directory using a literal query. Results are capped for safety.",
     parameters: { type: "object", properties: { serverId: { type: "string" }, serverQuery: { type: "string" }, path: { type: "string" }, query: { type: "string" }, filePattern: { type: "string" } }, required: ["path", "query"] },
     riskLevel: "low", autoApproved: true, actionType: "search_files", actionName: "Search file contents",
   },
   {
     name: "read_file",
-    description: `Read a text file on a VPS in pages. By default it returns the file from line 1; pass startLine (and optionally limit) to read a later page, or tail to read the last N lines instead. One call returns at most ${MAX_READ_FILE_LINES} lines and a bounded number of characters. The result always says what you got: totalLines, returnedRange {startLine, endLine}, truncated (true whenever the content is not the whole file), and nextStartLine when more follows. Never assume you have the whole file while truncated is true. Recognizable secrets are masked ([REDACTED]); never write those placeholders back into a file.`,
+    description: `Read a text file on a server in pages. By default it returns the file from line 1; pass startLine (and optionally limit) to read a later page, or tail to read the last N lines instead. One call returns at most ${MAX_READ_FILE_LINES} lines and a bounded number of characters. The result always says what you got: totalLines, returnedRange {startLine, endLine}, truncated (true whenever the content is not the whole file), and nextStartLine when more follows. Never assume you have the whole file while truncated is true. Recognizable secrets are masked ([REDACTED]); never write those placeholders back into a file.`,
     parameters: {
       type: "object",
       properties: {
@@ -427,7 +427,7 @@ export const HOSTED_TOOLS: HostedTool[] = [
   },
   {
     name: "get_docker_logs",
-    description: "Read recent Docker container logs from a VPS.",
+    description: "Read recent Docker container logs from a server.",
     parameters: { type: "object", properties: { serverId: { type: "string" }, serverQuery: { type: "string" }, containerId: { type: "string" }, tail: { type: "number" } }, required: ["containerId"] },
     riskLevel: "low", autoApproved: true, actionType: "get_docker_logs", actionName: "Read Docker logs",
   },
