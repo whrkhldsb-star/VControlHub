@@ -95,7 +95,7 @@ export const deletesDirectoryTree: CommandTest = ({ pipelines }) => pipelines.so
 /** Files a host starts from, or lets people in by. */
 const VITAL_FILES = /^\/(?:boot\/.|etc\/(?:(?:passwd|group|shadow|gshadow|fstab|sudoers|nsswitch\.conf|network\/interfaces)$|(?:pam\.d|netplan)\/.|ssh\/(?:sshd_config|\*)$))/;
 /** Written over from the start: `> /etc/fstab` and `tee /etc/fstab`, not `>> /etc/fstab` and `tee -a`. */
-const OVERWRITES_VITAL_FILE = /(?:(?:^|[^>&\d])>|\btee(?:\s+(?!-a\b|--append\b)-\S+)*)\s*\/etc\/(?:passwd|group|fstab)(?=\s|$)/;
+const OVERWRITES_VITAL_FILE = /(?:(?:^|[^>])>&?|\btee(?:\s+(?!-a\b|--append\b)-\S+)*)\s*\/etc\/(?:passwd|group|fstab)(?=\s|$)/;
 
 /** Moving a system directory away, changing the owner or mode of everything below it, or deleting a vital file leaves a host that no longer starts. */
 const moveOperands = operandsOf(program("mv"));

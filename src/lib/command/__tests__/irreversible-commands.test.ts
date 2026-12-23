@@ -25,9 +25,15 @@ describe("which commands ask a person", () => {
     "journalctl -b -1 | grep -i shutdown | awk '{print $1}'", "echo 'rm -rf /'", "grep -rn 'drop table' /srv/app", "grep mkfs /var/log/dpkg.log",
     "journalctl -u ssh -n 50 --no-pager", "systemctl status sshd", "df -h | awk 'NR>1 {print $5}'", "awk -F '|' '$3 > 80 {print $2}' usage.txt",
     "[ -f /etc/nginx/nginx.conf ] && echo present", "git --no-pager log -n 3", "top -bn1 | head -20",
+    "ip a", "ip -br a", "ip -s link show eth0", "ip r", "ip route get 1.1.1.1", "ip addr sh dev eth0", "docker stats --no-stream", "ls /x 2>/dev/null", "ls /x 2>&1 | head", "echo err >&2", "ls >/dev/null 2>&1",
   ])("rates %j as a read", (command) => {
     expect(classifyCommandRisk(command, "LINUX")).toMatchObject({ level: "low", denylisted: false });
   });
+
+  it.each(["ls /x 2>/srv/app/config.yml", "cat /etc/hostname 9>/etc/hostname", "echo x 1>/boot/grub/grub.cfg", "ls /x 2>>/var/log/x.log", "ls &>/srv/x", "ip a a 10.0.0.5/24 dev eth0", "ip ru ad from 10.0.0.0/8", "ip link s eth0 up", "date 1223000026.30", "docker stats"])(
+    "never rates %j as a read: it writes, changes or does not end", (command) => {
+      expect(classifyCommandRisk(command, "LINUX").level).not.toBe("low");
+    });
 
   it.each([
     ["recursive_deletion", ["rm -rf /srv/app", "rm -r uploads", "sudo rm -fr releases", "rm -rf /tmp", "rm -rf /tmp/../srv/app", "rm -rf /tmp/x /srv/app", "/bin/rm -rf /srv/x", "rm /srv/x -r", "r''m -rf /srv/app", "\\rm -rf /srv/app", 'bash -c "rm -rf /srv/x"',

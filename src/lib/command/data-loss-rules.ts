@@ -22,8 +22,8 @@ const DROPS_EVERY_TABLE =
 /** A database of a single file, and where servers and containers keep what they store: only a stale lock goes from there without damage. */
 const DATA_FILES = /(?<!thumbs)\.(?:db|sqlite3?|mdb|mdf|ldf|rdb|ibd)$|^\/var\/lib\/(?:mysql|mariadb|postgresql|pgsql|mongodb?|redis|clickhouse|influxdb\d*|elasticsearch|opensearch|etcd|rabbitmq|docker\/volumes)(?:\/(?!.*\.(?:pid|lock|sock)$)|$)|^\/var\/lib\/docker\/?$/i;
 const emptiedOperands = operandsOf(program("truncate|unlink|shred|Clear-Content"));
-/** `: > app.db` and `cp /dev/null app.db` leave an empty file. */
-const EMPTIES_DATABASE_FILE = /^\s*(?::\s*)?>\s*\S+\.(?:db|sqlite3?)(?=\s|$)|\bcp\s+\/dev\/null\s+\S+\.(?:db|sqlite3?)(?=\s|$)/i;
+/** `: > app.db`, `echo '' > app.db` and `cp /dev/null app.db` leave an empty file. */
+const EMPTIES_DATABASE_FILE = /^\s*(?:(?::|true|echo(?:\s+-n)?|cat\s+\/dev\/null)\s*)?\d*>\s*\S+\.(?:db|sqlite3?)(?=\s|$)|\bcp\s+\/dev\/null\s+\S+\.(?:db|sqlite3?)(?=\s|$)/i;
 
 const LISTS_EVERY_KEY = /\s(?:KEYS\s+\*|--scan)(?=\s|$)/i;
 const KEYS_NARROWED = /\s--pattern\s+(?!\*(?:\s|$))/i;

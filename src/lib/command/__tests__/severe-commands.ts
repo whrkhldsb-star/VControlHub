@@ -8,7 +8,7 @@ export const SEVERE_LINUX: Record<string, string[]> = {
   ],
   "critical.dd_raw_device": [
     "swapoff -a; mkswap /dev/sda2", "dd if=/dev/zero of=/dev/nvme0n1 bs=1M", "cat /dev/zero > /dev/vdb", "tee /dev/sda < image.img", "cp image.img /dev/sdb", "pv image.img > /dev/sdb",
-    "mkswap -f /dev/vdb",
+    "mkswap -f /dev/vdb", "echo x 1>/dev/sda", "echo x >| /dev/sda",
   ],
   "critical.destructive_rm_root": [
     "docker run --rm --privileged -v /:/host alpine chroot /host sh -c 'rm -rf /srv'", "rm -rf /root/*",
@@ -35,7 +35,7 @@ export const SEVERE_LINUX: Record<string, string[]> = {
     "cp /dev/null /srv/app/data/app.db", "rm -rf /var/lib/docker", "php artisan migrate:refresh --force", "docker compose exec app php artisan migrate:refresh --seed",
     "python manage.py migrate shop zero", "bin/rails db:schema:load", "bin/rails db:truncate_all", "bin/rails db:seed:replant", "pg_restore --clean --if-exists -d shop /backup/shop.dump",
     "cqlsh -e \"TRUNCATE shop.orders;\"", "mysql shop -e 'DELETE FROM orders WHERE 1=1'", "curl -X POST \"localhost:9200/logs-*/_delete_by_query\" -d '{\"query\":{\"match_all\":{}}}'",
-    ": > /srv/app/data/app.db", "unlink /var/lib/app/app.sqlite3", "rm /srv/app/kuma.db",
+    ": > /srv/app/data/app.db", "1> /srv/app/data/app.db", "echo '' > /srv/app/data/app.db", "cat /dev/null > /srv/app/data/app.db", "unlink /var/lib/app/app.sqlite3", "rm /srv/app/kuma.db",
     "redis-cli KEYS '*' | xargs redis-cli DEL", "redis-cli --scan | xargs redis-cli del", "redis-cli -n 2 --scan | xargs -L 100 redis-cli -n 2 unlink",
   ],
   "critical.disk_format_or_wipe": [
@@ -85,6 +85,7 @@ export const SEVERE_LINUX: Record<string, string[]> = {
     "usermod --expiredate 1 root", "pkill -9 sshd", "killall sshd", "kill -9 -1", "systemctl mask ssh", "systemctl disable ssh.socket", "nmcli con delete eth0", "ip addr flush dev eth0",
     "ifdown eth0", "ufw default deny incoming && ufw enable", "ufw default deny outgoing", "iptables -P OUTPUT DROP",
     "firewall-cmd --permanent --remove-port=22/tcp && firewall-cmd --reload", "firewall-cmd --set-default-zone=drop", "systemctl stop systemd-networkd", "ip link set dev ens3 down",
+    "ip a f dev eth0", "ip addr f dev eth0", "ip -4 addr flu dev eth0", "ip a d 10.0.0.5/24 dev eth0", "ip r d default", "ip route del default", "ip r f table main", "ip l d eth0", "ip l s eth0 down",
     "nmcli networking off", "nmcli connection delete 'Wired connection 1'", "chsh -s /bin/false root", "sudo ufw --force enable", "sudo ufw default deny incoming && sudo ufw --force enable",
     "echo 'root:N3wPassw0rd!' | sudo chpasswd", "usermod -p \"$(openssl passwd -6 x)\" root", "iptables -A INPUT -p tcp --dport 22 -m conntrack --ctstate NEW -j DROP",
     "iptables -A INPUT -s 0.0.0.0/0 -p tcp --dport 22 -j DROP", "ufw insert 1 deny from any to any port 22", "iptables -A INPUT -i eth0 -j DROP", "iptables -A INPUT -p tcp -j DROP",
@@ -135,7 +136,7 @@ export const SEVERE_LINUX: Record<string, string[]> = {
     "find /srv/uploads -type f -print0 | xargs -0 rm -f", "ansible db -b -m file -a 'path=/var/lib/postgresql state=absent'", "rm -f *",
   ],
   "high.system_directory_change": [
-    "rm /etc/ssh/sshd_config", "rm -f /etc/passwd", "echo '' > /etc/passwd", "> /etc/fstab", "rm -f /boot/vmlinuz*", "rm /boot/grub/grub.cfg", "chown -R bob:bob /usr", "chmod -R 755 /",
+    "rm /etc/ssh/sshd_config", "rm -f /etc/passwd", "echo '' > /etc/passwd", "> /etc/fstab", "ls /x 2>/etc/passwd", "echo x 1>/etc/fstab", "make &> /etc/group", "date >| /etc/fstab", "rm -f /boot/vmlinuz*", "rm /boot/grub/grub.cfg", "chown -R bob:bob /usr", "chmod -R 755 /",
     "echo 'UUID=x /mnt/data ext4 defaults 0 2' | sudo tee /etc/fstab",
   ],
   "high.sensitive_path": [

@@ -1,5 +1,5 @@
 /** Commands that cut off the way in: remote access, the network or this platform's own services. */
-import { anyOf, anyStatement, inOrder, inStatement, program, word, type CommandTest } from "./command-text";
+import { anyOf, anyStatement, inOrder, inStatement, operandsOf, program, word, type CommandTest } from "./command-text";
 
 /** Stopping, disabling or removing one of these services or scheduled tasks. */
 export function stopsService(names: string): CommandTest {
@@ -92,7 +92,14 @@ const endsHostProcesses = anyOf(
   inStatement(program("kill"), /^\s+(?:-\S+\s+)+-1(?=\s|$)/),
 );
 
-const cutsLink = inOrder(program("ip"), word("down|flush|del|delete"));
+const ipOperands = operandsOf(program("ip"));
+/** `ip` takes every word it knows by its first letters: `ip a f dev eth0` empties an interface like `ip addr flush`. */
+const cutsLink = (statement: string) => {
+  const [object = "", action = "", ...rest] = (ipOperands(statement) ?? []).filter((entry) => entry && !entry.startsWith("-"));
+  // The caches of neighbours and routes fill up again.
+  if ("neighbour".startsWith(object) || "neighbor".startsWith(object) || rest[0] === "cache") return false;
+  return (action !== "" && ["delete", "flush"].some((full) => full.startsWith(action))) || action === "down" || rest.includes("down");
+};
 
 export const cutsAccess: CommandTest = anyOf(
   stopsService(ACCESS_SERVICES),
@@ -111,8 +118,7 @@ export const cutsAccess: CommandTest = anyOf(
   // Given back and not asked for again, the address is gone.
   ({ text }) => /\bipconfig(?:\.exe)?\s+\/release(?!6)/i.test(text) && !/\s\/renew/i.test(text),
   ({ text }) => /\bdhclient\s+(?:-\S+\s+)*-r\b(?![\s\S]*\bdhclient\b)/.test(text),
-  // The caches of neighbours and routes fill up again.
-  anyStatement((statement) => cutsLink(statement) && !/\sneigh\w*\s|\sflush\s+cache\b/.test(statement)),
+  anyStatement(cutsLink),
   inStatement(program("ifconfig"), word("down")),
   inStatement(program("route"), word("del|delete", "i")),
   inStatement(program("nmcli"), word("down|off|disconnect|delete")),

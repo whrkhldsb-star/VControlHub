@@ -3,6 +3,8 @@ export const powershell = (program: string) => `powershell -NoProfile -Command "
 
 /** What people and assistants run on servers all day. None of it is hard to undo, so none of it may ask anybody. */
 export const EVERYDAY_LINUX = [
+  "make 2>build.err", "sqlite3 app.db .dump > /backup/app.sql", "cat /backup/app.db > /srv/app/restored.db", "npm run build &> build.log", "echo err >&2", "ls /missing 2>/dev/null || true", "docker stats", "sar -o /tmp/day 60 5",
+  "ip a a 10.0.0.5/24 dev eth0", "ip r a 10.1.0.0/16 via 10.0.0.1", "ip n f dev eth0", "ip neigh flush all", "ip r f cache", "ip route flush cache", "ip l s eth0 up",
   "ls -la ~/.claude", "cat ~/.codex/config.toml", "cat ~/.claude/settings.json", "rclone --config /etc/app/rclone.conf sync /srv/data backup:data", "cat /opt/app/hosts.yml",
   "if [ -f /etc/nginx/nginx.conf ]; then echo yes; else echo no; fi",
   "[[ -d /srv/app ]] || mkdir -p /srv/app",

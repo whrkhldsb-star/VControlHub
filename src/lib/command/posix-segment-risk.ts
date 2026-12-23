@@ -11,8 +11,8 @@ const only = (args: Args, allowed: ReadonlySet<string>) => args.every((arg) => a
 /** Programs that change nothing whatever their arguments are. */
 const ALWAYS_READS: ReadonlySet<string> = new Set([
   "ls", "ll", "la", "cat", "head", "grep", "egrep", "fgrep", "df", "du", "free", "uptime", "uname", "whoami", "id", "pwd", "wc", "cut", "tr",
-  "stat", "file", "which", "whereis", "ps", "pgrep", "netstat", "lscpu", "lsblk", "lsusb", "lspci", "lsof", "last", "who", "w", "vmstat",
-  "iostat", "mpstat", "sar", "printenv", "true", "echo", "printf", "test", "[", "[[", "nproc", "arch", "basename", "dirname", "realpath", "readlink",
+  "stat", "which", "whereis", "ps", "pgrep", "netstat", "lscpu", "lsblk", "lsusb", "lspci", "lsof", "last", "who", "w", "vmstat",
+  "iostat", "mpstat", "printenv", "true", "echo", "printf", "test", "[", "[[", "nproc", "arch", "basename", "dirname", "realpath", "readlink",
   "sha256sum", "md5sum", "tac", "nl", "column", "jq", "diff", "zcat", "zgrep", "sleep",
 ]);
 
@@ -33,7 +33,8 @@ function gitReads(all: Args): boolean {
 function dockerReads([sub = "", ...args]: Args): boolean {
   if (sub === "network" || sub === "volume") return args[0] === "ls" || args[0] === "inspect";
   if (sub === "logs") return !has(args, /^(?:-[a-z]*f[a-z]*|--follow)$/);
-  return ["ps", "images", "inspect", "version", "info", "stats", "top", "port"].includes(sub);
+  if (sub === "stats") return has(args, /^--no-stream(?:=true)?$/);
+  return ["ps", "images", "inspect", "version", "info", "top", "port"].includes(sub);
 }
 
 /** `uniq INPUT OUTPUT` overwrites its second operand. */
@@ -47,10 +48,15 @@ function uniqReads(args: Args): boolean {
   return operands < 2;
 }
 
+/**
+ * `ip` takes every word it knows by its first letters (`ip a d` deletes an address), so only what is plainly a look
+ * reads: an object alone, shown, listed or got. `s` is left out: `ip link s` sets.
+ */
 function ipReads(args: Args): boolean {
-  const words = args.map((arg) => arg.toLowerCase());
-  return !has(words, /^(?:add|del|delete|set|change|replace|flush|append|prepend|save|restore|exec|netns|batch|-b|-batch)$/) &&
-    has(words, /^(?:addr|a|address|link|l|route|r|ro|neigh|n|rule|ru|maddr|tunnel)$/);
+  if (has(args, /^-(?:b|ba\w*|n|netns)$/i)) return false;
+  const [object = "", action = "show"] = args.filter((arg) => !arg.startsWith("-"));
+  return /^(?:a|addr|address|l|link|r|ro|route|n|neigh|neighbou?r|ru|rule|m|maddr|maddress|t|tunnel)$/.test(object) &&
+    /^(?:sh|sho|show|l|li|lis|list|ls|lst|g|ge|get)$/.test(action);
 }
 
 /** An awk program that only prints: no command started, no file written, and nothing but `-F` and `-v` in front of it. */
@@ -89,7 +95,9 @@ const READ_RULES: ReadonlyMap<string, ReadRule> = new Map(Object.entries<ReadRul
     change: "journal_mutation",
   },
   dmesg: { reads: (args) => !has(args, /^(?:-[a-zA-Z]*[cCDEnwW].*|--(?:clear|read-clear|console-.*|follow.*))$/), change: "kernel_log_mutation" },
-  date: { reads: (args) => !has(args, /^(?:-s.*|--set(?:=.*)?|\d{8,})$/), change: "clock_mutation" },
+  date: { reads: (args) => !has(args, /^(?:-s.*|--set(?:=.*)?|\d{8,}(?:\.\d\d)?)$/), change: "clock_mutation" },
+  file: { reads: (args) => !has(args, /^(?:-[a-zA-Z]*C.*|--compile)$/), change: "file_write_utility" },
+  sar: { reads: (args) => !has(args, /^-[a-zA-Z]*o.*$/), change: "file_write_utility" },
   hostname: { reads: (args) => only(args, HOSTNAME_READS), change: "hostname_mutation" },
   sort: { reads: (args) => !has(args, /^(?:-[a-zA-Z]*[oT].*|--(?:o|com|t|files).*)$/), change: "utility_code_exec_or_write_flag" },
   rg: { reads: (args) => !has(args, /^--pre(?:-glob)?(?:=.*)?$/), change: "utility_code_exec_or_write_flag" },

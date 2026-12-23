@@ -41,26 +41,24 @@ export interface CommandRiskAssessment {
 }
 
 /**
- * Remove benign redirections before checking for output redirections: stderr to /dev/null or to stdout, and
- * stdout (or both) discarded to exactly /dev/null (`>/dev/null`, `&>/dev/null`). The target must end there: a
- * longer path that merely starts with /dev/null is still a write.
+ * Without the redirections that write nothing: what goes to exactly /dev/null, and one stream sent where another goes
+ * (`2>&1`, `>&2`, `3>&-`). A longer path that merely starts with /dev/null is a file. `>|` writes like `>`.
  */
-function stripBenignNullRedirects(command: string): string {
+function withoutHarmlessRedirects(command: string): string {
   return command
-    .replace(/\b2\s*>\s*\/dev\/null\b/g, " ")
-    .replace(/\b2\s*>&\s*1\b/g, " ")
-    .replace(/&>\s*\/dev\/null(?=\s|$|[;&|)])/g, " ")
-    .replace(/(?<![\w>&])1?>\s*\/dev\/null(?=\s|$|[;&|)])/g, " ");
+    .replace(/>\|(?!\|)/g, ">")
+    .replace(/(?:(?<!\w)\d+|&)?>>?\s*\/dev\/null(?=\s|$|[;&|)])/g, " ")
+    .replace(/(?:(?<!\w)\d+)?[<>]&\s*(?:\d+|-)(?=\s|$|[;&|)])/g, " ");
 }
 
+/** Every other one writes, whichever stream it takes: `2>/etc/passwd` empties the file like `>/etc/passwd`. */
 function hasWriteRedirection(command: string): boolean {
-  const stripped = stripBenignNullRedirects(command);
-  return /(?:^|[^0-9])(?:>>?|<<|<>\s*|&>>?)\s*\S/.test(stripped);
+  return /(?:>|<<)\s*\S/.test(withoutHarmlessRedirects(command));
 }
 
 /** Raw (quote-blind) chain / substitution syntax: what a Windows command line is still refused for. */
 function hasCommandSubstitutionOrChain(command: string): boolean {
-  const stripped = stripBenignNullRedirects(command);
+  const stripped = withoutHarmlessRedirects(command);
   return /\$\(|`|[<>]\(|;|&&|\|\||&|\n/.test(stripped);
 }
 
@@ -75,7 +73,7 @@ const RESHAPES_TEXT = /^\s*(?:sudo\s+)?(?:sed|[gm]?awk|less|more|gzip)\s/;
 
 function posixWork(command: string): Work {
   const { commands, documents } = withoutHereDocuments(command);
-  const chain = parseShellChain(stripBenignNullRedirects(commands));
+  const chain = parseShellChain(withoutHarmlessRedirects(commands));
   const acting: string[] = [];
   const reasons: string[] = [];
   let read: string | null = null;
