@@ -54,6 +54,16 @@ describe("what a running command has printed so far", () => {
     const oneLine = new BoundedOutputCollector(10_000);
     oneLine.push(`${"x".repeat(100)}\n`);
     expect(oneLine.recentLines(20)).toBe("");
+    // From inside a key block the mask would not know the lines for a key: they are left out up to the block's end.
+    const key = new BoundedOutputCollector(10_000);
+    const body = Array.from({ length: 20 }, (_, line) => `keyline${line}${"A".repeat(40)}`).join("\n");
+    key.push(`start\n-----BEGIN OPENSSH PRIVATE KEY-----\n${body}\n`);
+    expect(key.recentLines(200)).toBe("");
+    key.push("-----END OPENSSH PRIVATE KEY-----\nafter the key\n");
+    expect(key.recentLines(200)).toBe("after the key\n");
+    expect(key.recentLines(5_000)).toMatch(/^start\n-----BEGIN[\s\S]*after the key\n$/);
+    key.push(`${"later output\n".repeat(20)}`);
+    expect(key.recentLines(60)).toBe("later output\n".repeat(4));
     // A progress bar redraws its line without ending it.
     const bar = new BoundedOutputCollector(1_000);
     bar.push("10%\r20%\r30");

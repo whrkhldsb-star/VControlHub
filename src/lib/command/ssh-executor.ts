@@ -77,8 +77,8 @@ export class BoundedOutputCollector {
   }
 
   /**
-   * The last `limit` bytes so far, whole lines only: a secret in a line that is still arriving, or was cut at the
-   * start, would not be recognised when the text is masked.
+   * The last `limit` bytes so far, whole lines only and never from the middle of a key block: a secret in a line that
+   * is still arriving, or whose beginning was cut off, would not be recognised when the text is masked.
    */
   recentLines(limit: number): string {
     const whole = Buffer.concat(this.chunks);
@@ -87,6 +87,12 @@ export class BoundedOutputCollector {
     if (start > 0) {
       const line = whole.indexOf(0x0a, start - 1);
       start = line === -1 || line + 1 >= end ? end : line + 1;
+      const block = whole.lastIndexOf("-----BEGIN", start - 1);
+      const closing = block === -1 ? -1 : whole.indexOf("-----END", block);
+      if (block !== -1 && (closing === -1 || closing >= start)) {
+        const after = closing === -1 ? -1 : whole.indexOf(0x0a, closing);
+        start = after === -1 || after + 1 > end ? end : after + 1;
+      }
     }
     return stripNul(whole.subarray(start, end).toString("utf8"));
   }
