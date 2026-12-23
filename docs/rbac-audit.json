@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-22T23:32:12.345Z",
+  "generatedAt": "2026-12-23T00:15:41.318Z",
   "summary": {
     "permissionsInList": 54,
     "rolesDefined": 4,
@@ -730,7 +730,7 @@
         },
         {
           "path": "src/app/backups/page.tsx",
-          "line": 44
+          "line": 45
         },
         {
           "path": "src/app/operation-tasks/page.tsx",
@@ -835,7 +835,7 @@
         },
         {
           "path": "src/app/backups/page.tsx",
-          "line": 45
+          "line": 46
         }
       ],
       "pages": [
@@ -2300,7 +2300,7 @@
         },
         {
           "path": "src/app/api/alert-incidents/route.ts",
-          "line": 158
+          "line": 159
         },
         {
           "path": "src/app/api/alert-rules/route.ts",
@@ -2822,7 +2822,7 @@
         },
         {
           "path": "src/app/backups/page.tsx",
-          "line": 46
+          "line": 47
         },
         {
           "path": "src/app/commands/page.tsx",
@@ -4286,7 +4286,7 @@
         },
         {
           "path": "src/app/backups/page.tsx",
-          "line": 47
+          "line": 48
         },
         {
           "path": "src/app/commands/page.tsx",
@@ -5018,7 +5018,7 @@
         },
         {
           "path": "src/app/backups/page.tsx",
-          "line": 48
+          "line": 49
         },
         {
           "path": "src/app/dashboard-content.tsx",
