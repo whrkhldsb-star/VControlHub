@@ -56,21 +56,48 @@ $rows = @(Get-CimInstance -ClassName Win32_Service | ForEach-Object {
 $json = ConvertTo-Json -InputObject $rows -Compress -Depth 2
 [regex]::Replace($json, '[^\x00-\x7F]', { param($m) '\u{0:x4}' -f [int][char]$m.Value })`;
 
-/** The newest entries of the Service Control Manager that name the service, and of the Application log it writes. */
+/**
+ * Why a service is what it is, newest first: the Service Control Manager's entries that name it, and from the
+ * Application log what it wrote (as itself, under its display name or its program's name), what `nssm` wrote about it,
+ * and the crashes of its program. A source nobody registered is found by the log's own filter only, and its text is in
+ * the entry's data. `svchost` runs many services: its entries say nothing about one of them. An entry of the Service
+ * Control Manager has the display name in the system's language, and the service's name in its data, as UTF-16 "name/4".
+ * The Agent runs it under cmd.exe, which takes 8,191 characters: what the program is about is said here, not in it.
+ */
 export function windowsLogScript(name: string): string {
 	return String.raw`$ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
 $name = ${literal(name)}
 $display = (Get-Service -Name $name).DisplayName
-function Show($events) { foreach ($e in @($events)) { if ($e) { '{0:yyyy-MM-dd HH:mm:ss} {1} {2}' -f $e.TimeCreated, $e.LevelDisplayName, (($e.Message -split '\r?\n')[0]) } } }
-# The display name in an entry is in the system's language; the service name is in its data, as UTF-16 "name/4".
+function Said($e) { @($e.Properties | ForEach-Object { [string]$_.Value }) }
+function Show($events) { foreach ($e in @($events)) { if ($e) {
+  $text = if ($e.Message) { $e.Message } else { (Said $e) -join [char]10 }
+  $level = if ($e.LevelDisplayName) { $e.LevelDisplayName } else { @{ 1 = 'Critical'; 2 = 'Error'; 3 = 'Warning' }[[int]$e.Level] }
+  $text = @($text -split '\r?\n' | Where-Object { $_.Trim() } | Select-Object -First 6) -join ' | '
+  '{0:yyyy-MM-dd HH:mm:ss} {1} {2}' -f $e.TimeCreated, $level, $text.Substring(0, [Math]::Min(600, $text.Length)) } } }
 function Names($e) { $e.Properties.Count -gt 0 -and ($e.Properties[0].Value -eq $display -or ($e.Properties.Count -gt 2 -and $e.Properties[2].Value -is [byte[]] -and ([Text.Encoding]::Unicode.GetString($e.Properties[2].Value) -split '/')[0] -eq $name)) }
 '== System / Service Control Manager =='
 Show (Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Service Control Manager' } -MaxEvents 2000 -ErrorAction SilentlyContinue | Where-Object { Names $_ } | Select-Object -First 50)
 '== Application / ' + $name + ' =='
-# A service that registered no event source of its own name has no entries there: Windows answers that with an error.
-try { Show (Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = $name } -MaxEvents 50 -ErrorAction Stop) } catch {}`;
+$key = 'HKLM:\SYSTEM\CurrentControlSet\Services\' + $name
+$programs = @((Get-ItemProperty -LiteralPath $key).ImagePath, (Get-ItemProperty -LiteralPath ($key + '\Parameters') -ErrorAction SilentlyContinue).Application |
+  ForEach-Object { if ([Environment]::ExpandEnvironmentVariables([string]$_) -match '^"?([^"]+?\.exe)') { $Matches[1] } } |
+  Where-Object { $_ -notmatch '\\(svchost|nssm)\.exe$' })
+$files = @($programs | ForEach-Object { [IO.Path]::GetFileName($_) })
+function Written($sources, $count) {
+  $any = @($sources | Where-Object { $_ -and $_ -notmatch '[''"<>&]' } | Sort-Object -Unique | ForEach-Object { "@Name='" + $_ + "'" }) -join ' or '
+  try { Get-WinEvent -LogName Application -FilterXPath ('*[System[Provider[' + $any + ']]]') -MaxEvents $count -ErrorAction Stop } catch {}
+}
+function About($e) {
+  if ($e.ProviderName -eq 'nssm') { return (Said $e) -contains $name }
+  $said = (Said $e) -join ' '
+  $words = if ($e.ProviderName -eq '.NET Runtime') { $files | ForEach-Object { 'Application: ' + $_ } } else { $programs }
+  @($words | Where-Object { $said.IndexOf($_, [StringComparison]::OrdinalIgnoreCase) -ge 0 }).Count -gt 0
+}
+$own = @(Written (@($name, $display) + @($files -replace '\.exe$', '')) 50)
+$own += @(Written @('nssm', 'Application Error', '.NET Runtime') 500 | Where-Object { About $_ })
+Show ($own | Sort-Object TimeCreated -Descending | Select-Object -First 50)`;
 }
 
 type Row = { Name?: unknown; DisplayName?: unknown; State?: unknown; StartMode?: unknown; Delayed?: unknown; ExitCode?: unknown; SpecificExitCode?: unknown; Since?: unknown };
