@@ -24,13 +24,13 @@ export function SharePreview({
 		return (
 			<div data-inset className={`grid place-items-center overflow-hidden p-2 ${className ?? ""}`}>
 				{/* eslint-disable-next-line @next/next/no-img-element -- served by the share route, not an optimisable asset */}
-				<img src={href} alt={name} loading="lazy" decoding="async" className="max-h-[70vh] max-w-full rounded-md object-contain" />
+				<img src={href} alt={name} loading="lazy" decoding="async" className="max-h-[70vh] max-w-full rounded-md object-contain sm:max-h-[50vh]" />
 			</div>
 		);
 	}
 	if (kind === "video") {
 		return (
-			<video src={href} controls controlsList="nodownload" preload="metadata" className={`max-h-[70vh] w-full rounded-lg bg-black ${className ?? ""}`}>
+			<video src={href} controls controlsList="nodownload" preload="metadata" className={`max-h-[70vh] w-full rounded-lg bg-black sm:max-h-[50vh] ${className ?? ""}`}>
 				<track kind="captions" />
 			</video>
 		);

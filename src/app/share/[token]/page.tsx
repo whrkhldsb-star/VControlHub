@@ -164,7 +164,7 @@ export default async function SharePage({
               <p className="break-all text-base font-medium text-[var(--text-primary)]">
                 {share.name || t("sharePage.fileTitle", locale)}
               </p>
-              <dl className="mt-3 grid gap-1.5 text-xs text-[var(--text-secondary)] sm:grid-cols-2">
+              <dl className="mt-3 grid gap-x-10 gap-y-1.5 text-xs text-[var(--text-secondary)] sm:grid-cols-2">
                 <div className="flex justify-between gap-3">
                   <dt>{t("sharePage.type", locale)}</dt>
                   <dd className="text-[var(--text-secondary)]">
