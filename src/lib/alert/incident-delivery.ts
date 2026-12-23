@@ -31,6 +31,8 @@ export type AlertFireInput = {
   onCallUserIds?: string[];
   title: string;
   message: string;
+  /** The watched services that are down: names, which the in-app notice shows in every language. */
+  services?: string[];
   /** Multi-tenant stamp for in-app notifications (from AlertRule.teamId). */
   teamId?: string | null;
   /**
@@ -57,18 +59,28 @@ export type AlertResolutionInput = {
   teamId?: string | null;
 };
 
+/** The first five names, then how many more. */
+function namesOf(services: string[]): string {
+  const more = services.length - 5;
+  return services.slice(0, 5).join(", ") + (more > 0 ? ` +${more}` : "");
+}
+
 /** In-app copy for an incident event, rendered in each viewer's language. */
 function incidentNotice(
   event: "fired" | "resolved" | "escalated",
-  incident: { serverName: string; ruleName: string; metric: string; operator?: string; threshold?: number; value?: number },
+  incident: { serverName: string; ruleName: string; metric: string; operator?: string; threshold?: number; value?: number; services?: string[] },
   escalation?: { level: number; minutes: number },
 ): NotificationMessage {
   const offline = incident.metric === "server_offline";
   const base = { server: incident.serverName, rule: incident.ruleName };
   const metricKey = `alertRulesPage.createForm.metric.${incident.metric}`;
   if (event === "escalated") return { code: "alertEscalated", params: { ...base, metricKey, ...escalation } };
-  if (event === "resolved") return offline ? { code: "alertBackOnline", params: base } : { code: "alertResolved", params: { ...base, metricKey } };
+  if (event === "resolved") {
+    if (offline) return { code: "alertBackOnline", params: base };
+    return incident.metric === "service_down" ? { code: "alertServicesBack", params: base } : { code: "alertResolved", params: { ...base, metricKey } };
+  }
   if (offline) return { code: "alertOffline", params: base };
+  if (incident.services?.length) return { code: "alertServicesDown", params: { ...base, services: namesOf(incident.services) } };
   const value = incident.value ?? 0;
   // Every reader sees this in their own language: a percent sign needs none, and the other names carry their unit.
   const unit = alertMetricUnit(incident.metric) === "percent" ? "%" : "";

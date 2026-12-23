@@ -28,6 +28,8 @@ describe("notification messages", () => {
 		const stored = { title: "Backup done", message: "Nightly backup finished" };
 		expect(localizeNotification(stored, en)).toEqual(stored);
 		expect(localizeNotification({ ...stored, messageCode: "removedCode" }, en)).toEqual(stored);
+		expect(localizeNotification({ ...stored, messageCode: "alertServicesDown", messageParams: { server: "web-1", rule: "Watched", services: "maibot.service, napcat.service +2" } }, en))
+			.toEqual({ title: "Alert: a watched service stopped on web-1", message: "Watched: maibot.service, napcat.service +2" });
 		expect(localizeNotification({ ...stored, messageCode: "alertResolved", messageParams: { server: "a", rule: "b", metricKey: "missing.key" } }, en)).toEqual(stored);
 	});
 

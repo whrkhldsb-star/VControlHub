@@ -76,7 +76,7 @@ export async function evaluateServiceWatchAlerts(rules: EvaluatedAlertRule[], op
 				notifyChannels: rule.notifyChannels, webhookUrl: rule.webhookUrl, onCallUserIds: rule.onCallUserIds ?? [],
 				title: t("backend.alert.title.serviceDown", { server: server.name }),
 				message: t("backend.alert.message.serviceDown", { rule: rule.name, services: downServicesSentence(seen.down, t) }),
-				teamId: rule.teamId ?? null, cooldownMinutes: rule.cooldownMinutes,
+				services: seen.down.map(({ name }) => name), teamId: rule.teamId ?? null, cooldownMinutes: rule.cooldownMinutes,
 			});
 			if (fire.fired) firedAt = now;
 			if (!matchState[server.id]) { matchState[server.id] = now.toISOString(); dirty = true; }

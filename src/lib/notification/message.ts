@@ -42,6 +42,8 @@ export type NotificationMessageCode =
 	| "alertOffline"
 	| "alertResolved"
 	| "alertBackOnline"
+	| "alertServicesDown"
+	| "alertServicesBack"
 	| "alertEscalated";
 
 export type NotificationMessage = { code: NotificationMessageCode; params?: NotificationParams };
