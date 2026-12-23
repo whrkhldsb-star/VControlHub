@@ -11,9 +11,9 @@ import { useI18n } from "@/lib/i18n/use-locale";
 
 /**
  * POST /api/auth/signout-all advances the account's session epoch, retiring
- * every session cookie on every device (stateless tokens cannot be revoked
- * one by one). This browser's cookies are cleared by the same call, hence the
- * redirect to /login.
+ * every session cookie on every device, also one the list of signed-in devices
+ * has not seen yet, and the account's API tokens. This browser's cookies are
+ * cleared by the same call, hence the redirect to /login.
  */
 export function SignOutAllDevices({ activeApiTokens = 0 }: { /** API tokens of this account that the action will revoke. */ activeApiTokens?: number } = {}) {
 	const { t } = useI18n();

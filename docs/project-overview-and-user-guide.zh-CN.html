@@ -108,7 +108,7 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 </tbody>
 </table></div>
 <h3 id="section-1-3">1.3 当前代码规模与口径</h3>
-<p>项目包含：59 个 <code>page.tsx</code> 页面文件、233 个 API 路由文件和 90 个 Prisma 数据模型。业务权限、内置身份模板、后台 Worker、系统设置、个人偏好、AI 托管工具和快捷服务模板的逐项清单见第 24.6 节所列各节。</p>
+<p>项目包含：59 个 <code>page.tsx</code> 页面文件、236 个 API 路由文件和 91 个 Prisma 数据模型。业务权限、内置身份模板、后台 Worker、系统设置、个人偏好、AI 托管工具和快捷服务模板的逐项清单见第 24.6 节所列各节。</p>
 <p>这里的“页面”包含详情页、登录页和兼容跳转入口；“API 路由文件”可能同时处理多个 HTTP 方法；“应用模板”表示存在安装定义，不代表所有第三方应用在所有硬件和网络环境中都已逐项验收。</p>
 <p>依据：<a href="../README.md">README</a>、<a href="../src/generated/route-catalog.json">页面与接口目录</a>、<a href="../prisma/schema.prisma">数据模型</a>、<a href="../src/lib/composition/worker-registry.ts">Worker 注册表</a>。</p>
 <p><a id="functional-goals"></a></p>
@@ -880,7 +880,7 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 </tr>
 </tbody>
 </table></div>
-<p><code>/account/security</code> 提供双因素认证及退出所有设备；<code>/account/password</code> 提供改密；<code>/account</code> 跳转到账户安全。</p>
+<p><code>/account/security</code> 提供双因素认证、已登录的设备（逐台退出或退出其他所有设备）及退出所有设备；<code>/account/password</code> 提供改密；<code>/account</code> 跳转到账户安全。</p>
 <h3 id="section-3-4">3.4 PWA 与离线提示</h3>
 <p>项目提供 Web App Manifest、图标及 Service Worker，可在浏览器支持时作为网页应用使用。缓存只覆盖允许缓存的静态资源和公开离线页；受保护的业务 HTML、API 响应和跨域请求不存为离线业务数据。离线提示可独立显示，恢复网络后点“重试连接”重新打开原网址。服务器管理、命令执行和实时数据仍需要网络。</p>
 <p>依据：<a href="../src/components/nav-items.tsx">导航定义</a>、<a href="../src/components/global-search.tsx">全局搜索</a>、<a href="../src/app/api/search/route.ts">搜索 API</a>、<a href="../public/sw.js">Service Worker</a>。</p>
@@ -2173,6 +2173,7 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 <p>用户使用账号和密码登录，可按界面选择记住登录。登录页右上角可以切换界面语言和深浅色主题。启用了 MFA 的账号还需要 TOTP 验证码或有效恢复码。</p>
 <p>使用临时密码登录后，先在改密页设置新密码。此时可以切换语言和主题，也可以退出登录。保存新密码后，控制台会打开原先要访问的页面或仪表盘，并显示完整导航。</p>
 <p>自行修改密码后，当前浏览器保持登录。其他设备或浏览器的会话随即失效，即使勾选过「保持登录状态」，下次访问也要用新密码重新登录。用户还可以退出当前登录或退出所有设备。服务端结合会话签名、账号状态、密码相关校验及会话撤销状态验证登录；禁用账号、调整身份模板和移出客户会影响后续请求，不是只在登录时检查一次。</p>
+<p>账户安全页的“已登录的设备”列出此账号正在登录的浏览器和应用，最近使用的在前：浏览器和系统（如“Chrome · Windows”“Safari · iPhone”，认不出的写“未知浏览器 · 未知系统”）、最近一次使用时的地址（经可信代理规则取得的客户端地址）、登录时间和最近使用时间。正在使用的这台排在第一并标为“此设备”。其他每台都有“退出”，还可以“退出其他所有设备”：被退出的设备立即不能再用这个登录，它打开的通知连接、终端和远程桌面随即关闭；它可以重新登录，所以不再确认，只以提示告知，该行随即消失。审计以 <code>auth.signout_device</code>、<code>auth.signout_others</code> 记下被退出设备的浏览器、系统和地址。切换客户、修改密码或两步验证后，当前设备仍是同一行。最近使用时间最多每 5 分钟更新一次。升级前已登录的会话在升级后第一次访问时出现，登录时间取自其会话；升级后尚未访问过的旧会话不在列表中，“退出其他所有设备”也不会退出它，需要确保所有会话都失效时用“退出所有设备”（它还会吊销 API 令牌）。API 令牌、两步验证中途的登录和分享链接访客不算设备。</p>
 <p>密码最小长度、是否要求大写／数字／特殊字符由平台设置约束，作用于新建、重置和改密。改密页的「新密码」框下列出当前必须满足的条件。首次改密还须使用与临时密码不同的新密码。登录限流与账号锁定状态用于限制持续错误尝试，配置 Redis 后可在多实例间共享相关状态。</p>
 <p>登录页可启用 Cloudflare Turnstile 人机验证：在 Cloudflare 控制台 → Turnstile 为本站主机名添加小组件，把 Site Key 和 Secret Key 填入设置页“安全策略”。两项都填写时登录表单显示验证组件，验证通过后才校验密码，未通过的尝试不计入账号锁定，并以 <code>auth.login_captcha_failed</code> 记入审计；任一项留空即关闭。Secret Key 加密保存，保存前先向 Cloudflare 核对，Cloudflare 不认识的密钥不予保存。控制中心暂时连不上 Cloudflare 时登录照常进行（仍有密码校验与失败锁定），记为 <code>auth.login_captcha_unverified</code>。若密钥填错导致无法登录，在服务器 <code>.env.runtime</code> 中加入 <code>TURNSTILE_DISABLED=true</code> 并重启服务即可临时关闭。</p>
 <h3 id="section-17-2">17.2 双因素认证</h3>
@@ -3110,9 +3111,9 @@ sudo npm run admin:reset-2fa -- 账号名
 </thead>
 <tbody>
 <tr>
-<td>身份与权限，12 个</td>
-<td><code>User</code>、<code>Team</code>、<code>TeamMember</code>、<code>Role</code>、<code>Permission</code>、<code>UserRole</code>、<code>RolePermission</code>、<code>UserServerAccess</code>、<code>UserStorageAccess</code>、<code>IdentityTemplate</code>、<code>ApiToken</code>、<code>RevokedSession</code></td>
-<td>账号、客户成员、平台角色、身份模板、单资源授权、单设备会话撤销和集成凭据</td>
+<td>身份与权限，13 个</td>
+<td><code>User</code>、<code>Team</code>、<code>TeamMember</code>、<code>Role</code>、<code>Permission</code>、<code>UserRole</code>、<code>RolePermission</code>、<code>UserServerAccess</code>、<code>UserStorageAccess</code>、<code>IdentityTemplate</code>、<code>ApiToken</code>、<code>RevokedSession</code>、<code>UserSession</code></td>
+<td>账号、客户成员、平台角色、身份模板、单资源授权、单设备会话撤销、已登录设备和集成凭据</td>
 </tr>
 <tr>
 <td>服务器与连接，11 个</td>
@@ -4712,7 +4713,7 @@ npm run docs:check
 </table></div>
 <p>权限项是代码定义的授权词汇，不等于每项都有一个独立按钮。部分操作组合使用多个权限，部分平台级操作还明确检查内置 <code>admin</code> 身份。</p>
 <h3 id="section-24-3">24.3 全部 API 路由分组</h3>
-<p>按 <code>/api/</code> 下第一层路径分为 56 组，共 233 个 <code>route.ts</code> 文件。一个文件可提供多个方法，动态路径和协议入口也计入。完整路径、方法和声明权限可继续查看 <a href="../src/generated/route-catalog.json">route-catalog.json</a> 与运行实例中的 API 文档。</p>
+<p>按 <code>/api/</code> 下第一层路径分为 56 组，共 236 个 <code>route.ts</code> 文件。一个文件可提供多个方法，动态路径和协议入口也计入。完整路径、方法和声明权限可继续查看 <a href="../src/generated/route-catalog.json">route-catalog.json</a> 与运行实例中的 API 文档。</p>
 <div class="table-scroll" tabindex="0"><table>
 <thead>
 <tr>
@@ -4724,8 +4725,8 @@ npm run docs:check
 <tbody>
 <tr>
 <td><a href="../src/app/api/account/"><code>/api/account</code></a></td>
-<td style="text-align:right">1</td>
-<td>修改本人密码</td>
+<td style="text-align:right">4</td>
+<td>修改本人密码、已登录的设备</td>
 </tr>
 <tr>
 <td><a href="../src/app/api/admin/"><code>/api/admin</code></a></td>
@@ -5004,7 +5005,7 @@ npm run docs:check
 </tr>
 <tr>
 <td><strong>合计</strong></td>
-<td style="text-align:right"><strong>233</strong></td>
+<td style="text-align:right"><strong>236</strong></td>
 <td><strong>所有 API 路由文件</strong></td>
 </tr>
 </tbody>
@@ -6528,6 +6529,24 @@ npm run docs:check
 <td><a href="../src/app/api/account/password/route.ts"><code>/api/account/password</code></a></td>
 <td>POST</td>
 <td>修改本人密码并执行策略校验（支持强制改密会话）</td>
+<td><a href="#permissions">账号、客户与资源授权</a></td>
+</tr>
+<tr>
+<td><a href="../src/app/api/account/sessions/route.ts"><code>/api/account/sessions</code></a></td>
+<td>GET</td>
+<td>本账号已登录的设备（浏览器、系统、地址、登录与最近使用时间），当前设备在前</td>
+<td><a href="#permissions">账号、客户与资源授权</a></td>
+</tr>
+<tr>
+<td><a href="../src/app/api/account/sessions/signout/route.ts"><code>/api/account/sessions/signout</code></a></td>
+<td>POST</td>
+<td>让本账号的另一台设备退出登录</td>
+<td><a href="#permissions">账号、客户与资源授权</a></td>
+</tr>
+<tr>
+<td><a href="../src/app/api/account/sessions/signout-others/route.ts"><code>/api/account/sessions/signout-others</code></a></td>
+<td>POST</td>
+<td>让本账号除当前设备外的所有已列出设备退出登录</td>
 <td><a href="#permissions">账号、客户与资源授权</a></td>
 </tr>
 <tr>

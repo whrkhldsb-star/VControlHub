@@ -5,6 +5,7 @@ import { sessionRecoveryGraceExpiresAt } from "@/lib/auth/session";
 import { getAccountSecurity } from "@/lib/auth/two-factor-settings";
 import { getServerLocale, t } from "@/lib/i18n/translations";
 
+import { SignedInDevices } from "./signed-in-devices";
 import { SignOutAllDevices } from "./sign-out-all-devices";
 import { AccountTwoFactorSettings } from "./two-factor-settings";
 
@@ -53,6 +54,7 @@ export default async function AccountSecurityPage() {
             </p>
           )}
         </div>
+        <SignedInDevices />
         <SignOutAllDevices activeApiTokens={activeApiTokens} />
       </div>
     </PageShell>

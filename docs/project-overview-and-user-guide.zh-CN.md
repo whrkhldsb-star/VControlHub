@@ -73,7 +73,7 @@ VControlHub 是面向个人运维及多客户服务场景的自托管服务器�
 
 ### 1.3 当前代码规模与口径
 
-项目包含：59 个 `page.tsx` 页面文件、233 个 API 路由文件和 90 个 Prisma 数据模型。业务权限、内置身份模板、后台 Worker、系统设置、个人偏好、AI 托管工具和快捷服务模板的逐项清单见第 24.6 节所列各节。
+项目包含：59 个 `page.tsx` 页面文件、236 个 API 路由文件和 91 个 Prisma 数据模型。业务权限、内置身份模板、后台 Worker、系统设置、个人偏好、AI 托管工具和快捷服务模板的逐项清单见第 24.6 节所列各节。
 
 这里的“页面”包含详情页、登录页和兼容跳转入口；“API 路由文件”可能同时处理多个 HTTP 方法；“应用模板”表示存在安装定义，不代表所有第三方应用在所有硬件和网络环境中都已逐项验收。
 
@@ -326,7 +326,7 @@ ITSM、AI 运维、知识库、云账单与预算、媒体库与图片外链、�
 | `autoProbeIntervalSec` | VPS 自动探测间隔 10／30／60／120／300 秒；默认 60 秒 |
 | `rdpAutoProbe` | 是否自动探测 Windows RDP 端口可达性 |
 
-`/account/security` 提供双因素认证及退出所有设备；`/account/password` 提供改密；`/account` 跳转到账户安全。
+`/account/security` 提供双因素认证、已登录的设备（逐台退出或退出其他所有设备）及退出所有设备；`/account/password` 提供改密；`/account` 跳转到账户安全。
 
 ### 3.4 PWA 与离线提示
 
@@ -1565,6 +1565,8 @@ AI 自己执行的命令，结果就显示在对话的卡片里：停留在 AI �
 
 自行修改密码后，当前浏览器保持登录。其他设备或浏览器的会话随即失效，即使勾选过「保持登录状态」，下次访问也要用新密码重新登录。用户还可以退出当前登录或退出所有设备。服务端结合会话签名、账号状态、密码相关校验及会话撤销状态验证登录；禁用账号、调整身份模板和移出客户会影响后续请求，不是只在登录时检查一次。
 
+账户安全页的“已登录的设备”列出此账号正在登录的浏览器和应用，最近使用的在前：浏览器和系统（如“Chrome · Windows”“Safari · iPhone”，认不出的写“未知浏览器 · 未知系统”）、最近一次使用时的地址（经可信代理规则取得的客户端地址）、登录时间和最近使用时间。正在使用的这台排在第一并标为“此设备”。其他每台都有“退出”，还可以“退出其他所有设备”：被退出的设备立即不能再用这个登录，它打开的通知连接、终端和远程桌面随即关闭；它可以重新登录，所以不再确认，只以提示告知，该行随即消失。审计以 `auth.signout_device`、`auth.signout_others` 记下被退出设备的浏览器、系统和地址。切换客户、修改密码或两步验证后，当前设备仍是同一行。最近使用时间最多每 5 分钟更新一次。升级前已登录的会话在升级后第一次访问时出现，登录时间取自其会话；升级后尚未访问过的旧会话不在列表中，“退出其他所有设备”也不会退出它，需要确保所有会话都失效时用“退出所有设备”（它还会吊销 API 令牌）。API 令牌、两步验证中途的登录和分享链接访客不算设备。
+
 密码最小长度、是否要求大写／数字／特殊字符由平台设置约束，作用于新建、重置和改密。改密页的「新密码」框下列出当前必须满足的条件。首次改密还须使用与临时密码不同的新密码。登录限流与账号锁定状态用于限制持续错误尝试，配置 Redis 后可在多实例间共享相关状态。
 
 登录页可启用 Cloudflare Turnstile 人机验证：在 Cloudflare 控制台 → Turnstile 为本站主机名添加小组件，把 Site Key 和 Secret Key 填入设置页“安全策略”。两项都填写时登录表单显示验证组件，验证通过后才校验密码，未通过的尝试不计入账号锁定，并以 `auth.login_captcha_failed` 记入审计；任一项留空即关闭。Secret Key 加密保存，保存前先向 Cloudflare 核对，Cloudflare 不认识的密钥不予保存。控制中心暂时连不上 Cloudflare 时登录照常进行（仍有密码校验与失败锁定），记为 `auth.login_captcha_unverified`。若密钥填错导致无法登录，在服务器 `.env.runtime` 中加入 `TURNSTILE_DISABLED=true` 并重启服务即可临时关闭。
@@ -2032,7 +2034,7 @@ RDP：浏览器领取单次票据 → 连接 `/rdp` → 校验票据、用户、
 
 | 业务域 | 模型 | 记录的主要内容 |
 | --- | --- | --- |
-| 身份与权限，12 个 | `User`、`Team`、`TeamMember`、`Role`、`Permission`、`UserRole`、`RolePermission`、`UserServerAccess`、`UserStorageAccess`、`IdentityTemplate`、`ApiToken`、`RevokedSession` | 账号、客户成员、平台角色、身份模板、单资源授权、单设备会话撤销和集成凭据 |
+| 身份与权限，13 个 | `User`、`Team`、`TeamMember`、`Role`、`Permission`、`UserRole`、`RolePermission`、`UserServerAccess`、`UserStorageAccess`、`IdentityTemplate`、`ApiToken`、`RevokedSession`、`UserSession` | 账号、客户成员、平台角色、身份模板、单资源授权、单设备会话撤销、已登录设备和集成凭据 |
 | 服务器与连接，11 个 | `SshKey`、`Server`、`RdpTicket`、`ServerAgentJob`、`AgentInstallSlot`、`AgentFileShare`、`AgentFileCall`、`AgentFileWriteFence`、`ServerFileProxy`、`ServerUptimeSnapshot`、`ServerMetricLatest` | 节点、认证材料、桌面票据、Agent 任务、待接管的 Agent 安装凭据、文件网关与尚未确认的文件写入、可用率和每台最新标准化指标 |
 | 命令，6 个 | `CommandRequest`、`CommandApproval`、`CommandTarget`、`ExecutionLog`、`CommandTemplate`、`ApprovalPolicyOverride` | 请求、审批、逐节点目标、执行输出、可复用模板和分层审批策略覆盖 |
 | 存储与同步，7 个 | `StorageNode`、`FileEntry`、`FilePreference`、`FileVersion`、`SyncJob`、`SyncLog`、`MediaUploadSession` | 节点、索引、个人整理、版本、同步和上传会话 |
@@ -2517,11 +2519,11 @@ CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用
 
 ### 24.3 全部 API 路由分组
 
-按 `/api/` 下第一层路径分为 56 组，共 233 个 `route.ts` 文件。一个文件可提供多个方法，动态路径和协议入口也计入。完整路径、方法和声明权限可继续查看 [route-catalog.json](../src/generated/route-catalog.json) 与运行实例中的 API 文档。
+按 `/api/` 下第一层路径分为 56 组，共 236 个 `route.ts` 文件。一个文件可提供多个方法，动态路径和协议入口也计入。完整路径、方法和声明权限可继续查看 [route-catalog.json](../src/generated/route-catalog.json) 与运行实例中的 API 文档。
 
 | 路径前缀 | 路由文件数 | 主要接口能力 |
 | --- | ---: | --- |
-| [`/api/account`](../src/app/api/account/) | 1 | 修改本人密码 |
+| [`/api/account`](../src/app/api/account/) | 4 | 修改本人密码、已登录的设备 |
 | [`/api/admin`](../src/app/api/admin/) | 4 | 后台 Worker 状态、公开展示页站点与节点发布 |
 | [`/api/agent`](../src/app/api/agent/) | 3 | Agent 引导安装与轮询 |
 | [`/api/ai`](../src/app/api/ai/) | 18 | 提供商、模型、对话、自动续写、托管动作实时状态／配置回滚、运维扫描与日志 |
@@ -2577,7 +2579,7 @@ CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用
 | [`/api/traffic`](../src/app/api/traffic/) | 3 | 各服务器流量、宿主机网卡与历史 |
 | [`/api/users`](../src/app/api/users/) | 2 | 用户及细粒度权限 |
 | [`/api/webdav`](../src/app/api/webdav/) | 1 | 对外 DAV 协议入口 |
-| **合计** | **233** | **所有 API 路由文件** |
+| **合计** | **236** | **所有 API 路由文件** |
 
 公开分享使用持链接及密码策略；Agent 使用节点令牌；ITSM 入站使用签名；WebDAV 使用平台 API Token；浏览器会话和 Bearer Token 的支持范围由各接口守卫决定。路径出现在本表中不表示可以匿名调用或允许全部 Token 使用。
 
@@ -2867,6 +2869,9 @@ HTTP 方法列来自实际源码导出，包括转导出的下载及 OpenAPI 路
 | [`/api/users/permissions`](../src/app/api/users/permissions/route.ts) | GET / PATCH | 读取有效权限并修改账号类型、所属客户、身份模板及资源收窄规则 | [账号、客户与资源授权](#permissions) |
 | [`/api/webdav/[storageNodeId]/[[...path]]`](../src/app/api/webdav/[storageNodeId]/[[...path]]/route.ts) | GET / HEAD / POST / PUT / DELETE / OPTIONS | 对外 WebDAV 鉴权、文件与目录操作；扩展方法由自定义 Web 入口派发 | [文件分享、WebDAV 与跨节点同步](#sharing-sync) |
 | [`/api/account/password`](../src/app/api/account/password/route.ts) | POST | 修改本人密码并执行策略校验（支持强制改密会话） | [账号、客户与资源授权](#permissions) |
+| [`/api/account/sessions`](../src/app/api/account/sessions/route.ts) | GET | 本账号已登录的设备（浏览器、系统、地址、登录与最近使用时间），当前设备在前 | [账号、客户与资源授权](#permissions) |
+| [`/api/account/sessions/signout`](../src/app/api/account/sessions/signout/route.ts) | POST | 让本账号的另一台设备退出登录 | [账号、客户与资源授权](#permissions) |
+| [`/api/account/sessions/signout-others`](../src/app/api/account/sessions/signout-others/route.ts) | POST | 让本账号除当前设备外的所有已列出设备退出登录 | [账号、客户与资源授权](#permissions) |
 | [`/api/commands/review`](../src/app/api/commands/review/route.ts) | POST | 单条或批量审批命令并填写意见 | [审批、定时任务、Playbook 与任务中心](#automation) |
 | [`/api/files/folders`](../src/app/api/files/folders/route.ts) | POST | 在允许的存储路径新建目录 | [存储节点与文件管理](#files) |
 | [`/api/files/[id]`](../src/app/api/files/[id]/route.ts) | PATCH / DELETE | 重命名、移动或删除文件／目录并维护索引 | [存储节点与文件管理](#files) |
