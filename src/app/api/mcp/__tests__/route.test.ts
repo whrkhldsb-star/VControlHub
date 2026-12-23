@@ -137,6 +137,7 @@ describe("POST /api/mcp", () => {
 			expect(result.capabilities).toEqual({ tools: { listChanged: false } });
 			expect(result.serverInfo.name).toBe("vcontrolhub");
 			expect(result.instructions).toContain("list_servers");
+			expect(result.instructions).toContain("list_services, read_service_log and change_service");
 		}
 		const missing = await route.POST(post(rpc("initialize", {})));
 		expect((await missing.json()).error.code).toBe(-32602);
@@ -152,6 +153,17 @@ describe("POST /api/mcp", () => {
 		expect(await described([...MCP_SCOPES, "command:execute"])).toMatch(/This token holds command:execute\.$/);
 	});
 
+	it("says with change_service and read_service_log what this token may do with them", async () => {
+		const described = async (scopes: string[], name: string) => {
+			presentToken(scopes);
+			const { result } = await (await route.POST(post(rpc("tools/list")))).json();
+			return (result.tools as Array<{ name: string; description: string }>).find((tool) => tool.name === name)!.description;
+		};
+		expect(await described(MCP_SCOPES, "change_service")).toMatch(/every command it files waits for a person\.$/);
+		expect(await described(["server:read"], "read_service_log")).toMatch(/This token does not hold command:read: it cannot read a service's log\.$/);
+		expect(await described(MCP_SCOPES, "read_service_log")).toMatch(/This token holds command:read\.$/);
+	});
+
 	it("answers an unknown method with method-not-found under the request's id", async () => {
 		const response = await route.POST(post(rpc("resources/list", {}, "req-9")));
 		expect(response.status).toBe(200);
@@ -159,12 +171,16 @@ describe("POST /api/mcp", () => {
 	});
 
 	it("lists only the tools the token may call, as its scopes and its owner's current permissions both allow", async () => {
-		expect(await toolNames(["server:read"])).toEqual(["list_servers", "get_server_status"]);
+		expect(await toolNames(["server:read"])).toEqual(["list_servers", "get_server_status", "list_services", "read_service_log"]);
 		// The broad read scope opens every reading tool and none that writes.
-		expect(await toolNames(["read"])).toEqual(["list_servers", "get_server_status", "get_command_result", "list_recent_tasks"]);
-		expect(await toolNames(MCP_SCOPES)).toEqual(["list_servers", "get_server_status", "run_command", "get_command_result", "cancel_command", "list_recent_tasks"]);
+		expect(await toolNames(["read"])).toEqual(["list_servers", "get_server_status", "list_services", "read_service_log", "get_command_result", "list_recent_tasks"]);
+		expect(await toolNames(MCP_SCOPES)).toEqual([
+			"list_servers", "get_server_status", "list_services", "read_service_log", "change_service", "run_command", "get_command_result", "cancel_command", "list_recent_tasks",
+		]);
+		// Filing commands without seeing servers: a change, never a read of the list or a log.
+		expect(await toolNames(["command:create"])).toEqual(["change_service", "run_command", "cancel_command"]);
 		// A scope the owner no longer holds grants nothing.
-		expect(await toolNames(MCP_SCOPES, ["server:read", "command:read", "task:read"])).toEqual(["list_servers", "get_server_status", "get_command_result", "list_recent_tasks"]);
+		expect(await toolNames(MCP_SCOPES, ["server:read", "command:read", "task:read"])).toEqual(["list_servers", "get_server_status", "list_services", "read_service_log", "get_command_result", "list_recent_tasks"]);
 	});
 
 	it("publishes each tool's argument schema as a strict JSON Schema object", async () => {

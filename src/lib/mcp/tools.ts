@@ -14,12 +14,13 @@ import { createLogger } from "@/lib/logging";
 import { commandTools } from "./command-tools";
 import { JSON_RPC_ERROR, type JsonRpcFailure } from "./protocol";
 import { serverTools } from "./server-tools";
+import { serviceTools } from "./service-tools";
 import { taskTools } from "./task-tools";
 import type { McpCallContext, McpTool } from "./tool-types";
 
 const logger = createLogger("mcp");
 
-const MCP_TOOLS: readonly McpTool[] = [...serverTools, ...commandTools, ...taskTools];
+const MCP_TOOLS: readonly McpTool[] = [...serverTools, ...serviceTools, ...commandTools, ...taskTools];
 
 /** Every permission a tool may use: what a token is authenticated for before a call narrows it to one tool. */
 export const MCP_PERMISSIONS: Permission[] = [

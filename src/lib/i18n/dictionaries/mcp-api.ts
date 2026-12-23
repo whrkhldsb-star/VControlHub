@@ -29,6 +29,8 @@ export const zh: Record<string, string> = {
 	"backend.mcp.targetReason.setup-incomplete": "服务器接入尚未完成",
 	"backend.mcp.commandRateLimited": "提交命令过于频繁，请 {seconds} 秒后重试。",
 	"backend.mcp.defaultTitle": "AI 代理（MCP）提交的命令",
+	"backend.mcp.serviceReadRateLimited": "读取服务过于频繁，请 {seconds} 秒后重试。",
+	"backend.mcp.servicesCut": "只列出了 {matching} 个中的前 {returned} 个：用 query 按名称或描述查找，用 show 换一个列表，或调大 limit（最多 {max}）。",
 };
 
 export const en: Record<string, string> = {
@@ -56,4 +58,6 @@ export const en: Record<string, string> = {
 	"backend.mcp.targetReason.setup-incomplete": "its setup is not finished",
 	"backend.mcp.commandRateLimited": "Too many commands were submitted. Try again in {seconds} s.",
 	"backend.mcp.defaultTitle": "Command from an AI agent (MCP)",
+	"backend.mcp.serviceReadRateLimited": "Too many reads of services. Try again in {seconds} s.",
+	"backend.mcp.servicesCut": "Only the first {returned} of {matching} are listed: find one by name or description with query, choose another list with show, or raise limit (at most {max}).",
 };

@@ -109,7 +109,7 @@ const listServers = defineTool({
 });
 
 /** The one server `reference` names: an id, else an exact name (case-sensitive first), under the read scope. */
-async function findServer(session: TeamSession, reference: string) {
+export async function findServer(session: TeamSession, reference: string) {
   const byId = await getServerInventory(session, { serverId: reference });
   if (byId.servers[0]?.id === reference) return byId.servers[0];
   const { servers } = await readInventory(session, { query: reference });
@@ -129,7 +129,8 @@ const getServerStatus = defineTool({
     "and disk used/total, load 1/5/15, uptime, and why the hub last found it offline), whether run_command can reach it",
     "now (and if not, why), its three most recent commands with their status and a link to each request in the",
     "website, and `watchedServices`: the services its owner marked to be told about when they stop, each with the state",
-    "the newest check saw and since when it is down. Use get_command_result with a command's id to read its output.",
+    "the newest check saw and since when it is down. Use get_command_result with a command's id to read its output, and",
+    "list_services for all of the server's services.",
   ].join(" "),
   input: z.object({
     server: z.string().trim().min(1).max(200).describe("The server's id, or its exact name as list_servers shows it."),

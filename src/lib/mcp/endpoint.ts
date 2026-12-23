@@ -30,7 +30,8 @@ const INSTRUCTIONS = [
   "server. Commands go through the owner's change control: run_command runs a command at once only when this token may",
   "execute commands and the owner's approval policy allows it; otherwise, and always for high-risk and critical-risk",
   "commands, it returns a request that waits for a person, with the URL to send the owner to. Read output with",
-  "get_command_result and recent activity with list_recent_tasks.",
+  "get_command_result and recent activity with list_recent_tasks. A server's services have their own tools, with no",
+  "command to write: list_services, read_service_log and change_service.",
 ].join(" ");
 
 /** What the route supplies: its request id, the hub's public origin, the command budget and the website links. */
