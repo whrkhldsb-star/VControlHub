@@ -1,15 +1,17 @@
 /**
  * Reading a server's services and a service's log: a direct read over the channel the assistant's read tools use,
- * never a command request. The same access as reading the server's containers (`connect` on the server, inside the
- * customer's scope); a foreign server answers like an unknown one. Bounded in time and size, run only when asked.
+ * never a command request. The list takes `connect` on the server, inside the customer's scope; a log also takes the
+ * right to read what commands print, because a service prints the same kind of thing. A foreign server answers like an
+ * unknown one. Bounded in time and size, run only when asked.
  */
+import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { SessionPayload } from "@/lib/auth/session";
 import { serverTeamWhere } from "@/lib/auth/team-scope";
 import { runDirectServerCommand, type DirectChannelServer } from "@/lib/command/direct-channel";
 import { maskCommandOutput } from "@/lib/command/output-masker";
 import { encodePowerShellProgram } from "@/lib/command/template-command";
 import { prisma } from "@/lib/db";
-import { AppError, BusinessError, NotFoundError } from "@/lib/errors";
+import { AppError, BusinessError, ForbiddenError, NotFoundError } from "@/lib/errors";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { sortServices } from "./availability";
 import { checkedWindowsServiceName, serviceSystemOf, systemdLogCommand } from "./commands";
@@ -92,6 +94,7 @@ export async function listServerServices(session: SessionPayload, serverId: stri
 }
 
 export async function readServiceLog(session: SessionPayload, serverId: string, name: string): Promise<ServiceLogDto> {
+	if (!sessionHasPermission(session, "command:read")) throw new ForbiddenError(apiCopy("apiCopy.insufficient.permissions.37e6815b"));
 	const { server, system } = await loadReadableServer(session, serverId);
 	const program = system === "windows"
 		? encodePowerShellProgram(windowsLogScript(checkedWindowsServiceName(name)))

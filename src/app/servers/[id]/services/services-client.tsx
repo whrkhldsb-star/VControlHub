@@ -117,7 +117,7 @@ export function ServerServicesClient({ server, canFile, canFollow, canAskAi }: {
 									canFile={canFile}
 									canAskAi={canAskAi}
 									onAction={(action) => void commands.run(service.name, action)}
-									onLog={() => setLogOf(service.name)}
+									onLog={canFollow ? () => setLogOf(service.name) : undefined}
 								/>
 							))}
 						</ul>

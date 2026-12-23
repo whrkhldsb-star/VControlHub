@@ -14,7 +14,8 @@ const logQuerySchema = z.object({ name: z.string().trim().min(1).max(256) });
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   return withApiRoute(
     request,
-    { permission: "server:read", rateLimit: GENERAL_WRITE_LIMIT, errorMessage: apiCopy("apiCopy.services.log.failed") },
+    // The log itself takes command:read as well (readServiceLog).
+    { permission: "server:read", optionalTokenPermissions: ["command:read"], rateLimit: GENERAL_WRITE_LIMIT, errorMessage: apiCopy("apiCopy.services.log.failed") },
     async ({ session }) => {
       const { id } = await params;
       const { name } = parseSearchParams(request, logQuerySchema);

@@ -17,7 +17,7 @@ const TONES: Record<ServiceState, StatusTone> = {
 const KNOWN_RESULTS = new Set(["exit-code", "signal", "timeout", "core-dump", "watchdog", "start-limit-hit", "resources"]);
 
 /** What the last press did, in the row: in progress, waiting for a person, or how it ended. */
-function CommandLine({ entry, canAskAi, askHref, onLog }: { entry: TrackedServiceCommand; canAskAi: boolean; askHref: string; onLog: () => void }) {
+function CommandLine({ entry, canAskAi, askHref, onLog }: { entry: TrackedServiceCommand; canAskAi: boolean; askHref: string; onLog?: () => void }) {
 	const { t } = useI18n();
 	const tone = entry.phase === "done" ? "text-[var(--success)]" : entry.phase === "failed" || entry.phase === "rejected" ? "text-[var(--danger)]" : "text-[var(--text-secondary)]";
 	const words = (() => {
@@ -40,7 +40,7 @@ function CommandLine({ entry, canAskAi, askHref, onLog }: { entry: TrackedServic
 				? <ButtonLink size="xs" variant="ghost" href={commandRequestHref(entry.commandId)}>{t("serverServices.progress.viewRequest")}</ButtonLink> : null}
 			{entry.phase === "failed" && entry.commandId ? (
 				<>
-					<ActionButton size="xs" variant="ghost" onClick={onLog}>{t("serverServices.action.log")}</ActionButton>
+					{onLog ? <ActionButton size="xs" variant="ghost" onClick={onLog}>{t("serverServices.action.log")}</ActionButton> : null}
 					{canAskAi ? <ButtonLink size="xs" variant="ghost" href={askHref}>{t("serverServices.action.askAi")}</ButtonLink> : null}
 				</>
 			) : null}
@@ -56,7 +56,8 @@ export function ServiceRow({ service, serverId, serverName, entry, canFile, canA
 	canFile: boolean;
 	canAskAi: boolean;
 	onAction: (action: ServiceAction) => void;
-	onLog: () => void;
+	/** Absent for an account that may not read what commands and services print. */
+	onLog?: () => void;
 }) {
 	const { t, locale } = useI18n();
 	const busy = entry?.phase === "filing" || entry?.phase === "running";
@@ -91,7 +92,7 @@ export function ServiceRow({ service, serverId, serverName, entry, canFile, canA
 				primary={primary ? { ...action(primary), danger: false } : undefined}
 				items={[
 					...rest.map(action),
-					{ label: t("serverServices.action.log"), onSelect: onLog },
+					onLog ? { label: t("serverServices.action.log"), onSelect: onLog } : null,
 					service.state === "failed" && canAskAi ? { label: t("serverServices.action.askAi"), href: askHref } : null,
 				]}
 			/>

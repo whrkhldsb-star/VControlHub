@@ -110,6 +110,13 @@ describe("the services page", () => {
 		expect(within(row("nginx.service")).queryByRole("button", { name: "Restart" })).toBeNull();
 	});
 
+	it("does not offer a log to an account that may not read what commands print", async () => {
+		answer([NGINX, BROKEN]);
+		page({ canFile: false, canFollow: false, canAskAi: false });
+		await screen.findByText("app.service");
+		expect(within(row("app.service")).queryByRole("button")).toBeNull();
+	});
+
 	it("says why a server's services cannot be read, with a way to try again and to its details", async () => {
 		vi.mocked(api.get).mockRejectedValueOnce(new ApiError(502, { code: "SERVICE_UNAVAILABLE", message: "无法连接服务器：SSH handshake timed out" }));
 		page();

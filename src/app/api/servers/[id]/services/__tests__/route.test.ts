@@ -147,4 +147,12 @@ describe("the services of a server", () => {
 		expect(bad.status).toBe(400);
 		expect(mocks.runDirectServerCommand).toHaveBeenCalledTimes(1);
 	});
+
+	it("keeps a service's log from an account that may not read what commands print, and still lists the services", async () => {
+		signIn({ ...viewer, permissions: ["server:read"] });
+		const log = await logRoute.GET(new Request("http://hub.test/api/servers/srv-1/services/log?name=nginx.service"), params);
+		expect(log.status).toBe(403);
+		expect(mocks.runDirectServerCommand).not.toHaveBeenCalled();
+		expect((await get()).status).toBe(200);
+	});
 });
