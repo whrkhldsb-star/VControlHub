@@ -40,7 +40,7 @@ export async function readInboxPage(session: TeamSession, query: z.infer<typeof 
   const before = cursorCreatedAt && cursorId ? { createdAt: new Date(cursorCreatedAt), id: cursorId } : undefined;
   const offset = before ? 0 : query.offset;
   const [notifications, unreadCount] = await Promise.all([
-    listUserNotifications(session, { limit: limit + 1, skip: offset, unreadFirst: query.unreadFirst === "1", ...(before && { before }) }),
+    listUserNotifications(session, { limit: limit + 1, skip: offset, ...(query.unreadFirst === "1" && { unreadFirst: true }), ...(before && { before }) }),
     getUnreadCount(session),
   ]);
   return {
