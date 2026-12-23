@@ -5,13 +5,14 @@ import { useI18n } from "@/lib/i18n/use-locale";
 import { AlertTriangle, Bell, Check, X } from "./icons";
 import { IconButton } from "./ui-primitives";
 
-import { ButtonLink } from "@/components/action-button";
+import { ActionButton, ButtonLink } from "@/components/action-button";
 export type ToastType = "success" | "error" | "info" | "warning";
 
 /** What a hook or component is handed to show a toast: `useToast().addToast` or a narrower stand-in. */
 export type ToastFn = (type: ToastType, message: string) => void;
 
-type ToastAction = { label: string; href: string };
+/** What a toast offers: another page, or something on this one. */
+type ToastAction = { label: string; href: string; onSelect?: undefined } | { label: string; onSelect: () => void; href?: undefined };
 
 type Toast = {
   id: string;
@@ -117,7 +118,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 <Icon size={15} aria-hidden />
               </span>
               <span className="min-w-0 flex-1 break-words leading-5 text-[var(--text-primary)]">{toast.message}</span>
-              {toast.action ? (
+              {toast.action?.href !== undefined ? (
                 <ButtonLink
                   size="xs"
                   variant="secondary"
@@ -127,6 +128,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 >
                   {toast.action.label}
                 </ButtonLink>
+              ) : toast.action ? (
+                <ActionButton size="xs" variant="secondary" className="shrink-0"
+                  onClick={() => { toast.action?.onSelect?.(); removeToast(toast.id); }}>
+                  {toast.action.label}
+                </ActionButton>
               ) : null}
               <IconButton
                 onClick={() => removeToast(toast.id)}

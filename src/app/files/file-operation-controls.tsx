@@ -30,6 +30,16 @@ export async function submitFileOperation(
   return result;
 }
 
+const OPEN_TASKS = "file-operations-open";
+
+/** Opens the list of file tasks from anywhere on the page: the message that a task was queued, a phone's toolbar. */
+export function openFileOperations() {
+  window.dispatchEvent(new Event(OPEN_TASKS));
+}
+
+/** How many tasks run and how far their bytes are; null where none counts bytes. */
+export type FileOperationState = { active: number; percent: number | null };
+
 type Job = LabelledFileOperation & {
   id: string;
   status: string;
@@ -59,9 +69,11 @@ async function fetchOperations(signal: AbortSignal) {
 /**
  * Background copy / move / delete jobs. Polls while a job runs (or the list
  * is open), refreshes the listing when one finishes and says how it went in a
- * toast — the list opens only when asked, through `trigger`.
+ * toast — the list opens only when asked, through `trigger` or `openFileOperations`.
  */
-export function FileOperationTasks({ trigger }: {
+export function FileOperationTasks({ trigger, onState }: {
+  /** Told how many tasks run, for a place outside the panel this stands in. */
+  onState?: (state: FileOperationState) => void;
   /** Renders the control that opens the task list; `active` counts running jobs, `percent` their bytes so far. */
   trigger: (state: { active: number; open: () => void; percent: number | null }) => ReactNode;
 }) {
@@ -116,6 +128,13 @@ export function FileOperationTasks({ trigger }: {
     : null;
   const error = actionError ?? loadError;
 
+  useEffect(() => { onState?.({ active, percent }); }, [active, percent, onState]);
+  useEffect(() => {
+    const show = () => setOpen(true);
+    window.addEventListener(OPEN_TASKS, show);
+    return () => window.removeEventListener(OPEN_TASKS, show);
+  }, []);
+
   useEffect(() => {
     const changed = (event: Event) => {
       // A job submitted here is watched even if it finishes before the next poll.
@@ -160,6 +179,7 @@ export function FileOperationTasks({ trigger }: {
                         setBusy(job.id);
                         try {
                           await api.patch("/api/files/operations", { id: job.id });
+                          await refresh();
                         } catch (cause) {
                           setActionError(getErrorMessage(cause, t("common.requestFailed")));
                         } finally {

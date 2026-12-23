@@ -4,6 +4,8 @@ import { screen, fireEvent, act } from "@testing-library/react";
 import { ToastProvider, useToast } from "../toast-provider";
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 
+const opened = vi.fn();
+
 function ToastHarness() {
 	const { toasts, addToast, removeToast } = useToast();
 	return (
@@ -12,6 +14,7 @@ function ToastHarness() {
 			<button type="button" onClick={() => addToast("error", "Operation failed", 4000)}>Show Error</button>
 			<button type="button" onClick={() => addToast("info", "Persistent toast", 0)}>Show Persistent</button>
 			<button type="button" onClick={() => addToast("warning", "Warning msg", 4000)}>Show Warning</button>
+			<button type="button" onClick={() => addToast("info", "Queued", { action: { label: "View", onSelect: opened } })}>Show Action</button>
 			<span data-testid="count">{toasts.length}</span>
 			{toasts.map((t) => (
 				<button type="button" key={t.id} onClick={() => removeToast(t.id)} data-testid={`dismiss-${t.id}`}>
@@ -41,6 +44,14 @@ describe("ToastProvider", () => {
 		fireEvent.click(screen.getByText("Show Success"));
 		expect(screen.getByText("Saved successfully")).toBeInTheDocument();
 		expect(screen.getByRole("status")).toHaveTextContent("Saved successfully");
+	});
+
+	it("does what its button offers on this page, and goes", () => {
+		renderToast();
+		fireEvent.click(screen.getByText("Show Action"));
+		fireEvent.click(screen.getByRole("button", { name: "View" }));
+		expect(opened).toHaveBeenCalledOnce();
+		expect(screen.queryByText("Queued")).not.toBeInTheDocument();
 	});
 
 	it("keeps a phone's bottom edge free: its toasts stack under the top bar on every page", () => {

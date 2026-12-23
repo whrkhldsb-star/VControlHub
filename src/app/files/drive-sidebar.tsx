@@ -14,7 +14,7 @@ import { getStorageDriverLabel } from "@/lib/i18n/domain-labels";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
 import type { FilesApiResponse, TreeNode, TreeRootNode } from "./files-browser-helpers";
-import { FileOperationTasks } from "./file-operation-controls";
+import { FileOperationTasks, type FileOperationState } from "./file-operation-controls";
 import { StorageNodeIcon } from "./file-entry-icons";
 import type { FileCollectionMode } from "./file-preferences-client";
 
@@ -44,6 +44,7 @@ export function DriveSidebar({
 	onSelectNode,
 	onTreeNavigate,
 	onOpenCollection,
+	onTasks,
 }: {
 	t: TFn;
 	data: FilesApiResponse;
@@ -53,6 +54,7 @@ export function DriveSidebar({
 	onSelectNode: (nodeId: string) => void;
 	onTreeNavigate: (path: string) => void;
 	onOpenCollection: (mode: FileCollectionMode) => void;
+	onTasks: (state: FileOperationState) => void;
 }) {
 	const [nodeQuery, setNodeQuery] = useState("");
 	const atRoot = !data.nodeIdFilter && !data.currentPath && !data.searchQuery;
@@ -90,6 +92,7 @@ export function DriveSidebar({
 						<span className="truncate">{t("filePreferences.tags")}</span>
 					</button>
 					<FileOperationTasks
+						onState={onTasks}
 						trigger={({ active, open, percent }) => (
 							<button type="button" onClick={open} className={cn(ITEM_CLASS, ITEM_IDLE)}>
 								<ListIcon size={16} className="shrink-0" aria-hidden />

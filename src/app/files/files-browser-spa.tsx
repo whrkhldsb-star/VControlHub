@@ -8,6 +8,7 @@ import { FileListClient } from "./file-list-client";
 import { useFileBrowserListing } from "./use-file-browser-listing";
 import { type FilesApiResponse, getCurrentPathDisplay, resolveBrowserLocation } from "./files-browser-helpers";
 import { DriveSidebar } from "./drive-sidebar";
+import { openFileOperations, type FileOperationState } from "./file-operation-controls";
 import { DriveBreadcrumbs, DriveSearchBar, NewFolderDialog, SortMenu, UploadMenu, ViewToggle, type DriveSearchMode } from "./drive-toolbar";
 import { ContentSearchResults, useContentSearch } from "./unified-file-search";
 import { FileCollectionsDialog, type FileCollectionMode } from "./file-preferences-client";
@@ -44,6 +45,7 @@ export function FilesBrowserSpa({
     fetchFiles,
   } = useFileBrowserListing({ initialData });
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [tasks, setTasks] = useState<FileOperationState>({ active: 0, percent: null });
   const [uploadOpen, setUploadOpen] = useState(false);
   // Files dropped where no target is set yet; the upload dialog holds them.
   const [pendingUploadFiles, setPendingUploadFiles] = useState<File[]>([]);
@@ -182,6 +184,7 @@ export function FilesBrowserSpa({
           onSelectNode={selectNode}
           onTreeNavigate={treeNavigate}
           onOpenCollection={(mode) => setCollection({ mode, key: Date.now() })}
+          onTasks={setTasks}
         />
 
         <section data-list-panel aria-busy={loading} aria-label={t("filesPage.drive.listAria")} className="flex min-w-0 flex-col">
@@ -218,6 +221,12 @@ export function FilesBrowserSpa({
                 {loading ? <Spinner size="sm" label={t("filesBrowserSpa.loading")} /> : null}
               </div>
               <div className="ml-auto flex shrink-0 items-center gap-1.5">
+                {/* The panel with the file tasks is folded away on a phone and a tablet: while one runs it is said here. */}
+                {tasks.active > 0 ? (
+                  <ActionButton variant="secondary" size="sm" className="lg:hidden" onClick={openFileOperations}>
+                    {tasks.percent === null ? t("fileOperations.tasks") : t("fileOperations.tasksPercent", { percent: tasks.percent })}
+                  </ActionButton>
+                ) : null}
                 {viewMode === "grid" ? <SortMenu sortKey={sortKey} sortDir={sortDirection} onChange={changeSort} showSource={showSource} /> : null}
                 <ViewToggle />
                 <IconButton

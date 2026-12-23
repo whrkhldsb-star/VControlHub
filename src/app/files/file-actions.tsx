@@ -31,7 +31,7 @@ import { FilePreferencesDialog } from "./file-preferences-dialog";
 import { containingFolderPath } from "./file-entry-utils";
 import { FolderBrowser } from "./folder-destination-picker";
 import { DestinationNodeList, type DestinationNode } from "./destination-nodes";
-import { submitFileOperation } from "./file-operation-controls";
+import { openFileOperations, submitFileOperation } from "./file-operation-controls";
 import { randomId } from "@/lib/ui/random-id";
 
 /** An indexed entry an action can work on. */
@@ -301,7 +301,7 @@ function TransferDialog({ mode, targets, nodes, onClose, onDone, onQueued }: {
 			if (attempt.current?.key !== key) attempt.current = { key, id: randomId() };
 			await submitFileOperation({ action: mode, fileEntryIds: ids, targetDir, policy, ...(across && { targetNodeId: nodeId }) }, attempt.current.id);
 			attempt.current = null;
-			addToast("info", t("fileOperations.queued"));
+			addToast("info", t("fileOperations.queued"), { action: { label: t("fileOperations.view"), onSelect: openFileOperations } });
 			onClose();
 			onQueued();
 		} catch (cause) {
@@ -404,7 +404,7 @@ function DeleteDialog({ targets, onClose, onDone, onQueued }: {
 			}
 			attempt.current ??= randomId();
 			await submitFileOperation({ action: "delete", fileEntryIds: targets.map((target) => target.id), targetDir: ".", policy: "skip" }, attempt.current);
-			addToast("info", t("fileOperations.queued"));
+			addToast("info", t("fileOperations.queued"), { action: { label: t("fileOperations.view"), onSelect: openFileOperations } });
 			onClose();
 			onQueued();
 		} catch (cause) {

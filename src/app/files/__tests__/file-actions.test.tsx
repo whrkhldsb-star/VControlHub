@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
 	get: vi.fn(), post: vi.fn(), patch: vi.fn(),
 	toast: vi.fn(),
 }));
-vi.mock("../file-operation-controls", () => ({ submitFileOperation: mocks.submit }));
+vi.mock("../file-operation-controls", () => ({ submitFileOperation: mocks.submit, openFileOperations: vi.fn() }));
 vi.mock("@/lib/http/api-client", () => ({ api: { get: mocks.get, post: mocks.post, patch: mocks.patch, delete: mocks.remove } }));
 vi.mock("@/components/toast-provider", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/components/toast-provider")>()),

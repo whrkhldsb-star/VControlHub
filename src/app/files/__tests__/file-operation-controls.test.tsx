@@ -10,7 +10,7 @@ vi.mock("@/components/toast-provider", async (importOriginal) => ({
 	useToast: () => ({ addToast: mocks.toast }),
 }));
 
-import { FileOperationTasks, submitFileOperation } from "../file-operation-controls";
+import { FileOperationTasks, openFileOperations, submitFileOperation } from "../file-operation-controls";
 
 const job = (status: string, extra: Record<string, unknown> = {}) => ({
 	id: "job_1", title: "move", action: "move", count: 2, status, progress: null, errorMessage: null, ...extra,
@@ -58,6 +58,17 @@ describe("FileOperationTasks", () => {
 		expect(completed).toHaveBeenCalledOnce();
 		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 		window.removeEventListener("file-operation-completed", completed);
+	});
+
+	it("opens for a press elsewhere on the page, and tells another place how far the running tasks are", async () => {
+		mocks.get.mockResolvedValue({ jobs: [job("RUNNING", { bytes: { done: 42, total: 100 } })] });
+		const onState = vi.fn();
+		renderWithI18n(<FileOperationTasks trigger={() => null} onState={onState} />);
+		await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+		expect(onState).toHaveBeenLastCalledWith({ active: 1, percent: 42 });
+		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+		await act(async () => { openFileOperations(); });
+		expect(screen.getByRole("dialog", { name: "文件任务" })).toBeInTheDocument();
 	});
 
 	it("warns when a watched job finished with failed items, even if it finished before the first poll", async () => {
