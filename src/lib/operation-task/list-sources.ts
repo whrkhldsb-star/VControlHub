@@ -107,6 +107,10 @@ export async function readOperationTaskSources(options: OperationTaskListOptions
   // Only jobs and backups carry a task type; other sources cannot match one.
   const typedWhere = taskType ? { type: taskType } : {};
   const untypedWhere = taskType ? null : {};
+  // Only commands record where they came from, and a deployment is filed as one: with a source chosen, the other
+  // kinds cannot match it.
+  const origin = options.origin ?? null;
+  const originless = origin ? null : {};
   // ACLs and folding can discard a whole source page. Continue in the same
   // stable database order until this source has enough distinct visible rows.
   async function pageVisible<T extends { id: string }>(
@@ -187,6 +191,8 @@ export async function readOperationTaskSources(options: OperationTaskListOptions
         { title: ci },
         { workerId: ci },
         { requester: creatorCi },
+        // The token it came through, as its row names it (readCommandApiToken).
+        { policyEvidence: { path: ["apiToken", "name"], string_contains: needle!, mode: "insensitive" as const } },
         { scheduledTaskRuns: { some: { scheduledTask: { name: ci } } } },
         ...("scheduled".includes(needleLower) ? [{ scheduledTaskRuns: { some: {} } }] : []),
         ...commandServerSearch,
@@ -205,25 +211,25 @@ export async function readOperationTaskSources(options: OperationTaskListOptions
     ? {}
     : { OR: [{ id: ci }, { template: { name: ci } }, { creator: creatorCi }, { commandRequest: { workerId: ci } }] };
 
-  const readJobsWhere = awaitingApproval ? null : mergeWhere(typedWhere, jobSearch(needle));
+  const readJobsWhere = awaitingApproval ? null : mergeWhere(mergeWhere(typedWhere, jobSearch(needle)), originless);
   // A visible executor represents its detail across all status passes. A detail-only
   // title, path or type search can still match the standalone detail.
   const details = detailVisibility(session, jobsWhere, readJobsWhere ?? { id: { in: [] } });
   const canReadStorage = sessionHasPermission(session, "storage:read");
-  const readStorage = !awaitingApproval && canReadStorage ? untypedWhere : null;
+  const readStorage = !awaitingApproval && canReadStorage ? mergeWhere(untypedWhere, originless) : null;
   const readDownloadsWhere = mergeWhere(readStorage, downloadSearchWhere);
   const readSyncWhere = mergeWhere(readStorage, syncSearchWhere);
   const canReadDeployments = !session || sessionHasPermission(session, "deploy:read");
   const readCommands = !session || sessionHasPermission(session, "command:read")
     ? mergeWhere(
-      mergeWhere(mergeWhere(untypedWhere, awaitingApproval ? { status: "PENDING_APPROVAL" } : {}), commandSearchWhere),
+      mergeWhere(mergeWhere(untypedWhere, { ...(awaitingApproval && { status: "PENDING_APPROVAL" }), ...(origin && { origin }) }), commandSearchWhere),
       // Listed once, as its deployment.
       canReadDeployments ? NOT_A_DEPLOYMENT_COMMAND : {},
     )
     : null;
   const canReadBackups = sessionHasPermission(session, "backup:read");
-  const readBackups = !awaitingApproval && canReadBackups ? mergeWhere(typedWhere, backupSearchWhere) : null;
-  const readDeployments = !session || sessionHasPermission(session, "deploy:read")
+  const readBackups = !awaitingApproval && canReadBackups ? mergeWhere(mergeWhere(typedWhere, backupSearchWhere), originless) : null;
+  const readDeployments = (!session || sessionHasPermission(session, "deploy:read")) && (!origin || origin === "DEPLOYMENT")
     ? mergeWhere(
       mergeWhere(
         untypedWhere,
@@ -274,6 +280,7 @@ export async function readOperationTaskSources(options: OperationTaskListOptions
     fetchSource("createdBy", deploymentStatusWhere, readDeployments, (where) =>
       prisma.deploymentRun.findMany({ where, take: limit, orderBy: { createdAt: "desc" }, include: { creator: { select: { username: true, displayName: true } }, template: { select: { name: true } }, commandRequest: { select: { status: true, workerId: true, workerHeartbeatAt: true, updatedAt: true } } } })),
     computeUnfilteredOperationTaskCounts(session, scopedWhere, {
+      origin,
       canReadCommands,
       canReadStorage,
       canReadBackups,

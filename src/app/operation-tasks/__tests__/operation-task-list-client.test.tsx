@@ -148,6 +148,30 @@ describe("OperationTaskListClient", () => {
     expect(screen.getByLabelText("失败原因聚合")).toHaveTextContent("最新：告警规则评估失败");
   });
 
+  it("[B4] says what filed a command after its requester, finds it by its token and filters by source in the address", async () => {
+    const actor = userEvent.setup();
+    const agentTask: OperationTask = { ...initialTasks[0]!, status: "completed", origin: "API", apiToken: { name: "r7 夜间代理", hint: "whr_Rh0o…cPEM14" } };
+    vi.mocked(api.get).mockResolvedValue({ tasks: [agentTask], sourceSummary: [], failureSummary: [] });
+    render(<OperationTaskListClient initialTasks={[agentTask, { ...initialTasks[0]!, id: "command:cmd_2", sourceId: "cmd_2", title: "手动巡检", origin: "USER_UI" }]} />);
+
+    expect(screen.getByText(/alice · 经令牌 r7 夜间代理$/)).toBeInTheDocument();
+    // What a person typed on the page says only who they are.
+    expect(screen.getAllByText(/ · alice$/)).toHaveLength(1);
+
+    await actor.type(screen.getByLabelText("搜索任务"), "夜间代理");
+    expect(screen.getByText("重启服务")).toBeInTheDocument();
+    expect(screen.queryByText("手动巡检")).not.toBeInTheDocument();
+
+    await actor.clear(screen.getByLabelText("搜索任务"));
+    await actor.selectOptions(screen.getByLabelText("来源"), "api");
+    await waitFor(() => expect(api.get).toHaveBeenLastCalledWith(
+      "/api/operation-tasks?source=api",
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    ));
+    expect(window.location.search).toContain("source=api");
+    expect(screen.getByRole("option", { name: "定时任务" })).toBeInTheDocument();
+  });
+
   it("keeps the other task types on offer after the list is narrowed to one", async () => {
     // The options were the types in the result on screen: after choosing one type, the list held only that
     // type and the select offered nothing else but "all".

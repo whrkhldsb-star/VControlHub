@@ -23,6 +23,7 @@ function getRefreshPath(
   sort: string,
   awaitingApprovalOnly = false,
   needle = "",
+  sourceFilter = "all",
 ) {
   const params = new URLSearchParams();
   if (awaitingApprovalOnly) {
@@ -34,6 +35,7 @@ function getRefreshPath(
     params.set("status", statusFilter);
   }
   if (taskTypeFilter !== "all") params.set("taskType", taskTypeFilter);
+  if (sourceFilter !== "all") params.set("source", sourceFilter);
   if (sort !== "recent") params.set("sort", sort);
   const trimmed = needle.trim();
   if (trimmed) params.set("q", trimmed);
@@ -47,8 +49,9 @@ function getExportPath(
   sort: string,
   needle = "",
   awaitingApprovalOnly = false,
+  sourceFilter = "all",
 ) {
-  const path = getRefreshPath(statusFilter, taskTypeFilter, sort, awaitingApprovalOnly, needle);
+  const path = getRefreshPath(statusFilter, taskTypeFilter, sort, awaitingApprovalOnly, needle, sourceFilter);
   return `${path}${path.includes("?") ? "&" : "?"}format=csv`;
 }
 
@@ -62,6 +65,8 @@ export type InitialTaskList = {
 type TaskFilters = {
   statusFilter: string;
   taskTypeFilter: string;
+  /** A command origin in lower case, or "all". */
+  sourceFilter: string;
   sort: string;
   awaitingApprovalOnly: boolean;
   needle: string;
@@ -69,7 +74,7 @@ type TaskFilters = {
 
 export function useOperationTaskList(
   { initialTasks, initialCounts, initialSourceSummary = [], initialFailureSummary = [] }: InitialTaskList,
-  { statusFilter, taskTypeFilter, sort, awaitingApprovalOnly, needle }: TaskFilters,
+  { statusFilter, taskTypeFilter, sourceFilter, sort, awaitingApprovalOnly, needle }: TaskFilters,
 ) {
   const { t } = useI18n();
   const [tasks, setTasks] = useState(initialTasks);
@@ -101,21 +106,21 @@ export function useOperationTaskList(
   const wsDebounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const refreshRef = useRef<(queryOverride?: string) => Promise<void>>(async () => {});
   const queryKey = debouncedNeedle.trim();
-  const filterKey = `${statusFilter}:${taskTypeFilter}:${sort}:${awaitingApprovalOnly ? "1" : "0"}:${queryKey}`;
+  const filterKey = `${statusFilter}:${taskTypeFilter}:${sourceFilter}:${sort}:${awaitingApprovalOnly ? "1" : "0"}:${queryKey}`;
   const refresh = useCallback(async (queryOverride?: string) => {
     refreshAbortRef.current?.abort();
     const controller = new AbortController();
     refreshAbortRef.current = controller;
     const refreshSequence = ++refreshSequenceRef.current;
     const activeQuery = (queryOverride ?? queryKey).trim();
-    const requestFilterKey = `${statusFilter}:${taskTypeFilter}:${sort}:${awaitingApprovalOnly ? "1" : "0"}:${activeQuery}`;
+    const requestFilterKey = `${statusFilter}:${taskTypeFilter}:${sourceFilter}:${sort}:${awaitingApprovalOnly ? "1" : "0"}:${activeQuery}`;
     inFlightRefreshRef.current = true;
     dirtySignalRef.current = false;
     setRefreshing(true);
     setError(null);
     try {
       const data = await api.get<Partial<OperationTaskListResult>>(
-        getRefreshPath(statusFilter, taskTypeFilter, sort, awaitingApprovalOnly, activeQuery),
+        getRefreshPath(statusFilter, taskTypeFilter, sort, awaitingApprovalOnly, activeQuery, sourceFilter),
         { signal: controller.signal },
       );
       if (
@@ -147,7 +152,7 @@ export function useOperationTaskList(
         }
       }
     }
-  }, [statusFilter, taskTypeFilter, sort, awaitingApprovalOnly, queryKey, filterKey, t]);
+  }, [statusFilter, taskTypeFilter, sourceFilter, sort, awaitingApprovalOnly, queryKey, filterKey, t]);
 
   useEffect(() => {
     refreshRef.current = refresh;
@@ -177,13 +182,13 @@ export function useOperationTaskList(
   const didSkipDefaultRefreshRef = useRef(false);
   useEffect(() => {
     const isDefault =
-      statusFilter === "all" && taskTypeFilter === "all" && sort === "recent" && !awaitingApprovalOnly && !queryKey;
+      statusFilter === "all" && taskTypeFilter === "all" && sourceFilter === "all" && sort === "recent" && !awaitingApprovalOnly && !queryKey;
     if (!didSkipDefaultRefreshRef.current) {
       didSkipDefaultRefreshRef.current = true;
       if (isDefault) return;
     }
     void refresh();
-  }, [refresh, statusFilter, taskTypeFilter, sort, awaitingApprovalOnly, queryKey]);
+  }, [refresh, statusFilter, taskTypeFilter, sourceFilter, sort, awaitingApprovalOnly, queryKey]);
 
   useEffect(() => () => {
     if (wsDebounceTimerRef.current !== null) {
@@ -226,7 +231,7 @@ export function useOperationTaskList(
     failureSummary,
     taskTypeOptions,
     filterKey,
-    exportPath: getExportPath(statusFilter, taskTypeFilter, sort, needle, awaitingApprovalOnly),
+    exportPath: getExportPath(statusFilter, taskTypeFilter, sort, needle, awaitingApprovalOnly, sourceFilter),
     wsConnected,
     refresh,
     refreshing,

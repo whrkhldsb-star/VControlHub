@@ -18,6 +18,7 @@ import { Plus } from "@/components/icons";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { copyText } from "@/lib/ui/clipboard";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
+import { useSessionGate } from "@/lib/auth/session-context";
 import { isAgentToken, McpScopeChoice, McpSetup } from "./mcp-token-setup";
 
 export type SafeApiToken = {
@@ -217,6 +218,7 @@ function ApiTokenCreateForm({ allowedScopes, currentCustomerName, onCreated, onC
 
 export function ApiTokenManagerClient({ header, initialPage, pageSize, allowedScopes, currentCustomerName, publicOrigin }: Props) {
   const { t, locale } = useI18n();
+  const canReadTasks = useSessionGate().permissions.includes("task:read");
   const [query, setQuery] = useState<TokenQuery | null>(null);
   const status = query?.status ?? "all";
   const cursors = query?.cursors ?? [];
@@ -412,6 +414,9 @@ export function ApiTokenManagerClient({ header, initialPage, pageSize, allowedSc
                   <div><dt className="text-[var(--text-muted)]">{t("apiTokensPage.list.expiresAt")}</dt><dd>{formatDateTime(token.expiresAt, locale)}</dd></div>
                   <div><dt className="text-[var(--text-muted)]">{t("apiTokensPage.list.lastUsedAt")}</dt><dd>{formatDateTime(token.lastUsedAt, locale)}</dd></div>
                 </dl>
+                {/* The task centre finds what came through a token by its name. */}
+                {token.lastUsedAt && canReadTasks ? <ButtonLink className="mt-3" size="xs" variant="secondary"
+                  href={`/operation-tasks?${new URLSearchParams({ source: "api", q: token.name })}`}>{t("apiTokensPage.list.tasks")}</ButtonLink> : null}
               </div>
               {!token.revokedAt && (
                 <ActionButton variant="danger" aria-label={t("apiTokensPage.revoke.aria", { name: token.name })} disabled={revokingId === token.id} onClick={() => { setRevokeError(null); setTokenPendingRevoke(token); }}>

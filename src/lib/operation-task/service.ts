@@ -27,10 +27,12 @@ function filterOperationTasks(tasks: OperationTask[], filters: OperationTaskList
     if (statuses && !statuses.has(task.status)) return false;
     if (taskType && task.taskType !== taskType) return false;
     if (filters.awaitingApproval && task.rawStatus !== "PENDING_APPROVAL") return false;
+    if (filters.origin && (task.source === "deployment" ? filters.origin !== "DEPLOYMENT" : task.origin !== filters.origin)) return false;
     if (needle) {
       const haystack = [
         task.title,
         task.actor ?? "",
+        task.apiToken?.name ?? "",
         task.taskType ?? "",
         task.source,
         task.sourceId,

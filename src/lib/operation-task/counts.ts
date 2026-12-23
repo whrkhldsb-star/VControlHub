@@ -10,6 +10,7 @@ import { syncVisibility, visibleSyncPaths } from "@/lib/sync/service-crud";
 import {
   detailVisibility, evaluateDownloadTargetsReadable, jobDetailSelection, jobDetailStatusConditions, jobStatusOverrides,
 } from "./detail-visibility";
+import type { CommandOriginFilter } from "@/lib/command/filed-through";
 import type { OperationTaskCounts, OperationTaskStatus } from "./dto";
 import type { OperationTaskSessionScope } from "./service";
 
@@ -126,6 +127,8 @@ export async function computeUnfilteredOperationTaskCounts(
   session: OperationTaskSessionScope,
   scopedWhere: (ownerField: string) => Record<string, unknown>,
   permissions: {
+    /** A chosen source: only commands of that origin are counted, and deployments when it is DEPLOYMENT. */
+    origin?: CommandOriginFilter | null;
     canReadCommands: boolean;
     canReadStorage: boolean;
     canReadBackups: boolean;
@@ -153,8 +156,10 @@ export async function computeUnfilteredOperationTaskCounts(
   };
 
   const scopes = visibleSourceWhere(session, scopedWhere, permissions.canReadDeployments);
+  const origin = permissions.origin ?? null;
 
   const countJobs = async () => {
+    if (origin) return;
     // Most jobs can stay in the grouped query. Only differing linked statuses
     // need the same per-reader decision (including path grants) as the list.
     const links = scopes.jobLinks;
@@ -196,7 +201,7 @@ export async function computeUnfilteredOperationTaskCounts(
     if (!permissions.canReadCommands) return;
     const groups = await prisma.commandRequest.groupBy({
       by: ["status"],
-      where: scopes.commands,
+      where: origin ? { AND: [scopes.commands, { origin }] } : scopes.commands,
       _count: { _all: true },
     });
     for (const row of groups) {
@@ -208,7 +213,7 @@ export async function computeUnfilteredOperationTaskCounts(
   };
 
   const countBackups = async () => {
-    if (!permissions.canReadBackups || typeof prisma.backupRecord?.groupBy !== "function") return;
+    if (origin || !permissions.canReadBackups || typeof prisma.backupRecord?.groupBy !== "function") return;
     const groups = await prisma.backupRecord.groupBy({
       by: ["status"],
       where: scopes.backups,
@@ -220,7 +225,7 @@ export async function computeUnfilteredOperationTaskCounts(
   };
 
   const countDeployments = async () => {
-    if (!permissions.canReadDeployments) return;
+    if (!permissions.canReadDeployments || (origin && origin !== "DEPLOYMENT")) return;
     const runningWhere = deploymentStatusWhere(new Set<OperationTaskStatus>(["running"]));
     const failedWhere = deploymentStatusWhere(new Set<OperationTaskStatus>(["failed"]));
     const rejectedWhere = deploymentStatusWhere(new Set<OperationTaskStatus>(["rejected"]));
@@ -253,7 +258,7 @@ export async function computeUnfilteredOperationTaskCounts(
   const GROUP_PAGE_SIZE = 1_000;
 
   const countDownloads = async () => {
-    if (!permissions.canReadStorage || typeof prisma.downloadTask?.groupBy !== "function") return;
+    if (origin || !permissions.canReadStorage || typeof prisma.downloadTask?.groupBy !== "function") return;
     let skip = 0;
     const serverById = new Map<
       string,
@@ -309,7 +314,7 @@ export async function computeUnfilteredOperationTaskCounts(
   };
 
   const countSyncs = async () => {
-    if (!permissions.canReadStorage || typeof prisma.syncJob?.groupBy !== "function") return;
+    if (origin || !permissions.canReadStorage || typeof prisma.syncJob?.groupBy !== "function") return;
     let skip = 0;
     while (true) {
       const groups = await prisma.syncJob.groupBy({

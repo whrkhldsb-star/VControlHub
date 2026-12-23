@@ -9,6 +9,7 @@ import { canReadCommandBody, withVisibleCommandLogs } from "@/lib/command/visibi
 import { fetchTargetOutputTails, type OutputTail } from "@/lib/command/target-output";
 import { isOutcomeUnknown } from "@/lib/command/dispatch-evidence";
 import { maskCommandOutput } from "@/lib/command/output-masker";
+import { readCommandApiToken } from "@/lib/command/policy-evidence";
 import { resolveTaskDrive } from "@/lib/downloads/destination";
 import { actorName } from "@/lib/ticket/timeline";
 import { prisma } from "@/lib/db";
@@ -149,6 +150,7 @@ async function projectCommands(
       rawStatus: item.status,
       riskLevel: item.riskLevel ?? null,
       origin: item.origin ?? null,
+      apiToken: readCommandApiToken(item.policyEvidence),
       canInspectCommand: bodyReadable,
       canCancelCommand: canCancel,
       canRerunCommand: canCreateCommands && bodyReadable,

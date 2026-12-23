@@ -4,6 +4,7 @@ import { withApiRoute } from "@/lib/auth/api-guard";
 import { csvCell } from "@/lib/http/csv";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { listOperationTaskResult } from "@/lib/operation-task/service";
+import { parseCommandOriginFilter } from "@/lib/command/filed-through";
 import type { OperationTask, OperationTaskStatus } from "@/lib/operation-task/dto";
 import { jsonResponse } from "@/lib/http/json-response";
 
@@ -45,6 +46,8 @@ const operationTasksQuerySchema = z.object({
   sort: z.enum(SORT_VALUES).optional(),
   q: z.string().trim().max(200).optional(),
   awaitingApproval: z.enum(["1", "true", "0", "false"]).optional(),
+  /** Where the tasks came from (a command origin, either case): `?source=api` is what came through API tokens. */
+  source: z.string().trim().max(32).refine((value) => parseCommandOriginFilter(value) !== null, "Unknown task source").optional(),
   format: z.enum(["csv", "json"]).optional(),
 });
 
@@ -103,6 +106,7 @@ export async function GET(request: Request) {
         sort: q.sort,
         ...(q.q ? { q: q.q } : {}),
         ...(awaitingApproval ? { awaitingApproval: true } : {}),
+        ...(q.source ? { origin: parseCommandOriginFilter(q.source)! } : {}),
       }, session);
       if (q.format === "csv") {
         return new Response(operationTasksCsv(result.tasks), {

@@ -17,6 +17,8 @@
  * change in the type system simultaneously.
  */
 
+import type { CommandOriginFilter } from "@/lib/command/filed-through";
+
 export type OperationTaskSource =
   | "job"
   | "command"
@@ -49,6 +51,8 @@ export type OperationTask = {
   commandRequestId?: string | null;
   riskLevel?: string | null;
   origin?: string | null;
+  /** The API token a command was filed through: its name and the hint its page shows (never its id). */
+  apiToken?: { name: string; hint: string } | null;
   /** Viewer may inspect masked command body & target output via `GET /api/commands/[id]`. */
   canInspectCommand?: boolean;
   /** Viewer may cancel this in-flight or pending-approval command via `PATCH /api/commands`. */
@@ -130,6 +134,8 @@ export type OperationTaskListFilters = {
   sort?: OperationTaskListSort;
   q?: string;
   awaitingApproval?: boolean;
+  /** Where a command came from (`CommandOrigin`): only commands, and deployments as DEPLOYMENT, have one. */
+  origin?: CommandOriginFilter;
 };
 
 export type OperationTaskListOptions = OperationTaskListFilters & { limit?: number };

@@ -3,6 +3,7 @@ import { ListRow } from "@/components/page-shell";
 import { RowActions, type RowAction } from "@/components/row-actions-menu";
 import { Badge } from "@/components/ui-primitives";
 import { StatusBadge, type StatusTone } from "@/components/status-badge";
+import { commandFiledThrough, sayFiledThrough } from "@/lib/command/filed-through";
 import { formatDateTime } from "@/lib/datetime/format";
 import type { Locale, TFn } from "@/lib/i18n/core";
 import { getDomainStatusLabel, getJobTypeLabel, getOperationTaskTitle } from "@/lib/i18n/domain-labels";
@@ -63,7 +64,9 @@ export const TaskRow = memo(function TaskRow({
   // The progress is on the line under the title already: a log that only repeated it ("最近日志 100%") is left out.
   const progress = task.progress?.trim();
   const logLines = (task.logPreview ?? []).filter((line) => line !== progress);
-  const meta = [formatDateTime(task.createdAt, locale), task.actor, progress].filter(Boolean).join(" · ");
+  // After the requester, what filed it when it was not they at the keyboard: a token, the assistant, a schedule.
+  const filedThrough = sayFiledThrough(commandFiledThrough(task, "brief"), t);
+  const meta = [formatDateTime(task.createdAt, locale), task.actor, filedThrough, progress].filter(Boolean).join(" · ");
   const commandId =
     task.commandRequestId ??
     (task.source === "command" || task.source === "scheduled" ? task.sourceId : null);

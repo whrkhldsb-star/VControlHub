@@ -3,6 +3,7 @@ import { requirePagePermission } from "@/lib/auth/page-guard";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { isGlobalTeamManager } from "@/lib/auth/team-scope";
 import { listOperationTaskResult } from "@/lib/operation-task/service";
+import { parseCommandOriginFilter } from "@/lib/command/filed-through";
 import { OperationTaskListClient, type StartableTaskKind } from "./operation-task-list-client";
 import { PageShell, PageHeader } from "@/components/page-shell";
 import { ButtonLink } from "@/components/action-button";
@@ -17,7 +18,7 @@ export default async function OperationTasksPage({
 }) {
 	const resolved = (await searchParams) ?? {};
 	const redirectParams = new URLSearchParams();
-	for (const key of ["task", "status", "type", "taskType", "sort", "q", "awaitingApproval"] as const) {
+	for (const key of ["task", "status", "type", "taskType", "sort", "q", "awaitingApproval", "source"] as const) {
 		const value = firstSearchParam(resolved[key]);
 		if (value) redirectParams.set(key, value);
 	}
@@ -48,6 +49,7 @@ export default async function OperationTasksPage({
 	const qRaw = firstSearchParam(resolved.q)?.trim() ?? "";
 	const awaitingApprovalRaw = firstSearchParam(resolved.awaitingApproval);
 	const awaitingApproval = awaitingApprovalRaw === "1" || awaitingApprovalRaw === "true";
+	const origin = parseCommandOriginFilter(firstSearchParam(resolved.source));
 	const statusFilter =
 		statusRaw === "attention"
 			? (["failed", "running", "pending"] as const)
@@ -63,6 +65,7 @@ export default async function OperationTasksPage({
 			...(sortRaw !== "recent" ? { sort: sortRaw as never } : {}),
 			...(qRaw ? { q: qRaw } : {}),
 			...(awaitingApproval ? { awaitingApproval: true } : {}),
+			...(origin ? { origin } : {}),
 		},
 		session,
 	);

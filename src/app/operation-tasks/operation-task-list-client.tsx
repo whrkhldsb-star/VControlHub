@@ -7,6 +7,7 @@ import { CONTROL_CLASS, Notice } from "@/components/ui-primitives";
 import { PaginatedList } from "@/components/paginated-list";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import type { OperationTask } from "@/lib/operation-task/dto";
+import { COMMAND_ORIGIN_FILTERS, parseCommandOriginFilter } from "@/lib/command/filed-through";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -95,6 +96,7 @@ export function OperationTaskListClient({
     q: "",
     task: "",
     awaitingApproval: "",
+    source: "",
   });
   const statusFilter = (urlState.status || "all") as (typeof statusFilters)[number]["value"];
   const awaitingApprovalOnly = urlState.awaitingApproval === "1" || urlState.awaitingApproval === "true";
@@ -106,10 +108,13 @@ export function OperationTaskListClient({
   const setSort = (value: (typeof sortOptions)[number]["value"]) => setUrlField("sort", value);
   const needle = urlState.q || "";
   const setNeedle = (value: string) => setUrlField("q", value);
+  // Where the tasks came from, as the approval centre groups commands (`?source=api`).
+  const sourceFilter = parseCommandOriginFilter(urlState.source)?.toLowerCase() ?? "all";
+  const setSourceFilter = (value: string) => setUrlField("source", value === "all" ? "" : value);
   const {
     tasks, effectiveCounts, sourceSummary, failureSummary, taskTypeOptions,
     filterKey, exportPath, wsConnected, refresh, refreshing, error, setError,
-  } = useOperationTaskList(initial, { statusFilter, taskTypeFilter, sort, awaitingApprovalOnly, needle });
+  } = useOperationTaskList(initial, { statusFilter, taskTypeFilter, sourceFilter, sort, awaitingApprovalOnly, needle });
 
   const [inspectedCommand, setInspectedCommand] = useState<{ id: string; canCancel: boolean } | null>(null);
   const [auditChainCommandId, setAuditChainCommandId] = useState<string | null>(null);
@@ -146,6 +151,7 @@ export function OperationTaskListClient({
           task.title.toLowerCase().includes(needleNorm) ||
           getOperationTaskTitle(t, task).toLowerCase().includes(needleNorm) ||
           (task.actor ?? "").toLowerCase().includes(needleNorm) ||
+          (task.apiToken?.name ?? "").toLowerCase().includes(needleNorm) ||
           (task.taskType ?? "").toLowerCase().includes(needleNorm) ||
           task.source.toLowerCase().includes(needleNorm) ||
           (sourceLabels[task.source] ?? "").toLowerCase().includes(needleNorm) ||
@@ -287,6 +293,18 @@ export function OperationTaskListClient({
           >
             <option value="all">{t("operationTasksPage.filter.allTypes")}</option>
             {taskTypeOptions.map((taskType) => <option key={taskType} value={taskType}>{getTaskTypeLabel(t, taskType)}</option>)}
+          </select>
+        </label>
+        <label className="ui-label">
+          <span className="mb-1 block">{t("operationTasksPage.filter.source")}</span>
+          <select
+            data-input
+            value={sourceFilter}
+            onChange={(event) => setSourceFilter(event.target.value)}
+            className={`${CONTROL_CLASS} w-full sm:w-auto sm:min-w-32`}
+          >
+            <option value="all">{t("requestsPage.originFilter.all")}</option>
+            {COMMAND_ORIGIN_FILTERS.map((origin) => <option key={origin} value={origin.toLowerCase()}>{t(`requestsPage.originFilter.${origin}`)}</option>)}
           </select>
         </label>
         <label className="ui-label">
