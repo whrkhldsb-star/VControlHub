@@ -85,6 +85,12 @@ export function getJobTypeLabel(t: Translator, type: string): string {
   return label === key ? type : label;
 }
 
+/** The task centre's type filter lists backups ("database") beside jobs ("backup.create"): each in the page's language. */
+export function getTaskTypeLabel(t: Translator, type: string): string {
+  const backup = getBackupTypeLabel(t, type);
+  return backup === type ? getJobTypeLabel(t, type) : backup;
+}
+
 function vpsBackupPresetLabel(t: Translator, preset: string): string {
   const key = `vpsBackup.preset.${preset}`;
   const label = t(key);

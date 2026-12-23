@@ -13,7 +13,7 @@ import { useI18n } from "@/lib/i18n/use-locale";
 import { cn } from "@/lib/ui/cn";
 import { AuditChainDrawer } from "@/components/audit-chain-drawer";
 import { ActionButton, ButtonLink } from "@/components/action-button";
-import { getJobTypeLabel, getOperationTaskTitle } from "@/lib/i18n/domain-labels";
+import { getOperationTaskTitle, getTaskTypeLabel } from "@/lib/i18n/domain-labels";
 import { JobEventsDialog } from "./job-events-dialog";
 import { CommandDetailDialog } from "./command-detail-dialog";
 import { OperationTaskInsights } from "./operation-task-insights";
@@ -286,7 +286,7 @@ export function OperationTaskListClient({
             className={`${CONTROL_CLASS} w-full sm:w-auto sm:min-w-44`}
           >
             <option value="all">{t("operationTasksPage.filter.allTypes")}</option>
-            {taskTypeOptions.map((taskType) => <option key={taskType} value={taskType}>{getJobTypeLabel(t, taskType)}</option>)}
+            {taskTypeOptions.map((taskType) => <option key={taskType} value={taskType}>{getTaskTypeLabel(t, taskType)}</option>)}
           </select>
         </label>
         <label className="ui-label">

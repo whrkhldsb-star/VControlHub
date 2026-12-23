@@ -4,7 +4,7 @@ import { join, relative } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { getJobTitleLabel, getOperationTaskTitle } from "../domain-labels";
+import { getJobTitleLabel, getOperationTaskTitle, getTaskTypeLabel } from "../domain-labels";
 import { t } from "../translations";
 
 const zh = (key: string, vars?: Record<string, string | number>) => t(key, "zh", vars);
@@ -71,4 +71,11 @@ describe("background job titles", () => {
 		expect(found).toBeGreaterThan(15);
 		expect(unknown).toEqual([]);
 	});
+});
+
+it("[G-10] names a backup's type in the task-type filter in the page's language, beside the job types", () => {
+	expect(["database", "files", "full"].map((type) => getTaskTypeLabel(zh, type))).toEqual([zh("common.databaseBackup"), zh("common.fileBackup"), zh("common.fullBackup")]);
+	expect(getTaskTypeLabel(en, "FULL")).toBe(en("common.fullBackup"));
+	expect(getTaskTypeLabel(zh, "playbook.run")).toBe(zh("operationTasks.jobType.playbook.run"));
+	expect(getTaskTypeLabel(zh, "made.up")).toBe("made.up");
 });

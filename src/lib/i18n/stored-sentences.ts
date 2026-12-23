@@ -40,6 +40,10 @@ const ENGLISH_FORMS: Array<[RegExp, Render]> = [
 	],
 	[/^Execution failed: ([\s\S]+)$/, (m, locale, depth) => serviceT("backend.stored.executionFailed", locale, { message: localizeAt(m[1]!, locale, depth + 1) })],
 	[/^Backup task (\S+) triggered \(job (\S+)\)$/, say("backend.stored.backupTriggered", (m) => ({ id: m[1]!, job: m[2]! }))],
+	// How a playbook run ended (src/lib/playbook/executor.ts), which its job keeps as the failure.
+	[/^completed (\d+)\/(\d+) steps, (\d+) failed$/, say("backend.stored.playbookStepsFailed", (m) => ({ ok: m[1]!, total: m[2]!, failed: m[3]! }))],
+	[/^completed (\d+)\/(\d+) steps$/, say("backend.stored.playbookSteps", (m) => ({ ok: m[1]!, total: m[2]! }))],
+	[/^dry-run: (\d+)\/(\d+) steps planned$/, say("backend.stored.playbookDryRun", (m) => ({ planned: m[1]!, total: m[2]! }))],
 	[/^Skipped: invalid backup type (\S+)$/, say("backend.stored.backupTypeInvalid", (m) => ({ type: m[1]! }))],
 	// How a command's run ended (the audit record's `summary` before it kept a code).
 	[/^Background execution completed (\d+)\/(\d+) targets?\.$/, commandRun("all", (m) => ({ completed: m[1]!, total: m[2]! }))],

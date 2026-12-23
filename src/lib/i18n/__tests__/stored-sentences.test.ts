@@ -32,6 +32,13 @@ describe("stored sentences", () => {
 		expect(localizeStoredSentence("Background execution completed 2/2 targets.", "en")).toBe("Background execution completed 2/2 targets.");
 	});
 
+	it("[G-10] says how a playbook run ended, as its job kept it in English, in the reader's language", () => {
+		expect(localizeStoredSentence("completed 1/3 steps, 1 failed", "zh")).toBe("完成了 1/3 步，1 步失败");
+		expect(localizeStoredSentence("completed 3/3 steps", "zh")).toBe("完成了 3/3 步");
+		expect(localizeStoredSentence("dry-run: 2/2 steps planned", "zh")).toBe("试运行：计划了 2/2 步");
+		expect(localizeStoredSentence("completed 1/3 steps, 1 failed", "en")).toBe("Completed 1 of 3 steps, 1 failed");
+	});
+
 	it("says a dictionary sentence stored in one language in the other", () => {
 		expect(localizeStoredSentence("已派发命令请求 cmd_1，等待最终结果", "en")).toBe("Dispatched command request cmd_1; awaiting the final result");
 		expect(localizeStoredSentence("Backend executor heartbeat expired, re-queued", "zh")).toBe("后台执行器心跳超时，任务已重新入队");
