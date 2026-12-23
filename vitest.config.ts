@@ -11,6 +11,7 @@ const databaseWideTests = [
   "src/lib/backup/__tests__/platform-retention-scope.integration.test.ts",
   "src/lib/dashboard/__tests__/analytics-queries.integration.test.ts",
   "src/lib/ai/ops/__tests__/action-receipts.integration.test.ts",
+  "src/lib/notification/__tests__/settled-notices.integration.test.ts",
 ];
 const isolateDatabaseWide = process.env.RUN_DATABASE_INTEGRATION_TESTS === "1";
 // Vitest 5 does not forward --exclude or --environment to inline projects.

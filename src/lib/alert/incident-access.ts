@@ -4,6 +4,7 @@ import { isGlobalTeamManager, rawServerScope, seesAllCustomers } from "@/lib/aut
 import { prisma } from "@/lib/db";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
+import { settleNotices } from "@/lib/notification/settled";
 
 /**
  * Whether the account is named on call by a rule of its customer. Such an
@@ -68,7 +69,10 @@ export async function acknowledgeAlertIncident(input: {
     FROM alert_rules r WHERE r.id = i."ruleId" AND i.id = ${incident.id} AND i.status = 'OPEN'
       AND i."createdAt" = ${openedAt} AND ${scope}
     RETURNING i.id, i.status, i."createdAt", r."teamId"`;
-  if (updated) return updated;
+  if (updated) {
+    await settleNotices({ incidentId: updated.id });
+    return updated;
+  }
   const [current] = await read();
   if (!current) throw new NotFoundError(t("backend.alert.alertIncidentNotFound"));
   checkRound(current);
@@ -106,7 +110,10 @@ export async function resolveAlertIncidentManually(input: {
     FROM alert_rules r WHERE r.id = i."ruleId" AND i.id = ${incident.id} AND i.status IN ('OPEN', 'ACKNOWLEDGED')
       AND i."createdAt" = ${openedAt} AND ${scope}
     RETURNING i.id, i.status, i."createdAt", r."teamId"`;
-  if (updated) return { ...updated, closedByCaller: true };
+  if (updated) {
+    await settleNotices({ incidentId: updated.id });
+    return { ...updated, closedByCaller: true };
+  }
   const [current] = await read();
   if (!current) throw new NotFoundError(t("backend.alert.alertIncidentNotFound"));
   if (!sameRound(current)) throw new ConflictError(t("backend.alert.ruleChanged"));

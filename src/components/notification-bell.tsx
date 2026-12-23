@@ -173,7 +173,7 @@ export function NotificationBell() {
 	useEffect(() => {
 		if (lastNotification) {
 			// Prepend to the local list. The row is in the database before it is pushed, so a list loaded in
-			// between already has it — with its customer and whether it was read, which the push does not carry.
+			// between already has it, with its customer.
 			setNotifications((prev) => prev.some((notification) => notification.id === lastNotification.id) ? prev : [{
 				id: lastNotification.id,
 				type: "system",
@@ -181,7 +181,7 @@ export function NotificationBell() {
 				message: lastNotification.message,
 				messageCode: lastNotification.messageCode,
 				messageParams: lastNotification.messageParams,
-				isRead: false,
+				isRead: lastNotification.isRead ?? false,
 				actionUrl: lastNotification.actionUrl ?? null,
 				teamId: lastNotification.teamId ?? null,
 				createdAt: lastNotification.createdAt,

@@ -8,6 +8,8 @@ export type WsNotification = {
 	messageParams?: unknown;
 	actionUrl?: string | null;
 	teamId?: string | null;
+	/** Absent from a server that is still on the release before. */
+	isRead?: boolean;
 	createdAt: string;
 };
 

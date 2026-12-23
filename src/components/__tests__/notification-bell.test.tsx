@@ -330,6 +330,27 @@ describe("NotificationBell", () => {
     errors.mockRestore();
   });
 
+  it("takes good news that arrives live as read: it is listed, and opening it has nothing to mark", async () => {
+    const user = userEvent.setup();
+    ws.state = { ...ws.state, connected: true, hasInitialCount: true };
+    vi.mocked(api.get).mockResolvedValue({ unreadCount: 0, notifications: [] });
+    const view = render(<NotificationBell />, { locale: "en" });
+    await user.click(screen.getByRole("button", { name: "Notifications" }));
+    const live = (id: string, title: string, isRead?: boolean) => {
+      ws.state = { ...ws.state, lastNotification: { id, title, message: "m", actionUrl: "/requests", isRead, createdAt: "2026-12-23T00:00:00.000Z" } };
+      view.rerender(<NotificationBell />);
+    };
+    live("good", "Command done", true);
+    live("bad", "Command failed");
+    // A read entry is dimmed; an unread one carries the dot.
+    const entry = (title: string) => screen.getByText(title).closest("a")!;
+    expect(entry("Command done").className).toContain("opacity-70");
+    expect(entry("Command failed").className).not.toContain("opacity-70");
+    vi.mocked(api.patch).mockResolvedValue({});
+    await user.click(entry("Command done"));
+    expect(api.patch).not.toHaveBeenCalled();
+  });
+
   it("renders the dropdown as an accessible popover and closes it with Escape", async () => {
     const user = userEvent.setup();
     vi.mocked(api.get)

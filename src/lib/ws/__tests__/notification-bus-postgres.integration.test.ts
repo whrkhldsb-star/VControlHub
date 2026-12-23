@@ -55,7 +55,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1" || Boolean(pr
 		try {
 			await announceStoredNotifications([{
 				id: "notice", userId: "recipient", teamId: "team", type: "command_failed", title: text, message: text,
-				messageCode: "commandFailed", messageParams: { title: text }, actionUrl: "/requests", createdAt: new Date(),
+				messageCode: "commandFailed", messageParams: { title: text }, actionUrl: "/requests", isRead: false, createdAt: new Date(),
 			}]);
 			await vi.waitFor(() => expect(delivered).toHaveLength(2), { timeout: 5_000 });
 			const statements = queries.mock.calls.map(([query]) => typeof query === "string" ? query : (query as { text: string }).text);

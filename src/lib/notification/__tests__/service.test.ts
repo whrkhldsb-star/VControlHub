@@ -220,6 +220,7 @@ describe("notification service state synchronization", () => {
       messageParams: { title: id },
       actionUrl: `/tickets/${id}`,
       teamId: "team_a",
+      isRead: false,
       createdAt: at,
     });
 

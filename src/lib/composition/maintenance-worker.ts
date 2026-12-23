@@ -31,6 +31,7 @@ import { pruneExpiredExtractionIntents } from "@/lib/files/extraction-journal";
 import { pruneInstallReveals } from "@/lib/quick-service/install-reveal";
 import { scrubQuickServiceJobPayloadSecrets } from "@/lib/job/terminal-payload";
 import { pruneLogTables } from "@/lib/data-retention/log-retention";
+import { settleAllNotices } from "@/lib/notification/settled";
 import { reconcileStaleRunningDownloadTasks } from "@/lib/downloads/reconcile";
 import { recoverInterruptedFinalizations } from "@/lib/upload/finalization-lease";
 import { sweepExpiredMediaUploadSessions } from "@/lib/upload/service";
@@ -89,6 +90,7 @@ async function tick(reason: string, canClaim: () => boolean) {
     await runStep("abandon-orphan-pending-jobs", async () => {
       await abandonOrphanPendingJobs();
     });
+    await runStep("settle-notices", async () => { await settleAllNotices(); });
     await runStep("expire-install-reveals", async () => { await pruneInstallReveals(); });
 
     await runStep("repair-stranded-itsm-outbox", async () => {

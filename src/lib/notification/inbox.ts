@@ -22,6 +22,8 @@ export type StoredNotification = {
 	messageParams: unknown;
 	actionUrl: string | null;
 	teamId: string | null;
+	/** Good news is stored read (./settled.ts). */
+	isRead: boolean;
 	createdAt: Date;
 };
 
@@ -36,6 +38,7 @@ export const STORED_NOTIFICATION_SELECT = {
 	messageParams: true,
 	actionUrl: true,
 	teamId: true,
+	isRead: true,
 	createdAt: true,
 } as const;
 
@@ -86,6 +89,7 @@ export function pushPayload(row: StoredNotification) {
 		messageParams: toJsonDto(row.messageParams),
 		actionUrl: row.actionUrl,
 		teamId: row.teamId,
+		isRead: row.isRead,
 		createdAt: row.createdAt.toISOString(),
 	};
 }

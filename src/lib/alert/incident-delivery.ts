@@ -5,6 +5,7 @@ import { t } from "@/lib/i18n/service-translations";
 import { createLogger } from "@/lib/logging";
 import { withSamplingClaim } from "@/lib/monitoring/sampling-claim";
 import type { NotificationMessage } from "@/lib/notification/message";
+import { incidentUrl, settleNotices } from "@/lib/notification/settled";
 import { getRuntimeSettingNumber } from "@/lib/settings/runtime";
 import { readDeliveryIntent, type AlertEvaluation, type DeliveryRound, type DeliveryTarget } from "./delivery-intent";
 import { dispatchChannels, resolveNotifyUserIds, type AlertDispatchResult } from "./incident-channels";
@@ -143,7 +144,7 @@ export function dispatchFiredNotice(input: FireDispatchInput, notifyChannels: st
     title: input.title,
     message: input.message,
     pushMessage: input.lastPush ? t("backend.alert.repeatLimit", { message: input.message, count: input.lastPush }) : undefined,
-    actionUrl: `/alert-rules?incident=${input.incidentId}`,
+    actionUrl: incidentUrl(input.incidentId),
     notifyChannels,
     webhookUrl: input.webhookUrl,
     contextLines: [
@@ -179,7 +180,7 @@ export async function dispatchEscalationNotice({ incident, rule, level, minutes,
     notice: incidentNotice("escalated", { ...incident, ruleName: rule.name }, { level, minutes }),
     title: incident.title,
     message: t("backend.alert.escalated", { message: incident.message, minutes, level }),
-    actionUrl: `/alert-rules?incident=${incident.id}`,
+    actionUrl: incidentUrl(incident.id),
     notifyChannels,
     webhookUrl: rule.webhookUrl,
     contextLines: [
@@ -206,6 +207,7 @@ function openFor(openedAt: Date | null | undefined, resolvedAt: Date): string | 
 }
 
 export async function dispatchResolvedNotice(input: AlertResolutionInput, existing: AlertIncident, now: Date) {
+  await settleNotices({ incidentId: existing.id });
   const userIds = await resolveNotifyUserIds(input.onCallUserIds, input.teamId, input.serverId);
   // Every opening stamps createdAt: the recovery says how long this round lasted.
   const lasted = openFor(existing.createdAt, now);
@@ -215,7 +217,7 @@ export async function dispatchResolvedNotice(input: AlertResolutionInput, existi
     notice: input.ruleName ? incidentNotice("resolved", { ...existing, ruleName: input.ruleName }) : undefined,
     title: input.title,
     message: lasted ? t("backend.alert.lasted", { message: input.message, duration: lasted }) : input.message,
-    actionUrl: `/alert-rules?incident=${existing.id}`,
+    actionUrl: incidentUrl(existing.id),
     // An opening that pushed nothing outside the site does not push its recovery either.
     notifyChannels: channelsOfOpening(input.notifyChannels, existing.pushesHeld),
     webhookUrl: input.webhookUrl,

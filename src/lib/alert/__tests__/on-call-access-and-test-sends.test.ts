@@ -159,8 +159,9 @@ describe("S4-P1-2: an account that is paged can open and acknowledge the inciden
 
 		const res = await ack();
 		expect(res.status).toBe(200);
-		// Both the read and the write carry the duty: an id outside it is simply not there.
-		for (const call of db.$queryRaw.mock.calls) {
+		// Both the read and the write carry the duty: an id outside it is simply not there. What follows settles its notices.
+		expect(db.$queryRaw.mock.calls.slice(2).map((call) => sqlText(call).slice(0, 20))).toEqual(["UPDATE notifications"]);
+		for (const call of db.$queryRaw.mock.calls.slice(0, 2)) {
 			expect(sqlText(call)).toContain(`<u_call> = ANY(r."onCallUserIds")`);
 		}
 		expect(audit).toHaveBeenCalledWith("u_call", "alert_incident.acknowledge", { incidentId: "inc_1", status: "ACKNOWLEDGED" }, undefined, "team_a");
@@ -220,7 +221,8 @@ describe("S4-P2-2: the link in an alert notification leads to that incident", ()
 		expect(page).toContain("firstSearchParam((await searchParams)?.incident)");
 		expect(page).toContain("focusIncidentId={focusIncidentId}");
 		// The notices are written with exactly this address.
-		expect(text("src/lib/alert/incident-delivery.ts")).toContain("actionUrl: `/alert-rules?incident=${");
+		expect(text("src/lib/alert/incident-delivery.ts").match(/actionUrl: incidentUrl\(/g)).toHaveLength(3);
+		expect(text("src/lib/notification/settled.ts")).toContain("=> `/alert-rules?incident=${incidentId}`");
 	});
 });
 

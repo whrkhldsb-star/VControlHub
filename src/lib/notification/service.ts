@@ -11,6 +11,7 @@ import { renderNotificationFallback, type NotificationMessage } from "./message"
 import { serverUiT } from "@/lib/i18n/ui-catalogs.server";
 import { permissionHoldersWhere } from "@/lib/auth/permission-holders";
 
+import { isGoodNews, settleNotices } from "./settled";
 import { pushWaitingCommand } from "./waiting-push";
 import { customerInbox, inboxWhere, PLATFORM_ANNOUNCEMENT, type StoredNotification } from "./inbox";
 export { getUnreadCount, listUserNotifications, readUnreadCount, STORED_NOTIFICATION_SELECT, type StoredNotification } from "./inbox";
@@ -88,6 +89,7 @@ function notificationData(input: CreateNotificationInput) {
 		...notificationContentData(input),
 		actionUrl: input.actionUrl ?? null,
 		teamId: input.teamId ?? null,
+		isRead: isGoodNews(input.type),
 	};
 }
 
@@ -261,6 +263,7 @@ export async function notifyCommandResult(
 		cancelled: "commandCancelled",
 	} as const;
 	const actionUrl = commandRequestId ? `/requests?requestId=${encodeURIComponent(commandRequestId)}` : "/requests";
+	if (commandRequestId) await settleNotices({ commandRequestId });
 	return createNotification({
 		userId: requesterId,
 		type: typeMap[status],
