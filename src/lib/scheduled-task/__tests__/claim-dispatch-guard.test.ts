@@ -108,9 +108,10 @@ describe("P1: a scheduled command cannot outlive its task or skip its new approv
   });
 
   it("worker: hands the claim back and records no failure when the task changed under the claim", async () => {
+    const due = new Date(Date.now() - 1_000);
     const task = {
       id: "task-1", name: "Backup", command: "uptime", reason: null, serverIds: ["srv1"], expectedOperatingSystem: null,
-      createdById: "author", nextRunAt: occurrence, claimedOccurrenceAt: null, updatedAt: new Date("2026-11-29T00:00:00.000Z"),
+      createdById: "author", nextRunAt: due, claimedOccurrenceAt: null, updatedAt: new Date("2026-11-29T00:00:00.000Z"),
       approvalRequired: false, teamId: "team_a", status: "ACTIVE",
     };
     h.prisma.scheduledTask.findMany.mockResolvedValueOnce([task]);
@@ -134,8 +135,8 @@ describe("P1: a scheduled command cannot outlive its task or skip its new approv
     expect(claimCall.data.updatedAt).toBeInstanceOf(Date);
     expect(claimCall.data.updatedAt.getTime()).toBeGreaterThan(task.updatedAt.getTime());
     expect(handBack).toEqual({
-      where: { id: "task-1", nextRunAt: claimCall.data.nextRunAt, claimedOccurrenceAt: occurrence },
-      data: { nextRunAt: occurrence, claimedOccurrenceAt: null },
+      where: { id: "task-1", nextRunAt: claimCall.data.nextRunAt, claimedOccurrenceAt: due },
+      data: { nextRunAt: due, claimedOccurrenceAt: null },
     });
     // No "Execution failed" run record, no ONCE disable, nothing linked.
     expect(h.prisma.scheduledTask.updateMany).toHaveBeenCalledTimes(2);

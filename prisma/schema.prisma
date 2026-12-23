@@ -1004,6 +1004,8 @@ model ScheduledTask {
   claimedOccurrenceAt          DateTime?
   lastResult                   String?
   runCount                     Int                 @default(0)
+  /// Runs in a row that failed, or could not start for want of a target or a permission. A run that completes ends the row.
+  consecutiveFailures          Int                 @default(0)
   createdAt                    DateTime            @default(now())
   updatedAt                    DateTime            @updatedAt
   creator                      User?               @relation(fields: [createdById], references: [id], onDelete: SetNull)

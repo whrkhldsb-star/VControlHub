@@ -10,6 +10,7 @@ import { createHash } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { auditSystemAction } from "@/lib/auth/audit-log";
 import { tryAcquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
+import { isMissedRun } from "@/lib/datetime/missed-run";
 import { APP_TIME_ZONE } from "@/lib/datetime/time-zone";
 import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
@@ -24,7 +25,6 @@ import {
   isCronTriggerConfig,
   isMetricTriggerConfig,
   isParkedCronRevision,
-  isStalePlaybookCronOccurrence,
   metricMatchesThreshold,
   metricValueForTrigger,
   parseMetricMatchState,
@@ -243,7 +243,7 @@ export async function dispatchDueCronPlaybook(input: {
         };
       }
       // Missed by more than the grace window (long downtime): move on without running it.
-      const stale = isStalePlaybookCronOccurrence(input.dueAt, now, input.graceMs);
+      const stale = isMissedRun(input.dueAt, now, input.graceMs);
       // A deleted customer's playbook only moves on to its next occurrence: it
       // kept calling its webhooks and sending its notifications (only command
       // steps recheck their requester). Once the customer is restored it runs on

@@ -3,7 +3,7 @@ import type { RoleKey } from "@/lib/auth/rbac";
 import { serverTeamWhere } from "@/lib/auth/team-scope";
 import type { SessionScope } from "../service";
 
-const { mockPrisma, mockCreateCommandRequest, mockTeamCreateData, mockNotifyTaskConsecutiveFailed } = vi.hoisted(() => ({
+const { mockPrisma, mockCreateCommandRequest, mockTeamCreateData } = vi.hoisted(() => ({
   mockPrisma: {
     commandTemplate: { findFirst: vi.fn() },
     scheduledTask: {
@@ -33,13 +33,12 @@ const { mockPrisma, mockCreateCommandRequest, mockTeamCreateData, mockNotifyTask
   },
   mockCreateCommandRequest: vi.fn(),
   mockTeamCreateData: vi.fn(),
-  mockNotifyTaskConsecutiveFailed: vi.fn(),
 }));
 
 vi.mock("@/lib/db", () => ({ prisma: mockPrisma }));
 vi.mock("@/lib/command/service", () => ({ createCommandRequest: mockCreateCommandRequest }));
 vi.mock("@/lib/notification/service", () => ({
-  notifyTaskConsecutiveFailed: mockNotifyTaskConsecutiveFailed,
+  notifyScheduledTaskTrouble: vi.fn(async () => undefined),
 }));
 vi.mock("@/lib/auth/team-scope", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/auth/team-scope")>(),
@@ -335,43 +334,6 @@ describe("scheduled task service", () => {
       },
       data: { lastResult: "Completed command request cmd1" },
     });
-  });
-
-  it("notifies only when the immediately previous dispatched run also failed", async () => {
-    const dispatchedAt = new Date("2026-08-04T02:00:00.000Z");
-    mockPrisma.scheduledTaskRun.findMany.mockResolvedValue([{
-      id: "run2",
-      scheduledTaskId: "task1",
-      commandRequestId: "cmd2",
-      dispatchedAt,
-      commandRequest: { status: "FAILED" },
-      scheduledTask: { name: "Clean logs", createdById: "u1", teamId: "team_a" },
-    }]);
-    mockPrisma.scheduledTaskRun.updateMany.mockResolvedValue({ count: 1 });
-    mockPrisma.scheduledTask.updateMany.mockResolvedValue({ count: 1 });
-    mockPrisma.scheduledTaskRun.findFirst.mockResolvedValue({ status: "REJECTED" });
-    mockNotifyTaskConsecutiveFailed.mockResolvedValue(undefined);
-
-    await service.reconcileScheduledTaskRuns();
-
-    expect(mockPrisma.scheduledTaskRun.findFirst).toHaveBeenCalledWith({
-      where: {
-        scheduledTaskId: "task1",
-        dispatchedAt: { lt: dispatchedAt },
-        completedAt: { not: null },
-        // A request that expired unapproved (superseded by a newer occurrence) is not a failed run.
-        status: { not: "SUPERSEDED" },
-      },
-      orderBy: { dispatchedAt: "desc" },
-      select: { status: true },
-    });
-    expect(mockNotifyTaskConsecutiveFailed).toHaveBeenCalledWith(
-      "u1",
-      "Clean logs",
-      2,
-      expect.stringContaining("FAILED"),
-      "team_a",
-    );
   });
 
   it("toggles ACTIVE to PAUSED and clears nextRunAt under team scope", async () => {
@@ -672,70 +634,6 @@ describe("scheduled task service", () => {
       const written = mockPrisma.scheduledTask.updateMany.mock.calls[0]![0] as { where: unknown; data: Record<string, unknown> };
       expect(written.where).toEqual({ id: "task1", teamId: "team_a", team: { deletedAt: null }, updatedAt: unattended.updatedAt });
       expect(Object.keys(written.data).sort()).toEqual(["lastResult", "lastRunAt"]);
-    });
-  });
-
-  describe("recordTaskRun structured failure detection", () => {
-    function mockTaskRow() {
-      mockPrisma.scheduledTask.findUnique.mockResolvedValue({
-        name: "Clean logs",
-        cronExpression: "0 2 * * *",
-        scheduleType: "CRON",
-        runCount: 3,
-        createdById: "u1",
-        teamId: "team_a",
-      });
-      mockPrisma.scheduledTask.update.mockResolvedValue({ id: "task1" });
-    }
-
-    it("notifies on consecutive failures using ScheduledTaskRun.status, not result prefixes", async () => {
-      mockTaskRow();
-      mockPrisma.scheduledTaskRun.findFirst.mockResolvedValue({ status: "FAILED" });
-      mockNotifyTaskConsecutiveFailed.mockResolvedValue(undefined);
-
-      await service.recordTaskRun("task1", "执行失败：脚本退出码 1", "failed");
-
-      expect(mockPrisma.scheduledTaskRun.findFirst).toHaveBeenCalledWith({
-        where: { scheduledTaskId: "task1", completedAt: { not: null }, status: { not: "SUPERSEDED" } },
-        orderBy: { dispatchedAt: "desc" },
-        select: { status: true },
-      });
-      // A localised failure string still triggers the consecutive-failure path.
-      expect(mockNotifyTaskConsecutiveFailed).toHaveBeenCalledWith(
-        "u1",
-        "Clean logs",
-        2,
-        "执行失败：脚本退出码 1",
-        "team_a",
-      );
-    });
-
-    it("does not notify when the previous run completed successfully", async () => {
-      mockTaskRow();
-      mockPrisma.scheduledTaskRun.findFirst.mockResolvedValue({ status: "COMPLETED" });
-
-      await service.recordTaskRun("task1", "Execution failed: boom", "failed");
-
-      expect(mockNotifyTaskConsecutiveFailed).not.toHaveBeenCalled();
-    });
-
-    it("treats skipped runs as non-failures even after a failed previous run", async () => {
-      mockTaskRow();
-      mockPrisma.scheduledTaskRun.findFirst.mockResolvedValue({ status: "REJECTED" });
-
-      await service.recordTaskRun("task1", "已跳过：任务缺少目标服务器或创建者", "skipped");
-
-      expect(mockPrisma.scheduledTaskRun.findFirst).not.toHaveBeenCalled();
-      expect(mockNotifyTaskConsecutiveFailed).not.toHaveBeenCalled();
-    });
-
-    it("does not notify without any previous run rows", async () => {
-      mockTaskRow();
-      mockPrisma.scheduledTaskRun.findFirst.mockResolvedValue(null);
-
-      await service.recordTaskRun("task1", "Execution failed: first ever dispatch", "failed");
-
-      expect(mockNotifyTaskConsecutiveFailed).not.toHaveBeenCalled();
     });
   });
 });

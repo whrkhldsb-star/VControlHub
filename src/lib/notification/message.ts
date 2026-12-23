@@ -28,6 +28,8 @@ export type NotificationMessageCode =
 	| "downloadFailed"
 	| "downloadFailedWithReason"
 	| "taskConsecutiveFailed"
+	| "taskFailedOnce"
+	| "taskMissed"
 	| "quickServiceInstalled"
 	| "quickServiceInstallFailed"
 	| "costBudgetAlert"

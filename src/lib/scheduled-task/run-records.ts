@@ -1,13 +1,27 @@
 import type { CommandRequestStatus, Prisma } from "@prisma/client";
-import { SUPERSEDED_RUN_STATUS } from "@/lib/command";
 import { prisma } from "@/lib/db";
 import { t } from "@/lib/i18n/service-translations";
 import { createLogger } from "@/lib/logging";
-import { notifyTaskConsecutiveFailed } from "@/lib/notification/service";
+import { notifyScheduledTaskTrouble } from "@/lib/notification/service";
 import { ScheduledTaskDispatchChangedError } from "./dispatch-guard";
 import { computeNextRun } from "./schedule";
 
 const taskLogger = createLogger("scheduled-task");
+
+const TROUBLED_TASK = { name: true, scheduleType: true, createdById: true, teamId: true, consecutiveFailures: true, nextRunAt: true } as const;
+type TroubledTask = Prisma.ScheduledTaskGetPayload<{ select: typeof TROUBLED_TASK }>;
+
+/** In the background: a notice that cannot be written must not undo what is recorded. */
+function tell(task: TroubledTask, notice: Parameters<typeof notifyScheduledTaskTrouble>[1]) {
+	notifyScheduledTaskTrouble(task, notice).catch((error) => taskLogger.warn("notice about a scheduled task failed", { error: error instanceof Error ? error.message : String(error) }));
+}
+
+/** At the second failure in a row, then at the fourth, the eighth and so on. A one-time task has no second. */
+function tellOfFailure(task: TroubledTask, reason: string) {
+	const count = task.consecutiveFailures, error = reason.slice(0, 200);
+	if (task.scheduleType === "ONCE") tell(task, { code: "taskFailedOnce", params: { task: task.name, error } });
+	else if (count >= 2 && (count & (count - 1)) === 0) tell(task, { code: "taskConsecutiveFailed", params: { task: task.name, count, error } });
+}
 
 /**
  * The worker's claim on one occurrence: `nextRunAt` holds the lease and
@@ -79,7 +93,6 @@ export async function reconcileScheduledTaskRuns(limit = 500, signal?: AbortSign
 		take: limit,
 		include: {
 			commandRequest: { select: { status: true } },
-			scheduledTask: { select: { name: true, createdById: true, teamId: true } },
 		},
 	});
 	let reconciled = 0;
@@ -87,22 +100,21 @@ export async function reconcileScheduledTaskRuns(limit = 500, signal?: AbortSign
 		signal?.throwIfAborted();
 		const status = run.commandRequest.status;
 		if (!TERMINAL_COMMAND_STATUSES.has(status)) continue;
-		const failed = status !== "COMPLETED";
-		const result = failed
-			? `Execution failed: command request ${run.commandRequestId} ended as ${status}`
-			: `Completed command request ${run.commandRequestId}`;
+		const result = status === "COMPLETED"
+			? `Completed command request ${run.commandRequestId}`
+			: `Execution failed: command request ${run.commandRequestId} ended as ${status}`;
 		const completedAt = new Date();
 		// The run's outcome and the task's summary commit together: written
 		// one after the other, a failed summary left the run finished and out
 		// of this DISPATCHED scan for good, the task saying "awaiting result".
-		let claimed: boolean;
+		let recorded: TroubledTask | null;
 		try {
-			claimed = await prisma.$transaction(async (tx) => {
+			recorded = await prisma.$transaction(async (tx) => {
 				const won = await tx.scheduledTaskRun.updateMany({
 					where: { id: run.id, status: "DISPATCHED" },
 					data: { status, result, completedAt },
 				});
-				if (won.count === 0) return false;
+				if (won.count === 0) return null;
 				await tx.scheduledTask.updateMany({
 					where: {
 						id: run.scheduledTaskId,
@@ -110,7 +122,12 @@ export async function reconcileScheduledTaskRuns(limit = 500, signal?: AbortSign
 					},
 					data: { lastResult: result },
 				});
-				return true;
+				// Refused or called off by a person: neither a failure nor a success of the task.
+				return tx.scheduledTask.update({
+					where: { id: run.scheduledTaskId },
+					data: status === "FAILED" ? { consecutiveFailures: { increment: 1 } } : status === "COMPLETED" ? { consecutiveFailures: 0 } : {},
+					select: TROUBLED_TASK,
+				});
 			});
 		} catch (error) {
 			// Rolled back: the run stays DISPATCHED and the next pass retries it.
@@ -120,92 +137,47 @@ export async function reconcileScheduledTaskRuns(limit = 500, signal?: AbortSign
 			});
 			continue;
 		}
-		if (!claimed) continue;
-		if (failed && run.scheduledTask.createdById) {
-			const previous = await prisma.scheduledTaskRun.findFirst({
-				where: {
-					scheduledTaskId: run.scheduledTaskId,
-					dispatchedAt: { lt: run.dispatchedAt },
-					completedAt: { not: null },
-					// An expired, never-approved request is not a run that failed.
-					status: { not: SUPERSEDED_RUN_STATUS },
-				},
-				orderBy: { dispatchedAt: "desc" },
-				select: { status: true },
-			});
-			if (previous && previous.status !== "COMPLETED") {
-				notifyTaskConsecutiveFailed(
-					run.scheduledTask.createdById,
-					run.scheduledTask.name,
-					2,
-					result.slice(0, 200),
-					run.scheduledTask.teamId,
-				).catch((err) => taskLogger.warn("notifyTaskConsecutiveFailed failed", { error: err instanceof Error ? err.message : String(err) }));
-			}
-		}
+		if (!recorded) continue;
+		if (status === "FAILED") tellOfFailure(recorded, result);
 		reconciled += 1;
 	}
 	return { inspected: pendingRuns.length, reconciled };
 }
 
-/**
- * Structured outcome for {@link recordTaskRun}. The human-readable `result`
- * string is localised and must never be parsed back to detect failure — the
- * old `startsWith("Execution failed")` checks silently stopped matching the
- * moment the copy changed language or wording.
- */
-export type ScheduledTaskRunOutcome = "completed" | "failed" | "skipped";
+/** Nobody has to be told of a missed run when the next one is this near. */
+const NEXT_RUN_IS_NEAR_MS = 60 * 60_000;
 
 /**
- * Whether the previous *recorded* run of a task failed, from the structured
- * ScheduledTaskRun.status column (the same source reconcile uses). Returns
- * false when no run row exists — a task that only ever failed at dispatch
- * (no CommandRequest → no run row) cannot have "two consecutive" failures.
+ * What became of an occurrence for which no command was created. `failed`: the task could not do its work, whatever the
+ * reason. `missed`: its time passed while the platform was down. `skipped`: nothing is wrong, the run before goes on.
+ * The text beside it is for people and is never parsed.
  */
-async function wasPreviousRunFailed(taskId: string): Promise<boolean> {
-	const previous = await prisma.scheduledTaskRun.findFirst({
-		where: { scheduledTaskId: taskId, completedAt: { not: null }, status: { not: SUPERSEDED_RUN_STATUS } },
-		orderBy: { dispatchedAt: "desc" },
-		select: { status: true },
-	});
-	if (!previous) return false;
-	return previous.status !== "COMPLETED";
-}
+export type ScheduledTaskRunOutcome = "failed" | "missed" | "skipped";
 
 export async function recordTaskRun(
 	id: string,
 	result: string,
-	outcome: ScheduledTaskRunOutcome = "completed",
-	expected?: { nextRunAt: Date | null; claimedOccurrenceAt: Date | null; definitionVersion?: number },
+	outcome: ScheduledTaskRunOutcome,
+	expected: { nextRunAt: Date | null; claimedOccurrenceAt: Date | null; definitionVersion?: number },
+	missedAt = "",
 ) {
-	const task = await prisma.scheduledTask.findUnique({
-		where: { id },
-		select: { name: true, cronExpression: true, scheduleType: true, runCount: true, createdById: true, teamId: true },
+	const schedule = await prisma.scheduledTask.findUnique({ where: { id }, select: { cronExpression: true, scheduleType: true } });
+	if (!schedule) return;
+	const once = schedule.scheduleType === "ONCE";
+	const { count } = await prisma.scheduledTask.updateMany({
+		where: { id, status: "ACTIVE", ...expected },
+		data: {
+			lastResult: result,
+			...(outcome !== "missed" && { lastRunAt: new Date(), runCount: { increment: 1 } }),
+			...(outcome === "failed" && { consecutiveFailures: { increment: 1 } }),
+			claimedOccurrenceAt: null,
+			nextRunAt: once ? null : computeNextRun(schedule.cronExpression),
+			...(once && { status: "DISABLED" as const }),
+		},
 	});
+	if (count === 0 || outcome === "skipped") return;
+	const task = await prisma.scheduledTask.findUnique({ where: { id }, select: TROUBLED_TASK });
 	if (!task) return;
-
-	const data = {
-		lastRunAt: new Date(),
-		lastResult: result,
-		runCount: { increment: 1 },
-		claimedOccurrenceAt: null,
-		nextRunAt: task.scheduleType === "ONCE" ? null : computeNextRun(task.cronExpression),
-		...(task.scheduleType === "ONCE" ? { status: "DISABLED" as const } : {}),
-	};
-	const recorded = expected
-		? await prisma.scheduledTask.updateMany({ where: { id, status: "ACTIVE", ...expected }, data })
-		: await prisma.scheduledTask.update({ where: { id }, data });
-	if ("count" in recorded && !recorded.count) return;
-	// Detect consecutive failures and notify the creator. Failure comes from
-	// the structured `outcome` (current run) + ScheduledTaskRun.status
-	// (previous run) — not from parsing the localised result string.
-	if (outcome === "failed" && task.createdById) {
-		const prevWasFailure = await wasPreviousRunFailed(id);
-		if (prevWasFailure) {
-			// At least 2 consecutive failures (current + previous) — fire alert
-			notifyTaskConsecutiveFailed(task.createdById, task.name, 2, result.slice(0, 200), task.teamId).catch((err) => { taskLogger.warn("notifyTaskConsecutiveFailed failed", { error: err instanceof Error ? err.message : String(err) }); });
-		}
-	}
-
-	return recorded;
+	if (outcome === "failed") tellOfFailure(task, result);
+	else if (!task.nextRunAt || task.nextRunAt.getTime() - Date.now() > NEXT_RUN_IS_NEAR_MS) tell(task, { code: "taskMissed", params: { task: task.name, time: missedAt } });
 }

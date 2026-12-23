@@ -39,7 +39,7 @@ describe.each(["worker", "manual"])("AI schedules via %s", path => {
     db.approvalPolicyOverride.findMany.mockResolvedValue([]);
     const task = { id: "task", name: "Remove old releases", command: "rm -rf /srv/demo/old", source: "AI", approvalRequired: requested,
       createdById: "creator", teamId: "team", serverIds: [server.id], expectedEndpointFingerprints: [hostedEndpointFingerprint(server)],
-      updatedAt: new Date(1), nextRunAt: new Date(2), claimedOccurrenceAt: null, status: "ACTIVE", definitionVersion: 1, scheduleType: "ONCE" };
+      updatedAt: new Date(1), nextRunAt: new Date(Date.now() - 1_000), claimedOccurrenceAt: null, status: "ACTIVE", definitionVersion: 1, scheduleType: "ONCE" };
     db.scheduledTask.findMany.mockResolvedValue([task]); db.scheduledTask.findFirst.mockResolvedValue(task);
     let live = { ...task };
     db.scheduledTask.updateMany.mockImplementation(({ data }) => { live = { ...live, ...data }; return { count: 1 }; });

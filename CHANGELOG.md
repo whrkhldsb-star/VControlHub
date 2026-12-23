@@ -4,6 +4,12 @@ All notable changes to VControlHub are documented here. Versions follow Semantic
 
 ## [Unreleased]
 
+- **A scheduled task that keeps failing says so, whatever the reason.** A server switched off, an Agent offline or a creator without permission kept a nightly task from running for weeks, and only its page said so: such failures were not counted. Its creator is told at the second failure in a row, the fourth, the eighth and so on, and of a one-time task at the first.
+- **After an outage the 03:00 restart no longer happens at noon.** A scheduled task caught up on what it had missed however late it was. More than thirty minutes late it is skipped, as a playbook's schedule already was, and its creator is told.
+- **Commands that write through another stream, and `ip` in its short forms, ask before they do harm.** `ls /x 2>/etc/passwd`, `echo x 1>/etc/fstab`, `ip a f dev eth0` and `ip r d default` were taken for commands that only read.
+- **Editing a Windows server waits for the Agent's last receipts**, as it did for Linux: a command that had just finished was filed as "outcome unknown" when the address or the mode changed.
+- **A shared folder on a WebDAV or Agent storage node opens again** when a file with saved versions had been deleted on the other side; the whole folder was refused. A volume that is not mounted there no longer empties the file index.
+
 ## [0.2.9] - 2026-12-23
 
 - **Every version on `main` has passed all of its checks.** A change is checked on a branch of its own first, in about ten minutes instead of thirty, and GitHub refuses it on `main` until then. For contributors: `npm run ship`.

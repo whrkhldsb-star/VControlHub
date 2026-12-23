@@ -178,12 +178,12 @@ describe("scheduled-task durable job worker", () => {
     serverCountMock.mockResolvedValueOnce(1);
     await dispatchDueScheduledTasks("test");
     expect(serverCountMock).toHaveBeenCalledOnce();
-    expect(recordTaskRunMock).toHaveBeenCalledWith(task.id, expect.any(String), "skipped", expect.anything());
+    expect(recordTaskRunMock).toHaveBeenCalledWith(task.id, expect.any(String), "failed", expect.anything());
     expect(createCommandRequestMock).not.toHaveBeenCalled();
   });
 
   beforeEach(() => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: new Date("2026-01-01T00:00:30Z") });
     vi.clearAllMocks();
     scheduledTaskFindManyMock.mockResolvedValue([]);
     scheduledTaskUpdateManyMock.mockResolvedValue({ count: 1 });
@@ -330,12 +330,12 @@ describe("scheduled-task durable job worker", () => {
     expect(recordTaskRunMock).toHaveBeenCalledWith(
       "no-srv",
       "已跳过：任务缺少目标服务器或创建者",
-      "skipped", expect.objectContaining({ claimedOccurrenceAt: null }),
+      "failed", expect.objectContaining({ claimedOccurrenceAt: null }),
     );
     expect(recordTaskRunMock).toHaveBeenCalledWith(
       "no-creator",
       "已跳过：任务缺少目标服务器或创建者",
-      "skipped", expect.objectContaining({ claimedOccurrenceAt: null }),
+      "failed", expect.objectContaining({ claimedOccurrenceAt: null }),
     );
     // New-B (2026-06-15): both tasks short-circuited (no servers / no
     // creator) so they don't count as "dispatched" — only tasks that
@@ -388,7 +388,7 @@ describe("scheduled-task durable job worker", () => {
     expect(recordTaskRunMock).toHaveBeenCalledWith(
       "revoked",
       "已跳过：创建者已无执行权限（command requester is disabled or no longer valid）",
-      "skipped", expect.objectContaining({ claimedOccurrenceAt: null }),
+      "failed", expect.objectContaining({ claimedOccurrenceAt: null }),
     );
     expect(completeJobMock).toHaveBeenCalledWith(
       "job-1",

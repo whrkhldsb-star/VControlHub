@@ -53,7 +53,7 @@ vi.mock("@/lib/command/approval-policy-settings", () => {
   };
 });
 vi.mock("@/lib/notification/service", () => ({
-  notifyCommandResult: vi.fn(async () => {}), notifyCommandPending: vi.fn(async () => {}), notifyTaskConsecutiveFailed: vi.fn(async () => {}), createNotification: vi.fn(),
+  notifyCommandResult: vi.fn(async () => {}), notifyCommandPending: vi.fn(async () => {}), notifyScheduledTaskTrouble: vi.fn(async () => {}), createNotification: vi.fn(),
 }));
 vi.mock("@/lib/notification/operation-task-events", () => ({ publishOperationTasksUpdated: vi.fn() }));
 vi.mock("@/lib/job/events", () => ({ recordJobEvent: vi.fn() }));

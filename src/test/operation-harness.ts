@@ -81,7 +81,7 @@ export function createOperationHarness() {
     commandExecution: () => ({ enqueueApprovedCommandExecution: state.enqueueApproved, cancelActiveCommandChild: vi.fn() }),
     notification: () => ({
       notifyCommandPending: vi.fn(async () => undefined), notifyCommandResult: vi.fn(async () => undefined),
-      notifyTaskConsecutiveFailed: vi.fn(async () => undefined), createNotification: vi.fn(async () => undefined),
+      notifyScheduledTaskTrouble: vi.fn(async () => undefined), createNotification: vi.fn(async () => undefined),
     }),
     operationTaskEvents: () => ({ publishOperationTasksUpdated: vi.fn() }),
     auditLog: () => ({ writeAuditLog: state.writeAuditLog, auditUserAction: vi.fn(), auditSystemAction: vi.fn() }),

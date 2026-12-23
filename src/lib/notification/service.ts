@@ -304,18 +304,18 @@ export async function notifyDownloadResult(
 	});
 }
 
-export async function notifyTaskConsecutiveFailed(
-	userId: string,
-	taskName: string,
-	failCount: number,
-	lastError: string,
-	teamId?: string | null,
+/** A scheduled task keeps failing, or its time passed while the platform was down. */
+export async function notifyScheduledTaskTrouble(
+	task: { createdById: string | null; teamId: string | null },
+	notice: NotificationMessage & { code: "taskConsecutiveFailed" | "taskFailedOnce" | "taskMissed" },
 ) {
-	return createNotification({
-		userId,
-		type: "task_consecutive_failed",
-		notice: { code: "taskConsecutiveFailed", params: { task: taskName, count: failCount, error: lastError } },
-		actionUrl: "/scheduled-tasks",
-		teamId: teamId ?? null,
+	const active = { status: { not: "DISABLED" as const } };
+	const creator = task.createdById ? await prisma.user.findFirst({ where: { id: task.createdById, ...active }, select: { id: true } }) : null;
+	// Nobody reads the notices of a closed account: then whoever may release the customer's commands is told.
+	const readers = creator ? [creator] : await prisma.user.findMany({
+		where: { ...active, AND: [permissionHoldersWhere("command:approve", task.teamId)] }, select: { id: true }, take: 1000,
 	});
+	await Promise.all(readers.map((reader) => createNotification({
+		userId: reader.id, type: "task_consecutive_failed", notice, actionUrl: "/scheduled-tasks", teamId: task.teamId,
+	})));
 }

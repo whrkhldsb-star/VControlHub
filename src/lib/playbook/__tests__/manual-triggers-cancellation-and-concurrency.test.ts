@@ -9,7 +9,7 @@ import { createPlaybookSchema, updatePlaybookSchema } from "@/lib/playbook/schem
 import { cancelPlaybookRun, createPlaybook, runPlaybook } from "@/lib/playbook/service";
 import { dispatchDueCronPlaybook } from "@/lib/playbook/trigger-service";
 import {
-  assertValidPlaybookTriggerConfig, DEFAULT_PLAYBOOK_CRON_GRACE_MS, isStalePlaybookCronOccurrence, resolvePlaybookCronGraceMs,
+  assertValidPlaybookTriggerConfig, 
 } from "@/lib/playbook/trigger-utils";
 import { PLAYBOOK_STEP_SUMMARY_CODES, TRIGGER_TYPES, type PlaybookStep } from "@/lib/playbook/types";
 import { redactRunHistory } from "@/lib/playbook/webhook-result";
@@ -68,7 +68,7 @@ vi.mock("@/lib/command/approval-policy-settings", () => {
   };
 });
 vi.mock("@/lib/notification/service", () => ({
-  notifyCommandResult: vi.fn(async () => {}), notifyCommandPending: vi.fn(async () => {}), notifyTaskConsecutiveFailed: vi.fn(async () => {}), createNotification: vi.fn(),
+  notifyCommandResult: vi.fn(async () => {}), notifyCommandPending: vi.fn(async () => {}), notifyScheduledTaskTrouble: vi.fn(async () => {}), createNotification: vi.fn(),
 }));
 vi.mock("@/lib/notification/operation-task-events", () => ({ publishOperationTasksUpdated: vi.fn() }));
 vi.mock("@/lib/job/events", () => ({ recordJobEvent: vi.fn() }));
@@ -310,14 +310,6 @@ describe("S1-P2-12: playbook runs execute side by side, up to a bound", () => {
 describe("Ops polish: a cron playbook missed by hours is not fired late", () => {
   const due = new Date("2026-12-08T03:00:00Z");
   const cronRow = (extra: Row = {}) => playbookRow({ triggerType: "cron", triggerConfig: { expression: "0 3 * * *" }, nextRunAt: due, teamId: null, ...extra });
-
-  it("knows a stale occurrence from a recent one, with a configurable window", () => {
-    expect(resolvePlaybookCronGraceMs(undefined)).toBe(DEFAULT_PLAYBOOK_CRON_GRACE_MS);
-    expect(resolvePlaybookCronGraceMs("15")).toBe(15 * 60_000);
-    expect(resolvePlaybookCronGraceMs("-5")).toBe(DEFAULT_PLAYBOOK_CRON_GRACE_MS);
-    expect(isStalePlaybookCronOccurrence(due, new Date(due.getTime() + 10 * 60_000))).toBe(false);
-    expect(isStalePlaybookCronOccurrence(due, new Date(due.getTime() + 6 * 60 * 60_000))).toBe(true);
-  });
 
   it("runs a recent catch-up, skips a stale one (audited, schedule moved on), and parks an expression with no next date", async () => {
     db.playbook.findUnique.mockResolvedValue(cronRow());

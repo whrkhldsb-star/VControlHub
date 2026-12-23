@@ -5,6 +5,8 @@ import { assertRequesterMayExecuteCommand } from "@/lib/auth/command-execution-a
 import { loadJobOwnerSession } from "@/lib/auth/owner-session";
 import { serverTeamWhere } from "@/lib/auth/team-scope";
 import { config } from "@/lib/config/env";
+import { formatDateTime } from "@/lib/datetime/format";
+import { isMissedRun, plannedRunGraceMs } from "@/lib/datetime/missed-run";
 import { isPrismaInitializationError, prismaErrorCode } from "@/lib/errors/adapters";
 import { AppError, BusinessError } from "@/lib/errors";
 import { enqueueTickIfIdle } from "@/lib/job/active-job";
@@ -58,8 +60,14 @@ async function dispatchDueTask(task: {
       return true;
     }
   }
+  if (occurrence && isMissedRun(occurrence, new Date())) {
+    const time = formatDateTime(occurrence, "zh");
+    await recordTaskRun(task.id, t("backend.scheduled-task.missedRun", { time, minutes: plannedRunGraceMs() / 60_000 }), "missed", expected, time);
+    logger.warn("Scheduled task missed its run: the platform was not running", { taskId: task.id, taskName: task.name, occurrence: occurrence.toISOString() });
+    return false;
+  }
   if (task.serverIds.length === 0 || !task.createdById) {
-    await recordTaskRun(task.id, t("backend.scheduled-task.skippedMissingTargetOrCreator"), "skipped", expected);
+    await recordTaskRun(task.id, t("backend.scheduled-task.skippedMissingTargetOrCreator"), "failed", expected);
     return false;
   }
 
@@ -86,7 +94,7 @@ async function dispatchDueTask(task: {
     await recordTaskRun(
       task.id,
       t("backend.scheduled-task.skippedRequesterNotAuthorized", { reason }),
-      "skipped", expected,
+      "failed", expected,
     );
     logger.warn("Scheduled task skipped: requester no longer authorized", {
       taskId: task.id,
@@ -107,7 +115,7 @@ async function dispatchDueTask(task: {
       await recordTaskRun(
         task.id,
         t("backend.scheduled-task.skippedTargetOsMismatch", { reason }),
-        "skipped",
+        "failed",
         expected,
       );
       logger.warn("Scheduled task skipped: target identity or operating system mismatch", {
