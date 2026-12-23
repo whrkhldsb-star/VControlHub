@@ -435,7 +435,7 @@ describe("alert rules client", () => {
 			await user.click(await ruleAction(user, "build · CPU 使用率 · CPU", "这条规则不再监视 build"));
 			const dialog = screen.getByRole("dialog");
 			expect(dialog).toHaveTextContent("不再监视 build？");
-			expect(dialog).toHaveTextContent("“CPU”不再检查 build，其余节点照常监视");
+			expect(dialog).toHaveTextContent("“CPU”继续监视其余节点，不再检查它");
 			expect(dialog).not.toHaveTextContent("平台管理员");
 			vi.mocked(api.patch).mockResolvedValueOnce({ paused: false });
 			answer([{ ...rule, excludedServerIds: ["s2"] }]);
@@ -453,7 +453,7 @@ describe("alert rules client", () => {
 			const alone = page({ rules: [{ ...rule, serverIds: ["s2"] }] });
 			await screen.findByRole("heading", { name: "build · CPU 使用率" });
 			await user.click(await ruleAction(user, "build · CPU 使用率 · CPU", "这条规则不再监视 build"));
-			expect(screen.getByRole("dialog")).toHaveTextContent("“CPU”只监视 build，因此会暂停这条规则");
+			expect(screen.getByRole("dialog")).toHaveTextContent("“CPU”只监视这一台，因此会暂停这条规则");
 			expect(within(screen.getByRole("dialog")).getByRole("button", { name: "暂停规则" })).toBeEnabled();
 			alone.unmount();
 

@@ -25,7 +25,7 @@ export function RuleTargetsField({ servers, value, onChange }: {
 	const toggle = (id: string) => onChange({ ...value, serverIds: serverIds.includes(id) ? serverIds.filter((other) => other !== id) : [...serverIds, id] });
 
 	return (
-		<div role="group" aria-labelledby={labelId} className="space-y-1.5">
+		<div role="group" aria-labelledby={labelId} className="min-w-0 space-y-1.5">
 			<span id={labelId} className="ui-label block">{t("alertRulesPage.createForm.targetNodes")}</span>
 			<div data-tile className="flex flex-wrap gap-1.5 p-2">
 				{servers.length === 0 ? (

@@ -54,7 +54,7 @@ function LeaveServerOutDialog({ target: { rule, serverId, serverName: server }, 
 			open
 			title={t("alertRulesPage.leaveOut.title", { server })}
 			description={<>
-				{t(alone ? "alertRulesPage.leaveOut.aloneDesc" : "alertRulesPage.leaveOut.desc", { rule: rule.name, server })}
+				{t(alone ? "alertRulesPage.leaveOut.aloneDesc" : "alertRulesPage.leaveOut.desc", { rule: rule.name })}
 				{granted.length > 0 ? (
 					<span className="mt-2 block text-[var(--warning)]">
 						{t("alertRulesPage.leaveOut.channelsWait", { channels: granted.map((channel) => channelLabel(t, channel)).join(t("common.listSeparator")) })}
