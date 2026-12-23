@@ -38,7 +38,8 @@ try {
   await docker("run", "--detach", "--name", database, "--network", network, "--env-file", databaseEnv, "postgres:16-alpine");
   let databaseReady = false;
   for (let attempt = 0; attempt < 60; attempt++) {
-    try { await docker("exec", database, "pg_isready", "-U", "smoke", "-d", "vcontrolhub_ci_smoke"); databaseReady = true; break; }
+    // Over TCP: the server that sets up a new database answers on the socket only, and stops again.
+    try { await docker("exec", database, "pg_isready", "-h", "127.0.0.1", "-U", "smoke", "-d", "vcontrolhub_ci_smoke"); databaseReady = true; break; }
     catch { await delay(1_000); }
   }
   if (!databaseReady) throw new Error("Disposable PostgreSQL did not become ready");
