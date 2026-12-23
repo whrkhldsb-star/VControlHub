@@ -69,7 +69,7 @@ describe("S3-P2-11: the file Agent", () => {
     expect(card).toContain('copy("commands", buildFileAgentCommands(setup))');
     expect(card).toContain('copy("config", buildFileAgentConfig(setup))');
     // The commands are copied once the directory is a usable one.
-    expect(card).toContain("disabled={!rootReady}");
+    expect(card).toContain('blockedReason={rootReady ? undefined : t("storagePage.agent.rootFirst")}');
     for (const key of ["storagePage.agent.stepDirectory", "storagePage.agent.stepProgram", "storagePage.agent.stepCommands", "storagePage.agent.insecureHub", "storagePage.agent.tokenOnce"]) {
       expect(storagePageCopy.zh[key], key).toBeTruthy();
       expect(storagePageCopy.en[key], key).toBeTruthy();

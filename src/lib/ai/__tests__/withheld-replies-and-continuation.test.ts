@@ -191,7 +191,8 @@ describe("S1-P2-1 / S1-P2-2 continuing after an aborted stream, and after confir
     expect(client).toMatch(/window\.addEventListener\("beforeunload", warn\)/);
     // An open conversation without a question is gone on with; every other one is left through the guard.
     expect(client).toMatch(/onNewConv=\{\(\) => \{\s*if \(unused\)[^\n]+\s*else leaveGuarded\(/);
-    expect(client.match(/leaveGuarded\(\(\) => requestSettingsAction\(/g)).toHaveLength(2);
+    // A new conversation, another one from the list, and the one a provider just added starts.
+    expect(client.match(/leaveGuarded\(\(\) => requestSettingsAction\(/g)).toHaveLength(3);
     for (const key of ["title", "streaming", "running", "stay", "confirm"]) {
       expect(aiZh[`aiPage.leave.${key}`], key).toBeTruthy();
       expect(aiEn[`aiPage.leave.${key}`], key).toBeTruthy();

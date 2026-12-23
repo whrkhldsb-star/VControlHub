@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
-import { screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 
 const db = vi.hoisted(() => {
   const model = () => ({
@@ -57,7 +57,11 @@ describe("Shard 2 polish", () => {
     expect(renderDiffValue("secret", t, 60, "password")).toBe(browserT("settingsClient.maskedSecret", "en"));
     const props = { expanded: false, onToggleExpand: vi.fn(), saving: false, onClick: vi.fn() };
     const { rerender } = renderWithI18n(createElement(SaveButtonWithDiff, { ...props, pendingChanges: [] }), { locale: "en" });
-    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    // It says why when it is pressed, so it stays reachable.
+    const save = screen.getByRole("button", { name: "Save" });
+    expect(save).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(save);
+    expect(props.onClick).not.toHaveBeenCalled();
     rerender(createElement(SaveButtonWithDiff, { ...props, pendingChanges: [{ key: "k", labelKey: "l", oldValue: "a", newValue: "b", riskLevel: "low", sectionId: "s", fieldType: "text" }] }));
     expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
   });

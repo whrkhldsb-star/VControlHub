@@ -104,7 +104,7 @@ describe("FieldRollbackButton", () => {
     expect(screen.queryByRole("button", { name: /恢复/ })).toBeNull();
   });
 
-  it("is disabled when value already equals defaultValue", () => {
+  it("cannot be used when the value already equals the default", () => {
     wrap(
       <FieldRollbackButton
         field={makeField()}
@@ -114,10 +114,10 @@ describe("FieldRollbackButton", () => {
               />,
     );
     const btn = screen.getByRole("button", { name: /恢复/ });
-    expect(btn).toBeDisabled();
+    expect(btn).toHaveAttribute("aria-disabled", "true");
   });
 
-  it("is disabled when value is empty (treats empty as 'no value yet')", () => {
+  it("cannot be used when the value is empty (treats empty as 'no value yet')", () => {
     wrap(
       <FieldRollbackButton
         field={makeField()}
@@ -127,7 +127,7 @@ describe("FieldRollbackButton", () => {
               />,
     );
     const btn = screen.getByRole("button", { name: /恢复/ });
-    expect(btn).toBeDisabled();
+    expect(btn).toHaveAttribute("aria-disabled", "true");
   });
 
   it("calls onChange with defaultValue when clicked", async () => {
