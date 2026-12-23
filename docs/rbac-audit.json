@@ -1,11 +1,11 @@
 {
-  "generatedAt": "2026-12-23T11:43:27.833Z",
+  "generatedAt": "2026-12-23T13:29:05.683Z",
   "summary": {
     "permissionsInList": 54,
     "rolesDefined": 4,
-    "apiRoutesAudited": 239,
+    "apiRoutesAudited": 240,
     "pagesAudited": 60,
-    "callSitesAudited": 1064,
+    "callSitesAudited": 1068,
     "driftCount": 0,
     "driftByCode": {
       "perm-not-in-list": 0,
@@ -2339,6 +2339,22 @@
         {
           "path": "src/app/api/alert-incidents/route.ts",
           "line": 163
+        },
+        {
+          "path": "src/app/api/alert-rules/channels/route.ts",
+          "line": 12
+        },
+        {
+          "path": "src/app/api/alert-rules/channels/route.ts",
+          "line": 12
+        },
+        {
+          "path": "src/app/api/alert-rules/channels/route.ts",
+          "line": 20
+        },
+        {
+          "path": "src/app/api/alert-rules/channels/route.ts",
+          "line": 20
         },
         {
           "path": "src/app/api/alert-rules/route.ts",
