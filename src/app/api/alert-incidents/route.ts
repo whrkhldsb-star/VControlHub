@@ -18,7 +18,7 @@ import {
   resolveAlertIncidentManually,
 } from "@/lib/alert/incidents";
 import { canSeeIncidentDelivery, incidentOwnership } from "@/lib/alert/incident-visibility";
-import { incidentClosureCauses } from "@/lib/alert/incident-access";
+import { incidentClosureCauses, incidentDataStops } from "@/lib/alert/incident-access";
 import { auditUserAction } from "@/lib/auth/audit-log";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { hasBearerAuthorization } from "@/lib/auth/bearer-token";
@@ -82,7 +82,7 @@ export async function GET(request: Request) {
       const last = incidents.at(-1);
       // A pinned row outside the page must not move its cursor.
       if (linked && !incidents.some(row => row.id === linked.id)) incidents.unshift(linked);
-      const causes = await incidentClosureCauses(incidents);
+      const [causes, dataStops] = await Promise.all([incidentClosureCauses(incidents), incidentDataStops(incidents)]);
       return jsonResponse({
         nextCursor: rows.length > INCIDENT_PAGE_SIZE && last ? encodeAlertIncidentCursor(last) : null,
         incidents: incidents.map((i) => {
@@ -128,6 +128,7 @@ export async function GET(request: Request) {
             lastNotifyError: delivery ? i.lastNotifyError ?? null : null,
             resolvedAt: i.resolvedAt?.toISOString() ?? null,
             closureCause: causes.get(i.id),
+            dataStopped: dataStops.has(i.id) ? { since: dataStops.get(i.id)?.toISOString() ?? null } : null,
             createdAt: i.createdAt.toISOString(),
             escalationMinutes: i.rule?.escalationMinutes ?? 30,
             onCallUserIds: delivery ? i.rule?.onCallUserIds ?? [] : [],

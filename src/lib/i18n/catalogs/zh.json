@@ -840,6 +840,8 @@
   "alertRulesPage.incidents.acknowledgedBy": "确认人：{name}",
   "alertRulesPage.incidents.manual": "手动关闭，未验证恢复",
   "alertRulesPage.incidents.recovered": "采样确认已恢复",
+  "alertRulesPage.incidents.noDataSince": "这台服务器自 {date} 起没有数据：上面的数值是那时最后测到的，不是现在的读数。",
+  "alertRulesPage.incidents.noData": "这台服务器已经没有数据：上面的数值是最后测到的，不是现在的读数。",
   "alertRulesPage.incidents.focusMissingTitle": "未找到通知中的告警事件",
   "alertRulesPage.incidents.focusMissing": "事件可能已删除，或不在你可查看的范围内。",
   "alertRulesPage.incidents.managedByPlatform": "由平台处理",

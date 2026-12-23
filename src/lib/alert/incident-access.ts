@@ -239,3 +239,20 @@ export async function incidentClosureCauses(incidents: Array<{ id: string; statu
     ORDER BY r.id, a."createdAt" DESC`;
   return new Map(rows.map(row => [row.id, row.cause]));
 }
+
+/**
+ * Open measurement incidents whose server sends no values any more: its latest sample carried none (the host did not
+ * answer, or could not be read), so the incident's value is the last one measured, not a current reading. Each maps
+ * to the time of the server's last sample with values, or null when none is kept.
+ */
+export async function incidentDataStops(incidents: Array<{ id: string; status: string; metric: string; serverId: string | null }>) {
+  const open = incidents.filter(row => row.status !== "RESOLVED" && row.serverId && row.metric !== "server_offline");
+  if (!open.length) return new Map<string, Date | null>();
+  const serverIds = [...new Set(open.map(row => row.serverId!))];
+  const rows = await prisma.$queryRaw<Array<{ id: string; last_data_at: Date | null }>>`
+    SELECT s.id, (SELECT MAX(m."createdAt") FROM metric_snapshots m WHERE m."serverId" = s.id AND m."isOnline") AS last_data_at
+    FROM unnest(${serverIds}::text[]) AS s(id)
+    WHERE (SELECT m."isOnline" FROM metric_snapshots m WHERE m."serverId" = s.id ORDER BY m."createdAt" DESC LIMIT 1) = false`;
+  const stopped = new Map(rows.map(row => [row.id, row.last_data_at]));
+  return new Map(open.filter(row => stopped.has(row.serverId!)).map(row => [row.id, stopped.get(row.serverId!) ?? null]));
+}

@@ -30,6 +30,7 @@ const mocks = vi.hoisted(() => ({
 	resolveAlertIncidentManually: vi.fn(),
 	hasAlertOnCallDuty: vi.fn(),
 	auditUserAction: vi.fn(),
+	incidentDataStops: vi.fn(async () => new Map<string, Date | null>()),
 	guardCalls: [] as Record<string, unknown>[],
 }));
 
@@ -40,6 +41,10 @@ vi.mock("@/lib/alert/incidents", () => ({
 	hasAlertOnCallDuty: mocks.hasAlertOnCallDuty,
 }));
 vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
+vi.mock("@/lib/alert/incident-access", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/alert/incident-access")>()),
+	incidentDataStops: mocks.incidentDataStops,
+}));
 
 vi.mock("@/lib/auth/api-guard", () => ({
 	withApiRoute: vi.fn(async (request: Request, options: any, handler: any) => {
@@ -208,7 +213,14 @@ describe("/api/alert-incidents", () => {
 				onCallUserIds: ["u_2"],
 				canAcknowledge: true,
 				ownedByPlatform: false,
+				dataStopped: null,
 			});
+		});
+
+		it("[F-21] says since when an open measurement incident's server has sent no data", async () => {
+			mocks.incidentDataStops.mockResolvedValueOnce(new Map([["inc_1", new Date("2026-08-31T10:05:00.000Z")]]));
+			const payload = (await (await route.GET(req("GET"))).json()) as { incidents: Array<Record<string, unknown>> };
+			expect(payload.incidents[0]?.dataStopped).toEqual({ since: "2026-08-31T10:05:00.000Z" });
 		});
 
 		it("drops the raw rule relation instead of spreading it into the response", async () => {

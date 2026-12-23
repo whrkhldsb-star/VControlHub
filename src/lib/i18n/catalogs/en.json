@@ -840,6 +840,8 @@
   "alertRulesPage.incidents.acknowledgedBy": "Acknowledged by {name}",
   "alertRulesPage.incidents.manual": "Closed manually. Recovery unverified.",
   "alertRulesPage.incidents.recovered": "Recovery confirmed by sampling.",
+  "alertRulesPage.incidents.noDataSince": "No data from this server since {date}: the value above is the last one measured then, not a current reading.",
+  "alertRulesPage.incidents.noData": "No data from this server any more: the value above is the last one measured, not a current reading.",
   "alertRulesPage.incidents.focusMissingTitle": "The alert from the notification was not found",
   "alertRulesPage.incidents.focusMissing": "The incident may have been deleted or be outside your scope.",
   "alertRulesPage.incidents.managedByPlatform": "Managed by platform",

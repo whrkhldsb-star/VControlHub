@@ -40,6 +40,17 @@ describe("AlertIncidentsSection", () => {
 		expect(actions.ackIncident).toHaveBeenCalledWith("team", "2026-11-01T00:00:00.000Z");
 	});
 
+	it("[F-21] says an open measurement incident has had no data since its server's last values, not a current reading", () => {
+		render(<AlertIncidentsSection {...actions} incidents={[
+			incident("silent", { serverId: "s1", dataStopped: { since: "2026-11-01T00:30:00.000Z" } }),
+			incident("gone", { serverId: "s2", dataStopped: { since: null } }),
+			incident("live", { serverId: "s3", dataStopped: null }),
+		]} />);
+		expect(document.getElementById(incidentRowId("silent"))).toHaveTextContent(/这台服务器自 .+ 起没有数据：上面的数值是那时最后测到的，不是现在的读数。/);
+		expect(document.getElementById(incidentRowId("gone"))).toHaveTextContent("这台服务器已经没有数据");
+		expect(document.getElementById(incidentRowId("live"))).not.toHaveTextContent("没有数据");
+	});
+
 	describe("S4-P2-1: an incident of a platform rule", () => {
 		it("shows “managed by platform” where the acknowledge button could only answer “not found”", async () => {
 			render(<AlertIncidentsSection {...actions} incidents={[

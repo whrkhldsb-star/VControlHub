@@ -234,6 +234,13 @@ function IncidentRow({ incident, focused, busyAction, ackIncident, resolveIncide
 					) : null}
 				</div>
 				<p className="mt-1 break-words text-xs text-[var(--text-secondary)]">{incidentDetail(incident, t)}</p>
+				{!closed && incident.dataStopped ? (
+					<p className="mt-1 text-xs text-[var(--warning)]">
+						{incident.dataStopped.since
+							? t("alertRulesPage.incidents.noDataSince", { date: formatDateTime(incident.dataStopped.since, locale) })
+							: t("alertRulesPage.incidents.noData")}
+					</p>
+				) : null}
 				{closed && (
 					<p className="mt-1 text-xs text-[var(--text-secondary)]">
 						{[
