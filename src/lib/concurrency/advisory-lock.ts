@@ -25,16 +25,15 @@ const logger = createLogger("advisory-lock");
  */
 export class AdvisoryLockBusyError extends AppError {
   readonly namespace: string;
+  /** The message's key, for a caller that answers in another language than this process's. */
+  readonly messageKey: string;
 
   constructor(namespace: string, reason: "held" | "pool", cause: unknown) {
-    super({
-      code: "CONFLICT",
-      status: 409,
-      message: t(reason === "held" ? "backend.concurrency.lockBusy" : "backend.concurrency.lockPoolBusy"),
-      cause,
-    });
+    const messageKey = reason === "held" ? "backend.concurrency.lockBusy" : "backend.concurrency.lockPoolBusy";
+    super({ code: "CONFLICT", status: 409, message: t(messageKey), cause });
     this.name = "AdvisoryLockBusyError";
     this.namespace = namespace;
+    this.messageKey = messageKey;
   }
 }
 

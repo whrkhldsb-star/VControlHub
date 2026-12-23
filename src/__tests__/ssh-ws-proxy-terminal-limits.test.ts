@@ -128,6 +128,17 @@ function fill({ socket, write }: Awaited<ReturnType<typeof terminal>>, target = 
 	return socket.send.mock.calls.at(-1)![1] as (error?: Error) => void;
 }
 
+it("tells a browser to try again while its server is held for a change, without calling it a failed sign-in", async () => {
+	const { registerTerminalSession } = await import("@/lib/server/terminal-handover");
+	const { AdvisoryLockBusyError } = await import("@/lib/concurrency/advisory-lock");
+	vi.mocked(registerTerminalSession).mockRejectedValueOnce(new AdvisoryLockBusyError("server-delete", "held", null));
+	const socket = await connect();
+	expect(connected(socket)).toBe(false);
+	expect(frames(socket)).toContainEqual({ type: "error", data: "Another operation on this resource is still in progress. Try again shortly." });
+	expect(socket.close).toHaveBeenCalledWith(1013, expect.any(String));
+	expect(state.streams).toHaveLength(0);
+});
+
 it("bounds each socket at 4 MiB without inspecting another session on output", async () => {
 	const other = await terminal();
 	const writer = await terminal();

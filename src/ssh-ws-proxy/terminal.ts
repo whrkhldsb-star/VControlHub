@@ -1,4 +1,5 @@
 import { WebSocket } from "ws";
+import { AdvisoryLockBusyError } from "@/lib/concurrency/advisory-lock";
 import { t } from "@/lib/i18n/service-translations";
 import { registerTerminalSession } from "@/lib/server/terminal-handover";
 import { closeSocket } from "@/lib/ws/close-socket";
@@ -202,8 +203,10 @@ export async function attachTerminal(ws: WebSocket, request: TerminalRequest) {
 				endShellSession(shell, { key: "backend.sshTerminal.authFailed" });
 				if (ws.readyState === WebSocket.OPEN) closeSocket(ws, 1008);
 			});
-		} catch {
-			stopTerminal(say("backend.sshTerminal.authFailed"), 1008, true);
+		} catch (error) {
+			// A change of the server (a transfer, an Agent install) is under way: the browser tries again by itself.
+			if (error instanceof AdvisoryLockBusyError) stopTerminal(say(error.messageKey), 1013);
+			else stopTerminal(say("backend.sshTerminal.authFailed"), 1008, true);
 			return;
 		}
 		if (shell.ended) { shell.releaseRegistration(); return; }
