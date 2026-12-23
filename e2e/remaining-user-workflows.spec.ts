@@ -344,7 +344,7 @@ test("Docker refresh and logs remain usable", async ({ page }) => {
 test("audit filters and AI/AI Ops unavailable-provider experience stay usable", async ({ page }) => {
 	await login(page);
 	await page.goto("/audit");
-	const search = page.getByRole("searchbox", { name: /搜索动作、用户、IP、服务器或文件|Search action, user, IP, server or file/i });
+	const search = page.getByRole("searchbox", { name: /搜索动作、用户、命令、服务器、IP 或文件|Search action, user, command, server, IP or file/i });
 	await search.fill("qa-image");
 	await page.getByRole("button", { name: /^(搜索|Search)$/i }).click();
 	await search.fill("");

@@ -56,7 +56,7 @@ test("inventory filters span all pages and keyboard tabs have named panels", asy
   await expect(page.locator("[data-server-card]")).toHaveCount(0);
   await page.getByRole("button", { name: /清除筛选|Clear filters/ }).click();
   await expect(page.locator("[data-server-card]")).toHaveCount(12);
-  const tabs = page.getByRole("tablist", { name: /VPS|actions/i }).getByRole("tab");
+  const tabs = page.getByRole("tablist", { name: /服务器快捷操作|Server quick actions/i }).getByRole("tab");
   await tabs.first().focus();
   await page.keyboard.press("ArrowRight");
   await expect(tabs.nth(1)).toBeFocused();
