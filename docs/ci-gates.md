@@ -33,6 +33,10 @@ built with the Go release its `go.mod` names under `toolchain`, in CI and for a 
 raise that line when the check names the standard library, publish a release and pin it
 (`scripts/pin-native-agent-release.mjs`), or installed Agents keep the old one.
 
+A `v*` tag starts `.github/workflows/release.yml`, which builds and publishes the release. It runs
+`npm run verify` only for a commit without a green CI run on `main`: tag a commit after its run has
+passed and the release is there within ten minutes.
+
 A run on `main` takes about half an hour, because no long job waits for another:
 the browser jobs and DAST wait for `static-gates` alone (a tree that does not build
 has no pages to look at), not for the unit and database suites. One run therefore

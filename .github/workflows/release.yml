@@ -6,6 +6,7 @@ on:
       - "v*"
 
 permissions:
+  actions: read
   contents: write
 
 jobs:
@@ -76,10 +77,22 @@ jobs:
           rm -f drift-report.txt
           echo 'No drift between schema and migrations.'
 
-      - name: Verify tag and project
+      - name: Verify tag
+        run: npm run version:check -- "$GITHUB_REF_NAME"
+
+      # CI runs every check of `verify` and more. A commit it found green on main is not checked a second time,
+      # which took three quarters of a release's half hour; any other commit is checked here.
+      - name: Verify project
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          npm run version:check -- "$GITHUB_REF_NAME"
-          npm run verify
+          green="$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
+            -f head_sha="$(git rev-parse HEAD)" -f branch=main -f event=push -f status=success --jq .total_count)" || green=0
+          if [ "$green" -gt 0 ]; then
+            echo "CI verified this commit on main."
+          else
+            npm run verify
+          fi
 
       - name: Build versioned source package
         run: |

@@ -18,6 +18,16 @@ describe("release workflow", () => {
     expect(release).toMatch(/vch-agent-\*.*unsigned preview.*vch-files-\*.*offline Ed25519/);
   });
 
+  it("checks a commit that CI has not found green on main, and only that", async () => {
+    const release = await readFile(path.resolve(process.cwd(), ".github/workflows/release.yml"), "utf8");
+    // The very commit that is released, not the newest one, and never a run of a pull request or another branch.
+    expect(release).toMatch(/workflows\/ci\.yml\/runs" \\\n\s+-f head_sha="\$\(git rev-parse HEAD\)" -f branch=main -f event=push -f status=success/);
+    // A question GitHub does not answer counts as "not green".
+    expect(release).toContain("--jq .total_count)\" || green=0");
+    expect(release).toMatch(/if \[ "\$green" -gt 0 \]; then\n[^\n]*\n\s+else\n\s+npm run verify\n\s+fi/);
+    expect(release.indexOf("npm run verify")).toBeLessThan(release.indexOf("gh release create"));
+  });
+
   it("writes a portable checksum containing only the archive basename", async () => {
     const workflow = await readFile(
       path.resolve(process.cwd(), ".github/workflows/release.yml"),
