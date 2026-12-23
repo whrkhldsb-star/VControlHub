@@ -215,6 +215,8 @@ describe("TextPreviewClient editable mode", () => {
     render(<TextPreviewClient href="/download/readme.txt" name="readme.txt" initialLine={3} />);
     expect(await screen.findByText("搜索文本")).toBeVisible();
     expect(screen.getByText("跳转行号")).toBeVisible();
+    // The jump waits for the highlighter, a module loaded on its own: its lines take the place of the plain ones.
+    await waitFor(() => expect(scrollIntoView).toHaveBeenCalled());
     expect(scrollIntoView.mock.contexts[0]).toBe(screen.getByText("gamma").parentElement);
     expect(document.querySelector('pre [aria-current="location"]')).toHaveTextContent("gamma");
 
