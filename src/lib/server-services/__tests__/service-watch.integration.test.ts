@@ -65,6 +65,18 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("tell me whe
 		expect(answers.every((answer) => answer.rule?.id === rules[0]!.id && answer.rule.state === "on")).toBe(true);
 	});
 
+	it("does not hand the platform's own webhook to a customer whose member marks the first service", async () => {
+		const platform = await prisma.alertRule.create({ data: { name: `${id} platform offline`, metric: "server_offline", operator: "eq", threshold: 1, notifyChannels: ["in_app", "webhook"], webhookUrl: "https://hook.invalid/platform", teamId: null, cooldownMinutes: 15, escalationMinutes: 30, createdAt: new Date(0) } });
+		try {
+			const { server } = await markServiceWatch(outsider, foreign, "nginx.service");
+			await ensureServiceDownRule(outsider, server);
+			const rule = await prisma.alertRule.findFirstOrThrow({ where: { teamId: other, metric: "service_down" } });
+			expect(rule).toMatchObject({ notifyChannels: ["in_app"], webhookUrl: null });
+		} finally {
+			await prisma.alertRule.delete({ where: { id: platform.id } });
+		}
+	});
+
 	it("creates it switched off for an account that may not write rules, and never again once deleted", async () => {
 		const { server } = await markServiceWatch(filer, lone, "nginx.service");
 		const first = await ensureServiceDownRule(filer, server);

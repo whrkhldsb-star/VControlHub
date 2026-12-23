@@ -5,7 +5,7 @@
  * Marking a service with no enabled rule of that metric covering its server creates one for the server's customer (the
  * platform for a server of none), once per customer: a rule its owner deleted is not created again. It notifies where
  * the customer's enabled offline rule does (else the platform's), in-app alone when there is none; the platform's own
- * mailbox and bots only when a platform administrator marks (`mayUsePlatformChannels`). An account that may not write
+ * mailbox, bots and webhook only when a platform administrator marks (`mayUsePlatformChannels`). An account that may not write
  * rules creates it switched off, for an administrator to switch on.
  */
 import { createHash } from "node:crypto";
@@ -64,7 +64,9 @@ export async function ensureServiceDownRule(session: TeamSession, server: { id: 
 	const teamId = server.teamId;
 	const offline = await offlineRuleRouting(teamId);
 	const platformChannels = !teamId || isGlobalTeamManager(session);
-	const webhookUrl = offline?.notifyChannels.includes("webhook") ? offline.webhookUrl : null;
+	// A customer's rule may be renamed and kept by its people: the platform's own webhook is not handed to them.
+	const ownWebhook = platformChannels || offline?.teamId === teamId;
+	const webhookUrl = ownWebhook && offline?.notifyChannels.includes("webhook") ? offline.webhookUrl : null;
 	const routed = (offline?.notifyChannels ?? []).filter((channel) => (platformChannels || !isPlatformChannel(channel)) && (channel !== "webhook" || webhookUrl));
 	// Whoever marked the service reads it on the site in any case.
 	const notifyChannels = [...new Set(["in_app", ...routed])];
