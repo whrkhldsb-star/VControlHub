@@ -2,6 +2,8 @@ import { BusinessError, ConflictError, NotFoundError, ValidationError } from "@/
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { t } from "@/lib/i18n/service-translations";
 import { executeDeleteFile } from "@/lib/files/delete-operation";
+import { joinRecentDeletesBelow } from "@/lib/files/folder-delete-batch";
+import { createLogger } from "@/lib/logging";
 import {
   assertNotRecycled,
   getStorageDriverCapabilities,
@@ -15,7 +17,9 @@ import { openRepresentation, putConditionsPass } from "./representation";
  * WebDAV DELETE puts the entry in the recycle bin, as a delete in the file manager does, and through the same
  * operation: the index rows are marked, the entry's share links revoked, the bytes stay. A mounted drive, an rclone
  * sync or a client's delete can then be undone until the bin is purged, and the bytes count towards the space
- * until then. A client may write the same name again at once: the recycled object steps aside for it.
+ * until then. A client may write the same name again at once: the recycled object steps aside for it. A client
+ * deletes a folder file by file and then the folder: what it deleted below the folder just before joins the
+ * folder's batch, so the bin shows the folder once and restoring it brings everything back.
  */
 export async function handleWebDavDelete(
   ctx: WebDavContext, headers = new Headers(),
@@ -45,6 +49,11 @@ export async function handleWebDavDelete(
   });
   if (preconditionFailed) return new Response(null, { status: 412 });
   if (result.error) throw new ConflictError(result.error);
+  if (entry.entryType === "DIRECTORY") {
+    // The folder is in the bin by now: what only tidies the bin's list must not answer that delete with an error.
+    await joinRecentDeletesBelow({ storageNodeId: ctx.storageNodeId, folderEntryId: entry.id, userId: ctx.session.userId, caseInsensitive })
+      .catch((error: unknown) => createLogger("webdav:delete").warn("A deleted folder's earlier deletes stay entries of their own", { storageNodeId: ctx.storageNodeId, fileEntryId: entry.id, error }));
+  }
   return new Response(null, { status: 204 });
 }
 
