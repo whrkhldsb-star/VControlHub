@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-23T14:29:29.614Z",
+  "generatedAt": "2026-12-23T16:21:37.039Z",
   "summary": {
     "permissionsInList": 54,
     "rolesDefined": 4,
@@ -244,7 +244,7 @@
         },
         {
           "path": "src/app/servers/page.tsx",
-          "line": 36
+          "line": 38
         }
       ],
       "pages": [
@@ -1008,7 +1008,7 @@
         },
         {
           "path": "src/app/servers/page.tsx",
-          "line": 35
+          "line": 37
         }
       ],
       "pages": [
@@ -1185,7 +1185,7 @@
         },
         {
           "path": "src/app/servers/page.tsx",
-          "line": 33
+          "line": 35
         },
         {
           "path": "src/app/snippets/page.tsx",
@@ -1307,7 +1307,7 @@
         },
         {
           "path": "src/app/servers/page.tsx",
-          "line": 34
+          "line": 36
         }
       ],
       "pages": [
@@ -3233,7 +3233,7 @@
         },
         {
           "path": "src/app/servers/page.tsx",
-          "line": 32
+          "line": 34
         }
       ],
       "pages": [
@@ -3387,7 +3387,7 @@
         },
         {
           "path": "src/app/servers/page.tsx",
-          "line": 31
+          "line": 33
         }
       ],
       "pages": [

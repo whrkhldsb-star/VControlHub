@@ -10,7 +10,7 @@ Hub 固定了 `vch-agent` 的发布版本后（`src/lib/server/agent/native-rele
 - 一条命令和它启动的所有进程属于同一个 Job Object，超时或取消时整棵进程树一起结束，不依赖 `taskkill`。命令正常结束时放开 Job Object，留在后台的程序继续运行。
 - 领取的命令和执行结果先写入本机的状态目录：Agent 重启后不会重复执行同一条命令，已完成但还没送达的结果会补交给 Hub。
 
-安装命令先下载并校验程序，再等脚本 Agent 交回领取的任务，然后移除脚本 Agent 并启动新任务，一般在一分钟内完成（`src/lib/server/agent/native-windows-install.ts`，步骤见 [agent-files/README.md](../agent-files/README.md)）。以后的更新在节点详情点“更新到 …”即可，由在线的 Agent 自己完成，不需要登录目标机（`src/lib/server/agent/native-update.ts`）。
+安装命令先下载并校验程序，再等脚本 Agent 交回领取的任务，然后移除脚本 Agent 并启动新任务，一般在一分钟内完成（`src/lib/server/agent/native-windows-install.ts`，步骤见 [agent-files/README.md](../agent-files/README.md)）。以后的更新在节点详情点“更新到 …”即可，由在线的 Agent 自己完成，不需要登录目标机（`src/lib/server/agent/native-update.ts`）。有多台时，服务器页顶部会列出还在用旧版本的服务器，按一次即可逐台更新：上一台用新版本连回来，才更新下一台（`src/app/servers/use-agent-updates.ts`）。
 
 ## 背景
 

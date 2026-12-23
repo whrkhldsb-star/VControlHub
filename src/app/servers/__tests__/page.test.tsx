@@ -7,6 +7,7 @@ import { ToastProvider } from "@/components/toast-provider";
 const serviceMocks = vi.hoisted(() => ({
   listServerProfilesMock: vi.fn(),
   downWatchedServicesOf: vi.fn(async (_ids: string[]) => new Map<string, string[]>()),
+  listOutdatedNativeAgents: vi.fn(async (): Promise<{ latest: string; servers: { id: string; name: string; online: boolean }[] } | null> => null),
 }));
 
 const defaultServer = {
@@ -119,7 +120,9 @@ vi.mock("@/lib/server/inventory", () => ({
   },
 }));
 vi.mock("@/lib/server-services", () => ({ downWatchedServicesOf: serviceMocks.downWatchedServicesOf }));
+vi.mock("@/lib/server/agent/outdated-agents", () => ({ listOutdatedNativeAgents: serviceMocks.listOutdatedNativeAgents }));
 
+import { sessionHasPermission } from "@/lib/auth/authorization";
 import { api, apiRequest } from "@/lib/http/api-client";
 
 // 自动探测默认开启，进入 /servers 后会立即调用 /api/servers/monitor。
@@ -207,9 +210,23 @@ describe("ServersPage", () => {
     expect(screen.queryByText("服务器总数")).not.toBeInTheDocument();
     const line = screen.getByRole("link", { name: "关注的服务未运行：nginx.service、napcat.service" });
     expect(line).toHaveAttribute("href", `/servers/${defaultServer.id}/services`);
-    // [r8 part 8] The card's most pressing line is as high as a thumb on a phone or a touch screen, as the menu's links are.
+    // The card's most pressing line is as high as a thumb on a phone or a touch screen, as the menu's links are.
     expect(line).toHaveClass("max-lg:min-h-11", "any-pointer-coarse:min-h-11");
     expect(screen.getAllByRole("link", { name: /关注的服务未运行/ })).toHaveLength(1);
+  });
+
+  it("offers a newer Agent to whoever may change servers, and to nobody else", async () => {
+    serviceMocks.listServerProfilesMock.mockResolvedValue([defaultServer]);
+    serviceMocks.listOutdatedNativeAgents.mockResolvedValue({ latest: "vch-agent/9.9.9", servers: [{ id: "win", name: "win-1", online: true }] });
+    const { unmount } = renderPage(await ServersPage({}));
+    expect(screen.getByRole("button", { name: "更新 1 台" })).toBeInTheDocument();
+    unmount();
+
+    vi.mocked(sessionHasPermission).mockImplementation((_session, permission) => permission !== "server:write");
+    renderPage(await ServersPage({}));
+    expect(screen.queryByRole("button", { name: "更新 1 台" })).not.toBeInTheDocument();
+    vi.mocked(sessionHasPermission).mockReturnValue(true);
+    serviceMocks.listOutdatedNativeAgents.mockResolvedValue(null);
   });
 
   it("renders managed server cards and management form", async () => {

@@ -6,11 +6,13 @@ import { listLiveCustomerOptions } from "@/lib/user";
 import { seesAllCustomers } from "@/lib/auth/team-scope";
 import { PageGuide } from "@/components/page-guide";
 import { PageShell, PageHeader } from "@/components/page-shell";
+import { listOutdatedNativeAgents } from "@/lib/server/agent/outdated-agents";
 import { downWatchedServicesOf } from "@/lib/server-services";
 import { logError } from "@/lib/logging";
 import { getServerLocale, t as translate, type TFn } from "@/lib/i18n/translations";
 
 import { getServerFormOptions } from "./actions-form-options";
+import { AgentUpdateNotice } from "./agent-update-notice";
 import { ServerOperationPanel } from "./server-operation-panel";
 import { ServerCreateForm } from "./server-create-form";
 import { SshKeyCreateForm } from "./ssh-key-create-form";
@@ -37,14 +39,15 @@ export default async function ServersPage({ searchParams }: { searchParams?: Pro
 	// A platform administrator in the all-customers view picks the customer inside the create forms: those
 	// refused only after everything was typed, and switching the sidebar customer reloaded the page and lost it.
 	const choosesCustomer = canManageServers && seesAllCustomers(session);
-	let inventory, formOptions, targetCustomer, customerOptions;
+	let inventory, formOptions, targetCustomer, customerOptions, outdatedAgents;
 	try {
-		[inventory, formOptions, targetCustomer, customerOptions] = await Promise.all([
+		[inventory, formOptions, targetCustomer, customerOptions, outdatedAgents] = await Promise.all([
 			getServerInventory(session, await searchParams),
 			canManageServers ? getServerFormOptions() : Promise.resolve({ sshKeys: [] }),
 			// The create forms name the customer this render belongs to and send its id back.
 			canManageServers ? currentCustomerLabel(session) : Promise.resolve(undefined),
 			choosesCustomer ? listLiveCustomerOptions() : Promise.resolve(undefined),
+			canManageServers ? listOutdatedNativeAgents(session) : Promise.resolve(null),
 		]);
 	} catch (e) {
 		logError("[ServersPage] Data fetch error:", e);
@@ -81,6 +84,7 @@ export default async function ServersPage({ searchParams }: { searchParams?: Pro
 			<PageGuide className="mb-5" title={t("serversPage.connectionGuide")} steps={[t("serversPage.terminalModes"), t("serversPage.desktopModes")]} />
 
 			{stats.total > 0 ? <ServerFleetCounts counts={stats} active={inventory.query.status} t={t} /> : null}
+			{outdatedAgents ? <AgentUpdateNotice {...outdatedAgents} /> : null}
 
 			<AutoProbeProvider>
 			<ServerTabLayout

@@ -23,6 +23,7 @@ The managed `Server` and its endpoint, credentials, customer, lifecycle, Agent i
 | `agent/python.ts`, `agent/powershell.ts`, `agent/self-update.ts` | Versioned host scripts and idle Linux updates |
 | `agent/linux-install.ts`, `agent/windows-install.ts`, `agent/removal.ts` | SSH installation, Windows bootstrap and identity-bound cleanup |
 | `agent/native-release.ts`, `agent/native-release-pin.ts`, `agent/native-windows-install.ts` | The pinned native Windows build and its one-line install |
+| `agent/native-update.ts`, `agent/outdated-agents.ts` | Bringing the pinned build to a connected native Agent, and the servers that run an older one |
 | `service-direct-gateway.ts`, `direct-gateway-key.ts` | Direct access configuration and gateway key versions |
 | `service-deletion-impact.ts`, `service-profile-deletion.ts` | Dependency checks, transactional removal and remote cleanup |
 
