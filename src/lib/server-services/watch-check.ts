@@ -13,11 +13,14 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { readableSystem, readFrom } from "./read";
 import { NO_SYSTEMD_MARK } from "./systemd";
-import { parseWatch, watchProgram } from "./watch-program";
+import { parseWatch, watchProgram, type WatchReading } from "./watch-program";
 import { recordServiceReadings, recordWatchCheckFailure } from "./watch-store";
 
 /** Servers read at once: each read waits for an Agent or an SSH login. */
 const CONCURRENCY = 4;
+
+/** The Agent runs a Windows program under cmd.exe, which takes 8,191 characters: more names than these are asked for in turn. */
+const WINDOWS_NAMES_PER_READ = 25;
 
 const firstLine = (text: string) => text.split(/\r?\n/).map((line) => line.trim()).find(Boolean)?.slice(0, 300) ?? "";
 
@@ -26,16 +29,22 @@ async function checkServer(server: Awaited<ReturnType<typeof markedServers>>[num
 	const at = new Date();
 	try {
 		const system = readableSystem(server);
-		const program = watchProgram(system, names);
-		const read = await readFrom({}, server, system === "windows" ? encodePowerShellProgram(program) : program);
-		signal.throwIfAborted();
-		const readings = read.exitCode === 0 ? parseWatch(system, read.stdout, names) : null;
-		if (!readings) {
-			const reason = read.exitCode !== 0
-				? apiCopy("apiCopy.services.read.failed", { v0: firstLine(maskCommandOutput(read.stderr, 2_000) ?? "") || `exit ${read.exitCode}` })
-				: read.stdout.includes(NO_SYSTEMD_MARK) ? apiCopy("apiCopy.services.system.unsupported") : apiCopy("apiCopy.services.watch.incomplete");
-			await recordWatchCheckFailure(server.id, reason, at);
-			return false;
+		const perRead = system === "windows" ? WINDOWS_NAMES_PER_READ : names.length;
+		const readings: WatchReading[] = [];
+		for (let from = 0; from < names.length; from += perRead) {
+			const asked = names.slice(from, from + perRead);
+			const program = watchProgram(system, asked);
+			const read = await readFrom({}, server, system === "windows" ? encodePowerShellProgram(program) : program);
+			signal.throwIfAborted();
+			const seen = read.exitCode === 0 ? parseWatch(system, read.stdout, asked) : null;
+			if (!seen) {
+				const reason = read.exitCode !== 0
+					? apiCopy("apiCopy.services.read.failed", { v0: firstLine(maskCommandOutput(read.stderr, 2_000) ?? "") || `exit ${read.exitCode}` })
+					: read.stdout.includes(NO_SYSTEMD_MARK) ? apiCopy("apiCopy.services.system.unsupported") : apiCopy("apiCopy.services.watch.incomplete");
+				await recordWatchCheckFailure(server.id, reason, at);
+				return false;
+			}
+			readings.push(...seen);
 		}
 		await recordServiceReadings(server.id, readings, at, { checked: true });
 		return true;

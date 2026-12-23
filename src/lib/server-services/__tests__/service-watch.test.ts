@@ -58,6 +58,11 @@ describe("the watch read on Windows", () => {
 		expect(encodePowerShellProgram(script)).toMatch(/^powershell/i);
 	});
 
+	it("fits the command line of the Agent with the names one read asks for", () => {
+		const names = Array.from({ length: 25 }, (_, index) => `Vendor Service ${String(index).padStart(2, "0")} with a longer name`);
+		expect(encodePowerShellProgram(windowsWatchScript(names)).length).toBeLessThan(8_100);
+	});
+
 	it("refuses a name that could leave its literal", () => {
 		expect(() => windowsWatchScript(["a' ; Stop-Computer ; '"])).toThrow();
 		expect(() => windowsWatchScript(["W3SVC*"])).toThrow();
