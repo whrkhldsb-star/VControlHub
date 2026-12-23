@@ -1,11 +1,11 @@
 {
-  "generatedAt": "2026-12-23T07:27:28.820Z",
+  "generatedAt": "2026-12-23T08:50:01.531Z",
   "summary": {
     "permissionsInList": 54,
     "rolesDefined": 4,
-    "apiRoutesAudited": 238,
+    "apiRoutesAudited": 239,
     "pagesAudited": 60,
-    "callSitesAudited": 1058,
+    "callSitesAudited": 1064,
     "driftCount": 0,
     "driftByCode": {
       "perm-not-in-list": 0,
@@ -1142,6 +1142,22 @@
         {
           "path": "src/app/api/servers/[id]/services/route.ts",
           "line": 37
+        },
+        {
+          "path": "src/app/api/servers/[id]/services/watches/route.ts",
+          "line": 35
+        },
+        {
+          "path": "src/app/api/servers/[id]/services/watches/route.ts",
+          "line": 35
+        },
+        {
+          "path": "src/app/api/servers/[id]/services/watches/route.ts",
+          "line": 48
+        },
+        {
+          "path": "src/app/api/servers/[id]/services/watches/route.ts",
+          "line": 48
         },
         {
           "path": "src/app/api/servers/operation-targets/route.ts",
@@ -2326,39 +2342,39 @@
         },
         {
           "path": "src/app/api/alert-rules/route.ts",
-          "line": 229
+          "line": 231
         },
         {
           "path": "src/app/api/alert-rules/route.ts",
-          "line": 229
+          "line": 231
         },
         {
           "path": "src/app/api/alert-rules/route.ts",
-          "line": 257
+          "line": 259
         },
         {
           "path": "src/app/api/alert-rules/route.ts",
-          "line": 290
+          "line": 292
         },
         {
           "path": "src/app/api/alert-rules/route.ts",
-          "line": 290
+          "line": 292
         },
         {
           "path": "src/app/api/alert-rules/route.ts",
-          "line": 349
+          "line": 351
         },
         {
           "path": "src/app/api/alert-rules/route.ts",
-          "line": 349
+          "line": 351
         },
         {
           "path": "src/app/api/alert-rules/route.ts",
-          "line": 368
+          "line": 370
         },
         {
           "path": "src/app/api/alert-rules/route.ts",
-          "line": 368
+          "line": 370
         },
         {
           "path": "src/app/dashboard-content.tsx",
@@ -2741,6 +2757,14 @@
         {
           "path": "src/app/api/servers/[id]/services/route.ts",
           "line": 25
+        },
+        {
+          "path": "src/app/api/servers/[id]/services/watches/route.ts",
+          "line": 22
+        },
+        {
+          "path": "src/app/api/servers/[id]/services/watches/route.ts",
+          "line": 22
         },
         {
           "path": "src/app/api/servers/[id]/uptime/route.ts",

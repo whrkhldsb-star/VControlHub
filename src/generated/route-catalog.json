@@ -1,11 +1,11 @@
 {
-  "generatedAt": "2026-12-23T06:51:05.948Z",
+  "generatedAt": "2026-12-23T08:49:52.935Z",
   "summary": {
     "sidebarMain": 28,
     "sidebarSystem": 11,
     "sidebarMobile": 4,
     "pages": 60,
-    "apiRoutes": 238,
+    "apiRoutes": 239,
     "permissionsDefined": 54
   },
   "sidebar": {
@@ -5464,6 +5464,48 @@
           ]
         ],
         "POST": [
+          [
+            "command:create"
+          ]
+        ]
+      }
+    },
+    {
+      "path": "/api/servers/[id]/services/watches",
+      "file": "src/app/api/servers/[id]/services/watches/route.ts",
+      "methods": [
+        "DELETE",
+        "GET",
+        "POST"
+      ],
+      "guardMode": "withApiRoute",
+      "declaredPermissions": [
+        "command:create",
+        "server:read"
+      ],
+      "methodPermissions": {
+        "GET": [
+          "server:read"
+        ],
+        "POST": [
+          "command:create"
+        ],
+        "DELETE": [
+          "command:create"
+        ]
+      },
+      "methodPermissionGroups": {
+        "GET": [
+          [
+            "server:read"
+          ]
+        ],
+        "POST": [
+          [
+            "command:create"
+          ]
+        ],
+        "DELETE": [
           [
             "command:create"
           ]

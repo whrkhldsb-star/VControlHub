@@ -1,6 +1,6 @@
 # VControlHub RBAC Audit Report
 
-> Generated: 2026-12-23T07:27:28.820Z | Permissions: 54 | Roles: 4 | API routes: 238 | Pages: 60 | Drift: 0
+> Generated: 2026-12-23T08:50:01.531Z | Permissions: 54 | Roles: 4 | API routes: 239 | Pages: 60 | Drift: 0
 
 This report cross-references four RBAC sources of truth:
 1. `src/lib/auth/rbac.ts` — `PERMISSIONS` tuple + `DEFAULT_ROLE_PERMISSIONS` map
@@ -41,7 +41,7 @@ This report cross-references four RBAC sources of truth:
 | `backup:read` | admin | 1 | 0 | 12 |
 | `backup:restore` | admin | 1 | 0 | 7 |
 | `command:approve` | admin | 5 | 4 | 39 |
-| `command:create` | admin, operator | 8 | 1 | 37 |
+| `command:create` | admin, operator | 8 | 1 | 41 |
 | `command:execute` | admin, operator | 4 | 1 | 23 |
 | `command:read` | admin, operator, viewer, storage_manager | 8 | 3 | 47 |
 | `cost:manage` | admin, operator | 1 | 0 | 26 |
@@ -60,7 +60,7 @@ This report cross-references four RBAC sources of truth:
 | `playbook:read` | admin, operator | 3 | 1 | 18 |
 | `playbook:run` | admin, operator | 1 | 0 | 15 |
 | `role:manage` | admin | 0 | 4 | 4 |
-| `server:read` | admin, operator, viewer, storage_manager | 17 | 3 | 75 |
+| `server:read` | admin, operator, viewer, storage_manager | 17 | 3 | 77 |
 | `server:sftp:unrestricted` | admin | 0 | 3 | 6 |
 | `server:ssh` | admin, operator | 3 | 2 | 49 |
 | `server:write` | admin, operator | 2 | 2 | 34 |
