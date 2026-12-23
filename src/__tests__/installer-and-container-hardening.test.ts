@@ -40,13 +40,10 @@ describe("W6 — Shard 6 & Backup/Deploy/Prisma/TimeZone audit fixes", () => {
 		}
 
 		const pkg = JSON.parse(readText("package.json")) as { scripts: Record<string, string> };
-		expect(pkg.scripts["build:runtime"]).toContain("scripts/reset-password.ts");
-		expect(pkg.scripts["build:runtime"]).toContain("scripts/reset-2fa.ts");
-		expect(pkg.scripts["build:runtime"]).toContain("scripts/upload-recovery.ts");
-		expect(pkg.scripts["build:runtime"]).toContain("scripts/seal-stored-secrets.ts");
-		expect(pkg.scripts["admin:reset-password"]).toContain("dist/reset-password.js");
-		expect(pkg.scripts["admin:reset-2fa"]).toContain("dist/reset-2fa.js");
-		expect(pkg.scripts["upload:recovery"]).toContain("dist/upload-recovery.js");
+		// An installation holds no tsx: what an administrator runs there has to be built.
+		const tools = Object.values(pkg.scripts).flatMap((script) => /run-tool\.mjs ([\w-]+)/.exec(script)?.[1] ?? []);
+		expect(tools).toEqual(expect.arrayContaining(["reset-password", "reset-2fa", "upload-recovery"]));
+		for (const tool of [...tools, "seal-stored-secrets"]) expect(pkg.scripts["build:runtime"]).toContain(`scripts/${tool}.ts`);
 	});
 
 	it("P2-3 & P2-4: schema-local migrations and LF/CRLF + compatible checksum handling", () => {

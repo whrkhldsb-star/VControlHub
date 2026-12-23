@@ -36,7 +36,7 @@ function resolveDatasourceUrl(): string {
 export default defineConfig({
   schema: "prisma/schema.prisma",
   migrations: {
-    seed: "npm run prisma:seed",
+    seed: "npm run db:seed",
   },
   datasource: {
     url: resolveDatasourceUrl(),

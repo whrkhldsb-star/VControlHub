@@ -64,10 +64,10 @@ Prisma 7 本项目使用 `prisma.config.ts` 读取 `DATABASE_URL`，执行命令
 set -a; . ./.env.local; set +a
 npm run prisma:generate
 npm run prisma:deploy
-npm run prisma:seed
+npm run db:seed
 ```
 
-`prisma:seed` 会创建/更新权限、角色和初始管理员；再次执行不会覆盖已修改过的管理员密码。
+`db:seed` 会创建/更新权限、角色和初始管理员；再次执行不会覆盖已修改过的管理员密码。
 
 上面的命令适用于新建的空数据库。升级已有数据的数据库时改用发布迁移 `node scripts/release-migrate.mjs --pre-migrate-backup --seed`（`deploy.sh`、`deploy/upgrade.sh` 都这样做）：它在迁移之后还会用 `ENCRYPTION_KEY` 加密旧版本留下的明文凭据；某个已保存的凭据无法用当前密钥解开时，它会停止并列出表、列和行 id，详见 `deploy/README.md` 的“统一发布迁移”。
 

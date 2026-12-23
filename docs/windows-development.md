@@ -28,7 +28,7 @@ npm run dev
 
 说明：
 
-- 从 2026-09 起，所有 `tsx` 驱动的 npm 脚本（`db:seed`、`route:catalog`、`rbac:audit` 等）会自动加载项目根目录的 `.env`（`--env-file-if-exists=.env`）。此前需要手动导出环境变量，这是跨平台修复，Linux 同样受益。
+- 从 2026-09 起，需要数据库的 `tsx` 脚本（`db:seed`、`admin:consistency-check` 等）会自动加载项目根目录的 `.env`（`--env-file-if-exists=.env`）。此前需要手动导出环境变量，这是跨平台修复，Linux 同样受益。
 - `prisma generate` 通过 `prisma.config.ts` 读取 `.env`，因此 `.env` 必须先于它创建（`DATABASE_URL` 占位值即可，generate 不连接数据库）。
 - Windows 上生成密钥示例（无 openssl 时）：
 

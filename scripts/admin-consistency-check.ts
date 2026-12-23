@@ -3,21 +3,11 @@
  * 退出码: 0=状态一致/已轮换, 1=不一致/异常。
  *
  * 用法:
- *   npx tsx scripts/admin-consistency-check.ts
  *   npm run admin:consistency-check
  */
-import { config } from "dotenv";
-
-// systemd uses .env.runtime. Load it before importing auth config so module-level
-// constants see the same values as production; local/dev files are fallbacks.
-config({ path: ".env.runtime", override: false });
-config({ path: ".env.local", override: false });
-config({ path: ".env", override: false });
+import { verifyAdminPasswordConsistency } from "../src/lib/auth/bootstrap";
 
 const main = async () => {
-	const { verifyAdminPasswordConsistency } = await import(
-		"../src/lib/auth/bootstrap"
-	);
 	const result = await verifyAdminPasswordConsistency();
 	if (result.ok) {
 		console.log(
