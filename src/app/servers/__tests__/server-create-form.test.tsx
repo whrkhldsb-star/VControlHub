@@ -30,7 +30,7 @@ describe("ServerCreateForm", () => {
     expect(document.querySelector('[name="sshKeyId"]')).toBeNull();
     expect(document.querySelector('[name="storagePath"]')).toBeNull();
     expect(screen.queryByRole("group", { name: "连接方式" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "保存 Windows VPS" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "保存 Windows 服务器" })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("操作系统"), { target: { value: "LINUX" } });
     expect(document.querySelector('[name="port"]')).toHaveValue(22);
     // Blank: the server picks the login user's own folder, not /root/drive for everyone.
@@ -80,7 +80,7 @@ describe("ServerCreateForm", () => {
 
   it("names Linux Agent installation requirements before the first connection", () => {
     render(<ServerCreateForm sshKeys={[]} />);
-    fireEvent.click(screen.getByRole("button", { name: /节点 Agent/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Agent/ }));
     expect(screen.getByText(/Python 3\.5.*systemd.*root.*免密.*sudo/)).toBeVisible();
   });
 
@@ -164,7 +164,7 @@ describe("ServerCreateForm", () => {
     );
     const form = document.querySelector('form:has(input[name="host"])') as HTMLFormElement;
 
-    await user.type(screen.getByLabelText("节点名称"), "production-vps");
+    await user.type(screen.getByLabelText("服务器名称"), "production-vps");
     await user.type(screen.getByLabelText("IP / 主机名"), "203.0.113.104");
     await user.clear(screen.getByLabelText("端口"));
     await user.type(screen.getByLabelText("端口"), "48163");
@@ -182,7 +182,7 @@ describe("ServerCreateForm", () => {
       />,
     );
 
-    expect(screen.getByLabelText("节点名称")).toHaveValue("production-vps");
+    expect(screen.getByLabelText("服务器名称")).toHaveValue("production-vps");
     expect(screen.getByLabelText("IP / 主机名")).toHaveValue("203.0.113.104");
     expect(screen.getByLabelText("端口")).toHaveValue(48163);
     expect(screen.getByLabelText("SSH 密钥")).toHaveValue("key-1");

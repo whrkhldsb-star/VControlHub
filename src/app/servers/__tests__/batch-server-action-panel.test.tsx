@@ -18,9 +18,9 @@ const servers = [
 
 async function disable(name: string) {
 	fireEvent.click(screen.getByRole("checkbox", { name: new RegExp(name) }));
-	fireEvent.click(screen.getByRole("button", { name: "停用节点" }));
+	fireEvent.click(screen.getByRole("button", { name: "停用服务器" }));
 	await act(async () => {
-		fireEvent.click(screen.getByRole("button", { name: "确认停用 1 台节点" }));
+		fireEvent.click(screen.getByRole("button", { name: "确认停用 1 台服务器" }));
 	});
 	await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
 }
@@ -35,15 +35,15 @@ describe("BatchServerActionPanel", () => {
 		renderWithI18n(<BatchServerActionPanel servers={servers} enabledCount={2} />);
 		fireEvent.click(screen.getByRole("checkbox", { name: /香港生产节点/ }));
 		fireEvent.click(screen.getByRole("checkbox", { name: /东京生产节点/ }));
-		fireEvent.click(screen.getByRole("button", { name: "停用节点" }));
+		fireEvent.click(screen.getByRole("button", { name: "停用服务器" }));
 
-		const confirm = screen.getByRole("button", { name: "确认停用 2 台节点" });
+		const confirm = screen.getByRole("button", { name: "确认停用 2 台服务器" });
 		const cancel = screen.getByRole("button", { name: "取消" });
 		expect(cancel.compareDocumentPosition(confirm) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-		expect(screen.queryByRole("button", { name: "停用节点" })).not.toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: "停用服务器" })).not.toBeInTheDocument();
 
 		fireEvent.click(cancel);
-		expect(screen.getByRole("button", { name: "停用节点" })).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "停用服务器" })).toBeInTheDocument();
 		expect(screen.getByRole("checkbox", { name: /香港生产节点/ })).toBeChecked();
 		expect(post).not.toHaveBeenCalled();
 	});
@@ -59,6 +59,6 @@ describe("BatchServerActionPanel", () => {
 		await disable("东京生产节点");
 		expect(post).toHaveBeenCalledTimes(2);
 		expect(screen.getByRole("checkbox", { name: /东京生产节点/ })).not.toBeChecked();
-		expect(screen.getByRole("button", { name: "停用节点" })).toBeDisabled();
+		expect(screen.getByRole("button", { name: "停用服务器" })).toBeDisabled();
 	});
 });

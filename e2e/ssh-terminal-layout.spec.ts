@@ -79,7 +79,7 @@ test("terminal grid fits the visible dialog and matches the PTY in every window 
 			await installDirectSession(context);
 			const page = await context.newPage();
 			await page.goto(`/servers?query=${serverId}`);
-			await page.getByRole("tab", { name: /VPS 总览/ }).or(page.getByRole("button", { name: /VPS 总览/ })).first().click();
+			await page.getByRole("tab", { name: /服务器总览/ }).or(page.getByRole("button", { name: /服务器总览/ })).first().click();
 			const card = page.locator("[data-server-card]").filter({ has: page.getByRole("heading", { name: serverId, exact: true }) });
 			await card.getByRole("button", { name: /SSH 终端|SSH terminal|终端/i }).click();
 			const dialog = page.locator('[data-ssh-terminal-dialog="true"]');

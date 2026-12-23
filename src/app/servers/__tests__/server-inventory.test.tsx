@@ -25,7 +25,7 @@ describe("server inventory navigation", () => {
   });
   it("keeps filters available after an empty result and resets them", () => {
     renderWithI18n(<ServerInventory inventory={{ ...inventory, servers: [], stats: { ...inventory.stats, matching: 0 }, query: { operatingSystem: "all", query: "none", status: "disabled", mode: "AGENT", page: 1 } }} canManageServers canUseSshTerminal />);
-    expect(screen.getByText("没有匹配的节点")).toBeVisible();
+    expect(screen.getByText("没有匹配的服务器")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "清除筛选" }));
     expect(push).toHaveBeenCalledWith("/servers#servers-nodes", { scroll: false });
   });

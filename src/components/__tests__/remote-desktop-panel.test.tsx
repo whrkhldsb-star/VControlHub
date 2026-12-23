@@ -128,9 +128,9 @@ it.each([
 });
 
 it("shows the ticket API's own sentence for a refusal it words", async () => {
-  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ code: "BUSINESS_RULE_FAILED", message: "此节点未启用 RDP", error: "此节点未启用 RDP" }), { status: 422 })));
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ code: "BUSINESS_RULE_FAILED", message: "此服务器未启用 RDP", error: "此服务器未启用 RDP" }), { status: 422 })));
   renderPanel();
-  await waitFor(() => expect(overlay()).toHaveTextContent("此节点未启用 RDP"));
+  await waitFor(() => expect(overlay()).toHaveTextContent("此服务器未启用 RDP"));
   expect(Socket.instances).toHaveLength(0);
 });
 

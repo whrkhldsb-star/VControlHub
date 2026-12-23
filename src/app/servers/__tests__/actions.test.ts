@@ -129,7 +129,7 @@ describe("server routes", () => {
     const result = await serverRequest("create", formData);
 
     expect(result.error).toBeUndefined();
-    expect(result.success).toContain("VPS 节点已纳管");
+    expect(result.success).toContain("服务器已纳管");
     expect(result.success).toContain("自动配置项需要处理");
     expect(result.success).toContain("connect ETIMEDOUT");
     expect(createServerProfileMock).toHaveBeenCalledWith(
@@ -199,7 +199,7 @@ describe("server routes", () => {
     const result = await serverRequest("create", formData);
 
     expect(result.error).toBeUndefined();
-    expect(result.success).toContain("节点配置已保存为停用状态");
+    expect(result.success).toContain("服务器配置已保存为停用状态");
     expect(result.success).toContain("connect ECONNREFUSED 203.0.113.104:22");
     expect(createServerProfileMock).toHaveBeenCalledWith(
       expect.objectContaining({ saveAsDraftOnConnectionFailure: true }),
@@ -238,7 +238,7 @@ describe("server routes", () => {
     const result = await serverRequest("update", formData);
 
     expect(result.error).toBeUndefined();
-    expect(result.success).toBe("VPS 节点已更新并通过连接校验。");
+    expect(result.success).toBe("服务器已更新并通过连接校验。");
     expect(updateServerProfileMock).toHaveBeenCalledWith(
       "srv_1",
       expect.objectContaining({
@@ -296,7 +296,7 @@ describe("server routes", () => {
 
     expect(result).toMatchObject({
       details: { relatedStorageCount: 0 },
-      error: "请输入 VPS 名称“prod”以确认删除。",
+      error: "请输入服务器名称“prod”以确认删除。",
     });
     expect(deleteServerProfileMock).not.toHaveBeenCalled();
   });
@@ -330,7 +330,7 @@ describe("server routes", () => {
     const result = await serverRequest("delete", formData);
 
     // In words: the sentence listed the fields of the count ("files=4, scheduledTasks=1").
-    expect(result.error).toBe("该 VPS 仍被业务数据引用，暂不能删除：文件 4 个、定时任务 1 个。请先迁移或移除这些内容。");
+    expect(result.error).toBe("该服务器仍被业务数据引用，暂不能删除：文件 4 个、定时任务 1 个。请先迁移或移除这些内容。");
     expect(deleteServerProfileMock).not.toHaveBeenCalled();
   });
 
@@ -344,7 +344,7 @@ describe("server routes", () => {
     const result = await serverRequest("delete", formData);
 
     expect(result.error).toBeUndefined();
-    expect(result.success).toBe("节点已删除。");
+    expect(result.success).toBe("服务器已删除。");
     expect(deleteServerProfileMock).toHaveBeenCalledWith("srv_1", expect.objectContaining({ userId: "user_1" }));
     expect(revalidatePathMock).toHaveBeenCalledWith("/servers");
     expect(revalidatePathMock).toHaveBeenCalledWith("/storage");

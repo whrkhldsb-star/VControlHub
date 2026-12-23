@@ -35,7 +35,7 @@ describe("updating a native Windows Agent through itself", () => {
 	});
 
 	it.each([
-		["the server is not a Windows server on an Agent the caller may manage", () => mocks.findFirst.mockResolvedValue(null), "节点 Agent 模式"],
+		["the server is not a Windows server on an Agent the caller may manage", () => mocks.findFirst.mockResolvedValue(null), "切换为 Agent 模式"],
 		["it runs the pinned build already", () => mocks.findFirst.mockResolvedValue({ ...server, agentVersion: "vch-agent/9.8.7" }), "无需更新"],
 		["it runs the script Agent, which a new credential replaces", () => mocks.findFirst.mockResolvedValue({ ...server, agentVersion: "1.5.7" }), "无需更新"],
 		["no build is pinned", () => { mocks.pin = null; }, "尚未固定"],

@@ -59,7 +59,7 @@ describe("server edit form credentials", () => {
 
   it("asks for an explicit key on a mode switch and keeps the original selection if cancelled", async () => {
     renderForm();
-    await userEvent.click(screen.getByRole("button", { name: /节点 Agent/ }));
+    await userEvent.click(screen.getByRole("button", { name: /Agent/ }));
     expect(screen.getByLabelText("SSH 密钥")).toHaveValue("");
     expect(screen.getByLabelText("SSH 密钥")).toBeRequired();
     await userEvent.click(screen.getByRole("button", { name: /SSH 直连|直连 SSH/ }));

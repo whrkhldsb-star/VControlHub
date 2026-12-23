@@ -159,7 +159,7 @@ describe("POST /api/servers/[id]/reload", () => {
     const response = await POST(request(body), params);
 
     expect(response.status).toBe(400);
-    await expect(response.json()).resolves.toEqual({ error: "此操作仅支持 Linux 节点" });
+    await expect(response.json()).resolves.toEqual({ error: "此操作仅支持 Linux 服务器" });
     expect(execRemoteCommandMock).not.toHaveBeenCalled();
     expect(buildSshParamsFromServerMock).not.toHaveBeenCalled();
   });

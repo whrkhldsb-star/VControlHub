@@ -118,7 +118,7 @@ test.describe("live production acceptance", () => {
       .then(() => true)
       .catch(() => false);
     if (!existingCardReady) {
-      const addTab = page.getByRole("tab", { name: /添加 VPS|Add VPS/i });
+      const addTab = page.getByRole("tab", { name: /添加服务器|Add server/i });
       if (await addTab.isVisible().catch(() => false)) await addTab.click();
       const form = page.locator("form", { has: page.locator("#serverName") });
       await form.locator("#serverName").fill(liveName);
@@ -824,7 +824,7 @@ test.describe("live production acceptance", () => {
         .getByLabel(/每次运行前需要审批|Require approval before every run/i)
         .uncheck();
       const targetNodes = page.getByRole("group", {
-        name: /目标节点|Target servers/i,
+        name: /目标服务器|Target servers/i,
       });
       const scheduledTarget = targetNodes.locator("label", {
         hasText: liveName,
@@ -918,7 +918,7 @@ test.describe("live production acceptance", () => {
         .getByRole("textbox", { name: /^(?:命令|Command)$/i })
         .fill(`printf '${marker}\\n' > '${markerPath}'`);
       const targets = page.getByRole("group", {
-        name: /目标 VPS|Target VPS/i,
+        name: /目标服务器|Target server/i,
       });
       const target = targets.locator("label", { hasText: liveName });
       await expect(target).toBeVisible();
@@ -1075,7 +1075,7 @@ test.describe("live production acceptance", () => {
     };
     const selectRemoteTarget = async () => {
       const targetSelect = page.getByRole("combobox", {
-        name: /部署节点|Target node/i,
+        name: /部署服务器|Target server/i,
       });
       await expect(targetSelect.locator("option")).toHaveCount(2, {
         timeout: 30_000,

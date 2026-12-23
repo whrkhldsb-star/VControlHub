@@ -279,7 +279,7 @@ describe("collectServerMetrics", () => {
 
 		const result = await collectServerMetrics("server_win_direct");
 
-		expect(result).toEqual({ serverId: "server_win_direct", error: "This operation supports Linux nodes only" });
+		expect(result).toEqual({ serverId: "server_win_direct", error: "This operation supports Linux servers only" });
 		expect(buildSshParamsFromServerMock).not.toHaveBeenCalled();
 	});
 

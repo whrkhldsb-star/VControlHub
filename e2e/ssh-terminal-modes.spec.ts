@@ -22,7 +22,7 @@ test.skip(process.env.E2E_SSH_LAB !== "1", "set E2E_SSH_LAB=1 with the app and s
 
 async function openTerminal(page: Page, serverName: string) {
 	await page.goto("/servers", { waitUntil: "networkidle" });
-	await page.getByRole("tab", { name: /VPS 总览/ }).or(page.getByRole("button", { name: /VPS 总览/ })).first().click();
+	await page.getByRole("tab", { name: /服务器总览/ }).or(page.getByRole("button", { name: /服务器总览/ })).first().click();
 	await page.getByText(serverName).first().waitFor();
 	// Each browser project has its own server; open exactly that one.
 	await page.getByRole("button", { name: `打开 ${serverName} SSH 终端` }).click();

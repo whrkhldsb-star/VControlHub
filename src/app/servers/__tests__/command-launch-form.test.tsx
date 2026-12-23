@@ -91,12 +91,12 @@ describe("CommandLaunchForm", () => {
 			</ToastProvider>,
 		);
 
-		await actor.click(screen.getByRole("button", { name: "选择全部启用节点" }));
+		await actor.click(screen.getByRole("button", { name: "选择全部已启用的服务器" }));
 		expect(screen.getByText(/已选择 2 台/)).toBeInTheDocument();
 		expect(screen.getAllByRole("checkbox", { checked: true })).toHaveLength(2);
 
 		await actor.click(screen.getByRole("button", { name: "取消全选" }));
-		expect(screen.getByText("请至少选择一台目标节点。")).toBeInTheDocument();
+		expect(screen.getByText("请至少选择一台目标服务器。")).toBeInTheDocument();
 	});
 
 	it("defaults to approval and does not expose direct execution without permission", async () => {

@@ -1740,7 +1740,7 @@ describe("server service", () => {
 
     await expect(
       setServerDirectGatewayEnabled("srv_local", true),
-    ).rejects.toThrow("本机节点无需启用目标服务器直连网关");
+    ).rejects.toThrow("本机服务器无需启用目标服务器直连网关");
 
     expect(execRemoteCommandMock).not.toHaveBeenCalled();
     expect(prisma.server.update).not.toHaveBeenCalled();
@@ -1783,7 +1783,7 @@ describe("server service", () => {
 
     await expect(
       setServerDirectGatewayEnabled("srv_orphan", true),
-    ).rejects.toThrow("仅绑定了 SFTP 存储节点的 VPS 才能启用目标服务器直连");
+    ).rejects.toThrow("仅绑定了 SFTP 存储节点的服务器才能启用目标服务器直连");
 
     expect(execRemoteCommandMock).not.toHaveBeenCalled();
     expect(prisma.server.update).not.toHaveBeenCalled();

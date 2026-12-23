@@ -176,7 +176,7 @@ describe("server direct gateway controls", () => {
       screen.getByRole("form", { name: "目标服务器直连网关控制" }),
     ).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("直连状态：网站中转");
-    expect(screen.getByText(/VPS 必须绑定 SFTP 存储节点/)).toBeInTheDocument();
+    expect(screen.getByText(/服务器必须绑定 SFTP 存储节点/)).toBeInTheDocument();
     expect(screen.getByText(/失败时仍保持网站中转/)).toBeInTheDocument();
   });
 
@@ -257,7 +257,7 @@ describe("server direct gateway controls", () => {
       />,
     );
 
-    await chooseFromMenu("删除节点", user);
+    await chooseFromMenu("删除服务器", user);
     expect(sent.mock.calls).toEqual([["delete", { serverId: "srv_1" }]]);
     await user.click(within(screen.getByRole("group", { name: "确认删除“prod”？" })).getByRole("button", { name: "取消" }));
 
@@ -283,14 +283,14 @@ describe("server direct gateway controls", () => {
       />,
     );
 
-    await chooseFromMenu("删除节点");
+    await chooseFromMenu("删除服务器");
     // The inline confirm is a labelled group, not a false modal (a11y fix:
     // it has no focus trap/overlay, so role="alertdialog"+aria-modal was wrong).
     expect(screen.getByRole("group", { name: "确认删除“prod”？" })).toBeInTheDocument();
     expect(
-      screen.getByLabelText("输入 VPS 名称“prod”确认删除"),
+      screen.getByLabelText("输入服务器名称“prod”确认删除"),
     ).toBeInTheDocument();
-    expect(screen.getByText(/删除成功后节点会从 VPS 列表移除/)).toBeInTheDocument();
+    expect(screen.getByText(/删除成功后服务器会从服务器列表移除/)).toBeInTheDocument();
   });
 
   it("renders destructive-delete confirmation in English when locale is en", async () => {
@@ -312,12 +312,12 @@ describe("server direct gateway controls", () => {
       { locale: "en" },
     );
 
-    await chooseFromMenu("Delete node");
+    await chooseFromMenu("Delete server");
     expect(
       screen.getByRole("group", { name: "Delete “prod”?" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByLabelText("Type VPS name “prod” to confirm delete"),
+      screen.getByLabelText("Type server name “prod” to confirm delete"),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
   });
@@ -328,11 +328,11 @@ describe("server direct gateway controls", () => {
     const closeGuard = createRef<(action: () => void) => void>();
     render(<ServerCardActions serverId="srv_1" serverName="node" host="198.51.100.45" port={22}
       enabled canManageServers canUseSshTerminal operatingSystem={operatingSystem} onSshConnect={close} closeGuard={closeGuard} />);
-    await chooseFromMenu("编辑节点", user);
-    await user.type(screen.getByLabelText("节点名称"), "-draft");
+    await chooseFromMenu("编辑服务器", user);
+    await user.type(screen.getByLabelText("服务器名称"), "-draft");
     act(() => closeGuard.current?.(close));
     await user.click(screen.getByRole("button", { name: "继续编辑" }));
-    expect(screen.getByLabelText("节点名称")).toHaveValue("node-draft");
+    expect(screen.getByLabelText("服务器名称")).toHaveValue("node-draft");
     const protocol = operatingSystem === "WINDOWS" ? "rdp" : "ssh";
     const connect = operatingSystem === "WINDOWS" ? openRemoteDesktop : openTerminal;
     await user.click(document.querySelector(`[data-server-connection="${protocol}"]`)!);
@@ -347,7 +347,7 @@ describe("server direct gateway controls", () => {
     const user = userEvent.setup();
     render(<ServerCardActions serverId="srv_1" serverName="node" host="198.51.100.45" port={3389}
       enabled canManageServers canUseSshTerminal operatingSystem="WINDOWS" storageNodeId="masked" storagePath="" />);
-    await chooseFromMenu("编辑节点", user);
+    await chooseFromMenu("编辑服务器", user);
     expect(document.querySelector('[name="windowsSftpEnabled"]')).not.toBeChecked();
     expect(document.querySelector('[name="windowsSftpUsername"]')).toBeNull();
   });
@@ -382,12 +382,12 @@ describe("server direct gateway controls", () => {
       />,
     );
 
-    await chooseFromMenu("编辑节点", user);
+    await chooseFromMenu("编辑服务器", user);
 
     expect(
-      screen.getByRole("form", { name: "编辑 VPS 节点" }),
+      screen.getByRole("form", { name: "编辑服务器" }),
     ).toBeInTheDocument();
-    expect(screen.getByLabelText("节点名称")).toHaveValue("hk-node-01");
+    expect(screen.getByLabelText("服务器名称")).toHaveValue("hk-node-01");
     expect(screen.getByLabelText("IP / 域名")).toHaveValue("198.51.100.45");
     expect(screen.getByLabelText("SSH 端口")).toHaveValue(22);
     expect(screen.getByLabelText("用户名")).toHaveValue("root");
@@ -482,11 +482,11 @@ describe("a server's actions in its details", () => {
       canUseSshTerminal commandHref="/commands?serverId=srv_1" />);
     expect(screen.getByRole("link", { name: "运行命令" })).toHaveAttribute("href", "/commands?serverId=srv_1");
     // Nothing destructive stands open before it is chosen.
-    expect(screen.queryByRole("button", { name: "删除节点" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "停用节点" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "删除服务器" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "停用服务器" })).toBeNull();
     await user.click(screen.getByRole("button", { name: /的更多操作/ }));
     const items = (await screen.findAllByRole("menuitem")).map((item) => item.textContent);
-    expect(items).toEqual(["编辑节点", "重新验证主机指纹", "转移到其他客户", "停用节点", "删除节点"]);
+    expect(items).toEqual(["编辑服务器", "重新验证主机指纹", "转移到其他客户", "停用服务器", "删除服务器"]);
   });
 
   it("leads to the server's services from the same row, for a reader as well, and not for a disabled server", () => {
@@ -500,26 +500,26 @@ describe("a server's actions in its details", () => {
   it("[G-08] asks before it disables, and says what stops", async () => {
     const user = userEvent.setup();
     render(<ServerCardActions serverId="srv_1" serverName="prod" host="203.0.113.10" port={22} enabled canManageServers />);
-    await chooseFromMenu("停用节点", user);
+    await chooseFromMenu("停用服务器", user);
     const dialog = screen.getByRole("dialog", { name: "停用“prod”？" });
     expect(dialog).toHaveTextContent("资料会保留，可以随时再启用。");
     await user.click(within(dialog).getByRole("button", { name: "取消" }));
     expect(sent).not.toHaveBeenCalled();
-    await chooseFromMenu("停用节点", user);
-    await user.click(within(screen.getByRole("dialog", { name: "停用“prod”？" })).getByRole("button", { name: "停用节点" }));
+    await chooseFromMenu("停用服务器", user);
+    await user.click(within(screen.getByRole("dialog", { name: "停用“prod”？" })).getByRole("button", { name: "停用服务器" }));
     expect(sent.mock.calls).toEqual([["toggle", { serverId: "srv_1", enabled: "false" }]]);
     expect(screen.queryByRole("dialog", { name: "停用“prod”？" })).toBeNull();
   });
 
   it("[G-08] enables with the menu's press alone and leaves no opposite button in its place", async () => {
     const user = userEvent.setup();
-    actionStateOverrides.push({ success: "节点状态已更新。" });
+    actionStateOverrides.push({ success: "服务器状态已更新。" });
     const props = { serverId: "srv_1", serverName: "prod", host: "203.0.113.10", port: 22, canManageServers: true };
     const { rerender } = render(<ServerCardActions {...props} enabled={false} />);
-    await chooseFromMenu("启用节点", user);
+    await chooseFromMenu("启用服务器", user);
     expect(sent.mock.calls).toEqual([["toggle", { serverId: "srv_1", enabled: "true" }]]);
     rerender(<ServerCardActions {...props} enabled />);
-    expect(screen.getByText("节点状态已更新。")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /停用节点|启用节点/ })).toBeNull();
+    expect(screen.getByText("服务器状态已更新。")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /停用服务器|启用服务器/ })).toBeNull();
   });
 });

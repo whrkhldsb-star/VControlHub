@@ -198,7 +198,7 @@ describe("ServersPage", () => {
     await waitForAutoProbePreferences();
 
     expect(
-      screen.getByRole("heading", { name: "VPS 管理" }),
+      screen.getByRole("heading", { name: "服务器" }),
     ).toBeInTheDocument();
     expect(screen.getByRole("searchbox", { name: "搜索名称、主机或标签" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "命令下发" })).toBeInTheDocument();
@@ -208,7 +208,7 @@ describe("ServersPage", () => {
     );
     expect(screen.getAllByText("hk-prod-1").length).toBeGreaterThan(0);
     expect(
-      screen.getByRole("region", { name: "VPS 状态总览" }),
+      screen.getByRole("region", { name: "服务器状态总览" }),
     ).toBeInTheDocument();
     expect(screen.getByText("root@203.0.113.10:22")).toBeInTheDocument();
     expect(screen.getByText("SSH 密钥")).toBeInTheDocument();
@@ -222,7 +222,7 @@ describe("ServersPage", () => {
       "aria-controls",
       "server-details-srv_1",
     );
-    expect(screen.getByRole("status", { name: "节点实时状态：启用 · 待探测" })).toHaveTextContent("启用 · 待探测");
+    expect(screen.getByRole("status", { name: "服务器实时状态：启用 · 待探测" })).toHaveTextContent("启用 · 待探测");
     expect(screen.getByText(/列表状态未代表 SSH\/SFTP\/直连实时在线/)).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "hk-prod-1 的详情" })).not.toBeInTheDocument();
     expect(screen.queryByText("连接与状态")).not.toBeInTheDocument();
@@ -232,7 +232,7 @@ describe("ServersPage", () => {
     expect(screen.queryByText("关联资源")).not.toBeInTheDocument();
     expect(screen.queryByTestId("server-create-form")).not.toBeInTheDocument();
     expect(
-      screen.getByRole("tab", { name: "添加 VPS" }),
+      screen.getByRole("tab", { name: "添加服务器" }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("tab", { name: "添加密钥" }),
@@ -263,7 +263,7 @@ describe("ServersPage", () => {
     expect(screen.getByRole("link", { name: "命令记录" })).toHaveAttribute("href", "/operation-tasks?q=hk-prod-1");
     expect(screen.getByRole("link", { name: "文件" })).toHaveAttribute("href", "/files?nodeId=node_1");
     expect(screen.queryByRole("link", { name: "查看实时监控 JSON" })).toBeNull();
-    for (const title of ["VPS 远程备份", "直连访问", "诊断"]) expect(screen.getByText(title, { selector: "summary *" })).toBeInTheDocument();
+    for (const title of ["服务器远程备份", "直连访问", "诊断"]) expect(screen.getByText(title, { selector: "summary *" })).toBeInTheDocument();
     expect(screen.getByText("SSH 交互连接")).toBeInTheDocument();
     expect(screen.getByText("SFTP / 文件管理")).toBeInTheDocument();
     expect(screen.getByText("Agent 文件直连")).toBeInTheDocument();
@@ -395,7 +395,7 @@ describe("ServersPage", () => {
     // 状态徽章应当从“启用 · 待探测”过渡到“在线 · …”（成功路径）
     await waitFor(() => {
       expect(
-        screen.getByRole("status", { name: /节点实时状态：在线/ }),
+        screen.getByRole("status", { name: /服务器实时状态：在线/ }),
       ).toBeInTheDocument();
     });
 

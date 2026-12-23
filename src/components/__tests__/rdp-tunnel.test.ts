@@ -203,8 +203,8 @@ describe("RDP browser tunnel", () => {
     expect(rdpTicketError(500)).toBe("rdp.error.connection");
     const body = (status: number, payload: unknown) => new Response(JSON.stringify(payload), { status });
     // A refusal the API words in the page's language ("not enabled on this node") is shown as it is…
-    await expect(rdpTicketRefusal(body(422, { code: "BUSINESS_RULE_FAILED", message: "此节点未启用 RDP", error: "此节点未启用 RDP" })))
-      .resolves.toEqual({ key: "rdp.error.connection", detail: "此节点未启用 RDP" });
+    await expect(rdpTicketRefusal(body(422, { code: "BUSINESS_RULE_FAILED", message: "此服务器未启用 RDP", error: "此服务器未启用 RDP" })))
+      .resolves.toEqual({ key: "rdp.error.connection", detail: "此服务器未启用 RDP" });
     await expect(rdpTicketRefusal(body(503, { error: "gateway down" }))).resolves.toEqual({ key: "rdp.error.gatewayDown", detail: "gateway down" });
     // …a 401/403/429 keeps its own key: its body is a bare default, never product copy.
     await expect(rdpTicketRefusal(body(403, { message: "Access forbidden" }))).resolves.toEqual({ key: "rdp.error.denied", detail: null });

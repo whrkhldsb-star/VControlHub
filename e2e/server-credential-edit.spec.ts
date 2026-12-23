@@ -46,9 +46,9 @@ async function openEditForm(context: BrowserContext, serverName: string): Promis
 	// login without competing with a refresh still completing in the previous tab.
 	for (const page of context.pages()) await page.close();
 	const dialog = await openNodeDetails(await context.newPage(), serverName);
-	const form = dialog.getByRole("form", { name: /编辑 VPS 节点|Edit VPS node/i });
+	const form = dialog.getByRole("form", { name: /编辑服务器|Edit server/i });
 	await expect(async () => {
-		if (!(await form.isVisible())) await chooseFromServerMenu(dialog, /编辑节点|Edit node/i);
+		if (!(await form.isVisible())) await chooseFromServerMenu(dialog, /编辑服务器|Edit server/i);
 		await expect(form).toBeVisible({ timeout: 2_000 });
 	}).toPass({ timeout: 20_000 });
 	return form;
@@ -56,7 +56,7 @@ async function openEditForm(context: BrowserContext, serverName: string): Promis
 
 /** Waits for the save's own result (the form holds other status regions). */
 async function expectSaved(form: Locator) {
-	await expect(form.locator("div[role=status]").filter({ hasText: /节点已更新/ })).toBeVisible({ timeout: 30_000 });
+	await expect(form.locator("div[role=status]").filter({ hasText: /服务器已更新/ })).toBeVisible({ timeout: 30_000 });
 }
 
 test("a node's username, password and SSH key can be changed, and a wrong credential is refused", async ({ browser, baseURL }, testInfo) => {
@@ -169,7 +169,7 @@ test("copies a server name with consecutive spaces and confirms deletion", async
 		await installDirectSession(context);
 		const page = await context.newPage();
 		const details = await openNodeDetails(page, SERVER_ID);
-		await chooseFromServerMenu(details, /删除节点|Delete node/i);
+		await chooseFromServerMenu(details, /删除服务器|Delete server/i);
 		const confirm = details.locator('input[name="confirmName"]');
 		await expect(confirm).toBeVisible();
 		expect(await details.locator(`label[for="delete-confirm-name-${SERVER_ID}"]`).innerText()).toContain(spacedName);

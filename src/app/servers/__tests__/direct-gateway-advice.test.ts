@@ -36,7 +36,7 @@ describe("getDirectGatewayRepairAdvice", () => {
   it("1. returns 'enable node' as the only advice when the node is disabled", () => {
     const advice = getDirectGatewayRepairAdvice(t, { ...baseInput, serverEnabled: false });
     expect(advice).toHaveLength(1);
-    expect(advice[0]!.title).toBe("节点未启用");
+    expect(advice[0]!.title).toBe("服务器未启用");
     expect(advice[0]!.priority).toBe("primary");
     expect(advice[0]!.href).toBe("/servers");
   });
@@ -47,7 +47,7 @@ describe("getDirectGatewayRepairAdvice", () => {
       directGateway: { enabled: true, publicUrl: "http://1.2.3.4:31888", port: 31888 },
       hasStorageNode: false,
     });
-    expect(advice[0]!.title).toBe("直连已启用但缺少 SFTP 节点");
+    expect(advice[0]!.title).toBe("直连已启用但缺少 SFTP 存储节点");
     expect(advice[0]!.href).toBe("/servers");
   });
 
@@ -130,7 +130,7 @@ describe("getDirectGatewayRepairAdvice", () => {
   it("hides '/servers' anchor when user cannot manage servers (rule 1 still shown)", () => {
     const advice = getDirectGatewayRepairAdvice(t, { ...baseInput, serverEnabled: false, canManageServers: false });
     expect(advice).toHaveLength(1);
-    expect(advice[0]!.title).toBe("节点未启用");
+    expect(advice[0]!.title).toBe("服务器未启用");
     expect(advice[0]!.href).toBeNull();
   });
 

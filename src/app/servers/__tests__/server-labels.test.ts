@@ -45,8 +45,8 @@ describe("server labels", () => {
 		const zh = (key: string, vars?: Record<string, string | number>) => browserT(key, "zh", vars);
 		const en = (key: string, vars?: Record<string, string | number>) => browserT(key, "en", vars);
 		expect(commandStatusLine("PENDING_APPROVAL", "PENDING_APPROVAL", zh)).toBe("等待审批");
-		expect(commandStatusLine("RUNNING", "COMPLETED", zh)).toBe("本节点：已完成 · 整体：执行中");
+		expect(commandStatusLine("RUNNING", "COMPLETED", zh)).toBe("本服务器：已完成 · 整体：执行中");
 		expect(commandStatusLine("CANCELLING", "CANCELLING", zh)).toBe("正在取消");
-		expect(commandStatusLine("RUNNING", "FAILED", en)).toBe("This node: Failed · Overall: Running");
+		expect(commandStatusLine("RUNNING", "FAILED", en)).toBe("This server: Failed · Overall: Running");
 	});
 });

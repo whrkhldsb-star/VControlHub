@@ -56,7 +56,7 @@ function recordTerminalSockets(page: Page) {
 
 async function openTerminal(page: Page, serverName: string) {
 	await page.goto("/servers", { waitUntil: "networkidle" });
-	await page.getByRole("tab", { name: /VPS 总览/ }).or(page.getByRole("button", { name: /VPS 总览/ })).first().click();
+	await page.getByRole("tab", { name: /服务器总览/ }).or(page.getByRole("button", { name: /服务器总览/ })).first().click();
 	await page.getByText(serverName).first().waitFor();
 	await page.getByRole("button", { name: `打开 ${serverName} SSH 终端` }).click();
 	await page.locator(".xterm-rows").filter({ hasText: "lab-shell-1$" }).waitFor({ timeout: 60_000 });

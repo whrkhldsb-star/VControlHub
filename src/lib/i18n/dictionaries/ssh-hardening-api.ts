@@ -9,15 +9,15 @@
 export const zh: Record<string, string> = {
 	// ── Host-key pinning (fail-closed connection refusals) ────────────────
 	"backend.ssh.hostKeyNotPinned":
-		"该节点尚未固定 SSH 主机密钥指纹，已拒绝连接。请先在节点设置中验证并固定主机指纹后重试。",
+		"该服务器尚未固定 SSH 主机密钥指纹，已拒绝连接。请先在服务器设置中验证并固定主机指纹后重试。",
 	"backend.ssh.hostKeyApprovalRequired":
 		"首次连接需要确认 SSH 主机指纹：{fingerprint}。请勾选“我已验证并信任该 SSH 主机指纹”后重新提交。",
 	"backend.ssh.hostKeyChanged":
-		"SSH 主机指纹与已保存记录不一致，连接已被阻止。已保存：{expected}；当前：{actual}。这可能意味着服务器重装或存在中间人攻击。请核实后在该节点卡片上点击“重新验证主机指纹”来更新指纹。",
+		"SSH 主机指纹与已保存记录不一致，连接已被阻止。已保存：{expected}；当前：{actual}。这可能意味着服务器重装或存在中间人攻击。请核实后在该服务器卡片上点击“重新验证主机指纹”来更新指纹。",
 	"backend.ssh.hostKeyReverifyRequired":
 		"SSH 主机指纹已变化。已保存：{previous}；主机当前提供：{fingerprint}。如果你重装了这台服务器，请在服务器控制台核对新指纹，勾选确认后重新提交以重新信任；若未重装，这可能是中间人攻击，请勿确认。",
 	"backend.ssh.hostKeyReverifyNoSshEndpoint":
-		"该节点没有可验证的 SSH 端点（Windows 节点需要先配置 OpenSSH/SFTP 云盘连接）。",
+		"该服务器没有可验证的 SSH 端点（Windows 服务器需要先配置 OpenSSH/SFTP 云盘连接）。",
 
 	// ── SSH client / connection lifecycle ─────────────────────────────────
 	"backend.ssh.reconnectPaused": "连接失败后 SSH 暂时停止重连：{message}",
@@ -29,8 +29,8 @@ export const zh: Record<string, string> = {
 	"backend.sshTerminal.authFailed": "认证失败，请重新登录",
 	"backend.sshTerminal.permissionDenied": "缺少 SSH 终端使用权限",
 	"backend.sshTerminal.connectionInfoDecryptFailed":
-		"无法解密或读取 VPS 连接信息，请检查节点凭据配置",
-	"backend.sshTerminal.connectionInfoMissing": "无法获取 VPS 连接信息，请检查节点配置",
+		"无法解密或读取服务器连接信息，请检查服务器凭据配置",
+	"backend.sshTerminal.connectionInfoMissing": "无法获取服务器连接信息，请检查服务器配置",
 	"backend.sshTerminal.originNotAllowed": "来源不受信任，已拒绝连接",
 	"backend.sshTerminal.handshakeTokenInvalid": "SSH 终端临时令牌无效或已过期，请刷新页面重试",
 	"backend.sshTerminal.idleClosed": "会话因 {minutes} 分钟无操作已自动关闭",
@@ -48,14 +48,14 @@ export const zh: Record<string, string> = {
 	"backend.command.sshpassMissing":
 		"密码连接需要 sshpass 工具，但系统未安装 sshpass。请安装 sshpass 或改用 SSH 密钥连接。",
 	"backend.command.sshKeyLacksPrivateKey":
-		"节点 {name} 绑定的 SSH 密钥缺少私钥，无法执行真实 SSH 命令。",
-	"backend.command.connectionChanged": "执行前节点连接配置已变更，请核对目标后重新提交。",
+		"服务器 {name} 绑定的 SSH 密钥缺少私钥，无法执行真实 SSH 命令。",
+	"backend.command.connectionChanged": "执行前服务器连接配置已变更，请核对目标后重新提交。",
 	"backend.command.passwordMissing":
-		"节点 {name} 配置为密码连接但未配置密码，无法执行真实 SSH 命令。",
+		"服务器 {name} 配置为密码连接但未配置密码，无法执行真实 SSH 命令。",
 	"backend.command.hostKeyNotPinnedRefused":
-		"节点 {name} 未固定 SSH 主机密钥指纹，已拒绝在未校验主机密钥的情况下执行命令。请先在节点设置中验证并固定主机指纹后重试。",
+		"服务器 {name} 未固定 SSH 主机密钥指纹，已拒绝在未校验主机密钥的情况下执行命令。请先在服务器设置中验证并固定主机指纹后重试。",
 	"backend.command.agentOfflineNoSshFallback":
-		"节点 {name} 的 Agent 当前不在线，且该节点没有可回退的 SSH 凭据，命令未执行。请先恢复 Agent 后重试。",
+		"服务器 {name} 的 Agent 当前不在线，且该服务器没有可回退的 SSH 凭据，命令未执行。请先恢复 Agent 后重试。",
 	"backend.quickService.credentialResetUnsupported": "该应用不支持重置登录信息：它的密码只在首次初始化时生效，重建容器不会改变它。请在应用内修改密码。",
 	"backend.quickService.credentialResetFailed": "重置登录信息失败，已恢复原容器：{message}",
 	"backend.user.twoFactorResetAdminOnly": "只有平台管理员可以重置账号的两步验证",
@@ -66,13 +66,13 @@ export const zh: Record<string, string> = {
 	"backend.docker.hubTargetUnverified": "无法读取控制中心主机的容器列表，不能确认目标是否为 VControlHub 自身的容器，操作未执行。请稍后重试。",
 
 	// ── Server profiles, transfer and remote desktop ──────────────────────
-	"backend.server.duplicateEndpoint": "已有节点使用相同的地址和端口：{name}（{endpoint}）。为避免重复管理同一台服务器，请编辑现有节点，或先删除旧节点再添加；同一公网 IP 上通过不同端口转发的服务器可以分别添加。",
+	"backend.server.duplicateEndpoint": "已有服务器使用相同的地址和端口：{name}（{endpoint}）。为避免重复管理同一台服务器，请编辑现有服务器，或先删除旧服务器再添加；同一公网 IP 上通过不同端口转发的服务器可以分别添加。",
 	"backend.server.transfer.stale": "这台服务器在你打开转移面板后已被转移或修改。请刷新页面，确认它当前所属的客户后再转移。",
 	"backend.rdp.serverUnavailable": "找不到这台 Windows 服务器，或你没有连接它的权限。",
 	"backend.rdp.gatewayDown": "远程桌面网关（guacd）未运行或无法访问，请管理员检查网关服务。",
 	"backend.rdp.hostNotAllowed": "这个地址不能用作远程桌面目标：控制中心本机、链路本地和云元数据地址都不可用。请填写服务器的 IP 地址（可以是内网、VPN 或 IPv6 地址）或主机名。",
 	"backend.rdp.hostUnresolvable": "无法解析远程桌面主机名 {host}，请检查 DNS 或改用 IP 地址。",
-	"backend.rdp.hostNameNeedsCertificate": "这台 Windows 服务器按主机名登记：连接前会先解析并检查它的地址，再让网关直接连到该地址，因此无法按主机名核对证书。请在节点设置里填写证书的 SHA-256 指纹，或明确勾选忽略证书校验，也可以把地址改为 IP。",
+	"backend.rdp.hostNameNeedsCertificate": "这台 Windows 服务器按主机名登记：连接前会先解析并检查它的地址，再让网关直接连到该地址，因此无法按主机名核对证书。请在服务器设置里填写证书的 SHA-256 指纹，或明确勾选忽略证书校验，也可以把地址改为 IP。",
 
 	// ── Settings: notification test and Turnstile key check ───────────────
 	"backend.settings.testChannel.subject": "{app} 测试消息",
@@ -110,8 +110,8 @@ export const en: Record<string, string> = {
 	"backend.sshTerminal.authFailed": "Authentication failed, please log in again",
 	"backend.sshTerminal.permissionDenied": "Missing SSH terminal permission",
 	"backend.sshTerminal.connectionInfoDecryptFailed":
-		"Unable to decrypt or read VPS connection info, please check the server credential configuration",
-	"backend.sshTerminal.connectionInfoMissing": "Unable to get VPS connection info, please check the server configuration",
+		"Unable to decrypt or read server connection info, please check the server credential configuration",
+	"backend.sshTerminal.connectionInfoMissing": "Unable to get server connection info, please check the server configuration",
 	"backend.sshTerminal.originNotAllowed": "Origin not allowed; connection refused",
 	"backend.sshTerminal.handshakeTokenInvalid": "SSH terminal temporary token is invalid or expired; refresh the page and retry",
 	"backend.sshTerminal.idleClosed": "Session closed after {minutes} min of inactivity",
@@ -129,14 +129,14 @@ export const en: Record<string, string> = {
 	"backend.command.sshpassMissing":
 		"Password connection requires the sshpass tool, but sshpass is not installed on the system. Please install sshpass or switch to SSH key connection.",
 	"backend.command.sshKeyLacksPrivateKey":
-		"The SSH key bound to node {name} lacks a private key; cannot execute real SSH command.",
+		"The SSH key bound to server {name} lacks a private key; cannot execute real SSH command.",
 	"backend.command.connectionChanged": "The connection settings changed before dispatch. Review the target and submit again.",
 	"backend.command.passwordMissing":
-		"Node {name} is configured for password connection but lacks a password; cannot execute real SSH command.",
+		"Server {name} is configured for password connection but lacks a password; cannot execute real SSH command.",
 	"backend.command.hostKeyNotPinnedRefused":
-		"Node {name} has no pinned SSH host key; refusing to execute without host-key verification. Please verify and pin the host fingerprint in the server settings first.",
+		"Server {name} has no pinned SSH host key; refusing to execute without host-key verification. Please verify and pin the host fingerprint in the server settings first.",
 	"backend.command.agentOfflineNoSshFallback":
-		"The Agent on node {name} is offline and the node has no SSH credentials to fall back on; the command was not run. Bring the Agent back and try again.",
+		"The Agent on server {name} is offline and the server has no SSH credentials to fall back on; the command was not run. Bring the Agent back and try again.",
 	"backend.quickService.credentialResetUnsupported": "This app does not support a credential reset: its password is only applied on first initialisation, so recreating the container would not change it. Change the password inside the app instead.",
 	"backend.quickService.credentialResetFailed": "Credential reset failed; the previous container was restored: {message}",
 	"backend.user.twoFactorResetAdminOnly": "Only a platform administrator can reset an account's two-factor authentication",
@@ -147,13 +147,13 @@ export const en: Record<string, string> = {
 	"backend.docker.hubTargetUnverified": "The hub host's container list could not be read, so it cannot be told whether the target is one of VControlHub's own containers. Nothing was done. Try again shortly.",
 
 	// ── Server profiles, transfer and remote desktop ──────────────────────
-	"backend.server.duplicateEndpoint": "A node already uses this address and port: {name} ({endpoint}). To avoid managing one server twice, edit the existing node or delete it first. Servers forwarded on different ports of one public IP can be added separately.",
+	"backend.server.duplicateEndpoint": "A server already uses this address and port: {name} ({endpoint}). To avoid managing one server twice, edit the existing server or delete it first. Servers forwarded on different ports of one public IP can be added separately.",
 	"backend.server.transfer.stale": "This server was moved or changed after you opened the transfer panel. Reload the page and check its current customer before transferring it.",
 	"backend.rdp.serverUnavailable": "This Windows server does not exist, or you may not connect to it.",
 	"backend.rdp.gatewayDown": "The remote desktop gateway (guacd) is not running or cannot be reached. Ask an administrator to check the gateway service.",
 	"backend.rdp.hostNotAllowed": "This address cannot be a remote desktop target: the hub itself, link-local and cloud metadata addresses are not allowed. Enter the server's IP address (private, VPN and IPv6 addresses are fine) or host name.",
 	"backend.rdp.hostUnresolvable": "The remote desktop host name {host} could not be resolved. Check DNS or use an IP address.",
-	"backend.rdp.hostNameNeedsCertificate": "This Windows server is registered by host name. The name is resolved and checked before each connection and the gateway connects to that address, so the certificate cannot be matched against the name. Set the certificate's SHA-256 fingerprint in the node settings, or explicitly choose to ignore certificate verification, or register the node by IP address.",
+	"backend.rdp.hostNameNeedsCertificate": "This Windows server is registered by host name. The name is resolved and checked before each connection and the gateway connects to that address, so the certificate cannot be matched against the name. Set the certificate's SHA-256 fingerprint in the server settings, or explicitly choose to ignore certificate verification, or register the server by IP address.",
 
 	// ── Settings: notification test and Turnstile key check ───────────────
 	"backend.settings.testChannel.subject": "{app} test message",

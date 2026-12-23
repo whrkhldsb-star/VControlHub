@@ -19,7 +19,7 @@ describe("SshKeyCreateForm", () => {
     renderWithI18n(<ServerCreateForm sshKeys={[]} targetCustomer={{ teamId: null, name: null,
       options: [{ id: "team-a", name: "A" }, { id: "team-b", name: "B" }] }} />);
     await user.selectOptions(document.querySelector('select[name="targetTeamId"]')!, "team-a");
-    await user.type(screen.getByLabelText("节点名称"), "production");
+    await user.type(screen.getByLabelText("服务器名称"), "production");
     fireEvent.change(screen.getByLabelText("用户名"), { target: { value: "ops" } });
     await user.click(screen.getByRole("button", { name: "SSH 密钥" }));
     await user.click(screen.getByRole("button", { name: "添加第一个 SSH 密钥" }));
@@ -31,7 +31,7 @@ describe("SshKeyCreateForm", () => {
     expect(keyForm.get("expectedTeamId")).toBe("");
     expect(keyForm.get("targetTeamId")).toBe("team-a");
     expect(await screen.findByRole("combobox", { name: "SSH 密钥" })).toHaveValue("key-a");
-    expect(screen.getByLabelText("节点名称")).toHaveValue("production");
+    expect(screen.getByLabelText("服务器名称")).toHaveValue("production");
     expect(screen.getByLabelText("用户名")).toHaveValue("ops");
     expect(screen.queryByRole("dialog")).toBeNull();
     await user.selectOptions(document.querySelector('select[name="targetTeamId"]')!, "team-b");
@@ -44,11 +44,11 @@ describe("SshKeyCreateForm", () => {
     await user.click(screen.getByRole("button", { name: "SSH 密钥" }));
     const add = screen.getByRole("button", { name: "添加第一个 SSH 密钥" });
     await user.click(add);
-    await user.click(screen.getByRole("button", { name: "返回添加 VPS" }));
+    await user.click(screen.getByRole("button", { name: "返回添加服务器" }));
     expect(add).toBeVisible();
     await user.click(add);
     await user.type(screen.getByLabelText("名称"), "partial");
-    await user.click(screen.getByRole("button", { name: "返回添加 VPS" }));
+    await user.click(screen.getByRole("button", { name: "返回添加服务器" }));
     expect(screen.getByText("放弃未保存的更改？")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "继续编辑" }));
     expect(screen.getByLabelText("名称")).toHaveValue("partial");
