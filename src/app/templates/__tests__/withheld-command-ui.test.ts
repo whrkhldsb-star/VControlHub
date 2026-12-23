@@ -79,7 +79,7 @@ describe("S5-P2-2: templates say when a command is withheld and who may change t
 		expect(await screen.findAllByRole("checkbox")).toHaveLength(4);
 		expect(screen.getByRole("checkbox", { name: /db-3/ })).toBeDisabled();
 		await user.click(screen.getByRole("button", { name: "Select this page" }));
-		expect(screen.getByText("3 selected · 4 matching nodes")).toBeInTheDocument();
+		expect(screen.getByText("3 selected · 4 matching servers")).toBeInTheDocument();
 		await waitFor(() => expect(screen.getByRole("button", { name: "Run now" })).toBeEnabled());
 		await user.click(screen.getByRole("button", { name: "Run now" }));
 		expect(onDeploy).toHaveBeenCalledWith(deployable, ["srv_0", "srv_1", "srv_2"], { service: "nginx" }, {});
