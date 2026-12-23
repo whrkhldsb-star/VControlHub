@@ -23,7 +23,7 @@ describe("whether the platform's rules send to a channel", () => {
 		render(<AlertChannelUse channel="wechat" onChanged={changed} />);
 		expect(await screen.findByText(/微信已开通，但平台的告警规则没有一条会发到那里/)).toBeInTheDocument();
 		expect(screen.queryByText(/邮件/)).not.toBeInTheDocument();
-		await userEvent.click(screen.getByRole("button", { name: "让全部规则都发到这里" }));
+		await userEvent.click(screen.getByRole("button", { name: "让全部规则都发到微信" }));
 		expect(mocks.post).toHaveBeenCalledWith("/api/alert-rules/channels", { channel: "wechat" });
 		expect(await screen.findByText("平台的 5 条告警规则都会发到微信。")).toBeInTheDocument();
 		expect(mocks.addToast).toHaveBeenCalledWith("success", "5 条告警规则现在也会发到微信", expect.anything());

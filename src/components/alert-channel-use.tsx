@@ -53,7 +53,7 @@ export function AlertChannelUse({ channel, onlyUnused = false, refreshKey = "", 
 		<p key={item.channel} className="text-xs leading-5 text-[var(--text-muted)]">{t("alertChannelUse.all", { count: item.rules, channel: name(item) })}</p>
 	) : (
 		<Notice key={item.channel} compact tone={item.using === 0 ? "warning" : "info"}
-			action={{ label: t("alertChannelUse.addToAll"), onClick: () => void addToAll(item), disabled: busy !== null }}>
+			action={{ label: t("alertChannelUse.addToAll", { channel: name(item) }), onClick: () => void addToAll(item), disabled: busy !== null }}>
 			{item.using === 0 ? t("alertChannelUse.none", { channel: name(item) }) : t("alertChannelUse.some", { using: item.using, count: item.rules, channel: name(item) })}
 		</Notice>
 	)));
