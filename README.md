@@ -4,7 +4,7 @@
 
 VControlHub 使用 Next.js、React、TypeScript、PostgreSQL 和 Prisma，生产环境由独立的 Web、后台 Worker 与 SSH WebSocket 进程组成。
 
-完整说明见 [《项目全景、功能详解与使用指南》](docs/project-overview-and-user-guide.zh-CN.md)：逐模块说明功能设计目标、用户操作、权限和能力边界，并包含架构图、数据模型、后台任务、全部页面／接口／Server Action 索引及功能覆盖复核结果。另有 [离线 HTML 阅读版](docs/project-overview-and-user-guide.zh-CN.html)，下载后可用浏览器打开、搜索和打印。
+完整说明见 [《项目全景、功能详解与使用指南》](docs/project-overview-and-user-guide.zh-CN.md)：逐模块说明功能设计目标、用户操作、权限和能力边界，并包含架构图、数据模型、后台任务、全部页面和接口的索引。另有 [离线 HTML 阅读版](docs/project-overview-and-user-guide.zh-CN.html)，下载后可用浏览器打开、搜索和打印。
 
 后续功能升级可引用指南中的固定功能编号，按 [功能变更模板](docs/feature-change-template.zh-CN.md)记录现状、目标、兼容要求、验收条件及发布结果。
 
@@ -12,14 +12,14 @@ VControlHub 使用 Next.js、React、TypeScript、PostgreSQL 和 Prisma，生产
 
 | 模块 | 能力 |
 | --- | --- |
-| 服务器 | 多 VPS 纳管、浏览器 SSH 终端、SFTP 文件操作、批量命令和审批 |
-| Windows 节点 | 浏览器 RDP、Agent 监控与命令、可选 OpenSSH/SFTP 云盘及文件直连网关（见 [Windows 指南](docs/windows-development.md)） |
-| 云盘 | LOCAL / SFTP / WebDAV 存储节点、文件浏览与传输、分享链接和在线预览 |
+| 服务器 | 纳管 Linux 与 Windows 服务器；浏览器 SSH 终端（手机上有 Esc、Ctrl 等按键，断开后可接回）、批量命令、按风险审批、每台服务器的备份 |
+| Windows 服务器 | 浏览器 RDP；原生 Agent 负责监控和命令，可在网页里升级；可选 OpenSSH/SFTP 云盘及文件直连网关（见 [Windows 指南](docs/windows-development.md)） |
+| 云盘 | LOCAL / SFTP / WebDAV / Agent 存储节点；上传续传、在服务器之间复制和移动文件、回收站、分享链接、在线预览与编辑 |
 | 应用管理 | Quick Services 应用模板、Docker 与 Compose 项目管理 |
-| 监控 | 资源采样、历史趋势、告警规则和通知 |
+| 监控 | 资源与流量采样、历史趋势、公开状态页、告警规则；通知可发到邮件、Telegram、微信、QQ 和 Webhook |
 | 运维 | 定时任务、Playbook、备份、部署记录、工单与审计 |
-| AI 助手 | 模型配置、知识库检索和受权限控制的运维工具 |
-| 访问控制 | 平台管理员与客户账号、身份模板、逐服务器／目录收窄、API Token、可选 TOTP 双因子认证 |
+| AI 助手 | 模型配置、知识库检索和受权限控制的运维工具；外部 AI 代理（如 Claude Code、Codex）可经 MCP 接口按同样的审批规则操作服务器 |
+| 访问控制 | 平台管理员与客户账号、身份模板、逐服务器／目录收窄、API Token、可选 TOTP 双因子认证、已登录设备列表 |
 | 界面 | 中文与英文、深色与浅色主题、响应式布局 |
 
 旧工作区模型已改为“客户＋身份模板”；升级前应阅读 [客户与账号边界及迁移说明](docs/multi-tenant.md)。平台健康与 Hub 主机监控仅供平台管理员使用，公告阅读对所有登录账号开放。近期变化见 [完整指南](docs/project-overview-and-user-guide.zh-CN.md#recent-changes)。
