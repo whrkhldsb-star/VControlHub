@@ -15,7 +15,15 @@ export function stopsService(names: string): CommandTest {
 }
 
 /** What keeps a host reachable and managed: its remote access, its network and this platform's own services. */
-const ACCESS_SERVICES = "sshd?|networking|network|NetworkManager|systemd-networkd|(?:vcontrolhub|vch-(?:agent|files))[\\w@-]*|TermService|WinRM";
+const ACCESS_SERVICES = [
+  "sshd?|dropbear|networking|network|NetworkManager|systemd-networkd|TermService|WinRM",
+  String.raw`(?:vcontrolhub|vch-(?:agent|files))[\w@-]*`,
+  // The bus names systemd knows the two network services by.
+  String.raw`dbus-org\.freedesktop\.(?:network1|NetworkManager)`,
+  // Windows takes a display name for the name, with `net stop` and with `-Name`, and a wildcard for either.
+  String.raw`Remote Desktop Services|OpenSSH SSH Server|Windows (?:Remote Management|远程管理) ?\(WS-Management\)`,
+  String.raw`\*?(?:sshd?|OpenSSH[\w ]*|Term\w*|WinRM|Remote Desktop[\w ]*)\*`,
+].join("|");
 
 const WAYS_IN = /[\s=:,](?:22|3389|598[56]|ssh|OpenSSH[\w-]*|Remote\s?Desktop[\w-]*|WinRM)(?:\/tcp)?(?=[\s,]|$)/i;
 /** A firewall refuses it, or no longer lets it through. */

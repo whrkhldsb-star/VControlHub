@@ -91,6 +91,7 @@ export const SEVERE_LINUX: Record<string, string[]> = {
     "nft add rule inet filter input tcp dport 22 drop", "nft add rule inet filter input drop", "nft 'add chain inet filter input { type filter hook input priority 0; policy drop; }'",
     "ansible all -b -m service -a 'name=sshd state=stopped'", "ufw reject 22/tcp", "iptables -D INPUT -p tcp --dport 22 -j ACCEPT",
     "kill $(pidof sshd)", "passwd -d root", "sed -i '/^root/d' /etc/passwd", "kill -9 $(pgrep -x sshd)", "pkill -f vch-agent", "killall vch-agent", "dhclient -r", "dhclient -r eth0",
+    "systemctl stop dropbear", "systemctl disable dbus-org.freedesktop.network1.service", "systemctl stop 'ssh*'",
   ],
   "high.account_deletion": [
     "mysql -e 'DROP USER app'", "userdel -rf app", "deluser admin sudo", "sudo -u postgres psql -c 'DROP ROLE app'", "userdel -f -r deploy", "deluser --remove-home bob",
@@ -198,6 +199,9 @@ export const SEVERE_WINDOWS: Record<string, string[]> = {
     powershell("Remove-NetIPAddress -InterfaceAlias Ethernet -Confirm:$false"), powershell("Remove-NetRoute -DestinationPrefix 0.0.0.0/0 -Confirm:$false"), "sc delete sshd",
     powershell("Unregister-ScheduledTask -TaskName VControlHubAgent -Confirm:$false"), powershell("Stop-Service WinRM -Force"), powershell("Set-Service TermService -StartupType Disabled"),
     powershell("Set-Service -Name sshd -StartupType Disabled"), powershell("Disable-PSRemoting -Force"), powershell("Set-NetFirewallRule -DisplayGroup 'Remote Desktop' -Enabled False"),
+    'net stop "Remote Desktop Services"', 'net stop "Remote Desktop Services" /y', 'net stop "Windows Remote Management (WS-Management)"', 'net stop "OpenSSH SSH Server"',
+    powershell("Stop-Service -DisplayName 'Remote Desktop Services' -Force"), powershell("Stop-Service -Name 'Remote Desktop Services'"), powershell("Stop-Service -DisplayName 'Windows 远程管理(WS-Management)'"),
+    powershell("Get-Service *ssh* | Stop-Service"), powershell("Get-Service Term* | Stop-Service -Force"), powershell("Stop-Service -DisplayName 'Remote Desktop*'"),
     "netsh advfirewall firewall set rule group=\"remote desktop\" new enable=No", "netsh advfirewall firewall delete rule name=\"OpenSSH-Server-In-TCP\"",
     "netsh advfirewall set allprofiles firewallpolicy blockinbound,blockoutbound", powershell("Set-NetFirewallProfile -All -DefaultOutboundAction Block"),
     "netsh interface set interface Ethernet admin=disable", powershell("Get-NetAdapter | Disable-NetAdapter -Confirm:$false"), "net user Administrator NewPass1!", "net stop vch-agent",
