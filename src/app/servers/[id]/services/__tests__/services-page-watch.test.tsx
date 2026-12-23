@@ -55,7 +55,7 @@ describe("watching a service from the services page", () => {
 		fireEvent.click(await screen.findByRole("tab", { name: /全部/ }));
 		expect(screen.queryByRole("tab", { name: /已关注/ })).toBeNull();
 		openMenu("maibot.service");
-		fireEvent.click(await screen.findByRole("menuitem", { name: "停止时提醒我" }));
+		fireEvent.click(await screen.findByRole("menuitem", { name: "关注：停止时提醒我" }));
 		expect(await screen.findByText("已创建告警规则“服务停止提醒”：关注的服务停止时会通知你。")).toBeInTheDocument();
 		expect(api.post).toHaveBeenCalledWith("/api/servers/srv-1/services/watches", { name: "maibot.service" });
 		expect(await within(row("maibot.service")).findByText("已关注：它停止时会提醒")).toBeInTheDocument();
@@ -71,9 +71,23 @@ describe("watching a service from the services page", () => {
 		page();
 		fireEvent.click(await screen.findByRole("tab", { name: /全部/ }));
 		openMenu("maibot.service");
-		fireEvent.click(await screen.findByRole("menuitem", { name: "停止时提醒我" }));
+		fireEvent.click(await screen.findByRole("menuitem", { name: "关注：停止时提醒我" }));
 		await waitFor(() => expect(screen.getAllByText("告警规则“服务停止提醒”已关闭：开启后才会提醒。")).toHaveLength(2));
 		expect(screen.getAllByRole("link", { name: "告警规则" })[0]).toHaveAttribute("href", "/alert-rules");
+	});
+
+	it("says who is told by a rule that is on, and keeps the mark away from “stop” in the menu", async () => {
+		vi.mocked(api.post).mockImplementation(async () => {
+			marks = [mark("maibot.service")];
+			return { watch: marks[0], rule: { id: "rule-1", name: "服务停止提醒", state: "on" }, ruleCreated: null } as never;
+		});
+		page();
+		fireEvent.click(await screen.findByRole("tab", { name: /全部/ }));
+		openMenu("maibot.service");
+		await screen.findByRole("menuitem", { name: "关注：停止时提醒我" });
+		expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["关注：停止时提醒我", "查看日志", "取消开机启动", "停止"]);
+		fireEvent.click(screen.getByRole("menuitem", { name: "关注：停止时提醒我" }));
+		expect(await screen.findByText("已关注 maibot.service：它停止时会通知你和告警规则“服务停止提醒”的接收人。")).toBeInTheDocument();
 	});
 
 	it("offers no mark for the platform's own Agent", async () => {
@@ -81,7 +95,7 @@ describe("watching a service from the services page", () => {
 		fireEvent.click(await screen.findByRole("tab", { name: /全部/ }));
 		openMenu("vch-agent.service");
 		expect(await screen.findByRole("menuitem", { name: "查看日志" })).toBeInTheDocument();
-		expect(screen.queryByRole("menuitem", { name: "停止时提醒我" })).toBeNull();
+		expect(screen.queryByRole("menuitem", { name: "关注：停止时提醒我" })).toBeNull();
 	});
 
 	it("lists the marked ones under Watched and first among all, and unmarks one", async () => {
@@ -96,7 +110,7 @@ describe("watching a service from the services page", () => {
 		const names = [...document.querySelectorAll("[data-service]")].map((element) => element.getAttribute("data-service"));
 		expect(names[0]).toBe("napcat.service");
 		openMenu("napcat.service");
-		fireEvent.click(await screen.findByRole("menuitem", { name: "不再提醒" }));
+		fireEvent.click(await screen.findByRole("menuitem", { name: "取消关注" }));
 		await waitFor(() => expect(api.delete).toHaveBeenCalledWith("/api/servers/srv-1/services/watches?name=napcat.service"));
 		await waitFor(() => expect(screen.queryByRole("tab", { name: /已关注/ })).toBeNull());
 	});
@@ -114,7 +128,7 @@ describe("watching a service from the services page", () => {
 		vi.mocked(api.delete).mockImplementation(async () => { marks = []; return { ok: true } as never; });
 		page();
 		const line = (await screen.findByText("关注的服务 old.service 已不在这台服务器上。")).closest("p") as HTMLElement;
-		fireEvent.click(within(line).getByRole("button", { name: "不再提醒" }));
+		fireEvent.click(within(line).getByRole("button", { name: "取消关注" }));
 		await waitFor(() => expect(api.delete).toHaveBeenCalledWith("/api/servers/srv-1/services/watches?name=old.service"));
 		await waitFor(() => expect(screen.queryByText(/已不在这台服务器上/)).toBeNull());
 	});
@@ -135,7 +149,7 @@ describe("watching a service from the services page", () => {
 		page("en");
 		fireEvent.click(await screen.findByRole("tab", { name: /All/ }));
 		openMenu("maibot.service");
-		fireEvent.click(await screen.findByRole("menuitem", { name: "Tell me when it stops" }));
+		fireEvent.click(await screen.findByRole("menuitem", { name: "Watch: tell me when it stops" }));
 		expect(await screen.findByText("Alert rule “Service watch” created but switched off: an administrator has to switch it on.")).toBeInTheDocument();
 		expect(screen.getByRole("link", { name: "Alert rules" })).toHaveAttribute("href", "/alert-rules");
 	});

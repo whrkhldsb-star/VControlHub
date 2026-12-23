@@ -118,9 +118,9 @@ export function ServiceRow({ service, serverId, serverName, entry, canFile, canA
 				className="self-end sm:self-start"
 				primary={primary ? { ...action(primary), danger: false } : undefined}
 				items={[
-					...rest.map(action),
-					onLog ? { label: t("serverServices.action.log"), onSelect: onLog } : null,
 					onWatch ? { label: t(watch ? "serverServices.watch.unmark" : "serverServices.watch.mark"), onSelect: onWatch, busy: watchBusy } : null,
+					onLog ? { label: t("serverServices.action.log"), onSelect: onLog } : null,
+					...rest.map(action),
 					service.state === "failed" && canAskAi ? { label: t("serverServices.action.askAi"), href: askHref } : null,
 				]}
 			/>

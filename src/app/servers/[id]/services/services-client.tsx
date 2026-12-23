@@ -12,7 +12,7 @@ import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { countServiceGroups, inServiceGroup, SERVICE_GROUPS, serviceMatchesQuery, type ServiceGroup } from "@/lib/server-services/availability";
 import type { ServiceListDto } from "@/lib/server-services/types";
-import { serverDetailsHref } from "@/lib/ui/deep-links";
+import { askAiHref, serverDetailsHref } from "@/lib/ui/deep-links";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { ServiceLogDialog } from "./service-log-dialog";
 import { ServiceRow } from "./service-row";
@@ -170,7 +170,9 @@ export function ServerServicesClient({ server, canFile, canFollow, canAskAi }: {
 					) : null}
 				</>
 			) : null}
-			<ServiceLogDialog serverId={server.id} name={logOf} system={system} onClose={() => setLogOf(null)} />
+			<ServiceLogDialog serverId={server.id} name={logOf} system={system} onClose={() => setLogOf(null)} askHref={logOf && canAskAi
+				? askAiHref(t(services.find((service) => service.name === logOf)?.attention ? "serverServices.askAiQuestion" : "serverServices.askAiLogQuestion", { service: logOf, server: server.name }), server.id)
+				: undefined} />
 			<ConfirmDialog
 				open={severe !== null}
 				title={severe ? t(`serverServices.severe.title.${severe.action}`, { service: severe.name }) : ""}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useLayoutEffect, useRef, useState } from "react";
-import { ActionButton } from "@/components/action-button";
+import { ActionButton, ButtonLink } from "@/components/action-button";
 import { Dialog } from "@/components/ui/dialog";
 import { InlineLoading, Notice } from "@/components/ui-primitives";
 import { useApiResource } from "@/lib/hooks/use-api-resource";
@@ -11,7 +11,14 @@ import type { ServiceLogDto, ServiceSystem } from "@/lib/server-services/types";
 import { copyText } from "@/lib/ui/clipboard";
 
 /** A service's newest log lines, read when the dialog opens; masked by the server like every command output. */
-export function ServiceLogDialog({ serverId, name, system, onClose }: { serverId: string; name: string | null; system: ServiceSystem; onClose: () => void }) {
+export function ServiceLogDialog({ serverId, name, system, askHref, onClose }: {
+	serverId: string;
+	name: string | null;
+	system: ServiceSystem;
+	/** The assistant with a question about this service; it reads the log itself. */
+	askHref?: string;
+	onClose: () => void;
+}) {
 	const { t } = useI18n();
 	const [copied, setCopied] = useState(false);
 	const log = useApiResource<ServiceLogDto>({
@@ -36,6 +43,7 @@ export function ServiceLogDialog({ serverId, name, system, onClose }: { serverId
 				<>
 					<ActionButton variant="secondary" onClick={() => void copy()} disabled={!text}>{copied ? t("serverServices.log.copied") : t("serverServices.log.copy")}</ActionButton>
 					<ActionButton variant="ghost" onClick={() => void log.reload()} disabled={log.loading}>{t("serverServices.refresh")}</ActionButton>
+					{askHref ? <ButtonLink variant="secondary" href={askHref}>{t("serverServices.action.askAi")}</ButtonLink> : null}
 					<ActionButton variant="primary" onClick={() => { setCopied(false); onClose(); }}>{t("serverServices.log.close")}</ActionButton>
 				</>
 			)}

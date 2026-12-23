@@ -32,12 +32,11 @@ export function useServiceWatches({ serverId, refreshKey }: { serverId: string; 
 				await api.delete(`${path}?name=${encodeURIComponent(name)}`);
 			} else {
 				const { rule, ruleCreated } = await api.post<ServiceWatchMarkedDto>(path, { name });
-				const says = ruleCreated ? `created.${ruleCreated}` : !rule ? "none" : rule.state === "on" ? null : rule.state;
-				if (says) {
-					addToast(says === "created.on" ? "success" : "warning", t(`serverServices.watch.rule.${says}`, { rule: rule?.name ?? "" }), {
-						duration: 10_000, action: { label: t("serverServices.watch.rule.open"), href: "/alert-rules" },
-					});
-				}
+				const says = ruleCreated ? `created.${ruleCreated}` : rule?.state ?? "none";
+				const told = says === "on" || says === "created.on";
+				addToast(told ? "success" : "warning", t(`serverServices.watch.rule.${says}`, { rule: rule?.name ?? "", service: name }), {
+					duration: told ? 6_000 : 10_000, action: { label: t("serverServices.watch.rule.open"), href: "/alert-rules" },
+				});
 			}
 			await resource.reload();
 		} catch (failure) {

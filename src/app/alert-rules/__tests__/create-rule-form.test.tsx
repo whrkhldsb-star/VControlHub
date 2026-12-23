@@ -117,7 +117,7 @@ describe("CreateRuleForm", () => {
 		fireEvent.change(metric, { target: { value: "service_down" } });
 		expect(screen.queryByLabelText("比较方式")).toBeNull();
 		expect(screen.queryByLabelText("阈值")).toBeNull();
-		expect(screen.getByText(/选“停止时提醒我”/)).toBeInTheDocument();
+		expect(screen.getByText(/选“关注：停止时提醒我”/)).toBeInTheDocument();
 		fireEvent.change(metric, { target: { value: "cpu_usage" } });
 		expect(screen.getByLabelText("阈值")).toHaveValue(85);
 
