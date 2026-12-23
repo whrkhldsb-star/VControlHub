@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-23T03:28:15.710Z",
+  "generatedAt": "2026-12-23T06:51:05.948Z",
   "summary": {
     "sidebarMain": 28,
     "sidebarSystem": 11,
@@ -5421,6 +5421,7 @@
       ],
       "guardMode": "withApiRoute",
       "declaredPermissions": [
+        "command:read",
         "server:read"
       ],
       "methodPermissions": {
