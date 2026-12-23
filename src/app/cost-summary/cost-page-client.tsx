@@ -248,7 +248,8 @@ export function CostPageClient({
 										<td className="whitespace-nowrap px-3 py-2">{t(`costPage.category.${e.category}`)}</td>
 										<td className="px-3 py-2">{e.provider}</td>
 										<td className="whitespace-nowrap px-3 py-2 text-right font-mono">{formatAmount(e.amount, e.currency, localeTag)}</td>
-										<td className="max-w-[18rem] truncate px-3 py-2 text-[var(--text-muted)]" title={e.notes ?? undefined}>{e.notes ?? "—"}</td>
+										{/* The note takes what the other columns leave: with a width of its own it pushed the row's actions out of a tablet's sight. */}
+										<td className="w-full min-w-[6rem] max-w-0 truncate px-3 py-2 text-[var(--text-muted)]" title={e.notes ?? undefined}>{e.notes ?? "—"}</td>
 										{canManage ? (
 											<td className="px-3 py-2">
 												<RowActions
