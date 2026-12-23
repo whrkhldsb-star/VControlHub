@@ -66,6 +66,22 @@ describe("lib/http/api-error", () => {
 			}
 		});
 
+		it("logs what another machine did not answer as a warning, not as this application's error", async () => {
+			const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+			const warnings = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+			try {
+				const res = apiCatch(new BusinessError("无法连接服务器：SSH handshake timed out", { reason: "unreachable" }, 502));
+				expect(res.status).toBe(502);
+				expect(errors).not.toHaveBeenCalled();
+				expect(warnings).toHaveBeenCalledTimes(1);
+				apiCatch(new Error("socket hang up"), 502, "Operation failed");
+				expect(errors).toHaveBeenCalledTimes(1);
+			} finally {
+				errors.mockRestore();
+				warnings.mockRestore();
+			}
+		});
+
 		it("AppError subclass → maps status + code + details", async () => {
 			const res = apiCatch(
 				new ValidationError("bad", { fieldErrors: { x: ["required"] } }),

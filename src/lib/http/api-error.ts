@@ -99,7 +99,8 @@ export function apiError(
  *   - `AppError` subclasses (lib/errors/index.ts) → use their `code`, `status`, `details`.
  *   - Plain `Error` / unknown                → fall back to `fallbackStatus` + `fallbackMessage`.
  *
- * 5xx responses are logged. 4xx responses are not (avoid log spam from user input).
+ * 5xx responses are logged: as an error what went wrong here, as a warning what a typed error says about a server,
+ * a storage node or a provider that did not answer. 4xx responses are not (avoid log spam from user input).
  */
 export function apiCatch(
 	e: unknown,
@@ -142,9 +143,8 @@ export function apiCatch(
 		};
 	}
 
-	if (opts.status >= 500) {
-		logger.error(opts.message, e);
-	}
+	if (opts.status > 500 && isAppError(e)) logger.warn(opts.message, e);
+	else if (opts.status >= 500) logger.error(opts.message, e);
 
 	return NextResponse.json(buildBody(opts), { status: opts.status });
 }
