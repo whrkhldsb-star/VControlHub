@@ -51,6 +51,23 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("transferred
 		expect(unread.map(row => row.title).sort()).toEqual(["former", "legacy"]);
 	});
 
+	it.each([false, true])("lists what is unread before newer rows that are read, for the bell (admin %s)", async admin => {
+		const viewer = { ...session, roles: admin ? ["admin" as const] : [] };
+		const prefix = userId + "-bell-";
+		const row = (key: string, day: number, isRead: boolean) => ({
+			id: prefix + key, userId, teamId: teamB, type: "system", title: key, message: key, isRead, createdAt: new Date(Date.UTC(2099, 0, day)),
+		});
+		try {
+			await prisma.notification.createMany({ data: [row("old-unread", 1, false), row("read", 2, true), row("new-unread", 3, false), row("newest-read", 4, true)] });
+			const { notifications } = await readInboxPage(viewer, { limit: 4, offset: 0, unreadFirst: "1" });
+			const titles = notifications.map(n => n.title).filter(title => /read$/.test(title));
+			expect(titles.slice(0, 2)).toEqual(["new-unread", "old-unread"]);
+			expect((await readInboxPage(viewer, { limit: 2, offset: 0 })).notifications.map(n => n.title)).toEqual(["newest-read", "new-unread"]);
+		} finally {
+			await prisma.notification.deleteMany({ where: { userId, id: { startsWith: prefix } } });
+		}
+	});
+
 	it.each([false, true])("pages across ties, inserts and a deleted boundary (admin %s)", async admin => {
 		const viewer = { ...session, roles: admin ? ["admin" as const] : [] };
 		const prefix = userId + "-page-";

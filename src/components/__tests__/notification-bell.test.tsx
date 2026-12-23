@@ -98,9 +98,9 @@ describe("NotificationBell", () => {
     render(<NotificationBell />, { locale: "en" });
     expect(await screen.findByText("1")).toBeInTheDocument();
     expect(api.get).toHaveBeenCalledWith("/api/notifications?countOnly=1");
-    expect(api.get).not.toHaveBeenCalledWith("/api/notifications");
+    expect(api.get).not.toHaveBeenCalledWith("/api/notifications?unreadFirst=1");
     await userEvent.click(screen.getByRole("button", { name: "Notifications" }));
-    expect(api.get).toHaveBeenCalledWith("/api/notifications");
+    expect(api.get).toHaveBeenCalledWith("/api/notifications?unreadFirst=1");
   });
 
   it("recovers the badge with a count-only read when a connected socket has no initial count", async () => {
@@ -109,7 +109,7 @@ describe("NotificationBell", () => {
     render(<NotificationBell />, { locale: "en" });
     expect(await screen.findByText("4")).toBeInTheDocument();
     expect(api.get).toHaveBeenCalledWith("/api/notifications?countOnly=1");
-    expect(api.get).not.toHaveBeenCalledWith("/api/notifications");
+    expect(api.get).not.toHaveBeenCalledWith("/api/notifications?unreadFirst=1");
   });
 
   it("discards a count in flight before the first authoritative frame, even after disconnect", async () => {

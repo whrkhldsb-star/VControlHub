@@ -11,7 +11,9 @@ export const inboxQuerySchema = z.object({
   offset: z.coerce.number().int().min(0).default(0),
   cursorCreatedAt: z.iso.datetime().optional(),
   cursorId: z.string().min(1).max(512).optional(),
-}).refine(query => Boolean(query.cursorCreatedAt) === Boolean(query.cursorId));
+  /** What is unread before what is read, each newest first: the bell's one page. */
+  unreadFirst: z.enum(["0", "1"]).optional(),
+}).refine(query => Boolean(query.cursorCreatedAt) === Boolean(query.cursorId) && !(query.unreadFirst === "1" && query.cursorId));
 
 export const inboxActionSchema = z.union([
   z.discriminatedUnion("action", [
@@ -38,7 +40,7 @@ export async function readInboxPage(session: TeamSession, query: z.infer<typeof 
   const before = cursorCreatedAt && cursorId ? { createdAt: new Date(cursorCreatedAt), id: cursorId } : undefined;
   const offset = before ? 0 : query.offset;
   const [notifications, unreadCount] = await Promise.all([
-    listUserNotifications(session, { limit: limit + 1, skip: offset, ...(before && { before }) }),
+    listUserNotifications(session, { limit: limit + 1, skip: offset, unreadFirst: query.unreadFirst === "1", ...(before && { before }) }),
     getUnreadCount(session),
   ]);
   return {

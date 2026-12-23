@@ -121,7 +121,7 @@ export function NotificationBell() {
 		setListState(hasLoaded.current ? "refreshing" : "loading");
 		setFeedback(null);
 		try {
-			const data = await api.get<{ notifications?: typeof notifications; unreadCount?: number }>("/api/notifications");
+			const data = await api.get<{ notifications?: typeof notifications; unreadCount?: number }>("/api/notifications?unreadFirst=1");
 			if (list !== listRequest.current) return;
 			hasLoaded.current = true;
 			setListState("ready");
@@ -174,7 +174,12 @@ export function NotificationBell() {
 		if (lastNotification) {
 			// Prepend to the local list. The row is in the database before it is pushed, so a list loaded in
 			// between already has it, with its customer.
-			setNotifications((prev) => prev.some((notification) => notification.id === lastNotification.id) ? prev : [{
+			setNotifications((prev) => {
+				if (prev.some((notification) => notification.id === lastNotification.id)) return prev;
+				// Good news arrives read and stands below what is not.
+				const read = prev.findIndex((notification) => notification.isRead);
+				const at = !lastNotification.isRead ? 0 : read === -1 ? prev.length : read;
+				return [...prev.slice(0, at), {
 				id: lastNotification.id,
 				type: "system",
 				title: lastNotification.title,
@@ -185,7 +190,8 @@ export function NotificationBell() {
 				actionUrl: lastNotification.actionUrl ?? null,
 				teamId: lastNotification.teamId ?? null,
 				createdAt: lastNotification.createdAt,
-			}, ...prev].slice(0, 50));
+				}, ...prev.slice(at)].slice(0, 50);
+			});
 		}
 	}, [lastNotification]);
 

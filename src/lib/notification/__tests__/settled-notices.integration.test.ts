@@ -88,6 +88,11 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("what the un
 		await request("other", "PENDING_APPROVAL");
 		const link = (name: string) => `/requests?requestId=${id}-${name}`;
 		for (const name of ["run", "other"]) await notice("command_pending", link(name), colleague);
+		// One that names no request is about none we could ask for: it stays until it is read.
+		const general = await notice("command_pending", "/requests", colleague);
+		await settleAllNotices();
+		expect((await prisma.notification.findUniqueOrThrow({ where: { id: general.id } })).isRead).toBe(false);
+		await prisma.notification.delete({ where: { id: general.id } });
 
 		await prisma.commandRequest.update({ where: { id: `${id}-run` }, data: { status: "RUNNING" } });
 		await notifyCommandResult(id, "", "approved", id, `${id}-run`);

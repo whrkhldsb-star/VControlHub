@@ -180,6 +180,8 @@ export async function getVisibleNotificationForPush(userId: string, id: string) 
 
 type InboxOptions = {
 	unreadOnly?: boolean;
+	/** Unread before read, each newest first. Not with `before`. */
+	unreadFirst?: boolean;
 	limit?: number;
 	skip?: number;
 	before?: { createdAt: Date; id: string };
@@ -196,7 +198,7 @@ export async function listUserNotifications(viewer: TeamSession | string, opts?:
 			const ids = await tx.$queryRaw<{ id: string }[]>`SELECT n.id ${customerInbox(session)}
 				${opts?.unreadOnly ? Prisma.sql`AND NOT n."isRead"` : Prisma.empty}
 				${before ? Prisma.sql`AND (n."createdAt", n.id) < (${before.createdAt}, ${before.id})` : Prisma.empty}
-				ORDER BY n."createdAt" DESC, n.id DESC LIMIT ${opts?.limit ?? 50} OFFSET ${skip}`;
+				ORDER BY ${opts?.unreadFirst ? Prisma.sql`n."isRead",` : Prisma.empty} n."createdAt" DESC, n.id DESC LIMIT ${opts?.limit ?? 50} OFFSET ${skip}`;
 			filter = { where: { id: { in: ids.map(row => row.id) } } };
 		} else {
 			filter = {
@@ -214,7 +216,7 @@ export async function listUserNotifications(viewer: TeamSession | string, opts?:
 		}
 		const rows = await tx.notification.findMany({
 			...filter,
-			orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+			orderBy: [...(opts?.unreadFirst ? [{ isRead: "asc" as const }] : []), { createdAt: "desc" }, { id: "desc" }],
 			include: { team: { select: { name: true } } },
 		});
 		const visible = await projectInboxRows(rows, session, tx);
