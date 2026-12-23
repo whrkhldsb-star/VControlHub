@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-23T10:06:21.917Z",
+  "generatedAt": "2026-12-23T11:17:42.254Z",
   "summary": {
     "permissionsInList": 54,
     "rolesDefined": 4,
@@ -244,7 +244,7 @@
         },
         {
           "path": "src/app/servers/page.tsx",
-          "line": 34
+          "line": 36
         }
       ],
       "pages": [
@@ -992,7 +992,7 @@
         },
         {
           "path": "src/app/dashboard-content.tsx",
-          "line": 55
+          "line": 56
         },
         {
           "path": "src/app/deployments/page.tsx",
@@ -1008,7 +1008,7 @@
         },
         {
           "path": "src/app/servers/page.tsx",
-          "line": 33
+          "line": 35
         }
       ],
       "pages": [
@@ -1185,7 +1185,7 @@
         },
         {
           "path": "src/app/servers/page.tsx",
-          "line": 31
+          "line": 33
         },
         {
           "path": "src/app/snippets/page.tsx",
@@ -1307,7 +1307,7 @@
         },
         {
           "path": "src/app/servers/page.tsx",
-          "line": 32
+          "line": 34
         }
       ],
       "pages": [
@@ -1481,7 +1481,7 @@
         },
         {
           "path": "src/app/dashboard-content.tsx",
-          "line": 50
+          "line": 51
         },
         {
           "path": "src/app/deployments/page.tsx",
@@ -1643,7 +1643,7 @@
         },
         {
           "path": "src/app/dashboard-content.tsx",
-          "line": 142
+          "line": 149
         }
       ],
       "pages": [
@@ -1716,7 +1716,7 @@
         },
         {
           "path": "src/app/dashboard-content.tsx",
-          "line": 142
+          "line": 149
         }
       ],
       "pages": [],
@@ -2378,7 +2378,7 @@
         },
         {
           "path": "src/app/dashboard-content.tsx",
-          "line": 51
+          "line": 52
         },
         {
           "path": "src/app/playbooks/page.tsx",
@@ -2896,7 +2896,7 @@
         },
         {
           "path": "src/app/dashboard-content.tsx",
-          "line": 48
+          "line": 49
         },
         {
           "path": "src/app/deployments/page.tsx",
@@ -3217,7 +3217,7 @@
         },
         {
           "path": "src/app/servers/page.tsx",
-          "line": 30
+          "line": 32
         }
       ],
       "pages": [
@@ -3371,7 +3371,7 @@
         },
         {
           "path": "src/app/servers/page.tsx",
-          "line": 29
+          "line": 31
         }
       ],
       "pages": [
@@ -4042,7 +4042,7 @@
         },
         {
           "path": "src/app/dashboard-content.tsx",
-          "line": 49
+          "line": 50
         },
         {
           "path": "src/app/image-bed/page.tsx",
@@ -4364,7 +4364,7 @@
         },
         {
           "path": "src/app/dashboard-content.tsx",
-          "line": 54
+          "line": 55
         },
         {
           "path": "src/app/quick-services/page.tsx",
@@ -5092,7 +5092,7 @@
         },
         {
           "path": "src/app/dashboard-content.tsx",
-          "line": 52
+          "line": 53
         },
         {
           "path": "src/app/settings/page.tsx",
