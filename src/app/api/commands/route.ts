@@ -1,15 +1,11 @@
 import { NextResponse } from "next/server";
-import { apiCopy } from "@/lib/i18n/api-copy";
 import { z } from "zod";
-import { sessionHasPermission } from "@/lib/auth/authorization";
-import { cancelCommandRequest, createCommandRequest, listCommandRequestPage, type CommandRequestListFilter, type CommandRequestListOptions } from "@/lib/command/service";
+import { cancelCommandRequest, listCommandRequestPage, type CommandRequestListFilter, type CommandRequestListOptions } from "@/lib/command/service";
 import { createCommandSchema, MAX_PUBLIC_COMMAND_TARGETS } from "@/lib/command/schema";
-import { ForbiddenError } from "@/lib/errors";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { COMMAND_LIMIT } from "@/lib/http/rate-limit-presets";
 import { auditUserAction } from "@/lib/auth/audit-log";
-import { commandRecordSeverity } from "@/lib/audit/command-record";
-import { commandSubmissionDetail } from "@/lib/command/submission-record";
+import { submitPersonCommand } from "@/lib/command/person-submission";
 import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
@@ -66,22 +62,7 @@ export async function POST(request: Request) {
     request,
     { permission: "command:create", optionalTokenPermissions: ["command:execute"], rateLimit: COMMAND_LIMIT, bodySchema: submitCommandRequestBodySchema },
     async ({ session, body }) => {
-      const parsed = createCommandSchema.parse({
-        ...body,
-        requesterId: session.userId,
-        submissionMode: body.submissionMode ?? "user",
-      });
-      const executesWithoutApproval =
-        parsed.approvalRequired === false ||
-        (parsed.approvalRequired === undefined && parsed.submissionMode === "user");
-      if (executesWithoutApproval && !sessionHasPermission(session, "command:execute")) {
-        throw new ForbiddenError(
-          apiCopy("apiCopy.command.execute.permission.is.required.for.submissions.that.bypa.123f619f"),
-        );
-      }
-      const command = await createCommandRequest(parsed, session, "api");
-      await auditUserAction(session.userId, "command.submit", await commandSubmissionDetail(command, parsed.serverIds, parsed.submissionMode),
-        commandRecordSeverity(command.riskLevel), session.currentTeamId);
+      const command = await submitPersonCommand(session, body);
       const {
         id,
         title,
