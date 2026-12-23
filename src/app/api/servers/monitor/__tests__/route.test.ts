@@ -89,4 +89,16 @@ describe("/api/servers/monitor", () => {
     expect(collectServerMetricsMock).toHaveBeenLastCalledWith(identity.id, changed);
   });
 
+  it("answers a reader in the reader's language, not in that of whoever probed the server a moment before", async () => {
+    vi.clearAllMocks();
+    const read = async (locale: string) => (await GET(new Request("https://example.com/api/servers/monitor?serverId=two-languages", { headers: { cookie: `vps-locale=${locale}` } }))).json();
+    requireApiPermissionMock.mockResolvedValue({ session: { userId: "operator", roles: ["admin"] } });
+    serverFindUniqueMock.mockResolvedValue({ id: "two-languages", teamId: null });
+    collectServerMetricsMock.mockResolvedValueOnce({ error: "尚未收到指标" }).mockResolvedValueOnce({ error: "No metrics yet" });
+    expect(await read("zh")).toEqual({ error: "尚未收到指标" });
+    expect(await read("en")).toEqual({ error: "No metrics yet" });
+    expect(await read("zh")).toEqual({ error: "尚未收到指标" });
+    expect(collectServerMetricsMock).toHaveBeenCalledTimes(2);
+  });
+
 });

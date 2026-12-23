@@ -1,3 +1,4 @@
+import { ambientCopyLocale } from "@/lib/i18n/ambient-locale";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { z } from "zod";
 
@@ -18,6 +19,8 @@ const serverMonitorQuerySchema = z.object({
  * A DIRECT node's probe is a real SSH login plus the sampling script. Every
  * open server page probed each visible card on its own timer; one
  * probe now serves every caller for a short while, and the route is limited.
+ * What it says is worded for its first caller, so callers in another language
+ * have a probe of their own.
  */
 const MONITOR_CACHE_MS = 30_000;
 const monitorCache = new Map<string, { at: number; value: Promise<Awaited<ReturnType<typeof checkServerNow>>> }>();
@@ -33,7 +36,7 @@ export async function GET(request: Request) {
 
       const now = Date.now();
       const endpoint = teamAccess.server;
-      const key = JSON.stringify([serverId, endpoint.teamId, endpoint.host, endpoint.port, endpoint.username,
+      const key = JSON.stringify([ambientCopyLocale(), serverId, endpoint.teamId, endpoint.host, endpoint.port, endpoint.username,
         endpoint.hostKeySha256, endpoint.managementMode, endpoint.agentTokenHash]);
       const cached = monitorCache.get(key);
       let value = cached?.value;
