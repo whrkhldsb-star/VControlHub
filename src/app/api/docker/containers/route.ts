@@ -20,7 +20,7 @@ import { GENERAL_READ_LIMIT, REMOTE_ACTION_LIMIT } from "@/lib/http/rate-limit-p
 import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { assertServerTeamAccess } from "@/lib/server/team-access";
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import { authorizeDockerTarget, type DockerTarget } from "../target";
+import { authorizeDockerTarget, type DockerTarget } from "@/lib/docker/target";
 import {
   annotateControlPlane, assertControlPlaneActionAllowed, classifyControlPlane, findAddressedContainer, HubTargetUnverifiedError,
   resolveHubHostTarget, type SelfProtectionContainer,
@@ -132,9 +132,7 @@ export async function GET(req: NextRequest) {
 
       // Remote VPS Docker must stay inside the caller's team (same as SFTP/SSH);
       // the hub host belongs to no team, so it needs platform-manager rights.
-      const access = await authorizeDockerTarget(session, serverId, "connect");
-      if (!access.ok) return access.response;
-      const { expectedTeamId, expectedEndpoint } = access.target;
+      const { expectedTeamId, expectedEndpoint } = await authorizeDockerTarget(session, serverId, "connect");
 
       if (stats) {
         const { result: statsResult } = await dockerRequest(
@@ -246,9 +244,7 @@ export async function POST(req: NextRequest) {
       }
 
       // stop/remove against the hub host hits the platform's own containers.
-      const access = await authorizeDockerTarget(session, serverId, "manage");
-      if (!access.ok) return access.response;
-      const { expectedTeamId, expectedEndpoint } = access.target;
+      const { expectedTeamId, expectedEndpoint } = await authorizeDockerTarget(session, serverId, "manage");
 
       // The hub host runs VControlHub itself. Stopping or removing the container this API answers from cannot
       // be undone from here, and the database and the other services need a typed confirmation.

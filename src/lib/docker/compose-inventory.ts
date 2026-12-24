@@ -2,6 +2,7 @@ import { BusinessError } from "@/lib/errors";
 import type { SshEndpointIdentity } from "@/lib/ssh/server-connection-select";
 import { t } from "@/lib/i18n/service-translations";
 import { dockerRequest, type DockerScope } from "@/lib/docker/engine-client";
+import type { DockerTarget } from "./target";
 
 export const COMPOSE_PROJECT_LABEL = "com.docker.compose.project";
 export const COMPOSE_SERVICE_LABEL = "com.docker.compose.service";
@@ -109,9 +110,7 @@ export function groupComposeProjects(containers: EngineContainer[]): ComposeProj
     });
 }
 
-export type ComposeTarget = { serverId?: string; expectedTeamId?: string | null; expectedEndpoint?: SshEndpointIdentity };
-
-export async function listAllContainers(target: ComposeTarget): Promise<{
+export async function listAllContainers(target: DockerTarget): Promise<{
   containers: EngineContainer[];
   scope: DockerScope;
   dockerAvailable: boolean;

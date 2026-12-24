@@ -18,8 +18,8 @@ import { checkPort } from "@/lib/quick-service/service";
 import { AppError, ConflictError, ValidationError } from "@/lib/errors";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT, GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
-import { assertServerTeamAccess } from "@/lib/server/team-access";
-import { assertHubHostDockerAccess } from "@/lib/docker/hub-host-access";
+import { mayUseHubHostDocker } from "@/lib/docker/hub-host-access";
+import { authorizeDockerServer } from "@/lib/docker/target";
 import { getErrorMessage } from "@/lib/http/error-message";
 
 export const dynamic = "force-dynamic";
@@ -28,27 +28,15 @@ export const dynamic = "force-dynamic";
 export async function GET(request: Request) {
 	return withApiRoute(request, { permission: "docker:manage", rateLimit: GENERAL_READ_LIMIT, errorStatus: 500, errorMessage: apiCopy("apiCopy.server.error.dfe0c2e8") }, async ({ session }) => {
 		const url = new URL(request.url);
-		const serverId = url.searchParams.get("serverId")?.trim() || "";
-		let remote: ReturnType<typeof quickServiceRemoteTarget> | undefined;
-		if (serverId) {
-			// "connect", like the same probe in check-port: the platform SSHes to the server with its own credentials to list
-			// its listening ports and Docker state, which "read" alone (a member narrowed to read-only) must not trigger.
-			const access = await assertServerTeamAccess(session, serverId, "connect");
-			if (!access.ok) return access.response;
-			remote = quickServiceRemoteTarget(access.server);
-		} else {
-			// No serverId means the hub host's own daemon — shared platform
-			// infrastructure. Its installed-service list alone discloses the control
-			// plane's topology.
-			const hubAccess = assertHubHostDockerAccess(session);
-			if (!hubAccess.ok) {
-				// A customer operator arrives here on the page's first load, before
-				// any node is picked. Hand back only the nodes they may install on so
-				// the page can move to one of them; nothing about the hub host leaves.
-				return jsonResponse(await getQuickServiceInstallTargets(session));
-			}
-		}
-		return jsonResponse(await getQuickServiceCatalog(session, remote));
+		const serverId = url.searchParams.get("serverId")?.trim() || undefined;
+		// No serverId means the hub host's own daemon, whose installed-service list alone discloses the control plane's
+		// topology. A customer operator arrives here on the page's first load, before any node is picked: they get only
+		// the nodes they may install on, so the page can move to one of them.
+		if (!serverId && !mayUseHubHostDocker(session)) return jsonResponse(await getQuickServiceInstallTargets(session));
+		// "connect", like the same probe in check-port: the platform SSHes to the server with its own credentials to list
+		// its listening ports and Docker state, which "read" alone (a member narrowed to read-only) must not trigger.
+		const server = await authorizeDockerServer(session, serverId, "connect");
+		return jsonResponse(await getQuickServiceCatalog(session, server ? quickServiceRemoteTarget(server) : undefined));
 	});
 }
 
@@ -76,15 +64,9 @@ export async function POST(request: Request) {
 	}, async ({ session, body }) => {
 		const { slug, customPort } = body;
 		const serverId = body.serverId?.trim() || "";
-		let remote: ReturnType<typeof quickServiceRemoteTarget> | undefined;
-		if (!serverId) {
-			// Installing on the hub host runs `docker run` against the platform's own
-			// daemon, and two catalogue templates (Portainer, Gladys) mount that
-			// daemon's socket into the container — a container escape onto the control
-			// plane for any tenant operator holding docker:manage.
-			const hubAccess = assertHubHostDockerAccess(session);
-			if (!hubAccess.ok) return hubAccess.response;
-		}
+		// On the hub host this runs `docker run` against the platform's own daemon (see hub-host-access).
+		const server = await authorizeDockerServer(session, serverId || undefined, quickServiceCapability.install);
+		const remote = server ? quickServiceRemoteTarget(server) : undefined;
 
 		const template = await resolveInstallTemplate(slug, body.revision);
 
@@ -104,12 +86,6 @@ export async function POST(request: Request) {
 				}
 			}
 		}
-		if (serverId) {
-			const access = await assertServerTeamAccess(session, serverId, quickServiceCapability.install);
-			if (!access.ok) return access.response;
-			remote = quickServiceRemoteTarget(access.server);
-		}
-
 		const result = await queueQuickServiceInstall({
 			userId: session.userId, template, customPort, revision: body.revision, remote,
 		});

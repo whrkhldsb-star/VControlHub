@@ -5,8 +5,7 @@ import { z } from "zod";
 import { auditUserAction } from "@/lib/auth/audit-log";
 import { enqueueQuickServiceJob } from "@/lib/quick-service/job-worker";
 import { HUB_HOST_INSTANCE_KEY } from "@/lib/job/quick-service-target";
-import { assertServerTeamAccess } from "@/lib/server/team-access";
-import { assertHubHostDockerAccess } from "@/lib/docker/hub-host-access";
+import { authorizeDockerServer } from "@/lib/docker/target";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { acknowledgeInstallReveal, readInstallReveal } from "@/lib/quick-service/install-reveal";
@@ -36,17 +35,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ sl
 		const { action } = body;
 		const serverId = body.serverId?.trim() || "";
 		const instanceKey = serverId || HUB_HOST_INSTANCE_KEY;
-		let remote: ReturnType<typeof quickServiceRemoteTarget> | undefined;
-		if (serverId) {
-			const access = await assertServerTeamAccess(session, serverId, action === "reveal" || action === "reveal_ack" ? "manage" : quickServiceCapability[action]);
-			if (!access.ok) return access.response;
-			remote = quickServiceRemoteTarget(access.server);
-		} else {
-			// start/stop/update against the hub host acts on the platform's own
-			// containers, not this tenant's.
-			const hubAccess = assertHubHostDockerAccess(session);
-			if (!hubAccess.ok) return hubAccess.response;
-		}
+		// On the hub host this acts on the platform's own containers, not a customer's.
+		const server = await authorizeDockerServer(session, serverId || undefined, action === "reveal" || action === "reveal_ack" ? "manage" : quickServiceCapability[action]);
+		const remote = server ? quickServiceRemoteTarget(server) : undefined;
 		if (action === "reveal" || action === "reveal_ack") {
 			const binding = { userId: session.userId, slug, serverId: serverId || null, teamId: remote?.expectedTeamId ?? null };
 			const noStore = { headers: { "Cache-Control": "private, no-store" } };
@@ -90,22 +81,13 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ s
 		const deleteVolumes = body?.deleteVolumes === true;
 		const serverId = body?.serverId?.trim() || "";
 		const instanceKey = serverId || HUB_HOST_INSTANCE_KEY;
-		let remote: ReturnType<typeof quickServiceRemoteTarget> | undefined;
-		if (!serverId) {
-			// Uninstalling on the hub host removes a platform container, and with
-			// deleteVolumes it rm -rf's host paths under /opt or /srv.
-			const hubAccess = assertHubHostDockerAccess(session);
-			if (!hubAccess.ok) return hubAccess.response;
-		}
-		if (serverId) {
-			const access = await assertServerTeamAccess(session, serverId, quickServiceCapability.uninstall);
-			if (!access.ok) return access.response;
-			remote = quickServiceRemoteTarget(access.server);
-			if (deleteVolumes) {
-				return jsonResponse({
-					error: apiCopy("apiCopy.remote.data.directory.deletion.is.not.supported.because.the.host.d20afa43"),
-				}, { status: 400 });
-			}
+		// On the hub host this removes a platform container, and with deleteVolumes host paths under /opt or /srv.
+		const server = await authorizeDockerServer(session, serverId || undefined, quickServiceCapability.uninstall);
+		const remote = server ? quickServiceRemoteTarget(server) : undefined;
+		if (remote && deleteVolumes) {
+			return jsonResponse({
+				error: apiCopy("apiCopy.remote.data.directory.deletion.is.not.supported.because.the.host.d20afa43"),
+			}, { status: 400 });
 		}
 		const { job, taskId, reused } = await enqueueQuickServiceJob({
 			title: t("backend.quick-service.job.uninstall", { slug, instance: instanceKey }),

@@ -306,7 +306,7 @@ describe("/api/docker/containers audit coverage", () => {
     const body = await response.json();
 
     expect(response.status).toBe(404);
-    expect(body).toEqual({ error: "Server not found" });
+    expect(body).toMatchObject({ code: "NOT_FOUND", error: expect.any(String) });
     expect(mocks.assertServerTeamAccess).toHaveBeenCalledWith(session, "srv-foreign", "connect");
     expect(httpRequestMock).not.toHaveBeenCalled();
   });

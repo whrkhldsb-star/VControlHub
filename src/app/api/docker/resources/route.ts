@@ -7,7 +7,7 @@ import { dockerReadStatus, dockerRequest } from "@/lib/docker/engine-client";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT, REMOTE_ACTION_LIMIT } from "@/lib/http/rate-limit-presets";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
-import { authorizeDockerTarget } from "../target";
+import { authorizeDockerTarget } from "@/lib/docker/target";
 import { jsonResponse } from "@/lib/http/json-response";
 
 const resourceKindSchema = z.enum(["networks", "volumes"]);
@@ -29,9 +29,7 @@ export async function GET(req: NextRequest) {
   return withApiRoute(req, { permission: "docker:manage", rateLimit: GENERAL_READ_LIMIT, errorMessage: apiCopy("apiCopy.failed.to.fetch.docker.resources.60665bd6") }, async ({ session }) => {
     const { type, name, serverId } = parseSearchParams(req, getQuerySchema);
     // The hub host's networks/volumes describe shared platform plumbing.
-    const access = await authorizeDockerTarget(session, serverId, "connect");
-    if (!access.ok) return access.response;
-    const { expectedTeamId, expectedEndpoint } = access.target;
+    const { expectedTeamId, expectedEndpoint } = await authorizeDockerTarget(session, serverId, "connect");
     if (type === "networks") {
       const { result } = await dockerRequest(name ? `/networks/${encodeURIComponent(name)}` : "/networks", {
         serverId, expectedTeamId, expectedEndpoint, unavailableData: { networks: [], volumes: [] }, loggerScope: "api:docker:resources",
@@ -54,9 +52,7 @@ export async function POST(req: NextRequest) {
       const { type, action, name, driver = type === "networks" ? "bridge" : "local", serverId } = input;
 
       // Removing a hub-host volume can delete another tenant's data.
-      const access = await authorizeDockerTarget(session, serverId, "manage");
-      if (!access.ok) return access.response;
-      const { expectedTeamId, expectedEndpoint } = access.target;
+      const { expectedTeamId, expectedEndpoint } = await authorizeDockerTarget(session, serverId, "manage");
 
       const isNetwork = type === "networks";
       const path = isNetwork

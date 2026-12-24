@@ -11,14 +11,14 @@ vi.mock("@/lib/quick-service/service", () => ({ listQuickServices: state.list })
 vi.mock("@/components/app-sidebar", () => ({ AppSidebar: () => null }));
 
 import { SidebarLoader } from "../sidebar-loader";
-import { assertHubHostDockerAccess } from "@/lib/docker/hub-host-access";
+import { mayUseHubHostDocker } from "@/lib/docker/hub-host-access";
 
 beforeEach(() => { vi.clearAllMocks(); state.roles = ["operator"]; });
 
 it("hides hub services from a tenant operator rejected by the Docker API guard", async () => {
   const actor = { userId: "audit-tenant-user", username: "audit-tenant", roles: ["operator"],
     permissions: ["docker:manage"], currentTeamId: "audit-team", mustChangePassword: false };
-  expect(assertHubHostDockerAccess(actor as never).ok).toBe(false);
+  expect(mayUseHubHostDocker(actor as never)).toBe(false);
   state.list.mockResolvedValue([{ slug: "audit-admin-app", name: "Private hub app", icon: "server", status: "running", port: 15490, path: "/private" }]);
   const element = await SidebarLoader();
   expect(state.list).not.toHaveBeenCalled();

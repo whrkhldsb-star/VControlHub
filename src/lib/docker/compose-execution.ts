@@ -15,9 +15,9 @@ import {
   type ComposeProjectAction,
   type ComposeContainerSummary,
   summarizeContainers,
-  type ComposeTarget,
   listAllContainers,
 } from "./compose-inventory";
+import type { DockerTarget } from "./target";
 
 const runFile = promisify(execFile);
 const logger = createLogger("docker-compose-projects");
@@ -129,7 +129,7 @@ type ComposeCliAttempt =
 async function runComposeVariant(
   project: string,
   action: ComposeProjectAction,
-  target: ComposeTarget,
+  target: DockerTarget,
   options: { removeVolumes?: boolean; workingDir?: string | null; configFiles?: string | null },
   variant: ComposeCliVariant,
 ): Promise<ComposeCliAttempt> {
@@ -180,7 +180,7 @@ async function runComposeVariant(
 export async function tryComposeCli(
   project: string,
   action: ComposeProjectAction,
-  target: ComposeTarget,
+  target: DockerTarget,
   options: { removeVolumes?: boolean; workingDir?: string | null; configFiles?: string | null },
 ): Promise<{ ok: boolean; stdout: string; stderr: string; mode: "compose-cli"; unavailable?: ComposeCliUnavailable }> {
   const scope = target.serverId ?? "hub-host";
@@ -257,7 +257,7 @@ export function isComposeConfigMissingError(combinedLower: string): boolean {
 async function tryEngineBulkActionViaCli(
   action: "start" | "stop" | "remove",
   ids: string[],
-  target: ComposeTarget,
+  target: DockerTarget,
 ): Promise<boolean> {
   const { serverId, expectedTeamId, expectedEndpoint } = target;
   if (ids.length === 0) return true;
@@ -288,7 +288,7 @@ async function tryEngineBulkActionViaCli(
 export async function engineActionOnProjectContainers(
   project: string,
   action: "start" | "stop" | "restart" | "remove",
-  target: ComposeTarget,
+  target: DockerTarget,
   snapshot?: Awaited<ReturnType<typeof listAllContainers>>,
 ): Promise<ComposeContainerSummary[]> {
   const listed = snapshot ?? await listAllContainers(target);

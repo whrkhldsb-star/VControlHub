@@ -15,7 +15,7 @@ import {
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT, REMOTE_ACTION_LIMIT } from "@/lib/http/rate-limit-presets";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
-import { authorizeDockerTarget } from "../target";
+import { authorizeDockerTarget } from "@/lib/docker/target";
 import { ControlPlaneTargetError } from "@/lib/docker/self-protection";
 import { jsonResponse } from "@/lib/http/json-response";
 
@@ -45,9 +45,7 @@ export async function GET(request: Request) {
       const { serverId } = parseSearchParams(request, listQuerySchema);
       // No serverId means the hub host's own daemon — shared platform
       // infrastructure, not this tenant's.
-      const access = await authorizeDockerTarget(session, serverId, "connect");
-      if (!access.ok) return access.response;
-      const { expectedTeamId, expectedEndpoint } = access.target;
+      const { expectedTeamId, expectedEndpoint } = await authorizeDockerTarget(session, serverId, "connect");
       const result = await listComposeProjects(serverId, expectedTeamId, expectedEndpoint);
       return jsonResponse({
         projects: result.projects,
@@ -71,9 +69,7 @@ export async function POST(request: Request) {
     async ({ session, body }) => {
       const serverId = body.serverId?.trim() || undefined;
       // `down` on a hub-host project can stop the platform itself.
-      const access = await authorizeDockerTarget(session, serverId, "manage");
-      if (!access.ok) return access.response;
-      const { expectedTeamId, expectedEndpoint } = access.target;
+      const { expectedTeamId, expectedEndpoint } = await authorizeDockerTarget(session, serverId, "manage");
       let result: Awaited<ReturnType<typeof runComposeProjectAction>>;
       try {
         result = await runComposeProjectAction({

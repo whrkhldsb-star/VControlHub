@@ -25,9 +25,9 @@ import {
   type ComposeProjectAction,
   type ComposeActionResult,
   summarizeContainers,
-  type ComposeTarget,
   listAllContainers,
 } from "./compose-inventory";
+import type { DockerTarget } from "./target";
 import { type ComposeCliUnavailable, tryComposeCli, engineActionOnProjectContainers } from "./compose-execution";
 
 export {
@@ -62,7 +62,7 @@ export function assertValidComposeProjectName(project: string): string {
   return name;
 }
 
-async function resolveScope({ serverId, expectedTeamId, expectedEndpoint }: ComposeTarget): Promise<DockerScope> {
+async function resolveScope({ serverId, expectedTeamId, expectedEndpoint }: DockerTarget): Promise<DockerScope> {
   if (!serverId) return hubHostDockerScope;
   // Unified loader errors (typed, canonical copy) without decrypting creds:
   // the scope descriptor only needs id + name.
