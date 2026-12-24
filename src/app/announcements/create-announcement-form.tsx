@@ -4,6 +4,7 @@ import { useId, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useDraftSession } from "@/app/account/use-draft-session";
 import { api } from "@/lib/http/api-client";
+import { APP_TIME_ZONE, zonedDateTimeToIso } from "@/lib/datetime/time-zone";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
@@ -32,13 +33,7 @@ export function CreateAnnouncementForm({ onClose }: {
 	const { submitDraft, sessionNotice } = useDraftSession();
 	const { requestDiscard, discardDialog } = useUnsavedChangesGuard({ dirty, onDiscard: onClose });
 
-	/** datetime-local is "YYYY-MM-DDTHH:mm" without timezone; API requires ISO with offset. */
-	const toIsoOrUndefined = (value: FormDataEntryValue | undefined) => {
-		if (typeof value !== "string" || !value.trim()) return undefined;
-		const d = new Date(value);
-		if (Number.isNaN(d.getTime())) return undefined;
-		return d.toISOString();
-	};
+	const toIsoOrUndefined = (value: FormDataEntryValue | undefined) => typeof value === "string" && value ? zonedDateTimeToIso(value) : undefined;
 
 	const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
 		event.preventDefault();
@@ -101,12 +96,12 @@ export function CreateAnnouncementForm({ onClose }: {
 				<div className="grid gap-1.5">
 					<label htmlFor={startsAtId} className="ui-label">{t("announcementsPage.create.startsAtLabel")}</label>
 					<input id={startsAtId} type="datetime-local" name="startsAt" aria-describedby={`${startsAtId}-hint`} className={UI_INPUT} />
-					<p id={`${startsAtId}-hint`} className="text-xs text-[var(--text-muted)]">{t("announcementsPage.create.startsAtHint")}</p>
+					<p id={`${startsAtId}-hint`} className="text-xs text-[var(--text-muted)]">{t("announcementsPage.create.startsAtHint")} {t("common.inTimeZone", { zone: APP_TIME_ZONE })}</p>
 				</div>
 				<div className="grid gap-1.5">
 					<label htmlFor={expiresAtId} className="ui-label">{t("common.expiration")}</label>
 					<input id={expiresAtId} type="datetime-local" name="expiresAt" aria-describedby={`${expiresAtId}-hint`} className={UI_INPUT} />
-					<p id={`${expiresAtId}-hint`} className="text-xs text-[var(--text-muted)]">{t("announcementsPage.create.expiresAtHint")}</p>
+					<p id={`${expiresAtId}-hint`} className="text-xs text-[var(--text-muted)]">{t("announcementsPage.create.expiresAtHint")} {t("common.inTimeZone", { zone: APP_TIME_ZONE })}</p>
 				</div>
 			</div>
 			{sessionNotice}

@@ -10,6 +10,7 @@ import { useResourcePolling } from "@/lib/http/use-resource-polling";
 import { labelOr } from "@/lib/i18n/core";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { formatDateTime } from "@/lib/datetime/format";
+import { APP_TIME_ZONE, zonedDateTimeToIso } from "@/lib/datetime/time-zone";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { ActionButton, ButtonLink } from "@/components/action-button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -141,18 +142,7 @@ function ApiTokenCreateForm({ allowedScopes, currentCustomerName, onCreated, onC
     setSubmitting(true);
     setError(null);
     try {
-      // datetime-local is browser-local without offset; send absolute ISO so the
-      // server does not reinterpret the string under a different TZ.
-      const expiresAtIso = expiresAt
-        ? (() => {
-            const parsed = new Date(expiresAt);
-            if (Number.isNaN(parsed.getTime())) {
-              throw new Error(t("apiTokensPage.create.failed"));
-            }
-            return parsed.toISOString();
-          })()
-        : null;
-      const data = await api.post<{ token: string }>("/api/api-tokens", { name, scopes: selectedScopes, expiresAt: expiresAtIso });
+      const data = await api.post<{ token: string }>("/api/api-tokens", { name, scopes: selectedScopes, expiresAt: expiresAt ? zonedDateTimeToIso(expiresAt) : null });
       const now = latest.current;
       onCreated(data.token, now.name === submitted.name && now.expiresAt === submitted.expiresAt && now.scopes.join() === submitted.scopes, selectedScopes);
     } catch (err) {
@@ -179,7 +169,7 @@ function ApiTokenCreateForm({ allowedScopes, currentCustomerName, onCreated, onC
         <FormField label={t("apiTokensPage.create.nameLabel")} htmlFor="api-token-name">
           <input id="api-token-name" value={name} onChange={(event) => setName(event.target.value)} required maxLength={80} placeholder={t("apiTokensPage.create.namePlaceholder")} className={UI_INPUT} />
         </FormField>
-        <FormField label={t("apiTokensPage.create.expiresLabel")} htmlFor="api-token-expires">
+        <FormField label={t("apiTokensPage.create.expiresLabel")} htmlFor="api-token-expires" hint={t("common.inTimeZone", { zone: APP_TIME_ZONE })}>
           <input id="api-token-expires" type="datetime-local" value={expiresAt} onChange={(event) => setExpiresAt(event.target.value)} className={UI_INPUT} />
         </FormField>
       </FormGrid>

@@ -1,14 +1,5 @@
-/**
- * AnnouncementEditModal 标题 i18n.
- *
- *  - 改前: `<h3>编辑公告</h3>` 硬编码中文
- *  - 改后: `{t("announcementsPage.edit.title")}` 走字典
- *  - 回归测试断言 modal title 在 zh 渲染为 "编辑公告", 在 en 渲染为 "Edit announcement"
- *  - 验证 PATCH /api/announcements 调用时 title/content/type/pinned payload 正确
- */
-
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
-import { screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -30,7 +21,7 @@ const baseAnnouncement = {
   expiresAt: null,
 };
 
-describe("AnnouncementEditModal (R10G drive-by: edit title i18n)", () => {
+describe("AnnouncementEditModal", () => {
   beforeEach(() => {
     vi.mocked(api.patch).mockReset();
   });
@@ -90,10 +81,20 @@ describe("AnnouncementEditModal (R10G drive-by: edit title i18n)", () => {
         type: "info",
         pinned: false,
         published: true,
-        expiresAt: null,
       });
     });
     expect(onSaved).toHaveBeenCalledTimes(1);
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads and shows its times on the platform's clock, wherever the browser is", async () => {
+    vi.mocked(api.patch).mockResolvedValueOnce({ announcement: baseAnnouncement });
+    render(<AnnouncementEditModal announcement={baseAnnouncement} onClose={() => {}} onSaved={() => {}} />);
+    expect(screen.getByLabelText("生效时间")).toHaveValue("2026-05-30T08:00");
+    expect(screen.getAllByText("时间按 Asia/Shanghai 时区。")).toHaveLength(2);
+    fireEvent.change(screen.getByLabelText("失效时间（留空则长期有效）"), { target: { value: "2026-05-30T18:00" } });
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith("/api/announcements", expect.objectContaining({ expiresAt: "2026-05-30T10:00:00.000Z" })));
+    expect(vi.mocked(api.patch).mock.calls[0]![1]).not.toHaveProperty("startsAt");
   });
 });

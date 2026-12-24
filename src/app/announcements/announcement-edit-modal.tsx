@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { api } from "@/lib/http/api-client";
+import { APP_TIME_ZONE, isoToAppDateTimeLocal, zonedDateTimeToIso } from "@/lib/datetime/time-zone";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { ActionButton } from "@/components/action-button";
@@ -21,15 +22,6 @@ interface Announcement {
   expiresAt: string | null;
 }
 
-/** ISO → value for <input type="datetime-local"> in the viewer's clock. */
-function toLocalInput(iso: string | null | undefined): string {
-  if (!iso) return "";
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
 export function AnnouncementEditModal({
   announcement,
   onClose,
@@ -47,8 +39,8 @@ export function AnnouncementEditModal({
   // Publication state and validity window are editable too: taking an
   // announcement offline or extending it used to mean delete and re-create.
   const [published, setPublished] = useState(announcement.published !== false);
-  const [startsAt, setStartsAt] = useState(toLocalInput(announcement.startsAt));
-  const [expiresAt, setExpiresAt] = useState(toLocalInput(announcement.expiresAt));
+  const [startsAt, setStartsAt] = useState(isoToAppDateTimeLocal(announcement.startsAt));
+  const [expiresAt, setExpiresAt] = useState(isoToAppDateTimeLocal(announcement.expiresAt));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -59,8 +51,8 @@ export function AnnouncementEditModal({
     level !== announcement.level ||
     pinned !== announcement.pinned ||
     published !== (announcement.published !== false) ||
-    startsAt !== toLocalInput(announcement.startsAt) ||
-    expiresAt !== toLocalInput(announcement.expiresAt);
+    startsAt !== isoToAppDateTimeLocal(announcement.startsAt) ||
+    expiresAt !== isoToAppDateTimeLocal(announcement.expiresAt);
   const { requestDiscard, discardDialog } = useUnsavedChangesGuard({
     dirty,
     onDiscard: onClose,
@@ -74,8 +66,8 @@ export function AnnouncementEditModal({
     try {
       const data = await api.patch<{ announcement: Announcement }>("/api/announcements", {
         id: announcement.id, title, content, type: level, pinned, published,
-        ...(startsAt && startsAt !== toLocalInput(announcement.startsAt) ? { startsAt: new Date(startsAt).toISOString() } : {}),
-        expiresAt: expiresAt ? new Date(expiresAt).toISOString() : null,
+        ...(startsAt && startsAt !== isoToAppDateTimeLocal(announcement.startsAt) ? { startsAt: zonedDateTimeToIso(startsAt) } : {}),
+        ...(expiresAt !== isoToAppDateTimeLocal(announcement.expiresAt) ? { expiresAt: expiresAt ? zonedDateTimeToIso(expiresAt) : null } : {}),
       });
       onSaved(data.announcement);
       onClose();
@@ -122,10 +114,10 @@ export function AnnouncementEditModal({
         <CheckboxField label={t("common.pinned")} checked={pinned} onChange={(e) => setPinned(e.target.checked)} />
         <CheckboxField label={t("announcementsPage.edit.published")} checked={published} onChange={(e) => setPublished(e.target.checked)} />
         <div className="grid gap-4 sm:grid-cols-2">
-          <FormField label={t("announcementsPage.edit.startsAt")} htmlFor="announcementStartsAt">
+          <FormField label={t("announcementsPage.edit.startsAt")} htmlFor="announcementStartsAt" hint={t("common.inTimeZone", { zone: APP_TIME_ZONE })}>
             <input id="announcementStartsAt" type="datetime-local" value={startsAt} onChange={(e) => setStartsAt(e.target.value)} className={UI_INPUT} />
           </FormField>
-          <FormField label={t("announcementsPage.edit.expiresAt")} htmlFor="announcementExpiresAt">
+          <FormField label={t("announcementsPage.edit.expiresAt")} htmlFor="announcementExpiresAt" hint={t("common.inTimeZone", { zone: APP_TIME_ZONE })}>
             <input id="announcementExpiresAt" type="datetime-local" value={expiresAt} onChange={(e) => setExpiresAt(e.target.value)} className={UI_INPUT} />
           </FormField>
         </div>

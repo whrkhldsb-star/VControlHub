@@ -34,8 +34,8 @@ describe("CreateAnnouncementForm", () => {
 
     expect(screen.getByLabelText("标题")).toHaveAccessibleDescription("标题会显示在站内公告列表和仪表盘上。");
     expect(screen.getByLabelText("内容")).toHaveAccessibleDescription("写清影响范围、时间窗口和用户需要执行的操作。");
-    expect(screen.getByLabelText("生效时间")).toHaveAccessibleDescription("留空表示立即生效。");
-    expect(screen.getByLabelText("过期时间")).toHaveAccessibleDescription("留空表示永不过期。");
+    expect(screen.getByLabelText("生效时间")).toHaveAccessibleDescription("留空表示立即生效。 时间按 Asia/Shanghai 时区。");
+    expect(screen.getByLabelText("过期时间")).toHaveAccessibleDescription("留空表示永不过期。 时间按 Asia/Shanghai 时区。");
 
     await user.type(screen.getByLabelText("标题"), "维护公告");
     await user.type(screen.getByLabelText("内容"), "今晚 23:00 维护");

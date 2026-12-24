@@ -204,6 +204,12 @@ export function appTimeZoneDateTimeLocal(date: Date, timeZone = APP_TIME_ZONE): 
   return `${wall.year}-${pad2(wall.month)}-${pad2(wall.day)}T${pad2(wall.hour)}:${pad2(wall.minute)}`;
 }
 
+/** A stored time for a `datetime-local` field; empty for none. */
+export function isoToAppDateTimeLocal(iso: string | null | undefined): string {
+  const date = iso ? new Date(iso) : null;
+  return date && !Number.isNaN(date.getTime()) ? appTimeZoneDateTimeLocal(date) : "";
+}
+
 /** `YYYY-MM-DD` of `date` in the application time zone: the key a day bucket is filed under. */
 export function appTimeZoneDateKey(date = new Date(), timeZone = APP_TIME_ZONE): string {
   const wall = wallClockInAppTimeZone(date, timeZone);

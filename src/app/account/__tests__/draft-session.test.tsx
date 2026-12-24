@@ -69,7 +69,8 @@ it("keeps a draft editable and publishes the latest fields just once after a man
 	expect(headers.get("x-vch-expected-team")).toBe("team:blue");
 	expect(headers.get("x-csrf-token")).toBe("renewed");
 	expect(JSON.parse(String(init?.body))).toMatchObject({
-		title: "维护时间", content: "今晚八点", type: "warning", startsAt: new Date("2031-01-02T03:04").toISOString(),
+		title: "维护时间", content: "今晚八点", // On the platform's clock (Asia/Shanghai), whatever the browser's is.
+		type: "warning", startsAt: "2031-01-01T19:04:00.000Z",
 	});
 });
 
