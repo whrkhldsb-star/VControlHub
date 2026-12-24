@@ -1,16 +1,18 @@
 import { createBackupKeyCheck } from "../lib/backup-key.mjs";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createPsqlMetaCommandFilter } from "../lib/backup-common.mjs";
+import { createPsqlMetaCommandFilter, triggerFunctions } from "../lib/backup-common.mjs";
 import { acquireComposeLock, OTHER_CLIENTS_SQL, prepareRecoveryEnvironment } from "../restore.mjs";
 
 const text = (p: string) => readFile(path.resolve(p), "utf8");
-async function filter(s: string, targetSchema = "Tenant") {
+const migrated = triggerFunctions(path.resolve("prisma/migrations"));
+async function filter(s: string, targetSchema = "Tenant", functions?: Map<string, Set<string>>) {
   const bytes = Buffer.from(s);
   const chunks = Array.from({ length: Math.ceil(bytes.length / 3) }, (_, i) => bytes.subarray(i * 3, i * 3 + 3));
-  return Buffer.concat(await Array.fromAsync(createPsqlMetaCommandFilter({ targetSchema, dropRestrictLines: true })(chunks))).toString();
+  const options = { targetSchema, dropRestrictLines: true, functions: functions ?? await migrated };
+  return Buffer.concat(await Array.fromAsync(createPsqlMetaCommandFilter(options)(chunks))).toString();
 }
 afterEach(() => vi.unstubAllEnvs());
 
@@ -27,6 +29,25 @@ CREATE TRIGGER bind_retiring_agent_claims AFTER UPDATE OF "agentTokenHash", "man
   expect(restored).toContain("CREATE FUNCTION public.vch_bind_retiring_agent_claims()");
   expect(restored).toContain("CREATE TRIGGER bind_retiring_agent_claims AFTER UPDATE");
   await expect(filter(sql.replace("RETURN NULL", "RETURN NEW"), "public")).rejects.toThrow(/unsafe SQL/);
+});
+
+it("restores a trigger function with every body its migrations have given it, and with no other", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "vch-migrations-"));
+  try {
+    const migrate = async (name: string, verb: string, body: string) => {
+      await mkdir(path.join(dir, name));
+      await writeFile(path.join(dir, name, "migration.sql"), `${verb} FUNCTION vch_probe() RETURNS trigger LANGUAGE plpgsql AS $$${body}$$;\n`);
+    };
+    await migrate("20260101000000_probe", "CREATE", "BEGIN RETURN NEW; END");
+    await migrate("20260201000000_probe_again", "CREATE OR REPLACE", "BEGIN RETURN NULL; END");
+    const functions = await triggerFunctions(dir);
+    const dump = (body: string) => `CREATE FUNCTION "Tenant".vch_probe() RETURNS trigger\n    LANGUAGE plpgsql\n    AS $$${body}$$;\n`;
+    for (const body of ["BEGIN RETURN NEW; END", "BEGIN RETURN NULL; END"]) await expect(filter(dump(body), "Tenant", functions)).resolves.toContain(dump(body));
+    await expect(filter(dump("BEGIN DELETE FROM jobs; RETURN NULL; END"), "Tenant", functions)).rejects.toThrow(/unsafe SQL/);
+    await expect(filter(dump("BEGIN RETURN NEW; END"), "Tenant", new Map())).rejects.toThrow(/unsafe SQL/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 describe("schema-scoped btree index restore", () => {

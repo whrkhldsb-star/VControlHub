@@ -68,6 +68,7 @@ import {
   restoreNodeInvocation,
   runBinary,
   stableInstallRoot,
+  triggerFunctions,
 } from "./lib/backup-common.mjs";
 
 import { applyFileOverlays } from "./lib/restore-file-overlay.mjs";
@@ -218,7 +219,7 @@ END $vch_offline$;
  * transaction, so a dump that fails still leaves everything as it was. Only
  * objects owned by this role in the configured application schema.
  */
-export function resetSchemaSql(schema) {
+export function resetSchemaSql(schema, functionNames = []) {
   const encoded = Buffer.from(schema).toString("hex");
   return `DO $vch_reset$ DECLARE r record; ext record; s text := convert_from(decode('${encoded}','hex'),'UTF8'); BEGIN
   -- Ensure custom application schemas exist before replaying filtered dumps
@@ -282,12 +283,10 @@ export function resetSchemaSql(schema) {
   FOR r IN SELECT tablename FROM pg_tables WHERE schemaname = s AND tableowner = current_user LOOP
     EXECUTE format('DROP TABLE IF EXISTS %I.%I RESTRICT', s, r.tablename);
   END LOOP;
-  -- DROP TABLE removed the triggers, but an older dump cannot name their functions.
+  -- DROP TABLE removed the triggers, but an older dump cannot name their functions; a newer one would fail its migration.
   FOR r IN SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
     WHERE n.nspname = s AND p.pronargs = 0 AND p.prorettype = 'pg_catalog.trigger'::regtype
-      AND p.proowner = current_user::regrole AND p.proname IN (
-        'vch_reset_connection_evidence', 'vch_reset_storage_evidence', 'vch_record_command_success',
-        'vch_cancel_disabled_agent_jobs', 'vch_revoke_file_shares', 'vch_remove_detached_file_share')
+      AND p.proowner = current_user::regrole AND p.proname = ANY (ARRAY[${functionNames.map((name) => `'${name.replaceAll("'", "''")}'`).join(", ")}]::name[])
       AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_proc'::regclass
         AND d.objid = p.oid AND d.deptype = 'e') LOOP
     EXECUTE format('DROP FUNCTION %I.%I() RESTRICT', s, r.proname);
@@ -347,8 +346,9 @@ async function prepareDatabaseRestore(appDir, { importing = false } = {}) {
   return { psql, connArgs, childEnv, appDir, appUser, schema: applicationSchema(env) };
 }
 
-async function restoreDatabase(backupFile, { psql, connArgs, childEnv, schema }) {
+async function restoreDatabase(backupFile, { psql, connArgs, childEnv, schema, appDir }) {
   log(`Restoring ${backupFile} into configured database`);
+  const functions = await triggerFunctions(path.join(appDir, "prisma", "migrations"));
   // --single-transaction (with `-f -`, which psql requires for it to apply to
   // stdin) makes the dump all-or-nothing. ON_ERROR_STOP alone stops at the
   // first error but leaves every DROP/CREATE/COPY before it committed, i.e. a
@@ -365,7 +365,7 @@ async function restoreDatabase(backupFile, { psql, connArgs, childEnv, schema })
   child.stdin.write("SET LOCAL search_path = pg_catalog;\n");
   child.stdin.write(OFFLINE_GUARD_SQL);
   child.stdin.write("SET LOCAL standard_conforming_strings = on;\n");
-  child.stdin.write(resetSchemaSql(schema));
+  child.stdin.write(resetSchemaSql(schema, [...functions.keys()]));
   child.stdin.write(`SET LOCAL search_path = pg_catalog, "${schema.replaceAll('"', '""')}", pg_temp;\n`);
   // Enable psql's native CVE-2025-8714 restricted mode with an unguessable
   // session key before streaming any dump bytes so psql itself refuses all
@@ -394,7 +394,7 @@ async function restoreDatabase(backupFile, { psql, connArgs, childEnv, schema })
       pipeline(
         source,
         ...(gunzip ? [gunzip] : []),
-        createPsqlMetaCommandFilter({ dropRestrictLines: true, targetSchema: schema }),
+        createPsqlMetaCommandFilter({ dropRestrictLines: true, targetSchema: schema, functions }),
         checkedDatabaseDump,
         async function* (chunks) {
           yield* checkRestoreSchema(chunks, schema);

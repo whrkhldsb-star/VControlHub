@@ -930,20 +930,20 @@ function decodePgIdent(token) {
 // Dump input is data, not a migration language. Recognize only complete
 // pg_dump productions used by this application. Do not pass arbitrary DDL
 // expressions or stored code through just because the first target is local.
-const triggerBodies = new Map(Object.entries({
-  vch_bind_retiring_agent_claims: "6e9332eb1144c84adceeeb82a157a80db58934fd3cb08a160492964343ab9e80",
-  vch_cancel_disabled_agent_jobs: "e5f217086e59794f150f6e27cedefe4d12a1b375bf04a9e8b38be24bf67b5952",
-  vch_record_command_success: "3e93f625359f06d9492e207db14b09de226a01b71da3c492230495bc95966ff4",
-  vch_remove_detached_file_share: "774660b160419a43a4eb03ac904984fd27498773c263040c11c73a0ac66e2d77",
-  vch_reset_connection_evidence: "e05f4d084c7ad3dcc1a21597617fbcef34faef652f44c696cb8c31b9b0ff7a8a",
-  vch_reset_storage_evidence: "0b60b398e4b6938361d69a8c8b0a21d55c5b4725258f905b5911475747ab52da",
-  vch_revoke_file_shares: "8714d779a46b884e7fc1045dbe3f40516d706e13f0bba71d27fb5890a98ba8b5",
-  enforce_team_member_policy_group: "27786c0021669cc8fbf97ba9f176891ec8b9e8cafa32f55a9cbfef33fecfc105",
-  enforce_assigned_template_stays_policy_group: "3e4f806de7e32aaa9a843514d9e42b144f5401bf3f04e97dd6241e6eb2ff72f2",
-}));
+const TRIGGER_FUNCTION = /CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+([a-z_]\w*)\s*\(\s*\)\s+RETURNS\s+trigger\b[^;]*?\bAS\s+(\$\w*\$)([\s\S]*?)\2/gi;
+const bodyHash = body => createHash("sha256").update(body.replaceAll("\r\n", "\n")).digest("hex");
+/** Each trigger function the migrations define, with the SHA-256 of every body it has had (an older dump carries an older body): the only stored code a dump may create, and what the reset before an import drops. @returns {Promise<Map<string, Set<string>>>} */
+export async function triggerFunctions(migrationsDir) {
+  const functions = new Map(), missing = error => { if (error?.code === "ENOENT" || error?.code === "ENOTDIR") return null; throw error; };
+  for (const entry of (await fs.readdir(migrationsDir).catch(missing)) ?? []) {
+    const sql = (await fs.readFile(path.join(migrationsDir, entry, "migration.sql"), "utf8").catch(missing)) ?? "";
+    for (const [, name, , body] of sql.matchAll(TRIGGER_FUNCTION)) functions.set(name.toLowerCase(), (functions.get(name.toLowerCase()) ?? new Set()).add(bodyHash(body)));
+  }
+  return functions;
+}
 const dumpToken = /[ \t\r\n]+|--[^\r\n]*|\/\*|"(?:[^"]|"")*"|'(?:[^']|'')*'|\$(?:[A-Za-z_]\w*)?\$|[a-zA-Z_][\w$]*|\d+(?:\.\d+)?|::|<>|[(),.\[\];=~-]/gy;
 
-function inspectDumpStatement(sql, schema, enums) {
+function inspectDumpStatement(sql, schema, enums, functions) {
   const t = [];
   const reject = () => { throw new Error("Unrecognized or unsafe SQL statement in database dump"); };
   for (let at = 0; at < sql.length;) {
@@ -1044,12 +1044,12 @@ function inspectDumpStatement(sql, schema, enums) {
     else if (take("FUNCTION")) {
       const fn = object(); args(); need("RETURNS"); need("TRIGGER"); need("LANGUAGE"); need("PLPGSQL"); need("AS");
       const body = t[pos++]?.body;
-      if (typeof body !== "string" || createHash("sha256").update(body.replaceAll("\r\n", "\n")).digest("hex") !== triggerBodies.get(fn)) reject();
+      if (typeof body !== "string" || !functions.get(fn)?.has(bodyHash(body))) reject();
     } else if (take("TRIGGER")) {
       ident(); if (!any("AFTER", "BEFORE")) reject();
       do { if (!any("INSERT", "UPDATE", "DELETE")) reject(); if (take("OF")) { do { ident(); } while (take(",")); } } while (take("OR"));
       need("ON"); object(); need("FOR"); need("EACH"); need("ROW"); if (take("WHEN")) predicate();
-      need("EXECUTE"); if (!any("FUNCTION", "PROCEDURE") || !triggerBodies.has(object())) reject(); args();
+      need("EXECUTE"); if (!any("FUNCTION", "PROCEDURE") || !functions.has(object())) reject(); args();
     } else if (any("UNIQUE", "INDEX")) {
       if (t[pos-1].toUpperCase() === "UNIQUE") need("INDEX");
       ident(); need("ON");
@@ -1117,9 +1117,9 @@ function inspectDumpStatement(sql, schema, enums) {
  * With targetSchema, validate entire statements, drop schema management
  * commands and reject access to sibling schemas.
  *
- * @param {{ dropRestrictLines?: boolean, targetSchema?: string | null }} [options]
+ * @param {{ dropRestrictLines?: boolean, targetSchema?: string | null, functions?: Map<string, Set<string>> }} [options]
  */
-export function createPsqlMetaCommandFilter({ dropRestrictLines = false, targetSchema = null } = {}) {
+export function createPsqlMetaCommandFilter({ dropRestrictLines = false, targetSchema = null, functions = new Map() } = {}) {
   return async function* filterPsqlMetaCommands(chunks) {
     let carry = "";
     let inCopyData = false;
@@ -1150,7 +1150,7 @@ export function createPsqlMetaCommandFilter({ dropRestrictLines = false, targetS
         let start = 0, out = "";
         for (const end of ends) {
           statement += line.slice(start, end + 1);
-          const action = inspectDumpStatement(Buffer.from(statement, "latin1").toString("utf8"), targetSchema, enums);
+          const action = inspectDumpStatement(Buffer.from(statement, "latin1").toString("utf8"), targetSchema, enums, functions);
           if (action !== "drop") out += statement;
           statement = ""; start = end + 1;
           if (action === "copy") {
@@ -1193,7 +1193,7 @@ export function createPsqlMetaCommandFilter({ dropRestrictLines = false, targetS
     if (carry.length > 0) {
       yield Buffer.from(inspectLine(carry), "latin1");
     }
-    if (targetSchema && (inCopyData || (statement && inspectDumpStatement(statement, targetSchema, enums) !== "trivia"))) throw new Error("Incomplete database dump statement");
+    if (targetSchema && (inCopyData || (statement && inspectDumpStatement(statement, targetSchema, enums, functions) !== "trivia"))) throw new Error("Incomplete database dump statement");
   };
 }
 

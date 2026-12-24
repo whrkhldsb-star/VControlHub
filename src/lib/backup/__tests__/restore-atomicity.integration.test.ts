@@ -250,6 +250,8 @@ describe.skipIf(!enabled)("restore.mjs atomicity against PostgreSQL", () => {
       const scratchUrl = adminUrl(scratch);
       const appDir = join(work, "app-schema");
       mkdirSync(appDir);
+      // The installation's migrations name the trigger functions a dump may create.
+      symlinkSync(resolve(REPO_ROOT, "prisma"), join(appDir, "prisma"));
       writeFileSync(join(work, ".env.schema"), `DATABASE_URL=${scratchUrl}\n`);
       const result = spawnSync(process.execPath, [RESTORE_SCRIPT, "database", dumpFile], {
         encoding: "utf8",
@@ -267,9 +269,11 @@ describe.skipIf(!enabled)("restore.mjs atomicity against PostgreSQL", () => {
   it("brings a backup from an older version up to this installation's schema", (ctx) => {
     // Needs a migrated source database: one made with `db push` has no history.
     if (psql(process.env.DATABASE_URL!, "SELECT to_regclass('public._prisma_migrations') IS NOT NULL") !== "t") ctx.skip();
-    // A backup taken before the newest migration: its schema lacks that
-    // migration's column and its history lacks the row. Restored as it was,
-    // the platform started on it and failed on the missing column.
+    // A backup taken before two migrations: its schema lacks a column and a
+    // trigger function of theirs, its history lacks their rows. Restored as it
+    // was, the platform started on it and failed on the missing column. Over a
+    // database that has the function, the function stayed and its migration's
+    // CREATE FUNCTION failed the upgrade.
     const older = `${database}_older`;
     const target = `${database}_upgrade`;
     psql(adminUrl("postgres"), `CREATE DATABASE ${older}`);
@@ -280,10 +284,16 @@ describe.skipIf(!enabled)("restore.mjs atomicity against PostgreSQL", () => {
         expect(dump.status, dump.stderr).toBe(0);
         return dump.stdout;
       };
-      const load = spawnSync("psql", ["-X", "-q", "-v", "ON_ERROR_STOP=1", adminUrl(older)], { input: dumpOf(process.env.DATABASE_URL!), encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-      expect(load.status, load.stderr).toBe(0);
+      const current = dumpOf(process.env.DATABASE_URL!);
+      for (const copy of [older, target]) {
+        const load = spawnSync("psql", ["-X", "-q", "-v", "ON_ERROR_STOP=1", adminUrl(copy)], { input: current, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+        expect(load.status, load.stderr).toBe(0);
+      }
       psql(adminUrl(older), installedRows);
       psql(adminUrl(older), `ALTER TABLE "settings" DROP COLUMN "updatedBy"; DELETE FROM "_prisma_migrations" WHERE migration_name = '20261020090000_setting_updated_by'`);
+      psql(adminUrl(older), `DROP TRIGGER bind_retiring_agent_claims ON servers; DROP FUNCTION vch_bind_retiring_agent_claims();
+        ALTER TABLE server_agent_jobs DROP COLUMN "claimTokenHash", DROP COLUMN "outcomeResolvedAt";
+        DELETE FROM "_prisma_migrations" WHERE migration_name = '20261213030000_server_agent_job_claim_credential'`);
       const dumpFile = join(work, "older.sql.gz");
       writeFileSync(dumpFile, gzipSync(dumpOf(adminUrl(older))));
       const appDir = join(work, "app-upgrade");
@@ -303,7 +313,9 @@ describe.skipIf(!enabled)("restore.mjs atomicity against PostgreSQL", () => {
 
       expect(result.status, result.stderr).toBe(0);
       expect(psql(adminUrl(target), `SELECT count(*) FROM information_schema.columns WHERE table_name = 'settings' AND column_name = 'updatedBy'`)).toBe("1");
-      expect(psql(adminUrl(target), `SELECT count(*) FROM "_prisma_migrations" WHERE migration_name = '20261020090000_setting_updated_by' AND finished_at IS NOT NULL`)).toBe("1");
+      expect(psql(adminUrl(target), `SELECT count(*) FROM "_prisma_migrations" WHERE migration_name IN ('20261020090000_setting_updated_by', '20261213030000_server_agent_job_claim_credential') AND finished_at IS NOT NULL`)).toBe("2");
+      expect(psql(adminUrl(target), `SELECT count(*) FROM "_prisma_migrations" WHERE finished_at IS NULL`)).toBe("0");
+      expect(psql(adminUrl(target), `SELECT count(*) FROM pg_trigger WHERE tgname = 'bind_retiring_agent_claims'`)).toBe("1");
     } finally {
       psql(adminUrl("postgres"), `DROP DATABASE IF EXISTS ${older} WITH (FORCE)`);
       psql(adminUrl("postgres"), `DROP DATABASE IF EXISTS ${target} WITH (FORCE)`);

@@ -49,9 +49,9 @@ describe("Restore command and literal handling", () => {
 			).rejects.toThrow(/meta-command/i);
 		});
 
-		it("wires createPsqlMetaCommandFilter({ dropRestrictLines: true, targetSchema: schema }) in scripts/restore.mjs", () => {
+		it("wires createPsqlMetaCommandFilter({ dropRestrictLines: true, targetSchema: schema, functions }) in scripts/restore.mjs", () => {
 			const src = readRepoFile("scripts/restore.mjs");
-			expect(src).toContain("createPsqlMetaCommandFilter({ dropRestrictLines: true, targetSchema: schema })");
+			expect(src).toContain("createPsqlMetaCommandFilter({ dropRestrictLines: true, targetSchema: schema, functions })");
 		});
 	});
 
