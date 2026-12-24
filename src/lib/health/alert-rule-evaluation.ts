@@ -9,7 +9,7 @@ import type { TeamSession } from "@/lib/auth/team-scope";
 import type { verifiedRuleChannels } from "@/lib/alert/channel-grants";
 import { buildAlertFingerprint, openOrRefreshAlertIncident, resolveAlertIncident } from "@/lib/alert/incidents";
 import { alertMetricName, alertValueText } from "@/lib/alert/metric-unit";
-import { alertOperatorSign } from "@/lib/alert/operator";
+import { alertOperatorSign, alertThresholdCrossed } from "@/lib/alert/operator";
 import { ruleWatches } from "@/lib/alert/rule-targets";
 import { isNowInAlertSilenceWindow } from "@/lib/alert/silence-window";
 import { t } from "@/lib/i18n/service-translations";
@@ -106,22 +106,6 @@ export function alertMetricValue(metric: string, server: HealthServer): number |
       return server.swapUsagePercent;
   }
   return undefined;
-}
-
-export function alertThresholdCrossed(operator: string, value: number, threshold: number): boolean {
-  switch (operator) {
-    case "gt":
-      return value > threshold;
-    case "gte":
-      return value >= threshold;
-    case "lt":
-      return value < threshold;
-    case "lte":
-      return value <= threshold;
-    case "eq":
-      return value === threshold;
-  }
-  return false;
 }
 
 /** A server back within the threshold: resolve its incident and drop its match stamp. */

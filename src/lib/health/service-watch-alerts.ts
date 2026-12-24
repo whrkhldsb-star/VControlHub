@@ -19,7 +19,8 @@ import type { SamplingClaim } from "@/lib/monitoring/sampling-claim";
 import { canAlertRuleTargetTeam } from "@/lib/monitoring";
 import { downServicesSentence, watchedServiceStatus } from "@/lib/server-services";
 import { matchStartedAtForServer, parseAlertMatchState, persistMatchState } from "./alert-match-state";
-import { alertThresholdCrossed, type EvaluatedAlertRule } from "./alert-rule-evaluation";
+import { alertThresholdCrossed } from "@/lib/alert/operator";
+import type { EvaluatedAlertRule } from "./alert-rule-evaluation";
 
 export const SERVICE_WATCH_METRIC = "service_down";
 

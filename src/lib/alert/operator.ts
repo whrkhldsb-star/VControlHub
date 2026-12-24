@@ -7,3 +7,15 @@ const SIGNS: Record<string, string> = { gt: ">", gte: "≥", lt: "<", lte: "≤"
 export function alertOperatorSign(operator: string): string {
 	return SIGNS[operator] ?? operator;
 }
+
+/** Whether a reading crosses a rule's threshold; an unknown operator never does. */
+export function alertThresholdCrossed(operator: string, value: number, threshold: number): boolean {
+	switch (operator) {
+		case "gt": return value > threshold;
+		case "gte": return value >= threshold;
+		case "lt": return value < threshold;
+		case "lte": return value <= threshold;
+		case "eq": return value === threshold;
+	}
+	return false;
+}

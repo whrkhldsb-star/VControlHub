@@ -21,7 +21,7 @@ import {
 } from "@/lib/alert/incidents";
 import { liveCustomerRowsWhere, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { alertValueText } from "@/lib/alert/metric-unit";
-import { alertOperatorSign } from "@/lib/alert/operator";
+import { alertOperatorSign, alertThresholdCrossed } from "@/lib/alert/operator";
 import { ruleWatches } from "@/lib/alert/rule-targets";
 import { t } from "@/lib/i18n/service-translations";
 import { getCapacityForecast, type CapacityForecastResult } from "./capacity-service";
@@ -85,23 +85,6 @@ export function daysValueFromServerForecast(
     return { value: null, reason: mf.reason || "not_projected" };
   }
   return { value: mf.daysUntil85, reason: mf.reason };
-}
-
-function compare(operator: string, value: number, threshold: number): boolean {
-  switch (operator) {
-    case "gt":
-      return value > threshold;
-    case "gte":
-      return value >= threshold;
-    case "lt":
-      return value < threshold;
-    case "lte":
-      return value <= threshold;
-    case "eq":
-      return value === threshold;
-    default:
-      return false;
-  }
 }
 
 export type CapacityAlertRuleSlice = {
@@ -215,7 +198,7 @@ export async function evaluateCapacityLinkedAlerts(
       if (isSilent(rule.silenceWindows)) break;
       const { value, reason } = daysValueFromServerForecast(server, key);
 
-      const matches = value !== null && compare(rule.operator, value, rule.threshold);
+      const matches = value !== null && alertThresholdCrossed(rule.operator, value, rule.threshold);
       if (!matches && matchState[server.serverId]) {
         delete matchState[server.serverId];
         stateChanged = true;
