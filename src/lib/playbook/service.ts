@@ -23,6 +23,7 @@ import { prisma } from "@/lib/db";
 import { toJsonValue } from "@/lib/db/json";
 import { BusinessError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
+import { canonicalJson } from "./execution-definition";
 import { creatorSelect, getPlaybookDefinition, narrowPlaybook, projectPlaybook } from "./definition-queries";
 import { PLAYBOOK_RUN_PERMISSION } from "./permissions";
 import { reconcileTerminalPlaybookJobs } from "./run-service";
@@ -122,18 +123,6 @@ export async function createPlaybook(
   return projectPlaybook(narrowed, session);
 }
 
-/** Key-order independent JSON (jsonb reorders object keys), for comparing stored and submitted steps. */
-function stableJson(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
-  if (value && typeof value === "object") {
-    const entries = Object.entries(value as Record<string, unknown>)
-      .filter(([, v]) => v !== undefined)
-      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${stableJson(v)}`).join(",")}}`;
-  }
-  return JSON.stringify(value) ?? "null";
-}
-
 function sameTriggerConfig(a: TriggerConfig, b: TriggerConfig) {
   // Neither a schedule nor a threshold on either side: two manual configurations.
   if (!isCronTriggerConfig(a) && !isMetricTriggerConfig(a) && !isCronTriggerConfig(b) && !isMetricTriggerConfig(b)) return true;
@@ -208,7 +197,8 @@ export async function updatePlaybook(
     // Unattended runs act as createdById. Whoever rewrites what runs (steps) or when it fires (trigger) becomes
     // that account, as updateScheduledTask does: runs then re-verify the editor's own live permissions, and an
     // editor without playbook:run leaves the playbook ownerless until a runner claims it.
-    const stepsChanged = rest.steps !== undefined && stableJson(rest.steps) !== stableJson(existing.steps);
+    // Key-order independent: jsonb reorders object keys.
+    const stepsChanged = rest.steps !== undefined && canonicalJson(rest.steps) !== canonicalJson(existing.steps);
     if ((stepsChanged || triggerChanged) && updatedById && updatedById !== existing.createdById) {
       data.createdById = updatedById;
     }
