@@ -49,7 +49,6 @@
 	# reverse_proxy /Startup/* 127.0.0.1:8096
 
 	# Direct gateway for local SFTP storage (vcontrolhub-direct, loopback only).
-	# deploy.sh adds the same route to older Caddyfiles.
 	reverse_proxy /direct 127.0.0.1:31888
 	reverse_proxy /direct/* 127.0.0.1:31888
 

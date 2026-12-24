@@ -20,8 +20,8 @@ describe("reverse-proxy templates", () => {
 		expect(await gatewayWebSocketPaths()).toEqual(expect.arrayContaining(["/ssh", "/rdp"]));
 	});
 
-	// install.sh and upgrade.sh re-render the whole Caddyfile, so a route missing
-	// here is dropped from every installation on its next upgrade.
+	// install.sh renders the whole Caddyfile, so a route missing here is dropped
+	// from every installation it renders.
 	it("routes every gateway WebSocket path in the Caddy template, over HTTP and HTTPS", async () => {
 		const caddy = await read("deploy/Caddyfile.example");
 		const routes = caddy.slice(caddy.indexOf("(vcontrolhub_routes) {"), caddy.indexOf("\n}\n", caddy.indexOf("(vcontrolhub_routes) {")));
@@ -32,14 +32,13 @@ describe("reverse-proxy templates", () => {
 		expect(caddy.match(/^\timport vcontrolhub_routes$/gm)).toHaveLength(2);
 	});
 
-	it("routes the direct gateway exactly as deploy.sh adds it to older Caddyfiles", async () => {
-		const [rawCaddy, render, deploy] = await Promise.all([read("deploy/Caddyfile.example"), read("deploy/lib/caddy-grace-period.sh"), read("deploy.sh")]);
-		expect(deploy).toContain('caddyfile_with_direct "$BACKUP" "$upstream"');
-		const caddy = rawCaddy.replace(/\r\n/g, "\n");
+	it("routes the direct gateway, and bounds how long a reload waits for open connections", async () => {
+		const caddy = (await read("deploy/Caddyfile.example")).replace(/\r\n/g, "\n");
 		for (const line of ["reverse_proxy /direct 127.0.0.1:31888", "reverse_proxy /direct/* 127.0.0.1:31888"]) {
 			expect(caddy).toContain(`\t${line}\n`);
-			expect(render).toContain(line);
 		}
+		// Without grace_period a WebSocket whose browser stopped reading held `systemctl reload caddy` forever.
+		expect(caddy).toMatch(/^\{\n\tauto_https disable_redirects\n(?:\t#.*\n)*\tgrace_period 10s\n\}/m);
 	});
 
 	it("upgrades every gateway WebSocket path in the Apache template", async () => {

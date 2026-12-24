@@ -14,13 +14,12 @@ function read(rel: string) {
 }
 
 describe("ownership / deploy lock hardening", () => {
-  it("deploy.sh keeps the lock inode and copies recovery credentials privately into its stage", () => {
-    const sh = read("deploy.sh");
-    expect(sh).toMatch(/umask 022/);
-    expect(sh).toMatch(/release_deploy_lock/);
-    expect(sh).not.toMatch(/rm -f "\$DEPLOY_LOCK"/);
-    expect(sh).toMatch(/trap on_exit EXIT/);
-    expect(sh).toContain('install -m 600 "$APP_DIR/$secret" "$stage_dir/$secret"');
+  it("an upgrade keeps the lock inode and hands no environment file to the build", () => {
+    const sh = read("deploy/upgrade.sh");
+    expect(sh).toContain('exec 9>>"${lock}"');
+    expect(sh).toContain(': > "${lock}"');
+    expect(sh).not.toMatch(/\brm\b[^\n]*\$\{lock\}/);
+    expect(read("deploy/lib/release-paths.sh")).toContain('if is_shared_env_path "${file##*/}"; then continue; fi');
   });
 
   it("sandboxes the SSH WebSocket proxy without blocking outbound SSH", () => {

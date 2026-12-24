@@ -53,16 +53,6 @@ describe("Shard 6 public and privileged boundaries", () => {
 		expect(result.stderr).toContain("[seal-stored-secrets]");
 	}, 40_000);
 
-	it("hot deploy uses a protected unit template and snapshots builder output before stopping services", () => {
-		const script = readFileSync("deploy.sh", "utf8");
-		expect(script).toContain('ARIA2_TEMPLATE="$DEPLOY_SCRIPT_DIR/deploy/systemd/');
-		expect(script).toContain('require_maintenance_path "$ARIA2_TEMPLATE"');
-		expect(script).not.toContain('source "$probe_env"');
-		expect(script).toContain('mv -T "$rollback_dir/candidate/$artifact" "$APP_DIR/$artifact"');
-		expect(script.indexOf('mkdir -m 750 "$rollback_dir/candidate/.next/cache"')).toBeLessThan(script.indexOf("\nservice_stopped=1"));
-		expect(script).not.toContain('rm -rf "$APP_DIR/.next/cache/webpack"');
-	});
-
 	it("passes discovered chunk paths as a single URL argument and uses a private API response file", () => {
 		const script = readFileSync("deploy/smoke-test.sh", "utf8");
 		expect(script).not.toMatch(/\beval\s|\/tmp\/vch-smoke-api-users/);

@@ -15,45 +15,6 @@ function fixture() {
 }
 afterEach(() => { for (const dir of roots.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 
-describe("deploy configuration repair", () => {
-	const direct = "\treverse_proxy /direct 127.0.0.1:31888\n";
-	const subtree = direct.replace("/direct ", "/direct/* ");
-	const site = (name: string, routes: string, upstream: string) => `${name} {\n${routes}\treverse_proxy ${upstream}\n}\n`;
-	function repair(caddy: string, upstream: string) {
-		const dir = fixture();
-		writeFileSync(path.join(dir, "Caddyfile"), caddy);
-		return spawnSync(bash, ["-s", "--", upstream], { cwd: dir, input: script("deploy/lib/caddy-grace-period.sh") + '\ncaddyfile_with_direct Caddyfile "$1"\n', encoding: "utf8" });
-	}
-	it.each(["", direct, subtree, direct + subtree])("adds just the target site's missing matchers (%j)", routes => {
-		const unrelated = site("other.test", direct + subtree, "127.0.0.1:3000");
-		const result = repair(unrelated + site("target.test", routes, "localhost:4210"), "[::1]:4210");
-		expect(result.status, result.stderr).toBe(0);
-		expect(result.stdout).toBe(unrelated + site("target.test", routes === subtree ? subtree + direct : direct + subtree, "localhost:4210"));
-	});
-	it("accepts the fully routed installer snippet unchanged and refuses ambiguous or unrelated sites", () => {
-		const template = script("deploy/Caddyfile.example");
-		expect(repair(template, "127.0.0.1:3000").stdout).toBe(template);
-		const local = site("one.test", "", "localhost:4210");
-		for (const result of [repair(local, "192.0.2.5:4210"), repair(local, "127.other.test:4210"), repair(local + site("two.test", "", "127.0.0.1:4210"), "127.0.0.1:4210")]) {
-			expect(result.status).toBe(1);
-			expect(result.stdout).toBe("");
-		}
-	});
-	it.each(["0", "false", "absent", "duplicate"])("fixes stale aria2 setting %s once and rolls back the exact file", previous => {
-		const deploy = script("deploy.sh");
-		const edit = deploy.match(/\tfor env_file in "\$runtime_env_file"[^]*?\n\tdone\n/)![0];
-		const rollback = deploy.match(/for index in "\$\{!aria2_env_targets\[@\]\}"[^]*?\n\s*done\n/)![0];
-		const dir = fixture();
-		const original = "KEEP=other\n" + (previous === "duplicate" ? "ARIA2_MANAGED_EXTERNALLY=1\nexport ARIA2_MANAGED_EXTERNALLY=false" : previous === "absent" ? "" : `ARIA2_MANAGED_EXTERNALLY=${previous}`);
-		writeFileSync(path.join(dir, ".env.local"), original);
-		const result = spawnSync(bash, ["-s"], { cwd: dir, encoding: "utf8", input: `set -eu\nAPP_DIR=.\nruntime_env_file=./.env.local\nrollback_dir=.\nmkdir units\naria2_env_targets=()\n${edit}\n[ "\${#aria2_env_targets[@]}" = 1 ]\ncat .env.local\n${rollback}` });
-		expect(result.status, result.stderr).toBe(0);
-		expect(result.stdout).toContain("ARIA2_MANAGED_EXTERNALLY=1");
-		expect(result.stdout).not.toMatch(/=false|=0|export /);
-		expect(readFileSync(path.join(dir, ".env.local"), "utf8")).toBe(original);
-	});
-});
-
 describe("installed smoke settings", () => {
 	const smoke = script("deploy/smoke-test.sh");
 	it.each([["cli", "exported", "cli"], ["", "exported", "exported"], ["", "", "installed"]] as const)("probes the units selected by arg=%s and env=%s", (arg, override, expected) => {

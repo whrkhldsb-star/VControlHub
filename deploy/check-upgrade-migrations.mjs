@@ -147,7 +147,6 @@ export function matchesAppliedMigration(name, expected, sql) {
  * Compare the release's migrations with the target ledger. Integrity failures
  * always stop the upgrade. Pending SQL that is neither additive nor reviewed
  * stops it too, unless an operator who reviewed it passes allowUnreviewed.
- * Resolves true when migrations are pending.
  */
 export async function checkPending({ allowUnreviewed = false } = {}) {
   for (const file of [".env.runtime", ".env.local", ".env"]) dotenv({ path: file, quiet: true });
@@ -181,7 +180,6 @@ export async function checkPending({ allowUnreviewed = false } = {}) {
 
   const dir = path.resolve("prisma/migrations");
   const entries = await readdir(dir, { withFileTypes: true });
-  let pendingDdl = false;
   for (const entry of entries) {
     if (entry.name === "migration_lock.toml" && entry.isFile()) continue;
     if (!entry.isDirectory()) throw new Error(`Unexpected migration entry ${entry.name}`);
@@ -195,11 +193,9 @@ export async function checkPending({ allowUnreviewed = false } = {}) {
         if (!allowUnreviewed) throw new Error(`Pending migration ${entry.name} contains destructive or unrecognised SQL`);
         console.warn(`[upgrade-preflight] unreviewed-migration-allowed ${JSON.stringify({ migration: entry.name })}`);
       }
-      pendingDdl = true; // Even additive ALTER TABLE can take an ACCESS EXCLUSIVE lock.
     }
   }
   if (applied.size) throw new Error("Installed database contains migrations missing from this release");
-  return pendingDdl;
 }
 
 async function approve(name) {
@@ -213,9 +209,7 @@ async function approve(name) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const approving = process.argv.indexOf("--approve");
   if (approving > 0) await approve(process.argv[approving + 1] ?? "");
-  else checkPending().then(pending => {
-    if (pending && process.argv.includes("--signal-pending-ddl")) process.exitCode = 75;
-  }).catch(error => {
+  else checkPending().catch(error => {
     console.error("Automatic upgrade stopped. Manual migration review and confirmation required.", error.message);
     process.exitCode = 1;
   });

@@ -74,16 +74,11 @@ describeLinux("confined aria2 relay unit", () => {
 		expect(unit).toContain("User={{APP_USER}}");
 	});
 
-	it("is installed by the installer and the hot-deploy script, which both set ARIA2_MANAGED_EXTERNALLY", async () => {
+	it("is installed by the installer, which sets ARIA2_MANAGED_EXTERNALLY", async () => {
 		const install = await readFile(path.join(process.cwd(), "deploy/install.sh"), "utf8");
 		const render = await readFile(path.join(process.cwd(), "deploy/lib/render-host.sh"), "utf8");
 		expect(render).toContain("for svc in next worker ssh-ws aria2; do");
 		expect(install).toContain("set_env_var ARIA2_MANAGED_EXTERNALLY 1");
 		expect(render).toMatch(/enable_units\+=\("\$\{SERVICE_PREFIX\}-aria2\.service"\)/);
-		const deploy = await readFile(path.join(process.cwd(), "deploy.sh"), "utf8");
-		expect(deploy).toContain("vcontrolhub-aria2.service.example");
-		expect(deploy).toContain("ARIA2_MANAGED_EXTERNALLY=1");
-		expect(deploy).toContain('systemctl enable "$ARIA2_SERVICE_NAME"');
-		expect(deploy).toContain("aria2.service) target=");
 	});
 });

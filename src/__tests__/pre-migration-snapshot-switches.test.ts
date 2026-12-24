@@ -12,14 +12,7 @@ describe("FR2-P2-4: pre-migration snapshot switches", () => {
 		expect(environment).toContain("      PRE_MIGRATE_BACKUP_KEEP: ${PRE_MIGRATE_BACKUP_KEEP:-5}\n");
 	});
 
-	it("leaves deploy.sh's snapshot and its pruning to the release migration, and hands both switches through sudo", () => {
-		const deploy = repoFile("deploy.sh");
-		// .gitattributes keeps shell scripts LF on every checkout: a CR here breaks the script on the host.
-		expect(deploy).not.toContain("\r");
-		expect(deploy).not.toMatch(/deploy\/backup\.sh|prisma migrate status|pre_migrate_keep/);
-		expect(deploy).toContain('[ -z "${SKIP_PRE_MIGRATE_BACKUP:-}" ] || migrate_env+=(SKIP_PRE_MIGRATE_BACKUP="$SKIP_PRE_MIGRATE_BACKUP")');
-		expect(deploy).toContain('[ -z "${PRE_MIGRATE_BACKUP_KEEP:-}" ] || migrate_env+=(PRE_MIGRATE_BACKUP_KEEP="$PRE_MIGRATE_BACKUP_KEEP")');
-		expect(deploy).toContain('sudo -u "$APP_USER" env "${migrate_env[@]}" node scripts/release-migrate.mjs --pre-migrate-backup --backup-dir "$pre_migrate_dir" --seed');
+	it("leaves the snapshot's pruning to the release migration", () => {
 		const orchestrator = repoFile("scripts/release-migrate.mjs");
 		expect(orchestrator).toContain("snapshotsToPrune(readdirSync(dir), env.PRE_MIGRATE_BACKUP_KEEP, path.basename(file))");
 		expect(orchestrator).toContain('Math.max(1, /^\\d+$/.test(keepSetting ?? "") ? Number(keepSetting) : 5)');

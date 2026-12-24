@@ -103,7 +103,7 @@ const OFFLINE_HINT = "Stop every VControlHub service (web, worker, SSH proxy, ba
 const DEPLOY_LOCK = process.env.DEPLOY_LOCK?.trim() || "/run/lock/vcontrolhub-deploy.lock";
 
 /**
- * deploy.sh holds DEPLOY_LOCK for its whole run and keeps its PID in it (the
+ * deploy/upgrade.sh holds DEPLOY_LOCK for its whole run and keeps its PID in it (the
  * PID is cleared on release). On Windows, publish-release.ps1 holds an
  * exclusive FileShare.None lock on <installRoot>/.windows-deploy.lock.
  */
@@ -117,7 +117,7 @@ async function assertNoDeploymentRunning(lockRoot) {
     } catch (error) {
       alive = error?.code === "EPERM";
     }
-    if (alive) fail(`a deployment is running (deploy.sh pid ${pid} holds ${DEPLOY_LOCK}); wait for it to finish before restoring`);
+    if (alive) fail(`a deployment is running (pid ${pid} holds ${DEPLOY_LOCK}); wait for it to finish before restoring`);
   }
   if (lockRoot) {
     const winLock = path.join(lockRoot, ".windows-deploy.lock");
@@ -630,7 +630,7 @@ async function main() {
   }
 
   assertRestoreConfirmed();
-  // Take the restore lock before looking for a deployment: deploy.sh takes
+  // Take the restore lock before looking for a deployment: an upgrade takes
   // its lock first and then checks for ours, so with the same order on both
   // sides one of the two always sees the other.
   const targetDir = await fs.realpath((component === "full" ? appDirArg : componentArg) || APP_DIR);

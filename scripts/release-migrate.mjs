@@ -3,7 +3,7 @@
 //   [--allow-unreviewed] [--skip-migrate]
 //
 // The one release migration that the Docker entrypoint, deploy/install.sh,
-// deploy/upgrade.sh, deploy.sh, deploy/windows/publish-release.ps1, the
+// deploy/upgrade.sh, deploy/windows/publish-release.ps1, the
 // portable deployment package and scripts/restore.mjs run, so every
 // installation reaches the same data state. Under a bounded PostgreSQL session
 // advisory lock it reviews the pending migrations

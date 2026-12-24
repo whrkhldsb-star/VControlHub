@@ -46,7 +46,7 @@ describe.skipIf(process.platform === "win32")("installer data directories and th
 		const aria2 = await read("deploy/systemd/vcontrolhub-aria2.service.example");
 		expect(aria2).toMatch(/^ReadWritePaths=-\/var\/lib\/\{\{APP_SLUG\}\} -\{\{APP_DIR\}\}\/tmp\{\{ARIA2_DATA_READ_WRITE_PATHS\}\}$/m);
 		// Every renderer of the aria2 template fills the placeholder.
-		expect(await read("deploy.sh")).toContain("{{ARIA2_DATA_READ_WRITE_PATHS}}");
+		expect(install).toContain("{{ARIA2_DATA_READ_WRITE_PATHS}}");
 		expect(await read("deploy/verify-assets.sh")).toContain("{{ARIA2_DATA_READ_WRITE_PATHS}}");
 	});
 

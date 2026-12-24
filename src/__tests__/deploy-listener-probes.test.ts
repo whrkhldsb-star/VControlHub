@@ -46,23 +46,4 @@ describe.skipIf(!existsSync(bash))("Round 3B deploy probes", () => {
 		expect(result.stdout).toContain("✅ SSH-WS on 127.0.0.42:4801");
 		expect(readFileSync(path.join(dir, "urls"), "utf8").trim().split(/\r?\n/)).toEqual(Array(2).fill(`http://${client}:4800/login`));
 	});
-
-	it.each([
-		["reverse_proxy 127.0.0.1:3000\nreverse_proxy [::1]:4210", "[::1]:4210"],
-		["reverse_proxy localhost:4210", "localhost:4210"],
-		["reverse_proxy 127.0.0.1:3000", null],
-		["# reverse_proxy [::1]:4210\nreverse_proxy [::1]:42101", null],
-		["reverse_proxy [::1]:4210\nreverse_proxy [::1]:4210", null],
-	] as const)("injects /direct only before an unambiguous Next upstream: %s", (caddy, expected) => {
-		const dir = fixture();
-		copyScript("deploy/lib/caddy-grace-period.sh", path.join(dir, "caddy.sh"));
-		copyScript("deploy/lib/listen-address.sh", path.join(dir, "listen.sh"));
-		writeFileSync(path.join(dir, ".env.runtime"), "NEXT_HOST=::1\n");
-		writeFileSync(path.join(dir, ".env.local"), "NEXT_PORT=4210\n");
-		writeFileSync(path.join(dir, "Caddyfile"), `example.test {\n\t${caddy.replaceAll("\n", "\n\t")}\n}\n`);
-		const result = spawnSync(bash, ["-c", 'unset NEXT_HOST NEXT_PORT; source ./listen.sh; source ./caddy.sh; caddyfile_with_direct Caddyfile "$(next_upstream . .env.runtime)"'], { cwd: dir, encoding: "utf8" });
-		expect(result.status, result.stderr).toBe(expected ? 0 : 1);
-		if (expected) expect(result.stdout).toContain(`reverse_proxy /direct 127.0.0.1:31888\n\treverse_proxy /direct/* 127.0.0.1:31888\n\treverse_proxy ${expected}\n`);
-		else expect(result.stdout).not.toContain("reverse_proxy /direct");
-	});
 });

@@ -53,13 +53,6 @@ describe("S4-P2-9 / S4-P2-10: releases and upgrades go through the migration gat
 		expect(text("Dockerfile")).toContain("/app/scripts/backup.mjs");
 	});
 
-	it("dumps the database before deploy.sh applies pending migrations, through the release migration", () => {
-		const deploy = text("deploy.sh");
-		const migrate = deploy.indexOf("node scripts/release-migrate.mjs --pre-migrate-backup --backup-dir \"$pre_migrate_dir\" --seed");
-		expect(migrate).toBeGreaterThan(deploy.indexOf('pre_migrate_dir="${pre_migrate_dir:-$APP_DIR/backups}"'));
-		expect(deploy).not.toContain("--cost-ledger");
-	});
-
 	it("says when an upgrade follows a branch, and can follow published releases instead", () => {
 		const upgrade = text("deploy/upgrade.sh");
 		// Existing automation keeps working: the default is unchanged.

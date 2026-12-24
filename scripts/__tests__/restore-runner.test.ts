@@ -43,7 +43,7 @@ describe("restore runner destination and preflight", () => {
       APP_DIR: fallback,
       CONFIRM_RESTORE: "1",
       ENV_FILE: path.join(tmp, "restore.env"),
-      // Hermetic: a deploy.sh running on this host must not refuse the test restores.
+      // Hermetic: a deployment running on this host must not refuse the test restores.
       DEPLOY_LOCK: path.join(tmp, "no-deploy.lock"),
       // No systemd on Windows: the operator's explicit confirmation.
       ...(process.platform === "win32" ? { VCONTROLHUB_SERVICE_UNITS: "none" } : {}),
@@ -278,28 +278,15 @@ describe("restore runner destination and preflight", () => {
     expect(await readdir(target)).toEqual([]);
   });
 
-  it("refuses while deploy.sh holds the deployment lock with a live pid", async () => {
+  it("refuses while a deployment holds its lock with a live pid", async () => {
     const deployLock = path.join(tmp, "deploy.lock");
     await writeFile(deployLock, `${process.pid}\n`);
     await expect(runFile(process.execPath, [runner, "files", archive, target], { env: { ...env, DEPLOY_LOCK: deployLock } })).rejects.toMatchObject({
-      stderr: expect.stringContaining(`a deployment is running (deploy.sh pid ${process.pid}`),
+      stderr: expect.stringContaining(`a deployment is running (pid ${process.pid}`),
     });
     expect(await readdir(target)).toEqual([]);
     // The restore lock taken before the check is given back.
     expect(await readdir(fallback)).not.toContain(".restore.lock");
-  });
-
-  it.skipIf(posixOnly)("deploy.sh refusing over a live restore leaves its lock empty", async () => {
-    const deployLock = path.join(tmp, "deploy.lock");
-    const restoreLock = path.join(fallback, ".restore.lock");
-    await mkdir(restoreLock);
-    await writeFile(path.join(restoreLock, "owner"), `pid=${process.pid}\nhost=${os.hostname()}\nstartedAt=now\n`);
-    await expect(runFile("bash", [path.resolve("deploy.sh")], { env: { ...process.env, DEPLOY_LOCK: deployLock, APP_DIR: fallback } })).rejects.toMatchObject({
-      code: 75,
-      stdout: expect.stringContaining("a restore is in progress"),
-    });
-    // No PID left behind: a reused number must not look like a running deployment.
-    expect(await readFile(deployLock, "utf8")).toBe("");
   });
 
   it.skipIf(posixOnly)("an upgrade refusing over a live restore leaves its lock empty", async () => {
@@ -318,7 +305,7 @@ describe("restore runner destination and preflight", () => {
 
   it.skipIf(posixOnly)("ignores a released or stale deployment lock", async () => {
     const deployLock = path.join(tmp, "deploy.lock");
-    // Released: deploy.sh empties the file while still holding flock, then unlocks.
+    // Released: the upgrade empties the file while still holding flock, then unlocks.
     await writeFile(deployLock, "");
     await runFile(process.execPath, [runner, "files", archive, target], { env: { ...env, DEPLOY_LOCK: deployLock } });
     expect(await readFile(path.join(target, "storage/hello.txt"), "utf8")).toBe("restored fixture");

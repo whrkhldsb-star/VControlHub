@@ -62,7 +62,7 @@ describe("W6 — Shard 6 & Backup/Deploy/Prisma/TimeZone audit fixes", () => {
 		expect(checker).toContain("WHERE n.nspname = '${schemaName}'");
 	});
 
-	it("P2-12, P2-13, P2-14, P2-15, P2-16, P2-17: installer proxy tokens, IPv6 brackets, ProtectHome, writable dirs, worker rollback, and backup page path", () => {
+	it("P2-12, P2-13, P2-14, P2-15, P2-16, P2-17: installer proxy tokens, IPv6 brackets, ProtectHome, writable dirs, and backup page path", () => {
 		const install = readText("deploy/install.sh");
 		expect(install).toContain("__VCH_NEXT_UPSTREAM__");
 		expect(install).toContain("__VCH_SSH_WS_UPSTREAM__");
@@ -71,11 +71,6 @@ describe("W6 — Shard 6 & Backup/Deploy/Prisma/TimeZone audit fixes", () => {
 		expect(install).toContain("ProtectHome=true");
 		expect(install).toContain("IMAGE_UPLOAD_DIR");
 		expect(install).toContain("VCH_STORAGE_ROOT");
-
-		const deploySh = readText("deploy.sh");
-		expect(deploySh).toContain("worker_was_active");
-		expect(deploySh).toContain("worker_was_enabled");
-		expect(deploySh).toContain("worker_enabled_by_deploy");
 
 		const backupsPage = readText("src/app/backups/page.tsx");
 		expect(backupsPage).toContain("resolvedBackupPath,");
