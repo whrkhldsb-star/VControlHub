@@ -304,7 +304,7 @@ Docker 入口脚本、`deploy/install.sh`、`deploy/upgrade.sh`、`deploy.sh`、
 | `SKIP_PRE_MIGRATE_BACKUP` | `false` | 设为 `true` 时跳过迁移前快照、直接迁移。仅在已有可用备份时使用，例如刚做过数据库卷快照，或数据库服务端版本高于镜像内置的 `pg_dump` 而导致导出失败。用完请改回 `false`。 |
 | `PRE_MIGRATE_BACKUP_KEEP` | `5` | 保留最新的若干份 `pre-migrate-*.sql.gz`，更早的在新快照写入成功后删除。非数字按 `5` 处理，最小为 `1`。 |
 
-原生部署的 `deploy.sh`、`deploy/install.sh`（在已有数据的主机上重装）、`deploy/upgrade.sh` 和 Windows 发布脚本都以 `--pre-migrate-backup` 调用发布迁移，采用相同的两个变量：存在待应用的迁移时先写入快照，失败则中止；成功后只保留最新的 `PRE_MIGRATE_BACKUP_KEEP` 份。较早版本的 `deploy/upgrade.sh` 写入的 `pre-upgrade-*.sql.gz` 按文件名中的时间戳与 `pre-migrate-*.sql.gz` 一起计数清理；定时备份按自己的保留策略处理。Linux 安装器以独立的构建账户运行发布迁移，快照先写入备份目录旁的私有目录，完成后由安装器移入备份目录并设为与该目录相同的属主、权限 600。
+原生部署的 `deploy.sh`、`deploy/install.sh`（在已有数据的主机上重装）、`deploy/upgrade.sh` 和 Windows 发布脚本都以 `--pre-migrate-backup` 调用发布迁移，采用相同的两个变量：存在待应用的迁移时先写入快照，失败则中止；成功后只保留最新的 `PRE_MIGRATE_BACKUP_KEEP` 份。较早版本的 `deploy/upgrade.sh` 写入的 `pre-upgrade-*.sql.gz` 按文件名中的时间戳与 `pre-migrate-*.sql.gz` 一起计数清理；定时备份按自己的保留策略处理。Linux 安装器以独立的构建账户运行发布迁移，快照先写入备份目录旁的私有目录，完成后由安装器移入备份目录并设为与该目录相同的属主、权限 600。在已运行的安装上重装时，`deploy/install.sh` 先在私有目录里构建新程序（预构建包自带），然后才停服务、迁移，迁移成功后才替换程序；替换之前任何一步失败，都会重新启动刚才停掉的服务。
 
 脚本记录 systemd 状态，再停服务、迁移数据库（存在待应用的迁移时先写入 `pre-migrate-*.sql.gz` 快照）并切换整个发布目录。运行数据和环境文件随目录切换保留原路径。启动、就绪探测或部署检查失败时，脚本恢复旧代码、客户文件以及先前运行的服务，数据库保留已执行的迁移，最新的迁移前快照即为迁移前的数据库。成功后旧代码保存在 `$APP_DIR/dist.releases/`，保留最近 3 份，更早的自动删除：每份是一套约 1.5 GB 的完整程序。`UPGRADE_RELEASES_KEEP` 设为其他份数，最少 1 份。升级沿用已安装的 systemd 和反向代理配置。
 

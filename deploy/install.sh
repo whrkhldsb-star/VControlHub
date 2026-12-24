@@ -1059,41 +1059,41 @@ build_app() {
       apt-get install -y build-essential python3
     fi
   fi
-  # Stop live consumers before replacing .next or the runtime bundles.
-  if [ -z "${DESTDIR}" ] && [ "${SKIP_SYSTEMD}" != "1" ] && have_cmd systemctl; then
-    local unit
-    for unit in "${SERVICE_PREFIX}-next.service" "${SERVICE_PREFIX}-worker.service"; do
-      if systemctl list-unit-files "${unit}" >/dev/null 2>&1 && systemctl is-active --quiet "${unit}" 2>/dev/null; then
-        log "Stopping ${unit} before release installation"
-        systemctl stop "${unit}" || warn "Could not stop ${unit}"
-      fi
-    done
-  fi
-  if [[ ${SKIP_BUILD} == 1 && ! ${SOURCE_DIR} -ef ${APP_DIR} ]]; then
-    copy_build_artifacts "${SOURCE_DIR}" "${APP_DIR}"
-  fi
   (
-    if [[ ${SKIP_BUILD} == 1 && ${SKIP_DB_SETUP} == 1 ]]; then exit 0; fi
-    local stage_dir
-    stage_dir="$(mktemp -d /var/tmp/vch-build.XXXXXXXX)"
-    trap 'cleanup_build_stage "${stage_dir}"' EXIT
-    prepare_release_inputs "${APP_DIR}" "${stage_dir}"
-    cd "${stage_dir}"
-    unset DATABASE_URL PG_DB_PASSWORD AUTH_SESSION_SECRET ADMIN_INITIAL_PASSWORD SSH_WS_SECRET STORAGE_DIRECT_ACCESS_SECRET ARIA2_RPC_SECRET ENCRYPTION_KEY
+    # The live program runs on while the new one is built (a prebuilt release brings its own). A run
+    # that fails before the new program replaces the old one starts what it stopped again.
+    local stage_dir="" stopped=() unit release=${APP_DIR}
+    [[ ${SKIP_BUILD} != 1 ]] || release=${SOURCE_DIR}
+    trap 'if (( ${#stopped[@]} )); then warn "Installation failed before the new program was in place; starting ${stopped[*]} again"; systemctl start "${stopped[@]}" || warn "Could not start ${stopped[*]}"; fi; cleanup_build_stage "${stage_dir}"' EXIT
+    if [[ ${SKIP_BUILD} != 1 || ${SKIP_DB_SETUP} != 1 ]]; then
+      stage_dir="$(mktemp -d /var/tmp/vch-build.XXXXXXXX)"
+      prepare_release_inputs "${release}" "${stage_dir}"
+      cd "${stage_dir}"
+      unset DATABASE_URL PG_DB_PASSWORD AUTH_SESSION_SECRET ADMIN_INITIAL_PASSWORD SSH_WS_SECRET STORAGE_DIRECT_ACCESS_SECRET ARIA2_RPC_SECRET ENCRYPTION_KEY
+    fi
     if [[ ${SKIP_BUILD} != 1 ]]; then
       as_release_builder npm ci --include=dev
       DATABASE_URL="postgresql://build:build@127.0.0.1:5432/build" as_release_builder npm run prisma:generate
+      export VCONTROLHUB_DEPLOY_BUILD=1 VCONTROLHUB_ALLOW_BUILD=1 NEXT_TELEMETRY_DISABLED="${NEXT_TELEMETRY_DISABLED:-1}"
+      with_public_build_env "${APP_DIR}" "${ENV_FILE}" as_release_builder npm run build
+      as_release_builder npm run build:runtime
+      release=${stage_dir} # with the exact dependency tree that generated Prisma Client
+    fi
+    # Stop live consumers before the migration changes their database and the new program replaces theirs.
+    if [ -z "${DESTDIR}" ] && [ "${SKIP_SYSTEMD}" != "1" ] && have_cmd systemctl; then
+      for unit in "${SERVICE_PREFIX}-next.service" "${SERVICE_PREFIX}-worker.service"; do
+        if systemctl list-unit-files "${unit}" >/dev/null 2>&1 && systemctl is-active --quiet "${unit}" 2>/dev/null; then
+          log "Stopping ${unit} before release installation"
+          stopped+=("${unit}")
+          systemctl stop "${unit}" || warn "Could not stop ${unit}"
+        fi
+      done
     fi
     if [[ ${SKIP_DB_SETUP} != 1 ]]; then
       apply_release_migrations "${stage_dir}"
     fi
-    if [[ ${SKIP_BUILD} != 1 ]]; then
-      export VCONTROLHUB_DEPLOY_BUILD=1 VCONTROLHUB_ALLOW_BUILD=1 NEXT_TELEMETRY_DISABLED="${NEXT_TELEMETRY_DISABLED:-1}"
-      with_public_build_env "${APP_DIR}" "${ENV_FILE}" as_release_builder npm run build
-      as_release_builder npm run build:runtime
-      # Keep the exact dependency tree used to generate Prisma Client.
-      copy_build_artifacts "${stage_dir}" "${APP_DIR}"
-    fi
+    stopped=() # the old program goes from here on: restart_services starts the new one
+    [[ ${release} -ef ${APP_DIR} ]] || copy_build_artifacts "${release}" "${APP_DIR}"
   )
   rm -rf .next/cache
   install -d -m 750 -o "${APP_USER}" -g "${APP_USER}" .next/cache
