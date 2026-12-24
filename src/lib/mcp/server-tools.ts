@@ -108,18 +108,23 @@ const listServers = defineTool({
   },
 });
 
+/** The one of `candidates` named `reference`: exactly, else regardless of case; refused when none or several fit. */
+export function pickNamedServer<T extends { id: string; name: string }>(candidates: readonly T[], reference: string): T {
+  const exact = candidates.filter((server) => server.name === reference);
+  const matches = exact.length ? exact : candidates.filter((server) => server.name.toLowerCase() === reference.toLowerCase());
+  if (matches.length > 1) {
+    throw new ValidationError(t("backend.mcp.serverAmbiguous", { count: matches.length, server: reference, ids: matches.map((server) => server.id).join(", ") }));
+  }
+  if (!matches[0]) throw new NotFoundError(t("backend.mcp.serverNotFound", { server: reference }));
+  return matches[0];
+}
+
 /** The one server `reference` names: an id, else an exact name (case-sensitive first), under the read scope. */
 export async function findServer(session: TeamSession, reference: string) {
   const byId = await getServerInventory(session, { serverId: reference });
   if (byId.servers[0]?.id === reference) return byId.servers[0];
   const { servers } = await readInventory(session, { query: reference });
-  const exact = servers.filter((server) => server.name === reference);
-  const matches = exact.length ? exact : servers.filter((server) => server.name.toLowerCase() === reference.toLowerCase());
-  if (matches.length === 1) return matches[0]!;
-  if (matches.length > 1) {
-    throw new ValidationError(t("backend.mcp.serverAmbiguous", { count: matches.length, server: reference, ids: matches.map((server) => server.id).join(", ") }));
-  }
-  throw new NotFoundError(t("backend.mcp.serverNotFound", { server: reference }));
+  return pickNamedServer(servers, reference);
 }
 
 const getServerStatus = defineTool({

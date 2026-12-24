@@ -17,10 +17,11 @@ import { commandRecordSeverity } from "@/lib/audit/command-record";
 import { createCommandSchema } from "@/lib/command/schema";
 import { createCommandRequest, listCommandTargetOptions } from "@/lib/command/service";
 import { commandSubmissionDetail } from "@/lib/command/submission-record";
-import { NotFoundError, RateLimitError, ValidationError } from "@/lib/errors";
+import { RateLimitError, ValidationError } from "@/lib/errors";
 import { zodIssueDetails } from "@/lib/http/parse-search-params";
 import { t } from "@/lib/i18n/service-translations";
 import { describeCommand, MAX_WAIT_SECONDS, READ_COMMAND_ACCESS, readCommandResult } from "./command-result";
+import { pickNamedServer } from "./server-tools";
 import type { McpCallContext } from "./tool-types";
 
 export const DEFAULT_RUN_WAIT_SECONDS = 30;
@@ -55,14 +56,7 @@ export async function resolveTargets(references: string[], context: McpCallConte
   if (!picker) return references;
   const options = await listCommandTargetOptions(picker);
   return references.map((reference) => {
-    const byId = options.filter((option) => option.id === reference);
-    const exact = byId.length ? byId : options.filter((option) => option.name === reference);
-    const matches = exact.length ? exact : options.filter((option) => option.name.toLowerCase() === reference.toLowerCase());
-    if (matches.length > 1) {
-      throw new ValidationError(t("backend.mcp.serverAmbiguous", { count: matches.length, server: reference, ids: matches.map((option) => option.id).join(", ") }));
-    }
-    const match = matches[0];
-    if (!match) throw new NotFoundError(t("backend.mcp.serverNotFound", { server: reference }));
+    const match = options.find((option) => option.id === reference) ?? pickNamedServer(options, reference);
     if (!match.available) {
       throw new ValidationError(t("backend.mcp.serverUnavailable", { server: match.name, reason: t(`backend.mcp.targetReason.${match.reason ?? "disabled"}`) }));
     }
