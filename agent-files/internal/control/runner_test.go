@@ -88,8 +88,42 @@ func TestLostAckInvalidAckAndDuplicateDelivery(t *testing.T) {
 	if err := a.Run(ctx); !errors.Is(err, transport.ErrRevoked) || runs.Load() != 1 || polls.Load() != 5 {
 		t.Fatal(err, runs.Load(), polls.Load())
 	}
-	if _, err := os.Stat(filepath.Join(a.store.Dir, "quarantine", "pending.json")); err != nil {
+	if result, err := a.store.Recover(); err != nil || result == nil || result.ExitCode != 17 {
+		t.Fatal("dropped the receipt the hub refused with the credential", result, err)
+	}
+}
+
+func TestRefusedResultIsHandedInOnceTheHubAcceptsTheCredentialAgain(t *testing.T) {
+	var refused atomic.Bool
+	var runs, received atomic.Int32
+	var cancel context.CancelFunc
+	a, ctx, stop := fixture(t, func(p request) (int, string) {
+		switch {
+		case p.Result == nil && received.Load() == 0:
+			return 200, offer
+		case p.Result == nil:
+			cancel()
+			return 200, idle
+		case !refused.Swap(true):
+			return 401, ""
+		default:
+			if p.Result.Stdout != "once" || !p.Stopping {
+				t.Error("unexpected receipt", p.Result, p.Stopping)
+			}
+			received.Add(1)
+			return 200, idle
+		}
+	})
+	cancel = stop
+	a.run = func(context.Context, string, time.Duration) (exec.Output, error) {
+		runs.Add(1)
+		return exec.Output{Stdout: "once"}, nil
+	}
+	if err := a.Run(ctx); !errors.Is(err, transport.ErrRevoked) {
 		t.Fatal(err)
+	}
+	if err := a.Run(ctx); err != nil || received.Load() != 1 || runs.Load() != 1 {
+		t.Fatal(err, received.Load(), runs.Load())
 	}
 }
 
@@ -126,7 +160,7 @@ func TestInterruptedIntentAndRestartReceipt(t *testing.T) {
 		if err := a.Run(ctx); !errors.Is(err, transport.ErrRevoked) {
 			t.Fatal(err)
 		}
-		if _, err := os.Stat(filepath.Join(a.store.Dir, "quarantine", "pending.json")); !errors.Is(err, os.ErrNotExist) {
+		if _, err := os.Stat(filepath.Join(a.store.Dir, "pending.json")); !errors.Is(err, os.ErrNotExist) {
 			t.Fatal("completed or unknown record still pending", err)
 		}
 	}

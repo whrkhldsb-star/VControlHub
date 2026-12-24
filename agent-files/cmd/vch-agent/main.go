@@ -110,9 +110,9 @@ func runChannels(ctx context.Context, cfg config.Config) error {
 			return errors.New("pending upgrade requires recovery with the trusted update policy enabled")
 		})
 	}
-	// A revoked pairing stops only its own executor permanently; transient local
-	// errors restart with backoff so one channel cannot die silently while other
-	// channels keep the process alive. All workers drain before releasing the lock.
+	// Each channel restarts with backoff after a local error, and asks again after
+	// a refused credential, so none dies silently while others keep the process
+	// alive. All workers drain before releasing the lock.
 	done := make(chan error, len(cfg.Files)+1)
 	count := 0
 	start := func(channel, token string, run func(*state.Store) error) {
@@ -146,13 +146,9 @@ func runChannels(ctx context.Context, cfg config.Config) error {
 	}
 	roots := cfg.ShareRoots()
 	for _, f := range cfg.Files {
-		start("files", f.Token, func(s *state.Store) error {
+		start("files", f.Token, func(*state.Store) error {
 			pairing := files.Pairing{Hub: cfg.Hub, Token: f.Token, Writable: f.Writable, OnPoll: fileReady, Activity: &activity, Admission: admission}
-			err := roots.WithRoot(f, func(root *os.Root) error { return pairing.Run(ctx, root) })
-			if errors.Is(err, transport.ErrRevoked) {
-				return errors.Join(err, s.Quarantine())
-			}
-			return err
+			return roots.WithRoot(f, func(root *os.Root) error { return pairing.Run(ctx, root) })
 		})
 	}
 	var result error

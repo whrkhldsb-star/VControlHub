@@ -146,7 +146,7 @@ func TestCancelledBeforeMutationHasDefinitiveReceipt(t *testing.T) {
 	}
 }
 
-func TestInterruptedWriteRetainsFenceAndRevokedPairing(t *testing.T) {
+func TestInterruptedWriteKeepsItsFenceWhileThePairingIsRefused(t *testing.T) {
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -212,10 +212,10 @@ func TestInterruptedWriteRetainsFenceAndRevokedPairing(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if polls.Load() != 1 {
-		t.Fatal("sent after revocation")
+	if polls.Load() != 2 {
+		t.Fatal("one refused run, one question", polls.Load())
 	}
-	if _, err := root.Stat(path.Join(s.stageDir(), "quarantine/pending-receipt")); err != nil {
-		t.Fatal(err)
+	if r, err := s.dispatch(context.Background(), job); err != nil || r.Error != "unknown" {
+		t.Fatal("a refused pairing cleared the fence", r, err)
 	}
 }

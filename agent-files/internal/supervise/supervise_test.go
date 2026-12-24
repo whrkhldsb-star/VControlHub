@@ -3,12 +3,12 @@ package supervise
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"vcontrolhub/agent-files/internal/exec"
-	"vcontrolhub/agent-files/internal/state"
 	"vcontrolhub/agent-files/internal/transport"
 )
 
@@ -36,8 +36,35 @@ func TestRetryResetsAfterHealthyRun(t *testing.T) {
 	})
 }
 
+func TestARefusedCredentialIsOfferedAgainEverMoreRarely(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var refused time.Time
+		var waits []time.Duration
+		err := Run(t.Context(), "control", func() error {
+			if !refused.IsZero() {
+				waits = append(waits, time.Since(refused))
+			}
+			switch len(waits) {
+			case 9:
+				time.Sleep(HealthyWindow) // accepted for a while
+			case 10:
+				return nil
+			}
+			refused = time.Now()
+			return transport.ErrRevoked
+		})
+		want := []time.Duration{
+			time.Minute, time.Hour, 2 * time.Hour, 4 * time.Hour, 8 * time.Hour, 16 * time.Hour,
+			24 * time.Hour, 24 * time.Hour, 24 * time.Hour, time.Minute,
+		}
+		if err != nil || !slices.Equal(waits, want) {
+			t.Fatal(err, waits)
+		}
+	})
+}
+
 func TestPermanentFailuresStopImmediately(t *testing.T) {
-	for _, failure := range []error{context.Canceled, transport.ErrRevoked, state.ErrQuarantined, exec.ErrTerminationUnresolved} {
+	for _, failure := range []error{context.Canceled, exec.ErrTerminationUnresolved} {
 		calls := 0
 		err := Run(t.Context(), "control", func() error {
 			calls++

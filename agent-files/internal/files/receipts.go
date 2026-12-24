@@ -130,30 +130,3 @@ func (s share) expireJob(name string, modified, now time.Time) {
 		}
 	}
 }
-
-func (s share) quarantine() error {
-	if err := s.stage.Mkdir("quarantine", 0700); err != nil && !errors.Is(err, fs.ErrExist) {
-		return err
-	}
-	if err := s.syncRoot(s.stage); err != nil {
-		return err
-	}
-	// The directory itself is the durable revocation marker. Keep the
-	// original per-pairing lock and use only the pinned stage handle.
-	pending := s.pendingReceipt()
-	if err := s.stage.Rename("pending-receipt", "quarantine/pending-receipt"); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	if pending != nil {
-		marker := path.Base(s.jobMarker(pending.ID))
-		if err := s.stage.Rename(marker, path.Join("quarantine", marker)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-	}
-	q, err := s.stage.OpenRoot("quarantine")
-	if err != nil {
-		return err
-	}
-	defer q.Close()
-	return errors.Join(s.syncRoot(q), s.syncRoot(s.stage))
-}

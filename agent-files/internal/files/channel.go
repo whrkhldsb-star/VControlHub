@@ -129,11 +129,6 @@ func (cfg Pairing) Run(ctx context.Context, root *os.Root) error {
 		if err = lockExecutor(lock); err != nil {
 			return fmt.Errorf("file Agent writer lock: %w", err)
 		}
-		if _, err := s.stage.Lstat("quarantine"); err == nil {
-			return transport.ErrRevoked
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
 		pending = s.pendingReceipt()
 	}
 	var retry transport.Backoff
@@ -160,10 +155,7 @@ func (cfg Pairing) Run(ctx context.Context, root *os.Root) error {
 		pollStarted := time.Now()
 		reply, err := poll(ctx, client, endpoint, cfg.Token, rootIdentity, active.writable, pending)
 		if errors.Is(err, transport.ErrRevoked) {
-			if cfg.Writable {
-				return 0, errors.Join(err, s.quarantine())
-			}
-			return 0, err
+			return 0, err // the receipt stays pending for a hub that accepts the pairing again
 		}
 		delay := 3 * time.Second
 		if pending != nil {

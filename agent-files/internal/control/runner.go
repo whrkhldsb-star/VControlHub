@@ -71,15 +71,9 @@ func (a *Runner) includeMetrics(ctx context.Context, p *request) {
 	p.Error = "metrics collection failed"
 }
 
+// Run returns when the context ends or the hub refuses the credential. A result
+// that was refused with it stays pending: the next Run offers it again.
 func (a *Runner) Run(ctx context.Context) error {
-	err := a.loop(ctx)
-	if errors.Is(err, transport.ErrRevoked) {
-		return errors.Join(err, a.store.Quarantine())
-	}
-	return err
-}
-
-func (a *Runner) loop(ctx context.Context) error {
 	pending, err := a.store.Recover()
 	var problem string
 	if errors.Is(err, state.ErrUnknown) {

@@ -63,8 +63,6 @@ type Store struct {
 	pruneWarning  transport.Warning
 }
 
-var ErrQuarantined = errors.New("credential quarantined")
-
 func Open(base, hub, channel, token string) (*Store, error) {
 	dir := filepath.Join(base, digest(hub+"\x00"+channel+"\x00"+digest(token)))
 	if err := EnsurePrivate(dir); err != nil {
@@ -74,26 +72,7 @@ func Open(base, hub, channel, token string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{Dir: dir, lock: lock, RemoveHistory: Remove}
-	if _, err := os.Lstat(filepath.Join(dir, "quarantine")); !errors.Is(err, os.ErrNotExist) {
-		lock.Close()
-		if err != nil {
-			return nil, err
-		}
-		return nil, ErrQuarantined
-	}
-	return s, nil
+	return &Store{Dir: dir, lock: lock, RemoveHistory: Remove}, nil
 }
 
 func (s *Store) Close() error { return s.lock.Close() }
-
-func (s *Store) Quarantine() error {
-	dir := filepath.Join(s.Dir, "quarantine")
-	if err := EnsurePrivate(dir); err != nil {
-		return err
-	}
-	if err := Replace(s.pending(), filepath.Join(dir, "pending.json")); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	return SyncDir(s.Dir)
-}

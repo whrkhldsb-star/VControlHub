@@ -8,17 +8,33 @@ import (
 	"time"
 
 	"vcontrolhub/agent-files/internal/exec"
-	"vcontrolhub/agent-files/internal/state"
 	"vcontrolhub/agent-files/internal/transport"
 )
 
 const HealthyWindow = time.Minute
 
-// Run lets a revoked credential or an unresolved process termination stop just
-// this executor. A short-lived failure after a healthy run gets a fresh delay.
+// nextRefusal is how long a channel keeps quiet once the hub has refused its
+// credential, after it last kept quiet for that long. The mistake may be the
+// hub's: its database was restored to an older state, or it answered from
+// another one. So the channel asks again, soon at first and once a day in the
+// end, and works on when it is accepted. A revoked credential stays refused.
+func nextRefusal(last time.Duration) time.Duration {
+	switch {
+	case last == 0:
+		return time.Minute
+	case last < time.Hour:
+		return time.Hour
+	default:
+		return min(24*time.Hour, last*2)
+	}
+}
+
+// Run lets an unresolved process termination stop just this executor. A
+// short-lived failure after a healthy run gets a fresh delay.
 func Run(ctx context.Context, channel string, run func() error) error {
 	var retry transport.Backoff
 	var warning transport.Warning
+	var refusal time.Duration
 	for ctx.Err() == nil {
 		started := time.Now()
 		err := run()
@@ -26,14 +42,21 @@ func Run(ctx context.Context, channel string, run func() error) error {
 			return err
 		}
 		reason := transport.Redact(err.Error())
-		if errors.Is(err, transport.ErrRevoked) || errors.Is(err, state.ErrQuarantined) || errors.Is(err, exec.ErrTerminationUnresolved) {
+		if errors.Is(err, exec.ErrTerminationUnresolved) {
 			log.Printf("%s channel stopped: %s", channel, reason)
 			return err
 		}
 		if time.Since(started) >= HealthyWindow {
 			retry.Reset()
+			refusal = 0
 		}
-		delay := retry.Next(err)
+		var delay time.Duration
+		if errors.Is(err, transport.ErrRevoked) {
+			refusal = nextRefusal(refusal)
+			delay = refusal
+		} else {
+			delay = retry.Next(err)
+		}
 		if warning.Due(reason) {
 			log.Printf("%s channel failed, retrying in %s: %s", channel, delay, reason)
 		}

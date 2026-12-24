@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-func TestExecutorNamespacesAndQuarantine(t *testing.T) {
+func TestExecutorNamespaces(t *testing.T) {
 	base := t.TempDir()
 	open := func(hub, channel, token string) *Store {
 		s, err := Open(base, hub, channel, token)
@@ -21,7 +21,7 @@ func TestExecutorNamespacesAndQuarantine(t *testing.T) {
 		t.Cleanup(func() { s.Close() })
 		return s
 	}
-	s := open("hub", "control", "token")
+	open("hub", "control", "token")
 	if other, err := Open(base, "hub", "control", "token"); err == nil {
 		other.Close()
 		t.Fatal("second executor acquired lock")
@@ -29,19 +29,6 @@ func TestExecutorNamespacesAndQuarantine(t *testing.T) {
 	open("other", "control", "token")
 	open("hub", "files", "token")
 	open("hub", "control", "rotated")
-	if _, err := s.Begin("job"); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Quarantine(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(s.Dir, "quarantine", "pending.json")); err != nil {
-		t.Fatal(err)
-	}
-	s.Close()
-	if _, err := Open(base, "hub", "control", "token"); !errors.Is(err, ErrQuarantined) {
-		t.Fatal(err)
-	}
 }
 
 func TestCrashRecoveryAndReplay(t *testing.T) {

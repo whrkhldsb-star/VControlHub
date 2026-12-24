@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { readFile, readdir, writeFile } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { basename, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { POST } from "@/app/api/agent/v1/poll/route";
 import { prisma } from "@/lib/db";
@@ -104,7 +104,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1" || !binary)("
     await first.waitFor("first result POST", () => polls.some(poll => !!poll.request.result));
     await first.closed;
     expect(polls[0]).toMatchObject({
-      request: { version: expect.stringMatching(/^vch-agent\//), capabilities: ["metrics", "command"] },
+      request: { version: expect.stringMatching(/^vch-agent\//), capabilities: expect.arrayContaining(["metrics", "command"]) },
       response: { status: 200, reply: { pollAfterMs: 0, job: { id, command, timeoutMs } } },
     });
     const result = { jobId: id, exitCode: 0, stdout, stderr };
@@ -205,18 +205,17 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1" || !binary)("
     expect(await job(queued.id)).toMatchObject({ status: "PENDING", claimedAt: null });
   }, 150_000);
 
-  it("quarantines a receipt rejected after credential rotation and stops the old executor", async () => {
+  it("keeps a result the hub refuses after the credential changed, and takes no work with the old one", async () => {
     const { id, agent, journal } = await startWorking();
     await issueServerAgentToken(serverId);
     const queued = await enqueue("process.exit(0)");
     await writeFile(join(fixture.dir, "finish"), "");
-    await agent.closed;
-    expect(agent.child.exitCode, agent.diagnostics()).toBe(1);
+    await agent.waitFor("the refusal", () => agent.diagnostics().includes("retrying in 1m0s"));
     const receipt = polls.at(-1);
     expect(receipt?.request.result).toMatchObject({ jobId: id, exitCode: 0 });
     expect(receipt?.response).toEqual(contract.revoked);
-    const quarantined = join(dirname(journal), "quarantine", "pending.json");
-    expect(JSON.parse(await readFile(quarantined, "utf8")).result).toEqual(receipt?.request.result);
+    // It hands the result in once a hub accepts the credential again: a restored database may hold the old one.
+    expect(JSON.parse(await readFile(journal, "utf8")).result).toEqual(receipt?.request.result);
     expect(await job(id)).toMatchObject({ status: "CANCELLED", completedAt: null });
     expect(await job(queued.id)).toMatchObject({ status: "PENDING", claimedAt: null });
   }, 120_000);
