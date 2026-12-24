@@ -70,6 +70,7 @@ const conversation = {
   id: "conversation-1",
   systemPrompt: null,
   messages: [],
+  disclosedPinnedServerIds: [],
   enableVision: false,
   hostingEnabled: false,
   provider: { id: "provider-1" },

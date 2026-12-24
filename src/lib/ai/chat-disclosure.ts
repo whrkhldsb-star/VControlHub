@@ -174,8 +174,7 @@ export function historyDisclosureDependencies(conversation: ConversationForChat,
 
 /** The pins named to the provider: only those the viewer may still read (the stored set keeps scoping execution). */
 export async function disclosedPinsFor(conversation: ConversationForChat, session: SessionPayload): Promise<DisclosedServerDependency[]> {
-  const recorded = (conversation as { disclosedPinnedServerIds?: unknown }).disclosedPinnedServerIds;
-  const ids: string[] = Array.isArray(recorded) ? recorded.filter((id): id is string => typeof id === "string") : conversation.pinnedServerIds ?? [];
+  const ids = conversation.disclosedPinnedServerIds;
   if (ids.length === 0) return [];
   const grants = await loadServerDisclosureGrants(session, ids).catch(() => null);
   return grants ? ids.flatMap(id => grants.read.has(id) ? [{ id, teamId: grants.read.get(id)!, capability: "read" as const }] : []) : [];
