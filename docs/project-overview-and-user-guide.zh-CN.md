@@ -1784,7 +1784,6 @@ sudo npm run admin:reset-2fa -- 账号名
 | `storage:write` | 支持的文件写入 |
 | `storage:delete` | 支持的文件删除 |
 | `health:read` | 健康数据读取 |
-| `status:read` | 状态读取 |
 | `image:read` | 图片记录读取 |
 | `image:write` | 图片写入 |
 
@@ -1846,7 +1845,7 @@ Linux 服务器用登录 shell 执行命令；Windows 服务器通过 Agent 用 
 | `platform.logo` | 控制台 Logo 地址 |
 | `platform.defaultLocale` | 未选择过语言的访客（含登录页）看到的语言；告警邮件、Telegram 与 Webhook 通知、后台任务的说明等没有访客语言可循的文字也用它 |
 | `platform.defaultTheme` | 未选择过主题的访客看到的深浅色主题 |
-| `session.timeout` | 新签发会话使用的有效时间策略，单位为秒 |
+| `session.timeout` | 没有勾选“保持登录”时会话的有效期，单位为秒；没有保存过时用环境变量 `AUTH_SESSION_TTL_SECONDS` |
 | `password.minLength` | 密码最小长度要求 |
 | `password.requireUppercase` | 是否要求大写字母 |
 | `password.requireNumber` | 是否要求数字 |
@@ -1898,7 +1897,7 @@ Linux 服务器用登录 shell 执行命令；Windows 服务器通过 Agent 用 
 | `security.loginLockoutClientFailures` | 同一账号来自同一地址连续失败多少次后锁定该地址（3–50） |
 | `security.loginLockoutAccountFailures` | 所有地址的失败累计多少次后锁定整个账号（5–500），抵御分布式猜测 |
 | `security.loginLockoutMinutes` | 锁定与失败计数窗口的时长（1–1440 分钟） |
-| `security.rememberSessionTtlSeconds` | 勾选“保持登录”后会话的有效期（1 小时–365 天）；环境变量 `AUTH_REMEMBER_SESSION_TTL_SECONDS` 存在时优先 |
+| `security.rememberSessionTtlSeconds` | 勾选“保持登录”后会话的有效期（1 小时–365 天）；没有保存过时用环境变量 `AUTH_REMEMBER_SESSION_TTL_SECONDS` |
 | `security.sshEnforceHostKeyPin` | 没有记录主机密钥指纹的服务器拒绝连接，须先在服务器详情里确认指纹；关闭时首次连接自动记录 |
 | `sync.targetAuthDefault` | 同步登录目标服务器的默认方式：把目标自己的凭据交给源服务器，或每次运行生成只用于本次传输的临时密钥；只对选了“跟随全局设置”的服务器生效 |
 | `security.turnstileSiteKey` | 登录页 Cloudflare Turnstile 人机验证的 Site Key；与 Secret Key 都填写时启用 |

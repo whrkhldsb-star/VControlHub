@@ -15,7 +15,6 @@ export const ALLOWED_API_TOKEN_SCOPES = [
   "storage:write",
   "storage:delete",
   "health:read",
-  "status:read",
   "image:read",
   "image:write",
 ] as const;

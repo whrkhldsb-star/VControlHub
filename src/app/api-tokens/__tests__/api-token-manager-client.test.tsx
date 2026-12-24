@@ -133,25 +133,25 @@ describe("ApiTokenManagerClient", () => {
 	});
 
 	it("creates an API token through JSON and shows the plaintext only in the one-time result panel", async () => {
-		const created = { ...token, id: "tok_2", name: "mobile", scopes: ["status:read"], tokenSuffix: "n_once" };
+		const created = { ...token, id: "tok_2", name: "mobile", scopes: ["task:read"], tokenSuffix: "n_once" };
 		const fetchMock = vi.fn().mockResolvedValueOnce(json({ token: "whr_plain_once", apiToken: created }, 201))
 			.mockResolvedValueOnce(json(page([created, token])));
 		vi.stubGlobal("fetch", fetchMock);
 
-		render(<ApiTokenManagerClient header={header} initialPage={page([token])} pageSize={25} allowedScopes={["read", "health:read", "status:read"]} currentCustomerName="Ops" />, { locale: "en" });
+		render(<ApiTokenManagerClient header={header} initialPage={page([token])} pageSize={25} allowedScopes={["read", "health:read", "task:read"]} currentCustomerName="Ops" />, { locale: "en" });
 
 		// The form opens from the header; the tokens come first.
 		expect(screen.queryByLabelText("Token name")).not.toBeInTheDocument();
 		fireEvent.click(screen.getByRole("button", { name: "Create API token" }));
 		fireEvent.change(screen.getByLabelText("Token name"), { target: { value: "mobile" } });
-		fireEvent.click(screen.getByLabelText("status:read"));
+		fireEvent.click(screen.getByLabelText("task:read"));
 		fireEvent.click(screen.getByRole("button", { name: "Create token" }));
 
 		await screen.findByText("Copy it now. The plaintext token cannot be retrieved after you leave this page.");
 		expect(screen.getByText("whr_plain_once")).toBeInTheDocument();
 		expect(fetchMock).toHaveBeenCalledWith("/api/api-tokens", expect.objectContaining({
 			method: "POST",
-			body: JSON.stringify({ name: "mobile", scopes: ["status:read"], expiresAt: null }),
+			body: JSON.stringify({ name: "mobile", scopes: ["task:read"], expiresAt: null }),
 		}));
 		expect(await screen.findByText("mobile")).toBeInTheDocument();
 		// Created: the form closed under the plaintext, and the next token starts from the header again.
@@ -160,10 +160,10 @@ describe("ApiTokenManagerClient", () => {
 	});
 
 	it("links to the docs without a public status request when the token has no matching protected example", async () => {
-		const created = { ...token, id: "tok_status", name: "mobile", scopes: ["status:read"] };
+		const created = { ...token, id: "tok_status", name: "mobile", scopes: ["task:read"] };
 		vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(json({ token: "whr_plain_once", apiToken: created }, 201))
 			.mockResolvedValueOnce(json(page([created, token]))));
-		render(<ApiTokenManagerClient header={header} initialPage={page([token])} pageSize={25} allowedScopes={["read", "status:read"]} currentCustomerName="Ops" />, { locale: "en" });
+		render(<ApiTokenManagerClient header={header} initialPage={page([token])} pageSize={25} allowedScopes={["read", "task:read"]} currentCustomerName="Ops" />, { locale: "en" });
 		fireEvent.click(screen.getByRole("button", { name: "Create API token" }));
 		fireEvent.change(screen.getByLabelText("Token name"), { target: { value: "mobile" } });
 		fireEvent.click(screen.getByRole("button", { name: "Create token" }));

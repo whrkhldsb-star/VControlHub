@@ -175,7 +175,7 @@ describe("/api/api-tokens", () => {
     const body = new URLSearchParams([
       ["name", "mobile cli"],
       ["scopes", "server:read"],
-      ["scopes", "status:read"],
+      ["scopes", "command:create"],
     ]);
     const req = new Request("http://local/api/api-tokens", {
       method: "POST",
@@ -193,7 +193,7 @@ describe("/api/api-tokens", () => {
     expect(mocks.createApiToken).toHaveBeenCalledWith({
       session,
       name: "mobile cli",
-      scopes: ["server:read", "status:read"],
+      scopes: ["server:read", "command:create"],
       expiresAt: null,
     });
   });

@@ -31,7 +31,6 @@ describe("API token authorization", () => {
 	it("only allows issuance scopes held by the current account", () => {
 		expect(apiTokenScopeAllowedForSession("server:read", viewerSession)).toBe(true);
 		expect(apiTokenScopeAllowedForSession("storage:write", viewerSession)).toBe(false);
-		expect(apiTokenScopeAllowedForSession("status:read", viewerSession)).toBe(true);
 		expect(apiTokenScopeAllowedForSession("unknown:scope", viewerSession)).toBe(false);
 	});
 

@@ -2,7 +2,6 @@ import { sessionHasPermission } from "@/lib/auth/authorization";
 import { PERMISSIONS, type Permission } from "@/lib/auth/rbac";
 import type { SessionPayload } from "@/lib/auth/session";
 
-const PUBLIC_TOKEN_SCOPES = new Set(["status:read"]);
 const PERMISSION_SET = new Set<string>(PERMISSIONS);
 
 export function apiTokenScopeAllowedForSession(
@@ -10,9 +9,6 @@ export function apiTokenScopeAllowedForSession(
 	session: SessionPayload,
 ): boolean {
 	if (scope === "read") {
-		return true;
-	}
-	if (PUBLIC_TOKEN_SCOPES.has(scope)) {
 		return true;
 	}
 	if (!PERMISSION_SET.has(scope)) {
