@@ -8,10 +8,10 @@ import { describe, expect, it } from "vitest";
 const run = promisify(execFile);
 const read = (file: string) => readFile(path.join(process.cwd(), file), "utf8");
 
-async function installerFunction(name: string) {
-	const script = await read("deploy/install.sh");
+async function rendererFunction(name: string) {
+	const script = await read("deploy/lib/render-host.sh");
 	const start = script.indexOf(`${name}() {`);
-	expect(start, `${name} is defined in deploy/install.sh`).toBeGreaterThan(-1);
+	expect(start, `${name} is defined in deploy/lib/render-host.sh`).toBeGreaterThan(-1);
 	return script.slice(start, script.indexOf("\n}\n", start) + 3);
 }
 
@@ -23,7 +23,7 @@ async function installerFunction(name: string) {
  */
 describe.skipIf(process.platform === "win32")("installer data directories and the unit sandbox", () => {
 	it("lists the custom data directories as optional writable paths, once each", async () => {
-		const helper = await installerFunction("custom_data_read_write_paths");
+		const helper = await rendererFunction("custom_data_read_write_paths");
 		const list = async (...paths: string[]) => (await run("bash", ["-c", `${helper}\nAPP_SLUG=vcontrolhub\nAPP_DIR=/opt/VControlHub\ncustom_data_read_write_paths "$@"`, "bash", ...paths])).stdout;
 		expect(await list("/data/store", "/mnt/backups/", "/data/aria2", "/data/store/file-versions")).toBe("-/data/store -/mnt/backups -/data/aria2 -/data/store/file-versions");
 		// Already writable through the template, relative, empty, repeated, or not expressible in the list.
@@ -31,7 +31,7 @@ describe.skipIf(process.platform === "win32")("installer data directories and th
 	});
 
 	it("renders them into the units that write there", async () => {
-		const install = await read("deploy/install.sh");
+		const install = await read("deploy/lib/render-host.sh");
 		// The upload staging directory and the thumbnail cache are not the installer's to choose, but a
 		// location named in the environment file has to be writable for the web process and the worker alike.
 		expect(install).toContain('custom_data_read_write_paths "${STORAGE_ROOT:-}" "${BACKUP_DIR:-}" "${ARIA2_RPC_DIR:-}" "${FILE_VERSION_DIR:-}" "$(env_file_value MEDIA_UPLOAD_TMP_DIR)" "$(env_file_value MEDIA_THUMB_CACHE_DIR)"');
@@ -53,7 +53,7 @@ describe.skipIf(process.platform === "win32")("installer data directories and th
 	it("marks the quick-service directories optional", async () => {
 		// The installer creates some fifty directories under /opt for services that may never be installed. One
 		// removed by hand would otherwise keep the application from starting at the next restart.
-		const install = await read("deploy/install.sh");
+		const install = await read("deploy/lib/render-host.sh");
 		expect(install).toContain(`quick_service_host_paths | sed 's|^|-|'`);
 	});
 });

@@ -35,7 +35,7 @@ describe("deploy/install.sh runtime environment file", () => {
 		const root = await mkdtemp(path.join(tmpdir(), "vch-install-identity-"));
 		roots.push(root);
 		await mkdir(path.join(root, "lib"));
-		for (const file of ["install.sh", "lib/listen-address.sh", "lib/release-paths.sh", "lib/quick-service-paths.sh", "lib/common.sh"]) {
+		for (const file of ["install.sh", "lib/listen-address.sh", "lib/release-paths.sh", "lib/quick-service-paths.sh", "lib/common.sh", "lib/render-host.sh"]) {
 			const source = (await readFile(`deploy/${file}`, "utf8")).replaceAll("\r\n", "\n");
 			await writeFile(path.join(root, file), file === "install.sh" ? source.replace(/^main "\$@"$/m, "") : source);
 		}

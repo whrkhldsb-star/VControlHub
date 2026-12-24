@@ -104,7 +104,7 @@ if (process.platform !== "linux") {
 }
 `);
 	for (const file of ["install.sh", "upgrade.sh", "package.sh", "check-node-version.mjs", "lib/release-directories.txt",
-		"lib/release-paths.sh", "lib/listen-address.sh", "lib/quick-service-paths.sh", "lib/common.sh"]) {
+		"lib/release-paths.sh", "lib/listen-address.sh", "lib/quick-service-paths.sh", "lib/common.sh", "lib/render-host.sh"]) {
 		const source = (await readFile(path.join("deploy", file), "utf8")).replaceAll("\r\n", "\n");
 		await put("bundle/deploy/" + file, source.replace(/^main "\$@"$/m, ""));
 	}

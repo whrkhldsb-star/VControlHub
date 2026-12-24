@@ -11,9 +11,9 @@ import { describe, expect, it } from "vitest";
  * (Restart=always) after the application, its data and its user were gone.
  */
 describe("uninstall service list", () => {
-	it("covers every unit install.sh renders", async () => {
+	it("covers every unit the installer renders", async () => {
 		const [install, uninstall] = await Promise.all([
-			readFile(path.join(process.cwd(), "deploy/install.sh"), "utf8"),
+			readFile(path.join(process.cwd(), "deploy/lib/render-host.sh"), "utf8"),
 			readFile(path.join(process.cwd(), "deploy/uninstall.sh"), "utf8"),
 		]);
 		const rendered = install.match(/for svc in ([a-z0-9 -]+); do/)![1]!.trim().split(/\s+/);

@@ -600,12 +600,14 @@ describeOrSkip("deploy/preflight.sh", () => {
 it("deploy/install.sh installs and enables Docker Engine during normal first install unless explicitly skipped", async () => {
   const script = await readFile(path.resolve(__dirname, "../install.sh"), "utf8");
   const pathInventory = await readFile(path.resolve(__dirname, "../lib/quick-service-paths.sh"), "utf8");
+  const render = await readFile(path.resolve(__dirname, "../lib/render-host.sh"), "utf8");
 
   expect(script).toContain('SKIP_DOCKER="${SKIP_DOCKER:-0}"');
+  expect(render).toContain("quick_service_read_write_paths");
   for (const command of [
     "install_docker() {", "apt-get install -y docker.io", "systemctl enable --now docker", "docker info",
     "add_app_user_to_docker_group() {", 'usermod -aG docker "${APP_USER}"',
-    "prepare_quick_service_storage() {", "quick_service_read_write_paths",
+    "prepare_quick_service_storage() {",
     "Skipping Docker Engine installation (SKIP_DOCKER=1)", "Skipping Docker Engine installation for DESTDIR isolated install",
   ]) expect(script).toContain(command);
   for (const item of ["quick_service_host_paths() {", "quick_service_removable_data_paths() {", "/opt/filebrowser/db", "/opt/dufs/data"]) {
@@ -646,10 +648,11 @@ describeOrSkip("deploy/install.sh", () => {
   it("removes only the exact obsolete in-process worker drop-in", async () => {
     const repoRoot = path.resolve(__dirname, "../..");
     const script = await readFile(path.join(repoRoot, "deploy/install.sh"), "utf8");
+    const render = await readFile(path.join(repoRoot, "deploy/lib/render-host.sh"), "utf8");
 
-    expect(script).toContain("10-workers.conf");
-    expect(script).toContain("Environment=VCONTROLHUB_WORKERS_DISABLED=true");
-    expect(script).toContain("leave operator-owned drop-ins untouched");
+    expect(render).toContain("10-workers.conf");
+    expect(render).toContain("Environment=VCONTROLHUB_WORKERS_DISABLED=true");
+    expect(render).toContain("leave operator-owned drop-ins untouched");
     expect(script).toContain("Installation failed: Next.js service started but /login never became ready.");
   });
 
@@ -1198,7 +1201,8 @@ describeOrSkip("deploy/install.sh", () => {
       path.resolve(__dirname, "../install.sh"),
       "utf8",
     );
-    expect(script).toContain(
+    const render = await readFile(path.resolve(__dirname, "../lib/render-host.sh"), "utf8");
+    expect(render).toContain(
       "Rendered systemd units under ${DESTDIR}; skipping host systemctl daemon-reload/enable",
     );
     expect(script).toContain(
