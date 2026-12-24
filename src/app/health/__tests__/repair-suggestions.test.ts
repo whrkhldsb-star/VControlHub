@@ -17,14 +17,13 @@ function report(checks: Array<Pick<SystemHealthCheck, "id" | "status">>): System
 
 describe("repairSuggestions", () => {
 	it("offers nothing when every check passes", () => {
-		expect(repairSuggestions(report([{ id: "database", status: "healthy" }, { id: "dir-logs", status: "healthy" }]), t)).toEqual([]);
+		expect(repairSuggestions(report([{ id: "database", status: "healthy" }, { id: "data-directories", status: "healthy" }]), t)).toEqual([]);
 	});
 
 	it("only advises on the checks that fail, not on unrelated ones", () => {
 		const advice = repairSuggestions(report([
 			{ id: "database", status: "healthy" },
-			{ id: "dir-logs", status: "healthy" },
-			{ id: "runtime-directories", status: "healthy" },
+			{ id: "data-directories", status: "healthy" },
 			{ id: "notification-settings", status: "warning" },
 			{ id: "server-inventory", status: "warning" },
 		]), t);
@@ -34,11 +33,21 @@ describe("repairSuggestions", () => {
 
 	it("lists critical advice first and takes the worst status of the covered checks", () => {
 		const advice = repairSuggestions(report([
-			{ id: "dir-logs", status: "warning" },
+			{ id: "data-directories", status: "warning" },
 			{ id: "worker-service", status: "warning" },
 			{ id: "caddy-service", status: "critical" },
 		]), t);
-		expect(advice.map((item) => [item.id, item.status])).toEqual([["services", "critical"], ["runtime", "warning"]]);
+		expect(advice.map((item) => [item.id, item.status])).toEqual([["services", "critical"], ["directories", "warning"]]);
+	});
+});
+
+describe("the directory advice", () => {
+	it("is the command that gives the directories to the service's account", async () => {
+		const { zh } = await import("@/lib/i18n/dictionaries/health-page");
+		const failing = report([{ id: "data-directories", status: "warning" }]);
+		failing.checks[0]!.params = { count: 1, user: "console", paths: "/var/lib/console/file-versions" };
+		const [advice] = repairSuggestions(failing, (key, vars) => Object.entries(vars ?? {}).reduce((text, [name, value]) => text.split(`{${name}}`).join(String(value)), zh[key as keyof typeof zh] ?? key));
+		expect(advice).toMatchObject({ id: "directories", action: "sudo chown -R console: /var/lib/console/file-versions" });
 	});
 });
 

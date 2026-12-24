@@ -28,7 +28,7 @@ type AdviceDefinition = {
 const ADVICE: AdviceDefinition[] = [
 	{ id: "db", issueKey: "descriptionCritical", covers: (id) => id === "database" || id === "env-database-url" },
 	{ id: "services", issueKey: "descriptionCritical", covers: (id) => id.endsWith("-service") },
-	{ id: "runtime", issueKey: "descriptionWarning", covers: (id) => id === "runtime-directories" || id.startsWith("dir-") },
+	{ id: "directories", issueKey: "description", covers: (id) => id === "data-directories" },
 	{ id: "inventory", issueKey: "description", href: "/servers", covers: (id) => id === "server-inventory" || id === "storage-inventory" },
 	{ id: "notifications", issueKey: "description", href: "/settings#notifications", covers: (id) => id === "notification-settings" },
 ];
@@ -46,8 +46,8 @@ export const repairSuggestions = (
 			id: advice.id,
 			label: t(`healthPage.repair.${advice.id}.label`),
 			description: t(`healthPage.repair.${advice.id}.${advice.issueKey}`),
-			// The units as this install names them (they follow APP_SLUG).
-			action: t(`healthPage.repair.${advice.id}.action`, { units: failing.map((check) => check.params?.unit).filter(Boolean).join(" / ") }),
+			// The units as this install names them (they follow APP_SLUG), the directories and the service's account.
+			action: t(`healthPage.repair.${advice.id}.action`, { ...failing[0]!.params, units: failing.map((check) => check.params?.unit).filter(Boolean).join(" / ") }),
 			status: failing.some((check) => check.status === "critical") ? "critical" : "warning",
 			href: advice.href,
 		}];

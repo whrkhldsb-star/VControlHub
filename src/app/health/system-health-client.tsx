@@ -37,8 +37,7 @@ function checkMessage(check: SystemHealthCheck, t: ReturnType<typeof useI18n>["t
 		const channels = [t("alertRulesPage.channel.in_app"), ...check.params.channels.split(",").map(id => t(`alertRulesPage.channel.${id}`))];
 		return t("healthPage.enabledChannels", { channels: channels.join(t("common.listSeparator")) });
 	}
-	const key = check.id.startsWith("dir-") ? "dir" : check.id;
-	return t(`healthPage.check.${key}.message.${check.messageCode ?? check.status}`, check.params);
+	return t(`healthPage.check.${check.id}.message.${check.messageCode ?? check.status}`, check.params);
 }
 
 export function SystemHealthClient() {
@@ -180,10 +179,7 @@ export function SystemHealthClient() {
 								<div key={check.id} data-inset data-health-check={check.id} data-status={check.status} className="p-3">
 									<div className="flex items-center justify-between gap-3">
 										<div className="text-sm font-medium text-[var(--text-primary)]">
-											{t(
-												`healthPage.check.${check.id.startsWith("dir-") ? "dir" : check.id}.label`,
-												check.params,
-											)}
+											{t(`healthPage.check.${check.id}.label`, check.params)}
 										</div>
 										<Badge tone={healthStatusBadgeTone(check.status)}>
 											{t(statusLabelKey(check.status))}

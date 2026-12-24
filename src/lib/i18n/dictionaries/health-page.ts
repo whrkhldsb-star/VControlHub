@@ -97,10 +97,10 @@ export const zh: Record<string, string> = {
 	"healthPage.repair.db.descriptionCritical": "优先确认数据库与环境变量是否正常，必要时重载服务并检查日志。",
 	"healthPage.repair.db.action": "验证 DATABASE_URL、数据库进程和 Prisma 连接",
 
-	// Repair: runtime
-	"healthPage.repair.runtime.label": "检查运行目录",
-	"healthPage.repair.runtime.descriptionWarning": "部署目录或缓存目录可能缺失，建议补齐并复查权限。",
-	"healthPage.repair.runtime.action": "检查 storage / uploads / downloads / backups / logs / tmp",
+	// Repair: directories
+	"healthPage.repair.directories.label": "把数据目录交给服务账号",
+	"healthPage.repair.directories.description": "目录属于别的系统账号，常见于早期用 root 运行过的安装。在控制台所在的主机上执行下面的命令即可，不需要重启。",
+	"healthPage.repair.directories.action": "sudo chown -R {user}: {paths}",
 
 	// Repair: services
 	"healthPage.repair.services.label": "核对核心服务",
@@ -121,8 +121,7 @@ export const zh: Record<string, string> = {
 	"healthPage.check.database.label": "数据库连接",
 	"healthPage.check.server-inventory.label": "服务器资产",
 	"healthPage.check.storage-inventory.label": "云盘存储节点",
-	"healthPage.check.runtime-directories.label": "运行目录基线",
-	"healthPage.check.dir.label": "运行目录 {name}",
+	"healthPage.check.data-directories.label": "数据目录",
 	"healthPage.check.next-service.label": "Next.js 服务",
 	"healthPage.check.worker-service.label": "后台 Worker 服务",
 	"healthPage.check.ssh-ws-service.label": "SSH WebSocket 服务",
@@ -139,10 +138,8 @@ export const zh: Record<string, string> = {
 	"healthPage.check.storage-inventory.message.healthy": "已配置 {count} 个存储节点",
 	"healthPage.check.storage-inventory.message.warning": "尚未配置存储节点",
 	"healthPage.check.storage-inventory.message.unavailable": "无法读取存储节点",
-	"healthPage.check.runtime-directories.message.healthy": "{ok}/{total} 个运行目录全部可用",
-	"healthPage.check.runtime-directories.message.warning": "部分运行目录缺失（{ok}/{total} 个可用）",
-	"healthPage.check.dir.message.healthy": "目录存在",
-	"healthPage.check.dir.message.warning": "目录不存在，部署脚本会自动创建",
+	"healthPage.check.data-directories.message.healthy": "备份、图片和文件历史的目录都可以写入",
+	"healthPage.check.data-directories.message.warning": "服务账号 {user} 写不进 {count} 个目录，要存到那里的备份、图片或文件历史会丢失",
 	"healthPage.check.next-service.message.running": "{unit} 正在运行",
 	"healthPage.check.next-service.message.state": "{unit} 当前状态为 {state}",
 	"healthPage.check.next-service.message.unreadable": "{unit} 状态暂不可读",
@@ -259,10 +256,10 @@ export const en: Record<string, string> = {
 	"healthPage.repair.db.descriptionCritical": "First confirm the database and environment variables, then reload services and inspect logs if needed.",
 	"healthPage.repair.db.action": "Verify DATABASE_URL, database process, and Prisma connectivity",
 
-	// Repair: runtime
-	"healthPage.repair.runtime.label": "Check runtime directories",
-	"healthPage.repair.runtime.descriptionWarning": "Deployment or cache directories may be missing; create them and recheck ownership.",
-	"healthPage.repair.runtime.action": "Check storage / uploads / downloads / backups / logs / tmp",
+	// Repair: directories
+	"healthPage.repair.directories.label": "Give the data directories to the service's account",
+	"healthPage.repair.directories.description": "They belong to another system account, often because an early installation ran as root. Run the command below on the console's own host; nothing needs a restart.",
+	"healthPage.repair.directories.action": "sudo chown -R {user}: {paths}",
 
 	// Repair: services
 	"healthPage.repair.services.label": "Verify core services",
@@ -284,8 +281,7 @@ export const en: Record<string, string> = {
 	"healthPage.check.database.label": "Database connection",
 	"healthPage.check.server-inventory.label": "Server inventory",
 	"healthPage.check.storage-inventory.label": "Cloud storage nodes",
-	"healthPage.check.runtime-directories.label": "Runtime directory baseline",
-	"healthPage.check.dir.label": "Runtime directory {name}",
+	"healthPage.check.data-directories.label": "Data directories",
 	"healthPage.check.next-service.label": "Next.js service",
 	"healthPage.check.worker-service.label": "Background worker service",
 	"healthPage.check.ssh-ws-service.label": "SSH WebSocket service",
@@ -302,10 +298,8 @@ export const en: Record<string, string> = {
 	"healthPage.check.storage-inventory.message.healthy": "Configured {count} storage {count|node|nodes}",
 	"healthPage.check.storage-inventory.message.warning": "No storage nodes configured",
 	"healthPage.check.storage-inventory.message.unavailable": "Unable to read storage nodes",
-	"healthPage.check.runtime-directories.message.healthy": "All {ok}/{total} runtime {total|directory|directories} are available",
-	"healthPage.check.runtime-directories.message.warning": "{ok}/{total} runtime {total|directory|directories} available; some are missing",
-	"healthPage.check.dir.message.healthy": "Directory exists",
-	"healthPage.check.dir.message.warning": "Directory is missing; deployment scripts will create it automatically",
+	"healthPage.check.data-directories.message.healthy": "Backups, images and the file history can be written",
+	"healthPage.check.data-directories.message.warning": "The service's account {user} cannot write to {count} {count|directory|directories}; backups, images or file history kept there are lost",
 	"healthPage.check.next-service.message.running": "{unit} is running",
 	"healthPage.check.next-service.message.state": "{unit} is currently {state}",
 	"healthPage.check.next-service.message.unreadable": "{unit} status is temporarily unreadable",

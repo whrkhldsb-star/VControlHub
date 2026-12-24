@@ -1,11 +1,12 @@
 import { access, readFile } from "node:fs/promises";
-import { join, relative } from "node:path";
 
 import { prisma } from "@/lib/db";
 import { config } from "@/lib/config/env";
 import { configuredPlatformChannels } from "@/lib/notification/platform-channels";
 import { serverTeamWhere, teamWhere, type TeamSession } from "@/lib/auth/team-scope";
+import { processAccount } from "@/lib/runtime/platform-paths";
 import { runHealthCheckCommand } from "./command-runner";
+import { unwritableDataDirectories } from "./data-directories";
 import { deploymentServiceChecks } from "./deployment-services";
 
 export type SystemHealthStatus = "healthy" | "warning" | "critical";
@@ -34,7 +35,6 @@ export type SystemHealthReport = {
   checks: SystemHealthCheck[];
 };
 
-const RUNTIME_DIRS = ["storage", "uploads", "downloads", "backups", "logs", "tmp"];
 /**
  * The installer names the units after APP_SLUG (deploy/install.sh
  * SERVICE_PREFIX), as the restore steps and scripts/restore.mjs already
@@ -69,14 +69,15 @@ export function summarizeSystemHealth(checks: SystemHealthCheck[]): SystemHealth
   return summary;
 }
 
-async function checkPathExists(projectRoot: string, dir: string): Promise<SystemHealthCheck> {
-  const absolute = join(projectRoot, dir);
-  try {
-    await access(absolute);
-    return { id: `dir-${dir}`, label: `Runtime directory ${dir}`, status: "healthy", message: "Directory exists", detail: relative(projectRoot, absolute), params: { name: dir }, messageCode: "healthy" };
-  } catch {
-    return { id: `dir-${dir}`, label: `Runtime directory ${dir}`, status: "warning", message: "Directory does not exist; deployment script will create it automatically", detail: dir, params: { name: dir }, messageCode: "warning" };
-  }
+async function checkDataDirectories(projectRoot: string): Promise<SystemHealthCheck> {
+  const refused = await unwritableDataDirectories(projectRoot);
+  const check = { id: "data-directories", label: "Data directories" };
+  if (!refused.length) return { ...check, status: "healthy", message: "Backups, images and the file history can be written", messageCode: "healthy" };
+  const paths = refused.join(" ");
+  return {
+    ...check, status: "warning", message: `The service's account cannot write to ${paths}`, detail: paths,
+    params: { count: refused.length, paths, user: processAccount() }, messageCode: "warning",
+  };
 }
 
 export async function collectSystemHealthChecks(options: { projectRoot?: string; session?: TeamSession; platform?: NodeJS.Platform } = {}): Promise<SystemHealthReport> {
@@ -114,10 +115,7 @@ export async function collectSystemHealthChecks(options: { projectRoot?: string;
     messageCode: storageNodeCount < 0 ? "unavailable" : storageNodeCount > 0 ? "healthy" : "warning",
   });
 
-  const dirChecks = await Promise.all(RUNTIME_DIRS.map((dir) => checkPathExists(projectRoot, dir)));
-  const dirOk = dirChecks.filter((c) => c.status === "healthy").length;
-  checks.push({ id: "runtime-directories", label: "Runtime directory baseline", status: dirOk < dirChecks.length ? "warning" : "healthy", message: `${dirOk}/${dirChecks.length} runtime directories available`, params: { ok: dirOk, total: dirChecks.length }, messageCode: dirOk < dirChecks.length ? "warning" : "healthy" });
-  checks.push(...dirChecks);
+  checks.push(await checkDataDirectories(projectRoot));
 
   const serviceResults = await Promise.all((await serviceChecks(options.platform)).map(async (service): Promise<SystemHealthCheck> => {
     const state = await safeExecFile(service.file, service.args);

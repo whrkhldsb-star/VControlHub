@@ -40,7 +40,7 @@ describe("system health service", () => {
 
     expect(result.checks.length).toBeGreaterThan(4);
     expect(result.checks.some((check) => check.id === "database")).toBe(true);
-    expect(result.checks.some((check) => check.id === "runtime-directories")).toBe(true);
+    expect(result.checks.some((check) => check.id === "data-directories")).toBe(true);
     expect(result.checks.some((check) => check.id === "installed-version")).toBe(true);
     expect(JSON.stringify(result)).not.toMatch(/postgres:\/\/[^\s]+:[^\s]+@/i);
   });

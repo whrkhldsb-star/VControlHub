@@ -23,6 +23,15 @@ export function runtimeTempRoot(): string {
   return runtimeOs().tmpdir();
 }
 
+/** The account this process runs as: its name, or its number where the system knows no name for it. */
+export function processAccount(): string {
+  try {
+    return runtimeOs().userInfo().username;
+  } catch {
+    return String(process.getuid?.());
+  }
+}
+
 /**
  * A path on the host, named where Next's file tracer does not follow it. The tracer takes an absolute path it can
  * work out for a part of the program, and a directory, or one with something unknown behind it, for everything in it:
