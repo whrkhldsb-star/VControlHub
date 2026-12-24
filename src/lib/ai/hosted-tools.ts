@@ -9,6 +9,7 @@
  */
 
 import type { AiAutomationMode } from "@prisma/client";
+import type { Permission } from "@/lib/auth/rbac";
 import { PLATFORM_RECORD_TOOLS } from "./hosted-platform-tools";
 
 // ── 工具类型定义 ──────────────────────────────────────────────
@@ -49,6 +50,25 @@ export interface HostedTool {
   actionType: HostedActionType; // 对应 AiHostedAction.actionType
   actionName: string; // 人类可读名称
   /**
+   * Every permission a call needs, in the order they are checked: the first one missing is named in the refusal,
+   * and without them the tool is not offered, its card cannot be decided and its result is not shown.
+   */
+  permissions: readonly [Permission, ...Permission[]];
+  /** What a call acts on: one server it binds (serverId, serverQuery), or the platform's own records. */
+  target: "server" | "platform";
+  /** It runs on Agent-managed Windows servers too; every other server tool is Linux-only. */
+  windows?: true;
+  /**
+   * The grant a viewer needs on every server a call names to see what it disclosed: read for what the server list
+   * itself shows (names, addresses, traffic); otherwise connect as well, as for anything read from the server.
+   */
+  discloses?: "read";
+  /**
+   * A card without a customer may name servers of every live customer, for an administrator who sees them all: the
+   * fleet-wide reads, and a playbook kept without a customer.
+   */
+  anyCustomer?: true;
+  /**
    * Never offered to (or callable by) the model: the action is created by the page itself, e.g. the one-click
    * config rollback, and then follows the same confirmation, policy and approval path as every other action.
    */
@@ -63,6 +83,12 @@ export const DEFAULT_AI_ROLLOUT_CONCURRENCY = 2;
 export const MAX_CONFIG_PATCH_EDITS = 20;
 /** Lines one `read_file` call returns at most. */
 export const MAX_READ_FILE_LINES = 1000;
+
+/**
+ * A change of a config file, whichever way the new content is produced (modify_config: `params.content`,
+ * patch_config: `params.edits`): one action, with one preview, backup, rollback and audit evidence.
+ */
+const CONFIG_CHANGE = { actionType: "modify_config", permissions: ["server:ssh", "command:create"], target: "server" } as const;
 
 /** Said once on every tool that changes something: the mode decides, the result reports. */
 const MODE_NOTE = "Changes the server: whether it runs at once or first waits for the user's confirmation or a reviewer depends on the conversation's execution mode and the approval policy (see the system prompt); the tool result says which happened.";
@@ -81,6 +107,10 @@ export const HOSTED_TOOLS: HostedTool[] = [
     riskLevel: "low",
     autoApproved: true,
     actionType: "list_servers",
+    permissions: ["server:read"],
+    target: "platform",
+    discloses: "read",
+    anyCustomer: true,
     actionName: "List bindable servers",
   },
   // === 安全操作（自动批准） ===
@@ -98,6 +128,9 @@ export const HOSTED_TOOLS: HostedTool[] = [
     riskLevel: "low",
     autoApproved: true,
     actionType: "get_status",
+    permissions: ["server:ssh"],
+    target: "server",
+    windows: true,
     actionName: "View server status",
   },
   {
@@ -117,6 +150,8 @@ export const HOSTED_TOOLS: HostedTool[] = [
     riskLevel: "low",
     autoApproved: true,
     actionType: "read_logs",
+    permissions: ["server:ssh"],
+    target: "server",
     actionName: "Read server logs",
   },
   {
@@ -133,6 +168,8 @@ export const HOSTED_TOOLS: HostedTool[] = [
     riskLevel: "low",
     autoApproved: true,
     actionType: "list_docker_containers",
+    permissions: ["server:ssh"],
+    target: "server",
     actionName: "List Docker containers",
   },
   {
@@ -150,6 +187,9 @@ export const HOSTED_TOOLS: HostedTool[] = [
     riskLevel: "low",
     autoApproved: true,
     actionType: "check_service_status",
+    permissions: ["server:ssh"],
+    target: "server",
+    windows: true,
     actionName: "Check service status",
   },
   {
@@ -169,6 +209,10 @@ export const HOSTED_TOOLS: HostedTool[] = [
     riskLevel: "low",
     autoApproved: true,
     actionType: "list_services",
+    // The services page's own reads, with its permissions: the list takes server:read, a log what commands print.
+    permissions: ["server:read"],
+    target: "server",
+    windows: true,
     actionName: "List services",
   },
   {
@@ -187,6 +231,9 @@ export const HOSTED_TOOLS: HostedTool[] = [
     riskLevel: "low",
     autoApproved: true,
     actionType: "read_service_log",
+    permissions: ["command:read", "server:read"],
+    target: "server",
+    windows: true,
     actionName: "Read service log",
   },
 
@@ -211,6 +258,9 @@ export const HOSTED_TOOLS: HostedTool[] = [
     riskLevel: "medium",
     autoApproved: false,
     actionType: "execute_command",
+    permissions: ["server:ssh", "command:create"],
+    target: "server",
+    windows: true,
     actionName: "Execute command",
   },
   {
@@ -229,6 +279,9 @@ export const HOSTED_TOOLS: HostedTool[] = [
     riskLevel: "medium",
     autoApproved: false,
     actionType: "restart_service",
+    permissions: ["server:ssh", "command:create"],
+    target: "server",
+    windows: true,
     actionName: "Restart service",
   },
   {
@@ -248,7 +301,7 @@ export const HOSTED_TOOLS: HostedTool[] = [
     },
     riskLevel: "medium",
     autoApproved: false,
-    actionType: "modify_config",
+    ...CONFIG_CHANGE,
     actionName: "Modify config file",
   },
   {
@@ -281,9 +334,7 @@ export const HOSTED_TOOLS: HostedTool[] = [
     },
     riskLevel: "medium",
     autoApproved: false,
-    // The same action as a whole-file change (preview, backup, rollback, audit evidence): only how the new content
-    // is produced differs (`params.edits` instead of `params.content`).
-    actionType: "modify_config",
+    ...CONFIG_CHANGE,
     actionName: "Patch config file",
   },
   {
@@ -306,21 +357,25 @@ export const HOSTED_TOOLS: HostedTool[] = [
     riskLevel: "medium",
     autoApproved: false,
     actionType: "deploy_docker",
+    permissions: ["server:ssh", "command:create"],
+    target: "server",
     actionName: "Deploy Docker container",
   },
   // === 跨模块安全查询（自动批准） ===
   ...PLATFORM_RECORD_TOOLS,
+  // The file tools run find/grep/tail on any absolute path of the server as its SSH user, nothing like the storage
+  // nodes storage:read scopes: they need what read_logs needs.
   {
     name: "list_files",
     description: "List files and directories on a server. The path must be absolute and cannot contain traversal segments.",
     parameters: { type: "object", properties: { serverId: { type: "string" }, serverQuery: { type: "string" }, path: { type: "string", description: "Absolute directory path" } }, required: ["path"] },
-    riskLevel: "low", autoApproved: true, actionType: "list_files", actionName: "List files",
+    riskLevel: "low", autoApproved: true, actionType: "list_files", permissions: ["server:ssh"], target: "server", actionName: "List files",
   },
   {
     name: "search_file_contents",
     description: "Search text content under a server directory using a literal query. Results are capped for safety.",
     parameters: { type: "object", properties: { serverId: { type: "string" }, serverQuery: { type: "string" }, path: { type: "string" }, query: { type: "string" }, filePattern: { type: "string" } }, required: ["path", "query"] },
-    riskLevel: "low", autoApproved: true, actionType: "search_files", actionName: "Search file contents",
+    riskLevel: "low", autoApproved: true, actionType: "search_files", permissions: ["server:ssh"], target: "server", actionName: "Search file contents",
   },
   {
     name: "read_file",
@@ -337,13 +392,13 @@ export const HOSTED_TOOLS: HostedTool[] = [
       },
       required: ["filePath"],
     },
-    riskLevel: "low", autoApproved: true, actionType: "read_file", actionName: "Read file",
+    riskLevel: "low", autoApproved: true, actionType: "read_file", permissions: ["server:ssh"], target: "server", actionName: "Read file",
   },
   {
     name: "get_docker_logs",
     description: "Read recent Docker container logs from a server.",
     parameters: { type: "object", properties: { serverId: { type: "string" }, serverQuery: { type: "string" }, containerId: { type: "string" }, tail: { type: "number" } }, required: ["containerId"] },
-    riskLevel: "low", autoApproved: true, actionType: "get_docker_logs", actionName: "Read Docker logs",
+    riskLevel: "low", autoApproved: true, actionType: "get_docker_logs", permissions: ["server:ssh"], target: "server", actionName: "Read Docker logs",
   },
 
   {
@@ -361,6 +416,8 @@ export const HOSTED_TOOLS: HostedTool[] = [
     riskLevel: "low",
     autoApproved: true,
     actionType: "search_knowledge",
+    permissions: ["ai:chat"],
+    target: "platform",
     actionName: "Search knowledge base",
   },
   {
@@ -383,6 +440,8 @@ export const HOSTED_TOOLS: HostedTool[] = [
     riskLevel: "medium",
     autoApproved: false,
     actionType: "rollback_config",
+    permissions: ["server:ssh", "command:create"],
+    target: "server",
     actionName: "Roll back config file",
     internal: true,
   },

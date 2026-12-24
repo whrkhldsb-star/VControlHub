@@ -20,6 +20,8 @@ export const PLATFORM_RECORD_TOOLS: HostedTool[] = [
     riskLevel: "low",
     autoApproved: true,
     actionType: "list_backups",
+    permissions: ["backup:read"],
+    target: "platform",
     actionName: "List backup records",
   },
   {
@@ -36,6 +38,9 @@ export const PLATFORM_RECORD_TOOLS: HostedTool[] = [
     riskLevel: "medium",
     autoApproved: false,
     actionType: "run_playbook",
+    permissions: ["playbook:run"],
+    target: "platform",
+    anyCustomer: true,
     actionName: "Execute Playbook",
   },
   {
@@ -51,6 +56,10 @@ export const PLATFORM_RECORD_TOOLS: HostedTool[] = [
     riskLevel: "low",
     autoApproved: true,
     actionType: "query_traffic",
+    permissions: ["health:read"],
+    target: "platform",
+    discloses: "read",
+    anyCustomer: true,
     actionName: "Query traffic data",
   },
   {
@@ -64,6 +73,8 @@ export const PLATFORM_RECORD_TOOLS: HostedTool[] = [
     riskLevel: "low",
     autoApproved: true,
     actionType: "list_scheduled_tasks",
+    permissions: ["command:read"],
+    target: "platform",
     actionName: "List scheduled tasks",
   },
   {
@@ -81,6 +92,8 @@ export const PLATFORM_RECORD_TOOLS: HostedTool[] = [
     riskLevel: "medium",
     autoApproved: false,
     actionType: "manage_cron",
+    permissions: ["command:create"],
+    target: "platform",
     actionName: "Manage scheduled tasks",
   },
   {
@@ -96,6 +109,8 @@ export const PLATFORM_RECORD_TOOLS: HostedTool[] = [
     riskLevel: "low",
     autoApproved: true,
     actionType: "list_command_templates",
+    permissions: ["command:read"],
+    target: "platform",
     actionName: "List command templates",
   },
   {
@@ -130,6 +145,8 @@ export const PLATFORM_RECORD_TOOLS: HostedTool[] = [
     riskLevel: "medium",
     autoApproved: false,
     actionType: "create_automation_task",
+    permissions: ["command:create", "server:ssh"],
+    target: "platform",
     actionName: "Create automation task",
   },
 ];

@@ -22,14 +22,13 @@ import { isRecord } from "@/lib/type-guards";
 
 import { allowsAnyLiveTeamForAction, missingHostedPermission, type HostedActionSession } from "./hosted-helpers";
 import { collectHostedActionServerIds, visibleTrafficSummary } from "./hosted-snapshot";
+import { getToolByActionType } from "./hosted-tools";
 
 export type DisclosureCapability = "read" | "connect";
 
-const INVENTORY_ACTIONS = new Set(["list_servers", "query_traffic"]);
-
-/** The grant a viewer needs on every target of an action to see what the action disclosed. */
+/** The grant a viewer needs on every target of an action to see what the action disclosed (its tool says). */
 export function disclosureCapabilityForAction(actionType: string): DisclosureCapability {
-  return INVENTORY_ACTIONS.has(actionType) ? "read" : "connect";
+  return getToolByActionType(actionType)?.discloses ?? "connect";
 }
 
 export type ServerDisclosureGrants = {

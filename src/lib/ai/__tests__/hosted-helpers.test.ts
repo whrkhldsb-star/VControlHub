@@ -3,18 +3,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 /**
  * Tests for the AI hosted-action helpers.
  *
- * Two of these decide what the assistant is allowed to touch:
- *
- *   - `requiredPermissionForAction` maps a tool name to the permission checked
- *     before it runs. Its **default is `server:ssh`** — the most privileged
- *     answer — so an unrecognised or newly added tool fails closed rather than
- *     inheriting a read permission. That default is the important assertion, and
- *     it must never be relaxed to something like `ai:chat`.
- *   - `resolveServerId` / `resolvePlaybookId` turn free-text model output
- *     ("restart the web box") into an id. They must filter by team *inside* the
- *     query, because the fuzzy `contains` match is driven by attacker-influenced
- *     chat text: an unfiltered lookup would let a prompt name another tenant's
- *     host and receive a usable id back.
+ * What each tool needs and may do is pinned in `tool-capabilities.test.ts`. Here:
+ * `resolveServerId` / `resolvePlaybookId` turn free-text model output
+ * ("restart the web box") into an id. They must filter by team *inside* the
+ * query, because the fuzzy `contains` match is driven by attacker-influenced
+ * chat text: an unfiltered lookup would let a prompt name another tenant's
+ * host and receive a usable id back.
  *
  * `team-scope` stays real so the filters are production shapes. Note the two
  * resolvers deliberately differ on the sessionless fallback — servers fall back
@@ -36,10 +30,7 @@ vi.mock("@/lib/db", () => ({
 }));
 
 import {
-	SERVERLESS_ACTION_TYPES,
-	isHostedActionType,
 	permissionDeniedMessage,
-	requiredPermissionForAction,
 	resolvePlaybookId,
 	resolveServerId,
 	sessionForTeamScope,
@@ -48,38 +39,7 @@ import {
 const operator = { userId: "u_1", roles: ["operator"] as never, currentTeamId: "team_1" };
 const admin = { userId: "admin", roles: ["admin"] as never, currentTeamId: null };
 
-describe("requiredPermissionForAction", () => {
-	it.each([
-		["list_servers", "server:read"],
-		["list_backups", "backup:read"],
-		["run_playbook", "playbook:run"],
-		["query_traffic", "health:read"],
-		["list_scheduled_tasks", "command:read"],
-		["list_command_templates", "command:read"],
-		["create_automation_task", "command:create"],
-		["manage_cron", "command:create"],
-		["search_knowledge", "ai:chat"],
-	])("maps %s to %s", (action, permission) => {
-		expect(requiredPermissionForAction(action)).toBe(permission);
-	});
-
-	// list_files / search_files / read_file read arbitrary absolute paths on the
-	// VPS as its SSH user; storage:read only ever covered storage-node roots.
-	it.each(["execute_command", "restart_service", "modify_config", "deploy_docker", "read_logs", "get_status", "list_files", "search_files", "read_file"])(
-		"requires server:ssh for the executing action %s",
-		(action) => {
-			expect(requiredPermissionForAction(action)).toBe("server:ssh");
-		},
-	);
-
-	it("fails closed on an unknown action rather than granting a read permission", () => {
-		// A tool added to the catalogue but forgotten here inherits the most
-		// privileged answer, so the omission shows up as a denial in testing
-		// instead of as an unguarded capability in production.
-		expect(requiredPermissionForAction("some_new_tool")).toBe("server:ssh");
-		expect(requiredPermissionForAction("")).toBe("server:ssh");
-	});
-
+describe("permissionDeniedMessage", () => {
 	it("names the required permission in the fallback denial message", () => {
 		expect(permissionDeniedMessage("some_new_tool")).toContain("server:ssh");
 	});
@@ -91,30 +51,6 @@ describe("requiredPermissionForAction", () => {
 			"list_files", "search_files", "read_file", "execute_command",
 		]) {
 			expect(permissionDeniedMessage(action)).toBeTruthy();
-		}
-	});
-});
-
-describe("isHostedActionType and SERVERLESS_ACTION_TYPES", () => {
-	it("accepts a known action and rejects an unknown one", () => {
-		expect(isHostedActionType("execute_command")).toBe(true);
-		expect(isHostedActionType("rm_rf_slash")).toBe(false);
-	});
-
-	it("keeps every serverless action inside the hosted-action catalogue", () => {
-		// A member of the serverless set that is not a hosted action type would be
-		// unreachable — the entry point rejects it before the serverless
-		// dispatcher ever sees it.
-		for (const action of SERVERLESS_ACTION_TYPES) {
-			expect(isHostedActionType(action)).toBe(true);
-		}
-	});
-
-	it("does not list any command-executing action as serverless", () => {
-		// Serverless actions skip the SSH path entirely; an executing action in
-		// this set would bypass the approval and host-key machinery.
-		for (const action of ["execute_command", "restart_service", "modify_config", "deploy_docker"]) {
-			expect(SERVERLESS_ACTION_TYPES.has(action)).toBe(false);
 		}
 	});
 });

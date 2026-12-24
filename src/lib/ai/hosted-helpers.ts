@@ -17,9 +17,15 @@ import { t, type Locale } from "@/lib/i18n/service-translations";
 import { deserializeDialect, sudoFor } from "@/lib/ssh/os-dialect";
 import { clampRolloutConcurrency, commandRequestTitle, COMMAND_REASON_MAX_LENGTH } from "@/lib/command/schema";
 
-import { WINDOWS_SUPPORTED_ACTION_TYPES } from "./hosted-command-builder";
 import { HOSTED_ENDPOINT_SELECT, hostedEndpointFingerprint } from "@/lib/command";
-import { DEFAULT_AI_ROLLOUT_CONCURRENCY, HOSTED_TOOLS, MAX_AI_COMMAND_TARGETS, type HostedActionType, type HostedTool } from "./hosted-tools";
+import {
+  DEFAULT_AI_ROLLOUT_CONCURRENCY,
+  getToolByActionType,
+  HOSTED_TOOLS,
+  MAX_AI_COMMAND_TARGETS,
+  type HostedActionType,
+  type HostedTool,
+} from "./hosted-tools";
 
 export type HostedActionSession = Pick<SessionPayload, "userId" | "roles"> &
   Partial<Pick<SessionPayload, "permissions" | "currentTeamId">>;
@@ -107,35 +113,20 @@ export function allowsAnyLiveTeamForAction(
   if (teamId !== null) return false;
   const scope = sessionForTeamScope(session);
   if (!scope || !seesAllCustomers(scope)) return false;
-  return actionType === "list_servers" || actionType === "query_traffic" || actionType === "run_playbook";
+  return getToolByActionType(actionType)?.anyCustomer === true;
+}
+
+/** What its tool definition names; an action no tool has needs the most privileged permission (fail closed). */
+function actionPermissions(actionType: string): readonly Permission[] {
+  return getToolByActionType(actionType)?.permissions ?? ["server:ssh"];
 }
 
 export function requiredPermissionForAction(actionType: string): Permission {
-  if (actionType === "list_servers") return "server:read";
-  if (actionType === "list_backups") return "backup:read";
-  if (actionType === "run_playbook") return "playbook:run";
-  if (actionType === "query_traffic") return "health:read";
-  if (actionType === "list_scheduled_tasks") return "command:read";
-  if (actionType === "list_command_templates") return "command:read";
-  if (actionType === "create_automation_task") return "command:create";
-  if (actionType === "manage_cron") return "command:create";
-  if (actionType === "search_knowledge") return "ai:chat";
-  // The services page's own reads, with its permissions: the list takes server:read, a log what commands print.
-  if (actionType === "list_services") return "server:read";
-  if (actionType === "read_service_log") return "command:read";
-  // list_files / search_files / read_file run find/grep/tail on arbitrary
-  // absolute paths of the VPS as its SSH user — nothing like the storage nodes
-  // that storage:read scopes — so they need the same permission as read_logs.
-  return "server:ssh";
+  return actionPermissions(actionType)[0]!;
 }
 
 export function missingHostedPermission(session: HostedActionSession, actionType: string): Permission | undefined {
-  const required = requiredPermissionForAction(actionType);
-  if (!sessionHasPermission(session, required)) return required;
-  if (["execute_command", "restart_service", "modify_config", "deploy_docker", "rollback_config"].includes(actionType) &&
-      !sessionHasPermission(session, "command:create")) return "command:create";
-  if (actionType === "create_automation_task" && !sessionHasPermission(session, "server:ssh")) return "server:ssh";
-  if (actionType === "read_service_log" && !sessionHasPermission(session, "server:read")) return "server:read";
+  return actionPermissions(actionType).find((permission) => !sessionHasPermission(session, permission));
 }
 
 export function permissionDeniedMessage(
@@ -160,7 +151,10 @@ export function permissionDeniedMessage(
   });
 }
 
-export const SERVERLESS_ACTION_TYPES = new Set<string>(["list_servers","list_backups","query_traffic","list_scheduled_tasks","manage_cron","list_command_templates","create_automation_task","search_knowledge","run_playbook"]);
+/** Actions on the platform's own records: no server is bound to their cards. */
+export const SERVERLESS_ACTION_TYPES: ReadonlySet<string> = new Set(
+  HOSTED_TOOLS.filter((tool) => tool.target === "platform").map((tool) => tool.actionType),
+);
 
 const HOSTED_ACTION_TYPES = new Set<HostedActionType>(["list_servers","get_status","read_logs","list_docker_containers","check_service_status","execute_command","restart_service","modify_config","deploy_docker","list_backups","run_playbook","query_traffic","list_scheduled_tasks","manage_cron","list_command_templates","create_automation_task","list_files","search_files","read_file","get_docker_logs","search_knowledge","rollback_config","list_services","read_service_log"]);
 
@@ -245,13 +239,13 @@ export function windowsToolUnsupportedMessage(actionType: string, locale?: Local
   const toolName = (type: string) => HOSTED_TOOLS.find((tool) => tool.actionType === type && !tool.internal)?.name ?? type;
   return t("backend.ai.windowsToolUnsupported", locale ?? "zh", {
     tool: toolName(actionType),
-    tools: [...WINDOWS_SUPPORTED_ACTION_TYPES].map(toolName).join(", "),
+    tools: HOSTED_TOOLS.filter((tool) => tool.windows && !tool.internal).map((tool) => tool.name).join(", "),
   });
 }
 
 /** True when a hosted tool can run on a Windows (Agent) target at all. */
 export function windowsSupportsAction(actionType: string): boolean {
-  return WINDOWS_SUPPORTED_ACTION_TYPES.has(actionType as HostedActionType);
+  return getToolByActionType(actionType)?.windows === true;
 }
 
 export type HostedCommandTarget = {

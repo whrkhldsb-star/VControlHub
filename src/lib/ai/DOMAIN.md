@@ -16,7 +16,7 @@ The chat assistant: provider configuration and requests, the streamed chat turn 
 | `hosted-command-evidence.ts` | Config risk floors, risk reasons and the text-only audit digest |
 | `hosted-playbook.ts`, `hosted-automation-approval.ts` | Playbook proposals and locked queueing, confirmed schedules and automation tasks |
 | `hosted-safe-actions.ts`, `hosted-service-reads.ts` | Read-only tool execution, output masking and file pages; `list_services` and `read_service_log` through the services page's own reads (`server-services`), never a command of their own |
-| `hosted-tools.ts`, `hosted-platform-tools.ts` | The tool definitions; the platform-record tools (backups, playbooks, traffic, schedules, templates, automations) in their own list, spread in place |
+| `hosted-tools.ts`, `hosted-platform-tools.ts` | The tool definitions, one per tool: what the model is offered and a call is checked against, and what the tool may do (its permissions in the order they are checked, its target, Windows, the grant that shows its result, any customer); the platform-record tools (backups, playbooks, traffic, schedules, templates, automations) in their own list, spread in place. `tool-capabilities.test.ts` pins what every tool may do |
 | `hosted-artifacts.ts` | Card persistence, reconciliation and interrupted-action recovery |
 | `hosted-command-builder.ts` | Tool call → shell command, including the embedded config probe and write programs |
 | `hosted-config-change.ts`, `config-write-policy.ts` | `modify_config` / `patch_config` preview, masked diff, secret-line change detection, explicit-ack rule |

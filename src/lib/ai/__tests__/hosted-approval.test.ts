@@ -476,10 +476,11 @@ describe("AI hosted action approvals", () => {
 		// Parameters the command builder refuses and a file too long for one request were only found out when
 		// the person confirmed: the action then failed with a validation dump. The model gets the answer now.
 		const { createHostedAction } = await import("../hosted-service");
+		const { getToolByName } = await import("../hosted-tools");
 		prismaMock.server.findFirst.mockResolvedValue({ id: "srv_prod", name: "prod-web", host: "10.0.0.8", teamId: "team_a" });
 		prismaMock.server.findUnique.mockResolvedValue({ teamId: "team_a" });
 		prismaMock.aiHostedAction.create.mockResolvedValue({ id: "action_1", serverId: "srv_prod", status: "PENDING_APPROVAL" });
-		const tool = { name: "modify_config", description: "", parameters: {}, riskLevel: "high" as const, autoApproved: false, actionType: "modify_config" as const, actionName: "Modify config file" };
+		const tool = getToolByName("modify_config")!;
 		const propose = (args: Record<string, unknown>) => createHostedAction({
 			conversationId: "conv_1", messageId: "msg_1", toolCallId: "tool_1", tool, args: { serverId: "srv_prod", ...args },
 			userId: "user_1", session: { userId: "user_1", roles: ["operator"], currentTeamId: "team_a" },
@@ -498,10 +499,11 @@ describe("AI hosted action approvals", () => {
 
 	it("cuts the assistant's reason to what a command request takes", async () => {
 		const { buildAssistantCommandRequestPayload } = await import("../hosted-helpers");
+		const { getToolByName } = await import("../hosted-tools");
 		const { createCommandSchema } = await import("@/lib/command/schema");
 		prismaMock.server.findFirst.mockResolvedValue({ osDialect: null, teamId: "team_a" });
 		const payload = await buildAssistantCommandRequestPayload({
-			tool: { name: "execute_command", description: "", parameters: {}, riskLevel: "medium", autoApproved: false, actionType: "execute_command", actionName: "Execute command" },
+			tool: getToolByName("execute_command")!,
 			args: { command: "uptime", reason: "because ".repeat(200) },
 			userId: "user_1", serverId: "srv_prod", teamId: "team_a",
 		});
@@ -568,15 +570,8 @@ describe("AI hosted action approvals", () => {
 	it("resolves the playbook when a run is proposed, so the card names the one that will run", async () => {
 		// The name used to be matched at confirm time against everything containing it, taking the most recently updated.
 		const { createHostedAction } = await import("../hosted-service");
-		const tool = {
-			name: "run_playbook",
-			description: "",
-			parameters: {},
-			riskLevel: "medium" as const,
-			autoApproved: false,
-			actionType: "run_playbook" as const,
-			actionName: "Execute Playbook",
-		};
+		const { getToolByName } = await import("../hosted-tools");
+		const tool = getToolByName("run_playbook")!;
 		const session = { userId: "user_1", roles: ["operator"] as RoleKey[], currentTeamId: "team_a" };
 		prismaMock.playbook.findMany.mockResolvedValueOnce([{ id: "pb_9", name: "Nightly cleanup", enabled: true, steps: [] }]);
 		prismaMock.aiHostedAction.create.mockResolvedValue({ id: "action_1" });

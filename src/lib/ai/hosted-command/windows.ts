@@ -44,16 +44,6 @@ if (-not $svc) { [Console]::Error.WriteLine('Service not found: ' + $name); exit
 'ProcessId: ' + $svc.ProcessId`;
 }
 
-/** Hosted tools a Windows Agent target supports; every other tool is Linux-only. */
-export const WINDOWS_SUPPORTED_ACTION_TYPES: ReadonlySet<HostedActionType> = new Set<HostedActionType>([
-  "get_status",
-  "check_service_status",
-  "restart_service",
-  "execute_command",
-  "list_services",
-  "read_service_log",
-]);
-
 export function buildWindowsCommand(actionType: HostedActionType, params: Record<string, unknown>): string | null {
   switch (actionType) {
     case "get_status":

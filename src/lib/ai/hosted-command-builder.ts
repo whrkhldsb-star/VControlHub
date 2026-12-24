@@ -31,11 +31,7 @@ export {
   READ_FILE_META_MARKER,
   type ReadFileRange,
 } from "./hosted-command/file-commands";
-export {
-  WINDOWS_STATUS_SCRIPT,
-  WINDOWS_SUPPORTED_ACTION_TYPES,
-  windowsServiceStatusScript,
-} from "./hosted-command/windows";
+export { WINDOWS_STATUS_SCRIPT, windowsServiceStatusScript } from "./hosted-command/windows";
 
 // ── 根据操作类型构建 shell 命令 ─────────────────────────────
 
