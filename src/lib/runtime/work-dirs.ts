@@ -25,7 +25,7 @@ import path from "node:path";
 
 import { config } from "@/lib/config/env";
 
-import { defaultDataRoot, runtimeTempRoot, tempRoot } from "./platform-paths";
+import { defaultDataRoot, runtimeTempRoot } from "./platform-paths";
 
 const decided = new Map<string, string>();
 
@@ -64,7 +64,7 @@ function workDir(name: string, configured: string | undefined, fallback: string)
 
 /** Chunks and assembled copies of uploads between their first byte and their finalization (`MEDIA_UPLOAD_TMP_DIR`). */
 export function uploadTmpDir(): string {
-	return workDir("upload-tmp", config.media.uploadTmpDir, path.join(tempRoot(), "vcontrolhub-media-uploads"));
+	return workDir("upload-tmp", config.media.uploadTmpDir, path.join(runtimeTempRoot(), "vcontrolhub-media-uploads"));
 }
 
 /** Generated thumbnails; disposable, a miss regenerates (`MEDIA_THUMB_CACHE_DIR`). */

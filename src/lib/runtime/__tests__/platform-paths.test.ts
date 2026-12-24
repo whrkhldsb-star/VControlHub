@@ -10,7 +10,6 @@ import {
   hubHostDockerSocketMount,
   relayTempDir,
   runtimeTempRoot,
-  tempRoot,
 } from "@/lib/runtime/platform-paths";
 
 describe("platform-paths", () => {
@@ -21,7 +20,6 @@ describe("platform-paths", () => {
 
   it("uses the running process's temp directory for native paths", () => {
     expect(runtimeTempRoot()).toBe(os.tmpdir());
-    expect(tempRoot()).toBe(IS_WINDOWS ? os.tmpdir() : "/tmp");
   });
 
   describe("relayTempDir", () => {

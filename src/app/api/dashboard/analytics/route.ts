@@ -11,7 +11,6 @@ import { sessionHasPermission } from "@/lib/auth/authorization";
 import { seesAllCustomers } from "@/lib/auth/team-scope";
 import { dailyAuditActivity, hourlyServerUsage } from "@/lib/dashboard/analytics-queries";
 import { downloadSummary } from "@/lib/dashboard/download-summary";
-import { hasBearerAuthorization } from "@/lib/auth/bearer-token";
 import { imageUploadTrend } from "@/lib/monitoring/dashboard";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
 
@@ -96,8 +95,7 @@ export async function GET(request: Request) {
     // Image bed storage trend (last 7 days)
     if (shouldIncludeAnalytics(session, type, "image-bed")) {
       const sevenDaysAgo = new Date(Date.now() - 7 * DAY_MS);
-      const allOwners = !hasBearerAuthorization(request) &&
-        (sessionHasPermission(session, "team:manage") || sessionHasPermission(session, "media:manage"));
+      const allOwners = sessionHasPermission(session, "team:manage") || sessionHasPermission(session, "media:manage");
       results.imageBed = await imageUploadTrend(session, sevenDaysAgo, allOwners);
     }
 

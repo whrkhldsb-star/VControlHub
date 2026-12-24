@@ -2,17 +2,15 @@ import { Prisma } from "@prisma/client";
 import { lockForTransaction } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
 import { ConflictError } from "@/lib/errors";
+import { postgresErrorCode, prismaErrorCode } from "@/lib/errors/adapters";
 import { t } from "@/lib/i18n/service-translations";
 
 // A redacted import supplies no usable password. Its placeholder is never a fallback login.
 export const IMPORT_RESET_PASSWORD_HASH = "DISABLED_IMPORT_RESET";
 
+/** Also as a raw row lock reports it: with PostgreSQL's code in place of Prisma's. */
 function isTransactionConflict(error: unknown): boolean {
-  if (!(error instanceof Prisma.PrismaClientKnownRequestError)) return false;
-  if (error.code === "P2034") return true;
-  // The pg adapter wraps SQLSTATE 40001 from raw row locks as a P2010.
-  const driverError = error.meta?.driverAdapterError as { cause?: { originalCode?: string } } | undefined;
-  return error.code === "P2010" && ["40001", "40P01"].includes(String(driverError?.cause?.originalCode ?? error.meta?.code));
+  return prismaErrorCode(error) === "P2034" || ["40001", "40P01"].includes(postgresErrorCode(error) ?? "");
 }
 
 export async function withAdminInvariantLock<T>(

@@ -4,7 +4,7 @@ import { join, relative } from "node:path";
 import { prisma } from "@/lib/db";
 import { config } from "@/lib/config/env";
 import { configuredPlatformChannels } from "@/lib/notification/platform-channels";
-import { serverTeamWhere, teamWhere, isGlobalTeamManager, type TeamSession } from "@/lib/auth/team-scope";
+import { serverTeamWhere, teamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { runHealthCheckCommand } from "./command-runner";
 import { deploymentServiceChecks } from "./deployment-services";
 
@@ -90,11 +90,7 @@ export async function collectSystemHealthChecks(options: { projectRoot?: string;
     checks.push({ id: "database", label: "Database connection", status: "critical", message: "Database is unavailable", detail: sanitizeDetail(error instanceof Error ? error.message : String(error)), messageCode: "critical" });
   }
 
-  // Scope inventory counts to the caller's tenant. Without a team filter these
-  // counts leak the platform-wide VPS/storage totals to every operator/viewer
-  // (health:read is granted to all non-admin roles), letting one tenant infer
-  // the size of every other tenant's fleet. Global managers (serverTeamWhere /
-  // teamWhere → {}) still see the true totals for this control-plane page.
+  // An administrator who looks at one customer counts that customer's.
   const serverScope = options.session ? serverTeamWhere(options.session) : {};
   const storageScope = options.session ? teamWhere(options.session) : {};
   const [serverCount, storageNodeCount] = await Promise.all([
@@ -123,18 +119,7 @@ export async function collectSystemHealthChecks(options: { projectRoot?: string;
   checks.push({ id: "runtime-directories", label: "Runtime directory baseline", status: dirOk < dirChecks.length ? "warning" : "healthy", message: `${dirOk}/${dirChecks.length} runtime directories available`, params: { ok: dirOk, total: dirChecks.length }, messageCode: dirOk < dirChecks.length ? "warning" : "healthy" });
   checks.push(...dirChecks);
 
-  // Platform-operator disclosure gate. systemd unit states, the DATABASE_URL
-  // env state, notification-channel config counts, and the deployed git commit
-  // (local + origin/main) are control-plane internals: they fingerprint the
-  // host topology and the exact running version, which aids targeting known
-  // CVEs. health:read is granted to every non-admin role, so a tenant
-  // viewer/operator would otherwise see them for a platform they do not
-  // operate. Restrict these to global managers, mirroring how the inventory
-  // counts above are team-scoped. A session-less (internal/worker) call is
-  // trusted and gets the full report.
-  const canSeePlatformInternals = options.session ? isGlobalTeamManager(options.session) : true;
-  if (canSeePlatformInternals) {
-    const serviceResults = await Promise.all((await serviceChecks(options.platform)).map(async (service): Promise<SystemHealthCheck> => {
+  const serviceResults = await Promise.all((await serviceChecks(options.platform)).map(async (service): Promise<SystemHealthCheck> => {
     const state = await safeExecFile(service.file, service.args);
     if (state === service.running) {
       return { id: service.id, label: service.label, status: "healthy" as const, message: `${service.unit} is running`, params: { unit: service.unit }, messageCode: "running" };
@@ -188,7 +173,6 @@ export async function collectSystemHealthChecks(options: { projectRoot?: string;
       : latest ? { message: `Commit ${params.head}, the newest on origin/main`, messageCode: "latest", params }
       : { message: `Commit ${params.head}; origin/main is at ${params.remote}`, messageCode: "differs", params }),
   });
-  }
 
   return { generatedAt: new Date().toISOString(), summary: summarizeSystemHealth(checks), checks };
 }

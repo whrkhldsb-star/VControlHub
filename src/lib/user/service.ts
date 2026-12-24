@@ -172,8 +172,7 @@ export async function updateUser(session: SessionPayload, body: z.infer<typeof u
     throw new ValidationError(t("backend.user.cannotDisableSelf"));
   }
   if (userAction === "reset_2fa") {
-    // The sign-in page sends a locked-out owner to "a platform administrator": only that role may do this,
-    // whatever user:manage a customer's identity template grants.
+    // The sign-in page sends a locked-out owner to "a platform administrator": only that role may do this.
     if (!isGlobalTeamManager(session)) throw new ForbiddenError(t("backend.user.twoFactorResetAdminOnly"));
     // An administrator's own second factor is turned off in account security, where a code is required.
     if (userId === session.userId) throw new ValidationError(t("backend.user.twoFactorResetSelf"));

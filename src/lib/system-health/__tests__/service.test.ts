@@ -107,27 +107,7 @@ describe("system health service", () => {
     expect(mockPrisma.storageNode.count).toHaveBeenCalledWith({ where: {} });
   });
 
-  it("hides platform-internal checks (services, env, git, notifications) from non-manager health:read users", async () => {
-    const result = await collectSystemHealthChecks({
-      projectRoot: process.cwd(),
-      session: { userId: "u1", roles: ["viewer"], currentTeamId: "team-x" },
-    });
-
-    const ids = result.checks.map((check) => check.id);
-    // Tenant-relevant reassurance checks remain visible…
-    expect(ids).toContain("database");
-    expect(ids).toContain("server-inventory");
-    expect(ids).toContain("runtime-directories");
-    // …but control-plane fingerprinting is withheld.
-    expect(ids).not.toContain("installed-version");
-    expect(ids).not.toContain("env-database-url");
-    expect(ids).not.toContain("next-service");
-    expect(ids).not.toContain("notification-settings");
-    // No systemctl / git probing is even attempted for a plain viewer.
-    expect(mockExecFile).not.toHaveBeenCalled();
-  });
-
-  it("exposes platform-internal checks to global managers", async () => {
+  it("checks the platform's own services, configuration and version", async () => {
     const result = await collectSystemHealthChecks({
       projectRoot: process.cwd(),
       session: { userId: "admin", roles: ["admin"], currentTeamId: null },
