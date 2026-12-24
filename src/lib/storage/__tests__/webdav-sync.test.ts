@@ -137,6 +137,16 @@ describe("WebDAV inventory sync", () => {
     expect(JSON.stringify([result, mocks.warn.mock.calls])).not.toContain("secret");
   });
 
+  it("says that a folder is too large to list instead of calling the folder unreadable", async () => {
+    const { t } = await import("@/lib/i18n/service-translations");
+    const { BusinessError } = await import("@/lib/errors");
+    const tooLarge = t("backend.webdav.directoryTooLarge", { max: 50_000 });
+    mocks.list.mockRejectedValue(new BusinessError(tooLarge));
+    const result = await syncWebDavDirectoryEntries({ node, relativePath: "photos" });
+    expect(result.errors).toEqual([tooLarge]);
+    expect(mocks.fileEntry.deleteMany).not.toHaveBeenCalled();
+  });
+
   it("does not start pruning when an inventory write fails", async () => {
     mocks.list.mockResolvedValue([remote("live.txt")]);
     mocks.queryRaw.mockResolvedValueOnce([row("live", "live.txt"), row("gone", "gone.txt")]);

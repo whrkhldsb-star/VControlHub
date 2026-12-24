@@ -4,7 +4,7 @@ import { z } from "zod";
 import { BusinessError, ConflictError } from "@/lib/errors";
 import { FileSystemError } from "@/lib/errors/adapters";
 import { t } from "@/lib/i18n/service-translations";
-import { callFileAgent, getFileChannel, recordVerifiedFileRead } from "./agent-file-queue";
+import { AGENT_LIST_MAX_ENTRIES, callFileAgent, getFileChannel, recordVerifiedFileRead } from "./agent-file-queue";
 import { createWebDavClient, type WebDavEntry } from "./webdav-client";
 import type { WebDavStorageNode } from "./webdav-credentials";
 import { normalizeStorageTargetDirectory } from "./path-utils";
@@ -155,7 +155,7 @@ export function createAgentFileClient(nodeId: string, serverId?: string, expecte
     async list(path = ""): Promise<WebDavEntry[]> {
       const entries = z
         .array(row)
-        .max(8192)
+        .max(AGENT_LIST_MAX_ENTRIES)
         .parse((await call("list", path)).entries);
       return entries.map((entry) => {
         if (!entry.name || entry.name.includes("/") || checkedPath(entry.name) !== entry.name) throw bad();

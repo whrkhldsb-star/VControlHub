@@ -19,6 +19,8 @@ type Channel = { id: string; tokenHash: string; writable: boolean };
 type Tx = Prisma.TransactionClient;
 type Payload = Record<string, string | number | boolean>;
 export const FILE_AGENT_CLAIM_LEASE_MS = 15_000;
+/** The most entries the file Agent lists in one folder: it refuses a larger one rather than cut it short. */
+export const AGENT_LIST_MAX_ENTRIES = 8192;
 export const FILE_AGENT_RECEIPT_GRACE_MS = 60 * 60_000;
 
 export { countLostFileWrites, fileWriteFence, hasRunningFileWrite, resolveLostFileWrites, resolveOrphanedFileWrites } from "./agent-file-recovery";
@@ -209,6 +211,8 @@ function fileAgentReply(payload: Payload, result: Prisma.JsonValue) {
     if (reply.error === "changed") throw new ConflictError(t("backend.storage.recycleBatchChanged"));
   }
   if (reply.error === "invalid" && payload.op === "copy-step") throw new BusinessError(t("backend.fileAgent.copyUpgrade"));
+  // The Agent refuses a listing it would have to cut short: more entries than it lists, or names too long to send.
+  if (reply.error === "invalid" && payload.op === "list") throw new BusinessError(t("backend.fileAgent.directoryTooLarge", { max: AGENT_LIST_MAX_ENTRIES }));
   if (reply.error === "unknown") throw new UploadOutcomeUnknownError(t("backend.storage.uploadOutcomeUnknown"));
   if (reply.error) throw new BusinessError(t("backend.fileAgent.refused"));
   return reply;

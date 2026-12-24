@@ -4,6 +4,7 @@ import type { SessionPayload } from "@/lib/auth/session";
 import { teamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { guessMimeType } from "@/lib/storage/mime-inference";
+import { BusinessError } from "@/lib/errors";
 import { createLogger } from "@/lib/logging";
 import { t } from "@/lib/i18n/service-translations";
 import { createRemoteStorageClient } from "./agent-file-client";
@@ -115,11 +116,12 @@ export async function syncWebDavDirectoryEntries(input: { node: WebDavStorageNod
     // Only report counters after commit; any page/write/prune failure rolls back.
     Object.assign(result, committed.counts);
     if (committed.kept) result.errors.push(committed.kept);
-  } catch {
+  } catch (error) {
     // Allowlisted context only: no exception, upstream body, URL, path or credentials.
     const agent = findStorageDriverCapabilities(input.node.driver)?.serverBinding === "file-share";
     logger.warn(agent ? "Agent directory sync failed" : "WebDAV directory sync failed", { storageNodeId: input.node.id, phase });
-    result.errors.push(phase === "index" ? t("backend.storage.indexUpdateFailed")
+    // A folder too large to list says so; other failures of the listing are the connection's.
+    result.errors.push(phase === "index" ? t("backend.storage.indexUpdateFailed") : error instanceof BusinessError ? error.message
       : agent ? t("backend.fileAgent.unavailable") : t("backend.storage.webdavReadFailed"));
   } finally { await release?.(); }
   return result;
