@@ -21,7 +21,6 @@ import { seesAllCustomers } from "@/lib/auth/team-scope";
 import { UPLOAD_CHUNK_LIMIT } from "@/lib/http/rate-limit-presets";
 import { appendMediaChunkSchema } from "@/lib/upload/schema";
 import { appendMediaUploadChunk } from "@/lib/upload/service";
-import { MediaUploadError } from "@/lib/storage/upload-types";
 import { ValidationError } from "@/lib/errors";
 import { getErrorMessage } from "@/lib/http/error-message";
 import {
@@ -61,23 +60,16 @@ export async function PUT(
           reason: getErrorMessage(err, String(err)),
         });
       }
-      try {
-        const view = await appendMediaUploadChunk({
-          sessionId,
-          userId: session.userId,
-          teamId: session.currentTeamId ?? null,
-          allowAllCustomers: seesAllCustomers(session),
-          index: query.index,
-          size: query.size,
-          buffer,
-        });
-        return jsonResponse({ session: view });
-      } catch (err) {
-        if (err instanceof MediaUploadError) {
-          throw new ValidationError(err.message, { code: err.code });
-        }
-        throw err;
-      }
+      const view = await appendMediaUploadChunk({
+        sessionId,
+        userId: session.userId,
+        teamId: session.currentTeamId ?? null,
+        allowAllCustomers: seesAllCustomers(session),
+        index: query.index,
+        size: query.size,
+        buffer,
+      });
+      return jsonResponse({ session: view });
     },
   );
 }

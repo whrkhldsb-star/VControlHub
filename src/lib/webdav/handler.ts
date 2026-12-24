@@ -234,7 +234,7 @@ export async function handleWebDavPut(
   } catch (error) {
     await rm(temporaryPath, { force: true }).catch(() => undefined);
     if (error instanceof RequestBodyTooLargeError) return tooLarge();
-    if (error instanceof MediaUploadError && error.code === "insufficient_storage") {
+    if (error instanceof MediaUploadError && error.reason === "insufficient_storage") {
       return new Response(error.message, {
         status: 507,
         headers: { "Content-Type": "text/plain; charset=utf-8" },

@@ -1,3 +1,5 @@
+import { AppError } from "@/lib/errors";
+
 /** Default chunk size (5 MiB). Small enough for fast resume, large enough to
  *  keep HTTP overhead < 5% for a 100MB upload. */
 export const DEFAULT_CHUNK_SIZE = 5 * 1024 * 1024;
@@ -55,11 +57,13 @@ export interface InitMediaUploadInput {
 	session?: import("@/lib/auth/session").SessionPayload;
 }
 
-export class MediaUploadError extends Error {
-	readonly code: string;
-	constructor(code: string, message: string) {
-		super(message);
-		this.code = code;
+/** A refused step of a chunked upload: its reason goes out as details.code; a session that is gone is a 404. */
+export class MediaUploadError extends AppError {
+	readonly reason: string;
+	constructor(reason: string, message: string) {
+		const gone = reason === "session_not_found";
+		super({ code: gone ? "NOT_FOUND" : "VALIDATION_FAILED", status: gone ? 404 : 400, message, details: { code: reason } });
+		this.reason = reason;
 		this.name = "MediaUploadError";
 	}
 }

@@ -19,7 +19,6 @@ import { withApiRoute } from "@/lib/auth/api-guard";
 import { IMAGE_UPLOAD_LIMIT } from "@/lib/http/rate-limit-presets";
 import { initMediaUploadSchema } from "@/lib/upload/schema";
 import { initMediaUploadSession } from "@/lib/storage/upload-session";
-import { MediaUploadError } from "@/lib/storage/upload-types";
 import { auditUserAction } from "@/lib/auth/audit-log";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { ForbiddenError } from "@/lib/errors";
@@ -45,41 +44,32 @@ export async function POST(request: Request) {
       if (!sessionHasPermission(session, "storage:write")) {
         throw new ForbiddenError(t("api.storage.writeDenied", await getServerLocale()));
       }
-      try {
-        const view = await initMediaUploadSession({
-          imageDestination: true,
-          userId: session.userId,
-          filename: body.filename,
-          mimeType: body.mimeType,
-          totalSize: body.totalSize,
-          session,
-          ...(body.chunkSize !== undefined ? { chunkSize: body.chunkSize } : {}),
-          // The image page sends no directory for the node root.
-          ...(body.storageNodeId ? { storageNodeId: body.storageNodeId, relativePath: body.relativePath ?? "" } : {}),
-        });
-        await auditUserAction(
-          session.userId,
-          "media.upload.init",
-          {
-            sessionId: view.id,
-            filename: view.filename,
-            mimeType: view.mimeType,
-            totalSize: view.totalSize,
-            chunkSize: view.chunkSize,
-            totalChunks: view.totalChunks,
-          },
-          "INFO",
-          session.currentTeamId,
-        );
-        return jsonResponse({ session: view }, { status: 201 });
-      } catch (err) {
-        if (err instanceof MediaUploadError) {
-          // Map service errors to 4xx via ValidationError so apiCatch wraps them.
-          const { ValidationError } = await import("@/lib/errors");
-          throw new ValidationError(err.message, { code: err.code });
-        }
-        throw err;
-      }
+      const view = await initMediaUploadSession({
+        imageDestination: true,
+        userId: session.userId,
+        filename: body.filename,
+        mimeType: body.mimeType,
+        totalSize: body.totalSize,
+        session,
+        ...(body.chunkSize !== undefined ? { chunkSize: body.chunkSize } : {}),
+        // The image page sends no directory for the node root.
+        ...(body.storageNodeId ? { storageNodeId: body.storageNodeId, relativePath: body.relativePath ?? "" } : {}),
+      });
+      await auditUserAction(
+        session.userId,
+        "media.upload.init",
+        {
+          sessionId: view.id,
+          filename: view.filename,
+          mimeType: view.mimeType,
+          totalSize: view.totalSize,
+          chunkSize: view.chunkSize,
+          totalChunks: view.totalChunks,
+        },
+        "INFO",
+        session.currentTeamId,
+      );
+      return jsonResponse({ session: view }, { status: 201 });
     },
   );
 }

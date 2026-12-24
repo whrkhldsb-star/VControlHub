@@ -105,7 +105,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("image final
       release();
       await finalizer;
     }
-    expect((await retry).error).toMatchObject({ code: "session_not_active" });
+    expect((await retry).error).toMatchObject({ reason: "session_not_active" });
     expect(await readFile(chunkPath)).toEqual(original);
     expect(await readSessionTempDir(sessionId)).toEqual([expect.stringMatching(/^chunk-0\.[a-f0-9-]{36}$/)]);
   });

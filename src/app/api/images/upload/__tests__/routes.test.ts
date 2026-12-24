@@ -375,7 +375,7 @@ describe("PUT /api/images/upload/[id]/chunk", () => {
 		expect(mocks.appendMediaUploadChunk).not.toHaveBeenCalled();
 	});
 
-	it("maps service error session_not_found to 400", async () => {
+	it("answers a chunk for an upload session that is gone with 404, as completing and cancelling one do", async () => {
 		const { MediaUploadError } = await import("@/lib/storage/upload-types");
 		mocks.appendMediaUploadChunk.mockRejectedValueOnce(
 			new MediaUploadError("session_not_found", "上传会话不存在"),
@@ -390,7 +390,7 @@ describe("PUT /api/images/upload/[id]/chunk", () => {
 			),
 			{ params: Promise.resolve({ id: "missing" }) },
 		);
-		expect(res.status).toBe(400);
+		expect(res.status).toBe(404);
 	});
 
 	it("rejects a body larger than its declared chunk size", async () => {

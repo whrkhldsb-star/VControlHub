@@ -12,7 +12,6 @@ import { prisma } from "@/lib/db";
 import { assembleMediaUploadChunks } from "@/lib/upload/service";
 import { completeMediaUploadSession } from "@/lib/storage/upload-session";
 import { cleanupMediaUploadTempDir } from "@/lib/storage/upload-chunks";
-import { MediaUploadError } from "@/lib/storage/upload-types";
 import { auditUserAction } from "@/lib/auth/audit-log";
 import { beginUploadFinalization, recordFinalizationFailure } from "@/lib/storage/upload-lease";
 import { UploadOutcomeUnknownError, ForbiddenError, ValidationError } from "@/lib/errors";
@@ -80,15 +79,7 @@ export async function completeImageUpload(session: SessionPayload, sessionId: st
   let storageAccess: Awaited<ReturnType<typeof lockStorageWriteAccess>> | undefined;
 
   try {
-    let assembled: Buffer;
-    try {
-      assembled = await assembleMediaUploadChunks(sessionId, session.userId, { requireFinalizing: true });
-    } catch (err) {
-      if (err instanceof MediaUploadError) {
-        throw new ValidationError(err.message, { code: err.code });
-      }
-      throw err;
-    }
+    const assembled = await assembleMediaUploadChunks(sessionId, session.userId, { requireFinalizing: true });
     if (assembled.byteLength > MAX_IMAGE_UPLOAD_BYTES) {
       throw new ValidationError(
         apiCopy("apiCopy.image.upload.exceeds.bytes.fdabc347", { v0: formatBytes(MAX_IMAGE_UPLOAD_BYTES) }),

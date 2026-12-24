@@ -64,7 +64,7 @@ describe("AW2 · transfers, sharing, media, and sync", () => {
     try { expect(results.map(r => r.status)).toEqual(["fulfilled", "rejected"]); }
     finally { for (const r of results) if (r.status === "fulfilled") r.value(); }
     const release = await reserveUploadAssembly(10); release(); release();
-    m.free.mockResolvedValue(null); await expect(reserveUploadAssembly(1)).rejects.toHaveProperty("code", "insufficient_storage");
+    m.free.mockResolvedValue(null); await expect(reserveUploadAssembly(1)).rejects.toHaveProperty("reason", "insufficient_storage");
   });
 
   it("S4B-P2-1: a global administrator appends within the upload row's customer", async () => {

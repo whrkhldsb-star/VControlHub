@@ -194,8 +194,8 @@ export async function completeStorageFileUpload(params: {
 
   // Check temporary disk space before claiming, while all chunks can still be resumed.
   await assertUploadDiskReserve(byteSize).catch((error: unknown) => {
-    if (error instanceof MediaUploadError && error.code === "insufficient_storage") {
-      throw new BusinessError(t("backend.storage.uploadTempSpaceLow"), { code: error.code }, 507);
+    if (error instanceof MediaUploadError && error.reason === "insufficient_storage") {
+      throw new BusinessError(t("backend.storage.uploadTempSpaceLow"), { code: error.reason }, 507);
     }
     throw error;
   });

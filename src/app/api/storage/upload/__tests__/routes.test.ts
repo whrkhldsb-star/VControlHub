@@ -26,17 +26,6 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
 
 vi.mock("@/lib/storage/upload-session", () => ({ initMediaUploadSession: mocks.initMediaUploadSession }));
-vi.mock("@/lib/storage/upload-types", () => ({
-	MediaUploadError: class MediaUploadError extends Error {
-		constructor(
-			readonly code: string,
-			message: string,
-		) {
-			super(message);
-			this.name = "MediaUploadError";
-		}
-	},
-}));
 
 vi.mock("@/lib/storage/resumable-upload", () => ({
 	initStorageFileUpload: mocks.initMediaUploadSession,
@@ -245,7 +234,7 @@ describe("storage chunked upload routes", () => {
 			expect(mocks.initMediaUploadSession).not.toHaveBeenCalled();
 		});
 
-		it("turns a MediaUploadError into a 400 that keeps the service code", async () => {
+		it("answers a refused upload step with 400 and its sentence", async () => {
 			const { MediaUploadError } = await import("@/lib/storage/upload-types");
 			mocks.initMediaUploadSession.mockRejectedValue(
 				new MediaUploadError("storage_access_denied", "Quota exceeded for this node"),

@@ -125,7 +125,7 @@ describe("image-bed storage linking only offers and admits LOCAL/SFTP nodes", ()
         storageNodeId: `node_${driver}`,
         relativePath: "image-bed",
         session,
-      })).rejects.toMatchObject({ code: "storage_upload_not_supported" });
+      })).rejects.toMatchObject({ reason: "storage_upload_not_supported" });
     }
     expect(mocks.sessionCreate).not.toHaveBeenCalled();
   });

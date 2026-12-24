@@ -261,7 +261,7 @@ describe("initMediaUploadSession", () => {
 		try {
 			await expect(
 				initMediaUploadSession({ userId: TEST_USER, filename: "big.iso", mimeType: "application/octet-stream", totalSize: 100 * 1024 * 1024 }),
-			).rejects.toMatchObject({ code: "insufficient_storage" });
+			).rejects.toMatchObject({ reason: "insufficient_storage" });
 			// Small uploads still fit under the same free space.
 			await expect(
 				initMediaUploadSession({ userId: TEST_USER, filename: "small.txt", mimeType: "text/plain", totalSize: 1024 }),
@@ -466,7 +466,7 @@ describe("assembleMediaUploadChunks", () => {
 		});
 		await appendMediaUploadChunk({ sessionId: view.id, userId: TEST_USER, index: 0, size: 10, buffer: Buffer.alloc(10) });
 		await fs.writeFile(`${uploadTmpDir()}/${view.id}/${(await readSessionTempDir(view.id)).find(file => file.startsWith("chunk-0."))!}`, Buffer.alloc(5));
-		await expect(assembleMediaUploadChunks(view.id, TEST_USER)).rejects.toMatchObject({ code: "chunk_size_unexpected" });
+		await expect(assembleMediaUploadChunks(view.id, TEST_USER)).rejects.toMatchObject({ reason: "chunk_size_unexpected" });
 	});
 
 	it("assembles only committed chunk bytes after a failed retry", async () => {
@@ -493,7 +493,7 @@ describe("assembleMediaUploadChunks", () => {
 		// A chunk stored under the one name a release before 2026-11-21 used, listed as received without a manifest entry.
 		await fs.writeFile(`${uploadTmpDir()}/${view.id}/chunk-0`, "old");
 		store.sessions.get(view.id)!.receivedChunks = [0, 1];
-		await expect(assembleMediaUploadChunks(view.id, TEST_USER)).rejects.toMatchObject({ code: "chunks_incomplete" });
+		await expect(assembleMediaUploadChunks(view.id, TEST_USER)).rejects.toMatchObject({ reason: "chunks_incomplete" });
 		expect((await getMediaUploadSession(view.id, TEST_USER))?.receivedChunks).toEqual([1]);
 	});
 
@@ -503,7 +503,7 @@ describe("assembleMediaUploadChunks", () => {
 		});
 		await appendMediaUploadChunk({ sessionId: view.id, userId: TEST_USER, index: 0, size: 10, buffer: Buffer.alloc(10, 1) });
 		store.sessions.get(view.id)!.status = "FINALIZING";
-		await expect(appendMediaUploadChunk({ sessionId: view.id, userId: TEST_USER, index: 0, size: 10, buffer: Buffer.alloc(10, 2) })).rejects.toMatchObject({ code: "session_not_active" });
+		await expect(appendMediaUploadChunk({ sessionId: view.id, userId: TEST_USER, index: 0, size: 10, buffer: Buffer.alloc(10, 2) })).rejects.toMatchObject({ reason: "session_not_active" });
 		expect(await fs.readFile(`${uploadTmpDir()}/${view.id}/${(await readSessionTempDir(view.id)).find(file => file.startsWith("chunk-0."))!}`)).toEqual(Buffer.alloc(10, 1));
 	});
 
@@ -522,7 +522,7 @@ describe("assembleMediaUploadChunks", () => {
 		}) as typeof original);
 
 		const retry = appendMediaUploadChunk({ sessionId: view.id, userId: TEST_USER, index: 0, size: 10, buffer: Buffer.alloc(10, 2) });
-		await expect(retry).rejects.toMatchObject({ code: "session_not_active" });
+		await expect(retry).rejects.toMatchObject({ reason: "session_not_active" });
 		expect(await fs.readFile(`${uploadTmpDir()}/${view.id}/${(await readSessionTempDir(view.id)).find(file => file.startsWith("chunk-0."))!}`)).toEqual(Buffer.alloc(10, 1));
 	});
 
@@ -537,7 +537,7 @@ describe("assembleMediaUploadChunks", () => {
 			store.sessions.set(view.id, { ...store.sessions.get(view.id)!, status: "CANCELLED" });
 			return original(...args);
 		});
-		await expect(appendMediaUploadChunk({ sessionId: view.id, userId: TEST_USER, index: 0, size: 10, buffer: Buffer.alloc(10) })).rejects.toMatchObject({ code: "session_cancelled" });
+		await expect(appendMediaUploadChunk({ sessionId: view.id, userId: TEST_USER, index: 0, size: 10, buffer: Buffer.alloc(10) })).rejects.toMatchObject({ reason: "session_cancelled" });
 		expect(store.sessions.get(view.id)!.status).toBe("CANCELLED");
 	});
 
@@ -783,14 +783,14 @@ describe("streamed upload assembly", () => {
 		await appendMediaUploadChunk({ sessionId: view.id, userId: TEST_USER, index: 0, size: 10, buffer: Buffer.alloc(10) });
 		freeBytes.value = 512 * 1024 * 1024 + 5;
 		try {
-			await expect(appendMediaUploadChunk({ sessionId: view.id, userId: TEST_USER, index: 1, size: 10, buffer: Buffer.alloc(10) })).rejects.toMatchObject({ code: "insufficient_storage" });
+			await expect(appendMediaUploadChunk({ sessionId: view.id, userId: TEST_USER, index: 1, size: 10, buffer: Buffer.alloc(10) })).rejects.toMatchObject({ reason: "insufficient_storage" });
 			// Nothing of the refused chunk was written, and the session can go on once there is room.
 			expect(await readSessionTempDir(view.id)).toEqual([expect.stringMatching(/^chunk-0\.[a-f0-9-]{36}$/)]);
 			freeBytes.value = Number.MAX_SAFE_INTEGER;
 			await appendMediaUploadChunk({ sessionId: view.id, userId: TEST_USER, index: 1, size: 10, buffer: Buffer.alloc(10) });
 			store.sessions.get(view.id)!.status = "FINALIZING";
 			freeBytes.value = 512 * 1024 * 1024 + 19;
-			await expect(assembleMediaUploadToFile(view.id, TEST_USER)).rejects.toMatchObject({ code: "insufficient_storage" });
+			await expect(assembleMediaUploadToFile(view.id, TEST_USER)).rejects.toMatchObject({ reason: "insufficient_storage" });
 			expect(await readSessionTempDir(view.id)).toEqual([expect.stringMatching(/^chunk-0\.[a-f0-9-]{36}$/), expect.stringMatching(/^chunk-1\.[a-f0-9-]{36}$/)]);
 			freeBytes.value = 512 * 1024 * 1024 + 20;
 			await expect(assembleMediaUploadToFile(view.id, TEST_USER)).resolves.toMatchObject({ size: 20 });
@@ -800,7 +800,7 @@ describe("streamed upload assembly", () => {
 	});
 	it("requires finalization ownership before touching chunk files", async () => {
 		const view = await initMediaUploadSession({ userId: TEST_USER, filename: "a.png", mimeType: "image/png", totalSize: 10, chunkSize: 10 });
-		await expect(assembleMediaUploadToFile(view.id, TEST_USER)).rejects.toMatchObject({ code: "session_not_active" });
+		await expect(assembleMediaUploadToFile(view.id, TEST_USER)).rejects.toMatchObject({ reason: "session_not_active" });
 		expect(await readSessionTempDir(view.id)).toEqual([]);
 	});
 	it("rejects a corrupt chunk and removes its incomplete assembled file", async () => {
@@ -808,7 +808,7 @@ describe("streamed upload assembly", () => {
 		await appendMediaUploadChunk({ sessionId: view.id, userId: TEST_USER, index: 0, size: 10, buffer: Buffer.alloc(10) });
 		store.sessions.get(view.id)!.status = "FINALIZING";
 		await fs.writeFile(`${uploadTmpDir()}/${view.id}/${(await readSessionTempDir(view.id)).find(file => file.startsWith("chunk-0."))!}`, Buffer.alloc(11));
-		await expect(assembleMediaUploadToFile(view.id, TEST_USER)).rejects.toMatchObject({ code: "chunk_size_unexpected" });
+		await expect(assembleMediaUploadToFile(view.id, TEST_USER)).rejects.toMatchObject({ reason: "chunk_size_unexpected" });
 		expect(await readSessionTempDir(view.id)).toEqual([expect.stringMatching(/^chunk-0\.[a-f0-9-]{36}$/)]);
 	});
 });
