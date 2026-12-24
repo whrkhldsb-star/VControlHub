@@ -23,10 +23,9 @@ export {
   type UpdateProviderInput,
   type WithheldReason,
 } from "./service-crud";
+export { claimContinuationGeneration, createMessage } from "./chat-messages";
 export {
   anthropicSamplingParams,
-  claimContinuationGeneration,
-  createMessage,
   detectModelCapabilities,
   fetchModelsFromCredentials,
   fetchModelsFromProvider,

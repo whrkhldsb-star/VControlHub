@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 import { finishChatGeneration, releaseAbandonedGenerations } from "../chat-generation";
-import { createMessage } from "../service-runtime";
+import { createMessage } from "../chat-messages";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("a conversation being answered (PostgreSQL)", () => {
   const id = `one-answer-${randomUUID().slice(0, 8)}`;

@@ -82,7 +82,7 @@ import { HostedServerDisclosureError, isNonDisclosingHostedError } from "@/lib/a
 import { createHostedAction, rejectHostedAction } from "@/lib/ai/hosted-service";
 import { getToolByName } from "@/lib/ai/hosted-tools";
 import { getConversationById } from "@/lib/ai/service-crud";
-import { claimContinuationGeneration } from "@/lib/ai/service-runtime";
+import { claimContinuationGeneration } from "@/lib/ai/chat-messages";
 import type { PlaybookStep } from "@/lib/playbook/types";
 
 const now = new Date("2026-12-01T00:00:00Z");

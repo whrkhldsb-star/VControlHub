@@ -24,7 +24,7 @@ The chat assistant: provider configuration and requests, the streamed chat turn 
 | `hosted-outcome.ts`, `hosted-command-outcome.ts` | Copies a `CommandRequest` result onto the card and its tool message; `persistHostedToolOutcome` writes a card's outcome reply |
 | `hosted-disclosure.ts` | Who may see an action's output; the source record of each reply |
 | `execution-mode.ts`, `execution-mode-limits.ts`, `turn-budget.ts`, `hosted-policy.ts` | Automation modes and ceilings, the auto-run decision, per-turn budgets, per-customer/tag policy |
-| `service-runtime.ts`, `provider-http.ts`, `chat-stream.ts`, `chat-generation.ts` | Provider requests, SSE parsing, the generation lease |
+| `service-runtime.ts`, `provider-http.ts`, `chat-stream.ts`, `chat-generation.ts`, `chat-messages.ts` | Provider requests, SSE parsing, the generation lease and the writes that claim it (a question, a continuation) |
 | `chat-message-payload.ts` | History replayed to the provider and tool-call redaction |
 | `service-crud.ts`, `schema.ts` | Provider and conversation CRUD; zod request schemas. `service.ts` names the public exports for server callers |
 

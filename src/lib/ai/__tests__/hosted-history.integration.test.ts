@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
-import { createMessage } from "../service-runtime";
+import { createMessage } from "../chat-messages";
 import { createConversation, clearConversationMessages, deleteConversation, getConversationById } from "../service-crud";
 import { finishChatGeneration, withChatGeneration } from "../chat-generation";
 import { approveHostedAction, createHostedAction, confirmHostedAction, executeSafeAction, getPendingActions, rejectHostedAction } from "../hosted-service";
