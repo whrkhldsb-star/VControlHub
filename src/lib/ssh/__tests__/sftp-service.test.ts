@@ -24,24 +24,6 @@ const {
 
 vi.mock("ssh2", () => {
   class Client {
-    #handlers = new Map<string, Array<(...args: unknown[]) => void>>();
-
-    on(event: string, cb: (...args: unknown[]) => void) {
-      const list = this.#handlers.get(event) ?? [];
-      list.push(cb);
-      this.#handlers.set(event, list);
-      return this;
-    }
-
-    connect(config: unknown) {
-      connectMock(config);
-      // Fire ready asynchronously after connect (matches ssh2 ordering).
-      queueMicrotask(() => {
-        for (const cb of this.#handlers.get("ready") ?? []) cb();
-      });
-      return this;
-    }
-
     end() {
       clientEndMock();
     }
@@ -69,7 +51,11 @@ vi.mock("ssh2", () => {
 vi.mock("@/lib/ssh/client", () => ({
   AGENT_FILE_MAX_BYTES: 6_000_000,
   execRemoteCommand: execRemoteCommandMock,
-  createVerifiedSshConfig: (input: Record<string, unknown>) => input,
+  connectSsh: async (params: Record<string, unknown>) => {
+    connectMock(params);
+    const { Client } = await import("ssh2");
+    return new Client();
+  },
   // Mirrors production credential selection without touching crypto: the
   // crypto module is separately mocked to identity below.
   buildSshParamsFromServer: async (

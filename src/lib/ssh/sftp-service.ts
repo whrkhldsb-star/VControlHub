@@ -2,24 +2,24 @@ import { downloadRestrictedFile } from "./restricted-download";
 /**
  * SFTP service — file transfer operations over SSH.
  *
- * Establishes an SSH connection per operation, opens the SFTP subsystem,
- * performs the requested file operation, then cleans up.
+ * An upload or a download opens an SSH connection of its own for the
+ * transfer and closes it after; the other operations share the pooled
+ * connections of `@/lib/ssh/client`.
  *
  * All operations accept a `serverId` — the service looks up credentials
  * from the database and decrypts them before connecting.
  */
 
-import { atomicSftpWrite, sftpDeadline } from "./sftp-operations";
-import { Client } from "ssh2";
+import { atomicSftpWrite, openSftpChannel, sftpDeadline, SftpTimeoutError } from "./sftp-operations";
+import type { Client } from "ssh2";
 import {
   AGENT_FILE_MAX_BYTES,
+  connectSsh,
   createRemoteDirectory,
-  createVerifiedSshConfig,
   deleteRemoteFile,
   listRemoteDirectoryPage,
   readRemoteFile,
   renameRemoteFile,
-  resolvePinnedCustomerSshHost,
   statRemoteEntry,
   statRemoteTargetTypes,
   writeRemoteFile,
@@ -175,41 +175,24 @@ type SftpSession = {
   close: () => void;
 };
 
-async function openSftpSession(rawConn: SshConnectionParams, signal?: AbortSignal): Promise<SftpSession> {
-  signal?.throwIfAborted();
-  // ssh2's Client.connect dials `host` as given: the customer DNS pin that
-  // connectSsh/withReusableSshClient apply must be resolved here as well, or a
-  // customer server (Windows OpenSSH, Agent-managed with SSH credentials) is
-  // reached through whatever its hostname resolves to right now.
-  const conn = rawConn.pinCustomerHost && !rawConn.connectHost
-    ? { ...rawConn, connectHost: await resolvePinnedCustomerSshHost(rawConn.host) }
-    : rawConn;
-  signal?.throwIfAborted();
-  const client = new Client();
-  let closed = false;
-  let channel: SftpSession["sftp"] | undefined;
-  const close = () => {
-    if (closed) return;
-    closed = true;
-    try { channel?.end(); } finally { client.end(); }
-  };
+async function openSftpSession(conn: SshConnectionParams, signal?: AbortSignal): Promise<SftpSession> {
+  const client = await connectSsh({ ...conn, enforceHostKeyPin: true }, signal).catch((error: unknown) => {
+    throw isAppError(error) || signal?.aborted ? error : mapSshConnectError(error);
+  });
   try {
-    channel = await sftpDeadline(() => new Promise<SftpSession["sftp"]>((resolve, reject) => {
-      client.on("ready", () => {
-        if (closed) return;
-        client.sftp((err, sftp) => {
-          if (err) reject(new Error(t("backend.ssh.sftpSubsystemError", { message: err.message })));
-          else if (closed) sftp.end();
-          else resolve(sftp);
-        });
-      });
-      client.on("error", err => reject(mapSshConnectError(err)));
-      const config = createVerifiedSshConfig({ ...conn, enforceHostKeyPin: true });
-      client.connect({ ...config, readyTimeout: 15_000, keepaliveInterval: 5000, keepaliveCountMax: 3 });
-    }), signal);
-    return { sftp: channel, client, close };
+    const sftp = await openSftpChannel(client, signal).catch((error: unknown) => {
+      throw error instanceof SftpTimeoutError || signal?.aborted ? error
+        : new Error(t("backend.ssh.sftpSubsystemError", { message: error instanceof Error ? error.message : String(error) }));
+    });
+    let closed = false;
+    const close = () => {
+      if (closed) return;
+      closed = true;
+      try { sftp.end(); } finally { client.end(); }
+    };
+    return { sftp, client, close };
   } catch (error) {
-    close();
+    client.end();
     throw error;
   }
 }
