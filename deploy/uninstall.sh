@@ -446,6 +446,7 @@ visit_owned_directories remove
 
 cleanup_app_directory
 
+user_kept=0
 if id "${APP_USER}" >/dev/null 2>&1; then
   user_record="$(getent passwd "${APP_USER}")"
   user_uid="$(printf '%s' "${user_record}" | cut -d: -f3)"
@@ -453,7 +454,9 @@ if id "${APP_USER}" >/dev/null 2>&1; then
   if [ "${user_uid}" -lt 1000 ] && [ "$(normalize_path "${user_home}")" = "${APP_DIR}" ]; then
     userdel "${APP_USER}"
   else
-    fail "APP_USER=${APP_USER} is not an installer-owned system user with home ${APP_DIR}; refusing to delete it."
+    # Another account (root, a person's login) is not the installer's to delete; the checks below still run.
+    warn "APP_USER=${APP_USER} is not an installer-owned system user with home ${APP_DIR}; it stays."
+    user_kept=1
   fi
 fi
 
@@ -463,7 +466,7 @@ for unit in "${units[@]}"; do
   fi
 done
 if [[ -d ${APP_DIR} ]]; then warn "Review retained files in ${APP_DIR}."; fi
-if id "${APP_USER}" >/dev/null 2>&1; then
+if (( !user_kept )) && id "${APP_USER}" >/dev/null 2>&1; then
   fail "Residual application user remains: ${APP_USER}"
 fi
 if [[ -n ${docker_instance_label} ]] && command -v docker >/dev/null 2>&1; then

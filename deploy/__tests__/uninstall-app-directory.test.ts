@@ -50,3 +50,29 @@ it("removes every path of the release and what builds and upgrades leave, so the
 	expect(result.stdout).not.toContain("Retaining");
 	expect(existsSync(app)).toBe(false);
 });
+
+it("finishes the uninstall, keeping the account, when APP_USER is not the installer's own", async () => {
+	// root as APP_USER made the uninstall fail after it had removed everything, before its residual checks and
+	// before it removed the installation's state.
+	const root = await mkdtemp(path.join(tmpdir(), "vch-uninstall-user-"));
+	roots.push(root);
+	await mkdir(path.join(root, "state"));
+	await writeFile(path.join(root, "state/database"), "local");
+	const script = await readFile("deploy/uninstall.sh", "utf8");
+	const call = "\ncleanup_app_directory\n";
+	const ending = script.slice(script.indexOf(call) + call.length);
+	const result = spawnSync(bash, ["-c", [
+		"set -euo pipefail",
+		'cd -P -- "$(pwd -P)"',
+		"APP_USER=root APP_DIR=/opt/VControlHub INSTANCE_STATE_DIR=$PWD/state docker_instance_label= units=(vcontrolhub-next.service)",
+		'log() { echo "log $*"; }', 'warn() { echo "warn $*"; }', 'fail() { echo "fail $*"; exit 1; }',
+		"id() { :; }", "getent() { echo root:x:0:0:root:/root:/bin/bash; }", 'userdel() { echo "userdel $*"; }',
+		"systemctl() { :; }", 'normalize_path() { printf "%s" "$1"; }',
+		ending,
+	].join("\n")], { cwd: root, encoding: "utf8", timeout: 30_000 });
+	expect(result.status, result.stdout + result.stderr).toBe(0);
+	expect(result.stdout).toContain("warn APP_USER=root is not an installer-owned system user");
+	expect(result.stdout).not.toContain("userdel");
+	expect(result.stdout).toContain("log Complete uninstall verified for installer-owned resources.");
+	expect(existsSync(path.join(root, "state"))).toBe(false);
+});
