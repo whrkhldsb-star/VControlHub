@@ -16,6 +16,7 @@ import { StatusBadge } from "@/components/status-badge";
 import { ArrowLeft } from "@/components/icons";
 import { TicketComments } from "./ticket-comments";
 import { PriorityBadge } from "../priority-badge";
+import { TICKET_STATUS_TONE } from "../ticket-tones";
 import { TicketCustomer } from "../ticket-customer";
 import type { TicketLinkCandidate } from "./ticket-link-picker";
 import { TicketRelatedObjects } from "./ticket-related-objects";
@@ -42,13 +43,6 @@ interface TicketDetailClientProps {
   userPage?: number;
   moreUsers?: boolean;
 }
-
-const STATUS_TONE: Record<string, Tone> = {
-  OPEN: "accent",
-  IN_PROGRESS: "warning",
-  RESOLVED: "success",
-  CLOSED: "neutral",
-};
 
 function statusLabel(t: (k: string, vars?: Record<string, string | number>) => string, status: string): string {
   return t(`ticketsDetail.status.${status}`);
@@ -230,7 +224,7 @@ export function TicketDetailClient({ initial, canManage, users = [], userSearch 
           <div className="min-w-0">
             <TicketCustomer name={ticket.customerName} />
             <div className="flex flex-wrap items-center gap-2">
-              <StatusBadge tone={STATUS_TONE[ticket.status] ?? "neutral"} size="md">
+              <StatusBadge tone={TICKET_STATUS_TONE[ticket.status] ?? "neutral"} size="md">
                 {statusLabel(t, ticket.status)}
               </StatusBadge>
               <PriorityBadge priority={ticket.priority} label={priorityLabel(t, ticket.priority)} />

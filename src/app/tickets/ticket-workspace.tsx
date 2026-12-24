@@ -22,6 +22,7 @@ import { ActionButton } from "@/components/action-button";
 import { Plus } from "@/components/icons";
 import { cn } from "@/lib/ui/cn";
 import { PriorityBadge } from "./priority-badge";
+import { TICKET_STATUS_TONE } from "./ticket-tones";
 import { TicketCustomer } from "./ticket-customer";
 
 export type { TicketWorkspaceTicket } from "@/lib/ticket/workspace-dto";
@@ -46,13 +47,6 @@ const STATUSES = ["OPEN", "IN_PROGRESS", "RESOLVED", "CLOSED"] as const;
 const PRIORITIES = ["LOW", "NORMAL", "HIGH", "URGENT"] as const;
 const CATEGORIES = ["incident", "request", "question", "feedback"] as const;
 const SLA_STATUSES: SlaStatus[] = ["ok", "warning", "breached", "none"];
-
-const statusTone: Record<string, Tone> = {
-  OPEN: "accent",
-  IN_PROGRESS: "warning",
-  RESOLVED: "success",
-  CLOSED: "neutral",
-};
 
 const slaTone: Record<Exclude<SlaStatus, "none">, Tone> = {
   ok: "success",
@@ -81,7 +75,7 @@ function TicketCard({ ticket, nowMs, compact = false }: { ticket: TicketWorkspac
           </div>
         </div>
         {!compact && (
-          <StatusBadge tone={statusTone[ticket.status] ?? "neutral"} size="sm" className="shrink-0">
+          <StatusBadge tone={TICKET_STATUS_TONE[ticket.status] ?? "neutral"} size="sm" className="shrink-0">
             {label(t, "ticketsPage.status", ticket.status)}
           </StatusBadge>
         )}
