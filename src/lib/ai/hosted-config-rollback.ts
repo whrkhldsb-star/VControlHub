@@ -35,22 +35,12 @@ import { TARGET_ENDPOINTS_PARAM } from "./hosted-endpoint";
 import { buildAssistantCommandRequestPayload, missingHostedPermission, sessionForTeamScope, type HostedActionSession } from "./hosted-helpers";
 import { projectHostedActionForViewer } from "./hosted-outcome";
 import { createPageHostedAction } from "./hosted-service";
-import { withHostedServerSnapshot } from "./hosted-snapshot";
+import { storedRecord, withHostedServerSnapshot } from "./hosted-snapshot";
 import { getToolByActionType } from "./hosted-tools";
 
 const CONFIG_ROLLBACK_LOCK_NAMESPACE = "ai-config-rollback";
 
 const OPEN_STATUSES = ["PENDING_APPROVAL", "APPROVED", "EXECUTING"] as const;
-
-function record(raw: string | null | undefined): Record<string, unknown> {
-  if (!raw) return {};
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
-  } catch {
-    return {};
-  }
-}
 
 export type ConfigRollbackRequest = { force?: boolean; reason?: string };
 
@@ -91,7 +81,7 @@ export async function requestConfigRollback(
   if (source.actionType !== "modify_config" || source.status !== "COMPLETED" || !source.serverId) {
     throw new BusinessError(t("backend.ai.rollbackSourceNotApplied"));
   }
-  const configChange = record(source.result).configChange;
+  const configChange = storedRecord(source.result).configChange;
   const change = configChange && typeof configChange === "object" && !Array.isArray(configChange)
     ? (configChange as Record<string, unknown>)
     : null;

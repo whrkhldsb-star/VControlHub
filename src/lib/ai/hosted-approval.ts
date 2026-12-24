@@ -17,7 +17,7 @@ import { HOSTED_APPROVAL_MAX_HOURS, oldestConfirmableProposal } from "./approval
 import { t } from "@/lib/i18n/service-translations";
 import { isProtectedConfigAction } from "@/lib/command";
 import { claimPendingHostedAction } from "./hosted-action-mode";
-import { commandArtifact, persistHostedArtifact, recordArtifactCreationError, storedRecord } from "./hosted-artifacts";
+import { commandArtifact, persistHostedArtifact, recordArtifactCreationError } from "./hosted-artifacts";
 import { executeConfirmedAutomationAction, executeConfirmedCronAction } from "./hosted-automation-approval";
 import { commandDigest, configRiskFloor, withProtectedReason } from "./hosted-command-evidence";
 import { linkHostedCommand, prepareHostedCommand } from "./hosted-command-review";
@@ -29,6 +29,7 @@ import {
 } from "./hosted-helpers";
 import { runPlaybookHostedAction } from "./hosted-playbook";
 import { hostedActionTargetIds, resolveHostedPolicies } from "./hosted-policy";
+import { storedRecord } from "./hosted-snapshot";
 import { getToolByActionType } from "./hosted-tools";
 
 // ── 审批操作 ──────────────────────────────────────────────

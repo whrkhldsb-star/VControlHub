@@ -14,7 +14,7 @@ import {
   reprojectStoredQueryResult,
 } from "./hosted-disclosure";
 import { type HostedActionSession, sessionForTeamScope } from "./hosted-helpers";
-import { sanitizeHostedActionForVisibleServers } from "./hosted-snapshot";
+import { sanitizeHostedActionForVisibleServers, storedRecord } from "./hosted-snapshot";
 import {
   CONFIG_ACTION_TYPES,
   type HostedRolloutSummary,
@@ -22,7 +22,7 @@ import {
   NON_TERMINAL_ACTION_STATUSES,
   projectCommandOutcomeToHostedAction,
 } from "./hosted-command-outcome";
-import { parseStoredObject, sanitizeStoredActionResult } from "./hosted-result-visibility";
+import { sanitizeStoredActionResult } from "./hosted-result-visibility";
 
 export {
   type HostedRolloutSummary,
@@ -147,7 +147,7 @@ export async function getHostedActionLiveStatus(actionId: string, session: Hoste
           )
         : new Map();
       const configAction = CONFIG_ACTION_TYPES.has(action.actionType);
-      const configPath = configAction ? parseStoredObject(action.params).configPath : null;
+      const configPath = configAction ? storedRecord(action.params).configPath : null;
       command = {
         id: cmdRow.id,
         status: cmdRow.status,

@@ -10,6 +10,7 @@
 import type { PolicyTarget, ScopedPolicyResolution } from "@/lib/command/approval-policy";
 import { getScopedApprovalPolicies } from "@/lib/command/approval-policy-settings";
 import { prisma } from "@/lib/db";
+import { storedRecord } from "./hosted-snapshot";
 
 export type HostedPolicyServer = {
   id: string;
@@ -73,17 +74,7 @@ export function hostedActionTargetIds(action: {
   params?: Record<string, unknown> | string | null;
 }): string[] {
   if (Array.isArray(action.targetServerIds) && action.targetServerIds.length > 0) return [...action.targetServerIds];
-  let params: Record<string, unknown> = {};
-  if (typeof action.params === "string") {
-    try {
-      const parsed: unknown = JSON.parse(action.params);
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) params = parsed as Record<string, unknown>;
-    } catch {
-      params = {};
-    }
-  } else if (action.params && typeof action.params === "object") {
-    params = action.params;
-  }
+  const params = typeof action.params === "string" ? storedRecord(action.params) : action.params ?? {};
   const fromParams = Array.isArray(params.serverIds)
     ? params.serverIds.filter((id): id is string => typeof id === "string" && id.length > 0)
     : Array.isArray(params.targetServerIds)

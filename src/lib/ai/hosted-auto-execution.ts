@@ -10,11 +10,12 @@ import { t } from "@/lib/i18n/service-translations";
 import { requiresConfigExplicitAck } from "./config-write-policy";
 import { decideAiAutoExecution, MODE_RANK, resolveEffectiveAutomationMode } from "./execution-mode";
 import { claimPendingHostedAction } from "./hosted-action-mode";
-import { commandArtifact, persistHostedArtifact, recordArtifactCreationError, storedRecord } from "./hosted-artifacts";
+import { commandArtifact, persistHostedArtifact, recordArtifactCreationError } from "./hosted-artifacts";
 import { commandDigest } from "./hosted-command-evidence";
 import { linkHostedCommand, prepareHostedCommand } from "./hosted-command-review";
 import { decisionRollout, releasedAssistantTitle, sessionForTeamScope, type HostedActionSession } from "./hosted-helpers";
 import { hostedActionTargetIds, resolveHostedPolicies } from "./hosted-policy";
+import { storedRecord } from "./hosted-snapshot";
 import { HOSTED_TOOLS } from "./hosted-tools";
 import { countTurnAutomaticMutations } from "./turn-budget";
 

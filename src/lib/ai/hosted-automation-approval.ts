@@ -8,12 +8,12 @@ import {
   automationArtifact,
   persistHostedArtifact,
   recordArtifactCreationError,
-  storedRecord,
   type ClaimedAction,
 } from "./hosted-artifacts";
 import { persistHostedToolOutcome } from "./hosted-command-outcome";
 import { applyHostedCronChange } from "./hosted-cron";
 import { missingHostedPermission, permissionDeniedMessage, type HostedActionSession } from "./hosted-helpers";
+import { storedRecord } from "./hosted-snapshot";
 
 export async function executeConfirmedCronAction(action: ClaimedAction, actor: HostedActionSession, actionScope: Record<string, unknown>) {
   const missing = missingHostedPermission(actor, action.actionType);

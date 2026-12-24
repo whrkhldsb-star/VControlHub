@@ -24,7 +24,7 @@ import {
   type ConfigRollbackResultV1,
   parseConfigResultTrailer,
 } from "./hosted-config-change";
-import { parseStoredObject } from "./hosted-result-visibility";
+import { storedRecord } from "./hosted-snapshot";
 
 export const CONFIG_ACTION_TYPES = new Set(["modify_config", "rollback_config"]);
 
@@ -118,7 +118,7 @@ async function noteRollback(tx: Prisma.TransactionClient, conversationId: string
   const where = { id: rollback.sourceActionId, conversationId, role: "tool" };
   const reply = await tx.aiMessage.findFirst({ where, select: { content: true } });
   if (!reply) return;
-  await tx.aiMessage.updateMany({ where, data: { content: JSON.stringify({ ...parseStoredObject(reply.content), rolledBack: { at: at.toISOString(), restoredSha256: rollback.restoredSha256 } }) } });
+  await tx.aiMessage.updateMany({ where, data: { content: JSON.stringify({ ...storedRecord(reply.content), rolledBack: { at: at.toISOString(), restoredSha256: rollback.restoredSha256 } }) } });
 }
 
 /**
@@ -251,7 +251,7 @@ export async function projectCommandOutcomeToHostedAction(commandRequestId: stri
 
     // Config changes: the digests and backup id come from the script's structured trailer (never content).
     const configAction = CONFIG_ACTION_TYPES.has(action.actionType ?? "");
-    const actionParams = configAction ? parseStoredObject(action.params) : {};
+    const actionParams = configAction ? storedRecord(action.params) : {};
     const trailer = configAction ? parseConfigResultTrailer(scopedTargets[0]?.stdout ?? null) : null;
     const configChange = action.actionType === "modify_config"
       ? configChangeFromTrailer(actionParams, trailer, mappedStatus)

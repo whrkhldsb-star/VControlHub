@@ -5,7 +5,8 @@ function record(value: unknown): Fields {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Fields : {};
 }
 
-function parseRecord(raw?: string | null): Fields {
+/** A stored JSON object, or an empty one when it is missing, damaged or not an object: a damaged row never blocks its reader. */
+export function storedRecord(raw: string | null | undefined): Fields {
   if (!raw) return {};
   try { return record(JSON.parse(raw)); } catch { return {}; }
 }
@@ -26,7 +27,7 @@ export function publicHostedParams(params: Fields): Fields {
  * compat(remove by 2027-06-30): cards proposed before 2026-11-21 recorded no snapshot and show no server.
  */
 export function withHostedServerSnapshot<T extends Card>(action: T) {
-  const { id, name, host } = record(parseRecord(action.params).serverSnapshot);
+  const { id, name, host } = record(storedRecord(action.params).serverSnapshot);
   const server = typeof id === "string" && id === action.serverId && typeof name === "string" && typeof host === "string"
     ? { id, name, host } : null;
   return { ...action, server };
@@ -36,8 +37,8 @@ export function withHostedServerSnapshot<T extends Card>(action: T) {
 export function collectHostedActionServerIds(action: Card): string[] {
   const ids = new Set<string>();
   const add = (value: unknown) => { if (typeof value === "string" && value) ids.add(value); };
-  const params = parseRecord(action.params);
-  const result = parseRecord(action.result);
+  const params = storedRecord(action.params);
+  const result = storedRecord(action.result);
   for (const fields of [record(action), params, result, record(result.data)]) {
     add(fields.serverId);
     add(record(fields.serverSnapshot).id);
@@ -57,7 +58,7 @@ export function collectHostedActionServerIds(action: Card): string[] {
  * compat(remove by 2027-06-30): averages recorded before 2026-12-01 do not list those servers and fail closed.
  */
 export function visibleTrafficSummary(raw: string | null | undefined, visible: ReadonlySet<string>, actionType?: string) {
-  const result = parseRecord(raw);
+  const result = storedRecord(raw);
   const data = result.data !== undefined ? record(result.data) : result;
   if (actionType !== "query_traffic" && !["contributingServerIds", "averageRxBps", "averageTxBps", "latestSample"].some(key => key in data)) return true;
   return Array.isArray(data.contributingServerIds) && data.contributingServerIds.every(id => typeof id === "string" && visible.has(id)) &&
@@ -71,7 +72,7 @@ export function visibleTrafficSummary(raw: string | null | undefined, visible: R
 export function sanitizeHostedActionForVisibleServers<T extends Card>(
   action: T, visible: ReadonlySet<string>, allowParams = true,
 ) {
-  const params = parseRecord(action.params);
+  const params = storedRecord(action.params);
   const primaryVisible = allowParams && [action.serverId, params.serverId, record(params.serverSnapshot).id]
     .every(id => !id || (typeof id === "string" && visible.has(id)));
   const idsVisible = (value: unknown) => strings(value).filter(id => visible.has(id));

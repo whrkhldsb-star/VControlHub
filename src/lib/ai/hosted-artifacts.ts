@@ -4,6 +4,7 @@ import { t } from "@/lib/i18n/service-translations";
 import { scheduledAutomationTaskId } from "./automation-service";
 import { persistHostedToolOutcome } from "./hosted-command-outcome";
 import { projectCommandOutcomeToHostedAction } from "./hosted-outcome";
+import { storedRecord } from "./hosted-snapshot";
 import { getToolByActionType } from "./hosted-tools";
 
 type HostedActionRef = { id: string; conversationId: string; toolCallId: string | null };
@@ -157,17 +158,6 @@ async function persistHostedActionFailure(
 }
 
 export type ClaimedAction = HostedActionRef & { actionType: string; params: string; teamId: string | null };
-
-export function storedRecord(raw: string | null): Record<string, unknown> {
-  if (!raw) return {};
-  try {
-    const value: unknown = JSON.parse(raw);
-    if (value && typeof value === "object" && !Array.isArray(value)) return value as Record<string, unknown>;
-  } catch {
-    // A damaged params string must not block reconciliation of this batch.
-  }
-  return {};
-}
 
 function isScheduledProposal(params: Record<string, unknown>) {
   return params.executionMode === "once" || params.executionMode === "daily";

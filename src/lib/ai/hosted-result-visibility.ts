@@ -1,20 +1,7 @@
 import { prisma } from "@/lib/db";
 import { ASSISTANT_ORIGIN_SELECT, loadActionDisclosure, reprojectStoredQueryResult } from "./hosted-disclosure";
 import type { HostedActionSession } from "./hosted-helpers";
-import { sanitizeHostedActionForVisibleServers, visibleTrafficSummary } from "./hosted-snapshot";
-
-export function parseStoredObject(raw: string | null | undefined): Record<string, unknown> {
-  if (!raw) return {};
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>;
-    }
-  } catch {
-    // ignore malformed JSON
-  }
-  return {};
-}
+import { sanitizeHostedActionForVisibleServers, storedRecord, visibleTrafficSummary } from "./hosted-snapshot";
 
 /** Fields of a stored result a partially visible action may still show: identifiers and outcome, never content. */
 const PARTIAL_RESULT_FIELDS = [
@@ -65,7 +52,7 @@ export function sanitizeStoredActionResult(
 ): string | null {
   if (!rawResult) return rawResult ?? null;
   if (visibleServerIds === null) return rawResult;
-  const parsed = parseStoredObject(rawResult);
+  const parsed = storedRecord(rawResult);
   if (!visibleTrafficSummary(rawResult, visibleServerIds, actionType)) return JSON.stringify({ redacted: true });
   // Safe queries can return arbitrary objects, arrays, or legacy malformed
   // text. When no target is visible, never copy the opaque result or errors.
