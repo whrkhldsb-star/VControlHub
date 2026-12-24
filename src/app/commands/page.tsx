@@ -11,7 +11,7 @@ import { Notice } from "@/components/ui-primitives";
 import { commandToWriteAgain } from "@/lib/command/powershell-script";
 import { localizeRequestTitle } from "@/lib/i18n/request-title";
 import { getServerLocale, t } from "@/lib/i18n/translations";
-import { DirectCommandComposer, type CommandDraft } from "./direct-command-composer";
+import { DirectCommandComposer, type CommandDraft } from "@/components/command/direct-command-composer";
 
 export const dynamic = "force-dynamic";
 

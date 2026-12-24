@@ -80,7 +80,7 @@ vi.mock("@/lib/http/api-client", async (importOriginal) => ({
   api: { get: vi.fn(), put: vi.fn() },
 }));
 
-vi.mock("../ssh-terminal-context", () => ({
+vi.mock("@/components/ssh-terminal-context", () => ({
   useSshTerminal: () => ({
     openTerminal: vi.fn(),
     isOpen: false,

@@ -3,7 +3,7 @@
 import { ActionButton, ButtonLink, type ButtonSize } from "@/components/action-button";
 import { Server } from "@/components/icons";
 import { useI18n } from "@/lib/i18n/use-locale";
-import { useOptionalSshTerminal } from "./ssh-terminal-context";
+import { useOptionalSshTerminal } from "@/components/ssh-terminal-context";
 
 type Props = {
   serverId: string;

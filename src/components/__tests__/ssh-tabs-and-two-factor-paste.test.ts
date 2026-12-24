@@ -62,7 +62,7 @@ afterEach(() => {
 
 describe("S2-P2-8 · another shell on the same server, and no misclick that ends a live one", () => {
   it("opens a new tab for New session and still focuses the open one by default", async () => {
-    const { INITIAL_TERMINAL_STATE, terminalReducer } = await import("@/app/servers/ssh-terminal-context");
+    const { INITIAL_TERMINAL_STATE, terminalReducer } = await import("@/components/ssh-terminal-context");
     const server = { serverId: "srv_1", serverName: "web", host: "203.0.113.1:22" };
     let state = terminalReducer(INITIAL_TERMINAL_STATE, { type: "open", kind: "ssh", server });
     state = terminalReducer(state, { type: "open", kind: "ssh", server });

@@ -9,7 +9,7 @@ import { ActionButton } from "@/components/action-button";
 import { FormField } from "@/components/ui-primitives";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
-import { describeCronPreview, type ScheduleLastBackup } from "@/app/backups/schedule-preview";
+import { describeCronPreview, type ScheduleLastBackup } from "@/components/backup/schedule-preview";
 
 export type BackupSchedule = {
 	id: string;

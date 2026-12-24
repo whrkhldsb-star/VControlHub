@@ -26,7 +26,7 @@ import { StatusBadge } from "@/components/status-badge";
 import { ServerTargetPicker, type ServerTarget } from "@/components/command/server-target-picker";
 import { ServerTargetStatus, type ServerTargetReason } from "@/components/command/server-target-status";
 import { ReachableFirst } from "@/components/command/reachable-first";
-import { DEFAULT_ROLLOUT, RolloutFields, type Rollout } from "./rollout-fields";
+import { DEFAULT_ROLLOUT, RolloutFields, type Rollout } from "@/components/command/rollout-fields";
 
 export type CommandTargetOption = {
 	id: string;

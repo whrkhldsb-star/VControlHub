@@ -4,7 +4,7 @@ import { ActionButton } from "@/components/action-button";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { ServerConnectionAction } from "./server-connection-action";
 import type { ServerOverviewDetailsServer } from "./server-overview-details";
-import { useSshTerminal } from "./ssh-terminal-context";
+import { useSshTerminal } from "@/components/ssh-terminal-context";
 
 type Props = {
 	server: Pick<ServerOverviewDetailsServer, "id" | "name" | "host" | "port" | "operatingSystem" | "storageNode">;

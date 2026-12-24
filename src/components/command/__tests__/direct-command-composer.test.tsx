@@ -2,7 +2,7 @@ import { fireEvent, screen, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 import { api } from "@/lib/http/api-client";
-import { DirectCommandComposer, type ComposerProps } from "../direct-command-composer";
+import { DirectCommandComposer, type ComposerProps } from "@/components/command/direct-command-composer";
 
 vi.mock("@/lib/http/api-client", () => ({ api: { post: vi.fn() } }));
 const servers = [{ id: "a", name: "Alpha", host: "a.local" }, { id: "b", name: "Beta", host: "b.local" }, { id: "c", name: "Offline", host: "c.local", available: false }];

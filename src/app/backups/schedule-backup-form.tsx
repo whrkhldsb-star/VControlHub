@@ -16,7 +16,7 @@ import { ActionButton } from "@/components/action-button";
 import { Badge } from "@/components/ui-primitives";
 import { UI_INPUT, type Tone } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
-import { describeCronPreview, lastBackupState } from "./schedule-preview";
+import { describeCronPreview, lastBackupState } from "@/components/backup/schedule-preview";
 import { clearIfUnchanged } from "@/lib/ui/form-draft";
 
 /* ── Types ────────────────────────────────────────────────── */

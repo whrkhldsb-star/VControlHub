@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 
-import { DrillChecks, readDrillChecks } from "@/app/backups/drill-checks";
+import { DrillChecks, readDrillChecks } from "@/components/backup/drill-checks";
 import { api } from "@/lib/http/api-client";
 import { localizeJobEventMessage } from "@/lib/i18n/structured-message";
 import { useI18n } from "@/lib/i18n/use-locale";

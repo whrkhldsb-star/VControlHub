@@ -52,7 +52,7 @@ vi.mock("@/components/submit-button", () => ({
 }));
 
 const { openTerminal, openRemoteDesktop } = vi.hoisted(() => ({ openTerminal: vi.fn(), openRemoteDesktop: vi.fn() }));
-vi.mock("../ssh-terminal-context", () => ({
+vi.mock("@/components/ssh-terminal-context", () => ({
   useOptionalSshTerminal: () => ({ openRemoteDesktop }),
   useSshTerminal: () => ({
     openTerminal,

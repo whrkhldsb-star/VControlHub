@@ -10,7 +10,7 @@ import { TERMINAL_PILL_DOCK, TerminalPill } from "@/components/ssh-terminal-pill
 import { parseSshTerminalKeepAlive, readSshTerminalKeepAlive } from "@/components/ssh-terminal-keep-alive";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { randomId } from "@/lib/ui/random-id";
-import { forgetTerminalTabs, loadTerminalTabs, saveTerminalTabs, stampTerminalTabs, terminalTabsKey } from "./terminal-tab-memory";
+import { forgetTerminalTabs, loadTerminalTabs, saveTerminalTabs, stampTerminalTabs, terminalTabsKey } from "@/components/ssh-terminal-tab-memory";
 
 const loadManager = () => import("@/components/ssh-terminal-manager").then(module => module.SshTerminalManager);
 const SshTerminalManager = dynamic(() => loadManager().catch(() => retryPanel(loadManager)), { loading: PanelLoading });

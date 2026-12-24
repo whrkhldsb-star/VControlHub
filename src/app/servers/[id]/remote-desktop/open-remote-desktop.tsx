@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 
-import { useSshTerminal } from "@/app/servers/ssh-terminal-context";
+import { useSshTerminal } from "@/components/ssh-terminal-context";
 
 /**
  * The remote desktop lives in the session workbench now, beside SSH

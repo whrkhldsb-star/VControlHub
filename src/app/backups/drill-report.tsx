@@ -5,7 +5,7 @@ import { getDomainStatusLabel } from "@/lib/i18n/domain-labels";
 import { operationTaskHref } from "@/lib/ui/deep-links";
 import type { Locale, TFn } from "@/lib/i18n/core";
 import { localizeStoredSentence } from "@/lib/i18n/stored-sentences";
-import { DrillChecks, readDrillChecks } from "./drill-checks";
+import { DrillChecks, readDrillChecks } from "@/components/backup/drill-checks";
 
 /** A rehearsal passed when it finished and every check it reports passed. */
 export function drillPassed(drill: Pick<BackupDrill, "status" | "result">) {

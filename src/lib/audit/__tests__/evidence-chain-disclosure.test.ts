@@ -75,7 +75,7 @@ vi.mock("@/lib/http/api-client", async (original) => ({
 	api: { post: h.apiPost },
 }));
 import { POST as submitCommand } from "@/app/api/commands/route";
-import { DirectCommandComposer } from "@/app/commands/direct-command-composer";
+import { DirectCommandComposer } from "@/components/command/direct-command-composer";
 import { getAuditEvidenceChain } from "@/lib/composition/audit-chain";
 import { isCommandDerivedTitle } from "@/lib/audit/command-title";
 import { listAuditLogs, prepareAuditExport } from "@/lib/audit/service";

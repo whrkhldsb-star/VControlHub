@@ -14,7 +14,7 @@ import { StatusBadge } from "@/components/status-badge";
 import { FormField, IconButton, InlineLoading, Notice } from "@/components/ui-primitives";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
-import { lastBackupState } from "@/app/backups/schedule-preview";
+import { lastBackupState } from "@/components/backup/schedule-preview";
 import { getDomainStatusLabel } from "@/lib/i18n/domain-labels";
 import { useVpsBackup } from "./use-vps-backup";
 import { PRESET_OPTIONS, ScheduleFormFields, formatDuration, scheduleFormFrom, scheduleOwnerActive } from "./vps-backup-schedule-form";

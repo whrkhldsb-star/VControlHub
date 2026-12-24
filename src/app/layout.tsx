@@ -26,7 +26,7 @@ import { PwaRegister } from "@/components/pwa-register";
 import { SentryProvider } from "@/components/sentry-provider";
 import { I18nProvider } from "@/lib/i18n/provider";
 import { ThemeProvider } from "@/lib/theme/provider";
-import { SshTerminalProvider } from "@/app/servers/ssh-terminal-context";
+import { SshTerminalProvider } from "@/components/ssh-terminal-context";
 import { getAppMetadataTitle, getAppDescription } from "@/lib/branding";
 import { getAppName } from "@/lib/settings/app-identity";
 import { readPrefixedCookieFromStore } from "@/lib/auth/cookie-prefix";

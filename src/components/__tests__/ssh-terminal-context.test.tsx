@@ -27,7 +27,7 @@ vi.mock("@/components/ssh-terminal-manager", () => ({
 	),
 }));
 
-import { INITIAL_TERMINAL_STATE, SshTerminalProvider, terminalReducer, useSshTerminal } from "../ssh-terminal-context";
+import { INITIAL_TERMINAL_STATE, SshTerminalProvider, terminalReducer, useSshTerminal } from "@/components/ssh-terminal-context";
 
 const alpha = { serverId: "srv_a", serverName: "Alpha", host: "10.0.0.1:22" };
 const beta = { serverId: "srv_b", serverName: "Beta", host: "10.0.0.2:22" };
