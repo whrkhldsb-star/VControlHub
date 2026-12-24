@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, type MouseEvent } from "react";
+import type { MouseEvent } from "react";
 import type { DownloadTask } from "./downloads-shared";
 import { getCategories, getStatusLabel, formatSpeed, urlTypeLabel } from "./downloads-shared";
 import { UI_INPUT } from "@/lib/ui/classes";
@@ -34,7 +34,7 @@ export function computePct(completed: string | null, total: string | null): numb
 	return Math.min(100, Math.max(0, Math.round((c / t) * 1000) / 10));
 }
 
-export const DownloadTaskRow = memo(function DownloadTaskRow({
+export function DownloadTaskRow({
 	task,
 	t,
 	locale = "zh",
@@ -127,7 +127,7 @@ export const DownloadTaskRow = memo(function DownloadTaskRow({
 			{/* Actions */}
 			<div className="mt-3 flex gap-2">
 				{task.status === "RUNNING" && task.aria2Gid && canManage && (
-					<ActionButton size="sm" variant="outline" onClick={() => onAction(task.id, "pause")}>
+					<ActionButton size="sm" variant="outline" loading={Boolean(busyActions[`${task.id}:pause`])} onClick={() => onAction(task.id, "pause")}>
 						{t("downloadsPage.action.pause")}
 					</ActionButton>
 				)}
@@ -150,17 +150,17 @@ export const DownloadTaskRow = memo(function DownloadTaskRow({
 					</span>
 				)}
 				{task.status === "PENDING" && task.aria2Gid && canManage && (
-					<ActionButton size="sm" variant="success" onClick={() => onAction(task.id, "resume")}>
+					<ActionButton size="sm" variant="success" loading={Boolean(busyActions[`${task.id}:resume`])} onClick={() => onAction(task.id, "resume")}>
 						{t("downloadsPage.action.resume")}
 					</ActionButton>
 				)}
 				{(task.status === "RUNNING" || task.status === "PENDING") && canManage && (
-					<ActionButton size="sm" variant="danger" onClick={() => onAction(task.id, "cancel")}>
+					<ActionButton size="sm" variant="danger" loading={Boolean(busyActions[`${task.id}:cancel`])} onClick={() => onAction(task.id, "cancel")}>
 						{t("downloadsPage.action.cancel")}
 					</ActionButton>
 				)}
 				{canManage && (
-					<ActionButton size="sm" variant="secondary" onClick={() => onAction(task.id, "refresh")}>
+					<ActionButton size="sm" variant="secondary" loading={Boolean(busyActions[`${task.id}:refresh`])} onClick={() => onAction(task.id, "refresh")}>
 						{busyActions[`${task.id}:refresh`] ? t("downloadsPage.action.refreshing") : t("downloadsPage.action.refresh")}
 					</ActionButton>
 				)}
@@ -186,44 +186,4 @@ export const DownloadTaskRow = memo(function DownloadTaskRow({
 			</div>
 		</article>
 	);
-}, (prev, next) => {
-	const p = prev.task, n = next.task;
-	return (
-		prev.canManage === next.canManage &&
-		p.id === n.id &&
-		p.status === n.status &&
-		p.url === n.url &&
-		p.progress === n.progress &&
-		p.fileName === n.fileName &&
-		p.completedBytes === n.completedBytes &&
-		p.totalBytes === n.totalBytes &&
-		p.downloadSpeed === n.downloadSpeed &&
-		p.fileSize === n.fileSize &&
-		p.errorMessage === n.errorMessage &&
-		p.maxSpeedKb === n.maxSpeedKb &&
-		p.relayMode === n.relayMode &&
-		p.isBatch === n.isBatch &&
-		p.category === n.category &&
-		p.aria2Gid === n.aria2Gid &&
-		p.targetPath === n.targetPath &&
-		p.createdAt === n.createdAt &&
-		p.server?.name === n.server?.name &&
-		p.server?.storageNode?.id === n.server?.storageNode?.id &&
-		p.server?.storageNode?.basePath === n.server?.storageNode?.basePath &&
-		p.creator?.id === n.creator?.id &&
-		p.creator?.username === n.creator?.username &&
-		p.creator?.displayName === n.creator?.displayName &&
-		p.downloadAccess?.href === n.downloadAccess?.href &&
-		p.downloadAccess?.statusLabel === n.downloadAccess?.statusLabel &&
-		p.downloadAccess?.description === n.downloadAccess?.description &&
-		p.downloadAccess?.label === n.downloadAccess?.label &&
-		p.downloadAccess?.mode === n.downloadAccess?.mode &&
-		p.downloadAccess?.transport === n.downloadAccess?.transport &&
-		p.downloadAccess?.fallbackHref === n.downloadAccess?.fallbackHref &&
-		prev.busyActions[`${p.id}:limit`] === next.busyActions[`${p.id}:limit`] &&
-		prev.busyActions[`${p.id}:refresh`] === next.busyActions[`${p.id}:refresh`] &&
-		prev.busyActions[`${p.id}:retry`] === next.busyActions[`${p.id}:retry`] &&
-		prev.downloadingIds[p.id] === next.downloadingIds[p.id] &&
-		prev.t === next.t
-	);
-});
+}

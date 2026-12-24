@@ -47,6 +47,8 @@ describe("CreateShareForm", () => {
       entryType: "FILE",
       permissionLevel: "download",
       maxDownloads: 3,
+      // As in the file picker: a day, unless another life is chosen.
+      expiresInHours: 24,
     });
   });
 

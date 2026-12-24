@@ -102,11 +102,14 @@ export function SharePolicyFields({
 	onChange,
 	disabled,
 	idPrefix = "share-picker",
+	expiryOnly = false,
 }: {
 	value: SharePolicyDraft;
 	onChange: (next: SharePolicyDraft) => void;
 	disabled?: boolean;
 	idPrefix?: string;
+	/** A link that only shows: nothing is downloaded, so there is no password or limit for it. */
+	expiryOnly?: boolean;
 }) {
 	const { t } = useI18n();
 	const [passwordVisible, setPasswordVisible] = useState(false);
@@ -155,7 +158,7 @@ export function SharePolicyFields({
 			{value.expiry === "never" ? (
 				<Notice tone="warning" compact>{t("sharesPage.picker.neverWarning")}</Notice>
 			) : null}
-			<div>
+			{expiryOnly ? null : <><div>
 				<label className="ui-label mb-1 block" htmlFor={`${idPrefix}-password`}>{t("sharesPage.create.password")}</label>
 				<div className="flex items-center gap-2">
 					<input
@@ -181,7 +184,7 @@ export function SharePolicyFields({
 					value={value.maxDownloads}
 					onChange={maxDownloads => set({ maxDownloads })}
 				/>
-			</div>
+			</div></>}
 		</fieldset>
 	);
 }

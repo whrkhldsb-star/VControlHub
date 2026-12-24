@@ -8,8 +8,7 @@ import { useI18n } from "@/lib/i18n/use-locale";
 import { copyText } from "@/lib/ui/clipboard";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { ActionButton } from "@/components/action-button";
-import { NumberInput } from "@/components/ui/number-input";
-import { ShareDownloadLimit, validDownloadLimit } from "./share-policy-fields";
+import { DEFAULT_SHARE_POLICY, SharePolicyFields, sharePolicyPayload } from "./share-policy-fields";
 import { Notice } from "@/components/ui-primitives";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
@@ -18,21 +17,6 @@ import { clearIfUnchanged } from "@/lib/ui/form-draft";
 interface StorageNode {
   id: string;
   name: string;
-}
-
-// The account PasswordField requires a new password; share passwords are optional.
-function PasswordField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
-  const { t } = useI18n();
-  const [visible, setVisible] = useState(false);
-  return (
-    <div>
-      <label htmlFor="share-password" className="ui-label block mb-1">{t("sharesPage.create.password")}</label>
-      <div className="flex items-center gap-2">
-        <input id="share-password" type={visible ? "text" : "password"} autoComplete="new-password" value={value} onChange={e => onChange(e.target.value)} placeholder={t("sharesPage.create.passwordPlaceholder")} className={UI_INPUT} />
-        <ActionButton size="xs" variant="ghost" type="button" aria-pressed={visible} onClick={() => setVisible(!visible)}>{t(visible ? "changePassword.hide" : "changePassword.show")}</ActionButton>
-      </div>
-    </div>
-  );
 }
 
 export function CreateShareForm({ nodes }: { nodes: StorageNode[] }) {
@@ -44,9 +28,7 @@ export function CreateShareForm({ nodes }: { nodes: StorageNode[] }) {
   const [entryType, setEntryType] = useState<"FILE" | "DIRECTORY">("DIRECTORY");
   const [permissionLevel, setPermissionLevel] = useState<"preview" | "download">("download");
   const [name, setName] = useState("");
-  const [expiresIn, setExpiresIn] = useState("");
-  const [maxDownloads, setMaxDownloads] = useState("");
-  const [password, setPassword] = useState("");
+  const [policy, setPolicy] = useState(DEFAULT_SHARE_POLICY);
   const [saving, setSaving] = useState(false);
   const [result, setResult] = useState<{ token: string; indexPartial?: boolean } | null>(null);
   const [copied, setCopied] = useState(false);
@@ -83,25 +65,19 @@ export function CreateShareForm({ nodes }: { nodes: StorageNode[] }) {
 
   const handleCreate = async () => {
     if (savingRef.current) return;
-    savingRef.current = true;
-    setSaving(true);
     setError("");
     setResult(null);
+    const checked = sharePolicyPayload(policy);
+    if (!checked.ok) { setError(t(checked.errorKey)); return; }
+    savingRef.current = true;
+    setSaving(true);
     try {
-      const body: Record<string, unknown> = { storageNodeId: nodeId, path, entryType, permissionLevel };
-      if (name.trim()) body.name = name.trim();
-      if (expiresIn) body.expiresInHours = Number(expiresIn);
-      if (!validDownloadLimit(maxDownloads)) { setError(t("sharesPage.picker.maxDownloadsInvalid")); return; }
-      if (maxDownloads.trim()) body.maxDownloads = Number(maxDownloads);
-      if (password && !password.trim()) { setError(t("backend.shareLink.passwordRequired")); return; }
-      if (password) body.password = password;
+      const body = { storageNodeId: nodeId, path, entryType, permissionLevel, ...(name.trim() ? { name: name.trim() } : {}), ...checked.payload };
       const data = await api.post<{ token: string; indexing?: { partial?: boolean } }>("/api/share-links", body);
       setResult({ token: data.token, indexPartial: Boolean(data.indexing?.partial) });
       clearIfUnchanged(setPath, path, "");
       clearIfUnchanged(setName, name, "");
-      clearIfUnchanged(setExpiresIn, expiresIn, "");
-      clearIfUnchanged(setMaxDownloads, maxDownloads, "");
-      clearIfUnchanged(setPassword, password, "");
+      clearIfUnchanged(setPolicy, policy, DEFAULT_SHARE_POLICY);
       router.refresh();
     } catch (e: unknown) {
       setError(getErrorMessage(e, t("sharesPage.create.errorFallback")));
@@ -155,10 +131,7 @@ export function CreateShareForm({ nodes }: { nodes: StorageNode[] }) {
                 onChange={(e) => {
                   const level = e.target.value as "preview" | "download";
                   setPermissionLevel(level);
-                  if (level === "preview") {
-                    setMaxDownloads("");
-                    setPassword("");
-                  }
+                  if (level === "preview") setPolicy((current) => ({ ...current, password: "", maxDownloads: "" }));
                 }}
                 data-input
                 className={cn(UI_INPUT)}
@@ -171,24 +144,9 @@ export function CreateShareForm({ nodes }: { nodes: StorageNode[] }) {
               <label className="ui-label block mb-1" htmlFor="createShareName">{t("sharesPage.create.name")}</label>
               <input id="createShareName" value={name} onChange={(e) => setName(e.target.value)} data-input className={cn(UI_INPUT)} />
             </div>
-            <div>
-              <label htmlFor="share-expires-in" className="ui-label block mb-1">{t("sharesPage.create.expires")}</label>
-              <NumberInput id="share-expires-in" integer min={0} value={Number(expiresIn)} onValueChange={n => setExpiresIn(n ? String(n) : "")} onBlur={e => { if (!e.target.value) setExpiresIn(""); }} placeholder="72" data-input className={cn(UI_INPUT)} />
-            </div>
-            {permissionLevel === "download" ? (
-              <>
-                <div>
-                  <label htmlFor="share-max-downloads" className="ui-label block mb-1">{t("sharesPage.create.maxDownloads")}</label>
-                  <ShareDownloadLimit id="share-max-downloads" value={maxDownloads} onChange={setMaxDownloads} />
-                </div>
-                <PasswordField value={password} onChange={setPassword} />
-              </>
-            ) : (
-              <Notice tone="warning" className="self-end sm:col-span-2">
-                {t("sharesPage.create.previewPolicyHint")}
-              </Notice>
-            )}
           </div>
+          <SharePolicyFields idPrefix="create-share" value={policy} onChange={setPolicy} expiryOnly={permissionLevel === "preview"} />
+          {permissionLevel === "preview" ? <Notice tone="warning" className="mt-3">{t("sharesPage.create.previewPolicyHint")}</Notice> : null}
 
           {error && <Notice tone="danger" compact>{error}</Notice>}
 

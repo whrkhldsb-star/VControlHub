@@ -7414,7 +7414,6 @@
   "sharesPage.create.entryType.DIRECTORY": "Directory: expose all indexed files under the path",
   "sharesPage.create.entryType.FILE": "Single file: only allow downloading that file",
   "sharesPage.create.name": "Name (optional)",
-  "sharesPage.create.expires": "Expires in (hours, empty=forever)",
   "sharesPage.create.maxDownloads": "Maximum downloads (empty=unlimited)",
   "sharesPage.create.maxDownloadsPlaceholder": "e.g. 10",
   "sharesPage.create.password": "Access password (optional)",

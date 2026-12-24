@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
+import { useRef, useState, type MouseEvent } from "react";
 import { ApiError } from "@/lib/http/api-client-error";
 import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -180,16 +180,7 @@ export function useDownloadActions({ tasks, refresh, applyManualRefresh, removeT
 		}
 	};
 
-	// The rows are memoized without regard to their callbacks (see the comparator in downloads-task-row), so what
-	// they are handed must not change and must always reach the handlers of the latest render: a row that outlives
-	// a filter change otherwise keeps reloading the list under the filter it was first shown with.
-	const handleActionRef = useRef(handleAction);
-	useEffect(() => {
-		handleActionRef.current = handleAction;
-	});
-	const onRowAction = useCallback((taskId: string, action: string) => {
-		void handleActionRef.current(taskId, action);
-	}, []);
+	const onRowAction = (taskId: string, action: string) => void handleAction(taskId, action);
 
 	const handleDownloadClick = (taskId: string) => (event: MouseEvent<HTMLAnchorElement>) => {
 		if (downloadingIds[taskId]) {

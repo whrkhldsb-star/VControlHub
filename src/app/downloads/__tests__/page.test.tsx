@@ -2,14 +2,14 @@ import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { requirePagePermissionMock } = vi.hoisted(() => ({
-  requirePagePermissionMock: vi.fn().mockResolvedValue({
+  requirePagePermissionMock: vi.fn(async () => ({
     userId: "u1",
     username: "operator",
     roles: ["operator"],
     permissions: ["storage:read", "storage:write"],
     currentTeamId: "team-a",
     mustChangePassword: false,
-  }),
+  })),
 }));
 
 vi.mock("@/lib/auth/page-guard", () => ({
@@ -31,10 +31,10 @@ vi.mock("../downloads-client", () => ({
 
 vi.mock("@/lib/db", () => ({
   prisma: {
-    storageNode: { findMany: vi.fn().mockResolvedValue([{ id: "node1" }]) },
-    userStorageAccess: { findMany: vi.fn().mockResolvedValue([]) },
+    storageNode: { findMany: vi.fn(async () => [{ id: "node1" }]) },
+    userStorageAccess: { findMany: vi.fn(async () => []) },
     server: {
-      findMany: vi.fn().mockResolvedValue([
+      findMany: vi.fn(async () => [
         {
           id: "srv1", teamId: "team-a", managementMode: "DIRECT", agentFileShares: [],
           name: "下载 VPS",
