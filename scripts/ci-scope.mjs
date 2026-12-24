@@ -13,7 +13,7 @@ import { pathToFileURL } from "node:url";
 export const DOCUMENT = /^(docs\/|LICENSE$)|\.md$/;
 const WORKFLOW = /^\.github\/workflows\//;
 const AGENT = /^agent-files\//;
-const IMAGE = /^(Dockerfile|\.dockerignore|docker|package(-lock)?\.json$|prisma\/|scripts\/(docker-smoke|release-migrate|seal-stored-secrets))/;
+const IMAGE = /^(Dockerfile|\.dockerignore|docker|package(-lock)?\.json$|prisma(\/|\.config\.ts$)|deploy\/(backup\.sh|check-upgrade-migrations\.mjs)$|scripts\/(docker-smoke|release-migrate|seal-stored-secrets|check-app-ready|check-ssh-gateway|backup\.mjs$|restore|lib\/(backup|restore)-))/;
 const PACKAGES = /^package(-lock)?\.json$/;
 
 const pages = (browser) => ({ name: `pages, ${browser}`, browser, groups: "public authenticated" });

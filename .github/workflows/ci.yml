@@ -48,6 +48,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           NIGHTLY: ${{ github.event_name == 'schedule' || inputs.nightly == true }}
+        shell: bash # with pipefail: without it the script's failure is lost in the pipe
         run: node scripts/ci-scope.mjs | tee -a "$GITHUB_OUTPUT"
 
   checks:
@@ -188,6 +189,7 @@ jobs:
         run: npx prisma migrate deploy
 
       - name: Fail on schema/migration drift
+        shell: bash
         env:
           SHADOW_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_migrate_shadow
         run: |
@@ -253,7 +255,7 @@ jobs:
     needs: scope
     if: needs.scope.outputs.image == 'true'
     name: Docker fresh-install smoke
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - *checkout
@@ -271,7 +273,7 @@ jobs:
     needs: scope
     if: needs.scope.outputs.code == 'true'
     name: browser (${{ matrix.name }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -454,7 +456,7 @@ jobs:
     needs: scope
     if: needs.scope.outputs.full == 'true'
     name: DAST baseline (optional surface probe)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
       NEXT_TELEMETRY_DISABLED: 1
@@ -591,13 +593,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
+      - *checkout
       - name: Every job this commit needed has passed
         env:
           RESULTS: ${{ toJSON(needs) }}
-        run: |
-          node -e '
-            const results = Object.entries(JSON.parse(process.env.RESULTS));
-            for (const [job, { result }] of results) console.log(result.padEnd(10), job);
-            const missing = results.filter(([job, { result }]) => result !== "success" && !(result === "skipped" && job !== "scope"));
-            if (missing.length) { console.log("::error::Not passed: " + missing.map(([job]) => job).join(", ")); process.exit(1); }
-          '
+        run: node scripts/ci-gate.mjs

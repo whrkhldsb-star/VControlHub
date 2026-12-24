@@ -45,8 +45,10 @@ jobs:
           node-version: 22
           cache: npm
 
+      # The registry answers with an error now and then, which says nothing about the release.
       - name: Install dependencies
-        run: npm ci
+        shell: bash
+        run: for try in 1 2 3; do npm ci && exit 0; echo "::warning::npm ci failed on try $try"; sleep 15; done; exit 1
 
       # A tag may point to a commit outside main. Check the exact release tree.
       - name: Verify migration chain applies to a fresh database
@@ -57,6 +59,7 @@ jobs:
           npx prisma migrate deploy
 
       - name: Fail on schema/migration drift
+        shell: bash
         env:
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_release_migrate
           SHADOW_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_release_shadow
@@ -82,17 +85,19 @@ jobs:
 
       # A commit whose version is not released yet gets the full CI run before main takes it, every check of `verify`
       # and more. It is not checked a second time here, which took three quarters of a release's half hour.
-      - name: Verify project
+      - name: Has CI verified this commit?
+        id: ci
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           green="$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
             -f head_sha="$(git rev-parse HEAD)" -f event=push -f status=success --jq .total_count)" || green=0
-          if [ "$green" -gt 0 ]; then
-            echo "CI verified this commit."
-          else
-            npm run verify
-          fi
+          echo "green=$green" >> "$GITHUB_OUTPUT"
+
+      # Without the token, which may write to the repository.
+      - name: Verify project
+        if: steps.ci.outputs.green == '0'
+        run: npm run verify
 
       - name: Build versioned source package
         run: |
@@ -138,6 +143,7 @@ jobs:
           sha256sum vch-manifest-* > vch-manifest.sha256
 
       - name: Prepare unsigned metadata and offline signing instructions
+        shell: bash
         working-directory: dist
         run: |
           node --input-type=module <<'NODE'

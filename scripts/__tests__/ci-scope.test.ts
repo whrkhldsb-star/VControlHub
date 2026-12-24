@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { load } from "js-yaml";
 import { describe, expect, it } from "vitest";
+import { notPassed } from "../ci-gate.mjs";
 import { scopeOf } from "../ci-scope.mjs";
 
 const change = (files: string[] | null, run: Partial<Parameters<typeof scopeOf>[0]> = {}) => scopeOf({ byHand: false, nightly: false, verified: false, released: true, files, ...run });
@@ -28,6 +29,13 @@ describe("what a CI run checks", () => {
 		expect(change(["package-lock.json"])).toMatchObject({ code: true, image: true, packages: true });
 	});
 
+	it("builds the image when a file changed that is copied into it", () => {
+		const copied = [...readFileSync(join(__dirname, "../../Dockerfile"), "utf8").matchAll(/^COPY --from=builder (.+) \S+$/gm)].flatMap(([, files]) => files!.split(" "))
+			.map((file) => file.replace("/app/", "")).filter((file) => !/^(\.next|dist|node_modules|public|src\/generated)(\/|$)/.test(file));
+		expect(copied.length).toBeGreaterThan(10);
+		expect(copied.filter((file) => !change([file === "prisma/migrations" ? "prisma/migrations/x/migration.sql" : file]).image)).toEqual([]);
+	});
+
 	it("checks every part of the pipeline when the pipeline itself changed", () => {
 		expect(change([".github/workflows/ci.yml"])).toMatchObject({ code: true, agent: true, image: true, packages: true, full: false });
 	});
@@ -47,7 +55,28 @@ describe("what a CI run checks", () => {
 });
 
 describe("the CI check that main asks for", () => {
-	const { jobs } = load(readFileSync(join(__dirname, "../../.github/workflows/ci.yml"), "utf8")) as { jobs: Record<string, { name?: string; if?: string; needs?: string[] }> };
+	const workflow = (name: string) => load(readFileSync(join(__dirname, "../../.github/workflows", name), "utf8")) as { jobs: Record<string, { name?: string; if?: string; needs?: string[]; steps: Array<{ name?: string; run?: string; shell?: string }> }> };
+	const { jobs } = workflow("ci.yml");
+
+	it("is red when nothing said what the commit needs, although every job was left out", () => {
+		const results = (scope: object, others: Record<string, string> = {}) => ({
+			scope: { result: "success", ...scope },
+			...Object.fromEntries(Object.keys(jobs).filter((job) => job !== "scope" && job !== "ci").map((job) => [job, { result: others[job] ?? "skipped" }])),
+		});
+		expect(notPassed(results({ outputs: {} }))).toEqual(["scope, which did not say what this commit needs"]);
+		expect(notPassed(results({ outputs: { run: "true" } }))).toEqual(["checks", "unit-tests"]);
+		expect(notPassed(results({ outputs: { run: "true" } }, { checks: "success", "unit-tests": "success", browser: "failure", docker: "cancelled" }))).toEqual(["docker", "browser"]);
+		expect(notPassed(results({ outputs: { run: "true" } }, { checks: "success", "unit-tests": "success" }))).toEqual([]);
+		expect(notPassed(results({ outputs: { run: "false" } }))).toEqual([]);
+		expect(notPassed(results({ result: "failure", outputs: {} }))).toContain("scope");
+	});
+
+	it("loses no failure in a pipe", () => {
+		// GitHub's own shell for a step has no pipefail; `shell: bash` has. A pipe that ends in || says itself what then happens.
+		const steps = ["ci.yml", "release.yml"].flatMap((name) => Object.values(workflow(name).jobs).flatMap((job) => job.steps));
+		const lost = steps.filter(({ run, shell }) => run && /[^|]\|[^|]/.test(run.replace(/\$\{\{[\s\S]*?\}\}|'[^']*'/g, "")) && shell !== "bash" && !run.includes("pipefail"));
+		expect(lost.map((step) => step.name)).toEqual([]);
+	});
 
 	it("runs the unit tests for documents and the Agent too, which some of them read", () => {
 		for (const job of ["checks", "unit-tests"]) expect(jobs[job]!.if).toBe("needs.scope.outputs.run == 'true'");
