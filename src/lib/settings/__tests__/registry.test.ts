@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { ValidationError } from "@/lib/errors";
 import { RUNTIME_SETTING_DEFINITIONS, RUNTIME_SETTING_KEYS, isRuntimeSettingKey } from "../runtime-definitions";
 import { resolveRuntimeSettingSummary } from "../runtime-values";
-import { isSensitiveKey, SETTING_DEFAULTS, SETTING_VALUE_SCHEMAS, SettingKey, VALID_SETTING_KEYS } from "../schema";
+import { isSensitiveKey, SETTING_DEFAULTS, SETTING_VALUE_SCHEMAS, VALID_SETTING_KEYS } from "../schema";
 import { isValidSettingKey, normalizeStoredSetting } from "../service";
 
 describe("public setting definitions", () => {
@@ -24,10 +24,29 @@ describe("public setting definitions", () => {
 		for (const key of ["offsite.access-key-id", "legacy.apiKey", "private.password"]) {
 			expect(isSensitiveKey(key)).toBe(true);
 			expect(isValidSettingKey(key)).toBe(false);
-			expect(SettingKey.safeParse(key).success).toBe(false);
 			expect(normalizeStoredSetting(key, "private")).toBe("private");
 		}
 		expect(isValidSettingKey("toString")).toBe(false);
+	});
+
+	it("says what is wrong with a value, and names the part of a list that does not fit", () => {
+		const refusal = (key: string, value: string) => {
+			try { return normalizeStoredSetting(key, value); } catch (error) { return error instanceof ValidationError ? error.message : error; }
+		};
+		expect(refusal("platform.name", "  ")).toBe("平台名称不能为空");
+		expect(refusal("platform.name", "名".repeat(81))).toBe("平台名称不能超过 80 个字符");
+		expect(refusal("platform.logo", "ftp://a/b.png")).toBe("Logo URL 仅支持 http(s) 或站内路径");
+		expect(refusal("password.minLength", "7")).toBe("“密码最小长度”必须在 8–128 之间");
+		expect(refusal("password.minLength", " ")).toBe("“密码最小长度”必须是数字");
+		expect(refusal("smtp.port", "")).toBe("587");
+		expect(refusal("smtp.alertRecipients", "a@b.cn；wrong\nc@d.cn")).toBe("告警收件人地址格式无效：wrong");
+		expect(refusal("smtp.alertRecipients", " a@b.cn；\nc@d.cn ")).toBe("a@b.cn,c@d.cn");
+		expect(refusal("telegram.chatId", "-100123, me")).toBe("Telegram Chat ID 格式无效：me（应为数字或 @channelusername）");
+		expect(refusal("platform.defaultTheme", " Light ")).toBe("light");
+		expect(refusal("platform.defaultLocale", "fr")).toBe("默认语言只能是 zh 或 en");
+		expect(refusal("security.sshEnforceHostKeyPin", " ")).toBe("");
+		expect(refusal("offsite.retentionDays", "12.3")).toBe("“异地备份（S3 兼容） · 保留天数”必须是数字");
+		expect(refusal("ai.maxFullAutoTtlMinutes", "1")).toBe("“全自动模式最长时限（分钟）”的值无效");
 	});
 
 	it("uses each runtime definition for bounds, blank resets and restart flags", () => {

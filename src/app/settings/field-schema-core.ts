@@ -1,5 +1,6 @@
 import type { NotificationTestChannel } from "@/lib/settings/channel-values";
 import { isPlatformLogoUrl } from "@/lib/settings/field-predicates";
+import { RUNTIME_SETTING_DEFINITIONS, type RuntimeSettingKey } from "@/lib/settings/runtime-definitions";
 import type { NavGlyph } from "@/components/nav-icons";
 
 /**
@@ -11,8 +12,8 @@ import type { NavGlyph } from "@/components/nav-icons";
  * The rendering layer resolves them via t(key) / t(key, params).
  *
  * Adding a new setting:
- *   1. Backend: add the key to settings/schema and its default to settings/service or settings/runtime-definitions
- *   2. Add a FieldDef to the appropriate section's fields[]
+ *   1. Add the key with its default and rule to settings/schema (a number: to settings/runtime-definitions)
+ *   2. Add a FieldDef to the appropriate section's fields[] (a number: runtimeNumber("the.key"))
  *   3. Add the i18n keys to src/lib/i18n/dictionaries/settings-page.ts
  *   4. (Optional) For a new section, add a SectionDef to SETTINGS_SCHEMA
  *
@@ -95,16 +96,23 @@ export const validateLogoUrl = (value: string): FieldValidationError | null =>
 
 /* ── Factory ─────────────────────────────────────────────── */
 
-export function runtimeNumber(key: string, labelKey: string, defaultValue: string, min: number, max: number): FieldDef {
+export function numberField(key: string, { defaultValue, min, max }: { defaultValue: number; min: number; max: number }, riskLevel: FieldRiskLevel): FieldDef {
 	return {
 		key,
-		labelKey,
+		labelKey: `settingsClient.field.${key}.label`,
+		helperTextKey: `settingsClient.field.${key}.helper`,
 		type: "number",
-		defaultValue,
+		defaultValue: String(defaultValue),
 		min,
 		max,
 		validate: (value) => parseInteger(value, min, max),
+		riskLevel,
 	};
+}
+
+/** A number of the runtime registry, which holds its default and limits. */
+export function runtimeNumber(key: RuntimeSettingKey, riskLevel: FieldRiskLevel = "medium"): FieldDef {
+	return numberField(key, RUNTIME_SETTING_DEFINITIONS[key], riskLevel);
 }
 
 /* ── Schema ──────────────────────────────────────────────── */

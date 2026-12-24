@@ -1,5 +1,9 @@
-import { parseInteger, runtimeNumber, validateLogoUrl, type SectionDef } from "./field-schema-core";
+import { numberField, runtimeNumber, validateLogoUrl, type SectionDef } from "./field-schema-core";
+import { PASSWORD_MIN_LENGTH } from "@/lib/settings/field-predicates";
 import { IconGlobe, IconKey, IconShield, IconSliders } from "@/components/nav-icons";
+
+/** These numbers stand without a sentence of their own: what they mean is in their name and the line below the box. */
+const shortNumber = (...field: Parameters<typeof runtimeNumber>) => ({ ...runtimeNumber(...field), helperTextKey: undefined });
 
 export const BASE_SETTINGS_SECTIONS: SectionDef[] = [
 	{
@@ -69,28 +73,8 @@ export const BASE_SETTINGS_SECTIONS: SectionDef[] = [
 		defaultOpen: true,
 		saveMessageKey: "settingsClient.schema.section.password.saveMessage",
 		fields: [
-			{
-				key: "session.timeout",
-				labelKey: "settingsClient.field.session.timeout.label",
-				type: "number",
-				placeholderKey: "settingsClient.field.session.timeout.placeholder",
-				min: 300,
-				max: 2_592_000,
-				helperTextKey: "settingsClient.field.session.timeout.helper",
-				validate: (value) => parseInteger(value, 300, 2_592_000),
-				riskLevel: "high",
-			},
-			{
-				key: "password.minLength",
-				labelKey: "settingsClient.field.password.minLength.label",
-				type: "number",
-				placeholderKey: "settingsClient.field.password.minLength.placeholder",
-				min: 8,
-				max: 128,
-				helperTextKey: "settingsClient.field.password.minLength.helper",
-				validate: (value) => parseInteger(value, 8, 128),
-				riskLevel: "high",
-			},
+			runtimeNumber("session.timeout", "high"),
+			numberField("password.minLength", PASSWORD_MIN_LENGTH, "high"),
 			{ key: "password.requireUppercase", labelKey: "settingsClient.field.password.requireUppercase.label", type: "switch", riskLevel: "medium" },
 			{ key: "password.requireNumber", labelKey: "settingsClient.field.password.requireNumber.label", type: "switch", riskLevel: "medium" },
 			{ key: "password.requireSpecial", labelKey: "settingsClient.field.password.requireSpecial.label", type: "switch", riskLevel: "medium" },
@@ -107,17 +91,17 @@ export const BASE_SETTINGS_SECTIONS: SectionDef[] = [
 		noticeBannerKey: "settingsClient.schema.section.runtime.noticeBanner",
 		saveMessageKey: "settingsClient.schema.section.runtime.saveMessage",
 		fields: [
-			Object.assign(runtimeNumber("runtime.commandExecutionTimeoutMs", "settingsClient.field.runtime.commandExecutionTimeoutMs.label", "300000", 5_000, 3_600_000), { riskLevel: "high" as const }),
-			Object.assign(runtimeNumber("runtime.commandOutputLimitBytes", "settingsClient.field.runtime.commandOutputLimitBytes.label", "262144", 4_096, 10_485_760), { riskLevel: "medium" as const }),
-			Object.assign(runtimeNumber("runtime.commandStaleRunningAfterMs", "settingsClient.field.runtime.commandStaleRunningAfterMs.label", "600000", 30_000, 86_400_000), { riskLevel: "high" as const }),
-			Object.assign(runtimeNumber("runtime.commandExecutionHeartbeatMs", "settingsClient.field.runtime.commandExecutionHeartbeatMs.label", "60000", 5_000, 600_000), { riskLevel: "medium" as const }),
-			Object.assign(runtimeNumber("runtime.commandReconcileIntervalMs", "settingsClient.field.runtime.commandReconcileIntervalMs.label", "60000", 5_000, 3_600_000), { riskLevel: "medium" as const }),
-			Object.assign(runtimeNumber("runtime.sftpSyncDirectoryTimeoutMs", "settingsClient.field.runtime.sftpSyncDirectoryTimeoutMs.label", "60000", 5_000, 1_800_000), { riskLevel: "medium" as const }),
-			Object.assign(runtimeNumber("runtime.sshWsHeartbeatIntervalMs", "settingsClient.field.runtime.sshWsHeartbeatIntervalMs.label", "25000", 5_000, 600_000), { riskLevel: "medium" as const }),
-			Object.assign(runtimeNumber("runtime.sshKeepaliveIntervalMs", "settingsClient.field.runtime.sshKeepaliveIntervalMs.label", "30000", 5_000, 600_000), { riskLevel: "medium" as const }),
-			Object.assign(runtimeNumber("runtime.sshKeepaliveCountMax", "settingsClient.field.runtime.sshKeepaliveCountMax.label", "60", 1, 60), { riskLevel: "medium" as const }),
-			Object.assign(runtimeNumber("runtime.rdpIdleTimeoutSec", "settingsClient.field.runtime.rdpIdleTimeoutSec.label", "0", 0, 86_400), { riskLevel: "high" as const }),
-			Object.assign(runtimeNumber("runtime.rdpMaxSessionSec", "settingsClient.field.runtime.rdpMaxSessionSec.label", "0", 0, 86_400), { riskLevel: "high" as const }),
+			shortNumber("runtime.commandExecutionTimeoutMs", "high"),
+			shortNumber("runtime.commandOutputLimitBytes"),
+			shortNumber("runtime.commandStaleRunningAfterMs", "high"),
+			shortNumber("runtime.commandExecutionHeartbeatMs"),
+			shortNumber("runtime.commandReconcileIntervalMs"),
+			shortNumber("runtime.sftpSyncDirectoryTimeoutMs"),
+			shortNumber("runtime.sshWsHeartbeatIntervalMs"),
+			shortNumber("runtime.sshKeepaliveIntervalMs"),
+			shortNumber("runtime.sshKeepaliveCountMax"),
+			shortNumber("runtime.rdpIdleTimeoutSec", "high"),
+			shortNumber("runtime.rdpMaxSessionSec", "high"),
 			{
 				key: "runtime.sshIdleTimeoutSec",
 				labelKey: "settingsClient.field.sshIdleTimeout.label",
@@ -150,8 +134,9 @@ export const BASE_SETTINGS_SECTIONS: SectionDef[] = [
 				helperTextKey: "settingsClient.field.rdp.webpImages.helper",
 				riskLevel: "low",
 			},
-			Object.assign(runtimeNumber("runtime.operationTaskListLimit", "settingsClient.field.runtime.operationTaskListLimit.label", "100", 20, 500), { riskLevel: "medium" as const }),
-			Object.assign(runtimeNumber("runtime.aiProviderListLimit", "settingsClient.field.runtime.aiProviderListLimit.label", "100", 10, 500), { riskLevel: "medium" as const }),
-			Object.assign(runtimeNumber("runtime.aiConversationListLimit", "settingsClient.field.runtime.aiConversationListLimit.label", "200", 20, 1_000), { riskLevel: "medium" as const }),
+			shortNumber("runtime.operationTaskListLimit"),
+			shortNumber("runtime.aiProviderListLimit"),
+			shortNumber("runtime.aiConversationListLimit"),
 		],
-	},];
+	},
+];

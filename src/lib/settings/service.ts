@@ -82,7 +82,6 @@ export async function getSettingUpdateMetadata(keys: string[]): Promise<Record<s
 		prisma.setting.findMany({
 			where: { key: { in: uniqueKeys } },
 			select: { key: true, updatedAt: true, updatedBy: true },
-			take: 500, // P2: uniqueKeys 已外部限,500 作 hard 上界
 		}),
 		prisma.auditLog.findMany({
 			where: { action: "settings.update" },
@@ -138,7 +137,6 @@ export async function getAllSettingsMasked(): Promise<Record<string, string>> {
 	return masked;
 }
 
-/** `actorId`: the user making the change (null for system writes). */
 /** A secret is stored encrypted; an empty one is stored empty (it means "not set"). */
 export function toStoredValue(key: string, value: string): string {
 	return isSensitiveKey(key) && value !== "" ? encrypt(value) : value;
@@ -147,9 +145,11 @@ export function toStoredValue(key: string, value: string): string {
 export function normalizeStoredSetting(key: string, value: string): string {
 	if (!isValidSettingKey(key)) return value;
 	if (isRuntimeSettingKey(key)) return normalizeRuntimeSettingValue(key, value);
-	const result = SETTING_VALUE_SCHEMAS[key].safeParse(value);
-	if (!result.success) throw settingRefusal(key);
-	return result.data;
+	const { data, error } = SETTING_VALUE_SCHEMAS[key].safeParse(value);
+	if (data !== undefined) return data;
+	// A rule with a sentence of its own names it as its message; the others leave zod's.
+	const issue = error?.issues[0];
+	throw settingRefusal(key, issue?.message.startsWith("backend.settings.") ? issue.message : undefined, issue?.code === "custom" ? issue.params : undefined);
 }
 
 const AI_OPS_BINDING_SETTING_KEYS = new Set(["ai.ops.mode", "ai.ops.provider", "ai.ops.providerBinding"]);

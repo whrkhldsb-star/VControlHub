@@ -5,8 +5,8 @@ type RuntimeSettingDefinition = {
   defaultValue: number;
   min: number;
   max: number;
-  label: string;
   unit: string;
+  /** Dictionary key of the sentence that says when a change takes effect. */
   applies: string;
   requiresRestart: boolean;
 };
@@ -17,9 +17,8 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     defaultValue: 5 * 60 * 1000,
     min: 5_000,
     max: 60 * 60 * 1000,
-    label: "Command execution timeout",
     unit: "ms",
-    applies: "Takes effect immediately for newly started command targets",
+    applies: "settingsClient.runtime.applies.commandTarget",
     requiresRestart: false,
   },
   "runtime.commandOutputLimitBytes": {
@@ -27,9 +26,8 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     defaultValue: 256 * 1024,
     min: 4 * 1024,
     max: 10 * 1024 * 1024,
-    label: "Command output retention limit",
     unit: "bytes",
-    applies: "Takes effect immediately for newly started command targets",
+    applies: "settingsClient.runtime.applies.commandTarget",
     requiresRestart: false,
   },
   "runtime.commandStaleRunningAfterMs": {
@@ -37,9 +35,8 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     defaultValue: 10 * 60 * 1000,
     min: 30_000,
     max: 24 * 60 * 60 * 1000,
-    label: "Command stuck detection time",
     unit: "ms",
-    applies: "Takes effect immediately for the next command maintenance scan",
+    applies: "settingsClient.runtime.applies.commandScan",
     requiresRestart: false,
   },
   "runtime.commandExecutionHeartbeatMs": {
@@ -47,9 +44,8 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     defaultValue: 60_000,
     min: 5_000,
     max: MAX_COMMAND_HEARTBEAT_MS,
-    label: "Command execution heartbeat interval",
     unit: "ms",
-    applies: "Takes effect immediately for newly started background command executions",
+    applies: "settingsClient.runtime.applies.backgroundCommand",
     requiresRestart: false,
   },
   "runtime.commandReconcileIntervalMs": {
@@ -57,9 +53,8 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     defaultValue: 60_000,
     min: 5_000,
     max: 60 * 60 * 1000,
-    label: "Command maintenance scan interval",
     unit: "ms",
-    applies: "Requires service restart to reschedule the background scan timer",
+    applies: "settingsClient.runtime.applies.scanTimer",
     requiresRestart: true,
   },
   "runtime.sftpSyncDirectoryTimeoutMs": {
@@ -67,9 +62,8 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     defaultValue: 60_000,
     min: 5_000,
     max: 30 * 60 * 1000,
-    label: "SFTP single directory sync timeout",
     unit: "ms",
-    applies: "Takes effect immediately for newly started SFTP syncs",
+    applies: "settingsClient.runtime.applies.sync",
     requiresRestart: false,
   },
   "runtime.sshWsHeartbeatIntervalMs": {
@@ -77,9 +71,8 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     defaultValue: 25_000,
     min: 5_000,
     max: 10 * 60 * 1000,
-    label: "SSH terminal WebSocket heartbeat interval",
     unit: "ms",
-    applies: "Requires SSH WebSocket service restart to take effect",
+    applies: "settingsClient.runtime.applies.sshService",
     requiresRestart: true,
   },
   "runtime.sshKeepaliveIntervalMs": {
@@ -87,9 +80,8 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     defaultValue: 30_000,
     min: 5_000,
     max: 10 * 60 * 1000,
-    label: "SSH keepalive interval",
     unit: "ms",
-    applies: "Requires SSH WebSocket service restart to take effect",
+    applies: "settingsClient.runtime.applies.sshService",
     requiresRestart: true,
   },
   "runtime.sshKeepaliveCountMax": {
@@ -97,9 +89,8 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     defaultValue: 60,
     min: 1,
     max: 60,
-    label: "SSH keepalive tolerance count",
     unit: "times",
-    applies: "Requires SSH WebSocket service restart to take effect",
+    applies: "settingsClient.runtime.applies.sshService",
     requiresRestart: true,
   },
   "runtime.sshIdleTimeoutSec": {
@@ -107,9 +98,8 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     defaultValue: 0,
     min: 0,
     max: 7200,
-    label: "SSH idle timeout",
     unit: "seconds",
-    applies: "Takes effect for newly opened terminals; 0 means never idle-disconnect (forced keepalive)",
+    applies: "settingsClient.runtime.applies.terminal",
     requiresRestart: false,
   },
   "runtime.rdpIdleTimeoutSec": {
@@ -117,9 +107,8 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     defaultValue: 0,
     min: 0,
     max: 86400,
-    label: "RDP idle timeout",
     unit: "seconds",
-    applies: "Takes effect for newly opened RDP sessions; counts time without keyboard or mouse input; 0 means never (dead browsers are still detected by the transport timeout)",
+    applies: "settingsClient.runtime.applies.rdpIdle",
     requiresRestart: false,
   },
   "runtime.rdpMaxSessionSec": {
@@ -127,9 +116,8 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     defaultValue: 0,
     min: 0,
     max: 86400,
-    label: "RDP maximum session duration",
     unit: "seconds",
-    applies: "Takes effect for newly opened RDP sessions; the page does not reconnect by itself afterwards; 0 means no absolute cap",
+    applies: "settingsClient.runtime.applies.rdpLimit",
     requiresRestart: false,
   },
   "runtime.operationTaskListLimit": {
@@ -137,9 +125,8 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     defaultValue: 100,
     min: 20,
     max: 500,
-    label: "Task center list limit",
     unit: "items",
-    applies: "Takes effect immediately for new task center page/API queries",
+    applies: "settingsClient.runtime.applies.taskQuery",
     requiresRestart: false,
   },
   "runtime.aiProviderListLimit": {
@@ -147,9 +134,8 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     defaultValue: 100,
     min: 10,
     max: 500,
-    label: "AI provider list limit",
     unit: "items",
-    applies: "Takes effect immediately for new AI provider page/API queries",
+    applies: "settingsClient.runtime.applies.providerQuery",
     requiresRestart: false,
   },
   "runtime.aiConversationListLimit": {
@@ -157,9 +143,8 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     defaultValue: 200,
     min: 20,
     max: 1000,
-    label: "AI conversation list limit",
     unit: "items",
-    applies: "Takes effect immediately for new AI conversation page/API queries",
+    applies: "settingsClient.runtime.applies.conversationQuery",
     requiresRestart: false,
   },
   // ── Security ──────────────────────────────────────────────
@@ -168,9 +153,8 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     defaultValue: 5,
     min: 3,
     max: 50,
-    label: "Failed logins before a client address is locked",
     unit: "attempts",
-    applies: "Takes effect immediately for the next failed login",
+    applies: "settingsClient.runtime.applies.failedLogin",
     requiresRestart: false,
   },
   "security.loginLockoutAccountFailures": {
@@ -178,9 +162,8 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     defaultValue: 25,
     min: 5,
     max: 500,
-    label: "Failed logins before an account is locked for every address",
     unit: "attempts",
-    applies: "Takes effect immediately for the next failed login",
+    applies: "settingsClient.runtime.applies.failedLogin",
     requiresRestart: false,
   },
   "security.loginLockoutMinutes": {
@@ -188,9 +171,17 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     defaultValue: 15,
     min: 1,
     max: 1440,
-    label: "Login lockout duration",
     unit: "minutes",
-    applies: "Takes effect immediately for the next lockout",
+    applies: "settingsClient.runtime.applies.lockout",
+    requiresRestart: false,
+  },
+  "session.timeout": {
+    env: "AUTH_SESSION_TTL_SECONDS",
+    defaultValue: 24 * 60 * 60,
+    min: 300,
+    max: 30 * 24 * 60 * 60,
+    unit: "seconds",
+    applies: "settingsClient.runtime.applies.login",
     requiresRestart: false,
   },
   "security.rememberSessionTtlSeconds": {
@@ -198,9 +189,8 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     defaultValue: 30 * 24 * 60 * 60,
     min: 3600,
     max: 365 * 24 * 60 * 60,
-    label: "\"Remember me\" session lifetime",
     unit: "seconds",
-    applies: "Takes effect for new logins",
+    applies: "settingsClient.runtime.applies.login",
     requiresRestart: false,
   },
   // ── Storage ───────────────────────────────────────────────
@@ -209,9 +199,8 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     defaultValue: 2 * 1024 * 1024 * 1024,
     min: 1024 * 1024,
     max: 1024 * 1024 * 1024 * 1024,
-    label: "Largest storage upload",
     unit: "bytes",
-    applies: "Takes effect for new uploads within a minute",
+    applies: "settingsClient.runtime.applies.upload",
     requiresRestart: false,
   },
   "storage.fileVersionKeep": {
@@ -219,9 +208,8 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     defaultValue: 20,
     min: 1,
     max: 200,
-    label: "File versions kept per file",
     unit: "versions",
-    applies: "Takes effect at the next version snapshot",
+    applies: "settingsClient.runtime.applies.version",
     requiresRestart: false,
   },
   "storage.fileVersionMaxBytes": {
@@ -229,9 +217,8 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     defaultValue: 50 * 1024 * 1024,
     min: 1024 * 1024,
     max: 1024 * 1024 * 1024,
-    label: "Largest file body kept as a version",
     unit: "bytes",
-    applies: "Takes effect at the next version snapshot",
+    applies: "settingsClient.runtime.applies.version",
     requiresRestart: false,
   },
   "storage.contentSearchMaxFileBytes": {
@@ -239,9 +226,8 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     defaultValue: 1024 * 1024,
     min: 64 * 1024,
     max: 64 * 1024 * 1024,
-    label: "Largest file scanned by content search",
     unit: "bytes",
-    applies: "Takes effect for new searches within a minute",
+    applies: "settingsClient.runtime.applies.search",
     requiresRestart: false,
   },
   // ── Jobs and operations ───────────────────────────────────
@@ -250,9 +236,8 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     defaultValue: 3,
     min: 1,
     max: 10,
-    label: "Default attempts per background job",
     unit: "attempts",
-    applies: "Takes effect for newly enqueued jobs within a minute",
+    applies: "settingsClient.runtime.applies.job",
     requiresRestart: false,
   },
   "quickService.healthGateTimeoutMs": {
@@ -260,9 +245,8 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     defaultValue: 90_000,
     min: 10_000,
     max: 600_000,
-    label: "Quick-service start acceptance timeout",
     unit: "ms",
-    applies: "Takes effect for the next install or update within a minute",
+    applies: "settingsClient.runtime.applies.install",
     requiresRestart: false,
   },
   // ── Alerts ────────────────────────────────────────────────
@@ -271,9 +255,8 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     defaultValue: 30,
     min: 1,
     max: 1440,
-    label: "Escalation delay a new alert rule starts with",
     unit: "minutes",
-    applies: "For alert rules created from now on; existing rules keep theirs",
+    applies: "settingsClient.runtime.applies.newAlertRule",
     requiresRestart: false,
   },
   "alerts.notifyMaxAttempts": {
@@ -281,9 +264,8 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     defaultValue: 8,
     min: 1,
     max: 20,
-    label: "Delivery attempts per alert notice",
     unit: "attempts",
-    applies: "Takes effect at the next alert evaluation",
+    applies: "settingsClient.runtime.applies.alert",
     requiresRestart: false,
   },
   "alerts.repeatPushLimit": {
@@ -291,9 +273,8 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     defaultValue: 3,
     min: 0,
     max: 50,
-    label: "Pushes of the same alert within 24 hours (0: no limit)",
     unit: "times",
-    applies: "Takes effect at the next opening of an alert",
+    applies: "settingsClient.runtime.applies.alert",
     requiresRestart: false,
   },
   // ── Monitoring ────────────────────────────────────────────
@@ -302,9 +283,8 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     defaultValue: 5,
     min: 1,
     max: 60,
-    label: "Metric sampling interval",
     unit: "minutes",
-    applies: "Requires service restart to reschedule the sampling timer",
+    applies: "settingsClient.runtime.applies.sampleTimer",
     requiresRestart: true,
   },
   "monitoring.serviceWatchIntervalMinutes": {
@@ -312,9 +292,8 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     defaultValue: 3,
     min: 1,
     max: 60,
-    label: "Interval for watched services",
     unit: "minutes",
-    applies: "Requires service restart to reschedule the check",
+    applies: "settingsClient.runtime.applies.serviceWatchTimer",
     requiresRestart: true,
   },
   "monitoring.capacityWindowHours": {
@@ -322,9 +301,8 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     defaultValue: 168,
     min: 24,
     max: 720,
-    label: "Capacity forecast history window",
     unit: "hours",
-    applies: "Takes effect for the next forecast",
+    applies: "settingsClient.runtime.applies.forecast",
     requiresRestart: false,
   },
   "monitoring.capacityHorizonDays": {
@@ -332,9 +310,8 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     defaultValue: 14,
     min: 1,
     max: 90,
-    label: "Capacity forecast horizon",
     unit: "days",
-    applies: "Takes effect for the next forecast",
+    applies: "settingsClient.runtime.applies.forecast",
     requiresRestart: false,
   },
   // ── Data retention ────────────────────────────────────────
@@ -343,9 +320,8 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     defaultValue: 365,
     min: 0,
     max: 3650,
-    label: "Audit log retention",
     unit: "days",
-    applies: "Takes effect at the next maintenance sweep; 0 keeps every row",
+    applies: "settingsClient.runtime.applies.audit",
     requiresRestart: false,
   },
   "retention.healthSamplesDays": {
@@ -353,9 +329,8 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     defaultValue: 30,
     min: 1,
     max: 365,
-    label: "Metric sample retention",
     unit: "days",
-    applies: "Takes effect at the next sampling run",
+    applies: "settingsClient.runtime.applies.sample",
     requiresRestart: false,
   },
   "retention.trafficSnapshotsDays": {
@@ -363,9 +338,8 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     defaultValue: 14,
     min: 1,
     max: 365,
-    label: "Traffic snapshot retention",
     unit: "days",
-    applies: "Takes effect at the next traffic sampling run",
+    applies: "settingsClient.runtime.applies.traffic",
     requiresRestart: false,
   },
   "retention.terminalJobsDays": {
@@ -373,9 +347,8 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     defaultValue: 30,
     min: 1,
     max: 365,
-    label: "Failed, cancelled and AI ops receipt job retention",
     unit: "days",
-    applies: "Takes effect at the next maintenance sweep",
+    applies: "settingsClient.runtime.applies.maintenance",
     requiresRestart: false,
   },
   // ── AI ────────────────────────────────────────────────────
@@ -384,9 +357,8 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     defaultValue: 8,
     min: 1,
     max: 20,
-    label: "Knowledge excerpts per answer",
     unit: "items",
-    applies: "Takes effect for the next question",
+    applies: "settingsClient.runtime.applies.question",
     requiresRestart: false,
   },
   "ai.inlineWaitSeconds": {
@@ -394,9 +366,8 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     defaultValue: 90,
     min: 5,
     max: 600,
-    label: "AI inline execution wait timeout",
     unit: "seconds",
-    applies: "Takes effect for the next AI auto-executed command",
+    applies: "settingsClient.runtime.applies.aiCommand",
     requiresRestart: false,
   },
 } as const satisfies Record<string, RuntimeSettingDefinition>;

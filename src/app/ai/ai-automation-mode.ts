@@ -79,7 +79,7 @@ export const DEFAULT_AI_CAPABILITIES: AiCapabilities = {
 	isPlatformAdmin: false,
 	aiCommandPolicy: "always",
 	fullAutoAllowCritical: false,
-	maxFullAutoTtlMinutes: FULL_AUTO_TTL_MINUTES.default,
+	maxFullAutoTtlMinutes: FULL_AUTO_TTL_MINUTES.defaultValue,
 	defaultFullAutoTtlMinutes: DEFAULT_FULL_AUTO_TTL_MINUTES,
 };
 

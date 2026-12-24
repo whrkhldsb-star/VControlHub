@@ -1,21 +1,7 @@
-import { runtimeNumber, type FieldDef, type SectionDef } from "./field-schema-core";
+import { numberField, runtimeNumber, type FieldDef, type SectionDef } from "./field-schema-core";
 import { DEFAULT_APPROVAL_POLICIES as defaults } from "@/lib/settings/command-policy";
 import { FULL_AUTO_TTL_MINUTES, validFullAutoTtl } from "@/lib/settings/field-predicates";
 import { IconFolder, IconGauge, IconHistory, IconListChecks, IconLock, IconSiren, IconSparkles } from "@/components/nav-icons";
-
-/**
- * Sections added in the 2026-10 settings expansion: security policy, jobs,
- * alerts, storage, monitoring, data retention and AI. Every numeric field is
- * a runtime setting (database over environment variable over default) whose
- * range lives in src/lib/settings/runtime-definitions.ts; the schema repeats it
- * for client-side validation.
- */
-function knob(key: string, defaultValue: string, min: number, max: number, riskLevel: FieldDef["riskLevel"] = "medium"): FieldDef {
-	return Object.assign(runtimeNumber(key, `settingsClient.field.${key}.label`, defaultValue, min, max), {
-		helperTextKey: `settingsClient.field.${key}.helper`,
-		riskLevel,
-	});
-}
 
 export const SECURITY_POLICY_SETTINGS_SECTIONS: SectionDef[] = [
 	{
@@ -27,10 +13,10 @@ export const SECURITY_POLICY_SETTINGS_SECTIONS: SectionDef[] = [
 		layout: "grid-2",
 		saveMessageKey: "settingsClient.schema.section.securityPolicy.saveMessage",
 		fields: [
-			knob("security.loginLockoutClientFailures", "5", 3, 50, "high"),
-			knob("security.loginLockoutAccountFailures", "25", 5, 500, "high"),
-			knob("security.loginLockoutMinutes", "15", 1, 1440, "high"),
-			knob("security.rememberSessionTtlSeconds", "2592000", 3600, 31_536_000, "high"),
+			runtimeNumber("security.loginLockoutClientFailures", "high"),
+			runtimeNumber("security.loginLockoutAccountFailures", "high"),
+			runtimeNumber("security.loginLockoutMinutes", "high"),
+			runtimeNumber("security.rememberSessionTtlSeconds", "high"),
 			{
 				key: "security.sshEnforceHostKeyPin",
 				labelKey: "settingsClient.field.security.sshEnforceHostKeyPin.label",
@@ -81,8 +67,8 @@ export const OPERATIONS_SETTINGS_SECTIONS: SectionDef[] = [
 		layout: "grid-2",
 		saveMessageKey: "settingsClient.schema.section.jobs.saveMessage",
 		fields: [
-			knob("jobs.defaultMaxAttempts", "3", 1, 10),
-			knob("quickService.healthGateTimeoutMs", "90000", 10_000, 600_000),
+			runtimeNumber("jobs.defaultMaxAttempts"),
+			runtimeNumber("quickService.healthGateTimeoutMs"),
 		],
 	},
 ];
@@ -97,9 +83,9 @@ export const ALERT_SETTINGS_SECTIONS: SectionDef[] = [
 		layout: "grid-2",
 		saveMessageKey: "settingsClient.schema.section.alerts.saveMessage",
 		fields: [
-			knob("alerts.defaultEscalationMinutes", "30", 1, 1440),
-			knob("alerts.notifyMaxAttempts", "8", 1, 20),
-			knob("alerts.repeatPushLimit", "3", 0, 50),
+			runtimeNumber("alerts.defaultEscalationMinutes"),
+			runtimeNumber("alerts.notifyMaxAttempts"),
+			runtimeNumber("alerts.repeatPushLimit"),
 			{
 				key: "alerts.pushApprovals",
 				labelKey: "settingsClient.field.alerts.pushApprovals.label",
@@ -121,10 +107,10 @@ export const STORAGE_SETTINGS_SECTIONS: SectionDef[] = [
 		layout: "grid-2",
 		saveMessageKey: "settingsClient.schema.section.storage.saveMessage",
 		fields: [
-			knob("storage.uploadMaxBytes", "2147483648", 1_048_576, 1_099_511_627_776, "high"),
-			knob("storage.fileVersionKeep", "20", 1, 200),
-			knob("storage.fileVersionMaxBytes", "52428800", 1_048_576, 1_073_741_824),
-			knob("storage.contentSearchMaxFileBytes", "1048576", 65_536, 67_108_864),
+			runtimeNumber("storage.uploadMaxBytes", "high"),
+			runtimeNumber("storage.fileVersionKeep"),
+			runtimeNumber("storage.fileVersionMaxBytes"),
+			runtimeNumber("storage.contentSearchMaxFileBytes"),
 		],
 	},
 ];
@@ -140,10 +126,10 @@ export const MONITORING_SETTINGS_SECTIONS: SectionDef[] = [
 		noticeBannerKey: "settingsClient.schema.section.monitoring.noticeBanner",
 		saveMessageKey: "settingsClient.schema.section.monitoring.saveMessage",
 		fields: [
-			knob("monitoring.healthSampleIntervalMinutes", "5", 1, 60, "high"),
-			knob("monitoring.serviceWatchIntervalMinutes", "3", 1, 60),
-			knob("monitoring.capacityWindowHours", "168", 24, 720, "low"),
-			knob("monitoring.capacityHorizonDays", "14", 1, 90, "low"),
+			runtimeNumber("monitoring.healthSampleIntervalMinutes", "high"),
+			runtimeNumber("monitoring.serviceWatchIntervalMinutes"),
+			runtimeNumber("monitoring.capacityWindowHours", "low"),
+			runtimeNumber("monitoring.capacityHorizonDays", "low"),
 		],
 	},
 	{
@@ -155,10 +141,10 @@ export const MONITORING_SETTINGS_SECTIONS: SectionDef[] = [
 		layout: "grid-2",
 		saveMessageKey: "settingsClient.schema.section.retention.saveMessage",
 		fields: [
-			knob("retention.auditLogDays", "365", 0, 3650, "high"),
-			knob("retention.healthSamplesDays", "30", 1, 365),
-			knob("retention.trafficSnapshotsDays", "14", 1, 365),
-			knob("retention.terminalJobsDays", "30", 1, 365),
+			runtimeNumber("retention.auditLogDays", "high"),
+			runtimeNumber("retention.healthSamplesDays"),
+			runtimeNumber("retention.trafficSnapshotsDays"),
+			runtimeNumber("retention.terminalJobsDays"),
 		],
 	},
 ];
@@ -180,7 +166,7 @@ export const AI_SETTINGS_SECTIONS: SectionDef[] = [
 		descriptionKey: "settingsClient.schema.section.ai.description",
 		defaultOpen: true,
 		saveMessageKey: "settingsClient.schema.section.ai.saveMessage",
-		fields: [knob("ai.knowledgeMaxResults", "8", 1, 20, "low"), knob("ai.inlineWaitSeconds", "90", 5, 600)],
+		fields: [runtimeNumber("ai.knowledgeMaxResults", "low"), runtimeNumber("ai.inlineWaitSeconds")],
 	},
 	{
 		id: "commandApproval", icon: IconLock, defaultOpen: true, layout: "grid-2",
@@ -210,7 +196,7 @@ export const AI_SETTINGS_SECTIONS: SectionDef[] = [
 				],
 			},
 			{
-				...knob("ai.maxFullAutoTtlMinutes", String(FULL_AUTO_TTL_MINUTES.default), FULL_AUTO_TTL_MINUTES.min, FULL_AUTO_TTL_MINUTES.max, "high"),
+				...numberField("ai.maxFullAutoTtlMinutes", FULL_AUTO_TTL_MINUTES, "high"),
 				validate: value => validFullAutoTtl(value) ? null : {
 					key: "settingsClient.validate.parseInteger.outOfRange", params: { min: FULL_AUTO_TTL_MINUTES.min, max: FULL_AUTO_TTL_MINUTES.max },
 				},

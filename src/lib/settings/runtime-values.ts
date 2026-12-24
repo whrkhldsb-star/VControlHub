@@ -12,7 +12,7 @@ export function normalizeRuntimeSettingValue(key: RuntimeSettingKey, value: stri
   const parsed = Number(value);
   if (!Number.isFinite(parsed)) throw settingRefusal(key, "backend.settings.mustBeNumber");
   const integer = Math.trunc(parsed);
-  if (integer < definition.min || integer > definition.max) throw settingRefusal(key, "backend.settings.mustBeBetween", definition);
+  if (integer < definition.min || integer > definition.max) throw settingRefusal(key, "backend.settings.mustBeBetween", { min: definition.min, max: definition.max });
   return String(integer);
 }
 
@@ -35,19 +35,6 @@ function readEnvNumber(envName: string, fallback: number, min: number): number {
 
 export function hasEnvOverride(envName: string, min: number): boolean {
   return envNumberOverride(envName, min) !== null;
-}
-
-function runtimeSettingSourceLabel(source: RuntimeSettingSourceDto) {
-  switch (source) {
-    case "database":
-      return "Database setting";
-    case "environment":
-      return "Environment variable";
-    case "invalid-database":
-      return "Database value invalid, fell back";
-    default:
-      return "System default";
-  }
 }
 
 export function getRuntimeSettingFallback(key: RuntimeSettingKey): number {
@@ -82,7 +69,6 @@ export function resolveRuntimeSettingSummary(key: RuntimeSettingKey, persistedVa
 
   return {
     key,
-    label: definition.label,
     unit: definition.unit,
     env: definition.env,
     value,
@@ -90,7 +76,6 @@ export function resolveRuntimeSettingSummary(key: RuntimeSettingKey, persistedVa
     min: definition.min,
     max: definition.max,
     source,
-    sourceLabel: runtimeSettingSourceLabel(source),
     applies: definition.applies,
     requiresRestart: definition.requiresRestart,
   };

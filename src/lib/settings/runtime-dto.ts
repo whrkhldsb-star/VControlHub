@@ -9,7 +9,6 @@ export type RuntimeSettingSourceDto =
 
 export type RuntimeSettingSummaryDto = {
   key: RuntimeSettingKeyDto;
-  label: string;
   unit: string;
   env: string;
   value: number;
@@ -17,7 +16,7 @@ export type RuntimeSettingSummaryDto = {
   min: number;
   max: number;
   source: RuntimeSettingSourceDto;
-  sourceLabel: string;
+  /** Dictionary key of the sentence that says when a change takes effect. */
   applies: string;
   requiresRestart: boolean;
 };

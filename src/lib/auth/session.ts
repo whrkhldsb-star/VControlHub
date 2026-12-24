@@ -25,7 +25,6 @@ export {
   getConfiguredSessionTtlSeconds,
   getPending2faCookieName,
   getSessionCookieName,
-  getSessionTtlSeconds,
 } from "./session-config";
 export {
   bumpUserSessionEpoch,

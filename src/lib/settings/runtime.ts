@@ -68,22 +68,8 @@ export async function getRuntimeSettingNumber(key: RuntimeSettingKey): Promise<n
 export async function getRuntimeSettingNumbers(
   keys: readonly RuntimeSettingKey[],
 ): Promise<Record<RuntimeSettingKey, number>> {
-  const resolved = {} as Record<RuntimeSettingKey, number>;
-  let values: Map<string, string>;
-  try {
-    values = await readRuntimeSettingValues(keys);
-  } catch {
-    await Promise.all(
-      keys.map(async (key) => {
-        resolved[key] = await getRuntimeSettingNumber(key);
-      }),
-    );
-    return resolved;
-  }
-  for (const key of keys) {
-    resolved[key] = runtimeSettingNumberFrom(key, values.get(key));
-  }
-  return resolved;
+  const values = await readRuntimeSettingValues(keys).catch(() => new Map<string, string>());
+  return Object.fromEntries(keys.map((key) => [key, runtimeSettingNumberFrom(key, values.get(key))])) as Record<RuntimeSettingKey, number>;
 }
 
 export async function getCommandRuntimeConfig() {

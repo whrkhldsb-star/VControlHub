@@ -196,7 +196,7 @@ describe("SettingsClient", () => {
     vi.mocked(api.patch).mockResolvedValueOnce({ success: true });
     const values = { "runtime.commandExecutionTimeoutMs": "300000", "runtime.commandOutputLimitBytes": "262144", "runtime.commandStaleRunningAfterMs": "600000", "runtime.commandExecutionHeartbeatMs": "60000", "runtime.commandReconcileIntervalMs": "45000", "runtime.sftpSyncDirectoryTimeoutMs": "60000", "runtime.sshWsHeartbeatIntervalMs": "25000", "runtime.sshIdleTimeoutSec": "600", "runtime.operationTaskListLimit": "100", "runtime.aiProviderListLimit": "100", "runtime.aiConversationListLimit": "200" };
     const summary = (key: string, value: number, source: "environment" | "default" | "database") => ({
-      key, label: key, unit: "", env: "X", value, defaultValue: value, min: 1, max: 10_000_000, source, sourceLabel: source, applies: "", requiresRestart: false,
+      key, unit: "", env: "X", value, defaultValue: value, min: 1, max: 10_000_000, source, applies: "settingsClient.runtime.applies.scanTimer", requiresRestart: false,
     });
     render(<SettingsClient visibleSectionIds={["runtime", "jobs"]} settings={values} canManage runtimeSettings={[
       summary("runtime.commandReconcileIntervalMs", 45000, "environment"),
@@ -264,16 +264,14 @@ describe("SettingsClient", () => {
   it("surfaces runtime setting sources, active values, apply locations, and restart boundaries", () => {
     render(<SettingsClient visibleSectionIds={["runtime", "jobs"]} settings={{}} canManage runtimeSettings={[{
       key: "runtime.commandReconcileIntervalMs",
-      label: "命令维护扫描间隔",
-      unit: "毫秒",
+      unit: "ms",
       env: "COMMAND_RECONCILE_INTERVAL_MS",
       value: 45000,
       defaultValue: 60000,
       min: 5000,
       max: 3600000,
       source: "environment",
-      sourceLabel: "环境变量",
-      applies: "需要重启服务后重新安排后台扫描定时器",
+      applies: "settingsClient.runtime.applies.scanTimer",
       requiresRestart: true,
     }]} />);
 

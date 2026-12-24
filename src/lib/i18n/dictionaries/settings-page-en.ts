@@ -223,8 +223,6 @@ export const en: Record<string, string> = {
 
 	"settingsClient.field.platform.name.placeholder": "Server unified control platform",
 	"settingsClient.field.platform.logo.placeholder": "https://example.com/logo.png",
-	"settingsClient.field.session.timeout.placeholder": "86400",
-	"settingsClient.field.password.minLength.placeholder": "8",
 	"settingsClient.field.smtp.host.placeholder": "smtp.example.com",
 	"settingsClient.field.smtp.port.placeholder": "587",
 	"settingsClient.field.smtp.user.placeholder": "user@example.com",

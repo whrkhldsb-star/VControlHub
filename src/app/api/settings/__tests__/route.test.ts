@@ -7,7 +7,6 @@ const { mocks } = vi.hoisted(() => ({
     currentSettings: vi.fn(),
     getAllSettingsMasked: vi.fn(),
     setManySettings: vi.fn(),
-    isValidSettingKey: vi.fn(),
     getSetting: vi.fn(),
     transaction: vi.fn(),
     auditUserAction: vi.fn(),
@@ -18,19 +17,12 @@ const { mocks } = vi.hoisted(() => ({
 
 vi.mock("@/lib/db", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/db")>()), prisma: { aiProvider: { findFirst: mocks.provider }, setting: { findMany: mocks.currentSettings }, $transaction: mocks.transaction } }));
 vi.mock("@/lib/auth/require-api-permission", () => ({ requireApiPermission: mocks.requireApiPermission }));
-vi.mock("@/lib/settings/service", () => ({
+vi.mock("@/lib/settings/service", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/settings/service")>()),
   getAllSettingsMasked: mocks.getAllSettingsMasked,
   setManySettings: mocks.setManySettings,
-  isValidSettingKey: mocks.isValidSettingKey,
   getSetting: mocks.getSetting,
 }));
-vi.mock("@/lib/settings/schema", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/settings/schema")>();
-  return {
-    ...actual,
-    MASKED_VALUE: "***",
-  };
-});
 vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
 vi.mock("@/lib/settings/turnstile-client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/settings/turnstile-client")>()),
@@ -49,35 +41,11 @@ describe("/api/settings audit coverage", () => {
     vi.clearAllMocks();
     mocks.requireApiPermission.mockResolvedValue({ session: { userId: "u1", username: "alice", user: { id: "u1" }, currentTeamId: null } });
     mocks.getAllSettingsMasked.mockResolvedValue({});
-    mocks.isValidSettingKey.mockImplementation((key: string) => [
-      "platform.name",
-      "platform.logo",
-      "session.timeout",
-      "password.minLength",
-      "password.requireUppercase",
-      "smtp.port",
-      "smtp.from",
-      "smtp.pass",
-      "runtime.commandExecutionTimeoutMs",
-      "runtime.sshIdleTimeoutSec",
-      "runtime.operationTaskListLimit",
-      "runtime.aiProviderListLimit",
-      "runtime.aiConversationListLimit",
-      "security.loginLockoutMinutes",
-      "security.sshEnforceHostKeyPin",
-      "rdp.webpImages",
-      "security.turnstileSiteKey",
-      "security.turnstileSecretKey",
-      "telegram.enabled",
-      "telegram.chatId",
-      "sync.targetAuthDefault",
-    ].includes(key));
     mocks.getSetting.mockResolvedValue("");
     mocks.setManySettings.mockResolvedValue(undefined);
   });
 
   it("restricts, validates and audits the platform Full Auto duration ceiling", async () => {
-    mocks.isValidSettingKey.mockReturnValue(true);
     const key = "ai.maxFullAutoTtlMinutes";
     const patch = (value: string) => route.PATCH(new Request("http://local/api/settings", { method: "PATCH", body: JSON.stringify({ [key]: value }) }));
     mocks.requireApiPermission.mockResolvedValue({ session: { userId: "cust", roles: [], currentTeamId: "team" } });
@@ -92,7 +60,6 @@ describe("/api/settings audit coverage", () => {
   });
 
   it("rejects malformed explicit offsite settings atomically and stores canonical valid fields only", async () => {
-    mocks.isValidSettingKey.mockReturnValue(true);
     const patch = (data: Record<string, string>) => route.PATCH(new Request("http://local/api/settings", {
       method: "PATCH", headers: { "x-forwarded-for": "192.0.2.8" }, body: JSON.stringify(data),
     }));
@@ -103,7 +70,7 @@ describe("/api/settings audit coverage", () => {
     expect((await refused.json()).details).toEqual(["“Offsite backup (S3-compatible) · Daily push window (hour)” must be between 0 and 23", "“Offsite backup (S3-compatible) · Retention days” must be a number"]);
     expect((await patch({ "offsite.enabled": "off" })).status).toBe(400);
     expect(mocks.setManySettings).not.toHaveBeenCalled();
-    expect((await patch({ "offsite.retentionDays": " 0365 ", "offsite.pathPrefix": "archive", "offsite.enabled": "1" })).status).toBe(200);
+    expect((await patch({ "offsite.retentionDays": " 0365 ", "offsite.pathPrefix": "archive", "offsite.enabled": "true" })).status).toBe(200);
     expect(mocks.setManySettings).toHaveBeenCalledWith([
       { key: "offsite.retentionDays", value: "365" }, { key: "offsite.pathPrefix", value: "archive/" }, { key: "offsite.enabled", value: "true" },
     ], "u1");
@@ -150,7 +117,6 @@ describe("/api/settings audit coverage", () => {
 
   it("requires an owned, enabled provider and an active administrator for a general AI Ops settings write", async () => {
     mocks.requireApiPermission.mockResolvedValue({ session: { userId: "u1", roles: ["admin"] } });
-    mocks.isValidSettingKey.mockReturnValue(true);
     mocks.provider.mockResolvedValue(null);
     const response = await route.PATCH(new Request("http://local/api/settings", {
       method: "PATCH", body: JSON.stringify({ "ai.ops.provider": "foreign", "platform.name": "pending" }),
@@ -165,7 +131,6 @@ describe("/api/settings audit coverage", () => {
 
   it("reauthorizes an explicitly resubmitted provider whose imported selection has no local approval", async () => {
     mocks.requireApiPermission.mockResolvedValue({ session: { userId: "u1", roles: ["admin"] } });
-    mocks.isValidSettingKey.mockReturnValue(true);
     mocks.getSetting.mockResolvedValue("local-ai");
     mocks.currentSettings.mockResolvedValue([{ key: "ai.ops.provider", value: "local-ai" }]);
     mocks.provider.mockResolvedValue({ id: "local-ai", createdBy: "u1", type: "OPENAI", baseUrl: "https://ai.test", defaultModel: "model" });
@@ -277,7 +242,6 @@ describe("/api/settings audit coverage", () => {
   // The setting's name inside the sentence was an English literal: a Chinese page read
   // "Session timeout 必须在 300–2592000 之间".
   it("names the setting in the language of the request too", async () => {
-    mocks.isValidSettingKey.mockReturnValue(true);
     vi.stubEnv("TRUSTED_PROXY_HOPS", "1");
     const save = (language: string, body: Record<string, string>) => route.PATCH(new Request("http://local/api/settings", {
       method: "PATCH",

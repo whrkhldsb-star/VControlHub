@@ -306,10 +306,10 @@ describe("runtime settings", () => {
     const reconcile = summaries.find((item) => item.key === "runtime.commandReconcileIntervalMs");
     const invalidIdle = summaries.find((item) => item.key === "runtime.sshIdleTimeoutSec");
 
-    expect(commandTimeout).toMatchObject({ value: 180000, source: "environment", sourceLabel: "Environment variable", requiresRestart: false });
-    expect(reconcile).toMatchObject({ value: 45000, source: "database", sourceLabel: "Database setting", requiresRestart: true });
+    expect(commandTimeout).toMatchObject({ value: 180000, source: "environment", requiresRestart: false });
+    expect(reconcile).toMatchObject({ value: 45000, source: "database", requiresRestart: true });
     // sshIdleTimeoutSec now applies per terminal connection (no restart).
-    expect(invalidIdle).toMatchObject({ value: 0, source: "invalid-database", sourceLabel: "Database value invalid, fell back", requiresRestart: false });
+    expect(invalidIdle).toMatchObject({ value: 0, source: "invalid-database", requiresRestart: false });
   });
 
   it("accepts an env value of 0 only for keys whose minimum is 0", () => {

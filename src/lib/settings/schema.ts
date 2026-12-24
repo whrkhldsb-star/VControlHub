@@ -2,32 +2,51 @@ import { z } from "zod";
 import { getAppName } from "@/lib/settings/app-identity";
 import { PUSH_KEY_PATTERN, pushKeyFrom, QQ_OPEN_ID_PATTERN, WECHAT_SERVICES } from "./channel-values";
 import { DEFAULT_APPROVAL_POLICIES as policyDefaults, MASK_OUTPUT_AT_REST_SETTING_KEY } from "./command-policy";
-import { FULL_AUTO_TTL_MINUTES, isPlatformLogoUrl, isSettingsEmail, SECRET_SETTING_FORMATS, validFullAutoTtl } from "./field-predicates";
+import { FULL_AUTO_TTL_MINUTES, isPlatformLogoUrl, isSettingsEmail, PASSWORD_MIN_LENGTH, SECRET_SETTING_FORMATS, validFullAutoTtl } from "./field-predicates";
 import { RUNTIME_SETTING_DEFINITIONS } from "./runtime-definitions";
 export { FULL_AUTO_TTL_MINUTES, isPlatformLogoUrl, isSettingsEmail, isSensitiveKey, MASKED_VALUE } from "./field-predicates";
 
-const bool = z.enum(["true", "false"]);
-const optionalBool = z.union([z.literal(""), bool]);
-export const fullAutoTtlMinutesSchema = z.string().refine(validFullAutoTtl).transform(Number);
-const separated = z.string().transform((value) => value.split(/[\n,;，；]+/).map((s) => s.trim()).filter(Boolean));
-const turnstile = z.string().trim().max(200).regex(/^\S*$/);
+/*
+ * A rule whose refusal has a sentence of its own names it: the message is a dictionary key and `params` fill it
+ * (settingRefusal). Every other refusal reads "the value of … is not valid".
+ */
 const trimmed = z.string().trim();
+const bool = z.enum(["true", "false"], { error: "backend.settings.mustBeBoolean" });
+const optionalBool = trimmed.pipe(z.enum(["", "true", "false"], { error: "backend.settings.mustBeBoolean" }));
+const choice = <const T extends readonly string[]>(values: T, error?: string) => trimmed.pipe(z.enum(values, error ? { error } : undefined));
+export const fullAutoTtlMinutesSchema = z.string().refine(validFullAutoTtl).transform(Number);
+const turnstile = trimmed.max(200, "backend.settings.turnstileKeyInvalid").regex(/^\S*$/, "backend.settings.turnstileKeyInvalid");
+const range = (min: number, max: number) => z.number({ error: "backend.settings.mustBeNumber" })
+	.refine((value) => value >= min && value <= max, { error: "backend.settings.mustBeBetween", params: { min, max } });
+
+/** Targets separated by commas, semicolons or line breaks, Chinese ones too. The first that does not fit is named. */
+function list(fits: (item: string) => boolean, reason = "backend.settings.invalidValue", name = "value") {
+	return z.string().transform((value, context) => {
+		const items = value.split(/[\n,;，；]+/).map((item) => item.trim()).filter(Boolean);
+		const wrong = items.find((item) => !fits(item));
+		if (wrong !== undefined) context.addIssue({ code: "custom", message: reason, params: { [name]: wrong } });
+		return items.join(",");
+	});
+}
 
 function field(defaultValue: string, schema: z.ZodType<string> = z.string()) {
 	return { defaultValue, schema };
 }
 
-function integer(defaultValue: string, min: number, max: number, resetOnEmpty = false) {
-	const empty = resetOnEmpty ? defaultValue : undefined;
-	return field(defaultValue, z.string().transform((value) => Math.trunc(Number(value || empty)))
-		.pipe(z.number().int().min(min).max(max)).transform(String));
+/** A number typed into a box, cut to a whole one. */
+function integer({ defaultValue, min, max }: { defaultValue: number; min: number; max: number }, blankIsDefault = false) {
+	return field(String(defaultValue), z.string()
+		.transform((value) => Math.trunc(Number(value.trim() || (blankIsDefault ? defaultValue : undefined))))
+		.pipe(range(min, max)).transform(String));
 }
 
 // Storage's typed config and string settings use the same providers and numeric bounds.
 export const offsiteProviderSchema = z.enum(["s3", "r2", "b2", "minio"]);
-export const offsiteHourSchema = z.number().int().min(0).max(23);
-export const offsiteRetentionSchema = z.number().int().min(1).max(3650);
-export const offsiteInteger = trimmed.regex(/^\d+$/).transform(Number);
+const OFFSITE_HOUR = [0, 23] as const, OFFSITE_RETENTION_DAYS = [1, 3650] as const;
+export const offsiteHourSchema = z.number().int().min(OFFSITE_HOUR[0]).max(OFFSITE_HOUR[1]);
+export const offsiteRetentionSchema = z.number().int().min(OFFSITE_RETENTION_DAYS[0]).max(OFFSITE_RETENTION_DAYS[1]);
+/** A blank or a fraction is refused, not read as 0 or cut short. */
+export const offsiteInteger = trimmed.regex(/^\d+$/, "backend.settings.mustBeNumber").transform(Number);
 
 const secretSchemas = {
 	text: z.string(),
@@ -42,18 +61,17 @@ const secretFields = Object.fromEntries(
 
 const stringFields = {
 	...secretFields,
-	"platform.name": field(getAppName(), trimmed.min(1).max(80)),
-	"platform.logo": field("", trimmed.refine(isPlatformLogoUrl)),
-	"session.timeout": integer("86400", 300, 2_592_000),
-	"password.minLength": integer("8", 8, 128),
+	"platform.name": field(getAppName(), trimmed.min(1, "backend.settings.platformNameRequired").max(80, "backend.settings.platformNameTooLong")),
+	"platform.logo": field("", trimmed.refine(isPlatformLogoUrl, "backend.settings.logoUrlInvalid")),
+	"password.minLength": integer(PASSWORD_MIN_LENGTH),
 	"password.requireUppercase": field("true", bool),
 	"password.requireNumber": field("true", bool),
 	"password.requireSpecial": field("false", bool),
 	"smtp.host": field("", trimmed),
-	"smtp.port": integer("587", 1, 65_535, true),
+	"smtp.port": integer({ defaultValue: 587, min: 1, max: 65_535 }, true),
 	"smtp.user": field("", trimmed),
-	"smtp.from": field("", trimmed.refine((v) => !v || isSettingsEmail(v))),
-	"smtp.alertRecipients": field("", separated.refine((v) => v.every(isSettingsEmail)).transform((v) => v.join(","))),
+	"smtp.from": field("", trimmed.refine((v) => !v || isSettingsEmail(v), "backend.settings.smtpFromInvalid")),
+	"smtp.alertRecipients": field("", list(isSettingsEmail, "backend.settings.smtpRecipientInvalid", "email")),
 	"smtp.enabled": field("false", bool),
 	"smtp.requireTls": field("false", bool),
 	"dashboard.layout.dragReorderEnabled": field("true", bool),
@@ -63,33 +81,34 @@ const stringFields = {
 	"offsite.region": field("auto"),
 	"offsite.bucket": field(""),
 	"offsite.pathPrefix": field("vcontrolhub-backups/"),
-	"offsite.dailyWindowHour": field("3", offsiteInteger.pipe(offsiteHourSchema).transform(String)),
-	"offsite.retentionDays": field("30", offsiteInteger.pipe(offsiteRetentionSchema).transform(String)),
+	"offsite.dailyWindowHour": field("3", offsiteInteger.pipe(range(...OFFSITE_HOUR)).transform(String)),
+	"offsite.retentionDays": field("30", offsiteInteger.pipe(range(...OFFSITE_RETENTION_DAYS)).transform(String)),
 	"offsite.failureAlertRecipient": field(""),
 	"offsite.compress": field("true", bool),
 	"ai.ops.mode": field("recommendation", z.enum(["recommendation", "autonomous"])),
 	"ai.ops.provider": field("", z.string().regex(/^[A-Za-z0-9._:-]{0,64}$/)),
 	"telegram.enabled": field("false", bool),
-	"telegram.chatId": field("", separated.refine((v) => v.every((id) => /^-?\d+$|^@[A-Za-z0-9_]{4,}$/.test(id))).transform((v) => v.join(","))),
+	"telegram.chatId": field("", list((id) => /^-?\d+$|^@[A-Za-z0-9_]{4,}$/.test(id), "backend.settings.telegramChatIdInvalid")),
 	"wechat.enabled": field("false", bool),
 	"wechat.service": field("serverchan", z.enum(WECHAT_SERVICES)),
 	"qq.enabled": field("false", bool),
 	"qq.appId": field("", trimmed.regex(/^\d{0,20}$/)),
-	"qq.openId": field("", separated.refine((v) => v.every((id) => QQ_OPEN_ID_PATTERN.test(id))).transform((v) => v.join(","))),
+	"qq.openId": field("", list((id) => QQ_OPEN_ID_PATTERN.test(id))),
 	"alerts.pushApprovals": field("false", bool),
 	"security.sshEnforceHostKeyPin": field("", optionalBool),
 	"rdp.webpImages": field("", optionalBool),
-	"platform.defaultLocale": field("zh", trimmed.toLowerCase().pipe(z.enum(["", "zh", "en"]))),
-	"platform.defaultTheme": field("dark", trimmed.toLowerCase().pipe(z.enum(["", "dark", "light"]))),
+	// Empty means the built-in default (a form that never showed the field).
+	"platform.defaultLocale": field("zh", trimmed.toLowerCase().pipe(z.enum(["", "zh", "en"], { error: "backend.settings.platformDefaultLocaleInvalid" }))),
+	"platform.defaultTheme": field("dark", trimmed.toLowerCase().pipe(z.enum(["", "dark", "light"], { error: "backend.settings.platformDefaultThemeInvalid" }))),
 	"security.turnstileSiteKey": field("", turnstile),
-	"sync.targetAuthDefault": field("credential", z.enum(["credential", "one-time-key"])),
-	"command.approvalPolicy": field(policyDefaults.commandApprovalPolicy, z.enum(["always", "high_risk", "never"])),
-	"ai.commandApprovalPolicy": field(policyDefaults.aiCommandApprovalPolicy, z.enum(["inherit", "always", "high_risk", "never"])),
-	"deploy.approvalPolicy": field(policyDefaults.deployApprovalPolicy, z.enum(["inherit", "always", "high_risk", "never"])),
-	"command.selfReview": field(policyDefaults.commandSelfReview, z.enum(["platform_admins", "approvers"])),
+	"sync.targetAuthDefault": field("credential", choice(["credential", "one-time-key"], "backend.settings.syncTargetAuthInvalid")),
+	"command.approvalPolicy": field(policyDefaults.commandApprovalPolicy, choice(["always", "high_risk", "never"])),
+	"ai.commandApprovalPolicy": field(policyDefaults.aiCommandApprovalPolicy, choice(["inherit", "always", "high_risk", "never"])),
+	"deploy.approvalPolicy": field(policyDefaults.deployApprovalPolicy, choice(["inherit", "always", "high_risk", "never"])),
+	"command.selfReview": field(policyDefaults.commandSelfReview, choice(["platform_admins", "approvers"])),
 	[MASK_OUTPUT_AT_REST_SETTING_KEY]: field("true", bool),
-	"ai.maxAutomationMode": field(policyDefaults.aiMaxAutomationMode, z.enum(["plan", "confirm", "auto", "full_auto"])),
-	"ai.maxFullAutoTtlMinutes": field(String(FULL_AUTO_TTL_MINUTES.default), fullAutoTtlMinutesSchema.transform(String)),
+	"ai.maxAutomationMode": field(policyDefaults.aiMaxAutomationMode, choice(["plan", "confirm", "auto", "full_auto"])),
+	"ai.maxFullAutoTtlMinutes": field(String(FULL_AUTO_TTL_MINUTES.defaultValue), fullAutoTtlMinutesSchema.transform(String)),
 	"ai.fullAutoAllowCritical": field(String(policyDefaults.aiFullAutoAllowCritical), bool),
 };
 
@@ -97,7 +116,6 @@ const stringFields = {
 const definitions = { ...stringFields, ...RUNTIME_SETTING_DEFINITIONS };
 export type SettingKey = keyof typeof definitions;
 export const VALID_SETTING_KEYS = Object.keys(definitions) as SettingKey[];
-export const SettingKey = z.union(VALID_SETTING_KEYS.map((key) => z.literal(key)));
 export const SETTING_DEFAULTS = Object.freeze(Object.fromEntries(
 	VALID_SETTING_KEYS.map((key) => [key, String(definitions[key].defaultValue)]),
 )) as Readonly<Record<SettingKey, string>>;

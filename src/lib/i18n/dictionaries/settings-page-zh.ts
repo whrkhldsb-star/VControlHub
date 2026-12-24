@@ -242,8 +242,6 @@ export const zh: Record<string, string> = {
 	// ── Field placeholders (21 unique) ──
 	"settingsClient.field.platform.name.placeholder": "服务器统一管控平台",
 	"settingsClient.field.platform.logo.placeholder": "https://example.com/logo.png",
-	"settingsClient.field.session.timeout.placeholder": "86400",
-	"settingsClient.field.password.minLength.placeholder": "8",
 	"settingsClient.field.smtp.host.placeholder": "smtp.example.com",
 	"settingsClient.field.smtp.port.placeholder": "587",
 	"settingsClient.field.smtp.user.placeholder": "user@example.com",

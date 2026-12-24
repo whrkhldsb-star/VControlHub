@@ -7,7 +7,7 @@ import { HOSTED_TOOLS } from "../ai/hosted-tools";
 import { PERMISSIONS } from "../auth/rbac";
 import { abandonOrphanPendingJobs } from "../composition/maintenance-worker";
 import { RUNTIME_SETTING_DEFINITIONS } from "../settings/runtime-definitions";
-import { SettingKey, VALID_SETTING_KEYS } from "../settings/schema";
+import { VALID_SETTING_KEYS } from "../settings/schema";
 
 const jobs = vi.hoisted(() => ({ findMany: vi.fn().mockResolvedValue([]) }));
 vi.mock("@/lib/db", () => ({ prisma: { job: jobs } }));
@@ -76,9 +76,8 @@ describe("external and persisted contracts", () => {
     `);
   });
 
-  it("keeps both the settings validator and the public allowlist in sync", () => {
+  it("keeps the public keys of the settings", () => {
     const keys = [...VALID_SETTING_KEYS].sort();
-    expect(SettingKey.options.map(option => option.value).sort()).toEqual(keys);
     expect(keys).toMatchInlineSnapshot(`
       [
         "ai.commandApprovalPolicy",
@@ -216,6 +215,7 @@ describe("external and persisted contracts", () => {
         "security.loginLockoutClientFailures",
         "security.loginLockoutMinutes",
         "security.rememberSessionTtlSeconds",
+        "session.timeout",
         "storage.contentSearchMaxFileBytes",
         "storage.fileVersionKeep",
         "storage.fileVersionMaxBytes",
