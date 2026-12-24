@@ -33,7 +33,7 @@ import {
 	terminalPageLocale,
 	trackSocketQueue,
 } from "./ssh-ws-proxy/frames";
-import { isOriginAllowed, reservePreAuthSlot, startGateway, wss } from "./ssh-ws-proxy/gateway";
+import { reservePreAuthSlot, startGateway, wss } from "./ssh-ws-proxy/gateway";
 import { logger, SSH_WS_SECRET } from "./ssh-ws-proxy/runtime";
 import { endSignedOutShells, type ShellRequest } from "./ssh-ws-proxy/shells";
 import { attachTerminal, TerminalAccessRefused } from "./ssh-ws-proxy/terminal";
@@ -234,10 +234,7 @@ wss.on("connection", async (ws, req) => {
 		sendSshFrame(ws, { type: "error", data, ...(fatal ? { fatal: true } : {}) });
 		closeSocket(ws);
 	};
-	if (!isOriginAllowed(req)) {
-		recordWsEvent("ssh", "reject");
-		return reject(say("backend.sshTerminal.originNotAllowed"));
-	}
+	// The origin was checked before the upgrade (verifyClient in ./ssh-ws-proxy/gateway).
 
 	// The request target is untrusted, including the Host header.
 	const url = new URL(req.url || "/", "http://localhost");

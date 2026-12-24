@@ -31,7 +31,6 @@ export const zh: Record<string, string> = {
 	"backend.sshTerminal.connectionInfoDecryptFailed":
 		"无法解密或读取服务器连接信息，请检查服务器凭据配置",
 	"backend.sshTerminal.connectionInfoMissing": "无法获取服务器连接信息，请检查服务器配置",
-	"backend.sshTerminal.originNotAllowed": "来源不受信任，已拒绝连接",
 	"backend.sshTerminal.handshakeTokenInvalid": "SSH 终端临时令牌无效或已过期，请刷新页面重试",
 	"backend.sshTerminal.idleClosed": "会话因 {minutes} 分钟无操作已自动关闭",
 	"backend.sshTerminal.connectionClosed": "SSH 连接已关闭",
@@ -112,7 +111,6 @@ export const en: Record<string, string> = {
 	"backend.sshTerminal.connectionInfoDecryptFailed":
 		"Unable to decrypt or read server connection info, please check the server credential configuration",
 	"backend.sshTerminal.connectionInfoMissing": "Unable to get server connection info, please check the server configuration",
-	"backend.sshTerminal.originNotAllowed": "Origin not allowed; connection refused",
 	"backend.sshTerminal.handshakeTokenInvalid": "SSH terminal temporary token is invalid or expired; refresh the page and retry",
 	"backend.sshTerminal.idleClosed": "Session closed after {minutes} min of inactivity",
 	"backend.sshTerminal.connectionClosed": "SSH connection closed",
