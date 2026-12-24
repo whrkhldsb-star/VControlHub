@@ -1,6 +1,7 @@
 /** Merge ticket history with the lifecycle of its linked command and related tickets. */
 import { isCommandDerivedTitle, resolveCommandBodyOwners } from "@/lib/audit/command-title";
 import { canReadCommandBody } from "@/lib/command/visibility";
+import { fetchTargetOutputTails } from "@/lib/command/target-output";
 import { localizeCommandLog } from "@/lib/command";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { Prisma } from "@prisma/client";
@@ -27,6 +28,9 @@ function ticketParticipantFilter(session?: TeamSession | null): Record<string, u
   return { OR: [{ createdBy: session.userId }, { assigneeId: session.userId }] };
 }
 
+/** Select shape for the optional related server card (both scoped/unscoped branches). */
+const relatedServerSelect = { id: true, name: true, host: true } satisfies Prisma.ServerSelect;
+
 const relatedCommandInclude = {
   requester: { select: { username: true, displayName: true } },
   approvals: {
@@ -35,14 +39,13 @@ const relatedCommandInclude = {
   },
   executionLogs: { orderBy: { createdAt: "asc" }, take: 50 },
   targets: {
-    include: { server: { select: { id: true, name: true, host: true } } },
+    select: { id: true, serverId: true, status: true, exitCode: true, startedAt: true, finishedAt: true, server: { select: relatedServerSelect } },
     orderBy: { startedAt: "asc" },
   },
 } satisfies Prisma.CommandRequestInclude;
 
-/** Select shape for the optional related server card (both scoped/unscoped branches). */
-const relatedServerSelect = { id: true, name: true, host: true } satisfies Prisma.ServerSelect;
-
+/** A target's event shows the end of its output, where an error is: a bounded, masked tail, never the whole output. */
+const TIMELINE_OUTPUT_TAIL_CHARS = 200;
 
 export type TimelineEventType =
   | "ticket.created"
@@ -415,9 +418,12 @@ async function readTicketTimeline(tx: Prisma.TransactionClient, ticketId: string
         });
       }
 
-      for (const target of showBody ? cmd.targets : []) {
+      const shownTargets = showBody ? cmd.targets : [];
+      const tails = session && await fetchTargetOutputTails(shownTargets.map((target) => target.id), session, TIMELINE_OUTPUT_TAIL_CHARS);
+      for (const target of shownTargets) {
         const at =
           target.finishedAt ?? target.startedAt ?? cmd.updatedAt ?? cmd.createdAt;
+        const tail = tails?.get(target.id);
         events.push({
           id: `cmd-target-${target.id}`,
           at: at.toISOString(),
@@ -425,8 +431,8 @@ async function readTicketTimeline(tx: Prisma.TransactionClient, ticketId: string
           title: `Target ${target.server?.name ?? target.serverId}: ${target.status}`,
           detail:
             target.exitCode != null
-              ? `exit=${target.exitCode}${target.stderr ? ` · ${target.stderr.slice(0, 200)}` : ""}`
-              : target.stdout?.slice(0, 200) ?? null,
+              ? `exit=${target.exitCode}${tail?.stderr ? ` · ${tail.stderr}` : ""}`
+              : tail?.stdout || null,
           meta: {
             commandRequestId: cmd.id,
             serverId: target.serverId,
