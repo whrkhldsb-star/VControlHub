@@ -8,6 +8,7 @@ import { StatusBadge } from "@/components/status-badge";
 import { InlineLoading, Notice } from "@/components/ui-primitives";
 import { renderCommand } from "@/lib/command-template/render";
 import { riskReasonKey } from "@/lib/command/risk-level";
+import { riskTone } from "@/lib/command/status-tone";
 import type { DeploymentPreview } from "@/lib/deployment/service";
 import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { api } from "@/lib/http/api-client";
@@ -20,9 +21,6 @@ import type { Template } from "./template-types";
 
 /** The launcher's own approval, sent with a launch that needs one they may give. */
 export type LaunchApproval = { autoApprove?: true; acknowledgeRisk?: true };
-
-const RISK_TONE = { low: "success", medium: "info", high: "warning", critical: "danger" } as const;
-const riskTone = (level: string) => RISK_TONE[level as keyof typeof RISK_TONE] ?? "neutral";
 
 export function DeployButton({
 	template,

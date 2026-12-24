@@ -7,12 +7,14 @@
  * run command that the page follows shows its live output under its row.
  */
 import { Check, Clock, Loader2, X } from "@/components/icons";
+import { StatusBadge } from "@/components/status-badge";
 import { Badge } from "@/components/ui-primitives";
 import { Disclosure } from "@/components/ui/disclosure";
+import { riskTone } from "@/lib/command/status-tone";
 import { useI18n } from "@/lib/i18n/use-locale";
 
 import { AiLiveActionPanel } from "./ai-live-action-panel";
-import { riskTone, useLabel } from "./ai-tool-approval-card";
+import { useLabel } from "./ai-tool-approval-card";
 import type { StreamStep } from "./ai-types";
 import type { TrackedAction } from "./hooks/use-hosted-action-tracker";
 
@@ -72,7 +74,7 @@ export function AiStreamSteps({
 							{step.auto ? (
 								<span className="ml-1 inline-flex shrink-0 flex-wrap items-center gap-1">
 									<Badge tone="accent">{t("aiPage.step.autoBadge")}</Badge>
-									{step.riskLevel ? <Badge tone={riskTone(step.riskLevel)}>{t("aiPage.approvalCard.riskBadge", { risk: riskName(step.riskLevel) })}</Badge> : null}
+									{step.riskLevel ? <StatusBadge tone={riskTone(step.riskLevel)}>{t("aiPage.approvalCard.riskBadge", { risk: riskName(step.riskLevel) })}</StatusBadge> : null}
 								</span>
 							) : null}
 						</div>

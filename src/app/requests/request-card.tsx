@@ -2,11 +2,13 @@ import { CountBadge } from "@/components/page-shell";
 import Link from "next/link";
 import { riskReasonKey } from "@/lib/command/risk-level";
 import { commandFiledThrough, sayFiledThrough } from "@/lib/command/filed-through";
+import { commandStatusTone, riskTone } from "@/lib/command/status-tone";
 import type { listCommandRequestPage } from "@/lib/command/service";
 import { ReviewCommandForm } from "./review-command-form";
 import { CancelCommandButton } from "./cancel-command-button";
 import { AuditChainTrigger } from "./audit-chain-trigger";
 import { BatchSelectCheckbox } from "./batch-review-toolbar";
+import { StatusBadge } from "@/components/status-badge";
 import { Badge } from "@/components/ui-primitives";
 import { labelOr } from "@/lib/i18n/core";
 import { t } from "@/lib/i18n/translations";
@@ -19,7 +21,7 @@ import { Disclosure } from "@/components/ui/disclosure";
 import { Notice } from "@/components/ui-primitives";
 import { CommandOutputButton } from "@/app/operation-tasks/command-output-button";
 import type { Locale } from "@/lib/i18n/translations";
-import { ApprovalBadge, getRequestStatusLabel, InfoSection, OriginBadge, riskTone } from "./request-badges";
+import { getRequestStatusLabel, InfoSection, OriginBadge } from "./request-badges";
 
 export type CommandRequestRow = Awaited<ReturnType<typeof listCommandRequestPage>>["requests"][number];
 
@@ -91,16 +93,16 @@ export function RequestCard({ request, viewer }: { request: CommandRequestRow; v
 										<div className="flex flex-wrap items-center gap-2">
 											<BatchSelectCheckbox id={request.id} />
 											<h3 className="ui-title-section">{title}</h3>
-											<ApprovalBadge status={request.status} label={getRequestStatusLabel(request.status, locale)} />
+											<StatusBadge tone={commandStatusTone(request.status)}>{getRequestStatusLabel(request.status, locale)}</StatusBadge>
 											<OriginBadge origin={source} label={translated(`requestsPage.origin.${source}`, source)} />
 											{request.canaryFirst && <Badge>{t("commandsPage.canaryFirst", locale)}</Badge>}
 											{request.targetCount > 1 && <Badge>{t("requestsPage.rollout.concurrency", locale, { count: request.maxConcurrency })}</Badge>}
 											{request.stopOnFailure && <Badge>{t("commandsPage.stopOnFailure", locale)}</Badge>}
 											{request.policyEvidence?.overridden && <Badge tone="accent">{t("commandsPage.policyOverride", locale)}</Badge>}
 											{request.riskLevel ? (
-												<Badge tone={riskTone(request.riskLevel)} data-risk={request.riskLevel}>
+												<StatusBadge tone={riskTone(request.riskLevel)} data-risk={request.riskLevel}>
 													{t("requestsPage.card.risk", locale, { risk: translated(`requestsPage.risk.${request.riskLevel}`, request.riskLevel) })}
-												</Badge>
+												</StatusBadge>
 											) : null}
 										</div>
 										{/* Reviewers read every command; a submitter reads their own, which they could not see before. */}

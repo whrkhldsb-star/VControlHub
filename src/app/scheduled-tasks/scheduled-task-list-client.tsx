@@ -19,6 +19,7 @@ import { useUrlQueryState } from "@/lib/hooks/use-url-query-state";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { useVisibilityInterval } from "@/lib/hooks/use-visibility-interval";
 import { useOperationTasksLiveSignal } from "@/lib/ws/ws-client-store";
+import { commandStatusTone } from "@/lib/command/status-tone";
 import { formatDateTime } from "@/lib/datetime/format";
 import { IconCalendarClock } from "@/components/nav-icons";
 import { Plus } from "@/components/icons";
@@ -36,14 +37,6 @@ import Link from "next/link";
 import type { ScheduledTaskListPage, ScheduledTaskListRow as Task } from "@/lib/scheduled-task/task-list";
 import { type ServerOption, type TemplateOption, TaskForm } from "./scheduled-task-form";
 import { runNowKey, useRunNow } from "./run-now";
-
-function runTone(status: string): "success" | "warning" | "neutral" | "danger" | "accent" {
-	if (status === "COMPLETED") return "success";
-	if (status === "FAILED" || status === "REJECTED") return "danger";
-	if (status === "PENDING_APPROVAL" || status === "CANCELLING") return "warning";
-	if (status === "APPROVED" || status === "RUNNING") return "accent";
-	return "neutral";
-}
 
 /** A run that will change by itself; one that waits for an approval may do so for days. */
 const RUN_UNDER_WAY = new Set(["PENDING", "APPROVED", "RUNNING", "CANCELLING"]);
@@ -319,7 +312,7 @@ export function ScheduledTaskListClient({ header, tasks: initialTasks, initialHa
 											// The newest run as every other run is shown; the stored sentence only repeated its request's id. An
 											// attempt that failed before it became a run is newer than any run: its sentence says why.
 											<div className="flex flex-wrap items-center gap-2">
-												<StatusBadge tone={runTone(task.recentRuns[0].status)} size="sm">{runStatusLabel(task.recentRuns[0].status)}</StatusBadge>
+												<StatusBadge tone={commandStatusTone(task.recentRuns[0].status)} size="sm">{runStatusLabel(task.recentRuns[0].status)}</StatusBadge>
 												<CommandOutputButton commandRequestId={task.recentRuns[0].commandRequestId} canCreateCommands={canCreate} size="xs" />
 											</div>
 										) : <div className="whitespace-pre-wrap break-words">{task.lastResult || t("scheduledTasks.empty.lastResult")}</div>}
@@ -329,7 +322,7 @@ export function ScheduledTaskListClient({ header, tasks: initialTasks, initialHa
 											<ul className="space-y-1.5" data-task-runs={task.id}>
 												{task.recentRuns.map((run) => (
 													<li key={run.id} className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-secondary)]">
-														<StatusBadge tone={runTone(run.status)} size="sm">{runStatusLabel(run.status)}</StatusBadge>
+														<StatusBadge tone={commandStatusTone(run.status)} size="sm">{runStatusLabel(run.status)}</StatusBadge>
 														<span className="text-[var(--text-muted)]">{formatDateTime(run.dispatchedAt, locale)}</span>
 														{run.creatorName && <span>{t("scheduledTasksPage.runs.creator", { name: run.creatorName })}</span>}
 														{run.manual && <span>{run.triggeredBy ? t("scheduledTasksPage.runs.triggeredBy", { name: run.triggeredBy }) : t("scheduledTasksPage.runs.manual")}</span>}

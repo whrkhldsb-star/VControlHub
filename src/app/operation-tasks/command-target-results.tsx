@@ -1,7 +1,8 @@
 "use client";
 
-import { StatusBadge, type StatusTone } from "@/components/status-badge";
+import { StatusBadge } from "@/components/status-badge";
 import { Badge } from "@/components/ui-primitives";
+import { commandStatusTone } from "@/lib/command/status-tone";
 import type { TFn } from "@/lib/i18n/core";
 import { getDomainStatusLabel } from "@/lib/i18n/domain-labels";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -22,17 +23,6 @@ export type CommandTargetDetail = {
 };
 
 export type CommandTargetCounts = { total: number; completed: number; failed: number; running: number; waiting: number; cancelled: number };
-
-export const COMMAND_STATUS_TONE: Record<string, StatusTone> = {
-  PENDING_APPROVAL: "warning",
-  APPROVED: "accent",
-  RUNNING: "accent",
-  CANCELLING: "warning",
-  COMPLETED: "success",
-  FAILED: "danger",
-  REJECTED: "danger",
-  CANCELLED: "neutral",
-};
 
 const GROUPS = ["failed", "running", "waiting", "cancelled", "completed"] as const;
 const GROUP_OF: Record<string, (typeof GROUPS)[number]> = {
@@ -89,7 +79,7 @@ function TargetResult({ target, label, canary, hidden }: { target: CommandTarget
               {t("operationTasksPage.commandDialog.targetSkipped", { reason: t(`requestsPage.halt.${target.skipReason}`) })}
             </StatusBadge>
           ) : (
-            <StatusBadge tone={COMMAND_STATUS_TONE[target.status] ?? "neutral"}>{getDomainStatusLabel(t, target.status)}</StatusBadge>
+            <StatusBadge tone={commandStatusTone(target.status)}>{getDomainStatusLabel(t, target.status)}</StatusBadge>
           )}
           {target.outcomeUnknown ? (
             <StatusBadge tone="danger">{t("operationTasksPage.commandDialog.targetOutcomeUnknown")}</StatusBadge>

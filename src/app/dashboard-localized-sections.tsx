@@ -12,9 +12,10 @@ import {
   IconFolder,
   IconServer,
 } from "@/components/nav-icons";
-import { StatusBadge, type StatusTone } from "@/components/status-badge";
-import { Badge as TagBadge } from "@/components/ui-primitives";
+import { StatusBadge } from "@/components/status-badge";
+import { Badge } from "@/components/ui-primitives";
 import { announcementLevelLabel, announcementLevelTone } from "@/lib/announcement/level";
+import { commandStatusTone } from "@/lib/command/status-tone";
 import { labelOr, type TFn } from "@/lib/i18n/core";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { getDomainStatusLabel } from "@/lib/i18n/domain-labels";
@@ -87,7 +88,7 @@ export function DashboardAnnouncements({ items, total }: { items: DashboardAnnou
           <div className="grid gap-x-4 gap-y-1 sm:grid-cols-[minmax(0,1fr)_auto]">
             <div className="flex min-w-0 items-start gap-2">
               <StatusBadge tone={announcementLevelTone(item.level)} size="sm" className="shrink-0">{announcementLevelLabel(t, item.level)}</StatusBadge>
-              {item.pinned ? <TagBadge tone="accent" className="shrink-0">{t("common.pinned")}</TagBadge> : null}
+              {item.pinned ? <Badge tone="accent" className="shrink-0">{t("common.pinned")}</Badge> : null}
               <span className="line-clamp-2 min-w-0 text-sm font-medium text-[var(--text-primary)] [overflow-wrap:anywhere]" title={item.title}>{item.title}</span>
             </div>
             <time className="text-xs text-[var(--text-muted)] max-sm:order-last" dateTime={item.startsAt} suppressHydrationWarning>{item.formattedStartsAt}</time>
@@ -291,10 +292,8 @@ export function DashboardRecentActivity({ recentRequests, recentAuditLogs }: { r
                 </p>
               </div>
               <div className="flex shrink-0 items-center gap-1.5">
-                <Badge color={request.status === "PENDING_APPROVAL" ? "amber" : request.status === "APPROVED" || request.status === "COMPLETED" ? "emerald" : request.status === "FAILED" || request.status === "REJECTED" ? "rose" : "slate"}>
-                  {getDomainStatusLabel(t, request.status)}
-                </Badge>
-                <Badge color="slate">{t("dashboard.targets", { count: request.targetCount })}</Badge>
+                <StatusBadge tone={commandStatusTone(request.status)}>{getDomainStatusLabel(t, request.status)}</StatusBadge>
+                <StatusBadge>{t("dashboard.targets", { count: request.targetCount })}</StatusBadge>
               </div>
             </div>
             <p className="mt-2 truncate rounded-md bg-[var(--surface-subtle)] px-2.5 py-1.5 font-mono text-xs text-[var(--text-secondary)]">{request.command ?? t("dashboard.command-hidden")}</p>
@@ -310,7 +309,7 @@ export function DashboardRecentActivity({ recentRequests, recentAuditLogs }: { r
         {recentAuditLogs.map((log) => (
           <ListRow key={log.id}>
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-              <Badge color={log.severity === "WARNING" ? "amber" : log.severity === "CRITICAL" ? "rose" : "slate"}>{auditActionLabel(t, log.action)}</Badge>
+              <StatusBadge tone={log.severity === "WARNING" ? "warning" : log.severity === "CRITICAL" ? "danger" : "neutral"}>{auditActionLabel(t, log.action)}</StatusBadge>
               <span className="min-w-[6rem] flex-1 truncate text-[var(--text-muted)]">{log.actor?.displayName ?? log.actor?.username ?? t(AUDIT_ACTOR_LABEL_KEYS[log.actorType] ?? "dashboard.actor-user")}</span>
               <time className="ml-auto shrink-0 whitespace-nowrap text-[var(--text-muted)]" dateTime={log.createdAt} suppressHydrationWarning>{log.formattedCreatedAt}</time>
             </div>
@@ -342,10 +341,3 @@ function QuickLink({ href, title, desc, icon, badge, badgeColor }: { href: strin
     </Link>
   );
 }
-
-function Badge({ color, children }: { color: "amber" | "emerald" | "rose" | "slate"; children: React.ReactNode }) {
-  const tone: StatusTone =
-    color === "amber" ? "warning" : color === "emerald" ? "success" : color === "rose" ? "danger" : "neutral";
-  return <StatusBadge tone={tone}>{children}</StatusBadge>;
-}
-

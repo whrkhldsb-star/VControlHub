@@ -2,36 +2,15 @@ import { memo } from "react";
 import { ListRow } from "@/components/page-shell";
 import { RowActions, type RowAction } from "@/components/row-actions-menu";
 import { Badge } from "@/components/ui-primitives";
-import { StatusBadge, type StatusTone } from "@/components/status-badge";
+import { StatusBadge } from "@/components/status-badge";
 import { commandFiledThrough, sayFiledThrough } from "@/lib/command/filed-through";
+import { commandStatusTone, riskTone } from "@/lib/command/status-tone";
 import { formatDateTime } from "@/lib/datetime/format";
 import type { Locale, TFn } from "@/lib/i18n/core";
 import { getDomainStatusLabel, getJobTypeLabel, getOperationTaskTitle } from "@/lib/i18n/domain-labels";
 import type { OperationTask } from "@/lib/operation-task/dto";
 import { commandRequestHref, directCommandHref } from "@/lib/ui/deep-links";
 import { TaskTargets } from "./task-targets";
-
-/**
- * globals.css only defines `--tone-bg` for the seven hue names
- * (cyan/emerald/rose/amber/sky/blue/violet), so a hand-rolled
- * `<span data-tone="warning" className="border">` got no background, no border
- * colour and no text colour — all six statuses rendered identically. These names
- * are StatusBadge tones, which map to a real hue and set the classes explicitly.
- */
-const statusTone: Record<string, StatusTone> = {
-  pending: "warning",
-  running: "accent",
-  completed: "success",
-  failed: "danger",
-  rejected: "neutral",
-  cancelled: "neutral",
-  paused: "neutral",
-};
-
-const riskTone: Record<string, StatusTone> = {
-  high: "warning",
-  critical: "danger",
-};
 
 type TaskRowProps = {
   task: OperationTask;
@@ -103,13 +82,13 @@ export const TaskRow = memo(function TaskRow({
           <Badge>{sourceLabels[task.source] ?? task.source}</Badge>
           {/* Which executor holds a running task is for whoever looks into a stuck one: when it last reported is in the tip. */}
           <StatusBadge
-            tone={statusTone[task.status] ?? "neutral"}
+            tone={commandStatusTone(task.status.toUpperCase())}
             title={task.status === "running" && task.workerHeartbeatAt ? t("operationTasksPage.worker.heartbeat", { time: formatDateTime(task.workerHeartbeatAt, locale) }) : undefined}
           >
             {statusLabel}
           </StatusBadge>
-          {task.riskLevel && riskTone[task.riskLevel] ? (
-            <StatusBadge tone={riskTone[task.riskLevel]!}>
+          {task.riskLevel === "high" || task.riskLevel === "critical" ? (
+            <StatusBadge tone={riskTone(task.riskLevel)}>
               {t("requestsPage.card.risk", { risk: t(`requestsPage.risk.${task.riskLevel}`) })}
             </StatusBadge>
           ) : null}

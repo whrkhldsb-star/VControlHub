@@ -4,12 +4,13 @@ import { useEffect, useRef, useState } from "react";
 
 import { ActionButton, ButtonLink } from "@/components/action-button";
 import { RefreshCw } from "@/components/icons";
-import { StatusBadge, type StatusTone } from "@/components/status-badge";
+import { StatusBadge } from "@/components/status-badge";
 import { CommandText } from "@/components/command-text";
 import { Dialog } from "@/components/ui/dialog";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Badge, InlineLoading, Notice } from "@/components/ui-primitives";
 import { commandFiledThrough, sayFiledThrough } from "@/lib/command/filed-through";
+import { commandStatusTone, riskTone } from "@/lib/command/status-tone";
 import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { api } from "@/lib/http/api-client";
 import { useVisibilityInterval } from "@/lib/hooks/use-visibility-interval";
@@ -19,7 +20,7 @@ import { localizeRequestTitle } from "@/lib/i18n/request-title";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { copyText } from "@/lib/ui/clipboard";
 import { commandRequestHref, directCommandHref } from "@/lib/ui/deep-links";
-import { COMMAND_STATUS_TONE, CommandTargetResults, type CommandTargetDetail } from "./command-target-results";
+import { CommandTargetResults, type CommandTargetDetail } from "./command-target-results";
 
 type CommandDetailPayload = {
   id: string;
@@ -39,13 +40,6 @@ type CommandDetailPayload = {
   /** The API token it was filed with: its name and the hint the token page shows. */
   apiToken?: { name: string; hint: string } | null;
   targets: CommandTargetDetail[];
-};
-
-const RISK_TONE: Record<string, StatusTone> = {
-  low: "success",
-  medium: "info",
-  high: "warning",
-  critical: "danger",
 };
 
 const CANCELLABLE_STATUSES = new Set(["PENDING_APPROVAL", "APPROVED", "RUNNING"]);
@@ -237,11 +231,11 @@ export function CommandDetailDialog({
         {detail ? (
           <>
             <div className="flex flex-wrap items-center gap-2">
-              <StatusBadge tone={COMMAND_STATUS_TONE[detail.status] ?? "neutral"}>
+              <StatusBadge tone={commandStatusTone(detail.status)}>
                 {getDomainStatusLabel(t, detail.status)}
               </StatusBadge>
               {detail.riskLevel ? (
-                <StatusBadge tone={RISK_TONE[detail.riskLevel] ?? "neutral"}>
+                <StatusBadge tone={riskTone(detail.riskLevel)}>
                   {t("requestsPage.card.risk", { risk: t(`requestsPage.risk.${detail.riskLevel}`) })}
                 </StatusBadge>
               ) : null}

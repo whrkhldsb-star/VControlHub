@@ -8,6 +8,7 @@ import { EmptyState } from "@/components/page-shell";
 import { EditorSnippetPicker, homogeneousTargetOs } from "@/components/snippet-picker";
 import { Badge, Notice } from "@/components/ui-primitives";
 import { riskReasonKey } from "@/lib/command/risk-level";
+import { commandStatusTone } from "@/lib/command/status-tone";
 import { api } from "@/lib/http/api-client";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { labelOr } from "@/lib/i18n/core";
@@ -17,7 +18,7 @@ import { UI_INPUT } from "@/lib/ui/classes";
 import { commandRequestHref } from "@/lib/ui/deep-links";
 import { getDomainStatusLabel } from "@/lib/i18n/domain-labels";
 import { CommandOutputButton } from "@/app/operation-tasks/command-output-button";
-import { COMMAND_STATUS_TONE, CommandTargetResults, type CommandTargetDetail } from "@/app/operation-tasks/command-target-results";
+import { CommandTargetResults, type CommandTargetDetail } from "@/app/operation-tasks/command-target-results";
 import { StatusBadge } from "@/components/status-badge";
 import { randomId } from "@/lib/ui/random-id";
 import { ServerTargetPicker, type ServerTarget } from "@/app/servers/server-target-picker";
@@ -235,7 +236,7 @@ export function DirectCommandComposer({ servers, allowDirectExecution, remoteTar
 		<h2 className="ui-title-section">{t("commandsPage.receipt")}</h2>
 		{receipt.status === "PENDING_APPROVAL" && <p>{t("serversPage.command.approvalSuccess")}</p>}
 		{["APPROVED", "RUNNING"].includes(receipt.status) && <p>{t("serversPage.command.success")}</p>}
-		<p className="flex flex-wrap items-center gap-2"><StatusBadge data-receipt-status={receipt.status} tone={COMMAND_STATUS_TONE[receipt.status] ?? "neutral"}>{getDomainStatusLabel(t, receipt.status)}</StatusBadge>{receipt.riskLevel && <Badge>{t("requestsPage.card.risk", { risk: riskLabel(receipt.riskLevel) })}</Badge>}{results ? null : <span className="text-sm">{t("commandsPage.targetCount", { count: receipt.targets.length })}</span>}</p>
+		<p className="flex flex-wrap items-center gap-2"><StatusBadge data-receipt-status={receipt.status} tone={commandStatusTone(receipt.status)}>{getDomainStatusLabel(t, receipt.status)}</StatusBadge>{receipt.riskLevel && <Badge>{t("requestsPage.card.risk", { risk: riskLabel(receipt.riskLevel) })}</Badge>}{results ? null : <span className="text-sm">{t("commandsPage.targetCount", { count: receipt.targets.length })}</span>}</p>
 		{results && <CommandTargetResults targets={results} />}
 		{receiptInFlight && !receipt.followingEnded && canReadRequests && <p className="text-xs text-[var(--text-muted)]">{t("commandsPage.receiptFollowing")}</p>}
 		<div className="flex flex-wrap gap-2">{canReadRequests && !results && receipt.status !== "PENDING_APPROVAL" && receipt.status !== "REJECTED" && <CommandOutputButton commandRequestId={receipt.id} canCreateCommands size="md" />}

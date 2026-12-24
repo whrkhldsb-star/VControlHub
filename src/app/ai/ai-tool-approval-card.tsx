@@ -12,9 +12,11 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { ActionButton } from "@/components/action-button";
 import { AlertTriangle, Pencil, RotateCcw } from "@/components/icons";
-import { Badge, type BadgeTone } from "@/components/ui-primitives";
+import { StatusBadge } from "@/components/status-badge";
+import { Badge } from "@/components/ui-primitives";
 import { classifyCommandRisk, maxRiskLevel, type CommandRiskLevel } from "@/lib/command/risk-classifier";
 import { riskReasonKey } from "@/lib/command/risk-level";
+import { riskTone } from "@/lib/command/status-tone";
 import { HOSTED_APPROVAL_MAX_AGE_MS, HOSTED_APPROVAL_MAX_HOURS } from "@/lib/ai/approval-age";
 import { formatDateTime } from "@/lib/datetime/format";
 import { labelOr } from "@/lib/i18n/core";
@@ -50,19 +52,6 @@ function useProposalAge(createdAt: string | undefined, locale: string) {
 	if (minutes < 60) return { stale, elapsed: relative.format(-minutes, "minute") };
 	if (minutes < 1440) return { stale, elapsed: relative.format(-Math.floor(minutes / 60), "hour") };
 	return { stale, elapsed: relative.format(-Math.floor(minutes / 1440), "day") };
-}
-
-export function riskTone(risk: string | null | undefined): BadgeTone {
-	switch ((risk ?? "").toLowerCase()) {
-		case "critical":
-			return "danger";
-		case "high":
-			return "warning";
-		case "medium":
-			return "amber";
-		default:
-			return "success";
-	}
 }
 
 /** `labelOr` in the page's language. */
@@ -193,9 +182,9 @@ export function AiToolApprovalCard({
 					<span className="text-sm font-medium text-[var(--text-primary)]">
 						{label(`aiPage.actionType.${approval.actionType}`, approval.actionName)}
 					</span>
-					<Badge tone={riskTone(display.risk)} data-risk={display.risk}>
+					<StatusBadge tone={riskTone(display.risk)} data-risk={display.risk}>
 						{t("aiPage.approvalCard.riskBadge", { risk: label(`aiPage.risk.${display.risk}`, display.risk) })}
-					</Badge>
+					</StatusBadge>
 					{effectiveDenylisted ? (
 						<Badge tone="danger">
 							<AlertTriangle size={11} aria-hidden />

@@ -1,3 +1,4 @@
+import { commandStatusTone } from "@/lib/command/status-tone";
 import { canReadCommandBody } from "@/lib/command/visibility";
 import { firstSearchParams } from "@/lib/http/first-search-param";
 import { PageGuide } from "@/components/page-guide";
@@ -10,7 +11,7 @@ import { isGlobalTeamManager } from "@/lib/auth/team-scope";
 import { OperationLiveRefresh } from "@/app/operation-tasks/operation-live-refresh";
 import { CommandOutputButton } from "@/app/operation-tasks/command-output-button";
 import { PageShell, EmptyState, PageHeader, ListPanel, ListRow, SurfacePanel } from "@/components/page-shell";
-import { StatusBadge, type StatusTone } from "@/components/status-badge";
+import { StatusBadge } from "@/components/status-badge";
 import { Notice } from "@/components/ui-primitives";
 import { DeploymentLaunchForm } from "./deployment-launch-form";
 import { DeploymentExportPanel } from "./deployment-export-panel";
@@ -25,18 +26,10 @@ import { Disclosure } from "@/components/ui/disclosure";
 import { ButtonLink } from "@/components/action-button";
 export const dynamic = "force-dynamic";
 
-/** One mapping for every deployment/rollback status pill on this page. */
-function deploymentStatusTone(status: string): StatusTone {
-	if (["COMPLETED", "SUCCESS", "SUCCEEDED"].includes(status)) return "success";
-	if (["FAILED", "CANCELLED", "REJECTED"].includes(status)) return "danger";
-	if (["RUNNING", "APPROVED"].includes(status)) return "accent";
-	return "warning";
-}
-
 function deploymentNextStep(status: string, tr: (key: string) => string) {
 	if (status === "PENDING_APPROVAL") return tr("deploymentsPage.page.status.nextApproval");
 	if (["APPROVED", "RUNNING"].includes(status)) return tr("deploymentsPage.page.status.nextExecution");
-	if (["COMPLETED", "SUCCESS", "SUCCEEDED"].includes(status)) return tr("deploymentsPage.page.status.nextDone");
+	if (status === "COMPLETED") return tr("deploymentsPage.page.status.nextDone");
 	if (["FAILED", "CANCELLED", "REJECTED"].includes(status)) return tr("deploymentsPage.page.status.nextFailed");
 	return tr("deploymentsPage.page.status.nextUnknown");
 }
@@ -128,7 +121,7 @@ export default async function DeploymentsPage({ searchParams }: { searchParams?:
 							<h2 className="ui-title-section mt-1">{!requestedId && tr("deploymentsPage.page.latestDeploy.heading")}{latestRun.template.name}</h2>
 							<p className="mt-1 text-xs text-[var(--text-secondary)]">{tr("deploymentsPage.page.latestDeploy.meta", { count: String(latestRun.serverIds.length), date: formatDateTime(latestRun.createdAt, locale), snapshot: latestRun.snapshotId || tr("deploymentsPage.page.latestDeploy.snapshotPending") })}</p>
 						</div>
-						<StatusBadge tone={deploymentStatusTone(latestRun.status)} size="md">{getDomainStatusLabel(tr, latestRun.status)}</StatusBadge>
+						<StatusBadge tone={commandStatusTone(latestRun.status)} size="md">{getDomainStatusLabel(tr, latestRun.status)}</StatusBadge>
 					</div>
 					{latestRun.showBody && (
 						<div className="mt-4 text-xs text-[var(--text-muted)]">
@@ -169,7 +162,7 @@ export default async function DeploymentsPage({ searchParams }: { searchParams?:
 									<h3 className="ui-title-group">{r.template.name}</h3>
 									<p className="mt-1 text-xs text-[var(--text-muted)]">{tr("deploymentsPage.page.runsSection.meta", { count: String(r.serverIds.length), date: formatDateTime(r.createdAt, locale), request: r.commandRequestId || tr("deploymentsPage.page.runsSection.requestPending") })}</p>
 								</div>
-								<StatusBadge tone={deploymentStatusTone(r.status)}>{getDomainStatusLabel(tr, r.status)}</StatusBadge>
+								<StatusBadge tone={commandStatusTone(r.status)}>{getDomainStatusLabel(tr, r.status)}</StatusBadge>
 							</div>
 							<p className="mt-2 text-xs text-[var(--text-secondary)]">{deploymentNextStep(r.status, tr)}</p>
 							{r.showBody && <CommandText command={r.renderedCommand} className="mt-3" />}

@@ -10,6 +10,7 @@ import { CommandText } from "@/components/command-text";
 import { Dialog } from "@/components/ui/dialog";
 import { KeyValueList } from "@/components/ui/key-value";
 import { Badge, InlineLoading, Notice } from "@/components/ui-primitives";
+import { commandStatusTone, riskTone } from "@/lib/command/status-tone";
 import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { api } from "@/lib/http/api-client";
 import { formatDateTime } from "@/lib/datetime/format";
@@ -20,27 +21,11 @@ import { useI18n } from "@/lib/i18n/use-locale";
 import { commandRequestHref, deploymentRunHref } from "@/lib/ui/deep-links";
 import type { AuditEvidenceChainDTO } from "@/lib/audit/chain-service";
 
-const STATUS_TONE: Record<string, StatusTone> = {
-	PENDING_APPROVAL: "warning",
-	APPROVED: "accent",
-	RUNNING: "accent",
-	CANCELLING: "warning",
-	COMPLETED: "success",
-	FAILED: "danger",
-	REJECTED: "danger",
-	CANCELLED: "neutral",
-	PENDING: "warning",
+const TICKET_TONE: Record<string, StatusTone> = {
 	OPEN: "warning",
 	IN_PROGRESS: "accent",
 	RESOLVED: "success",
 	CLOSED: "neutral",
-};
-
-const RISK_TONE: Record<string, StatusTone> = {
-	low: "success",
-	medium: "info",
-	high: "warning",
-	critical: "danger",
 };
 
 const SEVERITY_TONE: Record<string, StatusTone> = {
@@ -130,11 +115,11 @@ export function AuditChainDrawer({
 						{/* 1. Command Request & Rollout / Policy Evidence */}
 						<section aria-label={t("audit.chain.section.command")} className="space-y-3">
 							<div className="flex flex-wrap items-center gap-2">
-								<StatusBadge tone={STATUS_TONE[chain.commandRequest.status] ?? "neutral"}>
+								<StatusBadge tone={commandStatusTone(chain.commandRequest.status)}>
 									{getDomainStatusLabel(t, chain.commandRequest.status)}
 								</StatusBadge>
 								{chain.commandRequest.riskLevel ? (
-									<StatusBadge tone={RISK_TONE[chain.commandRequest.riskLevel] ?? "neutral"}>
+									<StatusBadge tone={riskTone(chain.commandRequest.riskLevel)}>
 										{chain.commandRequest.riskLevel}
 									</StatusBadge>
 								) : null}
@@ -210,7 +195,7 @@ export function AuditChainDrawer({
 									<h3 className="ui-title-caption">{t("audit.chain.section.aiOrigin")}</h3>
 									<div className="flex flex-wrap items-center gap-1.5">
 										<Badge>{chain.aiOrigin.actionType}</Badge>
-										<StatusBadge tone={STATUS_TONE[chain.aiOrigin.status] ?? "neutral"} size="sm">
+										<StatusBadge tone={commandStatusTone(chain.aiOrigin.status)} size="sm">
 											{getDomainStatusLabel(t, chain.aiOrigin.status)}
 										</StatusBadge>
 									</div>
@@ -371,7 +356,7 @@ export function AuditChainDrawer({
 															{t("audit.chain.target.skipped", { reason: haltReasonLabel(target.skipReason) })}
 														</StatusBadge>
 													) : (
-														<StatusBadge tone={STATUS_TONE[target.status] ?? "neutral"} size="sm">
+														<StatusBadge tone={commandStatusTone(target.status)} size="sm">
 															{getDomainStatusLabel(t, target.status)}
 														</StatusBadge>
 													)}
@@ -430,7 +415,7 @@ export function AuditChainDrawer({
 											<Link href={deploymentRunHref(run.id)} className="font-medium text-[var(--accent)] hover:underline">
 												{run.templateName || run.id}
 											</Link>
-											<StatusBadge tone={STATUS_TONE[run.status] ?? "neutral"} size="sm">
+											<StatusBadge tone={commandStatusTone(run.status)} size="sm">
 												{getDomainStatusLabel(t, run.status)}
 											</StatusBadge>
 										</div>
@@ -440,7 +425,7 @@ export function AuditChainDrawer({
 											<Link href={deploymentRunHref(rollback.sourceRunId)} className="font-medium text-[var(--accent)] hover:underline">
 												{t("audit.chain.deploymentRollback")} · {rollback.id}
 											</Link>
-											<StatusBadge tone={STATUS_TONE[rollback.status] ?? "neutral"} size="sm">
+											<StatusBadge tone={commandStatusTone(rollback.status)} size="sm">
 												{getDomainStatusLabel(t, rollback.status)}
 											</StatusBadge>
 										</div>
@@ -450,7 +435,7 @@ export function AuditChainDrawer({
 											<span className="font-medium text-[var(--text-primary)]">
 												{ticket.ticketNo} · {ticket.title}
 											</span>
-											<StatusBadge tone={STATUS_TONE[ticket.status] ?? "neutral"} size="sm">
+											<StatusBadge tone={TICKET_TONE[ticket.status] ?? "neutral"} size="sm">
 												{getDomainStatusLabel(t, ticket.status)}
 											</StatusBadge>
 										</div>
