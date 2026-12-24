@@ -15,6 +15,7 @@ import { cn } from "@/lib/ui/cn";
 import { ChangePasswordModal } from "./change-password-modal";
 import { SignOutButton } from "./sign-out-button";
 import { useDismiss } from "./ui/menu";
+import { SegmentedControl } from "./ui-primitives";
 import {
 	IconChevronsUpDown,
 	IconKey,
@@ -26,47 +27,6 @@ import {
 } from "./nav-icons";
 
 export const OPEN_SHORTCUTS_EVENT = "vcontrolhub:open-shortcuts";
-
-function Segmented<T extends string>({
-	label,
-	value,
-	options,
-	onChange,
-}: {
-	label: string;
-	value: T;
-	options: { value: T; label: string; icon?: React.ReactNode }[];
-	onChange: (value: T) => void;
-}) {
-	return (
-		<div className="flex items-center justify-between gap-3 px-2.5 py-1.5">
-			<span className="text-[13px] text-[var(--text-secondary)]">{label}</span>
-			<div role="radiogroup" aria-label={label} className="flex rounded-md border border-[var(--border)] bg-[var(--surface-subtle)] p-0.5">
-				{options.map((option) => {
-					const selected = option.value === value;
-					return (
-						<button
-							key={option.value}
-							type="button"
-							role="radio"
-							aria-checked={selected}
-							onClick={() => onChange(option.value)}
-							className={cn(
-								"flex h-6 items-center gap-1 rounded px-2 text-xs transition",
-								selected
-									? "bg-[var(--surface)] font-medium text-[var(--text-primary)] shadow-[var(--shadow-sm)]"
-									: "text-[var(--text-muted)] hover:text-[var(--text-primary)]",
-							)}
-						>
-							{option.icon}
-							{option.label}
-						</button>
-					);
-				})}
-			</div>
-		</div>
-	);
-}
 
 export function UserMenu({
 	username,
@@ -181,24 +141,20 @@ export function UserMenu({
 						<span className="ml-auto ui-kbd">?</span>
 					</button>
 					<div data-menu-separator />
-					<Segmented
-						label={t("shell.user.appearance")}
-						value={theme}
-						onChange={setTheme}
-						options={[
-							{ value: "dark", label: t("shell.user.themeDark"), icon: <IconMoon size={12} /> },
-							{ value: "light", label: t("shell.user.themeLight"), icon: <IconSun size={12} /> },
-						]}
-					/>
-					<Segmented
-						label={t("shell.user.language")}
-						value={locale}
-						onChange={setLocale}
-						options={[
+					<div className="flex items-center justify-between gap-3 px-2.5 py-1.5">
+						<span className="text-[13px] text-[var(--text-secondary)]">{t("shell.user.appearance")}</span>
+						<SegmentedControl size="sm" ariaLabel={t("shell.user.appearance")} value={theme} onChange={setTheme} options={[
+							{ value: "dark", label: t("shell.user.themeDark"), icon: <IconMoon aria-hidden /> },
+							{ value: "light", label: t("shell.user.themeLight"), icon: <IconSun aria-hidden /> },
+						]} />
+					</div>
+					<div className="flex items-center justify-between gap-3 px-2.5 py-1.5">
+						<span className="text-[13px] text-[var(--text-secondary)]">{t("shell.user.language")}</span>
+						<SegmentedControl size="sm" ariaLabel={t("shell.user.language")} value={locale} onChange={setLocale} options={[
 							{ value: "zh", label: "中文" },
 							{ value: "en", label: "EN" },
-						]}
-					/>
+						]} />
+					</div>
 					<div data-menu-separator />
 					<SignOutButton />
 				</div>
