@@ -320,21 +320,14 @@
     "layers.crossPageImports": {
       "title": "imports from one page folder of src/app into another (per importing file and folder)",
       "gate": "capped",
-      "value": 32,
+      "value": 20,
       "items": {
         "src/app/ai/ai-live-action-panel.tsx -> requests": 1,
         "src/app/announcements/create-announcement-form.tsx -> account": 1,
-        "src/app/backups/create-backup-form.tsx -> account": 1,
         "src/app/customers/customer-members-dialog.tsx -> users": 2,
         "src/app/dashboard-content.tsx -> alert-rules": 1,
         "src/app/dashboard/page.tsx -> (root)": 1,
-        "src/app/files/drive-toolbar.tsx -> account": 1,
-        "src/app/files/file-actions.tsx -> account": 1,
-        "src/app/files/folder-destination-picker.tsx -> account": 1,
-        "src/app/files/index-coverage-notice.tsx -> account": 1,
         "src/app/files/page.tsx -> storage": 1,
-        "src/app/files/recycle-bin-mutations.ts -> account": 1,
-        "src/app/files/recycle-bin-section-client.tsx -> account": 1,
         "src/app/files/storage-node-manager.tsx -> storage": 2,
         "src/app/files/sync/page.tsx -> storage": 1,
         "src/app/layout.tsx -> announcements": 1,
@@ -343,13 +336,8 @@
         "src/app/media/media-item-helpers.ts -> files": 1,
         "src/app/public-status/public-status-node-editor.tsx -> status": 1,
         "src/app/public-status/public-status-site-settings.tsx -> status": 1,
-        "src/app/requests/use-command-review.ts -> account": 1,
         "src/app/servers/command-launch-form.tsx -> commands": 2,
-        "src/app/servers/use-server-form.ts -> account": 1,
-        "src/app/settings/unified-settings-page-client.tsx -> preferences": 1,
-        "src/app/storage/file-agent-pairing.tsx -> account": 1,
-        "src/app/storage/storage-node-list.tsx -> account": 1,
-        "src/app/storage/use-storage-node-form.ts -> account": 1
+        "src/app/settings/unified-settings-page-client.tsx -> preferences": 1
       }
     },
     "hygiene.auditNamedTests": {

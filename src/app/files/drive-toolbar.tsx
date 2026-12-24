@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { redirectForSession } from "@/app/account/password/redirect-for-session";
+import { redirectForSession } from "@/lib/http/redirect-for-session";
 
 /**
  * Header controls of the drive: breadcrumbs, the search bar, upload / new

@@ -1,6 +1,6 @@
 "use client";
 
-import { redirectForSession } from "@/app/account/password/redirect-for-session";
+import { redirectForSession } from "@/lib/http/redirect-for-session";
 import { deletionGeneration } from "@/lib/files/deletion-generation";
 
 import { useState, useTransition } from "react";

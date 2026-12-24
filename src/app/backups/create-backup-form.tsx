@@ -1,6 +1,6 @@
 "use client";
 
-import { redirectForSession } from "@/app/account/password/redirect-for-session";
+import { redirectForSession } from "@/lib/http/redirect-for-session";
 import { startTransition, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
 import Link from "next/link";

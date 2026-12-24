@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { redirectForSession } from "@/app/account/password/redirect-for-session";
+import { redirectForSession } from "@/lib/http/redirect-for-session";
 
 /**
  * File actions for the drive: one provider owns every dialog (rename, move,

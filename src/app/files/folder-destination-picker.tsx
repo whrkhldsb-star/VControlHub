@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { redirectForSession } from "@/app/account/password/redirect-for-session";
+import { redirectForSession } from "@/lib/http/redirect-for-session";
 import { useEffect, useId, useRef, useState } from "react";
 import { ActionButton } from "@/components/action-button";
 import { ChevronRight, Folder, FolderPlus, HardDrive, Home } from "@/components/icons";

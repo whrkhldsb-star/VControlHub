@@ -1,6 +1,6 @@
 "use client";
 
-import { redirectForSession } from "@/app/account/password/redirect-for-session";
+import { redirectForSession } from "@/lib/http/redirect-for-session";
 import { startTransition, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useSessionGate } from "@/lib/auth/session-context";
