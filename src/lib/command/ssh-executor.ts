@@ -1,4 +1,3 @@
-import type { ChildProcess } from "node:child_process";
 import { spawn } from "node:child_process";
 
 import { t } from "@/lib/i18n/service-translations";
@@ -31,12 +30,9 @@ export type SshCommandInput = {
   onOutput?: OutputListener;
 };
 
-const activeCommandChildren = new Map<string, ChildProcess>();
-const cancelledCommandTargets = new Set<string>();
 /**
- * Non-child-process executions (ssh2 in-process transport on Windows) register
- * a cancel callback under the same target id so `cancelRunningCommandChild`
- * stays the single cancellation entry point for the command module.
+ * Each running execution, a local ssh child or an in-process ssh2 session, registers how to cancel it under its target
+ * id, so `cancelRunningCommandChild` is the single cancellation entry point for the command module.
  */
 const cancellableCommandTargets = new Map<string, () => boolean>();
 
@@ -108,18 +104,6 @@ export class BoundedOutputCollector {
   }
 }
 
-function registerCommandChild(targetId: string | undefined, child: ChildProcess) {
-  if (!targetId) return;
-  activeCommandChildren.set(targetId, child);
-}
-
-function unregisterCommandChild(targetId: string | undefined, child: ChildProcess) {
-  if (!targetId) return;
-  if (activeCommandChildren.get(targetId) === child) {
-    activeCommandChildren.delete(targetId);
-  }
-}
-
 export function registerCancellableTarget(targetId: string | undefined, cancel: () => boolean) {
   if (!targetId) return;
   cancellableCommandTargets.set(targetId, cancel);
@@ -132,23 +116,8 @@ export function unregisterCancellableTarget(targetId: string | undefined, cancel
   }
 }
 
-export function markCommandTargetCancelled(targetId: string): void {
-  cancelledCommandTargets.add(targetId);
-}
-
-export function consumeCommandTargetCancellation(targetId: string): boolean {
-  return cancelledCommandTargets.delete(targetId);
-}
-
 export function cancelRunningCommandChild(targetId: string): boolean {
-  const child = activeCommandChildren.get(targetId);
-  const cancel = cancellableCommandTargets.get(targetId);
-  if (cancel) return cancel();
-  if (child) {
-    markCommandTargetCancelled(targetId);
-    return child.kill("SIGTERM");
-  }
-  return false;
+  return cancellableCommandTargets.get(targetId)?.() ?? false;
 }
 
 export function runSshCommandProcess(input: SshCommandInput): Promise<SshExecutionResult> {
@@ -164,7 +133,6 @@ export function runSshCommandProcess(input: SshCommandInput): Promise<SshExecuti
       stdio: ["ignore", "pipe", "pipe"],
       env: env ?? process.env,
     });
-    registerCommandChild(targetId, child);
 
     const stdoutCollector = new BoundedOutputCollector(outputLimitBytes);
     const stderrCollector = new BoundedOutputCollector(outputLimitBytes);
@@ -224,8 +192,6 @@ export function runSshCommandProcess(input: SshCommandInput): Promise<SshExecuti
     child.on("error", (error) => {
       closed = true;
       clearTimers();
-      unregisterCommandChild(targetId, child);
-      if (targetId) consumeCommandTargetCancellation(targetId);
       if (
         command === "sshpass" &&
         error &&
@@ -240,24 +206,21 @@ export function runSshCommandProcess(input: SshCommandInput): Promise<SshExecuti
     child.on("close", (code) => {
       closed = true;
       clearTimers();
-      unregisterCommandChild(targetId, child);
-      const marked = targetId ? consumeCommandTargetCancellation(targetId) : false;
-      const cancelled = aborted || marked;
-      if (cancelled) {
+      if (aborted) {
         stderrCollector.push(`\n${PLATFORM_NOTICE.cancelled}`);
       }
       // Ending the local ssh client does not stop the command on the server: without a terminal, sshd only closes the
       // pipes and the remote process runs on (measured: a `sleep` still alive, its follow-up still executed). A
       // cancelled or timed-out command is therefore of unknown outcome, so a playbook does not run it again beside the
       // one that may still be going.
-      const stoppedLocallyOnly = cancelled || timedOut || code === null || code === 255;
+      const stoppedLocallyOnly = aborted || timedOut || code === null || code === 255;
       resolve({
         stdout: stdoutCollector.finish(),
         // After the collector: its output limit must not cut the one sentence a person needs here.
         stderr: stderrCollector.finish() + (stoppedLocallyOnly ? `\n${PLATFORM_NOTICE.mayStillRun}` : ""),
-        exitCode: cancelled ? 130 : timedOut ? 124 : (code ?? 255),
+        exitCode: aborted ? 130 : timedOut ? 124 : (code ?? 255),
         timedOut,
-        cancelled,
+        cancelled: aborted,
         ...(stoppedLocallyOnly ? { outcomeUnknown: true } : {}),
       });
     });

@@ -4,7 +4,7 @@ import { NULL_DEVICE } from "@/lib/runtime/platform-paths";
 
 const mocks = vi.hoisted(() => ({ scanPinnedKnownHost: vi.fn(), runSshCommandProcess: vi.fn(), runSsh2Command: vi.fn(), runtime: vi.fn() }));
 vi.mock("@/lib/ssh/known-hosts", () => ({ scanPinnedKnownHost: mocks.scanPinnedKnownHost }));
-vi.mock("../ssh-executor", () => ({ runSshCommandProcess: mocks.runSshCommandProcess, cancelRunningCommandChild: vi.fn(), markCommandTargetCancelled: vi.fn() }));
+vi.mock("../ssh-executor", () => ({ runSshCommandProcess: mocks.runSshCommandProcess, cancelRunningCommandChild: vi.fn() }));
 vi.mock("../ssh2-executor", () => ({ runSsh2Command: mocks.runSsh2Command }));
 vi.mock("@/lib/settings/runtime", async (original) => ({ ...await original<typeof import("@/lib/settings/runtime")>(), getCommandRuntimeConfig: mocks.runtime }));
 vi.mock("@/lib/db", () => ({ prisma: {} }));

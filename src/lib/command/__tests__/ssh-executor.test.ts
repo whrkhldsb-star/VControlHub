@@ -29,7 +29,6 @@ vi.mock("node:child_process", async (importOriginal) => {
 import {
   BoundedOutputCollector,
   cancelRunningCommandChild,
-  markCommandTargetCancelled,
   runSshCommandProcess,
 } from "../ssh-executor";
 
@@ -219,29 +218,6 @@ describe("command ssh-executor adapter", () => {
     vi.useRealTimers();
   });
 
-  it("reports exitCode 130 + cancelled=true when the target was pre-marked cancelled", async () => {
-    markCommandTargetCancelled("target_cancel_1");
-    spawnMock.mockImplementation(() => {
-      const child = makeChild();
-      queueMicrotask(() => {
-        child.emit("close", null);
-      });
-      return child;
-    });
-
-    const result = await runSshCommandProcess({
-      command: "ssh",
-      args: ["user@host", "echo"],
-      targetId: "target_cancel_1",
-      runtimeConfig: RUNTIME_CONFIG,
-    });
-
-    expect(result.exitCode).toBe(130);
-    expect(result.cancelled).toBe(true);
-    expect(result.stderr).toContain("cancelled");
-    expect(result.outcomeUnknown).toBe(true);
-  });
-
   it("rejects with the sshpass-missing message when spawn emits an ENOENT error", async () => {
     spawnMock.mockImplementation(() => {
       const child = makeChild();
@@ -262,25 +238,27 @@ describe("command ssh-executor adapter", () => {
     ).rejects.toThrow(/sshpass/);
   });
 
-  it("cancelRunningCommandChild returns true and forwards SIGTERM when a live child is registered", () => {
-    spawnMock.mockImplementation(() => {
-      const child = makeChild();
-      return child;
-    });
+  it("cancels a running target: SIGTERM, then exitCode 130, cancelled, of unknown outcome", async () => {
+    spawnMock.mockImplementation(() => makeChild());
 
-    runSshCommandProcess({
+    const promise = runSshCommandProcess({
       command: "ssh",
       args: ["user@host", "long"],
       targetId: "target_kill_1",
       runtimeConfig: { ...RUNTIME_CONFIG, executionTimeoutMs: 10_000 },
     });
 
-    // Wait for spawnMock to have produced a child we can inspect
     const child = spawnMock.mock.results[0]!.value as MockChildProcess;
-    markCommandTargetCancelled("target_kill_1");
-    const killed = cancelRunningCommandChild("target_kill_1");
-    expect(killed).toBe(true);
+    expect(cancelRunningCommandChild("target_kill_1")).toBe(true);
     expect(child.kill).toHaveBeenCalledWith("SIGTERM");
+    child.emit("close", null);
+    const result = await promise;
+    expect(result.exitCode).toBe(130);
+    expect(result.cancelled).toBe(true);
+    expect(result.stderr).toContain("cancelled");
+    expect(result.outcomeUnknown).toBe(true);
+    // Settled: nothing is left to cancel under that target.
+    expect(cancelRunningCommandChild("target_kill_1")).toBe(false);
   });
 });
 

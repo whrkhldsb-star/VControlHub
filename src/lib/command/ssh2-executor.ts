@@ -18,7 +18,6 @@ import { readLiveOutput, type OutputListener } from "./live-output";
 import { PLATFORM_NOTICE } from "./platform-notices";
 import {
   BoundedOutputCollector,
-  consumeCommandTargetCancellation,
   registerCancellableTarget,
   unregisterCancellableTarget,
   type SshExecutionResult,
@@ -131,9 +130,7 @@ export function runSsh2Command(input: Ssh2ExecutionInput): Promise<SshExecutionR
       } catch {
         // Best-effort teardown.
       }
-      const marked = targetId ? consumeCommandTargetCancellation(targetId) : false;
-      const cancelled = input.signal?.aborted || marked;
-      if (cancelled) {
+      if (input.signal?.aborted) {
         stderrCollector.push(`\n${PLATFORM_NOTICE.cancelled}`);
         if (dispatched) stderrCollector.push(STOPPED_LOCALLY_NOTICE);
         finish({
@@ -154,7 +151,7 @@ export function runSsh2Command(input: Ssh2ExecutionInput): Promise<SshExecutionR
           outcomeUnknown: dispatched,
         });
       } else {
-        // External cancel (not via markCommandTargetCancelled): terminate like SIGKILL.
+        // Cancelled through cancelRunningCommandChild: ended like SIGKILL.
         if (dispatched) stderrCollector.push(STOPPED_LOCALLY_NOTICE);
         finish({
           stdout: stdoutCollector.finish(),
@@ -210,20 +207,15 @@ export function runSsh2Command(input: Ssh2ExecutionInput): Promise<SshExecutionR
         });
         stream.on("exit", (code: number | null) => { if (typeof code === "number") reportedCode = code; });
         stream.on("close", (code: number | null) => {
-          const cancelled = targetId ? consumeCommandTargetCancellation(targetId) : false;
-          if (cancelled) {
-            stderrCollector.push(`\n${PLATFORM_NOTICE.cancelled}`);
-          }
           const remoteCode = typeof code === "number" ? code : reportedCode;
-          const unknown = cancelled || timedOut || remoteCode === undefined;
-          const exitCode = cancelled ? 130 : timedOut ? 124 : (remoteCode ?? 255);
+          const unknown = timedOut || remoteCode === undefined;
           if (unknown) stderrCollector.push(STOPPED_LOCALLY_NOTICE);
           finish({
             stdout: stdoutCollector.finish(),
             stderr: stderrCollector.finish(),
-            exitCode,
+            exitCode: timedOut ? 124 : (remoteCode ?? 255),
             timedOut,
-            cancelled,
+            cancelled: false,
             ...(unknown ? { outcomeUnknown: true } : {}),
           });
         });

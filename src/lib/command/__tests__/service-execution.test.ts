@@ -29,7 +29,6 @@ const mocks = vi.hoisted(() => ({
   executeCommandWithAgent: vi.fn(),
   enqueueCommandExecutionJob: vi.fn(),
   cancelRunningCommandChild: vi.fn(),
-  markCommandTargetCancelled: vi.fn(),
   auditSystemAction: vi.fn(),
   notifyCommandResult: vi.fn(() => Promise.resolve()),
   decryptSshPrivateKey: vi.fn((value: string) => value),
@@ -53,7 +52,6 @@ vi.mock("../cancellation", async (importOriginal) => ({
 vi.mock("../execution-queue", () => ({ enqueueCommandExecutionJob: mocks.enqueueCommandExecutionJob }));
 vi.mock("../ssh-executor", () => ({
   cancelRunningCommandChild: mocks.cancelRunningCommandChild,
-  markCommandTargetCancelled: mocks.markCommandTargetCancelled,
 }));
 vi.mock("@/lib/ssh/client", () => ({ resolvePinnedCustomerSshHost: mocks.resolvePinnedCustomerSshHost }));
 vi.mock("@/lib/auth/audit-log", () => ({ auditSystemAction: mocks.auditSystemAction }));
