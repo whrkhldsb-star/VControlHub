@@ -7,6 +7,7 @@ import { prisma } from "@/lib/db";
 import { ForbiddenError } from "@/lib/errors";
 import { t, type Locale } from "@/lib/i18n/service-translations";
 import { isContentFreeRedaction } from "./chat-message-payload";
+import { MESSAGE_TAKE } from "./conversation-access";
 import type { ChatStreamEvent } from "./chat-stream";
 import {
   chatLogger,
@@ -142,7 +143,7 @@ export function historyDisclosureDependencies(conversation: ConversationForChat,
     if (record?.redacted === true) return { ...emptyDisclosureDependencies(), unbounded: true };
     return { ...emptyDisclosureDependencies(), servers: disclosedServersOfError(message.content) };
   };
-  const partialPage = conversation.messages.length >= 500;
+  const partialPage = conversation.messages.length >= MESSAGE_TAKE;
   const parts: DisclosureDependencies[] = [];
   for (const message of replayed) {
     if (message.role === "tool") {

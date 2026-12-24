@@ -24,6 +24,7 @@ export {
   type WithheldReason,
 } from "./service-crud";
 export { claimContinuationGeneration, createMessage } from "./chat-messages";
+export { MESSAGE_TAKE } from "./conversation-access";
 export {
   anthropicSamplingParams,
   detectModelCapabilities,

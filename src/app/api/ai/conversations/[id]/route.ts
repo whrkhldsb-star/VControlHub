@@ -4,6 +4,7 @@ import {
   clearConversationMessages,
   deleteConversation,
   getConversationById,
+  MESSAGE_TAKE,
   serializeConversation,
   updateConversation,
 } from "@/lib/ai/service";
@@ -34,7 +35,7 @@ export async function GET(
       const conv = before && beforeId
         ? await getConversationById(id, session, { createdAt: new Date(before), id: beforeId })
         : await getConversationById(id, session);
-      return jsonResponse({ conversation: serializeConversation(conv), hasMore: conv.messages.length === 500 });
+      return jsonResponse({ conversation: serializeConversation(conv), hasMore: conv.messages.length === MESSAGE_TAKE });
     },
   );
 }

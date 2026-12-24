@@ -26,6 +26,7 @@ vi.mock("@/lib/ai/service", () => ({
   deleteConversation: mocks.deleteConversation,
   clearConversationMessages: mocks.clearConversationMessages,
   serializeConversation: mocks.serializeConversation,
+  MESSAGE_TAKE: 500,
 }));
 
 const route = await import("../route");
