@@ -4,6 +4,8 @@ All notable changes to VControlHub are documented here. Versions follow Semantic
 
 ## [Unreleased]
 
+## [0.2.11] - 2026-12-24
+
 - **Windows servers run PowerShell scripts, on as many lines as it takes.** A command there was one line of cmd.exe: several lines were refused, and PowerShell had to be packed into quotes that cmd.exe and PowerShell read differently. A command whose first line is `#!powershell` is a script now, in the command box, a schedule, a playbook step, the assistant and an outside agent (MCP). It is stored, judged line by line and shown as it was written; the boxes offer to turn a command into one. What a chosen server would not run as a whole is refused with its reason in the preview, not after the approval.
 - **A Windows Agent that was refused once comes back by itself.** The native Agent took one refusal of its credential as final and never asked again, so a hub whose database had been restored to an older state lost every Agent, each to be installed again on its own machine. It asks again after a minute, then ever more rarely, a day at most, and works on as soon as it is accepted. It also keeps a log now (`agent.log` in its state directory), and runs PowerShell programs too long for a command line. Installed Agents get this with their next update.
 - **"Run again" on a service action of a Windows server works.** Its PowerShell line was put into the box as a line of cmd.exe, which knows no Restart-Service.
