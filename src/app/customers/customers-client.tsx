@@ -12,9 +12,9 @@ import { EmptyState, ListPanel, ListRow, PageHeader, SurfacePanel } from "@/comp
 import { Dialog } from "@/components/ui/dialog";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Badge, FormField, FormGrid, Notice } from "@/components/ui-primitives";
+import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { api } from "@/lib/http/api-client";
-import { useResourcePolling } from "@/lib/http/use-resource-polling";
 import { useSessionGate } from "@/lib/auth/session-context";
 import { useGateRoute } from "@/lib/auth/use-gate-route";
 import {
@@ -80,18 +80,16 @@ export function CustomersClient() {
 	const { currentTeamId } = useSessionGate();
 	// The next step after a new customer is an account for it, made on the users page by those who may.
 	const canManageUsers = can("user:manage");
-	const fetchDirectory = useCallback((signal: AbortSignal) =>
-		api.get<{ teams: Customer[]; deletedTeams: Customer[] }>("/api/teams", { signal }), []);
 	// A failed load is not an empty list: the last directory stays on screen with a retry.
-	const directory = useResourcePolling({
-		fetcher: fetchDirectory,
-		intervalSeconds: 0,
-		getErrorMessage: (error) => getErrorMessage(error, t("customersPage.error.load")),
+	const directory = useApiResource({
+		key: "teams",
+		fetcher: (signal) => api.get<{ teams: Customer[]; deletedTeams: Customer[] }>("/api/teams", { signal }),
+		errorFallback: t("customersPage.error.load"),
 	});
 	const customers = directory.data?.teams ?? null;
 	const deletedCustomers = directory.data?.deletedTeams ?? [];
 	const loadError = directory.error;
-	const load = directory.refresh;
+	const load = directory.reload;
 	const [search, setSearch] = useState("");
 	const [membershipRevision, setMembershipRevision] = useState(0);
 	const [page, setPage] = useState(1);

@@ -1,15 +1,15 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useState } from "react";
 
 import { ActionButton, ButtonLink } from "@/components/action-button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { EmptyState } from "@/components/page-shell";
 import { Dialog } from "@/components/ui/dialog";
 import { InlineLoading, Notice } from "@/components/ui-primitives";
+import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { api } from "@/lib/http/api-client";
-import { useResourcePolling } from "@/lib/http/use-resource-polling";
 import { identityTemplateName } from "@/lib/auth/identity-templates";
 import { useGateRoute } from "@/lib/auth/use-gate-route";
 import { getErrorMessage } from "@/lib/http/error-message";
@@ -60,18 +60,18 @@ export function CustomerMembersDialog({ customer, onClose, onChanged }: { custom
 	const [pendingTemplates, setPendingTemplates] = useState<Record<string, string>>({});
 	const base = `/api/teams/${encodeURIComponent(customer.id)}/members`;
 
-	const loadRoster = useCallback(async (signal: AbortSignal) => {
-		const [memberData, templateData, directory] = await Promise.all([
-			api.get<{ members: Member[] }>(base, { signal }),
-			api.get<{ templates: IdentityTemplateInfo[] }>("/api/identity-templates", { signal }),
-			loadDirectory(signal),
-		]);
-		const free: UnassignedAccount[] = directory.filter((user) => user.accountType === "customer" && !user.customer);
-		return { members: memberData.members, templates: templateData.templates, unassigned: free };
-	}, [base]);
-	const roster = useResourcePolling({
-		fetcher: loadRoster,
-		intervalSeconds: 0,
+	const roster = useApiResource({
+		key: base,
+		fetcher: async (signal) => {
+			const [memberData, templateData, directory] = await Promise.all([
+				api.get<{ members: Member[] }>(base, { signal }),
+				api.get<{ templates: IdentityTemplateInfo[] }>("/api/identity-templates", { signal }),
+				loadDirectory(signal),
+			]);
+			const free: UnassignedAccount[] = directory.filter((user) => user.accountType === "customer" && !user.customer);
+			return { members: memberData.members, templates: templateData.templates, unassigned: free };
+		},
+		keepPreviousData: true,
 		onSuccess: ({ unassigned: free }) => setAddUserId((current) => free.some((user) => user.id === current) ? current : (free[0]?.id ?? "")),
 		onError: (error) => setMessage({ tone: "danger", text: getErrorMessage(error, t("customersPage.error.members")) }),
 	});
@@ -79,7 +79,7 @@ export function CustomerMembersDialog({ customer, onClose, onChanged }: { custom
 	const members = roster.error !== null ? [] : roster.data?.members ?? null;
 	const templates = roster.data?.templates ?? [];
 	const unassigned = roster.data?.unassigned ?? [];
-	const load = roster.refresh;
+	const load = roster.reload;
 
 	async function run(action: () => Promise<unknown>, success: string) {
 		setMessage(null);

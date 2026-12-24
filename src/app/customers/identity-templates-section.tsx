@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 
 import { ActionButton } from "@/components/action-button";
 import { RowActions } from "@/components/row-actions-menu";
@@ -9,9 +9,9 @@ import { Plus } from "@/components/icons";
 import { EmptyState, ListPanel, ListRow } from "@/components/page-shell";
 import { Dialog } from "@/components/ui/dialog";
 import { Badge, FormField, FormGrid, Notice } from "@/components/ui-primitives";
+import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { api } from "@/lib/http/api-client";
-import { useResourcePolling } from "@/lib/http/use-resource-polling";
 import { CUSTOMER_PERMISSIONS, identityTemplateName, normalizeIdentityPermissions } from "@/lib/auth/identity-templates";
 import { groupPermissionsByDomain, permissionLabelKey } from "@/lib/auth/permission-labels";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
@@ -65,19 +65,16 @@ export function IdentityTemplatesSection({ membershipRevision = 0 }: { membershi
 	// Saving a template in use changes what every account on it may do, at once: said and asked first.
 	const [confirmingSave, setConfirmingSave] = useState(false);
 
-	const fetchTemplates = useCallback((signal: AbortSignal) =>
-		api.get<{ templates: IdentityTemplate[] }>("/api/identity-templates", { signal }).then((data) => data.templates), []);
-	const listing = useResourcePolling({
-		fetcher: fetchTemplates,
-		intervalSeconds: 0,
+	// A changed membership changes the counts of members: the list is read again.
+	const listing = useApiResource({
+		key: `templates:${membershipRevision}`,
+		fetcher: (signal) => api.get<{ templates: IdentityTemplate[] }>("/api/identity-templates", { signal }).then((data) => data.templates),
+		keepPreviousData: true,
 		onError: (err) => setError(getErrorMessage(err, t("identityTemplatesPage.error.load"))),
 	});
 	// A list that could not be read shows as empty, next to the reason.
 	const templates = listing.error !== null ? [] : listing.data;
-	const load = listing.refresh;
-	useEffect(() => {
-		if (membershipRevision) void load();
-	}, [load, membershipRevision]);
+	const load = listing.reload;
 	const affectedMembers = templates?.find(template => template.id === draft?.id)?._count.members ?? draft?.members ?? 0;
 
 	const closeDraft = useCallback(() => {
@@ -210,7 +207,7 @@ export function IdentityTemplatesSection({ membershipRevision = 0 }: { membershi
 					footer={<>
 						<ActionButton variant="secondary" onClick={requestClose}>{draft.readOnly ? t("common.close") : t("common.cancel")}</ActionButton>
 						{!draft.readOnly && (
-							<ActionButton variant="primary" onClick={requestSave} loading={busy} disabled={busy || listing.refreshing || !!listing.error || !draft.name.trim() || draft.permissions.length === 0}>
+							<ActionButton variant="primary" onClick={requestSave} loading={busy} disabled={busy || listing.loading || !!listing.error || !draft.name.trim() || draft.permissions.length === 0}>
 								{t("identityTemplatesPage.save")}
 							</ActionButton>
 						)}
