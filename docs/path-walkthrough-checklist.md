@@ -2,7 +2,7 @@
 
 > 路径：登录 → VPS → 文件 → 下载 → 审批  
 > 目标：用真实账号按步骤点一遍，必要时录屏；本清单可勾选。  
-> 配套脚本：`bash scripts/path-walkthrough-smoke.sh`（无登录态的网关/重定向/公开页检查）
+> 配套脚本：`SMOKE_SCOPE=http bash deploy/smoke-test.sh <域名>`（无登录态的网关/重定向/公开页检查）
 
 ## 0. 环境与前置
 
@@ -142,9 +142,9 @@
 
 ```bash
 # 网关/重定向/公开页
-bash scripts/path-walkthrough-smoke.sh
+SMOKE_SCOPE=http bash deploy/smoke-test.sh your.example.com
 
-# 既有部署冒烟（可选）
+# 本机服务（可选）
 SMOKE_SCOPE=systemd bash deploy/smoke-test.sh "" vcontrolhub
 ```
 

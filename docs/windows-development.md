@@ -96,7 +96,7 @@ Windows Server 2019/2022/2025 或受支持的 Windows 10/11 可启用 Microsoft 
 | 纳管 Windows 云盘 | ✅ 需 OpenSSH Server | SFTP 浏览、中转预览与下载；托管直连网关需管理员权限，公网建议配 HTTPS 反代 |
 | `deploy/windows/install.ps1` | ⚠️ 需实机验收 | 已通过 PowerShell 语法检查；生产构建、迁移与开机任务仍需在目标 Windows 版本上端到端验证，PostgreSQL 和 HTTPS 反代需预先准备 |
 | `deploy.sh`、Linux `install.sh`、`bootstrap.sh`、Makefile、`scripts/*.sh` | ❌ 不适用 | Linux 部署/CI 专用脚本（依赖 bash/apt/systemd） |
-| `ci:local`、`dast:baseline`、`load:baseline`、`release:package` | ❌ 不适用 | 同上，bash 脚本入口 |
+| `ci:local`、`dast:baseline`、`release:package` | ❌ 不适用 | 同上，bash 脚本入口 |
 
 ### 已知限制
 
