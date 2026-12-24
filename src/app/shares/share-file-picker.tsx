@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronRight, Copy, File, Folder, RefreshCw, Share2 } from "@/components/icons";
 import { InlineLoading, Spinner } from "@/components/ui-primitives";
-import { useApiResource } from "@/lib/hooks/use-api-resource";
+import { listedFolderPath, useNodeFolderListing, type ListedFolder } from "@/components/storage/use-node-folder-listing";
 
 import { api } from "@/lib/http/api-client";
 import { EmptyState } from "@/components/page-shell";
@@ -19,7 +19,6 @@ import { getErrorMessage } from "@/lib/http/error-message";
 import { KnownErrorNotice } from "@/components/known-error-notice";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
-import type { PageInfo } from "@/lib/http/pagination";
 import { DEFAULT_SHARE_POLICY, SharePolicyFields, sharePolicyPayload, type SharePolicyDraft, type SharePolicyPayload } from "./share-policy-fields";
 interface StorageNode {
 	id: string;
@@ -27,38 +26,6 @@ interface StorageNode {
 	driver?: string;
 	isDefault?: boolean;
 	healthStatus?: string | null;
-}
-
-interface FileListFolder {
-	name: string;
-	path?: string;
-	relativePath?: string;
-	storageNodeId?: string | null;
-	storageNodeName?: string | null;
-	childrenCount?: number;
-	filesCount?: number;
-}
-
-interface FileListFile {
-	id: string;
-	name: string;
-	entryType: string;
-	relativePath: string;
-	sizeLabel?: string | null;
-	storageNodeId: string;
-	storageNodeName?: string | null;
-	storageNodeDriver?: string | null;
-}
-
-interface FileListResponse {
-	pagination?: PageInfo;
-	currentPath: string;
-	nodeIdFilter: string;
-	folders: FileListFolder[];
-	files: FileListFile[];
-	nodes: StorageNode[];
-	syncWarning?: string | null;
-	permissions?: { canShare?: boolean };
 }
 
 type SelectedEntry = {
@@ -84,18 +51,8 @@ function normalizePath(path: string) {
 	return path.replace(/^\/+|\/+$/g, "");
 }
 
-function folderPath(folder: FileListFolder) {
-	return normalizePath(folder.relativePath || folder.path || folder.name);
-}
-
 function entryKey(input: { storageNodeId: string; path: string; entryType: string }) {
 	return `${input.entryType}:${input.storageNodeId}:${normalizePath(input.path)}`;
-}
-
-function buildFileListParams(nodeId: string, path: string) {
-	const params = new URLSearchParams({ nodeId });
-	if (path) params.set("path", path);
-	return params;
 }
 
 export function ShareFilePicker({ nodes }: { nodes: StorageNode[] }) {
@@ -111,8 +68,6 @@ export function ShareFilePicker({ nodes }: { nodes: StorageNode[] }) {
 	// Expiry, password and download limit for the links about to be made: 24 hours unless chosen otherwise.
 	const [policy, setPolicy] = useState<SharePolicyDraft>(DEFAULT_SHARE_POLICY);
 	const [copiedKey, setCopiedKey] = useState("");
-	// The refresh button reads the folder from the node again; paging alone does not sync it.
-	const syncNextLoad = useRef(false);
 	const creatingRef = useRef(false);
 	const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -145,29 +100,14 @@ export function ShareFilePicker({ nodes }: { nodes: StorageNode[] }) {
 		createError: t("sharesPage.picker.createError"),
 	};
 
-	const listing = useApiResource<FileListResponse>({
-		key: nodeId ? JSON.stringify([nodeId, path, page]) : null,
-		fetcher: (signal) => {
-			const params = buildFileListParams(nodeId, path);
-			if (page > 1) {
-				params.set("page", String(page));
-				if (!syncNextLoad.current) params.set("sync", "0");
-			}
-			syncNextLoad.current = false;
-			return api.get<FileListResponse>(`/api/files/list?${params.toString()}`, { signal });
-		},
-		keepPreviousData: true,
-		errorFallback: copyText.loadError,
-	});
+	const listing = useNodeFolderListing({ nodeId, path, page, errorFallback: copyText.loadError });
 	const loading = listing.loading;
 	const loadFailed = listing.error !== null;
 	// Nothing is known about a folder that failed: neither the listing of the one before it nor "no items here",
 	// which under the reason said the opposite of it.
-	const data = loadFailed ? null : listing.data;
-	const refreshListing = () => {
-		syncNextLoad.current = true;
-		void listing.reload();
-	};
+	const data = loadFailed ? null : listing.listing;
+	// The refresh button reads the folder from the node again; paging alone does not.
+	const refreshListing = () => void listing.refresh();
 
 	useEffect(() => () => {
 		if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
@@ -185,9 +125,9 @@ export function ShareFilePicker({ nodes }: { nodes: StorageNode[] }) {
 		});
 	};
 
-	const openFolder = (folder: FileListFolder) => {
+	const openFolder = (folder: ListedFolder) => {
 		setPage(1);
-		setPath(folderPath(folder));
+		setPath(listedFolderPath(folder));
 		setResults([]);
 	};
 
@@ -323,9 +263,9 @@ export function ShareFilePicker({ nodes }: { nodes: StorageNode[] }) {
 						<div className="divide-y divide-[var(--border-subtle)]">
 							{data?.folders.map((folder) => {
 								const item: SelectedEntry = {
-									key: entryKey({ storageNodeId: folder.storageNodeId || nodeId, path: folderPath(folder), entryType: "DIRECTORY" }),
+									key: entryKey({ storageNodeId: folder.storageNodeId || nodeId, path: listedFolderPath(folder), entryType: "DIRECTORY" }),
 									name: folder.name,
-									path: folderPath(folder),
+									path: listedFolderPath(folder),
 									storageNodeId: folder.storageNodeId || nodeId,
 									entryType: "DIRECTORY",
 								};

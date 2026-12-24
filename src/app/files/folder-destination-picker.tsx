@@ -6,22 +6,18 @@ import { useEffect, useId, useRef, useState } from "react";
 import { ActionButton } from "@/components/action-button";
 import { ChevronRight, Folder, FolderPlus, HardDrive, Home } from "@/components/icons";
 import { Pagination } from "@/components/pagination";
+import { listedFolderPath, useNodeFolderListing } from "@/components/storage/use-node-folder-listing";
 import { IconButton, InlineLoading, Notice } from "@/components/ui-primitives";
-import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { api } from "@/lib/http/api-client";
 import { thrownActionMessage } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { useSessionGate } from "@/lib/auth/session-context";
-import type { FilesApiResponse } from "./files-browser-helpers";
-
-type FolderPage = Pick<FilesApiResponse, "folders" | "pagination" | "syncWarning">;
 
 /**
  * Browse one storage node's folders to pick a destination (move / copy).
  * The caller owns the current path, so the dialog's confirm button always
- * acts on the folder that is on screen. Only the first page syncs the remote
- * directory; later pages read the index (`sync=0`).
+ * acts on the folder that is on screen.
  */
 export function FolderBrowser({ nodeId, nodeName, path, onPathChange, disabledPaths, onReadyChange, allowCreate, onLocations }: {
 	nodeId: string;
@@ -51,20 +47,11 @@ export function FolderBrowser({ nodeId, nodeName, path, onPathChange, disabledPa
 		if (creating) nameRef.current?.focus();
 	}, [creating]);
 	const [page, setPage] = useState(1);
-	const folder = useApiResource<FolderPage>({
-		key: JSON.stringify([nodeId, path, page]),
-		fetcher: (signal) => {
-			const params = new URLSearchParams({ nodeId, page: String(page), pageSize: "50" });
-			if (path) params.set("path", path);
-			if (page > 1) params.set("sync", "0");
-			return api.get<FolderPage>(`/api/files/list?${params}`, { signal });
-		},
-		errorFallback: t("filesBrowserSpa.fileListRefreshFailed"),
-	});
+	const folder = useNodeFolderListing({ nodeId, path, page, errorFallback: t("filesBrowserSpa.fileListRefreshFailed") });
 	const { loading } = folder;
 	// A folder that failed shows its reason only: nothing of the one before it.
 	const error = folder.error ?? "";
-	const data = loading || error ? null : folder.data;
+	const data = loading || error ? null : folder.listing;
 	const retryFolder = () => void folder.reload();
 
 	useEffect(() => {
@@ -142,10 +129,10 @@ export function FolderBrowser({ nodeId, nodeName, path, onPathChange, disabledPa
 				{loading ? <InlineLoading label={t("common.loading")} className="p-3" /> : !error && data?.folders.length === 0 ?
 					<p className="p-3 text-sm text-[var(--text-muted)]">{t("filesPage.move.noFoldersOnPage")}</p> : null}
 				{!loading && !error ? data?.folders.map((folder) => {
-					const target = folder.relativePath ?? folder.path;
+					const target = listedFolderPath(folder);
 					const blocked = disabledPaths?.has(target) ?? false;
 					return (
-						<button key={folder.path} type="button" disabled={blocked}
+						<button key={target} type="button" disabled={blocked}
 							className="flex min-h-11 w-full items-center gap-2.5 border-b border-[var(--border-subtle)] px-3 text-left text-sm last:border-b-0 hover:bg-[var(--surface-hover)] disabled:cursor-not-allowed disabled:opacity-50"
 							onClick={() => navigate(target)}>
 							<Folder size={18} className="shrink-0 text-[var(--accent)]" aria-hidden />

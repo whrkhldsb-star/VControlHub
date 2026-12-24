@@ -30,9 +30,6 @@ export const zh: Record<string, string> = {
 	"imageBedPage.picker.retry": "重试",
 	"imageBedPage.picker.listLabel": "文件夹和图片",
 	"imageBedPage.picker.empty": "这个文件夹里没有可发布的图片。",
-	"imageBedPage.picker.previous": "上一页",
-	"imageBedPage.picker.next": "下一页",
-	"imageBedPage.picker.page": "第 {page} / {total} 页",
 	"imageBedPage.delete.ariaLabel.single": "确认删除图片",
 	"imageBedPage.delete.ariaLabel.batch": "确认批量删除图片",
 	"imageBedPage.delete.title.single": "确认删除图片",
@@ -198,7 +195,4 @@ export const en: Record<string, string> = {
 	"imageBedPage.picker.retry": "Retry",
 	"imageBedPage.picker.listLabel": "Folders and images",
 	"imageBedPage.picker.empty": "This folder holds no image that can be published.",
-	"imageBedPage.picker.previous": "Previous",
-	"imageBedPage.picker.next": "Next",
-	"imageBedPage.picker.page": "Page {page} of {total}",
 };

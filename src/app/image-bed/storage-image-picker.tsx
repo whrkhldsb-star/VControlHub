@@ -2,22 +2,15 @@
 
 import { useState } from "react";
 
-import { ActionButton } from "@/components/action-button";
 import { ChevronRight, Folder, ImageIcon } from "@/components/icons";
 import { EmptyState } from "@/components/page-shell";
+import { Pagination } from "@/components/pagination";
+import { listedFolderPath, useNodeFolderListing } from "@/components/storage/use-node-folder-listing";
 import { Notice, Spinner } from "@/components/ui-primitives";
-import { useApiResource } from "@/lib/hooks/use-api-resource";
-import { api } from "@/lib/http/api-client";
 import { IMAGE_EXTENSIONS } from "@/lib/storage/client";
 import { cn } from "@/lib/ui/cn";
 
 import type { ImageBedT } from "./image-bed-sections";
-
-type Listing = {
-	folders: Array<{ name: string; displayName?: string; relativePath?: string | null; path: string }>;
-	files: Array<{ id: string; name: string; relativePath: string; entryType: string; sizeLabel?: string | null }>;
-	pagination?: { page: number; totalPages: number };
-};
 
 /** The image types publish-from-storage takes: the image extensions, without SVG (it can carry script). */
 export function isPublishableImageName(name: string) {
@@ -60,19 +53,7 @@ export function StorageImagePicker({
 		setPage(1);
 	}
 
-	// A page or folder of the same node keeps the last listing on screen while it loads; another node starts empty.
-	const read = useApiResource<{ nodeId: string; listing: Listing }>({
-		key: nodeId ? JSON.stringify([nodeId, folder, page]) : null,
-		fetcher: async (signal) => {
-			const params = new URLSearchParams({ nodeId, page: String(page), pageSize: "100", sort: "name" });
-			if (folder) params.set("path", folder);
-			return { nodeId, listing: await api.get<Listing>(`/api/files/list?${params}`, { signal }) };
-		},
-		keepPreviousData: true,
-		errorFallback: t("imageBedPage.picker.loadFailed"),
-	});
-	const listing = read.data?.nodeId === nodeId ? read.data.listing : null;
-	const { loading, error } = read;
+	const { listing, loading, error, reload } = useNodeFolderListing({ nodeId, path: folder, page, errorFallback: t("imageBedPage.picker.loadFailed") });
 
 	if (!nodeId) {
 		return <p className="text-xs text-[var(--text-muted)]">{t("imageBedPage.picker.chooseNode")}</p>;
@@ -84,7 +65,7 @@ export function StorageImagePicker({
 	};
 	const folders = listing?.folders ?? [];
 	const images = (listing?.files ?? []).filter((file) => file.entryType !== "DIRECTORY" && isPublishableImageName(file.name));
-	const totalPages = listing?.pagination?.totalPages ?? 1;
+	const pagination = listing?.pagination;
 
 	return (
 		<div data-inset className="space-y-2 p-2">
@@ -103,13 +84,13 @@ export function StorageImagePicker({
 				{loading ? <Spinner size="sm" label={t("imageBedPage.picker.loading")} /> : null}
 			</nav>
 			{error ? (
-				<Notice tone="danger" compact action={{ label: t("imageBedPage.picker.retry"), onClick: () => void read.reload() }}>
+				<Notice tone="danger" compact action={{ label: t("imageBedPage.picker.retry"), onClick: () => void reload() }}>
 					{error}
 				</Notice>
 			) : null}
 			<ul className="max-h-60 divide-y divide-[var(--border-subtle)] overflow-y-auto" aria-label={t("imageBedPage.picker.listLabel")}>
 				{folders.map((entry) => {
-					const path = entry.relativePath ?? entry.path;
+					const path = listedFolderPath(entry);
 					return (
 						<li key={`folder:${path}`}>
 							<button type="button" onClick={() => open(path)} className="flex w-full items-center gap-2 px-2 py-1.5 text-left text-sm hover:bg-[var(--surface-hover)]">
@@ -140,16 +121,8 @@ export function StorageImagePicker({
 			{listing && !loading && folders.length === 0 && images.length === 0 ? (
 				<EmptyState text={t("imageBedPage.picker.empty")} />
 			) : null}
-			{totalPages > 1 ? (
-				<div className="flex items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
-					<ActionButton size="xs" variant="ghost" disabled={page <= 1 || loading} onClick={() => setPage((value) => value - 1)}>
-						{t("imageBedPage.picker.previous")}
-					</ActionButton>
-					<span>{t("imageBedPage.picker.page", { page, total: totalPages })}</span>
-					<ActionButton size="xs" variant="ghost" disabled={page >= totalPages || loading} onClick={() => setPage((value) => value + 1)}>
-						{t("imageBedPage.picker.next")}
-					</ActionButton>
-				</div>
+			{pagination && BigInt(pagination.totalItems) > pagination.pageSize ? (
+				<Pagination page={pagination.page} pageSize={pagination.pageSize} totalItems={pagination.totalItems} loading={loading} onPageChange={setPage} />
 			) : null}
 		</div>
 	);

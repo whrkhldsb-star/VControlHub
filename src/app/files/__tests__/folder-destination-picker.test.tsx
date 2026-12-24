@@ -65,7 +65,7 @@ describe("FolderBrowser", () => {
     const onReady = vi.fn();
     renderWithI18n(<Harness onReady={onReady} />);
     await screen.findByRole("button", { name: "Documents" });
-    expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/files/list?nodeId=node-1&page=1&pageSize=50");
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/files/list?nodeId=node-1&page=1");
     // Readiness is reported from an effect after that render.
     await waitFor(() => expect(onReady).toHaveBeenLastCalledWith(true));
   });

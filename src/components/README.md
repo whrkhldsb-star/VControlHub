@@ -74,6 +74,7 @@ A component a second page folder needs moves here, into a folder of its domain
 
 - `upload/ImageUploadPanel` — pictures into the image bed, one after the other, on the Image Bed and Media pages: node, directory and album, a drop zone, a row per picture; underneath `useImageUploadQueue` (a 429 waited out, chunks from 5 MB) and `storage/useLinkedStorageNodes` (the nodes that keep a linked copy).
 - `storage/FileUploadDropzone` — shared LOCAL/SFTP file upload dropzone used by Files.
+- `storage/useNodeFolderListing` — a page of a storage node's folder for a picker (move and copy, sharing, publishing a picture): later pages read the index, `refresh()` asks the node again.
 
 ## Skeletons
 
