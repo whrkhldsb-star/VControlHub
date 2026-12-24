@@ -22,7 +22,7 @@ function memberName(raw) {
   if (name === "." || name === "") return "";
   if (name.includes("\\") || name.split("/").some((part) => !part || part === ".." || part === "." ||
       (IS_WINDOWS && (/[<>:"|?*]|[. ]$/.test(part) || /^(?:CON|AUX|NUL|PRN|COM[1-9]|LPT[1-9])(?:\.|$)/i.test(part)))) || /^[A-Za-z]:/.test(name)) {
-    throw new Error("unsafe archive member");
+    throw new Error(`unsafe archive member: ${raw.slice(0, 300)}`);
   }
   return name;
 }
@@ -59,7 +59,8 @@ function paxFields(body) {
   return fields;
 }
 
-async function walkArchive(archive, visit, signal) {
+/** Visits each member in turn: its content as chunks, with `header`, and its name as a restore will use it. */
+export async function walkArchive(archive, visit, signal) {
   signal?.throwIfAborted();
   const file = createReadStream(archive, { signal });
   const chunks = file.pipe(createGunzip());
@@ -111,7 +112,6 @@ async function walkArchive(archive, visit, signal) {
         else if (flag === "g") global = { ...global, ...paxFields(body) };
         else local = { ...local, ...paxFields(body) };
       } else {
-        if (!["0", "\0", "5"].includes(flag)) throw new Error("archive links and special files are not supported");
         const pax = { ...global, ...local };
         local = {};
         if (pax.size !== undefined) {
@@ -120,9 +120,10 @@ async function walkArchive(archive, visit, signal) {
         }
         const prefix = magic === "ustar\0" ? tarText(header.subarray(345, 500)) : "";
         const name = pax.path ?? (prefix ? prefix + "/" : "") + tarText(header.subarray(0, 100));
+        if (!["0", "\0", "5"].includes(flag)) throw new Error(`archive links and special files are not supported: ${name.slice(0, 300)}`);
         const type = flag === "5" ? "directory" : "file";
         const member = memberName(name);
-        if (name.includes("\0") || (!member && type !== "directory")) throw new Error("unsafe archive member");
+        if (name.includes("\0") || (!member && type !== "directory")) throw new Error(`unsafe archive member: ${name.slice(0, 300)}`);
         const entry = take(size);
         entry.header = { type, name, size, mode: tarNumber(header.subarray(100, 108)) };
         await visit(entry, member);

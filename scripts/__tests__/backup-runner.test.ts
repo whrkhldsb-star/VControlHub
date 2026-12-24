@@ -220,7 +220,7 @@ process.exit(result.status ?? 2);
   it("fails, rather than publishing an archive the restore would refuse, on a special file", async () => {
     await runFile("mkfifo", [path.join(app, "storage", "pipe")]);
     const archive = path.join(backups, "files-fifo.tar.gz");
-    await expect(runFile(process.execPath, [runner, "--files", archive], { env })).rejects.toMatchObject({ stderr: expect.stringContaining("cannot take back") });
+    await expect(runFile(process.execPath, [runner, "--files", archive], { env })).rejects.toMatchObject({ stderr: expect.stringMatching(/special files are not supported: storage\/pipe/) });
     expect((await readdir(backups)).filter((name) => name.startsWith("files-fifo"))).toEqual([]);
   });
 

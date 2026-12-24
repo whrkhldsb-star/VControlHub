@@ -22,7 +22,6 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createGzip } from "node:zlib";
 import { pipeline } from "node:stream/promises";
-import { createInterface } from "node:readline";
 
 import {
   RESTORE_DATA_ROOTS,
@@ -233,23 +232,6 @@ async function pruneOldBackups(currentOutput) {
 const FILES_MODE_PATHS = RESTORE_DATA_ROOTS;
 const FULL_MODE_PATHS = [...FILES_MODE_PATHS, "public", "prisma", "package.json", "package-lock.json"];
 
-/**
- * restore.mjs takes back plain files and directories only. An archive with
- * anything else (a hard link GNU tar stored as a link, or a pipe or socket)
- * was published as a good backup that its own restore then refused.
- */
-async function assertRestorableMembers(tar, archive) {
-  const child = spawn(tar, ["-tvzf", archive], { stdio: ["ignore", "pipe", "ignore"] });
-  const closed = new Promise((resolve) => child.on("close", resolve));
-  let offending = null;
-  for await (const line of createInterface({ input: child.stdout })) {
-    // GNU tar and bsdtar listing lines both begin with the entry type.
-    if (!offending && line[0] !== "-" && line[0] !== "d") offending = line;
-  }
-  if ((await closed) !== 0) throw new Error("Could not list the new archive to check it");
-  if (offending) throw new Error(`The backup holds an entry the restore cannot take back (a link or special file): ${offending.slice(0, 300)}`);
-}
-
 function expandLocalRoot(value, env) {
   const slug = env.APP_SLUG || "vcontrolhub";
   return path.resolve(APP_DIR, value.replace(/\$\{APP_SLUG(?::-[^}]+)?\}|\$APP_SLUG\b/g, () => slug));
@@ -410,13 +392,13 @@ async function archivePaths(outputPath, members, extraDir, env, { full = false, 
     throw new Error(`Incomplete backup: tar reported a packing warning: ${created.stderr.trim().slice(0, 500)}`);
   }
   if (created.code === 1) log(`tar reported files changing while they were archived (exit 1): ${created.stderr.trim().slice(0, 500)}`);
+  // The restore's own reader: what it would refuse (a pipe, a link, a member twice) is not published as a good backup.
+  await inspectArchive(outputPath);
   if (full) {
-    // Run the restore reader's structural validation before publishing so duplicate/invalid members can never be published.
-    await inspectArchive(outputPath);
     const references = await expectedArchiveFiles(path.join(extraDir, "database.sql.gz"), env, APP_DIR, roots, fileVersionDir(env), expandLocalRoot);
     const count = await verifyArchiveFiles(outputPath, references, INTEGRITY_MANIFEST);
     log(`Verified archive integrity against ${count} database file reference(s)`);
-  } else await assertRestorableMembers(tar, outputPath);
+  }
   const size = (await fs.stat(outputPath)).size;
   log(`Completed backup: ${outputPath} (${size} bytes)`);
 }

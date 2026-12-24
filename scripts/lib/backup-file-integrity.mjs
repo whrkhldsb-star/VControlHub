@@ -5,7 +5,7 @@ import { createReadStream, realpathSync } from "node:fs";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import { createGunzip } from "node:zlib";
-import tar from "tar-stream";
+import { walkArchive } from "./backup-archive.mjs";
 
 const tables = {
   StorageNode: ["id", "driver", "basePath"],
@@ -159,29 +159,22 @@ export async function expectedArchiveFiles(dump, env, appDir, roots, versionRoot
 }
 
 export async function verifyArchiveFiles(archive, { expected, dumpChecksum }, integrityMember) {
-  const extraction = tar.extract();
   const count = expected.size;
   const seen = new Set();
   expected.set("database.sql.gz", { checksum: dumpChecksum });
   expected.set(integrityMember, {});
-  await Promise.all([
-    pipeline(createReadStream(archive), createGunzip(), extraction),
-    (async () => {
-      for await (const entry of extraction) {
-        const { name, type, size } = entry.header;
-        if (type !== "file" && type !== "directory") throw new Error(`The backup holds an entry the restore cannot take back: ${name}`);
-        const reference = expected.get(name);
-        if (!reference) { entry.resume(); continue; }
-        if (type !== "file" || (reference.size != null && BigInt(reference.size) !== BigInt(size))) throw new Error(`Incomplete backup: size mismatch for ${name}`);
-        if (reference.checksum) {
-          const hash = createHash("sha256");
-          for await (const chunk of entry) hash.update(chunk);
-          if (hash.digest("hex") !== reference.checksum.toLowerCase()) throw new Error(`Incomplete backup: checksum mismatch for ${name}`);
-        } else entry.resume();
-        seen.add(name);
-      }
-    })(),
-  ]);
+  await walkArchive(archive, async (entry) => {
+    const { name, type, size } = entry.header;
+    const reference = expected.get(name);
+    if (!reference) return;
+    if (type !== "file" || (reference.size != null && BigInt(reference.size) !== BigInt(size))) throw new Error(`Incomplete backup: size mismatch for ${name}`);
+    if (reference.checksum) {
+      const hash = createHash("sha256");
+      for await (const chunk of entry) hash.update(chunk);
+      if (hash.digest("hex") !== reference.checksum.toLowerCase()) throw new Error(`Incomplete backup: checksum mismatch for ${name}`);
+    }
+    seen.add(name);
+  });
   if (seen.size !== expected.size) {
     const missing = [...expected.keys()].find((name) => !seen.has(name));
     throw new Error(`Incomplete backup: missing ${expected.size - seen.size} referenced file(s), including ${missing}`);
