@@ -194,6 +194,13 @@ const eslintConfig = defineConfig([
     files: ["scripts/**/*.cjs", "prisma/migrations/**/*.js"],
     rules: { "@typescript-eslint/no-require-imports": "off" },
   },
+  {
+    // No compiler reads these: a name nobody defined would show on the day the script is needed, a restore for one.
+    // Next's configuration knows the browser's names everywhere; these of them are forgotten variables here.
+    files: ["{scripts,deploy}/**/*.mjs", "*.mjs"],
+    languageOptions: { globals: Object.fromEntries(["close", "event", "find", "history", "length", "location", "name", "open", "origin", "parent", "print", "self", "status", "stop", "top"].map((name) => [name, "off"])) },
+    rules: { "no-undef": "error" },
+  },
   globalIgnores([
     "node_modules.*/**",
     ".next.*/**",

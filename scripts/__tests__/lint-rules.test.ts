@@ -67,6 +67,12 @@ describe("patterns", () => {
   });
 });
 
+it("finds a name that a plain script uses and nobody defined", async () => {
+  const code = 'import path from "node:path"; export const at = () => setTimeout(() => console.log(path.sep, process.pid, forgottenHelper(status)), 5);';
+  expect(await errors("scripts/lib/dump-lines.mjs", code)).toEqual(["no-undef", "no-undef"]);
+  expect(await errors("src/lib/format/bytes.ts", code)).toEqual([]);
+});
+
 it("wants a name for a button that shows only an icon", async () => {
   const button = (attributes: string, inside: string, tag = "button") => errors("src/components/close.tsx", `export const Close = ({ t, X, ActionButton, rest }) => <${tag} ${attributes}>${inside}</${tag}>;`);
   for (const [attributes, inside] of [["", "<X aria-hidden />"], ["onClick={() => close()}", "<svg><path /></svg>"], ["", "<span><X /></span>"]] as const) {
