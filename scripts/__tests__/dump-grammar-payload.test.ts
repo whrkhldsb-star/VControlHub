@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { createPsqlMetaCommandFilter } from "../lib/backup-common.mjs";
+import { createPsqlMetaCommandFilter } from "../lib/dump-filter.mjs";
 
 it.each(["UTF8", "LATIN1", "SQL_ASCII", "WIN1252", "SJIS", "BIG5"])('checks the dump grammar and preserves payload bytes for %s', async encoding => {
   const input = Buffer.from(`SET client_encoding = '${encoding}';\nCOPY public.test (value) FROM stdin;\n\xff\n\\.\n`, "latin1");

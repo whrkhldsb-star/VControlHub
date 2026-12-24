@@ -4,7 +4,8 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } f
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { inspectArchive, INTEGRITY_MANIFEST, parseEnvFile, restoreNodeInvocation } from "../lib/backup-common.mjs";
+import { inspectArchive, INTEGRITY_MANIFEST } from "../lib/backup-archive.mjs";
+import { parseEnvFile, restoreNodeInvocation } from "../lib/backup-common.mjs";
 import { createBackupKeyCheck } from "../lib/backup-key.mjs";
 import { resolveLocalTarBinary } from "../../src/lib/runtime/tar-binary";
 const roots: string[] = [];
@@ -39,7 +40,7 @@ describe("Round 3B restore privilege boundary", () => {
 		expect(tar.status).toBe(0);
 		mkdirSync(path.join(dir, "output"));
 		const result = spawnSync(process.execPath, ["--input-type=module", "-e", `
-			import {inspectArchive, extractRestoreFiles} from './lib/backup-common.mjs';
+			import { inspectArchive, extractRestoreFiles } from './lib/backup-archive.mjs';
 			await extractRestoreFiles('archive.tar.gz', 'output', await inspectArchive('archive.tar.gz'));
 			await import('./restore.mjs');
 		`], { cwd: dir, encoding: "utf8" });
@@ -61,7 +62,7 @@ describe("Round 3B restore privilege boundary", () => {
 	});
 
 	it.each(["gnu", "pax"])("reads long %s member names produced by the platform tar", async (format) => {
-		const { inspectArchive, extractRestoreFiles } = await import("../lib/backup-common.mjs");
+		const { inspectArchive, extractRestoreFiles } = await import("../lib/backup-archive.mjs");
 		const dir = fixture();
 		const archive = path.join(dir, "long.tar.gz");
 		const name = "storage/" + "a".repeat(110);

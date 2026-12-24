@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createPsqlMetaCommandFilter, triggerFunctions } from "../lib/backup-common.mjs";
+import { createPsqlMetaCommandFilter, triggerFunctions } from "../lib/dump-filter.mjs";
 import { acquireComposeLock, OTHER_CLIENTS_SQL, prepareRecoveryEnvironment } from "../restore.mjs";
 
 const text = (p: string) => readFile(path.resolve(p), "utf8");

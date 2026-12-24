@@ -1,5 +1,3 @@
-import { apiCopy } from "@/lib/i18n/api-copy";
-import { restoreServiceUnits, verifyBackupPayload } from "../../../scripts/lib/backup-common.mjs";
 /**
  * Backup service — execution / orchestration layer.
  *
@@ -12,7 +10,6 @@ import { restoreServiceUnits, verifyBackupPayload } from "../../../scripts/lib/b
  * `pruneOldBackupRecords`, removes the underlying artifact (only for
  * portable paths under `BACKUP_DIR` / `<projectRoot>/backups`), and
  * removes the corresponding DB rows.
- *
  */
 import { rm, stat } from "node:fs/promises";
 import { createReadStream } from "node:fs";
@@ -23,18 +20,18 @@ import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { lockForTransaction } from "@/lib/concurrency/advisory-lock";
 import { claimIdleBackupForPruning, lockBackupArtifactReader } from "./artifact-reader-claim";
 import { hasBackupContent, platformArtifactExtension } from "./artifact";
+import { restoreServiceUnits } from "../../../scripts/lib/backup-common.mjs";
+import { verifyBackupPayload } from "../../../scripts/lib/backup-verify.mjs";
 import { prisma } from "@/lib/db";
 import { config } from "@/lib/config/env";
 import { BusinessError, ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
+import { apiCopy } from "@/lib/i18n/api-copy";
 import { createLogger } from "@/lib/logging";
 import type { SessionPayload } from "@/lib/auth/session";
 
 import { backupCommandErrorMessage, runBackupCommand, type RunBackupCommandInput } from "./command-runner";
 import { backupRunnerSpec } from "./platform-runner";
-import {
-	isBackupType,
-	resolveBackupPath,
-} from "./service-types";
+import { isBackupType, resolveBackupPath } from "./service-types";
 import { buildBackupRestoreCommand, buildPortableBackupCommand } from "./service-commands";
 import { IS_WINDOWS } from "@/lib/runtime/platform-paths";
 import {

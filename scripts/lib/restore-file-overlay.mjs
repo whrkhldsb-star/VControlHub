@@ -3,7 +3,7 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { ENV_MEMBERS } from "./backup-common.mjs";
+import { ENV_MEMBERS } from "./backup-archive.mjs";
 
 async function existing(target) {
   return fs.lstat(target).catch((error) => {

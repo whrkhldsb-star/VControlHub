@@ -43,31 +43,32 @@ import { createGunzip } from "node:zlib";
 import { pipeline } from "node:stream/promises";
 
 import {
-  acquireRestoreLock,
   inspectArchive,
-  applicationSchema,
   extractRestoreFiles,
   extractDatabaseMember,
   ENV_MEMBERS,
   RECOVERY_KEY_MEMBER,
+} from "./lib/backup-archive.mjs";
+import {
+  applicationSchema,
   fileVersionDir,
   findBinary,
   parseEnvFile,
   makeLogger,
   pgConnection,
-  psqlSupportsRestrict,
   readEnvFile,
   redactConnectionString,
   optionalRestoreUnitStopped,
   resolveComposeDatabaseUrl,
   restoreServiceUnits,
   resolveRestoreAppUser,
-  restoreDumpChecks,
   restoreNodeInvocation,
   runBinary,
   stableInstallRoot,
-  triggerFunctions,
 } from "./lib/backup-common.mjs";
+import { restoreDumpChecks, triggerFunctions } from "./lib/dump-filter.mjs";
+import { psqlSupportsRestrict } from "./lib/dump-lines.mjs";
+import { acquireRestoreLock } from "./lib/restore-lock.mjs";
 
 import { applyFileOverlays } from "./lib/restore-file-overlay.mjs";
 

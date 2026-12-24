@@ -11,7 +11,7 @@ import { deleteBackupRecord } from "../record-actions";
 import { drillBackupRecord, pruneOldBackupRecordsNow } from "../service-runtime";
 import { lockBackupReaderAdmission } from "../artifact-reader-claim";
 import type { SessionPayload } from "@/lib/auth/session";
-import * as payload from "../../../../scripts/lib/backup-common.mjs";
+import * as payload from "../../../../scripts/lib/backup-verify.mjs";
 import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { backupArtifactKey } from "../service-crud";
 import { latestBackupDrills } from "../drill-history";

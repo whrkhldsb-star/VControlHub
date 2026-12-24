@@ -26,27 +26,29 @@ import { pipeline } from "node:stream/promises";
 import { createInterface } from "node:readline";
 
 import {
+  RESTORE_DATA_ROOTS,
+  FILE_VERSIONS_MANIFEST,
+  ENV_MEMBERS,
+  INTEGRITY_MANIFEST,
+  RECOVERY_KEY_MEMBER,
+  inspectArchive,
+} from "./lib/backup-archive.mjs";
+import {
   applicationSchema,
   pgDumpSchemaArgs,
-  RESTORE_DATA_ROOTS,
   findBinary,
   findTar,
   makeLogger,
   pgConnection,
   readEnvFile,
   redactConnectionString,
-  hasLiveRestoreLock,
   runBinary,
   stableInstallRoot,
   timestamp,
   fileVersionDir,
-  FILE_VERSIONS_MANIFEST,
-  ENV_MEMBERS,
-  INTEGRITY_MANIFEST,
-  RECOVERY_KEY_MEMBER,
-  inspectArchive,
-  verifyDatabaseDump,
 } from "./lib/backup-common.mjs";
+import { verifyDatabaseDump } from "./lib/backup-verify.mjs";
+import { hasLiveRestoreLock } from "./lib/restore-lock.mjs";
 
 import { expectedArchiveFiles, verifyArchiveFiles } from "./lib/backup-file-integrity.mjs";
 import { createBackupKeyCheck } from "./lib/backup-key.mjs";

@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { globSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { load } from "js-yaml";
 import { describe, expect, it } from "vitest";
@@ -31,7 +31,8 @@ describe("what a CI run checks", () => {
 
 	it("builds the image when a file changed that is copied into it", () => {
 		const copied = [...readFileSync(join(__dirname, "../../Dockerfile"), "utf8").matchAll(/^COPY --from=builder (.+) \S+$/gm)].flatMap(([, files]) => files!.split(" "))
-			.map((file) => file.replace("/app/", "")).filter((file) => !/^(\.next|dist|node_modules|public|src\/generated)(\/|$)/.test(file));
+			.map((file) => file.replace("/app/", "")).filter((file) => !/^(\.next|dist|node_modules|public|src\/generated)(\/|$)/.test(file))
+			.flatMap((file) => file.includes("*") ? globSync(file, { cwd: join(__dirname, "../..") }).map((one) => one.replaceAll("\\", "/")) : [file]);
 		expect(copied.length).toBeGreaterThan(10);
 		expect(copied.filter((file) => !change([file === "prisma/migrations" ? "prisma/migrations/x/migration.sql" : file]).image)).toEqual([]);
 	});

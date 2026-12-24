@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createPsqlMetaCommandFilter } from "../lib/backup-common.mjs";
+import { createPsqlMetaCommandFilter } from "../lib/dump-filter.mjs";
 
 const filter = (chunks: Iterable<Buffer> | AsyncIterable<Buffer>) => createPsqlMetaCommandFilter({ targetSchema: "public" })(chunks);
 

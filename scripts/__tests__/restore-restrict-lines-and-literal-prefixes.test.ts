@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { createPsqlMetaCommandFilter } from "../lib/backup-common.mjs";
+import { createPsqlMetaCommandFilter } from "../lib/dump-filter.mjs";
 
 const ROOT = path.resolve(__dirname, "../..");
 const readRepoFile = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");

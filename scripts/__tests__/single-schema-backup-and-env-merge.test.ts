@@ -3,13 +3,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { COMPOSE_DATABASE_URL_PLACEHOLDER, resolveDatabaseConnectionString } from "@/lib/config/connection-string";
-import {
-	createPsqlMetaCommandFilter,
-	pgConnection,
-	pgDumpSchemaArgs,
-	resolveComposeDatabaseUrl,
-	stableInstallRoot,
-} from "../lib/backup-common.mjs";
+import { pgConnection, pgDumpSchemaArgs, resolveComposeDatabaseUrl, stableInstallRoot } from "../lib/backup-common.mjs";
+import { createPsqlMetaCommandFilter } from "../lib/dump-filter.mjs";
 
 const root = process.cwd();
 const readText = (rel: string) => readFileSync(path.join(root, rel), "utf8");

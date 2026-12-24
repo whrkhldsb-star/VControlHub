@@ -335,7 +335,8 @@ it("hands pg_dump and psql only parameters libpq knows, dropping the pool settin
 });
 
 it("keeps a split schema marker intact and passes a literal pg_dump pattern through native Windows argv", async () => {
-  const { checkRestoreSchema, pgDumpSchemaArgs } = await import("../lib/backup-common.mjs");
+  const { pgDumpSchemaArgs } = await import("../lib/backup-common.mjs");
+  const { checkRestoreSchema } = await import("../lib/dump-filter.mjs");
   const schema = 'Mixed "Tenant" *';
   const first = Buffer.from("-- VControlHub application schema " + Buffer.from(schema).toString("hex") + "\r\n");
   const dump = Buffer.concat([first, Buffer.alloc(300, 32)]);

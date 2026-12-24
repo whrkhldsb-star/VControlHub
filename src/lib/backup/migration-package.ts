@@ -1,4 +1,4 @@
-import { verifyBackupPayload } from "../../../scripts/lib/backup-common.mjs";
+import { verifyBackupPayload } from "../../../scripts/lib/backup-verify.mjs";
 import { apiCopy } from "@/lib/i18n/api-copy";
 /**
  * Cross-environment backup migration packages.

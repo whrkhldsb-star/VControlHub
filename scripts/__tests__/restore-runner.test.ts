@@ -205,9 +205,9 @@ describe("restore runner destination and preflight", () => {
     const owner = path.join(lock, "owner");
     await mkdir(lock);
     await writeFile(owner, `pid=${2 ** 22 + 7}\nhost=${os.hostname()}\nstartedAt=then\n`);
-    const common = pathToFileURL(path.resolve("scripts/lib/backup-common.mjs")).href;
+    const lockModule = pathToFileURL(path.resolve("scripts/lib/restore-lock.mjs")).href;
     const program = `
-      import {acquireRestoreLock} from ${JSON.stringify(common)};
+      import {acquireRestoreLock} from ${JSON.stringify(lockModule)};
       import fs from "node:fs/promises";
       const attempts = await Promise.allSettled(Array.from({ length: 12 }, () => acquireRestoreLock(${JSON.stringify(fallback)})));
       const winners = attempts.filter((result) => result.status === "fulfilled");

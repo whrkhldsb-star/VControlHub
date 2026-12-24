@@ -59,7 +59,8 @@ it("keeps host directories out of Next's trace of runtime, SSH and backup paths"
     "src/lib/runtime/platform-paths.ts",
     "src/lib/runtime/work-dirs.ts",
     "src/lib/command/service-ssh.ts",
-    "scripts/lib/backup-common.mjs",
+    "scripts/lib/backup-verify.mjs",
+    "scripts/lib/restore-lock.mjs",
   ];
   const { trace, externalProbes } = await traced(entries);
   expect([...trace.warnings]).toEqual([]);

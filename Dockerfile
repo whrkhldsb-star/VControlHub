@@ -69,7 +69,7 @@ COPY --from=builder /app/scripts/check-ssh-gateway.mjs /app/scripts/check-app-re
 # Platform backup and restore entrypoints (src/lib/backup/platform-runner.ts).
 COPY --from=builder /app/deploy/backup.sh ./deploy/backup.sh
 COPY --from=builder /app/scripts/backup.mjs /app/scripts/restore.mjs /app/scripts/restore-db.sh /app/scripts/restore-files.sh /app/scripts/restore-full.sh ./scripts/
-COPY --from=builder /app/scripts/lib/backup-common.mjs /app/scripts/lib/backup-key.mjs /app/scripts/lib/backup-file-integrity.mjs /app/scripts/lib/restore-file-overlay.mjs ./scripts/lib/
+COPY --from=builder /app/scripts/lib/*.mjs ./scripts/lib/
 # The release migration docker-entrypoint.sh runs at start, and the steps it runs.
 COPY --from=builder /app/scripts/release-migrate.mjs ./scripts/
 COPY --from=builder /app/deploy/check-upgrade-migrations.mjs ./deploy/check-upgrade-migrations.mjs

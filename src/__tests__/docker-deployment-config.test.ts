@@ -1,3 +1,4 @@
+import { globSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -17,12 +18,12 @@ describe("Docker deployment configuration", () => {
     for (const [, args] of runner.matchAll(/^COPY\s+(.+)$/gim)) {
       const files = args!.trim().split(/\s+/);
       const destination = files.pop()!;
-      for (const source of files) {
+      for (const source of files.flatMap((file) => globSync(file.replace(/^\/app\//, ""), { cwd: root })).map((file) => file.replaceAll("\\", "/"))) {
         if (!source.endsWith(".mjs")) continue;
         const target = destination.endsWith("/")
           ? path.posix.join(destination, path.posix.basename(source))
           : path.posix.normalize(destination);
-        copied.set(target, source.replace(/^\/app\//, ""));
+        copied.set(target, source);
       }
     }
 
@@ -69,7 +70,7 @@ describe("Docker deployment configuration", () => {
     for (const script of [...runner.matchAll(/"((?:deploy|scripts)\/[\w-]+\.sh)"/g)].map((match) => match[1]!)) {
       expect(runtimeStage).toContain(`/app/${script}`);
     }
-    for (const file of ["scripts/backup.mjs", "scripts/restore.mjs", "scripts/lib/backup-common.mjs"]) {
+    for (const file of ["scripts/backup.mjs", "scripts/restore.mjs", "scripts/lib/*.mjs"]) {
       expect(runtimeStage).toContain(`/app/${file}`);
     }
     // pg_dump refuses a newer server: the client follows the compose image.
