@@ -559,15 +559,6 @@ describe("assertSyncRemoteSucceeded", () => {
     ).not.toThrow();
   });
 
-  it("throws on null exitCode (SSH status missing — false-success guard)", () => {
-    expect(() =>
-      assertSyncRemoteSucceeded({ stdout: "", stderr: "broken pipe", exitCode: null }, "rsync"),
-    ).toThrow(/rsync failed \(SSH connection\/status missing\).*broken pipe/);
-    expect(() =>
-      assertSyncRemoteSucceeded({ stdout: "", stderr: "", exitCode: null }, "tar sync"),
-    ).toThrow(/tar sync failed \(SSH connection\/status missing\)/);
-  });
-
   it("throws on non-zero exit with stderr/stdout detail (false-success guard)", () => {
     expect(() =>
       assertSyncRemoteSucceeded(

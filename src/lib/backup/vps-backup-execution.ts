@@ -177,11 +177,7 @@ async function transferArchive(
 
     if (execResult.exitCode !== 0) {
       const detail = (execResult.stderr || execResult.stdout || "").trim();
-      const errMsg = (
-        execResult.exitCode === null
-          ? `Remote backup SSH connection failed${detail ? `: ${detail}` : ""}`
-          : `Remote backup command failed (exit ${execResult.exitCode})${detail ? `: ${detail}` : ""}`
-      ).slice(0, 500);
+      const errMsg = `Remote backup command failed (exit ${execResult.exitCode})${detail ? `: ${detail}` : ""}`.slice(0, 500);
       return failRecord(record.id, errMsg, remoteFilePath, sshParams);
     }
 

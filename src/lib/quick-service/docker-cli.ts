@@ -112,7 +112,7 @@ export async function dockerExec(
     timeout: timeoutMs,
     ...(signal ? { signal } : {}),
   });
-  if (result.exitCode !== 0 && result.exitCode !== null) {
+  if (result.exitCode !== 0) {
     const msg = (result.stderr || result.stdout || `exit ${result.exitCode}`).trim();
     throw new BusinessError(msg || `Remote docker failed on ${server.name}`);
   }
@@ -143,7 +143,7 @@ export async function dockerRun(
     timeout: timeoutMs,
     redactCommandWhenDone: true,
   });
-  if (result.exitCode !== 0 && result.exitCode !== null) {
+  if (result.exitCode !== 0) {
     const msg = (result.stderr || result.stdout || `exit ${result.exitCode}`).trim();
     throw new BusinessError(msg || `Remote docker run failed on ${server.name}`);
   }
@@ -223,7 +223,7 @@ export async function getRemoteUsedPorts(target: RemoteDockerTarget): Promise<nu
     command,
     timeout: 10_000,
   });
-  if (result.exitCode !== 0 && result.exitCode !== null) {
+  if (result.exitCode !== 0) {
     logger.warn("remote listening-port inventory failed", {
       serverId: server.id,
       exitCode: result.exitCode,
@@ -416,7 +416,6 @@ export async function getDockerEnvironmentStatusFor(target: DockerTarget): Promi
         const result = await execRemoteCommand({
           ...ssh, preferAgent: true, command: buildDockerCommand([arg]), timeout: arg === "info" ? 20_000 : 10_000,
         });
-        if (result.exitCode === null) return unavailable(version === null ? "ssh" : "daemon");
         if (result.exitCode !== 0) {
           return unavailable(dockerProbeIssue(arg === "--version" ? "client" : "daemon", result.exitCode, result.stderr));
         }

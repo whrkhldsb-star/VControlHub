@@ -12,6 +12,7 @@ import { encodePowerShellProgram } from "@/lib/command/template-command";
 import { prisma } from "@/lib/db";
 import { AppError, BusinessError, ForbiddenError, NotFoundError } from "@/lib/errors";
 import { apiCopy } from "@/lib/i18n/api-copy";
+import { SshCommandTimeoutError } from "@/lib/ssh/client";
 import { markPlatformHost, sortServices } from "./availability";
 import { checkedWindowsServiceName, serviceSystemOf, systemdLogCommand } from "./commands";
 import { parseSystemdServices, SYSTEMD_LIST_PROGRAM } from "./systemd";
@@ -72,12 +73,12 @@ export async function readFrom(access: Record<string, unknown>, server: DirectCh
 		});
 	} catch (error) {
 		if (error instanceof AppError) throw error;
-		if (signal.aborted) refuse("timeout", apiCopy("apiCopy.services.read.timeout"), 504);
+		if (signal.aborted || error instanceof SshCommandTimeoutError) refuse("timeout", apiCopy("apiCopy.services.read.timeout"), 504);
 		refuse("unreachable", apiCopy("apiCopy.services.read.unreachable", { v0: error instanceof Error ? firstLine(error.message) : "" }), 502);
 	}
 	if (!outcome.ok) refuse("unreachable", outcome.error, 502);
-	// No exit code: the program did not end within the limit.
-	if (outcome.result.exitCode === null) refuse("timeout", apiCopy("apiCopy.services.read.timeout"), 504);
+	// An Agent stops a program at the limit and reports 124, as `timeout` does.
+	if (outcome.result.exitCode === 124) refuse("timeout", apiCopy("apiCopy.services.read.timeout"), 504);
 	return { transport: outcome.transport, ...outcome.result };
 }
 

@@ -220,13 +220,21 @@ export async function withReusableSshClient<T>(
   }
 }
 
+/** The remote program did not end within its time limit, and its channel was closed. */
+export class SshCommandTimeoutError extends Error {
+  constructor(timeoutMs: number) {
+    super(`Command timed out after ${timeoutMs / 1000}s`);
+    this.name = "SshCommandTimeoutError";
+  }
+}
+
 export function execCommandOnClient(
   client: Client,
   command: string,
   timeoutMs = 120_000,
   signal?: AbortSignal,
   stdin?: string | Buffer,
-): Promise<{ stdout: string; stderr: string; exitCode: number | null }> {
+): Promise<{ stdout: string; stderr: string; exitCode: number }> {
   // Cap accumulated output. execRemoteCommand is only used for small control
   // output (pids, statuses, `tail -5`); without a bound a chatty or misbehaving
   // remote command streams unbounded data straight into a growing string and
@@ -257,7 +265,7 @@ export function execCommandOnClient(
     const disconnected = () => fail(new Error("SSH connection closed before command completion"));
     const aborted = () => fail(new DOMException("SSH command cancelled", "AbortError"));
     const timer = setTimeout(() => {
-      fail(new Error(`Command timed out after ${timeoutMs / 1000}s`));
+      fail(new SshCommandTimeoutError(timeoutMs));
     }, timeoutMs);
     client.once("close", disconnected);
     client.once("end", disconnected);

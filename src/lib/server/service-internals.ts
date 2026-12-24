@@ -189,7 +189,7 @@ export async function verifyServerSshConnectivity(
         result.stderr ||
           result.stdout ||
           t("backend.server.sshPrecheckExitCode", {
-            code: result.exitCode ?? t("backend.ai.unknownError"),
+            code: result.exitCode,
           }),
       );
     }

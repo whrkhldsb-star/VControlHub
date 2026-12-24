@@ -23,11 +23,11 @@ export {
   type SftpStatEntry,
 } from "./client-directory";
 export { createRemoteDirectory, deleteRemoteFile, renameRemoteFile } from "./client-mutations";
-export { closeSshPool } from "./client-session";
+export { closeSshPool, SshCommandTimeoutError } from "./client-session";
 export { AGENT_FILE_MAX_BYTES, readRemoteFile, writeRemoteFile } from "./client-transfer";
 
 /** Execute a command on a remote server via SSH and return stdout/stderr/exit code */
-export async function execRemoteCommand(input: RemoteCommandInput): Promise<{ stdout: string; stderr: string; exitCode: number | null }> {
+export async function execRemoteCommand(input: RemoteCommandInput): Promise<{ stdout: string; stderr: string; exitCode: number }> {
  input.signal?.throwIfAborted();
  const tryAgent = Boolean(input.agentServerId && input.stdin === undefined && (input.preferAgent || usesAgentOnly(input)));
  if (input.agentServerId && tryAgent) {

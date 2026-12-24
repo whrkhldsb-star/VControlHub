@@ -14,7 +14,7 @@ import { buildSshParamsFromServer, execRemoteCommand } from "@/lib/ssh/client";
 export type DirectChannelServer = Prisma.ServerGetPayload<{ include: { sshKey: true } }>;
 
 export type DirectChannelResult =
-  | { ok: true; transport: "agent" | "ssh"; result: { stdout: string; stderr: string; exitCode: number | null } }
+  | { ok: true; transport: "agent" | "ssh"; result: { stdout: string; stderr: string; exitCode: number } }
   | { ok: false; error: string };
 
 export async function runDirectServerCommand(input: {
@@ -38,7 +38,7 @@ export async function runDirectServerCommand(input: {
   if (windows && server.managementMode !== "AGENT") {
     return { ok: false, error: say("backend.ai.windowsRequiresAgent", { name: server.name }) };
   }
-  let result: { stdout: string; stderr: string; exitCode: number | null } | null = null;
+  let result: { stdout: string; stderr: string; exitCode: number } | null = null;
   if (server.managementMode === "AGENT") {
     await input.revalidate?.();
     signal?.throwIfAborted();
@@ -81,7 +81,5 @@ export async function runDirectServerCommand(input: {
   const ssh = await buildSshParamsFromServer(server, server.sshKey, input.teamId);
   await input.revalidate?.();
   signal?.throwIfAborted();
-  const remote = await execRemoteCommand({ ...ssh, command, timeout: timeoutMs, signal });
-  if (!remote) return { ok: false, error: say("backend.ai.executionFailed", { error: "No execution result" }) };
-  return { ok: true, transport: "ssh", result: remote };
+  return { ok: true, transport: "ssh", result: await execRemoteCommand({ ...ssh, command, timeout: timeoutMs, signal }) };
 }

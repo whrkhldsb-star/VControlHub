@@ -193,26 +193,6 @@ describe("runVpsBackupRecord false-success guards", () => {
     expect(mocks.execRemoteCommand).not.toHaveBeenCalled();
   });
 
-  it("fails when remote SSH exitCode is null (connection failure)", async () => {
-    mocks.execRemoteCommand.mockResolvedValueOnce({
-      stdout: "",
-      stderr: "Connection timed out",
-      exitCode: null,
-    });
-
-    const result = await runVpsBackupRecord("rec_1");
-
-    expect(result.success).toBe(false);
-    expect(result.errorMessage).toMatch(/SSH connection failed/i);
-    expect(mocks.downloadFile).not.toHaveBeenCalled();
-    expect(mocks.updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { id: "rec_1", status: { in: ["PENDING", "RUNNING"] } },
-        data: expect.objectContaining({ status: "FAILED" }),
-      }),
-    );
-  });
-
   it("fails when remote SSH exitCode is non-zero", async () => {
     mocks.execRemoteCommand.mockResolvedValueOnce({
       stdout: "",

@@ -128,7 +128,7 @@ export async function grantOneTimeTargetAccess(input: {
 			timeout: 60000,
 		});
 		if (result.exitCode !== 0 || !result.stdout.includes("VCH_SYNC_KEY_INSTALLED")) {
-			throw new Error(`Could not add the one-time sync key to ${input.targetLabel}'s authorized_keys: ${remoteDetail(result) || `exit ${result.exitCode ?? "unknown"}`}`);
+			throw new Error(`Could not add the one-time sync key to ${input.targetLabel}'s authorized_keys: ${remoteDetail(result) || `exit ${result.exitCode}`}`);
 		}
 	};
 	const revoke = async () => {
@@ -151,7 +151,7 @@ export async function grantOneTimeTargetAccess(input: {
 		const probe = await execRemoteCommand({ ...input.sourceSsh, command: buildSyncPeerProbeCommand(input.transport), timeout: 60000 });
 		const peer = probe.exitCode === 0 ? parseSyncPeerProbe(probe.stdout) : undefined;
 		if (peer === undefined) {
-			throw new Error(oneTimeKeyRefusedMessage(input.targetLabel, remoteDetail(probe) || `exit ${probe.exitCode ?? "unknown"}`, input.targetUsesPassword));
+			throw new Error(oneTimeKeyRefusedMessage(input.targetLabel, remoteDetail(probe) || `exit ${probe.exitCode}`, input.targetUsesPassword));
 		}
 		if (peer) await install(peer);
 		else logError(`[Sync] ${input.targetLabel} did not report a usable source address; the one-time key stays without from=.`);

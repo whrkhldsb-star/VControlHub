@@ -103,7 +103,7 @@ describe("the services of a server", () => {
 
 	it("says the server did not answer in time", async () => {
 		signIn(operator);
-		mocks.runDirectServerCommand.mockResolvedValue({ ok: true, transport: "ssh", result: { stdout: "", stderr: "", exitCode: null } });
+		mocks.runDirectServerCommand.mockResolvedValue({ ok: true, transport: "agent", result: { stdout: "", stderr: "Agent command timed out", exitCode: 124 } });
 		const response = await get();
 		expect(response.status).toBe(504);
 		expect((await response.json()).details).toMatchObject({ reason: "timeout" });

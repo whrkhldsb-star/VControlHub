@@ -331,7 +331,7 @@ export async function requestRemoteDockerEngine(
 				return { ok: true, status: 200, data: unavailableData, dockerAvailable: false, dockerIssue, message: "Remote Docker socket unavailable" };
 			}
 			logger.error("Remote Docker SSH command failed", undefined, { serverId, stderr: result.stderr, exitCode: result.exitCode });
-			return { ok: false, status: 502, dockerIssue: result.exitCode === null ? "ssh" : dockerIssue, data: { message: "Remote Docker request failed" } };
+			return { ok: false, status: 502, dockerIssue, data: { message: "Remote Docker request failed" } };
 		}
 
 		// Parse curl output: body + "\n" + http_status

@@ -58,17 +58,7 @@ async function runRemoteDockerCommand(
 ): Promise<{ stdout: string; stderr: string; exitCode: number }> {
   // Unified SSH-target loader (typed not-found/disabled errors).
   const { ssh } = await loadEnabledServerForSsh(serverId, expectedTeamId, expectedEndpoint);
-  const result = await execRemoteCommand({
-    ...ssh,
-    preferAgent: true,
-    command,
-    timeout: timeoutMs,
-  });
-  return {
-    stdout: result.stdout,
-    stderr: result.stderr,
-    exitCode: result.exitCode ?? 1,
-  };
+  return execRemoteCommand({ ...ssh, preferAgent: true, command, timeout: timeoutMs });
 }
 
 /**

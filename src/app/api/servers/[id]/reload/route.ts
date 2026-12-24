@@ -203,7 +203,7 @@ export async function POST(
         await auditUserAction(
           session.userId,
           success ? "server.reload_ok" : "server.reload_failed",
-          { ...auditBase, exitCode: exitCode ?? -1, stdoutBytes: stdout.length, stderrBytes: stderr.length },
+          { ...auditBase, exitCode, stdoutBytes: stdout.length, stderrBytes: stderr.length },
           success ? "INFO" : "WARNING",
           teamAccess.server.teamId,
         );

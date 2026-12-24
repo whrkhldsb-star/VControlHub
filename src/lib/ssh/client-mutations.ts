@@ -81,7 +81,7 @@ except FileExistsError:
         `mkdir -p -- ${shellQuote(input.remotePath)}`,
         30_000,
       );
-      if (result.exitCode && result.exitCode !== 0) {
+      if (result.exitCode !== 0) {
         throw new BusinessError(
           result.stderr ||
             result.stdout ||

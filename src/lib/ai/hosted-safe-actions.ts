@@ -143,7 +143,7 @@ export async function executeSafeAction(
     });
     if (!run.ok) return { success: false, data: null, error: run.error };
     const { result, transport } = run;
-    const code = result.exitCode ?? 255;
+    const code = result.exitCode;
     // Redact before cutting: the key that identifies a secret may otherwise be just outside the excerpt saved and
     // sent to the model. A long output keeps its start and its end around an explicit marker (never a silent tail).
     const stderr = truncateHeadTail(maskSecretsOnly(result.stderr) ?? "", SAFE_ACTION_STDERR_CHARS);

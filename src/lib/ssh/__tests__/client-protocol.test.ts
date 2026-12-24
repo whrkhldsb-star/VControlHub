@@ -2,7 +2,7 @@
 import { createHash, generateKeyPairSync } from "node:crypto";
 import { Server, utils, type Connection } from "ssh2";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { closeSshPool, execRemoteCommand, type SshConnectionParams } from "../client";
+import { closeSshPool, execRemoteCommand, SshCommandTimeoutError, type SshConnectionParams } from "../client";
 
 const privateKey = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs1", format: "pem" });
 const parsed = utils.parseKey(privateKey);
@@ -101,7 +101,8 @@ describe("SSH real protocol boundaries", () => {
       execRemoteCommand({ ...connection, command: "hold", timeout: 150 }),
       execRemoteCommand({ ...connection, command: "slow", timeout: 1500 }),
     ]);
-    expect(results[0]).toMatchObject({ status: "rejected", reason: { message: "Command timed out after 0.15s" } });
+    expect(results[0]).toMatchObject({ status: "rejected", reason: expect.any(SshCommandTimeoutError) });
+    expect(results[0]).toMatchObject({ reason: { message: "Command timed out after 0.15s" } });
     expect(results[1]).toMatchObject({ status: "fulfilled", value: { stdout: "completed", exitCode: 0 } });
   });
 

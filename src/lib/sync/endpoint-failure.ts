@@ -14,7 +14,7 @@ export type SyncEndpointLabel = { side: SyncEndpoint; server: string; directory:
 export type SyncEndpointReason = "directoryMissing" | "directoryUnreadable" | "sourceEmpty" | "systemDirectory"
 	| "missingCommand" | "agentOffline" | "unreachable" | "timeout" | "authentication" | "hostKey" | "checkFailed";
 
-type RemoteResult = { stdout: string; stderr: string; exitCode: number | null };
+type RemoteResult = { stdout: string; stderr: string; exitCode: number };
 
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
@@ -47,7 +47,7 @@ function missingCommand(detail: string): string | null {
 }
 
 /** Why a step on a server failed, read from the connection error, or from the command's exit status and output. */
-export function remoteFailure(endpoint: SyncEndpointLabel, failure: { exitCode?: number | null; detail: string }, command?: string) {
+export function remoteFailure(endpoint: SyncEndpointLabel, failure: { exitCode?: number; detail: string }, command?: string) {
 	const kind = sshFailureKind(failure.detail);
 	if (kind) return new SyncEndpointError(endpoint, kind === "host_key" ? "hostKey" : kind, { detail: failure.detail });
 	const missing = missingCommand(failure.detail);

@@ -104,7 +104,7 @@ export async function probeDirectDownloadRemote(input: {
     command: probeCommand,
     timeout: 10000,
   });
-  if (exitCode != null && exitCode !== 0) return { state: "UNVERIFIED" };
+  if (exitCode !== 0) return { state: "UNVERIFIED" };
   const [remoteState, sizeLine, resolvedPathLine] = stdout.trim().split(/\r?\n/);
   if (remoteState === "COMPLETED" || remoteState === "READY") {
     const size = /^\d+$/.test(sizeLine ?? "") ? sizeLine ?? null : null;

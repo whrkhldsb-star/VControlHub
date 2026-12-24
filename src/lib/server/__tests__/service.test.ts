@@ -2089,7 +2089,7 @@ describe("server service", () => {
       directGatewayKeyVersion: 2, publicUrl: null, fileProxyPort: 0, directGatewayDesiredEnabled: false,
     };
     vi.mocked(prisma.server.findUnique).mockResolvedValue(server as any);
-    execRemoteCommandMock.mockResolvedValueOnce({ stdout: "", stderr: "", exitCode: null });
+    execRemoteCommandMock.mockResolvedValueOnce({ stdout: "", stderr: "", exitCode: 1 });
     await expect(setServerDirectGatewayEnabled("srv_v2", false)).rejects.toThrow();
     expect(prisma.server.update).not.toHaveBeenCalled();
 
@@ -2111,7 +2111,7 @@ describe("server service", () => {
       directGatewayKeyVersion: 3, publicUrl: null, fileProxyPort: 0, directGatewayDesiredEnabled: false,
     };
     vi.mocked(prisma.server.findUnique).mockResolvedValue(server as never);
-    execRemoteCommandMock.mockResolvedValueOnce({ stdout: "", stderr: "", exitCode: null });
+    execRemoteCommandMock.mockResolvedValueOnce({ stdout: "", stderr: "", exitCode: 1 });
     await expect(setServerDirectGatewayEnabled("win", false)).rejects.toThrow();
     expect(prisma.server.update).not.toHaveBeenCalled();
 
