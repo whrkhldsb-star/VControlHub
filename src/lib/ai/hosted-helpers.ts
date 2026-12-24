@@ -270,6 +270,14 @@ export function normalizeHostedRollout(args: Record<string, unknown>, targetCoun
   };
 }
 
+/**
+ * The rollout both automatic decisions of a card weigh (in the stream and in the command transaction): every run
+ * over several servers is decided with the one it will get, the staged default when the model left the flags out.
+ */
+export function decisionRollout(params: Record<string, unknown>, targetIds: readonly string[]): { rollout?: HostedRollout } {
+  return Array.isArray(params.serverIds) || targetIds.length > 1 ? { rollout: normalizeHostedRollout(params, targetIds.length) } : {};
+}
+
 /** Ordered, unique target ids the model named in `serverIds`, or an error to hand back to it. */
 export function normalizeHostedServerIds(raw: unknown): string[] {
   if (!Array.isArray(raw) || raw.length === 0 || raw.length > MAX_AI_COMMAND_TARGETS) {

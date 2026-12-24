@@ -13,7 +13,7 @@ import { claimPendingHostedAction } from "./hosted-action-mode";
 import { commandArtifact, persistHostedArtifact, recordArtifactCreationError, storedRecord } from "./hosted-artifacts";
 import { commandDigest } from "./hosted-command-evidence";
 import { linkHostedCommand, prepareHostedCommand } from "./hosted-command-review";
-import { normalizeHostedRollout, releasedAssistantTitle, sessionForTeamScope, type HostedActionSession } from "./hosted-helpers";
+import { decisionRollout, releasedAssistantTitle, sessionForTeamScope, type HostedActionSession } from "./hosted-helpers";
 import { hostedActionTargetIds, resolveHostedPolicies } from "./hosted-policy";
 import { HOSTED_TOOLS } from "./hosted-tools";
 import { countTurnAutomaticMutations } from "./turn-budget";
@@ -139,8 +139,7 @@ export async function executeAutoHostedCommandAction(input: {
           submitterMayExecute: sessionHasPermission(session, "command:execute"),
           targetServerId: action.serverId,
           targetServerIds: targetIds,
-          // The same rollout the stream decided with (the staged default when the model left the flags out).
-          ...(Array.isArray(params.serverIds) || targetIds.length > 1 ? { rollout: normalizeHostedRollout(params, targetIds.length) } : {}),
+          ...decisionRollout(params, targetIds),
           requiresExplicitAck: requiresConfigExplicitAck(action.actionType, params),
           pinnedServerIds: effectivePinnedServerIds,
           hasSelectedCustomer: Boolean(session.currentTeamId),

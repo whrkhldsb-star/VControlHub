@@ -8,7 +8,7 @@ import { t } from "@/lib/i18n/service-translations";
 import { chatLogger, SSE_HEARTBEAT_INTERVAL_MS, type DisclosureScope, type HostedToolInput, type ToolResult } from "./chat-turn";
 import { requiresConfigExplicitAck } from "./config-write-policy";
 import { autoDeclineReasonForCard, decideAiAutoExecution } from "./execution-mode";
-import { normalizeHostedRollout } from "./hosted-helpers";
+import { decisionRollout } from "./hosted-helpers";
 import { projectCommandOutcomeToHostedAction } from "./hosted-outcome";
 import { hostedActionTargetIds, resolveHostedPolicies } from "./hosted-policy";
 import { executeAutoHostedCommandAction, type createHostedAction } from "./hosted-service";
@@ -106,9 +106,7 @@ export async function dispatchHostedChange(input: HostedToolInput, change: Hoste
     submitterMayExecute,
     targetServerId: action.serverId,
     targetServerIds: targetIds,
-    // Every multi-server run is decided with the rollout it will get: the staged default (canary first, stop on
-    // failure) when the model left the flags out, so an omitted optional flag never bounces Auto / Full auto.
-    ...(Array.isArray(params.serverIds) || targetIds.length > 1 ? { rollout: normalizeHostedRollout(params, targetIds.length) } : {}),
+    ...decisionRollout(params, targetIds),
     requiresExplicitAck: requiresConfigExplicitAck(tool.actionType, params),
     pinnedServerIds: input.pinnedServerIds,
     hasSelectedCustomer: Boolean(dispatchSession.currentTeamId),

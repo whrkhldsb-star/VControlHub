@@ -35,7 +35,7 @@ import {
   maxToolRoundsForMode,
 } from "@/lib/ai/execution-mode";
 import * as limits from "@/lib/ai/execution-mode-limits";
-import { normalizeHostedRollout } from "@/lib/ai/hosted-helpers";
+import { decisionRollout, normalizeHostedRollout } from "@/lib/ai/hosted-helpers";
 import { mayRollbackOthersConfigChange } from "@/lib/ai/hosted-config-rollback";
 import { AiProviderHttpError, providerRequestReason } from "@/lib/ai/provider-errors";
 import { createConversationSchema, FULL_AUTO_TTL_MAX_MINUTES, updateConversationSchema } from "@/lib/ai/schema";
@@ -159,10 +159,12 @@ describe("1C Full auto lasts long enough and does enough to finish a job, inside
     expect(decide({ ...multi, effectiveMode: "AUTO", effectiveRisk: "low" })).toEqual({ autoRun: true, decisionSource: "AI_MODE_AUTO" });
     // An explicit opt-out still pauses.
     expect(decide({ ...multi, rollout: { canaryFirst: false, stopOnFailure: true } })).toEqual({ autoRun: false, reason: "full_auto_multi_target_requires_canary" });
-    // Both deciders hand the staged rollout over for every multi-target action.
-    for (const file of ["src/lib/ai/chat-tool-approval.ts", "src/lib/ai/hosted-auto-execution.ts"]) {
-      expect(read(file), file).toMatch(/Array\.isArray\(params\.serverIds\) \|\| targetIds\.length > 1 \? \{ rollout: normalizeHostedRollout\(params, targetIds\.length\) \}/);
-    }
+    // What both deciders weigh of a card: its own rollout for every run over several servers or a list of them.
+    expect(decide({ ...multi, ...decisionRollout({ canaryFirst: false }, multi.targetServerIds) }))
+      .toEqual({ autoRun: false, reason: "full_auto_multi_target_requires_canary" });
+    expect(decisionRollout({}, multi.targetServerIds)).toEqual({ rollout: normalizeHostedRollout({}, 3) });
+    expect(decisionRollout({ serverIds: ["srv-1"], canaryFirst: false }, ["srv-1"])).toEqual({ rollout: normalizeHostedRollout({ canaryFirst: false }, 1) });
+    expect(decisionRollout({ canaryFirst: false }, ["srv-1"])).toEqual({});
   });
 
   it("keeps every hard limit in Full auto: denylist, policy always, execute permission, ceilings, protected files, lasting automation", () => {
