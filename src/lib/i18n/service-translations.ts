@@ -1,6 +1,7 @@
 /** Translation resources used by workers, SSH services, and backend modules. */
 import { zh as aiChatApiZh, en as aiChatApiEn } from "./dictionaries/ai-chat-api";
 import { zh as apiCommonZh, en as apiCommonEn } from "./dictionaries/api-common";
+import { zh as commonZh, en as commonEn } from "./dictionaries/common";
 import { zh as backendServicesZh, en as backendServicesEn } from "./dictionaries/backend-services";
 import { zh as downloadsApiZh, en as downloadsApiEn } from "./dictionaries/downloads-api";
 import { zh as downloadsPageZh, en as downloadsPageEn } from "./dictionaries/downloads-page";
@@ -37,10 +38,11 @@ const fileActionCopy = (files: Record<string, string>, storage: Record<string, s
 	...Object.entries(storage).filter(([key]) => key.startsWith("storagePage.action.")),
 	...Object.entries(shares).filter(([key]) => key === "sharesPage.purge.changed"),
 ]);
-// The task centre's failure summary names a job by its type, as the page's badges do.
-const jobTypeCopy = (operationTasks: Record<string, string>) => Object.fromEntries(
-	Object.entries(operationTasks).filter(([key]) => key.startsWith("operationTasks.jobType.")),
-);
+// The task centre's failure summary names a job by its type, as the page's badges do, and its search knows a task by the words on the page.
+const taskCopy = (operationTasks: Record<string, string>, common: Record<string, string>) => Object.fromEntries([
+	...Object.entries(operationTasks).filter(([key]) => /^operationTasks\.job(Type|Title)\./.test(key)),
+	...Object.entries(common).filter(([key]) => /^common\.(requestTitle\.|(database|file|full)Backup$)/.test(key)),
+]);
 // A refused setting is named as the settings page labels it, and an offsite field's problem as the form says it.
 const settingsFieldCopy = (settings: Record<string, string>) => Object.fromEntries(
 	Object.entries(settings).filter(([key]) => /^settingsClient\.(field\..+\.label|schema\.section\..+\.title)$/.test(key) || key.startsWith("settingsClient.validate.offsite.")),
@@ -56,7 +58,7 @@ const alertMessageCopy = (alertRules: Record<string, string>, vpsStatus: Record<
 
 const zh: Record<string, string> = {
 	...fileActionCopy(filesZh, storageZh, sharesZh),
-	...jobTypeCopy(operationTasksZh),
+	...taskCopy(operationTasksZh, commonZh),
 	...auditChainTargetCopy(auditZh),
 	...alertMessageCopy(alertRulesPageZh, vpsStatusPageZh),
 	...settingsFieldCopy(settingsPageZh),
@@ -70,7 +72,7 @@ const zh: Record<string, string> = {
 
 const en: Record<string, string> = {
 	...fileActionCopy(filesEn, storageEn, sharesEn),
-	...jobTypeCopy(operationTasksEn),
+	...taskCopy(operationTasksEn, commonEn),
 	...auditChainTargetCopy(auditEn),
 	...alertMessageCopy(alertRulesPageEn, vpsStatusPageEn),
 	...settingsFieldCopy(settingsPageEn),
@@ -83,6 +85,9 @@ const en: Record<string, string> = {
 };
 
 export const serviceTranslations: Record<Locale, Record<string, string>> = { zh, en };
+
+/** Every job type that has a name of its own. */
+export const NAMED_JOB_TYPES = Object.keys(operationTasksEn).flatMap((key) => key.startsWith("operationTasks.jobType.") ? [key.replace("operationTasks.jobType.", "")] : []);
 
 const translate = makeT(serviceTranslations);
 

@@ -8,7 +8,6 @@ import { PaginatedList } from "@/components/paginated-list";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import type { OperationTask } from "@/lib/operation-task/dto";
 import { COMMAND_ORIGIN_FILTERS, parseCommandOriginFilter } from "@/lib/command/filed-through";
-import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { cn } from "@/lib/ui/cn";
@@ -113,15 +112,13 @@ export function OperationTaskListClient({
   const setSourceFilter = (value: string) => setUrlField("source", value === "all" ? "" : value);
   const {
     tasks, effectiveCounts, sourceSummary, failureSummary, taskTypeOptions,
-    filterKey, exportPath, wsConnected, refresh, refreshing, error, setError,
+    filterKey, exportPath, wsConnected, refresh, refreshing, error,
   } = useOperationTaskList(initial, { statusFilter, taskTypeFilter, sourceFilter, sort, awaitingApprovalOnly, needle });
 
   const [inspectedCommand, setInspectedCommand] = useState<{ id: string; canCancel: boolean } | null>(null);
   const [auditChainCommandId, setAuditChainCommandId] = useState<string | null>(null);
   const [cancelTarget, setCancelTarget] = useState<OperationTask | null>(null);
   const cancelCopy = cancelCopyOf(cancelTarget);
-  const { run: runCancel, busyKey: cancellingKey } = useAsyncAction();
-  const cancelling = cancellingKey !== null;
 
   const eventsJobId = urlState.task ? urlState.task.replace(/^job:/, "") : null;
   const closeEventsDialog = useCallback(() => {
@@ -163,26 +160,16 @@ export function OperationTaskListClient({
     [tasks, needleNorm, awaitingApprovalOnly, sourceLabels, t],
   );
 
+  /** A refusal is said in the dialog that asked: on the page the next refresh wiped it away. */
   const handleConfirmCancel = async () => {
     if (!cancelTarget) return;
-    const commandRequestId = cancelTarget.commandRequestId ?? cancelTarget.sourceId;
     const playbookRun = cancelTarget.playbookRun;
-    setError(null);
-    // A refusal is said on the page; the dialog closes either way.
-    await runCancel("cancel", async () => {
-      if (playbookRun) {
-        // Stops the chain and the command its current step is waiting on.
-        await api.post(`/api/playbooks/${encodeURIComponent(playbookRun.playbookId)}/runs/${encodeURIComponent(playbookRun.id)}/cancel`);
-      } else await api.patch("/api/commands", { action: "cancel", commandRequestId });
-      setCancelTarget(null);
-      await refresh();
-    }, {
-      fallback: t("operationTasksPage.task.cancelFailed"),
-      onError: (message) => {
-        setError(message);
-        setCancelTarget(null);
-      },
-    });
+    if (playbookRun) {
+      // Stops the chain and the command its current step is waiting on.
+      await api.post(`/api/playbooks/${encodeURIComponent(playbookRun.playbookId)}/runs/${encodeURIComponent(playbookRun.id)}/cancel`);
+    } else await api.patch("/api/commands", { action: "cancel", commandRequestId: cancelTarget.commandRequestId ?? cancelTarget.sourceId });
+    setCancelTarget(null);
+    void refresh();
   };
 
   const quickPills = [
@@ -414,9 +401,9 @@ export function OperationTaskListClient({
         cancelLabel={t("operationTasksPage.task.back")}
         confirmLabel={t(cancelCopy.confirm)}
         confirmVariant="danger-solid"
-        busy={cancelling}
+        errorFallback={t("operationTasksPage.task.cancelFailed")}
         onCancel={() => setCancelTarget(null)}
-        onConfirm={() => void handleConfirmCancel()}
+        onConfirm={handleConfirmCancel}
       />
     </div>
   );

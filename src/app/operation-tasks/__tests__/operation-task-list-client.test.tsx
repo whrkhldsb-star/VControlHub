@@ -430,9 +430,14 @@ describe("OperationTaskListClient", () => {
     await actor.click(await openRowMenuItem(actor, "撤回申请"));
     const question = screen.getByRole("dialog", { name: "撤回这条申请？" });
     expect(within(question).getByRole("button", { name: "返回" })).toBeInTheDocument();
+    // A refusal stays in the dialog that asked, also when the list is read again meanwhile.
+    vi.mocked(api.patch).mockRejectedValueOnce(new Error("命令已经结束"));
+    await actor.click(within(question).getByRole("button", { name: "撤回申请" }));
+    expect(await within(question).findByText("命令已经结束")).toBeInTheDocument();
     await actor.click(within(question).getByRole("button", { name: "撤回申请" }));
     await waitFor(() => {
-      expect(api.patch).toHaveBeenCalledWith("/api/commands", { action: "cancel", commandRequestId: "cmd_1" });
+      expect(api.patch).toHaveBeenLastCalledWith("/api/commands", { action: "cancel", commandRequestId: "cmd_1" });
+      expect(screen.queryByRole("dialog", { name: "撤回这条申请？" })).not.toBeInTheDocument();
     });
   });
 

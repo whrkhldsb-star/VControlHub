@@ -236,6 +236,5 @@ export function useOperationTaskList(
     refresh,
     refreshing,
     error,
-    setError,
   };
 }

@@ -4,6 +4,7 @@ import { serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { selectedDownloadDrive } from "@/lib/downloads/destination";
 import { taskTargetRelativePath } from "@/lib/downloads/route-helpers";
 import { getStorageAccessCapabilities, getStorageAccessCapabilityKey } from "@/lib/storage/access-control";
+import type { searchTerms } from "./search-terms";
 
 // A null "from" accepts any executor status. A null "to" accepts the open-ended
 // status column of a platform backup, including newly introduced values.
@@ -28,12 +29,12 @@ function readableJobDetails(session: TeamSession) {
 
 // Prisma implements isNot with SQL NOT. Guard nullable comparisons explicitly
 // so a missing creator, team or search field evaluates to false instead of NULL.
-export function jobSearch(needle: string | null): Prisma.JobWhereInput {
-  if (!needle || "job".includes(needle.toLowerCase())) return {};
+export function jobSearch(needle: string | null, terms: ReturnType<typeof searchTerms> | null): Prisma.JobWhereInput {
+  if (!needle || terms?.names("job")) return {};
   const match = { contains: needle, mode: "insensitive" as const };
   const optional = { ...match, not: null };
   return { OR: [
-    { id: match }, { title: match }, { type: match }, { progress: optional }, { errorMessage: optional },
+    { id: match }, { title: match }, { type: match }, { type: { in: terms?.jobTypes ?? [] } }, { progress: optional }, { errorMessage: optional },
     { creator: { OR: [{ username: match }, { displayName: optional }] } },
   ] };
 }

@@ -21,6 +21,8 @@ import {
   type WhereClause,
 } from "./counts";
 import type { OperationTaskListFilters, OperationTaskListOptions, OperationTaskStatus } from "./dto";
+import { searchTerms } from "./search-terms";
+import type { TFn } from "@/lib/i18n/core";
 
 export type JobTaskRow = Omit<Job, "status"> & {
   status: string;
@@ -67,7 +69,7 @@ export function normalizeTaskTypeFilter(taskType: string | undefined) {
   return value ? value : null;
 }
 
-export async function readOperationTaskSources(options: OperationTaskListOptions, session: TeamSession, limit: number) {
+export async function readOperationTaskSources(options: OperationTaskListOptions, session: TeamSession, limit: number, t: TFn) {
   const jobsWhere = jobVisibilityWhere(session);
   const scopedWhere = operationTaskOwnerWhere(session);
 
@@ -164,7 +166,7 @@ export async function readOperationTaskSources(options: OperationTaskListOptions
     return parts.length === 1 ? parts[0]! : { AND: parts };
   };
   const needle = options.q?.trim() || null;
-  const needleLower = needle?.toLowerCase() ?? "";
+  const terms = needle ? searchTerms(needle, t) : null;
   const ci = needle ? { contains: needle, mode: "insensitive" as const } : null;
   const creatorCi = ci ? { OR: [{ username: ci }, { displayName: ci }] } : null;
   const awaitingApproval = Boolean(options.awaitingApproval);
@@ -183,35 +185,35 @@ export async function readOperationTaskSources(options: OperationTaskListOptions
       ? [{ targets: { some: { server: { AND: [serverTeamWhere(session), { name: ci }] } } } }]
       : [{ AND: [{ requesterId: session.userId }, { targets: { some: { server: { AND: [serverTeamWhere(session), { name: ci }] } } } }] }])
     : [];
-  const commandSearchWhere: WhereClause = !ci || "command".includes(needleLower)
+  const commandSearchWhere: WhereClause = !ci || terms?.names("command")
     ? {}
     : {
       OR: [
         { id: ci },
         { title: ci },
-        { workerId: ci },
+        ...(terms?.titlePrefixes ?? []).map((prefix) => ({ title: { startsWith: prefix } })),
         { requester: creatorCi },
         // The token it came through, as its row names it (readCommandApiToken).
         { policyEvidence: { path: ["apiToken", "name"], string_contains: needle!, mode: "insensitive" as const } },
         { scheduledTaskRuns: { some: { scheduledTask: { name: ci } } } },
-        ...("scheduled".includes(needleLower) ? [{ scheduledTaskRuns: { some: {} } }] : []),
+        ...(terms?.names("scheduled") ? [{ scheduledTaskRuns: { some: {} } }] : []),
         ...commandServerSearch,
       ],
     };
-  const downloadSearchWhere: WhereClause = !ci || "download".includes(needleLower)
+  const downloadSearchWhere: WhereClause = !ci || terms?.names("download")
     ? {}
-    : { OR: [{ id: ci }, { fileName: ci }, { url: ci }, { progress: ci }, { creator: creatorCi }] };
-  const syncSearchWhere: WhereClause = !ci || "sync".includes(needleLower)
+    : { OR: [{ id: ci }, { fileName: ci }, { progress: ci }, { creator: creatorCi }] };
+  const syncSearchWhere: WhereClause = !ci || terms?.names("sync")
     ? {}
     : { OR: [{ id: ci }, { name: ci }, { lastSyncResult: ci }, { creator: creatorCi }] };
-  const backupSearchWhere: WhereClause = !ci || "backup".includes(needleLower)
+  const backupSearchWhere: WhereClause = !ci || terms?.names("backup")
     ? {}
-    : { OR: [{ id: ci }, { type: ci }, { filePath: ci }, { creator: creatorCi }] };
-  const deploymentSearchWhere: WhereClause = !ci || "deployment".includes(needleLower)
+    : { OR: [{ id: ci }, { type: ci }, { type: { in: terms?.backupTypes ?? [] } }, { creator: creatorCi }] };
+  const deploymentSearchWhere: WhereClause = !ci || terms?.names("deployment")
     ? {}
-    : { OR: [{ id: ci }, { template: { name: ci } }, { creator: creatorCi }, { commandRequest: { workerId: ci } }] };
+    : { OR: [{ id: ci }, { template: { name: ci } }, { creator: creatorCi }] };
 
-  const readJobsWhere = awaitingApproval ? null : mergeWhere(mergeWhere(typedWhere, jobSearch(needle)), originless);
+  const readJobsWhere = awaitingApproval ? null : mergeWhere(mergeWhere(typedWhere, jobSearch(needle, terms)), originless);
   // A visible executor represents its detail across all status passes. A detail-only
   // title, path or type search can still match the standalone detail.
   const details = detailVisibility(session, jobsWhere, readJobsWhere ?? { id: { in: [] } });

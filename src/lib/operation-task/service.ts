@@ -3,7 +3,8 @@ import { getOperationTaskListLimit } from "@/lib/settings/runtime";
 import { serviceT } from "@/lib/i18n/service-locale";
 import { getServerLocale } from "@/lib/i18n/server-locale-cookie";
 import { localizeStoredSentence, localizeStoredText, localizeStructuredText } from "@/lib/i18n/stored-sentences";
-import { getJobTypeLabel } from "@/lib/i18n/domain-labels";
+import type { TFn } from "@/lib/i18n/core";
+import { getJobTypeLabel, getOperationTaskTitle, getTaskTypeLabel } from "@/lib/i18n/domain-labels";
 import { normalizeStatusFilter, normalizeTaskTypeFilter, readOperationTaskSources } from "./list-sources";
 import { projectOperationTasks, shortenLogLine } from "./list-projection";
 import type {
@@ -19,7 +20,11 @@ import type {
   OperationTaskStatus,
 } from "./dto";
 
-function filterOperationTasks(tasks: OperationTask[], filters: OperationTaskListFilters) {
+/**
+ * The sources' own queries answer most of this before their limit; here the rows are held to it as the reader sees them.
+ * A search finds what stands on the page and nothing else: a title that is withheld must not be told by trying words.
+ */
+function filterOperationTasks(tasks: OperationTask[], filters: OperationTaskListFilters, t: TFn) {
   const statuses = normalizeStatusFilter(filters.status);
   const taskType = normalizeTaskTypeFilter(filters.taskType);
   const needle = filters.q?.trim().toLowerCase() ?? "";
@@ -28,21 +33,10 @@ function filterOperationTasks(tasks: OperationTask[], filters: OperationTaskList
     if (taskType && task.taskType !== taskType) return false;
     if (filters.awaitingApproval && task.rawStatus !== "PENDING_APPROVAL") return false;
     if (filters.origin && (task.source === "deployment" ? filters.origin !== "DEPLOYMENT" : task.origin !== filters.origin)) return false;
-    if (needle) {
-      const haystack = [
-        task.title,
-        task.actor ?? "",
-        task.apiToken?.name ?? "",
-        task.taskType ?? "",
-        task.source,
-        task.sourceId,
-        task.progress ?? "",
-        ...(task.targetEvidence ?? []).map((target) => target.label),
-      ]
-        .join(" ")
-        .toLowerCase();
-      if (!haystack.includes(needle)) return false;
-    }
+    if (needle && ![
+      task.title, getOperationTaskTitle(t, task), task.actor, task.apiToken?.name, task.taskType, task.taskType && getTaskTypeLabel(t, task.taskType),
+      task.source, t(`backend.operationTask.source.${task.source}`), task.sourceId, task.progress, ...(task.targetEvidence ?? []).map((target) => target.label),
+    ].join("\n").toLowerCase().includes(needle)) return false;
     return true;
   });
 }
@@ -122,11 +116,11 @@ export async function listOperationTaskResult(options: OperationTaskListOptions,
   );
   const locale = await getServerLocale();
   const t = await serviceT(locale);
-  const sources = await readOperationTaskSources(options, session, limit);
+  const sources = await readOperationTaskSources(options, session, limit, t);
   const tasks = await projectOperationTasks(sources, session);
   const { unfilteredCounts } = sources;
 
-  const filteredTasks = sortOperationTasks(filterOperationTasks(tasks, options), options.sort)
+  const filteredTasks = sortOperationTasks(filterOperationTasks(tasks, options, t), options.sort)
     .slice(0, limit);
   const counts: OperationTaskCounts = unfilteredCounts ?? {
     all: tasks.length,
