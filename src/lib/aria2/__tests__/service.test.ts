@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import { mkdtemp, readdir, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -5,10 +6,10 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const spawnMock = vi.hoisted(() => vi.fn());
-vi.mock("../command-runner", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../command-runner")>()),
-  spawnAria2Detached: spawnMock,
-}));
+vi.mock("child_process", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("child_process")>();
+  return { ...actual, default: { ...actual, spawn: spawnMock }, spawn: spawnMock };
+});
 
 import {
   ARIA2_MANAGED_DAEMON_UNREACHABLE,
@@ -138,7 +139,31 @@ describe("aria2 runtime config", () => {
     }
   });
 
+  it("launches aria2c detached, with only its launch configuration on the command line", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "vch-aria2-"));
+    try {
+      vi.stubEnv("ARIA2_RPC_SECRET", "unit-test-secret");
+      vi.stubEnv("ARIA2_BIN", process.execPath);
+      vi.stubEnv("ARIA2_RPC_DIR", dir);
+      vi.stubEnv("ARIA2_RPC_PORT", "1");
+      vi.stubEnv("ARIA2_MANAGED_EXTERNALLY", "0");
+      const child = new EventEmitter();
+      spawnMock.mockImplementationOnce(() => {
+        queueMicrotask(() => child.emit("error", Object.assign(new Error("cannot execute"), { code: "EACCES" })));
+        return child;
+      });
+      await expect(ensureAria2Daemon()).rejects.toMatchObject({ code: "EACCES" });
+      expect(spawnMock).toHaveBeenCalledWith(process.execPath, [expect.stringMatching(/^--conf-path=.*\.aria2\.launch\./)], { detached: true, stdio: "ignore" });
+      expect(JSON.stringify(spawnMock.mock.calls)).not.toContain("unit-test-secret");
+      expect((await readdir(dir)).filter(name => name.startsWith(".aria2.launch."))).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it("surfaces missing aria2c as an actionable dependency error", () => {
+    expect(getPublicAria2Error(Object.assign(new Error("cannot execute"), { code: "EACCES" }), "en")).not.toContain("not installed");
     expect(getPublicAria2Error(Object.assign(new Error("spawn aria2c ENOENT"), { code: "ENOENT" }))).toBe(
       "未安装 aria2c，无法进行磁力/BT 中继下载。请在服务器上安装 aria2。",
     );

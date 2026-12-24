@@ -1,3 +1,4 @@
+import { spawn } from "child_process";
 import { writeFile, readFile, mkdir, unlink, chmod, readdir, lstat } from "fs/promises";
 import { access, constants } from "fs/promises";
 import path from "path";
@@ -6,11 +7,6 @@ import { randomUUID } from "node:crypto";
 import { FileSystemError } from "@/lib/errors/adapters";
 import { findExecutable, IS_WINDOWS } from "@/lib/runtime/platform-paths";
 import { isValidTcpPort } from "@/lib/runtime/listen-port";
-import {
-	getMissingAria2BinaryMessage,
-	isMissingAria2BinaryError,
-	spawnAria2Detached,
-} from "@/lib/aria2/command-runner";
 import { Aria2GidNotFoundError, postAria2Rpc } from "@/lib/aria2/provider-http";
 import { t, type Locale } from "@/lib/i18n/service-translations";
 
@@ -100,7 +96,7 @@ export function buildAria2SpawnArgs(confPath: string): string[] {
 
 
 export function getPublicAria2Error(error: unknown, locale: Locale = "zh"): string {
-	if (error instanceof Error && isMissingAria2BinaryError(error)) return getMissingAria2BinaryMessage(locale);
+	if (error instanceof Error && "code" in error && error.code === "ENOENT") return t("backend.aria2.missingBinary", locale);
 	if (error instanceof Aria2DaemonError) {
 		return error.code === "ARIA2_RPC_SECRET"
 			? t("backend.aria2.rpcSecretMissing", locale)
@@ -273,7 +269,11 @@ export async function ensureAria2Daemon(): Promise<void> {
 		await writeFile(launchConf, buildAria2LaunchConfig(config), { mode: 0o600, flag: "wx" });
 		await chmod(launchConf, 0o600).catch(() => undefined);
 		// Launch aria2c daemon. Keep the RPC secret out of the persisted config and argv.
-		const proc = await spawnAria2Detached(buildAria2SpawnArgs(launchConf), aria2Bin);
+		const proc = spawn(aria2Bin, buildAria2SpawnArgs(launchConf), { detached: true, stdio: "ignore" });
+		await new Promise<void>((resolve, reject) => {
+			proc.once("error", reject);
+			proc.once("spawn", () => resolve());
+		});
 		proc.unref();
 
 		// Wait for RPC to become available
