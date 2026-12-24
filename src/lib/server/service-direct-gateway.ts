@@ -13,7 +13,10 @@ import {
   DIRECT_GATEWAY_HTTPS_PUBLIC_PORT,
 } from "./direct-gateway";
 import { deriveDirectGatewayServerKey, gatewayPredatesVerifiedUninstall } from "./direct-gateway-key";
-import { buildInstallWindowsDirectGatewayCommand, buildPrepareWindowsDirectGatewayCommand, buildUninstallWindowsDirectGatewayCommand, buildWindowsDirectGatewaySource, WINDOWS_GATEWAY_SCRIPT_NAME } from "./windows-direct-gateway";
+import {
+  buildInstallWindowsDirectGatewayCommand, buildPrepareWindowsDirectGatewayCommand, buildUninstallWindowsDirectGatewayCommand,
+  buildWindowsDirectGatewaySource, WINDOWS_GATEWAY_KEY_FILE, WINDOWS_GATEWAY_SCRIPT_NAME,
+} from "./windows-direct-gateway";
 import { failureReason, safeRevalidatePath } from "./service-internals";
 import { t } from "@/lib/i18n/service-translations";
 import {
@@ -99,11 +102,11 @@ async function installWindowsScript(
   if (!nativeDir || nativeDir.includes("..") || !/\\VControlHub\\direct-gateway$/i.test(nativeDir)) {
     throw new BusinessError(t("backend.server.windowsGatewayInvalidDir"));
   }
-  const remoteScriptPath = `/${nativeDir.replaceAll("\\", "/")}/${WINDOWS_GATEWAY_SCRIPT_NAME}`;
-  const gatewaySource = buildWindowsDirectGatewaySource({
-    rootPath: basePath, secret: deriveDirectGatewayServerKey(getConfiguredDirectAccessSecret(), input.serverId, keyVersion, "WINDOWS"), publicListen: bindAddress !== "127.0.0.1",
-  });
-  await writeRemoteFile({ ...ssh, remotePath: remoteScriptPath, content: Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(gatewaySource, "utf8")]) });
+  const remoteDir = `/${nativeDir.replaceAll("\\", "/")}`;
+  const key = deriveDirectGatewayServerKey(getConfiguredDirectAccessSecret(), input.serverId, keyVersion, "WINDOWS");
+  await writeRemoteFile({ ...ssh, remotePath: `${remoteDir}/${WINDOWS_GATEWAY_KEY_FILE}`, content: key });
+  const gatewaySource = buildWindowsDirectGatewaySource({ rootPath: basePath, publicListen: bindAddress !== "127.0.0.1" });
+  await writeRemoteFile({ ...ssh, remotePath: `${remoteDir}/${WINDOWS_GATEWAY_SCRIPT_NAME}`, content: Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(gatewaySource, "utf8")]) });
 }
 
 async function runGatewayCommand(

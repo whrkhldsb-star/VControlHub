@@ -60,7 +60,6 @@ describe("gateway installers and agent retries", () => {
 
 		const winGateway = buildWindowsDirectGatewaySource({
 			rootPath: "/C:/VControlHub/Files",
-			secret: "test-secret",
 			publicListen: false,
 		});
 		expect(winGateway).toContain("CreateRunspacePool");

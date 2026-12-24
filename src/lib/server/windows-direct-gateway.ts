@@ -6,17 +6,29 @@ export const WINDOWS_ROOT_PROTOCOL = "vch-windows-root-v1";
 const TASK_NAME = "VControlHub Direct Gateway";
 const FIREWALL_RULE = "VControlHub Direct Gateway 31888";
 export const WINDOWS_GATEWAY_SCRIPT_NAME = "gateway.ps1";
+/**
+ * The file next to gateway.ps1 that holds the gateway's key. Windows PowerShell writes the text of a script it
+ * considers suspicious (this one loads code with Add-Type) to an event log every interactive user can read, so the
+ * script does not contain the key: it reads it from here, which only SYSTEM and Administrators may read.
+ */
+export const WINDOWS_GATEWAY_KEY_FILE = "gateway-key";
 
 function powershellLiteral(value: string) {
   return `'${value.replaceAll("'", "''")}'`;
 }
 
-export function buildWindowsDirectGatewaySource(input: { rootPath: string; secret: string; publicListen: boolean }) {
-  if (!input.secret) throw new Error("Direct gateway secret is required");
+export function buildWindowsDirectGatewaySource(input: { rootPath: string; publicListen: boolean }) {
   const root = windowsSftpPathToNative(input.rootPath);
   return String.raw`$ErrorActionPreference = 'Stop'
 $Root = [IO.Path]::GetFullPath(${powershellLiteral(root)}).TrimEnd([char]92)
-$Secret = ${powershellLiteral(input.secret)}
+$keyPath = Join-Path $PSScriptRoot '${WINDOWS_GATEWAY_KEY_FILE}'
+$Secret = ''
+try { $Secret = [IO.File]::ReadAllText($keyPath).Trim() } catch { }
+# The message never repeats what the file holds.
+if ($Secret -cnotmatch '^[0-9a-f]{64}$') {
+  [Console]::Error.WriteLine('The direct gateway key ' + $keyPath + ' is missing or damaged. Turn direct access off and on again from the server page.')
+  exit 1
+}
 $Port = ${DIRECT_GATEWAY_DEFAULT_PORT}
 $Prefix = 'http://${input.publicListen ? "+" : "localhost"}:' + $Port + '/'
 ${WINDOWS_FINAL_PATH_TYPE}
@@ -209,6 +221,13 @@ export function buildInstallWindowsDirectGatewayCommand(input: { publicListen?: 
 $dir = Join-Path $env:ProgramData 'VControlHub\direct-gateway'
 $file = Join-Path $dir '${WINDOWS_GATEWAY_SCRIPT_NAME}'
 if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw 'Direct gateway script was not uploaded' }
+$key = Join-Path $dir '${WINDOWS_GATEWAY_KEY_FILE}'
+if (!(Test-Path -LiteralPath $key -PathType Leaf)) { throw 'Direct gateway key was not uploaded' }
+# Whatever the SFTP server gave the two files: only SYSTEM, which runs the script, and Administrators may open them.
+$acl = New-Object Security.AccessControl.FileSecurity
+$acl.SetAccessRuleProtection($true, $false)
+foreach ($sid in @('S-1-5-18', 'S-1-5-32-544')) { $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier $sid), 'FullControl', 'Allow'))) }
+foreach ($path in @($file, $key)) { [IO.File]::SetAccessControl($path, $acl) }
 $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + $file + '"')
 $trigger = New-ScheduledTaskTrigger -AtStartup
 $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -RunLevel Highest

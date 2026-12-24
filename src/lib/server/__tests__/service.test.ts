@@ -1902,8 +1902,14 @@ describe("server service", () => {
       host: "8.8.8.8", port: 2222, username: "storage-user", password: "sftp-password",
       remotePath: "/C:/ProgramData/VControlHub/direct-gateway/gateway.ps1",
     }));
+    const key = deriveDirectGatewayServerKey("test-direct-secret", "win-direct", installedVersion, "WINDOWS");
+    expect(writeRemoteFile).toHaveBeenCalledWith(expect.objectContaining({
+      remotePath: "/C:/ProgramData/VControlHub/direct-gateway/gateway-key", content: key,
+    }));
+    // Windows may write a script's text to an event log everybody on the host can read.
     const uploadedScript = (vi.mocked(writeRemoteFile).mock.calls.at(-1)?.[0] as { content: Buffer }).content.toString("utf8");
-    expect(uploadedScript).toContain(deriveDirectGatewayServerKey("test-direct-secret", "win-direct", installedVersion, "WINDOWS"));
+    expect(uploadedScript).toContain("gateway-key");
+    expect(uploadedScript).not.toContain(key);
     expect(prisma.server.update).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ directGatewayKeyVersion: installedVersion }),
     }));

@@ -1,5 +1,12 @@
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { buildInstallWindowsDirectGatewayCommand, buildPrepareWindowsDirectGatewayCommand, buildUninstallWindowsDirectGatewayCommand, buildWindowsDirectGatewaySource } from "../windows-direct-gateway";
+import {
+  buildInstallWindowsDirectGatewayCommand, buildPrepareWindowsDirectGatewayCommand, buildUninstallWindowsDirectGatewayCommand,
+  buildWindowsDirectGatewaySource, WINDOWS_GATEWAY_KEY_FILE,
+} from "../windows-direct-gateway";
 import { windowsSftpPathToNative } from "@/lib/ssh/windows-path";
 
 function decode(command: string) {
@@ -16,7 +23,7 @@ describe("Windows direct gateway command", () => {
   });
 
   it("installs a restricted signed file service and removes only its own task", () => {
-    const source = buildWindowsDirectGatewaySource({ rootPath: "/C:/VControlHub/Files", secret: "test-secret", publicListen: true });
+    const source = buildWindowsDirectGatewaySource({ rootPath: "/C:/VControlHub/Files", publicListen: true });
     const prepare = decode(buildPrepareWindowsDirectGatewayCommand());
     const install = decode(buildInstallWindowsDirectGatewayCommand({}));
     expect(source).toContain("C:\\VControlHub\\Files");
@@ -33,6 +40,7 @@ describe("Windows direct gateway command", () => {
     expect(source).toContain("'.xml'");
     expect(install).toContain("Register-ScheduledTask");
     expect(prepare).toContain("icacls.exe");
+    expect(install).toContain("foreach ($path in @($file, $key)) { [IO.File]::SetAccessControl($path, $acl) }");
     expect(install).toContain("New-NetFirewallRule");
     expect(buildInstallWindowsDirectGatewayCommand({}).length).toBeLessThan(8191);
 
@@ -41,4 +49,22 @@ describe("Windows direct gateway command", () => {
     expect(uninstall).toContain("VControlHub\\direct-gateway");
     expect(uninstall).not.toContain("Remove-Item -LiteralPath $env:ProgramData");
   });
+
+  it.skipIf(process.platform !== "win32").each([
+    ["no key file", null],
+    ["a damaged key", "SECRET-in-a-damaged-file"],
+  ])("stops before it serves anything with %s, without repeating what the file holds", (_name, key) => {
+    const home = mkdtempSync(join(tmpdir(), "vch-gateway-key-"));
+    try {
+      const script = join(home, "gateway.ps1");
+      writeFileSync(script, buildWindowsDirectGatewaySource({ rootPath: "/C:/VControlHub/Files", publicListen: false }), "utf8");
+      if (key !== null) writeFileSync(join(home, WINDOWS_GATEWAY_KEY_FILE), key, "utf8");
+      const run = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script], { encoding: "utf8", timeout: 60_000 });
+      expect(run.status).toBe(1);
+      expect(run.stderr).toContain("is missing or damaged");
+      expect(run.stderr + run.stdout).not.toContain("SECRET");
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  }, 90_000);
 });
