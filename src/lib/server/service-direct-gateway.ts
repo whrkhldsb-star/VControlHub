@@ -14,7 +14,7 @@ import {
 } from "./direct-gateway";
 import { deriveDirectGatewayServerKey, gatewayPredatesVerifiedUninstall } from "./direct-gateway-key";
 import { buildInstallWindowsDirectGatewayCommand, buildPrepareWindowsDirectGatewayCommand, buildUninstallWindowsDirectGatewayCommand, buildWindowsDirectGatewaySource, WINDOWS_GATEWAY_SCRIPT_NAME } from "./windows-direct-gateway";
-import { getErrorMessage, safeRevalidatePath } from "./service-internals";
+import { failureReason, safeRevalidatePath } from "./service-internals";
 import { t } from "@/lib/i18n/service-translations";
 import {
   clearDirectGatewayDbState, loadServerForDirectGateway, markDirectGatewayEnabledDb,
@@ -212,7 +212,7 @@ async function applyGatewayState(input: GatewayOptions, server: GatewayServer | 
       enabled: false,
       publicBaseUrl: null,
       cleanupSkipped: true,
-      errorMessage: getErrorMessage(error),
+      errorMessage: failureReason(error),
     };
   }
   let cleanupSkipped = false;
@@ -233,7 +233,7 @@ async function applyGatewayState(input: GatewayOptions, server: GatewayServer | 
       await runGatewayCommand(input, plan, prepared, t);
     } catch (error) {
       if (!input.bestEffort) throw error;
-      errorMessage = getErrorMessage(error);
+      errorMessage = failureReason(error);
       cleanupSkipped = true;
     }
   }

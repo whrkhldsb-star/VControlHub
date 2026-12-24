@@ -85,7 +85,7 @@ export async function POST(request: Request, context: ServerContext) {
       });
     }
 
-    const { isLocalHostLiteral } = await import("@/lib/server/service-internals");
+    const { isLocalHostLiteral } = await import("@/lib/server/host-address");
     if (current.operatingSystem === "WINDOWS" || current.managementMode !== "AGENT" || isLocalHostLiteral(current.host)) {
       return apiError(400, tr("serversPage.agent.reinstallUnavailable"), "VALIDATION_FAILED");
     }

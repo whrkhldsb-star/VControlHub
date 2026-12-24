@@ -62,7 +62,7 @@ vi.mock("@/lib/ticket/transaction", () => ({
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 import { ForbiddenError } from "@/lib/errors";
-import { assertServerHostAllowedForSession, isLocalHostLiteral } from "@/lib/server/service-internals";
+import { assertServerHostAllowedForSession, isLocalHostLiteral } from "@/lib/server/host-address";
 import { buildSshParamsFromServer } from "@/lib/ssh/client";
 import { __clearDingTalkReplayCacheForTest } from "@/lib/itsm/service-inbound";
 

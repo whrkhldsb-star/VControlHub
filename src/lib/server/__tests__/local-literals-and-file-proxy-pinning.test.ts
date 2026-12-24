@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildFileProxyScript } from "@/lib/server/file-proxy-script";
-import { isLocalHostLiteral } from "@/lib/server/service-internals";
+import { isLocalHostLiteral } from "@/lib/server/host-address";
 
 describe("Round 14 full-system audit regressions", () => {
 	it("recognizes expanded local, link-local, metadata, and IPv4-mapped loopback literals", () => {

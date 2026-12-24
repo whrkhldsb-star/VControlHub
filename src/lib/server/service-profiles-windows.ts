@@ -16,13 +16,8 @@ import { firstDirectGatewayKeyVersion, mayHaveManagedGateway } from "./direct-ga
 import { assertRdpHostAllowed, rdpCertificatePinSupported, rdpProfileSchema } from "./rdp-profile";
 import { createServerSchema, type CreateServerInput } from "./schema";
 import { findServerProfileForSession, savedProfileBinding, SERVER_PROFILE_INCLUDE } from "./service-profile-includes";
-import {
-  assertServerHostAllowedForSession,
-  enrichServerForSession,
-  safeRevalidatePath,
-  sessionForTeamWhere,
-  type ProfileSession,
-} from "./service-internals";
+import { assertServerHostAllowedForSession } from "./host-address";
+import { enrichServerForSession, safeRevalidatePath, sessionForTeamWhere, type ProfileSession } from "./service-internals";
 import { assertNoDuplicateServerHost, lockServerHost } from "./duplicate-host";
 import { profileUpdateWhere, resolveAuthorizedPolicyTags, type ProfileCreate, type ProfileUpdate } from "./service-profile-input";
 import { serverProfileChanges, windowsSftpChanges } from "./profile-audit";

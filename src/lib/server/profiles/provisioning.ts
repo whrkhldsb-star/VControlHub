@@ -10,7 +10,8 @@ import { checkStorageNodeHealth } from "@/lib/storage/service-nodes";
 import { resolveStorageSshCredentials } from "@/lib/ssh/sftp-credentials";
 import { installServerAgent } from "../agent-service";
 import { applyServerDirectGatewayState, applyServerDirectGatewayStateUnderLock, probePublicDirectGatewayHealth } from "../service-direct-gateway";
-import { getErrorMessage, isLocalHostLiteral, sessionForTeamWhere, type ProfileSession } from "../service-internals";
+import { isLocalHostLiteral } from "../host-address";
+import { failureReason, type ProfileSession, sessionForTeamWhere } from "../service-internals";
 import { probeEndpointWhere, type ServerProfileRecord } from "../service-profile-includes";
 
 export function onboardingState(warnings: string[]) {
@@ -30,7 +31,7 @@ async function storageWarnings(id: string, path: string, session: TeamSession | 
     }
     return [];
   } catch (error) {
-    return [t("backend.server.onboarding.storageHealthRecordFailed", { path, error: getErrorMessage(error) })];
+    return [t("backend.server.onboarding.storageHealthRecordFailed", { path, error: failureReason(error) })];
   }
 }
 
@@ -44,7 +45,7 @@ async function detectServerOs(server: ServerProfileRecord, t: TFn) {
     });
     return [];
   } catch (error) {
-    return [t("backend.server.onboarding.osDetectFailed", { error: getErrorMessage(error) })];
+    return [t("backend.server.onboarding.osDetectFailed", { error: failureReason(error) })];
   }
 }
 
@@ -73,7 +74,7 @@ export async function provisionNewServer(ctx: {
     } catch (error) {
       warnings.push(t("backend.server.onboarding.localStorageCreateFailed", {
         path: configuredPath,
-        error: getErrorMessage(error),
+        error: failureReason(error),
       }));
     }
   } else if (connectivityVerified) {
@@ -87,7 +88,7 @@ export async function provisionNewServer(ctx: {
     } catch (error) {
       warnings.push(t("backend.server.onboarding.remoteStorageCreateFailed", {
         path: configuredPath,
-        error: getErrorMessage(error),
+        error: failureReason(error),
       }));
     }
   }
@@ -128,7 +129,7 @@ export async function tryInstallLinuxAgent(server: Server, t: TFn) {
     await installServerAgent(server.id, server.teamId, probeEndpointWhere(server, true));
     return [];
   } catch (error) {
-    return [t("backend.server.agentInstallFailed", { error: getErrorMessage(error) })];
+    return [t("backend.server.agentInstallFailed", { error: failureReason(error) })];
   }
 }
 
@@ -162,7 +163,7 @@ export async function applyStoragePathChange(
       } catch (error) {
         warnings.push(t("backend.server.update.remoteStorageFailed", {
           path: targetPath,
-          error: getErrorMessage(error),
+          error: failureReason(error),
         }));
       }
       if (rootMoved && server.directGatewayDesiredEnabled) {
@@ -175,7 +176,7 @@ export async function applyStoragePathChange(
       } catch (error) {
         warnings.push(t("backend.server.update.localStorageFailed", {
           path: targetPath,
-          error: getErrorMessage(error),
+          error: failureReason(error),
         }));
       }
     }
@@ -226,6 +227,6 @@ async function moveDirectGatewayRoot(
     return [];
   } catch (error) {
     await prisma.storageNode.update({ where: { id: storageNodeId, serverId: server.id, teamId: server.teamId }, data: { directAccessMode: "PROXY" } }).catch(() => undefined);
-    return [t("backend.server.update.directGatewayRootFailed", { path: targetPath, error: getErrorMessage(error) })];
+    return [t("backend.server.update.directGatewayRootFailed", { path: targetPath, error: failureReason(error) })];
   }
 }

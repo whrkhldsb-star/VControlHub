@@ -14,7 +14,8 @@ import { withServerLifecycleLock } from "@/lib/ssh/lifecycle-lock";
 import { normalizeServerInput } from "../config";
 import { auditHostKeyRetrust } from "../host-key-reverify";
 import { applyServerDirectGatewayState } from "../service-direct-gateway";
-import { enrichServerForSession, getErrorMessage, isLocalHostLiteral, verifyServerSshConnectivity } from "../service-internals";
+import { isLocalHostLiteral } from "../host-address";
+import { enrichServerForSession, failureReason, verifyServerSshConnectivity } from "../service-internals";
 import { findServerProfileForSession, probeEndpointWhere, SERVER_PROFILE_INCLUDE } from "../service-profile-includes";
 import { onboardingState, tryInstallLinuxAgent, usesRemoteStorage } from "./provisioning";
 import { requireProfileHostKey } from "./ssh-preflight";
@@ -95,7 +96,7 @@ async function toggleServerEnabledUnderLock(
       if (isAppError(error)) throw error;
       throw new BusinessError(t("backend.server.enable.connectionFailedDetails", {
         target: `${current.username}@${current.host}:${current.port}`,
-        error: getErrorMessage(error),
+        error: failureReason(error),
       }));
     }
     await verifyServerSshConnectivity(
@@ -126,7 +127,7 @@ async function toggleServerEnabledUnderLock(
         throw new BusinessError(t("backend.server.enable.storagePrepareFailed", {
           target: `${current.username}@${current.host}:${current.port}`,
           path: current.storageNode.basePath,
-          error: getErrorMessage(error),
+          error: failureReason(error),
         }));
       }
     }
@@ -178,7 +179,7 @@ async function toggleServerEnabledUnderLock(
         }
       } catch (error) {
         onboardingWarnings.push(t("backend.server.enable.storageHealthRecordFailed", {
-          error: getErrorMessage(error),
+          error: failureReason(error),
         }));
       }
     }
@@ -212,7 +213,7 @@ async function toggleServerEnabledUnderLock(
         });
       } catch (error) {
         onboardingWarnings.push(t("backend.server.enable.osDetectFailed", {
-          error: getErrorMessage(error),
+          error: failureReason(error),
         }));
       }
     }

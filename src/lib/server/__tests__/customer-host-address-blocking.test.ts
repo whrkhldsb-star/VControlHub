@@ -71,7 +71,7 @@ vi.mock("@/lib/auth/session", async (importOriginal) => {
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
 import { ForbiddenError } from "@/lib/errors";
-import { assertServerHostAllowedForSession } from "@/lib/server/service-internals";
+import { assertServerHostAllowedForSession } from "@/lib/server/host-address";
 
 const fakeT = ((key: string) => key) as never;
 

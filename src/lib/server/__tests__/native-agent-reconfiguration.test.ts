@@ -44,11 +44,10 @@ vi.mock("../direct-gateway-key", () => ({ mayHaveManagedGateway: () => false, fi
 vi.mock("../host-key-reverify", () => ({ auditHostKeyRetrust: vi.fn(), boundStorageNodeWhere: () => ({}) }));
 vi.mock("../service-deletion-impact", () => ({ countActiveFileProxies: vi.fn(async () => 0) }));
 vi.mock("../duplicate-host", () => ({ assertNoDuplicateServerHost: vi.fn(), lockServerHost: async () => async () => undefined }));
+vi.mock("../host-address", () => ({ assertServerHostAllowedForSession: vi.fn(), isLocalHostLiteral: () => false }));
 vi.mock("../service-internals", () => ({
-  assertServerHostAllowedForSession: vi.fn(),
   enrichServerForSession: async (server: unknown) => server,
-  getErrorMessage: (error: unknown) => String(error),
-  isLocalHostLiteral: () => false,
+  failureReason: (error: unknown) => String(error),
   sessionForTeamWhere: () => undefined,
   verifyServerSshConnectivity: vi.fn(),
 }));

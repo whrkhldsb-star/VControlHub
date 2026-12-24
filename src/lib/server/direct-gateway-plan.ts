@@ -10,12 +10,12 @@ import {
   DIRECT_GATEWAY_HTTPS_PUBLIC_PORT,
 } from "./direct-gateway";
 import { firstDirectGatewayKeyVersion, gatewayPredatesVerifiedUninstall } from "./direct-gateway-key";
-import { getErrorMessage } from "./service-internals";
 import type { GatewayOptions, GatewayServer } from "./direct-gateway-state";
 import { t } from "@/lib/i18n/service-translations";
 import { fetchWithPinnedDns } from "@/lib/security/pinned-fetch";
 import { readResponseTextLimited } from "@/lib/http/response-body";
 import { assertPublicBaseUrlResolvesPublic } from "@/lib/storage/direct-access-url";
+import { failureReason } from "./service-internals";
 
 const PUBLIC_HEALTH_TIMEOUT_MS = config.test.isVitest ? 400 : 8_000;
 const PUBLIC_HEALTH_ATTEMPTS = config.test.isVitest ? 1 : 4;
@@ -117,7 +117,7 @@ export async function probePublicDirectGatewayHealth(
         lastError = `HTTP ${response.status}`;
       }
     } catch (error) {
-      lastError = getErrorMessage(error);
+      lastError = failureReason(error);
     } finally {
       clearTimeout(timer);
     }

@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/db", () => ({ prisma: {} }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
-import { isLocalHostLiteral, serializeDate } from "../service-internals";
+import { isLocalHostLiteral } from "../host-address";
+import { serializeDate } from "../service-internals";
 
 describe("small helpers", () => {
 	it.each([

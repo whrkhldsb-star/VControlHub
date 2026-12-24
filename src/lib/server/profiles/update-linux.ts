@@ -17,15 +17,8 @@ import { mayHaveManagedGateway, firstDirectGatewayKeyVersion } from "../direct-g
 import { auditHostKeyRetrust, boundStorageNodeWhere } from "../host-key-reverify";
 import { storagePathSchema } from "../schema";
 import { countActiveFileProxies } from "../service-deletion-impact";
-import {
-  assertServerHostAllowedForSession,
-  enrichServerForSession,
-  getErrorMessage,
-  isLocalHostLiteral,
-  sessionForTeamWhere,
-  verifyServerSshConnectivity,
-  type ServerWithRelations,
-} from "../service-internals";
+import { assertServerHostAllowedForSession, isLocalHostLiteral } from "../host-address";
+import { enrichServerForSession, failureReason, type ServerWithRelations, sessionForTeamWhere, verifyServerSshConnectivity } from "../service-internals";
 import { assertNoDuplicateServerHost, lockServerHost } from "../duplicate-host";
 import { serverProfileChanges, type ServerProfileChanges } from "../profile-audit";
 import { findServerProfileForSession, probeEndpointWhere, savedProfileBinding } from "../service-profile-includes";
@@ -258,7 +251,7 @@ export async function updateLinuxServerProfile({ current, input, session, billin
     if (isNativeAgentVersion(current.agentVersion)) onboardingWarnings.push(t("backend.server.nativeAgentHandoverRequired"));
     else {
       try { await installServerAgentUnderLock(serverId, updated.teamId, binding); }
-      catch (error) { onboardingWarnings.push(t("backend.server.agentInstallFailed", { error: getErrorMessage(error) })); }
+      catch (error) { onboardingWarnings.push(t("backend.server.agentInstallFailed", { error: failureReason(error) })); }
     }
   }
   if (current.storageNode && touchStorage) {

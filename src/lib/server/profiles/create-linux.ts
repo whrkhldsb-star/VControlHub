@@ -10,11 +10,10 @@ import { SshHostKeyApprovalRequiredError } from "@/lib/ssh/host-key";
 import { encryptServerPassword } from "@/lib/ssh/ssh-key-crypto";
 import { normalizeServerInput } from "../config";
 import { defaultStoragePath } from "../default-storage-path";
+import { assertServerHostAllowedForSession, isLocalHostLiteral } from "../host-address";
 import {
-  assertServerHostAllowedForSession,
+  failureReason,
   enrichServerForSession,
-  getErrorMessage,
-  isLocalHostLiteral,
   safeRevalidatePath,
   sessionForTeamWhere,
   verifyServerSshConnectivity,
@@ -78,7 +77,7 @@ export async function createLinuxServerProfile(
         throw error;
       }
       hostKeySha256 = canonicalHostKeyFingerprint(payload.approvedHostKeySha256 || payload.hostKeySha256);
-      draftReason = getErrorMessage(error);
+      draftReason = failureReason(error);
       onboardingWarnings.push(t("backend.server.onboarding.sshDraft", { reason: draftReason }));
     }
 

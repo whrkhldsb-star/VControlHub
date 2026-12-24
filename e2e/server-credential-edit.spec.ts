@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { networkInterfaces } from "node:os";
-import { isLocalHostLiteral } from "../src/lib/server/service-internals";
+import { isLocalHostLiteral } from "../src/lib/server/host-address";
 import type { BrowserContext, Locator, Page } from "@playwright/test";
 import { Client } from "pg";
 import { utils } from "ssh2";

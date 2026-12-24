@@ -9,7 +9,8 @@ import { serverCommandCounts } from "./service-profile-includes";
 import { inventoryRows } from "./inventory-projection";
 import { countFleetStates, FLEET_VERDICT_COLUMNS, fleetStateOf, type FleetVerdictRow } from "./fleet-state";
 import { FLEET_STATES, type FleetState } from "./fleet-state-types";
-import { enrichServer, isLocalHostLiteral } from "./service-internals";
+import { isLocalHostLiteral } from "./host-address";
+import { enrichServer } from "./service-internals";
 import { OPERATION_TARGET_SELECT, operationTargetAvailability } from "@/lib/command/target-availability";
 
 export const SERVER_PAGE_SIZE = 12;

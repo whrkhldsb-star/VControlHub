@@ -27,10 +27,10 @@ vi.mock("@/lib/ssh/lifecycle-lock", () => ({ withServerLifecycleLock: (_id: stri
 vi.mock("../config", () => ({ normalizeServerInput: (input: unknown) => input }));
 vi.mock("../host-key-reverify", () => ({ auditHostKeyRetrust: vi.fn() }));
 vi.mock("../service-direct-gateway", () => ({ applyServerDirectGatewayState: vi.fn() }));
+vi.mock("../host-address", () => ({ isLocalHostLiteral: () => false }));
 vi.mock("../service-internals", () => ({
   enrichServerForSession: async (server: unknown) => server,
-  getErrorMessage: (error: unknown) => String(error),
-  isLocalHostLiteral: () => false,
+  failureReason: (error: unknown) => String(error),
   verifyServerSshConnectivity: vi.fn(),
 }));
 vi.mock("../service-profile-includes", () => ({

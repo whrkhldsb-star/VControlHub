@@ -30,7 +30,7 @@ vi.mock("@/lib/server/agent-service", () => ({
 	prepareWindowsAgentInstall: mocks.prepareWindowsAgentInstall,
 	installServerAgent: mocks.installServerAgent,
 }));
-vi.mock("@/lib/server/service-internals", () => ({ isLocalHostLiteral: () => false }));
+vi.mock("@/lib/server/host-address", () => ({ isLocalHostLiteral: () => false }));
 
 const { POST } = await import("../route");
 const params = Promise.resolve({ id: "srv_1" });
