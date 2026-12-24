@@ -79,7 +79,7 @@ afterEach(() => {
 
 const renderOperations = () => render(
 	<I18nProvider initialLocale="zh"><ToastProvider>
-		<SettingsClient visibleSectionIds={["runtime", "jobs"]} settings={{ ...HIGH_RISK_RUNTIME }} canManage />
+		<SettingsClient visibleSectionIds={["runtime", "jobs"]} settings={{ ...HIGH_RISK_RUNTIME }} />
 	</ToastProvider></I18nProvider>,
 );
 
@@ -153,7 +153,6 @@ describe("SettingsClient high-risk field blur warning (TR-014 M02)", () => {
 				<SettingsClient
 					visibleSectionIds={["platform", "dashboard"]}
 					settings={{ ...PLATFORM_HIGH_RISK, "platform.name": "VControlHub" }}
-					canManage
 				/>
 			</ToastProvider></I18nProvider>,
 		);

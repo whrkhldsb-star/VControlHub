@@ -350,8 +350,6 @@ export function UnifiedSettingsPageClient({
             settings={{ ...settings, [AI_POLICY_EDITABLE]: String(editableAiPolicy) }}
             runtimeSettings={runtimeSettings}
             settingUpdateMetadata={settingUpdateMetadata}
-            canManage={canManage}
-            showCategoryNav={false}
             reveal={reveal}
             visibleSectionIds={visibleSectionIds}
           />

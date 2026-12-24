@@ -22,7 +22,7 @@ const SMTP = {
 };
 
 function renderSmtp(pass = "***") {
-  renderWithI18n(<SettingsClient visibleSectionIds={["smtp", "telegram", "alerts"]} settings={{ ...SMTP, "smtp.pass": pass }} canManage />, { locale: "zh" });
+  renderWithI18n(<SettingsClient visibleSectionIds={["smtp", "telegram", "alerts"]} settings={{ ...SMTP, "smtp.pass": pass }} />, { locale: "zh" });
   const password = screen.getByLabelText("密码");
   const section = password.closest("section")!;
   return { password, save: within(section).getByRole("button", { name: "保存" }) };

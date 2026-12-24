@@ -36,7 +36,7 @@ describe("SettingsClient", () => {
     const user = userEvent.setup();
     vi.mocked(api.patch).mockResolvedValueOnce({ success: true });
 
-    render(<SettingsClient visibleSectionIds={["platform", "dashboard"]} settings={{ "platform.name": "旧名称", "platform.logo": "" }} canManage />);
+    render(<SettingsClient visibleSectionIds={["platform", "dashboard"]} settings={{ "platform.name": "旧名称", "platform.logo": "" }} />);
     const input = screen.getByLabelText("平台名称");
     await user.clear(input);
     await user.type(input, "新平台名称");
@@ -53,7 +53,7 @@ describe("SettingsClient", () => {
     const user = userEvent.setup();
     vi.mocked(api.patch).mockResolvedValueOnce({ success: true });
 
-    render(<><SettingsClient visibleSectionIds={["platform", "dashboard"]} settings={{ "platform.name": "旧名称", "platform.logo": "" }} canManage /><a href="/servers">前往节点</a></>);
+    render(<><SettingsClient visibleSectionIds={["platform", "dashboard"]} settings={{ "platform.name": "旧名称", "platform.logo": "" }} /><a href="/servers">前往节点</a></>);
     const input = screen.getByLabelText("平台名称");
     await user.clear(input);
     await user.type(input, "***");
@@ -73,7 +73,7 @@ describe("SettingsClient", () => {
     resetActiveWorkRegistryForTests();
     const user = userEvent.setup();
     vi.mocked(api.patch).mockResolvedValueOnce({ success: true });
-    const view = render(<SettingsClient visibleSectionIds={["platform", "dashboard"]} settings={{ "platform.name": "旧名称", "platform.logo": "" }} canManage />);
+    const view = render(<SettingsClient visibleSectionIds={["platform", "dashboard"]} settings={{ "platform.name": "旧名称", "platform.logo": "" }} />);
     expect(getActiveWorkSnapshot().dirtyForms).toBe(0);
 
     const input = screen.getByLabelText("平台名称");
@@ -89,7 +89,7 @@ describe("SettingsClient", () => {
 
   it("protects unsaved changes during client-side navigation", async () => {
     const user = userEvent.setup();
-    render(<><SettingsClient visibleSectionIds={["platform", "dashboard"]} settings={{ "platform.name": "旧名称", "platform.logo": "" }} canManage /><a href="/servers">前往节点</a></>);
+    render(<><SettingsClient visibleSectionIds={["platform", "dashboard"]} settings={{ "platform.name": "旧名称", "platform.logo": "" }} /><a href="/servers">前往节点</a></>);
     await user.clear(screen.getByLabelText("平台名称"));
     await user.type(screen.getByLabelText("平台名称"), "未保存名称");
 
@@ -106,7 +106,7 @@ describe("SettingsClient", () => {
     const user = userEvent.setup();
     const go = vi.spyOn(window.history, "go").mockImplementation(() => undefined);
     try {
-      render(<SettingsClient visibleSectionIds={["platform", "dashboard"]} settings={{ "platform.name": "旧名称", "platform.logo": "" }} canManage />);
+      render(<SettingsClient visibleSectionIds={["platform", "dashboard"]} settings={{ "platform.name": "旧名称", "platform.logo": "" }} />);
       await user.clear(screen.getByLabelText("平台名称"));
       await user.type(screen.getByLabelText("平台名称"), "未保存名称");
 
@@ -128,7 +128,7 @@ describe("SettingsClient", () => {
     const scopeClick = vi.fn((event: React.MouseEvent<HTMLAnchorElement>) => event.preventDefault());
     render(
       <>
-        <SettingsClient visibleSectionIds={["platform", "dashboard"]} settings={{ "platform.name": "旧名称", "platform.logo": "" }} canManage />
+        <SettingsClient visibleSectionIds={["platform", "dashboard"]} settings={{ "platform.name": "旧名称", "platform.logo": "" }} />
         <a href="/servers" data-scope-switch-link="true" onClick={scopeClick}>跨客户通知</a>
       </>,
     );
@@ -153,7 +153,7 @@ describe("SettingsClient", () => {
     const user = userEvent.setup();
     vi.mocked(api.patch).mockResolvedValueOnce({ success: true });
 
-    render(<SettingsClient visibleSectionIds={["platform", "dashboard"]} settings={{ "platform.name": "旧名称", "platform.logo": "ftp://example.com/logo.png" }} canManage />);
+    render(<SettingsClient visibleSectionIds={["platform", "dashboard"]} settings={{ "platform.name": "旧名称", "platform.logo": "ftp://example.com/logo.png" }} />);
     // Save is enabled once something in the section changed; every field of it is checked then.
     fireEvent.change(screen.getByLabelText("平台名称"), { target: { value: "新名称" } });
     await user.click(screen.getAllByRole("button", { name: "保存" })[0]!);
@@ -166,7 +166,7 @@ describe("SettingsClient", () => {
     const user = userEvent.setup();
     vi.mocked(api.patch).mockRejectedValueOnce(new Error("权限不足"));
 
-    render(<SettingsClient visibleSectionIds={["platform", "dashboard"]} settings={{ "platform.name": "旧名称", "platform.logo": "" }} canManage />);
+    render(<SettingsClient visibleSectionIds={["platform", "dashboard"]} settings={{ "platform.name": "旧名称", "platform.logo": "" }} />);
     fireEvent.change(screen.getByLabelText("平台名称"), { target: { value: "更新" } });
     await user.click(screen.getAllByRole("button", { name: "保存" })[0]!);
 
@@ -178,7 +178,7 @@ describe("SettingsClient", () => {
     const user = userEvent.setup();
     vi.mocked(api.patch).mockResolvedValueOnce({ success: true });
 
-    render(<SettingsClient visibleSectionIds={["runtime", "jobs"]} settings={{ "runtime.commandExecutionTimeoutMs": "300000", "runtime.commandOutputLimitBytes": "262144", "runtime.commandStaleRunningAfterMs": "600000", "runtime.commandExecutionHeartbeatMs": "60000", "runtime.commandReconcileIntervalMs": "60000", "runtime.sftpSyncDirectoryTimeoutMs": "60000", "runtime.sshWsHeartbeatIntervalMs": "25000", "runtime.sshIdleTimeoutSec": "600", "runtime.operationTaskListLimit": "100", "runtime.aiProviderListLimit": "100", "runtime.aiConversationListLimit": "200" }} canManage />);
+    render(<SettingsClient visibleSectionIds={["runtime", "jobs"]} settings={{ "runtime.commandExecutionTimeoutMs": "300000", "runtime.commandOutputLimitBytes": "262144", "runtime.commandStaleRunningAfterMs": "600000", "runtime.commandExecutionHeartbeatMs": "60000", "runtime.commandReconcileIntervalMs": "60000", "runtime.sftpSyncDirectoryTimeoutMs": "60000", "runtime.sshWsHeartbeatIntervalMs": "25000", "runtime.sshIdleTimeoutSec": "600", "runtime.operationTaskListLimit": "100", "runtime.aiProviderListLimit": "100", "runtime.aiConversationListLimit": "200" }} />);
     await user.clear(screen.getByLabelText("命令执行超时（毫秒）"));
     await user.type(screen.getByLabelText("命令执行超时（毫秒）"), "120000");
     // runtime.commandExecutionTimeoutMs is a high-risk field, so Save opens the confirm modal
@@ -198,7 +198,7 @@ describe("SettingsClient", () => {
     const summary = (key: string, value: number, source: "environment" | "default" | "database") => ({
       key, unit: "", env: "X", value, defaultValue: value, min: 1, max: 10_000_000, source, applies: "settingsClient.runtime.applies.scanTimer", requiresRestart: false,
     });
-    render(<SettingsClient visibleSectionIds={["runtime", "jobs"]} settings={values} canManage runtimeSettings={[
+    render(<SettingsClient visibleSectionIds={["runtime", "jobs"]} settings={values} runtimeSettings={[
       summary("runtime.commandReconcileIntervalMs", 45000, "environment"),
       summary("runtime.commandOutputLimitBytes", 262144, "default"),
       summary("runtime.commandExecutionTimeoutMs", 300000, "default"),
@@ -220,7 +220,7 @@ describe("SettingsClient", () => {
   });
 
   it("keeps runtime setting labels visible and grouped for visual usability", () => {
-    render(<SettingsClient visibleSectionIds={["runtime", "jobs"]} settings={{}} canManage />);
+    render(<SettingsClient visibleSectionIds={["runtime", "jobs"]} settings={{}} />);
 
     const runtimeSection = screen.getByRole("heading", { name: /运行参数/ }).closest("section");
     expect(runtimeSection).toHaveAttribute("id", "runtime");
@@ -233,7 +233,7 @@ describe("SettingsClient", () => {
   });
 
   it("says the terminal job retention also bounds the jobs AI ops receipts link to", () => {
-    render(<SettingsClient visibleSectionIds={["retention"]} settings={{}} canManage />);
+    render(<SettingsClient visibleSectionIds={["retention"]} settings={{}} />);
 
     expect(screen.getByLabelText("失败、取消及 AI 运维回执作业保留（天）")).toHaveValue(30);
     expect(screen.getByText(/AI 运维回执所关联、已完成的告警评估作业的保留天数/)).toBeInTheDocument();
@@ -241,7 +241,7 @@ describe("SettingsClient", () => {
   });
 
   it("surfaces SSH terminal settings via the new idle-timeout dropdown in the admin Settings UX", () => {
-    render(<SettingsClient visibleSectionIds={["runtime", "jobs"]} settings={{}} canManage />);
+    render(<SettingsClient visibleSectionIds={["runtime", "jobs"]} settings={{}} />);
 
     // The WS heartbeat stays as a numeric input; the SSH idle timeout is now a select.
     expect(screen.getByLabelText("SSH WebSocket 心跳间隔（毫秒，需重启）")).toHaveValue(25000);
@@ -253,7 +253,7 @@ describe("SettingsClient", () => {
   });
 
   it("surfaces Operation Tasks and AI list limits as immediately applied runtime settings", () => {
-    render(<SettingsClient visibleSectionIds={["runtime", "jobs"]} settings={{}} canManage />);
+    render(<SettingsClient visibleSectionIds={["runtime", "jobs"]} settings={{}} />);
 
     expect(screen.getByLabelText("任务中心列表上限（条）")).toHaveValue(100);
     expect(screen.getByLabelText("AI 提供商列表上限（条）")).toHaveValue(100);
@@ -262,7 +262,7 @@ describe("SettingsClient", () => {
   });
 
   it("surfaces runtime setting sources, active values, apply locations, and restart boundaries", () => {
-    render(<SettingsClient visibleSectionIds={["runtime", "jobs"]} settings={{}} canManage runtimeSettings={[{
+    render(<SettingsClient visibleSectionIds={["runtime", "jobs"]} settings={{}} runtimeSettings={[{
       key: "runtime.commandReconcileIntervalMs",
       unit: "ms",
       env: "COMMAND_RECONCILE_INTERVAL_MS",
@@ -284,7 +284,7 @@ describe("SettingsClient", () => {
   });
 
   it("surfaces latest setting update audit metadata per high-risk section", () => {
-    render(<SettingsClient settings={{}} canManage settingUpdateMetadata={{
+    render(<SettingsClient visibleSectionIds={["runtime", "jobs", "smtp", "telegram"]} settings={{}} settingUpdateMetadata={{
       "runtime.commandExecutionTimeoutMs": {
         updatedAt: new Date("2026-06-02T03:04:05Z"),
         actorId: "u1",
@@ -307,7 +307,7 @@ describe("SettingsClient", () => {
     // The date went through the formatter without the language, which then wrote it the Chinese way on the
     // English page as well.
     const updatedAt = new Date("2026-06-02T03:04:05Z");
-    renderWithLocale(<SettingsClient visibleSectionIds={["smtp", "telegram", "alerts"]} settings={{}} canManage settingUpdateMetadata={{
+    renderWithLocale(<SettingsClient visibleSectionIds={["smtp", "telegram", "alerts"]} settings={{}} settingUpdateMetadata={{
       "smtp.enabled": { updatedAt, actorId: "u2", actorName: "Ops User" },
     }} />, { locale: "en" });
     expect(formatDateTime(updatedAt, "en")).not.toBe(formatDateTime(updatedAt, "zh"));
@@ -317,7 +317,7 @@ describe("SettingsClient", () => {
   it("makes disabled SMTP fields visually and behaviorally inactive until SMTP is enabled", async () => {
     const user = userEvent.setup();
 
-    render(<SettingsClient visibleSectionIds={["smtp", "telegram", "alerts"]} settings={{ "smtp.enabled": "false", "smtp.host": "smtp.example.com", "smtp.port": "587" }} canManage />);
+    render(<SettingsClient visibleSectionIds={["smtp", "telegram", "alerts"]} settings={{ "smtp.enabled": "false", "smtp.host": "smtp.example.com", "smtp.port": "587" }} />);
 
     expect(screen.getByText(/SMTP 未启用，连接参数会保留但不会被用于发送邮件/)).toBeInTheDocument();
     const smtpHost = screen.getByLabelText("SMTP 服务器");
@@ -336,7 +336,7 @@ describe("SettingsClient", () => {
     const user = userEvent.setup();
     vi.mocked(api.patch).mockResolvedValueOnce({ success: true });
 
-    render(<SettingsClient visibleSectionIds={["runtime", "jobs"]} settings={{ "runtime.commandExecutionTimeoutMs": "1", "runtime.commandOutputLimitBytes": "262144", "runtime.commandStaleRunningAfterMs": "600000", "runtime.commandExecutionHeartbeatMs": "60000", "runtime.commandReconcileIntervalMs": "60000", "runtime.sftpSyncDirectoryTimeoutMs": "60000", "runtime.sshWsHeartbeatIntervalMs": "25000", "runtime.sshIdleTimeoutSec": "600", "runtime.operationTaskListLimit": "100", "runtime.aiProviderListLimit": "100", "runtime.aiConversationListLimit": "200" }} canManage />);
+    render(<SettingsClient visibleSectionIds={["runtime", "jobs"]} settings={{ "runtime.commandExecutionTimeoutMs": "1", "runtime.commandOutputLimitBytes": "262144", "runtime.commandStaleRunningAfterMs": "600000", "runtime.commandExecutionHeartbeatMs": "60000", "runtime.commandReconcileIntervalMs": "60000", "runtime.sftpSyncDirectoryTimeoutMs": "60000", "runtime.sshWsHeartbeatIntervalMs": "25000", "runtime.sshIdleTimeoutSec": "600", "runtime.operationTaskListLimit": "100", "runtime.aiProviderListLimit": "100", "runtime.aiConversationListLimit": "200" }} />);
     fireEvent.change(screen.getByLabelText("命令输出保留上限（字节）"), { target: { value: "300000" } });
     await user.click(within(document.getElementById("runtime")!).getByRole("button", { name: "保存" }));
 
@@ -350,7 +350,7 @@ describe("SettingsClient", () => {
       // Every refusal went to one notice above the whole list: with a section further down open, pressing
       // Save changed nothing on screen.
       const user = userEvent.setup();
-      render(<SettingsClient visibleSectionIds={["platform", "dashboard"]} settings={{ "platform.name": "旧名称", "platform.logo": "ftp://example.com/logo.png" }} canManage />);
+      render(<SettingsClient visibleSectionIds={["platform", "dashboard"]} settings={{ "platform.name": "旧名称", "platform.logo": "ftp://example.com/logo.png" }} />);
       fireEvent.change(screen.getByLabelText("平台名称"), { target: { value: "新名称" } });
       await user.click(section("platform").getByRole("button", { name: "保存" }));
 
@@ -371,7 +371,7 @@ describe("SettingsClient", () => {
     it("shows the server's refusal in the section that was saved", async () => {
       const user = userEvent.setup();
       vi.mocked(api.patch).mockRejectedValueOnce(new Error("权限不足"));
-      render(<SettingsClient visibleSectionIds={["platform", "password"]} settings={{ "platform.name": "旧名称", "platform.logo": "", "session.timeout": "3600", "password.minLength": "12" }} canManage />);
+      render(<SettingsClient visibleSectionIds={["platform", "password"]} settings={{ "platform.name": "旧名称", "platform.logo": "", "session.timeout": "3600", "password.minLength": "12" }} />);
       await user.click(section("password").getAllByRole("switch")[0]!);
       await user.click(section("password").getByRole("button", { name: "保存" }));
 
@@ -385,7 +385,7 @@ describe("SettingsClient", () => {
       const user = userEvent.setup();
       let finish: (value: unknown) => void = () => {};
       vi.mocked(api.patch).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
-      render(<SettingsClient visibleSectionIds={["platform", "runtime"]} settings={{ "platform.name": "旧名称", "platform.logo": "", "runtime.commandExecutionTimeoutMs": "60000" }} canManage />);
+      render(<SettingsClient visibleSectionIds={["platform", "runtime"]} settings={{ "platform.name": "旧名称", "platform.logo": "", "runtime.commandExecutionTimeoutMs": "60000" }} />);
       fireEvent.change(screen.getByLabelText("平台名称"), { target: { value: "更新" } });
       // An edit waits in the runtime section too: its Save is enabled, except while another section saves.
       fireEvent.change(screen.getByLabelText("命令执行超时（毫秒）"), { target: { value: "70000" } });
@@ -402,16 +402,5 @@ describe("SettingsClient", () => {
       expect(document.getElementById("platform")!.contains(said)).toBe(false);
       expect(section("runtime").getByRole("button", { name: "保存" })).toBeEnabled();
     });
-  });
-
-  it("hosts account two-factor controls in system settings", async () => {
-    render(<SettingsClient settings={{}} canManage twoFactorEnabled={false} />);
-    await act(vi.dynamicImportSettled);
-
-    expect(screen.getByRole("heading", { name: /账户安全/ })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: /账户安全/ }).closest("section")).toHaveAttribute("id", "2fa");
-    expect(screen.getByRole("heading", { name: /会话与安全/ }).closest("section")).toHaveAttribute("id", "password");
-    expect(screen.getByRole("heading", { name: "两步验证（2FA）" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "开启两步验证" })).toBeInTheDocument();
   });
 });

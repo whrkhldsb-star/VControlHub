@@ -35,7 +35,6 @@ import {
   SaveButtonWithDiff,
   getPendingChanges,
 } from "./settings-save-confirm";
-import { TwoFactorSettingsLazy } from "./two-factor-settings-lazy";
 import { Notice } from "@/components/ui-primitives";
 import { IconChevronRight, type NavGlyph } from "@/components/nav-icons";
 import { APP_TIME_ZONE } from "@/lib/datetime/time-zone";
@@ -181,7 +180,6 @@ type SchemaDrivenSectionProps = {
   /** The same, for each field that was refused. */
   fieldErrors?: Record<string, string>;
   onSave: () => void;
-  twoFactorEnabled: boolean;
   diffExpanded: boolean;
   onToggleDiff: () => void;
   blurredHighRiskKeys: Set<string>;
@@ -205,7 +203,6 @@ export function SchemaDrivenSection({
   saveError,
   fieldErrors,
   onSave,
-  twoFactorEnabled,
   diffExpanded,
   onToggleDiff,
   blurredHighRiskKeys,
@@ -260,9 +257,7 @@ export function SchemaDrivenSection({
         badge ??
         (hasSaveButton
           ? t(section.id === "runtime" ? "settingsClient.sectionItemsAdvanced" : "settingsClient.sectionItems", { count: saveKeys.length })
-          : section.id === "2fa"
-            ? "2FA"
-            : undefined)
+          : undefined)
       }
       badgeTone={badgeTone}
       open={open}
@@ -270,82 +265,78 @@ export function SchemaDrivenSection({
       headerExtra={headerExtra}
       asForm={section.asForm}
     >
-      {section.id === "2fa" ? (
-        <TwoFactorSettingsLazy enabled={twoFactorEnabled} />
-      ) : (
-        <>
-          {section.noticeBannerKey && (
-            <Notice tone="info" compact>
-              {t(section.noticeBannerKey)}
-            </Notice>
-          )}
-          {(() => {
-            const renderableFields = section.fields.filter(
-              (f) => f.key !== section.headerSwitchKey,
-            );
-            const gridClass =
-              section.layout === "grid-2"
-                ? "grid gap-4 md:grid-cols-2"
-                : "space-y-4";
-            const gridAttrs =
-              section.id === "smtp"
-                ? { "aria-disabled": settings["smtp.enabled"] !== "true" }
-                : {};
-            return (
-              <div className={gridClass} {...gridAttrs}>
-                {renderableFields.map((field) => {
-                  const helperKey =
-                    typeof field.helperTextKey === "function"
-                      ? field.helperTextKey(settings)
-                      : field.helperTextKey;
-                  // A helper that speaks of the time of day names the platform's zone.
-                  const helperText = helperKey ? t(helperKey, { zone: APP_TIME_ZONE }) : undefined;
-                  const disabled = field.disabled
-                    ? field.disabled(settings)
-                    : false;
-                  const value = settings[field.key] ?? field.defaultValue ?? "";
-                  return (
-                    <FieldRenderer
-                      key={field.key}
-                      field={field}
-                      value={value}
-                      disabled={disabled}
-                      helperText={helperText}
-                      error={fieldErrors?.[field.key]}
-                      onChange={(v) => {
-                        updateField(field.key, v);
-                        onHighRiskChange(field);
-                      }}
-                      runtimeSummary={runtimeSummaryByKey.get(field.key)}
-                      showHighRiskWarning={blurredHighRiskKeys.has(field.key)}
-                      onHighRiskBlur={(currentValue) =>
-                        onHighRiskBlur(field, currentValue)
-                      }
-                      savedValue={initialSettings[field.key] ?? ""}
-                    />
-                  );
-                })}
-              </div>
-            );
-          })()}
-          {extra}
-          {hasSaveButton && (
-            <SaveButtonWithDiff
-              pendingChanges={getPendingChanges(
-                [section],
-                settings,
-                initialSettings,
-              )}
-              expanded={diffExpanded}
-              onToggleExpand={onToggleDiff}
-              saving={saving}
-              disabled={saveDisabled}
-              error={saveError}
-              onClick={onSave}
-            />
-          )}
-        </>
-      )}
+      <>
+        {section.noticeBannerKey && (
+          <Notice tone="info" compact>
+            {t(section.noticeBannerKey)}
+          </Notice>
+        )}
+        {(() => {
+          const renderableFields = section.fields.filter(
+            (f) => f.key !== section.headerSwitchKey,
+          );
+          const gridClass =
+            section.layout === "grid-2"
+              ? "grid gap-4 md:grid-cols-2"
+              : "space-y-4";
+          const gridAttrs =
+            section.id === "smtp"
+              ? { "aria-disabled": settings["smtp.enabled"] !== "true" }
+              : {};
+          return (
+            <div className={gridClass} {...gridAttrs}>
+              {renderableFields.map((field) => {
+                const helperKey =
+                  typeof field.helperTextKey === "function"
+                    ? field.helperTextKey(settings)
+                    : field.helperTextKey;
+                // A helper that speaks of the time of day names the platform's zone.
+                const helperText = helperKey ? t(helperKey, { zone: APP_TIME_ZONE }) : undefined;
+                const disabled = field.disabled
+                  ? field.disabled(settings)
+                  : false;
+                const value = settings[field.key] ?? field.defaultValue ?? "";
+                return (
+                  <FieldRenderer
+                    key={field.key}
+                    field={field}
+                    value={value}
+                    disabled={disabled}
+                    helperText={helperText}
+                    error={fieldErrors?.[field.key]}
+                    onChange={(v) => {
+                      updateField(field.key, v);
+                      onHighRiskChange(field);
+                    }}
+                    runtimeSummary={runtimeSummaryByKey.get(field.key)}
+                    showHighRiskWarning={blurredHighRiskKeys.has(field.key)}
+                    onHighRiskBlur={(currentValue) =>
+                      onHighRiskBlur(field, currentValue)
+                    }
+                    savedValue={initialSettings[field.key] ?? ""}
+                  />
+                );
+              })}
+            </div>
+          );
+        })()}
+        {extra}
+        {hasSaveButton && (
+          <SaveButtonWithDiff
+            pendingChanges={getPendingChanges(
+              [section],
+              settings,
+              initialSettings,
+            )}
+            expanded={diffExpanded}
+            onToggleExpand={onToggleDiff}
+            saving={saving}
+            disabled={saveDisabled}
+            error={saveError}
+            onClick={onSave}
+          />
+        )}
+      </>
     </CollapsibleSection>
   );
 }

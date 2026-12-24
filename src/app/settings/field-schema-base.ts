@@ -1,22 +1,11 @@
 import { numberField, runtimeNumber, validateLogoUrl, type SectionDef } from "./field-schema-core";
 import { PASSWORD_MIN_LENGTH } from "@/lib/settings/field-predicates";
-import { IconGlobe, IconKey, IconShield, IconSliders } from "@/components/nav-icons";
+import { IconGlobe, IconKey, IconSliders } from "@/components/nav-icons";
 
 /** These numbers stand without a sentence of their own: what they mean is in their name and the line below the box. */
 const shortNumber = (...field: Parameters<typeof runtimeNumber>) => ({ ...runtimeNumber(...field), helperTextKey: undefined });
 
 export const BASE_SETTINGS_SECTIONS: SectionDef[] = [
-	{
-		id: "2fa",
-		icon: IconShield,
-		titleKey: "settingsClient.schema.section.twoFactor.title",
-		descriptionKey: "settingsClient.schema.section.twoFactor.description",
-		badgeKey: "settingsClient.schema.section.twoFactor.badge",
-		defaultOpen: true,
-		saveMessageKey: "",
-		fields: [],
-		custom: "two-factor",
-	},
 	{
 		id: "platform",
 		icon: IconGlobe,

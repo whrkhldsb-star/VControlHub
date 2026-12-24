@@ -61,12 +61,7 @@ export const zh: Record<string, string> = {
 	"settingsClient.secretStoredPlaceholder": "已保存，输入新值即替换",
 	"settingsClient.secretClear": "清除",
 	"settingsClient.secretClearAria": "清除已保存的{label}",
-	"settingsClient.noPermission": "当前角色无系统设置权限",
 	"settingsClient.savedWithMessage": "设置已保存",
-	"settingsClient.categoryTitle": "设置分类",
-	"settingsClient.categoryDescription": "点击下方分类快速跳转，或一键展开/折叠所有分组。常用项默认展开，运行参数等高级项默认折叠。",
-	"settingsClient.expandAll": "全部展开",
-	"settingsClient.collapseAll": "全部折叠",
 	"settingsClient.sectionItemsAdvanced": "{count} 项 · 高级",
 	"settingsClient.sectionItems": "{count} 项",
 
@@ -115,7 +110,6 @@ export const zh: Record<string, string> = {
 	"settingsClient.changesAria.expand": "{count} 项已修改，展开改动列表",
 	"settingsClient.changesAria.collapse": "{count} 项已修改，收起改动列表",
 	// ── Schema section titles (zh default mirrors SETTINGS_SCHEMA const) ──
-	"settingsClient.schema.section.twoFactor.title": "账户安全",
 	"settingsClient.schema.section.platform.title": "平台信息",
 	"settingsClient.schema.section.password.title": "会话与安全",
 	"settingsClient.schema.section.runtime.title": "运行参数",
@@ -126,7 +120,6 @@ export const zh: Record<string, string> = {
 	"settingsClient.schema.section.aiOps.title": "AI 智能运维",
 
 	// ── Schema section descriptions (5 static + dynamic for smtp/telegram/offsite/aiOps) ──
-	"settingsClient.schema.section.twoFactor.description": "当前登录账号的二次验证集中在系统设置中管理，避免分散在侧栏底部入口。",
 	"settingsClient.schema.section.platform.description": "保存后新打开或刷新后的页面会读取最新品牌信息；Logo 支持 http(s) 地址或站内 `/...` 路径。",
 	"settingsClient.schema.section.password.description": "会话超时只影响保存后的新登录；密码策略会立即用于创建用户、重置密码和账号改密。",
 	"settingsClient.schema.section.runtime.description": "非敏感稳定性/可用性参数。命令执行、SFTP 同步、任务中心和 AI 列表上限相关项会立即生效；命令维护扫描和 SSH 终端连接保活参数需要重启对应服务后生效。SSH 终端默认强保活：只要浏览器页面还开着、网络和目标 SSH 仍可用，系统不会因为空闲主动断开。",
@@ -141,7 +134,6 @@ export const zh: Record<string, string> = {
 	"settingsClient.schema.section.aiOps.description.recommendation": "建议模式只给出动作，由你决定是否执行。",
 
 	// ── Schema section badges ──
-	"settingsClient.schema.section.twoFactor.badge": "2FA",
 	"settingsClient.schema.section.runtime.badge": "高级",
 	"settingsClient.schema.badge.enabled": "已启用",
 	"settingsClient.schema.badge.disabled": "未启用",
@@ -163,7 +155,6 @@ export const zh: Record<string, string> = {
 	"settingsClient.schema.section.offsite.noticeBanner": "异地备份用 AWS Signature V4 签名，通过 PUT/HEAD/DELETE 请求上传、核对和删除对象。提供商决定存储桶的寻址方式：AWS 用虚拟主机式地址（virtual-hosted），其他默认路径式（path-style）。",
 
 	// ── TOC navigation subtitles ──
-	"settingsClient.toc.twoFactor.subtitle": "两步验证",
 	"settingsClient.toc.platform.subtitle": "品牌 / Logo",
 	"settingsClient.toc.password.subtitle": "超时 / 复杂度",
 	"settingsClient.toc.smtp.subtitle": "SMTP / 告警收件人",
@@ -172,8 +163,6 @@ export const zh: Record<string, string> = {
 	"settingsClient.toc.dashboard.subtitle": "拖拽重排 / 编辑入口",
 	"settingsClient.toc.offsite.subtitle": "S3 / 推送窗口 / 保留",
 	"settingsClient.toc.aiOps.subtitle": "运行模式 / AI 提供商",
-	"settingsClient.toc.smtp.titleShort": "邮件通知",
-	"settingsClient.toc.fieldsCount": "{count} 项",
 
 	// ── Field labels (44 unique) ──
 	"settingsClient.field.platform.name.label": "平台名称",

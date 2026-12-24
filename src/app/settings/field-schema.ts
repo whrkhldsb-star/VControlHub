@@ -32,6 +32,5 @@ export const SETTINGS_SCHEMA: SectionDef[] = [
 /* ── Helpers ────────────────────────────────────────────── */
 
 export function getSectionSaveKeys(section: SectionDef): string[] {
-	if (section.custom) return [];
 	return section.fields.map((f) => f.key);
 }

@@ -11,7 +11,7 @@ import { SettingsClient } from "../settings-client";
 
 const show = (sectionId: string, settings: Record<string, string>) => render(
 	<I18nProvider initialLocale="zh"><ToastProvider>
-		<SettingsClient visibleSectionIds={[sectionId]} settings={settings} canManage showCategoryNav={false} />
+		<SettingsClient visibleSectionIds={[sectionId]} settings={settings} />
 	</ToastProvider></I18nProvider>,
 );
 

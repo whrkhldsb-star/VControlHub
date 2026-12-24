@@ -51,12 +51,7 @@ export const en: Record<string, string> = {
 	"settingsClient.secretStoredPlaceholder": "Saved — type a new value to replace it",
 	"settingsClient.secretClear": "Clear",
 	"settingsClient.secretClearAria": "Clear the saved {label}",
-	"settingsClient.noPermission": "Current role has no permission to manage system settings",
 	"settingsClient.savedWithMessage": "Settings saved",
-	"settingsClient.categoryTitle": "Settings categories",
-	"settingsClient.categoryDescription": "Click a category to jump, or expand/collapse all groups. Common items are open by default; advanced runtime parameters are collapsed.",
-	"settingsClient.expandAll": "Expand all",
-	"settingsClient.collapseAll": "Collapse all",
 	"settingsClient.sectionItemsAdvanced": "{count} {count|item|items} · Advanced",
 	"settingsClient.sectionItems": "{count} {count|item|items}",
 
@@ -104,7 +99,6 @@ export const en: Record<string, string> = {
 
 	"settingsClient.changesAria.expand": "{count} {count|change|changes} pending, expand the change list",
 	"settingsClient.changesAria.collapse": "{count} {count|change|changes} pending, collapse the change list",
-	"settingsClient.schema.section.twoFactor.title": "Account security",
 	"settingsClient.schema.section.platform.title": "Platform info",
 	"settingsClient.schema.section.password.title": "Session & password policy",
 	"settingsClient.schema.section.runtime.title": "Runtime parameters",
@@ -114,7 +108,6 @@ export const en: Record<string, string> = {
 	"settingsClient.schema.section.offsite.title": "Offsite backup (S3-compatible)",
 	"settingsClient.schema.section.aiOps.title": "AI ops",
 
-	"settingsClient.schema.section.twoFactor.description": "Two-factor verification for the current account is managed here, instead of being scattered in the sidebar footer.",
 	"settingsClient.schema.section.platform.description": "Newly opened or refreshed pages pick up the latest brand info. Logo accepts http(s) URLs or in-site `/...` paths.",
 	"settingsClient.schema.section.password.description": "Session timeout only affects sessions opened after saving; password policy applies immediately to create / reset / change-password flows.",
 	"settingsClient.schema.section.runtime.description": "Non-sensitive stability/availability parameters. Command execution, SFTP sync, task center and AI list limits take effect immediately; command maintenance scan and SSH keepalive parameters require restarting the relevant service. SSH terminal default is strong keepalive: as long as the browser page stays open, the network and target SSH are reachable, the system will not drop the connection on idle.",
@@ -128,7 +121,6 @@ export const en: Record<string, string> = {
 	"settingsClient.schema.section.aiOps.description.autonomous": "Autonomous mode lets built-in rules submit specific actions automatically.",
 	"settingsClient.schema.section.aiOps.description.recommendation": "Recommendation mode only proposes actions: you decide which ones to run.",
 
-	"settingsClient.schema.section.twoFactor.badge": "2FA",
 	"settingsClient.schema.section.runtime.badge": "Advanced",
 	"settingsClient.schema.badge.enabled": "Enabled",
 	"settingsClient.schema.badge.disabled": "Disabled",
@@ -147,7 +139,6 @@ export const en: Record<string, string> = {
 	"settingsClient.schema.section.runtime.noticeBanner": "Current runtime values come from database settings, environment variables, or system defaults. Items marked \u201crequires restart\u201d do not change already-started SSH / maintenance-scan processes until the relevant service is restarted.",
 	"settingsClient.schema.section.offsite.noticeBanner": "Offsite backup signs requests with AWS Signature V4 and uploads, verifies and deletes objects with PUT/HEAD/DELETE. The provider decides how the bucket is addressed: AWS uses virtual-hosted addresses, the others path-style.",
 
-	"settingsClient.toc.twoFactor.subtitle": "Two-factor",
 	"settingsClient.toc.platform.subtitle": "Branding / logo",
 	"settingsClient.toc.password.subtitle": "Timeout / complexity",
 	"settingsClient.toc.smtp.subtitle": "SMTP / alert recipients",
@@ -156,8 +147,6 @@ export const en: Record<string, string> = {
 	"settingsClient.toc.dashboard.subtitle": "Drag-reorder / edit entry",
 	"settingsClient.toc.offsite.subtitle": "S3 / push window / retention",
 	"settingsClient.toc.aiOps.subtitle": "Run mode / provider",
-	"settingsClient.toc.smtp.titleShort": "Email notifications",
-	"settingsClient.toc.fieldsCount": "{count} {count|item|items}",
 
 	"settingsClient.field.platform.name.label": "Platform name",
 	"settingsClient.field.platform.logo.label": "Logo URL",

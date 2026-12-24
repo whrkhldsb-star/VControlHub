@@ -86,11 +86,6 @@ describe("getSectionSaveKeys", () => {
 			"smtp.alertRecipients",
 		]);
 	});
-
-	it("returns an empty array for the 2FA custom section", () => {
-		const twoFactor = SETTINGS_SCHEMA.find((s) => s.id === "2fa");
-		expect(getSectionSaveKeys(twoFactor!)).toEqual([]);
-	});
 });
 
 describe("Schema uses i18n keys (no raw Chinese)", () => {

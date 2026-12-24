@@ -160,26 +160,6 @@ describe("UnifiedSettingsPageClient", () => {
     expect(api.patch).not.toHaveBeenCalledWith("/api/settings", expect.anything());
   });
 
-  it("cancels pending section events on tab changes and unmount", async () => {
-    const events: string[] = [];
-    const listener = (event: Event) => events.push((event as CustomEvent<{ id: string }>).detail.id);
-    window.addEventListener("vcontrolhub:settings-open-section", listener);
-    try {
-      window.history.replaceState(null, "", "#runtime");
-      const view = render(<UnifiedSettingsPageClient settings={{ ...runtimeDefaults }} canManage />);
-      fireEvent.click(screen.getByRole("tab", { name: /个人偏好/ }));
-      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 120)); });
-      expect(events).toEqual([]);
-      act(() => {
-        window.history.replaceState(null, "", "#smtp");
-        window.dispatchEvent(new Event("hashchange"));
-      });
-      view.unmount();
-      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 120)); });
-      expect(events).toEqual([]);
-    } finally { window.removeEventListener("vcontrolhub:settings-open-section", listener); }
-  });
-
   beforeEach(() => {
     Element.prototype.scrollIntoView = vi.fn();
     vi.mocked(api.get).mockReset();

@@ -12,21 +12,17 @@ import {
 } from "./settings-section";
 import { ButtonLink } from "@/components/action-button";
 import { AlertChannelUse } from "@/components/alert-channel-use";
-import { IconShield } from "@/components/nav-icons";
 import { QqBindingPanel } from "./qq-binding-panel";
 import { ChannelTestPanel, TurnstileProbe } from "./settings-section-extras";
-import { SettingsCategoryNav, useSettingsNavigation } from "./settings-navigation";
+import { useSettingsNavigation } from "./settings-navigation";
 import { TURNSTILE_KEYS, useSettingsEditor } from "./use-settings-editor";
 
 type Props = {
   settings: Record<string, string>;
   runtimeSettings?: RuntimeSettingSummary[];
   settingUpdateMetadata?: Record<string, SettingUpdateMetadata>;
-  canManage: boolean;
-  twoFactorEnabled?: boolean;
-  showCategoryNav?: boolean;
-  /** When set, only sections whose id is in this array are rendered. */
-  visibleSectionIds?: string[];
+  /** The sections of the tab on screen. */
+  visibleSectionIds: string[];
   onPendingChange?: (count: number) => void;
   reveal?: { id: string } | null;
 };
@@ -35,9 +31,6 @@ export function SettingsClient({
   settings: initialSettings,
   runtimeSettings = [],
   settingUpdateMetadata = {},
-  canManage,
-  twoFactorEnabled = false,
-  showCategoryNav = true,
   visibleSectionIds,
   onPendingChange,
   reveal,
@@ -49,8 +42,7 @@ export function SettingsClient({
     turnstileProbeRound, turnstileToken, setTurnstileToken, needsTurnstileProbe,
   } = useSettingsEditor(initialSettings);
   useEffect(() => { onPendingChange?.(pendingCount); }, [onPendingChange, pendingCount]);
-  const navigation = useSettingsNavigation(showCategoryNav, reveal);
-  const { openSections, handleToggle } = navigation;
+  const { openSections, handleToggle } = useSettingsNavigation(reveal);
   // Per-section diff-pill expanded state
   const [expandedDiffs, setExpandedDiffs] = useState<Record<string, boolean>>({});
   const runtimeSummaryByKey = useMemo(
@@ -58,24 +50,10 @@ export function SettingsClient({
     [runtimeSettings],
   );
 
-  if (!canManage) {
-    return (
-      <div data-tile className="border-dashed p-12 text-center">
-        <IconShield size={28} className="mx-auto mb-3 text-[var(--text-muted)]" />
-        <p className="text-sm text-[var(--text-muted)]">
-          {t("settingsClient.noPermission")}
-        </p>
-      </div>
-    );
-  }
-
-  const visibleSchema = visibleSectionIds
-    ? SETTINGS_SCHEMA.filter((s) => visibleSectionIds.includes(s.id))
-    : SETTINGS_SCHEMA;
+  const visibleSchema = SETTINGS_SCHEMA.filter((s) => visibleSectionIds.includes(s.id));
 
   return (
     <div className="space-y-6">
-      {showCategoryNav && <SettingsCategoryNav {...navigation} />}
       {visibleSchema.map((section) => (
         <SchemaDrivenSection
           key={section.id}
@@ -97,7 +75,6 @@ export function SettingsClient({
             : null}
           fieldErrors={failure?.sectionId === section.id ? failure.fields : undefined}
           onSave={() => handleSave(section)}
-          twoFactorEnabled={twoFactorEnabled}
           diffExpanded={expandedDiffs[section.id] ?? false}
           onToggleDiff={() =>
             setExpandedDiffs((prev) => ({

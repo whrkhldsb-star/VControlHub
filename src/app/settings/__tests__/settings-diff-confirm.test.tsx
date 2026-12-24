@@ -42,7 +42,7 @@ const baseRuntimeSettings = {
 // Match the operations tab the user edits, including its neighbouring jobs section.
 const renderOperations = () => render(
 	<I18nProvider initialLocale="zh"><ToastProvider>
-		<SettingsClient visibleSectionIds={["runtime", "jobs"]} settings={baseRuntimeSettings} canManage />
+		<SettingsClient visibleSectionIds={["runtime", "jobs"]} settings={baseRuntimeSettings} />
 	</ToastProvider></I18nProvider>,
 );
 
