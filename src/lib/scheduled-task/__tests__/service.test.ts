@@ -555,7 +555,7 @@ describe("scheduled task service", () => {
       const executor: SessionScope = { ...createOnly, permissions: ["command:create", "command:execute"] };
       mockPrisma.scheduledTask.findFirst.mockResolvedValue({ ...unattended, status: "PAUSED", scheduleType: "CRON", cronExpression: "0 2 * * *", runAt: null });
       mockPrisma.server.findMany.mockResolvedValueOnce([{ id: "srv1" }]);
-      const action = change === "toggle" ? service.toggleScheduledTask("task1", executor, "ACTIVE")
+      const action = change === "toggle" ? service.toggleScheduledTask("task1", executor)
         : service.updateScheduledTask("task1", change === "status" ? { status: "ACTIVE" } : { cronExpression: "* * * * *" }, executor);
       await expect(action).rejects.toMatchObject({ name: "ForbiddenError" });
       expect(mockPrisma.scheduledTask.updateMany).not.toHaveBeenCalled();
