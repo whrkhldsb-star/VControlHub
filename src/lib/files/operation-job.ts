@@ -221,10 +221,7 @@ const worker = defineJob({
             if (outcome.error) throw new Error(outcome.error);
             result.state = outcome.skipped ? "skipped" : "success";
           } else {
-            const form = new FormData();
-            form.set("fileEntryId", id);
-            form.set("targetDir", input.targetDir);
-            const outcome = await executeDeleteFile(session, form, locale, {
+            const outcome = await executeDeleteFile(session, { fileEntryId: id }, locale, {
               lockWaitMs: STORAGE_OPERATION_JOB_WAIT_MS, attempt: { claim, signal },
             });
             if (outcome.busy) throw new FileOperationBusyError(outcome.error);

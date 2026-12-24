@@ -78,8 +78,7 @@ it("recycles a directory after its publishing descendant and keeps the completed
   const publishing = completeStorageFileUpload({ sessionId: pending.id, session: actor });
   try {
     await Promise.race([arrived, publishing]);
-    const form = new FormData();
-    form.set("fileEntryId", root.id);
+    const form = { fileEntryId: root.id };
     const deleting = executeDeleteFile({ ...actor, permissions: [...actor.permissions!, "storage:delete"] }, form);
     try {
       await vi.waitFor(async () => {

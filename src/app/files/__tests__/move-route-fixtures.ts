@@ -116,6 +116,7 @@ async function moveFile(form: FormData) {
   const response = await PATCH(request, { params: Promise.resolve({ id }) });
   const body = await response.json();
   if (body.details?.needsReconcile) expect(response.status).toBe(409);
+  else if (body.code === "FORBIDDEN") expect(response.status).toBe(403);
   else if (body.error) expect([400, 409]).toContain(response.status);
   else expect(response.status).toBe(200);
   return body;

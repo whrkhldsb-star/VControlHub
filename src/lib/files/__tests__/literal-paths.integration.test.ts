@@ -68,8 +68,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("literal pat
 
   it("does not soft-delete a similarly named sibling directory's files", async () => {
     const entry = await prisma.fileEntry.findUniqueOrThrow({ where: { storageNodeId_relativePath: { storageNodeId: id, relativePath: prefix } } });
-    const body = new FormData();
-    body.set("fileEntryId", entry.id);
+    const body = { fileEntryId: entry.id };
     expect(await executeDeleteFile(session, body, "en")).toMatchObject({ physicalDeleted: false });
     const rows = await prisma.fileEntry.findMany({ where: { storageNodeId: id }, orderBy: { relativePath: "asc" } });
     expect(rows.filter((row) => row.isDeleted).map((row) => row.relativePath)).toEqual([prefix, `${prefix}/own.txt`]);

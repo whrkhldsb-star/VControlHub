@@ -7,6 +7,7 @@ import { copyFileEntry } from "./copy-operation";
 import { executeDeleteFile } from "./delete-operation";
 import { executeMoveFile, type MoveConflictPolicy, type MoveFileActionState } from "./move-operation";
 import { apiCopy } from "@/lib/i18n/api-copy";
+import { AppError } from "@/lib/errors";
 import { FileOperationUncertainError } from "@/lib/storage";
 
 /**
@@ -31,11 +32,7 @@ export async function moveFileWithPolicy(input: {
   lockWaitMs?: number;
   onProgress?: (done: number, total: number) => Promise<void>;
 }): Promise<MoveFileActionState> {
-  const form = new FormData();
-  form.set("fileEntryId", input.fileEntryId);
-  form.set("targetDir", input.targetDir);
-  if (input.policy) form.set("conflictPolicy", input.policy);
-  return executeMoveFile(input.session, form, input.locale, {
+  return executeMoveFile(input.session, { fileEntryId: input.fileEntryId, targetDir: input.targetDir, conflictPolicy: input.policy }, input.locale, {
     lockWaitMs: input.lockWaitMs,
     signal: input.signal,
     claim: input.claim,
@@ -51,10 +48,12 @@ export async function moveFileWithPolicy(input: {
         onProgress: input.onProgress,
       }, move);
       if (!copied.verifySource) throw new FileOperationUncertainError(apiCopy("apiCopy.files.op.changed"));
-      const removed = await executeDeleteFile(input.session, form, input.locale, {
+      const removed = await executeDeleteFile(input.session, { fileEntryId: input.fileEntryId }, input.locale, {
         attempt: input.claim && { claim: input.claim, signal: move.signal },
         replacement: { ...move, verifySource: copied.verifySource },
-      }).catch(() => {
+      }).catch((error: unknown) => {
+        // A refusal recycled nothing: the source is kept. Anything else may have recycled it.
+        if (error instanceof AppError) return { error: error.message };
         throw new FileOperationUncertainError(apiCopy("apiCopy.files.op.moveUnconfirmed", {
           v0: move.target.sourcePath, v1: copied.path, v2: tr("storagePage.action.fileDeleteFailed"),
         }));

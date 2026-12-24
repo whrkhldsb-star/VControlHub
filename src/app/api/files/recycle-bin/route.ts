@@ -4,7 +4,7 @@ import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { serverT } from "@/lib/i18n/server-locale";
 import { emptyRecycleBin } from "@/lib/files/recycle-operations";
-import { fileForm, fileResponse } from "../entry-mutation";
+import { fileResponse } from "../entry-mutation";
 
 const round = z.object({ storageNodeId: z.string().max(128).optional(), cursor: z.string().max(128).optional() });
 
@@ -16,6 +16,6 @@ export async function DELETE(request: Request) {
     bodySchema: round,
     errorMessage: apiCopy("apiCopy.files.op.failed"),
   }, async ({ session, body }) => {
-    return fileResponse(await emptyRecycleBin(session, fileForm(body), await serverT()));
+    return fileResponse(await emptyRecycleBin(session, body, await serverT()));
   });
 }

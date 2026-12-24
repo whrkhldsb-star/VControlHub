@@ -16,6 +16,7 @@ import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { auditUserAction } from "@/lib/auth/audit-log";
 import { teamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
+import { AppError, ForbiddenError } from "@/lib/errors";
 import { listRecycleBinRootsForPurge } from "@/lib/files/recycle-bin";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { getErrorMessage } from "@/lib/http/error-message";
@@ -23,16 +24,19 @@ import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select
 import type { SessionPayload } from "@/lib/auth/session";
 import type { TFn } from "@/lib/i18n/core";
 
-export async function restoreRecycledEntry(session: SessionPayload, formData: FormData, t: TFn) {
+/** What the bin showed for an entry: a restore or purge of anything else is refused. */
+export type RecycledEntryInput = { fileEntryId: string; deleteBatchId?: string | null; deletedAt?: string };
+
+export async function restoreRecycledEntry(session: SessionPayload, input: RecycledEntryInput, t: TFn) {
   try {
-    const fileEntryId = String(formData.get("fileEntryId") ?? "").trim();
+    const fileEntryId = input.fileEntryId.trim();
 
     if (!fileEntryId) {
       return { error: t("storagePage.action.missingFileEntryParam") };
     }
 
-    const deleteBatchId = String(formData.get("deleteBatchId") ?? "") || null;
-    const deletedAt = new Date(String(formData.get("deletedAt") ?? ""));
+    const deleteBatchId = input.deleteBatchId || null;
+    const deletedAt = new Date(input.deletedAt ?? "");
     if (!deleteBatchId && !Number.isFinite(deletedAt.getTime())) return { error: apiCopy("apiCopy.files.op.changed") };
     const seen = { deleteBatchId, ...(!deleteBatchId && { updatedAt: deletedAt }) };
     const found = await prisma.fileEntry.findFirst({
@@ -67,7 +71,7 @@ export async function restoreRecycledEntry(session: SessionPayload, formData: Fo
       operation: "delete",
     });
     if (!restoreAccess.allowed) {
-      return { error: storageAccessDeniedCopy(restoreAccess.reason) };
+      throw new ForbiddenError(storageAccessDeniedCopy(restoreAccess.reason));
     }
     // Such an object first goes back to its own name, or beside it when that is taken by now, as an ordinary
     // recycle-bin entry; the restore below then works as for any other.
@@ -108,19 +112,21 @@ export async function restoreRecycledEntry(session: SessionPayload, formData: Fo
       renamedTo: returned?.renamed ? returned.name : undefined,
     };
   } catch (error) {
+    // A refusal keeps its kind, and so its status.
+    if (error instanceof AppError) throw error;
     return {
       error: getErrorMessage(error, t("storagePage.action.fileRestoreFailed")),
     };
   }
 }
 
-export async function permanentlyDeleteEntry(session: SessionPayload, formData: FormData, t: TFn) {
-  const fileEntryId = String(formData.get("fileEntryId") ?? "").trim();
+export async function permanentlyDeleteEntry(session: SessionPayload, input: RecycledEntryInput, t: TFn) {
+  const fileEntryId = input.fileEntryId.trim();
   if (!fileEntryId) {
     return { error: t("storagePage.action.missingFileEntryParam") };
   }
-  const deleteBatchId = String(formData.get("deleteBatchId") ?? "") || null;
-  const deletedAt = new Date(String(formData.get("deletedAt") ?? ""));
+  const deleteBatchId = input.deleteBatchId || null;
+  const deletedAt = new Date(input.deletedAt ?? "");
   return purgeRecycledEntry(session, t, { fileEntryId, deleteBatchId, deletedAt });
 }
 
@@ -188,7 +194,7 @@ async function purgeRecycledEntry(
         operation: "delete",
       });
       if (!permDeleteAccess.allowed) {
-        return { error: storageAccessDeniedCopy(permDeleteAccess.reason) };
+        throw new ForbiddenError(storageAccessDeniedCopy(permDeleteAccess.reason));
       }
 
       const isDirectory = entry.entryType === "DIRECTORY";
@@ -235,6 +241,8 @@ async function purgeRecycledEntry(
       try { await releasePath?.(); } finally { await permRelease(); }
     }
   } catch (error) {
+    // A refusal keeps its kind, and so its status.
+    if (error instanceof AppError) throw error;
     return {
       error: getErrorMessage(error, t("storagePage.action.filePermanentlyDeleteFailed")),
     };
@@ -251,14 +259,14 @@ const EMPTY_RECYCLE_BIN_ROUND_MS = 20_000;
  * call continues: what could not be deleted is passed over and reported, not
  * retried forever.
  */
-export async function emptyRecycleBin(session: SessionPayload, formData: FormData, t: TFn) {
+export async function emptyRecycleBin(session: SessionPayload, input: { storageNodeId?: string; cursor?: string }, t: TFn) {
   const idle = { deleted: 0, failed: 0, failures: [], cursor: null };
   try {
-    const nodeId = String(formData.get("storageNodeId") ?? "").trim();
+    const nodeId = (input.storageNodeId ?? "").trim();
     if (nodeId && !/^[A-Za-z0-9_-]{1,64}$/.test(nodeId)) {
       return { ...idle, error: t("storagePage.action.nodeNotFound") };
     }
-    const position = /^(\d{1,4}):([A-Za-z0-9_-]{1,64})$/.exec(String(formData.get("cursor") ?? ""));
+    const position = /^(\d{1,4}):([A-Za-z0-9_-]{1,64})$/.exec(input.cursor ?? "");
     let last = position ? { depth: Number(position[1]), id: position[2]! } : null;
     const roots = await listRecycleBinRootsForPurge(session, {
       nodeId: nodeId || undefined,
@@ -271,10 +279,12 @@ export async function emptyRecycleBin(session: SessionPayload, formData: FormDat
     let handled = 0;
     for (const root of roots.slice(0, EMPTY_RECYCLE_BIN_ROUND)) {
       if (handled > 0 && Date.now() > deadline) break;
-      const result = await purgeRecycledEntry(session, t, { fileEntryId: root.id, deleteBatchId: root.deleteBatchId, deletedAt: root.updatedAt });
+      // One root that cannot go is listed with its reason; the others still go.
+      const failure = await purgeRecycledEntry(session, t, { fileEntryId: root.id, deleteBatchId: root.deleteBatchId, deletedAt: root.updatedAt })
+        .then(result => result.error, (error: unknown) => getErrorMessage(error, t("storagePage.action.filePermanentlyDeleteFailed")));
       handled++;
       last = { depth: root.depth, id: root.id };
-      if (result.error) failures.push(`${root.name}: ${result.error}`);
+      if (failure) failures.push(`${root.name}: ${failure}`);
       else deleted++;
     }
     const more = handled < roots.length;

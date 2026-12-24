@@ -19,6 +19,7 @@ import { auditUserAction } from "@/lib/auth/audit-log";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { prisma } from "@/lib/db";
 import { guessContentType } from "@/lib/http/mime-types";
+import { AppError, ForbiddenError } from "@/lib/errors";
 import { serviceT } from "@/lib/i18n/service-locale";
 import type { Locale, TFn } from "@/lib/i18n/core";
 import { getErrorMessage } from "@/lib/http/error-message";
@@ -51,16 +52,18 @@ type MoveOptions = {
   replace?: (move: LockedMove) => Promise<MoveFileActionState>;
 };
 
+export type MoveInput = { fileEntryId: string; targetDir: string; conflictPolicy?: MoveConflictPolicy | null };
+
 export async function executeMoveFile(
   session: SessionPayload,
-  formData: FormData,
+  input: MoveInput,
   locale?: Locale,
   options: MoveOptions = {},
 ): Promise<MoveFileActionState> {
   // "Keep both" picks a free name before the paths are locked. When that name
   // is taken by the time the lock is held, nothing has moved: pick again.
   for (let attempt = 0; attempt < 4; attempt++) {
-    const outcome = await moveOnce(session, formData, locale, options);
+    const outcome = await moveOnce(session, input, locale, options);
     if (outcome !== RETRY_WITH_NEW_NAME) return outcome;
   }
   return { error: apiCopy("apiCopy.files.op.busy"), busy: true };
@@ -175,19 +178,17 @@ async function moveAndRecord(session: SessionPayload, move: LockedMove, tr: TFn)
 
 async function moveOnce(
   session: SessionPayload,
-  formData: FormData,
+  input: MoveInput,
   locale: Locale | undefined,
   options: MoveOptions,
 ): Promise<MoveFileActionState | typeof RETRY_WITH_NEW_NAME> {
   const tr = await serviceT(locale);
-  const requestedPolicy = String(formData.get("conflictPolicy") ?? "");
-  const policy: MoveConflictPolicy | null =
-    requestedPolicy === "rename" || requestedPolicy === "skip" || requestedPolicy === "overwrite" ? requestedPolicy : null;
+  const policy = input.conflictPolicy ?? null;
   let release: (() => Promise<void>) | null = null;
   // Held from the destination quota check until the move is recorded.
   let destinationAccess: StorageAccessDecision | null = null;
   try {
-    const target = await resolveMoveTarget(session, formData, tr, policy);
+    const target = await resolveMoveTarget(session, input, tr, policy);
     if ("error" in target) return { error: target.error };
     const { entry, sourcePath, newRelativePath } = target;
     const moveLock = await lockStorageMove(entry.storageNodeId, sourcePath, newRelativePath, {
@@ -208,7 +209,7 @@ async function moveOnce(
       const access = await assertStorageAccess({
         session, storageNodeId: entry.storageNodeId, relativePath: sourcePath, operation,
       });
-      if (!access.allowed) return { error: storageAccessDeniedCopy(access.reason, locale) };
+      if (!access.allowed) throw new ForbiddenError(storageAccessDeniedCopy(access.reason, locale));
     }
 
     const destination = {
@@ -224,12 +225,12 @@ async function moveOnce(
     let conflict: Awaited<ReturnType<typeof checkMoveConflict>>;
     if (canReplace) {
       const permission = await assertStorageAccess(destination);
-      if (!permission.allowed) return { error: storageAccessDeniedCopy(permission.reason, locale) };
+      if (!permission.allowed) throw new ForbiddenError(storageAccessDeniedCopy(permission.reason, locale));
       conflict = await checkMoveConflict(target, policy, tr, moveLock.assertHeld);
       if (conflict && (conflict === RETRY_WITH_NEW_NAME || !conflict.conflict)) return conflict;
       if (conflict) {
         const deletion = await assertStorageAccess({ session, storageNodeId: entry.storageNodeId, relativePath: sourcePath, operation: "delete" });
-        if (!deletion.allowed) return { error: storageAccessDeniedCopy(deletion.reason, locale) };
+        if (!deletion.allowed) throw new ForbiddenError(storageAccessDeniedCopy(deletion.reason, locale));
       }
     }
     const movedBytes = entry.size ?? BigInt(0);
@@ -242,9 +243,7 @@ async function moveOnce(
     });
 
     if (!destinationAccess.allowed) {
-      return {
-        error: storageAccessDeniedCopy(destinationAccess.reason, locale),
-      } satisfies MoveFileActionState;
+      throw new ForbiddenError(storageAccessDeniedCopy(destinationAccess.reason, locale));
     }
 
     const move = { target, lock: moveLock, signal, claim: options.claim };
@@ -269,6 +268,8 @@ async function moveOnce(
     if (error instanceof AdvisoryLockBusyError || error instanceof RetryWithQuotaLockError) {
       return { error: apiCopy("apiCopy.files.op.busy"), busy: true } satisfies MoveFileActionState;
     }
+    // A refusal keeps its kind, and so its status.
+    if (error instanceof AppError) throw error;
     return {
       error: getErrorMessage(error, tr("filesPage.move.errorMoveFailed")),
     } satisfies MoveFileActionState;

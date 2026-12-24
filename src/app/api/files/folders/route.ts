@@ -4,7 +4,7 @@ import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { serverT } from "@/lib/i18n/server-locale";
 import { createStorageFolder } from "@/lib/files/create-folder";
-import { fileForm, fileResponse } from "../entry-mutation";
+import { fileResponse } from "../entry-mutation";
 
 const folder = z.object({
   storageNodeId: z.string().max(128),
@@ -20,6 +20,6 @@ export async function POST(request: Request) {
     bodySchema: folder,
     errorMessage: apiCopy("apiCopy.files.op.failed"),
   }, async ({ session, body }) => {
-    return fileResponse(await createStorageFolder(session, fileForm(body), await serverT()));
+    return fileResponse(await createStorageFolder(session, body, await serverT()));
   });
 }

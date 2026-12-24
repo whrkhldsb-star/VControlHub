@@ -342,8 +342,8 @@ describe("several jobs and a busy path (S3-P2-2)", () => {
     mocks.latest.mockResolvedValue({ status: "RUNNING", payload: movePayload });
     mocks.move.mockResolvedValueOnce({ skipped: true, success: "skipped" }).mockResolvedValueOnce({ success: "ok" });
     await runFileOperationWorkerOnce();
-    const form = mocks.move.mock.calls[0]![1] as FormData;
-    expect([form.get("fileEntryId"), form.get("targetDir"), form.get("conflictPolicy")]).toEqual(["a", "destination", "skip"]);
+    const form = mocks.move.mock.calls[0]![1];
+    expect(form).toEqual({ fileEntryId: "a", targetDir: "destination", conflictPolicy: "skip" });
     settledWith(mocks.complete)("job", expect.any(String), {
       items: [expect.objectContaining({ id: "a", state: "skipped" }), expect.objectContaining({ id: "b", state: "success" })],
     });

@@ -66,9 +66,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("a folder a 
 		const folder = entries.find((entry) => entry.relativePath === "photos")!;
 		expect(folder.childCount).toBe(4);
 
-		const form = new FormData();
-		form.set("fileEntryId", folder.id);
-		form.set("deleteBatchId", folder.deleteBatchId!);
+		const form = { fileEntryId: folder.id, deleteBatchId: folder.deleteBatchId! };
 		expect(await restoreRecycledEntry({ ...session, permissions: undefined }, form, t)).toMatchObject({ success: expect.anything() });
 
 		expect(await live()).toEqual(["photos", "photos/a.jpg", "photos/b.jpg", "photos/sub", "photos/sub/c.jpg"]);

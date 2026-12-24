@@ -578,7 +578,7 @@ describe("webdav handlers", () => {
       expect(accessCalls()[0]?.operation).toBe("delete");
       const [session, form, , options] = mocks.executeDeleteFile.mock.calls[0]!;
       expect(session).toBe(SESSION);
-      expect((form as FormData).get("fileEntryId")).toBe("f1");
+      expect(form).toEqual({ fileEntryId: "f1" });
       expect((options as { beforeDelete?: unknown }).beforeDelete).toBeUndefined();
       // Nothing is removed from the storage: the bytes wait in the bin.
       expect(mocks.deleteBackingObject).not.toHaveBeenCalled();
@@ -591,8 +591,8 @@ describe("webdav handlers", () => {
       mocks.statBackingObject.mockResolvedValueOnce({ size: 3, lastModifiedMs: 1, isDirectory: false });
       mocks.openRepresentation.mockResolvedValueOnce({ etag: '"current"', close: async () => undefined });
       mocks.executeDeleteFile.mockImplementationOnce(async (_session, _form, _locale, options) => {
-        try { await (options as { beforeDelete: () => Promise<void> }).beforeDelete(); }
-        catch (error) { return { error: String(error) }; }
+        // As the file manager's delete does, a refusal of beforeDelete comes back thrown, with its kind.
+        await (options as { beforeDelete: () => Promise<void> }).beforeDelete();
         return { success: "moved" };
       });
 

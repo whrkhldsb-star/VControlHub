@@ -12,25 +12,22 @@ import {
 import { auditUserAction } from "@/lib/auth/audit-log";
 import { teamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
+import { AppError, ForbiddenError } from "@/lib/errors";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
 import type { SessionPayload } from "@/lib/auth/session";
 import type { TFn } from "@/lib/i18n/core";
 
-export async function createStorageFolder(session: SessionPayload, formData: FormData, t: TFn) {
+export async function createStorageFolder(session: SessionPayload, input: { storageNodeId: string; currentPath?: string; folderName: string }, t: TFn) {
   try {
-    const storageNodeId = String(formData.get("storageNodeId") ?? "").trim();
-    const currentPathResult = normalizeStorageTargetDirectory(
-      String(formData.get("currentPath") ?? ""),
-    );
+    const storageNodeId = input.storageNodeId.trim();
+    const currentPathResult = normalizeStorageTargetDirectory(input.currentPath ?? "");
     if (!currentPathResult.ok) {
       return { error: currentPathResult.reason };
     }
 
-    const folderNameResult = normalizeStorageEntryName(
-      String(formData.get("folderName") ?? ""),
-    );
+    const folderNameResult = normalizeStorageEntryName(input.folderName);
     if (!folderNameResult.ok) {
       return { error: folderNameResult.reason };
     }
@@ -84,9 +81,7 @@ export async function createStorageFolder(session: SessionPayload, formData: For
       operation: "write",
     });
     if (!folderAccess.allowed) {
-      return {
-        error: storageAccessDeniedCopy(folderAccess.reason),
-      };
+      throw new ForbiddenError(storageAccessDeniedCopy(folderAccess.reason));
     }
 
     // Serialize against move/copy/delete/rename on the same node so the
@@ -125,6 +120,7 @@ export async function createStorageFolder(session: SessionPayload, formData: For
           relativePath,
         });
       } catch (error) {
+        if (error instanceof AppError) throw error;
         return {
           error: getErrorMessage(error, t("storagePage.action.folderCreateFailed")),
         };
@@ -163,6 +159,8 @@ export async function createStorageFolder(session: SessionPayload, formData: For
       void release?.();
     }
   } catch (error) {
+    // A refusal keeps its kind, and so its status.
+    if (error instanceof AppError) throw error;
     return {
       error: getErrorMessage(error, t("storagePage.action.folderCreateFailed")),
     };

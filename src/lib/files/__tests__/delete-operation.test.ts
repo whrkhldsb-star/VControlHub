@@ -24,8 +24,6 @@ vi.mock("@/lib/auth/team-scope", () => ({
 vi.mock("@/lib/storage", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/storage")>(),
   assertStorageAccess: mocks.access,
-  getStorageAccessCapabilities: async () => new Map([["docs/item", { canDelete: true }]]),
-  getStorageAccessCapabilityKey: ({ relativePath }: { relativePath: string }) => relativePath,
   lockStorageFileOverwrite: mocks.lockPath,
   lockStorageOperation: mocks.lock,
   createAgentFileClient: mocks.agent,
@@ -54,8 +52,7 @@ it("delete must reauthorize the path changed before acquiring lock", async () =>
     if (where.id === current.id) Object.assign(current, data);
     return { ...current };
   });
-  const form = new FormData();
-  form.set("fileEntryId", "file");
+  const form = { fileEntryId: "file" };
   const result = await executeDeleteFile(
     { userId: "user", currentTeamId: "team", roles: ["operator"] } as never,
     form,
@@ -81,8 +78,7 @@ it("pins each recycled agent descendant to its own version in the original root"
   mocks.update.mockResolvedValue({});
   mocks.agent.mockReturnValue({ stat: mocks.stat });
   mocks.stat.mockResolvedValueOnce({ etag: "dir-version", isDirectory: true }).mockResolvedValueOnce({ etag: "child-version", isDirectory: false });
-  const form = new FormData();
-  form.set("fileEntryId", root.id);
+  const form = { fileEntryId: root.id };
   const result = await executeDeleteFile({ userId: "u", currentTeamId: "team" } as never, form);
   expect(result.success).toBeTruthy();
   expect(mocks.agent).toHaveBeenCalledWith("node", undefined, "v2:original");

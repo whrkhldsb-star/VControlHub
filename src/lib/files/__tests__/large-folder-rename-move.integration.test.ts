@@ -11,12 +11,6 @@ import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 import { executeMoveFile } from "../move-operation";
 import { renameFileEntry } from "../rename-operation";
 
-const form = (fields: Record<string, string>) => {
-  const data = new FormData();
-  for (const [key, value] of Object.entries(fields)) data.set(key, value);
-  return data;
-};
-
 /** A folder is renamed and moved however many entries it holds; only a path that would grow too long refuses it. */
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("renaming and moving a large folder (PostgreSQL)", () => {
   const id = randomUUID();
@@ -51,12 +45,12 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("renaming an
     await prisma.fileEntry.createMany({ data: Array.from({ length: 10_001 }, (_, index) => ({
       storageNodeId: nodeId, name: `${index}.jpg`, relativePath: `photos/${index}.jpg`, entryType: "FILE" as const, size: BigInt(7),
     })) });
-    expect(await renameFileEntry(session, form({ fileEntryId: folderId, newName: "pictures" }), key => key)).toHaveProperty("success");
+    expect(await renameFileEntry(session, { fileEntryId: folderId, newName: "pictures" }, key => key)).toHaveProperty("success");
     expect(await countBelow("pictures")).toBe(10_001);
     await mkdir(join(root, "archive"));
     await prisma.fileEntry.create({ data: { storageNodeId: nodeId, name: "archive", relativePath: "archive", entryType: "DIRECTORY" } });
 
-    expect(await executeMoveFile(session, form({ fileEntryId: folderId, targetDir: "archive" }), "en")).toHaveProperty("success");
+    expect(await executeMoveFile(session, { fileEntryId: folderId, targetDir: "archive" }, "en")).toHaveProperty("success");
 
     expect(await countBelow("archive/pictures")).toBe(10_001);
     expect(await readdir(join(root, "archive", "pictures"))).toEqual(["0.jpg"]);
@@ -67,9 +61,8 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("renaming an
     const deep = ["photos", ...Array.from({ length: 7 }, (_, index) => String(index).repeat(250)), "x".repeat(235)].join("/");
     await prisma.fileEntry.create({ data: { storageNodeId: nodeId, name: "x".repeat(235), relativePath: deep, entryType: "FILE", size: BigInt(1) } });
 
-    const outcome = await renameFileEntry(session, form({ fileEntryId: folderId, newName: "photos-of-summer" }), key => key);
+    await expect(renameFileEntry(session, { fileEntryId: folderId, newName: "photos-of-summer" }, key => key)).rejects.toMatchObject({ status: 400 });
 
-    expect(outcome).toHaveProperty("error");
     expect(await readdir(root)).toEqual(["photos"]);
     expect(await countBelow("photos")).toBe(1);
   }, 120_000);

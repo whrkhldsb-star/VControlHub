@@ -8,7 +8,7 @@ import type { SessionPayload } from "@/lib/auth/session";
 import { teamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { AdvisoryLockBusyError } from "@/lib/concurrency/advisory-lock";
-import { BusinessError, ForbiddenError } from "@/lib/errors";
+import { AppError, BusinessError, ForbiddenError } from "@/lib/errors";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import type { Locale } from "@/lib/i18n/core";
 import type { Claim } from "@/lib/job/claim-context";
@@ -195,11 +195,13 @@ async function transferUnderLocks(input: TransferInput, plans: Awaited<ReturnTyp
     async () => {
       if (!locks.source || !verifySource) return undefined;
       await input.onArrived?.();
-      const form = new FormData();
-      form.set("fileEntryId", entry.id);
-      return executeDeleteFile(input.session, form, input.locale, {
+      return executeDeleteFile(input.session, { fileEntryId: entry.id }, input.locale, {
         attempt: input.claim && input.signal ? { claim: input.claim, signal: input.signal } : undefined,
         replacement: { target: { entry }, lock: locks.source, signal: locks.source.signal, verifySource },
+      }).catch((error: unknown) => {
+        // A refusal recycled nothing: everything arrived and the source is kept.
+        if (error instanceof AppError) return { error: error.message };
+        throw error;
       });
     },
     items.length,

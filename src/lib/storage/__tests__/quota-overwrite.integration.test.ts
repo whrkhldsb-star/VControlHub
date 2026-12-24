@@ -132,9 +132,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("storage gra
     expect(await write("limited/new", 6)).toBe("file_too_large");
     expect(await getStorageWriteCapacity({ session, storageNodeId: prefix, relativePath: "limited/new" }))
       .toEqual({ maxFileBytes: BigInt(5), remainingBytes: BigInt(6) });
-    const form = new FormData();
-    form.set("fileEntryId", row.id);
-    form.set("targetDir", "limited");
+    const form = { fileEntryId: row.id, targetDir: "limited" };
     expect(await executeMoveFile(session, form)).toHaveProperty("success");
     expect(await write("limited/another", 2)).toBe("quota_exceeded");
   });

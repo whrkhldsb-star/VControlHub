@@ -16,7 +16,7 @@ import crypto from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import type { SessionPayload } from "@/lib/auth/session";
 import { teamWhere } from "@/lib/auth/team-scope";
-import { BusinessError } from "@/lib/errors";
+import { AppError, BusinessError, ForbiddenError } from "@/lib/errors";
 import { prisma } from "@/lib/db";
 import { serviceT } from "@/lib/i18n/service-locale";
 import type { Locale } from "@/lib/i18n/core";
@@ -53,13 +53,13 @@ type DeleteFileOptions = {
 };
 
 export async function executeDeleteFile(
-  session: SessionPayload, formData: FormData, locale?: Locale, options: DeleteFileOptions = {},
+  session: SessionPayload, input: { fileEntryId: string }, locale?: Locale, options: DeleteFileOptions = {},
 ): Promise<DeleteFileResult> {
   const t = await serviceT(locale);
   let release: (() => Promise<void>) | null = null;
   let unlockPath: (() => Promise<void>) | undefined;
   try {
-    const fileEntryId = String(formData.get("fileEntryId") ?? "").trim();
+    const fileEntryId = input.fileEntryId.trim();
 
     if (!fileEntryId) {
       return { error: t("storagePage.action.missingFileEntryParam") } satisfies DeleteFileResult;
@@ -126,7 +126,7 @@ export async function executeDeleteFile(
       operation: "delete",
     });
     if (!deleteAccess.allowed) {
-      return { error: storageAccessDeniedCopy(deleteAccess.reason, locale) } satisfies DeleteFileResult;
+      throw new ForbiddenError(storageAccessDeniedCopy(deleteAccess.reason, locale));
     }
     await options.beforeDelete?.();
 
@@ -238,7 +238,7 @@ export async function executeDeleteFile(
       needsReconcile: false,
     } satisfies DeleteFileResult;
   } catch (error) {
-    if (error instanceof LeaseLostError) throw error;
+    if (error instanceof LeaseLostError || error instanceof AppError) throw error;
     return {
       error: getErrorMessage(error, t("storagePage.action.fileDeleteFailed")),
     } satisfies DeleteFileResult;

@@ -61,7 +61,7 @@ describe("PATCH /api/files/[id] move", () => {
     const result = await moveFile(formData);
 
     // Reason codes map to their own localized copy at the boundary.
-    expect(result).toMatchObject({ error: "请求路径无效或超出授权范围" });
+    expect(result).toMatchObject({ error: "请求路径无效或超出授权范围", code: "FORBIDDEN" });
     expect(assertStorageAccess).toHaveBeenCalledTimes(2);
     expect(assertStorageAccess).toHaveBeenNthCalledWith(
       2,

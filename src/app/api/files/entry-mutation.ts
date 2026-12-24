@@ -13,15 +13,6 @@ export async function entryIdFrom(context: EntryContext) {
   return parsed.data;
 }
 
-// The storage operations also run inside jobs and accept FormData, including blank version fields.
-export function fileForm(fields: Record<string, string | undefined>) {
-  const form = new FormData();
-  for (const [key, value] of Object.entries(fields)) {
-    if (value !== undefined) form.set(key, value);
-  }
-  return form;
-}
-
 export function fileResponse(result: object) {
   if (!("error" in result) || typeof result.error !== "string") return jsonResponse(result);
   const { error, ...details } = result;

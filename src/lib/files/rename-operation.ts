@@ -18,17 +18,17 @@ import { auditUserAction } from "@/lib/auth/audit-log";
 import { teamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { AdvisoryLockBusyError } from "@/lib/concurrency/advisory-lock";
-import { ConflictError } from "@/lib/errors";
+import { AppError, ConflictError, ForbiddenError } from "@/lib/errors";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
 import type { SessionPayload } from "@/lib/auth/session";
 import type { TFn } from "@/lib/i18n/core";
 
-export async function renameFileEntry(session: SessionPayload, formData: FormData, t: TFn) {
+export async function renameFileEntry(session: SessionPayload, input: { fileEntryId: string; newName: string }, t: TFn) {
   try {
-    const fileEntryId = String(formData.get("fileEntryId") ?? "").trim();
-    const newName = String(formData.get("newName") ?? "").trim();
+    const fileEntryId = input.fileEntryId.trim();
+    const newName = input.newName.trim();
 
     if (!fileEntryId) {
       return { error: t("storagePage.action.missingFileEntryParam") };
@@ -90,7 +90,7 @@ export async function renameFileEntry(session: SessionPayload, formData: FormDat
     // Require write on BOTH source and destination — same model as moveFileAction /
     // sftp-ops rename — so a grant on one prefix cannot rename out of another.
     const sourceRead = await assertStorageAccess({ session, storageNodeId: entry.storageNodeId, relativePath: entry.relativePath, operation: "read" });
-    if (!sourceRead.allowed) return { error: storageAccessDeniedCopy(sourceRead.reason) };
+    if (!sourceRead.allowed) throw new ForbiddenError(storageAccessDeniedCopy(sourceRead.reason));
     const sourceAccess = await assertStorageAccess({
       session,
       storageNodeId: entry.storageNodeId,
@@ -98,9 +98,7 @@ export async function renameFileEntry(session: SessionPayload, formData: FormDat
       operation: "write",
     });
     if (!sourceAccess.allowed) {
-      return {
-        error: storageAccessDeniedCopy(sourceAccess.reason),
-      };
+      throw new ForbiddenError(storageAccessDeniedCopy(sourceAccess.reason));
     }
 
     // Serialize quota admission, operation lock, and path overwrite locks on
@@ -123,9 +121,7 @@ export async function renameFileEntry(session: SessionPayload, formData: FormDat
       throw error;
     }
     if (!destinationAccess.allowed) {
-      return {
-        error: storageAccessDeniedCopy(destinationAccess.reason),
-      };
+      throw new ForbiddenError(storageAccessDeniedCopy(destinationAccess.reason));
     }
 
     try {
@@ -256,6 +252,8 @@ export async function renameFileEntry(session: SessionPayload, formData: FormDat
       await releaseStorageQuotaGuard(destinationAccess);
     }
   } catch (error) {
+    // A refusal keeps its kind, and so its status.
+    if (error instanceof AppError) throw error;
     return {
       error: getErrorMessage(error, t("storagePage.action.fileRenameFailed")),
     };

@@ -36,18 +36,17 @@ export async function handleWebDavDelete(
   if (!entry) throw new NotFoundError(t("backend.webdav.resourceNotFound"));
 
   const conditional = headers.has("if-match") || headers.has("if-none-match");
-  let preconditionFailed = false;
-  const form = new FormData();
-  form.set("fileEntryId", entry.id);
-  const result = await executeDeleteFile(ctx.session, form, undefined, {
+  const precondition = new BusinessError(apiCopy("apiCopy.files.op.changed"), undefined, 412);
+  const result = await executeDeleteFile(ctx.session, { fileEntryId: entry.id }, undefined, {
     // Checked under the delete's path locks, so the revision the client saw is the one that goes to the bin.
     beforeDelete: conditional ? async () => {
-      if (await conditionsPass(ctx, node, headers)) return;
-      preconditionFailed = true;
-      throw new BusinessError(apiCopy("apiCopy.files.op.changed"), undefined, 412);
+      if (!await conditionsPass(ctx, node, headers)) throw precondition;
     } : undefined,
+  }).catch((error: unknown) => {
+    if (error === precondition) return null;
+    throw error;
   });
-  if (preconditionFailed) return new Response(null, { status: 412 });
+  if (!result) return new Response(null, { status: 412 });
   if (result.error) throw new ConflictError(result.error);
   if (entry.entryType === "DIRECTORY") {
     // The folder is in the bin by now: what only tidies the bin's list must not answer that delete with an error.

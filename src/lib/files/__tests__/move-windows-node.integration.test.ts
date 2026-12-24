@@ -46,9 +46,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("moving a fi
 	});
 
 	it("connects on port 22, not the RDP port", async () => {
-		const form = new FormData();
-		form.set("fileEntryId", entryId);
-		form.set("targetDir", "docs");
+		const form = { fileEntryId: entryId, targetDir: "docs" };
 		await executeMoveFile(session as never, form, "en");
 		expect(seen.length).toBeGreaterThan(0);
 		expect(seen.every((call) => call.host === "198.51.100.40" && call.port === 22)).toBe(true);

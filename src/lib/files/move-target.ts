@@ -57,9 +57,9 @@ function findMoveSource(session: SessionPayload, fileEntryId: string) {
   });
 }
 
-export async function resolveMoveTarget(session: SessionPayload, formData: FormData, tr: TFn, policy: MoveConflictPolicy | null) {
-  const fileEntryId = String(formData.get("fileEntryId") ?? "").trim();
-  const targetDir = String(formData.get("targetDir") ?? "").trim();
+export async function resolveMoveTarget(session: SessionPayload, input: { fileEntryId: string; targetDir: string }, tr: TFn, policy: MoveConflictPolicy | null) {
+  const fileEntryId = input.fileEntryId.trim();
+  const targetDir = input.targetDir.trim();
 
   if (!fileEntryId)
     return { error: tr("filesPage.move.errorMissingFile") } satisfies MoveFileActionState;

@@ -125,8 +125,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("overwrite m
       ...claim, attempts: 2, type: "storage.file-operation", title: "delete", payload: {},
       status: "RUNNING", leaseExpiresAt: new Date(Date.now() + 60_000),
     } });
-    const form = new FormData();
-    form.set("fileEntryId", id);
+    const form = { fileEntryId: id };
     const signal = new AbortController().signal;
     await expect(executeDeleteFile(session, form, "en", { attempt: { claim, signal } })).rejects.toBeInstanceOf(LeaseLostError);
     expect(await liveSource()).toBe(2);
@@ -286,12 +285,10 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("overwrite m
   });
 
   it("requires delete permission before replacing destination bytes", async () => {
-    const result = await moveFileWithPolicy({
+    await expect(moveFileWithPolicy({
       session: { ...session, roles: [], permissions: ["storage:read", "storage:write"] },
       fileEntryId: id, targetDir: "dest", policy: "overwrite", locale: "en",
-    });
-    expect(result).toHaveProperty("error");
-    expect(result.needsReconcile).toBeUndefined();
+    })).rejects.toMatchObject({ status: 403 });
     expect(await liveSource()).toBe(2);
     expect(await readFile(join(root, "dest/source/item.txt"), "utf8")).toBe("old");
   });
@@ -312,9 +309,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("overwrite m
     });
     try {
       expect(await move()).toMatchObject({ busy: true });
-      const retry = await move();
-      expect(retry.busy).toBeUndefined();
-      expect(retry).toHaveProperty("error");
+      await expect(move()).rejects.toMatchObject({ status: 403 });
       expect(await liveSource()).toBe(2);
       expect(await readFile(join(root, "dest/source/item.txt"), "utf8")).toBe("old");
     } finally {
@@ -342,8 +337,8 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("overwrite m
       async onProgress(done, total) {
         if (done === total) serialized = !await quotaAvailable();
       },
-    });
-    expect(result).toHaveProperty(allowed ? "success" : "error");
+    }).catch((error: unknown) => error);
+    expect(result).toMatchObject(allowed ? { success: expect.any(String) } : { status: 403 });
     expect(serialized).toBe(allowed);
     expect(await quotaAvailable()).toBe(true);
     expect(await liveSource()).toBe(allowed ? 0 : 2);

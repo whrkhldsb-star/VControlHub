@@ -48,25 +48,15 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("a recycled 
     return uploadStorageFile(form, actor, "en", 10_000_000);
   }
   async function makeFolder(currentPath: string, folderName: string) {
-    const form = new FormData();
-    form.set("storageNodeId", id);
-    form.set("currentPath", currentPath);
-    form.set("folderName", folderName);
-    return createStorageFolder(actor, form, t);
+    return createStorageFolder(actor, { storageNodeId: id, currentPath, folderName }, t);
   }
   const row = (relativePath: string) => prisma.fileEntry.findFirstOrThrow({ where: { storageNodeId: id, relativePath } });
   async function remove(relativePath: string) {
-    const form = new FormData();
-    form.set("fileEntryId", (await row(relativePath)).id);
-    const result = await executeDeleteFile(actor, form);
+    const result = await executeDeleteFile(actor, { fileEntryId: (await row(relativePath)).id });
     expect(result).toMatchObject({ success: expect.any(String) });
   }
   function binForm(entry: { id: string; deleteBatchId: string | null; updatedAt: Date }) {
-    const form = new FormData();
-    form.set("fileEntryId", entry.id);
-    if (entry.deleteBatchId) form.set("deleteBatchId", entry.deleteBatchId);
-    form.set("deletedAt", entry.updatedAt.toISOString());
-    return form;
+    return { fileEntryId: entry.id, deleteBatchId: entry.deleteBatchId, deletedAt: entry.updatedAt.toISOString() };
   }
   const bin = () => getRecycleBinPage(actor, recycleBinQuerySchema.parse({ nodeId: id }));
 
@@ -162,7 +152,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("a recycled 
     expect(await makeFolder("", "season")).toMatchObject({ success: expect.any(String) });
     const aside = await prisma.fileEntry.findUniqueOrThrow({ where: { id: child.id } });
     expect(aside.relativePath).toMatch(/^\.vcontrolhub-recycled-.+\/plan\.txt$/);
-    expect((await restoreRecycledEntry(actor, binForm(aside), t)).error).toBeTruthy();
+    await expect(restoreRecycledEntry(actor, binForm(aside), t)).rejects.toMatchObject({ status: 409 });
     expect(await prisma.fileEntry.findUniqueOrThrow({ where: { id: child.id } })).toMatchObject({ isDeleted: true, relativePath: aside.relativePath });
     expect(await readdir(join(dir, "season"))).toEqual([]);
   });
@@ -218,9 +208,9 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("a recycled 
     const newer = await prisma.fileEntry.findFirstOrThrow({ where: { storageNodeId: id, relativePath: "grp/one.txt", isDeleted: false } });
     await remove("grp");
 
-    const result = await restoreRecycledEntry(actor, binForm(await prisma.fileEntry.findUniqueOrThrow({ where: { id: older.id } })), t);
     // The folder it came from is named, so the person knows what to restore first.
-    expect(result.error).toContain("/grp");
+    await expect(restoreRecycledEntry(actor, binForm(await prisma.fileEntry.findUniqueOrThrow({ where: { id: older.id } })), t))
+      .rejects.toMatchObject({ status: 409, message: expect.stringContaining("/grp") });
     // The newer file went to the bin with its folder and stays part of that delete, where it was.
     expect(await prisma.fileEntry.findUniqueOrThrow({ where: { id: newer.id } })).toMatchObject({ isDeleted: true, relativePath: "grp/one.txt" });
     expect(await prisma.fileEntry.findUniqueOrThrow({ where: { id: older.id } })).toMatchObject({ relativePath: `grp/.vcontrolhub-recycled-${older.id}` });

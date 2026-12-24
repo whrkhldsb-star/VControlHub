@@ -105,8 +105,8 @@ describe("AW2 · agent, storage, and WebDAV", () => {
   it("S4A-P1-4: a file-manager rename cannot move a write-only source", async () => {
     db.fileEntry.findFirst.mockResolvedValue({ id: "f", storageNodeId: node.id, storageNode: node, entryType: "FILE", relativePath: src });
     db.userStorageAccess.findMany.mockResolvedValue([{ ...grant, canRead: false }]);
-    const form = new FormData(); form.set("fileEntryId", "f"); form.set("newName", "New.txt");
-    expect(await renameFileEntry(actor, form, (k) => k)).toHaveProperty("error");
+    const form = { fileEntryId: "f", newName: "New.txt" };
+    await expect(renameFileEntry(actor, form, (k) => k)).rejects.toMatchObject({ status: 403 });
     expect(db.userStorageAccess.findMany).toHaveBeenCalledOnce();
     expect(m.lock).not.toHaveBeenCalled(); expect(m.rename).not.toHaveBeenCalled();
   });

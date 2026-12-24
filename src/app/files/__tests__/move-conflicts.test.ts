@@ -109,7 +109,7 @@ describe("PATCH /api/files/[id] move", () => {
         expect.objectContaining({ fileEntryId: "file-1", targetDir: "team-b", policy: "overwrite" }),
         expect.objectContaining({ lock: expect.objectContaining({ nodeId: "node-1", hasQuotaLock: true }) }),
       );
-      expect((executeDeleteFileMock.mock.calls[0]![1] as FormData).get("fileEntryId")).toBe("file-1");
+      expect(executeDeleteFileMock.mock.calls[0]![1]).toEqual({ fileEntryId: "file-1" });
       const replacement = executeDeleteFileMock.mock.calls[0]![3].replacement;
       expect(replacement.lock).toBe(move.lock);
       expect(replacement.verifySource).toBe(verifySource);
@@ -138,7 +138,7 @@ describe("PATCH /api/files/[id] move", () => {
       const { AdvisoryLockBusyError } = await import("@/lib/concurrency/advisory-lock");
       vi.mocked(lockStorageMove).mockRejectedValueOnce(new AdvisoryLockBusyError("storage-file-operation", "held", null));
       const { executeMoveFile } = await import("@/lib/files/move-operation");
-      const result = await executeMoveFile({ userId: "user-1", currentTeamId: "team-1", roles: ["operator"] } as never, moveForm());
+      const result = await executeMoveFile({ userId: "user-1", currentTeamId: "team-1", roles: ["operator"] } as never, { fileEntryId: "file-1", targetDir: "team-b" });
       expect(result.busy).toBe(true);
       expect(moveBackingObjectMock).not.toHaveBeenCalled();
     });
@@ -148,9 +148,7 @@ describe("PATCH /api/files/[id] move", () => {
     mockEntryLookup(baseEntry);
     moveBackingObjectMock.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("rollback connection lost"));
     fileEntryMock.update.mockRejectedValueOnce(new Error("database offline"));
-    const form = new FormData();
-    form.set("fileEntryId", "file-1");
-    form.set("targetDir", "team-b");
+    const form = { fileEntryId: "file-1", targetDir: "team-b" };
     const { executeMoveFile } = await import("@/lib/files/move-operation");
     const { FileOperationUncertainError } = await import("@/lib/storage/operation-result");
     let failure: unknown;
@@ -170,9 +168,7 @@ describe("PATCH /api/files/[id] move", () => {
         clientVersion: "7.9.0",
       }),
     );
-    const form = new FormData();
-    form.set("fileEntryId", "file-1");
-    form.set("targetDir", "team-b");
+    const form = { fileEntryId: "file-1", targetDir: "team-b" };
     const { executeMoveFile } = await import("@/lib/files/move-operation");
     let failure: unknown;
     try { await executeMoveFile({userId: "user-1", currentTeamId: "team-1", roles: ["operator"]} as never, form, "zh"); } catch (error) { failure = error; }
@@ -202,7 +198,7 @@ describe("PATCH /api/files/[id] move", () => {
 
     // Denials render through storageAccessDeniedCopy: stable reason codes map
     // to localized copy at the boundary.
-    expect(result).toMatchObject({ error: "没有此存储节点或路径的访问授权" });
+    expect(result).toMatchObject({ error: "没有此存储节点或路径的访问授权", code: "FORBIDDEN" });
     expect(assertStorageAccess).toHaveBeenNthCalledWith(
       1,
       expect.objectContaining({

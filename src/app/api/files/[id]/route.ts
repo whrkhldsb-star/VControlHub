@@ -8,7 +8,7 @@ import { executeMoveFile } from "@/lib/files/move-operation";
 import { moveFileWithPolicy } from "@/lib/files/move-with-policy";
 import { FileOperationUncertainError } from "@/lib/storage/operation-result";
 import { renameFileEntry } from "@/lib/files/rename-operation";
-import { entryIdFrom, fileForm, fileResponse, type EntryContext } from "../entry-mutation";
+import { entryIdFrom, fileResponse, type EntryContext } from "../entry-mutation";
 
 const changes = z.discriminatedUnion("operation", [
   z.object({ operation: z.literal("rename"), newName: z.string() }),
@@ -29,15 +29,14 @@ export async function PATCH(request: Request, context: EntryContext) {
   }, async ({ session, body }) => {
     const fileEntryId = await entryIdFrom(context);
     if (body.operation === "rename") {
-      const form = fileForm({ fileEntryId, newName: body.newName });
-      return fileResponse(await renameFileEntry(session, form, await serverT()));
+      return fileResponse(await renameFileEntry(session, { fileEntryId, newName: body.newName }, await serverT()));
     }
 
     const { targetDir, conflictPolicy } = body;
     try {
       const result = conflictPolicy
         ? await moveFileWithPolicy({ session, fileEntryId, targetDir, policy: conflictPolicy })
-        : await executeMoveFile(session, fileForm({ fileEntryId, targetDir }));
+        : await executeMoveFile(session, { fileEntryId, targetDir });
       return fileResponse(result);
     } catch (error) {
       if (error instanceof FileOperationUncertainError) return fileResponse({ error: error.message, needsReconcile: true });
@@ -54,6 +53,6 @@ export async function DELETE(request: Request, context: EntryContext) {
     errorMessage: apiCopy("apiCopy.files.op.failed"),
   }, async ({ session }) => {
     const fileEntryId = await entryIdFrom(context);
-    return fileResponse(await executeDeleteFile(session, fileForm({ fileEntryId })));
+    return fileResponse(await executeDeleteFile(session, { fileEntryId }));
   });
 }
