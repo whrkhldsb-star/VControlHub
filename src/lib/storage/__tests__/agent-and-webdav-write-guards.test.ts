@@ -44,7 +44,6 @@ import { POST as sftp } from "@/app/api/storage/sftp-ops/route";
 import { renameFileEntry } from "@/lib/files/rename-operation";
 import { assertStorageAccess, lockStorageWriteAccess } from "@/lib/storage/access-control";
 import { reconcileBufferWrite } from "@/lib/storage/reconcile-buffer-write";
-import { createAgentFileClient } from "@/lib/storage/agent-file-client";
 import { authenticateWebDavRequest } from "@/lib/webdav/auth";
 import { openRepresentation, putConditionsPass } from "@/lib/webdav/representation";
 import { deletionGeneration } from "@/lib/files/deletion-generation";
@@ -177,17 +176,6 @@ describe("AW2 · agent, storage, and WebDAV", () => {
       expect(putConditionsPass(new Headers({ "If-None-Match": candidate }), true, etag)).toBe(false);
     }
     expect(putConditionsPass(new Headers({ "If-Match": "*" }), true, etag)).toBe(true);
-  });
-
-  it("S4A-P2-6: the AGENT checks the initial version and compares the staged rename identity", async () => {
-    const client = createAgentFileClient(node.id);
-    m.agent.mockResolvedValue({ digest: "b".repeat(64) });
-    const original = await client.renameIdentity(src, "before-rename");
-    expect(await client.renameIdentity("docs/.vcontrolhub-webdav-delete-a.staged")).toBe(original);
-    expect(m.agent.mock.calls.map(args => args[2])).toEqual([{ op: "stat", path: src, step: "rename-identity", version: "before-rename" },
-      { op: "stat", path: "docs/.vcontrolhub-webdav-delete-a.staged", step: "rename-identity" }]);
-    m.agent.mockResolvedValue({ entry: { etag: "legacy-agent" } });
-    await expect(client.renameIdentity(src, "before-rename")).rejects.toThrow();
   });
 
   it("S4A-P2-8: a dismissal survives rerender but not a second deletion of the same row", () => {

@@ -127,8 +127,7 @@ export const agentPublishGuard = new AsyncLocalStorage<(tx: Tx) => Promise<void>
 
 export async function callFileAgent(nodeId: string, channel: Channel, payload: Payload, assertHeld?: () => void) {
   const write = !readOperations.includes(String(payload.op));
-  const readsFile = payload.op === "checksum" || (payload.op === "stat" && payload.step === "rename-identity");
-  const ttl = readsFile || ["publish", "copy", "copy-step"].includes(String(payload.op)) ? 10 * 60_000 : 45_000;
+  const ttl = ["checksum", "publish", "copy", "copy-step"].includes(String(payload.op)) ? 10 * 60_000 : 45_000;
   const expiresAt = new Date(Date.now() + ttl);
   const call = await prisma.$transaction(async (tx) => {
     if (payload.op === "publish") await agentPublishGuard.getStore()?.(tx);

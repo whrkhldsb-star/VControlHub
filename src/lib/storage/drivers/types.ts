@@ -66,6 +66,4 @@ export interface StorageDriver {
   rename(source: string, destination: string, noReplace?: boolean): Promise<void>;
   /** Recovery must fail if a competing writer already occupies the destination. */
   move(source: string, destination: string): Promise<void>;
-  renameIfVersion?(source: string, destination: string, version: string): Promise<void>;
-  renameIdentity?(relativePath: string, version?: string): Promise<string>;
 }

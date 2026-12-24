@@ -33,6 +33,5 @@ export function createAgentDriver(node: StorageNodeWithCredentials): StorageDriv
       return noReplace ? move(source, destination) : client.rename(source, destination);
     },
     move,
-    renameIdentity: client.renameIdentity,
   };
 }

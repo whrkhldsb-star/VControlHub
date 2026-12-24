@@ -59,8 +59,5 @@ export function createWebDavDriver(node: StorageNodeWithCredentials): StorageDri
     },
     rename,
     move: rename,
-    async renameIfVersion(source, destination, version) {
-      await client.rename(source, destination, false, undefined, version);
-    },
   };
 }

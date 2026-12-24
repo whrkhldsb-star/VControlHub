@@ -292,10 +292,8 @@ it("fails closed if the canonical SFTP path changes during staging", async () =>
   expect(end).toHaveBeenCalledOnce();
 });
 
-it("preserves source and destination validators as distinct MOVE conditions", async () => {
+it("binds a WebDAV publication to the destination's validator", async () => {
   const driver = getStorageDriver(nodeFor("WEBDAV"));
-  await driver.renameIfVersion!("source", "held", entry.etag);
-  expect(dav.rename).toHaveBeenCalledWith("source", "held", false, undefined, entry.etag);
   await driver.publish("source", uploadPath, { expectedVersion: entry.etag });
   expect(dav.rename).toHaveBeenLastCalledWith(expect.stringContaining(".vch-upload-"), "source", true, entry.etag);
 });
