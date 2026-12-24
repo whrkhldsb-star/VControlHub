@@ -16,7 +16,6 @@ export interface SettingsFormState {
 }
 
 export interface SettingsPanelProps {
-	show: boolean;
 	settingsForm: SettingsFormState;
 	setSettingsForm: Dispatch<SetStateAction<SettingsFormState>>;
 	modelList: ModelInfo[];

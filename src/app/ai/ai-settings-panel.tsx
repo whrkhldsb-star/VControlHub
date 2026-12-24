@@ -16,7 +16,6 @@ import { X } from "@/components/icons";
 import { IconButton } from "@/components/ui-primitives";
 
 export function AiSettingsPanel({
-  show,
   settingsForm,
   setSettingsForm,
   modelList,
@@ -33,7 +32,6 @@ export function AiSettingsPanel({
   onClose,
 }: SettingsPanelProps) {
   const { t } = useI18n();
-  if (!show) return null;
 
   return (
     <div

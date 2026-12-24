@@ -125,7 +125,7 @@ describe("AiClient inline execution", () => {
 			return {};
 		});
 
-		render(<AiClient userId="user-1" initialProviders={[provider]} initialConversations={[conversation]} capabilities={capabilities} />);
+		render(<AiClient initialProviders={[provider]} initialConversations={[conversation]} capabilities={capabilities} />);
 		await user.click(screen.getByText("磁盘排查"));
 		const card = await screen.findByText("确认后立即在服务器上执行，并在这里显示实时输出。");
 		await user.click(within(card.closest("[data-approval-card]") as HTMLElement).getByRole("button", { name: "确认并执行" }));
@@ -165,7 +165,7 @@ describe("AiClient inline execution", () => {
 			return {};
 		});
 
-		render(<AiClient userId="user-1" initialProviders={[provider]} initialConversations={[conversation]} capabilities={{ ...capabilities, aiCommandPolicy: "always" }} />);
+		render(<AiClient initialProviders={[provider]} initialConversations={[conversation]} capabilities={{ ...capabilities, aiCommandPolicy: "always" }} />);
 		await user.click(screen.getByText("磁盘排查"));
 		await user.click(await screen.findByRole("button", { name: "确认创建请求" }));
 

@@ -107,7 +107,7 @@ describe("AiClient destructive actions", () => {
   });
 
   it("keeps provider controls out of a chat-only workspace", () => {
-    render(<AiClient userId="user-1" initialProviders={[provider]} initialConversations={[]} canManageProviders={false} />);
+    render(<AiClient initialProviders={[provider]} initialConversations={[]} canManageProviders={false} />);
     expect(screen.queryByRole("button", { name: "提供商管理" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /编辑提供商|添加提供商/ })).not.toBeInTheDocument();
   });
@@ -116,7 +116,7 @@ describe("AiClient destructive actions", () => {
     const user = userEvent.setup();
     const confirmSpy = vi.spyOn(window, "confirm");
 
-    render(<AiClient canManageProviders userId="user-1" initialProviders={[provider]} initialConversations={[conversation]} />);
+    render(<AiClient canManageProviders initialProviders={[provider]} initialConversations={[conversation]} />);
 
     await user.click(screen.getByText("生产排障助手"));
     await screen.findByText(/OpenAI · gpt-4o-mini/);
@@ -144,7 +144,7 @@ describe("AiClient destructive actions", () => {
     const confirmSpy = vi.spyOn(window, "confirm");
     vi.mocked(api.patch).mockRejectedValueOnce(new Error("清空失败"));
 
-    render(<AiClient canManageProviders userId="user-1" initialProviders={[provider]} initialConversations={[conversation]} />);
+    render(<AiClient canManageProviders initialProviders={[provider]} initialConversations={[conversation]} />);
     await user.click(screen.getByText("生产排障助手"));
     await screen.findByText(/OpenAI · gpt-4o-mini/);
 
@@ -163,7 +163,7 @@ describe("AiClient destructive actions", () => {
     const user = userEvent.setup();
     const promptSpy = vi.spyOn(window, "prompt");
 
-    render(<AiClient canManageProviders userId="user-1" initialProviders={[provider]} initialConversations={[conversation]} />);
+    render(<AiClient canManageProviders initialProviders={[provider]} initialConversations={[conversation]} />);
     await user.click(screen.getByText("生产排障助手"));
     await screen.findByText(/OpenAI · gpt-4o-mini/);
     await user.click(screen.getByRole("button", { name: "重命名" }));
@@ -188,7 +188,7 @@ describe("AiClient destructive actions", () => {
       if (url === "/api/ai/conversations") throw new Error("offline");
       return { conversation: { ...conversation, messages: [] } };
     });
-    render(<AiClient canManageProviders userId="user-1" initialProviders={[provider]} initialConversations={[]} />);
+    render(<AiClient canManageProviders initialProviders={[provider]} initialConversations={[]} />);
     const [create] = screen.getAllByRole("button", { name: "新对话" });
     if (!create) throw new Error("Missing new conversation button");
     await user.click(create);
@@ -209,12 +209,12 @@ describe("AiClient destructive actions", () => {
     const user = userEvent.setup();
     vi.mocked(api.get).mockResolvedValue({});
 
-    render(<AiClient canManageProviders userId="user-1" initialProviders={[]} initialConversations={[]} />);
+    render(<AiClient canManageProviders initialProviders={[]} initialConversations={[]} />);
 
     await user.click(screen.getAllByRole("button", { name: "新对话" })[0]!);
 
     expect(addToastMock).toHaveBeenCalledWith("error", "请先添加一个 AI 提供商");
-    const dialog = screen.getByRole("dialog", { name: "AI 提供商管理" });
+    const dialog = await screen.findByRole("dialog", { name: "AI 提供商管理" });
     expect(dialog).toHaveAttribute("aria-modal", "true");
     expect(screen.getByLabelText("关闭提供商管理")).toBeInTheDocument();
     expect(api.post).not.toHaveBeenCalled();
@@ -224,7 +224,7 @@ describe("AiClient destructive actions", () => {
     const user = userEvent.setup();
     const confirmSpy = vi.spyOn(window, "confirm");
 
-    render(<AiClient canManageProviders userId="user-1" initialProviders={[provider]} initialConversations={[conversation]} />);
+    render(<AiClient canManageProviders initialProviders={[provider]} initialConversations={[conversation]} />);
 
     await user.click(screen.getByRole("button", { name: "提供商管理" }));
     // Deleting is the provider row's dangerous action, in its menu.
@@ -318,7 +318,7 @@ describe("AiClient destructive actions", () => {
       return new Response(stream, { status: 200 });
     });
 
-    render(<AiClient canManageProviders userId="user-1" initialProviders={[provider]} initialConversations={[conversation]} />);
+    render(<AiClient canManageProviders initialProviders={[provider]} initialConversations={[conversation]} />);
     await user.click(screen.getByText("生产排障助手"));
     await screen.findByText(/OpenAI · gpt-4o-mini/);
     await user.type(screen.getByPlaceholderText(/输入消息/), "重启 nginx");
@@ -394,7 +394,7 @@ describe("AiClient destructive actions", () => {
 
     render(
       <AiClient
-        userId="user-1"
+       
         initialProviders={[provider]}
         initialConversations={[conversation]}
       />,
@@ -423,7 +423,7 @@ describe("AiClient destructive actions", () => {
     const user = userEvent.setup();
     vi.mocked(apiRequest).mockResolvedValueOnce(Response.json({ error: "provider quota exceeded" }, { status: 429 }));
 
-    render(<AiClient canManageProviders userId="user-1" initialProviders={[provider]} initialConversations={[conversation]} />);
+    render(<AiClient canManageProviders initialProviders={[provider]} initialConversations={[conversation]} />);
     await user.click(screen.getByText("生产排障助手"));
     await screen.findByText(/OpenAI · gpt-4o-mini/);
     await user.type(screen.getByPlaceholderText(/输入消息/), "检查磁盘");
@@ -440,7 +440,7 @@ describe("AiClient destructive actions", () => {
   it("preserves /ai?c=<id> on initial mount and strips Next router markers when clearing ?panel=providers", async () => {
     window.history.replaceState({ __NA: true, _N: true }, "", "/ai?c=conv-1&panel=providers");
 
-    render(<AiClient canManageProviders userId="user-1" initialProviders={[provider]} initialConversations={[conversation]} />);
+    render(<AiClient canManageProviders initialProviders={[provider]} initialConversations={[conversation]} />);
 
     expect(await screen.findByRole("dialog", { name: "AI 提供商管理" })).toBeInTheDocument();
     expect(await screen.findByText(/OpenAI · gpt-4o-mini/)).toBeInTheDocument();

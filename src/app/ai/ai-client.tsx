@@ -12,10 +12,9 @@ import { AiChatHeader } from "./ai-chat-header";
 import { AiComposerToolbar } from "./ai-composer-toolbar";
 import { AiEmptyState } from "./ai-empty-state";
 import { attachmentCapabilities } from "./ai-file-helpers";
-import { AiInputAreaLazy } from "./ai-input-area-lazy";
+import { AiInputArea } from "./ai-input-area";
+import { AiProviderPanelLazy, AiSettingsPanelLazy } from "./ai-lazy-panels";
 import { AiMessageList } from "./ai-message-list";
-import { AiProviderPanelLazy } from "./ai-provider-panel-lazy";
-import { AiSettingsPanelLazy } from "./ai-settings-panel-lazy";
 import { AiSidebar } from "./ai-sidebar";
 import { AiWorkspaceDialogs } from "./ai-workspace-dialogs";
 import type { AiServerOption, ConvItem, Provider, ToolApprovalNeeded } from "./ai-types";
@@ -43,8 +42,6 @@ export function AiClient({
   initialPinnedServerId = null,
   pinnedServerRejected = false,
 }: {
-  /** Kept optional for older tests/call-sites; auth is session/API-backed. */
-  userId?: string;
   initialProviders: Provider[];
   initialConversations: ConvItem[];
   /** Prefilled composer text (e.g. ?q= "Ask AI" deep links from ops pages). */
@@ -62,6 +59,9 @@ export function AiClient({
   const { t } = useI18n();
   const { addToast } = useToast();
   const [showProviders, setShowProviders] = useState(false);
+  // Fetched when it is opened first; it stays then, because it keeps a half-edited provider while it is closed.
+  const [providersOpened, setProvidersOpened] = useState(false);
+  if (showProviders && !providersOpened) setProvidersOpened(true);
   const [showSidebar, setShowSidebar] = useState(false);
   const [dismissedCapNotice, setDismissedCapNotice] = useState<string | null>(null);
   const { workspace: navigation, initialActiveConvId, highlightActionId } = useAiNavigation({
@@ -316,13 +316,12 @@ export function AiClient({
             />
             {/* The settings open as a sheet over the top of the transcript: the transcript keeps its size. */}
             <div className="relative flex min-h-0 flex-1 flex-col">
-              <AiSettingsPanelLazy
-                show={showSettings}
+              {showSettings ? <AiSettingsPanelLazy
                 {...settings.panel}
                 {...provider.modelSettings}
                 currentMode={automation.hostingEnabled ? automation.effective.effective : null}
                 onClose={closeSettings}
-              />
+              /> : null}
               <AiMessageList
                 messages={messages}
                 unsent={composer.unsent && { ...composer.unsent, retry: handleSend }}
@@ -354,7 +353,7 @@ export function AiClient({
               />
             </div>
             <AiAttachmentsPreview enableVision={activeConv.enableVision} {...composer.previewProps} />
-            <AiInputAreaLazy
+            <AiInputArea
               {...composer.inputProps}
               activeConv={activeConv}
               handleSend={handleSend}
@@ -387,7 +386,7 @@ export function AiClient({
         )}
       </div>
 
-      {canManageProviders && <AiProviderPanelLazy
+      {canManageProviders && providersOpened && <AiProviderPanelLazy
         show={showProviders}
         {...provider.providerPanel}
         onClose={() => setShowProviders(false)}

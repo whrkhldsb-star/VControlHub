@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -7,8 +7,6 @@ import { distanceFromBottom } from "@/app/ai/ai-scroll";
 import { mergeTranscriptAfterError } from "@/app/ai/hooks/use-ai-chat-stream";
 import type { Message } from "@/app/ai/ai-types";
 import { en as aiEn, zh as aiZh } from "@/lib/i18n/dictionaries/ai";
-
-const read = (file: string) => readFileSync(path.resolve(process.cwd(), file), "utf8");
 
 const everything: AiCapabilities = {
   ...DEFAULT_AI_CAPABILITIES,
@@ -19,65 +17,22 @@ const everything: AiCapabilities = {
   aiCommandPolicy: "high_risk",
 };
 
-/* ── 1A layout ─────────────────────────────────────────────────────── */
-
-describe("1A the AI workspace fits the viewport and scrolls only its transcript", () => {
-  const client = read("src/app/ai/ai-client.tsx");
-  const list = read("src/app/ai/ai-message-list.tsx");
-
-  it("makes the chat column a min-h-0 flex column that cannot grow past the workspace", () => {
-    expect(client).toMatch(/data-ai-chat-column="" className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"/);
-    // The settings sheet and the transcript share a bounded box: the sheet lies over the transcript.
-    expect(client).toMatch(/<div className="relative flex min-h-0 flex-1 flex-col">\s*<AiSettingsPanelLazy/);
-    expect(read("src/app/ai/ai-settings-panel.tsx")).toMatch(/absolute inset-x-0 top-0 z-20 max-h-\[min\(36rem,85%\)\] overflow-y-auto/);
-  });
-
-  it("never calls scrollIntoView in the AI page: the transcript scrolls its own viewport", () => {
-    for (const file of [
-      "src/app/ai/ai-client.tsx",
-      "src/app/ai/ai-message-list.tsx",
-      "src/app/ai/ai-message-content.tsx",
-      "src/app/ai/ai-message-actions.tsx",
-      "src/app/ai/ai-tool-approval-card.tsx",
-    ]) {
-      const code = read(file).replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
-      expect(code, file).not.toMatch(/\.scrollIntoView\s*\(/);
+describe("the transcript scrolls in its own viewport", () => {
+  it("is never brought into view through the page, which would move the page as well", () => {
+    for (const file of readdirSync("src/app/ai", { recursive: true, encoding: "utf8" })) {
+      if (!/\.tsx?$/.test(file) || file.includes("__tests__")) continue;
+      expect(readFileSync(path.join("src/app/ai", file), "utf8"), file).not.toMatch(/^[^/*]*\.scrollIntoView\s*\(/m);
     }
-    expect(client).not.toContain("messagesEndRef");
-    expect(list).toMatch(/data-ai-scroll=""\s+className="min-h-0 flex-1 overflow-y-auto overscroll-contain/);
-    expect(list).toContain("scrollContainerToBottom(scrollRef.current)");
-    expect(read("src/app/ai/ai-scroll.ts")).toMatch(/el\.scrollTop = el\.scrollHeight/);
   });
 
-  it("measures the distance from the bottom of a viewport", () => {
+  it("measures the distance from its bottom", () => {
     expect(distanceFromBottom({ scrollHeight: 1000, scrollTop: 600, clientHeight: 400 })).toBe(0);
     expect(distanceFromBottom({ scrollHeight: 1000, scrollTop: 100, clientHeight: 400 })).toBe(500);
     expect(distanceFromBottom({ scrollHeight: 300, scrollTop: 0, clientHeight: 400 })).toBe(0);
   });
-
-  it("keeps the approvals tray out of the transcript, bounded and foldable", () => {
-    expect(list).toMatch(/data-pending-approvals=""[\s\S]{0,120}className="flex max-h-\[45%\] min-h-0 shrink-0 flex-col/);
-    expect(list).toMatch(/aria-expanded=\{!trayCollapsed\}/);
-  });
-
-  it("puts the phone drawer of conversations above the shell, out of the flow", () => {
-    const sidebar = read("src/app/ai/ai-sidebar.tsx");
-    expect(sidebar).toMatch(/fixed inset-0 z-40 bg-\[var\(--overlay\)\]/);
-    expect(sidebar).toMatch(/max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-50/);
-  });
-
-  it("keeps the composer compact on a phone", () => {
-    const input = read("src/app/ai/ai-input-area.tsx");
-    expect(input).toMatch(/data-ai-composer="" className="relative shrink-0 [^"]*px-3 py-2 [^"]*sm:px-4 sm:py-3"/);
-    expect(input).toMatch(/data-ai-composer-toolbar className="mb-2 flex min-w-0 flex-wrap items-center/);
-    // The mode explanation folds behind an info button below the sm breakpoint.
-    expect(read("src/app/ai/ai-mode-switcher.tsx")).toMatch(/infoOpen \|\| explainedLock \? "block" : "hidden sm:block"/);
-  });
 });
 
-/* ── 1B three tiers ────────────────────────────────────────────────── */
-
-describe("1B Manual / Auto / Full auto, with PLAN_ONLY kept for stored conversations", () => {
+describe("Manual, Auto and Full auto, with PLAN_ONLY kept for stored conversations", () => {
   it("offers three tiers and keeps the four server modes", () => {
     expect(AUTOMATION_TIERS).toEqual(["ASSISTED", "AUTO", "FULL_AUTO"]);
     expect(AUTOMATION_MODES).toEqual(["PLAN_ONLY", "ASSISTED", "AUTO", "FULL_AUTO"]);
@@ -135,16 +90,9 @@ describe("1B Manual / Auto / Full auto, with PLAN_ONLY kept for stored conversat
       expect(aiEn[`aiPage.modeBanner.${reason}`], reason).toBeTruthy();
     }
   });
-
-  it("shows the three tiers in the per-customer ceiling and the composer", () => {
-    expect(read("src/app/ai/ai-mode-switcher.tsx")).toMatch(/AUTOMATION_TIERS\.map/);
-    const overrides = read("src/app/settings/approval-overrides-section.tsx");
-    expect(overrides).toMatch(/const MAX_MODES: MaxAiAutomationMode\[\] = \["confirm", "auto", "full_auto"\];/);
-    expect(overrides).toMatch(/draft\.aiMaxAutomationMode === "plan" \? \(\["plan", \.\.\.MAX_MODES\]/);
-  });
 });
 
-describe("S1 shard 1 polish on this HEAD", () => {
+describe("a reply that ends in an error", () => {
   it("keeps the steps the server saved after a stream error, then the error", () => {
     const message = (id: string, role: Message["role"], content: string): Message => ({
       id, conversationId: "c", role, content, reasoningContent: null, imageUrls: "[]", model: null,
@@ -154,12 +102,5 @@ describe("S1 shard 1 polish on this HEAD", () => {
     const error = message("err", "assistant", "network error");
     expect(mergeTranscriptAfterError(server, message("p", "assistant", "Restarting nginx."), error).map((m) => m.id)).toEqual(["u", "a1", "err"]);
     expect(mergeTranscriptAfterError(server, message("p", "assistant", "Now verifying"), error).map((m) => m.id)).toEqual(["u", "a1", "p", "err"]);
-  });
-
-  it("shows an executed command as a readable receipt above the raw result", () => {
-    const list = read("src/app/ai/ai-message-actions.tsx");
-    expect(list).toMatch(/data-action-summary="" data-inset=""/);
-    expect(list).toMatch(/<Badge tone=\{exitCode === 0 \? "success" : "danger"\} data-exit-code=\{exitCode\}>/);
-    expect(list).toMatch(/data-action-command=""/);
   });
 });

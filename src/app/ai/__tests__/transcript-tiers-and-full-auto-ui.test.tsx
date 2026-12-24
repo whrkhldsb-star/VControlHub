@@ -336,7 +336,6 @@ describe("the settings open as a sheet over the transcript", () => {
 		const onClose = vi.fn();
 		render(
 			<AiSettingsPanel
-				show
 				settingsForm={{ model: "gpt-4o", systemPrompt: "", temperature: 0.7, maxTokens: 4096, topP: 1, frequencyPenalty: 0, presencePenalty: 0, enableVision: false, hostingEnabled: true }}
 				setSettingsForm={vi.fn()}
 				modelList={[]}
