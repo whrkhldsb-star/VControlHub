@@ -3,7 +3,6 @@ import { openManagedLocalFile } from "@/lib/storage/open-local-file";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { getServerLocale } from "@/lib/i18n/translations";
 import { Readable } from "node:stream";
-import { openSftpRead } from "@/lib/ssh/sftp-transfer";
 import { SFTP_TRANSFER_IDLE_TIMEOUT_MS } from "@/lib/ssh/sftp-timeout";
 import { z } from "zod";
 
@@ -18,7 +17,7 @@ import {
   normalizeRemoteTargetPath,
   toClientStorageError,
 } from "@/lib/storage/remote-path";
-import { assertRemotePathContained } from "@/lib/storage/remote-containment";
+import { assertRemotePathContained, openContainedSftpRead } from "@/lib/storage/remote-containment";
 import {
   parseStorageRange,
   storageStreamResponse,
@@ -202,18 +201,11 @@ export async function GET(
           status: 400,
         });
       }
-      try {
-        normalizedRemotePath = await assertRemotePathContained({ ...connectionCredentials, signal: request.signal }, node.basePath, normalizedRemotePath);
-      } catch (error) {
-        if (error instanceof ValidationError) {
-          return jsonResponse(toClientStorageError(error.message), { status: 400 });
-        }
-        throw error;
-      }
-
-      let file: Awaited<ReturnType<typeof openSftpRead>> | undefined;
+      const connection = { ...connectionCredentials, signal: request.signal };
+      let file: Awaited<ReturnType<typeof openContainedSftpRead>> | undefined;
       try {
         if (usesAgentOnly(connectionCredentials)) {
+          normalizedRemotePath = await assertRemotePathContained(connection, node.basePath, normalizedRemotePath);
           const buffer = await readRemoteFile({ ...connectionCredentials, remotePath: normalizedRemotePath });
           const range = parseStorageRange(request.headers.get("range"), buffer.length);
           if (range instanceof Response) return range;
@@ -242,7 +234,8 @@ export async function GET(
           readyTimeout: 15000,
           timeout: 10000,
         }, request.signal);
-        file = await openSftpRead(client, normalizedRemotePath, request.signal);
+        // Contained and read on one connection, as the file manager's download does: one handshake per range request.
+        file = await openContainedSftpRead(client, connection, node.basePath, normalizedRemotePath);
         const range = parseStorageRange(request.headers.get("range"), file.stats.size);
         if (range instanceof Response) {
           file.close();
@@ -259,6 +252,7 @@ export async function GET(
         });
       } catch (error) {
         file?.close();
+        if (error instanceof ValidationError) return jsonResponse(toClientStorageError(error.message), { status: 400 });
         // Typed errors already carry the real reason and status — the agent-only
         // read path throws BusinessError("agent-only reads are limited to 5 MB")
         // at 422, and flattening that into the generic 502 below told the user

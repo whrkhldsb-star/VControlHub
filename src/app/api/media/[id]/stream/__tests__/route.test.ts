@@ -100,6 +100,8 @@ function mockRemoteStream() {
     end,
     sftp: (cb: (err: Error | null, sftp: unknown) => void) =>
       cb(null, {
+        // The containment check resolves the path on the same connection that reads it.
+        realpath: (remotePath: string, done: (error: null, resolved: string) => void) => done(null, remotePath),
         open: (_path: string, _flags: string, done: (error: null, handle: Buffer) => void) => done(null, Buffer.from("file")),
         close: vi.fn(),
         end: vi.fn(),
