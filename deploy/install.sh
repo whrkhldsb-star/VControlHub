@@ -808,13 +808,6 @@ auto_generate_env_secrets() {
  fi
  fi
 
-  # The SSH_WS_ALLOWED_ORIGINS auto-set logic lives in generate_or_validate_env()
-# (lines 419-444) — it covers both domain and IP-only modes with localhost fallbacks.
-# This block below is removed to avoid double-execution with wrong :NEXT_PORT suffix.
-#
-# ── SSH_WS_ALLOWED_ORIGINS ───────────────────────────────────────
-# (consolidated into generate_or_validate_env below)
-
  # ── AUTH_SESSION_COOKIE_NAME, ISSUER, AUDIENCE ───────────────────
  if is_placeholder_value "${AUTH_SESSION_COOKIE_NAME:-}" || [ -z "${AUTH_SESSION_COOKIE_NAME:-}" ]; then
  local cookie_name="${APP_SLUG}-session"
