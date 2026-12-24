@@ -69,7 +69,7 @@ npm run db:seed
 
 `db:seed` 会创建/更新权限、角色和初始管理员；再次执行不会覆盖已修改过的管理员密码。
 
-上面的命令适用于新建的空数据库。升级已有数据的数据库时改用发布迁移 `node scripts/release-migrate.mjs --pre-migrate-backup --seed`（`deploy.sh`、`deploy/upgrade.sh` 都这样做）：它在迁移之后还会用 `ENCRYPTION_KEY` 加密旧版本留下的明文凭据；某个已保存的凭据无法用当前密钥解开时，它会停止并列出表、列和行 id，详见 `deploy/README.md` 的“统一发布迁移”。
+上面的命令适用于新建的空数据库。升级已有数据的数据库时改用发布迁移 `node scripts/release-migrate.mjs --pre-migrate-backup --seed`（`deploy/install.sh`、`deploy/upgrade.sh` 都这样做）：它在迁移之后还会用 `ENCRYPTION_KEY` 加密旧版本留下的明文凭据；某个已保存的凭据无法用当前密钥解开时，它会停止并列出表、列和行 id，详见 `deploy/README.md` 的“统一发布迁移”。
 
 ## 6. 构建与启动
 
@@ -79,7 +79,7 @@ npm run build:runtime
 NODE_ENV=production NEXT_HOST=127.0.0.1 PORT=3000 npm run start
 ```
 
-`npm run build` 默认会拒绝执行：它先检查本机的 `vcontrolhub-next.service`，避免在正在提供服务的目录上直接覆盖 `.next`。首次手动安装时这个服务还不存在，所以用 `VCONTROLHUB_ALLOW_BUILD=1` 明确放行。服务运行起来之后不要再这样构建，更新请用 `sudo bash deploy.sh`（它在独立目录里构建，再切换）。
+`npm run build` 默认会拒绝执行：它先检查本机的 `vcontrolhub-next.service`，避免在正在提供服务的目录上直接覆盖 `.next`。首次手动安装时这个服务还不存在，所以用 `VCONTROLHUB_ALLOW_BUILD=1` 明确放行。服务运行起来之后不要再这样构建，更新请用 `sudo SKIP_PULL=1 bash deploy/upgrade.sh`（它在独立目录里构建，再切换，并按新版本的模板重写 systemd 单元）。
 
 SSH WebSocket 代理另启一个进程：
 
@@ -87,7 +87,7 @@ SSH WebSocket 代理另启一个进程：
 SSH_WS_HOST=127.0.0.1 SSH_WS_PORT=3001 npm run start:ssh-ws
 ```
 
-生产建议使用 `deploy/systemd/` 下模板创建 systemd 服务。
+生产建议使用 `deploy/systemd/` 下模板创建 systemd 服务。`deploy/upgrade.sh` 按新版本的模板重写这些单元（见 `deploy/README.md`），自己的设置请写入 `systemctl edit <单元>` 生成的 drop-in。
 
 ## 7. 反向代理
 

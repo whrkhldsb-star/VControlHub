@@ -10,7 +10,7 @@ if (process.env.VCONTROLHUB_ALLOW_BUILD === "1") process.exit(0);
 
 const service = process.env.NEXT_SYSTEMD_SERVICE || "vcontrolhub-next.service";
 // A checkout that is not an installation (development, a first manual install) has no such service, and the
-// refusals below used to end at "use deploy.sh", which does not apply there. The way through is explicit, so
+// upgrade the refusals below point to does not apply there. The way through is explicit, so
 // that an installation whose service has another name is never built over by accident.
 const NOT_AN_INSTALLATION =
 	"If this directory is not a running installation (a development checkout, a first manual install),\n" +
@@ -27,7 +27,7 @@ try {
 	if (state !== "active") {
 		console.error(
 			`Refusing an uncoordinated production build in ${process.cwd()}.\n` +
-			"Use sudo bash deploy.sh; it owns the deployment lock and authorizes the build only after stopping the service.\n" +
+			"Use sudo SKIP_PULL=1 bash deploy/upgrade.sh: it holds the deployment lock and builds outside the served directory.\n" +
 			NOT_AN_INSTALLATION,
 		);
 		process.exit(2);
@@ -40,7 +40,7 @@ try {
 
 	console.error(
 		`Refusing to overwrite .next while ${service} is serving ${buildCwd}.\n` +
-		"Use sudo bash deploy.sh so the deployment is locked, the service is stopped, and smoke checks run before handoff.",
+		"Use sudo SKIP_PULL=1 bash deploy/upgrade.sh: it builds under the deployment lock outside this directory, stops the service only to switch, and checks the new release before handing over.",
 	);
 	process.exit(2);
 } catch {

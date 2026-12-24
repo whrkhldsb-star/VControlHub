@@ -121,7 +121,7 @@ On Linux outside CI, `npm run build` first asks systemd about
 installation is being overwritten — which includes a checkout on a machine
 that has no such service. In a checkout that is not an installation, run the
 full gate as `VCONTROLHUB_ALLOW_BUILD=1 npm run ci:local:full`. Never set it in
-the directory an installation serves; use `deploy.sh` there.
+the directory an installation serves; use `deploy/upgrade.sh` there.
 
 ## Routes and permissions
 
@@ -211,7 +211,7 @@ JSON
 |---|---|
 | Job-level `NODE_ENV=production` before `npm ci` | Skips devDependencies → missing `@tailwindcss/postcss` |
 | Prisma `mockImplementation(async () => …)` without cast | Fails `tsc` (PrismaPromise ≠ Promise) — use `@/test/prisma-mock` |
-| Bare `npm run build` on the live host | Blocked by `guard-live-next-build.mjs`; use `deploy.sh` |
+| Bare `npm run build` on the live host | Blocked by `guard-live-next-build.mjs`; use `deploy/upgrade.sh` |
 | Dual health UIs | Deleted; use `/health` + `/vps-status` only |
 | Loading the bcrypt addon only inside test worker threads | Once the last worker holding it has exited, every later worker fails with `Module did not self-register`, so which files fail depends on the order they run in (a warm Vitest cache reorders them). `src/test/global-setup.ts` holds the addon in the main process for the whole run — keep it |
 | A route that reads a large body behind `src/proxy.ts` | Next passes the route only the first `proxyClientMaxBodySize` bytes (34 MiB, `next.config.ts`) and does not fail the request. Keep the route's limit under it (`src/__tests__/next-config.test.ts` compares them), or leave the route out of the proxy's matcher and have it make the CSRF check and add the response headers itself |
@@ -421,7 +421,7 @@ Docker and every native installer run the same release migration,
 `scripts/release-migrate.mjs`, so containers and hosts reach the same data
 state after an upgrade. `docker-entrypoint.sh`, `deploy/install.sh` and
 `deploy/upgrade.sh` (through `apply_release_migrations` in `deploy/package.sh`)
-and `deploy.sh` call it. Under one PostgreSQL **session** advisory lock it
+call it. Under one PostgreSQL **session** advisory lock it
 reruns the reviewed-migration preflight (`deploy/check-upgrade-migrations.mjs`),
 optionally snapshots the database, applies `prisma migrate deploy` (data
 migrations included), seals stored secrets that older releases left in plain

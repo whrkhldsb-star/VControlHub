@@ -285,9 +285,13 @@ Docker 入口脚本、`deploy/install.sh`、`deploy/upgrade.sh`、`deploy.sh`、
 | `SKIP_PRE_MIGRATE_BACKUP` | `false` | 设为 `true` 时跳过迁移前快照、直接迁移。仅在已有可用备份时使用，例如刚做过数据库卷快照，或数据库服务端版本高于镜像内置的 `pg_dump` 而导致导出失败。用完请改回 `false`。 |
 | `PRE_MIGRATE_BACKUP_KEEP` | `5` | 保留最新的若干份 `pre-migrate-*.sql.gz`，更早的在新快照写入成功后删除。非数字按 `5` 处理，最小为 `1`。 |
 
-原生部署的 `deploy.sh`、`deploy/install.sh`（在已有数据的主机上重装）、`deploy/upgrade.sh` 和 Windows 发布脚本都以 `--pre-migrate-backup` 调用发布迁移，采用相同的两个变量：存在待应用的迁移时先写入快照，失败则中止；成功后只保留最新的 `PRE_MIGRATE_BACKUP_KEEP` 份。较早版本的 `deploy/upgrade.sh` 写入的 `pre-upgrade-*.sql.gz` 按文件名中的时间戳与 `pre-migrate-*.sql.gz` 一起计数清理；定时备份按自己的保留策略处理。Linux 安装器以独立的构建账户运行发布迁移，快照先写入备份目录旁的私有目录，完成后由安装器移入备份目录并设为与该目录相同的属主、权限 600。在已运行的安装上重装时，`deploy/install.sh` 先在私有目录里构建新程序（预构建包自带），然后才停服务、迁移，迁移成功后才替换程序；替换之前任何一步失败，都会重新启动刚才停掉的服务。
+原生部署的 `deploy/install.sh`（在已有数据的主机上重装）、`deploy/upgrade.sh` 和 Windows 发布脚本都以 `--pre-migrate-backup` 调用发布迁移，采用相同的两个变量：存在待应用的迁移时先写入快照，失败则中止；成功后只保留最新的 `PRE_MIGRATE_BACKUP_KEEP` 份。较早版本的 `deploy/upgrade.sh` 写入的 `pre-upgrade-*.sql.gz` 按文件名中的时间戳与 `pre-migrate-*.sql.gz` 一起计数清理；定时备份按自己的保留策略处理。Linux 安装器以独立的构建账户运行发布迁移，快照先写入备份目录旁的私有目录，完成后由安装器移入备份目录并设为与该目录相同的属主、权限 600。在已运行的安装上重装时，`deploy/install.sh` 先在私有目录里构建新程序（预构建包自带），然后才停服务、迁移，迁移成功后才替换程序；替换之前任何一步失败，都会重新启动刚才停掉的服务。
 
-脚本记录 systemd 状态，再停服务、迁移数据库（存在待应用的迁移时先写入 `pre-migrate-*.sql.gz` 快照）并切换整个发布目录。运行数据和环境文件随目录切换保留原路径。启动、就绪探测或部署检查失败时，脚本恢复旧代码、客户文件以及先前运行的服务，数据库保留已执行的迁移，最新的迁移前快照即为迁移前的数据库。成功后旧代码保存在 `$APP_DIR/dist.releases/`，保留最近 3 份，更早的自动删除：每份是一套约 1.5 GB 的完整程序。`UPGRADE_RELEASES_KEEP` 设为其他份数，最少 1 份。升级沿用已安装的 systemd 和反向代理配置。
+脚本记录 systemd 状态，再停服务、迁移数据库（存在待应用的迁移时先写入 `pre-migrate-*.sql.gz` 快照）并切换整个发布目录。运行数据和环境文件随目录切换保留原路径。启动、就绪探测或部署检查失败时，脚本恢复旧代码、客户文件以及先前运行的服务，数据库保留已执行的迁移，最新的迁移前快照即为迁移前的数据库。成功后旧代码保存在 `$APP_DIR/dist.releases/`，保留最近 3 份，更早的自动删除：每份是一套约 1.5 GB 的完整程序。`UPGRADE_RELEASES_KEEP` 设为其他份数，最少 1 份。
+
+升级沿用已安装的反向代理配置，systemd 单元则按新版本的模板重写：停服务之前在工作目录里渲染，并用 `systemd-analyze verify` 检查，有单元被拒绝时升级在停服务前中止；切换目录之后、启动服务之前才写入。取值与安装器一样来自环境文件，环境文件里没有的（`User=`、Node.js 路径、`PATH`、端口、站点名称）沿用已安装单元的；两者不一致时单元保持原样，升级结束时说明原因。已安装单元可写入的路径只要在本机存在，就继续留在 `ReadWritePaths` 中。`<单元>.d/` 里的 drop-in 不动，只删除旧版升级写入、内容完全一致的 `25-vcontrolhub-aria2-check.conf`。安装里没有的单元不补装，只有备份服务和定时器都缺时，按安装器的做法补上并启用定时器。被替换的单元文件在升级失败时随旧代码一起恢复，成功后保存在 `dist.releases/<名称>/systemd-units/`。已安装单元里两个版本的模板都没有的行不再保留，升级结束时逐行列出：自己的设置请写入 `systemctl edit <单元>` 生成的 drop-in，升级会保留它。
+
+环境文件缺少较新版本需要的 `STORAGE_DIRECT_ACCESS_SECRET` 时，升级把同一个值写入环境文件和 `.env.runtime`，已有的值不替换。另一个部署持有部署锁，或安装目录里有 `.restore.lock`（恢复正在进行或中途停止）时，升级不做任何改动，以退出码 75 结束。根目录的 `deploy.sh` 只把所在目录交给 `SKIP_PULL=1 deploy/upgrade.sh`，2027-06-30 之后删除。
 
 `SKIP_PRE_MIGRATE_BACKUP=true` 跳过迁移前快照（原变量 `SKIP_PRE_BACKUP=1` 暂时仍有同样效果）。`SKIP_POST_CHECK=1` 跳过扩展自检，启动和本机就绪检查仍会执行。`CHECK_PUBLIC_URL=https://your.example.com` 增加公网检查。`SKIP_BUILD=1` 需要提供独立、完整的预构建版本。旧版安装首次升级可使用最新的一键菜单，菜单会从目标提交读取升级驱动。
 

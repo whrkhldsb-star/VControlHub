@@ -39,7 +39,7 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"      # 
 
 ## 生产构建与运行（Windows）
 
-Linux 生产环境的入口是 `deploy.sh` / systemd。Windows 使用 PowerShell 安装入口；先安装 Node.js 22.22.2+（22.x）、24.15+（24.x）或 26+ 和 PostgreSQL 14+，准备 `.env.local`，再在管理员 PowerShell 中执行：
+Linux 生产环境的入口是 `deploy/install.sh`、`deploy/upgrade.sh` / systemd。Windows 使用 PowerShell 安装入口；先安装 Node.js 22.22.2+（22.x）、24.15+（24.x）或 26+ 和 PostgreSQL 14+，准备 `.env.local`，再在管理员 PowerShell 中执行：
 
 ```powershell
 ./deploy/windows/install.ps1
@@ -95,7 +95,7 @@ Windows Server 2019/2022/2025 或受支持的 Windows 10/11 可启用 Microsoft 
 | 纳管 Windows RDP 服务器（作为被管对象） | ⚠️ 需 guacd | 连接远端 Windows 服务器的 3389 端口；管理端 Windows 主机需另行运行 guacd（例如 WSL2），Linux 管理端按现有部署配置 |
 | 纳管 Windows 云盘 | ✅ 需 OpenSSH Server | SFTP 浏览、中转预览与下载；托管直连网关需管理员权限，公网建议配 HTTPS 反代 |
 | `deploy/windows/install.ps1` | ⚠️ 需实机验收 | 已通过 PowerShell 语法检查；生产构建、迁移与开机任务仍需在目标 Windows 版本上端到端验证，PostgreSQL 和 HTTPS 反代需预先准备 |
-| `deploy.sh`、Linux `install.sh`、`bootstrap.sh`、Makefile、`scripts/*.sh` | ❌ 不适用 | Linux 部署/CI 专用脚本（依赖 bash/apt/systemd） |
+| `deploy/upgrade.sh`、`deploy.sh`、Linux `install.sh`、`bootstrap.sh`、Makefile、`scripts/*.sh` | ❌ 不适用 | Linux 部署/CI 专用脚本（依赖 bash/apt/systemd） |
 | `ci:local`、`dast:baseline`、`release:package` | ❌ 不适用 | 同上，bash 脚本入口 |
 
 ### 已知限制

@@ -2215,9 +2215,9 @@ Windows 原生部署与“从 Linux Hub 管理远程 Windows”是两件事。�
 
 ### 21.4 升级与回滚设计
 
-推荐通过生命周期入口或 `deploy.sh` 部署。当前部署流程会在独立暂存目录准备依赖、生成 Prisma 客户端、构建 Next 和运行时、检查资产，再执行数据库迁移和短时运行产物切换。
+推荐通过生命周期入口或 `deploy/upgrade.sh` 升级。升级在独立暂存目录准备依赖、生成 Prisma 客户端、构建 Next 和运行时，然后停服务、执行数据库迁移、切换整个发布目录，并按新版本的模板重写 systemd 单元。
 
-它保留旧运行产物及相关配置，用于新版本健康检查失败时恢复。构建阶段尽量不破坏正在服务的 `.next`；直接在生产运行目录执行普通构建会受到保护。
+它保留旧程序和被替换的单元文件，用于新版本启动或检查失败时恢复。构建阶段尽量不破坏正在服务的 `.next`；直接在生产运行目录执行普通构建会受到保护。
 
 运行产物回滚不等于数据库迁移自动反向执行。涉及数据库结构或业务数据的变更，需要确认旧程序兼容，或使用事先验证的数据库恢复方案。
 
@@ -2257,7 +2257,7 @@ CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用
 
 测试通过说明相应场景得到验证，不等于第三方云账单、每家 WebDAV 厂商、所有快捷服务和每种 Windows 安装环境都完成了实机认证。
 
-依据：[部署说明](../deploy/README.md)、[部署脚本](../deploy.sh)、[Windows 开发运行](windows-development.md)、[CI 门禁](ci-gates.md)、[package scripts](../package.json)。
+依据：[部署说明](../deploy/README.md)、[升级脚本](../deploy/upgrade.sh)、[Windows 开发运行](windows-development.md)、[CI 门禁](ci-gates.md)、[package scripts](../package.json)。
 
 <a id="workflows"></a>
 

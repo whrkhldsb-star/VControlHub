@@ -55,10 +55,10 @@ sudo DOMAIN=cloud.example.com bash bootstrap.sh
 cd /opt/VControlHub
 # 先备份数据库、配置、密钥及运行数据，并确认工作区没有未保存修改
 # 获取并审查需要部署的版本后：
-sudo bash deploy.sh
+sudo SKIP_PULL=1 bash deploy/upgrade.sh
 ```
 
-`deploy.sh` 执行生产构建、数据库迁移、服务更新与 smoke checks。不要在正在提供服务的 `.next` 目录上直接运行普通构建替代部署流程。
+`deploy/upgrade.sh` 在独立目录构建新版本，再停服务、迁移数据库、切换整个发布目录，并按新版本的模板重写 systemd 单元，然后启动并检查；任何一步失败都恢复旧版本和旧单元。不带 `SKIP_PULL=1` 时它先从 `origin` 获取 `UPGRADE_REF`（默认 `main`）。`deploy.sh` 仍可调用，它把所在目录交给同一个升级，2027-06-30 之后删除。不要在正在提供服务的 `.next` 目录上直接运行普通构建替代部署流程。
 
 ## 本地开发
 
