@@ -42,13 +42,13 @@ test("media image upload, search, favorite, tag, detail and image-bed publish", 
 	const filename = `qa-image-${randomUUID()}.png`;
 	await login(page);
 	await page.goto("/media?type=image");
-	const panel = page.getByRole("heading", { name: /图片图床工作区|Image.*workspace/i }).locator("xpath=ancestor::section[1]");
-	await panel.getByRole("button", { name: /加载存储节点|Load storage nodes/i }).click();
-	await panel.getByLabel(/存储节点|Storage node/i).selectOption("node_local_default");
-	await panel.getByLabel(/上传到存储目录|Upload to directory/i).fill(fixtureNames().media);
+	const panel = page.getByRole("heading", { name: /图片发布工作流|Image publish workflow/i }).locator("xpath=ancestor::section[1]");
+	// The node list is read when the panel opens; selectOption waits for the option to be there.
+	await panel.getByLabel(/^(?:存储节点|Storage node)$/i).selectOption("node_local_default");
+	await panel.getByLabel(/^(?:存储目录|Directory)$/i).fill(fixtureNames().media);
 	const buffer = await readFile(path.join(process.cwd(), "public/icon-192x192.png"));
 	await panel.locator('input[type="file"]').setInputFiles({ name: filename, mimeType: "image/png", buffer });
-	await expect(panel.getByRole("status").last()).toContainText(/上传完成|Upload complete/i, { timeout: 30_000 });
+	await expect(panel.getByRole("status", { name: /图片上传进度|Image upload progress/i })).toContainText(/上传完成|Upload complete/i, { timeout: 30_000 });
 	await waitForMediaScan(page.request, (await startMediaScan(page)).id);
 
 	await page.getByRole("searchbox", { name: /搜索媒体|Search media/i }).fill(filename);

@@ -57,7 +57,7 @@ export const zh: Record<string, string> = {
 	"mediaPage.tagFilter.titleToggleOff": "再次点击取消 #{tag} 筛选",
 	"mediaPage.tagFilter.titleApply": "筛选 #{tag}",
 	"mediaPage.upload.title": "图片发布工作流",
-	"mediaPage.upload.desc": "在这里选择存储节点批量上传；已入库图片卡片可直接发布外链，外链历史进入“外链中心”统一复制和审计。",
+	"mediaPage.upload.desc": "在这里选择存储节点批量上传；已入库图片卡片可直接发布外链，外链历史进入“外链中心”统一复制和审计。存到存储节点的图片在下次扫描媒体索引后出现在下面的列表中。",
 	"mediaPage.empty": "暂无媒体条目。点击“扫描媒体索引”：它会先索引各存储节点的文件夹（包含子文件夹），再生成媒体列表。",
 	"mediaPage.itemCount": "{count} 项",
 
@@ -134,7 +134,7 @@ export const en: Record<string, string> = {
 	"mediaPage.tagFilter.titleToggleOff": "Click again to clear #{tag} filter",
 	"mediaPage.tagFilter.titleApply": "Filter by #{tag}",
 	"mediaPage.upload.title": "Image publish workflow",
-	"mediaPage.upload.desc": "Pick a storage node and batch upload here. Already indexed images can publish links directly; published links live in the link hub for copy and audit.",
+	"mediaPage.upload.desc": "Pick a storage node and batch upload here. Already indexed images can publish links directly; published links live in the link hub for copy and audit. A picture kept on a storage node appears in the list below after the next media index scan.",
 	"mediaPage.empty": "No media yet. Click “Scan media index”: it indexes the folders of every storage node, subfolders included, then builds the list.",
 	"mediaPage.itemCount": "{count} {count|item|items}",
 

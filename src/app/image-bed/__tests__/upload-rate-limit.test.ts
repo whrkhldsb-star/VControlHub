@@ -32,7 +32,7 @@ beforeEach(() => {
   tree.failing.clear();
 });
 
-describe("S3-P1-4 Image Bed uploads: 60 a minute per user, and the page retries a 429", () => {
+describe("S3-P1-4 Image Bed uploads: 60 a minute per user", () => {
   it("raises the upload budget and counts it per user, not per address", () => {
     expect(IMAGE_BED_UPLOAD_LIMIT.maxRequests).toBeGreaterThanOrEqual(60);
     expect(IMAGE_BED_UPLOAD_LIMIT.maxRequests).toBeGreaterThan(IMAGE_UPLOAD_LIMIT.maxRequests);
@@ -45,11 +45,5 @@ describe("S3-P1-4 Image Bed uploads: 60 a minute per user, and the page retries 
     expect(route).not.toContain("rateLimit: IMAGE_UPLOAD_LIMIT");
     // Token uploads keep their literal permission list (route:verify reads it from the route file).
     expect(route).toContain('optionalTokenPermissions: ["storage:write"]');
-  });
-
-  it("the page's upload goes through the 429 retry", () => {
-    const hook = source("src/app/image-bed/use-image-bed-upload.ts");
-    expect(hook).toMatch(/withRateLimitRetry\(\s*\(\) => api\.post\("\/api\/images\/upload"/);
-    expect(hook).toContain("imageBedPage.queue.rateLimited");
   });
 });

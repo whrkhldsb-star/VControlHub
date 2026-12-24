@@ -1,5 +1,7 @@
 "use client";
 
+import { useState } from "react";
+
 import { ActionButton, ButtonLink } from "@/components/action-button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { UI_INPUT } from "@/lib/ui/classes";
@@ -12,12 +14,13 @@ import { useImageBedList } from "./use-image-bed-list";
 import { useImageBedActions } from "./use-image-bed-actions";
 import type { ImageItem } from "./image-bed-types";
 import { ImagePreviewModalLazy } from "./image-preview-modal-lazy";
-import { ImageBedStatsPanel, UploadProgressPanel } from "./image-bed-sections";
+import { ImageBedStatsPanel } from "./image-bed-sections";
 import { formatImageDate, formatImageSize, formatPublishSource } from "./image-bed-format";
 import { DeleteImageDialog, ImageGrid, PublishFromStorageModal } from "./image-bed-grid-and-modals";
 import { Check, ClipboardList, Folder, HardDrive, ImageIcon, LayoutDashboard, Plus, RefreshCw, Search, Share2, Trash2, User } from "@/components/icons";
 import { Pagination } from "@/components/pagination";
-import { FormField, InlineLoading, Notice } from "@/components/ui-primitives";
+import { InlineLoading, Notice } from "@/components/ui-primitives";
+import { ImageUploadPanel } from "@/components/upload/image-upload-panel";
 import { describeFailure } from "@/lib/http/error-message";
 
 export default function ImageBedPage({ canWrite, canUpload = canWrite, canDelete, canListAll = false, canReadStorage = true }: { canWrite: boolean; canUpload?: boolean; canDelete: boolean; canListAll?: boolean; canReadStorage?: boolean }) {
@@ -37,10 +40,8 @@ export default function ImageBedPage({ canWrite, canUpload = canWrite, canDelete
 	const refreshImages = (nextPage = 1, query = search) => fetchImages(nextPage, query).catch(() => {
 		// The list hook keeps what it failed with (`listError`); the notice above the grid shows it.
 	});
+	const [showUpload, setShowUpload] = useState(false);
 	const {
-		uploading,
-		dragOver,
-		setDragOver,
 		previewImage,
 		setPreviewImage,
 		selectedIds,
@@ -53,22 +54,11 @@ export default function ImageBedPage({ canWrite, canUpload = canWrite, canDelete
 		showPublishModal,
 		setShowPublishModal,
 		deleting,
-		showLegacyUpload,
-		setShowLegacyUpload,
-		storageNodes: uploadNodes,
-		publishNodes,
-		morePublishNodes, moreUploadNodes,
-		uploadForm,
-		setUploadForm,
 		publishForm,
 		setPublishForm,
-		uploadProgress,
 		pendingDelete,
 		setPendingDelete,
-		fileInputRef,
 		fetchStats,
-		fetchStorageNodes,
-		handleUpload,
 		requestDelete,
 		requestBatchDelete,
 		confirmDelete,
@@ -83,12 +73,12 @@ export default function ImageBedPage({ canWrite, canUpload = canWrite, canDelete
 		copyLink,
 		copyMarkdown,
 		copyHTML,
-		openPublishModal,
 	} = useImageBedActions({ t, search, page, showAll, images, fetchImages: refreshImages });
 
 	const formatSize = formatImageSize;
 	const formatDate = (iso: string) => formatImageDate(iso, locale);
 	const formatSource = (img: ImageItem) => formatPublishSource(img, t);
+	const openPublishModal = () => setShowPublishModal(true);
 	const publishAndCopy = canWrite ? (image: ImageItem) => setPendingPublic({ images: [image], copy: true }) : undefined;
 
 	return (
@@ -96,7 +86,7 @@ export default function ImageBedPage({ canWrite, canUpload = canWrite, canDelete
 			<PageHeader eyebrow={t("imageBedPage.hero.eyebrow")} title={t("imageBedPage.hero.title")} description={t("imageBedPage.hero.description")}>
 				{canReadStorage && <ButtonLink variant="secondary" href="/media?type=image"><ImageIcon size={16} aria-hidden />{t("imageBedPage.hero.openMedia")}</ButtonLink>}
 				{canWrite && canReadStorage && <ActionButton type="button" onClick={openPublishModal}><HardDrive size={16} aria-hidden />{t("imageBedPage.hero.publishFromStorage")}</ActionButton>}
-				{canUpload && <ActionButton type="button" variant="secondary" aria-expanded={showLegacyUpload} aria-controls="image-bed-upload" onClick={() => { if (!showLegacyUpload) void fetchStorageNodes(false); setShowLegacyUpload(!showLegacyUpload); }}><Plus size={16} aria-hidden />{t("imageBedPage.legacy.title")}</ActionButton>}
+				{canUpload && <ActionButton type="button" variant="secondary" aria-expanded={showUpload} aria-controls="image-bed-upload" onClick={() => setShowUpload(!showUpload)}><Plus size={16} aria-hidden />{t("imageBedPage.legacy.title")}</ActionButton>}
 			</PageHeader>
 			<StatGrid cols={3}>
 				<StatCard label={t("imageBedPage.stat.total")} value={total} />
@@ -160,52 +150,12 @@ export default function ImageBedPage({ canWrite, canUpload = canWrite, canDelete
 				<ImageBedStatsPanel stats={stats} onClose={() => setShowStats(false)} t={t} />
 			)}
 
-			{/* Upload Area */}
-			{showLegacyUpload && canUpload && (
-			<section id="image-bed-upload" className="border-b border-[var(--border)] pb-4">
-				<div className="mt-2 grid grid-cols-1 items-center gap-2 text-xs sm:grid-cols-3">
-					<FormField htmlFor="imageBedLegacyNode" label={t("imageBedPage.legacy.nodeLabel")}>
-						<select id="imageBedLegacyNode" value={uploadForm.storageNodeId} onChange={(e) => setUploadForm(form => ({ ...form, storageNodeId: e.target.value }))} onClick={(e) => e.stopPropagation()} className={UI_INPUT}>
-							<option value="">{t("imageBedPage.legacy.defaultNode")}</option>
-							{uploadNodes.map(n => <option key={n.id} value={n.id}>{n.name}</option>)}
-						</select>
-						{moreUploadNodes && <ActionButton type="button" size="sm" variant="secondary" onClick={moreUploadNodes}>{t("imageBedPage.moreNodes")}</ActionButton>}
-					</FormField>
-					{/* The directory names where the linked copy goes; without a node there is no copy to place. */}
-					{uploadForm.storageNodeId ? (
-						<FormField htmlFor="imageBedLegacyPath" label={t("imageBedPage.legacy.pathLabel")}>
-							<input id="imageBedLegacyPath" type="text" value={uploadForm.relativePath} onChange={(e) => setUploadForm(form => ({ ...form, relativePath: e.target.value }))} onClick={(e) => e.stopPropagation()} placeholder={t("imageBedPage.legacy.pathPlaceholder")} className={UI_INPUT} />
-						</FormField>
-					) : null}
-					<FormField htmlFor="imageBedUploadAlbum" label={t("imageBedPage.legacy.albumLabel")}>
-						{/* The upload album used to be taken from the search box, which is a
-						    substring query — searching "cover" then dropping files created an
-						    album named "cover". It is its own field now. */}
-						<input id="imageBedUploadAlbum" type="text" value={uploadForm.album} onChange={(e) => setUploadForm(form => ({ ...form, album: e.target.value }))} onClick={(e) => e.stopPropagation()} placeholder={t("imageBedPage.legacy.albumPlaceholder")} className={UI_INPUT} />
-					</FormField>
-				</div>
-				{!uploadForm.storageNodeId ? <p className="mt-2 text-xs text-[var(--text-secondary)]">{t("imageBedPage.legacy.defaultDestination")}</p> : null}
-				<button
-					type="button"
-					data-dropzone=""
-					data-drag-over={dragOver ? "" : undefined}
-					disabled={uploading}
-					onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
-					onDragLeave={() => setDragOver(false)}
-					onDrop={(e) => { e.preventDefault(); setDragOver(false); if (e.dataTransfer.files.length) handleUpload(e.dataTransfer.files); }}
-					onClick={() => fileInputRef.current?.click()}
-					className="mt-4"
-				>
-					<ImageIcon aria-hidden />
-					<span className="block text-sm font-medium">{uploading ? t("imageBedPage.legacy.uploading") : t("imageBedPage.legacy.dropHint")}</span>
-					<span className="block text-xs text-[var(--text-muted)]">{t("imageBedPage.legacy.fileTypes")}</span>
-				</button>
-				<input ref={fileInputRef} type="file" accept="image/*" multiple className="hidden" onChange={(e) => { if (e.target.files) void handleUpload(e.target.files); e.target.value = ""; }} />
-			</section>
+			{/* Hidden rather than unmounted when closed: a queue still going keeps its rows for when it is opened again. */}
+			{canUpload && (
+				<section id="image-bed-upload" hidden={!showUpload} className="border-b border-[var(--border)] pb-4">
+					<ImageUploadPanel onUploaded={() => void refreshImages(1)} />
+				</section>
 			)}
-
-			{/* Upload Progress */}
-			<UploadProgressPanel uploadProgress={uploadProgress} uploading={uploading} t={t} />
 
 			{/* Search Filter */}
 			<div data-toolbar className="mt-4 flex flex-wrap items-center gap-2">
@@ -304,8 +254,6 @@ export default function ImageBedPage({ canWrite, canUpload = canWrite, canDelete
 			{showPublishModal && (
 				<PublishFromStorageModal
 					publishForm={publishForm}
-					storageNodes={publishNodes}
-					loadMoreNodes={morePublishNodes}
 					handlePublishFromStorage={handlePublishFromStorage}
 					setPublishForm={setPublishForm}
 					onClose={() => {

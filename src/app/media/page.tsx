@@ -325,7 +325,7 @@ export default async function Page({
               {t("mediaPage.linkHub.open", locale)}
             </ButtonLink>}
           </div>
-          <MediaImageUploadPanel canWriteStorage canScan={canManageMedia} />
+          <MediaImageUploadPanel />
         </section>
       )}
       {grouped.size === 0 && (

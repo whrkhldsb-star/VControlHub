@@ -37,7 +37,7 @@ import { zh as mediaItemCardZh, en as mediaItemCardEn } from "./dictionaries/med
 import { zh as mediaPageZh, en as mediaPageEn } from "./dictionaries/media-page";
 import { zh as mediaPreviewZh, en as mediaPreviewEn } from "./dictionaries/media-preview";
 import { zh as mediaScanButtonZh, en as mediaScanButtonEn } from "./dictionaries/media-scan-button";
-import { zh as mediaUploadPanelZh, en as mediaUploadPanelEn } from "./dictionaries/media-upload-panel";
+import { zh as imageUploadZh, en as imageUploadEn } from "./dictionaries/image-upload";
 import { zh as monitoringZh, en as monitoringEn } from "./dictionaries/monitoring";
 import { zh as navZh, en as navEn } from "./dictionaries/nav";
 import { zh as notFoundZh, en as notFoundEn } from "./dictionaries/not-found";
@@ -86,7 +86,7 @@ const zh: Record<string, string> = {
 	...dockerZh, ...errorZh, ...fileUploadDropzoneZh, ...healthPageZh, ...vpsStatusZh,
 	...knowledgePageZh, ...imageBedZh, ...imageBedPageZh, ...languageToggleZh, ...loginZh,
 	...markdownPreviewZh, ...mediaItemCardZh, ...mediaPageZh, ...mediaPreviewZh,
-	...mediaScanButtonZh, ...mediaUploadPanelZh, ...monitoringZh, ...navZh, ...notFoundZh,
+	...mediaScanButtonZh, ...imageUploadZh, ...monitoringZh, ...navZh, ...notFoundZh,
 	...notificationsPageZh, ...notificationMessagesZh, ...customersZh, ...officePreviewZh, ...operationTasksZh, ...preferencesPageZh,
 	...playbooksPageZh, ...pwaZh, ...quickServicesZh, ...recycleBinSectionZh,
 	...requestsPageZh, ...scheduledTasksZh, ...searchZh, ...serversZh, ...sharePageZh,
@@ -106,7 +106,7 @@ const en: Record<string, string> = {
 	...dockerEn, ...errorEn, ...fileUploadDropzoneEn, ...healthPageEn, ...vpsStatusEn,
 	...knowledgePageEn, ...imageBedEn, ...imageBedPageEn, ...languageToggleEn, ...loginEn,
 	...markdownPreviewEn, ...mediaItemCardEn, ...mediaPageEn, ...mediaPreviewEn,
-	...mediaScanButtonEn, ...mediaUploadPanelEn, ...monitoringEn, ...navEn, ...notFoundEn,
+	...mediaScanButtonEn, ...imageUploadEn, ...monitoringEn, ...navEn, ...notFoundEn,
 	...notificationsPageEn, ...notificationMessagesEn, ...customersEn, ...officePreviewEn, ...operationTasksEn, ...preferencesPageEn,
 	...playbooksPageEn, ...pwaEn, ...quickServicesEn, ...recycleBinSectionEn,
 	...requestsPageEn, ...scheduledTasksEn, ...searchEn, ...serversEn, ...sharePageEn,

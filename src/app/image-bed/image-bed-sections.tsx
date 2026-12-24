@@ -3,10 +3,7 @@
 import { X } from "@/components/icons";
 import { StatCard, StatGrid } from "@/components/page-shell";
 
-import type {
-  ImageStats,
-  UploadProgress,
-} from "./image-bed-types";
+import type { ImageStats } from "./image-bed-types";
 import { formatBytes } from "@/lib/format/bytes";
 
 export type ImageBedT = (key: string, vars?: Record<string, string | number>) => string;
@@ -102,76 +99,6 @@ export function ImageBedStatsPanel({
           </div>
         </div>
       )}
-    </div>
-  );
-}
-
-export function UploadProgressPanel({
-  uploadProgress,
-  uploading,
-  t,
-}: {
-  uploadProgress: UploadProgress;
-  uploading: boolean;
-  t: ImageBedT;
-}) {
-  if (!uploadProgress) return null;
-  const done = uploadProgress.success + uploadProgress.failure;
-  return (
-    <div
-      role="status"
-      aria-label={t("imageBedPage.progress.region")}
-      data-inset className="mt-3 p-4 text-sm text-[var(--text-secondary)]"
-    >
-      <div className="flex items-center justify-between gap-3">
-        <span>
-          {uploading
-            ? t("imageBedPage.progress.current", { current: uploadProgress.current, total: uploadProgress.total })
-            : t("imageBedPage.progress.completed", { success: uploadProgress.success, total: uploadProgress.total })}
-        </span>
-        <span className="text-xs text-[var(--text-muted)]">
-          {t("imageBedPage.progress.success", { success: uploadProgress.success, failure: uploadProgress.failure })}
-        </span>
-      </div>
-      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[var(--surface-elevated)]">
-        <div
-          className="h-full rounded-full bg-[var(--color-action-bg)] transition-[width]"
-          style={{
-            width: `${Math.round((done / Math.max(uploadProgress.total, 1)) * 100)}%`,
-          }}
-        />
-      </div>
-      <div className="mt-3 space-y-1 text-xs">
-        {uploadProgress.queue.map((item, index) => (
-          <div
-            key={`${item.name}-${index}`}
-            className="flex items-center justify-between gap-3"
-          >
-            <span className="truncate" title={`${item.name} · ${item.message}`}>
-              {item.name} · {item.message}
-            </span>
-            <span
-              className={
-                item.status === "success"
-                  ? "text-[var(--success)]"
-                  : item.status === "error" || item.status === "skipped"
-                    ? "text-[var(--danger)]"
-                    : item.status === "uploading"
-                      ? "text-[var(--color-action-text)]"
-                      : "text-[var(--text-muted)]"
-              }
-            >
-              {item.status === "success"
-                ? t("imageBedPage.progress.status.success")
-                : item.status === "error" || item.status === "skipped"
-                  ? t("imageBedPage.progress.status.error")
-                  : item.status === "uploading"
-                    ? t("imageBedPage.progress.status.uploading")
-                    : t("imageBedPage.progress.status.pending")}
-            </span>
-          </div>
-        ))}
-      </div>
     </div>
   );
 }

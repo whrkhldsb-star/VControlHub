@@ -72,8 +72,8 @@ A component a second page folder needs moves here, into a folder of its domain
 
 ## Media and storage
 
-- `media/ChunkedUploader` — chunked upload component for media flows.
-- `storage/FileUploadDropzone` — shared LOCAL/SFTP file upload dropzone used by Files and Image Bed.
+- `upload/ImageUploadPanel` — pictures into the image bed, one after the other, on the Image Bed and Media pages: node, directory and album, a drop zone, a row per picture; underneath `useImageUploadQueue` (a 429 waited out, chunks from 5 MB) and `storage/useLinkedStorageNodes` (the nodes that keep a linked copy).
+- `storage/FileUploadDropzone` — shared LOCAL/SFTP file upload dropzone used by Files.
 
 ## Skeletons
 

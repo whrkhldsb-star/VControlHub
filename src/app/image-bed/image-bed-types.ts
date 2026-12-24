@@ -27,20 +27,6 @@ export type ImageStats = {
 	uploadTrend: Array<{ date: string; count: number }>;
 };
 
-export type UploadQueueItem = {
-	name: string;
-	status: "pending" | "uploading" | "success" | "error" | "skipped";
-	message: string;
-};
-
-export type UploadProgress = {
-	total: number;
-	current: number;
-	success: number;
-	failure: number;
-	queue: UploadQueueItem[];
-} | null;
-
 export type PendingDelete =
 	| { type: "single"; id: string; filename: string }
 	| { type: "batch"; count: number };

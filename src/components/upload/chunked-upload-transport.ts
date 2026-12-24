@@ -34,7 +34,7 @@ type UploadTarget = ({ kind: "storage" } & StorageUploadTarget) | {
   file: File;
   storageNodeId?: string;
   relativePath?: string;
-  signal: AbortSignal;
+  signal?: AbortSignal;
   messages: { unknown: string; finalizing: string };
 };
 

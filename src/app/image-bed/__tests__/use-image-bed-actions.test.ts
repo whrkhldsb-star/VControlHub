@@ -1,20 +1,10 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError } from "@/lib/http/api-client-error";
 
 /**
- * Tests for `useImageBedActions`.
- *
- * The bug these were written against: the upload album was taken from the page's
- * **search box**. `q` is a substring query matched against filename,
- * relativePath *and* album (see `/api/images/list`), so after searching for
- * "cover" every subsequent upload was filed into an album literally named
- * "cover" — silently, with no field on screen saying so. The album now comes
- * from `uploadForm.album`, which has its own input.
- *
- * Beyond that, the destructive paths get the attention: batch delete must refuse
- * an empty selection, must not fire twice on a double click, and a failed single
- * delete must leave the dialog dismissible rather than wedging `deleting`.
+ * Tests for `useImageBedActions`. The destructive paths get the attention: batch delete must refuse an empty
+ * selection, must not fire twice on a double click, and a failed single delete must leave the dialog dismissible
+ * rather than wedging `deleting`.
  */
 const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), delete: vi.fn(), addToast: vi.fn() }));
 
@@ -38,21 +28,6 @@ function setup(overrides: Record<string, unknown> = {}) {
 		...overrides,
 	};
 	return { state, args };
-}
-
-function imageFile(name = "a.png") {
-	return new File([new Uint8Array([1, 2, 3])], name, { type: "image/png" });
-}
-
-/** FileList-ish object accepted by handleUpload. */
-function fileList(files: File[]) {
-	// `handleUpload` iterates with Array.from, so index keys plus `length` and
-	// `item` are enough. Spread first so the explicit `length` wins.
-	return {
-		...files,
-		length: files.length,
-		item: (i: number) => files[i] ?? null,
-	} as unknown as FileList;
 }
 
 describe("useImageBedActions", () => {
@@ -114,128 +89,7 @@ describe("useImageBedActions", () => {
 		});
 	});
 
-	describe("upload album", () => {
-		it("does not use the search text as the album", async () => {
-			// The regression: searching "cover" then uploading filed the image into
-			// an album called "cover".
-			const { args } = setup({ search: "cover" });
-			const { result } = renderHook(() => useImageBedActions(args as never));
-			await act(async () => { await result.current.handleUpload(fileList([imageFile()])); });
-			const call = mocks.post.mock.calls.find((c) => c[0] === "/api/images/upload");
-			const body = call![1] as FormData;
-			expect(body.get("album")).toBeNull();
-		});
-
-		it("uses the dedicated album field when one is set", async () => {
-			const { args } = setup({ search: "cover" });
-			const { result } = renderHook(() => useImageBedActions(args as never));
-			act(() => { result.current.setUploadForm((form) => ({ ...form, album: "  vacation  " })); });
-			await act(async () => { await result.current.handleUpload(fileList([imageFile()])); });
-			const call = mocks.post.mock.calls.find((c) => c[0] === "/api/images/upload");
-			expect((call![1] as FormData).get("album")).toBe("vacation");
-		});
-
-		it("omits a whitespace-only album rather than creating one named ' '", async () => {
-			const { args } = setup();
-			const { result } = renderHook(() => useImageBedActions(args as never));
-			act(() => { result.current.setUploadForm((form) => ({ ...form, album: "   " })); });
-			await act(async () => { await result.current.handleUpload(fileList([imageFile()])); });
-			const call = mocks.post.mock.calls.find((c) => c[0] === "/api/images/upload");
-			expect((call![1] as FormData).get("album")).toBeNull();
-		});
-
-		it("forwards the storage node and relative path when set", async () => {
-			const { args } = setup();
-			const { result } = renderHook(() => useImageBedActions(args as never));
-			act(() => {
-				result.current.setUploadForm((form) => ({ ...form, storageNodeId: "node_1", relativePath: "img/2026" }));
-			});
-			await act(async () => { await result.current.handleUpload(fileList([imageFile()])); });
-			const body = mocks.post.mock.calls.find((c) => c[0] === "/api/images/upload")![1] as FormData;
-			expect(body.get("storageNodeId")).toBe("node_1");
-			expect(body.get("relativePath")).toBe("img/2026");
-		});
-
-		it("rejects a non-image without calling the API", async () => {
-			const { args } = setup();
-			const { result } = renderHook(() => useImageBedActions(args as never));
-			const notImage = new File(["x"], "notes.txt", { type: "text/plain" });
-			await act(async () => { await result.current.handleUpload(fileList([notImage])); });
-			expect(mocks.post.mock.calls.filter((c) => c[0] === "/api/images/upload")).toHaveLength(0);
-		});
-
-		it("rejects a file over the 20MB cap without calling the API", async () => {
-			const { args } = setup();
-			const { result } = renderHook(() => useImageBedActions(args as never));
-			const big = new File([new Uint8Array(1)], "big.png", { type: "image/png" });
-			Object.defineProperty(big, "size", { value: 21 * 1024 * 1024 });
-			await act(async () => { await result.current.handleUpload(fileList([big])); });
-			expect(mocks.post.mock.calls.filter((c) => c[0] === "/api/images/upload")).toHaveLength(0);
-		});
-
-		// The sixth picture of a selection used to fail for good on the upload rate limit.
-		it("waits out a 429 and sends the same picture again", async () => {
-			vi.useFakeTimers();
-			try {
-				mocks.post
-					.mockRejectedValueOnce(new ApiError(429, { code: "RATE_LIMITED", message: "请求过于频繁", retryAfterMs: 2_000 }))
-					.mockResolvedValue({});
-				const fill = (key: string, vars?: Record<string, string | number>) =>
-					key === "imageBedPage.queue.rateLimited" ? `wait ${String(vars?.seconds)}s` : key;
-				const { args } = setup({ t: fill });
-				const { result } = renderHook(() => useImageBedActions(args as never));
-				let done: Promise<void> | undefined;
-				await act(async () => {
-					done = result.current.handleUpload(fileList([imageFile("a.png")]));
-					await vi.advanceTimersByTimeAsync(0);
-				});
-				// Refused once: the item says it is waiting, and how long.
-				expect(mocks.post.mock.calls.filter((c) => c[0] === "/api/images/upload")).toHaveLength(1);
-				expect(result.current.uploadProgress?.queue[0]).toMatchObject({ status: "uploading", message: "wait 2s" });
-
-				await act(async () => {
-					await vi.advanceTimersByTimeAsync(2_000);
-					await done;
-				});
-				const uploads = mocks.post.mock.calls.filter((c) => c[0] === "/api/images/upload");
-				expect(uploads).toHaveLength(2);
-				// The same form, picture included.
-				expect(uploads[1]![1]).toBe(uploads[0]![1]);
-				expect(result.current.uploadProgress).toMatchObject({ success: 1, failure: 0 });
-				expect(result.current.uploadProgress?.queue[0]?.status).toBe("success");
-			} finally {
-				vi.useRealTimers();
-			}
-		});
-
-		it("continues the queue after one upload fails", async () => {
-			mocks.post.mockRejectedValueOnce(new Error("node full")).mockResolvedValue({});
-			const { args } = setup();
-			const { result } = renderHook(() => useImageBedActions(args as never));
-			await act(async () => {
-				await result.current.handleUpload(fileList([imageFile("a.png"), imageFile("b.png")]));
-			});
-			expect(mocks.post.mock.calls.filter((c) => c[0] === "/api/images/upload")).toHaveLength(2);
-		});
-	});
-
 	describe("what a failure says", () => {
-		// `t` here returns the key and ignores the values, so the queue message is checked with a real template.
-		const fill = (key: string, vars?: Record<string, string | number>) =>
-			key === "imageBedPage.queue.failedPrefix" ? `失败：${String(vars?.message)}` : key;
-
-		it("puts the server's reason for a failed upload into the queue as it is written", async () => {
-			// String.replace reads "$&" and "$'" in the inserted text as instructions: a reason that quotes a file
-			// name like "a$&b.png" came out as "a{message}b.png".
-			mocks.post.mockRejectedValueOnce(new Error("文件 a$&b$'.png 已存在"));
-			const { args } = setup({ t: fill });
-			const { result } = renderHook(() => useImageBedActions(args as never));
-			await act(async () => {
-				await result.current.handleUpload(fileList([imageFile("a.png")]));
-			});
-			expect(result.current.uploadProgress?.queue[0]?.message).toBe("失败：文件 a$&b$'.png 已存在");
-		});
-
 		it("says why a delete, a batch action or the statistics failed", async () => {
 			// "删除出错" / "批量操作出错" / "获取统计信息失败" alone, whatever the server answered.
 			const { args } = setup();
@@ -424,24 +278,6 @@ describe("useImageBedActions", () => {
 				await Promise.all([first, second]);
 			});
 			expect(mocks.post.mock.calls.filter((c) => c[0] === "/api/images/batch")).toHaveLength(1);
-		});
-
-		it("ignores overlapping uploads and permits a later upload after failure", async () => {
-			const gate = deferred();
-			mocks.post.mockImplementationOnce(() => gate.promise).mockRejectedValueOnce(new Error("full"));
-			const { args } = setup();
-			const { result } = renderHook(() => useImageBedActions(args as never));
-			await act(async () => {
-				const first = result.current.handleUpload([imageFile()]);
-				const second = result.current.handleUpload([imageFile()]);
-				gate.resolve({});
-				await Promise.all([first, second]);
-			});
-			expect(mocks.post).toHaveBeenCalledTimes(1);
-			await act(async () => { await result.current.handleUpload([imageFile()]); });
-			expect(result.current.uploading).toBe(false);
-			await act(async () => { await result.current.handleUpload([imageFile()]); });
-			expect(mocks.post).toHaveBeenCalledTimes(3);
 		});
 	});
 });

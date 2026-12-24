@@ -13,8 +13,7 @@ import { mkdtempSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
-import { createElement } from "react";
+import { cleanup, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -39,12 +38,6 @@ vi.mock("@/lib/http/api-client", async (original) => ({
   apiRequest: mocks.csrfFetch,
 }));
 
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }),
-  usePathname: () => "/media",
-  useSearchParams: () => new URLSearchParams(),
-}));
-
 vi.mock("@/lib/db", () => ({
   prisma: {
     storageNode: { findFirst: mocks.storageNodeFindFirst },
@@ -67,11 +60,10 @@ vi.mock("@/lib/runtime/work-dirs", async (importOriginal) => ({
   uploadTmpDir: () => mocks.uploadDir,
 }));
 
-import { renderHookWithI18n, renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
+import { renderHookWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 import { supportsLinkedStorageCopy } from "@/lib/storage/drivers/capabilities";
 import { initMediaUploadSession } from "@/lib/storage/upload-session";
-import { MediaImageUploadPanel } from "@/app/media/media-image-upload-panel";
-import { useImageBedActions } from "@/app/image-bed/use-image-bed-actions";
+import { useLinkedStorageNodes } from "@/components/storage/use-linked-storage-nodes";
 
 const session = { userId: "u_1", username: "member", roles: ["operator"], currentTeamId: "team_1" } as never;
 
@@ -98,7 +90,7 @@ describe("image-bed storage linking only offers and admits LOCAL/SFTP nodes", ()
       ...data,
     }));
     mocks.csrfFetch.mockImplementation(async (input: unknown) => {
-      if (String(input) === "/api/storage/nodes?operation=write") return { nodes: NODES };
+      if (String(input).startsWith("/api/storage/nodes?operation=")) return { nodes: NODES };
       return {};
     });
   });
@@ -146,29 +138,11 @@ describe("image-bed storage linking only offers and admits LOCAL/SFTP nodes", ()
     expect(mocks.sessionCreate).toHaveBeenCalledTimes(1);
   });
 
-  it("the media upload panel neither lists nor pre-selects a node an image upload would be refused on", async () => {
-    renderWithI18n(createElement(MediaImageUploadPanel));
-    fireEvent.click(screen.getByRole("button", { name: "加载存储节点" }));
-    await waitFor(() => expect(screen.getByRole("option", { name: /Local disk/ })).toBeInTheDocument());
-    const select = screen.getByLabelText("存储节点") as HTMLSelectElement;
-    const offered = Array.from(select.options).map((option) => option.value).filter(Boolean);
-    expect(offered).toEqual(["node_local", "node_sftp"]);
-    // Loading choices keeps uploads in the image bed until the user asks for a linked copy.
-    expect(select.value).toBe("");
-    fireEvent.change(select, { target: { value: "node_local" } });
-    expect(select.value).toBe("node_local");
-  });
-
-  it("the image bed publish/upload picker lists LOCAL and SFTP nodes only", async () => {
-    const { result } = renderHookWithI18n(() => useImageBedActions({
-      t: (key: string) => key,
-      search: "",
-      page: 1,
-      showAll: false,
-      images: [],
-      fetchImages: () => {},
-    } as never));
-    await act(async () => { await result.current.fetchStorageNodes(false); });
-    expect(result.current.storageNodes.map((node: { id: string }) => node.id)).toEqual(["node_local", "node_sftp"]);
+  it("offers only LOCAL and SFTP nodes to upload a picture to or publish one from", async () => {
+    for (const operation of ["write", "read"] as const) {
+      const { result, unmount } = renderHookWithI18n(() => useLinkedStorageNodes(operation));
+      await waitFor(() => expect(result.current.data?.map((node) => node.id)).toEqual(["node_local", "node_sftp"]));
+      unmount();
+    }
   });
 });

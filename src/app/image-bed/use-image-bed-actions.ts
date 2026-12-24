@@ -9,8 +9,6 @@ import { describeFailure } from "@/lib/http/error-message";
 import { copyText as copyToClipboard } from "@/lib/ui/clipboard";
 
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
-import { useImageBedNodes } from "./use-image-bed-nodes";
-import { useImageBedUpload } from "./use-image-bed-upload";
 import { type ImageItem, type ImageStats, type PendingDelete } from "./image-bed-types";
 
 type TFn = (key: string, vars?: Record<string, string | number>) => string;
@@ -49,7 +47,6 @@ export function useImageBedActions({
 	images: ImageItem[];
 	fetchImages: (p?: number) => Promise<void> | void;
 }) {
-	const [dragOver, setDragOver] = useState(false);
 	const [previewImage, setPreviewImage] = useState<ImageItem | null>(null);
 	const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 	// Clear batch selection when page/filter changes so counts stay page-scoped.
@@ -69,7 +66,6 @@ export function useImageBedActions({
 	const selectedPrivate = images.filter(image => selectedIds.has(image.id) && !image.isPublic);
 	const { run: runPublish, busyKey: publishingKey } = useAsyncAction();
 	const publishing = publishingKey !== null;
-	const [showLegacyUpload, setShowLegacyUpload] = useState(false);
 	const [publishForm, setPublishForm] = useState<PublishForm>(EMPTY_PUBLISH_FORM);
 	const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
 	const batchBusyRef = useRef(false);
@@ -80,8 +76,6 @@ export function useImageBedActions({
 	const showToast = useCallback((msg: string, tone: "status" | "alert" = "status") => {
 		addToast(tone === "alert" ? "error" : "success", msg);
 	}, [addToast]);
-	const { storageNodes, publishNodes, loadNodes, fetchStorageNodes, morePublishNodes, moreUploadNodes } = useImageBedNodes({ t, showToast });
-	const { uploading, uploadForm, setUploadForm, uploadProgress, handleUpload, fileInputRef } = useImageBedUpload({ t, fetchImages, showToast });
 
 	const fetchStats = useCallback(async () => {
 		try {
@@ -259,16 +253,8 @@ export function useImageBedActions({
 		[copyText],
 	);
 
-	const openPublishModal = useCallback(() => {
-		setShowPublishModal(true);
-		return loadNodes("read", true);
-	}, [loadNodes]);
-
 	return {
 		// state
-		uploading,
-		dragOver,
-		setDragOver,
 		previewImage,
 		setPreviewImage,
 		selectedIds,
@@ -286,25 +272,13 @@ export function useImageBedActions({
 		setPendingPublic,
 		selectedPrivate,
 		publishing,
-		showLegacyUpload,
-		setShowLegacyUpload,
-		storageNodes,
-		publishNodes,
-		uploadForm,
-		setUploadForm,
 		publishForm,
 		setPublishForm,
-		uploadProgress,
 		pendingDelete,
 		setPendingDelete,
-		fileInputRef,
 		// actions
 		showToast,
 		fetchStats,
-		fetchStorageNodes,
-		morePublishNodes,
-		moreUploadNodes,
-		handleUpload,
 		requestDelete,
 		requestBatchDelete,
 		confirmDelete,
@@ -316,6 +290,5 @@ export function useImageBedActions({
 		copyLink,
 		copyMarkdown,
 		copyHTML,
-		openPublishModal,
 	};
 }

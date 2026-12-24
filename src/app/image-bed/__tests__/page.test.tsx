@@ -55,8 +55,8 @@ describe("ImageBedPage", () => {
       const url = String(input);
       if (url.startsWith("/api/images/list"))
         return { images: [], total: 0, totalPages: 1 };
-      if (url === "/api/storage/nodes?operation=read")
-        return { nodes: [{ id: "node_1", name: "本机存储" }] };
+      if (url.startsWith("/api/storage/nodes?operation="))
+        return { nodes: [{ id: "node_1", name: "本机存储", driver: "LOCAL" }] };
       throw new Error(`unexpected request: ${url}`);
     });
   });
@@ -109,7 +109,7 @@ describe("ImageBedPage", () => {
     await user.click(screen.getByRole("button", { name: "发布已有图片" }));
 
     await waitFor(() =>
-      expect(api.get).toHaveBeenCalledWith("/api/storage/nodes?operation=read"),
+      expect(api.get).toHaveBeenCalledWith("/api/storage/nodes?operation=read", expect.anything()),
     );
     const options = await screen.findAllByRole("option", { name: "本机存储" });
     expect(options.some((option) => (option as HTMLOptionElement).value === "node_1")).toBe(
@@ -137,90 +137,25 @@ describe("ImageBedPage", () => {
     expect(await screen.findByText("缺少权限")).toBeInTheDocument();
   });
 
-  it("shows image upload progress and per-file failures", async () => {
-    vi.mocked(api.get).mockImplementation(async (url) => {
-      if (url.startsWith("/api/images/list"))
-        return { images: [], total: 0, totalPages: 1 };
-      if (url === "/api/storage/nodes?operation=write") return { nodes: [] };
-      throw new Error(`unexpected request: ${url}`);
-    });
-    vi.mocked(api.post).mockImplementation(async (url, body) => {
-      if (url !== "/api/images/upload") throw new Error(`unexpected request: ${url}`);
-      const formData = body as FormData;
-      const file = formData.get("file") as File;
-      if (file.name === "ok.png") {
-        await new Promise((resolve) => setTimeout(resolve, 20));
-      }
-      if (file.name === "bad.png") throw new Error("图片解码失败");
-      return { id: `img_${file.name}` };
-    });
-
-    render(<ImageBedPageClient canWrite canDelete />);
-
-    await screen.findByTestId("empty-state");
-    expect(screen.getByText("暂无图片，上传第一张吧")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "从此设备上传" }));
-    expect(screen.getByText("从此设备上传")).toBeInTheDocument();
-    const input = document.querySelector(
-      'input[type="file"]',
-    ) as HTMLInputElement;
-    fireEvent.change(input, {
-      target: {
-        files: [
-          new File(["ok"], "ok.png", { type: "image/png" }),
-          new File(["bad"], "bad.png", { type: "image/png" }),
-        ],
-      },
-    });
-
-    expect(
-      await screen.findByRole("status", { name: "图片上传进度" }),
-    ).toBeInTheDocument();
-    await waitFor(() =>
-      expect(
-        screen.getByRole("status", { name: "图片上传进度" }),
-      ).toHaveTextContent("已完成 1/2 张"),
-    );
-    expect(
-      screen.getByRole("status", { name: "图片上传进度" }),
-    ).toHaveTextContent("成功 1 · 失败 1");
-    expect(screen.getByText(/ok\.png/)).toHaveTextContent("上传完成");
-    expect(screen.getByText(/bad\.png/)).toHaveTextContent(
-      "失败：图片解码失败",
-    );
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "上传完成 1/2 张，1 张失败",
-    );
-  });
-
-  it("offers the upload directory only with a linked storage node, and sends none without one", async () => {
-    vi.mocked(api.get).mockImplementation(async (url) => {
-      if (url.startsWith("/api/images/list")) return { images: [], total: 0, totalPages: 1 };
-      if (url === "/api/storage/nodes?operation=write") return { nodes: [{ id: "node_1", name: "相册盘", driver: "LOCAL" }] };
-      throw new Error(`unexpected request: ${url}`);
-    });
+  it("opens the upload from its header button and lists the first page again once a picture came in", async () => {
     vi.mocked(api.post).mockResolvedValue({ id: "img_1" });
     render(<ImageBedPageClient canWrite canDelete />);
     await screen.findByTestId("empty-state");
-    await userEvent.click(screen.getByRole("button", { name: "从此设备上传" }));
+    const toggle = screen.getByRole("button", { name: "从此设备上传" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("button", { name: /选择或拖入图片/ })).toBeNull();
 
-    expect(screen.queryByLabelText("目标路径")).toBeNull();
-    expect(screen.getByText(/图片只保存到图床。选择存储节点后/)).toBeInTheDocument();
-    const node = screen.getByLabelText("存储节点");
-    await screen.findByRole("option", { name: "相册盘" });
-    await userEvent.selectOptions(node, "node_1");
-    await userEvent.type(screen.getByLabelText("目标路径"), "albums/2026");
-    expect(screen.queryByText(/图片只保存到图床。选择存储节点后/)).toBeNull();
-
-    // Back to the default: the directory typed for the copy is neither shown nor sent.
-    await userEvent.selectOptions(node, "");
-    expect(screen.queryByLabelText("目标路径")).toBeNull();
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("button", { name: /选择或拖入图片/ })).toBeInTheDocument();
+    const listReads = () => vi.mocked(api.get).mock.calls.filter(([url]) => String(url).startsWith("/api/images/list")).length;
+    const before = listReads();
     fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, {
       target: { files: [new File(["ok"], "ok.png", { type: "image/png" })] },
     });
-    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/images/upload", expect.any(FormData)));
-    const sent = vi.mocked(api.post).mock.calls[0]![1] as FormData;
-    expect([sent.get("storageNodeId"), sent.get("relativePath")]).toEqual([null, null]);
+    expect(await screen.findByText("上传完成：成功 1 张，失败 0 张")).toBeInTheDocument();
+    await waitFor(() => expect(listReads()).toBe(before + 1));
+    expect(vi.mocked(api.get).mock.calls.at(-1)?.[0]).toMatch(/^\/api\/images\/list\?page=1&/);
   });
 
   it("uses an in-app confirmation before deleting a single image", async () => {

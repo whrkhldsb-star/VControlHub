@@ -9,6 +9,8 @@ import type { ImageItem, PendingDelete } from "./image-bed-types";
 import { formatImageSize, type ImageBedT } from "./image-bed-sections";
 
 import { ActionButton } from "@/components/action-button";
+import { useLinkedStorageNodes } from "@/components/storage/use-linked-storage-nodes";
+import { Notice } from "@/components/ui-primitives";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { Check, ImageIcon, LinkIcon, Trash2 } from "@/components/icons";
 import { StorageImagePicker } from "./storage-image-picker";
@@ -20,7 +22,6 @@ type PublishForm = {
   filename: string;
   album: string;
 };
-type StorageNodeOption = { id: string; name: string };
 
 /** The WebP thumbnail (the preview dialog loads the original); the picture icon when it cannot be loaded. */
 function GridThumbnail({ src, alt }: { src: string; alt: string }) {
@@ -161,8 +162,6 @@ export function ImageGrid({
 
 export function PublishFromStorageModal({
   publishForm,
-  storageNodes,
-  loadMoreNodes,
   handlePublishFromStorage,
   setPublishForm,
   onClose,
@@ -170,14 +169,13 @@ export function PublishFromStorageModal({
   publishing = false,
 }: {
   publishForm: PublishForm;
-  storageNodes: StorageNodeOption[];
-  loadMoreNodes?: () => void;
   handlePublishFromStorage: () => void;
   setPublishForm: Dispatch<SetStateAction<PublishForm>>;
   onClose: () => void;
   t: ImageBedT;
   publishing?: boolean;
 }) {
+  const nodes = useLinkedStorageNodes("read");
   return (
     <Dialog
       open
@@ -221,13 +219,17 @@ export function PublishFromStorageModal({
               <option value="">
                 {t("imageBedPage.publishFromStorage.nodePlaceholder")}
               </option>
-              {storageNodes.map((n) => (
+              {(nodes.data ?? []).map((n) => (
                 <option key={n.id} value={n.id}>
-                  {n.name}
+                  {n.serverName ? `${n.name} · ${n.serverName}` : n.name}
                 </option>
               ))}
             </select>
-            {loadMoreNodes && <ActionButton type="button" size="sm" variant="secondary" onClick={loadMoreNodes}>{t("imageBedPage.moreNodes")}</ActionButton>}
+            {nodes.error ? (
+              <Notice tone="danger" compact className="mt-2" action={{ label: t("common.retry"), onClick: () => void nodes.reload(), disabled: nodes.loading }}>{nodes.error}</Notice>
+            ) : nodes.data?.length === 0 ? (
+              <Notice tone="warning" compact className="mt-2">{t("imageBed.toast.noPublishNodes")}</Notice>
+            ) : null}
           </div>
           {/* Browse the node for the image; the path can still be typed below. */}
           <div className="space-y-1.5">
