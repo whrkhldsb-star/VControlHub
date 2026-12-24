@@ -6,7 +6,7 @@ const definitions = [
   { id: "backup-schedule", label: "Backup schedule dispatch", jobType: "backup-schedule.tick" },
   { id: "command-execution", label: "Command execution", jobType: "command.execution" },
   { id: "command-maintenance", label: "Command maintenance", jobType: "command.maintenance" },
-  { id: "cost-snapshot", label: "Cost daily aggregation snapshot", jobType: "cost.snapshot" },
+  { id: "cost-snapshot", label: "Daily server fees and budget check", jobType: "cost.snapshot" },
   { id: "health-sampling", label: "Fleet health background sampling", jobType: "health.sample" },
   { id: "traffic-sampling", label: "Background traffic sampling", jobType: "traffic.sample" },
   { id: "service-watch", label: "Watched services check", jobType: "services.watch" },

@@ -1,6 +1,6 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
 /**
- * /api/cost/snapshots — recent daily snapshots for the trend chart.
+ * /api/cost/snapshots — what each recent day cost the session's customers, summed from the entries for the trend chart.
  *
  * GET ?limit=30  →  { snapshots: DailySnapshot[] }  (cost:read)
  * POST { month? } → { result } (cost:manage). For closed months, sync keeps

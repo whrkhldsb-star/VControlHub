@@ -89,7 +89,8 @@ const ENGLISH_FORMS: Array<[RegExp, Render]> = [
 	[/^Running VPS backup$/, say("backend.stored.progress.vpsBackup")],
 	[/^Dispatching command request (\S+)$/, say("backend.stored.progress.commandDispatch", (m) => ({ id: m[1]! }))],
 	[/^Executing command request (\S+)$/, say("backend.stored.progress.commandExecute", (m) => ({ id: m[1]! }))],
-	[/^Syncing VPS monthly fees and aggregating daily cost$/, say("backend.stored.progress.costSync")],
+	// compat(remove by 2027-03-31): the events of daily cost runs from before it stopped writing a daily total.
+	[/^Syncing server monthly fees and checking budgets$|^Syncing VPS monthly fees and aggregating daily cost$/, say("backend.stored.progress.costSync")],
 	[/^Ensuring default alert rules$/, say("backend.stored.progress.defaultAlertRules")],
 	[/^Evaluating alert rules$/, say("backend.stored.progress.alertEvaluation")],
 	[/^Collecting fleet metrics$/, say("backend.stored.progress.fleetMetrics")],

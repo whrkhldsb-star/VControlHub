@@ -56,15 +56,6 @@ export interface CostBudgetRecord {
 	updatedAt: string;
 }
 
-export interface CostSnapshotRecord {
-	id: string;
-	snapshotDate: string;
-	totalAmount: string;
-	byCategory: Record<CostCategory, string>;
-	entryCount: number;
-	createdAt: string;
-}
-
 export interface CostSummary {
 	month: string;
 	currency: CostCurrency;

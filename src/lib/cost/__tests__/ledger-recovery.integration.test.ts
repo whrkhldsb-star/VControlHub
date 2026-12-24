@@ -10,7 +10,6 @@ import { encryptJsonCredentials } from "@/lib/crypto/json-credentials";
 import * as adapters from "../cloud-billing/adapters";
 import { syncCloudBillingAccount, updateCloudBillingAccount } from "../cloud-billing/service";
 import { createCostEntry, deleteCostEntry, listCostEntryPage, transferMonthlyCost, updateCostEntry } from "../service-entries";
-import { upsertDailySnapshot } from "../service-snapshots";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 const afterBudgetRead = vi.hoisted(() => vi.fn());
@@ -29,7 +28,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("cost ledger
 	const effectiveDate = new Date("2026-07-01");
 	const header = "date,amount,product,external_id";
 	const rows = ["2026-07-01,7,vm,explicit", "2026-07-01,2,vm,", "2026-07-01,3,vm,"];
-	const snapshotDate = new Date("2000-02-29");
 
 	async function account(csv: string) {
 		return prisma.cloudBillingAccount.create({ data: {
@@ -270,14 +268,4 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("cost ledger
 			expect(await inbox()).toEqual([]);
 		} finally { push.mockRestore(); }
 	}, 30_000);
-
-	it("round-trips overflow totals without overflowing the Decimal(14,2) column", async () => {
-		const exact = "1009999999998.99"; // 101 * 9,999,999,999.99
-		const byCategory = { vps: exact, bandwidth: "0.00", storage: "0.00", other: "0.00" };
-		const snapshot = await upsertDailySnapshot({ snapshotDate, byCategory, totalAmount: exact, entryCount: 101 });
-		expect(snapshot.totalAmount).toBe(exact);
-		const saved = await prisma.costSnapshot.findUniqueOrThrow({ where: { snapshotDate } });
-		expect(saved.totalAmount.toFixed(2)).toBe("999999999999.99");
-		expect((await upsertDailySnapshot({ snapshotDate, byCategory: { ...byCategory, vps: "1.00" }, totalAmount: "1.00", entryCount: 1 })).totalAmount).toBe("1.00");
-	});
 });

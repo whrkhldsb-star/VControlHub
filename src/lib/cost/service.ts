@@ -11,6 +11,3 @@ export {
 } from "./service-entries";
 
 export { getBudgetPeriodRange, createCostBudget, listCostBudgets, updateCostBudget, deleteCostBudget, checkBudgetAlerts } from "./service-budgets";
-
-export { upsertDailySnapshot } from "./service-snapshots";
-

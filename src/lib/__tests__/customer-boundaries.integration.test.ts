@@ -227,26 +227,28 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("AW5 · Post
 		expect(await count(pairs[0]!, team)).toBe(2);
 	});
 
-	it("S5A-P2-13 · midnight closes the app day; a backdated edit and delete refresh its total", async () => {
+	it("S5A-P2-13 · midnight closes the app day; a backdated edit and delete have its budgets checked again", async () => {
 		const { refreshChangedDays } = await import("@/lib/cost/snapshot-worker");
 		const { createCostEntry, updateCostEntry, deleteCostEntry } = await import("@/lib/cost/service-entries");
-		const day = "1989-02-09", where = { snapshotDate: new Date(day) };
+		const check = vi.spyOn(await import("@/lib/cost/service"), "checkBudgetAlerts");
+		const day = "1989-02-09", marker = { key: "cost.snapshot.dirty." + day };
+		const checksOfDay = () => check.mock.calls.filter(([at]) => at?.getTime() === zonedDateTimeToDate(day + "T12:00").getTime()).length;
 		vi.useFakeTimers({ toFake: ["Date"] });
 		vi.setSystemTime(zonedDateTimeToDate(day + "T23:59:59"));
-		settingKeys.push("cost.snapshot.dirty." + day);
+		settingKeys.push(marker.key);
 		const entry = await createCostEntry({ category: "other", amount: "5.00", currency: "CNY", effectiveDate: day, provider: prefix }, null, session);
-		try {
-			await refreshChangedDays();
-			expect(await prisma.costSnapshot.findUnique({ where })).toBeNull();
-			vi.setSystemTime(shiftAppTimeZoneDay(new Date(), 1));
-			await refreshChangedDays();
-			const total = async () => (await prisma.costSnapshot.findUniqueOrThrow({ where })).totalAmount.toFixed(2);
-			expect(await total()).toBe("5.00");
-			await updateCostEntry(entry.id, { amount: "7.40" }, session); await refreshChangedDays();
-			expect(await total()).toBe("7.40");
-			await deleteCostEntry(entry.id, session); await refreshChangedDays();
-			expect(await total()).toBe("0.00");
-		} finally { await prisma.costSnapshot.deleteMany({ where }); }
+		await refreshChangedDays();
+		expect(checksOfDay()).toBe(0);
+		expect(await prisma.setting.count({ where: marker })).toBe(1);
+		vi.setSystemTime(shiftAppTimeZoneDay(new Date(), 1));
+		await refreshChangedDays();
+		expect(checksOfDay()).toBe(1);
+		expect(await prisma.setting.count({ where: marker })).toBe(0);
+		await updateCostEntry(entry.id, { amount: "7.40" }, session); await refreshChangedDays();
+		expect(checksOfDay()).toBe(2);
+		await deleteCostEntry(entry.id, session); await refreshChangedDays();
+		expect(checksOfDay()).toBe(3);
+		expect(await prisma.setting.count({ where: marker })).toBe(0);
 	});
 
 	it("S5A-P2-14 · more than 30 covered failures do not starve an actionable checkpoint", async () => {

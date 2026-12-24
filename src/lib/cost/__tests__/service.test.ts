@@ -2,7 +2,7 @@
  * Cost tracking — service unit tests.
  *
  * Uses vi.mock("@/lib/db") to swap in a minimal in-memory store that
- * mimics the subset of prisma.costEntry / prisma.costSnapshot methods
+ * mimics the subset of prisma.costEntry and prisma.server methods
  * the service touches. Avoids the Prisma migration / SQLite dance.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -24,15 +24,6 @@ type CostEntryRow = {
 	updatedAt: Date;
 };
 
-type CostSnapshotRow = {
-	id: string;
-	snapshotDate: Date;
-	totalAmount: string;
-	byCategory: Record<string, string>;
-	entryCount: number;
-	createdAt: Date;
-};
-
 type ServerRow = {
 	teamId?: string | null;
 	createdAt: Date;
@@ -50,14 +41,12 @@ type ServerRow = {
 
 const store = {
 	entries: new Map<string, CostEntryRow>(),
-	snapshots: new Map<string, CostSnapshotRow>(), // key = snapshotDate.toISOString()
 	servers: new Map<string, ServerRow>(),
 	seq: 0,
 };
 
 function resetStore() {
 	store.entries.clear();
-	store.snapshots.clear();
 	store.servers.clear();
 	store.seq = 0;
 }
@@ -208,51 +197,6 @@ function makePrismaMock() {
 				return insertCostEntry(create);
 			}),
 		},
-		costSnapshot: {
-			findMany: vi.fn(
-				async ({
-					orderBy,
-					take,
-				}: {
-					orderBy?: { snapshotDate?: "asc" | "desc" };
-					take?: number;
-				}) => {
-					let rows = Array.from(store.snapshots.values());
-					if (orderBy?.snapshotDate === "desc") {
-						rows.sort((a, b) => b.snapshotDate.getTime() - a.snapshotDate.getTime());
-					}
-					if (take !== undefined) rows = rows.slice(0, take);
-					return rows;
-				},
-			),
-			upsert: vi.fn(
-				async ({
-					where,
-					create,
-					update,
-				}: {
-					where: { snapshotDate: Date };
-					create: Omit<CostSnapshotRow, "id" | "createdAt">;
-					update: Partial<CostSnapshotRow>;
-				}) => {
-					const key = where.snapshotDate.toISOString();
-					const existing = store.snapshots.get(key);
-					if (existing) {
-						const next = { ...existing, ...update };
-						store.snapshots.set(key, next);
-						return next;
-					}
-					store.seq += 1;
-					const row: CostSnapshotRow = {
-						id: `snap_${store.seq}`,
-						createdAt: new Date("2026-06-01T00:00:00Z"),
-						...create,
-					};
-					store.snapshots.set(key, row);
-					return row;
-				},
-			),
-		},
 		server: {
 			findFirst: vi.fn(async ({ where }: { where: { AND: [unknown, { id: string; teamId: string | null }] } }) => {
 				const { id, teamId } = where.AND[1];
@@ -293,7 +237,6 @@ import {
 	summarizeMonth,
 	listRecentSnapshots,
 	syncServerMonthlyCosts,
-	upsertDailySnapshot,
 } from "../service";
 import { prisma } from "@/lib/db";
 
@@ -459,25 +402,7 @@ describe("summarizeMonth", () => {
 	});
 });
 
-describe("snapshot writer + reader", () => {
-	it("upsertDailySnapshot is idempotent on the same date", async () => {
-		const day = new Date("2026-06-15T00:00:00Z");
-		await upsertDailySnapshot({
-			snapshotDate: day,
-			totalAmount: "100.00",
-			byCategory: { vps: "70.00", bandwidth: "20.00", storage: "10.00", other: "0.00" },
-			entryCount: 5,
-		});
-		const updated = await upsertDailySnapshot({
-			snapshotDate: day,
-			totalAmount: "150.00",
-			byCategory: { vps: "100.00", bandwidth: "30.00", storage: "20.00", other: "0.00" },
-			entryCount: 6,
-		});
-		expect(updated.entryCount).toBe(6);
-		expect(updated.totalAmount).toBe("150.00");
-	});
-
+describe("daily trend", () => {
 	it("aggregates team snapshots in the database by day and category", async () => {
 		const today = new Date().toISOString().slice(0, 10);
 		await createCostEntry({ category: "vps", provider: "A", amount: "10", currency: "CNY", effectiveDate: today });

@@ -23,7 +23,7 @@ vi.mock("@/lib/db", () => ({
       updateMany: io.updateMany,
       findUnique: async () => null, findFirst: async () => null, findMany: async () => [],
     },
-    costSnapshot: { findFirst: async () => null },
+    setting: { findMany: async () => [] },
     jobEvent: { create: io.createEvent },
   },
 }));

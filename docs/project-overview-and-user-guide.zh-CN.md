@@ -144,7 +144,7 @@ VControlHub 是面向个人运维及多客户服务场景的自托管服务器�
 | <a id="feature-f38"></a>`F-38` 工单、SLA 与 ITSM | 问题描述、处理责任和实际命令相互脱节 | 提交、分派、评论和流转工单，关联服务器及命令，跟踪期限、升级和外部事件 | [第 15 章](#collaboration) | [工单服务](../src/lib/ticket/service.ts)、[SLA](../src/lib/ticket/sla.ts)、[集成](../src/lib/itsm/) |
 | <a id="feature-f39"></a>`F-39` 通知与公告 | 个人待办、处理结果和全站消息没有统一入口 | 查看并处理个人通知；按时效、类型和置顶规则发布平台公告 | [第 15 章](#collaboration) | [通知服务](../src/lib/notification/service.ts)、[公告模型](../src/lib/announcement/schema.ts) |
 | <a id="feature-f40"></a>`F-40` 代码片段 | 常用脚本和配置片段散落在聊天或笔记中 | 保存带说明、语言、标签及可见性信息的文本，搜索、复制和维护 | [第 15 章](#collaboration) | [片段页面](../src/app/snippets/page.tsx)、[片段模型](../src/lib/snippet/schema.ts) |
-| <a id="feature-f41"></a>`F-41` 成本、账单与预算 | 多服务器支出难汇总，预算超额缺少提醒 | 录入或同步月费，导入 CSV 账单，按币种分类汇总，保留快照和检查预算 | [第 16 章](#cost) | [成本页面](../src/app/cost-summary/page.tsx)、[账单来源](../src/lib/cost/cloud-billing/adapters.ts) |
+| <a id="feature-f41"></a>`F-41` 成本、账单与预算 | 多服务器支出难汇总，预算超额缺少提醒 | 录入或同步月费，导入 CSV 账单，按币种分类汇总，每天检查预算 | [第 16 章](#cost) | [成本页面](../src/app/cost-summary/page.tsx)、[账单来源](../src/lib/cost/cloud-billing/adapters.ts) |
 | <a id="feature-f42"></a>`F-42` 账号、安全与身份 | 共享管理员账号难以分工及撤销访问 | 独立账号、账号类型与身份模板、改密、MFA、恢复码、全端退出、账号启停和密码重置 | [第 17 章](#permissions) | [账号安全](../src/app/account/security/page.tsx)、[角色权限](../src/lib/auth/rbac.ts) |
 | <a id="feature-f43"></a>`F-43` 客户与资源授权 | 不同客户、服务器或目录需要不同访问范围 | 开设、删除和恢复客户，用身份模板分配权限，逐台服务器和逐目录收窄，在客户之间转移服务器 | [第 17 章](#permissions) | [客户管理](../src/lib/team/service.ts)、[身份模板](../src/lib/auth/identity-templates.ts)、[服务器授权](../src/lib/auth/server-access.ts)、[目录授权](../src/lib/storage/access-control.ts) |
 | <a id="feature-f44"></a>`F-44` 审计 | 事后难以确定谁改了什么 | 记录关键管理及执行动作，按条件检索和导出，关联实际业务对象 | [第 17 章](#permissions) | [审计服务](../src/lib/audit/service.ts) |
@@ -1599,9 +1599,9 @@ AI 自己执行的命令，结果就显示在对话的卡片里：停留在 AI �
 
 点击预算面板右上角的“创建预算”展开表单（添加账单账户同理），可按分类、币种创建月度、季度或年度预算，设置额度和提醒阈值，之后修改这些设置，停用或重新启用某个预算的提醒（停用后照常统计用量，只是不再发通知），查看当前使用额／百分比，删除预算，并立即检查。
 
-后台快照和预算检查帮助保留趋势与发出提醒。预算只累计相应币种，其他币种支出单独列示；成本变更或补录会影响预算使用情况。
+每天过了零点，后台任务为前一天同步服务器月费并检查预算；补录、修改或删除已过去某一天的费用后，那一天的预算会再检查一次。趋势图每次打开都从费用条目现算。预算只累计相应币种，其他币种支出单独列示；成本变更或补录会影响预算使用情况。
 
-依据：[成本模型](../src/lib/cost/types.ts)、[账单适配实现](../src/lib/cost/cloud-billing/adapters.ts)、[成本快照 Worker](../src/lib/cost/snapshot-worker.ts)。
+依据：[成本模型](../src/lib/cost/types.ts)、[账单适配实现](../src/lib/cost/cloud-billing/adapters.ts)、[每日成本任务](../src/lib/cost/snapshot-worker.ts)。
 
 <a id="permissions"></a>
 
@@ -2105,7 +2105,7 @@ RDP：浏览器领取单次票据 → 连接 `/rdp` → 校验票据、用户、
 | 部署与应用，7 个 | `DeploymentRun`、`DeploymentSnapshot`、`DeploymentRollbackRun`、`DeploymentExport`、`QuickService`、`AppSource`、`AppSourceApp` | 部署快照、回滚、导出、应用实例及来源目录 |
 | AI 与知识，8 个 | `AiProvider`、`AiConversation`、`AiMessage`、`AiHostedAction`、`AiOpsLog`、`KnowledgeBase`、`KnowledgeDocument`、`KnowledgeChunk` | 模型连接、对话、工具结果、巡检及文档分块 |
 | 工单与集成，5 个 | `Ticket`、`TicketEscalation`、`TicketComment`、`ItsmConnection`、`ItsmEvent` | 工单、升级、讨论和外部事件 |
-| 成本，6 个 | `CostEntry`、`CostSnapshot`、`CostBudget`、`CostBudgetAlertDelivery`、`CloudBillingAccount`、`CloudBillingSyncRun` | 费用、快照、预算、预算告警投递、账户和同步批次 |
+| 成本，6 个 | `CostEntry`、`CostSnapshot`、`CostBudget`、`CostBudgetAlertDelivery`、`CloudBillingAccount`、`CloudBillingSyncRun` | 费用、旧版本留下的每日合计（不再读写）、预算、预算告警投递、账户和同步批次 |
 | 文本复用，1 个 | `Snippet` | 脚本、命令和配置片段 |
 
 ### 20.2 主要关系
@@ -2137,7 +2137,7 @@ Web 进程读取持久化 Worker 心跳判断后台是否工作，不用“当�
 | `backup-schedule` | 备份计划派发、相关异地与保留调度 |
 | `command-execution` | 实际执行获准命令 |
 | `command-maintenance` | 维护命令状态、心跳和异常执行记录 |
-| `cost-snapshot` | 成本快照、同步和预算相关周期处理 |
+| `cost-snapshot` | 每天同步服务器月费并检查预算 |
 | `download-execution` | 远程下载任务执行 |
 | `health-sampling` | 采集被管理服务器资源历史 |
 | `job-maintenance` | 任务租约、异常及维护处理 |
@@ -2778,7 +2778,7 @@ HTTP 方法列来自实际源码导出，包括转导出的下载及 OpenAPI 路
 | [`/api/cost/budgets/check`](../src/app/api/cost/budgets/check/route.ts) | POST | 立即核算预算与提醒 | [成本、账单与预算](#cost) |
 | [`/api/cost/entries`](../src/app/api/cost/entries/route.ts) | GET / POST | 费用列表、筛选及新增费用 | [成本、账单与预算](#cost) |
 | [`/api/cost/entries/[id]`](../src/app/api/cost/entries/[id]/route.ts) | GET / PATCH / DELETE | 单条费用读取、修改及删除 | [成本、账单与预算](#cost) |
-| [`/api/cost/snapshots`](../src/app/api/cost/snapshots/route.ts) | GET / POST | 读取或生成成本历史快照 | [成本、账单与预算](#cost) |
+| [`/api/cost/snapshots`](../src/app/api/cost/snapshots/route.ts) | GET / POST | 读取每日成本趋势，或同步服务器月费 | [成本、账单与预算](#cost) |
 | [`/api/cost/summary`](../src/app/api/cost/summary/route.ts) | GET | 按时间及分类汇总成本 | [成本、账单与预算](#cost) |
 | [`/api/dashboard/analytics`](../src/app/api/dashboard/analytics/route.ts) | GET | 仪表盘服务器、下载、审计及图片趋势 | [全站交互与个人工作台](#workspace) |
 | [`/api/deploy-export`](../src/app/api/deploy-export/route.ts) | GET / POST | 查看与创建便携部署模板包 | [命令模板、应用部署与 Docker](#deployment) |

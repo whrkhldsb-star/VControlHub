@@ -1,12 +1,6 @@
 /**
- * Tests for cost-snapshot-worker — 每日 01:00 聚合 worker
- *
- * 覆盖：
- *   - 启动幂等 (idempotent)
- *   - 一次 tick: enqueue → claim → heartbeat → upsert → complete 完整路径
- *   - 已有 PENDING/RUNNING job → skip enqueue
- *   - buildTodaySnapshot 抛错 → failJob + logger.error
- *   - 重入保护 (state.running)
+ * The daily cost run: one job per closed business day writes the servers' monthly fees and checks the budgets; a
+ * ledger change on a closed day has that day's budgets checked again.
  */
 import { lockForTransaction } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
@@ -20,10 +14,6 @@ const {
   jobMocks,
   existingJobs,
   failedDays,
-  lastSnapshot,
-  groupByMock,
-  findManyMock,
-  upsertDailySnapshotMock,
   jobIds,
 } = vi.hoisted(() => ({
   infoMock: vi.fn(),
@@ -43,10 +33,6 @@ const {
   },
   existingJobs: vi.fn(),
   failedDays: vi.fn(async (..._query: unknown[]) => []),
-  lastSnapshot: vi.fn(),
-  groupByMock: vi.fn(),
-  findManyMock: vi.fn(),
-  upsertDailySnapshotMock: vi.fn(),
 }));
 
 vi.mock("@/lib/logging", () => ({
@@ -59,11 +45,8 @@ vi.mock("@/lib/logging", () => ({
 
 vi.mock("@/lib/db", () => ({
   prisma: {
-    $queryRaw: vi.fn(async () => []),
-    setting: { upsert: vi.fn(), deleteMany: vi.fn() },
+    setting: { findMany: vi.fn(async () => []), deleteMany: vi.fn(async () => ({ count: 1 })) },
     $transaction: async (work: (tx: unknown) => Promise<void>) => work({
-      costEntry: { groupBy: groupByMock }, setting: { deleteMany: vi.fn(async () => ({ count: 0 })) },
-      costSnapshot: { findFirst: lastSnapshot },
       job: { findFirst: jobMocks.findFirst, findMany: jobMocks.findMany, update: jobMocks.update },
       $queryRaw: (sql: TemplateStringsArray, ...args: unknown[]) => sql[0]?.includes("WITH days") ? failedDays(sql, ...args) : existingJobs(sql, ...args),
     }),
@@ -72,14 +55,6 @@ vi.mock("@/lib/db", () => ({
       findMany: jobMocks.findMany,
       update: jobMocks.update,
       updateMany: jobMocks.updateMany,
-    },
-    costSnapshot: { findFirst: lastSnapshot },
-    costEntry: {
-      groupBy: groupByMock,
-      findMany: findManyMock,
-    },
-    server: {
-      findMany: findManyMock,
     },
   },
 }));
@@ -104,20 +79,12 @@ vi.mock("@/lib/config/env", () => ({
   config: { app: { hostname: "test-host" } },
 }));
 
-// Mock the cost service's upsertDailySnapshot (avoid pulling decimal types
-// into the test).
 vi.mock("@/lib/cost/service", () => ({
-  upsertDailySnapshot: upsertDailySnapshotMock,
-  syncServerMonthlyCosts: vi.fn(async () => ({
-    month: "2026-01",
-    synced: 0,
-    skipped: 0,
-    entries: [],
-  })),
+  syncServerMonthlyCosts: vi.fn(async (month: string) => ({ month, synced: 2, skipped: 1, skippedDetails: [] })),
   checkBudgetAlerts: vi.fn(async () => ({
-    checked: 0,
-    triggered: 0,
-    notificationsSent: 0,
+    checked: 3,
+    triggered: 1,
+    notificationsSent: 2,
     duplicatesSkipped: 0,
     budgets: [],
   })),
@@ -125,35 +92,11 @@ vi.mock("@/lib/cost/service", () => ({
 
 const worker = await import("../snapshot-worker");
 
-const TODAY_GROUPS = [
-  {
-    category: "vps",
-    _sum: { amount: { toString: () => "30.00" } },
-    _count: { _all: 2 },
-  },
-  {
-    category: "bandwidth",
-    _sum: { amount: { toString: () => "5.50" } },
-    _count: { _all: 1 },
-  },
-  {
-    category: "other",
-    _sum: { amount: { toString: () => "3.00" } },
-    _count: { _all: 1 },
-  },
-  {
-    category: "rogue-category",
-    _sum: { amount: { toString: () => "1.00" } },
-    _count: { _all: 1 },
-  },
-];
-
-describe("cost-snapshot-worker", () => {
+describe("cost daily run", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     jobIds.next = 1;
     existingJobs.mockResolvedValue([]);
-    lastSnapshot.mockResolvedValue(null);
     jobMocks.findFirst.mockResolvedValue(null);
     jobMocks.findMany.mockImplementation(async (args?: { where?: { status?: unknown } }) => {
       if (args?.where?.status === "COMPLETED") {
@@ -172,16 +115,6 @@ describe("cost-snapshot-worker", () => {
     jobMocks.heartbeatJob.mockResolvedValue({ count: 1 });
     jobMocks.completeJob.mockResolvedValue({ count: 1 });
     jobMocks.failJob.mockResolvedValue({ count: 1 });
-    groupByMock.mockResolvedValue(TODAY_GROUPS);
-    findManyMock.mockResolvedValue([]);
-    upsertDailySnapshotMock.mockImplementation(async (input) => ({
-      id: "snap-1",
-      snapshotDate: input.snapshotDate.toISOString().slice(0, 10),
-      totalAmount: input.totalAmount,
-      byCategory: input.byCategory,
-      entryCount: input.entryCount,
-      createdAt: new Date().toISOString(),
-    }));
   });
 
   it("startCostSnapshotWorker is idempotent", async () => {
@@ -194,39 +127,40 @@ describe("cost-snapshot-worker", () => {
     worker.stopCostSnapshotWorkerForTests();
   });
 
-  it("backfills legacy closed days without notifying but retains alerts for ledger changes", async () => {
-    const day = "2025-01-10";
-    for (const marker of [day, "ledger-edit"]) {
-      vi.mocked(prisma.$queryRaw).mockResolvedValueOnce([{ day }]);
-      vi.mocked(prisma.setting.upsert).mockResolvedValueOnce({ key: `cost.snapshot.dirty.${day}`, value: marker, updatedAt: new Date(), updatedBy: null });
-      await worker.refreshChangedDays();
-      expect(checkBudgetAlerts).toHaveBeenCalledTimes(marker === day ? 0 : 1);
-    }
-    expect(upsertDailySnapshotMock).toHaveBeenCalledTimes(2);
+  it("checks a closed day's budgets again after its ledger changed, and clears only the marker it read", async () => {
+    vi.setSystemTime(new Date("2026-07-06T17:00:00Z"));
+    const key = "cost.snapshot.dirty.2026-07-05";
+    vi.mocked(prisma.setting.findMany).mockResolvedValueOnce([{ key, value: "ledger-edit" }] as never);
+    await worker.refreshChangedDays();
+    expect(vi.mocked(prisma.setting.findMany).mock.calls[0]![0]).toMatchObject({
+      where: { key: { startsWith: "cost.snapshot.dirty.", lt: "cost.snapshot.dirty.2026-07-07" } },
+    });
+    expect(checkBudgetAlerts).toHaveBeenCalledExactlyOnceWith(new Date("2026-07-05T04:00:00Z"));
+    expect(prisma.setting.deleteMany).toHaveBeenCalledExactlyOnceWith({ where: { key, value: "ledger-edit" } });
   });
 
-  it("runCostSnapshotWorkerOnce enqueues, claims, snapshots, completes", async () => {
+  it("enqueues, claims, writes the month's fees, checks the budgets and completes", async () => {
+    vi.setSystemTime(new Date("2026-07-06T17:00:00Z"));
+    jobMocks.claimNextJob.mockResolvedValueOnce({ id: "j-1", attempts: 1, payload: { targetDay: "2026-07-06" } });
     const result = await worker.runCostSnapshotWorkerOnce("interval");
     expect(result).toBe(true);
     expect(jobMocks.enqueueJob).toHaveBeenCalledWith(
-      expect.objectContaining({ type: "cost.snapshot" }), expect.any(Object),
+      expect.objectContaining({ type: "cost.snapshot", title: "Sync server monthly fees and check budgets" }), expect.any(Object),
     );
     expect(jobMocks.claimNextJob).toHaveBeenCalledWith(
       expect.objectContaining({ types: ["cost.snapshot"] }),
     );
-    expect(upsertDailySnapshotMock).toHaveBeenCalledTimes(1);
-    const arg = upsertDailySnapshotMock.mock.calls[0]![0];
-    // 5 rows, 1 rogue category bucketed to "other"
-    expect(arg.entryCount).toBe(5);
-    expect(arg.totalAmount).toBe("39.50"); // 10 + 5.5 + 20 + 3 + 1
-    expect(arg.byCategory.vps).toBe("30.00");
-    expect(arg.byCategory.bandwidth).toBe("5.50");
-    expect(arg.byCategory.storage).toBe("0.00");
-    expect(arg.byCategory.other).toBe("4.00");
+    expect(syncServerMonthlyCosts).toHaveBeenCalledExactlyOnceWith("2026-07");
+    expect(checkBudgetAlerts).toHaveBeenCalledExactlyOnceWith(new Date("2026-07-06T04:00:00Z"));
     expect(jobMocks.completeJob).toHaveBeenCalledWith(
       "j-1",
       expect.stringContaining("cost-snapshot"),
-      expect.objectContaining({ snapshotId: "snap-1", entryCount: 5 }),
+      {
+        day: "2026-07-06",
+        monthlySync: { month: "2026-07", synced: 2, skipped: 1 },
+        budgetAlerts: { checked: 3, triggered: 1, notificationsSent: 2 },
+        reason: "interval",
+      },
       1,
     );
     expect(errorMock).not.toHaveBeenCalled();
@@ -234,7 +168,7 @@ describe("cost-snapshot-worker", () => {
 
   it("queues every missing business day and drains all due claims in the same poll", async () => {
     vi.setSystemTime(new Date("2026-07-06T17:00:00Z"));
-    lastSnapshot.mockResolvedValue({ snapshotDate: new Date("2026-07-04") });
+    jobMocks.findFirst.mockResolvedValueOnce({ payload: { targetDay: "2026-07-04" }, createdAt: new Date("2026-07-04") });
     existingJobs.mockResolvedValueOnce([{ id: "retry" }]);
     jobMocks.claimNextJob.mockResolvedValue(null)
       .mockResolvedValueOnce({ id: "retry", payload: { targetDay: "2026-07-05" } })
@@ -267,10 +201,9 @@ describe("cost-snapshot-worker", () => {
     expect(jobMocks.enqueueJob.mock.calls[0]![1]).toBe(tx);
   });
 
-  it("recovers from the last completed job even when a newer manual snapshot exists", async () => {
+  it("queues each closed day after the last completed one", async () => {
     vi.setSystemTime(new Date("2026-07-06T17:00:00Z"));
     jobMocks.findFirst.mockResolvedValueOnce({ payload: { targetDay: "2026-07-04" }, createdAt: new Date("2026-07-04") });
-    lastSnapshot.mockResolvedValue({ snapshotDate: new Date("2026-07-07") });
     jobMocks.claimNextJob.mockResolvedValue(null);
     await worker.runCostSnapshotWorkerOnce("interval", true);
     expect(jobMocks.enqueueJob.mock.calls.map(([job]) => job.payload.targetDay)).toEqual(["2026-07-05", "2026-07-06"]);
@@ -285,7 +218,6 @@ describe("cost-snapshot-worker", () => {
     await worker.runCostSnapshotWorkerOnce();
     expect(jobMocks.enqueueJob.mock.calls[0]?.[0].payload.targetDay).toBe("2026-10-31");
     expect(syncServerMonthlyCosts).toHaveBeenCalledWith("2026-10");
-    expect(upsertDailySnapshotMock.mock.calls[0]?.[0].snapshotDate).toEqual(new Date("2026-10-31"));
     expect(checkBudgetAlerts).toHaveBeenCalledWith(new Date("2026-10-31T04:00:00Z"));
   });
 
@@ -302,7 +234,7 @@ describe("cost-snapshot-worker", () => {
     jobMocks.claimNextJob.mockResolvedValueOnce(null);
     const result = await worker.runCostSnapshotWorkerOnce("interval");
     expect(result).toBe(false);
-    expect(upsertDailySnapshotMock).not.toHaveBeenCalled();
+    expect(syncServerMonthlyCosts).not.toHaveBeenCalled();
     expect(jobMocks.completeJob).not.toHaveBeenCalled();
   });
 
@@ -315,52 +247,45 @@ describe("cost-snapshot-worker", () => {
     expect(cutoff.getTime()).toBeLessThanOrEqual(after - 30 * 60_000);
   });
 
-  it("failJob is called when upsertDailySnapshot throws", async () => {
-    upsertDailySnapshotMock.mockRejectedValueOnce(new Error("DB down"));
-    const result = await worker.runCostSnapshotWorkerOnce("interval");
-    expect(result).toBe(true);
-    expect(checkBudgetAlerts).toHaveBeenCalled();
+  it("fails the job and keeps the written fees for its retry when the budget check throws", async () => {
+    const job = { id: "checkpoint", attempts: 1, payload: { targetDay: "2026-07-30" } };
+    jobMocks.claimNextJob.mockResolvedValueOnce(job);
+    vi.mocked(checkBudgetAlerts).mockRejectedValueOnce(new Error("budget down"));
+    await worker.runCostSnapshotWorkerOnce();
     expect(jobMocks.failJob).toHaveBeenCalledWith(
-      "j-1",
+      job.id,
       expect.stringContaining("cost-snapshot"),
-      expect.stringContaining("DB down"),
+      expect.stringContaining("budget down"),
       expect.objectContaining({ retryAfterMs: 60 * 60 * 1000 }),
     );
     expect(errorMock).toHaveBeenCalledWith(
       "Cost snapshot failed",
-      expect.objectContaining({ error: expect.stringContaining("DB down") }),
+      expect.objectContaining({ error: expect.stringContaining("budget down") }),
     );
-  });
-
-  it.each(["snapshot", "budget"])("refreshes the ledger and preserves successful side effects after a %s failure", async failed => {
-    const job = { id: "checkpoint", attempts: 1, payload: { targetDay: "2026-07-30" } };
-    jobMocks.claimNextJob.mockResolvedValueOnce(job);
-    if (failed === "snapshot") upsertDailySnapshotMock.mockRejectedValueOnce(new Error("snapshot down"));
-    else vi.mocked(checkBudgetAlerts).mockRejectedValueOnce(new Error("budget down"));
-    await worker.runCostSnapshotWorkerOnce();
     const checkpoint = jobMocks.updateMany.mock.calls[0]?.[0];
     expect(checkpoint.where).toMatchObject({ attempts: 1, id: job.id, status: "RUNNING" });
     jobMocks.claimNextJob.mockResolvedValueOnce({ ...job, attempts: 2, result: checkpoint.data.result });
     await worker.runCostSnapshotWorkerOnce();
     expect(jobMocks.completeJob).toHaveBeenCalledTimes(1);
-    expect(upsertDailySnapshotMock).toHaveBeenCalledTimes(2);
-    expect(checkBudgetAlerts).toHaveBeenCalledTimes(failed === "budget" ? 2 : 1);
+    expect(checkBudgetAlerts).toHaveBeenCalledTimes(2);
     expect(syncServerMonthlyCosts).toHaveBeenCalledTimes(1);
   });
 
   it("state.running blocks a concurrent tick (re-entrancy guard)", async () => {
-    // Slow down the upsert so the second tick starts while the first is mid-flight.
-    upsertDailySnapshotMock.mockImplementation(async (input) => {
-      await new Promise((r) => setTimeout(r, 25));
-      return { id: "snap-1", ...input };
+    let finishSync!: () => void;
+    vi.mocked(syncServerMonthlyCosts).mockImplementationOnce(async month => {
+      await new Promise<void>((resolve) => { finishSync = resolve; });
+      return { month: month ?? "2026-01", synced: 0, skipped: 0, skippedDetails: [] };
     });
     const first = worker.runCostSnapshotWorkerOnce("first");
+    await vi.waitFor(() => expect(syncServerMonthlyCosts).toHaveBeenCalled());
     const second = await worker.runCostSnapshotWorkerOnce("second");
     expect(second).toBe(false); // blocked by state.running
     expect(warnMock).toHaveBeenCalledWith(
       expect.stringContaining("Skipping cost snapshot tick"),
       expect.objectContaining({ reason: "second" }),
     );
+    finishSync();
     await first;
   });
 });

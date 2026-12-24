@@ -1,14 +1,12 @@
 /**
- * Cost tracking — daily snapshot worker.
+ * Cost tracking — the daily run.
  *
- * Aggregates the day's `cost_entries` into a `CostSnapshot` row once per
- * day. Idempotent: re-running the same day upserts the same row. No page
- * reads the row; what the day's job is for are the servers' monthly fees and
- * the budget alerts, which it writes and checks on the way.
+ * Once a business day has closed, one job writes the servers' monthly fees for its month and checks the budgets as of
+ * that day. A ledger change on a closed day leaves a marker (`markCostDaysChanged`); the next tick checks that day's
+ * budgets again and clears it.
  */
 import { APP_TIME_ZONE, appTimeZoneDateKey, shiftAppTimeZoneDay, startOfDayInAppTimeZone, zonedDateTimeToDate } from "@/lib/datetime/time-zone";
 import { DIRTY_DAY_PREFIX } from "./service-snapshots";
-import { CostDecimal } from "./service-internals";
 import { isCalendarDate } from "./calendar-date";
 import { z } from "zod";
 import { activeJobClaim } from "@/lib/job/claim-context";
@@ -23,14 +21,7 @@ import { defineJob } from "@/lib/job/runner";
 import { enqueueJob } from "@/lib/job/service";
 import { createLogger } from "@/lib/logging";
 
-import { COST_CATEGORY_VALUES, type CostCategory } from "./types";
-import {
-  checkBudgetAlerts,
-  syncServerMonthlyCosts,
-  upsertDailySnapshot,
-} from "./service";
-
-const SNAPSHOT_CURRENCY = "CNY" as const;
+import { checkBudgetAlerts, syncServerMonthlyCosts } from "./service";
 
 const logger = createLogger("cost-snapshot-worker");
 
@@ -87,19 +78,11 @@ async function enqueueCostSnapshotJob(reason: string) {
       }
     }
     if (lastDay === today) return;
-    if (!lastDay) {
-      // Detached snapshot history survives job retention. A manual snapshot for
-      // today is not evidence that monthly fees or budget alerts ran today.
-      const snapshot = await tx.costSnapshot.findFirst({
-        where: { snapshotDate: { lt: new Date(today) } }, orderBy: { snapshotDate: "desc" }, select: { snapshotDate: true },
-      });
-      lastDay = snapshot?.snapshotDate.toISOString().slice(0, 10) ?? null;
-    }
     let day = lastClosed;
     if (lastDay && lastDay < today) {
       day = shiftAppTimeZoneDay(zonedDateTimeToDate(lastDay + "T12:00"), 1);
     } else if (!lastDay) {
-      // An installation can fail its first job before writing a snapshot.
+      // An installation can fail its first job before any completes.
       const first = await tx.job.findFirst({ where: { type: COST_SNAPSHOT_JOB_TYPE }, orderBy: { createdAt: "asc" },
         select: { payload: true, createdAt: true } });
       if (first && jobTargetDay(first.payload, first.createdAt) < today) day = zonedDateTimeToDate(jobTargetDay(first.payload, first.createdAt) + "T12:00");
@@ -117,7 +100,7 @@ async function enqueueCostSnapshotJob(reason: string) {
       if (existing.length) continue;
       await enqueueJob({
         type: COST_SNAPSHOT_JOB_TYPE,
-        title: "Cost daily aggregation snapshot",
+        title: "Sync server monthly fees and check budgets",
         payload: { reason, requestedAt: day.toISOString(), targetDay },
         priority: -3, maxAttempts: 2,
       }, tx);
@@ -133,80 +116,25 @@ function jobTargetDay(payload: Prisma.JsonValue, createdAt: Date): string {
   return appTimeZoneDateKey(createdAt);
 }
 
-async function buildDailySnapshot(targetDay: string, db: Prisma.TransactionClient) {
-  const dayStart = new Date(targetDay);
-  const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
-
-  // DB-side aggregation — never silently drop rows beyond a take:N cap.
-  const grouped = await db.costEntry.groupBy({
-    by: ["category"],
-    where: {
-      effectiveDate: { gte: dayStart, lt: dayEnd },
-      currency: SNAPSHOT_CURRENCY,
-    },
-    _sum: { amount: true },
-    _count: { _all: true },
-  });
-
-  const byCategory = Object.fromEntries(
-    COST_CATEGORY_VALUES.map((c) => [c, "0.00"]),
-  ) as Record<CostCategory, string>;
-
-  let total = new CostDecimal(0);
-  let count = 0;
-  for (const row of grouped) {
-    const cat = (COST_CATEGORY_VALUES as readonly string[]).includes(
-      row.category,
-    )
-      ? (row.category as CostCategory)
-      : "other";
-    const amount = new CostDecimal(row._sum.amount?.toString() ?? "0");
-    byCategory[cat] = new CostDecimal(byCategory[cat]).plus(amount).toFixed(2);
-    total = total.plus(amount);
-    count += row._count._all;
-  }
-
-  return {
-    snapshotDate: dayStart,
-    totalAmount: total.toFixed(2),
-    byCategory,
-    entryCount: count,
-  };
-}
-
-async function finalizeDay(day: string) {
-  return prisma.$transaction(async tx => {
-    await lockForTransaction(tx, "cost-snapshot-finalize", day);
-    return upsertDailySnapshot(await buildDailySnapshot(day, tx), tx, true);
-  });
-}
-
+/** Check the budgets of closed days whose ledger changed again. A marker rewritten meanwhile stays for the next tick. */
 export async function refreshChangedDays() {
-  const today = appTimeZoneDateKey();
-  const days = await prisma.$queryRaw<{ day: string }[]>`SELECT day FROM (
-    SELECT substring(key FROM ${DIRTY_DAY_PREFIX.length + 1}::int) AS day FROM settings
-      WHERE key LIKE ${DIRTY_DAY_PREFIX + "%"} AND key < ${DIRTY_DAY_PREFIX + today}
-    UNION SELECT to_char("snapshotDate", 'YYYY-MM-DD') FROM cost_snapshots WHERE "snapshotDate" < ${today}::date AND NOT ("byCategory" ? 'closedDay')
-  ) dirty ORDER BY day LIMIT 5`;
-  for (const { day } of days) {
+  const markers = await prisma.setting.findMany({
+    where: { key: { startsWith: DIRTY_DAY_PREFIX, lt: DIRTY_DAY_PREFIX + appTimeZoneDateKey() } },
+    orderBy: { key: "asc" }, take: 5, select: { key: true, value: true },
+  });
+  for (const { key, value } of markers) {
+    const day = key.slice(DIRTY_DAY_PREFIX.length);
     if (!isCalendarDate(day)) continue;
-    const key = DIRTY_DAY_PREFIX + day;
-    // Also give pre-upgrade snapshots a durable marker. A failure, crash, or a ledger
-    // change during either step leaves work for the next tick. Budget receipts dedupe alerts.
-    const { value } = await prisma.setting.upsert({ where: { key }, create: { key, value: day }, update: {}, select: { value: true } });
-    await finalizeDay(day);
-    // Migration markers use the day itself; real ledger changes carry a UUID.
-    // This distinction survives a crash between finalizing and clearing the marker.
-    if (value !== day) await checkBudgetAlerts(zonedDateTimeToDate(`${day}T12:00`));
+    // Budget receipts dedupe the alerts of a check that runs twice.
+    await checkBudgetAlerts(zonedDateTimeToDate(`${day}T12:00`));
     await prisma.setting.deleteMany({ where: { key, value } });
   }
 }
 
-const snapshotProgress = z.object({
+/** What a failed budget check leaves for the retry: the fees it has written already. */
+const checkpoint = z.object({
   day: z.string(),
   monthlySync: z.object({ month: z.string(), synced: z.number(), skipped: z.number() }),
-  snapshot: z.object({ id: z.string(), snapshotDate: z.string(), totalAmount: z.string(), entryCount: z.number() }).optional(),
-  budgetAlerts: z.object({ checked: z.number(), triggered: z.number(), notificationsSent: z.number() }).optional(),
 });
 
 const worker = defineJob({
@@ -216,7 +144,7 @@ const worker = defineJob({
   intervalMs: COST_SNAPSHOT_INTERVAL_MS,
   leaseMs: COST_SNAPSHOT_LEASE_MS,
   retryAfterMs: 60 * 60_000,
-  progress: "Syncing VPS monthly fees and aggregating daily cost",
+  progress: "Syncing server monthly fees and checking budgets",
   drainOnTick: true,
   async beforePoll(reason) {
     await enqueueCostSnapshotJob(reason);
@@ -228,41 +156,25 @@ const worker = defineJob({
       // An older scheduler can already have queued an open day. Wait for midnight.
       return { deferUntil: shiftAppTimeZoneDay(zonedDateTimeToDate(day + "T12:00"), 1) };
     }
-    const prior = snapshotProgress.safeParse(job.result);
-    const saved = prior.success && prior.data.day === day ? prior.data : undefined;
-    const monthlySync = saved?.monthlySync ?? await syncServerMonthlyCosts(day.slice(0, 7));
+    const prior = checkpoint.safeParse(job.result);
+    const { month, synced, skipped } = prior.success && prior.data.day === day
+      ? prior.data.monthlySync
+      : await syncServerMonthlyCosts(day.slice(0, 7));
+    const monthlySync = { month, synced, skipped };
     signal.throwIfAborted();
-    // Checkpoint the successful sibling so a budget-only retry is independent.
-    const [snapshot, alerts] = await Promise.allSettled([
-      finalizeDay(day),
-      saved?.budgetAlerts ?? checkBudgetAlerts(zonedDateTimeToDate(`${day}T12:00`)),
-    ]);
-    signal.throwIfAborted();
-    if (snapshot.status === "rejected" || alerts.status === "rejected") {
-      const progress = snapshotProgress.parse({
-        day, monthlySync,
-        snapshot: snapshot.status === "fulfilled" ? snapshot.value : undefined,
-        budgetAlerts: alerts.status === "fulfilled" ? alerts.value : undefined,
-      });
-      const updated = await prisma.job.updateMany({
+    const alerts = await checkBudgetAlerts(zonedDateTimeToDate(`${day}T12:00`)).catch(async (error: unknown) => {
+      signal.throwIfAborted();
+      const saved = await prisma.job.updateMany({
         where: { ...activeJobClaim(claim.id, claim.workerId, claim.attempts), leaseExpiresAt: { gt: new Date() } },
-        data: { result: progress },
+        data: { result: { day, monthlySync } },
       });
-      if (!updated.count) throw new LeaseLostError(job.id);
-    }
-    if (snapshot.status === "rejected") throw snapshot.reason;
-    if (alerts.status === "rejected") throw alerts.reason;
-    const { id, snapshotDate, totalAmount, entryCount } = snapshot.value;
-    const summary = { snapshotId: id, snapshotDate, totalAmount, entryCount };
-    const { month, synced, skipped } = monthlySync;
-    const { checked, triggered, notificationsSent } = alerts.value;
-    return {
-      result: {
-        ...summary, monthlySync: { month, synced, skipped },
-        budgetAlerts: { checked, triggered, notificationsSent }, reason,
-      },
-      afterComplete: () => logger.info("Cost daily snapshot written", summary),
-    };
+      if (!saved.count) throw new LeaseLostError(job.id);
+      throw error;
+    });
+    signal.throwIfAborted();
+    const { checked, triggered, notificationsSent } = alerts;
+    const result = { day, monthlySync, budgetAlerts: { checked, triggered, notificationsSent }, reason };
+    return { result, afterComplete: () => logger.info("Cost daily run finished", result) };
   },
   afterFailure(job, error, reason) {
     logger.error("Cost snapshot failed", { reason, jobId: job.id, error });

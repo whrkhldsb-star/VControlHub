@@ -52,7 +52,8 @@ const JOB_TITLES: Array<[RegExp, (t: Translator, match: RegExpMatchArray) => str
   [/^Backup schedule dispatch tick$/, (t) => t("operationTasks.jobTitle.backupScheduleTick")],
   [/^Scheduled task dispatch tick$/, (t) => t("operationTasks.jobTitle.scheduledTaskTick")],
   [/^Playbook Cron trigger dispatch tick$/, (t) => t("operationTasks.jobTitle.playbookTriggerTick")],
-  [/^Cost daily aggregation snapshot$/, (t) => t("operationTasks.jobTitle.costSnapshot")],
+  // compat(remove by 2027-03-31): daily cost runs queued before it stopped writing a daily total.
+  [/^Sync server monthly fees and check budgets$|^Cost daily aggregation snapshot$/, (t) => t("operationTasks.jobTitle.costSnapshot")],
   [/^Operation task cross-source retention policy pruning$/, (t) => t("operationTasks.jobTitle.taskRetention")],
   [/^Ticket SLA escalation sweep$/, (t) => t("operationTasks.jobTitle.ticketSla")],
   [/^Clean up old backups \(automatic retention policy\)$/, (t) => t("operationTasks.jobTitle.backupRetentionPolicy")],

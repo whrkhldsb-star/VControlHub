@@ -1,7 +1,7 @@
 import { isCalendarDate } from "./calendar-date";
 import { Prisma } from "@prisma/client";
 import type { RoleKey } from "@/lib/auth/rbac";
-import type { CostCategory, CostCurrency, CostEntryRecord, CostSnapshotRecord } from "./types";
+import type { CostCategory, CostCurrency, CostEntryRecord } from "./types";
 import { COST_CATEGORY_VALUES } from "./types";
 
 export type TeamSession = { userId: string; roles: RoleKey[]; currentTeamId: string | null };
@@ -48,12 +48,6 @@ export function tagValue(value: string): string {
 
 export function automaticTags(sourceType: string, category: CostCategory, provider: string, sourceRef?: string | null): string[] {
 	return [`source:${tagValue(sourceType)}`, `category:${category}`, `provider:${tagValue(provider)}`, ...(sourceRef ? [`server:${tagValue(sourceRef)}`] : [])];
-}
-
-export function toSnapshot(snap: { id: string; snapshotDate: Date; totalAmount: Prisma.Decimal; byCategory: Prisma.JsonValue; entryCount: number; createdAt: Date }): CostSnapshotRecord {
-	const by = (snap.byCategory ?? {}) as Record<string, unknown>;
-	const byCategory = Object.fromEntries(COST_CATEGORY_VALUES.map((c) => [c, typeof by[c] === "string" ? by[c] : "0.00"])) as Record<CostCategory, string>;
-	return { id: snap.id, snapshotDate: isoDateOnly(snap.snapshotDate), totalAmount: typeof by.exactTotalAmount === "string" ? by.exactTotalAmount : snap.totalAmount.toFixed(2), byCategory, entryCount: snap.entryCount, createdAt: snap.createdAt.toISOString() };
 }
 
 export function emptyByCategory(): Record<CostCategory, string> {
