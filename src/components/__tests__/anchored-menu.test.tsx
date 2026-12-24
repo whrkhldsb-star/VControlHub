@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ModalShell } from "../modal-shell";
-import { AnchoredMenu, MenuItem, type MenuAnchor } from "../ui/menu";
+import { AnchoredMenu, Menu, MenuItem, type MenuAnchor } from "../ui/menu";
 
 function setViewport(width: number, height: number) {
 	Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
@@ -242,5 +242,33 @@ describe("AnchoredMenu", () => {
 			window.dispatchEvent(new Event("scroll"));
 		});
 		expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+	});
+});
+
+describe("Menu", () => {
+	afterEach(() => vi.restoreAllMocks());
+
+	// The panel stood inside the trigger's container: a list or a card with overflow hidden cut it off.
+	it("opens its panel outside the container its trigger stands in, under the trigger's start, and gives focus back", () => {
+		setViewport(1000, 800);
+		mockPanelSize(180, 120);
+		render(
+			<div data-testid="clipping" style={{ overflow: "hidden" }}>
+				<Menu label="Sort" trigger="Sort">
+					<MenuItem onSelect={() => undefined}>Name</MenuItem>
+				</Menu>
+			</div>,
+		);
+		const trigger = screen.getByRole("button", { name: "Sort" });
+		trigger.dataset.anchor = "button";
+		fireEvent.click(trigger);
+		const menu = screen.getByRole("menu", { name: "Sort" });
+		expect(screen.getByTestId("clipping")).not.toContainElement(menu);
+		expect(trigger).toHaveAttribute("aria-expanded", "true");
+		expect(menu.style.left).toBe("300px");
+		expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: "Name" }));
+		fireEvent.keyDown(document, { key: "Escape" });
+		expect(screen.queryByRole("menu")).toBeNull();
+		expect(document.activeElement).toBe(trigger);
 	});
 });

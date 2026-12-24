@@ -11,7 +11,8 @@
  *   </Menu>
  *
  * Outside click and Escape close it (focus returns to the trigger), arrow
- * keys / Home / End move between items, and choosing an item closes it.
+ * keys / Home / End move between items, and choosing an item closes it. Its
+ * panel is an AnchoredMenu under the trigger, so it flips and is never clipped.
  * The look lives in globals.css (`[data-popover]`, `[data-menu-item]`), so
  * menus, the account menu and the notification panel stay identical.
  */
@@ -22,7 +23,6 @@ import {
 	useCallback,
 	useContext,
 	useEffect,
-	useId,
 	useLayoutEffect,
 	useRef,
 	useState,
@@ -122,75 +122,32 @@ export function Menu({
 	/** Width and other layout overrides for the panel. */
 	panelClassName?: string;
 }) {
-	const [open, setOpen] = useState(false);
-	const rootRef = useRef<HTMLDivElement>(null);
-	const triggerRef = useRef<HTMLButtonElement>(null);
-	const panelRef = useRef<HTMLDivElement>(null);
-	const menuId = useId();
-
-	const close = useCallback((restoreFocus = false) => {
-		setOpen(false);
-		if (restoreFocus) triggerRef.current?.focus();
-	}, []);
-
-	useDismiss({ open, refs: [rootRef], onDismiss: (reason) => close(reason === "escape") });
-
-	useEffect(() => {
-		if (open) menuItems(panelRef.current)[0]?.focus();
-	}, [open]);
-
-	const onPanelKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-		const items = menuItems(panelRef.current);
-		if (items.length === 0) return;
-		const index = items.indexOf(document.activeElement as HTMLElement);
-		const focusAt = (next: number) => items[(next + items.length) % items.length]?.focus();
-		if (event.key === "ArrowDown") focusAt(index + 1);
-		else if (event.key === "ArrowUp") focusAt(index - 1);
-		else if (event.key === "Home") focusAt(0);
-		else if (event.key === "End") focusAt(items.length - 1);
-		else if (event.key === "Tab") {
-			setOpen(false);
-			return;
-		} else return;
-		event.preventDefault();
-	};
-
+	const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+	const open = anchor !== null;
+	const close = useCallback(() => setAnchor(null), []);
 	return (
-		<div ref={rootRef} className={cn("relative inline-flex", className)}>
+		<>
 			<ActionButton
-				ref={triggerRef}
 				variant={variant}
 				size={size}
 				square={square}
+				className={className}
 				aria-haspopup="menu"
 				aria-expanded={open}
-				aria-controls={open ? menuId : undefined}
 				aria-label={typeof trigger === "string" ? undefined : label}
-				onClick={() => setOpen((value) => !value)}
+				onClick={(event) => setAnchor(open ? null : event.currentTarget)}
 				onKeyDown={(event) => {
 					if (event.key === "ArrowDown" && !open) {
 						event.preventDefault();
-						setOpen(true);
+						setAnchor(event.currentTarget);
 					}
 				}}
 				iconRight={caret ? <IconChevronDown size={14} className={cn("transition-transform", open && "rotate-180")} /> : undefined}
 			>
 				{trigger}
 			</ActionButton>
-			{open ? (
-				<div
-					ref={panelRef}
-					id={menuId}
-					role="menu"
-					aria-label={label}
-					data-popover
-					onKeyDown={onPanelKeyDown}
-					className={cn("absolute top-full mt-1.5", align === "end" ? "right-0" : "left-0", panelClassName)}
-				>
-					<MenuContext.Provider value={{ close: () => close(true) }}>{children}</MenuContext.Provider>
-				</div>
-			) : null}
-		</div>
+			<AnchoredMenu anchor={anchor} onClose={close} label={label} align={align} panelClassName={panelClassName}>{children}</AnchoredMenu>
+		</>
 	);
 }
 
@@ -207,18 +164,18 @@ function usableBottom() {
 }
 
 /**
- * A menu opened by code rather than by its own trigger: a context menu at the
- * pointer, or the actions of a row's "more" button. It renders in a body
- * portal with fixed positioning, so a scrolling or clipped container never
- * cuts it off, and it flips above or left when the viewport (above the
- * phone's tab bar) is short. Items
- * are the same `MenuItem`s as `Menu`; choosing one, Escape, an outside
- * click, scrolling the anchor away or resizing closes it.
+ * A menu opened at an anchor: under `Menu`'s trigger, at the pointer for a
+ * context menu, or under a row's "more" button. It renders in a body portal
+ * with fixed positioning, so a scrolling or clipped container never cuts it
+ * off, and it flips above or left when the viewport (above the phone's tab
+ * bar) is short. Choosing an item, Escape, an outside click, scrolling the
+ * anchor away or resizing closes it.
  */
 export function AnchoredMenu({
 	anchor,
 	onClose,
 	label,
+	align = "end",
 	children,
 	panelClassName,
 }: {
@@ -227,6 +184,8 @@ export function AnchoredMenu({
 	/** `restoreFocus` is true when focus should return to the trigger. */
 	onClose: (restoreFocus: boolean) => void;
 	label: string;
+	/** Which edge of an element anchor the panel lines up with; a pointer opens to its right. */
+	align?: "start" | "end";
 	children: ReactNode;
 	panelClassName?: string;
 }) {
@@ -258,14 +217,13 @@ export function AnchoredMenu({
 		const top = fitsBelow
 			? box.bottom + 4
 			: Math.max(VIEWPORT_MARGIN, box.top - 4 - panel.height);
-		// Buttons line the menu up with their right edge; a pointer opens to its right.
-		const preferredLeft = anchor instanceof HTMLElement ? box.right - panel.width : box.left;
+		const preferredLeft = anchor instanceof HTMLElement && align === "end" ? box.right - panel.width : box.left;
 		const left = Math.min(
 			Math.max(VIEWPORT_MARGIN, preferredLeft),
 			window.innerWidth - VIEWPORT_MARGIN - panel.width,
 		);
 		setPosition({ top, left: Math.max(VIEWPORT_MARGIN, left) });
-	}, [anchor]);
+	}, [anchor, align]);
 
 	// The panel stays hidden until it is placed, and a hidden element cannot take focus: the first item gets it
 	// once the panel shows, so the arrow keys work as soon as the menu opens.
