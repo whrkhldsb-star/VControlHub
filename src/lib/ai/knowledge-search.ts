@@ -97,13 +97,12 @@ export async function searchKnowledge(input: {
     },
     include: {
       knowledgeBase: { select: { name: true } },
-      document: { select: { id: true, title: true, status: true } },
+      document: { select: { id: true, title: true } },
     },
   });
 
   const ranked: KnowledgeHit[] = [];
   for (const chunk of candidates) {
-    if (chunk.document.status !== "READY") continue;
     const score = scoreChunkAgainstQuery(chunk.searchText, query, tokens);
     if (score <= 0) continue;
     // A chunk that shares one incidental term with the question is noise, not reference material.
