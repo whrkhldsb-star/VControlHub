@@ -179,7 +179,6 @@ describe("evaluateCapacityLinkedAlerts", () => {
           onCallUserIds: [],
         },
       ],
-      { isSilent: () => false },
     );
 
     expect(result.fired).toBe(1);
@@ -257,7 +256,6 @@ describe("evaluateCapacityLinkedAlerts", () => {
           onCallUserIds: [],
         },
       ],
-      { isSilent: () => false },
     );
 
     expect(result.resolved).toBe(0);
@@ -326,7 +324,6 @@ describe("evaluateCapacityLinkedAlerts", () => {
           onCallUserIds: [],
         },
       ],
-      { isSilent: () => false },
     );
 
     expect(result.resolved).toBe(0);
@@ -389,7 +386,6 @@ describe("evaluateCapacityLinkedAlerts", () => {
           onCallUserIds: [],
         },
       ],
-      { isSilent: () => false },
     );
 
     expect(result.fired).toBe(2);

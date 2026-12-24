@@ -22,6 +22,7 @@ import {
 import { liveCustomerRowsWhere, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { alertValueText } from "@/lib/alert/metric-unit";
 import { alertOperatorSign, alertThresholdCrossed } from "@/lib/alert/operator";
+import { isNowInAlertSilenceWindow } from "@/lib/alert/silence-window";
 import { ruleWatches } from "@/lib/alert/rule-targets";
 import { t } from "@/lib/i18n/service-translations";
 import { getCapacityForecast, type CapacityForecastResult } from "./capacity-service";
@@ -121,19 +122,12 @@ export async function evaluateCapacityLinkedAlerts(
     session?: TeamSession;
     claim?: SamplingClaim;
     nowMs?: number;
-    /** Injected for tests — skip silence window helper */
-    isSilent?: (windows: string[]) => boolean;
   },
 ): Promise<{ evaluated: number; fired: number; resolved: number; skipped: number }> {
   const capacityRules = rules.filter((r) => r.enabled && isCapacityAlertMetric(r.metric));
   if (capacityRules.length === 0) {
     return { evaluated: 0, fired: 0, resolved: 0, skipped: 0 };
   }
-
-  const { isNowInAlertSilenceWindow } = await import("@/lib/alert/silence-window");
-  const isSilent =
-    options?.isSilent ??
-    ((windows: string[]) => isNowInAlertSilenceWindow(windows));
 
   const forecast =
     options?.forecast ??
@@ -145,19 +139,14 @@ export async function evaluateCapacityLinkedAlerts(
 
   for (const rule of capacityRules) {
     options?.claim?.signal.throwIfAborted();
-    if (isSilent(rule.silenceWindows)) {
+    if (isNowInAlertSilenceWindow(rule.silenceWindows)) {
       skipped += 1;
       continue;
     }
 
     const key = capacityMetricKeyFromAlertMetric(rule.metric as CapacityAlertMetric);
-    // Rule-level lastTriggeredAt is only a UI stamp. Do NOT use it as a
-    // multi-host cooldown gate: after host A fires, host B must still open
-    // its own incident. Spam prevention is per-fingerprint inside
-    // openOrRefreshAlertIncident (notified=false while OPEN/ACKNOWLEDGED).
-    const ruleCooldownActive =
-      Boolean(rule.lastTriggeredAt) &&
-      Date.now() - (rule.lastTriggeredAt as Date).getTime() < rule.cooldownMinutes * 60_000;
+    // Rule-level lastTriggeredAt is only a UI stamp, never a multi-host cooldown gate: after host A fires, host B
+    // still opens its own incident. Spam prevention is per fingerprint in openOrRefreshAlertIncident.
 
     let targets = forecast.servers.filter((s) => ruleWatches(rule, s.serverId));
     const allowed = new Set<string>();
@@ -195,7 +184,7 @@ export async function evaluateCapacityLinkedAlerts(
       options?.claim?.signal.throwIfAborted();
       const evaluation = rule.version ? { version: rule.version, sampledAt: new Date(forecast.summary.generatedAt),
         claim: options?.claim, [sampledEndpoint]: server[sampledEndpoint] } : undefined;
-      if (isSilent(rule.silenceWindows)) break;
+      if (isNowInAlertSilenceWindow(rule.silenceWindows)) break;
       const { value, reason } = daysValueFromServerForecast(server, key);
 
       const matches = value !== null && alertThresholdCrossed(rule.operator, value, rule.threshold);
@@ -282,7 +271,6 @@ export async function evaluateCapacityLinkedAlerts(
         // Existing OPEN incident refresh, cooldown-suppressed, or raced — not a
         // fresh fire. Gate on `fired` (not `notified`) so a best-effort delivery
         // failure still counts as a fire and stamps lastTriggeredAt / automates.
-        if (ruleCooldownActive) skipped += 1;
         continue;
       }
 
