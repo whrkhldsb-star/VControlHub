@@ -1,20 +1,7 @@
-import { StatCard } from "@/components/page-shell";
 import type { HealthOverview } from "@/app/health/health-types";
 import { usageBarTone, usageColor, type TFunc } from "@/app/health/health-dashboard-helpers";
 import { ProgressBar } from "@/components/ui-primitives";
 import { formatKibPerSecond } from "./vps-node-card";
-
-export function SummaryCard({
-	label,
-	value,
-	tone,
-}: {
-	label: string;
-	value: number | string;
-	tone?: "success" | "warning" | "danger";
-}) {
-	return <StatCard label={label} value={value} accent={Boolean(tone)} accentColor={tone} />;
-}
 
 function FleetMetricBar({ label, value, unit }: { label: string; value: number | undefined; unit: string }) {
 	return (

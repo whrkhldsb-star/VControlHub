@@ -11,9 +11,9 @@
 import { useEffect, useRef } from "react";
 
 import { CapacityForecastPanel } from "./capacity-forecast-panel";
-import { FleetResourceSummary, SummaryCard } from "./health-dashboard-parts";
+import { FleetResourceSummary } from "./health-dashboard-parts";
 import { ActionButton, ButtonLink } from "@/components/action-button";
-import { EmptyState } from "@/components/page-shell";
+import { EmptyState, StatCard } from "@/components/page-shell";
 import { Notice } from "@/components/ui-primitives";
 
 import { useVpsStatusView } from "./use-vps-status-view";
@@ -75,19 +75,17 @@ export function VpsStatusClient({ serverCount, isPlatformAdmin = false, canReadS
 			) : null}
 
 			<section className="grid grid-cols-6 gap-2 max-sm:*:col-span-2 max-sm:*:min-h-0 max-sm:*:p-2 max-sm:[&>:nth-child(-n+2)]:col-span-3 sm:grid-cols-5 sm:gap-3">
-				<SummaryCard
-					label={t("healthPage.summary.total")}
-					value={overview?.total ?? (serverCount > 0 ? serverCount : "—")}
-				/>
-				<SummaryCard
+				<StatCard label={t("healthPage.summary.total")} value={overview?.total ?? (serverCount > 0 ? serverCount : "—")} />
+				<StatCard
 					label={t("healthPage.summary.online")}
 					value={overview?.servers.filter((s) => s.enabled && s.status === "healthy").length ?? "—"}
-					tone="success"
+					accent
+					accentColor="success"
 				/>
-				<SummaryCard label={t("healthPage.summary.warning")} value={overview?.warning ?? "—"} tone="warning" />
-				<SummaryCard label={t("healthPage.summary.critical")} value={overview?.critical ?? "—"} tone="danger" />
+				<StatCard label={t("healthPage.summary.warning")} value={overview?.warning ?? "—"} accent accentColor="warning" />
+				<StatCard label={t("healthPage.summary.critical")} value={overview?.critical ?? "—"} accent accentColor="danger" />
 				{/* Switched off is a decision, offline an accident: only the second is counted here. */}
-				<SummaryCard label={t("healthPage.status.offline")} value={overview?.servers.filter((s) => s.enabled && s.status === "offline").length ?? "—"} />
+				<StatCard label={t("healthPage.status.offline")} value={overview?.servers.filter((s) => s.enabled && s.status === "offline").length ?? "—"} />
 			</section>
 
 			<div className="flex flex-col gap-4 sm:gap-6">
