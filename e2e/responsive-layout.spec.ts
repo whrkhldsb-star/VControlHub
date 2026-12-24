@@ -65,7 +65,6 @@ for (const width of [390, 768, 1440]) {
 				const pendingRequests = new Set<Request>();
 				let lastRequestChange = Date.now();
 				page.on("request", (request) => {
-					if (request.resourceType() === "eventsource") return;
 					pendingRequests.add(request);
 					lastRequestChange = Date.now();
 				});

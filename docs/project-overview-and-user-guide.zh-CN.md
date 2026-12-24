@@ -1174,7 +1174,7 @@ Docker 资源区域支持查看、创建、检查详情和删除网络／数据�
 
 只对平台管理员开放（同 12.2）。主机监控显示主机名、平台、运行时间、CPU 型号和核心数、使用率、1／5／15 分钟负载、内存总量／已用／可用、磁盘、网卡收发、TCP 连接和按内存排序的进程列表。Windows 不提供平均负载，可查看 CPU 使用率。
 
-支持手动刷新和实时 SSE 数据通道，展示最后更新时间和错误重试。
+开着自动刷新时每 5 秒读一次（页面不在前台时暂停），也可手动刷新；展示最后更新时间和错误重试。
 
 ### 12.5 流量中心与可用率
 
@@ -2485,7 +2485,7 @@ CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用
 | [`/login/verify-2fa`](../src/app/login/verify-2fa/page.tsx) | 登录二次验证 | [TOTP 或恢复码验证](#permissions) |
 | [`/media`](../src/app/media/page.tsx) | 媒体库 | [图片、视频、音频筛选、整理、扫描和发布](#media-downloads) |
 | [`/media/[id]`](../src/app/media/[id]/page.tsx) | 媒体详情 | [单个媒体查看／播放与下载](#media-downloads) |
-| [`/monitoring`](../src/app/monitoring/page.tsx) | 主机监控 | [Hub 资源、进程、网络与 SSE](#observability) |
+| [`/monitoring`](../src/app/monitoring/page.tsx) | 主机监控 | [Hub 资源、进程与网络](#observability) |
 | [`/notifications`](../src/app/notifications/page.tsx) | 通知中心 | [未读、已读、删除与详情跳转](#collaboration) |
 | [`/offline`](../src/app/offline/page.tsx) | 离线页 | [网络不可用时的公开提示](#workspace) |
 | [`/operation-tasks`](../src/app/operation-tasks/page.tsx) | 任务中心 | [各类业务任务、失败聚合与事件流](#automation) |
@@ -2613,7 +2613,7 @@ CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用
 | [`/api/login`](../src/app/api/login/) | 1 | 账号登录 |
 | [`/api/mcp`](../src/app/api/mcp/) | 1 | 外部 AI 代理的 MCP 接口 |
 | [`/api/media`](../src/app/api/media/) | 4 | 媒体索引、详情、流和缩略图 |
-| [`/api/monitoring`](../src/app/api/monitoring/) | 2 | 主机统计与 SSE |
+| [`/api/monitoring`](../src/app/api/monitoring/) | 2 | 主机统计 |
 | [`/api/notifications`](../src/app/api/notifications/) | 1 | 个人通知 |
 | [`/api/operation-tasks`](../src/app/api/operation-tasks/) | 1 | 聚合业务任务 |
 | [`/api/playbooks`](../src/app/api/playbooks/) | 6 | 编排配置、运行、演练、历史和取消运行 |
@@ -2837,7 +2837,6 @@ HTTP 方法列来自实际源码导出，包括转导出的下载及 OpenAPI 路
 | [`/api/media/[id]/stream`](../src/app/api/media/[id]/stream/route.ts) | GET | 受控媒体流及范围读取 | [远程下载、媒体库与图片外链](#media-downloads) |
 | [`/api/media/[id]/thumbnail`](../src/app/api/media/[id]/thumbnail/route.ts) | GET | 获取允许访问媒体的缩略图 | [远程下载、媒体库与图片外链](#media-downloads) |
 | [`/api/monitoring/stats`](../src/app/api/monitoring/stats/route.ts) | GET | Hub 主机资源、进程、网络和连接快照 | [监控、健康检查、流量与告警](#observability) |
-| [`/api/monitoring/stream`](../src/app/api/monitoring/stream/route.ts) | GET | Hub 主机实时 SSE 监控 | [监控、健康检查、流量与告警](#observability) |
 | [`/api/notifications`](../src/app/api/notifications/route.ts) | GET / PATCH / DELETE | 个人通知列表、单条／全部已读及删除 | [工单、ITSM、通知、公告与代码片段](#collaboration) |
 | [`/api/operation-tasks`](../src/app/api/operation-tasks/route.ts) | GET | 统一任务汇总、筛选及失败归类 | [审批、定时任务、Playbook 与任务中心](#automation) |
 | [`/api/playbooks`](../src/app/api/playbooks/route.ts) | GET / POST | Playbook 列表及创建 | [审批、定时任务、Playbook 与任务中心](#automation) |

@@ -320,11 +320,11 @@ AI journey plays. `E2E_VIEW=phone` runs them at phone size.
 grant and a change of customer allow.
 
 Responsive route sweeps use a fresh browser context per route with the signed
-test session restored. They wait for finite hydration/prefetch requests while
-allowing persistent EventSource connections. Navigation and authentication
-workflows retain their normal shared browser context. Avoid using unconditional
-`networkidle` for monitoring pages, or reusing unresolved request bookkeeping
-across hard navigations.
+test session restored. They wait until the page's requests have settled; a page
+that polls (monitoring, traffic) asks again every few seconds, so avoid
+unconditional `networkidle` there. Navigation and authentication workflows
+retain their normal shared browser context. Do not reuse unresolved request
+bookkeeping across hard navigations.
 
 Hook tests must preserve stable context function identities and await observable
 initial loading completion before testing actions. An empty `act` callback does

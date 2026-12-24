@@ -34,51 +34,6 @@ async function login(page: Page) {
 	await loginWithCredentials(page, USER, PASS);
 }
 
-test("monitoring streams release connections and preserve the active limit", async ({ page, baseURL }) => {
-	await login(page);
-	// A request with the app's cookies is answered in the language of its pages; the sentence below is the
-	// English one, so the language is chosen as the switch in the header would.
-	const cookie = [...(await page.context().cookies(baseURL!)).filter(({ name }) => name !== "vps-locale")
-		.map(({ name, value }) => `${name}=${value}`), "vps-locale=en"].join("; ");
-	const active: Response[] = [];
-	const connect = () => fetch(new URL("/api/monitoring/stream", baseURL), {
-		headers: { cookie }, signal: AbortSignal.timeout(20_000),
-	});
-	const disconnect = async (response: Response) => {
-		await response.body?.cancel();
-		// Allow the HTTP disconnect to reach the server before opening another slot.
-		await delay(100);
-	};
-	try {
-		for (let index = 0; index < 6; index++) {
-			const response = await connect();
-			expect(response.status).toBe(200);
-			const reader = response.body!.getReader();
-			try {
-				expect(new TextDecoder().decode((await reader.read()).value)).toContain("event: stats");
-			} finally {
-				await reader.cancel();
-				reader.releaseLock();
-			}
-			await delay(100);
-		}
-		for (let index = 0; index < 3; index++) {
-			const response = await connect();
-			active.push(response);
-			expect(response.status).toBe(200);
-		}
-		const limited = await connect();
-		expect(limited.status).toBe(429);
-		expect(await limited.json()).toMatchObject({ message: "Too many active monitoring streams" });
-		await disconnect(active.shift()!);
-		const recovered = await connect();
-		active.push(recovered);
-		expect(recovered.status).toBe(200);
-	} finally {
-		await Promise.all(active.map(disconnect));
-	}
-});
-
 test("settings tabs and personal preference persistence", async ({ page }) => {
 	await login(page);
 	await page.goto("/settings");

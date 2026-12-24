@@ -1,18 +1,18 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Card as SurfaceCard, PageShell, PageHeader, Toolbar } from "@/components/page-shell";
 import { z } from "zod";
 import { ArrowDown, ArrowUp, RefreshCw } from "@/components/icons";
 import { ActionButton, ButtonLink } from "@/components/action-button";
-import { Badge, InlineLoading, Notice, ProgressBar } from "@/components/ui-primitives";
+import { InlineLoading, Notice, ProgressBar } from "@/components/ui-primitives";
 import { api } from "@/lib/http/api-client";
 import { getRefreshIntervalLabel } from "@/lib/preferences/refresh-interval";
 import { useRefreshInterval } from "@/lib/preferences/use-refresh-interval";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { formatDateTime } from "@/lib/datetime/format";
 import { formatDuration } from "@/lib/public-status/format";
-import { useVisibilityInterval } from "@/lib/hooks/use-visibility-interval";
+import { useResourcePolling } from "@/lib/http/use-resource-polling";
 
 const statsSchema = z.object({
   hostname: z.string(), platform: z.string(), arch: z.string(), uptime: z.string(), uptimeSeconds: z.number().optional(),
@@ -22,7 +22,8 @@ const statsSchema = z.object({
   topProcesses: z.array(z.object({ pid: z.string(), cpu: z.string(), mem: z.string(), cmd: z.string() })),
   tcpConnections: z.string(), timestamp: z.string(),
 });
-type Stats = z.infer<typeof statsSchema>;
+/** How often the page asks while it is in view and auto refresh is on. */
+const LIVE_INTERVAL_SECONDS = 5;
 
 /** Card wrapper — extracted to module top to avoid re-creation on every render */
 function Card({ title, children }: { title: string; children: React.ReactNode }) {
@@ -50,187 +51,51 @@ function formatTimestamp(value: string, locale: "zh" | "en" = "zh"): string {
 
 export default function MonitoringPage() {
   const { t, locale } = useI18n();
-  const [stats, setStats] = useState<Stats | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [autoRefresh, setAutoRefresh] = useState(true); // default on — SSE is cheaper than polling
-  const [sseConnected, setSseConnected] = useState(false);
-  const [fallbackPolling, setFallbackPolling] = useState(false);
-  const statsRequestRef = useRef<AbortController | null>(null);
-  const streamRevisionRef = useRef(0);
+  const [autoRefresh, setAutoRefresh] = useState(true);
   const refreshIntervalSeconds = useRefreshInterval(30);
   const autoRefreshActive = autoRefresh && refreshIntervalSeconds > 0;
-
-  const getMonitoringErrorMessage = useCallback((error: unknown): string => {
-    if (error instanceof Error && error.message.trim()) return error.message;
-    if (typeof error === "string" && error.trim()) return error;
-    return t("monitoringPage.errorUnavailable");
-  }, [t]);
-
-  const fetchStats = useCallback(async () => {
-    statsRequestRef.current?.abort();
-    const controller = new AbortController();
-    statsRequestRef.current = controller;
-    const streamRevision = streamRevisionRef.current;
-    setRefreshing(true);
-    const timeout = window.setTimeout(() => {
-      if (statsRequestRef.current !== controller) return;
-      statsRequestRef.current = null;
-      controller.abort();
-      if (streamRevisionRef.current === streamRevision) setErrorMessage(t("monitoringPage.errorUnavailable"));
-      setLoading(false);
-      setRefreshing(false);
-    }, 20_000);
-    controller.signal.addEventListener("abort", () => window.clearTimeout(timeout), { once: true });
-    try {
-      const data = await api.get<Stats & { error?: string; message?: string }>("/api/monitoring/stats", {
-        signal: controller.signal,
-      });
-      if (controller.signal.aborted || statsRequestRef.current !== controller || streamRevisionRef.current !== streamRevision) return;
-      if (data.error) {
-        setErrorMessage(data.error || data.message || t("monitoringPage.errorReturned"));
-        return;
-      }
-      const parsed = statsSchema.safeParse(data);
+  // The figures of this machine change by the second: they are asked for every few seconds while the page is in view.
+  const resource = useResourcePolling({
+    key: "stats",
+    fetcher: async (signal) => {
+      const parsed = statsSchema.safeParse(await api.get<unknown>("/api/monitoring/stats", { signal }));
       if (!parsed.success) throw new Error(t("monitoringPage.errorReturned"));
-      setStats(parsed.data);
-      setErrorMessage(null);
-    } catch (error) {
-      if (controller.signal.aborted || statsRequestRef.current !== controller || streamRevisionRef.current !== streamRevision) return;
-      setErrorMessage(getMonitoringErrorMessage(error));
-    } finally {
-      window.clearTimeout(timeout);
-      if (statsRequestRef.current === controller) {
-        statsRequestRef.current = null;
-        setLoading(false);
-        setRefreshing(false);
-      }
-    }
-  }, [getMonitoringErrorMessage, t]);
-
-  useEffect(() => () => {
-    statsRequestRef.current?.abort();
-    statsRequestRef.current = null;
-  }, []);
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => { void fetchStats(); }, 0);
-    return () => window.clearTimeout(timer);
-  }, [fetchStats]);
-
-  useVisibilityInterval(
-    () => { void fetchStats(); },
-    autoRefreshActive && fallbackPolling
-      ? refreshIntervalSeconds * 1000
-      : null,
-  );
-
-  // Prefer real-time SSE; the shared visibility interval handles degraded polling.
-  useEffect(() => {
-    if (!autoRefreshActive) return;
-
-    let es: EventSource | null = null;
-    let disposed = false;
-    let streamTimeout: ReturnType<typeof setTimeout> | undefined;
-
-    function enableFallback() {
-      if (disposed) return;
-      clearTimeout(streamTimeout);
-      setSseConnected(false);
-      setFallbackPolling(true);
-    }
-
-    function armStreamTimeout() {
-      clearTimeout(streamTimeout);
-      // The server emits every five seconds. A silent connection should not
-      // leave the dashboard frozen while claiming that live updates work.
-      streamTimeout = setTimeout(enableFallback, 15_000);
-    }
-
-    function connect() {
-      if (disposed || document.visibilityState === "hidden" || es) return;
-      try {
-        const source = new EventSource("/api/monitoring/stream");
-        es = source;
-        armStreamTimeout();
-        source.addEventListener("stats", (e) => {
-          if (disposed || es !== source || document.visibilityState === "hidden") return;
-          try {
-            const data = statsSchema.parse(JSON.parse(e.data));
-            armStreamTimeout();
-            streamRevisionRef.current++;
-            setStats(data);
-            setErrorMessage(null);
-            setLoading(false);
-            setSseConnected(true);
-            setFallbackPolling(false);
-          } catch {
-            enableFallback();
-            setErrorMessage(t("monitoringPage.errorReturned"));
-          }
-        });
-        source.onerror = () => { if (es === source) enableFallback(); };
-        // A connection alone does not prove that usable metrics arrived.
-      } catch {
-        enableFallback();
-      }
-    }
-    function handleVisibility() {
-      if (document.visibilityState === "hidden") {
-        es?.close();
-        es = null;
-        clearTimeout(streamTimeout);
-        setSseConnected(false);
-      } else connect();
-    }
-    connect();
-    document.addEventListener("visibilitychange", handleVisibility);
-
-    return () => {
-      disposed = true;
-      clearTimeout(streamTimeout);
-      es?.close();
-      document.removeEventListener("visibilitychange", handleVisibility);
-    };
-  }, [autoRefreshActive, t]);
-
-  const toggleAutoRefresh = () => {
-    if (autoRefresh) {
-      setSseConnected(false);
-      setFallbackPolling(false);
-    }
-    setAutoRefresh((enabled) => !enabled);
-  };
-
-  if (loading) {
-    return (
-      <PageShell>
-        <InlineLoading label={t("monitoringPage.loading")} />
-      </PageShell>
-    );
-  }
+      return parsed.data;
+    },
+    intervalSeconds: autoRefreshActive ? LIVE_INTERVAL_SECONDS : 0,
+    timeoutMs: 20_000,
+    errorFallback: t("monitoringPage.errorUnavailable"),
+  });
+  const { data: stats, error: errorMessage, refreshing } = resource;
+  const refresh = () => void resource.refresh();
 
   if (!stats) {
+    if (!errorMessage) {
+      return (
+        <PageShell>
+          <InlineLoading label={t("monitoringPage.loading")} />
+        </PageShell>
+      );
+    }
     return (
       <PageShell>
         <Notice tone="danger" title={<h1 className="ui-title-section">{t("monitoringPage.errorTitle")}</h1>}>
-          <p>{errorMessage ?? t("monitoringPage.errorUnavailable")}</p>
+          <p>{errorMessage}</p>
           <ActionButton
-            onClick={fetchStats}
-            disabled={refreshing}
+            onClick={refresh}
+            disabled={resource.loading}
             variant="secondary"
             size="sm"
             className="mt-3"
           >
-            {refreshing ? t("monitoringPage.retrying") : t("monitoringPage.retry")}
+            {resource.loading ? t("monitoringPage.retrying") : t("monitoringPage.retry")}
           </ActionButton>
         </Notice>
       </PageShell>
     );
   }
 
-  const intervalLabel = getRefreshIntervalLabel(refreshIntervalSeconds, t);
+  const intervalLabel = getRefreshIntervalLabel(LIVE_INTERVAL_SECONDS, t);
   const autoRefreshLabel = autoRefreshActive
     ? t("monitoringPage.autoRefreshActive", { interval: intervalLabel })
     : refreshIntervalSeconds <= 0
@@ -260,7 +125,7 @@ export default function MonitoringPage() {
       <Toolbar>
         <ActionButton
           variant="secondary"
-          onClick={fetchStats}
+          onClick={refresh}
           disabled={refreshing}
           icon={<RefreshCw size={16} aria-hidden className={refreshing ? "animate-spin" : undefined} />}
         >
@@ -268,18 +133,12 @@ export default function MonitoringPage() {
         </ActionButton>
         <ActionButton
           variant={autoRefreshActive ? "outline" : "secondary"}
-          onClick={toggleAutoRefresh}
+          onClick={() => setAutoRefresh((enabled) => !enabled)}
           disabled={refreshIntervalSeconds <= 0}
           aria-pressed={autoRefreshActive}
         >
           {autoRefreshLabel}
         </ActionButton>
-        {sseConnected && autoRefreshActive && (
-          <Badge tone="success" className="gap-1.5">
-            <span aria-hidden className="h-1.5 w-1.5 animate-pulse rounded-full bg-current" />
-            {t("monitoringPage.sseLabel")}
-          </Badge>
-        )}
       </Toolbar>
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">

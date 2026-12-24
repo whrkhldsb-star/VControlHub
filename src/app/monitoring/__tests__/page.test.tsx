@@ -1,6 +1,6 @@
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import MonitoringPageClient from "../monitoring-page-client";
 import { api } from "@/lib/http/api-client";
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
@@ -42,92 +42,67 @@ const stats = {
 };
 
 describe("MonitoringPage", () => {
-  class MockStream {
-    static instances: MockStream[] = [];
-    listeners = new Map<string, (event: { data: string }) => void>();
-    onerror: (() => void) | null = null;
-    close = vi.fn();
-    constructor() { MockStream.instances.push(this); }
-    addEventListener(type: string, callback: (event: { data: string }) => void) { this.listeners.set(type, callback); }
-    emit(value: unknown) { this.listeners.get("stats")?.({ data: JSON.stringify(value) }); }
-  }
   beforeEach(() => {
     vi.mocked(api.get).mockReset();
     window.localStorage.clear();
   });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
 
   it("keeps CPU usage visible when the platform has no load average and accepts real zeroes", async () => {
-    MockStream.instances = [];
-    vi.stubGlobal("EventSource", MockStream);
-    vi.mocked(api.get).mockResolvedValue({ ...stats, platform: "win32", cpu: { ...stats.cpu, usage: "95.4%", loadAvg: null } });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.mocked(api.get)
+      .mockResolvedValueOnce({ ...stats, platform: "win32", cpu: { ...stats.cpu, usage: "95.4%", loadAvg: null } })
+      .mockResolvedValue({ ...stats, cpu: { ...stats.cpu, loadAvg: ["0.00", "0.00", "0.00"] } });
     render(<MonitoringPageClient />);
     expect(await screen.findByText("此平台不提供平均负载")).toBeVisible();
     expect(screen.getByText("95.4%")).toBeVisible();
-    act(() => MockStream.instances[0]!.emit({ ...stats, cpu: { ...stats.cpu, loadAvg: ["0.00", "0.00", "0.00"] } }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
     expect(screen.getByText("0.00 / 0.00 / 0.00")).toBeVisible();
   });
 
-  it("does not let a pending HTTP snapshot overwrite newer streamed metrics", async () => {
-    MockStream.instances = [];
-    vi.stubGlobal("EventSource", MockStream);
-    let resolve!: (value: unknown) => void;
-    vi.mocked(api.get).mockImplementation(() => new Promise((done) => { resolve = done; }));
-    render(<MonitoringPageClient />);
-    await waitFor(() => expect(api.get).toHaveBeenCalled());
-    act(() => MockStream.instances[0]!.emit({ ...stats, hostname: "latest-stream" }));
-    expect(screen.getByText("latest-stream")).toBeInTheDocument();
-    await act(async () => { resolve(stats); });
-    expect(screen.getByText("latest-stream")).toBeInTheDocument();
-    expect(screen.queryByText("vps-1")).not.toBeInTheDocument();
-  });
-
-  it("retains usable metrics after malformed stream data and closes hidden streams", async () => {
-    MockStream.instances = [];
-    vi.stubGlobal("EventSource", MockStream);
+  it("asks every five seconds while auto refresh is on, and not while it is off or the tab is hidden", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     vi.mocked(api.get).mockResolvedValue(stats);
     const view = render(<MonitoringPageClient />);
     expect(await screen.findByText("vps-1")).toBeInTheDocument();
-    act(() => MockStream.instances[0]!.emit({ cpu: null }));
-    expect(screen.getByText("vps-1")).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent("上次刷新失败");
+    expect(api.get).toHaveBeenCalledTimes(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+    expect(api.get).toHaveBeenCalledTimes(2);
     const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
     act(() => document.dispatchEvent(new Event("visibilitychange")));
-    expect(MockStream.instances[0]!.close).toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    expect(api.get).toHaveBeenCalledTimes(2);
     visibility.mockReturnValue("visible");
-    act(() => document.dispatchEvent(new Event("visibilitychange")));
-    expect(MockStream.instances).toHaveLength(2);
-    act(() => MockStream.instances[0]!.emit({ ...stats, hostname: "obsolete-stream" }));
-    expect(screen.queryByText("obsolete-stream")).not.toBeInTheDocument();
+    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+    expect(api.get).toHaveBeenCalledTimes(3);
+    await user.click(screen.getByRole("button", { name: /自动刷新中/ }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    expect(api.get).toHaveBeenCalledTimes(3);
     view.unmount();
-    expect(MockStream.instances[1]!.close).toHaveBeenCalled();
     visibility.mockRestore();
   });
 
-  it("honors manual-only preferences without opening a stream", async () => {
-    MockStream.instances = [];
-    vi.stubGlobal("EventSource", MockStream);
+  it("keeps the last usable metrics when an answer is malformed, and says so", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.get).mockResolvedValueOnce(stats).mockResolvedValueOnce({ cpu: null });
+    render(<MonitoringPageClient />);
+    expect(await screen.findByText("vps-1")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "刷新" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("上次刷新失败");
+    expect(screen.getByText("vps-1")).toBeInTheDocument();
+  });
+
+  it("honors manual-only preferences without asking again", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     localStorage.setItem("vps-preferences", JSON.stringify({ autoRefreshInterval: 0 }));
     vi.mocked(api.get).mockResolvedValue(stats);
     render(<MonitoringPageClient />);
     expect(await screen.findByText("vps-1")).toBeInTheDocument();
-    expect(MockStream.instances).toHaveLength(0);
-  });
-
-  it("falls back to polling when the live connection stops delivering metrics", async () => {
-    vi.useFakeTimers();
-    MockStream.instances = [];
-    vi.stubGlobal("EventSource", MockStream);
-    vi.mocked(api.get).mockResolvedValue(stats);
-    const view = render(<MonitoringPageClient />);
-    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
     expect(api.get).toHaveBeenCalledTimes(1);
-    await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
-    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
-    expect(api.get).toHaveBeenCalledTimes(2);
-    act(() => MockStream.instances[0]!.emit({ ...stats, hostname: "recovered-stream" }));
-    expect(screen.getByText("recovered-stream")).toBeInTheDocument();
-    view.unmount();
-    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("ends the loading state when the initial request never settles", async () => {

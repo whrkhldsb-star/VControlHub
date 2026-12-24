@@ -50,7 +50,6 @@ export const zh: Record<string, string> = {
 	"monitoringPage.table.cpu": "CPU%",
 	"monitoringPage.table.mem": "MEM%",
 	"monitoringPage.eyebrow": "监控",
-	"monitoringPage.sseLabel": "实时推送",
 	"monitoringPage.gotoHealth": "平台健康",
 	"monitoringPage.gotoVpsStatus": "服务器状态",
 };
@@ -101,7 +100,6 @@ export const en: Record<string, string> = {
 	"monitoringPage.table.cpu": "CPU%",
 	"monitoringPage.table.mem": "MEM%",
 	"monitoringPage.eyebrow": "Monitoring",
-	"monitoringPage.sseLabel": "Live stream",
 	"monitoringPage.gotoHealth": "Platform health",
 	"monitoringPage.gotoVpsStatus": "Server status",
 };

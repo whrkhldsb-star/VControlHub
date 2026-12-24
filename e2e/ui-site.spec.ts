@@ -30,9 +30,7 @@ for (const { locale, theme, width } of cases) for (const path of paths) {
     page.on("pageerror", (error) => errors.push(error.message));
     const pending = new Set<Request>();
     let changedAt = Date.now();
-    page.on("request", (request) => {
-      if (request.resourceType() !== "eventsource") { pending.add(request); changedAt = Date.now(); }
-    });
+    page.on("request", (request) => { pending.add(request); changedAt = Date.now(); });
     const finish = (request: Request) => { if (pending.delete(request)) changedAt = Date.now(); };
     page.on("requestfinished", finish);
     page.on("requestfailed", finish);

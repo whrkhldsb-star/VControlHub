@@ -65,11 +65,10 @@ export function cpuBusyPercent(totalJiffies: number, idleJiffies: number) {
 /**
  * /proc/stat counters are cumulative since boot, so a single read describes the
  * host's whole uptime — a number that moves by less than 0.1% between two ticks.
- * The monitoring page renders this as a live gauge refreshed every 5 seconds
- * (see api/monitoring/stream), where a boot average reads as a frozen dial. So
- * each call diffs against the previous read; only the first sample of the
- * process lifetime falls back to the boot average, because a one-shot GET
- * /api/monitoring/stats has nothing else to report.
+ * The monitoring page reads this every 5 seconds as a live gauge, where a boot
+ * average reads as a frozen dial. So each call diffs against the previous read;
+ * only the first sample of the process lifetime falls back to the boot average,
+ * because it has nothing else to report.
  */
 let previousCpuTotals: CpuTotals | null = null;
 let lastCpuPercent = "N/A";

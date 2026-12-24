@@ -105,7 +105,7 @@ for (const locale of ["zh", "en"]) for (const theme of ["dark", "light"]) for (c
       page.on("pageerror", (error) => errors.push(`${route}: ${error.message}`));
       const pending = new Set<Request>();
       let changedAt = Date.now();
-      page.on("request", (request) => { if (request.resourceType() !== "eventsource") { pending.add(request); changedAt = Date.now(); } });
+      page.on("request", (request) => { pending.add(request); changedAt = Date.now(); });
       const finished = (request: Request) => { if (pending.delete(request)) changedAt = Date.now(); };
       page.on("requestfinished", finished);
       page.on("requestfailed", finished);
