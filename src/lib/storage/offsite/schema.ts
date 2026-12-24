@@ -1,6 +1,6 @@
-import { isIP } from "node:net";
 import { z } from "zod";
 import { isSettingsEmail } from "@/lib/settings/field-predicates";
+import { isValidOffsiteBucketName } from "@/lib/settings/offsite-fields";
 import { OffsiteConfigSchema, type OffsiteConfig } from "@/lib/settings/offsite-schema";
 import { normalizeEndpoint } from "./s3-client";
 
@@ -36,7 +36,7 @@ export function validateOffsiteConfigForUse(config: OffsiteConfig): string[] {
 	if (!config.region.trim()) issues.push("Region not configured");
 	if (!config.bucket.trim()) {
 		issues.push("Bucket not configured");
-	} else if (!/^(?!.*\.\.)[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/i.test(config.bucket.trim()) || isIP(config.bucket.trim()) !== 0) {
+	} else if (!isValidOffsiteBucketName(config.bucket.trim())) {
 		issues.push("Bucket name is invalid");
 	}
 	if (!config.accessKeyId.trim()) issues.push("AccessKeyId not configured");

@@ -1,18 +1,8 @@
 /**
- * 异地备份 S3 兼容客户端。
- *
- * 目标: 不引入新依赖, 用 Node 22 内置 crypto + globalThis.fetch (undici) 实现
- * AWS Signature V4 签名, 覆盖 PUT / HEAD / DELETE / LIST (list-type=2) 四种
- * 异地备份所需的最少子集操作。
- *
- * 适用 provider: AWS S3 / Cloudflare R2 / Backblaze B2 / MinIO 等
- * S3-compatible 端点; 任意带 `endpoint` override 的实现都通过本客户端走。
- *
- * 不做的事 (留 P2):
- *   - 分片 / 断点续传 (整文件 PUT)
- *   - 服务端加密 (SSE-S3/SSE-KMS), 仅在请求头加 `x-amz-server-side-encryption: AES256`
- *   - 大文件流式签名 (putObject 接受 Buffer 或 string; 调用方负责把流读完)
- *   - 跨 region 重试
+ * The S3-compatible client of offsite backups (AWS, Cloudflare, Backblaze, MinIO, any endpoint override), signed with
+ * AWS Signature V4 on Node's crypto and fetch, without an SDK: PUT of a buffer or a streamed file, HEAD, GET, DELETE
+ * and LIST (list-type=2). A file is put whole (no multipart upload), encryption is only the
+ * `x-amz-server-side-encryption: AES256` header, and nothing is retried across regions.
  */
 import { createHmac, createHash, randomBytes } from "node:crypto";
 import { createReadStream } from "node:fs";
@@ -177,8 +167,7 @@ function signV4(req: SignableRequest, secretAccessKey: string): { headers: Recor
 		// Canonical query string: sort by name, then value
 		Array.from(req.url.searchParams.entries())
 			.sort(([a], [b]) => a.localeCompare(b))
-			.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v).replace(/[!*'()]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)
-				.replace(/%2F/g, "%2F")}`)
+			.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v).replace(/[!*'()]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}`)
 			.join("&"),
 		canonicalHeaders,
 		signedHeaderKeys.join(";"),
@@ -477,11 +466,7 @@ export class S3Client {
 	private buildUrl(key: string, params: URLSearchParams): URL {
 		const base = buildBaseUrl(this.cfg, key);
 		const url = new URL(base);
-		if (Array.from(params.entries()).length > 0) {
-			for (const [k, v] of params.entries()) {
-				url.searchParams.set(k, v);
-			}
-		}
+		for (const [k, v] of params.entries()) url.searchParams.set(k, v);
 		return url;
 	}
 
