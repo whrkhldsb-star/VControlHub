@@ -72,11 +72,8 @@ export async function POST(
       try {
         const sshParams = await buildSshParamsFromServer(server, server.sshKey, teamAccess.server.teamId);
         // Single SSH probe path (detectOsDialect already handles os-release + uname fallback).
-        const dialect = await detectOsDialect(sshParams);
+        const { dialect, fallback } = await detectOsDialect(sshParams);
         const osInfo = dialect.distroName;
-        const fallback =
-          dialect.distroName.includes("uname fallback") ||
-          dialect.distroName.startsWith("Unknown");
 
         if (!(await saveDetectedDialect(teamAccess.server, server, dialect))) {
           throw new ConflictError(t("apiServersDetectOs.serverChanged", locale));

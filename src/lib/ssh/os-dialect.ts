@@ -204,9 +204,9 @@ export function dialectFromOsRelease(info: OsReleaseInfo): OsDialect {
  *
  * 探测命令：`cat /etc/os-release`；读不到时（极老系统）再跑一次 `uname -a`。
  *
- * @returns 探测到的 OsDialect，传输失败或没有远端结果时抛错
+ * @returns 探测到的 OsDialect；`fallback` 表示没有 /etc/os-release，方言是从 uname 猜的。传输失败或没有远端结果时抛错
  */
-export async function detectOsDialect(sshParams: SshConnectionParams): Promise<OsDialect> {
+export async function detectOsDialect(sshParams: SshConnectionParams): Promise<{ dialect: OsDialect; fallback: boolean }> {
   const { stdout, exitCode } = await execRemoteCommand({
     ...sshParams,
     command: "cat /etc/os-release 2>/dev/null",
@@ -214,9 +214,7 @@ export async function detectOsDialect(sshParams: SshConnectionParams): Promise<O
   });
 
   if (exitCode === 0 && stdout.trim()) {
-    const info = parseOsRelease(stdout);
-    const dialect = dialectFromOsRelease(info);
-    return { ...dialect, detectedAt: new Date().toISOString() };
+    return { dialect: { ...dialectFromOsRelease(parseOsRelease(stdout)), detectedAt: new Date().toISOString() }, fallback: false };
   }
 
   // Fallback: 极老系统没有 /etc/os-release，用 uname 粗猜
@@ -227,14 +225,13 @@ export async function detectOsDialect(sshParams: SshConnectionParams): Promise<O
   });
 
   if (unameExit !== 0 || !unameOut.trim()) throw new Error("OS probe returned no remote result");
-  if (unameOut.toLowerCase().includes("alpine")) {
-    return { ...ALPINE_PRESET, distroName: "Alpine (uname fallback)", detectedAt: new Date().toISOString() };
+  const uname = unameOut.toLowerCase();
+  const detectedAt = new Date().toISOString();
+  if (uname.includes("alpine")) return { dialect: { ...ALPINE_PRESET, distroName: "Alpine (uname fallback)", detectedAt }, fallback: true };
+  if (uname.includes("centos") || uname.includes("rhel")) {
+    return { dialect: { ...RHEL_PRESET, distroName: "RHEL/CentOS (uname fallback)", detectedAt }, fallback: true };
   }
-  if (unameOut.toLowerCase().includes("centos") || unameOut.toLowerCase().includes("rhel")) {
-    return { ...RHEL_PRESET, distroName: "RHEL/CentOS (uname fallback)", detectedAt: new Date().toISOString() };
-  }
-
-  return { ...DEFAULT_DIALECT, distroName: "Unknown (uname fallback)", detectedAt: new Date().toISOString() };
+  return { dialect: { ...DEFAULT_DIALECT, distroName: "Unknown (uname fallback)", detectedAt }, fallback: true };
 }
 
 /* ── Command Builders ─────────────────────────────────────── */

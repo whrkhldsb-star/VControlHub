@@ -17,7 +17,7 @@ vi.mock("@/lib/ssh/host-key", () => ({
   requireApprovedSshHostKey: vi.fn(async () => "SHA256:pinned"),
   SshHostKeyApprovalRequiredError: class extends Error {},
 }));
-vi.mock("@/lib/ssh/os-dialect", () => ({ detectOsDialect: vi.fn(async () => ({ distroName: "Debian" })), serializeDialect: () => "{}" }));
+vi.mock("@/lib/ssh/os-dialect", () => ({ detectOsDialect: vi.fn(async () => ({ dialect: { distroName: "Debian" }, fallback: false })), serializeDialect: () => "{}" }));
 vi.mock("@/lib/storage/service-nodes", () => ({ checkStorageNodeHealth: vi.fn() }));
 vi.mock("@/lib/ssh/sftp-credentials", () => ({ resolveStorageSshCredentials: vi.fn() }));
 vi.mock("../agent-service", () => ({

@@ -80,12 +80,15 @@ vi.mock("@/lib/storage/service-nodes", () => ({
 
 vi.mock("@/lib/ssh/os-dialect", () => ({
   detectOsDialect: vi.fn(async () => ({
-    packageManager: "apt",
-    serviceManager: "systemd",
-    distroName: "Debian GNU/Linux 12 (bookworm)",
-    distroFamily: "debian",
-    sudoPattern: "sudo -n",
-    detectedAt: "2026-07-19T00:00:00.000Z",
+    dialect: {
+      packageManager: "apt",
+      serviceManager: "systemd",
+      distroName: "Debian GNU/Linux 12 (bookworm)",
+      distroFamily: "debian",
+      sudoPattern: "sudo -n",
+      detectedAt: "2026-07-19T00:00:00.000Z",
+    },
+    fallback: false,
   })),
   serializeDialect: (d: unknown) => JSON.stringify(d),
   deserializeDialect: () => ({

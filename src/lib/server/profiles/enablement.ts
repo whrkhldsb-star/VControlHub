@@ -203,7 +203,7 @@ async function toggleServerEnabledUnderLock(
 
     if (!isLocalHostLiteral(current.host)) {
       try {
-        const dialect = await detectOsDialect({ ...ssh, hostKeySha256 });
+        const { dialect } = await detectOsDialect({ ...ssh, hostKeySha256 });
         await prisma.server.update({
           where: probeEndpointWhere(updated, true),
           data: {

@@ -28,7 +28,9 @@ it("timestamps a remote uname fallback and rejects an unavailable remote probe",
   remote.mockResolvedValueOnce({ stdout: "", exitCode: 1 }).mockResolvedValueOnce({ stdout: "", exitCode: 1 });
   await expect(detectOsDialect(ssh)).rejects.toThrow();
   remote.mockResolvedValueOnce({ stdout: "", exitCode: 1 }).mockResolvedValueOnce({ stdout: "Linux alpine", exitCode: 0 });
-  await expect(detectOsDialect(ssh)).resolves.toMatchObject({ distroName: "Alpine (uname fallback)", detectedAt: expect.any(String) });
+  await expect(detectOsDialect(ssh)).resolves.toMatchObject({ dialect: { distroName: "Alpine (uname fallback)", detectedAt: expect.any(String) }, fallback: true });
+  remote.mockResolvedValueOnce({ stdout: "ID=debian\nNAME=\"Debian GNU/Linux\"", exitCode: 0 });
+  await expect(detectOsDialect(ssh)).resolves.toMatchObject({ dialect: { distroFamily: "debian" }, fallback: false });
 });
 
 // Helper: build a full OsDialect from a base with overrides

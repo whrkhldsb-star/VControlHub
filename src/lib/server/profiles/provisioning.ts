@@ -38,7 +38,7 @@ async function storageWarnings(id: string, path: string, session: TeamSession | 
 async function detectServerOs(server: ServerProfileRecord, t: TFn) {
   try {
     const ssh = await buildSshParamsFromServer(server, server.sshKey ?? null, server.teamId);
-    const dialect = await detectOsDialect(ssh);
+    const { dialect } = await detectOsDialect(ssh);
     await prisma.server.update({
       where: probeEndpointWhere(server, true),
       data: { osDialect: serializeDialect(dialect), osInfo: dialect.distroName },

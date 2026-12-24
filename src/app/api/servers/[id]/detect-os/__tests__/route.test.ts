@@ -122,12 +122,15 @@ describe("POST /api/servers/[id]/detect-os", () => {
 
   it("persists dialect + osInfo and returns a dialect summary with teamId audit", async () => {
     detectOsDialectMock.mockResolvedValueOnce({
-      packageManager: "apt",
-      serviceManager: "systemd",
-      distroName: "Ubuntu 22.04 LTS",
-      distroFamily: "debian",
-      sudoPattern: "sudo -n",
-      detectedAt: "2026-07-19T00:00:00.000Z",
+      dialect: {
+        packageManager: "apt",
+        serviceManager: "systemd",
+        distroName: "Ubuntu 22.04 LTS",
+        distroFamily: "debian",
+        sudoPattern: "sudo -n",
+        detectedAt: "2026-07-19T00:00:00.000Z",
+      },
+      fallback: false,
     });
 
     const response = await POST(request(), params);
@@ -178,7 +181,7 @@ describe("POST /api/servers/[id]/detect-os", () => {
   });
 
   it("discards the result when ownership or connection settings changed during the probe", async () => {
-    detectOsDialectMock.mockResolvedValueOnce({ distroName: "Ubuntu 22.04 LTS" });
+    detectOsDialectMock.mockResolvedValueOnce({ dialect: { distroName: "Ubuntu 22.04 LTS" }, fallback: false });
     serverUpdateManyMock.mockResolvedValueOnce({ count: 0 });
 
     const response = await POST(request(), params);
@@ -194,12 +197,15 @@ describe("POST /api/servers/[id]/detect-os", () => {
 
   it("still returns dialect on uname-style fallback instead of dialect:null", async () => {
     detectOsDialectMock.mockResolvedValueOnce({
-      packageManager: "apk",
-      serviceManager: "openrc",
-      distroName: "Alpine (uname fallback)",
-      distroFamily: "alpine",
-      sudoPattern: "sudo -n",
-      detectedAt: "2026-07-19T00:00:00.000Z",
+      dialect: {
+        packageManager: "apk",
+        serviceManager: "openrc",
+        distroName: "Alpine (uname fallback)",
+        distroFamily: "alpine",
+        sudoPattern: "sudo -n",
+        detectedAt: "2026-07-19T00:00:00.000Z",
+      },
+      fallback: true,
     });
 
     const response = await POST(request(), params);

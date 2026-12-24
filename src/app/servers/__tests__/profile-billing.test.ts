@@ -42,7 +42,7 @@ vi.mock("@/lib/ssh/client", () => ({
   listRemoteDirectory: vi.fn(),
 }));
 vi.mock("@/lib/ssh/os-dialect", () => ({
-  detectOsDialect: vi.fn(async () => ({ distroName: "Linux" })),
+  detectOsDialect: vi.fn(async () => ({ dialect: { distroName: "Linux" }, fallback: false })),
   serializeDialect: vi.fn(() => "{}"),
 }));
 vi.mock("@/lib/storage/service-nodes", () => ({
