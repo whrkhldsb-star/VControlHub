@@ -16,7 +16,7 @@ import { copyText } from "@/lib/ui/clipboard";
 import { cn } from "@/lib/ui/cn";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
 
-type RecoveryCodesResponse = { error?: string; recoveryCodes?: string[] };
+type RecoveryCodesResponse = { recoveryCodes?: string[] };
 type Step = "idle" | "setup" | "verify" | "disable" | "regenerate" | "recovery";
 
 /**
@@ -99,8 +99,7 @@ export function TwoFactorSettings({ enabled, recoveryGraceUntil }: { enabled: bo
 
 	const handleSetup = async () => {
 		await run("setup", async () => {
-			const data = await api.post<{ error?: string; secret?: string; qrDataUrl?: string; enrollmentToken?: string }>("/api/auth/2fa/setup", { currentPassword });
-			if (data.error) { setError(data.error); return; }
+			const data = await api.post<{ secret?: string; qrDataUrl?: string; enrollmentToken?: string }>("/api/auth/2fa/setup", { currentPassword });
 			if (
 				typeof data.secret !== "string" ||
 				typeof data.qrDataUrl !== "string" ||
@@ -124,7 +123,6 @@ export function TwoFactorSettings({ enabled, recoveryGraceUntil }: { enabled: bo
 			// enrollment ticket. The old pre-flight PUT verified the code against a
 			// caller-supplied seed, which could not prove anything.
 			const enableData = await api.post<RecoveryCodesResponse>("/api/auth/2fa/enable", { code, enrollmentToken });
-			if (enableData.error) { setError(enableData.error); return; }
 			if (!Array.isArray(enableData.recoveryCodes) || enableData.recoveryCodes.some((item: unknown) => typeof item !== "string")) {
 				setError(t("auth.2fa-error-request-failed"));
 				return;
@@ -143,7 +141,6 @@ export function TwoFactorSettings({ enabled, recoveryGraceUntil }: { enabled: bo
 		if (!secondFactorOk) { setError(t("auth.2fa-error-code-format")); return; }
 		await run("regenerate", async () => {
 			const data = await api.post<RecoveryCodesResponse>("/api/auth/2fa/recovery-codes", factorProof());
-			if (data.error) { setError(data.error); return; }
 			if (!Array.isArray(data.recoveryCodes) || data.recoveryCodes.some((item: unknown) => typeof item !== "string")) {
 				setError(t("auth.2fa-error-request-failed"));
 				return;
@@ -158,8 +155,7 @@ export function TwoFactorSettings({ enabled, recoveryGraceUntil }: { enabled: bo
 	const handleDisable = async () => {
 		if (!secondFactorOk) { setError(t("auth.2fa-error-code-format")); return; }
 		await run("disable", async () => {
-			const data = await api.post<{ error?: string }>("/api/auth/2fa/disable", factorProof());
-			if (data.error) { setError(data.error); return; }
+			await api.post("/api/auth/2fa/disable", factorProof());
 			setSecret("");
 			setQrDataUrl("");
 			setEnrollmentToken("");

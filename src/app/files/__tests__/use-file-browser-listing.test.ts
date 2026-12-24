@@ -261,62 +261,6 @@ describe("useFileBrowserListing", () => {
     expect(pushSpy).not.toHaveBeenCalled();
   });
 
-  it("handleSearch reads searchInput and the latest data, then calls fetchFiles with resetSelection", async () => {
-    vi.mocked(api.get).mockResolvedValueOnce({ ...baseInitial, searchQuery: "q" });
-    const { result } = renderHook(() =>
-      useFileBrowserListing({ initialData: baseInitial }),
-    );
-    act(() => {
-      result.current.setSearchInput("q");
-    });
-    await act(async () => {
-      result.current.handleSearch({
-        preventDefault: () => {},
-      } as unknown as React.FormEvent);
-    });
-    expect(vi.mocked(api.get).mock.calls[0]![0]).toBe(
-      "/api/files/list?path=%2Ffoo&q=q&nodeId=node_1",
-    );
-  });
-
-  it("handleScopeChange keeps the active search query but switches scope", async () => {
-    vi.mocked(api.get).mockResolvedValueOnce({ ...baseInitial, searchQuery: "alpha" });
-    const { result } = renderHook(() =>
-      useFileBrowserListing({ initialData: baseInitial }),
-    );
-    // First fetch to put a real `searchQuery` into the data.
-    await act(async () => {
-      await result.current.fetchFiles("/foo", "alpha");
-    });
-    vi.mocked(api.get).mockReset();
-    vi.mocked(api.get).mockResolvedValueOnce({ ...baseInitial, searchQuery: "alpha" });
-    await act(async () => {
-      result.current.handleScopeChange("all");
-    });
-    expect(vi.mocked(api.get).mock.calls[0]![0]).toBe(
-      "/api/files/list?path=%2Ffoo&q=alpha&scope=all&nodeId=node_1",
-    );
-  });
-
-  it("exposes mobileSidebarOpen only when manageMobileSidebar is true", () => {
-    const off = renderHook(() =>
-      useFileBrowserListing({ initialData: baseInitial }),
-    );
-    expect(off.result.current.mobileSidebarOpen).toBeUndefined();
-    off.unmount();
-    const on = renderHook(() =>
-      useFileBrowserListing({
-        initialData: baseInitial,
-        manageMobileSidebar: true,
-      }),
-    );
-    expect(on.result.current.mobileSidebarOpen).toBe(false);
-    act(() => {
-      on.result.current.setMobileSidebarOpen!(true);
-    });
-    expect(on.result.current.mobileSidebarOpen).toBe(true);
-  });
-
   it("reacts to popstate by re-fetching from the URL with resetSelection + history:none", async () => {
     vi.mocked(api.get).mockResolvedValue({ ...baseInitial, currentPath: "/pop" });
     // Seed an initial state with a different search query than the URL.

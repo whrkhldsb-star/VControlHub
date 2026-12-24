@@ -58,13 +58,12 @@ export function ArchivePreviewClient({
 		startExtractTransition(async () => {
 			setExtractResult(null);
 			try {
-				const data = await api.post<{ error?: string; message?: string; folder?: string }>("/api/files/extract", {
+				const data = await api.post<{ message?: string; folder?: string }>("/api/files/extract", {
 					nodeId,
 					relativePath,
 					driver,
 					name,
 				});
-				if (data.error) throw new Error(data.error);
 				setExtractResult({ tone: "ok", text: data.message || t("archivePreview.extractDone"), folder: typeof data.folder === "string" ? data.folder : undefined });
 			} catch (err) {
 				setExtractResult({

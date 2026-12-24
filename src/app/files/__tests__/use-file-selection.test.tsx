@@ -4,12 +4,12 @@ import { describe, expect, it } from "vitest";
 import { useFileSelection } from "../use-file-selection";
 
 describe("useFileSelection", () => {
-  it("starts with empty selection and no batch action", () => {
+  it("starts with nothing selected and no archive being made", () => {
     const { result } = renderHook(() =>
       useFileSelection({ currentSelectionScopeKey: "scope-1" }),
     );
     expect(result.current.selectedIds.size).toBe(0);
-    expect(result.current.batchAction).toBe("none");
+    expect(result.current.compressing).toBe(false);
     expect(result.current.selectedScopeMatches).toBe(true);
   });
 
@@ -57,17 +57,17 @@ describe("useFileSelection", () => {
     expect(result.current.selectedIds.size).toBe(0);
   });
 
-  it("clearSelection empties the selection and resets batch state", () => {
+  it("clearSelection empties the selection and ends what was shown of an archive", () => {
     const { result } = renderHook(() =>
       useFileSelection({ currentSelectionScopeKey: "scope-1" }),
     );
     act(() => {
       result.current.toggleOne("a");
-      result.current.setBatchAction("deleting");
+      result.current.setCompressing(true);
       result.current.clearSelection();
     });
     expect(result.current.selectedIds.size).toBe(0);
-    expect(result.current.batchAction).toBe("none");
+    expect(result.current.compressing).toBe(false);
   });
 
   it("selectedScopeMatches is false after the scope key changes externally", () => {

@@ -8,18 +8,10 @@ import { ActionButton } from "@/components/action-button";
 const logger = createLogger("pwa-register");
 
 type PwaUpdateState = { waiting: ServiceWorker | null; visible: boolean };
-function isStandaloneDisplayMode() {
-  if (typeof window === "undefined") return false;
-  return (
-    window.matchMedia?.("(display-mode: standalone)").matches ||
-    (navigator as Navigator & { standalone?: boolean }).standalone === true
-  );
-}
 export function PwaRegister() {
   const { addToast } = useToast();
   const { t } = useI18n();
   const [isOffline, setIsOffline] = useState(false);
-  const [isInstalled, setIsInstalled] = useState(false);
   const [updateState, setUpdateState] = useState<PwaUpdateState>({
     waiting: null,
     visible: false,
@@ -29,7 +21,6 @@ export function PwaRegister() {
     if (typeof window === "undefined") return;
     const initialize = setTimeout(() => {
       setIsOffline(!navigator.onLine);
-      setIsInstalled(isStandaloneDisplayMode());
     }, 0);
     const handleOnline = () => {
       setIsOffline(false);
@@ -40,7 +31,6 @@ export function PwaRegister() {
       addToast("warning", t("pwa.status.offline"), 6000);
     };
     const handleAppInstalled = () => {
-      setIsInstalled(true);
       addToast("success", t("pwa.install.installed"));
     };
     window.addEventListener("online", handleOnline);
@@ -119,7 +109,7 @@ export function PwaRegister() {
     }
     window.location.reload();
   };
-  if (!isOffline && !updateState.visible && !isInstalled) return null;
+  if (!isOffline && !updateState.visible) return null;
   return (
     <div
       className="fixed bottom-24 left-1/2 z-[90] w-[min(calc(100vw-2rem),34rem)] -translate-x-1/2 space-y-2 md:bottom-5"

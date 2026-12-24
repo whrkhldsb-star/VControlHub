@@ -125,13 +125,12 @@ export function FileActionsProvider({ children, onChanged, onCleared, nodes }: {
 	const extract = useCallback(async (target: FileActionTarget) => {
 		addToast("info", t("filesPage.drive.extracting", { name: target.name }));
 		try {
-			const data = await api.post<{ error?: string; message?: string }>("/api/files/extract", {
+			const data = await api.post<{ message?: string }>("/api/files/extract", {
 				nodeId: target.storageNodeId,
 				relativePath: target.relativePath,
 				driver: "LOCAL",
 				name: target.name,
 			});
-			if (data.error) throw new Error(data.error);
 			addToast("success", data.message || t("archivePreview.extractDone"));
 			changed();
 		} catch (error) {

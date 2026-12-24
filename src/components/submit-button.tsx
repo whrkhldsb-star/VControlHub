@@ -10,10 +10,6 @@ import type { ActionButtonVariant, ButtonSize } from "@/components/action-button
  *
  * Always attaches `[data-action-button]` so theme tokens apply. Use `variant`
  * for semantic looks; keep `className` for layout only (`w-full`, `flex-1`).
- *
- * Legacy: if `className` is a long hand-rolled visual override and no
- * `variant` is set, we still honor full class override by skipping tokens —
- * migrate those call sites to `variant` when touching the file.
  */
 export function SubmitButton({
 	pendingLabel,
@@ -25,7 +21,6 @@ export function SubmitButton({
 	variant = "primary",
 	size = "md",
 	block,
-	toneOverride,
 }: {
 	pendingLabel: string;
 	children: React.ReactNode;
@@ -36,14 +31,8 @@ export function SubmitButton({
 	variant?: ActionButtonVariant;
 	size?: ButtonSize;
 	block?: boolean;
-	/**
-	 * When true, treat `className` as a full visual override (no data-action-button).
-	 * Prefer migrating to `variant` instead.
-	 */
-	toneOverride?: boolean;
 }) {
 	const { pending } = useFormStatus();
-	const usesTokenStyles = !toneOverride;
 
 	return (
 		<button
@@ -52,10 +41,10 @@ export function SubmitButton({
 			value={value}
 			disabled={pending || disabled}
 			aria-busy={pending}
-			data-action-button={usesTokenStyles ? "" : undefined}
-			data-variant={usesTokenStyles ? variant : undefined}
-			data-size={usesTokenStyles && size !== "md" ? size : undefined}
-			data-block={usesTokenStyles && block ? "" : undefined}
+			data-action-button=""
+			data-variant={variant}
+			data-size={size !== "md" ? size : undefined}
+			data-block={block ? "" : undefined}
 			className={cn(className)}
 		>
 			{pending ? pendingLabel : children}

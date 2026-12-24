@@ -6,7 +6,6 @@
 
 export const zh: Record<string, string> = {
 	"mediaItemCard.addTag": "添加标签",
-	"mediaItemCard.directAccess": "目标服务器直连",
 	"mediaItemCard.downloadButton": "下载",
 	"mediaItemCard.favoriteAdd": "收藏",
 	"mediaItemCard.favoriteRemove": "取消收藏",
@@ -14,7 +13,6 @@ export const zh: Record<string, string> = {
 	"mediaItemCard.imageBedUrlCopied": "外链已生成并复制",
 	"mediaItemCard.imageBedUrlGenerated": "外链已生成",
 	"mediaItemCard.localServer": "本地",
-	"mediaItemCard.managedDownload": "网站中转",
 	"mediaItemCard.newTagAriaLabel": "新标签名",
 	"mediaItemCard.newTagPlaceholder": "标签名",
 	"mediaItemCard.removeTag": "移除标签 #{tag}",
@@ -38,7 +36,6 @@ export const zh: Record<string, string> = {
 
 export const en: Record<string, string> = {
 	"mediaItemCard.addTag": "Add tag",
-	"mediaItemCard.directAccess": "Direct server access",
 	"mediaItemCard.downloadButton": "Download",
 	"mediaItemCard.favoriteAdd": "Favorite",
 	"mediaItemCard.favoriteRemove": "Remove favorite",
@@ -46,7 +43,6 @@ export const en: Record<string, string> = {
 	"mediaItemCard.imageBedUrlCopied": "Image bed URL generated and copied",
 	"mediaItemCard.imageBedUrlGenerated": "Image bed URL generated",
 	"mediaItemCard.localServer": "Local",
-	"mediaItemCard.managedDownload": "Web relay",
 	"mediaItemCard.newTagAriaLabel": "New tag name",
 	"mediaItemCard.newTagPlaceholder": "Tag name",
 	"mediaItemCard.removeTag": "Remove tag #{tag}",

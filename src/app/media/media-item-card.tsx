@@ -152,7 +152,7 @@ export function MediaItemCard({
     }
   };
 
-  const { previewHref, downloadHref, sourceHref } = buildMediaLinks(item, t, listHref);
+  const { previewHref, downloadHref, sourceHref } = buildMediaLinks(item, listHref);
 
   return (
     <div data-card="" className="group overflow-hidden p-3 transition hover:-translate-y-0.5 hover:border-[var(--color-action-border)]/25 light:hover:border-[var(--color-action-border)] light:hover:shadow-md">

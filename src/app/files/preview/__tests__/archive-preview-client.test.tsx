@@ -111,19 +111,6 @@ describe("ArchivePreviewClient", () => {
 		expect(screen.queryByRole("button", { name: /archivePreview\.extract/ })).not.toBeInTheDocument();
 	});
 
-	it("treats an { error } payload on a 200 as an extraction failure", async () => {
-		// The extract endpoint answers 200 with an error field in some paths;
-		// reporting that as success would tell the user files were written.
-		mocks.post.mockResolvedValue({ error: "target directory is not writable" });
-		renderPanel();
-		clickList();
-		await waitFor(() => expect(mocks.get).toHaveBeenCalled());
-		await clickExtract();
-		await waitFor(() =>
-			expect(screen.getByText(/target directory is not writable/)).toBeInTheDocument(),
-		);
-	});
-
 	it("sends the same node/path/driver on extract as on list", async () => {
 		mocks.post.mockResolvedValue({ message: "done" });
 		renderPanel();

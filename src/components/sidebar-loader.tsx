@@ -7,7 +7,6 @@ import { isGlobalTeamManager } from "@/lib/auth/team-scope";
 import { config } from "@/lib/config/env";
 import { buildQuickServiceAccessUrl } from "@/lib/quick-service/access-url";
 import { listQuickServices } from "@/lib/quick-service/service";
-import { getPublicLabel } from "@/lib/branding";
 import { getAppName } from "@/lib/settings/app-identity";
 import { navItems } from "./nav-items";
 
@@ -60,7 +59,6 @@ export async function SidebarLoader() {
 			// env-backed branding inside it renders the fallback on the client
 			// while SSR used APP_NAME — a hydration mismatch on every page.
 			appName={getAppName()}
-			publicLabel={getPublicLabel()}
 		/>
 	);
 }

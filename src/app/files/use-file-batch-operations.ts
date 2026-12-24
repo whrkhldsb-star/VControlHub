@@ -21,17 +21,12 @@ import { api } from "@/lib/http/api-client";
 import { isAbortError } from "@/lib/errors/adapters";
 import { supportsLocalArchives, type FileProp } from "./file-entry-utils";
 import { defaultArchiveName } from "./file-list-model";
-import type {
-  BatchAction,
-  BatchProgress,
-} from "./use-file-selection";
 import { getErrorMessage } from "@/lib/http/error-message";
 import type { ToastFn } from "@/components/toast-provider";
 
 type Setter<T> = (value: T) => void;
 
 type CommonInput = {
-  background?: boolean;
   /** Read-only list of currently-effective selected file ids (string[] from getSelectionSummary). */
   effectiveSelectedIds: readonly string[];
   files: FileProp[];
@@ -41,7 +36,7 @@ type CommonInput = {
   currentSelectionScopeKey: string;
   showToast: ToastFn;
   t: (key: string, vars?: Record<string, string | number>) => string;
-  setBatchAction: Setter<BatchAction>;
+  setCompressing: Setter<boolean>;
   setSelectedIds: Setter<Set<string>>;
   setSelectedScopeKey: Setter<string>;
   startTransition: TransitionStartFunction;
@@ -55,7 +50,6 @@ export type UseBatchCompressInput = CommonInput & {
    * path as a real folder on the node and put the archive in it.
    */
   currentPath: string | undefined;
-  setProgress: Setter<BatchProgress>;
 };
 
 /**
@@ -75,8 +69,7 @@ export function useBatchCompress(input: UseBatchCompressInput) {
     currentSelectionScopeKey,
     showToast,
     t,
-    setBatchAction,
-    setProgress,
+    setCompressing,
     setSelectedIds,
     setSelectedScopeKey,
     startTransition,
@@ -110,22 +103,15 @@ export function useBatchCompress(input: UseBatchCompressInput) {
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
-    setBatchAction("compressing");
-    setProgress({ done: 0, total: selectedFiles.length, errors: [] });
+    setCompressing(true);
     startTransition(async () => {
       try {
-        const data = await api.post<{ error?: string; message?: string }>("/api/files/compress", {
+        const data = await api.post<{ message?: string }>("/api/files/compress", {
           storageNodeId,
           relativePaths: selectedFiles.map((file) => file.relativePath),
           targetDir: currentPath,
           outputName: archiveName,
         }, { signal: controller.signal });
-        if (data.error) throw new Error(data.error);
-        setProgress({
-          done: selectedFiles.length,
-          total: selectedFiles.length,
-          errors: [],
-        });
         showToast(
           "success",
           data.message ?? t("filesPage.batch.compressSuccess", { count: selectedFiles.length }),
@@ -138,22 +124,12 @@ export function useBatchCompress(input: UseBatchCompressInput) {
         clearSelection();
       } catch (error) {
         if (controller.signal.aborted || isAbortError(error)) {
-          // Only clear UI if this abort still owns the active controller —
-          // a superseding compress already set batchAction/progress itself.
-          if (abortRef.current === controller) {
-            setBatchAction("none");
-            setProgress({ done: 0, total: 0, errors: [] });
-          }
+          // Only when this one was the latest: a newer one is on its way.
+          if (abortRef.current === controller) setCompressing(false);
           return;
         }
-        const message = getErrorMessage(error, t("filesPage.batch.compressFailed"));
-        setProgress({
-          done: 0,
-          total: selectedFiles.length,
-          errors: [message],
-        });
-        showToast("error", message);
-        setBatchAction("none");
+        showToast("error", getErrorMessage(error, t("filesPage.batch.compressFailed")));
+        setCompressing(false);
         setSelectedScopeKey(currentSelectionScopeKey);
         setSelectedIds(new Set(ids));
       }
@@ -163,8 +139,7 @@ export function useBatchCompress(input: UseBatchCompressInput) {
     files,
     showToast,
     t,
-    setBatchAction,
-    setProgress,
+    setCompressing,
     currentPath,
     onRefresh,
     router,

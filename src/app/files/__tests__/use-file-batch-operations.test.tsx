@@ -1,21 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-/**
- * Tests for the batch-compress hook behind the file list toolbar.
- *
- * The move flow had no tests of its own. The property worth pinning is what
- * happens on a *partial* failure: all three hooks return `batchAction` to
- * `"none"`, dropping back to the selection toolbar with the attempted files
- * filtered to failures and the per-file errors still listed. Retry is reachable because
- * the toolbar's "batch move" button resets `moveProgress` when it reopens the
- * panel — so the confirm button's `moveProgress.done > 0` guard only blocks an
- * immediate duplicate submit inside one open panel, never a fresh attempt.
- *
- * That interplay is easy to break from either side (stop resetting on open, or
- * stop restoring the selection), and it is only correct as a pair, so the
- * disable expression is mirrored here and asserted against both paths.
- */
 const mocks = vi.hoisted(() => ({
 	post: vi.fn(),
 }));
@@ -24,13 +9,9 @@ vi.mock("@/lib/http/api-client", () => ({ api: { post: mocks.post } }));
 
 import { useBatchCompress } from "../use-file-batch-operations";
 
-type Progress = { done: number; total: number; errors: string[] };
-
 function harness(overrides: Record<string, unknown> = {}) {
 	const state = {
-		batchAction: "none" as string,
-		progress: { done: 0, total: 0, errors: [] } as Progress,
-		moveProgress: { done: 0, total: 0, errors: [] } as Progress,
+		compressing: false,
 		selectedIds: new Set<string>(),
 		scopeKey: "",
 		toasts: [] as Array<{ type: string; message: string }>,
@@ -43,18 +24,15 @@ function harness(overrides: Record<string, unknown> = {}) {
 			{ id: "f2", name: "b.txt", relativePath: "dir/b.txt", storageNodeId: "n1", storageNodeDriver: "LOCAL" },
 		] as never,
 		router: { refresh: () => { state.refreshed += 1; } } as never,
-		clearSelection: () => { state.selectedIds = new Set(); state.batchAction = "none"; },
+		clearSelection: () => { state.selectedIds = new Set(); state.compressing = false; },
 		onRefresh: undefined,
 		currentSelectionScopeKey: "scope-1",
 		showToast: (type: "success" | "error" | "info", message: string) => { state.toasts.push({ type, message }); },
 		t: (key: string) => key,
-		setBatchAction: (a: string) => { state.batchAction = a; },
-		setProgress: (p: Progress) => { state.progress = p; },
-		setMoveProgress: (p: Progress) => { state.moveProgress = p; },
+		setCompressing: (compressing: boolean) => { state.compressing = compressing; },
 		setSelectedIds: (ids: Set<string>) => { state.selectedIds = ids; },
 		setSelectedScopeKey: (k: string) => { state.scopeKey = k; },
 		startTransition: (fn: () => void | Promise<void>) => { void fn(); },
-		moveTargetDir: "target",
 		currentPath: "dir",
 		...overrides,
 	};
@@ -114,16 +92,9 @@ describe("useBatchCompress", () => {
 		const { state, input } = harness();
 		const { result } = renderHook(() => useBatchCompress(input as never));
 		await act(async () => { result.current(); });
-		expect(state.batchAction).toBe("none");
+		expect(state.compressing).toBe(false);
 		expect([...state.selectedIds]).toEqual(["f1", "f2"]);
-		expect(state.progress.errors[0]).toContain("disk full");
+		expect(state.toasts.at(-1)).toEqual({ type: "error", message: "disk full" });
 	});
 
-	it("treats an { error } payload as a failure even on a 200", async () => {
-		mocks.post.mockResolvedValue({ error: "archive already exists" });
-		const { state, input } = harness();
-		const { result } = renderHook(() => useBatchCompress(input as never));
-		await act(async () => { result.current(); });
-		expect(state.toasts.at(-1)).toMatchObject({ type: "error" });
-	});
 });

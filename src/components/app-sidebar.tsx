@@ -125,7 +125,6 @@ export function AppSidebar({
 	declaredPermissionsByHref?: Record<string, readonly Permission[]>;
 	/** Server-resolved branding (env-backed) — see SidebarLoader; avoids a client/server hydration mismatch. */
 	appName?: string;
-	publicLabel?: string;
 }) {
 	const pathname = usePathname() ?? "/";
 	const { t } = useI18n();
@@ -208,7 +207,7 @@ export function AppSidebar({
 				/>
 			);
 		};
-		const section = (key: string, title: ReactNode, body: ReactNode, toggle?: { open: boolean; onToggle: () => void; count: number }) => (
+		const section = (key: string, title: ReactNode, body: ReactNode, toggle?: { open: boolean; onToggle: () => void }) => (
 			// The drawer's rows are 44px touch targets already; no padding between groups keeps all their names on a phone's first screen.
 			<div key={key} className={compact ? "border-t border-[var(--sidebar-border)] py-1.5 first:border-t-0" : "py-1 max-lg:py-0"}>
 				{compact ? null : toggle ? (
@@ -261,7 +260,6 @@ export function AppSidebar({
 						const open = isGroupOpen(group, mode);
 						return section(group.id, navLabel(t, group), group.items.map((item) => link(item)), {
 							open,
-							count: group.items.length,
 							onToggle: () => {
 								setGroupOpen(group.id, !open);
 								if (open) return;

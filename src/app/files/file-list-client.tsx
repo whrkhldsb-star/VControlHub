@@ -163,7 +163,7 @@ function SelectionBar({ model, canDelete, canShare, isPending, setArchiveName }:
   const singleNode = new Set(selectedTargets.map((target) => target.storageNodeId)).size === 1;
   const selectionReadable = selectedFileEntries.every((entry) => canReadEntry(entry));
   const singleFile = selectedFileEntries.length === 1 && selectedFileEntries[0]!.entryType !== "DIRECTORY" ? selectedFileEntries[0]! : null;
-  const batchBusy = isPending || selection.batchAction === "compressing";
+  const batchBusy = isPending || selection.compressing;
   return (
     <div role="region" aria-label={t("filesPage.batchToolbar.regionTitle")} className="flex min-w-0 flex-wrap items-center gap-1.5 py-1.5">
       <ActionButton size="sm" variant="ghost" square aria-label={t("filesPage.batchToolbar.clearSelection")} title={t("filesPage.batchToolbar.clearSelection")} onClick={clearSelection}>
@@ -196,12 +196,12 @@ function SelectionBar({ model, canDelete, canShare, isPending, setArchiveName }:
           size="sm"
           variant="ghost"
           icon={<IconArchive size={16} aria-hidden />}
-          loading={selection.batchAction === "compressing"}
+          loading={selection.compressing}
           disabled={batchBusy}
           blockedReason={!singleNode ? t("fileOperations.sameNode") : !selectionSummary.selectedEntriesCanCompress ? t("filesPage.drive.compressLocalOnlyHint") : undefined}
           onClick={() => setArchiveName(defaultArchiveName(selectedFileEntries.map((entry) => entry.name)))}
         >
-          {selection.batchAction === "compressing" ? t("filesPage.batchToolbar.compressing") : t("filesPage.drive.compress")}
+          {selection.compressing ? t("filesPage.batchToolbar.compressing") : t("filesPage.drive.compress")}
         </ActionButton>
       ) : null}
       {canDelete && selectionSummary.selectedEntriesCanDelete ? (

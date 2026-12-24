@@ -43,11 +43,6 @@ export type FetchFilesFn = (
 
 export type UseFileBrowserListingInput<TData extends ListingFilesApiResponse> = {
   initialData: TData;
-  // Set this to true on the component that owns the mobile sidebar
-  // toggle. The hook will then expose `mobileSidebarOpen` /
-  // `setMobileSidebarOpen` so the page can render the open/close
-  // button and the hook can still react to listing state.
-  manageMobileSidebar?: boolean;
 };
 
 export type UseFileBrowserListingResult<TData extends ListingFilesApiResponse> = {
@@ -59,21 +54,13 @@ export type UseFileBrowserListingResult<TData extends ListingFilesApiResponse> =
   searchInput: string;
   setSearchInput: (value: string) => void;
   fetchFiles: FetchFilesFn;
-  handleSearch: (e: React.FormEvent) => void;
-  handleScopeChange: (newScope: string) => void;
-  // Only present when `manageMobileSidebar` is true. The mobile
-  // sidebar is rendered by the page, not by the hook, but the
-  // auto-collapse behaviour depends on a recent fetch.
-  mobileSidebarOpen?: boolean;
-  setMobileSidebarOpen?: (value: boolean) => void;
 };
 
 /**
  * Listing state for the file browser SPA: the current `data` snapshot,
  * loading / error flags, the search input, the selection-reset
- * `selectionEpoch`, an `AbortController` that cancels in-flight
- * requests when the user navigates quickly, and the two handlers
- * (`handleSearch`, `handleScopeChange`) that the toolbar wires up.
+ * `selectionEpoch` and an `AbortController` that cancels in-flight
+ * requests when the user navigates quickly.
  *
  * The hook also listens for `popstate` and re-fetches with
  * `history: "none"` so the back/forward buttons stay in sync without
@@ -81,7 +68,6 @@ export type UseFileBrowserListingResult<TData extends ListingFilesApiResponse> =
  */
 export function useFileBrowserListing<TData extends ListingFilesApiResponse>({
   initialData,
-  manageMobileSidebar = false,
 }: UseFileBrowserListingInput<TData>): UseFileBrowserListingResult<TData> {
   const { t } = useI18n();
   const [data, setData] = useState<TData>(initialData);
@@ -89,7 +75,6 @@ export function useFileBrowserListing<TData extends ListingFilesApiResponse>({
   const [failure, setFailure] = useState<{ message: string; args: Parameters<FetchFilesFn> } | null>(null);
   const [selectionEpoch, setSelectionEpoch] = useState(0);
   const [searchInput, setSearchInput] = useState(initialData.searchQuery);
-  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
 
   const previousSnapshot = useRef(initialData);
@@ -204,33 +189,6 @@ export function useFileBrowserListing<TData extends ListingFilesApiResponse>({
     return () => window.removeEventListener("popstate", handlePopState);
   }, [fetchFiles]);
 
-  const handleSearch = useCallback(
-    (e: React.FormEvent) => {
-      e.preventDefault();
-      void fetchFiles(
-        data.currentPath,
-        searchInput,
-        data.searchScope,
-        data.nodeIdFilter,
-        { resetSelection: true },
-      );
-    },
-    [fetchFiles, data.currentPath, searchInput, data.searchScope, data.nodeIdFilter],
-  );
-
-  const handleScopeChange = useCallback(
-    (newScope: string) => {
-      void fetchFiles(
-        data.currentPath,
-        data.searchQuery,
-        newScope,
-        data.nodeIdFilter,
-        { resetSelection: true },
-      );
-    },
-    [fetchFiles, data.currentPath, data.searchQuery, data.nodeIdFilter],
-  );
-
   return {
     data,
     loading,
@@ -240,11 +198,6 @@ export function useFileBrowserListing<TData extends ListingFilesApiResponse>({
     searchInput,
     setSearchInput,
     fetchFiles,
-    handleSearch,
-    handleScopeChange,
-    ...(manageMobileSidebar
-      ? { mobileSidebarOpen, setMobileSidebarOpen }
-      : {}),
   };
 }
 

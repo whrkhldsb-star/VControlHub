@@ -1,14 +1,6 @@
 "use client";
 
-import {
-  appendDownloadFlag,
-  buildProxyDownloadHref,
-  buildSearchHref,
-  containingFolderPath,
-  toStorageEntry,
-  type FileProp,
-} from "@/app/files/file-entry-utils";
-import { formatBytes } from "@/lib/format/bytes";
+import { appendDownloadFlag, buildNodeDownloadHref, buildSearchHref, containingFolderPath } from "@/app/files/file-entry-utils";
 
 export interface MediaItem {
   id: string;
@@ -39,39 +31,6 @@ export function storageLabel(m: MediaItem, t: MediaTFn) {
   return `${serverName} · ${node.basePath ?? node.name}`;
 }
 
-export function createStorageEntry(item: MediaItem, t: MediaTFn) {
-  const node = item.storageNode;
-  if (!node) return null;
-  const rawMode = String(node.directAccessMode ?? "PROXY");
-  const isDirectAccess = rawMode === "DIRECT" || rawMode === "direct-url";
-  const file: FileProp = {
-    id: item.id,
-    name: item.name,
-    entryType: "FILE",
-    mimeType: item.mimeType,
-    relativePath: item.relativePath,
-    sizeBytes: typeof item.size === "bigint" ? item.size.toString() : item.size,
-    sizeLabel: formatBytes(item.size, { fallback: t("mediaItemCard.unknown") }),
-    previewable: true,
-    directAccessMode: isDirectAccess ? "direct-url" : "managed-download",
-    directAccessHref:
-      isDirectAccess && node.publicBaseUrl
-        ? `${node.publicBaseUrl.replace(/\/$/, "")}/${item.relativePath
-            .split("/")
-            .map(encodeURIComponent)
-            .join("/")}`
-        : null,
-    directAccessDescription: isDirectAccess
-      ? t("mediaItemCard.directAccess")
-      : t("mediaItemCard.managedDownload"),
-    storageNodeId: node.id,
-    storageNodeName: node.name,
-    storageNodeDriver: node.driver,
-    updatedAt: null,
-  };
-  return toStorageEntry(file);
-}
-
 export { getErrorMessage } from "@/lib/http/error-message";
 
 export function mediaTypeLabel(mediaType: string, t: MediaTFn) {
@@ -82,19 +41,12 @@ export function mediaTypeLabel(mediaType: string, t: MediaTFn) {
 }
 
 /** `listHref` is the list the card is shown in, so the detail page can return to it and navigate within it. */
-export function buildMediaLinks(item: MediaItem, t: MediaTFn, listHref = "/media") {
-  const storageEntry = createStorageEntry(item, t);
-  const previewHref = storageEntry
-    ? `/media/${encodeURIComponent(item.id)}?from=${encodeURIComponent(listHref)}`
-    : null;
-  const downloadHref = storageEntry
-    ? appendDownloadFlag(buildProxyDownloadHref(storageEntry))
-    : null;
-  const sourceHref = item.storageNode
-    ? buildSearchHref(containingFolderPath(item.relativePath), {
-        nodeId: item.storageNode.id,
-        q: item.name,
-      })
-    : null;
-  return { storageEntry, previewHref, downloadHref, sourceHref };
+export function buildMediaLinks(item: MediaItem, listHref = "/media") {
+  const node = item.storageNode;
+  if (!node) return { previewHref: null, downloadHref: null, sourceHref: null };
+  return {
+    previewHref: `/media/${encodeURIComponent(item.id)}?from=${encodeURIComponent(listHref)}`,
+    downloadHref: appendDownloadFlag(buildNodeDownloadHref(node.driver, node.id, item.relativePath)),
+    sourceHref: buildSearchHref(containingFolderPath(item.relativePath), { nodeId: node.id, q: item.name }),
+  };
 }
