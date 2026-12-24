@@ -1,6 +1,9 @@
 /** Rules shared by the browser form and the persistence schemas. No validation-library dependency. */
 export const FULL_AUTO_TTL_MINUTES = { defaultValue: 240, min: 5, max: 10_080 } as const;
 export const PASSWORD_MIN_LENGTH = { defaultValue: 8, min: 8, max: 128 } as const;
+export const SMTP_PORT = { defaultValue: 587, min: 1, max: 65_535 } as const;
+export const OFFSITE_WINDOW_HOUR = { defaultValue: 3, min: 0, max: 23 } as const;
+export const OFFSITE_RETENTION_DAYS = { defaultValue: 30, min: 1, max: 3650 } as const;
 export function validFullAutoTtl(value: string) {
 	const text = value.trim(), n = Number(text);
 	return /^\d+$/.test(text) && n >= FULL_AUTO_TTL_MINUTES.min && n <= FULL_AUTO_TTL_MINUTES.max;

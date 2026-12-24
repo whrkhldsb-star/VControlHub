@@ -2,7 +2,10 @@ import { z } from "zod";
 import { getAppName } from "@/lib/settings/app-identity";
 import { PUSH_KEY_PATTERN, pushKeyFrom, QQ_OPEN_ID_PATTERN, WECHAT_SERVICES } from "./channel-values";
 import { DEFAULT_APPROVAL_POLICIES as policyDefaults, MASK_OUTPUT_AT_REST_SETTING_KEY } from "./command-policy";
-import { FULL_AUTO_TTL_MINUTES, isPlatformLogoUrl, isSettingsEmail, PASSWORD_MIN_LENGTH, SECRET_SETTING_FORMATS, validFullAutoTtl } from "./field-predicates";
+import {
+	FULL_AUTO_TTL_MINUTES, isPlatformLogoUrl, isSettingsEmail, OFFSITE_RETENTION_DAYS, OFFSITE_WINDOW_HOUR, PASSWORD_MIN_LENGTH,
+	SECRET_SETTING_FORMATS, SMTP_PORT, validFullAutoTtl,
+} from "./field-predicates";
 import { RUNTIME_SETTING_DEFINITIONS } from "./runtime-definitions";
 export { FULL_AUTO_TTL_MINUTES, isPlatformLogoUrl, isSettingsEmail, isSensitiveKey, MASKED_VALUE } from "./field-predicates";
 
@@ -42,9 +45,8 @@ function integer({ defaultValue, min, max }: { defaultValue: number; min: number
 
 // Storage's typed config and string settings use the same providers and numeric bounds.
 export const offsiteProviderSchema = z.enum(["s3", "r2", "b2", "minio"]);
-const OFFSITE_HOUR = [0, 23] as const, OFFSITE_RETENTION_DAYS = [1, 3650] as const;
-export const offsiteHourSchema = z.number().int().min(OFFSITE_HOUR[0]).max(OFFSITE_HOUR[1]);
-export const offsiteRetentionSchema = z.number().int().min(OFFSITE_RETENTION_DAYS[0]).max(OFFSITE_RETENTION_DAYS[1]);
+export const offsiteHourSchema = z.number().int().min(OFFSITE_WINDOW_HOUR.min).max(OFFSITE_WINDOW_HOUR.max);
+export const offsiteRetentionSchema = z.number().int().min(OFFSITE_RETENTION_DAYS.min).max(OFFSITE_RETENTION_DAYS.max);
 /** A blank or a fraction is refused, not read as 0 or cut short. */
 export const offsiteInteger = trimmed.regex(/^\d+$/, "backend.settings.mustBeNumber").transform(Number);
 
@@ -68,7 +70,7 @@ const stringFields = {
 	"password.requireNumber": field("true", bool),
 	"password.requireSpecial": field("false", bool),
 	"smtp.host": field("", trimmed),
-	"smtp.port": integer({ defaultValue: 587, min: 1, max: 65_535 }, true),
+	"smtp.port": integer(SMTP_PORT, true),
 	"smtp.user": field("", trimmed),
 	"smtp.from": field("", trimmed.refine((v) => !v || isSettingsEmail(v), "backend.settings.smtpFromInvalid")),
 	"smtp.alertRecipients": field("", list(isSettingsEmail, "backend.settings.smtpRecipientInvalid", "email")),
@@ -81,8 +83,8 @@ const stringFields = {
 	"offsite.region": field("auto"),
 	"offsite.bucket": field(""),
 	"offsite.pathPrefix": field("vcontrolhub-backups/"),
-	"offsite.dailyWindowHour": field("3", offsiteInteger.pipe(range(...OFFSITE_HOUR)).transform(String)),
-	"offsite.retentionDays": field("30", offsiteInteger.pipe(range(...OFFSITE_RETENTION_DAYS)).transform(String)),
+	"offsite.dailyWindowHour": field(String(OFFSITE_WINDOW_HOUR.defaultValue), offsiteInteger.pipe(range(OFFSITE_WINDOW_HOUR.min, OFFSITE_WINDOW_HOUR.max)).transform(String)),
+	"offsite.retentionDays": field(String(OFFSITE_RETENTION_DAYS.defaultValue), offsiteInteger.pipe(range(OFFSITE_RETENTION_DAYS.min, OFFSITE_RETENTION_DAYS.max)).transform(String)),
 	"offsite.failureAlertRecipient": field(""),
 	"offsite.compress": field("true", bool),
 	"ai.ops.mode": field("recommendation", z.enum(["recommendation", "autonomous"])),

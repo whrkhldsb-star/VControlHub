@@ -11,6 +11,7 @@ import {
 	MASKED_VALUE,
 } from "@/lib/settings/schema";
 import { encrypt } from "@/lib/crypto/service";
+import { SMTP_PORT } from "./field-predicates";
 import { openSettingSecret } from "./secrets";
 import { settingRefusal } from "./setting-refusal";
 import { isRuntimeSettingKey } from "./runtime-definitions";
@@ -262,7 +263,7 @@ export async function testNotificationChannel(
 		const { sendSmtpEmail } = await import("./smtp-transport");
 		const port = (value: string) => {
 			const parsed = Number(value);
-			return Number.isInteger(parsed) && parsed > 0 && parsed <= 65_535 ? parsed : Number(SETTING_DEFAULTS["smtp.port"]);
+			return Number.isInteger(parsed) && parsed >= SMTP_PORT.min && parsed <= SMTP_PORT.max ? parsed : SMTP_PORT.defaultValue;
 		};
 		const host = pick("smtp.host").trim();
 		const user = pick("smtp.user").trim();

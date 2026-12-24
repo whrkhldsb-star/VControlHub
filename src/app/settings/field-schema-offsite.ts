@@ -1,5 +1,6 @@
 import { isValidEmail, parseInteger, type FieldValidationError, type SectionDef } from "./field-schema-core";
 import { IconArchive, IconBot, IconDashboard } from "@/components/nav-icons";
+import { OFFSITE_RETENTION_DAYS, OFFSITE_WINDOW_HOUR } from "@/lib/settings/field-predicates";
 import { offsiteBucketFieldProblem, offsiteEndpointFieldProblem, offsitePathPrefixFieldProblem } from "@/lib/settings/offsite-fields";
 
 /** An offsite field's problem by the save's own rule, said under the field before the save asks to confirm. */
@@ -115,20 +116,20 @@ export const OFFSITE_SETTINGS_SECTIONS: SectionDef[] = [
 				labelKey: "settingsClient.field.offsite.dailyWindowHour.label",
 				type: "number",
 				placeholderKey: "settingsClient.field.offsite.dailyWindowHour.placeholder",
-				min: 0,
-				max: 23,
+				min: OFFSITE_WINDOW_HOUR.min,
+				max: OFFSITE_WINDOW_HOUR.max,
 				helperTextKey: "settingsClient.field.offsite.dailyWindowHour.helper",
-				validate: (value) => offsiteWholeNumber(value, 0, 23),
+				validate: (value) => offsiteWholeNumber(value, OFFSITE_WINDOW_HOUR.min, OFFSITE_WINDOW_HOUR.max),
 			},
 			{
 				key: "offsite.retentionDays",
 				labelKey: "settingsClient.field.offsite.retentionDays.label",
 				type: "number",
 				placeholderKey: "settingsClient.field.offsite.retentionDays.placeholder",
-				min: 1,
-				max: 3650,
+				min: OFFSITE_RETENTION_DAYS.min,
+				max: OFFSITE_RETENTION_DAYS.max,
 				helperTextKey: "settingsClient.field.offsite.retentionDays.helper",
-				validate: (value) => offsiteWholeNumber(value, 1, 3650),
+				validate: (value) => offsiteWholeNumber(value, OFFSITE_RETENTION_DAYS.min, OFFSITE_RETENTION_DAYS.max),
 			},
 			{
 				key: "offsite.failureAlertRecipient",

@@ -1,5 +1,6 @@
 import { isSmtpDisabled, isTelegramDisabled, isValidEmail, parseInteger, type SectionDef } from "./field-schema-core";
 import { IconMail, IconMessage } from "@/components/nav-icons";
+import { SMTP_PORT } from "@/lib/settings/field-predicates";
 
 export const NOTIFICATION_SETTINGS_SECTIONS: SectionDef[] = [
 	{
@@ -33,11 +34,11 @@ export const NOTIFICATION_SETTINGS_SECTIONS: SectionDef[] = [
 				labelKey: "settingsClient.field.smtp.port.label",
 				type: "number",
 				placeholderKey: "settingsClient.field.smtp.port.placeholder",
-				min: 1,
-				max: 65_535,
+				min: SMTP_PORT.min,
+				max: SMTP_PORT.max,
 				disabled: isSmtpDisabled,
 				helperTextKey: (s) => (isSmtpDisabled(s) ? "settingsClient.helper.smtp.disabledHint" : "settingsClient.field.smtp.port.helper.enabled"),
-				validate: (value) => parseInteger(value || "587", 1, 65_535),
+				validate: (value) => parseInteger(value || String(SMTP_PORT.defaultValue), SMTP_PORT.min, SMTP_PORT.max),
 			},
 			{
 				key: "smtp.requireTls",
