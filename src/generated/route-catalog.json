@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-23T13:28:52.991Z",
+  "generatedAt": "2026-12-24T04:13:58.910Z",
   "summary": {
     "sidebarMain": 28,
     "sidebarSystem": 11,
@@ -3376,8 +3376,13 @@
         "PATCH",
         "POST"
       ],
-      "guardMode": "delegated",
-      "declaredPermissions": [],
+      "guardMode": "withApiRoute",
+      "declaredPermissions": [
+        "storage:delete",
+        "storage:manage-node",
+        "storage:read",
+        "storage:write"
+      ],
       "methodPermissions": {
         "GET": [
           "storage:read"

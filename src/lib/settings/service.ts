@@ -148,8 +148,8 @@ export function normalizeStoredSetting(key: string, value: string): string {
 	const { data, error } = SETTING_VALUE_SCHEMAS[key].safeParse(value);
 	if (data !== undefined) return data;
 	// A rule with a sentence of its own names it as its message; the others leave zod's.
-	const issue = error?.issues[0];
-	throw settingRefusal(key, issue?.message.startsWith("backend.settings.") ? issue.message : undefined, issue?.code === "custom" ? issue.params : undefined);
+	const issue = error?.issues[0], sentence = issue?.message;
+	throw settingRefusal(key, sentence?.startsWith("backend.settings.") ? sentence : undefined, issue?.code === "custom" ? issue.params : undefined);
 }
 
 const AI_OPS_BINDING_SETTING_KEYS = new Set(["ai.ops.mode", "ai.ops.provider", "ai.ops.providerBinding"]);
