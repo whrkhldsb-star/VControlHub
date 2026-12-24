@@ -3,7 +3,7 @@ import { collectOptionPages } from "@/lib/db/collect-option-pages";
 import { open } from "node:fs/promises";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
-import { ConflictError, BusinessError, NotFoundError, ValidationError } from "@/lib/errors";
+import { ConflictError, BusinessError, NotFoundError } from "@/lib/errors";
 import { isValidTcpPort } from "@/lib/runtime/listen-port";
 import { t } from "@/lib/i18n/service-translations";
 import { dockerErrorMessage, dockerExec, isDockerNoSuchContainerError, assertContainerStarted, type QuickServiceTarget } from "./docker-cli";
@@ -203,7 +203,6 @@ export async function checkPort(port: number): Promise<{ available: boolean; use
 			let usedBy = "Unknown process";
 			if (pidMatch) {
 				const pid = pidMatch[1]!;
-				if (!/^\d+$/.test(pid)) throw new ValidationError(t("backend.quick-service.invalidPid"));
 				try {
 					const file = await open(`/proc/${pid}/cmdline`, "r");
 					try {

@@ -15,7 +15,7 @@ const installSchema = z.object({
 });
 
 import { checkPort } from "@/lib/quick-service/service";
-import { AppError, ConflictError, ValidationError } from "@/lib/errors";
+import { AppError, ConflictError } from "@/lib/errors";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT, GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
 import { mayUseHubHostDocker } from "@/lib/docker/hub-host-access";
@@ -70,12 +70,8 @@ export async function POST(request: Request) {
 
 		const template = await resolveInstallTemplate(slug, body.revision);
 
-		// Validate custom port if provided
+		// The schema took an integer port of 1-65535. The host port probe is only reliable for the hub host.
 		if (customPort !== undefined) {
-			if (isNaN(customPort) || customPort < 1 || customPort > 65535) {
-				throw new ValidationError(apiCopy("apiCopy.invalid.port.please.enter.a.number.between.1.65535.0b227f0a"));
-			}
-			// Host port probe is only reliable for hub-host.
 			if (!serverId) {
 				const check = await checkPort(customPort);
 				if (!check.available) {
