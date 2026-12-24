@@ -12,7 +12,7 @@ import { AUDIT_ELEVATED_SEVERITY, AUDIT_EXPORT_MAX_ROWS, AUDIT_SEARCH_DEFAULT_DA
 import { useResourcePolling } from "@/lib/http/use-resource-polling";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { ActionButton } from "@/components/action-button";
-import { announceCustomerScope } from "@/components/customer-switcher";
+import { switchCustomer } from "@/lib/hooks/customer-scope";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
 import { isImeComposition } from "@/lib/ui/keyboard";
@@ -94,8 +94,7 @@ function ActorScope({ scope }: { scope: CustomerScope }) {
     setSwitching(true);
     setError("");
     try {
-      await api.post("/api/teams/switch", { teamId: null });
-      announceCustomerScope(null, null);
+      await switchCustomer(null, null);
       // Reload the same URL so the overview, list and export use the new session and the same filters.
       window.location.reload();
     } catch (cause) {

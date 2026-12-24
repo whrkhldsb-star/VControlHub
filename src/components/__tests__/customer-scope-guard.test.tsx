@@ -16,12 +16,12 @@ import {
 	announceCustomerScope,
 	CUSTOMER_SCOPE_CHANNEL,
 	CUSTOMER_SCOPE_STORAGE_KEY,
-	CustomerScopeGuard,
-	CustomerSwitcher,
 	isCustomerScopeStale,
 	parseCustomerScopeMessage,
 	type CustomerScopeMessage,
-} from "../customer-switcher";
+} from "@/lib/hooks/customer-scope";
+import { CustomerScopeGuard } from "../customer-scope-guard";
+import { CustomerSwitcher } from "../customer-switcher";
 
 vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn(), post: vi.fn() } }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));

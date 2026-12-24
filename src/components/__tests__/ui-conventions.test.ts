@@ -303,6 +303,15 @@ describe("UI conventions", () => {
 		expect(offenders).toEqual([]);
 	});
 
+	// Four copies of the switch had drifted apart: one did not tell the other tabs, where people went on writing
+	// under a customer they did not see.
+	it("switches the customer through switchCustomer alone", () => {
+		const offenders = [...tsxFiles, ...collectFiles(SRC_ROOT, ".ts").map((file) => ({ file: relative(SRC_ROOT, file).split(/[\\/]/).join("/"), source: stripComments(readFileSync(file, "utf8")) }))]
+			.filter(({ file, source }) => file !== "lib/hooks/customer-scope.ts" && !file.startsWith("generated/") && source.includes("/api/teams/switch"))
+			.map(({ file }) => file);
+		expect(offenders).toEqual([]);
+	});
+
 	// crypto.randomUUID exists only in a secure context; at http://<IP> (a supported install) it is undefined, and
 	// uploads, file moves and the AI chat failed with "crypto.randomUUID is not a function". randomId() falls back.
 	it("makes ids in the browser with randomId, which works outside a secure context", () => {

@@ -4,14 +4,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SessionGateProvider } from "@/lib/auth/session-context";
 import type { SessionGate } from "@/lib/auth/session-gate";
+import { CUSTOMER_SCOPE_STORAGE_KEY } from "@/lib/hooks/customer-scope";
 
 const addToast = vi.hoisted(() => vi.fn());
 vi.mock("@/components/toast-provider", () => ({ useToast: () => ({ addToast }) }));
 vi.mock("@/lib/i18n/use-locale", () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 const postMock = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/http/api-client", () => ({ api: { post: postMock } }));
-const announce = vi.hoisted(() => vi.fn());
-vi.mock("@/components/customer-switcher", () => ({ announceCustomerScope: announce }));
 
 const { useNotificationLink } = await import("../use-notification-link");
 
@@ -44,7 +43,7 @@ describe("useNotificationLink", () => {
 		const event = await click(link.onOpen({ teamId: "team_b", teamName: "Beta", actionUrl: "/servers" }));
 		expect(event.preventDefault).toHaveBeenCalled();
 		// The other tabs still show the old customer: they have to hear of it.
-		expect(announce).toHaveBeenCalledExactlyOnceWith("team_b", "Beta");
+		expect(JSON.parse(window.localStorage.getItem(CUSTOMER_SCOPE_STORAGE_KEY)!)).toMatchObject({ teamId: "team_b", name: "Beta" });
 		expect(postMock).toHaveBeenCalledWith("/api/teams/switch", { teamId: "team_b" });
 		expect(assign).toHaveBeenCalledWith("/servers");
 	});

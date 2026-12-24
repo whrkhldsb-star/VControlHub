@@ -8,7 +8,7 @@ import "./globals.css";
 
 import { PreferenceCacheSession } from "@/lib/preferences/cache-session";
 import { SidebarLoader } from "@/components/sidebar-loader";
-import { CustomerScopeGuard } from "@/components/customer-switcher";
+import { CustomerScopeGuard } from "@/components/customer-scope-guard";
 import { ToastProvider } from "@/components/toast-provider";
 import { StorageUploadProvider, StorageUploadStatus } from "@/components/storage/storage-upload-provider";
 import { MobileNav } from "@/components/mobile-nav";

@@ -2,10 +2,9 @@
 
 import { useState } from "react";
 import { ActionButton } from "@/components/action-button";
-import { announceCustomerScope } from "@/components/customer-switcher";
+import { switchCustomer } from "@/lib/hooks/customer-scope";
 import { Notice } from "@/components/ui-primitives";
 import { useSessionGate } from "@/lib/auth/session-context";
-import { api } from "@/lib/http/api-client";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
 
@@ -25,8 +24,7 @@ export function LookInAllCustomers({ text, label }: { text?: string | null; labe
 		setSwitching(true);
 		setError("");
 		try {
-			await api.post("/api/teams/switch", { teamId: null });
-			announceCustomerScope(null, null);
+			await switchCustomer(null, null);
 			window.location.reload();
 		} catch (cause) {
 			setError(getErrorMessage(cause, t("nav.customerSwitchFailed")));

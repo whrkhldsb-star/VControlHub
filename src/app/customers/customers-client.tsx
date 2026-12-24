@@ -26,6 +26,7 @@ import {
 	subscribeActiveWork,
 } from "@/lib/forms/active-work-guard";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
+import { announceCustomerScope } from "@/lib/hooks/customer-scope";
 import { notifyCustomersChanged } from "@/lib/team/customers-changed";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { formatDate } from "@/lib/datetime/format";
@@ -207,7 +208,10 @@ export function CustomersClient() {
 			addToast("success", t("customersPage.deleted", { name: deleting.name }));
 			setDeleting(null);
 			await afterChange();
-			if (leavesScope) finishScopeSwitchRelease();
+			if (leavesScope) {
+				finishScopeSwitchRelease();
+				announceCustomerScope(null, null);
+			}
 		} catch (error) {
 			if (leavesScope) endScopeSwitchRelease();
 			// Said in the dialog that asked, which stays open.
