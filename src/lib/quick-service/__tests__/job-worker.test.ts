@@ -37,7 +37,7 @@ vi.mock("@/lib/concurrency/advisory-lock", () => ({
 	acquireAdvisoryLock: vi.fn(async () => async () => {}),
 }));
 
-vi.mock("./service", () => ({
+vi.mock("../service", () => ({
 	installService: vi.fn(),
 	startService: vi.fn(),
 	stopService: vi.fn(),
@@ -45,11 +45,11 @@ vi.mock("./service", () => ({
 	uninstallService: vi.fn(),
 	updateService: vi.fn(),
 }));
-vi.mock("./execution-authorization", () => ({ assertQuickServiceExecutionAuthorized: vi.fn(async () => ({ kind: "local" })) }));
+vi.mock("../execution-authorization", () => ({ assertQuickServiceExecutionAuthorized: vi.fn(async () => ({ kind: "local" })) }));
 
-const { enqueueQuickServiceJob, runQuickServiceJobWorkerOnce, reconcileStuckQuickServiceInstalls } = await import("./job-worker");
+const { enqueueQuickServiceJob, runQuickServiceJobWorkerOnce, reconcileStuckQuickServiceInstalls } = await import("../job-worker");
 const { QUICK_SERVICE_JOB_TYPE } = await import("@/lib/job/quick-service-target");
-const quickService = await import("./service");
+const quickService = await import("../service");
 
 describe("QuickService lifecycle job enqueue", () => {
 	beforeEach(() => {
@@ -72,7 +72,7 @@ describe("QuickService lifecycle job enqueue", () => {
 	});
 
 	it("rejects an install requesting a different port after acquiring the enqueue lock", async () => {
-		const { SERVICE_CATALOG } = await import("./catalog");
+		const { SERVICE_CATALOG } = await import("../catalog");
 		const template = SERVICE_CATALOG.find(item => item.slug === "alist")!;
 		mocks.findMany.mockResolvedValueOnce([{ id: "first", status: "RUNNING", payload: { action: "install", slug: "alist", template, customPort: 10001 } }]);
 		await expect(enqueueQuickServiceJob({ title: "Install", payload: { action: "install", slug: "alist", template, customPort: 10002 } })).rejects.toThrow();
@@ -93,8 +93,8 @@ describe("QuickService lifecycle job enqueue", () => {
 	});
 
 	it("does not reuse an install from another or unknown review, even on the same port", async () => {
-		const { SERVICE_CATALOG } = await import("./catalog");
-		const { ReviewChangedError } = await import("./template-revision");
+		const { SERVICE_CATALOG } = await import("../catalog");
+		const { ReviewChangedError } = await import("../template-revision");
 		const template = { ...SERVICE_CATALOG[0]!, slug: "community-demo" };
 		const payload = { action: "install" as const, slug: template.slug, template, customPort: 10001, revision: "current" };
 		for (const revision of ["previous", undefined]) {
@@ -139,7 +139,7 @@ describe("QuickService lifecycle job worker observability", () => {
 	it("installs as the user who queued the install", async () => {
 		// The worker left the user out: the service was saved without a
 		// creator and its "installed" notification had nobody to go to.
-		const { SERVICE_CATALOG } = await import("./catalog");
+		const { SERVICE_CATALOG } = await import("../catalog");
 		const template = SERVICE_CATALOG.find((item) => item.slug === "alist")!;
 		mocks.claimNextJob.mockResolvedValueOnce({ id: "job_install", createdBy: "u_owner", payload: { action: "install", slug: "alist", template, customPort: 5244, instanceKey: "hub-host" } });
 		vi.mocked(quickService.installService).mockResolvedValueOnce({ id: "svc_1", status: "running" } as never);
@@ -149,7 +149,7 @@ describe("QuickService lifecycle job worker observability", () => {
 	});
 
 	it("runs an already queued community install from its frozen template without a revision", async () => {
-		const { SERVICE_CATALOG } = await import("./catalog");
+		const { SERVICE_CATALOG } = await import("../catalog");
 		const template = { ...SERVICE_CATALOG[0]!, slug: "former-community-app", image: "example/archived:1", envJson: { CONFIG: "at-review" } };
 		mocks.claimNextJob.mockResolvedValueOnce({ id: "job_legacy", createdBy: "u_owner", payload: { action: "install", slug: template.slug, template, customPort: 10001 } });
 		vi.mocked(quickService.installService).mockResolvedValueOnce({ id: "svc_legacy", status: "running" } as never);
@@ -208,7 +208,7 @@ describe("QuickService stuck install sweep", () => {
 	});
 
 	it("runs the idle sweep at most once in each five-minute window", async () => {
-		const { resetStuckInstallSweepForTests } = await import("./job-worker");
+		const { resetStuckInstallSweepForTests } = await import("../job-worker");
 		vi.useFakeTimers();
 		resetStuckInstallSweepForTests();
 		mocks.claimNextJob.mockResolvedValue(null);
