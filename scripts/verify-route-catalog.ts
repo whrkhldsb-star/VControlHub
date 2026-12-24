@@ -12,7 +12,7 @@ import { resolve } from "node:path";
 import { verifiedRouteCatalog } from "./build-route-catalog";
 
 type Catalog = ReturnType<typeof verifiedRouteCatalog>;
-export type ApiRoute = Pick<Catalog["apiRoutes"][number], "path" | "file" | "methods" | "guardMode" | "declaredPermissions" | "methodPermissions">;
+export type ApiRoute = Pick<Catalog["apiRoutes"][number], "path" | "file" | "methods" | "guardMode" | "declaredPermissions" | "methodPermissions" | "methodPermissionGroups">;
 
 /** Reviewed methods without a permission: public, about the caller's own account, or with an authentication of their own. */
 export const OPEN_METHODS: Readonly<Record<string, readonly string[]>> = {
@@ -47,6 +47,19 @@ export const OPEN_METHODS: Readonly<Record<string, readonly string[]>> = {
   "/api/webdav/[storageNodeId]/[[...path]]": ["DELETE", "GET", "HEAD", "OPTIONS", "POST", "PUT"],
 };
 
+/**
+ * Reviewed methods that decide inside their handler: what they answer depends on several permissions, or a token needs
+ * one where a person does not. Every other method asks before its handler runs.
+ */
+export const DECIDES_INSIDE: Readonly<Record<string, readonly string[]>> = {
+  "/api/alert-incidents": ["GET", "POST"],
+  "/api/announcements": ["GET"],
+  "/api/dashboard/analytics": ["GET"],
+  "/api/images/[id]/file": ["GET"],
+  "/api/search": ["GET"],
+  "/api/servers/operation-targets": ["GET"],
+};
+
 /** These choose the permission while they run. */
 const CHOOSES_PERMISSION = new Set(["/api/storage/sftp-ops", "/api/files/list"]);
 
@@ -72,11 +85,21 @@ export function routeProblems(routes: readonly ApiRoute[], read: (file: string) 
       else if (route.methodPermissions[method as keyof typeof route.methodPermissions]?.length) problems.push(`${method} ${path} asks for a permission: take it off OPEN_METHODS`);
     }
   }
-  for (const { path, file, methods, guardMode, declaredPermissions, methodPermissions } of routes) {
+  for (const [path, methods] of Object.entries(DECIDES_INSIDE)) {
+    const route = routes.find((one) => one.path === path);
+    for (const method of methods) {
+      if (!route?.methods.includes(method)) problems.push(`${method} ${path} is gone: take it off DECIDES_INSIDE`);
+      else if (route.methodPermissionGroups[method as keyof typeof route.methodPermissionGroups]?.length) problems.push(`${method} ${path} asks for a permission first: take it off DECIDES_INSIDE`);
+    }
+  }
+  for (const { path, file, methods, guardMode, declaredPermissions, methodPermissions, methodPermissionGroups } of routes) {
     if (methods.length === 0) problems.push(`${path} exports no method`);
     if (guardMode === "unspecified" || (GUARD_MODES[path] ?? guardMode) !== guardMode) problems.push(`${path} has the guard "${guardMode}", expected ${GUARD_MODES[path] ?? "one, or a `// guardMode:` line"}`);
     for (const method of methods) {
-      if (!methodPermissions[method as keyof typeof methodPermissions]?.length && !OPEN_METHODS[path]?.includes(method)) problems.push(`${method} ${path} asks for no permission: guard it, or review it and add it to OPEN_METHODS`);
+      if (methodPermissionGroups[method as keyof typeof methodPermissionGroups]?.length || OPEN_METHODS[path]?.includes(method) || DECIDES_INSIDE[path]?.includes(method)) continue;
+      problems.push(methodPermissions[method as keyof typeof methodPermissions]?.length
+        ? `${method} ${path} looks at a permission but lets everybody in who is signed in: guard it, or review it and add it to DECIDES_INSIDE`
+        : `${method} ${path} asks for no permission: guard it, or review it and add it to OPEN_METHODS`);
     }
     const asked = new Set(Object.values(methodPermissions).flat());
     const unasked = CHOOSES_PERMISSION.has(path) ? [] : declaredPermissions.filter((permission) => !asked.has(permission));

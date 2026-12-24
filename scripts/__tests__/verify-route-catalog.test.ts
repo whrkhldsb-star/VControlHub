@@ -1,18 +1,22 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 
-import { OPEN_METHODS, routeProblems, type ApiRoute } from "../verify-route-catalog";
+import { DECIDES_INSIDE, OPEN_METHODS, routeProblems, type ApiRoute } from "../verify-route-catalog";
 
 /** The reviewed routes as they are, so that only the route under test can be at fault. */
-const reviewed = Object.entries(OPEN_METHODS).map(([path, methods]) => route({
-  path, methods: [...methods], guardMode: path === "/api/docs/openapi" ? "withApiRoute" : "bearer",
-}));
+const reviewed = [
+  ...Object.entries(OPEN_METHODS).map(([path, methods]) => route({ path, methods: [...methods], guardMode: path === "/api/docs/openapi" ? "withApiRoute" : "bearer" })),
+  ...Object.entries(DECIDES_INSIDE).map(([path, methods]) => route({ path, methods: [...methods] })),
+];
 
 function route(overrides: Partial<ApiRoute>): ApiRoute {
   const methods = overrides.methods ?? ["GET"];
   return {
     path: "/api/sample", file: "src/app/api/sample/route.ts", methods, guardMode: "withApiRoute", declaredPermissions: [],
-    methodPermissions: Object.fromEntries(methods.map((method) => [method, []])), ...overrides,
+    methodPermissions: Object.fromEntries(methods.map((method) => [method, []])),
+    // What a method asks for before its handler runs: here everything it names.
+    methodPermissionGroups: Object.fromEntries(Object.entries(overrides.methodPermissions ?? {}).map(([method, asked]) => [method, asked.length ? [asked] : []])),
+    ...overrides,
   };
 }
 
@@ -28,6 +32,13 @@ describe("routes and their permissions", () => {
   it("names the method that is open while its sibling is guarded", () => {
     expect(problems({ methods: ["DELETE", "GET"], declaredPermissions: ["server:read"], methodPermissions: { GET: ["server:read"], DELETE: [] } }))
       .toEqual([expect.stringMatching(/^DELETE \/api\/sample asks for no permission/)]);
+  });
+
+  it("names a method that looks at a permission but admits everybody who is signed in", () => {
+    const looks = { methods: ["DELETE"], declaredPermissions: ["audit:read"], methodPermissions: { DELETE: ["audit:read" as const] }, methodPermissionGroups: { DELETE: [] } };
+    expect(problems(looks)).toEqual([expect.stringMatching(/^DELETE \/api\/sample looks at a permission but lets everybody in/)]);
+    expect(withReviewed("/api/search", { methodPermissions: { GET: ["server:read"] }, methodPermissionGroups: { GET: [["server:read"]] } }))
+      .toEqual([expect.stringMatching(/^GET \/api\/search asks for a permission first: take it off/)]);
   });
 
   it("refuses a route that names a permission without asking for it", () => {
