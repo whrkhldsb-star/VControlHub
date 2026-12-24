@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { prisma } from "@/lib/db";
 
-import { createShareLinkFromFileEntry, hashShareToken, listShareLinkPage, resolveShareToken, revokeShareLink } from "../service";
+import { createShareLinkFromFileEntry, hashShareToken, listShareLinkPage, recordShareDownload, resolveShareToken, revokeShareLink } from "../service";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 /**
@@ -90,7 +90,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("share list 
     { field: "revokedAt", maxDownloads: null },
     { field: "expiresAt", maxDownloads: null },
     { field: "expiresAt", maxDownloads: 2 },
-  ] as const)("rechecks $field after a pending claim acquires the row lock (limit $maxDownloads)", async ({ field, maxDownloads }) => {
+  ] as const)("rechecks $field after a pending download count acquires the row lock (limit $maxDownloads)", async ({ field, maxDownloads }) => {
     const token = randomUUID();
     const share = await prisma.shareLink.create({ data: {
       storageNodeId: prefix, path: "queued.txt", createdBy: prefix, teamId: prefix, maxDownloads, tokenHash: hashShareToken(token),
@@ -99,8 +99,8 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("share list 
     try {
       await prisma.$transaction(async tx => {
         const [locker] = await tx.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid FROM share_links WHERE id = ${share.id} FOR UPDATE`;
-        claim = resolveShareToken(token).then(() => true, () => false);
-        // The initial read succeeded. Wait until the claim itself queues behind this transaction.
+        claim = recordShareDownload({ id: share.id, storageNodeId: prefix, path: "queued.txt" }, randomUUID()).then(() => true, () => false);
+        // Wait until the count queues behind this transaction.
         await vi.waitFor(async () => {
           await tx.$executeRaw`SELECT pg_stat_clear_snapshot()`;
           const blocked = await tx.$queryRaw<Array<{ waiting: boolean }>>`
@@ -118,7 +118,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("share list 
     }
   });
 
-  it.each(["create", "claim"] as const)("binds a queued share %s to the locked path", async operation => {
+  it.each(["create", "count"] as const)("binds a queued share %s to the locked path", async operation => {
     const file = await prisma.fileEntry.create({ data: { name: "selected", relativePath: "selected", entryType: "FILE", storageNodeId: prefix } });
     const token = randomUUID();
     const share = await prisma.shareLink.create({ data: { storageNodeId: prefix, path: "selected", tokenHash: hashShareToken(token), createdBy: prefix, teamId: prefix } });
@@ -130,7 +130,8 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("share list 
         queued = operation === "create"
           ? createShareLinkFromFileEntry({ session: { ...session, permissions: ["storage:read", "share:create"], username: prefix, mustChangePassword: false }, fileEntryId: file.id })
               .then(row => row.share.path, error => error.status === 404 ? "stale" : Promise.reject(error))
-          : resolveShareToken(token).then(row => row.path);
+          : recordShareDownload({ id: share.id, storageNodeId: prefix, path: "selected" }, randomUUID())
+              .then(() => "counted", error => error.status === 404 ? "stale" : Promise.reject(error));
         await vi.waitFor(async () => {
           await tx.$executeRaw`SELECT pg_stat_clear_snapshot()`;
           const [blocked] = await tx.$queryRaw<Array<{ waiting: boolean }>>`SELECT EXISTS (SELECT FROM pg_stat_activity
@@ -140,7 +141,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("share list 
         await tx.fileEntry.update({ where: { id: file.id }, data: { relativePath: "moved" } });
         await tx.shareLink.update({ where: { id: share.id }, data: { path: "moved" } });
       }, { timeout: 10000 });
-      expect(await queued).toBe(operation === "create" ? "stale" : "moved");
+      expect(await queued).toBe("stale");
       expect(await prisma.shareLink.count({ where: { storageNodeId: prefix, path: "selected" } })).toBe(0);
     } finally {
       await Promise.allSettled([queued]);
@@ -155,7 +156,8 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("share list 
       storageNodeId: prefix, path: "one.txt", createdBy: prefix, teamId: prefix, maxDownloads: 1, tokenHash: hashShareToken(token),
     } });
     try {
-      const downloads = await Promise.allSettled([resolveShareToken(token), resolveShareToken(token)]);
+      const count = () => recordShareDownload({ id: share.id, storageNodeId: prefix, path: "one.txt" }, randomUUID());
+      const downloads = await Promise.allSettled([count(), count()]);
       expect(downloads.filter(result => result.status === "fulfilled")).toHaveLength(1);
       expect(await prisma.shareLink.findUnique({ where: { id: share.id }, select: { accessCount: true } })).toEqual({ accessCount: 1 });
       const revoked = await revokeShareLink(share.id, prefix, session);
@@ -172,7 +174,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("share list 
       teamMembership: { create: { teamId: prefix, identityTemplateId: prefix } } } });
     const share = await prisma.shareLink.create({ data: { storageNodeId: prefix, path: "docs/file", createdBy: owner, teamId: prefix, tokenHash: hashShareToken(token) } });
     const otherGrant = await prisma.userStorageAccess.create({ data: { userId: prefix, storageNodeId: prefix, pathPrefix: "other" } });
-    const resolve = () => resolveShareToken(token, undefined, undefined, { authorizedShareId: share.id, claimDownload: false });
+    const resolve = () => resolveShareToken(token, undefined, undefined, { authorizedShareId: share.id });
     try {
       await expect(resolve()).resolves.toMatchObject({ id: share.id });
       const grant = await prisma.userStorageAccess.create({ data: { userId: owner, storageNodeId: prefix, pathPrefix: "other" } });

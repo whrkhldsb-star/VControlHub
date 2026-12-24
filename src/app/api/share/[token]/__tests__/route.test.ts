@@ -127,7 +127,7 @@ describe("share token file route", () => {
     expect(response.body).toBeNull();
     expect(response.headers.get("content-disposition")).toContain("report.pdf");
     expect(response.headers.get("content-security-policy")).toContain("sandbox");
-    expect(vi.mocked(resolveShareToken).mock.calls[0]?.[3]).toMatchObject({ claimDownload: false });
+    expect(vi.mocked(resolveShareToken).mock.calls[0]?.[3]).toMatchObject({ allowPreview: false });
     expect(releaseShareQuotaClaim).not.toHaveBeenCalled();
   });
 
@@ -140,7 +140,7 @@ describe("share token file route", () => {
       params: Promise.resolve({ token: "share-token-12345" }),
     });
     expect(response.status).toBe(404);
-    expect(vi.mocked(resolveShareToken).mock.lastCall?.[3]).toMatchObject({ claimDownload: false });
+    expect(vi.mocked(resolveShareToken).mock.lastCall?.[3]).toMatchObject({ allowPreview: false });
   });
 
   it.each<[string, string]>([['hello.txt', 'inline'], ['attack.html', 'attachment'], ['attack.svg', 'attachment']])("restricts inline content for %s", async (name: string, disposition: string) => {
@@ -286,7 +286,7 @@ describe("share token file route", () => {
       // The download limit is judged by the route, which knows whether this browser was already counted.
       // allowPreview: only an inline request may open a preview-only link; this is a download. The
       // ticket also names the password it was issued for.
-      expect.objectContaining({ authorizedShareId: "share-password", authorizedPasswordFingerprint: expect.any(String), claimDownload: false, ignoreDownloadLimit: true, allowPreview: false }),
+      expect.objectContaining({ authorizedShareId: "share-password", authorizedPasswordFingerprint: expect.any(String), allowPreview: false }),
     );
   });
 

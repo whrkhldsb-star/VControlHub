@@ -218,24 +218,19 @@ describe("share link service", () => {
     mockPrisma.shareLink.findUnique.mockResolvedValue({ id: "share1", createdBy: "owner", storageNode: { driver: "LOCAL" }, tokenHash: "x", expiresAt: null, revokedAt: null, maxDownloads: null, accessCount: 0, passwordHash: await hashSharePassword("s3cret") });
     mockPrisma.shareLink.update.mockResolvedValue({ id: "share1" });
     mockPrisma.shareAccessLog.create.mockResolvedValue({ id: "log1" });
-    mockPrisma.$queryRaw.mockResolvedValueOnce([{ path: "moved/file" }]);
     const result = await resolveShareToken("abc", "s3cret");
-    expect(result.path).toBe("moved/file");
     expect(result.id).toBe("share1");
-    expect(mockPrisma.$queryRaw.mock.lastCall![0].values).toEqual(["share1"]);
     expect(mockPrisma.shareAccessLog.create).not.toHaveBeenCalled();
   });
 
-  it("checks a download without counting or logging it when asked not to claim (HEAD)", async () => {
+  it("checks a download without counting or logging it", async () => {
     mockPrisma.shareLink.findUnique.mockResolvedValue({ id: "share-head", createdBy: "owner", storageNode: { driver: "LOCAL" }, tokenHash: "x", expiresAt: null, revokedAt: null, maxDownloads: 1, accessCount: 0, passwordHash: null, permissionLevel: "download" });
-    const result = await resolveShareToken("abc", undefined, undefined, { claimDownload: false });
+    const result = await resolveShareToken("abc");
     expect(result.id).toBe("share-head");
+    expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
     expect(mockPrisma.$executeRaw).not.toHaveBeenCalled();
     expect(mockPrisma.shareLink.update).not.toHaveBeenCalled();
     expect(mockPrisma.shareAccessLog.create).not.toHaveBeenCalled();
-    // A used-up link still says so.
-    mockPrisma.shareLink.findUnique.mockResolvedValue({ id: "share-head", createdBy: "owner", storageNode: { driver: "LOCAL" }, tokenHash: "x", expiresAt: null, revokedAt: null, maxDownloads: 1, accessCount: 1, passwordHash: null, permissionLevel: "download" });
-    await expect(resolveShareToken("abc", undefined, undefined, { claimDownload: false })).rejects.toThrow();
   });
 
   it("records view access logs for peekShareToken without incrementing download count", async () => {
@@ -348,45 +343,6 @@ describe("share link service", () => {
     expect(validTicket.storageNode?.name).toBe("prod-node");
   });
 
-  it("claims maxDownloads atomically on the locked share", async () => {
-    mockPrisma.shareLink.findUnique.mockResolvedValue({
-      id: "share-quota",
-      createdBy: "owner",
-      storageNode: { driver: "LOCAL" },
-      tokenHash: "x",
-      expiresAt: null,
-      revokedAt: null,
-      maxDownloads: 2,
-      accessCount: 0,
-      passwordHash: null,
-      permissionLevel: "download",
-    });
-    mockPrisma.shareAccessLog.create.mockResolvedValue({ id: "log1" });
-    const result = await resolveShareToken("abc");
-    expect(result.id).toBe("share-quota");
-    const [query] = mockPrisma.$queryRaw.mock.lastCall!;
-    expect(query.values).toEqual(["share-quota"]);
-    expect(query.sql).toContain('c."accessCount" < c."maxDownloads"');
-  });
-
-  it.each([null, 2])("requires a still-live expiry when claiming a share with limit %s", async (maxDownloads) => {
-    const expiresAt = new Date(Date.now() + 60_000);
-    mockPrisma.shareLink.findUnique.mockResolvedValueOnce({ id: "race", createdBy: "owner", storageNode: { driver: "LOCAL" }, path: "a", maxDownloads, accessCount: 0, expiresAt, revokedAt: null });
-    mockPrisma.$queryRaw.mockResolvedValueOnce([]);
-    await expect(resolveShareToken("abc")).rejects.toThrow();
-    const [query] = mockPrisma.$queryRaw.mock.lastCall!;
-    expect(query.sql).toContain('c."revokedAt" IS NULL');
-    expect(query.sql).toContain('c."expiresAt" > (clock_timestamp()');
-    expect(mockPrisma.shareAccessLog.create).not.toHaveBeenCalled();
-  });
-
-  it("rejects an unlimited download revoked between lookup and claim", async () => {
-    mockPrisma.shareLink.findUnique.mockResolvedValueOnce({ id: "share", createdBy: "owner", storageNode: { driver: "LOCAL" }, path: "docs/a", revokedAt: null, maxDownloads: null });
-    mockPrisma.$queryRaw.mockResolvedValueOnce([]);
-    await expect(resolveShareToken("abc")).rejects.toMatchObject({ status: 404 });
-    expect(mockPrisma.shareAccessLog.create).not.toHaveBeenCalled();
-  });
-
   it("requires a live share in the final directory listing query", async () => {
     const { listShareDirectoryFiles } = await import("../service");
     mockPrisma.$queryRaw.mockResolvedValueOnce([]);
@@ -407,7 +363,7 @@ describe("share link service", () => {
   it("uses the creator's current storage decision for the shared path", async () => {
     const { assertStorageAccess } = await import("@/lib/storage/access-control");
     mockPrisma.shareLink.findUnique.mockResolvedValue({ id: "share", storageNode: { driver: "LOCAL" }, storageNodeId: "n", path: "docs/a", createdBy: "owner" });
-    await expect(resolveShareToken("abc", undefined, undefined, { claimDownload: false })).resolves.toMatchObject({ id: "share" });
+    await expect(resolveShareToken("abc")).resolves.toMatchObject({ id: "share" });
     expect(assertStorageAccess).toHaveBeenCalledWith({ session: expect.objectContaining({ userId: "owner" }), operation: "read", storageNodeId: "n", relativePath: "docs/a" });
     vi.mocked(assertStorageAccess).mockResolvedValueOnce({ allowed: false, reason: "no_access" });
     await expect(resolveShareToken("abc")).rejects.toMatchObject({ status: 404 });

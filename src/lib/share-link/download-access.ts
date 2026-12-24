@@ -178,8 +178,6 @@ export async function resolveShareDownloadAccess(
       {
         authorizedShareId,
         ...(ticketGrant ? { authorizedPasswordFingerprint: ticketGrant.passwordFingerprint } : {}),
-        claimDownload: false,
-        ignoreDownloadLimit: true,
         allowPreview: inlineRequested,
       },
     );

@@ -1,4 +1,3 @@
-import { Prisma } from "@prisma/client";
 import { loadJobOwnerSession } from "@/lib/auth/owner-session";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { prisma } from "@/lib/db";
@@ -87,15 +86,10 @@ export async function resolveShareToken(
   password?: string,
   context?: { ip?: string; userAgent?: string },
   /**
-   * `claimDownload: false` checks everything a download would (password,
-   * expiry, the download limit) without counting or logging a download: a
-   * HEAD request only asks about the file.
-   * `ignoreDownloadLimit` leaves the limit to the caller, which knows whether
-   * this browser was already counted for the file it asks for again.
+   * Checks what a download needs (the password or a ticket for it, expiry, the creator's access) and counts nothing:
+   * the caller judges the download limit once it knows which file is asked for, and counts with recordShareDownload.
    */
   options?: TicketGrant & {
-    claimDownload?: boolean;
-    ignoreDownloadLimit?: boolean;
     /**
      * The caller serves the file inline only, as a preview-only link allows: such a link is
      * resolved instead of refused. The caller must not count or offer it as a download.
@@ -117,28 +111,7 @@ export async function resolveShareToken(
       throw new SharePasswordIncorrectError(t("backend.shareLink.passwordIncorrect"));
     }
   }
-  if (options?.claimDownload === false) {
-    if (!options.ignoreDownloadLimit && shareDownloadLimitReached(share)) throw new ValidationError(t("backend.shareLink.maxDownloadsExceeded"));
-    return share;
-  }
-  // A claim may wait behind a revocation or another download. Evaluate the database clock and
-  // remaining allowance on the locked row, including when the link expires during that wait.
-  const claimed = await prisma.$queryRaw<{ path: string }[]>(Prisma.sql`
-    WITH candidate AS MATERIALIZED (
-      SELECT id, "revokedAt", "expiresAt", "maxDownloads", "accessCount"
-      FROM share_links WHERE id = ${share.id} FOR UPDATE
-    )
-    UPDATE share_links AS s SET "accessCount" = c."accessCount" + 1, "updatedAt" = (clock_timestamp() AT TIME ZONE 'UTC')
-    FROM candidate c WHERE s.id = c.id AND c."revokedAt" IS NULL
-      AND (c."expiresAt" IS NULL OR c."expiresAt" > (clock_timestamp() AT TIME ZONE 'UTC'))
-      AND (c."maxDownloads" IS NULL OR c."accessCount" < c."maxDownloads")
-    RETURNING s.path
-  `);
-  if (!claimed.length) {
-    if (share.maxDownloads != null) throw new ValidationError(t("backend.shareLink.maxDownloadsExceeded"));
-    throw new NotFoundError(t("backend.shareLink.notFoundOrRevoked"));
-  }
-  return { ...share, path: claimed[0]!.path };
+  return share;
 }
 
 export async function recordShareDownload(share: { id: string; storageNodeId: string; path: string }, receipt: string, ip?: string, userAgent?: string) {
@@ -155,7 +128,7 @@ export async function recordShareDownload(share: { id: string; storageNodeId: st
 }
 
 /**
- * Compensate a prior resolveShareToken quota claim when delivery fails before
+ * Compensate a download counted by recordShareDownload when delivery fails before
  * any bytes are streamed (missing object, bad path, SSH/archive errors).
  * Decrements accessCount only when still > 0 so concurrent claims stay safe.
  */
@@ -174,49 +147,37 @@ export async function releaseShareQuotaClaim(shareLinkId: string, receipt: strin
 }
 
 /**
- * 只读解析分享 token，用于落地页展示，不递增访问计数。
- * 真正的下载（/api/share/[token]）才会通过 resolveShareToken 计数。
+ * Resolves a share token for its landing page and counts no download: a download is counted by recordShareDownload.
+ * A password is never sent here; a protected share opens with the ticket its password was exchanged for.
  */
 export async function peekShareToken(
   token: string,
-  context?: TicketGrant & { ip?: string; userAgent?: string; password?: string },
+  context?: TicketGrant & { ip?: string; userAgent?: string },
 ) {
-  const t = await serviceT();
   const share = await loadActiveShare(token);
 
   const hasPassword = Boolean(share.passwordHash);
   if (hasPassword && !ticketOpensShare(share, context)) {
-    if (!context?.password) {
-      // Password-gated links must not leak path / node / directory listings on the landing page.
-      await recordShareAccess({
-        shareLinkId: share.id,
-        action: "view",
-        ip: context?.ip,
-        userAgent: context?.userAgent,
-      });
-      return {
-        id: share.id,
-        entryType: share.entryType,
-        name: share.name,
-        path: "",
-        permissionLevel: share.permissionLevel,
-        expiresAt: share.expiresAt,
-        revokedAt: share.revokedAt,
-        hasPassword: true as const,
-        locked: true as const,
-        limitReached: shareDownloadLimitReached(share),
-        storageNode: { id: share.storageNodeId, name: "•", driver: share.storageNode?.driver ?? "LOCAL" },
-      };
-    }
-    if (!share.passwordHash || !(await verifySharePassword(context.password, share.passwordHash))) {
-      await recordShareAccess({
-        shareLinkId: share.id,
-        action: "password_attempt",
-        ip: context?.ip,
-        userAgent: context?.userAgent,
-      });
-      throw new ValidationError(t("backend.shareLink.passwordIncorrect"));
-    }
+    // Password-gated links must not leak path / node / directory listings on the landing page.
+    await recordShareAccess({
+      shareLinkId: share.id,
+      action: "view",
+      ip: context?.ip,
+      userAgent: context?.userAgent,
+    });
+    return {
+      id: share.id,
+      entryType: share.entryType,
+      name: share.name,
+      path: "",
+      permissionLevel: share.permissionLevel,
+      expiresAt: share.expiresAt,
+      revokedAt: share.revokedAt,
+      hasPassword: true as const,
+      locked: true as const,
+      limitReached: shareDownloadLimitReached(share),
+      storageNode: { id: share.storageNodeId, name: "•", driver: share.storageNode?.driver ?? "LOCAL" },
+    };
   }
 
   await recordShareAccess({ shareLinkId: share.id, action: "view", ip: context?.ip, userAgent: context?.userAgent });
