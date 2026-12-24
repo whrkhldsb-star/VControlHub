@@ -24,7 +24,7 @@ vi.mock("@/lib/auth/session", () => ({
 	getSessionCookieName: () => "vch_session",
 	getPending2faCookieName: () => "vch_pending_2fa",
 }));
-vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
+vi.mock("@/lib/auth/audit-log", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/auth/audit-log")>(), auditUserAction: mocks.auditUserAction }));
 vi.mock("@/lib/ws/session-signout", async (importOriginal) => ({
 	...await importOriginal<typeof import("@/lib/ws/session-signout")>(), publishUserSignoutAll: mocks.publishUserSignoutAll,
 }));
@@ -36,6 +36,7 @@ describe("POST /api/auth/signout-all", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		routeSession.current = platformSession();
+		mocks.bumpUserSessionEpoch.mockResolvedValue({ revokedApiTokens: 0 });
 	});
 
 	it("is only for a signed-in account", async () => {

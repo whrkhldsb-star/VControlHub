@@ -12,6 +12,7 @@
 import type { IncomingMessage } from "node:http";
 import { WebSocketServer, WebSocket } from "ws";
 import type { SessionPayload } from "@/lib/auth/session";
+import { readPrefixedCookie } from "@/lib/auth/cookie-prefix";
 import { getSessionCookieName, verifySessionToken } from "@/lib/auth/session";
 import { config } from "@/lib/config/env";
 import { AuthError } from "@/lib/errors";
@@ -220,11 +221,7 @@ function resolveUpgradeSessionToken(request: IncomingMessage): string | null {
 	// browser history and Referer, and this upgrade path has no rate limiter.
 	// Browser clients always send cookies on same-origin upgrades; scripted
 	// clients can send the same cookie header.
-	const base = getSessionCookieName();
-	return (
-		(!base.startsWith("__Host-") ? readCookieFromHeader(request.headers.cookie, `__Host-${base}`) : null) ??
-		readCookieFromHeader(request.headers.cookie, base)
-	);
+	return readPrefixedCookie((name) => readCookieFromHeader(request.headers.cookie, name), getSessionCookieName()) ?? null;
 }
 
 /**

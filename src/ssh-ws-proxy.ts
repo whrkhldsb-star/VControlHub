@@ -8,11 +8,11 @@
 import { createHash } from "node:crypto";
 import { WebSocket } from "ws";
 import { auditUserAction } from "@/lib/auth/audit-log";
+import { readPrefixedCookie } from "./lib/auth/cookie-prefix";
 import { getSessionCookieName, sessionTokenExpiresAt, type SessionPayload, verifySessionToken } from "./lib/auth/session";
 import { canUseSshTerminal } from "./lib/auth/ssh-access";
 import { serverTeamWhere } from "./lib/auth/team-scope";
 import { verifySshWsHandshakeToken } from "./lib/auth/ssh-ws-token";
-import { config } from "@/lib/config/env";
 import { prisma } from "@/lib/db";
 import { AuthError } from "./lib/errors";
 import { readCookieFromHeader } from "@/lib/http/request-cookie";
@@ -120,29 +120,9 @@ export function buildTerminalSshConfig(
 	return sshConfig;
 }
 
-// compat(remove by 2027-06-30): env fallback when the runtime settings DB read fails at boot,
-// the old SSH_WS_IDLE_TIMEOUT_MS behavior keeps the reaper bounded.
-const LEGACY_WS_IDLE_TIMEOUT_MS = config.ssh.wsIdleTimeoutMs;
-const DEFAULT_WS_HEARTBEAT_INTERVAL_MS = config.ssh.wsHeartbeatIntervalMs;
-const DEFAULT_SSH_KEEPALIVE_INTERVAL_MS = config.ssh.keepaliveIntervalMs;
-const DEFAULT_SSH_KEEPALIVE_COUNT_MAX = config.ssh.keepaliveCountMax;
 /** Last pong (or connect) time per socket; see startWsHeartbeat. */
 const wsLastPongAt = new WeakMap<WebSocket, number>();
 let wsHeartbeatTimer: NodeJS.Timeout | null = null;
-
-async function getSshTerminalRuntimeConfigWithFallback() {
-	try {
-		return await getSshTerminalRuntimeConfig();
-	} catch (error) {
-		logger.warn("failed to load SSH terminal runtime settings; using env/default fallback", error);
-		return {
-			wsHeartbeatIntervalMs: DEFAULT_WS_HEARTBEAT_INTERVAL_MS,
-			sshKeepaliveIntervalMs: DEFAULT_SSH_KEEPALIVE_INTERVAL_MS,
-			sshKeepaliveCountMax: DEFAULT_SSH_KEEPALIVE_COUNT_MAX,
-			sshIdleTimeoutMs: LEGACY_WS_IDLE_TIMEOUT_MS,
-		};
-	}
-}
 
 /**
  * How long a socket may go without answering pings before it is treated as
@@ -173,14 +153,10 @@ function startWsHeartbeat(intervalMs: number) {
 	wsHeartbeatTimer.unref();
 }
 
-void getSshTerminalRuntimeConfigWithFallback().then((config) => startWsHeartbeat(config.wsHeartbeatIntervalMs));
+void getSshTerminalRuntimeConfig().then((config) => startWsHeartbeat(config.wsHeartbeatIntervalMs));
 
 function resolveSshSessionToken(req: import("http").IncomingMessage): string | null {
-	const base = getSessionCookieName();
-	const fromCookie =
-		(!base.startsWith("__Host-") ? readCookieFromHeader(req.headers.cookie, `__Host-${base}`) : null) ??
-		readCookieFromHeader(req.headers.cookie, base);
-	return fromCookie && fromCookie.trim() ? fromCookie.trim() : null;
+	return readPrefixedCookie((name) => readCookieFromHeader(req.headers.cookie, name), getSessionCookieName())?.trim() || null;
 }
 
 async function withAuthorizationDeadline<T>(operation: PromiseLike<T>): Promise<T> {
@@ -334,7 +310,7 @@ wss.on("connection", async (ws, req) => {
 		return reject(say("backend.sshTerminal.connectionInfoMissing"));
 	}
 
-	const terminalRuntimeConfig = await getSshTerminalRuntimeConfigWithFallback();
+	const terminalRuntimeConfig = await getSshTerminalRuntimeConfig();
 	const endpointHash = terminalEndpointHash(connParams);
 	return attachTerminal(ws, {
 		locale,

@@ -7,8 +7,6 @@
  *
  * Enabled automatically in production HTTPS requests (`NODE_ENV === "production"`
  * and `isHttps === true`, overridable via `AUTH_COOKIE_HOST_PREFIX=true|false`).
- * All server/browser readers always prefer `__Host-<name>` over `<name>` so a
- * subdomain-tossed cookie cannot shadow a host-locked cookie.
  */
 export const HOST_COOKIE_PREFIX = "__Host-";
 
@@ -32,20 +30,17 @@ export function prefixedCookieCandidate(baseName: string): string {
 }
 
 /**
- * Read a cookie from Next.js `cookies()` / `NextRequest.cookies`, always
- * preferring `__Host-<baseName>` over `<baseName>` so a subdomain-tossed legacy
- * cookie cannot shadow a host-locked HTTPS cookie.
+ * The value of a sign-in cookie: `__Host-<baseName>` before `<baseName>`, because a page on a sub-domain can write the
+ * second but not the first. `read` gets one cookie by its name; this is the only place that knows both.
  */
-export function readPrefixedCookieFromStore(
-	store: { get(name: string): { value: string } | undefined },
-	baseName: string,
-): string | undefined {
+export function readPrefixedCookie(read: (name: string) => string | null | undefined, baseName: string): string | undefined {
 	const hostName = prefixedCookieCandidate(baseName);
-	if (hostName !== baseName) {
-		const hostVal = store.get(hostName)?.value;
-		if (hostVal) return hostVal;
-	}
-	return store.get(baseName)?.value;
+	return (hostName !== baseName ? read(hostName) : undefined) || read(baseName) || undefined;
+}
+
+/** From Next.js `cookies()` or `NextRequest.cookies`. */
+export function readPrefixedCookieFromStore(store: { get(name: string): { value: string } | undefined }, baseName: string): string | undefined {
+	return readPrefixedCookie((name) => store.get(name)?.value, baseName);
 }
 
 /**

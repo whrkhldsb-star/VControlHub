@@ -1,5 +1,4 @@
 import { revalidatePath } from "next/cache";
-import { cookies } from "next/headers";
 import { z, ZodError } from "zod";
 
 import { withApiRoute } from "@/lib/auth/api-guard";
@@ -8,18 +7,8 @@ import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { serverT } from "@/lib/i18n/server-locale";
 import type { SessionPayload } from "@/lib/auth/session";
-import { config } from "@/lib/config/env";
-import { hostPrefixedCookieName, readPrefixedCookieFromStore } from "@/lib/auth/cookie-prefix";
-import {
-  createSessionToken,
-  getConfiguredSessionTtlSeconds,
-  getSessionCookieName,
-  sessionTokenExpiresAt,
-  verifiedSessionSignIn,
-} from "@/lib/auth/session";
+import { refreshedSessionResponse } from "@/lib/auth/refreshed-session-response";
 import { changePassword, precheckPasswordChange, reservePasswordChangeAttempt } from "@/lib/auth/service";
-import { isRequestHttps } from "@/lib/http/request-https";
-import { jsonResponse } from "@/lib/http/json-response";
 
 const passwordInput = z.object({
   currentPassword: z.string(),
@@ -62,51 +51,15 @@ async function rotatePassword(request: Request, session: SessionPayload, input: 
       return apiError(400, result.error ?? tr("accountPasswordPage.action.errorFallback"), "VALIDATION_FAILED");
     }
 
-    // Session cookies are bound to the password they were minted against, so the
-    // change just invalidated every session of this account — including the one
-    // making this request. That is the point for the *other* sessions, but the
-    // user who typed their own new password must not be kicked to /login, so mint
-    // a replacement cookie for this session against the new credential.
-    // Same sign-in, same lifetime: minting with the default TTL cut a 30-day "remember me" session
-    // to 7 days (the 2FA changes already keep the original expiry).
-    const cookieStore = await cookies();
-    const baseSessionName = getSessionCookieName();
-    const expiresAt = sessionTokenExpiresAt(readPrefixedCookieFromStore(cookieStore, baseSessionName));
-    const ttlSeconds = expiresAt
-      ? Math.max(1, Math.min(Math.ceil((expiresAt - Date.now()) / 1000), await getConfiguredSessionTtlSeconds(true)))
-      : await getConfiguredSessionTtlSeconds(false);
-    const refreshedToken = await createSessionToken({
-      userId: session.userId,
-      username: session.username,
-      roles: session.roles,
-      // changePassword clears this flag; carry the post-change value, not the
-      // pre-change one, or a forced-reset user would be sent back to this page.
-      mustChangePassword: false,
-      currentTeamId: session.currentTeamId,
-    }, { credentialBinding: result.credentialBinding, expiresAt, sessionId: verifiedSessionSignIn(session)?.sid });
-    const cookieSecure = isRequestHttps(request);
-    const sessionWriteName = hostPrefixedCookieName(baseSessionName, cookieSecure, !config.auth.sessionCookieName);
-    cookieStore.set(sessionWriteName, refreshedToken, {
-      httpOnly: true,
-      sameSite: "lax",
-      secure: cookieSecure,
-      path: "/",
-      maxAge: ttlSeconds,
-    });
-    if (cookieSecure && sessionWriteName !== baseSessionName) {
-      cookieStore.set(baseSessionName, "", {
-        httpOnly: true,
-        sameSite: "lax",
-        secure: true,
-        path: "/",
-        maxAge: 0,
-      });
-    }
-
     revalidatePath("/");
     revalidatePath("/account/password");
 
-    return jsonResponse({ success: tr("accountPasswordPage.action.success") });
+    // The change ended every session of this account, this one too. The person who just typed the new password stays
+    // signed in on this device, for as long as this sign-in was good for.
+    const { credentialBinding, revokedApiTokens } = result;
+    return refreshedSessionResponse(session, request, {
+      success: tr(revokedApiTokens > 0 ? "accountPasswordPage.action.successTokens" : "accountPasswordPage.action.success", { count: revokedApiTokens }),
+    }, credentialBinding);
   } catch (error) {
     // A failure that is not about the current password (a revoked session, a database fault) costs no attempt.
     await attempt?.settle(false);

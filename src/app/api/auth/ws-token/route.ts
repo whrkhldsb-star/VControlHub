@@ -3,6 +3,7 @@ import { NextRequest } from "next/server";
 import { z } from "zod";
 
 import { createSshWsHandshakeToken } from "@/lib/auth/ssh-ws-token";
+import { readPrefixedCookieFromStore } from "@/lib/auth/cookie-prefix";
 import { getSessionCookieName } from "@/lib/auth/session";
 import { WS_ORIGIN_REFUSAL, wsOriginAllowed } from "@/lib/auth/ws-origin";
 import { t } from "@/lib/i18n/service-translations";
@@ -59,11 +60,7 @@ export async function POST(request: NextRequest) {
       // Only the cookie is accepted: a caller-supplied session id would let the
       // handshake be bound to a session other than the one being authenticated.
       // Trimmed as the gateway trims the cookie it binds the handshake to (resolveSshSessionToken).
-      const baseSessionName = getSessionCookieName();
-      const sessionId = (
-        (!baseSessionName.startsWith("__Host-") ? request.cookies.get(`__Host-${baseSessionName}`)?.value : undefined) ??
-        request.cookies.get(baseSessionName)?.value
-      )?.trim();
+      const sessionId = readPrefixedCookieFromStore(request.cookies, getSessionCookieName())?.trim();
       if (!sessionId) {
         return jsonResponse({ error: apiCopy("apiCopy.missing.session.01c10f66") }, { status: 401 });
       }

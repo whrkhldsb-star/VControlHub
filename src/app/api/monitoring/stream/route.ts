@@ -19,6 +19,7 @@ import { apiCopy } from "@/lib/i18n/api-copy";
  */
 
 import { readCookie } from "@/lib/http/request-cookie";
+import { readPrefixedCookie } from "@/lib/auth/cookie-prefix";
 import { getSessionCookieName, verifySessionToken } from "@/lib/auth/session";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { assertPlatformAdmin } from "@/lib/auth/platform-admin-guard";
@@ -68,10 +69,7 @@ export async function GET(request: Request) {
     async ({ session }) => {
       assertPlatformAdmin(session);
       // Only a signed-in platform administrator can pass the guard above.
-      const baseSessionName = getSessionCookieName();
-      const token =
-        (!baseSessionName.startsWith("__Host-") ? readCookie(request, `__Host-${baseSessionName}`) : null) ??
-        readCookie(request, baseSessionName);
+      const token = readPrefixedCookie((name) => readCookie(request, name), getSessionCookieName());
       const userId = session.userId;
       const activeCount = activeConnectionsByUser.get(userId) ?? 0;
       if (activeCount >= MAX_SSE_CONNECTIONS_PER_USER) {

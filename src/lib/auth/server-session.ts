@@ -12,6 +12,7 @@
 import { cache } from "react";
 import { cookies } from "next/headers";
 import { AuthError } from "@/lib/errors";
+import { readPrefixedCookieFromStore } from "./cookie-prefix";
 import { currentRequestSeenFrom } from "./request-device";
 
 import {
@@ -21,13 +22,10 @@ import {
 } from "./session";
 
 export const getCurrentSession = cache(async (): Promise<SessionPayload | null> => {
-	const cookieStore = await cookies();
-	const baseName = getSessionCookieName();
-	const hostName = baseName.startsWith("__Host-") ? baseName : `__Host-${baseName}`;
-	const sessionCookie = cookieStore.get(hostName) ?? cookieStore.get(baseName);
-	if (!sessionCookie?.value) return null;
+	const token = readPrefixedCookieFromStore(await cookies(), getSessionCookieName());
+	if (!token) return null;
 	try {
-		return await verifySessionToken(sessionCookie.value, await currentRequestSeenFrom());
+		return await verifySessionToken(token, await currentRequestSeenFrom());
 	} catch (error) {
 		if (!(error instanceof AuthError)) throw error;
 		return null;

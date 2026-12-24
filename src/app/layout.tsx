@@ -30,6 +30,7 @@ import { ThemeProvider } from "@/lib/theme/provider";
 import { SshTerminalProvider } from "@/app/servers/ssh-terminal-context";
 import { getAppMetadataTitle, getAppDescription } from "@/lib/branding";
 import { getAppName } from "@/lib/settings/app-identity";
+import { readPrefixedCookieFromStore } from "@/lib/auth/cookie-prefix";
 import { getSessionCookieName } from "@/lib/auth/session";
 import { EMPTY_GATE, gateFromRoles } from "@/lib/auth/session-gate";
 import { SessionGateProvider } from "@/lib/auth/session-context";
@@ -71,11 +72,7 @@ export default async function RootLayout({
 	const cookieStore = await cookies();
 	const headerStore = await headers();
 	const nonce = headerStore.get("x-nonce") ?? undefined;
-	const baseSessionName = getSessionCookieName();
-	const hasSessionCookie = Boolean(
-		(!baseSessionName.startsWith("__Host-") ? cookieStore.get(`__Host-${baseSessionName}`)?.value : undefined) ??
-		cookieStore.get(baseSessionName)?.value,
-	);
+	const hasSessionCookie = Boolean(readPrefixedCookieFromStore(cookieStore, getSessionCookieName()));
 	const isPublicAuthPage = headerStore.get("x-vcontrolhub-public-auth-page") === "1";
 	const localeCookie = cookieStore.get("vps-locale")?.value;
 	const themeCookie = cookieStore.get("vps-theme")?.value;

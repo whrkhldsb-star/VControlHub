@@ -17,38 +17,21 @@ const mocks = vi.hoisted(() => ({
   precheckPasswordChange: vi.fn(),
   reservePasswordChangeAttempt: vi.fn(),
   settleAttempt: vi.fn(),
-  createSessionToken: vi.fn(),
-  getConfiguredSessionTtlSeconds: vi.fn(),
-  cookieSet: vi.fn(),
-  cookieGet: vi.fn(),
-  sessionTokenExpiresAt: vi.fn(),
-  headerGet: vi.fn(),
+  refreshedSessionResponse: vi.fn(async (_session: unknown, _request: Request, body: object) => Response.json(body)),
   revalidatePath: vi.fn(),
-  verifiedSessionSignIn: vi.fn(() => ({ sid: "this-sign-in-sid-00001", signedInAt: 0 })),
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
-vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
-vi.mock("next/headers", () => ({
-  cookies: async () => ({ set: mocks.cookieSet, get: mocks.cookieGet }),
-  headers: async () => ({ get: mocks.headerGet }),
-}));
 vi.mock("@/lib/auth/api-session", () => ({ getApiSession: mocks.getApiSession }));
 vi.mock("@/lib/auth/service", () => ({
   changePassword: mocks.changePassword,
   precheckPasswordChange: mocks.precheckPasswordChange,
   reservePasswordChangeAttempt: mocks.reservePasswordChangeAttempt,
 }));
-vi.mock("@/lib/auth/session", () => ({
-  createSessionToken: mocks.createSessionToken,
-  getConfiguredSessionTtlSeconds: mocks.getConfiguredSessionTtlSeconds,
-  getSessionCookieName: () => "vch_session",
-  sessionTokenExpiresAt: mocks.sessionTokenExpiresAt,
-  verifiedSessionSignIn: mocks.verifiedSessionSignIn,
-}));
+vi.mock("@/lib/auth/refreshed-session-response", () => ({ refreshedSessionResponse: mocks.refreshedSessionResponse }));
 vi.mock("@/lib/i18n/translations", () => ({
   getServerLocale: async () => "en",
-  t: (key: string) => key,
+  t: (key: string, _locale: string, vars?: { count?: number }) => (vars?.count ? `${key} ${vars.count}` : key),
 }));
 vi.mock("@/lib/config/env", () => ({
   config: { app: { baseUrl: "https://hub.example" }, auth: { sessionCookieName: "vch_session" } },
@@ -64,7 +47,7 @@ const { POST } = await import("../route");
 function change(input: object, headers = {}) {
   return POST(new Request("http://hub.example/api/account/password", {
     method: "POST", body: JSON.stringify(input),
-    headers: { "x-forwarded-proto": mocks.headerGet(), cookie: "csrf_token=token", "x-csrf-token": "token", ...headers },
+    headers: { cookie: "csrf_token=token", "x-csrf-token": "token", ...headers },
   }));
 }
 
@@ -78,26 +61,18 @@ const GOOD_INPUT = {
   confirmPassword: "new-pw",
 };
 
+const session = { userId: "u1", username: "alice", roles: ["operator"], mustChangePassword: true, currentTeamId: "team_a" };
+const credentialBinding = { fingerprint: "new-password-proof", epoch: 2 };
+
 describe("POST /api/account/password", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.withRateLimit.mockResolvedValue({ allowed: true });
-    mocks.getApiSession.mockResolvedValue({
-      userId: "u1",
-      username: "alice",
-      roles: ["operator"],
-      mustChangePassword: true,
-      currentTeamId: "team_a",
-    });
-    mocks.changePassword.mockResolvedValue({ success: true, credentialBinding: { fingerprint: "new-password-proof", epoch: 2 } });
-    mocks.createSessionToken.mockResolvedValue("fresh.token");
-    mocks.getConfiguredSessionTtlSeconds.mockResolvedValue(604_800);
-    mocks.cookieGet.mockReturnValue({ value: "old.cookie" });
-    mocks.sessionTokenExpiresAt.mockReturnValue(null);
+    mocks.getApiSession.mockResolvedValue(session);
+    mocks.changePassword.mockResolvedValue({ success: true, credentialBinding, revokedApiTokens: 0 });
     mocks.precheckPasswordChange.mockResolvedValue(null);
     mocks.settleAttempt.mockResolvedValue(undefined);
     mocks.reservePasswordChangeAttempt.mockResolvedValue({ settle: mocks.settleAttempt });
-    mocks.headerGet.mockReturnValue("https");
   });
 
   it("requires a browser session and valid JSON fields before checking the password", async () => {
@@ -108,7 +83,7 @@ describe("POST /api/account/password", () => {
     expect((await change(GOOD_INPUT, { "x-csrf-token": "wrong" })).status).toBe(403);
     expect((await change({ currentPassword: 123 })).status).toBe(400);
     expect(mocks.precheckPasswordChange).not.toHaveBeenCalled();
-    expect(mocks.cookieSet).not.toHaveBeenCalled();
+    expect(mocks.refreshedSessionResponse).not.toHaveBeenCalled();
   });
 
   it("rate limits before looking up a forced-reset session", async () => {
@@ -118,45 +93,16 @@ describe("POST /api/account/password", () => {
     expect(mocks.reservePasswordChangeAttempt).not.toHaveBeenCalled();
   });
 
-  it("reissues this session's cookie so the user is not logged out by their own change", async () => {
-    const result = await submit();
-
-    expect(result.success).toBeTruthy();
-    expect(mocks.cookieSet).toHaveBeenCalledWith(
-      "vch_session",
-      "fresh.token",
-      expect.objectContaining({ httpOnly: true, path: "/", maxAge: 604_800 }),
-    );
+  it("keeps this device signed in, against the new password", async () => {
+    expect(await submit()).toEqual({ success: "accountPasswordPage.action.success" });
+    expect(mocks.refreshedSessionResponse).toHaveBeenCalledExactlyOnceWith(session, expect.any(Request), expect.anything(), credentialBinding);
+    // The expiry of the sign-in is kept under this very object.
+    expect(mocks.refreshedSessionResponse.mock.calls[0]![0]).toBe(session);
   });
 
-  it("mints the replacement with mustChangePassword cleared", async () => {
-    await submit();
-
-    // The session that reached this action still says `true`; carrying it over
-    // would send a forced-reset user straight back to this page.
-    expect(mocks.createSessionToken).toHaveBeenCalledWith(
-      expect.objectContaining({
-        userId: "u1",
-        username: "alice",
-        mustChangePassword: false,
-        currentTeamId: "team_a",
-      }),
-      // Same sign-in: the replacement keeps its identity, so the device stays one entry of the account's list.
-      { credentialBinding: { fingerprint: "new-password-proof", epoch: 2 }, expiresAt: null, sessionId: "this-sign-in-sid-00001" },
-    );
-  });
-
-  it("keeps a remember-me session's original expiry instead of cutting it to the default lifetime", async () => {
-    const thirtyDaysAhead = Date.now() + 29 * 86_400_000;
-    mocks.sessionTokenExpiresAt.mockReturnValue(thirtyDaysAhead);
-    mocks.getConfiguredSessionTtlSeconds.mockImplementation(async (remember?: boolean) => (remember ? 2_592_000 : 604_800));
-
-    await submit();
-
-    expect(mocks.createSessionToken).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ expiresAt: thirtyDaysAhead }));
-    const maxAge = mocks.cookieSet.mock.calls[0]![2].maxAge as number;
-    expect(maxAge).toBeGreaterThan(28 * 86_400);
-    expect(maxAge).toBeLessThanOrEqual(29 * 86_400);
+  it("says how many API tokens stopped working with the old password", async () => {
+    mocks.changePassword.mockResolvedValueOnce({ success: true, credentialBinding, revokedApiTokens: 3 });
+    expect(await submit()).toEqual({ success: "accountPasswordPage.action.successTokens 3" });
   });
 
   it("tells the user what is wrong with the new password instead of showing validator JSON, without spending an attempt", async () => {
@@ -195,37 +141,21 @@ describe("POST /api/account/password", () => {
     expect(mocks.settleAttempt).toHaveBeenLastCalledWith(false);
   });
 
-  it("marks the cookie Secure behind an https proxy hop", async () => {
-    mocks.headerGet.mockReturnValue("https, http");
-
-    await submit();
-
-    expect(mocks.cookieSet).toHaveBeenCalledWith(
-      "vch_session",
-      "fresh.token",
-      expect.objectContaining({ secure: true }),
-    );
-  });
-
   it("does not touch the cookie when the change itself failed", async () => {
     mocks.changePassword.mockResolvedValue({ success: false, error: "Current password is incorrect" });
 
     const result = await submit();
 
     expect(result.error).toBe("Current password is incorrect");
-    expect(mocks.createSessionToken).not.toHaveBeenCalled();
-    expect(mocks.cookieSet).not.toHaveBeenCalled();
+    expect(mocks.refreshedSessionResponse).not.toHaveBeenCalled();
   });
 
   it("passes the verified session through and issues no cookie after credential revocation", async () => {
-    const session = { userId: "u1", username: "alice", roles: [], mustChangePassword: true, currentTeamId: null };
-    mocks.getApiSession.mockResolvedValueOnce(session);
     mocks.changePassword.mockRejectedValueOnce(new AuthError("Session revoked"));
 
     expect(await submit()).toMatchObject({ error: "Session revoked" });
     expect(mocks.changePassword.mock.calls[0]).toEqual([GOOD_INPUT, session]);
     expect(mocks.changePassword.mock.calls[0]![1]).toBe(session);
-    expect(mocks.createSessionToken).not.toHaveBeenCalled();
-    expect(mocks.cookieSet).not.toHaveBeenCalled();
+    expect(mocks.refreshedSessionResponse).not.toHaveBeenCalled();
   });
 });

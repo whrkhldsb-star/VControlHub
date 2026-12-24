@@ -94,6 +94,10 @@ const PATTERNS = {
     ].join(", "),
     message: "Ask the storage driver for a capability; only src/lib/storage/drivers compares names (AGENTS.md §2).",
   },
+  cookieName: {
+    selector: "TemplateLiteral[quasis.0.value.raw=/^__Host-/]",
+    message: "A sign-in cookie has two names: read it with readPrefixedCookie (@/lib/auth/cookie-prefix), write it with @/lib/auth/login-cookies.",
+  },
   exportStar: { selector: "ExportAllDeclaration", message: "Name what a module of src/lib makes public (AGENTS.md §1)." },
   rawJson: {
     selector: "CallExpression[callee.property.name='json'][callee.object.name=/^(NextResponse|Response)$/]",

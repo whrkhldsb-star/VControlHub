@@ -1,17 +1,15 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { getApiSession } from "@/lib/auth/api-session";
 import { bumpUserSessionEpoch } from "@/lib/auth/session";
 import { clearAuthCookies } from "@/lib/auth/login-cookies";
-import { auditUserAction } from "@/lib/auth/audit-log";
+import { accountSecurityAuditTeam, auditUserAction } from "@/lib/auth/audit-log";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { isRequestHttps } from "@/lib/http/request-https";
 import { createLogger } from "@/lib/logging";
 import { getClientIp } from "@/lib/rate-limit";
 import { publishUserSignoutAll } from "@/lib/ws/session-signout";
-import { jsonResponse } from "@/lib/http/json-response";
 
 const logger = createLogger("auth:signout-all");
 
@@ -33,14 +31,9 @@ export async function POST(request: Request) {
   return withApiRoute(
     request,
     { requireAuth: true, bodySchema: signoutAllBodySchema, rateLimit: GENERAL_WRITE_LIMIT },
-    async () => {
-      const session = await getApiSession();
-      if (!session?.userId) {
-        return jsonResponse({ success: false }, { status: 401 });
-      }
-
+    async ({ session }) => {
       // The account's API tokens are revoked with its sessions; the number is reported, not swallowed.
-      const { revokedApiTokens } = (await bumpUserSessionEpoch(session.userId)) ?? { revokedApiTokens: 0 };
+      const { revokedApiTokens } = await bumpUserSessionEpoch(session.userId);
       try {
         publishUserSignoutAll(session.userId);
       } catch (error) {
@@ -49,10 +42,9 @@ export async function POST(request: Request) {
       await auditUserAction(
         session.userId,
         "auth.signout_all",
-        { username: session.username ?? null, ip: getClientIp(request), revokedApiTokens },
+        { username: session.username, ip: getClientIp(request), revokedApiTokens },
         "WARNING",
-        // Platform event for an administrator, as sign-in is: not filed under the customer they had selected.
-        session.roles?.includes("admin") ? null : session.currentTeamId,
+        accountSecurityAuditTeam(session),
       );
 
       // Clear this browser's cookies too, so the acting device lands on the login

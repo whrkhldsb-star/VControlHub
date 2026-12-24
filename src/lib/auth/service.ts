@@ -11,7 +11,7 @@ import { DEFAULT_ROLE_PERMISSIONS, getPermissionsFromRoles, type Permission, typ
 import type { UserPreferences } from "@/lib/settings/user-preferences";
 import { normalizeUserPreferencesForSession } from "./user-preferences";
 import { resolveSessionPermissions } from "./identity-templates";
-import { assertSessionCredentialBinding, captureSessionCredentialBinding, verifiedSessionExpiresAt, type SessionCredentialBinding, type SessionPayload } from "./session";
+import { assertSessionCredentialBinding, captureSessionCredentialBinding, revokeUserApiTokens, verifiedSessionExpiresAt, type SessionCredentialBinding, type SessionPayload } from "./session";
 import { t } from "@/lib/i18n/service-translations";
 
 export type AuthenticatedUser = {
@@ -32,7 +32,7 @@ export type AuthenticatedUser = {
 };
 
 export type ChangePasswordResult =
-  | { success: true; credentialBinding: SessionCredentialBinding }
+  | { success: true; credentialBinding: SessionCredentialBinding; /** Tokens of the account that stopped working with the old password. */ revokedApiTokens: number }
   /** `reason` names the one refusal that counts against the attempt budget: a wrong current password. */
   | { success: false; error: string; reason?: "currentPasswordIncorrect" };
 
@@ -43,11 +43,7 @@ export type ChangePasswordResult =
  * typed five times used to lock the form for fifteen minutes. Throws the schema's ZodError for malformed input.
  */
 export async function precheckPasswordChange(input: ChangePasswordInput, session: Pick<SessionPayload, "userId">): Promise<string | null> {
-  const payload = changePasswordSchema.parse({
-    currentPassword: input.currentPassword,
-    newPassword: input.newPassword,
-    confirmPassword: input.confirmPassword ?? input.newPassword,
-  });
+  const payload = changePasswordSchema.parse(input);
   const user = await prisma.user.findUnique({ where: { id: session.userId }, select: { mustChangePassword: true } });
   if (!user) return t("backend.auth.userNotFound");
   // Typed again as the new one: the temporary password stays the password. (changePassword re-checks this
@@ -183,13 +179,8 @@ export async function authenticateUser(input: LoginInput): Promise<Authenticated
  };
 }
 
+/** `input` has passed precheckPasswordChange. */
 export async function changePassword(input: ChangePasswordInput, session: SessionPayload): Promise<ChangePasswordResult> {
-  const payload = changePasswordSchema.parse({
-    currentPassword: input.currentPassword,
-    newPassword: input.newPassword,
-    confirmPassword: input.confirmPassword ?? input.newPassword,
-  });
-
   const user = await prisma.user.findUnique({
     where: { id: session.userId },
     select: {
@@ -205,26 +196,26 @@ export async function changePassword(input: ChangePasswordInput, session: Sessio
   }
   assertSessionCredentialBinding(session, user);
 
-  const passwordMatches = await verifyPassword(payload.currentPassword, user.passwordHash);
+  const passwordMatches = await verifyPassword(input.currentPassword, user.passwordHash);
   if (!passwordMatches) {
     return { success: false, error: t("backend.auth.currentPasswordIncorrect"), reason: "currentPasswordIncorrect" };
   }
 
-  if (user.mustChangePassword && await verifyPassword(payload.newPassword, user.passwordHash)) {
+  if (user.mustChangePassword && await verifyPassword(input.newPassword, user.passwordHash)) {
     throw new ValidationError(t("backend.auth.temporaryPasswordReused"));
   }
 
-  const policyError = await validatePasswordPolicy(payload.newPassword);
+  const policyError = await validatePasswordPolicy(input.newPassword);
   if (policyError) {
     return { success: false, error: policyError };
   }
 
-  const nextPasswordHash = await hashPassword(payload.newPassword);
+  const nextPasswordHash = await hashPassword(input.newPassword);
 
   // Rotate the password hash / sessionEpoch and revoke all active API bearer tokens
   // atomically so a transient failure cannot commit a password rotation while leaving
   // previously issued bearer tokens live.
-  const rotated = await prisma.$transaction(async (tx) => {
+  const revokedApiTokens = await prisma.$transaction(async (tx) => {
     const updated = await tx.user.updateMany({
       where: {
         id: session.userId,
@@ -240,25 +231,18 @@ export async function changePassword(input: ChangePasswordInput, session: Sessio
         sessionEpoch: { increment: 1 },
       },
     });
-    if (updated.count !== 1) return false;
-
-    if (typeof (tx as { apiToken?: { updateMany?: unknown } }).apiToken?.updateMany === "function") {
-      await tx.apiToken.updateMany({
-        where: { createdBy: session.userId, revokedAt: null },
-        data: { revokedAt: new Date() },
-      });
-    }
-    return true;
+    return updated.count === 1 ? revokeUserApiTokens(tx, session.userId) : null;
   });
-  if (!rotated) {
+  if (revokedApiTokens === null) {
     return { success: false, error: t("backend.auth.sessionCredentialsChanged") };
   }
 
   // Account-level, deliberately unstamped — see auth.password_change_skipped.
-  await auditUserAction(session.userId, "auth.password_change", { userId: session.userId });
+  await auditUserAction(session.userId, "auth.password_change", { userId: session.userId, revokedApiTokens }, revokedApiTokens > 0 ? "WARNING" : "INFO");
 
   return {
     success: true,
+    revokedApiTokens,
     credentialBinding: {
       ...captureSessionCredentialBinding({ passwordHash: nextPasswordHash, sessionEpoch: (user.sessionEpoch ?? 0) + 1 }),
       expiresAt: verifiedSessionExpiresAt(session),

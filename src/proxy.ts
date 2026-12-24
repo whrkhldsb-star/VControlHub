@@ -1,5 +1,6 @@
 import { isCrossSiteFormPost } from "@/lib/http/request-origin";
-import { getPending2faCookieName, getSessionCookieName as getRuntimeSessionCookieName } from "@/lib/auth/session";
+import { readPrefixedCookieFromStore } from "@/lib/auth/cookie-prefix";
+import { getPending2faCookieName, getSessionCookieName } from "@/lib/auth/session";
 import { CSRF_COOKIE_NAME, CSRF_FAILURE_MESSAGE, CSRF_HEADER_NAME, HOST_CSRF_COOKIE_NAME, csrfTokensMatch } from "@/lib/auth/csrf-request";
 import { BASE_SECURITY_HEADERS, STRICT_TRANSPORT_SECURITY } from "@/lib/http/security-headers";
 import { isRequestHttps } from "@/lib/http/request-https";
@@ -16,7 +17,7 @@ import type { NextRequest } from "next/server";
  * - The middleware only checks cookie PRESENCE and basic format — full
  *   HMAC verification happens in each API route via requireSession().
  *   This two-layer approach ensures pages are never rendered for anonymous
- *   users while keeping the Edge-compatible middleware lightweight.
+ *   users without a database query for every request.
  */
 
 // ── Public paths that skip auth ──────────────────────────────────
@@ -76,21 +77,8 @@ function isPublicPath(pathname: string, method = "GET"): boolean {
 }
 
 // ── Session cookie check ─────────────────────────────────────────
-function getSessionCookieName(): string {
-  return getRuntimeSessionCookieName();
-}
-
-function readHostOrBaseCookie(request: NextRequest, baseName: string): string | undefined {
-  if (!baseName.startsWith("__Host-")) {
-    const hostVal = request.cookies.get(`__Host-${baseName}`)?.value;
-    if (hostVal) return hostVal;
-  }
-  return request.cookies.get(baseName)?.value;
-}
-
 function hasValidSessionCookie(request: NextRequest): boolean {
-  const cookieName = getSessionCookieName();
-  const token = readHostOrBaseCookie(request, cookieName);
+  const token = readPrefixedCookieFromStore(request.cookies, getSessionCookieName());
   if (!token) return false;
   // Basic format check: base64url.encodedPayload.signature
   // Full HMAC verification happens server-side in requireSession()
@@ -309,7 +297,7 @@ export function proxy(request: NextRequest) {
   // The password stage sets only the pending cookie. Cancellation has no
   // double-submit token yet and requires positive browser origin evidence.
   if (pathname === "/api/auth/signout" && request.method === "POST"
-    && !readHostOrBaseCookie(request, getSessionCookieName()) && readHostOrBaseCookie(request, getPending2faCookieName())) {
+    && !readPrefixedCookieFromStore(request.cookies, getSessionCookieName()) && readPrefixedCookieFromStore(request.cookies, getPending2faCookieName())) {
     const origin = request.headers.get("origin");
     const expectedProtocol = isRequestHttps(request) ? "https:" : "http:";
     let sameOrigin = request.headers.get("sec-fetch-site") === "same-origin";

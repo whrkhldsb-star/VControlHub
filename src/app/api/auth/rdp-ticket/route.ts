@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
+import { readPrefixedCookieFromStore } from "@/lib/auth/cookie-prefix";
 import { getSessionCookieName, verifySessionToken } from "@/lib/auth/session";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { WS_TOKEN_LIMIT } from "@/lib/http/rate-limit-presets";
@@ -20,10 +21,7 @@ export async function POST(request: NextRequest) {
   const origin = request.headers.get("origin") ?? "";
   // TLS may terminate at the trusted reverse proxy; request.url can be internal HTTP.
   // Trust only explicitly configured public origins, never arbitrary forwarded headers.
-  const baseSessionName = getSessionCookieName();
-  const cookie =
-    (!baseSessionName.startsWith("__Host-") ? request.cookies.get(`__Host-${baseSessionName}`)?.value : undefined) ??
-    request.cookies.get(baseSessionName)?.value;
+  const cookie = readPrefixedCookieFromStore(request.cookies, getSessionCookieName());
   if (!cookie) throw new AuthError();
   // API bearer authentication must never substitute for this cookie session.
   if (request.headers.has("authorization")) throw new ForbiddenError();

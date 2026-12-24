@@ -3,16 +3,14 @@ import { apiCopy, withApiCopyLocale } from "@/lib/i18n/api-copy";
  * 2FA Login Verification — exchange a pending-2fa token + TOTP code for a full session.
  * POST /api/auth/2fa/verify-login { code }
  */
-import { clearPendingLogin } from "@/lib/auth/login-cookies";
+import { setSignInCookies } from "@/lib/auth/login-cookies";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { cookies } from "next/headers";
 
-import { config } from "@/lib/config/env";
 import { completeTwoFactorLogin } from "@/lib/auth/two-factor-login";
-import { expireCookieInStore, hostPrefixedCookieName } from "@/lib/auth/cookie-prefix";
-import { getSessionCookieName, getPending2faCookieName } from "@/lib/auth/session";
-import { generateCsrfToken, getCsrfCookieName } from "@/lib/auth/csrf";
+import { expireCookieInStore, readPrefixedCookieFromStore } from "@/lib/auth/cookie-prefix";
+import { getPending2faCookieName } from "@/lib/auth/session";
 import { isAcceptableTwoFactorCodeShape } from "@/lib/auth/two-factor-challenge-shape";
 import { checkRateLimitAsync, getClientIp, rateLimitIpKey, LOGIN_RATE_LIMIT } from "@/lib/rate-limit";
 import { apiCatch, apiError } from "@/lib/http/api-error";
@@ -88,14 +86,10 @@ async function verifyLogin(request: Request) {
 			});
 		}
 
-		// Read the pending 2FA cookie (preferring __Host- prefixed on HTTPS)
 		const cookieStore = await cookies();
 		const basePendingName = getPending2faCookieName();
-		const hostPendingName = basePendingName.startsWith("__Host-") ? basePendingName : `__Host-${basePendingName}`;
-		const pendingCookie =
-			(hostPendingName !== basePendingName ? cookieStore.get(hostPendingName) : undefined) ??
-			cookieStore.get(basePendingName);
-		if (!pendingCookie?.value) {
+		const pendingToken = readPrefixedCookieFromStore(cookieStore, basePendingName);
+		if (!pendingToken) {
 			return apiError({
 				code: "PENDING_2FA_EXPIRED",
 				message: apiCopy("apiCopy.session.expired.please.log.in.again.dd2b79a4"),
@@ -103,7 +97,7 @@ async function verifyLogin(request: Request) {
 			});
 		}
 
-		const login = await completeTwoFactorLogin(pendingCookie.value, code, clientIp);
+		const login = await completeTwoFactorLogin(pendingToken, code, clientIp);
 		if (!login.ok) {
 			// A mistyped code can be retried against the same pending challenge.
 			if (login.code !== "TWO_FACTOR_INVALID_CODE") expireCookieInStore(cookieStore, basePendingName, { httpOnly: true });
@@ -118,45 +112,8 @@ async function verifyLogin(request: Request) {
 		}
 
 		const { token, lastRecoveryCode, sessionMaxAge } = login;
-		const csrfToken = generateCsrfToken();
-		const cookieSecure = isRequestHttps(request);
-
 		const response = NextResponse.json({ success: true, ...(lastRecoveryCode ? { recoveryGrace: true } : {}) });
-		const baseSessionName = getSessionCookieName();
-		const sessionWriteName = hostPrefixedCookieName(baseSessionName, cookieSecure, !config.auth.sessionCookieName);
-		response.cookies.set(sessionWriteName, token, {
-			httpOnly: true,
-			sameSite: "lax",
-			path: "/",
-			maxAge: sessionMaxAge,
-			secure: cookieSecure,
-		});
-		if (cookieSecure && sessionWriteName !== baseSessionName) {
-			response.cookies.set(baseSessionName, "", {
-				httpOnly: true,
-				sameSite: "lax",
-				path: "/",
-				maxAge: 0,
-				secure: true,
-			});
-		}
-		const baseCsrfName = getCsrfCookieName();
-		const csrfWriteName = hostPrefixedCookieName(baseCsrfName, cookieSecure);
-		response.cookies.set(csrfWriteName, csrfToken, {
-			sameSite: "lax",
-			path: "/",
-			maxAge: sessionMaxAge,
-			secure: cookieSecure,
-		});
-		if (cookieSecure && csrfWriteName !== baseCsrfName) {
-			response.cookies.set(baseCsrfName, "", {
-				sameSite: "lax",
-				path: "/",
-				maxAge: 0,
-				secure: true,
-			});
-		}
-		clearPendingLogin(response, cookieSecure);
+		setSignInCookies(response, token, isRequestHttps(request), sessionMaxAge);
 		return response;
 	} catch (error) {
 		// apiCatch with 500 fallback logs the error and returns INTERNAL_ERROR
