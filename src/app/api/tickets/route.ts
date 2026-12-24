@@ -75,19 +75,20 @@ export async function GET(request: Request) {
       return jsonResponse({ ...result, tickets: result.tickets.map(toWorkspaceTicket) });
     }
 
-    // Kanban view
+    // compat(remove by 2027-06-30): the three reads below are the list of earlier releases, which API clients may still
+    // ask for; the workspace reads only `view=board` and `page=` above. The kanban view:
     if (view === "kanban") {
       const columns = await getTicketKanban({ session });
       return jsonResponse({ columns });
     }
 
-    // Advanced filtered list
+    // A filtered list of at most 200, without pages.
     if (Object.values(workspaceQuery).some(Boolean)) {
       const tickets = await listTicketsAdvanced({ session, ...workspaceQuery });
       return jsonResponse({ tickets });
     }
 
-    // Default: backward-compatible list
+    // The open tickets the caller may see and the 200 changed last, without pages.
     return jsonResponse({
       tickets: await listTickets({
         userId: session.userId,
@@ -116,6 +117,7 @@ export async function POST(request: Request) {
   });
 }
 
+// compat(remove by 2027-06-30): the collection's PATCH of earlier releases; PATCH /api/tickets/[id] makes the same change.
 export async function PATCH(request: Request) {
   return withApiRoute(request, { permission: "ticket:manage", optionalTokenPermissions: ["server:read", "command:read"], rateLimit: GENERAL_WRITE_LIMIT, bodySchema: ticketPatchSchema }, async ({ session, body }) => {
     const ticket = await updateTicketStatus({

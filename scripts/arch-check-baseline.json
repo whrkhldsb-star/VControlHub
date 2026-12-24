@@ -359,7 +359,7 @@
         "src/lib/ai/hosted-disclosure.ts": 561,
         "src/lib/alert/service.ts": 592,
         "src/lib/backup/service-runtime.ts": 557,
-        "src/lib/command/approval-policy-overrides-service.ts": 579,
+        "src/lib/command/approval-policy-overrides-service.ts": 573,
         "src/lib/command/approval-policy.ts": 572,
         "src/lib/cost/cloud-billing/service.ts": 514,
         "src/lib/files/content-search.ts": 566,
@@ -380,7 +380,7 @@
     "size.oversizedFunctions": {
       "title": "production src/ functions over 200 lines",
       "gate": "total",
-      "value": 119,
+      "value": 118,
       "items": {
         "src/app/ai-ops/ai-ops-page-client.tsx": 1,
         "src/app/ai/ai-client.tsx": 1,
@@ -475,7 +475,6 @@
         "src/lib/ai/hosted-safe-queries.ts": 1,
         "src/lib/backup/offsite-retention.ts": 1,
         "src/lib/command/execution/target.ts": 1,
-        "src/lib/command/request-approval.ts": 1,
         "src/lib/command/request-creation.ts": 1,
         "src/lib/composition/audit-chain.ts": 1,
         "src/lib/composition/maintenance-worker.ts": 1,
