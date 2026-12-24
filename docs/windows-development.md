@@ -39,7 +39,7 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"      # 
 
 ## 生产构建与运行（Windows）
 
-Linux 生产环境的入口是 `deploy.sh` / systemd。Windows 使用 PowerShell 安装入口；先安装 Node.js 22.22.2+（22.x）、24.15+（24.x）或 26+ 和 PostgreSQL 15+，准备 `.env.local`，再在管理员 PowerShell 中执行：
+Linux 生产环境的入口是 `deploy.sh` / systemd。Windows 使用 PowerShell 安装入口；先安装 Node.js 22.22.2+（22.x）、24.15+（24.x）或 26+ 和 PostgreSQL 14+，准备 `.env.local`，再在管理员 PowerShell 中执行：
 
 ```powershell
 ./deploy/windows/install.ps1

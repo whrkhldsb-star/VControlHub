@@ -90,6 +90,9 @@ export async function readEnvFile(envFile) {
   }
 }
 
+/** The supported versions, newest first: an older client refuses to dump a newer server. */
+const PG_MAJORS = ["18", "17", "16", "15", "14"];
+
 /**
  * Find an executable: PATH search first, then platform install roots
  * (PG_INSTALL_DIR env extra). Windows probes `.exe`/`.com`/`.bat`/`.cmd`
@@ -103,11 +106,9 @@ export async function findBinary(name) {
   ];
   if (IS_WINDOWS) {
     const programFiles = process.env.ProgramFiles || "C:\\Program Files";
-    for (let major = 18; major >= 12; major -= 1) {
-      dirs.push(path.join(programFiles, "PostgreSQL", String(major), "bin"));
-    }
+    dirs.push(...PG_MAJORS.map((major) => path.join(programFiles, "PostgreSQL", major, "bin")));
   } else {
-    dirs.push("/usr/lib/postgresql/16/bin", "/usr/lib/postgresql/15/bin", "/usr/lib/postgresql/14/bin", "/usr/local/bin", "/usr/bin");
+    dirs.push(...PG_MAJORS.map((major) => `/usr/lib/postgresql/${major}/bin`), "/usr/local/bin", "/usr/bin");
   }
   const candidates = IS_WINDOWS ? [name, `${name}.exe`, `${name}.com`, `${name}.bat`, `${name}.cmd`] : [name];
   for (const dir of dirs) {
