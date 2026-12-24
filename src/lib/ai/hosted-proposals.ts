@@ -17,7 +17,7 @@ import { freezeCommandReview } from "./hosted-command-review";
 import { prepareConfigChange } from "./hosted-config-change";
 import { scheduledTaskRevisionSha256 } from "./hosted-cron";
 import { TARGET_ENDPOINTS_PARAM } from "./hosted-endpoint";
-import { HOSTED_ENDPOINT_SELECT, hostedEndpointFingerprint, losesLinesOnWindows, type HostedEndpointRow } from "@/lib/command";
+import { HOSTED_ENDPOINT_SELECT, hostedEndpointFingerprint, refusalOnServers, type HostedEndpointRow } from "@/lib/command";
 import {
   buildAssistantCommandRequestPayload,
   HostedNonDisclosingError,
@@ -153,12 +153,11 @@ export async function createHostedAction(input: {
         [{ id: resolvedServer.id, teamId: resolvedServer.teamId ?? null }],
       );
     }
-    if (tool.actionType === "execute_command" && typeof callArgs.command === "string" && losesLinesOnWindows(callArgs.command, ["WINDOWS"])) {
-      throw new HostedServerDisclosureError(
-        t("backend.command.windowsOneLine"),
-        [{ id: resolvedServer.id, teamId: resolvedServer.teamId ?? null }],
-      );
-    }
+  }
+  if (tool.actionType === "execute_command" && resolvedServer && typeof callArgs.command === "string") {
+    const targets = multiTargets ?? [resolvedServer];
+    const refusal = await refusalOnServers(callArgs.command, targets.map((target) => target.id));
+    if (refusal) throw new HostedServerDisclosureError(refusal, targets.map((target) => ({ id: target.id, teamId: target.teamId ?? null })));
   }
   const snapshot = resolvedServer && { id: resolvedServer.id, name: resolvedServer.name, host: resolvedServer.host };
   const teamId = automation

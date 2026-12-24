@@ -22,7 +22,7 @@ export {
   SUPERSEDED_RUN_STATUS,
   type ScheduleTarget,
 } from "./scheduled-approval";
-export { assertWholeOnWindows, losesLinesOnWindows } from "./windows-command-line";
+export { assertRunsOnServers, refusalOnServers } from "./windows-command-line";
 export { registerCommandOutcomeHooks } from "./outcome-hooks";
 export { localizeCommandLog } from "./execution-log-messages";
 export { readCommandReissue, type CommandReissue, type CommandReissueRefusal } from "./reissue";

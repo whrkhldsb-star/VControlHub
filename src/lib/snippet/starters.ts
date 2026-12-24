@@ -3,9 +3,9 @@
  * Snippets library and Snippet Picker provide immediate value even on a brand-new
  * installation or for users without `snippet:manage` saved snippets.
  *
- * Note on Windows agents: Windows agents execute via `cmd.exe`, so PowerShell
- * starters are wrapped in `powershell -NoProfile -Command "..."` for reliable
- * ad-hoc dispatch.
+ * Note on Windows agents: they run one line of `cmd.exe`, so the PowerShell
+ * starters are wrapped in `powershell -NoProfile -Command "..."`. A script of
+ * several lines begins with `#!powershell` instead.
  */
 
 import type { SnippetOsDialectValue } from "./schema";

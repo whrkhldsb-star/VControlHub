@@ -6,6 +6,7 @@
  */
 import { classifySingleSegment } from "@/lib/command/posix-segment-risk";
 import { parseShellChain, tokenizePosixSegment } from "@/lib/command/posix-shell";
+import { powerShellScript } from "@/lib/command/powershell-script";
 import type { ServiceSystem } from "./types";
 
 /** What is thrown away or shown with the rest changes nothing about what a statement does. */
@@ -46,7 +47,7 @@ const WINDOWS_STOP = /^(?:(?:powershell|pwsh)(?:\.exe)?\s+(?:-(?:NoProfile|NonIn
 /** By the names the services list has: `<unit>.service` on Linux, the service name as it was typed on Windows. */
 export function servicesStoppedBy(command: string, system: ServiceSystem): string[] {
 	if (system === "systemd") return stoppedOnLinux(command.trim());
-	const name = WINDOWS_STOP.exec(command.trim())?.[2]?.trim();
+	const name = WINDOWS_STOP.exec((powerShellScript(command) ?? command).trim())?.[2]?.trim();
 	return name ? [name] : [];
 }
 

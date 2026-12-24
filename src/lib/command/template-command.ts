@@ -65,7 +65,13 @@ function utf16(text: string): Uint8Array {
 	return bytes;
 }
 
+/** The longest command a Windows server runs: cmd.exe reads 8,191 characters, the Agent's own words in front among them. */
+export const WINDOWS_LINE_LIMIT = 8_100;
+
 const POWERSHELL_START = "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ";
+
+/** The longest program that fits on such a line, in round numbers: two bytes a character, four characters for three bytes. */
+export const LONGEST_ENCODED_PROGRAM = Math.floor(((WINDOWS_LINE_LIMIT - POWERSHELL_START.length) * 3) / 8 / 100) * 100;
 
 /** A PowerShell program for the Windows Agent, which starts commands under `cmd.exe /c`: encoded, cmd.exe reads none of it. */
 export function encodePowerShellProgram(script: string): string {
@@ -118,12 +124,18 @@ export function readPosixTemplateCommand(command: string): string | null {
 	});
 }
 
-/** The line of a command `windowsPowerShellCommand` made, which PowerShell runs as it stands; null for any other. */
-export function readWindowsPowerShellLine(command: string): string | null {
+/** The program of a command `encodePowerShellProgram` made; null for any other. */
+export function decodePowerShellProgram(command: string): string | null {
 	if (!command.startsWith(POWERSHELL_START)) return null;
 	const script = fromBase64(command.slice(POWERSHELL_START.length), "utf-16le");
+	return script !== null && encodePowerShellProgram(script) === command ? script : null;
+}
+
+/** The line of a command `windowsPowerShellCommand` made, which PowerShell runs as it stands; null for any other. */
+export function readWindowsPowerShellLine(command: string): string | null {
+	const script = decodePowerShellProgram(command);
 	const line = script?.startsWith(POWERSHELL_PROLOGUE) ? script.slice(POWERSHELL_PROLOGUE.length) : null;
-	return line && !/[\r\n]/.test(line) && windowsPowerShellCommand(line) === command ? line : null;
+	return line && !/[\r\n]/.test(line) ? line : null;
 }
 
 export function readWindowsTemplateCommand(command: string): string | null {

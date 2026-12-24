@@ -20,10 +20,11 @@ import { commandText } from "./command-text";
 import { CRITICAL_DENYLIST_RULES, IRREVERSIBLE_RULES } from "./irreversible-rules";
 import { classifySingleSegment } from "./posix-segment-risk";
 import { parseShellChain, withoutHereDocuments } from "./posix-shell";
+import { powerShellScript } from "./powershell-script";
 import { maxRiskLevel, type CommandRiskLevel } from "./risk-level";
 import { readsSecret } from "./secret-reads";
 import { readPosixTemplateCommand, readWindowsPowerShellLine, readWindowsTemplateCommand } from "./template-command";
-import { isPowerShellReadProgram } from "./windows-powershell-read";
+import { powerShellOnlyReads, quotedPowerShellProgram } from "./windows-powershell-read";
 import { hasWindowsChainOrPipe, isSafeWindowsReadOnlyCommand } from "./windows-read-only";
 
 export { parseShellChain, type ShellChain } from "./posix-shell";
@@ -102,8 +103,11 @@ function posixWork(command: string): Work {
   return { acting: opaque ? command : [...acting, ...documents].join("\n"), reasons };
 }
 
-function windowsWork(command: string): Work {
-  const reads = isPowerShellReadProgram(command) || (
+function windowsWork(command: string, powerShellProgram: boolean): Work {
+  // cmd.exe's reads are no reads in PowerShell, where `sc` writes a file.
+  const program = powerShellProgram ? command : quotedPowerShellProgram(command);
+  const reads = (program !== null && powerShellOnlyReads(program)) || (
+    !powerShellProgram &&
     !hasWindowsChainOrPipe(command) &&
     !hasCommandSubstitutionOrChain(command) &&
     !hasWriteRedirection(command) &&
@@ -139,6 +143,8 @@ export function classifyCommandRisk(
   // A command made from a template is judged as it reads with its values in place; the wrapper that keeps them data is
   // the platform's own. A POSIX program can also use its parameters directly ("$@"), so there the text as sent counts too.
   const windows = operatingSystem.toUpperCase() === "WINDOWS";
+  const script = windows ? powerShellScript(command) : null;
+  if (script !== null) return assess(script.trim(), operatingSystem, true);
   const typed = (windows ? readWindowsTemplateCommand(command) : readPosixTemplateCommand(command))?.trim();
   if (!typed) return assess(command, operatingSystem);
   // A line the platform encoded reaches PowerShell as it stands; the program of a launcher goes through cmd.exe first.
@@ -152,7 +158,7 @@ function withoutReason(assessment: CommandRiskAssessment, reason: string): Comma
 }
 
 function assess(command: string, operatingSystem: string, powerShellProgram = false): CommandRiskAssessment {
-  const work = operatingSystem.toUpperCase() === "WINDOWS" ? windowsWork(command) : posixWork(command);
+  const work = operatingSystem.toUpperCase() === "WINDOWS" ? windowsWork(command, powerShellProgram) : posixWork(command);
   const text = commandText(work.acting, operatingSystem);
   const denied = CRITICAL_DENYLIST_RULES.filter((rule) => rule.test(text)).map((rule) => rule.reason);
   const sensitivePath = readsSecret(command, operatingSystem, powerShellProgram);

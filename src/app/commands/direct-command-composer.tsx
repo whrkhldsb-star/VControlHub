@@ -7,6 +7,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { EmptyState } from "@/components/page-shell";
 import { EditorSnippetPicker, homogeneousTargetOs } from "@/components/snippet-picker";
 import { Badge, Notice } from "@/components/ui-primitives";
+import { WindowsCommandHint } from "@/components/windows-command-hint";
 import { riskReasonKey } from "@/lib/command/risk-level";
 import { commandStatusTone } from "@/lib/command/status-tone";
 import { useApiResource } from "@/lib/hooks/use-api-resource";
@@ -46,6 +47,8 @@ export type ComposerProps = {
 	canManagePolicy?: boolean;
 };
 type Preview = { riskLevel: string; riskReasons: string[]; denylisted: boolean; requiresApproval: boolean; effectivePolicy: string;
+	/** Why a chosen server would not run the whole command: it is not accepted like this. */
+	refusal?: string | null;
 	/** Why the server decided as it did (policy always / high risk / denylisted / no execute permission / requested). */
 	reason?: string;
 	/** Without asking for review, this caller's command would run directly. */
@@ -209,7 +212,7 @@ export function DirectCommandComposer({ servers, allowDirectExecution, remoteTar
 	const approvalReasonText = (reason: string) => labelOr(t, `commandsPage.approvalReason.${reason}`, reason);
 	const policyDriven = approvalReason === "policy_always" || approvalReason === "risk_high" || approvalReason === "denylisted_command";
 	const strictestTargets = (preview?.policy?.strictestTargetIds ?? []).flatMap(id => byId.get(id) ? [byId.get(id)!.name] : []);
-	const ready = validBody && selected.length > 0 && !needsCanary && !!preview && (!save || !!templateName.trim()) && !submitting && !receipt;
+	const ready = validBody && selected.length > 0 && !needsCanary && !!preview && !preview.refusal && (!save || !!templateName.trim()) && !submitting && !receipt;
 	async function persistTemplate(snapshot: Template) {
 		setSaving(true); setTemplateFailed(null);
 		try { await api.post("/api/command-templates", snapshot); setTemplateSaved(true); }
@@ -260,6 +263,7 @@ export function DirectCommandComposer({ servers, allowDirectExecution, remoteTar
 			<label className="ui-label grid gap-1">{t("serversPage.command.titleLabel")}<input className={UI_INPUT} maxLength={120} placeholder={defaultTitle} value={title} onChange={e => setTitle(e.target.value)} /></label>
 			<label className="ui-label grid gap-1">{t("serversPage.command.bodyLabel")}<textarea className={`${UI_INPUT} font-mono`} rows={5} spellCheck={false} ref={editor} required maxLength={MAX_COMMAND_BODY_LENGTH} value={command} onChange={e => setCommand(e.target.value)} /></label>
 			<EditorSnippetPicker editor={editor} onChange={setCommand} mode="immediate" canReadSavedSnippets={canReadSavedSnippets} osHint={homogeneousTargetOs(targets)} />
+			<WindowsCommandHint os={homogeneousTargetOs(targets)} value={command} onChange={setCommand} />
 			{names.map(n => <label key={n} className="ui-label grid gap-1">{n}<input className={UI_INPUT} required value={Object.hasOwn(variables, n) ? variables[n] : ""} onChange={e => setVariables({ ...variables, [n]: e.target.value })} /></label>)}
 			{body.length > MAX_COMMAND_BODY_LENGTH && <Notice tone="danger">{t("snippetsPage.picker.tooLong")}</Notice>}
 			<label className="ui-label grid gap-1">{t("serversPage.command.reasonLabel")}<input className={UI_INPUT} maxLength={500} placeholder={t("common.optional")} value={reason} onChange={e => setReason(e.target.value)} /></label>
@@ -269,7 +273,7 @@ export function DirectCommandComposer({ servers, allowDirectExecution, remoteTar
 				<p className="whitespace-pre-wrap break-words">{initial.reviewComment}</p>
 			</Notice>}
 			{allowDirectExecution && <label className="flex items-center gap-2"><input type="checkbox" checked={peer} onChange={e => setPeer(e.target.checked)} />{t("commandsPage.peer")}</label>}
-			<div aria-live="polite">{preview ? <><Badge tone={elevated ? "danger" : "accent"}>{riskLabel(preview.riskLevel)}</Badge> <strong>{t(requiresReview ? "commandsPage.review" : "commandsPage.direct")}</strong>
+			<div aria-live="polite">{preview?.refusal ? <Notice tone="warning">{preview.refusal}</Notice> : preview ? <><Badge tone={elevated ? "danger" : "accent"}>{riskLabel(preview.riskLevel)}</Badge> <strong>{t(requiresReview ? "commandsPage.review" : "commandsPage.direct")}</strong>
 				{approvalReason && <p className="text-sm text-[var(--text-secondary)]" data-approval-reason={approvalReason}>{approvalReasonText(approvalReason)}
 					{/* Asked for by choice: without the tick this command would have run directly. */}
 					{peer && preview.canBypassApproval ? <> {t("commandsPage.canBypass")}</> : null}

@@ -155,3 +155,31 @@ it("shows the evaluated approval rules and degraded warning without exposing red
 	expect(screen.getByText("Server tag rule")).toBeVisible(); expect(screen.getByText(/could not be fully evaluated/)).toBeVisible();
 	expect(document.body.textContent).not.toMatch(/secret-id|hidden-scope/);
 });
+
+it("turns the text for a Windows server into a PowerShell script, and refuses one it would cut before it is sent", async () => {
+	vi.mocked(api.post).mockImplementation(async (url, body) => {
+		if (url === "/api/commands") return command(body);
+		const text = (body as { command: string }).command;
+		return { preview: { riskLevel: "low", riskReasons: [], denylisted: false, requiresApproval: false,
+			refusal: text.startsWith("#!powershell") || !text.includes("\n") ? null : "Only the first line would run." } };
+	});
+	mount({ servers: [{ id: "w", name: "Win", host: "w.local", operatingSystem: "WINDOWS" }, { id: "l", name: "Lin", host: "l.local", operatingSystem: "LINUX" }],
+		initial: { command: "Get-Date\nGet-Service", serverIds: ["w"] } });
+	expect(await screen.findByText("Only the first line would run.")).toBeVisible();
+	const submit = screen.getByRole("button", { name: "Confirm and run now" });
+	expect(submit).toBeDisabled();
+	fireEvent.click(screen.getByRole("button", { name: "Write a PowerShell script" }));
+	expect(screen.getByLabelText("Command")).toHaveValue("#!powershell\nGet-Date\nGet-Service");
+	expect(screen.getByText(/the rest runs as a PowerShell script/)).toBeVisible();
+	await vi.waitFor(() => expect(submit).toBeEnabled());
+	fireEvent.click(submit);
+	await screen.findByText("Command receipt");
+	expect(command).toHaveBeenCalledWith(expect.objectContaining({ command: "#!powershell\nGet-Date\nGet-Service", serverIds: ["w"] }));
+});
+
+it("says nothing about PowerShell where not every server is a Windows one", async () => {
+	mount({ servers: [{ id: "w", name: "Win", host: "w.local", operatingSystem: "WINDOWS" }, { id: "l", name: "Lin", host: "l.local", operatingSystem: "LINUX" }],
+		initial: { command: "hostname", serverIds: ["w", "l"] } });
+	await screen.findByText("Low");
+	expect(screen.queryByText(/PowerShell|cmd\.exe/)).toBeNull();
+});

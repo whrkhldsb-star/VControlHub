@@ -1,4 +1,5 @@
 import { EditorSnippetPicker, homogeneousTargetOs } from "@/components/snippet-picker";
+import { WindowsCommandHint } from "@/components/windows-command-hint";
 import { renderCommand } from "@/lib/command-template/render";
 import { useState, useMemo, useRef } from "react";
 import { api } from "@/lib/http/api-client";
@@ -150,6 +151,7 @@ export function TaskForm({ task, servers, templates, canApprove, canReadServers 
 	const enabledServers = servers.filter((s) => s.enabled);
 	// A server disabled since the task was saved is still one of its targets: listed, so it can be taken off.
 	const listedServers = servers.filter((s) => s.enabled || selectedServerIds.has(s.id));
+	const targetOs = homogeneousTargetOs(servers.filter(s => selectedServerIds.has(s.id)), selectedServerIds.size);
 	const allEnabledSelected = enabledServers.length > 0 && enabledServers.every((s) => selectedServerIds.has(s.id));
 
 	return (
@@ -241,7 +243,10 @@ export function TaskForm({ task, servers, templates, canApprove, canReadServers 
 					className={`${monoFieldInputClass} resize-y`}
 				/>
 				{whatRunsLocked && <p className="text-xs text-[var(--text-muted)]">{t("scheduledTasks.unattendedLocked")}</p>}
-				{templateId === "" && !whatRunsLocked && <EditorSnippetPicker osHint={homogeneousTargetOs(servers.filter(s => selectedServerIds.has(s.id)), selectedServerIds.size)} mode="immediate" editor={commandEditor} onChange={value => { setCommand(value); setDirty(true); }} />}
+				{templateId === "" && !whatRunsLocked && <>
+					<EditorSnippetPicker osHint={targetOs} mode="immediate" editor={commandEditor} onChange={value => { setCommand(value); setDirty(true); }} />
+					<WindowsCommandHint os={targetOs} value={command} onChange={value => { setCommand(value); setDirty(true); }} />
+				</>}
 			</div>
 			<div className="grid gap-3 md:grid-cols-3">
 				<div className="space-y-1.5">

@@ -31,7 +31,7 @@ Windows 机器                          Hub (VControlHub)
 
 两个平台的 Agent 说**同一个轮询协议**（`POST /api/agent/v1/poll`）：
 
-- 请求体：`{ version, capabilities: ["metrics","command"], result?, metricsRaw?, heartbeatJobId? }`
+- 请求体：`{ version, capabilities: ["metrics","command"], result?, metricsRaw?, heartbeatJobId? }`（Windows 原生 Agent 另报 `long-powershell`，见下文“只有一行”）
 - 响应体：`{ job: { id, command, timeoutMs } | null, pollAfterMs, cancelled? }`
 - 认证：`Authorization: Bearer vca_<serverId>_<secret>`，hub 仅存 SHA-256 摘要（`timingSafeEqual` 比较）
 - 心跳/租约：长任务每 ~20s 心跳一次；hub 侧租约 30s（`AGENT_JOB_HEARTBEAT_MS`），过期任务标记 CANCELLED（exitCode 124）；agent 最后一次心跳超过 90s（`AGENT_FRESH_MS`）视为不新鲜，命令执行回退（Linux 回退 SSH；Windows 无回退，直接报错）
@@ -43,7 +43,8 @@ Windows 机器                          Hub (VControlHub)
 
 - **运行时**：`System.Net.Http.HttpClient`（35s 超时），外层 `while ($true)` + try/catch，异常退避 5s
 - **命令执行**：`cmd.exe /c chcp 65001 >nul & <command>`，重定向 stdout/stderr 并按 UTF-8 解码；超时或取消时 `taskkill /PID <pid> /T /F` 连带子进程树终止
-- **只有一行**：`cmd.exe /c` 读到第一个换行就结束，其余内容不会执行，退出码却仍是第一行的。Hub 因此拒绝发往 Windows 节点、中间带换行的命令（`src/lib/command/windows-command-line.ts`）
+- **只有一行**：`cmd.exe /c` 读到第一个换行就结束，其余内容不会执行，退出码却仍是第一行的。Hub 因此拒绝发往 Windows 节点、中间带换行的命令（`src/lib/command/windows-command-line.ts`），也拒绝超过 8,100 个字符的命令：`cmd.exe` 的一行最长 8,191 个字符
+- **多行脚本**：第一行写 `#!powershell` 的命令是 PowerShell 脚本（`src/lib/command/powershell-script.ts`）。Hub 按原文保存、评估风险和展示，只在交给 Agent 时编码成 `powershell.exe … -EncodedCommand`，因此可以有多行，引号和 `%` 不经过 `cmd.exe`。编码后的长度约为原文的 2.7 倍，脚本 Agent 和 0.2.11 之前的原生 Agent 最多运行约 3,000 个字符的脚本；更新的原生 Agent 把长脚本放进环境变量交给 PowerShell，并在轮询中用能力 `long-powershell` 说明，此时上限为命令正文的 10,000 个字符
 - **指标采集**：每 60s 一次，输出与 Linux `MONITOR_SCRIPT` 相同的 `===SECTION===` 格式（hub 侧 `parseMonitorScriptOutput` 零改动解析）：
   - CPU：`Win32_PerfFormattedData_PerfOS_Processor(_Total)` 的使用率编码为 `idle/total = (100-usage)/100`
   - 内存：`Win32_OperatingSystem`（TotalVisibleMemorySize / FreePhysicalMemory）

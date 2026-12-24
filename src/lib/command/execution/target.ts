@@ -14,6 +14,7 @@ import { commandLog } from "../execution-log-messages";
 import { followLiveOutput } from "../live-output";
 import { maskOutputAtRestFor } from "../output-masker-settings";
 import { PLATFORM_NOTICE } from "../platform-notices";
+import { windowsAgentCommand } from "../powershell-script";
 import { executeCommandOverSsh, getCommandRuntimeConfigValues } from "../service-ssh";
 import type { SshExecutionResult } from "../ssh-executor";
 import {
@@ -157,7 +158,7 @@ export async function executeTarget(
         ...(expectedEpoch !== undefined && { reservation: { commandRequestId, epoch: expectedEpoch, workerId: COMMAND_WORKER_ID, startedAt: target.startedAt } }),
         expectedIdentity: { tokenHash: target.server.agentTokenHash, teamId: target.server.teamId, endpoint: target.server },
         onUnavailable: (reason) => { fallbackReason = reason; },
-        command: target.commandRequest.command,
+        command: target.server.operatingSystem === "WINDOWS" ? windowsAgentCommand(target.commandRequest.command) : target.commandRequest.command,
         timeoutMs,
         signal,
       }).catch((error): SshExecutionResult & { authzRevoked?: boolean } => {

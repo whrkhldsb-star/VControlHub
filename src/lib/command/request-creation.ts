@@ -27,7 +27,7 @@ import { classifyCommandRiskForTargets, isHighOrCriticalRisk } from "./risk-clas
 import { clampRolloutConcurrency, createCommandSchema, type CreateCommandInput } from "./schema";
 import { enqueueApprovedCommandExecution } from "./service-execution";
 import { recordPlatformSubmission } from "./submission-record";
-import { losesLinesOnWindows } from "./windows-command-line";
+import { commandRefusal } from "./windows-command-line";
 
 const SUBMISSION_TARGET_SELECT = { id: true, serverId: true, status: true, dispatchOrder: true, skipReason: true } as const;
 
@@ -128,9 +128,8 @@ export async function createCommandRequest(
   // Scope servers by session teamWhere, or by stamped teamId on system paths
   // (playbook executor never has a session but always passes teamId).
   const targetServers = await assertCommandTargetServersInScope(payload.serverIds, session, teamId);
-  if (losesLinesOnWindows(payload.command, targetServers.map((server) => server.operatingSystem))) {
-    throw new ValidationError(t("backend.command.windowsOneLine"));
-  }
+  const refusal = commandRefusal(payload.command, targetServers);
+  if (refusal) throw new ValidationError(refusal);
 
   const origin = deriveCommandOrigin({
     source,

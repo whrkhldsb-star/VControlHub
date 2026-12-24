@@ -6,7 +6,7 @@
  */
 import { setTimeout as delay } from "node:timers/promises";
 import { liveCustomerRowsWhere } from "@/lib/auth/team-scope";
-import { encodePowerShellProgram } from "@/lib/command/template-command";
+import { encodePowerShellProgram, WINDOWS_LINE_LIMIT } from "@/lib/command/template-command";
 import { maskCommandOutput } from "@/lib/command/output-masker";
 import { createLimiter } from "@/lib/concurrency/limiter";
 import { prisma } from "@/lib/db";
@@ -21,9 +21,6 @@ import { recordServiceReadings, recordWatchCheckFailure } from "./watch-store";
 /** Servers read at once: each read waits for an Agent or an SSH login. */
 const CONCURRENCY = 4;
 
-/** The Agent runs a Windows program under cmd.exe, which takes 8,191 characters, its own prefix among them. */
-const WINDOWS_COMMAND_LIMIT = 8_100;
-
 /** The commands that ask for these names: one, or as many as a Windows command line needs. */
 export function watchCommands(system: ServiceSystem, names: readonly string[]): { asked: string[]; command: string }[] {
 	const of = (asked: string[]) => ({ asked, command: system === "windows" ? encodePowerShellProgram(watchProgram(system, asked)) : watchProgram(system, asked) });
@@ -31,7 +28,7 @@ export function watchCommands(system: ServiceSystem, names: readonly string[]): 
 	for (const name of names) {
 		const last = parts.at(-1);
 		const longer = last && of([...last.asked, name]);
-		if (longer && (system !== "windows" || longer.command.length <= WINDOWS_COMMAND_LIMIT)) parts[parts.length - 1] = longer;
+		if (longer && (system !== "windows" || longer.command.length <= WINDOWS_LINE_LIMIT)) parts[parts.length - 1] = longer;
 		else parts.push(of([name]));
 	}
 	return parts;

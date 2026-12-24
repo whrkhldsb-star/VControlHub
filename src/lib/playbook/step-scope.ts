@@ -1,7 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { liveCustomerRowsWhere, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
-import { assertWholeOnWindows } from "@/lib/command";
+import { assertRunsOnServers } from "@/lib/command";
 import { prisma } from "@/lib/db";
 import { ForbiddenError, ValidationError } from "@/lib/errors";
 import { apiCopy } from "@/lib/i18n/api-copy";
@@ -86,7 +86,7 @@ export async function assertPlaybookCommandStepsInScope(
 export async function assertPlaybookStepsInScope(steps: PlaybookStep[], teamId: string | null, session?: TeamSession | null): Promise<void> {
   await assertPlaybookCommandStepsInScope(steps, session);
   for (const step of steps) {
-    if (step.type === "run_command") await assertWholeOnWindows(step.config.command, step.config.serverIds);
+    if (step.type === "run_command") await assertRunsOnServers(step.config.command, step.config.serverIds);
   }
   await assertPlaybookNotificationRecipientsInScope(steps, teamId);
 }

@@ -1,7 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { activeCustomerTeamWhere, teamCreateDataForServers } from "@/lib/auth/team-scope";
-import { assertWholeOnWindows, hostedEndpointChangedError } from "@/lib/command";
+import { assertRunsOnServers, hostedEndpointChangedError } from "@/lib/command";
 import { manualRunKey } from "@/lib/command/approval-identity";
 import { createCommandSchema, commandRequestTitle } from "@/lib/command/schema";
 import { createCommandRequest } from "@/lib/command/service";
@@ -72,7 +72,7 @@ export async function createScheduledTask(
 	const checkPolicy = input.approvalRequired === false && input.source !== "AI";
 	const servers = await assertScheduledTaskServersInScope(serverIds, session, teamId, ValidationError, checkPolicy);
 	const command = createCommandSchema.shape.command.parse(input.command);
-	await assertWholeOnWindows(command, serverIds);
+	await assertRunsOnServers(command, serverIds);
 	// The account may run tasks unattended; this command on these servers is one the approval policy still holds.
 	if (checkPolicy) await assertMayRunUnattended(session, { command, servers, teamId, acknowledgeRisk: input.acknowledgeRisk });
 	await assertTemplateInScope(input.templateId, teamId, session);
@@ -204,7 +204,7 @@ export async function updateScheduledTask(
 	if (input.teamId !== undefined) data.teamId = input.teamId;
 	if (!Object.keys(data).length) return getScheduledTask(id, session);
 	if (data.command !== undefined || data.serverIds !== undefined) {
-		await assertWholeOnWindows((data.command as string | undefined) ?? existing.command, (data.serverIds as string[] | undefined) ?? existing.serverIds);
+		await assertRunsOnServers((data.command as string | undefined) ?? existing.command, (data.serverIds as string[] | undefined) ?? existing.serverIds);
 	}
 	data.definitionVersion = { increment: 1 };
 	const updated = await prisma.scheduledTask.updateMany({

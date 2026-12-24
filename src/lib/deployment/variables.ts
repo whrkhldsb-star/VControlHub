@@ -1,5 +1,6 @@
 import { ValidationError } from "@/lib/errors";
-import { posixTemplateCommand, posixValueName, windowsTemplateCommand, windowsValueReference } from "@/lib/command/template-command";
+import { posixTemplateCommand, posixValueName, WINDOWS_LINE_LIMIT, windowsTemplateCommand, windowsValueReference } from "@/lib/command/template-command";
+import { powerShellScript } from "@/lib/command/powershell-script";
 import { t } from "@/lib/i18n/service-translations";
 
 export type DeploymentShell = "posix" | "cmd" | "mixed";
@@ -29,6 +30,7 @@ function validateValue(name: string, value: string, shell: DeploymentShell) {
 /** Values travel in argv. Only parameter references are inserted into the shell program. */
 export function renderDeploymentCommand(template: string, variables: Record<string, string>, shell: DeploymentShell = "posix") {
   if (!/\{\{\w+\}\}/.test(template)) return template;
+  if (powerShellScript(template) !== null) throw new ValidationError(t("backend.deployment.variable.powershell"));
   if (shell !== "posix") return renderCmdOrMixed(template, variables, shell);
   const values: string[] = [];
   const params = new Map<string, string>();
@@ -99,11 +101,10 @@ function renderCmdOrMixed(template: string, variables: Record<string, string>, s
     return quoted ? parameter : '"' + parameter + '"';
   });
   if (shell === "mixed") {
-    if (program.length > 8000) tooLong();
+    if (program.length > WINDOWS_LINE_LIMIT) tooLong();
     return program;
   }
   const command = windowsTemplateCommand(program, args);
-  // cmd.exe has an 8191-character limit including the Agent's code-page prefix.
-  if (command.length > 8000) tooLong();
+  if (command.length > WINDOWS_LINE_LIMIT) tooLong();
   return command;
 }

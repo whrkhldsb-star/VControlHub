@@ -13,6 +13,7 @@ import type { CommandReview } from "./reviewed-content";
 import { classifyCommandRiskForTargets } from "./risk-classifier";
 import { clampRolloutConcurrency } from "./schema";
 import { OPERATION_TARGET_SELECT, operationTargetAvailability } from "./target-availability";
+import { commandRefusal } from "./windows-command-line";
 
 export const commandLogger = createLogger("command-requests");
 
@@ -77,7 +78,7 @@ export async function assertCommandTargetServersInScope(
   serverIds: string[],
   session?: CommandSessionScope | null,
   teamId?: string | null,
-): Promise<Array<{ id: string; teamId: string | null; policyTags: string[]; operatingSystem: string }>> {
+): Promise<Array<{ id: string; teamId: string | null; policyTags: string[]; operatingSystem: string; agentCapabilities: string[] }>> {
   let scope: Record<string, unknown>;
   if (session) {
     scope = serverTeamWhere(session, "connect");
@@ -103,6 +104,7 @@ export async function assertCommandTargetServersInScope(
       enabled: true,
       teamId: true,
       policyTags: true,
+      agentCapabilities: true,
       ...OPERATION_TARGET_SELECT,
     },
   });
@@ -122,6 +124,7 @@ export async function assertCommandTargetServersInScope(
       teamId: server.teamId ?? null,
       policyTags: Array.isArray(server.policyTags) ? server.policyTags : [],
       operatingSystem: typeof server.operatingSystem === "string" && server.operatingSystem ? server.operatingSystem : "LINUX",
+      agentCapabilities: server.agentCapabilities,
     };
   });
 }
@@ -261,6 +264,7 @@ export async function previewCommandSubmission(
 
   return {
     origin,
+    refusal: commandRefusal(input.command, targets),
     riskLevel: assessment.level,
     riskReasons: assessment.reasons,
     denylisted: assessment.denylisted,

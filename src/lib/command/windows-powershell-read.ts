@@ -40,12 +40,12 @@ export function quotedPowerShellProgram(command: string): string | null {
   return QUOTED_PROGRAM.exec(command.trim())?.[1] ?? null;
 }
 
-/** Whether a command is a quoted PowerShell program that only reads: Get- cmdlets, their output at most shaped. */
-export function isPowerShellReadProgram(command: string): boolean {
-  const program = quotedPowerShellProgram(command)?.trim();
-  if (!program || !PLAIN_TEXT.test(program) || leavesWindowsHostOrFiles(program)) return false;
-  // A closing semicolon leaves an empty statement behind.
-  const statements = pipelines(program.replace(/\s*;$/, ""));
-  return statements !== null && statements.every(([source, ...shapes]) =>
+/** Whether a PowerShell program only reads: Get- cmdlets, their output at most shaped. A line break ends a statement. */
+export function powerShellOnlyReads(program: string): boolean {
+  const text = program.trim().replace(/\r?\n/g, ";");
+  if (!PLAIN_TEXT.test(text) || leavesWindowsHostOrFiles(text)) return false;
+  // A closing semicolon and a blank line leave empty statements behind.
+  const statements = pipelines(text)?.filter((stages) => stages.length > 1 || stages[0] !== "");
+  return statements !== undefined && statements.length > 0 && statements.every(([source, ...shapes]) =>
     WINDOWS_SAFE_CMDLET_RE.test(source!) && shapes.every((shape) => SHAPES_OUTPUT.test(shape)));
 }

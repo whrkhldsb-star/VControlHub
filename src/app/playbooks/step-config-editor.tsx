@@ -2,6 +2,7 @@
 
 import { useId, useRef } from "react";
 import { EditorSnippetPicker, homogeneousTargetOs } from "@/components/snippet-picker";
+import { WindowsCommandHint } from "@/components/windows-command-hint";
 import { useUserDirectory } from "@/lib/hooks/use-user-directory";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { fieldInputClass, monoFieldInputClass, parseStepVariables, parseWebhookHeaders } from "./playbook-types";
@@ -33,6 +34,7 @@ export function StepConfigEditor({
 		const selected = Array.isArray(cfg.serverIds)
 			? (cfg.serverIds as string[]).filter((id) => typeof id === "string" && id.length > 0)
 			: [];
+		const os = homogeneousTargetOs(servers.filter(s => selected.includes(s.id)), selected.length);
 		const enabledServers = servers.filter((s) => s.enabled);
 		const toggleServer = (id: string) => {
 			const next = new Set(selected);
@@ -64,7 +66,8 @@ export function StepConfigEditor({
 						className={`${monoFieldInputClass} resize-y`}
 						required
 					/>
-					<EditorSnippetPicker osHint={homogeneousTargetOs(servers.filter(s => selected.includes(s.id)), selected.length)} mode="immediate" editor={editor} onChange={command => onConfigChange({ command })} />
+					<EditorSnippetPicker osHint={os} mode="immediate" editor={editor} onChange={command => onConfigChange({ command })} />
+					<WindowsCommandHint os={os} value={String(cfg.command ?? "")} onChange={command => onConfigChange({ command })} />
 					<label htmlFor={`${fieldId}-variables`} className="ui-label">{t("playbooksPage.step.variables")}</label>
 					<textarea
 						id={`${fieldId}-variables`}
