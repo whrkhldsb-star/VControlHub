@@ -17,11 +17,22 @@ describe("Pagination", () => {
     expect(screen.getByRole("button", { name: "common.pagination.next" })).toBeDisabled();
   });
 
-  it("disables navigation at the empty and last-page boundaries", () => {
+  it("shows nothing where everything fits on one page, also in the smallest size to choose", () => {
+    const { container, rerender } = render(<Pagination page={1} pageSize={50} totalItems={0} onPageChange={vi.fn()} />);
+    expect(container).toBeEmptyDOMElement();
+    rerender(<Pagination page={1} pageSize={50} totalItems="50" onPageChange={vi.fn()} />);
+    expect(container).toBeEmptyDOMElement();
+    rerender(<Pagination page={1} pageSize={50} totalItems={26} onPageChange={vi.fn()} onPageSizeChange={vi.fn()} />);
+    expect(screen.getByRole("combobox")).toBeInTheDocument();
+    // The last row of a second page was just removed: the way back stays.
+    rerender(<Pagination page={2} pageSize={50} totalItems={50} onPageChange={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "common.pagination.previous" })).toBeEnabled();
+  });
+
+  it("disables navigation at the first and last pages", () => {
     const onPageChange = vi.fn();
-    const { rerender } = render(<Pagination page={1} pageSize={50} totalItems={0} onPageChange={onPageChange} />);
+    const { rerender } = render(<Pagination page={1} pageSize={50} totalItems={101} onPageChange={onPageChange} />);
     expect(screen.getByRole("button", { name: "common.pagination.previous" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "common.pagination.next" })).toBeDisabled();
     rerender(<Pagination page={3} pageSize={50} totalItems={101} onPageChange={onPageChange} />);
     expect(screen.getByRole("button", { name: "common.pagination.next" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "common.pagination.previous" }));

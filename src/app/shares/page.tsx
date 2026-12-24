@@ -153,7 +153,7 @@ export default async function SharesPage({ searchParams }: { searchParams?: Prom
 						</p>
 					</ListRow>;
 				})}
-				{page > 1 || total > pageSize ? <Pagination page={page} pageSize={pageSize} totalItems={total} pageHref={sharesHref({ status, q })} /> : null}
+				<Pagination page={page} pageSize={pageSize} totalItems={total} pageHref={sharesHref({ status, q })} />
 			</ListPanel>
 			{canCreate ? (
 				<div className="mb-5 space-y-4">

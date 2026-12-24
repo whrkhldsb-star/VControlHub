@@ -126,7 +126,7 @@ export const zh: Record<string, string> = {
 	"common.pagination.label": "分页",
 	"common.pagination.pageSize": "每页条数",
 	"common.pagination.page": "页码",
-	"common.pagination.go": "跳转到指定页",
+	"common.pagination.go": "跳转",
 
 	"common.unsaved.title": "放弃未保存的更改？",
 	"common.unsaved.description": "当前内容尚未保存，离开后这些更改将丢失。",
@@ -274,7 +274,7 @@ export const en: Record<string, string> = {
 	"common.pagination.label": "Pagination",
 	"common.pagination.pageSize": "Items per page",
 	"common.pagination.page": "Page number",
-	"common.pagination.go": "Go to page",
+	"common.pagination.go": "Go",
 
 	"common.unsaved.title": "Discard unsaved changes?",
 	"common.unsaved.description":

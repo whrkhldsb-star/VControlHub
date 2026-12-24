@@ -343,7 +343,7 @@ export function CustomersClient() {
 						/>
 					</ListRow>
 				))}
-				{matching.length > size && <Pagination page={current} pageSize={size} totalItems={matching.length} onPageChange={setPage} />}
+				<Pagination page={current} pageSize={size} totalItems={matching.length} onPageChange={setPage} />
 			</ListPanel>
 
 			{deletedCustomers.length > 0 && (
@@ -362,7 +362,7 @@ export function CustomersClient() {
 						))}
 					</ul>
 					{!matchingDeleted.length && <p>{t("ux.noMatches")}</p>}
-					{matchingDeleted.length > size && <Pagination page={currentDeleted} pageSize={size} totalItems={matchingDeleted.length} onPageChange={setDeletedPage} />}
+					<Pagination page={currentDeleted} pageSize={size} totalItems={matchingDeleted.length} onPageChange={setDeletedPage} />
 				</Disclosure>
 			)}
 

@@ -3616,7 +3616,7 @@
   "common.pagination.label": "Pagination",
   "common.pagination.pageSize": "Items per page",
   "common.pagination.page": "Page number",
-  "common.pagination.go": "Go to page",
+  "common.pagination.go": "Go",
   "common.unsaved.title": "Discard unsaved changes?",
   "common.unsaved.description": "Your changes have not been saved and will be lost if you leave.",
   "common.unsaved.stay": "Keep editing",

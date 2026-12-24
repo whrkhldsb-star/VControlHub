@@ -35,7 +35,7 @@ export function PaginatedList({
   return (
     <div ref={rootRef} className={className}>
       {items.slice(start, start + pageSize)}
-      {pageCount > 1 ? <Pagination page={safePage} pageSize={pageSize} totalItems={items.length} onPageChange={changePage} /> : null}
+      <Pagination page={safePage} pageSize={pageSize} totalItems={items.length} onPageChange={changePage} />
     </div>
   );
 }

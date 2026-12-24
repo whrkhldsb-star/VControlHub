@@ -119,7 +119,7 @@ export function StorageImagePicker({
 			{listing && !loading && folders.length === 0 && images.length === 0 ? (
 				<EmptyState text={t("imageBedPage.picker.empty")} />
 			) : null}
-			{pagination && BigInt(pagination.totalItems) > pagination.pageSize ? (
+			{pagination ? (
 				<Pagination page={pagination.page} pageSize={pagination.pageSize} totalItems={pagination.totalItems} loading={loading} onPageChange={setPage} />
 			) : null}
 		</div>

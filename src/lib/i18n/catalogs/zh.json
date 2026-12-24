@@ -3616,7 +3616,7 @@
   "common.pagination.label": "分页",
   "common.pagination.pageSize": "每页条数",
   "common.pagination.page": "页码",
-  "common.pagination.go": "跳转到指定页",
+  "common.pagination.go": "跳转",
   "common.unsaved.title": "放弃未保存的更改？",
   "common.unsaved.description": "当前内容尚未保存，离开后这些更改将丢失。",
   "common.unsaved.stay": "继续编辑",

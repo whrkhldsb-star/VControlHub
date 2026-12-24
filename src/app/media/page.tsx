@@ -118,9 +118,7 @@ export default async function Page({
   const totalCount = imageCount + videoCount + audioCount;
   const modeTitleText = modeTitle(locale, mediaType);
   const modeDescriptionText = modeDescription(locale, mediaType, imageAbility);
-  const pagination = page > 1 || matchingCount > MEDIA_PAGE_SIZE
-    ? <Pagination page={page} pageSize={MEDIA_PAGE_SIZE} totalItems={matchingCount} pageHref={mediaHref(filters)} />
-    : null;
+  const pagination = <Pagination page={page} pageSize={MEDIA_PAGE_SIZE} totalItems={matchingCount} pageHref={mediaHref(filters)} />;
   return (
     <PageShell>
       <PageHeader eyebrow={t("mediaPage.eyebrow", locale)} title={t("mediaPage.title", locale)} description={t(`mediaPage.description.${imageAbility}`, locale)}>
