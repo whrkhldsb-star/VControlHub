@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { jsonResponse } from "@/lib/http/json-response";
 import { apiCopy } from "@/lib/i18n/api-copy";
 /**
  * GET /api/health/capacity
@@ -62,7 +62,7 @@ export async function GET(request: Request) {
         session,
       });
 
-      return NextResponse.json(result);
+      return jsonResponse(result);
     },
   );
 }

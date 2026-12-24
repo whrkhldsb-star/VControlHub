@@ -1,4 +1,5 @@
-import { NextResponse } from "next/server";
+import { jsonResponse } from "@/lib/http/json-response";
+import { toPlaybookRunDto } from "@/lib/playbook/run-dto";
 
 import { ValidationError } from "@/lib/errors";
 import { withApiRoute } from "@/lib/auth/api-guard";
@@ -32,7 +33,7 @@ export async function POST(request: Request, { params }: Context) {
       const runId = (await params).runId?.trim();
       if (!runId || runId.length > 64) throw new ValidationError(t("backend.playbook.runNotFound"));
       const run = await cancelPlaybookRun({ playbookId: id, runId, session });
-      return NextResponse.json({ run });
+      return jsonResponse({ run: toPlaybookRunDto(run) });
     },
   );
 }

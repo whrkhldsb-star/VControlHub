@@ -1,4 +1,3 @@
-import { NextResponse } from "next/server";
 import { z } from "zod";
 import { cancelCommandRequest, listCommandRequestPage, type CommandRequestListFilter, type CommandRequestListOptions } from "@/lib/command/service";
 import { createCommandSchema, MAX_PUBLIC_COMMAND_TARGETS } from "@/lib/command/schema";
@@ -53,7 +52,7 @@ export async function GET(request: Request) {
     const page = filter || origin
       ? await listCommandRequestPage(ctx.session, cursor, undefined, { filter, origin })
       : await listCommandRequestPage(ctx.session, cursor);
-    return NextResponse.json(page);
+    return jsonResponse(page);
   });
 }
 

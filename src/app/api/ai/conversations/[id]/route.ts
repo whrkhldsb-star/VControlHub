@@ -1,4 +1,3 @@
-import { NextResponse } from "next/server";
 import { apiCopy } from "@/lib/i18n/api-copy";
 
 import {
@@ -34,7 +33,7 @@ export async function GET(
       const conv = before && beforeId
         ? await getConversationById(id, session, { createdAt: new Date(before), id: beforeId })
         : await getConversationById(id, session);
-      return NextResponse.json({ conversation: serializeConversation(conv), hasMore: conv.messages.length === 500 });
+      return jsonResponse({ conversation: serializeConversation(conv), hasMore: conv.messages.length === 500 });
     },
   );
 }
@@ -59,7 +58,7 @@ export async function PATCH(
       if (body.clearMessages) {
         await clearConversationMessages(id, session);
         const conv = await getConversationById(id, session);
-        return NextResponse.json({ conversation: serializeConversation(conv) });
+        return jsonResponse({ conversation: serializeConversation(conv) });
       }
 
       // A settings draft or old tab cannot grant automation without the scope reviewed in the switcher.

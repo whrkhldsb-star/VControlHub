@@ -1,4 +1,3 @@
-import { NextResponse } from "next/server";
 import { apiCopy } from "@/lib/i18n/api-copy";
 /**
  * GET  /api/tickets/[id]/timeline — unified ticket ↔ command timeline
@@ -70,7 +69,7 @@ export async function GET(
       }
       const cursor = requestHistoryCursor(request);
       const timeline = cursor ? await getTicketTimeline(id, session, cursor) : await getTicketTimeline(id, session);
-      return NextResponse.json(timeline);
+      return jsonResponse(timeline);
     },
   );
 }
@@ -136,7 +135,7 @@ export async function POST(
       }
 
       const timeline = await getTicketTimeline(id, session);
-      return NextResponse.json(timeline);
+      return jsonResponse(timeline);
     },
   );
 }

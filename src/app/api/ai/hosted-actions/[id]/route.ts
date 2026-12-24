@@ -1,4 +1,3 @@
-import { NextResponse } from "next/server";
 import { apiCopy } from "@/lib/i18n/api-copy";
 /**
  * GET / PATCH /api/ai/hosted-actions/[id]
@@ -41,7 +40,7 @@ export async function GET(
       if (!live) {
         throw new NotFoundError(apiCopy("apiCopy.not.found.e3ebaa16"));
       }
-      return NextResponse.json(live);
+      return jsonResponse(live);
     },
   );
 }

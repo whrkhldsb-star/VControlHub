@@ -118,7 +118,7 @@ export async function createHostedAction(input: {
     // A single-target card is stored exactly as before: rollout settings mean nothing to one server.
     args = Object.fromEntries(Object.entries(args).filter(([key]) => !(ROLLOUT_ARG_KEYS as readonly string[]).includes(key)));
   }
-  if (tool.actionType === "restart_service" && isPlatformOwnService(String(args.serviceName).trim())) {
+  if (tool.actionType === "restart_service" && isPlatformOwnService(String(callArgs.serviceName).trim())) {
     throw new HostedNonDisclosingError(apiCopy("apiCopy.services.platform.own"));
   }
   const needsServer = !SERVERLESS_ACTION_TYPES.has(tool.actionType);

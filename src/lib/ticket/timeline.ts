@@ -63,7 +63,7 @@ export type TimelineEvent = {
   title: string;
   detail?: string | null;
   actor?: string | null;
-  meta?: Record<string, unknown>;
+  meta?: Record<string, string | number | boolean | null | undefined>;
 };
 
 /**

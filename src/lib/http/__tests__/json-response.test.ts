@@ -28,6 +28,12 @@ it("sends dates as their ISO-8601 strings, nested or nullable", async () => {
   });
 });
 
+it("passes a stored JSON value on and keeps what stands under a symbol on the server", async () => {
+  const endpoint = Symbol("endpoint");
+  const stored: Record<string, unknown> = { source: "cron", at: ["03:00"] };
+  expect(await jsonResponse({ stored, [endpoint]: () => "10.0.0.1" }).json()).toEqual({ stored });
+});
+
 it("requires explicit conversion of symbols and functions in nested DTOs", () => {
   type Unsafe = { createdAt: Date; rows: readonly [{ callback: () => number; key: symbol; at: Date | null }] };
   expectTypeOf<JsonSafe<Unsafe>>().toEqualTypeOf<{

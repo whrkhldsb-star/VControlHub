@@ -1,4 +1,3 @@
-import { NextResponse } from "next/server";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { z } from "zod";
 
@@ -87,5 +86,5 @@ async function handleHealthRequest(request: Request, session: SessionPayload) {
   const overview = await healthOverviewFlight.run(healthOverviewKey(session), () =>
     collectAllHealth(session),
   );
-  return NextResponse.json(await visibleHealthOverview(session, overview));
+  return jsonResponse(await visibleHealthOverview(session, overview));
 }

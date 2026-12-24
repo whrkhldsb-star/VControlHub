@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { jsonResponse } from "@/lib/http/json-response";
 /**
  * Dashboard analytics API — chart data for the main dashboard.
  * GET /api/dashboard/analytics?type=servers|downloads|audit|image-bed
@@ -101,6 +101,6 @@ export async function GET(request: Request) {
       results.imageBed = await imageUploadTrend(session, sevenDaysAgo, allOwners);
     }
 
-    return withCacheHeaders(NextResponse.json(results), CachePresets.noStore);
+    return withCacheHeaders(jsonResponse(results), CachePresets.noStore);
   });
 }

@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { jsonResponse } from "@/lib/http/json-response";
 import { z } from "zod";
 import { getAuditEvidenceChain } from "@/lib/composition/audit-chain";
 import { withApiRoute } from "@/lib/auth/api-guard";
@@ -32,7 +32,7 @@ export async function GET(request: Request) {
     },
     async ({ session, query }) => {
       const chain = await getAuditEvidenceChain(query.commandRequestId, session);
-      return NextResponse.json({ chain });
+      return jsonResponse({ chain });
     },
   );
 }

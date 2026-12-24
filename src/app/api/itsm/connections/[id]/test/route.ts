@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { jsonResponse } from "@/lib/http/json-response";
 import { apiCopy } from "@/lib/i18n/api-copy";
 /**
  * POST /api/itsm/connections/[id]/test — outbound connectivity probe
@@ -39,7 +39,7 @@ export async function POST(request: Request, context: RouteContext) {
 				connectionId: id,
 				ok: result.ok,
 			}, undefined, session.currentTeamId);
-			return NextResponse.json(result, { status: result.ok ? 200 : 502 });
+			return jsonResponse(result, { status: result.ok ? 200 : 502 });
 		},
 	);
 }

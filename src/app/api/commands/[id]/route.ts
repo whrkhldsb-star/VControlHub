@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { jsonResponse } from "@/lib/http/json-response";
 import { getCommandRequestDetailForViewer } from "@/lib/command/service";
 import { NotFoundError } from "@/lib/errors";
 import { withApiRoute } from "@/lib/auth/api-guard";
@@ -26,7 +26,7 @@ export async function GET(
       if (!command) {
         throw new NotFoundError(apiCopy("apiCopy.not.found.e3ebaa16"));
       }
-      return NextResponse.json({ command });
+      return jsonResponse({ command });
     },
   );
 }

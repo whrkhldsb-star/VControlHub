@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { jsonResponse } from "@/lib/http/json-response";
 /**
  * OpenAPI/Swagger spec generator — produces locale-aware spec.
  * GET /api/docs/openapi
@@ -408,6 +408,6 @@ export async function GET(request: Request) {
   return withApiRoute(request, { requireAuth: true }, async () => {
     const locale = await getServerLocale();
     const tr = (key: string, vars?: Record<string, string | number>) => t(key, locale, vars);
-    return NextResponse.json(buildOpenApiSpec(tr));
+    return jsonResponse(buildOpenApiSpec(tr));
   });
 }

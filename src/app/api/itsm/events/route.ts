@@ -1,4 +1,3 @@
-import { NextResponse } from "next/server";
 import { apiCopy } from "@/lib/i18n/api-copy";
 /**
  * GET  /api/itsm/events — recent ITSM event log (ticket:manage); `?attention=1` lists the outbound
@@ -59,7 +58,7 @@ export async function GET(request: Request) {
 				needsAttention: attention !== undefined,
 				session,
 			});
-			return NextResponse.json(attention ? { events: events.slice(0, limit), hasMore: events.length > limit } : { events });
+			return jsonResponse(attention ? { events: events.slice(0, limit), hasMore: events.length > limit } : { events });
 		},
 	);
 }
