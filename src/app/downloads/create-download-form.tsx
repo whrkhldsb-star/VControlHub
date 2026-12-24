@@ -1,19 +1,3 @@
-/**
- * Real `CreateDownloadForm` component.
- *
- * Split out from `downloads-client.tsx` so the new-download
- * form (single + batch modes, server select, target path, file name,
- * category, speed limit) only ships in the client chunk when the
- * user actually opens "+ 新建下载". The page itself ships the task
- * list, filter bar, and global stats; the form chunk arrives on
- * first click.
- *
- * Form state stays owned by the parent (`downloads-client.tsx`) so
- * that the "close + reopen" UX is preserved and so that the chunk
- * boundary is purely about deferring code, not about data flow.
- * The lazy wrapper short-circuits to null when `open === false`,
- * letting the parent drop the `{showForm && (...)}` wrapper.
- */
 "use client";
 
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -34,7 +18,6 @@ export interface DownloadFormState {
 }
 
 export interface CreateDownloadFormProps {
-	open: boolean;
 	form: DownloadFormState;
 	submitting: boolean;
 	batchModeError: string | null;
@@ -47,8 +30,8 @@ export interface CreateDownloadFormProps {
 	onSubmit: () => void;
 }
 
+/** One download or a batch of them. What is typed belongs to the page, so closing the form does not lose it. */
 export function CreateDownloadForm({
-	open,
 	form,
 	submitting,
 	batchModeError,
@@ -60,8 +43,6 @@ export function CreateDownloadForm({
 	onSubmit,
 }: CreateDownloadFormProps) {
 	const { t } = useI18n();
-	if (!open) return null;
-
 	const selectedServer = servers.find((s) => s.id === selectedServerId);
 
 	return (

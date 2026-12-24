@@ -6,7 +6,7 @@ import { ActionButton } from "@/components/action-button";
 import { InlineLoading, Notice } from "@/components/ui-primitives";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { CreateDownloadFormLazy } from "./create-download-form-lazy";
+import { CreateDownloadForm } from "./create-download-form";
 import { DownloadTaskRow } from "./downloads-task-row";
 import { getStatusLabel, type ServerOption } from "./downloads-shared";
 import { DownloadStatistics, DownloadToolbar } from "./downloads-toolbar";
@@ -43,9 +43,7 @@ export function DownloadsClient({ servers, canManage, canManageNode }: { servers
 				showForm={showForm}
 				setShowForm={setShowForm}
 			/>
-			{/* Create form — a lazy chunk, only fetched on first open */}
-			<CreateDownloadFormLazy
-				open={showForm && canManage}
+			{showForm && canManage ? <CreateDownloadForm
 				form={form}
 				submitting={submitting}
 				batchModeError={batchModeError}
@@ -55,7 +53,7 @@ export function DownloadsClient({ servers, canManage, canManageNode }: { servers
 				onFormChange={creation.onFormChange}
 				onServerChange={handleServerChange}
 				onSubmit={handleSubmit}
-			/>
+			/> : null}
 			{(globalStat || canManageNode) && (
 				<DownloadStatistics
 					globalStat={globalStat}
