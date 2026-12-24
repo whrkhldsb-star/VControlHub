@@ -228,7 +228,6 @@ export interface ChatCompletionRequest {
 	stream?: boolean;
 	tools?: Array<{ type: "function"; function: { name: string; description: string; parameters: Record<string, unknown> } }>;
 	/** Extra provider-specific body fields (e.g. Anthropic "max_tokens") */
-	extraBody?: Record<string, unknown>;
 }
 
 export async function sendChatRequest(req: ChatCompletionRequest, userId: string, signal?: AbortSignal) {
@@ -317,7 +316,6 @@ export async function sendChatRequestToProvider(
 			...(streaming && provider.type === "OPENAI" ? { stream_options: { include_usage: true } } : {}),
 			// Function tools as they are: without them hosting could never call one through Gemini.
 			...(req.tools && req.tools.length > 0 && { tools: req.tools }),
-			...(req.extraBody || {}),
 		};
 	}
 

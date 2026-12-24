@@ -61,7 +61,7 @@ const WALL_CLOCK_RUN_AT = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3
  * read it in the zone of the process, so on a UTC host a run planned for
  * 03:00 Shanghai time was scheduled for 11:00.
  */
-export function resolveAutomationRunAt(value: string): Date | null {
+function resolveAutomationRunAt(value: string): Date | null {
   const text = value.trim();
   try {
     const at = WALL_CLOCK_RUN_AT.test(text) ? zonedDateTimeToDate(text.replace(" ", "T")) : new Date(text);

@@ -1,7 +1,7 @@
 /**
  * Serverless hosted-AI query handlers (no SSH / no bound serverId).
  *
- * Schedule mutations are handled by the approval transaction in hosted-service.
+ * Schedule changes are confirmed cards (hosted-cron.ts), never a query here.
  */
 
 import { Prisma, type CommandTemplate } from "@prisma/client";
@@ -251,10 +251,6 @@ export async function executeServerlessQuery(
         count: filtered.length,
       },
     };
-  }
-
-  if (action.actionType === "manage_cron") {
-    return { success: false, data: null, error: t("backend.ai.actionIsNotPendingConfirmation", locale) };
   }
 
   return null;

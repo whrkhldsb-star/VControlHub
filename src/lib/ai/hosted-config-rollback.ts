@@ -38,7 +38,7 @@ import { createPageHostedAction } from "./hosted-service";
 import { withHostedServerSnapshot } from "./hosted-snapshot";
 import { getToolByActionType } from "./hosted-tools";
 
-export const CONFIG_ROLLBACK_LOCK_NAMESPACE = "ai-config-rollback";
+const CONFIG_ROLLBACK_LOCK_NAMESPACE = "ai-config-rollback";
 
 const OPEN_STATUSES = ["PENDING_APPROVAL", "APPROVED", "EXECUTING"] as const;
 

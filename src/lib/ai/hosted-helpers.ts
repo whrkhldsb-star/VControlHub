@@ -32,7 +32,6 @@ export type HostedActionSession = Pick<SessionPayload, "userId" | "roles"> &
 
 export type HostedActionExecutionContext = {
   session: HostedActionSession;
-  requiredPermission?: Permission;
   signal?: AbortSignal;
   knowledgeBudget?: KnowledgeBudget;
   revalidate?: () => Promise<void>;
@@ -164,10 +163,9 @@ export function isHostedActionType(actionType: string): actionType is HostedActi
 /** Servers named back to the model when a name or address fits several. */
 const SERVER_QUERY_CANDIDATES = 6;
 
-export async function resolveServerId(args: Record<string, unknown>, session?: HostedActionSession | null): Promise<string | null> {
+export async function resolveServerId(args: Record<string, unknown>, session: HostedActionSession): Promise<string | null> {
   const explicitId = typeof args.serverId === "string" ? args.serverId.trim() : "";
-  const scope = sessionForTeamScope(session);
-  const teamFilter = scope ? serverTeamWhere(scope) : { teamId: null };
+  const teamFilter = serverTeamWhere(sessionForTeamScope(session)!);
   if (explicitId) {
     const owned = await prisma.server.findFirst({ where: { id: explicitId, ...teamFilter }, select: { id: true } });
     return owned?.id ?? null;
@@ -204,11 +202,10 @@ export async function resolveServerId(args: Record<string, unknown>, session?: H
   );
 }
 
-export async function resolvePlaybookId(args: Record<string, unknown>, session?: HostedActionSession | null) {
-  const scope = sessionForTeamScope(session);
+export async function resolvePlaybookId(args: Record<string, unknown>, session: HostedActionSession) {
   // Strict: the assistant resolves a playbook in order to run it, and a
   // `teamId: null` playbook replays frozen server ids the caller may not own.
-  const teamFilter = scope ? playbookTeamWhere(scope) : {};
+  const teamFilter = playbookTeamWhere(sessionForTeamScope(session)!);
   const explicitId = typeof args.playbookId === "string" ? args.playbookId.trim() : "";
   if (explicitId) {
     return prisma.playbook.findFirst({ where: { id: explicitId, ...teamFilter }, select: { id: true, name: true, steps: true, enabled: true, teamId: true, chainRetry: true } });

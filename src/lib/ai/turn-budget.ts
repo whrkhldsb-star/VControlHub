@@ -12,7 +12,7 @@ import type { Prisma } from "@prisma/client";
 import { MAX_MUTATING_STEPS_PER_TURN } from "./execution-mode-limits";
 
 /** Decision sources of the automatic command runs a user turn spends its budget on. */
-export const AUTOMATIC_DECISION_SOURCES = ["AI_MODE_AUTO", "AI_MODE_FULL_AUTO"] as const;
+const AUTOMATIC_DECISION_SOURCES = ["AI_MODE_AUTO", "AI_MODE_FULL_AUTO"] as const;
 
 type TurnBudgetDb = Partial<Pick<Prisma.TransactionClient, "aiMessage" | "aiHostedAction">>;
 

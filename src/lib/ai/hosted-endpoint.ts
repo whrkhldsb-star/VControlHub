@@ -5,7 +5,7 @@ import { assertReviewedEndpoints, parseEndpointFingerprints } from "@/lib/comman
 export const TARGET_ENDPOINTS_PARAM = "targetEndpointFingerprints";
 
 /** The ordered targets a card's command runs on (multi-target `serverIds`, else its bound server). */
-export function frozenCommandTargets(serverId: string | null, params: Record<string, unknown>): string[] {
+function frozenCommandTargets(serverId: string | null, params: Record<string, unknown>): string[] {
   if (Array.isArray(params.serverIds)) return params.serverIds.filter((id): id is string => typeof id === "string" && id.length > 0);
   return serverId ? [serverId] : [];
 }

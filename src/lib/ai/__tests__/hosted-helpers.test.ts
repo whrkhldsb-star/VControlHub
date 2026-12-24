@@ -10,10 +10,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * chat text: an unfiltered lookup would let a prompt name another tenant's
  * host and receive a usable id back.
  *
- * `team-scope` stays real so the filters are production shapes. Note the two
- * resolvers deliberately differ on the sessionless fallback — servers fall back
- * to `{ teamId: null }` (quarantined legacy rows) while playbooks fall back to
- * `{}` — and both branches are pinned so the asymmetry is a recorded decision.
+ * `team-scope` stays real so the filters are production shapes. Both resolvers
+ * take the session they resolve for: there is no sessionless lookup.
  */
 const mocks = vi.hoisted(() => ({
 	serverFindFirst: vi.fn(),
@@ -131,13 +129,6 @@ describe("resolveServerId", () => {
 		expect((mocks.serverFindMany.mock.calls[1]![0].where as { AND: [unknown, { OR: Array<{ name?: { contains: string } }> }] }).AND[1].OR[0]!.name!.contains).toBe("\\%");
 	});
 
-	it("quarantines legacy rows for a sessionless caller", async () => {
-		await resolveServerId({ serverId: "srv_1" }, null);
-		expect(mocks.serverFindFirst).toHaveBeenCalledWith(
-			expect.objectContaining({ where: { id: "srv_1", teamId: null } }),
-		);
-	});
-
 	it("lets a platform manager resolve servers across live customers", async () => {
 		mocks.serverFindFirst.mockResolvedValue({ id: "srv_1" });
 		await resolveServerId({ serverId: "srv_1" }, admin);
@@ -207,16 +198,6 @@ describe("resolvePlaybookId", () => {
 		await expect(resolvePlaybookId({}, operator)).resolves.toBeNull();
 		await expect(resolvePlaybookId({ playbookName: "  " }, operator)).resolves.toBeNull();
 		expect(mocks.playbookFindFirst).not.toHaveBeenCalled();
-	});
-
-	it("applies no filter for a sessionless caller, unlike resolveServerId", async () => {
-		// Recorded asymmetry: playbooks fall back to `{}` where servers fall back
-		// to `{ teamId: null }`. Every request path supplies a session, so this
-		// branch is reachable only from internal callers.
-		await resolvePlaybookId({ playbookId: "pb_1" }, null);
-		expect(mocks.playbookFindFirst).toHaveBeenCalledWith(
-			expect.objectContaining({ where: { id: "pb_1" } }),
-		);
 	});
 });
 

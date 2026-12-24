@@ -188,7 +188,7 @@ describe("consumeProviderChatStream", () => {
       providerType: "OPENAI",
       body,
       onEvent: vi.fn(),
-      timeoutMs: 10,
+      totalTimeoutMs: 10,
     });
 
     expect(cancelled).toBe(true);

@@ -266,7 +266,7 @@ describe("AI hosted action approvals", () => {
 
 		const result = await executeSafeAction(
 			{ actionType: "list_servers", serverId: null, teamId: "team_a", params: {} },
-			{ session: { userId: "operator_1", roles: ["operator"], currentTeamId: "team_a" }, requiredPermission: "server:read" },
+			{ session: { userId: "operator_1", roles: ["operator"], currentTeamId: "team_a" } },
 		);
 
 		expect(result).toEqual({

@@ -266,18 +266,16 @@ export async function consumeProviderChatStream(input: {
   onEvent: (event: ChatStreamEvent) => void;
   signal?: AbortSignal;
   /**
-   * Total-duration cap on the whole read. Long streaming replies legitimately
-   * run for minutes, so callers should pass a generous value (or prefer
-   * `idleTimeoutMs`) — a short total cap truncates healthy responses.
-   */
-  timeoutMs?: number;
-  /**
    * Idle watchdog: abort when no chunk arrives for this long. The timer resets
    * on every received chunk, so a steadily-dripping stream is never cut while
    * a black-holed one is bounded.
    */
   idleTimeoutMs?: number;
-  /** Alias for {@link timeoutMs}; both set means the larger one wins. */
+  /**
+   * Total-duration cap on the whole read. Long streaming replies legitimately
+   * run for minutes, so callers should pass a generous value (or prefer
+   * `idleTimeoutMs`) — a short total cap truncates healthy responses.
+   */
   totalTimeoutMs?: number;
 }): Promise<ChatStreamState> {
   const state: MutableChatStreamState = {
@@ -301,7 +299,7 @@ export async function consumeProviderChatStream(input: {
     cancelRequested = true;
     void reader.cancel().catch(() => undefined);
   };
-  const totalTimeoutMs = Math.max(input.timeoutMs ?? 0, input.totalTimeoutMs ?? 0);
+  const totalTimeoutMs = input.totalTimeoutMs ?? 0;
   const total = totalTimeoutMs
     ? setTimeout(() => {
         timedOut = true;

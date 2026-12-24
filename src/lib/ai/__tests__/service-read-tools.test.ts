@@ -107,15 +107,11 @@ describe("the assistant's service reads", () => {
 		expect(mocks.createCommandRequest).not.toHaveBeenCalled();
 	});
 
-	it("[AI-SVC] says a service manager it cannot read is not supported, and a log needs command:read", async () => {
+	it("[AI-SVC] says a service manager it cannot read is not supported", async () => {
 		mocks.run.mockResolvedValue(read("@@vch-no-systemd@@"));
 		const unsupported = await run("list_services", linux);
 		expect(unsupported).toMatchObject({ success: false, data: null });
 		expect(unsupported.error).toContain("service manager is not supported");
-		const reader: HostedActionSession = { ...session, permissions: ["server:read"] };
-		mocks.run.mockClear();
-		expect((await run("read_service_log", linux, { serviceName: "nginx.service" }, reader)).success).toBe(false);
-		expect(mocks.run).not.toHaveBeenCalled();
 	});
 
 	it("[AI-SVC] offers both reads auto-approved, each to whom the services page shows it", async () => {

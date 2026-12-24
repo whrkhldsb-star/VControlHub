@@ -226,8 +226,6 @@ export const chatRequestSchema = z
     conversationId: z.string().trim().min(1).optional(),
     message: z.string().min(1, "Message content is required").max(64_000, "Message is too long").optional(),
     content: z.string().max(64_000, "Message is too long").optional(),
-    model: providerModelIdSchema.optional(),
-    providerId: z.string().trim().min(1).max(128).optional(),
     imageUrls: z.array(z.string().trim().max(2048).pipe(z.url({ protocol: /^https?$/ }))).max(8).optional(),
     imageBase64: z
       .array(

@@ -101,7 +101,7 @@ export async function createKnowledgeBase(input: {
 }
 
 /** Documents per page of a knowledge base's list. */
-export const KNOWLEDGE_DOCUMENT_PAGE_SIZE = 100;
+const KNOWLEDGE_DOCUMENT_PAGE_SIZE = 100;
 
 export async function getKnowledgeBase(
   id: string,

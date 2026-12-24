@@ -32,7 +32,7 @@ describe("provider stream lifecycle", () => {
     const address = server.address() as { port: number };
     const response = await fetch(`http://127.0.0.1:${address.port}`);
     const result = await consumeProviderChatStream({
-      body: response.body!, providerType, onEvent: vi.fn(), timeoutMs: 500,
+      body: response.body!, providerType, onEvent: vi.fn(), totalTimeoutMs: 500,
     });
     expect(result.readError).toBeUndefined();
     expect(response.body!.locked).toBe(false);
@@ -56,7 +56,7 @@ describe("provider stream lifecycle", () => {
       start(c) { c.enqueue(encoder.encode(content)); }, cancel,
     });
     const result = await consumeProviderChatStream({
-      body, providerType: "OPENAI", onEvent: () => { throw failure; }, timeoutMs: 50,
+      body, providerType: "OPENAI", onEvent: () => { throw failure; }, totalTimeoutMs: 50,
     });
     expect(result.readError).toBe(failure);
     expect(cancel).toHaveBeenCalledTimes(1);
@@ -95,7 +95,7 @@ describe("provider stream lifecycle", () => {
     const body = new ReadableStream<Uint8Array>({
       start(c) { c.enqueue(encoder.encode("data: " + "x".repeat(1024 * 1024))); }, cancel,
     });
-    const result = await consumeProviderChatStream({ body, providerType: "OPENAI", onEvent: vi.fn(), timeoutMs: 50 });
+    const result = await consumeProviderChatStream({ body, providerType: "OPENAI", onEvent: vi.fn(), totalTimeoutMs: 50 });
     expect(result.readError).toMatchObject({ kind: "too_large", message: "AI provider stream event is too large" });
     expect(cancel).toHaveBeenCalledTimes(1);
   });

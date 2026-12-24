@@ -1,5 +1,4 @@
 import type { Prisma } from "@prisma/client";
-import type { RoleKey } from "@/lib/auth/rbac";
 import { activeCustomerTeamWhere, serverTeamWhere } from "@/lib/auth/team-scope";
 import { classifyCommandRisk, maxRiskLevel, type CommandRiskLevel } from "@/lib/command/risk-classifier";
 import { createCommandSchema } from "@/lib/command/schema";
@@ -69,17 +68,9 @@ export async function createHostedAction(input: {
   userId: string;
   revalidate?: () => Promise<void>;
   signal?: AbortSignal;
-  /** Optional session for team-scoped server resolution. */
-  session?: HostedActionSession | null;
+  session: HostedActionSession;
 }) {
-  const { conversationId, messageId, tool, userId } = input;
-  const session =
-    input.session ??
-    ({
-      userId,
-      roles: [] as RoleKey[],
-      currentTeamId: null,
-    } satisfies HostedActionSession);
+  const { conversationId, messageId, tool, userId, session } = input;
   input.signal?.throwIfAborted();
   const missing = missingHostedPermission(session, tool.actionType);
   if (missing) throw markNonDisclosingError(new ForbiddenError(t("backend.ai.permissionDenied.required", { permission: missing })));

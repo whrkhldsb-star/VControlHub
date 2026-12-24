@@ -13,7 +13,7 @@ import type { McpCallContext } from "./tool-types";
 export const READ_COMMAND_ACCESS: BearerOperation = { required: ["command:read"], optional: ["server:read", "command:approve"], readOnly: true };
 
 /** The newest characters of each stream an agent gets per target (16 KiB and 8 KiB of ASCII). */
-export const AGENT_OUTPUT_LIMITS = { stdout: 16_384, stderr: 8_192 };
+const AGENT_OUTPUT_LIMITS = { stdout: 16_384, stderr: 8_192 };
 
 export const MAX_WAIT_SECONDS = 60;
 const POLL_INTERVAL_MS = 1_500;

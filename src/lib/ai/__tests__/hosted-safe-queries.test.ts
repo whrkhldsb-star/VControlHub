@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 /**
  * Tests for `executeServerlessQuery` — the AI assistant's read-only tool surface
  * (search_knowledge / list_servers / list_backups / query_traffic /
- * list_scheduled_tasks / list_command_templates / manage_cron).
+ * list_scheduled_tasks / list_command_templates).
  *
  * These are the queries an LLM can invoke on the user's behalf, so the property
  * that matters is that the caller's team scope reaches every one of them. Two
@@ -304,9 +304,9 @@ describe("executeServerlessQuery", () => {
 		});
 	});
 
-	it("requires an approval card to pause or resume a task", async () => {
+	it("never pauses or resumes a task itself: that is a confirmed card", async () => {
 		for (const action of ["pause", "resume"]) {
-			expect(await call("manage_cron", { action, taskId: "t1" })).toMatchObject({ success: false });
+			expect(await call("manage_cron", { action, taskId: "t1" })).toBeNull();
 			expect(mocks.toggleScheduledTask).not.toHaveBeenCalled();
 		}
 	});

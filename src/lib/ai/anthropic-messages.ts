@@ -10,7 +10,7 @@ export type AnthropicMessage = { role: "user" | "assistant"; content: AnthropicB
 const DATA_URL = /^data:([^;,]+);base64,([\s\S]+)$/;
 
 /** Media an attachment carries as a data URL (null for a plain http(s) image URL). */
-export function dataUrlMediaType(url: string): string | null {
+function dataUrlMediaType(url: string): string | null {
 	return DATA_URL.exec(url)?.[1]?.toLowerCase() ?? null;
 }
 

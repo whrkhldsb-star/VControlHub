@@ -1,4 +1,3 @@
-import { sessionHasPermission } from "@/lib/auth/authorization";
 import { serverTeamWhere } from "@/lib/auth/team-scope";
 import { maskSecretsOnly, truncateHeadTail } from "@/lib/command/output-masker";
 import { prisma } from "@/lib/db";
@@ -8,8 +7,6 @@ import { deserializeDialect, sudoFor } from "@/lib/ssh/os-dialect";
 import { buildCommand, parseReadFileOutput } from "./hosted-command-builder";
 import {
   isHostedActionType,
-  permissionDeniedMessage,
-  requiredPermissionForAction,
   SERVERLESS_ACTION_TYPES,
   sessionForTeamScope,
   windowsSupportsAction,
@@ -69,42 +66,30 @@ export async function executeSafeAction(
     teamId: string | null;
     params: Record<string, unknown>;
   },
-  context?: HostedActionExecutionContext,
+  context: HostedActionExecutionContext,
 ): Promise<{ success: boolean; data: unknown; error?: string }> {
-  const locale = context?.locale ?? "zh";
-  if (context && !sessionHasPermission(context.session, context.requiredPermission ?? requiredPermissionForAction(action.actionType))) {
-    return { success: false, data: null, error: permissionDeniedMessage(action.actionType, context.locale) };
-  }
-
-  context?.signal?.throwIfAborted();
+  // Only reads come here, after the chat checked the tool's permissions with this session (frozen for the stream).
+  const locale = context.locale ?? "zh";
+  const scope = sessionForTeamScope(context.session)!;
+  context.signal?.throwIfAborted();
   if (SERVERLESS_ACTION_TYPES.has(action.actionType)) {
-    await context?.revalidate?.();
-    context?.signal?.throwIfAborted();
+    await context.revalidate?.();
+    context.signal?.throwIfAborted();
   }
   const serverlessResult = await executeServerlessQuery(
     { actionType: action.actionType, params: action.params },
-    sessionForTeamScope(context?.session),
-    context?.locale,
-    context?.knowledgeBudget,
+    scope,
+    context.locale,
+    context.knowledgeBudget,
   );
   if (serverlessResult) return serverlessResult;
-
-  if (action.actionType === "run_playbook") {
-    // Dangerous: never auto-execute. Confirm path queues a Playbook run after user approval.
-    return {
-      success: false,
-      data: null,
-      error: t( "backend.ai.runPlaybookRequiresConfirmation", locale),
-    };
-  }
 
   if (!action.serverId || action.teamId === undefined) {
     return { success: false, data: null, error: t( "backend.ai.noServerSpecified", locale), };
   }
 
   // Team-scoped server load (IDOR: never SSH into out-of-team hosts).
-  const scope = sessionForTeamScope(context?.session);
-  const access = scope ? serverTeamWhere(scope, "connect") : { teamId: null };
+  const access = serverTeamWhere(scope, "connect");
   const server = await prisma.server.findFirst({
     where: { id: action.serverId, enabled: true, teamId: action.teamId, AND: [access] },
     include: { sshKey: true },
@@ -124,7 +109,6 @@ export async function executeSafeAction(
     }
     // The services page's own reads, with its access: no command text of their own.
     if (SERVICE_READ_ACTION_TYPES.has(action.actionType)) {
-      if (!scope) return { success: false, data: null, error: t("backend.ai.serverNotFound", locale) };
       return await executeServiceRead(action.actionType, server.id, action.params, scope, locale);
     }
     const dialect = server.osDialect ? deserializeDialect(server.osDialect) : undefined;
@@ -139,7 +123,7 @@ export async function executeSafeAction(
     // Agent first; Linux may fall back to SSH, Windows never does (hard stop in the transport).
     const run = await runDirectServerCommand({
       server, command, teamId: action.teamId, access,
-      timeoutMs: 60_000, signal: context?.signal, revalidate: context?.revalidate, locale,
+      timeoutMs: 60_000, signal: context.signal, revalidate: context.revalidate, locale,
     });
     if (!run.ok) return { success: false, data: null, error: run.error };
     const { result, transport } = run;
@@ -166,7 +150,7 @@ export async function executeSafeAction(
         : undefined,
     };
   } catch (err) {
-    context?.signal?.throwIfAborted();
+    context.signal?.throwIfAborted();
     if (err instanceof ForbiddenError) throw err;
     return {
       success: false,

@@ -57,8 +57,6 @@ export const zh: Record<string, string> = {
 	"backend.ai.cron.cannotResumeStatus": "无法恢复状态为 {status} 的定时任务",
 	"backend.ai.cron.unsupportedAction":
 		"不支持该定时任务操作，请使用 list、pause 或 resume",
-	"backend.ai.runPlaybookRequiresConfirmation":
-		"运行 Playbook 需要用户确认，请使用托管动作确认流程",
 	"backend.ai.noServerSpecified": "未指定服务器",
 	"backend.ai.serverQueryAmbiguous": "“{query}”对应多台服务器：{servers}。请向用户确认是哪一台，或改用其中一台的 serverId。",
 	"backend.ai.serverNotFound": "服务器不存在或无权访问",
@@ -203,8 +201,6 @@ export const en: Record<string, string> = {
 		"Cannot resume a scheduled task in status {status}",
 	"backend.ai.cron.unsupportedAction":
 		"Unsupported scheduled-task action; use list, pause, or resume",
-	"backend.ai.runPlaybookRequiresConfirmation":
-		"Running a playbook requires user confirmation; use the hosted-action confirmation flow",
 	"backend.ai.noServerSpecified": "No server was specified",
 	"backend.ai.serverQueryAmbiguous": "“{query}” fits several servers: {servers}. Ask the user which one is meant, or pass the serverId of one of them.",
 	"backend.ai.serverNotFound": "The server was not found or is not accessible",
