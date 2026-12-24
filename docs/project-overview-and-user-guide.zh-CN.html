@@ -3484,8 +3484,8 @@ sudo npm run admin:reset-2fa -- 账号名
 <p>历史记录按表定期清理，由后台维护任务执行：审计日志默认保留 365 天（<code>AUDIT_RETENTION_DAYS</code>）；Agent 任务和已结束的上传会话保留 30 天，Playbook 运行、同步日志和 ITSM 事件保留 90 天，分享访问日志和云账单同步批次保留 180 天。<code>LOG_RETENTION_DAYS</code> 可为这些表统一指定天数，设为 0 表示不清理。需要长期留存时，应先在外部归档再调短保留期。</p>
 <p><code>.next</code>、编译后的 <code>dist</code> 和 <code>node_modules</code> 属于运行产物；是否保留用于版本回滚可按部署方案决定，不能用它们代替业务数据备份。</p>
 <h3 id="section-21-4">21.4 升级与回滚设计</h3>
-<p>推荐通过生命周期入口或 <code>deploy.sh</code> 部署。当前部署流程会在独立暂存目录准备依赖、生成 Prisma 客户端、构建 Next 和运行时、检查资产，再执行数据库迁移和短时运行产物切换。</p>
-<p>它保留旧运行产物及相关配置，用于新版本健康检查失败时恢复。构建阶段尽量不破坏正在服务的 <code>.next</code>；直接在生产运行目录执行普通构建会受到保护。</p>
+<p>推荐通过生命周期入口或 <code>deploy/upgrade.sh</code> 升级。升级在独立暂存目录准备依赖、生成 Prisma 客户端、构建 Next 和运行时，然后停服务、执行数据库迁移、切换整个发布目录，并按新版本的模板重写 systemd 单元。</p>
+<p>它保留旧程序和被替换的单元文件，用于新版本启动或检查失败时恢复。构建阶段尽量不破坏正在服务的 <code>.next</code>；直接在生产运行目录执行普通构建会受到保护。</p>
 <p>运行产物回滚不等于数据库迁移自动反向执行。涉及数据库结构或业务数据的变更，需要确认旧程序兼容，或使用事先验证的数据库恢复方案。</p>
 <h3 id="section-21-5">21.5 部署后应该验证哪些链路</h3>
 <div class="table-scroll" tabindex="0"><table>
@@ -3548,7 +3548,7 @@ npm run docs:check
 <p>完整本地检查通过 <code>npm run ci:local:full</code>；部署相关检查涵盖 Next／运行时构建、部署资产与 smoke。浏览器测试覆盖 Chromium、Firefox、WebKit，产品工作流包含登录导航、文件、媒体、客户边界、权限撤销及服务器清单等。</p>
 <p>CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用专用隔离账号和临时数据库；不能将为隔离测试编写的初始化／清理流程直接指向生产库。</p>
 <p>测试通过说明相应场景得到验证，不等于第三方云账单、每家 WebDAV 厂商、所有快捷服务和每种 Windows 安装环境都完成了实机认证。</p>
-<p>依据：<a href="../deploy/README.md">部署说明</a>、<a href="../deploy.sh">部署脚本</a>、<a href="windows-development.md">Windows 开发运行</a>、<a href="ci-gates.md">CI 门禁</a>、<a href="../package.json">package scripts</a>。</p>
+<p>依据：<a href="../deploy/README.md">部署说明</a>、<a href="../deploy/upgrade.sh">升级脚本</a>、<a href="windows-development.md">Windows 开发运行</a>、<a href="ci-gates.md">CI 门禁</a>、<a href="../package.json">package scripts</a>。</p>
 <h2 id="workflows">22. 典型完整使用流程</h2>
 <h3 id="section-22-1">22.1 接入一台 Linux 服务器并开始使用</h3>
 <ol>
