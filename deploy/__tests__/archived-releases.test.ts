@@ -64,6 +64,8 @@ describe("the programs upgrades have replaced", () => {
 		const upgrade = (await readFile(path.resolve("deploy/upgrade.sh"), "utf8")).replaceAll("\r\n", "\n");
 		expect(upgrade).toContain([
 			'  mv -T -- "${old}" "${archive}"',
+			// The unit files the new release replaced go with the program they belonged to before any is removed.
+			'  complete_units "${archive}"',
 			'  prune_archived_releases "${APP_DIR}/dist.releases" "${UPGRADE_RELEASES_KEEP:-3}"',
 			'  log "Upgrade completed.',
 		].join("\n"));
