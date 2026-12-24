@@ -30,9 +30,7 @@ import {
 } from "./scan-queue";
 import { runScanTick } from "./scan-job";
 
-export { AI_OPS_SCAN_LEASE_MS, requestAiOpsScan } from "./scan-queue";
-export { collectSystemHealthSignals, latestSnapshotPerServer } from "./scan-signals";
-export { buildExplainableReport } from "./scan-analysis";
+export { requestAiOpsScan } from "./scan-queue";
 
 export async function runAiOpsScanWorkerOnce(
   reason = "manual",

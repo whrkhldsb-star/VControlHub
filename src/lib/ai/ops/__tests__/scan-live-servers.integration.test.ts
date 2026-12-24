@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
-import { collectSystemHealthSignals, latestSnapshotPerServer } from "../scan-worker";
+import { collectSystemHealthSignals, latestSnapshotPerServer } from "../scan-signals";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 /**

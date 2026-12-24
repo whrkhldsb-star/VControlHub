@@ -3,7 +3,8 @@ import {
   jobMocks, backupFailureCountMock, getSettingMock, providerFindFirstMock, sendChatRequestMock,
   alertJobs, boundProvider, configureProvider, platformLocale,
 } from "./scan-worker-fixture";
-import { AI_OPS_SCAN_LEASE_MS, runAiOpsScanWorkerOnce } from "../scan-worker";
+import { AI_OPS_SCAN_LEASE_MS } from "../scan-queue";
+import { runAiOpsScanWorkerOnce } from "../scan-worker";
 import { prisma } from "@/lib/db";
 import { providerConfigurationVersion, serializeAiOpsProviderBinding } from "../provider-binding";
 

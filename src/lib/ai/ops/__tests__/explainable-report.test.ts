@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildExplainableReport } from "../scan-worker";
+import { buildExplainableReport } from "../scan-analysis";
 import { AI_OPS_SAFE_AUTONOMOUS_ACTIONS } from "../types";
 
 describe("AI Ops safe closure", () => {
