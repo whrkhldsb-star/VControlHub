@@ -42,8 +42,10 @@ function olderUnits(app: string, node: string, root: string, port = "4100") {
 	};
 }
 
-/** An installation with older units, upgraded from its own source tree; setup runs last, before the upgrade. */
-async function upgradeInstallation({ port = "4100", fail = "", env: settings = (_root: string) => "", setup = async (_root: string, _units: string) => {} } = {}) {
+type Installation = { port?: string; fail?: string; env?: (root: string) => string; setup?: (root: string, units: string) => Promise<void> };
+
+/** An installation with older units, upgraded from its own source tree; env adds settings, setup runs just before. */
+async function upgradeInstallation({ port = "4100", fail = "", env: settings = () => "", setup = async () => {} }: Installation = {}) {
 	const root = await mkdtemp(path.join(tmpdir(), "vch-upgrade-units-"));
 	roots.push(root);
 	const app = path.join(root, "app");
