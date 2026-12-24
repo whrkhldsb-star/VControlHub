@@ -14,7 +14,8 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { isSensitiveKey, MASKED_VALUE } from "@/lib/settings/field-predicates";
 import { ActionButton } from "@/components/action-button";
-import { CONTROL_CLASS, Notice, Switch } from "@/components/ui-primitives";
+import { Notice, Switch } from "@/components/ui-primitives";
+import { UI_INPUT } from "@/lib/ui/classes";
 import type { RuntimeSettingSummaryDto as RuntimeSettingSummary } from "@/lib/settings/runtime-dto";
 import { runtimeSummaryLabels } from "@/lib/settings/runtime-labels";
 import type { FieldDef } from "./field-schema";
@@ -236,7 +237,7 @@ export function SelectField({
         disabled={disabled}
         aria-describedby={describedBy}
         aria-invalid={error ? true : undefined}
-        className={CONTROL_CLASS}
+        className={UI_INPUT}
       >
         {options.map((opt) => (
           <option key={opt.value} value={opt.value} className="bg-[var(--surface)] text-[var(--text-primary)]">
@@ -363,7 +364,7 @@ export function InputField({
         disabled={disabled}
         aria-describedby={describedBy}
         aria-invalid={error ? true : undefined}
-        className={CONTROL_CLASS}
+        className={UI_INPUT}
       />
       {error && <FieldError id={errorId}>{error}</FieldError>}
       {showHighRiskWarning && <HighRiskBlurWarning id={warningId} />}
@@ -433,7 +434,7 @@ export function TextAreaField({
         }
         aria-invalid={error ? true : undefined}
         rows={4}
-        className={`${CONTROL_CLASS} min-h-[6rem] resize-y`}
+        className={`${UI_INPUT} min-h-[6rem] resize-y`}
       />
       {error && <FieldError id={errorId}>{error}</FieldError>}
       {showHighRiskWarning && <HighRiskBlurWarning id={warningId} />}

@@ -3,13 +3,14 @@
 import { useCallback, useMemo, useState } from "react";
 import { useUrlQueryState } from "@/lib/hooks/use-url-query-state";
 import { EmptyState, ListPanel, Toolbar } from "@/components/page-shell";
-import { CONTROL_CLASS, Notice } from "@/components/ui-primitives";
+import { Notice } from "@/components/ui-primitives";
 import { PaginatedList } from "@/components/paginated-list";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import type { OperationTask } from "@/lib/operation-task/dto";
 import { COMMAND_ORIGIN_FILTERS, parseCommandOriginFilter } from "@/lib/command/filed-through";
 import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
+import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
 import { AuditChainDrawer } from "@/components/audit-chain-drawer";
 import { ActionButton, ButtonLink } from "@/components/action-button";
@@ -256,7 +257,7 @@ export function OperationTaskListClient({
             onChange={(event) => setNeedle(event.target.value)}
             placeholder={t("operationTasksPage.filter.searchPlaceholder")}
             aria-label={t("operationTasksPage.filter.search")}
-            className={`${CONTROL_CLASS} w-full`}
+            className={`${UI_INPUT} w-full`}
           />
         </label>
         {/* Two by two on a phone: in a row each they filled its first screen, and the list began below it. */}
@@ -267,7 +268,7 @@ export function OperationTaskListClient({
             data-input
             value={statusFilter}
             onChange={(event) => setStatusFilter(event.target.value as typeof statusFilter)}
-            className={`${CONTROL_CLASS} w-full sm:w-auto sm:min-w-32`}
+            className={`${UI_INPUT} w-full sm:w-auto sm:min-w-32`}
           >
             {statusFilters.map((filter) => <option key={filter.value} value={filter.value}>{filter.label}</option>)}
           </select>
@@ -278,7 +279,7 @@ export function OperationTaskListClient({
             data-input
             value={taskTypeFilter}
             onChange={(event) => setTaskTypeFilter(event.target.value)}
-            className={`${CONTROL_CLASS} w-full sm:w-auto sm:min-w-44`}
+            className={`${UI_INPUT} w-full sm:w-auto sm:min-w-44`}
           >
             <option value="all">{t("operationTasksPage.filter.allTypes")}</option>
             {taskTypeOptions.map((taskType) => <option key={taskType} value={taskType}>{getTaskTypeLabel(t, taskType)}</option>)}
@@ -290,7 +291,7 @@ export function OperationTaskListClient({
             data-input
             value={sourceFilter}
             onChange={(event) => setSourceFilter(event.target.value)}
-            className={`${CONTROL_CLASS} w-full sm:w-auto sm:min-w-32`}
+            className={`${UI_INPUT} w-full sm:w-auto sm:min-w-32`}
           >
             <option value="all">{t("requestsPage.originFilter.all")}</option>
             {COMMAND_ORIGIN_FILTERS.map((origin) => <option key={origin} value={origin.toLowerCase()}>{t(`requestsPage.originFilter.${origin}`)}</option>)}
@@ -302,7 +303,7 @@ export function OperationTaskListClient({
             data-input
             value={sort}
             onChange={(event) => setSort(event.target.value as typeof sort)}
-            className={`${CONTROL_CLASS} w-full sm:w-auto sm:min-w-36`}
+            className={`${UI_INPUT} w-full sm:w-auto sm:min-w-36`}
           >
             {sortOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
           </select>

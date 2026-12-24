@@ -137,9 +137,6 @@ export function ProgressBar({
 	);
 }
 
-// compat(remove by 2027-01-31): the old name of UI_INPUT; the settings fields and the task list still use it, and are being changed elsewhere.
-export const CONTROL_CLASS = UI_INPUT;
-
 export function Input({
 	className,
 	hasError,

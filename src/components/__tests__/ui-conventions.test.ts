@@ -266,7 +266,7 @@ describe("UI conventions", () => {
 				for (const tag of openingTags(source, name)) {
 					if (/type="(?:checkbox|radio|file|hidden|range|color)"/.test(tag)) continue;
 					const className = classNameOf(tag);
-					if (/UI_INPUT|ui-control|CONTROL_CLASS|inputClass|selectClass/.test(className)) continue;
+					if (/UI_INPUT|ui-control|inputClass|selectClass/.test(className)) continue;
 					if (CHROME_BORDER.test(className) || CHROME_RADIUS.test(className) || /bg-\[var\(--input-bg\)\]/.test(className)) offenders.push(`${file}: <${name}>`);
 				}
 			}
