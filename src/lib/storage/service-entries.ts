@@ -1,3 +1,4 @@
+import { formatBytes } from "@/lib/format/bytes";
 import { serializeEntrySize } from "@/lib/storage/serialize-bigint";
 import { serializeBigInt } from "@/lib/format/bigint-json";
 import { isCaseInsensitiveStorageNode, resolveStoragePathWithinBase } from "./path-utils";
@@ -65,15 +66,6 @@ export function isEditableTextFile(input: {
   return EDITABLE_TEXT_MIME_PREFIXES.some(prefix => mime.startsWith(prefix)) ||
     EDITABLE_TEXT_MIME_TYPES.has(mime) ||
     EDITABLE_TEXT_EXTENSIONS.has(path.extname(input.name).toLowerCase());
-}
-
-export function formatFileSize(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes < 0) return "-";
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  if (bytes < 1024 * 1024 * 1024)
-    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
 type FileEntryListRow = Prisma.FileEntryGetPayload<{
@@ -528,7 +520,7 @@ export async function listFileEntries(
 
     return {
       ...toEntrySummary<FileEntryListRow>(entry),
-      sizeLabel: entry.size == null ? "-" : formatFileSize(Number(entry.size)),
+      sizeLabel: entry.size == null ? "-" : formatBytes(entry.size),
       directAccess,
       // Drafts use either the local editor or the SSH-bound editor.
       localEditable: (capabilities.transport === "filesystem" || capabilities.serverBinding === "ssh") &&
@@ -582,6 +574,6 @@ export async function listDeletedFileEntries(
 
   return entries.map((entry: DeletedFileEntryRow) => ({
     ...toEntrySummary<DeletedFileEntryRow>(entry),
-    sizeLabel: entry.size == null ? "-" : formatFileSize(Number(entry.size)),
+    sizeLabel: entry.size == null ? "-" : formatBytes(entry.size),
   }));
 }

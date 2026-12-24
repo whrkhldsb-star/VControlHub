@@ -43,7 +43,7 @@ const PAGES = closed("app", "src/components cannot import src/app: move what bot
 const UI = closed("app|components", "src/lib cannot import the UI: move what both need into src/lib (AGENTS.md §1).");
 
 /** Helpers that exist once. Others by these names are copies; the shared one says so where it stands. */
-const SHARED_HELPERS = "/^(isRecord|isLeaseLostError|getWorkerState|formatBytes|formatTime|formatSize|readCookie|extractCookie|hasActive\\w*Job)$/";
+const SHARED_HELPERS = "/^(isRecord|isLeaseLostError|getWorkerState|formatBytes|formatTime|formatSize|formatFileSize|readCookie|extractCookie|hasActive\\w*Job)$/";
 const FUNCTION = "/^(ArrowFunctionExpression|FunctionExpression)$/";
 const EQUALS = "[operator=/^[!=]==?$/]";
 /** A part of an expression that reads the field: `a.field`, `a?.field`, `(a as B).field`, `a.field!`. */
