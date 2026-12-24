@@ -126,6 +126,9 @@ export function ServerCardEditForm({
 
   return (
     <form
+      // After a saved change React puts every field back to its first value, and a mounted <select> does not follow a
+      // new default: what was saved last would be sent back by the next save. The form starts anew with it instead.
+      key={JSON.stringify([sshKeyId, costCurrency, syncTargetAuth, billing])}
       ref={formRef}
       action={editAction}
       onSubmit={captureBeforeSubmit}

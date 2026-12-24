@@ -313,7 +313,9 @@ banner is not in that sum, and it pushes the page's foot off the screen.
 - A form with an action (`useActionState`) keeps what was typed when the
   action answers with an error: React resets uncontrolled fields after any answer,
   so wire `usePreservedActionForm` (`src/lib/forms/use-preserved-action-form.ts`)
-  into the form. File inputs cannot be restored; say so near them.
+  into the form. File inputs cannot be restored; say so near them. After a success the fields go back to
+  their first values, and a `<select defaultValue>` that stays mounted does not follow a new one: give a form that
+  stays open a `key` made of what was saved.
 - What people make, they can change: an edit opens the form it was made
   with, filled in, titled with what is edited ("编辑定时任务：名称") and
   submitted with "保存修改". It sends only the fields that changed — re-sent
