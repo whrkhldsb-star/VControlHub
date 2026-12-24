@@ -14,10 +14,11 @@ import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { AlertTriangle } from "@/components/icons";
 
-import { SshDeleteDialog } from "./ssh-file-manager-dialogs";
+import { ConfirmDialog } from "./confirm-dialog";
 import { SshFileList, SshUploadProgressList } from "./ssh-file-manager-list";
 import { DirEntry, getCsrfToken, SshFileManagerHeader, UploadProgress } from "./ssh-file-manager-parts";
 import { getErrorMessage } from "@/lib/http/error-message";
+import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { randomId } from "@/lib/ui/random-id";
 
 export type SshFileManagerProps = {
@@ -39,6 +40,7 @@ export function SshFileManager({ serverId, visible }: SshFileManagerProps) {
   const [renameTarget, setRenameTarget] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [pendingDeleteEntry, setPendingDeleteEntry] = useState<DirEntry | null>(null);
+  const { run, busyKey } = useAsyncAction();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const listAbortRef = useRef<AbortController | null>(null);
   const requestedPathRef = useRef("");
@@ -181,46 +183,43 @@ export function SshFileManager({ serverId, visible }: SshFileManagerProps) {
     );
   }
 
+  /** The dialog waits for it, and says why it failed. */
   async function handleDelete(entry: DirEntry) {
     const filePath = currentPath.replace(/\/$/, "") + "/" + entry.name;
-    try {
-      await api.delete(`/api/servers/${serverId}/sftp/delete?path=${encodeURIComponent(filePath)}`);
-      if (requestedPathRef.current !== currentPath) return;
-      setPendingDeleteEntry(null);
-      loadDir(currentPath);
-    } catch (err) {
-      if (requestedPathRef.current === currentPath) setError(getErrorMessage(err, t("sshFileManager.deleteFailed")));
-    }
+    await api.delete(`/api/servers/${serverId}/sftp/delete?path=${encodeURIComponent(filePath)}`);
+    if (requestedPathRef.current !== currentPath) return;
+    setPendingDeleteEntry(null);
+    loadDir(currentPath);
   }
 
-  async function handleMkdir() {
+  /** Writes to the folder on screen, once at a time; a second press while the server has not answered does nothing. */
+  function change(key: "mkdir" | "rename", fallback: string, request: () => Promise<unknown>, close: () => void) {
+    void run(key, async () => {
+      await request();
+      if (requestedPathRef.current !== currentPath) return;
+      close();
+      loadDir(currentPath);
+    }, { fallback, onError: (message) => { if (requestedPathRef.current === currentPath) setError(message); } });
+  }
+
+  function handleMkdir() {
     const name = mkdirName.trim();
     if (!name) return;
     const newPath = currentPath.replace(/\/$/, "") + "/" + name;
-    try {
-      await api.post(`/api/servers/${serverId}/sftp/mkdir`, { path: newPath });
-      if (requestedPathRef.current !== currentPath) return;
+    change("mkdir", t("sshFileManager.mkdirFailed"), () => api.post(`/api/servers/${serverId}/sftp/mkdir`, { path: newPath }), () => {
       setShowMkdir(false);
       setMkdirName("");
-      loadDir(currentPath);
-    } catch (err) {
-      if (requestedPathRef.current === currentPath) setError(getErrorMessage(err, t("sshFileManager.mkdirFailed")));
-    }
+    });
   }
 
-  async function handleRename() {
+  function handleRename() {
     if (!renameTarget || !renameValue.trim()) return;
     const oldPath = currentPath.replace(/\/$/, "") + "/" + renameTarget;
     const newPath = currentPath.replace(/\/$/, "") + "/" + renameValue.trim();
-    try {
-      await api.post(`/api/servers/${serverId}/sftp/rename`, { oldPath, newPath });
-      if (requestedPathRef.current !== currentPath) return;
+    change("rename", t("sshFileManager.renameFailed"), () => api.post(`/api/servers/${serverId}/sftp/rename`, { oldPath, newPath }), () => {
       setRenameTarget(null);
       setRenameValue("");
-      loadDir(currentPath);
-    } catch (err) {
-      if (requestedPathRef.current === currentPath) setError(getErrorMessage(err, t("sshFileManager.renameFailed")));
-    }
+    });
   }
 
   function onDragOver(e: React.DragEvent) {
@@ -246,11 +245,18 @@ export function SshFileManager({ serverId, visible }: SshFileManagerProps) {
 
   return (
     <div className="flex max-h-[50vh] w-full shrink-0 flex-col gap-2 overflow-y-auto lg:ml-3 lg:max-h-none lg:w-72" data-testid={`ssh-file-manager-${serverId}`}>
-      <SshFileManagerHeader breadcrumbs={breadcrumbs} disabled={loading || !currentPath} fileInputRef={fileInputRef} mkdirName={mkdirName} onMkdir={handleMkdir} onNavigateToBreadcrumb={navigateToBreadcrumb} onGoUp={canGoUp ? navigateUp : undefined} onSelectFiles={handleUpload} setMkdirName={setMkdirName} setShowMkdir={setShowMkdir} showMkdir={showMkdir} t={t} />
+      <SshFileManagerHeader breadcrumbs={breadcrumbs} disabled={loading || !currentPath} creating={busyKey === "mkdir"} fileInputRef={fileInputRef} mkdirName={mkdirName} onMkdir={handleMkdir} onNavigateToBreadcrumb={navigateToBreadcrumb} onGoUp={canGoUp ? navigateUp : undefined} onSelectFiles={handleUpload} setMkdirName={setMkdirName} setShowMkdir={setShowMkdir} showMkdir={showMkdir} t={t} />
       {error && <div className="flex items-center gap-2 rounded-xl border border-[var(--danger-border)] px-3 py-2 text-xs text-[var(--danger)]"><AlertTriangle size={14} className="shrink-0" aria-hidden="true" /><span>{error}</span></div>}
       <SshUploadProgressList uploads={uploads} />
-      <SshFileList dragOver={dragOver} entries={entries} error={error} loading={loading} onDelete={setPendingDeleteEntry} onDownload={handleDownload} onDragLeave={onDragLeave} onDragOver={onDragOver} onDrop={onDrop} onNavigateInto={navigateInto} onGoUp={canGoUp ? navigateUp : undefined} onRename={handleRename} renameTarget={renameTarget} renameValue={renameValue} selectedEntry={selectedEntry} setRenameTarget={setRenameTarget} setRenameValue={setRenameValue} setSelectedEntry={setSelectedEntry} t={t} />
-      <SshDeleteDialog entry={pendingDeleteEntry} onCancel={() => setPendingDeleteEntry(null)} onConfirm={(entry) => void handleDelete(entry)} t={t} />
+      <SshFileList dragOver={dragOver} entries={entries} error={error} loading={loading} onDelete={setPendingDeleteEntry} onDownload={handleDownload} onDragLeave={onDragLeave} onDragOver={onDragOver} onDrop={onDrop} onNavigateInto={navigateInto} onGoUp={canGoUp ? navigateUp : undefined} onRename={handleRename} renaming={busyKey === "rename"} renameTarget={renameTarget} renameValue={renameValue} selectedEntry={selectedEntry} setRenameTarget={setRenameTarget} setRenameValue={setRenameValue} setSelectedEntry={setSelectedEntry} t={t} />
+      <ConfirmDialog
+        open={pendingDeleteEntry !== null}
+        title={t(pendingDeleteEntry?.isDirectory ? "sshFileManager.deleteFolderTitle" : "sshFileManager.deleteFileTitle")}
+        description={pendingDeleteEntry ? t("sshFileManager.confirmDelete", { name: pendingDeleteEntry.name }) : ""}
+        cancelLabel={t("common.cancel")} confirmLabel={t("common.confirmDelete")} errorFallback={t("sshFileManager.deleteFailed")} closeOnBackdrop={false}
+        onCancel={() => setPendingDeleteEntry(null)}
+        onConfirm={() => pendingDeleteEntry ? handleDelete(pendingDeleteEntry) : undefined}
+      />
     </div>
   );
 }

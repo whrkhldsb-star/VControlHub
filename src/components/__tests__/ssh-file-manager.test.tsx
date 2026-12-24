@@ -7,10 +7,11 @@ import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 const { mocks } = vi.hoisted(() => ({
 	mocks: {
 		post: vi.fn(),
+		delete: vi.fn(),
 	},
 }));
 
-vi.mock("@/lib/http/api-client", () => ({ api: { post: mocks.post } }));
+vi.mock("@/lib/http/api-client", () => ({ api: { post: mocks.post, delete: mocks.delete } }));
 vi.mock("@/lib/http/csrf-token", () => ({ getCsrfTokenFromCookie: () => "csrf-token-from-cookie" }));
 
 const fileEntries = [
@@ -201,6 +202,38 @@ describe("SshFileManager", () => {
 				expect.objectContaining({ path: expect.any(String) }),
 			);
 		});
+	});
+
+	it("asks for a new folder once, however often Enter is pressed before the server answers", async () => {
+		let answer!: () => void;
+		mocks.post.mockImplementation(async (url: string) => {
+			if (url.includes("/sftp/list")) return { path: "/root", entries: fileEntries };
+			return new Promise((resolve) => { answer = () => resolve({}); });
+		});
+		render(<SshFileManager serverId="srv1" visible={true} />);
+		await screen.findByText("report.txt");
+		fireEvent.click(screen.getByRole("button", { name: "新建文件夹" }));
+		const input = screen.getByPlaceholderText("文件夹名称…");
+		fireEvent.change(input, { target: { value: "newdir" } });
+		fireEvent.keyDown(input, { key: "Enter" });
+		fireEvent.keyDown(input, { key: "Enter" });
+		expect(mocks.post.mock.calls.filter(([url]) => String(url).includes("/sftp/mkdir"))).toHaveLength(1);
+		await act(async () => answer());
+		expect(screen.queryByPlaceholderText("文件夹名称…")).not.toBeInTheDocument();
+	});
+
+	it("deletes once and says in the dialog why it did not work", async () => {
+		let refuse!: () => void;
+		mocks.delete.mockImplementation(() => new Promise((_, reject) => { refuse = () => reject(new Error("权限不足")); }));
+		render(<SshFileManager serverId="srv1" visible={true} />);
+		fireEvent.click(await screen.findByText("report.txt"));
+		fireEvent.click(document.querySelector('[data-ssh-file-entry="report.txt"]')!.querySelector('[aria-label*="删除"]')!);
+		const confirm = await screen.findByRole("button", { name: "确认删除" });
+		fireEvent.click(confirm);
+		fireEvent.click(confirm);
+		expect(mocks.delete).toHaveBeenCalledTimes(1);
+		await act(async () => refuse());
+		expect(await screen.findByRole("dialog")).toHaveTextContent("权限不足");
 	});
 
 	it("falls back to / when the account's start directory cannot be listed", async () => {
