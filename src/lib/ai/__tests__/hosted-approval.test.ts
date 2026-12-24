@@ -495,6 +495,13 @@ describe("AI hosted action approvals", () => {
 
 		await propose({ configPath: "/etc/app.conf", content: "listen 8080;", reason: "tune" });
 		expect(prismaMock.aiHostedAction.create).toHaveBeenCalledTimes(1);
+
+		// Many models fill every optional parameter they do not use with null: that means "not given". A null required one
+		// is still refused.
+		await propose({ configPath: "/etc/app.conf", content: "listen 8080;", reason: "tune", serverQuery: null, allowTruncation: null });
+		expect(prismaMock.aiHostedAction.create).toHaveBeenCalledTimes(2);
+		await expect(propose({ configPath: "/etc/app.conf", content: null, reason: "tune" })).rejects.toThrow();
+		expect(prismaMock.aiHostedAction.create).toHaveBeenCalledTimes(2);
 	});
 
 	it("cuts the assistant's reason to what a command request takes", async () => {

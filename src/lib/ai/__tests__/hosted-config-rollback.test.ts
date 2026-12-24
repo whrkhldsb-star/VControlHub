@@ -110,12 +110,20 @@ describe("one-click config rollback (R20 Item 5)", () => {
     await expect(requestConfigRollback("act_src", requester)).rejects.toThrow();
     liveSource(source({ result: JSON.stringify({ configChange: { v: 1, path: "/etc/nginx/nginx.conf", backupId: null, status: "failed:before_changed" } }) }));
     await expect(requestConfigRollback("act_src", requester)).rejects.toThrow();
-    // An administrator may roll back any requester's change of the selected customer: the source is scoped to
-    // the customer, not to the caller (an account without that standing is scoped to its own: provider-refusals-and-rollback-rights.test.ts).
-    expect(prismaMock.aiHostedAction.findFirst).toHaveBeenCalledWith(expect.objectContaining({
-      where: { id: "act_src", teamId: "team_a" },
-    }));
     expect(prismaMock.aiHostedAction.create).not.toHaveBeenCalled();
+  });
+
+  it("finds someone else's change only for an account that may roll back anyone's", async () => {
+    const { requestConfigRollback } = await import("../hosted-config-rollback");
+    const theirs = source({ requesterId: "user_2" });
+    // The source query is the only scope: a row of another requester comes back only when it does not name the caller.
+    prismaMock.aiHostedAction.findFirst.mockImplementation(async (args: { where: Record<string, unknown> }) =>
+      args.where.actionType === "rollback_config" || (args.where.requesterId !== undefined && args.where.requesterId !== theirs.requesterId) ? null : theirs);
+    const operator = { userId: "user_1", roles: [] as RoleKey[], permissions: ["ai:chat", "server:ssh", "command:create"] as Permission[], currentTeamId: "team_a" };
+    await expect(requestConfigRollback("act_src", operator)).rejects.toThrow();
+    expect(prismaMock.aiHostedAction.create).not.toHaveBeenCalled();
+    // An administrator rolls back any requester's change of the selected customer.
+    expect((await requestConfigRollback("act_src", requester)).created).toBe(true);
   });
 
   it("requires an explicit force when the change recorded no afterSha256", async () => {

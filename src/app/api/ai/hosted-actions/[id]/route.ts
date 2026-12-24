@@ -64,15 +64,9 @@ export async function PATCH(
       const { id } = await params;
 
       if (body.action === "confirm" || body.action === "approve") {
-        const confirmOptions =
-          body.editedCommand !== undefined || body.acknowledgeCritical !== undefined
-            ? { editedCommand: body.editedCommand, acknowledgeCritical: body.acknowledgeCritical }
-            : undefined;
         const decisionResult = body.action === "confirm"
-          ? (confirmOptions ? await confirmHostedAction(id, session, confirmOptions) : await confirmHostedAction(id, session))
-          : body.acknowledgeCritical !== undefined
-            ? await approveHostedAction(id, session, { acknowledgeCritical: body.acknowledgeCritical })
-            : await approveHostedAction(id, session);
+          ? await confirmHostedAction(id, session, { editedCommand: body.editedCommand, acknowledgeCritical: body.acknowledgeCritical })
+          : await approveHostedAction(id, session, { acknowledgeCritical: body.acknowledgeCritical });
         await auditUserAction(
           session.userId,
           "ai.hosted-action.update",

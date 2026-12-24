@@ -241,7 +241,7 @@ describe("AI API shared guard migration", () => {
     // is enforced in the service layer, not via requireApiSession.
     expect(mocks.requireApiPermission).toHaveBeenCalledWith("ai:chat");
     expect(mocks.requireApiPermission).not.toHaveBeenCalledWith("ai:action:approve");
-    expect(mocks.confirmHostedAction).toHaveBeenCalledWith("a1", session);
+    expect(mocks.confirmHostedAction).toHaveBeenCalledWith("a1", session, {});
   });
 
   it("keeps admin approval/rejection protected by ai:action:approve in the service layer", async () => {
@@ -254,7 +254,7 @@ describe("AI API shared guard migration", () => {
       { params: Promise.resolve({ id: "a1" }) },
     );
     expect(approveResponse.status).toBe(200);
-    expect(mocks.approveHostedAction).toHaveBeenCalledWith("a1", session);
+    expect(mocks.approveHostedAction).toHaveBeenCalledWith("a1", session, {});
   });
 
   it("uses shared guard for AI conversation list/create/update/delete routes", async () => {

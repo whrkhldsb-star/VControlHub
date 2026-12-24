@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const db = vi.hoisted(() => {
@@ -35,13 +33,6 @@ beforeEach(() => {
 /* ── Polish ─────────────────────────────────────────────────────────── */
 
 describe("polish", () => {
-  it("strips null optional arguments before a tool call is validated", () => {
-    const service = readFileSync(path.resolve(process.cwd(), "src/lib/ai/hosted-proposals.ts"), "utf8");
-    expect(service).toMatch(/Object\.entries\(input\.args\)\.filter\(\(\[key, value\]\) => value !== null \|\| required\.includes\(key\)\)/);
-    // A required argument that is null is still refused (it is kept, and fails the type check).
-    expect(service).toMatch(/required\.some\(\(key\) => !Object\.hasOwn\(callArgs, key\)\)/);
-  });
-
   describe("the provider's reason for refusing a request", () => {
     it("directs a missing chat endpoint to the address and interface settings", () => {
       const error = new AiProviderHttpError("request rejected", 404, '{"error":{"message":"No such endpoint"}}', null);
@@ -89,9 +80,6 @@ describe("polish", () => {
     // Without the right to manage servers, or without a reviewing role: only one's own.
     expect(mayRollbackOthersConfigChange({ ...base, permissions: ["command:approve", "server:ssh"] })).toBe(false);
     expect(mayRollbackOthersConfigChange({ ...base, permissions: ["server:write", "server:ssh", "command:create"] })).toBe(false);
-    const rollback = readFileSync(path.resolve(process.cwd(), "src/lib/ai/hosted-config-rollback.ts"), "utf8");
-    expect(rollback).toMatch(/const requesterScope = mayRollbackOthersConfigChange\(session\) \? \{\} : \{ requesterId: session\.userId \};/);
-    expect(rollback).toMatch(/where: \{ id: sourceActionId, \.\.\.requesterScope, \.\.\.actionScope \}/);
   });
 
   it("keeps every new server sentence in both languages", () => {

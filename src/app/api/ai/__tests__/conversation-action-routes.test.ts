@@ -101,7 +101,7 @@ describe("AI conversation, hosted action and ops log routes", () => {
 
 	it("hosted action decisions delegate their permission checks to the service and audit the decision", async () => {
 		expect((await hosted.PATCH(req("PATCH", "http://local/api/ai/hosted-actions/c_1", { action: "approve" }), { params })).status).toBe(200);
-		expect(mocks.approveHostedAction).toHaveBeenCalledWith("c_1", expect.objectContaining({ userId: "u_cust" }));
+		expect(mocks.approveHostedAction).toHaveBeenCalledWith("c_1", expect.objectContaining({ userId: "u_cust" }), {});
 		expect(mocks.auditUserAction).toHaveBeenCalledWith("u_cust", "ai.hosted-action.update", { actionId: "c_1", decision: "approve" }, undefined, "team_1");
 
 		const rejected = await hosted.PATCH(req("PATCH", "http://local/api/ai/hosted-actions/c_1", { action: "reject", reason: "no" }), { params });
