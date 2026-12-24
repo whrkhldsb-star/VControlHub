@@ -224,6 +224,17 @@ process.exit(result.status ?? 2);
     expect((await readdir(backups)).filter((name) => name.startsWith("files-fifo"))).toEqual([]);
   });
 
+  it("keeps the previous backup, and names the statement, when the restore would refuse the new dump", async () => {
+    // Such a dump was published as a good backup, and the run aged out an older one the restore takes.
+    const previous = path.join(backups, "fixture_20260101_000000.sql.gz");
+    await writeFile(previous, gzipSync(storageDump()));
+    const old = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000);
+    await utimes(previous, old, old);
+    await fakeDump(`process.stdout.write(${JSON.stringify(`CREATE VIEW public.report AS\n SELECT 1 AS id;\n${storageDump()}`)});`);
+    await expect(runFile(process.execPath, [runner], { env })).rejects.toMatchObject({ stderr: expect.stringContaining("CREATE VIEW public.report AS SELECT 1 AS id;") });
+    expect(await readdir(backups)).toEqual(["fixture_20260101_000000.sql.gz"]);
+  });
+
   it.skipIf(typeof process.getuid !== "function" || process.getuid() !== 0)("gives files restored by root to the owner of the installation, so the service can write them", async () => {
     // The documented offline restore runs as root; its files stayed root's and uploads then failed with EACCES.
     const archive = path.join(backups, "files-owner.tar.gz");

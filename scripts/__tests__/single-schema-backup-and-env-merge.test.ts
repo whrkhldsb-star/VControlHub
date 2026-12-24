@@ -14,7 +14,7 @@ import {
 const root = process.cwd();
 const readText = (rel: string) => readFileSync(path.join(root, rel), "utf8");
 
-async function runFilter(sql: string, options: { dropRestrictLines?: boolean; targetSchema?: string | null }) {
+async function runFilter(sql: string, options: { targetSchema: string }) {
 	const filter = createPsqlMetaCommandFilter(options);
 	const out: string[] = [];
 	async function* chunks() {
@@ -59,7 +59,7 @@ describe("Backup isolation and installation environments", () => {
 				"",
 			].join("\n");
 
-			const filtered = await runFilter(dump, { dropRestrictLines: true, targetSchema: "public" });
+			const filtered = await runFilter(dump, { targetSchema: "public" });
 			expect(filtered).not.toContain("DROP SCHEMA IF EXISTS public;");
 			expect(filtered).not.toContain("CREATE SCHEMA public;");
 			expect(filtered).not.toContain("ALTER SCHEMA public OWNER TO postgres;");
@@ -81,7 +81,7 @@ describe("Backup isolation and installation environments", () => {
 			"SET search_path = tenant_b, pg_catalog;\n",
 		])("refuses legacy unfiltered dump statement touching another schema: %s", async (stmt) => {
 			await expect(
-				runFilter(stmt, { dropRestrictLines: true, targetSchema: "public" }),
+				runFilter(stmt, { targetSchema: "public" }),
 			).rejects.toThrow(/out-of-scope schema/i);
 		});
 	});

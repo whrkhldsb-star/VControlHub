@@ -676,23 +676,12 @@ export function applicationSchema(env) {
 }
 
 const ALLOWED_PSQL_META_LINE = /^[ \t]*\\(?:un)?restrict(?:\s+[A-Za-z0-9_-]+)?[ \t]*$/;
-// Only match pg_dump's exact single-statement `COPY [schema.]table [(cols)] FROM stdin;`
-// with no embedded semicolons, comments, or subqueries so a crafted line like
-// `COPY (SELECT 1) TO STDOUT; -- FROM stdin;` cannot flip `inCopyData = true`.
-const COPY_FROM_STDIN_LINE =
-  /^[ \t]*COPY[ \t]+(?:[A-Za-z_][A-Za-z0-9_$]*|"[^"\r\n]+")(?:\.(?:[A-Za-z_][A-Za-z0-9_$]*|"[^"\r\n]+"))?[ \t]*(?:\([^;()\r\n]*\))?[ \t]+FROM[ \t]+stdin[ \t]*;[ \t]*$/i;
-const SAFE_STANDARD_CONFORMING_STRINGS_LINE =
-  /^[ \t]*(?:SET[ \t]+(?:(?:SESSION|LOCAL)[ \t]+)?standard_conforming_strings[ \t]*(?:=|TO)[ \t]*'?on'?|SELECT[ \t]+pg_catalog\.set_config\(\s*'standard_conforming_strings'\s*,\s*'on'\s*,\s*(?:true|false)\s*\))[ \t]*;[ \t]*$/i;
 // Allow all valid PostgreSQL server/database encodings (e.g. UTF8, SQL_ASCII,
 // LATIN1..10, EUC_*, WIN*, KOI8*) while refusing client-only encodings whose
 // multibyte trailing 0x5C bytes can eat `\'` escapes (SJIS, SHIFT_JIS_2004,
 // BIG5, GBK, GB18030, UHC, JOHAB).
 const SAFE_CLIENT_ENCODING_LINE =
   /^[ \t]*SET[ \t]+(?:(?:SESSION|LOCAL)[ \t]+)?(?:client_encoding[ \t]*(?:=|TO)|NAMES)[ \t]*'?(?:UTF8|UNICODE|SQL_ASCII|LATIN(?:[1-9]|10)|ISO_8859_[5678]|WIN(?:866|874|125[0-8])|KOI8[RU]|EUC_(?:JP|CN|KR|TW|JIS_2004)|MULE_INTERNAL)'?[ \t]*;[ \t]*$/i;
-// Explicit allowlist of pg_dump's literal set_config() calls; any other set_config()
-// (including quoted `"set_config"`, split across lines, or inside DO $$...$$) is refused.
-const SAFE_PG_DUMP_SET_CONFIG_LINE =
-  /^[ \t]*SELECT[ \t]+pg_catalog\.set_config\(\s*'(?:search_path|check_function_bodies|xmloption|client_min_messages|row_security|lock_timeout|idle_in_transaction_session_timeout|statement_timeout|transaction_timeout|default_tablespace|default_table_access_method)'\s*,\s*'[^'\\]*'\s*,\s*(?:true|false)\s*\)[ \t]*;[ \t]*$/i;
 const SQL_IDENT_CHAR = /[A-Za-z0-9_$\x80-\xff]/;
 
 /**
@@ -741,7 +730,8 @@ export function psqlSupportsRestrict(versionOutput) {
  * meta-commands (e.g. `\!`, `\copy`, `\o`, `\i`, `\gexec`, `\setenv`), tracking
  * single-quoted strings, double-quoted identifiers, dollar-quoted strings, and
  * SQL comments across lines so legitimate string contents pass while CVE-2025-8714
- * style command injections fail fast before psql reads them.
+ * style command injections fail fast before psql reads them. Records in
+ * `terminators` where each statement on the line ends.
  */
 function scanSqlLineForMetaCommands(line, state, terminators) {
   const startedClean = !state.inSingleQuote && !state.inDoubleQuote && !state.dollarTag && state.blockCommentDepth === 0;
@@ -751,9 +741,6 @@ function scanSqlLineForMetaCommands(line, state, terminators) {
       throw new Error("Disallowed psql meta-command in database dump");
     }
   }
-  let activeCode = "";
-  let unquotedCode = "";
-  let dollarCode = "";
   let justClosedDollar = false;
   let i = 0;
   while (i < line.length) {
@@ -761,15 +748,7 @@ function scanSqlLineForMetaCommands(line, state, terminators) {
     const next = line[i + 1];
     if (state.blockCommentDepth > 0) {
       if (ch === "/" && next === "*") { state.blockCommentDepth += 1; i += 2; continue; }
-      if (ch === "*" && next === "/") {
-        state.blockCommentDepth -= 1;
-        if (state.blockCommentDepth === 0) {
-          activeCode += " ";
-          unquotedCode += " ";
-        }
-        i += 2;
-        continue;
-      }
+      if (ch === "*" && next === "/") { state.blockCommentDepth -= 1; i += 2; continue; }
       i += 1;
       continue;
     }
@@ -777,27 +756,22 @@ function scanSqlLineForMetaCommands(line, state, terminators) {
       if (line.startsWith(state.dollarTag, i)) {
         i += state.dollarTag.length;
         state.dollarTag = null;
-        activeCode += " ";
-        unquotedCode += " ";
         justClosedDollar = true;
         continue;
       }
-      dollarCode += ch;
       i += 1;
       continue;
     }
     if (state.inSingleQuote) {
-      activeCode += ch;
-      if (ch === "'" && next === "'") { activeCode += next; i += 2; continue; }
-      if (ch === "\\" && state.escapeString && i + 1 < line.length) { activeCode += next; i += 2; continue; }
-      if (ch === "'") { state.inSingleQuote = false; state.escapeString = false; unquotedCode += " "; }
+      if (ch === "'" && next === "'") { i += 2; continue; }
+      if (ch === "\\" && state.escapeString && i + 1 < line.length) { i += 2; continue; }
+      if (ch === "'") { state.inSingleQuote = false; state.escapeString = false; }
       i += 1;
       continue;
     }
     if (state.inDoubleQuote) {
-      activeCode += ch;
-      if (ch === '"' && next === '"') { activeCode += next; i += 2; continue; }
-      if (ch === '"') { state.inDoubleQuote = false; unquotedCode += " "; }
+      if (ch === '"' && next === '"') { i += 2; continue; }
+      if (ch === '"') { state.inDoubleQuote = false; }
       i += 1;
       continue;
     }
@@ -813,8 +787,6 @@ function scanSqlLineForMetaCommands(line, state, terminators) {
         throw new Error("Disallowed ambiguous SQL token before escape string in database dump");
       }
       if (atBoundary) {
-        activeCode += ch + next;
-        unquotedCode += " ";
         state.inSingleQuote = true;
         state.escapeString = true;
         i += 2;
@@ -826,8 +798,6 @@ function scanSqlLineForMetaCommands(line, state, terminators) {
         throw new Error("Disallowed ambiguous SQL token before unicode escape string in database dump");
       }
       if (atBoundary) {
-        activeCode += ch + next + "'";
-        unquotedCode += " ";
         state.inSingleQuote = true;
         state.escapeString = false;
         i += 3;
@@ -839,8 +809,8 @@ function scanSqlLineForMetaCommands(line, state, terminators) {
         throw new Error("Disallowed unicode-escaped identifier in database dump");
       }
     }
-    if (ch === "'") { activeCode += ch; unquotedCode += " "; state.inSingleQuote = true; state.escapeString = false; i += 1; continue; }
-    if (ch === '"') { activeCode += ch; unquotedCode += " "; state.inDoubleQuote = true; i += 1; continue; }
+    if (ch === "'") { state.inSingleQuote = true; state.escapeString = false; i += 1; continue; }
+    if (ch === '"') { state.inDoubleQuote = true; i += 1; continue; }
     if (ch === "$") {
       if (hasAmbiguousNumericPrefix(line, i)) {
         throw new Error("Disallowed ambiguous SQL token before dollar delimiter in database dump");
@@ -849,7 +819,6 @@ function scanSqlLineForMetaCommands(line, state, terminators) {
         const m = /^\$(?:[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*)?\$/.exec(line.slice(i));
         if (m) {
           state.dollarTag = m[0];
-          unquotedCode += " ";
           i += m[0].length;
           continue;
         }
@@ -858,63 +827,8 @@ function scanSqlLineForMetaCommands(line, state, terminators) {
     if (ch === "\\") {
       throw new Error("Disallowed psql meta-command in database dump");
     }
-    if (ch === ";") terminators?.push(i);
-    activeCode += ch;
-    unquotedCode += ch;
+    if (ch === ";") terminators.push(i);
     i += 1;
-  }
-  // The schema-aware path validates settings, function bodies and statement
-  // types against a complete grammar. Its lexer need not guess them from
-  // individual physical lines. Keep the drill-only filter's legacy checks.
-  if (terminators) return;
-  const combinedCode = activeCode + "\n" + dollarCode;
-  // Turning standard_conforming_strings off or switching client_encoding to a
-  // backslash-bearing multibyte encoding (SJIS/BIG5/GBK/GB18030/UHC) desyncs
-  // psql's lexer from the scanner. Also refuse anonymous DO blocks, dynamic
-  // EXECUTE inside dollar-quoted code, pg_settings updates (which call set_config
-  // via the pg_settings_u rule), and any non-allowlisted set_config token.
-  if (/\bstandard_conforming_strings\b/i.test(combinedCode)) {
-    if (!startedClean || !SAFE_STANDARD_CONFORMING_STRINGS_LINE.test(line)) {
-      throw new Error("Disallowed standard_conforming_strings setting in database dump");
-    }
-  }
-  for (const match of unquotedCode.matchAll(/;|[A-Za-z_][A-Za-z0-9_]*/g)) {
-    const tok = match[0].toUpperCase();
-    if (tok === ";") {
-      state.atStatementStart = true;
-      state.pendingSet = false;
-    } else if (state.atStatementStart) {
-      state.atStatementStart = false;
-      state.pendingSet = tok === "SET";
-    } else if (state.pendingSet && tok === "NAMES") {
-      if (!startedClean || !SAFE_CLIENT_ENCODING_LINE.test(line)) {
-        throw new Error("Disallowed client_encoding setting in database dump");
-      }
-    }
-  }
-  if (/\bclient_encoding\b/i.test(combinedCode) || /\bSET\s+(?:(?:SESSION|LOCAL)\s+)?NAMES\b/i.test(dollarCode)) {
-    if (!startedClean || !SAFE_CLIENT_ENCODING_LINE.test(line)) {
-      throw new Error("Disallowed client_encoding setting in database dump");
-    }
-  }
-  if (/\bpg_settings\b/i.test(combinedCode)) {
-    throw new Error("Disallowed pg_settings access in database dump");
-  }
-  if (/\bset_config\b/i.test(combinedCode)) {
-    if (
-      !startedClean ||
-      (!SAFE_STANDARD_CONFORMING_STRINGS_LINE.test(line) && !SAFE_PG_DUMP_SET_CONFIG_LINE.test(line))
-    ) {
-      throw new Error("Disallowed set_config call in database dump");
-    }
-  }
-  if (
-    /(?:^|;)\s*DO\b/i.test(activeCode) ||
-    /\bEXECUTE\b/i.test(dollarCode) ||
-    /\bUESCAPE\b/i.test(unquotedCode) ||
-    /\b(?:query_to_xml(?:_and_xmlschema|schema)?|cursor_to_xml(?:schema)?|ts_stat|ts_rewrite)\b/i.test(unquotedCode)
-  ) {
-    throw new Error("Disallowed dynamic SQL block in database dump");
   }
 }
 
@@ -945,7 +859,8 @@ const dumpToken = /[ \t\r\n]+|--[^\r\n]*|\/\*|"(?:[^"]|"")*"|'(?:[^']|'')*'|\$(?
 
 function inspectDumpStatement(sql, schema, enums, functions) {
   const t = [];
-  const reject = () => { throw new Error("Unrecognized or unsafe SQL statement in database dump"); };
+  // A statement is never COPY data: its start says what to look at.
+  const reject = (why = "Unrecognized or unsafe SQL statement in database dump") => { throw new Error(`${why}: ${sql.trimStart().slice(0, 200).replace(/\s+/g, " ")}`); };
   for (let at = 0; at < sql.length;) {
     dumpToken.lastIndex = at;
     const m = dumpToken.exec(sql);
@@ -981,7 +896,7 @@ function inspectDumpStatement(sql, schema, enums, functions) {
     if (typeof v !== "string" || !/^(?:[a-zA-Z_][\w$]*|"(?:[^"]|"")+")$/.test(v)) reject();
     return decodePgIdent(v);
   };
-  const scope = name => { if (name !== schema) throw new Error(`Refusing out-of-scope schema (target schema is "${schema}")`); };
+  const scope = name => { if (name !== schema) reject(`Refusing out-of-scope schema (target schema is "${schema}")`); };
   const object = () => { scope(ident()); need("."); return ident(); };
   const string = () => { const v = t[pos++]; if (typeof v !== "string" || !v.startsWith("'")) reject(); return v.slice(1, -1).replaceAll("''", "'"); };
   const number = () => { if (typeof peek() !== "string" || !/^\d+(?:\.\d+)?$/.test(t[pos++])) reject(); };
@@ -1113,62 +1028,55 @@ function inspectDumpStatement(sql, schema, enums, functions) {
 
 /**
  * Refuse psql meta-commands except COPY terminators and pg_dump's restrict
- * guards. Blank the guards when restore supplies an outer \restrict.
- * With targetSchema, validate entire statements, drop schema management
- * commands and reject access to sibling schemas.
+ * guards, which are blanked: the restore supplies an outer \restrict.
+ * Validate entire statements, drop schema management commands and reject
+ * access to sibling schemas.
  *
- * @param {{ dropRestrictLines?: boolean, targetSchema?: string | null, functions?: Map<string, Set<string>> }} [options]
+ * @param {{ targetSchema: string, functions?: Map<string, Set<string>> }} options
  */
-export function createPsqlMetaCommandFilter({ dropRestrictLines = false, targetSchema = null, functions = new Map() } = {}) {
+export function createPsqlMetaCommandFilter({ targetSchema, functions = new Map() }) {
   return async function* filterPsqlMetaCommands(chunks) {
     let carry = "";
     let inCopyData = false;
     let statement = "";
     const enums = new Set();
-    const sqlState = { inSingleQuote: false, escapeString: false, inDoubleQuote: false, dollarTag: null, blockCommentDepth: 0, atStatementStart: true, pendingSet: false };
+    const sqlState = { inSingleQuote: false, escapeString: false, inDoubleQuote: false, dollarTag: null, blockCommentDepth: 0 };
 
     const inspectLine = (rawLine) => {
       // Windows pg_dump can produce CRCRLF for stored function sources that
       // already use CRLF. Treat trailing CRs as physical line endings only.
       const line = rawLine.replace(/\r+$/, "");
-      if (targetSchema && /[\0\r]/.test(line)) throw new Error("Unexpected control byte in database dump");
+      if (/[\0\r]/.test(line)) throw new Error("Unexpected control byte in database dump");
       if (inCopyData) {
         if (line === "\\.") inCopyData = false;
         return rawLine;
       }
       const startedClean = !sqlState.inSingleQuote && !sqlState.inDoubleQuote && !sqlState.dollarTag && sqlState.blockCommentDepth === 0;
-      const isAllowedRestrictLine = startedClean && ALLOWED_PSQL_META_LINE.test(line);
       const ends = [];
-      scanSqlLineForMetaCommands(line, sqlState, targetSchema ? ends : null);
+      scanSqlLineForMetaCommands(line, sqlState, ends);
       const endedClean = !sqlState.inSingleQuote && !sqlState.inDoubleQuote && !sqlState.dollarTag && sqlState.blockCommentDepth === 0;
-      if (targetSchema) {
-        if (isAllowedRestrictLine) {
-          if (statement.trim()) throw new Error("Unexpected dump meta-command inside SQL statement");
-          return dropRestrictLines ? "" : rawLine;
-        }
-        if (!statement && startedClean && /^[ \t]*(?:--|$)/.test(line)) return rawLine;
-        let start = 0, out = "";
-        for (const end of ends) {
-          statement += line.slice(start, end + 1);
-          const action = inspectDumpStatement(Buffer.from(statement, "latin1").toString("utf8"), targetSchema, enums, functions);
-          if (action !== "drop") out += statement;
-          statement = ""; start = end + 1;
-          if (action === "copy") {
-            if (line.slice(start).trim()) throw new Error("Unexpected SQL after COPY header");
-            inCopyData = true;
-          }
-        }
-        statement += line.slice(start) + "\n";
-        if (statement.length > 4 * 1024 * 1024) throw new Error("Oversized dump statement");
-        if (endedClean && /^[ \t\n]*(?:--[^\n]*)?\n$/.test(statement)) { out += statement.slice(0, -1); statement = ""; }
-        // The caller supplies the physical newline. Do not synthesize one in
-        // the middle of buffered literals or emit unvalidated SQL fragments.
-        return out;
+      if (startedClean && ALLOWED_PSQL_META_LINE.test(line)) {
+        if (statement.trim()) throw new Error("Unexpected dump meta-command inside SQL statement");
+        return "";
       }
-      if (startedClean && endedClean && COPY_FROM_STDIN_LINE.test(line)) {
-        inCopyData = true;
+      if (!statement && startedClean && /^[ \t]*(?:--|$)/.test(line)) return rawLine;
+      let start = 0, out = "";
+      for (const end of ends) {
+        statement += line.slice(start, end + 1);
+        const action = inspectDumpStatement(Buffer.from(statement, "latin1").toString("utf8"), targetSchema, enums, functions);
+        if (action !== "drop") out += statement;
+        statement = ""; start = end + 1;
+        if (action === "copy") {
+          if (line.slice(start).trim()) throw new Error("Unexpected SQL after COPY header");
+          inCopyData = true;
+        }
       }
-      return dropRestrictLines && isAllowedRestrictLine ? "" : rawLine;
+      statement += line.slice(start) + "\n";
+      if (statement.length > 4 * 1024 * 1024) throw new Error("Oversized dump statement");
+      if (endedClean && /^[ \t\n]*(?:--[^\n]*)?\n$/.test(statement)) { out += statement.slice(0, -1); statement = ""; }
+      // The caller supplies the physical newline. Do not synthesize one in
+      // the middle of buffered literals or emit unvalidated SQL fragments.
+      return out;
     };
 
     for await (const chunk of chunks) {
@@ -1193,12 +1101,8 @@ export function createPsqlMetaCommandFilter({ dropRestrictLines = false, targetS
     if (carry.length > 0) {
       yield Buffer.from(inspectLine(carry), "latin1");
     }
-    if (targetSchema && (inCopyData || (statement && inspectDumpStatement(statement, targetSchema, enums, functions) !== "trivia"))) throw new Error("Incomplete database dump statement");
+    if (inCopyData || (statement && inspectDumpStatement(statement, targetSchema, enums, functions) !== "trivia")) throw new Error("Incomplete database dump statement");
   };
-}
-
-export async function* rejectPsqlMetaCommands(chunks) {
-  yield* createPsqlMetaCommandFilter({ dropRestrictLines: false })(chunks);
 }
 
 /** Stream through the same EOF check before psql commits or a read-only drill succeeds. */
@@ -1211,26 +1115,27 @@ export async function* checkedDatabaseDump(chunks) {
   if (!/^-- PostgreSQL database dump complete\r?$/m.test(tail)) throw new Error("Missing pg_dump completion marker");
 }
 
-async function verifySqlGzip(file, signal) {
-  await pipeline(createReadStream(file), createGunzip(), rejectPsqlMetaCommands, checkedDatabaseDump, async (chunks) => {
-    let head = "";
-    for await (const chunk of chunks) {
-      if (head.length < 8192) head += chunk.subarray(0, 8192 - head.length).toString("latin1");
-    }
-    if (!/PostgreSQL|SET |CREATE |DROP |COPY /i.test(head)) throw new Error("Expected PostgreSQL SQL dump");
-  }, { signal });
+/** What a dump passes on its way into psql. A drill and a new backup read it through the same checks: what they pass, the restore takes. */
+export function restoreDumpChecks(schema, functions) {
+  return [createPsqlMetaCommandFilter({ targetSchema: schema, functions }), checkedDatabaseDump, chunks => checkRestoreSchema(chunks, schema)];
 }
 
-/** @param {string} type @param {string} archive @param {AbortSignal} [lease] */
-export async function verifyBackupPayload(type, archive, lease) {
+const discard = () => new Writable({ write(_chunk, _encoding, done) { done(); } });
+
+/** Read a gzipped dump through the restore's checks, for the schema and migrations of the installation in appDir. */
+export async function verifyDatabaseDump(file, { appDir, env, signal }) {
+  const checks = restoreDumpChecks(applicationSchema(env), await triggerFunctions(path.join(appDir, "prisma", "migrations")));
+  await pipeline(createReadStream(file), createGunzip(), ...checks, discard(), { signal });
+}
+
+/** @param {string} type @param {string} archive @param {{ signal?: AbortSignal, appDir?: string, env?: Record<string, string | undefined> }} [options] */
+export async function verifyBackupPayload(type, archive, { signal: lease, appDir = process.env.APP_DIR?.trim() || process.cwd(), env = process.env } = {}) {
   const timeout = AbortSignal.timeout(600_000);
   const signal = lease ? AbortSignal.any([lease, timeout]) : timeout;
   signal.throwIfAborted();
-  if (type === "DATABASE") return verifySqlGzip(archive, signal);
+  if (type === "DATABASE") return verifyDatabaseDump(archive, { appDir, env, signal });
   // tar can stop at its end-of-archive marker before reading the gzip trailer.
-  await pipeline(createReadStream(archive), createGunzip(), new Writable({
-    write(_chunk, _encoding, done) { done(); },
-  }), { signal });
+  await pipeline(createReadStream(archive), createGunzip(), discard(), { signal });
   const { databaseMember } = await inspectArchive(archive, signal);
   if (type === "FILES") {
     if (databaseMember) throw new Error("FILES archive contains a FULL database member");
@@ -1239,7 +1144,7 @@ export async function verifyBackupPayload(type, archive, lease) {
   if (type !== "FULL" || !databaseMember) throw new Error("Expected FULL archive with database.sql.gz");
   const staging = await fs.mkdtemp(path.join(runtimeOs().tmpdir(), "vch-drill-"));
   try {
-    await verifySqlGzip(await extractDatabaseMember(archive, staging, databaseMember, signal), signal);
+    await verifyDatabaseDump(await extractDatabaseMember(archive, staging, databaseMember, signal), { appDir, env, signal });
   } finally {
     await fs.rm(staging, { recursive: true, force: true });
   }

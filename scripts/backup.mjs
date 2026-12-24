@@ -45,6 +45,7 @@ import {
   INTEGRITY_MANIFEST,
   RECOVERY_KEY_MEMBER,
   inspectArchive,
+  verifyDatabaseDump,
 } from "./lib/backup-common.mjs";
 
 import { expectedArchiveFiles, verifyArchiveFiles } from "./lib/backup-file-integrity.mjs";
@@ -160,6 +161,8 @@ async function dumpDatabase(outputPath, env, embedded = false) {
       child.kill();
       throw error;
     }
+    // The restore reads the dump through these checks: one it would refuse is no backup, and the previous one stays.
+    await verifyDatabaseDump(temporary, { appDir: APP_DIR, env }).catch((error) => { throw new Error(`The restore would refuse this backup, so it was not kept. ${error.message}`); });
   });
   const size = (await fs.stat(outputPath)).size;
   log(`Backup completed: ${outputPath} (${size} bytes)`);

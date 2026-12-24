@@ -89,7 +89,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("backup read
     const verify = payload.verifyBackupPayload;
     const seam = vi.spyOn(payload, "verifyBackupPayload").mockImplementationOnce(async (...args) => {
       reading(); await stopped;
-      expect(args[2]).toBe(lease.signal);
+      expect(args[2]?.signal).toBe(lease.signal);
       return verify(...args);
     });
     const run = drillBackupRecord({ id: record.id, session, signal: lease.signal });

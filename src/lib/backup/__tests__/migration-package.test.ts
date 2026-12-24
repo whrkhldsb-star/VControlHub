@@ -160,7 +160,7 @@ describe("migration packages", () => {
     const relative = "backups/database-retry.sql.gz";
     const absolute = path.join(storage, relative);
     await fs.mkdir(path.dirname(absolute), { recursive: true });
-    const payload = gzipSync("-- PostgreSQL database dump\nSELECT 2;\n-- PostgreSQL database dump complete\n");
+    const payload = gzipSync("-- PostgreSQL database dump\nSET lock_timeout = 0;\n-- PostgreSQL database dump complete\n");
     await fs.writeFile(absolute, payload);
     prismaMock.backupRecord.findUnique.mockResolvedValue({
       id: "bak2", type: "DATABASE", status: "COMPLETED", filePath: relative, fileSize: String(payload.length),
@@ -187,7 +187,7 @@ describe("migration packages", () => {
     const relative = "backups/database-big.sql.gz";
     const absolute = path.join(storage, relative);
     await fs.mkdir(path.dirname(absolute), { recursive: true });
-    const payload = gzipSync("-- PostgreSQL database dump\nSELECT 3;\n-- PostgreSQL database dump complete\n");
+    const payload = gzipSync("-- PostgreSQL database dump\nSET statement_timeout = 0;\n-- PostgreSQL database dump complete\n");
     await fs.writeFile(absolute, payload);
     prismaMock.backupRecord.findUnique.mockResolvedValue({
       id: "bak3", type: "DATABASE", status: "COMPLETED", filePath: relative, fileSize: String(payload.length),

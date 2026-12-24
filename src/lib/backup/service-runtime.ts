@@ -393,13 +393,13 @@ async function verifyDrill(input: DrillInput): Promise<BackupDrillReport> {
 		{ name: "sha256", status: "passed", detail: actualChecksum },
 	];
 	input.signal?.throwIfAborted();
-	await verifyBackupPayload(record.type, backupPath, input.signal);
+	await verifyBackupPayload(record.type, backupPath, { signal: input.signal, appDir: projectRoot });
 	input.signal?.throwIfAborted();
 	checks.push({ name: "gzip", status: "passed", detail: "Compressed stream integrity verified" });
 	if (record.type !== "DATABASE") checks.push({ name: "archive-index", status: "passed", detail: "All member paths and types verified" });
 	if (record.type !== "FILES") checks.push({
 		name: record.type === "FULL" ? "full-database" : "database-format", status: "passed",
-		detail: "PostgreSQL dump header and completion marker verified",
+		detail: "Complete PostgreSQL dump whose every statement the restore accepts",
 	});
 	const completed = new Date();
 	return { id: record.id, type: record.type, filePath: record.filePath, fileSize: info.size, checksum: { expected: record.checksumSha256, actual: actualChecksum, matched: true }, checks, startedAt: started.toISOString(), completedAt: completed.toISOString(), durationMs: completed.getTime() - started.getTime(), safe: true };

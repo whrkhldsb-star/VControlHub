@@ -11,7 +11,7 @@ const migrated = triggerFunctions(path.resolve("prisma/migrations"));
 async function filter(s: string, targetSchema = "Tenant", functions?: Map<string, Set<string>>) {
   const bytes = Buffer.from(s);
   const chunks = Array.from({ length: Math.ceil(bytes.length / 3) }, (_, i) => bytes.subarray(i * 3, i * 3 + 3));
-  const options = { targetSchema, dropRestrictLines: true, functions: functions ?? await migrated };
+  const options = { targetSchema, functions: functions ?? await migrated };
   return Buffer.concat(await Array.fromAsync(createPsqlMetaCommandFilter(options)(chunks))).toString();
 }
 afterEach(() => vi.unstubAllEnvs());

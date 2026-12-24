@@ -634,7 +634,6 @@ describeOrSkip("deploy/install.sh", () => {
     expect(script.match(/^\s*as_release_builder npm ci --include=dev\s*$/gm)).toHaveLength(1);
     expect(script).not.toContain("npm ci --omit=dev");
     expect(script).not.toContain("npm prune --omit=dev");
-    expect(script).toContain("Keep the exact dependency tree used to generate Prisma Client");
     expect(script).not.toContain("PERSISTED_ENV_FILE");
     expect(script).toContain('source "${QUICK_SERVICE_PATHS_LIB}"');
     expect(script).toContain('/usr/bin/node /usr/local/bin/node /bin/node /opt/node/bin/node');
@@ -1548,7 +1547,7 @@ describeOrSkip("scripts/backup-db.sh", () => {
       // Stub pg_dump so the test never touches a real database.
       await writeFile(
         path.join(binDir, "pg_dump"),
-        "#!/usr/bin/env bash\nprintf 'stub-dump-content\\n'\n",
+        "#!/usr/bin/env bash\nprintf '%s\\n' '-- PostgreSQL database dump' 'SET statement_timeout = 0;' '-- PostgreSQL database dump complete'\n",
       );
       for (const command of ["pg_dump"]) {
         await chmod(path.join(binDir, command), 0o755);

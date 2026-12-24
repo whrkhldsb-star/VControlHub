@@ -44,9 +44,6 @@ import { pipeline } from "node:stream/promises";
 
 import {
   acquireRestoreLock,
-  checkRestoreSchema,
-  checkedDatabaseDump,
-  createPsqlMetaCommandFilter,
   inspectArchive,
   applicationSchema,
   extractRestoreFiles,
@@ -65,6 +62,7 @@ import {
   resolveComposeDatabaseUrl,
   restoreServiceUnits,
   resolveRestoreAppUser,
+  restoreDumpChecks,
   restoreNodeInvocation,
   runBinary,
   stableInstallRoot,
@@ -394,10 +392,9 @@ async function restoreDatabase(backupFile, { psql, connArgs, childEnv, schema, a
       pipeline(
         source,
         ...(gunzip ? [gunzip] : []),
-        createPsqlMetaCommandFilter({ dropRestrictLines: true, targetSchema: schema, functions }),
-        checkedDatabaseDump,
+        ...restoreDumpChecks(schema, functions),
         async function* (chunks) {
-          yield* checkRestoreSchema(chunks, schema);
+          yield* chunks;
           yield "\nSET LOCAL vch.restore_complete = 'yes';\n";
         },
         child.stdin,

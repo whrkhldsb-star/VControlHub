@@ -40,6 +40,19 @@ describe("non-destructive backup drill", () => {
     expect(mocks.runBackupCommand).not.toHaveBeenCalledWith(expect.objectContaining({ args: expect.arrayContaining(["scripts/restore-db.sh"]) }));
   });
 
+  it("refuses a backup whose dump the restore would refuse, naming the statement", async () => {
+    // The drill read the dump line by line and passed what the restore's statement grammar then refused.
+    const root = await mkdtemp(path.join(tmpdir(), "backup-drill-grammar-"));
+    await import("node:fs/promises").then(({ mkdir }) => mkdir(path.join(root, "backups")));
+    const bytes = gzipSync('-- PostgreSQL database dump\nCREATE VIEW public.user_names AS\n SELECT id FROM public."User";\n-- PostgreSQL database dump complete\n');
+    await writeFile(path.join(root, "backups", "view.sql.gz"), bytes);
+    const checksum = createHash("sha256").update(bytes).digest("hex");
+    mocks.getBackupRecord.mockResolvedValue({ id: "b5", type: "DATABASE", status: "COMPLETED", filePath: "view.sql.gz", checksumSha256: checksum });
+    await expect(drillBackupRecord({ id: "b5", projectRoot: root })).rejects.toThrow(
+      'Unrecognized or unsafe SQL statement in database dump: CREATE VIEW public.user_names AS SELECT id FROM public."User";',
+    );
+  });
+
   it("rejects checksum mismatches before probing the archive", async () => {
     const root = await mkdtemp(path.join(tmpdir(), "backup-drill-bad-"));
     const backupDir = path.join(root, "backups");
