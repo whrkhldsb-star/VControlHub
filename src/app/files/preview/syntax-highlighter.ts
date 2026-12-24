@@ -29,9 +29,20 @@ export function getLangFromName(name?: string): string {
 	return LANG_MAP[ext] ?? "text";
 }
 
+/**
+ * The lines that differ. The equal lines at the start and at the end are left out first: compared from the top
+ * alone, one inserted line made every line below it a changed one.
+ */
 export function buildLineDiff(before: string, after: string): DiffRow[] {
-	const beforeLines = before.split("\n");
-	const afterLines = after.split("\n");
+	let beforeLines = before.split("\n");
+	let afterLines = after.split("\n");
+	const shorter = Math.min(beforeLines.length, afterLines.length);
+	let head = 0;
+	while (head < shorter && beforeLines[head] === afterLines[head]) head += 1;
+	let tail = 0;
+	while (tail < shorter - head && beforeLines.at(-1 - tail) === afterLines.at(-1 - tail)) tail += 1;
+	beforeLines = beforeLines.slice(head, beforeLines.length - tail);
+	afterLines = afterLines.slice(head, afterLines.length - tail);
 	const max = Math.max(beforeLines.length, afterLines.length);
 	const rows: DiffRow[] = [];
 	for (let i = 0; i < max; i += 1) {
@@ -39,7 +50,7 @@ export function buildLineDiff(before: string, after: string): DiffRow[] {
 		const next = afterLines[i];
 		if (previous === next) continue;
 		rows.push({
-			line: i + 1,
+			line: head + i + 1,
 			before: previous ?? "",
 			after: next ?? "",
 			kind: previous == null ? "added" : next == null ? "removed" : "changed",

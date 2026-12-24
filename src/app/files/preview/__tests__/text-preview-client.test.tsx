@@ -49,7 +49,7 @@ describe("TextPreviewClient editable mode", () => {
 
     const dialog = screen.getByRole("dialog", { name: "保存前差异预览" });
     expect(dialog.closest("[data-modal-overlay]")).toHaveClass(dialogOverlayClass());
-    expect(dialog).toHaveTextContent("新增 1 行，删除 0 行，修改 2 行");
+    expect(dialog).toHaveTextContent("新增 1 行，删除 0 行，修改 1 行");
     expect(dialog).toHaveTextContent("L2 · 修改");
     expect(dialog).toHaveTextContent("- beta");
     expect(dialog).toHaveTextContent("+ gamma");
