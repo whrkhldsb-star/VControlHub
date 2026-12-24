@@ -9,7 +9,7 @@ import { expect, it, vi } from "vitest";
 import { probeDirectDownloadRemote } from "../reconcile";
 
 vi.mock("@/lib/ssh/client", () => ({
-  execRemoteCommand: async ({ command }: { command: string }) => promisify(execFile)("sh", ["-c", command]),
+  execRemoteCommand: async ({ command }: { command: string }) => ({ ...await promisify(execFile)("sh", ["-c", command]), exitCode: 0 }),
 }));
 
 it.skipIf(process.platform !== "linux")("never takes a publication receipt from the host's shared /tmp", async () => {
