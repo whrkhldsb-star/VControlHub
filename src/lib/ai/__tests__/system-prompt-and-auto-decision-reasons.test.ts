@@ -92,7 +92,7 @@ describe("S1-P1-4 the model is told what its mode permits and what time it is", 
   });
 
   it("describes tools without claiming a confirmation the mode may not ask for", () => {
-    for (const tool of HOSTED_TOOLS.filter((entry) => !entry.internal)) {
+    for (const tool of HOSTED_TOOLS.filter((entry) => entry.kind !== "page_only")) {
       expect(tool.description, tool.name).not.toMatch(/Requires user confirmation and creating a command request/);
       expect(tool.description, tool.name).not.toMatch(/Dangerous operation; requires user confirmation/);
     }

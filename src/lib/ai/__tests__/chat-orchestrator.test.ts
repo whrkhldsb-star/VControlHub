@@ -120,7 +120,7 @@ describe("createAiChatResponse", () => {
         startTime: Date.now(), providerType: "OPENAI" };
     });
     mocks.parseToolCall.mockImplementation((call) => ({ toolCallId: call.id, args: {},
-      tool: { name: "list_servers", actionType: "list_servers", autoApproved: true, riskLevel: "low" } }));
+      tool: { name: "list_servers", actionType: "list_servers", kind: "read", riskLevel: "low" } }));
     mocks.createHostedAction.mockImplementation(async ({ toolCallId }) => ({ id: toolCallId, params: "{}", serverId: null }));
     mocks.executeSafeAction.mockResolvedValue({ success: true, data: [] });
   }
@@ -214,7 +214,7 @@ describe("createAiChatResponse", () => {
     const remote = kind === "remote read";
     const original: SessionPayload = { ...session, roles: ["operator"], currentTeamId: "team", permissions: ["ai:chat", "server:read", "server:ssh"] };
     if (remote) {
-      mocks.parseToolCall.mockImplementation(call => ({ toolCallId: call.id, args: {}, tool: { name: "read_file", actionType: "read_file", autoApproved: true } }));
+      mocks.parseToolCall.mockImplementation(call => ({ toolCallId: call.id, args: {}, tool: { name: "read_file", actionType: "read_file", kind: "read" } }));
       mocks.createHostedAction.mockResolvedValue({ id: "act", params: "{}", serverId: "target", teamId: "team" });
     }
     let visible = true;
@@ -339,7 +339,7 @@ describe("createAiChatResponse", () => {
     });
     mocks.parseToolCall.mockReturnValueOnce({
       toolCallId: "tool-9", args: { serverId: "srv-1" },
-      tool: { name: "restart_service", actionName: "Restart service", actionType: "restart_service", riskLevel: "high", autoApproved: false },
+      tool: { name: "restart_service", actionName: "Restart service", actionType: "restart_service", riskLevel: "high", kind: "change" },
     });
     mocks.createHostedAction.mockResolvedValueOnce({ id: "action-9", serverId: "srv-1", params: '{"serverId":"srv-1"}', effectiveRisk: "high", riskReasons: [], denylisted: false });
     const sse = await (await createAiChatResponse({ body: { conversationId: conversation.id, content: "restart it" }, session, reloadSession, locale: "en" })).text();
@@ -363,7 +363,7 @@ describe("createAiChatResponse", () => {
     });
     mocks.parseToolCall.mockReturnValueOnce({
       toolCallId: "tool-9", args: { serverId: "srv-1" },
-      tool: { name: "restart_service", actionName: "Restart service", actionType: "restart_service", riskLevel: "high", autoApproved: false },
+      tool: { name: "restart_service", actionName: "Restart service", actionType: "restart_service", riskLevel: "high", kind: "change" },
     });
     mocks.createHostedAction.mockResolvedValueOnce({ id: "action-9", serverId: "srv-1", params: '{"serverId":"srv-1"}', effectiveRisk: "critical", riskReasons: [], denylisted: false });
     const sse = await (await createAiChatResponse({ body: { conversationId: conversation.id, content: "restart it" }, session, reloadSession, locale: "en" })).text();
@@ -634,7 +634,7 @@ describe("createAiChatResponse", () => {
         actionName: "List servers",
         actionType: "list_servers",
         riskLevel: "low",
-        autoApproved: true,
+        kind: "read",
       },
     });
     mocks.createHostedAction.mockResolvedValueOnce({
@@ -733,7 +733,7 @@ describe("createAiChatResponse", () => {
         actionName: "List command templates",
         actionType: "list_command_templates",
         riskLevel: "low",
-        autoApproved: true,
+        kind: "read",
       },
     });
     mocks.createHostedAction.mockResolvedValueOnce({
@@ -785,7 +785,7 @@ describe("createAiChatResponse", () => {
         actionName: "Restart server",
         actionType: "restart_server",
         riskLevel: "high",
-        autoApproved: false,
+        kind: "change",
       },
     });
     mocks.createHostedAction.mockResolvedValueOnce({
@@ -915,7 +915,7 @@ describe("tool calls that get no result", () => {
     mocks.parseToolCall.mockReturnValue({
       toolCallId: "tool-9",
       args: {},
-      tool: { name: "list_servers", actionName: "List servers", actionType: "list_servers", riskLevel: "low", autoApproved: true },
+      tool: { name: "list_servers", actionName: "List servers", actionType: "list_servers", riskLevel: "low", kind: "read" },
     });
     mocks.createHostedAction.mockRejectedValueOnce(new Error("server not in scope"));
 
@@ -959,7 +959,7 @@ describe("plan-only conversations", () => {
     mocks.parseToolCall.mockReturnValueOnce({
       toolCallId: "tool-7",
       args: { serviceName: "nginx" },
-      tool: { name: "restart_service", actionName: "Restart service", actionType: "restart_service", riskLevel: "medium", autoApproved: false },
+      tool: { name: "restart_service", actionName: "Restart service", actionType: "restart_service", riskLevel: "medium", kind: "change" },
     });
 
     const response = await createAiChatResponse({ body: { conversationId: conversation.id, content: "restart nginx" }, session, reloadSession, locale: "en" });

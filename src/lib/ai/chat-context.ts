@@ -10,6 +10,7 @@ import type { ConversationForChat } from "./chat-turn";
 import { maxMutatingStepsForMode, maxToolRoundsForMode, resolveEffectiveAutomationMode } from "./execution-mode";
 import { emptyDisclosureDependencies, mergeDisclosureDependencies } from "./hosted-disclosure";
 import { resolveHostedPolicies } from "./hosted-policy";
+import { HOSTED_TOOLS, type HostedToolKind } from "./hosted-tools";
 import type { KnowledgeBudget } from "./knowledge";
 
 /**
@@ -31,8 +32,10 @@ export function insertKnowledgeContext<T extends { role: string }>(
   else messages.splice(lastUser, 0, entry);
 }
 
-const CHANGE_TOOLS = "execute_command, restart_service, modify_config, patch_config, deploy_docker";
-const ALWAYS_CONFIRM_TOOLS = "run_playbook, manage_cron and create_automation_task";
+const toolNames = (kind: HostedToolKind) => HOSTED_TOOLS.filter((tool) => tool.kind === kind).map((tool) => tool.name);
+const CHANGE_TOOLS = toolNames("change").join(", ");
+const ALWAYS_CONFIRM = toolNames("always_confirm");
+const ALWAYS_CONFIRM_TOOLS = `${ALWAYS_CONFIRM.slice(0, -1).join(", ")} and ${ALWAYS_CONFIRM.at(-1)}`;
 
 /** "2026-12-08 14:05:09 Tuesday, UTC+08:00" in the given zone (never the zone of the process). */
 function describeLocalTime(now: Date, timeZone: string): string {
@@ -134,7 +137,7 @@ export function buildModeSystemPrompt(
     mode = [
       "Execution mode is ASSISTED (confirm).",
       "Read-only tools (status, logs, file reads, listings, searches) run at once and return their result.",
-      `Every tool that changes something (${CHANGE_TOOLS}, ${ALWAYS_CONFIRM_TOOLS.replace(" and ", ", ")}) creates a confirmation card and your turn ends there: nothing has run yet.`,
+      `Every tool that changes something (${CHANGE_TOOLS}, ${ALWAYS_CONFIRM.join(", ")}) creates a confirmation card and your turn ends there: nothing has run yet.`,
       "Propose the change with the tool (do not just describe it and ask whether to proceed: the card is the question), then say what you proposed and that it waits for the user's confirmation. After they decide, the conversation continues with the real outcome.",
     ].join(" ");
   }

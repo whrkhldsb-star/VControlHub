@@ -32,7 +32,7 @@ function permissionsInOrder(actionType: string): string[] {
 
 /** What happens to a call in Auto mode: it runs at once, the mode lets it run, or a person always confirms it. */
 function confirmation(tool: HostedTool): string {
-  if (tool.autoApproved) return "runs at once";
+  if (tool.kind === "read") return "runs at once";
   const decision = decideAiAutoExecution({
     effectiveMode: "AUTO", actionType: tool.actionType, effectiveRisk: "low", denylisted: false,
     policies: DEFAULT_APPROVAL_POLICIES, submitterMayExecute: true, targetServerId: "srv-1",

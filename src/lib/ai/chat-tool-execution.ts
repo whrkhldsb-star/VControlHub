@@ -124,12 +124,12 @@ export async function processHostedTools(input: HostedToolInput): Promise<ToolRe
           name: tool.name,
           args,
           riskLevel: params.commandRisk ?? action.effectiveRisk,
-          autoApproved: tool.autoApproved,
+          autoApproved: tool.kind === "read",
           actionName: tool.actionName,
           actionType: tool.actionType,
         },
       });
-      if (!tool.autoApproved) {
+      if (tool.kind !== "read") {
         const result = await dispatchHostedChange(input, {
           action, tool, toolCallId, dispatchSession, params, scope, revalidate,
           markAnswered: () => { answered = true; },
@@ -242,7 +242,7 @@ export async function processHostedTools(input: HostedToolInput): Promise<ToolRe
           // A concurrent confirmation that claimed the card owns its result.
           await withChatGeneration(input.conversationId, input.userMessageId, async (tx) => {
             const updated = await tx.aiHostedAction.updateMany({
-              where: { id, status: tool.autoApproved ? "APPROVED" : "PENDING_APPROVAL" },
+              where: { id, status: tool.kind === "read" ? "APPROVED" : "PENDING_APPROVAL" },
               data: { status: "FAILED", errorMessage: message.slice(0, 2000), completedAt: new Date() },
             });
             if (!updated.count) return;

@@ -28,7 +28,6 @@ import {
   normalizeHostedServerIds,
   resolveHostedCommandTargets,
   resolveServerId,
-  SERVERLESS_ACTION_TYPES,
   sessionForTeamScope,
   windowsSupportsAction,
   windowsToolUnsupportedMessage,
@@ -86,7 +85,7 @@ export async function createHostedAction(input: {
   if (missing) throw markNonDisclosingError(new ForbiddenError(t("backend.ai.permissionDenied.required", { permission: missing })));
   // The tool as the model called it: two tools can share an action type (modify_config / patch_config), and each
   // is checked against its own parameters.
-  const definition = HOSTED_TOOLS.find((entry) => entry.name === tool.name && !entry.internal) ??
+  const definition = HOSTED_TOOLS.find((entry) => entry.name === tool.name && entry.kind !== "page_only") ??
     HOSTED_TOOLS.find((entry) => entry.actionType === tool.actionType)!;
   const properties = definition.parameters.properties as Record<string, { type: string; enum?: string[]; minimum?: number; maximum?: number }>;
   const required = (definition.parameters.required ?? []) as string[];
@@ -121,7 +120,7 @@ export async function createHostedAction(input: {
   if (tool.actionType === "restart_service" && isPlatformOwnService(String(callArgs.serviceName).trim())) {
     throw new HostedNonDisclosingError(apiCopy("apiCopy.services.platform.own"));
   }
-  const needsServer = !SERVERLESS_ACTION_TYPES.has(tool.actionType);
+  const needsServer = tool.target === "server";
   let multiTargets: HostedCommandTarget[] | null = null;
   let serverId: string | null = null;
   if (multiTarget) {
@@ -219,7 +218,7 @@ export async function createHostedAction(input: {
   // A change that could never become a command request (parameters the command builder refuses, a config file
   // too long for one request) was only found out when the person confirmed it. Refused here, it is an answer the
   // model can correct, and nobody is asked to confirm something that cannot run.
-  if (serverId && !tool.autoApproved && !SERVERLESS_ACTION_TYPES.has(tool.actionType)) {
+  if (serverId && tool.kind !== "read" && tool.target === "server") {
     const payload = await buildAssistantCommandRequestPayload({ tool, args: params, userId, serverId, teamId: resolvedServer?.teamId ?? null });
     const parsed = createCommandSchema.safeParse(payload);
     if (!parsed.success) {
@@ -305,13 +304,13 @@ export async function createHostedAction(input: {
         riskLevel: tool.riskLevel,
         effectiveRisk,
         ...(riskReasons.length > 0 ? { riskReasons } : {}),
-        autoApproved: tool.autoApproved,
-        status: tool.autoApproved ? "APPROVED" : "PENDING_APPROVAL",
+        autoApproved: tool.kind === "read",
+        status: tool.kind === "read" ? "APPROVED" : "PENDING_APPROVAL",
         requesterId: userId,
-        approvedAt: tool.autoApproved ? new Date() : null,
+        approvedAt: tool.kind === "read" ? new Date() : null,
       },
     });
-    if (!tool.autoApproved) {
+    if (tool.kind !== "read") {
       await tx.aiMessage.create({ data: {
         id: action.id, conversationId, role: "tool", toolCallId: input.toolCallId,
         content: JSON.stringify({ actionId: action.id, status: "PENDING_APPROVAL", pendingApproval: true }),

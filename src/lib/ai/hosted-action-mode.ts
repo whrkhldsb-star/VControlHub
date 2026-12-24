@@ -12,7 +12,7 @@ import {
   type HostedActionSession,
 } from "./hosted-helpers";
 import { hostedActionTargetIds, resolveHostedPolicies, type HostedPolicyServer } from "./hosted-policy";
-import { HOSTED_TOOLS, toolAvailableInMode } from "./hosted-tools";
+import { getToolByActionType, toolAvailableInMode } from "./hosted-tools";
 import { oldestConfirmableProposal } from "./approval-age";
 
 /** Which servers' layered policy governs a hosted action: loaded rows, or ids to load. */
@@ -39,7 +39,7 @@ export async function assertHostedActionModeInTransaction(
   >`SELECT "hostingEnabled", "automationMode", "automationModeExpiresAt" FROM ai_conversations WHERE id = ${conversationId} FOR SHARE`;
   if (!conversation) throw markNonDisclosingError(new NotFoundError(t("backend.ai.conversationNotFound")));
   if (!conversation.hostingEnabled) throw new HostedNonDisclosingError(t("backend.ai.hostingDisabled"));
-  const tool = HOSTED_TOOLS.find((entry) => entry.actionType === actionType);
+  const tool = getToolByActionType(actionType);
   if (!tool) throw new HostedNonDisclosingError(t("backend.ai.unsupportedActionType"));
   const assertMode = async (scope: HostedPolicyScope | undefined) => {
     // The layered policy of this action's targets: its ceiling (strictest across them) caps the mode too.

@@ -2,10 +2,9 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { t } from "@/lib/i18n/service-translations";
 import { scheduledAutomationTaskId } from "./automation-service";
-import { SERVERLESS_ACTION_TYPES } from "./hosted-helpers";
 import { persistHostedToolOutcome } from "./hosted-command-outcome";
 import { projectCommandOutcomeToHostedAction } from "./hosted-outcome";
-import { HOSTED_TOOLS } from "./hosted-tools";
+import { getToolByActionType } from "./hosted-tools";
 
 type HostedActionRef = { id: string; conversationId: string; toolCallId: string | null };
 type HostedArtifact = {
@@ -174,9 +173,10 @@ function isScheduledProposal(params: Record<string, unknown>) {
   return params.executionMode === "once" || params.executionMode === "daily";
 }
 
+/** A decided card leaves a command request, a playbook run or a task behind; a schedule changes in its claim's transaction. */
 function createsHostedArtifact(actionType: string) {
-  if (actionType === "create_automation_task" || actionType === "run_playbook") return true;
-  return !SERVERLESS_ACTION_TYPES.has(actionType) && HOSTED_TOOLS.some((tool) => tool.actionType === actionType && !tool.autoApproved);
+  const kind = getToolByActionType(actionType)?.kind;
+  return kind !== undefined && kind !== "read" && actionType !== "manage_cron";
 }
 
 async function findHostedArtifact(action: ClaimedAction, params: Record<string, unknown>): Promise<HostedArtifact | null> {

@@ -156,10 +156,9 @@ export const SERVERLESS_ACTION_TYPES: ReadonlySet<string> = new Set(
   HOSTED_TOOLS.filter((tool) => tool.target === "platform").map((tool) => tool.actionType),
 );
 
-const HOSTED_ACTION_TYPES = new Set<HostedActionType>(["list_servers","get_status","read_logs","list_docker_containers","check_service_status","execute_command","restart_service","modify_config","deploy_docker","list_backups","run_playbook","query_traffic","list_scheduled_tasks","manage_cron","list_command_templates","create_automation_task","list_files","search_files","read_file","get_docker_logs","search_knowledge","rollback_config","list_services","read_service_log"]);
-
+/** An action some tool has: a stored card of any other type is not run. */
 export function isHostedActionType(actionType: string): actionType is HostedActionType {
-  return HOSTED_ACTION_TYPES.has(actionType as HostedActionType);
+  return getToolByActionType(actionType) !== undefined;
 }
 
 /** Servers named back to the model when a name or address fits several. */
@@ -236,10 +235,10 @@ export async function resolvePlaybookId(args: Record<string, unknown>, session?:
  */
 export function windowsToolUnsupportedMessage(actionType: string, locale?: Locale): string {
   // Named as the model calls them (get_server_status, not the get_status action type).
-  const toolName = (type: string) => HOSTED_TOOLS.find((tool) => tool.actionType === type && !tool.internal)?.name ?? type;
+  const toolName = (type: string) => HOSTED_TOOLS.find((tool) => tool.actionType === type && tool.kind !== "page_only")?.name ?? type;
   return t("backend.ai.windowsToolUnsupported", locale ?? "zh", {
     tool: toolName(actionType),
-    tools: HOSTED_TOOLS.filter((tool) => tool.windows && !tool.internal).map((tool) => tool.name).join(", "),
+    tools: HOSTED_TOOLS.filter((tool) => tool.windows && tool.kind !== "page_only").map((tool) => tool.name).join(", "),
   });
 }
 

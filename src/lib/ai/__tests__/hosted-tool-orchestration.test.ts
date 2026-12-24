@@ -20,12 +20,12 @@ describe("AI hosted file and Docker tools", () => {
     expect(listTool).toMatchObject({
       actionType: "list_scheduled_tasks",
       riskLevel: "low",
-      autoApproved: true,
+      kind: "read",
     });
     expect(manageTool).toMatchObject({
       actionType: "manage_cron",
       riskLevel: "medium",
-      autoApproved: false,
+      kind: "always_confirm",
     });
     expect(
       (manageTool?.parameters.properties as { action?: { enum?: string[] } })
@@ -36,13 +36,13 @@ describe("AI hosted file and Docker tools", () => {
   it("links command templates to confirmed generic automation proposals", () => {
     expect(HOSTED_TOOLS.find((tool) => tool.name === "list_command_templates")).toMatchObject({
       actionType: "list_command_templates",
-      autoApproved: true,
+      kind: "read",
     });
     expect(HOSTED_TOOLS.find((tool) => tool.name === "create_automation_task")).toMatchObject({
       actionType: "create_automation_task",
       // A floor: the card's risk is derived from the command it would run.
       riskLevel: "medium",
-      autoApproved: false,
+      kind: "always_confirm",
     });
   });
 

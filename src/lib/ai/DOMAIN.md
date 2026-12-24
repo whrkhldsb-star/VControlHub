@@ -32,7 +32,7 @@ The chat assistant: provider configuration and requests, the streamed chat turn 
 
 - **Statuses:** `PENDING_APPROVAL → APPROVED → EXECUTING → COMPLETED | FAILED`, or `REJECTED` / `CANCELLED`. Read-only tools are created `APPROVED` and run at once.
 - **Modes:** `PLAN_ONLY < ASSISTED < AUTO < FULL_AUTO` (`MODE_RANK`). The effective mode is the lowest of the conversation's mode, the `aiMaxAutomationMode` ceiling, the user's permissions, the API-token cap (`ASSISTED`), Full-auto expiry (a missing or invalid expiry counts as expired), and the strictest customer/tag override across the targets.
-- **Always confirmed:** `create_automation_task`, `manage_cron` and `run_playbook` (`ALWAYS_CONFIRM_ACTION_TYPES`), whatever the mode.
+- **Kinds:** a tool definition says how a call is treated (`kind`): a `read` runs at once; a `change` (`execute_command`, `restart_service`, `modify_config` / `patch_config`, `deploy_docker`) is a command request the mode may run by itself; `always_confirm` (`create_automation_task`, `manage_cron`, `run_playbook`) shows a card whatever the mode; `page_only` (`rollback_config`) is proposed by the page and never run by itself.
 - **Hand-off:** `createCommandRequest(..., { origin: "AI_CHAT", recordEndpointReceipts: true })` with idempotency key `ai-hosted-action:<actionId>` (`ai-automation:<actionId>` for an automation card). The card is linked to the request (`commandRequestId`) in the transaction that files it, and the result comes back through `projectCommandOutcomeToHostedAction`, which finds the card only by that link. The request title names the action and how it was released, never a target: request lists, notifications and audit details show it to readers who may not see every target.
 
 ## Invariants

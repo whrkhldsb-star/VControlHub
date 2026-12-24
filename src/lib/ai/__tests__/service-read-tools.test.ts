@@ -124,7 +124,7 @@ describe("the assistant's service reads", () => {
 		const reader: HostedActionSession = { ...session, permissions: ["server:read"] };
 		expect(offered(reader)).toContain("list_services");
 		expect(offered(reader)).not.toContain("read_service_log");
-		for (const name of ["list_services", "read_service_log"]) expect(getToolByName(name)).toMatchObject({ autoApproved: true, riskLevel: "low" });
+		for (const name of ["list_services", "read_service_log"]) expect(getToolByName(name)).toMatchObject({ kind: "read", riskLevel: "low" });
 		expect(getOpenAIToolsFormat("PLAN_ONLY").map((tool) => tool.function.name)).toContain("list_services");
 	});
 });

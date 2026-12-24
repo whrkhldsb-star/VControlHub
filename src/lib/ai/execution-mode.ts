@@ -18,7 +18,7 @@ import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { Permission, RoleKey } from "@/lib/auth/rbac";
 import type { ApprovalPolicySnapshot, MaxAiAutomationMode } from "@/lib/settings/command-policy";
 import { isHighOrCriticalRisk, type CommandRiskLevel } from "@/lib/command/risk-classifier";
-import type { HostedActionType } from "./hosted-tools";
+import { getToolByActionType, type HostedActionType } from "./hosted-tools";
 import { maxMutatingStepsForMode } from "./execution-mode-limits";
 
 // The budgets live in a module the page can import too (no authorization or risk classifier behind it).
@@ -179,21 +179,6 @@ export function resolveEffectiveAutomationMode(input: {
   };
 }
 
-/** Lasting automation tools always show an explicit confirmation card regardless of mode. */
-export const ALWAYS_CONFIRM_ACTION_TYPES = new Set<HostedActionType>([
-  "create_automation_task",
-  "manage_cron",
-  "run_playbook",
-]);
-
-/** Server-mutating tools eligible for AUTO / FULL_AUTO inline execution via CommandRequest. */
-export const INLINE_MUTATING_ACTION_TYPES = new Set<HostedActionType>([
-  "execute_command",
-  "restart_service",
-  "modify_config",
-  "deploy_docker",
-]);
-
 /** Every reason `decideAiAutoExecution` gives for not running a change by itself. */
 export const AUTO_DECLINE_REASONS = [
   "mode_requires_confirm",
@@ -273,10 +258,12 @@ export function decideAiAutoExecution(input: {
   if (!input.submitterMayExecute) {
     return { autoRun: false, reason: "no_execute_permission" };
   }
-  if (ALWAYS_CONFIRM_ACTION_TYPES.has(input.actionType)) {
+  // Only a change of servers runs inline (through a command request); lasting automations always show a card.
+  const kind = getToolByActionType(input.actionType)?.kind;
+  if (kind === "always_confirm") {
     return { autoRun: false, reason: "lasting_automation_always_confirms" };
   }
-  if (!INLINE_MUTATING_ACTION_TYPES.has(input.actionType)) {
+  if (kind !== "change") {
     return { autoRun: false, reason: "not_inline_mutating_tool" };
   }
   if (input.requiresExplicitAck) {

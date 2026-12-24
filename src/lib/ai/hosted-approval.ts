@@ -22,15 +22,14 @@ import { executeConfirmedAutomationAction, executeConfirmedCronAction } from "./
 import { commandDigest, configRiskFloor, withProtectedReason } from "./hosted-command-evidence";
 import { linkHostedCommand, prepareHostedCommand } from "./hosted-command-review";
 import {
-  isHostedActionType,
   missingHostedPermission,
   releasedAssistantTitle,
-  SERVERLESS_ACTION_TYPES,
   sessionForTeamScope,
   type HostedActionSession,
 } from "./hosted-helpers";
 import { runPlaybookHostedAction } from "./hosted-playbook";
 import { hostedActionTargetIds, resolveHostedPolicies } from "./hosted-policy";
+import { getToolByActionType } from "./hosted-tools";
 
 // ── 审批操作 ──────────────────────────────────────────────
 
@@ -45,6 +44,13 @@ export type HostedCommandDecisionResult = {
   requiresApproval: boolean;
   status: string;
 };
+
+/** A read runs when it is called: there is nothing to confirm or approve, and it never becomes a command request. */
+function assertDecidableAction(actionType: string) {
+  const tool = getToolByActionType(actionType);
+  if (!tool) throw new BusinessError(t("backend.ai.unsupportedActionType"));
+  if (tool.kind === "read") throw new BusinessError(t("backend.ai.listQueryToolsDoNotRequireCreatingA"));
+}
 
 function assertProposalFresh(createdAt: Date) {
   if (createdAt < oldestConfirmableProposal()) {
@@ -71,10 +77,7 @@ export async function approveHostedAction(
   if (!action) throw new NotFoundError(t("backend.ai.actionNotFoundOrNotAuthorizedToApprove"));
   if (action.status !== "PENDING_APPROVAL") throw new BusinessError(t("backend.ai.actionIsNotPendingApproval"));
   assertProposalFresh(action.createdAt);
-  if (!isHostedActionType(action.actionType)) throw new BusinessError(t("backend.ai.unsupportedActionType"));
-  if (SERVERLESS_ACTION_TYPES.has(action.actionType) && action.actionType !== "create_automation_task" && action.actionType !== "manage_cron" && action.actionType !== "run_playbook") {
-    throw new BusinessError(t("backend.ai.listQueryToolsDoNotRequireCreatingA"));
-  }
+  assertDecidableAction(action.actionType);
   if (!sessionHasPermission(approver, "command:approve")) {
     throw new ForbiddenError(t("backend.ai.permissionDenied.required", { permission: "command:approve" }));
   }
@@ -215,15 +218,7 @@ export async function confirmHostedAction(
   if (action.status !== "PENDING_APPROVAL") throw new BusinessError(t("backend.ai.actionIsNotPendingConfirmation"));
   assertProposalFresh(action.createdAt);
   if (action.autoApproved) throw new BusinessError(t("backend.ai.autoApprovedActionsDoNotRequireManualConfirmation"));
-  if (!isHostedActionType(action.actionType)) throw new BusinessError(t("backend.ai.unsupportedActionType"));
-  if (
-    SERVERLESS_ACTION_TYPES.has(action.actionType) &&
-    action.actionType !== "run_playbook" &&
-    action.actionType !== "manage_cron" &&
-    action.actionType !== "create_automation_task"
-  ) {
-    throw new BusinessError(t("backend.ai.listQueryToolsDoNotRequireCreatingA"));
-  }
+  assertDecidableAction(action.actionType);
 
   const rawParams = storedRecord(action.params);
 

@@ -1,11 +1,9 @@
 /**
- * AI 托管工具定义（Function Calling）
- *
- * 安全操作（autoApproved=true）直接执行
- * 变更操作是否直接执行取决于会话的执行模式与审批策略（见 execution-mode.ts）
+ * The assistant's tools, one definition each: what the model is offered and a call is checked against, and what the
+ * tool may do (`tool-capabilities.test.ts` pins it). Whether a change runs at once is the mode's (execution-mode.ts).
  *
  * Tool descriptions are mode-neutral: what auto-runs and what waits for a person is told to the model once, in the
- * per-mode system prompt (chat-orchestrator.ts), not repeated (wrongly, in Auto / Full auto) on every tool.
+ * per-mode system prompt (chat-context.ts), not repeated (wrongly, in Auto / Full auto) on every tool.
  */
 
 import type { AiAutomationMode } from "@prisma/client";
@@ -15,6 +13,16 @@ import { PLATFORM_RECORD_TOOLS } from "./hosted-platform-tools";
 // ── 工具类型定义 ──────────────────────────────────────────────
 
 export type RiskLevel = "low" | "medium" | "high" | "critical";
+
+/**
+ * How the platform treats a call:
+ * - `read`: changes nothing and runs at once, in every mode;
+ * - `change`: one change on servers through a command request; the mode decides whether a person confirms it first;
+ * - `always_confirm`: a lasting automation (a playbook run, a schedule, a new automation), confirmed in every mode;
+ * - `page_only`: never offered to or callable by the model: the page proposes it (the one-click config rollback), and it
+ *   follows the same confirmation, policy and approval path as a change, without ever running by itself.
+ */
+export type HostedToolKind = "read" | "change" | "always_confirm" | "page_only";
 export type HostedActionType =
   | "list_servers"
   | "get_status"
@@ -46,9 +54,9 @@ export interface HostedTool {
   description: string;
   parameters: Record<string, unknown>; // JSON Schema
   riskLevel: RiskLevel;
-  autoApproved: boolean; // true = 安全操作，直接执行
   actionType: HostedActionType; // 对应 AiHostedAction.actionType
   actionName: string; // 人类可读名称
+  kind: HostedToolKind;
   /**
    * Every permission a call needs, in the order they are checked: the first one missing is named in the refusal,
    * and without them the tool is not offered, its card cannot be decided and its result is not shown.
@@ -68,11 +76,6 @@ export interface HostedTool {
    * fleet-wide reads, and a playbook kept without a customer.
    */
   anyCustomer?: true;
-  /**
-   * Never offered to (or callable by) the model: the action is created by the page itself, e.g. the one-click
-   * config rollback, and then follows the same confirmation, policy and approval path as every other action.
-   */
-  internal?: boolean;
 }
 
 /** Most targets one AI `execute_command` may name in `serverIds`. */
@@ -88,7 +91,7 @@ export const MAX_READ_FILE_LINES = 1000;
  * A change of a config file, whichever way the new content is produced (modify_config: `params.content`,
  * patch_config: `params.edits`): one action, with one preview, backup, rollback and audit evidence.
  */
-const CONFIG_CHANGE = { actionType: "modify_config", permissions: ["server:ssh", "command:create"], target: "server" } as const;
+const CONFIG_CHANGE = { kind: "change", actionType: "modify_config", permissions: ["server:ssh", "command:create"], target: "server" } as const;
 
 /** Said once on every tool that changes something: the mode decides, the result reports. */
 const MODE_NOTE = "Changes the server: whether it runs at once or first waits for the user's confirmation or a reviewer depends on the conversation's execution mode and the approval policy (see the system prompt); the tool result says which happened.";
@@ -105,7 +108,7 @@ export const HOSTED_TOOLS: HostedTool[] = [
       additionalProperties: false,
     },
     riskLevel: "low",
-    autoApproved: true,
+    kind: "read",
     actionType: "list_servers",
     permissions: ["server:read"],
     target: "platform",
@@ -126,7 +129,7 @@ export const HOSTED_TOOLS: HostedTool[] = [
       required: [],
     },
     riskLevel: "low",
-    autoApproved: true,
+    kind: "read",
     actionType: "get_status",
     permissions: ["server:ssh"],
     target: "server",
@@ -148,7 +151,7 @@ export const HOSTED_TOOLS: HostedTool[] = [
       required: ["logPath"],
     },
     riskLevel: "low",
-    autoApproved: true,
+    kind: "read",
     actionType: "read_logs",
     permissions: ["server:ssh"],
     target: "server",
@@ -166,7 +169,7 @@ export const HOSTED_TOOLS: HostedTool[] = [
       required: [],
     },
     riskLevel: "low",
-    autoApproved: true,
+    kind: "read",
     actionType: "list_docker_containers",
     permissions: ["server:ssh"],
     target: "server",
@@ -185,7 +188,7 @@ export const HOSTED_TOOLS: HostedTool[] = [
       required: ["serviceName"],
     },
     riskLevel: "low",
-    autoApproved: true,
+    kind: "read",
     actionType: "check_service_status",
     permissions: ["server:ssh"],
     target: "server",
@@ -207,7 +210,7 @@ export const HOSTED_TOOLS: HostedTool[] = [
       required: [],
     },
     riskLevel: "low",
-    autoApproved: true,
+    kind: "read",
     actionType: "list_services",
     // The services page's own reads, with its permissions: the list takes server:read, a log what commands print.
     permissions: ["server:read"],
@@ -229,7 +232,7 @@ export const HOSTED_TOOLS: HostedTool[] = [
       required: ["serviceName"],
     },
     riskLevel: "low",
-    autoApproved: true,
+    kind: "read",
     actionType: "read_service_log",
     permissions: ["command:read", "server:read"],
     target: "server",
@@ -256,7 +259,7 @@ export const HOSTED_TOOLS: HostedTool[] = [
       required: ["command", "reason"],
     },
     riskLevel: "medium",
-    autoApproved: false,
+    kind: "change",
     actionType: "execute_command",
     permissions: ["server:ssh", "command:create"],
     target: "server",
@@ -277,7 +280,7 @@ export const HOSTED_TOOLS: HostedTool[] = [
       required: ["serviceName", "reason"],
     },
     riskLevel: "medium",
-    autoApproved: false,
+    kind: "change",
     actionType: "restart_service",
     permissions: ["server:ssh", "command:create"],
     target: "server",
@@ -300,7 +303,6 @@ export const HOSTED_TOOLS: HostedTool[] = [
       required: ["configPath", "content", "reason"],
     },
     riskLevel: "medium",
-    autoApproved: false,
     ...CONFIG_CHANGE,
     actionName: "Modify config file",
   },
@@ -333,7 +335,6 @@ export const HOSTED_TOOLS: HostedTool[] = [
       required: ["configPath", "edits", "reason"],
     },
     riskLevel: "medium",
-    autoApproved: false,
     ...CONFIG_CHANGE,
     actionName: "Patch config file",
   },
@@ -355,7 +356,7 @@ export const HOSTED_TOOLS: HostedTool[] = [
     },
     // A floor, not a verdict: the built `docker run` command is classified like any other.
     riskLevel: "medium",
-    autoApproved: false,
+    kind: "change",
     actionType: "deploy_docker",
     permissions: ["server:ssh", "command:create"],
     target: "server",
@@ -369,13 +370,13 @@ export const HOSTED_TOOLS: HostedTool[] = [
     name: "list_files",
     description: "List files and directories on a server. The path must be absolute and cannot contain traversal segments.",
     parameters: { type: "object", properties: { serverId: { type: "string" }, serverQuery: { type: "string" }, path: { type: "string", description: "Absolute directory path" } }, required: ["path"] },
-    riskLevel: "low", autoApproved: true, actionType: "list_files", permissions: ["server:ssh"], target: "server", actionName: "List files",
+    riskLevel: "low", kind: "read", actionType: "list_files", permissions: ["server:ssh"], target: "server", actionName: "List files",
   },
   {
     name: "search_file_contents",
     description: "Search text content under a server directory using a literal query. Results are capped for safety.",
     parameters: { type: "object", properties: { serverId: { type: "string" }, serverQuery: { type: "string" }, path: { type: "string" }, query: { type: "string" }, filePattern: { type: "string" } }, required: ["path", "query"] },
-    riskLevel: "low", autoApproved: true, actionType: "search_files", permissions: ["server:ssh"], target: "server", actionName: "Search file contents",
+    riskLevel: "low", kind: "read", actionType: "search_files", permissions: ["server:ssh"], target: "server", actionName: "Search file contents",
   },
   {
     name: "read_file",
@@ -392,13 +393,13 @@ export const HOSTED_TOOLS: HostedTool[] = [
       },
       required: ["filePath"],
     },
-    riskLevel: "low", autoApproved: true, actionType: "read_file", permissions: ["server:ssh"], target: "server", actionName: "Read file",
+    riskLevel: "low", kind: "read", actionType: "read_file", permissions: ["server:ssh"], target: "server", actionName: "Read file",
   },
   {
     name: "get_docker_logs",
     description: "Read recent Docker container logs from a server.",
     parameters: { type: "object", properties: { serverId: { type: "string" }, serverQuery: { type: "string" }, containerId: { type: "string" }, tail: { type: "number" } }, required: ["containerId"] },
-    riskLevel: "low", autoApproved: true, actionType: "get_docker_logs", permissions: ["server:ssh"], target: "server", actionName: "Read Docker logs",
+    riskLevel: "low", kind: "read", actionType: "get_docker_logs", permissions: ["server:ssh"], target: "server", actionName: "Read Docker logs",
   },
 
   {
@@ -414,7 +415,7 @@ export const HOSTED_TOOLS: HostedTool[] = [
       required: ["query"],
     },
     riskLevel: "low",
-    autoApproved: true,
+    kind: "read",
     actionType: "search_knowledge",
     permissions: ["ai:chat"],
     target: "platform",
@@ -438,20 +439,19 @@ export const HOSTED_TOOLS: HostedTool[] = [
       additionalProperties: false,
     },
     riskLevel: "medium",
-    autoApproved: false,
+    kind: "page_only",
     actionType: "rollback_config",
     permissions: ["server:ssh", "command:create"],
     target: "server",
     actionName: "Roll back config file",
-    internal: true,
   },
 ];
 
 // ── 工具查找 ──────────────────────────────────────────────
 
-/** A tool the model may call by name: page-only (internal) actions are never resolved from a tool call. */
+/** A tool the model may call by name: page-only actions are never resolved from a tool call. */
 export function getToolByName(name: string): HostedTool | undefined {
-  return HOSTED_TOOLS.find((t) => t.name === name && !t.internal);
+  return HOSTED_TOOLS.find((t) => t.name === name && t.kind !== "page_only");
 }
 
 /** Any hosted action definition by its action type, including page-only ones. */
@@ -463,11 +463,11 @@ export function getToolByActionType(actionType: string): HostedTool | undefined 
 
 /** Plan-only conversations may inspect and propose automations, never mutate directly. */
 export function toolAvailableInMode(tool: HostedTool, mode: AiAutomationMode = "ASSISTED"): boolean {
-  return mode !== "PLAN_ONLY" || tool.autoApproved || tool.actionType === "create_automation_task";
+  return mode !== "PLAN_ONLY" || tool.kind === "read" || tool.actionType === "create_automation_task";
 }
 
 function toolsForMode(mode: AiAutomationMode = "ASSISTED") {
-  return HOSTED_TOOLS.filter((tool) => !tool.internal && toolAvailableInMode(tool, mode));
+  return HOSTED_TOOLS.filter((tool) => tool.kind !== "page_only" && toolAvailableInMode(tool, mode));
 }
 
 export function getOpenAIToolsFormat(
