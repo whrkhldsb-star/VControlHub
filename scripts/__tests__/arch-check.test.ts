@@ -93,66 +93,6 @@ describe("arch scan: imports and comments", () => {
   });
 });
 
-describe("arch scan: code patterns", () => {
-  it("counts local definitions of tracked helpers, not aliases or imports", () => {
-    const facts = scan([
-      'import { formatBytes } from "@/lib/format/bytes";',
-      "function isRecord(value: unknown) { return typeof value === 'object'; }",
-      "const formatTime = (iso: string) => iso;",
-      "const formatSize = formatImageSize;",
-      "const readCookie = useCallback((name: string) => name, []);",
-      "class Worker { private getWorkerState() { return {}; } }",
-      "export { formatBytes };",
-    ].join("\n"));
-    expect(facts.helperDefinitions.sort()).toEqual(["formatTime", "getWorkerState", "isRecord", "readCookie"]);
-  });
-
-  it("counts storage driver branches in comparisons, switches and literal lists", () => {
-    const facts = scan([
-      'if (node.driver === "SFTP") a();',
-      'if ("LOCAL" !== storageNode?.driver) b();',
-      "if (nextDriver === StorageDriver.AGENT) c();",
-      'switch (input.driver) { case "WEBDAV": case "AGENT": break; default: break; }',
-      'const known = ["LOCAL", "SFTP"].includes(driver);',
-      'const docker = container.logDriver === "json-file";',
-      "const same = node.driver === other.driver;",
-    ].join("\n"));
-    expect(facts.driverBranches).toBe(6);
-  });
-
-  it("counts csrfFetch calls and value references but not imports, exports or declarations", () => {
-    const facts = scan([
-      'import { csrfFetch } from "./client";',
-      'export { csrfFetch } from "./client";',
-      'await csrfFetch("/api/a");',
-      'await csrfFetch<{ ok: boolean }>("/api/b", { method: "POST" });',
-      "useResource(key, csrfFetch);",
-      "const client = { csrfFetch: other };",
-    ].join("\n"));
-    expect(facts.csrfFetchUses).toBe(3);
-    expect(scan("export async function csrfFetch() { return csrfFetch(); }").csrfFetchUses).toBe(1);
-  });
-
-  it("counts string matching on error.message only", () => {
-    const facts = scan([
-      'if (error.message.includes("ENOENT")) a();',
-      'if ((err as Error).message?.startsWith("x")) b();',
-      "if (/timeout/i.test(error.message)) c();",
-      'if (String(e.message).includes("y")) d();',
-      'if (message.includes("port")) e();',
-      'if (text.includes("message")) f();',
-    ].join("\n"));
-    expect(facts.errorMessageMatches).toBe(4);
-  });
-
-  it("detects module- and function-level 'use server' directives only in directive position", () => {
-    expect(scan('"use server";\nexport async function a() {}').usesServerDirective).toBe(true);
-    expect(scan('export async function a() { "use server"; return 1; }').usesServerDirective).toBe(true);
-    expect(scan('const x = 1;\n"use server";').usesServerDirective).toBe(false);
-    expect(scan('"use client";\nexport const label = "use server";').usesServerDirective).toBe(false);
-  });
-});
-
 describe("arch graph", () => {
   const known = new Set(["src/lib/db/index.ts", "src/lib/db/json.ts", "src/lib/http/api.ts", "src/lib/auth/session.ts", "src/lib/auth/index.ts"]);
   const exists = (path: string) => known.has(path);
@@ -199,12 +139,11 @@ describe("arch measure", () => {
 
   it("checks comments in test files without treating test titles or fixtures as violations", () => {
     const paths = ["src/test/operation-harness.ts", "src/app/a.test.ts", "src/lib/__tests__/helper.ts", "scripts/b.spec.tsx", "deploy/__tests__/c.cjs"];
-    const source = '// TR-012: regression\n// compat(remove by 2000-01-01): old path\nit("TR-012", () => { csrfFetch("// TR-012"); });';
+    const source = '// TR-012: regression\n// compat(remove by 2000-01-01): old path\nit("TR-012", () => { call("// TR-012"); });';
     const metrics = measured(Object.fromEntries(paths.map(path => [path, source])));
     const violations = Object.fromEntries(paths.map(path => [path, 1]));
     expect(metrics["hygiene.auditComments"]?.items).toEqual(violations);
     expect(metrics["hygiene.expiredCompat"]?.items).toEqual(violations);
-    expect(metrics["legacy.csrfFetchUses"]?.value).toBe(0);
   });
 
   it("fails the ratchet only after the UTC removal day", () => {
@@ -293,19 +232,6 @@ describe("arch measure", () => {
     });
   });
 
-  it("counts each component importing app code once, including relative, lazy and type imports", () => {
-    const metrics = measured({
-      "src/components/bell.tsx": 'import "@/app/time"; export { now } from "@/app/time";',
-      "src/components/forms/user.tsx": 'import type { User } from "../../app/account/types";',
-      "src/components/lazy.ts": 'void import("../app/account/actions");',
-      "src/components/ok.ts": 'import "@/application/time"; import "../lib/app"; import "./app/view";',
-      "src/app/page.tsx": 'import "./time"; import "@/components/bell";',
-    });
-    expect(metrics["layers.componentsImportsApp"]).toMatchObject({ gate: "set", value: 3, items: {
-      "src/components/bell.tsx": 1, "src/components/forms/user.tsx": 1, "src/components/lazy.ts": 1,
-    } });
-  });
-
   it("names audit-round tests, not behaviour tests that mention a provider or feature", () => {
     const rounds = [
       "src/lib/__tests__/xhigh-w4-shard2-fixes.test.ts", "src/lib/ai/__tests__/r19-phase4-hardening.test.ts", "src/lib/__tests__/tr-037-schemas.test.ts",
@@ -320,23 +246,16 @@ describe("arch measure", () => {
     expect(behaviours.filter((path) => AUDIT_TEST_NAME.test(path))).toEqual([]);
   });
 
-  it("measures layering, size and legacy metrics from scanned files", () => {
+  it("measures layers, sizes and test names from scanned files", () => {
     const files = [
       file("src/lib/db/index.ts"),
       file("src/lib/http/api.ts", { imports: ["@/lib/settings/service"] }),
       file("src/lib/settings/service.ts", { loc: 501 }),
       file("src/lib/i18n/dictionaries/ai.ts", { loc: 2000 }),
-      file("src/app/page.tsx", { imports: ["@/lib/db"], csrfFetchUses: 2 }),
-      file("src/lib/storage/drivers/sftp.ts", { driverBranches: 4 }),
-      file("src/lib/files/copy.ts", { driverBranches: 1, helperDefinitions: ["isRecord", "isRecord"] }),
     ];
     const metrics = Object.fromEntries(measure(files, [...files.map((f) => f.path), "src/lib/__tests__/fable-closeout-1.test.ts"]).map((m) => [m.id, m]));
     expect(metrics["layers.foundationBackEdges"]?.items).toEqual({ "http -> settings": 1 });
-    expect(metrics["layers.appImportsDb"]?.items).toEqual({ "src/app/page.tsx": 1 });
     expect(metrics["size.oversizedFiles"]?.items).toEqual({ "src/lib/settings/service.ts": 501 });
-    expect(metrics["legacy.storageDriverBranches"]?.value).toBe(1);
-    expect(metrics["legacy.csrfFetchUses"]?.value).toBe(2);
-    expect(metrics["dup.helperDefinitions"]?.items.isRecord).toBe(2);
     expect(metrics["hygiene.auditNamedTests"]?.value).toBe(1);
   });
 
@@ -357,21 +276,14 @@ describe("arch measure", () => {
     });
   });
 
-  it("counts raw JSON responses in API handlers and effect-driven api.get loading in UI files", () => {
+  it("counts UI files that load with api.get in an effect", () => {
     const metrics = measured({
-      "src/app/api/x/route.ts": 'export function GET() { return NextResponse.json({ ok: true }); } export const POST = () => Response.json({}, { status: 201 });',
-      "src/app/api/x/route-get.ts": "export function list() { return Response.json([]); } export function wrapped() { return jsonResponse([]); }",
-      "src/app/api/x/body.ts": "export async function read(res: Response) { return res.json(); }",
-      "src/lib/http/json-response.ts": "export function jsonResponse(data: unknown) { return Response.json(data); }",
       "src/app/servers/page.tsx": 'useEffect(() => { void api.get("/api/servers").then(setRows); }, []);',
       "src/components/panel.tsx": 'React.useEffect(() => { api.get<{ ok: boolean }>("/api/a"); });',
       "src/lib/hooks/use-thing.ts": 'useEffect(() => { void api.get("/api/thing"); }, []);',
       "src/app/settings/page.tsx": 'useEffect(() => setReady(true), []); const save = () => api.post("/api/s", {});',
       "src/app/files/page.tsx": 'const refresh = () => api.get("/api/files");',
       "src/lib/server/poll.ts": 'useEffect(() => { void api.get("/api/x"); });',
-    });
-    expect(metrics["legacy.rawNextResponseJsonInRoutes"]).toMatchObject({
-      gate: "total", value: 3, items: { "src/app/api/x/route.ts": 2, "src/app/api/x/route-get.ts": 1 },
     });
     expect(metrics["legacy.useEffectApiGetFiles"]).toMatchObject({
       gate: "set", value: 3, items: { "src/app/servers/page.tsx": 1, "src/components/panel.tsx": 1, "src/lib/hooks/use-thing.ts": 1 },
@@ -411,23 +323,6 @@ describe("arch measure", () => {
     expect(metrics["legacy.useEffectApiGetFiles"]?.items).toEqual({ "src/app/use-api-resource.ts": 1 });
   });
 
-  it("exempts exactly the four canonical helpers, not other names in their files", () => {
-    const canonical = {
-      "src/lib/type-guards.ts": "export function isRecord() {}",
-      "src/lib/format/bytes.ts": "export function formatBytes() {}",
-      "src/lib/datetime/format.ts": "export const formatTime = () => '';",
-      "src/lib/http/request-cookie.ts": "export function readCookie() {}",
-    };
-    expect(measured(canonical)["dup.helperDefinitions"]?.value).toBe(0);
-    const metrics = measured({
-      ...canonical,
-      "src/lib/type-guards.ts": "export function isRecord() {} function formatTime() {}",
-      "src/lib/http/request-cookie.ts": "export function readCookie() {} function extractCookie() {}",
-      "src/app/page.tsx": "function isRecord() {} const formatBytes = () => '';",
-    });
-    expect(metrics["dup.helperDefinitions"]).toMatchObject({ value: 4, items: { isRecord: 1, formatBytes: 1, formatTime: 1, readCookie: 1 } });
-  });
-
   it("counts importing files per platform back-edge and keeps composition above both lower layers", () => {
     const metrics = measured({
       "src/lib/composition/worker-registry.ts": 'import "../storage/worker"; import "../workers/base";',
@@ -445,60 +340,19 @@ describe("arch measure", () => {
     expect(metrics["layers.platformBackEdges"]?.items).toEqual({ "job -> storage": 2, "workers -> composition": 1 });
   });
 
-  it("counts wildcard barrels and active-job helper definitions only in src/lib", () => {
+  it("counts re-exports of the database client, including aliases, but permits db's own", () => {
     const metrics = measured({
-      "src/lib/jobs/index.ts": 'export * from "./queues"; export type * from "./types"; export { run } from "./service";',
-      "src/lib/jobs/queues.ts": `
-        async function hasActiveJob() {}
-        const hasActiveCopyJob = async () => true;
-        class Queue { hasActiveScanJob() {} }
-        const hasActiveSyncJob = hasActiveCopyJob;
-        hasActiveJob(); function hasActiveJobs() {}
-      `,
-      "src/components/view.tsx": 'export * from "./views"; function hasActiveJob() {}',
-    });
-    expect(metrics["hygiene.exportStarBarrels"]).toMatchObject({ value: 2, items: { "src/lib/jobs/index.ts": 2 } });
-    expect(metrics["dup.hasActiveJobHelpers"]).toMatchObject({ value: 3, items: { "src/lib/jobs/queues.ts": 3 } });
-  });
-
-  it("distinguishes real error construction and literal comparisons from type guards and other fields", () => {
-    const metrics = measured({
-      "src/app/page.tsx": `
-        throw Object.assign(new Error("boom"), { code: "STOP" });
-        Object.assign(new Error(), details);
-        Object.assign(new TypeError(), details); Object.assign({}, new Error()); other.assign(new Error(), {});
-        if (err?.name === "AbortError" || "LeaseLostError" !== (err as Error).name) stop();
-        if (err.message === "retry" || "stop" === String(err.message)) stop();
-        if (typeof err.message === "string" && err.name === "Alice" && err.message === other.message) more();
-        if (message === "retry" || name === "AbortError" || err.message.includes("err")) more();
-        // err.name === "FakeError"; err.message === "comment";
-      `,
-      "src/lib/service.ts": 'if (err.message === "bad") fail();',
-    });
-    expect(metrics["errors.objectAssignCode"]?.value).toBe(2);
-    expect(metrics["errors.errorNameChecks"]?.value).toBe(2);
-    expect(metrics["errors.errorMessageExact"]?.value).toBe(3);
-    expect(metrics["legacy.errorMessageMatching"]?.value).toBe(1);
-  });
-
-  it("counts Prisma client imports and re-exports per file, including aliases, but permits db's own exports", () => {
-    const metrics = measured({
-      "src/app/page.tsx": 'import type { Prisma } from "@prisma/client"; void import("@prisma/client");',
-      "src/components/card.tsx": 'const client = require("@prisma/client/runtime");',
-      "src/components/list.tsx": 'import "@prisma/client-extra";',
       "src/lib/db/public.ts": 'export { prisma } from "./client";',
       "src/lib/db/client.ts": 'import { PrismaClient } from "@prisma/client"; export const prisma = new PrismaClient();',
       "src/lib/db/index.ts": 'export { prisma } from "./client";',
       "src/lib/jobs/public.ts": 'export { prisma as client } from "../db"; export { prisma } from "../db";',
-      "src/lib/jobs/index.ts": 'export * from "@/lib/db";',
       "src/lib/jobs/alias.ts": 'import { prisma as db } from "../db"; export { db };',
       "src/lib/jobs/client.ts": 'import { prisma } from "../db"; export default prisma;',
       "src/lib/jobs/dto.ts": 'export type * from "../db"; export { isUniqueViolation } from "../db";',
       "src/lib/jobs/service.ts": 'import { prisma } from "../db"; export const list = () => prisma.job.findMany();',
     });
-    expect(metrics["layers.appImportsPrismaClient"]?.items).toEqual({ "src/app/page.tsx": 1, "src/components/card.tsx": 1 });
     expect(metrics["layers.libReexportsPrisma"]?.items).toEqual({
-      "src/lib/jobs/public.ts": 1, "src/lib/jobs/index.ts": 1, "src/lib/jobs/alias.ts": 1, "src/lib/jobs/client.ts": 1,
+      "src/lib/jobs/public.ts": 1, "src/lib/jobs/alias.ts": 1, "src/lib/jobs/client.ts": 1,
     });
   });
 });

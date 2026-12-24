@@ -3,7 +3,6 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { ESLint } from "eslint";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 /**
@@ -14,55 +13,6 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 const repo = path.resolve(".");
 // tsx through node itself: the node_modules/.bin shim is a .cmd on Windows.
 const tsxCli = path.join(repo, "node_modules", "tsx", "dist", "cli.mjs");
-
-const eslint = new ESLint({ cwd: repo });
-async function errors(filePath: string, code: string) {
-  const [result] = await eslint.lintText(code, { filePath });
-  return result?.messages.filter((message) => message.severity === 2).map((message) => message.ruleId);
-}
-
-it("locks zero-debt rules in the production ESLint config without blocking canonical helpers or test imports", async () => {
-  const ui = 'import "@/app/page"; export * from "@/components/ui";';
-  const helper = "export function isRecord() { return true; }";
-  expect(await errors("src/lib/jobs/service.ts", `${ui} ${helper}`)).toEqual([
-    "no-restricted-imports",
-    "no-restricted-syntax",
-    "no-restricted-imports",
-    "no-restricted-syntax",
-  ]);
-  expect(await errors("src/lib/jobs/__tests__/service.test.ts", ui)).toEqual([]);
-  expect(await errors("src/lib/type-guards.ts", helper)).toEqual([]);
-  expect(await errors("src/lib/type-guards.ts", "export const formatTime = () => ''; ")).toEqual(["no-restricted-syntax"]);
-  expect(await errors("src/app/view.tsx", "export const formatSize = formatImageSize;")).toEqual([]);
-  expect(await errors("src/app/api/x/route.ts", 'import { prisma } from "@/lib/db"; import { Prisma } from "@prisma/client"; export { prisma, Prisma };')).toEqual([
-    "no-restricted-imports",
-    "no-restricted-imports",
-  ]);
-  expect(await errors("src/components/x.tsx", 'import "@/app/page"; import { prisma } from "@/lib/db"; export { prisma };')).toEqual([
-    "no-restricted-imports",
-    "no-restricted-imports",
-  ]);
-  expect(await errors("src/lib/jobs/err.ts", 'export const err = Object.assign(new Error("boom"), { code: "E" });')).toEqual([
-    "no-restricted-syntax",
-  ]);
-});
-
-it("keeps statically traceable OS paths out of production modules", async () => {
-  const rule = "project/no-static-os-paths";
-  const named = 'import { tmpdir as scratch } from "node:os"; export const dir = scratch();';
-  expect(await errors("src/lib/runtime/work-dirs.ts", named)).toEqual([rule]);
-  expect(await errors("src/app/api/files/route.ts", 'import { homedir } from "os"; export const dir = homedir();')).toEqual([rule]);
-  expect(await errors("src/components/card.tsx", 'import * as sys from "node:os"; export const info = sys.userInfo();')).toEqual([rule]);
-  expect(await errors("src/lib/type-guards.ts", 'import host from "os"; export const dir = host.tmpdir();')).toEqual([rule]);
-  expect(await errors("src/entry.cjs", 'const { tmpdir } = require("os"); tmpdir();')).toContain(rule);
-  expect(await errors("src/lib/docker/identity.ts", 'import os from "node:os"; export const name = os.hostname();')).toEqual([]);
-  for (const file of [
-    "src/lib/runtime/platform-paths.ts", "src/server.ts", "src/worker.ts", "src/ssh-ws-proxy.ts",
-    "src/ssh-ws-proxy/gateway.ts", "src/test/setup.ts", "src/lib/runtime/__tests__/scratch.test.ts",
-  ]) {
-    expect(await errors(file, named), file).toEqual([]);
-  }
-});
 
 // Each case runs the real checker two to five times, every run a Node start, tsx and a TypeScript program over the
 // fixture repository: seconds apiece on a busy machine, more than the default per-test budget in all.
@@ -145,40 +95,24 @@ describe.skipIf(!existsSync(tsxCli))("arch:check gate", { timeout: 90_000 }, () 
     expect(check.stderr).toContain("cycles.staticRuntimeFileCycles: new: src/lib/servers/a.ts | src/lib/servers/b.ts | src/lib/servers/c.ts | src/lib/servers/d.ts");
   });
 
-  it("rejects swapped component importers and locks in removal of the last app import", () => {
-    write("src/components/old.tsx", 'import "@/app/servers/page";');
-    expect(run("--write-baseline").status).toBe(0);
-    write("src/components/old.tsx", "");
-    write("src/components/nested/new.tsx", 'import "../../app/servers/page";');
-    const swap = run("--write-baseline");
-    expect(swap.status).toBe(1);
-    expect(swap.stderr).toContain("layers.componentsImportsApp: new: src/components/nested/new.tsx");
-    write("src/components/nested/new.tsx", "");
-    expect(run("--write-baseline").status).toBe(0);
-    write("src/components/old.tsx", 'import "@/app/servers/page";');
-    const regression = run();
-    expect(regression.status).toBe(1);
-    expect(regression.stderr).toContain("layers.componentsImportsApp: new: src/components/old.tsx");
-  });
-
   it("fails on a regression and refuses to raise the baseline over it", () => {
     expect(run("--write-baseline").status).toBe(0);
-    write("src/app/users/page.tsx", 'import { prisma } from "@/lib/db";\nexport default function Page() { return prisma; }\n');
+    write("src/lib/servers/old.ts", 'export { list } from "./service";\n');
     const check = run();
     expect(check.status).toBe(1);
-    expect(check.stderr).toMatch(/layers\.appImportsDb: new: src\/app\/users\/page\.tsx/);
+    expect(check.stderr).toMatch(/hygiene\.undatedReexportShims: new: src\/lib\/servers\/old\.ts/);
     const raise = run("--write-baseline");
     expect(raise.status).toBe(1);
     expect(raise.stderr).toMatch(/Refusing to raise the baseline/);
   });
 
   it("fails while an improvement is not recorded in the baseline", () => {
-    write("src/app/users/page.tsx", 'import { prisma } from "@/lib/db";\nexport default function Page() { return prisma; }\n');
+    write("src/lib/servers/old.ts", 'export { list } from "./service";\n');
     expect(run("--write-baseline").status).toBe(0);
-    rmSync(path.join(root, "src/app/users/page.tsx"));
+    rmSync(path.join(root, "src/lib/servers/old.ts"));
     const check = run();
     expect(check.status).toBe(1);
-    expect(check.stderr).toMatch(/baseline is stale[\s\S]*gone: src\/app\/users\/page\.tsx/);
+    expect(check.stderr).toMatch(/baseline is stale[\s\S]*gone: src\/lib\/servers\/old\.ts/);
   });
 
   it("records a responsibility split and caps its oversized remainder at the new length", () => {

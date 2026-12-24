@@ -5,6 +5,7 @@ import { jobClaimsAllowed } from "./drain";
 import { enqueueJob } from "./service";
 
 /** Use the caller's transaction when the enqueue lock is transaction-scoped. */
+// eslint-disable-next-line no-restricted-syntax -- the shared one
 export async function hasActiveJob(type: string, db: Pick<Prisma.TransactionClient, "job"> = prisma) {
   const existing = await db.job.findFirst({
     where: { type, status: { in: ["PENDING", "RUNNING"] } },

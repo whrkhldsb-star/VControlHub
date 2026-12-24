@@ -78,6 +78,7 @@ export function useLocale(initialLocale: Locale = "zh") {
 		// language while the server went on rendering, and wording its API answers, in the other one. Writing
 		// the cookie again brings the server back to the language the person chose from the next request on.
 		if (nextLocale !== initialLocale) void setLocale(nextLocale).catch(() => {});
+		// eslint-disable-next-line react-hooks/set-state-in-effect -- the stored language is known in the browser only
 		else { setLocaleState(initialLocale); applyLocale(initialLocale); }
 		return cancelSwitch;
 	}, [initialLocale, setLocale, cancelSwitch]);

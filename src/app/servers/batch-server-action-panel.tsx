@@ -32,6 +32,7 @@ export function BatchServerActionPanel({
   // Keyed on the answer, not on its sentence: a second batch that ended with the same words kept its selection.
   useEffect(() => {
     if (!state.success) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- keyed on the answer of the batch
     setSelectedIds([]);
     setDisableConfirming(false);
   }, [state]);

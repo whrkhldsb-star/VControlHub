@@ -63,6 +63,7 @@ export function ThemeProvider({
     } catch {
       // Keep initial theme from the server/cookie.
     }
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the stored theme is known in the browser only
     setThemeState(nextTheme);
     applyTheme(nextTheme);
   }, [initialTheme]);

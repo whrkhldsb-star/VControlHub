@@ -155,6 +155,7 @@ export function UserManagementClient({ header, canManage = false, currentUserId 
   useEffect(() => {
     if (!wantsCreate) return;
     replaceBrowserUrl(withoutCreateLink(window.location.href));
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the address asked for the form
     if (canManage) openLinkedAccount(linkedTeamId ?? currentTeamId);
   }, [wantsCreate, linkedTeamId, canManage, currentTeamId]);
 

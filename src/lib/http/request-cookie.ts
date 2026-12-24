@@ -14,6 +14,7 @@ export function readCookieFromHeader(header: string | null | undefined, name: st
   return null;
 }
 
+// eslint-disable-next-line no-restricted-syntax -- the shared one
 export function readCookie(request: Request, name: string): string | null {
   return readCookieFromHeader(request.headers.get("cookie"), name);
 }

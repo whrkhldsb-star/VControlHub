@@ -145,6 +145,7 @@ export function TicketDetailClient({ initial, canManage, users = [], userSearch 
 
   useEffect(() => {
     let cancelled = false;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- loads the timeline from the server
     void loadTimeline({ isStale: () => cancelled });
     return () => {
       cancelled = true;

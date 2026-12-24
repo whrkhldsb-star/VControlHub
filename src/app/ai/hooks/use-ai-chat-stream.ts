@@ -140,6 +140,7 @@ export function useAiChatStream({
   useEffect(() => {
     abortControllerRef.current?.abort();
     abortControllerRef.current = null;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- another conversation starts with an empty bubble
     resetBubble(false);
     resetApprovals();
   }, [activeConvId, resetApprovals, resetBubble]);

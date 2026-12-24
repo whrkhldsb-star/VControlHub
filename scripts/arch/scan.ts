@@ -8,11 +8,6 @@
  */
 import ts from "typescript";
 import { DOMAIN_PUBLIC_ENTRIES } from "./entries";
-import { CANONICAL_HELPERS, TRACKED_HELPERS } from "./helpers.mjs";
-
-const HELPER_GROUP = new Map(
-  Object.entries(TRACKED_HELPERS).flatMap(([group, names]) => names.map((name) => [name, group] as const)),
-);
 
 const MODEL_NAMES = "astra|fable|opus|gemini|sonnet|haiku|gpt|codex|claude|xhigh|glm|qwen|kimi|deepseek";
 const AUDIT_WORDS = "audit(?:ed)? (?:round|pass|fix(?:es)?|findings?)|review(?:ed)?|round|wave|shard|remediation|closeout|findings?";
@@ -51,28 +46,11 @@ export type FileFacts = CommentFacts & {
   /** Module specifiers: static and dynamic imports, re-exports, `require`, `import("x")` types. */
   imports: string[];
   importsByKind: Record<ImportKind, string[]>;
-  exportStars: { from: string; typeOnly: boolean }[];
   reexportsPrisma: boolean;
   undatedReexportShim: boolean;
   oversizedFunctions: { name: string; line: number; loc: number }[];
-  /** One entry (the TRACKED_HELPERS group) per non-canonical definition. */
-  helperDefinitions: string[];
-  hasActiveJobHelpers: number;
-  /** Comparisons of a `*driver` value against a driver string or `StorageDriver.X`. */
-  driverBranches: number;
-  /** References to `csrfFetch` other than imports, exports and its own declaration. */
-  csrfFetchUses: number;
-  /** `err.message.includes("...")`-style string matching on error messages. */
-  errorMessageMatches: number;
-  objectAssignCode: number;
-  errorNameChecks: number;
-  errorMessageExact: number;
-  /** A `'use server'` directive at module or function level. */
-  usesServerDirective: boolean;
   /** `export ... from` and `import { x }; export { x }` forwards: target module, names, dated compat comment. */
   forwardedExports: { from: string; names: number; dated: boolean }[];
-  /** `NextResponse.json(...)` and `Response.json(...)` calls. */
-  rawJsonResponses: number;
   effectCallsApiGet: boolean;
 };
 
@@ -108,41 +86,6 @@ function terminalName(expression: ts.Expression): string | undefined {
   return undefined;
 }
 
-const isDriverValue = (expression: ts.Expression): boolean => /driver$/i.test(terminalName(expression) ?? "");
-
-/** `"SFTP"` or `StorageDriver.SFTP`. Storage drivers are upper-case enum values; lower-case strings ("json-file") are not. */
-function isDriverConstant(expression: ts.Expression): boolean {
-  const node = unwrap(expression);
-  if (ts.isStringLiteralLike(node)) return /^[A-Z][A-Z0-9_]*$/.test(node.text);
-  return ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression) && /Driver$/.test(node.expression.text);
-}
-
-const EQUALITY = new Set([
-  ts.SyntaxKind.EqualsEqualsEqualsToken,
-  ts.SyntaxKind.ExclamationEqualsEqualsToken,
-  ts.SyntaxKind.EqualsEqualsToken,
-  ts.SyntaxKind.ExclamationEqualsToken,
-]);
-
-function isMessageValue(expression: ts.Expression): boolean {
-  const node = unwrap(expression);
-  if (ts.isPropertyAccessExpression(node)) return node.name.text === "message";
-  if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "String") {
-    const [argument] = node.arguments;
-    return argument !== undefined && isMessageValue(argument);
-  }
-  return false;
-}
-
-/** Like driver comparisons, reversed operands and negated tests express the same dependency. */
-function countErrorCheck(facts: FileFacts, expression: ts.Expression, literal: ts.Expression): void {
-  const value = unwrap(literal);
-  if (!ts.isStringLiteralLike(value)) return;
-  const property = unwrap(expression);
-  if (ts.isPropertyAccessExpression(property) && property.name.text === "name" && value.text.endsWith("Error")) facts.errorNameChecks++;
-  if (isMessageValue(property)) facts.errorMessageExact++;
-}
-
 /** Catch both direct re-exports and `import { prisma as db }; export { db }`. */
 function reexportsPrisma(source: ts.SourceFile): boolean {
   const bindings = new Set(["prisma"]);
@@ -169,40 +112,6 @@ function reexportsPrisma(source: ts.SourceFile): boolean {
       return !specifier.isTypeOnly && (specifier.name.text === "prisma" || name === "prisma" || (!statement.moduleSpecifier && bindings.has(name)));
     });
   });
-}
-
-const STRING_MATCHERS = new Set(["includes", "startsWith", "endsWith", "match", "matchAll", "search", "indexOf", "lastIndexOf"]);
-
-function isFunctionLike(expression: ts.Expression | undefined): boolean {
-  if (!expression) return false;
-  const node = unwrap(expression);
-  if (ts.isArrowFunction(node) || ts.isFunctionExpression(node)) return true;
-  // `const formatTime = useCallback((value) => ..., [])` defines the helper too.
-  return ts.isCallExpression(node) && isFunctionLike(node.arguments[0]);
-}
-
-function hasUseServerDirective(statements: ts.NodeArray<ts.Statement>): boolean {
-  for (const statement of statements) {
-    if (!ts.isExpressionStatement(statement) || !ts.isStringLiteral(statement.expression)) return false;
-    if (statement.expression.text === "use server") return true;
-  }
-  return false;
-}
-
-/** An identifier that names a binding (import, export, declaration, key) rather than using it. */
-function isBindingName(node: ts.Identifier): boolean {
-  const parent = node.parent;
-  if (ts.isImportSpecifier(parent) || ts.isImportClause(parent) || ts.isNamespaceImport(parent) || ts.isExportSpecifier(parent)) return true;
-  return (
-    (ts.isFunctionDeclaration(parent) ||
-      ts.isVariableDeclaration(parent) ||
-      ts.isPropertyAssignment(parent) ||
-      ts.isMethodDeclaration(parent) ||
-      ts.isPropertyDeclaration(parent) ||
-      ts.isPropertySignature(parent) ||
-      ts.isParameter(parent)) &&
-    parent.name === node
-  );
 }
 
 function isFunctionWithBody(node: ts.Node): node is ts.FunctionLikeDeclaration & { body: ts.ConciseBody } {
@@ -408,40 +317,20 @@ export function scanSourceFile(path: string, text: string): FileFacts {
   const facts: FileFacts = {
     imports: [],
     importsByKind: { static: [], dynamic: [], typeOnly: [] },
-    exportStars: [],
     reexportsPrisma: reexportsPrisma(source),
     ...comments,
     undatedReexportShim: comments.compatDates.length === 0 && undatedReexportShim(path, source),
     oversizedFunctions: [],
-    helperDefinitions: [],
-    hasActiveJobHelpers: 0,
-    driverBranches: 0,
-    csrfFetchUses: 0,
-    errorMessageMatches: 0,
-    objectAssignCode: 0,
-    errorNameChecks: 0,
-    errorMessageExact: 0,
-    usesServerDirective: hasUseServerDirective(source.statements),
     forwardedExports: forwardedExports(source),
-    rawJsonResponses: 0,
     effectCallsApiGet: false,
   };
   const addImport = (specifier: string, kind: ImportKind) => {
     facts.imports.push(specifier);
     facts.importsByKind[kind].push(specifier);
   };
-  const defineHelper = (name: ts.Node | undefined, isFunction: boolean) => {
-    if (!isFunction || !name || !(ts.isIdentifier(name) || ts.isStringLiteral(name))) return;
-    const group = HELPER_GROUP.get(name.text);
-    if (group && CANONICAL_HELPERS[name.text] !== path) facts.helperDefinitions.push(group);
-    if (/^hasActive\w*Job$/.test(name.text)) facts.hasActiveJobHelpers++;
-  };
   const visit = (node: ts.Node): void => {
     if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
       addImport(node.moduleSpecifier.text, declarationKind(node));
-      if (ts.isExportDeclaration(node) && (!node.exportClause || ts.isNamespaceExport(node.exportClause))) {
-        facts.exportStars.push({ from: node.moduleSpecifier.text, typeOnly: node.isTypeOnly });
-      }
     } else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference) && ts.isStringLiteral(node.moduleReference.expression)) {
       addImport(node.moduleReference.expression.text, node.isTypeOnly ? "typeOnly" : "static");
     } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument) && ts.isStringLiteral(node.argument.literal)) {
@@ -453,42 +342,12 @@ export function scanSourceFile(path: string, text: string): FileFacts {
       if ((isImportCall || isRequire) && first && ts.isStringLiteralLike(first)) addImport(first.text, isImportCall ? "dynamic" : "static");
       if (first && terminalName(node.expression) === "useEffect") effects.push(first);
       if (ts.isPropertyAccessExpression(node.expression)) {
-        const method = node.expression.name.text;
         const target = node.expression.expression;
-        const receiver = ts.isIdentifier(target) ? target.text : undefined;
-        if (method === "json" && (receiver === "NextResponse" || receiver === "Response")) facts.rawJsonResponses++;
-        if (method === "get" && receiver === "api") apiGets.add(node);
-        if (method === "assign" && ts.isIdentifier(target) && target.text === "Object" && first && node.arguments.length > 1) {
-          const value = unwrap(first);
-          if (ts.isNewExpression(value) && ts.isIdentifier(value.expression) && value.expression.text === "Error") facts.objectAssignCode++;
-        }
-        if (STRING_MATCHERS.has(method) && isMessageValue(target)) facts.errorMessageMatches++;
-        if ((method === "test" || method === "exec") && first && isMessageValue(first)) facts.errorMessageMatches++;
-        if (method === "includes" && first && isDriverValue(first)) {
-          const list = unwrap(target);
-          if (ts.isArrayLiteralExpression(list) && list.elements.every((element) => ts.isStringLiteralLike(element))) facts.driverBranches++;
-        }
+        if (node.expression.name.text === "get" && ts.isIdentifier(target) && target.text === "api") apiGets.add(node);
       }
-    } else if (ts.isBinaryExpression(node) && EQUALITY.has(node.operatorToken.kind)) {
-      countErrorCheck(facts, node.left, node.right);
-      countErrorCheck(facts, node.right, node.left);
-      if ((isDriverValue(node.left) && isDriverConstant(node.right)) || (isDriverValue(node.right) && isDriverConstant(node.left))) {
-        facts.driverBranches++;
-      }
-    } else if (ts.isSwitchStatement(node) && isDriverValue(node.expression)) {
-      for (const clause of node.caseBlock.clauses) {
-        if (ts.isCaseClause(clause) && isDriverConstant(clause.expression)) facts.driverBranches++;
-      }
-    } else if (ts.isIdentifier(node) && node.text === "csrfFetch" && !isBindingName(node)) {
-      facts.csrfFetchUses++;
     }
 
-    if (ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node)) defineHelper(node.name, !!node.body);
-    else if (ts.isVariableDeclaration(node) || ts.isPropertyAssignment(node) || ts.isPropertyDeclaration(node)) {
-      defineHelper(node.name, isFunctionLike(node.initializer));
-    }
     if (isFunctionWithBody(node)) {
-      if (ts.isBlock(node.body) && hasUseServerDirective(node.body.statements)) facts.usesServerDirective = true;
       const start = source.getLineAndCharacterOfPosition(node.getStart(source)).line;
       const loc = source.getLineAndCharacterOfPosition(node.end - 1).line - start + 1;
       if (loc > OVERSIZED_FUNCTION_LOC) {

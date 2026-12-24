@@ -193,6 +193,7 @@ export function GlobalSearch({
 
 	useEffect(() => {
 		if (externalOpenSignal > 0) {
+			// eslint-disable-next-line react-hooks/set-state-in-effect -- the button outside opens it
 			openSearch();
 		}
 	}, [externalOpenSignal, openSearch]);
@@ -224,6 +225,7 @@ export function GlobalSearch({
 	}, [closeSearch, open, openSearch]);
 
 	useEffect(() => {
+		// eslint-disable-next-line react-hooks/set-state-in-effect -- a new search starts at the first result
 		if (open) setSelectedIndex(0);
 	}, [open]);
 
@@ -232,6 +234,7 @@ export function GlobalSearch({
 	}, [open, selectedIndex]);
 
 	useEffect(() => {
+		// eslint-disable-next-line react-hooks/set-state-in-effect -- a new search starts at the first result
 		setSelectedIndex(0);
 	}, [query]);
 

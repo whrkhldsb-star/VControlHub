@@ -115,6 +115,7 @@ export function ServerCardEditForm({
   );
   useEffect(() => {
     if (editState.hostKeySha256) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- the probe's answer fills the field
       setObservedHostKeySha256(editState.hostKeySha256);
       setHostKeyConfirmed(false);
     } else if (editState.error || editState.success) {

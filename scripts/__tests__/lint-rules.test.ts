@@ -1,0 +1,82 @@
+// @vitest-environment node
+import { ESLint } from "eslint";
+import { describe, expect, it } from "vitest";
+
+/** The rules of AGENTS.md that eslint.config.mjs holds: each refuses what it is for and lets the usual way pass. */
+const eslint = new ESLint({ cwd: process.cwd() });
+async function errors(filePath: string, code: string) {
+  const [result] = await eslint.lintText(code, { filePath });
+  return result?.messages.filter((message) => message.severity === 2).map((message) => message.ruleId);
+}
+const IMPORT = "no-restricted-imports", PATTERN = "no-restricted-syntax";
+
+describe("layers", () => {
+  it.each([
+    ["src/app/api/x/route.ts", 'import { prisma } from "@/lib/db"; import type { Prisma } from "@prisma/client"; export { prisma, type Prisma };', [IMPORT, IMPORT]],
+    ["src/app/x/page.tsx", 'export const db = () => import("../../lib/db/client");', [PATTERN]],
+    ["src/components/x.tsx", 'import "@/app/page"; import "../lib/db"; import type { User } from "../../app/account/types"; export type { User };', [IMPORT, IMPORT, IMPORT]],
+    ["src/components/lazy.ts", 'export const load = () => import("../app/account/actions");', [PATTERN]],
+    ["src/lib/jobs/service.ts", 'import "@/components/ui"; export { now } from "@/app/time";', [IMPORT, IMPORT]],
+    ["src/lib/jobs/service.ts", 'import { a } from "@/lib/server/service-internals"; import "@/lib/ai/internal/chat"; export { a };', [IMPORT, IMPORT]],
+    ["src/lib/jobs/index.ts", 'export * from "./queues"; export { run } from "./service";', [PATTERN]],
+  ])("refuses what %s may not import", async (file, code, expected) => {
+    expect(await errors(file, code)).toEqual(expected);
+  });
+
+  it.each([
+    ["src/app/x/page.tsx", 'import { list } from "@/lib/server/service"; import "@/lib/dbx"; import "@prisma/client-extra"; export { list };'],
+    ["src/components/x.tsx", 'import "@/application/time"; import "../lib/app"; import "./app-shell/view";'],
+    ["src/lib/server/service.ts", 'import { a } from "./service-internals"; import "@/lib/settings/internal-keys"; import "@/lib/db"; export { a };'],
+    ["src/lib/jobs/__tests__/service.test.ts", 'import "@/app/page"; export * from "@/components/ui";'],
+  ])("lets %s import what it may", async (file, code) => {
+    expect(await errors(file, code)).toEqual([]);
+  });
+});
+
+describe("patterns", () => {
+  it.each([
+    ["a copy of a shared helper", "function isRecord() {} const formatTime = (iso: string) => iso; const usePanel = () => { const readCookie = useCallback((name: string) => name, []); }; class A { getWorkerState() {} } async function hasActiveCopyJob() {}", 5],
+    ["an error with a code glued on", 'export const a = Object.assign(new Error("boom"), { code: "E" }); Object.assign(new Error() as Error, details);', 2],
+    ["an error known by its name", 'if (err?.name === "AbortError" || "LeaseLostError" !== (err as Error).name) stop();', 2],
+    ["an error known by its text", 'if (err.message === "retry" || "stop" === String(err.message) || error?.message.includes("x") || (err as Error).message?.startsWith("x") || /x/i.test(error.message) || String(e.message).includes("y")) stop();', 6],
+    ["a server action", '"use server";\nexport async function a() { "use server"; }', 2],
+    ["a storage driver compared by name", 'if (node.driver === "SFTP" || "LOCAL" !== storageNode?.driver || nextDriver === StorageDriver.AGENT || ["LOCAL", "SFTP"].includes(driver)) a(); switch (input.driver) { case "WEBDAV": case "AGENT": break; default: break; }', 6],
+  ])("refuses %s", async (_what, code, count) => {
+    expect(await errors("src/lib/files/copy.ts", code)).toEqual(Array(count).fill(PATTERN));
+  });
+
+  it("refuses an answer that is not checked, outside of signing in and out", async () => {
+    const code = "export const GET = () => NextResponse.json({}); export const POST = () => Response.json({});";
+    expect(await errors("src/app/api/x/route.ts", code)).toEqual([PATTERN, PATTERN]);
+    expect(await errors("src/app/api/auth/signout/route.ts", code)).toEqual([]);
+  });
+
+  it("knows the usual ways from the refused ones", async () => {
+    expect(await errors("src/lib/files/copy.ts", [
+      "export const formatSize = formatImageSize; hasActiveJob(); function hasActiveJobs() {}",
+      "Object.assign(new TypeError(), details); Object.assign({}, new Error()); other.assign(new Error(), {});",
+      'if (typeof err.message === "string" && err.name === "Alice" && err.message === other.message && message.includes("port") && text.includes("message")) more();',
+      'if (container.logDriver === "json-file" || node.driver === other.driver || typeof driver === "string") more();',
+      'const label = "use server"; export { label };',
+    ].join("\n"))).toEqual([]);
+    expect(await errors("src/lib/storage/drivers/sftp.ts", 'export const own = (driver: string) => driver === "SFTP";')).toEqual([]);
+    expect(await errors("src/lib/files/__tests__/copy.test.ts", 'function isRecord() {} if (err.message === "x") isRecord();')).toEqual([]);
+  });
+});
+
+it("keeps statically traceable OS paths out of production modules", async () => {
+  const rule = "project/no-static-os-paths";
+  const named = 'import { tmpdir as scratch } from "node:os"; export const dir = scratch();';
+  expect(await errors("src/lib/runtime/work-dirs.ts", named)).toEqual([rule]);
+  expect(await errors("src/app/api/files/route.ts", 'import { homedir } from "os"; export const dir = homedir();')).toEqual([rule]);
+  expect(await errors("src/components/card.tsx", 'import * as sys from "node:os"; export const info = sys.userInfo();')).toEqual([rule]);
+  expect(await errors("src/lib/type-guards.ts", 'import host from "os"; export const dir = host.tmpdir();')).toEqual([rule]);
+  expect(await errors("src/entry.cjs", 'const { tmpdir } = require("os"); tmpdir();')).toContain(rule);
+  expect(await errors("src/lib/docker/identity.ts", 'import os from "node:os"; export const name = os.hostname();')).toEqual([]);
+  for (const file of [
+    "src/lib/runtime/platform-paths.ts", "src/server.ts", "src/worker.ts", "src/ssh-ws-proxy.ts",
+    "src/ssh-ws-proxy/gateway.ts", "src/test/setup.ts", "src/lib/runtime/__tests__/scratch.test.ts",
+  ]) {
+    expect(await errors(file, named), file).toEqual([]);
+  }
+});

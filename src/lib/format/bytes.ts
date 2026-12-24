@@ -10,6 +10,7 @@ export type FormatBytesOptions = {
   zero?: string;
 };
 
+// eslint-disable-next-line no-restricted-syntax -- the shared one
 export function formatBytes(bytes: ByteValue, options: FormatBytesOptions = {}): string {
   const { fallback = "—", zero } = options;
   if (bytes === null || bytes === undefined || bytes === "") return fallback;

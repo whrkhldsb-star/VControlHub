@@ -148,16 +148,13 @@ has to be taken off.
 `npm run arch:check` is part of `npm run check:static`. It measures
 domain and runtime import cycles in `src/lib`, undated re-export shims,
 names forwarded from another domain by non-index `src/lib` files,
-foundation and platform back-edges, private domain imports, `src/app` imports of
-`@/lib/db`, audit-named test files (including a trailing round such as
+foundation and platform back-edges, private domain imports, audit-named test files (including a trailing round such as
 `-r20.test.ts`), audit IDs in source and test comments under `src/`, `scripts/`
 and `deploy/` (also in root shell scripts and `prisma/schema.prisma`),
 expired compatibility markers, production files over 500 lines and functions
-over 200 lines, copy-pasted helpers, storage
-driver branches, `csrfFetch` call sites, `error.message` matching,
-`'use server'` modules, raw `NextResponse.json`/`Response.json` calls under
-`src/app/api` and UI effects that call `api.get` directly or through a local
-helper. Shared resource and directory hooks are exempt.
+over 200 lines, and UI effects that call `api.get` directly or through a local
+helper. Shared resource and directory hooks are exempt. What a single file shows
+by itself is a lint rule (`eslint.config.mjs`).
 
 `layers.privateDomainImports` counts production imports from outside each
 domain listed in `DOMAIN_PUBLIC_ENTRIES` in `scripts/arch/entries.ts`. It caps

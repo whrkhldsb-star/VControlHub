@@ -85,7 +85,7 @@ Outside this domain, import server operations from `@/lib/storage` and browser-s
 
 ## How to change it
 
-- **Driver-specific behaviour.** Add the capability metadata, implementation and registry entry in `drivers/`. Compare driver names only there. Migrate remaining branches to the contract as callers change. The ratchet `legacy.storageDriverBranches` tracks the remaining comparisons.
+- **Driver-specific behaviour.** Add the capability metadata, implementation and registry entry in `drivers/`. Compare driver names only there: a lint rule refuses it elsewhere.
 - **A new file operation** must check access with `assertStorageAccess`, take the locks from invariant 6, respect the recycle bin, snapshot a version before overwriting, and update the index while it holds the lock.
 
 ## Tests

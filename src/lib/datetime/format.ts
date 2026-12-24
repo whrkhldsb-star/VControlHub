@@ -73,6 +73,7 @@ export function formatDate(value: Date | string | number | null | undefined, loc
 }
 
 /** Locale-aware time format */
+// eslint-disable-next-line no-restricted-syntax -- the shared one
 export function formatTime(value: Date | string | number | null | undefined, locale: Locale, fallback = "—") {
   const date = toDate(value);
   if (!date) return fallback;

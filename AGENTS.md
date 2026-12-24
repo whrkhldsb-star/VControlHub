@@ -10,7 +10,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 # Engineering constitution
 
-Many different models and sessions change this repository. These rules keep their work consistent. Read them before every change. `npm run arch:check` enforces the measurable ones (table in §6); review enforces the rest. When a rule and existing code disagree, the code is debt: do not copy it.
+Many different models and sessions change this repository. These rules keep their work consistent. Read them before every change. ESLint and `npm run arch:check` enforce the measurable ones (§6); review enforces the rest. When a rule and existing code disagree, the code is debt: do not copy it.
 
 ## 1. Layers
 
@@ -84,9 +84,11 @@ Expected failures inside the process are `AppError`s too; there is no second res
 - **Domain invariants:** `src/lib/storage/DOMAIN.md`, `src/lib/command/DOMAIN.md`, `src/lib/ai/DOMAIN.md`, `src/lib/job/DOMAIN.md`, `src/lib/settings/DOMAIN.md`, `src/lib/auth/DOMAIN.md`, `src/lib/backup/DOMAIN.md`, `src/lib/server/DOMAIN.md`. Read the domain's file before changing the domain, and update it in the same commit when an invariant changes.
 - **Ratcheted debt:** `scripts/audit-api-copy.ts` with `docs/api-copy-audit-baseline.json`, and `scripts/arch-check.ts` with `scripts/arch-check-baseline.json`.
 
-## 6. Architecture ratchet (`npm run arch:check`)
+## 6. What is checked, and where
 
-Each budget may only go down. For `size.oversizedFiles`, the table reports file count but gates total oversized LOC and each existing file's cap (§4). When `arch:check` fails, find its metric here.
+**ESLint** holds what one file shows by itself (`eslint.config.mjs`): who may import whom (§1, also with dots and inside a function), `*-internals` of another domain, copies of the shared helpers and errors recognised by name or text (§2), `'use server'`, storage drivers compared by name, `export *` in `src/lib`, and answers of a route that go around `jsonResponse`. Each refusal says what to use instead. An exception stands on the line it is for: `// eslint-disable-next-line <rule> -- <why>`. `scripts/__tests__/lint-rules.test.ts` breaks each rule once.
+
+**The ratchet** (`npm run arch:check`) holds what needs the whole graph or a count. Each budget may only go down. For `size.oversizedFiles`, the table reports file count but gates total oversized LOC and each existing file's cap (§4). When `arch:check` fails, find its metric here.
 
 | Metric | Rule | How to fix a failure |
 |---|---|---|
@@ -95,31 +97,15 @@ Each budget may only go down. For `size.oversizedFiles`, the table reports file 
 | `layers.foundationBackEdges` | Foundation imports nothing above it (§1) | Pass the dependency in from the caller. |
 | `layers.platformBackEdges` | Platform imports only foundation and platform modules; both back-edge metrics cap the importing files per edge | Move domain wiring into `src/lib/composition/` or inject a callback. |
 | `layers.privateDomainImports` | Production callers outside a domain use its public entries in `scripts/arch/entries.ts`. Each caller and private target pair has its own cap. | Import server operations from `@/lib/storage` and browser-safe helpers and types from `@/lib/storage/client`. |
-| `layers.appImportsDb` | `src/app` and `src/components` never touch `@/lib/db` | Move the query into a `src/lib/<domain>` function. |
-| `layers.appImportsPrismaClient` | App and component files never import `@prisma/client` | Expose domain types and operations instead. |
 | `layers.libReexportsPrisma` | No `src/lib` module outside `db` re-exports `prisma` | Export the operation, keeping the client private. |
-| `layers.libImportsUi` | `src/lib` never imports `src/app` or `src/components` | Move the shared code into `src/lib`. |
-| `layers.componentsImportsApp` | `src/components` never imports `src/app` | Move shared code into `src/lib` or pass a callback from the page. |
 | `hygiene.auditNamedTests` | Tests are named after behaviour, with no round prefix or suffix (`r19-…`, `…-r20.test.ts`) | Rename the file, or merge it into the behaviour's test (§3). |
 | `hygiene.undatedReexportShims` | Single-module forwarding shims need a dated removal comment | Remove the shim or document the removal date (§3). |
 | `hygiene.auditComments` | Keep audit IDs and review history out of source and test comments under `src/`, `scripts/` and `deploy/`, root shell scripts and `prisma/schema.prisma` | Keep the reason in the comment and put the ID in the commit trailer. |
 | `hygiene.expiredCompat` | A dated compatibility marker expires the day after its removal date in UTC | Retire the fallback or shim by its deadline (§3). |
-| `hygiene.exportStarBarrels` | No new `export *` re-exports in `src/lib` | Name the public exports explicitly. |
 | `hygiene.crossDomainReexports` | A non-index `src/lib` file does not forward names from another domain; each forward is a second import path | Import from the owning domain's public module and delete the forward, or date it with `compat(remove by …)` (§3). |
-| `errors.objectAssignCode` | No `Object.assign(new Error(...), ...)` | Use a typed error with a code. |
-| `errors.errorNameChecks`, `errors.errorMessageExact` | No literal comparisons on `.name` for error names or `.message` for exact messages | Check `instanceof` or a stable code. |
 | `size.oversizedFiles` | Existing files over 500 lines may only shrink | Split by responsibility, as a pure move first (§4). |
 | `size.oversizedFunctions` | The number of production functions over 200 lines may only decrease | Extract a cohesive operation or child component. Use `--verbose` to find the longest functions. |
-| `dup.helperDefinitions` | Zero duplicate definitions; only the canonical `isRecord`, `formatBytes`, `formatTime` and `readCookie` are exempt | Import the canonical helper (§2). |
-| `dup.hasActiveJobHelpers` | No new `hasActive*Job` helper copies in `src/lib` | Share the active-job query in `src/lib/job`. |
-| `legacy.storageDriverBranches` | Driver names are compared only in `storage/drivers/` | Use a driver capability. |
-| `legacy.csrfFetchUses` | Browser HTTP goes through `api.*` | Call `api.*`. |
-| `legacy.errorMessageMatching` | Errors are matched by type or code | Throw and check a typed error. |
-| `legacy.useServerModules` | Mutations are route handlers | Add a route handler and call it with `api.*`. |
-| `legacy.rawNextResponseJsonInRoutes` | API handlers return DTOs through one typed helper | Return `jsonResponse(dto)` from `@/lib/http/json-response`. |
 | `legacy.useEffectApiGetFiles` | UI effects must avoid `api.get` calls, including through local helpers | Load data through the shared hooks in §2. |
-
-ESLint also enforces the two zero baselines `layers.libImportsUi` and `dup.helperDefinitions` in production code. `no-restricted-imports` rejects `@/app` and `@/components` imports from `src/lib`; `no-restricted-syntax` rejects local helper copies. ESLint and the ratchet share helper names and canonical paths in `scripts/arch/helpers.mjs`.
 
 An improvement also fails `arch:check` until it is recorded: `npm run gen` does it. `npm run arch:check -- --verbose` lists the files behind every number.
 

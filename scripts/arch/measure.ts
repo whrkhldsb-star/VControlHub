@@ -7,7 +7,6 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { buildDomainGraph, fileCycles, layerBackEdges, libDomainOf, mutualPairs, privateDomainImports, resolveImport, stronglyConnectedComponents } from "./graph";
-import { TRACKED_HELPERS } from "./helpers.mjs";
 import type { Metric } from "./ratchet";
 import { countLines, OVERSIZED_FUNCTION_LOC, scanSourceFile, scanToolComments, type CommentFacts, type FileFacts } from "./scan";
 
@@ -21,9 +20,6 @@ export const PLATFORM_DOMAINS = ["auth", "audit", "job", "workers", "notificatio
 export const OVERSIZED_LOC = 500;
 /** Data files where length is not a design smell: translation dictionaries only grow with features. */
 const OVERSIZED_EXEMPT = /^src\/lib\/i18n\/dictionaries\//;
-/** The only place storage driver names may be compared once the StorageDriver interface lands. */
-export const STORAGE_DRIVER_HOME = "src/lib/storage/drivers/";
-
 /** Test names must describe the behaviour they cover; a round number may lead or end the name. */
 export const AUDIT_TEST_NAME =
   /(astra|fable|opus|gemini|sonnet|xhigh|closeout|(?:^|[-_/])r\d+[a-z]?(?:-|\.(?:test|spec)\.)|wave[-_]?\d|shard[-_]?\d|\dshard|(?:^|[-_/])tr-\d{3}|audit-(?:[a-z0-9]+-)*(?:fixes|remediation))/i;
@@ -120,26 +116,11 @@ function cycleDiagnostics(kind: string, groups: Record<string, number>): string[
 export function measure(files: readonly ScannedFile[], allPaths: readonly string[], toolComments: readonly CommentFile[] = [], now = new Date()): Metric[] {
   const known = new Set(allPaths);
   const exists = (path: string) => known.has(path);
-  const importers = (scope: readonly ScannedFile[], matches: (target: string) => boolean) =>
-    asSet(
-      scope
-        .filter((file) =>
-          file.imports.some((specifier) => {
-            const target = resolveImport(file.path, specifier, exists);
-            return target !== null && matches(target);
-          }),
-        )
-        .map((file) => file.path),
-    );
-
   const graph = buildDomainGraph(files, exists);
   const cycles = stronglyConnectedComponents(graph);
   const foundation = [...FOUNDATION_DOMAINS, ...FOUNDATION_UTILITIES];
   const lib = files.filter((file) => file.path.startsWith("src/lib/"));
   const { staticRuntime, dynamic, typeOnly } = fileCycles(lib, exists);
-  const ui = files.filter((file) => /^src\/(?:app|components)\//.test(file.path));
-  const helpers: Record<string, number> = Object.fromEntries(Object.keys(TRACKED_HELPERS).map((group) => [group, 0]));
-  for (const file of files) for (const group of file.helperDefinitions) helpers[group] = (helpers[group] ?? 0) + 1;
 
   const largestCycle = asSet(cycles[0] ?? []);
   const cyclicDomains = asSet(cycles.flat());
@@ -147,32 +128,13 @@ export function measure(files: readonly ScannedFile[], allPaths: readonly string
   const backEdges = layerBackEdges(graph, foundation, []);
   const platformBackEdges = layerBackEdges(graph, PLATFORM_DOMAINS, foundation);
   const privateImports = privateDomainImports(files, exists);
-  const uiImportsDb = importers(ui, (target) => libDomainOf(target) === "db");
-  const uiImportsPrisma = perFile(ui, (file) => Number(file.imports.some((specifier) => /^@prisma\/client(?:\/|$)/.test(specifier))));
-  const libImportsUi = importers(lib, (target) => /^src\/(?:app|components)(?:\/|$)/.test(target));
-  const componentsImportsApp = importers(
-    ui.filter((file) => file.path.startsWith("src/components/")),
-    (target) => /^src\/app(?:\/|$)/.test(target),
-  );
-  const libReexportsPrisma = perFile(lib, (file) => {
-    if (libDomainOf(file.path) === "db") return 0;
-    const exportsDb = file.exportStars.some(({ from, typeOnly }) => {
-      const target = resolveImport(file.path, from, exists);
-      return !typeOnly && target !== null && libDomainOf(target) === "db";
-    });
-    return Number(file.reexportsPrisma || exportsDb);
-  });
+  const libReexportsPrisma = perFile(lib, (file) => Number(file.reexportsPrisma && libDomainOf(file.path) !== "db"));
   const auditTests = asSet(allPaths.filter((path) => isTestFile(path) && AUDIT_TEST_NAME.test(path)));
   const comments = [...files, ...toolComments];
   const auditComments = perFile(comments, file => file.auditCommentLines.length);
   const today = now.toISOString().slice(0, 10);
   const expiredCompat = perFile(comments, file => file.compatDates.filter(date => date < today).length);
   const shims = perFile(files, file => Number(file.undatedReexportShim));
-  const exportStars = perFile(lib, (file) => file.exportStars.length);
-  const objectAssign = perFile(files, (file) => file.objectAssignCode);
-  const nameChecks = perFile(files, (file) => file.errorNameChecks);
-  const exactMessages = perFile(files, (file) => file.errorMessageExact);
-  const activeJobHelpers = perFile(lib, (file) => file.hasActiveJobHelpers);
   const sizeFiles = files.filter(file => !OVERSIZED_EXEMPT.test(file.path));
   const oversized = perFile(sizeFiles, file => file.loc > OVERSIZED_LOC ? file.loc : 0);
   const oversizedFunctions = perFile(sizeFiles, file => file.oversizedFunctions.length);
@@ -180,10 +142,6 @@ export function measure(files: readonly ScannedFile[], allPaths: readonly string
     .sort((a, b) => b.loc - a.loc)
     .slice(0, 10)
     .map(fn => `${fn.loc} lines  ${fn.path}:${fn.line} ${fn.name}`);
-  const driverBranches = perFile(files, (file) => (file.path.startsWith(STORAGE_DRIVER_HOME) ? 0 : file.driverBranches));
-  const csrfFetch = perFile(files, file => file.csrfFetchUses);
-  const messageMatching = perFile(files, (file) => file.errorMessageMatches);
-  const useServer = asSet(files.filter((file) => file.usesServerDirective).map((file) => file.path));
   const crossDomainReexports = perFile(lib.filter((file) => !INDEX_MODULE.test(file.path)), (file) => {
     const domain = libDomainOf(file.path);
     return file.forwardedExports.reduce((total, forward) => {
@@ -192,7 +150,6 @@ export function measure(files: readonly ScannedFile[], allPaths: readonly string
       return targetDomain !== null && targetDomain !== domain ? total + forward.names : total;
     }, 0);
   });
-  const rawJson = perFile(files.filter((file) => file.path.startsWith("src/app/api/")), (file) => file.rawJsonResponses);
   const effectFetchers = perFile(files, file => Number(file.effectCallsApiGet && UI_LAYER.test(file.path) && !RESOURCE_HOOK.test(file.path)));
 
   return [
@@ -211,35 +168,20 @@ export function measure(files: readonly ScannedFile[], allPaths: readonly string
       id: "layers.privateDomainImports", title: "imports bypassing declared domain entry points (per caller and target)",
       gate: "capped", value: sum(privateImports), items: privateImports,
     },
-    { id: "layers.appImportsDb", title: "src/app + src/components files importing @/lib/db or @/lib/db/*", gate: "set", value: size(uiImportsDb), items: uiImportsDb },
-    { id: "layers.appImportsPrismaClient", title: "src/app + src/components files importing @prisma/client", gate: "set", value: size(uiImportsPrisma), items: uiImportsPrisma },
     { id: "layers.libReexportsPrisma", title: "src/lib files re-exporting prisma outside db", gate: "set", value: size(libReexportsPrisma), items: libReexportsPrisma },
-    { id: "layers.libImportsUi", title: "src/lib files importing src/app or src/components", gate: "set", value: size(libImportsUi), items: libImportsUi },
-    { id: "layers.componentsImportsApp", title: "src/components files importing src/app", gate: "set", value: size(componentsImportsApp), items: componentsImportsApp },
     { id: "hygiene.auditNamedTests", title: "test files named after an audit model/round/wave/shard", gate: "set", value: size(auditTests), items: auditTests },
     { id: "hygiene.auditComments", title: "audit references in source, test, tooling and Prisma schema comments", gate: "capped", value: sum(auditComments), items: auditComments },
     { id: "hygiene.expiredCompat", title: "compatibility markers past their UTC removal date", gate: "total", value: sum(expiredCompat), items: expiredCompat },
     { id: "hygiene.undatedReexportShims", title: "pure re-export shims without a removal date", gate: "set", value: size(shims), items: shims },
-    { id: "hygiene.exportStarBarrels", title: "export * re-exports in src/lib/", gate: "capped", value: sum(exportStars), items: exportStars },
     {
       id: "hygiene.crossDomainReexports", title: "names non-index src/lib files forward from another domain without a dated compat comment",
       gate: "capped", value: sum(crossDomainReexports), items: crossDomainReexports,
     },
-    { id: "errors.objectAssignCode", title: "Object.assign(new Error(...), ...) calls", gate: "total", value: sum(objectAssign), items: objectAssign },
-    { id: "errors.errorNameChecks", title: "name comparisons with literal error names", gate: "total", value: sum(nameChecks), items: nameChecks },
-    { id: "errors.errorMessageExact", title: "exact message comparisons with string literals", gate: "total", value: sum(exactMessages), items: exactMessages },
     { id: "size.oversizedFiles", title: `production src/ files over ${OVERSIZED_LOC} lines (splits must reduce oversized LOC)`, gate: "capped", value: size(oversized), items: oversized },
     {
       id: "size.oversizedFunctions", title: `production src/ functions over ${OVERSIZED_FUNCTION_LOC} lines`,
       gate: "total", value: sum(oversizedFunctions), items: oversizedFunctions, diagnostics: longestFunctions,
     },
-    { id: "dup.helperDefinitions", title: "non-canonical definitions of shared helpers", gate: "capped", value: sum(helpers), items: helpers },
-    { id: "dup.hasActiveJobHelpers", title: "hasActive*Job helper definitions in src/lib/", gate: "total", value: sum(activeJobHelpers), items: activeJobHelpers },
-    { id: "legacy.storageDriverBranches", title: `storage driver comparisons outside ${STORAGE_DRIVER_HOME}`, gate: "total", value: sum(driverBranches), items: driverBranches },
-    { id: "legacy.csrfFetchUses", title: "csrfFetch references in production src/ (migrate to api.*)", gate: "total", value: sum(csrfFetch), items: csrfFetch },
-    { id: "legacy.errorMessageMatching", title: "error.message string matching (use error classes/codes)", gate: "total", value: sum(messageMatching), items: messageMatching },
-    { id: "legacy.useServerModules", title: "files with a 'use server' directive (migrate to route handlers)", gate: "set", value: size(useServer), items: useServer },
-    { id: "legacy.rawNextResponseJsonInRoutes", title: "raw NextResponse.json/Response.json calls in src/app/api (use jsonResponse)", gate: "total", value: sum(rawJson), items: rawJson },
     { id: "legacy.useEffectApiGetFiles", title: "UI files where useEffect reaches api.get (use a resource hook)", gate: "set", value: size(effectFetchers), items: effectFetchers },
   ];
 }

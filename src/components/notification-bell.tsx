@@ -185,6 +185,7 @@ export function NotificationBell() {
 		if (lastNotification) {
 			// Prepend to the local list. The row is in the database before it is pushed, so a list loaded in
 			// between already has it, with its customer.
+			// eslint-disable-next-line react-hooks/set-state-in-effect -- a pushed notification joins the list
 			setNotifications((prev) => {
 				if (prev.some((notification) => notification.id === lastNotification.id)) return prev;
 				// Good news arrives read and stands below what is not.

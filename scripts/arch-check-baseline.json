@@ -316,32 +316,8 @@
         "src/lib/user/permissions.ts -> src/lib/storage/path-utils.ts": 1
       }
     },
-    "layers.appImportsDb": {
-      "title": "src/app + src/components files importing @/lib/db or @/lib/db/*",
-      "gate": "set",
-      "value": 0,
-      "items": {}
-    },
-    "layers.appImportsPrismaClient": {
-      "title": "src/app + src/components files importing @prisma/client",
-      "gate": "set",
-      "value": 0,
-      "items": {}
-    },
     "layers.libReexportsPrisma": {
       "title": "src/lib files re-exporting prisma outside db",
-      "gate": "set",
-      "value": 0,
-      "items": {}
-    },
-    "layers.libImportsUi": {
-      "title": "src/lib files importing src/app or src/components",
-      "gate": "set",
-      "value": 0,
-      "items": {}
-    },
-    "layers.componentsImportsApp": {
-      "title": "src/components files importing src/app",
       "gate": "set",
       "value": 0,
       "items": {}
@@ -370,35 +346,9 @@
       "value": 0,
       "items": {}
     },
-    "hygiene.exportStarBarrels": {
-      "title": "export * re-exports in src/lib/",
-      "gate": "capped",
-      "value": 0,
-      "items": {}
-    },
     "hygiene.crossDomainReexports": {
       "title": "names non-index src/lib files forward from another domain without a dated compat comment",
       "gate": "capped",
-      "value": 0,
-      "items": {}
-    },
-    "errors.objectAssignCode": {
-      "title": "Object.assign(new Error(...), ...) calls",
-      "gate": "total",
-      "value": 0,
-      "items": {}
-    },
-    "errors.errorNameChecks": {
-      "title": "name comparisons with literal error names",
-      "gate": "total",
-      "value": 1,
-      "items": {
-        "src/lib/errors/index.ts": 1
-      }
-    },
-    "errors.errorMessageExact": {
-      "title": "exact message comparisons with string literals",
-      "gate": "total",
       "value": 0,
       "items": {}
     },
@@ -563,76 +513,6 @@
         "src/lib/system/import-preview.ts": 1,
         "src/lib/ticket/timeline.ts": 1,
         "src/lib/webdav/move.ts": 1
-      }
-    },
-    "dup.helperDefinitions": {
-      "title": "non-canonical definitions of shared helpers",
-      "gate": "capped",
-      "value": 0,
-      "items": {
-        "formatBytes": 0,
-        "formatSize": 0,
-        "formatTime": 0,
-        "getWorkerState": 0,
-        "isLeaseLostError": 0,
-        "isRecord": 0,
-        "readCookie": 0
-      }
-    },
-    "dup.hasActiveJobHelpers": {
-      "title": "hasActive*Job helper definitions in src/lib/",
-      "gate": "total",
-      "value": 1,
-      "items": {
-        "src/lib/job/active-job.ts": 1
-      }
-    },
-    "legacy.storageDriverBranches": {
-      "title": "storage driver comparisons outside src/lib/storage/drivers/",
-      "gate": "total",
-      "value": 0,
-      "items": {}
-    },
-    "legacy.csrfFetchUses": {
-      "title": "csrfFetch references in production src/ (migrate to api.*)",
-      "gate": "total",
-      "value": 0,
-      "items": {}
-    },
-    "legacy.errorMessageMatching": {
-      "title": "error.message string matching (use error classes/codes)",
-      "gate": "total",
-      "value": 0,
-      "items": {}
-    },
-    "legacy.useServerModules": {
-      "title": "files with a 'use server' directive (migrate to route handlers)",
-      "gate": "set",
-      "value": 0,
-      "items": {}
-    },
-    "legacy.rawNextResponseJsonInRoutes": {
-      "title": "raw NextResponse.json/Response.json calls in src/app/api (use jsonResponse)",
-      "gate": "total",
-      "value": 20,
-      "items": {
-        "src/app/api/ai/conversations/[id]/route.ts": 2,
-        "src/app/api/ai/hosted-actions/[id]/route.ts": 1,
-        "src/app/api/ai/hosted-actions/route.ts": 1,
-        "src/app/api/audit/chain/route.ts": 1,
-        "src/app/api/auth/2fa/verify-login/route.ts": 1,
-        "src/app/api/auth/signout-all/route.ts": 1,
-        "src/app/api/auth/signout/route.ts": 2,
-        "src/app/api/commands/[id]/route.ts": 1,
-        "src/app/api/commands/route.ts": 1,
-        "src/app/api/dashboard/analytics/route.ts": 1,
-        "src/app/api/docs/openapi/route.ts": 1,
-        "src/app/api/health/capacity/route.ts": 1,
-        "src/app/api/health/route.ts": 1,
-        "src/app/api/itsm/connections/[id]/test/route.ts": 1,
-        "src/app/api/itsm/events/route.ts": 1,
-        "src/app/api/playbooks/[id]/runs/[runId]/cancel/route.ts": 1,
-        "src/app/api/tickets/[id]/timeline/route.ts": 2
       }
     },
     "legacy.useEffectApiGetFiles": {

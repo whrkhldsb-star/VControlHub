@@ -64,6 +64,7 @@ export function ServerCreateForm({
   }, [formRef, hostError, state]);
   useEffect(() => {
     if (state.hostKeySha256) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- the probe's answer fills the field
       setObservedHostKeySha256(state.hostKeySha256);
       setHostKeyConfirmed(false);
     } else if (state.error || state.success) {
@@ -73,6 +74,7 @@ export function ServerCreateForm({
   }, [state.error, state.hostKeySha256, state.success]);
   useEffect(() => {
     if (state.success) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- a saved server leaves an empty form
       setDirty(false);
       setEnableDirectGateway(false);
       if (choosesCustomer) rememberCustomer(targetTeamId);

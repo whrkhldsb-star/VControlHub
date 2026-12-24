@@ -54,6 +54,7 @@ export function useImageBedActions({
 	const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 	// Clear batch selection when page/filter changes so counts stay page-scoped.
 	useEffect(() => {
+		// eslint-disable-next-line react-hooks/set-state-in-effect -- a selection belongs to the page it was made on
 		setSelectedIds(new Set());
 	}, [page, search, showAll]);
 	const [showStats, setShowStats] = useState(false);

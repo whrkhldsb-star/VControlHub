@@ -77,6 +77,7 @@ export class ForbiddenError extends AppError {
 export const FORBIDDEN_ERROR_DIGEST = "FORBIDDEN";
 
 export function isForbiddenErrorLike(error: { name?: string; digest?: string }): boolean {
+	// eslint-disable-next-line no-restricted-syntax -- behind the client boundary the class is gone
 	return error.name === "ForbiddenError" || error.digest === FORBIDDEN_ERROR_DIGEST;
 }
 

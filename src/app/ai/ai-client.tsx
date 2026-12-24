@@ -130,6 +130,7 @@ export function AiClient({
 
   useEffect(() => {
     if (typeof window === "undefined") return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the width of the window is known in the browser only
     setShowSidebar(window.matchMedia("(min-width: 768px)").matches);
   }, []);
 

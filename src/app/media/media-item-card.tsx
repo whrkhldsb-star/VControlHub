@@ -73,6 +73,7 @@ export function MediaItemCard({
 
   // Keep local optimistic state aligned when list refresh replaces `item` props.
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- a refreshed list replaces what was shown ahead of it
     setFav(item.favorite);
     setTags(item.tags || []);
     saved.current = { favorite: item.favorite, tags: item.tags || [] };

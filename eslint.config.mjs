@@ -3,7 +3,6 @@ import { READ, ReferenceTracker } from "@eslint-community/eslint-utils";
 import nextVitals from "eslint-config-next/core-web-vitals";
 import nextTs from "eslint-config-next/typescript";
 import reactHooks from "eslint-plugin-react-hooks";
-import { CANONICAL_HELPERS, TRACKED_HELPERS } from "./scripts/arch/helpers.mjs";
 
 // Match the production scope of arch:check. Integration tests can import app routes.
 const nonProduction = ["src/test/**", "**/__tests__/**", "**/*.{test,spec}.*", "**/*.d.ts"];
@@ -30,39 +29,89 @@ const noStaticOsPaths = {
   },
 };
 
-const persistenceImport = {
-  regex: "^(?:@/lib/db|@prisma/client)(?:/|$)",
-  message: "src/app and src/components must use domain functions and DTOs for database access (AGENTS.md §1).",
+/** Folders of src/ that another layer may not import, through the alias or with dots (AGENTS.md §1). */
+const closed = (folders, message) => ({ regex: `^(?:@/|(?:\\.{1,2}/)+(?:src/)?)(?:${folders})(?:/|$)`, message });
+const INTERNALS = {
+  regex: "^@/lib/[^/]+/(?:.*-internals|internal/.*)$",
+  message: "This file is private to its domain: import from a public one, or move what both need out of it (AGENTS.md §1).",
 };
-const exportStar = {
-  selector: "ExportAllDeclaration",
-  message: "Name the public exports explicitly in src/lib (AGENTS.md §1).",
-};
-const assignError = {
-  // A TypeScript assertion can wrap the first argument in an expression node.
-  selector: "CallExpression[callee.object.name='Object'][callee.property.name='assign'][callee.computed=false][arguments.length>1]"
-    + ":matches([arguments.0.type='NewExpression'][arguments.0.callee.name='Error'], "
-    + "[arguments.0.expression.type='NewExpression'][arguments.0.expression.callee.name='Error'])",
-  message: "Use a typed AppError with a stable code (AGENTS.md §2).",
-};
+const DATABASE = [
+  closed("lib/db", "Pages and routes reach the database through a function of src/lib/<domain> (AGENTS.md §1)."),
+  { regex: "^@prisma/client(?:/|$)", message: "Pages and routes use the types a domain exports, not the database client's (AGENTS.md §1)." },
+];
+const PAGES = closed("app", "src/components cannot import src/app: move what both need into src/lib, or pass a callback from the page (AGENTS.md §1).");
+const UI = closed("app|components", "src/lib cannot import the UI: move what both need into src/lib (AGENTS.md §1).");
 
-// Flat config replaces a rule's options. Keep every applicable selector together, including in canonical files.
-function syntaxRules({ allowedHelper, inLib = false } = {}) {
-  const names = Object.values(TRACKED_HELPERS).flat().filter((name) => name !== allowedHelper);
-  const helper = `/^(${names.join("|")})$/`;
-  const fn = "/^(ArrowFunctionExpression|FunctionExpression)$/";
-  return {
-    "no-restricted-syntax": ["error", {
-      selector: [
-        `FunctionDeclaration[id.name=${helper}]`,
-        `VariableDeclarator[id.name=${helper}][init.type=${fn}]`,
-        `VariableDeclarator[id.name=${helper}][init.type='CallExpression'][init.arguments.0.type=${fn}]`,
-        `:matches(Property, PropertyDefinition, MethodDefinition):matches([key.name=${helper}], [key.value=${helper}])[value.type=${fn}]`,
-      ].join(", "),
-      message: "Use the shared helper from AGENTS.md §2 instead of defining a local copy.",
-    }, assignError, ...(inLib ? [exportStar] : [])],
-  };
-}
+/** Helpers that exist once. Others by these names are copies; the shared one says so where it stands. */
+const SHARED_HELPERS = "/^(isRecord|isLeaseLostError|getWorkerState|formatBytes|formatTime|formatSize|readCookie|extractCookie|hasActive\\w*Job)$/";
+const FUNCTION = "/^(ArrowFunctionExpression|FunctionExpression)$/";
+const EQUALS = "[operator=/^[!=]==?$/]";
+/** A part of an expression that reads the field: `a.field`, `a?.field`, `(a as B).field`, `a.field!`. */
+const field = (part, name) => `[${part}.property.name=${name}], [${part}.expression.property.name=${name}]`;
+const message = (part) => `:matches(${field(part, "'message'")}, [${part}.callee.name='String'][${part}.arguments.0.property.name='message'])`;
+const driver = (part) => `:matches([${part}.name=/driver$/i], ${field(part, "/driver$/i")})`;
+const driverName = (part) => `:matches([${part}.value=/^[A-Z][A-Z0-9_]*$/], [${part}.object.name=/Driver$/])`;
+
+/** Patterns that production code does not use, with what it uses instead. */
+const PATTERNS = {
+  helperCopy: {
+    selector: [
+      `FunctionDeclaration[id.name=${SHARED_HELPERS}]`,
+      `VariableDeclarator[id.name=${SHARED_HELPERS}][init.type=${FUNCTION}]`,
+      `VariableDeclarator[id.name=${SHARED_HELPERS}][init.type='CallExpression'][init.arguments.0.type=${FUNCTION}]`,
+      `:matches(Property, PropertyDefinition, MethodDefinition):matches([key.name=${SHARED_HELPERS}], [key.value=${SHARED_HELPERS}])[value.type=${FUNCTION}]`,
+    ].join(", "),
+    message: "Use the shared helper from AGENTS.md §2 instead of a copy.",
+  },
+  errorWithCode: {
+    // A TypeScript assertion can wrap the first argument in an expression node.
+    selector: "CallExpression[callee.object.name='Object'][callee.property.name='assign'][callee.computed=false][arguments.length>1]"
+      + ":matches([arguments.0.type='NewExpression'][arguments.0.callee.name='Error'], "
+      + "[arguments.0.expression.type='NewExpression'][arguments.0.expression.callee.name='Error'])",
+    message: "Throw a typed AppError with a stable code (AGENTS.md §2).",
+  },
+  errorByName: {
+    selector: `BinaryExpression${EQUALS}:matches(${field("left", "'name'")})[right.value=/Error$/], BinaryExpression${EQUALS}:matches(${field("right", "'name'")})[left.value=/Error$/]`,
+    message: "Recognise an error by its class or code, not by its name (AGENTS.md §2).",
+  },
+  errorByMessage: {
+    selector: [
+      `BinaryExpression${EQUALS}${message("left")}[right.value=/./]`, `BinaryExpression${EQUALS}${message("right")}[left.value=/./]`,
+      `CallExpression[callee.property.name=/^(includes|startsWith|endsWith|match|matchAll|search|indexOf|lastIndexOf)$/]${message("callee.object")}`,
+      `CallExpression[callee.property.name=/^(test|exec)$/]${message("arguments.0")}`,
+    ].join(", "),
+    message: "Recognise an error by its class or code, not by its text (AGENTS.md §2).",
+  },
+  serverAction: {
+    selector: "ExpressionStatement[directive='use server']",
+    message: "A change goes through a route handler, called with api.* (AGENTS.md §2).",
+  },
+  driverByName: {
+    selector: [
+      `BinaryExpression${EQUALS}${driver("left")}${driverName("right")}`, `BinaryExpression${EQUALS}${driver("right")}${driverName("left")}`,
+      `SwitchStatement${driver("discriminant")} > SwitchCase${driverName("test")}`,
+      `CallExpression[callee.property.name='includes']:matches([callee.object.type='ArrayExpression'], [callee.object.expression.type='ArrayExpression'])${driver("arguments.0")}`,
+    ].join(", "),
+    message: "Ask the storage driver for a capability; only src/lib/storage/drivers compares names (AGENTS.md §2).",
+  },
+  exportStar: { selector: "ExportAllDeclaration", message: "Name what a module of src/lib makes public (AGENTS.md §1)." },
+  rawJson: {
+    selector: "CallExpression[callee.property.name='json'][callee.object.name=/^(NextResponse|Response)$/]",
+    message: "Answer with jsonResponse(dto) from @/lib/http/json-response, which checks what is sent.",
+  },
+};
+const { exportStar, rawJson, driverByName, ...everywhere } = PATTERNS;
+
+/** Flat config replaces a rule's options, so each folder gets its complete list. A dynamic import counts like any other. */
+const production = (files, { imports = [], patterns = [driverByName], except = [] } = {}) => ({
+  files: files.map((folder) => `${folder}/**/*.${extensions}`),
+  ignores: [...nonProduction, ...except],
+  rules: {
+    "no-restricted-imports": ["error", { patterns: [INTERNALS, ...imports] }],
+    "no-restricted-syntax": ["error", ...Object.values(everywhere), ...patterns,
+      ...[INTERNALS, ...imports].map(({ regex, message }) => ({ selector: `ImportExpression[source.value=/${regex.replaceAll("/", "\\u002F")}/]`, message }))],
+  },
+});
 
 const eslintConfig = defineConfig([
   ...nextVitals,
@@ -82,43 +131,13 @@ const eslintConfig = defineConfig([
     plugins: { project: { rules: { "no-static-os-paths": noStaticOsPaths } } },
     rules: { "project/no-static-os-paths": "error" },
   },
-  {
-    files: [`src/**/*.${extensions}`],
-    ignores: nonProduction,
-    rules: syntaxRules(),
-  },
-  {
-    files: [`src/lib/**/*.${extensions}`],
-    ignores: nonProduction,
-    rules: {
-      ...syntaxRules({ inLib: true }),
-      "no-restricted-imports": ["error", { patterns: [{
-        regex: "^@/(?:app|components)(?:/|$)",
-        message: "src/lib cannot import the UI. Move shared code into src/lib (AGENTS.md §1).",
-      }] }],
-    },
-  },
-  ...Object.entries(CANONICAL_HELPERS).map(([name, path]) => ({
-    files: [path],
-    rules: syntaxRules({ allowedHelper: name, inLib: path.startsWith("src/lib/") }),
-  })),
-  {
-    files: [`src/app/**/*.${extensions}`],
-    ignores: nonProduction,
-    rules: {
-      "no-restricted-imports": ["error", { patterns: [persistenceImport] }],
-    },
-  },
-  {
-    files: [`src/components/**/*.${extensions}`],
-    ignores: nonProduction,
-    rules: {
-      "no-restricted-imports": ["error", { patterns: [persistenceImport, {
-        regex: "^(?:@/|(?:\\./)*\\.\\./(?:\\.{1,2}/)*(?:src/)?)app(?:/|$)",
-        message: "src/components cannot import src/app. Move shared code into src/lib or pass a callback from the page (AGENTS.md §1).",
-      }] }],
-    },
-  },
+  production(["src"]),
+  production(["src/lib"], { imports: [UI], patterns: [driverByName, exportStar] }),
+  production(["src/lib/storage/drivers"], { imports: [UI], patterns: [exportStar] }),
+  production(["src/app"], { imports: DATABASE }),
+  // Signing in and out sets cookies on its answer.
+  production(["src/app/api"], { imports: DATABASE, patterns: [driverByName, rawJson], except: ["src/app/api/auth/**", "src/app/api/login/**"] }),
+  production(["src/components"], { imports: [...DATABASE, PAGES] }),
   {
     files: ["e2e/**/*.ts"],
     ignores: ["e2e/helpers/test.ts"],
@@ -154,43 +173,6 @@ const eslintConfig = defineConfig([
   {
     files: ["scripts/**/*.cjs", "prisma/migrations/**/*.js"],
     rules: { "@typescript-eslint/no-require-imports": "off" },
-  },
-  // Client-only initialization, including theme and locale from localStorage.
-  {
-    files: [
-      "src/lib/i18n/use-locale.ts",
-      "src/lib/theme/use-theme.ts",
-      "src/components/global-search.tsx",
-      "src/components/notification-bell.tsx",
-      // Host-key TOFU: controlled fingerprint field is seeded from server-action
-      // state when the probe returns (defaultValue cannot update after first render).
-      "src/app/servers/server-card-edit-form.tsx",
-      "src/app/servers/server-create-form.tsx",
-      // Client-only portal mount flag (document/body available after hydration).
-      "src/app/servers/server-overview-card.tsx",
-      // External/async synchronization where state reset is the observable UI update.
-      "src/app/ai/hooks/use-ai-chat-stream.ts",
-      "src/app/downloads/downloads-client.tsx",
-      "src/app/image-bed/use-image-bed-actions.ts",
-      "src/app/media/media-item-card.tsx",
-      "src/app/servers/batch-server-action-panel.tsx",
-      "src/app/settings/system-config-section.tsx",
-      "src/app/tickets/*/ticket-detail-client.tsx",
-      "src/app/users/users-client.tsx",
-    ],
-    rules: { "react-hooks/set-state-in-effect": "off" },
-  },
-  // Suppress for useEffect that intentionally initializes state from localStorage on mount
-  {
-    files: [
-      "src/app/ai/ai-client.tsx",
-      "src/app/docker/page.tsx",
-      "src/app/image-bed/page.tsx",
-      "src/app/monitoring/page.tsx",
-      "src/app/preferences/page.tsx",
-      "src/app/quick-services/quick-services-client.tsx",
-    ],
-    rules: { "react-hooks/set-state-in-effect": "off" },
   },
   globalIgnores([
     "node_modules.*/**",
