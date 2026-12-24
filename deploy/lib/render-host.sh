@@ -265,7 +265,7 @@ unexplained_lines() {
 # Before anything stops: renders the units of the new release into the work directory and has systemd check them.
 # A unit systemd refuses ends the upgrade here.
 prepare_units() {
-  units_dir="${SYSTEMD_UNIT_DIR:-/etc/systemd/system}" units_plan=() units_added=() units_note="" units_report=""
+  units_dir="${SYSTEMD_UNIT_DIR:-/etc/systemd/system}" units_plan=() units_added=() units_saved=() units_note="" units_report=""
   local next="${units_dir}/${prefix}-next.service" runtime_env="${RUNTIME_ENV_FILE:-${APP_DIR}/.env.runtime}"
   local start node_bin installed_env user next_port ssh_ws_port site description systemd_path listed path skip_docker=1
   [[ -f ${next} && ! -L ${next} ]] || { keep_units "there is no unit file ${next}"; return 0; }
@@ -304,7 +304,7 @@ prepare_units() {
     # Only to tell the lines of the installed units that neither release explains.
     (render_units "${APP_DIR}/deploy/systemd" "${work}/units.replaced" "${node_bin}" "${systemd_path}") 2>/dev/null || true
   )
-  local file name backup_missing=1 replaced line
+  local file name backup_missing=1 replaced line verified
   for name in "${prefix}-backup.service" "${prefix}-backup.timer"; do
     [[ ! -e ${units_dir}/${name} && ! -L ${units_dir}/${name} && -f ${work}/units/${name} ]] || backup_missing=0
   done
@@ -324,7 +324,6 @@ prepare_units() {
     fi
   done
   [[ -w ${units_dir} ]] || { keep_units "${units_dir} cannot be written"; return 0; }
-  local verified
   if ! verified="$(systemd-analyze verify "${units_plan[@]/#/${work}/units/}" 2>&1)"; then
     printf '%s\n' "${verified}" >&2
     fail "systemd-analyze refused the units of this release; nothing was stopped or changed"
@@ -345,7 +344,7 @@ install_units() {
   local name role dropin saved="${work}/units.installed" dropins=()
   mkdir -- "${saved}"
   for name in "${units_plan[@]}"; do
-    [[ ! -f ${units_dir}/${name} ]] || cp -a -- "${units_dir}/${name}" "${saved}/"
+    if [[ -f ${units_dir}/${name} ]]; then cp -a -- "${units_dir}/${name}" "${saved}/"; units_saved+=("${name}"); fi
   done
   # compat(remove by 2027-06-30): older upgrades wrote the start check as this drop-in; only their exact file goes.
   cat > "${work}/aria2-check.conf" <<'UNIT'
@@ -358,7 +357,7 @@ UNIT
     cmp -s -- "${units_dir}/${dropin}" "${work}/aria2-check.conf" || continue
     mkdir -p -- "${saved}/${dropin%/*}"
     cp -a -- "${units_dir}/${dropin}" "${saved}/${dropin}"
-    dropins+=("${dropin}")
+    dropins+=("${dropin}") units_saved+=("${dropin}")
   done
   units_written=1
   for name in "${units_plan[@]}"; do install -m 0644 -T -- "${work}/units/${name}" "${units_dir}/${name}"; done
@@ -371,7 +370,8 @@ restore_units() {
   (( units_written )) || return 0
   local name
   for name in "${units_added[@]}"; do rm -f -- "${units_dir:?}/${name:?}" || return 1; done
-  cp -a -- "${work}/units.installed/." "${units_dir}/" || return 1
+  # File by file: a copy of the saved folder itself would give the unit directory its mode, owner and times.
+  for name in "${units_saved[@]}"; do cp -a -- "${work}/units.installed/${name}" "${units_dir}/${name}" || return 1; done
   systemctl daemon-reload
 }
 

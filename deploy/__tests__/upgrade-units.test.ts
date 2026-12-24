@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { copyFile, mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
+import { chmod, copyFile, mkdir, mkdtemp, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -42,8 +42,8 @@ function olderUnits(app: string, node: string, root: string, port = "4100") {
 	};
 }
 
-/** An installation with older units, upgraded from its own source tree. */
-async function upgradeInstallation({ port = "4100", fail = "" } = {}) {
+/** An installation with older units, upgraded from its own source tree; setup runs last, before the upgrade. */
+async function upgradeInstallation({ port = "4100", fail = "", setup = async (_root: string, _units: string) => {} } = {}) {
 	const root = await mkdtemp(path.join(tmpdir(), "vch-upgrade-units-"));
 	roots.push(root);
 	const app = path.join(root, "app");
@@ -69,6 +69,7 @@ async function upgradeInstallation({ port = "4100", fail = "" } = {}) {
 		"vcontrolhub-worker.service.d/25-vcontrolhub-aria2-check.conf": aria2Check + "Environment=EDITED=1\n",
 	};
 	for (const [name, text] of Object.entries(before)) await writeFile(path.join(units, name), text);
+	await setup(root, units);
 	const result = await invoke(app, { ...env, SKIP_PULL: "1", FAIL: fail });
 	const unit = (name: string) => readFile(path.join(units, name), "utf8").catch(() => null);
 	return { ...result, root, app, node, units, before, unit, log: await readFile(env.LOG, "utf8") };
@@ -113,8 +114,11 @@ describeLinux("the systemd units an upgrade writes", () => {
 	});
 
 	it("are what they were before when the upgrade fails after the switch", async () => {
-		const run = await upgradeInstallation({ fail: "health" });
+		// Modes no folder the upgrade makes has: putting back the files must not change the folders around them.
+		const folders = (units: string) => [units, path.join(units, "vcontrolhub-next.service.d")];
+		const run = await upgradeInstallation({ fail: "health", setup: async (_root, units) => { for (const dir of folders(units)) await chmod(dir, 0o751); } });
 		expect(run.code).not.toBe(0);
+		for (const dir of folders(run.units)) expect((await stat(dir)).mode & 0o777).toBe(0o751);
 		expect(await readFile(path.join(run.app, "dist/server.js"), "utf8")).toBe("old");
 		for (const [name, text] of Object.entries(run.before)) expect(await run.unit(name)).toBe(text);
 		expect(await run.unit("vcontrolhub-backup.service")).toBeNull();
