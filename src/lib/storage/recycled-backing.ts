@@ -1,9 +1,9 @@
 import { localRootIdentity, localPathVersion, removeLocalVersion } from "./local-identity";
-import { lstat, readdir } from "node:fs/promises";
+import { lstat, readdir, unlink } from "node:fs/promises";
 import path from "node:path";
 import { ConflictError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
-import { listRemoteDirectory } from "@/lib/ssh/client";
+import { deleteRemoteFile, listRemoteDirectory } from "@/lib/ssh/client";
 import { createAgentFileClient } from "./agent-file-client";
 import { deleteBackingObject, isMissingBackingObjectError, resolveManagedLocalEntryPath, statBackingObject, type StorageNodeWithCredentials } from "./fs-backend";
 import { prisma } from "@/lib/db";
@@ -11,6 +11,7 @@ import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { indexedAncestors, normalizeIndexedPath } from "./indexed-path";
 import { isUnboundTombstone } from "./sync-reconcile";
 import { expandStorageBasePath, isCaseInsensitiveStorageNode } from "./path-utils";
+import { isWriteStageName } from "./staging-paths";
 import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
 import { resolveStorageRemotePath } from "./remote-containment";
 import { createWebDavClient } from "./webdav-client";
@@ -123,6 +124,7 @@ export async function deleteRecycledBackingObjects(node: StorageNodeWithCredenti
     return;
   }
   const client = agent && node.id ? createAgentFileClient(node.id, undefined, root.deletedAgentRoot!) : null;
+  const litter: (() => Promise<void>)[] = [];
   for (const member of batch) {
     const { relativePath } = member;
     try {
@@ -139,24 +141,33 @@ export async function deleteRecycledBackingObjects(node: StorageNodeWithCredenti
       }
       if (member.entryType !== "DIRECTORY") continue;
       let entries: { name: string; type: string }[];
+      // Unlinking removes the name only: a link's target is never touched.
+      let unlinkChild: ((name: string) => Promise<void>) | undefined;
       if (client) {
         entries = (await client.list(relativePath)).map(row => ({ name: row.name, type: row.isDirectory ? "DIRECTORY" : "FILE" }));
       } else if (local) {
         const target = await resolveManagedLocalEntryPath({ basePath: node.basePath, relativePath });
         entries = (await readdir(target.absolutePath, { withFileTypes: true })).map(row =>
           ({ name: row.name, type: row.isDirectory() ? "DIRECTORY" : row.isFile() ? "FILE" : "OTHER" }));
+        unlinkChild = name => unlink(path.join(target.absolutePath, name));
       } else {
         const { credentials, remotePath } = await resolveStorageRemotePath(node, relativePath);
         entries = (await listRemoteDirectory({ ...credentials, remotePath, requireComplete: true })).map(row =>
           ({ name: row.name, type: row.type.toUpperCase() }));
+        unlinkChild = name => deleteRemoteFile({ ...credentials, remotePath: path.posix.join(remotePath, name) });
       }
-      if (entries.some(row => paths.get(`${relativePath}/${row.name}`) !== row.type)) {
-        throw new ConflictError(t("backend.storage.recycledDirectoryConflict"));
+      for (const { name, type } of entries) {
+        if (paths.get(`${relativePath}/${name}`) === type) continue;
+        // The file manager shows neither a link (or another special file) nor bytes a writer of the platform left.
+        const remove = type === "OTHER" || (type === "FILE" && isWriteStageName(name)) ? unlinkChild : undefined;
+        if (!remove) throw new ConflictError(t("backend.storage.recycledDirectoryConflict"));
+        litter.push(() => remove(name).catch(error => { if (!isMissingBackingObjectError(error)) throw error; }));
       }
     } catch (error) {
       if (!isMissingBackingObjectError(error)) throw error;
     }
   }
+  for (const remove of litter) await remove();
   for (const member of batch) {
     if (local) {
       const version = await localPathVersion(node.basePath, member.relativePath);

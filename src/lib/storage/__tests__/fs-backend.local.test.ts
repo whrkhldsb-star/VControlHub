@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -105,6 +105,35 @@ it("keeps unindexed members and deletes only the verified batch from its leaves 
     await expect(stat(path.join(basePath, "folder"))).rejects.toMatchObject({ code: "ENOENT" });
   } finally {
     await rm(basePath, { recursive: true, force: true });
+  }
+});
+
+it("empties a recycled folder holding a link and a stage a writer left, and never touches what the link points to", async () => {
+  const { deleteRecycledBackingObjects } = await import("../recycled-backing");
+  const basePath = await mkdtemp(path.join(tmpdir(), "vch-recycle-link-"));
+  const elsewhere = await mkdtemp(path.join(tmpdir(), "vch-link-target-"));
+  const node = { driver: "LOCAL", basePath, host: null, port: null, username: null, hostKeySha256: null, server: null };
+  const folder = { relativePath: "release", entryType: "DIRECTORY", storageVersion: null as string | null, deletedAgentRoot: await localRootIdentity(basePath) };
+  const leaf = { ...folder, relativePath: "release/app.js", entryType: "FILE" };
+  try {
+    await mkdir(path.join(basePath, folder.relativePath));
+    await writeFile(path.join(basePath, leaf.relativePath), "batch");
+    for (const member of [folder, leaf]) member.storageVersion = await localPathVersion(basePath, member.relativePath);
+    await writeFile(path.join(elsewhere, "keep.txt"), "not in the bin");
+    // A junction needs no privilege on Windows; elsewhere the type is ignored and it is a symbolic link.
+    await symlink(elsewhere, path.join(basePath, "release/current"), "junction");
+    await writeFile(path.join(basePath, "release/.vch-copy-0f.tmp"), "half a copy");
+    await writeFile(path.join(basePath, "release/.vch-backup-1e"), "replaced bytes");
+    await expect(deleteRecycledBackingObjects(node, folder, [leaf])).rejects.toMatchObject({ status: 409 });
+    expect((await readdir(path.join(basePath, "release"))).sort()).toEqual([".vch-backup-1e", ".vch-copy-0f.tmp", "app.js", "current"]);
+
+    await unlink(path.join(basePath, "release/.vch-backup-1e"));
+    await deleteRecycledBackingObjects(node, folder, [leaf]);
+    await expect(stat(path.join(basePath, "release"))).rejects.toMatchObject({ code: "ENOENT" });
+    expect(await readFile(path.join(elsewhere, "keep.txt"), "utf8")).toBe("not in the bin");
+  } finally {
+    await rm(basePath, { recursive: true, force: true });
+    await rm(elsewhere, { recursive: true, force: true });
   }
 });
 
