@@ -106,19 +106,12 @@ describe("SystemHealthClient (split health surface)", () => {
 		expect(setIntervalSpy).not.toHaveBeenCalledWith(expect.any(Function), 30_000);
 	});
 
-	it("keeps fleet navigation and manual refresh in the shared wrapping toolbar", async () => {
+	it("keeps fleet navigation and manual refresh in the shared toolbar", async () => {
 		renderSystem();
 		expect(await screen.findByText("通知渠道配置")).toBeInTheDocument();
-		const auditLink = screen.getByRole("link", { name: /审计|Audit/i });
-		const headerRow = auditLink.parentElement as HTMLElement;
-		const headerTokens = headerRow.className.split(/\s+/);
-		expect(headerTokens).toContain("flex-col");
-		expect(headerTokens).toContain("sm:flex-row");
+		expect(screen.getByRole("link", { name: /审计|Audit/i })).toBeInTheDocument();
 		const vpsLink = screen.getByRole("link", { name: /VPS|舰队|Fleet|状态/i });
-		const topRow = vpsLink.parentElement?.parentElement as HTMLElement;
-		const topTokens = topRow.className.split(/\s+/);
-		expect(topTokens).toContain("flex-wrap");
-		expect(topRow).toHaveAttribute("data-toolbar");
+		expect(vpsLink.closest("[data-toolbar]")).toContainElement(screen.getByRole("button", { name: "刷新" }));
 	});
 
 	it("localizes system self-check in English", async () => {

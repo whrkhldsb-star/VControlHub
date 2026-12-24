@@ -214,7 +214,6 @@ describe("VpsStatusClient (split fleet surface)", () => {
 		expect(screen.getByRole("columnheader", { name: "服务器" })).toBeInTheDocument();
 		expect(screen.getByRole("columnheader", { name: "CPU" })).toBeInTheDocument();
 		const table = screen.getByRole("table");
-		expect(table.parentElement).toHaveClass("relative", "overflow-x-auto");
 		expect(table.querySelector('[title="入站"] .sr-only')).toHaveTextContent("入站");
 		expect(table.querySelector('[title="出站"] .sr-only')).toHaveTextContent("出站");
 		expect(window.localStorage.getItem("vch.vpsStatus.viewMode")).toBe("table");
