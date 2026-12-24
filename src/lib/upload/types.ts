@@ -1,5 +1,3 @@
-/** Hard cap on total upload size: 200 MiB. Above this we require the
- *  admin to use direct storage node upload instead. */
 /** Default storage upload cap; the server reads STORAGE_UPLOAD_MAX_BYTES (getStorageUploadMaxBytes). */
 export const MAX_TOTAL_SIZE = 2 * 1024 * 1024 * 1024;
 

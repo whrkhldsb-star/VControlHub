@@ -66,7 +66,7 @@ const storageMimeSchema = z
 	.min(1, "mimeType is required")
 	.max(128)
 	.refine(
-		(m) => STORAGE_ALLOWED_MIME_PATTERN.test(m) || m === "application/octet-stream",
+		(m) => STORAGE_ALLOWED_MIME_PATTERN.test(m),
 		{ message: "mimeType must be a valid type/subtype" },
 	);
 

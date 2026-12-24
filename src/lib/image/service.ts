@@ -1,6 +1,5 @@
 /**
- * Image processing service using sharp.
- * Provides thumbnail generation, format conversion (WebP/AVIF), and metadata extraction.
+ * Image processing service using sharp: metadata and the thumbnail. No WebP or AVIF copies are made any more.
  */
 import sharp from "sharp";
 import * as path from "node:path";
@@ -95,6 +94,7 @@ export async function deleteImageVariants(
 	const files = [
 		path.join(baseDir, storageKey),
 		path.join(baseDir, subDir, `${base}_thumb.webp`),
+		// Images uploaded before the copies were dropped may still have them.
 		path.join(baseDir, subDir, `${base}.webp`),
 		path.join(baseDir, subDir, `${base}.avif`),
 	];

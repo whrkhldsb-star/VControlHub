@@ -1,7 +1,6 @@
 /** Resume, append and assemble media uploads. Storage also uses the session and chunk primitives. */
 import * as crypto from "node:crypto";
 import { access, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { Prisma } from "@prisma/client";
 
 import { prisma } from "@/lib/db";
 import { logError } from "@/lib/logging";
@@ -15,8 +14,6 @@ import {
 import { toUploadSessionView } from "@/lib/storage/upload-session";
 import { MediaUploadError, type MediaUploadSessionView } from "@/lib/storage/upload-types";
 import { MAX_IMAGE_UPLOAD_BYTES } from "./types";
-
-export { Prisma };
 
 function assertSessionAcceptsChunks(row: { status: string; expiresAt: Date }): void {
 	if (row.status === "COMPLETED") {
