@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 
-const { prismaMock, execFileSyncMock, execFileMock, spawnSyncMock, mkdirSyncMock, rmSyncMock, writeAuditLogMock, busyPorts, loadOwnerMock, remoteCommandMock, remoteLoader } = vi.hoisted(() => ({
+const { prismaMock, execFileSyncMock, execFileMock, spawnSyncMock, mkdirSyncMock, removeMock, writeAuditLogMock, busyPorts, loadOwnerMock, remoteCommandMock, remoteLoader } = vi.hoisted(() => ({
 	prismaMock: {
 		$transaction: vi.fn(),
 		$executeRaw: vi.fn(),
@@ -21,7 +21,7 @@ const { prismaMock, execFileSyncMock, execFileMock, spawnSyncMock, mkdirSyncMock
 	execFileMock: vi.fn(),
 	spawnSyncMock: vi.fn(),
 	mkdirSyncMock: vi.fn(),
-	rmSyncMock: vi.fn(),
+	removeMock: vi.fn(),
 	writeAuditLogMock: vi.fn(),
 	loadOwnerMock: vi.fn(),
 	remoteCommandMock: vi.fn(),
@@ -36,7 +36,7 @@ vi.mock("@/lib/ssh/client", () => ({ execRemoteCommand: remoteCommandMock }));
 vi.mock("@/lib/db", () => ({ prisma: prismaMock }));
 vi.mock("@/lib/auth/audit-log", () => ({ writeAuditLog: writeAuditLogMock }));
 // Host data directories this process sees (device/inode as statDockerHostPaths reports them for
-// the daemon). rmSync removes from it, so the post-deletion check sees the directory gone.
+// the daemon). Removing takes a path out of it, so the post-deletion check sees the directory gone.
 const { hostDirs, lstatSyncMock } = vi.hoisted(() => {
 	const hostDirs = new Map<string, { dev: bigint; ino: bigint }>();
 	const lstatSyncMock = vi.fn((path: string) => {
@@ -50,8 +50,8 @@ vi.mock("node:fs", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("node:fs")>();
 	return {
 		...actual,
-		default: { ...actual, mkdirSync: mkdirSyncMock, rmSync: rmSyncMock, lstatSync: lstatSyncMock },
-		mkdirSync: mkdirSyncMock, rmSync: rmSyncMock, lstatSync: lstatSyncMock,
+		default: { ...actual, mkdirSync: mkdirSyncMock, lstatSync: lstatSyncMock },
+		mkdirSync: mkdirSyncMock, lstatSync: lstatSyncMock,
 	};
 });
 vi.mock("child_process", () => ({
@@ -98,7 +98,7 @@ vi.mock("../container-ownership", async (original) => ({
 	ownedContainer: ownership,
 }));
 vi.mock("node:fs/promises", async (original) => ({
-	...await original<typeof import("node:fs/promises")>(), open: openProc,
+	...await original<typeof import("node:fs/promises")>(), open: openProc, rm: removeMock,
 }));
 const oldId = "a".repeat(64);
 const newId = "b".repeat(64);
@@ -185,7 +185,7 @@ describe("quick service docker lifecycle", () => {
 				const entry = hostDirs.get(path);
 				return entry ? { device: String(entry.dev), inode: String(entry.ino), type: "directory" } : null;
 			}));
-		rmSyncMock.mockReset().mockImplementation((path: string) => { hostDirs.delete(path); });
+		removeMock.mockReset().mockImplementation(async (path: string) => { hostDirs.delete(path); });
 		prismaMock.quickService.findMany.mockReset();
 		prismaMock.quickService.update.mockReset().mockResolvedValue({});
 		prismaMock.quickService.create.mockReset();
@@ -252,7 +252,7 @@ describe("quick service docker lifecycle", () => {
 		prismaMock.quickService.findMany.mockResolvedValue([{ volumesJson: JSON.stringify([{ host }]) }]);
 		await expect(uninstallService("demo", { deleteVolumes: true })).rejects.toThrow(/\/opt\/demo\/data/);
 		expect(execFileMock).not.toHaveBeenCalled();
-		expect(rmSyncMock).not.toHaveBeenCalled();
+		expect(removeMock).not.toHaveBeenCalled();
 		expect(prismaMock.quickService.delete).not.toHaveBeenCalled();
 	});
 
@@ -262,7 +262,7 @@ describe("quick service docker lifecycle", () => {
 		prismaMock.quickService.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([{ volumesJson }]);
 		await expect(uninstallService("demo", { deleteVolumes: true })).rejects.toThrow(/\/srv\/demo/);
 		expect(prismaMock.$executeRaw).toHaveBeenCalled();
-		expect(rmSyncMock).not.toHaveBeenCalled();
+		expect(removeMock).not.toHaveBeenCalled();
 		expect(prismaMock.quickService.delete).not.toHaveBeenCalled();
 	});
 
@@ -499,9 +499,9 @@ describe("quick service docker lifecycle", () => {
 		await uninstallService("demo", { deleteVolumes: true });
 
 		expect(execFileSyncMock).toHaveBeenCalledWith("docker", ["rm", "-f", oldId], expect.objectContaining({ timeout: 15_000, encoding: "utf8" }));
-		expect(rmSyncMock).toHaveBeenCalledWith("/opt/demo/data", { recursive: true, force: true });
-		expect(rmSyncMock).toHaveBeenCalledWith("/srv/demo/cache", { recursive: true, force: true });
-		expect(rmSyncMock).not.toHaveBeenCalledWith("/etc/localtime", expect.anything());
+		expect(removeMock).toHaveBeenCalledWith("/opt/demo/data", { recursive: true, force: true });
+		expect(removeMock).toHaveBeenCalledWith("/srv/demo/cache", { recursive: true, force: true });
+		expect(removeMock).not.toHaveBeenCalledWith("/etc/localtime", expect.anything());
 		expect(prismaMock.quickService.delete).toHaveBeenCalledWith({ where: { instanceKey_slug: { instanceKey: "hub-host", slug: "demo" } } });
 	});
 
@@ -515,7 +515,7 @@ describe("quick service docker lifecycle", () => {
 
 		await uninstallService("demo");
 
-		expect(rmSyncMock).not.toHaveBeenCalled();
+		expect(removeMock).not.toHaveBeenCalled();
 		expect(prismaMock.quickService.delete).toHaveBeenCalledWith({ where: { instanceKey_slug: { instanceKey: "hub-host", slug: "demo" } } });
 	});
 
@@ -1014,7 +1014,7 @@ describe("lifecycle validates the stored Docker target", () => {
 		await expect(operation()).rejects.toBeInstanceOf(ForbiddenError);
 		expect(execFileMock).not.toHaveBeenCalled();
 		expect(remoteCommandMock).not.toHaveBeenCalled();
-		expect(rmSyncMock).not.toHaveBeenCalled();
+		expect(removeMock).not.toHaveBeenCalled();
 	});
 
 	it("stops update before remote recreation if the server moves after the pull", async () => {

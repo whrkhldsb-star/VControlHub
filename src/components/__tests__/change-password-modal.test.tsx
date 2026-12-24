@@ -32,7 +32,7 @@ describe("ChangePasswordModal", () => {
 
     const dialog = screen.getByRole("dialog", { name: "修改登录密码" });
     expect(dialog).toHaveAttribute("aria-modal", "true");
-    expect(dialog).toHaveAccessibleDescription("修改密码后，本设备会保持登录，其他设备下次访问时需要用新密码重新登录。");
+    expect(dialog).toHaveAccessibleDescription("修改密码后，本设备会保持登录，其他设备下次访问时需要用新密码重新登录。此账号创建的 API 令牌会全部失效，使用它们的脚本和集成需要换上新令牌。");
 
     for (const [label, description] of [
       ["当前密码", "请输入当前正在使用的登录密码。"],
@@ -56,13 +56,13 @@ describe("ChangePasswordModal", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("renders English copy under the en locale (TR-054 i18n closeout)", () => {
+  it("renders English copy under the en locale", () => {
     renderModal("en");
 
     const dialog = screen.getByRole("dialog", { name: "Change login password" });
     expect(dialog).toHaveAttribute("aria-modal", "true");
     expect(dialog).toHaveAccessibleDescription(
-      "You’ll stay signed in on this device. On other devices, you’ll need to sign in again with the new password on your next visit.",
+      "You’ll stay signed in on this device. On other devices, you’ll need to sign in again with the new password on your next visit. API tokens this account created stop working; scripts and integrations using them need new ones.",
     );
     expect(
       screen.getByRole("button", { name: "Close change password modal" }),

@@ -60,7 +60,6 @@ describe("external and persisted contracts", () => {
         "external": [
           "/api/auth/2fa/verify-login POST",
           "/api/docs/openapi.json GET",
-          "/api/downloads DELETE,GET,PATCH,POST",
           "/api/itsm/inbound/[connectionId] POST",
           "/api/login POST",
           "/api/mcp DELETE,GET,POST",
