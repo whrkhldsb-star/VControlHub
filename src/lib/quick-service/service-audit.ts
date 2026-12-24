@@ -33,8 +33,7 @@ export function redactSnapshotForAudit(snapshot: Record<string, unknown> | null 
 }
 
 export async function writeQuickServiceAudit(input: {
-	/** The server the service runs on (its id), or the hub host: the entry belongs to that server's customer. */
-	instanceKey?: string;
+	/** Where the service runs: an entry about a customer's server belongs to that customer, one about the hub host to the platform. */
 	target?: QuickServiceTarget;
 	userId?: string | null;
 	action: "install" | "start" | "stop" | "sync" | "update" | "uninstall";
@@ -55,10 +54,7 @@ export async function writeQuickServiceAudit(input: {
 			detail.diff = { before: redactSnapshotForAudit(input.diff.before), after: redactSnapshotForAudit(input.diff.after) } as unknown as PrismaJsonValue;
 		}
 		// The customer's own audit page lists entries by team; these used to carry none, so only the platform saw them.
-		const teamId = input.target?.kind === "remote" ? input.target.expectedTeamId
-			: input.instanceKey && input.instanceKey !== "hub-host"
-			? (await prisma.server.findUnique({ where: { id: input.instanceKey }, select: { teamId: true } }))?.teamId ?? null
-			: undefined;
+		const teamId = input.target?.kind === "remote" ? input.target.expectedTeamId : undefined;
 		const entry = {
 			actorType: input.userId ? "USER" as const : "SYSTEM" as const,
 			actorId: input.userId ?? undefined,

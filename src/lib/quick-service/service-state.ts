@@ -74,7 +74,7 @@ export function serviceWhere(slug: string, instanceKey: string, target?: QuickSe
 }
 
 export async function syncServiceStatus(slug: string, instanceKey: string = HUB_HOST_INSTANCE_KEY, requester?: QuickServiceRequester) {
-	return withServiceOperationLock(`${instanceKey}:${slug}`, "sync", () => syncServiceStatusUnlocked(slug, instanceKey, requester));
+	return withServiceOperationLock(`${instanceKey}:${slug}`, () => syncServiceStatusUnlocked(slug, instanceKey, requester));
 }
 
 async function syncServiceStatusUnlocked(slug: string, instanceKey: string, requester?: QuickServiceRequester) {

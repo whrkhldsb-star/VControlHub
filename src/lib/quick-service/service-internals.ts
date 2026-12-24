@@ -45,11 +45,7 @@ const serviceOperationLocks = new Set<string>();
  * service at a time. Re-entrant calls throw immediately so the UI can
  * surface a friendly error instead of silently queuing.
  */
-export async function withServiceOperationLock<T>(
-	slug: string,
-	_operation: string,
-	fn: () => Promise<T>,
-): Promise<T> {
+export async function withServiceOperationLock<T>(slug: string, fn: () => Promise<T>): Promise<T> {
 	const normalizedSlug = slug.trim();
 	if (serviceOperationLocks.has(normalizedSlug)) {
 		throw new ConflictError(apiCopy("apiCopy.service.is.busy.with.another.operation.please.retry.shortly.e2a3583e", { v0: String(normalizedSlug) }));

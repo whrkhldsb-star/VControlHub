@@ -37,7 +37,7 @@ export { installService } from "./service-lifecycle-install";
 
 export async function startService(slug: string, instanceKey: string = HUB_HOST_INSTANCE_KEY, requester?: QuickServiceRequester) {
 	const lease = requester?.lease;
-	return withServiceOperationLock(`${instanceKey}:${slug}`, "start", async () => {
+	return withServiceOperationLock(`${instanceKey}:${slug}`, async () => {
 		const svc = await prisma.quickService.findUnique({ where: serviceWhere(slug, instanceKey) });
 		if (!svc) throw new NotFoundError(t("backend.quick-service.serviceNotFound"));
 		const target = await resolveQuickServiceExecutionTarget(svc, instanceKey, "start", requester);
@@ -189,7 +189,7 @@ export function templateFromStoredService(svc: {
 
 export async function updateService(slug: string, instanceKey: string = HUB_HOST_INSTANCE_KEY, requester?: QuickServiceRequester) {
 	const lease = requester?.lease;
-	return withServiceOperationLock(`${instanceKey}:${slug}`, "update", async () => {
+	return withServiceOperationLock(`${instanceKey}:${slug}`, async () => {
 		const svc = await prisma.quickService.findUnique({ where: serviceWhere(slug, instanceKey) });
 		if (!svc) throw new NotFoundError(t("backend.quick-service.serviceNotFound"));
 		const target = await resolveQuickServiceExecutionTarget(svc, instanceKey, "update", requester);
@@ -264,7 +264,7 @@ export async function updateService(slug: string, instanceKey: string = HUB_HOST
  */
 export async function resetServiceCredentials(slug: string, instanceKey: string = HUB_HOST_INSTANCE_KEY, requester?: QuickServiceRequester) {
 	const lease = requester?.lease;
-	return withServiceOperationLock(`${instanceKey}:${slug}`, "reset_credentials", async () => {
+	return withServiceOperationLock(`${instanceKey}:${slug}`, async () => {
 		const svc = await prisma.quickService.findUnique({ where: serviceWhere(slug, instanceKey) });
 		if (!svc) throw new NotFoundError(t("backend.quick-service.serviceNotFound"));
 		const target = await resolveQuickServiceExecutionTarget(svc, instanceKey, "reset_credentials", requester);
@@ -304,7 +304,7 @@ export async function resetServiceCredentials(slug: string, instanceKey: string 
 
 export async function stopService(slug: string, instanceKey: string = HUB_HOST_INSTANCE_KEY, requester?: QuickServiceRequester) {
 	const lease = requester?.lease;
-	return withServiceOperationLock(`${instanceKey}:${slug}`, "stop", async () => {
+	return withServiceOperationLock(`${instanceKey}:${slug}`, async () => {
 		const svc = await prisma.quickService.findUnique({ where: serviceWhere(slug, instanceKey) });
 		if (!svc) throw new NotFoundError(t("backend.quick-service.serviceNotFound"));
 		const target = await resolveQuickServiceExecutionTarget(svc, instanceKey, "stop", requester);

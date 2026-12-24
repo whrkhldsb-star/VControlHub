@@ -126,7 +126,7 @@ export interface InstallOptions {
 export async function installService(opts: InstallOptions) {
 	const target: QuickServiceTarget = opts.target ?? { kind: "local" };
 	const lockKey = `${instanceKeyForTarget(target)}:${opts.template.slug}`;
-	return withServiceOperationLock(lockKey, "install", () => installServiceUnlocked(opts));
+	return withServiceOperationLock(lockKey, () => installServiceUnlocked(opts));
 }
 
 async function installServiceUnlocked(opts: InstallOptions) {

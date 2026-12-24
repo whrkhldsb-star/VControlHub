@@ -37,7 +37,7 @@ export async function uninstallService(
 ): Promise<UninstallServiceResult> {
 	const instanceKey = options.instanceKey ?? HUB_HOST_INSTANCE_KEY;
 	const lease = options.requester?.lease;
-	return withServiceOperationLock(`${instanceKey}:${slug}`, "uninstall", async () => {
+	return withServiceOperationLock(`${instanceKey}:${slug}`, async () => {
 		const svc = await prisma.quickService.findUnique({ where: serviceWhere(slug, instanceKey) });
 		if (!svc) throw new NotFoundError(t("backend.quick-service.serviceNotFound"));
 		const target = await resolveQuickServiceExecutionTarget(svc, instanceKey, "uninstall", options.requester);

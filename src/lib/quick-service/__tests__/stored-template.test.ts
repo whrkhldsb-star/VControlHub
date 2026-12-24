@@ -69,14 +69,10 @@ describe("writeQuickServiceAudit customer", () => {
 		expect(writeAuditLogMock).toHaveBeenLastCalledWith(expect.objectContaining({ teamId: "team-before" }));
 	});
 
-	it("stamps an entry about a service on a customer's server with that customer, and leaves hub-host entries to the platform", async () => {
+	it("leaves an entry about a hub-host service to the platform", async () => {
 		const { writeQuickServiceAudit } = await import("../service-internals");
-		serverFindUnique.mockResolvedValueOnce({ teamId: "team-9" });
-		await writeQuickServiceAudit({ instanceKey: "srv-1", action: "sync", slug: "minio", status: "started" });
-		expect(serverFindUnique).toHaveBeenCalledWith({ where: { id: "srv-1" }, select: { teamId: true } });
-		expect(writeAuditLogMock).toHaveBeenLastCalledWith(expect.objectContaining({ action: "quick_service.sync.started", teamId: "team-9" }));
-
-		await writeQuickServiceAudit({ instanceKey: "hub-host", action: "sync", slug: "minio", status: "started" });
+		await writeQuickServiceAudit({ target: { kind: "local" }, action: "sync", slug: "minio", status: "started" });
+		expect(writeAuditLogMock).toHaveBeenLastCalledWith(expect.objectContaining({ action: "quick_service.sync.started" }));
 		expect(writeAuditLogMock.mock.calls.at(-1)![0]).not.toHaveProperty("teamId");
 	});
 });
