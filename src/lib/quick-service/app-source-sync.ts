@@ -62,58 +62,57 @@ async function syncLockedSource(sourceId: string) {
 
 		// Bounded concurrency: chunked Promise.all over SYNC_UPSERT_CONCURRENCY.
 		// Per-row try/catch isolates failures so one bad slug never aborts the rest.
-			const outcomes: Array<"ok" | "err"> = [];
-			for (let i = 0; i < apps.length; i += SYNC_UPSERT_CONCURRENCY) {
-				const chunk = apps.slice(i, i + SYNC_UPSERT_CONCURRENCY);
-				const chunkOutcomes = await Promise.all(
-					chunk.map(async (app) => {
-						if (builtinSlugs.has(app.slug)) return "err" as const;
+		const outcomes: Array<"ok" | "err"> = [];
+		for (let i = 0; i < apps.length; i += SYNC_UPSERT_CONCURRENCY) {
+			const chunk = apps.slice(i, i + SYNC_UPSERT_CONCURRENCY);
+			const chunkOutcomes = await Promise.all(
+				chunk.map(async (app) => {
+					if (builtinSlugs.has(app.slug)) return "err" as const;
+					try {
+						// One payload for update and create; only slug and sourceId are create-only.
+						const fields = {
+							name: app.name,
+							category: app.category,
+							icon: app.icon,
+							description: app.description,
+							image: app.image,
+							defaultPort: app.defaultPort,
+							internalPort: app.internalPort ?? null,
+							path: app.path,
+							envJson: JSON.stringify(app.envJson),
+							volumesJson: JSON.stringify(app.volumesJson),
+							command: app.command ?? null,
+							extraPortsJson: JSON.stringify(app.extraPorts ?? []),
+							rawJson: app.rawJson ?? null,
+							sourceVersion: app.sourceVersion ?? null,
+						};
+						// "<source>-<app>" can collide across sources ("feed" +
+						// "tools-demo" and "feed-tools" + "demo"): never let one
+						// source overwrite another's app (it kept the other's
+						// ownership); report the clash instead. Each write is
+						// atomic — update only a row this source holds, or create
+						// one — so two sources syncing at once cannot both "find
+						// it free" and overwrite each other.
+						const ownUpdate = () => prisma.appSourceApp.updateMany({ where: { slug: app.slug, sourceId: source.id }, data: fields });
+						if ((await ownUpdate()).count === 1) return "ok" as const;
 						try {
-							// Shared column payload (TR: update/create used to duplicate
-							// these 14 fields verbatim); only slug/sourceId are create-only.
-							const fields = {
-								name: app.name,
-								category: app.category,
-								icon: app.icon,
-								description: app.description,
-								image: app.image,
-								defaultPort: app.defaultPort,
-								internalPort: app.internalPort ?? null,
-								path: app.path,
-								envJson: JSON.stringify(app.envJson),
-								volumesJson: JSON.stringify(app.volumesJson),
-								command: app.command ?? null,
-								extraPortsJson: JSON.stringify(app.extraPorts ?? []),
-								rawJson: app.rawJson ?? null,
-								sourceVersion: app.sourceVersion ?? null,
-							};
-							// "<source>-<app>" can collide across sources ("feed" +
-							// "tools-demo" and "feed-tools" + "demo"): never let one
-							// source overwrite another's app (it kept the other's
-							// ownership); report the clash instead. Each write is
-							// atomic — update only a row this source holds, or create
-							// one — so two sources syncing at once cannot both "find
-							// it free" and overwrite each other.
-							const ownUpdate = () => prisma.appSourceApp.updateMany({ where: { slug: app.slug, sourceId: source.id }, data: fields });
+							await prisma.appSourceApp.create({ data: { slug: app.slug, sourceId: source.id, ...fields } });
+							return "ok" as const;
+						} catch (error) {
+							if (!isUniqueViolation(error)) throw error;
+							// Created meanwhile: ours (a concurrent sync of this source) or another's.
 							if ((await ownUpdate()).count === 1) return "ok" as const;
-							try {
-								await prisma.appSourceApp.create({ data: { slug: app.slug, sourceId: source.id, ...fields } });
-								return "ok" as const;
-							} catch (error) {
-								if (!isUniqueViolation(error)) throw error;
-								// Created meanwhile: ours (a concurrent sync of this source) or another's.
-								if ((await ownUpdate()).count === 1) return "ok" as const;
-								logger.warn(`App ${app.slug} of ${source.name} collides with another source's app; skipped`);
-								return "err" as const;
-							}
-						} catch (err) {
-							logger.error(`Failed to upsert app ${app.slug}: ${err}`);
+							logger.warn(`App ${app.slug} of ${source.name} collides with another source's app; skipped`);
 							return "err" as const;
 						}
-					}),
-				);
-				outcomes.push(...chunkOutcomes);
-			}
+					} catch (err) {
+						logger.error(`Failed to upsert app ${app.slug}: ${err}`);
+						return "err" as const;
+					}
+				}),
+			);
+			outcomes.push(...chunkOutcomes);
+		}
 		for (const r of outcomes) {
 			if (r === "ok") synced++;
 			else errors++;
