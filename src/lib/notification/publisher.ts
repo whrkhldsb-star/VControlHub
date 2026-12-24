@@ -17,8 +17,7 @@ export type WsMessage =
 	| { type: "connected"; userId: string }
 	| { type: "notification"; data: WsNotification }
 	| { type: "unread_count"; count: number; asOfUs?: number | string }
-	| { type: "operation_tasks:updated" }
-	| { type: "pong"; ts: number };
+	| { type: "operation_tasks:updated" };
 
 /** Keep data.id at the path read by every WebSocket instance during rolling upgrades. */
 export function pushNotification(userId: string, id: string) {

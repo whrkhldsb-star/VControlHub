@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createPortal } from "react-dom";
 import { useEffect, useState, useCallback, useMemo, useRef, useLayoutEffect, type MouseEvent } from "react";
-import { useWsNotifications } from "@/lib/ws/use-ws-notifications";
+import { useWsClientSnapshot } from "@/lib/ws/ws-client-store";
 import { api } from "@/lib/http/api-client";
 import { getSafeNotificationActionUrl } from "@/lib/notification/action-url";
 import { getRefreshIntervalLabel } from "@/lib/preferences/refresh-interval";
@@ -101,7 +101,7 @@ export function NotificationBell() {
 	}, []);
 
 	// WebSocket real-time updates
-	const ws = useWsNotifications();
+	const ws = useWsClientSnapshot();
 	const { connected: wsConnected, lastNotification, unreadCount } = ws;
 	const wsReady = wsConnected && ws.hasInitialCount;
 

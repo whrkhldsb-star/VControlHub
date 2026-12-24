@@ -65,7 +65,6 @@ export async function probeDirectDownloadRemote(input: {
   fileName: string | null;
   targetPath: string;
   sshParams: SshParams;
-  requiresReceipt?: boolean;
 }): Promise<ProbeResult> {
   const stem = safeTaskFileStem(input.taskId);
   const pidFile = "/proc/self/fd/9/pid";

@@ -8,7 +8,7 @@
  * 核心抽象：
  * - packageManager:  apt | dnf | yum | apk | pacman | zypper
  * - serviceManager:   systemd | openrc | sysvinit
- * - 已预设 6 大主流发行版族的方言配置
+ * - 已预设 5 大主流发行版族的方言配置
  *
  * 探测流程：SSH exec `cat /etc/os-release` → parse → 匹配预设 → 缓存到 Server.osDialect
  */
@@ -37,17 +37,8 @@ export interface OsDialect {
   distroName: string;
   /** 发行版族，如 "debian", "rhel", "alpine", "arch", "suse" */
   distroFamily: string;
-  /** 默认 shell */
-  defaultShell: string;
   /** sudo 模式 — 是否需要 -n 标志（non-interactive） */
   sudoPattern: string;
-  /** 常见配置文件路径 */
-  configPaths: {
-    nginx: string;
-    sshd: string;
-    fail2ban: string;
-    docker: string;
-  };
   /** 探测时间戳 (ISO string)，null 表示未探测 */
   detectedAt: string | null;
 }
@@ -71,14 +62,7 @@ const DEBIAN_PRESET: Omit<OsDialect, "distroName" | "detectedAt"> = {
   packageManager: "apt",
   serviceManager: "systemd",
   distroFamily: "debian",
-  defaultShell: "/bin/bash",
   sudoPattern: "sudo -n",
-  configPaths: {
-    nginx: "/etc/nginx/nginx.conf",
-    sshd: "/etc/ssh/sshd_config",
-    fail2ban: "/etc/fail2ban/jail.local",
-    docker: "/etc/docker/daemon.json",
-  },
 };
 
 /** RHEL/CentOS/Rocky/Alma/Fedora 系预设 */
@@ -86,14 +70,7 @@ const RHEL_PRESET: Omit<OsDialect, "distroName" | "detectedAt"> = {
   packageManager: "dnf",
   serviceManager: "systemd",
   distroFamily: "rhel",
-  defaultShell: "/bin/bash",
   sudoPattern: "sudo -n",
-  configPaths: {
-    nginx: "/etc/nginx/nginx.conf",
-    sshd: "/etc/ssh/sshd_config",
-    fail2ban: "/etc/fail2ban/jail.local",
-    docker: "/etc/docker/daemon.json",
-  },
 };
 
 /** Alpine Linux 预设 */
@@ -101,14 +78,7 @@ const ALPINE_PRESET: Omit<OsDialect, "distroName" | "detectedAt"> = {
   packageManager: "apk",
   serviceManager: "openrc",
   distroFamily: "alpine",
-  defaultShell: "/bin/ash",
   sudoPattern: "sudo -n",
-  configPaths: {
-    nginx: "/etc/nginx/nginx.conf",
-    sshd: "/etc/ssh/sshd_config",
-    fail2ban: "/etc/fail2ban/jail.local",
-    docker: "/etc/docker/daemon.json",
-  },
 };
 
 /** Arch Linux 预设 */
@@ -116,14 +86,7 @@ const ARCH_PRESET: Omit<OsDialect, "distroName" | "detectedAt"> = {
   packageManager: "pacman",
   serviceManager: "systemd",
   distroFamily: "arch",
-  defaultShell: "/bin/bash",
   sudoPattern: "sudo -n",
-  configPaths: {
-    nginx: "/etc/nginx/nginx.conf",
-    sshd: "/etc/ssh/sshd_config",
-    fail2ban: "/etc/fail2ban/jail.local",
-    docker: "/etc/docker/daemon.json",
-  },
 };
 
 /** openSUSE/SLES 预设 */
@@ -131,14 +94,7 @@ const SUSE_PRESET: Omit<OsDialect, "distroName" | "detectedAt"> = {
   packageManager: "zypper",
   serviceManager: "systemd",
   distroFamily: "suse",
-  defaultShell: "/bin/bash",
   sudoPattern: "sudo -n",
-  configPaths: {
-    nginx: "/etc/nginx/nginx.conf",
-    sshd: "/etc/ssh/sshd_config",
-    fail2ban: "/etc/fail2ban/jail.local",
-    docker: "/etc/docker/daemon.json",
-  },
 };
 
 /** 默认方言（Debian/Ubuntu，向后兼容） */
@@ -246,8 +202,7 @@ export function dialectFromOsRelease(info: OsReleaseInfo): OsDialect {
 /**
  * 通过 SSH 连接到远端 VPS 并探测其 OS 方言。
  *
- * 探测命令：`cat /etc/os-release 2>/dev/null || uname -a`
- * 如果 /etc/os-release 不存在（极老系统），fallback 到 uname。
+ * 探测命令：`cat /etc/os-release`；读不到时（极老系统）再跑一次 `uname -a`。
  *
  * @returns 探测到的 OsDialect，传输失败或没有远端结果时抛错
  */
@@ -355,22 +310,12 @@ export function deserializeDialect(json: string | null | undefined): OsDialect {
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return DEFAULT_DIALECT;
     const raw = parsed as Record<string, unknown>;
     if (!isPackageManager(raw.packageManager) || !isServiceManager(raw.serviceManager)) return DEFAULT_DIALECT;
-    const rawPaths = raw.configPaths && typeof raw.configPaths === "object" && !Array.isArray(raw.configPaths)
-      ? raw.configPaths as Record<string, unknown>
-      : {};
     return {
       packageManager: raw.packageManager,
       serviceManager: raw.serviceManager,
       distroName: stringOr(raw.distroName, DEFAULT_DIALECT.distroName),
       distroFamily: stringOr(raw.distroFamily, DEFAULT_DIALECT.distroFamily),
-      defaultShell: stringOr(raw.defaultShell, DEFAULT_DIALECT.defaultShell),
       sudoPattern: normalizeSudoPattern(raw.sudoPattern),
-      configPaths: {
-        nginx: stringOr(rawPaths.nginx, DEFAULT_DIALECT.configPaths.nginx),
-        sshd: stringOr(rawPaths.sshd, DEFAULT_DIALECT.configPaths.sshd),
-        fail2ban: stringOr(rawPaths.fail2ban, DEFAULT_DIALECT.configPaths.fail2ban),
-        docker: stringOr(rawPaths.docker, DEFAULT_DIALECT.configPaths.docker),
-      },
       detectedAt: typeof raw.detectedAt === "string" ? raw.detectedAt : null,
     };
   } catch {

@@ -33,7 +33,7 @@ import {
   type StorageWriteCapacity,
 } from "@/lib/storage/access-control";
 import { createHash } from "node:crypto";
-import { hashTransferFile, type TransferManifest } from "./transfer-manifest";
+import type { TransferManifest } from "./transfer-manifest";
 import type { DownloadServer } from "./execution-context";
 
 /**
@@ -221,20 +221,19 @@ export async function transferFileViaSsh2(
  localFilePath: string,
  remoteFilePath: string,
  taskId: string,
- signal?: AbortSignal,
- expectedSha256?: string,
- commit: CommitPinned = rename => rename(),
- root?: PublicationRoot,
+ signal: AbortSignal | undefined,
+ expectedSha256: string,
+ commit: CommitPinned,
+ root: PublicationRoot,
 ): Promise<void> {
  if (!server.hostKeySha256?.trim()) {
   throw new BusinessError(t("backend.downloads.hostKeyFingerprintRequiredForRelay"));
  }
  signal?.throwIfAborted();
- const expected = expectedSha256 ?? await hashTransferFile(localFilePath, signal);
- if (!/^[a-f0-9]{64}$/.test(expected)) throw new Error("Invalid relay file digest");
+ if (!/^[a-f0-9]{64}$/.test(expectedSha256)) throw new Error("Invalid relay file digest");
  const sshParams = await buildSshParamsFromServer(server, server.sshKey, server.teamId);
  const { prefix } = relayStagingFiles(taskId, remoteFilePath);
- await publishPinnedFile(sshParams, remoteFilePath, prefix, expected, localFilePath, commit, signal, root);
+ await publishPinnedFile(sshParams, remoteFilePath, prefix, expectedSha256, localFilePath, commit, signal, root);
 }
 
 /* ── Temp directory cleanup ────────────────────────────── */

@@ -29,29 +29,6 @@ function Send-Plain($context, [int]$status, [string]$message) {
   if ($context.Request.HttpMethod -ne 'HEAD') { $context.Response.OutputStream.Write($bytes, 0, $bytes.Length) }
 }
 
-function Same-Signature([string]$a, [string]$b) {
-  if ($a.Length -ne 64 -or $b.Length -ne 64) { return $false }
-  [int]$difference = 0
-  for ($i = 0; $i -lt 64; $i++) { $difference = $difference -bor ([int][char]$a[$i] -bxor [int][char]$b[$i]) }
-  return $difference -eq 0
-}
-
-function Check-Path([string]$relative) {
-  $rootInfo = Get-Item -LiteralPath $Root -Force
-  if (($rootInfo.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { return $null }
-  $candidate = $Root
-  foreach ($part in ($relative -split '/')) {
-    if (!$part -or $part -eq '.' -or $part -eq '..' -or $part.IndexOfAny([char[]]'\:') -ge 0) { return $null }
-    $candidate = [IO.Path]::GetFullPath([IO.Path]::Combine($candidate, $part))
-    if (!$candidate.StartsWith($Root + [char]92, [StringComparison]::OrdinalIgnoreCase)) { return $null }
-    if (Test-Path -LiteralPath $candidate) {
-      $item = Get-Item -LiteralPath $candidate -Force
-      if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { return $null }
-    }
-  }
-  return $candidate
-}
-
 $requestHandler = {
   param($context, $Root, $Secret)
   function Send-Plain($ctx, [int]$status, [string]$text) {

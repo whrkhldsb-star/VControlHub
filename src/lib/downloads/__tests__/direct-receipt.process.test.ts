@@ -31,7 +31,7 @@ it.skipIf(process.platform !== "linux")("requires a verified inode even when the
   const output = join(targetPath, "file");
   const control = `/tmp/app-dl-${taskId}.start`;
   const exit = join(control, "exit");
-  const probe = (requiresReceipt: boolean) => probeDirectDownloadRemote({ taskId, pid: null, targetPath, requiresReceipt,
+  const probe = () => probeDirectDownloadRemote({ taskId, pid: null, targetPath,
     fileName: "file", url: "https://fixture.invalid/file", sshParams: { host: "fixture", port: 22, username: "fixture" } });
   try {
     await mkdir(control, { mode: 0o700 });
@@ -39,13 +39,12 @@ it.skipIf(process.platform !== "linux")("requires a verified inode even when the
     const file = await stat(output, { bigint: true });
     await writeFile(exit, "0\n");
     await writeFile(exit + ".publish", file.dev + ":" + file.ino + "\n");
-    expect(await probe(true)).toMatchObject({ state: "COMPLETED", size: "9" });
+    expect(await probe()).toMatchObject({ state: "COMPLETED", size: "9" });
     await rename(output, join(targetPath, "original"));
     await writeFile(output, "replacement");
-    expect(await probe(false)).toEqual({ state: "UNVERIFIED" });
+    expect(await probe()).toEqual({ state: "UNVERIFIED" });
     await rm(exit + ".publish");
-    expect(await probe(true)).toEqual({ state: "UNVERIFIED" });
-    expect(await probe(false)).toEqual({ state: "UNVERIFIED" });
+    expect(await probe()).toEqual({ state: "UNVERIFIED" });
   } finally {
     await Promise.all([rm(targetPath, { recursive: true, force: true }), rm(control, { recursive: true, force: true })]);
   }

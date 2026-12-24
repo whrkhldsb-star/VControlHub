@@ -11,7 +11,7 @@ export type PublicationRoot = { lexical: string; physical: string };
 
 /** The shell retains the approved root, parent, private stage and file through the commit acknowledgement. */
 export function pinnedPublicationCommand(remote: string, prefix: string, digest: string,
-  root: PublicationRoot = { lexical: "/", physical: "/" }, journal = false) {
+  root: PublicationRoot, journal = false) {
   if (!path.isAbsolute(remote) || remote !== path.normalize(remote) || !/^[a-f0-9]{64}$/.test(digest)) {
     throw new Error("Invalid relay destination");
   }
@@ -61,7 +61,7 @@ export function pinnedPublicationCommand(remote: string, prefix: string, digest:
 
 export type CommitPinned = (rename: () => Promise<void>, state?: { original: string; staged: string; matches: boolean }) => Promise<void>;
 export async function publishPinnedFile(ssh: SshConnectionParams, remote: string, prefix: string, digest: string,
-  local: string, commit: CommitPinned, signal?: AbortSignal, root?: PublicationRoot) {
+  local: string, commit: CommitPinned, signal: AbortSignal | undefined, root: PublicationRoot) {
   const client = await connectSsh(createVerifiedSshConfig({ ...ssh, enforceHostKeyPin: true }));
   try {
     const channel = await new Promise<ClientChannel>((resolve, reject) =>

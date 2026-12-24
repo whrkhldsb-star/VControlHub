@@ -305,8 +305,6 @@ describe("serializeDialect / deserializeDialect", () => {
     expect(DEFAULT_DIALECT.serviceManager).toBeTruthy();
     expect(DEFAULT_DIALECT.distroFamily).toBeTruthy();
     expect(DEFAULT_DIALECT.sudoPattern).toBeTruthy();
-    expect(DEFAULT_DIALECT.configPaths).toBeDefined();
-    expect(typeof DEFAULT_DIALECT.configPaths.nginx).toBe("string");
   });
 
   it("deserializeDialect merges parsed fields over defaults", () => {

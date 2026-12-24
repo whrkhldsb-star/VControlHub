@@ -121,8 +121,6 @@ export async function broadcastToUser(userId: string, message: unknown) {
 		broadcast(sockets, { type: "unread_count", count, asOfUs });
 	} else if (message.type === "operation_tasks:updated") {
 		broadcast(sockets, { type: "operation_tasks:updated" });
-	} else if (message.type === "pong" && "ts" in message && typeof message.ts === "number") {
-		broadcast(sockets, { type: "pong", ts: message.ts });
 	}
 }
 

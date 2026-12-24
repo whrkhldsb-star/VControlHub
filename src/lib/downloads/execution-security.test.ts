@@ -10,6 +10,10 @@ describe("relay transfer SSH trust", () => {
 				"/tmp/local.iso",
 				"/srv/files/remote.iso",
 				"task-1",
+				undefined,
+				"0".repeat(64),
+				(rename) => rename(),
+				{ lexical: "/srv/files", physical: "/srv/files" },
 			),
 		).rejects.toThrow(/host key|fingerprint|指纹/i);
 	});

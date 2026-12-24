@@ -16,8 +16,8 @@ const ws = vi.hoisted(() => ({ state: {
   unreadCount: 0,
 } }));
 
-vi.mock("@/lib/ws/use-ws-notifications", () => ({
-  useWsNotifications: () => ws.state,
+vi.mock("@/lib/ws/ws-client-store", () => ({
+  useWsClientSnapshot: () => ws.state,
 }));
 
 const navigation = vi.hoisted(() => ({ pathname: "/dashboard" }));

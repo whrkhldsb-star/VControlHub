@@ -126,14 +126,7 @@ describe("POST /api/servers/[id]/detect-os", () => {
       serviceManager: "systemd",
       distroName: "Ubuntu 22.04 LTS",
       distroFamily: "debian",
-      defaultShell: "/bin/bash",
       sudoPattern: "sudo -n",
-      configPaths: {
-        nginx: "/etc/nginx/nginx.conf",
-        sshd: "/etc/ssh/sshd_config",
-        fail2ban: "/etc/fail2ban/jail.local",
-        docker: "/etc/docker/daemon.json",
-      },
       detectedAt: "2026-07-19T00:00:00.000Z",
     });
 
@@ -205,14 +198,7 @@ describe("POST /api/servers/[id]/detect-os", () => {
       serviceManager: "openrc",
       distroName: "Alpine (uname fallback)",
       distroFamily: "alpine",
-      defaultShell: "/bin/ash",
       sudoPattern: "sudo -n",
-      configPaths: {
-        nginx: "/etc/nginx/nginx.conf",
-        sshd: "/etc/ssh/sshd_config",
-        fail2ban: "/etc/fail2ban/jail.local",
-        docker: "/etc/docker/daemon.json",
-      },
       detectedAt: "2026-07-19T00:00:00.000Z",
     });
 

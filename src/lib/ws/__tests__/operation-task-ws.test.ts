@@ -2,9 +2,9 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   resetWsClientStoreForTests,
+  useWsClientSnapshot,
   useOperationTasksLiveSignal,
 } from "../ws-client-store";
-import { useWsNotifications } from "../use-ws-notifications";
 
 class FakeWebSocket {
   static OPEN = 1;
@@ -54,7 +54,7 @@ describe("ws-client-store shared single socket (R20 Item 4)", () => {
   it("reuses ONE WebSocket across NotificationBell and /operation-tasks and closes only when last subscriber unmounts", () => {
     const onTasksUpdated = vi.fn();
 
-    const bell = renderHook(() => useWsNotifications());
+    const bell = renderHook(() => useWsClientSnapshot());
     const tasks = renderHook(() => useOperationTasksLiveSignal(onTasksUpdated));
 
     expect(FakeWebSocket.instances).toHaveLength(1);

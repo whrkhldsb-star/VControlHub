@@ -32,18 +32,11 @@ export class SshHostKeyChangedError extends ConflictError {
   }
 }
 
-export type SshHostKeyProbeResult = {
-  fingerprint: string;
-  stdout: string;
-  stderr: string;
-  exitCode: number | null;
-};
-
-
-export async function probeSshHostKey(input: SshConnectionParams): Promise<SshHostKeyProbeResult> {
+/** The host's key fingerprint, read without sending a credential: the verifier refuses the key once it has it. */
+export async function probeSshHostKey(input: SshConnectionParams): Promise<{ fingerprint: string }> {
   let captured: string | null = null;
   try {
-    const result = await execRemoteCommand({
+    await execRemoteCommand({
       host: input.host,
       // Keep a customer host's DNS pin: dropping it let the probe dial whatever
       // the hostname resolves to after the create/update host check.
@@ -59,21 +52,11 @@ export async function probeSshHostKey(input: SshConnectionParams): Promise<SshHo
       command: "printf vcontrolhub-ssh-host-key-probe",
       timeout: 15_000,
     });
-    if (!captured) {
-      throw new ValidationError(t("backend.ssh.failedToReadSshHostKeyFingerprintPlease"));
-    }
-    return { fingerprint: captured, ...result };
   } catch (error) {
-    if (captured) {
-      return {
-        fingerprint: captured,
-        stdout: "",
-        stderr: error instanceof Error ? error.message : String(error),
-        exitCode: null,
-      };
-    }
-    throw error;
+    if (!captured) throw error;
   }
+  if (!captured) throw new ValidationError(t("backend.ssh.failedToReadSshHostKeyFingerprintPlease"));
+  return { fingerprint: captured };
 }
 
 /**
