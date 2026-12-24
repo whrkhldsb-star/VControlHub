@@ -86,6 +86,20 @@ describe("audit evidence for a conversation command", () => {
     });
   });
 
+  it("shows an automation's command only to a viewer who may connect to its servers, as the conversation does", async () => {
+    const operator = { ...session, roles: ["operator"] } as SessionPayload;
+    // The creator still reads the server but may no longer connect to it.
+    db.server.findMany.mockImplementation(async ({ where }: { where: unknown }) =>
+      JSON.stringify(where).includes("canConnect") ? [] : [{ id: "srv", teamId: "team" }]);
+    db.aiMessage.findMany.mockResolvedValue([]);
+    const automation = {
+      ...action, actionType: "create_automation_task", actionName: "Create automation task", targetServerIds: ["srv"],
+      params: JSON.stringify({ name: "restart", command: "systemctl restart nginx", targetScope: "selected", serverIds: ["srv"] }),
+    };
+    const origin = await projectAuditAction(automation, operator, "team", new Set(["srv"]), true);
+    expect(origin?.paramsSummary).toEqual({ serverIds: [] });
+  });
+
   it("shows no turn for a card the page proposed, which carries the message of the change it undoes", async () => {
     const rollback = { ...action, toolCallId: null, actionType: "rollback_config", params: JSON.stringify({ rollbackOf: "change" }) };
     const origin = await projectAuditAction(rollback, session, "team", new Set(), true);

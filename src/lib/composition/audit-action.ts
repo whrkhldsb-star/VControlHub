@@ -1,9 +1,9 @@
 import { parseUnboundToolError } from "@/lib/ai/conversation-history-sources";
 import {
-  actionDisclosure, ASSISTANT_ORIGIN_SELECT, cardSourceDependencies, DISCLOSURE_ACTION_SELECT, emptyDisclosureDependencies,
-  evaluateDisclosureDependencies, loadServerDisclosureGrants, type DisclosableAction,
+  actionDisclosure, ASSISTANT_ORIGIN_SELECT, cardSourceDependencies, DISCLOSURE_ACTION_SELECT, disclosureCapabilityForAction,
+  emptyDisclosureDependencies, evaluateDisclosureDependencies, loadServerDisclosureGrants, type DisclosableAction,
 } from "@/lib/ai/hosted-disclosure";
-import { allowsAnyLiveTeamForAction, missingHostedPermission, requiredPermissionForAction } from "@/lib/ai/hosted-helpers";
+import { allowsAnyLiveTeamForAction, missingHostedPermission } from "@/lib/ai/hosted-helpers";
 import { collectHostedActionServerIds, visibleTrafficSummary } from "@/lib/ai/hosted-snapshot";
 import type { AuditChainConfigChangeSummary, AuditChainRollbackSummary, AuditEvidenceChainDTO } from "@/lib/audit/chain-service";
 import { sessionHasPermission } from "@/lib/auth/authorization";
@@ -60,8 +60,8 @@ function extractRollbackSummary(resultObj: Record<string, unknown> | null): Audi
 /**
  * The servers of a hosted action the viewer may see today, as the
  * conversation view decides it (ai/service-crud): a live grant in the action's
- * own customer (any live customer for the fleet-wide actions), with the
- * connect grant for actions that ran a shell on the server.
+ * own customer (any live customer for the fleet-wide actions), with the grant
+ * its tool names (connect for anything but what the server list shows).
  */
 async function visibleHostedActionServers(
   session: SessionPayload,
@@ -69,7 +69,7 @@ async function visibleHostedActionServers(
   serverIds: string[],
 ): Promise<Set<string>> {
   if (serverIds.length === 0) return new Set();
-  const capability = requiredPermissionForAction(action.actionType) === "server:ssh" ? "connect" : "read";
+  const capability = disclosureCapabilityForAction(action.actionType);
   const rows = await prisma.server.findMany({
     where: { id: { in: serverIds }, AND: [serverTeamWhere(session, capability)] },
     select: { id: true, teamId: true },
