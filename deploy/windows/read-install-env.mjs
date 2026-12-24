@@ -10,9 +10,10 @@ for (const [key, value] of Object.entries(values)) {
   }
   process.env[key] = value;
 }
+const { PLACEHOLDER } = await import("../check-aria2-secret.mjs");
 if (!runtime) {
   for (const key of ["DATABASE_URL", "AUTH_SESSION_SECRET", "SSH_WS_SECRET", "STORAGE_DIRECT_ACCESS_SECRET", "ARIA2_RPC_SECRET", "ENCRYPTION_KEY", "ADMIN_INITIAL_PASSWORD"]) {
-    if (!values[key] || /REPLACE_WITH|CHANGE_ME|CHANGE_THIS|example\.com/i.test(values[key])) throw new Error(`Missing or placeholder: ${key}`);
+    if (!values[key] || PLACEHOLDER.test(values[key])) throw new Error(`Missing or placeholder: ${key}`);
   }
   for (const key of ["PORT", "NEXT_HOST", "SSH_WS_PORT"]) {
     if (process.env[key] !== undefined && values[key] === undefined) throw new Error(`Set ${key} in the installed configuration`);
@@ -29,5 +30,4 @@ if (runtime) {
   values.NEXT_HOST ??= "127.0.0.1";
   values.SSH_WS_PORT ??= "3001";
 }
-await import("../check-aria2-secret.mjs");
 process.stdout.write(JSON.stringify(values));
