@@ -5,6 +5,17 @@ All notable changes to VControlHub are documented here. Versions follow Semantic
 ## [Unreleased]
 
 - **Windows servers are offered the native Agent of 0.2.11.** It keeps a log, comes back by itself after a refusal and takes PowerShell scripts of any length. The servers page updates the connected Agents with one press.
+- **A failed backup says why.** The page showed the first line of what was recorded, which was the command: "Command failed: bash deploy/backup.sh …", with the reason folded away under it. The reason stands first now, and a backup that ran into its time limit names the limit and the setting for it. Beside `PATH`, `pg_dump` of PostgreSQL 17 and 18 is found on Linux too.
+- **Backup and restore are the same program on Linux and Windows.** The page and the restore plan show `node scripts/backup.mjs …` and `node scripts/restore.mjs …`; `scripts/restore-db.sh`, `restore-files.sh` and `restore-full.sh` are gone. `deploy/backup.sh` and `scripts/backup-db.sh` stay until 2027-06-30 for a cron entry that calls them. A new archive is read by the restore's own reader before it counts as a backup, and a refusal names the file.
+- **Pictures are uploaded the same way on the image bed and in the media library.** Both wait out the rate limit and say how long, send pictures from 5 MB on in chunks that resume, take dropped files and an album, and refuse one over 20 MB before sending it.
+- **Paging through a remote folder does not list it again and again.** The picker that publishes a picture from storage read the folder of an SFTP or WebDAV node anew for each page.
+- **A menu is not cut off by the card or the list it stands in**, and it opens upwards near the bottom of the screen.
+- **Every list has the same pager**, with a field for the page, and none where everything fits on one page. An old link past the end leads back to the last page. The commands of a panel stand level with its title, and below it where a phone has no room.
+- **A link to the image bed with a search opens filtered from the start.** A delete that is refused is said in the dialog that asked, which stays open.
+- **The host's own monitoring page asks every five seconds** instead of keeping a connection open; its badge "live stream" is gone. A public status board that stood in a background tab is brought up to date as soon as it is looked at. A failed refresh of the task centre stays on the page until one succeeds.
+- **A row's button that cannot be used says why when it is pressed.** The reason was only its tooltip, which a phone never shows.
+- **The native Agent no longer has an update channel of its own.** It needed a signed list of versions that was never published; the site updates its Agents. A configuration that holds those settings stays valid. A release has seven files fewer: the `vch-manifest` tools with their checksums, `agent-unsigned.json` and `agent-signing.txt`.
+- **For those who change the code.** About 8,000 lines fewer. A script in `scripts/` or `deploy/` cannot use a name nobody defined, the server's code cannot forget to wait for a promise, and imports from one page's folder into another are counted and may only become fewer.
 
 ## [0.2.11] - 2026-12-24
 
