@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useUrlQueryState } from "@/lib/hooks/use-url-query-state";
 import { api, apiRequest } from "@/lib/http/api-client";
 import { Toolbar } from "@/components/page-shell";
-import { Chip, CONTROL_CLASS, Notice } from "@/components/ui-primitives";
+import { Chip, Notice } from "@/components/ui-primitives";
 import { Pagination } from "@/components/pagination";
 import { APP_TIME_ZONE, wallClockInAppTimeZone, zonedDateTimeToDate } from "@/lib/datetime/time-zone";
 import { getErrorMessage, readRefusal } from "@/lib/http/error-message";
@@ -250,7 +250,7 @@ export function AuditLogClient({ customerScope }: { customerScope?: CustomerScop
               }
             }}
             placeholder={t("audit.search-placeholder")}
-            className={`${CONTROL_CLASS} min-w-[240px] flex-1`}
+            className={`${UI_INPUT} min-w-[240px] flex-1`}
           />
           <ActionButton variant="secondary"
             disabled={invalidWindow}

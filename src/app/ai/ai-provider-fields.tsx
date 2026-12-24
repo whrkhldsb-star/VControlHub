@@ -1,7 +1,8 @@
 "use client";
 
 import { isLocalOllamaEndpoint, providerOrigin, requiresExplicitDefaultModel, resolveDefaultProviderBaseUrl } from "@/lib/ai/provider-endpoint";
-import { CheckboxField, Chip, CONTROL_CLASS, FormField, Input } from "@/components/ui-primitives";
+import { CheckboxField, Chip, FormField, Input } from "@/components/ui-primitives";
+import { UI_INPUT } from "@/lib/ui/classes";
 import { labelOr } from "@/lib/i18n/core";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { useRef, useState } from "react";
@@ -84,7 +85,7 @@ export function AiProviderFields({ form, onChange, editing = false, originalType
       <Input id={`${prefix}-name`} required value={form.name} onChange={(e) => onChange({ name: e.target.value })} placeholder={t("aiPage.providerNamePlaceholder")} />
     </FormField>
     <FormField label={t("aiPage.typeLabel")} htmlFor={`${prefix}-type`}>
-      <select id={`${prefix}-type`} data-input className={CONTROL_CLASS} value={form.type} onChange={(e) => {
+      <select id={`${prefix}-type`} data-input className={UI_INPUT} value={form.type} onChange={(e) => {
         const type = e.target.value;
         const baseUrl = COMMON_BASE_URLS[type] || form.baseUrl;
         onChange({
@@ -112,7 +113,7 @@ export function AiProviderFields({ form, onChange, editing = false, originalType
         placeholder={keyRequired ? "sk-..." : t("aiPage.apiKeyPlaceholder")} className="font-mono" />
     </FormField>
     <FormField label={t("aiPage.defaultModelLabel")} htmlFor={`${prefix}-default-model`} className="sm:col-span-2">
-      {models.length > 0 ? <select id={`${prefix}-default-model`} data-input className={CONTROL_CLASS} value={form.defaultModel} onChange={(e) => onChange({ defaultModel: e.target.value })}>
+      {models.length > 0 ? <select id={`${prefix}-default-model`} data-input className={UI_INPUT} value={form.defaultModel} onChange={(e) => onChange({ defaultModel: e.target.value })}>
         {models.map((model) => <option key={model} value={model}>{model}</option>)}
       </select> : <Input id={`${prefix}-default-model`} required={requiresExplicitDefaultModel(form.type, originalType)} value={form.defaultModel} onChange={(e) => onChange({ defaultModel: e.target.value })} />}
     </FormField>

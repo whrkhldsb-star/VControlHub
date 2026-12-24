@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { CONTROL_CLASS } from "@/components/ui-primitives";
+import { UI_INPUT } from "@/lib/ui/classes";
 
 /** This tab's session storage: the name typed into the last sign-in that came back refused. */
 export const REMEMBERED_LOGIN_USERNAME_KEY = "vch.login.username";
@@ -75,7 +75,7 @@ export function LoginUsernameField({ label, placeholder, restoreAfterFailure }: 
 				spellCheck={false}
 				placeholder={placeholder}
 				autoComplete="username"
-				className={CONTROL_CLASS}
+				className={UI_INPUT}
 			/>
 		</>
 	);

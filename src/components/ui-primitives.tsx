@@ -175,7 +175,7 @@ export function ProgressBar({
 	);
 }
 
-/** Unified control chrome — alias of UI_INPUT so form fields stay one source. */
+// compat(remove by 2027-01-31): the old name of UI_INPUT; the settings fields and the task list still use it, and are being changed elsewhere.
 export const CONTROL_CLASS = UI_INPUT;
 
 export function Input({
@@ -189,7 +189,7 @@ export function Input({
 		<input
 			data-input
 			data-error={hasError ? "true" : undefined}
-			className={`${CONTROL_CLASS} ${hasError ? "border-[var(--danger)]" : ""} ${className ?? ""}`}
+			className={`${UI_INPUT} ${hasError ? "border-[var(--danger)]" : ""} ${className ?? ""}`}
 			{...rest}
 		/>
 	);

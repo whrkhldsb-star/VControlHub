@@ -7,7 +7,8 @@ import { useCallback, useState, useMemo, useEffect } from "react";
 import { useResourcePolling } from "@/lib/http/use-resource-polling";
 import { buildQuickServiceAccessDescriptor } from "@/lib/quick-service/access-url";
 import { EmptyState, Toolbar } from "@/components/page-shell";
-import { Badge, CONTROL_CLASS, InlineLoading, Notice, SegmentedTabs } from "@/components/ui-primitives";
+import { Badge, InlineLoading, Notice, SegmentedTabs } from "@/components/ui-primitives";
+import { UI_INPUT } from "@/lib/ui/classes";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { operationTaskHref } from "@/lib/ui/deep-links";
 import {
@@ -141,7 +142,7 @@ export function QuickServicesClient({
 		<select
 			value={selectedServerId}
 			onChange={(e) => setSelectedServerId(e.target.value)}
-			className={`${CONTROL_CLASS} sm:max-w-sm`}
+			className={`${UI_INPUT} sm:max-w-sm`}
 			aria-label={t("qsPage.targetNode")}
 		>
 			{canManageHubHost && <option value="">{t("qsPage.targetHubHost")}</option>}
@@ -354,7 +355,7 @@ export function QuickServicesClient({
 							value={search}
 							onChange={(e) => setSearch(e.target.value)}
 							placeholder={t("qsPage.searchPlaceholder")}
-							className={`${CONTROL_CLASS} pr-9`}
+							className={`${UI_INPUT} pr-9`}
 						/>
 						{search ? (
 							<button type="button" aria-label={t("common.clear")} title={t("common.clear")} onClick={() => setSearch("")} className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)]">
@@ -366,7 +367,7 @@ export function QuickServicesClient({
 				{tab !== "sources" ? (
 					<label className="ui-label space-y-1.5">
 						<span className="block">{t("qsPage.categoryFilter")}</span>
-						<select value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)} className={`${CONTROL_CLASS} min-w-40`}>
+						<select value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)} className={`${UI_INPUT} min-w-40`}>
 							<option value="all">{t("qsPage.categoryAll")}</option>
 							{CATEGORY_ORDER.filter((category) => (categoryCounts[category] ?? 0) > 0).map((category) => (
 								<option key={category} value={category}>{categoryLabels[category]} ({categoryCounts[category]})</option>
