@@ -3,8 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * Tests for `useImageBedActions`. The destructive paths get the attention: batch delete must refuse an empty
- * selection, must not fire twice on a double click, and a failed single delete must leave the dialog dismissible
- * rather than wedging `deleting`.
+ * selection and must not fire twice, and a failed single delete keeps what it was asked for so the dialog can say
+ * why and be tried again.
  */
 const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), delete: vi.fn(), addToast: vi.fn() }));
 
@@ -90,15 +90,10 @@ describe("useImageBedActions", () => {
 	});
 
 	describe("what a failure says", () => {
-		it("says why a delete, a batch action or the statistics failed", async () => {
-			// "删除出错" / "批量操作出错" / "获取统计信息失败" alone, whatever the server answered.
+		it("says why a batch action or the statistics failed", async () => {
+			// "批量操作出错" / "获取统计信息失败" alone, whatever the server answered.
 			const { args } = setup();
 			const { result } = renderHook(() => useImageBedActions(args as never));
-
-			mocks.delete.mockRejectedValueOnce(new Error("只能删除自己上传的图片"));
-			act(() => { result.current.requestDelete(args.images[0] as never); });
-			await act(async () => { await result.current.confirmDelete(); });
-			expect(mocks.addToast).toHaveBeenLastCalledWith("error", "imageBed.toast.deleteError: 只能删除自己上传的图片");
 
 			mocks.post.mockRejectedValueOnce(new Error("请求过于频繁"));
 			act(() => { result.current.toggleSelect("img_1"); });
@@ -137,16 +132,14 @@ describe("useImageBedActions", () => {
 			expect(state.fetched).toContain(1);
 		});
 
-		it("keeps the dialog open and clears the busy flag when a delete fails", async () => {
-			// `deleting` gates the confirm button's label and blocks backdrop
-			// dismissal; leaking it true would wedge the dialog with no way out.
-			mocks.delete.mockRejectedValue(new Error("permission denied"));
+		it("hands a refused delete to the dialog that asked, and keeps the image staged", async () => {
+			mocks.delete.mockRejectedValue(new Error("只能删除自己上传的图片"));
 			const { args } = setup();
 			const { result } = renderHook(() => useImageBedActions(args as never));
 			act(() => { result.current.requestDelete(args.images[0] as never); });
-			await act(async () => { await result.current.confirmDelete(); });
-			expect(result.current.deleting).toBe(false);
-			expect(result.current.pendingDelete).not.toBeNull();
+			await act(async () => { await expect(result.current.confirmDelete()).rejects.toThrow("只能删除自己上传的图片"); });
+			expect(result.current.pendingDelete).toMatchObject({ type: "single", id: "img_1" });
+			expect(mocks.addToast).not.toHaveBeenCalled();
 		});
 
 		it("sends the selected ids for a batch delete", async () => {
@@ -170,7 +163,6 @@ describe("useImageBedActions", () => {
 			await act(async () => { await result.current.confirmDelete(); });
 			expect(result.current.pendingDelete).toMatchObject({ type: "batch", count: 1 });
 			expect(result.current.selectedIds.has("img_1")).toBe(true);
-			expect(result.current.deleting).toBe(false);
 			expect(mocks.addToast).toHaveBeenCalledWith("error", "imageBed.toast.batchError: unavailable");
 			await act(async () => { await result.current.confirmDelete(); });
 			expect(result.current.pendingDelete).toBeNull();
@@ -237,33 +229,14 @@ describe("useImageBedActions", () => {
 
 	describe("concurrency guards", () => {
 		/**
-		 * Both guards are refs (`deletingRef` is the `deleting` state check plus the
-		 * early return; `batchBusyRef` is an explicit ref), so the second call must
-		 * be issued before the first settles. A deferred promise built up-front —
-		 * rather than one whose resolver is captured inside its own executor — keeps
-		 * the release deterministic.
+		 * The batch guard is a ref, so the second call must be issued before the first settles. A deferred promise
+		 * built up-front keeps the release deterministic. A second press of the delete dialog is the dialog's to refuse.
 		 */
 		function deferred() {
 			let resolve!: (value: unknown) => void;
 			const promise = new Promise((r) => { resolve = r; });
 			return { promise, resolve };
 		}
-
-		it("ignores a second confirm while the first delete is in flight", async () => {
-			// Double-clicking Confirm must not issue two DELETEs.
-			const gate = deferred();
-			mocks.delete.mockImplementation(() => gate.promise);
-			const { args } = setup();
-			const { result } = renderHook(() => useImageBedActions(args as never));
-			act(() => { result.current.requestDelete(args.images[0] as never); });
-			await act(async () => {
-				const first = result.current.confirmDelete();
-				const second = result.current.confirmDelete();
-				gate.resolve({});
-				await Promise.all([first, second]);
-			});
-			expect(mocks.delete.mock.calls.filter((c) => c[0] === "/api/images/img_1")).toHaveLength(1);
-		});
 
 		it("does not run a second batch action concurrently", async () => {
 			const gate = deferred();

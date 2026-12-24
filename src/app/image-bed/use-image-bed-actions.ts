@@ -8,24 +8,9 @@ import { escapeHtml } from "@/lib/sanitize/escape-html";
 import { describeFailure } from "@/lib/http/error-message";
 import { copyText as copyToClipboard } from "@/lib/ui/clipboard";
 
-import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { type ImageItem, type ImageStats, type PendingDelete } from "./image-bed-types";
 
 type TFn = (key: string, vars?: Record<string, string | number>) => string;
-
-export type PublishForm = {
-	storageNodeId: string;
-	relativePath: string;
-	filename: string;
-	album: string;
-};
-
-const EMPTY_PUBLISH_FORM: PublishForm = {
-	storageNodeId: "",
-	relativePath: "",
-	filename: "",
-	album: "",
-};
 
 /**
  * Business actions for the image-bed page.
@@ -58,15 +43,9 @@ export function useImageBedActions({
 	const [stats, setStats] = useState<ImageStats | null>(null);
 	const [batchMode, setBatchMode] = useState(false);
 	const [batchAlbum, setBatchAlbum] = useState("");
-	const [showPublishModal, setShowPublishModal] = useState(false);
-	const [deleting, setDeleting] = useState(false);
-	const deletingRef = useRef(false);
 	const [batchBusy, setBatchBusy] = useState(false);
 	const [pendingPublic, setPendingPublic] = useState<{ images: ImageItem[]; copy: boolean } | null>(null);
 	const selectedPrivate = images.filter(image => selectedIds.has(image.id) && !image.isPublic);
-	const { run: runPublish, busyKey: publishingKey } = useAsyncAction();
-	const publishing = publishingKey !== null;
-	const [publishForm, setPublishForm] = useState<PublishForm>(EMPTY_PUBLISH_FORM);
 	const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
 	const batchBusyRef = useRef(false);
 	// Global toast system (root ToastProvider) — same surface every other page
@@ -164,53 +143,21 @@ export function useImageBedActions({
 		[batchAlbum, copyLink, fetchImages, page, pendingPublic, selectedIds, showToast, t],
 	);
 
+	// The dialog that asks stays busy until this settles, takes no second press, and says a refusal itself.
 	const confirmDelete = useCallback(async () => {
-		// `deleting` is state, so it is stale for the whole tick in which the first
-		// confirm fired — two calls in one tick would both pass and issue two
-		// DELETEs for the same image (the second answering 404). `deletingRef` is
-		// synchronously correct. The dialog already disables its confirm button on
-		// `busy`, so this is not reachable through the UI; it hardens the hook for
-		// programmatic callers, and mirrors `batchBusyRef` two functions below.
-		if (!pendingDelete || deleting || deletingRef.current) return;
-		deletingRef.current = true;
-		setDeleting(true);
-		const target = pendingDelete;
-		// Keep pendingDelete until the request finishes so DeleteImageDialog
-		// can show the busy label and block backdrop dismiss while in-flight.
-		if (target.type === "single") {
-			try {
-				const data = await api.delete<{ cleanupPending?: boolean }>(`/api/images/${target.id}`);
-				// Deleted, but some of its files are still on disk (207).
-				if (data?.cleanupPending) showToast(t("imageBed.toast.deletedCleanupPending"), "alert");
-				else showToast(t("imageBed.toast.deleted"));
-				setPreviewImage(null);
-				setPendingDelete(null);
-				void fetchImages(page);
-			} catch (error) {
-				showToast(describeFailure(t("imageBed.toast.deleteError"), error), "alert");
-			} finally {
-				deletingRef.current = false;
-				setDeleting(false);
-			}
+		if (!pendingDelete) return;
+		if (pendingDelete.type === "batch") {
+			if (await runBatchAction("delete")) setPendingDelete(null);
 			return;
 		}
-		try {
-			if (await runBatchAction("delete")) setPendingDelete(null);
-		} finally {
-			deletingRef.current = false;
-			setDeleting(false);
-		}
-	}, [deleting, fetchImages, page, pendingDelete, runBatchAction, showToast, t]);
-
-	const handlePublishFromStorage = useCallback(() => runPublish("publish", async () => {
-		const result = await api.post<{ image: { isPublic: boolean }; publicUrl: string; message?: string }>("/api/images/publish-from-storage", publishForm);
-		const visibility = result.image.isPublic ? "imageBed.toast.publicImage" : "imageBed.toast.privateImage";
-		const summary = result.message ? t("imageBed.toast.reused") : t("imageBed.toast.published");
-		showToast([summary, t(visibility), result.image.isPublic && result.publicUrl].filter(Boolean).join(" · "));
-		setShowPublishModal(false);
-		setPublishForm(EMPTY_PUBLISH_FORM);
-		void fetchImages(1);
-	}, { fallback: t("imageBed.toast.publishError"), onError: (message) => showToast(message, "alert") }), [fetchImages, publishForm, runPublish, showToast, t]);
+		const data = await api.delete<{ cleanupPending?: boolean }>(`/api/images/${pendingDelete.id}`);
+		// Deleted, but some of its files are still on disk (207).
+		if (data?.cleanupPending) showToast(t("imageBed.toast.deletedCleanupPending"), "alert");
+		else showToast(t("imageBed.toast.deleted"));
+		setPreviewImage(null);
+		setPendingDelete(null);
+		void fetchImages(page);
+	}, [fetchImages, page, pendingDelete, runBatchAction, showToast, t]);
 
 	const toggleSelect = useCallback((id: string) => {
 		setSelectedIds((prev) => {
@@ -264,16 +211,10 @@ export function useImageBedActions({
 		batchMode,
 		batchAlbum,
 		setBatchAlbum,
-		showPublishModal,
-		setShowPublishModal,
-		deleting,
 		batchBusy,
 		pendingPublic,
 		setPendingPublic,
 		selectedPrivate,
-		publishing,
-		publishForm,
-		setPublishForm,
 		pendingDelete,
 		setPendingDelete,
 		// actions
@@ -283,7 +224,6 @@ export function useImageBedActions({
 		requestBatchDelete,
 		confirmDelete,
 		runBatchAction,
-		handlePublishFromStorage,
 		toggleSelect,
 		selectAll,
 		toggleBatchMode,

@@ -119,6 +119,24 @@ describe("ImageBedPage", () => {
     );
   });
 
+  it("publishes a picture from storage with the dialog's own form, then closes it and lists the first page again", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.post).mockResolvedValue({ image: { isPublic: false }, publicUrl: "/api/images/one/file" });
+    render(<ImageBedPageClient canWrite canDelete />);
+    await screen.findByTestId("empty-state");
+    await user.click(screen.getByRole("button", { name: "发布已有图片" }));
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByRole("option", { name: "本机存储" });
+    await user.selectOptions(within(dialog).getByLabelText("存储节点（本地或 SFTP）"), "node_1");
+    await user.type(within(dialog).getByLabelText("文件相对路径"), "photos/a.png");
+    const reads = () => vi.mocked(api.get).mock.calls.filter(([url]) => String(url).startsWith("/api/images/list")).length;
+    const before = reads();
+    await user.click(within(dialog).getByRole("button", { name: "发布" }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/images/publish-from-storage", { storageNodeId: "node_1", relativePath: "photos/a.png", filename: "", album: "" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(reads()).toBe(before + 1));
+  });
+
   it("surfaces storage node load failures instead of opening silently empty", async () => {
     const user = userEvent.setup();
     vi.mocked(api.get).mockImplementation(async (input) => {

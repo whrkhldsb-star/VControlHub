@@ -26,6 +26,7 @@ export default function ImageBedPage({ canWrite, canUpload = canWrite, canDelete
 	const { images, total, page, loading, error: listError, search, setSearch, showAll, setShowAll, showPage } = useImageBedList();
 	const { t, locale } = useI18n();
 	const [showUpload, setShowUpload] = useState(false);
+	const [showPublishModal, setShowPublishModal] = useState(false);
 	const {
 		previewImage,
 		setPreviewImage,
@@ -36,11 +37,6 @@ export default function ImageBedPage({ canWrite, canUpload = canWrite, canDelete
 		batchMode,
 		batchAlbum,
 		setBatchAlbum,
-		showPublishModal,
-		setShowPublishModal,
-		deleting,
-		publishForm,
-		setPublishForm,
 		pendingDelete,
 		setPendingDelete,
 		fetchStats,
@@ -48,10 +44,8 @@ export default function ImageBedPage({ canWrite, canUpload = canWrite, canDelete
 		requestBatchDelete,
 		confirmDelete,
 		runBatchAction,
-		handlePublishFromStorage,
 		batchBusy,
 		pendingPublic, setPendingPublic, selectedPrivate,
-		publishing,
 		toggleSelect,
 		selectAll,
 		toggleBatchMode,
@@ -238,28 +232,17 @@ export default function ImageBedPage({ canWrite, canUpload = canWrite, canDelete
 			{/* Publish from Storage Modal */}
 			{showPublishModal && (
 				<PublishFromStorageModal
-					publishForm={publishForm}
-					handlePublishFromStorage={handlePublishFromStorage}
-					setPublishForm={setPublishForm}
-					onClose={() => {
-						if (publishing) return;
+					onClose={() => setShowPublishModal(false)}
+					onPublished={() => {
 						setShowPublishModal(false);
+						showPage(1);
 					}}
-					publishing={publishing}
 					t={t}
 				/>
 			)}
 
 			{pendingDelete && (
-				<DeleteImageDialog
-					pendingDelete={pendingDelete}
-					deleting={deleting}
-					confirmDelete={confirmDelete}
-					onClose={() => {
-						if (!deleting) setPendingDelete(null);
-					}}
-					t={t}
-				/>
+				<DeleteImageDialog pendingDelete={pendingDelete} confirmDelete={confirmDelete} onClose={() => setPendingDelete(null)} t={t} />
 			)}
 
 			</PageShell>

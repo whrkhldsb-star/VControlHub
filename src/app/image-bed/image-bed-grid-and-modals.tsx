@@ -3,6 +3,9 @@
 import Image from "next/image";
 import { useState, type Dispatch, type SetStateAction } from "react";
 import { Dialog } from "@/components/ui/dialog";
+import { useToast } from "@/components/toast-provider";
+import { useAsyncAction } from "@/lib/hooks/use-async-action";
+import { api } from "@/lib/http/api-client";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Card } from "@/components/page-shell";
 import type { ImageItem, PendingDelete } from "./image-bed-types";
@@ -16,12 +19,7 @@ import { Check, ImageIcon, LinkIcon, Trash2 } from "@/components/icons";
 import { StorageImagePicker } from "./storage-image-picker";
 import { PrivateImageActions } from "./private-image-actions";
 
-type PublishForm = {
-  storageNodeId: string;
-  relativePath: string;
-  filename: string;
-  album: string;
-};
+const EMPTY_PUBLISH_FORM = { storageNodeId: "", relativePath: "", filename: "", album: "" };
 
 /** The WebP thumbnail (the preview dialog loads the original); the picture icon when it cannot be loaded. */
 function GridThumbnail({ src, alt }: { src: string; alt: string }) {
@@ -160,26 +158,24 @@ export function ImageGrid({
   );
 }
 
-export function PublishFromStorageModal({
-  publishForm,
-  handlePublishFromStorage,
-  setPublishForm,
-  onClose,
-  t,
-  publishing = false,
-}: {
-  publishForm: PublishForm;
-  handlePublishFromStorage: () => void;
-  setPublishForm: Dispatch<SetStateAction<PublishForm>>;
-  onClose: () => void;
-  t: ImageBedT;
-  publishing?: boolean;
-}) {
+/** Publishes a picture that is on a storage node: the dialog keeps its form and its request. */
+export function PublishFromStorageModal({ onClose, onPublished, t }: { onClose: () => void; onPublished: () => void; t: ImageBedT }) {
   const nodes = useLinkedStorageNodes("read");
+  const { addToast } = useToast();
+  const [publishForm, setPublishForm] = useState(EMPTY_PUBLISH_FORM);
+  const { run, busyKey } = useAsyncAction();
+  const publishing = busyKey !== null;
+  const handlePublishFromStorage = () => run("publish", async () => {
+    const result = await api.post<{ image: { isPublic: boolean }; publicUrl: string; message?: string }>("/api/images/publish-from-storage", publishForm);
+    const visibility = result.image.isPublic ? "imageBed.toast.publicImage" : "imageBed.toast.privateImage";
+    const summary = result.message ? t("imageBed.toast.reused") : t("imageBed.toast.published");
+    addToast("success", [summary, t(visibility), result.image.isPublic && result.publicUrl].filter(Boolean).join(" · "));
+    onPublished();
+  }, { fallback: t("imageBed.toast.publishError"), onError: (message) => addToast("error", message) });
   return (
     <Dialog
       open
-      onClose={onClose}
+      onClose={() => { if (!publishing) onClose(); }}
       busy={publishing}
       title={t("imageBedPage.publishFromStorage.title")}
       footer={<>
@@ -188,7 +184,7 @@ export function PublishFromStorageModal({
         </ActionButton>
         <ActionButton
           type="button"
-          onClick={handlePublishFromStorage}
+          onClick={() => void handlePublishFromStorage()}
           loading={publishing}
           disabled={!publishForm.storageNodeId || !publishForm.relativePath}>
           {t("imageBedPage.publishFromStorage.submit")}
@@ -306,14 +302,12 @@ export function PublishFromStorageModal({
 
 export function DeleteImageDialog({
   pendingDelete,
-  deleting,
   confirmDelete,
   onClose,
   t,
 }: {
   pendingDelete: PendingDelete;
-  deleting: boolean;
-  confirmDelete: () => void;
+  confirmDelete: () => Promise<void>;
   onClose: () => void;
   t: ImageBedT;
 }) {
@@ -325,8 +319,9 @@ export function DeleteImageDialog({
       title={pendingDelete.type === "single" ? t("imageBedPage.delete.title.single") : t("imageBedPage.delete.title.batch")}
       description={pendingDelete.type === "single" ? t("imageBedPage.delete.desc.singleWithName", { filename: pendingDelete.filename }) : t("imageBedPage.delete.desc.batchWithCount", { count: pendingDelete.count })}
       cancelLabel={t("imageBedPage.delete.cancel")}
-      confirmLabel={deleting ? t("imageBedPage.delete.deleting") : t("common.confirmDelete")}
-      busy={deleting}
+      confirmLabel={t("common.confirmDelete")}
+      busyLabel={t("imageBedPage.delete.deleting")}
+      errorFallback={t("imageBed.toast.deleteError")}
       onCancel={onClose}
       onConfirm={confirmDelete}
     />
