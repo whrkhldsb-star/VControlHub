@@ -37,6 +37,12 @@ function makeDialect(overrides: Partial<OsDialect>): OsDialect {
 }
 
 describe("parseOsRelease", () => {
+  it("reads values in single quotes, which os-release allows as well as double ones", () => {
+    const info = parseOsRelease("ID='rocky'\nID_LIKE='rhel centos fedora'\nVERSION_ID='9.4'\nPRETTY_NAME='Rocky Linux 9.4 (Blue Onyx)'");
+    expect(info).toMatchObject({ id: "rocky", idLike: "rhel centos fedora", versionId: "9.4", prettyName: "Rocky Linux 9.4 (Blue Onyx)" });
+    expect(dialectFromOsRelease(info)).toMatchObject({ packageManager: "dnf", distroFamily: "rhel" });
+  });
+
   it("parses standard Debian os-release", () => {
     const content = `PRETTY_NAME="Debian GNU/Linux 12 (bookworm)"
 NAME="Debian GNU/Linux"

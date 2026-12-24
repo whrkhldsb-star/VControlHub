@@ -121,10 +121,10 @@ export function parseOsRelease(raw: string): OsReleaseInfo {
   const kv: Record<string, string> = {};
 
   for (const line of lines) {
-    const match = line.match(/^([A-Z_]+)=(?:"([^"]*)"|(.+))$/);
+    const match = line.match(/^([A-Z_]+)=(?:"([^"]*)"|'([^']*)'|(.+))$/);
     if (match && match[1]) {
       const key = match[1];
-      const value = match[2] ?? match[3] ?? "";
+      const value = match[2] ?? match[3] ?? match[4] ?? "";
       kv[key] = value;
     }
   }
