@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/http/api-client";
-import { useResourcePolling } from "@/lib/http/use-resource-polling";
+import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { ActionButton } from "@/components/action-button";
@@ -74,28 +74,27 @@ function HostResources({ serverId, serverLabel, canManage = true }: HostProps) {
       ),
     [t],
   );
-  const loadResources = useCallback(async (signal: AbortSignal) => {
-    const scope = serverId ? `&serverId=${serverId}` : "";
-    const [networkData, volumeData] = await Promise.all([
-      api.get<ResourceResponse<DockerNetwork[]>>(`/api/docker/resources?type=networks${scope}`, { signal }),
-      api.get<ResourceResponse<{ Volumes?: DockerVolume[] } | DockerVolume[]>>(`/api/docker/resources?type=volumes${scope}`, { signal }),
-    ]);
-    if (networkData.error) throw new Error(networkData.error);
-    if (volumeData.error) throw new Error(volumeData.error);
-    const volumePayload = volumeData.data;
-    return {
-      networks: Array.isArray(networkData.data) ? networkData.data : [],
-      volumes: Array.isArray(volumePayload) ? volumePayload : (volumePayload?.Volumes ?? []),
-    };
-  }, [serverId]);
-  const { data: resources, error: resourceError, loading: firstLoad, refreshing, refresh: reloadResources } = useResourcePolling({
-    fetcher: loadResources,
-    intervalSeconds: 0,
-    getErrorMessage: (err) => getErrorMessage(err, t("dockerResources.error.load")),
+  const { data: resources, error: resourceError, loading, reload: reloadResources } = useApiResource({
+    key: serverId ?? "",
+    fetcher: async (signal) => {
+      const scope = serverId ? `&serverId=${serverId}` : "";
+      const [networkData, volumeData] = await Promise.all([
+        api.get<ResourceResponse<DockerNetwork[]>>(`/api/docker/resources?type=networks${scope}`, { signal }),
+        api.get<ResourceResponse<{ Volumes?: DockerVolume[] } | DockerVolume[]>>(`/api/docker/resources?type=volumes${scope}`, { signal }),
+      ]);
+      if (networkData.error) throw new Error(networkData.error);
+      if (volumeData.error) throw new Error(volumeData.error);
+      const volumePayload = volumeData.data;
+      return {
+        networks: Array.isArray(networkData.data) ? networkData.data : [],
+        volumes: Array.isArray(volumePayload) ? volumePayload : (volumePayload?.Volumes ?? []),
+      };
+    },
+    keepPreviousData: true,
+    errorFallback: t("dockerResources.error.load"),
   });
   const networks = resources?.networks ?? [];
   const volumes = resources?.volumes ?? [];
-  const loading = firstLoad || refreshing;
   // A new read starts clean: the reason a previous action failed is no longer the state shown.
   const fetchResources = useCallback(() => {
     setError("");

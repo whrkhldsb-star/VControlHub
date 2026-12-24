@@ -1,16 +1,15 @@
 "use client";
 
-import { useCallback, useMemo } from "react";
+import { useMemo } from "react";
 
 import { api } from "@/lib/http/api-client";
-import { useResourcePolling } from "@/lib/http/use-resource-polling";
+import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { formatBytes } from "@/lib/format/bytes";
 import { formatShortTime } from "@/lib/datetime/format";
 import { appTimeZoneDateKey, shiftAppTimeZoneDay } from "@/lib/datetime/time-zone";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { EmptyState } from "@/components/page-shell";
 import { Notice } from "@/components/ui-primitives";
-import { getErrorMessage } from "@/lib/http/error-message";
 
 type ServerMetricPoint = {
   time: string;
@@ -73,20 +72,14 @@ function clampPercent(value: number) {
 export function DashboardAnalyticsPanel() {
   const { locale, t } = useI18n();
   // The series labels are worded in the request's language: a language switch reads them again.
-  const loadAnalytics = useCallback(
-    (signal: AbortSignal) => api.get<DashboardAnalytics>("/api/dashboard/analytics?type=all", { signal }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [locale],
-  );
-  const analytics = useResourcePolling({
-    fetcher: loadAnalytics,
-    intervalSeconds: 0,
-    getErrorMessage: (err) => getErrorMessage(err, t("dashboard.analytics.load-error")),
+  const analytics = useApiResource({
+    key: locale,
+    fetcher: (signal) => api.get<DashboardAnalytics>("/api/dashboard/analytics?type=all", { signal }),
+    keepPreviousData: true,
+    errorFallback: t("dashboard.analytics.load-error"),
   });
-  const data = analytics.data;
-  const loading = analytics.loading || analytics.refreshing;
-  // A new read starts without the previous failure, as each load did before.
-  const error = loading ? "" : analytics.error ?? "";
+  const { data, loading } = analytics;
+  const error = analytics.error ?? "";
 
   const latestServerMetric = data?.servers?.at(-1);
   const downloadTotals = useMemo(() => {

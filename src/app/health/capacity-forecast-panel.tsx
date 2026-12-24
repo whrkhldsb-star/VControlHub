@@ -5,12 +5,11 @@
  * Loads GET /api/health/capacity and lists the servers something is filling up on, worst first; the others are folded.
  */
 
-import { useCallback, useState } from "react";
+import { useState } from "react";
 
 import { api } from "@/lib/http/api-client";
-import { useResourcePolling } from "@/lib/http/use-resource-polling";
+import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { useI18n } from "@/lib/i18n/use-locale";
-import { getErrorMessage } from "@/lib/http/error-message";
 import { ActionButton } from "@/components/action-button";
 import { StatusBadge } from "@/components/status-badge";
 import { Disclosure } from "@/components/ui/disclosure";
@@ -134,18 +133,17 @@ export function CapacityForecastPanel() {
   const { t } = useI18n();
   const [horizonDays, setHorizonDays] = useState<number | null>(null);
   // A new horizon supersedes the previous read: its late answer never lands.
-  const loadForecast = useCallback((signal: AbortSignal) => api.get<CapacityPayload>(
-    `/api/health/capacity${horizonDays === null ? "" : `?horizonDays=${horizonDays}`}`, { signal },
-  ), [horizonDays]);
-  const forecast = useResourcePolling({
-    fetcher: loadForecast,
-    intervalSeconds: 0,
-    getErrorMessage: (err) => getErrorMessage(err, t("healthPage.capacity.error")),
+  const forecast = useApiResource({
+    key: String(horizonDays),
+    fetcher: (signal) => api.get<CapacityPayload>(
+      `/api/health/capacity${horizonDays === null ? "" : `?horizonDays=${horizonDays}`}`, { signal },
+    ),
+    keepPreviousData: true,
+    errorFallback: t("healthPage.capacity.error"),
   });
-  const loading = forecast.loading || forecast.refreshing;
-  // A forecast that failed is not shown; a new read starts without the failure.
-  const error = loading ? null : forecast.error;
-  const data = forecast.error !== null && !loading ? null : forecast.data;
+  const { loading, error } = forecast;
+  // A forecast that failed is not shown.
+  const data = error !== null ? null : forecast.data;
   const fills = (server: ServerForecast) => server.overallRisk !== "ok" && server.overallRisk !== "insufficient_data";
   const filling = data?.servers.filter(fills) ?? [];
   const others = data?.servers.filter((server) => !fills(server)) ?? [];
@@ -181,7 +179,7 @@ export function CapacityForecastPanel() {
             </select>
           </label>
           <ActionButton size="sm" variant="secondary"
-            onClick={() => void forecast.refresh()}
+            onClick={() => void forecast.reload()}
             disabled={loading}>
             {loading ? t("healthPage.capacity.refreshing") : t("healthPage.capacity.refresh")}
           </ActionButton>

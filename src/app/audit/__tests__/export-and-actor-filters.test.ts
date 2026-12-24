@@ -103,10 +103,10 @@ describe("S5-P2-4: the audit log narrows to an incident and exports it without h
 			await screen.findAllByText("Admin");
 			await user.click(screen.getAllByRole("button", { name: "View the whole record" })[0]!);
 			await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Only this actor" }));
-			await waitFor(() => expect(api.get).toHaveBeenLastCalledWith(expect.stringContaining("actorId=user_1")));
+			await waitFor(() => expect(api.get).toHaveBeenLastCalledWith(expect.stringContaining("actorId=user_1"), expect.anything()));
 			expect(screen.getByRole("button", { name: "Clear the actor filter: Admin" })).toHaveTextContent("Actor: Admin");
 			fireChange(screen.getByLabelText("From"), "2026-12-01T08:30");
-			await waitFor(() => expect(api.get).toHaveBeenLastCalledWith(expect.stringContaining(`from=${encodeURIComponent("2026-12-01T00:30:00.000Z")}`)));
+			await waitFor(() => expect(api.get).toHaveBeenLastCalledWith(expect.stringContaining(`from=${encodeURIComponent("2026-12-01T00:30:00.000Z")}`), expect.anything()));
 		} finally {
 			window.history.replaceState({}, "", "/");
 		}

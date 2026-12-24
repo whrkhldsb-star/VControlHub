@@ -4,7 +4,7 @@ import { useUrlQueryState } from "@/lib/hooks/use-url-query-state";
 import { X } from "@/components/icons";
 
 import { useCallback, useState, useMemo, useEffect } from "react";
-import { useResourcePolling } from "@/lib/http/use-resource-polling";
+import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { buildQuickServiceAccessDescriptor } from "@/lib/quick-service/access-url";
 import { EmptyState, Toolbar } from "@/components/page-shell";
 import { Badge, InlineLoading, Notice, SegmentedTabs } from "@/components/ui-primitives";
@@ -52,7 +52,7 @@ export function QuickServicesClient({
 	/** Reads where queued jobs stand; the default reader uses the active customer. */
 	jobStateReader?: UseQuickServiceActionsInput["fetchJobStates"];
 }) {
-	const { t } = useI18n();
+	const { t, locale } = useI18n();
 	const sourceDraft = useSourceDraft();
 	const categoryLabels = buildCategoryLabels(t);
 	const {
@@ -97,21 +97,19 @@ export function QuickServicesClient({
 	const failedTaskId = failedInstall?.taskId ?? null;
 	const failedSlug = failedInstall?.slug ?? null;
 	const failure = notice?.slug === failedSlug && notice.taskId === failedTaskId ? notice : null;
-	const readFailure = useCallback(async (signal: AbortSignal) => {
-		const jobId = failedTaskId?.startsWith("job:") ? failedTaskId.slice(4) : null;
-		if (!failedSlug || !jobId) return null;
-		const states = await jobStateReader([jobId], signal);
-		if (!Array.isArray(states)) return t("qsActions.jobAccessChanged");
-		const state = states.find(job => job.id === jobId);
-		return state?.status === "failed" || state?.status === "cancelled" ? state.error : null;
-	}, [failedSlug, failedTaskId, jobStateReader, t]);
 	function showFailure(reason: string | null) {
 		if (failedSlug) setNotice({ slug: failedSlug, reason, taskId: failedTaskId });
 	}
-	useResourcePolling({
-		fetcher: readFailure,
-		enabled: Boolean(failedSlug),
-		intervalSeconds: 0,
+	useApiResource({
+		key: failedSlug ? JSON.stringify([failedSlug, failedTaskId, locale]) : null,
+		fetcher: async (signal) => {
+			const jobId = failedTaskId?.startsWith("job:") ? failedTaskId.slice(4) : null;
+			if (!jobId) return null;
+			const states = await jobStateReader([jobId], signal);
+			if (!Array.isArray(states)) return t("qsActions.jobAccessChanged");
+			const state = states.find(job => job.id === jobId);
+			return state?.status === "failed" || state?.status === "cancelled" ? state.error : null;
+		},
 		onSuccess: showFailure,
 		onError: () => showFailure(null),
 	});

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useUrlQueryState } from "@/lib/hooks/use-url-query-state";
 import { api, apiRequest } from "@/lib/http/api-client";
 import { Toolbar } from "@/components/page-shell";
@@ -9,7 +9,7 @@ import { Pagination } from "@/components/pagination";
 import { APP_TIME_ZONE, wallClockInAppTimeZone, zonedDateTimeToDate } from "@/lib/datetime/time-zone";
 import { getErrorMessage, readRefusal } from "@/lib/http/error-message";
 import { AUDIT_ELEVATED_SEVERITY, AUDIT_EXPORT_MAX_ROWS, AUDIT_SEARCH_DEFAULT_DAYS } from "@/lib/audit/filters";
-import { useResourcePolling } from "@/lib/http/use-resource-polling";
+import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { ActionButton } from "@/components/action-button";
 import { switchCustomer } from "@/lib/hooks/customer-scope";
@@ -19,11 +19,7 @@ import { isImeComposition } from "@/lib/ui/keyboard";
 import { Download, X } from "@/components/icons";
 import { AuditResults, enumLabel, formatAction, type AuditListResponse, type SortColumn } from "./audit-results";
 
-/**
- * `useResourcePolling` refetches whenever the fetcher identity changes, so an
- * un-debounced search box fired one list+count query — including an ILIKE join
- * against users — per keystroke. Same window the image-bed list uses.
- */
+/** Every new query is read: without this wait the search box asked for a list and a count — an ILIKE join against users — per keystroke. */
 const SEARCH_DEBOUNCE_MS = 350;
 /** The actions the type filter lists; any other value in the URL gets an option of its own. */
 // Values are the action names the system writes: "auth.login" was never written, so that filter was always empty.
@@ -171,26 +167,24 @@ export function AuditLogClient({ customerScope }: { customerScope?: CustomerScop
     return () => window.clearTimeout(timer);
   }, [searchQuery]);
 
-  const fetchAudit = useCallback(async (): Promise<AuditListResponse | null> => {
-    if (invalidWindow) return null;
+  let listQuery: string | null = null;
+  if (!invalidWindow) {
     const params = auditFilterParams({ severity: severityFilter, action: actionFilter, search: debouncedSearch, actorId: actorIdFilter, actorType, from: fromFilter, to: toFilter }, bounds);
     params.set("page", String(page));
     params.set("pageSize", "50");
     params.set("sort", sortColumn);
     params.set("direction", sortDir);
-    return await api.get<AuditListResponse>(`/api/audit?${params}`);
-  }, [page, severityFilter, actionFilter, debouncedSearch, actorIdFilter, actorType, fromFilter, toFilter, bounds, invalidWindow, sortColumn, sortDir]);
-
-  const getAuditErrorMessage = useCallback(
-    (error: unknown) => getErrorMessage(error, t("audit.loadFailed")),
-    [t],
-  );
-
-  const { data, loading, error, refresh: fetchLogs } = useResourcePolling<AuditListResponse | null>({
-    fetcher: fetchAudit,
-    intervalSeconds: 0,
-    getErrorMessage: getAuditErrorMessage,
+    listQuery = params.toString();
+  }
+  const audit = useApiResource<AuditListResponse | null>({
+    key: String(listQuery),
+    fetcher: (signal) => listQuery === null ? Promise.resolve(null) : api.get<AuditListResponse>(`/api/audit?${listQuery}`, { signal }),
+    keepPreviousData: true,
+    errorFallback: t("audit.loadFailed"),
   });
+  const { data, error, reload: fetchLogs } = audit;
+  // The rows of the previous query stay on screen while the next one loads.
+  const loading = audit.loading && data === null;
 
   const hasFilters = Boolean(severityFilter || actionFilter || searchQuery.trim() || fromFilter || toFilter || actorIdFilter || actorType);
   const clearFilters = () => {

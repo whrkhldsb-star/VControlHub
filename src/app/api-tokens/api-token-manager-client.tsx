@@ -6,7 +6,7 @@ import { useSearchParams } from "next/navigation";
 import type { TokenStatus } from "@/lib/api-token/service";
 import { replaceBrowserUrl } from "@/lib/browser-history";
 import { api } from "@/lib/http/api-client";
-import { useResourcePolling } from "@/lib/http/use-resource-polling";
+import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { labelOr } from "@/lib/i18n/core";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { formatDateTime } from "@/lib/datetime/format";
@@ -207,26 +207,28 @@ function ApiTokenCreateForm({ allowedScopes, currentCustomerName, onCreated, onC
 export function ApiTokenManagerClient({ header, initialPage, pageSize, allowedScopes, currentCustomerName, publicOrigin }: Props) {
   const { t, locale } = useI18n();
   const canReadTasks = useSessionGate().permissions.includes("task:read");
-  const [query, setQuery] = useState<TokenQuery | null>(null);
-  const status = query?.status ?? "all";
-  const cursors = query?.cursors ?? [];
-  // The server rendered the first page. A filter, a page change or a mutation sets a new query: the read for
+  const [query, setQuery] = useState<TokenQuery>({ status: "all", cursors: [] });
+  const { status, cursors } = query;
+  // The server rendered the first page of every token. A filter or a page change reads its own page: the read for
   // it supersedes any earlier one, whose late answer never lands.
-  const loadTokens = useCallback((signal: AbortSignal) => {
-    const cursor = query?.cursors.at(-1);
-    const params = { status: query?.status ?? "all", pageSize: String(pageSize), ...(cursor ? { cursor } : {}) };
-    return api.get<TokenPage>("/api/api-tokens", { params, signal });
-  }, [query, pageSize]);
-  const tokens = useResourcePolling({
-    fetcher: loadTokens,
-    intervalSeconds: 0,
-    enabled: query !== null,
-    getErrorMessage: (error) => getErrorMessage(error, t("apiTokensPage.list.failed")),
+  const tokens = useApiResource({
+    key: JSON.stringify(query),
+    initialData: initialPage,
+    keepPreviousData: true,
+    fetcher: (signal) => {
+      const cursor = cursors.at(-1);
+      const params = { status, pageSize: String(pageSize), ...(cursor ? { cursor } : {}) };
+      return api.get<TokenPage>("/api/api-tokens", { params, signal });
+    },
+    errorFallback: t("apiTokensPage.list.failed"),
   });
   const page = tokens.data ?? initialPage;
-  const loading = tokens.loading || tokens.refreshing;
-  // Mutations can move rows across both filters and cursor boundaries.
-  const refresh = useCallback(() => setQuery(current => ({ status: current?.status ?? "all", cursors: [] })), []);
+  const { loading, reload } = tokens;
+  // Mutations can move rows across both filters and cursor boundaries: the filter's first page is read again.
+  const refresh = useCallback(() => {
+    if (cursors.length) setQuery({ status, cursors: [] });
+    else void reload();
+  }, [cursors.length, status, reload]);
 
   const [creating, setCreating] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -294,7 +296,7 @@ export function ApiTokenManagerClient({ header, initialPage, pageSize, allowedSc
     empty = (
       <Notice tone="danger" compact>
         {tokens.error}
-        <ActionButton size="sm" variant="secondary" onClick={() => setQuery({ status, cursors })}>{t("common.retry")}</ActionButton>
+        <ActionButton size="sm" variant="secondary" onClick={() => void reload()}>{t("common.retry")}</ActionButton>
       </Notice>
     );
   } else if (page.tokens.length === 0) {

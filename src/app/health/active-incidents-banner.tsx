@@ -1,11 +1,11 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useState } from "react";
 
 import { Notice } from "@/components/ui-primitives";
 import { StatusBadge } from "@/components/status-badge";
 import { api } from "@/lib/http/api-client";
-import { useResourcePolling } from "@/lib/http/use-resource-polling";
+import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { formatDateTime } from "@/lib/datetime/format";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { markdownExcerpt } from "@/lib/markdown/render-markdown";
@@ -25,20 +25,22 @@ const INCIDENT_LEVELS = new Set(["urgent", "warning"]);
 export function ActiveIncidentsBanner() {
 	const { t, locale } = useI18n();
 	const [dismissed, setDismissed] = useState<Set<string>>(new Set());
-	const loadIncidents = useCallback(async (signal: AbortSignal) => {
-		const result = await api.get<{ announcements: ActiveAnnouncement[] }>("/api/announcements?view=health", { signal });
-		const now = new Date();
-		return (result.announcements ?? []).filter(
-			(a) =>
-				INCIDENT_LEVELS.has(a.level) &&
-				new Date(a.startsAt) <= now &&
-				(!a.expiresAt || new Date(a.expiresAt) > now),
-		);
-	}, []);
-	const announcements = useResourcePolling({ fetcher: loadIncidents, intervalSeconds: 0 });
+	const announcements = useApiResource({
+		key: "incidents",
+		fetcher: async (signal) => {
+			const result = await api.get<{ announcements: ActiveAnnouncement[] }>("/api/announcements?view=health", { signal });
+			const now = new Date();
+			return (result.announcements ?? []).filter(
+				(a) =>
+					INCIDENT_LEVELS.has(a.level) &&
+					new Date(a.startsAt) <= now &&
+					(!a.expiresAt || new Date(a.expiresAt) > now),
+			);
+		},
+	});
 	const incidents = announcements.data ?? [];
 	const loadFailed = announcements.error !== null;
-	const fetchIncidents = announcements.refresh;
+	const fetchIncidents = announcements.reload;
 
 	const visible = incidents.filter((i) => !dismissed.has(i.id));
 	if (visible.length === 0 && !loadFailed) return null;
