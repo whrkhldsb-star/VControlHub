@@ -1,131 +1,58 @@
-/**
- * useImageBedList — image-bed page list state + fetch.
- * Encapsulates:
- *   - `images` / `total` / `page` / `totalPages` / `loading` (server-driven list)
- *   - `search` (text query, debounced re-fetch on change)
- *   - `showAll` (toggle that scopes the query)
- *   - `fetchImages(p)` — fetches `/api/images/list` with pagination + filters
- *   - Auto-fetch on mount + whenever `search` or `showAll` change
- *
- * Search is debounced (SEARCH_DEBOUNCE_MS) to avoid spamming `/api/images/list`
- * on every keystroke. `showAll` and initial mount still fetch promptly.
- */
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useState } from "react";
 
 import { api } from "@/lib/http/api-client";
+import { useApiResource } from "@/lib/hooks/use-api-resource";
+import { useDebouncedValue } from "@/lib/hooks/use-debounced-value";
 import { useUrlQueryState } from "@/lib/hooks/use-url-query-state";
 
 import type { ImageItem } from "./image-bed-types";
 
-const PAGE_SIZE = 30;
-const SEARCH_DEBOUNCE_MS = 300;
+export const IMAGE_PAGE_SIZE = 30;
 
-export interface UseImageBedListReturn {
-	images: ImageItem[];
-	total: number;
-	page: number;
-	totalPages: number;
-	loading: boolean;
-	/** What the latest list fetch failed with (the page words it), or null when it succeeded. */
-	error: unknown;
-	search: string;
-	showAll: boolean;
-	fetchImages: (p?: number, query?: string) => Promise<void>;
-	setSearch: (value: string) => void;
-	setShowAll: (value: boolean) => void;
-}
+type ImagePage = { images?: ImageItem[]; total?: number; page?: number };
 
-export function useImageBedList(opts: { canWrite: boolean }): UseImageBedListReturn {
-	const [images, setImages] = useState<ImageItem[]>([]);
-	const [total, setTotal] = useState(0);
-	const [page, setPage] = useState(1);
-	const [totalPages, setTotalPages] = useState(1);
-	const { state: filters, setField: setFilter } = useUrlQueryState({ q: "", all: "false" });
+/**
+ * A page of the images the account sees. The search and "everyone's images" stand in the address; the search is
+ * asked for once the typing pauses, and from the first request on (a link with a search opened unfiltered).
+ * Another filter starts at the first page; the page shown is the one the server answered with, which moves back
+ * when the last page was emptied.
+ */
+export function useImageBedList() {
+	const { state: filters, setField } = useUrlQueryState({ q: "", all: "false" });
 	const search = filters.q;
-	const [debouncedSearch, setDebouncedSearch] = useState("");
-	const [loading, setLoading] = useState(false);
-	const [error, setError] = useState<unknown>(null);
 	const showAll = filters.all === "true";
-	const setSearch = (value: string) => setFilter("q", value);
-	const setShowAll = (value: boolean) => setFilter("all", value ? "true" : "false");
-	const fetchGenRef = useRef(0);
-	const abortRef = useRef<AbortController | null>(null);
-
-	useEffect(() => {
-		const timer = window.setTimeout(() => {
-			setDebouncedSearch(search);
-		}, SEARCH_DEBOUNCE_MS);
-		return () => window.clearTimeout(timer);
-	}, [search]);
-
-	const fetchImages = useCallback(async (p = 1, query = debouncedSearch) => {
-		const gen = ++fetchGenRef.current;
-		abortRef.current?.abort();
-		const controller = new AbortController();
-		abortRef.current = controller;
-		setLoading(true);
-		try {
-			const params = new URLSearchParams({ page: String(p), limit: String(PAGE_SIZE) });
-			if (query.trim()) params.set("q", query.trim());
+	const query = useDebouncedValue(search.trim(), 300);
+	const filter = JSON.stringify([query, showAll]);
+	const [chosen, setChosen] = useState({ page: 1, filter });
+	const requested = chosen.filter === filter ? chosen.page : 1;
+	const list = useApiResource<ImagePage>({
+		key: JSON.stringify([query, showAll, requested]),
+		fetcher: (signal) => {
+			const params = new URLSearchParams({ page: String(requested), limit: String(IMAGE_PAGE_SIZE) });
+			if (query) params.set("q", query);
 			if (showAll) params.set("all", "true");
-			const data = await api.get<{
-				images?: ImageItem[];
-				total?: number;
-				totalPages?: number;
-				page?: number;
-			}>(`/api/images/list?${params}`, { cache: "no-store", signal: controller.signal });
-			// Ignore out-of-order responses from rapid search/showAll/page races.
-			if (gen !== fetchGenRef.current) return;
-			setImages(data.images ?? []);
-			setTotal(data.total ?? 0);
-			setTotalPages(Math.max(1, data.totalPages ?? 1));
-			setPage(data.page ?? p);
-			setError(null);
-		} catch (failure) {
-			if (gen !== fetchGenRef.current) return;
-			// Kept as it was thrown: it carries the server's reason, which a marker ("list-fetch-failed") threw away.
-			const thrown = failure ?? new Error("list-fetch-failed");
-			setError(thrown);
-			throw thrown;
-		} finally {
-			if (gen === fetchGenRef.current) setLoading(false);
-		}
-	}, [debouncedSearch, showAll]);
-
-	// Initial fetch + re-fetch when debounced search or showAll changes.
-	useEffect(() => {
-		const timer = window.setTimeout(() => {
-			void fetchImages(1).catch(() => {
-				// error state already set inside fetchImages
-			});
-		}, 0);
-		return () => {
-			window.clearTimeout(timer);
-			// Invalidate in-flight list so unmount/remount cannot apply stale state.
-			fetchGenRef.current += 1;
-			abortRef.current?.abort();
-		};
-	}, [fetchImages]);
-
-	// `canWrite` is currently unused inside the hook — reserved so the hook
-	// can refuse to fetch on read-only contexts in the future without breaking
-	// the call sites. Capture the reference to keep the dependency check
-	// exhaustive (silences `react-hooks/exhaustive-deps`).
-	void opts;
+			return api.get<ImagePage>(`/api/images/list?${params}`, { cache: "no-store", signal });
+		},
+		keepPreviousData: true,
+	});
+	const page = list.data?.page ?? requested;
 
 	return {
-		images,
-		total,
+		images: list.data?.images ?? [],
+		total: list.data?.total ?? 0,
 		page,
-		totalPages,
-		loading,
-		error,
+		loading: list.loading,
+		error: list.error,
 		search,
+		setSearch: (value: string) => setField("q", value),
 		showAll,
-		fetchImages,
-		setSearch,
-		setShowAll,
+		setShowAll: (value: boolean) => setField("all", value ? "true" : "false"),
+		/** Shows page `target`, asking again when it is the one on screen. */
+		showPage: (target: number = page) => {
+			if (target === requested) void list.reload();
+			else setChosen({ page: target, filter });
+		},
 	};
 }

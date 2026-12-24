@@ -72,17 +72,19 @@ describe("ImageBedPage", () => {
     });
     render(<ImageBedPageClient canWrite canDelete />);
 
-    const notice = await screen.findByText("获取图片列表失败：请求过于频繁，请稍后再试");
-    expect(notice).toBeInTheDocument();
+    const notice = await screen.findByRole("alert");
+    expect(notice).toHaveTextContent("获取图片列表失败");
+    expect(notice).toHaveTextContent("请求过于频繁，请稍后再试");
     // Not "no images yet": nobody could read them.
     expect(screen.queryByTestId("empty-state")).not.toBeInTheDocument();
+    const reads = () => vi.mocked(api.get).mock.calls.filter(([url]) => String(url).startsWith("/api/images/list")).length;
     await user.click(screen.getByRole("button", { name: "重试" }));
-    await waitFor(() => expect(vi.mocked(api.get).mock.calls.length).toBeGreaterThanOrEqual(2));
-    expect(screen.getByText("获取图片列表失败：请求过于频繁，请稍后再试")).toBeInTheDocument();
+    await waitFor(() => expect(reads()).toBe(2));
+    expect(await screen.findByRole("alert")).toHaveTextContent("请求过于频繁，请稍后再试");
 
     answer = "list";
     await user.click(screen.getByRole("button", { name: "重试" }));
-    await waitFor(() => expect(screen.queryByText(/获取图片列表失败/)).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText("获取图片列表失败")).not.toBeInTheDocument());
   });
 
   it("only exposes the cross-user scope control to authorized viewers", async () => {

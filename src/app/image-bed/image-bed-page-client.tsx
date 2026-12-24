@@ -10,7 +10,7 @@ import { cn } from "@/lib/ui/cn";
 import { PageShell, PageHeader, StatGrid, StatCard, EmptyState, ToggleChip } from "@/components/page-shell";
 import { useI18n } from "@/lib/i18n/use-locale";
 
-import { useImageBedList } from "./use-image-bed-list";
+import { IMAGE_PAGE_SIZE, useImageBedList } from "./use-image-bed-list";
 import { useImageBedActions } from "./use-image-bed-actions";
 import type { ImageItem } from "./image-bed-types";
 import { ImagePreviewModalLazy } from "./image-preview-modal-lazy";
@@ -21,25 +21,10 @@ import { Check, ClipboardList, Folder, HardDrive, ImageIcon, LayoutDashboard, Pl
 import { Pagination } from "@/components/pagination";
 import { InlineLoading, Notice } from "@/components/ui-primitives";
 import { ImageUploadPanel } from "@/components/upload/image-upload-panel";
-import { describeFailure } from "@/lib/http/error-message";
 
 export default function ImageBedPage({ canWrite, canUpload = canWrite, canDelete, canListAll = false, canReadStorage = true }: { canWrite: boolean; canUpload?: boolean; canDelete: boolean; canListAll?: boolean; canReadStorage?: boolean }) {
-	const {
-		images,
-		total,
-		page,
-		loading,
-		error: listError,
-		search,
-		showAll,
-		fetchImages,
-		setSearch,
-		setShowAll,
-	} = useImageBedList({ canWrite });
+	const { images, total, page, loading, error: listError, search, setSearch, showAll, setShowAll, showPage } = useImageBedList();
 	const { t, locale } = useI18n();
-	const refreshImages = (nextPage = 1, query = search) => fetchImages(nextPage, query).catch(() => {
-		// The list hook keeps what it failed with (`listError`); the notice above the grid shows it.
-	});
 	const [showUpload, setShowUpload] = useState(false);
 	const {
 		previewImage,
@@ -73,7 +58,7 @@ export default function ImageBedPage({ canWrite, canUpload = canWrite, canDelete
 		copyLink,
 		copyMarkdown,
 		copyHTML,
-	} = useImageBedActions({ t, search, page, showAll, images, fetchImages: refreshImages });
+	} = useImageBedActions({ t, search, page, showAll, images, fetchImages: showPage });
 
 	const formatSize = formatImageSize;
 	const formatDate = (iso: string) => formatImageDate(iso, locale);
@@ -153,7 +138,7 @@ export default function ImageBedPage({ canWrite, canUpload = canWrite, canDelete
 			{/* Hidden rather than unmounted when closed: a queue still going keeps its rows for when it is opened again. */}
 			{canUpload && (
 				<section id="image-bed-upload" hidden={!showUpload} className="border-b border-[var(--border)] pb-4">
-					<ImageUploadPanel onUploaded={() => void refreshImages(1)} />
+					<ImageUploadPanel onUploaded={() => showPage(1)} />
 				</section>
 			)}
 
@@ -167,21 +152,21 @@ export default function ImageBedPage({ canWrite, canUpload = canWrite, canDelete
 					onChange={(e) => setSearch(e.target.value)}
 					onKeyDown={(e) => {
 						if (isImeComposition(e)) return;
-						if (e.key === "Enter") void refreshImages(1);
+						if (e.key === "Enter") showPage(1);
 					}}
 					className={cn(UI_INPUT, "w-full sm:w-80")}
 				/>
-				<ActionButton type="button" variant="secondary" icon={<Search aria-hidden />} onClick={() => void refreshImages(1)}>{t("imageBedPage.search.submit")}</ActionButton>
+				<ActionButton type="button" variant="secondary" icon={<Search aria-hidden />} onClick={() => showPage(1)}>{t("imageBedPage.search.submit")}</ActionButton>
 				{search.trim() ? (
-					<ActionButton type="button" variant="ghost" icon={<RefreshCw aria-hidden />} onClick={() => { setSearch(""); void refreshImages(1, ""); }}>{t("imageBedPage.search.reset")}</ActionButton>
+					<ActionButton type="button" variant="ghost" icon={<RefreshCw aria-hidden />} onClick={() => setSearch("")}>{t("imageBedPage.search.reset")}</ActionButton>
 				) : null}
 			</div>
 
 			{/* A failed load stays on the page with its reason and a way to try again; one passing toast said neither,
 			    and a second failure in a row said nothing. */}
 			{listError != null ? (
-				<Notice tone="danger" className="mt-4" action={{ label: t("common.retry"), onClick: () => void refreshImages(page), disabled: loading }}>
-					{describeFailure(t("imageBed.toast.fetchListFailed"), listError)}
+				<Notice tone="danger" className="mt-4" title={t("imageBed.toast.fetchListFailed")} action={{ label: t("common.retry"), onClick: () => showPage(), disabled: loading }}>
+					{listError}
 				</Notice>
 			) : null}
 
@@ -191,7 +176,7 @@ export default function ImageBedPage({ canWrite, canUpload = canWrite, canDelete
 			) : images.length === 0 ? (
 				// "No images yet" under a failed load would be a statement about images nobody could read.
 				listError != null ? null : (
-					<EmptyState icon={<ImageIcon size={24} aria-hidden />} action={search.trim() ? <ActionButton onClick={() => { setSearch(""); void refreshImages(1, ""); }}>{t("imageBedPage.clearSearch")}</ActionButton> : canWrite && canReadStorage ? <ActionButton onClick={openPublishModal}>{t("imageBedPage.hero.publishFromStorage")}</ActionButton> : undefined}>
+					<EmptyState icon={<ImageIcon size={24} aria-hidden />} action={search.trim() ? <ActionButton onClick={() => setSearch("")}>{t("imageBedPage.clearSearch")}</ActionButton> : canWrite && canReadStorage ? <ActionButton onClick={openPublishModal}>{t("imageBedPage.hero.publishFromStorage")}</ActionButton> : undefined}>
 						{t(search.trim() ? "imageBedPage.filteredEmpty" : canWrite ? "imageBedPage.empty" : "imageBedPage.readEmpty")}
 					</EmptyState>
 				)
@@ -215,7 +200,7 @@ export default function ImageBedPage({ canWrite, canUpload = canWrite, canDelete
 			)}
 
 			{/* Pagination */}
-			<Pagination page={page} pageSize={30} totalItems={total} loading={loading} onPageChange={(nextPage) => void refreshImages(nextPage)} />
+			<Pagination page={page} pageSize={IMAGE_PAGE_SIZE} totalItems={total} loading={loading} onPageChange={showPage} />
 
 			{/* Preview Modal — mount the dynamic chunk only when a preview is open */}
 			{previewImage && (
