@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useVisibilityInterval } from "@/lib/hooks/use-visibility-interval";
 import { api } from "@/lib/http/api-client";
-import { getErrorMessage } from "@/lib/http/error-message";
+import { useResourcePolling } from "@/lib/http/use-resource-polling";
 import { useI18n } from "@/lib/i18n/use-locale";
 import type {
   OperationTask,
@@ -72,24 +71,27 @@ type TaskFilters = {
   needle: string;
 };
 
+
+/** A task that runs or waits for a decision: the list is asked for more often meanwhile. */
+function hasInFlightTasks({ counts, tasks = [] }: Partial<OperationTaskListResult>): boolean {
+  return (counts ? counts.running > 0 || counts.awaitingApproval > 0 : false)
+    || tasks.some((task) => task.status === "running" || task.status === "pending");
+}
+
 export function useOperationTaskList(
   { initialTasks, initialCounts, initialSourceSummary = [], initialFailureSummary = [] }: InitialTaskList,
   { statusFilter, taskTypeFilter, sourceFilter, sort, awaitingApprovalOnly, needle }: TaskFilters,
 ) {
   const { t } = useI18n();
-  const [tasks, setTasks] = useState(initialTasks);
-  const [counts, setCounts] = useState<OperationTaskCounts | null>(initialCounts ?? null);
-  const [sourceSummary, setSourceSummary] = useState(initialSourceSummary);
-  const [failureSummary, setFailureSummary] = useState(initialFailureSummary);
-  const [debouncedNeedle, setDebouncedNeedle] = useState(needle);
+  // The search box asks once the typing pauses; the other filters and the refresh button ask at once.
+  const [queryKey, setQueryKey] = useState(needle.trim());
   useEffect(() => {
     const trimmed = needle.trim();
-    if (trimmed === debouncedNeedle.trim()) return;
-    const timer = setTimeout(() => setDebouncedNeedle(trimmed), 250);
+    if (trimmed === queryKey) return;
+    const timer = setTimeout(() => setQueryKey(trimmed), 250);
     return () => clearTimeout(timer);
-  }, [needle, debouncedNeedle]);
-  const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  }, [needle, queryKey]);
+  const filterKey = `${statusFilter}:${taskTypeFilter}:${sourceFilter}:${sort}:${awaitingApprovalOnly ? "1" : "0"}:${queryKey}`;
 
   // Every type seen since the page opened, and the one in the address: the list on screen holds only the
   // chosen type once a type is chosen, and the select then offered nothing else to switch to.
@@ -99,115 +101,59 @@ export function useOperationTaskList(
     [seenTaskTypes, taskTypeFilter],
   );
 
-  const refreshSequenceRef = useRef(0);
-  const refreshAbortRef = useRef<AbortController | null>(null);
-  const inFlightRefreshRef = useRef(false);
-  const dirtySignalRef = useRef(false);
-  const wsDebounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const refreshRef = useRef<(queryOverride?: string) => Promise<void>>(async () => {});
-  const queryKey = debouncedNeedle.trim();
-  const filterKey = `${statusFilter}:${taskTypeFilter}:${sourceFilter}:${sort}:${awaitingApprovalOnly ? "1" : "0"}:${queryKey}`;
-  const refresh = useCallback(async (queryOverride?: string) => {
-    refreshAbortRef.current?.abort();
-    const controller = new AbortController();
-    refreshAbortRef.current = controller;
-    const refreshSequence = ++refreshSequenceRef.current;
-    const activeQuery = (queryOverride ?? queryKey).trim();
-    const requestFilterKey = `${statusFilter}:${taskTypeFilter}:${sourceFilter}:${sort}:${awaitingApprovalOnly ? "1" : "0"}:${activeQuery}`;
-    inFlightRefreshRef.current = true;
-    dirtySignalRef.current = false;
-    setRefreshing(true);
-    setError(null);
-    try {
-      const data = await api.get<Partial<OperationTaskListResult>>(
-        getRefreshPath(statusFilter, taskTypeFilter, sort, awaitingApprovalOnly, activeQuery, sourceFilter),
-        { signal: controller.signal },
-      );
-      if (
-        refreshSequence !== refreshSequenceRef.current ||
-        (queryOverride === undefined && requestFilterKey !== filterKey)
-      ) {
-        return;
-      }
-      setTasks(data.tasks ?? []);
-      if (data.counts) {
-        setCounts(data.counts);
-      }
+  // The server rendered the list of the filters in the address.
+  const [firstAnswer] = useState<Partial<OperationTaskListResult>>(() => ({
+    tasks: initialTasks, counts: initialCounts, sourceSummary: initialSourceSummary, failureSummary: initialFailureSummary,
+  }));
+  const [inFlight, setInFlight] = useState(() => hasInFlightTasks(firstAnswer));
+
+  // Live invalidations come in bursts: one read follows a burst, and one more when it arrives during a read.
+  const signalTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const refreshList = useRef<() => Promise<void>>(async () => {});
+  const { connected: wsConnected } = useOperationTasksLiveSignal(() => {
+    if (signalTimer.current !== null) return;
+    signalTimer.current = setTimeout(() => {
+      signalTimer.current = null;
+      void refreshList.current();
+    }, 300);
+  });
+  useEffect(() => () => {
+    if (signalTimer.current !== null) clearTimeout(signalTimer.current);
+  }, []);
+
+  // Without live invalidations the page keeps asking, every 10 s while a task runs or waits and every 30 s
+  // otherwise; with them, a slow 60 s reconciliation is enough.
+  const list = useResourcePolling<Partial<OperationTaskListResult>>({
+    key: filterKey,
+    fetcher: (signal) => api.get<Partial<OperationTaskListResult>>(
+      getRefreshPath(statusFilter, taskTypeFilter, sort, awaitingApprovalOnly, queryKey, sourceFilter),
+      { signal },
+    ),
+    initialData: firstAnswer,
+    intervalSeconds: wsConnected ? 60 : inFlight ? 10 : 30,
+    errorFallback: t("operationTasks.refreshFailed"),
+    onSuccess: (data) => {
+      setInFlight(hasInFlightTasks(data));
       setSeenTaskTypes((seen) => {
         const added = taskTypesOf(data.tasks ?? []).filter((taskType) => !seen.includes(taskType));
         return added.length > 0 ? [...seen, ...added] : seen;
       });
-      setSourceSummary(data.sourceSummary ?? []);
-      setFailureSummary(data.failureSummary ?? []);
-    } catch (err) {
-      if (controller.signal.aborted || refreshSequence !== refreshSequenceRef.current) return;
-      setError(getErrorMessage(err, t("operationTasks.refreshFailed")));
-    } finally {
-      if (refreshSequence === refreshSequenceRef.current) {
-        inFlightRefreshRef.current = false;
-        setRefreshing(false);
-        if (dirtySignalRef.current) {
-          dirtySignalRef.current = false;
-          void refreshRef.current();
-        }
-      }
-    }
-  }, [statusFilter, taskTypeFilter, sourceFilter, sort, awaitingApprovalOnly, queryKey, filterKey, t]);
-
+    },
+  });
+  const { refresh: refreshNow } = list;
   useEffect(() => {
-    refreshRef.current = refresh;
-  }, [refresh]);
+    refreshList.current = refreshNow;
+  }, [refreshNow]);
 
-  const scheduleSignalRefresh = useCallback(() => {
-    if (inFlightRefreshRef.current) {
-      dirtySignalRef.current = true;
-      return;
-    }
-    if (wsDebounceTimerRef.current !== null) return;
-    wsDebounceTimerRef.current = setTimeout(() => {
-      wsDebounceTimerRef.current = null;
-      if (inFlightRefreshRef.current) {
-        dirtySignalRef.current = true;
-        return;
-      }
-      void refreshRef.current();
-    }, 300);
-  }, []);
+  // The refresh button reads what the search box says now, without waiting for the pause.
+  const refresh = useCallback(async (query?: string) => {
+    const trimmed = query?.trim();
+    if (trimmed !== undefined && trimmed !== queryKey) setQueryKey(trimmed);
+    else await refreshNow();
+  }, [queryKey, refreshNow]);
 
-  const { connected: wsConnected } = useOperationTasksLiveSignal(scheduleSignalRefresh);
-
-  // Apply URL deep-link / non-default filter changes without requiring Apply.
-  // Skip the first paint when filters are still the SSR defaults to keep initialTasks
-  // and avoid a redundant fetch that races tests/mocks.
-  const didSkipDefaultRefreshRef = useRef(false);
-  useEffect(() => {
-    const isDefault =
-      statusFilter === "all" && taskTypeFilter === "all" && sourceFilter === "all" && sort === "recent" && !awaitingApprovalOnly && !queryKey;
-    if (!didSkipDefaultRefreshRef.current) {
-      didSkipDefaultRefreshRef.current = true;
-      if (isDefault) return;
-    }
-    void refresh();
-  }, [refresh, statusFilter, taskTypeFilter, sourceFilter, sort, awaitingApprovalOnly, queryKey]);
-
-  useEffect(() => () => {
-    if (wsDebounceTimerRef.current !== null) {
-      clearTimeout(wsDebounceTimerRef.current);
-      wsDebounceTimerRef.current = null;
-    }
-    refreshAbortRef.current?.abort();
-  }, []);
-
-  const hasInFlightTasks =
-    (counts ? counts.running > 0 || counts.awaitingApproval > 0 : false) ||
-    tasks.some((task) => task.status === "running" || task.status === "pending");
-  // When WS is disconnected, keep polling even on empty/terminal pages (10s active / 30s idle).
-  // When WS is connected, rely on live invalidations with a slow 60s safety-net reconciliation.
-  const pollIntervalMs = wsConnected ? 60_000 : hasInFlightTasks ? 10_000 : 30_000;
-  useVisibilityInterval(() => {
-    void refresh();
-  }, pollIntervalMs);
-
+  const answer = list.data ?? firstAnswer;
+  const tasks = answer.tasks ?? [];
   const sliceCounts = tasks.reduce<Record<OperationTaskStatus, number>>(
     (acc, task) => {
       acc[task.status] = (acc[task.status] ?? 0) + 1;
@@ -216,7 +162,7 @@ export function useOperationTaskList(
     {} as Record<OperationTaskStatus, number>,
   );
   const awaitingApprovalCount = tasks.filter((task) => task.rawStatus === "PENDING_APPROVAL").length;
-  const effectiveCounts: OperationTaskCounts = counts ?? {
+  const effectiveCounts: OperationTaskCounts = answer.counts ?? {
     all: tasks.length,
     running: sliceCounts.running ?? 0,
     awaitingApproval: awaitingApprovalCount,
@@ -227,14 +173,14 @@ export function useOperationTaskList(
   return {
     tasks,
     effectiveCounts,
-    sourceSummary,
-    failureSummary,
+    sourceSummary: answer.sourceSummary ?? [],
+    failureSummary: answer.failureSummary ?? [],
     taskTypeOptions,
     filterKey,
     exportPath: getExportPath(statusFilter, taskTypeFilter, sort, needle, awaitingApprovalOnly, sourceFilter),
     wsConnected,
     refresh,
-    refreshing,
-    error,
+    refreshing: list.refreshing,
+    error: list.error,
   };
 }
