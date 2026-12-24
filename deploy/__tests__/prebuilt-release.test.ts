@@ -7,6 +7,8 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 
 const bash = process.platform === "win32" ? path.join(process.env.ProgramFiles ?? "C:/Program Files", "Git/bin/bash.exe") : "bash";
 const database = "DATABASE_URL=postgresql://fixture/installed\n";
+// An installed environment holds the secrets of the release it runs.
+const installedEnv = database + 'STORAGE_DIRECT_ACCESS_SECRET="fixture-direct-access"\n';
 const manifestPath = "bundle/prebuilt-manifest.json";
 let root: string;
 
@@ -104,7 +106,7 @@ if (process.platform !== "linux") {
 }
 `);
 	for (const file of ["install.sh", "upgrade.sh", "package.sh", "check-node-version.mjs", "lib/release-directories.txt",
-		"lib/release-paths.sh", "lib/listen-address.sh", "lib/quick-service-paths.sh", "lib/common.sh", "lib/render-host.sh"]) {
+		"lib/release-paths.sh", "lib/listen-address.sh", "lib/quick-service-paths.sh", "lib/common.sh", "lib/render-host.sh", "lib/runtime-secrets.sh"]) {
 		const source = (await readFile(path.join("deploy", file), "utf8")).replaceAll("\r\n", "\n");
 		await put("bundle/deploy/" + file, source.replace(/^main "\$@"$/m, ""));
 	}
@@ -197,7 +199,7 @@ it("honors SKIP_SEED independently of --prebuilt", async () => {
 }, 30_000);
 
 async function installed() {
-	await put("app/.env.local", database);
+	await put("app/.env.local", installedEnv);
 	await put("app/storage/tenant", "preserved");
 	for (const file of [".next/BUILD_ID", "dist/server.js", "node_modules/.prisma/client/index.js"]) await put("app/" + file, "previous");
 }
@@ -211,7 +213,7 @@ it.each([false, true])("auto-detects an extracted upgrade and preserves state ac
 	expect(calls.filter(call => !call.startsWith("systemctl"))).toEqual(["deploy/check-upgrade-migrations.mjs", migrate]);
 	expect(calls[1]).toBe("systemctl stop vcontrolhub-next.service");
 	expect(await read("app/storage/tenant")).toBe("preserved");
-	expect(await read("app/.env.local")).toBe(database);
+	expect(await read("app/.env.local")).toBe(installedEnv);
 	for (const file of [".next/BUILD_ID", "dist/server.js", "node_modules/.prisma/client/index.js"]) {
 		expect(await read("app/" + file)).toBe(failed ? "previous" : "candidate");
 	}

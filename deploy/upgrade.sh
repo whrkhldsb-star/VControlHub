@@ -109,6 +109,7 @@ source "${SCRIPT_DIR}/lib/release-paths.sh"
 source "${SCRIPT_DIR}/lib/listen-address.sh"
 source "${SCRIPT_DIR}/lib/quick-service-paths.sh"
 source "${SCRIPT_DIR}/lib/render-host.sh"
+source "${SCRIPT_DIR}/lib/runtime-secrets.sh"
 source "${SCRIPT_DIR}/package.sh"
 
 # Turn UPGRADE_REF into what is fetched, and say when that is a moving branch.
@@ -376,7 +377,8 @@ main() {
   lock="${DEPLOY_LOCK:-/run/lock/vcontrolhub-deploy.lock}"
   mkdir -p -- "$(dirname "${lock}")"
   exec 9>>"${lock}"
-  flock -n 9 || fail "Another deployment is running"
+  # 75 (try again later) is what callers of the deployment lock look for.
+  flock -n 9 || { warn "Another deployment is running (${lock})"; exit 75; }
   printf '%s\n' "$$" > "${lock}"
   work="" stage_dir="" cutover=0 started_new=0 units_written=0
   core_units=("${prefix}-next.service" "${prefix}-worker.service" "${prefix}-ssh-ws.service")
@@ -385,7 +387,8 @@ main() {
   trap finish EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM HUP
-  [[ ! -e ${APP_DIR}/.restore.lock ]] || fail "An installation restore is in progress"
+  [[ ! -e ${APP_DIR}/.restore.lock ]] || { warn "An installation restore is in progress or stopped unfinished: ${APP_DIR}/.restore.lock"; exit 75; }
+  ensure_runtime_secrets "${RUNTIME_ENV_FILE:-${APP_DIR}/.env.runtime}" "${ENV_FILE}"
   work="$(mktemp -d "$(dirname "${APP_DIR}")/.vch-upgrade.XXXXXXXX")"
   candidate="${work}/new" old="${work}/old"
   mkdir -- "${candidate}"

@@ -85,5 +85,5 @@ export async function runUpgrade(envFile: string, extraEnv: Record<string, strin
 	const env = await fixtureCommands(root);
 	const seen = path.join(root, "seen");
 	const result = await invoke(app, { ...env, SKIP_PULL: "1", SEEN: seen, ...extraEnv });
-	return { ...result, app, log: await readFile(env.LOG, "utf8"), seen: await readFile(seen, "utf8").catch(() => "") };
+	return { ...result, app, log: await readFile(env.LOG, "utf8").catch(() => ""), seen: await readFile(seen, "utf8").catch(() => "") };
 }

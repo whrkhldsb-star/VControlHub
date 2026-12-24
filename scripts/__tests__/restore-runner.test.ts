@@ -302,6 +302,20 @@ describe("restore runner destination and preflight", () => {
     expect(await readFile(deployLock, "utf8")).toBe("");
   });
 
+  it.skipIf(posixOnly)("an upgrade refusing over a live restore leaves its lock empty", async () => {
+    const deployLock = path.join(tmp, "deploy.lock");
+    const restoreLock = path.join(fallback, ".restore.lock");
+    await mkdir(restoreLock);
+    await writeFile(path.join(restoreLock, "owner"), `pid=${process.pid}\nhost=${os.hostname()}\nstartedAt=now\n`);
+    await writeFile(path.join(fallback, ".env.local"), "");
+    await expect(runFile("bash", [path.resolve("deploy/upgrade.sh")], { env: { ...process.env, DEPLOY_LOCK: deployLock, APP_DIR: fallback } })).rejects.toMatchObject({
+      code: 75,
+      stderr: expect.stringContaining("restore is in progress"),
+    });
+    // No PID left behind: a reused number must not look like a running deployment.
+    expect(await readFile(deployLock, "utf8")).toBe("");
+  });
+
   it.skipIf(posixOnly)("ignores a released or stale deployment lock", async () => {
     const deployLock = path.join(tmp, "deploy.lock");
     // Released: deploy.sh empties the file while still holding flock, then unlocks.

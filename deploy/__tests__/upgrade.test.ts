@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { chmod, mkdtemp, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -151,7 +151,7 @@ describeLinux("deploy/upgrade.sh pulling a one-click install", () => {
 		const { root, app } = await installedClone();
 		const origin = path.join(root, "origin");
 		await mkdir(path.join(origin, "deploy/lib"), { recursive: true });
-		for (const file of ["upgrade.sh", "package.sh", "lib/listen-address.sh", "lib/release-paths.sh", "lib/release-directories.txt", "lib/quick-service-paths.sh", "lib/render-host.sh"]) {
+		for (const file of ["upgrade.sh", "package.sh", "lib/listen-address.sh", "lib/release-paths.sh", "lib/release-directories.txt", "lib/quick-service-paths.sh", "lib/render-host.sh", "lib/runtime-secrets.sh"]) {
 			await writeFile(path.join(origin, "deploy", file), await readFile(path.join("deploy", file)));
 		}
 		git(origin, "add", "deploy");
@@ -221,16 +221,37 @@ describeLinux("archive upgrade environment files", () => {
 
 describeLinux("staged release recovery", () => {
 	it.each(["build", "start", "health"])("recovers from %s failure", async fail => {
-		const result = await runUpgrade('DOMAIN=""\n', { FAIL: fail });
+		const installed = 'DOMAIN=""\nSTORAGE_DIRECT_ACCESS_SECRET="fixture-direct-access"\n';
+		const result = await runUpgrade(installed, { FAIL: fail });
 		expect(result.code, result.text).not.toBe(0);
 		expect(await readFile(path.join(result.app, "dist/server.js"), "utf8")).toBe("old");
 		expect(await readFile(path.join(result.app, "storage/customer-file"), "utf8")).toBe("retained");
-		expect(await readFile(path.join(result.app, ".env.local"), "utf8")).toBe('DOMAIN=""\n');
+		expect(await readFile(path.join(result.app, ".env.local"), "utf8")).toBe(installed);
 		if (fail === "build") expect(result.log).not.toContain("systemctl stop");
 		else {
 			expect(result.log.indexOf("npm run build:runtime")).toBeLessThan(result.log.indexOf("systemctl stop"));
 			expect(result.log.trim().split("\n").at(-1)).toBe("systemctl start vcontrolhub-next.service vcontrolhub-ssh-ws.service");
 		}
+	});
+
+	it("gives an environment file from before the direct-access secret the secret this release needs", async () => {
+		const result = await runUpgrade('DOMAIN=""\n');
+		expect(result.code, result.text).toBe(0);
+		expect(await readFile(path.join(result.app, ".env.local"), "utf8")).toMatch(/^DOMAIN=""\nSTORAGE_DIRECT_ACCESS_SECRET="[0-9a-f]{48}"\n$/);
+	});
+
+	it("waits, with 75 and nothing changed, while another deployment holds the lock", async () => {
+		const root = await mkdtemp(path.join(tmpdir(), "vch-upgrade-lock-"));
+		roots.push(root);
+		const lock = path.join(root, "deploy.lock");
+		const holder = spawn("flock", [lock, "-c", "echo held; read line"], { stdio: ["pipe", "pipe", "inherit"] });
+		await new Promise((resolve, reject) => { holder.stdout.once("data", resolve); holder.once("error", reject); });
+		try {
+			const result = await runUpgrade('DOMAIN=""\n', { DEPLOY_LOCK: lock });
+			expect(result.code).toBe(75);
+			expect(result.text).toContain("Another deployment is running");
+			expect(result.log).toBe("");
+		} finally { holder.stdin.end(); }
 	});
 });
 
