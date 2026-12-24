@@ -7,7 +7,7 @@ import { extract } from "tar-stream";
 import * as undici from "undici";
 import { expect, vi } from "vitest";
 import { GET as downloadArchive } from "@/app/api/storage/archive-download/route";
-import { POST as createDownload } from "@/app/api/downloads/route-post";
+import { POST as createDownload } from "@/app/api/downloads/route";
 import type { SessionPayload } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
 import { receiveAgentHttpDownload } from "@/lib/downloads/agent-relay";

@@ -1,23 +1,105 @@
-/**
- * Downloads API route — thin barrel.
- *
- * The HTTP handlers (POST/GET/PATCH/DELETE) live in sibling modules:
- *  - route-post.ts   create download task (batch handling, dispatch w/ rollback)
- *  - route-get.ts    list tasks with aria2 progress sync
- *  - route-patch.ts  pause/resume/speed-limit/refresh (incl. remote SSH probing)
- *  - route-delete.ts cancel/purge task
- *
- * Route-level pure helpers (access checks, download-access shaping) live in
- * `@/lib/downloads/route-helpers`.
- *
- * Next.js App Router only loads `route.ts` as the route module, so we
- * re-export the handlers here.
- */
-
-export { POST } from "./route-post";
-export { GET } from "./route-get";
-export { PATCH } from "./route-patch";
-export { DELETE } from "./route-delete";
+import { z } from "zod";
+import { withApiRoute } from "@/lib/auth/api-guard";
+import { cancelDownloadTask } from "@/lib/downloads/cancel";
+import { controlDownloadTask, patchDownloadSchema } from "@/lib/downloads/control";
+import { createDownloadTasks, planDownloads, postDownloadSchema } from "@/lib/downloads/create";
+import { downloadFiltersSchema, listDownloadTasks } from "@/lib/downloads/service";
+import { toJsonDto } from "@/lib/format/bigint-json";
+import { jsonResponse } from "@/lib/http/json-response";
+import { parseSearchParams } from "@/lib/http/parse-search-params";
+import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
+import { getServerLocale, t } from "@/lib/i18n/translations";
+import { assertServerTeamAccess } from "@/lib/server/team-access";
+import { downloadFailure } from "./result";
 
 export const dynamic = "force-dynamic";
-// guardMode: delegated
+
+export async function POST(request: Request) {
+  const locale = await getServerLocale();
+  return withApiRoute(
+    request,
+    {
+      permission: "storage:write",
+      optionalTokenPermissions: ["storage:manage-node"],
+      rateLimit: GENERAL_WRITE_LIMIT,
+      errorMessage: t("apiDownloads.createTaskFailed", locale),
+      bodySchema: postDownloadSchema,
+    },
+    async ({ session, body }) => {
+      const plan = planDownloads(body);
+      if (!plan) return jsonResponse({ error: t("apiDownloads.magnetMixedInBatch", locale) }, { status: 400 });
+
+      // Settle connect access before spending up to fifty DNS lookups on the supplied links.
+      const teamAccess = await assertServerTeamAccess(session, body.serverId, "connect");
+      if (!teamAccess.ok) return teamAccess.response;
+      try {
+        return jsonResponse(toJsonDto(await createDownloadTasks(session, plan, locale)));
+      } catch (error) {
+        return downloadFailure(error);
+      }
+    },
+  );
+}
+
+export async function GET(request: Request) {
+  const locale = await getServerLocale();
+  return withApiRoute(
+    request,
+    { permission: "storage:read", optionalTokenPermissions: ["storage:manage-node"], rateLimit: GENERAL_READ_LIMIT, errorMessage: t("apiDownloads.fetchTasksFailed", locale) },
+    async ({ session }) => {
+      const filters = parseSearchParams(request, downloadFiltersSchema);
+      return jsonResponse(await listDownloadTasks(session, filters, locale));
+    },
+  );
+}
+
+export async function PATCH(request: Request) {
+  const locale = await getServerLocale();
+  return withApiRoute(
+    request,
+    {
+      permission: "storage:write",
+      optionalTokenPermissions: ["storage:manage-node"],
+      rateLimit: GENERAL_WRITE_LIMIT,
+      errorMessage: t("apiDownloads.operationFailed", locale),
+      bodySchema: patchDownloadSchema,
+    },
+    async ({ session, body }) => {
+      try {
+        return jsonResponse(toJsonDto(await controlDownloadTask(session, body, locale)));
+      } catch (error) {
+        return downloadFailure(error);
+      }
+    },
+  );
+}
+
+export async function DELETE(request: Request) {
+  const locale = await getServerLocale();
+  return withApiRoute(
+    request,
+    {
+      permission: "storage:write",
+      optionalTokenPermissions: ["storage:delete", "storage:manage-node"],
+      rateLimit: GENERAL_WRITE_LIMIT,
+      errorMessage: t("apiDownloads.cancelTaskFailed", locale),
+    },
+    async ({ session }) => {
+      const { taskId, purge } = parseSearchParams(
+        request,
+        z.object({
+          taskId: z.string().trim().min(1, t("apiDownloads.missingTaskId", locale)),
+          purge: z
+            .string()
+            .optional()
+            .transform((value) => value === "1"),
+        }),
+      );
+      try {
+        return jsonResponse(toJsonDto(await cancelDownloadTask(session, taskId, purge, locale)));
+      } catch (error) {
+        return downloadFailure(error);
+      }
+    },
+  );
+}

@@ -26,7 +26,7 @@ it.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("commits each batc
   assertDisposableTestDatabase();
   // The fault-injecting $extends mock initializes Prisma as soon as the module is imported.
   const { prisma } = await import("@/lib/db");
-  const { POST } = await import("../route-post");
+  const { POST } = await import("../route");
   const id = randomUUID();
   state.userId = id;
   await prisma.team.create({ data: { id, name: id, slug: id } });
