@@ -172,8 +172,8 @@ async function logOffsiteUploadResult(backupId: string, projectRoot: string, sig
 	}
 }
 
-/** A host may lack the backup units: upgrades neither install nor require them (deploy/upgrade.sh skips a missing
- * timer). Stop the timer before the oneshot it triggers; restore scheduling via the timer, not a new backup run. */
+/** A host may lack the backup units: an upgrade adds them only where both are missing, and does not require them.
+ * Stop the timer before the oneshot it triggers; restore scheduling via the timer, not a new backup run. */
 export function offlineServiceCommands(prefix: string) {
 	const { services, timer, backup } = restoreServiceUnits(prefix);
 	const ifInstalled = (unit: string, action: string) =>

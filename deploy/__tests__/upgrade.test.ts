@@ -40,27 +40,6 @@ describeLinux("deploy/upgrade.sh domain recovery", () => {
 		expect(proc.status).toBe(1);
 		expect(proc.stderr).toContain("root-controlled path");
 	});
-	it("adds the startup preflight to existing unit definitions without replacing local overrides", async () => {
-		const root = await mkdtemp(path.join(tmpdir(), "vch-upgrade-dropin-"));
-		roots.push(root);
-		const app = path.join(root, "app");
-		await programFiles(app);
-		await mkdir(path.join(app, "deploy"));
-		await writeFile(path.join(app, "deploy/check-aria2-secret.mjs"), await readFile("deploy/check-aria2-secret.mjs"));
-		await writeFile(path.join(app, ".env.local"), "DOMAIN=\n");
-		const env = await fixtureCommands(root);
-		const local = path.join(env.SYSTEMD_UNIT_DIR, "vcontrolhub-next.service.d");
-		await mkdir(local, { recursive: true });
-		await writeFile(path.join(local, "90-local.conf"), "[Service]\nMemoryMax=2G\n");
-		const result = await invoke(app, { ...env, SKIP_PULL: "1", SKIP_POST_CHECK: "1" });
-		expect(result.code, result.text).toBe(0);
-		for (const role of ["next", "worker"]) {
-			const dropin = await readFile(path.join(env.SYSTEMD_UNIT_DIR, "vcontrolhub-" + role + ".service.d/25-vcontrolhub-aria2-check.conf"), "utf8");
-			expect(dropin).toContain("deploy/check-aria2-secret.mjs");
-		}
-		expect(await readFile(path.join(local, "90-local.conf"), "utf8")).toContain("MemoryMax=2G");
-	});
-
 	it("recovers the public domain from the first configured origin when DOMAIN was never persisted", async () => {
 		const result = await runUpgrade('SSH_WS_ALLOWED_ORIGINS="https://console.example.com,http://127.0.0.1:3000"\n');
 		expect(result.code).toBe(0);
@@ -172,7 +151,7 @@ describeLinux("deploy/upgrade.sh pulling a one-click install", () => {
 		const { root, app } = await installedClone();
 		const origin = path.join(root, "origin");
 		await mkdir(path.join(origin, "deploy/lib"), { recursive: true });
-		for (const file of ["upgrade.sh", "package.sh", "lib/listen-address.sh", "lib/release-paths.sh", "lib/release-directories.txt"]) {
+		for (const file of ["upgrade.sh", "package.sh", "lib/listen-address.sh", "lib/release-paths.sh", "lib/release-directories.txt", "lib/quick-service-paths.sh", "lib/render-host.sh"]) {
 			await writeFile(path.join(origin, "deploy", file), await readFile(path.join("deploy", file)));
 		}
 		git(origin, "add", "deploy");

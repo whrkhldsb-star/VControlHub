@@ -21,6 +21,11 @@
 #
 # The replaced program is kept in APP_DIR/dist.releases; UPGRADE_RELEASES_KEEP says
 # how many (default 3), older ones are removed.
+#
+# The systemd units the installation has are rewritten from the templates of the
+# release it installs (deploy/lib/render-host.sh), once the release is in place and
+# before anything starts. The files they replace come back when the upgrade fails
+# and stay with the archived program when it succeeds.
 
 set -euo pipefail
 
@@ -102,6 +107,8 @@ if [[ ! -f ${SCRIPT_DIR}/lib/release-paths.sh ]]; then
 fi
 source "${SCRIPT_DIR}/lib/release-paths.sh"
 source "${SCRIPT_DIR}/lib/listen-address.sh"
+source "${SCRIPT_DIR}/lib/quick-service-paths.sh"
+source "${SCRIPT_DIR}/lib/render-host.sh"
 source "${SCRIPT_DIR}/package.sh"
 
 # Turn UPGRADE_REF into what is fetched, and say when that is a moving branch.
@@ -319,6 +326,7 @@ finish() {
       warn "Could not quiesce the candidate; recovery files retained in ${work}"
       exit 1
     fi
+    restore_units || { warn "Unit recovery incomplete; the replaced unit files are in ${work}/units.installed"; exit 1; }
     restore_release || { warn "Directory recovery incomplete; releases retained in ${work}"; exit 1; }
     if (( ${#active_units[@]} )); then
       systemctl start "${active_units[@]}" || { warn "Old code restored; service recovery failed (${active_units[*]})"; exit 1; }
@@ -370,7 +378,7 @@ main() {
   exec 9>>"${lock}"
   flock -n 9 || fail "Another deployment is running"
   printf '%s\n' "$$" > "${lock}"
-  work="" stage_dir="" cutover=0 started_new=0
+  work="" stage_dir="" cutover=0 started_new=0 units_written=0
   core_units=("${prefix}-next.service" "${prefix}-worker.service" "${prefix}-ssh-ws.service")
   managed_units=() active_units=() persistent=()
   shared=(storage uploads downloads backups logs tmp dist.releases .ssh .config .local .npm .cache)
@@ -396,6 +404,7 @@ main() {
   prepare_release
   plan_shared_paths
   remember_units
+  prepare_units
   if [[ ${SKIP_RESTART:-0} == 1 && ${#active_units[@]} != 0 ]]; then fail "SKIP_RESTART requires stopped services"; fi
   # Arm recovery before the first stop, which can itself partially succeed.
   cutover=1
@@ -407,23 +416,10 @@ main() {
     apply_release_migrations "${stage_dir}"
   fi
   clear_candidate_env
-  # A pre-upgrade unit keeps its local overrides. The drop-in also tolerates
-  # rolling back to a release that predates the preflight module.
-  if [[ -f ${candidate}/deploy/check-aria2-secret.mjs ]]; then
-    local unit_dir="${SYSTEMD_UNIT_DIR:-/etc/systemd/system}" role dropin
-    for role in next worker; do
-      dropin="${unit_dir}/${prefix}-${role}.service.d"
-      install -d -m 755 -- "${dropin}"
-      cat > "${dropin}/25-vcontrolhub-aria2-check.conf" <<'UNIT'
-[Service]
-ExecStartPre=/usr/bin/env node --input-type=module -e "import fs from 'node:fs'; if (fs.existsSync('deploy/check-aria2-secret.mjs')) await import('./deploy/check-aria2-secret.mjs')"
-UNIT
-    done
-    systemctl daemon-reload
-  fi
   for name in "${persistent[@]}"; do mv -T -- "${APP_DIR}/${name}" "${candidate}/${name}"; done
   mv -T -- "${APP_DIR}" "${old}"
   mv -T -- "${candidate}" "${APP_DIR}"
+  install_units
   if [[ ${SKIP_RESTART:-0} != 1 ]]; then
     started_new=1
     systemctl start "${core_units[@]}"
@@ -443,7 +439,9 @@ UNIT
   mkdir -p -- "${APP_DIR}/dist.releases"
   local archive="${APP_DIR}/dist.releases/${work##*/}"
   mv -T -- "${old}" "${archive}"
+  complete_units "${archive}"
   prune_archived_releases "${APP_DIR}/dist.releases" "${UPGRADE_RELEASES_KEEP:-3}"
   log "Upgrade completed. Previous release: ${archive}"
+  report_units "${archive}"
 }
 main "$@"

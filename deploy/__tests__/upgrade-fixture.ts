@@ -45,6 +45,7 @@ case "$1:$4" in
   show:ActiveState) case "$2" in *-next.service|*-ssh-ws.service) echo active;; *) echo inactive;; esac ;;
   start:*) if [[ "$FAIL" == start && -f "$APP_DIR/dist/server.js" ]] && [ "$(cat "$APP_DIR/dist/server.js")" = candidate ]; then exit 1; fi ;;
 esac`,
+		"systemd-analyze": 'echo "systemd-analyze $*" >> "$LOG"\n[[ "$FAIL" != analyze ]]',
 		curl: "exit 0",
 		chown: "exit 0",
 		id: 'if [[ "$*" == "-u vch-release-build" ]]; then echo 12345; else exec /usr/bin/id "$@"; fi',

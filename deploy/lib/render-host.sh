@@ -212,3 +212,187 @@ install_systemd() {
     [ ! -f "/etc/systemd/system/${SERVICE_PREFIX}-backup.timer" ] || systemctl enable --now "${SERVICE_PREFIX}-backup.timer" || warn "could not enable ${SERVICE_PREFIX}-backup.timer"
   fi
 }
+
+# An upgrade writes the units the installation has from the templates of the release it installs, with the values
+# of the environment file as the installer reads it or, where that holds none, of the installed units. Where these
+# disagree the units stay as they are, and the upgrade says so: a wrong value takes the site down at the next start.
+
+# The last KEY=value line of a unit file.
+unit_setting() {
+  [[ -f $1 ]] || return 0
+  sed -n "s/^$2=//p" "$1" | tail -n 1
+}
+
+# A setting of the environment file, else the installed one, else the default; refused when both are set and differ.
+agreed_setting() {
+  local configured
+  configured="$(env_file_value "$1")"
+  [[ -z ${configured} || -z $2 || ${configured} == "$2" ]] || return 1
+  printf '%s' "${configured:-${2:-${3:-}}}"
+}
+
+keep_units() {
+  units_note="The systemd units were left as they are: $1." units_plan=() units_added=()
+}
+
+# A path the installed unit $1 may write stays writable in the rendered one $2 while it exists on the host: losing
+# it takes write access from a running service.
+keep_written_paths() {
+  local path bare known kept="" entries=()
+  # Paths compare without their "-" (optional) and "+" marks.
+  known=" $(sed -n 's/^ReadWritePaths=//p' "$2" | tr ' ' '\n' | sed 's/^[-+]*//' | tr '\n' ' ') "
+  read -ra entries <<< "$(sed -n 's/^ReadWritePaths=//p' "$1" | tr '\n' ' ')"
+  for path in "${entries[@]}"; do
+    bare="${path#"${path%%[!-+]*}"}"
+    [[ ${known} != *" ${bare} "* && -e ${bare} ]] || continue
+    known+="${bare} " kept+=" ${path}"
+  done
+  [[ -n ${kept} ]] || return 0
+  awk -v kept="${kept}" '!done && /^ReadWritePaths=/ { $0 = $0 kept; done = 1 } 1' "$2" > "$2.paths"
+  mv -- "$2.paths" "$2"
+}
+
+# The lines of the installed unit $3 that neither the new unit $1 nor the replaced release's $2 holds.
+unexplained_lines() {
+  awk '
+    { line = $0; sub(/^[[:space:]]+/, "", line); sub(/[[:space:]]+$/, "", line) }
+    line == "" || line ~ /^[#;]/ || line ~ /^ReadWritePaths=/ { next }
+    FILENAME != ARGV[3] { known[line] = 1; next }
+    !(line in known) { known[line] = 1; print line }
+  ' "$1" "$2" "$3"
+}
+
+# Before anything stops: renders the units of the new release into the work directory and has systemd check them.
+# A unit systemd refuses ends the upgrade here.
+prepare_units() {
+  units_dir="${SYSTEMD_UNIT_DIR:-/etc/systemd/system}" units_plan=() units_added=() units_note="" units_report=""
+  local next="${units_dir}/${prefix}-next.service" runtime_env="${RUNTIME_ENV_FILE:-${APP_DIR}/.env.runtime}"
+  local start node_bin installed_env user next_port ssh_ws_port site description systemd_path listed path skip_docker=1
+  [[ -f ${next} && ! -L ${next} ]] || { keep_units "there is no unit file ${next}"; return 0; }
+  [[ -d ${candidate}/deploy/systemd ]] || { keep_units "this release has no unit templates"; return 0; }
+  start="$(unit_setting "${next}" ExecStart)"
+  node_bin="${start%% *}"
+  [[ ${start} == "${node_bin} ${APP_DIR}/dist/server.js" && ${node_bin} == /* && -x ${node_bin} ]] ||
+    { keep_units "${next} does not start ${APP_DIR}/dist/server.js with an executable Node.js"; return 0; }
+  installed_env="$(unit_setting "${next}" EnvironmentFile)"
+  [[ "$(unit_setting "${next}" WorkingDirectory)" == "${APP_DIR}" && ${installed_env#-} == "${runtime_env}" ]] ||
+    { keep_units "${next} does not run in ${APP_DIR} with ${runtime_env}"; return 0; }
+  user="$(agreed_setting APP_USER "$(unit_setting "${next}" User)")" && [[ -n ${user} ]] ||
+    { keep_units "APP_USER in ${ENV_FILE} is not the User= of ${next}"; return 0; }
+  next_port="$(agreed_setting NEXT_PORT "$(unit_setting "${next}" Environment=PORT)" 3000)" ||
+    { keep_units "NEXT_PORT in ${ENV_FILE} is not the PORT of ${next}"; return 0; }
+  ssh_ws_port="$(agreed_setting SSH_WS_PORT "$(unit_setting "${units_dir}/${prefix}-ssh-ws.service" Environment=SSH_WS_PORT)" 3001)" ||
+    { keep_units "SSH_WS_PORT in ${ENV_FILE} is not the one of ${prefix}-ssh-ws.service"; return 0; }
+  site="$(env_file_value SITE_NAME)"
+  description="$(unit_setting "${next}" Description)"
+  [[ -n ${site} || ${description} != *" Next.js application" ]] || site="${description% Next.js application}"
+  systemd_path="$(unit_setting "${next}" Environment=PATH)"
+  [[ -n ${systemd_path} ]] || systemd_path="$(build_systemd_path "${node_bin}" "${node_bin}" "${node_bin}")"
+  # An installation made without Quick Services (SKIP_DOCKER=1) lists none of their directories.
+  listed=" $(sed -n 's/^ReadWritePaths=//p' "${next}" | tr '\n' ' ') "
+  while IFS= read -r path; do
+    if [[ ${listed} == *" ${path} "* || ${listed} == *" -${path} "* ]]; then skip_docker=0; break; fi
+  done < <(quick_service_host_paths)
+  mkdir -- "${work}/units" "${work}/units.replaced"
+  (
+    APP_SLUG="$(env_file_value APP_SLUG)"
+    APP_SLUG="${APP_SLUG:-${prefix}}" SITE_NAME="${site:-${APP_NAME}}" SERVICE_PREFIX="${prefix}" APP_USER="${user}"
+    NEXT_PORT="${next_port}" SSH_WS_PORT="${ssh_ws_port}" RUNTIME_ENV_FILE="${runtime_env}" SKIP_DOCKER="${skip_docker}"
+    STORAGE_ROOT="$(env_file_value STORAGE_ROOT)" BACKUP_DIR="$(env_file_value BACKUP_DIR)"
+    ARIA2_RPC_DIR="$(env_file_value ARIA2_RPC_DIR)" FILE_VERSION_DIR="$(env_file_value FILE_VERSION_DIR)"
+    render_units "${candidate}/deploy/systemd" "${work}/units" "${node_bin}" "${systemd_path}"
+    # Only to tell the lines of the installed units that neither release explains.
+    (render_units "${APP_DIR}/deploy/systemd" "${work}/units.replaced" "${node_bin}" "${systemd_path}") 2>/dev/null || true
+  )
+  local file name backup_missing=1 replaced line
+  for name in "${prefix}-backup.service" "${prefix}-backup.timer"; do
+    [[ ! -e ${units_dir}/${name} && ! -L ${units_dir}/${name} && -f ${work}/units/${name} ]] || backup_missing=0
+  done
+  for file in "${work}/units"/*; do
+    name="${file##*/}"
+    if [[ -L ${units_dir}/${name} || ( -e ${units_dir}/${name} && ! -f ${units_dir}/${name} ) ]]; then
+      keep_units "${units_dir}/${name} is not a plain file"; return 0
+    elif [[ -f ${units_dir}/${name} ]]; then
+      [[ -w ${units_dir}/${name} ]] || { keep_units "${units_dir}/${name} cannot be written"; return 0; }
+      keep_written_paths "${units_dir}/${name}" "${file}"
+      units_plan+=("${name}")
+    elif (( backup_missing )) && [[ ${name} == "${prefix}-backup."* ]]; then
+      # The installer makes the nightly backup; an installation from before it had none.
+      units_plan+=("${name}") units_added+=("${name}")
+    else
+      rm -- "${file:?}"
+    fi
+  done
+  [[ -w ${units_dir} ]] || { keep_units "${units_dir} cannot be written"; return 0; }
+  local verified
+  if ! verified="$(systemd-analyze verify "${units_plan[@]/#/${work}/units/}" 2>&1)"; then
+    printf '%s\n' "${verified}" >&2
+    fail "systemd-analyze refused the units of this release; nothing was stopped or changed"
+  fi
+  for name in "${units_plan[@]}"; do
+    [[ -f ${units_dir}/${name} ]] || continue
+    replaced="${work}/units.replaced/${name}"
+    [[ -f ${replaced} ]] || replaced=/dev/null
+    while IFS= read -r line; do
+      units_report+="  ${name}: ${line}"$'\n'
+    done < <(unexplained_lines "${work}/units/${name}" "${replaced}" "${units_dir}/${name}")
+  done
+}
+
+# Once the new release is in place and before anything starts: saves the files the new units replace and writes them.
+install_units() {
+  (( ${#units_plan[@]} )) || return 0
+  local name role dropin saved="${work}/units.installed" dropins=()
+  mkdir -- "${saved}"
+  for name in "${units_plan[@]}"; do
+    [[ ! -f ${units_dir}/${name} ]] || cp -a -- "${units_dir}/${name}" "${saved}/"
+  done
+  # compat(remove by 2027-06-30): older upgrades wrote the start check as this drop-in; only their exact file goes.
+  cat > "${work}/aria2-check.conf" <<'UNIT'
+[Service]
+ExecStartPre=/usr/bin/env node --input-type=module -e "import fs from 'node:fs'; if (fs.existsSync('deploy/check-aria2-secret.mjs')) await import('./deploy/check-aria2-secret.mjs')"
+UNIT
+  for role in next worker; do
+    dropin="${prefix}-${role}.service.d/25-vcontrolhub-aria2-check.conf"
+    [[ " ${units_plan[*]} " == *" ${prefix}-${role}.service "* && -f ${units_dir}/${dropin} && ! -L ${units_dir}/${dropin} ]] || continue
+    cmp -s -- "${units_dir}/${dropin}" "${work}/aria2-check.conf" || continue
+    mkdir -p -- "${saved}/${dropin%/*}"
+    cp -a -- "${units_dir}/${dropin}" "${saved}/${dropin}"
+    dropins+=("${dropin}")
+  done
+  units_written=1
+  for name in "${units_plan[@]}"; do install -m 0644 -T -- "${work}/units/${name}" "${units_dir}/${name}"; done
+  for dropin in "${dropins[@]}"; do rm -- "${units_dir:?}/${dropin:?}"; done
+  systemctl daemon-reload
+}
+
+# When the upgrade fails: the replaced files come back and the added units go.
+restore_units() {
+  (( units_written )) || return 0
+  local name
+  for name in "${units_added[@]}"; do rm -f -- "${units_dir:?}/${name:?}" || return 1; done
+  cp -a -- "${work}/units.installed/." "${units_dir}/" || return 1
+  systemctl daemon-reload
+}
+
+# Once the upgrade went through: the replaced files stay with the archived release $1; an added timer is enabled.
+complete_units() {
+  (( units_written )) || return 0
+  local now=(--now)
+  mv -T -- "${work}/units.installed" "$1/systemd-units"
+  if [[ " ${units_added[*]} " == *" ${prefix}-backup.timer "* ]]; then
+    [[ ${SKIP_RESTART:-0} != 1 ]] || now=()
+    systemctl enable "${now[@]}" "${prefix}-backup.timer" || warn "Could not enable ${prefix}-backup.timer; nightly backups stay unscheduled"
+  fi
+}
+
+# What happened to the units, said once at the end; $1 is the archived release.
+report_units() {
+  if [[ -n ${units_note} ]]; then warn "${units_note}"; return 0; fi
+  (( units_written )) || return 0
+  log "Wrote ${units_plan[*]} from the templates of this release; the files they replaced are in $1/systemd-units"
+  [[ -n ${units_report} ]] || return 0
+  warn "These lines of the replaced units are in the templates of neither release and were not kept:"
+  printf '%s' "${units_report}" >&2
+  warn "Settings of your own belong in a drop-in, which upgrades keep: systemctl edit <unit>"
+}
