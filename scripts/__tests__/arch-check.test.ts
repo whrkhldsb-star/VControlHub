@@ -314,6 +314,22 @@ describe("arch measure", () => {
     expect(metrics["legacy.useEffectApiGetFiles"]?.items).toEqual({ "src/app/page.tsx": 1 });
   });
 
+  it("counts imports from one page folder into another, per importing file and folder", () => {
+    const metrics = measured({
+      "src/app/layout.tsx": 'import "@/app/servers/terminal-context"; import "./globals";',
+      "src/app/globals.ts": "",
+      "src/app/servers/terminal-context.tsx": "",
+      "src/app/servers/page.tsx": 'import "./terminal-context"; import "../commands/composer"; import "@/app/commands/picker";',
+      "src/app/commands/composer.tsx": 'import "@/components/command/output"; import "@/lib/command";',
+      "src/app/commands/picker.tsx": "",
+      "src/app/commands/__tests__/composer.test.tsx": 'import "@/app/servers/page";',
+      "src/components/command/output.tsx": 'import "@/app/commands/picker";',
+    });
+    expect(metrics["layers.crossPageImports"]).toMatchObject({
+      gate: "capped", value: 3, items: { "src/app/layout.tsx -> servers": 1, "src/app/servers/page.tsx -> commands": 2 },
+    });
+  });
+
   it("exempts the shared loaders only at their canonical paths", () => {
     const hooks = ["api-resource", "team-directory", "user-directory", "resource-polling"];
     const load = 'useEffect(() => api.get("/x"), []);';

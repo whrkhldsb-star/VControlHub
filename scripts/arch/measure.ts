@@ -38,6 +38,13 @@ const SKIP_DIRECTORIES = new Set([".git", "node_modules", ".next", "dist", "cove
 export type ScannedFile = FileFacts & { path: string; loc: number };
 type CommentFile = CommentFacts & { path: string };
 
+/** The page folder of a file under src/app: its first segment, or "(root)" for the files beside the root layout. */
+export function pageFolderOf(path: string): string | null {
+  const match = /^src\/app\/([^/]+)(\/.+)?$/.exec(path);
+  if (!match) return null;
+  return match[2] ? match[1]! : "(root)";
+}
+
 export function isTestFile(path: string): boolean {
   return SOURCE_FILE.test(path) && (path.startsWith("src/test/") || /(?:^|\/)__tests__\//.test(path) || /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(path));
 }
@@ -157,6 +164,19 @@ export function measure(files: readonly ScannedFile[], allPaths: readonly string
     }, 0);
   });
   const effectFetchers = perFile(files, file => Number(file.effectCallsApiGet && UI_LAYER.test(file.path) && !RESOURCE_HOOK.test(file.path)));
+  // What a second page folder needs lives in src/components; each importing file and folder it reaches into is counted.
+  const crossPageImports: Record<string, number> = {};
+  for (const file of files) {
+    const from = pageFolderOf(file.path);
+    if (from === null) continue;
+    for (const specifier of file.imports) {
+      const target = resolveImport(file.path, specifier, exists);
+      const to = target === null ? null : pageFolderOf(target);
+      if (to === null || to === from) continue;
+      const item = `${file.path} -> ${to}`;
+      crossPageImports[item] = (crossPageImports[item] ?? 0) + 1;
+    }
+  }
 
   return [
     { id: "cycles.largestScc", title: "domains in the largest src/lib import cycle", gate: "total", value: size(largestCycle), items: largestCycle },
@@ -175,6 +195,10 @@ export function measure(files: readonly ScannedFile[], allPaths: readonly string
       gate: "capped", value: sum(privateImports), items: privateImports,
     },
     { id: "layers.libReexportsPrisma", title: "src/lib files re-exporting prisma outside db", gate: "set", value: size(libReexportsPrisma), items: libReexportsPrisma },
+    {
+      id: "layers.crossPageImports", title: "imports from one page folder of src/app into another (per importing file and folder)",
+      gate: "capped", value: sum(crossPageImports), items: crossPageImports,
+    },
     { id: "hygiene.auditNamedTests", title: "test files named after an audit model/round/wave/shard", gate: "set", value: size(auditTests), items: auditTests },
     { id: "hygiene.auditComments", title: "audit references in source, test, tooling and Prisma schema comments", gate: "capped", value: sum(auditComments), items: auditComments },
     {
