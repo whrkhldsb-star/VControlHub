@@ -50,7 +50,8 @@ vi.mock("@/lib/logging", () => ({
   createLogger: () => ({ error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() }),
 }));
 vi.mock("ssh2", () => ({ Client: vi.fn() }));
-vi.mock("@/lib/ssh/client", () => ({
+vi.mock("@/lib/ssh/client", async () => ({
+  usesAgentOnly: (await vi.importActual<typeof import("@/lib/ssh/client-connection")>("@/lib/ssh/client-connection")).usesAgentOnly,
   resolveRemoteRealPath: vi.fn(async ({ remotePath }: { remotePath: string }) => remotePath),
   connectSsh: connectSshMock,
   readRemoteFile: readRemoteFileMock,

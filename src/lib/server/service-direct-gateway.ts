@@ -4,7 +4,7 @@ import { withServerExclusive } from "@/lib/ssh/lifecycle-lock";
 import { serverProfileTeamWhere } from "@/lib/auth/team-scope";
 import { BusinessError, NotFoundError, ValidationError } from "@/lib/errors";
 import { serviceT } from "@/lib/i18n/service-locale";
-import { buildSshParamsFromServer, execRemoteCommand, writeRemoteFile } from "@/lib/ssh/client";
+import { buildSshParamsFromServer, execRemoteCommand, usesAgentOnly, writeRemoteFile } from "@/lib/ssh/client";
 import { decryptServerPassword } from "@/lib/ssh/ssh-key-crypto";
 import {
   buildInstallDirectGatewayCommand,
@@ -69,7 +69,7 @@ async function prepareGatewayCommand(
     if (input.enabled) {
       // The gateway gets a key of its own, never the hub's shared secret (see direct-gateway-key.ts).
       const directSecret = deriveDirectGatewayServerKey(getConfiguredDirectAccessSecret(), input.serverId, keyVersion);
-      const usesAgentOnlyTransport = Boolean(ssh.agentServerId && !ssh.privateKey && !ssh.password);
+      const usesAgentOnlyTransport = usesAgentOnly(ssh);
       // SSH keeps the key off the command line. Agent-only transport has no stdin, and its job keeps no text once done.
       if (!usesAgentOnlyTransport) commandStdin = `${directSecret}\n`;
       keyInCommand = usesAgentOnlyTransport;

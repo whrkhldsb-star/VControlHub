@@ -78,7 +78,8 @@ const {
   };
 });
 
-vi.mock("@/lib/ssh/client", () => ({
+vi.mock("@/lib/ssh/client", async () => ({
+  usesAgentOnly: (await vi.importActual<typeof import("@/lib/ssh/client-connection")>("@/lib/ssh/client-connection")).usesAgentOnly,
   resolveRemoteRealPath: vi.fn(async ({ remotePath }: { remotePath: string }) => remotePath),
   createRemoteDirectory: createRemoteDirectoryMock,
   deleteRemoteFile: deleteRemoteFileMock,

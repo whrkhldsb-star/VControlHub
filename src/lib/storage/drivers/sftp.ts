@@ -8,7 +8,7 @@ import { ConflictError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import {
   connectSsh, createRemoteDirectory, deleteRemoteFile, listRemoteDirectory,
-  readRemoteFile, renameRemoteFile, statRemoteEntry, writeRemoteFile,
+  readRemoteFile, renameRemoteFile, statRemoteEntry, usesAgentOnly, writeRemoteFile,
 } from "@/lib/ssh/client";
 import { openSftpChannel, timedSftpRequest, uploadStageName } from "@/lib/ssh/sftp-operations";
 import { resolveStorageRemotePath } from "../remote-containment";
@@ -49,7 +49,7 @@ async function ensureSftpDirectory(sftp: SFTPWrapper, directory: string, signal?
 
 export function createSftpDriver(node: StorageNodeWithCredentials): StorageDriver {
   const credentials = resolveStorageSshCredentials(node);
-  const agentOnly = Boolean(credentials.agentServerId && !credentials.privateKey && !credentials.password);
+  const agentOnly = usesAgentOnly(credentials);
   const capabilities = agentOnly ? sftpAgentCapabilities : storageDriverCapabilities.SFTP;
   const resolve = async (relativePath: string, signal?: AbortSignal) => {
     signal?.throwIfAborted();

@@ -5,7 +5,7 @@ import { openShareResponse } from "../download-stream";
 import type { ResolvedShare } from "../download-access";
 
 const mocks = vi.hoisted(() => ({ connect: vi.fn(), stat: vi.fn(), stream: vi.fn() }));
-vi.mock("@/lib/ssh/client", () => ({ connectSsh: mocks.connect }));
+vi.mock("@/lib/ssh/client", async () => ({ connectSsh: mocks.connect, usesAgentOnly: (await vi.importActual<typeof import("@/lib/ssh/client-connection")>("@/lib/ssh/client-connection")).usesAgentOnly }));
 vi.mock("@/lib/ssh/sftp-credentials", () => ({ resolveStorageSshCredentials: () => ({ password: "test" }) }));
 vi.mock("@/lib/storage/remote-containment", () => ({ assertRemotePathContained: async () => "/base/file" }));
 vi.mock("@/lib/storage/agent-file-client", () => ({ createRemoteStorageClient: () => ({ stat: mocks.stat, stream: mocks.stream }) }));

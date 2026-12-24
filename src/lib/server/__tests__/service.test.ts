@@ -58,7 +58,8 @@ vi.mock("next/cache", () => ({
   revalidatePath: vi.fn(),
 }));
 
-vi.mock("@/lib/ssh/client", () => ({
+vi.mock("@/lib/ssh/client", async () => ({
+  usesAgentOnly: (await vi.importActual<typeof import("@/lib/ssh/client-connection")>("@/lib/ssh/client-connection")).usesAgentOnly,
   buildSshParamsFromServer: vi.fn(async (server: any, sshKey: any) => ({
     host: server.host,
     port: server.port,

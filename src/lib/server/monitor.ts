@@ -1,7 +1,7 @@
 import type { ServerMetrics } from "@/lib/monitoring";
 import { parseNetworkCounter } from "@/lib/monitoring/counters";
 import type { SshEndpointIdentity } from "@/lib/ssh/server-connection-select";
-import { execRemoteCommand, buildSshParamsFromServer } from "@/lib/ssh/client";
+import { execRemoteCommand, buildSshParamsFromServer, usesAgentOnly } from "@/lib/ssh/client";
 import { prisma } from "@/lib/db";
 import { getServerLocale } from "@/lib/i18n/server-locale-cookie";
 import { t } from "@/lib/i18n/service-translations";
@@ -255,7 +255,7 @@ export async function collectServerMetrics(serverId: string, signal?: AbortSigna
 		if (!isUsableMonitorOutput(stdout, metrics)) {
 			return { error: tr("backend.server.monitor.metricsUnavailable"), serverId, connected: true };
 		}
-		return { ...metrics, source: sshParams.agentServerId && !sshParams.privateKey && !sshParams.password ? "agent" : "ssh" };
+		return { ...metrics, source: usesAgentOnly(sshParams) ? "agent" : "ssh" };
 	} catch (err) {
 		if (signal?.aborted) throw err;
 		const message = err instanceof Error ? err.message : tr("backend.server.monitor.unknownError");

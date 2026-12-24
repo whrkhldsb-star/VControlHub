@@ -7,7 +7,7 @@ import { openSftpRead } from "@/lib/ssh/sftp-transfer";
 import { SFTP_TRANSFER_IDLE_TIMEOUT_MS } from "@/lib/ssh/sftp-timeout";
 import { z } from "zod";
 
-import { connectSsh, readRemoteFile } from "@/lib/ssh/client";
+import { connectSsh, readRemoteFile, usesAgentOnly } from "@/lib/ssh/client";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { createLogger } from "@/lib/logging";
 import { getMediaItem } from "@/lib/media/service";
@@ -213,7 +213,7 @@ export async function GET(
 
       let file: Awaited<ReturnType<typeof openSftpRead>> | undefined;
       try {
-        if (connectionCredentials.agentServerId && !connectionCredentials.privateKey && !connectionCredentials.password) {
+        if (usesAgentOnly(connectionCredentials)) {
           const buffer = await readRemoteFile({ ...connectionCredentials, remotePath: normalizedRemotePath });
           const range = parseStorageRange(request.headers.get("range"), buffer.length);
           if (range instanceof Response) return range;

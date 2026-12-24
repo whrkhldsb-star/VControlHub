@@ -7,6 +7,7 @@ export {
   connectSsh,
   createVerifiedSshConfig,
   resolvePinnedCustomerSshHost,
+  usesAgentOnly,
   type SshConnectionParams,
 } from "./client-connection";
 export {

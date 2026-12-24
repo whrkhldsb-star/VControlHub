@@ -26,6 +26,7 @@ import {
   type RemoteTargetType,
   type SshConnectionParams,
 } from "@/lib/ssh/client";
+import { usesAgentOnly } from "./client-connection";
 import type { Stats } from "ssh2";
 import { Readable, PassThrough } from "node:stream";
 import { loadEnabledServerForSftp } from "@/lib/ssh/server-target";
@@ -149,10 +150,6 @@ export function sanitizeFileName(raw: string): string {
 
 async function resolveServerConnection(serverId: string): Promise<SshConnectionParams> {
   return (await loadEnabledServerForSftp(serverId)).ssh;
-}
-
-function isAgentOnly(conn: SshConnectionParams) {
-  return Boolean(conn.agentServerId && !conn.privateKey && !conn.password);
 }
 
 /**
@@ -283,7 +280,7 @@ export async function uploadFile(
 ): Promise<number> {
   const path = sanitizeRemotePath(remotePath);
   const conn = authorizedConnection ?? await resolveServerConnection(serverId);
-  if (isAgentOnly(conn)) {
+  if (usesAgentOnly(conn)) {
     const chunks: Buffer[] = [];
     let size = 0;
     for await (const chunk of sourceStream) {
@@ -393,7 +390,7 @@ export async function downloadFile(
     if (!root.canonical[0]) throw new ForbiddenError();
     return downloadRestrictedFile(conn, root, root.canonical[0], signal);
   }
-  if (isAgentOnly(conn)) {
+  if (usesAgentOnly(conn)) {
     const content = await readRemoteFile({ ...conn, remotePath: path, signal });
     return { stream: Readable.from(content), size: content.length };
   }

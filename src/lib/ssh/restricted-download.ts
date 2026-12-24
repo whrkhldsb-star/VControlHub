@@ -5,6 +5,7 @@ import { t } from "@/lib/i18n/service-translations";
 import { shellQuote } from "@/lib/shell-quote";
 import { windowsSftpPathToNative, WINDOWS_FINAL_PATH_TYPE } from "./windows-path";
 import { AGENT_FILE_MAX_BYTES, connectSsh, createVerifiedSshConfig, execRemoteCommand, type SshConnectionParams } from "./client";
+import { usesAgentOnly } from "./client-connection";
 import { sftpDeadline } from "./sftp-operations";
 import { SFTP_TRANSFER_IDLE_TIMEOUT_MS } from "./sftp-timeout";
 
@@ -63,7 +64,7 @@ try {
 }
 
 export async function downloadRestrictedFile(conn: SshConnectionParams, root: { path: string; windows: boolean }, file: string, signal?: AbortSignal) {
-  const agent = Boolean(conn.agentServerId && !conn.privateKey && !conn.password);
+  const agent = usesAgentOnly(conn);
   // Keep Python imports independent of the remote login's writable working directory and user site.
   const command = root.windows ? windowsReader(root.path, file)
     : ["python3", "-I", "-c", linuxReader(), root.path, file, agent ? "agent" : "stream", conn.username].map(shellQuote).join(" ");

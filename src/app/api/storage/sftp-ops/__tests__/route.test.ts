@@ -126,7 +126,8 @@ vi.mock("@/lib/ssh/ssh-key-crypto", async () => (await import("@/test/ssh-key-cr
   decryptSshPrivateKey: (value: string) => `decrypted:${value}`,
 }));
 
-vi.mock("@/lib/ssh/client", () => ({
+vi.mock("@/lib/ssh/client", async () => ({
+  usesAgentOnly: (await vi.importActual<typeof import("@/lib/ssh/client-connection")>("@/lib/ssh/client-connection")).usesAgentOnly,
   resolveRemoteRealPath: resolveRemoteRealPathMock,
   createRemoteDirectory: createRemoteDirectoryMock,
   deleteRemoteFile: deleteRemoteFileMock,

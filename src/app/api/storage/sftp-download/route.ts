@@ -4,7 +4,7 @@ import { Readable } from "node:stream";
 import { guessContentType } from "@/lib/http/mime-types";
 
 import { SftpNotFileError } from "@/lib/ssh/sftp-transfer";
-import { connectSsh, readRemoteFile } from "@/lib/ssh/client";
+import { connectSsh, readRemoteFile, usesAgentOnly } from "@/lib/ssh/client";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
 
@@ -78,7 +78,7 @@ export async function GET(request: Request) {
       const connection = { ...connectionCredentials, signal: request.signal };
 
       try {
-        if (connectionCredentials.agentServerId && !connectionCredentials.privateKey && !connectionCredentials.password) {
+        if (usesAgentOnly(connectionCredentials)) {
           normalizedRemotePath = await assertRemotePathContained(connection, node.basePath, normalizedRemotePath);
           const buffer = await readRemoteFile({ ...connection, remotePath: normalizedRemotePath });
           const range = parseStorageRange(request.headers.get("range"), buffer.length);

@@ -25,6 +25,7 @@ import { hasCaseInsensitiveLocalPaths, normalizeStorageRelativePath, resolveStor
 import { pinLocalArchiveDirectory } from "@/lib/storage/open-local-file";
 import { normalizeRemoteTargetPath, toClientStorageError } from "@/lib/storage/remote-path";
 import { assertRemotePathContained } from "@/lib/storage/remote-containment";
+import { usesAgentOnly } from "@/lib/ssh/client";
 import { resolveStorageSshCredentials } from "@/lib/ssh/sftp-credentials";
 import type { storageFileQuerySchema } from "@/lib/storage/schema";
 import { isDirectoryEntry } from "./mime-constants";
@@ -164,7 +165,7 @@ export async function downloadDirectoryArchive(
       t("backend.storageHardening.storage.missingConnectionCredentials", locale),
     );
   }
-  if (credentials.agentServerId && !credentials.privateKey && !credentials.password) {
+  if (usesAgentOnly(credentials)) {
     throw new ValidationError(
       apiCopy("apiCopy.pure.agent.nodes.require.target.direct.access.or.an.ssh.fallback.3c9ade65"),
     );

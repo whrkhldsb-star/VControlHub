@@ -14,6 +14,7 @@ import { t } from "@/lib/i18n/service-translations";
 import { resolveStorageSshCredentials } from "./sftp-credentials";
 
 import { buildSshParamsFromServer, resolveRemoteHomeDirectory, type SshConnectionParams } from "./client";
+import { usesAgentOnly } from "./client-connection";
 import { createLogger } from "@/lib/logging";
 import { HostKeyNotPinnedError } from "./refusals";
 
@@ -88,7 +89,7 @@ const HOME_CACHE_MAX = 500;
 const homeCache = new Map<string, { home: string; at: number }>();
 
 async function resolveLinuxHomeRoot(serverId: string, ssh: SshServerTarget["ssh"]): Promise<string | null> {
-  const key = JSON.stringify([serverId, ssh.expectedIdentity?.teamId, ssh.expectedIdentity?.tokenHash, ssh.host, ssh.port, ssh.username, ssh.hostKeySha256, Boolean(ssh.agentServerId && !ssh.privateKey && !ssh.password)]);
+  const key = JSON.stringify([serverId, ssh.expectedIdentity?.teamId, ssh.expectedIdentity?.tokenHash, ssh.host, ssh.port, ssh.username, ssh.hostKeySha256, usesAgentOnly(ssh)]);
   const cached = homeCache.get(key);
   if (cached && Date.now() - cached.at < HOME_CACHE_MS) return cached.home;
   try {

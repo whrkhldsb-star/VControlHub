@@ -17,7 +17,8 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/db", () => ({ prisma: { server: { update: vi.fn(async () => ({})) } } }));
 vi.mock("@/lib/i18n/service-locale", () => ({ serviceT: async () => (key: string) => key }));
-vi.mock("@/lib/ssh/client", () => ({
+vi.mock("@/lib/ssh/client", async () => ({
+  usesAgentOnly: (await vi.importActual<typeof import("@/lib/ssh/client-connection")>("@/lib/ssh/client-connection")).usesAgentOnly,
   buildSshParamsFromServer: mocks.sshParams,
   execRemoteCommand: mocks.execRemoteCommand,
   writeRemoteFile: mocks.writeRemoteFile,

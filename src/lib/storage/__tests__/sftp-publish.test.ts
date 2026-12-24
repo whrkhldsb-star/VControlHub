@@ -7,7 +7,7 @@ import { Writable } from "node:stream";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const connection = vi.hoisted(() => ({ connect: vi.fn() }));
-vi.mock("@/lib/ssh/client", () => ({ connectSsh: connection.connect }));
+vi.mock("@/lib/ssh/client", async () => ({ connectSsh: connection.connect, usesAgentOnly: (await vi.importActual<typeof import("@/lib/ssh/client-connection")>("@/lib/ssh/client-connection")).usesAgentOnly }));
 vi.mock("@/lib/ssh/sftp-credentials", () => ({ resolveStorageSshCredentials: () => ({ password: "test" }) }));
 vi.mock("../remote-containment", () => ({
   resolveStorageRemotePath: async (_node: unknown, relative: string) => ({ remotePath: "/root/" + relative }),

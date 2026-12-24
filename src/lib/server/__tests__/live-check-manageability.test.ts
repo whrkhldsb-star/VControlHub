@@ -9,7 +9,8 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/db", () => ({ prisma: { server: { findUnique: mocks.findUnique } } }));
 vi.mock("@/lib/server/connectivity", () => ({ tcpProbe: mocks.tcpProbe }));
 vi.mock("@/lib/i18n/server-locale-cookie", () => ({ getServerLocale: async () => "en" }));
-vi.mock("@/lib/ssh/client", () => ({
+vi.mock("@/lib/ssh/client", async () => ({
+	usesAgentOnly: (await vi.importActual<typeof import("@/lib/ssh/client-connection")>("@/lib/ssh/client-connection")).usesAgentOnly,
 	buildSshParamsFromServer: vi.fn(async () => ({ host: "web.test", port: 22, username: "root" })),
 	execRemoteCommand: mocks.execRemoteCommand,
 	resolvePinnedCustomerSshHost: vi.fn(async (host: string) => host),

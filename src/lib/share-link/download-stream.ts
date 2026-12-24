@@ -7,7 +7,7 @@ import { apiError } from "@/lib/http/api-error";
 import { nodeStreamToWeb } from "@/lib/http/node-to-web-stream";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { t, type Locale } from "@/lib/i18n/service-translations";
-import { connectSsh, readRemoteFile, statRemoteEntry } from "@/lib/ssh/client";
+import { connectSsh, readRemoteFile, statRemoteEntry, usesAgentOnly } from "@/lib/ssh/client";
 import { openSftpRead } from "@/lib/ssh/sftp-transfer";
 import { SFTP_TRANSFER_IDLE_TIMEOUT_MS } from "@/lib/ssh/sftp-timeout";
 import { openManagedArchive } from "@/lib/storage/archive-access";
@@ -154,10 +154,7 @@ export async function openShareResponse(
     }
     let client: Client | null = null;
     try {
-      const agentOnly = Boolean(
-        credentials.agentServerId && !credentials.privateKey && !credentials.password,
-      );
-      if (agentOnly) {
+      if (usesAgentOnly(credentials)) {
         if (wantsArchive) {
           return apiError({
             code: "VALIDATION_FAILED",

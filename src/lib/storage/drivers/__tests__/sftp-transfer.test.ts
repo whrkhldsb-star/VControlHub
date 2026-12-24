@@ -5,7 +5,7 @@ import { createSftpDriver } from "../sftp";
 import { SFTP_TRANSFER_IDLE_TIMEOUT_MS } from "@/lib/ssh/sftp-timeout";
 
 const connect = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/ssh/client", () => ({ connectSsh: connect }));
+vi.mock("@/lib/ssh/client", async () => ({ connectSsh: connect, usesAgentOnly: (await vi.importActual<typeof import("@/lib/ssh/client-connection")>("@/lib/ssh/client-connection")).usesAgentOnly }));
 vi.mock("@/lib/ssh/sftp-credentials", () => ({ resolveStorageSshCredentials: () => ({ password: "test" }) }));
 vi.mock("../../remote-containment", () => ({
   resolveStorageRemotePath: async (_node: unknown, path: string) => ({ remotePath: "/root/" + path }),
