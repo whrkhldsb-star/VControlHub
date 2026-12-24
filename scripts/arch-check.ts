@@ -57,6 +57,7 @@ function main(): number {
   console.log(`arch:check: ${files.length} production files measured in ${((Date.now() - started) / 1000).toFixed(1)}s`);
   console.log(formatTable(metrics, baseline).join("\n"));
   if (process.argv.includes("--verbose")) printItems(metrics);
+  for (const warning of metrics.flatMap((metric) => metric.warnings ?? [])) console.log(`warning: ${warning}`);
 
   if (process.argv.includes("--write-baseline")) {
     if (comparison && comparison.regressions.length > 0 && !process.argv.includes("--allow-regression")) {

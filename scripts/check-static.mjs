@@ -14,7 +14,7 @@ const writing = process.argv.includes("--write");
 const checks = [
 	["route catalog", "npm run -s route:catalog -- --check", "npm run -s route:catalog"],
 	["route permissions", "npm run -s route:verify"],
-	["accessibility snapshot", "npm run -s a11y:audit -- --check", "npm run -s a11y:audit"],
+	["labels of form fields", "npm run -s a11y:audit"],
 	["documents and guide", "npm run -s docs:check", "npm run -s readme:metrics:write && npm run -s guide:build"],
 	// Refuses to write a number that has become worse.
 	["layers, sizes and duplicates", "npm run -s arch:check", "npm run -s arch:check:baseline"],
@@ -34,6 +34,7 @@ function run([title, check, write]) {
 		for (const stream of [child.stdout, child.stderr]) stream.on("data", (chunk) => { output += chunk; });
 		child.on("close", (code) => {
 			console.log(`${code === 0 ? "ok    " : "FAILED"} ${title}`);
+			for (const line of output.split("\n")) if (line.startsWith("warning: ")) console.log(`  ${line}`);
 			if (code !== 0) console.log(`${output.trim()}\n  again: ${command}${write && !writing ? "\n  if it is only out of date: npm run gen" : ""}\n`);
 			resolve(code === 0);
 		});

@@ -71,7 +71,7 @@ const nextConfig: NextConfig = {
 	async headers() {
 		return [
 			{
-				// Service worker (TR-033 PWA) must be served with the correct
+				// Service worker must be served with the correct
 				// Content-Type and Cache-Control so the browser can pick it up
 				// and the user always receives the latest version on next visit.
 				source: "/sw.js",
@@ -82,7 +82,7 @@ const nextConfig: NextConfig = {
 				],
 			},
 			{
-				// PWA web manifest (TR-033 PWA) — must be served as webmanifest
+				// PWA web manifest — must be served as webmanifest
 				// so browsers can read it without a 404 or wrong-type fallback.
 				source: "/manifest.webmanifest",
 				headers: [

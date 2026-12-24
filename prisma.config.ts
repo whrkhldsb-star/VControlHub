@@ -6,7 +6,7 @@ import { defineConfig, env } from "prisma/config";
 
 // dotenv keeps the first value it sees, so the most specific file comes first:
 // the service's own .env.runtime, then .env.local (the installer's file), then
-// .env. The old order let .env override .env.local (A10-03).
+// .env.
 const envFiles = [".env.runtime", ".env.local", ".env"].map((name) => resolve(process.cwd(), name)).filter((path) => existsSync(path));
 
 if (envFiles.length > 0) {

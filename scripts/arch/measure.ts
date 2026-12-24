@@ -31,8 +31,8 @@ const UI_LAYER = /^src\/(?:app|components|lib\/hooks|lib\/ui)\//;
 const RESOURCE_HOOK = /^src\/lib\/hooks\/use-(?:api-resource|team-directory|user-directory|resource-polling)\.ts$/;
 
 const SOURCE_FILE = /\.(?:[cm]?[jt]sx?)$/;
-/** Tooling held to the comment rule besides production sources: scripts, deploy, root shell scripts and the schema. */
-export const TOOL_COMMENT_PATHS = /^(?:(?:scripts|deploy)\/.*\.(?:[cm]?[jt]sx?|sh)|[^/]+\.sh|prisma\/schema\.prisma)$/;
+/** Tooling held to the comment rule besides production sources: scripts, deploy, root shell scripts, configuration and the schema. */
+export const TOOL_COMMENT_PATHS = /^(?:(?:scripts|deploy)\/.*\.(?:[cm]?[jt]sx?|sh)|[^/]+\.sh|[^/]+\.config\.[cm]?[jt]s|prisma\/schema\.prisma)$/;
 const SKIP_DIRECTORIES = new Set([".git", "node_modules", ".next", "dist", "coverage", "tmp"]);
 
 export type ScannedFile = FileFacts & { path: string; loc: number };
@@ -113,6 +113,9 @@ function cycleDiagnostics(kind: string, groups: Record<string, number>): string[
   ];
 }
 
+/** Dozens of markers share one date: from two weeks before it everybody reads a warning, and only a month after it they stop a change. */
+const COMPAT_WARNING_DAYS = 14, COMPAT_GRACE_DAYS = 30;
+
 export function measure(files: readonly ScannedFile[], allPaths: readonly string[], toolComments: readonly CommentFile[] = [], now = new Date()): Metric[] {
   const known = new Set(allPaths);
   const exists = (path: string) => known.has(path);
@@ -132,8 +135,11 @@ export function measure(files: readonly ScannedFile[], allPaths: readonly string
   const auditTests = asSet(allPaths.filter((path) => isTestFile(path) && AUDIT_TEST_NAME.test(path)));
   const comments = [...files, ...toolComments];
   const auditComments = perFile(comments, file => file.auditCommentLines.length);
-  const today = now.toISOString().slice(0, 10);
-  const expiredCompat = perFile(comments, file => file.compatDates.filter(date => date < today).length);
+  const compatBefore = (days: number) => {
+    const day = new Date(now.getTime() + days * 86_400_000).toISOString().slice(0, 10);
+    return perFile(comments, file => file.compatDates.filter(date => date < day).length);
+  };
+  const expiredCompat = compatBefore(-COMPAT_GRACE_DAYS), dueCompat = compatBefore(COMPAT_WARNING_DAYS);
   const shims = perFile(files, file => Number(file.undatedReexportShim));
   const sizeFiles = files.filter(file => !OVERSIZED_EXEMPT.test(file.path));
   const oversized = perFile(sizeFiles, file => file.loc > OVERSIZED_LOC ? file.loc : 0);
@@ -171,7 +177,10 @@ export function measure(files: readonly ScannedFile[], allPaths: readonly string
     { id: "layers.libReexportsPrisma", title: "src/lib files re-exporting prisma outside db", gate: "set", value: size(libReexportsPrisma), items: libReexportsPrisma },
     { id: "hygiene.auditNamedTests", title: "test files named after an audit model/round/wave/shard", gate: "set", value: size(auditTests), items: auditTests },
     { id: "hygiene.auditComments", title: "audit references in source, test, tooling and Prisma schema comments", gate: "capped", value: sum(auditComments), items: auditComments },
-    { id: "hygiene.expiredCompat", title: "compatibility markers past their UTC removal date", gate: "total", value: sum(expiredCompat), items: expiredCompat },
+    {
+      id: "hygiene.expiredCompat", title: "compatibility markers a month past their UTC removal date", gate: "total", value: sum(expiredCompat), items: expiredCompat,
+      warnings: sum(dueCompat) ? [`${sum(dueCompat)} compatibility markers have reached their removal date or will within two weeks. Remove what they keep: a month after the date they stop every change. In ${Object.keys(dueCompat).join(", ")}`] : [],
+    },
     { id: "hygiene.undatedReexportShims", title: "pure re-export shims without a removal date", gate: "set", value: size(shims), items: shims },
     {
       id: "hygiene.crossDomainReexports", title: "names non-index src/lib files forward from another domain without a dated compat comment",

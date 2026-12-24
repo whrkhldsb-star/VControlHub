@@ -17,6 +17,8 @@ export type Metric = BaselineMetric & {
   id: string;
   /** Informational output for --verbose, excluded from the baseline and comparisons. */
   diagnostics?: string[];
+  /** Said by every run, also one that passes. */
+  warnings?: string[];
 };
 
 export type BaselineMetric = { title: string; gate: Gate; value: number; items: Record<string, number> };

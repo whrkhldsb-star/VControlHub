@@ -146,15 +146,14 @@ describe("arch measure", () => {
     expect(metrics["hygiene.expiredCompat"]?.items).toEqual(violations);
   });
 
-  it("fails the ratchet only after the UTC removal day", () => {
-    const now = new Date("2027-03-30T20:15:00-04:00");
+  it("warns from two weeks before the removal day, and stops a change a month after it", () => {
+    const now = new Date("2027-03-30T20:15:00-04:00"); // 31 March in UTC
     const check = (date: string) => metricsFor({ "src/lib/alias.ts": `// compat(remove by ${date}): old path` }, now);
-    const future = toBaseline(check("2027-04-01"));
-    expect(future.metrics["hygiene.expiredCompat"]?.value).toBe(0);
-    expect(toBaseline(check("2027-03-31")).metrics["hygiene.expiredCompat"]?.value).toBe(0);
-    const past = check("2027-03-30");
-    expect(toBaseline(past).metrics["hygiene.expiredCompat"]?.value).toBe(1);
-    expect(compareToBaseline(past, future).regressions).toMatchObject([{ metric: "hygiene.expiredCompat" }]);
+    const said = (date: string) => check(date).find((metric) => metric.id === "hygiene.expiredCompat")!;
+    expect(said("2027-04-14")).toMatchObject({ value: 0, warnings: [] });
+    for (const date of ["2027-04-13", "2027-03-31", "2027-03-01"]) expect(said(date)).toMatchObject({ value: 0, warnings: [expect.stringContaining("src/lib/alias.ts")] });
+    const past = check("2027-02-28");
+    expect(compareToBaseline(past, toBaseline(check("2027-04-14"))).regressions).toMatchObject([{ metric: "hygiene.expiredCompat" }]);
   });
 
   it("counts each expired marker in source and deployment comments, skipping literal examples", () => {
@@ -163,7 +162,7 @@ describe("arch measure", () => {
       "src/lib/a.ts": `/* ${marker} ${marker} */ const sample = "// ${marker}";`,
       "deploy/package.sh": `echo "# ${marker}" # ${marker}`,
       "agent-files/main.go": `var sample = "// ${marker}" // ${marker}`,
-    }, new Date("2027-04-01T00:00:00Z"));
+    }, new Date("2027-05-01T00:00:00Z"));
     expect(toBaseline(metrics).metrics["hygiene.expiredCompat"]?.value).toBe(4);
   });
 

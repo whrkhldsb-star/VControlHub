@@ -13,10 +13,10 @@ import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { dirname } from "node:path/posix";
 import { setTimeout as delay } from "node:timers/promises";
+import { pathToFileURL } from "node:url";
 import { DOCUMENT } from "./ci-scope.mjs";
 
 const hereOnly = process.argv.includes("--here");
-process.env.CI_SKIP = "1"; // .githooks/pre-push would check everything once more
 const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
 const fail = (message) => { console.error(`\nship: ${message}`); process.exit(1); };
 
@@ -59,6 +59,7 @@ function here(title, command, blameless = () => false) {
 			const passed = left || code === 0;
 			console.log(`  ${left ? "left  " : passed ? "ok    " : "FAILED"} ${title} (${Math.round((Date.now() - from) / 1000)} s${left ? ", GitHub checks it" : ""})`);
 			if (!passed) console.log(output.trim().split(/\r?\n/).slice(-60).join("\n"));
+			else for (const line of output.split("\n")) if (line.trimStart().startsWith("warning: ")) console.log(`         ${line.trim()}`);
 			resolve(passed);
 		});
 	});
@@ -67,14 +68,18 @@ function here(title, command, blameless = () => false) {
 /** Vitest gives a worker one minute to start, and no setting changes that. */
 const workerNeverStarted = (output) => /Timeout (waiting for worker|starting)/.test(output) && !/\bFAIL\b/.test(output);
 
+/** The tests that were changed and those that stand beside a changed file, in its folder or in `__tests__` there. */
+export function testsBeside(changed, tests) {
+	const folders = new Set(changed.map((file) => dirname(file)));
+	return tests.filter((file) => changed.includes(file) || folders.has(dirname(file).replace(/\/__tests__$/, "")));
+}
+
 /**
- * The tests that were changed and those that stand beside a changed file. All tests run on GitHub in four minutes; these
- * find most mistakes in one. (Vitest's own `--changed` reads every module first, which alone takes longer.)
+ * All tests run on GitHub in four minutes; these find most mistakes in one. (Vitest's own `--changed` reads every module
+ * first, which alone takes longer.)
  */
 async function nearbyTests(changed) {
-	const folders = new Set(changed.map((file) => dirname(file)));
-	const files = git("ls-files", "*.test.ts", "*.test.tsx").split("\n")
-		.filter((file) => existsSync(file) && (changed.includes(file) || folders.has(dirname(file).replace(/\/__tests__$/, ""))));
+	const files = testsBeside(changed, git("ls-files", "*.test.ts", "*.test.tsx").split("\n").filter((file) => existsSync(file)));
 	if (files.length === 0) return true;
 	if (files.length > 150) {
 		console.log(`  ${files.length} test files stand beside what changed: they run on GitHub`);
@@ -91,10 +96,19 @@ async function reasons(jobId, repository) {
 	return [...new Set((told.length ? told : log.slice(-15)).map((line) => `    ${line.trim().slice(0, 240)}`))].slice(0, 25);
 }
 
-async function findRun(repository, commit) {
+const runsOf = async (repository, commit) => (await ask(`repos/${repository}/actions/workflows/ci.yml/runs?head_sha=${commit}&event=push`)).workflow_runs;
+
+/**
+ * The runs of a commit that ended without success before it was pushed (again). GitHub lists a new run some seconds after
+ * the push, and until then the old one stands first: following that one would report the old failure once more.
+ */
+export const endedBadly = (runs) => new Set(runs.filter((run) => run.status === "completed" && run.conclusion !== "success").map((run) => run.id));
+export const runToFollow = (runs, old) => runs.find((run) => !old.has(run.id));
+
+async function findRun(repository, commit, old) {
 	for (let attempt = 0; attempt < 60; attempt++) {
-		const { workflow_runs: runs } = await ask(`repos/${repository}/actions/workflows/ci.yml/runs?head_sha=${commit}&event=push`);
-		if (runs.length) return runs[0];
+		const run = runToFollow(await runsOf(repository, commit), old);
+		if (run) return run;
 		await delay(3_000);
 	}
 	return fail("GitHub started no CI run for this commit within three minutes.");
@@ -125,38 +139,47 @@ async function secondTries(repository, commit) {
 	return notes.map((note) => note.message).filter((message) => message.startsWith("Passed only on the second try"));
 }
 
-if (git("status", "--porcelain")) fail("commit or remove your changes first.");
-git("fetch", "--quiet", "origin", "main");
-const commit = git("rev-parse", "HEAD"), base = git("rev-parse", "origin/main");
-if (commit === base) fail("main is at this commit already.");
-if (git("merge-base", "HEAD", "origin/main") !== base) fail("main has moved on: rebase onto origin/main first.");
+async function main() {
+	if (git("status", "--porcelain")) fail("commit or remove your changes first.");
+	git("fetch", "--quiet", "origin", "main");
+	const commit = git("rev-parse", "HEAD"), base = git("rev-parse", "origin/main");
+	if (commit === base) fail("main is at this commit already.");
+	if (git("merge-base", "HEAD", "origin/main") !== base) fail("main has moved on: rebase onto origin/main first.");
 
-const changed = git("diff", "--name-only", "--no-renames", "origin/main...HEAD").split("\n").filter(Boolean);
-console.log("ship: on this machine");
-const results = await Promise.all([
-	here("rules and generated files", "npm run -s check:static"),
-	...(changed.every((file) => DOCUMENT.test(file)) ? [] : [
-		here("types", "npm run -s typecheck -- --incremental --tsBuildInfoFile .cache/ship.tsbuildinfo"),
-		here("lint", "npx eslint --max-warnings=0 --cache --cache-strategy content --cache-location .cache/eslint/"),
-		nearbyTests(changed),
-	]),
-]);
-if (!results.every(Boolean)) fail("nothing was pushed.");
-if (hereOnly) process.exit(0);
+	const changed = git("diff", "--name-only", "--no-renames", "origin/main...HEAD").split("\n").filter(Boolean);
+	console.log("ship: on this machine");
+	const results = await Promise.all([
+		here("rules and generated files", "npm run -s check:static"),
+		...(changed.every((file) => DOCUMENT.test(file)) ? [] : [
+			here("types", "npm run -s typecheck -- --incremental --tsBuildInfoFile .cache/ship.tsbuildinfo"),
+			here("lint", "npx eslint --max-warnings=0 --cache --cache-strategy content --cache-location .cache/eslint/"),
+			nearbyTests(changed),
+		]),
+	]);
+	if (!results.every(Boolean)) fail("nothing was pushed.");
+	if (hereOnly) process.exit(0);
 
-const repository = JSON.parse(await gh("repo", "view", "--json", "nameWithOwner")).nameWithOwner;
-const branch = `gate/${commit.slice(0, 12)}`;
-git("push", "--quiet", "--force", "origin", `${commit}:refs/heads/${branch}`);
-const conclusion = await follow(repository, await findRun(repository, commit));
-if (conclusion !== "success") {
+	const repository = JSON.parse(await gh("repo", "view", "--json", "nameWithOwner")).nameWithOwner;
+	const branch = `gate/${commit.slice(0, 12)}`;
+	const old = endedBadly(await runsOf(repository, commit));
+	git("push", "--quiet", "--force", "origin", `${commit}:refs/heads/${branch}`);
+	const conclusion = await follow(repository, await findRun(repository, commit, old));
+	if (conclusion !== "success") {
+		git("push", "--quiet", "origin", "--delete", branch);
+		fail(`CI ended with "${conclusion}". main is unchanged; fix it, commit and ship again.`);
+	}
+	try {
+		git("push", "--quiet", "origin", `${commit}:refs/heads/main`);
+	} catch {
+		git("fetch", "--quiet", "origin", "main");
+		if (git("merge-base", commit, "origin/main") === commit) fail("main has this commit already, together with a later one.");
+		fail(`GitHub did not move main, although CI is green. If somebody was faster, rebase onto origin/main and ship again. The commit is on ${branch}.`);
+	}
 	git("push", "--quiet", "origin", "--delete", branch);
-	fail(`CI ended with "${conclusion}". main is unchanged; fix it, commit and ship again.`);
+	console.log(`\nship: main is at ${commit.slice(0, 12)}.`);
+	for (const message of await secondTries(repository, commit)) console.log(`  look at this: ${message}`);
 }
-try {
-	git("push", "--quiet", "origin", `${commit}:refs/heads/main`);
-} catch {
-	fail(`GitHub did not move main, although CI is green. If somebody was faster, rebase onto origin/main and ship again. The commit is on ${branch}.`);
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+	await main().catch((error) => fail(`${String(error.stderr || error.message).trim().split("\n")[0]}\nIf GitHub or the network was away, run it again: it goes on with the same CI run.`));
 }
-git("push", "--quiet", "origin", "--delete", branch);
-console.log(`\nship: main is at ${commit.slice(0, 12)}.`);
-for (const message of await secondTries(repository, commit)) console.log(`  look at this: ${message}`);
