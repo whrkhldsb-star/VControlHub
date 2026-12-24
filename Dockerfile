@@ -33,6 +33,9 @@ ENV VCONTROLHUB_DEPLOY_MODE=compose
 # `docker-compose` (src/lib/docker/compose-projects.ts). Debian's docker.io
 # has no Compose plugin, so its docker-compose package is installed with it:
 # without either, a project's "Up" could never run from this image.
+# A local drive renames without replacing through python3 (renameat2), for the
+# recycle bin among others; it is named here, not left to docker-compose's
+# dependencies.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
       ca-certificates \
@@ -41,6 +44,7 @@ RUN apt-get update \
       docker-compose \
       openssh-client \
       openssl \
+      python3 \
       sshpass \
     && install -d /usr/share/postgresql-common/pgdg \
     && curl -fsSL --retry 3 --retry-all-errors -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc \

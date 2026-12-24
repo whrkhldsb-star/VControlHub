@@ -32,9 +32,10 @@ export async function renameLocalExclusive(from: string, to: string) {
     }
   } catch (error) {
     // execFile's message includes the entire inline program. Only stderr
-    // describes the syscall that failed.
+    // describes the syscall that failed; a code of ENOENT means python3 or
+    // powershell.exe itself is missing, which is no conflict.
     const failure = error as NodeJS.ErrnoException & { stderr?: string };
-    if (failure.code === "ENOENT" || /FileExistsError|already exists|Exclusive rename unavailable/i.test(failure.stderr ?? ""))
+    if (/FileExistsError|already exists|Exclusive rename unavailable/i.test(failure.stderr ?? ""))
       throw new ConflictError(t("backend.storage.recycledDirectoryConflict"));
     if (/FileNotFoundError/.test(failure.stderr ?? "")) throw new FileSystemError("ENOENT", "Source does not exist");
     throw error;
