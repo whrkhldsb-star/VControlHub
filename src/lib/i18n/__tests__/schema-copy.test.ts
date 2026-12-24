@@ -139,7 +139,7 @@ describe("localizeSchemaMessage", () => {
 
 	it("passes through what is not a schema sentence", () => {
 		// The validation library's own message, already in the request's language; and names every object has.
-		expect(localizeSchemaMessage("数值过小：期望 string >=1 字符", "zh")).toBe("数值过小：期望 string >=1 字符");
+		expect(localizeSchemaMessage("不能为空", "zh")).toBe("不能为空");
 		expect(localizeSchemaMessage("constructor", "zh")).toBe("constructor");
 		expect(isSchemaSentence("toString")).toBe(false);
 	});

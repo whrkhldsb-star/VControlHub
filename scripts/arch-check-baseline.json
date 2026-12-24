@@ -377,7 +377,7 @@
       "items": {
         "src/app/ai/ai-hosted-action-utils.ts": 504,
         "src/components/ssh-terminal-panel.tsx": 554,
-        "src/components/ui-primitives.tsx": 653,
+        "src/components/ui-primitives.tsx": 650,
         "src/lib/ai/hosted-config-change.ts": 629,
         "src/lib/ai/hosted-disclosure.ts": 550,
         "src/lib/alert/service.ts": 592,

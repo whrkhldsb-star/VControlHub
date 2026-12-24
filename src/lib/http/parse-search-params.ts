@@ -83,7 +83,7 @@ export function zodIssueDetails(
     ?? [];
   const locale = currentCopyLocale() ?? "en";
   // A sentence the schema's author wrote names its own subject ("New password must be at least 8 characters");
-  // what the validation library says by itself ("Too small: expected string to have >=8 characters") does not.
+  // what is said about a value whatever the field ("must have at least 8 characters") does not.
   const authored = rawIssues.map((i) => typeof i.message === "string" && isSchemaSentence(i.message));
   const issues = rawIssues.map((i) => ({
     path: Array.isArray(i.path) ? i.path.join(".") : String(i.path ?? ""),

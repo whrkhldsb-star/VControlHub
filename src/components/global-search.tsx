@@ -276,6 +276,8 @@ export function GlobalSearch({
 					aria-activedescendant={flat[selectedIndex] ? `global-search-result-${selectedIndex}` : undefined}
 					aria-autocomplete="list"
 					value={query}
+					// What the search takes at most: a pasted error message is looked for by its beginning.
+					maxLength={80}
 					onChange={(e) => setQuery(e.target.value)}
 					onKeyDown={handleKeyDown}
 					placeholder={t("search.placeholder")}
