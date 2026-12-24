@@ -71,7 +71,7 @@ export async function searchKnowledge(input: {
   knowledgeBaseId?: string;
   limit?: number;
   budget?: KnowledgeBudget;
-  session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">;
+  session: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">;
   /** What a chunk must reach to be returned (default: an explicit search). */
   relevance?: KnowledgeRelevance;
 }): Promise<KnowledgeHit[]> {
@@ -84,8 +84,8 @@ export async function searchKnowledge(input: {
   const tokens = tokenizeQuery(query);
   if (tokens.length === 0 && query.length < 2) return [];
 
-  const team = input.session ? teamWhere(input.session) : {};
-  const filters = [input.session ? rawTeamScope(input.session, Prisma.sql`b."teamId"`) : Prisma.sql`TRUE`];
+  const team = teamWhere(input.session);
+  const filters = [rawTeamScope(input.session, Prisma.sql`b."teamId"`)];
   if (input.knowledgeBaseId) filters.push(Prisma.sql`b.id = ${input.knowledgeBaseId}`);
   const candidateIds = await rankKnowledgeCandidateIds(Prisma.join(filters, " AND "), query, tokens);
   if (candidateIds.length === 0) return [];
@@ -146,7 +146,7 @@ export function formatKnowledgeContext(hits: KnowledgeHit[]): string {
 
 export async function buildKnowledgeContextForPrompt(input: {
   query: string;
-  session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">;
+  session: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">;
   knowledgeBaseId?: string;
   limit?: number;
   budget?: KnowledgeBudget;

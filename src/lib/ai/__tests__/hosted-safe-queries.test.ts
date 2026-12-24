@@ -11,9 +11,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  *
  * 1. A **null scope must not degrade to "no filter"**. The module handles this by
  *    substituting `{ teamId: null }` for the server queries — quarantined legacy
- *    rows rather than everything — and the header on `search_knowledge` spells
- *    out the matching rule for sessions: pass the session through, never force
- *    `currentTeamId: null`.
+ *    rows rather than everything — and `search_knowledge` searches nothing.
  * 2. `list_servers` selects `host`/`username`, which is exactly the material a
  *    cross-tenant leak here would hand to the model (and thus to the user's chat
  *    transcript), so its filter gets its own cases.
@@ -172,19 +170,15 @@ describe("executeServerlessQuery", () => {
 
 	describe("search_knowledge", () => {
 		it("forwards the session so the knowledge query stays team-filtered", async () => {
-			// `searchKnowledge` treats a missing session as "no team filter", so
-			// dropping this argument would search every tenant's documents.
 			await call("search_knowledge", { query: "nginx" });
 			expect(mocks.searchKnowledge).toHaveBeenCalledWith(
 				expect.objectContaining({ query: "nginx", session: operator }),
 			);
 		});
 
-		it("passes undefined rather than a forged empty session when there is no scope", async () => {
-			await call("search_knowledge", { query: "nginx" }, null);
-			expect(mocks.searchKnowledge).toHaveBeenCalledWith(
-				expect.objectContaining({ session: undefined }),
-			);
+		it("searches nothing without a scope to filter by", async () => {
+			expect(await call("search_knowledge", { query: "nginx" }, null)).toMatchObject({ success: false, data: null });
+			expect(mocks.searchKnowledge).not.toHaveBeenCalled();
 		});
 
 		it("coerces a string limit and falls back to 5 for a non-numeric one", async () => {

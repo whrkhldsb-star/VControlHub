@@ -14,6 +14,8 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("knowledge b
 	beforeAll(async () => {
 		assertDisposableTestDatabase();
 		await prisma.team.create({ data: { id: teamId, slug: teamId, name: teamId } });
+		// Documents record who uploaded them.
+		await prisma.user.create({ data: { id: teamId, username: teamId, passwordHash: "fixture" } });
 		const base = Date.now() - 86_400_000;
 		await prisma.knowledgeBase.createMany({
 			data: Array.from({ length: 101 }, (_, i) => ({ id: `${teamId}-${String(i).padStart(3, "0")}`, name: `kb ${i}`, teamId, updatedAt: new Date(base + i * 1000) })),
@@ -29,7 +31,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("knowledge b
 		// and a selected customer cannot be swapped for another in the request.
 		const other = `${teamId}-other`;
 		await expect(createKnowledgeBase({ name: teamId, teamId, session: { ...session, currentTeamId: null } })).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
-		await expect(createKnowledgeBase({ name: teamId, teamId })).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
 		await expect(createKnowledgeBase({ name: teamId, teamId: other, session })).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
 		// A customer that does not exist is not one either, whoever names it.
 		await expect(createKnowledgeBase({ name: teamId, teamId: other, session: admin })).rejects.toMatchObject({ code: "NOT_FOUND" });
@@ -49,7 +50,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("knowledge b
 		// Inject a failure at chunk insertion for only this fixture library.
 		const constraint = "kb_fixture_" + teamId.replace(/-/g, "_");
 		await prisma.$executeRawUnsafe(`ALTER TABLE knowledge_chunks ADD CONSTRAINT "${constraint}" CHECK ("knowledgeBaseId" <> '${baseId}') NOT VALID`);
-		const upload = { title: "atomic", content: "index me", knowledgeBaseId: baseId };
+		const upload = { title: "atomic", content: "index me", knowledgeBaseId: baseId, session };
 		try {
 			await expect(ingestKnowledgeDocument(upload)).rejects.toThrow();
 			expect(await prisma.knowledgeDocument.count({ where: { knowledgeBaseId: baseId } })).toBe(0);
@@ -66,7 +67,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("knowledge b
 		const baseId = teamId + "-002";
 		const admin = { ...session, currentTeamId: null, roles: ["admin" as const] };
 		const upload = { knowledgeBaseId: baseId, title: "archived", content: "archived runbook", session: admin };
-		await ingestKnowledgeDocument({ ...upload, session: undefined });
+		await ingestKnowledgeDocument(upload);
 		expect(await searchKnowledge({ knowledgeBaseId: baseId, query: "archived", session: admin })).toHaveLength(1);
 		await prisma.team.update({ where: { id: teamId }, data: { deletedAt: new Date() } });
 		try {

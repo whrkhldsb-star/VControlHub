@@ -47,6 +47,7 @@ export async function executeServerlessQuery(
   budget?: KnowledgeBudget,
 ): Promise<SafeActionResult | null> {
   if (action.actionType === "search_knowledge") {
+    if (!scope) return scopeRequired(locale);
     const query = typeof action.params.query === "string" ? action.params.query : "";
     const knowledgeBaseId =
       typeof action.params.knowledgeBaseId === "string" ? action.params.knowledgeBaseId : undefined;
@@ -63,8 +64,7 @@ export async function executeServerlessQuery(
       budget,
       knowledgeBaseId,
       limit: Number.isFinite(limit) ? Math.max(1, Math.min(8, Math.trunc(limit))) : 5,
-      // Always pass a session when available so teamWhere applies; never force currentTeamId=null.
-      session: scope ?? undefined,
+      session: scope,
     });
     return {
       success: true,

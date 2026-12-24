@@ -5,7 +5,7 @@
  * - Documents are chunked into overlapping windows (~800 chars / ~120 overlap)
  * - Retrieval ranks chunks by keyword coverage + phrase boost (no external vector DB)
  * - Results are injected into AI chat as grounded context and exposed as a hosted tool
- * - Team scope applied when session has currentTeamId
+ * - Every read and write is scoped to the session's customer: no function takes a call without one
  */
 
 import { apiCopy } from "@/lib/i18n/api-copy";
@@ -37,18 +37,18 @@ export {
 
 const MAX_DOCUMENT_CHARS = 200_000;
 
+type KnowledgeSession = Pick<SessionPayload, "userId" | "roles" | "currentTeamId">;
+
 /**
  * Every active knowledge base in scope. It used to stop at the 100 most
  * recently updated, and the page has no other way to reach an older one:
  * it could not be opened, filled or deleted any more. Read in pages.
  */
-export async function listKnowledgeBases(
-  session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">,
-) {
+export async function listKnowledgeBases(session: KnowledgeSession) {
   const PAGE = 100;
   // Disabled bases are listed too (the page marks them and offers to enable them again): filtered out, a base
   // that was switched off could never be switched back on. Retrieval and ingestion still require an active one.
-  const where = { team: { deletedAt: null }, ...(session ? teamWhere(session) : {}) };
+  const where = { team: { deletedAt: null }, ...teamWhere(session) };
   const bases = [];
   let cursor: { id: string } | undefined;
   do {
@@ -72,7 +72,7 @@ export async function listKnowledgeBases(
 export async function createKnowledgeBase(input: {
   name: string;
   description?: string;
-  session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">;
+  session: KnowledgeSession;
   /** The customer the base belongs to, chosen by an account that works across all customers (none selected). */
   teamId?: string;
 }) {
@@ -82,13 +82,13 @@ export async function createKnowledgeBase(input: {
   // A knowledge base belongs to one customer. With "all customers" selected there is none to put it in: that used
   // to fail with a bare permission error. The customer is now named in the request (only by an account that sees
   // every customer), or the answer says to choose one.
-  const session = input.session ?? { currentTeamId: null };
+  const { session } = input;
   const chosen = input.teamId?.trim();
   let teamId: string | undefined;
   if (session.currentTeamId) {
     if (chosen && chosen !== session.currentTeamId) throw new ValidationError(t("apiAiChat.knowledgeCustomerMismatch"));
     teamId = teamCreateData(session).teamId;
-  } else if (chosen && input.session && seesAllCustomers(input.session)) {
+  } else if (chosen && seesAllCustomers(session)) {
     teamId = chosen;
   } else {
     throw new ValidationError(t("apiAiChat.knowledgeCustomerRequired"));
@@ -96,7 +96,7 @@ export async function createKnowledgeBase(input: {
   return prisma.$transaction(async (tx) => {
     const live = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM teams WHERE id = ${teamId} AND "deletedAt" IS NULL FOR SHARE`;
     if (!live.length) throw new NotFoundError(t("backend.customer.notFound"));
-    return tx.knowledgeBase.create({ data: { name, description: input.description?.trim() || null, createdBy: input.session?.userId ?? null, teamId } });
+    return tx.knowledgeBase.create({ data: { name, description: input.description?.trim() || null, createdBy: session.userId, teamId } });
   });
 }
 
@@ -105,14 +105,14 @@ export const KNOWLEDGE_DOCUMENT_PAGE_SIZE = 100;
 
 export async function getKnowledgeBase(
   id: string,
-  session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">,
+  session: KnowledgeSession,
   /** Documents to skip: later pages of the list (every document stays reachable). */
   documentOffset = 0,
 ) {
   return prisma.knowledgeBase.findFirst({
     where: {
       id,
-      team: { deletedAt: null }, ...(session ? teamWhere(session) : {}),
+      team: { deletedAt: null }, ...teamWhere(session),
     },
     include: {
       documents: {
@@ -136,14 +136,11 @@ export async function getKnowledgeBase(
   });
 }
 
-export async function deleteKnowledgeBase(
-  id: string,
-  session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">,
-) {
+export async function deleteKnowledgeBase(id: string, session: KnowledgeSession) {
   const existing = await getKnowledgeBase(id, session);
   if (!existing) throw new NotFoundError(t("backend.ai.knowledgeBaseNotFound"));
   const deleted = await prisma.knowledgeBase.deleteMany({
-    where: { id, team: { deletedAt: null }, ...(session ? teamWhere(session) : {}) },
+    where: { id, team: { deletedAt: null }, ...teamWhere(session) },
   });
   if (deleted.count === 0) throw new NotFoundError(t("backend.ai.knowledgeBaseNotFound"));
   return { id };
@@ -154,7 +151,7 @@ export async function ingestKnowledgeDocument(input: {
   title: string;
   content: string;
   sourceType?: "TEXT" | "MARKDOWN" | "NOTE";
-  session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">;
+  session: KnowledgeSession;
 }) {
   const kb = await getKnowledgeBase(input.knowledgeBaseId, input.session);
   if (!kb) throw new NotFoundError(t("backend.ai.knowledgeBaseNotFound"));
@@ -190,7 +187,7 @@ export async function ingestKnowledgeDocument(input: {
         contentHash,
         status: "READY",
         chunkCount: chunks.length,
-        createdBy: input.session?.userId ?? null,
+        createdBy: input.session.userId,
       },
     });
     await tx.knowledgeChunk.createMany({
@@ -200,13 +197,11 @@ export async function ingestKnowledgeDocument(input: {
   });
 }
 
-type KnowledgeSession = Pick<SessionPayload, "userId" | "roles" | "currentTeamId">;
-
 /** Rename, describe, disable or enable a knowledge base (a disabled base keeps its documents and answers nothing). */
 export async function updateKnowledgeBase(
   id: string,
   input: { name?: string; description?: string | null; isActive?: boolean },
-  session?: KnowledgeSession,
+  session: KnowledgeSession,
 ) {
   const data: { name?: string; description?: string | null; isActive?: boolean } = {};
   if (input.name !== undefined) {
@@ -217,7 +212,7 @@ export async function updateKnowledgeBase(
   }
   if (input.description !== undefined) data.description = input.description?.trim() || null;
   if (input.isActive !== undefined) data.isActive = input.isActive;
-  const where = { id, team: { deletedAt: null }, ...(session ? teamWhere(session) : {}) };
+  const where = { id, team: { deletedAt: null }, ...teamWhere(session) };
   if (Object.keys(data).length > 0) {
     const updated = await prisma.knowledgeBase.updateMany({ where, data });
     if (!updated.count) throw new NotFoundError(t("backend.ai.knowledgeBaseNotFound"));
@@ -228,9 +223,9 @@ export async function updateKnowledgeBase(
 }
 
 /** One document with its content, for viewing and editing (the list carries no content). */
-export async function getKnowledgeDocument(documentId: string, session?: KnowledgeSession) {
+export async function getKnowledgeDocument(documentId: string, session: KnowledgeSession) {
   const document = await prisma.knowledgeDocument.findFirst({
-    where: { id: documentId, knowledgeBase: { team: { deletedAt: null }, ...(session ? teamWhere(session) : {}) } },
+    where: { id: documentId, knowledgeBase: { team: { deletedAt: null }, ...teamWhere(session) } },
     select: {
       id: true, knowledgeBaseId: true, title: true, sourceType: true, content: true, contentHash: true, status: true,
       chunkCount: true, createdAt: true, updatedAt: true,
@@ -248,7 +243,7 @@ export async function getKnowledgeDocument(documentId: string, session?: Knowled
 export async function updateKnowledgeDocument(
   documentId: string,
   input: { title?: string; content?: string },
-  session?: KnowledgeSession,
+  session: KnowledgeSession,
 ) {
   const existing = await getKnowledgeDocument(documentId, session);
   const data: { title?: string; content?: string; contentHash?: string; chunkCount?: number; status?: string; errorMessage?: null } = {};
@@ -299,12 +294,9 @@ export async function updateKnowledgeDocument(
   });
 }
 
-export async function deleteKnowledgeDocument(
-  documentId: string,
-  session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">,
-) {
+export async function deleteKnowledgeDocument(documentId: string, session: KnowledgeSession) {
   const deleted = await prisma.knowledgeDocument.deleteMany({
-    where: { id: documentId, knowledgeBase: { team: { deletedAt: null }, ...(session ? teamWhere(session) : {}) } },
+    where: { id: documentId, knowledgeBase: { team: { deletedAt: null }, ...teamWhere(session) } },
   });
   if (!deleted.count) throw new NotFoundError(t("backend.ai.documentNotFound"));
   return { id: documentId };
