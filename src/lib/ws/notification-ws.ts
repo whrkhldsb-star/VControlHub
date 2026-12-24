@@ -5,7 +5,7 @@
  *
  * Architecture:
  * - WS server listens on the same port (upgraded from HTTP)
- * - Clients authenticate via cookie or token in query params
+ * - Clients authenticate with the session cookie, never a token in the URL
  * - Server broadcasts notifications to the target user's connections
  * - Falls back gracefully if WS is not available
  */

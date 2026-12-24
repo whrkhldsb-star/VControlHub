@@ -284,7 +284,7 @@ class Handler(SimpleHTTPRequestHandler):
 
 if __name__ == "__main__":
     port = int(os.environ.get("DIRECT_PORT", "31888"))
-    # TR-002: 默认 127.0.0.1，仅本机可访问；显式 DIRECT_BIND=0.0.0.0 才监听全部接口。
+    # 127.0.0.1 unless DIRECT_BIND=0.0.0.0 asks for every interface: reachable from this host only.
     bind = os.environ.get("DIRECT_BIND", "127.0.0.1")
     ROOT_FD = os.open(ROOT, DIRECTORY_FLAGS)
     ThreadingHTTPServer((bind, port), Handler).serve_forever()
@@ -324,8 +324,7 @@ function assertSafeDirectGatewayBind(bind: string) {
 }
 
 /**
- * Caddy install gate shared by both auto-HTTPS branches (TR: duplicated
- * verbatim in the ACME and local-TLS snippets). Prefers the distro package;
+ * Caddy install gate shared by the ACME and the local-TLS branches of auto-HTTPS. Prefers the distro package;
  * fails closed rather than downloading an unsigned remote binary as root.
  */
 function caddyInstallBlock(): string {
@@ -580,7 +579,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 EnvironmentFile=/etc/vcontrolhub-direct.env
-# TR-002: 显式声明 DIRECT_BIND (默认 127.0.0.1)。EnvironmentFile 也注入同名, 此处声明便于 systemctl show 审计。
+# DIRECT_BIND (127.0.0.1 by default) is in the EnvironmentFile too; stated here so systemctl show reports it.
 Environment=DIRECT_BIND=${bind}
 ExecStart=/usr/bin/env python3 /opt/vcontrolhub-direct/server.py
 Restart=always

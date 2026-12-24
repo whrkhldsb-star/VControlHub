@@ -129,7 +129,6 @@ export const MAX_PRE_AUTH_PER_ADDRESS = 12;
 export const MAX_PING_ECHOES_PER_SECOND = 20;
 export const AUTHORIZATION_TIMEOUT_MS = 5_000;
 export const REVALIDATE_INTERVAL_MS = 30_000;
-/** Shares the existing loopback SSH service, but never its protocol or credentials. */
 /** Guacamole status codes guacd reports when Windows refuses the account. */
 export const RDP_STATUS_UNAUTHORIZED = "769";
 export const RDP_STATUS_FORBIDDEN = "771";
