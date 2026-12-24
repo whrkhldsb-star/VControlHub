@@ -29,12 +29,8 @@ export async function readScanJobStatus(id: string) {
   return { jobStatus: job?.status ?? null, logId };
 }
 
-/** Queue a scan for the worker; null when one is already pending or running. */
-export async function requestAiOpsScan(reason: string, notes?: string | null, triggeredById?: string, mode?: AiOpsMode) {
-  return enqueueScanJob(reason, notes, triggeredById, mode);
-}
-
-export async function enqueueScanJob(reason: string, notes?: string | null, triggeredById?: string, mode?: AiOpsMode, scheduledDay?: string) {
+/** Queue a scan for the worker; null when one is already pending or running, or the day's scheduled one was queued. */
+export async function requestAiOpsScan(reason: string, notes?: string | null, triggeredById?: string, mode?: AiOpsMode, scheduledDay?: string) {
   return prisma.$transaction(async (tx) => {
     await lockForTransaction(tx, "ai-ops-scan-enqueue", "global");
     if (scheduledDay) {

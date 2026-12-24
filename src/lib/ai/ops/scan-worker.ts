@@ -26,7 +26,7 @@ import {
   AI_OPS_SCAN_QUEUE_POLL_MS,
   type AiOpsScanWorkerState,
   AI_OPS_SCAN_STATE_KEY,
-  enqueueScanJob,
+  requestAiOpsScan,
 } from "./scan-queue";
 import { runScanTick } from "./scan-job";
 
@@ -209,7 +209,7 @@ function armAiOpsScanTimer(retryMs: number | null) {
       if (now >= dailyDueAt) {
         const { year, month, day } = wallClockInAppTimeZone(new Date(dailyDueAt));
         const scheduledDay = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-        await enqueueScanJob("scheduled", undefined, undefined, undefined, scheduledDay);
+        await requestAiOpsScan("scheduled", undefined, undefined, undefined, scheduledDay);
         state.dailyDueAt = dailyDueAt + millisecondsUntilNextLocalHour(AI_OPS_DEFAULT_SCHEDULE_HOUR, new Date(dailyDueAt));
       } else if (now < retryDueAt) return;
       await runAiOpsScanWorkerOnce("scheduled", { claimOnly: true });

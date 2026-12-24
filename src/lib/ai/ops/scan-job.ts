@@ -24,7 +24,7 @@ import {
   AI_OPS_SCAN_WORKER_ID,
   AI_OPS_SCAN_QUEUE_POLL_MS,
   AI_OPS_SCAN_STATE_KEY,
-  enqueueScanJob,
+  requestAiOpsScan,
 } from "./scan-queue";
 import { collectSystemHealthSignals } from "./scan-signals";
 import { requestProviderAnalysis, buildExplainableReport, buildScan } from "./scan-analysis";
@@ -256,7 +256,7 @@ export async function runScanTick(
     retryAfterMs,
     onBusy: () => logger.warn("Skipping AI ops scan tick because a previous tick is still running", { reason }),
     async beforePoll() {
-      if (!options?.claimOnly) await enqueueScanJob(reason, options?.notes);
+      if (!options?.claimOnly) await requestAiOpsScan(reason, options?.notes);
     },
     async run(context) {
       const completed = await saveScan(context, state, options?.notes);
