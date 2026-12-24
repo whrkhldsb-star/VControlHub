@@ -80,6 +80,7 @@ describe("VpsStatusClient (split fleet surface)", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		window.localStorage.clear();
+		window.history.replaceState(null, "", "/vps-status");
 		vi.useRealTimers();
 		vi.mocked(api.get).mockImplementation(async (input) => {
 			const url = String(input);
@@ -245,6 +246,9 @@ describe("VpsStatusClient (split fleet surface)", () => {
 		expect(card.parentElement!.lastElementChild).toBe(card);
 		// It is no failure: the number of offline servers leaves it out.
 		expect(screen.getByText("离线").closest("article")).toHaveTextContent("0");
+		// And the filter for problems leaves it out as well.
+		await userEvent.setup().click(screen.getByRole("button", { name: "异常" }));
+		expect(screen.queryByText("US Edge")).not.toBeInTheDocument();
 	});
 
 	it("says in the table too why a node could not be sampled", async () => {

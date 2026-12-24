@@ -72,13 +72,8 @@ export function useVpsStatusView() {
 			);
 		}
 		if (filter === "issue") {
-			return list.filter(
-				(s) =>
-					s.status === "warning" ||
-					s.status === "critical" ||
-					s.status === "offline" ||
-					s.status === "unknown",
-			);
+			// Switched off is a decision, not a problem.
+			return list.filter((s) => s.enabled && s.status !== "healthy");
 		}
 		return list;
 	}, [overview, filter, namedServer]);
