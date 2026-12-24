@@ -579,7 +579,6 @@ validate_source_target() {
 
 sync_source() {
   log "Syncing application to ${APP_DIR}"
-  validate_source_target
   local source_real app_real catalog_path cloned=0
   source_real="$(realpath -m -- "${SOURCE_DIR}")"
   app_real="$(realpath -m -- "${APP_DIR}")"
