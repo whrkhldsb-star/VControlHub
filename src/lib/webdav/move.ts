@@ -10,6 +10,7 @@ import {
   assertNotRecycled,
   deleteBackingObject,
   getStorageDriverCapabilities,
+  indexPublishedFile,
   isCaseInsensitiveStorageNode,
   lockStorageWriteAccess,
   moveBackingObject,
@@ -186,10 +187,10 @@ export async function handleWebDavMove(
         await dropRowsAt(tx, ctx.storageNodeId, destPath, replacedFile?.id, caseInsensitive);
         if (replacedFile) {
           await tx.fileEntry.delete({ where: { id: entry.id } });
-          await tx.fileEntry.update({
-            where: { id: replacedFile.id },
-            // The kept row describes the moved file from now on, checksum included.
-            data: { mimeType: entry.mimeType, size: entry.size, checksumSha256: entry.checksumSha256 },
+          // The kept row describes the moved file from now on, its checksum with the version it belongs to included.
+          await indexPublishedFile(tx, {
+            storageNodeId: ctx.storageNodeId, relativePath: destPath, occupant: { id: replacedFile.id }, size: entry.size, mimeType: entry.mimeType,
+            content: entry.checksumSha256 ? { checksum: entry.checksumSha256, version: entry.storageVersion } : "unhashed",
           });
         } else {
           // Links to a replaced resource must not serve what moves in.

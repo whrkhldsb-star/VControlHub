@@ -37,7 +37,7 @@ export { readDirectoryIndex } from "./directory-index";
 export { directorySyncFor, indexStorageTree } from "./recursive-index";
 export { syncLocalDirectoryEntries } from "./local-sync";
 export { contentDownloadQuerySchema, validateStorageFileIndex } from "./schema";
-export { writeFileIndex } from "./file-write-index";
+export { indexPublishedFile, writeFileIndex, type PublishedContent } from "./file-write-index";
 export { findAffectedShareIds, moveSharePaths } from "./share-paths";
 
 // Callers authorize the node and path before accessing the backing store.

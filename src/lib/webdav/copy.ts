@@ -10,6 +10,7 @@ import {
   copyVersion,
   createFileEntry,
   deleteBackingObject,
+  indexPublishedFile,
   isCaseInsensitiveStorageNode,
   lockStorageFileOverwrite,
   lockStorageWriteAccess,
@@ -180,17 +181,10 @@ async function performWebDavCopy(input: {
     promoted = true;
 
     if (existingDest) {
-      await prisma.fileEntry.update({
-        where: { id: existingDest.id },
-        data: {
-          name: destName,
-          mimeType: destMime || null,
-          size: BigInt(copiedSize),
-          // As the file manager's copy: the replaced bytes' checksum goes, the copy is not hashed.
-          checksumSha256: null,
-          entryType: "FILE",
-          isDeleted: false,
-        },
+      // As the file manager's copy: the replaced bytes' checksum goes, the copy is not hashed.
+      await indexPublishedFile(prisma, {
+        storageNodeId: ctx.storageNodeId, relativePath: destPath, occupant: { id: existingDest.id, name: destName },
+        size: copiedSize, mimeType: destMime || null, content: "unhashed",
       });
     } else {
       // Recycle rows without bytes still hold the unique slot.

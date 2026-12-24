@@ -1,11 +1,12 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
+import { syncLocalDirectoryEntries } from "@/lib/storage";
 
 import { handleWebDavCopy, handleWebDavGetHead, handleWebDavDelete, handleWebDavMove, handleWebDavPropFind, handleWebDavPut } from "../handler";
 import { buildWebDavHref } from "../handler-internals";
@@ -326,10 +327,14 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("WebDAV MOVE
     expect(await status(handleWebDavCopy(ctx("copy-source.txt"), request("COPY", "copy-target.txt")))).toBe(204);
     expect(await checksumOf(copyTarget.id)).toBeNull();
 
-    // A move brings its own file: the kept row takes the moved file's checksum, as it takes its size.
-    await withChecksum("move-source.txt", "moved bytes", "c".repeat(64));
+    // A move brings its own file: the kept row takes the moved file's checksum with the version it was taken of, as
+    // it takes its size, so the next listing still finds it describing that file.
+    const moved = await withChecksum("move-source.txt", "moved bytes", "c".repeat(64));
+    await prisma.fileEntry.update({ where: { id: moved.id }, data: { storageVersion: String(statSync(join(root, "move-source.txt")).mtimeMs) } });
     const moveTarget = await withChecksum("move-target.txt", "old", "d".repeat(64));
     expect(await status(handleWebDavMove(ctx("move-source.txt"), request("MOVE", "move-target.txt")))).toBe(204);
+    expect(await checksumOf(moveTarget.id)).toBe("c".repeat(64));
+    expect((await syncLocalDirectoryEntries({ node: { id: prefix, driver: "LOCAL", basePath: root } })).errors).toEqual([]);
     expect(await checksumOf(moveTarget.id)).toBe("c".repeat(64));
   });
 });

@@ -4,7 +4,6 @@ import { captureUploadTarget } from "./upload-target";
 import { assertCanonicalWritePath, assertNotRecycled } from "@/lib/storage/archive-access";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { rm } from "node:fs/promises";
-import path from "node:path";
 
 import { prisma } from "@/lib/db";
 import { BusinessError, UploadFinalizationBusyError, UploadOutcomeUnknownError, ConflictError, ForbiddenError, ValidationError } from "@/lib/errors";
@@ -20,6 +19,7 @@ import { statBackingObject } from "./fs-backend";
 import { assembleMediaUploadToFile, assertUploadDiskReserve, cleanupMediaUploadTempDir } from "./upload-chunks";
 import { cancelMediaUploadSession, completeMediaUploadSession, initMediaUploadSession } from "./upload-session";
 import { snapshotFileVersionBeforeOverwrite } from "@/lib/storage/file-versions";
+import { indexPublishedFile } from "./file-write-index";
 import { MediaUploadError, type InitMediaUploadInput, type MediaUploadSessionView } from "./upload-types";
 import type { SessionPayload } from "@/lib/auth/session";
 import { seesAllCustomers } from "@/lib/auth/team-scope";
@@ -319,29 +319,16 @@ export async function completeStorageFileUpload(params: {
     throw error;
   }
 
-  const indexData = {
-    name: path.posix.basename(normalizedRelativePath),
-    entryType: "FILE" as const,
-    mimeType: existing.mimeType || null,
-    size: BigInt(byteSize),
-    checksumSha256: assembled.checksum,
-    storageVersion,
-  };
-
   guard.assertHeld();
   await activeLease.assertActive();
   const finalizationToken = activeLease.token;
   const view = await prisma.$transaction(async (tx) => {
     const target = { storageNodeId: existing.storageNodeId!, relativePath: normalizedRelativePath };
     guard.assertHeld();
-    if (existingEntry) {
-      await tx.fileEntry.update({
-        where: { ...target, id: existingEntry.id, updatedAt: existingEntry.updatedAt, isDeleted: false },
-        data: indexData,
-      });
-    } else {
-      await tx.fileEntry.create({ data: { ...target, ...indexData } });
-    }
+    await indexPublishedFile(tx, {
+      ...target, occupant: existingEntry ? { id: existingEntry.id, updatedAt: existingEntry.updatedAt } : undefined,
+      size: byteSize, mimeType: existing.mimeType || null, content: { checksum: assembled.checksum, version: storageVersion },
+    });
     guard.assertHeld();
     const completed = await completeMediaUploadSession({ sessionId, userId: session.userId, checksum: assembled.checksum, allowedStatuses: ["FINALIZING"], finalizationToken, transaction: tx });
     guard.assertHeld();

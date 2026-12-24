@@ -20,6 +20,7 @@ import {
   assertStorageAccess,
   FileOperationUncertainError,
   freeBytesOn,
+  indexPublishedFile,
   lockStorageWriteAccess,
   MediaUploadError,
   releaseStorageQuotaGuard,
@@ -225,13 +226,11 @@ export function transferFileWriter(input: WriterInput): CopyFileWriter {
         }));
       }
       const indexedPath = occupant?.relativePath ?? destination;
-      const content = { size: BigInt(read.size), mimeType: sourceRow?.mimeType, checksumSha256: version === null ? null : read.checksum, storageVersion: version };
       await indexCopy(context, async tx => {
         assertHeld();
-        await tx.fileEntry.upsert({
-          where: { storageNodeId_relativePath: { storageNodeId: target.id, relativePath: indexedPath } },
-          create: { storageNodeId: target.id, relativePath: indexedPath, name: path.posix.basename(indexedPath), entryType: "FILE", ...content },
-          update: content,
+        await indexPublishedFile(tx, {
+          storageNodeId: target.id, relativePath: indexedPath, size: read.size, mimeType: sourceRow?.mimeType,
+          content: { checksum: read.checksum, version },
         });
         assertHeld();
       });

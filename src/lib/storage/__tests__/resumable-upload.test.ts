@@ -12,7 +12,7 @@ const {
   writeBufferMock,
   fileEntryFindFirstMock,
   fileEntryUpdateMock,
-  fileEntryCreateMock,
+  fileEntryUpsertMock,
   sessionFindFirstMock,
   sessionUpdateManyMock,
   webdavStatMock,
@@ -25,7 +25,7 @@ const {
   writeBufferMock: vi.fn(),
   fileEntryFindFirstMock: vi.fn(),
   fileEntryUpdateMock: vi.fn(),
-  fileEntryCreateMock: vi.fn(),
+  fileEntryUpsertMock: vi.fn(),
   sessionFindFirstMock: vi.fn(),
   sessionUpdateManyMock: vi.fn(),
   webdavStatMock: vi.fn(),
@@ -70,7 +70,7 @@ vi.mock("@/lib/db", () => ({
       findMany: vi.fn(async () => []),
       findUnique: vi.fn(async () => null),
       update: fileEntryUpdateMock,
-      create: fileEntryCreateMock,
+      upsert: fileEntryUpsertMock,
     },
   },
 }));
@@ -105,7 +105,7 @@ describe("completeStorageFileUpload", () => {
       return "/data/docs/report.bin";
     });
     fileEntryFindFirstMock.mockResolvedValue(null);
-    fileEntryCreateMock.mockResolvedValue({ id: "fe_1" });
+    fileEntryUpsertMock.mockResolvedValue({ id: "fe_1" });
     completeMock.mockResolvedValue({
       id: "sess_1",
       status: "COMPLETED",
@@ -148,8 +148,8 @@ describe("completeStorageFileUpload", () => {
       "/tmp/assembled-fixture",
       expect.objectContaining({ onVersion: expect.any(Function) }),
     );
-    expect(fileEntryCreateMock).toHaveBeenCalledWith(expect.objectContaining({
-      data: expect.objectContaining({
+    expect(fileEntryUpsertMock).toHaveBeenCalledWith(expect.objectContaining({
+      create: expect.objectContaining({
         storageNodeId: "node_local",
         name: "report.bin",
         relativePath: "docs/report.bin",
@@ -180,13 +180,10 @@ describe("completeStorageFileUpload", () => {
       session: { userId: "user_1" } as never,
     });
     expect(fileEntryUpdateMock).toHaveBeenCalledWith(expect.objectContaining({
-      where: { id: "fe_existing", storageNodeId: "node_local", relativePath: "docs/report.bin", isDeleted: false, updatedAt },
-      data: expect.objectContaining({
-        name: "report.bin",
-        size: BigInt(11),
-      }),
+      where: { id: "fe_existing", storageNodeId: "node_local", isDeleted: false, updatedAt },
+      data: expect.objectContaining({ size: BigInt(11) }),
     }));
-    expect(fileEntryCreateMock).not.toHaveBeenCalled();
+    expect(fileEntryUpsertMock).not.toHaveBeenCalled();
   });
 
   it("does not recreate a row that was recycled before the guarded index update", async () => {
@@ -199,7 +196,7 @@ describe("completeStorageFileUpload", () => {
     });
     await expect(completeStorageFileUpload({ sessionId: "sess_1", session: { userId: "user_1" } as never }))
       .rejects.toMatchObject({ code: "UPLOAD_OUTCOME_UNKNOWN" });
-    expect(fileEntryCreateMock).not.toHaveBeenCalled();
+    expect(fileEntryUpsertMock).not.toHaveBeenCalled();
     expect(completeMock).not.toHaveBeenCalled();
   });
 
@@ -330,7 +327,7 @@ describe("completeStorageFileUpload", () => {
 
     expect(assembleMock).not.toHaveBeenCalled();
     expect(writeBufferMock).not.toHaveBeenCalled();
-    expect(fileEntryCreateMock).not.toHaveBeenCalled();
+    expect(fileEntryUpsertMock).not.toHaveBeenCalled();
     expect(sessionUpdateManyMock).toHaveBeenCalledTimes(1);
   });
 

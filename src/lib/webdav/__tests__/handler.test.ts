@@ -816,10 +816,10 @@ describe("webdav handlers", () => {
         where: { storageNodeId: "n1", ...atOrBelow("report.docx", process.platform === "win32"), id: { not: "doc1" } },
       });
       expect(mocks.fileEntryDelete).toHaveBeenCalledWith({ where: { id: "tmp1" } });
-      expect(mocks.fileEntryUpdate).toHaveBeenCalledWith({
-        where: { id: "doc1" },
-        data: { mimeType: "application/msword", size: BigInt(42) },
-      });
+      expect(mocks.fileEntryUpdate).toHaveBeenCalledWith(expect.objectContaining({
+        where: { id: "doc1", storageNodeId: "n1" },
+        data: expect.objectContaining({ mimeType: "application/msword", size: BigInt(42), checksumSha256: null, storageVersion: null }),
+      }));
       expect(mocks.fileEntryUpdate).toHaveBeenCalledTimes(1);
       // Its links keep working; the temporary file's own versions go.
       expect(mocks.shareLink.updateMany).not.toHaveBeenCalled();
@@ -1204,11 +1204,11 @@ describe("webdav handlers", () => {
       expect(mocks.createFileEntry).not.toHaveBeenCalled();
       expect(mocks.fileEntryUpdate).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { id: "dst1" },
+          where: { id: "dst1", storageNodeId: "n1" },
           data: expect.objectContaining({
             size: BigInt(5),
             entryType: "FILE",
-            isDeleted: false,
+            checksumSha256: null,
           }),
         }),
       );

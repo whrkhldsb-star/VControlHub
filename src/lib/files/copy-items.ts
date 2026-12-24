@@ -10,6 +10,7 @@ import {
   assertStorageAccess,
   createManagedFolder,
   FileOperationUncertainError,
+  indexPublishedFile,
   lockStorageWriteAccess,
   pathEquals,
   releaseStaleRecycleHold,
@@ -249,21 +250,9 @@ async function stageAndPromoteFile(
   const indexedDestPath = occupant?.relativePath ?? destination;
   await indexCopy(context, async tx => {
     write.assertHeld();
-    await tx.fileEntry.upsert({
-      where: { storageNodeId_relativePath: { storageNodeId: node.id, relativePath: indexedDestPath } },
-      create: {
-        storageNodeId: node.id,
-        relativePath: indexedDestPath,
-        name: path.posix.basename(indexedDestPath),
-        entryType: "FILE",
-        size: BigInt(result.size),
-        mimeType: sourceIndex?.mimeType,
-      },
-      update: {
-        size: BigInt(result.size),
-        mimeType: sourceIndex?.mimeType,
-        checksumSha256: null,
-      },
+    // The copy is not hashed: what the row said of the replaced bytes goes.
+    await indexPublishedFile(tx, {
+      storageNodeId: node.id, relativePath: indexedDestPath, size: result.size, mimeType: sourceIndex?.mimeType, content: "unhashed",
     });
     write.assertHeld();
   }, write);
