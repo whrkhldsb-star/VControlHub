@@ -9,7 +9,7 @@ import { apiCopy } from "@/lib/i18n/api-copy";
  */
 
 import { withApiRoute } from "@/lib/auth/api-guard";
-import { ForbiddenError } from "@/lib/errors";
+import { ForbiddenError, ValidationError } from "@/lib/errors";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { AI_OPS_DEFAULT_SCHEDULE_HOUR } from "@/lib/ai/ops/types";
@@ -63,17 +63,8 @@ export async function PATCH(request: Request) {
 			// Provider is optional; if omitted, leave the stored value untouched.
 			const providerChanged =
 				body.providerId !== undefined && body.providerId !== previousProvider;
-			if (
-				body.providerId !== undefined &&
-				!VALID_PROVIDER_PATTERN.test(body.providerId)
-			) {
-				return jsonResponse(
-					{
-						error:
-							apiCopy("apiCopy.providerid.can.only.contain.letters.digits.dots.underscores.colo.634437fd"),
-					},
-					{ status: 400 },
-				);
+			if (body.providerId !== undefined && !VALID_PROVIDER_PATTERN.test(body.providerId)) {
+				throw new ValidationError(apiCopy("apiCopy.providerid.can.only.contain.letters.digits.dots.underscores.colo.634437fd"));
 			}
 			const normalizedProviderId = body.providerId?.trim() ?? "";
 			// Only a provider that is being chosen now has to be the caller's own. The one already saved may be
