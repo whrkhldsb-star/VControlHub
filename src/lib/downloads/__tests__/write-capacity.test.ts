@@ -9,6 +9,7 @@ it.each([false, true])("checks each enclosing quota and single-file limit indepe
   const grants = [grant("", null, null), grant("parent", 100, 80), grant("parent/child", 60, 40), grant("sibling", 1, 1)];
   grants[2]!.canWrite = false; // The ancestor grants write; this child's limits still apply.
   const db = {
+    storageNode: { findUnique: vi.fn(async () => ({ driver: "SFTP", basePath: "/data", server: { operatingSystem: "LINUX" } })) },
     userStorageAccess: { findMany: vi.fn(async () => reversed ? grants.reverse() : grants) },
     fileEntry: {
       findFirst: vi.fn(async () => ({ size: BigInt(5) })),

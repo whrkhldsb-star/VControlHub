@@ -55,12 +55,10 @@ export async function getMediaUploadSession(
 			}
 		}
 		if (present.length !== row.receivedChunks.length) {
-			if (prisma.mediaUploadSession?.updateMany) {
-				await prisma.mediaUploadSession.updateMany({
-					where: { id: row.id, status: row.status, updatedAt: row.updatedAt },
-					data: { receivedChunks: present },
-				}).catch(() => undefined);
-			}
+			await prisma.mediaUploadSession.updateMany({
+				where: { id: row.id, status: row.status, updatedAt: row.updatedAt },
+				data: { receivedChunks: present },
+			}).catch(() => undefined);
 			return toUploadSessionView({ ...row, receivedChunks: present });
 		}
 	}

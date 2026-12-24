@@ -370,7 +370,7 @@ export async function previewApprovalPolicyOverrides(
         .findMany({ where: { scopeKey: { in: keys } }, select: { id: true, scopeKey: true } })
         .then((rows) => rows.map((row) => ({ id: row.id, key: row.scopeKey }))),
   );
-  if (counts.create > 0 && typeof prisma.approvalPolicyOverride?.count === "function") {
+  if (counts.create > 0) {
     const existingCount = await prisma.approvalPolicyOverride.count();
     if (existingCount + counts.create > MAX_LOADED_POLICY_OVERRIDES) {
       issues.push({

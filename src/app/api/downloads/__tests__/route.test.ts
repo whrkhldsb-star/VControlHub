@@ -39,6 +39,8 @@ const {
   assertStorageAccessMock: vi.fn<(input: { relativePath?: string | null }) => Promise<StorageAccessDecision>>(() => Promise.resolve({ allowed: true })),
   prismaMock: {
     userStorageAccess: { findMany: vi.fn() },
+    // A download's destination node, read for its quota and its recycle bin.
+    storageNode: { findUnique: vi.fn(async () => ({ driver: "SFTP", basePath: "/srv/cloud", server: { operatingSystem: "LINUX" } })) },
     $queryRaw: vi.fn(),
     $transaction: vi.fn(),
     server: { findUnique: vi.fn() },

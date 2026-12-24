@@ -24,7 +24,8 @@ vi.mock("@/lib/http/rate-limit-presets", () => ({
 const mocks = vi.hoisted(() => ({ completeStorageFileUpload: vi.fn(), auditUserAction: vi.fn(), getStorageFileNode: vi.fn(), assertStorageAccess: vi.fn(), fileEntryFindFirst: vi.fn(), transport: vi.fn() }));
 vi.mock("@/lib/storage/resumable-upload", async (original) => ({ ...((await original()) as Record<string, unknown>), completeStorageFileUpload: mocks.completeStorageFileUpload }));
 vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
-vi.mock("@/lib/db", () => ({ prisma: { fileEntry: { findFirst: mocks.fileEntryFindFirst } } }));
+vi.mock("@/lib/db", () => ({ prisma: { fileEntry: { findFirst: mocks.fileEntryFindFirst },
+	storageNode: { findUnique: async () => ({ driver: "WEBDAV", basePath: "/", server: null }) } } }));
 
 vi.mock("@/lib/storage/file-content", () => ({ getStorageFileNode: mocks.getStorageFileNode }));
 vi.mock("@/lib/storage/access-control", () => ({ assertStorageAccess: mocks.assertStorageAccess }));

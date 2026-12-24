@@ -35,6 +35,7 @@ vi.mock("@/lib/db", () => {
   return {
     prisma: {
       fileEntry: fileEntryMock,
+      storageNode: { findUnique: vi.fn(async () => ({ driver: "SFTP", basePath: "/srv/storage", server: null })) },
       userStorageAccess: { findMany: vi.fn(async () => []) },
       shareLink: shareLinkMock,
       $executeRaw: executeRaw,

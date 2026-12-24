@@ -101,18 +101,15 @@ async function projectCostEntriesForViewer(records: CostEntryRecord[], session?:
 	const serverRefs = [...new Set(records.flatMap((r) => (r.sourceType === "server_monthly" && r.sourceRef ? [r.sourceRef] : [])))];
 	if (serverRefs.length === 0) return records;
 	const canReadServers = sessionHasPermission(session as SessionPayload, "server:read");
-	let readableIds: Set<string> | null = null;
-	if (canReadServers && prisma.server?.findMany) {
-		const visible = await prisma.server.findMany({
+	const readableIds = new Set(canReadServers
+		? (await prisma.server.findMany({
 			where: { id: { in: serverRefs }, ...serverTeamWhere(session, "read") },
 			select: { id: true },
-		});
-		readableIds = new Set(visible.map((s) => s.id));
-	}
+		})).map((s) => s.id)
+		: []);
 	return records.map((r) => {
 		if (r.sourceType !== "server_monthly" || !r.sourceRef) return r;
-		const allowed = canReadServers && (readableIds === null || readableIds.has(r.sourceRef));
-		if (allowed) return r;
+		if (readableIds.has(r.sourceRef)) return r;
 		return {
 			...r,
 			provider: "VPS",

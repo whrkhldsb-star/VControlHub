@@ -658,7 +658,7 @@ export async function exportAnnouncements(scope: ExportScope, db: ExportDb = pri
 }
 
 export async function exportApprovalPolicyOverrides(scope: ExportScope, db: ExportDb = prisma) {
-  if (scope === "team" || typeof db.approvalPolicyOverride?.findMany !== "function") return [];
+  if (scope === "team") return [];
   const rows = await readAllPages(async (page) => db.approvalPolicyOverride.findMany({
     orderBy: [{ scopeKey: "asc" }, { id: "asc" }],
     ...page,

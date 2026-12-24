@@ -13,7 +13,7 @@ function minimum(a: bigint | null, b: bigint | null) {
 
 /** Admission and staging use every enclosing writable grant, each measured under its own prefix. */
 export async function downloadWriteCapacity(input: Parameters<typeof getStorageWriteCapacity>[0], fileName: string | null,
-  db: Pick<Prisma.TransactionClient, "userStorageAccess" | "fileEntry"> = prisma): Promise<StorageWriteCapacity & { denied?: boolean; replacing?: boolean }> {
+  db: Pick<Prisma.TransactionClient, "userStorageAccess" | "fileEntry" | "storageNode"> = prisma): Promise<StorageWriteCapacity & { denied?: boolean; replacing?: boolean }> {
   const directory = input.relativePath === "." ? "" : input.relativePath;
   const path = normalizeStorageTargetDirectory([directory, fileName].filter(Boolean).join("/"));
   const unlimited = { maxFileBytes: null, remainingBytes: null };
@@ -24,13 +24,10 @@ export async function downloadWriteCapacity(input: Parameters<typeof getStorageW
     select: { canWrite: true, pathPrefix: true, maxFileBytes: true, quotaBytes: true },
   });
   if (!grants.length) return unlimited;
-  const storageNodeModel = (db as { storageNode?: { findUnique?: typeof prisma.storageNode.findUnique } }).storageNode;
-  const node = storageNodeModel?.findUnique
-    ? await storageNodeModel.findUnique({
-      where: { id: input.storageNodeId },
-      select: { driver: true, basePath: true, server: { select: { operatingSystem: true } } },
-    })
-    : null;
+  const node = await db.storageNode.findUnique({
+    where: { id: input.storageNodeId },
+    select: { driver: true, basePath: true, server: { select: { operatingSystem: true } } },
+  });
   const caseInsensitive = isCaseInsensitiveStorageNode(node);
   const { matching, writable } = quotaGrantPolicy(grants, path.path, caseInsensitive);
   if (!writable) return { denied: true, maxFileBytes: BigInt(0), remainingBytes: BigInt(0) };

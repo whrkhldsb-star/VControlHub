@@ -15,7 +15,8 @@ const {
   requireApiPermissionMock: vi.fn(),
   assertStorageAccessMock: vi.fn(),
   prismaMock: {
-    storageNode: { findFirst: vi.fn() },
+    // The node by id answers as the scoped lookup does: the one node of each test.
+    storageNode: { findFirst: vi.fn(), findUnique: vi.fn((args: unknown): unknown => prismaMock.storageNode.findFirst(args)) },
     job: { findUnique: vi.fn(), upsert: vi.fn(), update: vi.fn(), deleteMany: vi.fn() },
     fileEntry: { findFirst: vi.fn(), findMany: vi.fn() },
   },

@@ -5,6 +5,7 @@ const { prismaMock, listRemoteDirectoryMock, remoteStat, unlock } = vi.hoisted((
   prismaMock: {
     // The direct children of the synced directory (readDirectoryIndex), read when stale entries are pruned.
     $queryRaw: vi.fn(async (): Promise<unknown[]> => []),
+    storageNode: { findUnique: vi.fn(async () => ({ driver: "SFTP", basePath: "/", server: { operatingSystem: "LINUX" } })) },
     fileEntry: {
       findFirst: vi.fn(),
       findMany: vi.fn(),

@@ -10,6 +10,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const prismaMock = {
   fileEntry: { findFirst: vi.fn(async () => null) },
+  // The recycle-bin check reads the node a download lands on.
+  storageNode: { findUnique: vi.fn(async () => ({ driver: "SFTP", basePath: "/data", server: { operatingSystem: "LINUX" } })) },
   downloadTask: {
     findUnique: vi.fn(),
     updateMany: vi.fn(),

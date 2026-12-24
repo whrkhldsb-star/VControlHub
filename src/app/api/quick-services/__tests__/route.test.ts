@@ -59,6 +59,7 @@ vi.mock("@/lib/db", () => ({
       findUnique: mocks.serverFindUnique,
     },
     userServerAccess: { findUnique: mocks.userServerAccessFindUnique },
+    quickService: { findMany: async () => [] },
   },
 }));
 vi.mock("@/lib/quick-service/app-source-sync", async original => ({

@@ -61,7 +61,7 @@ vi.mock("../representation", async (original) => ({
 vi.mock("@/lib/db", () => ({
   isUniqueViolation: (e: { code?: string }) => e.code === "P2002",
   prisma: {
-    storageNode: { findFirst: mocks.storageNodeFindFirst },
+    storageNode: { findFirst: mocks.storageNodeFindFirst, findUnique: mocks.storageNodeFindFirst },
     // No recycle-bin rows at the destination unless a test says otherwise.
     fileEntry: {
       aggregate: vi.fn(async () => ({ _sum: { size: BigInt(0) }, _max: { size: BigInt(0) } })),

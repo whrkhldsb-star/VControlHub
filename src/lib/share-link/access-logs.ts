@@ -14,19 +14,7 @@ export async function recordShareAccess(input: {
   userAgent?: string;
 }) {
   try {
-    // Prefer direct model access; fall back to delegate lookup for older
-    // Prisma client shapes so access logs never silently no-op.
-    const model =
-      prisma.shareAccessLog ??
-      (prisma as unknown as { shareAccessLog?: typeof prisma.shareAccessLog }).shareAccessLog;
-    if (!model?.create) {
-      logger.warn("shareAccessLog model unavailable; access log skipped", {
-        shareLinkId: input.shareLinkId,
-        action: input.action,
-      });
-      return;
-    }
-    await model.create({
+    await prisma.shareAccessLog.create({
       data: {
         shareLinkId: input.shareLinkId,
         action: input.action,

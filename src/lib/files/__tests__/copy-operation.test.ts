@@ -62,6 +62,7 @@ vi.mock("@/lib/db", () => ({
       findMany: mocks.many,
       upsert: mocks.upsert,
     },
+    storageNode: { findUnique: async () => ({ driver: "LOCAL", basePath: root, server: null }) },
   },
 }));
 vi.mock("@/lib/auth/team-scope", () => ({

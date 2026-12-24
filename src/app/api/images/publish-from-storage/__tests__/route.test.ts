@@ -43,6 +43,7 @@ vi.mock("@/lib/db", () => ({
     },
     storageNode: {
       findFirst: storageFindUniqueMock,
+      findUnique: storageFindUniqueMock,
     },
     fileEntry: {
       findFirst: fileEntryFindFirstMock,

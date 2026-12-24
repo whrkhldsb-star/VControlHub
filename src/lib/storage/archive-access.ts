@@ -93,34 +93,14 @@ async function resolveCaseInsensitiveRecycle(
   } else if (driver !== undefined && findStorageDriverCapabilities(driver)?.serverBinding !== "ssh") {
     return hasCaseInsensitiveLocalPaths(driver);
   }
-  const storageNodeModel = prisma.storageNode as
-    | {
-        findUnique?: typeof prisma.storageNode.findUnique;
-        findFirst?: typeof prisma.storageNode.findFirst;
-      }
-    | undefined;
-  const node = storageNodeModel?.findUnique
-    ? await storageNodeModel.findUnique({
-        where: { id: storageNodeId },
-        select: {
-          driver: true,
-          basePath: true,
-          server: { select: { operatingSystem: true } },
-        },
-      })
-    : storageNodeModel?.findFirst
-      ? await storageNodeModel.findFirst({
-          where: { id: storageNodeId },
-          select: {
-            driver: true,
-            basePath: true,
-            server: { select: { operatingSystem: true } },
-          },
-        })
-      : undefined;
-  if (node === undefined) {
-    return Boolean(windowsOpenSsh) || hasCaseInsensitiveLocalPaths(driver);
-  }
+  const node = await prisma.storageNode.findUnique({
+    where: { id: storageNodeId },
+    select: {
+      driver: true,
+      basePath: true,
+      server: { select: { operatingSystem: true } },
+    },
+  });
   if (!node) {
     return true;
   }

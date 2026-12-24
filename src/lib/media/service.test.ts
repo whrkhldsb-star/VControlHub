@@ -5,7 +5,7 @@ const { mockPrisma } = vi.hoisted(() => ({
     $queryRaw: vi.fn(),
     $transaction: vi.fn(),
     fileEntry: { findMany: vi.fn(), findFirst: vi.fn(), findUnique: vi.fn() },
-    storageNode: { findMany: vi.fn() },
+    storageNode: { findMany: vi.fn(), findUnique: vi.fn(async () => ({ driver: "SFTP", basePath: "/", server: { operatingSystem: "LINUX" } })) },
     userStorageAccess: { findMany: vi.fn() },
     mediaItem: {
       upsert: vi.fn(),

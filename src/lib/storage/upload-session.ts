@@ -113,21 +113,19 @@ export async function initMediaUploadSession(
 				"storageNodeId requires an authenticated session for ACL checks",
 			);
 		}
-		if (prisma.storageNode?.findFirst) {
-			const linkedNode = await prisma.storageNode.findFirst({
-				where: { id: input.storageNodeId, ...activeCustomerTeamWhere(input.session) },
-				select: { id: true, teamId: true, driver: true },
-			});
-			if (!linkedNode) {
-				throw new MediaUploadError("storage_access_denied", storageAccessDeniedCopy("no_access"));
-			}
-			// The image completion route keeps its storage copy on LOCAL/SFTP only. Refused there, the whole file
-			// had already been sent in chunks; refuse before the first one.
-			if (input.imageDestination && !supportsLinkedStorageCopy(linkedNode.driver)) {
-				throw new MediaUploadError("storage_upload_not_supported", t("backend.storage.uploadNotSupported"));
-			}
-			effectiveTeamId = linkedNode.teamId ?? effectiveTeamId;
+		const linkedNode = await prisma.storageNode.findFirst({
+			where: { id: input.storageNodeId, ...activeCustomerTeamWhere(input.session) },
+			select: { id: true, teamId: true, driver: true },
+		});
+		if (!linkedNode) {
+			throw new MediaUploadError("storage_access_denied", storageAccessDeniedCopy("no_access"));
 		}
+		// The image completion route keeps its storage copy on LOCAL/SFTP only. Refused there, the whole file
+		// had already been sent in chunks; refuse before the first one.
+		if (input.imageDestination && !supportsLinkedStorageCopy(linkedNode.driver)) {
+			throw new MediaUploadError("storage_upload_not_supported", t("backend.storage.uploadNotSupported"));
+		}
+		effectiveTeamId = linkedNode.teamId ?? effectiveTeamId;
 		const access = await assertStorageAccess({
 			session: input.session,
 			storageNodeId: input.storageNodeId,

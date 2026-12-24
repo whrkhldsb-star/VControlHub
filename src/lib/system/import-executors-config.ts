@@ -310,11 +310,8 @@ export async function importApprovalPolicyOverrides(
       });
     },
   });
-  if (typeof tx.approvalPolicyOverride.count === "function") {
-    const totalCount = await tx.approvalPolicyOverride.count();
-    if (totalCount > MAX_LOADED_POLICY_OVERRIDES) {
-      throw new ValidationError("rule_limit_reached", { code: "rule_limit_reached" });
-    }
+  if (await tx.approvalPolicyOverride.count() > MAX_LOADED_POLICY_OVERRIDES) {
+    throw new ValidationError("rule_limit_reached", { code: "rule_limit_reached" });
   }
   return true;
 }

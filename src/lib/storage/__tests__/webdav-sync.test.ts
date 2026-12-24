@@ -6,7 +6,8 @@ const mocks = vi.hoisted(() => ({
   transaction: vi.fn(), queryRaw: vi.fn(),
 }));
 vi.mock("@/lib/storage/file-overwrite-lock", () => ({ lockStorageFileOverwrite: async () => async () => {} }));
-vi.mock("@/lib/db", () => ({ prisma: { fileEntry: mocks.fileEntry, $transaction: mocks.transaction }, isUniqueViolation: () => false }));
+vi.mock("@/lib/db", () => ({ prisma: { fileEntry: mocks.fileEntry, $transaction: mocks.transaction,
+  storageNode: { findUnique: async () => ({ driver: "WEBDAV", basePath: "/", server: null }) } }, isUniqueViolation: () => false }));
 vi.mock("@/lib/logging", () => ({ createLogger: () => ({ warn: mocks.warn }) }));
 vi.mock("../webdav-client", () => ({ createWebDavClient: () => ({ list: mocks.list }) }));
 import { syncWebDavDirectoryEntries } from "../webdav-sync";

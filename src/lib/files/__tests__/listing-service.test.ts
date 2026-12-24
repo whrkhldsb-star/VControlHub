@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionPayload } from "@/lib/auth/session";
 const mocks = vi.hoisted(() => ({recycled:vi.fn(),nodes:vi.fn(),entries:vi.fn(),stats:vi.fn(),query:vi.fn(),counts:vi.fn(),capabilities:vi.fn(),permission:vi.fn(),
   directorySyncFor: vi.fn(), sync: vi.fn(), preferences: vi.fn() }));
-vi.mock("@/lib/db",() => ({prisma:{fileEntry:{findFirst:mocks.recycled},filePreference:{findMany:mocks.preferences}}}));
+vi.mock("@/lib/db",() => ({prisma:{fileEntry:{findFirst:mocks.recycled},filePreference:{findMany:mocks.preferences},
+  storageNode:{findUnique:async () => ({ driver: "SFTP", basePath: "/", server: { operatingSystem: "LINUX" } })}}}));
 vi.mock("../listing-query",() => ({queryFileListing:mocks.query}));
 vi.mock("@/lib/auth/authorization",() => ({sessionHasPermission:mocks.permission}));
 vi.mock("@/lib/storage", async (importOriginal) => ({

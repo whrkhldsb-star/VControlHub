@@ -2,10 +2,10 @@ import { prisma } from "@/lib/db";
 
 /** Probe and installation must reserve the same primary and additional host ports. */
 export async function persistedPortOwners(instanceKey: string, excludeServiceId?: string) {
-	const persistedRows = (await prisma.quickService?.findMany?.({
+	const persistedRows = await prisma.quickService.findMany({
 		where: { instanceKey, ...(excludeServiceId && { id: { not: excludeServiceId } }) },
 		select: { slug: true, port: true, extraPortsJson: true },
-	})) ?? [];
+	});
 	const persistedPortOwner = new Map<number, string>();
 	for (const row of persistedRows) {
 		if (typeof row.port === "number" && row.port > 0) persistedPortOwner.set(row.port, row.slug);

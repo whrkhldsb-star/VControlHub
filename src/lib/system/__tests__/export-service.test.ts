@@ -77,6 +77,7 @@ vi.mock("@/lib/db", () => ({
     },
     storageNode: { findMany: vi.fn(async () => []) },
     userStorageAccess: { findMany: vi.fn(async () => []) },
+    approvalPolicyOverride: { findMany: vi.fn(async () => []) },
     commandTemplate: { findMany: vi.fn(async () => []) },
     quickService: {
       findMany: vi.fn(async () => [

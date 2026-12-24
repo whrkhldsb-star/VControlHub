@@ -42,7 +42,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/db", () => ({
   prisma: {
-    storageNode: { findFirst: mocks.storageNodeFindFirst },
+    storageNode: { findFirst: mocks.storageNodeFindFirst, findUnique: mocks.storageNodeFindFirst },
     // No recycle-bin rows at the destination unless a test says otherwise.
     fileEntry: {
       findFirst: mocks.fileEntryFindFirst,

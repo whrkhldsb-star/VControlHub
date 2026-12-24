@@ -19,7 +19,7 @@ vi.mock("@/lib/http/rate-limit-presets", () => ({
 }));
 
 const mocks = vi.hoisted(() => ({ findFirst: vi.fn(), access: vi.fn(), respond: vi.fn() }));
-vi.mock("@/lib/db", () => ({ prisma: { fileEntry: { findFirst: mocks.findFirst } } }));
+vi.mock("@/lib/db", () => ({ prisma: { fileEntry: { findFirst: mocks.findFirst }, storageNode: { findUnique: async () => node } } }));
 vi.mock("@/lib/storage/access-control", () => ({ assertStorageAccess: mocks.access }));
 vi.mock("@/lib/storage/thumbnail-response", () => ({ respondWithStorageThumbnail: mocks.respond }));
 
@@ -63,7 +63,7 @@ describe("GET /api/files/[id]/thumbnail", () => {
 			.mockResolvedValueOnce({ id: "recycled-pics" });
 		expect((await get()).status).toBe(404);
 		expect(mocks.findFirst).toHaveBeenLastCalledWith(expect.objectContaining({
-			where: { storageNodeId: node.id, isDeleted: true, relativePath: { in: ["pics", "pics/a.png"] } },
+			where: { storageNodeId: node.id, isDeleted: true, relativePath: expect.objectContaining({ in: ["pics", "pics/a.png"] }) },
 		}));
 		expect(mocks.respond).not.toHaveBeenCalled();
 	});
