@@ -1,11 +1,6 @@
 /**
- * Job maintenance — abandon stale PENDING jobs with no known consumer,
- * and finalize stale RUNNING jobs whose lease expired (including attempt-
- * exhausted rows that claimNextJob will never re-claim).
- *
- * Historical migrations / experimental job types (e.g. `playbook.command`)
- * can leave forever-PENDING rows that no worker claims. This keeps the
- * queue honest without reintroducing those dead types.
+ * Job maintenance: every fifteen minutes the steps below clean up after work that crashed, was abandoned or left
+ * history behind, across the domains. Each step is one entry of STEPS.
  */
 import { getRuntimeSettingNumberStrict } from "@/lib/settings/runtime";
 
@@ -51,8 +46,8 @@ const MAINTENANCE_PRUNE_COMPLETED_KEEP_LATEST = 25;
 const jobMaintenanceWorker = createSingletonIntervalWorker({
   globalKey: "__vcontrolhubJobMaintenanceWorker",
   resolveIntervalMs: () => DEFAULT_INTERVAL_MS,
-  tick: (state, reason) => {
-    void runIntervalTick(state, ({ canClaim }) => tick(reason, canClaim));
+  tick: (state) => {
+    void runIntervalTick(state, ({ canClaim }) => tick(canClaim));
   },
   onStarted: (_state, intervalMs) => {
     logger.info("job maintenance worker started", { workerId: WORKER_ID, intervalMs });
@@ -71,278 +66,141 @@ export function abandonOrphanPendingJobs(options?: OrphanJobOptions) {
   }, options);
 }
 
-async function tick(reason: string, canClaim: () => boolean) {
-  // A failed sweep must not starve later steps. Shutdown closes admission between them.
-  async function runStep(name: string, run: () => Promise<void>) {
+type CanClaim = () => boolean;
+
+const note = (message: string, details: Record<string, unknown>) => logger.info(message, { workerId: WORKER_ID, ...details });
+const warn = (message: string, details: Record<string, unknown>) => logger.warn(message, { workerId: WORKER_ID, ...details });
+function reportAbandoned(message: string, { abandoned, ids }: { abandoned: number; ids: string[] }) {
+  if (abandoned > 0) warn(message, { abandoned, ids });
+}
+
+/** In this order, each after the one before; the comment says what would be left behind without it. */
+const STEPS: ReadonlyArray<readonly [name: string, run: (canClaim: CanClaim) => Promise<unknown>]> = [
+  // A waiting job of a type no worker consumes, or one nobody claimed for a week.
+  ["abandon-orphan-pending-jobs", () => abandonOrphanPendingJobs()],
+  // Notices of matters closed without passing by their own settlement.
+  ["settle-notices", () => settleAllNotices()],
+  // One-time views of an installation's secrets past their time.
+  ["expire-install-reveals", () => pruneInstallReveals()],
+  // An outbox head whose job is gone holds back every event queued behind it.
+  ["repair-stranded-itsm-outbox", async (canClaim) => {
+    const { repairStrandedItsmOutboxHeads } = await import("@/lib/itsm/outbox");
+    if (!canClaim()) return;
+    const { repaired } = await repairStrandedItsmOutboxHeads();
+    if (repaired > 0) note("repaired stranded ITSM outbox heads", { repaired });
+  }],
+  // A dead worker's lease holds a concurrency slot, and an attempt-exhausted RUNNING row is claimed by nobody.
+  ["recover-stale-running-jobs", async () => {
+    const { count, recovered, failed } = await recoverStaleRunningJobs({ handlers: staleJobHandlers, staleBefore: new Date() });
+    if (count > 0) warn("recovered stale RUNNING jobs", { recovered: recovered.length, failed: failed.length, recoveredIds: recovered, failedIds: failed });
+  }],
+  // The job is recovered above, its VPS backup record is not: it would stay RUNNING, failed in fact and undeletable.
+  ["abandon-stale-running-vps-backups", async () => reportAbandoned("abandoned stale RUNNING vps backup records", await abandonStaleRunningVpsBackupRecords())],
+  // A record stranded before its claim blocks its server's schedule, which counts PENDING and RUNNING records.
+  ["abandon-stale-pending-vps-backups", async () => reportAbandoned("abandoned stale PENDING vps backup records", await abandonStalePendingVpsBackupRecords())],
+  // Append-only history tables (agent jobs, playbook runs, sync and access logs, ITSM events, upload sessions) have no other cleanup.
+  ["prune-log-tables", async () => {
+    const pruned = await pruneLogTables();
+    if (Object.keys(pruned.deleted).length > 0 || pruned.truncated.length > 0) note("pruned history tables", pruned);
+    const failed = Object.keys(pruned.failed);
+    if (failed.length > 0) throw new Error(`history prune failed for ${failed.join(", ")}`);
+  }],
+  // Conversations started without a question.
+  ["remove-unused-ai-conversations", async () => {
+    const removed = await removeUnusedConversations();
+    if (removed > 0) note("removed unused AI conversations", { removed });
+  }],
+  // A platform backup whose worker died mid-run stays RUNNING, neither voidable nor retryable.
+  ["abandon-stale-running-backups", async () => reportAbandoned("abandoned stale RUNNING backup records", await abandonStaleRunningBackupRecords())],
+  // A download whose page was closed, or whose relay died, stays RUNNING: ask the server how it ended, never guess by age.
+  ["reconcile-stale-running-downloads", async (canClaim) => {
+    const reconciled = await reconcileStaleRunningDownloadTasks();
+    if (!canClaim()) return;
+    const { sweepTerminalRelays } = await import("@/lib/downloads/relay-cleanup");
+    if (!canClaim()) return;
+    await sweepTerminalRelays();
+    if (reconciled.completed > 0 || reconciled.failed > 0) {
+      note("reconciled stale RUNNING download tasks", { completed: reconciled.completed, failed: reconciled.failed, ids: reconciled.ids });
+    }
+  }],
+  // File Agent calls nobody answered in time.
+  ["sweep-expired-file-agent-calls", () => sweepExpiredFileAgentCalls()],
+  // An upload interrupted while it was being finalized keeps all its data for review.
+  ["recover-interrupted-upload-finalizations", async () => {
+    const recovered = await recoverInterruptedFinalizations();
+    if (recovered > 0) warn("upload finalizations require review; retained all data", { recovered });
+  }],
+  // Uploads abandoned mid-flight leave temporary chunks and session rows.
+  ["sweep-expired-upload-sessions", async () => {
+    const swept = await sweepExpiredMediaUploadSessions();
+    if (swept > 0) note("swept expired media upload sessions", { swept });
+  }],
+  // Staging is on disk and shared with the web process: what no session owns any more stays until removed here.
+  ["sweep-orphaned-upload-staging", async () => {
+    const swept = await sweepOrphanedUploadStaging();
+    if (swept.directories > 0 || swept.files > 0) note("removed orphaned upload staging data", swept);
+  }],
+  // Archive extractions whose journal outlived them.
+  ["prune-extraction-intents", async () => {
+    const pruned = await pruneExpiredExtractionIntents();
+    if (pruned.count > 0) note("pruned stale archive extraction intents", { deleted: pruned.count });
+  }],
+  // Thumbnail keys are one-way hashes, so a deleted or replaced medium never reclaims its file: bound age and count.
+  ["prune-thumbnail-cache", async () => {
+    const pruned = await pruneThumbnailCache();
+    if (pruned.deleted > 0) note("pruned media thumbnail cache", { deleted: pruned.deleted, retained: pruned.retained });
+  }],
+  // Events older than 30 days go; each job keeps its newest 200, so one chatty job cannot empty another's timeline.
+  ["prune-job-events", async () => {
+    const olderThan = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+    const pruned = await pruneJobEvents({ olderThan, keepLatest: 200 });
+    if (pruned.count > 0) note("pruned job events", { deleted: pruned.count, olderThan: olderThan.toISOString() });
+  }],
+  // FAILED and CANCELLED jobs of every type, in batches, for the workers that cannot prune their own.
+  ["prune-terminal-jobs", async () => {
+    const pruned = await pruneTerminalJobs();
+    if (pruned.count > 0) note("pruned terminal (FAILED/CANCELLED) jobs", { deleted: pruned.count });
+  }],
+  // The completed history of the busy types whose workers keep it all: the newest 25 per type and a day of it stay,
+  // so one customer's work cannot evict another's, nor a file operation's request id before its retry.
+  ["prune-high-frequency-completed-jobs", async (canClaim) => {
+    const olderThan = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    let deleted = 0;
+    for (const type of MAINTENANCE_PRUNE_COMPLETED_TYPES) {
+      if (!canClaim()) break;
+      deleted += (await pruneCompletedJobsByType({ type, keepLatest: MAINTENANCE_PRUNE_COMPLETED_KEEP_LATEST, olderThan })).count;
+    }
+    if (deleted > 0) note("pruned high-frequency completed jobs", { deleted });
+  }],
+  // A single-device sign-out matters only until that cookie would have expired; its device row goes with it.
+  ["prune-revoked-sessions", async () => {
+    const pruned = await pruneExpiredRevokedSessions();
+    if (pruned.count > 0 || pruned.devices > 0) note("pruned expired session revocations", { deleted: pruned.count, devices: pruned.devices });
+  }],
+  // The fastest-growing table, in bounded batches; a retention of 0 days keeps everything.
+  ["prune-audit-logs", async (canClaim) => {
+    const retentionDays = await getRuntimeSettingNumberStrict("retention.auditLogDays");
+    if (!canClaim()) return;
+    const pruned = await pruneAuditLogs({ retentionDays });
+    if (pruned.deleted > 0 || pruned.truncated) {
+      note("pruned audit logs", { deleted: pruned.deleted, retentionDays: pruned.retentionDays, truncated: pruned.truncated });
+    }
+  }],
+];
+
+/** A failed step is logged and the next one runs; a shutdown stops between steps. */
+async function tick(canClaim: CanClaim) {
+  for (const [step, run] of STEPS) {
     if (!canClaim()) return;
     try {
-      await run();
+      await run(canClaim);
     } catch (error) {
       logger.error("job maintenance step failed", {
         workerId: WORKER_ID,
-        step: name,
+        step,
         error: error instanceof Error ? error.message : String(error),
       });
     }
-  }
-
-  try {
-    await runStep("abandon-orphan-pending-jobs", async () => {
-      await abandonOrphanPendingJobs();
-    });
-    await runStep("settle-notices", async () => { await settleAllNotices(); });
-    await runStep("expire-install-reveals", async () => { await pruneInstallReveals(); });
-
-    await runStep("repair-stranded-itsm-outbox", async () => {
-      const { repairStrandedItsmOutboxHeads } = await import("@/lib/itsm/outbox");
-      if (!canClaim()) return;
-      const res = await repairStrandedItsmOutboxHeads();
-      if (res.repaired > 0) {
-        logger.info("repaired stranded ITSM outbox heads", { workerId: WORKER_ID, repaired: res.repaired });
-      }
-    });
-
-    // Free concurrency slots held by dead workers: re-queue retryable expired
-    // leases, terminal-fail attempt-exhausted RUNNING rows. Without this,
-    // recoverStaleRunningJobs is only unit-tested and claimNextJob alone cannot
-    // clear attempts>=maxAttempts zombies.
-    await runStep("recover-stale-running-jobs", async () => {
-      const staleBefore = new Date();
-      const recovered = await recoverStaleRunningJobs({ handlers: staleJobHandlers, staleBefore });
-      if (recovered.count > 0) {
-        logger.warn("recovered stale RUNNING jobs", {
-          workerId: WORKER_ID,
-          recovered: recovered.recovered.length,
-          failed: recovered.failed.length,
-          recoveredIds: recovered.recovered,
-          failedIds: recovered.failed,
-        });
-      }
-    });
-
-    // VpsBackupRecord rows are downstream of the jobs recovered above but are
-    // NOT touched by recoverStaleRunningJobs (which only finalizes Job rows).
-    // Without this, a worker that dies mid-backup (OOM/SIGKILL, so the in-proc
-    // catch never runs) leaves the record stuck RUNNING forever — invisible as a
-    // failure and un-deletable (deleteVpsBackupRecord refuses RUNNING rows).
-    await runStep("abandon-stale-running-vps-backups", async () => {
-      const abandoned = await abandonStaleRunningVpsBackupRecords();
-      if (abandoned.abandoned > 0) {
-        logger.warn("abandoned stale RUNNING vps backup records", {
-          workerId: WORKER_ID,
-          abandoned: abandoned.abandoned,
-          ids: abandoned.ids,
-        });
-      }
-    });
-
-    // PENDING VpsBackupRecords are stranded when a worker dies/throws BEFORE the
-    // PENDING→RUNNING CAS (transient DB error on the pre-claim findUnique/initial
-    // heartbeat, or OOM/redeploy in that window). The RUNNING reaper above cannot
-    // see them, and an orphaned PENDING row permanently wedges that server's
-    // schedule via dispatchDueVpsBackupSchedules' overlap guard (counts
-    // PENDING+RUNNING). Mirror of the LOCAL path's stale-PENDING sweep.
-    await runStep("abandon-stale-pending-vps-backups", async () => {
-      const abandoned = await abandonStalePendingVpsBackupRecords();
-      if (abandoned.abandoned > 0) {
-        logger.warn("abandoned stale PENDING vps backup records", {
-          workerId: WORKER_ID,
-          abandoned: abandoned.abandoned,
-          ids: abandoned.ids,
-        });
-      }
-    });
-
-    // LOCAL BackupRecords have the same crashed-mid-run gap as VPS: the backup
-    // job-worker's own sweep only clears stale PENDING, and a worker killed
-    // mid-run (OOM/SIGKILL) strands the record RUNNING forever — un-voidable and
-    // un-retryable. Reap them here alongside the VPS RUNNING reaper.
-    // Append-only history tables (agent jobs, playbook runs, sync logs, share
-    // access logs, ITSM events, finished upload sessions, billing sync runs)
-    // had no cleanup path at all; prune their terminal rows past retention.
-    await runStep("prune-log-tables", async () => {
-      const pruned = await pruneLogTables();
-      if (Object.keys(pruned.deleted).length > 0 || pruned.truncated.length > 0) {
-        logger.info("pruned history tables", { workerId: WORKER_ID, ...pruned });
-      }
-      const failed = Object.keys(pruned.failed);
-      if (failed.length > 0) throw new Error(`history prune failed for ${failed.join(", ")}`);
-    });
-
-    await runStep("remove-unused-ai-conversations", async () => {
-      const removed = await removeUnusedConversations();
-      if (removed > 0) logger.info("removed unused AI conversations", { workerId: WORKER_ID, removed });
-    });
-
-    await runStep("abandon-stale-running-backups", async () => {
-      const abandoned = await abandonStaleRunningBackupRecords();
-      if (abandoned.abandoned > 0) {
-        logger.warn("abandoned stale RUNNING backup records", {
-          workerId: WORKER_ID,
-          abandoned: abandoned.abandoned,
-          ids: abandoned.ids,
-        });
-      }
-    });
-
-    // RUNNING DownloadTasks have no in-band reaper. A direct download whose user
-    // closed the tab finishes remotely but the row is only reconciled on a manual
-    // refresh (route-patch), and a relay whose worker died mid-run sits RUNNING
-    // forever. Probe the real remote state (pid/exit marker, or aria2 gid) and
-    // finalize only on a definitive answer — never a blind updatedAt timeout,
-    // since a large unwatched direct download legitimately has a stale row while
-    // curl is still writing.
-    await runStep("reconcile-stale-running-downloads", async () => {
-      const reconciled = await reconcileStaleRunningDownloadTasks();
-      if (!canClaim()) return;
-      const { sweepTerminalRelays } = await import("@/lib/downloads/relay-cleanup");
-      if (!canClaim()) return;
-      await sweepTerminalRelays();
-      if (reconciled.completed > 0 || reconciled.failed > 0) {
-        logger.info("reconciled stale RUNNING download tasks", {
-          workerId: WORKER_ID,
-          completed: reconciled.completed,
-          failed: reconciled.failed,
-          ids: reconciled.ids,
-        });
-      }
-    });
-
-    // Reclaim temp chunks + session rows from uploads abandoned mid-flight (tab
-    // closed / network dropped). The sweep function existed but was never
-    // scheduled, so /tmp and mediaUploadSession grew unbounded.
-    await runStep("sweep-expired-file-agent-calls", async () => {
-      await sweepExpiredFileAgentCalls();
-    });
-    await runStep("recover-interrupted-upload-finalizations", async () => {
-      const recovered = await recoverInterruptedFinalizations();
-      if (recovered > 0) logger.warn("upload finalizations require review; retained all data", { workerId: WORKER_ID, recovered });
-    });
-    await runStep("sweep-expired-upload-sessions", async () => {
-      const swept = await sweepExpiredMediaUploadSessions();
-      if (swept > 0) {
-        logger.info("swept expired media upload sessions", { workerId: WORKER_ID, swept });
-      }
-    });
-    // Staging is on disk and shared with the web process: what no session owns any more stays until removed here.
-    await runStep("sweep-orphaned-upload-staging", async () => {
-      const swept = await sweepOrphanedUploadStaging();
-      if (swept.directories > 0 || swept.files > 0) {
-        logger.info("removed orphaned upload staging data", { workerId: WORKER_ID, ...swept });
-      }
-    });
-
-    await runStep("prune-extraction-intents", async () => {
-      const pruned = await pruneExpiredExtractionIntents();
-      if (pruned.count > 0) {
-        logger.info("pruned stale archive extraction intents", {
-          workerId: WORKER_ID,
-          deleted: pruned.count,
-        });
-      }
-    });
-
-    // Bound the thumbnail cache: its keys are one-way hashes, so a deleted or
-    // re-uploaded media item can never reclaim its own file. Age + count sweep.
-    await runStep("prune-thumbnail-cache", async () => {
-      const pruned = await pruneThumbnailCache();
-      if (pruned.deleted > 0) {
-        logger.info("pruned media thumbnail cache", {
-          workerId: WORKER_ID,
-          deleted: pruned.deleted,
-          retained: pruned.retained,
-        });
-      }
-    });
-
-    // Bound job_events growth: drop events older than 30d while always retaining
-    // each job's newest events so its timeline stays readable. keepLatest is
-    // per job (it used to be a platform-wide budget, where one chatty job could
-    // consume all 5000 slots and starve every other job's recent history).
-    await runStep("prune-job-events", async () => {
-      const olderThan = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-      const pruned = await pruneJobEvents({ olderThan, keepLatest: 200 });
-      if (pruned.count > 0) {
-        logger.info("pruned job events", {
-          workerId: WORKER_ID,
-          deleted: pruned.count,
-          olderThan: olderThan.toISOString(),
-        });
-      }
-    });
-
-    // Terminal FAILED/CANCELLED job rows had no cleanup path for types whose
-    // worker cannot self-prune (command.execution, storage.*, backup.*, …),
-    // so every failed/cancelled row lived forever. Sweep all types at once,
-    // batched so a large backlog cannot monopolise the table.
-    await runStep("prune-terminal-jobs", async () => {
-      const pruned = await pruneTerminalJobs();
-      if (pruned.count > 0) {
-        logger.info("pruned terminal (FAILED/CANCELLED) jobs", {
-          workerId: WORKER_ID,
-          deleted: pruned.count,
-        });
-      }
-    });
-
-    // COMPLETED history for the high-frequency types listed above: keep the
-    // newest 25 rows per type plus a 24h age floor so one busy customer cannot
-    // evict another customer's recent task history or file-operation requestId
-    // idempotency rows before they finish inspecting/retrying them.
-    await runStep("prune-high-frequency-completed-jobs", async () => {
-      const olderThan = new Date(Date.now() - 24 * 60 * 60 * 1000);
-      let deleted = 0;
-      for (const type of MAINTENANCE_PRUNE_COMPLETED_TYPES) {
-        if (!canClaim()) break;
-        const pruned = await pruneCompletedJobsByType({
-          type,
-          keepLatest: MAINTENANCE_PRUNE_COMPLETED_KEEP_LATEST,
-          olderThan,
-        });
-        deleted += pruned.count;
-      }
-      if (deleted > 0) {
-        logger.info("pruned high-frequency completed jobs", {
-          workerId: WORKER_ID,
-          deleted,
-        });
-      }
-    });
-
-    // A single-device sign-out leaves one revoked_session_ids row that only
-    // matters until that cookie would have expired; drop the rest, and the
-    // signed-in device rows of those sign-ins with them.
-    await runStep("prune-revoked-sessions", async () => {
-      const pruned = await pruneExpiredRevokedSessions();
-      if (pruned.count > 0 || pruned.devices > 0) {
-        logger.info("pruned expired session revocations", { workerId: WORKER_ID, deleted: pruned.count, devices: pruned.devices });
-      }
-    });
-
-    // audit_logs had no retention path at all — the fastest-growing table in
-    // the schema grew unbounded inside the shared app database. Bounded
-    // batches (see pruneAuditLogs) keep the first post-enable sweep from
-    // monopolising the table; AUDIT_RETENTION_DAYS=0 disables pruning.
-    await runStep("prune-audit-logs", async () => {
-      const retentionDays = await getRuntimeSettingNumberStrict("retention.auditLogDays");
-      if (!canClaim()) return;
-      const pruned = await pruneAuditLogs({ retentionDays });
-      if (pruned.deleted > 0 || pruned.truncated) {
-        logger.info("pruned audit logs", {
-          workerId: WORKER_ID,
-          deleted: pruned.deleted,
-          retentionDays: pruned.retentionDays,
-          truncated: pruned.truncated,
-        });
-      }
-    });
-  } catch (error) {
-    // runStep already contains every step, so reaching here means the tick
-    // scaffolding itself failed.
-    logger.error("job maintenance tick failed", {
-      reason,
-      error: error instanceof Error ? error.message : String(error),
-    });
   }
 }
 
