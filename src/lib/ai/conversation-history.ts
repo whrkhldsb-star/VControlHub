@@ -1,8 +1,7 @@
 import type { TeamSession } from "@/lib/auth/team-scope";
 import { isInterruptedMarkerMessage } from "./chat-message-payload";
 import { disclosablePinnedServerIds, loadOwnedConversation, MESSAGE_TAKE, pinnedAutomationCeiling } from "./conversation-access";
-import { sanitizeHostedActionForVisibleServers } from "./hosted-snapshot";
-import { sanitizeStoredActionResult } from "./hosted-outcome";
+import { projectCardForDisclosure } from "./hosted-result-visibility";
 import {
 	legacyAssistantCouldQuote, listingFieldsStillVisible, reprojectStoredQueryResult, type DisclosureActionRow,
 } from "./hosted-disclosure";
@@ -181,13 +180,7 @@ export async function getConversationById(id: string, session: TeamSession, befo
 					: { toolCalls }),
 				// The marker of an aborted stream: the page continues from the turn before it.
 				...(isInterruptedMarkerMessage(message) ? { interrupted: true as const } : {}),
-				hostedActions: hideAssistant ? [] : message.hostedActions.map((action) => {
-					const { visible, allowed, allVisible, sourceHidden } = visibility(action);
-					const nextAction = allVisible
-						? { ...action, result: reprojectStoredQueryResult(action.actionType, action.result, session) ?? null }
-						: { ...action, ...(sourceHidden && { commandRequestId: null }), errorMessage: null, result: allowed ? sanitizeStoredActionResult(action.result, visible, action.actionType, { allVisible: false }) : null };
-					return sanitizeHostedActionForVisibleServers(nextAction, visible, allowed);
-				}),
+				hostedActions: hideAssistant ? [] : message.hostedActions.map((action) => projectCardForDisclosure(action, visibility(action), session)),
 			};
 		}),
 	};

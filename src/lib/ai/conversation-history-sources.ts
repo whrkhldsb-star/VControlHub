@@ -17,6 +17,7 @@ import {
 	loadVisibleKnowledgeBases,
 	serverDependencyVisible,
 	sourceOnlyLostToDeletion,
+	type ActionDisclosure,
 	type DisclosedServerDependency,
 	type DisclosureActionRow,
 	type DisclosureDependencies,
@@ -165,7 +166,7 @@ export async function historyDisclosure(
 	const { grants, canReadServers, deletedServers, hiddenOrigins, visibleKnowledge, unboundToolErrors, priorErrors }
 		= await resolveHistoryGrants(conv, session, sources);
 	for (const [id, action] of bindings) replaySources?.set(id, action);
-	function visibility(action: Binding) {
+	function visibility(action: Binding): ActionDisclosure {
 		const disclosure = actionDisclosure(session, grants, action);
 		if (hiddenOrigins.has(action.id)) return { visible: new Set<string>(), allowed: false, allVisible: false, sourceHidden: true };
 		return disclosure;

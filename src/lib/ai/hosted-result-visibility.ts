@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/db";
-import { ASSISTANT_ORIGIN_SELECT, loadActionDisclosure, reprojectStoredQueryResult } from "./hosted-disclosure";
+import { ASSISTANT_ORIGIN_SELECT, loadActionDisclosure, reprojectStoredQueryResult, type ActionDisclosure } from "./hosted-disclosure";
 import type { HostedActionSession } from "./hosted-helpers";
 import { sanitizeHostedActionForVisibleServers, storedRecord, visibleTrafficSummary } from "./hosted-snapshot";
 
@@ -151,6 +151,19 @@ type ViewerProjectable = {
   errorMessage?: string | null;
 };
 
+/** A card as its viewer may see it: what the disclosure withholds is taken out of its result, params and targets. */
+export function projectCardForDisclosure<T extends { actionType: string; serverId: string | null; params: string; result: string | null }>(
+  action: T,
+  disclosure: Pick<ActionDisclosure, "visible" | "allowed" | "allVisible" | "sourceHidden">,
+  session: HostedActionSession,
+) {
+  const projected = disclosure.allVisible
+    ? { ...action, result: reprojectStoredQueryResult(action.actionType, action.result, session) ?? null }
+    : { ...action, ...(disclosure.sourceHidden && { commandRequestId: null }), errorMessage: null,
+      result: disclosure.allowed ? sanitizeStoredActionResult(action.result, disclosure.visible, action.actionType, { allVisible: false }) : null };
+  return sanitizeHostedActionForVisibleServers(projected, disclosure.visible, disclosure.allowed);
+}
+
 /**
  * Project a hosted action for the viewer of a mutation response (a decision, a rollback proposal): the same
  * live-authorized predicate as every read. Another user's card (an approver deciding a requester's card) is answered
@@ -174,8 +187,5 @@ export async function projectHostedActionForViewer<T extends ViewerProjectable>(
   };
   const message = action.messageId ? await prisma.aiMessage.findFirst({ where: { id: action.messageId, role: "assistant" }, select: ASSISTANT_ORIGIN_SELECT }) : undefined;
   const disclosure = await loadActionDisclosure(session, { ...normalized, message: message ?? (action.messageId ? {} : undefined) });
-  const projected = disclosure.allVisible
-    ? { ...normalized, result: reprojectStoredQueryResult(normalized.actionType, normalized.result, session) ?? null }
-    : { ...normalized, ...(disclosure.sourceHidden && { commandRequestId: null }), errorMessage: null, result: disclosure.allowed ? sanitizeStoredActionResult(normalized.result, disclosure.visible, normalized.actionType, { allVisible: false }) : null };
-  return sanitizeHostedActionForVisibleServers(projected, disclosure.visible, disclosure.allowed) as unknown as T;
+  return projectCardForDisclosure(normalized, disclosure, session) as unknown as T;
 }
