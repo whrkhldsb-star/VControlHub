@@ -17,7 +17,7 @@ import { renameFileEntry } from "../rename-operation";
  * What an administrator does to a customer's files in the view of all customers is recorded under that customer, as
  * a move or a copy already was: the account has no customer of its own there.
  */
-describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("file audit records name the files' customer (PostgreSQL)", () => {
+describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("what file operations record on a customer's node (PostgreSQL)", () => {
   const id = randomUUID();
   const nodeId = `aud-${id}`;
   const session: SessionPayload = { userId: id, username: `aud-${id}`, roles: ["admin"], currentTeamId: null, mustChangePassword: false };
@@ -61,4 +61,13 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("file audit 
     ]));
     expect(records.every(record => record.teamId === id)).toBe(true);
   }, 120_000);
+
+  it("gives a renamed file the type of its new name, as a listing would", async () => {
+    await writeFile(join(root, "clip.dat"), "clip");
+    const clip = await prisma.fileEntry.create({ data: { storageNodeId: nodeId, name: "clip.dat", relativePath: "clip.dat", entryType: "FILE", size: BigInt(4), mimeType: null } });
+
+    expect(await renameFileEntry(session, { fileEntryId: clip.id, newName: "clip.mov" }, key => key)).toHaveProperty("success");
+
+    expect((await prisma.fileEntry.findUniqueOrThrow({ where: { id: clip.id } })).mimeType).toBe("video/quicktime");
+  }, 60_000);
 });

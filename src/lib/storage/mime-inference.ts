@@ -50,6 +50,7 @@ const EXTENSION_MIME_MAP: Record<string, string> = {
 	".rar": "application/vnd.rar",
 	// Video
 	".mp4": "video/mp4",
+	".m4v": "video/mp4",
 	".webm": "video/webm",
 	".mkv": "video/x-matroska",
 	".avi": "video/x-msvideo",
@@ -60,6 +61,8 @@ const EXTENSION_MIME_MAP: Record<string, string> = {
 	".ogg": "audio/ogg",
 	".flac": "audio/flac",
 	".aac": "audio/aac",
+	".m4a": "audio/mp4",
+	".opus": "audio/opus",
 	// Programming languages
 	".sh": "application/x-sh",
 	".py": "text/x-python",

@@ -7,6 +7,7 @@ import { getReadableStorageScope, readableStoragePath, readableStorageScopeSql, 
 import { isStorageStagingPath } from "@/lib/storage/staging-paths";
 import { NotFoundError } from "@/lib/errors";
 import { classifyMediaKind } from "@/lib/storage/mime-constants";
+import { guessMimeType } from "@/lib/storage/client";
 import { t } from "@/lib/i18n/service-translations";
 import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
 import { assertNotRecycled, noRecycledAncestorSql } from "@/lib/storage/archive-access";
@@ -41,29 +42,7 @@ function inferMediaMimeType(entry: {
   if (mime && mime !== "application/octet-stream") return mime;
 
   const extension = extensionOf(entry.name) || extensionOf(entry.relativePath);
-  const byExtension: Record<string, string> = {
-    ".jpg": "image/jpeg",
-    ".jpeg": "image/jpeg",
-    ".png": "image/png",
-    ".gif": "image/gif",
-    ".webp": "image/webp",
-    ".avif": "image/avif",
-    ".svg": "image/svg+xml",
-    ".mp4": "video/mp4",
-    ".m4v": "video/mp4",
-    ".webm": "video/webm",
-    ".mkv": "video/x-matroska",
-    ".mov": "video/quicktime",
-    ".avi": "video/x-msvideo",
-    ".mp3": "audio/mpeg",
-    ".m4a": "audio/mp4",
-    ".aac": "audio/aac",
-    ".flac": "audio/flac",
-    ".wav": "audio/wav",
-    ".ogg": "audio/ogg",
-    ".opus": "audio/opus",
-  };
-  return byExtension[extension] ?? `${entry.mediaType}/*`;
+  return guessMimeType(extension) ?? `${entry.mediaType}/*`;
 }
 
 const mediaItemSelect = {

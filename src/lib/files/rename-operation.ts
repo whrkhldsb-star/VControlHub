@@ -13,7 +13,7 @@ import {
   storageAccessDeniedCopy,
 } from "@/lib/storage";
 import { assertSubtreeFits, rewriteIndexedSubtree } from "./indexed-subtree";
-import { guessContentType } from "@/lib/http/mime-types";
+import { guessMimeType } from "@/lib/storage/client";
 import { auditUserAction } from "@/lib/auth/audit-log";
 import { teamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
@@ -195,7 +195,7 @@ export async function renameFileEntry(session: SessionPayload, input: { fileEntr
           const retype = entry.entryType === "FILE" && extensionOf(entry.name) !== extensionOf(normalizedNewName);
           await tx.fileEntry.update({
             where: sourceIdentity,
-            data: { name: normalizedNewName, relativePath: newRelativePath, ...(retype ? { mimeType: guessContentType(normalizedNewName) } : {}) },
+            data: { name: normalizedNewName, relativePath: newRelativePath, ...(retype ? { mimeType: guessMimeType(normalizedNewName) } : {}) },
           });
           // Shares follow the renamed entry, as they follow a move.
           await moveSharePaths(tx, {

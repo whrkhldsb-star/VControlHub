@@ -9,7 +9,7 @@ export {
   type StorageDriverName,
 } from "./drivers/capabilities";
 export { pickPreferredStorageNode } from "./preferred-node";
-export { previewMimeType } from "./mime-inference";
+export { guessMimeType, previewMimeType } from "./mime-inference";
 export {
   ARCHIVE_MIME_SET,
   CSV_MIME_SET,

@@ -12,13 +12,12 @@ import {
   storageAccessDeniedCopy,
   type StorageAccessDecision,
 } from "@/lib/storage";
-import { storageDriverCapabilities } from "@/lib/storage/client";
+import { guessMimeType, storageDriverCapabilities } from "@/lib/storage/client";
 import { assertSubtreeFits, rewriteIndexedSubtree } from "./indexed-subtree";
 import type { SessionPayload } from "@/lib/auth/session";
 import { auditUserAction } from "@/lib/auth/audit-log";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { prisma } from "@/lib/db";
-import { guessContentType } from "@/lib/http/mime-types";
 import { AppError, ForbiddenError } from "@/lib/errors";
 import { serviceT } from "@/lib/i18n/service-locale";
 import type { Locale, TFn } from "@/lib/i18n/core";
@@ -96,7 +95,7 @@ async function updateMoveIndex({ target, signal, claim }: LockedMove) {
     const extensionChanged = entry.entryType === "FILE" && fileExtension(oldName) !== fileExtension(newName);
     await tx.fileEntry.update({
       where: sourceBinding(target),
-      data: { relativePath: newRelativePath, name: newName, ...(extensionChanged ? { mimeType: guessContentType(newName) } : {}) },
+      data: { relativePath: newRelativePath, name: newName, ...(extensionChanged ? { mimeType: guessMimeType(newName) } : {}) },
     });
 
     if (entry.entryType === "DIRECTORY") {
