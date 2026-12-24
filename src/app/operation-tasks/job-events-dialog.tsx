@@ -1,13 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
 import { DrillChecks, readDrillChecks } from "@/app/backups/drill-checks";
 import { api } from "@/lib/http/api-client";
 import { localizeJobEventMessage } from "@/lib/i18n/structured-message";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { formatDateTime } from "@/lib/datetime/format";
-import { getErrorMessage } from "@/lib/http/error-message";
+import { useApiResource } from "@/lib/hooks/use-api-resource";
+import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { ActionButton } from "@/components/action-button";
 import { InlineLoading, Notice } from "@/components/ui-primitives";
 import { RefreshCw } from "@/components/icons";
@@ -72,6 +73,17 @@ const LEVEL_BADGE_TONE: Record<JobEventLevel, Tone> = {
   error: "danger",
 };
 
+const PAGE_SIZE = 100;
+
+type EventsPage = { jobId: string; rows: JobEventRow[]; more: boolean };
+
+async function readEvents(jobId: string, beforeId: string | null, signal?: AbortSignal): Promise<EventsPage> {
+  const params = new URLSearchParams({ limit: String(PAGE_SIZE) });
+  if (beforeId) params.set("beforeId", beforeId);
+  const { events = [] } = await api.get<{ events?: JobEventRow[] }>(`/api/jobs/${encodeURIComponent(jobId)}/events?${params}`, { signal });
+  return { jobId, rows: events, more: events.length >= PAGE_SIZE };
+}
+
 function summarizePayload(payload: unknown): string | null {
   if (payload === null || payload === undefined) return null;
   if (typeof payload === "string") return payload;
@@ -86,70 +98,30 @@ export function JobEventsDialog({ jobId, open, onClose }: JobEventsDialogProps) 
   const { t, locale } = useI18n();
   const levelLabels = buildLevelLabels(t);
   const typeLabels = buildTypeLabels(t);
-  const [events, setEvents] = useState<JobEventRow[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [hasMore, setHasMore] = useState(false);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
-  const requestRef = useRef<AbortController | null>(null);
-  const cursorRef = useRef<string | null>(null);
-
-  const load = useCallback(
-    async (append: boolean) => {
-      if (!jobId || !open) return;
-      if (append && requestRef.current) return;
-      requestRef.current?.abort();
-      const request = new AbortController();
-      requestRef.current = request;
-      setLoading(true);
-      setError(null);
-      try {
-        const params = new URLSearchParams();
-        params.set("limit", "100");
-        if (append && cursorRef.current) {
-          params.set("beforeId", cursorRef.current);
-        }
-        const data = await api.get<{ events: JobEventRow[] }>(
-          `/api/jobs/${encodeURIComponent(jobId)}/events?${params.toString()}`,
-          { signal: request.signal },
-        );
-        if (request.signal.aborted || requestRef.current !== request) return;
-        const next = data.events ?? [];
-        cursorRef.current = next.at(-1)?.id ?? null;
-        if (append) {
-          setEvents((prev) => Array.from(new Map([...prev, ...next].map((event) => [event.id, event])).values()));
-        } else {
-          setEvents(next);
-        }
-        setHasMore(next.length >= 100);
-      } catch (err) {
-        if (request.signal.aborted || requestRef.current !== request) return;
-        setError(getErrorMessage(err, t("jobEventsDialog.loadError")));
-      } finally {
-        if (requestRef.current === request) {
-          requestRef.current = null;
-          setLoading(false);
-        }
-      }
+  const key = open && jobId ? jobId : null;
+  // The newest page belongs to the task the dialog shows; older pages are added below it on request, and a refresh
+  // starts from the newest again.
+  const [older, setOlder] = useState<EventsPage | null>(null);
+  const more = useAsyncAction();
+  const newest = useApiResource({
+    key,
+    fetcher: (signal) => readEvents(key!, null, signal),
+    errorFallback: t("jobEventsDialog.loadError"),
+    onSuccess: () => {
+      setOlder(null);
+      more.clearError();
     },
-    [jobId, open, t],
-  );
-
-  useEffect(() => {
-    cursorRef.current = null;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- A different task owns a different event list.
-    setEvents([]);
-    setHasMore(false);
-    setError(null);
-    setLoading(false);
-    if (open && jobId) {
-      void load(false);
-    }
-    return () => {
-      requestRef.current?.abort();
-      requestRef.current = null;
-    };
-  }, [open, jobId, load]);
+  });
+  const pages = [newest.data, older?.jobId === key ? older : null].filter((page): page is EventsPage => page !== null);
+  const events = Array.from(new Map(pages.flatMap((page) => page.rows).map((event) => [event.id, event])).values());
+  const hasMore = pages.at(-1)?.more ?? false;
+  const loading = newest.loading || more.busyKey !== null;
+  const error = newest.error ?? more.error;
+  const loadOlder = () => void more.run("older", async () => {
+    const page = await readEvents(key!, events.at(-1)?.id ?? null);
+    setOlder((current) => (current?.jobId === page.jobId ? { ...page, rows: [...current.rows, ...page.rows] } : page));
+  }, { fallback: t("jobEventsDialog.loadError") });
 
   if (!open || !jobId) return null;
 
@@ -167,11 +139,11 @@ export function JobEventsDialog({ jobId, open, onClose }: JobEventsDialogProps) 
         <span className="text-xs text-[var(--text-muted)] sm:mr-auto sm:self-center">
           {t(hasMore ? "jobEventsDialog.totalCountMore" : "jobEventsDialog.totalCount", { count: events.length })}
         </span>
-        <ActionButton variant="secondary" icon={<RefreshCw aria-hidden />} onClick={() => void load(false)} disabled={loading}>
+        <ActionButton variant="secondary" icon={<RefreshCw aria-hidden />} onClick={() => void newest.reload()} disabled={loading}>
           {t("jobEventsDialog.refresh")}
         </ActionButton>
         {hasMore ? (
-          <ActionButton variant="secondary" onClick={() => void load(true)} disabled={loading}>
+          <ActionButton variant="secondary" onClick={loadOlder} disabled={loading}>
             {t("jobEventsDialog.loadMore")}
           </ActionButton>
         ) : null}
