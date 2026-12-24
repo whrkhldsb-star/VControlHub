@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import { getErrorMessage } from "@/lib/http/error-message";
 import { t } from "@/lib/i18n/service-translations";
 import { scheduledAutomationTaskId } from "./automation-service";
 import { persistHostedToolOutcome } from "./hosted-command-outcome";
@@ -153,7 +154,8 @@ async function persistHostedActionFailure(
   action: HostedActionRef,
   error: unknown,
 ) {
-  const message = error instanceof Error ? error.message : t("backend.ai.unknownError");
+  // What the card and the model are told: a database or server error's own text is never product copy.
+  const message = getErrorMessage(error, t("backend.ai.unknownError"));
   await recordHostedOutcome(action, { status: "FAILED", errorMessage: message }, { success: false, status: "FAILED", error: message });
 }
 

@@ -694,6 +694,27 @@ describe("AI hosted action approvals", () => {
 		expect(prismaMock.aiHostedAction.update).not.toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "FAILED" }) }));
 	});
 
+	it("fails a card whose command the database refused with fixed copy, never the database's own text", async () => {
+		const { confirmHostedAction } = await import("../hosted-service");
+		prismaMock.aiHostedAction.findFirst.mockResolvedValue({
+			id: "action_db", status: "PENDING_APPROVAL", actionType: "execute_command", actionName: "Execute command", riskLevel: "medium",
+			autoApproved: false, requesterId: "user_1", teamId: "team_a", serverId: "srv_prod", conversationId: "conv_1", toolCallId: null,
+			params: JSON.stringify({ ...reviewed("user_1", "srv_prod", "uptime"), reason: "check" }),
+		});
+		prismaMock.server.findFirst.mockResolvedValue({ osDialect: null, teamId: "team_a" });
+		const refused = Object.assign(new Error("Invalid `prisma.commandRequest.create()` invocation: Unique constraint failed on the fields: (`idempotencyKey`)"), {
+			name: "PrismaClientKnownRequestError", code: "P2002", clientVersion: "6.0.0",
+		});
+		commandServiceMock.createCommandRequest.mockRejectedValueOnce(refused);
+		prismaMock.commandRequest.findUnique.mockResolvedValueOnce(null);
+
+		await confirmHostedAction("action_db", { userId: "user_1", roles: ["admin"], currentTeamId: null });
+
+		const failed = prismaMock.aiHostedAction.update.mock.calls.map(([call]) => call.data).find((data) => data.status === "FAILED");
+		expect(failed?.errorMessage).toMatch(/未知错误|Unknown error/);
+		expect(JSON.stringify(prismaMock.aiHostedAction.update.mock.calls)).not.toContain("prisma");
+	});
+
 	it("rejects confirmation when the pending AI action would produce an invalid command", async () => {
 		const { confirmHostedAction } = await import("../hosted-service");
 		const action = {
