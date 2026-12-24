@@ -4,10 +4,9 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 /**
- * `deploy/verify-assets.sh` checks the shell entrypoints parse, the systemd units render and pass
- * `systemd-analyze verify`, and the Compose file is valid. Only `npm run verify` ran it; the CI jobs run their
- * steps one by one and none of them called it, so a broken unit template or entrypoint could reach main with
- * every required check green. The Linux test job runs it from here.
+ * `deploy/verify-assets.sh` checks the shell entrypoints parse, every systemd unit renders and passes
+ * `systemd-analyze verify`, and the Compose file is valid. The Linux test job runs it from here: a unit template
+ * systemd refuses would stop every upgrade.
  */
 const hasSystemdAnalyze =
 	process.platform === "linux" && spawnSync("systemd-analyze", ["--version"], { stdio: "ignore" }).status === 0;

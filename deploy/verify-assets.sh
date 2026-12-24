@@ -9,31 +9,25 @@ NODE_BIN="$(command -v node)"
 
 [ -x "${NODE_BIN}" ] || { echo "node executable not found" >&2; exit 1; }
 
-bash -n "${ROOT}"/deploy/*.sh "${ROOT}"/scripts/*.sh "${ROOT}/docker-entrypoint.sh"
+bash -n "${ROOT}"/deploy/*.sh "${ROOT}"/deploy/lib/*.sh "${ROOT}"/scripts/*.sh "${ROOT}/docker-entrypoint.sh"
 
-render_unit() {
-  local src="$1" dst="$2"
-  sed \
-    -e 's|{{SITE_NAME}}|VControlHub|g' \
-    -e 's|{{APP_DIR}}|/opt/VControlHub|g' \
-    -e 's|{{RUNTIME_ENV_FILE}}|/opt/VControlHub/.env.runtime|g' \
-    -e 's|{{NEXT_PORT}}|3000|g' \
-    -e 's|{{SSH_WS_PORT}}|3001|g' \
-    -e 's|{{SYSTEMD_PATH}}|/usr/local/bin:/usr/bin:/bin|g' \
-    -e "s|{{NODE_BIN}}|${NODE_BIN}|g" \
-    -e 's|{{APP_USER}}|vcontrolhub|g' \
-    -e 's|{{APP_SLUG}}|vcontrolhub|g' \
-    -e 's|{{SERVICE_PREFIX}}|vcontrolhub|g' \
-    -e 's|{{QUICK_SERVICE_READ_WRITE_PATHS}}||g' \
-    -e 's|{{ARIA2_DATA_READ_WRITE_PATHS}}||g' \
-    "$src" > "$dst"
-}
-
-render_unit "${ROOT}/deploy/systemd/vcontrolhub-next.service.example" "${TMP_DIR}/vcontrolhub-next.service"
-render_unit "${ROOT}/deploy/systemd/vcontrolhub-worker.service.example" "${TMP_DIR}/vcontrolhub-worker.service"
-render_unit "${ROOT}/deploy/systemd/vcontrolhub-ssh-ws.service.example" "${TMP_DIR}/vcontrolhub-ssh-ws.service"
+# Every unit as the installer and the upgrade render it for an installation with the usual values: an upgrade stops
+# before it changes anything when systemd refuses one of them.
+warn() { printf '%s\n' "$*" >&2; }
+fail() { warn "$*"; exit 1; }
+source "${ROOT}/deploy/lib/listen-address.sh"
+source "${ROOT}/deploy/lib/quick-service-paths.sh"
+source "${ROOT}/deploy/lib/render-host.sh"
+(
+  APP_DIR=/opt/VControlHub APP_SLUG=vcontrolhub SITE_NAME=VControlHub SERVICE_PREFIX=vcontrolhub APP_USER=vcontrolhub
+  ENV_FILE=/opt/VControlHub/.env.local RUNTIME_ENV_FILE=/opt/VControlHub/.env.runtime NEXT_PORT=3000 SSH_WS_PORT=3001 SKIP_DOCKER=0
+  render_units "${ROOT}/deploy/systemd" "${TMP_DIR}" "${NODE_BIN}" /usr/local/bin:/usr/bin:/bin
+)
+for unit in next.service worker.service ssh-ws.service aria2.service backup.service backup.timer; do
+  [ -s "${TMP_DIR}/vcontrolhub-${unit}" ] || fail "vcontrolhub-${unit} was not rendered"
+done
 grep -q '^ExecStart=/usr/bin/rclone mount' "${ROOT}/deploy/systemd/rclone-alist.service.example"
-systemd-analyze verify "${TMP_DIR}/vcontrolhub-next.service" "${TMP_DIR}/vcontrolhub-worker.service" "${TMP_DIR}/vcontrolhub-ssh-ws.service"
+systemd-analyze verify "${TMP_DIR}"/*
 
 if command -v caddy >/dev/null 2>&1; then
   caddy validate --config "${ROOT}/deploy/Caddyfile.example" --adapter caddyfile
