@@ -1,5 +1,4 @@
 import { headers } from "next/headers";
-import { supportsWebDavDriver } from "@/lib/webdav/handler-internals";
 import { resolveWebDavPublicOrigin } from "@/lib/webdav/public-origin";
 import { config } from "@/lib/config/env";
 
@@ -37,9 +36,7 @@ export default async function FilesWebDavPage() {
           canManageTokens={sessionHasPermission(session, "api-token:manage")}
           origin={origin}
           originSource={originSource}
-          nodes={nodes
-            .filter((n) => supportsWebDavDriver(n.driver))
-            .map((n) => ({ id: n.id, name: n.name, driver: n.driver }))}
+          nodes={nodes.map((n) => ({ id: n.id, name: n.name, driver: n.driver }))}
         />
       </SurfacePanel>
     </PageShell>

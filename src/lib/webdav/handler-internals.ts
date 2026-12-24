@@ -23,7 +23,6 @@ import {
   storageStagingPathRegex,
   type StorageFileNode,
 } from "@/lib/storage";
-import { isStorageDriverName } from "@/lib/storage/client";
 import type { PropFindItem } from "./xml";
 
 export type WebDavContext = {
@@ -90,10 +89,6 @@ export function normalizeWebDavRelativePath(
   return normalized.path;
 }
 
-export function supportsWebDavDriver(driver: string) {
-  return isStorageDriverName(driver);
-}
-
 export async function loadNode(
   storageNodeId: string,
   session: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">,
@@ -105,7 +100,7 @@ export async function loadNode(
     where: { id: storageNodeId, ...storageNodeTeamWhere(session) },
     select: { ...storageFileNodeSelect, name: true },
   });
-  if (!node || !supportsWebDavDriver(node.driver)) {
+  if (!node) {
     throw new NotFoundError(
       t("backend.webdav.storageNodeNotFoundOrNotWebdavCapable"),
     );

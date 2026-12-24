@@ -47,7 +47,6 @@ import { reconcileBufferWrite } from "@/lib/storage/reconcile-buffer-write";
 import { createAgentFileClient } from "@/lib/storage/agent-file-client";
 import { authenticateWebDavRequest } from "@/lib/webdav/auth";
 import { openRepresentation, putConditionsPass } from "@/lib/webdav/representation";
-import { supportsWebDavDriver } from "@/lib/webdav/handler-internals";
 import { deletionGeneration } from "@/lib/files/deletion-generation";
 
 const actor: SessionPayload = { userId: "user", username: "owner", roles: ["operator"], mustChangePassword: false,
@@ -189,10 +188,6 @@ describe("AW2 · agent, storage, and WebDAV", () => {
       { op: "stat", path: "docs/.vcontrolhub-webdav-delete-a.staged", step: "rename-identity" }]);
     m.agent.mockResolvedValue({ entry: { etag: "legacy-agent" } });
     await expect(client.renameIdentity(src, "before-rename")).rejects.toThrow();
-  });
-
-  it("S4A-P2-7: every served driver is offered for WebDAV setup", () => {
-    expect(["LOCAL", "SFTP", "WEBDAV", "AGENT", "unknown"].filter(supportsWebDavDriver)).toEqual(["LOCAL", "SFTP", "WEBDAV", "AGENT"]);
   });
 
   it("S4A-P2-8: a dismissal survives rerender but not a second deletion of the same row", () => {

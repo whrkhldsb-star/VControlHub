@@ -189,14 +189,6 @@ describe("loadNode", () => {
     });
   });
 
-  it("refuses a driver that has no WebDAV backend", async () => {
-    mocks.storageNodeFindFirst.mockResolvedValue({ id: "n1", driver: "S3", name: "bucket" });
-
-    await expect(loadNode("n1", session)).rejects.toThrow(
-      "backend.webdav.storageNodeNotFoundOrNotWebdavCapable",
-    );
-  });
-
   it("reports a node outside the caller's team as not found, not as forbidden", async () => {
     mocks.storageNodeFindFirst.mockResolvedValue(null);
 
