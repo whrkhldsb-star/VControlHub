@@ -24,16 +24,15 @@ export type AuditPruneResult = {
 	truncated: boolean;
 };
 
-export async function pruneAuditLogs(options?: {
-	retentionDays?: number;
+export async function pruneAuditLogs({ retentionDays, batchSize: wantedBatch = config.audit.pruneBatchSize }: {
+	retentionDays: number;
 	batchSize?: number;
 }): Promise<AuditPruneResult> {
-	const retentionDays = options?.retentionDays ?? config.audit.retentionDays;
 	if (retentionDays <= 0) {
 		return { deleted: 0, retentionDays: 0, truncated: false };
 	}
 
-	const batchSize = Math.min(Math.max(options?.batchSize ?? config.audit.pruneBatchSize, 100), 20_000);
+	const batchSize = Math.min(Math.max(wantedBatch, 100), 20_000);
 	const olderThan = new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000);
 
 	let deleted = 0;

@@ -178,17 +178,6 @@ describe("lib/config/env", () => {
 		});
 	});
 
-	describe("job defaults", () => {
-		it("defaultMaxAttempts defaults to 3", () => {
-			delete process.env.JOB_DEFAULT_MAX_ATTEMPTS;
-			expect(config.job.defaultMaxAttempts).toBe(3);
-		});
-		it("defaultMaxAttempts reads env override", () => {
-			process.env.JOB_DEFAULT_MAX_ATTEMPTS = "5";
-			expect(config.job.defaultMaxAttempts).toBe(5);
-		});
-	});
-
 	describe("optional values", () => {
 		it("redis.url returns undefined when unset", () => {
 			delete process.env.REDIS_URL;

@@ -120,9 +120,6 @@ export const config = {
 				readString("NEXTAUTH_SECRET")
 			);
 		},
-		get rememberSessionTtlSeconds(): number {
-			return readInt("AUTH_REMEMBER_SESSION_TTL_SECONDS", 30 * 24 * 60 * 60);
-		},
 		get sessionCookieName(): string | undefined { return readOptionalString("AUTH_SESSION_COOKIE_NAME"); },
 		get sessionAudience(): string | undefined { return readOptionalString("AUTH_SESSION_AUDIENCE"); },
 		get sessionIssuer(): string | undefined { return readOptionalString("AUTH_SESSION_ISSUER"); },
@@ -157,15 +154,13 @@ export const config = {
 
 	/** SSH / WebSocket proxy. */
 	ssh: {
+		/** Keepalive of the pooled connections for commands and files. Terminals follow the settings `runtime.sshKeepalive*`. */
 		get keepaliveIntervalMs(): number { return readInt("SSH_KEEPALIVE_INTERVAL_MS", 15_000); },
 		get keepaliveCountMax(): number { return readInt("SSH_KEEPALIVE_COUNT_MAX", 4); },
 		get wsHost(): string { return readString("SSH_WS_HOST", "127.0.0.1"); },
 		get wsPort(): number { return readInt("SSH_WS_PORT", 3001); },
 		get wsAllowedOrigins(): string[] { return readList("SSH_WS_ALLOWED_ORIGINS"); },
-		get wsHeartbeatIntervalMs(): number { return readInt("SSH_WS_HEARTBEAT_INTERVAL_MS", 30_000); },
 		get wsMaxConnections(): number { return readInt("SSH_WS_MAX_CONNECTIONS", 50); },
-		/** Close an interactive terminal after this long with no input AND no output (0 disables). */
-		get wsIdleTimeoutMs(): number { return readInt("SSH_WS_IDLE_TIMEOUT_MS", 30 * 60_000); },
 		/**
 		 * How long a terminal whose browser connection dropped keeps its remote
 		 * shell for a reconnect (0 disables detached sessions). The browser opts
@@ -190,15 +185,6 @@ export const config = {
 		get imageUploadDir(): string | undefined { return readOptionalString("IMAGE_UPLOAD_DIR"); },
 		/** Local storage root for hub-side paths (VPS backup cache, etc.). */
 		get root(): string | undefined { return readOptionalString("VCH_STORAGE_ROOT"); },
-		/**
-		 * Largest file a chunked storage upload may carry (default 2 GiB).
-		 * Chunks stream to disk and are assembled by streaming, so this bounds
-		 * disk use, not memory; uploads also need free space on the upload temp
-		 * directory (see assertUploadDiskHeadroom).
-		 */
-		get uploadMaxBytes(): number {
-			return Math.min(Math.max(readInt("STORAGE_UPLOAD_MAX_BYTES", 2 * 1024 ** 3), 1024 ** 2), 1024 ** 4);
-		},
 	},
 
 	/** Media (image-bed thumbnails, transcodes). */
@@ -225,10 +211,6 @@ export const config = {
 	 * schema (one row per login, command, file operation) and had no retention
 	 * path — without a bound it eventually dominates the shared instance. */
 	audit: {
-		/** Rows older than this many days are pruned by the job maintenance
-		 * worker. 0 disables pruning entirely (compliance setups that archive
-		 * externally and want everything retained). */
-		get retentionDays(): number { return readInt("AUDIT_RETENTION_DAYS", 365); },
 		/** Per-sweep delete cap so a very large backlog cannot monopolise the
 		 * table for minutes on the first run after enabling retention. */
 		get pruneBatchSize(): number { return readInt("AUDIT_PRUNE_BATCH_SIZE", 5_000); },
@@ -239,8 +221,6 @@ export const config = {
 		get appDir(): string | undefined { return readOptionalString("APP_DIR"); },
 		get appSlug(): string { return readString("APP_SLUG", "vcontrolhub"); },
 		get hostname(): string | undefined { return readOptionalString("HOSTNAME"); },
-		get nextHost(): string | undefined { return readOptionalString("NEXT_HOST"); },
-		get port(): number { return readInt("PORT", 3000); },
 		/**
 		 * Public site URL (server-side): NEXT_PUBLIC_APP_URL, then APP_BASE_URL,
 		 * then https://DOMAIN — the hostname install.sh serves through Caddy,
@@ -331,6 +311,20 @@ export const config = {
 		get disabled(): boolean { return readBool("VCONTROLHUB_WORKERS_DISABLED", false); },
 	},
 
+	/** File version history (local revisions). */
+	fileVersion: {
+		get dir(): string | undefined { return readOptionalString("FILE_VERSION_DIR"); },
+	},
+
+	/** Sentry / APM (optional). */
+	sentry: {
+		get dsn(): string | undefined { return readOptionalString("SENTRY_DSN"); },
+		get release(): string | undefined {
+			return readOptionalString("SENTRY_RELEASE") ?? readOptionalString("npm_package_version");
+		},
+		get tracesSampleRate(): number { return readFloat("SENTRY_TRACES_SAMPLE_RATE", 0.1); },
+	},
+
 	/**
 	 * Deployment-level network / direct-gateway defaults.
 	 *
@@ -347,23 +341,6 @@ export const config = {
 	 * unit on the remote node reads the same `DIRECT_BIND` variable, so
 	 * the banner reflects the real on-node config (single source of truth).
 	 */
-
-	/** File version history (local revisions). */
-	fileVersion: {
-		get dir(): string | undefined { return readOptionalString("FILE_VERSION_DIR"); },
-		get maxBytes(): number { return readInt("FILE_VERSION_MAX_BYTES", 50 * 1024 * 1024); },
-		get keep(): number { return readInt("FILE_VERSION_KEEP", 20); },
-	},
-
-	/** Sentry / APM (optional). */
-	sentry: {
-		get dsn(): string | undefined { return readOptionalString("SENTRY_DSN"); },
-		get release(): string | undefined {
-			return readOptionalString("SENTRY_RELEASE") ?? readOptionalString("npm_package_version");
-		},
-		get tracesSampleRate(): number { return readFloat("SENTRY_TRACES_SAMPLE_RATE", 0.1); },
-	},
-
 	deployment: {
 		get directBindAddress(): string { return readString("DIRECT_BIND", "127.0.0.1"); },
 		get directPort(): number { return readInt("DIRECT_PORT", 31888); },
@@ -376,7 +353,7 @@ export const config = {
 
 	/** Test harness flags (vitest sets VITEST=true). */
 	test: {
-		get isVitest(): boolean { return readBool("VITEST", false) || process.env.VITEST === "true"; },
+		get isVitest(): boolean { return readBool("VITEST", false); },
 	},
 
 	/**
@@ -392,7 +369,6 @@ export const config = {
 		get maxConcurrentGlobal(): number { return readInt("JOB_MAX_CONCURRENT_GLOBAL", 0); },
 		get maxConcurrentPerUser(): number { return readInt("JOB_MAX_CONCURRENT_PER_USER", 0); },
 		get maxConcurrentPerNode(): number { return readInt("JOB_MAX_CONCURRENT_PER_NODE", 0); },
-		get defaultMaxAttempts(): number { return readInt("JOB_DEFAULT_MAX_ATTEMPTS", 3); },
 		get priorityAgingSeconds(): number { return readInt("JOB_PRIORITY_AGING_SECONDS", 60); },
 	},
 };

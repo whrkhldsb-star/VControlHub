@@ -84,7 +84,7 @@ describe("pruneAuditLogs", () => {
 	});
 
 	it("clamps oversized batch sizes to twenty thousand IDs", async () => {
-		await pruneAuditLogs({ batchSize: 999_999 });
+		await pruneAuditLogs({ retentionDays: 90, batchSize: 999_999 });
 		expect(prismaMock.auditLog.findMany).toHaveBeenCalledWith(expect.objectContaining({ take: 20_000 }));
 	});
 });

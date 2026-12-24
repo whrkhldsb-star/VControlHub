@@ -1,7 +1,7 @@
 import { serializeBigInt } from "@/lib/format/bigint-json";
 import { assertNotRecycled } from "./archive-access";
 import { config } from "@/lib/config/env";
-import { readPersistedRuntimeSettingNumber } from "@/lib/settings/runtime";
+import { getRuntimeSettingNumber } from "@/lib/settings/runtime";
 
 /**
  * File version history for managed storage.
@@ -44,16 +44,6 @@ import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select
 export const DEFAULT_FILE_VERSION_DIR =
   config.fileVersion.dir ||
   path.join(defaultDataRoot(), "file-versions");
-
-/** Bodies larger than this are skipped for automatic snapshots (still listable history stays). */
-export const DEFAULT_FILE_VERSION_MAX_BYTES = Number(
-  config.fileVersion.maxBytes,
-);
-
-/** Keep latest N versions per fileEntry. Older ones are purged (blob + row). */
-export const DEFAULT_FILE_VERSION_KEEP = Number(
-  config.fileVersion.keep,
-);
 
 export type FileVersionView = {
   id: string;
@@ -168,7 +158,7 @@ async function nextVersionNumber(fileEntryId: string): Promise<number> {
 }
 
 async function enforceRetention(fileEntryId: string, assertHeld?: () => void) {
-  const keep = (await readPersistedRuntimeSettingNumber("storage.fileVersionKeep")) ?? DEFAULT_FILE_VERSION_KEEP;
+  const keep = await getRuntimeSettingNumber("storage.fileVersionKeep");
   if (keep <= 0) return;
   const surplus = await prisma.fileVersion.findMany({
     where: { fileEntryId },
@@ -250,7 +240,7 @@ export async function snapshotFileVersionBeforeOverwrite(input: {
   /** Also snapshot a recycle-bin entry (its bytes are still at its path). */
   includeDeleted?: boolean;
 }): Promise<FileVersionView | null> {
-  const maxBytes = input.maxBytes ?? (await readPersistedRuntimeSettingNumber("storage.fileVersionMaxBytes")) ?? DEFAULT_FILE_VERSION_MAX_BYTES;
+  const maxBytes = input.maxBytes ?? await getRuntimeSettingNumber("storage.fileVersionMaxBytes");
   const entry = await prisma.fileEntry.findUnique({
     where: { id: input.fileEntryId },
     include: { storageNode: { select: versionNodeSelect } },
