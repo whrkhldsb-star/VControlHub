@@ -18,8 +18,8 @@ export function shouldUseHostCookiePrefix(isHttps: boolean): boolean {
 	return process.env.NODE_ENV === "production";
 }
 
-export function hostPrefixedCookieName(baseName: string, isHttps: boolean, allowPrefix = true): string {
-	if (!allowPrefix || !shouldUseHostCookiePrefix(isHttps) || baseName.startsWith(HOST_COOKIE_PREFIX)) {
+export function hostPrefixedCookieName(baseName: string, isHttps: boolean): string {
+	if (!shouldUseHostCookiePrefix(isHttps) || baseName.startsWith(HOST_COOKIE_PREFIX)) {
 		return baseName;
 	}
 	return `${HOST_COOKIE_PREFIX}${baseName}`;

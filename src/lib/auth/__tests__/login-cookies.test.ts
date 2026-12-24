@@ -51,11 +51,11 @@ describe("writing the cookies of a sign-in", () => {
     });
   });
 
-  it("writes plain names over HTTP and under an owner's own name", () => {
+  it("writes plain names over HTTP, and locks an owner's own name like the others", () => {
     expect(written((response) => setPendingLoginCookie(response, "t", false))).toEqual({ hub_pending_2fa: { value: "t", attributes: "HttpOnly; Max-Age=300; Path=/; SameSite=lax" } });
     vi.stubEnv("AUTH_SESSION_COOKIE_NAME", "own_session");
     const end = new Date(Date.now() + 60_000);
-    expect(written((response) => setSessionCookie(response, "a.b", true, { expires: end }))).toEqual({ own_session: { value: "a.b", attributes: LOCKED } });
+    expect(written((response) => setSessionCookie(response, "a.b", true, { expires: end }))).toEqual({ "__Host-own_session": { value: "a.b", attributes: LOCKED }, own_session: { value: "", attributes: GONE } });
   });
 
   it("expires every cookie under both names, with the attributes it was written with", () => {
