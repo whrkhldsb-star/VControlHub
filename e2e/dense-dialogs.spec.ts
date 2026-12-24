@@ -199,6 +199,8 @@ test("long job events preserve fixed controls, pagination and error recovery", a
       { name: "vps-theme", value: theme, url: baseURL! }, { name: "vps-locale", value: locale, url: baseURL! },
     ]);
     await page.goto("/operation-tasks?status=completed");
+    // The server rendered the list of this address; asking again brings the stand-in's.
+    await page.getByRole("button", { name: /^(?:刷新|Refresh)$/ }).click();
     const opener = page.getByRole("button", { name: /(?:查看事件流|View event stream).*101/ });
     await opener.click();
     const dialog = page.getByRole("dialog", { name: /任务事件流|Job event stream/ });
