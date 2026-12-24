@@ -26,7 +26,7 @@ This is only an observed TOFU baseline, not independent proof of identity. No pa
 Build a dedicated guacd image with the supplied build-time FreeRDP hardener:
 
 ```
-python3 scripts/harden-freerdp-pin.py /build/FreeRDP/libfreerdp/crypto/tls.c
+python3 docker/guacd-pin/harden-freerdp-pin.py /build/FreeRDP/libfreerdp/crypto/tls.c
 ```
 
 It requires the exact expected 2.11.7 verification block and fails on unknown, duplicate, or already-patched source. A configured fingerprint is evaluated against the **actual RDP session's TLS certificate**, before cached-certificate acceptance, and mismatch goes directly to failure. This avoids a separate probe/TOCTOU gap and avoids implementing an NLA/CredSSP-breaking TLS-terminating proxy. CredSSP channel binding remains end-to-end in FreeRDP.
