@@ -260,8 +260,8 @@ describe("CostPageClient budget changes", () => {
 		const limit = screen.getByRole("textbox", { name: "costPage.budget.limit" });
 		expect(screen.getByRole("textbox", { name: "costPage.budget.name" })).toHaveValue("Production VPS");
 		expect(limit).toHaveValue("100.00");
-		// One edit at a time.
-		expect(screen.getByRole("button", { name: "costPage.edit" })).toBeDisabled();
+		// One edit at a time, and the button says so when it is pressed.
+		expect(screen.getByRole("button", { name: "costPage.edit" })).toHaveAttribute("aria-disabled", "true");
 
 		await user.clear(limit);
 		await user.type(limit, "150");

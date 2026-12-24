@@ -16,7 +16,7 @@ export type RowAction = {
   /** Removes, disables or locks someone out: listed last in the menu, set apart, in the danger tone. */
   danger?: boolean;
   disabled?: boolean;
-  /** Why it is disabled: said under it in the menu, and as the standing button's title. */
+  /** Why it is disabled: said under it in the menu, and by the standing button when it is pressed. */
   note?: string;
   /** Its request is running: it cannot be chosen again, and the row's button shows a spinner. */
   busy?: boolean;
@@ -84,8 +84,8 @@ export function RowActions({ name, primary, items, className, menuTriggerId }: {
           {primary.label}
         </ButtonLink>
       ) : (
-        <ActionButton size="sm" variant="secondary" onClick={primary.onSelect} disabled={primary.disabled} loading={primary.busy}
-          title={primary.note} aria-describedby={primary.describedBy}>
+        <ActionButton size="sm" variant="secondary" onClick={primary.onSelect} loading={primary.busy} title={primary.note} aria-describedby={primary.describedBy}
+          disabled={primary.disabled && !primary.note} blockedReason={primary.disabled ? primary.note : undefined}>
           {primary.label}
         </ActionButton>
       ) : null}
