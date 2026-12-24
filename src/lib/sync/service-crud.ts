@@ -209,7 +209,7 @@ export async function createSyncJob(input: SyncJobInput) {
 		// The scope check above is a plain read, followed by slow remote probes. Hold both servers
 		// in the job's customer until the row exists, so a concurrent transfer to another customer
 		// either finishes first (and is refused here) or sees this job and is refused itself.
-		if (input.session && typeof tx.$queryRaw === "function") {
+		if (input.session) {
 			const teamId = teamData.teamId ?? null;
 			for (const serverId of Array.from(new Set([input.sourceServerId, input.targetServerId])).sort()) {
 				const locked = await tx.$queryRaw<{ id: string }[]>`

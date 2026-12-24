@@ -91,10 +91,7 @@ export async function listShareLinkPage(session: ShareListSession, options: Shar
   const pageSize = Math.min(Math.max(Math.trunc(options.pageSize ?? SHARE_LINK_PAGE_SIZE), 1), SHARE_LINK_MAX_PAGE_SIZE);
   const page = Math.max(Math.trunc(options.page ?? 1), 1);
   const clauses: Record<string, unknown>[] = [activeCustomerTeamWhere(session), ...shareLinkFilterWhere(options, new Date())];
-  if (
-    !sessionHasPermission(session, "share:manage")
-    && typeof (prisma as { userStorageAccess?: { findMany?: unknown } }).userStorageAccess?.findMany === "function"
-  ) {
+  if (!sessionHasPermission(session, "share:manage")) {
     const readable = await getReadableStorageScope(session as TeamSession);
     if (readable) {
       const orRules: Record<string, unknown>[] = [

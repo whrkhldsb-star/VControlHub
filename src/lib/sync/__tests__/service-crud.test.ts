@@ -14,6 +14,7 @@ import { encryptServerPassword } from "@/lib/ssh/ssh-key-crypto";
 const mocks = vi.hoisted(() => ({
 	realpath: vi.fn(async ({ remotePath }: { remotePath: string }) => remotePath),
 	prisma: {
+		$queryRaw: vi.fn(async () => [{ id: "locked" }]),
 		server: { findMany: vi.fn() },
 		fileEntry: { findFirst: vi.fn() },
 		storageNode: { findMany: vi.fn(), findFirst: vi.fn(async () => ({ id: "node" })) },
@@ -146,6 +147,12 @@ describe("sync job CRUD scoping", () => {
 	});
 
 	describe("createSyncJob", () => {
+		it("writes no job when a server has left the job's customer by the time it is locked", async () => {
+			mocks.prisma.$queryRaw.mockResolvedValueOnce([{ id: "srv_a" }]).mockResolvedValueOnce([]);
+			await expect(createSyncJob({ ...baseInput, session: operator })).rejects.toThrow(/outside/);
+			expect(mocks.prisma.syncJob.create).not.toHaveBeenCalled();
+		});
+
 		it("resolves both endpoints under the caller's server scope", async () => {
 			await createSyncJob({ ...baseInput, session: operator });
 			expect(mocks.prisma.server.findMany).toHaveBeenCalledWith({

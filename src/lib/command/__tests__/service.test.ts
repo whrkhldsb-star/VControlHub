@@ -56,7 +56,10 @@ const { mockPrisma, spawnMock, pendingExecutions } = vi.hoisted(() => ({
     setting: {
       findUnique: vi.fn(),
     },
+    scheduledTaskRun: { findUnique: vi.fn(async () => null) },
     $transaction: vi.fn(),
+    $executeRaw: vi.fn(async () => 0),
+    $queryRaw: vi.fn(async () => []),
   },
   spawnMock: vi.fn(),
   pendingExecutions: new Set<Promise<void>>(),

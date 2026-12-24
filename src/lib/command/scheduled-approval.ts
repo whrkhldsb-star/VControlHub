@@ -86,7 +86,6 @@ export async function scheduledRequestStanding(
 	db: Pick<Prisma.TransactionClient, "scheduledTaskRun">,
 	commandRequestId: string,
 ): Promise<ScheduledRequestStanding> {
-	if (typeof db.scheduledTaskRun?.findUnique !== "function") return { state: "current" };
 	const run = await db.scheduledTaskRun.findUnique({
 		where: { commandRequestId },
 		select: { scheduledTaskId: true, manual: true, dispatchedAt: true, status: true },

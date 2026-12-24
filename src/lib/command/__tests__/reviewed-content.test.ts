@@ -13,6 +13,7 @@ const { db, enqueue, notify } = vi.hoisted(() => ({
     commandRequest: { findUnique: vi.fn(), findUniqueOrThrow: vi.fn(), findFirst: vi.fn(), updateMany: vi.fn(), create: vi.fn() },
     commandTarget: { findMany: vi.fn(), updateMany: vi.fn() }, commandApproval: { create: vi.fn() },
     executionLog: { create: vi.fn() }, aiHostedAction: { findFirst: vi.fn(), findUnique: vi.fn() },
+    scheduledTaskRun: { findUnique: vi.fn(async () => null) },
   },
   enqueue: vi.fn(), notify: vi.fn(async () => {}),
 }));

@@ -105,7 +105,12 @@ vi.mock("@/lib/db", async () => {
 			}),
 		},
 		// Deleted customers: none unless a test marks one.
-		team: { count: vi.fn(async ({ where }: { where: { id: { in?: string[] } | string } }) => (typeof where.id === "string" && deletedTeams.has(where.id) ? 1 : 0)) },
+		// The archived customers: counted or found by id, and listed.
+		team: {
+			count: vi.fn(async ({ where }: { where: { id: string } }) => (deletedTeams.has(where.id) ? 1 : 0)),
+			findFirst: vi.fn(async ({ where }: { where: { id: string } }) => (deletedTeams.has(where.id) ? { id: where.id } : null)),
+			findMany: vi.fn(async () => [...deletedTeams].map((id) => ({ id }))),
+		},
 		itsmEvent: {
 			updateMany: vi.fn(async ({ where, data }) => {
 				const current = eventStore.get(where.id);

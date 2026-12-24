@@ -55,6 +55,7 @@ beforeEach(() => {
 	}
 	db.$transaction.mockImplementation(async (work: (tx: unknown) => unknown) => work(db));
 	db.$queryRaw.mockResolvedValue([]);
+	db.team.findMany.mockResolvedValue([]);
 	outbox.eventsWithQueuedDelivery.mockResolvedValue(new Set());
 	outbox.listOutboundBacklog.mockResolvedValue(new Map());
 	guard.session = operator;

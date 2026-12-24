@@ -112,6 +112,8 @@ describe("R10 behavioral integration checks", () => {
 					}),
 				},
 				aiHostedAction: { findFirst: vi.fn().mockResolvedValue(null) },
+				commandTarget: { findMany: vi.fn().mockResolvedValue([]) },
+				scheduledTaskRun: { findUnique: vi.fn().mockResolvedValue(null) },
 				$transaction: vi.fn(async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx)),
 			},
 			isUniqueViolation: () => false,

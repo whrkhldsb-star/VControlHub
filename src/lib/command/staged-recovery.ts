@@ -400,7 +400,7 @@ export function recoverWithFreshEpoch(
   return prisma.$transaction(async (tx) => {
     // Halt and reservation writes lock the parent before touching any target. Read the current
     // halt reason under the same lock: the scan that found the stale heartbeat may predate it.
-    const locked = typeof tx.$queryRaw === "function" ? await tx.$queryRaw<{ haltReason: CommandHaltReason | null }[]>`SELECT "haltReason" FROM command_requests WHERE id = ${request.id} FOR UPDATE` : [];
+    const locked = await tx.$queryRaw<{ haltReason: CommandHaltReason | null }[]>`SELECT "haltReason" FROM command_requests WHERE id = ${request.id} FOR UPDATE`;
     const claimed = await tx.commandRequest.updateMany({
       where: stillStale(request),
       data: {

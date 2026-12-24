@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { prismaMock } = vi.hoisted(() => ({
   prismaMock: {
     $transaction: vi.fn(),
+    $queryRaw: vi.fn(async () => [{ id: "locked" }]),
     syncJob: {
       findMany: vi.fn(),
       findFirst: vi.fn(),

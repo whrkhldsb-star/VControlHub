@@ -9,8 +9,8 @@ const { findManyMock, findFirstMock, createMock, teamFindManyMock, teamFindFirst
   sessionHasPermissionMock: vi.fn(() => false),
 }));
 
-vi.mock("@/lib/db", () => ({
-  prisma: {
+vi.mock("@/lib/db", () => {
+  const prisma = {
     itsmConnection: {
       findMany: findManyMock,
       findFirst: findFirstMock,
@@ -27,8 +27,12 @@ vi.mock("@/lib/db", () => ({
       findMany: teamFindManyMock,
       findFirst: teamFindFirstMock,
     },
-  },
-}));
+    // The live-customer lock: team_a is the one customer that exists and is not archived.
+    $queryRaw: vi.fn(async (_sql: TemplateStringsArray, teamId: string) => (teamId === "team_a" ? [{ id: teamId }] : [])),
+    $transaction: (work: (tx: unknown) => unknown): unknown => work(prisma),
+  };
+  return { prisma };
+});
 
 vi.mock("@/lib/auth/authorization", () => ({
   sessionHasPermission: sessionHasPermissionMock,
@@ -47,13 +51,7 @@ describe("ITSM team scope", () => {
     vi.clearAllMocks();
     sessionHasPermissionMock.mockReturnValue(false);
     teamFindManyMock.mockResolvedValue([]);
-    teamFindFirstMock.mockImplementation(async (args?: { where?: { id?: string; deletedAt?: unknown } }) => {
-      const id = args?.where?.id;
-      if (args?.where?.deletedAt === null) {
-        return id === "team_a" ? { id: "team_a" } : null;
-      }
-      return null;
-    });
+    teamFindFirstMock.mockResolvedValue(null);
   });
 
   it("listItsmConnections uses the exact team for a non-admin session", async () => {

@@ -25,16 +25,20 @@ describe("R10 behavioral integration checks", () => {
 			savedRow = { ...savedRow, ...data };
 			return { count: 1 };
 		});
-		vi.doMock("@/lib/db", () => ({
-			prisma: {
+		vi.doMock("@/lib/db", () => {
+			const prisma = {
 				itsmConnection: {
 					findFirst: vi.fn().mockImplementation(async () => savedRow),
 					findUnique: vi.fn().mockImplementation(async () => savedRow),
 					updateMany: updateManyMock,
 				},
-				team: { findUnique: vi.fn().mockResolvedValue({ id: "team_1", deletedAt: null }) },
-			},
-		}));
+				// team_1 is live: not archived, and its row lock is granted.
+				team: { findFirst: vi.fn().mockResolvedValue(null) },
+				$queryRaw: vi.fn().mockResolvedValue([{ id: "team_1" }]),
+				$transaction: (work: (tx: unknown) => unknown): unknown => work(prisma),
+			};
+			return { prisma };
+		});
 
 		const { updateItsmConnection } = await import("@/lib/itsm/service-connections");
 		const { ValidationError } = await import("@/lib/errors");

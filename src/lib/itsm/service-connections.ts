@@ -48,28 +48,21 @@ export function connectionScope(session?: ConnectionSession): Record<string, unk
 async function liveConnectionScope(session?: ConnectionSession): Promise<Record<string, unknown>> {
   const base = connectionScope(session);
   if (session && !seesAllCustomers(session)) return base;
-  if (typeof prisma.team?.findMany !== "function") return base;
   const archived = await prisma.team.findMany({
     where: { deletedAt: { not: null } },
     select: { id: true },
   });
-  if (!Array.isArray(archived) || archived.length === 0) return base;
+  if (archived.length === 0) return base;
   return { ...base, OR: [{ teamId: null }, { teamId: { notIn: archived.map((row) => row.id) } }] };
 }
 
 export async function isArchivedItsmTeam(teamId: string | null | undefined): Promise<boolean> {
   if (!teamId) return false;
-  if (typeof prisma.team?.findFirst === "function") {
-    const row = await prisma.team.findFirst({
-      where: { id: teamId, deletedAt: { not: null } },
-      select: { id: true },
-    });
-    return Boolean(row);
-  }
-  if (typeof prisma.team?.count === "function") {
-    return (await prisma.team.count({ where: { id: teamId, deletedAt: { not: null } } })) > 0;
-  }
-  return false;
+  const row = await prisma.team.findFirst({
+    where: { id: teamId, deletedAt: { not: null } },
+    select: { id: true },
+  });
+  return Boolean(row);
 }
 
 function resolveConnectionTeamId(
@@ -114,23 +107,12 @@ export async function createItsmConnection(
     teamId,
     createdById: session?.userId ?? null,
   };
-  let row;
-  if (teamId) {
-    if (typeof prisma.$transaction === "function") {
-      row = await prisma.$transaction(async (tx) => {
+  const row = teamId
+    ? await prisma.$transaction(async (tx) => {
         await lockLiveCustomer(tx, teamId);
         return tx.itsmConnection.create({ data: createData });
-      });
-    } else {
-      const live = typeof prisma.team?.findFirst === "function"
-        ? await prisma.team.findFirst({ where: { id: teamId, deletedAt: null }, select: { id: true } })
-        : !(await isArchivedItsmTeam(teamId));
-      if (!live) throw new NotFoundError(t("backend.customer.notFound"));
-      row = await prisma.itsmConnection.create({ data: createData });
-    }
-  } else {
-    row = await prisma.itsmConnection.create({ data: createData });
-  }
+      })
+    : await prisma.itsmConnection.create({ data: createData });
   return toConnectionRecord(row);
 }
 
@@ -147,12 +129,10 @@ export async function listItsmConnections(
   // Which connections have a ticket stream waiting for an operator. Best effort: the list is still the list
   // when this read fails. The failure is logged: swallowed, a list that never showed a backlog looked the
   // same as one with nothing waiting.
-  const backlog = typeof prisma.$queryRaw === "function"
-    ? await listOutboundBacklog(rows.map((row) => row.id)).catch((error: unknown) => {
-      logger.warn("ITSM outbound backlog could not be read; the connection list is shown without it", error, { connections: rows.length });
-      return null;
-    })
-    : null;
+  const backlog = await listOutboundBacklog(rows.map((row) => row.id)).catch((error: unknown) => {
+    logger.warn("ITSM outbound backlog could not be read; the connection list is shown without it", error, { connections: rows.length });
+    return null;
+  });
   if (backlog) {
     for (const record of records) {
       const blocked = backlog.get(record.id);
@@ -286,27 +266,21 @@ export async function updateItsmConnection(
     }
   }
 
-  const applyUpdate = async (db: Prisma.TransactionClient) => {
-    const updated = await db.itsmConnection.updateMany({
+  const row = await prisma.$transaction(async (tx) => {
+    if (existing.teamId) await lockLiveCustomer(tx, existing.teamId);
+    const updated = await tx.itsmConnection.updateMany({
       where: { ...connectionScope(session), id, teamId: existing.teamId, updatedAt: existing.updatedAt },
       data,
     });
     if (updated.count === 0)
       throw new NotFoundError(t("backend.itsm.itsmConnectionNotFound"));
-    const row = await db.itsmConnection.findUnique({ where: { id } });
+    const row = await tx.itsmConnection.findUnique({ where: { id } });
     if (!row) throw new NotFoundError(t("backend.itsm.itsmConnectionNotFound"));
     if (row.enabled && supportsOutbound(row.direction) && (!existing.enabled || !supportsOutbound(existing.direction))) {
-      await resumePausedDeliveries(db, id, existing.teamId);
+      await resumePausedDeliveries(tx, id, existing.teamId);
     }
     return row;
-  };
-  const teamId = existing.teamId;
-  const row = typeof prisma.$transaction === "function"
-    ? await prisma.$transaction(async (tx) => {
-        if (teamId) await lockLiveCustomer(tx, teamId);
-        return applyUpdate(tx);
-      })
-    : await applyUpdate(prisma);
+  });
   return toConnectionRecord(row);
 }
 

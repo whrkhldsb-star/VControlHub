@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   prisma: {
     $transaction: vi.fn(),
+    $executeRaw: vi.fn(async () => 0),
+    $queryRaw: vi.fn(async () => []),
     server: { findUnique: vi.fn(async () => ({ id: "srv-1" }) as { id: string } | null) },
     commandTarget: {
       findUnique: vi.fn(),
@@ -220,9 +222,11 @@ describe("executeTarget", () => {
     const target = { ...buildTarget(), startedAt: new Date() };
     mocks.prisma.commandTarget.findUnique.mockResolvedValueOnce({ status: "RUNNING", commandRequest: { status: "RUNNING", executionEpoch: 4, approvals: [] } });
     mocks.assertRequesterMayExecuteCommand.mockResolvedValueOnce({ ok: false, reason: "revoked" });
-    const tx = { commandTarget: { updateMany: vi.fn(async () => ({ count: 1 })) }, commandRequest: { updateMany: vi.fn(async () => ({ count: 1 })) } };
+    const tx = { $executeRaw: vi.fn(async () => 0), $queryRaw: vi.fn(async (_query: TemplateStringsArray) => []),
+      commandTarget: { updateMany: vi.fn(async () => ({ count: 1 })) }, commandRequest: { updateMany: vi.fn(async () => ({ count: 1 })) } };
     mocks.prisma.$transaction.mockImplementationOnce(work => work(tx));
     await expect(executeTarget("request", target, undefined, 4)).resolves.toBe(false);
+    expect(tx.$queryRaw.mock.calls[0]?.[0].join("?")).toContain("FOR UPDATE");
     expect(tx.commandTarget.updateMany).toHaveBeenNthCalledWith(1, expect.objectContaining({ where: expect.objectContaining({ startedAt: target.startedAt, commandRequest: { executionEpoch: 4, workerId: COMMAND_WORKER_ID } }), data: expect.objectContaining({ status: "FAILED", skipReason: "AUTHORIZATION_REVOKED" }) }));
     expect(tx.commandRequest.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "request", executionEpoch: 4 }, data: { haltReason: "AUTHORIZATION_REVOKED", haltedAt: expect.any(Date) } }));
     expect(tx.commandTarget.updateMany).toHaveBeenNthCalledWith(2, expect.objectContaining({ data: expect.objectContaining({ status: "CANCELLED", skipReason: "AUTHORIZATION_REVOKED" }) }));

@@ -22,10 +22,8 @@ export async function writeExecutionLog(args: Prisma.ExecutionLogCreateArgs) {
 export const COMMAND_WORKER_ID = `${process.pid}-${randomUUID()}`;
 
 export async function lockDispatchParent(tx: Prisma.TransactionClient, id: string) {
-  if (typeof tx.$queryRaw === "function") {
-    await lockForTransaction(tx, "command-dispatch", id);
-    await tx.$queryRaw`SELECT id FROM command_requests WHERE id = ${id} FOR UPDATE`;
-  }
+  await lockForTransaction(tx, "command-dispatch", id);
+  await tx.$queryRaw`SELECT id FROM command_requests WHERE id = ${id} FOR UPDATE`;
 }
 
 export function reservationFence(target: { startedAt: Date | null }, epoch?: number): Prisma.CommandTargetWhereInput {

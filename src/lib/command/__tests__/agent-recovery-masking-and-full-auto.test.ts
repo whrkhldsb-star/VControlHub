@@ -12,7 +12,8 @@ import { replacementJournal } from "@/lib/quick-service/service-lifecycle-instal
 const { db, enqueue, scoped } = vi.hoisted(() => ({
   db: { server: { findMany: vi.fn() }, setting: { findUnique: vi.fn() }, scheduledTask: { findFirst: vi.fn(), findMany: vi.fn(), findUnique: vi.fn(), updateMany: vi.fn(), create: vi.fn() },
     commandRequest: { create: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), updateMany: vi.fn(), update: vi.fn() }, deploymentRollbackRun: { findMany: vi.fn() }, commandTarget: { groupBy: vi.fn(), findMany: vi.fn(), update: vi.fn() },
-    serverAgentJob: { findMany: vi.fn() }, job: { findMany: vi.fn() }, executionLog: { create: vi.fn() }, $transaction: vi.fn() },
+    serverAgentJob: { findMany: vi.fn() }, job: { findMany: vi.fn() }, executionLog: { create: vi.fn() }, $transaction: vi.fn(),
+    $queryRaw: vi.fn(async () => []) },
   enqueue: vi.fn(), scoped: vi.fn(),
 }));
 vi.mock("@/lib/db", () => ({ prisma: db, isUniqueViolation: () => false }));
