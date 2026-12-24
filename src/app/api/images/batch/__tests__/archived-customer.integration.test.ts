@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 
 const auth = vi.hoisted(() => ({ require: vi.fn() }));
@@ -20,6 +20,8 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("all-custome
     await prisma.user.create({ data: { id, username: id, passwordHash: "fixture" } });
     await prisma.team.createMany({ data: teams.map((team, i) => ({ id: team, name: team, slug: team, deletedAt: i ? new Date() : null })) });
     await prisma.imageUpload.createMany({ data: teams.map(team => ({ id: team, filename: "test.png", storageKey: team + ".png", mimeType: "image/png", sizeBytes: 1, userId: id, teamId: team })) });
+  });
+  beforeEach(() => {
     auth.require.mockResolvedValue({ session: { userId: id, username: id, roles: ["admin"], mustChangePassword: false, currentTeamId: null } });
   });
   it("unlinks and removes only images with an active owner", async () => {

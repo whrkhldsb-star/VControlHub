@@ -708,6 +708,7 @@ describe("AI hosted action approvals", () => {
 			params: JSON.stringify({ serviceName: "nginx;reboot", reason: "AI requested restart", serverId: "srv_prod", serverSnapshot: { id: "srv_prod", name: "prod-web", host: "10.0.0.8" } }),
 		};
 		prismaMock.aiHostedAction.findFirst.mockResolvedValue(action);
+		prismaMock.server.findFirst.mockResolvedValue({ osDialect: null, teamId: "team_a" });
 
 		await expect(confirmHostedAction("action_1", { userId: "user_1", roles: ["operator"] })).rejects.toThrow(/AI action parameters are invalid|AI 操作参数无效/);
 
@@ -1014,7 +1015,8 @@ describe("AI hosted action approvals", () => {
 			expect(JSON.parse(card.params)).toMatchObject({ serverIds: ["srv"], teamId: "team_a" });
 
 			prismaMock.aiHostedAction.findFirst.mockResolvedValueOnce(card);
-			prismaMock.server.findMany.mockResolvedValueOnce([{ ...server, teamId: "team_b" }]);
+			// Every later read finds it moved to another customer.
+			prismaMock.server.findMany.mockResolvedValue([{ ...server, teamId: "team_b" }]);
 			if (method === "confirmHostedAction") {
 				await service.confirmHostedAction(card.id, actor, { acknowledgeCritical: true });
 			} else {

@@ -25,7 +25,7 @@ const { mockPrisma, spawnMock, pendingExecutions } = vi.hoisted(() => ({
     commandTarget: {
       findFirst: vi.fn(),
       updateMany: vi.fn(),
-      findMany: vi.fn(),
+      findMany: vi.fn(async (): Promise<unknown[]> => []),
       findUnique: vi.fn(),
       update: vi.fn(),
     },

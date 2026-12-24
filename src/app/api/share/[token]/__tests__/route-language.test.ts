@@ -29,11 +29,10 @@ const params = { params: Promise.resolve({ token: "public-share-token-12345" }) 
 const unlock = () => route.POST(new Request("http://local/api/share/x", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password: "wrong" }) }), params);
 
 describe("public share route language", () => {
-  // As the real service does it: the text is looked up when the refusal is thrown.
-  vi.mocked(authorizeShareDownload).mockImplementation(async () => { throw new ValidationError(t("backend.shareLink.passwordIncorrect")); });
-  vi.mocked(resolveShareToken).mockImplementation(async () => { throw new ForbiddenError(t("backend.shareLink.previewOnly")); });
-
   it("words the service's refusals in the visitor's language", async () => {
+    // As the real service does it: the text is looked up when the refusal is thrown.
+    vi.mocked(authorizeShareDownload).mockImplementation(async () => { throw new ValidationError(t("backend.shareLink.passwordIncorrect")); });
+    vi.mocked(resolveShareToken).mockImplementation(async () => { throw new ForbiddenError(t("backend.shareLink.previewOnly")); });
     getServerLocaleMock.mockResolvedValue("en");
     expect((await (await unlock()).json()).message).toBe("Incorrect access password");
     const download = await route.GET(new Request("http://local/api/share/x"), params);

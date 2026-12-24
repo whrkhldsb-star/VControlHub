@@ -12,14 +12,14 @@ const mocks = vi.hoisted(() => ({
     commandTarget: {
       findUnique: vi.fn(),
       findMany: vi.fn(),
-      updateMany: vi.fn(),
+      updateMany: vi.fn(async (_args: { data: { status: string; stderr: string } }) => ({ count: 1 })),
     },
     commandRequest: {
       findUnique: vi.fn(),
       findUniqueOrThrow: vi.fn(),
-      updateMany: vi.fn(),
+      updateMany: vi.fn(async (_args: { data: { status?: string } }) => ({ count: 1 })),
     },
-    executionLog: { findFirst: vi.fn(async (_args: { where: { id: string } }): Promise<{ id: string } | null> => ({ id: "receipt" })), create: vi.fn() },
+    executionLog: { findFirst: vi.fn(async (_args: { where: { id: string } }): Promise<{ id: string } | null> => ({ id: "receipt" })), create: vi.fn(async (_args: { data: { serverId: string | null; summary: string } }) => ({})) },
     // Fire-and-forget in cancelActiveCommandChild: must stay thenable.
     serverAgentJob: { updateMany: vi.fn(() => Promise.resolve({ count: 0 })) },
   },

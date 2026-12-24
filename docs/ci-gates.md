@@ -70,8 +70,10 @@ npx vitest run <files> --retry=0 --maxWorkers=200% --sequence.shuffle.files --se
 npx playwright test <spec> --project=chromium --retries=0 --repeat-each=5
 ```
 
-On 2026-12-23 every suite passed three to six such rounds. The order of files makes no difference; the tests
-inside a file still have to run in theirs, because about fifty of them leave a prepared answer behind for the next.
+The order of files makes no difference, and the unit tests inside a file change places every day: `vitest.config.ts`
+shuffles them with the day as the seed, so this machine and CI see the same order (`--sequence.seed=20261224` repeats
+that day's), and `mockReset` ends with each test what it told a stand-in to answer. A file that uses PostgreSQL keeps
+its order, because its tests tell one story.
 
 ## Checking by hand
 

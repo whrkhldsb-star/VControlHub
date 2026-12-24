@@ -9,7 +9,7 @@ import { abandonOrphanPendingJobs } from "../composition/maintenance-worker";
 import { RUNTIME_SETTING_DEFINITIONS } from "../settings/runtime-definitions";
 import { VALID_SETTING_KEYS } from "../settings/schema";
 
-const jobs = vi.hoisted(() => ({ findMany: vi.fn().mockResolvedValue([]) }));
+const jobs = vi.hoisted(() => ({ findMany: vi.fn(async (_args: { where: { OR: Array<{ type: { notIn?: string[] } }> } }) => []) }));
 vi.mock("@/lib/db", () => ({ prisma: { job: jobs } }));
 
 // Inspect source exports, not the generated catalogue, implicit OPTIONS or a running Next server.
@@ -323,8 +323,8 @@ describe("external and persisted contracts", () => {
     expect(schema.match(/model Job\s*\{([^}]*)\}/)?.[1]).toMatch(/^\s*type\s+String\s*$/m);
     await abandonOrphanPendingJobs();
     const { where } = jobs.findMany.mock.lastCall![0];
-    const types = where.OR.map((clause: { type: { notIn?: string[] } }) => clause.type.notIn).find(Array.isArray);
-    expect([...types].sort()).toMatchInlineSnapshot(`
+    const types = where.OR.map((clause) => clause.type.notIn).find(Array.isArray);
+    expect([...types!].sort()).toMatchInlineSnapshot(`
       [
         "ai-ops.scan",
         "ai.ops.scan",

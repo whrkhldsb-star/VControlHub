@@ -31,7 +31,7 @@ const prismaMock = vi.hoisted(() => ({ value: {} as Record<string, { findMany: R
 vi.mock("@/lib/db", () => ({ prisma: prismaMock.value }));
 
 for (const name of models) {
-  prismaMock.value[name] = { findMany: vi.fn().mockResolvedValue([]) };
+  prismaMock.value[name] = { findMany: vi.fn(async () => []) };
 }
 
 const {

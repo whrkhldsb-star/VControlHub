@@ -14,6 +14,9 @@ const serverTests = [
   "{deploy,prisma,scripts}/**/*.test.ts",
 ];
 
+/** One order for a whole day, here and in CI: what one of them finds the other finds as well, and the nightly run meets a new order first. */
+const today = Number(new Date().toISOString().slice(0, 10).replaceAll("-", ""));
+
 export default defineConfig({
   plugins: [react()],
   test: {
@@ -22,6 +25,12 @@ export default defineConfig({
     // Main-process setup: keeps the bcrypt addon loaded for the whole run.
     globalSetup: ["./src/test/global-setup.ts"],
     globals: true,
+    // What a stand-in answers is its implementation (`vi.fn(async () => [])`). What a test tells it to answer ends with
+    // that test: left standing, it held up the tests after it, which failed when they ran alone or first.
+    mockReset: true,
+    // The tests of a file change places, so none leans on the one before it. A file that uses PostgreSQL tells one
+    // story from top to bottom and keeps its order.
+    sequence: { seed: today, shuffle: { tests: process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1" } },
     // A test that passes only on its second try does not stop a change, but it is named: it has met a race.
     retry: process.env.CI ? 1 : 0,
     reporters: process.env.GITHUB_ACTIONS ? ["default", "github-actions", "./src/test/second-try-reporter.ts"] : ["default"],

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { directEndpointIdentity } from "../direct-identity";
 import { reconcileStaleRunningDownloadTasks } from "../reconcile";
@@ -29,6 +29,7 @@ vi.mock("@/lib/downloads/helpers", async (original) => {
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("download recovery PostgreSQL transaction", () => {
   const id = `download-audit-${randomUUID()}`;
   let ready = false;
+  const findMany = prisma.downloadTask.findMany.bind(prisma.downloadTask);
   beforeAll(async () => {
     assertDisposableTestDatabase();
     await prisma.server.create({ data: { id, name: id, host: "192.0.2.1", port: 22, username: "fixture", connectionType: "PASSWORD", enabled: false } });
@@ -38,7 +39,8 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("download re
     await prisma.downloadTask.create({ data: { id, serverId: id, url: "https://example.invalid/empty.bin", targetPath: "/data", status: "RUNNING", pid: 123,
       transferManifest: launched, updatedAt: new Date(0) } });
     ready = true;
-    const findMany = prisma.downloadTask.findMany.bind(prisma.downloadTask);
+  });
+  beforeEach(() => {
     vi.spyOn(prisma.downloadTask, "findMany").mockImplementation((args) => findMany({ ...args, where: { ...args?.where, id } }) as never);
   });
   afterAll(async () => {

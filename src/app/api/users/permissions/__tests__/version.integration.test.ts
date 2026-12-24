@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSessionToken, verifySessionToken } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
 import { GET, PATCH } from "../route";
@@ -15,6 +15,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("versioned a
   const fixtureRole = id + "-role";
   const url = "http://local/api/users/permissions";
   let ready = false;
+  let session: Awaited<ReturnType<typeof verifySessionToken>>;
 
   beforeAll(async () => {
     assertDisposableTestDatabase();
@@ -28,9 +29,9 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("versioned a
       await tx.storageNode.create({ data: { id, teamId: id, name: id, driver: "LOCAL", basePath: "/fixture" } });
     });
     ready = true;
-    const session = await verifySessionToken(await createSessionToken({ userId: admin, username: admin, currentTeamId: null, roles: ["admin"], mustChangePassword: false }));
-    authenticate.mockResolvedValue({ session });
+    session = await verifySessionToken(await createSessionToken({ userId: admin, username: admin, currentTeamId: null, roles: ["admin"], mustChangePassword: false }));
   });
+  beforeEach(() => { authenticate.mockResolvedValue({ session }); });
 
   afterAll(async () => {
     if (ready) {

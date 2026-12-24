@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { requireApiPermission } from "@/lib/auth/require-api-permission";
 import { POST as create } from "../route";
@@ -21,6 +21,8 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("atomic manu
   beforeAll(async () => {
     assertDisposableTestDatabase();
     await prisma.user.create({ data: { id, username: id, passwordHash: "fixture" } });
+  });
+  beforeEach(() => {
     vi.mocked(requireApiPermission).mockResolvedValue({ session: {
       userId: id, username: id, roles: ["admin"], currentTeamId: null, mustChangePassword: false,
     } });

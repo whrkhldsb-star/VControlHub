@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/storage/nodes/[id]/pair/route";
 import type { SessionPayload } from "@/lib/auth/session";
 import { requireApiPermission } from "@/lib/auth/require-api-permission";
@@ -19,9 +19,9 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("file Agent 
   const pair = (body?: unknown) => POST(new Request(`https://hub.test/api/storage/nodes/${id}/pair`, {
     method: "POST", body: JSON.stringify(body),
   }), { params: Promise.resolve({ id }) });
+  beforeEach(() => { vi.mocked(requireApiPermission).mockResolvedValue({ session }); });
   beforeAll(async () => {
     assertDisposableTestDatabase();
-    vi.mocked(requireApiPermission).mockResolvedValue({ session });
     await prisma.team.create({ data: { id, name: id, slug: id } });
     await prisma.user.create({ data: { id, username: id, passwordHash: "unused" } });
     await prisma.server.create({ data: {

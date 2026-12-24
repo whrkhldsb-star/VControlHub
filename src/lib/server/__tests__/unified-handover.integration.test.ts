@@ -43,7 +43,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("unified Age
     assertDisposableTestDatabase();
     vi.stubEnv("NEXT_PUBLIC_APP_URL", hub);
     vi.stubEnv("AUTH_SECRET", randomUUID());
-    vi.mocked(requireApiPermission).mockResolvedValue({ session });
     await prisma.team.create({ data: { id, name: id, slug: id } });
     await prisma.user.create({ data: { id, username: id, passwordHash: "fixture" } });
     await prisma.server.create({ data: { id, name: id, teamId: id, host: "agent.invalid", username: "fixture", managementMode: "AGENT" } });
@@ -51,6 +50,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("unified Age
   // Each case starts without a staged candidate or leftover jobs: an unacknowledged
   // cancellation from an earlier case would keep a fresh previous Agent draining.
   beforeEach(async () => {
+    vi.mocked(requireApiPermission).mockResolvedValue({ session });
     await prisma.agentInstallSlot.deleteMany({ where: { serverId: id } });
     await prisma.serverAgentJob.deleteMany({ where: { serverId: id } });
   });

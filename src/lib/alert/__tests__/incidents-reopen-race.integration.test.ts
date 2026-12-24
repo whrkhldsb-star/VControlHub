@@ -6,7 +6,7 @@
  * (callers start the linked playbook for every fire).
  */
 import { randomUUID } from "node:crypto";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
@@ -32,8 +32,8 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("reopening a
 		await prisma.alertRule.create({
 			data: { id: ruleId, name: "Reopen rule", metric: "disk_usage", operator: "gte", threshold: 90, serverIds: [], notifyChannels: ["webhook"], webhookUrl: "https://hooks.example.test/alert" },
 		});
-		webhookMock.mockResolvedValue({ ok: true, response: { ok: true, status: 200 } });
 	});
+	beforeEach(() => { webhookMock.mockResolvedValue({ ok: true, response: { ok: true, status: 200 } }); });
 
 	it("lets exactly one caller reopen, notify and report the fire", async () => {
 		await fire();

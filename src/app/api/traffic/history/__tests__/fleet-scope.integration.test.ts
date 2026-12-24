@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { listAlertIncidents } from "@/lib/alert/incidents";
 import { GET as servers } from "../../servers/route";
@@ -34,8 +34,8 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("traffic and
         threshold: 90, value: 95, title: "high", message: "high",
       } });
     }
-    authenticate.mockResolvedValue({ session });
   }, 60_000);
+  beforeEach(() => { authenticate.mockResolvedValue({ session }); });
 
   it("finds the only readable sample and incident past 5,000 servers and 2,000 rules", async () => {
     const response = await history(new Request("http://localhost/api/traffic/history"));

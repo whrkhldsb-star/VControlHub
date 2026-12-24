@@ -73,12 +73,14 @@ describe.skipIf(!DATABASE)("FR2-P2-2 on PostgreSQL: an edited budget alerts agai
 		periodStart = effectiveDate.toISOString().slice(0, 10);
 		deliveries = await import("@/lib/cost/budget-deliveries");
 		const notifications = await import("@/lib/notification/service");
-		announce = vi.spyOn(notifications, "announceStoredNotifications").mockResolvedValue(undefined);
+		announce = vi.spyOn(notifications, "announceStoredNotifications");
 		await prisma.team.create({ data: { id: teamId, slug: teamId, name: teamId } });
 		await prisma.identityTemplate.create({ data: { id: teamId, name: teamId, permissions: ["cost:manage"] } });
 		await prisma.user.createMany({ data: managers.map((id) => ({ id, username: id, passwordHash: "fixture", status: "ACTIVE" })) });
 		await prisma.teamMember.createMany({ data: managers.map((userId) => ({ teamId, userId, identityTemplateId: teamId })) });
 	});
+
+	beforeEach(() => { announce.mockResolvedValue(undefined); });
 
 	afterAll(async () => {
 		announce?.mockRestore();

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { GET } from "@/app/api/search/route";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
@@ -12,9 +12,11 @@ vi.mock("@/lib/quick-service/app-source-sync", () => ({ getRemoteApps: async () 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("installed service search (PostgreSQL)", () => {
   const teamId = "search-" + randomUUID();
   const earlier = teamId + "-first", later = teamId + "-last";
+  beforeEach(() => {
+    auth.session.mockResolvedValue({ userId: teamId, roles: ["operator"], permissions: ["docker:manage"], currentTeamId: teamId });
+  });
   beforeAll(async () => {
     assertDisposableTestDatabase();
-    auth.session.mockResolvedValue({ userId: teamId, roles: ["operator"], permissions: ["docker:manage"], currentTeamId: teamId });
     await prisma.team.create({ data: { id: teamId, name: teamId, slug: teamId } });
     await prisma.server.createMany({ data: [earlier, later].map(id => ({ id, teamId, name: id, host: id + ".test", username: "ops" })) });
     await prisma.quickService.createMany({ data: [

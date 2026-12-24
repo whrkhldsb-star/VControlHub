@@ -5,7 +5,7 @@
  * every opening and recovery; the row counts five openings and none of the held channels is pending.
  */
 import { randomUUID } from "node:crypto";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
@@ -35,6 +35,8 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("an alert th
 			id: ruleId, name: "CPU high", metric: "cpu_usage", operator: "gte", threshold: 90, serverIds: [], cooldownMinutes: 0,
 			notifyChannels, webhookUrl: base.webhookUrl,
 		} });
+	});
+	beforeEach(() => {
 		webhookMock.mockResolvedValue({ ok: true, response: { ok: true, status: 200 } });
 		platformSend.mockResolvedValue({ accepted: ["owner"], rejected: [] });
 	});
