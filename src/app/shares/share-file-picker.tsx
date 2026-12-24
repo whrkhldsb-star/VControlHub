@@ -246,8 +246,8 @@ export function ShareFilePicker({ nodes }: { nodes: StorageNode[] }) {
 				))}
 			</div>
 
-			{error || listing.error ? <KnownErrorNotice tone="rose" raw={error || listing.error || ""} /> : null}
-			{data?.syncWarning ? <KnownErrorNotice tone="amber" raw={data.syncWarning} /> : null}
+			{error || listing.error ? <KnownErrorNotice tone="danger" raw={error || listing.error || ""} /> : null}
+			{data?.syncWarning ? <KnownErrorNotice tone="warning" raw={data.syncWarning} /> : null}
 
 			<div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
 				<div className="min-w-0 border-y border-[var(--border)]">

@@ -18,16 +18,14 @@ export function KnownErrorNotice({
   raw,
   className,
 }: {
-  tone: "warning" | "danger" | "rose" | "amber";
+  tone: "warning" | "danger";
   raw: string;
   className?: string;
 }) {
   const { t } = useI18n();
   const { summary, detail } = describeKnownError(raw, t);
-  // "rose"/"amber" were the picker's tone names; map onto Notice's vocabulary.
-  const noticeTone = tone === "rose" ? "danger" : tone === "amber" ? "warning" : tone;
   return (
-    <Notice tone={noticeTone} className={className}>
+    <Notice tone={tone} className={className}>
       {summary ?? detail}
       {summary && detail ? <code className="mt-1 block break-all font-mono text-xs">{detail}</code> : null}
     </Notice>
