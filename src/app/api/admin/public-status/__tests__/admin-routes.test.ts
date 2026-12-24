@@ -61,7 +61,7 @@ describe("status board management routes", () => {
 	});
 
 	it("refuses anonymous callers and customer administrators on every verb", async () => {
-		for (const session of [null, customerSession(["team:manage", "server:update", "health:read"])]) {
+		for (const session of [null, customerSession(["team:manage", "server:write", "health:read"])]) {
 			routeSession.current = session;
 			const statuses = [
 				(await site.GET(json("GET", "http://local/api/admin/public-status/site"))).status,

@@ -242,7 +242,7 @@ export async function createApprovalPolicyOverride(
       select: { id: true, name: true },
     });
     if (!team) {
-      throw new ValidationError("customer_not_found", { code: "customer_not_found" });
+      throw new ValidationError(t("backend.approvalOverride.customerNotFound"), { code: "customer_not_found" });
     }
     teamName = team.name;
   }
@@ -291,7 +291,7 @@ export async function createApprovalPolicyOverride(
     const runCreate = async (db: Pick<typeof prisma, "approvalPolicyOverride">) => {
       const count = await db.approvalPolicyOverride.count();
       if (count >= MAX_LOADED_POLICY_OVERRIDES) {
-        throw new ValidationError("rule_limit_reached", { code: "rule_limit_reached" });
+        throw new ValidationError(t("backend.approvalOverride.limitReached", { max: MAX_LOADED_POLICY_OVERRIDES }), { code: "rule_limit_reached" });
       }
       return db.approvalPolicyOverride.create({ data: createData });
     };
@@ -372,7 +372,7 @@ export async function updateApprovalPolicyOverride(
       select: { id: true, name: true, deletedAt: true },
     });
     if (!team || (body.teamId !== existing.teamId && team.deletedAt !== null)) {
-      throw new ValidationError("customer_not_found", { code: "customer_not_found" });
+      throw new ValidationError(t("backend.approvalOverride.customerNotFound"), { code: "customer_not_found" });
     }
     teamInfo = { name: team.name, deleted: team.deletedAt !== null };
   }

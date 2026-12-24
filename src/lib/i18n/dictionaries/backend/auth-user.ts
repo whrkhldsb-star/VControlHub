@@ -53,6 +53,8 @@ export const zh: Record<string, string> = {
 	"backend.approvalOverride.aiOpsManageRequiredDelete": "删除含 AI 上限字段的覆盖规则需要 ai:ops:manage 权限",
 	"backend.approvalOverride.notFound": "未找到审批策略覆盖规则",
 	"backend.approvalOverride.tagNoDeployRelax": "仅按标签生效的策略覆盖不能把部署审批放宽到低于平台默认",
+	"backend.approvalOverride.customerNotFound": "这个客户不存在或已归档，请重新选择。",
+	"backend.approvalOverride.limitReached": "审批规则最多 {max} 条，请先删除不再需要的规则。",
 };
 
 export const en: Record<string, string> = {
@@ -110,4 +112,6 @@ export const en: Record<string, string> = {
 	"backend.approvalOverride.aiOpsManageRequiredDelete": "ai:ops:manage permission is required to delete an override with AI ceiling fields",
 	"backend.approvalOverride.notFound": "Approval policy override not found",
 	"backend.approvalOverride.tagNoDeployRelax": "A tag-only policy override cannot relax deployment approval below the platform default",
+	"backend.approvalOverride.customerNotFound": "This customer does not exist or is archived. Choose another one.",
+	"backend.approvalOverride.limitReached": "There can be {max} approval rules at most. Delete one you no longer need first.",
 };
