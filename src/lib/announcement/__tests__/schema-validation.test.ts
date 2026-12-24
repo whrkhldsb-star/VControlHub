@@ -27,7 +27,7 @@ describe("createAnnouncementSchema", () => {
     const ok = createAnnouncementSchema.parse({
       title: "t",
       content: "c",
-      expiresAt: "2026-12-31T00:00:00Z",
+      expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
     });
     expect(typeof ok.expiresAt).toBe("string");
   });
