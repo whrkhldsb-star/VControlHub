@@ -16,7 +16,6 @@ import { TrafficChart, type TrafficSample } from "./traffic-chart";
 
 import { ActionButton } from "@/components/action-button";
 import { Chip, InlineLoading, Notice, SegmentedControl } from "@/components/ui-primitives";
-import { getErrorMessage } from "@/lib/http/error-message";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
 import { Activity } from "@/components/icons";
@@ -169,6 +168,7 @@ export default function TrafficPage({ showHubTraffic = true }: { showHubTraffic?
     }
   }, []);
   const summaryPoll = useResourcePolling<TrafficSummary>({
+    key: selectedIface,
     fetcher: summaryFetcher,
     enabled: showHubTraffic,
     // A "real-time" curve fed every 30 s took a minute to show a line and moved in steps: the live tab samples
@@ -176,7 +176,7 @@ export default function TrafficPage({ showHubTraffic = true }: { showHubTraffic?
     intervalSeconds: autoRefreshing ? (historyScope === "live" ? LIVE_POLL_MS / 1000 : refreshIntervalSeconds) : 0,
     onSuccess: recordSample,
     // With the reason: a permission taken away read the same as a server that did not answer.
-    getErrorMessage: (cause) => getErrorMessage(cause, t("trafficPage.error.fetch")),
+    errorFallback: t("trafficPage.error.fetch"),
   });
   const summary = summaryPoll.data;
   const loading = summaryPoll.loading;
@@ -200,10 +200,11 @@ export default function TrafficPage({ showHubTraffic = true }: { showHubTraffic?
     return { scope, iface: selectedIface, points: data.history };
   }, [historyScope, selectedIface]);
   const historyPoll = useResourcePolling({
+    key: `${historyScope}:${selectedIface}`,
     fetcher: historyFetcher,
     enabled: showHubTraffic && historyScope !== "live",
     intervalSeconds: autoRefreshing ? refreshIntervalSeconds : 0,
-    getErrorMessage: (cause) => getErrorMessage(cause, t("trafficPage.historyLoadFailed")),
+    errorFallback: t("trafficPage.historyLoadFailed"),
   });
   const persistedHistory = historyPoll.data;
   const historyLoading = historyPoll.loading || historyPoll.refreshing;
@@ -215,9 +216,10 @@ export default function TrafficPage({ showHubTraffic = true }: { showHubTraffic?
     return { ...data, receivedAt: Date.now() };
   }, []);
   const serversPoll = useResourcePolling({
+    key: "servers",
     fetcher: serversFetcher,
     intervalSeconds: autoRefreshing ? refreshIntervalSeconds : 0,
-    getErrorMessage: (cause) => getErrorMessage(cause, t("trafficPage.serversFailed")),
+    errorFallback: t("trafficPage.serversFailed"),
   });
 
   // Everything the page shows: refreshing the hub's own card alone left the

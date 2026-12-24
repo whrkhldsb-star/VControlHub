@@ -3,7 +3,6 @@
 import { useCallback, useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { syncEndpointsOverlap } from "@/lib/sync/bidirectional";
-import { getErrorMessage } from "@/lib/http/error-message";
 import { ActionButton } from "@/components/action-button";
 import { Dialog } from "@/components/ui/dialog";
 import { Notice } from "@/components/ui-primitives";
@@ -44,14 +43,11 @@ export function BidirectionalSyncPanel({ servers, canManage }: { canManage: bool
     setHasRunning(jobs.some((job) => job.status === "RUNNING"));
     return { jobs, nextCursor: data.nextCursor, cursor };
   }, [cursor]);
-  const getLoadError = useCallback(
-    (cause: unknown) => getErrorMessage(cause, t("filesPage.syncJobs.loadFailed")),
-    [t],
-  );
   const { data, loading, error: loadError, refresh: load } = useResourcePolling({
+    key: cursor ?? "",
     fetcher: fetchJobs,
     intervalSeconds: hasRunning ? 5 : 0,
-    getErrorMessage: getLoadError,
+    errorFallback: t("filesPage.syncJobs.loadFailed"),
   });
   const jobs = data?.cursor === cursor ? data?.jobs ?? [] : [];
   const reportJob = jobs.find(job => job.id === report?.job.id);

@@ -95,27 +95,19 @@ describe("queued lifecycle job polling", () => {
     expect(submit).toHaveBeenCalledTimes(21);
   });
 
-  it("aborts superseded and unmounted reads and discards late results", async () => {
-    const oldRequest = Promise.withResolvers<QuickServiceJobState[]>();
-    const nextRequest = Promise.withResolvers<QuickServiceJobState[]>();
-    const oldReader = vi.fn<typeof readJobStates>().mockReturnValue(oldRequest.promise);
-    const nextReader = vi.fn<typeof readJobStates>().mockReturnValue(nextRequest.promise);
-    const { result, rerender, unmount } = renderHookWithI18n(
-      (fetchJobStates: typeof readJobStates) => useQuickServiceActions({ fetchCatalog, fetchSources, fetchJobStates }),
-      { initialProps: oldReader },
-    );
+  it("aborts an unmounted read and discards its late result", async () => {
+    const request = Promise.withResolvers<QuickServiceJobState[]>();
+    const reader = vi.fn<typeof readJobStates>().mockReturnValue(request.promise);
+    const { result, unmount } = renderHookWithI18n(() => useQuickServiceActions({ fetchCatalog, fetchSources, fetchJobStates: reader }));
     submit.mockResolvedValueOnce({ queued: true, jobId: "job" });
     await act(async () => { await result.current.doAction("demo", "start"); });
     await advance(1_500);
-    rerender(nextReader);
-    expect(oldReader.mock.calls[0]![1].aborted).toBe(true);
-    expect(nextReader).toHaveBeenCalledOnce();
-    const late = { id: "job", status: "failed" as const, action: "start", slug: "demo", error: "stale" };
-    await act(async () => { oldRequest.resolve([late]); });
+    expect(reader).toHaveBeenCalledOnce();
     expect(result.current.isBusy("demo")).toBe(true);
     unmount();
-    expect(nextReader.mock.calls[0]![1].aborted).toBe(true);
-    await act(async () => { nextRequest.resolve([late]); });
+    expect(reader.mock.calls[0]![1].aborted).toBe(true);
+    const late = { id: "job", status: "failed" as const, action: "start", slug: "demo", error: "stale" };
+    await act(async () => { request.resolve([late]); });
     expect(addToast).toHaveBeenCalledOnce();
     expect(fetchCatalog).not.toHaveBeenCalled();
   });

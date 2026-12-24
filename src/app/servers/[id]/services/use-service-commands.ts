@@ -92,20 +92,20 @@ export function useServiceCommands({ serverId, canFollow, onSettled }: { serverI
 	const open = useMemo(() => Object.entries(tracked).filter(([, entry]) => entry.commandId && OPEN.has(entry.phase)), [tracked]);
 	const openKey = open.map(([name, entry]) => `${name}=${entry.commandId}`).join("\n");
 
-	const fetcher = useCallback(async (signal: AbortSignal) => Promise.all(openKey.split("\n").filter(Boolean).map(async (pair) => {
-		const [name, id] = [pair.slice(0, pair.lastIndexOf("=")), pair.slice(pair.lastIndexOf("=") + 1)];
-		try {
-			const { command } = await api.get<{ command: CommandDetail }>(`/api/commands/${encodeURIComponent(id)}`, { signal });
-			return { name, command };
-		} catch (error) {
-			// Removed by the retention, or no longer this account's to read: nothing more will be said about it.
-			if (error instanceof ApiError && error.status === 404) return { name, command: { id, status: "GONE" } };
-			throw error;
-		}
-	})), [openKey]);
-
 	useResourcePolling({
-		fetcher, intervalSeconds: 2, enabled: canFollow && open.length > 0, maxBackoffSeconds: 15,
+		key: openKey,
+		fetcher: (signal) => Promise.all(openKey.split("\n").filter(Boolean).map(async (pair) => {
+			const [name, id] = [pair.slice(0, pair.lastIndexOf("=")), pair.slice(pair.lastIndexOf("=") + 1)];
+			try {
+				const { command } = await api.get<{ command: CommandDetail }>(`/api/commands/${encodeURIComponent(id)}`, { signal });
+				return { name, command };
+			} catch (error) {
+				// Removed by the retention, or no longer this account's to read: nothing more will be said about it.
+				if (error instanceof ApiError && error.status === 404) return { name, command: { id, status: "GONE" } };
+				throw error;
+			}
+		})),
+		intervalSeconds: 2, enabled: canFollow && open.length > 0, maxBackoffSeconds: 15,
 		onSuccess: (answers) => {
 			setTracked((current) => {
 				const next = { ...current };

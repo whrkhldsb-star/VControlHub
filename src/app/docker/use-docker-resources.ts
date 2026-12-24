@@ -22,7 +22,7 @@ type ContainerListResponse = {
 const emptyContainers: Container[] = [];
 
 export function useDockerInventory(selectedServerId: string, invalidTarget: boolean, canManageHubHost: boolean) {
-	const { t } = useI18n();
+	const { t, locale } = useI18n();
 	const [loading, setLoading] = useState(false);
 	const [error, setError] = useState("");
 	const [inventory, setInventory] = useState<{
@@ -64,6 +64,8 @@ export function useDockerInventory(selectedServerId: string, invalidTarget: bool
 	}
 
 	const { refresh: fetchContainers } = useResourcePolling({
+		// The answer carries sentences in the page's language: a language switch reads it again.
+		key: JSON.stringify([selectedServerId, invalidTarget, canManageHubHost, locale]),
 		fetcher,
 		intervalSeconds: 0,
 		onSuccess: updateList,

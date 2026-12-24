@@ -50,6 +50,7 @@ function ScopedScanButton({ teamId }: { teamId: string | null }) {
   }
 
   const { data: job, setData: setJob } = useResourcePolling({
+    key: JSON.stringify([activeId, teamId]),
     fetcher: fetchJob,
     enabled: activeId !== null,
     intervalSeconds: activeId ? 1.5 : 0,

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { Notice } from "@/components/ui-primitives";
 import { writeLocalStorageValue } from "@/lib/browser-storage";
@@ -51,13 +51,8 @@ function UrgentBanner({ item, now, userId }: { item: UrgentItem; now: number; us
 }
 
 export function UrgentAnnouncements({ userId }: { userId: string }) {
-	const path = usePathname();
-	const previousPath = useRef(path);
-	const { data, refresh } = useResourcePolling({ fetcher: loadUrgent, intervalSeconds: 30, maxBackoffSeconds: 120 });
-	useEffect(() => {
-		if (previousPath.current !== path) void refresh();
-		previousPath.current = path;
-	}, [path, refresh]);
+	// Each page opened asks again, besides every thirty seconds.
+	const { data } = useResourcePolling({ key: usePathname() ?? "", fetcher: loadUrgent, intervalSeconds: 30, maxBackoffSeconds: 120 });
 
 	return data?.announcements.map(item => (
 		<UrgentBanner key={item.id} item={item} now={data.now} userId={userId} />

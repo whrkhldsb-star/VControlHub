@@ -322,6 +322,7 @@ export function AiOpsPageClient({
 	);
 
 	useResourcePolling({
+		key: String(remoteId),
 		enabled: selectedLog?.actions.some((action) => action.jobStatus === "PENDING" || action.jobStatus === "RUNNING") ?? false,
 		fetcher: reloadSelection,
 		intervalSeconds: 5,

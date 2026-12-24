@@ -153,6 +153,7 @@ export function useQuickServiceActions({
   }
 
   useResourcePolling({
+    key: "jobs",
     fetcher: pollJobs,
     enabled: trackedJobs.length > 0,
     intervalSeconds: 3,

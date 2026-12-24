@@ -1,8 +1,9 @@
 /**
  * useResourcePolling — unified loading/error/data + visibility-aware
  * polling hook. Tests cover: initial load, error capture, manual refresh,
- * loading-vs-refreshing distinction, interval polling, overlap de-dupe,
- * disabled/zero-interval, optimistic setData, and visibility pause/resume.
+ * loading-vs-refreshing distinction, a new key, server-rendered data, interval
+ * polling, overlap de-dupe, timeouts, disabled/zero-interval, optimistic
+ * setData, and visibility pause/resume.
  *
  * Timers are faked for deterministic interval assertions.
  */
@@ -19,7 +20,7 @@ afterEach(() => {
 describe("useResourcePolling — initial load", () => {
 	it("starts in loading state and resolves to data", async () => {
 		const fetcher = vi.fn().mockResolvedValue({ value: 42 });
-		const { result } = renderHook(() => useResourcePolling({ fetcher, intervalSeconds: 0 }));
+		const { result } = renderHook(() => useResourcePolling({ key: "k", fetcher, intervalSeconds: 0 }));
 
 		expect(result.current.loading).toBe(true);
 		expect(result.current.data).toBeNull();
@@ -32,17 +33,17 @@ describe("useResourcePolling — initial load", () => {
 
 	it("captures error message from a thrown Error", async () => {
 		const fetcher = vi.fn().mockRejectedValue(new Error("boom"));
-		const { result } = renderHook(() => useResourcePolling({ fetcher, intervalSeconds: 0 }));
+		const { result } = renderHook(() => useResourcePolling({ key: "k", fetcher, intervalSeconds: 0 }));
 
 		await waitFor(() => expect(result.current.loading).toBe(false));
 		expect(result.current.error).toBe("boom");
 		expect(result.current.data).toBeNull();
 	});
 
-	it("uses a custom getErrorMessage when provided", async () => {
+	it("says the fallback when a failure carries no message of its own", async () => {
 		const fetcher = vi.fn().mockRejectedValue("raw");
 		const { result } = renderHook(() =>
-			useResourcePolling({ fetcher, intervalSeconds: 0, getErrorMessage: () => "mapped" }),
+			useResourcePolling({ key: "k", fetcher, intervalSeconds: 0, errorFallback: "mapped" }),
 		);
 
 		await waitFor(() => expect(result.current.error).toBe("mapped"));
@@ -52,7 +53,7 @@ describe("useResourcePolling — initial load", () => {
 describe("useResourcePolling — refresh", () => {
 	it("manual refresh re-fetches and toggles refreshing (not loading) once data exists", async () => {
 		const fetcher = vi.fn().mockResolvedValueOnce({ n: 1 }).mockResolvedValueOnce({ n: 2 });
-		const { result } = renderHook(() => useResourcePolling({ fetcher, intervalSeconds: 0 }));
+		const { result } = renderHook(() => useResourcePolling({ key: "k", fetcher, intervalSeconds: 0 }));
 
 		await waitFor(() => expect(result.current.data).toEqual({ n: 1 }));
 
@@ -67,7 +68,7 @@ describe("useResourcePolling — refresh", () => {
 
 	it("clears a prior error on a successful refresh", async () => {
 		const fetcher = vi.fn().mockRejectedValueOnce(new Error("x")).mockResolvedValueOnce({ ok: true });
-		const { result } = renderHook(() => useResourcePolling({ fetcher, intervalSeconds: 0 }));
+		const { result } = renderHook(() => useResourcePolling({ key: "k", fetcher, intervalSeconds: 0 }));
 
 		await waitFor(() => expect(result.current.error).toBe("x"));
 
@@ -95,7 +96,7 @@ describe("useResourcePolling — refresh", () => {
 						resolveSecond = r;
 					}),
 			);
-		const { result } = renderHook(() => useResourcePolling({ fetcher, intervalSeconds: 0 }));
+		const { result } = renderHook(() => useResourcePolling({ key: "k", fetcher, intervalSeconds: 0 }));
 
 		// first fetch is in flight (from mount); a manual refresh should queue, not drop
 		await act(async () => {
@@ -114,7 +115,7 @@ describe("useResourcePolling — refresh", () => {
 		await waitFor(() => expect(result.current.data).toEqual({ done: "second" }));
 	});
 
-	it("starts a new generation without waiting for a superseded fetcher to honor abort", async () => {
+	it("asks at once for a new key without waiting for a superseded fetcher to honor abort", async () => {
 		let resolveFirst: ((v: unknown) => void) | null = null;
 		const first = vi.fn(
 			(_signal: AbortSignal) =>
@@ -125,14 +126,14 @@ describe("useResourcePolling — refresh", () => {
 		const second = vi.fn().mockResolvedValue({ page: 2 });
 
 		const { result, rerender } = renderHook(
-			({ fetcher }) => useResourcePolling({ fetcher, intervalSeconds: 0 }),
-			{ initialProps: { fetcher: first } },
+			({ key, fetcher }) => useResourcePolling({ key, fetcher, intervalSeconds: 0 }),
+			{ initialProps: { key: "page-1", fetcher: first } },
 		);
 
 		expect(first).toHaveBeenCalledTimes(1);
 
 		const signal = first.mock.calls[0]![0];
-		rerender({ fetcher: second });
+		rerender({ key: "page-2", fetcher: second });
 		expect(signal.aborted).toBe(true);
 		expect(second).toHaveBeenCalledOnce();
 		await waitFor(() => expect(result.current.data).toEqual({ page: 2 }));
@@ -152,10 +153,10 @@ describe("useResourcePolling stale responses", () => {
 		const first = () => new Promise<string>((resolve, reject) => { resolveFirst = resolve; rejectFirst = reject; });
 		const second = () => new Promise<string>((resolve) => { resolveSecond = resolve; });
 		const { result, rerender } = renderHook(
-			({ fetcher }) => useResourcePolling({ fetcher, intervalSeconds: 0 }),
-			{ initialProps: { fetcher: first } },
+			({ key, fetcher }) => useResourcePolling({ key, fetcher, intervalSeconds: 0 }),
+			{ initialProps: { key: "old", fetcher: first } },
 		);
-		rerender({ fetcher: second });
+		rerender({ key: "new", fetcher: second });
 		await act(async () => {
 			if (failure) rejectFirst(new Error("old filter failed"));
 			else resolveFirst("old filter");
@@ -177,7 +178,7 @@ describe("useResourcePolling — interval polling", () => {
 	it("polls on the interval when enabled", async () => {
 		vi.useFakeTimers();
 		const fetcher = vi.fn().mockResolvedValue({ tick: true });
-		renderHook(() => useResourcePolling({ fetcher, intervalSeconds: 5, pauseWhenHidden: false }));
+		renderHook(() => useResourcePolling({ key: "k", fetcher, intervalSeconds: 5, pauseWhenHidden: false }));
 
 		// initial fetch
 		await advance(0);
@@ -193,7 +194,7 @@ describe("useResourcePolling — interval polling", () => {
 	it("does not poll when intervalSeconds is 0", async () => {
 		vi.useFakeTimers();
 		const fetcher = vi.fn().mockResolvedValue({});
-		renderHook(() => useResourcePolling({ fetcher, intervalSeconds: 0 }));
+		renderHook(() => useResourcePolling({ key: "k", fetcher, intervalSeconds: 0 }));
 
 		await advance(0);
 		await advance(60_000);
@@ -203,7 +204,7 @@ describe("useResourcePolling — interval polling", () => {
 	it("stays idle while disabled and allows a manual refresh", async () => {
 		vi.useFakeTimers();
 		const fetcher = vi.fn().mockResolvedValue({});
-		const { result } = renderHook(() => useResourcePolling({ fetcher, intervalSeconds: 5, enabled: false }));
+		const { result } = renderHook(() => useResourcePolling({ key: "k", fetcher, intervalSeconds: 5, enabled: false }));
 
 		expect(result.current.loading).toBe(false);
 		expect(fetcher).not.toHaveBeenCalled();
@@ -217,7 +218,7 @@ describe("useResourcePolling — interval polling", () => {
 		vi.useFakeTimers();
 		const fetcher = vi.fn().mockResolvedValue({});
 		const { rerender } = renderHook(
-			(enabled) => useResourcePolling({ fetcher, intervalSeconds: 5, enabled, initialFetchWhenDisabled: true }),
+			(enabled) => useResourcePolling({ key: "k", fetcher, intervalSeconds: 5, enabled, initialFetchWhenDisabled: true }),
 			{ initialProps: false },
 		);
 		await advance(20_000);
@@ -236,7 +237,7 @@ describe("useResourcePolling — interval polling", () => {
 		const onSuccess = vi.fn();
 		const onError = vi.fn();
 		const { result, rerender, unmount } = renderHook(
-			(enabled) => useResourcePolling({ fetcher, intervalSeconds: 5, enabled, onSuccess, onError }),
+			(enabled) => useResourcePolling({ key: "k", fetcher, intervalSeconds: 5, enabled, onSuccess, onError }),
 			{ initialProps: true },
 		);
 		await act(async () => { await result.current.refresh(); });
@@ -258,7 +259,7 @@ describe("useResourcePolling — interval polling", () => {
 		vi.useFakeTimers();
 		const fetcher = vi.fn().mockRejectedValueOnce(new Error("offline"))
 			.mockRejectedValueOnce(new Error("still offline")).mockResolvedValue("ok");
-		const { result } = renderHook(() => useResourcePolling({ fetcher, intervalSeconds: 2, maxBackoffSeconds: 6 }));
+		const { result } = renderHook(() => useResourcePolling({ key: "k", fetcher, intervalSeconds: 2, maxBackoffSeconds: 6 }));
 		await advance(3999);
 		expect(fetcher).toHaveBeenCalledOnce();
 		await advance(1);
@@ -276,7 +277,7 @@ describe("useResourcePolling — interval polling", () => {
 		vi.useFakeTimers();
 		const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
 		const fetcher = vi.fn().mockResolvedValue("ok");
-		renderHook(() => useResourcePolling({ fetcher, intervalSeconds: 2 }));
+		renderHook(() => useResourcePolling({ key: "k", fetcher, intervalSeconds: 2 }));
 		await advance(0);
 		visibility.mockReturnValue("hidden");
 		document.dispatchEvent(new Event("visibilitychange"));
@@ -286,12 +287,64 @@ describe("useResourcePolling — interval polling", () => {
 		await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
 		expect(fetcher).toHaveBeenCalledTimes(2);
 	});
+
+	it("waits one interval after server-rendered data, then polls and says when", async () => {
+		vi.useFakeTimers({ now: 1_000_000 });
+		const fetcher = vi.fn().mockResolvedValue(2);
+		const { result } = renderHook(() => useResourcePolling({ key: "k", fetcher, intervalSeconds: 15, initialData: 1 }));
+		await advance(0);
+		expect(fetcher).not.toHaveBeenCalled();
+		expect(result.current).toMatchObject({ data: 1, loading: false, updatedAt: 1_000_000, nextAttemptAt: 1_015_000 });
+		await advance(15_000);
+		expect(fetcher).toHaveBeenCalledOnce();
+		expect(result.current).toMatchObject({ data: 2, updatedAt: 1_015_000, nextAttemptAt: 1_030_000 });
+	});
+
+	it("asks at once for a new key and keeps the last answer on screen until its own arrives", async () => {
+		let resolve!: (value: string) => void;
+		const fetcher = vi.fn((_signal: AbortSignal) => new Promise<string>((r) => { resolve = r; }));
+		const { result, rerender } = renderHook(
+			({ key }) => useResourcePolling({ key, fetcher, intervalSeconds: 30, initialData: "first page" }),
+			{ initialProps: { key: "page=1" } },
+		);
+		expect(fetcher).not.toHaveBeenCalled();
+		rerender({ key: "page=2" });
+		expect(fetcher).toHaveBeenCalledOnce();
+		expect(result.current).toMatchObject({ data: "first page", refreshing: true });
+		await act(async () => resolve("second page"));
+		expect(result.current).toMatchObject({ data: "second page", refreshing: false });
+	});
+
+	it("gives up on a request that does not answer in time and asks again later", async () => {
+		vi.useFakeTimers();
+		const signals: AbortSignal[] = [];
+		const fetcher = vi.fn((signal: AbortSignal) => {
+			signals.push(signal);
+			return new Promise<string>(() => {});
+		});
+		const { result } = renderHook(() => useResourcePolling({ key: "k", fetcher, intervalSeconds: 5, timeoutMs: 3_000, pauseWhenHidden: false }));
+		await advance(3_000);
+		expect(result.current.error).toBe("commonError.timeout");
+		expect(signals[0]!.aborted).toBe(true);
+		await advance(5_000);
+		expect(fetcher).toHaveBeenCalledTimes(2);
+	});
+
+	it("stays idle without a key", async () => {
+		vi.useFakeTimers();
+		const fetcher = vi.fn().mockResolvedValue("ok");
+		const { result } = renderHook(() => useResourcePolling({ key: null, fetcher, intervalSeconds: 5 }));
+		await act(async () => { await result.current.refresh(); });
+		await advance(20_000);
+		expect(fetcher).not.toHaveBeenCalled();
+		expect(result.current).toMatchObject({ loading: false, nextAttemptAt: null });
+	});
 });
 
 describe("useResourcePolling — setData", () => {
 	it("replaces data locally without a fetch", async () => {
 		const fetcher = vi.fn().mockResolvedValue({ n: 1 });
-		const { result } = renderHook(() => useResourcePolling({ fetcher, intervalSeconds: 0 }));
+		const { result } = renderHook(() => useResourcePolling({ key: "k", fetcher, intervalSeconds: 0 }));
 
 		await waitFor(() => expect(result.current.data).toEqual({ n: 1 }));
 
@@ -304,7 +357,7 @@ describe("useResourcePolling — setData", () => {
 
 	it("supports functional optimistic updates without stale snapshots", async () => {
 		const fetcher = vi.fn().mockResolvedValue({ count: 1 });
-		const { result } = renderHook(() => useResourcePolling<{ count: number }>({ fetcher, intervalSeconds: 0 }));
+		const { result } = renderHook(() => useResourcePolling<{ count: number }>({ key: "k", fetcher, intervalSeconds: 0 }));
 		await waitFor(() => expect(result.current.data).toEqual({ count: 1 }));
 
 		act(() => {

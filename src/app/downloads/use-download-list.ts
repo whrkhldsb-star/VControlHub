@@ -32,7 +32,7 @@ function useDownloadFilters() {
 }
 
 export function useDownloadList() {
-	const { t } = useI18n();
+	const { t, locale } = useI18n();
 	const filters = useDownloadFilters();
 	const { filter, categoryFilter } = filters;
 	const [tasks, setTasks] = useState<DownloadTask[]>([]);
@@ -148,8 +148,8 @@ export function useDownloadList() {
 		fetchTasksRef.current = fetchTasks;
 	}, [fetchTasks]);
 
-	const poll = useCallback(() => fetchTasks(), [fetchTasks]);
-	const { refresh } = useResourcePolling({ fetcher: poll, intervalSeconds: 5 });
+	// A filter or a language asks at once; the sentences of a task are in the page's language.
+	const { refresh } = useResourcePolling({ key: `${filterKey}:${locale}`, fetcher: () => fetchTasks(), intervalSeconds: 5 });
 
 	function applyManualRefresh(taskId: string, result: Partial<DownloadTask>) {
 		// Discard any list snapshot begun before this PATCH committed.

@@ -2,17 +2,23 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { NetworkError } from "@/lib/http/api-client-error";
+import { getErrorMessage } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
 
 export type ResourcePollingState<T> = {
-	/** Latest successfully-fetched data, or null before the first success. */
+	/** Latest successfully-fetched data, kept while another key loads; null before the first success. */
 	data: T | null;
 	/** True only during the very first load (no data yet). */
 	loading: boolean;
 	/** True while a refresh is in flight after data already exists. */
 	refreshing: boolean;
-	/** Error message from the most recent failed fetch, or null. */
+	/** Error message from the most recent failed fetch, kept until one succeeds; null otherwise. */
 	error: string | null;
+	/** When the data on screen arrived: the mount for `initialData`; null before the first success. */
+	updatedAt: number | null;
+	/** When the next automatic request is due; null while one runs or none is scheduled. */
+	nextAttemptAt: number | null;
 	/** Imperatively trigger a fetch now (e.g. a manual "refresh" button). */
 	refresh: () => Promise<void>;
 	/** Replace the data locally without a fetch (optimistic updates). */
@@ -20,46 +26,71 @@ export type ResourcePollingState<T> = {
 };
 
 export type UseResourcePollingOptions<T> = {
-	/** Keep this stable. Changing it aborts and supersedes the previous request. */
+	/** What is polled. A new key aborts and supersedes the request in flight and asks at once; null stays idle. */
+	key: string | null;
+	/** Read when a request starts, so it needs no memoizing: everything it depends on goes into the key. */
 	fetcher: (signal: AbortSignal) => Promise<T>;
-	/** Seconds after a request settles. Zero means initial load and manual refresh only. */
+	/** Seconds after a request settles. Zero means a read for each key and manual refresh only. */
 	intervalSeconds: number;
+	/** The answer to the first key, rendered by the server: its first request waits one interval. */
+	initialData?: T;
 	/** Disabled resources are idle, but can still be refreshed manually. */
 	enabled?: boolean;
-	/** Read once on mount or a new fetcher even when polling is initially disabled. */
+	/** Read once for a key even when polling is disabled. */
 	initialFetchWhenDisabled?: boolean;
 	/** Pause timers in hidden tabs and refresh on return. Defaults to true. */
 	pauseWhenHidden?: boolean;
 	/** Double the delay on consecutive failures up to this limit. Defaults to a fixed interval. */
 	maxBackoffSeconds?: number;
-	/** Only results belonging to the current generation reach these callbacks. */
+	/** A request still unanswered after this many milliseconds fails: a hung connection cannot stop the polling. */
+	timeoutMs?: number;
+	/** The error text when a failure carries no message of its own (default: the generic "request failed"). */
+	errorFallback?: string;
+	/** Only results belonging to the current key reach these callbacks. */
 	onSuccess?: (data: T) => void;
 	onError?: (error: unknown) => void;
-	getErrorMessage?: (error: unknown) => string;
 };
-
-function defaultErrorMessage(error: unknown, fallback: string): string {
-	if (error instanceof Error && error.message.trim()) return error.message;
-	if (typeof error === "string" && error.trim()) return error;
-	return fallback;
-}
 
 type Poller = {
 	refresh: () => Promise<void>;
 	schedule: () => void;
 };
 
+/** Fails a request that has not answered in time, and aborts the fetcher's signal with the same error. */
+function withTimeout<T>(fetcher: (signal: AbortSignal) => Promise<T>, signal: AbortSignal, ms: number | undefined, message: string) {
+	if (!ms) return fetcher(signal);
+	const controller = new AbortController();
+	const forward = () => controller.abort(signal.reason);
+	signal.addEventListener("abort", forward, { once: true });
+	return new Promise<T>((resolve, reject) => {
+		const timer = setTimeout(() => {
+			const timeout = new NetworkError(message);
+			controller.abort(timeout);
+			reject(timeout);
+		}, ms);
+		fetcher(controller.signal).then(resolve, reject).finally(() => {
+			clearTimeout(timer);
+			signal.removeEventListener("abort", forward);
+		});
+	});
+}
+
 export function useResourcePolling<T>(options: UseResourcePollingOptions<T>): ResourcePollingState<T> {
 	const {
-		fetcher, enabled = true, initialFetchWhenDisabled = false,
+		key, enabled = true, initialFetchWhenDisabled = false,
 		intervalSeconds, pauseWhenHidden = true, maxBackoffSeconds,
 	} = options;
 	const { t } = useI18n();
-	const [data, setData] = useState<T | null>(null);
-	const [fetching, setFetching] = useState(enabled || initialFetchWhenDisabled);
+	const seededData = options.initialData;
+	const [data, setData] = useState<T | null>(seededData ?? null);
+	const [fetching, setFetching] = useState(key !== null && seededData === undefined && (enabled || initialFetchWhenDisabled));
 	const [error, setError] = useState<string | null>(null);
+	const [updatedAt, setUpdatedAt] = useState<number | null>(() => (seededData === undefined ? null : Date.now()));
+	const [nextAttemptAt, setNextAttemptAt] = useState<number | null>(null);
 	const poller = useRef<Poller | null>(null);
-	const previous = useRef({ enabled, fetcher });
+	const previous = useRef({ enabled, key });
+	// The key `initialData` answers, until another key is asked for.
+	const seeded = useRef(seededData === undefined ? undefined : key);
 	const latest = useRef({ options, t });
 	useEffect(() => {
 		latest.current = { options, t };
@@ -70,26 +101,36 @@ export function useResourcePolling<T>(options: UseResourcePollingOptions<T>): Re
 	}, []);
 
 	useEffect(() => {
-		// Each generation owns its queue, timer and signal. An obsolete fetcher may
-		// ignore abort or never settle, so it cannot hold up the next generation.
+		// Each key owns its queue, timer and signal. An obsolete fetcher may
+		// ignore abort or never settle, so it cannot hold up the next key.
 		const controller = new AbortController();
 		const { signal } = controller;
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		let running = false;
 		let queued = false;
 		let failures = 0;
+		let settledAt = Date.now();
 
 		function schedule() {
 			clearTimeout(timer);
 			const { intervalSeconds: interval, pauseWhenHidden: pause = true, maxBackoffSeconds: cap } = latest.current.options;
-			if (signal.aborted || running || !enabled || interval <= 0) return;
-			if (pause && document.visibilityState === "hidden") return;
-			const delay = Math.min(interval * 2 ** failures, Math.max(interval, cap ?? interval));
-			timer = setTimeout(() => { void run(); }, delay * 1000);
+			const idle = signal.aborted || running || key === null || !enabled || interval <= 0
+				|| (pause && document.visibilityState === "hidden");
+			if (idle) {
+				if (!signal.aborted && !running) setNextAttemptAt(null);
+				return;
+			}
+			const due = settledAt + Math.min(interval * 2 ** failures, Math.max(interval, cap ?? interval)) * 1000;
+			if (due <= Date.now()) {
+				void run();
+				return;
+			}
+			setNextAttemptAt(due);
+			timer = setTimeout(() => { void run(); }, due - Date.now());
 		}
 
 		async function run() {
-			if (signal.aborted) return;
+			if (signal.aborted || key === null) return;
 			if (running) {
 				queued = true;
 				return;
@@ -97,44 +138,54 @@ export function useResourcePolling<T>(options: UseResourcePollingOptions<T>): Re
 			clearTimeout(timer);
 			running = true;
 			setFetching(true);
+			setNextAttemptAt(null);
 			do {
 				queued = false;
+				const { options: current, t: translate } = latest.current;
 				try {
-					const next = await fetcher(signal);
+					const next = await withTimeout(current.fetcher, signal, current.timeoutMs, translate("commonError.timeout"));
 					if (signal.aborted) return;
 					if (queued) continue;
 					failures = 0;
 					setData(next);
 					setError(null);
+					setUpdatedAt(Date.now());
 					latest.current.options.onSuccess?.(next);
 				} catch (cause) {
 					if (signal.aborted) return;
 					if (queued) continue;
 					failures++;
-					const { options: current, t: translate } = latest.current;
-					setError(current.getErrorMessage?.(cause) ?? defaultErrorMessage(cause, translate("common.requestFailed")));
-					current.onError?.(cause);
+					const { options: answered, t: words } = latest.current;
+					setError(getErrorMessage(cause, answered.errorFallback ?? words("common.requestFailed")));
+					answered.onError?.(cause);
 				}
 			} while (queued && !signal.aborted);
 			if (signal.aborted) return;
 			running = false;
+			settledAt = Date.now();
 			setFetching(false);
 			schedule();
 		}
 
 		poller.current = { refresh: run, schedule };
-		const initialRead = initialFetchWhenDisabled && (!previous.current.enabled || previous.current.fetcher !== fetcher);
-		previous.current = { enabled, fetcher };
-		if (enabled || initialRead) void run();
-		else setFetching(false);
+		const last = previous.current;
+		previous.current = { enabled, key };
+		if (seeded.current !== key) seeded.current = undefined;
+		const read = key !== null && seeded.current === undefined
+			&& (enabled || (initialFetchWhenDisabled && (!last.enabled || last.key !== key)));
+		if (read) void run();
+		else {
+			setFetching(false);
+			schedule();
+		}
 		return () => {
 			poller.current = null;
 			controller.abort();
 			clearTimeout(timer);
 		};
-	}, [enabled, fetcher, initialFetchWhenDisabled]);
+	}, [enabled, key, initialFetchWhenDisabled]);
 
-	// Changing only the cadence must not replace the current fetch or start a second initial read.
+	// A new cadence moves the timer without starting a second read: a request already due runs now.
 	useEffect(() => {
 		poller.current?.schedule();
 		if (!enabled || !pauseWhenHidden || intervalSeconds <= 0) return;
@@ -146,5 +197,8 @@ export function useResourcePolling<T>(options: UseResourcePollingOptions<T>): Re
 		return () => document.removeEventListener("visibilitychange", onVisibility);
 	}, [enabled, intervalSeconds, maxBackoffSeconds, pauseWhenHidden, refresh]);
 
-	return { data, loading: fetching && data === null, refreshing: fetching && data !== null, error, refresh, setData };
+	return {
+		data, loading: fetching && data === null, refreshing: fetching && data !== null,
+		error, updatedAt, nextAttemptAt, refresh, setData,
+	};
 }

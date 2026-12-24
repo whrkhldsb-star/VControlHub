@@ -91,27 +91,28 @@ export function useHealthData({
 	const historyGenByServerRef = useRef<Record<string, number>>({});
 	// Fleet auto-refresh belongs on /vps-status only (mode "vps" | "all"); the system self-check alone is a snapshot.
 	const pollSeconds = wantVps && autoRefresh && refreshIntervalSeconds > 0 ? refreshIntervalSeconds : 0;
-	const loadStatusFailed = useCallback((error: unknown) => getErrorMessage(error, t("healthPage.error.loadStatus", locale)), [locale]);
 	const markRefreshed = useCallback(() => setLastRefresh(formatTime(new Date(), locale)), [locale]);
 
 	const fleet = useResourcePolling<HealthOverview>({
-		fetcher: useCallback(() => api.get<HealthOverview>("/api/health"), []),
+		key: "fleet",
+		fetcher: () => api.get<HealthOverview>("/api/health"),
 		intervalSeconds: pollSeconds,
 		enabled: wantVps,
 		onSuccess: markRefreshed,
-		getErrorMessage: loadStatusFailed,
+		errorFallback: t("healthPage.error.loadStatus", locale),
 	});
 	// An unexpected payload must not leave the system page looking healthy: it fails like an unanswered request.
 	const system = useResourcePolling<SystemHealthReport>({
-		fetcher: useCallback(async () => {
+		key: locale,
+		fetcher: async () => {
 			const report = await api.get("/api/system-health");
 			if (!isSystemHealthReport(report)) throw new Error(t("healthPage.error.loadStatus", locale));
 			return report;
-		}, [locale]),
+		},
 		intervalSeconds: pollSeconds,
 		enabled: wantSystem,
 		onSuccess: markRefreshed,
-		getErrorMessage: loadStatusFailed,
+		errorFallback: t("healthPage.error.loadStatus", locale),
 	});
 	const overview = fleet.data;
 	const systemHealth = system.data ?? initialSystemHealth ?? null;

@@ -90,6 +90,7 @@ export function FileOperationTasks({ trigger, onState }: {
   const enabled = open || watching;
 
   const { data, error: loadError, refresh } = useResourcePolling({
+    key: "operations",
     fetcher: fetchOperations,
     enabled,
     // Recover running jobs after reload. Already finished jobs are history, unless submitted here.
@@ -97,7 +98,6 @@ export function FileOperationTasks({ trigger, onState }: {
     intervalSeconds: 2.5,
     maxBackoffSeconds: 30,
     pauseWhenHidden: false,
-    getErrorMessage: (cause) => getErrorMessage(cause, t("common.requestFailed")),
     onSuccess(listed) {
       for (const job of listed) {
         if (ACTIVE.includes(job.status)) {
