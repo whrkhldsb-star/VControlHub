@@ -75,6 +75,8 @@ export async function writeRemoteFile(input: SshConnectionParams & { remotePath:
   if (usesAgentOnly(input)) {
     if (Buffer.byteLength(input.content) > AGENT_FILE_MAX_BYTES) throw new BusinessError(t("backend.server.agentWriteLimit"));
     const encoded = Buffer.from(input.content).toString("base64");
+    // The content travels in the text of the jobs that write it, which their rows do not keep.
+    const withContent = { ...input, redactCommandWhenDone: true };
     // Agent jobs run in separate processes. Re-open the parent without following
     // links on every chunk, and match both inode identities before writing.
     const openParent = `import base64,json,os,stat,sys
@@ -90,7 +92,7 @@ def identity(fd):
  st=os.fstat(fd)
  return [str(st.st_dev),str(st.st_ino)]
 `;
-    const created = await execAgentOnly(input, pythonCommand(openParent + `
+    const created = await execAgentOnly(withContent, pythonCommand(openParent + `
 dst=os.path.realpath(sys.argv[1])
 root=sys.argv[3]
 if root and (dst!=os.path.normpath(sys.argv[1]) or os.path.commonpath([dst,root])!=root): raise PermissionError("Outside the authorized directory")
@@ -121,7 +123,7 @@ if identity(fd)!=fileId or os.fstat(fd).st_nlink!=1: raise PermissionError("Stag
 `;
     try {
       for (let offset = AGENT_WRITE_CHUNK; offset < encoded.length; offset += AGENT_WRITE_CHUNK) {
-        await execAgentOnly(input, pythonCommand(reopen + "with os.fdopen(fd,'ab') as f: f.write(base64.b64decode(sys.argv[2]))", [binding, encoded.slice(offset, offset + AGENT_WRITE_CHUNK)]));
+        await execAgentOnly(withContent, pythonCommand(reopen + "with os.fdopen(fd,'ab') as f: f.write(base64.b64decode(sys.argv[2]))", [binding, encoded.slice(offset, offset + AGENT_WRITE_CHUNK)]));
       }
       await execAgentOnly(input, pythonCommand(reopen + `
 target=os.path.basename(dst)

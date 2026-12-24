@@ -55,6 +55,18 @@ describe("pruneLogTables", () => {
 		expect(remove.values).toEqual(expect.arrayContaining(["j1", "j2", daysAgo(30)]));
 	});
 
+	it("clears the text of Agent jobs settled a day ago and keeps their rows", async () => {
+		raw.query.mockResolvedValueOnce([]).mockResolvedValueOnce([{ id: "j1" }]);
+		raw.execute.mockResolvedValueOnce(1);
+		const result = await pruneLogTables({ now: NOW });
+		expect(result.deleted).toEqual({ serverAgentJobCommand: 1 });
+		expect(statement(raw.query.mock.calls[1]!).values).toEqual(expect.arrayContaining([daysAgo(1), "[redacted]"]));
+		const clear = statement(raw.execute.mock.calls[0]!);
+		expect(clear.text).toMatch(/^\s*UPDATE server_agent_jobs j SET command = \$1 FROM servers s/);
+		expect(clear.text.replace(/\s+/g, " ")).toContain("j.\"outcomeResolvedAt\" IS NOT NULL OR j.status IN ('COMPLETED', 'FAILED')");
+		expect(clear.values).toEqual(expect.arrayContaining(["[redacted]", "j1", daysAgo(1)]));
+	});
+
 	it("keeps Agent work its current credential may still report, at selection and again at deletion", async () => {
 		raw.query.mockResolvedValueOnce([{ id: "job" }]);
 		await pruneLogTables({ now: NOW });

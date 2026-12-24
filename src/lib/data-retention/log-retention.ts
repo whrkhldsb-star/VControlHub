@@ -7,7 +7,7 @@
  * write to — share access logs (every public share hit) and ITSM events
  * (every rejected inbound signature). Only terminal rows (and agent jobs that
  * can never change again) older than the table's retention are deleted;
- * in-flight rows are never touched.
+ * in-flight rows are never touched. A settled agent job loses its text after a day.
  *
  * Not here, on purpose: ExecutionLog and ScheduledTaskRun cascade from
  * CommandRequest (pruned by operation-task retention); backup records are
@@ -20,6 +20,7 @@ import { Prisma } from "@prisma/client";
 import { config } from "@/lib/config/env";
 import { prisma } from "@/lib/db";
 import { AGENT_JOB_SETTLED } from "@/lib/server/agent/job-receipts";
+import { REDACTED_AGENT_COMMAND } from "@/lib/ssh/agent-transport";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const BATCH_SIZE = 2_000;
@@ -90,6 +91,16 @@ export const LOG_RETENTION_TABLES = {
 			WHERE ${settledAgentJobs(before)} ORDER BY j."createdAt" ASC LIMIT ${take}`,
 		remove: async (ids, before) => ({ count: await prisma.$executeRaw`
 			DELETE FROM server_agent_jobs j USING servers s
+			WHERE s.id = j."serverId" AND j.id IN (${Prisma.join(ids)}) AND ${settledAgentJobs(before)}` }),
+	},
+	// Nothing reads the text of a settled job, and it can hold a secret its caller did not mark: the text goes first.
+	serverAgentJobCommand: {
+		days: 1,
+		find: (before, take) => prisma.$queryRaw<Array<{ id: string }>>`
+			SELECT j.id FROM server_agent_jobs j JOIN servers s ON s.id = j."serverId"
+			WHERE ${settledAgentJobs(before)} AND j.command <> ${REDACTED_AGENT_COMMAND} ORDER BY j."createdAt" ASC LIMIT ${take}`,
+		remove: async (ids, before) => ({ count: await prisma.$executeRaw`
+			UPDATE server_agent_jobs j SET command = ${REDACTED_AGENT_COMMAND} FROM servers s
 			WHERE s.id = j."serverId" AND j.id IN (${Prisma.join(ids)}) AND ${settledAgentJobs(before)}` }),
 	},
 	mediaUploadSession: mediaUploadPruner(30, false),

@@ -237,6 +237,15 @@ describe("Agent-only file fallback", () => {
       await rm(dir, { recursive: true, force: true });
     }
   });
+
+  it("keeps no text of the Agent jobs that carry a file's content", async () => {
+    mocks.executeCommandWithAgent.mockResolvedValue({ stdout: "[]", stderr: "", exitCode: 0 });
+    // Three chunks of base64 ("AQEB…"), then the job that publishes the file.
+    await writeRemoteFile({ host: "203.0.113.10", port: 22, username: "root", agentServerId: "srv_agent", remotePath: "/srv/app/.env", content: Buffer.alloc(100 * 1024, 1) });
+    const jobs = mocks.executeCommandWithAgent.mock.calls.map(([job]) => job as { command: string; redactCommandWhenDone?: boolean });
+    expect(jobs.map(job => [job.command.includes("AQEBAQEBAQEB"), job.redactCommandWhenDone === true]))
+      .toEqual([[true, true], [true, true], [true, true], [false, false]]);
+  });
 });
 
 it.skipIf(process.platform === "win32")("publishes one winner when local exclusive renames race", async () => {

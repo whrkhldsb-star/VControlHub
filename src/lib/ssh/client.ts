@@ -33,6 +33,7 @@ export async function execRemoteCommand(input: RemoteCommandInput): Promise<{ st
    const { executeAgentCommand } = await import("./agent-transport");
    const result = await executeAgentCommand({
      serverId: input.agentServerId, expectedIdentity: input.expectedIdentity, command: input.command, timeoutMs: input.timeout ?? 120_000, signal: input.signal,
+     redactCommandWhenDone: input.redactCommandWhenDone,
    });
    input.signal?.throwIfAborted();
    if (result) return { stdout: result.stdout, stderr: result.stderr, exitCode: result.exitCode };

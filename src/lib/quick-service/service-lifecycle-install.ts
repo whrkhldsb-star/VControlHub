@@ -541,7 +541,7 @@ export async function recreateDockerContainer(
 
 async function applyPostInstallSetup(target: DockerTarget, tmpl: ServiceTemplate, containerName: string) {
 	if (tmpl.slug === "alist" && tmpl.initialPassword) {
-		await dockerExec(
+		await dockerRun(
 			target,
 			["exec", containerName, "/opt/alist/alist", "admin", "set", tmpl.initialPassword, "--data", "/opt/alist/data"],
 			30_000,

@@ -37,9 +37,15 @@ describe("quick-service docker-cli adapter", () => {
 		remoteExec.mockResolvedValue({ exitCode: 0, stdout: "", stderr: "" });
 	});
 
-	it("logs only the Docker operation and server when setting a container password", async () => {
-		await dockerExec({ kind: "remote", serverId: "s" }, ["exec", "qs-alist", "/opt/alist/alist", "admin", "set", "fixture-password"]);
-		expect(debug).toHaveBeenCalledWith("remote docker exec", { serverId: "s", serverName: "Fixture", operation: "exec" });
+	it("logs only the Docker operation and server", async () => {
+		await dockerExec({ kind: "remote", serverId: "s" }, ["inspect", "qs-alist", "--format", "{{.Config.Env}}"]);
+		expect(debug).toHaveBeenCalledWith("remote docker exec", { serverId: "s", serverName: "Fixture", operation: "inspect" });
+		expect(JSON.stringify(debug.mock.calls)).not.toContain("Config.Env");
+	});
+
+	it("keeps no text of an Agent job that set a container password", async () => {
+		await dockerRun({ kind: "remote", serverId: "s" }, ["exec", "qs-alist", "/opt/alist/alist", "admin", "set", "fixture-password"]);
+		expect(remoteExec).toHaveBeenCalledWith(expect.objectContaining({ preferAgent: true, redactCommandWhenDone: true }));
 		expect(JSON.stringify(debug.mock.calls)).not.toContain("fixture-password");
 	});
 

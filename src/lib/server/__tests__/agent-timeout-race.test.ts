@@ -21,8 +21,9 @@ function matches(job: Job, where: Record<string, unknown>): boolean {
     if (key === "AND") { if (!matches(job, expected as Record<string, unknown>)) return false; continue; }
     const actual = (job as unknown as Record<string, unknown>)[key] ?? null;
     if (expected && typeof expected === "object" && !(expected instanceof Date)) {
-      const condition = expected as { in?: unknown[]; lt?: Date };
+      const condition = expected as { in?: unknown[]; lt?: Date; not?: unknown };
       if (condition.in && !condition.in.includes(actual)) return false;
+      if ("not" in condition && actual === condition.not) return false;
       if (condition.lt && !(actual instanceof Date && actual.getTime() < condition.lt.getTime())) return false;
       continue;
     }
@@ -114,6 +115,55 @@ describe("Agent command timeout", () => {
     await completeServerAgentJob({ serverId: "srv1", agentTokenHash: "digest", jobId: "job1", exitCode: 130, stderr: "terminated" });
     await vi.advanceTimersByTimeAsync(1_000);
     expect(await outcome).toEqual({ value: expect.objectContaining({ exitCode: 130, cancelled: true }) });
+  });
+});
+
+describe("A job whose text carries a secret", () => {
+  const secret = { serverId: "srv1", command: "install --key hunter2", redactCommandWhenDone: true };
+
+  it("keeps no text once the Agent reports it, and a job without the mark keeps its text", async () => {
+    const marked = executeCommandWithAgent({ ...secret, timeoutMs: 60_000 });
+    await vi.advanceTimersByTimeAsync(0);
+    await claimNextServerAgentJob("srv1", "digest");
+    await completeServerAgentJob({ serverId: "srv1", agentTokenHash: "digest", jobId: "job1", exitCode: 0, stdout: "ok" });
+    expect(await settle(marked, 1_000)).toEqual({ value: expect.objectContaining({ exitCode: 0, stdout: "ok" }) });
+    expect(jobs.get("job1")?.command).toBe("[redacted]");
+
+    const plain = executeCommandWithAgent({ serverId: "srv1", command: "uptime", timeoutMs: 60_000 });
+    await vi.advanceTimersByTimeAsync(0);
+    await claimNextServerAgentJob("srv1", "digest");
+    await completeServerAgentJob({ serverId: "srv1", agentTokenHash: "digest", jobId: "job2", exitCode: 0 });
+    await settle(plain, 1_000);
+    expect(jobs.get("job2")?.command).toBe("uptime");
+  });
+
+  it("keeps no text when no Agent took it in time, or when the Agent never acknowledged the stop", async () => {
+    expect(await settle(executeCommandWithAgent({ ...secret, timeoutMs: 1 }), 12_000)).toEqual({ value: null });
+    expect(jobs.get("job1")).toMatchObject({ status: "CANCELLED", exitCode: 124, command: "[redacted]" });
+
+    const unknown = executeCommandWithAgent({ ...secret, timeoutMs: 1 });
+    await vi.advanceTimersByTimeAsync(0);
+    Object.assign(jobs.get("job2")!, { status: "CLAIMED", claimedAt: new Date() });
+    expect(await settle(unknown, 60_000)).toEqual({ error: expect.any(CommandCancellationUnconfirmedError) });
+    expect(jobs.get("job2")).toMatchObject({ status: "CANCELLED", completedAt: null, command: "[redacted]" });
+  });
+
+  it("keeps no text when its caller gives up before dispatch", async () => {
+    const controller = new AbortController();
+    const cancelled = executeCommandWithAgent({ ...secret, timeoutMs: 60_000, signal: controller.signal });
+    await vi.advanceTimersByTimeAsync(0);
+    controller.abort();
+    expect(await settle(cancelled, 1_000)).toEqual({ value: expect.objectContaining({ exitCode: 130, cancelled: true }) });
+    expect(jobs.get("job1")).toMatchObject({ status: "CANCELLED", command: "[redacted]" });
+  });
+
+  it("keeps the text of a job still pending, which an Agent may yet run", async () => {
+    const { prisma } = await import("@/lib/db");
+    const failing = executeCommandWithAgent({ ...secret, timeoutMs: 60_000 });
+    vi.mocked(prisma.serverAgentJob.findUnique).mockRejectedValueOnce(new Error("connection reset"));
+    expect(await settle(failing, 1_000)).toEqual({ error: expect.objectContaining({ message: "connection reset" }) });
+    expect(jobs.get("job1")).toMatchObject({ status: "PENDING", command: secret.command });
+    expect(await claimNextServerAgentJob("srv1", "digest")).toMatchObject({ status: "claimed", job: { command: secret.command } });
   });
 });
 

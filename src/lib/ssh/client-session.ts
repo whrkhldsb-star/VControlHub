@@ -15,6 +15,7 @@ import {
   stripHostKeyFingerprintPrefix,
   type SshConnectionParams,
 } from "./client-connection";
+import type { AgentCommand } from "./agent-transport";
 import { HostKeyNotPinnedError, SshChannelsBusyError } from "./refusals";
 
 type PooledSsh = {
@@ -328,7 +329,9 @@ async function assertCurrentCommandEndpoint(input: SshConnectionParams) {
   if (!current) throw new BusinessError(t("backend.command.connectionChanged"));
 }
 
-export type RemoteCommandInput = SshConnectionParams & { command: string; stdin?: string | Buffer; timeout?: number; signal?: AbortSignal; preferAgent?: boolean };
+export type RemoteCommandInput = SshConnectionParams & Pick<AgentCommand, "redactCommandWhenDone"> & {
+  command: string; stdin?: string | Buffer; timeout?: number; signal?: AbortSignal; preferAgent?: boolean;
+};
 
 export async function executeSshCommand(input: RemoteCommandInput, agentFallback: boolean) {
  if (agentFallback && input.agentServerId) {

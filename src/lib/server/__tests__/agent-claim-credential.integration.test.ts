@@ -104,6 +104,22 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("Agent jobs 
 		expect(removed.count).toBe(2);
 	});
 
+	it("clears the text of settled work after a day, and keeps that of work the current credential still owes", async () => {
+		const old = new Date(Date.now() - 2 * DAY_MS);
+		await job("done", { status: "COMPLETED", completedAt: old, createdAt: old, command: "printf secret" });
+		await job("owed", { status: "CANCELLED", claimTokenHash: current, claimedAt: old, createdAt: old, command: "printf owed" });
+		await job("today", { status: "COMPLETED", completedAt: new Date(), command: "printf today" });
+		const texts = LOG_RETENTION_TABLES.serverAgentJobCommand;
+		const dayAgo = new Date(Date.now() - DAY_MS);
+		const ours = async () => (await texts.find(dayAgo, 2_000)).map(row => row.id).filter(jobId => jobId.startsWith(id));
+		expect(await ours()).toEqual([`${id}-done`]);
+		expect((await texts.remove([`${id}-done`, `${id}-owed`, `${id}-today`], dayAgo)).count).toBe(1);
+		expect(await ours()).toEqual([]);
+		expect(await prisma.serverAgentJob.findMany({ where: { serverId: id }, orderBy: { id: "asc" }, select: { id: true, command: true } })).toEqual([
+			{ id: `${id}-done`, command: "[redacted]" }, { id: `${id}-owed`, command: "printf owed" }, { id: `${id}-today`, command: "printf today" },
+		]);
+	});
+
 	it("rechecks at deletion time that retention may still remove the job", async () => {
 		const old = new Date(Date.now() - 60 * DAY_MS);
 		await job("request", { status: "CANCELLED", claimTokenHash: retired, claimedAt: old, createdAt: old });

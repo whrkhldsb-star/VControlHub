@@ -119,6 +119,10 @@ export async function dockerExec(
   return result.stdout;
 }
 
+/**
+ * A docker command whose arguments carry secrets (an app's environment, a password set inside its container): an
+ * Agent's job keeps none of its text once done.
+ */
 export async function dockerRun(
   target: DockerTarget,
   args: string[],
@@ -137,6 +141,7 @@ export async function dockerRun(
     preferAgent: true,
     command: buildDockerCommand(args),
     timeout: timeoutMs,
+    redactCommandWhenDone: true,
   });
   if (result.exitCode !== 0 && result.exitCode !== null) {
     const msg = (result.stderr || result.stdout || `exit ${result.exitCode}`).trim();

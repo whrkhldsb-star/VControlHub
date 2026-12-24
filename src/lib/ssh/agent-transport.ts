@@ -32,7 +32,12 @@ export type AgentCommand = {
   signal?: AbortSignal;
   /** Clear `server_agent_jobs.stdout` immediately after reading (used by config preview probes). */
   scrubOutputAfterRead?: boolean;
+  /** The command carries a secret or a file's content: its row keeps the text only while an Agent may still take it. */
+  redactCommandWhenDone?: boolean;
 };
+
+/** What the row of a job says once its text is gone. */
+export const REDACTED_AGENT_COMMAND = "[redacted]";
 
 /** A request owner can fence its reservation in the same transaction as enqueue. */
 type DispatchOptions = {
@@ -121,6 +126,14 @@ export async function executeAgentCommand(input: AgentCommand, options: Dispatch
       if (pending.count > 0) return cancelledBeforeDispatch();
     } catch { /* Any control-plane failure leaves cancellation unconfirmed. */ }
     return awaitAgentCancellation(job.id, input.serverId, unconfirmedError, "Awaiting remote Agent cancellation acknowledgement");
+  } finally {
+    // An Agent receives a job's text only while it is PENDING: done, cancelled, expired or of unknown outcome, the
+    // text is no longer needed. A job left pending keeps it, for the Agent that may still run it, until retention.
+    if (input.redactCommandWhenDone) {
+      await prisma.serverAgentJob
+        .updateMany({ where: { id: job.id, status: { not: "PENDING" } }, data: { command: REDACTED_AGENT_COMMAND } })
+        .catch(() => undefined);
+    }
   }
 }
 

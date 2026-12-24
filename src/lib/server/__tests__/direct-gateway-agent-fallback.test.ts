@@ -64,14 +64,16 @@ describe("direct gateway install", () => {
     const [install] = await enable(linux);
     expect(install!.stdin).toBe(`${key}\n`);
     expect(install!.command).not.toContain(key);
+    expect(install).toHaveProperty("redactCommandWhenDone", false);
   });
 
-  it("sends an Agent-only Linux server nothing on stdin, which its transport does not have", async () => {
+  it("sends an Agent-only Linux server nothing on stdin, which its transport does not have, and keeps no text of its job", async () => {
     mocks.sshParams.mockResolvedValue({ host: linux.host, agentServerId: linux.id });
     const key = deriveDirectGatewayServerKey("hub-direct-secret", linux.id, 2);
     const [install] = await enable(linux);
     expect(install).not.toHaveProperty("stdin");
     expect(install!.command).toContain(key);
+    expect(install).toHaveProperty("redactCommandWhenDone", true);
   });
 
   it("reaches a customer's Windows host only at its verified address, and a platform one as before", async () => {

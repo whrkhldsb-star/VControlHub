@@ -48,6 +48,8 @@ async function prepareGatewayCommand(
   let ssh: Awaited<ReturnType<typeof buildSshParamsFromServer>>;
   let command: string;
   let commandStdin: string | undefined;
+  /** The command's text holds the gateway's key. */
+  let keyInCommand = false;
   if (windows) {
     if (!server.password || !server.storageNode?.username) throw new ValidationError(t("backend.server.windowsGatewayRequiresSftpCredentials"));
     ssh = {
@@ -68,8 +70,9 @@ async function prepareGatewayCommand(
       // The gateway gets a key of its own, never the hub's shared secret (see direct-gateway-key.ts).
       const directSecret = deriveDirectGatewayServerKey(getConfiguredDirectAccessSecret(), input.serverId, keyVersion);
       const usesAgentOnlyTransport = Boolean(ssh.agentServerId && !ssh.privateKey && !ssh.password);
-      // SSH keeps the key off the command line. Agent-only transport has no stdin.
+      // SSH keeps the key off the command line. Agent-only transport has no stdin, and its job keeps no text once done.
       if (!usesAgentOnlyTransport) commandStdin = `${directSecret}\n`;
+      keyInCommand = usesAgentOnlyTransport;
       command = buildInstallDirectGatewayCommand({
         rootPath: basePath, port: DIRECT_GATEWAY_DEFAULT_PORT, bindAddress, autoReverseProxy,
         publicPort: autoReverseProxy ? DIRECT_GATEWAY_HTTPS_PUBLIC_PORT : undefined,
@@ -81,7 +84,7 @@ async function prepareGatewayCommand(
 test "$(systemctl show -p ActiveState --value vcontrolhub-direct.service)" = inactive`;
     }
   }
-  return { ssh, command, commandStdin };
+  return { ssh, command, commandStdin, keyInCommand };
 }
 
 type GatewayCommand = Awaited<ReturnType<typeof prepareGatewayCommand>>;
@@ -106,7 +109,7 @@ async function installWindowsScript(
 async function runGatewayCommand(
   input: GatewayOptions, plan: GatewayPlan, prepared: GatewayCommand, t: TFn,
 ) {
-  const { ssh, command, commandStdin } = prepared;
+  const { ssh, command, commandStdin, keyInCommand } = prepared;
   const { windows } = plan;
   /** The install script ran on a Linux node and stopped part-way. */
   let linuxInstallLeftovers = false;
@@ -118,6 +121,7 @@ async function runGatewayCommand(
       ...ssh,
       command,
       ...(commandStdin !== undefined ? { stdin: commandStdin } : {}),
+      redactCommandWhenDone: keyInCommand,
       timeout: 180_000,
     });
     if (result.exitCode !== 0) {
