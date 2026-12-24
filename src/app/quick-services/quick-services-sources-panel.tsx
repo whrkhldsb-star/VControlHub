@@ -25,6 +25,7 @@ import { useI18n } from "@/lib/i18n/use-locale";
 import type { AppSource } from "./quick-services-shared";
 import { IconBlocks, IconGlobe, IconLink } from "@/components/nav-icons";
 import { Badge, Chip } from "@/components/ui-primitives";
+import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { clearIfUnchanged } from "@/lib/ui/form-draft";
 
 type SourcesPanelActions = {
@@ -94,6 +95,7 @@ export function SourcesPanel({ sources, actions, onRequestDeleteSource, draft }:
 		setNewSourceUrl(preset.url);
 	};
 
+	const { run, busyKey } = useAsyncAction();
 	const doAddSource = async () => {
 		const ok = await actions.doAddSource({
 			name: newSourceName,
@@ -183,7 +185,7 @@ export function SourcesPanel({ sources, actions, onRequestDeleteSource, draft }:
 							</Chip>
 						))}
 					</div>
-					<ActionButton size="sm" type="button" onClick={doAddSource}>
+					<ActionButton size="sm" type="button" disabled={busyKey !== null} onClick={() => run("add", doAddSource, { fallback: t("qsActions.addSourceFailed") })}>
 						{t("quickServicesPage.sources.add")}
 					</ActionButton>
 				</div>

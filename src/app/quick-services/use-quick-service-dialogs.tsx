@@ -134,25 +134,29 @@ export function useQuickServiceDialogs({ selectedServerId, servers, fetchCatalog
 				getPrimaryContainerPort={getPrimaryContainerPort}
 			/>
 
-			{/* Install / update config preview — lazy chunk via ConfigPreviewDialogLazy */}
-			<ConfigPreviewDialogLazy
-				configPreview={configPreview}
-				getEnvCount={getEnvCount}
-				getVolumeMounts={getVolumeMounts}
-				getPrimaryContainerPort={getPrimaryContainerPort}
-				onCancel={() => setConfigPreview(null)}
-				onConfirm={confirmConfigPreview}
-			/>
+			{/* Lazy: while its code loads each covers the page, so it is mounted only when it is asked for. */}
+			{configPreview ? (
+				<ConfigPreviewDialogLazy
+					configPreview={configPreview}
+					getEnvCount={getEnvCount}
+					getVolumeMounts={getVolumeMounts}
+					getPrimaryContainerPort={getPrimaryContainerPort}
+					onCancel={() => setConfigPreview(null)}
+					onConfirm={confirmConfigPreview}
+				/>
+			) : null}
 
-			<PendingUninstallDialogLazy
-				pending={pendingUninstall}
-				supportsDataDeletion={!selectedServerId}
-				onCancel={() => setPendingUninstall(null)}
-				onConfirm={doUninstall}
-				onToggleDeleteVolumes={(next) =>
-					setPendingUninstall((current) => (current ? { ...current, deleteVolumes: next } : current))
-				}
-			/>
+			{pendingUninstall ? (
+				<PendingUninstallDialogLazy
+					pending={pendingUninstall}
+					supportsDataDeletion={!selectedServerId}
+					onCancel={() => setPendingUninstall(null)}
+					onConfirm={doUninstall}
+					onToggleDeleteVolumes={(next) =>
+						setPendingUninstall((current) => (current ? { ...current, deleteVolumes: next } : current))
+					}
+				/>
+			) : null}
 
 			{/* Source-delete confirmation — shared ConfirmDialog (was a hand-rolled clone) */}
 			<ConfirmDialog

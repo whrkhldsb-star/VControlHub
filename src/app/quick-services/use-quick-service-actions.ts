@@ -43,7 +43,7 @@ function queuedJob(data: QuickServiceActionResult): { jobId: string; taskId: str
  * lived inline in quick-services-client.tsx. The component still owns
  * catalog data, form state and dialog state; this hook owns everything
  * that talks to `/api/quick-services` and `/api/app-sources` and the
- * "current action in flight" indicators (`actionSlug`, `syncing`).
+ * "current action in flight" indicators (`isBusy`, `syncing`).
  *
  * Results are said in a toast (`showMessage`). They used to be a notice at
  * the top of the page that went away after four seconds: with the cards and
@@ -65,7 +65,8 @@ export function useQuickServiceActions({
   const { t } = useI18n();
   const router = useRouter();
   const { addToast } = useToast();
-  const [actionSlug, setActionSlug] = useState<string | null>(null);
+  const [busySlugs, setBusySlugs] = useState<string[]>([]);
+  const busyRef = useRef(new Set<string>());
   const [syncing, setSyncing] = useState<string | null>(null);
   const [trackedJobs, setTrackedJobs] = useState<QuickServiceTrackedJob[]>([]);
   const trackedRef = useRef(new Map<string, QuickServiceTrackedJob>());
@@ -188,18 +189,40 @@ export function useQuickServiceActions({
     [trackedJobs, selectedServerId],
   );
   const isBusy = useCallback(
-    (slug: string) => actionSlug === slug || pendingJobs.some((job) => job.slug === slug),
-    [actionSlug, pendingJobs],
+    (slug: string) => busySlugs.includes(slug) || pendingJobs.some((job) => job.slug === slug),
+    [busySlugs, pendingJobs],
   );
+
+  /** One action at a time on a service; what runs on another goes on beside it. Undefined when it was refused or failed. */
+  const runOn = useCallback(async <T>(slug: string, failure: string, action: () => Promise<T>): Promise<T | undefined> => {
+    if (busyRef.current.has(slug)) return undefined;
+    busyRef.current.add(slug);
+    setBusySlugs([...busyRef.current]);
+    try {
+      return await action();
+    } catch (err) {
+      showMessage({ type: "err", text: getErrorMessage(err, failure) });
+      return undefined;
+    } finally {
+      busyRef.current.delete(slug);
+      setBusySlugs([...busyRef.current]);
+    }
+  }, [showMessage]);
 
   const doInstall = useCallback(
     async (preview: ConfigPreview) => {
-      setActionSlug(preview.item.slug);
-      try {
+      const done = await runOn(preview.item.slug, t("qsActions.installFailed"), async () => {
         const data = await api.post<QuickServiceActionResult>(
           "/api/quick-services",
           { slug: preview.item.slug, revision: preview.item.revision, customPort: preview.port, serverId: selectedServerId || null },
-        );
+        ).catch((err: unknown) => {
+          if (err instanceof ApiError && err.status === 409 && err.body.reviewChanged === true) return null;
+          throw err;
+        });
+        if (!data) {
+          showMessage({ type: "err", text: t("qsPage.reviewChanged") });
+          return "reviewChanged" as const;
+        }
         const tracked = trackJob(data, preview.item.slug, preview.item.name, "install");
         showMessage({
           // Queued is not done: neutral until the job says how it ended.
@@ -215,27 +238,15 @@ export function useQuickServiceActions({
         });
         if (!tracked) void fetchCatalog();
         return true;
-      } catch (err) {
-        if (err instanceof ApiError && err.status === 409 && err.body.reviewChanged === true) {
-          showMessage({ type: "err", text: t("qsPage.reviewChanged") });
-          return "reviewChanged" as const;
-        }
-        showMessage({
-          type: "err",
-          text: getErrorMessage(err, t("qsActions.installFailed")),
-        });
-        return false;
-      } finally {
-        setActionSlug(null);
-      }
+      });
+      return done ?? false;
     },
-    [fetchCatalog, trackJob, selectedServerId, t, showMessage],
+    [fetchCatalog, trackJob, selectedServerId, t, showMessage, runOn],
   );
 
   const doAction = useCallback(
     async (slug: string, action: string, name?: string) => {
-      setActionSlug(slug);
-      try {
+      await runOn(slug, t("qsActions.opFailed"), async () => {
         const data = await api.patch<QuickServiceActionResult>(
           `/api/quick-services/${encodeURIComponent(slug)}`,
           { action, serverId: selectedServerId || null },
@@ -275,22 +286,14 @@ export function useQuickServiceActions({
           taskId: data.taskId,
         });
         if (!tracked) void fetchCatalog();
-      } catch (err) {
-        showMessage({
-          type: "err",
-          text: getErrorMessage(err, t("qsActions.opFailed")),
-        });
-      } finally {
-        setActionSlug(null);
-      }
+      });
     },
-    [fetchCatalog, trackJob, selectedServerId, t, showMessage],
+    [fetchCatalog, trackJob, selectedServerId, t, showMessage, runOn],
   );
 
   const doUninstall = useCallback(
     async (target: UninstallTarget) => {
-      setActionSlug(target.slug);
-      try {
+      await runOn(target.slug, t("qsActions.uninstallFailed"), async () => {
         const data = await api.delete<QuickServiceActionResult>(
           `/api/quick-services/${encodeURIComponent(target.slug)}`,
           { body: JSON.stringify({ deleteVolumes: target.deleteVolumes, serverId: selectedServerId || null }) },
@@ -309,16 +312,9 @@ export function useQuickServiceActions({
           taskId: data.taskId,
         });
         if (!tracked) void fetchCatalog();
-      } catch (err) {
-        showMessage({
-          type: "err",
-          text: getErrorMessage(err, t("qsActions.uninstallFailed")),
-        });
-      } finally {
-        setActionSlug(null);
-      }
+      });
     },
-    [fetchCatalog, trackJob, selectedServerId, t, showMessage],
+    [fetchCatalog, trackJob, selectedServerId, t, showMessage, runOn],
   );
 
   const doSync = useCallback(
@@ -411,7 +407,6 @@ export function useQuickServiceActions({
   );
 
   return {
-    actionSlug,
     syncing,
     pendingJobs,
     isBusy,

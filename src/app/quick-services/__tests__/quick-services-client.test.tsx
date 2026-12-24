@@ -284,10 +284,12 @@ describe("QuickServicesClient", () => {
 
 		render(<QuickServicesClient canManage canManageHubHost />);
 		await user.click(await screen.findByRole("tab", { name: /已安装/ }));
+		// Nothing lies over the page before somebody asks for a dialog.
+		expect(document.querySelector("[data-modal-overlay]")).toBeNull();
 		await user.click(screen.getByRole("button", { name: "卸载" }));
 
 		expect(confirmSpy).not.toHaveBeenCalled();
-		const dialog = screen.getByRole("dialog", { name: "确认卸载快捷服务" });
+		const dialog = await screen.findByRole("dialog", { name: "确认卸载快捷服务" });
 		expect(dialog).toHaveTextContent("AList");
 		expect(within(dialog).getByLabelText(/同时删除数据目录/)).not.toBeChecked();
 

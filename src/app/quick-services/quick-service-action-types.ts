@@ -81,7 +81,6 @@ export type UseQuickServiceActionsInput = {
 };
 
 export type UseQuickServiceActionsResult = {
-  actionSlug: string | null;
   syncing: string | null;
   /** Queued jobs of the selected target that have not finished yet. */
   pendingJobs: QuickServiceTrackedJob[];

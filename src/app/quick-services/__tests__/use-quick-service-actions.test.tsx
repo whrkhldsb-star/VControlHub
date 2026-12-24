@@ -51,7 +51,7 @@ describe("useQuickServiceActions", () => {
       useQuickServiceActions({ fetchCatalog, fetchSources }),
     );
     expect(lastMessage()).toBeNull();
-    expect(result.current.actionSlug).toBeNull();
+    expect(result.current.isBusy("alist")).toBe(false);
     expect(result.current.syncing).toBeNull();
     expect(typeof result.current.showMessage).toBe("function");
     expect(typeof result.current.doInstall).toBe("function");
@@ -79,7 +79,7 @@ describe("useQuickServiceActions", () => {
     expect(addToast).toHaveBeenLastCalledWith("error", "镜像拉取失败", { duration: 10_000, action: { label: "查看任务中心", href: "/operation-tasks?task=job%3A1" } });
   });
 
-  it("doInstall sets actionSlug during the call and clears it on success", async () => {
+  it("a service is busy while its installation is being asked for, and until the queued job ends", async () => {
     vi.mocked(api.post).mockResolvedValue(okResp({ taskId: "job:ins_1" }));
     const { result } = renderHook(() =>
       useQuickServiceActions({ fetchCatalog, fetchSources }),
@@ -93,11 +93,12 @@ describe("useQuickServiceActions", () => {
     act(() => {
       promise = result.current.doInstall(preview);
     });
-    expect(result.current.actionSlug).toBe("alist");
+    expect(result.current.isBusy("alist")).toBe(true);
     await act(async () => {
       expect(await promise).toBe(true);
     });
-    expect(result.current.actionSlug).toBeNull();
+    expect(result.current.pendingJobs).toHaveLength(1);
+    expect(result.current.isBusy("alist")).toBe(true);
     // Queued, not done: neutral, not a green success.
     expect(addToast.mock.calls.at(-1)?.[0]).toBe("info");
     expect(lastMessage()?.text).toMatch(/安装已排队/);
@@ -172,7 +173,7 @@ describe("useQuickServiceActions", () => {
         port: 5244,
       });
     });
-    expect(result.current.actionSlug).toBeNull();
+    expect(result.current.isBusy("alist")).toBe(false);
     expect(lastMessage()?.type).toBe("err");
     expect(lastMessage()?.text).toBe("镜像拉取失败");
   });
@@ -343,6 +344,21 @@ describe("useQuickServiceActions", () => {
     expect(fetchSources).toHaveBeenCalledTimes(1);
     expect(fetchCatalog).toHaveBeenCalledTimes(1);
     expect(lastMessage()?.text).toBe("源已删除");
+  });
+
+  it("keeps a service busy while an action on another one ends, and asks for each action once", async () => {
+    const answers: Array<() => void> = [];
+    vi.mocked(api.patch).mockImplementation(() => new Promise((resolve) => { answers.push(() => resolve({ success: true, status: "running" })); }) as never);
+    const { result } = renderHook(() => useQuickServiceActions({ fetchCatalog, fetchSources }));
+    let first!: Promise<void>, second!: Promise<void>;
+    act(() => { first = result.current.doAction("one", "stop"); second = result.current.doAction("two", "start"); });
+    await act(async () => { answers[0]!(); await first; });
+    expect(result.current.isBusy("one")).toBe(false);
+    expect(result.current.isBusy("two")).toBe(true);
+    await act(async () => { await result.current.doAction("two", "start"); });
+    expect(api.patch).toHaveBeenCalledTimes(2);
+    await act(async () => { answers[1]!(); await second; });
+    expect(result.current.isBusy("two")).toBe(false);
   });
 
   it("doAddSource rejects an empty form and skips the network call", async () => {
