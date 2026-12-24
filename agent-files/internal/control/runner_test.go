@@ -32,7 +32,7 @@ func fixture(t *testing.T, respond func(request) (int, string)) (*Runner, contex
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var p request
 		if r.Method != "POST" || r.URL.Path != "/api/agent/v1/poll" || r.Header.Get("Authorization") != "Bearer vca_fixture" || json.NewDecoder(r.Body).Decode(&p) != nil ||
-			p.Version != "test" || !slices.Equal(p.Capabilities, []string{"metrics", "command"}) {
+			p.Version != "test" || !slices.Equal(p.Capabilities, append([]string{"metrics", "command"}, exec.Capabilities...)) {
 			t.Error("unexpected poll")
 		}
 		status, body := respond(p)

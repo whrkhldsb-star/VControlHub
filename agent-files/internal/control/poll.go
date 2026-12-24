@@ -62,7 +62,7 @@ func encode(p request) ([]byte, error) {
 
 func (a *Runner) poll(ctx context.Context, p request) (reply, error) {
 	p.Version = a.version
-	p.Capabilities = []string{"metrics", "command"}
+	p.Capabilities = append([]string{"metrics", "command"}, exec.Capabilities...)
 	if !p.Stopping {
 		a.includeMetrics(ctx, &p)
 	}

@@ -10,6 +10,9 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// Capabilities are what the hub may count on besides running a command.
+var Capabilities []string
+
 type process struct{ child *os.Process }
 
 func start(command string, stdout, stderr *os.File) (*process, error) {

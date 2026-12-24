@@ -44,7 +44,8 @@ func (p *process) launch(command string, stdout, stderr *os.File) error {
 	if err != nil {
 		return err
 	}
-	line, err := windows.UTF16PtrFromString(`cmd.exe /d /s /c "chcp 65001 >nul & ` + command + `"`)
+	text, variables := commandLine(command, environment())
+	line, err := windows.UTF16PtrFromString(text)
 	if err != nil {
 		return err
 	}
@@ -73,7 +74,7 @@ func (p *process) launch(command string, stdout, stderr *os.File) error {
 	si.Cb = uint32(unsafe.Sizeof(si))
 	si.Flags = windows.STARTF_USESTDHANDLES
 	si.StdInput, si.StdOutput, si.StdErr = handles[0], handles[1], handles[2]
-	env := utf16.Encode([]rune(strings.Join(environment(), "\x00") + "\x00\x00"))
+	env := utf16.Encode([]rune(strings.Join(variables, "\x00") + "\x00\x00"))
 	flags := uint32(windows.CREATE_SUSPENDED | windows.CREATE_NO_WINDOW | windows.CREATE_UNICODE_ENVIRONMENT | windows.EXTENDED_STARTUPINFO_PRESENT)
 	var pi windows.ProcessInformation
 	if err := windows.CreateProcess(shell, line, nil, nil, true, flags, &env[0], nil, &si.StartupInfo, &pi); err != nil {
