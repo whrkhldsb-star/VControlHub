@@ -478,23 +478,6 @@ describe("snapshot writer + reader", () => {
 		expect(updated.totalAmount).toBe("150.00");
 	});
 
-	it("listRecentSnapshots returns most-recent-first", async () => {
-		await upsertDailySnapshot({
-			snapshotDate: new Date("2026-06-10T00:00:00Z"),
-			totalAmount: "10",
-			byCategory: { vps: "10", bandwidth: "0", storage: "0", other: "0" },
-			entryCount: 1,
-		});
-		await upsertDailySnapshot({
-			snapshotDate: new Date("2026-06-15T00:00:00Z"),
-			totalAmount: "20",
-			byCategory: { vps: "20", bandwidth: "0", storage: "0", other: "0" },
-			entryCount: 1,
-		});
-		const recent = await listRecentSnapshots(10);
-		expect(recent.map((r) => r.snapshotDate)).toEqual(["2026-06-15", "2026-06-10"]);
-	});
-
 	it("aggregates team snapshots in the database by day and category", async () => {
 		const today = new Date().toISOString().slice(0, 10);
 		await createCostEntry({ category: "vps", provider: "A", amount: "10", currency: "CNY", effectiveDate: today });

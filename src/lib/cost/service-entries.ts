@@ -10,7 +10,7 @@ import { t } from "@/lib/i18n/service-translations";
 import { costAmountSchema, createCostEntrySchema, updateCostEntrySchema } from "./schema";
 import type { CostCategory, CostCurrency, CostCurrencyBucket, CostEntryRecord, CostSummary, DailySnapshot } from "./types";
 import { COST_CATEGORY_VALUES, isSourceManagedCost } from "./types";
-import { CostDecimal, DEFAULT_CURRENCY, DEFAULT_LIST_LIMIT, addDecimal, automaticTags, emptyByCategory, endOfMonthUtc, isoDateOnly, lastDayIsoOfMonth, startOfMonthUtc, toRecord, toSnapshot, type TeamSession } from "./service-internals";
+import { CostDecimal, DEFAULT_CURRENCY, DEFAULT_LIST_LIMIT, addDecimal, automaticTags, emptyByCategory, endOfMonthUtc, isoDateOnly, lastDayIsoOfMonth, startOfMonthUtc, toRecord, type TeamSession } from "./service-internals";
 import { appTimeZoneDateKey } from "@/lib/datetime/time-zone";
 import { historyMonths } from "./history-months";
 import { markCostDaysChanged } from "./service-snapshots";
@@ -204,51 +204,34 @@ export async function summarizeMonth(month: string, currency: CostCurrency = DEF
 	return { month, currency, totalAmount: total.toFixed(2), byCategory, entryCount: count, rangeStart: isoDateOnly(start), rangeEnd: lastDayIsoOfMonth(month), otherCurrencies, history };
 }
 
-/**
- * Daily cost trend.
- *
- * With a session the trend is recomputed from `cost_entries` inside the
- * caller's tenant scope. WITHOUT a session it falls back to the
- * `cost_snapshots` table, whose rows are written by the snapshot worker as a
- * PLATFORM-WIDE aggregate (every tenant's spend in one row, see
- * `snapshot-worker.ts`). That branch therefore exists only for platform-level
- * reporting and must never back a tenant-facing surface — always pass the
- * session from a request.
- */
-export async function listRecentSnapshots(limit = 30, session?: TeamSession | null, currency: CostCurrency = DEFAULT_CURRENCY, month?: string): Promise<DailySnapshot[]> {
+/** What the session's customers spent on each day, from the entries themselves. */
+export async function listRecentSnapshots(limit: number, session: TeamSession, currency: CostCurrency = DEFAULT_CURRENCY, month?: string): Promise<DailySnapshot[]> {
 	const today = new Date(appTimeZoneDateKey());
-	if (session) {
-		const days = Math.max(1, Math.min(limit, 365));
-		// When a month is selected the trend must cover THAT month, otherwise the
-		// chart keeps showing "last N days" while the summary/entries below it
-		// show a historical month — the numbers silently disagree.
-		const dateFilter = month
-			? { gte: startOfMonthUtc(month), lt: endOfMonthUtc(month) }
-			: { gte: new Date(today.getTime() - (days - 1) * 86400000), lte: today };
-		const rows = await prisma.costEntry.groupBy({
-			by: ["effectiveDate", "category"],
-			where: { ...activeCustomerTeamWhere(session), currency, effectiveDate: dateFilter },
-			_sum: { amount: true },
-			_count: { _all: true },
-			orderBy: { effectiveDate: "desc" },
-		});
-		const byDay = new Map<string, { total: Prisma.Decimal; byCategory: Record<string, string>; count: number }>();
-		for (const row of rows) {
-			const day = isoDateOnly(row.effectiveDate); const bucket = byDay.get(day) ?? { total: new CostDecimal(0), byCategory: emptyByCategory(), count: 0 }; byDay.set(day, bucket);
-			const category = (COST_CATEGORY_VALUES as readonly string[]).includes(row.category) ? row.category as CostCategory : "other";
-			const amount = row._sum.amount?.toString() ?? "0";
-			addDecimal(bucket.byCategory, category, amount); bucket.total = bucket.total.plus(amount); bucket.count += row._count._all;
-		}
-		// A month can hold 31 days, so a `limit` of 30 must not silently drop the
-		// earliest day when an explicit month was requested.
-		const maxDays = month ? 31 : days;
-		return Array.from(byDay.entries()).sort((a,b) => b[0].localeCompare(a[0])).slice(0,maxDays).map(([snapshotDate,b]) => ({ snapshotDate, totalAmount: b.total.toFixed(2), byCategory: b.byCategory, entryCount: b.count }));
-	}
-	const rows = await prisma.costSnapshot.findMany({ where: { snapshotDate: { lte: today } }, orderBy: { snapshotDate: "desc" }, take: Math.max(1, Math.min(limit, 365)) });
-	return rows.map(row => {
-		const { snapshotDate, totalAmount, byCategory, entryCount } = toSnapshot(row);
-		return { snapshotDate, totalAmount, byCategory, entryCount };
+	const days = Math.max(1, Math.min(limit, 365));
+	// When a month is selected the trend must cover THAT month, otherwise the
+	// chart keeps showing "last N days" while the summary/entries below it
+	// show a historical month — the numbers silently disagree.
+	const dateFilter = month
+		? { gte: startOfMonthUtc(month), lt: endOfMonthUtc(month) }
+		: { gte: new Date(today.getTime() - (days - 1) * 86400000), lte: today };
+	const rows = await prisma.costEntry.groupBy({
+		by: ["effectiveDate", "category"],
+		where: { ...activeCustomerTeamWhere(session), currency, effectiveDate: dateFilter },
+		_sum: { amount: true },
+		_count: { _all: true },
+		orderBy: { effectiveDate: "desc" },
 	});
+	const byDay = new Map<string, { total: Prisma.Decimal; byCategory: Record<string, string>; count: number }>();
+	for (const row of rows) {
+		const day = isoDateOnly(row.effectiveDate); const bucket = byDay.get(day) ?? { total: new CostDecimal(0), byCategory: emptyByCategory(), count: 0 }; byDay.set(day, bucket);
+		const category = (COST_CATEGORY_VALUES as readonly string[]).includes(row.category) ? row.category as CostCategory : "other";
+		const amount = row._sum.amount?.toString() ?? "0";
+		addDecimal(bucket.byCategory, category, amount); bucket.total = bucket.total.plus(amount); bucket.count += row._count._all;
+	}
+	// A month can hold 31 days, so a `limit` of 30 must not silently drop the
+	// earliest day when an explicit month was requested.
+	const maxDays = month ? 31 : days;
+	return Array.from(byDay.entries()).sort((a,b) => b[0].localeCompare(a[0])).slice(0,maxDays).map(([snapshotDate,b]) => ({ snapshotDate, totalAmount: b.total.toFixed(2), byCategory: b.byCategory, entryCount: b.count }));
 }
 
 export interface ServerMonthlyCostSyncSkip {

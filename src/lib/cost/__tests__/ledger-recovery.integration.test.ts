@@ -9,7 +9,7 @@ import { prisma } from "@/lib/db";
 import { encryptJsonCredentials } from "@/lib/crypto/json-credentials";
 import * as adapters from "../cloud-billing/adapters";
 import { syncCloudBillingAccount, updateCloudBillingAccount } from "../cloud-billing/service";
-import { createCostEntry, deleteCostEntry, listCostEntryPage, listRecentSnapshots, transferMonthlyCost, updateCostEntry } from "../service-entries";
+import { createCostEntry, deleteCostEntry, listCostEntryPage, transferMonthlyCost, updateCostEntry } from "../service-entries";
 import { upsertDailySnapshot } from "../service-snapshots";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
@@ -289,7 +289,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("cost ledger
 		expect(snapshot.totalAmount).toBe(exact);
 		const saved = await prisma.costSnapshot.findUniqueOrThrow({ where: { snapshotDate } });
 		expect(saved.totalAmount.toFixed(2)).toBe("999999999999.99");
-		expect(await listRecentSnapshots(365)).toContainEqual({ snapshotDate: "2000-02-29", totalAmount: exact, byCategory, entryCount: 101 });
 		expect((await upsertDailySnapshot({ snapshotDate, byCategory: { ...byCategory, vps: "1.00" }, totalAmount: "1.00", entryCount: 1 })).totalAmount).toBe("1.00");
 	});
 });

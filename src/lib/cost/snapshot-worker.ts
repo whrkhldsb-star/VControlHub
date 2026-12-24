@@ -2,9 +2,9 @@
  * Cost tracking — daily snapshot worker.
  *
  * Aggregates the day's `cost_entries` into a `CostSnapshot` row once per
- * day. Idempotent: re-running the same day upserts the same row. The
- * snapshot is consumed by the /cost-summary trend chart and any future
- * BI / report surfaces.
+ * day. Idempotent: re-running the same day upserts the same row. No page
+ * reads the row; what the day's job is for are the servers' monthly fees and
+ * the budget alerts, which it writes and checks on the way.
  */
 import { APP_TIME_ZONE, appTimeZoneDateKey, shiftAppTimeZoneDay, startOfDayInAppTimeZone, zonedDateTimeToDate } from "@/lib/datetime/time-zone";
 import { DIRTY_DAY_PREFIX } from "./service-snapshots";
