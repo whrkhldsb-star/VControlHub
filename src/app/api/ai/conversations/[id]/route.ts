@@ -59,6 +59,7 @@ export async function PATCH(
       // Special action: clear all messages in the conversation
       if (body.clearMessages) {
         await clearConversationMessages(id, session);
+        await auditUserAction(session.userId, "conversation.clear", { conversationId: id }, undefined, session.currentTeamId);
         const conv = await getConversationById(id, session);
         return jsonResponse({ conversation: serializeConversation(conv) });
       }

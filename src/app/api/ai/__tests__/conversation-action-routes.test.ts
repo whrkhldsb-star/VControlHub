@@ -64,6 +64,8 @@ describe("AI conversation, hosted action and ops log routes", () => {
 
 		await conversation.PATCH(req("PATCH", "http://local/api/ai/conversations/c_1", { clearMessages: true }), { params });
 		expect(mocks.clearConversationMessages).toHaveBeenCalledWith("c_1", routeSession.current);
+		// Emptying a conversation is recorded like every other change to it.
+		expect(mocks.auditUserAction).toHaveBeenCalledWith(routeSession.current!.userId, "conversation.clear", { conversationId: "c_1" }, undefined, routeSession.current!.currentTeamId);
 
 		expect((await conversation.DELETE(req("DELETE", "http://local/api/ai/conversations/c_1"), { params })).status).toBe(200);
 		expect(mocks.deleteConversation).toHaveBeenCalledWith("c_1", routeSession.current);
