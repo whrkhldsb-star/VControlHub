@@ -83,7 +83,6 @@ $firstInstall = !(Test-Path -LiteralPath $envFile -PathType Leaf)
 if ($firstInstall) {
   $template = [IO.File]::ReadAllText((Join-Path $appDir 'deploy\env.production.example'))
   $template = $template.Replace('STORAGE_ROOT="/var/lib/${APP_SLUG:-vcontrolhub}/storage"', 'STORAGE_ROOT="./storage"')
-  $template = $template.Replace('DOWNLOAD_ROOT="/var/lib/${APP_SLUG:-vcontrolhub}/downloads"', 'DOWNLOAD_ROOT="./downloads"')
   $template = $template.Replace('BACKUP_DIR="/var/backups/${APP_SLUG:-vcontrolhub}"', 'BACKUP_DIR="./backups"')
   $template = $template.Replace('ARIA2_RPC_DIR="/var/lib/${APP_SLUG:-vcontrolhub}/aria2"', 'ARIA2_RPC_DIR="./tmp/aria2"')
   [IO.File]::WriteAllText($envFile, $template, [Text.UTF8Encoding]::new($false))
