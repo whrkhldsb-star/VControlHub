@@ -302,6 +302,32 @@ remember_units() {
   done
 }
 
+# compat(remove by 2027-06-30): until mid-October the services ran as root, and the file history they began stayed
+# root's: the service's account could not write there, so no history was kept. Only the application writes into it,
+# so what root still owns there goes to that account. Never STORAGE_ROOT or BACKUP_DIR: the owner's own files lie there.
+give_back_file_history() {
+  local user slug dir path app
+  user="$(unit_setting "${units_dir}/${prefix}-next.service" User)"
+  [[ -n ${user} && ${user} != root ]] || return 0
+  slug="$(env_file_value APP_SLUG)"
+  slug="${slug:-${prefix}}"
+  dir="$(env_file_value FILE_VERSION_DIR)"
+  dir="${dir:-/var/lib/${slug}/file-versions}"
+  [[ -d ${dir} && ! -L ${dir} && -n "$(find "${dir}" -maxdepth 1 -type d -uid 0 -print -quit)" ]] || return 0
+  dir="$(realpath -e -- "${dir}")" app="$(realpath -m -- "${APP_DIR}")"
+  for path in "$(env_file_value STORAGE_ROOT)" "/var/lib/${slug}/storage" "$(env_file_value BACKUP_DIR)" "/var/backups/${slug}" "${app}"; do
+    [[ -n ${path} ]] || continue
+    path="$(realpath -m -- "${path}")"
+    # Inside the installation is fine, around it is not; any overlap with the owner's files is not either.
+    if [[ ${dir} == "${path}" || ${path} == "${dir}/"* || ( ${path} != "${app}" && ${dir} == "${path}/"* ) ]]; then
+      warn "Left the owners in ${dir} as they are: it shares files with ${path}"
+      return 0
+    fi
+  done
+  find "${dir}" -xdev -uid 0 -exec chown -h -- "${user}:" {} + || { warn "Could not give ${dir} to ${user}"; return 0; }
+  log "Gave what root still owned in ${dir} to ${user}, so that the file history can be written again"
+}
+
 restore_release() {
   local name
   if [[ -d ${old} ]]; then
@@ -415,6 +441,7 @@ main() {
   local backup_state
   backup_state="$(systemctl show "${prefix}-backup.service" -p ActiveState --value)"
   [[ ${backup_state} == inactive || ${backup_state} == failed ]] || fail "Backup service is busy"
+  give_back_file_history
   if [[ ${SKIP_DB_SETUP:-0} != 1 ]]; then
     apply_release_migrations "${stage_dir}"
   fi

@@ -43,7 +43,7 @@ function olderUnits(app: string, node: string, root: string, port = "4100") {
 }
 
 /** An installation with older units, upgraded from its own source tree; setup runs last, before the upgrade. */
-async function upgradeInstallation({ port = "4100", fail = "", setup = async (_root: string, _units: string) => {} } = {}) {
+async function upgradeInstallation({ port = "4100", fail = "", env: settings = (_root: string) => "", setup = async (_root: string, _units: string) => {} } = {}) {
 	const root = await mkdtemp(path.join(tmpdir(), "vch-upgrade-units-"));
 	roots.push(root);
 	const app = path.join(root, "app");
@@ -53,7 +53,7 @@ async function upgradeInstallation({ port = "4100", fail = "", setup = async (_r
 	await writeFile(path.join(app, "dist/server.js"), "old");
 	await writeFile(path.join(app, "deploy/check.sh"), '#!/bin/bash\n[[ "$FAIL" != health ]]\n', { mode: 0o755 });
 	for (const name of await readdir(templates)) await copyFile(path.join(templates, name), path.join(app, "deploy/systemd", name));
-	await writeFile(path.join(app, ".env.local"), 'DOMAIN=""\nSITE_NAME="Lab"\nNEXT_PORT=4100\nSSH_WS_PORT=4101\n', { mode: 0o600 });
+	await writeFile(path.join(app, ".env.local"), 'DOMAIN=""\nSITE_NAME="Lab"\nNEXT_PORT=4100\nSSH_WS_PORT=4101\n' + settings(root), { mode: 0o600 });
 	await mkdir(path.join(root, "media"));
 	const node = path.join(root, "node-bin/node");
 	await mkdir(path.dirname(node));
@@ -141,5 +141,47 @@ describeLinux("the systemd units an upgrade writes", () => {
 		expect(run.text).toContain("The systemd units were left as they are: NEXT_PORT");
 		for (const [name, text] of Object.entries(run.before)) expect(await run.unit(name)).toBe(text);
 		expect(run.log).not.toContain("daemon-reload");
+	});
+});
+
+describeLinux("the file history of an older installation", () => {
+	// Root stands for the account the test runs as: where the upgrade asks find for root's files, it gets the test's.
+	async function asRoot(root: string) {
+		await writeFile(path.join(root, "bin/find"), '#!/bin/bash\nargs=()\nfor arg in "$@"; do [[ ${prev:-} == -uid && $arg == 0 ]] && arg=$(id -u); args+=("$arg"); prev=$arg; done\nexec /usr/bin/find "${args[@]}"\n', { mode: 0o755 });
+		await writeFile(path.join(root, "bin/chown"), '#!/bin/bash\necho "chown $*" >> "$LOG"\n', { mode: 0o755 });
+	}
+
+	it("goes back to the service's account where root still owns it, and nothing outside it does", async () => {
+		const run = await upgradeInstallation({
+			env: root => `FILE_VERSION_DIR="${root}/file-versions"\nSTORAGE_ROOT="${root}/storage"\n`,
+			setup: async root => {
+				await mkdir(path.join(root, "file-versions/node-1/entry-1"), { recursive: true });
+				await writeFile(path.join(root, "file-versions/node-1/entry-1/blob"), "v1");
+				await mkdir(path.join(root, "storage/owner"), { recursive: true });
+				await asRoot(root);
+			},
+		});
+		expect(run.code, run.text).toBe(0);
+		const history = path.join(run.root, "file-versions");
+		const entries = [history, `${history}/node-1`, `${history}/node-1/entry-1`, `${history}/node-1/entry-1/blob`];
+		expect(run.log).toContain(`chown -h -- svc: ${entries.join(" ")}\n`);
+		expect(run.log).not.toContain(path.join(run.root, "storage"));
+		expect(run.text).toContain(`Gave what root still owned in ${history} to svc`);
+		// While the services were stopped.
+		expect(run.log.indexOf("chown -h")).toBeGreaterThan(run.log.indexOf("systemctl stop"));
+		expect(run.log.indexOf("chown -h")).toBeLessThan(run.log.lastIndexOf("systemctl start"));
+	});
+
+	it("stays as it is where it shares files with the storage", async () => {
+		const run = await upgradeInstallation({
+			env: root => `FILE_VERSION_DIR="${root}/data"\nSTORAGE_ROOT="${root}/data/storage"\n`,
+			setup: async root => {
+				await mkdir(path.join(root, "data/storage"), { recursive: true });
+				await asRoot(root);
+			},
+		});
+		expect(run.code, run.text).toBe(0);
+		expect(run.log).not.toContain("chown");
+		expect(run.text).toContain("it shares files with");
 	});
 });
