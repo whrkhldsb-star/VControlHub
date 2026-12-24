@@ -9,10 +9,10 @@ import { getApprovalPolicySettings } from "./approval-policy-settings";
 import { maskCommandOutput } from "./output-masker";
 import { buildConfigReviewPreview, loadConfigReviewActionsByRequestId } from "./request-config-review";
 import type { CommandSessionScope } from "./request-submission";
-import { mapCommandRequest } from "./request-view";
+import { COMMAND_LIST_INCLUDE, mapCommandRequest } from "./request-view";
 import { maySelfReviewCommands } from "./review-scope";
 import { COMMAND_DETAIL_OUTPUT_TAIL_CHARS, fetchTargetOutputTails } from "./target-output";
-import { canReadCommandBody, RECENT_COMMAND_LOG_LIMIT, withVisibleCommandLogs } from "./visibility";
+import { canReadCommandBody, withVisibleCommandLogs } from "./visibility";
 import { resolveCommandBodyOwners } from "@/lib/audit/command-title";
 
 export { listRequestsRequiringIndividualReview, reviewCommandRequest } from "./request-approval";
@@ -22,25 +22,6 @@ export { createCommandRequest } from "./request-creation";
 export { previewCommandSubmission, type CommandSessionScope, type CreateCommandInternalOptions } from "./request-submission";
 export { deriveApprovalReason, type CommandApprovalReason } from "./request-view";
 export { commandRiskAckKind, type CommandRiskAckKind } from "./risk-ack";
-
-const COMMAND_LIST_INCLUDE = {
-  requester: { select: { id: true, username: true, displayName: true } },
-  approvals: {
-    orderBy: { createdAt: "desc" },
-    take: 10,
-    include: {
-      approver: { select: { id: true, username: true, displayName: true } },
-    },
-  },
-  targets: {
-    orderBy: [{ dispatchOrder: "asc" }, { id: "asc" }],
-    select: {
-      id: true, status: true, dispatchOrder: true, skipReason: true, executionChannel: true, fallbackReason: true, outcomeUnknown: true, finishedAt: true,
-      server: { select: { id: true, name: true, host: true, port: true, teamId: true, operatingSystem: true } },
-    },
-  },
-  executionLogs: { orderBy: { createdAt: "desc" }, take: RECENT_COMMAND_LOG_LIMIT },
-} satisfies Prisma.CommandRequestInclude;
 
 /** Requests still waiting for a decision or an execution: the ones people act on. */
 const OPEN_COMMAND_STATUSES: CommandRequestStatus[] = ["PENDING_APPROVAL", "APPROVED", "RUNNING", "CANCELLING"];
@@ -148,14 +129,9 @@ export async function listCommandRequestPage(
         (!linkedConfigAction?.serverId || visibleServerIds.has(linkedConfigAction.serverId));
       const configChangePreview =
         bodyReadable && linkedConfigAction ? buildConfigReviewPreview(linkedConfigAction, canSeeDiff) : null;
-      const executionLogs = canReadServers
-        ? (bodyReadable
-            ? row.executionLogs
-            : row.executionLogs.map((log) => ({ ...log, stdout: null, stderr: null })))
-        : [];
       return mapCommandRequest({
         ...row, targets, _count: { targets: targets.length },
-        executionLogs,
+        executionLogs: canReadServers ? row.executionLogs : [],
       }, { isGlobalAdmin, configChangePreview, commandHidden: !bodyReadable });
     }),
     nextCursor: boundary ? boundary.createdAt.getTime() + "." + boundary.id : null,

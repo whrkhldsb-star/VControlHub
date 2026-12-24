@@ -1,6 +1,5 @@
-import type { CommandHaltReason } from "@prisma/client";
+import type { Prisma } from "@prisma/client";
 import { isCommandDerivedTitle } from "@/lib/audit/command-title";
-import type { prisma } from "@/lib/db";
 import { t } from "@/lib/i18n/service-translations";
 import { isRecord } from "@/lib/type-guards";
 import { manualRunInitiator } from "./approval-identity";
@@ -11,6 +10,40 @@ import type { CommandConfigReviewPreview } from "./request-config-review";
 import { commandRiskAckKind, type CommandRiskAckKind } from "./risk-ack";
 import type { CommandRiskLevel } from "./risk-classifier";
 import { clampRolloutConcurrency } from "./schema";
+import { RECENT_COMMAND_LOG_LIMIT } from "./visibility";
+
+/** What a list or detail read of a command request loads: what mapCommandRequest shows. */
+export const COMMAND_LIST_INCLUDE = {
+  requester: { select: { id: true, username: true, displayName: true } },
+  approvals: {
+    orderBy: { createdAt: "desc" },
+    take: 10,
+    include: {
+      approver: { select: { id: true, username: true, displayName: true } },
+    },
+  },
+  targets: {
+    orderBy: [{ dispatchOrder: "asc" }, { id: "asc" }],
+    select: {
+      id: true, status: true, dispatchOrder: true, skipReason: true, executionChannel: true, fallbackReason: true, outcomeUnknown: true, finishedAt: true,
+      server: { select: { id: true, name: true, host: true, port: true, teamId: true, operatingSystem: true } },
+    },
+  },
+  executionLogs: { orderBy: { createdAt: "desc" }, take: RECENT_COMMAND_LOG_LIMIT },
+} satisfies Prisma.CommandRequestInclude;
+
+type CommandListRow = Prisma.CommandRequestGetPayload<{ include: typeof COMMAND_LIST_INCLUDE }>;
+type CommandApprovalRow = CommandListRow["approvals"][number];
+type CommandLogRow = CommandListRow["executionLogs"][number];
+
+function approvalView(approval: CommandApprovalRow) {
+  return { approved: approval.approved, approver: approval.approver, comment: approval.comment, createdAt: approval.createdAt.toISOString() };
+}
+
+/** An execution log is a sentence; the output fields stay in the answer, always empty, for its readers. */
+function logView(log: CommandLogRow) {
+  return { id: log.id, summary: log.summary, exitCode: null, stdout: null, stderr: null, createdAt: log.createdAt.toISOString() };
+}
 
 const approvalReasons = ["policy_always", "denylisted_command", "risk_high", "requested", "no_execute_permission", "schedule", "assistant_review", "risk_acknowledgement"] as const;
 export type CommandApprovalReason = typeof approvalReasons[number] | "unknown";
@@ -35,35 +68,23 @@ export function deriveApprovalReason(input: {
 }
 
 export function mapCommandRequest(
-  request: Awaited<
-    ReturnType<typeof prisma.commandRequest.findMany>
-  >[number] & {
-    _count: { targets: number };
-    requester: { id: string; username: string; displayName: string | null };
-    approvals: Array<Record<string, unknown>>;
-    targets: Array<Record<string, unknown>>;
-    executionLogs: Array<Record<string, unknown>>;
-  },
+  request: CommandListRow & { _count: { targets: number } },
   viewer?: { isGlobalAdmin: boolean; configChangePreview?: CommandConfigReviewPreview | null; commandHidden?: boolean },
 ) {
   const targets = request.targets.map((target) => {
-    const server = target.server as { id: string; name: string; host: string; port: number; teamId: string | null; operatingSystem?: string | null } | undefined;
-    const visible = server && server.teamId === request.teamId;
+    const { server } = target;
     return {
-      id: target.id as string,
-      status: target.status as string,
-      dispatchOrder: typeof target.dispatchOrder === "number" ? target.dispatchOrder : 0,
-      skipReason: (target.skipReason as CommandHaltReason | null) ?? null,
-      executionChannel: (target.executionChannel as string | null) ?? null,
-      fallbackReason: (target.fallbackReason as string | null) ?? null,
-      outcomeUnknown: isOutcomeUnknown({ status: target.status as string, outcomeUnknown: target.outcomeUnknown }),
-      server: visible ? { id: server.id, name: server.name, host: server.host, port: server.port } : null,
-      finishedAt: target.finishedAt instanceof Date ? target.finishedAt.toISOString() : target.finishedAt as string | undefined,
-      createdAt: target.createdAt instanceof Date ? target.createdAt.toISOString() : target.createdAt as string | undefined,
-      updatedAt: target.updatedAt instanceof Date ? target.updatedAt.toISOString() : target.updatedAt as string | undefined,
+      id: target.id,
+      status: target.status,
+      dispatchOrder: target.dispatchOrder,
+      skipReason: target.skipReason,
+      executionChannel: target.executionChannel,
+      fallbackReason: target.fallbackReason,
+      outcomeUnknown: isOutcomeUnknown(target),
+      server: server.teamId === request.teamId ? { id: server.id, name: server.name, host: server.host, port: server.port } : null,
+      finishedAt: target.finishedAt?.toISOString() ?? null,
     };
   });
-  const logs = request.executionLogs;
   const runInitiatorId = manualRunInitiator(request.idempotencyKey);
   const origin = request.origin;
   const riskReasons = Array.isArray(request.riskReasons)
@@ -80,10 +101,7 @@ export function mapCommandRequest(
   });
   const commandHidden = viewer?.commandHidden === true;
   const titleHidden = commandHidden && isCommandDerivedTitle(request.title, request.command);
-  const riskAck = commandRiskAckKind(
-    request,
-    request.targets.map((target) => (target.server as { operatingSystem?: string | null } | undefined)?.operatingSystem),
-  );
+  const riskAck = commandRiskAckKind(request, request.targets.map((target) => target.server.operatingSystem));
   const riskAckKind: CommandRiskAckKind | null = viewer?.configChangePreview?.protected ? "protected_config" : riskAck;
   const riskLevel = (request.riskLevel as CommandRiskLevel | null) ?? null;
   return {
@@ -114,65 +132,21 @@ export function mapCommandRequest(
       riskLevel,
       denylisted: riskAck === "denylisted",
     }),
-    canaryFirst: request.canaryFirst === true,
+    canaryFirst: request.canaryFirst,
     maxConcurrency: clampRolloutConcurrency(request.maxConcurrency),
-    stopOnFailure: request.stopOnFailure === true,
-    haltReason: (request.haltReason as CommandHaltReason | null) ?? null,
-    haltedAt: request.haltedAt instanceof Date ? request.haltedAt.toISOString() : (request.haltedAt as string | null) ?? null,
+    stopOnFailure: request.stopOnFailure,
+    haltReason: request.haltReason,
+    haltedAt: request.haltedAt?.toISOString() ?? null,
     requesterId: request.requesterId,
     runInitiatorId,
-    createdAt: request.createdAt?.toISOString?.() ?? request.createdAt,
-    updatedAt: request.updatedAt?.toISOString?.() ?? request.updatedAt,
+    createdAt: request.createdAt.toISOString(),
+    updatedAt: request.updatedAt.toISOString(),
     requester: request.requester,
     apiToken: readCommandApiToken(request.policyEvidence),
-    approvals: request.approvals.map(
-      (
-        a: Record<string, unknown> & {
-          createdAt?: Date | string;
-          approved?: boolean;
-          approver?: {
-            id: string;
-            username: string;
-            displayName: string | null;
-          };
-          comment?: string | null;
-        },
-      ) => ({
-        approved: a.approved as boolean,
-        approver: a.approver as {
-          id: string;
-          username: string;
-          displayName: string | null;
-        },
-        comment: (a.comment as string | null) ?? null,
-        createdAt:
-          a.createdAt instanceof Date ? a.createdAt.toISOString() : a.createdAt,
-      }),
-    ),
+    approvals: request.approvals.map(approvalView),
     targets,
     targetCount: request._count.targets,
-    executionLogs: logs.map(
-      (
-        log: Record<string, unknown> & {
-          id?: string;
-          createdAt?: Date | string;
-          summary?: string;
-          exitCode?: number | null;
-          stdout?: string | null;
-          stderr?: string | null;
-        },
-      ) => ({
-        id: log.id as string | undefined,
-        summary: (log.summary as string) ?? "",
-        exitCode: (log.exitCode as number | null) ?? null,
-        stdout: (log.stdout as string | null) ?? null,
-        stderr: (log.stderr as string | null) ?? null,
-        createdAt:
-          log.createdAt instanceof Date
-            ? log.createdAt.toISOString()
-            : log.createdAt,
-      }),
-    ),
+    executionLogs: request.executionLogs.map(logView),
     approvalStateLabel:
       request.status === "PENDING_APPROVAL"
         ? t("backend.command.approvalState.pending")
@@ -182,35 +156,8 @@ export function mapCommandRequest(
             ? t("backend.command.approvalState.rejected")
             : request.status,
     targetSummary: targets.map((target) => `${target.server?.name ?? target.id} · ${target.status}`),
-    latestApproval: request.approvals[0]
-      ? {
-          approved: request.approvals[0].approved as boolean,
-          approver: request.approvals[0].approver as {
-            id: string;
-            username: string;
-            displayName: string | null;
-          },
-          comment: (request.approvals[0].comment as string | null) ?? null,
-          createdAt:
-            request.approvals[0].createdAt instanceof Date
-              ? request.approvals[0].createdAt.toISOString()
-              : request.approvals[0].createdAt,
-        }
-      : null,
-    latestLog: logs[0]
-      ? {
-          id: logs[0].id as string | undefined,
-          summary: (logs[0].summary as string) ?? "",
-          exitCode:
-            (logs[0].exitCode as number | null) ?? null,
-          stdout: (logs[0].stdout as string | null) ?? null,
-          stderr: (logs[0].stderr as string | null) ?? null,
-          createdAt:
-            logs[0].createdAt instanceof Date
-              ? logs[0].createdAt.toISOString()
-              : logs[0].createdAt,
-        }
-      : null,
+    latestApproval: request.approvals[0] ? approvalView(request.approvals[0]) : null,
+    latestLog: request.executionLogs[0] ? logView(request.executionLogs[0]) : null,
     isAssistantInitiated: isAiCommandOrigin(origin),
   };
 }

@@ -1948,7 +1948,10 @@ describe("command service execution flow", () => {
     const newestDone = {
       ...row("newest-done", "COMPLETED", "2026-10-28T00:00:00Z"), teamId: "prior",
       targets: [{ id: "moved-target", status: "COMPLETED", executionChannel: "SSH", server: { id: "srv-moved", teamId: "next", name: "new owner", host: "example.invalid", port: 22 } }],
-      executionLogs: [{ serverId: "srv-moved", summary: "moved server details" }, { serverId: null, summary: "Request completed" }],
+      executionLogs: [
+        { id: "log-moved", serverId: "srv-moved", summary: "moved server details", createdAt: new Date("2026-10-28T00:01:00Z") },
+        { id: "log-done", serverId: null, summary: "Request completed", createdAt: new Date("2026-10-28T00:00:00Z") },
+      ],
     };
     mockPrisma.commandTarget.findMany.mockResolvedValueOnce([]);
     mockPrisma.commandRequest.findMany.mockReset();
