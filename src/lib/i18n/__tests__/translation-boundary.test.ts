@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { browserTranslations } from "../ui-catalogs.server";
 import { loadBrowserCatalog } from "../browser-translations";
+import { publicEntries } from "../public-groups";
 import { serviceTranslations } from "../service-translations";
 import { translations } from "../translations";
 
@@ -20,6 +21,7 @@ function sourceFiles(directory: string): string[] {
 describe("translation bundle boundary", () => {
 	it.each(["en", "zh"] as const)("the independent %s asset matches the source dictionaries", async locale => {
 		expect(await loadBrowserCatalog(locale)).toEqual(browserTranslations[locale]);
+		expect(await loadBrowserCatalog(locale, "public")).toEqual(publicEntries(browserTranslations[locale]));
 	});
 	it("keeps UI copy in the browser bundle", () => {
 		expect(browserTranslations.zh["nav.dashboard"]).toBeTruthy();

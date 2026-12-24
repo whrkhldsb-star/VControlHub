@@ -127,7 +127,7 @@ export default async function RootLayout({
 			</head>
 			<body className={`min-h-full ${brandStyle ? brandStyles.customLogo : ""}`} style={brandStyle}>
 				<ThemeProvider initialTheme={initialTheme}>
-					<I18nProvider initialLocale={initialLocale}>
+					<I18nProvider initialLocale={initialLocale} scope={session ? "whole" : "public"}>
 						{session?.mustChangePassword ? (
 							<div className="mx-auto max-w-2xl">
 								<header className="flex items-center gap-1 px-4 py-3 sm:px-6 lg:px-8">

@@ -4,7 +4,7 @@
 "use client";
 
 import { useEffect, useState, useCallback, createContext, useContext, useRef } from "react";
-import { loadBrowserCatalog, loadedBrowserCatalog } from "./browser-translations";
+import { loadBrowserCatalog, loadedBrowserCatalog, type CatalogScope } from "./browser-translations";
 import { toHtmlLang } from "./locale-format";
 import { interpolate, isLocale, LOCALE_COOKIE_NAME, type Locale, type TFn } from "./core";
 
@@ -48,20 +48,20 @@ function persistLocale(locale: Locale) {
  * Internal hook — used only by I18nProvider.
  * Components should use useI18n() instead.
  */
-export function useLocale(initialLocale: Locale = "zh") {
+export function useLocale(initialLocale: Locale = "zh", scope: CatalogScope = "whole") {
 	const [locale, setLocaleState] = useState<Locale>(initialLocale);
 	const generation = useRef(0);
 	const cancelSwitch = useCallback(() => { ++generation.current; }, []);
 	const setLocale = useCallback(async (nextLocale: Locale) => {
 		const intent = ++generation.current;
-		try { if (!loadedBrowserCatalog(nextLocale)) await loadBrowserCatalog(nextLocale); }
+		try { if (!loadedBrowserCatalog(nextLocale, scope)) await loadBrowserCatalog(nextLocale, scope); }
 		catch { return false; } // Keep the current language/cookie on an offline or failed switch.
 		if (intent !== generation.current) return false;
 		setLocaleState(nextLocale);
 		applyLocale(nextLocale);
 		persistLocale(nextLocale);
 		return true;
-	}, []);
+	}, [scope]);
 
 	useEffect(() => {
 		let nextLocale: Locale = initialLocale;
