@@ -37,6 +37,10 @@ function getPrismaAdapter() {
 				poolOption("connection_limit", config.db.connectionLimit),
 			),
 			idleTimeoutMillis: poolOption("pool_idle_timeout", config.db.poolIdleTimeoutMs, 0),
+			// pg waits for ever by default, for a database that does not answer and for a free place in the pool alike:
+			// every request would queue behind the ones that hang. After this long it fails and says so.
+			connectionTimeoutMillis: 10_000,
+			keepAlive: true,
 		});
 	}
 

@@ -29,7 +29,7 @@ describe("database driver pool configuration", () => {
 	}
 
 	it("applies limits to the actual pg pool", async () => {
-		expect(await driverOptions()).toMatchObject({ max: 3, idleTimeoutMillis: 42000 });
+		expect(await driverOptions()).toMatchObject({ max: 3, idleTimeoutMillis: 42000, connectionTimeoutMillis: 10_000, keepAlive: true });
 	});
 
 	it("honors existing URL overrides and permits disabling idle eviction", async () => {
