@@ -60,31 +60,15 @@ describe("ai provider-http adapter", () => {
   });
 
   describe("aiHttpErrorMessage", () => {
-  it("distinguishes model-list authentication, rate-limit, and upstream failures", () => {
-    expect(aiHttpErrorMessage(401, "Unauthorized", "models")).toBe(
-      "Failed to fetch model list: the provider rejected the API Key",
-    );
-    expect(aiHttpErrorMessage(429, "rate limit", "models")).toBe(
-      "Failed to fetch model list: provider rate limit reached; retry later",
-    );
-    expect(aiHttpErrorMessage(503, "internal", "models")).toBe(
-      "Failed to fetch model list: provider is temporarily unavailable (503)",
-    );
+    it("distinguishes model-list authentication, rate-limit, and upstream failures", () => {
+      expect(aiHttpErrorMessage(401, "models")).toBe("Failed to fetch model list: the provider rejected the API Key");
+      expect(aiHttpErrorMessage(429, "models")).toBe("Failed to fetch model list: provider rate limit reached; retry later");
+      expect(aiHttpErrorMessage(503, "models")).toBe("Failed to fetch model list: provider is temporarily unavailable (503)");
     });
 
     it("formats chat kind with status code and a stable category", () => {
-      expect(aiHttpErrorMessage(429, "rate limit", "chat")).toBe("AI request failed (429): rate limited");
-    });
-
-    it("falls back to Unknown error when chat body is empty", () => {
-      expect(aiHttpErrorMessage(500, "", "chat")).toBe("AI request failed (500): provider unavailable");
-    });
-
-    it("keeps upstream error bodies out of diagnostics", () => {
-      const long = "x".repeat(800);
-      const message = aiHttpErrorMessage(500, long, "chat");
-      expect(message).toBe("AI request failed (500): provider unavailable");
-      expect(message).not.toContain(long.slice(0, 8));
+      expect(aiHttpErrorMessage(429, "chat")).toBe("AI request failed (429): rate limited");
+      expect(aiHttpErrorMessage(500, "chat")).toBe("AI request failed (500): provider unavailable");
     });
   });
 

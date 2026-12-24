@@ -1,15 +1,8 @@
 /**
- * AI provider HTTP adapter.
- *
- * Centralises the fetch shape and the HTTP-error → Chinese message mapping for
- * the two outbound AI calls (model list and chat completion). The service layer
- * decides *what* to send (URL path, body shape, auth headers), this adapter
- * decides *how* to send it (HTTP method, JSON encoding, ok/!ok branching,
- * Chinese error copy).
- *
- * Why the error mapping lives here: callers should not need to know whether a
- * 401 means "wrong API key" or a 429 means "rate limited" — the adapter
- * formats the human-readable string for the kind of call being made.
+ * AI provider HTTP adapter for the two outbound AI calls (model list and chat completion). The service layer decides
+ * *what* to send (URL path, body shape, auth headers); this adapter decides *how* (HTTP method, JSON encoding, the
+ * pinned connection, ok / !ok). A refused call becomes an AiProviderHttpError whose message is a short English
+ * category for the log; the text a person reads is chosen by its callers, in their language.
  */
 
 import { resolveOutboundAddresses } from "@/lib/security/outbound-dns";
@@ -177,7 +170,6 @@ export function providerApiRoot(value: string | undefined, type?: string): strin
 
 export function aiHttpErrorMessage(
 	status: number,
-	_errorText: string,
 	kind: "models" | "chat",
 ): string {
 	if (kind === "models") {
@@ -307,7 +299,7 @@ export async function fetchProviderModels(
 		}, AI_PROVIDER_MODELS_TIMEOUT_MS);
 		if (!response.ok) {
 			const errText = await readResponseTextLimited(response, AI_PROVIDER_ERROR_MAX_BYTES).catch(() => "");
-			throw new AiProviderHttpError(aiHttpErrorMessage(response.status, errText, "models"), response.status, errText, response.headers.get("retry-after"));
+			throw new AiProviderHttpError(aiHttpErrorMessage(response.status, "models"), response.status, errText, response.headers.get("retry-after"));
 		}
 		const rawBody = await readResponseTextLimited(response, remainingBytes).catch(() => {
 			throw new Error("AI provider model response is invalid or too large");
@@ -396,7 +388,7 @@ export async function postProviderChat(input: ProviderChatRequest): Promise<Resp
 				response,
 				AI_PROVIDER_ERROR_MAX_BYTES,
 			).catch(() => "");
-			throw new AiProviderHttpError(aiHttpErrorMessage(response.status, errText, "chat"), response.status, errText, response.headers.get("retry-after"));
+			throw new AiProviderHttpError(aiHttpErrorMessage(response.status, "chat"), response.status, errText, response.headers.get("retry-after"));
 		}
 		return response;
 	} finally {
