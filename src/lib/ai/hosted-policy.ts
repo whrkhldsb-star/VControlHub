@@ -9,7 +9,6 @@
  */
 import type { PolicyTarget, ScopedPolicyResolution } from "@/lib/command/approval-policy";
 import { getScopedApprovalPolicies } from "@/lib/command/approval-policy-settings";
-import { prisma } from "@/lib/db";
 import { storedRecord } from "./hosted-snapshot";
 
 export type HostedPolicyServer = {
@@ -18,7 +17,7 @@ export type HostedPolicyServer = {
   policyTags?: readonly string[] | null;
 };
 
-export function policyTargetsFromServers(servers: readonly HostedPolicyServer[]): PolicyTarget[] {
+function policyTargetsFromServers(servers: readonly HostedPolicyServer[]): PolicyTarget[] {
   const seen = new Set<string>();
   const targets: PolicyTarget[] = [];
   for (const server of servers) {
@@ -33,32 +32,20 @@ export function policyTargetsFromServers(servers: readonly HostedPolicyServer[])
   return targets;
 }
 
-/** Load the policy-relevant fields of the named servers (ids are kept in the order given). */
-export async function loadHostedPolicyTargets(serverIds: readonly string[]): Promise<PolicyTarget[]> {
-  const ids = [...new Set(serverIds.map((id) => id?.trim()).filter((id): id is string => Boolean(id)))];
-  if (ids.length === 0) return [];
-  const rows = await prisma.server.findMany({ where: { id: { in: ids } }, select: { id: true, teamId: true, policyTags: true } });
-  const byId = new Map(rows.map((row) => [row.id, row]));
-  return ids.map((id) => {
-    const row = byId.get(id);
-    return { serverId: id, teamId: row?.teamId ?? null, policyTags: row?.policyTags ?? [] };
-  });
-}
-
 /**
  * The effective approval policy for an AI action on these targets. Pass the servers already loaded (no extra
  * read), or ids to load. `fresh` reads settings and overrides from the database, as every decision that
  * commits something must.
  */
-export async function resolveHostedPolicies(input: {
+export function resolveHostedPolicies(input: {
   servers?: readonly HostedPolicyServer[];
   serverIds?: readonly string[];
   fresh?: boolean;
 }): Promise<ScopedPolicyResolution> {
-  const targets = input.servers
-    ? policyTargetsFromServers(input.servers)
-    : await loadHostedPolicyTargets(input.serverIds ?? []);
-  return getScopedApprovalPolicies({ targets, fresh: input.fresh === true });
+  const fresh = input.fresh === true;
+  return getScopedApprovalPolicies(input.servers
+    ? { targets: policyTargetsFromServers(input.servers), fresh }
+    : { serverIds: input.serverIds ?? [], fresh });
 }
 
 /** The ordered target ids of a hosted action (multi-target `serverIds`, else its bound server). */

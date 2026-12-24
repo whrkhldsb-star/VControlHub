@@ -238,7 +238,7 @@ async function getEnabledPolicyOverrideRules(options?: {
   return overridesInflight;
 }
 
-export async function loadPolicyTargets(serverIds: readonly string[]): Promise<PolicyTarget[]> {
+async function loadPolicyTargets(serverIds: readonly string[]): Promise<PolicyTarget[]> {
   const uniqueIds = Array.from(new Set(serverIds.map((id) => id.trim()).filter(Boolean)));
   if (uniqueIds.length === 0) return [];
   const rows = await prisma.server.findMany({
