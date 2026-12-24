@@ -136,6 +136,7 @@ const patchAlertRuleSchema = z.object(alertRuleFields)
   .partial()
   .extend({
     id: z.string().trim().min(1).optional(),
+    // compat(remove by 2027-06-30): the flip earlier API clients sent; `enabled` in an edit names the state and repeats safely.
     toggleId: z.string().trim().min(1).optional(),
     testId: z.string().trim().min(1).optional(),
     ensureDefaults: z.literal(true).optional(),

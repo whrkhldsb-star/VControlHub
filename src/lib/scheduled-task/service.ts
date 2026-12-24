@@ -244,11 +244,7 @@ export async function deleteScheduledTask(
 	return existing;
 }
 
-export async function toggleScheduledTask(
-	id: string,
-	session: SessionScope,
-	desiredStatus?: "ACTIVE" | "PAUSED",
-) {
+export async function toggleScheduledTask(id: string, session: SessionScope) {
 	const current = await getScheduledTaskForSession(id, session);
 	if (!current) throw new NotFoundError(t("backend.scheduled-task.scheduledTaskNotFound"));
 	// Stopping or removing a task that runs without per-run approval is as much
@@ -257,11 +253,7 @@ export async function toggleScheduledTask(
 	if (!current.approvalRequired && !sessionHasPermission(session, "command:execute")) {
 		throw new ForbiddenError(t("backend.scheduled-task.manageUnattendedRequiresExecutor"));
 	}
-	if (desiredStatus && current.status === desiredStatus) return (await visibleScheduledTargets([current], session))[0]!;
-	if (desiredStatus && current.status !== "ACTIVE" && current.status !== "PAUSED") {
-		throw new BusinessError(t(desiredStatus === "PAUSED" ? "backend.ai.cron.cannotPauseStatus" : "backend.ai.cron.cannotResumeStatus", { status: current.status }));
-	}
-	const newStatus = desiredStatus ?? (current.status === "ACTIVE" ? "PAUSED" : "ACTIVE");
+	const newStatus = current.status === "ACTIVE" ? "PAUSED" : "ACTIVE";
 	if (newStatus === "ACTIVE" && !current.approvalRequired) {
 		await assertScheduledTaskServersInScope(current.serverIds, session, current.teamId, ForbiddenError);
 	}

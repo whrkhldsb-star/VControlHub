@@ -50,6 +50,7 @@ const scheduledTaskPostSchema = z.object({
 
 const scheduledTaskPatchSchema = z.object({
   id: z.string().optional(),
+  // compat(remove by 2027-06-30): the flip earlier API clients sent; `status` in an edit names the state and repeats safely.
   toggleId: z.string().optional(),
   retryId: z.string().optional(),
   /** One confirmation of a manual run: the same value again is answered with the run it started. */
