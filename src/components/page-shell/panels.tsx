@@ -1,5 +1,39 @@
 import type { HTMLAttributes, ReactNode } from "react";
 
+import { cn } from "@/lib/ui/cn";
+
+/* ── PanelHeader ────────────────────────────────────────────────────── */
+
+/**
+ * The row above a panel's content, the same in every panel: its title (with a count, under an eyebrow), what it
+ * holds, and its commands at the end. Each panel adds only its own spacing.
+ */
+export function PanelHeader({ title, count, eyebrow, description, actions, className, ...rest }: {
+	title?: ReactNode;
+	count?: ReactNode;
+	eyebrow?: ReactNode;
+	description?: ReactNode;
+	actions?: ReactNode;
+	className?: string;
+} & Omit<HTMLAttributes<HTMLDivElement>, "title">) {
+	const Description = typeof description === "string" || typeof description === "number" ? "p" : "div";
+	return (
+		<div className={cn("flex flex-wrap items-center justify-between gap-x-4 gap-y-2", className)} {...rest}>
+			<div className="min-w-0 flex-1">
+				{eyebrow ? <p className="text-xs font-medium text-[var(--accent)]">{eyebrow}</p> : null}
+				{title != null || count != null ? (
+					<div className="flex min-w-0 items-center gap-2">
+						{title != null ? <h2 className="ui-title-section">{title}</h2> : null}
+						{count != null ? <CountBadge>{count}</CountBadge> : null}
+					</div>
+				) : null}
+				{description != null ? <Description className="mt-0.5 max-w-2xl text-[13px] leading-5 text-[var(--text-muted)]">{description}</Description> : null}
+			</div>
+			{actions ? <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">{actions}</div> : null}
+		</div>
+	);
+}
+
 /* ── Card ───────────────────────────────────────────────────────────── */
 
 const CARD_PADDING = { none: "p-0", sm: "p-3", md: undefined, lg: "p-5 sm:p-6" } as const;
@@ -39,15 +73,7 @@ export function Card({
 	const hasHeader = title != null || description != null || actions != null;
 	return (
 		<Element data-card className={[CARD_PADDING[padding], className].filter(Boolean).join(" ") || undefined} {...rest}>
-			{hasHeader ? (
-				<div data-card-header className="mb-3 flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-					<div className="min-w-0 flex-1">
-						{title != null ? <h2 className="ui-title-section">{title}</h2> : null}
-						{description != null ? <p className="mt-0.5 text-[13px] leading-5 text-[var(--text-muted)]">{description}</p> : null}
-					</div>
-					{actions ? <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div> : null}
-				</div>
-			) : null}
+			{hasHeader ? <PanelHeader data-card-header className="mb-3" title={title} description={description} actions={actions} /> : null}
 			{children}
 			{footer ? (
 				<div data-card-footer className={`${CARD_FOOTER_BLEED[padding]} mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-[var(--border-subtle)] py-3`}>
@@ -75,15 +101,7 @@ export function Section({
 }) {
 	return (
 		<section data-section className={`space-y-3 ${className}`}>
-			{(title || actions) && (
-				<div className="flex flex-wrap items-end justify-between gap-3">
-					<div className="min-w-0">
-						{title ? <h2 className="ui-title-section">{title}</h2> : null}
-						{description ? <p className="mt-0.5 text-[13px] text-[var(--text-muted)]">{description}</p> : null}
-					</div>
-					{actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
-				</div>
-			)}
+			{title || actions ? <PanelHeader title={title || undefined} description={description || undefined} actions={actions} /> : null}
 			{children}
 		</section>
 	);
@@ -131,33 +149,16 @@ export function ListPanel({
 }) {
 	return (
 		<div data-list-panel className={`min-w-0 ${className}`}>
-			{(title != null || description != null || count != null || actions != null) && (
-				<div
+			{title != null || description != null || count != null || actions != null ? (
+				<PanelHeader
 					data-list-panel-header
-					className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-4 py-3 sm:px-5"
-				>
-					<div className="min-w-0">
-						<div className="flex min-w-0 items-center gap-2">
-							{title != null ? (
-								typeof title === "string" || typeof title === "number" ? (
-									<h2 className="ui-title-section">{title}</h2>
-								) : (
-									<div className="text-sm font-semibold text-[var(--text-primary)]">{title}</div>
-								)
-							) : null}
-							{count != null ? <CountBadge>{count}</CountBadge> : null}
-						</div>
-						{description != null ? (
-							typeof description === "string" || typeof description === "number" ? (
-								<p className="mt-0.5 max-w-2xl text-[12.5px] text-[var(--text-muted)]">{description}</p>
-							) : (
-								<div className="mt-0.5 max-w-2xl text-[12.5px] text-[var(--text-muted)]">{description}</div>
-							)
-						) : null}
-					</div>
-					{actions ? <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">{actions}</div> : null}
-				</div>
-			)}
+					className="border-b border-[var(--border-subtle)] px-4 py-3 sm:px-5"
+					title={title}
+					count={count}
+					description={description}
+					actions={actions}
+				/>
+			) : null}
 			<div
 				data-list-panel-body
 				className={`divide-y divide-[var(--border-subtle)] ${bodyClassName}`}
@@ -223,15 +224,7 @@ export function SurfacePanel({
 }) {
 	return (
 		<div data-surface-panel data-card className={`space-y-4 p-5 ${className}`}>
-			{(title || actions) && (
-				<div className="flex flex-wrap items-start justify-between gap-3">
-					<div className="min-w-0">
-						{title ? <h2 className="ui-title-section">{title}</h2> : null}
-						{description ? <p className="mt-0.5 text-[13px] leading-5 text-[var(--text-muted)]">{description}</p> : null}
-					</div>
-					{actions ? <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">{actions}</div> : null}
-				</div>
-			)}
+			{title || actions ? <PanelHeader title={title || undefined} description={description || undefined} actions={actions} /> : null}
 			{children}
 		</div>
 	);

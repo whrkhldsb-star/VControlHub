@@ -1,6 +1,8 @@
 import Link from "next/link";
 import type { HTMLAttributes, ReactNode } from "react";
 
+import { PanelHeader } from "./panels";
+
 /* ── StatCard ───────────────────────────────────────────────────────── */
 
 const ACCENT_COLORS = {
@@ -86,14 +88,7 @@ export function MetricPanel({
 	return (
 		<section data-card data-metric-panel className={`!p-0 ${className}`} {...rest}>
 			{title != null || actions != null ? (
-				<div className="flex flex-wrap items-start justify-between gap-3 px-4 pb-3 pt-3.5 sm:px-5">
-					<div className="min-w-0">
-						{eyebrow ? <p className="text-xs font-medium text-[var(--accent)]">{eyebrow}</p> : null}
-						{title != null ? <h2 className="ui-title-section">{title}</h2> : null}
-						{description ? <p className="mt-0.5 text-[13px] text-[var(--text-muted)]">{description}</p> : null}
-					</div>
-					{actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
-				</div>
+				<PanelHeader className="px-4 pb-3 pt-3.5 sm:px-5" eyebrow={eyebrow} title={title} description={description || undefined} actions={actions} />
 			) : null}
 			<div className={`grid grid-cols-2 gap-px overflow-hidden rounded-b-[var(--radius-card)] border-t border-[var(--border-subtle)] bg-[var(--border-subtle)] ${title == null && actions == null ? "rounded-t-[var(--radius-card)] border-t-0" : ""} ${colCls}`}>
 				{metrics.map((metric, index) => {
