@@ -4,6 +4,8 @@ All notable changes to VControlHub are documented here. Versions follow Semantic
 
 ## [Unreleased]
 
+- **Windows servers are offered the native Agent of 0.2.11.** It keeps a log, comes back by itself after a refusal and takes PowerShell scripts of any length. The servers page updates the connected Agents with one press.
+
 ## [0.2.11] - 2026-12-24
 
 - **Windows servers run PowerShell scripts, on as many lines as it takes.** A command there was one line of cmd.exe: several lines were refused, and PowerShell had to be packed into quotes that cmd.exe and PowerShell read differently. A command whose first line is `#!powershell` is a script now, in the command box, a schedule, a playbook step, the assistant and an outside agent (MCP). It is stored, judged line by line and shown as it was written; the boxes offer to turn a command into one. What a chosen server would not run as a whole is refused with its reason in the preview, not after the approval.
