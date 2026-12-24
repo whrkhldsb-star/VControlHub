@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { SubmitButton } from "@/components/submit-button";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -9,22 +9,12 @@ import { ActionButton } from "@/components/action-button";
 import { ServerTargetPicker, type ServerTarget } from "./server-target-picker";
 import { Notice } from "@/components/ui-primitives";
 
-type BatchServerActionPanelProps = {
-  servers: { id: string; name: string; enabled: boolean }[];
-  enabledCount: number;
-  remoteTargets?: boolean;
-};
-
-export function BatchServerActionPanel({
-  servers,
-  enabledCount,
-  remoteTargets = false,
-}: BatchServerActionPanelProps) {
+/** Switches several servers off at once. */
+export function BatchServerActionPanel() {
   const { t } = useI18n();
   const [state, formAction] = useServerForm("batch-disable");
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [remoteSelection, setRemoteSelection] = useState<ServerTarget[]>([]);
-  const [remoteEnabledCount, setRemoteEnabledCount] = useState(0);
+  const [selected, setSelected] = useState<ServerTarget[]>([]);
+  const [enabledCount, setEnabledCount] = useState(0);
   const [disableConfirming, setDisableConfirming] = useState(false);
 
   // After a successful batch toggle, clear multi-select and danger confirm so a
@@ -33,32 +23,9 @@ export function BatchServerActionPanel({
   useEffect(() => {
     if (!state.success) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- keyed on the answer of the batch
-    setSelectedIds([]);
+    setSelected([]);
     setDisableConfirming(false);
   }, [state]);
-
-  const selectedServers = useMemo(
-    () => (remoteTargets ? remoteSelection : servers).filter((server) => selectedIds.includes(server.id)),
-    [servers, selectedIds, remoteTargets, remoteSelection],
-  );
-  const enabledSelectedCount = selectedServers.filter((server) => server.enabled).length;
-  const disabledSelectedCount = selectedServers.length - enabledSelectedCount;
-  const allSelected = selectedIds.length === servers.length && servers.length > 0;
-  const someSelected = selectedIds.length > 0 && selectedIds.length < servers.length;
-
-  const toggleAll = () => {
-    setSelectedIds(allSelected ? [] : servers.map((server) => server.id));
-    setDisableConfirming(false);
-  };
-
-  const updateSelection = (serverId: string, checked: boolean) => {
-    setSelectedIds((current) =>
-      checked
-        ? Array.from(new Set([...current, serverId]))
-        : current.filter((id) => id !== serverId),
-    );
-    setDisableConfirming(false);
-  };
 
   return (
     <section data-card className="mb-8">
@@ -72,7 +39,7 @@ export function BatchServerActionPanel({
           </p>
         </div>
         <div className="text-xs text-[var(--text-muted)]">
-          {t("serversPage.batchPanel.summary", { enabledCount: remoteTargets ? remoteEnabledCount : enabledCount, selectedCount: selectedServers.length })}
+          {t("serversPage.batchPanel.summary", { enabledCount, selectedCount: selected.length })}
         </div>
       </div>
 
@@ -87,57 +54,23 @@ export function BatchServerActionPanel({
         </Notice>
       ) : null}
 
-      {remoteTargets ? <div className="mt-4"><ServerTargetPicker kind="batch" onEnabledCount={setRemoteEnabledCount}
-        selected={remoteSelection.filter((row) => selectedIds.includes(row.id))}
-        onChange={(rows) => { setRemoteSelection(rows); setSelectedIds(rows.map((row) => row.id)); setDisableConfirming(false); }} /></div> : <>
-      <div className="mt-4 flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
-        <ActionButton size="sm" variant="secondary"
-          onClick={toggleAll}
-          aria-pressed={allSelected}>
-          {allSelected ? t("serversPage.batchPanel.clear") : t("serversPage.batchPanel.selectAll")}
-        </ActionButton>
-        {someSelected ? <span aria-hidden="true">·</span> : null}
-        <span>{t("serversPage.batchPanel.enabled")}{t("common.colon")}{enabledSelectedCount}</span>
-        <span>{t("serversPage.batchPanel.disabled")}{t("common.colon")}{disabledSelectedCount}</span>
+      <div className="mt-4">
+        <ServerTargetPicker kind="batch" onEnabledCount={setEnabledCount} selected={selected}
+          onChange={(rows) => { setSelected(rows); setDisableConfirming(false); }} />
       </div>
-
-      <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-        {servers.map((server) => {
-          const checked = selectedIds.includes(server.id);
-          return (
-            <label
-              key={server.id}
-              data-tile className="flex items-center gap-3 px-3 py-2 text-sm text-[var(--text-secondary)]"
-            >
-              <input
-                type="checkbox"
-                checked={checked}
-                onChange={(event) => updateSelection(server.id, event.currentTarget.checked)}
-                className="h-4 w-4 rounded border-[var(--border)]"
-              />
-              <span className="min-w-0 flex-1 truncate">{server.name}</span>
-              <span className="text-xs text-[var(--text-muted)]">
-                {server.enabled ? t("serversPage.batchPanel.enabled") : t("serversPage.batchPanel.disabled")}
-              </span>
-            </label>
-          );
-        })}
-      </div>
-
-      </>}
       <Notice tone="info" compact className="mt-4">
         {t("serversPage.batchPanel.enableIndividual")}
       </Notice>
 
       <form action={formAction} className="mt-3 flex flex-wrap gap-2">
-        {selectedIds.map((id) => (
+        {selected.map(({ id }) => (
           <input key={id} type="hidden" name="serverIds" value={id} />
         ))}
         <input type="hidden" name="enabled" value="false" />
         {!disableConfirming ? (
           <ActionButton
             variant="warning"
-            disabled={selectedIds.length === 0}
+            disabled={selected.length === 0}
             onClick={() => setDisableConfirming(true)}
           >
             {t("serverCardActions.toggle.disable")}
@@ -153,7 +86,7 @@ export function BatchServerActionPanel({
               pendingLabel={t("serversPage.batchPanel.processing")}
               variant="danger"
             >
-              {t("serversPage.batchPanel.confirmDisable", { count: selectedIds.length })}
+              {t("serversPage.batchPanel.confirmDisable", { count: selected.length })}
             </SubmitButton>
           </>
         )}

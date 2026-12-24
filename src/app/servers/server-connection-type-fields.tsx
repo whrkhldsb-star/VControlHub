@@ -6,7 +6,7 @@ import { useI18n } from "@/lib/i18n/use-locale";
 import { SegmentedControl } from "@/components/ui-primitives";
 import { ActionButton } from "@/components/action-button";
 import { UI_INPUT, UI_LABEL } from "@/lib/ui/classes";
-import type { SshKeyOption } from "./use-server-form";
+import type { SshKeyOption } from "./ssh-key-options";
 
 export function ConnectionTypeFields({
   sshKeys,

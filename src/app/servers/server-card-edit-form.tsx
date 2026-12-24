@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 import { SubmitButton } from "@/components/submit-button";
 import { useI18n } from "@/lib/i18n/use-locale";
-import { formatDateTime } from "@/lib/datetime/format";
 import type { ServerActionState } from "./use-server-form";
 
 import { UI_INPUT } from "@/lib/ui/classes";
@@ -13,83 +12,23 @@ import { RdpCredentialFields } from "./rdp-credential-fields";
 import { WindowsSftpFields } from "./windows-sftp-fields";
 import { Notice, SegmentedControl } from "@/components/ui-primitives";
 import { useSshKeyOptions } from "./ssh-key-options";
-import { billingFormValues, type ServerBillingDto } from "@/lib/server/billing-form";
-import { ServerBillingFields } from "./server-billing-fields";
+import { ServerCostFields } from "./server-cost-fields";
 import { ServerSyncTargetAuthField } from "./server-sync-target-auth-field";
-import type { ServerSyncTargetAuth } from "@/lib/sync/target-auth";
 import { HostKeyComparison } from "./server-host-key-reverify";
+import type { ServerOverviewDetailsServer } from "./server-overview-details";
+
 type Props = {
+  server: ServerOverviewDetailsServer;
   onDirty?: () => void;
-  operatingSystem?: string; rdpDomain?: string; rdpIgnoreCertificate?: boolean; rdpCertificateSha256?: string;
-  serverId: string;
-  serverName: string;
-  host: string;
-  port: number;
-  username: string;
-  connectionType: "SSH_KEY" | "PASSWORD";
-  /** The key the node uses now (connectionType SSH_KEY). */
-  sshKeyId?: string | null;
-  managementMode?: "DIRECT" | "AGENT";
-  hasSshCredential?: boolean;
-  description: string | null | undefined;
-  tags: string[] | null | undefined;
-  /** Admin-only approval-policy selector tags (lowercase, see POLICY_TAG_REGEX). */
-  policyTags?: string[] | null;
-  /**
-   * Platform administrators only. Without it the field is not rendered at all, so the form never sends
-   * `policyTags` and the server keeps the stored ones (the action ignores the field for anyone else too).
-   */
-  canEditPolicyTags?: boolean;
-  costAutoSync: boolean;
-  costMonthlyAmount: string | null | undefined;
-  costCurrency: "CNY" | "USD" | "EUR" | "JPY" | "HKD";
-  costProvider: string | null | undefined;
-  costLastSyncedAt: string | null | undefined;
-  billing?: ServerBillingDto | null;
-  storagePath?: string | null;
-  storageNodeId?: string | null;
-  teamId?: string | null;
-  /** How sync logs in to this server as a target. */
-  syncTargetAuth?: ServerSyncTargetAuth;
-  windowsSftpPort?: number;
-  windowsSftpUsername?: string;
   editAction: (formData: FormData) => void | Promise<void>;
   editState: ServerActionState;
 };
 
-export function ServerCardEditForm({
-  operatingSystem = "LINUX", rdpDomain, rdpIgnoreCertificate, rdpCertificateSha256,
-  serverId,
-  serverName,
-  host,
-  port,
-  username,
-  connectionType,
-  sshKeyId = null,
-  managementMode = "DIRECT",
-  hasSshCredential = true,
-  description,
-  tags,
-  policyTags = [],
-  canEditPolicyTags = false,
-  costAutoSync,
-  costMonthlyAmount,
-  costCurrency,
-  costProvider,
-  costLastSyncedAt,
-  billing,
-  storagePath = null,
-  storageNodeId = null,
-  teamId,
-  syncTargetAuth = "inherit",
-  windowsSftpPort = 22,
-  windowsSftpUsername = "",
-  onDirty,
-  editAction,
-  editState,
-}: Props) {
-  const { t, locale } = useI18n();
-  const windows = operatingSystem === "WINDOWS";
+export function ServerCardEditForm({ server, onDirty, editAction, editState }: Props) {
+  const { id: serverId, username, rdpDomain, connectionType, managementMode, sshKeyId, storageNode } = server;
+  const hasSshCredential = server.hasSshCredential !== false;
+  const { t } = useI18n();
+  const windows = server.operatingSystem === "WINDOWS";
   const [observedHostKeySha256, setObservedHostKeySha256] = useState(
     () => editState.hostKeySha256 ?? "",
   );
@@ -104,7 +43,7 @@ export function ServerCardEditForm({
   // to the account the node used before.
   const [rdpAccountChanged, setRdpAccountChanged] = useState(false);
   const availableKeys = useSshKeyOptions();
-  const sshKeys = teamId === undefined ? availableKeys : availableKeys.filter(key => key.teamId === teamId);
+  const sshKeys = server.teamId === undefined ? availableKeys : availableKeys.filter(key => key.teamId === server.teamId);
   // Switching the login type keeps nothing of the old credential (also under
   // Agent mode, where saving without one would drop it): the new one is required.
   const switchingMode = selectedManagementMode !== managementMode;
@@ -128,7 +67,7 @@ export function ServerCardEditForm({
     <form
       // After a saved change React puts every field back to its first value, and a mounted <select> does not follow a
       // new default: what was saved last would be sent back by the next save. The form starts anew with it instead.
-      key={JSON.stringify([sshKeyId, costCurrency, syncTargetAuth, billing])}
+      key={JSON.stringify([sshKeyId, server.costCurrency, server.syncTargetAuth, server.billing])}
       ref={formRef}
       action={editAction}
       onSubmit={captureBeforeSubmit}
@@ -149,7 +88,7 @@ export function ServerCardEditForm({
       }}
     >
       <input type="hidden" name="serverId" value={serverId} />
-      <input type="hidden" name="operatingSystem" value={operatingSystem} />
+      <input type="hidden" name="operatingSystem" value={windows ? "WINDOWS" : "LINUX"} />
       <p className="text-xs text-[var(--text-muted)]">{t("serversPage.windows.os")}{t("common.colon")}{windows ? "Windows" : "Linux"}</p>
       <input type="hidden" name="connectionType" value={windows ? connectionType : selectedConnectionType} />
       <ServerManagementModeFields
@@ -176,7 +115,7 @@ export function ServerCardEditForm({
         id={`edit-name-${serverId}`}
         name="name"
         type="text"
-        defaultValue={serverName}
+        defaultValue={server.name}
         className={UI_INPUT}
       />
       <label className="ui-label block" htmlFor={`edit-host-${serverId}`}>
@@ -186,7 +125,7 @@ export function ServerCardEditForm({
         id={`edit-host-${serverId}`}
         name="host"
         type="text"
-        defaultValue={host}
+        defaultValue={server.host}
         className={UI_INPUT}
       />
       <label className="ui-label block" htmlFor={`edit-port-${serverId}`}>
@@ -198,7 +137,7 @@ export function ServerCardEditForm({
         type="number"
         min={1}
         max={65535}
-        defaultValue={port}
+        defaultValue={server.port}
         className={UI_INPUT}
       />
       <label className="ui-label block" htmlFor={`edit-username-${serverId}`}>
@@ -211,8 +150,8 @@ export function ServerCardEditForm({
         defaultValue={username}
         className={UI_INPUT}
       />
-      {windows ? <><RdpCredentialFields idPrefix={`edit-rdp-${serverId}`} editing passwordRequired={rdpAccountChanged || (switchingMode && selectedManagementMode === "DIRECT")} certificateSha256={rdpCertificateSha256} domain={rdpDomain} ignoreCertificate={rdpIgnoreCertificate} />
-      <WindowsSftpFields editing configured={Boolean(storageNodeId && windowsSftpUsername && storagePath)} port={windowsSftpPort} username={windowsSftpUsername} basePath={storagePath || "/C:/VControlHub/Files"} />
+      {windows ? <><RdpCredentialFields idPrefix={`edit-rdp-${serverId}`} editing passwordRequired={rdpAccountChanged || (switchingMode && selectedManagementMode === "DIRECT")} certificateSha256={server.rdpCertificateSha256} domain={rdpDomain} ignoreCertificate={server.rdpIgnoreCertificate} />
+      <WindowsSftpFields editing configured={Boolean(storageNode?.username && storageNode.basePath)} port={storageNode?.port ?? 22} username={storageNode?.username ?? ""} basePath={storageNode?.basePath || "/C:/VControlHub/Files"} />
       {observedHostKeySha256 ? <Notice tone="warning" role="group" compact>
         <p className="font-medium text-[var(--text-primary)]">{t(previousHostKeySha256 ? "serversPage.hostKey.changedTitle" : "serverCardActions.edit.hostKeyTrustTitle")}</p>
         {previousHostKeySha256 ? <p className="mb-2">{t("serversPage.hostKey.changedDesc")}</p> : null}
@@ -311,7 +250,7 @@ export function ServerCardEditForm({
       <textarea
         id={`edit-description-${serverId}`}
         name="description"
-        defaultValue={description ?? ""}
+        defaultValue={server.description ?? ""}
         rows={2}
         className={UI_INPUT}
       />
@@ -322,10 +261,11 @@ export function ServerCardEditForm({
         id={`edit-tags-${serverId}`}
         name="tags"
         type="text"
-        defaultValue={(tags ?? []).join(",")}
+        defaultValue={(server.tags ?? []).join(",")}
         className={UI_INPUT}
       />
-      {canEditPolicyTags ? (
+      {/* Administrators only. Without the field nothing is sent, and the server keeps the stored tags. */}
+      {server.canTransfer ? (
         <div data-policy-tags-field="" className="space-y-1">
           <label className="ui-label block" htmlFor={`edit-policy-tags-${serverId}`}>
             {t("serverCardActions.edit.policyTags")}
@@ -337,7 +277,7 @@ export function ServerCardEditForm({
             autoComplete="off"
             spellCheck={false}
             placeholder="prod, pci"
-            defaultValue={(policyTags ?? []).join(",")}
+            defaultValue={(server.policyTags ?? []).join(",")}
             aria-describedby={`edit-policy-tags-help-${serverId}`}
             className={`${UI_INPUT} font-mono`}
           />
@@ -346,7 +286,7 @@ export function ServerCardEditForm({
           </p>
         </div>
       ) : null}
-      {!windows && storageNodeId ? (
+      {!windows && storageNode ? (
         <div data-inset className="space-y-2 p-3">
           <label className="ui-label block" htmlFor={`edit-storage-path-${serverId}`}>
             {t("serverCardActions.edit.storagePath")}
@@ -355,7 +295,7 @@ export function ServerCardEditForm({
             id={`edit-storage-path-${serverId}`}
             name="storagePath"
             type="text"
-            defaultValue={storagePath ?? "/root/drive"}
+            defaultValue={storageNode.basePath}
             placeholder="/root/drive"
             className={UI_INPUT}
           />
@@ -373,62 +313,8 @@ export function ServerCardEditForm({
           </label>
         </div>
       ) : null}
-      {!windows ? <ServerSyncTargetAuthField id={`edit-sync-target-auth-${serverId}`} defaultValue={syncTargetAuth} /> : null}
-      <div data-inset className="space-y-2 p-3">
-        <label className="flex items-start gap-2 text-xs text-[var(--text-secondary)]">
-          <input
-            name="costAutoSync"
-            type="checkbox"
-            defaultChecked={costAutoSync}
-            className="mt-0.5 h-4 w-4 rounded border-[var(--border)] bg-[var(--input-bg)]"
-          />
-          <span>
-            <span className="block font-medium text-[var(--text-primary)]">
-              {t("serverCardActions.edit.costAutoSync")}
-            </span>
-            <span className="text-xs text-[var(--text-muted)]">
-              {t("serverCardActions.edit.costHint")}
-            </span>
-          </span>
-        </label>
-        <div className="grid gap-2 sm:grid-cols-[1fr_90px]">
-          <input
-            name="costMonthlyAmount"
-            type="text"
-            inputMode="decimal"
-            defaultValue={costMonthlyAmount ?? ""}
-            placeholder="0.00"
-            className={UI_INPUT}
-            aria-label={t("serverCardActions.edit.costMonthlyAmount")}
-          />
-          <select
-            name="costCurrency"
-            defaultValue={costCurrency}
-            className={UI_INPUT}
-            aria-label={t("serverCardActions.edit.costCurrency")}
-          >
-            {(["CNY", "USD", "EUR", "JPY", "HKD"] as const).map((currency) => (
-              <option key={currency} value={currency}>
-                {currency}
-              </option>
-            ))}
-          </select>
-        </div>
-        <input
-          name="costProvider"
-          type="text"
-          defaultValue={costProvider ?? ""}
-          placeholder={t("serverCardActions.edit.costProviderPlaceholder")}
-          className={UI_INPUT}
-          aria-label={t("serverCardActions.edit.costProvider")}
-        />
-        {costLastSyncedAt ? (
-          <p className="text-xs text-[var(--text-muted)]">
-            {t("serverCardActions.edit.costLastSynced", { time: formatDateTime(costLastSyncedAt, locale) })}
-          </p>
-        ) : null}
-        <ServerBillingFields compact defaults={billingFormValues(billing)} />
-      </div>
+      {!windows ? <ServerSyncTargetAuthField id={`edit-sync-target-auth-${serverId}`} defaultValue={server.syncTargetAuth ?? "inherit"} /> : null}
+      <div data-inset className="p-3"><ServerCostFields server={server} /></div>
       <SubmitButton pendingLabel={t("serverCardActions.edit.pending")} variant="primary" className="w-full">
         {t(observedHostKeySha256 ? "serverCardActions.edit.submitConfirmed" : "serverCardActions.edit.submit")}
       </SubmitButton>

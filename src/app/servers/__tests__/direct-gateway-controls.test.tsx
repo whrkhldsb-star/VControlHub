@@ -6,7 +6,9 @@ import userEvent from "@testing-library/user-event";
 
 import { ServerCreateForm } from "../server-create-form";
 import { ServerCardActions } from "../server-card-actions";
+import { ServerCardDirectGatewayForm } from "../server-card-actions-direct-gateway";
 import { ServerCardEditForm } from "../server-card-edit-form";
+import { detailsServer } from "./server-fixture";
 
 const { refreshMock, actionStateOverrides, sent } = vi.hoisted(() => ({
   refreshMock: vi.fn(),
@@ -94,19 +96,11 @@ describe("server direct gateway controls", () => {
 
   it("shows a precise switch to install the direct gateway when currently using website relay", () => {
     render(
-      <ServerCardActions
-        serverId="srv_1"
-        serverName="prod"
-        host="203.0.113.10"
-        port={22}
-        enabled={true}
-        canManageServers
-        directGateway={{
+      <ServerCardDirectGatewayForm serverId="srv_1" directGateway={{
           enabled: false,
           publicUrl: null,
           port: 0,
-        }}
-      />,
+        }} operatingSystem="LINUX" />,
     );
 
     expect(screen.getByText("直连状态：网站中转")).toBeInTheDocument();
@@ -120,19 +114,11 @@ describe("server direct gateway controls", () => {
 
   it("shows a precise switch to uninstall the direct gateway when direct access is enabled", () => {
     render(
-      <ServerCardActions
-        serverId="srv_1"
-        serverName="prod"
-        host="203.0.113.10"
-        port={22}
-        enabled={true}
-        canManageServers
-        directGateway={{
+      <ServerCardDirectGatewayForm serverId="srv_1" directGateway={{
           enabled: true,
           publicUrl: "http://203.0.113.10:31888",
           port: 31888,
-        }}
-      />,
+        }} operatingSystem="LINUX" />,
     );
 
     expect(screen.getByText("直连状态：目标机直连")).toBeInTheDocument();
@@ -146,8 +132,7 @@ describe("server direct gateway controls", () => {
   });
 
   it("allows verification of a previously deployed gateway whose URL was already cleared", () => {
-    render(<ServerCardActions serverId="srv_1" serverName="prod" host="203.0.113.10" port={22}
-      enabled canManageServers directGateway={{ enabled: false, needsStopConfirmation: true, publicUrl: null, port: 0 }} />);
+    render(<ServerCardDirectGatewayForm serverId="srv_1" directGateway={{ enabled: false, needsStopConfirmation: true, publicUrl: null, port: 0 }} operatingSystem="LINUX" />);
     const form = screen.getByRole("form", { name: "目标服务器直连网关控制" }) as HTMLFormElement;
     const stop = screen.getByRole("button", { name: "停止远端网关并确认退出" });
     const enable = screen.getByRole("button", { name: "启用目标直连" });
@@ -157,19 +142,11 @@ describe("server direct gateway controls", () => {
 
   it("shows direct gateway eligibility and recovery guidance with accessible status", () => {
     render(
-      <ServerCardActions
-        serverId="srv_1"
-        serverName="prod"
-        host="203.0.113.10"
-        port={22}
-        enabled={true}
-        canManageServers
-        directGateway={{
+      <ServerCardDirectGatewayForm serverId="srv_1" directGateway={{
           enabled: false,
           publicUrl: null,
           port: 0,
-        }}
-      />,
+        }} operatingSystem="LINUX" />,
     );
 
     expect(
@@ -182,19 +159,11 @@ describe("server direct gateway controls", () => {
 
   it("shows direct gateway public URL as a probe link and recovery guidance when enabled", () => {
     render(
-      <ServerCardActions
-        serverId="srv_1"
-        serverName="prod"
-        host="203.0.113.10"
-        port={22}
-        enabled={true}
-        canManageServers
-        directGateway={{
+      <ServerCardDirectGatewayForm serverId="srv_1" directGateway={{
           enabled: true,
           publicUrl: "http://203.0.113.10:31888",
           port: 31888,
-        }}
-      />,
+        }} operatingSystem="LINUX" />,
     );
 
     expect(screen.getByRole("status")).toHaveTextContent("直连状态：目标机直连");
@@ -217,19 +186,11 @@ describe("server direct gateway controls", () => {
     );
 
     render(
-      <ServerCardActions
-        serverId="srv_1"
-        serverName="prod"
-        host="203.0.113.10"
-        port={22}
-        enabled={true}
-        canManageServers
-        directGateway={{
+      <ServerCardDirectGatewayForm serverId="srv_1" directGateway={{
           enabled: false,
           publicUrl: null,
           port: 0,
-        }}
-      />,
+        }} operatingSystem="LINUX" />,
     );
 
     expect(screen.getByRole("alert")).toHaveTextContent(
@@ -247,14 +208,7 @@ describe("server direct gateway controls", () => {
     );
 
     render(
-      <ServerCardActions
-        serverId="srv_1"
-        serverName="prod"
-        host="203.0.113.10"
-        port={22}
-        enabled={true}
-        canManageServers
-      />,
+      <ServerCardActions server={detailsServer()} canManageServers canUseSshTerminal={false} />,
     );
 
     await chooseFromMenu("删除服务器", user);
@@ -273,14 +227,7 @@ describe("server direct gateway controls", () => {
     );
 
     render(
-      <ServerCardActions
-        serverId="srv_1"
-        serverName="prod"
-        host="203.0.113.10"
-        port={22}
-        enabled={true}
-        canManageServers
-      />,
+      <ServerCardActions server={detailsServer()} canManageServers canUseSshTerminal={false} />,
     );
 
     await chooseFromMenu("删除服务器");
@@ -301,14 +248,7 @@ describe("server direct gateway controls", () => {
     );
 
     renderWithI18n(
-      <ServerCardActions
-        serverId="srv_1"
-        serverName="prod"
-        host="203.0.113.10"
-        port={22}
-        enabled={true}
-        canManageServers
-      />,
+      <ServerCardActions server={detailsServer()} canManageServers canUseSshTerminal={false} />,
       { locale: "en" },
     );
 
@@ -326,8 +266,7 @@ describe("server direct gateway controls", () => {
     const user = userEvent.setup();
     const close = vi.fn();
     const closeGuard = createRef<(action: () => void) => void>();
-    render(<ServerCardActions serverId="srv_1" serverName="node" host="198.51.100.45" port={22}
-      enabled canManageServers canUseSshTerminal operatingSystem={operatingSystem} onSshConnect={close} closeGuard={closeGuard} />);
+    render(<ServerCardActions server={detailsServer({ name: "node", host: "198.51.100.45", operatingSystem })} canManageServers canUseSshTerminal onSshConnect={close} closeGuard={closeGuard} />);
     await chooseFromMenu("编辑服务器", user);
     await user.type(screen.getByLabelText("服务器名称"), "-draft");
     act(() => closeGuard.current?.(close));
@@ -345,22 +284,19 @@ describe("server direct gateway controls", () => {
 
   it("keeps hidden Windows SFTP fields out of an ordinary profile edit", async () => {
     const user = userEvent.setup();
-    render(<ServerCardActions serverId="srv_1" serverName="node" host="198.51.100.45" port={3389}
-      enabled canManageServers canUseSshTerminal operatingSystem="WINDOWS" storageNodeId="masked" storagePath="" />);
+    render(<ServerCardActions server={detailsServer({ name: "node", host: "198.51.100.45", port: 3389, operatingSystem: "WINDOWS", storageNode: { id: "masked", name: "files", basePath: "" } })} canManageServers canUseSshTerminal />);
     await chooseFromMenu("编辑服务器", user);
     expect(document.querySelector('[name="windowsSftpEnabled"]')).not.toBeChecked();
     expect(document.querySelector('[name="windowsSftpUsername"]')).toBeNull();
   });
 
   it("displays a Windows shell without disclosing its storage node", () => {
-    render(<ServerCardActions serverId="srv_1" serverName="node" host="198.51.100.45" port={3389}
-      enabled canUseSshTerminal windowsSshAvailable operatingSystem="WINDOWS" />);
+    render(<ServerCardActions server={detailsServer({ name: "node", host: "198.51.100.45", port: 3389, windowsSshAvailable: true, operatingSystem: "WINDOWS" })} canManageServers canUseSshTerminal />);
     expect(document.querySelector('[data-server-connection="ssh"]')).toBeInTheDocument();
   });
 
   it.each([null, "unusable"])("offers only remote desktop when Windows SSH is unavailable (binding %s)", storageNodeId => {
-    render(<ServerCardActions serverId="srv_1" serverName="node" host="198.51.100.45" port={3389}
-      enabled canUseSshTerminal operatingSystem="WINDOWS" storageNodeId={storageNodeId} windowsSshAvailable={false} />);
+    render(<ServerCardActions server={detailsServer({ name: "node", host: "198.51.100.45", port: 3389, operatingSystem: "WINDOWS", windowsSshAvailable: false, storageNode: storageNodeId ? { id: storageNodeId, name: "files", basePath: "/C:/Files" } : null })} canManageServers canUseSshTerminal />);
     expect(document.querySelector('[data-server-connection="rdp"]')).toBeVisible();
     expect(document.querySelector('[data-server-connection="ssh"]')).not.toBeInTheDocument();
   });
@@ -368,18 +304,7 @@ describe("server direct gateway controls", () => {
   it("offers an edit form for managed VPS nodes", async () => {
     const user = userEvent.setup();
     render(
-      <ServerCardActions
-        serverId="srv_1"
-        serverName="hk-node-01"
-        host="198.51.100.45"
-        port={22}
-        enabled={true}
-        canManageServers
-        username="root"
-        connectionType="PASSWORD"
-        description="old desc"
-        tags={["cy"]}
-      />,
+      <ServerCardActions server={detailsServer({ name: "hk-node-01", host: "198.51.100.45", description: "old desc", tags: ["cy"] })} canManageServers canUseSshTerminal={false} />,
     );
 
     await chooseFromMenu("编辑服务器", user);
@@ -401,27 +326,11 @@ describe("server direct gateway controls", () => {
 
   it("shows the probed SSH host fingerprint for explicit confirmation", () => {
     render(
-      <ServerCardEditForm
-        serverId="srv_1"
-        serverName="hk-node-01"
-        host="198.51.100.45"
-        port={22}
-        username="root"
-        connectionType="PASSWORD"
-        description={null}
-        tags={[]}
-        costAutoSync={false}
-        costMonthlyAmount={null}
-        costCurrency="CNY"
-        costProvider={null}
-        costLastSyncedAt={null}
-        editAction={vi.fn()}
-        editState={{
+      <ServerCardEditForm server={detailsServer({ name: "hk-node-01", host: "198.51.100.45" })} editAction={vi.fn()} editState={{
           error:
             "First connection requires confirming the SSH host fingerprint: SHA256:probed-from-server",
           hostKeySha256: "SHA256:probed-from-server",
-        }}
-      />,
+        }} />,
     );
 
     expect(screen.getByText("SHA256:probed-from-server")).toBeInTheDocument();
@@ -450,14 +359,7 @@ describe("server direct gateway controls", () => {
     );
 
     render(
-      <ServerCardActions
-        serverId="srv_draft"
-        serverName="pending-node"
-        host="203.0.113.104"
-        port={22}
-        enabled={false}
-        canManageServers
-      />,
+      <ServerCardActions server={detailsServer({ id: "srv_draft", name: "pending-node", host: "203.0.113.104", enabled: false })} canManageServers canUseSshTerminal={false} />,
     );
 
     expect(screen.getByText("SHA256:enable-probe")).toBeInTheDocument();
@@ -478,8 +380,7 @@ describe("a server's actions in its details", () => {
 
   it("[F-06] stands in one row: open it, run a command, and the profile's changes behind ⋯ with the dangerous ones last", async () => {
     const user = userEvent.setup();
-    render(<ServerCardActions serverId="srv_1" serverName="prod" host="203.0.113.10" port={22} enabled canManageServers canTransfer
-      canUseSshTerminal commandHref="/commands?serverId=srv_1" />);
+    render(<ServerCardActions server={detailsServer({ canTransfer: true })} canManageServers canUseSshTerminal commandHref="/commands?serverId=srv_1" />);
     expect(screen.getByRole("link", { name: "运行命令" })).toHaveAttribute("href", "/commands?serverId=srv_1");
     // Nothing destructive stands open before it is chosen.
     expect(screen.queryByRole("button", { name: "删除服务器" })).toBeNull();
@@ -490,16 +391,16 @@ describe("a server's actions in its details", () => {
   });
 
   it("leads to the server's services from the same row, for a reader as well, and not for a disabled server", () => {
-    const props = { serverId: "srv_1", serverName: "prod", host: "203.0.113.10", port: 22, canManageServers: false, servicesHref: "/servers/srv_1/services" };
-    const { rerender } = render(<ServerCardActions {...props} enabled />);
+    const viewer = { canManageServers: false, canUseSshTerminal: false };
+    const { rerender } = render(<ServerCardActions server={detailsServer()} {...viewer} />);
     expect(screen.getByRole("link", { name: "服务" })).toHaveAttribute("href", "/servers/srv_1/services");
-    rerender(<ServerCardActions {...props} enabled={false} />);
+    rerender(<ServerCardActions server={detailsServer({ enabled: false })} {...viewer} />);
     expect(screen.queryByRole("link", { name: "服务" })).toBeNull();
   });
 
   it("[G-08] asks before it disables, and says what stops", async () => {
     const user = userEvent.setup();
-    render(<ServerCardActions serverId="srv_1" serverName="prod" host="203.0.113.10" port={22} enabled canManageServers />);
+    render(<ServerCardActions server={detailsServer()} canManageServers canUseSshTerminal={false} />);
     await chooseFromMenu("停用服务器", user);
     const dialog = screen.getByRole("dialog", { name: "停用“prod”？" });
     expect(dialog).toHaveTextContent("资料会保留，可以随时再启用。");
@@ -514,11 +415,11 @@ describe("a server's actions in its details", () => {
   it("[G-08] enables with the menu's press alone and leaves no opposite button in its place", async () => {
     const user = userEvent.setup();
     actionStateOverrides.push({ success: "服务器状态已更新。" });
-    const props = { serverId: "srv_1", serverName: "prod", host: "203.0.113.10", port: 22, canManageServers: true };
-    const { rerender } = render(<ServerCardActions {...props} enabled={false} />);
+    const viewer = { canManageServers: true, canUseSshTerminal: false };
+    const { rerender } = render(<ServerCardActions server={detailsServer({ enabled: false })} {...viewer} />);
     await chooseFromMenu("启用服务器", user);
     expect(sent.mock.calls).toEqual([["toggle", { serverId: "srv_1", enabled: "true" }]]);
-    rerender(<ServerCardActions {...props} enabled />);
+    rerender(<ServerCardActions server={detailsServer()} {...viewer} />);
     expect(screen.getByText("服务器状态已更新。")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /停用服务器|启用服务器/ })).toBeNull();
   });

@@ -6,16 +6,13 @@ import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 const run = vi.hoisted(() => ({ current: { status: "idle" } as Record<string, unknown> }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn(), replace: vi.fn() }), usePathname: () => "/servers", useSearchParams: () => new URLSearchParams() }));
 vi.mock("../server-connection-action", () => ({ ServerConnectionAction: () => null }));
-vi.mock("../server-card-actions", () => ({ ServerCardActions: () => null }));
+vi.mock("../server-terminal-button", () => ({ ServerTerminalButton: () => null }));
 vi.mock("../use-server-diagnostics", () => ({ useServerDiagnostics: () => ({ diagnosticRun: run.current, runRealtimeDiagnostics: vi.fn() }) }));
 
 import { ServerOverviewCard } from "../server-overview-card";
-import type { ServerOverviewDetailsServer } from "../server-overview-details";
+import { detailsServer } from "./server-fixture";
 
-const server = {
-	id: "s1", name: "web-1", host: "192.0.2.9", port: 22, username: "root", enabled: true, connectionType: "PASSWORD",
-	managementMode: "DIRECT", operatingSystem: "LINUX", sshKey: null, pendingCommandCount: 0, targetCount: 0, latestCommands: [],
-} as unknown as ServerOverviewDetailsServer;
+const server = detailsServer({ id: "s1", name: "web-1", host: "192.0.2.9" });
 
 describe("a server card's live state", () => {
 	it("[F-21] calls a server whose host answers while its login fails not manageable, with the reason", () => {

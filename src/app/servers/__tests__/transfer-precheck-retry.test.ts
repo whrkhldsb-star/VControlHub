@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createElement } from "react";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { createElement, createRef } from "react";
+import type { TransferFormHandle } from "@/app/servers/server-card-transfer-form";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 const mocks = vi.hoisted(() => ({ resolve: vi.fn(), get: vi.fn(), post: vi.fn(), refresh: vi.fn() }));
 vi.mock("@/lib/http/api-client", () => ({ api: { get: mocks.get, post: mocks.post } }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: mocks.refresh, push: vi.fn() }), useSearchParams: () => new URLSearchParams() }));
@@ -21,8 +22,9 @@ describe("minor · a failed transfer pre-check is not a dead end", () => {
   const teams = { teams: [{ id: "team_a", name: "Acme" }, { id: "team_b", name: "Beta" }] };
   const openPanel = async () => {
     const { ServerCardTransferForm } = await import("@/app/servers/server-card-transfer-form");
-    const view = renderWithI18n(createElement(ServerCardTransferForm, { serverId: "srv_1", serverName: "web", currentTeamId: "team_a" }), { locale: "en" });
-    fireEvent.click(screen.getByRole("button", { name: "Move to another customer" }));
+    const form = createRef<TransferFormHandle>();
+    const view = renderWithI18n(createElement(ServerCardTransferForm, { ref: form, serverId: "srv_1", serverName: "web", currentTeamId: "team_a" }), { locale: "en" });
+    act(() => form.current!.open());
     await screen.findByTestId("server-transfer-panel");
     return view;
   };

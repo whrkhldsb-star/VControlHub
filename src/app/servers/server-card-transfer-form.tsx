@@ -47,7 +47,7 @@ export type TransferFormHandle = { open(): void };
 
 /** Platform administrators move a server, with its storage and history, to another customer. */
 export function ServerCardTransferForm({ ref, serverId, serverName, currentTeamId }: {
-	ref?: Ref<TransferFormHandle>;
+	ref: Ref<TransferFormHandle>;
 	serverId: string;
 	serverName: string;
 	currentTeamId: string | null;
@@ -83,8 +83,6 @@ export function ServerCardTransferForm({ ref, serverId, serverName, currentTeamI
 		}
 	}
 
-	useImperativeHandle(ref, () => ({ open: () => void open() }));
-
 	async function open() {
 		setCredentialsRotated(false);
 		setFileAgentStopped(false);
@@ -100,6 +98,7 @@ export function ServerCardTransferForm({ ref, serverId, serverName, currentTeamI
 			setBusy(false);
 		}
 	}
+	useImperativeHandle(ref, () => ({ open: () => void open() }));
 
 	async function transfer() {
 		const target = customers?.find((customer) => customer.id === targetId);
@@ -127,14 +126,7 @@ export function ServerCardTransferForm({ ref, serverId, serverName, currentTeamI
 		}
 	}
 
-	// Opened from a menu (a ref), the form appears once it has loaded; on its own it offers its opener.
-	if (!customers) {
-		return ref ? null : (
-			<ActionButton variant="ghost" className="w-full" onClick={() => void open()} disabled={busy}>
-				{t("serverCardActions.transfer.open")}
-			</ActionButton>
-		);
-	}
+	if (!customers) return null;
 	const blocked = transferBlocked(preview);
 	const lostReceipts = preview?.lostFileReceipts ?? 0;
 	return (

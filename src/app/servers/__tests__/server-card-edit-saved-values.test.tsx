@@ -4,14 +4,13 @@ import { expect, it, vi } from "vitest";
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 import { ServerCardEditForm } from "../server-card-edit-form";
 import { SshKeyOptionsProvider } from "../ssh-key-options";
+import { detailsServer } from "./server-fixture";
 
 vi.mock("@/components/submit-button", () => ({ SubmitButton: ({ children }: { children: React.ReactNode }) => <button type="submit">{children}</button> }));
 
-const form = (saved: Partial<React.ComponentProps<typeof ServerCardEditForm>>) => (
+const form = (saved: Parameters<typeof detailsServer>[0]) => (
   <SshKeyOptionsProvider sshKeys={[{ id: "key-a", name: "A" }, { id: "key-b", name: "B" }] as never}>
-    <ServerCardEditForm serverId="srv_1" serverName="hk-node-01" host="203.0.113.10" port={22} username="root" connectionType="SSH_KEY" sshKeyId="key-a"
-      description={null} tags={[]} costAutoSync={false} costMonthlyAmount={null} costCurrency="CNY" costProvider={null} costLastSyncedAt={null}
-      editAction={vi.fn()} editState={{}} {...saved} />
+    <ServerCardEditForm server={detailsServer({ name: "hk-node-01", connectionType: "SSH_KEY", sshKeyId: "key-a", ...saved })} editAction={vi.fn()} editState={{}} />
   </SshKeyOptionsProvider>
 );
 const sent = () => { const data = new FormData(screen.getByRole("form") as HTMLFormElement); return [data.get("sshKeyId"), data.get("costCurrency")]; };

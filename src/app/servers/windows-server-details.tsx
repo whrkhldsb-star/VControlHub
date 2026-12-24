@@ -9,7 +9,6 @@ import { ServerLatestCommands, ServerStateSection } from "./server-state-section
 import { WindowsAgentInstallPanel } from "./windows-agent-install-panel";
 import { Disclosure } from "@/components/ui/disclosure";
 import { useI18n } from "@/lib/i18n/use-locale";
-import { serverServicesHref } from "@/lib/ui/deep-links";
 import { nativeWindowsAgentRelease } from "@/lib/server/agent/native-release";
 import { isAgentOutdated, isNativeAgentOutdated } from "@/lib/server/agent-version";
 
@@ -40,46 +39,8 @@ export function WindowsServerDetails({
 			{/* Terminal-only users (server:ssh without server:manage) keep the remote desktop and the OpenSSH shell; the
 			    profile's changes gate themselves inside. */}
 			{canManageServers || canUseSshTerminal || commandHref || server.enabled ? (
-				<ServerCardActions
-					closeGuard={closeGuard}
-					onSshConnect={onConnect}
-					operatingSystem="WINDOWS"
-					serverId={server.id}
-					serverName={server.name}
-					host={server.host}
-					port={server.port}
-					username={server.username}
-					enabled={server.enabled}
-					terminalSize="sm"
-					terminalBlock={false}
-					description={server.description}
-					tags={server.tags}
-					policyTags={server.policyTags}
-					// Platform administrators only (the inventory hides policy tags from everyone else).
-					canEditPolicyTags={server.canTransfer === true}
-					rdpCertificateSha256={server.rdpCertificateSha256}
-					rdpDomain={server.rdpDomain}
-					rdpIgnoreCertificate={server.rdpIgnoreCertificate}
-					managementMode={server.managementMode}
-					canManageServers={canManageServers}
-					profileLocked={server.profileLocked}
-					canTransfer={server.canTransfer}
-					teamId={server.teamId}
-					canUseSshTerminal={canUseSshTerminal}
-					windowsSshAvailable={server.windowsSshAvailable}
-					costAutoSync={server.costAutoSync}
-					costMonthlyAmount={server.costMonthlyAmount}
-					costCurrency={server.costCurrency}
-					costProvider={server.costProvider}
-					costLastSyncedAt={server.costLastSyncedAt}
-					billing={server.billing}
-					storagePath={server.storageNode?.basePath ?? null}
-					storageNodeId={server.storageNode?.id ?? null}
-					windowsSftpPort={server.storageNode?.port ?? undefined}
-					windowsSftpUsername={server.storageNode?.username ?? ""}
-					commandHref={commandHref}
-					servicesHref={serverServicesHref(server.id)}
-				/>
+				<ServerCardActions server={server} canManageServers={canManageServers} canUseSshTerminal={canUseSshTerminal}
+					commandHref={commandHref} onSshConnect={onConnect} closeGuard={closeGuard} />
 			) : null}
 
 			<ServerStateSection server={server} diagnosticRun={diagnosticRun} onRunRealtimeDiagnostics={onRunRealtimeDiagnostics} />

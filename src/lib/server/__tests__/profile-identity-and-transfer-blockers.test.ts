@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createElement } from "react";
-import { fireEvent, screen, within } from "@testing-library/react";
+import { createElement, createRef } from "react";
+import type { TransferFormHandle } from "@/app/servers/server-card-transfer-form";
+import { act, screen, within } from "@testing-library/react";
 
 const db = vi.hoisted(() => {
   const model = () => ({
@@ -139,8 +140,9 @@ describe("S2-P2-7 · a transfer lists what blocks it before anything is confirme
     expect(TRANSFER_BLOCKER_HREF.shares).toBe("/shares");
     const preview = { serverId: "srv_1", teamId: "team_a", blockers: [{ kind: "shares", count: 2 }], sshKeyBound: false, gatewayActive: false, lostFileReceipts: 0 };
     mocks.csrf.mockImplementation(async (url: string) => (url === "/api/teams" ? { teams: [{ id: "team_a", name: "Acme" }, { id: "team_b", name: "Beta" }] } : preview));
-    const { unmount } = renderWithI18n(createElement(ServerCardTransferForm, { serverId: "srv_1", serverName: "web", currentTeamId: "team_a" }), { locale: "en" });
-    fireEvent.click(screen.getByRole("button", { name: "Move to another customer" }));
+    const form = createRef<TransferFormHandle>();
+    const { unmount } = renderWithI18n(createElement(ServerCardTransferForm, { ref: form, serverId: "srv_1", serverName: "web", currentTeamId: "team_a" }), { locale: "en" });
+    act(() => form.current!.open());
     const blockers = await screen.findByTestId("server-transfer-blockers");
     expect(within(blockers).getByText("Share links: 2")).toBeInTheDocument();
     expect(within(blockers).getByRole("link", { name: "Open" })).toHaveAttribute("href", "/shares");
@@ -149,8 +151,8 @@ describe("S2-P2-7 · a transfer lists what blocks it before anything is confirme
     unmount();
 
     mocks.csrf.mockImplementation(async (url: string) => (url === "/api/teams" ? { teams: [] } : { ...preview, blockers: [], lostFileReceipts: 1, teamId: "team_z" }));
-    renderWithI18n(createElement(ServerCardTransferForm, { serverId: "srv_1", serverName: "web", currentTeamId: "team_a" }), { locale: "en" });
-    fireEvent.click(screen.getByRole("button", { name: "Move to another customer" }));
+    renderWithI18n(createElement(ServerCardTransferForm, { ref: form, serverId: "srv_1", serverName: "web", currentTeamId: "team_a" }), { locale: "en" });
+    act(() => form.current!.open());
     expect(await screen.findByLabelText(/old file Agent has stopped/)).toBeInTheDocument();
     // The server belongs to another customer than this page shows: the page is out of date.
     expect(screen.getByTestId("server-transfer-stale")).toBeInTheDocument();

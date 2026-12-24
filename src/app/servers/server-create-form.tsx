@@ -2,7 +2,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useFormStatus } from "react-dom";
 import { SubmitButton } from "@/components/submit-button";
-import { useServerForm, type SshKeyOption } from "./use-server-form";
+import type { SshKeyOption } from "./ssh-key-options";
+import { useServerForm } from "./use-server-form";
 import { SshKeyCreateForm } from "./ssh-key-create-form";
 import { ConnectionTypeFields } from "./server-connection-type-fields";
 import { ServerManagementModeFields } from "./server-management-mode-fields";
@@ -369,7 +370,10 @@ export function ServerCreateForm({
       </label>
       </>}
       {/* After what it takes to reach the server: it stood between the address and the login. */}
-      <ServerCostFields />
+      <details data-tile className="p-4">
+        <summary className="cursor-pointer text-sm font-medium text-[var(--text-primary)]">{t("serversPage.create.costAdvancedTitle")}</summary>
+        <div className="mt-4"><ServerCostFields /></div>
+      </details>
       <div className="space-y-1.5">
         <label
           className="ui-label"

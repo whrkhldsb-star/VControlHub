@@ -2,23 +2,22 @@
 
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useCallback, useRef, useState } from "react";
 
 import { useI18n } from "@/lib/i18n/use-locale";
-import { ServerCardActions } from "./server-card-actions";
 import { useServerDiagnostics } from "./use-server-diagnostics";
 import { ActionButton } from "@/components/action-button";
 import { Badge } from "@/components/ui-primitives";
 import { Dialog } from "@/components/ui/dialog";
 import { ServerConnectionAction } from "./server-connection-action";
+import { ServerTerminalButton } from "./server-terminal-button";
 import { directGatewayModeLabel, serverConnectionLabel } from "./server-labels";
 import { directCommandHref, serverServicesHref } from "@/lib/ui/deep-links";
 import type {
   ServerOverviewDetailsServer,
 } from "./server-overview-details";
 
-// Defer ServerCardActions/form wiring until the details portal expands.
+// The details bring the edit, transfer and delete forms: loaded when somebody opens them.
 const ServerOverviewDetails = dynamic(
   () => import("./server-overview-details").then((m) => m.ServerOverviewDetails),
   {
@@ -55,7 +54,6 @@ export function ServerOverviewCard({
 }: ServerOverviewCardProps) {
   const { t } = useI18n();
   const [expanded, setExpanded] = useState(openDetails);
-  const [portalReady, setPortalReady] = useState(false);
   const closeGuard = useRef<((close: () => void) => void) | null>(null);
   const closeDialog = useCallback(() => {
     setExpanded(false);
@@ -86,11 +84,6 @@ export function ServerOverviewCard({
     : server.rdpIgnoreCertificate
       ? t("serversPage.windows.certificateIgnored")
       : t("serversPage.windows.certificateDefault");
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- a portal needs the document
-    setPortalReady(true);
-  }, []);
 
   // Status badge reflects the latest live probe outcome instead of the static
   // "启用 · 待探测" placeholder. This is what the user expects after clicking
@@ -239,23 +232,7 @@ export function ServerOverviewCard({
           <ServerConnectionAction protocol="rdp" serverId={server.id} serverName={server.name} host={server.host} size="sm" block={false} />
         ) : null}
         {!isWindows && server.enabled && canUseSshTerminal && server.hasSshCredential !== false ? (
-          <ServerCardActions
-            terminalSize="sm" terminalBlock={false}
-            serverId={server.id}
-            serverName={server.name}
-            host={server.host}
-            port={server.port}
-            operatingSystem={server.operatingSystem}
-            username={server.username}
-            connectionType={server.connectionType as "SSH_KEY" | "PASSWORD"}
-            managementMode={server.managementMode}
-            hasSshCredential={server.hasSshCredential}
-            description={server.description ?? null}
-            tags={server.tags ?? []}
-            enabled={server.enabled}
-            canManageServers={false}
-            canUseSshTerminal={canUseSshTerminal}
-          />
+          <ServerTerminalButton server={server} />
         ) : null}
         <ActionButton size="sm" variant="secondary"
           onClick={expanded ? requestClose : openDialog}
@@ -267,49 +244,46 @@ export function ServerOverviewCard({
       </div>
       </div>
 
-      {portalReady && expanded
-        ? createPortal(
-            <Dialog
-              size="full"
-              placement="top"
-              backdrop="strong"
-              open={expanded}
-              onClose={requestClose}
-              eyebrow={t("serverOverviewCard.eyebrow")}
-              title={server.name}
-              closeLabel={t("serverOverviewCard.collapseDetails")}
-              panelProps={{ "data-server-details-modal": server.id }}
-            >
-                  {isWindows ? (
-                    <WindowsServerDetails
-                      closeGuard={closeGuard}
-                      onConnect={closeDialog}
-                      server={server}
-                      canManageServers={canManageServers}
-                      canUseSshTerminal={canUseSshTerminal}
-                      detailsId={detailsId}
-                      diagnosticRun={diagnosticRun}
-                      onRunRealtimeDiagnostics={runRealtimeDiagnostics}
-                      commandHref={canLaunchCommands ? directCommandHref({ serverId: server.id }) : undefined}
-                    />
-                  ) : (
-                    <ServerOverviewDetails
-                      closeGuard={closeGuard}
-                      onConnect={closeDialog}
-                      server={server}
-                      canManageServers={canManageServers}
-                      canUseSshTerminal={canUseSshTerminal}
-                      directLabel={directLabel}
-                      detailsId={detailsId}
-                      diagnosticRun={diagnosticRun}
-                      onRunRealtimeDiagnostics={runRealtimeDiagnostics}
-                      commandHref={canLaunchCommands ? directCommandHref({ serverId: server.id }) : undefined}
-                    />
-                  )}
-            </Dialog>,
-            document.body,
-          )
-        : null}
+      {expanded ? (
+        <Dialog
+          size="full"
+          placement="top"
+          backdrop="strong"
+          open={expanded}
+          onClose={requestClose}
+          eyebrow={t("serverOverviewCard.eyebrow")}
+          title={server.name}
+          closeLabel={t("serverOverviewCard.collapseDetails")}
+          panelProps={{ "data-server-details-modal": server.id }}
+        >
+          {isWindows ? (
+            <WindowsServerDetails
+              closeGuard={closeGuard}
+              onConnect={closeDialog}
+              server={server}
+              canManageServers={canManageServers}
+              canUseSshTerminal={canUseSshTerminal}
+              detailsId={detailsId}
+              diagnosticRun={diagnosticRun}
+              onRunRealtimeDiagnostics={runRealtimeDiagnostics}
+              commandHref={canLaunchCommands ? directCommandHref({ serverId: server.id }) : undefined}
+            />
+          ) : (
+            <ServerOverviewDetails
+              closeGuard={closeGuard}
+              onConnect={closeDialog}
+              server={server}
+              canManageServers={canManageServers}
+              canUseSshTerminal={canUseSshTerminal}
+              directLabel={directLabel}
+              detailsId={detailsId}
+              diagnosticRun={diagnosticRun}
+              onRunRealtimeDiagnostics={runRealtimeDiagnostics}
+              commandHref={canLaunchCommands ? directCommandHref({ serverId: server.id }) : undefined}
+            />
+          )}
+        </Dialog>
+      ) : null}
     </article>
   );
 }

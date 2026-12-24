@@ -5,6 +5,7 @@ import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 
 import { ServerCardEditForm } from "../server-card-edit-form";
 import { SshKeyOptionsProvider } from "../ssh-key-options";
+import { detailsServer } from "./server-fixture";
 
 vi.mock("@/components/submit-button", () => ({
   SubmitButton: ({ children }: { children: React.ReactNode }) => <button type="submit">{children}</button>,
@@ -15,28 +16,10 @@ const keys = [
   { id: "key-2", name: "ops", fingerprint: "SHA256:two", description: null },
 ];
 
-function renderForm(props: Partial<React.ComponentProps<typeof ServerCardEditForm>> = {}) {
+function renderForm(server: Parameters<typeof detailsServer>[0] = {}) {
   return render(
     <SshKeyOptionsProvider sshKeys={keys}>
-      <ServerCardEditForm
-        serverId="srv_1"
-        serverName="hk-node-01"
-        host="203.0.113.10"
-        port={22}
-        username="root"
-        connectionType="SSH_KEY"
-        sshKeyId="key-2"
-        description={null}
-        tags={[]}
-        costAutoSync={false}
-        costMonthlyAmount={null}
-        costCurrency="CNY"
-        costProvider={null}
-        costLastSyncedAt={null}
-        editAction={vi.fn()}
-        editState={{}}
-        {...props}
-      />
+      <ServerCardEditForm server={detailsServer({ name: "hk-node-01", connectionType: "SSH_KEY", sshKeyId: "key-2", ...server })} editAction={vi.fn()} editState={{}} />
     </SshKeyOptionsProvider>,
   );
 }

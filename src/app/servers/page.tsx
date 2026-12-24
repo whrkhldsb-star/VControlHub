@@ -13,7 +13,8 @@ import { getServerLocale, t as translate, type TFn } from "@/lib/i18n/translatio
 
 import { getServerFormOptions } from "./actions-form-options";
 import { AgentUpdateNotice } from "./agent-update-notice";
-import { ServerOperationPanel } from "./server-operation-panel";
+import { BatchServerActionPanel } from "./batch-server-action-panel";
+import { CommandLaunchForm } from "./command-launch-form";
 import { ServerCreateForm } from "./server-create-form";
 import { SshKeyCreateForm } from "./ssh-key-create-form";
 import { ServerTabLayout } from "./server-tab-layout";
@@ -95,14 +96,14 @@ export default async function ServersPage({ searchParams }: { searchParams?: Pro
 						<ServerInventory inventory={inventory} downServices={downServices} canManageServers={canManageServers} canUseSshTerminal={canUseSshTerminal} canLaunchCommands={canLaunchCommands} />
 					</SshKeyOptionsProvider>
 				}
-				commandPanel={canLaunchCommands ? <ServerOperationPanel key={inventory.loadedAt} kind="command" allowDirectExecution={canExecuteCommands} /> : undefined}
+				commandPanel={canLaunchCommands ? <CommandLaunchForm key={inventory.loadedAt} servers={[]} allowDirectExecution={canExecuteCommands} remoteTargets /> : undefined}
 				createPanel={
 					canManageServers ? <ServerCreateForm sshKeys={formOptions.sshKeys} targetCustomer={createTarget} canLaunchCommands={canLaunchCommands} /> : undefined
 				}
 				sshKeysPanel={
 					canManageServers ? <SshKeyCreateForm targetCustomer={createTarget} /> : undefined
 				}
-				batchPanel={canManageServers ? <ServerOperationPanel key={inventory.loadedAt} kind="batch" /> : undefined}
+				batchPanel={canManageServers ? <BatchServerActionPanel key={inventory.loadedAt} /> : undefined}
 			/>
 			</AutoProbeProvider>
 			</PageShell>

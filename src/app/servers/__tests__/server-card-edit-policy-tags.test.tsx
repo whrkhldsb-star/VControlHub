@@ -4,40 +4,24 @@ import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 
 import { ServerCardEditForm } from "../server-card-edit-form";
 import { SshKeyOptionsProvider } from "../ssh-key-options";
+import { detailsServer } from "./server-fixture";
 
 vi.mock("@/components/submit-button", () => ({
   SubmitButton: ({ children }: { children: React.ReactNode }) => <button type="submit">{children}</button>,
 }));
 
-function renderForm(props: Partial<React.ComponentProps<typeof ServerCardEditForm>> = {}) {
+function renderForm(server: Parameters<typeof detailsServer>[0] = {}) {
   return render(
     <SshKeyOptionsProvider sshKeys={[]}>
-      <ServerCardEditForm
-        serverId="srv_1"
-        serverName="hk-node-01"
-        host="203.0.113.10"
-        port={22}
-        username="root"
-        connectionType="PASSWORD"
-        description={null}
-        tags={["web"]}
-        costAutoSync={false}
-        costMonthlyAmount={null}
-        costCurrency="CNY"
-        costProvider={null}
-        costLastSyncedAt={null}
-        editAction={vi.fn()}
-        editState={{}}
-        {...props}
-      />
+      <ServerCardEditForm server={detailsServer({ name: "hk-node-01", tags: ["web"], ...server })} editAction={vi.fn()} editState={{}} />
     </SshKeyOptionsProvider>,
     { locale: "en" },
   );
 }
 
-describe("server edit form — admin-only approval policy tags (R20 Item 1)", () => {
+describe("server edit form — approval policy tags, for administrators only", () => {
   it("edits policy tags for a platform administrator and submits them as policyTags", () => {
-    const { container } = renderForm({ canEditPolicyTags: true, policyTags: ["prod", "pci"] });
+    const { container } = renderForm({ canTransfer: true, policyTags: ["prod", "pci"] });
     const input = screen.getByLabelText("Approval policy tags (administrators only)") as HTMLInputElement;
     expect(input.name).toBe("policyTags");
     expect(input.value).toBe("prod,pci");
@@ -53,7 +37,7 @@ describe("server edit form — admin-only approval policy tags (R20 Item 1)", ()
   });
 
   it("does the same for a Windows server", () => {
-    renderForm({ operatingSystem: "WINDOWS", canEditPolicyTags: true, policyTags: [] });
+    renderForm({ operatingSystem: "WINDOWS", canTransfer: true, policyTags: [] });
     expect(screen.getByLabelText("Approval policy tags (administrators only)")).toHaveValue("");
   });
 });

@@ -1,26 +1,10 @@
-/**
- * Real `ServerOverviewDetails` component.
- *
- * The expanded "查看详情" panel (actions, state, and backups, direct
- * access, cost and diagnosis folded away) only
- * renders when the user clicks the toggle. Routing it through
- * `next/dynamic` defers that chunk's `ServerCardActions` import
- * graph (and its server-action / form wiring) until that
- * interaction. The stub preserves the panel's outer footprint so
- * the parent card doesn't visibly shift when the chunk arrives.
- *
- * `ssr: false` is correct: the panel is a pure client-side
- * interaction surface with no value in pre-rendering. Stub
- * preserves vertical space so a slow chunk doesn't make the
- * collapsed card look broken.
- */
 "use client";
 
 import Link from "next/link";
 import { type ReactNode } from "react";
 
 import { useI18n } from "@/lib/i18n/use-locale";
-import { folderHref, serverServicesHref } from "@/lib/ui/deep-links";
+import { folderHref } from "@/lib/ui/deep-links";
 import { ServerCardActions } from "./server-card-actions";
 import { VpsBackupSection } from "./vps-backup-section";
 import { getDirectGatewayRepairAdvice } from "./direct-gateway-advice";
@@ -226,43 +210,8 @@ export function ServerOverviewDetails({
 			)}
 			{/* What one comes for first: open it, run a command, change it (behind "⋯"). */}
 			{canManageServers || canUseSshTerminal || commandHref || server.enabled ? (
-				<ServerCardActions
-					closeGuard={closeGuard}
-					onSshConnect={onConnect}
-					serverId={server.id}
-					serverName={server.name}
-					host={server.host}
-					port={server.port}
-					enabled={server.enabled}
-					canManageServers={canManageServers}
-					profileLocked={server.profileLocked}
-					canTransfer={server.canTransfer}
-					teamId={server.teamId}
-					canUseSshTerminal={canUseSshTerminal && server.hasSshCredential !== false}
-					commandHref={commandHref}
-					servicesHref={serverServicesHref(server.id)}
-					terminalSize="sm"
-					terminalBlock={false}
-					username={server.username}
-					connectionType={server.connectionType}
-					sshKeyId={server.sshKeyId}
-					managementMode={server.managementMode}
-					hasSshCredential={server.hasSshCredential}
-					description={server.description}
-					tags={server.tags}
-					policyTags={server.policyTags}
-					// Platform administrators only (the inventory hides policy tags from everyone else).
-					canEditPolicyTags={server.canTransfer === true}
-					costAutoSync={server.costAutoSync}
-					costMonthlyAmount={server.costMonthlyAmount}
-					costCurrency={server.costCurrency}
-					costProvider={server.costProvider}
-					costLastSyncedAt={server.costLastSyncedAt}
-					billing={server.billing}
-					storagePath={server.storageNode?.basePath ?? null}
-					storageNodeId={server.storageNode?.id ?? null}
-					syncTargetAuth={server.syncTargetAuth}
-				/>
+				<ServerCardActions server={server} canManageServers={canManageServers} canUseSshTerminal={canUseSshTerminal}
+					commandHref={commandHref} onSshConnect={onConnect} closeGuard={closeGuard} />
 			) : null}
 
 			<ServerStateSection server={server} diagnosticRun={diagnosticRun} onRunRealtimeDiagnostics={onRunRealtimeDiagnostics} />

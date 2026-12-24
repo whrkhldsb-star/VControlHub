@@ -8,12 +8,12 @@ import type { ServerBillingFormValues } from "@/lib/server/billing-form";
 import { UI_INPUT } from "@/lib/ui/classes";
 
 /** Rental expiry and monthly traffic allowance; shared by the create and edit forms. */
-export function ServerBillingFields({ defaults, compact = false }: { defaults?: ServerBillingFormValues; compact?: boolean }) {
+export function ServerBillingFields({ defaults }: { defaults?: ServerBillingFormValues }) {
 	const { t } = useI18n();
 	const id = useId();
 	return (
 		<div className="space-y-2">
-			<div className={compact ? "grid gap-2 sm:grid-cols-[1fr_1fr_120px]" : "grid gap-3 sm:grid-cols-[1fr_1fr_140px]"}>
+			<div className="grid gap-3 sm:grid-cols-[1fr_1fr_140px]">
 				<div className="space-y-1.5">
 					<label className="ui-label" htmlFor={`${id}-expires`}>{t("serversPage.billing.expiresOn")}</label>
 					<input id={`${id}-expires`} name="expiresOn" type="date" defaultValue={defaults?.expiresOn ?? ""} className={UI_INPUT} />

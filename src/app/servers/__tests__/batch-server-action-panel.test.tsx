@@ -9,12 +9,17 @@ vi.mock("@/lib/http/api-client", async (original) => ({
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
-import { BatchServerActionPanel } from "../batch-server-action-panel";
+vi.mock("../inventory-actions", () => ({
+	loadServerOperationTargets: async () => ({
+		rows: [
+			{ id: "srv_1", name: "香港生产节点", host: "203.0.113.1", enabled: true, available: true, reason: null },
+			{ id: "srv_2", name: "东京生产节点", host: "203.0.113.2", enabled: true, available: true, reason: null },
+		],
+		enabledCount: 2, total: 2, page: 1, pageSize: 24,
+	}),
+}));
 
-const servers = [
-	{ id: "srv_1", name: "香港生产节点", enabled: true },
-	{ id: "srv_2", name: "东京生产节点", enabled: true },
-];
+import { BatchServerActionPanel } from "../batch-server-action-panel";
 
 async function disable(name: string) {
 	fireEvent.click(screen.getByRole("checkbox", { name: new RegExp(name) }));
@@ -30,9 +35,10 @@ describe("BatchServerActionPanel", () => {
 		post.mockReset();
 	});
 
-	it("asks before disabling, with the way back where the first press was", () => {
+	it("asks before disabling, with the way back where the first press was", async () => {
 		// The second step was the same words on a button in the same place: a double click went through both.
-		renderWithI18n(<BatchServerActionPanel servers={servers} enabledCount={2} />);
+		renderWithI18n(<BatchServerActionPanel />);
+		await screen.findByText("香港生产节点");
 		fireEvent.click(screen.getByRole("checkbox", { name: /香港生产节点/ }));
 		fireEvent.click(screen.getByRole("checkbox", { name: /东京生产节点/ }));
 		fireEvent.click(screen.getByRole("button", { name: "停用服务器" }));
@@ -51,7 +57,8 @@ describe("BatchServerActionPanel", () => {
 	it("clears the selection after every batch, also when two batches end with the same sentence", async () => {
 		// A new object for each call, as an action's answer is.
 		post.mockImplementation(async () => ({ success: "已停用 1 台节点" }));
-		renderWithI18n(<BatchServerActionPanel servers={servers} enabledCount={2} />);
+		renderWithI18n(<BatchServerActionPanel />);
+		await screen.findByText("香港生产节点");
 
 		await disable("香港生产节点");
 		expect(screen.getByRole("checkbox", { name: /香港生产节点/ })).not.toBeChecked();
