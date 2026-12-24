@@ -56,6 +56,12 @@ describe("OpenAI request body", () => {
 		expect(await body("OPENAI", "gpt-4o-mini", false)).not.toHaveProperty("stream_options");
 	});
 
+	it("sends Gemini the classic body, without penalties or usage options", async () => {
+		expect(await body("GOOGLE", "gemini-2.5-flash")).toEqual({
+			model: "gemini-2.5-flash", messages: [{ role: "user", content: "hi" }], temperature: 0.7, max_tokens: 4096, top_p: 1, stream: true,
+		});
+	});
+
 	it("does not change what other OpenAI-compatible servers receive", async () => {
 		const sent = await body("OPENAI_COMPATIBLE", "o3-mini");
 		expect(sent).toMatchObject({ max_tokens: 4096, temperature: 0.7 });

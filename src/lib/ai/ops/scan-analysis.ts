@@ -1,5 +1,6 @@
 import { readResponseTextLimited } from "@/lib/http/response-body";
 import { sendChatRequestToProvider } from "@/lib/ai/service-runtime";
+import { providerReplyText } from "@/lib/ai/chat-stream";
 import type { AiOpsExecutedAction, AiOpsFinding, AiOpsMode, AiOpsRecommendedAction } from "./types";
 import type { loadBoundAiOpsProvider } from "./provider-binding";
 import type { SystemHealthSignal } from "./scan-signals";
@@ -56,20 +57,7 @@ export async function requestProviderAnalysis(
     provider,
     signal,
   );
-  const payload = JSON.parse(await readResponseTextLimited(response, 256 * 1024)) as
-    | {
-        choices?: Array<{ finish_reason?: unknown; message?: { content?: unknown } }>;
-        content?: Array<{ type?: string; text?: unknown }>;
-      }
-    | null;
-  const openAiText = payload?.choices?.[0]?.message?.content;
-  const anthropicText = payload?.content
-    ?.filter((part) => part.type === "text" && typeof part.text === "string")
-    .map((part) => part.text as string)
-    .join("\n");
-  const text =
-    (typeof openAiText === "string" ? openAiText : anthropicText)?.trim() ?? "";
-  const truncated = payload?.choices?.[0]?.finish_reason === "length";
+  const { text, truncated } = providerReplyText(JSON.parse(await readResponseTextLimited(response, 256 * 1024)));
   if (!text) {
     throw new Error(
       truncated

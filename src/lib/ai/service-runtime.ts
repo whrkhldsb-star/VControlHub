@@ -288,25 +288,8 @@ export async function sendChatRequestToProvider(
 				})),
 			}),
 		};
-	} else if (provider.type === "GOOGLE") {
-		// ── Google Gemini API ──
-		// Use OpenAI-compatible proxy if available; otherwise native format
-		url = `${baseUrl}/chat/completions`;
-		if (rawApiKey) headers["Authorization"] = `Bearer ${rawApiKey}`;
-		assertImageOnlyAttachments(req.messages);
-		body = {
-			model: req.model,
-			messages: req.messages,
-			temperature: req.temperature ?? 0.7,
-			max_tokens: req.max_tokens ?? 4096,
-			top_p: req.top_p ?? 1.0,
-			stream: req.stream ?? true,
-			// The OpenAI-compatible endpoint takes function tools as the others do;
-			// without them hosting could never call one through Gemini.
-			...(req.tools && req.tools.length > 0 && { tools: req.tools }),
-		};
 	} else {
-		// ── OpenAI / OpenAI-Compatible ──
+		// ── OpenAI / OpenAI-compatible, and Gemini through its OpenAI-compatible endpoint ──
 		url = `${baseUrl}/chat/completions`;
 		if (rawApiKey) headers["Authorization"] = `Bearer ${rawApiKey}`;
 		assertImageOnlyAttachments(req.messages);
@@ -324,11 +307,15 @@ export async function sendChatRequestToProvider(
 						temperature: req.temperature ?? 0.7,
 						max_tokens: req.max_tokens ?? 4096,
 						top_p: req.top_p ?? 1.0,
-						frequency_penalty: req.frequency_penalty ?? 0.0,
-						presence_penalty: req.presence_penalty ?? 0.0,
+						// Gemini's endpoint takes no penalties.
+						...(provider.type !== "GOOGLE" && {
+							frequency_penalty: req.frequency_penalty ?? 0.0,
+							presence_penalty: req.presence_penalty ?? 0.0,
+						}),
 					}),
 			stream: streaming,
 			...(streaming && provider.type === "OPENAI" ? { stream_options: { include_usage: true } } : {}),
+			// Function tools as they are: without them hosting could never call one through Gemini.
 			...(req.tools && req.tools.length > 0 && { tools: req.tools }),
 			...(req.extraBody || {}),
 		};

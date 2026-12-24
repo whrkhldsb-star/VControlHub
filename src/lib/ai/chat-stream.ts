@@ -59,6 +59,19 @@ function record(value: unknown): JsonRecord | undefined {
     : undefined;
 }
 
+/** The text of a reply that was not streamed, in either protocol, and whether it stopped at its token limit. */
+export function providerReplyText(payload: unknown): { text: string; truncated: boolean } {
+  const reply = record(payload);
+  const choice = record(Array.isArray(reply?.choices) ? reply.choices[0] : undefined);
+  const openAiText = record(choice?.message)?.content;
+  const anthropicText = (Array.isArray(reply?.content) ? reply.content : [])
+    .map(record)
+    .filter((part) => part?.type === "text" && typeof part.text === "string")
+    .map((part) => part!.text as string)
+    .join("\n");
+  return { text: (typeof openAiText === "string" ? openAiText : anthropicText).trim(), truncated: choice?.finish_reason === "length" };
+}
+
 function stringValue(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
