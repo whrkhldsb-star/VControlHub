@@ -71,6 +71,15 @@ A component a second page folder needs moves here, into a folder of its domain
 - `TwoFactorSettings` — localized 2FA settings panel.
 - `PwaRegister` — service-worker registration helper.
 
+## Commands, health and backups
+
+- `command/` — what the command, deployment, request, schedule and server pages share: `DirectCommandComposer`
+  with its `RolloutFields`, `ServerTargetPicker` and its loader, `CommandOutputButton` and `CommandDetailDialog`,
+  `OperationLiveRefresh`, `TargetSummary`, `SevereCommand` and `SevereScheduleDialog`.
+- `health/health-status.ts` — how a health state is named and coloured on the self-check and the fleet page.
+- `backup/` — the backup schedule's preview and a drill's checks.
+- `SshTerminalProvider` (`ssh-terminal-context.tsx`) — the terminal workbench's state, mounted by the root layout.
+
 ## Media and storage
 
 - `upload/ImageUploadPanel` — pictures into the image bed, one after the other, on the Image Bed and Media pages: node, directory and album, a drop zone, a row per picture; underneath `useImageUploadQueue` (a 429 waited out, chunks from 5 MB) and `storage/useLinkedStorageNodes` (the nodes that keep a linked copy).
