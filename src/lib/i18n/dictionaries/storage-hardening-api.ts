@@ -40,8 +40,6 @@ export const zh: Record<string, string> = {
 		"本次写入将超出此授权的容量配额",
 
 	// File-manager operations (delete / move / copy).
-	"backend.storageHardening.files.childDeleteDenied":
-		"目录中存在无删除权限的子项，无法删除该目录",
 	"backend.storageHardening.files.tooManyChildren":
 		"目录子项超过 10000 个，请分批操作",
 	"backend.storageHardening.files.tooManyShares":
@@ -96,8 +94,6 @@ export const en: Record<string, string> = {
 	"backend.storageHardening.access.quotaExceeded":
 		"This write would exceed the capacity quota of this authorization",
 
-	"backend.storageHardening.files.childDeleteDenied":
-		"The directory contains a sub-entry you may not delete; it cannot be deleted",
 	"backend.storageHardening.files.tooManyChildren":
 		"Directory has more than 10000 children; split the operation",
 	"backend.storageHardening.files.tooManyShares":

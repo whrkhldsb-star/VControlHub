@@ -30,7 +30,7 @@ import {
 } from "@/lib/storage";
 import { copyItems, type ConflictPolicy, type CopyDestination } from "./copy-items";
 import { assertEntryUnchanged, chooseCopyRoot, copyCandidateName, probeRoot, type CopyPlan } from "./copy-operation";
-import { captureMoveSource, collectCopyItems, ensureAccessBatched } from "./copy-source";
+import { assertCopyFits, captureMoveSource, collectCopyItems, ensureAccessBatched } from "./copy-source";
 import { executeDeleteFile } from "./delete-operation";
 import { FileOperationBusyError } from "./operation-schema";
 import { transferFileWriter, type TransferBytes } from "./transfer-items";
@@ -143,14 +143,12 @@ async function lockBoth(input: TransferInput, sourcePlan: CopyPlan, targetPlan: 
   return { release, source };
 }
 
-/** A move recycles what it copied: the person needs delete on every source item, known before a byte is written. */
-async function assertSourceDeletable(plan: CopyPlan, paths: string[]) {
-  const targets = paths.map(relativePath => ({ storageNodeId: plan.node.id, relativePath }));
-  const capabilities = await getStorageAccessCapabilities({ session: plan.session, targets });
-  for (const target of targets) {
-    const key = getStorageAccessCapabilityKey(target);
-    if (!key || capabilities.get(key)?.canDelete !== true) throw new ForbiddenError(storageAccessDeniedCopy("no_access"));
-  }
+/** A move recycles what it copied: the person needs delete on the source, known before a byte is written. */
+async function assertSourceDeletable(plan: CopyPlan) {
+  const target = { storageNodeId: plan.node.id, relativePath: plan.sourcePath };
+  const key = getStorageAccessCapabilityKey(target);
+  const capabilities = await getStorageAccessCapabilities({ session: plan.session, targets: [target] });
+  if (!key || capabilities.get(key)?.canDelete !== true) throw new ForbiddenError(storageAccessDeniedCopy("no_access"));
 }
 
 function arrivedSentence(copied: number, total: number, root: string, move: boolean, error: unknown) {
@@ -169,9 +167,10 @@ async function transferUnderLocks(input: TransferInput, plans: Awaited<ReturnTyp
   if (!("root" in chosen)) return chosen;
   const { root } = chosen;
   if (targetPlan.keyOf(root) !== targetPlan.keyOf(lockedRoot)) return { relock: root };
-  const destinations = items.map(item => root + item.path.slice(sourcePlan.sourcePath.length));
-  await ensureAccessBatched(targetPlan, [root, ...destinations].map(path => ({ path, operation: "write" as const })));
-  if (input.move) await assertSourceDeletable(sourcePlan, items.map(item => item.path));
+  // The roots' access covers what is below them (the storage DOMAIN, invariant 4).
+  await ensureAccessBatched(targetPlan, [{ path: root, operation: "write" }]);
+  assertCopyFits(sourcePlan.sourcePath, root, items);
+  if (input.move) await assertSourceDeletable(sourcePlan);
   await assertNotRecycled(target.id, root, "create", target.driver, targetPlan.caseInsensitive);
   await input.onRoot?.(root);
   input.onPlanned?.(await plannedBytes(sourcePlan, items));

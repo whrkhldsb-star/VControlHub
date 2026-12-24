@@ -142,7 +142,7 @@ export async function downloadDirectoryArchive(
   if (transport === "file-agent" || transport === "webdav") {
     const stream = await openManagedArchive({
       storageNodeId: entry.storageNode.id, relativePath: entry.relativePath, signal,
-      open: excluded => streamRemoteDriveArchive(entry.storageNode, entry.relativePath, excluded, session, signal),
+      open: excluded => streamRemoteDriveArchive(entry.storageNode, entry.relativePath, excluded, signal),
     });
     return archiveStreamResponse(stream, archiveName);
   }

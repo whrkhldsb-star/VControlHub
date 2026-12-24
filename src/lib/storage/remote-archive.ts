@@ -3,16 +3,14 @@ import { PassThrough, Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createGzip } from "node:zlib";
 import { pack } from "tar-stream";
-import type { SessionPayload } from "@/lib/auth/session";
 import { ValidationError } from "@/lib/errors";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { isStorageStagingPath } from "./staging-paths";
-import { assertStorageAccess } from "./access-control";
 import { createRemoteStorageClient } from "./agent-file-client";
 
 export async function streamRemoteDriveArchive(
   node: Parameters<typeof createRemoteStorageClient>[0] & { id: string }, directory: string,
-  excluded: string[], session: SessionPayload, signal: AbortSignal,
+  excluded: string[], signal: AbortSignal,
 ) {
   const client = createRemoteStorageClient(node);
   const root = await client.stat(directory);
@@ -37,8 +35,6 @@ export async function streamRemoteDriveArchive(
           entry.relativePath !== relativePath + "/" + entry.name) throw new ValidationError(apiCopy("apiCopy.files.op.invalid"));
       const child = name + "/" + entry.name;
       if (omitted.has(child) || isStorageStagingPath(entry.name)) continue;
-      const access = await assertStorageAccess({ session, storageNodeId: node.id, relativePath: entry.relativePath, operation: "read" });
-      if (!access.allowed) continue;
       if (entry.isDirectory) await visit(entry.relativePath, child, depth + 1);
       else {
         const file = entry.size === null ? await client.stat(entry.relativePath, true, true) : entry;

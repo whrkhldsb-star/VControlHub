@@ -408,7 +408,7 @@ describe("copyFileEntry with real local files", () => {
       await readFile(path.join(root, "destination/folder/child.txt"), "utf8"),
     ).toBe("child");
   });
-  it("checks descendant ACL before creating the destination directory", async () => {
+  it("checks the access to where the copy goes before creating anything there", async () => {
     await mkdir(path.join(root, "folder"));
     await writeFile(path.join(root, "folder/private.txt"), "private");
     mocks.first.mockResolvedValue({
@@ -419,14 +419,13 @@ describe("copyFileEntry with real local files", () => {
       entryType: "DIRECTORY",
       storageNode: { id: "node", driver: "LOCAL", basePath: root },
     });
-    // The traversal loop authorizes discovered children through the BATCHED
-    // capability lookup, not one assertStorageAccess per path.
+    // Writing the copy's root covers what goes below it: the root is what is checked.
     mocks.capabilities.mockImplementation(
       async ({ targets }: { targets: Array<{ storageNodeId: string; relativePath?: string | null }> }) =>
         new Map(
           targets.map((target) => [
             `${target.storageNodeId}:${target.relativePath ?? ""}`,
-            target.relativePath === "folder/private.txt"
+            target.relativePath === "destination/folder"
               ? { canRead: false, canWrite: false, canDelete: false }
               : { canRead: true, canWrite: true, canDelete: true },
           ]),

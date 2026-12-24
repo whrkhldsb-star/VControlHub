@@ -20,7 +20,7 @@ import { teamWhere } from "@/lib/auth/team-scope";
 import type { SessionPayload } from "@/lib/auth/session";
 import { FileOperationBusyError } from "./operation-schema";
 import { copyItems, type ConflictPolicy, type CopyContext, type CopyDestination } from "./copy-items";
-import { captureMoveSource, collectCopyItems, ensureAccessBatched } from "./copy-source";
+import { assertCopyFits, captureMoveSource, collectCopyItems, ensureAccessBatched } from "./copy-source";
 import type { LockedMove } from "./move-target";
 
 export function copyCandidateName(name: string, index: number, directory: boolean) {
@@ -220,18 +220,9 @@ async function copyUnderLock(plan: CopyPlan, lockedRoot: string, release?: () =>
     if (root.toLowerCase() !== lockedRoot.toLowerCase()) return { relock: root };
     if (keyOf(sourcePath).startsWith(`${keyOf(root)}/`))
       throw new Error(apiCopy("apiCopy.files.op.ancestor"));
-    const destinations = items.map((item) => root + item.path.slice(sourcePath.length));
-    // ONE batched pre-flight for the chosen root, every source read, and
-    // every destination write — the item loop previously ran two
-    // assertStorageAccess round-trips per item.
-    await ensureAccessBatched(plan, [
-      { path: root, operation: "write" },
-      ...items.map((item) => ({ path: item.path, operation: "read" as const })),
-      ...destinations.map((destination) => ({
-        path: destination,
-        operation: "write" as const,
-      })),
-    ]);
+    // Writing the chosen root covers what goes below it, as reading the source covers what is in it.
+    await ensureAccessBatched(plan, [{ path: root, operation: "write" }]);
+    assertCopyFits(sourcePath, root, items);
     // The operation lock keeps the chosen root and its ancestors stable
     // during the copy. The occupant query in copyItems also covers its children.
     await assertNotRecycled(node.id, root, "create", node.driver, caseInsensitive, plan.moveLock?.assertHeld);

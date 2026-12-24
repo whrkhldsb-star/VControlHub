@@ -4,7 +4,9 @@
  */
 import { readdir } from "node:fs/promises";
 import { prisma } from "@/lib/db";
+import { ValidationError } from "@/lib/errors";
 import { apiCopy } from "@/lib/i18n/api-copy";
+import { t } from "@/lib/i18n/service-translations";
 import {
   assertNotRecycled,
   assertStorageAccess,
@@ -13,6 +15,7 @@ import {
   getStorageAccessCapabilities,
   getStorageAccessCapabilityKey,
   isStorageStagingPath,
+  MAX_STORAGE_PATH_BYTES,
   normalizeStorageRelativePath,
   pathStartsWith,
   resolveManagedLocalEntryPath,
@@ -181,6 +184,15 @@ export async function ensureAccessBatched(context: CopyContext, targets: Array<{
   }
 }
 
+/**
+ * Access to where a copy goes covers everything below it (the storage DOMAIN, invariant 4): a path there can only be
+ * refused for growing longer than the index holds, and that is refused before a byte is written.
+ */
+export function assertCopyFits(sourcePath: string, root: string, items: CopyItem[]) {
+  const grows = Buffer.byteLength(root) - Buffer.byteLength(sourcePath);
+  if (items.some(item => Buffer.byteLength(item.path) + grows > MAX_STORAGE_PATH_BYTES)) throw new ValidationError(t("backend.storagePath.tooLong"));
+}
+
 /** The source and everything inside it that is not in the recycle bin, each readable by the caller. */
 export async function collectCopyItems(context: CopyContext, rootIsDirectory: boolean): Promise<CopyItem[]> {
   const { node, sourcePath, caseInsensitive, keyOf } = context;
@@ -208,8 +220,7 @@ export async function collectCopyItems(context: CopyContext, rootIsDirectory: bo
     if (!current.directory) continue;
     if (current.path.split("/").length - sourcePath.split("/").length >= 64)
       throw new Error(apiCopy("apiCopy.files.op.depth"));
-    // `current` entered `items` only after its own read access was verified
-    // (the source root is checked above), so listing it is authorized.
+    // Reading the source root, checked above, covers everything below it (the storage DOMAIN, invariant 4).
     const accepted: CopyItem[] = [];
     for (const child of await listChildren(node, current.path)) {
       const normalized = normalizeStorageRelativePath(child.path);
@@ -230,14 +241,6 @@ export async function collectCopyItems(context: CopyContext, rootIsDirectory: bo
       seen.add(key);
       accepted.push(child);
     }
-    // ONE capabilities lookup authorizes every child discovered in this
-    // directory before any of them is listed or queued.
-    await ensureAccessBatched(context,
-      accepted.map((child) => ({
-        path: child.path,
-        operation: "read" as const,
-      })),
-    );
     items.push(...accepted);
     if (items.length > 10000)
       throw new Error(apiCopy("apiCopy.files.op.entries"));

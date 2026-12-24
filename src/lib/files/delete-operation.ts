@@ -2,8 +2,6 @@ import {
   assertStorageAccess,
   createAgentFileClient,
   findAffectedShareIds,
-  getStorageAccessCapabilities,
-  getStorageAccessCapabilityKey,
   isCaseInsensitiveStorageNode,
   localPathVersion,
   localRootIdentity,
@@ -18,10 +16,10 @@ import crypto from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import type { SessionPayload } from "@/lib/auth/session";
 import { teamWhere } from "@/lib/auth/team-scope";
-import { ForbiddenError, BusinessError } from "@/lib/errors";
+import { BusinessError } from "@/lib/errors";
 import { prisma } from "@/lib/db";
 import { serviceT } from "@/lib/i18n/service-locale";
-import type { Locale, TFn } from "@/lib/i18n/core";
+import type { Locale } from "@/lib/i18n/core";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { lockJobAttempt } from "@/lib/job/checkpoint";
@@ -41,21 +39,6 @@ export type DeleteFileResult = {
   /** Nothing was changed: another operation holds this path. Worth trying again. */
   busy?: boolean;
 };
-
-async function authorizeDeleteDescendants(
-  session: SessionPayload, storageNodeId: string, descendants: { relativePath: string }[], t: TFn,
-) {
-  if (!descendants.length) return;
-  if (descendants.length > 10000) throw new BusinessError(t("backend.storageHardening.files.tooManyChildren"));
-  const targets = descendants.map(({ relativePath }) => ({ storageNodeId, relativePath }));
-  const capabilities = await getStorageAccessCapabilities({ session, targets });
-  for (const target of targets) {
-    const key = getStorageAccessCapabilityKey(target);
-    if (!key || capabilities.get(key)?.canDelete !== true) {
-      throw new ForbiddenError(t("backend.storageHardening.files.childDeleteDenied"));
-    }
-  }
-}
 
 type DeleteFileOptions = {
   lockWaitMs?: number;
@@ -155,7 +138,8 @@ export async function executeDeleteFile(
           take: 10001,
         })
       : [];
-    await authorizeDeleteDescendants(session, entry.storageNodeId, descendants, t);
+    // Deleting the folder is allowed for all below it (the storage DOMAIN, invariant 4); each member costs a version.
+    if (descendants.length > 10000) throw new BusinessError(t("backend.storageHardening.files.tooManyChildren"));
 
     const affectedShareIds = await findAffectedShareIds({
       storageNodeId: entry.storageNodeId,
