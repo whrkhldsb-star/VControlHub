@@ -54,4 +54,10 @@ describe("POST /api/storage/sftp-stale-inventory body", () => {
 	it("still accepts an empty body for every node in reach", async () => {
 		expect((await post(undefined)).status).toBe(202);
 	});
+
+	it("refuses a depth out of range before anything runs", async () => {
+		expect((await post({ maxDepth: 99 })).status).toBe(400);
+		expect(mocks.enqueue).not.toHaveBeenCalled();
+		expect(mocks.detect).not.toHaveBeenCalled();
+	});
 });

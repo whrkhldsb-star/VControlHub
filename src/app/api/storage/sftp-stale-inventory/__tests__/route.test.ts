@@ -228,21 +228,4 @@ describe("/api/storage/sftp-stale-inventory", () => {
       }),
     );
   });
-
-  it("rejects invalid payloads (maxDepth out of range)", async () => {
-    withApiRouteMock.mockImplementation(async (_request, _options, handler) => {
-      try {
-        return await handler({ session, body: { maxDepth: 99 } });
-      } catch (error) {
-        return apiCatchMock(error);
-      }
-    });
-
-    const response = await POST(postRequest({ maxDepth: 99 }));
-
-    expect(response.status).toBe(400);
-    await expect(response.json()).resolves.toMatchObject({
-      error: expect.stringContaining("Invalid input parameter"),
-    });
-  });
 });

@@ -24,30 +24,20 @@ import { withApiRoute } from "@/lib/auth/api-guard";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { enqueueJob } from "@/lib/job/service";
-import { NotFoundError, ValidationError } from "@/lib/errors";
+import { NotFoundError } from "@/lib/errors";
 import {
   findSftpNodeForStaleInventory,
   listSftpNodesForStaleInventory,
   detectAndPruneSftpStaleInventory,
 } from "@/lib/storage/sftp-stale-inventory";
 import { SFTP_STALE_INVENTORY_JOB_TYPE } from "@/lib/storage/sftp-stale-inventory-job";
-import {
-  sftpStaleInventoryBodySchema,
-  sftpWaitQuerySchema,
-  type SftpStaleInventoryBody as SharedSftpStaleInventoryBody,
-} from "@/lib/storage/schema";
+import { sftpStaleInventoryBodySchema, sftpWaitQuerySchema } from "@/lib/storage/schema";
 import { auditUserAction } from "@/lib/auth/audit-log";
 import { sftpJobScope } from "@/lib/storage/sftp-job-scope";
 import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
-// `staleInventorySchema` and the inline `wait` query schema have been
-// migrated to the shared boundary in `src/lib/storage/schema.ts`.
-// Behaviour is identical to the previous inline version (the `reason`
-// field stayed in the shared body schema).
-const staleInventorySchema = sftpStaleInventoryBodySchema;
-type StaleInventoryInput = SharedSftpStaleInventoryBody;
 
 export async function POST(request: NextRequest) {
   return withApiRoute(
@@ -55,12 +45,10 @@ export async function POST(request: NextRequest) {
     // Declared, or the wrapper never reads the body: a dry run of one node
     // ran for real over every node in reach, and queued jobs lost their
     // node, depth and dry-run settings. An empty body still scans all.
-    { permission: "storage:manage-node", rateLimit: GENERAL_WRITE_LIMIT, bodySchema: staleInventorySchema.optional() },
+    { permission: "storage:manage-node", rateLimit: GENERAL_WRITE_LIMIT, bodySchema: sftpStaleInventoryBodySchema.optional() },
     async ({ session, body }) => {
-      const input = (body ?? {}) as StaleInventoryInput;
-      const parsed = staleInventorySchema.safeParse(input);
-      if (!parsed.success) throw new ValidationError(apiCopy("apiCopy.invalid.input.parameter.d64ebcd8"));
-      const data = parsed.data;
+      // The guard has parsed a body; an empty one takes the schema's defaults.
+      const data = body ?? sftpStaleInventoryBodySchema.parse({});
 
       const { wait } = parseSearchParams(request, sftpWaitQuerySchema);
 
