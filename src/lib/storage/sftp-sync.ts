@@ -1,7 +1,7 @@
 import { isCaseInsensitiveStorageNode, MAX_STORAGE_PATH_BYTES } from "@/lib/storage/path-utils";
 import { storageDirectoryListing } from "./drivers/capabilities";
 import { assertNotRecycled } from "./archive-access";
-import { keptIndexOfEmptyRoot, REVIVED_TOMBSTONE_DATA, removeMissingIndexRows, reviveTombstoneWhere, shouldReviveTombstone, type ReconcileRow } from "./sync-reconcile";
+import { indexRowChange, keptIndexOfEmptyRoot, REVIVED_TOMBSTONE_DATA, removeMissingIndexRows, reviveTombstoneWhere, shouldReviveTombstone, type ReconcileRow } from "./sync-reconcile";
 import { isStorageStagingPath } from "./staging-paths";
 import { lockStorageFileOverwrite } from "./file-overwrite-lock";
 import { Prisma } from "@prisma/client";
@@ -74,32 +74,7 @@ function payloadData(payload: RemoteEntryPayload) {
   };
 }
 
-/** The update for a row whose listing changed. Another size is other content: the recorded checksum goes with it. */
 type IndexedContent = { size: bigint | null; checksumSha256: string | null; storageVersion: string | null };
-function contentChanged(existing: IndexedContent, payload: RemoteEntryPayload) {
-  return existing.size !== payload.size || Boolean(existing.checksumSha256 && (!payload.storageVersion || existing.storageVersion !== payload.storageVersion));
-}
-
-function changedPayloadData(existing: IndexedContent, payload: RemoteEntryPayload) {
-  return contentChanged(existing, payload) ? { ...payloadData(payload), checksumSha256: null, storageVersion: null } : payloadData(payload);
-}
-
-function isPayloadUnchanged(
-  existing: IndexedContent & {
-    name: string;
-    entryType: string;
-    mimeType: string | null;
-    size: bigint | null;
-  },
-  payload: RemoteEntryPayload,
-) {
-  return (
-    existing.name === payload.name &&
-    existing.entryType === payload.entryType &&
-    existing.mimeType === payload.mimeType &&
-    !contentChanged(existing, payload)
-  );
-}
 
 function describeError(error: unknown) {
   return error instanceof Error ? error.message : "Unknown error";
@@ -155,10 +130,11 @@ async function syncRemoteEntries(nodeId: string, allPayloads: RemoteEntryPayload
         return;
       }
     }
-    if (isPayloadUnchanged(existing, payload)) return;
+    const change = indexRowChange(existing, payload);
+    if (!change) return;
     const updated = await prisma.fileEntry.updateMany({
       where: { id: existing.id, isDeleted: false, updatedAt: { equals: existing.updatedAt, lt: listingStartedAt } },
-      data: changedPayloadData(existing, payload),
+      data: change,
     });
     counts.updated += updated.count;
   }

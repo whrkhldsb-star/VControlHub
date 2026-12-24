@@ -12,7 +12,7 @@ import type { SessionPayload } from "@/lib/auth/session";
 import { teamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { readDirectoryIndex, type DirectoryIndexEntry } from "./directory-index";
-import { keptIndexOfEmptyRoot, REVIVED_TOMBSTONE_DATA, removeEmptyTombstones, removeMissingIndexRows, reviveTombstoneWhere, shouldReviveTombstone } from "./sync-reconcile";
+import { indexRowChange, keptIndexOfEmptyRoot, REVIVED_TOMBSTONE_DATA, removeEmptyTombstones, removeMissingIndexRows, reviveTombstoneWhere, shouldReviveTombstone } from "./sync-reconcile";
 import { guessMimeType } from "@/lib/storage/mime-inference";
 import {
   expandStorageBasePath,
@@ -75,13 +75,11 @@ async function upsertLocalEntry(input: {
   // metadata rewrite: updatedAt and the checksum are also the cleanup association with the image row.
   if (existing.storageVersion?.startsWith("linked-local:") && existing.storageVersion === input.storageVersion &&
       existing.entryType === "FILE" && data.entryType === "FILE" && existing.size === data.size && existing.checksumSha256) return 0;
-  const contentChanged = existing.size !== data.size || Boolean(existing.checksumSha256 && (!input.storageVersion || input.storageVersion !== existing.storageVersion));
-  if (!contentChanged && existing.name === data.name && existing.entryType === data.entryType &&
-      existing.mimeType === data.mimeType && existing.size === data.size) return 0;
+  const change = indexRowChange(existing, { ...data, storageVersion: input.storageVersion });
+  if (!change) return 0;
   const updated = await prisma.fileEntry.updateMany({
     where: { id: existing.id, isDeleted: false, updatedAt: existing.updatedAt },
-    // Another size is other content: a checksum recorded for the old bytes no longer describes the file.
-    data: contentChanged ? { ...data, checksumSha256: null, storageVersion: null } : data,
+    data: change,
   });
   return updated.count;
 }

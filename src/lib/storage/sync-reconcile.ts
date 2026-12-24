@@ -95,6 +95,27 @@ export function reviveTombstoneWhere(row: { id: string; updatedAt: Date }) {
   return { id: row.id, isDeleted: true, deletedAgentRoot: null, updatedAt: row.updatedAt } as const;
 }
 
+type IndexedContent = { name: string; entryType: string; mimeType: string | null; size: bigint | null; checksumSha256: string | null; storageVersion: string | null };
+type ListedContent = { name: string; entryType: "FILE" | "DIRECTORY"; mimeType: string | null; size: bigint | null; storageVersion: string | null };
+
+/**
+ * What a listing changes on a live index row, or null when the row already says it. Another size or kind, or a version
+ * other than the one the row's checksum was taken of, is other content: the checksum goes, and with it the version it
+ * belonged to. `recordVersion` writes the listed version anyway: WebDAV and the file Agent pin deletes to it.
+ */
+export function indexRowChange(existing: IndexedContent, listed: ListedContent, recordVersion = false) {
+  const contentChanged = existing.size !== listed.size || existing.entryType !== listed.entryType ||
+    Boolean(existing.checksumSha256) && (!listed.storageVersion || listed.storageVersion !== existing.storageVersion);
+  const versionChanged = recordVersion && (existing.storageVersion ?? null) !== listed.storageVersion;
+  if (!contentChanged && !versionChanged && existing.name === listed.name && existing.mimeType === listed.mimeType) return null;
+  const { name, entryType, mimeType, size, storageVersion } = listed;
+  return {
+    name, entryType, mimeType, size,
+    ...(recordVersion ? { storageVersion } : {}),
+    ...(contentChanged ? { checksumSha256: null, ...(recordVersion ? {} : { storageVersion: null }) } : {}),
+  };
+}
+
 /** The content behind a revived row is not the content its checksum or version described. */
 export const REVIVED_TOMBSTONE_DATA = { isDeleted: false, deleteBatchId: null, checksumSha256: null, storageVersion: null } as const;
 

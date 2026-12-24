@@ -12,7 +12,7 @@ import type { WebDavStorageNode } from "./webdav-credentials";
 import { normalizeStorageTargetDirectory } from "./path-utils";
 import { isStorageStagingPath } from "./staging-paths";
 import { readDirectoryIndex } from "./directory-index";
-import { keptIndexOfEmptyRoot, removeMissingIndexRows } from "./sync-reconcile";
+import { indexRowChange, keptIndexOfEmptyRoot, removeMissingIndexRows } from "./sync-reconcile";
 
 const logger = createLogger("storage.webdav-sync");
 const WRITE_BATCH_SIZE = 500;
@@ -65,18 +65,14 @@ export async function syncWebDavDirectoryEntries(input: { node: WebDavStorageNod
       });
       const syncExisting = async (existing: IndexedEntry, entry: (typeof entries)[number]) => {
         if (existing.isDeleted) return;
-        const data = dataFor(entry);
-        const sameVersion = (existing.storageVersion ?? null) === data.storageVersion;
-        const invalidate = existing.size !== data.size || existing.entryType !== data.entryType ||
-          (!sameVersion || !data.storageVersion) && Boolean(existing.checksumSha256);
-        if (!invalidate && sameVersion && existing.name === data.name && existing.entryType === data.entryType &&
-            existing.mimeType === data.mimeType && existing.size === data.size) {
+        // The listed version is kept even without a checksum: deletes of the file Agent are pinned to it.
+        const change = indexRowChange(existing, dataFor(entry), true);
+        if (!change) {
           counts.synced += 1;
           return;
         }
         // Predicate guards against recycle-bin races; never write isDeleted=false here.
-        // Another size is other content: a checksum recorded for the old bytes goes with it.
-        const updated = await tx.fileEntry.updateMany({ where: { id: existing.id, isDeleted: false, updatedAt: { equals: existing.updatedAt, lt: listingStartedAt } }, data: invalidate ? { ...data, checksumSha256: null } : data });
+        const updated = await tx.fileEntry.updateMany({ where: { id: existing.id, isDeleted: false, updatedAt: { equals: existing.updatedAt, lt: listingStartedAt } }, data: change });
         counts.updated += updated.count;
         counts.synced += updated.count;
       };
