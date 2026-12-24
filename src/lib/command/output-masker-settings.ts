@@ -31,29 +31,12 @@ function parseMaskAtRestValue(raw: string | undefined): boolean {
 
 async function readMaskAtRestFromDb(): Promise<boolean> {
   const started = generation;
-  const delegate = (
-    prisma as unknown as {
-      setting?: {
-        findUnique?: (args: {
-          where: { key: string };
-          select: { value: true };
-        }) => Promise<{ value: string } | null>;
-      };
-    }
-  ).setting;
-
-  if (!delegate?.findUnique) {
-    return true;
-  }
-
   try {
-    const row = await delegate.findUnique({
+    const row = await prisma.setting.findUnique({
       where: { key: MASK_OUTPUT_AT_REST_SETTING_KEY },
       select: { value: true },
     });
-    const parsed = parseMaskAtRestValue(
-      typeof row?.value === "string" ? row.value.trim() : undefined,
-    );
+    const parsed = parseMaskAtRestValue(row?.value.trim());
     if (started === generation) {
       cached = { value: parsed, loadedAt: Date.now() };
     }

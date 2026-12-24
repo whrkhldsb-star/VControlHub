@@ -25,8 +25,8 @@ const INTERVAL_MS = 60_000;
  * no-op, and the jobs at the tail of the queue starved behind the head.
  *
  * Kept small on purpose: each running sync is an rsync/tar process plus an SSH
- * session, so this is a fan-out bound, not a throughput dial. Matches
- * EXECUTE_TARGETS_CONCURRENCY in the command executor.
+ * session, so this is a fan-out bound, not a throughput dial. Matches the most
+ * targets one command runs at once (clampRolloutConcurrency).
  */
 const DISPATCH_CONCURRENCY = 5;
 const WORKER_ID = `${config.app.hostname || "vcontrolhub"}:sync-schedule:${process.pid}`;

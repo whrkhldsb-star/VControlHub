@@ -73,37 +73,33 @@ export async function reviewCommandRequest(
   }
 
   // Protected AI config writes / rollbacks require explicit critical acknowledgement on approval.
-  if (payload.approved && typeof prisma.aiHostedAction?.findFirst === "function") {
-    // Only a request an AI card handed over can carry a protected config write.
-    if (hostedActionIdFromKey(request.idempotencyKey)) {
-      const linkedAction = await prisma.aiHostedAction.findFirst({
-        where: {
-          teamId: request.teamId,
-          actionType: { in: ["modify_config", "rollback_config"] },
-          commandRequestId: request.id,
-        },
-        select: { actionType: true, params: true },
-      });
-      if (
-        linkedAction &&
-        isProtectedConfigAction(linkedAction.actionType, parseHostedActionParams(linkedAction.params)) &&
-        payload.acknowledgeCritical !== true
-      ) {
-        throw new BusinessError(t("backend.ai.criticalAckRequired"));
-      }
+  // Only a request an AI card handed over can carry a protected config write.
+  if (payload.approved && hostedActionIdFromKey(request.idempotencyKey)) {
+    const linkedAction = await prisma.aiHostedAction.findFirst({
+      where: {
+        teamId: request.teamId,
+        actionType: { in: ["modify_config", "rollback_config"] },
+        commandRequestId: request.id,
+      },
+      select: { actionType: true, params: true },
+    });
+    if (
+      linkedAction &&
+      isProtectedConfigAction(linkedAction.actionType, parseHostedActionParams(linkedAction.params)) &&
+      payload.acknowledgeCritical !== true
+    ) {
+      throw new BusinessError(t("backend.ai.criticalAckRequired"));
     }
   }
 
   // A critical-risk or denylisted command is approved knowingly or not at all. The checkbox on the page is a
   // convenience; this is the rule, and it also keeps such a request out of any approval sent without it (batch).
   if (payload.approved && payload.acknowledgeRisk !== true && payload.acknowledgeCritical !== true) {
-    const targetSystems = typeof prisma.commandTarget?.findMany === "function"
-      ? await prisma.commandTarget.findMany({
-          where: { commandRequestId: request.id },
-          select: { server: { select: { operatingSystem: true } } },
-        })
-      : [];
-    const systems = (Array.isArray(targetSystems) ? targetSystems : []).map((target) => target?.server?.operatingSystem);
+    const targetSystems = await prisma.commandTarget.findMany({
+      where: { commandRequestId: request.id },
+      select: { server: { select: { operatingSystem: true } } },
+    });
+    const systems = targetSystems.map((target) => target.server.operatingSystem);
     if (commandRiskAckKind(request, systems)) {
       throw new BusinessError(t("backend.command.riskAckRequired"));
     }
@@ -147,12 +143,10 @@ export async function reviewCommandRequest(
       const targets = await tx.commandTarget.findMany({
         where: { commandRequestId: request.id }, select: { id: true, serverId: true, server: { select: approvalEndpointSelect } },
       });
-      const existingReceipts = typeof tx.executionLog?.findMany === "function"
-        ? await tx.executionLog.findMany({
-            where: { commandRequestId: request.id, id: { startsWith: "approval-" } },
-            select: { id: true },
-          })
-        : [];
+      const existingReceipts = await tx.executionLog.findMany({
+        where: { commandRequestId: request.id, id: { startsWith: "approval-" } },
+        select: { id: true },
+      });
       if (existingReceipts.length > 0) {
         const receiptIds = new Set(existingReceipts.map((row) => row.id));
         if (targets.some((target) => !receiptIds.has(approvalReceiptId(target.id, target.server)))) {
@@ -248,15 +242,14 @@ export async function listRequestsRequiringIndividualReview(
       targets: { select: { server: { select: { operatingSystem: true } } } },
     },
   });
-  const requests = Array.isArray(rows) ? rows : [];
-  const configActions = await loadConfigReviewActionsByRequestId(requests);
-  for (const row of requests) {
+  const configActions = await loadConfigReviewActionsByRequestId(rows);
+  for (const row of rows) {
     const action = configActions.get(row.id);
     if (action && isProtectedConfigAction(action.actionType, parseHostedActionParams(action.params))) {
       flagged.add(row.id);
       continue;
     }
-    const systems = (Array.isArray(row.targets) ? row.targets : []).map((target) => target?.server?.operatingSystem);
+    const systems = row.targets.map((target) => target.server.operatingSystem);
     if (commandRiskAckKind(row, systems)) flagged.add(row.id);
   }
   return flagged;

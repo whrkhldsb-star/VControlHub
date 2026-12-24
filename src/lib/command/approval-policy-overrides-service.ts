@@ -288,20 +288,14 @@ export async function createApprovalPolicyOverride(
 
   let created;
   try {
-    const runCreate = async (db: Pick<typeof prisma, "approvalPolicyOverride">) => {
-      const count = await db.approvalPolicyOverride.count();
+    created = await prisma.$transaction(async (tx) => {
+      await lockForTransaction(tx, "approval-policy-override", "create");
+      const count = await tx.approvalPolicyOverride.count();
       if (count >= MAX_LOADED_POLICY_OVERRIDES) {
         throw new ValidationError(t("backend.approvalOverride.limitReached", { max: MAX_LOADED_POLICY_OVERRIDES }), { code: "rule_limit_reached" });
       }
-      return db.approvalPolicyOverride.create({ data: createData });
-    };
-    created =
-      typeof prisma.$transaction === "function"
-        ? await prisma.$transaction(async (tx) => {
-            await lockForTransaction(tx, "approval-policy-override", "create");
-            return runCreate(tx);
-          })
-        : await runCreate(prisma);
+      return tx.approvalPolicyOverride.create({ data: createData });
+    });
   } catch (error) {
     if (prismaErrorCode(error) === "P2002") throw new ConflictError(APPROVAL_OVERRIDE_CONFLICT.scope);
     throw error;

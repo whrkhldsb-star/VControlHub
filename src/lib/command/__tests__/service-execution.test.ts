@@ -69,7 +69,6 @@ import {
   enqueueApprovedCommandExecution,
   executeAndFinalizeCommand,
   executeTarget,
-  executeTargets,
   heartbeatRunningCommandRequest,
   markCommandExecutionFailed,
 } from "../service-execution";
@@ -231,21 +230,6 @@ describe("executeTarget", () => {
     expect(tx.commandRequest.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "request", executionEpoch: 4 }, data: { haltReason: "AUTHORIZATION_REVOKED", haltedAt: expect.any(Date) } }));
     expect(tx.commandTarget.updateMany).toHaveBeenNthCalledWith(2, expect.objectContaining({ data: expect.objectContaining({ status: "CANCELLED", skipReason: "AUTHORIZATION_REVOKED" }) }));
     expect(mocks.prisma.commandTarget.updateMany).not.toHaveBeenCalled();
-  });
-
-  it("runs every target of a large request, reading them in pages", async () => {
-    const page = (from: number, count: number) => Array.from({ length: count }, (_, i) => ({ ...buildTarget(), id: `t-${String(from + i).padStart(4, "0")}` }));
-    mocks.prisma.commandTarget.findMany.mockResolvedValueOnce(page(0, 500)).mockResolvedValueOnce(page(500, 500)).mockResolvedValueOnce(page(1000, 1));
-    // Each target is already terminal: no remote work, just the bookkeeping.
-    mocks.prisma.commandTarget.findUnique.mockResolvedValue({ id: "t", status: "CANCELLED", commandRequest: { status: "RUNNING", approvals: [] } });
-    mocks.prisma.executionLog.create.mockResolvedValue({});
-
-    const result = await executeTargets("req-1");
-
-    expect(result.totalCount).toBe(1001);
-    expect(mocks.prisma.commandTarget.findUnique).toHaveBeenCalledTimes(1001);
-    expect(mocks.prisma.commandTarget.findMany.mock.calls[1]![0]).toMatchObject({ cursor: { id: "t-0499" }, skip: 1 });
-    expect(mocks.prisma.commandTarget.findMany.mock.calls[2]![0]).toMatchObject({ cursor: { id: "t-0999" }, skip: 1 });
   });
 
   it("skips remote work when the target already reached a terminal status", async () => {
@@ -671,9 +655,8 @@ describe("executeTarget", () => {
   });
 });
 
-describe("executeTargets", () => {
-  it("retains a durable unknown outcome when the result of dispatched SSH cannot be saved", async () => {
-    mocks.prisma.commandTarget.findMany.mockResolvedValue([buildTarget()]);
+describe("executeTarget after dispatch", () => {
+  it("keeps the durable unknown outcome when the result of dispatched SSH cannot be saved", async () => {
     mocks.prisma.commandTarget.findUnique.mockResolvedValue({ status: "RUNNING", commandRequest: { status: "RUNNING", approvals: [] } });
     const row = { status: "RUNNING", outcomeUnknown: false };
     mocks.prisma.commandTarget.updateMany.mockImplementation(async ({ data }) => {
@@ -685,27 +668,8 @@ describe("executeTargets", () => {
       expect(row.outcomeUnknown).toBe(true);
       return { exitCode: 0, stdout: "done", stderr: "" };
     });
-    await executeTargets("req-1");
-    expect(row).toMatchObject({ status: "FAILED", outcomeUnknown: true });
-  });
-
-  it("surfaces executor rejections as FAILED targets instead of leaving them RUNNING", async () => {
-    // findMany returns the snapshot; the per-target live check then throws,
-    // which must be recovered as a FAILED row with the rejection reason.
-    mocks.prisma.commandTarget.findMany.mockResolvedValue([buildTarget()]);
-    mocks.prisma.commandTarget.findUnique.mockRejectedValue(new Error("db exploded"));
-    mocks.prisma.commandTarget.updateMany.mockResolvedValue({ count: 1 });
-    mocks.prisma.executionLog.create.mockResolvedValue({});
-
-    const { totalCount, completedCount } = await executeTargets("req-1");
-
-    expect(totalCount).toBe(1);
-    expect(completedCount).toBe(0);
-    const recoveryCall = mocks.prisma.commandTarget.updateMany.mock.calls.find(
-      ([args]) => args?.where?.status?.in?.includes("RUNNING") && args?.data?.exitCode === 255,
-    );
-    expect(recoveryCall).toBeTruthy();
-    expect(recoveryCall?.[0]?.data?.stderr).toContain("db exploded");
+    await expect(executeTarget("req-1", buildTarget())).rejects.toThrow("result write failed");
+    expect(row).toMatchObject({ status: "RUNNING", outcomeUnknown: true });
   });
 });
 

@@ -31,12 +31,13 @@ const { mockPrisma, spawnMock, pendingExecutions } = vi.hoisted(() => ({
     },
     serverAgentJob: {
       updateMany: vi.fn(),
+      findMany: vi.fn(async () => []),
     },
     commandApproval: {
       create: vi.fn(),
     },
     executionLog: {
-      createMany: vi.fn(), findUnique: vi.fn(async () => ({ id: "receipt" })),
+      createMany: vi.fn(), findUnique: vi.fn(async () => ({ id: "receipt" })), findMany: vi.fn(async () => []),
       create: vi.fn(),
     },
     auditLog: {
@@ -167,7 +168,22 @@ describe("command service execution flow", () => {
       return ids.map((id: string) => ({ id, connectionType: "SSH_KEY", sshKeyId: "key_1", hostKeySha256: "SHA256:testpinnedhostkeyfingerprintvalue000000000" }));
     });
     mockPrisma.notification.count.mockResolvedValue(0);
-    mockPrisma.$transaction.mockImplementation(async (callback: (tx: typeof mockPrisma) => unknown) => callback(mockPrisma));
+    // The rollout reads a request's targets in a transaction to reserve the queued ones, and reads those back by id
+    // (the rows a test gives commandTarget.findMany). They are queued at the first read and all reserved at once, so
+    // every later read finds them settled.
+    const rolloutReads = new Set<string>();
+    const rolloutTx = { ...mockPrisma, commandRequest: { ...mockPrisma.commandRequest,
+      findUnique: async (args: { where: { id: string }; select?: { targets?: unknown } }) => {
+        if (!args.select?.targets) return mockPrisma.commandRequest.findUnique(args);
+        const rows = ((await mockPrisma.commandTarget.findMany.getMockImplementation()?.()) ?? []) as Array<{ id: string }>;
+        const queued = !rolloutReads.has(args.where.id);
+        rolloutReads.add(args.where.id);
+        return { id: args.where.id, status: "RUNNING", executionEpoch: 0, canaryFirst: false, maxConcurrency: 5, stopOnFailure: false,
+          haltReason: null, idempotencyKey: null, policyEvidence: null,
+          targets: rows.map((row, dispatchOrder) => ({ id: row.id, dispatchOrder, status: queued ? "APPROVED" : "COMPLETED",
+            exitCode: queued ? null : 0, outcomeUnknown: false, skipReason: null, sshDispatchedAt: null })) };
+      } } };
+    mockPrisma.$transaction.mockImplementation(async (callback: (tx: typeof mockPrisma) => unknown) => callback(rolloutTx as typeof mockPrisma));
     mockPrisma.commandRequest.updateMany.mockResolvedValue({ count: 1 });
     mockPrisma.commandTarget.updateMany.mockResolvedValue({ count: 1 });
     mockPrisma.serverAgentJob.updateMany.mockResolvedValue({ count: 0 });
@@ -1650,6 +1666,7 @@ describe("command service execution flow", () => {
   it("propagates queue failure through the transaction that owns the claim and targets", async () => {
     const queue = await import("@/lib/command/execution-queue");
     vi.mocked(queue.enqueueCommandExecutionJob).mockRejectedValueOnce(new Error("jobs table unavailable"));
+    mockPrisma.$transaction.mockImplementationOnce(async (callback: (tx: typeof mockPrisma) => unknown) => callback(mockPrisma));
     mockPrisma.commandRequest.updateMany.mockResolvedValue({ count: 1 });
     mockPrisma.commandTarget.updateMany.mockResolvedValue({ count: 1 });
     mockPrisma.commandRequest.findUnique.mockResolvedValue({ id: "req_unqueued", status: "RUNNING" });

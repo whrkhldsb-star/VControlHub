@@ -70,7 +70,7 @@ export async function loadConfigReviewActionsByRequestId(
   requests: ReadonlyArray<{ id: string; teamId: string | null; idempotencyKey?: string | null }>,
 ): Promise<Map<string, { actionType: string; params: string; serverId: string | null; teamId: string | null }>> {
   const result = new Map<string, { actionType: string; params: string; serverId: string | null; teamId: string | null }>();
-  if (requests.length === 0 || typeof prisma.aiHostedAction?.findMany !== "function") return result;
+  if (requests.length === 0) return result;
   const candidateRequests = requests.filter((req) => Boolean(hostedActionIdFromKey(req.idempotencyKey)));
   if (candidateRequests.length === 0) return result;
   const actions = await prisma.aiHostedAction.findMany({
@@ -80,7 +80,6 @@ export async function loadConfigReviewActionsByRequestId(
     },
     select: { id: true, commandRequestId: true, actionType: true, params: true, serverId: true, teamId: true },
   });
-  if (!Array.isArray(actions)) return result;
   const byCommandId = new Map(actions.map((action) => [action.commandRequestId, action]));
   for (const req of candidateRequests) {
     const matched = byCommandId.get(req.id);

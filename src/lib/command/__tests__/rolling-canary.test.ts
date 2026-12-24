@@ -110,6 +110,14 @@ it("retains the Agent result and fails only unstarted work when recovery cannot 
 	expect(mocks.db.executionLog.create.mock.calls.some(([{ data }]) => data.summary.includes("resuming"))).toBe(false);
 });
 
+it("settles a target whose executor threw as FAILED with the reason instead of leaving it RUNNING", async () => {
+	const f = fixture(1);
+	mocks.db.commandTarget.findUnique.mockRejectedValue(new Error("db exploded"));
+	expect(await f.run()).toEqual({ totalCount: 1, completedCount: 0 });
+	expect(f.targets[0]).toMatchObject({ status: "FAILED", exitCode: 255 });
+	expect((f.targets[0] as { stderr?: string }).stderr).toContain("db exploded");
+});
+
 it("reserves only ordinal zero until its successful exit", async () => {
 	const f = fixture(3, { canaryFirst: true }); const done = f.run();
 	await vi.waitFor(() => expect(f.dispatched).toEqual(["t0"]));

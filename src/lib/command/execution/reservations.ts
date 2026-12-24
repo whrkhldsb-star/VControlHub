@@ -9,7 +9,7 @@ import { verifyLockedCommandContent } from "../reviewed-content";
 import { clampRolloutConcurrency } from "../schema";
 import { lockDispatchParent, TERMINAL_TARGET_STATUSES } from "./dispatch-state";
 
-export const TARGET_EXECUTION_INCLUDE = {
+const TARGET_EXECUTION_INCLUDE = {
   server: {
     select: {
       ...SSH_CONNECTION_SERVER_SELECT,
@@ -128,12 +128,12 @@ export async function reserveNextEligibleTargets(
     );
     const agentJobTargetIds = new Set<string>();
     const agentLookupIds = foreignRunning.filter((target) => target.sshDispatchedAt == null).map((target) => target.id);
-    if (agentLookupIds.length > 0 && typeof tx.serverAgentJob?.findMany === "function") {
+    if (agentLookupIds.length > 0) {
       const existingAgentJobs = await tx.serverAgentJob.findMany({
         where: { commandTargetId: { in: agentLookupIds }, NOT: { status: "CANCELLED", claimedAt: null, completedAt: { not: null } } },
         select: { commandTargetId: true },
       });
-      for (const job of Array.isArray(existingAgentJobs) ? existingAgentJobs : []) {
+      for (const job of existingAgentJobs) {
         if (job.commandTargetId) agentJobTargetIds.add(job.commandTargetId);
       }
     }

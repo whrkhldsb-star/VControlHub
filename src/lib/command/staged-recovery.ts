@@ -357,7 +357,7 @@ async function loadAgentReceipts(tx: Prisma.TransactionClient, freshTargets: Fre
   const unresolvedIds = freshTargets.filter(target => (target.status === "RUNNING" || target.status === "CANCELLING") &&
     !hasExplicitSshEvidence(target)).map(target => target.id);
   const freshAgentJobs: AgentReceipt[] =
-    unresolvedIds.length && typeof tx.serverAgentJob?.findMany === "function"
+    unresolvedIds.length
       ? await tx.serverAgentJob.findMany({
           where: { commandTargetId: { in: unresolvedIds } },
           orderBy: [{ createdAt: "asc" }, { id: "asc" }],

@@ -51,6 +51,7 @@ beforeEach(() => {
   db.commandRequest.findUnique.mockResolvedValue(request);
   db.commandRequest.updateMany.mockResolvedValue({ count: 1 });
   db.commandTarget.updateMany.mockResolvedValue({ count: 2 });
+  db.commandTarget.findMany.mockResolvedValue([]);
   db.aiHostedAction.findUnique.mockResolvedValue(null);
   locked();
 });

@@ -213,7 +213,7 @@ async function recoverOne(
   // conservative terminalization.
   const targetIds = request.targets.map((target) => target.id);
   const agentJobs =
-    targetIds.length > 0 && typeof prisma.serverAgentJob?.findMany === "function"
+    targetIds.length > 0
       ? await prisma.serverAgentJob.findMany({
           where: { commandTargetId: { in: targetIds } },
           select: { id: true },
