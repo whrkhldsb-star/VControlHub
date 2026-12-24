@@ -104,12 +104,6 @@ source "${SCRIPT_DIR}/lib/listen-address.sh"
 source "${SCRIPT_DIR}/lib/common.sh"
 source "${SCRIPT_DIR}/lib/render-host.sh"
 
-shell_escape_sed_replacement() {
- # Escape &, \, /, #, and | for use in sed replacement strings.
- # Also escape newlines (rare in secrets but breaks sed if present).
- printf '%s' "$1" | sed -e 's/[&\/#|]/\\&/g'
-}
-
 sql_literal() {
   printf '%s' "$1" | sed "s/'/''/g"
 }
@@ -132,11 +126,6 @@ set_env_var() {
  else
  printf '%s="%s"\n' "${name}" "${value}" >> "${ENV_FILE}"
  fi
-}
-
-# Read saved paths using the same data parser used before source synchronization.
-env_file_value() {
-  listen_setting "${ENV_FILE}" "$1"
 }
 
 remove_env_var() {

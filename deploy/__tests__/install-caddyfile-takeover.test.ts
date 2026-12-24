@@ -26,7 +26,7 @@ async function installCaddy(existing: string, takeOver = "") {
 		`DESTDIR=$PWD APP_DIR="${unix(".")}"`,
 		`source "${unix("deploy/lib/listen-address.sh")}"`,
 		"log() { :; }", "warn() { :; }", 'fail() { echo "$*" >&2; exit 1; }', "have_cmd() { :; }", "caddy() { :; }",
-		slice("shell_escape_sed_replacement() {", "sql_literal() {"),
+		`source "${unix("deploy/lib/render-host.sh")}"`,
 		slice("install_caddy() {", "install_apache() {"),
 		"install_caddy",
 	].join("\n")], {

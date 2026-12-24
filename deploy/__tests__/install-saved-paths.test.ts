@@ -16,7 +16,8 @@ const run = promisify(execFile);
 describe.skipIf(process.platform === "win32")("installer keeps saved data directories", () => {
 	it("reads saved paths and expands the supported install template", async () => {
 		const script = await readFile(path.join(process.cwd(), "deploy/install.sh"), "utf8");
-		const helper = script.slice(script.indexOf("env_file_value() {"), script.indexOf("\n}\n", script.indexOf("env_file_value() {")) + 3);
+		const render = await readFile(path.join(process.cwd(), "deploy/lib/render-host.sh"), "utf8");
+		const helper = render.slice(render.indexOf("env_file_value() {"), render.indexOf("\n}\n", render.indexOf("env_file_value() {")) + 3);
 		const dir = await mkdtemp(path.join(os.tmpdir(), "vch-install-env-"));
 		try {
 			const envFile = path.join(dir, ".env.local");

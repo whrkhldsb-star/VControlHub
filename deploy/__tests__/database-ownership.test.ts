@@ -21,8 +21,8 @@ async function fixture() {
 	const envFile = path.join(root, ".env.local");
 	const runtime = path.join(root, ".env.runtime");
 	const state = path.join(root, "database");
-	const [installSource, uninstallSource] = await Promise.all(
-		["install", "uninstall"].map(file => readFile(`deploy/${file}.sh`, "utf8")),
+	const [installSource, uninstallSource, renderSource] = await Promise.all(
+		["install.sh", "uninstall.sh", "lib/render-host.sh"].map(file => readFile(`deploy/${file}`, "utf8")),
 	);
 	function fn(source: string, name: string) {
 		const start = source.indexOf(`${name}() {`);
@@ -30,7 +30,7 @@ async function fixture() {
 		return source.slice(start, source.indexOf("\n}\n", start) + 2);
 	}
 	const install = ["setup_postgres", "write_database_record", "record_external_database",
-		"urlencode", "set_env_var", "sql_literal", "shell_escape_sed_replacement"].map(n => fn(installSource!, n)).join("\n");
+		"urlencode", "set_env_var", "sql_literal"].map(n => fn(installSource!, n)).concat(fn(renderSource!, "shell_escape_sed_replacement")).join("\n");
 	const uninstall = ["load_owned_database", "plan_database_cleanup", "check_database_cluster",
 		"remove_owned_database"].map(n => fn(uninstallSource!, n)).join("\n");
 	function bash(body: string, env: Record<string, string> = {}) {

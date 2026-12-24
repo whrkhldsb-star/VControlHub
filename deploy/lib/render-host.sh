@@ -1,6 +1,17 @@
 # shellcheck shell=bash
 # Renders the systemd units of an installation from the templates of its release.
 
+shell_escape_sed_replacement() {
+ # Escape &, \, /, #, and | for use in sed replacement strings.
+ # Also escape newlines (rare in secrets but breaks sed if present).
+ printf '%s' "$1" | sed -e 's/[&\/#|]/\\&/g'
+}
+
+# Read saved paths using the same data parser used before source synchronization.
+env_file_value() {
+  listen_setting "${ENV_FILE}" "$1"
+}
+
 build_systemd_path() {
   local node_path="$1" npm_path="$2" npx_path="$3"
   local path_value="" dir candidate
@@ -46,50 +57,30 @@ custom_data_read_write_paths() {
   printf '%s' "${listed}"
 }
 
-install_systemd() {
-  if [ "${SKIP_SYSTEMD}" = "1" ]; then
-    warn "Skipping systemd unit installation"
-    return
-  fi
-  log "Installing systemd units"
-  if [ -n "${DESTDIR}" ]; then
-    case "${DESTDIR}" in
-      /tmp/*|/var/tmp/*) ;;
-      *) fail "Refusing to install systemd units with DESTDIR=${DESTDIR}. DESTDIR is only for isolated installer tests under /tmp or /var/tmp." ;;
-    esac
-    [ "${SKIP_RESTART}" = "1" ] || fail "Refusing to install with DESTDIR=${DESTDIR} unless SKIP_RESTART=1. DESTDIR is for isolated installer tests only."
-    [ "${INSTALL_SYSTEMD_UNITS:-0}" = "1" ] || fail "Refusing to write systemd units with DESTDIR=${DESTDIR} unless INSTALL_SYSTEMD_UNITS=1. Use isolated unit-render tests only; never export DESTDIR into a live deployment shell."
-  else
-    case "${APP_DIR}" in
-      /tmp/*|/var/tmp/*) fail "Refusing to install live systemd units from temporary APP_DIR=${APP_DIR}. Use DESTDIR for isolated installer tests." ;;
-    esac
-  fi
-  local node_bin npm_bin npx_bin systemd_path
-  local quick_service_read_write_paths=""
-  node_bin="$(resolve_node_tool node)"
-  npm_bin="$(resolve_node_tool npm)"
-  npx_bin="$(resolve_node_tool npx)"
-  systemd_path="$(build_systemd_path "${node_bin}" "${npm_bin}" "${npx_bin}")"
+# The application's own data directories, where the environment file names them (beside the file history by
+# default): uploaded images and VPS backups.
+app_data_dirs() {
+  local image_upload_dir vch_storage_root
+  image_upload_dir="$(env_file_value IMAGE_UPLOAD_DIR)"
+  vch_storage_root="$(env_file_value VCH_STORAGE_ROOT)"
+  [ -z "${image_upload_dir}" ] || printf '%s\n' "${image_upload_dir}"
+  [ -z "${vch_storage_root}" ] || printf '%s\n' "${vch_storage_root%/}/storage/vps-backups"
+}
+
+# Writes the units of the templates in $1 into $2 for the installation the variables in scope describe: APP_DIR,
+# APP_SLUG, SITE_NAME, SERVICE_PREFIX, APP_USER, RUNTIME_ENV_FILE, NEXT_PORT, SSH_WS_PORT, SKIP_DOCKER and the data
+# directories. $3 is the Node.js the services run, $4 their PATH.
+render_units() {
+  local templates=$1 out=$2 node_bin=$3 systemd_path=$4
+  local quick_service_read_write_paths="" custom_data_paths aria2_data_paths app_dirs=()
   if [ "${SKIP_DOCKER}" != "1" ]; then
     # Optional ("-"): the installer makes some fifty directories under /opt for services that may never be
     # installed; one removed by hand must not keep the application from starting.
     quick_service_read_write_paths=" $(quick_service_host_paths | sed 's|^|-|' | tr '\n' ' ' | sed 's/[[:space:]]*$//')"
   fi
-  local custom_data_paths aria2_data_paths
-  # The last two are the application's to place (beside the file history by default); named in the
-  # environment file, they must be writable for the web process and the worker, which share them.
-  local image_upload_dir vch_storage_root vps_backup_dir=""
-  image_upload_dir="$(env_file_value IMAGE_UPLOAD_DIR)"
-  vch_storage_root="$(env_file_value VCH_STORAGE_ROOT)"
-  if [ -n "${vch_storage_root}" ]; then
-    vps_backup_dir="${vch_storage_root%/}/storage/vps-backups"
-  fi
-  for extra_dir in "${image_upload_dir}" "${vps_backup_dir}"; do
-    if [ -n "${extra_dir}" ] && [[ "${extra_dir}" = /* ]] && [ -z "${DESTDIR}" ]; then
-      install -d -m 0750 -o "${APP_USER}" -g "${APP_USER}" "${extra_dir}"
-    fi
-  done
-  custom_data_paths="$(custom_data_read_write_paths "${STORAGE_ROOT:-}" "${BACKUP_DIR:-}" "${ARIA2_RPC_DIR:-}" "${FILE_VERSION_DIR:-}" "$(env_file_value MEDIA_UPLOAD_TMP_DIR)" "$(env_file_value MEDIA_THUMB_CACHE_DIR)" "${image_upload_dir}" "${vps_backup_dir}")"
+  # The web process and the worker share the application's own data directories, so both must write there.
+  mapfile -t app_dirs < <(app_data_dirs)
+  custom_data_paths="$(custom_data_read_write_paths "${STORAGE_ROOT:-}" "${BACKUP_DIR:-}" "${ARIA2_RPC_DIR:-}" "${FILE_VERSION_DIR:-}" "$(env_file_value MEDIA_UPLOAD_TMP_DIR)" "$(env_file_value MEDIA_THUMB_CACHE_DIR)" "${app_dirs[@]}")"
   [ -z "${custom_data_paths}" ] || quick_service_read_write_paths="${quick_service_read_write_paths} ${custom_data_paths}"
   aria2_data_paths="$(custom_data_read_write_paths "${ARIA2_RPC_DIR:-}")"
   [ -z "${aria2_data_paths}" ] || aria2_data_paths=" ${aria2_data_paths}"
@@ -99,23 +90,17 @@ install_systemd() {
   escaped_site_name="$(shell_escape_sed_replacement "${SITE_NAME}")"
   escaped_read_write_paths="$(shell_escape_sed_replacement "${quick_service_read_write_paths}")"
   escaped_aria2_data_paths="$(shell_escape_sed_replacement "${aria2_data_paths}")"
-  local svc
+  local svc src units=()
   for svc in next worker ssh-ws aria2; do
-    local src="${APP_DIR}/deploy/systemd/${APP_SLUG}-${svc}.service.example"
+    src="${templates}/${APP_SLUG}-${svc}.service.example"
     # Custom APP_SLUG installs have no slug-named templates in the repo;
     # fall back to the canonical shipped templates.
-    [ -f "${src}" ] || src="${APP_DIR}/deploy/systemd/vcontrolhub-${svc}.service.example"
+    [ -f "${src}" ] || src="${templates}/vcontrolhub-${svc}.service.example"
     if [ "${svc}" = "aria2" ] && [ ! -f "${src}" ]; then
       warn "aria2 systemd template not found; the application will spawn aria2 itself (unconfined)"
       continue
     fi
     [ -f "${src}" ] || fail "Systemd template not found: ${src}"
-    if [ -n "${DESTDIR}" ]; then
-      case "${src}" in
-        /tmp/*|/var/tmp/*) ;;
-        *) fail "Refusing to use production systemd template source ${src} while DESTDIR=${DESTDIR}. Test templates must live inside the isolated temp app dir." ;;
-      esac
-    fi
     if awk '
       /^\[/ { section=$0 }
       section == "[Unit]" && /^[[:space:]]*(WorkingDirectory|EnvironmentFile|User|Group)=/ { bad=1 }
@@ -126,19 +111,23 @@ install_systemd() {
     if ! grep -Eq '^\[Service\]' "${src}" || ! grep -Eq '^ExecStart=' "${src}"; then
       fail "Invalid systemd template ${src}: missing [Service] or ExecStart."
     fi
-    local dst="${DESTDIR}/etc/systemd/system/${SERVICE_PREFIX}-${svc}.service"
-    mkdir -p "$(dirname "${dst}")"
-    # Remove immutable flag if present (from hardening or previous deployment)
-    chattr -i "${dst}" 2>/dev/null || true
-sed \
+    units+=("${src}" "${SERVICE_PREFIX}-${svc}.service")
+  done
+  local backup_kind
+  for backup_kind in service timer; do
+    src="${templates}/${APP_SLUG}-backup.${backup_kind}.example"
+    [ -f "${src}" ] || src="${templates}/vcontrolhub-backup.${backup_kind}.example"
+    [ -f "${src}" ] || { warn "backup ${backup_kind} template not found; nightly backups stay unscheduled"; continue; }
+    units+=("${src}" "${SERVICE_PREFIX}-backup.${backup_kind}")
+  done
+  local i
+  for (( i = 0; i < ${#units[@]}; i += 2 )); do
+    sed \
       -e "s|{{SITE_NAME}}|${escaped_site_name}|g" \
       -e "s|{{APP_DIR}}|${APP_DIR}|g" \
-      -e "s|{{ENV_FILE}}|${ENV_FILE}|g" \
       -e "s|{{RUNTIME_ENV_FILE}}|${RUNTIME_ENV_FILE}|g" \
       -e "s|{{SYSTEMD_PATH}}|${systemd_path}|g" \
       -e "s|{{NODE_BIN}}|${node_bin}|g" \
-      -e "s|{{NPM_BIN}}|${npm_bin}|g" \
-      -e "s|{{NPX_BIN}}|${npx_bin}|g" \
       -e "s|{{NEXT_PORT}}|${NEXT_PORT}|g" \
       -e "s|{{SSH_WS_PORT}}|${SSH_WS_PORT}|g" \
       -e "s|{{APP_USER}}|${APP_USER}|g" \
@@ -147,30 +136,52 @@ sed \
       -e "s|{{ARIA2_DATA_READ_WRITE_PATHS}}|${escaped_aria2_data_paths}|g" \
       -e "s|{{SERVICE_PREFIX}}|${SERVICE_PREFIX}|g" \
       -e "s|{{BACKUP_DIR}}|${BACKUP_DIR:-/var/backups/${APP_SLUG}}|g" \
-      "${src}" > "${dst}"
-    chmod 0644 "${dst}"
-    systemd-analyze verify "${dst}" >/dev/null 2>&1 || warn "systemd-analyze verify reported warnings for ${dst}"
+      "${units[i]}" > "${out}/${units[i + 1]}"
+    chmod 0644 "${out}/${units[i + 1]}"
   done
-  # Install both units before enabling the recovery backup timer.
-  local backup_kind
-  for backup_kind in service timer; do
-    local backup_src="${APP_DIR}/deploy/systemd/${APP_SLUG}-backup.${backup_kind}.example"
-    [ -f "${backup_src}" ] || backup_src="${APP_DIR}/deploy/systemd/vcontrolhub-backup.${backup_kind}.example"
-    [ -f "${backup_src}" ] || { warn "backup ${backup_kind} template not found; nightly backups stay unscheduled"; continue; }
-    local backup_dst="${DESTDIR}/etc/systemd/system/${SERVICE_PREFIX}-backup.${backup_kind}"
-    chattr -i "${backup_dst}" 2>/dev/null || true
-    sed \
-      -e "s|{{SITE_NAME}}|${escaped_site_name}|g" \
-      -e "s|{{APP_DIR}}|${APP_DIR}|g" \
-      -e "s|{{ENV_FILE}}|${ENV_FILE}|g" \
-      -e "s|{{RUNTIME_ENV_FILE}}|${RUNTIME_ENV_FILE}|g" \
-      -e "s|{{NODE_BIN}}|${node_bin}|g" \
-      -e "s|{{APP_USER}}|${APP_USER}|g" \
-      -e "s|{{APP_SLUG}}|${APP_SLUG}|g" \
-      -e "s|{{SERVICE_PREFIX}}|${SERVICE_PREFIX}|g" \
-      -e "s|{{BACKUP_DIR}}|${BACKUP_DIR:-/var/backups/${APP_SLUG}}|g" \
-      "${backup_src}" > "${backup_dst}"
-    chmod 0644 "${backup_dst}"
+}
+
+install_systemd() {
+  if [ "${SKIP_SYSTEMD}" = "1" ]; then
+    warn "Skipping systemd unit installation"
+    return
+  fi
+  log "Installing systemd units"
+  local templates="${APP_DIR}/deploy/systemd" unit_dir="${DESTDIR}/etc/systemd/system"
+  if [ -n "${DESTDIR}" ]; then
+    case "${DESTDIR}" in
+      /tmp/*|/var/tmp/*) ;;
+      *) fail "Refusing to install systemd units with DESTDIR=${DESTDIR}. DESTDIR is only for isolated installer tests under /tmp or /var/tmp." ;;
+    esac
+    [ "${SKIP_RESTART}" = "1" ] || fail "Refusing to install with DESTDIR=${DESTDIR} unless SKIP_RESTART=1. DESTDIR is for isolated installer tests only."
+    [ "${INSTALL_SYSTEMD_UNITS:-0}" = "1" ] || fail "Refusing to write systemd units with DESTDIR=${DESTDIR} unless INSTALL_SYSTEMD_UNITS=1. Use isolated unit-render tests only; never export DESTDIR into a live deployment shell."
+    case "${templates}" in
+      /tmp/*|/var/tmp/*) ;;
+      *) fail "Refusing to use production systemd template source ${templates} while DESTDIR=${DESTDIR}. Test templates must live inside the isolated temp app dir." ;;
+    esac
+  else
+    case "${APP_DIR}" in
+      /tmp/*|/var/tmp/*) fail "Refusing to install live systemd units from temporary APP_DIR=${APP_DIR}. Use DESTDIR for isolated installer tests." ;;
+    esac
+  fi
+  local node_bin npm_bin npx_bin dir unit
+  node_bin="$(resolve_node_tool node)"
+  npm_bin="$(resolve_node_tool npm)"
+  npx_bin="$(resolve_node_tool npx)"
+  if [ -z "${DESTDIR}" ]; then
+    while IFS= read -r dir; do
+      [[ ${dir} != /* ]] || install -d -m 0750 -o "${APP_USER}" -g "${APP_USER}" "${dir}"
+    done < <(app_data_dirs)
+  fi
+  mkdir -p "${unit_dir}"
+  for unit in next.service worker.service ssh-ws.service aria2.service backup.service backup.timer; do
+    # Remove immutable flag if present (from hardening or previous deployment)
+    chattr -i "${unit_dir}/${SERVICE_PREFIX}-${unit}" 2>/dev/null || true
+  done
+  render_units "${templates}" "${unit_dir}" "${node_bin}" "$(build_systemd_path "${node_bin}" "${npm_bin}" "${npx_bin}")"
+  for unit in next worker ssh-ws aria2; do
+    [ -f "${unit_dir}/${SERVICE_PREFIX}-${unit}.service" ] || continue
+    systemd-analyze verify "${unit_dir}/${SERVICE_PREFIX}-${unit}.service" >/dev/null 2>&1 || warn "systemd-analyze verify reported warnings for ${unit_dir}/${SERVICE_PREFIX}-${unit}.service"
   done
   if [ -z "${DESTDIR}" ]; then
     mkdir -p "${BACKUP_DIR:-/var/backups/${APP_SLUG}}"
