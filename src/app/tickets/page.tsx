@@ -50,11 +50,11 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
         servers={servers.map((server: { id: string; name: string; host: string }) => ({ id: server.id, name: server.name, host: server.host }))}
         stats={
           <StatGrid cols={5}>
-            <StatCard label={t("ticketsPage.status.OPEN", locale)} value={String(counts.open)} accent={counts.open > 0} accentColor="cyan" />
-            <StatCard label={t("ticketsPage.status.IN_PROGRESS", locale)} value={String(counts.inProgress)} accent={counts.inProgress > 0} accentColor="amber" />
-            <StatCard label={t("ticketsPage.status.RESOLVED", locale)} value={String(counts.resolved)} accent={counts.resolved > 0} accentColor="emerald" />
+            <StatCard label={t("ticketsPage.status.OPEN", locale)} value={String(counts.open)} accent={counts.open > 0} accentColor="accent" />
+            <StatCard label={t("ticketsPage.status.IN_PROGRESS", locale)} value={String(counts.inProgress)} accent={counts.inProgress > 0} accentColor="warning" />
+            <StatCard label={t("ticketsPage.status.RESOLVED", locale)} value={String(counts.resolved)} accent={counts.resolved > 0} accentColor="success" />
             <StatCard label={t("ticketsPage.status.CLOSED", locale)} value={String(counts.closed)} />
-            <StatCard label={t("ticketsPage.stats.highOrUrgent", locale)} value={String(counts.urgent)} accent={counts.urgent > 0} accentColor="rose" />
+            <StatCard label={t("ticketsPage.stats.highOrUrgent", locale)} value={String(counts.urgent)} accent={counts.urgent > 0} accentColor="danger" />
           </StatGrid>
         }
         workspace={{

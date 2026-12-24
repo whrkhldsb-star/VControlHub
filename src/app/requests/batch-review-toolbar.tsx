@@ -213,12 +213,12 @@ export function BatchReviewToolbar({ requests, children }: BatchReviewToolbarPro
 					<span className="text-[var(--color-action-text)]">{t("requestsPage.batch.selectedCount", { count: selected.size })}</span>
 				)}
 				{state.success && (
-					<span data-tone="emerald" className="text-[var(--success)]">
+					<span data-tone="success" className="text-[var(--success)]">
 						{state.success}
 					</span>
 				)}
 				{state.error && (
-					<span data-tone="rose" className="text-[var(--danger)]">
+					<span data-tone="danger" className="text-[var(--danger)]">
 						{state.error}
 					</span>
 				)}

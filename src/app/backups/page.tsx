@@ -103,11 +103,11 @@ export default async function BackupsPage({ searchParams }: { searchParams?: Pro
 
 			<p className="mb-2 text-xs text-[var(--text-secondary)]">{t(session.currentTeamId ? "backupsPage.scope.current" : "backupsPage.scope.all")}</p>
 			<StatGrid cols={4}>
-				<StatCard label={t("backupsPage.summary.completed")} value={String(summary.completedRecords)} detail={t("backupsPage.summary.totalRecords", { count: summary.totalRecords })} accent={summary.completedRecords > 0} accentColor="emerald" />
+				<StatCard label={t("backupsPage.summary.completed")} value={String(summary.completedRecords)} detail={t("backupsPage.summary.totalRecords", { count: summary.totalRecords })} accent={summary.completedRecords > 0} accentColor="success" />
 				<StatCard label={t("backupsPage.summary.usedSpace")} value={formatBackupSize(summary.totalCompletedSizeBytes)} detail={summary.largestCompleted ? t("backupsPage.summary.largestRecord", { type: getBackupTypeLabel(t, summary.largestCompleted.type), size: formatBackupSize(summary.largestCompleted.sizeBytes) }) : t("backupsPage.summary.largestNone")} />
-				<StatCard label={t("backupsPage.summary.retentionNote")} value={String(summary.recordsOlderThan30Days)} detail={t("backupsPage.summary.retentionHint")} accent={summary.recordsOlderThan30Days > 0} accentColor="amber" />
+				<StatCard label={t("backupsPage.summary.retentionNote")} value={String(summary.recordsOlderThan30Days)} detail={t("backupsPage.summary.retentionHint")} accent={summary.recordsOlderThan30Days > 0} accentColor="warning" />
 				{/* One number per card: "异常/执行中 0 / 0" made the reader work out which figure was which. */}
-				<StatCard label={t("backupsPage.summary.failed")} value={String(summary.failedRecords)} detail={offsiteFailures ? `${t("backupsPage.failure.offsite.label")} · ${offsiteFailures} · ${running}` : running} accent={summary.failedRecords > 0} accentColor="rose" />
+				<StatCard label={t("backupsPage.summary.failed")} value={String(summary.failedRecords)} detail={offsiteFailures ? `${t("backupsPage.failure.offsite.label")} · ${offsiteFailures} · ${running}` : running} accent={summary.failedRecords > 0} accentColor="danger" />
 			</StatGrid>
 
 			{coverageState.failed && (

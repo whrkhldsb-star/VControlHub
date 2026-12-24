@@ -44,7 +44,7 @@ export function ServerCardDeleteForm({
           role="group"
           aria-labelledby={`delete-server-title-${serverId}`}
           aria-describedby={`delete-server-description-${serverId}`}
-          data-tone="rose"
+          data-tone="danger"
           data-inset=""
           className="space-y-3 border-[var(--danger-border)] p-3"
         >

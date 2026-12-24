@@ -173,7 +173,7 @@ test.describe("live production acceptance", () => {
       .click();
     expect((await monitorResponse).status()).toBe(200);
     await expect(
-      details.locator('[role="status"][data-tone="emerald"]'),
+      details.locator('[role="status"][data-tone="success"]'),
     ).toContainText(/成功|succeeded/i, { timeout: 30_000 });
     await details
       .getByRole("button", { name: /收起详情|Close details/i })

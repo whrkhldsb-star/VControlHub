@@ -7,13 +7,14 @@ import { useCallback, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { useServerDiagnostics } from "./use-server-diagnostics";
 import { ActionButton } from "@/components/action-button";
-import { StatusBadge, type StatusTone } from "@/components/status-badge";
+import { StatusBadge } from "@/components/status-badge";
 import { Badge } from "@/components/ui-primitives";
 import { Dialog } from "@/components/ui/dialog";
 import { ServerConnectionAction } from "./server-connection-action";
 import { ServerTerminalButton } from "./server-terminal-button";
 import { directGatewayModeLabel, serverConnectionLabel } from "./server-labels";
 import { directCommandHref, serverServicesHref } from "@/lib/ui/deep-links";
+import type { Tone } from "@/lib/ui/classes";
 import type {
   ServerOverviewDetailsServer,
 } from "./server-overview-details";
@@ -35,7 +36,7 @@ const WindowsServerDetails = dynamic(
 );
 
 /** The dot beside the name, in the tone of the badge. */
-const STATUS_DOT: Record<StatusTone, string> = {
+const STATUS_DOT: Record<Tone, string> = {
   neutral: "bg-[var(--text-disabled)]",
   accent: "bg-[var(--accent)]",
   success: "bg-[var(--success)] shadow-[0_0_0_3px_color-mix(in_srgb,var(--success)_20%,transparent)]",
@@ -99,7 +100,7 @@ export function ServerOverviewCard({
   const state = liveState();
 
   /** What the last probe said, in the badge, in the dot beside the name and in the line under the fields. */
-  function liveState(): { label: string; tone: StatusTone; description: string } {
+  function liveState(): { label: string; tone: Tone; description: string } {
     if (!server.enabled) return { label: t("serverOverviewCard.disabled"), tone: "neutral", description: t("serverOverviewCard.disabledDescription") };
     const run = diagnosticRun;
     switch (run.status) {

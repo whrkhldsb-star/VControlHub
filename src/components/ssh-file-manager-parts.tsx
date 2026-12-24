@@ -120,7 +120,7 @@ export function SshFileManagerHeader({
             }}
             autoCapitalize="none" autoCorrect="off" spellCheck={false}
             placeholder={t("sshFileManager.folderName")} className={cn(UI_INPUT,"min-h-9 min-w-0 flex-1 py-1 text-xs")} autoFocus />
-          <ActionButton type="button" variant="outline" disabled={creating} onClick={onMkdir} aria-label={t("sshFileManager.createFolder")} data-tone="cyan" size="sm" square className="shrink-0"><Check size={16} aria-hidden /></ActionButton>
+          <ActionButton type="button" variant="outline" disabled={creating} onClick={onMkdir} aria-label={t("sshFileManager.createFolder")} data-tone="accent" size="sm" square className="shrink-0"><Check size={16} aria-hidden /></ActionButton>
           <ActionButton size="sm" square variant="secondary" onClick={() => { setShowMkdir(false); setMkdirName(""); }} aria-label={t("common.cancel")} className="shrink-0"><X size={16} aria-hidden /></ActionButton>
         </div>
       )}

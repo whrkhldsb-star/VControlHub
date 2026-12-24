@@ -2,6 +2,7 @@ import type { NotificationTestChannel } from "@/lib/settings/channel-values";
 import { isPlatformLogoUrl } from "@/lib/settings/field-predicates";
 import { RUNTIME_SETTING_DEFINITIONS, type RuntimeSettingKey } from "@/lib/settings/runtime-definitions";
 import type { NavGlyph } from "@/components/nav-icons";
+import type { Tone } from "@/lib/ui/classes";
 
 /**
  * Settings schema — declarative, i18n-keyed.
@@ -55,7 +56,6 @@ export type FieldDef = {
 	rollbackable?: boolean;
 };
 
-export type BadgeTone = "cyan" | "emerald" | "amber" | "slate";
 
 export type SectionLayout = "stack" | "grid-2";
 
@@ -66,7 +66,7 @@ export type SectionDef = {
 	titleKey: string;
 	descriptionKey: string | ((settings: Record<string, string>) => string);
 	badgeKey?: string | ((settings: Record<string, string>) => string);
-	badgeTone?: BadgeTone | ((settings: Record<string, string>) => BadgeTone);
+	badgeTone?: Tone | ((settings: Record<string, string>) => Tone);
 	defaultOpen: boolean;
 	asForm?: boolean;
 	layout?: SectionLayout;

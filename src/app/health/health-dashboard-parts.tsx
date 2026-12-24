@@ -7,14 +7,13 @@ import { formatKibPerSecond } from "@/app/vps-status/vps-node-card";
 export function SummaryCard({
 	label,
 	value,
-	color,
+	tone,
 }: {
 	label: string;
 	value: number | string;
-	color: string;
+	tone?: "success" | "warning" | "danger";
 }) {
-	const accentColor = color === "emerald" || color === "amber" || color === "rose" ? color : undefined;
-	return <StatCard label={label} value={value} accent={Boolean(accentColor)} accentColor={accentColor} />;
+	return <StatCard label={label} value={value} accent={Boolean(tone)} accentColor={tone} />;
 }
 
 function FleetMetricBar({ label, value, unit }: { label: string; value: number | undefined; unit: string }) {

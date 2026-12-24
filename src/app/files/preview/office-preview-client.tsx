@@ -21,7 +21,7 @@ export function OfficePreviewClient({
 			<a
 				href={href.includes("?") ? `${href}&download=1` : `${href}?download=1`}
 				download
-				data-tone="cyan"
+				data-tone="accent"
 				data-action-button data-variant="outline">
 				{t("officePreview.download")}
 			</a>

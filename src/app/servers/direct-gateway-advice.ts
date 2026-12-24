@@ -35,7 +35,7 @@ export type DirectGatewayAdviceItem = {
 
   hrefLabel?: string;
 
-  tone?: "emerald" | "amber" | "rose";
+  tone?: "success" | "warning" | "danger";
 };
 
 
@@ -98,7 +98,7 @@ export function getDirectGatewayRepairAdvice(
             detail: t("directGatewayAdvice.transportSafe.detail", { bind: bindAddress }),
             priority: "secondary",
             href: null,
-            tone: "emerald",
+            tone: "success",
           });
         } else if (risk.level === "warning") {
           result.push({
@@ -107,7 +107,7 @@ export function getDirectGatewayRepairAdvice(
             priority: "primary",
             href: input.canManageServers ? "/servers" : null,
             hrefLabel: t("directGatewayAdvice.hrefLabel.nodeList"),
-            tone: "amber",
+            tone: "warning",
           });
         } else {
 
@@ -117,7 +117,7 @@ export function getDirectGatewayRepairAdvice(
             priority: "primary",
             href: input.canManageServers ? "/servers" : null,
             hrefLabel: t("directGatewayAdvice.hrefLabel.nodeList"),
-            tone: "rose",
+            tone: "danger",
           });
         }
 
@@ -128,7 +128,7 @@ export function getDirectGatewayRepairAdvice(
             priority: "secondary",
             href: input.canManageServers ? "/servers" : null,
             hrefLabel: t("directGatewayAdvice.hrefLabel.nodeList"),
-            tone: "amber",
+            tone: "warning",
           });
         }
       }

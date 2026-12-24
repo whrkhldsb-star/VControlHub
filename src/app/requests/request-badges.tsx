@@ -1,9 +1,10 @@
 /** The badges, origin chips and info blocks of the requests page and its cards. */
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { StatusBadge, type StatusTone } from "@/components/status-badge";
+import { StatusBadge } from "@/components/status-badge";
 import { labelOr, type Locale } from "@/lib/i18n/core";
 import { t } from "@/lib/i18n/translations";
+import type { Tone } from "@/lib/ui/classes";
 
 export const getRequestStatusLabel = (status: string, locale: Locale) => labelOr((key) => t(key, locale), `requestsPage.status.${status}`, status);
 
@@ -12,7 +13,7 @@ const AI_ORIGINS = new Set<string>(["AI_CHAT", "AI_AUTOMATION"]);
 
 /** Where a request came from, by its recorded origin: a deployment is a deployment, never "AI". */
 export function OriginBadge({ origin, label }: { origin: string; label: string }) {
-	const tone: StatusTone = AI_ORIGINS.has(origin)
+	const tone: Tone = AI_ORIGINS.has(origin)
 		? "accent"
 		: origin === "DEPLOYMENT" || origin === "DEPLOYMENT_ROLLBACK"
 			? "info"

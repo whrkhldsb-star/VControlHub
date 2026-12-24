@@ -13,8 +13,8 @@ import type { TicketWorkspaceBoard, TicketWorkspacePage, TicketWorkspaceTicket }
 import { labelOr } from "@/lib/i18n/core";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { formatDateTime } from "@/lib/datetime/format";
-import { UI_INPUT } from "@/lib/ui/classes";
-import { StatusBadge, type StatusTone } from "@/components/status-badge";
+import { UI_INPUT, type Tone } from "@/lib/ui/classes";
+import { StatusBadge } from "@/components/status-badge";
 import { Badge, SegmentedControl } from "@/components/ui-primitives";
 import { Pagination } from "@/components/pagination";
 import { CountBadge, EmptyState } from "@/components/page-shell";
@@ -47,14 +47,14 @@ const PRIORITIES = ["LOW", "NORMAL", "HIGH", "URGENT"] as const;
 const CATEGORIES = ["incident", "request", "question", "feedback"] as const;
 const SLA_STATUSES: SlaStatus[] = ["ok", "warning", "breached", "none"];
 
-const statusTone: Record<string, StatusTone> = {
+const statusTone: Record<string, Tone> = {
   OPEN: "accent",
   IN_PROGRESS: "warning",
   RESOLVED: "success",
   CLOSED: "neutral",
 };
 
-const slaTone: Record<Exclude<SlaStatus, "none">, StatusTone> = {
+const slaTone: Record<Exclude<SlaStatus, "none">, Tone> = {
   ok: "success",
   warning: "warning",
   breached: "danger",

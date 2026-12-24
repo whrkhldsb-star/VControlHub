@@ -40,7 +40,7 @@ export function PendingUninstallDialog({
 					<>
 						<p>{t("qsPage.uninstallBody", { name: pending.name })}</p>
 						<label
-							data-tone="rose"
+							data-tone="danger"
 							className="mt-4 flex items-start gap-3 rounded-xl border border-[var(--danger-border)] p-3 text-sm text-[var(--danger)]"
 						>
 							<input

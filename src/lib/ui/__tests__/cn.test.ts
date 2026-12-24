@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { cn } from "@/lib/ui/cn";
-import { UI_INPUT, UI_LABEL, UI_TONE } from "@/lib/ui/classes";
+import { TONE_CLASS, UI_INPUT, UI_LABEL } from "@/lib/ui/classes";
 
 describe("cn", () => {
 	it("joins truthy class names", () => {
@@ -40,11 +40,11 @@ describe("ui classes", () => {
 	});
 
 	it("uses design tokens instead of hard-coded white/black", () => {
-		for (const fragment of [UI_INPUT, UI_LABEL, ...Object.values(UI_TONE)]) {
+		for (const fragment of [UI_INPUT, UI_LABEL, ...Object.values(TONE_CLASS)]) {
 			expect(fragment).not.toMatch(/text-white|border-white|bg-black|bg-white/);
 		}
 		expect(UI_LABEL).toBe("ui-label");
 		expect(UI_INPUT).toBe("ui-control");
-		expect(UI_TONE.danger).toContain("var(--danger-bg)");
+		expect(TONE_CLASS.danger).toContain("var(--danger-bg)");
 	});
 });

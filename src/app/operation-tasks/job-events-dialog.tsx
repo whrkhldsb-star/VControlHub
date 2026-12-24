@@ -12,7 +12,8 @@ import { ActionButton } from "@/components/action-button";
 import { InlineLoading, Notice } from "@/components/ui-primitives";
 import { RefreshCw } from "@/components/icons";
 import { Dialog } from "@/components/ui/dialog";
-import { StatusBadge, type StatusTone } from "@/components/status-badge";
+import { StatusBadge } from "@/components/status-badge";
+import type { Tone } from "@/lib/ui/classes";
 
 type JobEventLevel = "info" | "warn" | "error";
 
@@ -65,7 +66,7 @@ function levelTone(level: string): JobEventLevel {
  * `data-tone` only carries a background for the seven hue names in globals.css,
  * so `data-tone="warn"` styled nothing — every level badge looked the same.
  */
-const LEVEL_BADGE_TONE: Record<JobEventLevel, StatusTone> = {
+const LEVEL_BADGE_TONE: Record<JobEventLevel, Tone> = {
   info: "info",
   warn: "warning",
   error: "danger",

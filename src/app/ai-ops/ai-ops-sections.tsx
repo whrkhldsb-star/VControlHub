@@ -88,9 +88,9 @@ export function AiOpsSummarySection({ summary, t }: { summary: AiOpsSummary; t: 
 			columns={6}
 			metrics={[
 				{ label: t("aiOpsPage.summary.total"), value: summary.total, detail: <span className="grid gap-0.5">{byMode ? <span>{byMode}</span> : null}<span>{otherStatuses}</span></span> },
-				{ label: t("aiOpsPage.status.ok"), value: count("ok"), tone: "emerald" },
-				{ label: t("aiOpsPage.status.warning"), value: count("warning"), tone: "amber" },
-				{ label: t("aiOpsPage.status.error"), value: count("error"), tone: "rose" },
+				{ label: t("aiOpsPage.status.ok"), value: count("ok"), tone: "success" },
+				{ label: t("aiOpsPage.status.warning"), value: count("warning"), tone: "warning" },
+				{ label: t("aiOpsPage.status.error"), value: count("error"), tone: "danger" },
 				{ label: t("aiOpsPage.summary.lastScanAt"), value: <span className="text-sm font-medium">{formatAiOpsTime(summary.lastScanAt, never, locale)}</span> },
 				{ label: t("aiOpsPage.summary.lastErrorAt"), value: <span className="text-sm font-medium">{formatAiOpsTime(summary.lastErrorAt, never, locale)}</span> },
 			]}

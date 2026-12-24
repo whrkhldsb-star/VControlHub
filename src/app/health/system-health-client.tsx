@@ -86,9 +86,9 @@ export function SystemHealthClient({ initialSystemHealth }: Props) {
 			</Toolbar>
 
 			{systemHealth ? <StatGrid cols={3}>
-				<StatCard label={t("healthPage.status.healthy")} value={systemHealth.summary.healthy} accent accentColor="emerald" />
-				<StatCard label={t("healthPage.status.warning")} value={systemHealth.summary.warning} accent={systemHealth.summary.warning > 0} accentColor="amber" />
-				<StatCard label={t("healthPage.status.critical")} value={systemHealth.summary.critical} accent={systemHealth.summary.critical > 0} accentColor="rose" />
+				<StatCard label={t("healthPage.status.healthy")} value={systemHealth.summary.healthy} accent accentColor="success" />
+				<StatCard label={t("healthPage.status.warning")} value={systemHealth.summary.warning} accent={systemHealth.summary.warning > 0} accentColor="warning" />
+				<StatCard label={t("healthPage.status.critical")} value={systemHealth.summary.critical} accent={systemHealth.summary.critical > 0} accentColor="danger" />
 			</StatGrid> : null}
 
 			{loading ? (

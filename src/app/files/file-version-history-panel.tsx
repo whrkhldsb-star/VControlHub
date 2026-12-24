@@ -184,7 +184,7 @@ export function FileVersionHistoryPanel({
           <ActionButton variant="outline"
             disabled={busyId === "manual"}
             onClick={() => void createManual()}
-            data-tone="cyan">
+            data-tone="accent">
             {busyId === "manual"
               ? t("fileVersionHistory.snapshotPending")
               : t("fileVersionHistory.snapshotNow")}

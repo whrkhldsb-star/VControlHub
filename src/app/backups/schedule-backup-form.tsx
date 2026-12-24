@@ -13,8 +13,8 @@ import type { BackupType } from "@/lib/backup/service";
 import { formatDateTime } from "@/lib/datetime/format";
 import { APP_TIME_ZONE } from "@/lib/datetime/time-zone";
 import { ActionButton } from "@/components/action-button";
-import { Badge, type BadgeTone } from "@/components/ui-primitives";
-import { UI_INPUT } from "@/lib/ui/classes";
+import { Badge } from "@/components/ui-primitives";
+import { UI_INPUT, type Tone } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
 import { describeCronPreview, lastBackupState } from "./schedule-preview";
 import { clearIfUnchanged } from "@/lib/ui/form-draft";
@@ -56,7 +56,7 @@ function getTypeLabel(t: (k: string, vars?: Record<string, string | number>) => 
 	return map[type];
 }
 
-function statusBadgeTone(status: string): BadgeTone {
+function statusBadgeTone(status: string): Tone {
 	if (status ==="ACTIVE") return "success";
 	if (status ==="PAUSED") return "warning";
 	return "danger";

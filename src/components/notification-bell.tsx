@@ -342,7 +342,7 @@ export function NotificationBell() {
 						</div>
 					</div>
 					{feedback && (
-						<div role="alert" data-tone="rose" className="border-b border-[var(--danger-border)] px-4 py-2 text-xs text-[var(--danger)]">
+						<div role="alert" data-tone="danger" className="border-b border-[var(--danger-border)] px-4 py-2 text-xs text-[var(--danger)]">
 							{feedback.message}
 							{listState === "error" && <button type="button" className="ml-2 underline" onClick={() => void fetchList()}>{t("common.retry")}</button>}
 						</div>

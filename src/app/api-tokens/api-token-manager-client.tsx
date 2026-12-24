@@ -14,10 +14,10 @@ import { APP_TIME_ZONE, zonedDateTimeToIso } from "@/lib/datetime/time-zone";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { ActionButton, ButtonLink } from "@/components/action-button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { StatusBadge, type StatusTone } from "@/components/status-badge";
+import { StatusBadge } from "@/components/status-badge";
 import { Badge, CheckboxField, FormField, FormGrid, InlineLoading, Notice } from "@/components/ui-primitives";
 import { Plus } from "@/components/icons";
-import { UI_INPUT } from "@/lib/ui/classes";
+import { UI_INPUT, type Tone } from "@/lib/ui/classes";
 import { copyText } from "@/lib/ui/clipboard";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { useSessionGate } from "@/lib/auth/session-context";
@@ -54,12 +54,12 @@ type Props = {
 type Translate = (k: string, vars?: Record<string, string | number>) => string;
 
 function tokenStatus(t: Translate, token: SafeApiToken) {
-  if (token.revokedAt) return { label: t("apiTokensPage.status.revoked"), tone: "danger" as StatusTone };
+  if (token.revokedAt) return { label: t("apiTokensPage.status.revoked"), tone: "danger" as Tone };
   if (token.expiresAt && new Date(token.expiresAt).getTime() <= Date.now()) {
-    return { label: t("apiTokensPage.status.expired"), tone: "warning" as StatusTone };
+    return { label: t("apiTokensPage.status.expired"), tone: "warning" as Tone };
   }
-  if (!token.team) return { label: t("apiTokensPage.status.unbound"), tone: "warning" as StatusTone };
-  return { label: t("apiTokensPage.status.active"), tone: "success" as StatusTone };
+  if (!token.team) return { label: t("apiTokensPage.status.unbound"), tone: "warning" as Tone };
+  return { label: t("apiTokensPage.status.active"), tone: "success" as Tone };
 }
 
 const scopeLabel = (t: Translate, scope: string) => labelOr(t, `apiTokensPage.scope.${scope}`, scope);
@@ -367,8 +367,8 @@ export function ApiTokenManagerClient({ header, initialPage, pageSize, allowedSc
 
       <StatGrid cols={3}>
         <StatCard label={t("apiTokensPage.stat.total")} value={page.totalTokens} />
-        <StatCard label={t("apiTokensPage.stat.active")} value={page.activeTokens} accentColor="emerald" />
-        <StatCard label={t("apiTokensPage.stat.scopes")} value={allowedScopes.length} accentColor="cyan" />
+        <StatCard label={t("apiTokensPage.stat.active")} value={page.activeTokens} accentColor="success" />
+        <StatCard label={t("apiTokensPage.stat.scopes")} value={allowedScopes.length} accentColor="accent" />
       </StatGrid>
 
       <ListPanel

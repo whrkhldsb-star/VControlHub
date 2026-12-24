@@ -3,7 +3,7 @@ import { OverflowSections } from "./overflow-sections";
 
 import { cn } from "@/lib/ui/cn";
 import { X } from "@/components/icons";
-import { UI_INPUT, UI_LABEL } from "@/lib/ui/classes";
+import { UI_INPUT, UI_LABEL, type Tone } from "@/lib/ui/classes";
 import { browserT, pageLocale } from "@/lib/i18n/browser-translations";
 import { Children, cloneElement, isValidElement, Fragment } from "react";
 import type {
@@ -14,46 +14,14 @@ import type {
 	ReactNode,
 } from "react";
 
-export type BadgeTone =
-	| "accent"
-	| "success"
-	| "warning"
-	| "danger"
-	| "neutral"
-	| "cyan"
-	| "emerald"
-	| "rose"
-	| "amber"
-	| "sky"
-	| "blue"
-	| "violet";
-
-const TONE_STYLES: Record<BadgeTone, string> = {
+/** A tag's border and text; its tint is the [data-tone] background of globals.css. */
+const TONE_STYLES: Record<Tone, string> = {
 	accent: "border-[var(--accent-border)] text-[var(--accent)]",
+	info: "border-[var(--info-border)] text-[var(--info)]",
 	success: "border-[var(--success-border)] text-[var(--success)]",
 	warning: "border-[var(--warning-border)] text-[var(--warning)]",
 	danger: "border-[var(--danger-border)] text-[var(--danger)]",
 	neutral: "border-[var(--border)] text-[var(--text-muted)]",
-	cyan: "border-[var(--accent-border)] text-[var(--accent)]",
-	emerald: "border-[var(--success-border)] text-[var(--success)]",
-	rose: "border-[var(--danger-border)] text-[var(--danger)]",
-	amber: "border-[var(--warning-border)] text-[var(--warning)]",
-	sky: "border-[var(--accent-border)] text-[var(--accent)]",
-	blue: "border-[var(--accent-border)] text-[var(--accent)]",
-	violet: "border-[var(--accent-border)] text-[var(--accent)]",
-};
-
-/**
- * `data-tone` supplies the tinted background, and globals.css only defines
- * `--tone-bg` for the seven hue names — so `tone="warning"` rendered the same
- * border and text as `tone="amber"` but with no background at all. Map the
- * semantic aliases onto their hue so the two spellings really are equivalent.
- */
-const TONE_BACKGROUND_ALIAS: Partial<Record<BadgeTone, BadgeTone>> = {
-	accent: "cyan",
-	success: "emerald",
-	warning: "amber",
-	danger: "rose",
 };
 
 export function Badge({
@@ -62,12 +30,12 @@ export function Badge({
 	className,
 	...rest
 }: {
-	tone?: BadgeTone;
+	tone?: Tone;
 	children: ReactNode;
 } & HTMLAttributes<HTMLSpanElement>) {
 	return (
 		<span
-			data-tone={TONE_BACKGROUND_ALIAS[tone] ?? tone}
+			data-tone={tone}
 			className={cn(
 				"inline-flex max-w-full items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs font-medium leading-4",
 				TONE_STYLES[tone],
@@ -137,7 +105,7 @@ export function ProgressBar({
 	value: number;
 	label?: string;
 	max?: number;
-	tone?: BadgeTone;
+	tone?: Tone;
 	height?: "sm" | "md";
 	className?: string;
 }) {
@@ -146,17 +114,11 @@ export function ProgressBar({
 	const percentage = (safeValue / safeMax) * 100;
 	const color = {
 		accent: "var(--accent)",
+		info: "var(--info)",
 		success: "var(--success)",
 		warning: "var(--warning)",
 		danger: "var(--danger)",
 		neutral: "var(--text-muted)",
-		cyan: "var(--accent)",
-		emerald: "var(--success)",
-		rose: "var(--danger)",
-		amber: "var(--warning)",
-		sky: "var(--accent)",
-		blue: "var(--accent)",
-		violet: "var(--accent)",
 	}[tone];
 	return (
 		<div
@@ -584,7 +546,8 @@ export function FormField({
 	);
 }
 
-export type NoticeTone = "info" | "success" | "warning" | "danger" | "neutral";
+/** A notice is never in the accent: that is the colour of commands and links. */
+type NoticeTone = Exclude<Tone, "accent">;
 
 const NOTICE_STYLES: Record<NoticeTone, string> = {
 	info: "border-[var(--info-border)] bg-[var(--info-bg)] text-[var(--info)]",

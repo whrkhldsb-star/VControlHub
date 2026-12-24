@@ -28,7 +28,7 @@ import type {
 } from "@/lib/cost/types";
 import { ActionButton } from "@/components/action-button";
 import { Pagination } from "@/components/pagination";
-import { UI_TONE } from "@/lib/ui/classes";
+import { TONE_CLASS } from "@/lib/ui/classes";
 import { Plus } from "@/components/icons";
 
 type Props = {
@@ -151,7 +151,7 @@ export function CostPageClient({
 								{t("costPage.summary.range", { start: summary.rangeStart, end: summary.rangeEnd })}
 							</div>
 							{summary.otherCurrencies.length > 0 ? (
-								<div className={`mt-2 rounded-lg border px-2 py-1.5 text-xs ${UI_TONE.warning}`}>
+								<div className={`mt-2 rounded-lg border px-2 py-1.5 text-xs ${TONE_CLASS.warning}`}>
 									{t("costPage.summary.otherCurrencies", {
 										// Each amount says what its number in brackets counts; "、" read as a stray mark in English.
 										detail: summary.otherCurrencies

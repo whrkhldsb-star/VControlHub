@@ -27,7 +27,7 @@ export function PermanentDeleteButton({
     return (
       <ActionButton variant="danger"
         onClick={() => setConfirming(true)}
-        data-tone="rose"
+        data-tone="danger"
       >
         {t("filesPage.actions.permanentDelete")}
       </ActionButton>
@@ -45,7 +45,7 @@ export function PermanentDeleteButton({
       <ActionButton variant="danger"
         type="submit"
         disabled={pending}
-        data-tone="rose">
+        data-tone="danger">
         {pending ? t("common.executing") : t("common.confirmDelete")}
       </ActionButton>
       <ActionButton variant="secondary"

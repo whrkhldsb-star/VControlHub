@@ -194,10 +194,10 @@ export function QuickServicesClient({
 		.filter((source) => source.lastSyncAt)
 		.sort((a, b) => new Date(b.lastSyncAt ?? 0).getTime() - new Date(a.lastSyncAt ?? 0).getTime())[0];
 	const nextAction = errorItems.length > 0
-		? { label: t("qsPage.viewErrorServices"), tab:"installed" as Tab, tone:"rose" }
+		? { label: t("qsPage.viewErrorServices"), tab:"installed" as Tab, tone:"danger" }
 		: runningItems.length > 0
-			? { label: t("qsPage.manageRunningServices"), tab:"installed" as Tab, tone:"emerald" }
-			: { label: t(blocked ? "qsPage.browseCatalog" : "qsPage.installRecommendedServices"), tab:"store" as Tab, tone:"cyan" };
+			? { label: t("qsPage.manageRunningServices"), tab:"installed" as Tab, tone:"success" }
+			: { label: t(blocked ? "qsPage.browseCatalog" : "qsPage.installRecommendedServices"), tab:"store" as Tab, tone:"accent" };
 	const renderServiceCard = (item: CatalogItem, cardTab: Tab, keyPrefix = "") => {
 		const pendingJob = pendingJobs.find((job) => job.slug === item.slug);
 		return (
@@ -291,7 +291,7 @@ export function QuickServicesClient({
 							</div>
 							<ActionButton
 								size="sm"
-								variant={nextAction.tone === "rose" ? "danger" : "secondary"}
+								variant={nextAction.tone === "danger" ? "danger" : "secondary"}
 								onClick={() => selectTab(nextAction.tab)}
 							>
 								{nextAction.label}

@@ -12,10 +12,10 @@ import { useResourcePolling } from "@/lib/http/use-resource-polling";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { ActionButton } from "@/components/action-button";
-import { StatusBadge, type StatusTone } from "@/components/status-badge";
+import { StatusBadge } from "@/components/status-badge";
 import { Disclosure } from "@/components/ui/disclosure";
 import { InlineLoading, Notice } from "@/components/ui-primitives";
-import { UI_INPUT } from "@/lib/ui/classes";
+import { UI_INPUT, type Tone } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
 
 type CapacityRisk = "ok" | "watch" | "warning" | "critical" | "insufficient_data";
@@ -66,7 +66,7 @@ const RISK_TEXT: Record<CapacityRisk, string> = {
   insufficient_data: "text-[var(--text-muted)]",
 };
 
-const RISK_BADGE_TONE: Record<CapacityRisk, StatusTone> = {
+const RISK_BADGE_TONE: Record<CapacityRisk, Tone> = {
   ok: "success",
   watch: "neutral",
   warning: "warning",

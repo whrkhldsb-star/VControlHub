@@ -1,7 +1,7 @@
 /** Pure helpers / tone maps for the health dashboard. */
 
 import type { SystemHealthReport, SystemHealthStatus } from "./health-types";
-import type { BadgeTone } from "@/components/ui-primitives";
+import type { Tone } from "@/lib/ui/classes";
 
 export type { SystemHealthStatus };
 
@@ -116,7 +116,7 @@ export function usageColor(val: number | undefined, warn = 80, crit = 95): strin
 
 /** Tone equivalent of usageBarColor, for the shared ProgressBar primitive.
  *  undefined → "neutral" (rendered at 0 width, so never visible). */
-export function usageBarTone(val: number | undefined, warn = 80, crit = 95): BadgeTone {
+export function usageBarTone(val: number | undefined, warn = 80, crit = 95): Tone {
 	if (val === undefined) return "neutral";
 	if (val >= crit) return "danger";
 	if (val >= warn) return "warning";

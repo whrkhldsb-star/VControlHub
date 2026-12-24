@@ -283,7 +283,7 @@ export function ServerCreateForm({
       <ServerSyncTargetAuthField id="serverSyncTargetAuth" />
       {/* The switch has a label of its own. As one <label> around the whole block, a click on a hint or on
           the names of the two fields below ticked the box, and those fields' labels sat inside another label. */}
-      <div data-tone="cyan" data-inset className="p-4">
+      <div data-tone="accent" data-inset className="p-4">
         <div className="flex items-start gap-3">
           <input
             id="enableDirectGateway"

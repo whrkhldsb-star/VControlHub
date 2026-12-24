@@ -448,7 +448,7 @@ names). The test fails on either.
 tokens'.
 
 `src/components/__tests__/data-tone-vocabulary.test.ts` keeps `data-tone` to
-the hue names that `globals.css` defines.
+the tone names (`Tone` in `src/lib/ui/classes.ts`) that `globals.css` defines.
 `src/__tests__/indentation-consistency.test.ts` fails when a source file mixes
 tab and space indentation; follow the style of the file you are editing (new
 files use tabs) and run `npm run indent:fix -- <file>` to normalise a file to

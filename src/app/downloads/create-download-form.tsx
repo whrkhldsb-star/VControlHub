@@ -200,7 +200,7 @@ export function CreateDownloadForm({
 			)}
 
 			<div
-				data-tone="cyan"
+				data-tone="accent"
 				data-inset className="px-4 py-3 text-xs leading-5 text-[var(--text-secondary)]"
 			>
 				<p className="font-medium">

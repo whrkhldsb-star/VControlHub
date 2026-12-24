@@ -3,18 +3,18 @@
 import type { MouseEvent } from "react";
 import type { DownloadTask } from "./downloads-shared";
 import { getCategories, getStatusLabel, formatSpeed, urlTypeLabel } from "./downloads-shared";
-import { UI_INPUT } from "@/lib/ui/classes";
+import { UI_INPUT, type Tone } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
 import { formatBytes } from "@/lib/format/bytes";
 import { ActionButton, ButtonLink } from "@/components/action-button";
-import { StatusBadge, type StatusTone } from "@/components/status-badge";
+import { StatusBadge } from "@/components/status-badge";
 import { formatDateTime } from "@/lib/datetime/format";
 import type { Locale } from "@/lib/i18n/translations";
 import { Badge, Notice, ProgressBar } from "@/components/ui-primitives";
 import { File, Folder, HardDrive, ImageIcon, Music2, RefreshCw, Server, User, Video } from "@/components/icons";
 import { folderHref } from "@/lib/ui/deep-links";
 
-const statusBadge: Record<string, StatusTone> = {
+const statusBadge: Record<string, Tone> = {
 	PENDING: "warning",
 	RUNNING: "accent",
 	COMPLETED: "success",

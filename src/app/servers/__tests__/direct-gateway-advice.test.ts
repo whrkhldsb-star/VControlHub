@@ -91,7 +91,7 @@ describe("getDirectGatewayRepairAdvice", () => {
   });
 
   it("7. shows a 'safe transport' banner (loopback bind) instead of the doc note when no other advice", () => {
-    // 直连已就位 + loopback bind → risk=safe 触发 emerald secondary
+    // 直连已就位 + loopback bind → risk=safe 触发 success secondary
     // banner。设计取舍：安全状态下不重复追加"边界文档"secondary，避免噪音。
     const advice = getDirectGatewayRepairAdvice(t, {
       ...baseInput,
@@ -105,7 +105,7 @@ describe("getDirectGatewayRepairAdvice", () => {
     });
     expect(advice).toHaveLength(1);
     expect(advice[0]!.title).toBe("直连传输安全");
-    expect(advice[0]!.tone).toBe("emerald");
+    expect(advice[0]!.tone).toBe("success");
     expect(advice[0]!.priority).toBe("secondary");
   });
 
@@ -124,7 +124,7 @@ describe("getDirectGatewayRepairAdvice", () => {
     });
     expect(advice).toHaveLength(1);
     expect(advice[0]!.title).toBe("直连传输安全");
-    expect(advice[0]!.tone).toBe("emerald");
+    expect(advice[0]!.tone).toBe("success");
   });
 
   it("hides '/servers' anchor when user cannot manage servers (rule 1 still shown)", () => {
@@ -161,7 +161,7 @@ describe("TR-002 R3 risk banner", () => {
     canManageServers: true,
   };
 
-  it("emits a safe emerald banner when bind is loopback + http", () => {
+  it("emits a safe success banner when bind is loopback + http", () => {
     const advice = getDirectGatewayRepairAdvice(t, {
       ...enabledInput,
       directGateway: {
@@ -175,11 +175,11 @@ describe("TR-002 R3 risk banner", () => {
     const banner = advice.find((a) => a.title === "直连传输安全");
     expect(banner).toBeDefined();
     expect(banner?.priority).toBe("secondary");
-    expect(banner?.tone).toBe("emerald");
+    expect(banner?.tone).toBe("success");
     expect(banner?.href).toBeNull();
   });
 
-  it("emits an amber warning banner when bind is 0.0.0.0 + https", () => {
+  it("emits a warning banner when bind is 0.0.0.0 + https", () => {
     const advice = getDirectGatewayRepairAdvice(t, {
       ...enabledInput,
       directGateway: {
@@ -192,7 +192,7 @@ describe("TR-002 R3 risk banner", () => {
     });
     const banner = advice.find((a) => a.title.startsWith("直连传输"));
     expect(banner).toBeDefined();
-    expect(banner?.tone).toBe("amber");
+    expect(banner?.tone).toBe("warning");
     expect(banner?.priority).toBe("primary");
     // In the page's language, with the address and the port of this gateway: the sentence was the library's
     // English one, "Listening on 0.0.0.0 but via https/Caddy reverse proxy; …; Confirm Caddy has TLS …".
@@ -212,7 +212,7 @@ describe("TR-002 R3 risk banner", () => {
     });
     const banner = advice.find((a) => a.title.startsWith("直连传输"));
     expect(banner).toBeDefined();
-    expect(banner?.tone).toBe("rose");
+    expect(banner?.tone).toBe("danger");
     expect(banner?.priority).toBe("primary");
     expect(banner?.detail).not.toMatch(/[A-Za-z]{6,} [a-z]{3,} [a-z]{3,}/);
     expect(banner?.detail).toContain("直连网关监听 0.0.0.0 并以 HTTP 明文对外提供");
@@ -225,13 +225,13 @@ describe("TR-002 R3 risk banner", () => {
       ...enabledInput,
       directGateway: { enabled: true, publicUrl: "http://[2001:db8::10]:40022", port: 40022, bindAddress: "::", publicProtocol: "http" },
     });
-    const banner = advice.find((a) => a.tone === "rose");
+    const banner = advice.find((a) => a.tone === "danger");
     expect(banner?.detail).toContain("listens on :: and is served over plain HTTP");
     expect(banner?.detail).toContain("port 40022");
     expect(banner?.detail).not.toContain("31888");
   });
 
-  it("adds an amber 'scheme unrecognized' secondary hint when protocol is unknown", () => {
+  it("adds a warning 'scheme unrecognized' secondary hint when protocol is unknown", () => {
     const advice = getDirectGatewayRepairAdvice(t, {
       ...enabledInput,
       directGateway: {
@@ -244,7 +244,7 @@ describe("TR-002 R3 risk banner", () => {
     });
     const hint = advice.find((a) => a.title === "公网入口协议未识别");
     expect(hint).toBeDefined();
-    expect(hint?.tone).toBe("amber");
+    expect(hint?.tone).toBe("warning");
     expect(hint?.priority).toBe("secondary");
   });
 
@@ -275,6 +275,6 @@ describe("TR-002 R3 risk banner", () => {
     });
     const banner = advice.find((a) => a.title === "直连传输安全");
     expect(banner).toBeDefined();
-    expect(banner?.tone).toBe("emerald");
+    expect(banner?.tone).toBe("success");
   });
 });

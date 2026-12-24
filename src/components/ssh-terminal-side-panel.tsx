@@ -107,7 +107,7 @@ export function SshTerminalSidePanel({
 					<ActionButton variant="outline"
 						onClick={addFavorite}
 						aria-label={t("sshTerminalModal.favoritesAdd")}
-						data-tone="cyan" className="min-h-11 min-w-11 shrink-0 !px-2 !py-1 !text-[13px]"
+						data-tone="accent" className="min-h-11 min-w-11 shrink-0 !px-2 !py-1 !text-[13px]"
 					>
 						+
 					</ActionButton>
@@ -228,7 +228,7 @@ export function SshTerminalSidePanel({
 						onClick={() => onFontSizeChange(fontSize - 1)}
 						disabled={fontSize <= MIN_SSH_TERMINAL_FONT_SIZE}
 						aria-label={t("sshTerminalModal.fontSizeDecrease")}
-						data-tone="cyan" className="min-h-11 min-w-11 shrink-0 !px-2 !py-1 !text-[13px]"
+						data-tone="accent" className="min-h-11 min-w-11 shrink-0 !px-2 !py-1 !text-[13px]"
 					>
 						A−
 					</ActionButton>
@@ -239,7 +239,7 @@ export function SshTerminalSidePanel({
 						onClick={() => onFontSizeChange(fontSize + 1)}
 						disabled={fontSize >= MAX_SSH_TERMINAL_FONT_SIZE}
 						aria-label={t("sshTerminalModal.fontSizeIncrease")}
-						data-tone="cyan" className="min-h-11 min-w-11 shrink-0 !px-2 !py-1 !text-[13px]"
+						data-tone="accent" className="min-h-11 min-w-11 shrink-0 !px-2 !py-1 !text-[13px]"
 					>
 						A+
 					</ActionButton>
@@ -268,7 +268,7 @@ export function SshTerminalSidePanel({
 				<h4 className="ui-title-caption mb-2">
 					{t("sshTerminalModal.terminalStateTitle")}
 				</h4>
-				<ActionButton variant="outline" onClick={onResetTerminal} data-tone="cyan" className="min-h-11 w-full !text-[13px]">
+				<ActionButton variant="outline" onClick={onResetTerminal} data-tone="accent" className="min-h-11 w-full !text-[13px]">
 					{t("sshTerminalModal.resetTerminal")}
 				</ActionButton>
 				<p className="mt-2 text-xs leading-5 text-[var(--text-muted)]">{t("sshTerminalModal.resetTerminalHint")}</p>

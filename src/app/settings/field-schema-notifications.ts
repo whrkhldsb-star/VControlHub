@@ -10,7 +10,7 @@ export const NOTIFICATION_SETTINGS_SECTIONS: SectionDef[] = [
 			? "settingsClient.schema.section.smtp.description.enabled"
 			: "settingsClient.schema.section.smtp.description.disabled"),
 		badgeKey: (s) => (s["smtp.enabled"] === "true" ? "settingsClient.schema.badge.enabled" : "settingsClient.schema.badge.disabled"),
-		badgeTone: (s) => (s["smtp.enabled"] === "true" ? "emerald" : "slate"),
+		badgeTone: (s) => (s["smtp.enabled"] === "true" ? "success" : "neutral"),
 		defaultOpen: false,
 		asForm: true,
 		layout: "grid-2",
@@ -101,7 +101,7 @@ export const NOTIFICATION_SETTINGS_SECTIONS: SectionDef[] = [
 			? "settingsClient.schema.section.telegram.description.enabled"
 			: "settingsClient.schema.section.telegram.description.disabled"),
 		badgeKey: (s) => (s["telegram.enabled"] === "true" ? "settingsClient.schema.badge.enabled" : "settingsClient.schema.badge.disabled"),
-		badgeTone: (s) => (s["telegram.enabled"] === "true" ? "emerald" : "slate"),
+		badgeTone: (s) => (s["telegram.enabled"] === "true" ? "success" : "neutral"),
 		defaultOpen: false,
 		asForm: true,
 		layout: "grid-2",

@@ -174,7 +174,7 @@ export function DeploymentExportPanel() {
 
       {result && (
         <div
-          data-tone="cyan"
+          data-tone="accent"
           data-inset className="mt-4 p-4"
         >
           <div className="flex flex-wrap items-center justify-between gap-3">

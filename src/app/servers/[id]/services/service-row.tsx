@@ -3,15 +3,16 @@
 import { ActionButton, ButtonLink } from "@/components/action-button";
 import { RowActions, type RowAction } from "@/components/row-actions-menu";
 import { IconBell } from "@/components/nav-icons";
-import { StatusBadge, type StatusTone } from "@/components/status-badge";
+import { StatusBadge } from "@/components/status-badge";
 import { formatDateTime } from "@/lib/datetime/format";
 import { useI18n } from "@/lib/i18n/use-locale";
 import type { ManagedService, ServiceAction, ServiceState } from "@/lib/server-services/types";
 import type { ServiceWatchDto } from "@/lib/server-services/watch-types";
 import { askAiHref, commandRequestHref } from "@/lib/ui/deep-links";
 import type { TrackedServiceCommand } from "./use-service-commands";
+import type { Tone } from "@/lib/ui/classes";
 
-const TONES: Record<ServiceState, StatusTone> = {
+const TONES: Record<ServiceState, Tone> = {
 	running: "success", exited: "neutral", stopped: "neutral", failed: "danger",
 	restarting: "warning", starting: "info", stopping: "info", paused: "warning",
 };

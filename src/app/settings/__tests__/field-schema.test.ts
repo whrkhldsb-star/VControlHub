@@ -136,14 +136,14 @@ describe("SMTP dynamic schema", () => {
 		const badgeKey = typeof smtp.badgeKey === "function" ? smtp.badgeKey(baseSettings) : smtp.badgeKey;
 		const tone = typeof smtp.badgeTone === "function" ? smtp.badgeTone(baseSettings) : smtp.badgeTone;
 		expect(badgeKey).toBe("settingsClient.schema.badge.disabled");
-		expect(tone).toBe("slate");
+		expect(tone).toBe("neutral");
 	});
 
-	it("flips the badgeKey to 'enabled' + emerald when smtp is on", () => {
+	it("flips the badgeKey to 'enabled' + success when smtp is on", () => {
 		const badgeKey = typeof smtp.badgeKey === "function" ? smtp.badgeKey(enabledSettings) : smtp.badgeKey;
 		const tone = typeof smtp.badgeTone === "function" ? smtp.badgeTone(enabledSettings) : smtp.badgeTone;
 		expect(badgeKey).toBe("settingsClient.schema.badge.enabled");
-		expect(tone).toBe("emerald");
+		expect(tone).toBe("success");
 	});
 
 	it("disables connection fields when smtp is off and enables them when on", () => {

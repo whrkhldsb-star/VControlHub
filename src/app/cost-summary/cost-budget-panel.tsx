@@ -18,7 +18,7 @@ import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import type { CostBudgetRecord, CostCategory, CostCurrency } from "@/lib/cost/types";
 import { CATEGORIES, formatAmount, inputClass, plainAmount } from "./cost-page-shared";
 import { getErrorMessage } from "@/lib/http/error-message";
-import { UI_TONE } from "@/lib/ui/classes";
+import { TONE_CLASS } from "@/lib/ui/classes";
 import { persistBudgetDraft, restoreBudgetDraft, type BudgetDraft, type BudgetFormValues } from "./budget-draft";
 
 export type { BudgetFormValues } from "./budget-draft";
@@ -422,7 +422,7 @@ export function CostBudgetPanel({
                 </span>
               </p>
               {budget.otherCurrencyUsage.length > 0 ? (
-                <p className={`mt-2 rounded-lg border px-2 py-1.5 text-xs ${UI_TONE.warning}`}>
+                <p className={`mt-2 rounded-lg border px-2 py-1.5 text-xs ${TONE_CLASS.warning}`}>
                   {t("costPage.budget.otherCurrencies", {
                     // Each amount says what its number in brackets counts; "、" read as a stray mark in English.
                     detail: budget.otherCurrencyUsage

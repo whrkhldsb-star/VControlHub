@@ -91,7 +91,7 @@ A component a second page folder needs moves here, into a folder of its domain
 ## Shared class utilities (`src/lib/ui/`)
 
 - `cn` — tiny className combiner (no clsx/tailwind-merge: it does not resolve conflicting utilities, so size and colour belong in component props).
-- `classes` — `UI_INPUT`, `UI_LABEL` and the `UI_TONE` map; everything else has a component or data attribute.
+- `classes` — `UI_INPUT`, `UI_LABEL`, the `Tone` names (accent, info, success, warning, danger, neutral) and `TONE_CLASS`; everything else has a component or data attribute.
 - `shell-preferences` — sidebar collapse, pins, open groups and recent pages (localStorage + the `vch-sidebar` cookie).
 
 ## UI System Reference

@@ -40,7 +40,7 @@ export const OFFSITE_SETTINGS_SECTIONS: SectionDef[] = [
 			? "settingsClient.schema.section.offsite.description.enabled"
 			: "settingsClient.schema.section.offsite.description.disabled"),
 		badgeKey: (s) => (s["offsite.enabled"] === "true" ? "settingsClient.schema.badge.enabled" : "settingsClient.schema.badge.disabled"),
-		badgeTone: (s) => (s["offsite.enabled"] === "true" ? "emerald" : "slate"),
+		badgeTone: (s) => (s["offsite.enabled"] === "true" ? "success" : "neutral"),
 		defaultOpen: false,
 		asForm: true,
 		layout: "grid-2",
@@ -155,7 +155,7 @@ export const AI_OPS_SETTINGS_SECTIONS: SectionDef[] = [
 			? "settingsClient.schema.section.aiOps.description.autonomous"
 			: "settingsClient.schema.section.aiOps.description.recommendation"),
 		badgeKey: (s) => (s["ai.ops.mode"] === "autonomous" ? "settingsClient.schema.badge.aiOps.autonomous" : "settingsClient.schema.badge.aiOps.recommendation"),
-		badgeTone: (s) => (s["ai.ops.mode"] === "autonomous" ? "amber" : "cyan"),
+		badgeTone: (s) => (s["ai.ops.mode"] === "autonomous" ? "warning" : "accent"),
 		defaultOpen: false,
 		saveMessageKey: "settingsClient.schema.section.aiOps.saveMessage",
 		fields: [

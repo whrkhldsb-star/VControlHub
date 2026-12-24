@@ -149,8 +149,8 @@ export function DashboardServerHero({ summary }: { summary: DashboardServerSumma
       title={t("dashboard.server-hero.title", { count: summary.enabled })}
       description={t("dashboard.server-hero.description", { total: summary.total, sshKey: summary.sshKey, gateway: summary.directGateway })}
       metrics={[
-        { label: onlineLabel, value: String(summary.enabled), tone: summary.enabled > 0 ? "emerald" : undefined },
-        { label: disabledLabel, value: String(summary.disabled), tone: summary.disabled > 0 ? "amber" : undefined },
+        { label: onlineLabel, value: String(summary.enabled), tone: summary.enabled > 0 ? "success" : undefined },
+        { label: disabledLabel, value: String(summary.disabled), tone: summary.disabled > 0 ? "warning" : undefined },
         { label: sshLabel, value: `${summary.sshKey}/${summary.total}` },
         { label: gatewayLabel, value: String(summary.directGateway) },
       ]}
@@ -201,9 +201,9 @@ export function DashboardStatsSection({ storage, queue }: { storage: DashboardSt
         title={queueTitle}
         columns={4}
         metrics={[
-          { label: pending, value: String(queue.pendingApprovals), tone: queue.pendingApprovals > 0 ? "amber" : undefined, href: "/requests" },
-          { label: downloads, value: downloadValue, tone: active ? "cyan" : undefined, detail: counts ? [downloadDetail, t("dashboard.downloadHistoryWindow")].filter(Boolean).join(" · ") : undefined, href: "/downloads" },
-          { label: t("dashboard.unread-notifications"), value: String(queue.unreadNotifications), tone: queue.unreadNotifications > 0 ? "amber" : undefined, href: "/notifications" },
+          { label: pending, value: String(queue.pendingApprovals), tone: queue.pendingApprovals > 0 ? "warning" : undefined, href: "/requests" },
+          { label: downloads, value: downloadValue, tone: active ? "accent" : undefined, detail: counts ? [downloadDetail, t("dashboard.downloadHistoryWindow")].filter(Boolean).join(" · ") : undefined, href: "/downloads" },
+          { label: t("dashboard.unread-notifications"), value: String(queue.unreadNotifications), tone: queue.unreadNotifications > 0 ? "warning" : undefined, href: "/notifications" },
           { label: t("dashboard.active-schedules"), value: String(queue.activeScheduledTasks), href: "/scheduled-tasks" },
         ]}
       />
@@ -232,10 +232,10 @@ export function DashboardQuickLinks({ pendingApprovals, downloads, unreadNotific
     <section data-dashboard-widget="quick-links" className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
       {visible?.servers !== false && <QuickLink href="/servers" title={labels.servers} desc={labels.serversDesc} icon={<IconServer />} />}
       {visible?.storage !== false && <QuickLink href="/files" title={labels.files} desc={labels.filesDesc} icon={<IconFolder />} />}
-      {visible?.storage !== false && <QuickLink href="/downloads" title={labels.downloads} desc={labels.downloadsDesc} icon={<IconDownload />} badge={downloads && downloads.running > 0 ? t("dashboard.count.running", { count: downloads.running }) : undefined} badgeColor="cyan" />}
-      {visible?.commands !== false && <QuickLink href="/requests" title={labels.approvals} desc={labels.approvalsDesc} icon={<IconBadgeCheck />} badge={pendingApprovals > 0 ? t("dashboard.count.pending", { count: pendingApprovals }) : undefined} badgeColor="amber" />}
-      {visible?.commands !== false && <QuickLink href="/scheduled-tasks" title={labels.scheduled} desc={labels.scheduledDesc} icon={<IconCalendarClock />} badge={activeScheduledTasks > 0 ? t("dashboard.count.active", { count: activeScheduledTasks }) : undefined} badgeColor="cyan" />}
-      <QuickLink href="/notifications" title={labels.notifications} desc={labels.notificationsDesc} icon={<IconBell />} badge={unreadNotifications > 0 ? t("dashboard.count.unread", { count: unreadNotifications }) : undefined} badgeColor="amber" />
+      {visible?.storage !== false && <QuickLink href="/downloads" title={labels.downloads} desc={labels.downloadsDesc} icon={<IconDownload />} badge={downloads && downloads.running > 0 ? t("dashboard.count.running", { count: downloads.running }) : undefined} badgeTone="accent" />}
+      {visible?.commands !== false && <QuickLink href="/requests" title={labels.approvals} desc={labels.approvalsDesc} icon={<IconBadgeCheck />} badge={pendingApprovals > 0 ? t("dashboard.count.pending", { count: pendingApprovals }) : undefined} badgeTone="warning" />}
+      {visible?.commands !== false && <QuickLink href="/scheduled-tasks" title={labels.scheduled} desc={labels.scheduledDesc} icon={<IconCalendarClock />} badge={activeScheduledTasks > 0 ? t("dashboard.count.active", { count: activeScheduledTasks }) : undefined} badgeTone="accent" />}
+      <QuickLink href="/notifications" title={labels.notifications} desc={labels.notificationsDesc} icon={<IconBell />} badge={unreadNotifications > 0 ? t("dashboard.count.unread", { count: unreadNotifications }) : undefined} badgeTone="warning" />
     </section>
   );
 }
@@ -320,7 +320,7 @@ export function DashboardRecentActivity({ recentRequests, recentAuditLogs }: { r
   );
 }
 
-function QuickLink({ href, title, desc, icon, badge, badgeColor }: { href: string; title: string; desc: string; icon: React.ReactNode; badge?: string; badgeColor?: "cyan" | "amber" }) {
+function QuickLink({ href, title, desc, icon, badge, badgeTone = "warning" }: { href: string; title: string; desc: string; icon: React.ReactNode; badge?: string; badgeTone?: "accent" | "warning" }) {
   return (
     <Link
       data-card
@@ -333,7 +333,7 @@ function QuickLink({ href, title, desc, icon, badge, badgeColor }: { href: strin
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-2">
           <span className="text-sm font-semibold text-[var(--text-primary)]">{title}</span>
-          {badge ? <StatusBadge tone={badgeColor === "cyan" ? "accent" : "warning"}>{badge}</StatusBadge> : null}
+          {badge ? <StatusBadge tone={badgeTone}>{badge}</StatusBadge> : null}
         </span>
         <span className="mt-0.5 block text-[13px] leading-5 text-[var(--text-muted)]">{desc}</span>
       </span>

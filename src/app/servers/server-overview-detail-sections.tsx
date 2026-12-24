@@ -100,32 +100,32 @@ export function OsDialectSection({
 }
 
 // Advice 项的 tone 决定背景与边框；emerald=safe / amber=warning / rose=danger
-function adviceToneClass(tone: "emerald" | "amber" | "rose" | undefined) {
-	if (tone === "emerald") {
+function adviceToneClass(tone: "success" | "warning" | "danger" | undefined) {
+	if (tone === "success") {
 		return "border-[var(--success-border)] bg-[var(--success-bg)] light:border-[var(--success-border)] light:bg-[var(--success-bg)]";
 	}
-	if (tone === "rose") {
+	if (tone === "danger") {
 		return "border-[var(--danger-border)] bg-[var(--danger-bg)] light:border-[var(--danger-border)] light:bg-[var(--danger-bg)]";
 	}
 	// amber (default) 与原版一致
 	return "border-[var(--warning-border)] light:border-[var(--warning-border)] light:bg-[var(--warning-bg)]";
 }
 
-function adviceTitleClass(tone: "emerald" | "amber" | "rose" | undefined) {
-	if (tone === "emerald") {
+function adviceTitleClass(tone: "success" | "warning" | "danger" | undefined) {
+	if (tone === "success") {
 		return "text-[var(--success)] light:text-[var(--success)]";
 	}
-	if (tone === "rose") {
+	if (tone === "danger") {
 		return "text-[var(--danger)] light:text-[var(--danger)]";
 	}
 	return "text-[var(--warning)] light:text-[var(--warning)]";
 }
 
-function adviceBadgeClass(tone: "emerald" | "amber" | "rose" | undefined) {
-	if (tone === "emerald") {
+function adviceBadgeClass(tone: "success" | "warning" | "danger" | undefined) {
+	if (tone === "success") {
 		return "border-[var(--success-border)] bg-[var(--success-bg)] text-[var(--success)] light:border-[var(--success-border)] light:text-[var(--success)]";
 	}
-	if (tone === "rose") {
+	if (tone === "danger") {
 		return "border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger)] light:border-[var(--danger-border)] light:text-[var(--danger)]";
 	}
 	return "border-[var(--warning-border)] bg-[var(--warning-bg)] text-[var(--warning)] light:border-[var(--warning-border)] light:text-[var(--warning)]";
@@ -159,7 +159,7 @@ export function DirectGatewayAdviceList({
 		href: string | null;
 		hrefLabel?: string;
 		// 风险等级 tone，决定色彩。undefined = 沿用 amber 默认
-		tone?: "emerald" | "amber" | "rose";
+		tone?: "success" | "warning" | "danger";
 	}>;
 }) {
 	if (advice.length === 0) return null;
@@ -172,7 +172,7 @@ export function DirectGatewayAdviceList({
 			{advice.map((item, index) => (
 				<li
 					key={`${item.title}-${index}`}
-					data-tone={item.tone ?? "amber"}
+					data-tone={item.tone ?? "warning"}
 					className={`rounded-lg border px-2 py-1.5 ${adviceToneClass(item.tone)}`}
 				>
 					<div className={`flex flex-wrap items-baseline gap-1.5 text-xs font-medium leading-5 ${adviceTitleClass(item.tone)}`}>

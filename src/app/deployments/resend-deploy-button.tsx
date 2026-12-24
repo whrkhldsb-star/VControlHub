@@ -79,7 +79,7 @@ export function ResendDeployButton({ templateId, variables, serverIds, reason, l
 				onClick={handleResend}
 				disabled={pending}
 				aria-describedby={confirming ? `resend-deploy-${templateId}-warning` : undefined}
-				data-tone="cyan">
+				data-tone="accent">
 				{pending
 					? t("deploymentsPage.resend.submitting")
 					: confirming

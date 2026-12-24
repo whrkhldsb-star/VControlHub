@@ -1,6 +1,6 @@
 "use client";
 
-import { UI_INPUT } from "@/lib/ui/classes";
+import { UI_INPUT, type Tone } from "@/lib/ui/classes";
 import { isImeComposition } from "@/lib/ui/keyboard";
 import { cn } from "@/lib/ui/cn";
 import type { ReactNode } from "react";
@@ -8,7 +8,7 @@ import type { ReactNode } from "react";
 import type { TerminalStatus } from "@/components/ssh-terminal-types";
 import { ActionButton } from "@/components/action-button";
 import { ArrowDown, ArrowUp, ClipboardList, Folder, Hand, Keyboard, Languages, Maximize2, Minimize2, Monitor, MousePointer, Search, Server, X } from "@/components/icons";
-import { StatusBadge, type StatusTone } from "@/components/status-badge";
+import { StatusBadge } from "@/components/status-badge";
 
 type TFn = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -19,7 +19,7 @@ export const chipActive = "border-[var(--color-action-border)] bg-[var(--color-a
 export const chipIcon = "inline-flex min-h-9 min-w-9 items-center justify-center";
 
 /** Status badge tone and label shared by the SSH and remote desktop toolbars. */
-function sessionStatus(status: TerminalStatus, t: TFn): { tone: StatusTone; label: string } {
+function sessionStatus(status: TerminalStatus, t: TFn): { tone: Tone; label: string } {
 	return {
 		tone: status === "connected" ? "success" : status === "connecting" ? "warning" : "danger",
 		label: status === "connected"
@@ -69,7 +69,7 @@ export function SshTerminalToolbar({
 }) {
 	const { tone: statusTone, label: statusLabel } = sessionStatus(status, t);
 	const reconnectButton = (status === "error" || status === "closed") && (
-		<ActionButton size="sm" variant="outline" onClick={onReconnect} data-tone="cyan">
+		<ActionButton size="sm" variant="outline" onClick={onReconnect} data-tone="accent">
 			{t("sshTerminalModal.reconnect")}
 		</ActionButton>
 	);
@@ -256,7 +256,7 @@ export function RemoteDesktopToolbar({
 	const connected = status === "connected";
 	const pointerLabel = t(touchMode === "touchpad" ? "rdp.pointer.touchpad" : "rdp.pointer.touch");
 	const reconnectButton = (status === "error" || status === "closed") && (
-		<ActionButton size="sm" variant="outline" onClick={onReconnect} data-tone="cyan">
+		<ActionButton size="sm" variant="outline" onClick={onReconnect} data-tone="accent">
 			{t("sshTerminalModal.reconnect")}
 		</ActionButton>
 	);
@@ -441,7 +441,7 @@ export function SshTerminalSearchBar({
 			<ActionButton variant="outline"
 				onClick={() => onSearch("previous")}
 				aria-label={t("sshTerminalModal.searchPrevious")}
-				data-tone="cyan"
+				data-tone="accent"
 				className="shrink-0 max-sm:!min-w-11 max-sm:!px-0"
 			>
 				<ArrowUp size={16} aria-hidden className="sm:hidden" />
@@ -450,7 +450,7 @@ export function SshTerminalSearchBar({
 			<ActionButton variant="outline"
 				onClick={() => onSearch("next")}
 				aria-label={t("sshTerminalModal.searchNext")}
-				data-tone="cyan"
+				data-tone="accent"
 				className="shrink-0 max-sm:!min-w-11 max-sm:!px-0">
 				<ArrowDown size={16} aria-hidden className="sm:hidden" />
 				<span className="max-sm:hidden">{t("sshTerminalModal.searchNext")}</span>

@@ -22,10 +22,10 @@ import { formatDateTime } from "@/lib/datetime/format";
 import type { Locale } from "@/lib/i18n/translations";
 import type { RuntimeSettingSummaryDto as RuntimeSettingSummary } from "@/lib/settings/runtime-dto";
 import type { SettingUpdateMetadata } from "@/lib/settings/service";
-import { StatusBadge, type StatusTone } from "@/components/status-badge";
+import { StatusBadge } from "@/components/status-badge";
+import type { Tone } from "@/lib/ui/classes";
 
 import {
-  type BadgeTone,
   type FieldDef,
   type SectionDef,
   getSectionSaveKeys,
@@ -65,20 +65,13 @@ export function latestSectionMetadata(
   );
 }
 
-const BADGE_TONE_TO_STATUS: Record<BadgeTone, StatusTone> = {
-  cyan: "accent",
-  emerald: "success",
-  amber: "warning",
-  slate: "neutral",
-};
-
 type CollapsibleSectionProps = {
   id: string;
   icon: NavGlyph;
   title: string;
   description: string;
   badge?: string;
-  badgeTone?: BadgeTone;
+  badgeTone?: Tone;
   open: boolean;
   onToggle: (event: SyntheticEvent<HTMLDetailsElement>) => void;
   headerExtra?: ReactNode;
@@ -92,7 +85,7 @@ export function CollapsibleSection({
   title,
   description,
   badge,
-  badgeTone = "cyan",
+  badgeTone = "accent",
   open,
   onToggle,
   headerExtra,
@@ -122,7 +115,7 @@ export function CollapsibleSection({
                   <Icon size={16} className="shrink-0 text-[var(--text-muted)]" />
                   <span>{title}</span>
                   {badge && (
-                    <StatusBadge size="sm" tone={BADGE_TONE_TO_STATUS[badgeTone] ?? "accent"}>
+                    <StatusBadge size="sm" tone={badgeTone}>
                       {badge}
                     </StatusBadge>
                   )}
@@ -235,7 +228,7 @@ export function SchemaDrivenSection({
     typeof section.badgeTone === "function"
       ? section.badgeTone(settings)
       : section.badgeTone;
-  const badgeTone: BadgeTone = badgeToneRaw ?? "cyan";
+  const badgeTone: Tone = badgeToneRaw ?? "accent";
 
   // SMTP's header switch lives in the headerExtra slot rather than the
   // body grid (matches the original layout).

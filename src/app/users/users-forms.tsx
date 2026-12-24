@@ -3,7 +3,7 @@
 import { useState } from "react";
 
 import { SurfacePanel } from "@/components/page-shell";
-import { UI_INPUT } from "@/lib/ui/classes";
+import { UI_INPUT, type Tone } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
 import { copyText } from "@/lib/ui/clipboard";
 import { ActionButton, ButtonLink } from "@/components/action-button";
@@ -137,8 +137,6 @@ export function OneTimePasswordDialog({ t, username, password, assignment, onClo
     </Dialog>
   );
 }
-/** Subset of StatusBadge's StatusTone that the users page uses. */
-export type Tone = "accent" | "success" | "warning" | "danger" | "neutral";
 
 export function statusTone(status: string): Tone {
   if (status === "ACTIVE") return "success";

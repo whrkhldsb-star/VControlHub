@@ -6,10 +6,10 @@ import { PanelHeader } from "./panels";
 /* ── StatCard ───────────────────────────────────────────────────────── */
 
 const ACCENT_COLORS = {
-	cyan: { value: "text-[var(--accent)]", dot: "bg-[var(--accent)]" },
-	amber: { value: "text-[var(--warning)]", dot: "bg-[var(--warning)]" },
-	rose: { value: "text-[var(--danger)]", dot: "bg-[var(--danger)]" },
-	emerald: { value: "text-[var(--success)]", dot: "bg-[var(--success)]" },
+	accent: { value: "text-[var(--accent)]", dot: "bg-[var(--accent)]" },
+	warning: { value: "text-[var(--warning)]", dot: "bg-[var(--warning)]" },
+	danger: { value: "text-[var(--danger)]", dot: "bg-[var(--danger)]" },
+	success: { value: "text-[var(--success)]", dot: "bg-[var(--success)]" },
 } as const;
 
 type AccentColor = keyof typeof ACCENT_COLORS;

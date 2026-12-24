@@ -18,7 +18,7 @@ export function ServerConnectionAction(props: Props) {
   const sessions = useOptionalSshTerminal();
   const look = {
     variant: "ghost" as const, size: props.size, block: props.block,
-    "data-tone": "cyan", "data-server-connection": props.protocol,
+    "data-tone": "accent", "data-server-connection": props.protocol,
     className: props.block ? undefined : "w-32 sm:w-36",
     icon: <Server aria-hidden="true" />,
   };

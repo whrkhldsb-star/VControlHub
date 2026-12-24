@@ -8,7 +8,7 @@ describe("StatusBadge", () => {
     render(<StatusBadge tone="success">Healthy</StatusBadge>);
     const badge = screen.getByText("Healthy");
     expect(badge).toHaveAttribute("data-status-badge");
-    expect(badge).toHaveAttribute("data-tone", "emerald");
+    expect(badge).toHaveAttribute("data-tone", "success");
     expect(badge.className).toContain("text-[var(--success)]");
   });
 

@@ -3,7 +3,7 @@
 import { ButtonLink } from "@/components/action-button";
 import { Activity, ArrowDown, ArrowUp } from "@/components/icons";
 import { EmptyState, ListPanel, MetricPanel } from "@/components/page-shell";
-import { StatusBadge, type StatusTone } from "@/components/status-badge";
+import { StatusBadge } from "@/components/status-badge";
 import { InlineLoading, Notice, ProgressBar } from "@/components/ui-primitives";
 import { formatDateTime, formatShortDate } from "@/lib/datetime/format";
 import { formatBytes, formatBytesPerSecond } from "@/lib/format/bytes";
@@ -12,10 +12,11 @@ import type { CounterDto } from "@/lib/monitoring/counters";
 import type { ServerTraffic } from "@/lib/monitoring/server-traffic";
 import { formatNotificationTimeAgo } from "@/lib/notification/time-ago";
 import { isTrafficQuotaMode, quotaCountedBytes, quotaUsagePercent } from "@/lib/public-status/billing";
+import type { Tone } from "@/lib/ui/classes";
 
 export type ServerTrafficData = { servers: ServerTraffic[]; truncated: boolean; receivedAt: number };
 
-const STATE_BADGES: Partial<Record<ServerTraffic["state"], { tone: StatusTone; label: string }>> = {
+const STATE_BADGES: Partial<Record<ServerTraffic["state"], { tone: Tone; label: string }>> = {
 	offline: { tone: "danger", label: "trafficPage.state.offline" },
 	stale: { tone: "warning", label: "trafficPage.state.stale" },
 	unknown: { tone: "neutral", label: "trafficPage.state.unknown" },

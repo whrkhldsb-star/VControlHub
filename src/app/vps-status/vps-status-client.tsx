@@ -78,17 +78,16 @@ export function VpsStatusClient({ serverCount, isPlatformAdmin = false, canReadS
 				<SummaryCard
 					label={t("healthPage.summary.total")}
 					value={overview?.total ?? (serverCount > 0 ? serverCount : "—")}
-					color="slate"
 				/>
 				<SummaryCard
 					label={t("healthPage.summary.online")}
 					value={overview?.servers.filter((s) => s.enabled && s.status === "healthy").length ?? "—"}
-					color="emerald"
+					tone="success"
 				/>
-				<SummaryCard label={t("healthPage.summary.warning")} value={overview?.warning ?? "—"} color="amber" />
-				<SummaryCard label={t("healthPage.summary.critical")} value={overview?.critical ?? "—"} color="rose" />
+				<SummaryCard label={t("healthPage.summary.warning")} value={overview?.warning ?? "—"} tone="warning" />
+				<SummaryCard label={t("healthPage.summary.critical")} value={overview?.critical ?? "—"} tone="danger" />
 				{/* Switched off is a decision, offline an accident: only the second is counted here. */}
-				<SummaryCard label={t("healthPage.status.offline")} value={overview?.servers.filter((s) => s.enabled && s.status === "offline").length ?? "—"} color="slate" />
+				<SummaryCard label={t("healthPage.status.offline")} value={overview?.servers.filter((s) => s.enabled && s.status === "offline").length ?? "—"} />
 			</section>
 
 			<div className="flex flex-col gap-4 sm:gap-6">

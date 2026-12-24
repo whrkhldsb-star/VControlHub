@@ -5,7 +5,7 @@ import Link from "next/link";
 
 import { ActionButton, ButtonLink } from "@/components/action-button";
 import { RefreshCw } from "@/components/icons";
-import { StatusBadge, type StatusTone } from "@/components/status-badge";
+import { StatusBadge } from "@/components/status-badge";
 import { CommandText } from "@/components/command-text";
 import { Dialog } from "@/components/ui/dialog";
 import { KeyValueList } from "@/components/ui/key-value";
@@ -20,15 +20,16 @@ import { localizeRequestTitle } from "@/lib/i18n/request-title";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { commandRequestHref, deploymentRunHref } from "@/lib/ui/deep-links";
 import type { AuditEvidenceChainDTO } from "@/lib/audit/chain-service";
+import type { Tone } from "@/lib/ui/classes";
 
-const TICKET_TONE: Record<string, StatusTone> = {
+const TICKET_TONE: Record<string, Tone> = {
 	OPEN: "warning",
 	IN_PROGRESS: "accent",
 	RESOLVED: "success",
 	CLOSED: "neutral",
 };
 
-const SEVERITY_TONE: Record<string, StatusTone> = {
+const SEVERITY_TONE: Record<string, Tone> = {
 	INFO: "accent",
 	WARNING: "warning",
 	CRITICAL: "danger",

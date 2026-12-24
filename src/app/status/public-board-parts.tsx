@@ -3,9 +3,10 @@
 /** Pieces shared by the board, its node views and the detail page. */
 import type { CSSProperties } from "react";
 
-import { StatusBadge, type StatusTone } from "@/components/status-badge";
+import { StatusBadge } from "@/components/status-badge";
 import { formatAge } from "@/lib/public-status/format";
 import type { PublicNode, PublicNodeStatus } from "@/lib/public-status/types";
+import type { Tone } from "@/lib/ui/classes";
 
 type T = (key: string, vars?: Record<string, string | number>) => string;
 type Locale = "zh" | "en";
@@ -23,7 +24,7 @@ export function accentStyle(accent: string): CSSProperties {
 	return { "--board-accent": ACCENT_VARS[accent] ?? ACCENT_VARS.default } as CSSProperties;
 }
 
-export function statusTone(status: PublicNodeStatus): StatusTone {
+export function statusTone(status: PublicNodeStatus): Tone {
 	switch (status) {
 		case "online":
 			return "success";

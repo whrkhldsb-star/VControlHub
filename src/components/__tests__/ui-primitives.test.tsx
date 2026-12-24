@@ -14,8 +14,8 @@ import {
 
 describe("UI Primitives", () => {
   it("renders badges, spinners and progress", () => {
-    render(<><Badge tone="emerald">Success</Badge><Spinner label="加载中…" /><ProgressBar value={50} /></>);
-    expect(screen.getByText("Success")).toHaveAttribute("data-tone", "emerald");
+    render(<><Badge tone="success">Success</Badge><Spinner label="加载中…" /><ProgressBar value={50} /></>);
+    expect(screen.getByText("Success")).toHaveAttribute("data-tone", "success");
     expect(screen.getByRole("status")).toHaveAttribute("aria-label", "加载中…");
     expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "50");
   });

@@ -40,7 +40,7 @@ export function ServerCardDirectGatewayForm({
       action={directAction}
       onSubmit={captureBeforeSubmit}
       aria-label={t("serverCardActions.directGateway.formAria")}
-      data-tone="cyan"
+      data-tone="accent"
       data-inset className="space-y-3 p-3"
     >
       <input type="hidden" name="serverId" value={serverId} />

@@ -11,8 +11,8 @@ import { getErrorMessage } from "@/lib/http/error-message";
 import { ActionButton, ButtonLink } from "@/components/action-button";
 import { useToast } from "@/components/toast-provider";
 import { FormField, Notice } from "@/components/ui-primitives";
-import { UI_INPUT } from "@/lib/ui/classes";
-import { StatusBadge, type StatusTone } from "@/components/status-badge";
+import { UI_INPUT, type Tone } from "@/lib/ui/classes";
+import { StatusBadge } from "@/components/status-badge";
 import { ArrowLeft } from "@/components/icons";
 import { TicketComments } from "./ticket-comments";
 import { PriorityBadge } from "../priority-badge";
@@ -43,7 +43,7 @@ interface TicketDetailClientProps {
   moreUsers?: boolean;
 }
 
-const STATUS_TONE: Record<string, StatusTone> = {
+const STATUS_TONE: Record<string, Tone> = {
   OPEN: "accent",
   IN_PROGRESS: "warning",
   RESOLVED: "success",
@@ -120,9 +120,9 @@ export function TicketDetailClient({ initial, canManage, users = [], userSearch 
     const dueMs = Date.parse(ticket.slaDueAt);
     if (Number.isNaN(dueMs)) return null;
     const remaining = dueMs - nowMs;
-    if (remaining <= 0) return { key: "ticketsPage.sla.breached", tone: "danger" as StatusTone };
-    if (remaining <= 60 * 60 * 1000) return { key: "ticketsPage.sla.warning", tone: "warning" as StatusTone };
-    return { key: "ticketsPage.sla.ok", tone: "success" as StatusTone };
+    if (remaining <= 0) return { key: "ticketsPage.sla.breached", tone: "danger" as Tone };
+    if (remaining <= 60 * 60 * 1000) return { key: "ticketsPage.sla.warning", tone: "warning" as Tone };
+    return { key: "ticketsPage.sla.ok", tone: "success" as Tone };
   }, [ticket.slaDueAt, ticket.status, nowMs]);
   // What an action was refused for is a toast, in view wherever on the page it was started: the one notice
   // these shared sat between the status buttons and the comments, two cards below the assignee it spoke of.

@@ -443,7 +443,7 @@ export function SshTerminalPanel({
 
 			{/* Error banner */}
 			{errorMsg && (status === "error" || status === "closed") && (
-				<div data-tone="rose" className="mx-4 mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-[var(--danger-border)] px-4 py-2 text-sm text-[var(--danger)]">
+				<div data-tone="danger" className="mx-4 mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-[var(--danger-border)] px-4 py-2 text-sm text-[var(--danger)]">
 					<AlertTriangle size={15} className="shrink-0" aria-hidden="true" />
 					<span className="min-w-0 break-words">{errorMsg}</span>
 					{retryInSeconds !== null && (

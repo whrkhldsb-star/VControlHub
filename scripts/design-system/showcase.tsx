@@ -154,15 +154,15 @@ function States({ onRetry, retried }: { onRetry: () => void; retried: boolean })
 		<>
 			<StatGrid cols={4} className="mb-0">
 				<StatCard label="Nodes" value={128} />
-				<StatCard label="Healthy" value={124} accent accentColor="emerald" />
-				<StatCard label="Pending" value={4} accent accentColor="amber" />
+				<StatCard label="Healthy" value={124} accent accentColor="success" />
+				<StatCard label="Pending" value={4} accent accentColor="warning" />
 				<StatCard label="Failed" value={0} />
 			</StatGrid>
 			<MetricPanel
 				title="Fleet"
 				metrics={[
 					{ label: "CPU", value: "42%", detail: "avg over 24h" },
-					{ label: "Memory", value: "61%", tone: "amber", detail: "3 nodes above 85%" },
+					{ label: "Memory", value: "61%", tone: "warning", detail: "3 nodes above 85%" },
 					{ label: "Disk", value: "38%" },
 					{ label: "Traffic", value: "1.2 TB", detail: "this month" },
 				]}

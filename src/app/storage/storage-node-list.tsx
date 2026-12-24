@@ -11,7 +11,7 @@ import { useSessionGate } from "@/lib/auth/session-context";
 import { api } from "@/lib/http/api-client";
 import { useRouter } from "next/navigation";
 import { EmptyState } from "@/components/page-shell";
-import { StatusBadge, type StatusTone } from "@/components/status-badge";
+import { StatusBadge } from "@/components/status-badge";
 import { StorageNodeEditForm } from "./storage-node-edit-form";
 import { StorageNodeDeleteButton } from "./storage-node-delete-button";
 import { getStorageAccessLabel, getStorageConnectionLabel, getStorageDriverLabel } from "@/lib/i18n/domain-labels";
@@ -21,6 +21,7 @@ import type { StorageNodeFieldValues } from "./storage-node-fields";
 import { Badge } from "@/components/ui-primitives";
 
 import { ActionButton } from "@/components/action-button";
+import type { Tone } from "@/lib/ui/classes";
 type StorageNodeItem = {
 	webdavConfig?: StorageNodeFieldValues["webdavConfig"];
 	id: string;
@@ -69,7 +70,7 @@ export function StorageNodeList({
 	);
 }
 
-function getHealthPresentation(status: string | null | undefined, t: (k: string, vars?: Record<string, string | number>) => string): { label: string; tone: StatusTone } {
+function getHealthPresentation(status: string | null | undefined, t: (k: string, vars?: Record<string, string | number>) => string): { label: string; tone: Tone } {
 	switch (status) {
 		case"HEALTHY":
 			return { label: t("storagePage.list.health"), tone:"success" };
