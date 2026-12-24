@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import type { CommandOrigin } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { SessionPayload } from "@/lib/auth/session";
-import { closeAdvisoryLockPoolForTests } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
 import { listCommandRequestPage } from "../service-requests";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
@@ -29,7 +28,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("command req
     if (!origin) await prisma.$executeRaw`UPDATE command_requests SET origin = NULL WHERE id = ${row.id}`;
     return row;
   };
-  // The statement runs over this suite's rows only: other suites share the database.
+  // The statement runs over this suite's rows only.
   const migrate = () => applyMigrationSql(MIGRATION, { command_requests: `"requesterId" = '${id}'` });
   // The column as the releases before the requirement left it.
   const allowMissingOrigin = () => prisma.$executeRawUnsafe(`ALTER TABLE "command_requests" ALTER COLUMN "origin" DROP NOT NULL`);
@@ -43,14 +42,8 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("command req
     await prisma.server.create({ data: { id, teamId: id, name: id, host: "recorded-origins.invalid", username: "fixture" } });
   });
   afterAll(async () => {
-    await prisma.commandRequest.deleteMany({ where: { requesterId: id } });
     // A run that failed half-way leaves the column as the releases before the requirement had it.
     await requireOrigin();
-    await prisma.server.deleteMany({ where: { id } });
-    await prisma.team.deleteMany({ where: { id } });
-    await prisma.user.deleteMany({ where: { id } });
-    await closeAdvisoryLockPoolForTests();
-    await prisma.$disconnect();
   });
 
   it("stores the origin each was shown with, which the requests page then filters by, then refuses a request without one", async () => {

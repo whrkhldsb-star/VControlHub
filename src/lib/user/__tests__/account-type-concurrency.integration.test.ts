@@ -36,7 +36,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("platform ro
       await prisma.user.deleteMany({ where: { id: { in: [actorId, targetId] } } });
       await prisma.role.deleteMany({ where: { id: fixtureRoleId, users: { none: {} } } });
     }
-    await prisma.$disconnect();
   });
 
   it("does not count an active admin with a reset placeholder or missing second factor as a fallback login", async () => {

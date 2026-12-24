@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 import { finishChatGeneration, releaseAbandonedGenerations } from "../chat-generation";
@@ -13,12 +13,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("a conversat
     await prisma.user.create({ data: { id, username: id, passwordHash: "unused" } });
     await prisma.aiProvider.create({ data: { id, name: id, apiKey: "", createdBy: id } });
     await prisma.aiConversation.create({ data: { id, createdBy: id, title: id, providerId: id, model: "m" } });
-  });
-  afterAll(async () => {
-    await prisma.aiConversation.deleteMany({ where: { id } });
-    await prisma.aiProvider.deleteMany({ where: { id } });
-    await prisma.user.delete({ where: { id } });
-    await prisma.$disconnect();
   });
   const ask = async () => {
     const { updatedAt } = await prisma.aiConversation.findUniqueOrThrow({ where: { id } });

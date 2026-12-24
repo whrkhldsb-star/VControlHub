@@ -41,14 +41,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("handover wi
 
   afterAll(async () => {
     await closeTerminalRegistry();
-    await prisma.costEntry.deleteMany({ where: { id: { startsWith: id } } });
-    await prisma.server.deleteMany({ where: { id: { in: [id + "-ledger", id + "-busy"] } } });
-    await prisma.storageNode.deleteMany({ where: { id } });
-    await prisma.server.deleteMany({ where: { id } });
-    await prisma.auditLog.deleteMany({ where: { actorId: id } });
-    await prisma.user.deleteMany({ where: { id } });
-    await prisma.team.deleteMany({ where: { id: { in: [oldTeam, newTeam] } } });
-    await prisma.$disconnect();
   });
 
   it("moves current and future source rows and their adjustments, preserving prior and unrelated ownership", async () => {

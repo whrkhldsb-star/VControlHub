@@ -46,7 +46,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("public shar
       prisma.server.deleteMany({ where: { id: { in: [sftpId, windowsId] } } }),
       prisma.user.delete({ where: { id } }),
     ]);
-    await prisma.$disconnect();
   });
 
   it("retires the installed Windows gateway when the node changes roots", async () => {

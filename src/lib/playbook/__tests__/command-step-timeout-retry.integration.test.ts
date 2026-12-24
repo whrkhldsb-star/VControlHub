@@ -102,12 +102,6 @@ describe.runIf(runIntegration)("a timed-out command step issues its command agai
   });
   afterAll(async () => {
     harness.fault = "";
-    await prisma.playbook.deleteMany({ where: { teamId: id } });
-    await prisma.commandRequest.deleteMany({ where: { requesterId: id } });
-    await prisma.server.deleteMany({ where: { id: { in: servers } } });
-    await prisma.user.deleteMany({ where: { id } });
-    await prisma.team.deleteMany({ where: { id } });
-    await prisma.$disconnect();
   });
   beforeEach(() => {
     Object.assign(harness, { fault: "", created: [], beforeTimeoutCancel: undefined, acknowledgement: "stopped" });

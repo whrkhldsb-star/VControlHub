@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { createHash, randomUUID } from "node:crypto";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
@@ -125,14 +125,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("snippet vis
     await account(user.memberArchived, team.archived);
   });
 
-  afterAll(async () => {
-    await prisma.snippet.deleteMany({ where: { title: { startsWith: run } } });
-    await prisma.user.deleteMany({ where: { id: { in: Object.values(user) } } });
-    await prisma.team.deleteMany({ where: { id: { in: Object.values(team) } } });
-    await prisma.identityTemplate.deleteMany({ where: { id: id("template") } });
-    await prisma.$disconnect();
-  });
-
   describe.each(VIEWERS)("$who", ({ as, lists, reaches = lists }) => {
     const mayChange = (name: Name) => reaches.includes(name) && (as.canManageAll === true || SNIPPETS[name][1] === as.userId);
 
@@ -213,7 +205,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("snippet vis
       return row.id;
     };
     const opens = async (snippetId: string, as: Actor) => getSnippet(snippetId, as).then(() => true, () => false);
-    afterAll(async () => { await prisma.snippet.deleteMany({ where: { id: { in: created } } }); });
 
     it("to the selected customer, whoever creates it", async () => {
       for (const author of [actor(user.author, team.a), actor(user.admin, team.a, true)]) {

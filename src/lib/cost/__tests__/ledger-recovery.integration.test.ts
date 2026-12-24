@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import * as notifications from "@/lib/notification/service";
 import { checkBudgetAlerts } from "../service-budgets";
 import { prisma } from "@/lib/db";
@@ -40,16 +40,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("cost ledger
 		assertDisposableTestDatabase();
 		await prisma.team.create({ data: { id: teamId, slug: teamId, name: teamId } });
 	});
-	afterAll(async () => {
-		await prisma.costEntry.deleteMany({ where: { teamId } });
-		await prisma.cloudBillingAccount.deleteMany({ where: { teamId } });
-		await prisma.costSnapshot.deleteMany({ where: { snapshotDate } });
-		await prisma.costBudget.deleteMany({ where: { teamId } });
-		await prisma.user.deleteMany({ where: { id: { startsWith: teamId } } });
-		await prisma.identityTemplate.deleteMany({ where: { id: teamId } });
-		await prisma.team.delete({ where: { id: teamId } });
-		await prisma.$disconnect();
-	});
 
 	it("matches shifted natural keys by amount and preserves entry IDs across reorderings", async () => {
 		const billing = await account([header, ...rows].join("\n"));
@@ -76,7 +66,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("cost ledger
 		await expect(syncCloudBillingAccount(billing.id, month, session)).rejects.toThrow(/reconcile|核对/);
 		expect((await prisma.costEntry.findUniqueOrThrow({ where: lookup(3) })).amount.toString()).toBe("999");
 	});
-
 
 	const replaceCsv = (id: string, csv: string) => prisma.cloudBillingAccount.update({ where: { id }, data: { config: { sampleCsv: csv } } });
 	const ledger = (id: string) => prisma.costEntry.findMany({

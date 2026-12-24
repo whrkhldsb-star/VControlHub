@@ -25,7 +25,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("identity te
       await prisma.identityTemplate.deleteMany({ where: { id } });
       await prisma.team.delete({ where: { id } });
     }
-    await prisma.$disconnect();
   });
 
   it("returns a conflict if the first membership commits between reference counting and deletion", async () => {

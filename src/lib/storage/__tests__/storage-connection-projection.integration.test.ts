@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 const { listRemoteDirectory } = vi.hoisted(() => ({ listRemoteDirectory: vi.fn(async () => []) }));
 vi.mock("@/lib/ssh/client", async (importOriginal) => ({
@@ -38,13 +38,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("storage con
 			data: { name: prefix, driver: "SFTP", basePath: "/data", serverId, host: "198.51.100.20", port: 2222, username: "storage-user" },
 		});
 		nodeId = node.id;
-	});
-	afterAll(async () => {
-		await prisma.mediaItem.deleteMany({ where: { storageNodeId: nodeId } });
-		await prisma.fileEntry.deleteMany({ where: { storageNodeId: nodeId } });
-		await prisma.storageNode.deleteMany({ where: { id: nodeId } });
-		await prisma.server.deleteMany({ where: { id: serverId } });
-		await prisma.$disconnect();
 	});
 
 	it("media playback resolves the same target as file operations", async () => {

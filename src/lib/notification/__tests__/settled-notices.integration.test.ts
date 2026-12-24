@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { acknowledgeAlertIncident, resolveAlertIncidentManually } from "@/lib/alert/incidents";
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
@@ -41,14 +41,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("what the un
 		await prisma.alertIncident.deleteMany({ where: { ruleId: id } });
 		await prisma.commandRequest.deleteMany({ where: { requesterId: id } });
 		pushed.mockClear();
-	});
-	afterAll(async () => {
-		await prisma.notification.deleteMany({ where: { userId: { in: [id, colleague] } } });
-		await prisma.commandRequest.deleteMany({ where: { requesterId: id } });
-		await prisma.alertRule.deleteMany({ where: { id } });
-		await prisma.user.deleteMany({ where: { id: { in: [id, colleague] } } });
-		await prisma.team.deleteMany({ where: { id } });
-		await prisma.$disconnect();
 	});
 
 	it("is not raised by good news, which an open page is told as read; a failure raises it", async () => {

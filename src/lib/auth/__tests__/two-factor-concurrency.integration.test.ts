@@ -81,7 +81,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("two-factor 
       await prisma.auditLog.deleteMany({ where: { actorId: id } });
       await prisma.user.delete({ where: { id } });
     }
-    await prisma.$disconnect();
   });
 
   it.each(["enroll", "sign-out-all"])("rolls back %s if bearer retirement fails", async operation => {

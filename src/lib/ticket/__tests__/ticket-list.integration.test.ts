@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { countTickets, listTickets } from "../service";
@@ -26,12 +26,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("ticket list
 		await prisma.$executeRaw`UPDATE tickets SET "updatedAt" = (now() AT TIME ZONE 'UTC') - interval '1 day' WHERE id = ${`${prefix}-open`}`;
 		await prisma.ticket.createMany({ data: Array.from({ length: 200 }, (_, i) => ({ id: `${prefix}-closed-${i}`, title: `closed ${i}`, description: "x", status: "CLOSED", createdBy: prefix, teamId: prefix })) });
 		await prisma.ticket.create({ data: { title: "resolved", description: "x", status: "RESOLVED", createdBy: prefix, teamId: prefix } });
-	});
-	afterAll(async () => {
-		await prisma.ticket.deleteMany({ where: { teamId: prefix } });
-		await prisma.user.deleteMany({ where: { id: prefix } });
-		await prisma.team.deleteMany({ where: { id: prefix } });
-		await prisma.$disconnect();
 	});
 
 	it("keeps an older open ticket in the list, the counts and the SLA warning filter", async () => {

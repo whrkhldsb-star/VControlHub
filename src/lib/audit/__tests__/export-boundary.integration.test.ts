@@ -21,7 +21,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("audit expor
 
   afterAll(async () => {
     if (ready) await prisma.auditLog.deleteMany({ where: { action } });
-    await prisma.$disconnect();
   });
 
   it("distinguishes exactly 50,000 matches from one extra and never repeats a cursor row", async () => {

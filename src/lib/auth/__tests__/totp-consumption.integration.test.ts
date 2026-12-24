@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
 import { generate, generateSecret } from "otplib";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { createTwoFactorRecoveryCodes } from "../two-factor-recovery";
 import { verifyTwoFactorChallenge } from "../two-factor-challenge";
@@ -16,7 +16,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("durable TOT
     assertDisposableTestDatabase();
     await prisma.user.create({ data: { id, username: id, passwordHash: "not-a-login-hash", status: "ACTIVE", twoFactorEnabled: true, twoFactorSecret: sealedSecret } });
   });
-  afterAll(async () => { await prisma.user.deleteMany({ where: { id } }); await prisma.$disconnect(); });
   it("accepts exactly one concurrent attempt and rejects replay after module reload", async () => {
     const input = { userId: id, code: await generate({ secret }), sealedSecret, storedRecoveryCodes: [] };
     const results = await Promise.all(Array.from({ length: 5 }, () => verifyTwoFactorChallenge(input)));

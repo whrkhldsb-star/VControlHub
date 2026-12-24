@@ -55,13 +55,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("ITSM inboun
   afterAll(async () => {
     await prisma.$executeRawUnsafe(`DROP TRIGGER IF EXISTS ${trigger} ON itsm_events`);
     await prisma.$executeRawUnsafe(`DROP FUNCTION IF EXISTS ${trigger}()`);
-    await prisma.itsmEvent.deleteMany({ where: { teamId: prefix } });
-    await prisma.ticketComment.deleteMany({ where: { ticket: { teamId: prefix } } });
-    await prisma.ticket.deleteMany({ where: { teamId: prefix } });
-    await prisma.itsmConnection.deleteMany({ where: { teamId: prefix } });
-    await prisma.user.deleteMany({ where: { id: prefix } });
-    await prisma.team.deleteMany({ where: { id: prefix } });
-    await prisma.$disconnect();
   });
 
   const failMarker = () => prisma.$executeRawUnsafe(

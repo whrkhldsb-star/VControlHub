@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { updateTicketStatus } from "../service";
@@ -19,11 +19,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("ticket stat
 		assertDisposableTestDatabase();
 		await prisma.user.create({ data: { id, username: id, passwordHash: "x" } });
 		await prisma.ticket.create({ data: { id, title: "Disk full", description: "d", createdBy: id, status: "OPEN", priority: "NORMAL" } });
-	});
-	afterAll(async () => {
-		await prisma.ticket.deleteMany({ where: { id } });
-		await prisma.user.deleteMany({ where: { id } });
-		await prisma.$disconnect();
 	});
 
 	it("keeps every transition, through close and reopen", async () => {

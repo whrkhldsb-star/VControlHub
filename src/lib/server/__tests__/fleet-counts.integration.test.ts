@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { writeLatestMetrics } from "@/lib/public-status/latest-writer";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
@@ -41,12 +41,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("servers pag
       verdict("a-taken", false, "unreachable"), verdict("b-silent", false, "unreachable"),
     ]);
   }, 30_000);
-  afterAll(async () => {
-    await prisma.server.deleteMany({ where: { id: { startsWith: prefix } } });
-    await prisma.user.deleteMany({ where: { id: { in: [member, `${prefix}-owner`] } } });
-    await prisma.team.deleteMany({ where: { id: { in: [teamA, teamB] } } });
-    await prisma.$disconnect();
-  });
 
   const listed = async (session: Parameters<typeof getServerInventory>[0], status: string) => {
     const result = await getServerInventory(session, { status });

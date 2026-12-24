@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/crypto/service", () => ({
   encrypt: (value: string) => `enc:${value}`,
@@ -28,11 +28,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("AI provider
     const provider = await createProvider({ name: "Main", apiKey: "sk-main", isDefault: true, createdBy: userId });
     defaultId = provider.id;
     await createProvider({ name: "Spare", apiKey: "sk-spare", createdBy: userId });
-  });
-
-  afterAll(async () => {
-    await prisma.aiProvider.deleteMany({ where: { createdBy: userId } });
-    await prisma.user.deleteMany({ where: { id: userId } });
   });
 
   const currentDefault = async () =>

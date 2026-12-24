@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import type { SessionPayload } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
@@ -42,13 +42,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("finding a s
 			{ teamId: team, actorType: "USER", actorId: requester, action: "server.create", severity: "INFO", detail: { name: `${marker}-old` },
 				createdAt: new Date(Date.now() - (AUDIT_SEARCH_DEFAULT_DAYS + 10) * 24 * 60 * 60 * 1000) },
 		] });
-	});
-
-	afterAll(async () => {
-		await prisma.auditLog.deleteMany({ where: { teamId: team } });
-		await prisma.user.deleteMany({ where: { id: { in: [requester, colleague] } } });
-		await prisma.team.deleteMany({ where: { id: team } });
-		await prisma.$disconnect();
 	});
 
 	it("finds a record by its command's text and by any of its servers' names", async () => {

@@ -62,12 +62,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("current job
   afterAll(async () => {
     if (!connected) return;
     await sql.end();
-    await prisma.auditLog.deleteMany({ where: { actorId: id } });
-    await prisma.storageNode.deleteMany({ where: { id } });
-    await prisma.server.deleteMany({ where: { id } });
-    await prisma.team.deleteMany({ where: { id } });
-    await prisma.user.deleteMany({ where: { id } });
-    await prisma.$disconnect();
   });
 
   it("rolls the detail, executor and enqueued event back as a unit", async () => {

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { SessionPayload } from "@/lib/auth/session";
 
@@ -19,7 +19,6 @@ vi.mock("@/lib/config/env", async (original) => {
 });
 
 import { prisma } from "@/lib/db";
-import { closeAdvisoryLockPoolForTests } from "@/lib/concurrency/advisory-lock";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 import { updateNativeWindowsAgent } from "../agent/native-update";
 
@@ -48,16 +47,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("one update 
 	beforeEach(async () => {
 		vi.clearAllMocks();
 		await prisma.serverAgentJob.deleteMany({ where: { serverId } });
-	});
-
-	afterAll(async () => {
-		await prisma.serverAgentJob.deleteMany({ where: { serverId } });
-		await prisma.auditLog.deleteMany({ where: { actorId: session.userId } });
-		await prisma.server.deleteMany({ where: { id: serverId } });
-		await prisma.user.deleteMany({ where: { id: session.userId } });
-		await prisma.team.deleteMany({ where: { id: prefix } });
-		await closeAdvisoryLockPoolForTests();
-		await prisma.$disconnect();
 	});
 
 	it("[F5] queues one update when two presses come in the same instant, and says so to the other", async () => {

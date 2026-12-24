@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { t } from "@/lib/i18n/service-translations";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
@@ -35,11 +35,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("command enq
       id, title: id, command: "uptime", requesterId: id, initiatedByType: "USER", origin: "USER_UI", status: "COMPLETED",
       executionLogs: { create: [...OLD, ...OTHER].map((summary, index) => ({ id: `${id}-${index}`, summary })) },
     } });
-  });
-  afterAll(async () => {
-    await prisma.commandRequest.deleteMany({ where: { id } });
-    await prisma.user.deleteMany({ where: { id } });
-    await prisma.$disconnect();
   });
 
   it("gives stored notices the new wording of their language, which the page says in the reader's", async () => {

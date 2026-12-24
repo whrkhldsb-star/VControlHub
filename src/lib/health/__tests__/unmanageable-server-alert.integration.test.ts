@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { configurationDigest } from "@/lib/alert/channel-grants";
 import { prisma } from "@/lib/db";
@@ -53,14 +53,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("a server wh
 		assertDisposableTestDatabase();
 		await prisma.team.create({ data: { id: teamId, name: teamId, slug: teamId } });
 		await prisma.server.create({ data: { id: serverId, teamId, name: "r2-down", host: "192.0.2.9", port: 22, username: "test", tags: [] } });
-	});
-
-	afterAll(async () => {
-		await prisma.alertIncident.deleteMany({ where: { serverId } });
-		await prisma.alertRule.deleteMany({ where: { id: { in: rules } } });
-		await prisma.server.deleteMany({ where: { id: serverId } });
-		await prisma.team.deleteMany({ where: { id: teamId } });
-		await prisma.$disconnect();
 	});
 
 	it("[F-21] opens one incident after the rule's duration, says the host still answers, and closes it when management works", async () => {

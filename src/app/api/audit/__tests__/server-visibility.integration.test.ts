@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import type { SessionPayload } from "@/lib/auth/session";
 import { hashApiToken } from "@/lib/auth/api-token-verification";
 import { prisma } from "@/lib/db";
@@ -80,18 +80,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("server acce
     await prisma.auditLog.createMany({ data: events.map(({ action, detail, actorType }) => ({
       action, detail, teamId, actorType: actorType ?? "USER", actorId: actorType ? null : userId,
     })) });
-  });
-
-  afterAll(async () => {
-    await prisma.auditLog.deleteMany({ where: { teamId } });
-    await prisma.scheduledTask.deleteMany({ where: { teamId } });
-    await prisma.syncJob.deleteMany({ where: { teamId } });
-    await prisma.commandRequest.deleteMany({ where: { teamId } });
-    await prisma.server.deleteMany({ where: { teamId } });
-    await prisma.user.deleteMany({ where: { id: userId } });
-    await prisma.identityTemplate.deleteMany({ where: { id: teamId } });
-    await prisma.team.deleteMany({ where: { id: teamId } });
-    await prisma.$disconnect();
   });
 
   it("[D2] hides events whose command, sync job, scheduled task or metric reading reaches a denied server", async () => {

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { POST } from "../route";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
@@ -23,12 +23,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("atomic imag
       id, filename: id, storageKey: id, mimeType: "image/png", sizeBytes: 1, isPublic: i === 1,
       teamId: prefix, userId: i === 2 ? prefix + "other" : prefix,
     })) });
-  });
-  afterAll(async () => {
-    await prisma.imageUpload.deleteMany({ where: { id: { in: ids } } });
-    await prisma.user.deleteMany({ where: { id: { in: [prefix, prefix + "other"] } } });
-    await prisma.team.deleteMany({ where: { id: prefix } });
-    await prisma.$disconnect();
   });
   it("changes only owned images that need it, even when a mixed request is retried concurrently", async () => {
     const apply = async (action: string) => {

@@ -64,7 +64,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("image final
       await prisma.storageNode.delete({ where: { id } });
       await prisma.user.delete({ where: { id } });
     }
-    await prisma.$disconnect();
   });
   const upload = async () => {
     await mkdir(join(fixture.directory, "linked"), { recursive: true });

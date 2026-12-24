@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 import { applyMigrationSql } from "@/test/helpers/migration-sql";
@@ -16,15 +16,11 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("quick-servi
   const instanceKey = "w5c-journal-" + randomUUID();
   const install = "00000000-0000-4000-8000-000000000003";
   const original = "c".repeat(64);
-  // The statement runs over this suite's rows only: other suites share the database.
+  // The statement runs over this suite's rows only.
   const migrate = () => applyMigrationSql(MIGRATION, { quick_services: `"instanceKey" = '${instanceKey}'` });
   const errors = async () => (await prisma.quickService.findMany({ where: { instanceKey }, orderBy: { slug: "asc" } })).map(row => row.error);
 
   beforeAll(() => assertDisposableTestDatabase());
-  afterAll(async () => {
-    await prisma.quickService.deleteMany({ where: { instanceKey } });
-    await prisma.$disconnect();
-  });
 
   it("are completed with a stopped original, and other errors are left alone", async () => {
     const service = (slug: string, error: string | null) => ({ slug, instanceKey, name: slug, image: "w5c:latest", port: 0, status: "installing", error });

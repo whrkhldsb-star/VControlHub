@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 const { seen } = vi.hoisted(() => ({ seen: [] as Array<{ host: string; port: number }> }));
 // No network: record where each SSH call would connect.
@@ -43,12 +43,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("moving a fi
 		const node = await prisma.storageNode.create({ data: { name: prefix, driver: "SFTP", basePath: "/data", serverId: prefix } });
 		const entry = await prisma.fileEntry.create({ data: { name: "a.txt", entryType: "FILE", relativePath: "a.txt", storageNodeId: node.id, size: BigInt(1) } });
 		entryId = entry.id;
-	});
-	afterAll(async () => {
-		await prisma.storageNode.deleteMany({ where: { serverId: prefix } });
-		await prisma.server.deleteMany({ where: { id: prefix } });
-		await prisma.user.deleteMany({ where: { id: prefix } });
-		await prisma.$disconnect();
 	});
 
 	it("connects on port 22, not the RDP port", async () => {

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { decrypt, isEncrypted } from "@/lib/crypto/service";
 import { createSessionToken, verifySessionToken } from "@/lib/auth/session";
@@ -18,7 +18,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("imported au
     await prisma.team.create({ data: { id, slug: id, name: id } });
     await prisma.user.create({ data: { id, username: id, passwordHash: "unchanged-hash", status: "ACTIVE", mustChangePassword: false, twoFactorEnabled: true, twoFactorSecret: "old-seed" } });
   });
-  afterAll(async () => { await prisma.user.deleteMany({ where: { id: { in: [id, `${id}-admin`] } } }); await prisma.team.deleteMany({ where: { id } }); await prisma.$disconnect(); });
   const file = (enabled: boolean, secret: string | null, mode = "full") => exportFileSchema.parse({ schemaVersion: 1, exportedAt: new Date().toISOString(), sourceDomain: "audit.invalid", exportMode: mode, tables: {
     ...Object.fromEntries(["roles", "userRoles", "sshKeys", "servers", "storageNodes", "userStorageAccess", "commandTemplates", "quickServices", "playbooks", "alertRules", "settings", "aiProviders", "announcements", "snippets"].map((key) => [key, []])),
     users: [{ id, username: id, displayName: null, passwordHash: mode === "standard" ? null : "unchanged-hash", status: "ACTIVE", mustChangePassword: false, twoFactorEnabled: enabled, twoFactorSecret: secret, twoFactorRecoveryCodes: null, preferences: null, createdAt: new Date().toISOString() }],

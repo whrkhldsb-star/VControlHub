@@ -25,8 +25,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("Windows ins
   });
   afterAll(async () => {
     vi.unstubAllEnvs();
-    await prisma.server.deleteMany({ where: { id } });
-    await prisma.$disconnect();
   });
 
   it("waits for the running task's receipt, fences new claims through restart and respects a newer installer", async () => {

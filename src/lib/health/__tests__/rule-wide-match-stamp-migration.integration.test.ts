@@ -29,11 +29,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("alert rules
   afterAll(async () => {
     // A run that failed half-way leaves the column behind.
     await prisma.$executeRawUnsafe(`ALTER TABLE "alert_rules" DROP COLUMN IF EXISTS "lastMatchedAt"`);
-    await prisma.alertIncident.deleteMany({ where: { serverId } });
-    await prisma.alertRule.deleteMany({ where: { teamId } });
-    await prisma.server.deleteMany({ where: { id: serverId } });
-    await prisma.team.deleteMany({ where: { id: teamId } });
-    await prisma.$disconnect();
   });
 
   it("drops the rule-wide stamp, and the rule then waits out its duration for a server over the threshold", async () => {

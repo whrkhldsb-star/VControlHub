@@ -30,8 +30,7 @@ beforeAll(async()=>{
 });
 afterAll(async()=>{
  for(const session of sessions)await cleanupMediaUploadTempDir(session);
- await prisma.storageNode.deleteMany({where:{id}});await prisma.user.deleteMany({where:{id:{in:[id,`${id}-peer`]}}});await prisma.team.deleteMany({where:{id}});
- await rm(dir,{recursive:true,force:true});await rm(join(process.env.FILE_VERSION_DIR!,id),{recursive:true,force:true});await prisma.$disconnect();
+ await rm(dir,{recursive:true,force:true});await rm(join(process.env.FILE_VERSION_DIR!,id),{recursive:true,force:true});
 });
 async function upload(filename:string,content:string){
  const buffer=Buffer.from(content);const s=await initMediaUploadSession({userId:id,filename:filename.split("/").at(-1)!,mimeType:"text/plain",totalSize:buffer.length,chunkSize:131072,storageNodeId:id,relativePath:filename,session:actor});sessions.push(s.id);
@@ -123,6 +122,5 @@ it("serializes complete uploads across different grants sharing the same directo
  const used=await prisma.fileEntry.aggregate({where:{storageNodeId:id,isDeleted:false,relativePath:{startsWith:"quota/"}},_sum:{size:true}});
  expect(used._sum.size).toBe(BigInt(80));
 });
-
 
 });

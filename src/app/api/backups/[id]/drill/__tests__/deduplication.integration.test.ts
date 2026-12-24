@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { prisma } from "@/lib/db";
 
@@ -18,13 +18,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("concurrent 
     assertDisposableTestDatabase();
     await prisma.user.create({ data: { id: actor.userId, username: actor.userId, passwordHash: "test" } });
     await prisma.backupRecord.create({ data: { id, type: "FILES", filePath: "fixture.tar.gz", status: "COMPLETED" } });
-  });
-  afterAll(async () => {
-    await prisma.job.deleteMany({ where: { createdBy: actor.userId } });
-    await prisma.auditLog.deleteMany({ where: { actorId: actor.userId } });
-    await prisma.backupRecord.deleteMany({ where: { id } });
-    await prisma.user.deleteMany({ where: { id: actor.userId } });
-    await prisma.$disconnect();
   });
   it("returns one active job to both callers", async () => {
     const request = () => POST(new Request("http://local.test/drill", { method: "POST" }), { params: Promise.resolve({ id }) });

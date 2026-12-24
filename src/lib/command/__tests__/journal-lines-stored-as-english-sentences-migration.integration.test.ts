@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { decodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
@@ -96,11 +96,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("command jou
       id, title: id, command: "uptime", requesterId: id, initiatedByType: "USER", origin: "USER_UI", status: "COMPLETED",
       executionLogs: { create: LINES.map((summary, index) => ({ id: `${id}-${index}`, summary })) },
     } });
-  });
-  afterAll(async () => {
-    await prisma.commandRequest.deleteMany({ where: { id } });
-    await prisma.user.deleteMany({ where: { id } });
-    await prisma.$disconnect();
   });
 
   it("stores each recognised line as the code and parameters it was read as, and leaves every other line as it is", async () => {

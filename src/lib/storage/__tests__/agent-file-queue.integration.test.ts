@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/agent/v1/files/route";
 import { prisma } from "@/lib/db";
 import { callFileAgent, FILE_AGENT_CLAIM_LEASE_MS, FILE_AGENT_RECEIPT_GRACE_MS, getFileChannel, sweepExpiredFileAgentCalls } from "../agent-file-queue";
@@ -34,11 +34,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("durable fil
   afterEach(async () => {
     vi.useRealTimers();
     await calls.deleteMany({ where: { shareId: id } });
-  });
-  afterAll(async () => {
-    await prisma.storageNode.deleteMany({ where: { id } });
-    await prisma.server.deleteMany({ where: { id } });
-    await prisma.$disconnect();
   });
 
   async function poll(deliveryVersion: number | undefined, receipt?: { id: string; result: { offset: number; error?: string } }) {

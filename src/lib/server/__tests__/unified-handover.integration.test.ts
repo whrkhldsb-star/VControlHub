@@ -6,7 +6,6 @@ import { POST as poll } from "@/app/api/agent/v1/poll/route";
 import { POST as install } from "@/app/api/servers/[id]/agent/route";
 import { requireApiPermission } from "@/lib/auth/require-api-permission";
 import type { SessionPayload } from "@/lib/auth/session";
-import { closeAdvisoryLockPoolForTests } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
 import { pollFileAgent } from "@/lib/storage/agent-file-queue";
 import { issueServerAgentToken, stageLinuxAgentToken, tokenHash } from "../agent/identity";
@@ -57,12 +56,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("unified Age
   });
   afterAll(async () => {
     vi.unstubAllEnvs();
-    await prisma.server.deleteMany({ where: { id } });
-    await prisma.auditLog.deleteMany({ where: { actorId: id } });
-    await prisma.user.deleteMany({ where: { id } });
-    await prisma.team.deleteMany({ where: { id } });
-    await closeAdvisoryLockPoolForTests();
-    await prisma.$disconnect();
   });
 
   it.each(["LINUX", "WINDOWS"])("switches %s only after the candidate's valid first poll", async operatingSystem => {

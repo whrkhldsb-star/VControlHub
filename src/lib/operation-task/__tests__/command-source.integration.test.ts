@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 import type { SessionPayload } from "@/lib/auth/session";
@@ -48,14 +48,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("tasks by wh
 			id: `${prefix}-backup`, type: "backup.create", title: "backup", payload: {}, status: "COMPLETED", createdBy: owner, teamId: teamA,
 			createdAt: new Date(base + 30 * 60_000),
 		} });
-	});
-
-	afterAll(async () => {
-		await prisma.job.deleteMany({ where: { createdBy: owner } });
-		await prisma.commandRequest.deleteMany({ where: { requesterId: owner } });
-		await prisma.user.deleteMany({ where: { id: { in: [owner, manager] } } });
-		await prisma.team.deleteMany({ where: { id: { in: [teamA, teamB] } } });
-		await prisma.$disconnect();
 	});
 
 	const ids = (tasks: Array<{ sourceId: string }>) => tasks.map((task) => task.sourceId.replace(`${prefix}-`, ""));

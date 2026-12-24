@@ -1,14 +1,12 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { recoverStaleRunningJobs } from "@/lib/job/service";
-import { oneFileAtATime } from "@/test/helpers/one-file-at-a-time";
 import { staleJobHandlers } from "../job-recovery";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("expired job reconciliation", () => {
-  oneFileAtATime("stale-job-recovery");
   const id = randomUUID();
   const staleBefore = new Date("1901-01-01");
   const secret = { installNoticeCredentials: [{ label: "test", value: "private" }] };
@@ -32,13 +30,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("expired job
       { ...running, id: id + "-quick", type: "quick_service.lifecycle", payload: secret },
       { ...running, id: id + "-download", type: "download.execute", payload: { taskId: id } },
     ] });
-  });
-
-  afterAll(async () => {
-    await prisma.job.deleteMany({ where: { title: id } });
-    await prisma.playbook.deleteMany({ where: { id } });
-    await prisma.server.deleteMany({ where: { id } });
-    await prisma.$disconnect();
   });
 
   it("rolls back both domain writes together and only reconciles the relay after commit", async () => {

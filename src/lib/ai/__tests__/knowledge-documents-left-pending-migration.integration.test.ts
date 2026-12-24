@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 import { applyMigrationSql } from "@/test/helpers/migration-sql";
@@ -24,12 +24,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("knowledge d
     await prisma.team.create({ data: { id: teamId, slug: teamId, name: teamId } });
     await prisma.user.create({ data: { id: teamId, username: teamId, passwordHash: "fixture" } });
     await prisma.knowledgeBase.create({ data: { id: knowledgeBaseId, name: teamId, teamId } });
-  });
-  afterAll(async () => {
-    await prisma.knowledgeBase.deleteMany({ where: { id: knowledgeBaseId } });
-    await prisma.team.deleteMany({ where: { id: teamId } });
-    await prisma.user.deleteMany({ where: { id: teamId } });
-    await prisma.$disconnect();
   });
 
   it("marks them failed for the page to ask for a new upload, and the same text then indexes", async () => {

@@ -1,10 +1,9 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import type { SessionPayload } from "@/lib/auth/session";
 import { voidBackupRecord } from "@/lib/backup/service-crud";
-import { closeAdvisoryLockPoolForTests } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
 import { cancelDownloadTask } from "@/lib/downloads/cancel";
 import { requireJobForEvents } from "../event-access";
@@ -25,7 +24,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("jobs and de
   const owner = { teamId: id, createdBy: id };
   const job = (type: string, payload: Prisma.InputJsonObject, extra: { status?: "PENDING" | "COMPLETED" | "FAILED"; createdAt?: Date } = {}) =>
     prisma.job.create({ data: { ...owner, type, title: id, payload, ...extra } });
-  // The statements run over this suite's rows only: other suites share the database.
+  // The statements run over this suite's rows only.
   const migrate = () => applyMigrationSql(MIGRATION, Object.fromEntries([
     ...["jobs", "download_tasks", "backup_records", "vps_backup_records"].map(table => [table, `"createdBy" = '${id}'`]),
     ["servers", `"id" = '${id}'`],
@@ -37,20 +36,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("jobs and de
     await prisma.team.create({ data: { id, name: id, slug: id } });
     await prisma.server.create({ data: { id, teamId: id, name: id, host: "payload-jobs.invalid", username: "fixture" } });
     await prisma.storageNode.create({ data: { id, name: id, teamId: id, serverId: id, basePath: "/drive", driver: "SFTP" } });
-  });
-  afterAll(async () => {
-    await prisma.job.deleteMany({ where: { createdBy: id } });
-    await prisma.userServerAccess.deleteMany({ where: { userId: id } });
-    await prisma.vpsBackupRecord.deleteMany({ where: { createdBy: id } });
-    await prisma.backupRecord.deleteMany({ where: { createdBy: id } });
-    await prisma.downloadTask.deleteMany({ where: { createdBy: id } });
-    await prisma.auditLog.deleteMany({ where: { actorId: id } });
-    await prisma.storageNode.deleteMany({ where: { id } });
-    await prisma.server.deleteMany({ where: { id } });
-    await prisma.team.deleteMany({ where: { id } });
-    await prisma.user.deleteMany({ where: { id } });
-    await closeAdvisoryLockPoolForTests();
-    await prisma.$disconnect();
   });
 
   it("links each detail to its executor, so a cancel or void reaches the job it ran under", async () => {

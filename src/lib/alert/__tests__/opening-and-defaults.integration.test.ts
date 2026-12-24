@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { createHash, randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { openOrRefreshAlertIncident } from "../incidents";
 import { createAlertRule, ensureDefaultAlertRules, toggleAlertRule, updateAlertRule } from "../service";
@@ -48,17 +48,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("alert trans
       steps: [{ id: "notify", name: "notify", type: "send_notification", config: { recipientUserId: owner, subject: "alert", body: "alert" } }],
     } });
     await prisma.alertRule.create({ data: { ...config, id: ruleId, teamId, playbookIds: [playbookId, playbookId] } });
-  });
-  afterAll(async () => {
-    await prisma.setting.deleteMany({ where: { OR: [{ key: marker }, { updatedBy: owner }] } });
-    await prisma.alertRule.deleteMany({ where: { OR: [{ teamId: { in: [teamId, defaultsTeam] } }, { id: collision }] } });
-    await prisma.playbook.deleteMany({ where: { id: playbookId } });
-    await prisma.job.deleteMany({ where: { teamId } });
-    await prisma.server.deleteMany({ where: { id: serverId } });
-    await prisma.user.deleteMany({ where: { id: { in: [owner, prefix + "-manager"] } } });
-    await prisma.identityTemplate.deleteMany({ where: { id: prefix } });
-    await prisma.team.deleteMany({ where: { id: { in: [teamId, defaultsTeam] } } });
-    await prisma.$disconnect();
   });
 
   it("rolls back the opening and job together, then queues once per binding and opening under concurrent retries", async () => {

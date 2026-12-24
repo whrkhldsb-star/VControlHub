@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { findLivePendingAgentJobId } from "../agent-service";
@@ -25,11 +25,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("live PENDIN
 				{ id: `${prefix}-live`, serverId: prefix, command: "true", timeoutMs: 90 * 60_000, createdAt: new Date(Date.now() - 3_600_000) },
 			],
 		});
-	});
-	afterAll(async () => {
-		await prisma.serverAgentJob.deleteMany({ where: { serverId: prefix } });
-		await prisma.server.deleteMany({ where: { id: prefix } });
-		await prisma.$disconnect();
 	});
 
 	// East of UTC the live job used to count as expired (nothing found); west

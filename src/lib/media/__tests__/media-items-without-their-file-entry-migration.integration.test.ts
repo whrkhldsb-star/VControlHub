@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 import { applyMigrationSql } from "@/test/helpers/migration-sql";
@@ -15,7 +15,7 @@ const MIGRATION = "20261222030900_media_items_without_their_file_entry";
  */
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("media rows without their file entry", () => {
   const nodeId = "w5c-media-" + randomUUID();
-  // The statements run over this suite's rows only: other suites share the database.
+  // The statements run over this suite's rows only.
   const migrate = () => applyMigrationSql(MIGRATION, { media_items: `"storageNodeId" = '${nodeId}'` });
   const rows = () => prisma.mediaItem.findMany({ where: { storageNodeId: nodeId }, orderBy: { relativePath: "asc" } });
   const entry = (relativePath: string, data: { isDeleted?: boolean; entryType?: "FILE" | "DIRECTORY" } = {}) =>
@@ -26,12 +26,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("media rows 
   beforeAll(async () => {
     assertDisposableTestDatabase();
     await prisma.storageNode.create({ data: { id: nodeId, name: nodeId, driver: "LOCAL", basePath: `/tmp/${nodeId}` } });
-  });
-  afterAll(async () => {
-    await prisma.mediaItem.deleteMany({ where: { storageNodeId: nodeId } });
-    await prisma.fileEntry.deleteMany({ where: { storageNodeId: nodeId } });
-    await prisma.storageNode.deleteMany({ where: { id: nodeId } });
-    await prisma.$disconnect();
   });
 
   it("are linked, merged into the row a later scan added, or dropped when their file is gone", async () => {

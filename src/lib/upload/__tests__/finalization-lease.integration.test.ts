@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve, join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { recoverInterruptedFinalizations } from "../finalization-lease";
 import { beginUploadFinalization, type FinalizationLease } from "@/lib/storage/upload-lease";
@@ -26,7 +26,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("upload reco
     await prisma.mediaUploadSession.deleteMany({ where: { userId } });
     await Promise.all(ids.splice(0).map(cleanupMediaUploadTempDir));
   });
-  afterAll(async () => { await prisma.user.delete({ where: { id: userId } }); await prisma.$disconnect(); });
   async function session() {
     const row = await initMediaUploadSession({ userId, filename: "recovery.bin", mimeType: "application/octet-stream", totalSize: 3, chunkSize: 3 });
     ids.push(row.id);

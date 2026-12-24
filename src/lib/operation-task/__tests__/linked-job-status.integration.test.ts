@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import type { TeamSession } from "@/lib/auth/team-scope";
 import { failedTaskSummary } from "@/lib/dashboard/attention-queries";
@@ -29,14 +29,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("linked task
         events: { create: { type: "claimed", message: "claimed" } },
       } });
     }
-  });
-
-  afterAll(async () => {
-    await prisma.job.deleteMany({ where: owner });
-    await prisma.server.deleteMany({ where: { id: prefix } });
-    await prisma.user.deleteMany({ where: { id: prefix } });
-    await prisma.team.deleteMany({ where: { id: prefix } });
-    await prisma.$disconnect();
   });
 
   async function vpsResults(session: TeamSession) {
@@ -150,14 +142,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("linked task
           vpsBackupRecord: { create: { serverId: prefix, backupType: "full", status: outcome } },
         } });
       }
-    });
-
-    afterAll(async () => {
-      await prisma.downloadTask.deleteMany({ where: owner });
-      await prisma.backupRecord.deleteMany({ where: owner });
-      await prisma.vpsBackupRecord.deleteMany({ where: { jobId: { in: [unfinished, pruning] } } });
-      await prisma.job.deleteMany({ where: { ...owner, id: { notIn: [current, cancelled] } } });
-      await prisma.storageNode.deleteMany({ where: { id: prefix } });
     });
 
     const admin: TeamSession = { userId: prefix, currentTeamId: prefix, roles: ["admin"] };

@@ -23,11 +23,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("live sessio
 	});
 	afterAll(async () => {
 		if (!ready) return;
-		await prisma.revokedSession.deleteMany({ where: { userId: { in: [admin, customer] } } });
-		await prisma.user.deleteMany({ where: { id: { in: [admin, customer] } } });
-		await prisma.identityTemplate.deleteMany({ where: { id: prefix } });
-		await prisma.team.deleteMany({ where: { id: team } });
-		await prisma.$disconnect();
 	});
 
 	it("uses at most three actual driver SELECTs for a selected admin, all-customer admin, and customer", async () => {

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import type { TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
@@ -28,14 +28,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("how far the
       id: syncId(i), teamId: team, createdBy: userId, name: `limit-${i}`, sourceServerId: serverId, sourcePath: "/a",
       targetServerId: serverId, targetPath: "/b", status: "ERROR" as const, updatedAt: new Date(now.getTime() - (i + 1) * 60_000),
     })) });
-  });
-
-  afterAll(async () => {
-    await prisma.syncJob.deleteMany({ where: { teamId: team } });
-    await prisma.server.deleteMany({ where: { teamId: team } });
-    await prisma.user.deleteMany({ where: { id: userId } });
-    await prisma.team.deleteMany({ where: { id: team } });
-    await prisma.$disconnect();
   });
 
   it("counts every failure while the candidates fit within the limit", async () => {

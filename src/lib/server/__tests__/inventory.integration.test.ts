@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { getServerInventory, getServerOperationTargets } from "../inventory";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
@@ -20,12 +20,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("server inve
       createdAt: new Date("2026-01-01T00:00:00Z"),
     })) });
   }, 30_000);
-  afterAll(async () => {
-    await prisma.server.deleteMany({ where: { id: { startsWith: prefix } } });
-    await prisma.team.deleteMany({ where: { id: prefix } });
-    await prisma.user.deleteMany({ where: { id: prefix } });
-    await prisma.$disconnect();
-  });
   it("loads a page without queueing queries on one connection (pg's concurrent-query warning)", async () => {
     // Prisma loads an include's relations in parallel; inside the snapshot
     // transaction they queued on its single connection, and pg printed

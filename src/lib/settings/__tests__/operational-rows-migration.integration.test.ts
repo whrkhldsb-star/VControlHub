@@ -1,7 +1,6 @@
 // @vitest-environment node
 import { createHash, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { closeAdvisoryLockPoolForTests } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
 import { activatePendingAgent, authenticateServerAgent, issueServerAgentToken, stageUnifiedAgentToken, tokenHash } from "@/lib/server/agent/identity";
 import { countLostFileWrites, fileWriteFence, pollFileAgent } from "@/lib/storage/agent-file-queue";
@@ -25,7 +24,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("operational
   const destination = sha256(id);
   const objectKey = `${id}/daily.tar.gz`;
   const intentKey = `${destination}.${sha256(objectKey)}`;
-  // The statements run over this suite's settings rows only: other suites share the database.
+  // The statements run over this suite's settings rows only.
   const migrate = () => applyMigrationSql(MIGRATION, { settings: `"key" LIKE '%${id}%' OR "key" = 'backup-prune.pending.${intentKey}'` });
 
   beforeAll(async () => {
@@ -43,14 +42,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("operational
   });
   afterAll(async () => {
     vi.unstubAllEnvs();
-    await prisma.setting.deleteMany({ where: { key: { in: legacyKeys } } });
-    await prisma.setting.deleteMany({ where: { key: { startsWith: fileWriteFence(missing) } } });
-    await prisma.offsiteBackupPendingDeletion.deleteMany({ where: { objectKey: { startsWith: id } } });
-    await prisma.storageNode.deleteMany({ where: { id: share.id } });
-    await prisma.server.deleteMany({ where: { id: { startsWith: id } } });
-    await prisma.team.deleteMany({ where: { id } });
-    await closeAdvisoryLockPoolForTests();
-    await prisma.$disconnect();
   });
 
   it("adopts an unexpired unified handover, which then switches the Agent on its candidate's first poll", async () => {

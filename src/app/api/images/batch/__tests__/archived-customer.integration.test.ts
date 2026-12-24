@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 
 const auth = vi.hoisted(() => ({ require: vi.fn() }));
@@ -21,12 +21,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("all-custome
     await prisma.team.createMany({ data: teams.map((team, i) => ({ id: team, name: team, slug: team, deletedAt: i ? new Date() : null })) });
     await prisma.imageUpload.createMany({ data: teams.map(team => ({ id: team, filename: "test.png", storageKey: team + ".png", mimeType: "image/png", sizeBytes: 1, userId: id, teamId: team })) });
     auth.require.mockResolvedValue({ session: { userId: id, username: id, roles: ["admin"], mustChangePassword: false, currentTeamId: null } });
-  });
-  afterAll(async () => {
-    await prisma.imageUpload.deleteMany({ where: { userId: id } });
-    await prisma.team.deleteMany({ where: { id: { in: teams } } });
-    await prisma.user.deleteMany({ where: { id } });
-    await prisma.$disconnect();
   });
   it("unlinks and removes only images with an active owner", async () => {
     const response = await POST(new Request("https://local/api/images/batch", { method: "POST", body: JSON.stringify({ action: "delete", ids: teams }) }));

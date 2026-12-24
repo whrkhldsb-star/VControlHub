@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { getRecycleBinPage } from "@/lib/files/recycle-bin";
@@ -43,10 +43,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("a folder a 
 		await prisma.fileEntry.deleteMany({ where: { storageNodeId: prefix } });
 		await prisma.storageNode.deleteMany({ where: { id: prefix } });
 		rmSync(root, { recursive: true, force: true });
-	});
-	afterAll(async () => {
-		await prisma.user.deleteMany({ where: { id: { in: [prefix, other] } } });
-		await prisma.$disconnect();
 	});
 
 	const del = (relativePath: string, by = session) => handleWebDavDelete({

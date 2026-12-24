@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 const runIntegration = vi.hoisted(() => process.env.RUN_DATABASE_INTEGRATION_TESTS === "1");
 vi.mock("@/lib/notification/service", () => ({
@@ -66,18 +66,6 @@ describe.runIf(runIntegration)("which API token filed a command, and which withd
 			teamMembership: { create: { teamId: team, identityTemplateId: "identity:customer_admin" } } } });
 		await prisma.server.create({ data: { ...server, teamId: team, host: "192.0.2.10", username: "fixture", onboardingStatus: "READY", tags: [],
 			connectionType: "PASSWORD", password: "fixture", hostKeySha256: "SHA256:fixture" } });
-	});
-
-	afterAll(async () => {
-		const tokenIds = (await prisma.apiToken.findMany({ where: { createdBy: owner }, select: { id: true } })).map((row) => row.id);
-		await prisma.auditLog.deleteMany({ where: { OR: [{ actorId: owner }, { action: REFUSED_API_TOKEN_ACTION, teamId: team }] } });
-		await prisma.job.deleteMany({ where: { createdBy: owner } });
-		await prisma.commandRequest.deleteMany({ where: { requesterId: owner } });
-		await prisma.apiToken.deleteMany({ where: { id: { in: tokenIds } } });
-		await prisma.server.deleteMany({ where: { id: server.id } });
-		await prisma.user.deleteMany({ where: { id: owner } });
-		await prisma.team.deleteMany({ where: { id: team } });
-		await prisma.$disconnect();
 	});
 
 	it("[F3] keeps the token with the request, shows its name and hint but not its id, and names it in the submit and cancel entries", async () => {

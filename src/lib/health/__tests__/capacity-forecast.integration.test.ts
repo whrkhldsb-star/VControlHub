@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { getCapacityForecast } from "../capacity-service";
@@ -36,12 +36,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("capacity fo
 		})));
 		for (let i = 0; i < rows.length; i += 10_000) await prisma.metricSnapshot.createMany({ data: rows.slice(i, i + 10_000) });
 	}, 120_000);
-	afterAll(async () => {
-		await prisma.metricSnapshot.deleteMany({ where: { serverId: { startsWith: prefix } } });
-		await prisma.server.deleteMany({ where: { teamId: prefix } });
-		await prisma.team.deleteMany({ where: { id: prefix } });
-		await prisma.$disconnect();
-	});
 
 	it("forecasts every server with its whole window of history", async () => {
 		const result = await getCapacityForecast({ session: session as never, windowHours: 24, horizonDays: 30, nowMs });

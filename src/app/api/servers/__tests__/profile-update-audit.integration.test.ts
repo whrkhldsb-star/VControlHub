@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { SessionPayload } from "@/lib/auth/session";
 import { encrypt } from "@/lib/crypto/service";
 import { prisma } from "@/lib/db";
@@ -73,14 +73,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("what a serv
       id: linuxId, teamId, name: linuxForm.name, host: linuxForm.host, port: 22, username: "root", connectionType: "PASSWORD",
       password: encryptServerPassword("ssh-old"), hostKeySha256: "SHA256:fixture", description: "old", tags: [],
     } });
-  });
-
-  afterAll(async () => {
-    await prisma.auditLog.deleteMany({ where: { OR: [{ teamId }, { actorId: userId }] } });
-    await prisma.server.deleteMany({ where: { teamId } });
-    await prisma.user.deleteMany({ where: { id: userId } });
-    await prisma.team.deleteMany({ where: { id: teamId } });
-    await prisma.$disconnect();
   });
 
   it("[U5-10] records a description edit as that change alone, not as a password update", async () => {

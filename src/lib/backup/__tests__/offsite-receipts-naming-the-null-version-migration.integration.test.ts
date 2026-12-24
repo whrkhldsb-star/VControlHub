@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { PLATFORM_RECEIPT_PREFIX } from "@/lib/settings/internal-keys";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
@@ -33,12 +33,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("offsite rec
   beforeAll(async () => {
     assertDisposableTestDatabase();
     await prisma.server.create({ data: { id, name: id, host: "null-version.invalid", username: "fixture" } });
-  });
-  afterAll(async () => {
-    await prisma.vpsBackupRecord.deleteMany({ where: { serverId: id } });
-    await prisma.setting.deleteMany({ where: { OR: [{ key: { startsWith: `${PLATFORM_RECEIPT_PREFIX}${id}-` } }, { key: plain }] } });
-    await prisma.server.deleteMany({ where: { id } });
-    await prisma.$disconnect();
   });
 
   it("record no version for the literal and the empty id, and keep real versions and everything else", async () => {

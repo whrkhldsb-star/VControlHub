@@ -1,8 +1,7 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
-import { afterAll, describe, expect, it } from "vitest";
-import { prisma } from "@/lib/db";
+import { describe, expect, it } from "vitest";
 import { claimNextJob, enqueueJob } from "../service";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
@@ -16,11 +15,6 @@ import { assertDisposableTestDatabase } from "@/test/assert-test-db";
  */
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("job claim and job event locks", () => {
   const type = `claim-event-lock-${randomUUID()}`;
-
-  afterAll(async () => {
-    await prisma.job.deleteMany({ where: { type } });
-    await prisma.$disconnect();
-  });
 
   it("claims a job while one of its events is being written", async () => {
     assertDisposableTestDatabase();

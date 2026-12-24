@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { configurationDigest, verifiedRuleChannels } from "@/lib/alert/channel-grants";
 import { ensureServiceDownRule } from "@/lib/alert/service-down-rule";
 import { prisma } from "@/lib/db";
@@ -41,16 +41,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("tell me whe
 		}
 		for (const [server, teamId] of [[web, own], [db, own], [bots, own], [foreign, other], [lone, quiet]] as const) await prisma.server.create({ data: { ...agent, id: server, name: server, teamId } });
 		await prisma.alertRule.create({ data: { name: `${id} offline`, metric: "server_offline", operator: "eq", threshold: 1, notifyChannels: ["in_app"], teamId: own, cooldownMinutes: 15, escalationMinutes: 30 } });
-	});
-	afterAll(async () => {
-		await prisma.alertRule.deleteMany({ where: { teamId: { in: [own, other, quiet] } } });
-		await prisma.setting.deleteMany({ where: { key: { in: [own, other, quiet].map((team) => `alerts.serviceDownRuleCreated:${team}`) } } });
-		await prisma.commandRequest.deleteMany({ where: { requesterId: { in: [admin.userId, outsider.userId, filer.userId] } } });
-		await prisma.auditLog.deleteMany({ where: { actorId: { in: [admin.userId, outsider.userId, filer.userId] } } });
-		await prisma.server.deleteMany({ where: { teamId: { in: [own, other, quiet] } } });
-		await prisma.user.deleteMany({ where: { id: { in: [admin.userId, outsider.userId, filer.userId, manager, member.userId] } } });
-		await prisma.identityTemplate.deleteMany({ where: { id: { in: [manager, member.userId] } } });
-		await prisma.team.deleteMany({ where: { id: { in: [own, other, quiet] } } });
 	});
 
 	it("creates the customer's rule once, with its offline rule's channels, when two people mark at the same moment", async () => {

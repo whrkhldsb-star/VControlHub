@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { browserT } from "@/lib/i18n/browser-translations";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
@@ -30,14 +30,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("how a comma
 				decisionSource: ["AI_MODE_AUTO", "REQUESTER_CONFIRMED", "REVIEWER", "POLICY_DIRECT"][index],
 			})) });
 		});
-	});
-	afterAll(async () => {
-		await prisma.notification.deleteMany({ where: { userId } });
-		await prisma.commandRequest.deleteMany({ where: { requesterId: userId } });
-		await prisma.user.deleteMany({ where: { id: userId } });
-		await prisma.identityTemplate.deleteMany({ where: { id: userId } });
-		await prisma.team.deleteMany({ where: { id: userId } });
-		await prisma.$disconnect();
 	});
 
 	it("says of a result that the AI ran the command by itself, in the list, the push and English", async () => {

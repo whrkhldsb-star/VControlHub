@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { updateItsmConnection } from "../service-connections";
@@ -22,11 +22,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("ITSM connec
 			data: { name: prefix, provider: "webhook", direction: "inbound", enabled: true, credentialsEnc: JSON.stringify({ webhookSecret: "s" }), config: {}, teamId: `${prefix}-a` },
 		});
 		connectionId = connection.id;
-	});
-	afterAll(async () => {
-		await prisma.itsmConnection.deleteMany({ where: { id: connectionId } });
-		await prisma.team.deleteMany({ where: { id: { in: [`${prefix}-a`, `${prefix}-b`] } } });
-		await prisma.$disconnect();
 	});
 
 	it("keeps the original connection and secret with their customer", async () => {

@@ -4,7 +4,7 @@
  * PostgreSQL (RUN_DATABASE_INTEGRATION_TESTS=1, isolated database).
  */
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
@@ -55,10 +55,6 @@ describe.skipIf(!RUN)("alert escalation: silence windows and late retries (Postg
 	beforeEach(() => {
 		webhookMock.mockReset();
 		webhookMock.mockResolvedValue(delivered());
-	});
-	afterAll(async () => {
-		await prisma.alertRule.deleteMany({ where: { id: { startsWith: prefix } } });
-		await prisma.$disconnect();
 	});
 
 	it("holds the escalation during a whole-day silence window", async () => {

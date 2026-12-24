@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 import { applyMigrationSql } from "@/test/helpers/migration-sql";
@@ -14,9 +14,8 @@ const MIGRATION = "20261222030700_windows_profiles_pinned_only_on_their_drive";
  */
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("Windows profiles pinned only on their drive", () => {
   const prefix = "w5c-pin-" + randomUUID().slice(0, 8);
-  const cases = ["a-drive-only", "b-same-host-other-case", "c-other-host", "d-both-differ", "e-linux"] as const;
   const id = (name: string) => `${prefix}-${name}`;
-  // The statement runs over this suite's rows only: other suites share the database.
+  // The statement runs over this suite's rows only.
   const migrate = () => applyMigrationSql(MIGRATION, { servers: `id LIKE '${prefix}-%'` });
   const pins = async () => Object.fromEntries((await prisma.server.findMany({ where: { id: { startsWith: prefix } }, orderBy: { id: "asc" } }))
     .map(row => [row.id.slice(prefix.length + 1), row.hostKeySha256]));
@@ -43,11 +42,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("Windows pro
       drive("d-both-differ", "SHA256:drive"),
       drive("e-linux", "SHA256:e"),
     ] });
-  });
-  afterAll(async () => {
-    await prisma.storageNode.deleteMany({ where: { id: { in: cases.map(id) } } });
-    await prisma.server.deleteMany({ where: { id: { in: cases.map(id) } } });
-    await prisma.$disconnect();
   });
 
   it("copies the drive's pin to the server only for a drive on the server's own host", async () => {

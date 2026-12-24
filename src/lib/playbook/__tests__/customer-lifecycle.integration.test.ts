@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { GET as getRules } from "@/app/api/alert-rules/route";
 import { GET as getPlaybooks } from "@/app/api/playbooks/route";
 import * as permissions from "@/lib/auth/require-api-permission";
@@ -32,16 +32,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("playbook cu
     await prisma.teamMember.create({ data: { userId: id, teamId: id, identityTemplateId: id } });
     await prisma.playbook.create({ data: { id, name: id, teamId: id, createdById: id, triggerType: "metric", triggerConfig: config, steps: [command], enabled: false } });
     await prisma.alertRule.create({ data: { id: ruleId, name: ruleId, teamId: id, metric: "cpu_usage", operator: "gt", threshold: 80 } });
-  });
-  afterAll(async () => {
-    await prisma.auditLog.deleteMany({ where: { OR: [{ actorId: id }, { id }] } });
-    await prisma.alertRule.deleteMany({ where: { id: ruleId } });
-    await prisma.playbook.deleteMany({ where });
-    await prisma.job.deleteMany({ where: { id: { startsWith: id } } });
-    await prisma.user.deleteMany({ where });
-    await prisma.identityTemplate.deleteMany({ where });
-    await prisma.team.deleteMany({ where: { id: { in: [id, other] } } });
-    await prisma.$disconnect();
   });
 
   it("redacts command targets, variables and text, and reflects changes to the owner's execution authority", async () => {
@@ -146,7 +136,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("playbook cu
     expect(await reconcileTerminalPlaybookJobs(prisma, { jobId: id })).toBe(0);
     expect(await prisma.playbookRun.findUniqueOrThrow({ where })).toMatchObject({ status: "failed", completedAt: expect.any(Date) });
     await prisma.playbookRun.update({ where, data: { errorMessage: message } });
-    // The statements run over this suite's rows only: other suites share the database.
+    // The statements run over this suite's rows only.
     const scope = { audit_logs: `id = '${id}'`, job_events: `"jobId" = '${id}'`, jobs: `id = '${id}'`, playbook_runs: `id = '${id}'` };
     const scrubbed = async () => [
       (await prisma.auditLog.findUniqueOrThrow({ where })).detail,

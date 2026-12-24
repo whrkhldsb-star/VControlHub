@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const runIntegration = vi.hoisted(() => process.env.RUN_DATABASE_INTEGRATION_TESTS === "1");
 const runDirectServerCommand = vi.hoisted(() => vi.fn());
@@ -81,18 +81,6 @@ describe.runIf(runIntegration)("MCP service tools against PostgreSQL", () => {
 	beforeEach(() => {
 		runDirectServerCommand.mockReset();
 		runDirectServerCommand.mockResolvedValue({ ok: true, transport: "ssh", result: { stdout: ORDINARY_HOST, stderr: "", exitCode: 0 } });
-	});
-
-	afterAll(async () => {
-		const users = [owner, outsider];
-		await prisma.job.deleteMany({ where: { createdBy: { in: users } } });
-		await prisma.auditLog.deleteMany({ where: { actorId: { in: users } } });
-		await prisma.commandRequest.deleteMany({ where: { requesterId: { in: users } } });
-		await prisma.apiToken.deleteMany({ where: { createdBy: { in: users } } });
-		await prisma.server.deleteMany({ where: { id: { in: [serverA.id, serverB.id] } } });
-		await prisma.user.deleteMany({ where: { id: { in: users } } });
-		await prisma.team.deleteMany({ where: { id: { in: [teamA, teamB] } } });
-		await prisma.$disconnect();
 	});
 
 	it("[MCP-SVC] files a restart as the services page files it, on run_command's path, with the token named in the entry", async () => {

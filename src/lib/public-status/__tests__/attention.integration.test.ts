@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { listAdminNodes } from "../nodes-admin";
@@ -25,10 +25,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("public-stat
 			data: Array.from({ length: COUNT }, (_, i) => ({ serverId: id(i), publicId: `${prefix.slice(3)}${String(i).padStart(6, "0")}`, displayName: `Node ${i}`, published: true })),
 		});
 	}, 120_000);
-	afterAll(async () => {
-		await prisma.server.deleteMany({ where: { id: { startsWith: prefix } } });
-		await prisma.$disconnect();
-	});
 
 	it("finds a hidden publication behind 5000 visible ones, with its reason", async () => {
 		const result = await listAdminNodes({ q: prefix, filter: "attention", page: 1, pageSize: 25 });

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 /**
  * Crash window between the scheduled-task claim and the dispatch record, on a
@@ -24,13 +24,11 @@ vi.mock("../service", async (importOriginal) => ({
 }));
 
 import { prisma } from "@/lib/db";
-import { oneFileAtATime } from "@/test/helpers/one-file-at-a-time";
 import { dispatchDueScheduledTasks } from "../worker";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("scheduled-task claim survives a worker crash", () => {
   // Another file's dispatch, without this file's mocks or clock, would run the task this one left claimed.
-  oneFileAtATime("scheduled-tasks");
   const prefix = `sched-crash-${randomUUID()}`;
   const serverIds = [`${prefix}-crash`, `${prefix}-link`] as const;
 
@@ -41,12 +39,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("scheduled-t
   });
   afterEach(() => {
     vi.useRealTimers();
-  });
-  afterAll(async () => {
-    await prisma.scheduledTask.deleteMany({ where: { createdById: prefix } });
-    await prisma.server.deleteMany({ where: { id: { in: [...serverIds] } } });
-    await prisma.user.delete({ where: { id: prefix } });
-    await prisma.$disconnect();
   });
 
   it("re-dispatches the same occurrence after the claim lease expires", async () => {

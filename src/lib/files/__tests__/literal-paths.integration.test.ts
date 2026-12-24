@@ -8,7 +8,6 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { POST as compress } from "@/app/api/files/compress/route";
 import * as apiPermission from "@/lib/auth/require-api-permission";
 import { prisma } from "@/lib/db";
-import { closeAdvisoryLockPoolForTests } from "@/lib/concurrency/advisory-lock";
 import type { SessionPayload } from "@/lib/auth/session";
 import { getStorageAccessUsage } from "@/lib/storage";
 import { listShareDirectoryFiles } from "@/lib/share-link/service";
@@ -47,8 +46,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("literal pat
       await prisma.team.delete({ where: { id } });
       await prisma.user.delete({ where: { id } });
     }
-    await closeAdvisoryLockPoolForTests();
-    await prisma.$disconnect();
     if (root) await rm(root, { recursive: true, force: true });
   });
 

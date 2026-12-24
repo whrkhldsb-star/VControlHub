@@ -49,7 +49,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("user status
       await prisma.identityTemplate.delete({ where: { id } });
       await prisma.team.deleteMany({ where: { id: { in: [source, destination] } } });
     }
-    await prisma.$disconnect();
   });
 
   it("preserves a concurrent disable and audits the password reset in the customer's new team", async () => {

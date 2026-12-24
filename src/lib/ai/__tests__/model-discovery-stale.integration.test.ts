@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { encrypt } from "@/lib/crypto/service";
 import { prisma } from "@/lib/db";
@@ -26,11 +26,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("model disco
 		assertDisposableTestDatabase();
 		await prisma.user.create({ data: { id: prefix, username: prefix, passwordHash: "not-a-login-hash" } });
 		await prisma.aiProvider.create({ data: { id: prefix, name: prefix, baseUrl: "http://old.test/v1", apiKey: encrypt("not-a-key"), defaultModel: "old-model", availableModels: '["old-model"]', createdBy: prefix } });
-	});
-	afterAll(async () => {
-		await prisma.aiProvider.deleteMany({ where: { id: prefix } });
-		await prisma.user.deleteMany({ where: { id: prefix } });
-		await prisma.$disconnect();
 	});
 
 	it("keeps the list saved meanwhile", async () => {

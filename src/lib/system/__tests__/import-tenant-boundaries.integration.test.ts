@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { createHash, randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { getSetting, setManySettings } from "@/lib/settings/service";
 import { getSshEnforceHostKeyPin, primeCachedFlags } from "@/lib/settings/cached-flags";
@@ -89,22 +89,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("tenant-scop
     await prisma.playbook.createMany({ data: [{ id: pbA, teamId: a }, { id: pbB, teamId: b }].map((row) => ({
       ...row, name: row.id, triggerType: "manual", triggerConfig: {}, steps: [],
     })) });
-  });
-
-  afterAll(async () => {
-    await prisma.alertRule.deleteMany({ where: { id: { startsWith: prefix } } });
-    await prisma.quickService.deleteMany({ where: { id: { startsWith: prefix } } });
-    await prisma.playbook.deleteMany({ where: { id: { startsWith: prefix } } });
-    await prisma.storageNode.deleteMany({ where: { id: { startsWith: prefix } } });
-    await prisma.server.deleteMany({ where: { id: { startsWith: prefix } } });
-    await prisma.sshKey.deleteMany({ where: { id: { startsWith: prefix } } });
-    await prisma.user.deleteMany({ where: { id: { startsWith: prefix } } });
-    await prisma.snippet.deleteMany({ where: { id: { startsWith: prefix } } });
-    await prisma.commandTemplate.deleteMany({ where: { id: { startsWith: prefix } } });
-    await prisma.role.deleteMany({ where: { id: { startsWith: prefix } } });
-    await prisma.identityTemplate.deleteMany({ where: { id: { startsWith: prefix } } });
-    await prisma.team.deleteMany({ where: { id: { in: [a, b] } } });
-    await prisma.$disconnect();
   });
 
   function account(sourceId: string, username: string) {

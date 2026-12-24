@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { previewTeams } from "../import-preview-tables";
@@ -22,10 +22,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("customer im
 				{ id: `${prefix}-b`, slug: `${prefix}-a`, name: "B" },
 			],
 		});
-	});
-	afterAll(async () => {
-		await prisma.team.deleteMany({ where: { id: { startsWith: prefix } } });
-		await prisma.$disconnect();
 	});
 
 	it("counts a customer whose slug another one holds as skipped", async () => {

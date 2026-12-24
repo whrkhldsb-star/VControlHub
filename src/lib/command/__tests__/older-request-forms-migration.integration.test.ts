@@ -1,8 +1,7 @@
 // @vitest-environment node
 import { createHash, randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import type { SessionPayload } from "@/lib/auth/session";
-import { closeAdvisoryLockPoolForTests } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
 import { parseDatabaseSchema } from "@/lib/db/pg-adapter";
 import { createDeploymentRunFromTemplate } from "@/lib/deployment/service";
@@ -27,7 +26,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("command req
     idempotencyKey: data.idempotencyKey ?? null, status: data.status ?? "COMPLETED",
     targets: { create: { serverId: id, status: data.status ?? "COMPLETED" } },
   } });
-  // The statements run over this suite's rows only: other suites share the database.
+  // The statements run over this suite's rows only.
   const owned = () => `"commandRequestId" IN (SELECT id FROM "${parseDatabaseSchema(process.env.DATABASE_URL!)}".command_requests WHERE "requesterId" = '${id}')`;
   const migrate = () => applyMigrationSql(MIGRATION, {
     command_requests: `"requesterId" = '${id}'`, deployment_runs: `"createdBy" = '${id}'`, ai_hosted_actions: `"requesterId" = '${id}'`,
@@ -39,18 +38,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("command req
     await prisma.user.create({ data: { id, username: id, passwordHash: "fixture" } });
     await prisma.team.create({ data: { id, name: id, slug: id } });
     await prisma.server.create({ data: { id, teamId: id, name: id, host: "older-requests.invalid", username: "fixture" } });
-  });
-  afterAll(async () => {
-    await prisma.deploymentRun.deleteMany({ where: { createdBy: id } });
-    await prisma.commandTemplate.deleteMany({ where: { createdById: id } });
-    await prisma.scheduledTask.deleteMany({ where: { createdById: id } });
-    await prisma.aiProvider.deleteMany({ where: { createdBy: id } });
-    await prisma.commandRequest.deleteMany({ where: { requesterId: id } });
-    await prisma.server.deleteMany({ where: { id } });
-    await prisma.team.deleteMany({ where: { id } });
-    await prisma.user.deleteMany({ where: { id } });
-    await closeAdvisoryLockPoolForTests();
-    await prisma.$disconnect();
   });
 
   it("answers a public retry and a deployment retry from their converted keys", async () => {

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 import { removeUnusedConversations } from "../conversation-retention";
@@ -16,11 +16,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("removing co
 		await prisma.team.create({ data: { id, name: id, slug: id } });
 		await prisma.user.create({ data: { id, username: id, passwordHash: "fixture" } });
 		await prisma.aiProvider.create({ data: { id, name: id, apiKey: "", createdBy: id } });
-	});
-	afterAll(async () => {
-		await prisma.aiConversation.deleteMany({ where: { createdBy: id } });
-		await prisma.user.deleteMany({ where: { id } });
-		await prisma.team.deleteMany({ where: { id } });
 	});
 
 	it("removes those a week old and keeps every one that was used, named or set up", async () => {

@@ -94,10 +94,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("offsite cat
 		});
 	});
 	afterAll(async () => {
-		await prisma.setting.deleteMany({ where: { key: { startsWith: PLATFORM_RECEIPT_PREFIX + prefix } } });
-		await prisma.backupRecord.deleteMany({ where: { id: { startsWith: prefix } } });
 		await prisma.backupRecord.updateMany({ where: { id: { in: foreign }, offsiteKey: `${prefix}-parked` }, data: { offsiteKey: null } });
-		await prisma.$disconnect();
 		if (previousBackupDir === undefined) delete process.env.BACKUP_DIR;
 		else process.env.BACKUP_DIR = previousBackupDir;
 		await rm(root, { recursive: true, force: true });

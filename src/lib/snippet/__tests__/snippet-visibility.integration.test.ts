@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { createSnippet, getSnippet, listSnippets, updateSnippet, deleteSnippet, type SnippetViewer } from "../service";
@@ -31,14 +31,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("shared snip
       const row = await createSnippet({ title: `${prefix} ${key}`, content: key, createdBy, isPrivate }, viewer(createdBy, teamId, createdBy === ids.admin));
       snippets[key] = row.id;
     }
-  });
-
-  afterAll(async () => {
-    await prisma.snippet.deleteMany({ where: { title: { startsWith: prefix } } });
-    await prisma.user.deleteMany({ where: { id: { in: [ids.admin, ids.a, ids.b] } } });
-    await prisma.team.deleteMany({ where: { id: { in: [ids.teamA, ids.teamB] } } });
-    await prisma.identityTemplate.deleteMany({ where: { id: ids.template } });
-    await prisma.$disconnect();
   });
 
   const titles = async (who: SnippetViewer) =>

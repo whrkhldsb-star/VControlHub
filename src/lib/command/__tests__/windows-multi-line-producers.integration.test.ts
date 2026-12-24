@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { createHostedAction } from "@/lib/ai/hosted-service";
 import { getToolByName } from "@/lib/ai/hosted-tools";
 import { materializeAutomationProposal } from "@/lib/ai/automation-service";
@@ -29,16 +29,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("commands of
 		await prisma.aiProvider.create({ data: { id, name: id, apiKey: "", createdBy: id } });
 		await prisma.aiConversation.create({ data: { id, title: id, providerId: id, model: "fixture", createdBy: id, teamId: id, hostingEnabled: true } });
 		await prisma.aiMessage.create({ data: { id, conversationId: id, role: "assistant", content: "" } });
-	});
-	afterAll(async () => {
-		await prisma.commandRequest.deleteMany({ where: { requesterId: id } });
-		await prisma.scheduledTask.deleteMany({ where: { teamId: id } });
-		await prisma.playbook.deleteMany({ where: { teamId: id } });
-		await prisma.aiConversation.deleteMany({ where: { id } });
-		await prisma.auditLog.deleteMany({ where: { actorId: id } });
-		await prisma.server.deleteMany({ where: { teamId: id } });
-		await prisma.user.deleteMany({ where: { id } });
-		await prisma.team.deleteMany({ where: { id } });
 	});
 
 	it("refuses to run it now, on Windows alone or among other servers", async () => {

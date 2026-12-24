@@ -38,12 +38,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("durable med
   });
   afterEach(async () => { vi.restoreAllMocks(); await prisma.job.deleteMany({ where: mine }); });
   afterAll(async () => {
-    await prisma.auditLog.deleteMany({ where: { actorId: { in: [userId, member] } } });
-    await prisma.mediaItem.deleteMany({ where: { storageNodeId: { in: [n1, n2, other] } } });
-    await prisma.storageNode.deleteMany({ where: { id: { in: [n1, n2, other] } } });
-    await prisma.user.deleteMany({ where: { id: { in: [userId, member] } } });
-    await prisma.identityTemplate.deleteMany({ where: { id: template } });
-    await prisma.team.deleteMany({ where: { id: { in: [a, b] } } });
     if (root) await rm(root, { recursive: true, force: true });
   });
 

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { pruneJobEvents } from "@/lib/job/events";
@@ -19,13 +19,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("operation h
 	beforeAll(async () => {
 		assertDisposableTestDatabase();
 		await prisma.team.create({ data: { id: prefix, slug: prefix, name: prefix } });
-	});
-	afterAll(async () => {
-		await prisma.job.deleteMany({ where: { type: prefix } });
-		await prisma.deploymentSnapshot.deleteMany({ where: { templateName: prefix } });
-		await prisma.commandTemplate.deleteMany({ where: { name: prefix } });
-		await prisma.team.deleteMany({ where: { id: prefix } });
-		await prisma.$disconnect();
 	});
 
 	it("keeps a finished deployment while its rollback is still pending", async () => {

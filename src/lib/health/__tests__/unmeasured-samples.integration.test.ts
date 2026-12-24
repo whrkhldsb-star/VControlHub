@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { rollupServerUptimeForDay } from "@/lib/uptime/rollup";
@@ -27,13 +27,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("unmeasured 
         intervalSeconds: 300, probeStatus: "ok", probeLatencyMs: 12, createdAt: new Date(now - (12 - index) * 300_000),
       })),
     });
-  });
-
-  afterAll(async () => {
-    await prisma.serverUptimeSnapshot.deleteMany({ where: { serverId: prefix } });
-    await prisma.metricSnapshot.deleteMany({ where: { serverId: prefix } });
-    await prisma.server.deleteMany({ where: { id: prefix } });
-    await prisma.$disconnect();
   });
 
   it("counts the server's day as up", async () => {

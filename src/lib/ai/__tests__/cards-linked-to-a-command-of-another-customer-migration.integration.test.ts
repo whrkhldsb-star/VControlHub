@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 import { applyMigrationSql } from "@/test/helpers/migration-sql";
@@ -24,14 +24,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("AI cards th
     await prisma.aiProvider.create({ data: { id: prefix, name: prefix, apiKey: "", createdBy: prefix } });
     conversationId = (await prisma.aiConversation.create({ data: { providerId: prefix, model: "fixture", createdBy: prefix, teamId: prefix } })).id;
     messageId = (await prisma.aiMessage.create({ data: { conversationId, role: "assistant", content: "" } })).id;
-  });
-  afterAll(async () => {
-    await prisma.aiConversation.deleteMany({ where: { createdBy: prefix } });
-    await prisma.commandRequest.deleteMany({ where: { requesterId: prefix } });
-    await prisma.aiProvider.deleteMany({ where: { id: prefix } });
-    await prisma.team.deleteMany({ where: { id: prefix } });
-    await prisma.user.deleteMany({ where: { id: prefix } });
-    await prisma.$disconnect();
   });
 
   const command = (suffix: string, teamId: string | null, idempotencyKey: string | null = null) => prisma.commandRequest.create({ data: {

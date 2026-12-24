@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { configurationDigest } from "../channel-grants";
 import { incidentClosureCauses, listAlertIncidents } from "../incident-access";
@@ -32,15 +32,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("alert routi
     await prisma.user.create({ data: { id, username: id, passwordHash: "test" } });
     await prisma.server.create({ data: { id, teamId: id, name: id, host: "localhost", port: 1, username: "test", tags: [] } });
     await prisma.alertRule.create({ data: { id, name: id, teamId: id, metric: base.metric, operator: "gt", threshold: 75, notifyChannels: ["webhook"], webhookUrl: oldUrl } });
-  });
-  afterAll(async () => {
-    await prisma.auditLog.deleteMany({ where: { teamId: id } });
-    await prisma.setting.deleteMany({ where: { key: { startsWith: intentPrefix(id) } } });
-    await prisma.alertRule.deleteMany({ where });
-    await prisma.server.deleteMany({ where });
-    await prisma.user.deleteMany({ where });
-    await prisma.team.deleteMany({ where });
-    await prisma.$disconnect();
   });
 
   it("drops revoked routes, clears their retry and guards ACK and readings by round", async () => {

@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Uses only a disposable audit database; no SSH or Agent work is started.
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { heartbeatRunningCommandRequest } from "../service-execution";
@@ -22,12 +22,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("command rec
 		await prisma.commandRequest.create({ data: { id: prefix, title: "Audit", command: "printf audit", requesterId: prefix, initiatedByType: "USER", origin: "USER_UI", status: "RUNNING",
 			workerId: "worker-a", workerHeartbeatAt: new Date(Date.now() - 24 * 3_600_000),
 			targets: { create: { id: prefix, serverId: prefix, status: "RUNNING" } } } });
-	});
-	afterAll(async () => {
-		await prisma.commandRequest.deleteMany({ where: { id: prefix } });
-		await prisma.server.deleteMany({ where: { id: prefix } });
-		await prisma.user.deleteMany({ where: { id: prefix } });
-		await prisma.$disconnect();
 	});
 
 	it("keeps a request whose executor renewed its heartbeat after the sweep read it", async () => {

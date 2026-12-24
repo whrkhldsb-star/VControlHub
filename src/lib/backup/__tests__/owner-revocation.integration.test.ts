@@ -1,17 +1,15 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 const remote = vi.hoisted(() => ({ exec: vi.fn(async (_input: {command:string}) => ({exitCode:1,stdout:"",stderr:"audit intentionally stopped before filesystem work"})) }));
 vi.mock("@/lib/ssh/client", () => ({buildSshParamsFromServer: async () => ({host:"fixture.invalid",port:22,username:"fixture"}),execRemoteCommand:remote.exec}));
 vi.mock("@/lib/ssh/sftp-service", () => ({downloadFile:vi.fn(() => {throw new Error("must not reach SFTP");})}));
 import { prisma } from "@/lib/db";
-import { oneFileAtATime } from "@/test/helpers/one-file-at-a-time";
 import { runVpsBackupJobWorkerOnce } from "../vps-backup-job-worker";
 import { dispatchDueVpsBackupSchedules } from "../vps-backup-schedule-service";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("audit remediation integration", () => {
 // Other files dispatch every due VPS backup schedule too: not while this one parks theirs.
-oneFileAtATime("vps-backup-schedules");
 const id=`audit-r2-backup-${randomUUID()}`;
 beforeAll(async()=>{
  assertDisposableTestDatabase();
@@ -20,14 +18,6 @@ beforeAll(async()=>{
  await prisma.identityTemplate.create({data:{id,name:id,permissions:["server:write"]}});
  await prisma.teamMember.create({data:{userId:id,teamId:id,identityTemplateId:id}});
  await prisma.server.create({data:{id,teamId:id,name:id,host:"fixture.invalid",username:"fixture",enabled:true,operatingSystem:"LINUX",tags:[]}});
-});
-afterAll(async()=>{
- await prisma.job.deleteMany({where:{teamId:id}});
- await prisma.server.deleteMany({where:{id}});
- await prisma.user.deleteMany({where:{id}});
- await prisma.team.deleteMany({where:{id}});
- await prisma.identityTemplate.deleteMany({where:{id}});
- await prisma.$disconnect();
 });
 it.each([
  {label:"disabled owner",disabled:true,deleted:false},

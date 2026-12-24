@@ -25,9 +25,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("offsite num
     await prisma.setting.deleteMany({ where: { key: { in: [...KEYS] } } });
   });
   afterAll(async () => {
-    await prisma.setting.deleteMany({ where: { key: { in: [...KEYS] } } });
     if (saved.length) await prisma.setting.createMany({ data: saved });
-    await prisma.$disconnect();
   });
 
   it("removes a value JavaScript trims to nothing, which then reads as the default, and keeps the others", async () => {

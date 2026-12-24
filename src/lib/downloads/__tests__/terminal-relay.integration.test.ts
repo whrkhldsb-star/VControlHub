@@ -45,11 +45,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("terminal re
       ] } } });
   });
   afterAll(async () => {
-    await prisma.storageNode.deleteMany({ where: { id: { in: [id, agentNode] } } });
-    await prisma.server.deleteMany({ where: { id } });
-    await prisma.user.deleteMany({ where: { id } });
     if (io.directory) await rm(io.directory, { recursive: true, force: true });
-    await prisma.$disconnect();
   });
   it("indexes only verified published bytes and keeps history until resource reclamation succeeds", async () => {
     const purge = () => prisma.downloadTask.deleteMany({ where: { id, ...downloadHistoryRemovable } });

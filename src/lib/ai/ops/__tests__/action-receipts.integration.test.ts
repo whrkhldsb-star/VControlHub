@@ -16,7 +16,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("AI Ops dura
   let priorMode: string | undefined;
   const prefix = "ops-" + randomUUID();
   const alert = (id: string) => ({ id: prefix + id, action: "alert.evaluate", risk: "low" as const });
-  const alertIds = ["-a", "-b", "-scan", "-forced", "-downgrade", "-approved", "-unknown"].map((suffix) => prefix + suffix);
   const alertJobs = (actionId: string) => prisma.job.count({ where: { type: "alert.evaluate", payload: { path: ["actionId"], equals: actionId } } });
   const runningScan = (id: string) => prisma.job.create({ data: {
     id, type: "ai.ops.scan", title: prefix, payload: { reason: "manual" }, workerId: "first",
@@ -31,12 +30,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("AI Ops dura
   afterAll(async () => {
     if (priorMode === undefined) await prisma.setting.deleteMany({ where: { key: modeKey } });
     else await prisma.setting.update({ where: { key: modeKey }, data: { value: priorMode } });
-    await prisma.job.deleteMany({ where: { OR: [
-      { id: { startsWith: prefix } }, ...alertIds.map((id) => ({ type: "alert.evaluate", payload: { path: ["actionId"], equals: id } })),
-    ] } });
-    await prisma.aiOpsLog.deleteMany({ where: { id: { startsWith: prefix } } });
-    await prisma.auditLog.deleteMany({ where: { OR: [{ actorId: prefix }, { detail: { path: ["scanJobId"], string_starts_with: prefix } }] } });
-    await prisma.user.deleteMany({ where: { id: prefix } });
   });
 
   it("records one dispatch per action when three claimants share one clock tick", async () => {

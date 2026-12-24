@@ -24,7 +24,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("publication
 			await prisma.server.delete({ where: { id } });
 			await prisma.user.delete({ where: { id } });
 		}
-		await prisma.$disconnect();
 	});
 
 	it("records exactly one initial publication and one subsequent save", async () => {

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 const runIntegration = vi.hoisted(() => process.env.RUN_DATABASE_INTEGRATION_TESTS === "1");
 vi.mock("@/lib/notification/service", () => ({
@@ -75,18 +75,6 @@ describe.runIf(runIntegration)("MCP command tools against PostgreSQL", () => {
 		tokens.bare = await issueToken(["command:create"]);
 		// The behaviour below is the default platform policy's: commands run directly unless something holds them.
 		expect((await getApprovalPolicySettings({ fresh: true })).commandApprovalPolicy).toBe("never");
-	});
-
-	afterAll(async () => {
-		const users = [owner, colleague, outsider];
-		await prisma.job.deleteMany({ where: { createdBy: { in: users } } });
-		await prisma.auditLog.deleteMany({ where: { actorId: { in: users } } });
-		await prisma.commandRequest.deleteMany({ where: { requesterId: { in: users } } });
-		await prisma.apiToken.deleteMany({ where: { createdBy: { in: users } } });
-		await prisma.server.deleteMany({ where: { id: { in: [serverA.id, serverB.id] } } });
-		await prisma.user.deleteMany({ where: { id: { in: users } } });
-		await prisma.team.deleteMany({ where: { id: { in: [teamA, teamB] } } });
-		await prisma.$disconnect();
 	});
 
 	it("[MCP] files run_command as the website files it: API origin, the owner as requester, the policy's decision, the token in the audit entry", async () => {

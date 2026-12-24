@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 
@@ -38,10 +38,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("WebDAV MOVE
     await prisma.fileEntry.deleteMany({ where: { storageNodeId: prefix } });
     await prisma.storageNode.deleteMany({ where: { id: prefix } });
     rmSync(root, { recursive: true, force: true });
-  });
-  afterAll(async () => {
-    await prisma.user.deleteMany({ where: { id: prefix } });
-    await prisma.$disconnect();
   });
 
   async function file(relativePath: string, content: string, deleted = false) {

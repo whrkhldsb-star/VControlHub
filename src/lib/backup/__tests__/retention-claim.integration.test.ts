@@ -28,9 +28,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("platform ar
 		await prisma.team.create({ data: { id: teamId, name: prefix, slug: prefix } });
 	});
 	afterAll(async () => {
-		await prisma.backupRecord.deleteMany({ where: { teamId } });
-		await prisma.team.deleteMany({ where: { id: teamId } });
-		await prisma.$disconnect();
 		vi.unstubAllEnvs();
 		if (directory) await rm(directory, { recursive: true, force: true });
 	});

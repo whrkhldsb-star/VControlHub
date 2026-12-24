@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
@@ -20,11 +20,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("Windows ser
 		const constraint = await prisma.$queryRaw<unknown[]>`SELECT 1 FROM pg_constraint WHERE conname = 'servers_windows_isolation_check'`;
 		migrated = constraint.length > 0;
 		await prisma.sshKey.create({ data: { id: prefix, name: prefix, fingerprint: prefix, publicKey: "unused" } });
-	});
-	afterAll(async () => {
-		await prisma.server.deleteMany({ where: { id: { startsWith: prefix } } });
-		await prisma.sshKey.deleteMany({ where: { id: prefix } });
-		await prisma.$disconnect();
 	});
 
 	const windows = (suffix: string, data: Record<string, unknown>) => prisma.server.create({

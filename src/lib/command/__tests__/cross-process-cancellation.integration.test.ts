@@ -5,15 +5,13 @@ import { mkdtemp, access, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { afterAll, expect, it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { cancelCommandRequest } from "../service-requests";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 vi.mock("@/lib/auth/audit-log", () => ({ auditSystemAction: vi.fn() }));
 vi.mock("@/lib/notification/service", () => ({ notifyCommandResult: async () => undefined }));
-
-afterAll(async () => { await prisma.$disconnect(); });
 
 it.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("cancels another process's real child and waits for acknowledgement", async () => {
   assertDisposableTestDatabase();

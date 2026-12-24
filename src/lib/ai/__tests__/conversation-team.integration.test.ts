@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { type TeamSession } from "@/lib/auth/team-scope";
 import {
@@ -21,9 +21,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("AI conversa
     await prisma.user.create({ data: { id: owner, username: owner, passwordHash: "test" } });
     const provider = await prisma.aiProvider.create({ data: { name: "test", apiKey: "fixture", createdBy: owner } });
     providerId = provider.id;
-  });
-  afterAll(async () => {
-    await prisma.user.deleteMany({ where: { id: owner } });
   });
 
   it("denies old history and tool output across customer changes, including mutations", async () => {

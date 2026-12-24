@@ -5,7 +5,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { SessionPayload } from "@/lib/auth/session";
-import { closeAdvisoryLockPoolForTests } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
 import { checkStorageNodeHealth } from "@/lib/storage";
 import { tenantStorageBasePath } from "@/lib/storage/path-utils";
@@ -38,8 +37,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("first visit
       await prisma.team.deleteMany({ where: { id } });
       await rm(root, { recursive: true, force: true });
     }
-    await closeAdvisoryLockPoolForTests();
-    await prisma.$disconnect();
   });
 
   it("prepares the empty default root before scanning and clears a stale missing-directory warning", async () => {

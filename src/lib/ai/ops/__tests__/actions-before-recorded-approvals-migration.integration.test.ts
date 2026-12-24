@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { t } from "@/lib/i18n/service-translations";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
@@ -29,13 +29,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("AI Ops acti
   beforeAll(async () => {
     assertDisposableTestDatabase();
     await prisma.user.create({ data: { id: prefix, username: prefix, passwordHash: "fixture" } });
-  });
-  afterAll(async () => {
-    await prisma.job.deleteMany({ where: { type: "alert.evaluate", payload: { path: ["actionId"], string_starts_with: prefix } } });
-    await prisma.aiOpsLog.deleteMany({ where: { id: { startsWith: prefix } } });
-    await prisma.auditLog.deleteMany({ where: { actorId: prefix } });
-    await prisma.user.deleteMany({ where: { id: prefix } });
-    await prisma.$disconnect();
   });
 
   it("rebuilds the approval from the audit log once and settles every old claim for manual review", async () => {

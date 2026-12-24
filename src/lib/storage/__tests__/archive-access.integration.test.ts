@@ -4,7 +4,6 @@ import { PassThrough } from "node:stream";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import {
-  closeAdvisoryLockPoolForTests,
   tryAcquireAdvisoryLock,
 } from "@/lib/concurrency/advisory-lock";
 import { openManagedArchive } from "../archive-access";
@@ -52,8 +51,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")(
     });
     afterAll(async () => {
       if (created) await prisma.storageNode.delete({ where: { id: nodeId } });
-      await closeAdvisoryLockPoolForTests();
-      await prisma.$disconnect();
     });
 
     it("reads real deletion rows and leaves the node's file operations free while it streams", async () => {

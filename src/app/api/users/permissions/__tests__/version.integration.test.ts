@@ -42,7 +42,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("versioned a
       await prisma.identityTemplate.delete({ where: { id } });
       await prisma.team.delete({ where: { id } });
     }
-    await prisma.$disconnect();
   });
 
   const read = async () => (await GET(new Request(url + "?userId=" + id))).json();

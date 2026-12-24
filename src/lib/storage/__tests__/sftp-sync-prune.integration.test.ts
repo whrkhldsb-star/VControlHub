@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 const listRemoteDirectoryMock = vi.hoisted(() => vi.fn());
 
@@ -54,10 +54,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("SFTP sync p
 			],
 		});
 	}, 30_000);
-	afterAll(async () => {
-		await prisma.storageNode.deleteMany({ where: { id: nodeId } });
-		await prisma.$disconnect();
-	});
 
 	const live = async () => (await prisma.fileEntry.findMany({ where: { storageNodeId: nodeId, isDeleted: false }, select: { relativePath: true }, orderBy: { relativePath: "asc" } })).map((row) => row.relativePath);
 

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { persistServerTrafficFromMetrics } from "@/lib/monitoring/server-traffic-snapshot";
 import type { ServerMetrics } from "@/lib/monitoring";
@@ -22,14 +22,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("sampling cl
     await prisma.team.create({ data: { id, name: id, slug: id } });
     await prisma.server.create({ data: { id, teamId: id, name: id, host: "localhost", port: 1, username: "test", tags: [] } });
     await prisma.job.createMany({ data: jobIds.map((jobId) => ({ id: jobId, title: "sampling", type: "health.sample", payload: {}, workerId: "sampler", attempts: 1, status: "RUNNING" as const, leaseExpiresAt: new Date(Date.now() + 120_000) })) });
-  });
-  afterAll(async () => {
-    await prisma.trafficSnapshot.deleteMany({ where: { serverId: id } });
-    await prisma.metricSnapshot.deleteMany({ where: { serverId: id } });
-    await prisma.job.deleteMany({ where: { id: { in: jobIds } } });
-    await prisma.server.deleteMany({ where: { id } });
-    await prisma.team.deleteMany({ where: { id } });
-    await prisma.$disconnect();
   });
 
   it("stores a repeated report once at source time, including overlapping jobs and job reclaim", async () => {

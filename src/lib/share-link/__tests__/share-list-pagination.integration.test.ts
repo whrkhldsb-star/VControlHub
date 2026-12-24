@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { prisma } from "@/lib/db";
 
@@ -36,15 +36,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("share list 
         revokedAt: index === 0 ? null : new Date(base + index * 60_000 + 1),
       })),
     });
-  });
-
-  afterAll(async () => {
-    await prisma.shareLink.deleteMany({ where: { teamId: prefix } });
-    await prisma.storageNode.deleteMany({ where: { id: prefix } });
-    await prisma.user.deleteMany({ where: { id: prefix } });
-    await prisma.team.deleteMany({ where: { id: prefix } });
-    await prisma.identityTemplate.deleteMany({ where: { id: prefix } });
-    await prisma.$disconnect();
   });
 
   it("reports the real total and reaches the oldest share on the last page", async () => {

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { abandonOrphanPendingJobs } from "@/lib/composition/maintenance-worker";
 import { completeJob, failJob, failJobTerminal } from "../service-lifecycle";
@@ -14,7 +14,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("maintenance
   beforeAll(() => {
     assertDisposableTestDatabase();
   });
-  afterAll(async () => { await prisma.job.deleteMany({ where: { title: prefix } }); await prisma.$disconnect(); });
   it("skips claimed, recently active and future jobs before applying the candidate limit", async () => {
     const row = { type: "download.execute", title: prefix, payload: {}, availableAt: old, createdAt: old, updatedAt: old };
     const ids = ["delayed", "retry", "recent", "unused"].map(kind => prefix + kind);

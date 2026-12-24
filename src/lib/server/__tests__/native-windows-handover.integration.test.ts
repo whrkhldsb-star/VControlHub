@@ -6,7 +6,7 @@ import { POST as poll } from "@/app/api/agent/v1/poll/route";
 import { POST as install } from "@/app/api/servers/[id]/agent/route";
 import { requireApiPermission } from "@/lib/auth/require-api-permission";
 import type { SessionPayload } from "@/lib/auth/session";
-import { acquireAdvisoryLock, closeAdvisoryLockPoolForTests } from "@/lib/concurrency/advisory-lock";
+import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
 import { isNativeAgentVersion } from "../agent-version";
 import { issueServerAgentToken, tokenHash } from "../agent/identity";
@@ -75,12 +75,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("native Wind
   });
   afterAll(async () => {
     vi.unstubAllEnvs();
-    await prisma.server.deleteMany({ where: { id } });
-    await prisma.auditLog.deleteMany({ where: { actorId: id } });
-    await prisma.user.deleteMany({ where: { id } });
-    await prisma.team.deleteMany({ where: { id: { in: [id, other] } } });
-    await closeAdvisoryLockPoolForTests();
-    await prisma.$disconnect();
   });
 
   it("hands a script Agent's server to the native Agent once the script Agent reported its claimed work", async () => {

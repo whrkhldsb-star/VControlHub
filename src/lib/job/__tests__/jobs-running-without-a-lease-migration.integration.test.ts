@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 import { applyMigrationSql } from "@/test/helpers/migration-sql";
@@ -14,16 +14,11 @@ const MIGRATION = "20261222030000_jobs_running_without_a_lease";
  */
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("jobs left RUNNING without a lease", () => {
   const type = "w5c-lease-" + randomUUID();
-  // The statements run over this suite's rows only: other suites share the database.
+  // The statements run over this suite's rows only.
   const migrate = () => applyMigrationSql(MIGRATION, { jobs: `"type" = '${type}'` });
   const rows = () => prisma.job.findMany({ where: { type }, orderBy: { title: "asc" } });
 
   beforeAll(() => assertDisposableTestDatabase());
-  afterAll(async () => {
-    await prisma.jobEvent.deleteMany({ where: { job: { type } } });
-    await prisma.job.deleteMany({ where: { type } });
-    await prisma.$disconnect();
-  });
 
   it("get the expired lease their heartbeat implies, and the lease recovery settles them", async () => {
     const heartbeat = new Date(Date.now() - 3_600_000);

@@ -9,7 +9,6 @@ import { prisma } from "@/lib/db";
 import { staleJobHandlers } from "@/lib/composition/job-recovery";
 import { recoverStaleRunningJobs } from "@/lib/job/service";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
-import { oneFileAtATime } from "@/test/helpers/one-file-at-a-time";
 import { triggerVpsBackup } from "../vps-backup-actions";
 import { listVpsBackupSchedules } from "../vps-backup-schedule-service";
 import { listVpsBackupRecords, retryPendingVpsOffsiteUploads, runVpsBackupRecord } from "../vps-backup-service";
@@ -36,8 +35,6 @@ vi.mock("@/lib/storage/offsite/s3-client", async original => ({
 }));
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("VPS archive ownership and settlement", () => {
-  oneFileAtATime("stale-job-recovery");
-  oneFileAtATime("vps-backup-schedules");
   const id = `vps-recovery-${randomUUID()}`;
   const other = id + "-other";
   const session = { userId: id, username: id, currentTeamId: id, roles: [], mustChangePassword: false };
@@ -54,12 +51,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("VPS archive
     await prisma.server.create({ data: { id, teamId: id, name: id, host: "fixture.invalid", username: "fixture", tags: [] } });
   });
   afterAll(async () => {
-    await prisma.job.deleteMany({ where: { teamId: id } });
-    await prisma.server.deleteMany({ where: { id } });
-    await prisma.user.deleteMany({ where: { id } });
-    await prisma.identityTemplate.deleteMany({ where: { id } });
-    await prisma.team.deleteMany({ where: { id: { in: [id, other] } } });
-    await prisma.$disconnect();
     if (root) await rm(root, { recursive: true, force: true });
     vi.unstubAllEnvs();
   });

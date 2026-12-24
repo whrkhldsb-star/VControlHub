@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { importPlaybooks } from "../import-executors-automation";
@@ -29,13 +29,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("playbook im
 		await prisma.playbook.create({
 			data: { id, name: id, teamId: id, triggerType: "cron", triggerConfig: { expression: "0 0 1 1 *" }, steps, enabled: true, nextRunAt: yearly, metricMatchState: { matched: true } },
 		});
-	});
-	afterAll(async () => {
-		await prisma.playbook.deleteMany({ where: { id } });
-		await prisma.user.deleteMany({ where: { id } });
-		await prisma.team.deleteMany({ where: { id } });
-		await prisma.identityTemplate.deleteMany({ where: { id } });
-		await prisma.$disconnect();
 	});
 
 	const row = (expression: string, enabled = true) => ({

@@ -279,7 +279,6 @@ describeLinux("deploy/upgrade.sh pulling a one-click install", () => {
 });
 });
 
-
 describeLinux("archive upgrade environment files", () => {
 	it.each(["installed tree", "separate archive"])("preserves the installed environment when staging from the %s", async source => {
 		const root = await mkdtemp(path.join(tmpdir(), "vch-upgrade-env-"));

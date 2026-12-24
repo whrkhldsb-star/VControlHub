@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { createNotification, deleteNotification, getUnreadCount, listUserNotifications, markAllAsRead, markAsRead, readUnreadCount } from "../service";
 
@@ -29,12 +29,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("transferred
 			].map(row => ({ ...row, userId, message: row.title, id: `${userId}-${row.title}` })) });
 			await tx.teamMember.update({ where: { userId }, data: { teamId: teamB } });
 		});
-	});
-	afterAll(async () => {
-		await prisma.user.deleteMany({ where: { id: userId } });
-		await prisma.identityTemplate.deleteMany({ where: { id: userId } });
-		await prisma.team.deleteMany({ where: { id: { in: [teamA, teamB] } } });
-		await prisma.$disconnect();
 	});
 
 	it("uses the new customer for page, API and socket counts and changes only visible rows", async () => {

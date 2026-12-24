@@ -32,10 +32,8 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("the sealing
     }
   });
   afterAll(async () => {
-    await prisma.setting.deleteMany({ where: { key: { startsWith: prefix } } });
     await admin.query(`DROP SCHEMA ${views} CASCADE`);
     await admin.end();
-    await prisma.$disconnect();
   });
 
   /** scripts/seal-stored-secrets.ts as release-migrate.mjs runs it from a source tree, against this suite's rows. */

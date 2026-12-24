@@ -5,7 +5,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { manualRunKey } from "@/lib/command/approval-identity";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { appTimeZoneDateKey } from "@/lib/datetime/time-zone";
 import { prisma } from "@/lib/db";
@@ -59,19 +59,6 @@ describe.skipIf(!RUN)("dashboard analytics, grouped in PostgreSQL", () => {
 				sample(server("a"), new Date(since.getTime() - 60_000), 99, 99, 99),
 			],
 		});
-	});
-
-	afterAll(async () => {
-		await prisma.commandTemplate.deleteMany({ where: { teamId: team } });
-		await prisma.deploymentSnapshot.deleteMany({ where: { templateName: prefix } });
-		await prisma.job.deleteMany({ where: { teamId: { in: [team, otherTeam] } } });
-		await prisma.alertRule.deleteMany({ where: { teamId: { in: [team, otherTeam] } } });
-		await prisma.storageNode.deleteMany({ where: { teamId: { in: [team, otherTeam] } } });
-		await prisma.user.deleteMany({ where: { id: owner } });
-		await prisma.auditLog.deleteMany({ where: { action: { startsWith: prefix } } });
-		await prisma.server.deleteMany({ where: { id: { startsWith: prefix } } });
-		await prisma.team.deleteMany({ where: { id: { in: [team, otherTeam] } } });
-		await prisma.$disconnect();
 	});
 
 	it("counts all failures in the update window and returns the most recent in the caller's scope", async () => {

@@ -27,8 +27,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("file entry 
 		await prisma.storageNode.create({ data: { id: nodeId, name: nodeId, driver: "LOCAL", basePath: root } });
 	}, 30_000);
 	afterAll(async () => {
-		await prisma.storageNode.deleteMany({ where: { id: nodeId } });
-		await prisma.$disconnect();
 		if (root) await rm(root, { recursive: true, force: true });
 	});
 

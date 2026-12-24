@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
-import { closeAdvisoryLockPoolForTests } from "@/lib/concurrency/advisory-lock";
 import { exportFileSchema, type ExportFile } from "../config-schema";
 import { buildExportFile } from "../export-service";
 import { sshFixture } from "./ssh-fixture";
@@ -55,9 +54,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("config impo
 	}, 60_000);
 	afterAll(async () => {
 		await cleanup();
-		await prisma.user.deleteMany({ where: { id: admin.userId } });
-		await closeAdvisoryLockPoolForTests();
-		await prisma.$disconnect();
 	});
 
 	it("carries the customer's own key and servers, not the other customer's", () => {

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { collectSystemHealthSignals, latestSnapshotPerServer } from "../scan-worker";
@@ -27,12 +27,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("AI ops scan
 		];
 		await prisma.server.createMany({ data: servers.map((server) => ({ ...server, name: server.id, host: `${server.id}.test`, username: "root", tags: [] })) });
 		await prisma.metricSnapshot.createMany({ data: servers.map((server) => ({ serverId: server.id, isOnline: false, cpuUsage: null, memUsage: null, diskUsage: null, intervalSeconds: 300 })) });
-	});
-	afterAll(async () => {
-		await prisma.metricSnapshot.deleteMany({ where: { serverId: { startsWith: prefix } } });
-		await prisma.server.deleteMany({ where: { id: { startsWith: prefix } } });
-		await prisma.team.deleteMany({ where: { id: { startsWith: prefix } } });
-		await prisma.$disconnect();
 	});
 
 	it("starts reporting backup and playbook failures only when their owner is active", async () => {

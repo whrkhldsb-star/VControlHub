@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 import { applyMigrationSql } from "@/test/helpers/migration-sql";
@@ -16,7 +16,7 @@ const MIGRATION = "20261222030200_agent_jobs_claimed_without_a_lease";
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("Agent jobs claimed without a lease", () => {
   const id = `w5c-claim-${randomUUID().slice(0, 8)}`;
   const credential = tokenHash(`vca_${id}_${"c".repeat(43)}`);
-  // The statements run over this suite's rows only: other suites share the database.
+  // The statements run over this suite's rows only.
   const migrate = () => applyMigrationSql(MIGRATION, { server_agent_jobs: `"serverId" = '${id}'` });
   const rows = () => prisma.serverAgentJob.findMany({ where: { serverId: id }, orderBy: { id: "asc" } });
   const job = (suffix: string, data: Record<string, unknown>) =>
@@ -26,11 +26,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("Agent jobs 
     assertDisposableTestDatabase();
     await prisma.server.create({ data: { id, name: id, host: `${id}.invalid`, username: "root", tags: [],
       managementMode: "AGENT", agentTokenHash: credential, agentLastSeenAt: new Date() } });
-  });
-  afterAll(async () => {
-    await prisma.serverAgentJob.deleteMany({ where: { serverId: id } });
-    await prisma.server.deleteMany({ where: { id } });
-    await prisma.$disconnect();
   });
 
   it("get the lease the hub gave them, and the next poll expires the silent one", async () => {

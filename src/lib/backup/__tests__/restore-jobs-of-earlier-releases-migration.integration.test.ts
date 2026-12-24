@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { localizeStoredText } from "@/lib/i18n/stored-sentences";
 import { t } from "@/lib/i18n/service-translations";
@@ -23,10 +23,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("backup rest
   const migrate = () => applyMigrationSql(MIGRATION, { jobs: `"id" LIKE '${id}-%'` });
 
   beforeAll(() => assertDisposableTestDatabase());
-  afterAll(async () => {
-    await prisma.job.deleteMany({ where: { id: { startsWith: `${id}-` } } });
-    await prisma.$disconnect();
-  });
 
   it("fails the queued and running ones with the offline-restore reason and leaves everything else", async () => {
     const lease = new Date(Date.now() + 60_000);

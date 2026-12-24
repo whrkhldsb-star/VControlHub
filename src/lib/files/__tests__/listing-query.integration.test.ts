@@ -35,7 +35,6 @@ describe.skipIf(!enabled)("File listing PostgreSQL integration", () => {
     if (fixturesCreated) {
       await prisma.storageNode.deleteMany({where:{id:{in:[nodeId,secondNodeId]}}});
     }
-    await prisma.$disconnect();
   });
 
   it("returns every item exactly once beyond the old 1000-row cap", async () => {

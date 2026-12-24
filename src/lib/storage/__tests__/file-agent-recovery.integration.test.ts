@@ -1,20 +1,17 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/storage/nodes/[id]/pair/route";
 import type { SessionPayload } from "@/lib/auth/session";
 import { requireApiPermission } from "@/lib/auth/require-api-permission";
-import { closeAdvisoryLockPoolForTests } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
 import { deleteServerProfile } from "@/lib/server/service-profile-deletion";
 import { countLostFileWrites, parseFileCredential, resolveLostFileWrites, sweepExpiredFileAgentCalls } from "../agent-file-queue";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
-import { oneFileAtATime } from "@/test/helpers/one-file-at-a-time";
 
 vi.mock("@/lib/auth/require-api-permission", () => ({ requireApiPermission: vi.fn() }));
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("file Agent write recovery", () => {
-  oneFileAtATime("file-agent-write-fences");
   const id = randomUUID().replaceAll("-", "");
   const session: SessionPayload = {
     userId: id, username: id, roles: [], permissions: ["storage:manage-node"], currentTeamId: id, mustChangePassword: false,
@@ -34,15 +31,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("file Agent 
       id, teamId: id, name: id, driver: "AGENT", basePath: "/",
       agentFileShare: { create: { id, serverId: id, teamId: id, tokenHash: id, agentHash: id } },
     } });
-  });
-  afterAll(async () => {
-    await prisma.storageNode.deleteMany({ where: { id } });
-    await prisma.server.deleteMany({ where: { id: { in: [id, id + "-delete"] } } });
-    await prisma.auditLog.deleteMany({ where: { actorId: id } });
-    await prisma.user.deleteMany({ where: { id } });
-    await prisma.team.deleteMany({ where: { id } });
-    await closeAdvisoryLockPoolForTests();
-    await prisma.$disconnect();
   });
 
   it("counts distinct writes, requires explicit confirmation and rotates with a critical audit", async () => {

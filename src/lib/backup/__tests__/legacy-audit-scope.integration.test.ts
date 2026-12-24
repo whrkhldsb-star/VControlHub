@@ -34,9 +34,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("legacy back
     await prisma.user.create({ data: { id: userId, username: userId, passwordHash: "test", mustChangePassword: false, status: "ACTIVE", roles: { create: { roleId: role.id } } } });
   });
   afterAll(async () => {
-    await prisma.job.deleteMany({ where: { createdBy: userId } }); await prisma.auditLog.deleteMany({ where: { actorId: userId } });
-    await prisma.backupRecord.deleteMany({ where: { createdBy: userId } }); await prisma.backupSchedule.deleteMany({ where: { createdById: userId } });
-    await prisma.team.deleteMany({ where: { id: owner } }); await prisma.user.deleteMany({ where: { id: userId } });
     vi.unstubAllEnvs(); if (root) await rm(root, { recursive: true, force: true });
   });
   it("attributes an adopted schedule, its archive, and every follow-up to the customer's id", async () => {

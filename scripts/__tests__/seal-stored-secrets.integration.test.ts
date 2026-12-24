@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { createCipheriv, randomBytes, randomUUID, scryptSync } from "node:crypto";
 import { Client } from "pg";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { decryptJsonCredentials } from "@/lib/crypto/json-credentials";
 import { decrypt, encrypt } from "@/lib/crypto/service";
@@ -68,7 +68,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("the release
     await prisma.setting.deleteMany({ where: { key: { startsWith: prefix } } });
     await prisma.user.deleteMany({ where: { id: { startsWith: prefix } } });
   });
-  afterAll(() => prisma.$disconnect());
 
   async function seedEveryOldShape() {
     const owner = id("owner");

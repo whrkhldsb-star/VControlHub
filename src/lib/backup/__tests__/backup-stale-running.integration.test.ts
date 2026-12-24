@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { config } from "@/lib/config/env";
 import { prisma } from "@/lib/db";
@@ -39,12 +39,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("stale RUNNI
 		await prisma.job.update({ where: { id: claim.id }, data: { workerId: claim.workerId, attempts: 2 } });
 		await expect(updateBackupRecordStatus(id, { status: "FAILED" }, { filePath: "backups/" + id + ".tar.gz", claim })).rejects.toThrow(/lease lost/i);
 		expect((await prisma.backupRecord.findUniqueOrThrow({ where: { id } })).status).toBe("RUNNING");
-	});
-
-	afterAll(async () => {
-		await prisma.job.deleteMany({ where: { id: `${prefix}-job` } });
-		await prisma.backupRecord.deleteMany({ where: { id: { startsWith: prefix } } });
-		await prisma.$disconnect();
 	});
 
 	it("leaves a backup whose job still holds its lease and fails the abandoned one", async () => {

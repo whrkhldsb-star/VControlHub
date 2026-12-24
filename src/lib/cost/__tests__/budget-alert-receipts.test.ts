@@ -82,13 +82,6 @@ describe.skipIf(!DATABASE)("FR2-P2-2 on PostgreSQL: an edited budget alerts agai
 
 	afterAll(async () => {
 		announce?.mockRestore();
-		await prisma.notification.deleteMany({ where: { userId: { in: managers } } });
-		await prisma.costEntry.deleteMany({ where: { teamId } });
-		await prisma.costBudget.deleteMany({ where: { teamId } });
-		await prisma.user.deleteMany({ where: { id: { in: managers } } });
-		await prisma.identityTemplate.deleteMany({ where: { id: teamId } });
-		await prisma.team.delete({ where: { id: teamId } });
-		await prisma.$disconnect();
 	});
 
 	it("re-alerts after a limit or threshold edit, with the old notices still in the inbox", async () => {

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { listRecentSnapshots, syncServerMonthlyCosts } from "../service-entries";
@@ -25,12 +25,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("monthly ser
 				costAutoSync: true, costMonthlyAmount: "12.00", costCurrency: "USD",
 			})),
 		});
-	});
-	afterAll(async () => {
-		await prisma.costEntry.deleteMany({ where: { sourceRef: { startsWith: prefix } } });
-		await prisma.server.deleteMany({ where: { id: { startsWith: prefix } } });
-		await prisma.team.deleteMany({ where: { id: { startsWith: prefix } } });
-		await prisma.$disconnect();
 	});
 
 	it("excludes a future charge from recent days and keeps it in its billing month", async () => {

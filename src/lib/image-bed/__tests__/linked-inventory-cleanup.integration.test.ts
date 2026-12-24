@@ -97,11 +97,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("linked imag
     await prisma.storageNode.create({ data: node });
   });
   afterAll(async () => {
-    await prisma.auditLog.deleteMany({ where: { actorId: session.userId } });
-    await prisma.mediaItem.deleteMany({ where: { storageNodeId: node.id } });
-    await prisma.user.deleteMany({ where: { id: session.userId } });
-    await prisma.storageNode.deleteMany({ where: { id: node.id } });
-    await prisma.team.deleteMany({ where: { id: teamId } });
     vi.unstubAllEnvs(); if (root) await rm(root, { recursive: true, force: true });
   });
   async function upload(filename: string, source?: string) {

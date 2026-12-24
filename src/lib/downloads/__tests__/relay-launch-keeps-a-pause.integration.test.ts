@@ -60,14 +60,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("recording a
     await prisma.storageNode.create({ data: { id, name: id, teamId: id, serverId: id, basePath: "/drive", driver: "SFTP" } });
   });
   afterAll(async () => {
-    await prisma.downloadTask.deleteMany({ where: { serverId: id } });
-    await prisma.job.deleteMany({ where: { workerId: id } });
-    await prisma.storageNode.deleteMany({ where: { id } });
-    await prisma.server.deleteMany({ where: { id } });
-    await prisma.team.deleteMany({ where: { id } });
-    await prisma.user.deleteMany({ where: { id } });
     if (io.directory) await rm(io.directory, { recursive: true, force: true });
-    await prisma.$disconnect();
   });
 
   it("marks the transfer dispatched and in progress", async () => {

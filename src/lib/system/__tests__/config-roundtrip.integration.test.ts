@@ -4,7 +4,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { syncBuiltinIdentityTemplates } from "@/lib/auth/identity-template-service";
-import { closeAdvisoryLockPoolForTests } from "@/lib/concurrency/advisory-lock";
 import { exportFileSchema, type ExportFile } from "../config-schema";
 import { buildExportFile } from "../export-service";
 import { sshFixture } from "./ssh-fixture";
@@ -90,8 +89,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("config expo
 	}, 60_000);
 	afterAll(async () => {
 		await cleanup();
-		await closeAdvisoryLockPoolForTests();
-		await prisma.$disconnect();
 	});
 
 	it("round-trips the platform Full Auto cap through the settings section", async () => {

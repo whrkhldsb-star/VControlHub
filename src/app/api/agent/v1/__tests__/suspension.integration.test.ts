@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { createHash, randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { toggleServerEnabled } from "@/lib/server/service-profiles";
 import { getFileChannel } from "@/lib/storage/agent-file-queue";
@@ -32,12 +32,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("Agent suspe
       id, teamId: id, name: id, driver: "AGENT", basePath: "/",
       agentFileShare: { create: { id, teamId: id, serverId: id, tokenHash, agentHash, rootIdentity } },
     } });
-  });
-  afterAll(async () => {
-    await prisma.storageNode.deleteMany({ where: { id } });
-    await prisma.server.deleteMany({ where: { id } });
-    await prisma.team.deleteMany({ where: { id } });
-    await prisma.$disconnect();
   });
 
   it.each(["disabled", "archived"])("drains existing work and resumes both channels after %s suspension", async reason => {

@@ -56,7 +56,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("API token i
       await prisma.identityTemplate.delete({ where: { id } });
       await prisma.team.deleteMany({ where: { id: { in: [id, nextTeam] } } });
     }
-    await prisma.$disconnect();
   });
 
   async function holdRevocation(write: (tx: Prisma.TransactionClient) => Promise<unknown>) {

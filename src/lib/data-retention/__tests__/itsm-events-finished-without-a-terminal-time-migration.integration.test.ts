@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 import { applyMigrationSql } from "@/test/helpers/migration-sql";
@@ -19,10 +19,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("ITSM events
     .map(row => [row.id.slice(prefix.length), row.payload]));
 
   beforeAll(() => assertDisposableTestDatabase());
-  afterAll(async () => {
-    await prisma.itsmEvent.deleteMany({ where: { id: { startsWith: prefix } } });
-    await prisma.$disconnect();
-  });
 
   it("get the upgrade's time, keep their payload, and become prunable once that time is old enough", async () => {
     const created = new Date("2025-01-01T00:00:00Z");

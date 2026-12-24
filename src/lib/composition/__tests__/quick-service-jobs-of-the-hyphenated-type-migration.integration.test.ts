@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 import { applyMigrationSql } from "@/test/helpers/migration-sql";
@@ -15,7 +15,7 @@ const MIGRATION = "20261222030100_quick_service_jobs_of_the_hyphenated_type";
  */
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("quick-service jobs of the hyphenated type", () => {
   const title = "w5c-hyphen-" + randomUUID();
-  // The statements run over this suite's rows only: other suites share the database.
+  // The statements run over this suite's rows only.
   const migrate = () => applyMigrationSql(MIGRATION, { jobs: `"title" = '${title}'` });
   const rows = () => prisma.job.findMany({ where: { title }, orderBy: { createdAt: "asc" } });
   const install = {
@@ -30,10 +30,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("quick-servi
   };
 
   beforeAll(() => assertDisposableTestDatabase());
-  afterAll(async () => {
-    await prisma.job.deleteMany({ where: { title } });
-    await prisma.$disconnect();
-  });
 
   it("take the current type, the queued one cancelled, and keep no install secret", async () => {
     const day = 24 * 3_600_000;

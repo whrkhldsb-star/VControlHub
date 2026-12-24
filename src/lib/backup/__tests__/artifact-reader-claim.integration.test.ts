@@ -29,11 +29,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("backup read
     await prisma.user.create({ data: { id: userId, username: userId, passwordHash: "fixture" } });
   });
   afterAll(async () => {
-    await prisma.job.deleteMany({ where: { createdBy: userId } });
-    await prisma.auditLog.deleteMany({ where: { actorId: userId } });
-    await prisma.backupRecord.deleteMany({ where: { teamId } });
-    await prisma.user.deleteMany({ where: { id: userId } });
-    await prisma.team.deleteMany({ where: { id: teamId } });
     vi.unstubAllEnvs(); if (dir) await rm(dir, { recursive: true, force: true });
   });
   async function archive() {

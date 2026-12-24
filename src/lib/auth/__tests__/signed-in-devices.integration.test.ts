@@ -37,12 +37,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("signed-in d
 	});
 	afterAll(async () => {
 		if (!ready) return;
-		await prisma.userSession.deleteMany({ where: { userId: { in: [owner, other] } } });
-		await prisma.revokedSession.deleteMany({ where: { userId: { in: [owner, other] } } });
-		await prisma.auditLog.deleteMany({ where: { actorId: { in: [owner, other] } } });
-		await prisma.user.deleteMany({ where: { id: { in: [owner, other] } } });
-		await prisma.team.deleteMany({ where: { id: team } });
-		await prisma.$disconnect();
 	});
 
 	it("makes one row at sign-in, and a customer switch keeps it", async () => {

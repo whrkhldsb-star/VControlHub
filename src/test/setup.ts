@@ -1,7 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, vi } from "vitest";
+import { afterAll, afterEach, expect, vi } from "vitest";
 
 import { clearDeploymentEnv } from "./deployment-env";
 import { takeOwnDatabase } from "./own-database";
@@ -47,4 +47,20 @@ if (!process.env.FILE_VERSION_DIR) {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  // Nor does the next test start with this one's address, stored preferences or cookies: a filter one test had put
+  // into the address was still set in the test after it.
+  if (typeof window !== "undefined" && window.location.origin !== "null") {
+    window.history.replaceState(null, "", "/");
+    window.localStorage.clear();
+    window.sessionStorage.clear();
+    for (const cookie of document.cookie.split("; ")) document.cookie = `${cookie.split("=")[0]}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/`;
+  }
+});
+
+// The rows a file wrote go with its own database (own-database.ts); only the connections are left to close.
+afterAll(async () => {
+  const opened = globalThis as { __appPrisma__?: { $disconnect(): Promise<void> }; __vcontrolhubAdvisoryLockPool?: { end(): Promise<void> } };
+  await opened.__vcontrolhubAdvisoryLockPool?.end();
+  delete opened.__vcontrolhubAdvisoryLockPool;
+  await opened.__appPrisma__?.$disconnect();
 });

@@ -47,7 +47,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("download re
       await prisma.storageNode.delete({ where: { id } });
       await prisma.server.delete({ where: { id } });
     }
-    await prisma.$disconnect();
   });
 
   it("rolls back a failed index, retries once, and preserves a zero-byte result", async () => {

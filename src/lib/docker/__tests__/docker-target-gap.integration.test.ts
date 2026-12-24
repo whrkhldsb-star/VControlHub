@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import type { TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
@@ -41,13 +41,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("why an acco
       { userId: user.windows, serverId: server.hiddenLinux },
       { userId: user.narrowed, serverId: server.linux, canRead: true },
     ] });
-  });
-
-  afterAll(async () => {
-    await prisma.server.deleteMany({ where: { id: { in: Object.values(server) } } });
-    await prisma.user.deleteMany({ where: { id: { in: Object.values(user) } } });
-    await prisma.team.deleteMany({ where: { id: { in: Object.values(team) } } });
-    await prisma.$disconnect();
   });
 
   it("[U5-12] says the customer lacks an enabled Linux server when the account sees only Windows and disabled ones", async () => {

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { createKnowledgeBase, getKnowledgeBase, ingestKnowledgeDocument, listKnowledgeBases, searchKnowledge } from "../knowledge";
@@ -18,11 +18,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("knowledge b
 		await prisma.knowledgeBase.createMany({
 			data: Array.from({ length: 101 }, (_, i) => ({ id: `${teamId}-${String(i).padStart(3, "0")}`, name: `kb ${i}`, teamId, updatedAt: new Date(base + i * 1000) })),
 		});
-	});
-	afterAll(async () => {
-		await prisma.knowledgeBase.deleteMany({ where: { teamId } });
-		await prisma.team.deleteMany({ where: { id: teamId } });
-		await prisma.$disconnect();
 	});
 
 	it("requires a selected customer and quarantines existing unassigned libraries", async () => {

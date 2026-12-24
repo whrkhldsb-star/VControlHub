@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { listTicketBoard, listTicketPage } from "../query";
@@ -34,12 +34,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("ticket work
 		await prisma.ticket.create({ data: { id: `${prefix}-needle`, title: "old needle", description: "x", status: "RESOLVED", category: "incident", createdBy: prefix, teamId: prefix } });
 		await prisma.$executeRaw`UPDATE tickets SET "updatedAt" = (now() AT TIME ZONE 'UTC') - interval '30 days' WHERE id = ${`${prefix}-needle`}`;
 		await prisma.ticket.createMany({ data: Array.from({ length: 205 }, (_, i) => ({ id: `${prefix}-done-${i}`, title: `done ${i}`, description: "x", status: "RESOLVED", category: "request", createdBy: prefix, teamId: prefix })) });
-	});
-	afterAll(async () => {
-		await prisma.ticket.deleteMany({ where: { teamId: prefix } });
-		await prisma.user.deleteMany({ where: { id: prefix } });
-		await prisma.team.deleteMany({ where: { id: prefix } });
-		await prisma.$disconnect();
 	});
 
 	it("projects customer names only in the all-customer list and board", async () => {

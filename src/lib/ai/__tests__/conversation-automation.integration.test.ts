@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { DEFAULT_APPROVAL_POLICIES } from "@/lib/settings/command-policy";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
@@ -22,11 +22,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("conversatio
     await prisma.server.createMany({
       data: [first, second].map((id) => ({ id, name: id, host: "127.0.0.1", username: "fixture", teamId: owner })),
     });
-  });
-  afterAll(async () => {
-    await prisma.server.deleteMany({ where: { teamId: owner } });
-    await prisma.user.deleteMany({ where: { id: owner } });
-    await prisma.team.deleteMany({ where: { id: owner } });
   });
 
   async function decision(id: string, targetServerId: string) {

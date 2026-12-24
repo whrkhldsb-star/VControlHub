@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { createRemoteDirectory, execRemoteCommand } from "@/lib/ssh/client";
 import { encryptServerPassword } from "@/lib/ssh/ssh-key-crypto";
@@ -33,12 +33,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("management 
   const prefix = `mode-${randomUUID()}`;
   beforeAll(() => {
     assertDisposableTestDatabase();
-  });
-  afterAll(async () => {
-    await prisma.storageNode.deleteMany({ where: { name: { startsWith: prefix } } });
-    await prisma.server.deleteMany({ where: { id: { startsWith: prefix } } });
-    await prisma.team.deleteMany({ where: { id: { startsWith: prefix } } });
-    await prisma.$disconnect();
   });
 
   it.each(["server", "storage"])("discards both pins when the %s endpoint changes during re-enablement", async (endpoint) => {

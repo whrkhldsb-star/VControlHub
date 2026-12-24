@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { config } from "@/lib/config/env";
 import { prisma } from "@/lib/db";
@@ -32,12 +32,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("stale RUNNI
 		await prisma.job.create({
 			data: { id: `${prefix}-job`, type: VPS_BACKUP_CREATE_JOB_TYPE, title: "backup", payload: { recordId: `${prefix}-busy` }, status: "RUNNING", leaseExpiresAt: new Date(Date.now() + 5 * 60_000) },
 		});
-	});
-	afterAll(async () => {
-		await prisma.job.deleteMany({ where: { id: `${prefix}-job` } });
-		await prisma.vpsBackupRecord.deleteMany({ where: { serverId: prefix } });
-		await prisma.server.deleteMany({ where: { id: prefix } });
-		await prisma.$disconnect();
 	});
 
 	it("leaves a backup whose job still holds its lease and fails the abandoned one", async () => {

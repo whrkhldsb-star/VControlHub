@@ -1,9 +1,8 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
-import { closeAdvisoryLockPoolForTests } from "@/lib/concurrency/advisory-lock";
 import { enqueueQuickServiceJob } from "../job-worker";
 import { QUICK_SERVICE_JOB_TYPE } from "@/lib/job/quick-service-target";
 import { readQuickServiceJobStates } from "../job-status-query";
@@ -28,11 +27,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("quick servi
 				payload: { action: "start", slug, instanceKey: `server:host-${i}`, serverId: `host-${i}` },
 			})),
 		});
-	});
-	afterAll(async () => {
-		await prisma.job.deleteMany({ where: { type: QUICK_SERVICE_JOB_TYPE, payload: { path: ["slug"], equals: slug } } });
-		await closeAdvisoryLockPoolForTests();
-		await prisma.$disconnect();
 	});
 
 	it("can poll all 21 queued starts together and omit an inaccessible job in the last batch", async () => {

@@ -5,7 +5,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
-import { closeAdvisoryLockPoolForTests } from "@/lib/concurrency/advisory-lock";
 import { syncLocalDirectoryEntries } from "@/lib/storage/local-sync";
 import { listShareDirectoryFiles } from "../service";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
@@ -37,8 +36,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("directory s
 	afterAll(async () => {
 		if (ready) await prisma.storageNode.delete({ where: { id } });
 		if (basePath) await rm(basePath, { recursive: true, force: true });
-		await closeAdvisoryLockPoolForTests();
-		await prisma.$disconnect();
 	});
 
 	it("indexes new files but leaves a recycle-bin file deleted", async () => {

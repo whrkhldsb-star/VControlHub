@@ -29,12 +29,8 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("alert rules
     await prisma.user.create({ data: { id, username: id, passwordHash: "test" } });
   });
   afterAll(async () => {
-    await prisma.alertRule.deleteMany({ where: { teamId: id } });
     // A run that failed half-way leaves the columns as the earlier releases had them.
     await applyMigrationSql(MIGRATION);
-    await prisma.user.deleteMany({ where: { id } });
-    await prisma.team.deleteMany({ where: { id } });
-    await prisma.$disconnect();
   });
 
   it("gives them the empty list they were read as, so the rule can be edited, then refuses NULL", async () => {

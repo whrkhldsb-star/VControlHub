@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { getAuditStats } from "@/lib/audit/service";
@@ -26,14 +26,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("capped summ
 				{ id: `${prefix}-old`, username: `${prefix}-old`, passwordHash: "not-a-login-hash" },
 			],
 		});
-	});
-	afterAll(async () => {
-		await prisma.job.deleteMany({ where: { type: `${prefix}.execute` } });
-		await prisma.auditLog.deleteMany({ where: { OR: [{ teamId: prefix }, { actorId: { startsWith: prefix } }] } });
-		await prisma.setting.deleteMany({ where: { key: "platform.name", value: { startsWith: prefix } } });
-		await prisma.user.deleteMany({ where: { id: { startsWith: prefix } } });
-		await prisma.team.deleteMany({ where: { id: prefix } });
-		await prisma.$disconnect();
 	});
 
 	it("ranks an older failure first even behind a full page of newer pending tasks", async () => {

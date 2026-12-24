@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 import { applyMigrationSql } from "@/test/helpers/migration-sql";
@@ -33,14 +33,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("tool replie
       { id: prefix + "-s2", name: "elsewhere", host: "elsewhere.invalid", username: "fixture", teamId: other },
     ] });
     await prisma.aiProvider.create({ data: { id: prefix, name: prefix, apiKey: "", createdBy: prefix } });
-  });
-  afterAll(async () => {
-    await prisma.aiConversation.deleteMany({ where: { createdBy: prefix } });
-    await prisma.aiProvider.deleteMany({ where: { id: prefix } });
-    await prisma.server.deleteMany({ where: { id: { startsWith: prefix } } });
-    await prisma.team.deleteMany({ where: { id: { in: [prefix, other] } } });
-    await prisma.user.deleteMany({ where: { id: prefix } });
-    await prisma.$disconnect();
   });
 
   const message = (id: string, second: number, data: { role: string; content?: string; toolCallId?: string; imageUrls?: string; toolCalls?: string }) =>

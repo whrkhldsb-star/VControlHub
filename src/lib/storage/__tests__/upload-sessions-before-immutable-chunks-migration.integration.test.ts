@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 import { applyMigrationSql } from "@/test/helpers/migration-sql";
@@ -13,7 +13,7 @@ const MIGRATION = "20261222031000_upload_sessions_before_immutable_chunks";
  */
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("upload sessions started before immutable chunks", () => {
   const userId = "w5c-upload-" + randomUUID();
-  // The statement runs over this suite's rows only: other suites share the database.
+  // The statement runs over this suite's rows only.
   const migrate = () => applyMigrationSql(MIGRATION, { media_upload_sessions: `"userId" = '${userId}'` });
   const received = async () => Object.fromEntries((await prisma.mediaUploadSession.findMany({ where: { userId }, orderBy: { filename: "asc" } }))
     .map(row => [row.filename, row.receivedChunks]));
@@ -22,11 +22,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("upload sess
   beforeAll(async () => {
     assertDisposableTestDatabase();
     await prisma.user.create({ data: { id: userId, username: userId, passwordHash: "fixture" } });
-  });
-  afterAll(async () => {
-    await prisma.mediaUploadSession.deleteMany({ where: { userId } });
-    await prisma.user.deleteMany({ where: { id: userId } });
-    await prisma.$disconnect();
   });
 
   it("marks the chunks the manifest does not list missing again, in unfinished sessions only", async () => {

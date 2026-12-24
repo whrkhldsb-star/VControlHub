@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import type { SessionPayload } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
@@ -42,13 +42,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("audit searc
     await prisma.auditLog.createMany({ data: rows.map(({ actorType, ...row }) => ({
       ...row, actorType: actorType ?? "USER", actorId: actorType ? null : userId,
     })) });
-  });
-
-  afterAll(async () => {
-    await prisma.auditLog.deleteMany({ where: { OR: [{ teamId: { in: [teamA, teamB] } }, { action: "system.export.full", detail: { path: ["name"], equals: marker } }] } });
-    await prisma.user.deleteMany({ where: { id: userId } });
-    await prisma.team.deleteMany({ where: { id: { in: [teamA, teamB] } } });
-    await prisma.$disconnect();
   });
 
   it("takes wildcards, a quote and a backslash in a search as text, in the list, the count and the export", async () => {

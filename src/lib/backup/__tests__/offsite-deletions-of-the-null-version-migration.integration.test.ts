@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 import { applyMigrationSql } from "@/test/helpers/migration-sql";
@@ -21,10 +21,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("offsite del
   const migrate = () => applyMigrationSql(MIGRATION, { offsite_backup_pending_deletions: `"destination" = '${destination}'` });
 
   beforeAll(() => assertDisposableTestDatabase());
-  afterAll(async () => {
-    await prisma.offsiteBackupPendingDeletion.deleteMany({ where: { destination } });
-    await prisma.$disconnect();
-  });
 
   it("drops the intents for the null version and keeps the version and object intents", async () => {
     await prisma.offsiteBackupPendingDeletion.createMany({ data: [

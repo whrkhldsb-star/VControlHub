@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { buildExportFile } from "../export-service";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
@@ -28,11 +28,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("consistent 
     await prisma.server.createMany({ data: Array.from({ length: 501 }, (_, index) => ({
       id: teamId + index, teamId, name: String(index).padStart(3, "0"), username: "test", host: "localhost",
     })) });
-  });
-  afterAll(async () => {
-    await prisma.server.deleteMany({ where: { teamId } });
-    await prisma.team.deleteMany({ where: { id: teamId } });
-    await prisma.$disconnect();
   });
   it("keeps all 501 servers and the original owner when the live cursor row is deleted", async () => {
     afterPage.mockImplementationOnce(async (id: string) => {

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { GET } from "@/app/api/search/route";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
@@ -23,12 +23,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("installed s
       })),
       { serverId: later, instanceKey: later, slug: "ghost", name: "Z Ghost instance", image: "fixture", port: 2368, status: "running" },
     ] });
-  });
-  afterAll(async () => {
-    await prisma.quickService.deleteMany({ where: { serverId: { in: [earlier, later] } } });
-    await prisma.server.deleteMany({ where: { teamId } });
-    await prisma.team.deleteMany({ where: { id: teamId } });
-    await prisma.$disconnect();
   });
 
   it("finds the 502nd instance by its key even when its slug belongs to a built-in app", async () => {

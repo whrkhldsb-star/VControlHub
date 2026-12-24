@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
@@ -53,12 +53,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("account-sec
 		await prisma.auditLog.createMany({ data: rows.map((row) => ({
 			id: row.id, actorType: "SYSTEM" as const, action: row.action, teamId: row.teamId, detail: { ip: "192.0.2.7" }, createdAt: at(row.minute),
 		})) });
-	});
-
-	afterAll(async () => {
-		await prisma.auditLog.deleteMany({ where: { id: { in: rows.map((row) => row.id) } } });
-		await prisma.team.deleteMany({ where: { id: { in: [teamA, teamB] } } });
-		await prisma.$disconnect();
 	});
 
 	it("[F9] shows a platform administrator with one customer selected that customer's records and the platform's account-security records", async () => {

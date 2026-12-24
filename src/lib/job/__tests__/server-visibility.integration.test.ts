@@ -1,8 +1,7 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import type { SessionPayload } from "@/lib/auth/session";
-import { closeAdvisoryLockPoolForTests } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
 import { listOperationTaskResult } from "@/lib/operation-task/service";
 import { enqueueQuickServiceJob } from "@/lib/quick-service/job-worker";
@@ -23,14 +22,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("live access
     await prisma.team.create({ data: { id, name: id, slug: id } });
     await prisma.user.create({ data: { id, username: id, passwordHash: "fixture" } });
     await prisma.server.create({ data: { id, teamId: id, name: id, host: "visibility.invalid", username: "fixture" } });
-  });
-  afterAll(async () => {
-    await prisma.job.deleteMany({ where: { teamId: id } });
-    await prisma.server.deleteMany({ where: { id } });
-    await prisma.user.deleteMany({ where: { id } });
-    await prisma.team.deleteMany({ where: { id } });
-    await closeAdvisoryLockPoolForTests();
-    await prisma.$disconnect();
   });
 
   it("checks live grants on every download attempt's journal, list and totals", async () => {

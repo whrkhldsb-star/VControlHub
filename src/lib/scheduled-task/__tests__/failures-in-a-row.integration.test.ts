@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
@@ -17,13 +17,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("a scheduled
     assertDisposableTestDatabase();
     await prisma.user.create({ data: { id: prefix, username: prefix, passwordHash: "unused" } });
     await prisma.user.create({ data: { id: reviewer, username: reviewer, passwordHash: "unused", roles: { create: { role: { connectOrCreate: { where: { key: "admin" }, create: { key: "admin", name: "admin" } } } } } } });
-  });
-  afterAll(async () => {
-    await prisma.notification.deleteMany({ where: { userId: { in: [prefix, reviewer] } } });
-    await prisma.scheduledTask.deleteMany({ where: { name: { startsWith: prefix } } });
-    await prisma.commandRequest.deleteMany({ where: { requesterId: prefix } });
-    await prisma.user.deleteMany({ where: { id: { in: [prefix, reviewer] } } });
-    await prisma.$disconnect();
   });
 
   const create = (name: string, data: Record<string, unknown> = {}) => prisma.scheduledTask.create({

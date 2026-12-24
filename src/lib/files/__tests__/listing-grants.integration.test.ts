@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { getFilesListing } from "../listing-service";
 import { listFilesQuerySchema } from "../schema";
@@ -22,7 +22,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("file listin
       { storageNodeId: id, relativePath: "secret/private.txt", name: "private.txt", entryType: "FILE", size: BigInt(3) },
     ] });
   });
-  afterAll(async () => { await prisma.storageNode.deleteMany({ where: { id } }); await prisma.user.deleteMany({ where: { id } }); await prisma.team.deleteMany({ where: { id } }); await prisma.$disconnect(); });
   it("filters recursive results, totals and node counts before pagination", async () => {
     const { listing } = await getFilesListing(session, listFilesQuerySchema.parse({ nodeId: id, q: ".txt", scope: "all", sync: "0", pageSize: 1 }));
     expect(listing.files.map((row) => row.name)).toEqual(["visible.txt"]);

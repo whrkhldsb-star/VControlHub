@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { emptyMediaScanResult, scanMediaFromFileEntries, scanMediaPage } from "../service";
 
@@ -14,10 +14,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("media scan 
     await prisma.fileEntry.createMany({ data: fixture });
     await prisma.mediaItem.createMany({ data: fixture.map(f => ({ id: f.id, fileEntryId: f.id, storageNodeId: node, name: f.name,
       relativePath: f.relativePath, mediaType: "image", mimeType: f.mimeType, size: BigInt(1), tags: [] })) });
-  });
-  afterAll(async () => {
-    await prisma.mediaItem.deleteMany({ where: { storageNodeId: node } });
-    await prisma.storageNode.deleteMany({ where: { id: node } }); await prisma.team.deleteMany({ where: { id: team } });
   });
   it("updates 99 survivors, preserves a concurrent tag edit, and does not resurrect the removed source", async () => {
     const query = prisma.mediaItem.findMany.bind(prisma.mediaItem);

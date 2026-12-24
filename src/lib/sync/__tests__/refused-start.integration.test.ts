@@ -37,8 +37,6 @@ describe.skipIf(!enabled)("a sync that cannot start says why", () => {
 	});
 	afterAll(async () => {
 		if (!enabled) return;
-		await prisma.syncJob.deleteMany({ where: { id: jobId } });
-		await prisma.server.deleteMany({ where: { id: { in: [`${id}a`, `${id}b`] } } });
 	});
 
 	it("[P2-5] records a run its target refused, with the side, the server, the directory and the missing command", async () => {

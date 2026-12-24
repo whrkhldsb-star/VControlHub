@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { listRecentPlaybookRunsForPlaybooks } from "../service";
@@ -28,11 +28,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("recent runs
 		for (let i = 1; i <= 10; i++) {
 			await prisma.playbookRun.create({ data: { playbookId: busy, status: "completed", createdAt: new Date(base + i * 1000) } });
 		}
-	});
-	afterAll(async () => {
-		await prisma.playbookRun.deleteMany({ where: { playbookId: { startsWith: prefix } } });
-		await prisma.playbook.deleteMany({ where: { id: { startsWith: prefix } } });
-		await prisma.$disconnect();
 	});
 
 	it("gives every playbook its own newest runs", async () => {

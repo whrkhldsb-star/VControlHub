@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { SessionPayload } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
 import { encryptServerPassword } from "@/lib/ssh/ssh-key-crypto";
@@ -33,14 +33,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("which custo
       password: encryptServerPassword("ssh-old"), hostKeySha256: "SHA256:fixture", tags: [],
     } });
     auth.session = admin;
-  });
-
-  afterAll(async () => {
-    await prisma.auditLog.deleteMany({ where: { OR: [{ teamId }, { actorId: userId }] } });
-    await prisma.server.deleteMany({ where: { teamId } });
-    await prisma.user.deleteMany({ where: { id: userId } });
-    await prisma.team.deleteMany({ where: { id: teamId } });
-    await prisma.$disconnect();
   });
 
   it("files a disable under the server's customer, where that customer's auditors look", async () => {

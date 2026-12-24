@@ -52,11 +52,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("ticket assi
 	});
 	afterAll(async () => {
 		if (!ready) return;
-		await prisma.ticket.deleteMany({ where: { id: { startsWith: prefix } } });
-		await prisma.user.deleteMany({ where: { id: { startsWith: prefix } } });
-		await prisma.identityTemplate.deleteMany({ where: { id: { startsWith: prefix } } });
-		await prisma.team.deleteMany({ where: { id: { startsWith: prefix } } });
-		await prisma.$disconnect();
 	});
 
 	const assign = (assigneeId: string | null, session: TeamSession, id = ticketId) =>

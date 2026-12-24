@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { previewInactiveSharePurge, purgeInactiveShareLinks } from "../service";
 import type { TeamSession } from "@/lib/auth/team-scope";
@@ -23,11 +23,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("revision-bo
         tokenHash: randomUUID(), expiresAt: status === "expired" ? at : null, revokedAt: status === "revoked" ? at : null,
         accessLogs: { create: { action: "view", ip: "192.0.2.1" } } } });
     }
-  });
-  afterAll(async () => {
-    await prisma.auditLog.deleteMany({ where: { actorId: userId } });
-    await prisma.storageNode.deleteMany({ where: { id: { in: teams } } });
-    await prisma.team.deleteMany({ where: { id: { in: teams } } }); await prisma.user.deleteMany({ where: { id: userId } });
   });
   it("rejects changed log identities even at identical counts, a changed customer, and a missing all-customer acknowledgement", async () => {
     const scoped = { ...actor, currentTeamId: a };

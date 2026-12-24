@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { createHash, randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
@@ -46,13 +46,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("the owner o
     assertDisposableTestDatabase();
     await createImportAdmin(id("admin"));
     await prisma.team.create({ data: { id: here, slug: here, name: here } });
-  });
-
-  afterAll(async () => {
-    await prisma.snippet.deleteMany({ where: { title: { contains: run } } });
-    await prisma.user.deleteMany({ where: { id: id("admin") } });
-    await prisma.team.deleteMany({ where: { id: here } });
-    await prisma.$disconnect();
   });
 
   it("keeps the owner the package names, on this instance's customer, and leaves the id alone", async () => {

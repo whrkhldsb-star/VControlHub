@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 import { pruneCompletedJobsByType } from "../service-maintenance";
@@ -11,7 +11,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("completed j
   beforeAll(() => {
     assertDisposableTestDatabase();
   });
-  afterAll(async () => { await prisma.job.deleteMany({ where: { type } }); await prisma.$disconnect(); });
 
   it("keeps rows queued with a retained reason out of the newest-N window until the terminal job retention", async () => {
     const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000);

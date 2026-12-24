@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
@@ -38,14 +38,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("telling an 
     }
   });
   beforeEach(() => pushWhatWaits.mockClear());
-  afterAll(async () => {
-    await prisma.notification.deleteMany({ where: { userId: { in: [admin, member] } } });
-    await prisma.aiConversation.deleteMany({ where: { id: { startsWith: id } } });
-    await prisma.aiProvider.deleteMany({ where: { id } });
-    await prisma.user.deleteMany({ where: { id: { in: [admin, member] } } });
-    await prisma.team.deleteMany({ where: { id } });
-    await prisma.$disconnect();
-  });
 
   it("tells once per answer of the AI, after a minute, and only about cards that still wait", async () => {
     await card(admin, "one", 90);

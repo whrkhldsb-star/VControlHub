@@ -6,7 +6,7 @@
  * ownership changes, history bucketing, coverage and the uptime rollup.
  */
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { snapshotHealthOverview } from "@/lib/health/service-metrics";
@@ -61,7 +61,6 @@ describe.skipIf(!RUN)("public status board (PostgreSQL)", () => {
 		goneTeam: `${prefix}-gone`,
 		metrics: `${prefix}-metrics`,
 	};
-	const all = Object.values(ids);
 	const publicIdOf = new Map<string, string>();
 
 	beforeAll(async () => {
@@ -110,13 +109,6 @@ describe.skipIf(!RUN)("public status board (PostgreSQL)", () => {
 	beforeEach(() => {
 		invalidatePublicStatusCache();
 		clearPublicHistoryCache();
-	});
-
-	afterAll(async () => {
-		await prisma.server.deleteMany({ where: { id: { in: all } } });
-		await prisma.team.deleteMany({ where: { id: { in: [teamA, teamB, teamGone] } } });
-		await prisma.publicStatusSite.deleteMany({ where: { id: "default" } });
-		await prisma.$disconnect();
 	});
 
 	it("migrations leave the board closed and nothing published by default", async () => {

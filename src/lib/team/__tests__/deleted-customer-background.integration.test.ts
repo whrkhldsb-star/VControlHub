@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { Prisma } from "@prisma/client";
 import { rawServerScope, serverTeamWhere } from "@/lib/auth/team-scope";
@@ -13,7 +13,6 @@ import { tcpProbe } from "@/lib/server/connectivity";
 import { collectAllHealth } from "@/lib/health/service-collect";
 import { escalateBreachedTickets } from "@/lib/ticket/sla";
 import { hashShareToken, peekShareToken } from "@/lib/share-link/service";
-import { oneFileAtATime } from "@/test/helpers/one-file-at-a-time";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 // This integration exercises the real fleet query across customers. Parallel
@@ -29,7 +28,6 @@ vi.mock("@/lib/server/monitor", () => ({ collectServerMetrics: vi.fn(async () =>
  */
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("a deleted customer's servers leave background work", () => {
   // Its schedules are due from the start; another file's dispatch or parking would act on them first.
-  oneFileAtATime("vps-backup-schedules");
   const prefix = `deleted-cust-${randomUUID().slice(0, 8)}`;
   const live = { team: `${prefix}-live`, server: `${prefix}-live-srv` };
   const gone = { team: `${prefix}-gone`, server: `${prefix}-gone-srv` };
@@ -56,22 +54,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("a deleted c
         data: { tokenHash: hashShareToken(`${team}-token`), storageNodeId: `${team}-node`, path: "report.pdf", entryType: "FILE", name: "report.pdf", teamId: team, createdBy: prefix },
       });
     }
-  });
-
-  afterAll(async () => {
-    const servers = [live.server, gone.server];
-    await prisma.scheduledTask.deleteMany({ where: { createdById: prefix } });
-    await prisma.ticket.deleteMany({ where: { createdBy: prefix } });
-    await prisma.shareLink.deleteMany({ where: { createdBy: prefix } });
-    await prisma.storageNode.deleteMany({ where: { id: { in: [`${live.team}-node`, `${gone.team}-node`] } } });
-    await prisma.job.deleteMany({ where: { title: { startsWith: `VPS backup: ${prefix}` } } });
-    await prisma.vpsBackupRecord.deleteMany({ where: { serverId: { in: servers } } });
-    await prisma.vpsBackupSchedule.deleteMany({ where: { serverId: { in: servers } } });
-    await prisma.metricSnapshot.deleteMany({ where: { serverId: { in: servers } } });
-    await prisma.server.deleteMany({ where: { id: { in: servers } } });
-    await prisma.team.deleteMany({ where: { id: { in: [live.team, gone.team] } } });
-    await prisma.user.deleteMany({ where: { id: prefix } });
-    await prisma.$disconnect();
   });
 
   it("applies the live customer boundary to both inventory queries and hydration", async () => {

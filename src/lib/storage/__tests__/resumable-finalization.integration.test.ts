@@ -35,7 +35,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("storage fin
       await prisma.user.delete({ where: { id } });
     }
     if (directory) await rm(directory, { recursive: true, force: true });
-    await prisma.$disconnect();
   });
   async function upload(relativePath: string, refuseExisting = false) {
     const content = Buffer.alloc(262_147, 0x42);

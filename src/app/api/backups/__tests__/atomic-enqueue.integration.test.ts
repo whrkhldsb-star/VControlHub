@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { requireApiPermission } from "@/lib/auth/require-api-permission";
 import { POST as create } from "../route";
@@ -24,11 +24,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("atomic manu
     vi.mocked(requireApiPermission).mockResolvedValue({ session: {
       userId: id, username: id, roles: ["admin"], currentTeamId: null, mustChangePassword: false,
     } });
-  });
-  afterAll(async () => {
-    await prisma.backupRecord.deleteMany({ where: { createdBy: id } });
-    await prisma.user.deleteMany({ where: { id } });
-    await prisma.$disconnect();
   });
 
   it("rolls back both a new record and a retry claim if the job cannot be inserted", async () => {

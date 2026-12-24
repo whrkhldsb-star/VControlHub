@@ -1,12 +1,10 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
-import { afterAll, expect, it } from "vitest";
+import { expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { imageTeamWhere, playbookTeamWhere, rawActiveCustomerScope, type TeamSession } from "../team-scope";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
-
-afterAll(async () => { await prisma.$disconnect(); });
 
 it.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("hides archived tickets and billing data until the customer is restored", async () => {
   assertDisposableTestDatabase();

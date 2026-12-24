@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { submitPersonCommand } from "@/lib/command/person-submission";
 import { prisma } from "@/lib/db";
 import { createDeploymentRunFromTemplate } from "@/lib/deployment/service";
@@ -30,18 +30,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("records abo
 		await prisma.user.create({ data: { id, username: id, passwordHash: "fixture" } });
 		const agent = { host: "fixture.invalid", username: "root", managementMode: "AGENT" as const, onboardingStatus: "READY" as const, agentLastSeenAt: new Date(), operatingSystem: "LINUX" as const };
 		for (const [server, teamId] of [[web, own], [db, own], [foreign, other]] as const) await prisma.server.create({ data: { ...agent, id: server, name: server, teamId } });
-	});
-	afterAll(async () => {
-		await prisma.deploymentSnapshot.deleteMany({ where: { createdBy: id } });
-		await prisma.deploymentRun.deleteMany({ where: { createdBy: id } });
-		await prisma.commandRequest.deleteMany({ where: { requesterId: id } });
-		await prisma.commandTemplate.deleteMany({ where: { name: id } });
-		await prisma.scheduledTask.deleteMany({ where: { teamId: { in: [own, other] } } });
-		await prisma.playbook.deleteMany({ where: { teamId: { in: [own, other] } } });
-		await prisma.auditLog.deleteMany({ where: { actorId: id } });
-		await prisma.server.deleteMany({ where: { teamId: { in: [own, other] } } });
-		await prisma.user.deleteMany({ where: { id } });
-		await prisma.team.deleteMany({ where: { id: { in: [own, other] } } });
 	});
 
 	it("puts a command and a service's restart under the servers' customer, with their audit entries", async () => {

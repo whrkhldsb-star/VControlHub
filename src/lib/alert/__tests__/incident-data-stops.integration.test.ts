@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
@@ -39,14 +39,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("an open mea
 		await prisma.alertIncident.createMany({ data: [
 			incident(silent, "cpu_usage"), incident(silent, "server_offline"), incident(silent, "mem_usage", "RESOLVED"), incident(measured, "cpu_usage"),
 		] });
-	});
-
-	afterAll(async () => {
-		await prisma.alertIncident.deleteMany({ where: { ruleId } });
-		await prisma.alertRule.deleteMany({ where: { id: ruleId } });
-		await prisma.metricSnapshot.deleteMany({ where: { serverId: { in: [silent, measured] } } });
-		await prisma.server.deleteMany({ where: { teamId } });
-		await prisma.team.deleteMany({ where: { id: teamId } });
 	});
 
 	it("[F-21] says since when the server sent its last values, only for its open measurement incidents", async () => {

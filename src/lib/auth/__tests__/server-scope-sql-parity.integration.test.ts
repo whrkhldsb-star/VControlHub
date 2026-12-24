@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { Prisma } from "@prisma/client";
 import {
@@ -69,13 +69,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("a server sc
       // Another account's override never narrows this member's inherited access.
       { userId: user.memberB, serverId: server.added },
     ] });
-  });
-
-  afterAll(async () => {
-    await prisma.server.deleteMany({ where: { id: { in: all } } });
-    await prisma.user.deleteMany({ where: { id: { in: Object.values(user) } } });
-    await prisma.team.deleteMany({ where: { id: { in: Object.values(team) } } });
-    await prisma.$disconnect();
   });
 
   it.each(Object.keys(sessions))("%s", async (name) => {

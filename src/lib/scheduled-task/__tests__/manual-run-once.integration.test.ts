@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { ConflictError } from "@/lib/errors";
@@ -27,15 +27,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("one manual 
     await prisma.user.createMany({ data: ["owner", "op", "peer"].map(user => ({ id: `${prefix}-${user}`, username: `${prefix}-${user}`, passwordHash: "unused" })) });
     await prisma.server.create({ data: { id: prefix, teamId: prefix, name: prefix, host: "run-once.invalid", username: "fixture", connectionType: "PASSWORD", password: "fixture", hostKeySha256: "SHA256:fixture" } });
     await prisma.scheduledTask.createMany({ data: ["nightly", "weekly", "legacy", "edited"].map(task) });
-  });
-
-  afterAll(async () => {
-    await prisma.scheduledTask.deleteMany({ where: { teamId: prefix } });
-    await prisma.commandRequest.deleteMany({ where: { teamId: prefix } });
-    await prisma.server.deleteMany({ where: { id: prefix } });
-    await prisma.user.deleteMany({ where: { id: { startsWith: prefix } } });
-    await prisma.team.deleteMany({ where: { id: prefix } });
-    await prisma.$disconnect();
   });
 
   it("answers a repeated or concurrent confirmation with the run it started", async () => {

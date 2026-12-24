@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { listFileEntries } from "@/lib/storage/service-entries";
@@ -38,16 +38,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("media libra
       });
       ids[key] = row.id;
     }
-  });
-
-  afterAll(async () => {
-    await prisma.mediaItem.deleteMany({ where: { storageNodeId: prefix } });
-    await prisma.fileEntry.deleteMany({ where: { storageNodeId: prefix } });
-    await prisma.userStorageAccess.deleteMany({ where: { storageNodeId: prefix } });
-    await prisma.storageNode.deleteMany({ where: { id: prefix } });
-    await prisma.user.deleteMany({ where: { id: prefix } });
-    await prisma.team.deleteMany({ where: { id: prefix } });
-    await prisma.$disconnect();
   });
 
   it("returns empty file and media pages without a customer, even for a node manager", async () => {

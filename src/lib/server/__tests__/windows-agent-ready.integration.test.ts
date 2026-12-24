@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { updateServerAgentHeartbeat } from "../agent-service";
@@ -20,10 +20,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("Windows Age
 		await prisma.server.create({
 			data: { id, name: id, host: "203.0.113.20", port: 3389, username: "Administrator", tags: [], operatingSystem: "WINDOWS", managementMode: "AGENT", agentTokenHash: "digest", connectionType: "PASSWORD", onboardingStatus: "NEEDS_ATTENTION" },
 		});
-	});
-	afterAll(async () => {
-		await prisma.server.deleteMany({ where: { id } });
-		await prisma.$disconnect();
 	});
 
 	it("becomes a command target once its Agent reports in", async () => {

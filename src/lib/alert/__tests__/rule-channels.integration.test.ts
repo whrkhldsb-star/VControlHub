@@ -36,13 +36,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("the adminis
 	});
 
 	afterAll(async () => {
-		await prisma.alertRule.deleteMany({ where: { id: { startsWith: prefix } } });
-		await prisma.setting.deleteMany({ where: { key: { in: keys } } });
-		await prisma.setting.deleteMany({ where: { key: { startsWith: `alerts.platformChannels.${prefix}` } } });
 		if (settingsBefore.length) await prisma.setting.createMany({ data: settingsBefore });
-		await prisma.user.deleteMany({ where: { id: customer.userId } });
-		await prisma.identityTemplate.deleteMany({ where: { id: customer.userId } });
-		await prisma.team.deleteMany({ where: { id: { in: [prefix, own] } } });
 	});
 
 	it("counts nothing and adds nothing for a channel that is not set up", async () => {

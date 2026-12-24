@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 import { applyMigrationSql } from "@/test/helpers/migration-sql";
@@ -41,17 +41,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("deployment 
     await prisma.team.create({ data: { id, name: id, slug: id } });
     await prisma.server.create({ data: { id, teamId: id, name: id, host: `${id}.invalid`, username: "fixture" } });
     await prisma.commandTemplate.create({ data: { id, name: id, command: "deploy", variables: [], tags: [], teamId: id, createdById: id } });
-  });
-  afterAll(async () => {
-    await prisma.deploymentRollbackRun.deleteMany({ where: { reason: id } });
-    await prisma.deploymentSnapshot.deleteMany({ where: { templateId: id } });
-    await prisma.deploymentRun.deleteMany({ where: { templateId: id } });
-    await prisma.commandRequest.deleteMany({ where: { title: id } });
-    await prisma.commandTemplate.deleteMany({ where: { id } });
-    await prisma.server.deleteMany({ where: { id } });
-    await prisma.team.deleteMany({ where: { id } });
-    await prisma.user.deleteMany({ where: { id } });
-    await prisma.$disconnect();
   });
 
   it("clear the time while the command is active, keep finished ones, and list as stored", async () => {

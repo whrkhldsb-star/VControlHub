@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 const { catalogues } = vi.hoisted(() => ({ catalogues: new Map<string, Array<Record<string, unknown>>>() }));
 vi.mock("../adapters", async (importOriginal) => ({
@@ -29,10 +29,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("app source 
 
 	beforeAll(async () => {
 		assertDisposableTestDatabase();
-	});
-	afterAll(async () => {
-		await prisma.appSource.deleteMany({ where: { name: { startsWith: prefix } } });
-		await prisma.$disconnect();
 	});
 
 	it("does not let one source overwrite another source's app", async () => {

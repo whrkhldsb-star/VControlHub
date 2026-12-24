@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { createHash, createHmac, randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { encryptJsonCredentials } from "@/lib/crypto/json-credentials";
 import { prisma } from "@/lib/db";
@@ -26,14 +26,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("ITSM receip
       credentialsEnc: encryptJsonCredentials({ webhookSecret: secret }), config: {}, teamId: prefix,
     } });
     connectionId = connection.id;
-  });
-  afterAll(async () => {
-    await prisma.itsmEvent.deleteMany({ where: { teamId: prefix } });
-    await prisma.ticket.deleteMany({ where: { teamId: prefix } });
-    await prisma.itsmConnection.deleteMany({ where: { teamId: prefix } });
-    await prisma.user.deleteMany({ where: { id: prefix } });
-    await prisma.team.deleteMany({ where: { id: prefix } });
-    await prisma.$disconnect();
   });
 
   /** A receipt as releases before 2026-11-21 stored it: the sender's id as sent, cut to 256 characters. */

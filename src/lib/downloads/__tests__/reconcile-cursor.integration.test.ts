@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 const { visited } = vi.hoisted(() => ({ visited: [] as string[] }));
 // aria2 answers "still downloading" for every relay task and records which were asked.
@@ -41,11 +41,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("download re
 		// Stale past the relay cap, newest last.
 		await prisma.$executeRaw`UPDATE download_tasks SET "updatedAt" = (now() AT TIME ZONE 'UTC') - interval '4 hours' + (CAST(substring(id from '[0-9]{4}$') AS int) * interval '1 second') WHERE "serverId" = ${prefix}`;
 		resetReconcileCursorForTests();
-	});
-	afterAll(async () => {
-		await prisma.downloadTask.deleteMany({ where: { serverId: prefix } });
-		await prisma.server.deleteMany({ where: { id: prefix } });
-		await prisma.$disconnect();
 	});
 
 	it("reaches every stale task, the newest included, and then starts over", async () => {

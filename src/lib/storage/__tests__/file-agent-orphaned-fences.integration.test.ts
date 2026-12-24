@@ -1,14 +1,12 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import type { SessionPayload } from "@/lib/auth/session";
-import { closeAdvisoryLockPoolForTests } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
 import { deleteServerProfile } from "@/lib/server/service-profile-deletion";
 import { countLostFileWrites, pollFileAgent, resolveOrphanedFileWrites, sweepExpiredFileAgentCalls } from "../agent-file-queue";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 import { sessionOf, waitForWaitersBehind } from "@/test/helpers/lock-waiters";
-import { oneFileAtATime } from "@/test/helpers/one-file-at-a-time";
 
 /**
  * Write fences live in their own logged table. A fence outlives the share it was claimed through: when that share
@@ -16,7 +14,6 @@ import { oneFileAtATime } from "@/test/helpers/one-file-at-a-time";
  */
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("file Agent write fences", () => {
   // This file locks the whole fence table for a moment, and the recovery file clears fences of its own.
-  oneFileAtATime("file-agent-write-fences");
   const id = randomUUID().replaceAll("-", "");
   const bare = id + "-bare";
   const share = { id: id + "-share", tokenHash: id + "-token" };
@@ -39,15 +36,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("file Agent 
       id, teamId: id, name: id, driver: "AGENT", basePath: "/",
       agentFileShare: { create: { ...share, serverId: id, teamId: id, agentHash: id } },
     } });
-  });
-  afterAll(async () => {
-    await prisma.storageNode.deleteMany({ where: { id: { startsWith: id } } });
-    await prisma.server.deleteMany({ where: { id: { in: [id, bare] } } });
-    await prisma.auditLog.deleteMany({ where: { actorId: id } });
-    await prisma.user.deleteMany({ where: { id } });
-    await prisma.team.deleteMany({ where: { id } });
-    await closeAdvisoryLockPoolForTests();
-    await prisma.$disconnect();
   });
 
   it("fences a claimed write and releases it on the final receipt", async () => {

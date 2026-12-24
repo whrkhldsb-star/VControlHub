@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { tryAcquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
@@ -32,11 +32,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("VPS backup 
 				{ id: `${prefix}-failed`, serverId: prefix, backupType: "full", status: "FAILED", completedAt: daysAgo(1) },
 			],
 		});
-	});
-	afterAll(async () => {
-		await prisma.vpsBackupRecord.deleteMany({ where: { serverId: prefix } });
-		await prisma.server.deleteMany({ where: { id: prefix } });
-		await prisma.$disconnect();
 	});
 
 	it("keeps the newest completed backup of each type however old", async () => {

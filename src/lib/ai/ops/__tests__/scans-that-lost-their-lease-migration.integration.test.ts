@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 import { applyMigrationSql } from "@/test/helpers/migration-sql";
@@ -22,10 +22,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("AI Ops scan
   })).map((row) => [row.id.slice(prefix.length), row.status]));
 
   beforeAll(() => assertDisposableTestDatabase());
-  afterAll(async () => {
-    await prisma.aiOpsLog.deleteMany({ where: { id: { startsWith: prefix } } });
-    await prisma.$disconnect();
-  });
 
   it("records them as skipped, so only a scan that completed acknowledges the job", async () => {
     await prisma.aiOpsLog.createMany({ data: [

@@ -4,7 +4,7 @@
  * host, database name containing audit/test/_ci).
  */
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
@@ -38,12 +38,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("a server ta
 		await prisma.server.createMany({ data: [[busy, team], [calm, team], [foreign, other]].map(([id, teamId]) => ({ id: id!, name: id!, teamId, host: "127.0.0.1", port: 1, username: "root", tags: [] })) });
 	});
 	beforeEach(() => prisma.alertRule.deleteMany({ where: { id: { startsWith: prefix } } }));
-	afterAll(async () => {
-		await prisma.alertRule.deleteMany({ where: { id: { startsWith: prefix } } });
-		await prisma.server.deleteMany({ where: { id: { startsWith: prefix } } });
-		await prisma.team.deleteMany({ where: { id: { in: [team, other] } } });
-		await prisma.$disconnect();
-	});
 
 	it("leaves it out of a rule for every server, closes its incident alone, and changes nothing the second time", async () => {
 		const id = await openRule("every", []);

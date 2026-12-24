@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { reconcileStaleRunningDownloadTasks } from "@/lib/downloads/reconcile";
 import { abandonStaleRunningBackupRecords } from "../service-crud";
@@ -9,16 +9,9 @@ import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("orphan scans behind a full live queue", () => {
   const serverId = randomUUID();
-  const where = { id: { startsWith: serverId } };
   beforeAll(async () => {
     assertDisposableTestDatabase();
     await prisma.server.create({ data: { id: serverId, name: "fixture", host: "127.0.0.1", username: "fixture", tags: [] } });
-  });
-  afterAll(async () => {
-    await prisma.job.deleteMany({ where });
-    await prisma.backupRecord.deleteMany({ where });
-    await prisma.server.deleteMany({ where: { id: serverId } });
-    await prisma.$disconnect();
   });
 
   it("skips a pending record held by a worker that is claiming it", async () => {

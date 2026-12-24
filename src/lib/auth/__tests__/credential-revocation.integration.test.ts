@@ -29,7 +29,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("credential 
       await prisma.auditLog.deleteMany({ where: { actorId: id } });
       await prisma.user.delete({ where: { id } });
     }
-    await prisma.$disconnect();
   });
 
   it("commits a password rotation without extending an expired sign-in through its new credential proof", async () => {

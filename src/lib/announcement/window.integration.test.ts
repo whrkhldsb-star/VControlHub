@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { exportFileSchema } from "@/lib/system/config-schema";
 import { updateAnnouncement } from "./service";
@@ -13,7 +13,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("announcemen
     assertDisposableTestDatabase();
     await prisma.announcement.create({ data: { id, title: "Window", body: "Notice", startsAt: day(1), expiresAt: day(10) } });
   });
-  afterAll(async () => { await prisma.announcement.deleteMany({ where: { id } }); await prisma.$disconnect(); });
   it("serializes competing edits and rejects zero or inverted import windows", async () => {
     const results = await Promise.allSettled([updateAnnouncement(id, { startsAt: day(8) }), updateAnnouncement(id, { expiresAt: day(5) })]);
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);

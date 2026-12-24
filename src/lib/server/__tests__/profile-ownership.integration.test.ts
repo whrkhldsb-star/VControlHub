@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { acquireAdvisoryLock, getLockKeys } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
 import { createRemoteDirectory } from "@/lib/ssh/client";
@@ -50,12 +50,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("server prof
   beforeAll(async () => {
     assertDisposableTestDatabase();
     await prisma.team.createMany({ data: teams.map(id => ({ id, name: id, slug: id })) });
-  });
-  afterAll(async () => {
-    await prisma.storageNode.deleteMany({ where: { teamId: { in: teams } } });
-    await prisma.server.deleteMany({ where: { teamId: { in: teams } } });
-    await prisma.team.deleteMany({ where: { id: { in: teams } } });
-    await prisma.$disconnect();
   });
 
   it("selects exactly one default drive per customer across concurrent onboarding", async () => {

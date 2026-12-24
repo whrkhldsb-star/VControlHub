@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * A schedule edited while its occurrence is being dispatched keeps the edit.
@@ -18,13 +18,11 @@ vi.mock("@/lib/auth/command-execution-authz", () => ({
 
 import { BusinessError } from "@/lib/errors";
 import { prisma } from "@/lib/db";
-import { oneFileAtATime } from "@/test/helpers/one-file-at-a-time";
 import { dispatchDueScheduledTasks } from "../worker";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("scheduled-task edit during dispatch (PostgreSQL)", () => {
   // Another file's dispatch would run this file's due task before the edit it checks.
-  oneFileAtATime("scheduled-tasks");
   const prefix = `sched-edit-${randomUUID()}`;
   const teamId = `${prefix}-team`;
   const serverId = `${prefix}-linux`;
@@ -39,15 +37,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("scheduled-t
   beforeEach(() => {
     authorize.mockReset();
     createCommandRequest.mockReset();
-  });
-  afterAll(async () => {
-    await prisma.scheduledTaskRun.deleteMany({ where: { scheduledTask: { createdById: prefix } } });
-    await prisma.commandRequest.deleteMany({ where: { requesterId: prefix } });
-    await prisma.scheduledTask.deleteMany({ where: { createdById: prefix } });
-    await prisma.server.deleteMany({ where: { id: serverId } });
-    await prisma.user.delete({ where: { id: prefix } });
-    await prisma.team.delete({ where: { id: teamId } });
-    await prisma.$disconnect();
   });
 
   function createRequest({ idempotencyKey, command = "uptime" }: { idempotencyKey: string; command?: string }) {

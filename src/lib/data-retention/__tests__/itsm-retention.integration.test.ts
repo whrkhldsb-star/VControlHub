@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { LOG_RETENTION_TABLES } from "../log-retention";
@@ -14,10 +14,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("ITSM termin
 	const pruner = LOG_RETENTION_TABLES.itsmEvent;
 	beforeAll(async () => {
 		assertDisposableTestDatabase();
-	});
-	afterAll(async () => {
-		await prisma.itsmEvent.deleteMany({ where: { id: { startsWith: prefix } } });
-		await prisma.$disconnect();
 	});
 
 	it("protects retries, newly completed events and events without a recorded completion time", async () => {

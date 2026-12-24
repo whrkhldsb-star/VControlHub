@@ -5,7 +5,7 @@
  * containing audit/test/_ci).
  */
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
@@ -62,13 +62,6 @@ describe.skipIf(!RUN)("alert incidents left behind by a changed rule (PostgreSQL
 				{ id: rule("paged"), name: "paged", metric: "cpu_usage", serverIds: [], ...base },
 			],
 		});
-	});
-
-	afterAll(async () => {
-		await prisma.alertRule.deleteMany({ where: { id: { startsWith: prefix } } });
-		await prisma.server.deleteMany({ where: { id: { startsWith: prefix } } });
-		await prisma.team.deleteMany({ where: { id: { in: [team, otherTeam] } } });
-		await prisma.$disconnect();
 	});
 
 	it("closes what the rule no longer watches and keeps what it still does", async () => {

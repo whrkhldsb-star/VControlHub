@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import type { SessionPayload } from "@/lib/auth/session";
 import { LOG_RETENTION_TABLES } from "@/lib/data-retention/log-retention";
@@ -49,13 +49,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("Agent jobs 
 	beforeEach(async () => {
 		await prisma.serverAgentJob.deleteMany({ where: { serverId: id } });
 		await prisma.server.update({ where: { id }, data: { managementMode: "AGENT", agentTokenHash: current, agentLastSeenAt: new Date() } });
-	});
-	afterAll(async () => {
-		await prisma.serverAgentJob.deleteMany({ where: { serverId: id } });
-		await prisma.server.deleteMany({ where: { id } });
-		await prisma.auditLog.deleteMany({ where: { actorId: id } });
-		await prisma.user.deleteMany({ where: { id } });
-		await prisma.$disconnect();
 	});
 
 	it("records the claiming credential, and the handover waits until that credential reports the job", async () => {

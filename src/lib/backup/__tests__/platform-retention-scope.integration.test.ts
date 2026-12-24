@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { enqueueJob } from "@/lib/job/service";
@@ -41,14 +41,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("platform ba
 				...[1, 2, 3, 40].map(day => ({ ...record(`manual-${day}`, daysAgo(day), null), type: "FILES" })),
 			],
 		});
-	});
-	afterAll(async () => {
-		await prisma.job.deleteMany({ where: { teamId: prefix } });
-		await prisma.backupRecord.deleteMany({ where: { teamId: prefix } });
-		await prisma.backupSchedule.deleteMany({ where: { teamId: prefix } });
-		await prisma.team.deleteMany({ where: { id: prefix } });
-		await prisma.user.deleteMany({ where: { id: prefix } });
-		await prisma.$disconnect();
 	});
 
 	it("prunes only the backups of the schedule that ran", async () => {

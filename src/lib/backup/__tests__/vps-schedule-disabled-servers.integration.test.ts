@@ -1,10 +1,9 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
-import { oneFileAtATime } from "@/test/helpers/one-file-at-a-time";
 import { dispatchDueVpsBackupSchedules } from "../vps-backup-schedule-service";
 
 /**
@@ -12,7 +11,6 @@ import { dispatchDueVpsBackupSchedules } from "../vps-backup-schedule-service";
  * out before that batch is cut, so however many of them are due first, a live server's schedule still runs.
  */
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("VPS backup dispatch behind disabled servers", () => {
-  oneFileAtATime("vps-backup-schedules");
   const prefix = `vps-disabled-${randomUUID()}`;
   const disabled = Array.from({ length: 500 }, (_, i) => `${prefix}-off-${i}`);
   const live = `${prefix}-live`;
@@ -30,13 +28,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("VPS backup 
       ...disabled.map((id, i) => schedule(id, new Date(longAgo + i))),
       schedule(live, new Date(Date.now() - 60_000)),
     ] });
-  });
-  afterAll(async () => {
-    const servers = [...disabled, live];
-    await prisma.job.deleteMany({ where: { title: { startsWith: `VPS backup: ${prefix}` } } });
-    await prisma.vpsBackupRecord.deleteMany({ where: { serverId: { in: servers } } });
-    await prisma.vpsBackupSchedule.deleteMany({ where: { serverId: { in: servers } } });
-    await prisma.server.deleteMany({ where: { id: { in: servers } } });
   });
 
   it("still runs a live server's schedule when more than a batch of disabled servers' schedules is due before it", async () => {

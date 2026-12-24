@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { PLATFORM_RECEIPT_PREFIX } from "@/lib/settings/internal-keys";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
@@ -27,10 +27,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("platform of
   const migrate = () => applyMigrationSql(MIGRATION, { settings: `"key" LIKE '${PLATFORM_RECEIPT_PREFIX}${id}-%'` });
 
   beforeAll(() => assertDisposableTestDatabase());
-  afterAll(async () => {
-    await prisma.setting.deleteMany({ where: { key: { startsWith: `${PLATFORM_RECEIPT_PREFIX}${id}-` } } });
-    await prisma.$disconnect();
-  });
 
   it("records the upload as the verification of an unversioned copy that was read back, and nothing else", async () => {
     const etag = "\"etag\"";

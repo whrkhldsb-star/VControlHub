@@ -23,11 +23,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("ticket row 
   afterAll(async () => {
     await prisma.$executeRawUnsafe(`DROP TRIGGER IF EXISTS ${trigger} ON ticket_escalations`);
     await prisma.$executeRawUnsafe(`DROP FUNCTION IF EXISTS ${trigger}()`);
-    await prisma.ticket.deleteMany({ where: { teamId: id } });
-    await prisma.server.deleteMany({ where: { teamId: id } });
-    await prisma.user.deleteMany({ where: { id: { in: [id, viewer.userId] } } });
-    await prisma.team.delete({ where: { id } });
-    await prisma.$disconnect();
   });
 
   const create = (suffix: string) => prisma.ticket.create({ data: {

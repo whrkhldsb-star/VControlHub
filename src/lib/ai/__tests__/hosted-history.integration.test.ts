@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { createMessage } from "../service-runtime";
 import { createConversation, clearConversationMessages, deleteConversation, getConversationById } from "../service-crud";
@@ -20,17 +20,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("hosted chat
     await prisma.scheduledTask.create({ data: { id, teamId: id, name: id, cronExpression: "* * * * *", command: "fixture", serverIds: [] } });
     await prisma.user.create({ data: { id, username: id, passwordHash: "fixture" } });
     await prisma.aiProvider.create({ data: { id: providerId, name: id, apiKey: "", createdBy: id } });
-  });
-  afterAll(async () => {
-    await prisma.aiConversation.deleteMany({ where: { createdBy: id } });
-    await prisma.job.deleteMany({ where: { createdBy: id } });
-    await prisma.auditLog.deleteMany({ where: { actorId: id } });
-    await prisma.playbook.deleteMany({ where: { teamId: id } });
-    await prisma.commandTemplate.deleteMany({ where: { teamId: { in: [id, id + "-next"] } } });
-    await prisma.server.deleteMany({ where: { id } });
-    await prisma.user.deleteMany({ where: { id } });
-    await prisma.scheduledTask.deleteMany({ where: { id } });
-    await prisma.team.deleteMany({ where: { id: { in: [id, id + "-next"] } } });
   });
   const open = () => createConversation({ providerId, model: "fixture", hostingEnabled: true }, session);
   async function proposal() {

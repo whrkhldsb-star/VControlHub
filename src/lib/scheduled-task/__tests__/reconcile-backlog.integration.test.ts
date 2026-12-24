@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { reconcileScheduledTaskRuns, updateScheduledTask } from "../service";
@@ -18,12 +18,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("scheduled r
   beforeAll(async () => {
     assertDisposableTestDatabase();
     await prisma.user.create({ data: { id: prefix, username: prefix, passwordHash: "not-a-login-hash" } });
-  });
-  afterAll(async () => {
-    await prisma.scheduledTask.deleteMany({ where: { createdById: prefix } });
-    await prisma.commandRequest.deleteMany({ where: { requesterId: prefix } });
-    await prisma.user.delete({ where: { id: prefix } });
-    await prisma.$disconnect();
   });
 
   it("reconciles a finished run that sorts after a full batch of pending approvals", async () => {

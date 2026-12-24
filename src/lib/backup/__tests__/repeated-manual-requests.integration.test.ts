@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 import { BACKUP_RETENTION_JOB_TYPE } from "../job-worker";
@@ -11,11 +11,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("a repeated 
 	beforeAll(async () => {
 		assertDisposableTestDatabase();
 		await prisma.user.create({ data: { id, username: `w7f-${id}`, passwordHash: "fixture" } });
-	});
-	afterAll(async () => {
-		await prisma.backupRecord.deleteMany({ where: { createdBy: id } });
-		await prisma.job.deleteMany({ where: { createdBy: id } });
-		await prisma.user.deleteMany({ where: { id } });
 	});
 
 	it("[P2-3] answers a double click with the backup that is already waiting", async () => {

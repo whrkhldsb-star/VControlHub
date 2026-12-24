@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 import { applyMigrationSql } from "@/test/helpers/migration-sql";
@@ -14,7 +14,7 @@ const MIGRATION = "20261222030500_file_proxies_stopped_without_confirmation";
  */
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("file proxies recorded as stopped without a confirmed stop", () => {
   const ids = ["pid", "token", "expired", "confirmed"].map(kind => `w5c-proxy-${kind}-${randomUUID().slice(0, 8)}`);
-  // The statement runs over this suite's rows only: other suites share the database.
+  // The statement runs over this suite's rows only.
   const migrate = () => applyMigrationSql(MIGRATION, { server_file_proxies: `"serverId" IN (${ids.map(id => `'${id}'`).join(", ")})` });
   const statuses = async () => (await prisma.serverFileProxy.findMany({ where: { serverId: { in: ids } }, orderBy: { serverId: "asc" } }))
     .map(row => [row.serverId.split("-")[2], row.status, row.pid, row.accessToken]);
@@ -22,10 +22,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("file proxie
   beforeAll(async () => {
     assertDisposableTestDatabase();
     await prisma.server.createMany({ data: ids.map(id => ({ id, name: id, host: `${id}.invalid`, username: "fixture" })) });
-  });
-  afterAll(async () => {
-    await prisma.server.deleteMany({ where: { id: { in: ids } } });
-    await prisma.$disconnect();
   });
 
   it("marks the ones that may still run, which then block deletion until a confirmed stop", async () => {

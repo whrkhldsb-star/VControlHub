@@ -34,7 +34,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("bootstrap g
       await prisma.team.delete({ where: { id } });
       await prisma.identityTemplate.delete({ where: { id } });
     }
-    await prisma.$disconnect();
   });
 
   it("grants admin on insertion, preserves all-customers on replay and respects a subsequent demotion", async () => {

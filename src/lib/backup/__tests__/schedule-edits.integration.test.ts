@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { dispatchDueSchedule, updateBackupSchedule } from "../schedule-service";
 import { updateVpsBackupSchedule } from "../vps-backup-schedule-service";
@@ -13,10 +13,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("concurrent 
     await prisma.server.create({ data: { id, name: id, username: "test", host: "localhost" } });
     await prisma.vpsBackupSchedule.create({ data: { id, serverId: id, name: id, status: "PAUSED",
       cronExpression: "0 2 * * *", backupType: "website-files", paths: ["/srv/www"] } });
-  });
-  afterAll(async () => {
-    await prisma.server.deleteMany({ where: { id } });
-    await prisma.$disconnect();
   });
   it("keeps a platform schedule runnable after concurrent pause and activation", async () => {
     await prisma.backupSchedule.create({ data: { id, name: id, status: "ACTIVE", backupType: "FILES", cronExpression: "0 2 * * *", nextRunAt: new Date(Date.now() + 86_400_000) } });

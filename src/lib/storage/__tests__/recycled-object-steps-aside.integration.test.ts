@@ -36,13 +36,8 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("a recycled 
     await prisma.storageNode.create({ data: { id, name: id, teamId: id, driver: "LOCAL", basePath: dir } });
   });
   afterAll(async () => {
-    await prisma.auditLog.deleteMany({ where: { actorId: id } });
-    await prisma.storageNode.deleteMany({ where: { id } });
-    await prisma.user.deleteMany({ where: { id } });
-    await prisma.team.deleteMany({ where: { id } });
     await rm(dir, { recursive: true, force: true });
     await rm(process.env.FILE_VERSION_DIR!, { recursive: true, force: true });
-    await prisma.$disconnect();
   });
 
   async function upload(relativePath: string, content: string) {

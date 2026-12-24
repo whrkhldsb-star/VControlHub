@@ -5,7 +5,7 @@
  * every opening and recovery; the row counts five openings and none of the held channels is pending.
  */
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
@@ -37,11 +37,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("an alert th
 		} });
 		webhookMock.mockResolvedValue({ ok: true, response: { ok: true, status: 200 } });
 		platformSend.mockResolvedValue({ accepted: ["owner"], rejected: [] });
-	});
-	afterAll(async () => {
-		await prisma.alertIncident.deleteMany({ where: { fingerprint } });
-		await prisma.alertRule.deleteMany({ where: { id: ruleId } });
-		await prisma.$disconnect();
 	});
 
 	it("pushes three openings and their recoveries, then only the webhook, and counts all five", async () => {

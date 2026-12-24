@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
@@ -29,10 +29,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("the check o
 			const ran = { serverId: server, state: "running", seenAt: new Date(Date.now() - 180_000) };
 			await prisma.serverServiceWatch.createMany({ data: [{ ...ran, name: "maibot.service" }, { ...ran, name: "napcat.service" }] });
 		}
-	});
-	afterAll(async () => {
-		await prisma.server.deleteMany({ where: { teamId: { in: [team, deadTeam] } } });
-		await prisma.team.deleteMany({ where: { id: { in: [team, deadTeam] } } });
 	});
 	beforeEach(() => mocks.runDirectServerCommand.mockReset());
 

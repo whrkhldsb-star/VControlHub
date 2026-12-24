@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { probeAllStaleStorageNodes } from "@/lib/storage/health";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
@@ -22,7 +22,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("platform st
 	const deletedNode = `${prefix}-deleted-node`;
 	const legacyNode = `${prefix}-legacy-node`;
 	const activeServer = `${prefix}-active-server`;
-	const fixtureIds = [activeNode, deletedNode, legacyNode];
 	const checkedAt = new Date("2020-01-01T00:00:00Z");
 	const server = { name: prefix, username: "fixture", host: "127.0.0.1", tags: [] };
 	const storageCheck = async () => (await getPublicStatus()).checks.find((check) => check.id === "storage");
@@ -44,12 +43,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("platform st
 	beforeEach(async () => {
 		probe.mockReset().mockResolvedValue({ healthStatus: "HEALTHY" });
 		await prisma.storageNode.updateMany({ where: { id: { in: [activeNode, legacyNode] } }, data: { healthStatus: "HEALTHY" } });
-	});
-	afterAll(async () => {
-		await prisma.storageNode.deleteMany({ where: { id: { in: fixtureIds } } });
-		await prisma.server.deleteMany({ where: { id: activeServer } });
-		await prisma.team.deleteMany({ where: { id: { in: [activeTeam, deletedTeam] } } });
-		await prisma.$disconnect();
 	});
 
 	it("ignores retired failures in both the anonymous summary and the details", async () => {

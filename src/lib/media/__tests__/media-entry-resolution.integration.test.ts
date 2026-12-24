@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { getMediaItem } from "../service";
@@ -21,11 +21,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("media items
 		await prisma.storageNode.create({ data: { id: nodeId, name: nodeId, driver: "LOCAL", basePath: "/tmp/vch-media-resolution", isDefault: false } });
 		await prisma.fileEntry.create({ data: { id: entryId, storageNodeId: nodeId, name: "a.jpg", relativePath: "photos/a.jpg", entryType: "FILE" } });
 		mediaId = (await prisma.mediaItem.create({ data: { storageNodeId: nodeId, fileEntryId: entryId, name: "a.jpg", relativePath: "photos/a.jpg", mimeType: "image/jpeg", mediaType: "image" } })).id;
-	});
-	afterAll(async () => {
-		await prisma.mediaItem.deleteMany({ where: { storageNodeId: nodeId } });
-		await prisma.storageNode.deleteMany({ where: { id: nodeId } });
-		await prisma.$disconnect();
 	});
 
 	it("changes the thumbnail revision for a same-path replacement before a media scan", async () => {

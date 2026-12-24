@@ -43,14 +43,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("storage gra
     await prisma.storageNode.create({ data: { id: prefix, name: prefix, driver: "LOCAL", basePath: root, teamId: prefix } });
   });
   afterAll(async () => {
-    await prisma.fileVersion.deleteMany({ where: { fileEntry: { storageNodeId: prefix } } });
-    await prisma.fileEntry.deleteMany({ where: { storageNodeId: prefix } });
-    await prisma.userStorageAccess.deleteMany({ where: { storageNodeId: prefix } });
-    await prisma.storageNode.deleteMany({ where: { id: prefix } });
-    await prisma.user.deleteMany({ where: { id: prefix } });
-    await prisma.team.deleteMany({ where: { id: prefix } });
     rmSync(root, { recursive: true, force: true });
-    await prisma.$disconnect();
   });
 
   async function grant(pathPrefix: string, limits: { quotaBytes?: number; maxFileBytes?: number }) {

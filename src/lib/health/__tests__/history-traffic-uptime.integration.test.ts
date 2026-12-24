@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { shiftAppTimeZoneDay, startOfDayInAppTimeZone } from "@/lib/datetime/time-zone";
@@ -24,13 +24,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("health hist
 		await prisma.server.createMany({
 			data: ["traffic", "steady", "history", "uptime"].map((suffix) => ({ id: server(suffix), name: server(suffix), host: `${suffix}.test`, username: "root", tags: [] })),
 		});
-	});
-	afterAll(async () => {
-		await prisma.serverUptimeSnapshot.deleteMany({ where: { serverId: { startsWith: prefix } } });
-		await prisma.trafficSnapshot.deleteMany({ where: { serverId: { startsWith: prefix } } });
-		await prisma.metricSnapshot.deleteMany({ where: { serverId: { startsWith: prefix } } });
-		await prisma.server.deleteMany({ where: { id: { startsWith: prefix } } });
-		await prisma.$disconnect();
 	});
 
 	it("sums monthly traffic across a counter reset (reboot)", async () => {

@@ -42,11 +42,6 @@ describe.runIf(runIntegration)("who won a command's cancellation", () => {
   });
   afterAll(async () => {
     fault.model = "";
-    await prisma.commandRequest.deleteMany({ where: { requesterId: id } });
-    await prisma.server.deleteMany({ where: { id } });
-    await prisma.user.deleteMany({ where: { id } });
-    await prisma.team.deleteMany({ where: { id } });
-    await prisma.$disconnect();
   });
   const request = (status: "RUNNING" | "APPROVED") => prisma.commandRequest.create({ data: {
     teamId: id, title: id, command: "uptime", status, requesterId: id, initiatedByType: "USER", origin: "USER_UI",
@@ -141,7 +136,7 @@ describe.runIf(runIntegration)("who won a command's cancellation", () => {
     const migration = readFileSync(path.resolve("prisma/migrations/20261220120000_command_cancellation_source/migration.sql"), "utf8");
     const conversions = migration.match(/^UPDATE "command_requests"[\s\S]*?;$/gm)!;
     expect(conversions).toHaveLength(1);
-    // Scoped to this suite's rows while other suites share the database: the statement is the migration's own.
+    // Scoped to this suite's rows: the statement is the migration's own.
     const convert = () => prisma.$executeRawUnsafe(conversions[0]!.replace(/;$/, ' AND r."requesterId" = $1'), id);
     expect(await convert()).toBe(2);
     expect(await convert()).toBe(0);

@@ -40,14 +40,6 @@ describe.runIf(runIntegration)("command and schedule transaction boundaries", ()
   });
   afterAll(async () => {
     fault.model = "";
-    await prisma.job.deleteMany({ where: { createdBy: id } });
-    await prisma.scheduledTask.deleteMany({ where: { createdById: id } });
-    await prisma.commandRequest.deleteMany({ where: { requesterId: id } });
-    await prisma.commandTemplate.deleteMany({ where: { teamId: id } });
-    await prisma.server.deleteMany({ where: { id } });
-    await prisma.user.deleteMany({ where: { id } });
-    await prisma.team.deleteMany({ where: { id } });
-    await prisma.$disconnect();
   });
   const request = (status: "APPROVED" | "PENDING_APPROVAL" | "RUNNING") => prisma.commandRequest.create({ data: {
     teamId: id, title: id, command: "uptime", status, requesterId: id, initiatedByType: "USER", origin: "USER_UI",

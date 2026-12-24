@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import type { TeamSession } from "@/lib/auth/team-scope";
 import { failedTaskSummary } from "@/lib/dashboard/attention-queries";
@@ -31,15 +31,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("rejected re
       templateId: template.id, teamId: prefix, commandRequestId: deploy.id, createdBy: prefix, status: "REJECTED",
       variables: {}, renderedCommand: "true", serverIds: [],
     } })).id;
-  });
-
-  afterAll(async () => {
-    await prisma.deploymentRun.deleteMany({ where: { teamId: prefix } });
-    await prisma.commandTemplate.deleteMany({ where: { teamId: prefix } });
-    await prisma.commandRequest.deleteMany({ where: { teamId: prefix } });
-    await prisma.user.deleteMany({ where: { id: prefix } });
-    await prisma.team.deleteMany({ where: { id: prefix } });
-    await prisma.$disconnect();
   });
 
   it("[U2-11] counts, filters and rolls up rejected requests apart from failures", async () => {

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import type { TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
@@ -22,11 +22,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("node sample
     await prisma.metricSnapshot.createMany({ data: [0, 5, 10, 15, 25, 30].map(minute => ({
       serverId: id, createdAt: at(minute), isOnline: minute === 5, cpuUsage: 1, intervalSeconds: 300,
     })) });
-  });
-
-  afterAll(async () => {
-    await prisma.server.deleteMany({ where: { id } });
-    await prisma.$disconnect();
   });
 
   it("starts again after a missing sample and keeps the last successful host timestamp", async () => {

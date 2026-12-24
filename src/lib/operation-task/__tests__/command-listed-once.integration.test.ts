@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 import type { SessionPayload } from "@/lib/auth/session";
@@ -44,14 +44,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("a command i
 			id: `${prefix}-backup`, type: "backup.create", title: "backup", payload: {}, status: "COMPLETED", createdBy: prefix, teamId: prefix,
 			createdAt: new Date(base - 60_000),
 		} });
-	});
-
-	afterAll(async () => {
-		await prisma.job.deleteMany({ where: { createdBy: prefix } });
-		await prisma.commandRequest.deleteMany({ where: { requesterId: prefix } });
-		await prisma.user.deleteMany({ where: { id: prefix } });
-		await prisma.team.deleteMany({ where: { id: prefix } });
-		await prisma.$disconnect();
 	});
 
 	it("[F10] lists each command once and counts it once", async () => {

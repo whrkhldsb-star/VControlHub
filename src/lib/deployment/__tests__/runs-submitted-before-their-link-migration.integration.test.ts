@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { createHash, randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 import { applyMigrationSql } from "@/test/helpers/migration-sql";
@@ -17,7 +17,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("deployment 
   const id = "w5c-deploy-" + randomUUID();
   const other = id + "-other";
   const v2 = (scope: string, key: string) => "v2:" + createHash("sha256").update(JSON.stringify([scope, key])).digest("hex");
-  // The statements run over this suite's rows only: other suites share the database.
+  // The statements run over this suite's rows only.
   const migrate = () => applyMigrationSql(MIGRATION, {
     deployment_runs: `"templateId" = '${id}'`,
     command_requests: `"title" = '${id}'`,
@@ -42,15 +42,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("deployment 
     await prisma.team.create({ data: { id, name: id, slug: id } });
     await prisma.server.createMany({ data: [id, other].map(serverId => ({ id: serverId, teamId: id, name: serverId, host: `${serverId}.invalid`, username: "fixture" })) });
     await prisma.commandTemplate.create({ data: { id, name: id, command: "deploy", variables: [], tags: [], teamId: id, createdById: id } });
-  });
-  afterAll(async () => {
-    await prisma.deploymentRun.deleteMany({ where: { templateId: id } });
-    await prisma.commandRequest.deleteMany({ where: { title: id } });
-    await prisma.commandTemplate.deleteMany({ where: { id } });
-    await prisma.server.deleteMany({ where: { id: { in: [id, other] } } });
-    await prisma.team.deleteMany({ where: { id } });
-    await prisma.user.deleteMany({ where: { id: { in: [id, other] } } });
-    await prisma.$disconnect();
   });
 
   it("links each to the command its key names, under the recovery's checks, and only once", async () => {

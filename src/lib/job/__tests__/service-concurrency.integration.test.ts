@@ -2,14 +2,12 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
-import { oneFileAtATime } from "@/test/helpers/one-file-at-a-time";
 import { cancelJob, claimNextJob, completeJob, failJob, failJobTerminal, heartbeatJob, recoverStaleRunningJobs } from "../service";
 import { defineJob, defineSweep } from "../runner";
 import type { Claim } from "../claim-context";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("durable queue PostgreSQL contention", () => {
-  oneFileAtATime("stale-job-recovery");
   const prefix = `queue-audit-${randomUUID()}`;
   let fixturesCreated = false;
   beforeAll(async () => {
@@ -36,7 +34,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("durable que
       await prisma.storageNode.delete({ where: { id: prefix } });
       await prisma.user.delete({ where: { id: prefix } });
     }
-    await prisma.$disconnect();
   });
   const claim = (workerId: string) => claimNextJob({ workerId, types: [prefix] });
 

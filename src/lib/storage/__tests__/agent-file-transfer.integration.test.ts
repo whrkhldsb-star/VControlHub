@@ -120,6 +120,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1" || !binary)(
       await fixture?.stop();
       if (sessionId) await cleanupMediaUploadTempDir(sessionId);
       if (nodeId) await prisma.storageNode.deleteMany({ where: { id: nodeId } });
+      // The hub takes its customer and server along, which these rows still name.
       await prisma.user.deleteMany({ where: { id } });
       await prisma.identityTemplate.deleteMany({ where: { id } });
       await fixture?.close();

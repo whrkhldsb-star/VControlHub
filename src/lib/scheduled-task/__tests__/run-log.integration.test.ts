@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { manualRunKey } from "@/lib/command/approval-identity";
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
@@ -29,13 +29,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("scheduled r
 			id, createdById: id, teamId: id, name: id, cronExpression: "0 1 * * *", command: "df", serverIds: servers,
 			lastRunAt: dispatchedAt, status: "PAUSED", runs: { create: { commandRequestId: id, manual: true, dispatchedAt, status: "FAILED" } },
 		} });
-	});
-	afterAll(async () => {
-		await prisma.scheduledTask.deleteMany({ where: { id } });
-		await prisma.commandRequest.deleteMany({ where: { id } });
-		await prisma.server.deleteMany({ where: { teamId: id } });
-		await prisma.user.deleteMany({ where: { id: { in: [id, actor] } } });
-		await prisma.team.deleteMany({ where: { id } });
 	});
 	it("shows the first visible failure with a masked first line and the identities from that run", async () => {
 		const task = await list();

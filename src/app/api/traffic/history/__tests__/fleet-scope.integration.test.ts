@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { listAlertIncidents } from "@/lib/alert/incidents";
 import { GET as servers } from "../../servers/route";
@@ -36,15 +36,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("traffic and
     }
     authenticate.mockResolvedValue({ session });
   }, 60_000);
-
-  afterAll(async () => {
-    await prisma.alertRule.deleteMany({ where: { teamId } });
-    await prisma.trafficSnapshot.deleteMany({ where: { server: { teamId } } });
-    await prisma.server.deleteMany({ where: { teamId } });
-    await prisma.user.deleteMany({ where: { id: userId } });
-    await prisma.team.deleteMany({ where: { id: teamId } });
-    await prisma.$disconnect();
-  });
 
   it("finds the only readable sample and incident past 5,000 servers and 2,000 rules", async () => {
     const response = await history(new Request("http://localhost/api/traffic/history"));

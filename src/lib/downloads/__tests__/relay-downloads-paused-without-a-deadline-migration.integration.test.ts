@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 import { applyMigrationSql } from "@/test/helpers/migration-sql";
@@ -27,11 +27,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("relay downl
   beforeAll(async () => {
     assertDisposableTestDatabase();
     await prisma.server.create({ data: { id, name: id, host: "paused-relay.invalid", username: "fixture" } });
-  });
-  afterAll(async () => {
-    await prisma.downloadTask.deleteMany({ where: { serverId: id } });
-    await prisma.server.deleteMany({ where: { id } });
-    await prisma.$disconnect();
   });
 
   it("get the deadline their last write implied, keep what else they recorded, and are read by it alone", async () => {

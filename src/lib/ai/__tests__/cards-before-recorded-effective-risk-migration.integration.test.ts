@@ -31,14 +31,8 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("AI cards pr
     await prisma.scheduledTask.create({ data: { id, teamId: id, name: id, cronExpression: "* * * * *", command: "fixture", serverIds: [] } });
   });
   afterAll(async () => {
-    await prisma.aiConversation.deleteMany({ where: { createdBy: id } });
     // A run that failed half-way leaves the column as the releases before the level was recorded had it.
     await requireRisk();
-    await prisma.scheduledTask.deleteMany({ where: { id } });
-    await prisma.aiProvider.deleteMany({ where: { id } });
-    await prisma.user.deleteMany({ where: { id } });
-    await prisma.team.deleteMany({ where: { id } });
-    await prisma.$disconnect();
   });
 
   it("gives them their tool's level, so a critical one needs the acknowledgement, then refuses a card without one", async () => {

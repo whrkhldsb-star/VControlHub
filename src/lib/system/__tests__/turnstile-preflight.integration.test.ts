@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { TURNSTILE_SECRET_KEY_SETTING as secretKey, TURNSTILE_SITE_KEY_SETTING as siteKey } from "@/lib/settings/turnstile-preflight";
-import { closeAdvisoryLockPoolForTests, lockForTransaction } from "@/lib/concurrency/advisory-lock";
+import { lockForTransaction } from "@/lib/concurrency/advisory-lock";
 import { encrypt } from "@/lib/crypto/service";
 import { prisma } from "@/lib/db";
 import { ValidationError } from "@/lib/errors";
@@ -37,8 +37,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("Turnstile p
       if (original.length) await prisma.setting.createMany({ data: original });
       await prisma.user.deleteMany({ where: { id: admin } });
     }
-    await closeAdvisoryLockPoolForTests();
-    await prisma.$disconnect();
   });
 
   for (const path of ["settings", "import"] as const) {

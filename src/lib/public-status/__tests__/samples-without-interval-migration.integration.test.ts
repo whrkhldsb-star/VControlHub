@@ -26,11 +26,8 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("metric samp
     await prisma.server.create({ data: { id: serverId, name: serverId, host: "localhost", port: 1, username: "test", tags: [] } });
   });
   afterAll(async () => {
-    await prisma.metricSnapshot.deleteMany({ where: { serverId } });
     // A run that failed half-way leaves the column as the releases before recorded intervals had it.
     await requireInterval();
-    await prisma.server.deleteMany({ where: { id: serverId } });
-    await prisma.$disconnect();
   });
 
   it("gives them the fixed five-minute cadence they were taken at, then refuses a sample without one", async () => {

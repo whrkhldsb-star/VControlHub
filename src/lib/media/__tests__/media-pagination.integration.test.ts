@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 
@@ -38,14 +38,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("media libra
       })),
     });
     await prisma.mediaItem.updateMany({ where: { storageNodeId: prefix }, data: { updatedAt: new Date("2026-10-01T00:00:00Z") } });
-  });
-
-  afterAll(async () => {
-    await prisma.mediaItem.deleteMany({ where: { storageNodeId: prefix } });
-    await prisma.fileEntry.deleteMany({ where: { storageNodeId: prefix } });
-    await prisma.storageNode.deleteMany({ where: { id: prefix } });
-    await prisma.team.deleteMany({ where: { id: prefix } });
-    await prisma.$disconnect();
   });
 
   it("counts all visible tag uses before ranking and clamps a page after removals", async () => {

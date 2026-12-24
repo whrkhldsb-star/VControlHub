@@ -21,7 +21,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("source-node
       driver: "LOCAL", createdAt: new Date("2020-01-01"), basePath: join(root, i === 500 ? "last" : "empty") })) });
   });
   afterAll(async () => {
-    await prisma.storageNode.deleteMany({ where: { teamId: team } }); await prisma.team.deleteMany({ where: { id: team } });
     if (root) await rm(root, { recursive: true, force: true });
   });
   it("includes all 501 visible nodes in the detailed browser listing", async () => {

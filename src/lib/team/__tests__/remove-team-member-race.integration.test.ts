@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { createSessionToken, verifySessionToken, type SessionPayload } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
@@ -33,16 +33,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("removeTeamM
     await prisma.teamMember.create({ data: { userId, teamId: source, identityTemplateId: template } });
     await prisma.server.create({ data: { id: serverId, name: serverId, teamId: destination, host: "127.0.0.1", username: "test", tags: [] } });
     await prisma.storageNode.create({ data: { id: storageNodeId, name: storageNodeId, teamId: destination, driver: "LOCAL", basePath: "/srv" } });
-  });
-
-  afterAll(async () => {
-    await prisma.auditLog.deleteMany({ where: { actorId: admin.userId } });
-    await prisma.user.deleteMany({ where: { id: { in: [userId, admin.userId] } } });
-    await prisma.server.deleteMany({ where: { id: serverId } });
-    await prisma.storageNode.deleteMany({ where: { id: storageNodeId } });
-    await prisma.identityTemplate.deleteMany({ where: { id: template } });
-    await prisma.team.deleteMany({ where: { id: { in: [source, destination] } } });
-    await prisma.$disconnect();
   });
 
   it("retains the membership while archived and makes it available on restoration", async () => {

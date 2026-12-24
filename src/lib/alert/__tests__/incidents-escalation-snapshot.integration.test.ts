@@ -6,7 +6,7 @@
  * miss (or a migration that never added it) fails here.
  */
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
@@ -59,11 +59,6 @@ describe.skipIf(!RUN)("alert escalation minutes snapshot (PostgreSQL)", () => {
 	beforeEach(() => {
 		webhookMock.mockReset();
 		webhookMock.mockResolvedValue(delivered());
-	});
-
-	afterAll(async () => {
-		await prisma.alertRule.deleteMany({ where: { id: ruleId } });
-		await prisma.$disconnect();
 	});
 
 	it("stores the window at escalation and quotes it on retry after the rule changed", async () => {

@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Uses only a disposable audit database. All SSH/Agent transports are mocked.
 import { createHash, randomUUID } from "node:crypto";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({ ssh: vi.fn() }));
 vi.mock("@/lib/command/service-ssh", () => ({
@@ -35,7 +35,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("queued comm
     }
     state.ssh.mockClear();
   });
-  afterAll(async () => { await prisma.$disconnect(); });
 
   it.each(["disabled-user", "removed-membership", "disabled-node"])("refuses dispatch after %s", async (revocation) => {
     assertDisposableTestDatabase();

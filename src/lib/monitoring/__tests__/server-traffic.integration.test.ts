@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
@@ -35,12 +35,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("each server
 			{ ...sample, serverId: id("h-disabled"), online: true, checkedAt: ago(60), metricsAt: ago(60) },
 			{ ...sample, serverId: id("i-foreign"), online: true, checkedAt: ago(60), metricsAt: ago(60) },
 		] });
-	});
-
-	afterAll(async () => {
-		await prisma.server.deleteMany({ where: { teamId: { in: [teamId, otherTeam] } } });
-		await prisma.team.deleteMany({ where: { id: { in: [teamId, otherTeam] } } });
-		await prisma.$disconnect();
 	});
 
 	it("gives what each server moves now and has moved this month, without asking any of them", async () => {

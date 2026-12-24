@@ -48,7 +48,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("AW5 · Post
 		return openOrRefreshAlertIncident({ ruleId: id, ruleName: prefix, serverId: null, serverName: "fixture", metric: ruleData.metric,
 			operator: ruleData.operator, threshold: 80, value: 90, title: "fixture", message: "fixture", notifyChannels: channels, webhookUrl, ...options });
 	};
-	const owned = { startsWith: prefix };
 	const settingKeys: string[] = [];
 	let ready = false;
 	beforeAll(async () => {
@@ -62,23 +61,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("AW5 · Post
 	});
 	afterAll(async () => {
 		if (!ready) return;
-		await prisma.job.deleteMany({ where: { title: owned } });
-		await prisma.announcement.deleteMany({ where: { title: owned } });
-		await prisma.alertRule.deleteMany({ where: { name: owned } });
-		await prisma.quickService.deleteMany({ where: { slug: owned } });
-		await prisma.itsmConnection.deleteMany({ where: { name: owned } });
-		await prisma.costEntry.deleteMany({ where: { teamId: { in: [team, other] } } });
-		await prisma.costBudget.deleteMany({ where: { teamId: team } });
-		await prisma.cloudBillingAccount.deleteMany({ where: { teamId: team } });
-		await prisma.ticket.deleteMany({ where: { teamId: team } });
-		await prisma.storageNode.deleteMany({ where: { teamId: team } });
-		await prisma.auditLog.deleteMany({ where: { actorId: user } });
-		await prisma.server.deleteMany({ where: { id: owned } });
-		await prisma.user.deleteMany({ where: { id: owned } });
-		await prisma.identityTemplate.deleteMany({ where: { id: owned } });
-		await prisma.team.deleteMany({ where: { id: owned } });
-		await prisma.setting.deleteMany({ where: { key: { in: settingKeys } } });
-		await prisma.$disconnect();
 	});
 
 	it("S5A-P1-1 · both stale publication paths roll back all rows and audit", async () => {

@@ -46,13 +46,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("ITSM outbou
 	afterAll(async () => {
 		await prisma.$executeRawUnsafe(`DROP TRIGGER IF EXISTS ${trigger} ON jobs`);
 		await prisma.$executeRawUnsafe(`DROP FUNCTION IF EXISTS ${trigger}()`);
-		await prisma.job.deleteMany({ where: { teamId: prefix } });
-		await prisma.itsmEvent.deleteMany({ where: { teamId: prefix } });
-		await prisma.itsmConnection.deleteMany({ where: { teamId: prefix } });
-		await prisma.ticket.deleteMany({ where: { teamId: prefix } });
-		await prisma.user.deleteMany({ where: { id: prefix } });
-		await prisma.team.deleteMany({ where: { id: prefix } });
-		await prisma.$disconnect();
 	});
 
 	it("delivers to the outbound connection behind 51 inbound-only ones", async () => {

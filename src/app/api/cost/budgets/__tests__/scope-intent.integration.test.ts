@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { encodeExpectedTeam, EXPECTED_TEAM_HEADER } from "@/lib/http/expected-team";
 import { checkBudgetAlerts } from "@/lib/cost/service";
@@ -22,12 +22,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("budget inte
     auth.userId = randomUUID();
     await prisma.team.createMany({ data: [a, b].map(id => ({ id, name: id, slug: id })) });
     await prisma.user.create({ data: { id: auth.userId, username: auth.userId, passwordHash: "fixture" } });
-  });
-  afterAll(async () => {
-    await prisma.auditLog.deleteMany({ where: { actorId: auth.userId } });
-    await prisma.costBudget.deleteMany({ where: { name: { startsWith: name } } });
-    await prisma.user.deleteMany({ where: { id: auth.userId } });
-    await prisma.team.deleteMany({ where: { id: { in: [a, b] } } });
   });
   it("refuses stale create, edit, delete and alert check before parsing or mutating", async () => {
     auth.currentTeamId = a;

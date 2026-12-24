@@ -27,11 +27,7 @@ beforeAll(async()=>{
  await prisma.storageNode.create({data:{id,name:id,teamId:id,driver:"LOCAL",basePath:dir}});
  state.session=actor(id);
 });
-afterAll(async()=>{
- await prisma.auditLog.deleteMany({where:{actorId:{in:[id,`${id}-peer`]}}});
- await prisma.storageNode.deleteMany({where:{id}});
- await prisma.user.deleteMany({where:{id:{in:[id,`${id}-peer`]}}});
- await prisma.team.deleteMany({where:{id}});await rm(dir,{recursive:true,force:true});await prisma.$disconnect();
+afterAll(async()=>{await rm(dir,{recursive:true,force:true});
 });
 it("recycle restore refuses bytes above current quota and file-size cap",async()=>{
  await writeFile(join(dir,"deleted.txt"),"x".repeat(80));

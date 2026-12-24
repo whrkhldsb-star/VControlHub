@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 const { probed } = vi.hoisted(() => ({ probed: [] as string[] }));
 vi.mock("../service-nodes", () => ({
@@ -27,10 +27,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("storage pro
 			data: Array.from({ length: 60 }, (_, i) => ({ name: `${prefix}-dav-${i}`, driver: "WEBDAV" as const, basePath: "/", healthStatus: "UNKNOWN" as const, lastHealthCheckAt: new Date() })),
 		});
 		await prisma.storageNode.create({ data: { name: `${prefix}-local`, driver: "LOCAL", basePath: "/tmp", lastHealthCheckAt: new Date(Date.now() - 24 * 3_600_000) } });
-	});
-	afterAll(async () => {
-		await prisma.storageNode.deleteMany({ where: { name: { startsWith: prefix } } });
-		await prisma.$disconnect();
 	});
 
 	it("probes a stale LOCAL node and never a WebDAV one", async () => {

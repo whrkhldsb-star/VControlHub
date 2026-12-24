@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
@@ -57,14 +57,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("the backup 
     await prisma.backupSchedule.create({ data: { id: `${prefix}-s-late`, name: "夜间数据库", ...daily, lastRunAt: ago(24 * 60 + 10), nextRunAt: ago(10), teamId: team("overdue") } });
 
     await record("offsite", { createdAt: ago(30), completedAt: ago(20) });
-  });
-
-  afterAll(async () => {
-    await prisma.job.deleteMany({ where: { id: { startsWith: prefix } } });
-    await prisma.backupRecord.deleteMany({ where: { id: { startsWith: prefix } } });
-    await prisma.backupSchedule.deleteMany({ where: { id: { startsWith: prefix } } });
-    await prisma.team.deleteMany({ where: { id: { in: teams.map(team) } } });
-    await prisma.$disconnect();
   });
 
   it("says nothing succeeded yet, and what failed", async () => {

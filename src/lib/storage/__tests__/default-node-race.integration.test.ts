@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { createStorageNode, updateStorageNode } from "../service-nodes";
@@ -20,11 +20,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("default sto
 		assertDisposableTestDatabase();
 		await prisma.team.create({ data: { id: teamId, slug: teamId, name: teamId } });
 		await prisma.storageNode.create({ data: { ...node("original", true), teamId } });
-	});
-	afterAll(async () => {
-		await prisma.storageNode.deleteMany({ where: { teamId } });
-		await prisma.team.deleteMany({ where: { id: teamId } });
-		await prisma.$disconnect();
 	});
 
 	const defaults = async () => prisma.storageNode.count({ where: { teamId, isDefault: true } });

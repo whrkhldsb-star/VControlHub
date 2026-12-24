@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { deletePlaybook } from "../service";
@@ -23,11 +23,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("deleting a 
 			await prisma.playbook.create({ data: { id, name: id, triggerType: "manual", triggerConfig: {}, steps: [] } });
 		}
 		await prisma.alertRule.create({ data: { id: ruleId, name: ruleId, metric: "cpu_usage", operator: "gt", threshold: 90, playbookIds: [gone, kept] } });
-	});
-	afterAll(async () => {
-		await prisma.alertRule.deleteMany({ where: { id: ruleId } });
-		await prisma.playbook.deleteMany({ where: { id: { in: [kept, gone] } } });
-		await prisma.$disconnect();
 	});
 
 	it("removes the playbook from the alert rules that ran it", async () => {

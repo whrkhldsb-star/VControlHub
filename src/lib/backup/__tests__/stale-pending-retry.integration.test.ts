@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { abandonStalePendingBackupRecords } from "../service-crud";
@@ -26,11 +26,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("stale PENDI
 		// The orphan has not moved for two days; the retried one was queued now.
 		await prisma.$executeRaw`UPDATE backup_records SET "updatedAt" = ${twoDaysAgo} WHERE id = ${`${prefix}-orphan`}`;
 		await prisma.job.create({ data: { id: `${prefix}-job`, type: "backup.create", title: "retry", payload: { backupId: `${prefix}-retried` }, status: "PENDING" } });
-	});
-	afterAll(async () => {
-		await prisma.job.deleteMany({ where: { id: { startsWith: prefix } } });
-		await prisma.backupRecord.deleteMany({ where: { id: { startsWith: prefix } } });
-		await prisma.$disconnect();
 	});
 
 	it("voids the orphan and leaves the freshly queued retry", async () => {

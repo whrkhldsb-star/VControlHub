@@ -39,9 +39,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("deleting a 
 		await writeFile(path.join(versionDir, "root", "clip.mp4"), "recycled bytes");
 	});
 	afterAll(async () => {
-		await prisma.mediaItem.deleteMany({ where: { storageNodeId: nodeId } });
-		await prisma.storageNode.deleteMany({ where: { id: nodeId } });
-		await prisma.$disconnect();
 		await rm(versionDir, { recursive: true, force: true });
 	});
 

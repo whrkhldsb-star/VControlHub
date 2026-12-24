@@ -17,8 +17,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1" || Boolean(pr
 	afterAll(async () => {
 		await getNotificationBus().stop();
 		resetNotificationBusForTests();
-		const { prisma } = await import("@/lib/db");
-		await prisma.$disconnect();
 	});
 
 	it("delivers a notice published by another process", async () => {

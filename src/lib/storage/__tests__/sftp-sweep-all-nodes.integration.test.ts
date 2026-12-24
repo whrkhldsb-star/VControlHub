@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { findSftpNodeForStaleInventory, listSftpNodesForStaleInventory } from "../sftp-stale-inventory";
@@ -16,10 +16,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("SFTP stale-
 			data: Array.from({ length: 501 }, (_, i) => ({ id: `${prefix}-${String(i).padStart(3, "0")}`, name: `${prefix}-${String(i).padStart(3, "0")}`, driver: "SFTP" as const, basePath: "/data", host: "203.0.113.40", port: 22, username: "root" })),
 		});
 	}, 30_000);
-	afterAll(async () => {
-		await prisma.storageNode.deleteMany({ where: { id: { startsWith: prefix } } });
-		await prisma.$disconnect();
-	});
 
 	it("reaches every node, the 501st included", async () => {
 		const ids = (await listSftpNodesForStaleInventory()).map((node) => node.id).filter((id) => id.startsWith(prefix));

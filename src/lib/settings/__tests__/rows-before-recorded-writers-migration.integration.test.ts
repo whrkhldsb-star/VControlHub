@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 import { applyMigrationSql } from "@/test/helpers/migration-sql";
@@ -36,12 +36,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("settings ro
       entry(alice, 10, "newest-in-window"), entry(bob, 40, "newest-in-window"), entry(alice, 90, "newest-in-window"),
       entry(alice, 70, "too-late"),
     ] });
-  });
-  afterAll(async () => {
-    await prisma.auditLog.deleteMany({ where: { actorId: { in: [alice, bob] } } });
-    await prisma.setting.deleteMany({ where: { key: { startsWith: `${id}.` } } });
-    await prisma.user.deleteMany({ where: { id: { in: [alice, bob] } } });
-    await prisma.$disconnect();
   });
 
   it("records the writer of the entry written within the minute after the change, and no other", async () => {

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import type { SessionPayload } from "@/lib/auth/session";
 import { GET } from "../route";
@@ -17,10 +17,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("storage nod
     await prisma.storageNode.createMany({ data: ["a", "b", "c", "z"].map(n => ({ id: id(n), teamId: n === "z" ? archived : teamId,
       name: n, driver: "LOCAL", basePath: "/fixture", createdAt: new Date("2020-01-01") })) });
     await prisma.userStorageAccess.create({ data: { userId, storageNodeId: id("b"), pathPrefix: "photos", canRead: true, canWrite: false } });
-  });
-  afterAll(async () => {
-    await prisma.storageNode.deleteMany({ where: { teamId: { in: [teamId, archived] } } });
-    await prisma.user.deleteMany({ where: { id: userId } }); await prisma.team.deleteMany({ where: { id: { in: [teamId, archived] } } });
   });
   it("preserves the public shape, operation grants, and archive checks on both page and id", async () => {
     const first = await page("operation=write&limit=1");

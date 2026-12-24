@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { localizeCommandLog } from "@/lib/command/execution-log-messages";
 import { prisma } from "@/lib/db";
 import { t } from "@/lib/i18n/service-translations";
@@ -34,13 +34,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("stored noti
     } });
     await prisma.server.create({ data: { id, name: id, host: "fixture.invalid", username: "x" } });
     for (const [index, progress] of PROGRESS.entries()) await prisma.downloadTask.create({ data: { id: `${id}-${index}`, serverId: id, url: "https://example.com/a.iso", status: "FAILED", targetPath: "/data", progress } });
-  });
-  afterAll(async () => {
-    await prisma.downloadTask.deleteMany({ where: { id: { startsWith: id } } });
-    await prisma.server.deleteMany({ where: { id } });
-    await prisma.commandRequest.deleteMany({ where: { id } });
-    await prisma.user.deleteMany({ where: { id } });
-    await prisma.$disconnect();
   });
 
   it("says them in either language again, and leaves what somebody else wrote", async () => {
