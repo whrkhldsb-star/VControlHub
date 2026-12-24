@@ -5,7 +5,8 @@ type TFunction = (key: string, vars?: Record<string, string | number>) => string
 import { useI18n } from "@/lib/i18n/use-locale";
 import { isImeComposition } from "@/lib/ui/keyboard";
 import type { DirEntry, UploadProgress } from "./ssh-file-manager-parts";
-import { formatSshFileDate, formatSshFileSize } from "./ssh-file-manager-parts";
+import { formatBytes } from "@/lib/format/bytes";
+import { formatSshFileDate } from "./ssh-file-manager-parts";
 import { ActionButton } from "@/components/action-button";
 import { ArrowUp, Check, Download, File, Folder, LinkIcon, Pencil, Trash2, X } from "@/components/icons";
 
@@ -152,7 +153,7 @@ export function SshFileList({
             <div className="min-w-0 flex-1">
               <span title={entry.name} className={`block truncate ${entry.isDirectory ?"text-[var(--text-primary)]" :"text-[var(--text-secondary)]"}`}>{entry.name}</span>
               <span className="block truncate text-xs text-[var(--text-muted)]">
-                {[entry.isFile ? formatSshFileSize(entry.size) : null, formatSshFileDate(entry.modifyTime, locale)].filter(Boolean).join(" · ")}
+                {[entry.isFile ? formatBytes(entry.size) : null, formatSshFileDate(entry.modifyTime, locale)].filter(Boolean).join(" · ")}
               </span>
             </div>
           )}

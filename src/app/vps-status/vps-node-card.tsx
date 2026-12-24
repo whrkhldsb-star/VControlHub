@@ -2,7 +2,7 @@
 
 /**
  * Card view for a single VPS node plus the small format helpers shared
- * with the table view. Extracted 1:1 from `vps-status-client.tsx`.
+ * with the table view.
  */
 
 import { formatBytes } from "@/lib/format/bytes";
@@ -108,6 +108,24 @@ function DisabledNode({ server, t }: { server: ServerHealth; t: (key: string) =>
 			</div>
 			<StatusBadge tone="neutral" className="shrink-0">{t("vpsStatusPage.disabled")}</StatusBadge>
 		</article>
+	);
+}
+
+/** What the server received and sent this month, and since when it is counted if that is not the first. */
+export function MonthTraffic({ server, locale, t }: { server: ServerHealth; locale: "zh" | "en"; t: (key: string, vars?: Record<string, string>) => string }) {
+	const since = server.monthlyTrafficSince;
+	return (
+		<>
+			<span className="inline-flex items-center gap-2">
+				<span className="inline-flex items-center gap-0.5" title={t("vpsStatusPage.metric.netIn")}><ArrowDown size={12} aria-hidden /><span className="sr-only">{t("vpsStatusPage.metric.netIn")}</span>{formatBytes(server.monthlyRxBytes)}</span>
+				<span className="inline-flex items-center gap-0.5" title={t("vpsStatusPage.metric.netOut")}><ArrowUp size={12} aria-hidden /><span className="sr-only">{t("vpsStatusPage.metric.netOut")}</span>{formatBytes(server.monthlyTxBytes)}</span>
+			</span>
+			{since ? (
+				<span className="block text-xs text-[var(--text-muted)]">
+					{t("vpsStatusPage.metric.monthTrafficSince", { time: `${formatShortDate(since, locale)} ${formatShortTime(since, locale)}` })}
+				</span>
+			) : null}
+		</>
 	);
 }
 
@@ -236,15 +254,7 @@ export function VpsNodeCard({
 				<div className="col-span-2 flex justify-between gap-2 border-t border-[var(--border-subtle)] pt-2">
 					<span className="text-[var(--text-muted)]">{t("vpsStatusPage.metric.monthTraffic")}</span>
 					<span className="text-right font-mono tabular-nums text-[var(--text-secondary)]">
-						<span className="inline-flex items-center gap-2">
-							<span className="inline-flex items-center gap-0.5" title={t("vpsStatusPage.metric.netIn")}><ArrowDown size={12} aria-hidden /><span className="sr-only">{t("vpsStatusPage.metric.netIn")}</span>{formatBytes(server.monthlyRxBytes)}</span>
-							<span className="inline-flex items-center gap-0.5" title={t("vpsStatusPage.metric.netOut")}><ArrowUp size={12} aria-hidden /><span className="sr-only">{t("vpsStatusPage.metric.netOut")}</span>{formatBytes(server.monthlyTxBytes)}</span>
-						</span>
-						{server.monthlyTrafficSince ? (
-							<span className="block text-xs text-[var(--text-muted)]">
-								{t("vpsStatusPage.metric.monthTrafficSince", { time: `${formatShortDate(server.monthlyTrafficSince, locale)} ${formatShortTime(server.monthlyTrafficSince, locale)}` })}
-							</span>
-						) : null}
+						<MonthTraffic server={server} locale={locale} t={t} />
 					</span>
 				</div>
 			</div>

@@ -7,8 +7,6 @@
  *   - `handleNewConv`: pick the default provider and POST a new
  *     conversation; if no providers exist, surface a toast + open the
  *     provider panel via the caller.
- *
- * Extracted from ai-client.tsx.
  */
 import { type Dispatch, type SetStateAction, useCallback } from "react";
 

@@ -3,7 +3,7 @@
 /**
  * Business state for the VPS fleet status page: health polling data
  * (via the shared `useHealthData` hook), filter / view-mode / expand
- * state, and derived labels. Extracted 1:1 from `vps-status-client.tsx`.
+ * state, and derived labels.
  */
 
 import { useEffect, useMemo, useState } from "react";

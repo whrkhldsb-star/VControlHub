@@ -4,8 +4,10 @@ import { describe, expect, it, vi } from "vitest";
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 
 import { ServiceCard } from "../quick-service-card";
+import type { CatalogItem } from "../quick-services-shared";
 
-const item = {
+const item: CatalogItem = {
+	id: null, containerId: null, internalPort: null, path: "/", error: null,
 	slug: "linuxserver-jellyfin", name: "Jellyfin", icon: "📺", image: "lscr.io/linuxserver/jellyfin:latest", description: "Media server",
 	category: "media", defaultPort: 8096, port: null, source: "linuxserver", status: "available", stars: 512, monthlyPulls: 3_400_000,
 };

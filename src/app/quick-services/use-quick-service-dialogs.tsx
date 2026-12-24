@@ -5,7 +5,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { InstallDialog } from "./install-dialog";
 import { PendingUninstallDialogLazy, ConfigPreviewDialogLazy } from "./quick-services-dialogs-lazy";
-import { getEnvCount, getPrimaryContainerPort, getVolumeMounts, type AppSource, type CatalogItem } from "./quick-services-shared";
+import { type AppSource, type CatalogItem } from "./quick-services-shared";
 import type { useQuickServiceCatalog } from "./use-quick-service-catalog";
 import type { ConfigPreview, UseQuickServiceActionsResult } from "./quick-service-action-types";
 
@@ -129,18 +129,12 @@ export function useQuickServiceDialogs({ selectedServerId, servers, fetchCatalog
 				serverId={selectedServerId || undefined}
 				onClose={closeInstallDialog}
 				onAdvance={advanceInstall}
-				getEnvCount={getEnvCount}
-				getVolumeMounts={getVolumeMounts}
-				getPrimaryContainerPort={getPrimaryContainerPort}
 			/>
 
 			{/* Lazy: while its code loads each covers the page, so it is mounted only when it is asked for. */}
 			{configPreview ? (
 				<ConfigPreviewDialogLazy
 					configPreview={configPreview}
-					getEnvCount={getEnvCount}
-					getVolumeMounts={getVolumeMounts}
-					getPrimaryContainerPort={getPrimaryContainerPort}
 					onCancel={() => setConfigPreview(null)}
 					onConfirm={confirmConfigPreview}
 				/>

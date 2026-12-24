@@ -7,7 +7,7 @@
  * preview bubble, "thinking…" placeholder, drag-drop wiring, and the
  * tray of actions that wait for a decision under it.
  *
- * Extracted from ai-client.tsx. Pure presentation — the parent
+ * Pure presentation — the parent
  * still drives streaming/approval state.
  *
  * Approval cards are AiToolApprovalCard (risk and reasons, inline edit,

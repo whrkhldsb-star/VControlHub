@@ -6,23 +6,10 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { supportsCredentialReset } from "@/lib/quick-service/credential-reset";
 import { Star } from "@/components/icons";
 import { StatusBadge } from "@/components/status-badge";
-/**
- * `ServiceCard` — single Quick Service tile used in both the
- * "推荐快速服务" rail and the per-category grid.
- *
- * Extracted from `quick-services-client.tsx` so the
- * static catalog tile code ships in its own module. Pure presentational
- * component: receives the catalog item + lifecycle callbacks from the
- * parent and renders a card with status, ports, actions.
- *
- * Imports use `typeof` only on `CatalogItem` (a TS-only import — see
- * `ComponentProps<typeof import(...)>` rationale) so the actual catalog
- * type lives next to the parent that fetches it.
- */
-
 import { buildQuickServiceAccessDescriptor } from "@/lib/quick-service/access-url";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { Badge } from "@/components/ui-primitives";
+import type { CatalogItem } from "./quick-services-shared";
 
 const statusLabelKeys: Record<string, string> = {
 	available: "qsPage.statusAvailable",
@@ -42,23 +29,7 @@ function compactCount(value: number, locale: "zh" | "en"): string {
 	return new Intl.NumberFormat(locale === "zh" ? "zh-CN" : "en-US", { notation: "compact", maximumFractionDigits: 1 }).format(value);
 }
 
-type CatalogItemLike = {
-	slug: string;
-	name: string;
-	icon: string;
-	image: string;
-	description: string;
-	category: string;
-	defaultPort: number;
-	port: number | null;
-	path?: string | null;
-	source?: string | null;
-	monthlyPulls?: number | null;
-	stars?: number | null;
-	status: string;
-	error?: string | null;
-};
-
+/** One app in the catalog or among the installed: its state, its address and what can be done with it. */
 export function ServiceCard({
 	item,
 	tab,
@@ -77,7 +48,7 @@ export function ServiceCard({
 	accessHost,
 	accessProtocol,
 }: {
-	item: CatalogItemLike;
+	item: CatalogItem;
 	tab: string;
 	busy: boolean;
 	installBlocked?: boolean;

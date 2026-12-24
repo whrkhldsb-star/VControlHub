@@ -62,22 +62,18 @@ export function buildCategoryLabels(t: (key: string, vars?: Record<string, strin
 export const QUICK_SERVICE_PUBLIC_HOST = process.env.NEXT_PUBLIC_QUICK_SERVICE_PUBLIC_HOST ?? "";
 export type Tab = "store" | "community" | "installed" | "sources";
 
-export type ItemWithMeta = {
-	envKeyCount?: number | null;
-	volumesJson?: Array<{ host: string; container: string }> | null;
-	internalPort?: number | null;
-	defaultPort: number;
-};
+/** What the install dialog needs to know of an app. */
+export type InstallableItem = Pick<CatalogItem, "slug" | "name" | "image" | "defaultPort"> & Partial<Pick<CatalogItem, "extraPorts" | "envKeyCount" | "volumesJson" | "internalPort">>;
 
-export function getEnvCount(item: ItemWithMeta): number {
+export function getEnvCount(item: InstallableItem): number {
 	return item.envKeyCount ?? 0;
 }
 
-export function getVolumeMounts(item: ItemWithMeta): Array<{ host: string; container: string }> {
+export function getVolumeMounts(item: InstallableItem): Array<{ host: string; container: string }> {
 	return item.volumesJson ?? [];
 }
 
-export function getPrimaryContainerPort(item: ItemWithMeta): number {
+export function getPrimaryContainerPort(item: InstallableItem): number {
 	return item.internalPort ?? item.defaultPort;
 }
 

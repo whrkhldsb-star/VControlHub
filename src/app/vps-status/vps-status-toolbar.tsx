@@ -2,7 +2,7 @@
 
 /**
  * Toolbar (filter tabs, view-mode switch, refresh controls) for the VPS
- * fleet status page. Extracted 1:1 from `vps-status-client.tsx`.
+ * fleet status page.
  */
 
 

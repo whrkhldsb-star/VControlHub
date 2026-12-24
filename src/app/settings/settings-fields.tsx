@@ -5,7 +5,7 @@
  * + the FieldRenderer dispatcher that picks the right variant per
  * `field.type`.
  *
- * Extracted from settings-client.tsx. Each variant carries its
+ * Each variant carries its
  * own a11y wiring (label htmlFor, helper id, runtime summary id, blur
  * warning id) so the main component stays a thin orchestrator.
  */

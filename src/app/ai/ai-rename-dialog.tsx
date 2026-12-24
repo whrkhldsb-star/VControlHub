@@ -8,7 +8,7 @@ import { isImeComposition } from "@/lib/ui/keyboard";
 /**
  * Modal dialog for renaming an AI conversation.
  *
- * Extracted from ai-client.tsx. Open/close + value control lives
+ * Open/close + value control lives
  * in the parent; this component owns only the layout and a11y wiring.
  */
 import { useI18n } from "@/lib/i18n/use-locale";

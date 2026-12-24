@@ -12,8 +12,7 @@ const item = { slug: "alist", name: "AList", image: "xhofe/alist:latest", defaul
 
 function renderDialog(onAdvance = vi.fn()) {
 	return renderWithI18n(
-		<InstallDialog open={item} targetLabel="平台本机" onClose={() => undefined} onAdvance={onAdvance}
-			getEnvCount={() => 0} getVolumeMounts={() => []} getPrimaryContainerPort={() => 5244} />,
+		<InstallDialog open={item} targetLabel="平台本机" onClose={() => undefined} onAdvance={onAdvance} />,
 	);
 }
 

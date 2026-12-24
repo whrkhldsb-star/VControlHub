@@ -1,7 +1,5 @@
 /**
- * Shared types for the health dashboard. Extracted from
- * `system-health-client.tsx` / `vps-status-client.tsx` so the split clients and `useHealthData`
- * hook can share them without circular imports.
+ * Shared types for the health dashboard.
  */
 
 export type SystemHealthStatus = "healthy" | "warning" | "critical";

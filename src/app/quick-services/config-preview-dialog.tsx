@@ -5,51 +5,18 @@ import { useI18n } from "@/lib/i18n/use-locale";
 import { ActionButton } from "@/components/action-button";
 import { Dialog } from "@/components/ui/dialog";
 import { Notice } from "@/components/ui-primitives";
-/**
- * `ConfigPreviewDialog` — final confirmation modal shown after the user
- * picks a port in the install dialog (or hits "更新" on an installed
- * service). Displays the resolved image / ports / env / volume plan and
- * calls `onConfirm` to either enqueue an install or trigger an update.
- *
- * Extracted from `quick-services-client.tsx` so the
- * confirmation body ships in its own lazy chunk. Renders only when
- * `configPreview` is non-null, and the dialog body is heavy enough
- * (image / extra-ports / volume listing) to justify code-splitting.
- */
-
-type ConfigPreviewItemLike = {
-	slug: string;
-	name: string;
-	image: string;
-	extraPorts?: Array<{ container: number; host: number }> | null;
-	defaultPort: number;
-	envKeyCount?: number | null;
-	volumesJson?: Array<{ host: string; container: string }> | null;
-	internalPort?: number | null;
-};
-
-type ConfigPreviewLike = {
-	action: "install" | "update";
-	item: ConfigPreviewItemLike;
-	port: number;
-	targetLabel?: string;
-	reviewChanged?: boolean;
-};
+import type { ConfigPreview } from "./quick-service-action-types";
+import { getEnvCount, getPrimaryContainerPort, getVolumeMounts, type CatalogItem } from "./quick-services-shared";
 
 type ConfigPreviewDialogProps = {
-	configPreview: ConfigPreviewLike | null;
-	getEnvCount: (item: ConfigPreviewItemLike) => number;
-	getVolumeMounts: (item: ConfigPreviewItemLike) => Array<{ host: string; container: string }>;
-	getPrimaryContainerPort: (item: ConfigPreviewItemLike) => number;
+	configPreview: ConfigPreview<CatalogItem> | null;
 	onCancel: () => void;
 	onConfirm: () => void;
 };
 
+/** The last look before an install or an update: image, ports, environment and folders. */
 export function ConfigPreviewDialog({
 	configPreview,
-	getEnvCount,
-	getVolumeMounts,
-	getPrimaryContainerPort,
 	onCancel,
 	onConfirm,
 }: ConfigPreviewDialogProps) {

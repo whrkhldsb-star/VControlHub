@@ -3,7 +3,6 @@
 /**
  * Section / sub-section chrome for the settings page.
  *
- * Extracted from settings-client.tsx:
  *   - `CollapsibleSection`   — the <details>+<summary> shell with icon /
  *                              title / badge / header-extra slot.
  *   - `AuditSummary`         — the small "recently updated" amber chip

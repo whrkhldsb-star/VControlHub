@@ -12,7 +12,7 @@ import { cn } from "@/lib/ui/cn";
  * the resolved image / container-port / env / volume plan before the
  * final confirmation dialog.
  *
- * Extracted from `quick-services-client.tsx`. Owns its own
+ * Owns its own
  * `customPort` / `portCheck` / debounce-timer state so the parent only
  * passes the open/close + "ready to advance" hooks. NOT lazy-loaded —
  * the install flow is the first thing a new admin hits, so the chunk
@@ -23,27 +23,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { getErrorMessage } from "@/lib/http/error-message";
-
-type InstallDialogItem = {
-	slug: string;
-	name: string;
-	image: string;
-	extraPorts?: Array<{ container: number; host: number }> | null;
-	defaultPort: number;
-	envKeyCount?: number | null;
-	volumesJson?: Array<{ host: string; container: string }> | null;
-	internalPort?: number | null;
-};
+import { getEnvCount, getPrimaryContainerPort, getVolumeMounts, type InstallableItem } from "./quick-services-shared";
 
 type InstallDialogProps = {
-	open: InstallDialogItem | null;
+	open: InstallableItem | null;
 	targetLabel: string;
 	serverId?: string;
 	onClose: () => void;
 	onAdvance: (port: number) => void;
-	getEnvCount: (item: InstallDialogItem) => number;
-	getVolumeMounts: (item: InstallDialogItem) => Array<{ host: string; container: string }>;
-	getPrimaryContainerPort: (item: InstallDialogItem) => number;
 };
 
 type PortCheckState = {
@@ -73,9 +60,6 @@ export function InstallDialog({
 	serverId,
 	onClose,
 	onAdvance,
-	getEnvCount,
-	getVolumeMounts,
-	getPrimaryContainerPort,
 }: InstallDialogProps) {
 	const { t } = useI18n();
 	const [customPort, setCustomPort] = useState<string>("");

@@ -1,7 +1,5 @@
 /**
- * Shared types for the image-bed page. Extracted from
- * `image-bed-page-client.tsx` so the page and the new `useImageBedList`
- * hook can share them without circular imports.
+ * Shared types for the image-bed page.
  */
 
 export type ImageItem = {

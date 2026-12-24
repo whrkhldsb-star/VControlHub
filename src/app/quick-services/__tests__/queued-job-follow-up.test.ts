@@ -97,7 +97,7 @@ describe("S2-P2-1 · a queued quick-service job is followed to its end", () => {
   it("lets a long card error be read whole, and gives an installed app in the recommended rail a way to it", async () => {
     const { ServiceCard } = await import("@/app/quick-services/quick-service-card");
     const onManage = vi.fn();
-    const base = { slug: "alist", name: "AList", icon: "", image: "xhofe/alist", description: "", category: "storage", defaultPort: 5244, port: 5244, source: "local" };
+    const base = { id: null, containerId: null, internalPort: null, path: "/", slug: "alist", name: "AList", icon: "", image: "xhofe/alist", description: "", category: "storage", defaultPort: 5244, port: 5244, source: "local" };
     const noop = () => undefined;
     const handlers = { onInstall: noop, onStart: noop, onStop: noop, onUpdate: noop, onSync: noop, onUninstall: noop, accessHost: "" };
     const longError = `docker: Error response from daemon: ${"x".repeat(120)} port is already allocated`;

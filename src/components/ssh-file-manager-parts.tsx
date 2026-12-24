@@ -28,13 +28,6 @@ export type UploadProgress = {
   error?: string;
 };
 
-export function formatSshFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
-}
-
 export function formatSshFileDate(unix: number, locale: Locale): string {
   if (!unix) return "";
   const at = unix * 1000;

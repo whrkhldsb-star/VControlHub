@@ -7,6 +7,7 @@ import { useCallback, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { useServerDiagnostics } from "./use-server-diagnostics";
 import { ActionButton } from "@/components/action-button";
+import { StatusBadge, type StatusTone } from "@/components/status-badge";
 import { Badge } from "@/components/ui-primitives";
 import { Dialog } from "@/components/ui/dialog";
 import { ServerConnectionAction } from "./server-connection-action";
@@ -32,6 +33,16 @@ const WindowsServerDetails = dynamic(
     loading: () => <div data-inset className="min-h-[240px]" aria-hidden />,
   },
 );
+
+/** The dot beside the name, in the tone of the badge. */
+const STATUS_DOT: Record<StatusTone, string> = {
+  neutral: "bg-[var(--text-disabled)]",
+  accent: "bg-[var(--accent)]",
+  success: "bg-[var(--success)] shadow-[0_0_0_3px_color-mix(in_srgb,var(--success)_20%,transparent)]",
+  danger: "bg-[var(--danger)] shadow-[0_0_0_3px_color-mix(in_srgb,var(--danger)_20%,transparent)]",
+  info: "bg-[var(--info)] animate-pulse shadow-[0_0_0_3px_color-mix(in_srgb,var(--info)_20%,transparent)]",
+  warning: "bg-[var(--warning)] shadow-[0_0_0_3px_color-mix(in_srgb,var(--warning)_20%,transparent)]",
+};
 
 type ServerOverviewCardProps = {
   server: ServerOverviewDetailsServer;
@@ -85,51 +96,34 @@ export function ServerOverviewCard({
       ? t("serversPage.windows.certificateIgnored")
       : t("serversPage.windows.certificateDefault");
 
-  // Status badge reflects the latest live probe outcome instead of the static
-  // "启用 · 待探测" placeholder. This is what the user expects after clicking
-  // "运行实时探测" — they want to see the chip change to 在线/离线/检测中.
-  let listHealthLabel: string;
-  let listHealthToneClass: string;
-  let listHealthDescription: string;
-  if (!server.enabled) {
-    listHealthLabel = t("serverOverviewCard.disabled");
-    listHealthToneClass =
-      "border-[var(--border)] bg-[var(--surface)] text-[var(--text-muted)]";
-    listHealthDescription =
-      t("serverOverviewCard.disabledDescription");
-  } else if (diagnosticRun.status === "loading") {
-    listHealthLabel = t("serverOverviewCard.checking");
-    listHealthToneClass =
-      "border-[var(--info-border)] bg-[var(--info-bg)] text-[var(--info)]";
-    listHealthDescription = t("serverOverviewCard.checkingDescription");
-  } else if (diagnosticRun.status === "success") {
-    listHealthLabel = `${t("serverOverviewCard.online")} · ${diagnosticRun.checkedAt.split(" ").pop() ?? ""}`.trim();
-    listHealthToneClass =
-      "border-[var(--success-border)] bg-[var(--success-bg)] text-[var(--success)] light:border-[var(--success-border)]";
-    listHealthDescription =
-      diagnosticRun.summary
-        ? t("serverOverviewCard.lastProbeSuccessWithSummary", { summary: diagnosticRun.summary, checkedAt: diagnosticRun.checkedAt })
-        : t("serverOverviewCard.lastProbeSuccess", { checkedAt: diagnosticRun.checkedAt });
-  } else if (diagnosticRun.status === "error" && diagnosticRun.unmanageable) {
-    listHealthLabel = t("serverOverviewCard.unmanageable");
-    listHealthToneClass =
-      "border-[var(--warning-border)] bg-[var(--warning-bg)] text-[var(--warning)] light:border-[var(--warning-border)]";
-    listHealthDescription = t("serverOverviewCard.unmanageableDescription", { message: diagnosticRun.message, checkedAt: diagnosticRun.checkedAt });
-  } else if (diagnosticRun.status === "error") {
-    listHealthLabel = t("serverOverviewCard.offline");
-    listHealthToneClass =
-      "border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger)] light:border-[var(--danger-border)]";
-    listHealthDescription = t("serverOverviewCard.lastProbeFailed", { message: diagnosticRun.message, checkedAt: diagnosticRun.checkedAt });
-  } else {
-    listHealthLabel = isWindows
-      ? t(windowsAgentMode && server.agent?.online ? "serversPage.windows.agentConnected" : "serversPage.windows.ready")
-      : t("serverOverviewCard.enabledPendingProbe");
-    listHealthToneClass = isWindows && server.agent?.online
-      ? "border-[var(--success-border)] bg-[var(--success-bg)] text-[var(--success)]"
-      : "border-[var(--warning-border)] bg-[var(--warning-bg)] text-[var(--warning)] light:border-[var(--warning-border)]";
-    listHealthDescription = isWindows
-      ? t(windowsAgentMode ? "serversPage.windows.agentCapabilities" : "serversPage.windows.capabilities")
-      : t("serverOverviewCard.enabledPendingProbeDescription");
+  const state = liveState();
+
+  /** What the last probe said, in the badge, in the dot beside the name and in the line under the fields. */
+  function liveState(): { label: string; tone: StatusTone; description: string } {
+    if (!server.enabled) return { label: t("serverOverviewCard.disabled"), tone: "neutral", description: t("serverOverviewCard.disabledDescription") };
+    const run = diagnosticRun;
+    switch (run.status) {
+      case "loading":
+        return { label: t("serverOverviewCard.checking"), tone: "info", description: t("serverOverviewCard.checkingDescription") };
+      case "success":
+        return {
+          label: `${t("serverOverviewCard.online")} · ${run.checkedAt.split(" ").pop()}`, tone: "success",
+          description: run.summary ? t("serverOverviewCard.lastProbeSuccessWithSummary", { summary: run.summary, checkedAt: run.checkedAt }) : t("serverOverviewCard.lastProbeSuccess", { checkedAt: run.checkedAt }),
+        };
+      case "error": {
+        const said = { message: run.message, checkedAt: run.checkedAt };
+        return run.unmanageable
+          ? { label: t("serverOverviewCard.unmanageable"), tone: "warning", description: t("serverOverviewCard.unmanageableDescription", said) }
+          : { label: t("serverOverviewCard.offline"), tone: "danger", description: t("serverOverviewCard.lastProbeFailed", said) };
+      }
+      default:
+        if (!isWindows) return { label: t("serverOverviewCard.enabledPendingProbe"), tone: "warning", description: t("serverOverviewCard.enabledPendingProbeDescription") };
+        return {
+          label: t(windowsAgentMode && server.agent?.online ? "serversPage.windows.agentConnected" : "serversPage.windows.ready"),
+          tone: server.agent?.online ? "success" : "warning",
+          description: t(windowsAgentMode ? "serversPage.windows.agentCapabilities" : "serversPage.windows.capabilities"),
+        };
+    }
   }
 
   return (
@@ -144,20 +138,7 @@ export function ServerOverviewCard({
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <span
-              className={`h-2.5 w-2.5 shrink-0 rounded-full ring-2 ring-[var(--surface)] ${
-                !server.enabled
-                  ? "bg-[var(--text-disabled)]"
-                  : diagnosticRun.status === "success"
-                    ? "bg-[var(--success)] shadow-[0_0_0_3px_color-mix(in_srgb,var(--success)_20%,transparent)]"
-                    : diagnosticRun.status === "error" && !diagnosticRun.unmanageable
-                      ? "bg-[var(--danger)] shadow-[0_0_0_3px_color-mix(in_srgb,var(--danger)_20%,transparent)]"
-                      : diagnosticRun.status === "loading"
-                        ? "bg-[var(--info)] animate-pulse shadow-[0_0_0_3px_color-mix(in_srgb,var(--info)_20%,transparent)]"
-                        : "bg-[var(--warning)] shadow-[0_0_0_3px_color-mix(in_srgb,var(--warning)_20%,transparent)]"
-              }`}
-              aria-hidden="true"
-            />
+            <span className={`h-2.5 w-2.5 shrink-0 rounded-full ring-2 ring-[var(--surface)] ${STATUS_DOT[state.tone]}`} aria-hidden="true" />
             <h2 className="ui-title-group overflow-hidden text-ellipsis whitespace-pre">
               {server.name}
             </h2>
@@ -173,21 +154,11 @@ export function ServerOverviewCard({
             </div>
           ) : null}
         </div>
-        <span
-          role="status"
-          aria-label={t("serverOverviewCard.realtimeStatusAria", { status: listHealthLabel })}
-          title={listHealthDescription}
-          className={`max-w-[55%] shrink-0 rounded-md border px-2 py-1 text-xs font-medium ${listHealthToneClass}`}
-        >
-          {diagnosticRun.status === "loading" ? (
-            <span className="inline-flex items-center gap-1.5">
-              <span className="inline-block h-1.5 w-1.5 animate-ping rounded-full bg-current" aria-hidden="true" />
-              {listHealthLabel}
-            </span>
-          ) : (
-            listHealthLabel
-          )}
-        </span>
+        <StatusBadge role="status" tone={state.tone} title={state.description} className="max-w-[55%] whitespace-normal rounded-md py-1"
+          aria-label={t("serverOverviewCard.realtimeStatusAria", { status: state.label })}>
+          {diagnosticRun.status === "loading" ? <span className="inline-block h-1.5 w-1.5 animate-ping rounded-full bg-current" aria-hidden="true" /> : null}
+          {state.label}
+        </StatusBadge>
       </div>
 
       {downServices?.length ? (
@@ -224,7 +195,7 @@ export function ServerOverviewCard({
         </>}
       </div>
       <p className="mt-4 flex-1 break-words text-xs leading-5 text-[var(--text-muted)]">
-        {listHealthDescription}
+        {state.description}
       </p>
 
       <div className="mt-3 flex flex-wrap gap-2 border-t border-[var(--border-subtle)] pt-3">
