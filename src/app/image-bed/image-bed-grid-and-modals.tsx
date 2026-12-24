@@ -42,6 +42,7 @@ function GridThumbnail({ src, alt }: { src: string; alt: string }) {
 
 export function ImageGrid({
   images,
+  loading,
   batchMode,
   selectedIds,
   canDelete,
@@ -54,6 +55,7 @@ export function ImageGrid({
   requestDelete,
 }: {
   images: ImageItem[];
+  loading: boolean;
   batchMode: boolean;
   selectedIds: Set<string>;
   canDelete: boolean;
@@ -69,6 +71,7 @@ export function ImageGrid({
   return (
     <div
       data-testid="image-bed-grid"
+      aria-busy={loading || undefined}
       className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
     >
       {images.map((img) => (

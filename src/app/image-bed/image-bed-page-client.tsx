@@ -160,12 +160,10 @@ export default function ImageBedPage({ canWrite, canUpload = canWrite, canDelete
 				</Notice>
 			) : null}
 
-			{/* Image Grid */}
-			{loading ? (
-				<InlineLoading label={t("imageBedPage.loading")} />
-			) : images.length === 0 ? (
+			{/* The pictures on screen stay until the next answer replaces them. */}
+			{images.length === 0 ? (
 				// "No images yet" under a failed load would be a statement about images nobody could read.
-				listError != null ? null : (
+				loading ? <InlineLoading label={t("imageBedPage.loading")} /> : listError != null ? null : (
 					<EmptyState icon={<ImageIcon size={24} aria-hidden />} action={search.trim() ? <ActionButton onClick={() => setSearch("")}>{t("imageBedPage.clearSearch")}</ActionButton> : canWrite && canReadStorage ? <ActionButton onClick={openPublishModal}>{t("imageBedPage.hero.publishFromStorage")}</ActionButton> : undefined}>
 						{t(search.trim() ? "imageBedPage.filteredEmpty" : canWrite ? "imageBedPage.empty" : "imageBedPage.readEmpty")}
 					</EmptyState>
@@ -173,6 +171,7 @@ export default function ImageBedPage({ canWrite, canUpload = canWrite, canDelete
 			) : (
 				<ImageGrid
 					images={images}
+					loading={loading}
 					batchMode={batchMode}
 					selectedIds={selectedIds}
 					canDelete={canDelete}

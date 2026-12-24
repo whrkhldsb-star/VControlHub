@@ -50,6 +50,19 @@ describe("useImageBedList", () => {
 		expect(Object.fromEntries(asked(2))).toEqual({ page: "1", limit: "30", q: "cat" });
 	});
 
+	it("asks at once for the text just typed when the search is pressed, not for the one before it", async () => {
+		const { result } = renderHook(() => useImageBedList());
+		await waitFor(() => expect(result.current.images).toEqual([image]));
+		vi.useFakeTimers();
+		act(() => result.current.setSearch("cat"));
+		act(() => result.current.showPage(1));
+		expect(getMock).toHaveBeenCalledTimes(2);
+		expect(asked(1).get("q")).toBe("cat");
+		await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+		expect(getMock).toHaveBeenCalledTimes(2);
+		expect(result.current.loading).toBe(false);
+	});
+
 	it("asks for everyone's images when told to", async () => {
 		const { result } = renderHook(() => useImageBedList());
 		await waitFor(() => expect(getMock).toHaveBeenCalledTimes(1));

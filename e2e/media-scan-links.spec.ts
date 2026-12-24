@@ -53,8 +53,11 @@ test("durable worker scan restores its ID; deleting an image removes only its ow
 	await page.goto("/image-bed");
 	await page.getByRole("searchbox", { name: /Image search/i }).fill(linked.filename);
 	await page.getByRole("button", { name: "Search", exact: true }).click();
+	// The other picture stays on screen until the search has answered.
+	const remove = page.getByRole("button", { name: /Delete image/i });
+	await expect(remove).toHaveCount(1);
 	await expect(page.getByRole("button", { name: linked.filename, exact: true })).toBeVisible();
-	await page.getByRole("button", { name: /Delete image/i }).click();
+	await remove.click();
 	const removed = responseFor(page, `/api/images/${linked.id}`, "DELETE");
 	await page.getByRole("dialog", { name: /Delete image/i }).getByRole("button", { name: "Delete", exact: true }).click();
 	expect((await removed).status()).toBe(200);

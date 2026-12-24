@@ -87,6 +87,27 @@ describe("ImageBedPage", () => {
     await waitFor(() => expect(screen.queryByText("获取图片列表失败")).not.toBeInTheDocument());
   });
 
+  it("keeps the pictures on screen until a search has answered", async () => {
+    const user = userEvent.setup();
+    const picture = { id: "img_1", filename: "cat.png", mimeType: "image/png", sizeBytes: 1234, album: null, isPublic: true, createdAt: "2026-06-14T00:00:00Z", publicUrl: "/api/images/img_1/file" };
+    let answer: (value: unknown) => void = () => undefined;
+    vi.mocked(api.get).mockImplementation(async (input) => String(input).includes("q=")
+      ? new Promise((resolve) => { answer = resolve; })
+      : { images: [picture], total: 1, page: 1 });
+    render(<ImageBedPageClient canWrite canDelete />);
+    const grid = await screen.findByTestId("image-bed-grid");
+    expect(grid).not.toHaveAttribute("aria-busy");
+
+    await user.type(screen.getByRole("searchbox", { name: "图片搜索" }), "dog");
+    await user.click(screen.getByRole("button", { name: "搜索" }));
+    expect(screen.getByRole("button", { name: "cat.png" })).toBeVisible();
+    expect(grid).toHaveAttribute("aria-busy", "true");
+
+    answer({ images: [{ ...picture, id: "img_2", filename: "dog.png" }], total: 1, page: 1 });
+    expect(await screen.findByRole("button", { name: "dog.png" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "cat.png" })).not.toBeInTheDocument();
+  });
+
   it("only exposes the cross-user scope control to authorized viewers", async () => {
     const { rerender } = render(<ImageBedPageClient canWrite canDelete canListAll={false} />);
     await screen.findByTestId("empty-state");
