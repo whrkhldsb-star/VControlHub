@@ -15,10 +15,6 @@
  * Test mode: VITEST / NODE_ENV=test is detected inside
  * `startWorkerLifecycle()` and short-circuits before any worker timers
  * are armed.
- *
- * History: commit 8ec51ae (Sentry integration) accidentally truncated
- * this file down to just `registerServerSentry()`, regressing items
- * 2-5 above. Restored here.
  */
 import { registerServerSentry } from "@/lib/monitoring/sentry.server";
 import { createLogger } from "@/lib/logging";

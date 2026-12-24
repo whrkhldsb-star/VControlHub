@@ -11,6 +11,7 @@ export const INTERNAL_SETTING_PREFIXES = [
   "alerts.platformChannels.",
   "alerts.intent.",
   "alerts.defaultRulesSeeded",
+  "alerts.serviceDownRuleCreated:",
   "alerts.scan.",
   "quick-service.reveal.",
   "cost.snapshot.dirty.",

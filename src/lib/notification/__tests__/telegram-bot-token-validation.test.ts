@@ -22,8 +22,9 @@ describe("P2-8: Telegram botToken validation prevents URL path/query injection",
 
 	it("refuses malicious botToken before making any network call in notification & ITSM adapters", async () => {
 		const fetcher = vi.fn();
+		vi.stubGlobal("fetch", fetcher);
 		await expect(
-			sendTelegramMessage("12345", "hello", { botToken: "123:abc/../getUpdates?x=1" }, fetcher as unknown as typeof fetch),
+			sendTelegramMessage("12345", "hello", { botToken: "123:abc/../getUpdates?x=1" }),
 		).rejects.toThrow();
 		expect(fetcher).not.toHaveBeenCalled();
 

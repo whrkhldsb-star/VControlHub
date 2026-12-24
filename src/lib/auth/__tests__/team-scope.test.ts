@@ -118,7 +118,8 @@ describe("security-root helpers (strict: null teamId is quarantined)", () => {
         // the loose `teamId: null` shape, which would expose quarantined rows.
         expect(fragment).not.toEqual({});
         expect(fragment).not.toEqual({ teamId: null });
-        expect({ ...fragment, id: "any-imported-id" }).toMatchObject({ AND: { id: { in: [] } } });
+        // Said twice: a caller that adds its own id, customer or `AND` replaces at most one of them.
+        expect({ ...fragment, id: "any-imported-id" }).toMatchObject(name === "serverTeamWhere" ? { AND: { teamId: { in: [] } } } : { teamId: { in: [] }, AND: { teamId: { in: [] } } });
       });
 
       it("never admits a null teamId for a non-manager", () => {

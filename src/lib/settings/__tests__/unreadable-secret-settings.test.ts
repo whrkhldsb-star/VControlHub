@@ -28,7 +28,6 @@ import { sendAlertTelegram } from "@/lib/notification/telegram";
 import { loadOffsiteConfig } from "@/lib/settings/offsite";
 import { SettingSecretError } from "@/lib/settings/secrets";
 import { getAllSettingsMasked, getSetting, getSettings, setManySettings, testNotificationChannel } from "@/lib/settings/service";
-import { __setTelegramFetch } from "@/lib/settings/telegram-transport";
 
 let foreign = "";
 
@@ -37,11 +36,9 @@ beforeAll(() => {
 	vi.stubEnv("ENCRYPTION_KEY", "w5f-another-installation-key");
 	foreign = encrypt("old-password");
 	vi.stubEnv("ENCRYPTION_KEY", "w5f-this-installation-key");
-	__setTelegramFetch(mocks.fetch as unknown as typeof fetch);
 });
 afterAll(() => {
 	vi.unstubAllEnvs();
-	__setTelegramFetch(null);
 });
 
 beforeEach(() => {

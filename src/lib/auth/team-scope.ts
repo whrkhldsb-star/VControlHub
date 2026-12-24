@@ -78,23 +78,12 @@ export function liveCustomerRowsWhere(): Record<string, unknown> {
 	return { OR: [{ teamId: null }, { team: { deletedAt: null } }] };
 }
 
-/**
- * Scope for security-root records (credentials, commands, file data): an
- * administrator viewing all customers sees every row, otherwise exactly the
- * selected customer. Keep the empty-set condition nested so merging a
- * caller's record id into the outer where cannot replace it.
- */
-function strictCustomerScope(session: TeamSession): Record<string, unknown> {
-	if (seesAllCustomers(session)) return {};
-	return session.currentTeamId ? { teamId: session.currentTeamId } : { AND: { id: { in: [] } } };
-}
-
 /** Operational records with a Team relation exclude archived owners even
  * from an administrator's all-customer view. Null-owner legacy rows remain
  * visible only in that view. */
 export function activeCustomerTeamWhere(session: TeamSession) {
 	if (seesAllCustomers(session)) return { team: { isNot: { deletedAt: { not: null } } } };
-	if (!session.currentTeamId) return { AND: { id: { in: [] } } };
+	if (!session.currentTeamId) return teamWhere(session);
 	return { teamId: session.currentTeamId, team: { deletedAt: null } };
 }
 
@@ -155,19 +144,19 @@ export function serverOriginData(session: Partial<Pick<TeamSession, "userId" | "
  * root like the servers they run against. A null teamId is quarantined legacy
  * data (only global managers may read/cancel/approve it), never a shared request
  * every tenant can see. Mirrors {@link serverTeamWhere}. */
-export const commandRequestTeamWhere = strictCustomerScope;
+export const commandRequestTeamWhere = teamWhere;
 
 /** A sync job binds two servers plus paths and can be executed on demand
  * (rsync, optionally with --delete). Reading one hydrates both servers together
  * with their SSH keys. A null teamId is quarantined legacy data, never a job
  * every tenant may read or run. Mirrors {@link serverTeamWhere}. */
-export const syncJobTeamWhere = strictCustomerScope;
+export const syncJobTeamWhere = teamWhere;
 
 /** A deployment run carries the rendered command text, its rollback snapshot and
  * the ids of the VPS it targets — and `createDeploymentRollbackRun` turns one back
  * into an executable command request. A null teamId is quarantined legacy data,
  * not a run every tenant may read or roll back. Mirrors {@link serverTeamWhere}. */
-export const deploymentRunTeamWhere = strictCustomerScope;
+export const deploymentRunTeamWhere = teamWhere;
 
 /** A playbook contains executable server references. Null-team legacy
  * playbooks stay quarantined to platform administrators. */
@@ -192,13 +181,13 @@ export function rawActiveCustomerScope(session: TeamSession, teamColumn: Prisma.
  * teamId is quarantined legacy data that only a platform administrator viewing
  * all customers may open, upload to or share. Mirrors {@link serverTeamWhere}
  * and the share-link service's node filter. */
-export const storageNodeTeamWhere = strictCustomerScope;
+export const storageNodeTeamWhere = teamWhere;
 
 /** A share link publishes a storage path on a node (and its access logs expose
  * downloader IPs/UAs). A null teamId is quarantined legacy data: no customer
  * may list, read access analytics for, or revoke an unassigned link. Mirrors
  * {@link serverTeamWhere}. */
-export const shareLinkTeamWhere = strictCustomerScope;
+export const shareLinkTeamWhere = teamWhere;
 
 /**
  * Prisma `where` for listing users in the directory UI/API.

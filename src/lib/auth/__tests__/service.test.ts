@@ -21,6 +21,7 @@ vi.mock("@/lib/db", () => {
  revokedSession: { findUnique: vi.fn(async () => null) },
  setting: {
  findUnique: vi.fn(),
+ findMany: vi.fn(async () => []),
  },
  auditLog: {
  create: vi.fn(),

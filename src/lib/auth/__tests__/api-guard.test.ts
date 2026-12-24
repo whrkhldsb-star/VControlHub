@@ -143,7 +143,7 @@ describe("api guard", () => {
 
   it("gives the same wire refusal for single and any-of permission guards", async () => {
     const { requireApiPermission } = await vi.importActual<typeof import("@/lib/auth/require-api-permission")>("@/lib/auth/require-api-permission");
-    requireApiPermissionMock.mockImplementationOnce(requireApiPermission);
+    requireApiPermissionMock.mockImplementationOnce(requireApiPermission).mockImplementationOnce(requireApiPermission);
     requireApiSessionMock.mockResolvedValue({ ...session, roles: [], permissions: [] });
     const single = await withApiRoute(request(), { permission: "server:write" }, vi.fn());
     const any = await withApiRoute(request(), { permissions: ["server:write"] }, vi.fn());

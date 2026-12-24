@@ -199,6 +199,7 @@ describe("POST /api/auth/2fa/verify-login", () => {
 			username: "admin",
 			mustChangePassword: false,
 			currentTeamId: "team_1",
+			teamMembership: { teamId: "team_1", team: { deletedAt: null } },
 			roles: [{ role: { key: "viewer" } }],
 		});
 

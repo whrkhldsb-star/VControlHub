@@ -88,7 +88,7 @@ vi.mock("@/lib/auth/user-lock", () => ({
 }));
 import { changePassword } from "@/lib/auth/service";
 import { bumpUserSessionEpoch } from "@/lib/auth/session";
-import { updateTwoFactorCredentials } from "@/lib/auth/two-factor-settings";
+import { applyTwoFactorCredentials } from "@/lib/auth/two-factor-settings";
 
 describe("P1-2, P2-2, P2-3: DB & DNS security regression tests", () => {
 	beforeEach(() => {
@@ -140,14 +140,15 @@ describe("P1-2, P2-2, P2-3: DB & DNS security regression tests", () => {
 			},
 			session,
 		);
-		expect(pwRes.success).toBe(true);
+		expect(pwRes).toMatchObject({ success: true, revokedApiTokens: 2 });
+		expect(mocks.auditUserAction).toHaveBeenCalledWith("user_1", "auth.password_change", { userId: "user_1", revokedApiTokens: 2 }, "WARNING");
 		expect(mocks.apiTokenUpdateMany).toHaveBeenCalledWith({
 			where: { createdBy: "user_1", revokedAt: null },
 			data: { revokedAt: expect.any(Date) },
 		});
 
 		mocks.apiTokenUpdateMany.mockClear();
-		await updateTwoFactorCredentials(
+		await applyTwoFactorCredentials(
 			session,
 			{ passwordHash: "new_hash", sessionEpoch: 1, twoFactorEnabled: false, twoFactorSecret: null },
 			{ twoFactorEnabled: true, twoFactorSecret: "sealed" },

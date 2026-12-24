@@ -19,9 +19,9 @@ import { filterByHrefPermissions } from "../filter-by-href-permissions";
 import { checkPasswordAgainstPolicy, loadPasswordPolicy } from "../password-policy";
 import { shellQuote } from "@/lib/shell-quote";
 
-vi.mock("@/lib/settings/service", () => ({ getSetting: mocks.getSetting }));
+vi.mock("@/lib/settings/service", () => ({ getSettings: mocks.getSettings }));
 
-const mocks = vi.hoisted(() => ({ getSetting: vi.fn() }));
+const mocks = vi.hoisted(() => ({ getSettings: vi.fn() }));
 
 describe("filterByHrefPermissions", () => {
 	const items = [
@@ -125,12 +125,7 @@ describe("checkPasswordAgainstPolicy", () => {
 
 describe("loadPasswordPolicy", () => {
 	it("reads the four platform settings and treats only 'true' as enabled", async () => {
-		mocks.getSetting.mockImplementation(async (key: string) => {
-			if (key === "password.minLength") return "16";
-			if (key === "password.requireUppercase") return "true";
-			if (key === "password.requireNumber") return "1"; // not "true"
-			return "";
-		});
+		mocks.getSettings.mockResolvedValue({ "password.minLength": "16", "password.requireUppercase": "true", "password.requireNumber": "1", "password.requireSpecial": "" });
 		await expect(loadPasswordPolicy()).resolves.toEqual({
 			minLength: 16,
 			requireUppercase: true,
@@ -142,7 +137,7 @@ describe("loadPasswordPolicy", () => {
 	it.each([["", 8], ["not-a-number", 8], ["0", 8], ["-5", 8], ["10", 10]])(
 		"falls back to a minLength of 8 for %s",
 		async (raw, expected) => {
-			mocks.getSetting.mockImplementation(async (key: string) => (key === "password.minLength" ? raw : ""));
+			mocks.getSettings.mockResolvedValue({ "password.minLength": raw });
 			await expect(loadPasswordPolicy()).resolves.toMatchObject({ minLength: expected });
 		},
 	);

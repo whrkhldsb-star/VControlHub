@@ -84,7 +84,7 @@ describe("storage access control", () => {
       operation: "read",
     });
     expect(vi.mocked(prisma.storageNode.findFirst).mock.calls.at(-1)![0]?.where).toEqual({
-      id: "legacy-node", AND: { id: { in: [] } },
+      id: "legacy-node", teamId: { in: [] }, AND: { teamId: { in: [] } },
     });
 
     await assertStorageAccess({

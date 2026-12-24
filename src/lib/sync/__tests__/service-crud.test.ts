@@ -187,7 +187,7 @@ describe("sync job CRUD scoping", () => {
 			mocks.prisma.server.findMany.mockResolvedValue([]);
 			await expect(createSyncJob({ ...baseInput, session: teamless })).rejects.toThrow();
 			expect(mocks.prisma.server.findMany).toHaveBeenCalledWith({
-				where: { id: { in: ["srv_a", "srv_b"] }, AND: { id: { in: [] } } },
+				where: { id: { in: ["srv_a", "srv_b"] }, teamId: { in: [] }, AND: { teamId: { in: [] } } },
 				select: { id: true, operatingSystem: true },
 			});
 		});
@@ -349,7 +349,7 @@ describe("sync job CRUD scoping", () => {
 			await getSyncJob("job_1", teamless);
 			const where = mocks.prisma.syncJob.findFirst.mock.calls[0]?.[0]?.where as Record<string, unknown>;
 			// Not `{ teamId: null }`: an unassigned job is quarantined, not shared.
-			expect(where).toMatchObject({ id: "job_1", AND: { id: { in: [] } } });
+			expect(where).toMatchObject({ id: "job_1", teamId: { in: [] }, AND: { teamId: { in: [] } } });
 		});
 
 		it("never hands SSH credentials to the display query", async () => {

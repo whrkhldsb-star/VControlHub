@@ -8,7 +8,8 @@ describe("Round 2 Half-B: ITSM & Telegram outbound hardening", () => {
 
   it("sets redirect: error on Telegram alert delivery and bounds JSON reading", async () => {
     const fetcher = vi.fn(async () => new Response(JSON.stringify({ ok: true, result: { message_id: 42 } }), { status: 200 }));
-    const res = await sendTelegramMessage("-100123", "hello", { botToken: "123456:ABC-DEF" }, fetcher as unknown as typeof fetch);
+    vi.stubGlobal("fetch", fetcher);
+    const res = await sendTelegramMessage("-100123", "hello", { botToken: "123456:ABC-DEF" });
     expect(res).toEqual({ chatId: "-100123", messageId: 42 });
     expect(fetcher).toHaveBeenCalledWith(
       expect.stringContaining("https://api.telegram.org/bot"),

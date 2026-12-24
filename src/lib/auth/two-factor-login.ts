@@ -49,8 +49,7 @@ export async function completeTwoFactorLogin(pendingToken: string, code: string,
 		return { ok: false, code: "ACCOUNT_LOCKED" } as const;
 	}
 	const liveRoles = user.roles.map((entry) => entry.role.key).filter((key): key is RoleKey => key in DEFAULT_ROLE_PERMISSIONS);
-	const liveMemberTeamId = user.teamMembership === undefined ? (user.currentTeamId ?? null)
-		: (user.teamMembership && !user.teamMembership.team?.deletedAt ? user.teamMembership.teamId : null);
+	const liveMemberTeamId = user.teamMembership && !user.teamMembership.team.deletedAt ? user.teamMembership.teamId : null;
 	const resolvedTeamId = liveRoles.includes("admin") ? user.currentTeamId : liveMemberTeamId;
 	const rememberSession = sessionPayload.remember === true;
 	const sessionMaxAge = await getConfiguredSessionTtlSeconds(rememberSession);

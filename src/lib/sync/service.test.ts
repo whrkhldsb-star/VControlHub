@@ -63,7 +63,7 @@ describe("sync job team scope", () => {
 
     expect(prismaMock.syncJob.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({ AND: { id: { in: [] } } }),
+        where: expect.objectContaining({ teamId: { in: [] }, AND: { teamId: { in: [] } } }),
       }),
     );
   });

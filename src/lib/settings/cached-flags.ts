@@ -18,9 +18,7 @@ let current = emptyFlagCache();
 
 /** The stored flag, null for "no row / empty" (env fallback); a database error is thrown. */
 async function readPersistedFlag(key: string): Promise<boolean | null> {
-  const delegate = (prisma as unknown as { setting?: { findUnique?: (args: { where: { key: string }; select: { value: true } }) => Promise<{ value: string | null } | null> } }).setting;
-  if (!delegate?.findUnique) return null;
-  const row = await delegate.findUnique({ where: { key }, select: { value: true } });
+  const row = await prisma.setting.findUnique({ where: { key }, select: { value: true } });
   const raw = row?.value?.trim().toLowerCase();
   return raw === "true" ? true : raw === "false" ? false : null;
 }
@@ -35,10 +33,8 @@ function getBooleanSettingCached(key: string, fallback: boolean, unknown: boolea
   const hit = cache.get(key);
   if ((!hit || Date.now() - hit.loadedAt > TTL_MS) && !inflight.has(key)) {
     inflight.add(key);
-    // Never let a missing or failing database reach the caller: tests mock
-    // the db module without a `setting` delegate. A connection error keeps
-    // the last known value (the next call retries) instead of reverting to
-    // the env fallback.
+    // A failing database never reaches the caller: the last known value stays
+    // (the next call retries) instead of reverting to the env fallback.
     void readPersistedFlag(key)
       .then((persisted) => {
         cache.set(key, { persisted, loadedAt: Date.now() });

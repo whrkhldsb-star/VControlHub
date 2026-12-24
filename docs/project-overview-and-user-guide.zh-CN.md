@@ -106,7 +106,7 @@ VControlHub 是面向个人运维及多客户服务场景的自托管服务器�
 | --- | --- | --- | --- | --- |
 | <a id="feature-f01"></a>`F-01` 全局导航与搜索 | 功能多、资源分散，难以快速定位 | 从名称或关键词找到页面、服务器、Playbook 和快捷服务，按权限进入目标操作 | [第 3 章](#workspace) | [全局搜索](../src/components/global-search.tsx)、[资源查询](../src/app/api/search/route.ts) |
 | <a id="feature-f02"></a>`F-02` 仪表盘与首次设置 | 无法快速判断资源、待办与初始化进度 | 汇总数量、趋势、审批及最近操作，提示尚未配置的基础功能，并允许组织个人布局 | [第 3 章](#workspace) | [工作台](../src/app/dashboard-content.tsx)、[首次设置](../src/app/dashboard-setup-checklist.tsx) |
-| <a id="feature-f03"></a>`F-03` 个人偏好与移动端 | 不同用户的入口、刷新频率及设备不同 | 保存常用入口、组件和刷新偏好，在桌面与窄屏上完成相应管理操作 | [第 3 章](#workspace) | [偏好模型](../src/lib/preferences/user-preferences.ts)、[设置入口](../src/app/settings/page.tsx) |
+| <a id="feature-f03"></a>`F-03` 个人偏好与移动端 | 不同用户的入口、刷新频率及设备不同 | 保存常用入口、组件和刷新偏好，在桌面与窄屏上完成相应管理操作 | [第 3 章](#workspace) | [偏好模型](../src/lib/settings/user-preferences.ts)、[设置入口](../src/app/settings/page.tsx) |
 | <a id="feature-f04"></a>`F-04` 服务器资产 | 多台主机的连接、系统、用途和状态难以统一维护 | 登记、检索、筛选、分页、编辑及启停纳管状态，沿服务器进入其他业务模块 | [第 4 章](#servers) | [服务器页面](../src/app/servers/page.tsx)、[服务器业务](../src/lib/server/service.ts) |
 | <a id="feature-f05"></a>`F-05` SSH 密钥与主机身份 | 密钥重复维护，连接目标难以确认 | 保存可复用认证材料，绑定到允许管理的服务器，并核对及固定主机指纹 | [第 4 章](#servers) | [密钥导入与保存](../src/lib/server/ssh-keys.ts)、[服务器模型](../src/lib/server/schema.ts) |
 | <a id="feature-f06"></a>`F-06` Agent 管理 | 部分服务器需要主动回连或不同采样方式 | 安装并追踪 Agent 心跳，在能力范围内提供监控和命令通道，明确 SSH 回退与纯 Agent 条件 | [第 4 章](#servers) | [Agent 服务](../src/lib/server/agent-service.ts) |

@@ -5,9 +5,8 @@ import { randomUUID } from "node:crypto";
 import type { SessionPayload } from "@/lib/auth/session";
 import type { Permission } from "@/lib/auth/rbac";
 import { requireApiPermission } from "@/lib/auth/require-api-permission";
-import { getApiSession, requireApiSession, isSessionPayload } from "@/lib/auth/api-session";
+import { getApiSession, requireApiSession } from "@/lib/auth/api-session";
 import { CSRF_FAILURE_MESSAGE, requestPassesCsrfCheck } from "@/lib/auth/csrf-request";
-import { sessionHasPermission } from "@/lib/auth/authorization";
 import {
   authenticateBearerForPermissions,
   hasBearerAuthorization,
@@ -36,6 +35,8 @@ export const DEFAULT_MAX_JSON_BODY_BYTES = 1 * 1024 * 1024; // 1 MiB
 export type ApiGuardOptions = {
   request: Request;
   permission?: Permission;
+  /** Any of these will do. */
+  permissions?: Permission[];
   optionalTokenPermissions?: Permission[];
   rateLimit?: RateLimitConfig;
 };
@@ -61,8 +62,7 @@ export type ApiRouteOptions<TBody = unknown, TQuery = unknown> = {
   permission?: Permission;
   /**
    * Any-of permissions: authenticated session must hold at least one.
-   * Prefer over requireAuth + manual sessionHasPermission for multi-perm routes.
-   * Mutually exclusive with `permission` (if both set, `permission` wins first).
+   * Mutually exclusive with `permission`.
    */
   permissions?: Permission[];
   /**
@@ -123,24 +123,25 @@ function attachRequestId(response: Response, requestId: string, durationMs?: num
 }
 
 export async function enforceApiGuard(options: ApiGuardOptions): Promise<Response | SessionPayload | null> {
-  const { request, permission, rateLimit } = options;
+  const { request, rateLimit, optionalTokenPermissions } = options;
+  const wanted = options.permission ? [options.permission] : options.permissions ?? [];
 
   if (rateLimit) {
     const rl = await withRateLimit(request, rateLimit);
     if (!rl.allowed) return rateLimitResponse(rl.retryAfterMs);
   }
 
-  if (!permission) return null;
+  if (wanted.length === 0) return null;
 
   if (hasBearerAuthorization(request)) {
-    const authenticated = await authenticateBearerForPermissions(request, [permission], ...(options.optionalTokenPermissions ? [options.optionalTokenPermissions] : []));
+    const authenticated = await authenticateBearerForPermissions(request, wanted, ...(optionalTokenPermissions ? [optionalTokenPermissions] : []));
     if (!authenticated || authenticated instanceof Response) {
       return authenticated ?? apiError({ code: "AUTH_REQUIRED", message: t("api.auth.invalidToken"), status: 401 });
     }
     return authenticated.session;
   }
 
-  const result = await requireApiPermission(permission);
+  const result = await requireApiPermission(...wanted);
   if (result instanceof Response) return result;
   return result.session;
 }
@@ -156,11 +157,6 @@ function methodMayHaveBody(method: string): boolean {
   return m === "POST" || m === "PUT" || m === "PATCH" || m === "DELETE";
 }
 
-export async function withApiRoute<TBody = unknown, TQuery = unknown>(
-  request: Request,
-  options: AuthedRouteOptions<TBody, TQuery>,
-  handler: (context: AuthedApiRouteContext<TBody, TQuery>) => Promise<Response>,
-): Promise<Response>;
 export async function withApiRoute<TBody = unknown, TQuery = unknown>(
   request: Request,
   options: AuthedRouteOptions<TBody, TQuery>,
@@ -195,7 +191,7 @@ async function runApiRoute<TBody = unknown, TQuery = unknown>(
   const method = request.method;
   const path = (() => { try { return new URL(request.url).pathname; } catch { return request.url; } })();
   try {
-    const guard = await enforceApiGuard({ request, permission: options.permission, optionalTokenPermissions: options.optionalTokenPermissions, rateLimit: options.rateLimit });
+    const guard = await enforceApiGuard({ request, permission: options.permission, permissions: options.permissions, optionalTokenPermissions: options.optionalTokenPermissions, rateLimit: options.rateLimit });
     if (guard instanceof Response) {
       const dur = performance.now() - startTime;
       apiLogger.info("request rejected", { method, path, status: guard.status, durationMs: Math.round(dur), requestId });
@@ -203,40 +199,7 @@ async function runApiRoute<TBody = unknown, TQuery = unknown>(
     }
 
     let session = guard;
-    if (!session && options.permissions && options.permissions.length > 0) {
-      if (hasBearerAuthorization(request)) {
-        const authenticated = await authenticateBearerForPermissions(request, options.permissions, ...(options.optionalTokenPermissions ? [options.optionalTokenPermissions] : []));
-        if (!authenticated || authenticated instanceof Response) {
-          const dur = performance.now() - startTime;
-          const rejected = authenticated ?? apiError({ code: "AUTH_REQUIRED", message: t("api.auth.invalidToken"), status: 401 });
-          apiLogger.info("request token rejected", { method, path, status: rejected.status, durationMs: Math.round(dur), requestId });
-          return attachRequestId(rejected, requestId, dur);
-        }
-        session = authenticated.session;
-      }
-    }
-    if (!session && options.permissions && options.permissions.length > 0) {
-      const apiSession = await requireApiSession();
-      if (apiSession instanceof Response || !isSessionPayload(apiSession)) {
-        const dur = performance.now() - startTime;
-        const rejected = apiSession instanceof Response
-          ? apiSession
-          : apiError({ code: "AUTH_REQUIRED", message: apiCopy("apiCopy.not.authenticated.76d1efbe"), status: 401 });
-        apiLogger.info("request auth rejected", { method, path, status: rejected.status, durationMs: Math.round(dur), requestId });
-        return attachRequestId(rejected, requestId, dur);
-      }
-      const ok = options.permissions.some((perm) => sessionHasPermission(apiSession, perm));
-      if (!ok) {
-        const dur = performance.now() - startTime;
-        apiLogger.info("request permission rejected", { method, path, status: 403, durationMs: Math.round(dur), requestId });
-        return attachRequestId(
-          apiError({ code: "FORBIDDEN", message: apiCopy("apiCopy.insufficient.permissions.37e6815b"), status: 403 }),
-          requestId,
-          dur,
-        );
-      }
-      session = apiSession;
-    } else if (!session && options.requireAuth) {
+    if (!session && options.requireAuth) {
       if (hasBearerAuthorization(request)) {
         const dur = performance.now() - startTime;
         const rejected = apiError({ code: "FORBIDDEN", message: t("api.auth.browserSessionRequired"), status: 403 });

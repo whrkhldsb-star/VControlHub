@@ -269,7 +269,10 @@ describe("/api/commands audit coverage", () => {
   });
 
   it("rejects command cancellation with neither the execute nor the submit permission", async () => {
-    mocks.sessionHasPermission.mockImplementation((_session: unknown, permission: string) => permission === "command:read");
+    mocks.requireApiPermission.mockImplementationOnce(async (...anyOf: string[]) => {
+      expect(anyOf).toEqual(["command:execute", "command:create"]);
+      return NextResponse.json({ error: "缺少权限" }, { status: 403 });
+    });
 
     const response = await route.PATCH(new Request("http://local/api/commands", {
       method: "PATCH",

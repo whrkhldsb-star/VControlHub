@@ -5,11 +5,6 @@ import { getPermissionsFromRoles } from "./rbac";
 import { PLATFORM_ONLY_PERMISSIONS } from "./identity-templates";
 import { requireSession } from "./require-session";
 
-// Re-export for backwards compat — existing consumers (require-api-permission.ts,
-// many server pages) keep importing from "@/lib/auth/authorization".
-export { getPermissionsFromRoles };
-
-
 export function sessionHasPermission(
 	session: { roles: RoleKey[]; permissions?: Permission[] },
 	permission: Permission,

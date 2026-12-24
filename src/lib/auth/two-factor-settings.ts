@@ -72,18 +72,7 @@ export async function changeTwoFactorWithProof<T>(
   return result;
 }
 
-/** Change only the factor state that was verified, retiring old sessions atomically. */
-export async function updateTwoFactorCredentials(
-  session: SessionPayload,
-  verified: TwoFactorCredentialSnapshot,
-  data: FactorUpdate,
-  db?: Prisma.TransactionClient,
-  options: TwoFactorChangeOptions = {},
-): Promise<ReturnType<typeof captureSessionCredentialBinding>> {
-  return (await applyTwoFactorCredentials(session, verified, data, db, options)).credentialBinding;
-}
-
-/** {@link updateTwoFactorCredentials}, also saying how many API tokens the change revoked. */
+/** Change only the factor state that was verified, retiring old sessions atomically; says how many API tokens that revoked. */
 export async function applyTwoFactorCredentials(
   session: SessionPayload,
   verified: TwoFactorCredentialSnapshot,

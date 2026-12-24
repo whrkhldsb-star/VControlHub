@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
-import { getPermissionsFromRoles, sessionHasPermission } from "@/lib/auth/authorization";
+import { sessionHasPermission } from "@/lib/auth/authorization";
+import { getPermissionsFromRoles } from "@/lib/auth/rbac";
 import type { SessionPayload } from "@/lib/auth/session";
 import { serverTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";

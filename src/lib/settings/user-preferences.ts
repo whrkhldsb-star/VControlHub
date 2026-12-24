@@ -26,6 +26,13 @@ export type UserPreferences = {
 };
 
 export const DASHBOARD_WIDGET_IDS = ["server-status", "quick-links", "analytics", "audit-log"] as const;
+/** Dictionary key of each widget's name. */
+export const DASHBOARD_WIDGET_LABELS: Record<DashboardWidgetId, string> = {
+  "server-status": "dashboard.widget.serverStatus",
+  "quick-links": "dashboard.widget.quickLinks",
+  analytics: "dashboard.widget.analytics",
+  "audit-log": "dashboard.widget.auditLog",
+};
 /**
  * The widgets that existed before layouts recorded which widgets they knew. A layout saved then is the list
  * of the visible ones only, so a widget added later counted as hidden for everyone who had saved a layout.

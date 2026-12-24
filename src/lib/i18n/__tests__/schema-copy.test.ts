@@ -53,7 +53,8 @@ function schemaSentences() {
 				if (!found.has(node.text)) found.set(node.text, whereIs(node));
 			};
 			const read = (node: ts.Node | undefined) => {
-				if (literal(node)) add(node);
+				// A dictionary key is looked up by whoever shows the refusal (settings).
+				if (literal(node)) { if (!/^[a-z]+(\.[\w-]+)+$/i.test(node.text)) add(node); }
 				else if (node && ts.isTemplateExpression(node)) built.push(`${whereIs(node)} ${node.getText(source)}`);
 			};
 			const fromOptions = (node: ts.Node | undefined) => {

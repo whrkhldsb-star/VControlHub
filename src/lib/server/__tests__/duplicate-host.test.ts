@@ -88,7 +88,7 @@ describe("assertNoDuplicateServerHost", () => {
 		});
 		expect(mocks.findFirst).toHaveBeenCalledWith(
 			expect.objectContaining({
-				where: expect.objectContaining({ AND: { id: { in: [] } } }),
+				where: expect.objectContaining({ teamId: { in: [] }, AND: { teamId: { in: [] } } }),
 			}),
 		);
 	});

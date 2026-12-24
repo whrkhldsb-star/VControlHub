@@ -45,6 +45,6 @@ export const en: Record<string, string> = {
 	"backend.command.riskAckRequired": "This command is critical-risk or denylisted: it must be approved individually, with an explicit risk acknowledgement.",
 	"backend.scheduled-task.requestSuperseded": "Expired: a newer run of this scheduled task was filed before this request was approved; it will not run.",
 	"backend.scheduled-task.skippedPreviousRunActive": "Skipped: the previous run (command request {id}) has not finished",
-	"backend.scheduled-task.missedRun": "Missed the run of {time}: the platform was not running, and a run is not made up for after {minutes} minutes",
+	"backend.scheduled-task.missedRun": "Missed the run of {time}: the platform was not running, and a run is not made up for after {minutes} {minutes|minute|minutes}",
 	"backend.alert.testInAppNoRecipients": "No alert manager can receive the in-app notification; nothing was sent",
 };

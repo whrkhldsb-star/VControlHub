@@ -17,7 +17,7 @@ import { isRuntimeSettingKey } from "./runtime-definitions";
 import { normalizeRuntimeSettingValue } from "./runtime-values";
 import { smtpTestFailureCode } from "./runtime-channel-test";
 import { rememberRuntimeSettingNumber } from "./runtime-cache";
-import { invalidatePlatformDefaults } from "@/lib/settings/platform-defaults";
+import { getPlatformName, invalidatePlatformDefaults } from "@/lib/settings/platform-defaults";
 import { invalidateCachedFlags } from "@/lib/settings/cached-flags";
 import { invalidateSettingCaches } from "./cache-invalidation";
 import { isTruthySetting, NOTIFICATION_TEST_KEYS, parseChannelTargets, parseWeChatService, pushKeyFrom, type NotificationTestChannel } from "./channel-values";
@@ -255,7 +255,7 @@ export async function testNotificationChannel(
 	const pick = (key: string) => (allowed.has(key) && Object.hasOwn(values, key) ? values[key]! : stored[key] ?? "");
 	// A secret typed on the page, or null when the page left it masked or did not send it: then the stored one is used.
 	const typedSecret = (key: string) => (allowed.has(key) && Object.hasOwn(values, key) && values[key] !== MASKED_VALUE ? values[key]! : null);
-	const subject = t("backend.settings.testChannel.subject", { app: SETTING_DEFAULTS["platform.name"] });
+	const subject = t("backend.settings.testChannel.subject", { app: await getPlatformName() });
 	const text = t("backend.settings.testChannel.body", { user: sender.username, time: new Date().toISOString() });
 
 	if (channel === "smtp") {

@@ -159,7 +159,7 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 <td>不同用户的入口、刷新频率及设备不同</td>
 <td>保存常用入口、组件和刷新偏好，在桌面与窄屏上完成相应管理操作</td>
 <td><a href="#workspace">第 3 章</a></td>
-<td><a href="../src/lib/preferences/user-preferences.ts">偏好模型</a>、<a href="../src/app/settings/page.tsx">设置入口</a></td>
+<td><a href="../src/lib/settings/user-preferences.ts">偏好模型</a>、<a href="../src/app/settings/page.tsx">设置入口</a></td>
 </tr>
 <tr>
 <td><a id="feature-f04"></a><code>F-04</code> 服务器资产</td>
@@ -2455,10 +2455,6 @@ sudo npm run admin:reset-2fa -- 账号名
 <td>健康数据读取</td>
 </tr>
 <tr>
-<td><code>status:read</code></td>
-<td>状态读取</td>
-</tr>
-<tr>
 <td><code>image:read</code></td>
 <td>图片记录读取</td>
 </tr>
@@ -2570,7 +2566,7 @@ sudo npm run admin:reset-2fa -- 账号名
 </tr>
 <tr>
 <td><code>session.timeout</code></td>
-<td>新签发会话使用的有效时间策略，单位为秒</td>
+<td>没有勾选“保持登录”时会话的有效期，单位为秒；没有保存过时用环境变量 <code>AUTH_SESSION_TTL_SECONDS</code></td>
 </tr>
 <tr>
 <td><code>password.minLength</code></td>
@@ -2778,7 +2774,7 @@ sudo npm run admin:reset-2fa -- 账号名
 </tr>
 <tr>
 <td><code>security.rememberSessionTtlSeconds</code></td>
-<td>勾选“保持登录”后会话的有效期（1 小时–365 天）；环境变量 <code>AUTH_REMEMBER_SESSION_TTL_SECONDS</code> 存在时优先</td>
+<td>勾选“保持登录”后会话的有效期（1 小时–365 天）；没有保存过时用环境变量 <code>AUTH_REMEMBER_SESSION_TTL_SECONDS</code></td>
 </tr>
 <tr>
 <td><code>security.sshEnforceHostKeyPin</code></td>

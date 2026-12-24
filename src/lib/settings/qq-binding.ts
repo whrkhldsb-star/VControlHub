@@ -6,7 +6,8 @@ import { BusinessError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { isRecord } from "@/lib/type-guards";
 import { QQ_API, qqAuthorization, requestJson, sendQqMessage, type QqBot } from "./push-transport";
-import { MASKED_VALUE, SETTING_DEFAULTS } from "./schema";
+import { getPlatformName } from "./platform-defaults";
+import { MASKED_VALUE } from "./schema";
 import { getSetting } from "./service";
 
 /** Single chats and groups: the events with what a person sends the bot. */
@@ -63,7 +64,7 @@ export async function linkQqAccount(input: QqBot & { code: string }, signal: Abo
 	try {
 		const openId = await findQqSender(bot, input.code, AbortSignal.any([signal, AbortSignal.timeout(WAIT_MS)]));
 		// The answer in the chat is a courtesy: the account is found whether or not it arrives.
-		if (openId) await sendQqMessage(bot, openId, { title: t("backend.settings.qqLinked", { app: SETTING_DEFAULTS["platform.name"] }), text: "" }).catch(() => undefined);
+		if (openId) await sendQqMessage(bot, openId, { title: t("backend.settings.qqLinked", { app: await getPlatformName() }), text: "" }).catch(() => undefined);
 		return openId;
 	} catch (error) {
 		throw new BusinessError(t("backend.settings.qqLinkFailed", { reason: error instanceof Error ? error.message : String(error) }));

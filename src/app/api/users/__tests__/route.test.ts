@@ -41,6 +41,7 @@ const { mocks } = vi.hoisted(() => ({
       identityTemplate: { findUnique: vi.fn() },
       setting: {
         findUnique: vi.fn(),
+        findMany: vi.fn(),
       },
       $transaction: vi.fn(),
       $queryRaw: vi.fn(),
@@ -109,6 +110,7 @@ describe("/api/users", () => {
     mocks.prisma.$transaction.mockImplementation(async (callback) => callback(mocks.prisma));
     mocks.prisma.user.findUnique.mockResolvedValue(null);
     mocks.prisma.setting.findUnique.mockResolvedValue(null);
+    mocks.prisma.setting.findMany.mockResolvedValue([]);
     mocks.prisma.user.create.mockResolvedValue({ id: "user1", username: "alice" });
     mocks.prisma.role.findMany.mockResolvedValue([
       { id: "role-viewer", key: "viewer" },

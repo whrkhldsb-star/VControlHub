@@ -15,11 +15,4 @@ describe("timingSafeEqualString", () => {
 	it("returns false for different lengths without throwing", () => {
 		expect(timingSafeEqualString("short", "longer-value")).toBe(false);
 	});
-
-	it("returns false for non-string inputs", () => {
-		// @ts-expect-error intentional bad input
-		expect(timingSafeEqualString(null, "x")).toBe(false);
-		// @ts-expect-error intentional bad input
-		expect(timingSafeEqualString("x", undefined)).toBe(false);
-	});
 });

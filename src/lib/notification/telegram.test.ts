@@ -12,7 +12,7 @@ const {
 	getTelegramConfig,
 	sendAlertTelegram,
 } = await import("./telegram");
-const { __setTelegramFetch, sendTelegramMessage } = await import("@/lib/settings/telegram-transport");
+const { sendTelegramMessage } = await import("@/lib/settings/telegram-transport");
 const { parseChannelTargets: parseAlertTelegramChatIds } = await import("@/lib/settings/channel-values");
 
 const ENABLED_SETTINGS = {
@@ -27,9 +27,7 @@ describe("telegram notification delivery", () => {
 		getSettingsMock.mockResolvedValue(ENABLED_SETTINGS);
 	});
 
-	afterEach(() => {
-		__setTelegramFetch(null);
-	});
+	afterEach(() => vi.unstubAllGlobals());
 
 	it("parses chat ids from commas, semicolons, newlines, and CJK separators", () => {
 		expect(parseAlertTelegramChatIds("100, -200;300\n@channel_a；@channel_b")).toEqual([
@@ -75,12 +73,8 @@ describe("telegram notification delivery", () => {
 	});
 
 	it("calls Telegram sendMessage with the bot endpoint and chat_id", async () => {
-		const fetcher = vi.fn().mockResolvedValue({
-			ok: true,
-			status: 200,
-			json: async () => ({ ok: true, result: { message_id: 42, chat: { id: 100200300 } } }),
-		});
-		__setTelegramFetch(fetcher);
+		const fetcher = vi.fn(async () => Response.json({ ok: true, result: { message_id: 42, chat: { id: 100200300 } } }));
+		vi.stubGlobal("fetch", fetcher);
 
 		const result = await sendTelegramMessage("100200300", "Body text", { botToken: "tok" });
 
@@ -95,12 +89,8 @@ describe("telegram notification delivery", () => {
 	});
 
 	it("surfaces a descriptive error when Telegram returns ok=false", async () => {
-		const fetcher = vi.fn().mockResolvedValue({
-			ok: false,
-			status: 400,
-			json: async () => ({ ok: false, description: "Bad Request: chat not found" }),
-		});
-		__setTelegramFetch(fetcher);
+		const fetcher = vi.fn(async () => Response.json({ ok: false, description: "Bad Request: chat not found" }, { status: 400 }));
+		vi.stubGlobal("fetch", fetcher);
 
 		await expect(sendTelegramMessage("x", "t", { botToken: "tok" })).rejects.toThrow(
 			/Telegram API error: Bad Request: chat not found/,
@@ -108,14 +98,8 @@ describe("telegram notification delivery", () => {
 	});
 
 	it("falls back to HTTP status when Telegram returns a non-JSON error", async () => {
-		const fetcher = vi.fn().mockResolvedValue({
-			ok: false,
-			status: 502,
-			json: async () => {
-				throw new Error("not json");
-			},
-		});
-		__setTelegramFetch(fetcher);
+		const fetcher = vi.fn(async () => new Response("<h1>Bad gateway</h1>", { status: 502 }));
+		vi.stubGlobal("fetch", fetcher);
 
 		await expect(sendTelegramMessage("x", "t", { botToken: "tok" })).rejects.toThrow(/HTTP 502/);
 	});
@@ -123,20 +107,11 @@ describe("telegram notification delivery", () => {
 	it("fans out to all configured chat ids and aggregates accepted/rejected", async () => {
 		const fetcher = vi.fn().mockImplementation(async (_url: string, init?: RequestInit) => {
 			const body = JSON.parse(String(init?.body ?? "{}")) as { chat_id: string };
-			if (body.chat_id === "-100400500") {
-				return {
-					ok: false,
-					status: 400,
-					json: async () => ({ ok: false, description: "chat not found" }),
-				};
-			}
-			return {
-				ok: true,
-				status: 200,
-				json: async () => ({ ok: true, result: { message_id: 99, chat: { id: body.chat_id } } }),
-			};
+			return body.chat_id === "-100400500"
+				? Response.json({ ok: false, description: "chat not found" }, { status: 400 })
+				: Response.json({ ok: true, result: { message_id: 99, chat: { id: body.chat_id } } });
 		});
-		__setTelegramFetch(fetcher);
+		vi.stubGlobal("fetch", fetcher);
 
 		const result = await sendAlertTelegram({
 			title: "CPU high",
@@ -154,7 +129,7 @@ describe("telegram notification delivery", () => {
 	it("refuses to send when the Telegram channel is disabled", async () => {
 		getSettingsMock.mockResolvedValueOnce({ ...ENABLED_SETTINGS, "telegram.enabled": "false" });
 		const fetcher = vi.fn();
-		__setTelegramFetch(fetcher);
+		vi.stubGlobal("fetch", fetcher);
 
 		await expect(sendAlertTelegram({ title: "x", message: "y" })).rejects.toThrow(/未启用|not enabled/);
 		expect(fetcher).not.toHaveBeenCalled();

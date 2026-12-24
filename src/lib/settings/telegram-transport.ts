@@ -10,18 +10,6 @@ export type TelegramDeliveryResult = {
 	messageId?: number;
 };
 
-/* ── Network adapter (overridable for tests) ──────────────── */
-
-export type TelegramFetch = typeof fetch;
-
-let fetchImpl: TelegramFetch = (...args) => fetch(...args);
-
-export function __setTelegramFetch(impl: TelegramFetch | null) {
-	fetchImpl = impl ?? ((...args) => fetch(...args));
-}
-
-/* ── Single sendMessage (low-level) ───────────────────────── */
-
 type TelegramApiResponse = {
 	ok: boolean;
 	result?: { message_id?: number; chat?: { id?: number | string } };
@@ -39,7 +27,6 @@ export async function sendTelegramMessage(
 	chatId: string,
 	text: string,
 	options: { botToken: string; parseMode?: "HTML" | "MarkdownV2" },
-	fetcher: TelegramFetch = fetchImpl,
 ): Promise<TelegramDeliveryResult> {
 	return timeDelivery("telegram", async () => {
 		const token = options.botToken.trim();
@@ -47,7 +34,7 @@ export async function sendTelegramMessage(
 			throw new ValidationError(t("backend.notification.telegramBotTokenNotConfigured"));
 		}
 		const endpoint = `https://api.telegram.org/bot${encodeURIComponent(token)}/sendMessage`;
-		const response = await fetcher(endpoint, {
+		const response = await fetch(endpoint, {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
 			body: JSON.stringify({
@@ -61,21 +48,10 @@ export async function sendTelegramMessage(
 		});
 
 		let parsedBody: TelegramApiResponse | null = null;
-		if (response.body && response.headers) {
-			const rawText = await readResponseTextLimited(response, TELEGRAM_RESPONSE_MAX_BYTES).catch(() => "");
-			if (rawText) {
-				try {
-					parsedBody = JSON.parse(rawText) as TelegramApiResponse;
-				} catch {
-					parsedBody = null;
-				}
-			}
-		} else if (typeof response.json === "function") {
-			try {
-				parsedBody = (await response.json()) as TelegramApiResponse;
-			} catch {
-				parsedBody = null;
-			}
+		try {
+			parsedBody = JSON.parse(await readResponseTextLimited(response, TELEGRAM_RESPONSE_MAX_BYTES)) as TelegramApiResponse;
+		} catch {
+			// Not Telegram's answer: the status says what there is to say.
 		}
 
 		if (!response.ok) {

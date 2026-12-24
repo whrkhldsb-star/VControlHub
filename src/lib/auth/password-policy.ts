@@ -1,4 +1,5 @@
-import { getSetting } from "@/lib/settings/service";
+import { getSettings } from "@/lib/settings/service";
+import { PASSWORD_MIN_LENGTH } from "@/lib/settings/field-predicates";
 import { t } from "@/lib/i18n/service-translations";
 
 export type PasswordPolicy = {
@@ -18,22 +19,13 @@ const SPECIAL_CHARS = /[!@#$%^&*()_\-+=\[\]{};:'",.<>/?\\|`~]/;
  * makes them actually take effect during password change / user creation.
  */
 export async function loadPasswordPolicy(): Promise<PasswordPolicy> {
-  const [minLengthRaw, requireUppercase, requireNumber, requireSpecial] =
-    await Promise.all([
-      getSetting("password.minLength"),
-      getSetting("password.requireUppercase"),
-      getSetting("password.requireNumber"),
-      getSetting("password.requireSpecial"),
-    ]);
-
-  const parsedMin = Number.parseInt(minLengthRaw, 10);
-  const minLength = Number.isFinite(parsedMin) && parsedMin > 0 ? parsedMin : 8;
-
+  const settings = await getSettings(["password.minLength", "password.requireUppercase", "password.requireNumber", "password.requireSpecial"]);
+  const minLength = Number.parseInt(settings["password.minLength"] ?? "", 10);
   return {
-    minLength,
-    requireUppercase: requireUppercase === "true",
-    requireNumber: requireNumber === "true",
-    requireSpecial: requireSpecial === "true",
+    minLength: minLength > 0 ? minLength : PASSWORD_MIN_LENGTH.defaultValue,
+    requireUppercase: settings["password.requireUppercase"] === "true",
+    requireNumber: settings["password.requireNumber"] === "true",
+    requireSpecial: settings["password.requireSpecial"] === "true",
   };
 }
 

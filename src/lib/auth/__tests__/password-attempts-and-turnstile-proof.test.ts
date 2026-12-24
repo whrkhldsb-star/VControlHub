@@ -59,6 +59,7 @@ afterEach(() => {
 describe("S2-P2-10 · only a wrong current password spends one of the tries", () => {
   beforeEach(() => {
     db.setting.findUnique.mockResolvedValue(null);
+    db.setting.findMany.mockResolvedValue([]);
   });
 
   it("refuses the policy, a mismatch and the temporary password before any try is spent", async () => {

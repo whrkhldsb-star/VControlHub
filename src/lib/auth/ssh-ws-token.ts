@@ -1,6 +1,7 @@
 import { createHmac, randomBytes } from "node:crypto";
 
-import { decodeBase64Url, signHmacToken, timingSafeEqualString, verifyHmacTokenSignature } from "./hmac-token";
+import { timingSafeEqualString } from "@/lib/security/timing-safe-equal";
+import { decodeBase64Url, signHmacToken, verifyHmacTokenSignature } from "./hmac-token";
 
 const SSH_WS_HANDSHAKE_AUDIENCE = "ssh-ws-handshake";
 const DEFAULT_TTL_MS = 60_000;

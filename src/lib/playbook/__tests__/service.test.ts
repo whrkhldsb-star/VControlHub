@@ -712,7 +712,7 @@ describe("playbook service", () => {
     expect(await listPlaybooks(teamless)).toEqual([]);
     expect(mocks.playbookFindMany).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        where: { AND: { id: { in: [] } } },
+        where: { teamId: { in: [] }, AND: { teamId: { in: [] } } },
       }),
     );
 

@@ -1,4 +1,4 @@
-import { isPlatformLogoUrl } from "./schema";
+import { isPlatformLogoUrl, SETTING_DEFAULTS } from "./schema";
 import { prisma } from "@/lib/db";
 
 export type PlatformLocaleDefault = "zh" | "en";
@@ -44,6 +44,11 @@ export async function getPlatformDefaults(): Promise<PlatformDefaults> {
   // Never let a read that began before a save repopulate the invalidated cache.
   if (started === cache.generation) cache.cached = { value, loadedAt: Date.now() };
   return value;
+}
+
+/** What the owner calls this installation. */
+export async function getPlatformName(): Promise<string> {
+  return (await getPlatformDefaults()).name ?? SETTING_DEFAULTS["platform.name"];
 }
 
 export function invalidatePlatformDefaults() {

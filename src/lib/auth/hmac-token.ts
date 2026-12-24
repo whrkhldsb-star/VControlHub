@@ -1,11 +1,10 @@
 /**
- * Shared HMAC-SHA256 token primitives (TR: one copy, three former duplicates).
+ * HMAC-SHA256 token primitives.
  *
  * `base64url(JSON.stringify(payload))` + `.` + HMAC-SHA256 signature is the
  * wire format of every self-signed token in this app: session cookies
  * (session.ts), the SSH WebSocket handshake token (ssh-ws-token.ts) and the
- * 2FA enrollment ticket (two-factor-enrollment.ts). Each file used to carry
- * verbatim copies of encode/decode/sign/compare; they now import from here.
+ * 2FA enrollment ticket (two-factor-enrollment.ts).
  *
  * This module is deliberately primitive-level: it knows nothing about iss/aud/
  * exp semantics or error surfaces. Callers keep building their own envelope,
@@ -14,7 +13,9 @@
  * own error type. That keeps the byte format of every existing token — and
  * therefore every outstanding session — unchanged.
  */
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac } from "node:crypto";
+
+import { timingSafeEqualString } from "@/lib/security/timing-safe-equal";
 
 /** Key material accepted by createHmac (string, Buffer, KeyObject, ...). */
 type HmacKey = Parameters<typeof createHmac>[1];
@@ -30,16 +31,6 @@ export function decodeBase64Url(input: string): string {
 /** HMAC-SHA256 over `payload` with `secret`, base64url-encoded digest. */
 export function hmacSign(payload: string, secret: HmacKey): string {
   return createHmac("sha256", secret).update(payload).digest("base64url");
-}
-
-/**
- * Timing-safe string comparison. Length mismatch short-circuits to false
- * (timingSafeEqual throws on unequal lengths, so it must be guarded).
- */
-export function timingSafeEqualString(a: string, b: string): boolean {
-  const left = Buffer.from(a, "utf8");
-  const right = Buffer.from(b, "utf8");
-  return left.length === right.length && timingSafeEqual(left, right);
 }
 
 /**

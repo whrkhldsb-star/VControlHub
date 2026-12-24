@@ -376,7 +376,7 @@
         "src/lib/quick-service/service-lifecycle-install.ts": 612,
         "src/lib/server/direct-gateway.ts": 633,
         "src/lib/ssh/sftp-service.ts": 523,
-        "src/lib/storage/file-versions.ts": 546,
+        "src/lib/storage/file-versions.ts": 536,
         "src/lib/storage/offsite/s3-client.ts": 566,
         "src/lib/storage/service-entries.ts": 587,
         "src/lib/storage/sftp-sync.ts": 505,
@@ -388,7 +388,7 @@
     "size.oversizedFunctions": {
       "title": "production src/ functions over 200 lines",
       "gate": "total",
-      "value": 124,
+      "value": 123,
       "items": {
         "src/app/ai-ops/ai-ops-page-client.tsx": 1,
         "src/app/ai/ai-client.tsx": 1,
@@ -402,7 +402,6 @@
         "src/app/alert-rules/create-rule-form.tsx": 1,
         "src/app/alert-rules/use-alert-rule-actions.ts": 1,
         "src/app/api-tokens/api-token-manager-client.tsx": 1,
-        "src/app/api/login/route.ts": 1,
         "src/app/api/media/[id]/stream/route.ts": 2,
         "src/app/audit/audit-client.tsx": 1,
         "src/app/audit/audit-results.tsx": 1,
