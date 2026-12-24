@@ -18,7 +18,6 @@ import (
 
 	"vcontrolhub/agent-files/internal/exec"
 	"vcontrolhub/agent-files/internal/state"
-	"vcontrolhub/agent-files/internal/supervise"
 	"vcontrolhub/agent-files/internal/transport"
 )
 
@@ -236,120 +235,6 @@ func TestGracefulShutdownFlush(t *testing.T) {
 	}
 	if result, err := a.store.Recover(); err != nil || result != nil {
 		t.Fatal("pending after ack", err)
-	}
-}
-
-func TestUpdateDrainWaitsForDurableCommandReceipt(t *testing.T) {
-	var polls atomic.Int32
-	a, ctx, cancel := fixture(t, func(p request) (int, string) {
-		if polls.Add(1) == 1 {
-			return 200, offer
-		}
-		if p.Result == nil || p.Result.Stdout != "finished" || !p.Stopping {
-			t.Error("unexpected claim during drain")
-		}
-		return 200, idle
-	})
-	a.Activity = &supervise.Activity{}
-	started, finish := make(chan struct{}), make(chan struct{})
-	a.run = func(ctx context.Context, _ string, _ time.Duration) (exec.Output, error) {
-		close(started)
-		select {
-		case <-ctx.Done():
-			return exec.Output{}, ctx.Err()
-		case <-finish:
-			return exec.Output{Stdout: "finished"}, nil
-		}
-	}
-	done := make(chan error, 1)
-	go func() { done <- a.Run(ctx) }()
-	select {
-	case <-started:
-	case <-ctx.Done():
-		t.Fatal("command did not start")
-	}
-	deadline, stop := context.WithTimeout(ctx, 25*time.Millisecond)
-	defer stop()
-	if err := a.Activity.Drain(deadline); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatal("drained an active command", err)
-	}
-	a.Activity.Resume()
-	time.AfterFunc(50*time.Millisecond, func() { close(finish) })
-	if err := a.Activity.Drain(ctx); err != nil {
-		t.Fatal(err)
-	}
-	defer a.Activity.Resume()
-	result, err := a.store.Recover()
-	if err != nil || result == nil || result.Stdout != "finished" || polls.Load() != 1 {
-		t.Fatal("drain lost the receipt or allowed a new claim", result, err)
-	}
-	cancel()
-	if err := <-done; err != nil || polls.Load() != 2 {
-		t.Fatal("did not flush after cancellation", err)
-	}
-}
-
-func TestHeldAdmissionConfirmsWithoutClaimingAndTakesWorkOnceOpened(t *testing.T) {
-	admission := supervise.NewHeldAdmission()
-	var stopping, admitted, ran atomic.Int32
-	firstAdmitted := make(chan time.Time, 1)
-	a, ctx, _ := fixture(t, func(p request) (int, string) {
-		if p.Stopping {
-			stopping.Add(1)
-			// The hub hands a stopping poll no job and asks for the next poll much later.
-			return 200, `{"pollAfterMs":30000,"job":null}`
-		}
-		if admission.Held() {
-			t.Error("polled for work while the activation was unconfirmed")
-		}
-		switch admitted.Add(1) {
-		case 1:
-			firstAdmitted <- time.Now()
-			return 200, offer
-		default:
-			if p.Result == nil || p.Result.Stdout != "ran" {
-				t.Error("missing receipt")
-			}
-			return 401, ""
-		}
-	})
-	a.Admission = admission
-	confirmed := make(chan struct{}, 1)
-	a.OnPoll = func() {
-		select {
-		case confirmed <- struct{}{}:
-		default:
-		}
-	}
-	a.run = func(context.Context, string, time.Duration) (exec.Output, error) {
-		ran.Add(1)
-		return exec.Output{Stdout: "ran"}, nil
-	}
-	done := make(chan error, 1)
-	go func() { done <- a.Run(ctx) }()
-	select {
-	case <-confirmed:
-	case <-ctx.Done():
-		t.Fatal("the held runner did not confirm readiness")
-	}
-	// Between the hub's polls a held runner only looks at its admission.
-	time.Sleep(5 * supervise.AdmissionRecheck)
-	if stopping.Load() != 1 || admitted.Load() != 0 || ran.Load() != 0 {
-		t.Fatal("polled again or took work while held", stopping.Load(), admitted.Load(), ran.Load())
-	}
-	opened := time.Now()
-	admission.Open()
-	select {
-	case at := <-firstAdmitted:
-		// Well inside the 30 seconds the hub asked for, also under the race detector.
-		if at.Sub(opened) > 5*time.Second {
-			t.Fatal("work admission waited for the hub's poll interval", at.Sub(opened))
-		}
-	case <-ctx.Done():
-		t.Fatal("no poll for work after the admission opened")
-	}
-	if err := <-done; !errors.Is(err, transport.ErrRevoked) || ran.Load() != 1 || stopping.Load() != 1 {
-		t.Fatal(err, ran.Load(), stopping.Load())
 	}
 }
 

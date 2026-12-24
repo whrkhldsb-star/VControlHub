@@ -102,6 +102,7 @@ const WINDOWS_AGENT_PATHS = [
  */
 function windowsAgentRemovalSteps(taskName: string) {
   return [
+    // compat(remove by 2027-06-30): vch-agent-recover, vch-agent-update and vch-agent-update.exe are of a former update channel.
     `foreach ($name in @('vch-agent-recover','vch-agent-update','VControlHub-Agent-Update','vch-agent','VControlHub-Agent',${powershellLiteral(taskName)})) {`,
     "  if (Get-ScheduledTask -TaskName $name -TaskPath '\\' -ErrorAction SilentlyContinue) {",
     "    Stop-ScheduledTask -TaskName $name -TaskPath '\\'",
@@ -109,7 +110,7 @@ function windowsAgentRemovalSteps(taskName: string) {
     "    Unregister-ScheduledTask -TaskName $name -TaskPath '\\' -Confirm:$false",
     "  }",
     "}",
-    // vch-agent.exe.prev is the build the updater keeps to roll a failed upgrade back.
+    // vch-agent.exe.prev is the build an update keeps until the new one runs.
     `foreach ($path in @($stamp, "$dir\\agent.ps1", "$dir\\${SCRIPT_AGENT_CREDENTIAL_FILE}", $config, "$native\\vch-agent.exe", "$native\\vch-agent.exe.prev", "$native\\vch-agent-update.exe")) {`,
     "  if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }",
     "}",

@@ -71,7 +71,7 @@ describe.skipIf(process.platform !== "win32")("updating a native Windows Agent i
 		const [status] = await once(child, "close") as [number | null];
 		return { status, stdout: stdout.trim(), stderr: stderr.trim() };
 	}
-	function installed(name: string, agentConfig: object) {
+	function installed(name: string, agentConfig: object = {}) {
 		const programFiles = join(root, name);
 		const dir = join(programFiles, "VControlHub");
 		mkdirSync(dir, { recursive: true });
@@ -93,7 +93,7 @@ describe.skipIf(process.platform !== "win32")("updating a native Windows Agent i
 		};
 
 		it("downloads and checks the pinned build, then hands over to a SYSTEM task", async () => {
-			const { programFiles, dir } = installed("job", {});
+			const { programFiles, dir } = installed("job");
 			reply = { status: 200, body: program };
 			const result = await job(programFiles);
 			expect(result, result.stderr).toMatchObject({ status: 0, stderr: "" });
@@ -106,11 +106,10 @@ describe.skipIf(process.platform !== "win32")("updating a native Windows Agent i
 		}, 60_000);
 
 		it.each([
-			["the download is another file", {}, Buffer.from("something else"), 200, "The download is not the build this hub pins."],
-			["the download fails", {}, "gone", 404, "404"],
-			["the Agent has a signed channel of its own", { update: { enabled: true } }, program, 200, "This Agent updates itself from its own signed channel."],
-		])("changes nothing and says why when %s", async (name, agentConfig, body, status, message) => {
-			const { programFiles, dir } = installed(name, agentConfig);
+			["the download is another file", Buffer.from("something else"), 200, "The download is not the build this hub pins."],
+			["the download fails", "gone", 404, "404"],
+		])("changes nothing and says why when %s", async (name, body, status, message) => {
+			const { programFiles, dir } = installed(name);
 			reply = { status, body };
 			const result = await job(programFiles);
 			expect(result.status).toBe(1);

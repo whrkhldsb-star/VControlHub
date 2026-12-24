@@ -7,6 +7,7 @@ import { shellQuote } from "@/lib/shell-quote";
 export const CLEANUP_CONFIRMED = "VCH_AGENT_REMOVED";
 export const AGENT_SSH_CLEANUP_SCRIPT = [
   "set -eu",
+  // compat(remove by 2027-06-30): the recover and update units, vch-agent.prev and vch-agent-recovery are of a former update channel.
   "units='vch-agent-recover.service vch-agent-update.service vch-agent.service vcontrolhub-agent.service'",
   "for unit in $units; do",
   '  if [ -e "/etc/systemd/system/$unit" ] || systemctl is-active --quiet "$unit"; then',
@@ -15,7 +16,6 @@ export const AGENT_SSH_CLEANUP_SCRIPT = [
   '  rm -f -- "/etc/systemd/system/$unit"',
   "done",
   "rm -rf /opt/vcontrolhub-agent",
-  // vch-agent.prev is the build the updater keeps to roll a failed upgrade back.
   "rm -f -- /etc/vcontrolhub/agent.json /usr/local/bin/vch-agent /usr/local/bin/vch-agent.prev /usr/local/bin/vch-agent-recovery",
   "rm -rf -- /var/lib/vch-agent",
   "systemctl daemon-reload",

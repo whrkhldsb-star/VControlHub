@@ -247,7 +247,6 @@ jobs:
               export GOOS="$os" GOARCH="$arch"
               go build -trimpath -o "$RUNNER_TEMP/vch-files-$os-$arch" .
               go build -trimpath -o "$RUNNER_TEMP/vch-agent-$os-$arch" ./cmd/vch-agent
-              go build -trimpath -o "$RUNNER_TEMP/vch-manifest-$os-$arch" ./cmd/vch-manifest
             done
           done
 

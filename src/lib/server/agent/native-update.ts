@@ -87,7 +87,6 @@ export function nativeAgentUpdateCommand(hub: string, release: NativeWindowsAgen
     "$ProgressPreference='SilentlyContinue'",
     POWERSHELL_ENABLE_TLS12,
     "$dir=Join-Path $env:ProgramFiles 'VControlHub'",
-    "if((Get-Content -Raw -LiteralPath (Join-Path $dir 'agent.json')|ConvertFrom-Json).update.enabled){throw 'This Agent updates itself from its own signed channel.'}",
     "$next=Join-Path $dir 'vch-agent.next.exe'",
     `$p=if($env:PROCESSOR_ARCHITECTURE -eq 'ARM64'){${program("arm64")}}else{${program("amd64")}}`,
     "(New-Object Net.WebClient).DownloadFile($p[0],$next)",

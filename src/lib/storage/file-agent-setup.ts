@@ -68,7 +68,7 @@ export function buildFileAgentCommands(input: FileAgentSetupInput) {
   const allowInsecureHttp = input.hub.startsWith("http://");
   const instance = fileAgentInstance(input.platform, input.nodeId);
   if (input.platform === "windows") {
-    return buildWindowsAgentTask("vch-files", false, { json: config, allowInsecureHttp, suffix: instance.suffix });
+    return buildWindowsAgentTask("vch-files", { json: config, allowInsecureHttp, suffix: instance.suffix });
   }
   return [
     "(",

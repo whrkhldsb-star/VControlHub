@@ -29,6 +29,24 @@ func nextRefusal(last time.Duration) time.Duration {
 	}
 }
 
+// Poll asks again and again, after as long as each answer says, until the
+// context ends or an answer ends the channel.
+func Poll(ctx context.Context, ask func() (time.Duration, error)) error {
+	for ctx.Err() == nil {
+		delay, err := ask()
+		if err != nil {
+			return err
+		}
+		if delay > 0 {
+			select {
+			case <-ctx.Done():
+			case <-time.After(delay):
+			}
+		}
+	}
+	return nil
+}
+
 // Run lets an unresolved process termination stop just this executor. A
 // short-lived failure after a healthy run gets a fresh delay.
 func Run(ctx context.Context, channel string, run func() error) error {

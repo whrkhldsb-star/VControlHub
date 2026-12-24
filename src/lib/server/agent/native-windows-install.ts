@@ -24,9 +24,8 @@ const RUNNING_SECONDS = 5;
 /**
  * Installer served by GET /api/agent/v1/bootstrap for a unified credential of a Windows server. It obtains the pinned
  * program and checks it before it changes anything, lets the hub confirm that the running Agent (script or native)
- * drained, replaces it, and starts vch-agent as a SYSTEM task without update helpers: no signed update manifest exists
- * yet. Running it again after a failure repeats every step. Null while no build is pinned or the hub is not an HTTPS
- * origin, which the Agent would refuse.
+ * drained, replaces it, and starts vch-agent as a SYSTEM task. Running it again after a failure repeats every step.
+ * Null while no build is pinned or the hub is not an HTTPS origin, which the Agent would refuse.
  */
 export function buildNativeWindowsAgentInstaller(hubUrl: string) {
   const release = nativeWindowsAgentRelease();
@@ -56,7 +55,7 @@ export function buildNativeWindowsAgentInstaller(hubUrl: string) {
     "}",
     "[IO.File]::WriteAllBytes($binary, $bytes)",
     `[IO.File]::WriteAllText($config, ${powershellLiteral(agentConfig)}.Replace(${powershellLiteral(CREDENTIAL_SLOT)}, $Token))`,
-    ...windowsAgentTaskSteps("vch-agent", false),
+    ...windowsAgentTaskSteps("vch-agent"),
     "# The Agent ends within a second when it refuses its configuration or the hub refuses its credential.",
     "$running = 0",
     `for ($i = 0; $i -lt 30 -and $running -lt ${RUNNING_SECONDS}; $i++) {`,

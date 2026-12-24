@@ -5,7 +5,7 @@ import { load } from "js-yaml";
 import { describe, expect, it } from "vitest";
 
 describe("release workflow", () => {
-  it("pins both Go jobs, uses Bash on Windows, and stamps the unsigned native preview", async () => {
+  it("pins both Go jobs, uses Bash on Windows, and stamps the native Agents with the version", async () => {
     const [ci, release] = await Promise.all(["ci", "release"].map(name =>
       readFile(path.resolve(process.cwd(), ".github/workflows", name + ".yml"), "utf8"),
     ));
@@ -16,7 +16,6 @@ describe("release workflow", () => {
     expect(release).toContain("persist-credentials: false");
     expect(release).toContain("go-version-file: agent-files/go.mod");
     expect(release).toContain('-ldflags "-s -w -X main.version=${GITHUB_REF_NAME#v}"');
-    expect(release).toMatch(/vch-agent-\*.*unsigned preview.*vch-files-\*.*offline Ed25519/);
   });
 
   it("checks a commit that CI has not found green, and only that", async () => {

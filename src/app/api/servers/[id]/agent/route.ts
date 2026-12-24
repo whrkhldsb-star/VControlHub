@@ -9,7 +9,6 @@ import { apiError } from "@/lib/http/api-error";
 import { revalidatePath } from "next/cache";
 import { serverProfileTeamWhere } from "@/lib/auth/team-scope";
 import { findManagedProfile } from "@/lib/server/profile-management";
-import { agentUpdateSource } from "@/lib/server/agent/unified-config";
 import { serverIdFrom, type ServerContext } from "../../mutation";
 
 export async function POST(request: Request, context: ServerContext) {
@@ -18,8 +17,7 @@ export async function POST(request: Request, context: ServerContext) {
     enforceExpectedTeam: true,
     rateLimit: GENERAL_WRITE_LIMIT,
     bodySchema: z.discriminatedUnion("operation", [
-      z.object({ operation: z.enum(["reinstall", "install-command", "native-install-command", "update-native-agent"]) }),
-      z.object({ operation: z.literal("unified-config"), update: agentUpdateSource.optional() }),
+      z.object({ operation: z.enum(["reinstall", "install-command", "native-install-command", "update-native-agent", "unified-config"]) }),
       // Write fences left by an unmounted or replaced share. The first call answers 409 with their count and
       // digest; the second confirms that the old file Agent stopped, with that digest.
       z.object({
@@ -44,7 +42,7 @@ export async function POST(request: Request, context: ServerContext) {
 
     if (body.operation === "unified-config") {
       const { prepareUnifiedAgentInstall } = await import("@/lib/server/agent-service");
-      const installation = await prepareUnifiedAgentInstall(serverId, session, body.update);
+      const installation = await prepareUnifiedAgentInstall(serverId, session);
       return jsonResponse(installation, { headers: { "Cache-Control": "private, no-store" } });
     }
 

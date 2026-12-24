@@ -81,15 +81,9 @@ func poll(ctx context.Context, client *http.Client, endpoint, token, rootIdentit
 
 // Pairing runs one credential and one resolved root, independent of other channels.
 type Pairing struct {
-	OnPoll   func()
-	Activity *supervise.Activity
-	// Admission, while held, keeps this share from claiming a write: a poll
-	// may hand out any queued job. Readiness and receipt polls report the
-	// share as read-only until admission opens.
-	Admission *supervise.Admission
-	Hub       string
-	Token     string
-	Writable  bool
+	Hub      string
+	Token    string
+	Writable bool
 }
 
 func (cfg Pairing) Run(ctx context.Context, root *os.Root) error {
@@ -135,25 +129,14 @@ func (cfg Pairing) Run(ctx context.Context, root *os.Root) error {
 	var lastCleanup time.Time
 	var warning transport.Warning
 	disconnected := false
-	// A held share that confirms readiness polls at its usual pace and looks at
-	// the admission in between, so it reports itself writable once it opens.
-	var heldPollDue time.Time
-	return cfg.Activity.Poll(ctx, func() (time.Duration, error) {
-		held := cfg.Admission.Held()
-		if held && ((cfg.OnPoll == nil && pending == nil) || time.Now().Before(heldPollDue)) {
-			return supervise.AdmissionRecheck, nil
-		}
-		// The hub hands a read-only share reads alone, and the share refuses a
-		// write it was handed anyway.
-		active := s
-		active.writable = s.writable && !held
+	return supervise.Poll(ctx, func() (time.Duration, error) {
 		// Recovery can restore public names or finish a recursive deletion.
-		if active.writable && time.Since(lastCleanup) > time.Hour {
-			active.cleanup(time.Now())
+		if s.writable && time.Since(lastCleanup) > time.Hour {
+			s.cleanup(time.Now())
 			lastCleanup = time.Now()
 		}
 		pollStarted := time.Now()
-		reply, err := poll(ctx, client, endpoint, cfg.Token, rootIdentity, active.writable, pending)
+		reply, err := poll(ctx, client, endpoint, cfg.Token, rootIdentity, s.writable, pending)
 		if errors.Is(err, transport.ErrRevoked) {
 			return 0, err // the receipt stays pending for a hub that accepts the pairing again
 		}
@@ -163,9 +146,6 @@ func (cfg Pairing) Run(ctx context.Context, root *os.Root) error {
 		}
 		if err == nil {
 			retry.Reset()
-			if cfg.OnPoll != nil {
-				cfg.OnPoll()
-			}
 			if disconnected {
 				log.Print("file Agent: connected to the hub again")
 				disconnected = false
@@ -184,7 +164,7 @@ func (cfg Pairing) Run(ctx context.Context, root *os.Root) error {
 			if reply.Job != nil {
 				reply.Job.Operation.deadline = pollStarted.Add(time.Duration(reply.Job.RemainingMs) * time.Millisecond)
 				reply.Job.Operation.jobID = reply.Job.ID
-				answer, err := active.dispatch(ctx, *reply.Job)
+				answer, err := s.dispatch(ctx, *reply.Job)
 				if err != nil {
 					answer = result{Error: errorCode(err)}
 				}
@@ -202,10 +182,6 @@ func (cfg Pairing) Run(ctx context.Context, root *os.Root) error {
 					disconnected = true
 				}
 			}
-		}
-		if held {
-			heldPollDue = time.Now().Add(delay)
-			return supervise.AdmissionRecheck, nil
 		}
 		return delay, nil
 	})
