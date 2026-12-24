@@ -236,25 +236,9 @@ const { enqueueDownloadExecutionJobMock } = vi.hoisted(() => {
     const fallbackUrl = "https://example.com/file.iso";
     const fallbackPath = "/srv/cloud/downloads";
     if (mode === "aria2_relay") {
-      void executeAria2RelayDownload(
-        taskId,
-        serverForExec,
-        [task?.url ?? fallbackUrl],
-        task?.targetPath ?? fallbackPath,
-        task?.fileName ?? null,
-        task?.maxSpeedKb ?? null,
-        task?.createdBy ?? undefined,
-      ).catch(() => {});
+      void executeAria2RelayDownload({ taskId, server: serverForExec, urls: [task?.url ?? fallbackUrl], targetPath: task?.targetPath ?? fallbackPath, fileName: task?.fileName ?? null, maxSpeedKb: task?.maxSpeedKb ?? null, userId: task?.createdBy ?? undefined }).catch(() => {});
     } else {
-      void executeDirectDownload(
-        taskId,
-        serverForExec,
-        task?.url ?? fallbackUrl,
-        task?.targetPath ?? fallbackPath,
-        task?.fileName ?? null,
-        task?.createdBy ?? undefined,
-        sourceResolution,
-      ).catch(() => {});
+      void executeDirectDownload({ taskId, server: serverForExec, url: task?.url ?? fallbackUrl, targetPath: task?.targetPath ?? fallbackPath, fileName: task?.fileName ?? null, userId: task?.createdBy ?? undefined, sourceResolution }).catch(() => {});
     }
     return { id: `job-test-${taskId}`, type: "download.execute", status: "PENDING" };
   };
@@ -418,25 +402,9 @@ describe("/api/downloads", () => {
         const fallbackUrl = "https://example.com/file.iso";
         const fallbackPath = "/srv/cloud/downloads";
         if (mode === "aria2_relay") {
-          void executeAria2RelayDownload(
-            taskId,
-            serverForExec,
-            [task?.url ?? fallbackUrl],
-            task?.targetPath ?? fallbackPath,
-            task?.fileName ?? null,
-            task?.maxSpeedKb ?? null,
-            task?.createdBy ?? undefined,
-          ).catch(() => {});
+          void executeAria2RelayDownload({ taskId, server: serverForExec, urls: [task?.url ?? fallbackUrl], targetPath: task?.targetPath ?? fallbackPath, fileName: task?.fileName ?? null, maxSpeedKb: task?.maxSpeedKb ?? null, userId: task?.createdBy ?? undefined }).catch(() => {});
         } else {
-          void executeDirectDownload(
-            taskId,
-            serverForExec,
-            task?.url ?? fallbackUrl,
-            task?.targetPath ?? fallbackPath,
-            task?.fileName ?? null,
-            task?.createdBy ?? undefined,
-            sourceResolution,
-          ).catch(() => {});
+          void executeDirectDownload({ taskId, server: serverForExec, url: task?.url ?? fallbackUrl, targetPath: task?.targetPath ?? fallbackPath, fileName: task?.fileName ?? null, userId: task?.createdBy ?? undefined, sourceResolution }).catch(() => {});
         }
         return { id: `job-test-${taskId}`, type: "download.execute", status: "PENDING" };
       },

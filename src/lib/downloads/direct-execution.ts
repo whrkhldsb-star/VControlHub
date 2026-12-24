@@ -37,20 +37,21 @@ import {
 
 /* ── Direct download (HTTP/HTTPS) on remote VPS ────────── */
 
-export async function executeDirectDownload(
-taskId: string,
-server: DownloadServer,
-url: string,
-targetPath: string,
-fileName?: string | null,
-userId?: string,
-sourceResolution?: DownloadSourceResolution,
-/** The creator's storage limits; the remote script enforces the largest allowed size. */
-limits?: StorageWriteCapacity,
-/** The task's speed limit in KB/s, applied by curl on the VPS. */
-maxSpeedKb?: number | null,
-signal?: AbortSignal,
-) {
+export async function executeDirectDownload(input: {
+ taskId: string;
+ server: DownloadServer;
+ url: string;
+ targetPath: string;
+ fileName?: string | null;
+ userId?: string;
+ sourceResolution?: DownloadSourceResolution;
+ /** The creator's storage limits; the remote script enforces the largest allowed size. */
+ limits?: StorageWriteCapacity;
+ /** The task's speed limit in KB/s, applied by curl on the VPS. */
+ maxSpeedKb?: number | null;
+ signal?: AbortSignal;
+}) {
+ const { taskId, server, url, targetPath, fileName, userId, sourceResolution, limits, maxSpeedKb, signal } = input;
  signal?.throwIfAborted();
  const teamId = await loadDownloadTeamId(taskId);
  let sshParams: Awaited<ReturnType<typeof buildSshParamsFromServer>> | null = null;

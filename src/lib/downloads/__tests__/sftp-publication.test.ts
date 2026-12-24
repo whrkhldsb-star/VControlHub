@@ -65,8 +65,7 @@ describe("SFTP relay publication", () => {
     mocks.open.mockImplementation(async (_ssh, _remote, _prefix, _digest, _local, commit) => commit(mocks.rename));
   });
   afterEach(async () => { await rm(temp, { recursive: true, force: true }); });
-  const publish = () => executeAria2RelayDownload("task", server, ["https://example.test/file"], "/drive",
-    null, null, "user", undefined, undefined, true, { id: "job", workerId: "worker", attempts: 2 });
+  const publish = () => executeAria2RelayDownload({ taskId: "task", server, urls: ["https://example.test/file"], targetPath: "/drive", fileName: null, maxSpeedKb: null, userId: "user", stagedHttp: true, claim: { id: "job", workerId: "worker", attempts: 2 } });
 
   it("rejects a replaced job claim before acknowledging the remote rename", async () => {
     mocks.query.mockResolvedValueOnce([]);

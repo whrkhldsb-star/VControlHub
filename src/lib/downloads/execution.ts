@@ -263,20 +263,21 @@ async function failRelay(run: RelayRun, error: unknown) {
  } catch (err) { if (err instanceof LeaseLostError) throw err; logError("[DownloadAPI] Failed to update task status after relay failure:", err); }
 }
 
-export async function executeAria2RelayDownload(
- taskId: string,
- server: DownloadServer,
- urls: string[],
- targetPath: string,
- fileName?: string | null,
- maxSpeedKb?: number | null,
- userId?: string,
- signal?: AbortSignal,
+export async function executeAria2RelayDownload(input: {
+ taskId: string;
+ server: DownloadServer;
+ urls: string[];
+ targetPath: string;
+ fileName?: string | null;
+ maxSpeedKb?: number | null;
+ userId?: string;
+ signal?: AbortSignal;
  /** The creator's storage limits for the target; the relay knows the real sizes before publishing. */
- limits?: StorageWriteCapacity,
- stagedHttp = false,
- claim?: DownloadClaim,
-) {
+ limits?: StorageWriteCapacity;
+ stagedHttp?: boolean;
+ claim?: DownloadClaim;
+}) {
+ const { taskId, server, urls, targetPath, fileName, maxSpeedKb, userId, signal, limits, stagedHttp = false, claim } = input;
  if (stagedHttp && server.storageNode && !server.agentStorageNodeId) {
   return receiveAgentHttpDownload({ taskId, serverId: server.id, nodeId: server.storageNode.id, url: urls[0]!,
    targetPath, fileName, maxSpeedKb, signal, limits, claim,

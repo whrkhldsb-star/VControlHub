@@ -46,8 +46,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("recording a
       url: "https://fixture.invalid/item.iso", targetPath: "/drive" } });
     const job = await prisma.job.create({ data: { type: "download.execute", title: taskId, payload: { taskId }, status: "RUNNING",
       workerId: id, attempts: 1, leaseExpiresAt: new Date(Date.now() + 600_000) } });
-    await executeAria2RelayDownload(taskId, server, ["https://fixture.invalid/item.iso"], "/drive", null, null, id, undefined,
-      undefined, false, { id: job.id, workerId: id, attempts: 1 });
+    await executeAria2RelayDownload({ taskId, server, urls: ["https://fixture.invalid/item.iso"], targetPath: "/drive", fileName: null, maxSpeedKb: null, userId: id, stagedHttp: false, claim: { id: job.id, workerId: id, attempts: 1 } });
     return prisma.downloadTask.findUniqueOrThrow({ where: { id: taskId } });
   };
 

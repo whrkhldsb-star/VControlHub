@@ -119,7 +119,7 @@ describe("executeAria2RelayDownload claim ordering", () => {
       .mockResolvedValueOnce({ status: "FAILED", aria2Gid: null });
     prismaMock.downloadTask.updateMany.mockResolvedValueOnce({ count: 0 });
 
-    await executeAria2RelayDownload("task-1", server, ["http://x/f"], "/target");
+    await executeAria2RelayDownload({ taskId: "task-1", server, urls: ["http://x/f"], targetPath: "/target" });
 
     expect(aria2.addUri).not.toHaveBeenCalled();
     expect(fsMock.rm).not.toHaveBeenCalled(); // tempDir never wiped
@@ -134,7 +134,7 @@ describe("executeAria2RelayDownload claim ordering", () => {
     aria2.tellStatus.mockResolvedValue({ status: "complete", completedLength: "0", totalLength: "0", downloadSpeed: "0" });
     fsMock.readdir.mockResolvedValue([]); // completed but no file -> terminal, exits fast
 
-    const p = executeAria2RelayDownload("task-2", server, ["http://x/f"], "/target");
+    const p = executeAria2RelayDownload({ taskId: "task-2", server, urls: ["http://x/f"], targetPath: "/target" });
     await vi.advanceTimersByTimeAsync(6000); // release the 5s poll sleep so the loop terminates
     await p;
 
@@ -160,7 +160,7 @@ describe("executeAria2RelayDownload claim ordering", () => {
     prismaMock.downloadTask.findUnique.mockResolvedValueOnce({ teamId: "team-1" })
       .mockResolvedValue({ status: "RUNNING", aria2Gid: gid, transferManifest: null });
     aria2.tellStatus.mockRejectedValueOnce(new Error("GID is not found"));
-    const run = executeAria2RelayDownload("reserved", server, ["https://fixture.invalid/file"], "/target");
+    const run = executeAria2RelayDownload({ taskId: "reserved", server, urls: ["https://fixture.invalid/file"], targetPath: "/target" });
     await vi.advanceTimersByTimeAsync(5000);
     await run;
     expect(aria2.addUri).not.toHaveBeenCalled();
@@ -177,7 +177,7 @@ describe("executeAria2RelayDownload claim ordering", () => {
     prismaMock.downloadTask.findUnique.mockResolvedValueOnce({ teamId: "team-1" })
       .mockResolvedValue({ status: "RUNNING", aria2Gid: gid, transferManifest: { phase: "reserved" } });
     aria2.tellStatus.mockRejectedValueOnce(new Aria2GidNotFoundError("Missing transfer"));
-    const run = executeAria2RelayDownload("reserved", server, ["https://fixture.invalid/file"], "/target");
+    const run = executeAria2RelayDownload({ taskId: "reserved", server, urls: ["https://fixture.invalid/file"], targetPath: "/target" });
     await vi.advanceTimersByTimeAsync(5000);
     await run;
     expect(aria2.addUri).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.objectContaining({ gid }));
@@ -190,7 +190,7 @@ describe("executeAria2RelayDownload claim ordering", () => {
       .mockResolvedValue({ status: "RUNNING", aria2Gid: gid, transferManifest: { phase: "reserved" } });
     aria2.tellStatus.mockRejectedValueOnce(new Error(`GID ${gid} is not found`));
 
-    await expect(executeAria2RelayDownload("reserved", server, ["https://fixture.invalid/file"], "/target"))
+    await expect(executeAria2RelayDownload({ taskId: "reserved", server, urls: ["https://fixture.invalid/file"], targetPath: "/target" }))
       .rejects.toThrow("Aria2 launch acknowledgement unavailable");
     expect(aria2.addUri).not.toHaveBeenCalled();
     expect(prismaMock.downloadTask.updateMany).toHaveBeenCalledOnce();
@@ -201,7 +201,7 @@ describe("executeAria2RelayDownload claim ordering", () => {
     const lease = new AbortController();
     prismaMock.downloadTask.findUnique.mockResolvedValueOnce({ teamId: "team-1" }).mockResolvedValue({ status: "RUNNING" });
     aria2.tellStatus.mockImplementationOnce(async () => { lease.abort(); throw new Error("status unavailable"); });
-    const run = executeAria2RelayDownload("lease", server, ["https://fixture.invalid/file"], "/target", null, null, undefined, lease.signal);
+    const run = executeAria2RelayDownload({ taskId: "lease", server, urls: ["https://fixture.invalid/file"], targetPath: "/target", fileName: null, maxSpeedKb: null, signal: lease.signal });
     const settled = expect(run).rejects.toThrow();
     await vi.advanceTimersByTimeAsync(5000);
     await settled;
@@ -215,8 +215,7 @@ describe("executeDirectDownload claim ordering", () => {
   it.each(["ETIMEDOUT", "ECONNREFUSED", "EHOSTUNREACH"])("explains a target SSH failure (%s) without exposing connection details", async code => {
     const message = code === "ETIMEDOUT" ? "SSH handshake timed out" : "connect to internal.example";
     ssh.resolveRemoteRealPath.mockRejectedValueOnce(Object.assign(new Error(message), { code }));
-    await executeDirectDownload("offline", server, "https://fixture.invalid/file", "/data/target", "file", undefined,
-      { hostname: "fixture.invalid", address: "192.0.2.1", port: 443 });
+    await executeDirectDownload({ taskId: "offline", server, url: "https://fixture.invalid/file", targetPath: "/data/target", fileName: "file", sourceResolution: { hostname: "fixture.invalid", address: "192.0.2.1", port: 443 } });
     const { data } = prismaMock.downloadTask.updateMany.mock.calls.at(-1)![0];
     expect(data.status).toBe("FAILED");
     expect(data.errorMessage).toMatch(/目标服务器.*SSH.*端口.*防火墙/);
@@ -227,8 +226,7 @@ describe("executeDirectDownload claim ordering", () => {
 
   it("does not attribute a source timeout to the target SSH server", async () => {
     vi.mocked(resolveDownloadRedirects).mockRejectedValueOnce(Object.assign(new Error("private source"), { code: "ETIMEDOUT" }));
-    await executeDirectDownload("source", server, "https://fixture.invalid/file", "/data/target", "file", undefined,
-      { hostname: "fixture.invalid", address: "192.0.2.1", port: 443 });
+    await executeDirectDownload({ taskId: "source", server, url: "https://fixture.invalid/file", targetPath: "/data/target", fileName: "file", sourceResolution: { hostname: "fixture.invalid", address: "192.0.2.1", port: 443 } });
     const { data } = prismaMock.downloadTask.updateMany.mock.calls.at(-1)![0];
     expect(data.status).toBe("FAILED");
     expect(data.errorMessage).not.toMatch(/private source|SSH/);
@@ -239,8 +237,7 @@ describe("executeDirectDownload claim ordering", () => {
     prismaMock.downloadTask.updateMany.mockResolvedValueOnce({ count: 0 });
     prismaMock.downloadTask.findUnique.mockResolvedValueOnce({ teamId: "team" }).mockResolvedValueOnce({ status: "RUNNING", transferManifest: reserved });
     ssh.execRemoteCommand.mockResolvedValueOnce({ stdout: receipt, exitCode: 0 }).mockResolvedValue({ stdout: "4321", exitCode: 0 });
-    await executeDirectDownload("reserved", server, "https://fixture.invalid/file", "/data/target", "file", undefined,
-      { hostname: "fixture.invalid", address: "192.0.2.1", port: 443 });
+    await executeDirectDownload({ taskId: "reserved", server, url: "https://fixture.invalid/file", targetPath: "/data/target", fileName: "file", sourceResolution: { hostname: "fixture.invalid", address: "192.0.2.1", port: 443 } });
     expect(ssh.execRemoteCommand).toHaveBeenCalledTimes(receipt ? 1 : 2);
     expect(prismaMock.downloadTask.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({
       data: expect.objectContaining({ pid: receipt ? 1234 : 4321, transferManifest: { ...reserved, ...(!receipt && { receiptVersion: 2 }), phase: "dispatched" } }),
@@ -252,26 +249,24 @@ describe("executeDirectDownload claim ordering", () => {
     prismaMock.downloadTask.updateMany.mockResolvedValueOnce({ count: 0 });
     prismaMock.downloadTask.findUnique.mockResolvedValueOnce({ teamId: "team" }).mockResolvedValueOnce({ status: "RUNNING", transferManifest: reserved });
     ssh.execRemoteCommand.mockRejectedValueOnce(new Error("temporarily offline"));
-    await expect(executeDirectDownload("reserved", server, "https://fixture.invalid/file", "/data/target", "file", undefined,
-      { hostname: "fixture.invalid", address: "192.0.2.1", port: 443 })).rejects.toThrow("temporarily offline");
+    await expect(executeDirectDownload({ taskId: "reserved", server, url: "https://fixture.invalid/file", targetPath: "/data/target", fileName: "file", sourceResolution: { hostname: "fixture.invalid", address: "192.0.2.1", port: 443 } })).rejects.toThrow("temporarily offline");
     expect(prismaMock.downloadTask.updateMany).toHaveBeenCalledOnce();
   });
   it("does not spawn a remote process when the task is not PENDING", async () => {
     prismaMock.downloadTask.updateMany.mockResolvedValueOnce({ count: 0 }); // claim miss
 
-    await executeDirectDownload("task-3", server, "http://x/f", "/data/target", null, undefined, {
+    await executeDirectDownload({ taskId: "task-3", server, url: "http://x/f", targetPath: "/data/target", fileName: null, sourceResolution: {
       hostname: "x",
       address: "1.2.3.4",
       port: 443,
-    });
+    } });
 
     expect(ssh.execRemoteCommand).not.toHaveBeenCalled(); // no mkdir, no spawn
   });
 
   it("rejects a target redirected outside the physical root before launching curl", async () => {
     ssh.resolveRemoteRealPath.mockResolvedValueOnce("/storage").mockResolvedValueOnce("/outside/file");
-    await executeDirectDownload("task-link", server, "http://x/file", "/data/target", "file", undefined,
-      { hostname: "x", address: "1.2.3.4", port: 80 });
+    await executeDirectDownload({ taskId: "task-link", server, url: "http://x/file", targetPath: "/data/target", fileName: "file", sourceResolution: { hostname: "x", address: "1.2.3.4", port: 80 } });
     expect(ssh.execRemoteCommand).not.toHaveBeenCalled();
     expect(prismaMock.downloadTask.updateMany).toHaveBeenLastCalledWith({
       where: { id: "task-link", status: "RUNNING" },
@@ -280,11 +275,11 @@ describe("executeDirectDownload claim ordering", () => {
   });
 
   it("claims before spawning and records the pid on success", async () => {
-    await executeDirectDownload("task-4", server, "http://x/f", "/data/target", null, undefined, {
+    await executeDirectDownload({ taskId: "task-4", server, url: "http://x/f", targetPath: "/data/target", fileName: null, sourceResolution: {
       hostname: "x",
       address: "1.2.3.4",
       port: 443,
-    });
+    } });
 
     const claimCall = prismaMock.downloadTask.updateMany.mock.calls[0]?.[0] as {
       where: { status: string };
@@ -310,11 +305,11 @@ describe("executeDirectDownload claim ordering", () => {
       .mockResolvedValueOnce({ count: 1 })
       .mockRejectedValueOnce(new Error("pid persistence unavailable"));
 
-    await executeDirectDownload("task-5", server, "http://x/f", "/data/target", "f", undefined, {
+    await executeDirectDownload({ taskId: "task-5", server, url: "http://x/f", targetPath: "/data/target", fileName: "f", sourceResolution: {
       hostname: "x",
       address: "1.2.3.4",
       port: 443,
-    });
+    } });
 
     expect(ssh.execRemoteCommand).toHaveBeenCalledTimes(2);
     const cleanupCall = (ssh.execRemoteCommand.mock.calls as unknown[][])[1]?.[0];
@@ -334,11 +329,11 @@ describe("executeDirectDownload claim ordering", () => {
       .mockResolvedValueOnce({ count: 0 }); // pid record: the row is CANCELLED now
     const { indexDownloadedFileEntry } = await import("@/lib/downloads/helpers");
 
-    await executeDirectDownload("task-6", server, "http://x/f", "/data/target", "f", undefined, {
+    await executeDirectDownload({ taskId: "task-6", server, url: "http://x/f", targetPath: "/data/target", fileName: "f", sourceResolution: {
       hostname: "x",
       address: "1.2.3.4",
       port: 443,
-    });
+    } });
 
     expect(ssh.execRemoteCommand).toHaveBeenCalledTimes(2);
     expect((ssh.execRemoteCommand.mock.calls as unknown[][])[1]?.[0]).toEqual(expect.objectContaining({ command: "STOP_CMD" }));
@@ -389,7 +384,7 @@ describe("executeDirectDownload with a redirecting link", () => {
       resolution: { hostname: "release-assets.githubusercontent.com", address: "185.199.108.133", port: 443 },
     });
 
-    await executeDirectDownload("task-r1", server, "https://github.com/cli/cli/releases/download/v2.62.0/gh_2.62.0_checksums.txt", "/data/target", null, undefined, resolution);
+    await executeDirectDownload({ taskId: "task-r1", server, url: "https://github.com/cli/cli/releases/download/v2.62.0/gh_2.62.0_checksums.txt", targetPath: "/data/target", fileName: null, sourceResolution: resolution });
 
     expect(buildDirectDownloadCommand).toHaveBeenCalledWith(expect.objectContaining({
       url: "https://release-assets.githubusercontent.com/github-production-release-asset/1/abc?sig=x",
@@ -402,7 +397,7 @@ describe("executeDirectDownload with a redirecting link", () => {
     vi.mocked(resolveDownloadRedirects).mockResolvedValueOnce({ ok: false, reason: "Redirect target rejected: private address" });
     vi.mocked(buildDirectDownloadCommand).mockClear();
 
-    await executeDirectDownload("task-r2", server, "https://example.com/file.zip", "/data/target", null, undefined, resolution);
+    await executeDirectDownload({ taskId: "task-r2", server, url: "https://example.com/file.zip", targetPath: "/data/target", fileName: null, sourceResolution: resolution });
 
     expect(buildDirectDownloadCommand).not.toHaveBeenCalled();
     expect(prismaMock.downloadTask.updateMany).toHaveBeenCalledWith({

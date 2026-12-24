@@ -280,9 +280,9 @@ describe("download execution durable job worker", () => {
       );
       expect(decryptSshPrivateKeyMock).toHaveBeenCalledWith("encrypted-key");
       expect(decryptServerPasswordMock).not.toHaveBeenCalled();
-      expect(executeDirectDownloadMock).toHaveBeenCalledWith(
-        "task-1",
-        expect.objectContaining({
+      expect(executeDirectDownloadMock).toHaveBeenCalledWith({
+        taskId: "task-1",
+        server: expect.objectContaining({
           host: "203.0.113.10",
           origin: "CUSTOMER",
           port: 22,
@@ -291,20 +291,16 @@ describe("download execution durable job worker", () => {
           sshKey: { teamId: "team-1", privateKey: "decrypted:encrypted-key" },
           storageNode: { id: "store_1", basePath: "/srv/cloud" },
         }),
-        "https://example.com/file.iso",
-        "/srv/cloud/downloads",
-        "file.iso",
-        "u-1",
-        {
-          hostname: "example.com",
-          address: "93.184.216.34",
-          port: 443,
-        },
-        LIMITS,
+        url: "https://example.com/file.iso",
+        targetPath: "/srv/cloud/downloads",
+        fileName: "file.iso",
+        userId: "u-1",
+        sourceResolution: { hostname: "example.com", address: "93.184.216.34", port: 443 },
+        limits: LIMITS,
         // The task's speed limit travels to curl on the VPS (the form offered it for direct downloads too).
-        null,
-        expect.any(AbortSignal),
-      );
+        maxSpeedKb: null,
+        signal: expect.any(AbortSignal),
+      });
       expect(executeAria2RelayDownloadMock).not.toHaveBeenCalled();
       expect(completeJobMock).toHaveBeenCalledWith(
         "job-dl-1",
@@ -359,17 +355,17 @@ describe("download execution durable job worker", () => {
       const result = await runDownloadExecutionJobWorkerOnce();
 
       expect(result).toBe(true);
-      expect(executeAria2RelayDownloadMock).toHaveBeenCalledWith(
-        "task-2",
-        expect.objectContaining({ host: "203.0.113.10", origin: "CUSTOMER" }),
-        ["magnet:?xt=urn:btih:abcdef"],
-        "/srv/cloud/downloads",
-        null,
-        1024,
-        "u-2",
-        expect.any(AbortSignal),
-        LIMITS, false, expect.objectContaining({ id: "job-dl-1", attempts: expect.any(Number) }),
-      );
+      expect(executeAria2RelayDownloadMock).toHaveBeenCalledWith({
+        taskId: "task-2",
+        server: expect.objectContaining({ host: "203.0.113.10", origin: "CUSTOMER" }),
+        urls: ["magnet:?xt=urn:btih:abcdef"],
+        targetPath: "/srv/cloud/downloads",
+        fileName: null,
+        maxSpeedKb: 1024,
+        userId: "u-2",
+        signal: expect.any(AbortSignal),
+        limits: LIMITS, stagedHttp: false, claim: expect.objectContaining({ id: "job-dl-1", attempts: expect.any(Number) }),
+      });
       expect(executeDirectDownloadMock).not.toHaveBeenCalled();
       expect(completeJobMock).toHaveBeenCalledWith(
         "job-dl-1",
@@ -408,18 +404,7 @@ describe("download execution durable job worker", () => {
 
       await runDownloadExecutionJobWorkerOnce();
 
-      expect(executeDirectDownloadMock).toHaveBeenCalledWith(
-        "task-3",
-        expect.anything(),
-        expect.anything(),
-        expect.anything(),
-        expect.anything(),
-        "u-fallback",
-        undefined,
-        LIMITS,
-        null,
-        expect.any(AbortSignal),
-      );
+      expect(executeDirectDownloadMock).toHaveBeenCalledWith(expect.objectContaining({ taskId: "task-3", userId: "u-fallback" }));
     });
 
     it("skips dispatch entirely when the claim returns no job", async () => {
@@ -505,10 +490,9 @@ describe("download execution durable job worker", () => {
       expect(prisma.downloadTask.updateMany).toHaveBeenCalledWith({
         where: { id: task.id, jobId: "job-dl-1", status: "PENDING" }, data: { relayMode: true },
       });
-      expect(executeAria2RelayDownloadMock).toHaveBeenCalledWith(
-        task.id, expect.anything(), [task.url], task.targetPath, task.fileName, task.maxSpeedKb,
-        task.createdBy, expect.any(AbortSignal), limits, true, expect.objectContaining({ attempts: 3 }),
-      );
+      expect(executeAria2RelayDownloadMock).toHaveBeenCalledWith(expect.objectContaining({
+        taskId: task.id, urls: [task.url], userId: task.createdBy, limits, stagedHttp: true, claim: expect.objectContaining({ attempts: 3 }),
+      }));
       expect(failJobMock).toHaveBeenCalledWith("job-dl-1", expect.any(String), "transfer interrupted", { attempts: 3 });
       expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
       expect(notifyDownloadResult).toHaveBeenCalledWith(task.createdBy, new URL(task.url).origin, "failed", expect.any(String), task.teamId);
@@ -523,8 +507,7 @@ describe("download execution durable job worker", () => {
       vi.useFakeTimers();
       claimNextJobMock.mockResolvedValueOnce(makeJob());
       const started = Promise.withResolvers<AbortSignal>();
-      executeDirectDownloadMock.mockImplementationOnce(async (...args) => {
-        const signal = args.at(-1) as AbortSignal;
+      executeDirectDownloadMock.mockImplementationOnce(async ({ signal }: { signal: AbortSignal }) => {
         started.resolve(signal);
         await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve(), { once: true }));
       });

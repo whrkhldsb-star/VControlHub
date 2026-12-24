@@ -316,31 +316,15 @@ async function handleClaimedJob({ job, claim, signal, reportProgress }: JobConte
 
     await reportProgress(`Running ${transfer} download ${taskId}`);
     if (payload.mode === "aria2_relay" || stagedHttp) {
-      await executeAria2RelayDownload(
-        payload.taskId,
-        serverForExec,
-        [task.url],
-        task.targetPath,
-        task.fileName,
-        task.maxSpeedKb,
-        payload.userId ?? task.createdBy ?? undefined,
-        signal,
-        limits,
-        stagedHttp, claim,
-      );
+      await executeAria2RelayDownload({
+        taskId: payload.taskId, server: serverForExec, urls: [task.url], targetPath: task.targetPath, fileName: task.fileName,
+        maxSpeedKb: task.maxSpeedKb, userId: payload.userId ?? task.createdBy ?? undefined, signal, limits, stagedHttp, claim,
+      });
     } else {
-      await executeDirectDownload(
-        payload.taskId,
-        serverForExec,
-        task.url,
-        task.targetPath,
-        task.fileName,
-        payload.userId ?? task.createdBy ?? undefined,
-        payload.sourceResolution,
-        limits,
-        task.maxSpeedKb,
-        signal,
-      );
+      await executeDirectDownload({
+        taskId: payload.taskId, server: serverForExec, url: task.url, targetPath: task.targetPath, fileName: task.fileName,
+        userId: payload.userId ?? task.createdBy ?? undefined, sourceResolution: payload.sourceResolution, limits, maxSpeedKb: task.maxSpeedKb, signal,
+      });
     }
 
     // Executors persist business failures and may resolve normally.
