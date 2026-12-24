@@ -8,6 +8,7 @@ import {
   updateConversation,
 } from "@/lib/ai/service";
 import { updateConversationSchema } from "@/lib/ai/schema";
+import { HOSTED_CHAT_TOKEN_PERMISSIONS } from "@/lib/ai/hosted-tools";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { z } from "zod";
@@ -24,7 +25,7 @@ export async function GET(
 ) {
   return withApiRoute(
     request,
-    { permission: "ai:chat", optionalTokenPermissions: ["ai:action:approve", "server:read", "server:ssh", "command:read", "command:create", "command:approve", "command:execute", "playbook:read", "playbook:run", "health:read"], rateLimit: GENERAL_READ_LIMIT, errorMessage: apiCopy("apiCopy.not.found.e3ebaa16"), errorStatus: 404 },
+    { permission: "ai:chat", optionalTokenPermissions: HOSTED_CHAT_TOKEN_PERMISSIONS, rateLimit: GENERAL_READ_LIMIT, errorMessage: apiCopy("apiCopy.not.found.e3ebaa16"), errorStatus: 404 },
     async ({ session }) => {
       const { id } = await params;
       const { before, beforeId } = parseSearchParams(request, z.object({

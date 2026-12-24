@@ -447,6 +447,15 @@ export const HOSTED_TOOLS: HostedTool[] = [
   },
 ];
 
+/**
+ * What a token may use in the assistant's routes besides ai:chat: every permission a tool names, and what deciding a card,
+ * running it and showing a playbook's steps take. Platform-only ones among them (backup:read) are never a token's.
+ */
+export const HOSTED_CHAT_TOKEN_PERMISSIONS: Permission[] = [...new Set<Permission>([
+  ...HOSTED_TOOLS.flatMap((tool) => tool.permissions),
+  "ai:action:approve", "command:approve", "command:execute", "playbook:read",
+])];
+
 // ── 工具查找 ──────────────────────────────────────────────
 
 /** A tool the model may call by name: page-only actions are never resolved from a tool call. */

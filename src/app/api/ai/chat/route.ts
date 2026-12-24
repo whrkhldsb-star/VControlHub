@@ -1,38 +1,24 @@
 
 import { createAiChatResponse } from "@/lib/ai/chat-orchestrator";
+import { HOSTED_CHAT_TOKEN_PERMISSIONS } from "@/lib/ai/hosted-tools";
 import { CHAT_REQUEST_MAX_BODY_BYTES, chatRequestSchema } from "@/lib/ai/schema";
 import { ValidationError } from "@/lib/errors";
 import { enforceApiGuard, withApiRoute } from "@/lib/auth/api-guard";
 import { getServerLocale, t } from "@/lib/i18n/translations";
-import { checkRateLimitAsync, getClientIp, rateLimitIpKey } from "@/lib/rate-limit";
-import { jsonResponse } from "@/lib/http/json-response";
+import { chatAccountLimited, chatAddressLimited } from "../chat-rate-limits";
 
 export const dynamic = "force-dynamic";
 
-const AI_CHAT_LIMIT = { maxRequests: 20, windowMs: 60_000 };
-// Per address: several users behind one egress used to share the 20/min above.
-const AI_CHAT_IP_LIMIT = { maxRequests: 120, windowMs: 60_000 };
-
 export async function POST(request: Request) {
   const locale = await getServerLocale();
-  // Its own bucket: the bare IP was also the 2FA check's key.
-  const rateLimit = await checkRateLimitAsync(`ai-chat:${rateLimitIpKey(getClientIp(request))}`, AI_CHAT_IP_LIMIT);
-  if (!rateLimit.allowed) {
-    const message = t("apiAiChat.rateLimited", locale);
-    return jsonResponse(
-      { code: "RATE_LIMITED", message, error: message },
-      {
-        status: 429,
-        headers: { "Retry-After": String(Math.ceil(rateLimit.retryAfterMs / 1000)) },
-      },
-    );
-  }
+  const refused = await chatAddressLimited(request, locale);
+  if (refused) return refused;
 
   return withApiRoute(
     request,
     {
       permission: "ai:chat",
-      optionalTokenPermissions: ["ai:action:approve", "server:read", "server:ssh", "command:read", "command:create", "command:approve", "command:execute", "playbook:read", "playbook:run", "health:read"],
+      optionalTokenPermissions: HOSTED_CHAT_TOKEN_PERMISSIONS,
       errorMessage: t("apiAiChat.errorMessage", locale),
       bodySchema: chatRequestSchema,
       // Images and PDFs travel in the request as base64 (up to 8,000,000 characters each by the schema). The default
@@ -40,14 +26,8 @@ export async function POST(request: Request) {
       maxBodyBytes: CHAT_REQUEST_MAX_BODY_BYTES,
     },
     async ({ session, body }) => {
-      const userLimit = await checkRateLimitAsync(`ai-chat-user:${session.userId}`, AI_CHAT_LIMIT);
-      if (!userLimit.allowed) {
-        const message = t("apiAiChat.rateLimited", locale);
-        return jsonResponse(
-          { code: "RATE_LIMITED", message, error: message },
-          { status: 429, headers: { "Retry-After": String(Math.ceil(userLimit.retryAfterMs / 1000)) } },
-        );
-      }
+      const overLimit = await chatAccountLimited(session.userId, locale);
+      if (overLimit) return overLimit;
       const content = (body.content ?? body.message ?? "").trim();
       if (!body.conversationId || !content) {
         throw new ValidationError(t("apiAiChat.missingParams", locale));
@@ -59,7 +39,7 @@ export async function POST(request: Request) {
           const live = await enforceApiGuard({
             request,
             permission: "ai:chat",
-            optionalTokenPermissions: ["ai:action:approve", "server:read", "server:ssh", "command:read", "command:create", "command:approve", "command:execute", "playbook:read", "playbook:run", "health:read"],
+            optionalTokenPermissions: HOSTED_CHAT_TOKEN_PERMISSIONS,
           });
           return live instanceof Response ? null : live;
         },

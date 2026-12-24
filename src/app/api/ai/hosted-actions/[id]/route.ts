@@ -7,6 +7,7 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 
 
 import { getHostedActionDecision, getHostedActionLiveStatus, projectHostedActionForViewer } from "@/lib/ai/hosted-outcome";
+import { HOSTED_CHAT_TOKEN_PERMISSIONS } from "@/lib/ai/hosted-tools";
 import {
   approveHostedAction,
   confirmHostedAction,
@@ -29,7 +30,7 @@ export async function GET(
     request,
     {
       permission: "ai:chat",
-      optionalTokenPermissions: ["ai:action:approve", "server:read", "server:ssh", "command:read", "command:create", "command:approve", "command:execute", "playbook:read", "playbook:run", "health:read"],
+      optionalTokenPermissions: HOSTED_CHAT_TOKEN_PERMISSIONS,
       rateLimit: GENERAL_READ_LIMIT,
       errorStatus: 404,
       errorMessage: apiCopy("apiCopy.not.found.e3ebaa16"),
@@ -53,7 +54,7 @@ export async function PATCH(
     request,
     {
       permission: "ai:chat",
-      optionalTokenPermissions: ["ai:action:approve", "server:read", "server:ssh", "command:read", "command:create", "command:approve", "command:execute", "playbook:read", "playbook:run", "health:read"],
+      optionalTokenPermissions: HOSTED_CHAT_TOKEN_PERMISSIONS,
       rateLimit: GENERAL_WRITE_LIMIT,
       errorStatus: 400,
       errorMessage: apiCopy("apiCopy.operation.failed.4e1af7c7"),
