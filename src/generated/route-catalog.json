@@ -1,11 +1,11 @@
 {
-  "generatedAt": "2026-12-24T08:15:37.850Z",
+  "generatedAt": "2026-12-24T18:00:00.600Z",
   "summary": {
     "sidebarMain": 28,
     "sidebarSystem": 11,
     "sidebarMobile": 4,
     "pages": 60,
-    "apiRoutes": 238,
+    "apiRoutes": 237,
     "permissionsDefined": 54
   },
   "sidebar": {
@@ -213,7 +213,6 @@
       "declaredPermissions": [
         "ai:chat",
         "ai:manage",
-        "ai:ops:autonomous",
         "ai:ops:read",
         "notification:manage",
         "playbook:read"
@@ -706,13 +705,11 @@
       "inSidebarSystem": false,
       "declaredPermissions": [
         "ai:chat",
-        "ai:ops:read",
         "audit:read",
         "command:approve",
         "command:create",
         "command:read",
-        "server:read",
-        "team:manage"
+        "server:read"
       ],
       "navigationPermissions": [
         "command:read"
@@ -1164,17 +1161,7 @@
       ],
       "guardMode": "withApiRoute",
       "declaredPermissions": [
-        "ai:action:approve",
-        "ai:chat",
-        "command:approve",
-        "command:create",
-        "command:execute",
-        "command:read",
-        "health:read",
-        "playbook:read",
-        "playbook:run",
-        "server:read",
-        "server:ssh"
+        "ai:chat"
       ],
       "methodPermissions": {
         "POST": [
@@ -1197,17 +1184,7 @@
       ],
       "guardMode": "withApiRoute",
       "declaredPermissions": [
-        "ai:action:approve",
-        "ai:chat",
-        "command:approve",
-        "command:create",
-        "command:execute",
-        "command:read",
-        "health:read",
-        "playbook:read",
-        "playbook:run",
-        "server:read",
-        "server:ssh"
+        "ai:chat"
       ],
       "methodPermissions": {
         "POST": [
@@ -1232,17 +1209,7 @@
       ],
       "guardMode": "withApiRoute",
       "declaredPermissions": [
-        "ai:action:approve",
-        "ai:chat",
-        "command:approve",
-        "command:create",
-        "command:execute",
-        "command:read",
-        "health:read",
-        "playbook:read",
-        "playbook:run",
-        "server:read",
-        "server:ssh"
+        "ai:chat"
       ],
       "methodPermissions": {
         "GET": [
@@ -1339,17 +1306,7 @@
       ],
       "guardMode": "withApiRoute",
       "declaredPermissions": [
-        "ai:action:approve",
-        "ai:chat",
-        "command:approve",
-        "command:create",
-        "command:execute",
-        "command:read",
-        "health:read",
-        "playbook:read",
-        "playbook:run",
-        "server:read",
-        "server:ssh"
+        "ai:chat"
       ],
       "methodPermissions": {
         "GET": [
@@ -1380,17 +1337,7 @@
       ],
       "guardMode": "withApiRoute",
       "declaredPermissions": [
-        "ai:action:approve",
-        "ai:chat",
-        "command:approve",
-        "command:create",
-        "command:execute",
-        "command:read",
-        "health:read",
-        "playbook:read",
-        "playbook:run",
-        "server:read",
-        "server:ssh"
+        "ai:chat"
       ],
       "methodPermissions": {
         "GET": [
@@ -1452,29 +1399,6 @@
       }
     },
     {
-      "path": "/api/ai/ops/logs/[id]/approve",
-      "file": "src/app/api/ai/ops/logs/[id]/approve/route.ts",
-      "methods": [
-        "POST"
-      ],
-      "guardMode": "withApiRoute",
-      "declaredPermissions": [
-        "ai:ops:manage"
-      ],
-      "methodPermissions": {
-        "POST": [
-          "ai:ops:manage"
-        ]
-      },
-      "methodPermissionGroups": {
-        "POST": [
-          [
-            "ai:ops:manage"
-          ]
-        ]
-      }
-    },
-    {
       "path": "/api/ai/ops/logs/[id]/execute",
       "file": "src/app/api/ai/ops/logs/[id]/execute/route.ts",
       "methods": [
@@ -1482,12 +1406,10 @@
       ],
       "guardMode": "withApiRoute",
       "declaredPermissions": [
-        "ai:ops:autonomous",
         "ai:ops:manage"
       ],
       "methodPermissions": {
         "POST": [
-          "ai:ops:autonomous",
           "ai:ops:manage"
         ]
       },

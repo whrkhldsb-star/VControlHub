@@ -108,7 +108,7 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 </tbody>
 </table></div>
 <h3 id="section-1-3">1.3 当前代码规模与口径</h3>
-<p>项目包含：60 个 <code>page.tsx</code> 页面文件、238 个 API 路由文件和 92 个 Prisma 数据模型。业务权限、内置身份模板、后台 Worker、系统设置、个人偏好、AI 托管工具和快捷服务模板的逐项清单见第 24.6 节所列各节。</p>
+<p>项目包含：60 个 <code>page.tsx</code> 页面文件、237 个 API 路由文件和 92 个 Prisma 数据模型。业务权限、内置身份模板、后台 Worker、系统设置、个人偏好、AI 托管工具和快捷服务模板的逐项清单见第 24.6 节所列各节。</p>
 <p>这里的“页面”包含详情页、登录页和兼容跳转入口；“API 路由文件”可能同时处理多个 HTTP 方法；“应用模板”表示存在安装定义，不代表所有第三方应用在所有硬件和网络环境中都已逐项验收。</p>
 <p>依据：<a href="../README.md">README</a>、<a href="../src/generated/route-catalog.json">页面与接口目录</a>、<a href="../prisma/schema.prisma">数据模型</a>、<a href="../src/lib/composition/worker-registry.ts">Worker 注册表</a>。</p>
 <p><a id="functional-goals"></a></p>
@@ -395,7 +395,7 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 <tr>
 <td><a id="feature-f37"></a><code>F-37</code> AI 运维</td>
 <td>周期巡检和异常整理耗时</td>
-<td>汇总扫描发现、建议及提供商健康，在人工批准或严格白名单条件下执行相应动作</td>
+<td>汇总扫描发现、建议及提供商健康，由人确认后执行，或在严格白名单内自动执行相应动作</td>
 <td><a href="#ai">第 14 章</a></td>
 <td><a href="../src/lib/ai/ops/scan-worker.ts">扫描任务</a>、<a href="../src/lib/ai/ops/types.ts">动作边界</a></td>
 </tr>
@@ -2113,10 +2113,10 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 <p>系统按约 800 字符、120 字符重叠的窗口分块，以关键词、短语和中文相关分词逻辑排序。AI 对话可自动检索并加入相关内容，也可通过知识检索工具查询。</p>
 <p>当前是数据库中的文本分块与词法检索，不依赖外部向量数据库，也不能描述为已实现任意 PDF OCR、网站爬取或通用向量语义搜索。只有当前客户可见的知识内容进入检索范围。</p>
 <h3 id="section-14-6">14.6 AI 智能运维</h3>
-<p>入口：<code>/ai-ops</code>。这是平台管理员功能：读取日志、配置、触发扫描、批准和执行建议均要求平台管理员身份，同时检查对应的 <code>ai:ops:*</code> 权限。普通客户身份模板不能将跨客户的智能运维权限授予客户账号。</p>
+<p>入口：<code>/ai-ops</code>。这是平台管理员功能：读取日志、配置、触发扫描和执行建议均要求平台管理员身份，同时检查对应的 <code>ai:ops:*</code> 权限。普通客户身份模板不能将跨客户的智能运维权限授予客户账号。</p>
 <p>后台按应用时区默认每日 02:00 扫描，也可手动触发。手动触发的扫描进入队列，由后台进程在约 15 秒内取走执行，页面会跟踪这次扫描并选中对应结果。如果期间主动查看了其他记录，可点“查看本次结果”返回。输入来自平台已有事实，例如告警、命令失败、工作流失败等；输出包括发现、严重程度、资源关联、建议、动作和扫描日志。</p>
-<p>页面依次是扫描汇总、扫描记录（按模式／状态／触发来源筛选，筛选就在记录面板里）、选中记录的详情（批准建议、执行建议），最后是提供商和运行模式的配置。在系统设置的 AI 运维区点击“到智能运维选择 AI 提供商”，可按名称和模型选择提供商并保存。保存即授权把巡检数据发给这个提供商。它之后改了地址或换了所有者，或者是在旧版本里选定的，AI 分析就会暂停，每日巡检只用内置检查；页面顶部会说明原因，提供商的所有者点“重新授权”即可恢复。更换它的默认模型不影响授权。“立即扫描”和“刷新”在页面标题旁。服务器诊断会保留巡检时的采样时间和读数。仅展示当前有权查看的服务器明细，点击名称可打开对应服务器。旧记录可能只有汇总数量。已提交的动作显示只读回执，可核对批准人、批准时间与提交时间。告警评估排队后，可通过“查看任务”跟踪完成或失败状态。</p>
-<p>建议模式只给出动作，由你点“执行”提交，执行前会提示影响并要求确认。旧记录中仍待批准的动作要先批准，有 <code>ai:ops:autonomous</code> 权限时也可用“单次自主执行”跳过批准。要让此后的扫描自动处理，需另行选择“自主模式”并保存。当前允许的自主动作只有：</p>
+<p>页面依次是扫描汇总、扫描记录（按模式／状态／触发来源筛选，筛选就在记录面板里）、选中记录的详情（执行建议），最后是提供商和运行模式的配置。在系统设置的 AI 运维区点击“到智能运维选择 AI 提供商”，可按名称和模型选择提供商并保存。保存即授权把巡检数据发给这个提供商。它之后改了地址或换了所有者，或者是在旧版本里选定的，AI 分析就会暂停，每日巡检只用内置检查；页面顶部会说明原因，提供商的所有者点“重新授权”即可恢复。更换它的默认模型不影响授权。“立即扫描”和“刷新”在页面标题旁。服务器诊断会保留巡检时的采样时间和读数。仅展示当前有权查看的服务器明细，点击名称可打开对应服务器。旧记录可能只有汇总数量。已提交的动作显示只读回执，可核对提交时间；旧版本中经人批准的动作还列出批准人和批准时间。告警评估排队后，可通过“查看任务”跟踪完成或失败状态。</p>
+<p>建议模式只给出动作，由你点“执行”提交，执行前会提示影响并要求确认。旧记录中标为需要批准的动作也一样直接执行，不再有批准这一步。要让此后的扫描自动处理，需另行选择“自主模式”并保存。当前允许的自主动作只有：</p>
 <ol>
 <li><code>alert.evaluate</code>：运行告警评估，可能产生通知。产生新告警事件时，会提交该告警规则联动的 Playbook。</li>
 <li><code>cache.purge:stale</code>：清理已完成超过 7 天且超出保留数量的任务记录，限本次巡检选中的最多 1,000 条。每个客户按任务类型分别保留最近 50 条健康或流量采样任务，其他类型保留 200 条。</li>
@@ -4778,7 +4778,7 @@ npm run docs:check
 </table></div>
 <p>权限项是代码定义的授权词汇，不等于每项都有一个独立按钮。部分操作组合使用多个权限，部分平台级操作还明确检查内置 <code>admin</code> 身份。</p>
 <h3 id="section-24-3">24.3 全部 API 路由分组</h3>
-<p>按 <code>/api/</code> 下第一层路径分为 56 组，共 238 个 <code>route.ts</code> 文件。一个文件可提供多个方法，动态路径和协议入口也计入。完整路径、方法和声明权限可继续查看 <a href="../src/generated/route-catalog.json">route-catalog.json</a> 与运行实例中的 API 文档。</p>
+<p>按 <code>/api/</code> 下第一层路径分为 56 组，共 237 个 <code>route.ts</code> 文件。一个文件可提供多个方法，动态路径和协议入口也计入。完整路径、方法和声明权限可继续查看 <a href="../src/generated/route-catalog.json">route-catalog.json</a> 与运行实例中的 API 文档。</p>
 <div class="table-scroll" tabindex="0"><table>
 <thead>
 <tr>
@@ -4805,7 +4805,7 @@ npm run docs:check
 </tr>
 <tr>
 <td><a href="../src/app/api/ai/"><code>/api/ai</code></a></td>
-<td style="text-align:right">18</td>
+<td style="text-align:right">17</td>
 <td>提供商、模型、对话、自动续写、托管动作实时状态／配置回滚、运维扫描与日志</td>
 </tr>
 <tr>
@@ -5070,7 +5070,7 @@ npm run docs:check
 </tr>
 <tr>
 <td><strong>合计</strong></td>
-<td style="text-align:right"><strong>238</strong></td>
+<td style="text-align:right"><strong>237</strong></td>
 <td><strong>所有 API 路由文件</strong></td>
 </tr>
 </tbody>
@@ -5412,12 +5412,6 @@ npm run docs:check
 <td><a href="../src/app/api/ai/ops/logs/%5Bid%5D/route.ts"><code>/api/ai/ops/logs/[id]</code></a></td>
 <td>GET</td>
 <td>查看一条扫描的发现及建议详情</td>
-<td><a href="#ai">AI 助手、知识库与 AI 运维</a></td>
-</tr>
-<tr>
-<td><a href="../src/app/api/ai/ops/logs/%5Bid%5D/approve/route.ts"><code>/api/ai/ops/logs/[id]/approve</code></a></td>
-<td>POST</td>
-<td>审批扫描建议</td>
 <td><a href="#ai">AI 助手、知识库与 AI 运维</a></td>
 </tr>
 <tr>
