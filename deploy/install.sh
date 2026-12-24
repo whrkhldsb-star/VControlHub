@@ -891,6 +891,8 @@ auto_generate_env_secrets() {
 
 validate_install_scope() {
   [[ "${APP_SLUG}" =~ ^[a-z0-9][a-z0-9-]*$ ]] || fail "Unsafe APP_SLUG=${APP_SLUG}"
+  # It names the units and reaches sed, as upgrade.sh and uninstall.sh read it.
+  [[ "${SERVICE_PREFIX}" =~ ^[a-zA-Z0-9][a-zA-Z0-9_.@-]*$ ]] || fail "Unsafe SERVICE_PREFIX=${SERVICE_PREFIX}"
   if [ -n "${DESTDIR}" ]; then
     case "${DESTDIR}" in
       /tmp/*|/var/tmp/*) ;;
