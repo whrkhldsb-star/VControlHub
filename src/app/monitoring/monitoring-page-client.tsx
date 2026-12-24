@@ -25,7 +25,7 @@ const statsSchema = z.object({
 /** How often the page asks while it is in view and auto refresh is on. */
 const LIVE_INTERVAL_SECONDS = 5;
 
-/** Card wrapper — extracted to module top to avoid re-creation on every render */
+/** A card of the grid: every card is as tall as the tallest in its row. */
 function Card({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <SurfaceCard title={title} className="h-full">
@@ -34,7 +34,7 @@ function Card({ title, children }: { title: string; children: React.ReactNode })
   );
 }
 
-/** Key-value row — extracted to module top to avoid re-creation on every render */
+/** One figure and its label. */
 function Row({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-start justify-between gap-3 py-1.5">
@@ -42,11 +42,6 @@ function Row({ label, value }: { label: string; value: string }) {
       <span className="min-w-0 break-words text-right font-mono text-xs text-[var(--text-primary)]">{value}</span>
     </div>
   );
-}
-
-/** Format an ISO timestamp in the application time zone; fall back to raw on parse failure. */
-function formatTimestamp(value: string, locale: "zh" | "en" = "zh"): string {
-  return formatDateTime(value, locale, value);
 }
 
 export default function MonitoringPage() {
@@ -218,7 +213,7 @@ export default function MonitoringPage() {
       </div>
 
       <p className="mt-4 text-xs text-[var(--text-muted)]">
-        {t("monitoringPage.lastUpdated", { timestamp: formatTimestamp(stats.timestamp, locale) })}
+        {t("monitoringPage.lastUpdated", { timestamp: formatDateTime(stats.timestamp, locale, stats.timestamp) })}
       </p>
     </PageShell>
   );
