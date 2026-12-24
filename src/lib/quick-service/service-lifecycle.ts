@@ -20,7 +20,7 @@ import {
 import {
 	ContainerCommittedError,
 	ReplacementPendingError,
-	notifyQuickServiceCredentials,
+	notifyQuickServiceInstallSuccess,
 	recreateDockerContainer,
 } from "./service-lifecycle-install";
 import { regenerateInstallSecrets } from "./install-notice";
@@ -274,7 +274,7 @@ export async function resetServiceCredentials(slug: string, instanceKey: string 
 		const where = serviceWhere(slug, instanceKey, target);
 		const userId = requester?.createdBy ?? undefined;
 		const notify = (containerId: string | null | undefined) => containerId && !lease?.signal.aborted
-			? notifyQuickServiceCredentials(userId, fresh.template, svc.port, fresh.credentials, fresh.notes, target, containerId)
+			? notifyQuickServiceInstallSuccess(userId, fresh.template, svc.port, fresh.credentials, fresh.notes, target, containerId)
 			: Promise.resolve();
 		await writeQuickServiceAudit({ target, userId, action: "update", slug: svc.slug, status: "started", detail: { image: svc.image, credentialsReset: true }, lease });
 		try {

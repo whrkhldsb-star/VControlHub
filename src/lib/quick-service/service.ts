@@ -1,5 +1,4 @@
 export {
-  __internals,
   allocatePort,
   assertExclusiveHostVolumes,
   assertImage,

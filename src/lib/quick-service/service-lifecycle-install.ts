@@ -39,8 +39,8 @@ import {
 	withServiceOperationLock,
 	writeQuickServiceAudit,
 	type QuickServiceSnapshot,
-	__internals,
 } from "./service-internals";
+import { DOCKER_SOCKET, normalizeVolumeEndpoint, splitContainerPathAndOptions, TRUSTED_HOST_MOUNTS } from "./service-template";
 import type { ServiceTemplate } from "./types";
 import { hubHostDockerSocketMount } from "@/lib/runtime/platform-paths";
 import {
@@ -49,8 +49,6 @@ import {
 	withQuickServiceLease,
 	type QuickServiceLease,
 } from "./lease";
-
-const { normalizeVolumeEndpoint, splitContainerPathAndOptions, DOCKER_SOCKET, TRUSTED_HOST_MOUNTS } = __internals;
 
 /** The container started and passed acceptance, but its final database write failed. */
 export class ContainerCommittedError extends Error {
@@ -143,7 +141,7 @@ async function installServiceUnlocked(opts: InstallOptions) {
 	// An attempt that lost its job tells nobody; the job is no longer its to report.
 	const failBeforeContainer = async (error: unknown): Promise<never> => {
 		rethrowIfQuickServiceLeaseLost(error, lease);
-		await notifyQuickServiceInstallFailure(userId, template, error instanceof Error ? error.message : String(error), target, lease?.jobId);
+		await notifyQuickServiceInstallFailure(userId, template, target, lease?.jobId);
 		throw error;
 	};
 
@@ -314,7 +312,7 @@ async function installServiceUnlocked(opts: InstallOptions) {
 			},
 			lease,
 		});
-		await notifyQuickServiceInstallFailure(userId, template, msg, target, lease?.jobId);
+		await notifyQuickServiceInstallFailure(userId, template, target, lease?.jobId);
 		if (err instanceof ConflictError) throw err;
 		throw new BusinessError(
 			t("backend.quick-service.installFailedWithMessage", { message: msg }),
@@ -553,11 +551,7 @@ async function applyPostInstallSetup(target: QuickServiceTarget, tmpl: ServiceTe
  * Hand freshly generated sign-in details to the operator who asked for them: stored encrypted behind a
  * reveal link in their notifications, never in the job result or the task history.
  */
-export function notifyQuickServiceCredentials(userId: string | undefined, tmpl: ServiceTemplate, hostPort: number, credentials: QuickServiceCredential[], notes: string[], target: QuickServiceTarget, containerId: string) {
-	return notifyQuickServiceInstallSuccess(userId, tmpl, hostPort, credentials, notes, target, containerId);
-}
-
-async function notifyQuickServiceInstallSuccess(userId: string | undefined, tmpl: ServiceTemplate, hostPort: number, credentials: QuickServiceCredential[], notes: string[], target: QuickServiceTarget, containerId: string) {
+export async function notifyQuickServiceInstallSuccess(userId: string | undefined, tmpl: ServiceTemplate, hostPort: number, credentials: QuickServiceCredential[], notes: string[], target: QuickServiceTarget, containerId: string) {
 	if (!userId) return;
 	try {
 		const remoteHost = target.kind === "remote"
@@ -596,7 +590,7 @@ export function quickServiceInstallFailureUrl(slug: string, target?: QuickServic
 	return `/quick-services?${query}`;
 }
 
-async function notifyQuickServiceInstallFailure(userId: string | undefined, tmpl: ServiceTemplate, _message: string, target?: QuickServiceTarget, jobId?: string) {
+async function notifyQuickServiceInstallFailure(userId: string | undefined, tmpl: ServiceTemplate, target?: QuickServiceTarget, jobId?: string) {
 	if (!userId) return;
 	try {
 		await createNotification({

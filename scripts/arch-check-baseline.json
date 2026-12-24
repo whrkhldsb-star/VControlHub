@@ -367,7 +367,7 @@
         "src/lib/playbook/executor.ts": 522,
         "src/lib/playbook/trigger-service.ts": 587,
         "src/lib/public-status/projection.ts": 511,
-        "src/lib/quick-service/service-lifecycle-install.ts": 612,
+        "src/lib/quick-service/service-lifecycle-install.ts": 606,
         "src/lib/server/direct-gateway.ts": 632,
         "src/lib/ssh/sftp-service.ts": 520,
         "src/lib/storage/file-versions.ts": 512,

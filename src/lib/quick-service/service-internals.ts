@@ -22,7 +22,6 @@ export {
 	removeExclusiveHostVolumes,
 	validateTemplate,
 	parseCommandArgs,
-	__internals,
 } from "./service-template";
 export {
 	type QuickServiceDiff,

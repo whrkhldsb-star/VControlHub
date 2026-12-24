@@ -26,7 +26,6 @@ import { BusinessError, ConflictError, NotFoundError } from "@/lib/errors";
 import { COMPOSE_PROJECT_LABEL } from "./compose-inventory";
 import { t } from "@/lib/i18n/service-translations";
 
-
 export type ControlPlaneRole = "self" | "member";
 
 export type SelfProtectionContainer = {

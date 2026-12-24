@@ -22,8 +22,8 @@ const IMAGE_COMPONENT = "[a-z0-9]+(?:(?:\\.|_{1,2}|-+)[a-z0-9]+)*";
 const SAFE_IMAGE_RE = new RegExp(`^(?:${IMAGE_COMPONENT}:[0-9]+/)?${IMAGE_COMPONENT}(?:/${IMAGE_COMPONENT})*(?::[A-Za-z0-9_.-]{1,128}|@[A-Za-z0-9_+.-]+:[A-Fa-f0-9=:]+)?$`);
 const SAFE_VOLUME_OPTION_RE = /^(?:ro|rw|z|Z|cached|delegated|consistent|rshared|rslave|rprivate|shared|slave|private)$/;
 const HOST_VOLUME_ROOTS = ["/opt/", "/srv/"];
-const TRUSTED_HOST_MOUNTS = new Set(["/etc/timezone", "/etc/localtime"]);
-const DOCKER_SOCKET = "/var/run/docker.sock";
+export const TRUSTED_HOST_MOUNTS = new Set(["/etc/timezone", "/etc/localtime"]);
+export const DOCKER_SOCKET = "/var/run/docker.sock";
 /**
  * Under the allowed roots, the platform's own directories are still off limits:
  * a third-party template could mount /opt/VControlHub read-write into
@@ -58,7 +58,7 @@ export function assertImage(image: string) {
 	if (typeof image !== "string" || image.length > 1024 || !SAFE_IMAGE_RE.test(image)) throw new ValidationError(t("backend.quick-service.imageNameIsInvalid"));
 }
 
-function normalizeVolumeEndpoint(value: unknown, label: string) {
+export function normalizeVolumeEndpoint(value: unknown, label: string) {
 	// A template from a third-party source may carry any JSON shape here; a
 	// non-string used to surface as a TypeError (internal error) instead of a
 	// validation message.
@@ -69,7 +69,7 @@ function normalizeVolumeEndpoint(value: unknown, label: string) {
 	return posix.normalize(trimmed).replace(/\/+$/, "") || "/";
 }
 
-function splitContainerPathAndOptions(raw: string) {
+export function splitContainerPathAndOptions(raw: string) {
 	const [containerPath, ...options] = raw.split(":");
 	const normalizedPath = normalizeVolumeEndpoint(containerPath!, "Container mount");
 	for (const option of options) {
@@ -301,11 +301,3 @@ export function parseCommandArgs(command?: string): string[] {
 	if (started) args.push(current);
 	return args;
 }
-
-/** Re-exports of the host-path helpers used by the lifecycle module. */
-export const __internals = {
-	normalizeVolumeEndpoint,
-	splitContainerPathAndOptions,
-	TRUSTED_HOST_MOUNTS,
-	DOCKER_SOCKET,
-};
