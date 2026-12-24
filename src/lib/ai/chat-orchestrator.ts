@@ -13,9 +13,8 @@ import {
   mergeDisclosureDependencies,
   type DisclosureActionRow,
 } from "./hosted-disclosure";
-import { missingHostedPermission } from "./hosted-helpers";
+import { offeredTools } from "./hosted-helpers";
 import { projectCommandOutcomeToHostedAction } from "./hosted-outcome";
-import { getOpenAIToolsFormat } from "./hosted-tools";
 import { buildKnowledgeContextForPrompt } from "./knowledge";
 import { AiProviderHttpError } from "./provider-errors";
 import type { ChatRequestBody } from "./schema";
@@ -76,11 +75,7 @@ async function startChatStream(
       frequency_penalty: conversation.frequencyPenalty,
       presence_penalty: conversation.presencePenalty,
       stream: true,
-      // Only tools this account may use are offered: a viewer without
-      // server:ssh was otherwise sent read tools, called them, and got "no permission".
-      tools: conversation.hostingEnabled
-        ? getOpenAIToolsFormat(effectiveMode, (tool) => !missingHostedPermission(input.session, tool.actionType))
-        : undefined,
+      tools: conversation.hostingEnabled ? offeredTools(effectiveMode, input.session) : undefined,
     },
     input.session.userId,
     ...(input.signal ? [input.signal] : []),

@@ -20,7 +20,7 @@ vi.mock("@/lib/scheduled-task/service", () => ({ listScheduledTasks: vi.fn(), cr
 
 const { executeSafeAction } = await import("@/lib/ai/hosted-safe-actions");
 const { getOpenAIToolsFormat, getToolByName } = await import("@/lib/ai/hosted-tools");
-const { missingHostedPermission, windowsSupportsAction } = await import("@/lib/ai/hosted-helpers");
+const { offeredTools, windowsSupportsAction } = await import("@/lib/ai/hosted-helpers");
 const { encodePowerShellProgram } = await import("@/lib/command/template-command");
 const { SYSTEMD_LIST_PROGRAM } = await import("@/lib/server-services/systemd");
 const { WINDOWS_LIST_SCRIPT } = await import("@/lib/server-services/windows");
@@ -115,7 +115,7 @@ describe("the assistant's service reads", () => {
 	});
 
 	it("[AI-SVC] offers both reads auto-approved, each to whom the services page shows it", async () => {
-		const offered = (actor: HostedActionSession) => getOpenAIToolsFormat("ASSISTED", (tool) => !missingHostedPermission(actor, tool.actionType)).map((tool) => tool.function.name);
+		const offered = (actor: HostedActionSession) => offeredTools("ASSISTED", actor).map((tool) => tool.function.name);
 		expect(offered(session)).toEqual(expect.arrayContaining(["list_services", "read_service_log"]));
 		const reader: HostedActionSession = { ...session, permissions: ["server:read"] };
 		expect(offered(reader)).toContain("list_services");

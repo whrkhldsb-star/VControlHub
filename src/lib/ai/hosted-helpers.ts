@@ -1,5 +1,6 @@
 /** Permission mapping and server / playbook resolution of the assistant's hosted actions. */
 
+import type { AiAutomationMode } from "@prisma/client";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { KnowledgeBudget } from "./knowledge";
 import type { Permission } from "@/lib/auth/rbac";
@@ -15,6 +16,7 @@ import { clampRolloutConcurrency, commandRequestTitle, COMMAND_REASON_MAX_LENGTH
 import { HOSTED_ENDPOINT_SELECT, hostedEndpointFingerprint } from "@/lib/command";
 import {
   DEFAULT_AI_ROLLOUT_CONCURRENCY,
+  getOpenAIToolsFormat,
   getToolByActionType,
   HOSTED_TOOLS,
   MAX_AI_COMMAND_TARGETS,
@@ -121,6 +123,14 @@ export function requiredPermissionForAction(actionType: string): Permission {
 
 export function missingHostedPermission(session: HostedActionSession, actionType: string): Permission | undefined {
   return actionPermissions(actionType).find((permission) => !sessionHasPermission(session, permission));
+}
+
+/**
+ * The tools the model is offered in this mode: only those the account may call. A viewer without server:ssh was
+ * otherwise sent read tools, called them, and got "no permission".
+ */
+export function offeredTools(mode: AiAutomationMode, session: HostedActionSession) {
+  return getOpenAIToolsFormat(mode, (tool) => !missingHostedPermission(session, tool.actionType));
 }
 
 export function permissionDeniedMessage(

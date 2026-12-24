@@ -15,8 +15,7 @@ import {
 } from "./chat-turn";
 import { MAX_INLINE_TURN_WAIT_BUDGET_MS, maxToolRoundsForMode } from "./execution-mode";
 import { IDENTICAL_READ_ROUNDS, isAutomaticMode } from "./execution-mode-limits";
-import { missingHostedPermission } from "./hosted-helpers";
-import { getOpenAIToolsFormat } from "./hosted-tools";
+import { offeredTools } from "./hosted-helpers";
 import { sendChatRequest } from "./service";
 
 const MAX_ANSWER_TOOL_CALLS = 32;
@@ -155,7 +154,7 @@ export function createChatToolLoop(
             stream: true,
             tools: lastRound || !input.hostingEnabled
               ? undefined
-              : getOpenAIToolsFormat(input.automationMode, (tool) => !missingHostedPermission(input.session, tool.actionType)),
+              : offeredTools(input.automationMode, input.session),
           },
           input.session.userId,
           signal,
