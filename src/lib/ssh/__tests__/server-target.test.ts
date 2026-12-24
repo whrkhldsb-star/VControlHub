@@ -38,6 +38,16 @@ describe("persisted SSH and SFTP targets", () => {
     expect(home).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["another host", { host: "elsewhere.example", username: "files" }],
+    ["another host key", { hostKeySha256: "SHA256:other", username: "files" }],
+    ["no SFTP account, only the RDP one", { username: null }],
+  ])("opens a Windows server's files only through its own OpenSSH, not a drive with %s", async (_case, drive) => {
+    serverLookup.mockResolvedValue({ ...server, operatingSystem: "WINDOWS", hostKeySha256: "SHA256:pin" });
+    storageLookup.mockResolvedValue({ host: null, port: 22, username: "files", teamId: "old", hostKeySha256: null, basePath: "/C:/Files", ...drive });
+    await expect(loadEnabledServerForSftp("srv", "old")).rejects.toThrow(/own OpenSSH|自己的 OpenSSH/);
+  });
+
   it("includes the originally authorized SSH endpoint on every stage's reload", async () => {
     const endpoint = { host: "old-host", port: 2202, username: "ops", hostKeySha256: "saved-pin",
       managementMode: "AGENT" as const, agentTokenHash: "paired-agent" };

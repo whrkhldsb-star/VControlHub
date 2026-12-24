@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { findStorageDriverCapabilities } from "@/lib/storage/client";
+import { isWindowsOwnOpenSsh } from "@/lib/ssh/sftp-credentials";
 import { getReadableStorageScope } from "@/lib/storage/readable-scope";
 import { prisma } from "@/lib/db";
 import { config } from "@/lib/config/env";
@@ -96,11 +97,10 @@ export async function getServerInventory(session: TeamSession, input: Record<str
       ...server,
       ...(canInstall && row.operatingSystem === "WINDOWS" && row.managementMode === "AGENT"
         && !(customerAccount && server.origin === "PLATFORM") ? { windowsAgentHub: windowsAgentHub(config.app.baseUrl) } : {}),
-      windowsSshAvailable: Boolean(row.operatingSystem === "WINDOWS" && row.hasPassword && node?.username
+      // Offered exactly when the web terminal can open it (ssh-ws-proxy/windows.ts).
+      windowsSshAvailable: Boolean(row.hasPassword && node?.username
         && findStorageDriverCapabilities(node.driver)?.serverBinding === "ssh"
-        && node.teamId === row.teamId && (node.hostKeySha256 || row.hostKeySha256)
-        && (!row.hostKeySha256 || !node.hostKeySha256 || row.hostKeySha256 === node.hostKeySha256)
-        && (!node.host || node.host.toLowerCase() === row.host.toLowerCase())),
+        && node.teamId === row.teamId && isWindowsOwnOpenSsh(row, node)),
       // The server also stores a copy of its file gateway's public endpoint.
       directGateway: manageStorage && (!node || storageNode) ? server.directGateway
         : { ...server.directGateway, publicUrl: null, port: 0 },

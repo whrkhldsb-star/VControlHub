@@ -103,8 +103,10 @@ describe("inventory operating-system filtering before pagination", () => {
     { condition: "a different host key", hasPassword: true, binding: { hostKeySha256: "other" }, available: false },
     { condition: "a different host", hasPassword: true, binding: { host: "other.example" }, available: false },
     { condition: "a non-SSH drive", hasPassword: true, binding: { driver: "LOCAL" }, available: false },
-  ])("reports Windows SSH availability as $available with $condition", async ({ hasPassword, binding, available }) => {
-    const server = { id: "win", teamId: "team-a", operatingSystem: "WINDOWS", host: "win.example", hostKeySha256: "pin" };
+    // The web terminal opens only a key the server's profile verified: a drive's key alone offers no terminal.
+    { condition: "a key only the drive holds", hasPassword: true, binding: { hostKeySha256: "pin" }, profilePin: null, available: false },
+  ])("reports Windows SSH availability as $available with $condition", async ({ hasPassword, binding, available, ...rest }) => {
+    const server = { id: "win", teamId: "team-a", operatingSystem: "WINDOWS", host: "win.example", hostKeySha256: "profilePin" in rest ? rest.profilePin : "pin" };
     const storageNode = { id: "visible", teamId: server.teamId, driver: "SFTP", host: server.host, port: 22,
       username: "fixture", hostKeySha256: server.hostKeySha256, ...binding };
     mocks.raw.mockResolvedValueOnce(fleetRows(1, 1, [server.id]));

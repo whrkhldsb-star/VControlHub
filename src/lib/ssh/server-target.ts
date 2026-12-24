@@ -11,7 +11,7 @@ import { SSH_CONNECTION_SERVER_SELECT, type SshEndpointIdentity } from "./server
 import { prisma } from "@/lib/db";
 import { BusinessError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
-import { resolveStorageSshCredentials } from "./sftp-credentials";
+import { isWindowsOwnOpenSsh, resolveStorageSshCredentials } from "./sftp-credentials";
 
 import { buildSshParamsFromServer, resolveRemoteHomeDirectory, type SshConnectionParams } from "./client";
 import { usesAgentOnly } from "./client-connection";
@@ -129,6 +129,10 @@ export async function loadEnabledServerForSftp(serverId: string, expectedTeamId?
   });
   if (!node) {
     throw new BusinessError(t("backend.server.windowsStorageRequiresSftp"));
+  }
+  // The server's own OpenSSH, by the rule the web terminal opens it by: never another host, key or the RDP account.
+  if (!node.username || !isWindowsOwnOpenSsh(server, node)) {
+    throw new BusinessError(t("backend.server.windowsStorageNotOwnOpenSsh"));
   }
   const ssh = resolveStorageSshCredentials({ ...node, server });
   if (!ssh.hostKeySha256?.trim()) throw new HostKeyNotPinnedError();

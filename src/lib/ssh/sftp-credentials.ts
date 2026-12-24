@@ -54,11 +54,23 @@ export function resolveStorageSshPort(node: { port: number | null; server: { ope
   return node.port ?? (node.server?.operatingSystem === "WINDOWS" ? 22 : node.server?.port) ?? 22;
 }
 
+/**
+ * Whether a Windows server's bound SFTP drive is the server's own OpenSSH: the server's profile holds the pin it
+ * verified, and the drive names no other host and no other key. The web terminal, the server's file panel, the page's
+ * terminal button and a drive's path rules all ask this one question.
+ */
+export function isWindowsOwnOpenSsh(
+  server: { operatingSystem: string; host: string; hostKeySha256: string | null },
+  node: { host: string | null; hostKeySha256: string | null },
+): boolean {
+  const pin = server.hostKeySha256;
+  return server.operatingSystem === "WINDOWS" && Boolean(pin)
+    && (node.host == null || node.host.toLowerCase() === server.host.toLowerCase())
+    && (!node.hostKeySha256 || node.hostKeySha256 === pin);
+}
+
 export function usesWindowsOpenSsh(node: Pick<StorageSshCredentialNode, "host" | "hostKeySha256" | "server">) {
-  const server = node.server;
-  return server?.operatingSystem === "WINDOWS" && Boolean(server.hostKeySha256) &&
-    (node.host ?? server.host).toLowerCase() === server.host.toLowerCase() &&
-    (node.hostKeySha256 ?? server.hostKeySha256) === server.hostKeySha256;
+  return Boolean(node.server && isWindowsOwnOpenSsh(node.server, node));
 }
 
 export function resolveStorageSshCredentials(node: StorageSshCredentialNode): ResolvedStorageSshCredentials {

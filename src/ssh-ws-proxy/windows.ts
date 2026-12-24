@@ -1,7 +1,7 @@
 import type { Server } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { decryptServerPassword } from "@/lib/ssh/ssh-key-crypto";
-import { resolveStorageSshPort } from "@/lib/ssh/sftp-credentials";
+import { isWindowsOwnOpenSsh, resolveStorageSshPort } from "@/lib/ssh/sftp-credentials";
 
 type WindowsTerminalServer = Pick<Server,
 	"id" | "teamId" | "host" | "port" | "operatingSystem" | "password" | "hostKeySha256"
@@ -16,11 +16,9 @@ export async function resolveWindowsTerminal(srv: WindowsTerminalServer, connect
 		where: { serverId: srv.id },
 		select: { host: true, port: true, username: true, hostKeySha256: true },
 	});
-	if (!sftpNode || !srv.password || !sftpNode.username) return null;
-	// The profile records the pin it verified on the server; the drive, when it holds one, must name the same key.
-	const pin = srv.hostKeySha256;
-	if (!pin || (sftpNode.hostKeySha256 && sftpNode.hostKeySha256 !== pin) ||
-		(sftpNode.host != null && sftpNode.host.toLowerCase() !== srv.host.toLowerCase())) return null;
+	if (!sftpNode || !srv.password || !sftpNode.username || !isWindowsOwnOpenSsh(srv, sftpNode)) return null;
+	// The profile records the pin it verified on the server.
+	const pin = srv.hostKeySha256!;
 	// The second lookup verifies the parent and the binding as one snapshot before decrypting.
 	const bound = await prisma.server.findFirst({
 		where: {
