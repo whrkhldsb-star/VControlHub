@@ -1,25 +1,25 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import { ActionButton } from "@/components/action-button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Badge, FormField, Notice, ProgressBar } from "@/components/ui-primitives";
 import { RowActions } from "@/components/row-actions-menu";
 import { Plus } from "@/components/icons";
 import { NumberInput } from "@/components/ui/number-input";
-import { EmptyState } from "@/components/page-shell";
 import { api } from "@/lib/http/api-client";
 import { useSessionGate } from "@/lib/auth/session-context";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { toDateLocale } from "@/lib/i18n/locale-format";
 import { useToast } from "@/components/toast-provider";
-import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import type { CostBudgetRecord, CostCategory, CostCurrency } from "@/lib/cost/types";
 import { CATEGORIES, formatAmount, inputClass, plainAmount } from "./cost-page-shared";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { TONE_CLASS } from "@/lib/ui/classes";
 import { persistBudgetDraft, restoreBudgetDraft, type BudgetDraft, type BudgetFormValues } from "./budget-draft";
+import { CostRecordPanel } from "./cost-record-panel";
+import { useRecordForm } from "./use-record-form";
 
 export type { BudgetFormValues } from "./budget-draft";
 
@@ -81,29 +81,16 @@ export function CostBudgetPanel({
   const [mountTeamId] = useState(teamId);
   const [draft, setDraft] = useState<BudgetDraft>({ form: BLANK_FORM, editing: null });
   const { form, editing } = draft;
-  const [creating, setCreating] = useState(false);
-  // Closed until it is asked for; a draft restored after a reload, or typed on while the last one was saving, shows.
-  const formOpen = canManage && (creating || editing !== null || draft.expectedTeamId !== undefined);
   useEffect(() => {
     const restored = userId && canManage && restoreBudgetDraft(userId, mountTeamId);
     // eslint-disable-next-line react-hooks/set-state-in-effect -- sessionStorage is only available after hydration
     if (restored) setDraft(restored);
   }, [userId, canManage, mountTeamId]);
-  const formRef = useRef<HTMLFormElement>(null);
-  // Set by "Edit" on a card below the form: once the form is there, it comes into view.
-  const reveal = useRef(false);
-  useEffect(() => {
-    if (!editing || !reveal.current) return;
-    reveal.current = false;
-    formRef.current?.scrollIntoView?.({ behavior: "smooth", block: "center" });
-  }, [editing]);
   const checking = useAsyncAction();
   const toggling = useAsyncAction();
   const togglingId = toggling.busyKey;
   const saving = useAsyncAction();
   const submitting = saving.busyKey !== null;
-  // Why the budget was not saved, by the button; why one was not deleted, in the dialog that asked.
-  const [formError, setFormError] = useState<string | null>(null);
   const [reloadError, setReloadError] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<{ budget: CostBudgetRecord; teamId: string | null } | null>(null);
   const fieldId = useId();
@@ -111,22 +98,22 @@ export function CostBudgetPanel({
     persistBudgetDraft(userId, next);
     setDraft(next);
   };
+  // A draft restored after a reload, or typed on while the last one was saving, keeps the form open.
+  const recordForm = useRecordForm({
+    canManage,
+    editingId: editing?.id ?? null,
+    dirty: editing ? Object.keys(changedBudgetFields(editing, form)).length > 0 : draft.expectedTeamId !== undefined,
+    onReset: () => {
+      persistBudgetDraft(userId, draft, true);
+      setDraft({ form: BLANK_FORM, editing: null });
+    },
+  });
+  const { setError: setFormError, close: closeEdit } = recordForm;
   const update = (change: Partial<BudgetFormValues>) => {
     setFormError(null);
     // An open, untouched form is no draft yet: its first change starts one; null is an explicit All scope.
     changeDraft({ editing, expectedTeamId: draft.expectedTeamId === undefined ? teamId : draft.expectedTeamId, form: { ...form, ...change } });
   };
-
-  const closeEdit = () => {
-    persistBudgetDraft(userId, draft, true);
-    setDraft({ form: BLANK_FORM, editing: null });
-    setCreating(false);
-    setFormError(null);
-  };
-  const dirty = editing ? Object.keys(changedBudgetFields(editing, form)).length > 0 : draft.expectedTeamId !== undefined;
-  const { requestDiscard, requestAction, discardDialog } = useUnsavedChangesGuard({
-    dirty, onDiscard: closeEdit, onDiscardAndLeave: closeEdit,
-  });
 
   const period = initialBudgets.find(row => row.id === selectedBudget)?.periodStart;
   useEffect(() => {
@@ -151,9 +138,8 @@ export function CostBudgetPanel({
   const startEdit = (budget: CostBudgetRecord) => {
     persistBudgetDraft(userId, draft, true);
     const original = formOf(budget);
-    reveal.current = true;
+    recordForm.revealEdit();
     changeDraft({ form: original, editing: { ...original, id: budget.id }, expectedTeamId: teamId });
-    setFormError(null);
   };
 
   const submit = async () => {
@@ -191,7 +177,7 @@ export function CostBudgetPanel({
       // and a next budget typed meanwhile is not this one.
       persistBudgetDraft(userId, draft, true);
       setDraft((current) => (current === draft ? { form: BLANK_FORM, editing: null } : current));
-      setCreating(false);
+      recordForm.created();
       await reload();
       addToast("success", t("costPage.budget.created"));
     }, { fallback: t("costPage.error.save"), onError: setFormError });
@@ -226,8 +212,10 @@ export function CostBudgetPanel({
   }, { fallback: t("costPage.error.load"), onError: reportFailure });
 
   return (
-    <section data-card className="p-5">
-      <ConfirmDialog
+    <CostRecordPanel
+      title={t("costPage.budget.title")}
+      description={t("costPage.budget.desc")}
+      dialog={<ConfirmDialog
         open={pendingDelete !== null}
         title={t("costPage.budget.deleteTitle")}
         description={t("costPage.budget.deleteConfirm", { name: pendingDelete?.budget.name ?? "" })}
@@ -236,45 +224,36 @@ export function CostBudgetPanel({
         errorFallback={t("costPage.error.delete")}
         onCancel={() => setPendingDelete(null)}
         onConfirm={remove}
-      />
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="ui-title-section">
-            {t("costPage.budget.title")}
-          </h2>
-          <p className="mt-1 text-xs text-[var(--text-muted)]">{t("costPage.budget.desc")}</p>
-        </div>
-        {canManage && (
+      />}
+      actions={canManage && (
           <div className="flex flex-wrap gap-2">
             {budgets.length > 0 ? (
               <ActionButton size="sm" variant="secondary" loading={checking.busyKey !== null} onClick={check}>
                 {t("costPage.budget.check")}
               </ActionButton>
             ) : null}
-            {formOpen ? null : (
-              <ActionButton size="sm" variant="secondary" icon={<Plus size={16} aria-hidden />} onClick={() => setCreating(true)}>
+            {recordForm.open ? null : (
+              <ActionButton size="sm" variant="secondary" icon={<Plus size={16} aria-hidden />} onClick={recordForm.startCreate}>
                 {t("costPage.budget.create")}
               </ActionButton>
             )}
           </div>
-        )}
-      </div>
-      {formOpen && (
-        <form
-          ref={formRef}
-          className="mt-4 flex scroll-mt-24 flex-col gap-3"
-          noValidate
-          onSubmit={(event) => {
-            event.preventDefault();
-            void submit();
-          }}
-        >
-          <h3 className="ui-title-group">{editing ? t("costPage.budget.editTitle", { name: editing.name }) : t("costPage.budget.newTitle")}</h3>
+      )}
+      formRef={recordForm.ref}
+      form={recordForm.open ? {
+        title: editing ? t("costPage.budget.editTitle", { name: editing.name }) : t("costPage.budget.newTitle"),
+        submitLabel: editing ? t("costPage.saveChanges") : t("costPage.budget.create"),
+        submitting,
+        error: recordForm.error,
+        onSubmit: () => void submit(),
+        onCancel: recordForm.requestDiscard,
+        discardDialog: recordForm.discardDialog,
+        children: (
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[2fr_repeat(5,minmax(0,1fr))]">
             <FormField label={t("costPage.budget.name")} htmlFor={`${fieldId}-name`}>
               <input
                 id={`${fieldId}-name`}
-                autoFocus={creating}
+                autoFocus={recordForm.creating}
                 className={inputClass}
                 maxLength={128}
                 value={form.name}
@@ -340,19 +319,9 @@ export function CostBudgetPanel({
               />
             </FormField>
           </div>
-          {formError ? <Notice tone="danger">{formError}</Notice> : null}
-          <div className="flex flex-wrap gap-2">
-            <ActionButton type="submit" variant="primary" loading={submitting}>
-              {editing ? t("costPage.saveChanges") : t("costPage.budget.create")}
-            </ActionButton>
-            <ActionButton type="button" variant="secondary" onClick={requestDiscard}>
-              {t("costPage.cancelEdit")}
-            </ActionButton>
-          </div>
-          {discardDialog}
-        </form>
-      )}
-      {reloadError ? (
+        ),
+      } : null}
+      notice={reloadError ? (
         <Notice
           tone="warning"
           compact
@@ -367,74 +336,68 @@ export function CostBudgetPanel({
           {reloadError}
         </Notice>
       ) : null}
-      <div className="mt-4 grid gap-3 md:grid-cols-2">
-        {budgets.length === 0 ? (
-          <div className="md:col-span-2">
-            <EmptyState title={t("costPage.budget.empty")} text={t("costPage.budget.emptyHint")} />
-          </div>
-        ) : (
-          budgets.map((budget) => (
-            <article key={budget.id} id={`budget-${budget.id}`} tabIndex={-1} data-inset className="p-4">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <h3 className="ui-title-group">{budget.name}</h3>
-                  <p className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
-                    {t("costPage.budget.scope", { category: t(`costPage.category.${budget.category}`), period: t(`costPage.budget.${budget.period}`) })}
-                    {budget.enabled ? null : <Badge>{t("costPage.budget.alertsOffBadge")}</Badge>}
-                  </p>
-                </div>
-                {canManage && (
-                  <RowActions
-                    name={budget.name}
-                    primary={{
-                      label: t("costPage.edit"),
-                      onSelect: () => requestAction(() => startEdit(budget)),
-                      disabled: editing !== null,
-                      note: editing !== null ? t("costPage.editBusy") : undefined,
-                    }}
-                    items={[
-                      {
-                        label: budget.enabled ? t("costPage.budget.turnAlertsOff") : t("costPage.budget.turnAlertsOn"),
-                        onSelect: () => void toggle(budget),
-                        disabled: togglingId !== null,
-                        busy: togglingId === budget.id,
-                      },
-                      { label: t("costPage.budget.delete"), onSelect: () => setPendingDelete({ budget, teamId }), danger: true },
-                    ]}
-                  />
-                )}
-              </div>
-              <ProgressBar
-                label={budget.name}
-                value={budget.usagePercent}
-                tone={budget.usageStatus === "exhausted" ? "danger" : budget.usageStatus === "threshold" ? "warning" : "success"}
-                className="mt-3"
-              />
-              <p className="mt-2 flex flex-wrap items-center justify-between gap-x-3 text-xs text-[var(--text-secondary)]">
-                <span className="font-mono">
-                  {formatAmount(budget.usageAmount, budget.currency, localeTag)} / {formatAmount(budget.limitAmount, budget.currency, localeTag)}
-                </span>
-                <span className="inline-flex items-center gap-1.5 font-mono">
-                  {`${budget.usagePercent.toFixed(1)}%`}
-                  {budget.usagePercent > 100 ? (
-                    <Badge tone="danger">{t("costPage.budget.overLimit")}</Badge>
-                  ) : null}
-                </span>
+      empty={budgets.length === 0 ? { title: t("costPage.budget.empty"), text: t("costPage.budget.emptyHint") } : null}
+    >
+      {budgets.map((budget) => (
+        <article key={budget.id} id={`budget-${budget.id}`} tabIndex={-1} data-inset className="p-4">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h3 className="ui-title-group">{budget.name}</h3>
+              <p className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
+                {t("costPage.budget.scope", { category: t(`costPage.category.${budget.category}`), period: t(`costPage.budget.${budget.period}`) })}
+                {budget.enabled ? null : <Badge>{t("costPage.budget.alertsOffBadge")}</Badge>}
               </p>
-              {budget.otherCurrencyUsage.length > 0 ? (
-                <p className={`mt-2 rounded-lg border px-2 py-1.5 text-xs ${TONE_CLASS.warning}`}>
-                  {t("costPage.budget.otherCurrencies", {
-                    // Each amount says what its number in brackets counts; "、" read as a stray mark in English.
-                    detail: budget.otherCurrencyUsage
-                      .map((bucket) => t("costPage.summary.otherCurrencyBucket", { amount: formatAmount(bucket.totalAmount, bucket.currency, localeTag), count: bucket.entryCount }))
-                      .join(t("common.listSeparator")),
-                  })}
-                </p>
+            </div>
+            {canManage && (
+              <RowActions
+                name={budget.name}
+                primary={{
+                  label: t("costPage.edit"),
+                  onSelect: () => recordForm.requestAction(() => startEdit(budget)),
+                  disabled: editing !== null,
+                  note: editing !== null ? t("costPage.editBusy") : undefined,
+                }}
+                items={[
+                  {
+                    label: budget.enabled ? t("costPage.budget.turnAlertsOff") : t("costPage.budget.turnAlertsOn"),
+                    onSelect: () => void toggle(budget),
+                    disabled: togglingId !== null,
+                    busy: togglingId === budget.id,
+                  },
+                  { label: t("costPage.budget.delete"), onSelect: () => setPendingDelete({ budget, teamId }), danger: true },
+                ]}
+              />
+            )}
+          </div>
+          <ProgressBar
+            label={budget.name}
+            value={budget.usagePercent}
+            tone={budget.usageStatus === "exhausted" ? "danger" : budget.usageStatus === "threshold" ? "warning" : "success"}
+            className="mt-3"
+          />
+          <p className="mt-2 flex flex-wrap items-center justify-between gap-x-3 text-xs text-[var(--text-secondary)]">
+            <span className="font-mono">
+              {formatAmount(budget.usageAmount, budget.currency, localeTag)} / {formatAmount(budget.limitAmount, budget.currency, localeTag)}
+            </span>
+            <span className="inline-flex items-center gap-1.5 font-mono">
+              {`${budget.usagePercent.toFixed(1)}%`}
+              {budget.usagePercent > 100 ? (
+                <Badge tone="danger">{t("costPage.budget.overLimit")}</Badge>
               ) : null}
-            </article>
-          ))
-        )}
-      </div>
-    </section>
+            </span>
+          </p>
+          {budget.otherCurrencyUsage.length > 0 ? (
+            <p className={`mt-2 rounded-lg border px-2 py-1.5 text-xs ${TONE_CLASS.warning}`}>
+              {t("costPage.budget.otherCurrencies", {
+                // Each amount says what its number in brackets counts; "、" read as a stray mark in English.
+                detail: budget.otherCurrencyUsage
+                  .map((bucket) => t("costPage.summary.otherCurrencyBucket", { amount: formatAmount(bucket.totalAmount, bucket.currency, localeTag), count: bucket.entryCount }))
+                  .join(t("common.listSeparator")),
+              })}
+            </p>
+          ) : null}
+        </article>
+      ))}
+    </CostRecordPanel>
   );
 }
