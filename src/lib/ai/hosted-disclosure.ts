@@ -13,6 +13,7 @@
  * - Stored scheduled-task and command-template listings are re-projected for the current viewer, so a body or
  *   last result the viewer may no longer read is withheld on replay too.
  */
+import type { Prisma } from "@prisma/client";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { serverTeamWhere, teamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { canReadTemplateBody } from "@/lib/command-template/visibility";
@@ -38,19 +39,14 @@ export type ServerDisclosureGrants = {
   connect: ReadonlyMap<string, string | null>;
 };
 
-type ServerGrantDb = {
-  server?: { findMany?: (args: never) => Promise<unknown>; findUnique?: (args: never) => Promise<unknown> };
-};
+type ServerGrantDb = Pick<Prisma.TransactionClient, "server">;
 
 function teamScope(session: HostedActionSession): TeamSession {
   return { ...session, currentTeamId: session.currentTeamId ?? null };
 }
 
-async function findServerRows(db: ServerGrantDb, where: Record<string, unknown>): Promise<Array<{ id: string; teamId: string | null }>> {
-  const findMany = db.server?.findMany as undefined | ((args: unknown) => Promise<unknown>);
-  if (typeof findMany !== "function") return [];
-  const rows = await findMany.call(db.server, { where, select: { id: true, teamId: true } });
-  return Array.isArray(rows) ? (rows as Array<{ id: string; teamId: string | null }>) : [];
+function findServerRows(db: ServerGrantDb, where: Prisma.ServerWhereInput): Promise<Array<{ id: string; teamId: string | null }>> {
+  return db.server.findMany({ where, select: { id: true, teamId: true } });
 }
 
 /** The viewer's current read and connect grants on the named servers (one or two scoped queries). */
@@ -84,18 +80,16 @@ const MAX_DELETION_PROBES = 50;
  * Servers among `ids` that no longer exist at all. A deleted server is not a revoked grant: nobody can read it
  * any more, and nothing can be asked of it. Each id is read by its primary key, outside the viewer's scope (the
  * answer is only "is there still such a row"), and it is only ever used to stop a deletion from withholding what
- * was generated in LATER turns. Anything that is not a clear "no such row" (a failed read, a client without the
- * lookup) leaves the server counted as existing: unknown is never taken for deleted.
+ * was generated in LATER turns. Anything that is not a clear "no such row" (a failed read) leaves the server counted
+ * as existing: unknown is never taken for deleted.
  */
 export async function loadDeletedServerIds(ids: Iterable<string>, db: ServerGrantDb = prisma): Promise<Set<string>> {
   const wanted = [...new Set([...ids].filter((id): id is string => typeof id === "string" && id.length > 0))];
   const deleted = new Set<string>();
   if (wanted.length === 0 || wanted.length > MAX_DELETION_PROBES) return deleted;
-  const findUnique = db.server?.findUnique as undefined | ((args: unknown) => Promise<unknown>);
-  if (typeof findUnique !== "function") return deleted;
   await Promise.all(wanted.map(async (id) => {
     try {
-      const row = await findUnique.call(db.server, { where: { id }, select: { id: true } });
+      const row = await db.server.findUnique({ where: { id }, select: { id: true } });
       if (row === null) deleted.add(id);
     } catch {
       // Unknown: counted as existing.
@@ -339,10 +333,7 @@ export type DisclosureActionRow = DisclosableAction & {
   toolCallId?: string | null;
 };
 
-type DependencyDb = ServerGrantDb & {
-  aiHostedAction?: { findMany?: (args: never) => Promise<unknown> };
-  knowledgeBase?: { findMany?: (args: never) => Promise<unknown> };
-};
+type DependencyDb = Pick<Prisma.TransactionClient, "server" | "aiHostedAction" | "knowledgeBase">;
 
 /** Knowledge bases a search_knowledge result came from (recorded on each hit). */
 export function knowledgeBasesOfAction(action: { actionType: string; result?: string | null }): string[] | null {
@@ -397,13 +388,12 @@ export async function loadVisibleKnowledgeBases(
 ): Promise<Set<string>> {
   const wanted = [...new Set([...ids].filter(Boolean))];
   if (wanted.length === 0) return new Set();
-  const findMany = db.knowledgeBase?.findMany as undefined | ((args: unknown) => Promise<unknown>);
-  if (typeof findMany !== "function" || !sessionHasPermission(session, "ai:chat")) return new Set();
-  const rows = await findMany.call(db.knowledgeBase, {
+  if (!sessionHasPermission(session, "ai:chat")) return new Set();
+  const rows = await db.knowledgeBase.findMany({
     where: { id: { in: wanted }, team: { deletedAt: null }, ...teamWhere(teamScope(session)) },
     select: { id: true },
   });
-  return new Set((Array.isArray(rows) ? rows as Array<{ id: string }> : []).map((row) => row.id));
+  return new Set(rows.map((row) => row.id));
 }
 
 /**
@@ -421,13 +411,12 @@ export async function evaluateDisclosureDependencies(
   for (const deps of list) for (const id of deps.actions) actionIds.add(id);
   const actions = new Map<string, DisclosureActionRow>();
   const origins = new Map<string, DisclosureDependencies>();
-  const findActions = db.aiHostedAction?.findMany as undefined | ((args: unknown) => Promise<unknown>);
   let frontier = [...actionIds];
   while (frontier.length) {
     const missing = frontier.filter(id => !known.has(id));
-    if (missing.length && typeof findActions === "function") {
-      const rows = await findActions.call(db.aiHostedAction, { where: { id: { in: missing } }, select: DISCLOSURE_ACTION_SELECT });
-      for (const row of Array.isArray(rows) ? rows as DisclosureActionRow[] : []) actions.set(row.id, row);
+    if (missing.length) {
+      const rows = await db.aiHostedAction.findMany({ where: { id: { in: missing } }, select: DISCLOSURE_ACTION_SELECT });
+      for (const row of rows) actions.set(row.id, row);
     }
     const next: string[] = [];
     for (const id of frontier) {

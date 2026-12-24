@@ -9,7 +9,8 @@ const { prismaMock } = vi.hoisted(() => ({
     typeof arg === "function" ? (arg as (tx: unknown) => Promise<unknown>)(prismaMockRef.current) : arg),
     $executeRaw: vi.fn(async () => 0),
     $queryRaw: vi.fn(),
-    setting: { findUnique: vi.fn() },
+    setting: { findUnique: vi.fn(), findMany: vi.fn(async () => []) },
+    approvalPolicyOverride: { findMany: vi.fn(async () => []) },
     aiProvider: {
       findMany: vi.fn(),
       create: vi.fn(),

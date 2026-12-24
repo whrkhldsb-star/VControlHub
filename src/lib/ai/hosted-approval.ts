@@ -128,11 +128,10 @@ export async function approveHostedAction(
   // the card recorded when it was proposed (unknown target systems are classified as Linux).
   let approvalTargets: Array<{ operatingSystem: string | null }> = [];
   try {
-    const rows = await prisma.server.findMany({
+    approvalTargets = await prisma.server.findMany({
       where: { id: { in: commandRequestPayload.serverIds }, teamId: action.teamId ?? approver.currentTeamId ?? null },
       select: { operatingSystem: true },
     });
-    approvalTargets = Array.isArray(rows) ? rows : [];
   } catch {
     approvalTargets = [];
   }

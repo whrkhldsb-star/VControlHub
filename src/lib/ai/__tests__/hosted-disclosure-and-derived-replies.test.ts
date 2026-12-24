@@ -13,6 +13,7 @@ import {
 // Keep the real route, bearer intersection, history builder and card projections. Only the data sources are replaced.
 const db = vi.hoisted(() => ({
   aiHostedAction: { findMany: vi.fn(), findFirst: vi.fn() }, aiConversation: { findFirst: vi.fn() },
+  aiMessage: { findMany: vi.fn(async () => []) },
   knowledgeBase: { count: vi.fn(), findMany: vi.fn() },
   server: { findMany: vi.fn() }, trafficSnapshot: { groupBy: vi.fn(), findFirst: vi.fn() },
 }));

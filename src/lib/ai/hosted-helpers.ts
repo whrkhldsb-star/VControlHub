@@ -312,7 +312,7 @@ export async function resolveHostedCommandTargets(
     where: { id: { in: [...ids] }, enabled: true, AND: [scope ? serverTeamWhere(scope, "connect") : { teamId: null }] },
     select: { ...HOSTED_ENDPOINT_SELECT, name: true, policyTags: true },
   });
-  const byId = new Map((Array.isArray(rows) ? rows : []).map((row) => [row.id, row]));
+  const byId = new Map(rows.map((row) => [row.id, row]));
   const missing = ids.filter((id) => !byId.has(id));
   if (missing.length > 0) {
     throw new HostedNonDisclosingError(t("backend.ai.multiTargetUnavailable", { ids: missing.join(", ") }));
@@ -381,12 +381,11 @@ export async function buildAssistantCommandRequestPayload(input: {
       where: { id: { in: serverIds }, teamId: input.teamId ?? null },
       select: { id: true, operatingSystem: true, osDialect: true, username: true, teamId: true },
     });
-    const list = Array.isArray(rows) ? rows : [];
-    if (list.length !== serverIds.length) throw new HostedNonDisclosingError(t("backend.ai.serverNotFoundOrOutsideTeamScope"));
-    if (new Set(list.map((row) => row.operatingSystem ?? "LINUX")).size > 1) {
+    if (rows.length !== serverIds.length) throw new HostedNonDisclosingError(t("backend.ai.serverNotFoundOrOutsideTeamScope"));
+    if (new Set(rows.map((row) => row.operatingSystem)).size > 1) {
       throw new HostedNonDisclosingError(t("backend.ai.multiTargetMixedOs"));
     }
-    server = list.find((row) => row.id === serverIds[0]) ?? null;
+    server = rows.find((row) => row.id === serverIds[0]) ?? null;
   } else {
     server = await prisma.server.findFirst({
       where: { id: input.serverId, teamId: input.teamId ?? null },

@@ -49,6 +49,7 @@ const EQUALS = "[operator=/^[!=]==?$/]";
 /** A part of an expression that reads the field: `a.field`, `a?.field`, `(a as B).field`, `a.field!`. */
 const field = (part, name) => `[${part}.property.name=${name}], [${part}.expression.property.name=${name}]`;
 const message = (part) => `:matches(${field(part, "'message'")}, [${part}.callee.name='String'][${part}.arguments.0.property.name='message'])`;
+const CLIENT_METHODS = "/^(find(Many|First|Unique)(OrThrow)?|count|aggregate|groupBy|create(Many)?|update(Many)?|upsert|delete(Many)?|\\$(transaction|queryRaw|executeRaw))$/";
 const driver = (part) => `:matches([${part}.name=/driver$/i], ${field(part, "/driver$/i")})`;
 const driverName = (part) => `:matches([${part}.value=/^[A-Z][A-Z0-9_]*$/], [${part}.object.name=/Driver$/])`;
 
@@ -93,6 +94,14 @@ const PATTERNS = {
       `CallExpression[callee.property.name='includes']:matches([callee.object.type='ArrayExpression'], [callee.object.expression.type='ArrayExpression'])${driver("arguments.0")}`,
     ].join(", "),
     message: "Ask the storage driver for a capability; only src/lib/storage/drivers compares names (AGENTS.md §2).",
+  },
+  clientProbe: {
+    // `typeof prisma.job?.findMany === "function"` and `prisma.job?.findMany`.
+    selector: [
+      `BinaryExpression[left.operator='typeof'][right.value='function']:matches(${field("left.argument", CLIENT_METHODS)})`,
+      "MemberExpression[optional=true][object.type='MemberExpression'][object.object.name=/^(prisma|tx)$/]",
+    ].join(", "),
+    message: "The database client always has it. Give the test's stand-in the method: a guard that is skipped for a stand-in is never tested.",
   },
   cookieName: {
     selector: "TemplateLiteral[quasis.0.value.raw=/^__Host-/]",

@@ -6,6 +6,8 @@ import type { SessionScope } from "../service";
 const { mockPrisma, mockCreateCommandRequest, mockTeamCreateData } = vi.hoisted(() => ({
   mockPrisma: {
     commandTemplate: { findFirst: vi.fn() },
+    setting: { findMany: vi.fn(async (): Promise<Array<{ key: string; value: string }>> => []) },
+    approvalPolicyOverride: { findMany: vi.fn(async (): Promise<unknown[]> => []) },
     scheduledTask: {
       create: vi.fn(),
       findMany: vi.fn(),

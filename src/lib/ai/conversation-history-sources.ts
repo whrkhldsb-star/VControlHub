@@ -93,7 +93,7 @@ async function bindHistorySources(id: string, conv: Conversation, before: boolea
 		// The card's assistant message (or a reply's source) can fall outside this 500-message page.
 		const rows = await prisma.aiHostedAction.findMany({ where: { conversationId: id, id: { in: [...missing] } },
 			select: DISCLOSURE_ACTION_SELECT });
-		for (const row of Array.isArray(rows) ? rows : []) bindings.set(row.id, row);
+		for (const row of rows) bindings.set(row.id, row);
 	}
 	const chronological = [...conv.messages].reverse();
 	// A legacy reply after a withheld source cannot prove it does not quote it: withhold it. When this page
@@ -106,15 +106,11 @@ async function bindHistorySources(id: string, conv: Conversation, before: boolea
 	const first = chronological[0];
 	if (pageIsPartial && hasLegacyReply && first) {
 		const priorWhere = { conversationId: id, OR: [{ createdAt: { lt: first.createdAt } }, { createdAt: first.createdAt, id: { lt: first.id } }] };
-		const actionRows = await prisma.aiHostedAction.findMany({ where: priorWhere, select: DISCLOSURE_ACTION_SELECT });
-		priorActions = Array.isArray(actionRows) ? actionRows : [];
-		const errorRows = typeof prisma.aiMessage?.findMany === "function"
-			? await prisma.aiMessage.findMany({
-				where: { ...priorWhere, role: "tool", id: { notIn: priorActions.map((action) => action.id) } },
-				select: { id: true, content: true },
-			})
-			: [];
-		priorToolErrors = Array.isArray(errorRows) ? errorRows : [];
+		priorActions = await prisma.aiHostedAction.findMany({ where: priorWhere, select: DISCLOSURE_ACTION_SELECT });
+		priorToolErrors = await prisma.aiMessage.findMany({
+			where: { ...priorWhere, role: "tool", id: { notIn: priorActions.map((action) => action.id) } },
+			select: { id: true, content: true },
+		});
 	}
 	return { chronological, envelopes, bindings, priorActions, priorToolErrors, hasLegacyReply };
 }
@@ -210,7 +206,7 @@ export async function historyDisclosure(
 	 * conversation's owner) can still read every one of them, such a reply is shown. It used to be withheld for good.
 	 */
 	let legacyKnowledgeReadable = false;
-	if (hasLegacyReply && sessionHasPermission(session, "ai:chat") && typeof prisma.knowledgeBase?.count === "function") {
+	if (hasLegacyReply && sessionHasPermission(session, "ai:chat")) {
 		const customerBases = { ...(conv.teamId ? { teamId: conv.teamId } : {}), team: { deletedAt: null } };
 		const [total, readable] = await Promise.all([
 			prisma.knowledgeBase.count({ where: customerBases }),

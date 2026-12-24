@@ -37,17 +37,11 @@ export function policyTargetsFromServers(servers: readonly HostedPolicyServer[])
 export async function loadHostedPolicyTargets(serverIds: readonly string[]): Promise<PolicyTarget[]> {
   const ids = [...new Set(serverIds.map((id) => id?.trim()).filter((id): id is string => Boolean(id)))];
   if (ids.length === 0) return [];
-  // Same tolerance as the platform loader: a client without the delegate yields untagged, team-less targets.
-  const delegate = (prisma as unknown as {
-    server?: { findMany?: (args: unknown) => Promise<Array<{ id: string; teamId: string | null; policyTags?: string[] }>> };
-  }).server;
-  const rows = delegate?.findMany
-    ? await delegate.findMany({ where: { id: { in: ids } }, select: { id: true, teamId: true, policyTags: true } })
-    : [];
-  const byId = new Map((Array.isArray(rows) ? rows : []).map((row) => [row.id, row]));
+  const rows = await prisma.server.findMany({ where: { id: { in: ids } }, select: { id: true, teamId: true, policyTags: true } });
+  const byId = new Map(rows.map((row) => [row.id, row]));
   return ids.map((id) => {
     const row = byId.get(id);
-    return { serverId: id, teamId: row?.teamId ?? null, policyTags: Array.isArray(row?.policyTags) ? row.policyTags : [] };
+    return { serverId: id, teamId: row?.teamId ?? null, policyTags: row?.policyTags ?? [] };
   });
 }
 

@@ -130,8 +130,9 @@ describe("1C Full auto lasts long enough and does enough to finish a job, inside
     expect(decide({ mutatingStepsThisTurn: 20 })).toEqual({ autoRun: false, reason: "turn_mutation_cap_reached" });
     expect(decide({ effectiveMode: "AUTO", effectiveRisk: "medium", mutatingStepsThisTurn: 19 })).toEqual({ autoRun: true, decisionSource: "AI_MODE_AUTO" });
     expect(decide({ effectiveMode: "AUTO", effectiveRisk: "medium", mutatingStepsThisTurn: 20 })).toEqual({ autoRun: false, reason: "turn_mutation_cap_reached" });
-    // Unknown counts as exhausted.
-    expect(await countTurnAutomaticMutations({}, "conv-1", "u-1")).toBe(MAX_MUTATING_STEPS_PER_TURN);
+    // A question that is not found counts as exhausted.
+    db.aiMessage.findFirst.mockResolvedValueOnce(null);
+    expect(await countTurnAutomaticMutations(db as never, "conv-1", "u-1")).toBe(MAX_MUTATING_STEPS_PER_TURN);
   });
 
   it("gives Full auto and Auto 25 tool rounds an answer, Manual 6", () => {

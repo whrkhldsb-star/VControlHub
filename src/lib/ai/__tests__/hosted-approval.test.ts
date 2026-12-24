@@ -3,7 +3,8 @@ import type { Permission, RoleKey } from "@/lib/auth/rbac";
 import { commandContentSha256 } from "@/lib/command/reviewed-content";
 
 const prismaMock = vi.hoisted(() => ({
-	$transaction: vi.fn(), setting: { findUnique: vi.fn(async () => ({ value: "300000" })) },
+	$transaction: vi.fn(), setting: { findUnique: vi.fn(async () => ({ value: "300000" })), findMany: vi.fn(async () => []) },
+	approvalPolicyOverride: { findMany: vi.fn(async () => []) },
 	// The status check also reports the services marked "tell me when it stops": none here.
 	serverServiceWatch: { findMany: async () => [] },
 	$queryRaw: vi.fn(),
@@ -16,7 +17,7 @@ const prismaMock = vi.hoisted(() => ({
 		update: vi.fn(),
 		updateMany: vi.fn(),
 	},
-	server: { findFirst: vi.fn(), findMany: vi.fn(), findUnique: vi.fn() },
+	server: { findFirst: vi.fn(), findMany: vi.fn(async (): Promise<unknown[]> => []), findUnique: vi.fn() },
 	backupRecord: { findMany: vi.fn() },
 	trafficSnapshot: { findMany: vi.fn() },
 	playbook: { findFirst: vi.fn(), findMany: vi.fn() },

@@ -17,8 +17,9 @@ import { BusinessError } from "@/lib/errors";
 
 const db = vi.hoisted(() => ({
   aiConversation: { findFirst: vi.fn() },
+  knowledgeBase: { count: vi.fn(async () => 0) },
   aiHostedAction: { findMany: vi.fn(), findFirst: vi.fn() },
-  server: { findMany: vi.fn(), findFirst: vi.fn() },
+  server: { findMany: vi.fn(async (_args: { where: { id: { in: string[] } } }): Promise<unknown[]> => []), findFirst: vi.fn() },
 }));
 
 vi.mock("@/lib/db", () => ({ prisma: db }));

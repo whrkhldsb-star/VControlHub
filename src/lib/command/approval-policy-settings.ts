@@ -7,7 +7,6 @@
  * - Distinguishes:
  *   - missing row (unset) -> documented default (`DEFAULT_APPROVAL_POLICIES`)
  *   - invalid stored value or DB read error -> fail-closed (`FAIL_CLOSED_APPROVAL_POLICIES`)
- *   - unit test mock without `prisma.setting.findMany` -> documented defaults
  */
 import { prisma } from "@/lib/db";
 import { registerSettingCacheInvalidator } from "@/lib/settings/cache-invalidation";
@@ -97,31 +96,12 @@ function parseSnapshotFromMap(map: Map<string, string>): ApprovalPolicySnapshot 
 
 async function readPoliciesFromDb(): Promise<{ value: ApprovalPolicySnapshot; degraded: boolean }> {
   const started = generation;
-  const delegate = (prisma as unknown as {
-    setting?: {
-      findMany?: (args: {
-        where: { key: { in: string[] } };
-        select: { key: true; value: true };
-      }) => Promise<Array<{ key: string; value: string }>>;
-    };
-  }).setting;
-  if (!delegate?.findMany) {
-    return { value: { ...DEFAULT_APPROVAL_POLICIES }, degraded: false };
-  }
   try {
-    const rows = await delegate.findMany({
+    const rows = await prisma.setting.findMany({
       where: { key: { in: [...APPROVAL_POLICY_SETTING_KEYS] } },
       select: { key: true, value: true },
     });
-    if (!Array.isArray(rows)) {
-      return { value: { ...DEFAULT_APPROVAL_POLICIES }, degraded: false };
-    }
-    const map = new Map<string, string>();
-    for (const row of rows) {
-      if (row && typeof row.key === "string" && typeof row.value === "string") {
-        map.set(row.key, row.value.trim());
-      }
-    }
+    const map = new Map(rows.map((row) => [row.key, row.value.trim()]));
     const snapshot = parseSnapshotFromMap(map);
     if (started === generation) {
       cached = { value: snapshot, degraded: false, loadedAt: Date.now() };
@@ -180,41 +160,13 @@ function parseOverrideAllowCritical(raw: boolean | null | undefined): false | nu
   return false;
 }
 
-type OverrideRow = {
-  id: string;
-  version: number;
-  teamId: string | null;
-  serverTag: string | null;
-  commandApprovalPolicy: string | null;
-  aiCommandApprovalPolicy: string | null;
-  deployApprovalPolicy: string | null;
-  aiMaxAutomationMode: string | null;
-  aiFullAutoAllowCritical: boolean | null;
-  description: string | null;
-};
-
 async function readOverrideRulesFromDb(): Promise<{
   rules: ApprovalPolicyOverrideRule[];
   degraded: boolean;
 }> {
   const started = overridesGeneration;
-  const delegate = (prisma as unknown as {
-    approvalPolicyOverride?: {
-      findMany?: (args: {
-        where: { enabled: true };
-        orderBy: Array<Record<string, "asc" | "desc">>;
-        take: number;
-        select: Record<string, true>;
-      }) => Promise<OverrideRow[]>;
-    };
-  }).approvalPolicyOverride;
-
-  if (!delegate?.findMany) {
-    return { rules: [], degraded: false };
-  }
-
   try {
-    const rows = await delegate.findMany({
+    const rows = await prisma.approvalPolicyOverride.findMany({
       where: { enabled: true },
       orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
       take: MAX_LOADED_POLICY_OVERRIDES + 1,
@@ -231,9 +183,6 @@ async function readOverrideRulesFromDb(): Promise<{
         description: true,
       },
     });
-    if (!Array.isArray(rows)) {
-      return { rules: [], degraded: false };
-    }
     if (rows.length > MAX_LOADED_POLICY_OVERRIDES) {
       // Fail closed if the table ever exceeds the loaded cap so older tightening rules are never silently dropped.
       return { rules: [], degraded: true };
@@ -292,18 +241,7 @@ async function getEnabledPolicyOverrideRules(options?: {
 export async function loadPolicyTargets(serverIds: readonly string[]): Promise<PolicyTarget[]> {
   const uniqueIds = Array.from(new Set(serverIds.map((id) => id.trim()).filter(Boolean)));
   if (uniqueIds.length === 0) return [];
-  const delegate = (prisma as unknown as {
-    server?: {
-      findMany?: (args: {
-        where: { id: { in: string[] } };
-        select: { id: true; teamId: true; policyTags: true };
-      }) => Promise<Array<{ id: string; teamId: string | null; policyTags?: string[] }>>;
-    };
-  }).server;
-  if (!delegate?.findMany) {
-    return uniqueIds.map((serverId) => ({ serverId, teamId: null, policyTags: [] }));
-  }
-  const rows = await delegate.findMany({
+  const rows = await prisma.server.findMany({
     where: { id: { in: uniqueIds } },
     select: { id: true, teamId: true, policyTags: true },
   });
@@ -313,7 +251,7 @@ export async function loadPolicyTargets(serverIds: readonly string[]): Promise<P
     return {
       serverId,
       teamId: row?.teamId ?? null,
-      policyTags: Array.isArray(row?.policyTags) ? row.policyTags : [],
+      policyTags: row?.policyTags ?? [],
     };
   });
 }

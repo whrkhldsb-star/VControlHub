@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
       findUniqueOrThrow: vi.fn(),
     },
     setting: { findMany: vi.fn() },
-    server: { findMany: vi.fn() },
+    server: { findMany: vi.fn(async (): Promise<unknown[]> => []) },
     team: { findUnique: vi.fn(), findFirst: vi.fn(), findMany: vi.fn() },
     commandRequest: {
       findFirst: vi.fn(),

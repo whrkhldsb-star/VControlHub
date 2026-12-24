@@ -174,9 +174,7 @@ export async function ingestKnowledgeDocument(input: {
     if (!live.length) throw new NotFoundError(t("backend.ai.knowledgeBaseNotFound"));
     // The same text is stored once per base (the hash was recorded and never read): a second copy doubled every
     // one of its excerpts in retrieval. The existing document is answered instead.
-    const duplicate = typeof tx.knowledgeDocument.findFirst === "function"
-      ? await tx.knowledgeDocument.findFirst({ where: { knowledgeBaseId: kb.id, contentHash }, orderBy: { createdAt: "asc" } })
-      : null;
+    const duplicate = await tx.knowledgeDocument.findFirst({ where: { knowledgeBaseId: kb.id, contentHash }, orderBy: { createdAt: "asc" } });
     if (duplicate) return { document: duplicate, chunkCount: duplicate.chunkCount, duplicate: true as const };
     const document = await tx.knowledgeDocument.create({
       data: {

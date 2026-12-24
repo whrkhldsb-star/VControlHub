@@ -54,9 +54,8 @@ async function loadPlaybookTargets(
     where: { id: { in: [...ids] }, enabled: true, AND: [serverTeamWhere(sessionForTeamScope(session)!, "connect")] },
     select: { ...HOSTED_ENDPOINT_SELECT, policyTags: true },
   });
-  const list = Array.isArray(rows) ? rows : [];
-  if (list.length !== ids.length) return null;
-  return list.map((row) => ({
+  if (rows.length !== ids.length) return null;
+  return rows.map((row) => ({
     ...row,
     teamId: row.teamId ?? null,
     operatingSystem: row.operatingSystem ?? "LINUX",

@@ -128,8 +128,6 @@ async function noteRollback(tx: Prisma.TransactionClient, conversationId: string
  */
 export async function projectCommandOutcomeToHostedAction(commandRequestId: string): Promise<boolean> {
   try {
-    if (!prisma.commandRequest?.findUnique || !prisma.aiHostedAction?.findFirst) return false;
-
     const command = await prisma.commandRequest.findUnique({
       where: { id: commandRequestId },
       select: {
@@ -181,29 +179,23 @@ export async function projectCommandOutcomeToHostedAction(commandRequestId: stri
     // Never overwrite a card that is already terminal with its final result projected.
     if (!NON_TERMINAL_ACTION_STATUSES.includes(action.status)) return false;
 
-    const targetDelegate = (prisma as unknown as {
-      commandTarget?: { findMany?: (args: unknown) => Promise<unknown> };
-    }).commandTarget;
-    const rawTargets = targetDelegate?.findMany
-      ? await prisma.commandTarget.findMany({
-          where: { commandRequestId: command.id },
-          orderBy: [{ dispatchOrder: "asc" }, { id: "asc" }],
-          select: {
-            id: true,
-            serverId: true,
-            status: true,
-            exitCode: true,
-            stdout: true,
-            stderr: true,
-            finishedAt: true,
-            outcomeUnknown: true,
-            dispatchOrder: true,
-            skipReason: true,
-            server: { select: { id: true, name: true, host: true, teamId: true } },
-          },
-        })
-      : [];
-    const commandTargets = Array.isArray(rawTargets) ? rawTargets : [];
+    const commandTargets = await prisma.commandTarget.findMany({
+      where: { commandRequestId: command.id },
+      orderBy: [{ dispatchOrder: "asc" }, { id: "asc" }],
+      select: {
+        id: true,
+        serverId: true,
+        status: true,
+        exitCode: true,
+        stdout: true,
+        stderr: true,
+        finishedAt: true,
+        outcomeUnknown: true,
+        dispatchOrder: true,
+        skipReason: true,
+        server: { select: { id: true, name: true, host: true, teamId: true } },
+      },
+    });
 
     // Re-check live requester authorization and sensitive-path policy before exposing output to the model.
     const combinedRiskReasons = [

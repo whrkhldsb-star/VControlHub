@@ -5,6 +5,7 @@ const prismaMock = vi.hoisted(() => ({
   $transaction: vi.fn(),
   $queryRaw: vi.fn(),
   aiConversation: { findFirst: vi.fn() },
+  knowledgeBase: { count: vi.fn(async () => 0) },
   server: { findMany: vi.fn() },
   aiHostedAction: {
     findFirst: vi.fn(),

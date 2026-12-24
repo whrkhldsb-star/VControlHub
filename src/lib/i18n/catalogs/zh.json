@@ -1228,6 +1228,7 @@
   "audit.action.ai.provider.update": "更新 AI 提供商",
   "audit.action.ai.provider.delete": "删除 AI 提供商",
   "audit.action.conversation.update": "更新 AI 对话",
+  "audit.action.conversation.clear": "清空 AI 对话",
   "audit.action.conversation.delete": "删除 AI 对话",
   "audit.action.alert_rule.create": "创建告警规则",
   "audit.action.alert_rule.update": "更新告警规则",

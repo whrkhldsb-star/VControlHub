@@ -14,7 +14,7 @@ import { MAX_MUTATING_STEPS_PER_TURN } from "./execution-mode-limits";
 /** Decision sources of the automatic command runs a user turn spends its budget on. */
 const AUTOMATIC_DECISION_SOURCES = ["AI_MODE_AUTO", "AI_MODE_FULL_AUTO"] as const;
 
-type TurnBudgetDb = Partial<Pick<Prisma.TransactionClient, "aiMessage" | "aiHostedAction">>;
+type TurnBudgetDb = Pick<Prisma.TransactionClient, "aiMessage" | "aiHostedAction">;
 
 /**
  * Automatic mutations already spent by the turn `userMessageId` started. An unknown spend counts as the whole budget
@@ -26,14 +26,12 @@ export async function countTurnAutomaticMutations(
   userMessageId: string,
   excludeActionId?: string,
 ): Promise<number> {
-  const { aiMessage, aiHostedAction } = db;
-  if (typeof aiMessage?.findFirst !== "function" || typeof aiHostedAction?.count !== "function") return MAX_MUTATING_STEPS_PER_TURN;
-  const user = await aiMessage.findFirst({
+  const user = await db.aiMessage.findFirst({
     where: { id: userMessageId, conversationId, role: "user" },
     select: { createdAt: true },
   });
   if (!user?.createdAt) return MAX_MUTATING_STEPS_PER_TURN;
-  const spent = await aiHostedAction.count({
+  return db.aiHostedAction.count({
     where: {
       conversationId,
       createdAt: { gte: user.createdAt },
@@ -41,5 +39,4 @@ export async function countTurnAutomaticMutations(
       ...(excludeActionId ? { id: { not: excludeActionId } } : {}),
     },
   });
-  return typeof spent === "number" ? spent : MAX_MUTATING_STEPS_PER_TURN;
 }

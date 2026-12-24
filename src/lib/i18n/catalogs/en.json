@@ -1228,6 +1228,7 @@
   "audit.action.ai.provider.update": "Update AI provider",
   "audit.action.ai.provider.delete": "Delete AI provider",
   "audit.action.conversation.update": "Update AI conversation",
+  "audit.action.conversation.clear": "Clear AI conversation",
   "audit.action.conversation.delete": "Delete AI conversation",
   "audit.action.alert_rule.create": "Create alert rule",
   "audit.action.alert_rule.update": "Update alert rule",

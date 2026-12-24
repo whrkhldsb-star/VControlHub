@@ -22,11 +22,11 @@ const mocks = vi.hoisted(() => ({
   prisma: {
     aiConversation: { findFirst: vi.fn() },
     aiHostedAction: { findMany: vi.fn(), create: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
-    aiMessage: { create: vi.fn(), upsert: vi.fn(), deleteMany: vi.fn() },
+    aiMessage: { create: vi.fn(), upsert: vi.fn(), deleteMany: vi.fn(), findFirst: vi.fn(async () => null) },
     server: { findFirst: vi.fn(), findMany: vi.fn(), count: vi.fn() },
     playbook: { findFirst: vi.fn(), findMany: vi.fn() },
-    approvalPolicy: { findMany: vi.fn() },
-    runtimeSetting: { findUnique: vi.fn() },
+    setting: { findMany: vi.fn(async () => []) },
+    approvalPolicyOverride: { findMany: vi.fn(async () => []) },
     $queryRaw: vi.fn(),
     $transaction: vi.fn(),
   },
@@ -98,8 +98,6 @@ describe("Round 7 Opus max convergence fixes", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     mocks.buildKnowledgeContextForPrompt.mockResolvedValue({ context: "" });
-    mocks.prisma.approvalPolicy.findMany.mockResolvedValue([]);
-    mocks.prisma.runtimeSetting.findUnique.mockResolvedValue(null);
     mocks.prisma.aiHostedAction.findMany.mockResolvedValue([]);
     mocks.prisma.aiHostedAction.updateMany.mockResolvedValue({ count: 1 });
     mocks.prisma.$transaction.mockImplementation(async (fn: (tx: typeof mocks.prisma) => Promise<unknown>) => fn(mocks.prisma));
@@ -287,7 +285,8 @@ describe("Round 7 Opus max convergence fixes", () => {
     };
     mocks.prisma.server.findMany
       .mockResolvedValueOnce([]) // resolveServerId exact miss
-      .mockResolvedValueOnce([]); // resolveServerId partial miss
+      .mockResolvedValueOnce([]) // resolveServerId partial miss
+      .mockResolvedValue([{ id: "srv-1", teamId: "team-1", policyTags: [] }]);
     mocks.prisma.server.findFirst.mockResolvedValue(srv);
     mocks.prisma.server.count.mockResolvedValue(1);
     mocks.prisma.$queryRaw.mockResolvedValue([{ hostingEnabled: true, automationMode: "ASSISTED", automationModeExpiresAt: null }]);
@@ -353,7 +352,6 @@ describe("Round 7 Opus max convergence fixes", () => {
     expect(JSON.parse(toolErrMsg!.content)).toMatchObject({ success: false, data: null, nonDisclosing: true });
 
     // Now read back through REAL getConversationById (simulating reload and /continue).
-    mocks.prisma.server.findMany.mockResolvedValue([{ id: "srv-1", teamId: "team-1" }]);
     const reloaded = await getConversationById("conv-1", session);
     const secondAssistant = reloaded.messages.filter((m) => m.role === "assistant").at(-1)!;
     expect(secondAssistant.content).toBe("Please approve restarting nginx.");

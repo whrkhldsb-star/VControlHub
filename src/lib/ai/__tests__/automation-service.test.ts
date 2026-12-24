@@ -11,6 +11,9 @@ vi.mock("@/lib/db", () => ({
   prisma: {
     commandTemplate: { findFirst: commandTemplateFindFirst },
     server: { findMany: serverFindMany },
+    // No setting is stored and no rule overrides one: the documented approval policy.
+    setting: { findMany: vi.fn(async () => []) },
+    approvalPolicyOverride: { findMany: vi.fn(async () => []) },
   },
 }));
 

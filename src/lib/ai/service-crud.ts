@@ -122,7 +122,7 @@ export async function listConversations(session: TeamSession) {
 		include: { provider: { select: { id: true, name: true, type: true } } },
 	});
 	// A list item only displays its pins: the ones the viewer may no longer read are left out.
-	return withDisclosablePins(await withAutomationCeiling(Array.isArray(rows) ? rows : []), session);
+	return withDisclosablePins(await withAutomationCeiling(rows), session);
 }
 
 export async function updateConversation(id: string, session: TeamSession, input: UpdateConversationInput) {

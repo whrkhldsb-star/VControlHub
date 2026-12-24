@@ -39,6 +39,7 @@ describe("patterns", () => {
     ["an error with a code glued on", 'export const a = Object.assign(new Error("boom"), { code: "E" }); Object.assign(new Error() as Error, details);', 2],
     ["an error known by its name", 'if (err?.name === "AbortError" || "LeaseLostError" !== (err as Error).name) stop();', 2],
     ["an error known by its text", 'if (err.message === "retry" || "stop" === String(err.message) || error?.message.includes("x") || (err as Error).message?.startsWith("x") || /x/i.test(error.message) || String(e.message).includes("y")) stop();', 6],
+    ["a question whether the database client has a method", 'if (typeof prisma.job?.findMany === "function" && typeof tx.$queryRaw !== "function") go(prisma.job?.findMany({}), tx.lease?.count);', 5],
     ["a sign-in cookie read by hand", "export const read = (name: string) => cookies.get(`__Host-${name}`) ?? cookies.get(name);", 1],
     ["a server action", '"use server";\nexport async function a() { "use server"; }', 2],
     ["a storage driver compared by name", 'if (node.driver === "SFTP" || "LOCAL" !== storageNode?.driver || nextDriver === StorageDriver.AGENT || ["LOCAL", "SFTP"].includes(driver)) a(); switch (input.driver) { case "WEBDAV": case "AGENT": break; default: break; }', 6],
@@ -59,6 +60,7 @@ describe("patterns", () => {
       'if (typeof err.message === "string" && err.name === "Alice" && err.message === other.message && message.includes("port") && text.includes("message")) more();',
       'if (container.logDriver === "json-file" || node.driver === other.driver || typeof driver === "string") more();',
       'const label = "use server"; export { label };',
+      'if (typeof summary.count === "number" && typeof callback === "function" && row?.job?.name && prisma.job.findMany({ where: { id: input?.id } })) more();',
     ].join("\n"))).toEqual([]);
     expect(await errors("src/lib/storage/drivers/sftp.ts", 'export const own = (driver: string) => driver === "SFTP";')).toEqual([]);
     expect(await errors("src/lib/files/__tests__/copy.test.ts", 'function isRecord() {} if (err.message === "x") isRecord();')).toEqual([]);

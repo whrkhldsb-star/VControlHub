@@ -17,7 +17,9 @@ const { mocks } = vi.hoisted(() => ({
     executeAutoHostedCommandAction: vi.fn(),
     parseToolCall: vi.fn(),
     prisma: {
-      server: { count: vi.fn() },
+      server: { count: vi.fn(), findMany: vi.fn(async (): Promise<unknown[]> => []) },
+      setting: { findMany: vi.fn(async () => []) },
+      approvalPolicyOverride: { findMany: vi.fn(async () => []) },
       commandRequest: { findUnique: vi.fn() },
       knowledgeBase: { findMany: vi.fn() },
       aiMessage: { findFirst: vi.fn(), findUnique: vi.fn(), upsert: vi.fn(), create: vi.fn(), deleteMany: vi.fn() },

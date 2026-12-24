@@ -21,7 +21,7 @@ const { db, provider, retrieval, search, reserve, claim, tails } = vi.hoisted(()
     aiHostedAction: { create: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
     commandTemplate: { findFirst: vi.fn() }, commandRequest: { create: vi.fn(), findFirst: vi.fn(), findUnique: vi.fn() },
     commandTarget: { findMany: vi.fn() }, executionLog: { createMany: vi.fn() }, server: { findMany: vi.fn(), count: vi.fn() },
-    scheduledTask: { create: vi.fn(), findFirst: vi.fn(), findUnique: vi.fn() }, knowledgeBase: { findMany: vi.fn() },
+    scheduledTask: { create: vi.fn(), findFirst: vi.fn(), findUnique: vi.fn() }, knowledgeBase: { findMany: vi.fn(), count: vi.fn(async (_args: { where: object }) => 0) },
     playbook: { findFirst: vi.fn() }, playbookRun: { updateMany: vi.fn() }, setting: { findMany: vi.fn() }, user: { findUnique: vi.fn() },
     approvalPolicyOverride: { findMany: vi.fn() }, $queryRaw: vi.fn(), $transaction: vi.fn(),
   },
@@ -104,8 +104,8 @@ describe("sources of assistant replies and cards", () => {
     expect(dependencies.projectedListings).toEqual(["action"]);
     expect(dependencies.listingBodies).toEqual([[kind === "list_command_templates" ? "template" : "task", viewer.userId]]);
     const original = new Map([[action.id, action]]);
-    expect(await evaluateDisclosureDependencies(viewer, [dependencies], db, original)).toEqual([true]);
-    expect(await evaluateDisclosureDependencies({ ...viewer, userId: "other-reader" }, [dependencies], db, original)).toEqual([false]);
+    expect(await evaluateDisclosureDependencies(viewer, [dependencies], db as never, original)).toEqual([true]);
+    expect(await evaluateDisclosureDependencies({ ...viewer, userId: "other-reader" }, [dependencies], db as never, original)).toEqual([false]);
   });
 
   it("S2-P1-4: parent receipts protect out-of-page tool rows, pending/decision/poll cards and their linked command", async () => {
@@ -199,6 +199,8 @@ describe("sources of assistant replies and cards", () => {
     conversation([msg("u", "user", "how?"), msg("quote", "assistant", "legacy-phrase", { imageUrls: "[]", reasoningContent: "legacy-thought" }),
       msg("tool-only", "assistant", "", { imageUrls: "[]", toolCalls: JSON.stringify([toolCall("search_knowledge", { query: "legacy-argument" })]) }),
       msg("current", "assistant", "modern reply")]);
+    // One of the customer's two knowledge bases is not this viewer's to read.
+    db.knowledgeBase.count.mockImplementation(async (args: { where: object }) => JSON.stringify(args).includes("AND") ? 1 : 2);
     const projected = serializeConversation(await getConversationById("conv", viewer, { createdAt: now, id: "end" }));
     expect(JSON.stringify(projected)).not.toMatch(/legacy-(phrase|thought|argument)/); expect(projected.messages.at(-1)?.content).toBe("modern reply");
     retrieval.mockResolvedValue({ context: "legacy-excerpt", hits: [{}] });
@@ -210,11 +212,11 @@ describe("sources of assistant replies and cards", () => {
     const ids = Array.from({ length: MAX_RECORDED_DISCLOSURE_SOURCES + 1 }, (_, i) => `kb-${i}`);
     const deps = mergeDisclosureDependencies({ ...emptyDisclosureDependencies(), knowledgeBases: ids });
     db.knowledgeBase.findMany.mockResolvedValue(ids.map(id => ({ id })));
-    expect(await evaluateDisclosureDependencies(viewer, [deps], db)).toEqual([true]);
+    expect(await evaluateDisclosureDependencies(viewer, [deps], db as never)).toEqual([true]);
     db.knowledgeBase.findMany.mockResolvedValue(ids.slice(0, -1).map(id => ({ id })));
-    expect(await evaluateDisclosureDependencies(viewer, [deps], db)).toEqual([false]);
+    expect(await evaluateDisclosureDependencies(viewer, [deps], db as never)).toEqual([false]);
     const stored = encodeAssistantDisclosure(deps); expect(stored.length).toBeLessThan(100);
-    expect(await evaluateDisclosureDependencies(viewer, [decodeAssistantDisclosure(stored)!], db)).toEqual([false]);
+    expect(await evaluateDisclosureDependencies(viewer, [decodeAssistantDisclosure(stored)!], db as never)).toEqual([false]);
     conversation([msg("u", "user", "recap"), msg("a", "assistant", "overflow-quotation", { imageUrls: stored })]);
     expect((await getConversationById("conv", viewer)).messages.at(-1)?.content).toBe("");
   });

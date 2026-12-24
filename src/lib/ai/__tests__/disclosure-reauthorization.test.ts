@@ -27,7 +27,7 @@ const mocks = vi.hoisted(() => ({
     scheduledTask: { findFirst: vi.fn(), findUnique: vi.fn(), updateMany: vi.fn() },
     commandRequest: { findUnique: vi.fn(), findFirst: vi.fn() },
     commandTemplate: { findFirst: vi.fn() },
-    knowledgeBase: { findMany: vi.fn() },
+    knowledgeBase: { findMany: vi.fn(), count: vi.fn(async () => 0) },
     setting: { findMany: vi.fn(), findUnique: vi.fn() },
     approvalPolicyOverride: { findMany: vi.fn() },
     runtimeSetting: { findUnique: vi.fn() },

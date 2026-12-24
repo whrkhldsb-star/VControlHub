@@ -27,7 +27,7 @@ const mocks = vi.hoisted(() => ({
     scheduledTask: { findFirst: vi.fn(), findUnique: vi.fn(), updateMany: vi.fn() },
     commandRequest: { findUnique: vi.fn(), findFirst: vi.fn() },
     commandTemplate: { findFirst: vi.fn() },
-    knowledgeBase: { findMany: vi.fn() },
+    knowledgeBase: { findMany: vi.fn(), count: vi.fn(async () => 0) },
     setting: { findMany: vi.fn(), findUnique: vi.fn() },
     approvalPolicyOverride: { findMany: vi.fn() },
     runtimeSetting: { findUnique: vi.fn() },
@@ -321,7 +321,7 @@ describe("P1-4 playbook risk is classified on the rendered commands, per target 
       playbook: { id: "pb-1", steps: [playbookStep("{{ cmd }} / && echo {{missing}}", ["srv-1"], { cmd: "rm -rf" })] },
       runId: "run-1", dryRun: false, requesterId: "u1", teamId: "team-1",
     });
-    expect(mocks.createCommandRequest).toHaveBeenCalledWith(expect.objectContaining({ command: "rm -rf / && echo {{missing}}" }));
+    expect(mocks.createCommandRequest.mock.calls[0]![0]).toMatchObject({ command: "rm -rf / && echo {{missing}}" });
   });
 
   it("gives the card the playbook's customer, not the one the proposer has open", async () => {
