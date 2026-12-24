@@ -11,7 +11,7 @@ import { isOutcomeUnknown } from "@/lib/command/dispatch-evidence";
 import { maskCommandOutput } from "@/lib/command/output-masker";
 import { readCommandApiToken } from "@/lib/command/policy-evidence";
 import { resolveTaskDrive } from "@/lib/downloads/destination";
-import { actorName } from "@/lib/ticket/timeline";
+import { actorName } from "@/lib/format/actor-name";
 import { prisma } from "@/lib/db";
 import { commandRequestHref, deploymentRunHref } from "@/lib/ui/deep-links";
 import { mapOperationStatus } from "./counts";

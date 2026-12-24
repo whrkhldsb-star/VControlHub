@@ -14,6 +14,7 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 import { getServerLocale } from "@/lib/i18n/server-locale-cookie";
 import { t } from "@/lib/i18n/service-translations";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
+import { actorName } from "@/lib/format/actor-name";
 import { rollbackCommandKey } from "@/lib/deployment/command-keys";
 
 /**
@@ -65,16 +66,6 @@ export type TimelineEvent = {
   actor?: string | null;
   meta?: Record<string, string | number | boolean | null | undefined>;
 };
-
-/**
- * Human-facing actor label for timeline/audit rows (TR: operation-task used
- * to carry an identical local copy). Display name wins, username falls back,
- * null when neither exists.
- */
-export function actorName(user?: { username?: string | null; displayName?: string | null } | null): string | null {
-  if (!user) return null;
-  return user.displayName || user.username || null;
-}
 
 type LinkInput = { ticketId: string; actorId?: string; session?: TeamSession | null };
 
