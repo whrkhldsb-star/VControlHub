@@ -10,6 +10,7 @@ import { parseTicketFilters } from "@/lib/ticket/filters";
 import { api } from "@/lib/http/api-client";
 import type { TicketWorkspaceBoard, TicketWorkspacePage, TicketWorkspaceTicket } from "@/lib/ticket/workspace-dto";
 
+import { labelOr } from "@/lib/i18n/core";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { formatDateTime } from "@/lib/datetime/format";
 import { UI_INPUT } from "@/lib/ui/classes";
@@ -61,11 +62,7 @@ const slaTone: Record<Exclude<SlaStatus, "none">, StatusTone> = {
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
-function label(t: Translate, prefix: string, value: string): string {
-  const key = `${prefix}.${value}`;
-  const translated = t(key);
-  return translated === key ? value.replaceAll("_", "") : translated;
-}
+const label = (t: Translate, prefix: string, value: string) => labelOr(t, `${prefix}.${value}`, value.replaceAll("_", " "));
 
 function TicketCard({ ticket, nowMs, compact = false }: { ticket: TicketWorkspaceTicket; nowMs: number; compact?: boolean }) {
   const { t, locale } = useI18n();

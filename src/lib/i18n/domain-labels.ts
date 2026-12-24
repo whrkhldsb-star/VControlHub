@@ -1,5 +1,6 @@
 import type { TFn as Translator } from "./core";
 import { localizeRequestTitle } from "./request-title";
+import { labelOr } from "@/lib/i18n/core";
 
 const STATUS_KEYS: Record<string, string> = {
   PENDING: "common.status.pending",
@@ -80,9 +81,7 @@ const JOB_TITLES: Array<[RegExp, (t: Translator, match: RegExpMatchArray) => str
 
 /** A background job's type ("backup.create", "playbook.run") in the page's language; an unknown type as written. */
 export function getJobTypeLabel(t: Translator, type: string): string {
-  const key = `operationTasks.jobType.${type}`;
-  const label = t(key);
-  return label === key ? type : label;
+  return labelOr(t, `operationTasks.jobType.${type}`, type);
 }
 
 /** The task centre's type filter lists backups ("database") beside jobs ("backup.create"): each in the page's language. */
@@ -92,15 +91,11 @@ export function getTaskTypeLabel(t: Translator, type: string): string {
 }
 
 function vpsBackupPresetLabel(t: Translator, preset: string): string {
-  const key = `vpsBackup.preset.${preset}`;
-  const label = t(key);
-  return label === key ? preset : label;
+  return labelOr(t, `vpsBackup.preset.${preset}`, preset);
 }
 
 function itsmEventLabel(t: Translator, event: string): string {
-  const key = `itsmPage.eventType.${event}`;
-  const label = t(key);
-  return label === key ? event : label;
+  return labelOr(t, `itsmPage.eventType.${event}`, event);
 }
 
 /** A background job's stored title in the page's language, when it is one of the titles the platform writes. */

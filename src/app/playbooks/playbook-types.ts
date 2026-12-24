@@ -1,5 +1,6 @@
 import type { PlaybookRunDto } from "@/lib/playbook/run-dto";
 import { UI_INPUT, UI_LABEL } from "@/lib/ui/classes";
+import { labelOr } from "@/lib/i18n/core";
 
 export type TriggerType = "cron" | "metric" | "manual";
 export type StepType = "run_command" | "send_notification" | "call_webhook";
@@ -47,12 +48,8 @@ type Translate = (k: string, vars?: Record<string, string | number>) => string;
  * before the codes existed, and webhook descriptions, keep their stored text.
  */
 export function stepSummaryText(t: Translate, step: RunStepSummary): string {
-	if (step.summaryCode) {
-		const key = `playbooksPage.stepSummary.${step.summaryCode}`;
-		const text = t(key, { id: step.commandRequestId ?? "" });
-		if (text !== key) return text;
-	}
-	return step.summary || step.error || "";
+	const stored = step.summary || step.error || "";
+	return step.summaryCode ? labelOr(t, `playbooksPage.stepSummary.${step.summaryCode}`, stored, { id: step.commandRequestId ?? "" }) : stored;
 }
 
 /**
@@ -106,20 +103,7 @@ export function stepTypeLabel(t: (k: string, vars?: Record<string, string | numb
 }
 
 export function statusLabelFor(t: (k: string, vars?: Record<string, string | number>) => string, status: string): string {
-	switch (status) {
-		case "completed":
-			return t("playbooksPage.status.completed");
-		case "failed":
-			return t("playbooksPage.status.failed");
-		case "running":
-			return t("playbooksPage.status.running");
-		case "queued":
-			return t("playbooksPage.status.queued");
-		case "cancelled":
-			return t("playbooksPage.status.cancelled");
-		default:
-			return status;
-	}
+	return labelOr(t, `playbooksPage.status.${status}`, status);
 }
 
 export function defaultConfigFor(type: StepType): Record<string, unknown> {

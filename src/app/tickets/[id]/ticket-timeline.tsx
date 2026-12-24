@@ -1,5 +1,6 @@
 import { ActionButton } from "@/components/action-button";
 import { formatDateTime } from "@/lib/datetime/format";
+import { labelOr } from "@/lib/i18n/core";
 import { getDomainStatusLabel } from "@/lib/i18n/domain-labels";
 import { useI18n } from "@/lib/i18n/use-locale";
 
@@ -36,16 +37,10 @@ export function TicketTimeline({
 }) {
   const { t, locale } = useI18n();
 
-  const eventTypeLabel = (type: string) => {
-    const key = `ticketsDetail.event.${type}`;
-    const translated = t(key);
-    return translated === key ? type : translated;
-  };
+  const eventTypeLabel = (type: string) => labelOr(t, `ticketsDetail.event.${type}`, type);
   const codeLabel = (prefix: "status" | "priority", code: unknown) => {
     if (typeof code !== "string" || !code) return "";
-    const key = `ticketsDetail.${prefix}.${code}`;
-    const translated = t(key);
-    return translated === key ? code : translated;
+    return labelOr(t, `ticketsDetail.${prefix}.${code}`, code);
   };
   // The API ships English titles for machine consumers; the page builds its
   // own localized headline from the event type and metadata so a zh reader

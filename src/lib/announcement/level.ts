@@ -1,3 +1,5 @@
+import { labelOr, type TFn } from "@/lib/i18n/core";
+
 /**
  * Announcement levels and how the interface shows them. Client-safe.
  */
@@ -16,8 +18,4 @@ export function announcementLevelTone(level: string): AnnouncementLevelTone {
 }
 
 /** Built-in levels are translated; an unknown level shows as stored. */
-export function announcementLevelLabel(t: (key: string) => string, level: string): string {
-	const key = `announcementsPage.level.${level}`;
-	const translated = t(key);
-	return translated === key ? level : translated;
-}
+export const announcementLevelLabel = (t: TFn, level: string) => labelOr(t, `announcementsPage.level.${level}`, level);

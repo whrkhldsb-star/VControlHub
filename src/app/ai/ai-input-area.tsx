@@ -19,6 +19,7 @@ import type { ConvItem, ModelCapabilities } from "./ai-types";
 import { SLASH_COMMAND_IDS } from "./ai-types";
 import type { UseFileAttachmentsReturn } from "./hooks/use-file-attachments";
 import { attachmentCapabilities, buildAcceptString, formatAllowedTypes } from "./ai-file-helpers";
+import { labelOr } from "@/lib/i18n/core";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { ActionButton } from "@/components/action-button";
 import { Notice } from "@/components/ui-primitives";
@@ -72,11 +73,6 @@ export function AiInputArea({
   const attachments = attachmentCapabilities(currentModelCaps, activeConv?.provider?.type, enableVision);
   const allowedTypes = formatAllowedTypes(attachments, t);
 
-  const slashCommandLabel = (id: string) => {
-    const key = `aiPage.slash.${id}`;
-    const translated = t(key);
-    return translated === key ? id : translated;
-  };
   const applySlashCommand = (id: string) => {
     setInput(t(`aiPage.slashPrompt.${id}`));
     setSlashOpen(false);
@@ -106,7 +102,7 @@ export function AiInputArea({
               <span className="rounded border border-[var(--accent-border)] bg-[var(--accent-bg)] px-1 py-0.5 font-mono text-[10px] text-[var(--accent)]">
                 /{id}
               </span>
-              <span className="min-w-0 flex-1 truncate">{slashCommandLabel(id)}</span>
+              <span className="min-w-0 flex-1 truncate">{labelOr(t, `aiPage.slash.${id}`, id)}</span>
             </button>
           ))}
         </div>

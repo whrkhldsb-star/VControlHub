@@ -7,6 +7,7 @@ import type { TokenStatus } from "@/lib/api-token/service";
 import { replaceBrowserUrl } from "@/lib/browser-history";
 import { api } from "@/lib/http/api-client";
 import { useResourcePolling } from "@/lib/http/use-resource-polling";
+import { labelOr } from "@/lib/i18n/core";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { formatDateTime } from "@/lib/datetime/format";
 import { getErrorMessage } from "@/lib/http/error-message";
@@ -60,10 +61,7 @@ function tokenStatus(t: Translate, token: SafeApiToken) {
   return { label: t("apiTokensPage.status.active"), tone: "success" as StatusTone };
 }
 
-function scopeLabel(t: Translate, scope: string): string {
-  const translated = t(`apiTokensPage.scope.${scope}`);
-  return translated === `apiTokensPage.scope.${scope}` ? scope : translated;
-}
+const scopeLabel = (t: Translate, scope: string) => labelOr(t, `apiTokensPage.scope.${scope}`, scope);
 
 /**
  * How to use the token just made: a request with a placeholder where the token goes, so copying the example

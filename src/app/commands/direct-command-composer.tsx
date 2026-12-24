@@ -10,6 +10,7 @@ import { Badge, Notice } from "@/components/ui-primitives";
 import { riskReasonKey } from "@/lib/command/risk-level";
 import { api } from "@/lib/http/api-client";
 import { getErrorMessage } from "@/lib/http/error-message";
+import { labelOr } from "@/lib/i18n/core";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { MAX_COMMAND_BODY_LENGTH, extractSnippetVariables, substituteSnippetVariables } from "@/lib/snippet/variables";
 import { UI_INPUT } from "@/lib/ui/classes";
@@ -114,11 +115,7 @@ function LocalCommandTargets({ servers, selected, preselected = [], setSelected,
 export function DirectCommandComposer({ servers, allowDirectExecution, remoteTargets, canReadRequests, canReadTasks, canReadSavedSnippets, canAddServers, initial, canManagePolicy = false }: ComposerProps) {
 	const { t } = useI18n();
 	const riskLabel = (level: string) => t(`aiPage.risk.${level.toLowerCase()}`);
-	const riskReason = (reason: string) => {
-		const key = riskReasonKey(reason);
-		const label = t(key);
-		return label === key ? reason : label;
-	};
+	const riskReason = (reason: string) => labelOr(t, riskReasonKey(reason), reason);
 	const editor = useRef<HTMLTextAreaElement>(null);
 	const [command, setCommand] = useState(initial?.command ?? "");
 	const [title, setTitle] = useState(initial?.title ?? "");
@@ -211,11 +208,7 @@ export function DirectCommandComposer({ servers, allowDirectExecution, remoteTar
 	// Why this will wait for a reviewer. What the composer itself decided comes first (the caller asked, or may not
 	// execute directly); otherwise it is the server's reason.
 	const approvalReason = !requiresReview ? null : peer ? "requested" : !allowDirectExecution ? "no_execute_permission" : preview?.reason ?? null;
-	const approvalReasonText = (reason: string) => {
-		const key = `commandsPage.approvalReason.${reason}`;
-		const text = t(key);
-		return text === key ? reason : text;
-	};
+	const approvalReasonText = (reason: string) => labelOr(t, `commandsPage.approvalReason.${reason}`, reason);
 	const policyDriven = approvalReason === "policy_always" || approvalReason === "risk_high" || approvalReason === "denylisted_command";
 	const strictestTargets = (preview?.policy?.strictestTargetIds ?? []).flatMap(id => byId.get(id) ? [byId.get(id)!.name] : []);
 	const ready = validBody && selected.length > 0 && !needsCanary && !!preview && (!save || !!templateName.trim()) && !submitting && !receipt;

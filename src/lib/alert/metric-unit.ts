@@ -3,6 +3,7 @@
  * value: the messages a rule sends, the incident list, the dashboard and the rule's card. Client-safe.
  */
 import { alertOperatorSign } from "./operator";
+import { labelOr } from "@/lib/i18n/core";
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -27,9 +28,7 @@ export function alertMetricUnit(metric: string): AlertMetricUnit {
 
 /** A metric as the messages name it ("CPU 使用率"); one without a name is said as it is called. */
 export function alertMetricName(metric: string, t: Translate): string {
-	const key = `backend.metric.${metric}`;
-	const name = t(key);
-	return name === key ? metric.replaceAll("_", " ") : name;
+	return labelOr(t, `backend.metric.${metric}`, metric.replaceAll("_", " "));
 }
 
 /** A threshold or a sample with at most one decimal and the metric's unit: "90.6%", "120 KB/s", "14 天". */

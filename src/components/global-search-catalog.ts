@@ -3,6 +3,7 @@
  * languages, and the tasks people search for by what they want done.
  */
 import { type Permission } from "@/lib/auth/rbac";
+import { knownLabel } from "@/lib/i18n/core";
 import { browserT as translate, type Locale } from "@/lib/i18n/browser-translations";
 import { aiProvidersHref, apiTokenCreateHref, userCreateHref } from "@/lib/ui/deep-links";
 import { navGroups } from "./nav-items";
@@ -120,15 +121,11 @@ const searchItemDefinitions: SearchItemDefinition[] = [
 ];
 
 function getKeywords(key: string | undefined, locale: Locale): string[] {
-	if (!key) return [];
-	const translated = translate(key, locale);
-	return translated === key ? [] : translated.split("|").filter(Boolean);
+	return translateOptional(key, locale)?.split("|").filter(Boolean) ?? [];
 }
 
 function translateOptional(key: string | undefined, locale: Locale): string | undefined {
-	if (!key) return undefined;
-	const translated = translate(key, locale);
-	return translated === key ? undefined : translated;
+	return key ? knownLabel((name) => translate(name, locale), key) ?? undefined : undefined;
 }
 
 export function localizeSearchItems(locale: Locale): LocalSearchItem[] {

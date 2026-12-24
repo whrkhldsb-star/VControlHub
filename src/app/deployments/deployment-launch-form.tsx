@@ -7,6 +7,7 @@ import { riskReasonKey } from "@/lib/command/risk-level";
 import { api } from "@/lib/http/api-client";
 import { UNSUCCESSFUL_DEPLOYMENT_STATUSES } from "@/lib/deployment/status";
 import type { DeploymentPreview } from "@/lib/deployment/service";
+import { labelOr } from "@/lib/i18n/core";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { useToast } from "@/components/toast-provider";
 import { UI_INPUT } from "@/lib/ui/classes";
@@ -100,10 +101,7 @@ export function DeploymentLaunchForm({ templates: initialTemplates, nextCursor: 
 	const [riskAcknowledged, setRiskAcknowledged] = useState(false);
 	const multiTarget = selected.length > 1;
 	const canary = selected.find((row) => row.id === canaryId) ?? selected[0];
-	const label = (key: string, value: string) => {
-		const text = t(key);
-		return text === key ? value : text;
-	};
+	const label = (key: string, value: string) => labelOr(t, key, value);
 	const selectedTemplate = templates.find((template) => template.id === templateId);
 	// A rename does not change what was reviewed. An edit or newly redacted body requires a fresh preview.
 	if (review && selectedTemplate && review.templateCommand !== selectedTemplate.command) setReview(null);

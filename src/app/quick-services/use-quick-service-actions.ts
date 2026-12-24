@@ -6,6 +6,7 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import { abortableDelay } from "@/components/storage/rate-limit-retry";
 import { useToast } from "@/components/toast-provider";
 import { api } from "@/lib/http/api-client";
+import { labelOr } from "@/lib/i18n/core";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { ApiError } from "@/lib/http/api-client-error";
@@ -79,11 +80,7 @@ export function useQuickServiceActions({
     });
   }, [addToast, canReadTasks, t]);
 
-  const actionLabel = useCallback((action: string) => {
-    const key = `qsActions.jobAction.${action}`;
-    const label = t(key);
-    return label === key ? t("qsActions.jobAction.other") : label;
-  }, [t]);
+  const actionLabel = useCallback((action: string) => labelOr(t, `qsActions.jobAction.${action}`, t("qsActions.jobAction.other")), [t]);
 
   const syncTracked = useCallback(() => {
     setTrackedJobs([...trackedRef.current.values()]);

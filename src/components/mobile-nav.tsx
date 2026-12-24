@@ -7,6 +7,7 @@ import Link from "next/link";
 import { filterByHrefPermissions } from "@/lib/auth/filter-by-href-permissions";
 import type { Permission } from "@/lib/auth/rbac";
 import { useGateRoute } from "@/lib/auth/use-gate-route";
+import { labelOr } from "@/lib/i18n/core";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { cn } from "@/lib/ui/cn";
 import { OPEN_MOBILE_NAV_EVENT } from "./app-sidebar";
@@ -52,7 +53,7 @@ export function MobileNav({
 					const active = tab.href === "/"
 						? pathname === "/"
 						: pathname === tab.href || pathname.startsWith(`${tab.href}/`) || (tab.href === "/dashboard" && pathname === "/");
-					const label = t(tab.labelKey) === tab.labelKey ? tab.fallbackLabel : t(tab.labelKey);
+					const label = labelOr(t, tab.labelKey, tab.fallbackLabel);
 					return (
 						<Link key={tab.href} href={tab.href} aria-current={active ? "page" : undefined} className={tabClass(active)}>
 							<span className="[&>svg]:h-5 [&>svg]:w-5">{tab.icon}</span>

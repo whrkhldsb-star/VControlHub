@@ -8,6 +8,7 @@ import { formatDateTime, formatShortDate, formatShortTime } from "@/lib/datetime
 import { auditFieldLabel, describeAuditChanges, describeAuditDetailValue, summarizeAuditDetail } from "@/lib/audit/detail-format";
 import { Dialog } from "@/components/ui/dialog";
 import { KeyValueList } from "@/components/ui/key-value";
+import { labelOr, type TFn } from "@/lib/i18n/core";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { ActionButton } from "@/components/action-button";
 import { AuditChainDrawer } from "@/components/audit-chain-drawer";
@@ -94,21 +95,15 @@ function severityTone(severity: string):"accent" |"warning" |"danger" {
   return tones[severity] ?? tones.INFO!;
 }
 
-export function enumLabel(t: (k: string) => string, prefix: string, value: string): string {
-  const key = `${prefix}.${value}`;
-  const translated = t(key);
-  return translated === key ? value : translated;
-}
+export const enumLabel = (t: TFn, prefix: string, value: string) => labelOr(t, `${prefix}.${value}`, value);
 
-export function formatAction(action: string, t: (k: string, vars?: Record<string, string | number>) => string): string {
+export function formatAction(action: string, t: TFn): string {
   // Historical action aliases that do not match audit.action.<action> keys 1:1.
   const aliases: Record<string, string> = {
     "user.login": "auth.login",
     "alert.evaluate": "alert_rule.evaluate",
   };
-  const key = `audit.action.${aliases[action] ?? action}`;
-  const translated = t(key);
-  return translated !== key ? translated : action;
+  return labelOr(t, `audit.action.${aliases[action] ?? action}`, action);
 }
 
 /**

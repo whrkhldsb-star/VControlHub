@@ -1,3 +1,5 @@
+import { knownLabel, labelOr } from "@/lib/i18n/core";
+
 export interface CatalogItem {
 	slug: string;
 	revision?: string;
@@ -137,10 +139,6 @@ export function localizeCatalogItem<T extends { slug: string; name: string; desc
 	item: T,
 	t: (key: string, vars?: Record<string, string | number>) => string,
 ): T {
-	const nameKey = `qsCatalog.${item.slug}.name`;
-	const name = t(nameKey);
-	if (name === nameKey) return item;
-	const descriptionKey = `qsCatalog.${item.slug}.description`;
-	const description = t(descriptionKey);
-	return { ...item, name, description: description === descriptionKey ? item.description : description };
+	const name = knownLabel(t, `qsCatalog.${item.slug}.name`);
+	return name === null ? item : { ...item, name, description: labelOr(t, `qsCatalog.${item.slug}.description`, item.description) };
 }

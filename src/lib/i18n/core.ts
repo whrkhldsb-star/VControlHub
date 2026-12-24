@@ -32,3 +32,14 @@ export function interpolate(
 	return output.replace(/\{([\w.-]+)\}/g, (placeholder, key: string) =>
 		Object.hasOwn(vars, key) ? String(vars[key]) : placeholder);
 }
+
+/** What the dictionary says under `key`, or null when it has no such entry: `t` then answers with the key itself. */
+export function knownLabel(t: TFn, key: string, vars?: Record<string, string | number>): string | null {
+	const text = t(key, vars);
+	return text === key ? null : text;
+}
+
+/** The label of a code. One the dictionary does not know (a newer version's, somebody's own) reads as `fallback`. */
+export function labelOr(t: TFn, key: string, fallback: string, vars?: Record<string, string | number>): string {
+	return knownLabel(t, key, vars) ?? fallback;
+}

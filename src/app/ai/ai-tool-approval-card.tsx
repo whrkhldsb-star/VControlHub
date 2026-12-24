@@ -17,6 +17,7 @@ import { classifyCommandRisk, maxRiskLevel, type CommandRiskLevel } from "@/lib/
 import { riskReasonKey } from "@/lib/command/risk-level";
 import { HOSTED_APPROVAL_MAX_AGE_MS, HOSTED_APPROVAL_MAX_HOURS } from "@/lib/ai/approval-age";
 import { formatDateTime } from "@/lib/datetime/format";
+import { labelOr } from "@/lib/i18n/core";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
@@ -64,13 +65,10 @@ export function riskTone(risk: string | null | undefined): BadgeTone {
 	}
 }
 
-/** Translates a label family member, falling back to the raw value for codes the dictionary does not know. */
+/** `labelOr` in the page's language. */
 export function useLabel() {
 	const { t } = useI18n();
-	return useCallback((key: string, fallback: string) => {
-		const translated = t(key);
-		return translated === key ? fallback : translated;
-	}, [t]);
+	return useCallback((key: string, fallback: string) => labelOr(t, key, fallback), [t]);
 }
 
 /** The ordered targets of a multi-server command and how it rolls out (canary first, then N at a time). */

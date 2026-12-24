@@ -1,6 +1,7 @@
 import type { AlertRuleDto } from "@/lib/alert/rule-dto";
 import { ruleWatches } from "@/lib/alert/rule-targets";
 import type { AlertRuleTestOutcome } from "@/lib/alert/service";
+import { labelOr } from "@/lib/i18n/core";
 
 /** A rule as the page and the API hand it out (one shape for both: lib/alert/rule-dto.ts). */
 export type AlertRule = AlertRuleDto;
@@ -56,21 +57,15 @@ export type ServerOption = { id: string; name: string };
 export type PlaybookOption = { id: string; name: string; enabled: boolean };
 
 export function metricLabel(t: (key: string, vars?: Record<string, string | number>) => string, metric: string): string {
-	const key = `alertRulesPage.metric.${metric}`;
-	const value = t(key);
-	return value === key ? metric : value;
+	return labelOr(t, `alertRulesPage.metric.${metric}`, metric);
 }
 
 export function operatorLabel(t: (key: string, vars?: Record<string, string | number>) => string, op: string): string {
-	const key = `alertRulesPage.operator.${op}`;
-	const value = t(key);
-	return value === key ? op : value;
+	return labelOr(t, `alertRulesPage.operator.${op}`, op);
 }
 
 export function channelLabel(t: (key: string, vars?: Record<string, string | number>) => string, ch: string): string {
-	const key = `alertRulesPage.channel.${ch}`;
-	const value = t(key);
-	return value === key ? ch : value;
+	return labelOr(t, `alertRulesPage.channel.${ch}`, ch);
 }
 
 /** Left-out servers are named while they are this few. */

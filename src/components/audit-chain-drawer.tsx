@@ -13,6 +13,7 @@ import { Badge, InlineLoading, Notice } from "@/components/ui-primitives";
 import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { api } from "@/lib/http/api-client";
 import { formatDateTime } from "@/lib/datetime/format";
+import { labelOr } from "@/lib/i18n/core";
 import { getDomainStatusLabel } from "@/lib/i18n/domain-labels";
 import { localizeRequestTitle } from "@/lib/i18n/request-title";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -81,11 +82,7 @@ export function AuditChainDrawer({
 
 	if (!open || !commandRequestId) return null;
 
-	const haltReasonLabel = (reason: string) => {
-		const key = `audit.chain.haltReason.${reason}`;
-		const translated = t(key);
-		return translated === key ? reason : translated;
-	};
+	const haltReasonLabel = (reason: string) => labelOr(t, `audit.chain.haltReason.${reason}`, reason);
 
 	return (
 		<Dialog

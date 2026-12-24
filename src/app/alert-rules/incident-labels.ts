@@ -2,6 +2,7 @@ import { alertValueText } from "@/lib/alert/metric-unit";
 import { alertOperatorSign } from "@/lib/alert/operator";
 
 import type { AlertIncident } from "./alert-rule-types";
+import { knownLabel } from "@/lib/i18n/core";
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -12,9 +13,8 @@ type Translate = (key: string, vars?: Record<string, string | number>) => string
  * module: the dashboard names the newest open incident the same way on the server.
  */
 export function incidentTitle(incident: Pick<AlertIncident, "title" | "serverName" | "metric">, t: Translate): string {
-	const metricKey = `alertRulesPage.createForm.metric.${incident.metric}`;
-	const metric = t(metricKey);
-	return metric === metricKey ? incident.title : t("alertRulesPage.incidents.itemTitle", { server: incident.serverName, metric });
+	const metric = knownLabel(t, `alertRulesPage.createForm.metric.${incident.metric}`);
+	return metric === null ? incident.title : t("alertRulesPage.incidents.itemTitle", { server: incident.serverName, metric });
 }
 
 export function incidentDetail(
@@ -24,8 +24,7 @@ export function incidentDetail(
 	if (incident.metric === "server_offline") return t("alertRulesPage.incidents.detailOffline", { rule: incident.ruleName ?? "" });
 	// Which services and what is wrong with each: the sentence the rule stored, not a count beside its threshold.
 	if (incident.metric === "service_down") return incident.message;
-	const metricKey = `alertRulesPage.createForm.metric.${incident.metric}`;
-	if (t(metricKey) === metricKey) {
+	if (knownLabel(t, `alertRulesPage.createForm.metric.${incident.metric}`) === null) {
 		const { message: notification, ruleName } = incident;
 		return ruleName && !notification.includes(ruleName) ? `${ruleName} · ${notification}` : notification;
 	}

@@ -2,6 +2,7 @@
 
 import { isLocalOllamaEndpoint, providerOrigin, requiresExplicitDefaultModel, resolveDefaultProviderBaseUrl } from "@/lib/ai/provider-endpoint";
 import { CheckboxField, Chip, CONTROL_CLASS, FormField, Input } from "@/components/ui-primitives";
+import { labelOr } from "@/lib/i18n/core";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { useRef, useState } from "react";
 import type { ProviderFormState } from "./ai-provider-panel";
@@ -38,11 +39,7 @@ export function AiProviderFields({ form, onChange, editing = false, originalType
     });
   };
 
-  const presetLabel = (preset: (typeof PROVIDER_PRESETS)[number]) => {
-    const key = `aiPage.preset.${preset.id}`;
-    const translated = t(key);
-    return translated === key ? preset.name : translated;
-  };
+  const presetLabel = (preset: (typeof PROVIDER_PRESETS)[number]) => labelOr(t, `aiPage.preset.${preset.id}`, preset.name);
 
   return <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
     {!editing && (

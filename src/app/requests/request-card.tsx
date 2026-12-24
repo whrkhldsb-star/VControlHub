@@ -8,6 +8,7 @@ import { CancelCommandButton } from "./cancel-command-button";
 import { AuditChainTrigger } from "./audit-chain-trigger";
 import { BatchSelectCheckbox } from "./batch-review-toolbar";
 import { Badge } from "@/components/ui-primitives";
+import { labelOr } from "@/lib/i18n/core";
 import { t } from "@/lib/i18n/translations";
 import { localizeRequestTitle } from "@/lib/i18n/request-title";
 import { ExecutionEvidence } from "@/components/execution-evidence";
@@ -78,10 +79,7 @@ function RequestTargets({ request, locale }: { request: CommandRequestRow; local
 /** One command request on the requests page: what it runs and where, its approval, its output and what can be done. */
 export function RequestCard({ request, viewer }: { request: CommandRequestRow; viewer: RequestCardViewer }) {
 	const { locale, userId, canApprove, canManagePolicy, canReadServers, canCreateCommands, canReadAudit, requestedId, mayCancel, awaitsThisReviewer } = viewer;
-	const translated = (key: string, fallback: string) => {
-		const value = t(key, locale);
-		return value === key ? fallback : value;
-	};
+	const translated = (key: string, fallback: string) => labelOr((name) => t(name, locale), key, fallback);
 		const isActionable = ACTIVE_REQUEST_STATUSES.has(request.status);
 		const source = request.origin;
 		const title = localizeRequestTitle(request.title, (key, vars) => t(key, locale, vars));

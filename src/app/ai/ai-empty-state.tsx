@@ -11,6 +11,7 @@
  */
 import { useState } from "react";
 
+import { labelOr } from "@/lib/i18n/core";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { ActionButton } from "@/components/action-button";
 import { Plus } from "@/components/icons";
@@ -63,11 +64,6 @@ export function AiEmptyState({
   startingTier = "ASSISTED",
 }: Props) {
   const { t } = useI18n();
-  const exampleLabel = (id: string) => {
-    const key = `aiPage.slash.${id}`;
-    const translated = t(key);
-    return translated === key ? id : translated;
-  };
   // One server: it is the one to work on. Several: the first is preselected only when there is no other choice.
   const [serverId, setServerId] = useState<string>(() => (servers.length === 1 ? servers[0]!.id : ""));
   const [selection, setMode] = useState<AutomationMode>(startingTier);
@@ -165,7 +161,7 @@ export function AiEmptyState({
                     key={id}
                     onClick={() => onExample(t(`aiPage.slashPrompt.${id}`), choice)}
                   >
-                    {exampleLabel(id)}
+                    {labelOr(t, `aiPage.slash.${id}`, id)}
                   </Chip>
                 ))}
               </div>

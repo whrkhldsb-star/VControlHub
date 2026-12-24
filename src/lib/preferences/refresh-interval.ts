@@ -1,5 +1,6 @@
 import { activePreferencesStorageKey } from "./cache-scope";
 import { DEFAULT_REFRESH_INTERVAL_SECONDS, normalizeRefreshIntervalSeconds } from "@/lib/settings/preference-intervals";
+import { labelOr } from "@/lib/i18n/core";
 
 /** The intervals the preferences offer; each is named by `preferencesPage.interval.<seconds>`. */
 export const REFRESH_INTERVAL_OPTIONS: ReadonlyArray<{ value: number }> = [
@@ -23,9 +24,7 @@ export type RefreshPreferences = {
  */
 export function getRefreshIntervalLabel(seconds: number, t: (key: string, vars?: Record<string, string | number>) => string): string {
 	const normalized = normalizeRefreshIntervalSeconds(seconds, seconds);
-	const key = `preferencesPage.interval.${normalized}`;
-	const label = t(key);
-	return label === key ? t("preferencesPage.interval.seconds", { count: normalized }) : label;
+	return labelOr(t, `preferencesPage.interval.${normalized}`, t("preferencesPage.interval.seconds", { count: normalized }));
 }
 
 export function getRefreshIntervalFromStorage(storage: Pick<Storage, "getItem"> | null | undefined, fallback = DEFAULT_REFRESH_INTERVAL_SECONDS): number {

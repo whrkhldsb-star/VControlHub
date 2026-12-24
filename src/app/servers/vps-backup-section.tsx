@@ -2,6 +2,7 @@
 import { Download, Loader2, Pencil, Play, Plus, RefreshCw, Trash2, X } from "@/components/icons";
 
 import { useId } from "react";
+import { labelOr } from "@/lib/i18n/core";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { formatBytes } from "@/lib/format/bytes";
 import { formatDateTime } from "@/lib/datetime/format";
@@ -39,11 +40,7 @@ export function VpsBackupSection({
 		handleTrigger, handleRetry, handleCreate, saveScheduleEdit, claimSchedule, toggleScheduleStatus,
 	} = useVpsBackup(serverId);
 
-	const presetLabel = (type: string) => {
-		const key = `vpsBackup.preset.${type}`;
-		const label = t(key);
-		return label === key ? type : label;
-	};
+	const presetLabel = (type: string) => labelOr(t, `vpsBackup.preset.${type}`, type);
 
 	const scheduleStatusLabel = (status: string) =>
 		status === "ACTIVE" ? t("vpsBackup.status.active") : t("vpsBackup.status.paused");

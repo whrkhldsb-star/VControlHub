@@ -3,30 +3,10 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { StatusBadge, type StatusTone } from "@/components/status-badge";
 import { Badge, type BadgeTone } from "@/components/ui-primitives";
+import { labelOr, type Locale } from "@/lib/i18n/core";
 import { t } from "@/lib/i18n/translations";
 
-export function getRequestStatusLabel(status: string, locale: Parameters<typeof t>[1]) {
-	switch (status) {
-		case "PENDING_APPROVAL":
-			return t("requestsPage.status.PENDING_APPROVAL", locale);
-		case "APPROVED":
-			return t("requestsPage.status.APPROVED", locale);
-		case "REJECTED":
-			return t("requestsPage.status.REJECTED", locale);
-		case "RUNNING":
-			return t("requestsPage.status.RUNNING", locale);
-		case "COMPLETED":
-			return t("requestsPage.status.COMPLETED", locale);
-		case "FAILED":
-			return t("requestsPage.status.FAILED", locale);
-		case "CANCELLING":
-			return t("requestsPage.status.CANCELLING", locale);
-		case "CANCELLED":
-			return t("requestsPage.status.CANCELLED", locale);
-		default:
-			return status;
-	}
-}
+export const getRequestStatusLabel = (status: string, locale: Locale) => labelOr((key) => t(key, locale), `requestsPage.status.${status}`, status);
 
 export function ApprovalBadge({ status, label }: { status: string; label: string }) {
 	const toneMap: Record<string, BadgeTone> = {

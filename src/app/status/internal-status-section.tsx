@@ -1,3 +1,4 @@
+import { labelOr } from "@/lib/i18n/core";
 import { getServerLocale, t } from "@/lib/i18n/translations";
 import { dayCoverageMinutes } from "@/lib/uptime/coverage";
 import { appTimeZoneDateKey, shiftAppTimeZoneDay } from "@/lib/datetime/time-zone";
@@ -42,10 +43,7 @@ export function healthDotClass(status: string) {
 }
 
 /** The translated text, or the service's own wording when no entry exists. */
-function translatedOr(key: string, fallback: string, locale: Locale, vars?: Record<string, string | number>) {
-  const text = t(key, locale, vars);
-  return text === key ? fallback : text;
-}
+const translatedOr = (key: string, fallback: string, locale: Locale, vars?: Record<string, string | number>) => labelOr((name, values) => t(name, locale, values), key, fallback, vars);
 
 /** `customer` names whose servers these are: the selected customer, or every customer for an administrator who picked none. */
 function UptimeHeatmaps({ servers, customer, locale }: { servers: Array<{ id: string; name?: string | null; data?: UptimeDay[] }>; customer: string; locale: Locale }) {

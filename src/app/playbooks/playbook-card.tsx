@@ -2,6 +2,7 @@
 
 import { memo } from "react";
 import Link from "next/link";
+import { labelOr } from "@/lib/i18n/core";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { commandRequestHref } from "@/lib/ui/deep-links";
 import type { PlaybookRunDto as RunSummary } from "@/lib/playbook/run-dto";
@@ -13,12 +14,6 @@ import { StatusBadge } from "@/components/status-badge";
 import { Disclosure } from "@/components/ui/disclosure";
 import { formatDateTime } from "@/lib/datetime/format";
 import { APP_TIME_ZONE } from "@/lib/datetime/time-zone";
-
-function stepStatusLabel(t: (k: string) => string, status: string): string {
-  const key = `playbooksPage.stepStatus.${status}`;
-  const translated = t(key);
-  return translated === key ? status : translated;
-}
 
 type PlaybookRunHistoryProps = {
   runs: RunSummary[];
@@ -57,7 +52,7 @@ function RunSteps({ run, t, canReadCommands }: Pick<PlaybookRunHistoryProps, "t"
             <div className="flex flex-wrap items-baseline gap-x-2">
               <span className="font-medium text-[var(--text-primary)]">{name ? `${index + 1}. ${label}` : label}</span>
               <span className={receipt?.status === "failed" ? "text-[var(--danger)]" : undefined}>
-                {receipt ? result || stepStatusLabel(t, receipt.status) : t("playbooksPage.runHistory.notStarted")}
+                {receipt ? result || labelOr(t, `playbooksPage.stepStatus.${receipt.status}`, receipt.status) : t("playbooksPage.runHistory.notStarted")}
                 {receipt?.httpStatus && ` · HTTP ${receipt.httpStatus}`}
               </span>
             </div>

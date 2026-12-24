@@ -5,7 +5,7 @@
  * Client-safe: no database or server-only imports.
  */
 import { browserT } from "@/lib/i18n/browser-translations";
-import type { Locale } from "@/lib/i18n/core";
+import { knownLabel, type Locale } from "@/lib/i18n/core";
 import { localizeRequestTitle } from "@/lib/i18n/request-title";
 
 export type NotificationParams = Record<string, string | number>;
@@ -85,8 +85,7 @@ function renderParts(code: string, params: NotificationParams, translate: Transl
 	const vars = resolveParams(params, translate);
 	if (!vars) return { title: null, message: null };
 	const part = (field: "title" | "message") => {
-		const key = `notification.${code}.${field}`;
-		return translate(key) === key ? null : translate(key, vars);
+		return knownLabel(translate, `notification.${code}.${field}`, vars);
 	};
 	return { title: part("title"), message: part("message") };
 }

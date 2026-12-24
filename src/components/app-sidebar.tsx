@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 import { getAppName } from "@/lib/settings/app-identity";
+import { labelOr } from "@/lib/i18n/core";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { type Permission } from "@/lib/auth/rbac";
 import { filterByHrefPermissions } from "@/lib/auth/filter-by-href-permissions";
@@ -277,8 +278,7 @@ export function AppSidebar({
 							"quick",
 							t("nav.quickservice"),
 							quickServices.map((service) => {
-								const nameKey = `qsCatalog.${service.slug}.name`;
-								const name = t(nameKey) === nameKey ? service.name : t(nameKey);
+								const name = labelOr(t, `qsCatalog.${service.slug}.name`, service.name);
 								// The collapsed rail keeps the running services, as icons named on hover: they used to
 								// vanish with the labels, the only way to reach them from the sidebar.
 								if (compact) {

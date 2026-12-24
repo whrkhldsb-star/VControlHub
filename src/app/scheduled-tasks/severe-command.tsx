@@ -4,17 +4,18 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { CommandText } from "@/components/command-text";
 import { riskReasonKey } from "@/lib/command/risk-level";
 import { ApiError } from "@/lib/http/api-client-error";
+import { knownLabel } from "@/lib/i18n/core";
 import { useI18n } from "@/lib/i18n/use-locale";
 
 /** What is asked about a command that runs with nobody approving it: what happens, why it is severe, where, and its text. */
 export function SevereCommand({ lead, riskReasons, where, command }: { lead: ReactNode; riskReasons: readonly string[]; where: ReactNode; command: string | null }) {
 	const { t } = useI18n();
 	const reason = riskReasons[0];
-	const label = reason ? t(riskReasonKey(reason)) : "";
+	const label = reason ? knownLabel(t, riskReasonKey(reason)) : null;
 	return (
 		<div className="space-y-2">
 			<p>{lead}</p>
-			{reason && label !== riskReasonKey(reason) ? <p data-risk-reason={reason}>{label}</p> : null}
+			{label === null ? null : <p data-risk-reason={reason}>{label}</p>}
 			{where}
 			{command ? <CommandText command={command} /> : null}
 		</div>

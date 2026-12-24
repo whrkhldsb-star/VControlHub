@@ -9,7 +9,7 @@
 
 import { stringifyWithBigInt } from "@/lib/format/bigint-json";
 import { formatBytes } from "@/lib/format/bytes";
-import type { TFn } from "@/lib/i18n/core";
+import { knownLabel, labelOr, type TFn } from "@/lib/i18n/core";
 import { getBackupTypeLabel, getDomainStatusLabel } from "@/lib/i18n/domain-labels";
 import { localizeRequestTitle } from "@/lib/i18n/request-title";
 import { isRecord } from "@/lib/type-guards";
@@ -51,11 +51,7 @@ export function formatAuditDetail(
 }
 
 /** A detail field's name as people read it ("IP address", not "ip"), or its key when it has none. */
-export function auditFieldLabel(field: string, t: TFn): string {
-	const key = `audit.detailKey.${field}`;
-	const label = t(key);
-	return label === key ? field : label;
-}
+export const auditFieldLabel = (field: string, t: TFn) => labelOr(t, `audit.detailKey.${field}`, field);
 
 type CredentialChange = { credential: "replaced" | "cleared" };
 type SettingChange = { before: unknown; after: unknown };
@@ -76,26 +72,19 @@ function describeValue(field: string, value: unknown, t: TFn): string {
 	if (typeof value === "boolean") return t(value ? "audit.change.on" : "audit.change.off");
 	if (Array.isArray(value)) return value.map(formatAuditDetailValue).join(t("common.listSeparator"));
 	if (typeof value === "string" || typeof value === "number") {
-		const key = `audit.change.value.${field}.${String(value).replaceAll("-", "_")}`;
-		const label = t(key);
-		if (label !== key) return label;
-		return (typeof value === "string" && describeCode(field, value, t)) || String(value);
+		return knownLabel(t, `audit.change.value.${field}.${String(value).replaceAll("-", "_")}`)
+			?? ((typeof value === "string" && describeCode(field, value, t)) || String(value));
 	}
 	return formatAuditDetailValue(value);
 }
-
-const known = (t: TFn, key: string) => {
-	const label = t(key);
-	return label === key ? null : label;
-};
 
 /** A code the platform writes into a detail ("APPROVED", "database", "disk_usage", "high") by its label; null for any other value. */
 function describeCode(field: string, value: string, t: TFn): string | null {
 	if (field === "status") return getDomainStatusLabel(t, value) === value ? null : getDomainStatusLabel(t, value);
 	if (field === "type") return getBackupTypeLabel(t, value) === value ? null : getBackupTypeLabel(t, value);
-	if (field === "metric") return known(t, `alertRulesPage.metric.${value}`);
-	if (field === "riskLevel") return known(t, `aiPage.risk.${value.toLowerCase()}`);
-	if (field === "origin") return known(t, `requestsPage.origin.${value}`);
+	if (field === "metric") return knownLabel(t, `alertRulesPage.metric.${value}`);
+	if (field === "riskLevel") return knownLabel(t, `aiPage.risk.${value.toLowerCase()}`);
+	if (field === "origin") return knownLabel(t, `requestsPage.origin.${value}`);
 	return null;
 }
 
@@ -119,7 +108,7 @@ export function describeCommandOutcome(detail: Record<string, unknown>, t: TFn):
 	if (ending === null || completed === null || total === null) return null;
 	if (ending === "halted") {
 		const reason = String(detail.haltReason);
-		return t("audit.commandOutcome.halted", { completed, total, skipped: count(detail.skippedCount) ?? 0, reason: known(t, `requestsPage.halt.${reason}`) ?? reason });
+		return t("audit.commandOutcome.halted", { completed, total, skipped: count(detail.skippedCount) ?? 0, reason: knownLabel(t, `requestsPage.halt.${reason}`) ?? reason });
 	}
 	return t("audit.commandOutcome.counts", { completed, total });
 }

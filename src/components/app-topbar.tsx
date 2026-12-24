@@ -12,6 +12,7 @@ import { usePathname } from "next/navigation";
 
 import { useTeamDirectory } from "@/lib/hooks/use-team-directory";
 import { useGateRoute } from "@/lib/auth/use-gate-route";
+import { labelOr } from "@/lib/i18n/core";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { recordRecentPage, toggleSidebarCollapsed, useSidebarCollapsed } from "@/lib/ui/shell-preferences";
 import { cn } from "@/lib/ui/cn";
@@ -62,10 +63,7 @@ const ACCOUNT_CRUMBS: Record<string, string> = {
 
 function useCrumbs(pathname: string): Crumb[] {
 	const { t } = useI18n();
-	const label = (key: string, fallback: string) => {
-		const value = t(key);
-		return value === key ? fallback : value;
-	};
+	const label = (key: string, fallback: string) => labelOr(t, key, fallback);
 	if (ACCOUNT_CRUMBS[pathname]) {
 		// Account pages sit in the account menu, so the crumb names the menu as the sidebar shows it.
 		return [{ label: t("shell.user.menu"), group: true }, { label: t(ACCOUNT_CRUMBS[pathname]) }];

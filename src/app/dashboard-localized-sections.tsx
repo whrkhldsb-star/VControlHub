@@ -15,6 +15,7 @@ import {
 import { StatusBadge, type StatusTone } from "@/components/status-badge";
 import { Badge as TagBadge } from "@/components/ui-primitives";
 import { announcementLevelLabel, announcementLevelTone } from "@/lib/announcement/level";
+import { labelOr, type TFn } from "@/lib/i18n/core";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { getDomainStatusLabel } from "@/lib/i18n/domain-labels";
 import { localizeRequestTitle } from "@/lib/i18n/request-title";
@@ -260,11 +261,7 @@ type DashboardCommandRequest = {
 };
 
 /** Audit actions are machine keys (`auth.login_password_ok`); show the audit page's label when one exists. */
-function auditActionLabel(t: (key: string) => string, action: string): string {
-  const key = `audit.action.${action}`;
-  const label = t(key);
-  return label === key ? action : label;
-}
+const auditActionLabel = (t: TFn, action: string) => labelOr(t, `audit.action.${action}`, action);
 
 export function DashboardRecentActivity({ recentRequests, recentAuditLogs }: { recentRequests: DashboardCommandRequest[]; recentAuditLogs: DashboardAuditLog[] }) {
   const { t } = useI18n();

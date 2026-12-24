@@ -1,3 +1,5 @@
+import { labelOr, type TFn } from "@/lib/i18n/core";
+
 /**
  * Small pure helpers for the text file preview.
  *
@@ -66,7 +68,6 @@ const LANG_LABELS: Record<string, string> = {
  * i18n translation key (`textPreview.type.<lang>`); falls back to the
  * static `LANG_LABELS` map, then the raw language id.
  */
-export function langLabel(t: (k: string, vars?: Record<string, string | number>) => string, lang: string): string {
-	const translated = t(`textPreview.type.${lang}`);
-	return translated === `textPreview.type.${lang}` ? (LANG_LABELS[lang] ?? lang) : translated;
+export function langLabel(t: TFn, lang: string): string {
+	return labelOr(t, `textPreview.type.${lang}`, LANG_LABELS[lang] ?? lang);
 }

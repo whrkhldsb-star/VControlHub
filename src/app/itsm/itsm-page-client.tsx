@@ -8,6 +8,7 @@ import { Notice } from "@/components/ui-primitives";
 import { PageGuide } from "@/components/page-guide";
 import { api } from "@/lib/http/api-client";
 import { supportsInbound, supportsOutbound, type ItsmConnectionRecord, type ItsmEventRecord } from "@/lib/itsm/types";
+import { labelOr, type TFn } from "@/lib/i18n/core";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { useBrowserOrigin } from "@/lib/hooks/use-browser-origin";
@@ -22,11 +23,7 @@ import { copyText } from "@/lib/ui/clipboard";
 
 import { ItsmConnectionForm } from "./itsm-connection-form";
 
-function eventLabel(t: (key: string) => string, prefix: string, value: string): string {
-	const key = `${prefix}.${value}`;
-	const translated = t(key);
-	return translated === key ? value : translated;
-}
+const eventLabel = (t: TFn, prefix: string, value: string) => labelOr(t, `${prefix}.${value}`, value);
 
 /**
  * An outbound ticket delivery an operator can settle: the receiver's answer never arrived (`unknown`) or it
