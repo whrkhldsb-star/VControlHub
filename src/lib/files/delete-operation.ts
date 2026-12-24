@@ -82,6 +82,7 @@ export async function executeDeleteFile(
         storageNode: {
           select: {
             driver: true,
+            teamId: true,
             agentFileShare: { select: { rootIdentity: true } },
             basePath: true,
             // Path case rules only: the delete never connects with the server's credentials.
@@ -229,7 +230,7 @@ export async function executeDeleteFile(
         recycleBin: true,
       },
       "INFO",
-      session.currentTeamId,
+      entry.storageNode.teamId,
     );
 
     return {

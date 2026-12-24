@@ -149,7 +149,7 @@ export async function createStorageFolder(session: SessionPayload, input: { stor
         "storage.folder.create",
         { storageNodeId, relativePath, folderName },
         undefined,
-        session.currentTeamId,
+        storageNode.teamId,
       );
 
       return {

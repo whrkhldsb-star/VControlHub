@@ -1,0 +1,64 @@
+// @vitest-environment node
+import { randomUUID } from "node:crypto";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import type { SessionPayload } from "@/lib/auth/session";
+import { prisma } from "@/lib/db";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
+import { createStorageFolder } from "../create-folder";
+import { executeDeleteFile } from "../delete-operation";
+import { permanentlyDeleteEntry, restoreRecycledEntry } from "../recycle-operations";
+import { renameFileEntry } from "../rename-operation";
+
+/**
+ * What an administrator does to a customer's files in the view of all customers is recorded under that customer, as
+ * a move or a copy already was: the account has no customer of its own there.
+ */
+describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("file audit records name the files' customer (PostgreSQL)", () => {
+  const id = randomUUID();
+  const nodeId = `aud-${id}`;
+  const session: SessionPayload = { userId: id, username: `aud-${id}`, roles: ["admin"], currentTeamId: null, mustChangePassword: false };
+  let root = "";
+
+  beforeAll(async () => {
+    assertDisposableTestDatabase();
+    root = await mkdtemp(join(tmpdir(), "vch-audit-node-"));
+    await writeFile(join(root, "report.txt"), "report");
+    await prisma.team.create({ data: { id, name: `aud-${id}`, slug: `aud-${id}` } });
+    const admin = await prisma.role.upsert({ where: { key: "admin" }, create: { key: "admin", name: "admin" }, update: {} });
+    await prisma.user.create({ data: { id, username: `aud-${id}`, passwordHash: "unused", mustChangePassword: false, roles: { create: { roleId: admin.id } } } });
+    await prisma.storageNode.create({ data: { id: nodeId, name: "audited", basePath: root, driver: "LOCAL", teamId: id } });
+    await prisma.fileEntry.create({ data: { storageNodeId: nodeId, name: "report.txt", relativePath: "report.txt", entryType: "FILE", size: BigInt(6) } });
+  }, 60_000);
+  afterAll(async () => {
+    await prisma.auditLog.deleteMany({ where: { actorId: id } });
+    await prisma.fileEntry.deleteMany({ where: { storageNodeId: nodeId } });
+    await prisma.storageNode.deleteMany({ where: { id: nodeId } });
+    await prisma.user.deleteMany({ where: { id } });
+    await prisma.team.deleteMany({ where: { id } });
+    if (root) await rm(root, { recursive: true, force: true });
+  }, 60_000);
+
+  it("records a new folder, a rename, a delete, a restore and a purge under the node's customer", async () => {
+    const t = (key: string) => key;
+    expect(await createStorageFolder(session, { storageNodeId: nodeId, folderName: "drafts" }, t)).toHaveProperty("success");
+    const file = await prisma.fileEntry.findFirstOrThrow({ where: { storageNodeId: nodeId, relativePath: "report.txt" } });
+    expect(await renameFileEntry(session, { fileEntryId: file.id, newName: "final.txt" }, t)).toHaveProperty("success");
+    expect(await executeDeleteFile(session, { fileEntryId: file.id }, "en")).toHaveProperty("success");
+    const recycled = () => prisma.fileEntry.findUniqueOrThrow({ where: { id: file.id } });
+    const binned = await recycled();
+    expect(await restoreRecycledEntry(session, { fileEntryId: file.id, deleteBatchId: binned.deleteBatchId, deletedAt: binned.updatedAt.toISOString() }, t)).toHaveProperty("success");
+    expect(await executeDeleteFile(session, { fileEntryId: file.id }, "en")).toHaveProperty("success");
+    const again = await recycled();
+    expect(await permanentlyDeleteEntry(session, { fileEntryId: file.id, deleteBatchId: again.deleteBatchId, deletedAt: again.updatedAt.toISOString() }, t)).toHaveProperty("success");
+
+    const records = await prisma.auditLog.findMany({ where: { actorId: id }, select: { action: true, teamId: true } });
+    expect(new Set(records.map(record => record.action))).toEqual(new Set([
+      "storage.folder.create", "storage.file_rename", "storage.file_delete", "storage.file_restore", "storage.file_permanent_delete",
+    ]));
+    expect(records.every(record => record.teamId === id)).toBe(true);
+  }, 120_000);
+});

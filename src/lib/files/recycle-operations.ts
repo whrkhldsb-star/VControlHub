@@ -52,7 +52,7 @@ export async function restoreRecycledEntry(session: SessionPayload, input: Recyc
         relativePath: true,
         storageNodeId: true,
         deleteBatchId: true,
-        storageNode: { select: { driver: true, basePath: true, server: { select: { operatingSystem: true } } } },
+        storageNode: { select: { driver: true, basePath: true, teamId: true, server: { select: { operatingSystem: true } } } },
       },
     });
 
@@ -100,7 +100,7 @@ export async function restoreRecycledEntry(session: SessionPayload, input: Recyc
       "storage.file_restore",
       { entryId: entry.id, entryName: entry.name, relativePath: entry.relativePath },
       undefined,
-      session.currentTeamId,
+      found.storageNode.teamId,
     );
 
     return {
@@ -233,7 +233,7 @@ async function purgeRecycledEntry(
         "storage.file_permanent_delete",
         { entryId: entry.id, entryName: entry.name, relativePath: entry.relativePath },
         "WARNING",
-        session.currentTeamId,
+        entry.storageNode.teamId,
       );
 
       return { success: t("storagePage.action.filePermanentlyDeleted", { name: entry.name }) };

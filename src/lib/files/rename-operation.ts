@@ -244,7 +244,7 @@ export async function renameFileEntry(session: SessionPayload, input: { fileEntr
           newPath: newRelativePath,
         },
         undefined,
-        session.currentTeamId,
+        entry.storageNode.teamId,
       );
 
       return { success: t("storagePage.action.fileRenamed", { name: normalizedNewName }) };
