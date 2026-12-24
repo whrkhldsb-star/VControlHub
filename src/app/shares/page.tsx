@@ -16,7 +16,7 @@ import { SharePurgeButton } from "./share-purge-button";
 import { ShareAccessLogsButton } from "./share-access-logs";
 import { ShareAccessReport } from "./share-access-report";
 import { getStorageDriverLabel } from "@/lib/i18n/domain-labels";
-import { LinkPagination } from "@/components/link-pagination";
+import { Pagination } from "@/components/pagination";
 import { ActionButton, ButtonLink } from "@/components/action-button";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
@@ -25,11 +25,11 @@ export const dynamic = "force-dynamic";
 
 type SharesSearchParams = { page?: string; status?: string; q?: string };
 
-function sharesHref(filters: { status?: string; q?: string }, page: number) {
+/** The address of the list of shares without its page. */
+function sharesHref(filters: { status?: string; q?: string }) {
 	const params = new URLSearchParams();
 	if (filters.q) params.set("q", filters.q);
 	if (filters.status) params.set("status", filters.status);
-	if (page > 1) params.set("page", String(page));
 	const query = params.toString();
 	return query ? `/shares?${query}` : "/shares";
 }
@@ -153,18 +153,7 @@ export default async function SharesPage({ searchParams }: { searchParams?: Prom
 						</p>
 					</ListRow>;
 				})}
-				<LinkPagination
-					page={page}
-					pageSize={pageSize}
-					total={total}
-					hrefFor={(target) => sharesHref({ status, q }, target)}
-					labels={{
-						label: t("common.pagination.label"),
-						range: t("common.pagination.range", { start: total ? (page - 1) * pageSize + 1 : 0, end: Math.min(page * pageSize, total), total }),
-						previous: t("common.pagination.previous"),
-						next: t("common.pagination.next"),
-					}}
-				/>
+				{page > 1 || total > pageSize ? <Pagination page={page} pageSize={pageSize} totalItems={total} pageHref={sharesHref({ status, q })} /> : null}
 			</ListPanel>
 			{canCreate ? (
 				<div className="mb-5 space-y-4">

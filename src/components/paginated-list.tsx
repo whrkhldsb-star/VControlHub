@@ -2,9 +2,9 @@
 
 import { Children, useRef, useState, type ReactNode } from "react";
 
-import { ActionButton } from "@/components/action-button";
-import { useI18n } from "@/lib/i18n/use-locale";
+import { Pagination } from "@/components/pagination";
 
+/** A list that is all in the browser, shown a page at a time; `resetKey` (a filter) goes back to the first page. */
 export function PaginatedList({
   children,
   pageSize = 20,
@@ -16,7 +16,6 @@ export function PaginatedList({
   resetKey?: string | number;
   className?: string;
 }) {
-  const { t } = useI18n();
   const items = Children.toArray(children);
   const pageCount = Math.max(1, Math.ceil(items.length / pageSize));
   const [pagination, setPagination] = useState<{
@@ -36,26 +35,7 @@ export function PaginatedList({
   return (
     <div ref={rootRef} className={className}>
       {items.slice(start, start + pageSize)}
-      {pageCount > 1 ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] px-4 py-3 sm:px-5">
-          <span className="text-xs text-[var(--text-muted)]" aria-live="polite">
-            {t("common.pagination.range", {
-              start: start + 1,
-              end: Math.min(start + pageSize, items.length),
-              total: items.length,
-            })}
-          </span>
-          <div className="flex items-center gap-2">
-            <ActionButton size="sm" variant="secondary" onClick={() => changePage(safePage - 1)} disabled={safePage === 1}>
-              {t("common.pagination.previous")}
-            </ActionButton>
-            <span className="min-w-16 text-center text-xs text-[var(--text-secondary)]">{safePage} / {pageCount}</span>
-            <ActionButton size="sm" variant="secondary" onClick={() => changePage(safePage + 1)} disabled={safePage === pageCount}>
-              {t("common.pagination.next")}
-            </ActionButton>
-          </div>
-        </div>
-      ) : null}
+      {pageCount > 1 ? <Pagination page={safePage} pageSize={pageSize} totalItems={items.length} onPageChange={changePage} /> : null}
     </div>
   );
 }

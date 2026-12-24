@@ -7,7 +7,7 @@ import {
   listMediaTags,
   listMediaTypeCounts,
 } from "@/lib/media/service";
-import { LinkPagination } from "@/components/link-pagination";
+import { Pagination } from "@/components/pagination";
 import {
   PageShell,
   PageHeader,
@@ -118,12 +118,9 @@ export default async function Page({
   const totalCount = imageCount + videoCount + audioCount;
   const modeTitleText = modeTitle(locale, mediaType);
   const modeDescriptionText = modeDescription(locale, mediaType, imageAbility);
-  const pagination = <LinkPagination page={page} pageSize={MEDIA_PAGE_SIZE} total={matchingCount}
-    hrefFor={target => mediaHref({ ...filters, page: target })} labels={{
-      label: t("common.pagination.label", locale), previous: t("common.pagination.previous", locale), next: t("common.pagination.next", locale),
-      range: t("common.pagination.range", locale, { start: matchingCount ? (page - 1) * MEDIA_PAGE_SIZE + 1 : 0,
-        end: Math.min(page * MEDIA_PAGE_SIZE, matchingCount), total: matchingCount }),
-    }} />;
+  const pagination = page > 1 || matchingCount > MEDIA_PAGE_SIZE
+    ? <Pagination page={page} pageSize={MEDIA_PAGE_SIZE} totalItems={matchingCount} pageHref={mediaHref(filters)} />
+    : null;
   return (
     <PageShell>
       <PageHeader eyebrow={t("mediaPage.eyebrow", locale)} title={t("mediaPage.title", locale)} description={t(`mediaPage.description.${imageAbility}`, locale)}>
