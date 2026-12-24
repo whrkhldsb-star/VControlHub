@@ -18,7 +18,7 @@ fail() { printf '\033[1;31m[uninstall]\033[0m %s\n' "$*" >&2; exit 1; }
 
 usage() {
   cat <<'EOF'
-Usage: sudo deploy/uninstall.sh [--yes] [--dry-run] [--force-paths]
+Usage: sudo deploy/uninstall.sh [--yes] [--dry-run]
 
 This is always a complete uninstall. It removes application services, source,
 configuration/secrets, the app system user and installer-managed proxy configuration.
@@ -27,7 +27,6 @@ Database objects, data directories and Docker resources require instance ownersh
 Options:
   --yes       Skip the interactive confirmation (for explicit automation).
   --dry-run   Print the resolved removal scope without changing the host.
-  --force-paths  Accepted for compatibility. Directory ownership is always verified.
   -h, --help  Show this help.
 EOF
 }
@@ -36,7 +35,6 @@ while [ "$#" -gt 0 ]; do
   case "$1" in
     --yes) ASSUME_YES=1 ;;
     --dry-run) DRY_RUN=1 ;;
-    --force-paths) : ;;
     -h|--help) usage; exit 0 ;;
     *) fail "Unknown argument: $1. Use --help for usage." ;;
   esac

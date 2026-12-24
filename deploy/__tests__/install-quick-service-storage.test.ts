@@ -96,7 +96,7 @@ describe.skipIf(process.platform !== "linux")("installer ownership and uninstall
 		expect(dry.stdout).not.toContain(existing);
 		expect(dry.stderr).toContain(replaced);
 		expect(existsSync(fresh)).toBe(true);
-		await f.uninstall("--yes", "--force-paths");
+		await f.uninstall("--yes");
 		expect(existsSync(fresh)).toBe(false);
 		expect(existsSync(f.state)).toBe(false);
 		expect(await readFile(path.join(nestedBackup, "keep"), "utf8")).toBe("replacement backup");
