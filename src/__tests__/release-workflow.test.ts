@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
+import { load } from "js-yaml";
 import { describe, expect, it } from "vitest";
 
 describe("release workflow", () => {
@@ -24,7 +25,13 @@ describe("release workflow", () => {
     expect(release).toMatch(/workflows\/ci\.yml\/runs" \\\n\s+-f head_sha="\$\(git rev-parse HEAD\)" -f event=push -f status=success/);
     // A question GitHub does not answer counts as "not green".
     expect(release).toContain("--jq .total_count)\" || green=0");
-    expect(release).toMatch(/if \[ "\$green" -gt 0 \]; then\n[^\n]*\n\s+else\n\s+npm run verify\n\s+fi/);
+    const { steps } = (load(release) as { jobs: Record<string, { steps: Array<{ id?: string; if?: string; run?: string; env?: object }> }> }).jobs.release!;
+    const asked = steps.findIndex((step) => step.id === "ci"), checked = steps.findIndex((step) => step.run === "npm run verify");
+    expect(steps[asked]!.run).toContain('if [ "$green" -gt 0 ]; then echo "verified=true"');
+    expect(checked).toBeGreaterThan(asked);
+    // The tests run without the token, which may write to the repository.
+    expect(steps[checked]).toMatchObject({ if: "steps.ci.outputs.verified != 'true'" });
+    expect(steps[checked]!.env).toBeUndefined();
     expect(release.indexOf("npm run verify")).toBeLessThan(release.indexOf("gh release create"));
   });
 
