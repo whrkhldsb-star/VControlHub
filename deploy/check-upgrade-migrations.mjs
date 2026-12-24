@@ -207,8 +207,12 @@ async function approve(name) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  // No top-level await: the local browser runner loads this file through a CommonJS transform.
   const approving = process.argv.indexOf("--approve");
-  if (approving > 0) await approve(process.argv[approving + 1] ?? "");
+  if (approving > 0) approve(process.argv[approving + 1] ?? "").catch(error => {
+    console.error(error.message);
+    process.exitCode = 1;
+  });
   else checkPending().catch(error => {
     console.error("Automatic upgrade stopped. Manual migration review and confirmation required.", error.message);
     process.exitCode = 1;
