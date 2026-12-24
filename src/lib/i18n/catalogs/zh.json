@@ -3041,7 +3041,6 @@
   "filesPage.syncJobs.reportFailed": "加载报告失败",
   "filesPage.syncJobs.history": "最近运行",
   "filesPage.syncJobs.historyLine": "传输 {files} 个 · {seconds} 秒",
-  "filesPage.syncJobs.summaryLine": "{mode}：传输 {files} 个文件 / {seconds} 秒",
   "filesPage.syncJobs.compress": "传输时压缩（rsync -z）",
   "filesPage.syncJobs.compressOn": "压缩",
   "filesPage.syncJobs.deleteOrphans": "删除目标端多余文件（仅镜像）",

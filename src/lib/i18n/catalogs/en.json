@@ -3041,7 +3041,6 @@
   "filesPage.syncJobs.reportFailed": "Failed to load report",
   "filesPage.syncJobs.history": "Recent runs",
   "filesPage.syncJobs.historyLine": "{files} transferred · {seconds}s",
-  "filesPage.syncJobs.summaryLine": "{mode}: {files} {files|file|files} transferred / {seconds}s",
   "filesPage.syncJobs.compress": "Compress in transit (rsync -z)",
   "filesPage.syncJobs.compressOn": "compressed",
   "filesPage.syncJobs.deleteOrphans": "Delete files missing from the source (mirror only)",

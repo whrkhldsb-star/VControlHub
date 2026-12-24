@@ -44,9 +44,6 @@ export const zh: Record<string, string> = {
 	"backend.aria2.startFailed": "aria2 中继下载服务启动失败。请检查 aria2 进程是否运行，或前往“自动化 → 任务中心”查看详细日志。",
 	"backend.aria2.managedDaemonUnreachable": "aria2 中继服务（systemd 的 aria2 unit）未运行。请在主机上执行 systemctl start <前缀>-aria2.service，或查看 journalctl -u <前缀>-aria2.service。",
 
-	"backend.sync.report.note.newerWins": "较新者胜出（rsync --update）",
-	"backend.sync.report.note.noOrphanDelete": "两侧都不会自动删除孤立文件",
-	"backend.sync.report.note.concurrentEdits": "两侧同时修改同一路径时按修改时间保留较新版本",
 	"backend.sync.report.hint.newerWins": "双向同步按修改时间“较新者胜出”；同一文件的并发修改只保留较新的副本。",
 	"backend.sync.report.hint.noDeletes": "删除不会自动传播——如需删除请在两侧手动处理。",
 	"backend.sync.report.hint.offline": "两侧离线时都改了同一文件，下一次双向运行后以较新的修改时间为准。",
@@ -118,9 +115,6 @@ export const en: Record<string, string> = {
 	"backend.aria2.startFailed": "Failed to start the aria2 relay download service. Check that aria2 is running, or open Automation → Task center for details.",
 	"backend.aria2.managedDaemonUnreachable": "The aria2 relay service (the systemd aria2 unit) is not running. Run systemctl start <prefix>-aria2.service on the host, or check journalctl -u <prefix>-aria2.service.",
 
-	"backend.sync.report.note.newerWins": "newer wins (rsync --update)",
-	"backend.sync.report.note.noOrphanDelete": "no automatic orphan delete on either side",
-	"backend.sync.report.note.concurrentEdits": "concurrent edits of the same path keep the newer copy by mtime",
 	"backend.sync.report.hint.newerWins": "Bidirectional sync is newer-wins by mtime; concurrent edits of the same file keep only the newer copy.",
 	"backend.sync.report.hint.noDeletes": "Deletes are never propagated automatically; remove files on both sides by hand if needed.",
 	"backend.sync.report.hint.offline": "If both sides change the same file offline, the later mtime wins after the next two-leg run.",

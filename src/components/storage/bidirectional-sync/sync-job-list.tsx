@@ -118,18 +118,6 @@ export function SyncJobList({
                 <p className="font-medium text-[var(--text-primary)]">
                   {t("filesPage.syncJobs.reportTitle")}
                 </p>
-                {report.summary && report.summary.durationSec !== null && !report.history.length ? (
-                  <p className="mt-1 text-[var(--text-secondary)]">
-                    {t("filesPage.syncJobs.summaryLine", { mode: syncTypeLabel(t, job.syncType), files: report.summary.transferredFiles, seconds: report.summary.durationSec })}
-                  </p>
-                ) : null}
-                {report.summary && report.summary.notes.length > 0 && !report.summary.raw?.startsWith("Partial:") ? (
-                  <ul className="mt-1 list-disc pl-4 text-[var(--text-secondary)]">
-                    {report.summary.notes.map((note) => (
-                      <li key={note}>{note}</li>
-                    ))}
-                  </ul>
-                ) : null}
                 {report.conflictHints.length > 0 ? (
                   <ul className="mt-1 list-disc pl-4 text-[var(--text-muted)]">
                     {report.conflictHints.map((h) => (

@@ -250,33 +250,21 @@ describe("BidirectionalSyncPanel", () => {
 			schedule: null,
 			deleteOrphans: false,
 			lastSyncAt: "2026-08-27T00:00:00.000Z",
-			lastSyncResult: "Partial: forward completed (3 files, 1 MB, 4s); reverse failed: disk full",
+			lastSyncResult: "Partial: forward completed (3 files, 1 MB, 4s); reverse failed: disk full. Bidirectional sync is not transactional.",
 			sourceServer: { id: "server-a", name: "Source", host: "10.0.0.1" },
 			targetServer: { id: "server-b", name: "Target", host: "10.0.0.2" },
 		};
 		vi.mocked(globalThis.fetch)
 			.mockResolvedValueOnce(jsonResponse({ jobs: [job] }))
-			.mockResolvedValueOnce(
-				jsonResponse({
-					report: {
-						summary: {
-							mode: "bidirectional",
-							transferredFiles: 3,
-							durationSec: 4,
-							// The reason lives here — the panel used to drop it.
-							notes: ["reverse leg failed: disk full", "the forward leg is already applied"],
-							legs: [],
-						},
-						conflictHints: [],
-						history: [],
-					},
-				}),
-			);
+			.mockResolvedValueOnce(jsonResponse({ report: { conflictHints: ["较新者胜出"], history: [] } }));
 		renderWithI18n(<BidirectionalSyncPanel canManage servers={servers} />);
 
 		fireEvent.click(await rowMenuItem("报告"));
 
-		expect(await screen.findByText("reverse leg failed: disk full")).toBeVisible();
+		expect(await screen.findByText("较新者胜出")).toBeVisible();
+		expect(screen.getByText("反向同步失败。正向已传输的 3 个文件会保留。")).toBeVisible();
+		fireEvent.click(screen.getByText("技术详情"));
+		expect(screen.getByText("disk full")).toBeVisible();
 	});
 
 	it("uses the shared notice for API errors", async () => {

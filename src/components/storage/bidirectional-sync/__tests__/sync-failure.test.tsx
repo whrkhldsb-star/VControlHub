@@ -15,7 +15,6 @@ function showReport(error: string, locale: "zh" | "en" = "zh") {
 		jobs={[job]} loading={false} canManage={false} busyId={null} reportJobId={job.id}
 		patchSchedule={vi.fn()} openEdit={vi.fn()} requestRun={vi.fn()} openPreview={vi.fn()} openReport={vi.fn()} onCancel={vi.fn()} onDelete={vi.fn()}
 		report={{
-			summary: { mode: "bidirectional", transferredFiles: 0, durationSec: 16, notes: [], legs: [] },
 			history: [{ id: "run", status: "FAILED", durationMs: 15627, filesTransferred: 0, startedAt: "2026-12-20T00:00:00Z", errorMessage: error }],
 			conflictHints: [],
 		}}

@@ -10,8 +10,7 @@ const FAILED = /^Failed: ([\s\S]+)$/;
 
 /**
  * A sync job's last result as the page shows it. The worker stores one English line ("Success: 12 files,
- * 3.4 MB, 8s"), whoever looks at it later; the report reads the same line by its shape, so the stored text
- * stays as it is and the sentence is made here. A line in none of these shapes — and the reason inside a
+ * 3.4 MB, 8s"), whoever looks at it later; the sentence is made here. A line in none of these shapes — and the reason inside a
  * failure, which comes from rsync or SSH — is shown as stored.
  */
 export function syncResultLabel(raw: string, t: Translate): string {

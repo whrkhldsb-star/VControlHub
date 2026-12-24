@@ -1,6 +1,5 @@
 import { expect, it, vi } from "vitest";
 import { assertSyncSourceUsable } from "../runtime-preflight";
-import { buildSyncReportView } from "../report";
 import { atSyncEndpoint, remoteFailure, remoteStep, SyncEndpointError } from "../endpoint-failure";
 import { AgentOfflineError, HostKeyNotPinnedError } from "@/lib/ssh/refusals";
 import { decodeStructuredMessage, localizeStructuredMessage } from "@/lib/i18n/structured-message";
@@ -25,17 +24,6 @@ it.each([
 		sourceSsh: { host: "source", username: "test", port: 22 },
 		targetSsh: { host: "target", username: "test", port: 22 },
 	})).rejects.toMatchObject({ status: 422, details: { side: endpoint, reason: "timeout" }, message: expect.stringContaining("reading server") });
-});
-
-it("uses the recorded duration of a failed run and leaves an unknown duration absent", () => {
-	const job = { syncType: "BIDIRECTIONAL", lastSyncResult: "Failed: SSH handshake timed out" };
-	expect(buildSyncReportView({ ...job, logs: [] }).summary?.durationSec).toBeNull();
-	const result = buildSyncReportView({ ...job, logs: [{
-		id: "run", status: "FAILED", filesScanned: 0, filesTransferred: 0, bytesTransferred: "0", filesDeleted: 0,
-		durationMs: 15627, startedAt: "2026-12-20T00:00:00Z", completedAt: "2026-12-20T00:00:15.627Z",
-		errorMessage: "SSH handshake timed out",
-	}] });
-	expect(result.summary).toMatchObject({ durationSec: 16, notes: [] });
 });
 
 const at = { side: "target", server: "backup box", directory: "/srv/copy" } as const;

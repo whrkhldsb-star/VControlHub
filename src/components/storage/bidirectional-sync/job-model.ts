@@ -30,14 +30,6 @@ export type SyncJobRow = {
 
 export type ReportPayload = {
   report: {
-    summary: {
-      raw?: string;
-      mode: string;
-      transferredFiles: number;
-      durationSec: number | null;
-      notes: string[];
-      legs: { direction: string; transferredFiles: number }[];
-    } | null;
     conflictHints: string[];
     history: {
       id: string;

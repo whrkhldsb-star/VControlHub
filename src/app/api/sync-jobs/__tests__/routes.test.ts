@@ -130,7 +130,7 @@ describe("sync-job routes", () => {
 		mocks.deleteSyncJob.mockResolvedValue({ id: "job_1" });
 		mocks.getSyncJob.mockResolvedValue(jobRow);
 		mocks.executeSyncJob.mockResolvedValue({ ok: true, status: "IDLE", lastSyncResult: "SUCCESS" });
-		mocks.buildSyncReportView.mockReturnValue({ conflicts: [], summary: {} });
+		mocks.buildSyncReportView.mockReturnValue({ history: [], conflictHints: [] });
 	});
 
 	describe("guard contract", () => {
@@ -459,7 +459,6 @@ describe("sync-job routes", () => {
 			expect(json.job).toMatchObject({ id: "job_1", syncType: "MIRROR" });
 			expect(mocks.buildSyncReportView).toHaveBeenCalledWith({
 				syncType: "MIRROR",
-				lastSyncResult: "SUCCESS",
 				logs: [
 					{
 						id: "log_1",

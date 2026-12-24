@@ -41,11 +41,7 @@ export async function GET(
         startedAt: l.startedAt.toISOString(),
         completedAt: l.completedAt?.toISOString() ?? null,
       }));
-      const report = buildSyncReportView({
-        syncType: job.syncType,
-        lastSyncResult: job.lastSyncResult,
-        logs,
-      });
+      const report = buildSyncReportView({ syncType: job.syncType, logs });
       return jsonResponse({
         job: {
           id: job.id,

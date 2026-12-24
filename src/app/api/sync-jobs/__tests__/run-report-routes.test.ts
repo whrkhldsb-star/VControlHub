@@ -38,7 +38,7 @@ describe("sync job run and report routes", () => {
 		mocks.getSyncJob.mockResolvedValue(job);
 		mocks.claim.mockResolvedValue({ runId: "receipt", execute: mocks.executeSyncJob, started: Promise.resolve() });
 		mocks.executeSyncJob.mockResolvedValue({ ok: true, status: "IDLE", lastSyncResult: "ok" });
-		mocks.buildSyncReportView.mockReturnValue({ summary: "fine" });
+		mocks.buildSyncReportView.mockReturnValue({ history: [], conflictHints: ["newer wins"] });
 	});
 
 	it("run needs storage:write and report needs storage:read", async () => {
@@ -73,7 +73,7 @@ describe("sync job run and report routes", () => {
 		const res = await report.GET(new Request("http://local/api/sync-jobs/sync_1/report"), { params });
 		expect(res.status).toBe(200);
 		expect(mocks.getSyncJob).toHaveBeenCalledWith("sync_1", expect.objectContaining({ currentTeamId: "team_1" }));
-		expect(await res.json()).toMatchObject({ job: { id: "sync_1", name: "nightly" }, report: { summary: "fine" } });
+		expect(await res.json()).toMatchObject({ job: { id: "sync_1", name: "nightly" }, report: { conflictHints: ["newer wins"] } });
 		expect(mocks.buildSyncReportView).toHaveBeenCalledWith(expect.objectContaining({ logs: [expect.objectContaining({ id: "l1", startedAt: "2026-10-11T00:00:00.000Z", completedAt: null })] }));
 		mocks.getSyncJob.mockResolvedValue(null);
 		expect((await report.GET(new Request("http://local/api/sync-jobs/sync_1/report"), { params })).status).toBe(404);

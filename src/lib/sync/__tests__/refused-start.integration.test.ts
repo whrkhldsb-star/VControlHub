@@ -52,7 +52,7 @@ describe.skipIf(!enabled)("a sync that cannot start says why", () => {
 		const stored = decodeStructuredMessage(job!.lastSyncError!);
 		expect(stored).toMatchObject({ code: "backend.stored.sync.missingCommand.target", params: { server: "w7f target box", directory: "/srv/w7f-copy", command: "realpath" } });
 		expect(localizeStructuredMessage(stored!, "zh")).toContain("目标端服务器 w7f target box 上没有同步需要的命令 realpath");
-		const report = buildSyncReportView({ syncType: job!.syncType, lastSyncResult: job!.lastSyncResult, logs: job!.syncLogs.map(log => ({
+		const report = buildSyncReportView({ syncType: job!.syncType, logs: job!.syncLogs.map(log => ({
 			...log, startedAt: log.startedAt.toISOString(), completedAt: log.completedAt?.toISOString() ?? null })) });
 		expect(report.history).toEqual([expect.objectContaining({ status: "FAILED", errorMessage: job!.lastSyncError })]);
 	});
