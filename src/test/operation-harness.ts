@@ -63,7 +63,7 @@ export function createOperationHarness() {
     statDockerHostPaths: fn(),
     resolveTarget: fn(),
     lstatSync: fn(),
-    rmSync: fn(),
+    rm: fn(),
     hostDirs: new Map<string, { dev: bigint; ino: bigint }>(),
     claimNextJob: fn(),
     heartbeatJob: fn(),
@@ -112,7 +112,11 @@ export function createOperationHarness() {
     }),
     nodeFs: async (importOriginal: ImportOriginal) => {
       const actual = await importOriginal<typeof import("node:fs")>();
-      return { ...actual, default: { ...actual, lstatSync: state.lstatSync, rmSync: state.rmSync }, lstatSync: state.lstatSync, rmSync: state.rmSync };
+      return { ...actual, default: { ...actual, lstatSync: state.lstatSync }, lstatSync: state.lstatSync };
+    },
+    nodeFsPromises: async (importOriginal: ImportOriginal) => {
+      const actual = await importOriginal<typeof import("node:fs/promises")>();
+      return { ...actual, default: { ...actual, rm: state.rm }, rm: state.rm };
     },
     runtimeSettings: () => ({ getOperationTaskListLimit: vi.fn(async () => 100) }),
     storageAccess: () => ({
@@ -167,7 +171,7 @@ export function resetOperationHarness(h: OperationHarness) {
     if (!entry) throw Object.assign(new Error(`ENOENT: lstat '${path}'`), { code: "ENOENT" });
     return { ...entry, isSymbolicLink: () => false, isDirectory: () => true };
   });
-  h.rmSync.mockReset().mockImplementation((path: string) => { h.hostDirs.delete(path); });
+  h.rm.mockReset().mockImplementation(async (path: string) => { h.hostDirs.delete(path); });
   h.statDockerHostPaths.mockReset().mockImplementation(async (_target: unknown, paths: string[]) => paths.map((path) => {
     const entry = h.hostDirs.get(path);
     return entry ? { device: String(entry.dev), inode: String(entry.ino), type: "directory" } : null;

@@ -2,9 +2,11 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 import path, { posix } from "node:path";
 import type { Prisma } from "@prisma/client";
 import { dockerErrorMessage, type DockerTarget } from "./docker-cli";
+import { computeLeaseMs } from "@/lib/job/lease";
 import { lockQuickServiceLease, type QuickServiceLease } from "./lease";
 import { statDockerHostPaths, type DockerHostPathIdentity } from "./mount-check";
-import { lstatSync, realpathSync, rmSync, type BigIntStats } from "node:fs";
+import { lstatSync, realpathSync, type BigIntStats } from "node:fs";
+import { rm } from "node:fs/promises";
 import { prisma } from "@/lib/db";
 import { BusinessError, ConflictError, ValidationError } from "@/lib/errors";
 import { isValidTcpPort } from "@/lib/runtime/listen-port";
@@ -179,7 +181,7 @@ function sameHostPath(local: BigIntStats, daemon: DockerHostPathIdentity) {
 /**
  * Decide, before the container is touched, which hub-host data directories this process can really delete. The
  * paths name the Docker daemon's filesystem. When VControlHub itself runs in a container with only the host's Docker
- * socket mounted, they do not exist in this process's filesystem, or name something else: rmSync({ force: true })
+ * socket mounted, they do not exist in this process's filesystem, or name something else: rm({ force: true })
  * then "removed" nothing and the uninstall reported the data deleted while it stayed on disk. Each path is compared
  * as the daemon's host sees it (a helper container, statDockerHostPaths) and as this process sees it: both must be the
  * same file, by device and inode, and not a symbolic link. A path the Docker host does not have holds nothing to
@@ -215,6 +217,12 @@ export async function planHubHostVolumeDeletion(target: DockerTarget, paths: str
 	return plan;
 }
 
+/**
+ * A large data directory takes minutes to delete, and the table stays locked until it is gone: the transaction may
+ * last as long as the job's lease (Prisma would end it after five seconds).
+ */
+const DATA_REMOVAL_TIMEOUT_MS = computeLeaseMs("quick-service");
+
 export async function removeExclusiveHostVolumes(serviceId: string, paths: string[], lease?: QuickServiceLease) {
 	if (!paths.length) return;
 	await prisma.$transaction(async (tx) => {
@@ -225,11 +233,12 @@ export async function removeExclusiveHostVolumes(serviceId: string, paths: strin
 		await tx.$executeRaw`LOCK TABLE "quick_services" IN SHARE MODE`;
 		await assertExclusiveHostVolumes(serviceId, paths, tx);
 		for (const path of paths) {
-			rmSync(path, { recursive: true, force: true });
+			// Asynchronous: meanwhile the worker's other jobs keep their heartbeats and leases.
+			await rm(path, { recursive: true, force: true });
 			// planHubHostVolumeDeletion proved the path existed: still there means it was not deleted.
 			if (hostPathPresent(path)) throw dataDirectoryNotRemovable(path, "it is still present after deletion", true);
 		}
-	});
+	}, { timeout: DATA_REMOVAL_TIMEOUT_MS });
 }
 
 export function validateTemplate(template: ServiceTemplate) {

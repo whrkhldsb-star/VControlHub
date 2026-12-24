@@ -33,6 +33,7 @@ vi.mock("@/lib/quick-service/execution-authorization", () => ({
   assertQuickServiceExecutionAuthorized: vi.fn(async () => ({ kind: "local" })),
 }));
 vi.mock("node:fs", (importOriginal) => h.modules.nodeFs(importOriginal));
+vi.mock("node:fs/promises", (importOriginal) => h.modules.nodeFsPromises(importOriginal));
 vi.mock("@/lib/settings/runtime", () => h.modules.runtimeSettings());
 vi.mock("@/lib/storage/access-control", () => h.modules.storageAccess());
 vi.mock("@/lib/sync/service-crud", () => h.modules.syncCrud());
@@ -174,7 +175,7 @@ describe("P2: hub-host uninstall deletes data only where it can, and says what i
     h.statDockerHostPaths.mockResolvedValueOnce([{ device: "2049", inode: "77", type: "directory" }]);
     await expect(uninstallService("demo", { deleteVolumes: true })).rejects.toThrow(/\/opt\/demo\/data.*not visible to VControlHub/);
     expect(h.dockerExec).not.toHaveBeenCalled();
-    expect(h.rmSync).not.toHaveBeenCalled();
+    expect(h.rm).not.toHaveBeenCalled();
     expect(h.prisma.quickService.delete).not.toHaveBeenCalled();
   });
 
@@ -183,7 +184,7 @@ describe("P2: hub-host uninstall deletes data only where it can, and says what i
     h.statDockerHostPaths.mockResolvedValueOnce([{ device: "2049", inode: "77", type: "directory" }]);
     await expect(uninstallService("demo", { deleteVolumes: true })).rejects.toBeInstanceOf(BusinessError);
     expect(h.dockerExec).not.toHaveBeenCalled();
-    expect(h.rmSync).not.toHaveBeenCalled();
+    expect(h.rm).not.toHaveBeenCalled();
   });
 
   it("refuses when the Docker host cannot be inspected at all", async () => {
@@ -195,20 +196,22 @@ describe("P2: hub-host uninstall deletes data only where it can, and says what i
     h.hostDirs.set("/opt/demo/data", { dev: BigInt(2049), ino: BigInt(77) });
     await expect(uninstallService("demo", { deleteVolumes: true })).resolves.toEqual({ removedVolumes: ["/opt/demo/data"], absentVolumes: [] });
     expect(h.dockerExec).toHaveBeenCalledWith({ kind: "local" }, ["rm", "-f", "a".repeat(64)], 15_000);
-    expect(h.rmSync).toHaveBeenCalledWith("/opt/demo/data", { recursive: true, force: true });
+    expect(h.rm).toHaveBeenCalledWith("/opt/demo/data", { recursive: true, force: true });
+    // Removed without stopping the process, in a transaction that outlasts a deletion of minutes.
+    expect(h.prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), { timeout: 10 * 60_000 });
     expect(h.prisma.quickService.delete).toHaveBeenCalled();
   });
 
   it("reports a directory still present after deletion instead of success", async () => {
     h.hostDirs.set("/opt/demo/data", { dev: BigInt(2049), ino: BigInt(77) });
-    h.rmSync.mockImplementation(() => undefined); // the deletion did nothing
+    h.rm.mockImplementation(async () => undefined); // the deletion did nothing
     await expect(uninstallService("demo", { deleteVolumes: true })).rejects.toThrow(/still present after deletion/);
     expect(h.prisma.quickService.delete).not.toHaveBeenCalled();
   });
 
   it("a directory the Docker host never had is reported absent, and nothing is deleted", async () => {
     await expect(uninstallService("demo", { deleteVolumes: true })).resolves.toEqual({ removedVolumes: [], absentVolumes: ["/opt/demo/data"] });
-    expect(h.rmSync).not.toHaveBeenCalled();
+    expect(h.rm).not.toHaveBeenCalled();
   });
 
   it("refuses deleting a remote host's data rather than reporting it deleted", async () => {
