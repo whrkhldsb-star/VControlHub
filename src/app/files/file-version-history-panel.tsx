@@ -1,12 +1,12 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useState } from "react";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { api, ApiError } from "@/lib/http/api-client";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { isRecord } from "@/lib/type-guards";
-import { useResourcePolling } from "@/lib/http/use-resource-polling";
+import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { formatDate } from "@/app/files/file-entry-utils";
 import { formatBytes } from "@/lib/format/bytes";
@@ -59,17 +59,15 @@ export function FileVersionHistoryPanel({
     message: string;
   } | null>(null);
   // A new file or a refresh supersedes the previous read: its late answer never lands.
-  const loadVersions = useCallback(async (signal: AbortSignal) => (await api.get<{ versions: VersionItem[] }>(
-    `/api/files/${encodeURIComponent(fileEntryId)}/versions`, { signal },
-  )).versions ?? [], [fileEntryId]);
-  const history = useResourcePolling({
-    fetcher: loadVersions,
-    intervalSeconds: 0,
+  const history = useApiResource({
+    key: fileEntryId,
+    fetcher: async (signal) => (await api.get<{ versions: VersionItem[] }>(
+      `/api/files/${encodeURIComponent(fileEntryId)}/versions`, { signal },
+    )).versions ?? [],
     onError: (error) => onNotify("error", getErrorMessage(error, t("fileVersionHistory.loadError"))),
   });
   const versions = history.data ?? [];
-  const loading = history.loading || history.refreshing;
-  const load = history.refresh;
+  const { loading, reload: load } = history;
 
   async function createManual() {
     setBusyId("manual");

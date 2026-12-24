@@ -1,11 +1,10 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import { api } from "@/lib/http/api-client";
-import { useResourcePolling } from "@/lib/http/use-resource-polling";
+import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { formatDateTime } from "@/lib/datetime/format";
-import { getErrorMessage } from "@/lib/http/error-message";
 import { InlineLoading, Notice } from "@/components/ui-primitives";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
@@ -30,19 +29,16 @@ export function ShareAccessReport() {
   const [days, setDays] = useState("30");
   const [action, setAction] = useState("all");
   // A new range or action supersedes the previous read: its late answer never lands.
-  const loadReport = useCallback(async (signal: AbortSignal) => (await api.get<{ report: Report }>(
-    `/api/shares/access-report?days=${encodeURIComponent(days)}&action=${encodeURIComponent(action)}&limit=100`, { signal },
-  )).report, [days, action]);
-  const access = useResourcePolling({
-    fetcher: loadReport,
-    intervalSeconds: 0,
-    getErrorMessage: (cause) => getErrorMessage(cause, t("sharesPage.report.error")),
+  const query = `days=${encodeURIComponent(days)}&action=${encodeURIComponent(action)}`;
+  const access = useApiResource({
+    key: query,
+    fetcher: async (signal) => (await api.get<{ report: Report }>(`/api/shares/access-report?${query}&limit=100`, { signal })).report,
+    keepPreviousData: true,
+    errorFallback: t("sharesPage.report.error"),
   });
-  const report = access.data;
-  const loading = access.loading || access.refreshing;
-  const error = loading ? null : access.error;
+  const { data: report, loading, error } = access;
 
-  const exportHref = `/api/shares/access-report?days=${encodeURIComponent(days)}&action=${encodeURIComponent(action)}&limit=500&format=csv`;
+  const exportHref = `/api/shares/access-report?${query}&limit=500&format=csv`;
   const totals = report
     ? ([
         ["total", report.totals.total],
@@ -85,7 +81,7 @@ export function ShareAccessReport() {
       {loading ? (
         <InlineLoading label={t("sharesPage.accessLogs.loading")} className="py-5" />
       ) : error ? (
-        <Notice tone="danger" className="my-5" action={{ label: t("common.retry"), onClick: () => void access.refresh() }}>{error}</Notice>
+        <Notice tone="danger" className="my-5" action={{ label: t("common.retry"), onClick: () => void access.reload() }}>{error}</Notice>
       ) : report ? (
         <div className="py-5">
           <div className="grid grid-cols-3 gap-3 sm:grid-cols-5">

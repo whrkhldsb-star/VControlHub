@@ -1,13 +1,11 @@
 "use client";
 
-import { useCallback } from "react";
-
 import { useI18n } from "@/lib/i18n/use-locale";
 import { RefreshCw } from "@/components/icons";
 import { IconButton, InlineLoading, Notice } from "@/components/ui-primitives";
 import { formatDateTime } from "@/lib/datetime/format";
 import { api } from "@/lib/http/api-client";
-import { useResourcePolling } from "@/lib/http/use-resource-polling";
+import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { EmptyState } from "@/components/page-shell";
 import { Download } from "@/components/icons";
 
@@ -25,16 +23,17 @@ export function RecentDownloadsPanel({
   onNavigate: (path: string, nodeId: string) => void;
 }) {
   const { t, locale } = useI18n();
-  const fetchDownloads = useCallback(async () => {
-    const body = await api.get<{ downloads?: RecentDownload[] }>("/api/downloads/recent", { cache: "no-store" });
-    return Array.isArray(body.downloads) ? body.downloads : [];
-  }, []);
-  const getLoadError = useCallback(() => t("filesPage.recentDownloads.error"), [t]);
-  const { data, loading, refreshing, error, refresh } = useResourcePolling({
-    fetcher: fetchDownloads,
-    intervalSeconds: 0,
-    getErrorMessage: getLoadError,
+  const recent = useApiResource({
+    key: "recent",
+    fetcher: async (signal) => {
+      const body = await api.get<{ downloads?: RecentDownload[] }>("/api/downloads/recent", { cache: "no-store", signal });
+      return Array.isArray(body.downloads) ? body.downloads : [];
+    },
   });
+  const { data, reload: refresh } = recent;
+  const error = recent.error === null ? null : t("filesPage.recentDownloads.error");
+  const loading = recent.loading && data === null;
+  const refreshing = recent.loading && data !== null;
   const downloads = data ?? [];
 
   return (
