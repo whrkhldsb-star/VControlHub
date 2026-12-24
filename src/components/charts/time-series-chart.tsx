@@ -28,6 +28,8 @@ type Props = {
 	formatX: (time: number) => string;
 	/** Fixed upper bound (e.g. 100 for percentages); otherwise derived from the data. */
 	yMax?: number;
+	/** Levels worth an eye, as dashed lines: the point where a value starts to be a warning, say. */
+	thresholds?: Array<{ value: number; color: string }>;
 	markers?: ChartMarker[];
 	markerLabel?: string;
 	emptyLabel: string;
@@ -63,7 +65,7 @@ function timeTicks(from: number, span: number, plotWidth: number, format: Props[
 }
 
 export function TimeSeriesChart(props: Props) {
-	const { ariaLabel, from, to, series, formatY, formatX, markers = [], emptyLabel, tableLabel, timeLabel, height = 180 } = props;
+	const { ariaLabel, from, to, series, formatY, formatX, thresholds = [], markers = [], emptyLabel, tableLabel, timeLabel, height = 180 } = props;
 	const titleId = useId();
 	const [cursor, setCursor] = useState<number | null>(null);
 	const [tableOpen, setTableOpen] = useState(false);
@@ -170,6 +172,9 @@ export function TimeSeriesChart(props: Props) {
 						<text key={tick} x={x(tick)} y={height - 6} textAnchor={index === 0 ? "start" : index === xTicks.length - 1 ? "end" : "middle"} fontSize={11} fill="var(--text-muted)">
 							{formatX(tick)}
 						</text>
+					))}
+					{thresholds.map(({ value, color }) => (
+						<line key={value} x1={PAD_LEFT} x2={drawWidth - PAD_RIGHT} y1={y(value)} y2={y(value)} stroke={color} strokeDasharray="4 4" opacity={0.5} />
 					))}
 					{segments.map(({ series: s, parts }) =>
 						parts.map((part, index) =>

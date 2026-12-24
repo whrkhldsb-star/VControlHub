@@ -3,8 +3,7 @@
 /**
  * Download / upload rate over time for /traffic, drawn with the shared
  * time-series chart (rate axis, cursor readout, data table) in the colours of
- * the rate badges above it. The chart is drawn at its on-screen width, so it
- * never stretches the way the old fixed 560×140 sparkline did.
+ * the rate badges above it.
  */
 import { TimeSeriesChart } from "@/components/charts/time-series-chart";
 import { formatShortTime, formatTime } from "@/lib/datetime/format";

@@ -16,9 +16,6 @@ vi.mock("@/app/health/capacity-forecast-panel", () => ({
 	CapacityForecastPanel: () => <div data-testid="capacity-forecast" />,
 }));
 
-vi.mock("@/app/health/sparkline-chart-lazy", () => ({
-	SparklineChartLazy: () => <div data-testid="sparkline" />,
-}));
 
 const overview = {
 	total: 2,
@@ -153,6 +150,16 @@ describe("VpsStatusClient (split fleet surface)", () => {
 		expect(trend.compareDocumentPosition(screen.getByText("跨服务器资源汇总")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 		await user.click(trend);
 		expect(trend).toHaveAttribute("aria-expanded", "true");
+	});
+
+	it("draws the last day of a node, with a gap where it did not answer", async () => {
+		const sample = (minute: number, cpu: number, online = true) => ({ t: `2026-10-01T00:${String(minute).padStart(2, "0")}:00.000Z`, cpu, mem: null, disk: null, online });
+		vi.mocked(api.get).mockImplementation(async (input) => String(input).includes("historyFor")
+			? { history: [sample(0, 10), sample(5, 20), sample(10, 0, false), sample(15, 30), sample(20, 40)] } : overview);
+		renderVps();
+		await userEvent.setup().click(await screen.findByRole("button", { name: /趋势 · US Edge/ }));
+		const chart = await screen.findByRole("img", { name: "趋势 · US Edge" });
+		expect(chart.querySelectorAll("polyline")).toHaveLength(2);
 	});
 
 	it("filters to abnormal nodes", async () => {

@@ -22,7 +22,7 @@ import {
 	usageColor,
 } from "@/app/health/health-dashboard-helpers";
 import type { MetricPoint, ServerHealth } from "@/app/health/health-types";
-import { SparklineChartLazy } from "@/app/health/sparkline-chart-lazy";
+import { TimeSeriesChart } from "@/components/charts/time-series-chart";
 import { Notice, ProgressBar } from "@/components/ui-primitives";
 import { StatusBadge } from "@/components/status-badge";
 import { IconChevronDown } from "@/components/nav-icons";
@@ -108,6 +108,23 @@ function DisabledNode({ server, t }: { server: ServerHealth; t: (key: string) =>
 			</div>
 			<StatusBadge tone="neutral" className="shrink-0">{t("vpsStatusPage.disabled")}</StatusBadge>
 		</article>
+	);
+}
+
+/** Usage over the last day; a sample while the server did not answer breaks the line. */
+function NodeTrend({ history, name, locale, t }: { history: MetricPoint[]; name: string; locale: "zh" | "en"; t: (key: string) => string }) {
+	const times = history.map((point) => Date.parse(point.t));
+	const series = ([["cpu", "cpu", "var(--chart-1)"], ["mem", "memory", "var(--chart-2)"], ["disk", "disk", "var(--chart-5)"]] as const).map(([key, label, color]) => ({
+		key, label: t(`healthPage.ui.${label}`), color,
+		points: history.map((point, at) => ({ t: times[at]!, v: point.online ? point[key] : null })),
+	}));
+	return (
+		<TimeSeriesChart
+			ariaLabel={`${t("healthPage.ui.trend")} · ${name}`} from={times[0] ?? 0} to={times.at(-1) ?? 1} yMax={100} height={150} series={series}
+			thresholds={[{ value: 80, color: "var(--warning)" }, { value: 95, color: "var(--danger)" }]}
+			formatY={(value) => `${Math.round(value)}%`} formatX={(time) => formatShortTime(time, locale)}
+			emptyLabel={t("healthPage.sparkline.noHistoryData")} tableLabel={t("publicStatus.history.table")} timeLabel={t("publicStatus.history.time")}
+		/>
 	);
 }
 
@@ -258,7 +275,7 @@ export function VpsNodeCard({
 						<Notice tone="danger" compact>{historyError}</Notice>
 					) : history ? (
 						<div data-card className="p-2">
-							<SparklineChartLazy data={history} locale={locale} />
+							<NodeTrend history={history} name={server.serverName} locale={locale} t={t} />
 						</div>
 					) : (
 						<div className="h-20 animate-pulse rounded-xl bg-[var(--surface)]" />
