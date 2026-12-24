@@ -8844,7 +8844,6 @@
   "storagePage.action.indexWriteFailed": "the file index could not be written",
   "storagePage.action.pathAlreadyExists": "Path /{path} already exists. Please use a different name",
   "storagePage.action.pathInRecycleBin": "Path /{path} has a same-named item in the recycle bin; renaming here would permanently overwrite it. Restore or permanently delete that item from the recycle bin first.",
-  "storagePage.action.directoryTooLargeToRename": "Directory has more than {limit} indexed children; rename is not safe — split or reindex first",
   "storagePage.action.updateNodeSuccess": "Storage node updated.",
   "storagePage.action.updateNodeFailed": "Failed to update storage node",
   "storagePage.action.deleteNodeSuccess": "Storage node deleted.",

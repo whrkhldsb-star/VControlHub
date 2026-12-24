@@ -46,7 +46,7 @@
     "layers.privateDomainImports": {
       "title": "imports bypassing declared domain entry points (per caller and target)",
       "gate": "capped",
-      "value": 267,
+      "value": 262,
       "items": {
         "src/app/api/agent/v1/files/route.ts -> src/lib/storage/agent-file-queue.ts": 1,
         "src/app/api/backups/offsite/dry-run/route.ts -> src/lib/storage/offsite/dry-run.ts": 1,
@@ -61,11 +61,8 @@
         "src/app/api/files/reindex/route.ts -> src/lib/storage/readable-scope.ts": 1,
         "src/app/api/files/reindex/route.ts -> src/lib/storage/recursive-index.ts": 1,
         "src/app/api/files/reindex/route.ts -> src/lib/storage/service-nodes.ts": 1,
-        "src/app/api/images/upload/[id]/chunk/route.ts -> src/lib/storage/upload-types.ts": 1,
         "src/app/api/images/upload/[id]/route.ts -> src/lib/storage/upload-session.ts": 1,
-        "src/app/api/images/upload/[id]/route.ts -> src/lib/storage/upload-types.ts": 1,
         "src/app/api/images/upload/init/route.ts -> src/lib/storage/upload-session.ts": 1,
-        "src/app/api/images/upload/init/route.ts -> src/lib/storage/upload-types.ts": 1,
         "src/app/api/media/[id]/stream/route.ts -> src/lib/storage/access-control.ts": 1,
         "src/app/api/media/[id]/stream/route.ts -> src/lib/storage/access-denied.ts": 1,
         "src/app/api/media/[id]/stream/route.ts -> src/lib/storage/agent-file-client.ts": 1,
@@ -114,7 +111,6 @@
         "src/app/api/storage/upload/[id]/complete/route.ts -> src/lib/storage/resumable-upload.ts": 1,
         "src/app/api/storage/upload/init/route.ts -> src/lib/storage/path-utils.ts": 1,
         "src/app/api/storage/upload/init/route.ts -> src/lib/storage/resumable-upload.ts": 1,
-        "src/app/api/storage/upload/init/route.ts -> src/lib/storage/upload-types.ts": 1,
         "src/app/api/storage/webdav-download/route.ts -> src/lib/storage/access-control.ts": 1,
         "src/app/api/storage/webdav-download/route.ts -> src/lib/storage/access-denied.ts": 1,
         "src/app/api/storage/webdav-download/route.ts -> src/lib/storage/agent-file-client.ts": 1,
@@ -201,7 +197,6 @@
         "src/lib/image-bed/complete-upload.ts -> src/lib/storage/upload-chunks.ts": 1,
         "src/lib/image-bed/complete-upload.ts -> src/lib/storage/upload-lease.ts": 1,
         "src/lib/image-bed/complete-upload.ts -> src/lib/storage/upload-session.ts": 1,
-        "src/lib/image-bed/complete-upload.ts -> src/lib/storage/upload-types.ts": 1,
         "src/lib/image-bed/delete.ts -> src/lib/storage/operation-result.ts": 1,
         "src/lib/image-bed/linked-copy.ts -> src/lib/storage/access-control.ts": 1,
         "src/lib/image-bed/linked-copy.ts -> src/lib/storage/archive-access.ts": 1,
@@ -355,7 +350,7 @@
     "size.oversizedFiles": {
       "title": "production src/ files over 500 lines (splits must reduce oversized LOC)",
       "gate": "capped",
-      "value": 25,
+      "value": 24,
       "items": {
         "src/app/ai/ai-hosted-action-utils.ts": 504,
         "src/components/ssh-terminal-panel.tsx": 554,
@@ -376,10 +371,9 @@
         "src/lib/quick-service/service-lifecycle-install.ts": 612,
         "src/lib/server/direct-gateway.ts": 632,
         "src/lib/ssh/sftp-service.ts": 520,
-        "src/lib/storage/file-versions.ts": 536,
-        "src/lib/storage/offsite/s3-client.ts": 566,
-        "src/lib/storage/service-entries.ts": 587,
-        "src/lib/storage/sftp-sync.ts": 505,
+        "src/lib/storage/file-versions.ts": 512,
+        "src/lib/storage/offsite/s3-client.ts": 551,
+        "src/lib/storage/service-entries.ts": 579,
         "src/lib/system/config-schema.ts": 526,
         "src/lib/system/export-collectors.ts": 728
       }
@@ -387,7 +381,7 @@
     "size.oversizedFunctions": {
       "title": "production src/ functions over 200 lines",
       "gate": "total",
-      "value": 122,
+      "value": 119,
       "items": {
         "src/app/ai-ops/ai-ops-page-client.tsx": 1,
         "src/app/ai/ai-client.tsx": 1,
@@ -487,12 +481,9 @@
         "src/lib/composition/audit-chain.ts": 1,
         "src/lib/composition/maintenance-worker.ts": 1,
         "src/lib/downloads/control.ts": 1,
-        "src/lib/files/archive-extract.ts": 1,
         "src/lib/files/listing-service.ts": 1,
         "src/lib/files/rename-operation.ts": 1,
         "src/lib/health/service-collect.ts": 1,
-        "src/lib/image-bed/complete-upload.ts": 1,
-        "src/lib/image-bed/upload.ts": 1,
         "src/lib/operation-task/counts.ts": 1,
         "src/lib/operation-task/list-sources.ts": 1,
         "src/lib/quick-service/service-lifecycle-install.ts": 1,
