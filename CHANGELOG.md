@@ -4,6 +4,8 @@ All notable changes to VControlHub are documented here. Versions follow Semantic
 
 ## [Unreleased]
 
+## [0.2.10] - 2026-12-24
+
 - **A scheduled task that keeps failing says so, whatever the reason.** A server switched off, an Agent offline or a creator without permission kept a nightly task from running for weeks, and only its page said so: such failures were not counted. Its creator is told at the second failure in a row, the fourth, the eighth and so on, and of a one-time task at the first.
 - **After an outage the 03:00 restart no longer happens at noon.** A scheduled task caught up on what it had missed however late it was. More than thirty minutes late it is skipped, as a playbook's schedule already was, and its creator is told.
 - **"Back online" reaches the phone also when the channel was away at that moment.** The alert was repeated until it got through, its recovery was sent once: a mail server or a bot that did not answer just then left "offline" as the last word. The recovery is repeated the same way now, and the alert rules page says which channel still waits for it.
