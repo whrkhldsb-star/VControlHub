@@ -3,21 +3,13 @@
  * WebSocket entry (./ws), each connection (./ws-connection) and its
  * authentication and guacd tunnel (./ws-session).
  */
-import type { IncomingMessage } from "node:http";
-import { readPrefixedCookie } from "@/lib/auth/cookie-prefix";
-import { getSessionCookieName } from "@/lib/auth/session";
 import { ForbiddenError } from "@/lib/errors";
-import { readCookieFromHeader } from "@/lib/http/request-cookie";
 import {
  GUAC_UPSTREAM_ERROR, GUAC_UPSTREAM_NOT_FOUND, GUAC_UPSTREAM_TIMEOUT, GUAC_UPSTREAM_UNAVAILABLE,
  RDP_GATEWAY_SESSION_CAP, RDP_STATUS_CERTIFICATE, RDP_STATUS_DENIED, RDP_STATUS_GATEWAY_DOWN, RDP_STATUS_GATEWAY_FULL,
  RDP_STATUS_TICKET_EXPIRED, isCertificateFailureMessage,
 } from "./status";
 
-/** The session cookie of the upgrade request. */
-export function sessionCookieFromUpgrade(req: IncomingMessage) {
- return readPrefixedCookie((name) => readCookieFromHeader(req.headers.cookie, name), getSessionCookieName()) ?? "";
-}
 /**
  * A healthy browser tunnels a ping every 5 seconds, so ANY policy setting of
  * "never idle" must still not outlive a crashed browser on a half-open TCP

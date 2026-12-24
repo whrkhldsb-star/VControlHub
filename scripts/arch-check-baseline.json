@@ -380,7 +380,7 @@
     "size.oversizedFunctions": {
       "title": "production src/ functions over 200 lines",
       "gate": "total",
-      "value": 118,
+      "value": 117,
       "items": {
         "src/app/ai-ops/ai-ops-page-client.tsx": 1,
         "src/app/ai/ai-client.tsx": 1,
@@ -465,7 +465,6 @@
         "src/components/storage/file-upload-dropzone.tsx": 1,
         "src/components/two-factor-settings.tsx": 1,
         "src/lib/ai/automation-service.ts": 1,
-        "src/lib/ai/chat-stream-response.ts": 1,
         "src/lib/ai/chat-tool-approval.ts": 1,
         "src/lib/ai/chat-tool-execution.ts": 1,
         "src/lib/ai/chat-tool-loop.ts": 1,

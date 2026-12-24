@@ -7,7 +7,8 @@ import { ALL_SESSIONS_TOKEN_HASH, onSessionSignout, sessionTokenHash } from "@/l
 import { rdpOriginAllowed } from "./tickets";
 import { RdpConnection, type RdpGateway } from "./ws-connection";
 import { authenticateRdpConnection } from "./ws-session";
-import { MAX_PRE_AUTH_PER_ADDRESS, MAX_PRE_AUTH_SOCKETS, MAX_RDP_SESSIONS, sessionCookieFromUpgrade } from "./ws-policy";
+import { sessionTokenFromUpgrade } from "@/lib/auth/upgrade-session";
+import { MAX_PRE_AUTH_PER_ADDRESS, MAX_PRE_AUTH_SOCKETS, MAX_RDP_SESSIONS } from "./ws-policy";
 
 export { initialDesktopSize, preSessionFailureStatus, upstreamFailureStatus } from "./ws-policy";
 
@@ -47,7 +48,7 @@ export function setupRdpWebSocket(server: HttpServer) {
  wss.on("connection", (ws, req) => {
   // Synchronous and query-free, before an unauthenticated place is taken: a socket without this hub's signed,
   // unexpired session cookie can never authenticate, so it must not be able to fill the pool real browsers need.
-  const sessionCookie = sessionCookieFromUpgrade(req);
+  const sessionCookie = sessionTokenFromUpgrade(req) ?? "";
   if ((sessionTokenExpiresAt(sessionCookie) ?? 0) <= Date.now()) { ws.terminate(); return; }
   // Counted per client address the way HTTP rate limits count it (an IPv6 client by its /64).
   const releasePreAuth = gateway.preAuthSockets.acquire(rateLimitIpKey(upgradeClientAddress(req)));

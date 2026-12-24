@@ -12,8 +12,8 @@
 import type { IncomingMessage } from "node:http";
 import { WebSocketServer, WebSocket } from "ws";
 import type { SessionPayload } from "@/lib/auth/session";
-import { readPrefixedCookie } from "@/lib/auth/cookie-prefix";
-import { getSessionCookieName, verifySessionToken } from "@/lib/auth/session";
+import { sessionTokenFromUpgrade } from "@/lib/auth/upgrade-session";
+import { verifySessionToken } from "@/lib/auth/session";
 import { config } from "@/lib/config/env";
 import { AuthError } from "@/lib/errors";
 import { stringifyWithBigInt } from "@/lib/format/bigint-json";
@@ -26,7 +26,6 @@ import { isOperationTaskInvalidationPayload, type OperationTaskInvalidationPaylo
 import { sessionCanSeeOperationTaskEvent } from "./operation-task-visibility";
 import { PreAuthLimiter, upgradeClientAddress } from "./pre-auth-limiter";
 import { ALL_SESSIONS_TOKEN_HASH, deliverSessionSignout, onSessionSignout, sessionTokenHash } from "./session-signout";
-import { readCookieFromHeader } from "@/lib/http/request-cookie";
 
 const logger = createLogger("ws:notification");
 
@@ -196,15 +195,6 @@ export function closeWebSocketServer(): void {
 }
 
 
-function resolveUpgradeSessionToken(request: IncomingMessage): string | null {
-	// HttpOnly session cookie only. A `?token=` query fallback was removed: the
-	// full session credential in the URL lands in reverse-proxy access logs,
-	// browser history and Referer, and this upgrade path has no rate limiter.
-	// Browser clients always send cookies on same-origin upgrades; scripted
-	// clients can send the same cookie header.
-	return readPrefixedCookie((name) => readCookieFromHeader(request.headers.cookie, name), getSessionCookieName()) ?? null;
-}
-
 /**
  * This endpoint only ever serves same-origin browser clients, so an Origin
  * header naming a different host means a cross-site page is attempting the
@@ -322,8 +312,8 @@ export function setupWebSocketServer(
 			return;
 		}
 
-		// Authenticate via HttpOnly session cookie (see resolveUpgradeSessionToken).
-		const token = resolveUpgradeSessionToken(request);
+		// The HttpOnly session cookie only, never a token in the query string (see sessionTokenFromUpgrade).
+		const token = sessionTokenFromUpgrade(request);
 		if (!token) {
 			socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
 			socket.destroy();

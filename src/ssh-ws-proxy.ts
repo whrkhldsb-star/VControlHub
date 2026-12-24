@@ -8,14 +8,13 @@
 import { createHash } from "node:crypto";
 import { WebSocket } from "ws";
 import { auditUserAction } from "@/lib/auth/audit-log";
-import { readPrefixedCookie } from "./lib/auth/cookie-prefix";
-import { getSessionCookieName, sessionTokenExpiresAt, type SessionPayload, verifySessionToken } from "./lib/auth/session";
+import { sessionTokenFromUpgrade } from "./lib/auth/upgrade-session";
+import { sessionTokenExpiresAt, type SessionPayload, verifySessionToken } from "./lib/auth/session";
 import { canUseSshTerminal } from "./lib/auth/ssh-access";
 import { serverTeamWhere } from "./lib/auth/team-scope";
 import { verifySshWsHandshakeToken } from "./lib/auth/ssh-ws-token";
 import { prisma } from "@/lib/db";
 import { AuthError } from "./lib/errors";
-import { readCookieFromHeader } from "@/lib/http/request-cookie";
 import { t } from "./lib/i18n/service-translations";
 import { getSshTerminalRuntimeConfig } from "./lib/settings/runtime";
 import { createVerifiedSshConfig, resolvePinnedCustomerSshHost } from "@/lib/ssh/client";
@@ -154,10 +153,6 @@ function startWsHeartbeat(intervalMs: number) {
 
 void getSshTerminalRuntimeConfig().then((config) => startWsHeartbeat(config.wsHeartbeatIntervalMs));
 
-function resolveSshSessionToken(req: import("http").IncomingMessage): string | null {
-	return readPrefixedCookie((name) => readCookieFromHeader(req.headers.cookie, name), getSessionCookieName())?.trim() || null;
-}
-
 async function withAuthorizationDeadline<T>(operation: PromiseLike<T>): Promise<T> {
 	let timer: NodeJS.Timeout | undefined;
 	try {
@@ -232,7 +227,7 @@ wss.on("connection", async (ws, req) => {
 	const url = new URL(req.url || "/", "http://localhost");
 	const serverId = url.searchParams.get("serverId");
 	const handshake = url.searchParams.get("handshake");
-	const token = resolveSshSessionToken(req);
+	const token = sessionTokenFromUpgrade(req);
 
 	if (!serverId || !token || !handshake) {
 		return reject(say("backend.sshTerminal.missingParams"));
