@@ -1,13 +1,16 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"os/signal"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -55,7 +58,7 @@ func main() {
 	run := func(ctx context.Context) error {
 		cfg, err := config.Load(*file, *dir, *insecure)
 		if err != nil {
-			return err
+			return logged(cmp.Or(*dir, *file+".state"), func() error { return err })
 		}
 		switch {
 		case *target != "":
@@ -63,7 +66,7 @@ func main() {
 		case *recovery != "":
 			return recoverUpdate(ctx, cfg, *recovery)
 		}
-		return runChannels(ctx, cfg)
+		return logged(cfg.StateDir, func() error { return runChannels(ctx, cfg) })
 	}
 	var err error
 	if *target != "" || *recovery != "" {
@@ -74,6 +77,30 @@ func main() {
 	if err != nil {
 		log.Fatal(transport.Redact(err.Error()))
 	}
+}
+
+// logged keeps a log beside the state on Windows, where nobody can read what a
+// task or a service writes to standard error. The Agent runs without it as well.
+func logged(dir string, run func() error) error {
+	if runtime.GOOS != "windows" {
+		return run()
+	}
+	file, err := state.OpenLog(dir)
+	if err != nil {
+		log.Print("no log file: ", err)
+		return run()
+	}
+	defer file.Close()
+	log.SetOutput(io.MultiWriter(file, os.Stderr))
+	defer log.SetOutput(os.Stderr)
+	log.Print(reportedVersion(), " started")
+	err = run()
+	if err != nil {
+		log.Print("stopped: ", transport.Redact(err.Error()))
+	} else {
+		log.Print("stopped")
+	}
+	return err
 }
 
 func runChannels(ctx context.Context, cfg config.Config) error {
