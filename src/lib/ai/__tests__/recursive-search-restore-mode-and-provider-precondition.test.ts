@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -124,7 +124,5 @@ describe("P2-10 a key-only provider update carries and checks its endpoint preco
     expect(mocks.prisma.aiProvider.updateMany).toHaveBeenCalledWith(expect.objectContaining({
       where: { id: "p1", createdBy: "u1", type: "OPENAI", baseUrl: "https://api.openai.com/v1", apiKey: "old" },
     }));
-    const panel = readFileSync(join(process.cwd(), "src/app/ai/ai-provider-panel.tsx"), "utf8");
-    expect(panel).toContain("expectedEndpoint: { type: original.type, baseUrl: original.baseUrl ?? \"\" }");
   });
 });

@@ -114,6 +114,16 @@ describe("/ai page", () => {
 		});
 	});
 
+	it("turns the server tools on for a new conversation only for an account that may connect to servers", async () => {
+		mocks.listChatProviders.mockResolvedValue([]);
+		const serverTools = async (permissions: string[]) => {
+			mocks.requirePagePermission.mockResolvedValueOnce({ userId: "u1", roles: [], permissions });
+			return (await AiPage({ searchParams: Promise.resolve({}) })).props.capabilities.canUseServerTools;
+		};
+		expect(await serverTools(["ai:chat", "server:read", "server:ssh"])).toBe(true);
+		expect(await serverTools(["ai:chat", "server:read"])).toBe(false);
+	});
+
 	it("refreshes the Full auto choices and bounds the default when the platform changes its ceiling", async () => {
 		mocks.getAiMaxFullAutoTtlMinutes.mockResolvedValueOnce(5).mockResolvedValueOnce(60).mockResolvedValueOnce(10_080);
 		const load = async () => (await AiPage({ searchParams: Promise.resolve({}) })).props.capabilities;

@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const db = vi.hoisted(() => {
@@ -137,9 +135,5 @@ describe("S1-P2-10 a new conversation starts with the server tools on for an acc
   it("keeps an explicit choice", async () => {
     expect(await create(operator, { hostingEnabled: false })).toMatchObject({ hostingEnabled: false });
     expect(await create({ ...operator, permissions: ["ai:chat"] }, { hostingEnabled: true })).toMatchObject({ hostingEnabled: true });
-  });
-
-  it("asks for them from the page for an account with server:ssh", () => {
-    expect(readFileSync(path.resolve(process.cwd(), "src/app/ai/page.tsx"), "utf8")).toMatch(/canUseServerTools: sessionHasPermission\(session, "server:ssh"\)/);
   });
 });
