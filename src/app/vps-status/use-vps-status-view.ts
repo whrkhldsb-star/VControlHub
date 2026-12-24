@@ -1,9 +1,8 @@
 "use client";
 
 /**
- * Business state for the VPS fleet status page: health polling data
- * (via the shared `useHealthData` hook), filter / view-mode / expand
- * state, and derived labels.
+ * Business state for the VPS fleet status page: the fleet's health (useFleetHealth),
+ * filter / view-mode / expand state, and derived labels.
  */
 
 import { useEffect, useMemo, useState } from "react";
@@ -14,7 +13,7 @@ import { writeLocalStorageValue } from "@/lib/browser-storage";
 import { useBrowserStorageSnapshot } from "@/lib/hooks/use-browser-storage-snapshot";
 import { useUrlQueryState } from "@/lib/hooks/use-url-query-state";
 
-import { useHealthData } from "@/app/health/use-health-data";
+import { useFleetHealth } from "./use-fleet-health";
 
 export type VpsStatusFilter = "all" | "online" | "issue";
 export type VpsStatusViewMode = "cards" | "table";
@@ -42,7 +41,7 @@ export function useVpsStatusView() {
 		refreshIntervalSeconds,
 		fetchHealth,
 		fetchHistory,
-	} = useHealthData({ locale, mode: "vps" });
+	} = useFleetHealth(locale);
 
 	// Filter lives in the URL (like docker's serverId) so refresh/navigation
 	// and shared links keep the selected view; view-mode stays in localStorage.
@@ -108,7 +107,6 @@ export function useVpsStatusView() {
 		},
 		namedServer,
 		expandedServer,
-		setExpandedServer,
 		filter,
 		setFilter,
 		viewMode,

@@ -9,17 +9,7 @@ const { requirePlatformAdminPageMock } = vi.hoisted(() => ({
 
 vi.mock("@/lib/auth/page-guard", () => ({ requirePlatformAdminPage: requirePlatformAdminPageMock }));
 vi.mock("../system-health-client", () => ({
-  SystemHealthClient: ({
-    initialSystemHealth,
-  }: {
-    initialSystemHealth?: { summary: { total: number } } | null;
-  }) => (
-    <div data-testid="system-health">
-      <span data-testid="initial-system-health">
-        {initialSystemHealth === null ? "null" : initialSystemHealth ? "report" : "missing"}
-      </span>
-    </div>
-  ),
+  SystemHealthClient: () => <div data-testid="system-health" />,
 }));
 
 import HealthPage from "../page";
@@ -41,6 +31,5 @@ describe("HealthPage (platform self-check)", () => {
     render(await HealthPage());
 
     expect(screen.getByTestId("system-health")).toBeInTheDocument();
-    expect(screen.getByTestId("initial-system-health")).toHaveTextContent("null");
   });
 });

@@ -2,6 +2,11 @@
 
 import Link from "next/link";
 
+import { useState } from "react";
+
+import { formatTime } from "@/lib/datetime/format";
+import { useApiResource } from "@/lib/hooks/use-api-resource";
+import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 
 import { ActiveIncidentsBanner } from "./active-incidents-banner";
@@ -12,13 +17,16 @@ import {
 } from "./health-dashboard-helpers";
 import { getDomainStatusLabel } from "@/lib/i18n/domain-labels";
 import type { SystemHealthCheck, SystemHealthReport } from "./health-types";
-import { useHealthData } from "./use-health-data";
 import { Badge, Notice } from "@/components/ui-primitives";
 import { Toolbar, StatCard, StatGrid } from "@/components/page-shell";
 import { ActionButton, ButtonLink } from "@/components/action-button";
 import { ChevronRight, RefreshCw } from "@/components/icons";
 
-type Props = { initialSystemHealth?: SystemHealthReport | null };
+function isSystemHealthReport(value: unknown): value is SystemHealthReport {
+	if (typeof value !== "object" || value === null) return false;
+	const candidate = value as { generatedAt?: unknown; summary?: unknown; checks?: unknown };
+	return typeof candidate.generatedAt === "string" && typeof candidate.summary === "object" && Array.isArray(candidate.checks);
+}
 
 const SEVERITY: Record<string, number> = { critical: 0, warning: 1 };
 
@@ -36,19 +44,23 @@ function checkMessage(check: SystemHealthCheck, t: ReturnType<typeof useI18n>["t
 	return t(`healthPage.check.${key}.message.${check.messageCode ?? check.status}`, check.params);
 }
 
-export function SystemHealthClient({ initialSystemHealth }: Props) {
+export function SystemHealthClient() {
 	const { locale, t } = useI18n();
-	const {
-		systemHealth,
-		loadError,
-		lastRefresh,
-		isRefreshing,
-		fetchSystemHealth,
-	} = useHealthData({
-		initialSystemHealth,
-		locale,
-		mode: "system",
+	const [lastRefresh, setLastRefresh] = useState("");
+	// The self-check is a snapshot: read once, and again on request. The checks are worded in the page's language.
+	const report = useApiResource<SystemHealthReport>({
+		key: locale,
+		fetcher: async (signal) => {
+			const body = await api.get("/api/system-health", { signal });
+			// An unexpected payload must not leave the page looking healthy: it fails like an unanswered request.
+			if (!isSystemHealthReport(body)) throw new Error(t("healthPage.error.loadStatus"));
+			return body;
+		},
+		keepPreviousData: true,
+		errorFallback: t("healthPage.error.loadStatus"),
+		onSuccess: () => setLastRefresh(formatTime(new Date(), locale)),
 	});
+	const { data: systemHealth, error: loadError, loading: isRefreshing, reload: fetchSystemHealth } = report;
 	const advice = repairSuggestions(systemHealth, t);
 
 	const loading = systemHealth === null && !loadError;
@@ -57,7 +69,7 @@ export function SystemHealthClient({ initialSystemHealth }: Props) {
 		<div className="space-y-6">
 			<ActiveIncidentsBanner />
 
-			{loadError ? <Notice tone="danger" action={{ label: isRefreshing ? t("healthPage.ui.retrying") : t("healthPage.ui.retryLoad"), onClick: () => void fetchSystemHealth(), disabled: isRefreshing }}>{loadError}</Notice> : null}
+			{loadError ? <Notice tone="danger" action={{ label: t("healthPage.ui.retryLoad"), onClick: () => void fetchSystemHealth() }}>{loadError}</Notice> : null}
 
 			<Toolbar className="justify-between">
 				<div className="text-xs text-[var(--text-muted)]">

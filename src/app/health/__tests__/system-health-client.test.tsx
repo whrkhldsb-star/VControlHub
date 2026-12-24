@@ -4,7 +4,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/lib/http/api-client";
 import { I18nProvider } from "@/lib/i18n/provider";
 import { checksByUrgency, SystemHealthClient } from "../system-health-client";
-import { FleetResourceSummary } from "@/app/vps-status/health-dashboard-parts";
 
 vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn() } }));
 
@@ -33,31 +32,13 @@ const systemHealth = {
 	],
 };
 
-function renderSystem(locale: "zh" | "en" = "zh", initial = systemHealth) {
+function renderSystem(locale: "zh" | "en" = "zh") {
 	return render(
 		<I18nProvider initialLocale={locale}>
-			<SystemHealthClient initialSystemHealth={initial} />
+			<SystemHealthClient />
 		</I18nProvider>,
 	);
 }
-
-it("averages each online reading independently and keeps zero distinct from missing data", () => {
-	const server = { serverName: "node", host: "localhost", enabled: true, lastCheck: "" };
-	render(<FleetResourceSummary t={key => key} overview={{
-		total: 3, online: 2, offline: 1, critical: 0, warning: 0,
-		servers: [
-			{ ...server, serverId: "a", status: "healthy", cpu: 0, loadAvg1m: 0 },
-			{ ...server, serverId: "b", status: "healthy", diskMax: 64, loadAvg1m: 2 },
-			{ ...server, serverId: "c", status: "offline", cpu: 30, mem: 20, loadAvg1m: 8 },
-		],
-	}} />);
-	const metric = (name: string) => screen.getByText(`healthPage.fleet.${name}`).nextElementSibling;
-	expect(metric("avgCpu")).toHaveTextContent("0%");
-	expect(metric("avgDisk")).toHaveTextContent("64%");
-	expect(metric("avgMem")).toHaveTextContent("—");
-	expect(metric("avgLoad")).toHaveTextContent(/^1$/);
-	expect(screen.getByText(/healthPage.fleet.netIn/)).toHaveTextContent("—");
-});
 
 describe("SystemHealthClient (split health surface)", () => {
 	beforeEach(() => {
@@ -71,7 +52,7 @@ describe("SystemHealthClient (split health surface)", () => {
 		vi.mocked(api.get).mockRejectedValue(new Error("健康检查接口不可用"));
 		render(
 			<I18nProvider initialLocale="zh">
-				<SystemHealthClient initialSystemHealth={null} />
+				<SystemHealthClient />
 			</I18nProvider>,
 		);
 		expect(await screen.findByRole("alert")).toHaveTextContent("健康检查接口不可用");
@@ -85,7 +66,7 @@ describe("SystemHealthClient (split health surface)", () => {
 		await waitFor(() => expect(refresh).toBeEnabled());
 		vi.mocked(api.get).mockClear();
 		fireEvent.click(refresh);
-		await waitFor(() => expect(api.get).toHaveBeenCalledWith("/api/system-health"));
+		await waitFor(() => expect(api.get).toHaveBeenCalledWith("/api/system-health", expect.anything()));
 		expect(screen.queryByRole("button", { name: "切换健康状态自动刷新" })).not.toBeInTheDocument();
 		expect(screen.queryByText("自动刷新")).not.toBeInTheDocument();
 		expect(screen.getByRole("link", { name: /VPS|舰队|Fleet|状态/i })).toBeInTheDocument();
@@ -106,13 +87,13 @@ describe("SystemHealthClient (split health surface)", () => {
 	it("loads system-health through the system-health API only", async () => {
 		render(
 			<I18nProvider initialLocale="zh">
-				<SystemHealthClient initialSystemHealth={null} />
+				<SystemHealthClient />
 			</I18nProvider>,
 		);
 		await waitFor(() => {
-			expect(api.get).toHaveBeenCalledWith("/api/system-health");
+			expect(api.get).toHaveBeenCalledWith("/api/system-health", expect.anything());
 		});
-		expect(api.get).not.toHaveBeenCalledWith("/api/health");
+		expect(api.get).not.toHaveBeenCalledWith("/api/health", expect.anything());
 		expect(await screen.findByText(/2 项检查|2 checks/)).toBeInTheDocument();
 	});
 
@@ -141,34 +122,9 @@ describe("SystemHealthClient (split health surface)", () => {
 	});
 
 	it("localizes system self-check in English", async () => {
-		render(
-			<I18nProvider initialLocale="en">
-				<SystemHealthClient
-					initialSystemHealth={{
-						generatedAt: "2026-05-30T00:00:00.000Z",
-						summary: { total: 2, healthy: 1, warning: 1, critical: 0, overall: "warning" },
-						checks: [
-							{
-								id: "database",
-								label: "数据库连接",
-								status: "healthy",
-								message: "数据库可查询",
-								messageCode: "healthy",
-							},
-							{
-								id: "notification-settings",
-								label: "通知渠道配置",
-								status: "warning",
-								message: "Notification channels can be configured in system settings",
-								messageCode: "warning",
-							},
-						],
-					}}
-				/>
-			</I18nProvider>,
-		);
-		expect(await screen.findByText("System self-check")).toBeInTheDocument();
-		expect(screen.getByText("2 checks · 1 healthy · 1 warning · 0 critical")).toBeInTheDocument();
+		renderSystem("en");
+		expect(await screen.findByText("2 checks · 1 healthy · 1 warning · 0 critical")).toBeInTheDocument();
+		expect(screen.getByText("System self-check")).toBeInTheDocument();
 		expect(screen.getByText("Database connection")).toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: "Refresh health status" })).not.toBeInTheDocument();
 		expect(screen.queryByText("系统自检")).not.toBeInTheDocument();

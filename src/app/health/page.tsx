@@ -18,7 +18,7 @@ export default async function HealthPage() {
 				description={t("healthPage.systemDescription", locale)}
 				className="mb-6"
 			/>
-			<SystemHealthClient initialSystemHealth={null} />
+			<SystemHealthClient />
 		</PageShell>
 	);
 }
