@@ -1,13 +1,13 @@
 import { ConflictError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
-import { dockerExec, isDockerNoSuchContainerError, type DockerTarget } from "./docker-cli";
+import { dockerExec, isDockerNoSuchContainerError, type QuickServiceTarget } from "./docker-cli";
 
 export const INSTANCE_LABEL = "com.vcontrolhub.quick-service.instance";
 export const INSTALL_LABEL = "com.vcontrolhub.quick-service.install";
 
 type OwnershipCheck = { storedId?: string | null; installId?: string; reconcile?: boolean };
 
-export async function ownedContainer(target: DockerTarget, name: string, serviceId: string, check: OwnershipCheck) {
+export async function ownedContainer(target: QuickServiceTarget, name: string, serviceId: string, check: OwnershipCheck) {
 	const format = ['{{.Id}}', '{{index .Config.Labels "com.vcontrolhub.quick-service"}}',
 		`{{index .Config.Labels "${INSTANCE_LABEL}"}}`, `{{index .Config.Labels "${INSTALL_LABEL}"}}`].join("|");
 	let raw: string;

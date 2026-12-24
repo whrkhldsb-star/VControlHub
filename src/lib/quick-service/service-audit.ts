@@ -1,4 +1,4 @@
-import type { DockerTarget } from "./docker-cli";
+import type { QuickServiceTarget } from "./docker-cli";
 import { withQuickServiceLease, type QuickServiceLease } from "./lease";
 import { isQuickServiceTargetConsistent, quickServiceEndpointFingerprint } from "./target-identity";
 import { SSH_ENDPOINT_IDENTITY_SELECT } from "@/lib/ssh/server-connection-select";
@@ -35,7 +35,7 @@ export function redactSnapshotForAudit(snapshot: Record<string, unknown> | null 
 export async function writeQuickServiceAudit(input: {
 	/** The server the service runs on (its id), or the hub host: the entry belongs to that server's customer. */
 	instanceKey?: string;
-	target?: DockerTarget;
+	target?: QuickServiceTarget;
 	userId?: string | null;
 	action: "install" | "start" | "stop" | "sync" | "update" | "uninstall";
 	slug: string;
@@ -91,7 +91,7 @@ export async function writeQuickServiceAudit(input: {
  * audit log can render a real "before/after" diff. Returns null for new
  * slugs that have never been installed.
  */
-export async function readQuickServiceSnapshot(slug: string, instanceKey: string, target?: DockerTarget) {
+export async function readQuickServiceSnapshot(slug: string, instanceKey: string, target?: QuickServiceTarget) {
 	const row = await prisma.quickService.findUnique({
 		where: { instanceKey_slug: { instanceKey, slug } },
 		select: {
@@ -113,7 +113,7 @@ export async function readQuickServiceSnapshot(slug: string, instanceKey: string
 	return snapshot;
 }
 
-export async function captureQuickServiceSnapshot(slug: string, instanceKey: string = "hub-host", target?: DockerTarget) {
+export async function captureQuickServiceSnapshot(slug: string, instanceKey: string = "hub-host", target?: QuickServiceTarget) {
 	try {
 		return await readQuickServiceSnapshot(slug, instanceKey, target);
 	} catch {

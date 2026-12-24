@@ -43,20 +43,20 @@ type RemoteDockerTarget = {
   endpoint?: SshEndpointIdentity;
 };
 
-export type DockerTarget = { kind: "local" } | RemoteDockerTarget;
+export type QuickServiceTarget = { kind: "local" } | RemoteDockerTarget;
 
 async function loadRemoteTarget(target: RemoteDockerTarget) {
   return loadEnabledServerForSsh(target.serverId, target.expectedTeamId, target.endpoint);
 }
 
-export function instanceKeyForTarget(target: DockerTarget): string {
+export function instanceKeyForTarget(target: QuickServiceTarget): string {
   return target.kind === "local" ? HUB_HOST_INSTANCE_KEY : target.serverId;
 }
 
 export function targetFromService(svc: {
   instanceKey?: string | null;
   serverId?: string | null;
-}): DockerTarget {
+}): QuickServiceTarget {
   const instanceKey = svc.instanceKey ?? HUB_HOST_INSTANCE_KEY;
   const serverId = svc.serverId ?? null;
   if (!isQuickServiceTargetConsistent(instanceKey, serverId)) {
@@ -89,7 +89,7 @@ async function dockerExecLocal(args: string[], timeoutMs: number, signal?: Abort
  * caller no longer owns the operation; it is not for steps whose half-done state matters (stop, rename, run).
  */
 export async function dockerExec(
-  target: DockerTarget,
+  target: QuickServiceTarget,
   args: string[],
   timeoutMs = 30_000,
   signal?: AbortSignal,
@@ -124,7 +124,7 @@ export async function dockerExec(
  * Agent's job keeps none of its text once done.
  */
 export async function dockerRun(
-  target: DockerTarget,
+  target: QuickServiceTarget,
   args: string[],
   timeoutMs = 300_000,
 ): Promise<{ stdout: string; stderr: string }> {
@@ -235,7 +235,7 @@ export async function getRemoteUsedPorts(target: RemoteDockerTarget): Promise<nu
 }
 
 export async function getContainerHealthFor(
-  target: DockerTarget,
+  target: QuickServiceTarget,
   containerName: string,
   timeoutMs = 10_000,
 ): Promise<string | null> {
@@ -283,7 +283,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 type ContainerRuntimeState = { status: string; health: string; restarts: number };
 
-async function inspectContainerRuntimeState(target: DockerTarget, containerName: string): Promise<ContainerRuntimeState> {
+async function inspectContainerRuntimeState(target: QuickServiceTarget, containerName: string): Promise<ContainerRuntimeState> {
   const raw = (
     await dockerExec(
       target,
@@ -304,7 +304,7 @@ async function inspectContainerRuntimeState(target: DockerTarget, containerName:
  * pending rather than failed (slow first starts are normal). Returns the
  * observed health ("healthy", "starting", or "running" without a healthcheck).
  */
-export async function assertContainerStarted(target: DockerTarget, containerName: string, signal?: AbortSignal): Promise<string> {
+export async function assertContainerStarted(target: QuickServiceTarget, containerName: string, signal?: AbortSignal): Promise<string> {
   const deadline = Date.now() + healthGateTimeoutMs();
   await sleep(containerHealthGate.settleMs);
   for (;;) {
@@ -339,7 +339,7 @@ export async function assertContainerStarted(target: DockerTarget, containerName
 }
 
 export async function getContainerLogTailFor(
-  target: DockerTarget,
+  target: QuickServiceTarget,
   containerName: string,
   timeoutMs = 10_000,
 ): Promise<string | null> {
@@ -389,7 +389,7 @@ export function getDockerEnvironmentStatus(): Promise<DockerEnvironmentStatus> {
   return getDockerEnvironmentStatusFor({ kind: "local" });
 }
 
-export async function getDockerEnvironmentStatusFor(target: DockerTarget): Promise<DockerEnvironmentStatus> {
+export async function getDockerEnvironmentStatusFor(target: QuickServiceTarget): Promise<DockerEnvironmentStatus> {
   const scope = target.kind === "remote"
     ? { scope: "remote-vps" as const, serverId: target.serverId } : { scope: "hub-host" as const };
   let version: string | null = null;

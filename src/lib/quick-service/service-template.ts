@@ -1,7 +1,7 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
 import path, { posix } from "node:path";
 import type { Prisma } from "@prisma/client";
-import { dockerErrorMessage, type DockerTarget } from "./docker-cli";
+import { dockerErrorMessage, type QuickServiceTarget } from "./docker-cli";
 import { computeLeaseMs } from "@/lib/job/lease";
 import { lockQuickServiceLease, type QuickServiceLease } from "./lease";
 import { statDockerHostPaths, type DockerHostPathIdentity } from "./mount-check";
@@ -187,7 +187,7 @@ function sameHostPath(local: BigIntStats, daemon: DockerHostPathIdentity) {
  * same file, by device and inode, and not a symbolic link. A path the Docker host does not have holds nothing to
  * delete (a same-named path here is not the service's data and is left alone). Anything else refuses the deletion.
  */
-export async function planHubHostVolumeDeletion(target: DockerTarget, paths: string[]): Promise<HostVolumeDeletionPlan> {
+export async function planHubHostVolumeDeletion(target: QuickServiceTarget, paths: string[]): Promise<HostVolumeDeletionPlan> {
 	if (!paths.length) return { remove: [], absent: [] };
 	let onDaemon: Array<DockerHostPathIdentity | null>;
 	try {

@@ -6,7 +6,7 @@ import { prisma } from "@/lib/db";
 import { ConflictError, BusinessError, NotFoundError, ValidationError } from "@/lib/errors";
 import { isValidTcpPort } from "@/lib/runtime/listen-port";
 import { t } from "@/lib/i18n/service-translations";
-import { dockerErrorMessage, dockerExec, isDockerNoSuchContainerError, assertContainerStarted, type DockerTarget } from "./docker-cli";
+import { dockerErrorMessage, dockerExec, isDockerNoSuchContainerError, assertContainerStarted, type QuickServiceTarget } from "./docker-cli";
 import { HUB_HOST_INSTANCE_KEY } from "@/lib/job/quick-service-target";
 import {
 	captureQuickServiceSnapshot,
@@ -66,7 +66,7 @@ export async function listQuickServices(instanceKey: string = HUB_HOST_INSTANCE_
 	}));
 }
 
-export function serviceWhere(slug: string, instanceKey: string, target?: DockerTarget) {
+export function serviceWhere(slug: string, instanceKey: string, target?: QuickServiceTarget) {
 	return {
 		instanceKey_slug: { instanceKey, slug },
 		...(target?.kind === "remote" && target.expectedTeamId !== undefined ? { server: { id: target.serverId, teamId: target.expectedTeamId, ...target.endpoint } } : {}),

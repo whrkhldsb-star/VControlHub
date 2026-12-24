@@ -5,7 +5,7 @@ import { prisma } from "@/lib/db";
 import { ForbiddenError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { SSH_ENDPOINT_IDENTITY_SELECT, type SshEndpointIdentity } from "@/lib/ssh/server-connection-select";
-import { instanceKeyForTarget, targetFromService, type DockerTarget } from "./docker-cli";
+import { instanceKeyForTarget, targetFromService, type QuickServiceTarget } from "./docker-cli";
 import type { QuickServiceLease } from "./lease";
 import { quickServiceCapability, quickServiceEndpointFingerprint, quickServiceRemoteTarget } from "./target-identity";
 
@@ -27,7 +27,7 @@ export async function assertQuickServiceExecutionAuthorized(job: QuickServiceReq
   return target;
 }
 
-async function assertTargetAuthorized(job: QuickServiceRequester, target: DockerTarget, action: keyof typeof quickServiceCapability): Promise<DockerTarget> {
+async function assertTargetAuthorized(job: QuickServiceRequester, target: QuickServiceTarget, action: keyof typeof quickServiceCapability): Promise<QuickServiceTarget> {
   if (!job.createdBy) throw new ForbiddenError(t("backend.quickService.requesterMissing"));
   const account = await loadApiTokenOwnerSession(job.createdBy);
   if (!account) throw new ForbiddenError(t("backend.quickService.requesterDisabled"));

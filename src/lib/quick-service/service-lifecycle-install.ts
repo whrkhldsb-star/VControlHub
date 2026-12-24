@@ -24,7 +24,7 @@ import {
 	getDockerEnvironmentStatusFor,
 	instanceKeyForTarget,
 	isRemotePortAvailable,
-	type DockerTarget,
+	type QuickServiceTarget,
 } from "./docker-cli";
 import {
 	allocatePort,
@@ -69,14 +69,14 @@ export function replacementJournal(error: string | null) {
 }
 
 /** Inspect the original by immutable ID before the journal authorizes any rename or stop. */
-async function originalContainerState(target: DockerTarget, id: string) {
+async function originalContainerState(target: QuickServiceTarget, id: string) {
 	const raw = (await dockerExec(target, ["inspect", "--format={{.State.Status}}|{{.Id}}", id], 10_000)).trim();
 	if (raw === `running|${id}`) return "running";
 	if (raw === `exited|${id}` || raw === `created|${id}`) return "stopped";
 	throw new ConflictError(t("backend.quickService.targetMismatch"));
 }
 
-export async function restoreOriginalRunningState(target: DockerTarget, id: string, lease?: QuickServiceLease) {
+export async function restoreOriginalRunningState(target: QuickServiceTarget, id: string, lease?: QuickServiceLease) {
 	if (await originalContainerState(target, id) === "running") return;
 	await assertQuickServiceLease(lease);
 	await dockerExec(target, ["start", id], 30_000);
@@ -117,21 +117,21 @@ export interface InstallOptions {
 	userId?: string;
 	customPort?: number;
 	/** Defaults to hub-host local Docker. Remote installs set {kind:"remote", serverId}. */
-	target?: DockerTarget;
+	target?: QuickServiceTarget;
 	installNoticeCredentials?: QuickServiceCredential[];
 	installNoticeNotes?: string[];
 	/** The queued job attempt running the install: container steps and writes are fenced on it. */
 	lease?: QuickServiceLease;
 }
 export async function installService(opts: InstallOptions) {
-	const target: DockerTarget = opts.target ?? { kind: "local" };
+	const target: QuickServiceTarget = opts.target ?? { kind: "local" };
 	const lockKey = `${instanceKeyForTarget(target)}:${opts.template.slug}`;
 	return withServiceOperationLock(lockKey, "install", () => installServiceUnlocked(opts));
 }
 
 async function installServiceUnlocked(opts: InstallOptions) {
 	const { template, userId, customPort, installNoticeCredentials = [], installNoticeNotes = [], lease } = opts;
-	const target: DockerTarget = opts.target ?? { kind: "local" };
+	const target: QuickServiceTarget = opts.target ?? { kind: "local" };
 	const instanceKey = instanceKeyForTarget(target);
 	const serverId = target.kind === "remote" ? target.serverId : null;
 	const identity = { instanceKey, serverId, slug: template.slug };
@@ -333,7 +333,7 @@ export async function recreateDockerContainer(
 	tmpl: ServiceTemplate,
 	hostPort: number,
 	notice?: {
-		previousId?: string | null; userId?: string; credentials?: QuickServiceCredential[]; notes?: string[]; target?: DockerTarget;
+		previousId?: string | null; userId?: string; credentials?: QuickServiceCredential[]; notes?: string[]; target?: QuickServiceTarget;
 		auditAction?: "install" | "start" | "update";
 		/**
 		 * The queued job attempt running this. Ownership is checked before every step that changes containers
@@ -345,7 +345,7 @@ export async function recreateDockerContainer(
 	},
 ) {
 	validateTemplate(tmpl);
-	const target: DockerTarget = notice?.target ?? { kind: "local" };
+	const target: QuickServiceTarget = notice?.target ?? { kind: "local" };
 	const lease = notice?.lease;
 	const containerName = safeContainerName(tmpl.slug);
 	const internalPort = tmpl.internalPort ?? tmpl.defaultPort;
@@ -539,7 +539,7 @@ export async function recreateDockerContainer(
 	return saved;
 }
 
-async function applyPostInstallSetup(target: DockerTarget, tmpl: ServiceTemplate, containerName: string) {
+async function applyPostInstallSetup(target: QuickServiceTarget, tmpl: ServiceTemplate, containerName: string) {
 	if (tmpl.slug === "alist" && tmpl.initialPassword) {
 		await dockerRun(
 			target,
@@ -553,11 +553,11 @@ async function applyPostInstallSetup(target: DockerTarget, tmpl: ServiceTemplate
  * Hand freshly generated sign-in details to the operator who asked for them: stored encrypted behind a
  * reveal link in their notifications, never in the job result or the task history.
  */
-export function notifyQuickServiceCredentials(userId: string | undefined, tmpl: ServiceTemplate, hostPort: number, credentials: QuickServiceCredential[], notes: string[], target: DockerTarget, containerId: string) {
+export function notifyQuickServiceCredentials(userId: string | undefined, tmpl: ServiceTemplate, hostPort: number, credentials: QuickServiceCredential[], notes: string[], target: QuickServiceTarget, containerId: string) {
 	return notifyQuickServiceInstallSuccess(userId, tmpl, hostPort, credentials, notes, target, containerId);
 }
 
-async function notifyQuickServiceInstallSuccess(userId: string | undefined, tmpl: ServiceTemplate, hostPort: number, credentials: QuickServiceCredential[], notes: string[], target: DockerTarget, containerId: string) {
+async function notifyQuickServiceInstallSuccess(userId: string | undefined, tmpl: ServiceTemplate, hostPort: number, credentials: QuickServiceCredential[], notes: string[], target: QuickServiceTarget, containerId: string) {
 	if (!userId) return;
 	try {
 		const remoteHost = target.kind === "remote"
@@ -587,7 +587,7 @@ async function notifyQuickServiceInstallSuccess(userId: string | undefined, tmpl
  * itself never carries the reason: Docker's error text can hold anything the container was given, and the inbox
  * renders quick-service notices from their name alone.
  */
-export function quickServiceInstallFailureUrl(slug: string, target?: DockerTarget, jobId?: string) {
+export function quickServiceInstallFailureUrl(slug: string, target?: QuickServiceTarget, jobId?: string) {
 	const query = new URLSearchParams({
 		...(target?.kind === "remote" && { server: target.serverId }),
 		failed: slug,
@@ -596,7 +596,7 @@ export function quickServiceInstallFailureUrl(slug: string, target?: DockerTarge
 	return `/quick-services?${query}`;
 }
 
-async function notifyQuickServiceInstallFailure(userId: string | undefined, tmpl: ServiceTemplate, _message: string, target?: DockerTarget, jobId?: string) {
+async function notifyQuickServiceInstallFailure(userId: string | undefined, tmpl: ServiceTemplate, _message: string, target?: QuickServiceTarget, jobId?: string) {
 	if (!userId) return;
 	try {
 		await createNotification({

@@ -1,4 +1,4 @@
-import { dockerExec, type DockerTarget } from "./docker-cli";
+import { dockerExec, type QuickServiceTarget } from "./docker-cli";
 
 // Run on the daemon's filesystem, also when the Hub itself runs inside a container.
 // The fixed multi-architecture BusyBox image only performs metadata checks, with no network or capabilities.
@@ -21,7 +21,7 @@ for source do
   done
 done`;
 
-export async function verifyDockerMounts(target: DockerTarget, sources: string[]) {
+export async function verifyDockerMounts(target: QuickServiceTarget, sources: string[]) {
 	if (!sources.length) return;
 	await dockerExec(target, ["run", "--rm", "--network=none", "--read-only", "--cap-drop=ALL",
 		"--security-opt=no-new-privileges", "--mount", "type=bind,src=/,dst=/host,readonly",
@@ -45,7 +45,7 @@ export type DockerHostPathIdentity = { device: string; inode: string; type: stri
  * network-less helper container as {@link verifyDockerMounts}. VControlHub compares it with what it sees at the same
  * path before deleting a service's data there.
  */
-export async function statDockerHostPaths(target: DockerTarget, sources: string[]): Promise<Array<DockerHostPathIdentity | null>> {
+export async function statDockerHostPaths(target: QuickServiceTarget, sources: string[]): Promise<Array<DockerHostPathIdentity | null>> {
 	if (!sources.length) return [];
 	const output = await dockerExec(target, ["run", "--rm", "--network=none", "--read-only", "--cap-drop=ALL",
 		"--security-opt=no-new-privileges", "--mount", "type=bind,src=/,dst=/host,readonly",
