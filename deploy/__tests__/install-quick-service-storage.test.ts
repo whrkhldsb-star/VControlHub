@@ -2,7 +2,7 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdtemp, mkdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, mkdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -20,6 +20,8 @@ async function fixture() {
 	await mkdir(bin);
 	await mkdir(path.join(app, "deploy/systemd"), { recursive: true });
 	await writeFile(path.join(app, "deploy/install.sh"), "");
+	await mkdir(path.join(app, "deploy/lib"));
+	await copyFile("deploy/lib/release-directories.txt", path.join(app, "deploy/lib/release-directories.txt"));
 	await writeFile(path.join(app, "deploy/systemd/vcontrolhub-next.service.example"), "");
 	await writeFile(path.join(app, ".env.local"), 'DATABASE_URL="postgres://app@db.example/app"\n');
 	const key = createHash("sha256").update("vch\0" + app).digest("hex");

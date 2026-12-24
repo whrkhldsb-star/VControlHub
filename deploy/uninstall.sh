@@ -408,6 +408,11 @@ cleanup_app_directory() (
     fi
   done
 
+  # The release directories as installers copy them, and what builds and upgrades leave beside them.
+  local -A program=([.git]=1 [.next]=1 [dist]=1 [dist.releases]=1 [node_modules]=1)
+  if [[ -r deploy/lib/release-directories.txt ]]; then
+    while IFS= read -r name; do program[${name}]=1; done < deploy/lib/release-directories.txt
+  fi
   shopt -s dotglob nullglob
   for path in ./*; do
     name="${path#./}"
@@ -416,13 +421,12 @@ cleanup_app_directory() (
       warn "Retaining application path with operator data: ${absolute}"
       continue
     fi
+    if [[ -n ${program[${name}]:-} ]]; then find "${path}" -xdev -depth -delete; continue; fi
     case "${name}" in
-      .git|.githooks|.github|agent-files|deploy|docker|docs|e2e|prisma|public|scripts|src|.next|dist|node_modules)
-        find "${path}" -xdev -depth -delete ;;
       .dockerignore|.env|.env.local|.env.runtime|.env.production|.env.example|.gitattributes|.gitignore|\
-      AGENTS.md|CHANGELOG.md|Dockerfile|Makefile|README.md|deploy.sh|docker-compose.yml|docker-entrypoint.sh|\
-      eslint.config.mjs|install.sh|next.config.ts|next-env.d.ts|package-lock.json|package.json|\
-      playwright.config.ts|postcss.config.mjs|prisma.config.ts|tsconfig.json|tsconfig.build.json|tsconfig.tsbuildinfo|vitest.config.ts)
+      AGENTS.md|CHANGELOG.md|CLAUDE.md|Dockerfile|Makefile|README.md|deploy.sh|docker-compose.yml|docker-compose.docker-socket.yml|\
+      docker-entrypoint.sh|eslint.config.mjs|install.sh|next.config.ts|next-env.d.ts|package-lock.json|package.json|\
+      playwright.config.ts|postcss.config.mjs|prebuilt-manifest.json|prisma.config.ts|tsconfig.json|tsconfig.build.json|tsconfig.tsbuildinfo|vitest.config.ts)
         if [[ -d ${path} && ! -L ${path} ]]; then
           warn "Retaining unexpected directory: ${absolute}"
         else
