@@ -19,7 +19,8 @@ export function PanelHeader({ title, count, eyebrow, description, actions, class
 	const Description = typeof description === "string" || typeof description === "number" ? "p" : "div";
 	return (
 		<div className={cn("flex flex-wrap items-center justify-between gap-x-4 gap-y-2", className)} {...rest}>
-			<div className="min-w-0 flex-1">
+			{/* Beside wide commands on a phone the title keeps a readable width: the commands go below it. */}
+			<div className="min-w-0 flex-1 basis-40">
 				{eyebrow ? <p className="text-xs font-medium text-[var(--accent)]">{eyebrow}</p> : null}
 				{title != null || count != null ? (
 					<div className="flex min-w-0 items-center gap-2">

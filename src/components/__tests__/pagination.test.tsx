@@ -40,6 +40,16 @@ describe("Pagination", () => {
     expect(onPageChange).toHaveBeenCalledOnce();
   });
 
+  it("turns the pages of a list the server renders by links, back to the last one from past the end", () => {
+    const link = (name: string) => screen.getByRole("link", { name: `common.pagination.${name}` });
+    const { rerender } = render(<Pagination page={2} pageSize={50} totalItems={101} pageHref="/shares?q=a" />);
+    expect(link("previous")).toHaveAttribute("href", "/shares?q=a");
+    expect(link("next")).toHaveAttribute("href", "/shares?q=a&page=3");
+    rerender(<Pagination page={99} pageSize={50} totalItems={101} pageHref="/shares" />);
+    expect(link("previous")).toHaveAttribute("href", "/shares?page=3");
+    expect(screen.getByRole("button", { name: "common.pagination.next" })).toBeDisabled();
+  });
+
   it("keeps focus controls mounted but disabled during loading", () => {
     const onPageChange = vi.fn();
     const onPageSizeChange = vi.fn();

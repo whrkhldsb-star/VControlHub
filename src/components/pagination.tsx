@@ -34,6 +34,8 @@ export function Pagination({
   const { t } = useI18n();
   const pages = pageCount(totalItems, pageSize);
   const pageEnd = BigInt(page) * BigInt(pageSize);
+  // An old link can lead past the end; the way back is the last page there is.
+  const previous = BigInt(page) > BigInt(pages) ? Number(pages) : page - 1;
   const step = (target: number, label: string, disabled: boolean, icon: ReactNode) =>
     pageHref !== undefined && !disabled ? (
       <ButtonLink href={pageLink(pageHref, target)} variant="ghost" size="sm" square aria-label={label} title={label}>{icon}</ButtonLink>
@@ -68,7 +70,7 @@ export function Pagination({
           </select>
       ) : null}
       <div className="flex items-center gap-2">
-        {step(page - 1, t("common.pagination.previous"), loading || page <= 1, <ArrowLeft size={16} aria-hidden />)}
+        {step(previous, t("common.pagination.previous"), loading || page <= 1, <ArrowLeft size={16} aria-hidden />)}
         {onPageChange ? (
           <form
             key={page}

@@ -354,7 +354,7 @@
       "items": {
         "src/app/ai/ai-hosted-action-utils.ts": 504,
         "src/components/ssh-terminal-panel.tsx": 554,
-        "src/components/ui-primitives.tsx": 690,
+        "src/components/ui-primitives.tsx": 653,
         "src/lib/ai/hosted-config-change.ts": 629,
         "src/lib/ai/hosted-disclosure.ts": 550,
         "src/lib/alert/service.ts": 592,
@@ -380,7 +380,7 @@
     "size.oversizedFunctions": {
       "title": "production src/ functions over 200 lines",
       "gate": "total",
-      "value": 117,
+      "value": 116,
       "items": {
         "src/app/ai-ops/ai-ops-page-client.tsx": 1,
         "src/app/ai/ai-client.tsx": 1,
@@ -417,7 +417,6 @@
         "src/app/image-bed/use-image-bed-actions.ts": 1,
         "src/app/itsm/itsm-page-client.tsx": 1,
         "src/app/knowledge/knowledge-client.tsx": 1,
-        "src/app/media/media-image-upload-panel.tsx": 1,
         "src/app/media/media-item-card.tsx": 1,
         "src/app/media/page.tsx": 1,
         "src/app/monitoring/monitoring-page-client.tsx": 1,
@@ -503,7 +502,7 @@
     "legacy.useEffectApiGetFiles": {
       "title": "UI files where useEffect reaches api.get (use a resource hook)",
       "gate": "set",
-      "value": 20,
+      "value": 19,
       "items": {
         "src/app/ai-ops/ai-ops-page-client.tsx": 1,
         "src/app/ai/hooks/use-conversations.ts": 1,
@@ -512,7 +511,6 @@
         "src/app/cost-summary/cost-budget-panel.tsx": 1,
         "src/app/dashboard-preference-client.tsx": 1,
         "src/app/deployments/deployment-launch-form.tsx": 1,
-        "src/app/image-bed/use-image-bed-list.ts": 1,
         "src/app/monitoring/monitoring-page-client.tsx": 1,
         "src/app/notifications/notification-list-client.tsx": 1,
         "src/app/operation-tasks/job-events-dialog.tsx": 1,
