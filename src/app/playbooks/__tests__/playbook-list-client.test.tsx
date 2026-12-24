@@ -9,6 +9,7 @@ import { PlaybookListClient } from "../playbook-list-client";
 import type { PlaybookRunDto as RunSummary } from "@/lib/playbook/run-dto";
 import { reorderSteps } from "../playbook-types";
 import { openRowMenuItem } from "@/test/row-actions";
+import { entryControlId, NEW_ENTRY_BUTTON } from "@/lib/hooks/use-list-editor";
 
 const addToastMock = vi.fn();
 
@@ -250,7 +251,7 @@ describe("PlaybookListClient sortable steps", () => {
 			expect(step.config.serverIds).toEqual(["srv1"]);
 		}
 		await waitFor(() => expect(addToastMock).toHaveBeenCalledWith("success", "Playbook 已创建"));
-		expect(document.getElementById("new-playbook")).toHaveFocus();
+		expect(document.getElementById(NEW_ENTRY_BUTTON)).toHaveFocus();
 	});
 });
 
@@ -448,12 +449,12 @@ describe("Playbooks: manual trigger, stopping a run, readable step results (Fabl
 		expect(screen.queryByRole("link", { name: /查看步骤/ })).not.toBeInTheDocument();
 	});
 
-	it("U12: hands focus back to the header create button after saving the first playbook from the empty state, and to the card's menu on cancel", async () => {
+	it("hands focus back to the header create button after saving the first playbook from the empty state, and to the card's menu on cancel", async () => {
 		const user = userEvent.setup();
 		vi.mocked(api.post).mockResolvedValue({ playbook: { id: "pb_1", steps: [] } });
 		const { rerender } = renderClient();
 
-		await user.click(document.getElementById("empty-new-playbook")!);
+		await user.click(screen.getAllByRole("button", { name: "新建 Playbook" })[1]!);
 		const nameInput = await screen.findByLabelText("Playbook 名称");
 		expect(nameInput).toHaveFocus();
 		await user.type(nameInput, "夜间维护");
@@ -463,16 +464,15 @@ describe("Playbooks: manual trigger, stopping a run, readable step results (Fabl
 		await user.click(screen.getAllByRole("checkbox")[0]!);
 		await user.click(screen.getByRole("button", { name: "保存 Playbook" }));
 
-		await waitFor(() => expect(document.getElementById("new-playbook")).toHaveFocus());
+		await waitFor(() => expect(document.getElementById(NEW_ENTRY_BUTTON)).toHaveFocus());
 		expect(refreshPage).toHaveBeenCalled();
 		rerender(<PlaybookListClient header={{ title: "运维编排" }} playbooks={[playbook]} runsByPlaybook={{}} servers={testServers} canManage canRun />);
-		expect(document.getElementById("empty-new-playbook")).toBeNull();
 
 		// Edit is in the card's menu: cancelling the form hands focus back to the menu's button.
 		await user.click(await openRowMenuItem(user, "编辑"));
 		expect(await screen.findByLabelText("Playbook 名称")).toHaveFocus();
 		await user.click(screen.getByRole("button", { name: "取消" }));
-		await waitFor(() => expect(document.getElementById("playbook-actions-pb_1")).toHaveFocus());
-		expect(document.getElementById("playbook-actions-pb_1")).toHaveAccessibleName("夜间维护 的更多操作");
+		await waitFor(() => expect(document.getElementById(entryControlId("pb_1"))).toHaveFocus());
+		expect(document.getElementById(entryControlId("pb_1"))).toHaveAccessibleName("夜间维护 的更多操作");
 	});
 });

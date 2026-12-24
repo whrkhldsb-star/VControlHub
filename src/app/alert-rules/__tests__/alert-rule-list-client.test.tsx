@@ -13,7 +13,8 @@ vi.mock("@/lib/auth/authorization", () => ({
 	sessionHasPermission: vi.fn(() => true),
 }));
 vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), put: vi.fn(), delete: vi.fn() } }));
-vi.mock("next/navigation", () => ({
+vi.mock("next/navigation", async (importOriginal) => ({
+	...(await importOriginal<typeof import("next/navigation")>()),
 	useRouter: () => ({ push: vi.fn() }),
 	usePathname: () => "/alert-rules",
 }));

@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
 import { ActionButton } from "@/components/action-button";
 import { AlertChannelUse } from "@/components/alert-channel-use";
 import { LookInAllCustomers } from "@/components/look-in-all-customers";
 import { Notice } from "@/components/ui-primitives";
 import { Card, CountBadge, EmptyState, PageHeader, Section } from "@/components/page-shell";
+import { useListEditor } from "@/lib/hooks/use-list-editor";
+import { useUrlQueryState } from "@/lib/hooks/use-url-query-state";
 import { useI18n } from "@/lib/i18n/use-locale";
 
 import { AlertIncidentsSection } from "./alert-incidents-section";
@@ -17,7 +18,7 @@ import { DeleteRuleDialog } from "./delete-rule-dialog";
 import { useAlertRuleActions } from "./use-alert-rule-actions";
 import { useLeaveServerOut } from "./use-leave-server-out";
 import { IconSiren } from "@/components/nav-icons";
-import { Pagination } from "@/components/pagination";
+import { PaginatedList } from "@/components/paginated-list";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { metricLabel } from "./alert-rule-types";
 
@@ -59,8 +60,7 @@ export function AlertRuleListClient({
 	canReadHealth = false,
 }: Props) {
 	const { t } = useI18n();
-	const [editingRule, setEditingRule] = useState<AlertRule | null>(null);
-	const formPanelRef = useRef<HTMLDivElement>(null);
+	const { open: formOpen, editing: editingRule, panelRef, openNew, openEdit, close: closeForm } = useListEditor<AlertRule>();
 	const {
 		rules,
 		incidents,
@@ -73,8 +73,6 @@ export function AlertRuleListClient({
 		incidentsLoadingMore,
 		loadMoreIncidents,
 		resolveIncident,
-		showCreate,
-		setShowCreate,
 		actionError,
 		testResult,
 		busyAction,
@@ -89,26 +87,9 @@ export function AlertRuleListClient({
 		ensureDefaults,
 		testRule,
 	} = useAlertRuleActions({ initialRules, canManage, canViewIncidents: canManage || onCallOnly, focusIncidentId });
-	const formOpen = showCreate || editingRule !== null;
-	const [search, setSearch] = useState("");
-	const [page, setPage] = useState(1);
+	const { state: { q: search }, setField: setFilter } = useUrlQueryState({ q: "" });
 	const needle = search.trim().toLowerCase();
 	const matching = rules.filter(rule => [rule.name, rule.metric, metricLabel(t, rule.metric), t(rule.enabled ? "alertRulesPage.state.enabled" : "alertRulesPage.state.paused")].some(s => s.toLowerCase().includes(needle)));
-	const pageSize = 16, current = Math.min(page, Math.max(1, Math.ceil(matching.length / pageSize)));
-
-	useEffect(() => {
-		if (formOpen) formPanelRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
-	}, [formOpen, editingRule]);
-
-	const openCreate = (next: boolean) => {
-		if (next) setEditingRule(null);
-		setShowCreate(next);
-	};
-
-	const openEdit = (rule: AlertRule) => {
-		setShowCreate(false);
-		setEditingRule(rule);
-	};
 
 	const { leaveOut, leaveOutDialog } = useLeaveServerOut({
 		// Not beside an open form, whose save would undo it.
@@ -133,8 +114,8 @@ export function AlertRuleListClient({
 				<PageHeader eyebrow={header.eyebrow} title={header.title} description={header.description} className="">
 					<AlertRulesHeaderActions
 						canManage={canManage}
-						showCreate={formOpen}
-						setShowCreate={openCreate}
+						formOpen={formOpen}
+						openNew={openNew}
 						busyAction={busyAction}
 						triggerNow={triggerNow}
 					/>
@@ -154,7 +135,7 @@ export function AlertRuleListClient({
 			<TestResultPanel testResult={testResult} />
 
 			{formOpen && (
-				<div ref={formPanelRef} className="scroll-mt-24">
+				<div ref={panelRef} className="scroll-mt-24">
 					<Card title={editingRule ? `${t("alertRulesPage.editForm.title")}: ${editingRule.name}` : t("alertRulesPage.createForm.title")} padding="lg">
 						<CreateRuleForm
 							key={editingRule?.id ?? "new"}
@@ -163,11 +144,7 @@ export function AlertRuleListClient({
 							initialRule={editingRule ?? undefined}
 							defaultEscalationMinutes={defaultEscalationMinutes}
 							canUsePlatformChannels={canUsePlatformChannels}
-							onClose={() => {
-								setShowCreate(false);
-								setEditingRule(null);
-								void refresh();
-							}}
+							onClose={() => { closeForm(); void refresh(); }}
 						/>
 					</Card>
 				</div>
@@ -216,23 +193,24 @@ export function AlertRuleListClient({
 				)
 			) : (
 				<Section title={<span className="inline-flex items-center gap-2">{t("alertRulesPage.rules.title")}<CountBadge>{rules.length}</CountBadge></span>}>
-					<label className="ui-label grid gap-1">{t("ux.findRules")}<input type="search" className={UI_INPUT} value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} /></label>
-					{!matching.length && <EmptyState title={t("ux.noMatches")} action={<ActionButton onClick={() => setSearch("")}>{t("common.clear")}</ActionButton>} />}
-					{matching.slice((current - 1) * pageSize, current * pageSize).map((rule) => (
-						<AlertRuleCard
-							key={rule.id}
-							rule={rule}
-							servers={servers}
-							canManage={canManage}
-							busyAction={busyAction}
-							toggleRule={toggleRule}
-							testRule={testRule}
-							setRulePendingDelete={setRulePendingDelete}
-							onEdit={canManage ? openEdit : undefined}
-							editDisabled={formOpen}
-						/>
-					))}
-					{matching.length > pageSize && <Pagination page={current} pageSize={pageSize} totalItems={matching.length} onPageChange={setPage} />}
+					<label className="ui-label grid gap-1">{t("ux.findRules")}<input type="search" className={UI_INPUT} value={search} onChange={e => setFilter("q", e.target.value)} /></label>
+					{!matching.length && <EmptyState title={t("ux.noMatches")} action={<ActionButton onClick={() => setFilter("q", "")}>{t("common.clear")}</ActionButton>} />}
+					<PaginatedList pageSize={16} resetKey={needle} className="space-y-3">
+						{matching.map((rule) => (
+							<AlertRuleCard
+								key={rule.id}
+								rule={rule}
+								servers={servers}
+								canManage={canManage}
+								busyAction={busyAction}
+								toggleRule={toggleRule}
+								testRule={testRule}
+								setRulePendingDelete={setRulePendingDelete}
+								onEdit={canManage ? openEdit : undefined}
+								editDisabled={formOpen}
+							/>
+						))}
+					</PaginatedList>
 				</Section>
 			)}
 		</div>

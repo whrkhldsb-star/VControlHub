@@ -8,6 +8,7 @@ import { StatusBadge } from "@/components/status-badge";
 import { Badge } from "@/components/ui-primitives";
 import { alertValueText } from "@/lib/alert/metric-unit";
 import { formatDateTime } from "@/lib/datetime/format";
+import { entryControlId } from "@/lib/hooks/use-list-editor";
 import { useI18n } from "@/lib/i18n/use-locale";
 
 import {
@@ -110,7 +111,7 @@ export function AlertRuleCard({
 				{canManage ? (
 					<div className="flex shrink-0 flex-wrap items-center gap-2">
 						{onEdit && (
-							<ActionButton size="sm" variant="secondary" disabled={editDisabled} onClick={() => onEdit(rule)}>
+							<ActionButton id={entryControlId(rule.id)} size="sm" variant="secondary" disabled={editDisabled} onClick={() => onEdit(rule)}>
 								{t("alertRulesPage.action.edit")}
 							</ActionButton>
 						)}

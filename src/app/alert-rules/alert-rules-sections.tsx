@@ -4,6 +4,7 @@ import { ActionButton } from "@/components/action-button";
 import { PageGuide } from "@/components/page-guide";
 import { Plus } from "@/components/icons";
 import { Notice } from "@/components/ui-primitives";
+import { NEW_ENTRY_BUTTON } from "@/lib/hooks/use-list-editor";
 import { useI18n } from "@/lib/i18n/use-locale";
 
 import { channelLabel, deliveryStatusLabel, type TestResult } from "./alert-rule-types";
@@ -32,14 +33,14 @@ export function AlertRulesGuide({ canManageSettings, canReadPlaybooks, canReadHe
 /** The page's commands, in its header: check the rules now, and create one. */
 export function AlertRulesHeaderActions({
 	canManage,
-	showCreate,
-	setShowCreate,
+	formOpen,
+	openNew,
 	busyAction,
 	triggerNow,
 }: {
 	canManage: boolean;
-	showCreate: boolean;
-	setShowCreate: (show: boolean) => void;
+	formOpen: boolean;
+	openNew: () => void;
 	busyAction: string | null;
 	triggerNow: () => Promise<void>;
 }) {
@@ -50,8 +51,8 @@ export function AlertRulesHeaderActions({
 			<ActionButton variant="secondary" onClick={triggerNow} loading={busyAction === "trigger"}>
 				{busyAction === "trigger" ? t("alertRulesPage.triggering") : t("alertRulesPage.triggerNow")}
 			</ActionButton>
-			{!showCreate && (
-				<ActionButton icon={<Plus size={16} aria-hidden />} onClick={() => setShowCreate(true)}>
+			{!formOpen && (
+				<ActionButton id={NEW_ENTRY_BUTTON} icon={<Plus size={16} aria-hidden />} onClick={openNew}>
 					{t("alertRulesPage.create")}
 				</ActionButton>
 			)}

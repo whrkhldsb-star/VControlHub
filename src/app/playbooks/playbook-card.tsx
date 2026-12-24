@@ -13,6 +13,7 @@ import { RowActions } from "@/components/row-actions-menu";
 import { StatusBadge } from "@/components/status-badge";
 import { Disclosure } from "@/components/ui/disclosure";
 import { formatDateTime } from "@/lib/datetime/format";
+import { entryControlId } from "@/lib/hooks/use-list-editor";
 import { APP_TIME_ZONE } from "@/lib/datetime/time-zone";
 
 type PlaybookRunHistoryProps = {
@@ -222,7 +223,7 @@ export const PlaybookCard = memo(function PlaybookCard({
         {/* Running stands on the card; the dry run, changes, the owner claim and deleting are in its menu. */}
         <RowActions
           name={playbook.name}
-          menuTriggerId={`playbook-actions-${playbook.id}`}
+          menuTriggerId={entryControlId(playbook.id)}
           primary={canRun && (activeRun && onCancelRun ? {
             label: t(cancellingRunId === activeRun.id ? "playbooksPage.action.stopping" : "playbooksPage.action.stopRun"),
             onSelect: () => onCancelRun(playbook, activeRun),

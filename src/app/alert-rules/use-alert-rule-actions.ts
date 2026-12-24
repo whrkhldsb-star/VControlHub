@@ -37,7 +37,6 @@ export function useAlertRuleActions({
 	});
 	const incidents = page?.incidents ?? [];
 	const incidentStatus = selectedStatus ?? (incidents[0]?.status === "RESOLVED" ? "RESOLVED" : "ACTIVE");
-	const [showCreate, setShowCreate] = useState(false);
 	const [actionError, setActionError] = useState<string | null>(null);
 	const [testResult, setTestResult] = useState<TestResult | null>(null);
 	const [incidentsLoadingMore, setIncidentsLoadingMore] = useState(false);
@@ -270,7 +269,6 @@ export function useAlertRuleActions({
 
 	return {
 		rules,
-		setRules,
 		incidents,
 		incidentsLoading,
 		incidentsLoaded: page !== null,
@@ -281,12 +279,8 @@ export function useAlertRuleActions({
 		incidentsLoadingMore,
 		loadMoreIncidents,
 		resolveIncident,
-		showCreate,
-		setShowCreate,
 		actionError: actionError ?? listError,
-		setActionError,
 		testResult,
-		setTestResult,
 		busyAction,
 		rulePendingDelete,
 		setRulePendingDelete,

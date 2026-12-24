@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback, useEffect, useMemo, useRef } from "react";
+import { useState, useCallback, useMemo, useRef } from "react";
 import { EmptyState, PageHeader, Toolbar, SurfacePanel } from "@/components/page-shell";
 import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -15,6 +15,7 @@ import { Notice } from "@/components/ui-primitives";
 import { Disclosure } from "@/components/ui/disclosure";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { PaginatedList } from "@/components/paginated-list";
+import { entryControlId, NEW_ENTRY_BUTTON, useListEditor } from "@/lib/hooks/use-list-editor";
 import { useUrlQueryState } from "@/lib/hooks/use-url-query-state";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { useVisibilityInterval } from "@/lib/hooks/use-visibility-interval";
@@ -84,14 +85,7 @@ export function ScheduledTaskListClient({ header, tasks: initialTasks, initialHa
 	const [loading, setLoading] = useState(false);
 	const loadedPages = useRef(1);
 	const request = useRef(0);
-	const [showCreate, setShowCreate] = useState(false);
-	// The task whose changes the form holds; null while it makes a new one.
-	const [editing, setEditing] = useState<Task | null>(null);
-	const formPanelRef = useRef<HTMLDivElement>(null);
-	// The form opens above the list: bring it into view (the edit button may be far down the page).
-	useEffect(() => {
-		if (showCreate) formPanelRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
-	}, [showCreate, editing]);
+	const { open: formOpen, editing, panelRef, openNew, openEdit, close: closeForm } = useListEditor<Task>();
 	const [taskPendingDelete, setTaskPendingDelete] = useState<Task | null>(null);
 	const runStatusLabel = (status: string) => status === "SUPERSEDED" ? t("scheduledTasksPage.runs.superseded") : getDomainStatusLabel(t, status);
 	// One task action at a time; only a refused delete is said in place, in the dialog that asked.
@@ -167,8 +161,8 @@ export function ScheduledTaskListClient({ header, tasks: initialTasks, initialHa
 							{t("scheduledTasksPage.openPlaybooks")}
 						</ButtonLink>
 					) : null}
-					{canCreate && !showCreate ? (
-						<ActionButton icon={<Plus size={16} aria-hidden />} variant="primary" onClick={() => setShowCreate(true)}>
+					{canCreate && !formOpen ? (
+						<ActionButton id={NEW_ENTRY_BUTTON} icon={<Plus size={16} aria-hidden />} variant="primary" onClick={openNew}>
 							{t("scheduledTasksPage.create")}
 						</ActionButton>
 					) : null}
@@ -201,8 +195,8 @@ export function ScheduledTaskListClient({ header, tasks: initialTasks, initialHa
 				</Toolbar>
 			) : null}
 
-			{showCreate && (
-				<div ref={formPanelRef} className="mb-1 scroll-mt-24">
+			{formOpen && (
+				<div ref={panelRef} className="mb-1 scroll-mt-24">
 					<SurfacePanel title={editing ? t("scheduledTasksPage.editTitle", { name: editing.name }) : t("scheduledTasksPage.create")}>
 						{/* Keyed by what is edited: opening another task starts from its own values. */}
 						<TaskForm
@@ -212,21 +206,21 @@ export function ScheduledTaskListClient({ header, tasks: initialTasks, initialHa
 							templates={templates}
 							canApprove={canApprove && canManage}
 							canReadServers={canReadServers}
-							onClose={() => { setShowCreate(false); setEditing(null); void refresh(); }}
+							onClose={() => { closeForm(); void refresh(); }}
 						/>
 					</SurfacePanel>
 				</div>
 			)}
 
 			{/* While the first task is being written the form is the page: no "nothing matches" under it. */}
-			{tasks.length === 0 && showCreate ? null : tasks.length === 0 ? (
+			{tasks.length === 0 && formOpen ? null : tasks.length === 0 ? (
 				<EmptyState
 					icon={<IconCalendarClock />}
 					variant="boxed"
 					title={t("scheduledTasks.empty.title")}
 					text={t(canCreate ? "scheduledTasks.empty.hint" : "scheduledTasks.empty.readOnlyHint")}
 					action={canCreate ? (
-						<ActionButton size="sm" variant="primary" icon={<Plus size={14} aria-hidden />} onClick={() => setShowCreate(true)}>
+						<ActionButton size="sm" variant="primary" icon={<Plus size={14} aria-hidden />} onClick={openNew}>
 							{t("scheduledTasksPage.create")}
 						</ActionButton>
 					) : undefined}
@@ -340,6 +334,7 @@ export function ScheduledTaskListClient({ header, tasks: initialTasks, initialHa
 								{canOperate(task) && (
 									<RowActions
 										name={task.name}
+										menuTriggerId={entryControlId(task.id)}
 										primary={{
 											label: t("scheduledTasksPage.retry"),
 											onSelect: () => runNow(task),
@@ -350,9 +345,9 @@ export function ScheduledTaskListClient({ header, tasks: initialTasks, initialHa
 										items={[
 											{
 												label: t("scheduledTasksPage.edit"),
-												onSelect: () => { setEditing(task); setShowCreate(true); },
-												disabled: showCreate,
-												note: showCreate ? t("scheduledTasksPage.editBusy") : undefined,
+												onSelect: () => openEdit(task),
+												disabled: formOpen,
+												note: formOpen ? t("scheduledTasksPage.editBusy") : undefined,
 											},
 											{
 												label: task.status === "ACTIVE" ? t("scheduledTasks.pause") : t("scheduledTasks.resume"),
