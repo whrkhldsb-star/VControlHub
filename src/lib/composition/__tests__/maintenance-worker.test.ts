@@ -55,7 +55,8 @@ vi.mock("@/lib/job/events", () => ({
 }));
 vi.mock("@/lib/job/terminal-payload", () => ({ scrubQuickServiceJobPayloadSecrets: mocks.scrubPayload }));
 
-vi.mock("@/lib/files/extraction-journal", () => ({
+vi.mock("@/lib/files/extraction-journal", async (load) => ({
+  ...await load<typeof import("@/lib/files/extraction-journal")>(),
   pruneExpiredExtractionIntents: vi.fn(async () => ({ count: 0 })),
 }));
 
@@ -162,11 +163,11 @@ describe("abandonOrphanPendingJobs", () => {
     expect(mocks.scrubPayload).toHaveBeenCalledExactlyOnceWith("orphan", expect.objectContaining({ job: expect.objectContaining({ updateMany: mocks.updateMany }) }));
   });
 
-  // Drift guard: KNOWN_JOB_TYPES is maintained by hand (importing
-  // WORKER_REGISTRY here would create a cycle), so a renamed/typo'd job type
-  // silently turns real jobs into "orphan type" rows that get CANCELLED after
-  // 24h. `quick_service.lifecycle` was mis-spelled with a hyphen exactly this
-  // way. Scan the source for every declared job-type constant instead.
+  // KNOWN_JOB_TYPES comes from the worker descriptions, which name each type a
+  // second time beside the constant its worker uses: a type renamed or
+  // mistyped in either place silently turns real jobs into "orphan type" rows
+  // that get CANCELLED after 24h. `quick_service.lifecycle` was mis-spelled
+  // with a hyphen exactly this way. Scan the source for every declared constant.
   it("covers every *_JOB_TYPE constant declared in the source tree", async () => {
     const { execFileSync } = await import("node:child_process");
     const { resolve } = await import("node:path");

@@ -1,61 +1,10 @@
-import { MEDIA_SCAN_JOB_TYPE } from "@/lib/media/job-type";
+import { EXTRACTION_INTENT_JOB_TYPE } from "@/lib/files/extraction-journal";
+import { WORKER_DESCRIPTIONS, type WorkerDescription } from "@/lib/workers/definitions";
 
-// Queue types are not one-to-one with the fleet's display labels. Keep this
-// policy independent of the executable registry, which starts maintenance.
-export const KNOWN_JOB_TYPES: ReadonlySet<string> = new Set([
-  MEDIA_SCAN_JOB_TYPE,
-  "backup.create",
-  "backup.retention",
-  "backup.drill",
-  "backup.offsite-sync",
-  "backup-schedule.tick",
-  "vps-backup.create",
-  "vps-backup-schedule.tick",
-  "command.execution",
-  "command.maintenance",
-  "download.execute",
-  "playbook.trigger.tick",
-  "playbook.run",
-  "scheduled-task.tick",
-  "health.sample",
-  "alert.evaluate",
-  "traffic.sample",
-  "services.watch",
-  "cost.snapshot",
-  "ticket.sla-escalate",
-  "itsm.outbound",
-  "ai-ops.scan",
-  "ai.ops.scan",
-  "quick_service.lifecycle",
-  "storage.sftp-sync",
-  "storage.file-operation",
-  "sftp.sync",
-  "storage.sftp-stale-inventory",
-  "sftp.stale-inventory",
-  "sync.schedule.tick",
-  "sync.schedule",
-  "operation-task.retention",
-  "job.maintenance",
-  "archive-extraction-intent",
-]);
+const typesOf = (worker: WorkerDescription) => [...worker.jobTypes, ...(worker.formerJobTypes ?? [])];
+
+/** The types the workers consume, and the extraction journal's, whose rows are kept rather than claimed. */
+export const KNOWN_JOB_TYPES: ReadonlySet<string> = new Set([...WORKER_DESCRIPTIONS.flatMap(typesOf), EXTRACTION_INTENT_JOB_TYPE]);
 
 /** High-frequency types whose own workers do not prune COMPLETED history. */
-export const MAINTENANCE_PRUNE_COMPLETED_TYPES = [
-  MEDIA_SCAN_JOB_TYPE,
-  "command.execution",
-  "quick_service.lifecycle",
-  "storage.sftp-sync",
-  "sftp.sync",
-  "storage.file-operation",
-  "storage.sftp-stale-inventory",
-  "sftp.stale-inventory",
-  "backup.create",
-  "backup.retention",
-  "backup.drill",
-  "backup.offsite-sync",
-  "vps-backup.create",
-  "cost.snapshot",
-  "itsm.outbound",
-  "sync.schedule.tick",
-  "sync.schedule",
-] as const;
+export const MAINTENANCE_PRUNE_COMPLETED_TYPES = WORKER_DESCRIPTIONS.filter(worker => worker.pruneCompleted).flatMap(typesOf);

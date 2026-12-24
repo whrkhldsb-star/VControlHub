@@ -2,6 +2,7 @@ import { apiCopy, withApiCopyLocale } from "@/lib/i18n/api-copy";
 import { prisma } from "@/lib/db";
 import { cancelJob } from "@/lib/job/service";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
+import { computeLeaseMs } from "@/lib/job/lease";
 import { defineJob } from "@/lib/job/runner";
 import { loadJobOwnerSession } from "@/lib/auth/owner-session";
 import { sessionHasPermission } from "@/lib/auth/authorization";
@@ -54,7 +55,7 @@ export async function projectFileOperationEvents(events: JobEvent[], session: Se
   }));
 }
 const workerId = `file-operations:${process.pid}`;
-const leaseMs = 120000;
+const leaseMs = computeLeaseMs("file-operations");
 /**
  * Jobs run side by side up to this many. One at a time meant a long
  * copy on one node kept every queued copy, move and delete on every other node

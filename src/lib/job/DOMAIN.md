@@ -10,7 +10,7 @@ The durable PostgreSQL work queue (`Job`) and its event history (`JobEvent`). A 
 |---|---|
 | `service.ts`, `service-queue.ts` | Public queue API; enqueue, concurrency budgets, ordering and claim |
 | `claim-context.ts`, `service-lifecycle.ts` | Attempt binding, renewal, completion, retry, terminal failure and cancellation |
-| `lease.ts`, `heartbeat-runner.ts` | Worker lease presets and aborting work on lease loss |
+| `lease.ts`, `heartbeat-runner.ts` | A worker's lease, from its description in `src/lib/workers/definitions.ts`, and aborting work on lease loss |
 | `active-job.ts` | Pending and running job checks, advisory-locked admission of retryable ticks |
 | `detail-query.ts` | Current executor identity, runnable attempts and transactional cancellation with the owning detail |
 | `runner.ts`, `poll.ts`, `drain.ts` | Queue consumers, locked sweeps, ownership checks and in-flight work during shutdown |
@@ -29,7 +29,7 @@ The durable PostgreSQL work queue (`Job`) and its event history (`JobEvent`). A 
 4. **Fence every callback.** The claim is `(id, RUNNING, workerId, attempts)`. Pass the claimed attempt explicitly across async contexts; a callback that neither passes it nor runs under its claim's binding is refused with an error. A heartbeat and a settlement both need a live lease. A zero update count means the worker lost the right to write, even if the same worker id reclaimed the job.
 5. **Stop on lease loss.** `runWithLeaseHeartbeat` aborts its signal on a failed or zero-count renewal and has an independent deadline for hung renewals. The deadline advances from the start of a successful renewal. Propagate the signal to long operations; a `LeaseLostError` does not authorize another failure or completion write.
 6. **Retry only when allowed.** `failJob` checks the remaining attempts; `failJobTerminal` ends the job immediately. Stale recovery uses the lease cutoff alone: every claim stamps a lease. Terminal quick-service transitions scrub payload credentials in the transaction. Cancellation uses `teamWhere(session)`.
-7. **Keep stored identifiers readable.** `Job.type` is a string. Composition supplies the known types and cleanup callbacks to `cancelOrphanPendingJobs`. Both `updatedAt` and `availableAt` must be old. The default soft cutoff is one day for unknown types; the seven-day cutoff applies to never-started, zero-attempt jobs except the ITSM outbox. Recheck eligibility, timestamp and attempts when cancelling. Pruning completed rows by type leaves out those queued with a retained payload `reason` until they are older than the terminal job retention: the alert worker keeps the evaluations AI Ops queued, which their action receipts link.
+7. **Keep stored identifiers readable.** `Job.type` is a string. Composition supplies the known types, those the worker descriptions name, and cleanup callbacks to `cancelOrphanPendingJobs`. Both `updatedAt` and `availableAt` must be old. The default soft cutoff is one day for unknown types; the seven-day cutoff applies to never-started, zero-attempt jobs except the ITSM outbox. Recheck eligibility, timestamp and attempts when cancelling. Pruning completed rows by type leaves out those queued with a retained payload `reason` until they are older than the terminal job retention: the alert worker keeps the evaluations AI Ops queued, which their action receipts link.
 
 ## Runner contract
 
