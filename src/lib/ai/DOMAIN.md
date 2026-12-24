@@ -79,4 +79,3 @@ Provider rules live in `service-runtime.ts` (o-series and GPT-5 take `max_comple
 - One function in `service-runtime.ts` branches on provider type and model-name regexes.
 - Columns carry data they were not named for: a user message's `toolCallId` holds the generation lease and its `toolCalls` the attachment metadata; an assistant message's `imageUrls` holds its disclosure envelope.
 - `src/app/ai/ai-automation-mode.ts` mirrors the mode rules for the browser. Change both together.
-- The doc comment on `runPlaybookHostedAction` says an approver may approve. The code allows only the requester.

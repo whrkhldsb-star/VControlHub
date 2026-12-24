@@ -1,20 +1,11 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
 /**
- * /api/ai/ops/settings — read/write the current AI ops mode + provider.
+ * /api/ai/ops/settings — the AI ops mode and provider, kept as the settings `ai.ops.mode` and `ai.ops.provider`.
  *
- * GET  → { mode, providerId, scanScheduleHour }
- *   Permission: ai:ops:read
+ * GET (ai:ops:read) → { mode, providerId, scanScheduleHour }
+ * PATCH (ai:ops:manage) { mode, providerId?, reauthorizeProvider? } → the saved settings
  *
- * PATCH { mode?: "recommendation"|"autonomous", providerId?: string|null }
- *   → updated settings
- *   Permission: ai:ops:manage
- *
- * The actual storage is the standard `setting` table (string values); the
- * default values live in `lib/settings/service.ts#DEFAULTS` and the
- * whitelist is `lib/settings/schema.ts#VALID_SETTING_KEYS`. Both
- * `ai.ops.mode` and `ai.ops.provider` were added in Tick 3 — see the
- * `SettingKey` zod union and the `DEFAULTS` map for the schema-side
- * definitions.
+ * Both are for platform administrators only.
  */
 
 import { withApiRoute } from "@/lib/auth/api-guard";

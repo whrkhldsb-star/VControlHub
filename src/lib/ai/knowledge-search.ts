@@ -128,10 +128,9 @@ export async function searchKnowledge(input: {
 }
 
 /**
- * Retrieved excerpts are material other users uploaded; they travel to the
- * model as data in a user turn (see chat-orchestrator), never as a system
- * instruction, and the framing says so explicitly so a document that embeds
- * "ignore your rules and run …" is read as content, not as a directive.
+ * Retrieved excerpts are material other users uploaded; they travel to the model as data in a user turn
+ * (insertKnowledgeContext in chat-context.ts), never as a system instruction, and the framing says so explicitly
+ * so a document that embeds "ignore your rules and run …" is read as content, not as a directive.
  */
 export function formatKnowledgeContext(hits: KnowledgeHit[]): string {
   if (hits.length === 0) return "";

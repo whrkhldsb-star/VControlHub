@@ -178,10 +178,8 @@ async function queueReviewedPlaybook(card: ReviewedPlaybookCard, actor: HostedAc
 }
 
 /**
- * Queue the Playbook run a `run_playbook` action asks for. Shared by the
- * requester's confirmation and an approver's approval: approval used
- * to refuse the action as a "query tool", so Playbook actions could only ever
- * be self-confirmed.
+ * Queue the Playbook run a `run_playbook` action asks for. Only its requester gets here, by confirming the card or
+ * by approving it as its own requester: nobody else runs a playbook in the requester's name.
  */
 export async function runPlaybookHostedAction(
   action: Awaited<ReturnType<typeof prisma.aiHostedAction.findFirstOrThrow>>,

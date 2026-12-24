@@ -1,13 +1,6 @@
 /**
- * AI service — runtime layer.
- *
- * Owns the OpenAI/Anthropic/Google model discovery, and the chat-completion
- * proxy that adapts requests to each provider's native wire format. The writes
- * that start an answer are in `./chat-messages`.
- *
- * Extracted from the previous `lib/ai/service.ts` god-file.
- * CRUD paths live in `./service-crud`; DTO serializers in
- * `./service-serialize`; this module owns the request-time paths.
+ * AI service — runtime layer: each provider's model discovery, and the chat request adapted to its wire format.
+ * The writes that start an answer are in `./chat-messages`, the stored records in `./service-crud`.
  */
 import type { AiProvider } from "@prisma/client";
 import { prisma } from "@/lib/db";

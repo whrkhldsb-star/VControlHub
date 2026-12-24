@@ -1,3 +1,4 @@
+/** The request schemas of the AI routes (`/api/ai/*`), in one place for the audit script to check. */
 import { isLocalOllamaEndpoint, requiresExplicitDefaultModel } from "./provider-endpoint";
 import { z } from "zod";
 import { MAX_FULL_AUTO_TTL_MINUTES } from "./execution-mode-limits";
@@ -18,23 +19,6 @@ export const aiOpsLogsQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(200).optional(),
   offset: z.coerce.number().int().min(0).max(10_000).optional(),
 });
-
-/**
- * AI domain zod schemas.
- *
- * Background: 8 AI routes (`/api/ai/*`) used to inline `z.object({...})` either
- * at module scope or inside the route handler. To centralise the boundary (so
- * the audit script can verify coverage), each route now imports the relevant
- * schema from this file. Behaviour is identical to the inline versions: same
- * keys, same validators, same defaults.
- *
- * The schemas are intentionally permissive (e.g. `z.string().min(1)` rather
- * than a strict URL validator for `baseUrl` in `probeModelsSchema`) so the
- * migration does not introduce new validation failures for callers that were
- * already passing under the inline form. Tighten individual fields only if
- * the audit script flags missing constraints and the change is behaviour-
- * preserving for existing tests.
- */
 
 // === Provider schemas ===
 
@@ -200,18 +184,6 @@ export const probeModelsSchema = z.object({
   path: ["apiKey"], message: "Missing API Key",
 });
 
-// POST /api/ai/chat body. The caller sends either `message` (newer clients)
-// or `content` (legacy clients — the route handler reads `body.content`).
-// The schema accepts both as the user text. `conversationId` is optional
-// at the schema level — the route enforces "must be set" after zod
-// validation to keep the public error message stable.
-//
-// Behaviour-preserving note: the previous inline `chatSchema` required
-// `message: z.string().min(1)`, but the real client (ai-client.tsx) only
-// sends `content`. That made every chat request 400 out at the zod
-// layer. The migrated schema accepts either field; the route's manual
-// check (`!body.conversationId || !body.content?.trim()`) is the
-// authoritative gate.
 /**
  * Images and PDFs travel in the chat request as base64 (up to 8,000,000
  * characters each, below). The default 1 MiB refused every real screenshot.
@@ -220,6 +192,8 @@ export const probeModelsSchema = z.object({
  */
 export const CHAT_REQUEST_MAX_BODY_BYTES = 32 * 1024 * 1024;
 
+// POST /api/ai/chat body. The text comes as `content` (the page) or `message`; the route requires one of them and
+// `conversationId`, with its own sentence.
 export const chatRequestSchema = z
   .object({
     requireManualApproval: z.literal(true).optional(),
@@ -254,10 +228,8 @@ export const chatRequestSchema = z
 
 // === Hosted action schemas ===
 
-// PATCH /api/ai/hosted-actions/[id] body. `action: "confirm"` records the
-// requester's in-page confirmation and creates a CommandRequest; `approve` is
-// kept for admin approval of legacy auto-executed hosted actions. `reject`
-// requires a non-empty `reason` for the audit log.
+// PATCH /api/ai/hosted-actions/[id] body. `confirm` is the requester's confirmation; `approve` a reviewer's
+// approval (ai:action:approve and command:approve). `reject` requires a non-empty `reason` for the audit log.
 export const hostedActionDecisionSchema = z
   .object({
     action: z.enum(["approve", "reject", "confirm"]),

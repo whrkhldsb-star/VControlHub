@@ -1,10 +1,4 @@
-/**
- * AI service — DTO serializers.
- *
- * Extracted from `lib/ai/service.ts`.
- * Lives next to `service-crud` (owns the read queries) and
- * `service-runtime` (owns the chat-completion / model-fetch paths).
- */
+/** AI service — the DTOs of providers and conversations the routes send (their queries are in `./service-crud`). */
 import { isChatImageUrl } from "./chat-message-payload";
 import type { createProvider, getConversationById, listConversations } from "./service-crud";
 

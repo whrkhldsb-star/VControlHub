@@ -1,9 +1,5 @@
+/** GET /api/ai/hosted-actions — the assistant's cards waiting for a decision that the viewer may see. */
 import { jsonResponse } from "@/lib/http/json-response";
-/**
- * GET /api/ai/hosted-actions — 获取待审批的 AI 托管操作
- * POST /api/ai/hosted-actions — 创建托管操作（内部调用，AI chat route 使用）
- */
-
 
 import { getPendingActions } from "@/lib/ai/hosted-service";
 import { HOSTED_CHAT_TOKEN_PERMISSIONS } from "@/lib/ai/hosted-tools";

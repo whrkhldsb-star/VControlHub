@@ -1,12 +1,8 @@
 /**
- * AI 托管服务 — 处理 AI 发起的 VPS 操作
- *
- * 流程：
- * 1. AI 返回 tool_call → 解析工具名和参数
- * 2. 安全操作（autoApproved）→ 直接执行 → 返回结果给 AI
- * 3. 变更操作 → 依据会话模式（ASSISTED/AUTO/FULL_AUTO）与平台审批策略：
- *    - AUTO / FULL_AUTO 允许时内联创建 CommandRequest 并执行回传真实结果
- *    - 否则在 /ai 展示确认卡片；用户确认后按权限与策略内联执行或转 /requests 审批
+ * The assistant's hosted actions as the chat and the routes use them: parsing a tool call, proposing, confirming,
+ * approving and rejecting a card, the cards waiting for a decision, and the reads and automatic commands. A read runs
+ * at once; a change runs by itself only where the conversation's mode and the platform's policy allow it
+ * (execution-mode.ts), and otherwise waits on a card in /ai.
  */
 
 import { sessionHasPermission } from "@/lib/auth/authorization";

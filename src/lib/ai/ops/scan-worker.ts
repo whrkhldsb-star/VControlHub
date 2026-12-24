@@ -3,12 +3,10 @@
  *
  * Schedules a `ai.ops.scan` durable job for the next 02:00 in APP_TIME_ZONE
  * (the deployment's wall clock, not the host's local zone — see
- * src/lib/datetime/time-zone.ts). The scan logic
- * (calling the AI provider, collecting findings) is intentionally
- * minimal for v1: it surfaces known system-health signals (CPU, memory,
- * disk, alert-rule noise) and writes a `AiOpsLog` row so the UI has
- * findings and optionally asks the configured AI provider to explain and
- * prioritize those facts. Provider output never expands the action allow-list.
+ * src/lib/datetime/time-zone.ts). A scan collects known health signals (CPU,
+ * memory, disk, alert-rule noise) into an `AiOpsLog` row and, with a provider
+ * configured, asks it to explain and order them. Provider output never widens
+ * the actions allowed.
  *
  *   - durable job type `ai.ops.scan`
  *   - shared durable job runner

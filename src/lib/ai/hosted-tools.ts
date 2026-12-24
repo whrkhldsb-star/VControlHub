@@ -495,6 +495,3 @@ export function getOpenAIToolsFormat(
     },
   }));
 }
-
-// ── Anthropic Tool Use 格式 ────────────────────────────────
-

@@ -1,9 +1,4 @@
-/**
- * Permission mapping and server/playbook resolution helpers for AI hosted actions.
- *
- * Extracted from hosted-service.ts so the main module focuses on the action
- * lifecycle (create -> execute -> approve/confirm/reject).
- */
+/** Permission mapping and server / playbook resolution of the assistant's hosted actions. */
 
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { KnowledgeBudget } from "./knowledge";
