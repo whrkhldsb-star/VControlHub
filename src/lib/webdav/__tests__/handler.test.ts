@@ -746,7 +746,6 @@ describe("webdav handlers", () => {
       expect(mocks.executeRaw).toHaveBeenCalledTimes(1);
       const statements = mocks.executeRaw.mock.calls.map((call) => String(call[0]));
       expect(statements[0]).toContain("UPDATE file_entries");
-      expect(statements[0]).toContain("regexp_replace");
       // UTC wall time, as every column holds: a bare now() follows the
       // session time zone of a PostgreSQL not set to UTC.
       for (const statement of statements) expect(statement).toContain(`"updatedAt" = (now() AT TIME ZONE 'UTC')`);

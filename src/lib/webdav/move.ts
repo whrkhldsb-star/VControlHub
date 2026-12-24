@@ -1,7 +1,5 @@
-import { Prisma } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import { prisma } from "@/lib/db";
-import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { BusinessError, ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { t } from "@/lib/i18n/service-translations";
@@ -24,7 +22,7 @@ import {
   storageAccessDeniedCopy,
   WEBDAV_STAGE_PREFIX,
 } from "@/lib/storage";
-import { assertSubtreeFits } from "@/lib/files/indexed-subtree";
+import { assertSubtreeFits, rewriteIndexedSubtree } from "@/lib/files/indexed-subtree";
 import { buildWebDavHref, entryName, findEntry, loadNode, normalizeWebDavRelativePath, parentRelativePath, requireAccess, type WebDavContext } from "./handler-internals";
 import {
   assertRecycledBytesSafe,
@@ -178,8 +176,6 @@ export async function handleWebDavMove(
     }
 
     // update index for entry + descendants
-    const oldPrefix = entry.relativePath;
-    const newPrefix = destPath;
     try {
       await prisma.$transaction(async (tx) => {
         // Whatever held the destination goes first: it holds the unique
@@ -209,31 +205,8 @@ export async function handleWebDavMove(
           caseInsensitive,
         });
         if (entry.entryType !== "DIRECTORY") return;
-        // Rewrite every descendant's path (and its basename) in ONE statement.
-        // The previous per-row loop issued one UPDATE round-trip per child while
-        // holding the transaction — a directory with thousands of entries kept
-        // the index locked for the whole walk. The root row is updated first so
-        // the unique constraint reserves the target prefix before descendants.
-        // The prefix length is counted by PostgreSQL (code points): JavaScript's
-        // UTF-16 length counts an emoji twice and cut a character off every
-        // descendant. The ::text cast keeps substring's integer form (an
-        // untyped parameter picked the regex form, which returned NULL).
-        // The new prefix is concatenated as it is; regexp_replace only strips the directories off the result, so
-        // nothing in the prefix is read as a pattern or a replacement (and storage paths refuse "\" anyway).
-        await tx.$executeRaw`
-          UPDATE file_entries
-          SET "relativePath" = ${newPrefix} || substring("relativePath" from length(${oldPrefix}::text) + 1),
-              "name" = regexp_replace(
-                ${newPrefix} || substring("relativePath" from length(${oldPrefix}::text) + 1),
-                '^.*/', ''
-              ),
-              "updatedAt" = (now() AT TIME ZONE 'UTC')
-          WHERE "storageNodeId" = ${ctx.storageNodeId}
-            AND ${caseInsensitive
-              ? Prisma.sql`lower("relativePath") LIKE ${`${escapeLikeLiteral(`${oldPrefix.toLowerCase()}/`)}%`} ESCAPE '\\'`
-              : Prisma.sql`"relativePath" LIKE ${`${escapeLikeLiteral(`${oldPrefix}/`)}%`} ESCAPE '\\'`}
-        `;
-        // Recycle-bin descendants included: their bytes moved with the directory.
+        // One statement for the whole subtree, recycle-bin rows included: their bytes moved with the directory.
+        await rewriteIndexedSubtree(tx, { storageNodeId: ctx.storageNodeId, oldPath: entry.relativePath, newPath: destPath, caseInsensitive });
       });
     } catch (databaseError) {
       await rollback(databaseError, true);
