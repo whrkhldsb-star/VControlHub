@@ -28,7 +28,7 @@ const caps = (overrides: Partial<AiCapabilities> = {}): AiCapabilities => ({
  * The switcher offers what the server would accept: PATCH /api/ai/conversations/[id] refuses a mode above the
  * platform ceiling or the account's permissions, so the page must lock those rather than send them.
  */
-describe("AI working mode rules (client mirror of lib/ai/execution-mode)", () => {
+describe("AI working mode rules as the page offers them (the server's, from execution-mode-rules)", () => {
 	it("permits Manual to everyone, Auto and Full auto by permission and ceiling (three tiers)", () => {
 		expect(permittedModes(DEFAULT_AI_CAPABILITIES)).toEqual(["ASSISTED"]);
 		expect(permittedModes(caps())).toEqual(["ASSISTED", "AUTO", "FULL_AUTO"]);

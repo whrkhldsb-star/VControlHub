@@ -23,7 +23,7 @@ The chat assistant: provider configuration and requests, the streamed chat turn 
 | `hosted-endpoint.ts`, `hosted-command-review.ts` | Frozen endpoint fingerprints, command content, edits and transactional hand-off |
 | `hosted-outcome.ts`, `hosted-command-outcome.ts` | Copies a `CommandRequest` result onto the card and its tool message; `persistHostedToolOutcome` writes a card's outcome reply |
 | `hosted-disclosure.ts` | Who may see an action's output; the source record of each reply |
-| `execution-mode.ts`, `execution-mode-limits.ts`, `turn-budget.ts`, `hosted-policy.ts` | Automation modes and ceilings, the auto-run decision, per-turn budgets, per-customer/tag policy |
+| `execution-mode.ts`, `execution-mode-rules.ts`, `execution-mode-limits.ts`, `turn-budget.ts`, `hosted-policy.ts` | Automation modes and ceilings (the rules and limits in two browser-safe modules the page imports too), the auto-run decision, per-turn budgets, per-customer/tag policy |
 | `service-runtime.ts`, `provider-http.ts`, `chat-stream.ts`, `chat-generation.ts`, `chat-messages.ts` | Provider requests, SSE parsing, the generation lease and the writes that claim it (a question, a continuation) |
 | `chat-message-payload.ts` | History replayed to the provider and tool-call redaction |
 | `service-crud.ts`, `schema.ts` | Provider and conversation CRUD; zod request schemas. `service.ts` names the public exports for server callers |
@@ -78,4 +78,4 @@ Provider rules live in `service-runtime.ts` (o-series and GPT-5 take `max_comple
 - `ai` and `command` import each other: command imports `hosted-outcome` and `hosted-service`, statically and dynamically. `ai` also has mutual imports with `playbook`, `scheduled-task`, `audit` and `workers`. Do not add more. The way out is a registered callback.
 - One function in `service-runtime.ts` branches on provider type and model-name regexes.
 - Columns carry data they were not named for: a user message's `toolCallId` holds the generation lease and its `toolCalls` the attachment metadata; an assistant message's `imageUrls` holds its disclosure envelope.
-- `src/app/ai/ai-automation-mode.ts` mirrors the mode rules for the browser. Change both together.
+- `predictInlineExecution` (`src/app/ai/ai-automation-mode.ts`) repeats the command domain's `decideCommandApproval` and `maySelfReviewCommands` for the browser. Change them together. The mode rules themselves are one module for both sides (`execution-mode-rules.ts`).

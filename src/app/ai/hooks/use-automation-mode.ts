@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { clampFullAutoTtlMinutes } from "@/lib/ai/execution-mode-limits";
+import { ceilingModeOf } from "@/lib/ai/execution-mode-rules";
 import { api } from "@/lib/http/api-client";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -19,7 +20,6 @@ import {
 	type AutomationMode,
 	type EffectiveMode,
 	modeLockReason,
-	platformCeilingMode,
 	resolveEffectiveMode,
 } from "../ai-automation-mode";
 import type { ConvItem } from "../ai-types";
@@ -32,7 +32,7 @@ export function modeLockMessage(
 ): string | null {
 	const reason = modeLockReason(mode, caps);
 	if (reason === "platform_ceiling") {
-		return t("aiPage.mode.lock.platform_ceiling", { mode: t(`aiPage.mode.${platformCeilingMode(caps.aiMaxAutomationMode)}.label`) });
+		return t("aiPage.mode.lock.platform_ceiling", { mode: t(`aiPage.mode.${ceilingModeOf(caps.aiMaxAutomationMode)}.label`) });
 	}
 	if (reason === "missing_permission") {
 		const needed = [mode === "FULL_AUTO" ? "ai:action:full-auto" : "ai:action:auto", "command:execute"];

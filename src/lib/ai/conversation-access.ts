@@ -6,11 +6,8 @@ import { getScopedApprovalPolicies } from "@/lib/command/approval-policy-setting
 import { prisma } from "@/lib/db";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
-import {
-	mapSettingCeilingToMode,
-	MODE_RANK,
-	resolveEffectiveAutomationMode,
-} from "./execution-mode";
+import { resolveEffectiveAutomationMode } from "./execution-mode";
+import { ceilingModeOf, MODE_RANK } from "./execution-mode-rules";
 import { clampFullAutoTtlMinutes } from "./execution-mode-limits";
 import { resolveHostedPolicies } from "./hosted-policy";
 import { loadServerDisclosureGrants } from "./hosted-disclosure";
@@ -60,8 +57,8 @@ export async function pinnedAutomationCeiling(pinnedServerIds: readonly string[]
 	if (pinnedServerIds.length === 0) return null;
 	try {
 		const resolution = await resolveHostedPolicies({ serverIds: pinnedServerIds });
-		const scoped = mapSettingCeilingToMode(resolution.policies.aiMaxAutomationMode);
-		const platform = mapSettingCeilingToMode(resolution.platform.aiMaxAutomationMode);
+		const scoped = ceilingModeOf(resolution.policies.aiMaxAutomationMode);
+		const platform = ceilingModeOf(resolution.platform.aiMaxAutomationMode);
 		return MODE_RANK[scoped] < MODE_RANK[platform] ? scoped : null;
 	} catch {
 		return null;

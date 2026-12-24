@@ -1,14 +1,8 @@
 /**
- * Client-side mirror of the AI execution-mode rules (`@/lib/ai/execution-mode`).
- *
- * The page cannot import the server module (it pulls the authorization and
- * risk-classifier graph into the browser bundle), so the server component
- * resolves the account's capabilities once and hands them to the client as
- * plain values. Everything here is pure: the server stays the authority and
- * re-resolves the mode on every request; these helpers only decide what the
- * switcher offers and how a downgrade is explained.
- *
- * Hierarchy: PLAN_ONLY (0) < ASSISTED (1) < AUTO (2) < FULL_AUTO (3).
+ * The page's side of the AI working modes. The rules themselves are in `@/lib/ai/execution-mode-rules`, which the
+ * server uses too: the server component resolves the account's capabilities once and hands them to the client as plain
+ * values, and these helpers decide what the switcher offers and how a downgrade is explained. The server stays the
+ * authority and re-resolves the mode on every request.
  *
  * The page offers three tiers: Manual (ASSISTED: every change waits for a confirmation), Auto (low and medium risk
  * runs by itself) and Full auto (a time-limited hand-over). PLAN_ONLY stays a valid stored mode and platform
@@ -16,23 +10,27 @@
  */
 
 import { DEFAULT_FULL_AUTO_TTL_MINUTES, isAutomaticMode, MAX_FULL_AUTO_TTL_MINUTES } from "@/lib/ai/execution-mode-limits";
+import {
+	AUTOMATION_MODES,
+	ceilingModeOf,
+	effectiveModeOf,
+	MODE_RANK,
+	userCeilingFrom,
+	type AutomationMode,
+	type ModeDowngradeReason,
+} from "@/lib/ai/execution-mode-rules";
 import { FULL_AUTO_TTL_MINUTES } from "@/lib/settings/field-predicates";
 import type { CommandRiskAssessment } from "@/lib/command/risk-classifier";
 import { maxRiskLevel, type CommandRiskLevel } from "@/lib/command/risk-level";
 import { parseParams } from "./ai-hosted-action-utils";
 
-export type AutomationMode = "PLAN_ONLY" | "ASSISTED" | "AUTO" | "FULL_AUTO";
+export { AUTOMATION_MODES, type AutomationMode };
 export type MaxAutomationSetting = "plan" | "confirm" | "auto" | "full_auto";
 export type SelfReviewPolicy = "platform_admins" | "approvers";
 export type AiCommandPolicy = "always" | "high_risk" | "never";
 
-/** Every mode the server knows, by rank (PLAN_ONLY included for stored conversations). */
-export const AUTOMATION_MODES: readonly AutomationMode[] = ["PLAN_ONLY", "ASSISTED", "AUTO", "FULL_AUTO"];
-
 /** The three tiers the page offers: Manual, Auto, Full auto. */
 export const AUTOMATION_TIERS: readonly AutomationMode[] = ["ASSISTED", "AUTO", "FULL_AUTO"];
-
-const MODE_RANK: Record<AutomationMode, number> = { PLAN_ONLY: 0, ASSISTED: 1, AUTO: 2, FULL_AUTO: 3 };
 
 /** The tier a mode is shown under: a legacy PLAN_ONLY conversation is a (read-only) Manual one. */
 export function tierOf(mode: AutomationMode): AutomationMode {
@@ -91,28 +89,6 @@ export function isAutomationMode(value: unknown): value is AutomationMode {
 	return typeof value === "string" && (AUTOMATION_MODES as readonly string[]).includes(value);
 }
 
-export function platformCeilingMode(setting: MaxAutomationSetting): AutomationMode {
-	switch (setting) {
-		case "plan":
-			return "PLAN_ONLY";
-		case "auto":
-			return "AUTO";
-		case "full_auto":
-			return "FULL_AUTO";
-		case "confirm":
-		default:
-			return "ASSISTED";
-	}
-}
-
-/** Mirrors `userModeCeiling`: `ai:action:full-auto` implies Auto, and both need `command:execute`. */
-export function userCeilingMode(caps: AiCapabilities): AutomationMode {
-	if (!caps.canExecute) return "ASSISTED";
-	if (caps.canFullAuto) return "FULL_AUTO";
-	if (caps.canAuto) return "AUTO";
-	return "ASSISTED";
-}
-
 export type ModeLockReason = "platform_ceiling" | "missing_permission";
 
 /**
@@ -123,8 +99,8 @@ export type ModeLockReason = "platform_ceiling" | "missing_permission";
 export function modeLockReason(mode: AutomationMode, caps: AiCapabilities): ModeLockReason | "grant_unavailable" | null {
 	const rank = modeRank(mode);
 	if (rank <= MODE_RANK.ASSISTED) return null;
-	if (rank > modeRank(platformCeilingMode(caps.aiMaxAutomationMode))) return "platform_ceiling";
-	if (rank > modeRank(userCeilingMode(caps))) return "missing_permission";
+	if (rank > modeRank(ceilingModeOf(caps.aiMaxAutomationMode))) return "platform_ceiling";
+	if (rank > modeRank(userCeilingFrom(caps))) return "missing_permission";
 	if (mode === "FULL_AUTO" && caps.maxFullAutoTtlMinutes === null) return "grant_unavailable";
 	return null;
 }
@@ -145,7 +121,7 @@ export function startingTier(
 	return last?.hostingEnabled && isAutomaticMode(last.automationMode) && modeLockReason("AUTO", caps) === null ? "AUTO" : "ASSISTED";
 }
 
-export type EffectiveModeReason = "expired" | ModeLockReason | "target_policy_ceiling";
+export type EffectiveModeReason = Exclude<ModeDowngradeReason, "api_token_cap" | "stream_start_cap">;
 
 export type EffectiveMode = {
 	requested: AutomationMode;
@@ -164,7 +140,7 @@ function parseTime(value: string | null | undefined): number | null {
 	return Number.isNaN(time) ? null : time;
 }
 
-/** Mirrors `resolveEffectiveAutomationMode`: expiry first, then the platform ceiling, then the account's own. */
+/** The mode in effect, by the rules the server applies (`effectiveModeOf`), with what is left of a Full auto window. */
 export function resolveEffectiveMode(input: {
 	requested: AutomationMode | null | undefined;
 	expiresAt?: string | null;
@@ -174,37 +150,24 @@ export function resolveEffectiveMode(input: {
 	targetCeiling?: AutomationMode | null;
 }): EffectiveMode {
 	const requested = isAutomationMode(input.requested) ? input.requested : "ASSISTED";
-	const reasons: EffectiveModeReason[] = [];
-	let rank = modeRank(requested);
 	const expiresAt = requested === "FULL_AUTO" ? parseTime(input.expiresAt) : null;
-	// As on the server, Full auto without a valid end has expired.
-	if (requested === "FULL_AUTO" && (expiresAt === null || expiresAt <= input.now)) {
-		rank = Math.min(rank, MODE_RANK.ASSISTED);
-		reasons.push("expired");
-	}
-	const platform = modeRank(platformCeilingMode(input.caps.aiMaxAutomationMode));
-	if (rank > platform) {
-		rank = platform;
-		reasons.push("platform_ceiling");
-	}
-	const user = modeRank(userCeilingMode(input.caps));
-	if (rank > user) {
-		rank = user;
-		reasons.push("missing_permission");
-	}
-	// A customer or tag policy of the pinned servers: applied by the server to every action on them, and shown
-	// here so "Auto" never silently behaves like Confirm.
-	if (isAutomationMode(input.targetCeiling) && rank > modeRank(input.targetCeiling)) {
-		rank = modeRank(input.targetCeiling);
-		reasons.push("target_policy_ceiling");
-	}
-	const effective = AUTOMATION_MODES[rank] ?? "ASSISTED";
+	const { effective, reasons } = effectiveModeOf({
+		requested,
+		expiresAtMs: expiresAt,
+		now: input.now,
+		platformCeiling: ceilingModeOf(input.caps.aiMaxAutomationMode),
+		userCeiling: userCeilingFrom(input.caps),
+		// A customer or tag policy of the pinned servers: applied by the server to every action on them, and shown
+		// here so "Auto" never silently behaves like Confirm.
+		targetCeiling: isAutomationMode(input.targetCeiling) ? input.targetCeiling : null,
+	});
 	const active = effective === "FULL_AUTO" && expiresAt !== null && expiresAt > input.now;
 	return {
 		requested,
 		effective,
 		downgraded: effective !== requested,
-		reasons,
+		// The page passes neither an API token nor the mode an answer started in: those two reasons are the server's.
+		reasons: reasons as EffectiveModeReason[],
 		expiresAt,
 		remainingMs: active ? expiresAt - input.now : null,
 	};

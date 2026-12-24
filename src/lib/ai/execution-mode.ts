@@ -1,7 +1,7 @@
 /**
- * Pure AI execution mode & auto-execution decision rules.
- *
- * Hierarchy: PLAN_ONLY (0) < ASSISTED (1) < AUTO (2) < FULL_AUTO (3).
+ * The server's side of the AI execution modes: the mode in effect for a session, and whether a change runs by itself.
+ * The rules themselves are in execution-mode-rules.ts, which the page uses too; here the account's flags come from
+ * its live permissions.
  *
  * Effective mode is ALWAYS bounded by the lowest of:
  * 1. Conversation's requested mode
@@ -16,10 +16,11 @@
 import type { AiAutomationMode } from "@prisma/client";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { Permission, RoleKey } from "@/lib/auth/rbac";
-import type { ApprovalPolicySnapshot, MaxAiAutomationMode } from "@/lib/settings/command-policy";
+import type { ApprovalPolicySnapshot } from "@/lib/settings/command-policy";
 import { isHighOrCriticalRisk, type CommandRiskLevel } from "@/lib/command/risk-classifier";
 import { getToolByActionType, type HostedActionType } from "./hosted-tools";
 import { maxMutatingStepsForMode } from "./execution-mode-limits";
+import { ceilingModeOf, effectiveModeOf, MODE_RANK, userCeilingFrom, type ModeDowngradeReason } from "./execution-mode-rules";
 
 // The budgets live in a module the page can import too (no authorization or risk classifier behind it).
 export {
@@ -33,38 +34,9 @@ export {
 /** Well below the 90-minute chat-generation lock expiry. */
 export const MAX_INLINE_TURN_WAIT_BUDGET_MS = 10 * 60_000;
 
-export const MODE_RANK: Record<AiAutomationMode, number> = {
-  PLAN_ONLY: 0,
-  ASSISTED: 1,
-  AUTO: 2,
-  FULL_AUTO: 3,
-};
-
 /** With no pins, any otherwise permitted target is in scope. The first pin therefore narrows a grant. */
 export function widensAutomationScope(previous: readonly string[], next: readonly string[]): boolean {
   return previous.length > 0 && (next.length === 0 || next.some((id) => !previous.includes(id)));
-}
-
-const RANK_TO_MODE: Record<number, AiAutomationMode> = {
-  0: "PLAN_ONLY",
-  1: "ASSISTED",
-  2: "AUTO",
-  3: "FULL_AUTO",
-};
-
-export function mapSettingCeilingToMode(ceiling: MaxAiAutomationMode): AiAutomationMode {
-  switch (ceiling) {
-    case "plan":
-      return "PLAN_ONLY";
-    case "confirm":
-      return "ASSISTED";
-    case "auto":
-      return "AUTO";
-    case "full_auto":
-      return "FULL_AUTO";
-    default:
-      return "ASSISTED";
-  }
 }
 
 export type ModeSession = {
@@ -74,30 +46,23 @@ export type ModeSession = {
   currentTeamId?: string | null;
 };
 
-export type EffectiveModeDowngradeReason =
-  | "platform_ceiling"
-  | "missing_permission"
-  | "api_token_cap"
-  | "expired"
-  | "stream_start_cap"
-  | "target_policy_ceiling";
-
 export type EffectiveAutomationModeResult = {
   effectiveMode: AiAutomationMode;
   requestedMode: AiAutomationMode;
   userCeiling: AiAutomationMode;
   platformCeiling: AiAutomationMode;
   downgraded: boolean;
-  reasons: EffectiveModeDowngradeReason[];
+  reasons: ModeDowngradeReason[];
 };
 
+/** The account's own ceiling, from its live permissions; an API token works in Manual at most. */
 export function userModeCeiling(session: ModeSession, viaToken = false): AiAutomationMode {
   if (viaToken) return "ASSISTED";
-  const canExecute = sessionHasPermission(session, "command:execute");
-  if (!canExecute) return "ASSISTED";
-  if (sessionHasPermission(session, "ai:action:full-auto")) return "FULL_AUTO";
-  if (sessionHasPermission(session, "ai:action:auto")) return "AUTO";
-  return "ASSISTED";
+  return userCeilingFrom({
+    canExecute: sessionHasPermission(session, "command:execute"),
+    canAuto: sessionHasPermission(session, "ai:action:auto"),
+    canFullAuto: sessionHasPermission(session, "ai:action:full-auto"),
+  });
 }
 
 /**
@@ -108,7 +73,7 @@ export function applyTargetPolicyCeiling(
   mode: AiAutomationMode,
   policies: Pick<ApprovalPolicySnapshot, "aiMaxAutomationMode">,
 ): { mode: AiAutomationMode; capped: boolean } {
-  const ceiling = mapSettingCeilingToMode(policies.aiMaxAutomationMode);
+  const ceiling = ceilingModeOf(policies.aiMaxAutomationMode);
   if (MODE_RANK[mode] > MODE_RANK[ceiling]) return { mode: ceiling, capped: true };
   return { mode, capped: false };
 }
@@ -124,57 +89,26 @@ export function resolveEffectiveAutomationMode(input: {
   /** Scoped policies of the targets in question: their ceiling caps the mode (`target_policy_ceiling`). */
   targetPolicies?: Pick<ApprovalPolicySnapshot, "aiMaxAutomationMode">;
 }): EffectiveAutomationModeResult {
-  const now = input.now ?? new Date();
-  const platformCeiling = mapSettingCeilingToMode(input.policies.aiMaxAutomationMode);
-  const uCeiling = userModeCeiling(input.session, Boolean(input.viaToken));
-  const reasons: EffectiveModeDowngradeReason[] = [];
-
-  let rank = MODE_RANK[input.requestedMode] ?? MODE_RANK.ASSISTED;
-
+  const platformCeiling = ceilingModeOf(input.policies.aiMaxAutomationMode);
+  const userCeiling = userModeCeiling(input.session, Boolean(input.viaToken));
   // Full auto is a window: without a valid end it has expired. No grant writes such a row; direct SQL or a restored dump can.
-  if (input.requestedMode === "FULL_AUTO") {
-    const exp = input.expiresAt instanceof Date ? input.expiresAt : new Date(input.expiresAt ?? Number.NaN);
-    if (Number.isNaN(exp.getTime()) || exp.getTime() <= now.getTime()) {
-      rank = Math.min(rank, MODE_RANK.ASSISTED);
-      reasons.push("expired");
-    }
-  }
-
-  if (input.viaToken && rank > MODE_RANK.ASSISTED) {
-    rank = MODE_RANK.ASSISTED;
-    reasons.push("api_token_cap");
-  }
-
-  if (rank > MODE_RANK[platformCeiling]) {
-    rank = MODE_RANK[platformCeiling];
-    reasons.push("platform_ceiling");
-  }
-
-  if (rank > MODE_RANK[uCeiling]) {
-    rank = MODE_RANK[uCeiling];
-    reasons.push("missing_permission");
-  }
-
-  if (input.streamStartMode && rank > MODE_RANK[input.streamStartMode]) {
-    rank = MODE_RANK[input.streamStartMode];
-    reasons.push("stream_start_cap");
-  }
-
-  if (input.targetPolicies) {
-    const capped = applyTargetPolicyCeiling(RANK_TO_MODE[rank] ?? "ASSISTED", input.targetPolicies);
-    if (capped.capped) {
-      rank = MODE_RANK[capped.mode];
-      reasons.push("target_policy_ceiling");
-    }
-  }
-
-  const effectiveMode = RANK_TO_MODE[rank] ?? "ASSISTED";
-  return {
-    effectiveMode,
-    requestedMode: input.requestedMode,
-    userCeiling: uCeiling,
+  const end = (input.expiresAt instanceof Date ? input.expiresAt : new Date(input.expiresAt ?? Number.NaN)).getTime();
+  const { effective, reasons } = effectiveModeOf({
+    requested: input.requestedMode,
+    expiresAtMs: Number.isNaN(end) ? null : end,
+    now: (input.now ?? new Date()).getTime(),
     platformCeiling,
-    downgraded: effectiveMode !== input.requestedMode,
+    userCeiling,
+    viaToken: input.viaToken,
+    streamStartMode: input.streamStartMode,
+    targetCeiling: input.targetPolicies ? ceilingModeOf(input.targetPolicies.aiMaxAutomationMode) : null,
+  });
+  return {
+    effectiveMode: effective,
+    requestedMode: input.requestedMode,
+    userCeiling,
+    platformCeiling,
+    downgraded: effective !== input.requestedMode,
     reasons,
   };
 }

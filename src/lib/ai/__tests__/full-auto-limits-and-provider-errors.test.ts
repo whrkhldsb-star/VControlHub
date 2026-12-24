@@ -137,10 +137,12 @@ describe("1C Full auto lasts long enough and does enough to finish a job, inside
 
   it("gives Full auto and Auto 25 tool rounds an answer, Manual 6", () => {
     expect([maxToolRoundsForMode("FULL_AUTO"), maxToolRoundsForMode("AUTO"), maxToolRoundsForMode("ASSISTED"), maxToolRoundsForMode("PLAN_ONLY")]).toEqual([25, 25, 6, 6]);
-    // The browser reads the same numbers from the module without the server's imports.
+    // The browser reads the same numbers and mode rules from modules without the server's imports.
     expect(limits.maxToolRoundsForMode("FULL_AUTO")).toBe(25);
     expect(limits.MAX_FULL_AUTO_TTL_MINUTES).toBe(MAX_FULL_AUTO_TTL_MINUTES);
-    expect(read("src/lib/ai/execution-mode-limits.ts")).not.toMatch(/@\/lib\/auth|risk-classifier/);
+    for (const file of ["src/lib/ai/execution-mode-limits.ts", "src/lib/ai/execution-mode-rules.ts"]) {
+      expect(read(file), file).not.toMatch(/@\/lib\/auth|@\/lib\/db|risk-classifier/);
+    }
   });
 
   it("continues by itself up to ten times in a row in Full auto and Auto, three otherwise", () => {
