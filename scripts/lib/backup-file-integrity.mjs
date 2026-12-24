@@ -61,16 +61,22 @@ async function readDumpReferences(dump, schema) {
     }
   }, createGunzip(), async (source) => {
     let copy = null;
+    let drivers = new Map();
     for await (const line of dumpLines(source)) {
       if (line === null) {
         if (copy?.table) throw new Error(`Cannot verify oversized database file-index row in ${copy.table}`);
         continue;
       }
       if (copy) {
-        if (line === "\\.") copy = null;
-        else if (copy.table) {
+        if (line === "\\.") {
+          if (copy.table === "StorageNode") drivers = new Map(data.StorageNode.map((node) => [node.id, node.driver]));
+          copy = null;
+        } else if (copy.table) {
           const values = line.split("\t");
-          data[copy.table].push(Object.fromEntries(copy.fields.map(([field, index]) => [field, copyValue(values[index])])));
+          const row = Object.fromEntries(copy.fields.map(([field, index]) => [field, copyValue(values[index])]));
+          // pg_dump writes StorageNode first: a row of a drive known not to be local has no file here to check.
+          const driver = row.storageNodeId === undefined ? undefined : drivers.get(row.storageNodeId);
+          if (driver === undefined || driver === "LOCAL") data[copy.table].push(row);
         }
       } else if (line.startsWith("COPY ")) {
         // Other tables can contain text beginning with "COPY" as well.
