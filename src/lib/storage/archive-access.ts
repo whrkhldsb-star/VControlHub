@@ -12,7 +12,6 @@ import { createLogger } from "@/lib/logging";
 import { hasCaseInsensitiveLocalPaths, isCaseInsensitiveStorageNode } from "./path-utils";
 import { findStorageDriverCapabilities, sshBoundDrivers, storageDriverNames } from "./drivers/capabilities";
 
-/** A relative path in the form the file index stores: no leading, trailing or doubled slashes, no "." segments. */
 /**
  * The recycle bin's part of `relativePath`: whether the path itself, or a folder above it, is in the bin
  * (`onPath`), and the binned entries below it (`below`). Soft delete only changes the index; the bytes stay on

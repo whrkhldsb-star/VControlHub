@@ -128,10 +128,8 @@ export async function checkMoveConflict(
   { entry, sourcePath, newRelativePath, caseInsensitive }: MoveTarget, policy: MoveConflictPolicy | null, tr: TFn,
   assertHeld?: () => void,
 ): Promise<MoveFileActionState | typeof RETRY_WITH_NEW_NAME | undefined> {
-  // 检查目标路径是否已存在。必须同时考虑软删除（回收站）行：物理 move 会
-  // 直接覆盖目标位置的字节，而软删行的物理文件仍在磁盘上。若只查 isDeleted:false，
-  // move 会覆盖并永久销毁回收站里同名文件的字节，之后 DB 更新还会撞唯一约束
-  // （@@unique 覆盖软删行）触发补偿把本文件移回——净结果是回收站文件被静默清空。
+  // Recycle-bin rows count as occupants too: their bytes are still on disk, the physical move would overwrite them,
+  // and the unique index on the path covers them, so the index update would fail and move this file back.
   await assertNotRecycled(entry.storageNodeId, sourcePath, "write");
   // A file or folder of that name in the recycle bin steps aside (the move holds both paths); one in a recycled
   // folder above the destination refuses the move.
