@@ -98,6 +98,13 @@ const PATTERNS = {
     selector: "TemplateLiteral[quasis.0.value.raw=/^__Host-/]",
     message: "A sign-in cookie has two names: read it with readPrefixedCookie (@/lib/auth/cookie-prefix), write it with @/lib/auth/login-cookies.",
   },
+  iconButton: {
+    // No text, nothing computed among its children, and no name on it or inside. Form fields: npm run a11y:audit.
+    selector: "JSXElement[openingElement.name.name=/^(button|ActionButton)$/]:not(:has(JSXText[value=/\\S/]))"
+      + ":not(:has(:matches(JSXElement, JSXFragment) > JSXExpressionContainer)):not(:has(JSXSpreadAttribute))"
+      + ":not(:has(JSXAttribute[name.name=/^(aria-label|aria-labelledby|title)$/]))",
+    message: "A button that shows only an icon needs an aria-label: a screen reader has nothing to say for it.",
+  },
   exportStar: { selector: "ExportAllDeclaration", message: "Name what a module of src/lib makes public (AGENTS.md §1)." },
   rawJson: {
     selector: "CallExpression[callee.property.name='json'][callee.object.name=/^(NextResponse|Response)$/]",

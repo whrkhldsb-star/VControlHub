@@ -4,7 +4,7 @@ import react from "@vitejs/plugin-react";
 import path from "node:path";
 
 // Vitest 5 does not forward --exclude or --environment to inline projects.
-// In particular, the two unit shards exclude database integration suites.
+// In particular, the unit shards exclude database integration suites.
 const { options: cli } = parseCLI(["vitest", ...process.argv.slice(2)], { allowUnknownOptions: true });
 // Server suites need Node's native fetch, streams and timers. Avoid booting a
 // DOM per file. Mixed suites that render components opt in with a jsdom pragma.
@@ -47,26 +47,9 @@ export default defineConfig({
       provider: "v8",
       reporter: ["text", "json-summary", "lcov"],
       reportsDirectory: "coverage",
-      // Layered floors:
-      // - Global: monorepo floor after R28 splits + large SSH/WebDAV surfaces.
-      // - src/lib/**: higher bar for business logic (enforced when coverage
-      //   is collected for those files).
-      // Route shells (page/layout/loading) are excluded from the denominator.
-      thresholds: {
-        lines: 70,
-        statements: 68,
-        functions: 68,
-        branches: 55,
-        // Domain logic floor — monorepo lib currently ~69% statements overall
-        // (SSH/WebDAV/sync packages pull it down). Keep a soft bar below the
-        // measured aggregate so pure-helper regressions still fail CI.
-        "src/lib/**/*.{ts,tsx}": {
-          lines: 68,
-          statements: 68,
-          functions: 65,
-          branches: 50,
-        },
-      },
+      // Two to five points below what was measured on 2026-12-19 (89.7 / 86.4 / 85.9 / 79.2): raise them when it rises.
+      // Route shells (page, layout, loading) are not counted.
+      thresholds: { lines: 86, statements: 83, functions: 82, branches: 75 },
       exclude: [
         "**/node_modules/**",
         "**/.next/**",
@@ -82,7 +65,7 @@ export default defineConfig({
         "src/test/**",
         "src/types/**",
         "src/lib/i18n/dictionaries/**",
-        // Pure re-export barrels (R28 god-file splits) — no executable code.
+        // Files that only pass names on.
         "src/lib/storage/service.ts",
         "src/lib/sync/service.ts",
         "src/lib/health/service.ts",

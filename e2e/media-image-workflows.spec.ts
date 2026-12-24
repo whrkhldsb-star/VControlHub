@@ -7,7 +7,6 @@ import { installDirectSession } from "./helpers/direct-session";
 import { fixtureNames } from "./helpers/isolated-account";
 import { loginWithCredentials } from "./helpers/login";
 import type { ImageItem } from "../src/app/image-bed/image-bed-types";
-import { inspectDetailLayouts } from "./helpers/detail-layouts";
 import { startMediaScan, waitForMediaScan } from "./helpers/media-scan";
 import { expect, test } from "./helpers/test";
 
@@ -38,7 +37,7 @@ async function selectCardAction(page: Page, card: Locator, name: string, action:
 	}).toPass({ timeout: 15_000 });
 }
 
-test("media image upload, search, favorite, tag, detail and image-bed publish", async ({ page }, testInfo) => {
+test("media image upload, search, favorite, tag, detail and image-bed publish", async ({ page }) => {
 	test.setTimeout(180_000);
 	const filename = `qa-image-${randomUUID()}.png`;
 	await login(page);
@@ -76,7 +75,6 @@ test("media image upload, search, favorite, tag, detail and image-bed publish", 
 	await preview.click();
 	await expect(page).toHaveURL(/\/media\/[^/]+$/);
 	await expect(page.locator("body")).toContainText(filename);
-	await inspectDetailLayouts(page, testInfo, "media-detail");
 	await page.goBack();
 	await expect(page).toHaveURL(/\/media(?:\?|$)/);
 

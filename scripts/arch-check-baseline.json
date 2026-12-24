@@ -335,7 +335,7 @@
       "items": {}
     },
     "hygiene.expiredCompat": {
-      "title": "compatibility markers past their UTC removal date",
+      "title": "compatibility markers a month past their UTC removal date",
       "gate": "total",
       "value": 0,
       "items": {}
@@ -355,10 +355,10 @@
     "size.oversizedFiles": {
       "title": "production src/ files over 500 lines (splits must reduce oversized LOC)",
       "gate": "capped",
-      "value": 26,
+      "value": 25,
       "items": {
         "src/app/ai/ai-hosted-action-utils.ts": 504,
-        "src/components/ssh-terminal-panel.tsx": 582,
+        "src/components/ssh-terminal-panel.tsx": 554,
         "src/components/ui-primitives.tsx": 690,
         "src/lib/ai/hosted-config-change.ts": 629,
         "src/lib/ai/hosted-disclosure.ts": 562,
@@ -380,15 +380,14 @@
         "src/lib/storage/offsite/s3-client.ts": 566,
         "src/lib/storage/service-entries.ts": 587,
         "src/lib/storage/sftp-sync.ts": 505,
-        "src/lib/system/config-schema.ts": 539,
-        "src/lib/system/export-collectors.ts": 753,
-        "src/lib/system/import-preview-tables.ts": 505
+        "src/lib/system/config-schema.ts": 526,
+        "src/lib/system/export-collectors.ts": 728
       }
     },
     "size.oversizedFunctions": {
       "title": "production src/ functions over 200 lines",
       "gate": "total",
-      "value": 123,
+      "value": 122,
       "items": {
         "src/app/ai-ops/ai-ops-page-client.tsx": 1,
         "src/app/ai/ai-client.tsx": 1,
@@ -444,7 +443,6 @@
         "src/app/servers/server-card-edit-form.tsx": 1,
         "src/app/servers/server-create-form.tsx": 1,
         "src/app/servers/server-overview-card.tsx": 1,
-        "src/app/servers/server-overview-details.tsx": 1,
         "src/app/servers/vps-backup-section.tsx": 1,
         "src/app/settings/approval-overrides-section.tsx": 1,
         "src/app/settings/system-config-section.tsx": 1,

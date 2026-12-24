@@ -111,7 +111,7 @@ Run one group with `npm run ci:local:e2e -- workflows` or substitute `public`,
 `authenticated` or `ui`. Set `UI_FULL_MATRIX=1` to include the nightly Chromium matrix.
 
 Every gate starts with `npm run check:static` (`scripts/check-static.mjs`), which runs its checks side by
-side. It compares the checked-in route catalog, accessibility snapshot, browser catalogs and documents with
+side. It compares the checked-in route catalog, browser catalogs and documents with
 what they are made from, without rewriting them: regenerate and review the one it names.
 
 On Linux outside CI, `npm run build` first asks systemd about
@@ -210,7 +210,6 @@ JSON
 | Job-level `NODE_ENV=production` before `npm ci` | Skips devDependencies → missing `@tailwindcss/postcss` |
 | Prisma `mockImplementation(async () => …)` without cast | Fails `tsc` (PrismaPromise ≠ Promise) — use `@/test/prisma-mock` |
 | Bare `npm run build` on the live host | Blocked by `guard-live-next-build.mjs`; use `deploy.sh` |
-| Counting pure re-export barrels in coverage | Drags global thresholds — already excluded in `vitest.config.ts` |
 | Dual health UIs | Deleted; use `/health` + `/vps-status` only |
 | Loading the bcrypt addon only inside test worker threads | Once the last worker holding it has exited, every later worker fails with `Module did not self-register`, so which files fail depends on the order they run in (a warm Vitest cache reorders them). `src/test/global-setup.ts` holds the addon in the main process for the whole run — keep it |
 | A route that reads a large body behind `src/proxy.ts` | Next passes the route only the first `proxyClientMaxBodySize` bytes (34 MiB, `next.config.ts`) and does not fail the request. Keep the route's limit under it (`src/__tests__/next-config.test.ts` compares them), or leave the route out of the proxy's matcher and have it make the CSRF check and add the response headers itself |
@@ -350,21 +349,11 @@ changing the pages they cover:
 
 
 
-## Layered coverage
+## Coverage
 
-`vitest.config.ts` enforces:
-
-| Scope | lines | statements | functions | branches |
-|---|---:|---:|---:|---:|
-| Global | 70 | 68 | 68 | 55 |
-| `src/lib/**` | 68 | 68 | 65 | 50 |
-
-Route shells (`page.tsx` / `layout.tsx` / …) and pure re-export barrels are excluded
-from the denominator so presentation churn does not red-CI the pipeline.
-
-`src/lib/**` sits slightly below the global *line* floor because large
-SSH/WebDAV/sync packages still lag unit coverage; raise it as those packages
-gain tests, not by hoping CI will green on aspiration alone.
+The nightly `coverage` job fails below the floors in `vitest.config.ts`, which stand a few points under what is measured.
+Route shells (`page.tsx`, `layout.tsx`, …) and files that only pass names on are not counted. Raise the floors when the
+measured value has risen; never lower them for a change.
 
 
 ## Public status overall=warning (not a CI failure)

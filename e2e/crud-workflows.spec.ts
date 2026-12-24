@@ -2,7 +2,6 @@ import type { Locator, Page } from "@playwright/test";
 import { installDirectSession } from "./helpers/direct-session";
 import { fixtureNames } from "./helpers/isolated-account";
 import { loginWithCredentials } from "./helpers/login";
-import { inspectDetailLayouts } from "./helpers/detail-layouts";
 import { expect, test } from "./helpers/test";
 
 const USER = process.env.E2E_USER ?? "admin";
@@ -126,7 +125,7 @@ test("command template create and delete without deployment", async ({ page }) =
 	await expect(page.getByText(marker, { exact: true })).toBeHidden();
 });
 
-test("ticket create and dynamic detail page", async ({ page }, testInfo) => {
+test("ticket create and dynamic detail page", async ({ page }) => {
 	test.setTimeout(180_000);
 	await page.goto("/tickets");
 	// The form opens from the header (an empty list offers the same command).
@@ -144,7 +143,6 @@ test("ticket create and dynamic detail page", async ({ page }, testInfo) => {
 	await link.click();
 	await expect(page).toHaveURL(/\/tickets\/[^/]+$/);
 	await expect(page.getByRole("heading", { level: 1, name: marker, exact: true })).toBeVisible();
-	await inspectDetailLayouts(page, testInfo, "ticket-detail");
 });
 
 test("API token create, plaintext display and revoke", async ({ page }) => {

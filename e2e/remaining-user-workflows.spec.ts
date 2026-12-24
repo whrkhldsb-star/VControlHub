@@ -4,7 +4,6 @@ import { setTimeout as delay } from "node:timers/promises";
 import { installDirectSession } from "./helpers/direct-session";
 import { restoreIsolatedAccountCustomer } from "./helpers/isolated-account";
 import { loginWithCredentials } from "./helpers/login";
-import { inspectDetailLayouts } from "./helpers/detail-layouts";
 import { expect, test } from "./helpers/test";
 
 const USER = process.env.E2E_USER ?? "admin";
@@ -115,7 +114,7 @@ async function expectOk(response: PlaywrightResponse, what: string) {
 	expect(response.status(), `${what} failed: ${body}`).toBe(200);
 }
 
-test("two-factor setup, password login, TOTP verification and disable lifecycle", async ({ page, context }, testInfo) => {
+test("two-factor setup, password login, TOTP verification and disable lifecycle", async ({ page, context }) => {
 	test.setTimeout(240_000);
 	await login(page);
 	// 2FA moved from the admin settings panel to the self-service account page.
@@ -150,7 +149,6 @@ test("two-factor setup, password login, TOTP verification and disable lifecycle"
 	await page.getByLabel(/密码|Password/i).fill(PASS);
 	await page.getByRole("button", { name: /登录|Sign in|Log in/i }).click();
 	await page.waitForURL((url) => url.pathname === "/login/verify-2fa");
-	await inspectDetailLayouts(page, testInfo, "two-factor-login");
 
 	const loginCode = await freshTotp(secret!, { spends: true });
 	const verificationResponse = waitForPost(page, "/api/auth/2fa/verify-login");

@@ -62,14 +62,14 @@ npm run audit:high
 step "prisma generate"
 npx prisma generate >/dev/null
 
-step "typecheck (CI gate #1)"
+step "typecheck"
 npm run typecheck
 
-step "lint (CI gate #2 — max-warnings=0)"
+step "lint"
 npm run lint
 
 if [ "$FULL" = "1" ]; then
-  step "test:coverage (CI gate #3 — same as GitHub Actions)"
+  step "test:coverage"
   npm run test:coverage
   # Next selects its environment files before compilation. Match the
   # production bundles used by the browser job after the tests finish.

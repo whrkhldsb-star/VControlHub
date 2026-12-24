@@ -1,11 +1,11 @@
 {
-  "generatedAt": "2026-12-24T04:13:58.910Z",
+  "generatedAt": "2026-12-24T08:15:37.850Z",
   "summary": {
     "sidebarMain": 28,
     "sidebarSystem": 11,
     "sidebarMobile": 4,
     "pages": 60,
-    "apiRoutes": 240,
+    "apiRoutes": 238,
     "permissionsDefined": 54
   },
   "sidebar": {
@@ -4706,29 +4706,6 @@
       }
     },
     {
-      "path": "/api/monitoring/observability",
-      "file": "src/app/api/monitoring/observability/route.ts",
-      "methods": [
-        "GET"
-      ],
-      "guardMode": "withApiRoute",
-      "declaredPermissions": [
-        "audit:read"
-      ],
-      "methodPermissions": {
-        "GET": [
-          "audit:read"
-        ]
-      },
-      "methodPermissionGroups": {
-        "GET": [
-          [
-            "audit:read"
-          ]
-        ]
-      }
-    },
-    {
       "path": "/api/monitoring/stats",
       "file": "src/app/api/monitoring/stats/route.ts",
       "methods": [
@@ -4772,21 +4749,6 @@
             "health:read"
           ]
         ]
-      }
-    },
-    {
-      "path": "/api/monitoring/web-vitals",
-      "file": "src/app/api/monitoring/web-vitals/route.ts",
-      "methods": [
-        "POST"
-      ],
-      "guardMode": "withApiRoute",
-      "declaredPermissions": [],
-      "methodPermissions": {
-        "POST": []
-      },
-      "methodPermissionGroups": {
-        "POST": []
       }
     },
     {

@@ -11,7 +11,7 @@ const bash = process.platform === "win32" && existsSync(gitBash) ? gitBash : "ba
 
 it("checks out every byte-compared snapshot with LF even when core.autocrlf is enabled", async () => {
   const attributes = (await readFile(".gitattributes", "utf8")).split(/\r?\n/);
-  for (const path of ["src/generated/route-catalog.json", "docs/accessibility-audit.json", "README.md"]) {
+  for (const path of ["src/generated/route-catalog.json", "README.md"]) {
     expect(attributes).toContain(`/${path} text eol=lf`);
   }
 });
@@ -44,7 +44,6 @@ it("each stale snapshot stops the fast gate before regeneration and leaves the s
     await writeFile(join(root, "prisma/schema.prisma"), "");
     const fixtures = [
       ["src/generated/route-catalog.json", "{}\n", /FAILED route catalog\n[^\0]*?stale .*route-catalog\.json/i, "build-route-catalog.ts"],
-      ["docs/accessibility-audit.json", "{}\n", /FAILED accessibility snapshot\n[^\0]*?Accessibility snapshot is stale/, "accessibility-audit.ts"],
       ["README.md", "<!-- README_METRICS_START -->\nstale\n<!-- README_METRICS_END -->\n", /FAILED documents and guide\n[^\0]*?README metrics are stale/, null],
     ] as const;
     for (const [file, stale, diagnostic, generator] of fixtures) {

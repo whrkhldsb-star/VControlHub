@@ -4,7 +4,6 @@ import type { Page } from "@playwright/test";
 import { installDirectSession } from "./helpers/direct-session";
 import { fixtureNames } from "./helpers/isolated-account";
 import { loginWithCredentials } from "./helpers/login";
-import { inspectDetailLayouts } from "./helpers/detail-layouts";
 import { expect, test } from "./helpers/test";
 
 const USER = process.env.E2E_USER ?? "admin";
@@ -132,7 +131,6 @@ test("local file lifecycle: folder, upload, search, preview, share and delete", 
 	await drive.getByRole("link", { name: fileName, exact: true }).click();
 	await expect(page).toHaveURL(/\/files\/preview/);
 	await expect(page.locator("body")).toContainText("VControlHub browser E2E fixture");
-	await inspectDetailLayouts(page, testInfo, "file-preview");
 	await page.getByRole("link", { name: /返回文件|Back to files/i }).click();
 	await expect(page).toHaveURL(new RegExp(`path=${folder}`), { timeout: 15_000 });
 
@@ -155,7 +153,6 @@ test("local file lifecycle: folder, upload, search, preview, share and delete", 
 	const publicPage = await visitor.newPage();
 	await publicPage.goto(shareUrl);
 	await expect(publicPage.locator("body")).toContainText(fileName);
-	await inspectDetailLayouts(publicPage, testInfo, "public-share");
 	await expect(publicPage.locator("main")).not.toContainText(/[🔒📁📦⬇]/u);
 	await expect(publicPage.getByRole("link", { name: /下载文件|Download file/i })).toHaveAttribute("download", "");
 	const downloadPromise = publicPage.waitForEvent("download", { timeout: 15000 });

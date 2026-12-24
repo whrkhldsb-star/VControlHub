@@ -65,6 +65,17 @@ describe("patterns", () => {
   });
 });
 
+it("wants a name for a button that shows only an icon", async () => {
+  const button = (attributes: string, inside: string, tag = "button") => errors("src/components/close.tsx", `export const Close = ({ t, X, ActionButton, rest }) => <${tag} ${attributes}>${inside}</${tag}>;`);
+  for (const [attributes, inside] of [["", "<X aria-hidden />"], ["onClick={() => close()}", "<svg><path /></svg>"], ["", "<span><X /></span>"]] as const) {
+    expect(await button(attributes, inside), inside).toEqual([PATTERN]);
+    expect(await button(attributes, inside, "ActionButton"), inside).toEqual([PATTERN]);
+  }
+  for (const [attributes, inside] of [['aria-label="Close"', "<X />"], ['title={t("close")}', "<X />"], ["", '{t("close")}'], ["", "<X /><span>Close</span>"], ["", '<X /><span>{t("close")}</span>'], ["{...rest}", "<X />"]] as const) {
+    expect(await button(attributes, inside), attributes + inside).toEqual([]);
+  }
+});
+
 it("keeps statically traceable OS paths out of production modules", async () => {
   const rule = "project/no-static-os-paths";
   const named = 'import { tmpdir as scratch } from "node:os"; export const dir = scratch();';

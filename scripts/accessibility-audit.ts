@@ -1,47 +1,18 @@
 /**
- * scripts/accessibility-audit.ts
+ * Every form field (input, textarea, select) of the pages has a label a screen reader can say. One of these does:
  *
- * Static analyzer that scans VControlHub's user-facing TSX files for two
- * distinct classes of accessibility issues:
+ *   1. `aria-label="..."`
+ *   2. `aria-labelledby="X"`, and an element with `id="X"` in the same file
+ *   3. `id="X"`, and a `<label htmlFor="X">` in the same file
+ *   4. a `<label>` around the field
  *
- *   Phase 1 — form field label association. For every user-facing form field
- *             (input / textarea / select) in a TSX file, decide whether it has
- *             a visible label association. A field is considered labeled when
- *             ANY of the following is true:
- *               1. The field has `aria-label="..."`.
- *               2. The field has `aria-labelledby="X"` AND some element in the
- *                  same file has `id="X"`.
- *               3. The field has `id="X"` AND a <label htmlFor="X"> exists in
- *                  the same file.
- *               4. The field is wrapped inside a <label>...</label> (we track
- *                  label tag open/close boundaries).
- *             Fields that are purely structural (`type="hidden" | "submit" |
- *             "button" | "reset" | "image"`) are skipped — they don't represent
- *             a form input that needs a label.
+ * Fields a person never fills in (hidden, submit, button, reset, image) are skipped. That a button of icons has a name
+ * is an ESLint rule (`iconButton` in eslint.config.mjs), and the browser tests run axe on the finished pages.
  *
- *   Phase 2 — icon-only <button> elements. For every <button> in a TSX file,
- *             decide whether it has any way for a screen reader user to know
- *             what it does. A button is "icon-only" if it has NO visible text,
- *             NO `aria-label`, NO `aria-labelledby`, and NO `title`. These
- *             buttons are accessible only by visual icon recognition.
- *
- *             Expressions are not evaluated: a button whose content is an
- *             identifier or a call (`{label}`, `{t("…")}`) counts as labeled at
- *             run time, and so does a ternary with literal text
- *             (`cond ? "yes" : "no"`); an expression that can only render an
- *             icon component does not. What is flagged needs a manual look.
- *
- * Output:
- *   - JSON report to docs/accessibility-audit.json (machine-readable, both
- *     phases included under separate top-level keys).
- *   - Human summary on stdout (phase 1 counts + phase 2 counts + first N
- *     flagged items per file).
- *   - Exit code 0 if no phase 1 flags (phase 2 is advisory; not gated).
- *
- * Run: npx tsx scripts/accessibility-audit.ts
+ *   npm run a11y:audit
  */
-import { readFileSync, statSync, readdirSync, writeFileSync, existsSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { readFileSync, readdirSync } from "node:fs";
+import { join, resolve } from "node:path";
 
 export type FieldKind = "input" | "textarea" | "select";
 
@@ -340,124 +311,6 @@ export type AuditSummary = {
   byFile: Record<string, FieldResult[]>;
 };
 
-// ---------------------------------------------------------------------------
-// Phase 2: icon-only button detection (button has no visible text, no aria-label,
-// no aria-labelledby, no title — screen readers would have no idea what it does).
-// ---------------------------------------------------------------------------
-
-export type ButtonFinding = {
-  /** 1-based line number of the <button> opening tag */
-  line: number;
-  /** raw opening tag text */
-  raw: string;
-};
-
-/**
- * Find the matching </button> after the given offset. Returns -1 if not found.
- * Tracks <button> open / </button> close nesting (e.g. <button>...</button> works
- * fine, but in JSX a button can wrap expressions; we just find the first close).
- */
-function findClosingButton(text: string, startOffset: number): number {
-  // Simple: find the next </button> (buttons don't nest in practice)
-  const re = /<\/button\s*>/g;
-  re.lastIndex = startOffset;
-  const m = re.exec(text);
-  return m ? m.index : -1;
-}
-
-/**
- * Extract visible text from a JSX element body. The body may contain:
- *   - <span>{text}</span> with literal text or variable references
- *   - <svg/> elements (treated as icon — no text)
- *   - other elements with no text
- *   - direct text nodes
- *
- * We strip HTML tags and JSX comments, then look at what's left. JSX expressions
- * with literal string contents (e.g. `cond ? "yes" : "no"`) are kept; variable
- * references (e.g. `{label}` / `{children}`) represent runtime-visible content
- * and are retained as a marker. Icon JSX expressions are still removed with
- * their tags, so a genuinely icon-only button remains flagged.
- */
-function extractJsxVisibleText(body: string): string {
-  let result = body;
-  // Remove HTML comments
-  result = result.replace(/<!--[\s\S]*?-->/g, "");
-  // For each JSX expression, pull out string literals (for ternaries / fallbacks)
-  result = result.replace(/\{([^{}]*)\}/g, (_match, inner: string) => {
-    const stringLiterals: string[] = [];
-    const strRe = /"([^"\\]*(?:\\.[^"\\]*)*)"|'([^'\\]*(?:\\.[^'\\]*)*)'/g;
-    let sm: RegExpExecArray | null;
-    while ((sm = strRe.exec(inner)) !== null) {
-      stringLiterals.push(sm[1] ?? sm[2] ?? "");
-    }
-    if (stringLiterals.length > 0) return stringLiterals.join(" ");
-    const expression = inner.trim();
-    if (/<\/?[A-Za-z]/.test(expression)) return "";
-    if (/^[A-Za-z_$][\w$]*(?:\??\.[A-Za-z_$][\w$]*)*$/.test(expression)) {
-      return "runtime-label";
-    }
-    if (/[A-Za-z_$][\w$]*/.test(expression)) return "runtime-label";
-    return "";
-  });
-  // Remove HTML tags after inspecting JSX expressions so icon components
-  // inside expressions can be distinguished from runtime text expressions.
-  result = result.replace(/<[^>]+>/g, "");
-  return result.replace(/\s+/g, " ").trim();
-}
-
-/**
- * Scan a single file's TSX text and return icon-only button findings.
- * A button is "icon-only" if it has no visible text, no aria-label, no
- * aria-labelledby, and no title. SR-only labels via aria-label are valid;
- * `title` is acceptable but not preferred — we treat it as labeled for
- * the purpose of the audit (passes for the user, but we note it).
- */
-export function scanIconOnlyButtons(_filePath: string, text: string): ButtonFinding[] {
-  const findings: ButtonFinding[] = [];
-  const openRe = /<button\b/g;
-  let m: RegExpExecArray | null;
-  while ((m = openRe.exec(text)) !== null) {
-    const tagStart = m.index;
-    const tagNameEnd = tagStart + 1 + "button".length;
-    const tagEnd = findTagEnd(text, tagNameEnd);
-    if (tagEnd < 0) continue;
-    const inner = text.slice(tagNameEnd, tagEnd);
-    const attrs = extractAttrs(inner);
-    if (attrs["aria-label"] && attrs["aria-label"].length > 0) continue;
-    if (attrs["aria-labelledby"] && attrs["aria-labelledby"].length > 0) continue;
-    if (attrs.title && attrs.title.length > 0) continue;
-    const closeOffset = findClosingButton(text, tagEnd + 1);
-    if (closeOffset < 0) continue;
-    const body = text.slice(tagEnd + 1, closeOffset);
-    const visible = extractJsxVisibleText(body);
-    if (visible.length > 0) continue;
-    findings.push({
-      line: lineForOffset(text, tagStart),
-      raw: `<button${inner}>`,
-    });
-  }
-  return findings;
-}
-
-export type IconOnlySummary = {
-  total: number;
-  flagged: number;
-  byFile: Record<string, ButtonFinding[]>;
-};
-
-export function auditIconOnlyButtons(files: { path: string; text: string }[]): IconOnlySummary {
-  const byFile: Record<string, ButtonFinding[]> = {};
-  let total = 0;
-  let flagged = 0;
-  for (const f of files) {
-    const findings = scanIconOnlyButtons(f.path, f.text);
-    if (findings.length > 0) byFile[f.path] = findings;
-    total += findings.length;
-    flagged += findings.length;
-  }
-  return { total, flagged, byFile };
-}
-
 /**
  * Aggregate per-file scan results into a summary.
  */
@@ -476,148 +329,23 @@ export function auditFiles(files: { path: string; text: string }[]): AuditSummar
   return { total, ok, flagged, byFile };
 }
 
-// ---------------------------------------------------------------------------
-// CLI
-// ---------------------------------------------------------------------------
-
-const ROOT = process.cwd();
-const SCAN_DIRS = ["src/app", "src/components"];
-const SKIP_DIR_NAMES = new Set(["__tests__", "node_modules", ".next"]);
-const REPORT_PATH = join(ROOT, "docs", "accessibility-audit.json");
-const PREVIEW_PER_FILE = 5;
-
-function walk(dir: string, out: string[] = []): string[] {
-  if (!existsSync(dir)) return out;
-  for (const ent of readdirSync(dir, { withFileTypes: true })) {
-    if (ent.name.startsWith(".")) continue;
-    if (SKIP_DIR_NAMES.has(ent.name)) continue;
-    const full = join(dir, ent.name);
-    if (ent.isDirectory()) walk(full, out);
-    else if (full.endsWith(".tsx")) out.push(full);
-  }
-  return out;
-}
-
-function collectSourceFiles(): string[] {
-  const files: string[] = [];
-  for (const d of SCAN_DIRS) {
-    walk(join(ROOT, d), files);
-  }
-  return files.sort();
+/** The page and component files, without their tests. */
+function sourceFiles(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) return entry.name === "__tests__" ? [] : sourceFiles(path);
+    return entry.name.endsWith(".tsx") ? [path] : [];
+  });
 }
 
 function main() {
-  const files = collectSourceFiles();
-  if (files.length === 0) {
-    console.error("No source files found under", SCAN_DIRS.join(", "));
-    process.exit(2);
+  const files = ["src/app", "src/components"].flatMap(sourceFiles).map((path) => ({ path, text: readFileSync(path, "utf8") }));
+  const { total, flagged, byFile } = auditFiles(files);
+  for (const [path, results] of Object.entries(byFile)) {
+    for (const { ok, field } of results) if (!ok) console.error(`${path}:${field.line} a <${field.kind}> without a label: ${field.raw.slice(0, 100)}`);
   }
-
-  const inputs = files.map((f) => ({
-    path: relative(ROOT, f),
-    text: readFileSync(f, "utf8"),
-  }));
-
-  const summary = auditFiles(inputs);
-  const phase2 = auditIconOnlyButtons(inputs);
-
-  // Build JSON report
-  const report = {
-    summary: {
-      files: inputs.length,
-      total: summary.total,
-      ok: summary.ok,
-      flagged: summary.flagged,
-    },
-    flaggedByFile: Object.fromEntries(
-      Object.entries(summary.byFile)
-        .filter(([, results]) => results.some((r) => !r.ok))
-        .map(([path, results]) => [
-          path,
-          results
-            .filter((r) => !r.ok)
-            .map((r) => ({
-              line: r.field.line,
-              kind: r.field.kind,
-              type: r.field.type,
-              name: r.field.name,
-              id: r.field.id,
-              placeholder: r.field.placeholder,
-              raw: r.field.raw,
-            })),
-        ])
-    ),
-    phase2: {
-      description:
-        "Icon-only <button> elements with no visible text, no aria-label, no aria-labelledby, and no title attribute. Screen readers will announce these as unlabeled buttons.",
-      summary: {
-        total: phase2.total,
-        flagged: phase2.flagged,
-      },
-      iconOnlyByFile: Object.fromEntries(
-        Object.entries(phase2.byFile).map(([path, findings]) => [
-          path,
-          findings.map((f) => ({ line: f.line, raw: f.raw })),
-        ])
-      ),
-    },
-  };
-
-  const serialized = JSON.stringify(report, null, 2) + "\n";
-  if (process.argv.includes("--check")) {
-    if (!existsSync(REPORT_PATH) || readFileSync(REPORT_PATH, "utf8") !== serialized) {
-      console.error("Accessibility snapshot is stale. Regenerate it with npm run a11y:audit.");
-      process.exitCode = 1;
-    }
-  } else {
-    writeFileSync(REPORT_PATH, serialized);
-  }
-
-  // Human summary
-  const fileCount = Object.keys(report.flaggedByFile).length;
-  console.log(
-    `scanned ${inputs.length} files: ${summary.total} fields, ${summary.ok} ok, ${summary.flagged} flagged across ${fileCount} files`
-  );
-  console.log(
-    `phase2 (icon-only buttons): ${phase2.flagged} flagged across ${Object.keys(phase2.byFile).length} files`
-  );
-  if (!process.argv.includes("--check")) console.log(`wrote ${REPORT_PATH} (${statSync(REPORT_PATH).size} bytes)`);
-
-  if (fileCount > 0) {
-    console.log(`\nfirst ${PREVIEW_PER_FILE} flagged items per file:`);
-    for (const [filePath, items] of Object.entries(report.flaggedByFile)) {
-      console.log(`  ${filePath} (${(items as unknown[]).length}):`);
-      for (const item of (items as Array<{ line: number; kind: string; type?: string; name?: string; raw: string }>).slice(
-        0,
-        PREVIEW_PER_FILE
-      )) {
-        const desc = item.name
-          ? `name="${item.name}"`
-          : item.type
-            ? `type=${item.type}`
-            : "kind=" + item.kind;
-        console.log(`    L${item.line}  ${desc}  ${item.raw.slice(0, 80)}`);
-      }
-    }
-  }
-
-  if (phase2.flagged > 0) {
-    console.log(`\nphase2 first ${PREVIEW_PER_FILE} icon-only buttons per file:`);
-    for (const [filePath, items] of Object.entries(report.phase2.iconOnlyByFile)) {
-      console.log(`  ${filePath} (${(items as unknown[]).length}):`);
-      for (const item of (items as Array<{ line: number; raw: string }>).slice(0, PREVIEW_PER_FILE)) {
-        console.log(`    L${item.line}  ${item.raw.slice(0, 80).replace(/\n/g, " ")}`);
-      }
-    }
-  }
-
-  // Phase 1 (form label associations) is the critical a11y gate; phase 2 is
-  // advisory (true positives need a manual review pass to confirm icon vs text
-  // interpretation). Preserve errors from the snapshot comparison as well.
-  if (summary.flagged > 0) process.exitCode = 1;
+  console.log(`${total} form fields in ${files.length} files, ${flagged} without a label`);
+  if (flagged > 0 || files.length === 0) process.exitCode = 1;
 }
 
-// Only run the CLI when this file is executed directly (not when imported by tests)
-if (resolve(process.argv[1] || "") === resolve(__filename)) {
-  main();
-}
+if (resolve(process.argv[1] || "") === resolve(__filename)) main();
