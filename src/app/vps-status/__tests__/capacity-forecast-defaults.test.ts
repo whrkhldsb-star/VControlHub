@@ -6,7 +6,7 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.use
 
 describe("AW5 · browser state", () => {
 	it("S5B-P2-13 · the first capacity request uses configured defaults; only a user selection overrides the horizon", async () => {
-		const { CapacityForecastPanel } = await import("@/app/health/capacity-forecast-panel");
+		const { CapacityForecastPanel } = await import("@/app/vps-status/capacity-forecast-panel");
 		const fetcher = vi.fn((url: string) => Promise.resolve(Response.json({ servers: [], summary: { horizonDays: url.includes("?") ? 30 : 21,
 			windowHours: 240, serverCount: 0, forecastable: 0, insufficientData: 0, worstRisk: "ok", byRisk: { critical: 0, warning: 0 } } })));
 		vi.stubGlobal("fetch", fetcher); render(h(CapacityForecastPanel));

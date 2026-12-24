@@ -1,8 +1,8 @@
 import { StatCard } from "@/components/page-shell";
-import type { HealthOverview } from "./health-types";
-import { usageBarTone, usageColor, type TFunc } from "./health-dashboard-helpers";
+import type { HealthOverview } from "@/app/health/health-types";
+import { usageBarTone, usageColor, type TFunc } from "@/app/health/health-dashboard-helpers";
 import { ProgressBar } from "@/components/ui-primitives";
-import { formatKibPerSecond } from "@/app/vps-status/vps-node-card";
+import { formatKibPerSecond } from "./vps-node-card";
 
 export function SummaryCard({
 	label,

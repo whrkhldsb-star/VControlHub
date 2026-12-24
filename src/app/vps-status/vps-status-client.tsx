@@ -10,8 +10,8 @@
 
 import { useEffect, useRef } from "react";
 
-import { CapacityForecastPanel } from "@/app/health/capacity-forecast-panel";
-import { FleetResourceSummary, SummaryCard } from "@/app/health/health-dashboard-parts";
+import { CapacityForecastPanel } from "./capacity-forecast-panel";
+import { FleetResourceSummary, SummaryCard } from "./health-dashboard-parts";
 import { ActionButton, ButtonLink } from "@/components/action-button";
 import { EmptyState } from "@/components/page-shell";
 import { Notice } from "@/components/ui-primitives";

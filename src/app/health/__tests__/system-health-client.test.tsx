@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/lib/http/api-client";
 import { I18nProvider } from "@/lib/i18n/provider";
 import { checksByUrgency, SystemHealthClient } from "../system-health-client";
-import { FleetResourceSummary } from "../health-dashboard-parts";
+import { FleetResourceSummary } from "@/app/vps-status/health-dashboard-parts";
 
 vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn() } }));
 

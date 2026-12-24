@@ -12,7 +12,7 @@ vi.mock("@/lib/http/api-client", () => ({
 	api: { get: vi.fn() },
 }));
 
-vi.mock("@/app/health/capacity-forecast-panel", () => ({
+vi.mock("@/app/vps-status/capacity-forecast-panel", () => ({
 	CapacityForecastPanel: () => <div data-testid="capacity-forecast" />,
 }));
 
