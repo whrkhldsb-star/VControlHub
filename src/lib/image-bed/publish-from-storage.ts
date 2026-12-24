@@ -1,13 +1,11 @@
 import { supportsLinkedStorageCopy } from "@/lib/storage/drivers/capabilities";
-import { canonicalImageMime } from "@/lib/image/service";
+import { bedPaths, decodeImage, writeBedFiles } from "@/lib/image-bed/ingest";
 import { apiCopy } from "@/lib/i18n/api-copy";
-import * as crypto from "node:crypto";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { rm } from "node:fs/promises";
 import * as path from "node:path";
 import { activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
-import { UPLOAD_DIR } from "@/lib/image-bed/constants";
 import { logError } from "@/lib/logging";
 import { assertStorageAccess } from "@/lib/storage/access-control";
 import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
@@ -16,8 +14,8 @@ import { statBackingObject } from "@/lib/storage/fs-backend";
 import { normalizeStorageRelativePath } from "@/lib/storage/path-utils";
 import { readStorageFileBuffer, storageFileNodeSelect } from "@/lib/storage/file-content";
 import { IMAGE_EXTENSIONS } from "@/lib/storage/mime-constants";
-import { extractMetadata, generateThumbnail } from "@/lib/image/service";
 import { ForbiddenError, ValidationError } from "@/lib/errors";
+import { MAX_IMAGE_UPLOAD_BYTES } from "@/lib/upload/types";
 import { t } from "@/lib/i18n/service-translations";
 import type { SessionPayload } from "@/lib/auth/session";
 import type { Locale } from "@/lib/i18n/core";
@@ -25,19 +23,7 @@ import { storageResult } from "@/lib/storage/operation-result";
 import type { z } from "zod";
 import type { publishImageSchema } from "@/lib/image-bed/schema";
 
-const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 const BLOCKED_IMAGE_EXTENSIONS = new Set([".svg", ".svgz"]);
-
-const IMAGE_EXTENSION_BY_MIME: Record<string, string> = {
-  "image/jpeg": ".jpg",
-  "image/png": ".png",
-  "image/webp": ".webp",
-  "image/gif": ".gif",
-  "image/avif": ".avif",
-  "image/tiff": ".tiff",
-  "image/bmp": ".bmp",
-  "image/heif": ".heif",
-};
 
 export async function publishImageFromStorage(session: SessionPayload, body: z.infer<typeof publishImageSchema>, locale: Locale) {
   const { storageNodeId, filename, album } = body;
@@ -82,31 +68,15 @@ export async function publishImageFromStorage(session: SessionPayload, body: z.i
     storageNode,
     relativePath,
   });
-  if (sourceStat && sourceStat.size > MAX_IMAGE_BYTES) {
+  if (sourceStat && sourceStat.size > MAX_IMAGE_UPLOAD_BYTES) {
     throw new ValidationError(t("api.image.fileTooLarge", locale));
   }
 
   // Read file from storage after the exact storage path has been authorized.
-  const buffer = await readStorageFileBuffer(storageNode, relativePath, MAX_IMAGE_BYTES);
-  if (buffer.byteLength > MAX_IMAGE_BYTES) {
-    throw new ValidationError(t("api.image.fileTooLarge", locale));
-  }
-  let metadata;
-  try {
-    metadata = await extractMetadata(buffer);
-    if (!metadata.format || metadata.format === "svg" || metadata.width <= 0 || metadata.height <= 0) {
-      throw new Error("Invalid image dimensions or format");
-    }
-  } catch {
-    throw new ValidationError(t("api.image.invalidImage", locale));
-  }
+  const buffer = await readStorageFileBuffer(storageNode, relativePath, MAX_IMAGE_UPLOAD_BYTES);
+  const decoded = await decodeImage(buffer, locale);
+  const { checksum, mime: detectedMime } = decoded;
   const originalName = filename || path.basename(relativePath);
-  // The sniffed format decides the type and the key, as the upload routes do:
-  // a misnamed JPEG was served as image/png by its extension.
-  const detectedMime = canonicalImageMime(metadata.format);
-  const detectedExt = IMAGE_EXTENSION_BY_MIME[detectedMime] ?? ext;
-  const storageKey = `${crypto.randomUUID()}${detectedExt}`;
-  const checksum = crypto.createHash("sha256").update(buffer).digest("hex");
 
   const effectiveTeamId = storageNode.teamId ?? session.currentTeamId ?? null;
   const release = await acquireAdvisoryLock("image-publish", JSON.stringify([effectiveTeamId, session.userId, checksum]));
@@ -138,23 +108,11 @@ export async function publishImageFromStorage(session: SessionPayload, body: z.i
       });
     }
 
-    // Save to image-bed directory before creating the index row. If the DB
-    // write fails, compensate by deleting the just-written served file so the
-    // API cannot return upload failure while leaving an orphan public object.
-    await mkdir(UPLOAD_DIR, { recursive: true });
-    const imagePath = path.join(UPLOAD_DIR, storageKey);
-    await writeFile(imagePath, buffer);
-    // The thumbnail the grid asks for with ?thumb=1, as the upload routes write it. Without one, every tile of a
-    // published image loaded its original (up to 20 MB). Best-effort: the image is published either way.
-    const thumbPath = path.join(UPLOAD_DIR, `${path.basename(storageKey, detectedExt)}_thumb.webp`);
-    let thumbWritten = false;
-    try {
-      await writeFile(thumbPath, await generateThumbnail(buffer));
-      thumbWritten = true;
-    } catch (thumbError) {
-      logError("image-bed:publish-from-storage-thumbnail", thumbError);
-      await rm(thumbPath, { force: true }).catch(() => undefined);
-    }
+    // Written before the index row. If the DB write fails, they are removed again so the API cannot report a failed
+    // upload while leaving an orphan public object.
+    const paths = bedPaths(decoded.format);
+    const { storageKey } = paths;
+    const written = await writeBedFiles(paths, buffer);
 
     // Create DB record
     let image;
@@ -165,8 +123,8 @@ export async function publishImageFromStorage(session: SessionPayload, body: z.i
           storageKey,
           mimeType: detectedMime,
           sizeBytes: buffer.byteLength,
-          width: metadata.width,
-          height: metadata.height,
+          width: decoded.width,
+          height: decoded.height,
           checksum,
           album: album?.trim() || undefined,
           isPublic: body.makePublic === true,
@@ -177,8 +135,8 @@ export async function publishImageFromStorage(session: SessionPayload, body: z.i
         },
       });
     } catch (error) {
-      await Promise.all([imagePath, ...(thumbWritten ? [thumbPath] : [])].map((written) =>
-        rm(written, { force: true }).catch((cleanupError) => {
+      await Promise.all(written.map((file) =>
+        rm(file, { force: true }).catch((cleanupError) => {
           logError("image-bed:publish-from-storage-cleanup", cleanupError);
         }),
       ));

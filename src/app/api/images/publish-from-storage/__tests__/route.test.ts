@@ -53,11 +53,13 @@ vi.mock("@/lib/image-bed/constants", () => ({
   UPLOAD_DIR: "/tmp/vcontrolhub-image-publish-test",
 }));
 vi.mock("@/lib/image/service", () => ({
+  MAX_IMAGE_PIXELS: 50_000_000,
   canonicalImageMime: (format: string) => `image/${format === "jpg" ? "jpeg" : format}`,
   extractMetadata: vi.fn(async () => ({ width: 2, height: 2, format: "png", sizeBytes: 3 })),
   generateThumbnail: generateThumbnailMock,
 }));
 
+import { t } from "@/lib/i18n/service-translations";
 import { POST } from "../route";
 
 const uploadRoot = "/tmp/vcontrolhub-image-publish-test";
@@ -203,6 +205,18 @@ describe("POST /api/images/publish-from-storage", () => {
     expect(imageCreateMock).not.toHaveBeenCalled();
     const body = await response.json() as { error: string };
     expect(["没有此存储节点或路径的访问授权", "No access authorization for this storage node or path"]).toContain(body.error);
+  });
+
+  it("refuses a picture of too many pixels with the sentence an upload gives, and writes nothing", async () => {
+    const { extractMetadata } = await import("@/lib/image/service");
+    vi.mocked(extractMetadata).mockResolvedValueOnce({ width: 10_000, height: 10_000, format: "png", sizeBytes: 3 });
+
+    const response = await POST(publishRequest());
+
+    expect(response.status).toBe(400);
+    expect((await response.json() as { error: string }).error).toBe(t("api.image.dimensionsTooLarge"));
+    expect(await listFiles(uploadRoot)).toEqual([]);
+    expect(imageCreateMock).not.toHaveBeenCalled();
   });
 
   it("rejects SVG storage files before they can be published inline", async () => {

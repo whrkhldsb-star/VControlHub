@@ -2,18 +2,9 @@ import { supportsLinkedStorageCopy } from "@/lib/storage/drivers/capabilities";
 import { joinStoragePath } from "@/lib/storage/path-utils";
 import { assertNotRecycled } from "@/lib/storage/archive-access";
 import { apiCopy } from "@/lib/i18n/api-copy";
-import * as crypto from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
-import * as path from "node:path";
-import { UPLOAD_DIR } from "@/lib/image-bed/constants";
+import { bedPaths, decodeImage, writeBedFiles } from "@/lib/image-bed/ingest";
 import { indexLinkedStorageImage } from "@/lib/image-bed/linked-storage";
 import { publishLinkedCopy } from "@/lib/image-bed/linked-copy";
-import {
-  canonicalImageMime,
-  extractMetadata,
-  generateThumbnail,
-  MAX_IMAGE_PIXELS,
-} from "@/lib/image/service";
 import { logError } from "@/lib/logging";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { seesAllCustomers, teamWhere } from "@/lib/auth/team-scope";
@@ -107,41 +98,10 @@ export async function completeImageUpload(session: SessionPayload, sessionId: st
 
     const { filename } = existing;
 
-    // Mirror the single-shot /api/images/upload/route.ts pipeline.
-    const checksum = crypto
-      .createHash("sha256")
-      .update(assembled)
-      .digest("hex");
-
-    let imgWidth: number | null = null;
-    let imgHeight: number | null = null;
-    let detectedMime = "application/octet-stream";
-    let detectedFormat: string;
-    try {
-      const meta = await extractMetadata(assembled);
-      if (!meta.format || meta.format === "svg" || meta.width <= 0 || meta.height <= 0) throw new Error("Invalid image dimensions or format");
-      // Decompression-bomb guard (see single-shot route). Reject gigapixel
-      // dimensions with a clear message before running the variant encoders.
-      if (meta.width * meta.height > MAX_IMAGE_PIXELS) {
-        throw new ValidationError(t("api.image.dimensionsTooLarge", locale));
-      }
-      imgWidth = meta.width || null;
-      imgHeight = meta.height || null;
-      // Persist sharp's byte-sniffed MIME, not the session-declared type.
-      detectedMime = canonicalImageMime(meta.format);
-      detectedFormat = meta.format;
-    } catch (err) {
-      if (err instanceof ValidationError) throw err;
-      throw new ValidationError(t("api.image.invalidImage", locale));
-    }
-
-    // Match the direct upload path: variants must never overwrite the original.
-    const storageKey = `${crypto.randomUUID()}.${detectedFormat}`;
-    const ext = path.extname(storageKey).toLowerCase();
-    const base = path.basename(storageKey, ext);
-    const thumbName = `${base}_thumb.webp`;
-    const originalPath = path.join(UPLOAD_DIR, storageKey);
-    const thumbPath = path.join(UPLOAD_DIR, thumbName);
+    const decoded = await decodeImage(assembled, locale);
+    const { checksum, mime: detectedMime } = decoded;
+    const paths = bedPaths(decoded.format);
+    const { storageKey, originalPath, thumbPath } = paths;
 
     let linkedStorageRelativePath: string | null = null;
     let linkedStorageNode: StorageFileNode | null = null;
@@ -163,22 +123,7 @@ export async function completeImageUpload(session: SessionPayload, sessionId: st
       linkedStorageNode = node;
     }
     await lease.beforeWrite({ kind: "image", storageKey, checksum, paths: [originalPath, thumbPath], storageNodeId: existing.storageNodeId, relativePath: linkedStorageRelativePath });
-    await mkdir(UPLOAD_DIR, { recursive: true });
-
-    {
-      const [originalResult] = await Promise.allSettled([
-        writeFile(originalPath, assembled),
-        (async () => {
-          try {
-            const thumb = await generateThumbnail(assembled);
-            await writeFile(thumbPath, thumb);
-          } catch (err) {
-            logError("media-upload:thumbnail-failed", err);
-          }
-        })(),
-      ]);
-      if (originalResult.status === "rejected") throw originalResult.reason;
-    }
+    await writeBedFiles(paths, assembled);
 
     let linkedVersion: string | null = null;
     if (linkedStorageNode && linkedStorageRelativePath) {
@@ -194,8 +139,8 @@ export async function completeImageUpload(session: SessionPayload, sessionId: st
           storageKey,
           mimeType: detectedMime,
           sizeBytes: assembled.byteLength,
-          width: imgWidth,
-          height: imgHeight,
+          width: decoded.width,
+          height: decoded.height,
           checksum,
           isPublic: false,
           storageNodeId: linkedStorageRelativePath ? existing.storageNodeId : undefined,
