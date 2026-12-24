@@ -7,8 +7,6 @@ import {
   aiOpsTriggerSchema,
 } from "./ops/schema";
 
-export { approveRecommendationSchema } from "./ops/schema";
-
 export const knowledgeDocumentPageSchema = z.object({
   offset: z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().nonnegative().max(2_147_483_647)).optional(),
 });

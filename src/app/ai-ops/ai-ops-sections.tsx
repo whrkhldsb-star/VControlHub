@@ -391,18 +391,14 @@ export function AiOpsLogsSection({
 export function AiOpsDetailSection({
 	selectedLog,
 	canManage,
-	canAutonomous,
 	executing,
-	onApproveAction,
 	onExecuteAction,
 	t,
 }: {
 	selectedLog: AiOpsLogRecord;
 	canManage: boolean;
-	canAutonomous: boolean;
 	executing: string | null;
-	onApproveAction: (logId: string, actionId: string) => void;
-	onExecuteAction: (logId: string, actionId: string, forceAutonomous: boolean) => void;
+	onExecuteAction: (logId: string, actionId: string) => void;
 	t: T;
 }) {
 	const { locale } = useI18n();
@@ -464,8 +460,7 @@ export function AiOpsDetailSection({
 										</div>
 										{canManage && !hasReceipt(action) && (
 											<RecommendationControls key={selectedLog.id} logId={selectedLog.id} action={action}
-												canAutonomous={canAutonomous} busy={executing !== null}
-												onApprove={onApproveAction} onExecute={onExecuteAction} />
+												busy={executing !== null} onExecute={onExecuteAction} />
 										)}
 									</li>
 								))}

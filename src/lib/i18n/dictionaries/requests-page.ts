@@ -120,7 +120,6 @@ export const zh: Record<string, string> = {
 	"requestsPage.aiBanner.title": "有待确认的 AI 提议",
 	"requestsPage.aiBanner.body": "你有 {count} 条 AI 提议在 AI 助手中等待确认。请在提出它们的对话中确认，这里不处理。",
 	"requestsPage.aiBanner.open": "打开 AI 助手",
-	"requestsPage.aiOps.pending": "{count} 条智能运维建议待处理",
 
 	// page.tsx request card details (RSC)
 	"requestsPage.card.approvalOnly": "仅审批人可查看命令内容",
@@ -322,7 +321,6 @@ export const en: Record<string, string> = {
 	"requestsPage.aiBanner.title": "Unconfirmed AI proposals",
 	"requestsPage.aiBanner.body": "You have {count} unconfirmed AI {count|proposal|proposals} waiting in the AI assistant. Confirm them in the conversation that proposed them; they are not approved here.",
 	"requestsPage.aiBanner.open": "Open AI assistant",
-	"requestsPage.aiOps.pending": "{count} AI ops {count|recommendation|recommendations} pending",
 
 	// page.tsx request card details
 	"requestsPage.card.approvalOnly": "Only approvers can view the command content",

@@ -31,7 +31,6 @@ export default async function AiOpsPage() {
 	// Without this a custom role granted `ai:ops:read` reads other teams'
 	// fleet health straight off the server-rendered page.
 	assertAiOpsPlatformReader(session);
-	const canAutonomous = sessionHasPermission(session, "ai:ops:autonomous");
 	const canChatAi = sessionHasPermission(session, "ai:chat");
 	const canManageAi = sessionHasPermission(session, "ai:manage");
 	const canManageAlerts = sessionHasPermission(session, "notification:manage");
@@ -56,7 +55,6 @@ export default async function AiOpsPage() {
 				providerOptions={providerOptions}
 				storedProvider={storedProvider}
 				canManage={canManage}
-				canAutonomous={canAutonomous}
 				canChatAi={canChatAi}
 				canManageAi={canManageAi}
 				canManageAlerts={canManageAlerts}

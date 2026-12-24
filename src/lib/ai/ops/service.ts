@@ -22,7 +22,7 @@ import type {
 	AiOpsStatus,
 	AiOpsTriggerType,
 } from "./types";
-import { AI_OPS_ACTION_LEASE_MS, AI_OPS_SAFE_AUTONOMOUS_ACTIONS } from "./types";
+import { AI_OPS_ACTION_LEASE_MS } from "./types";
 import { executeAiOpsAction } from "./action-executor";
 import { t } from "@/lib/i18n/service-translations";
 import { parseProviderHealth, type AiOpsProviderHealth } from "./provider-health";
@@ -128,20 +128,6 @@ function toAiOpsLogWhere(input: AiOpsLogFilters) {
 		status: input.status,
 		triggerType: input.triggerType,
 	};
-}
-
-/**
- * The newest scan's actions that still await approval on /ai-ops. Each scan suggests what is needed now, so an older
- * one's suggestions are superseded: counted together, one server that stays offline added one every day.
- */
-export async function countPendingAiOpsRecommendations(): Promise<number> {
-	const newest = await prisma.aiOpsLog.findFirst({
-		where: { mode: "recommendation", status: { in: ["ok", "warning"] } },
-		orderBy: { createdAt: "desc" },
-		select: { actions: true },
-	});
-	const actions = parseActions(newest?.actions ?? [], "recommendation") as AiOpsRecommendedAction[];
-	return actions.filter((action) => action.requiresApproval && !action.approvedAt && !action.executedAt).length;
 }
 
 export async function listAiOpsLogs(
@@ -263,8 +249,6 @@ export async function completeScan(
 export interface ExecuteRecommendationInput {
 	logId: string;
 	actionId: string;
-	/** When true, attempt to execute even if mode is recommendation. */
-	forceAutonomous?: boolean;
 }
 
 export interface ExecuteRecommendationResult {
@@ -272,66 +256,6 @@ export interface ExecuteRecommendationResult {
 	executed: boolean;
 	errorMessage?: string;
 	action?: AiOpsExecutedAction;
-}
-
-/** Normal execution of high-risk recommendations requires this recorded approval. */
-export async function approveRecommendation(input: {
-	approvedBy: string;
-	logId: string;
-	actionId: string;
-}): Promise<{ ok: boolean; errorMessage?: string }> {
-	const log = await prisma.aiOpsLog.findUnique({ where: { id: input.logId } });
-	if (!log) {
-		return { ok: false, errorMessage: apiCopy("apiCopy.log.not.found.5f8bc7f1") };
-	}
-	const actions = parseActions(log.actions, log.mode as AiOpsMode);
-	const match = actions.find(
-		(a) => (a as { id: string }).id === input.actionId,
-	) as AiOpsRecommendedAction | undefined;
-	if (!match) {
-		return { ok: false, errorMessage: apiCopy("apiCopy.recommendation.not.found.40263f52") };
-	}
-	if (!match.requiresApproval) {
-		return { ok: false, errorMessage: apiCopy("apiCopy.this.recommendation.does.not.require.approval.e92dc5bf") };
-	}
-	if (match.executedAt || match.leaseId || match.executed || match.result === "needs_manual_review") {
-		const message = match.result === "needs_manual_review" ? "backend.ai.actionInterrupted"
-			: match.result === "in_progress" ? "backend.ai.recommendationInProgress" : "backend.ai.recommendationAlreadyExecuted";
-		return { ok: false, errorMessage: t(message) };
-	}
-
-	// Atomic compare-and-swap: guard against two approvers acting on the
-	// same recommendation near-simultaneously (race loss). Use updatedAt
-	// as the optimistic-lock version token — updateMany only matches if
-	// no other write has touched the row since our read.
-	const actionsAsPlain = actions as { id: string; approved?: boolean; requiresApproval?: boolean }[];
-	if (Boolean(actionsAsPlain.find((a) => a.id === input.actionId)?.approved)) {
-		return { ok: false, errorMessage: apiCopy("apiCopy.this.recommendation.has.already.been.approved.e2dce49a") };
-	}
-
-	const updatedActions = actions.map((a) => {
-		if ((a as { id: string }).id === input.actionId) {
-			return { ...a, approved: true, approvedBy: input.approvedBy, approvedAt: new Date().toISOString(), approvalNeedsReview: false } as AiOpsRecommendedAction;
-		}
-		return a;
-	});
-
-	const claimed = await prisma.aiOpsLog.updateMany({
-		where: { id: log.id, updatedAt: log.updatedAt },
-		data: {
-			updatedAt: nextVersion(log.updatedAt),
-			actions: toJsonValue(updatedActions),
-		},
-	});
-
-	if (claimed.count === 0) {
-		return {
-			ok: false,
-			errorMessage: apiCopy("apiCopy.this.recommendation.was.just.approved.by.another.approver.please.562cacad"),
-		};
-	}
-
-	return { ok: true };
 }
 
 export async function executeRecommendation(
@@ -367,23 +291,6 @@ export async function executeRecommendation(
 				errorMessage: t(inProgress ? "backend.ai.recommendationInProgress" : "backend.ai.recommendationAlreadyExecuted"),
 			};
 		}
-	}
-
-	const safeSet = new Set<string>(AI_OPS_SAFE_AUTONOMOUS_ACTIONS);
-	const isSafe = safeSet.has(match.action);
-	if (!input.forceAutonomous && match.requiresApproval && !match.approved) {
-		return {
-			ok: true,
-			executed: false,
-			errorMessage: apiCopy("apiCopy.admin.approval.required.will.not.execute.automatically.97005455"),
-		};
-	}
-	if (input.forceAutonomous && !isSafe) {
-		return {
-			ok: true,
-			executed: false,
-			errorMessage: apiCopy("apiCopy.action.is.not.in.the.autonomous.safe.set.manual.execution.requir.54b8adc7", { v0: String(match.action) }),
-		};
 	}
 
 	const claimedAt = new Date();

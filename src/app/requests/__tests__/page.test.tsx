@@ -107,10 +107,6 @@ vi.mock("@/lib/ai/hosted-service", () => ({
   getPendingActionPage: vi.fn(),
 }));
 
-vi.mock("@/lib/ai/ops/service", () => ({
-  countPendingAiOpsRecommendations: vi.fn(async () => 0),
-}));
-
 vi.mock("@/lib/command/approval-policy-settings", () => ({
   getApprovalPolicySettings: vi.fn(async () => ({
     commandApprovalPolicy: "never",
@@ -126,7 +122,6 @@ import RequestsPage from "../page";
 import { getApprovalPolicySettings } from "@/lib/command/approval-policy-settings";
 import { getCommandRequestForViewer, listCommandRequestPage } from "@/lib/command/service";
 import { getPendingActionPage } from "@/lib/ai/hosted-service";
-import { countPendingAiOpsRecommendations } from "@/lib/ai/ops/service";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { requirePagePermission } from "@/lib/auth/page-guard";
 
@@ -151,7 +146,6 @@ describe("RequestsPage", () => {
     vi.mocked(sessionHasPermission).mockReturnValue(true);
     listPage().mockResolvedValue(basePage());
     vi.mocked(getPendingActionPage).mockResolvedValue({ total: 1, nextCursor: null, actions: [pendingProposal] } as never);
-    vi.mocked(countPendingAiOpsRecommendations).mockResolvedValue(0);
     vi.mocked(getCommandRequestForViewer).mockResolvedValue(null);
     vi.mocked(getApprovalPolicySettings).mockResolvedValue({
       commandApprovalPolicy: "never",
@@ -289,22 +283,7 @@ describe("RequestsPage", () => {
     expect(card).not.toHaveTextContent(incorrect);
   });
 
-  it("links platform admins to pending AI ops recommendations", async () => {
-    vi.mocked(countPendingAiOpsRecommendations).mockResolvedValueOnce(3);
-    const admin = render(await RequestsPage({}));
-    const link = screen.getByRole("link", { name: /3 条智能运维建议待处理/ });
-    expect(link).toHaveAttribute("href", "/ai-ops");
-    admin.unmount();
-
-    // Without platform scope (team:manage) the AI ops records are not this account's to read.
-    permitOnly(["command:read", "command:approve", "ai:ops:read", "ai:chat"]);
-    vi.mocked(countPendingAiOpsRecommendations).mockClear();
-    render(await RequestsPage({}));
-    expect(countPendingAiOpsRecommendations).not.toHaveBeenCalled();
-    expect(screen.queryByRole("link", { name: /智能运维建议/ })).not.toBeInTheDocument();
-  });
-
-  it("hides the AI ops link when nothing is pending", async () => {
+  it("has no AI ops link: a recommendation waits for nobody", async () => {
     render(await RequestsPage({}));
     expect(screen.queryByRole("link", { name: /智能运维建议/ })).not.toBeInTheDocument();
   });

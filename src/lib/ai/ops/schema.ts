@@ -82,12 +82,6 @@ export const triggerAiOpsScanSchema = z.object({
 /** Schema for the body of an "execute recommendation" call. */
 export const executeRecommendationSchema = z.object({
 	actionId: z.string().min(1, "actionId is required"),
-	forceAutonomous: z.boolean().optional(),
-});
-
-/** Schema for the body of an "approve recommendation" call. */
-export const approveRecommendationSchema = z.object({
-	actionId: z.string().min(1, "actionId is required"),
 });
 
 /** Schema for the body of a "set mode" settings call.

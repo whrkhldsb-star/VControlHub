@@ -1,7 +1,6 @@
 import { requirePagePermission } from "@/lib/auth/page-guard";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { getPendingActionPage } from "@/lib/ai/hosted-service";
-import { countPendingAiOpsRecommendations } from "@/lib/ai/ops/service";
 import {
 	getCommandRequestForViewer,
 	listCommandRequestPage,
@@ -15,7 +14,6 @@ import { aiConversationHref } from "@/lib/ui/deep-links";
 import { BatchReviewToolbar } from "./batch-review-toolbar";
 import { PageShell, PageHeader, EmptyState, ListPanel } from "@/components/page-shell";
 import { ButtonLink } from "@/components/action-button";
-import { StatusBadge } from "@/components/status-badge";
 import { TabNav } from "@/components/ui-primitives";
 import { getServerLocale, t } from "@/lib/i18n/translations";
 import { localizeRequestTitle } from "@/lib/i18n/request-title";
@@ -92,14 +90,11 @@ export default async function RequestsPage({ searchParams }: { searchParams?: Pr
 	};
 
 	const canChatAi = sessionHasPermission(session, "ai:chat");
-	// AI ops records are cross-customer: their page is for platform admins (assertAiOpsPlatformReader).
-	const canSeeAiOps = sessionHasPermission(session, "ai:ops:read") && sessionHasPermission(session, "team:manage");
-	const [{ requests, nextCursor, pendingCount }, aiPending, focusedRequest, pendingAiOpsCount, policies] = await Promise.all([
+	const [{ requests, nextCursor, pendingCount }, aiPending, focusedRequest, policies] = await Promise.all([
 		listCommandRequestPage(session, cursor, 20, { filter: tab, ...(origin ? { origin } : {}) }),
 		// Only to count the requester's unconfirmed proposals: they are confirmed in their conversation, not here.
 		canChatAi ? getPendingActionPage(session).catch(() => null) : Promise.resolve(null),
 		requestedId ? getCommandRequestForViewer(session, requestedId) : Promise.resolve(null),
-		canSeeAiOps ? countPendingAiOpsRecommendations().catch(() => 0) : Promise.resolve(0),
 		getApprovalPolicySettings(),
 	]);
 	const awaitsThisReviewer = (request: { status: string; runInitiatorId: string | null; requester: { id: string } }) =>
@@ -157,14 +152,7 @@ export default async function RequestsPage({ searchParams }: { searchParams?: Pr
 			eyebrow={t("requestsPage.eyebrow", locale)}
 			title={t("requestsPage.title", locale)}
 			description={t(canApprove ? "requestsPage.desc" : canCreateCommands ? "requestsPage.descSubmitter" : "requestsPage.descReadOnly", locale)}
-		>
-				{pendingAiOpsCount > 0 ? (
-					<ButtonLink href="/ai-ops" size="sm" variant="secondary" data-ai-ops-pending={pendingAiOpsCount}>
-						<StatusBadge tone="warning">{pendingAiOpsCount}</StatusBadge>
-						{t("requestsPage.aiOps.pending", locale, { count: pendingAiOpsCount })}
-					</ButtonLink>
-				) : null}
-			</PageHeader>
+		/>
 			{/* The requester's unconfirmed AI proposals are confirmed in the conversation that made them: a pointer,
 			    not a second set of cards that approved the same actions out of their context. */}
 			{pendingHostedActionCount > 0 ? (

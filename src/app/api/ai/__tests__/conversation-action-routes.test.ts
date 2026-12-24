@@ -23,7 +23,7 @@ vi.mock("@/lib/http/rate-limit-presets", () => ({
 const mocks = vi.hoisted(() => ({
 	getConversationById: vi.fn(), updateConversation: vi.fn(), deleteConversation: vi.fn(), clearConversationMessages: vi.fn(),
 	approveHostedAction: vi.fn(), confirmHostedAction: vi.fn(), rejectHostedAction: vi.fn(),
-	fetchModelsFromCredentials: vi.fn(), getAiOpsLog: vi.fn(), approveRecommendation: vi.fn(), auditUserAction: vi.fn(),
+	fetchModelsFromCredentials: vi.fn(), getAiOpsLog: vi.fn(), auditUserAction: vi.fn(),
 	hostedFindUnique: vi.fn(),
 }));
 vi.mock("@/lib/ai/service", async (original) => {
@@ -31,14 +31,13 @@ vi.mock("@/lib/ai/service", async (original) => {
 	return { ...actual, getConversationById: mocks.getConversationById, updateConversation: mocks.updateConversation, deleteConversation: mocks.deleteConversation, clearConversationMessages: mocks.clearConversationMessages, serializeConversation: (c: unknown) => c, fetchModelsFromCredentials: mocks.fetchModelsFromCredentials };
 });
 vi.mock("@/lib/ai/hosted-service", () => ({ approveHostedAction: mocks.approveHostedAction, confirmHostedAction: mocks.confirmHostedAction, rejectHostedAction: mocks.rejectHostedAction }));
-vi.mock("@/lib/ai/ops/service", () => ({ getAiOpsLog: mocks.getAiOpsLog, approveRecommendation: mocks.approveRecommendation }));
+vi.mock("@/lib/ai/ops/service", () => ({ getAiOpsLog: mocks.getAiOpsLog }));
 vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
 vi.mock("@/lib/db", () => ({ prisma: { aiHostedAction: { findUnique: mocks.hostedFindUnique } } }));
 
 const conversation = await import("../conversations/[id]/route");
 const hosted = await import("../hosted-actions/[id]/route");
 const opsLog = await import("../ops/logs/[id]/route");
-const approve = await import("../ops/logs/[id]/approve/route");
 const probe = await import("../models/probe/route");
 const req = (method: string, url: string, body?: unknown) =>
 	new Request(url, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -53,7 +52,6 @@ describe("AI conversation, hosted action and ops log routes", () => {
 		mocks.hostedFindUnique.mockResolvedValue({ id: "c_1", status: "APPROVED" });
 		mocks.rejectHostedAction.mockResolvedValue({ id: "c_1", status: "REJECTED" });
 		mocks.getAiOpsLog.mockResolvedValue({ id: "c_1" });
-		mocks.approveRecommendation.mockResolvedValue({ ok: true });
 	});
 
 	it("conversation routes are per user: the owner id always comes from the session", async () => {
@@ -142,16 +140,11 @@ describe("AI conversation, hosted action and ops log routes", () => {
 		expect((await probe.POST(req("POST", "http://local/api/ai/models/probe", {}))).status).toBe(400);
 	});
 
-	it("ops log reads are platform-only and approvals are audited", async () => {
+	it("ops log reads are platform-only", async () => {
 		expect((await opsLog.GET(req("GET", "http://local/api/ai/ops/logs/c_1"), { params })).status).toBe(403);
 		routeSession.current = platformSession({ permissions: ["ai:ops:read", "ai:ops:manage"] });
 		expect(await (await opsLog.GET(req("GET", "http://local/api/ai/ops/logs/c_1"), { params })).json()).toEqual({ log: { id: "c_1" } });
 		mocks.getAiOpsLog.mockResolvedValueOnce(null);
 		expect((await opsLog.GET(req("GET", "http://local/api/ai/ops/logs/c_1"), { params })).status).toBe(404);
-
-		const approved = await approve.POST(req("POST", "http://local/api/ai/ops/logs/c_1/approve", { actionId: "a1" }), { params });
-		expect(await approved.json()).toEqual({ result: { ok: true } });
-		expect(mocks.approveRecommendation).toHaveBeenCalledWith({ logId: "c_1", actionId: "a1", approvedBy: "u_admin" });
-		expect(mocks.auditUserAction).toHaveBeenCalledWith("u_admin", "ai.ops.recommendation.approve", expect.objectContaining({ logId: "c_1", actionId: "a1", ok: true }), undefined, null);
 	});
 });

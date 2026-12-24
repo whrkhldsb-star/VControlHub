@@ -7,7 +7,7 @@ import { listAuditLogs } from "@/lib/audit/service";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { executeScanAction } from "../action-executor";
 import { planJobCleanup, pruneAiOpsLogs, pruneReviewedJobs } from "../retention";
-import { approveRecommendation, executeRecommendation, findCompletedScanForJob, getAiOpsLog, listAiOpsLogs, SCAN_LEASE_LOST } from "../service";
+import { executeRecommendation, findCompletedScanForJob, getAiOpsLog, SCAN_LEASE_LOST } from "../service";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("AI Ops durable actions (PostgreSQL)", () => {
@@ -92,14 +92,14 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("AI Ops dura
     expect(await receipt()).toMatchObject({ jobId, jobStatus: "FAILED" });
   });
 
-  it("rejects approval after forced execution and preserves the original receipt", async () => {
-    const logId = prefix + "-forced";
-    const action = { ...alert("-forced"), requiresApproval: true };
+  it("runs a recommendation an older scan wanted approved first, and keeps its receipt", async () => {
+    const logId = prefix + "-older";
+    const action = { ...alert("-older"), requiresApproval: true };
     await prisma.aiOpsLog.create({ data: { id: logId, mode: "recommendation", triggerType: "manual", status: "warning", actions: [action] } });
-    expect(await executeRecommendation({ logId, actionId: action.id, forceAutonomous: true })).toMatchObject({ executed: true });
+    expect(await executeRecommendation({ logId, actionId: action.id })).toMatchObject({ executed: true });
     const before = (await getAiOpsLog(logId))!.actions;
-    expect(before[0]?.leaseId).toBeTruthy();
-    expect(await approveRecommendation({ logId, actionId: action.id, approvedBy: prefix })).toMatchObject({ ok: false });
+    expect(before[0]).toMatchObject({ executed: true, jobId: expect.any(String) });
+    expect(await executeRecommendation({ logId, actionId: action.id })).toMatchObject({ executed: false });
     expect((await getAiOpsLog(logId))!.actions).toEqual(before);
   });
 
@@ -217,13 +217,4 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("AI Ops dura
     expect(await prisma.job.count({ where: { type } })).toBe(201);
   });
 
-  it("stores the approving actor and time", async () => {
-    const logId = prefix + "-approval";
-    const actions = [{ ...alert("-new"), requiresApproval: true }];
-    await prisma.aiOpsLog.create({ data: { id: logId, triggerType: "manual", mode: "recommendation", status: "warning", actions } });
-    expect((await approveRecommendation({ logId, actionId: actions[0]!.id, approvedBy: prefix })).ok).toBe(true);
-    const saved = (await getAiOpsLog(logId))!;
-    expect(saved.actions[0]).toMatchObject({ approved: true, approvedBy: prefix, approvedAt: expect.any(String), approvalNeedsReview: false });
-    expect((await listAiOpsLogs()).find((log) => log.id === logId)?.actions).toEqual(saved.actions);
-  });
 });

@@ -43,14 +43,10 @@ export const zh: Record<string, string> = {
 	"aiOpsPage.actions.scanning": "扫描中…",
 	"aiOpsPage.actions.saving": "保存中…",
 	"aiOpsPage.actions.execute": "执行",
-	"aiOpsPage.actions.forceAutonomous": "单次自主执行",
-	"aiOpsPage.actions.approve": "批准",
 	"aiOpsPage.actions.empty": "暂无扫描记录",
 	"aiOpsPage.actions.emptyFiltered": "没有符合筛选条件的扫描记录",
 	"aiOpsPage.actions.emptyHint": "每天 02:00 自动扫描一次，也可以现在扫描。",
 	"aiOpsPage.actions.triggerFailed": "扫描触发失败",
-	"aiOpsPage.actions.approvedReady": "已审批，可点击执行",
-	"aiOpsPage.actions.approvalFailed": "审批失败",
 	"aiOpsPage.actions.executeFailed": "执行推荐项失败",
 	"aiOpsPage.actions.loadFailed": "加载 AI 运维记录失败",
 	// Filters
@@ -107,7 +103,6 @@ export const zh: Record<string, string> = {
 	"aiOpsPage.execute.alert": "重新评估告警规则，可能发送通知。产生新告警事件时，会提交该告警规则联动的 Playbook。",
 	"aiOpsPage.execute.cleanup": "永久删除本次巡检确认的过期任务记录，最多 {count} 条。",
 	"aiOpsPage.execute.single": "仅提交本次操作。",
-	"aiOpsPage.execute.once": "仅对本项使用自主运维权限，可跳过单独批准。后续巡检仍按已保存的模式运行。",
 	"aiOpsPage.execute.confirm": "确认执行",
 	"aiOpsPage.signal.sample": "采样于 {time}",
 	"aiOpsPage.signal.more": "另有 {count} 台可查看",
@@ -151,7 +146,6 @@ export const zh: Record<string, string> = {
 	"aiOpsPage.detail.errorMessage": "错误信息",
 	"aiOpsPage.detail.durationMs": "{ms} 毫秒",
 	// Execute result messages
-	"aiOpsPage.execute.requiresApproval": "需要管理员审批，不会自动执行",
 	// Settings (placeholder — full settings UI is Tick 3)
 	"aiOpsPage.settings.title": "AI 运维设置",
 	"aiOpsPage.settings.mode": "运行模式",
@@ -204,14 +198,10 @@ export const en: Record<string, string> = {
 	"aiOpsPage.actions.scanning": "Scanning…",
 	"aiOpsPage.actions.saving": "Saving…",
 	"aiOpsPage.actions.execute": "Execute",
-	"aiOpsPage.actions.forceAutonomous": "Run autonomously once",
-	"aiOpsPage.actions.approve": "Approve",
 	"aiOpsPage.actions.empty": "No scan records yet",
 	"aiOpsPage.actions.emptyFiltered": "No scans match these filters",
 	"aiOpsPage.actions.emptyHint": "A scan runs every day at 02:00, and you can run one now.",
 	"aiOpsPage.actions.triggerFailed": "Failed to trigger scan",
-	"aiOpsPage.actions.approvedReady": "Approved, ready to execute",
-	"aiOpsPage.actions.approvalFailed": "Approval failed",
 	"aiOpsPage.actions.executeFailed": "Failed to execute recommendation",
 	"aiOpsPage.actions.loadFailed": "Failed to load AI ops logs",
 	// Filters
@@ -268,7 +258,6 @@ export const en: Record<string, string> = {
 	"aiOpsPage.execute.alert": "Re-evaluate alert rules. This may send notifications. A new incident also runs the playbooks linked to its alert rule.",
 	"aiOpsPage.execute.cleanup": "Permanently delete up to {count} expired job {count|record|records} identified in this scan.",
 	"aiOpsPage.execute.single": "Submit this action once.",
-	"aiOpsPage.execute.once": "Use autonomous permission to bypass separate approval for this action only. Future scans keep the saved mode.",
 	"aiOpsPage.execute.confirm": "Confirm execution",
 	"aiOpsPage.signal.sample": "Sampled {time}",
 	"aiOpsPage.signal.more": "Show {count} more {count|server|servers}",
@@ -312,7 +301,6 @@ export const en: Record<string, string> = {
 	"aiOpsPage.detail.errorMessage": "Error message",
 	"aiOpsPage.detail.durationMs": "{ms} ms",
 	// Execute result messages
-	"aiOpsPage.execute.requiresApproval": "Requires admin approval; will not auto-execute",
 	// Settings (placeholder — full settings UI is Tick 3)
 	"aiOpsPage.settings.title": "AI ops settings",
 	"aiOpsPage.settings.mode": "Operating mode",

@@ -50,17 +50,13 @@ describe("POST /api/ai/ops/logs/[id]/execute", () => {
 	it("executes a recommendation and audits the outcome", async () => {
 		const res = await post({ actionId: "a1" });
 		expect(res.status).toBe(200);
-		expect(mocks.executeRecommendation).toHaveBeenCalledWith({ logId: "log_1", actionId: "a1", forceAutonomous: undefined });
-		expect(mocks.auditUserAction).toHaveBeenCalledWith("u_cust", "ai.ops.recommendation.execute", expect.objectContaining({ logId: "log_1", actionId: "a1", forceAutonomous: false, executed: true }), undefined, null);
+		expect(mocks.executeRecommendation).toHaveBeenCalledWith({ logId: "log_1", actionId: "a1" });
+		expect(mocks.auditUserAction).toHaveBeenCalledWith("u_cust", "ai.ops.recommendation.execute", expect.objectContaining({ logId: "log_1", actionId: "a1", executed: true }), undefined, null);
 	});
 
-	it("refuses forceAutonomous without ai:ops:autonomous, and allows it with", async () => {
+	it("runs a recommendation with ai:ops:manage alone, whatever an older client asks for", async () => {
 		routeSession.current = platformSession({ permissions: ["ai:ops:manage"] });
-		expect((await post({ actionId: "a1", forceAutonomous: true })).status).toBe(403);
-		expect(mocks.executeRecommendation).not.toHaveBeenCalled();
-
-		routeSession.current = platformSession({ userId: "u_cust", username: "cust", currentTeamId: "team_1" });
 		expect((await post({ actionId: "a1", forceAutonomous: true })).status).toBe(200);
-		expect(mocks.executeRecommendation).toHaveBeenCalledWith(expect.objectContaining({ forceAutonomous: true }));
+		expect(mocks.executeRecommendation).toHaveBeenCalledWith({ logId: "log_1", actionId: "a1" });
 	});
 });

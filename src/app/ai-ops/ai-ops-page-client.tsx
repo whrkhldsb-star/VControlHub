@@ -61,7 +61,6 @@ type Props = {
 	/** What the saved provider setting points at; it may belong to another administrator, or be gone. */
 	storedProvider?: AiOpsStoredProvider | null;
 	canManage: boolean;
-	canAutonomous: boolean;
 	canChatAi?: boolean;
 	canManageAi?: boolean;
 	canManageAlerts?: boolean;
@@ -78,7 +77,6 @@ export function AiOpsPageClient({
 	providerOptions = [],
 	storedProvider = null,
 	canManage,
-	canAutonomous,
 	canChatAi = false,
 	canManageAi = false,
 	canManageAlerts = false,
@@ -288,17 +286,13 @@ export function AiOpsPageClient({
 	}, [remoteId, reloadExtra]);
 
 	const executeAction = useCallback(
-		async (logId: string, actionId: string, forceAutonomous: boolean) => {
+		async (logId: string, actionId: string) => {
 			if (!canManage) return;
-			if (forceAutonomous && !canAutonomous) {
-				addToast("error", t("aiOpsPage.actions.forceAutonomous"));
-				return;
-			}
 			setExecuting(actionId);
 			try {
 				const body = await api.post<{ result: { ok: boolean; executed: boolean; action?: AiOpsExecutedAction; errorMessage?: string } }>(
 					`/api/ai/ops/logs/${encodeURIComponent(logId)}/execute`,
-					{ actionId, forceAutonomous },
+					{ actionId },
 				);
 				const receipt = body.result.action;
 				if (receipt?.executed) {
@@ -315,8 +309,7 @@ export function AiOpsPageClient({
 					body.result.executed ? "success" : "info",
 					body.result.executed
 						? t(receipt?.jobId ? "aiOpsPage.receipt.queued" : "aiOpsPage.receipt.completed")
-						: (body.result.errorMessage ??
-							t("aiOpsPage.execute.requiresApproval")),
+						: (body.result.errorMessage ?? t("aiOpsPage.actions.executeFailed")),
 				);
 				await reloadSelection();
 			} catch (error) {
@@ -325,32 +318,7 @@ export function AiOpsPageClient({
 				setExecuting(null);
 			}
 		},
-		[canManage, canAutonomous, addToast, t, reloadSelection, setExtra],
-	);
-
-	const approveAction = useCallback(
-		async (logId: string, actionId: string) => {
-			if (!canManage) return;
-			setExecuting(actionId);
-			try {
-				const body = await api.post<{ result: { ok: boolean; errorMessage?: string } }>(
-					`/api/ai/ops/logs/${encodeURIComponent(logId)}/approve`,
-					{ actionId },
-				);
-				addToast(
-					body.result.ok ? "success" : "error",
-					body.result.ok
-						? t("aiOpsPage.actions.approvedReady")
-						: (body.result.errorMessage ?? t("aiOpsPage.actions.approvalFailed")),
-				);
-				await reloadSelection();
-			} catch (error) {
-				addToast("error", describeFailure(t("aiOpsPage.actions.approvalFailed"), error));
-			} finally {
-				setExecuting(null);
-			}
-		},
-		[canManage, addToast, t, reloadSelection],
+		[canManage, addToast, t, reloadSelection, setExtra],
 	);
 
 	useResourcePolling({
@@ -434,10 +402,8 @@ export function AiOpsPageClient({
 				<AiOpsDetailSection
 					selectedLog={selectedLog}
 					canManage={canManage}
-					canAutonomous={canAutonomous}
 					executing={executing}
-					onApproveAction={(logId, actionId) => void approveAction(logId, actionId)}
-					onExecuteAction={(logId, actionId, forceAutonomous) => void executeAction(logId, actionId, forceAutonomous)}
+					onExecuteAction={(logId, actionId) => void executeAction(logId, actionId)}
 					t={t}
 				/>
 			)}

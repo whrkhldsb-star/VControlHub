@@ -160,7 +160,6 @@ vi.mock("@/lib/health/service-alerts", () => ({
 
 import {
 	countAiOpsLogs,
-	countPendingAiOpsRecommendations,
 	completeScan,
 	createAiOpsLog,
 	executeRecommendation,
@@ -285,28 +284,20 @@ describe("AiOpsLog CRUD", () => {
 });
 
 describe("executeRecommendation — mode-aware action gating", () => {
-	it("returns ok=true with executed=false when requiresApproval is true", async () => {
+	it("runs a recommendation an older scan wanted approved first, as every recommendation runs now", async () => {
 		const log = await createAiOpsLog({ triggerType: "manual", mode: "recommendation" });
 		await completeScan({
 			logId: log.id,
 			status: "warning",
 			findings: [],
-			actions: [
-				{
-					id: "a1",
-					action: "command.execute:diagnose",
-					risk: "high",
-					requiresApproval: true,
-				},
-			],
+			actions: [{ id: "a1", action: "alert.evaluate", risk: "high", requiresApproval: true }],
 		});
 		const result = await executeRecommendation({ logId: log.id, actionId: "a1" });
-		expect(result.ok).toBe(true);
-		expect(result.executed).toBe(false);
-		expect(result.errorMessage).toMatch(/Admin approval required/);
+		expect(result).toMatchObject({ ok: true, executed: true });
+		expect(result.action?.result).toMatch(/Alert rule evaluation/);
 	});
 
-	it("executes immediately when action is in the autonomous safe-set and forceAutonomous", async () => {
+	it("executes immediately when action is in the autonomous safe-set", async () => {
 		const log = await createAiOpsLog({ triggerType: "manual", mode: "autonomous" });
 		const safe = AI_OPS_SAFE_AUTONOMOUS_ACTIONS[0] ?? "alert.evaluate";
 		// Autonomous-mode logs store the action with the executed-shape
@@ -325,18 +316,14 @@ describe("executeRecommendation — mode-aware action gating", () => {
 				},
 			],
 		});
-		const result = await executeRecommendation({
-			logId: log.id,
-			actionId: "a1",
-			forceAutonomous: true,
-		});
+		const result = await executeRecommendation({ logId: log.id, actionId: "a1" });
 		expect(result.ok).toBe(true);
 		expect(result.executed).toBe(true);
 		expect(result.action?.action).toBe(safe);
 		expect(result.action?.result).toMatch(/Alert rule evaluation/);
 	});
 
-	it("refuses forceAutonomous when action is not in the safe-set", async () => {
+	it("refuses an action outside the safe set", async () => {
 		const log = await createAiOpsLog({ triggerType: "manual", mode: "autonomous" });
 		await completeScan({
 			logId: log.id,
@@ -351,12 +338,7 @@ describe("executeRecommendation — mode-aware action gating", () => {
 				},
 			],
 		});
-		const result = await executeRecommendation({
-			logId: log.id,
-			actionId: "a1",
-			forceAutonomous: true,
-		});
-		expect(result.ok).toBe(true);
+		const result = await executeRecommendation({ logId: log.id, actionId: "a1" });
 		expect(result.executed).toBe(false);
 		expect(result.errorMessage).toMatch(/is not in the autonomous safe set/);
 	});
@@ -386,8 +368,8 @@ describe("executeRecommendation — mode-aware action gating", () => {
 		});
 
 		const results = await Promise.all([
-			executeRecommendation({ logId: log.id, actionId: "a1", forceAutonomous: true }),
-			executeRecommendation({ logId: log.id, actionId: "a1", forceAutonomous: true }),
+			executeRecommendation({ logId: log.id, actionId: "a1" }),
+			executeRecommendation({ logId: log.id, actionId: "a1" }),
 		]);
 
 		expect(results.filter((result) => result.executed)).toHaveLength(1);
@@ -408,8 +390,8 @@ describe("executeRecommendation — mode-aware action gating", () => {
 		});
 
 		const results = await Promise.all([
-			executeRecommendation({ logId: log.id, actionId: "a1", forceAutonomous: true }),
-			executeRecommendation({ logId: log.id, actionId: "a2", forceAutonomous: true }),
+			executeRecommendation({ logId: log.id, actionId: "a1" }),
+			executeRecommendation({ logId: log.id, actionId: "a2" }),
 		]);
 
 		expect(results.every((result) => result.executed)).toBe(true);
@@ -444,26 +426,6 @@ describe("executeRecommendation — mode-aware action gating", () => {
 			vi.useRealTimers();
 			executor.mockRestore();
 		}
-	});
-});
-
-describe("countPendingAiOpsRecommendations", () => {
-	it("counts what the newest scan suggests, not the same suggestion once per day", async () => {
-		const suggestion = { id: "server.offline.reco", action: "alert.evaluate", risk: "high", requiresApproval: true, reason: "offline" };
-		const scan = async (actions: unknown[], status = "warning") => {
-			const log = await createAiOpsLog({ triggerType: "scheduled", mode: "recommendation" });
-			Object.assign(store.logs.get(log.id)!, { status, actions });
-		};
-		expect(await countPendingAiOpsRecommendations()).toBe(0);
-		await scan([suggestion]);
-		await scan([suggestion, { ...suggestion, id: "resource.high-disk.reco" }]);
-		expect(await countPendingAiOpsRecommendations()).toBe(2);
-		await scan([{ ...suggestion, approvedAt: "2026-06-17T00:00:00.000Z", approved: true }]);
-		expect(await countPendingAiOpsRecommendations()).toBe(0);
-		await scan([], "error");
-		await scan([], "running");
-		await scan([suggestion]);
-		expect(await countPendingAiOpsRecommendations()).toBe(1);
 	});
 });
 

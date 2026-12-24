@@ -2,8 +2,8 @@
  * Smart AI ops — types.
  *
  * Built-in rules propose actions. In recommendation mode an operator
- * submits each one, with prior approval for high risk. Autonomous dispatch
- * is restricted to the safe set, independent of the provider's analysis.
+ * submits each one. Autonomous dispatch is restricted to the safe set,
+ * independent of the provider's analysis.
  *
  * Source of truth is the `ai_ops_logs` Prisma table. Every scan / manual
  * trigger / recommendation follow-up writes one row with a status.
@@ -71,7 +71,8 @@ export interface AiOpsRecommendedAction extends AiOpsActionScope {
 	risk: "low" | "medium" | "high";
 	requiresApproval: boolean;
 	reason?: string;
-	/** Set to true after an admin approves this recommendation for execution. */
+	// compat(remove by 2027-06-30): scans before 2026-12-22 asked a person to approve some recommendations first;
+	// their receipt still names who approved them, and when.
 	approved?: boolean;
 	approvedBy?: string | null;
 	approvedByName?: string;

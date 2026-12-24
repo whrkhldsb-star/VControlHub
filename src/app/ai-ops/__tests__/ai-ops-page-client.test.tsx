@@ -96,7 +96,7 @@ describe("AiOpsPageClient conditional render audit", () => {
 			consecutiveFailures: 0, failureKind: null, httpStatus: null, retryAt: null,
 		};
 		render(<AiOpsPageClient initialSummary={initialSummary} initialLogs={[log, makeLogWithAction("rules")]}
-			initialHasMore={false} initialTotal={2} initialSettings={initialSettings} canManage={false} canAutonomous={false} />);
+			initialHasMore={false} initialTotal={2} initialSettings={initialSettings} canManage={false} />);
 		expect(screen.getByText("On call · ops")).toBeTruthy();
 		expect(screen.getByText(/First check the backup/)).toBeTruthy();
 		fireEvent.click(screen.getAllByRole("button", { name: "查看详情" })[1]!);
@@ -114,7 +114,6 @@ describe("AiOpsPageClient conditional render audit", () => {
 				initialTotal={0}
 				initialSettings={initialSettings}
 				canManage={false}
-				canAutonomous={false}
 			/>,
 		);
 
@@ -152,7 +151,6 @@ describe("AiOpsPageClient conditional render audit", () => {
 					initialTotal={0}
 					initialSettings={initialSettings}
 					canManage={true}
-					canAutonomous={false}
 				/>,
 			);
 
@@ -180,7 +178,7 @@ describe("AiOpsPageClient conditional render audit", () => {
 				? { logs: [...logs].reverse(), total: 4, hasMore: false }
 				: { summary: initialSummary, jobStatus: "COMPLETED", logId: "requested" });
 			render(<AiOpsPageClient header={header} initialSummary={initialSummary} initialLogs={logs.slice(0, 2)}
-				initialHasMore={false} initialTotal={2} initialSettings={initialSettings} canManage canAutonomous={false} />);
+				initialHasMore={false} initialTotal={2} initialSettings={initialSettings} canManage />);
 			fireEvent.click(screen.getByRole("button", { name: "立即扫描" }));
 			await act(() => vi.advanceTimersByTimeAsync(0));
 			if (chooseOther) fireEvent.click(screen.getAllByRole("button", { name: "查看详情" })[2]!);
@@ -207,7 +205,6 @@ describe("AiOpsPageClient conditional render audit", () => {
 				initialTotal={0}
 				initialSettings={initialSettings}
 				canManage={true}
-				canAutonomous={false}
 			/>,
 		);
 
@@ -231,7 +228,6 @@ describe("AiOpsPageClient conditional render audit", () => {
 				initialTotal={0}
 				initialSettings={initialSettings}
 				canManage={false}
-				canAutonomous={false}
 			/>,
 		);
 
@@ -249,7 +245,6 @@ describe("AiOpsPageClient conditional render audit", () => {
 				initialTotal={0}
 				initialSettings={initialSettings}
 				canManage={true}
-				canAutonomous={false}
 			/>,
 		);
 
@@ -265,7 +260,7 @@ describe("AiOpsPageClient conditional render audit", () => {
 			approved: true, approvedByName: "On call", approvedAt: log.createdAt, executed: true, executedAt: log.createdAt,
 			jobId: "evaluation", jobStatus }];
 		render(<AiOpsPageClient initialSummary={initialSummary} initialLogs={[log]} initialHasMore={false}
-			initialTotal={1} initialSettings={initialSettings} canManage canAutonomous />);
+			initialTotal={1} initialSettings={initialSettings} canManage />);
 		const detail = within(screen.getByLabelText("ai-ops-detail"));
 		expect(detail.queryByRole("button")).toBeNull();
 		expect(detail.getByText(/On call/)).toBeTruthy();
@@ -285,19 +280,14 @@ describe("AiOpsPageClient conditional render audit", () => {
 				initialTotal={1}
 				initialSettings={initialSettings}
 				canManage={false}
-				canAutonomous={false}
 			/>,
 		);
 
-		// No execute / approve buttons rendered for the read-only viewer.
+		// No execute button rendered for the read-only viewer.
 		// The detail panel is identified via `aria-label="ai-ops-detail"`.
 		const detail = await screen.findByLabelText("ai-ops-detail");
 		await waitFor(() => {
 			expect(within(detail).queryByRole("button", { name: /^执行$/i })).toBeNull();
-			expect(within(detail).queryByRole("button", { name: /^批准$/i })).toBeNull();
-			expect(
-				within(detail).queryByRole("button", { name: /强制自主/i }),
-			).toBeNull();
 		});
 	});
 
@@ -313,7 +303,6 @@ describe("AiOpsPageClient conditional render audit", () => {
 				initialTotal={1}
 				initialSettings={initialSettings}
 				canManage={true}
-				canAutonomous={false}
 			/>,
 		);
 
@@ -331,29 +320,24 @@ describe("AiOpsPageClient conditional render audit", () => {
 		const log = makeLogWithAction();
 		log.actions[0]!.action = "alert.evaluate";
 		render(<AiOpsPageClient initialSummary={initialSummary} initialLogs={[log]} initialHasMore={false}
-			initialTotal={1} initialSettings={initialSettings} canManage canAutonomous />);
-		// Nothing has to be approved, so there is nothing to bypass either.
-		expect(screen.queryByRole("button", { name: "单次自主执行" })).toBeNull();
+			initialTotal={1} initialSettings={initialSettings} canManage />);
 		await user.click(screen.getByRole("button", { name: "执行" }));
 		expect(screen.getByText(/可能发送通知/)).toBeTruthy();
 		expect(api.post).not.toHaveBeenCalled();
 		await user.click(screen.getByRole("button", { name: "确认执行" }));
-		expect(api.post).toHaveBeenCalledWith("/api/ai/ops/logs/log-1/execute", { actionId: "action-log-1", forceAutonomous: false });
+		expect(api.post).toHaveBeenCalledWith("/api/ai/ops/logs/log-1/execute", { actionId: "action-log-1" });
 	});
 
-	it("runs an action of an older scan that waits for approval once, without saving autonomous mode", async () => {
+	it("runs an action an older scan wanted approved first like any other, with no approval to give", async () => {
 		const user = userEvent.setup();
 		const log = makeLogWithAction();
 		Object.assign(log.actions[0]!, { action: "alert.evaluate", risk: "high", requiresApproval: true });
 		render(<AiOpsPageClient initialSummary={initialSummary} initialLogs={[log]} initialHasMore={false}
-			initialTotal={1} initialSettings={initialSettings} canManage canAutonomous />);
-		expect(screen.getByRole("button", { name: "批准" })).toBeTruthy();
-		await user.click(screen.getByRole("button", { name: "单次自主执行" }));
-		expect(screen.getByText(/仅对本项使用自主运维权限/)).toBeTruthy();
-		expect(api.post).not.toHaveBeenCalled();
+			initialTotal={1} initialSettings={initialSettings} canManage />);
+		expect(screen.queryByRole("button", { name: "批准" })).toBeNull();
+		await user.click(screen.getByRole("button", { name: "执行" }));
 		await user.click(screen.getByRole("button", { name: "确认执行" }));
-		expect(api.post).toHaveBeenCalledWith("/api/ai/ops/logs/log-1/execute", { actionId: "action-log-1", forceAutonomous: true });
-		expect(api.patch).not.toHaveBeenCalled();
+		expect(api.post).toHaveBeenCalledWith("/api/ai/ops/logs/log-1/execute", { actionId: "action-log-1" });
 	});
 
 	it("loads the next history page from the API", async () => {
@@ -374,7 +358,6 @@ describe("AiOpsPageClient conditional render audit", () => {
 				initialTotal={21}
 				initialSettings={initialSettings}
 				canManage={false}
-				canAutonomous={false}
 			/>,
 		);
 
@@ -408,7 +391,6 @@ describe("AiOpsPageClient conditional render audit", () => {
 				initialTotal={21}
 				initialSettings={initialSettings}
 				canManage
-				canAutonomous={false}
 			/>,
 		);
 
@@ -444,7 +426,6 @@ describe("AiOpsPageClient conditional render audit", () => {
 				providerOptions={[{ id: "prov-mine", name: "My OpenAI", defaultModel: "gpt-x" }]}
 				storedProvider={{ id: "prov-other", name: "Team Claude", defaultModel: "claude-y", available: true, approved: true }}
 				canManage
-				canAutonomous={false}
 			/>,
 		);
 		const provider = screen.getByRole("combobox", { name: "AI 提供商" });
@@ -465,7 +446,7 @@ describe("AiOpsPageClient conditional render audit", () => {
 			<AiOpsPageClient initialSummary={initialSummary} initialLogs={initialLogs} initialHasMore={false} initialTotal={0}
 				initialSettings={{ ...initialSettings, providerId: "prov-other" }}
 				storedProvider={{ id: "prov-other", name: "Team Claude", defaultModel: "claude-y", available: true, approved: true }}
-				canManage={false} canAutonomous={false} />,
+				canManage={false} />,
 		);
 		expect(within(screen.getByLabelText("ai-ops-settings")).getByText("Team Claude · claude-y")).toBeInTheDocument();
 		view.unmount();
@@ -474,7 +455,7 @@ describe("AiOpsPageClient conditional render audit", () => {
 			<AiOpsPageClient initialSummary={initialSummary} initialLogs={initialLogs} initialHasMore={false} initialTotal={0}
 				initialSettings={{ ...initialSettings, providerId: "prov-gone" }}
 				storedProvider={{ id: "prov-gone", name: null, defaultModel: null, available: false, approved: false }}
-				canManage={false} canAutonomous={false} />,
+				canManage={false} />,
 		);
 		expect(within(screen.getByLabelText("ai-ops-settings")).getByText("prov-gone（已停用或已删除，扫描只用内置检查）")).toBeInTheDocument();
 	});
@@ -484,7 +465,7 @@ describe("AiOpsPageClient conditional render audit", () => {
 		const show = (storedProvider: { id: string; name: string | null; defaultModel: string | null; available: boolean; approved: boolean }, canManage = true) => render(
 			<AiOpsPageClient initialSummary={initialSummary} initialLogs={initialLogs} initialHasMore={false} initialTotal={0}
 				initialSettings={{ ...initialSettings, providerId: storedProvider.id }} providerOptions={canManage ? own : []}
-				storedProvider={storedProvider} canManage={canManage} canAutonomous={false} />,
+				storedProvider={storedProvider} canManage={canManage} />,
 		);
 		const notice = () => screen.queryByText("AI 分析已暂停")?.closest<HTMLElement>("[data-ai-ops-paused]") ?? null;
 
@@ -534,7 +515,7 @@ describe("AiOpsPageClient conditional render audit", () => {
 		});
 		const user = userEvent.setup();
 		render(
-			<AiOpsPageClient initialSummary={initialSummary} initialLogs={[]} initialHasMore={false} initialTotal={0} initialSettings={initialSettings} canManage={false} canAutonomous={false} />,
+			<AiOpsPageClient initialSummary={initialSummary} initialLogs={[]} initialHasMore={false} initialTotal={0} initialSettings={initialSettings} canManage={false} />,
 		);
 		const status = screen.getByRole("combobox", { name: "按状态筛选" });
 		await user.selectOptions(status, "ok");

@@ -5,7 +5,7 @@ import { prisma } from "@/lib/db";
 import { t } from "@/lib/i18n/service-translations";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 import { applyMigrationSql } from "@/test/helpers/migration-sql";
-import { approveRecommendation, executeRecommendation, getAiOpsLog } from "../service";
+import { executeRecommendation, getAiOpsLog } from "../service";
 
 const MIGRATION = "20261222010700_ai_ops_actions_before_recorded_approvals";
 
@@ -63,11 +63,10 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("AI Ops acti
     expect(approvedAction).toMatchObject(approved);
     expect((await getAiOpsLog(autonomousId))!.actions[0]).toMatchObject({ result: "needs_manual_review", errorMessage: expect.any(String) });
     for (const id of [prefix + "-evidence", prefix + "-unknown"]) {
-      expect((await executeRecommendation({ logId, actionId: id, forceAutonomous: true })).executed).toBe(false);
-      expect(await approveRecommendation({ logId, actionId: id, approvedBy: prefix })).toMatchObject({ ok: false });
+      expect((await executeRecommendation({ logId, actionId: id })).executed).toBe(false);
       expect(await alertJobs(id)).toBe(0);
     }
-    expect((await executeRecommendation({ logId: autonomousId, actionId: prefix + "-lease", forceAutonomous: true })).executed).toBe(false);
+    expect((await executeRecommendation({ logId: autonomousId, actionId: prefix + "-lease" })).executed).toBe(false);
     expect(await alertJobs(prefix + "-lease")).toBe(0);
 
     const before = await prisma.aiOpsLog.findMany({ where: { id: { startsWith: prefix } }, orderBy: { id: "asc" }, select: { id: true, actions: true } });

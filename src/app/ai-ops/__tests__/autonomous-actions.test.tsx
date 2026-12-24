@@ -21,8 +21,7 @@ const log: AiOpsLogRecord = {
 function Panel({ selectedLog = log }: { selectedLog?: AiOpsLogRecord }) {
 	const { t } = useI18n();
 	return <>
-		<AiOpsDetailSection t={t} selectedLog={selectedLog} canManage canAutonomous executing={null}
-			onApproveAction={vi.fn()} onExecuteAction={vi.fn()} />
+		<AiOpsDetailSection t={t} selectedLog={selectedLog} canManage executing={null} onExecuteAction={vi.fn()} />
 		<AiOpsSettingsSection settings={{ mode: "autonomous", providerId: null, scanScheduleHour: 2 }}
 			providerOptions={[]} editingProvider="" canManage savingSettings={false}
 			setSettings={vi.fn()} setEditingProvider={vi.fn()} onSaveSettings={vi.fn()} t={t} />
