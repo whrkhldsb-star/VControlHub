@@ -16,6 +16,7 @@ import { AI_OPS_DEFAULT_SCHEDULE_HOUR } from "@/lib/ai/ops/types";
 import { aiOpsModeSettingSchema } from "@/lib/ai/ops/schema";
 import { setManySettings } from "@/lib/settings/service";
 import { assertAiOpsPlatformReader } from "@/lib/ai/ops/authorization";
+import { readAiOpsSettingsView } from "@/lib/ai/ops/page-settings";
 import { auditUserAction } from "@/lib/auth/audit-log";
 import { prepareAiOpsProviderBinding, readAiOpsSettings } from "@/lib/ai/ops/provider-binding";
 import { jsonResponse } from "@/lib/http/json-response";
@@ -35,12 +36,7 @@ export async function GET(request: Request) {
 		},
 		async ({ session }) => {
 			assertAiOpsPlatformReader(session);
-			const { mode, providerId } = await readAiOpsSettings();
-			return jsonResponse({
-				mode: mode === "autonomous" ? "autonomous" : "recommendation",
-				providerId: providerId.trim() ? providerId : null,
-				scanScheduleHour: AI_OPS_DEFAULT_SCHEDULE_HOUR,
-			});
+			return jsonResponse(await readAiOpsSettingsView());
 		},
 	);
 }

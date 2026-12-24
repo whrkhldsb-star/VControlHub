@@ -1,24 +1,19 @@
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { SessionPayload } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
-import { getSetting } from "@/lib/settings/service";
-import { loadBoundAiOpsProvider } from "./provider-binding";
+import { loadBoundAiOpsProvider, readAiOpsSettings } from "./provider-binding";
 import { AI_OPS_DEFAULT_SCHEDULE_HOUR } from "./types";
 
-async function loadInitialSettings() {
-	const mode = await getSetting("ai.ops.mode");
-	const providerId = await getSetting("ai.ops.provider");
-	return {
-		mode: mode === "autonomous" ? ("autonomous" as const) : ("recommendation" as const),
-		providerId: providerId.trim() ? providerId : null,
-		scanScheduleHour: AI_OPS_DEFAULT_SCHEDULE_HOUR,
-	};
+/** The AI ops settings as the page and its API show them. */
+export async function readAiOpsSettingsView() {
+	const { mode, providerId } = await readAiOpsSettings();
+	return { mode, providerId: providerId || null, scanScheduleHour: AI_OPS_DEFAULT_SCHEDULE_HOUR };
 }
 
 export async function getAiOpsPageSettings(session: SessionPayload) {
 	const canManage = sessionHasPermission(session, "ai:ops:manage");
 	const [settings, providerOptions] = await Promise.all([
-		loadInitialSettings(),
+		readAiOpsSettingsView(),
 		canManage
 			? prisma.aiProvider.findMany({
 					where: { createdBy: session.userId, enabled: true },

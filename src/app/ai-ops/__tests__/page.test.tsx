@@ -12,7 +12,7 @@ const requirePagePermissionMock = vi.fn();
 const sessionHasPermissionMock = vi.fn();
 const listAiOpsLogsMock = vi.fn();
 const summariseAiOpsMock = vi.fn();
-const getSettingMock = vi.fn();
+const readAiOpsSettingsMock = vi.fn();
 const aiProviderFindManyMock = vi.fn();
 const aiProviderFindUniqueMock = vi.fn();
 const loadBoundAiOpsProviderMock = vi.fn();
@@ -30,10 +30,7 @@ vi.mock("@/lib/ai/ops/service", () => ({
 	listAiOpsLogs: listAiOpsLogsMock,
 	summariseAiOps: summariseAiOpsMock,
 }));
-vi.mock("@/lib/ai/ops/provider-binding", () => ({ loadBoundAiOpsProvider: loadBoundAiOpsProviderMock }));
-vi.mock("@/lib/settings/service", () => ({
-	getSetting: getSettingMock,
-}));
+vi.mock("@/lib/ai/ops/provider-binding", () => ({ loadBoundAiOpsProvider: loadBoundAiOpsProviderMock, readAiOpsSettings: readAiOpsSettingsMock }));
 vi.mock("@/lib/db", () => ({
 	prisma: { aiProvider: { findMany: aiProviderFindManyMock, findUnique: aiProviderFindUniqueMock } },
 }));
@@ -62,7 +59,7 @@ describe("/ai-ops page permission gate", () => {
 		sessionHasPermissionMock.mockReturnValue(true);
 		listAiOpsLogsMock.mockReset();
 		summariseAiOpsMock.mockReset();
-		getSettingMock.mockReset();
+		readAiOpsSettingsMock.mockReset();
 		aiProviderFindManyMock.mockReset();
 		aiProviderFindManyMock.mockResolvedValue([]);
 		aiProviderFindUniqueMock.mockReset();
@@ -88,7 +85,7 @@ describe("/ai-ops page permission gate", () => {
 			lastErrorAt: null,
 		});
 		listAiOpsLogsMock.mockResolvedValue([]);
-		getSettingMock.mockResolvedValue("recommendation");
+		readAiOpsSettingsMock.mockResolvedValue({ mode: "recommendation", providerId: "", binding: "" });
 
 		const { default: AiOpsPage } = await import("../page");
 		await AiOpsPage();
@@ -101,7 +98,7 @@ describe("/ai-ops page permission gate", () => {
 		requirePagePermissionMock.mockResolvedValue({ userId: "u1", roles: ["admin"] });
 		summariseAiOpsMock.mockResolvedValue({ total: 0, byStatus: { ok: 0, error: 0, warning: 0, skipped: 0, running: 0 }, byMode: { recommendation: 0, autonomous: 0 }, lastScanAt: null, lastErrorAt: null });
 		listAiOpsLogsMock.mockResolvedValue([]);
-		getSettingMock.mockImplementation(async (key: string) => (key === "ai.ops.provider" ? "prov-other" : "recommendation"));
+		readAiOpsSettingsMock.mockResolvedValue({ mode: "recommendation", providerId: "prov-other", binding: "" });
 		aiProviderFindUniqueMock.mockResolvedValue({ name: "Team Claude", defaultModel: "claude-y", enabled: true });
 		loadBoundAiOpsProviderMock.mockResolvedValueOnce({ id: "prov-other" }).mockResolvedValue(null);
 		const { default: AiOpsPage } = await import("../page");
@@ -114,7 +111,7 @@ describe("/ai-ops page permission gate", () => {
 		aiProviderFindUniqueMock.mockResolvedValue(null);
 		expect((await AiOpsPage()).props.children.props.storedProvider).toEqual({ id: "prov-other", name: null, defaultModel: null, available: false, approved: false });
 
-		getSettingMock.mockImplementation(async (key: string) => (key === "ai.ops.provider" ? "" : "recommendation"));
+		readAiOpsSettingsMock.mockResolvedValue({ mode: "recommendation", providerId: "", binding: "" });
 		expect((await AiOpsPage()).props.children.props.storedProvider).toBeNull();
 	});
 
@@ -136,7 +133,7 @@ describe("/ai-ops page permission gate", () => {
 		// The gate must run before any cross-tenant read.
 		expect(summariseAiOpsMock).not.toHaveBeenCalled();
 		expect(listAiOpsLogsMock).not.toHaveBeenCalled();
-		expect(getSettingMock).not.toHaveBeenCalled();
+		expect(readAiOpsSettingsMock).not.toHaveBeenCalled();
 	});
 
 	it("lets ForbiddenError bubble up (no manual PermissionDenied render)", async () => {
@@ -150,6 +147,6 @@ describe("/ai-ops page permission gate", () => {
 		// Downstream services must NOT be called when permission is denied.
 		expect(summariseAiOpsMock).not.toHaveBeenCalled();
 		expect(listAiOpsLogsMock).not.toHaveBeenCalled();
-		expect(getSettingMock).not.toHaveBeenCalled();
+		expect(readAiOpsSettingsMock).not.toHaveBeenCalled();
 	});
 });
