@@ -7,7 +7,6 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 import { BusinessError, NotFoundError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { dateToISO } from "@/lib/system/export-serialization";
-import { stringifyWithBigInt } from "@/lib/format/bigint-json";
 import { buildZip } from "./zip";
 
 const DANGEROUS_ENV_FLAGS = [
@@ -221,25 +220,10 @@ export async function createDeploymentExport(input: { userId?: string; domain?: 
 
 type ExportFilesRecord = Record<string, string>;
 
+/** The `files` column holds what createDeploymentExport wrote: file names and their text. */
 function asStringRecord(value: unknown): ExportFilesRecord {
 	if (!value || typeof value !== "object" || Array.isArray(value)) return {};
-	const result: ExportFilesRecord = {};
-	for (const [name, content] of Object.entries(value as Record<string, unknown>)) {
-		if (typeof content === "string") {
-			result[name] = content;
-		} else if (content instanceof Uint8Array) {
-			result[name] = Buffer.from(content).toString("utf-8");
-		} else if (content && typeof content === "object") {
-			// Prisma JSON columns are returned as plain objects; allow nested shapes by
-			// stringifying them so the archive still contains the latest snapshot.
-			try {
-				result[name] = stringifyWithBigInt(content, 2);
-			} catch {
-				// ignore non-serialisable entries
-			}
-		}
-	}
-	return result;
+	return Object.fromEntries(Object.entries(value).filter((entry): entry is [string, string] => typeof entry[1] === "string"));
 }
 
 function exportNameFor(record: { name: string; manifest: unknown }): string {

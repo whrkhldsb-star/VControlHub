@@ -26,7 +26,7 @@ vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction 
 
 const route = await import("../[id]/zip/route");
 const get = (id = "exp_1") => route.GET(new Request("http://local/x"), { params: Promise.resolve({ id }) });
-const record = { id: "exp_1", name: "shop", createdBy: "u_cust", createdAt: new Date("2026-10-01T00:00:00Z"), manifest: { appName: "shop-app" }, files: { "docker-compose.yml": "services: {}", "install.sh": "#!/bin/sh", "manifest.json": { a: 1 }, skipped: 42 } };
+const record = { id: "exp_1", name: "shop", createdBy: "u_cust", createdAt: new Date("2026-10-01T00:00:00Z"), manifest: { appName: "shop-app" }, files: { "docker-compose.yml": "services: {}", "install.sh": "#!/bin/sh", skipped: 42 } };
 
 describe("GET /api/deploy-export/[id]/zip", () => {
 	beforeEach(() => {
@@ -47,7 +47,7 @@ describe("GET /api/deploy-export/[id]/zip", () => {
 		expect((await get("  ")).status).toBe(400);
 	});
 
-	it("zips the string-like files with the manifest app name and audits the download", async () => {
+	it("zips the text files with the manifest app name and audits the download", async () => {
 		const res = await get();
 		expect(res.status).toBe(200);
 		expect(res.headers.get("content-type")).toBe("application/zip");
@@ -55,7 +55,7 @@ describe("GET /api/deploy-export/[id]/zip", () => {
 		const bytes = Buffer.from(await res.arrayBuffer());
 		expect(bytes.subarray(0, 2).toString()).toBe("PK");
 		expect(res.headers.get("content-length")).toBe(String(bytes.length));
-		expect(mocks.auditUserAction).toHaveBeenCalledWith("u_cust", "deployment.export.download", expect.objectContaining({ exportId: "exp_1", fileCount: 3 }), undefined, "team_1");
+		expect(mocks.auditUserAction).toHaveBeenCalledWith("u_cust", "deployment.export.download", expect.objectContaining({ exportId: "exp_1", fileCount: 2 }), undefined, "team_1");
 		mocks.findUnique.mockResolvedValueOnce({ ...record, files: { skipped: 42 } });
 		expect((await get()).status).toBe(404);
 	});
