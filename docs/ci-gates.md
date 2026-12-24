@@ -390,35 +390,12 @@ with a null `teamId` still participates in health checks.
 These are the operator-facing contracts behind the automated gates. Each item
 names the mechanism, what it protects against, and the runbook when it fires.
 
-### Concurrent index rollout on large tables
+### Pending migrations: additive or reviewed
 
 `deploy/check-upgrade-migrations.mjs` classifies every pending migration as
 additive (auto-approved) or destructive (blocks the upgrade, unless somebody reviewed
 it: `npm run prisma:approve -- <migration>` writes the digest of its SQL beside it, and
-a later change of the SQL needs another review). The preflight warns
-for plain `CREATE INDEX` on `audit_logs`, `metric_snapshots`, `traffic_snapshots`,
-`jobs`, `job_events`, `ai_messages`, `notifications` and `share_access_logs`.
-It also checks tables in the target schema whose `pg_class.reltuples` estimate
-reaches `LARGE_TABLE_ROW_THRESHOLD` (default 100,000). Each matching statement
-produces a warning and retains its original migration classification.
-
-```
-[upgrade-preflight] index-lock-warning {"migration":"2026…","table":"job_events","statement":"CREATE INDEX …","reason":"…"}
-```
-
-Why: a plain `CREATE INDEX` blocks writes on the table for the whole build —
-minutes, once months of rows exist — while the platform's writers (job queue,
-notification sink, audit logger) queue behind it. Runbook, in order:
-
-1. **Before the upgrade window**, apply the same statement with
-   `CREATE INDEX CONCURRENTLY` by hand (`psql`), then let the upgrade's
-   plain statement become a no-op via `IF NOT EXISTS` (Prisma migrations
-   should use `IF NOT EXISTS` for these tables so both paths converge).
-2. **Or schedule the upgrade** in a window where a write stall of the index
-   build duration is acceptable; the warning's table tells you which writers
-   stall.
-3. **Never** silence the warning by editing the migration: the checksum guard
-   rejects changed applied migrations, and the warning is data, not a failure.
+a later change of the SQL needs another review).
 
 ### `TRUSTED_PROXY_HOPS` and the `X-Forwarded-*` contract (A-07)
 

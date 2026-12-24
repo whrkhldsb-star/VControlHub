@@ -1,96 +1,11 @@
 // Inspect the same schema and env precedence as prisma.config.ts. This command
-// reads the migration ledger and table estimates. Operators apply reviewed SQL separately.
+// reads the migration ledger. Operators apply reviewed SQL separately.
 import { createHash } from "node:crypto";
 import { readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { config as dotenv } from "dotenv";
 import { findBinary, pgConnection, resolveComposeDatabaseUrl, runBinary } from "../scripts/lib/backup-common.mjs";
-
-// Retain warnings even before ANALYZE has populated table statistics.
-export const LARGE_TABLE_ROW_THRESHOLD = 100_000;
-export const LARGE_APPEND_ONLY_TABLES = [
-  "audit_logs",
-  "metric_snapshots",
-  "traffic_snapshots",
-  "jobs",
-  "job_events",
-  "ai_messages",
-  "notifications",
-  "share_access_logs",
-];
-
-export async function largeTables(read, schema, threshold = LARGE_TABLE_ROW_THRESHOLD) {
-  if (!Number.isSafeInteger(threshold) || threshold < 1) throw new Error("Invalid LARGE_TABLE_ROW_THRESHOLD");
-  const { stdout } = await read(`SELECT coalesce(json_agg(c.relname), '[]')
-    FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-    WHERE n.nspname = '${schema.replaceAll("'", "''")}' AND c.relkind IN ('r', 'p')
-      AND c.reltuples >= ${threshold}`);
-  return new Set(JSON.parse(stdout).map(name => name.toLowerCase()));
-}
-
-/** One CREATE INDEX statement: strip comments and collapse whitespace. */
-function statementHeads(sql) {
-  // Remove line and block comments, then split on top-level semicolons while
-  // honouring quoted identifiers and strings (a literal ';' in a default value
-  // must not split a statement).
-  const heads = [];
-  let current = "";
-  let quote = null;
-  let blockComment = false;
-  for (let i = 0; i < sql.length; i++) {
-    const char = sql[i];
-    const next = sql[i + 1];
-    if (blockComment) {
-      if (char === "*" && next === "/") { blockComment = false; i++; }
-      continue;
-    }
-    if (!quote && char === "-" && next === "-") {
-      while (i < sql.length && sql[i] !== "\n") i++;
-      continue;
-    }
-    if (!quote && char === "/" && next === "*") { blockComment = true; i++; continue; }
-    if (quote) {
-      current += char;
-      if (char === quote) {
-        if (next === quote) { current += next; i++; }
-        else quote = null;
-      }
-      continue;
-    }
-    if (char === '"' || char === "'") { quote = char; current += char; continue; }
-    if (char === ";") { heads.push(current); current = ""; continue; }
-    current += char;
-  }
-  if (current.trim()) heads.push(current);
-  return heads.map((head) => head.replace(/\s+/g, " ").trim()).filter(Boolean);
-}
-
-// Matches "CREATE [UNIQUE] INDEX [IF NOT EXISTS] [name] [IF NOT EXISTS] ON [ONLY] table(" or "... table ("
-const indexTarget = /^CREATE (?:UNIQUE )?INDEX (?:IF NOT EXISTS )?(?:(?:"[^"]+"|[A-Za-z_][\w$]*) )?(?:IF NOT EXISTS )?ON (?:ONLY )?([^ (]+)[ (]/i;
-const concurrentIndexHead = /^CREATE (?:UNIQUE )?INDEX CONCURRENTLY\b/i;
-
-/** Warn per statement without changing migration approval (see docs/ci-gates.md). */
-export function largeIndexWarnings(sql, migrationName, estimatedLarge = new Set()) {
-  const warnings = [];
-  for (const head of statementHeads(sql)) {
-    if (concurrentIndexHead.test(head)) continue;
-    const match = indexTarget.exec(head);
-    if (!match) continue;
-    // Last dotted component of the (possibly schema-qualified, possibly
-    // quoted) table name, normalised for the allow-list comparison.
-    const table = match[1].replaceAll('"', "").split(".").pop().toLowerCase();
-    if (LARGE_APPEND_ONLY_TABLES.includes(table) || estimatedLarge.has(table)) {
-      warnings.push({
-        migration: migrationName,
-        table,
-        statement: head.slice(0, 200),
-        reason: "plain CREATE INDEX on a large table blocks writes for the whole index build",
-      });
-    }
-  }
-  return warnings;
-}
 
 // The tokenizer represents quoted identifiers and strings by their opening quote.
 const identifier = /(?:[A-Z_][\w$]*|")/.source;
@@ -264,7 +179,6 @@ export async function checkPending({ allowUnreviewed = false } = {}) {
     applied.set(row.name, row.checksum);
   }
 
-  const estimatedLarge = await largeTables(read, targetSchema, Number(process.env.LARGE_TABLE_ROW_THRESHOLD ?? LARGE_TABLE_ROW_THRESHOLD));
   const dir = path.resolve("prisma/migrations");
   const entries = await readdir(dir, { withFileTypes: true });
   let pendingDdl = false;
@@ -282,9 +196,6 @@ export async function checkPending({ allowUnreviewed = false } = {}) {
         console.warn(`[upgrade-preflight] unreviewed-migration-allowed ${JSON.stringify({ migration: entry.name })}`);
       }
       pendingDdl = true; // Even additive ALTER TABLE can take an ACCESS EXCLUSIVE lock.
-      for (const warning of largeIndexWarnings(sql, entry.name, estimatedLarge)) {
-        console.warn(`[upgrade-preflight] index-lock-warning ${JSON.stringify(warning)}`);
-      }
     }
   }
   if (applied.size) throw new Error("Installed database contains migrations missing from this release");

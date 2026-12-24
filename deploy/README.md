@@ -230,20 +230,6 @@ sudo APP_NAME=my-console APP_SLUG=my-console APP_DIR=/opt/my-console DOMAIN=your
 
 脚本读取目标数据库的 Prisma 迁移记录，只自动执行可识别的增量 DDL。待执行迁移包含删表、删列、清空或改写数据、动态 SQL，或迁移记录无法核实时，升级在停服前退出。请检查报出的迁移并确认可接受数据影响、备份和旧代码兼容性，人工应用后重新运行升级。
 
-### 迁移预检中的大表索引锁定警告
-
-预检通过 `pg_class.reltuples` 获取目标 schema 的表行数估计值。达到 `LARGE_TABLE_ROW_THRESHOLD`（默认 100,000 行）的表，以及 `audit_logs`、`metric_snapshots`、`traffic_snapshots`、`jobs`、`job_events`、`ai_messages`、`notifications` 和 `share_access_logs`，都会触发大表检查。增量迁移中的普通 `CREATE INDEX`（不带 `CONCURRENTLY`）仍会自动放行，预检会对每条匹配的语句输出一行结构化警告：
-
-```
-[upgrade-preflight] index-lock-warning {"migration":"…","table":"job_events","statement":"CREATE INDEX …","reason":"…"}
-```
-
-原因：普通 `CREATE INDEX` 在建索引全程阻塞该表的写入；这类只追加的大表积累数月数据后建索引可能持续数分钟，期间任务队列、通知写入、审计日志都会排队。推荐做法：
-
-1. 升级窗口前先用 `psql` 对同一索引执行 `CREATE INDEX CONCURRENTLY`（迁移里的语句带 `IF NOT EXISTS` 时随后变成空操作）；
-2. 或把升级安排在可接受短暂写入停顿的窗口；
-3. 警告只是提示数据，不是失败；不要为消音修改已应用的迁移（校验和会拒绝）。
-
 ### 统一发布迁移（`scripts/release-migrate.mjs`）
 
 Docker 入口脚本、`deploy/install.sh`、`deploy/upgrade.sh`、`deploy.sh`、Windows 的 `deploy/windows/publish-release.ps1`、便携部署包的 `deploy.sh` 和恢复脚本 `scripts/restore.mjs` 都通过 `node scripts/release-migrate.mjs` 处理数据库，容器、Linux 与 Windows 部署升级后的数据状态一致。命令依次执行：

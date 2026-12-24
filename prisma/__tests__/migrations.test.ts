@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { isAutomaticMigration, largeIndexWarnings } from "../../deploy/check-upgrade-migrations.mjs";
+import { isAutomaticMigration } from "../../deploy/check-upgrade-migrations.mjs";
 
 describe("Prisma migrations", () => {
   it("accepts unbound legacy conversations and scan logs during automatic upgrades", async () => {
@@ -33,8 +33,6 @@ describe("Prisma migrations", () => {
     expect(sql).toContain('CREATE TABLE "revoked_session_ids"');
     expect(sql).not.toContain("REFERENCES");
     expect(sql).toContain('CREATE INDEX IF NOT EXISTS "audit_logs_teamId_createdAt_idx"');
-    const warnings = largeIndexWarnings(sql, "20261127030000_r15_revoked_sessions_and_indexes");
-    expect(warnings.map((w) => w.table)).toEqual(["audit_logs", "notifications"]);
   });
 
   it("auto-approves the R19 AI modes and command policy migration", async () => {
@@ -56,7 +54,6 @@ describe("Prisma migrations", () => {
       "utf8",
     );
     expect(isAutomaticMigration(sql)).toBe(true);
-    expect(largeIndexWarnings(sql, "20261128070000_r20_policy_windows_canary_diff_audit")).toEqual([]);
     expect(sql).toContain('CREATE TYPE "SnippetOsDialect"');
     expect(sql).toContain('CREATE TYPE "CommandHaltReason"');
     expect(sql).toContain('CREATE TABLE "approval_policy_overrides" (');
