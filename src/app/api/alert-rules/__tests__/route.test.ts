@@ -216,29 +216,6 @@ describe("/api/alert-rules", () => {
     );
   });
 
-  it("accepts form submissions and redirects back to alert rules page", async () => {
-    const req = new Request("http://local/api/alert-rules", {
-      method: "POST",
-      headers: {
-        "content-type": "application/x-www-form-urlencoded",
-        // Browser form posts always declare a length; without it the route
-        // answers 411 before parsing (see requestContentLengthMissing).
-        "content-length": "1024",
-        accept: "text/html",
-      },
-      body: new URLSearchParams([
-        ["name", "CPU"],
-        ["metric", "cpu_usage"],
-        ["operator", "gte"],
-        ["threshold", "90"],
-        ["notifyChannels", "in_app"],
-      ]),
-    });
-    const res = await route.POST(req);
-    expect(res.status).toBe(303);
-    expect(res.headers.get("location")).toBe("http://local/alert-rules");
-  });
-
   it("updates only the fields a request names", async () => {
     // zod 4 applied the creation defaults to absent keys: changing a threshold
     // also reset the rule to every server, in-app only, no playbooks, no

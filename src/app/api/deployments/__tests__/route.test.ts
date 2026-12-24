@@ -164,62 +164,15 @@ describe("/api/deployments", () => {
     expect(response.status).toBe(400);
     expect(mocks.createDeploymentRunFromTemplate).not.toHaveBeenCalled();
   });
-  it("accepts browser form submissions and redirects back to deployments page", async () => {
-    const req = new Request("http://local/api/deployments", {
-      method: "POST",
-      headers: {
-        "content-type": "application/x-www-form-urlencoded",
-        // Browser form posts always declare a length; without it the route
-        // answers 411 before parsing (see requestContentLengthMissing).
-        "content-length": "1024",
-        accept: "text/html",
-      },
-      body: new URLSearchParams([
-        ["templateId", "tmpl1"],
-        ["serverIds", "srv1"],
-        ["serverIds", "srv2"],
-        ["variables.version", "v2.1.0"],
-        ["variables.service", "api"],
-        ["reason", " deploy "],
-      ]),
-    });
-    const res = await route.POST(req);
-    expect(res.status).toBe(303);
-    expect(res.headers.get("location")).toBe("http://local/deployments?success=1");
-    expect(mocks.createDeploymentRunFromTemplate).toHaveBeenCalledWith({
-      templateId: "tmpl1",
-      serverIds: ["srv1", "srv2"],
-      variables: { version: "v2.1.0", service: "api" },
-      requesterId: "u1",
-      reason: "deploy",
-    }, expect.objectContaining({ userId: "u1" }));
-  });
-
-  it("returns a deployment error page for browser form failures instead of raw JSON", async () => {
-    mocks.createDeploymentRunFromTemplate.mockRejectedValueOnce(
-      new Error("模板变量 version 缺失"),
-    );
-    const req = new Request("http://local/api/deployments", {
-      method: "POST",
-      headers: {
-        "content-type": "application/x-www-form-urlencoded",
-        "content-length": "1024",
-        accept: "text/html",
-      },
-      body: new URLSearchParams([
-        ["templateId", "tmpl1"],
-        ["serverIds", "srv1"],
-        ["reason", "deploy"],
-      ]),
-    });
-
-    const res = await route.POST(req);
-
-    const location = res.headers.get("location");
-    expect(location).toContain("http://local/deployments?error=");
-    expect(new URL(location ?? "").searchParams.get("error")).toBe(
-      "模板变量 version 缺失",
-    );
+  it("does not hand the text of an unexpected failure to the caller", async () => {
+    mocks.createDeploymentRunFromTemplate.mockRejectedValueOnce(new Error("connect ECONNREFUSED 10.0.0.5:5432"));
+    const res = await route.POST(new Request("http://local/api/deployments", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ templateId: "tmpl1", serverIds: ["srv1"] }),
+    }));
+    expect(res.status).toBe(500);
+    expect(await res.text()).not.toContain("ECONNREFUSED");
+    expect(mocks.auditUserAction).not.toHaveBeenCalled();
   });
 
   it("audits successful deployment creation", async () => {

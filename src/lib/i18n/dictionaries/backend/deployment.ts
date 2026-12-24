@@ -1,6 +1,5 @@
 export const zh: Record<string, string> = {
 	"backend.deployment.deploymentTemplateIsRequired": "必须选择部署模板",
-	"backend.deployment.invalidVariablesJson": "部署变量 JSON 格式无效，无法安全启动部署",
 	"backend.deployment.variable.missing": "变量 {name} 还没有填写",
 	"backend.deployment.variable.nul": "变量 {name} 含有不可见的空字符，请重新输入",
 	"backend.deployment.variable.path": "变量 {name} 必须是绝对路径（以 / 开头），不能包含 .. 或换行",
@@ -115,7 +114,6 @@ export const zh: Record<string, string> = {
 
 export const en: Record<string, string> = {
 	"backend.deployment.deploymentTemplateIsRequired": "Deployment template is required",
-	"backend.deployment.invalidVariablesJson": "Deployment variables JSON is malformed; refusing to start the deployment",
 	"backend.deployment.variable.missing": "The variable {name} has no value",
 	"backend.deployment.variable.nul": "The variable {name} contains an invisible null character; type it again",
 	"backend.deployment.variable.path": "The variable {name} must be an absolute path (starting with /) without .. or line breaks",

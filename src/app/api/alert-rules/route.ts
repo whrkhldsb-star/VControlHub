@@ -1,6 +1,4 @@
-import { containsNul } from "@/lib/text/strip-nul";
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import {
@@ -18,16 +16,13 @@ import { PLAYBOOK_COMMAND_PERMISSION, PLAYBOOK_RUN_PERMISSION } from "@/lib/play
 import { toAlertRuleDto } from "@/lib/alert/rule-dto";
 import { ALERT_CHANNELS } from "@/lib/notification/channel-names";
 import { evaluateAlerts } from "@/lib/health/service";
-import { withApiRoute, type ApiRouteOptions } from "@/lib/auth/api-guard";
-import { requestLocale } from "@/lib/settings/request-locale";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { idQuerySchema, parseSearchParams } from "@/lib/http/parse-search-params";
 import { validateWebhookUrlSyntax } from "@/lib/security/webhook-url";
 
 import { ValidationError } from "@/lib/errors";
 import { teamWhere } from "@/lib/auth/team-scope";
-import { rejectOversizedFormBody } from "@/lib/http/form-body-limit";
-import { MAX_NON_FILE_FORM_BYTES } from "@/lib/http/request-body";
 import { withPlatformCopyLocale } from "@/lib/settings/background-locale";
 import { t } from "@/lib/i18n/service-translations";
 import { jsonResponse } from "@/lib/http/json-response";
@@ -170,43 +165,6 @@ function patchIntent(body: z.infer<typeof patchAlertRuleSchema>) {
   return { kind: "update", id, changes } as const;
 }
 
-function wantsHtml(request: Request) {
-  return request.headers.get("accept")?.includes("text/html") ?? false;
-}
-
-async function parseBody(request: Request) {
-  const form = await request.formData();
-  for (const [key, value] of form.entries()) {
-    if (containsNul(key) || (typeof value === "string" && containsNul(value))) {
-      throw new ValidationError(t("backend.http.requestContainsNul"), { field: "body" });
-    }
-  }
-  return {
-    name: String(form.get("name") ?? ""),
-    metric: String(form.get("metric") ?? ""),
-    operator: String(form.get("operator") ?? ""),
-    threshold: String(form.get("threshold") ?? ""),
-    durationSeconds: form.get("durationSeconds")
-      ? String(form.get("durationSeconds"))
-      : undefined,
-    serverIds: form.getAll("serverIds").map(String).filter(Boolean),
-    excludedServerIds: form.getAll("excludedServerIds").map(String).filter(Boolean),
-    notifyChannels: form.getAll("notifyChannels").map(String).filter(Boolean),
-    playbookIds: form.getAll("playbookIds").map(String).filter(Boolean),
-    webhookUrl: form.get("webhookUrl")
-      ? String(form.get("webhookUrl"))
-      : null,
-    cooldownMinutes: form.get("cooldownMinutes")
-      ? String(form.get("cooldownMinutes"))
-      : undefined,
-    silenceWindows: form.getAll("silenceWindows").map(String).map((value) => value.trim()).filter(Boolean),
-    escalationMinutes: form.get("escalationMinutes")
-      ? String(form.get("escalationMinutes"))
-      : undefined,
-    onCallUserIds: form.getAll("onCallUserIds").map(String).filter(Boolean),
-  };
-}
-
 function auditRuleDetail(rule: {
   id?: string;
   name?: string;
@@ -242,44 +200,19 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const contentType = request.headers.get("content-type") ?? "";
-  const isFormSubmission =
-    contentType.includes("application/x-www-form-urlencoded") ||
-    contentType.includes("multipart/form-data");
-  // Form posts are parsed manually below, so the shared bodySchema byte cap
-  // cannot apply — reject oversized / length-undeclared bodies up front
-  // (a chunked post would otherwise buffer unbounded bytes in formData()).
-  const rejected = isFormSubmission
-    ? rejectOversizedFormBody(request, MAX_NON_FILE_FORM_BYTES, {
-        tooLargeMessage: t("backend.request.bodyTooLarge", await requestLocale(request)),
-      })
-    : null;
-  if (rejected) return rejected;
-  const options = {
-    permission: "notification:manage",
-    optionalTokenPermissions: [PLAYBOOK_RUN_PERMISSION, PLAYBOOK_COMMAND_PERMISSION],
-    rateLimit: GENERAL_WRITE_LIMIT,
-    errorStatus: 400,
-    errorMessage: apiCopy("apiCopy.failed.to.create.99af0e81"),
-    ...(isFormSubmission ? {} : { bodySchema: alertRuleSchema }),
-  } satisfies ApiRouteOptions;
   return withApiRoute(
     request,
-    options,
+    {
+      permission: "notification:manage",
+      optionalTokenPermissions: [PLAYBOOK_RUN_PERMISSION, PLAYBOOK_COMMAND_PERMISSION],
+      rateLimit: GENERAL_WRITE_LIMIT,
+      errorStatus: 400,
+      errorMessage: apiCopy("apiCopy.failed.to.create.99af0e81"),
+      bodySchema: alertRuleSchema,
+    },
     async ({ session, body }) => {
-      const input = isFormSubmission
-        ? alertRuleSchema.parse(await parseBody(request))
-        : body;
-      const rule = await createAlertRule(input, session);
-      await auditUserAction(
-        session.userId,
-        "alert_rule.create",
-        auditRuleDetail(rule), undefined, rule.teamId);
-      if (wantsHtml(request)) {
-        return NextResponse.redirect(new URL("/alert-rules", request.url), {
-          status: 303,
-        });
-      }
+      const rule = await createAlertRule(body, session);
+      await auditUserAction(session.userId, "alert_rule.create", auditRuleDetail(rule), undefined, rule.teamId);
       return jsonResponse({ rule: toAlertRuleDto(rule) }, { status: 201 });
     },
   );

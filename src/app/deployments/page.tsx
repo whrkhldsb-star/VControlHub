@@ -12,7 +12,6 @@ import { OperationLiveRefresh } from "@/app/operation-tasks/operation-live-refre
 import { CommandOutputButton } from "@/app/operation-tasks/command-output-button";
 import { PageShell, EmptyState, PageHeader, ListPanel, ListRow, SurfacePanel } from "@/components/page-shell";
 import { StatusBadge } from "@/components/status-badge";
-import { Notice } from "@/components/ui-primitives";
 import { DeploymentLaunchForm } from "./deployment-launch-form";
 import { DeploymentExportPanel } from "./deployment-export-panel";
 import { ResendDeployButton } from "./resend-deploy-button";
@@ -38,7 +37,7 @@ const RUNS_PAGE_SIZE = 20;
 /** A run in one of these has not finished: the page keeps itself current while any is on it. */
 const ACTIVE_DEPLOYMENT_STATUSES = new Set(["PENDING", "PENDING_APPROVAL", "APPROVED", "RUNNING", "CANCELLING"]);
 
-export default async function DeploymentsPage({ searchParams }: { searchParams?: Promise<{ error?: string; success?: string; deploymentId?: string; page?: string }> }) {
+export default async function DeploymentsPage({ searchParams }: { searchParams?: Promise<{ deploymentId?: string; page?: string }> }) {
 
 	const session = await requirePagePermission("deploy:read", { redirectTo: "/deployments" });
 	const locale = await getServerLocale();
@@ -55,11 +54,6 @@ export default async function DeploymentsPage({ searchParams }: { searchParams?:
 		Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1,
 		10_000,
 	);
-	// Echoed straight from ?error=, so anyone can craft a link that puts arbitrary
-	// text inside this page's own danger banner. Keep the server's message but bound
-	// it, so a crafted link cannot paste a paragraph of fake system copy.
-	const formError = params?.error?.slice(0, 300);
-	const formSuccess = params?.success === "1" || params?.success === "true";
 	const canReadBodies = (owner: string | null) => sessionHasPermission(session, "command:read") &&
 		canReadCommandBody(session.userId, owner, sessionHasPermission(session, "command:approve"));
 	const [canSelfApprove, runs, templatePage] = await Promise.all([
@@ -95,12 +89,6 @@ export default async function DeploymentsPage({ searchParams }: { searchParams?:
 			{/* How to launch a deployment is for those who may launch one; a reader gets the run records only. */}
 			{canRun ? <PageGuide className="mb-5" title={tr("deploymentsPage.page.howItWorks.title")} summary={tr("deploymentsPage.page.howItWorks.auditNote")}
 				steps={[1, 2, 3, 4, 5].map(step => <span key={step}><strong>{tr(`deploymentsPage.page.howItWorks.step${step}.title`)}</strong> · {tr(`deploymentsPage.page.howItWorks.step${step}.desc`)}</span>)} /> : null}
-			{formError && (
-				<Notice tone="danger" className="mb-6">{tr("deploymentsPage.page.submitFailed")}{formError}</Notice>
-			)}
-			{formSuccess && !formError && latestRun && (
-				<Notice tone="success" className="mb-6">{tr("deploymentsPage.page.submitSuccess")}</Notice>
-			)}
 			{templatePage && (
 				<div className="mb-5">
 					<SurfacePanel title={tr("deploymentsPage.page.launchSection.title")} description={tr("deploymentsPage.page.launchSection.desc")}>

@@ -30,9 +30,9 @@ vi.mock("@/lib/job/service", () => ({
 
 const { POST } = await import("../route");
 
-function submit(data: FormData) {
+function submit(data: Record<string, string>) {
   return POST(new Request("http://local/api/backups", {
-    method: "POST", headers: { cookie: "vps-locale=zh" }, body: JSON.stringify(Object.fromEntries(data)),
+    method: "POST", headers: { cookie: "vps-locale=zh" }, body: JSON.stringify(data),
   }));
 }
 
@@ -49,11 +49,7 @@ describe("POST /api/backups", () => {
   });
 
   it("queues backup creation as a durable background job instead of running it in the request", async () => {
-    const formData = new FormData();
-    formData.set("type", "FULL");
-    formData.set("note", "  upgrade canary  ");
-
-    const response = await submit(formData);
+    const response = await submit({ type: "FULL", note: "  upgrade canary  " });
     expect(response.status).toBe(202);
     expect(await response.json()).toMatchObject({ taskId: "job:job1" });
 
@@ -79,19 +75,14 @@ describe("POST /api/backups", () => {
       catch (error) { rolledBack(error); throw error; }
     });
     mocks.enqueueJob.mockRejectedValueOnce(failed);
-    const form = new FormData();
-    form.set("type", "FULL");
-    expect((await submit(form)).status).toBe(500);
+    expect((await submit({ type: "FULL" })).status).toBe(500);
     expect(rolledBack).toHaveBeenCalledWith(failed);
     expect(mocks.publish).not.toHaveBeenCalled();
     expect(mocks.audit).not.toHaveBeenCalled();
   });
 
   it("rejects invalid backup types before creating records", async () => {
-    const formData = new FormData();
-    formData.set("type", "SNAPSHOT");
-
-    const response = await submit(formData);
+    const response = await submit({ type: "SNAPSHOT" });
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({ error: expect.stringContaining("备份类型无效") });
 

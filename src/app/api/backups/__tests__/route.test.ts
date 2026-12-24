@@ -90,47 +90,12 @@ describe("/api/backups", () => {
     expect(mocks.runBackupRecord).not.toHaveBeenCalled();
   });
 
-  it("accepts browser form submissions and redirects back to backups page", async () => {
-    const req = new Request("http://local/api/backups", {
-      method: "POST",
-      // Browser form posts always declare a length; without it the route
-      // answers 411 before parsing (see requestContentLengthMissing).
-      headers: { "content-type": "application/x-www-form-urlencoded", "content-length": "1024", accept: "text/html" },
-      body: new URLSearchParams({ type: "DATABASE", note: "pre upgrade" }),
-    });
-    const res = await route.POST(req);
-    expect(res.status).toBe(303);
-    expect(res.headers.get("location")).toBe("http://local/backups");
-    expect(mocks.createBackupRecord).toHaveBeenCalledWith({ type: "DATABASE", createdBy: "u1", note: "pre upgrade", teamId: null }, tx);
-    expect(mocks.enqueueJob).toHaveBeenCalledWith(expect.objectContaining({ type: "backup.create", payload: { backupId: "bak1", teamId: null } }), tx);
-    expect(mocks.auditUserAction).toHaveBeenCalledWith("u1", "backup.create", expect.objectContaining({ backupId: "bak1", jobId: "job1" }), undefined, null);
-  });
-
-  it("audits a synchronous backup made from a browser form before redirecting", async () => {
-    // The redirect returned first: wait=1 from a form made a backup with no audit entry.
-    const req = new Request("http://local/api/backups?wait=1", {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded", "content-length": "1024", accept: "text/html" },
-      body: new URLSearchParams({ type: "DATABASE" }),
-    });
-    const res = await route.POST(req);
-    expect(res.status).toBe(303);
+  it("answers a backup that was waited for with its record, and audits it", async () => {
+    const res = await route.POST(new Request("http://local/api/backups?wait=1", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "DATABASE" }),
+    }));
+    expect(res.status).toBe(201);
     expect(mocks.runBackupRecord).toHaveBeenCalledTimes(1);
     expect(mocks.auditUserAction).toHaveBeenCalledWith("u1", "backup.create", { backupId: "bak1" }, undefined, null);
   });
-
-  it("rejects browser form submissions containing NUL bytes with 400 ValidationError", async () => {
-    const body = "type=DATABASE&note=bad%00note";
-    const req = new Request("http://local/api/backups", {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded", "content-length": String(body.length) },
-      body,
-    });
-    const res = await route.POST(req);
-    expect(res.status).toBe(400);
-    expect(await res.json()).toMatchObject({ code: "VALIDATION_FAILED" });
-    expect(mocks.createBackupRecord).not.toHaveBeenCalled();
-    expect(mocks.runBackupRecord).not.toHaveBeenCalled();
-  });
-
 });

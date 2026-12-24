@@ -1,9 +1,7 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { withApiRoute } from "@/lib/auth/api-guard";
-import { requestLocale } from "@/lib/settings/request-locale";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { listBackupRecords, listCompletedBackupOptions, runBackupRecord } from "@/lib/backup/service";
 import { enqueueBackupCreation } from "@/lib/backup/manual-jobs";
@@ -15,15 +13,10 @@ import { buildContentDisposition } from "@/lib/http/content-disposition";
 import { nodeStreamToWeb } from "@/lib/http/node-to-web-stream";
 import { deleteBackupRecord, openBackupArtifact } from "@/lib/backup/record-actions";
 
-import { ValidationError, BusinessError } from "@/lib/errors";
+import { BusinessError } from "@/lib/errors";
 import { serverT } from "@/lib/i18n/server-locale";
 import { publishOperationTasksUpdated } from "@/lib/notification/operation-task-events";
 import { auditUserAction } from "@/lib/auth/audit-log";
-import { rejectOversizedFormBody } from "@/lib/http/form-body-limit";
-import { MAX_NON_FILE_FORM_BYTES } from "@/lib/http/request-body";
-import { t } from "@/lib/i18n/service-translations";
-import { firstSchemaSentence } from "@/lib/i18n/schema-copy";
-import { containsNul } from "@/lib/text/strip-nul";
 import { jsonResponse } from "@/lib/http/json-response";
 export const dynamic = "force-dynamic";
 
@@ -90,44 +83,14 @@ export async function DELETE(request: Request) {
   );
 }
 
-async function readRequestBody(request: Request) {
-  const formData = await request.formData();
-  for (const [key, value] of formData.entries()) {
-    if (containsNul(key) || (typeof value === "string" && containsNul(value))) {
-      throw new ValidationError(t("backend.http.requestContainsNul"), { field: "body" });
-    }
-  }
-  return {
-    type: formData.get("type"),
-    note: formData.get("note") || undefined,
-  };
-}
-
 export async function POST(request: Request) {
-  const contentType = request.headers.get("content-type") || "";
-  const isFormSubmission = contentType.includes("application/x-www-form-urlencoded") || contentType.includes("multipart/form-data");
-  // Form posts are parsed manually below — reject oversized / chunked bodies
-  // up front (formData() would otherwise buffer unbounded bytes).
-  const rejected = isFormSubmission
-    ? rejectOversizedFormBody(request, MAX_NON_FILE_FORM_BYTES, {
-        tooLargeMessage: t("backend.request.bodyTooLarge", await requestLocale(request)),
-      })
-    : null;
-  if (rejected) return rejected;
-  const options = {
-    permission: "backup:create" as const,
+  return withApiRoute(request, {
+    permission: "backup:create",
     rateLimit: GENERAL_WRITE_LIMIT,
     errorStatus: 500,
     errorMessage: apiCopy("apiCopy.operation.failed.4e1af7c7"),
-    ...(isFormSubmission ? {} : { bodySchema: createBackupSchema }),
-  };
-  return withApiRoute(request, options, async ({ session, body }) => {
-    const rawForm = isFormSubmission ? await readRequestBody(request) : null;
-    if (rawForm && containsNul(rawForm)) {
-      throw new ValidationError(t("backend.http.requestContainsNul"), { field: "body" });
-    }
-    const parsed = isFormSubmission ? createBackupSchema.safeParse(rawForm) : { success: true as const, data: body };
-    if (!parsed.success) throw new ValidationError(firstSchemaSentence(parsed.error) ?? "Invalid backup parameters");
+    bodySchema: createBackupSchema,
+  }, async ({ session, body }) => {
     const { wait } = parseSearchParams(
       request,
       z.object({
@@ -137,25 +100,19 @@ export async function POST(request: Request) {
           .transform((value) => value === "1"),
       }),
     );
-    const waitForCompletion = wait;
-    if (waitForCompletion) {
-      const backup = await runBackupRecord({ type: parsed.data.type, createdBy: session.userId, note: parsed.data.note, teamId: null });
+    if (wait) {
+      const backup = await runBackupRecord({ type: body.type, createdBy: session.userId, note: body.note, teamId: null });
       // runBackupRecord returns FAILED records without throwing — surface as BusinessError.
       if (backup.status !== "COMPLETED") {
         throw new BusinessError(backup.errorMessage?.slice(0, 500) || `Backup finished with status ${backup.status}`);
       }
-      // Before the redirect: a form submission (Accept: text/html) used to
-      // return here first and left no audit entry for the backup it made.
       await auditUserAction(session.userId, "backup.create", { backupId: backup.id }, undefined, null);
-      if ((request.headers.get("accept") || "").includes("text/html")) {
-        return NextResponse.redirect(new URL("/backups", request.url), { status: 303 });
-      }
       return jsonResponse({ backup: backupRecordDto(backup) }, { status: 201 });
     }
 
     const tr = await serverT();
-    const title = tr("backupsPage.action.jobTitle", { type: tr(`backupsPage.action.typeLabel.${parsed.data.type}`) });
-    const { backup, jobId, deduped } = await enqueueBackupCreation(parsed.data, session.userId, title);
+    const title = tr("backupsPage.action.jobTitle", { type: tr(`backupsPage.action.typeLabel.${body.type}`) });
+    const { backup, jobId, deduped } = await enqueueBackupCreation(body, session.userId, title);
     if (!deduped) {
       publishOperationTasksUpdated({ source: "backup", ownerUserId: session.userId, teamId: null });
       publishOperationTasksUpdated({ source: "job", ownerUserId: session.userId, teamId: null });
@@ -164,9 +121,6 @@ export async function POST(request: Request) {
         jobId,
         async: true,
       }, undefined, null);
-    }
-    if ((request.headers.get("accept") || "").includes("text/html")) {
-      return NextResponse.redirect(new URL("/backups", request.url), { status: 303 });
     }
     // The same backup still waiting: 200 with it, not a second 202.
     return jsonResponse({ backup, jobId, taskId: `job:${jobId}`, deduped }, { status: deduped ? 200 : 202 });

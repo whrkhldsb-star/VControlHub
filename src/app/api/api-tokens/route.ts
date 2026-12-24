@@ -10,17 +10,12 @@ import {
 import { apiTokenScopeAllowedForSession } from "@/lib/api-token/authorization";
 import { accountSecurityAuditTeam, auditUserAction } from "@/lib/auth/audit-log";
 import { withApiRoute } from "@/lib/auth/api-guard";
-import { requestLocale } from "@/lib/settings/request-locale";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { withCacheHeaders, CachePresets } from "@/lib/cache";
 
 import { ForbiddenError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
-import { firstSchemaSentence } from "@/lib/i18n/schema-copy";
 import { idQuerySchema, parseSearchParams } from "@/lib/http/parse-search-params";
-import { rejectOversizedFormBody } from "@/lib/http/form-body-limit";
-import { MAX_NON_FILE_FORM_BYTES } from "@/lib/http/request-body";
-import { containsNul } from "@/lib/text/strip-nul";
 import { jsonResponse } from "@/lib/http/json-response";
 export const dynamic = "force-dynamic";
 
@@ -33,24 +28,6 @@ const createTokenSchema = z.object({
   scopes: z.array(z.string().trim().min(1)).default(["read"]),
   expiresAt: z.string().trim().optional().nullable(),
 });
-
-async function parseCreateBody(request: Request) {
-  const form = await request.formData();
-  for (const [key, value] of form.entries()) {
-    if (containsNul(key) || (typeof value === "string" && containsNul(value))) {
-      throw new ValidationError(t("backend.http.requestContainsNul"), { field: "body" });
-    }
-  }
-  const scopes = form
-    .getAll("scopes")
-    .map(String)
-    .flatMap((value) => value.split(","));
-  return {
-    name: String(form.get("name") ?? ""),
-    scopes: scopes.length > 0 ? scopes : undefined,
-    expiresAt: form.get("expiresAt") ? String(form.get("expiresAt")) : null,
-  };
-}
 
 function parseExpiresAt(value?: string | null) {
   if (!value) return null;
@@ -95,51 +72,27 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const contentType = request.headers.get("content-type") ?? "";
-  const isFormSubmission = contentType.includes("application/x-www-form-urlencoded") || contentType.includes("multipart/form-data");
-  const rejected = isFormSubmission
-    ? rejectOversizedFormBody(request, MAX_NON_FILE_FORM_BYTES, {
-        tooLargeMessage: t("backend.request.bodyTooLarge", await requestLocale(request)),
-      })
-    : null;
-  if (rejected) return rejected;
-  const options = {
-    permission: "api-token:manage" as const,
-    rateLimit: GENERAL_WRITE_LIMIT,
-    errorStatus: 400,
-    errorMessage: apiCopy("apiCopy.failed.to.create.token.f8a44ba9"),
-    ...(isFormSubmission ? {} : { bodySchema: createTokenSchema }),
-  };
   return withApiRoute(
     request,
-    options,
+    {
+      permission: "api-token:manage",
+      rateLimit: GENERAL_WRITE_LIMIT,
+      errorStatus: 400,
+      errorMessage: apiCopy("apiCopy.failed.to.create.token.f8a44ba9"),
+      bodySchema: createTokenSchema,
+    },
     async ({ session, body }) => {
-      let parsed = body;
-      if (isFormSubmission) {
-        const rawForm = await parseCreateBody(request);
-        if (containsNul(rawForm)) {
-          throw new ValidationError(t("backend.http.requestContainsNul"), { field: "body" });
-        }
-        const formParsed = createTokenSchema.safeParse(rawForm);
-        if (!formParsed.success) {
-          throw new ValidationError(
-            firstSchemaSentence(formParsed.error) ?? apiCopy("apiCopy.failed.to.create.token.f8a44ba9"),
-            { field: "body" },
-          );
-        }
-        parsed = formParsed.data;
-      }
-      const scopes = normalizeScopes(parsed.scopes);
+      const scopes = normalizeScopes(body.scopes);
       const unauthorizedScopes = scopes.filter(
         (scope) => !apiTokenScopeAllowedForSession(scope, session),
       );
       if (unauthorizedScopes.length > 0) {
         throw new ForbiddenError(t("api.auth.scopeEscalation"));
       }
-      const expiresAt = parseExpiresAt(parsed.expiresAt);
+      const expiresAt = parseExpiresAt(body.expiresAt);
       const result = await createApiToken({
         session,
-        name: parsed.name,
+        name: body.name,
         scopes,
         expiresAt,
       });
@@ -155,9 +108,7 @@ export async function POST(request: Request) {
           : null,
       }, undefined, accountSecurityAuditTeam(session));
 
-      // The plaintext token exists only in this response: a form post that
-      // redirected to the page could never show it, so every caller
-      // gets the JSON body.
+      // The plaintext token exists only in this response.
       return jsonResponse(
         { token: result.token, apiToken: result.apiToken },
         { status: 201 },

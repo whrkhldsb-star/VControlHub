@@ -3310,8 +3310,6 @@
   "deploymentsPage.page.howItWorks.step5.title": "5. Submit for approval",
   "deploymentsPage.page.howItWorks.step5.desc": "Approval flow runs after submission; commands execute and logs are recorded once approved.",
   "deploymentsPage.page.howItWorks.auditNote": "Every deployment saves an immutable snapshot; templates with rollback commands can roll back, otherwise resend works as a fallback. All operations go through the approval flow for full audit.",
-  "deploymentsPage.page.submitFailed": "Deployment submit failed: ",
-  "deploymentsPage.page.submitSuccess": "Deployment submitted and entered the approval/execute flow.",
   "deploymentsPage.page.launchSection.title": "Launch a template deployment",
   "deploymentsPage.page.launchSection.desc": "Pick a template, fill variables, then choose target server. Submissions go through the approval/execute flow and never bypass platform audit.",
   "deploymentsPage.page.exportSection": "Migration deployment export",

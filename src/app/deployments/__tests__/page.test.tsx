@@ -209,14 +209,4 @@ describe("DeploymentsPage deploy-export panel", () => {
     const body = JSON.parse(String(postMock.mock.calls.find(([url]) => url === "/api/deployments")?.[1])) as { reason: string };
     expect(body.reason).toBe(`回退重发：${name}`);
   });
-
-  it("bounds the ?error= flash so a crafted link cannot fill the danger banner", async () => {
-    const crafted = "假".repeat(900);
-    wrap(await DeploymentsPage({ searchParams: Promise.resolve({ error: crafted }) }));
-
-    const banner = screen.getByRole("alert");
-    expect(banner).toHaveTextContent("部署提交失败：");
-    // 300 echoed characters, not the 900 the URL carried.
-    expect(banner.textContent?.match(/假/g)).toHaveLength(300);
-  });
 });

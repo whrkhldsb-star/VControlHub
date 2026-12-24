@@ -3310,8 +3310,6 @@
   "deploymentsPage.page.howItWorks.step5.title": "5. 提交审批",
   "deploymentsPage.page.howItWorks.step5.desc": "进入审批链路，审批通过后自动执行并记录日志",
   "deploymentsPage.page.howItWorks.auditNote": "每次部署都会保存不可变快照；配置了回滚命令的模板可回滚到上一版本，未配置时仍可按原模板重发。所有操作经过审批链路，确保可审计。",
-  "deploymentsPage.page.submitFailed": "部署提交失败：",
-  "deploymentsPage.page.submitSuccess": "部署已提交，进入审批/执行链路。",
   "deploymentsPage.page.launchSection.title": "发起模板部署",
   "deploymentsPage.page.launchSection.desc": "选择模板后填写变量和目标服务器。提交后进入命令审批/执行链路，不会绕过平台审计。",
   "deploymentsPage.page.exportSection": "迁移部署导出",
