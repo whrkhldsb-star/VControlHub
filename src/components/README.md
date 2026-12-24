@@ -73,9 +73,9 @@ A component a second page folder needs moves here, into a folder of its domain
 
 ## Commands, health and backups
 
-- `command/` — what the command, deployment, request, schedule and server pages share: `DirectCommandComposer`
-  with its `RolloutFields`, `ServerTargetPicker` and its loader, `CommandOutputButton` and `CommandDetailDialog`,
-  `OperationLiveRefresh`, `TargetSummary`, `SevereCommand` and `SevereScheduleDialog`.
+- `command/` — what the command, deployment, request, schedule and server pages share: `RolloutFields`,
+  `ServerTargetPicker` and its loader, `CommandOutputButton` and `CommandDetailDialog`, `OperationLiveRefresh`,
+  `TargetSummary`, `SevereCommand` and `SevereScheduleDialog`.
 - `health/health-status.ts` — how a health state is named and coloured on the self-check and the fleet page.
 - `backup/` — the backup schedule's preview and a drill's checks.
 - `SshTerminalProvider` (`ssh-terminal-context.tsx`) — the terminal workbench's state, mounted by the root layout.
