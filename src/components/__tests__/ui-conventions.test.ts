@@ -401,7 +401,7 @@ describe("UI conventions", () => {
 
 	// Counts that may only go down: lower the number when you remove one.
 	it("adds no read that uses the polling hook without polling", () => {
-		expect(pollsThatNeverPoll(codeFiles).length).toBeLessThanOrEqual(13);
+		expect(pollsThatNeverPoll(codeFiles).length).toBeLessThanOrEqual(1);
 	});
 
 	it("adds no refusal drawn as a red line instead of a Notice", () => {
