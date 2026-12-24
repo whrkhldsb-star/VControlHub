@@ -44,7 +44,7 @@ describe("persisted SSH and SFTP targets", () => {
     ["no SFTP account, only the RDP one", { username: null }],
   ])("opens a Windows server's files only through its own OpenSSH, not a drive with %s", async (_case, drive) => {
     serverLookup.mockResolvedValue({ ...server, operatingSystem: "WINDOWS", hostKeySha256: "SHA256:pin" });
-    storageLookup.mockResolvedValue({ host: null, port: 22, username: "files", teamId: "old", hostKeySha256: null, basePath: "/C:/Files", ...drive });
+    storageLookup.mockResolvedValue({ host: null, port: 22, teamId: "old", hostKeySha256: null, basePath: "/C:/Files", ...drive });
     await expect(loadEnabledServerForSftp("srv", "old")).rejects.toThrow(/own OpenSSH|自己的 OpenSSH/);
   });
 
