@@ -99,13 +99,11 @@ const terminalStatuses = {
 async function unlinkedRollbackCommandKeys(tx: Prisma.TransactionClient, teamId: string | null, signal?: AbortSignal) {
   const keys: string[] = [];
   signal?.throwIfAborted();
-  const rollbacks = typeof tx.deploymentRollbackRun?.findMany === "function"
-    ? await tx.deploymentRollbackRun.findMany({
-      where: { commandRequestId: null, status: { in: ["PENDING", "APPROVED", "RUNNING"] }, sourceRun: { teamId } },
-      select: { id: true },
-    })
-    : [];
-  for (const rollback of rollbacks ?? []) keys.push(rollbackCommandKey(rollback.id));
+  const rollbacks = await tx.deploymentRollbackRun.findMany({
+    where: { commandRequestId: null, status: { in: ["PENDING", "APPROVED", "RUNNING"] }, sourceRun: { teamId } },
+    select: { id: true },
+  });
+  for (const rollback of rollbacks) keys.push(rollbackCommandKey(rollback.id));
   return [...new Set(keys)];
 }
 
@@ -122,35 +120,26 @@ async function pruneTenantSource(tx: Prisma.TransactionClient, source: Source, t
     // Guard unsettled AI hosted actions (FK-less link for automatic upgrades):
     // keep any finished CommandRequest whose outcome has not yet been projected.
     const unsettledHostedIds: string[] = [];
-    const hostedDelegate = (tx as unknown as {
-      aiHostedAction?: {
-        findMany?: (args: unknown) => Promise<Array<{ commandRequestId: string | null }>>;
-      };
-    }).aiHostedAction;
-    if (hostedDelegate?.findMany) {
-      const BATCH_SIZE = 1000;
-      let cursorId: string | undefined;
-      for (;;) {
-        signal?.throwIfAborted();
-        const unsettledActions = await hostedDelegate.findMany({
-          where: {
-            teamId,
-            commandRequestId: { not: null },
-            OR: [{ completedAt: null }, { status: { in: ["PENDING_APPROVAL", "APPROVED", "EXECUTING"] } }],
-          },
-          select: { id: true, commandRequestId: true },
-          orderBy: { id: "asc" },
-          ...(cursorId ? { cursor: { id: cursorId }, skip: 1 } : {}),
-          take: BATCH_SIZE,
-        });
-        for (const action of unsettledActions) {
-          if (action.commandRequestId) unsettledHostedIds.push(action.commandRequestId);
-        }
-        if (unsettledActions.length < BATCH_SIZE) break;
-        const last = unsettledActions.at(-1) as { id?: string } | undefined;
-        if (!last?.id) break;
-        cursorId = last.id;
+    const BATCH_SIZE = 1000;
+    let cursorId: string | undefined;
+    for (;;) {
+      signal?.throwIfAborted();
+      const unsettledActions = await tx.aiHostedAction.findMany({
+        where: {
+          teamId,
+          commandRequestId: { not: null },
+          OR: [{ completedAt: null }, { status: { in: ["PENDING_APPROVAL", "APPROVED", "EXECUTING"] } }],
+        },
+        select: { id: true, commandRequestId: true },
+        orderBy: { id: "asc" },
+        ...(cursorId ? { cursor: { id: cursorId }, skip: 1 } : {}),
+        take: BATCH_SIZE,
+      });
+      for (const action of unsettledActions) {
+        if (action.commandRequestId) unsettledHostedIds.push(action.commandRequestId);
       }
+      if (unsettledActions.length < BATCH_SIZE) break;
+      cursorId = unsettledActions.at(-1)!.id;
     }
     const protectedIds = [...new Set([...ids.map((row) => row.id), ...unsettledHostedIds])];
     const claimableKeys = await unlinkedRollbackCommandKeys(tx, teamId, signal);

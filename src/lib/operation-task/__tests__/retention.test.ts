@@ -20,6 +20,7 @@ const { mockPrisma, infoMock, warnMock } = vi.hoisted(() => ({
     backupRecord: { findMany: vi.fn(), deleteMany: vi.fn(), groupBy: vi.fn() },
     deploymentRun: { findMany: vi.fn(), deleteMany: vi.fn(), groupBy: vi.fn() },
     aiHostedAction: { findMany: vi.fn() },
+    deploymentRollbackRun: { findMany: vi.fn() },
   },
   infoMock: vi.fn(),
   warnMock: vi.fn(),
@@ -56,6 +57,7 @@ function setupEmptyMocks() {
   mockPrisma.deploymentRun.findMany.mockResolvedValue([]);
   mockPrisma.deploymentRun.deleteMany.mockResolvedValue({ count: 0 });
   mockPrisma.aiHostedAction.findMany.mockResolvedValue([]);
+  mockPrisma.deploymentRollbackRun.findMany.mockResolvedValue([]);
 }
 
 beforeEach(() => {

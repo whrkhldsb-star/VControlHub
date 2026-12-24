@@ -10,7 +10,7 @@ const { db, ownerSession, executeAuth, enqueue } = vi.hoisted(() => ({
     $queryRaw: vi.fn(), $transaction: vi.fn(), server: { findMany: vi.fn() }, executionLog: { createMany: vi.fn() },
     commandRequest: { findFirst: vi.fn(), create: vi.fn() }, commandTarget: { findMany: vi.fn() },
     scheduledTask: { findFirst: vi.fn(), findUnique: vi.fn(), findMany: vi.fn(), findUniqueOrThrow: vi.fn(), updateMany: vi.fn(), update: vi.fn() },
-    scheduledTaskRun: { create: vi.fn(), createMany: vi.fn(), findUniqueOrThrow: vi.fn() },
+    scheduledTaskRun: { create: vi.fn(), createMany: vi.fn(), findUniqueOrThrow: vi.fn(), findMany: vi.fn(async () => []), findFirst: vi.fn(async () => null) },
   }, ownerSession: vi.fn(), executeAuth: vi.fn(), enqueue: vi.fn(),
 }));
 vi.mock("@/lib/db", () => ({ prisma: db, isUniqueViolation: () => false }));

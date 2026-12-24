@@ -134,17 +134,7 @@ export async function computeUnfilteredOperationTaskCounts(
     canReadBackups: boolean;
     canReadDeployments: boolean;
   },
-): Promise<OperationTaskCounts | null> {
-  // Unit tests with minimal Prisma mocks may omit `groupBy`/`count`; returning
-  // null lets the caller fall back gracefully to counting hydrated `tasks`.
-  if (
-    typeof prisma.job?.groupBy !== "function" ||
-    typeof prisma.commandRequest?.groupBy !== "function" ||
-    typeof prisma.deploymentRun?.count !== "function"
-  ) {
-    return null;
-  }
-
+): Promise<OperationTaskCounts> {
   const counts: OperationTaskCounts = { all: 0, running: 0, awaitingApproval: 0, failed: 0, rejected: 0 };
   const addBucket = (rawStatus: string, count: number) => {
     if (count <= 0) return;
@@ -213,7 +203,7 @@ export async function computeUnfilteredOperationTaskCounts(
   };
 
   const countBackups = async () => {
-    if (origin || !permissions.canReadBackups || typeof prisma.backupRecord?.groupBy !== "function") return;
+    if (origin || !permissions.canReadBackups) return;
     const groups = await prisma.backupRecord.groupBy({
       by: ["status"],
       where: scopes.backups,
@@ -258,7 +248,7 @@ export async function computeUnfilteredOperationTaskCounts(
   const GROUP_PAGE_SIZE = 1_000;
 
   const countDownloads = async () => {
-    if (origin || !permissions.canReadStorage || typeof prisma.downloadTask?.groupBy !== "function") return;
+    if (origin || !permissions.canReadStorage) return;
     let skip = 0;
     const serverById = new Map<
       string,
@@ -314,7 +304,7 @@ export async function computeUnfilteredOperationTaskCounts(
   };
 
   const countSyncs = async () => {
-    if (origin || !permissions.canReadStorage || typeof prisma.syncJob?.groupBy !== "function") return;
+    if (origin || !permissions.canReadStorage) return;
     let skip = 0;
     while (true) {
       const groups = await prisma.syncJob.groupBy({

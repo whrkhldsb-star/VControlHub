@@ -9,7 +9,6 @@ import { normalizeStatusFilter, normalizeTaskTypeFilter, readOperationTaskSource
 import { projectOperationTasks, shortenLogLine } from "./list-projection";
 import type {
   OperationTask,
-  OperationTaskCounts,
   OperationTaskFailureSummary,
   OperationTaskListFilters,
   OperationTaskListOptions,
@@ -118,17 +117,9 @@ export async function listOperationTaskResult(options: OperationTaskListOptions,
   const t = await serviceT(locale);
   const sources = await readOperationTaskSources(options, session, limit, t);
   const tasks = await projectOperationTasks(sources, session);
-  const { unfilteredCounts } = sources;
 
   const filteredTasks = sortOperationTasks(filterOperationTasks(tasks, options, t), options.sort)
     .slice(0, limit);
-  const counts: OperationTaskCounts = unfilteredCounts ?? {
-    all: tasks.length,
-    running: tasks.filter((task) => task.status === "running").length,
-    awaitingApproval: tasks.filter((task) => task.rawStatus === "PENDING_APPROVAL").length,
-    failed: tasks.filter((task) => task.status === "failed").length,
-    rejected: tasks.filter((task) => task.status === "rejected").length,
-  };
   const jobLogLine = (line: string) => {
     // Clipping the envelope first would break the JSON. Plain rows retain their original clipping order.
     const structured = localizeStructuredText(line, locale);
@@ -140,7 +131,7 @@ export async function listOperationTaskResult(options: OperationTaskListOptions,
     tasks: filteredTasks.map((task) => task.source === "job"
       ? { ...task, progress: localizeStoredText(task.progress, locale), logPreview: task.logPreview?.map(jobLogLine) }
       : task),
-    counts,
+    counts: sources.unfilteredCounts,
     sourceSummary: summarizeOperationTaskSources(filteredTasks),
     failureSummary: summarizeOperationTaskFailures(filteredTasks, t),
   };

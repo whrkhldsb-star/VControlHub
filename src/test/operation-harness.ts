@@ -47,6 +47,7 @@ export function createOperationHarness() {
     syncJob: { findMany: fn(), groupBy: fn() },
     backupRecord: { findMany: fn(), groupBy: fn() },
     storageNode: { findMany: fn() },
+    aiHostedAction: { findMany: fn() },
     $transaction: fn(),
     $queryRaw: fn(),
     $executeRaw: fn(),
@@ -145,6 +146,7 @@ export function resetOperationHarness(h: OperationHarness) {
     typeof arg === "function" ? (arg as AnyFn)(h.prisma) : Promise.all(arg as unknown[]));
   h.leaseChecksLeft.value = Number.POSITIVE_INFINITY;
   h.prisma.quickService.updateMany.mockResolvedValue({ count: 1 });
+  h.prisma.aiHostedAction.findMany.mockResolvedValue([]);
   h.leaseQueries.length = 0;
   h.tailRows = [];
   h.prisma.$queryRaw.mockReset().mockImplementation(async (first: unknown, ...values: unknown[]) => {

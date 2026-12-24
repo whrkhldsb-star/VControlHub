@@ -17,7 +17,6 @@ import {
 } from "./service-internals";
 
 function emitJobInvalidation(jobId: string) {
-  if (typeof prisma.job?.findUnique !== "function") return;
   void prisma.job
     .findUnique({ where: { id: jobId }, select: { teamId: true, createdBy: true, type: true } })
     .then((row) => {
@@ -79,7 +78,7 @@ export async function completeJob(jobId: string, workerId: string, result?: JobR
   // Commit completion and scrub any quick-service install credentials atomically
   // (matching failJob/failJobTerminal/cancelJob) so a crash between writes cannot
   // leave secrets behind in a completed job payload.
-  const updated = await runJobTx(async (tx) => {
+  const updated = await prisma.$transaction(async (tx) => {
     const res = await tx.job.updateMany({
       where: finishableClaim(jobId, workerId, attempts, now),
       data: {
@@ -107,13 +106,6 @@ export async function completeJob(jobId: string, workerId: string, result?: JobR
     emitJobInvalidation(jobId);
   }
   return updated;
-}
-
-function runJobTx<T>(fn: (db: Prisma.TransactionClient) => Promise<T>): Promise<T> {
-  if (typeof prisma.$transaction === "function") {
-    return prisma.$transaction((tx) => fn(tx));
-  }
-  return fn(prisma);
 }
 
 export async function failJob(
@@ -148,7 +140,7 @@ export async function failJob(
     }
     return updated;
   };
-  const updated = canRetry ? await applyTransition(prisma) : await runJobTx(applyTransition);
+  const updated = canRetry ? await applyTransition(prisma) : await prisma.$transaction(applyTransition);
   if (updated.count > 0) {
     safeRecordJobEvent({
       jobId,
@@ -171,7 +163,7 @@ export async function failJobTerminal(
 ) {
   const now = options.now ?? new Date();
   const storedResult = toJsonDto(options.result) as Prisma.InputJsonValue | undefined;
-  const updated = await runJobTx(async (tx) => {
+  const updated = await prisma.$transaction(async (tx) => {
     const result = await tx.job.updateMany({
       where: finishableClaim(jobId, workerId, options.attempts, now),
       data: {
@@ -243,7 +235,7 @@ export async function cancelJobInTx(
 }
 
 export async function cancelJob(jobId: string, session: CancellationSession, expected?: Prisma.JobWhereInput) {
-  const { count, afterCommit } = await runJobTx(tx => cancelJobInTx(tx, jobId, session, expected));
+  const { count, afterCommit } = await prisma.$transaction(tx => cancelJobInTx(tx, jobId, session, expected));
   afterCommit();
   return { count };
 }

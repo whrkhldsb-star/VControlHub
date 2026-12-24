@@ -63,7 +63,6 @@ export async function scrubQuickServiceJobPayloadSecrets(
 	jobId: string,
 	db: Pick<Prisma.TransactionClient, "job"> = prisma,
 ): Promise<boolean> {
-	if (typeof db.job?.findUnique !== "function") return false;
 	const job = await db.job.findUnique({
 		where: { id: jobId },
 		select: { type: true, payload: true, status: true },

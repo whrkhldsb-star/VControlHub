@@ -88,7 +88,7 @@ describe("job events service", () => {
   it("rejects cancellation when the event insert aborts the transaction after a winning update", async () => {
     const violation = new Error("event constraint violation");
     const tx = {
-      job: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      job: { updateMany: vi.fn().mockResolvedValue({ count: 1 }), findUnique: vi.fn().mockResolvedValue(null) },
       jobEvent: { create: vi.fn().mockRejectedValue(violation) },
     };
     await expect(cancelJobInTx(tx as never, "job-1", { detailTeamId: null })).rejects.toBe(violation);

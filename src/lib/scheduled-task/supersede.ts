@@ -27,8 +27,6 @@ export async function supersedePendingScheduledRequests(
 	keepCommandRequestId: string,
 	now: Date = new Date(),
 ): Promise<string[]> {
-	// A client without run history to read (a partial double) has nothing to supersede.
-	if (typeof tx.scheduledTaskRun?.findMany !== "function") return [];
 	const stale = await tx.scheduledTaskRun.findMany({
 		where: {
 			scheduledTaskId,
@@ -42,7 +40,7 @@ export async function supersedePendingScheduledRequests(
 		take: 100,
 	});
 	const expired: string[] = [];
-	for (const run of Array.isArray(stale) ? stale : []) {
+	for (const run of stale) {
 		if (await expireSupersededScheduledRequest(tx, run.commandRequestId, now)) expired.push(run.commandRequestId);
 	}
 	return expired;
@@ -50,7 +48,6 @@ export async function supersedePendingScheduledRequests(
 
 /** The schedule's own run that is approved or executing right now, if any (its next occurrence waits for it). */
 export async function findInFlightScheduledRun(scheduledTaskId: string): Promise<{ commandRequestId: string } | null> {
-	if (typeof prisma.scheduledTaskRun?.findFirst !== "function") return null;
 	return prisma.scheduledTaskRun.findFirst({
 		where: {
 			scheduledTaskId,

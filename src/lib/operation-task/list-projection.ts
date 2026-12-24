@@ -181,12 +181,12 @@ async function projectJobs({ jobs }: Sources, session: TeamSession): Promise<Ope
     ? jobs.filter((job) => job.type === "playbook.run" && (job.status === "PENDING" || job.status === "RUNNING")).map((job) => job.id)
     : [];
   const playbookRunByJobId = new Map<string, { id: string; playbookId: string }>();
-  if (activePlaybookJobIds.length > 0 && typeof prisma.playbookRun?.findMany === "function") {
+  if (activePlaybookJobIds.length > 0) {
     const runs = await prisma.playbookRun.findMany({
       where: { jobId: { in: activePlaybookJobIds }, status: { in: ["queued", "running"] }, ...playbookTeamWhere(session) },
       select: { id: true, playbookId: true, jobId: true },
     });
-    for (const run of Array.isArray(runs) ? runs : []) {
+    for (const run of runs) {
       if (run.jobId) playbookRunByJobId.set(run.jobId, { id: run.id, playbookId: run.playbookId });
     }
   }

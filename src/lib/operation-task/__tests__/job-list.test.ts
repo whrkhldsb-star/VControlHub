@@ -5,12 +5,13 @@ import { listOperationTaskResult } from "../service";
 
 const { findJobs } = vi.hoisted(() => ({ findJobs: vi.fn() }));
 vi.mock("@/lib/db", () => ({ prisma: {
-  job: { findMany: findJobs },
-  commandRequest: { findMany: async () => [] },
-  downloadTask: { findMany: async () => [] },
-  backupRecord: { findMany: async () => [] },
-  deploymentRun: { findMany: async () => [] },
-  syncJob: { findMany: async () => [] },
+  // The list reads jobs with their details (include); the counts recount by select the jobs a detail decides: none here.
+  job: { findMany: (args: { include?: unknown }) => (args.include ? findJobs(args) : []), groupBy: async () => [] },
+  commandRequest: { findMany: async () => [], groupBy: async () => [] },
+  downloadTask: { findMany: async () => [], groupBy: async () => [] },
+  backupRecord: { findMany: async () => [], groupBy: async () => [] },
+  deploymentRun: { findMany: async () => [], count: async () => 0 },
+  syncJob: { findMany: async () => [], groupBy: async () => [] },
 } }));
 vi.mock("@/lib/settings/runtime", () => ({ getOperationTaskListLimit: async () => 100 }));
 

@@ -10,14 +10,14 @@ const { mockPrisma } = vi.hoisted(() => ({
     $queryRaw: vi.fn(),
     storageNode: { findMany: vi.fn() },
     executionLog: { findMany: vi.fn() },
-    job: { findMany: vi.fn() },
-    commandRequest: { findMany: vi.fn() },
+    job: { findMany: vi.fn(), groupBy: vi.fn(async () => []) },
+    commandRequest: { findMany: vi.fn(), groupBy: vi.fn(async () => []) },
     commandTarget: { findMany: vi.fn() },
     scheduledTask: { findMany: vi.fn() },
-    downloadTask: { findMany: vi.fn() },
-    syncJob: { findMany: vi.fn() },
-    backupRecord: { findMany: vi.fn() },
-    deploymentRun: { findMany: vi.fn() },
+    downloadTask: { findMany: vi.fn(), groupBy: vi.fn(async () => []) },
+    syncJob: { findMany: vi.fn(), groupBy: vi.fn(async () => []) },
+    backupRecord: { findMany: vi.fn(), groupBy: vi.fn(async () => []) },
+    deploymentRun: { findMany: vi.fn(), count: vi.fn(async () => 0) },
   },
 }));
 
@@ -498,7 +498,7 @@ describe("operation task service", () => {
       canRerunCommand: true,
     });
     // awaitingApproval skips non-approval sources and pushes PENDING_APPROVAL + q into DB where before take.
-    expect(mockPrisma.job.findMany).not.toHaveBeenCalled();
+    expect(mockPrisma.job.findMany).not.toHaveBeenCalledWith(expect.objectContaining({ include: expect.anything() }));
     expect(mockPrisma.downloadTask.findMany).not.toHaveBeenCalled();
     const cmdWhere = mockPrisma.commandRequest.findMany.mock.calls[0]?.[0]?.where;
     expect(JSON.stringify(cmdWhere)).toContain('"status":"PENDING_APPROVAL"');
