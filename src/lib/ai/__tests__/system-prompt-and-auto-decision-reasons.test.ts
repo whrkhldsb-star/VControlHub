@@ -24,7 +24,7 @@ vi.mock("@/lib/scheduled-task/service", () => ({ listScheduledTasks: vi.fn(), cr
 import { approvalFromFrame } from "@/app/ai/hooks/use-ai-chat-stream";
 import { DEFAULT_AI_CAPABILITIES, resolveEffectiveMode } from "@/app/ai/ai-automation-mode";
 import { pendingApprovalsFromMessages } from "@/app/ai/ai-hosted-action-utils";
-import { buildModeSystemPrompt } from "@/lib/ai/chat-orchestrator";
+import { buildModeSystemPrompt } from "@/lib/ai/chat-context";
 import { AUTO_DECLINE_REASONS, autoDeclineReasonForCard, MAX_MUTATING_STEPS_PER_TURN } from "@/lib/ai/execution-mode";
 import { getToolByName, HOSTED_TOOLS } from "@/lib/ai/hosted-tools";
 import { en as aiEn, zh as aiZh } from "@/lib/i18n/dictionaries/ai";

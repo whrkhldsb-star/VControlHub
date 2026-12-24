@@ -55,7 +55,8 @@ vi.mock("@/lib/ai/hosted-service", () => ({
 }));
 vi.mock("@/lib/db", () => ({ prisma: mocks.prisma }));
 
-const { createAiChatResponse, createAiContinueResponse, insertKnowledgeContext } = await import("../chat-orchestrator");
+const { createAiChatResponse, createAiContinueResponse } = await import("../chat-orchestrator");
+const { insertKnowledgeContext } = await import("../chat-context");
 
 const session = {
   userId: "user-1",

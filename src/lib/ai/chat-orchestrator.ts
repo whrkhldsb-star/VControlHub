@@ -21,8 +21,6 @@ import type { ChatRequestBody } from "./schema";
 import { claimContinuationGeneration, createMessage, getConversationById, sendChatRequest } from "./service";
 import { detectModelCapabilities } from "./service-runtime";
 
-export { buildModeSystemPrompt, insertKnowledgeContext } from "./chat-context";
-
 function chatRequestError(error: unknown, locale: Locale) {
   if (error instanceof AppError) return error;
   if (error instanceof AiProviderHttpError) {
