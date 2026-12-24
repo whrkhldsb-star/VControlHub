@@ -8,7 +8,6 @@
 import { createHash } from "node:crypto";
 
 import { readResponseTextLimited } from "@/lib/http/response-body";
-import { timeDelivery } from "@/lib/logging/runtime-metrics";
 import { isRecord } from "@/lib/type-guards";
 import type { WeChatService } from "./channel-values";
 
@@ -93,12 +92,10 @@ const WECHAT: Record<WeChatService, {
 export const weChatServiceName = (service: WeChatService) => WECHAT[service].name;
 
 export async function sendWeChatMessage(service: WeChatService, key: string, message: PushMessage): Promise<void> {
-	await timeDelivery("wechat", async () => {
-		const { name, request, taken: [field, value], reason } = WECHAT[service];
-		const { url, body } = request(encodeURIComponent(key), message);
-		const { status, answer } = await postJson(url, body);
-		if (answer[field] !== value) throw new Error(`${name}: ${said(answer, status, ...reason)}`);
-	});
+	const { name, request, taken: [field, value], reason } = WECHAT[service];
+	const { url, body } = request(encodeURIComponent(key), message);
+	const { status, answer } = await postJson(url, body);
+	if (answer[field] !== value) throw new Error(`${name}: ${said(answer, status, ...reason)}`);
 }
 
 /* ── QQ ───────────────────────────────────────────────────── */
@@ -122,16 +119,14 @@ export async function qqAuthorization(bot: QqBot): Promise<string> {
 }
 
 export async function sendQqMessage(bot: QqBot, openId: string, { title, text, link }: PushMessage): Promise<void> {
-	await timeDelivery("qq", async () => {
-		const headers = { Authorization: await qqAuthorization(bot) };
-		const send = async (lines: Array<string | undefined>) => {
-			const { status, ok, answer } = await postJson(`${QQ_API}/v2/users/${encodeURIComponent(openId)}/messages`, { content: lines.filter(Boolean).join("\n"), msg_type: 0 }, headers);
-			if (status === 401) tokens.delete(botKey(bot));
-			return ok && !answer.err_code ? null : `${said(answer, status, "message")}${answer.err_code ? ` (${String(answer.err_code)})` : ""}`;
-		};
-		let refusal = await send([title, text, link]);
-		// A bot may only send addresses that were registered for it. The message matters more than the link in it.
-		if (refusal && link) refusal = await send([title, text]);
-		if (refusal) throw new Error(`QQ: ${refusal}`);
-	});
+	const headers = { Authorization: await qqAuthorization(bot) };
+	const send = async (lines: Array<string | undefined>) => {
+		const { status, ok, answer } = await postJson(`${QQ_API}/v2/users/${encodeURIComponent(openId)}/messages`, { content: lines.filter(Boolean).join("\n"), msg_type: 0 }, headers);
+		if (status === 401) tokens.delete(botKey(bot));
+		return ok && !answer.err_code ? null : `${said(answer, status, "message")}${answer.err_code ? ` (${String(answer.err_code)})` : ""}`;
+	};
+	let refusal = await send([title, text, link]);
+	// A bot may only send addresses that were registered for it. The message matters more than the link in it.
+	if (refusal && link) refusal = await send([title, text]);
+	if (refusal) throw new Error(`QQ: ${refusal}`);
 }

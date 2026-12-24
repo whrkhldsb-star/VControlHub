@@ -21,7 +21,6 @@
 import { config } from "@/lib/config/env";
 import { stringifyWithBigInt } from "@/lib/format/bigint-json";
 import { createLogger } from "@/lib/logging";
-import { recordDelivery } from "@/lib/logging/runtime-metrics";
 import type { OperationTaskInvalidationPayload } from "./operation-task-events";
 
 const logger = createLogger("ws:notification-bus");
@@ -190,10 +189,8 @@ export function getNotificationBus(): NotificationBus {
 				// worker) delivers nothing itself; the web server's LISTEN does.
 				const deliveredLocally = !state.subscribed;
 				if (deliveredLocally) state.deliver?.(userId, message);
-				const started = performance.now();
 				const payload = pgPayload(userId, message);
 				if (!payload) {
-					recordDelivery("in_app_ws", { ok: false, durationMs: performance.now() - started });
 					logger.warn("notification bus message too large for NOTIFY; not pushed", { type: message.type });
 					return;
 				}

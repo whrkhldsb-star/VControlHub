@@ -17,7 +17,6 @@ import { prisma } from "@/lib/db";
 import { AuthError } from "./lib/errors";
 import { readCookieFromHeader } from "@/lib/http/request-cookie";
 import { t } from "./lib/i18n/service-translations";
-import { recordWsEvent, setWsActive } from "./lib/logging/runtime-metrics";
 import { getSshTerminalRuntimeConfig } from "./lib/settings/runtime";
 import { createVerifiedSshConfig, resolvePinnedCustomerSshHost } from "@/lib/ssh/client";
 import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
@@ -184,7 +183,6 @@ export function endSignedOutTerminalSessions(tokenHash: string, userId?: string)
 	for (const [ws, entry] of [...socketSessionHashes]) {
 		const matches = signoutAll ? (userId !== undefined && entry.userId === userId) : entry.tokenHash === tokenHash;
 		if (!matches || ws.readyState !== WebSocket.OPEN) continue;
-		recordWsEvent("ssh", "reject");
 		closeSocket(ws, 1008, "Session signed out");
 	}
 }
@@ -209,8 +207,6 @@ function hasSignedSessionCookie(token: string): boolean {
 }
 
 wss.on("connection", async (ws, req) => {
-	recordWsEvent("ssh", "open");
-	setWsActive("ssh", wss.clients.size);
 	wsLastPongAt.set(ws, Date.now());
 	trackSocketQueue(ws);
 	const locale = terminalPageLocale(req);
@@ -223,12 +219,8 @@ wss.on("connection", async (ws, req) => {
 	ws.on("close", () => {
 		wsLastPongAt.delete(ws);
 		socketSessionHashes.delete(ws);
-		recordWsEvent("ssh", "close");
-		setWsActive("ssh", wss.clients.size);
 	});
-	ws.on("error", () => {
-		recordWsEvent("ssh", "error");
-	});
+	ws.on("error", () => undefined);
 
 	const reject = (data: string, fatal = true) => {
 		sendSshFrame(ws, { type: "error", data, ...(fatal ? { fatal: true } : {}) });
@@ -250,14 +242,12 @@ wss.on("connection", async (ws, req) => {
 	// configured, a handshake minted for this cookie, server and origin) never takes one of the few unauthenticated
 	// places, so it cannot keep real browsers out of them by opening sockets it cannot authenticate.
 	if (!hasSignedSessionCookie(token)) {
-		recordWsEvent("ssh", "reject");
 		return reject(say("backend.sshTerminal.authFailed"));
 	}
 	const handshakePayload = SSH_WS_SECRET
 		? verifySshWsHandshakeToken(handshake, { serverId, origin: (req.headers.origin || "").trim(), sessionId: token, secret: SSH_WS_SECRET })
 		: null;
 	if (SSH_WS_SECRET && !handshakePayload) {
-		recordWsEvent("ssh", "reject");
 		return reject(say("backend.sshTerminal.handshakeTokenInvalid"), false);
 	}
 

@@ -86,7 +86,6 @@ export default function k6BaselineScenario() {
   group("protected APIs without/with session", () => {
     protectedGet("/api/servers");
     protectedGet("/api/files/list");
-    protectedGet("/api/monitoring/observability");
   });
 
   sleep(1);

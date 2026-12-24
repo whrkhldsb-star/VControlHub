@@ -55,9 +55,6 @@ export const FILE_PREFERENCE_LIMIT: RateLimitConfig = { maxRequests: 120, window
  */
 export const UPLOAD_CHUNK_LIMIT: RateLimitConfig = { maxRequests: 240, windowMs: 60_000 };
 
-/** Browser telemetry: allow several samples per navigation, including shared-NAT clients. */
-export const WEB_VITALS_WRITE_LIMIT: RateLimitConfig = { maxRequests: 1_000, windowMs: 60_000 };
-
 /** Image upload: 5 per minute per IP */
 export const IMAGE_UPLOAD_LIMIT: RateLimitConfig = { maxRequests: 5, windowMs: 60_000 };
 

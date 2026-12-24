@@ -56,10 +56,6 @@ vi.mock("@/components/keyboard-shortcuts", () => ({
 	KeyboardShortcuts: () => <div data-testid="keyboard-shortcuts" />,
 }));
 
-vi.mock("@/components/web-vitals-reporter", () => ({
-	WebVitalsReporter: () => <div data-testid="web-vitals-reporter" />,
-}));
-
 vi.mock("@/lib/auth/server-session", () => ({
 	getCurrentSession: vi.fn(async () => ({
 		userId: "u1",
@@ -109,7 +105,6 @@ describe("RootLayout", () => {
 
 		expect(screen.queryByRole("navigation", { name: "移动端底部导航" })).not.toBeInTheDocument();
 		expect(screen.queryByTestId("global-search")).not.toBeInTheDocument();
-		expect(screen.queryByTestId("web-vitals-reporter")).not.toBeInTheDocument();
 	});
 
 	it("keeps authenticated services and worker registration off a redirecting protected page", async () => {
@@ -133,7 +128,7 @@ describe("RootLayout", () => {
 			"languageToggle.switchLabel", "theme.toggleToLight", "auth.logout",
 		]);
 		expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
-		for (const id of ["sidebar-loader", "app-topbar", "preferences", "global-search", "web-vitals-reporter", "keyboard-shortcuts"]) {
+		for (const id of ["sidebar-loader", "app-topbar", "preferences", "global-search", "keyboard-shortcuts"]) {
 			expect(screen.queryByTestId(id)).not.toBeInTheDocument();
 		}
 	});
@@ -150,7 +145,6 @@ describe("RootLayout", () => {
 		expect(screen.getByRole("main")).toHaveAttribute("id", "main-content");
 		expect(screen.getByRole("navigation", { name: "移动端底部导航" })).toBeInTheDocument();
 		expect(screen.getByTestId("global-search")).toBeInTheDocument();
-		expect(screen.getByTestId("web-vitals-reporter")).toBeInTheDocument();
 	});
 
 	it("lets the top bar and the pages read the session gate, not only the sidebar", async () => {
@@ -181,6 +175,5 @@ describe("RootLayout", () => {
 		expect(screen.queryByTestId("app-topbar")).not.toBeInTheDocument();
 		expect(screen.queryByRole("navigation", { name: "移动端底部导航" })).not.toBeInTheDocument();
 		expect(screen.queryByTestId("global-search")).not.toBeInTheDocument();
-		expect(screen.queryByTestId("web-vitals-reporter")).not.toBeInTheDocument();
 	});
 });

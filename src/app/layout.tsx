@@ -24,7 +24,6 @@ import { SkipLink } from "@/components/skip-link";
 import { navItems } from "@/components/nav-items";
 import { PwaRegister } from "@/components/pwa-register";
 import { SentryProvider } from "@/components/sentry-provider";
-import { WebVitalsReporter } from "@/components/web-vitals-reporter";
 import { I18nProvider } from "@/lib/i18n/provider";
 import { ThemeProvider } from "@/lib/theme/provider";
 import { SshTerminalProvider } from "@/app/servers/ssh-terminal-context";
@@ -143,7 +142,6 @@ export default async function RootLayout({
 						) : <>
 						<PreferenceCacheSession userId={session?.userId ?? null} />
 						<SentryProvider />
-						{shouldRenderAuthenticatedChrome ? <WebVitalsReporter /> : null}
 						<ToastProvider>
 							<StorageUploadProvider key={`${session?.userId ?? "anonymous"}:${session?.currentTeamId ?? "personal"}`} scope={`${session?.userId ?? "anonymous"}:${session?.currentTeamId ?? "personal"}`}>
 							<SshTerminalProvider>

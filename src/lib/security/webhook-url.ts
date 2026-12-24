@@ -3,7 +3,6 @@ import { normalizedHostname, resolveOutboundAddresses } from "./outbound-dns";
 import { isIP } from "node:net";
 
 import { t } from "@/lib/i18n/service-translations";
-import { recordDelivery } from "@/lib/logging/runtime-metrics";
 import { isBlockedIpAddress } from "@/lib/security/ip-blocklist";
 
 const BLOCKED_HOSTS = new Set(["localhost", "localhost.localdomain"]);
@@ -141,28 +140,15 @@ export async function fetchWebhookSafely(
 	url: string,
 	{ failOnBodyReadError, beforeSend, ...init }: Omit<Dispatcher.RequestOptions, "origin" | "path"> & { failOnBodyReadError?: boolean; beforeSend?: () => Promise<void> },
 ) {
-	const started = performance.now();
-	const finish = (ok: boolean) => {
-		recordDelivery("webhook", { ok, durationMs: performance.now() - started });
-	};
-
 	const callerSignal = init.signal instanceof AbortSignal ? init.signal : undefined;
 	const deadline = AbortSignal.timeout(WEBHOOK_FETCH_TIMEOUT_MS);
 	const signal = callerSignal ? AbortSignal.any([callerSignal, deadline]) : deadline;
 	const safe = await resolveWebhookTarget(url, signal);
-	if (signal.aborted) {
-		finish(false);
-		return { ok: false as const, error: "Webhook request aborted before dispatch", dispatched: false };
-	}
-	if (!safe.ok) {
-		finish(false);
-		return { ...safe, dispatched: false };
-	}
+	const aborted = { ok: false as const, error: "Webhook request aborted before dispatch", dispatched: false };
+	if (signal.aborted) return aborted;
+	if (!safe.ok) return { ...safe, dispatched: false };
 	await beforeSend?.();
-	if (signal.aborted) {
-		finish(false);
-		return { ok: false as const, error: "Webhook request aborted before dispatch", dispatched: false };
-	}
+	if (signal.aborted) return aborted;
 	const { addresses } = safe;
 	const dispatcher = new Agent({
 		headersTimeout: WEBHOOK_HEADERS_TIMEOUT_MS,
@@ -194,10 +180,8 @@ export async function fetchWebhookSafely(
 		// Detach before the dispatcher goes away: an unread body makes
 		// Agent.close() hang forever and Agent.destroy() would abort the read.
 		const detached = await detachWebhookResponse(response as unknown as Response, failOnBodyReadError);
-		finish(detached.ok);
 		return { ok: true as const, response: detached };
 	} catch (error) {
-		finish(false);
 		const code = failedBeforeSending(error);
 		return { ok: false as const, error: code ? `Webhook could not be reached: ${code}` : "Webhook request failed", dispatched: !code };
 	} finally {

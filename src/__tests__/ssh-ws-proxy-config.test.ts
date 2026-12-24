@@ -7,7 +7,7 @@ import { buildTerminalSshConfig, loadSshWsRuntimeEnv, parseSshWsRequestPath, res
 
 describe("parseSshWsRequestPath", () => {
 	it("extracts the pathname of ordinary requests", () => {
-		expect(parseSshWsRequestPath("/metrics")).toBe("/metrics");
+		expect(parseSshWsRequestPath("/rdp")).toBe("/rdp");
 		expect(parseSshWsRequestPath("/ssh?serverId=a&handshake=b")).toBe("/ssh");
 		expect(parseSshWsRequestPath(undefined)).toBe("/");
 	});

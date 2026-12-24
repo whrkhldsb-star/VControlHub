@@ -1172,9 +1172,7 @@ Docker 资源区域支持查看、创建、检查详情和删除网络／数据�
 
 只对平台管理员开放（同 12.2）。主机监控显示主机名、平台、运行时间、CPU 型号和核心数、使用率、1／5／15 分钟负载、内存总量／已用／可用、磁盘、网卡收发、TCP 连接和按内存排序的进程列表。Windows 不提供平均负载，可查看 CPU 使用率。
 
-支持手动刷新和实时 SSE 数据通道，展示最后更新时间和错误重试。平台相关 Web Vitals 与请求观测有独立采集接口，用于分析 Web 自身质量，不能替代远端服务器采样。
-
-受控的运行观测接口还提供 Web Vitals 聚合、通知投递延迟／失败率，以及通知与 SSH WebSocket 连接计数。这是平台维护的观测能力，没有单独列为新的侧栏页面。
+支持手动刷新和实时 SSE 数据通道，展示最后更新时间和错误重试。
 
 ### 12.5 流量中心与可用率
 
@@ -2613,7 +2611,7 @@ CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用
 | [`/api/login`](../src/app/api/login/) | 1 | 账号登录 |
 | [`/api/mcp`](../src/app/api/mcp/) | 1 | 外部 AI 代理的 MCP 接口 |
 | [`/api/media`](../src/app/api/media/) | 4 | 媒体索引、详情、流和缩略图 |
-| [`/api/monitoring`](../src/app/api/monitoring/) | 4 | 主机统计、SSE、Web Vitals 和应用观测 |
+| [`/api/monitoring`](../src/app/api/monitoring/) | 2 | 主机统计与 SSE |
 | [`/api/notifications`](../src/app/api/notifications/) | 1 | 个人通知 |
 | [`/api/operation-tasks`](../src/app/api/operation-tasks/) | 1 | 聚合业务任务 |
 | [`/api/playbooks`](../src/app/api/playbooks/) | 6 | 编排配置、运行、演练、历史和取消运行 |
@@ -2837,10 +2835,8 @@ HTTP 方法列来自实际源码导出，包括转导出的下载及 OpenAPI 路
 | [`/api/media/[id]`](../src/app/api/media/[id]/route.ts) | PATCH | 更新媒体整理信息 | [远程下载、媒体库与图片外链](#media-downloads) |
 | [`/api/media/[id]/stream`](../src/app/api/media/[id]/stream/route.ts) | GET | 受控媒体流及范围读取 | [远程下载、媒体库与图片外链](#media-downloads) |
 | [`/api/media/[id]/thumbnail`](../src/app/api/media/[id]/thumbnail/route.ts) | GET | 获取允许访问媒体的缩略图 | [远程下载、媒体库与图片外链](#media-downloads) |
-| [`/api/monitoring/observability`](../src/app/api/monitoring/observability/route.ts) | GET | Web Vitals、通知投递及 WebSocket 运行指标 | [监控、健康检查、流量与告警](#observability) |
 | [`/api/monitoring/stats`](../src/app/api/monitoring/stats/route.ts) | GET | Hub 主机资源、进程、网络和连接快照 | [监控、健康检查、流量与告警](#observability) |
 | [`/api/monitoring/stream`](../src/app/api/monitoring/stream/route.ts) | GET | Hub 主机实时 SSE 监控 | [监控、健康检查、流量与告警](#observability) |
-| [`/api/monitoring/web-vitals`](../src/app/api/monitoring/web-vitals/route.ts) | POST | 接收允许的前端性能指标 | [监控、健康检查、流量与告警](#observability) |
 | [`/api/notifications`](../src/app/api/notifications/route.ts) | GET / PATCH / DELETE | 个人通知列表、单条／全部已读及删除 | [工单、ITSM、通知、公告与代码片段](#collaboration) |
 | [`/api/operation-tasks`](../src/app/api/operation-tasks/route.ts) | GET | 统一任务汇总、筛选及失败归类 | [审批、定时任务、Playbook 与任务中心](#automation) |
 | [`/api/playbooks`](../src/app/api/playbooks/route.ts) | GET / POST | Playbook 列表及创建 | [审批、定时任务、Playbook 与任务中心](#automation) |

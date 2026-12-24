@@ -72,7 +72,6 @@ probe "/offline" 200 399
 
 # Protected APIs should not leak open access
 probe "/api/servers" 401 403
-probe "/api/monitoring/observability" 401 403
 probe "/api/jobs/backlog" 401 403
 
 # Health may allow bearer/session — accept 200 or 401

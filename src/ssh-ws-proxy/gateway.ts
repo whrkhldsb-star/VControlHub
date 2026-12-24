@@ -3,8 +3,6 @@ import { WebSocketServer, type WebSocket } from "ws";
 import { wsOriginAllowed } from "@/lib/auth/ws-origin";
 import { config } from "@/lib/config/env";
 import { prisma } from "@/lib/db";
-import { getWsSnapshot, recordWsEvent, setWsActive } from "@/lib/logging/runtime-metrics";
-import { mayScrapeGateway } from "@/lib/monitoring/gateway-metrics";
 import { rateLimitIpKey } from "@/lib/rate-limit";
 import { setupRdpWebSocket } from "@/lib/rdp/ws";
 import { closeTerminalRegistry } from "@/lib/server/terminal-handover";
@@ -13,7 +11,7 @@ import { getNotificationBus } from "@/lib/notification/bus";
 import { PreAuthLimiter, upgradeClientAddress } from "@/lib/ws/pre-auth-limiter";
 import { deliverSessionSignout } from "@/lib/ws/session-signout";
 import { SSH_MAX_MESSAGE_BYTES } from "./frames";
-import { HOST, PORT, SSH_WS_SECRET, logger } from "./runtime";
+import { HOST, PORT, logger } from "./runtime";
 import { endAllDetachedSessions, endAllShellsForShutdown } from "./shells";
 
 /**
@@ -92,19 +90,6 @@ const server = createServer((req, res) => {
 		res.end();
 		return;
 	}
-	// Local-only observability scrape endpoint for the main app.
-	if (req.method === "GET" && pathname === "/metrics") {
-		if (!mayScrapeGateway(req.headers.authorization, SSH_WS_SECRET)) {
-			res.writeHead(401, { "Cache-Control": "no-store" });
-			res.end();
-			return;
-		}
-		const active = wss.clients.size;
-		setWsActive("ssh", active);
-		res.writeHead(200, { "Content-Type": "application/json" });
-		res.end(JSON.stringify({ websocket: getWsSnapshot().ssh, activeClients: active }));
-		return;
-	}
 	res.writeHead(204);
 	res.end();
 });
@@ -117,14 +102,12 @@ export const wss = new WebSocketServer({
 	perMessageDeflate: false,
 	verifyClient(info, callback) {
 		if (!isOriginAllowed(info.req)) {
-			recordWsEvent("ssh", "reject");
 			callback(false, 403, "Origin not allowed");
 			return;
 		}
 		// Connection limits — prevent resource exhaustion. Unauthenticated sockets are counted apart: sharing the
 		// terminal limit, they would let anyone who can open sockets lock every user out of new terminals.
 		if (authenticatedSockets.size >= MAX_WS_CONNECTIONS || preAuthSockets.size >= MAX_PRE_AUTH_SOCKETS) {
-			recordWsEvent("ssh", "reject");
 			callback(false, 503, "Too many connections");
 			return;
 		}

@@ -4,7 +4,6 @@ import { prisma } from "@/lib/db";
 import { pushNotification, pushUnreadCount as pushCurrentUnreadCount } from "@/lib/notification/publisher";
 import { createLogger } from "@/lib/logging";
 import { NotFoundError } from "@/lib/errors";
-import { timeDelivery } from "@/lib/logging/runtime-metrics";
 import { backgroundCopyLocale } from "@/lib/i18n/api-copy";
 import { t } from "@/lib/i18n/service-translations";
 import { renderNotificationFallback, type NotificationMessage } from "./message";
@@ -135,10 +134,8 @@ export async function createNotification(input: CreateNotificationInput, deliver
 export async function announceStoredNotifications(records: readonly StoredNotification[]): Promise<void> {
 	for (const [userId, rows] of Map.groupBy(records, row => row.userId)) {
 		try {
-			await timeDelivery("in_app_ws", async () => {
-				for (const row of rows) pushNotification(userId, row.id);
-				pushCurrentUnreadCount(userId);
-			});
+			for (const row of rows) pushNotification(userId, row.id);
+			pushCurrentUnreadCount(userId);
 		} catch (err) {
 			logger.warn("WS push failed (user may be offline)", err);
 		}

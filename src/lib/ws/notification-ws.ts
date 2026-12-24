@@ -18,7 +18,6 @@ import { config } from "@/lib/config/env";
 import { AuthError } from "@/lib/errors";
 import { stringifyWithBigInt } from "@/lib/format/bigint-json";
 import { createLogger } from "@/lib/logging";
-import { recordWsEvent, setWsActive } from "@/lib/logging/runtime-metrics";
 import { getVisibleNotificationForPush, readUnreadCount } from "@/lib/notification/inbox";
 import { rateLimitIpKey } from "@/lib/rate-limit";
 import type { WsMessage } from "@/lib/notification/publisher";
@@ -69,26 +68,12 @@ function addConnection(userId: string, ws: WebSocket) {
 		oldest.terminate();
 	}
 	own.add(ws);
-	recordWsEvent("notification", "open");
-	setWsActive("notification", countActiveConnections());
 }
 
 function removeConnection(userId: string, ws: WebSocket) {
 	const conns = userConnections.get(userId);
-	if (conns) {
-		const had = conns.delete(ws);
-		if (conns.size === 0) userConnections.delete(userId);
-		if (had) {
-			recordWsEvent("notification", "close");
-			setWsActive("notification", countActiveConnections());
-		}
-	}
-}
-
-function countActiveConnections() {
-	let total = 0;
-	for (const set of userConnections.values()) total += set.size;
-	return total;
+	conns?.delete(ws);
+	if (conns?.size === 0) userConnections.delete(userId);
 }
 
 
@@ -181,7 +166,6 @@ let detachSignoutHandler: (() => void) | null = null;
 function closeSignedOutSockets(userId: string, tokenHash: string) {
 	for (const ws of [...(userConnections.get(userId) ?? [])]) {
 		if (tokenHash !== ALL_SESSIONS_TOKEN_HASH && socketAuth.get(ws)?.tokenHash !== tokenHash) continue;
-		recordWsEvent("notification", "reject");
 		ws.terminate();
 	}
 }
@@ -209,7 +193,6 @@ export function closeWebSocketServer(): void {
 	wss.close();
 	wss = null;
 	userConnections.clear();
-	setWsActive("notification", 0);
 }
 
 
@@ -273,7 +256,6 @@ export async function recheckSocketSessions(minAgeMs = SESSION_RECHECK_INTERVAL_
 			try {
 				const session = await verifySessionToken(auth.token);
 				if (session.mustChangePassword) {
-					recordWsEvent("notification", "reject");
 					client.terminate();
 					continue;
 				}
@@ -281,7 +263,6 @@ export async function recheckSocketSessions(minAgeMs = SESSION_RECHECK_INTERVAL_
 				auth.checkedAt = Date.now();
 			} catch (error) {
 				if (error instanceof AuthError) {
-					recordWsEvent("notification", "reject");
 					client.terminate();
 				}
 			}
@@ -316,7 +297,6 @@ export function setupWebSocketServer(
 		try {
 			url = new URL(request.url || "/", "http://localhost");
 		} catch {
-			recordWsEvent("notification", "reject");
 			socket.end("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
 			return;
 		}
@@ -331,14 +311,12 @@ export function setupWebSocketServer(
 		}
 
 		if (isCrossOriginUpgrade(request)) {
-			recordWsEvent("notification", "reject");
 			socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
 			socket.destroy();
 			return;
 		}
 
 		if (instance.clients.size >= MAX_WS_CONNECTIONS) {
-			recordWsEvent("notification", "reject");
 			socket.write("HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n");
 			socket.destroy();
 			return;
@@ -347,7 +325,6 @@ export function setupWebSocketServer(
 		// Authenticate via HttpOnly session cookie (see resolveUpgradeSessionToken).
 		const token = resolveUpgradeSessionToken(request);
 		if (!token) {
-			recordWsEvent("notification", "reject");
 			socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
 			socket.destroy();
 			return;
@@ -357,7 +334,6 @@ export function setupWebSocketServer(
 		const rawAddr = address === "unknown" ? request.socket.remoteAddress ?? address : address;
 		const release = pending.acquire(rateLimitIpKey(rawAddr));
 		if (!release) {
-			recordWsEvent("notification", "reject");
 			socket.end("HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n");
 			return;
 		}
@@ -368,14 +344,12 @@ export function setupWebSocketServer(
 			try {
 				const session = await verifySessionToken(token);
 				if (!session || session.mustChangePassword || wss !== instance || socket.destroyed) {
-					recordWsEvent("notification", "reject");
 					socket.destroy();
 					return;
 				}
 
 				// No await between this capacity check and ws adding the client.
 				if (instance.clients.size >= MAX_WS_CONNECTIONS) {
-					recordWsEvent("notification", "reject");
 					socket.end("HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n");
 					return;
 				}
@@ -384,7 +358,6 @@ export function setupWebSocketServer(
 				});
 			} catch {
 				// Upgrade failed (bad session, protocol error, etc.) — drop the socket.
-				recordWsEvent("notification", "reject");
 				socket.destroy();
 			} finally {
 				socket.off("close", stopTimer);
@@ -431,7 +404,6 @@ export function setupWebSocketServer(
 		});
 
 		ws.on("error", () => {
-			recordWsEvent("notification", "error");
 			removeConnection(userId, ws);
 		});
 	});

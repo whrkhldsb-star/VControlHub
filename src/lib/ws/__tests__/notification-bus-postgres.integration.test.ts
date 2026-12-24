@@ -9,7 +9,6 @@ import { afterAll, describe, expect, it, vi } from "vitest";
  * until a page reload.
  */
 import { getNotificationBus, resetNotificationBusForTests } from "@/lib/notification/bus";
-import { getDeliverySnapshot } from "@/lib/logging/runtime-metrics";
 import { INTERNAL_OPERATION_TASK_EVENT_TYPE, OPERATION_TASK_BUS_TARGET, publishOperationTasksUpdated } from "@/lib/notification/operation-task-events";
 import { publishSessionSignout, publishUserSignoutAll, sessionTokenHash } from "../session-signout";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
@@ -69,7 +68,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1" || Boolean(pr
 		]));
 	});
 
-	it("counts an oversized refresh once and delivers later scopes and sign-outs intact", async () => {
+	it("drops an oversized refresh and delivers later scopes and sign-outs intact", async () => {
 		assertDisposableTestDatabase();
 		const bus = getNotificationBus();
 		expect(bus.mode).toBe("postgres");
@@ -79,9 +78,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1" || Boolean(pr
 			source: "sync", teamId: "t", ownerUserId: "u", sourceServerId: "a", targetServerId: "b",
 			sourcePath: ("/" + "x".repeat(99)).repeat(40), targetPath: "/target",
 		} as const;
-		const failures = getDeliverySnapshot().in_app_ws.failure;
 		publishOperationTasksUpdated({ ...scope, targetPath: scope.sourcePath });
-		expect(getDeliverySnapshot().in_app_ws.failure).toBe(failures + 1);
 		publishOperationTasksUpdated(scope);
 		publishSessionSignout("u", "cookie");
 		publishUserSignoutAll("u");
