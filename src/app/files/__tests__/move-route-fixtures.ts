@@ -38,6 +38,8 @@ vi.mock("@/lib/db", () => {
       userStorageAccess: { findMany: vi.fn().mockResolvedValue([]) },
       shareLink: shareLinkMock,
       $executeRaw: executeRaw,
+      // The longest path below a moved folder, in bytes.
+      $queryRaw: vi.fn(async () => [{ bytes: 20 }]),
       $transaction: vi.fn(async (callback) => callback({ fileEntry: fileEntryMock, shareLink: shareLinkMock, $executeRaw: executeRaw })),
     },
   };
@@ -47,8 +49,6 @@ vi.mock("@/lib/storage/access-control", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/storage/access-control")>()),
   assertStorageAccess: vi.fn().mockResolvedValue({ allowed: true }),
   releaseStorageQuotaGuard: vi.fn(async () => undefined),
-  // Descendants are authorized in one batch; every target is writable here.
-  getStorageAccessCapabilities: vi.fn(async () => ({ get: () => ({ canRead: true, canWrite: true, canDelete: true }) }) as never),
 }));
 
 vi.mock("@/lib/storage/fs-backend", () => ({

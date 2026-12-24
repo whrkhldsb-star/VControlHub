@@ -7,13 +7,12 @@ import {
   moveSharePaths,
   normalizeStorageEntryName,
   pathEquals,
-  pathStartsWith,
   releaseStorageQuotaGuard,
   renameBackingObject,
   statBackingObject,
   storageAccessDeniedCopy,
 } from "@/lib/storage";
-import { rewriteIndexedSubtree } from "./indexed-subtree";
+import { assertSubtreeFits, rewriteIndexedSubtree } from "./indexed-subtree";
 import { guessContentType } from "@/lib/http/mime-types";
 import { auditUserAction } from "@/lib/auth/audit-log";
 import { teamWhere } from "@/lib/auth/team-scope";
@@ -163,31 +162,8 @@ export async function renameFileEntry(session: SessionPayload, formData: FormDat
         };
       }
 
-      // Preload directory children and fail closed before physical rename so we
-      // never leave a renamed remote tree with partial index rewrites.
-      const DIRECTORY_CHILD_REWRITE_LIMIT = 10_000;
-      let directoryChildren: Array<{ id: string; relativePath: string }> = [];
-      if (entry.entryType === "DIRECTORY") {
-        const oldPrefix = entry.relativePath + "/";
-        // Include soft-deleted (recycle-bin) descendants: the physical rename
-        // moves the whole tree including recycled bytes, so their index rows
-        // must migrate to the new prefix too — otherwise archives filter on
-        // stale paths and re-include recycled files, and restore loses track
-        // of where the bytes actually live.
-        directoryChildren = await prisma.fileEntry.findMany({
-          where: {
-            storageNodeId: entry.storageNodeId,
-            relativePath: pathStartsWith(oldPrefix, caseInsensitive),
-          },
-          select: { id: true, relativePath: true },
-          take: DIRECTORY_CHILD_REWRITE_LIMIT + 1,
-        });
-        if (directoryChildren.length > DIRECTORY_CHILD_REWRITE_LIMIT) {
-          return {
-            error: t("storagePage.action.directoryTooLargeToRename", { limit: DIRECTORY_CHILD_REWRITE_LIMIT }),
-          };
-        }
-      }
+      const subtree = { storageNodeId: entry.storageNodeId, oldPath: entry.relativePath, newPath: newRelativePath, caseInsensitive };
+      if (entry.entryType === "DIRECTORY") await assertSubtreeFits(subtree);
 
       // Guard against an un-indexed physical file at the destination (e.g. an
       // in-flight upload or an SSH-written file not yet scanned). The DB check
@@ -215,10 +191,8 @@ export async function renameFileEntry(session: SessionPayload, formData: FormDat
         // old one while the physical tree is rolled back below — a permanent
         // index/disk mismatch. This mirrors moveFileAction's atomic DB update.
         await prisma.$transaction(async (tx) => {
-          if (entry.entryType === "DIRECTORY" && directoryChildren.length > 0) {
-            // Recycle-bin rows move too (see the preload above).
-            await rewriteIndexedSubtree(tx, { storageNodeId: entry.storageNodeId, oldPath: entry.relativePath, newPath: newRelativePath, caseInsensitive });
-          }
+          // Recycle-bin rows move too: their bytes moved with the folder.
+          if (entry.entryType === "DIRECTORY") await rewriteIndexedSubtree(tx, subtree);
 
           // A changed extension changes the type the previews and icons go by.
           const extensionOf = (name: string) => { const i = name.lastIndexOf("."); return i > 0 ? name.slice(i + 1).toLowerCase() : ""; };

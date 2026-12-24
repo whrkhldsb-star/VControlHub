@@ -66,6 +66,8 @@ const {
   // and the interactive/callback form ($transaction(async (tx) => ...)). The
   // callback receives the same mock as the tx client (single in-memory store).
   prismaMock.$executeRaw = vi.fn().mockResolvedValue(1);
+  // The longest path below a folder: none.
+  prismaMock.$queryRaw = vi.fn().mockResolvedValue([{ bytes: null }]);
   prismaMock.$transaction = vi.fn(
     async (
       arg: Array<Promise<unknown>> | ((tx: unknown) => Promise<unknown>),

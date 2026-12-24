@@ -1,13 +1,10 @@
 import {
   assertStorageAccess,
   FileOperationUncertainError,
-  getStorageAccessCapabilities,
-  getStorageAccessCapabilityKey,
   lockStorageMove,
   moveBackingObject,
   moveMeasurement,
   moveSharePaths,
-  pathStartsWith,
   releaseStorageQuotaGuard,
   RetryWithQuotaLockError,
   sessionHasQuotaGrantsOnNode,
@@ -16,13 +13,12 @@ import {
   type StorageAccessDecision,
 } from "@/lib/storage";
 import { storageDriverCapabilities } from "@/lib/storage/client";
-import { rewriteIndexedSubtree } from "./indexed-subtree";
+import { assertSubtreeFits, rewriteIndexedSubtree } from "./indexed-subtree";
 import type { SessionPayload } from "@/lib/auth/session";
 import { auditUserAction } from "@/lib/auth/audit-log";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { prisma } from "@/lib/db";
 import { guessContentType } from "@/lib/http/mime-types";
-import { BusinessError, ForbiddenError } from "@/lib/errors";
 import { serviceT } from "@/lib/i18n/service-locale";
 import type { Locale, TFn } from "@/lib/i18n/core";
 import { getErrorMessage } from "@/lib/http/error-message";
@@ -74,43 +70,6 @@ export async function executeMoveFile(
 function fileExtension(name: string): string {
   const index = name.lastIndexOf(".");
   return index > 0 ? name.slice(index + 1).toLowerCase() : "";
-}
-
-async function authorizeDescendants(
-  session: SessionPayload, { entry, newRelativePath, caseInsensitive }: MoveTarget, tr: TFn, locale?: Locale,
-) {
-  const descendants = entry.entryType === "DIRECTORY" ? await prisma.fileEntry.findMany({
-    where: { storageNodeId: entry.storageNodeId, relativePath: pathStartsWith(`${entry.relativePath}/`, caseInsensitive) },
-    select: { id: true, relativePath: true }, take: 10001,
-  }) : [];
-  if (descendants.length > 10000) {
-    throw new BusinessError(tr("backend.storageHardening.files.tooManyChildren"));
-  }
-  if (descendants.length > 0) {
-    // Source (read + write) and destination (write) of every descendant in
-    // ONE batched check, as the delete path does.
-    const sourceTargets = descendants.map((child) => ({
-      storageNodeId: entry.storageNodeId,
-      relativePath: child.relativePath,
-    }));
-    const destTargets = descendants.map((child) => ({
-      storageNodeId: entry.storageNodeId,
-      relativePath: newRelativePath + child.relativePath.slice(entry.relativePath.length),
-    }));
-    const capabilities = await getStorageAccessCapabilities({
-      session,
-      targets: [...sourceTargets, ...destTargets],
-    });
-    for (const target of sourceTargets) {
-      const key = getStorageAccessCapabilityKey(target);
-      const cap = key ? capabilities.get(key) : undefined;
-      if (!cap || cap.canRead !== true || cap.canWrite !== true) throw new ForbiddenError(storageAccessDeniedCopy("no_access", locale));
-    }
-    for (const target of destTargets) {
-      const key = getStorageAccessCapabilityKey(target);
-      if (!key || capabilities.get(key)?.canWrite !== true) throw new ForbiddenError(storageAccessDeniedCopy("no_access", locale));
-    }
-  }
 }
 
 function sourceBinding({ entry }: MoveTarget) {
@@ -297,7 +256,10 @@ async function moveOnce(
       conflict = await checkMoveConflict(target, policy, tr, moveLock.assertHeld);
       if (conflict) return conflict;
     }
-    await authorizeDescendants(session, target, tr, locale);
+    // What is allowed on the folder is allowed below it; only a path grown too long is refused there.
+    if (target.entry.entryType === "DIRECTORY") {
+      await assertSubtreeFits({ storageNodeId: target.entry.storageNodeId, oldPath: target.entry.relativePath, newPath: target.newRelativePath, caseInsensitive: target.caseInsensitive });
+    }
     await destinationAccess.verifyMove?.();
     return await moveAndRecord(session, move, tr);
   } catch (error) {

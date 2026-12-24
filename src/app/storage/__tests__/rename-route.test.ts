@@ -106,7 +106,7 @@ describe("File rename route", () => {
     expect(prismaMock.fileEntry.update).not.toHaveBeenCalled();
   });
 
-  it("rewrites only live (non-soft-deleted) descendants when renaming a directory", async () => {
+  it("takes everything below a folder along when it is renamed, in one statement", async () => {
     prismaMock.fileEntry.findFirst
       .mockResolvedValueOnce(
         sftpEntry({
@@ -116,24 +116,13 @@ describe("File rename route", () => {
         }),
       )
       .mockResolvedValueOnce(null);
-    prismaMock.fileEntry.findMany.mockResolvedValueOnce([
-      { id: "child-live", relativePath: "docs/live.txt" },
-    ]);
     prismaMock.fileEntry.update.mockResolvedValue({ id: "ok" });
 
     const result = await renameEntry(entryForm("entry-1", { newName: "docs-renamed" }),
     );
 
     expect(result.success).toContain("docs-renamed");
-    expect(prismaMock.fileEntry.findMany).toHaveBeenCalledWith({
-      where: {
-        storageNodeId: "node-sftp",
-        relativePath: { startsWith: "docs/" },
-      },
-      select: { id: true, relativePath: true },
-      take: 10_001,
-    });
-    // Descendants are rewritten by one UPDATE over the live subtree, not a row at a time.
+    expect(prismaMock.fileEntry.findMany).not.toHaveBeenCalled();
     expect(prismaMock.$executeRaw).toHaveBeenCalledTimes(1);
     expect(prismaMock.fileEntry.update).toHaveBeenCalledWith({
       where: expect.objectContaining({ id: "entry-1", relativePath: "docs", isDeleted: false }),

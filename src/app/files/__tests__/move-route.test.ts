@@ -277,10 +277,6 @@ describe("PATCH /api/files/[id] move", () => {
     };
     // mockPrismaFindFirstById handles entry load (string id) + collision probe ({ not })
     mockEntryLookup(dirEntry);
-    fileEntryMock.findMany.mockResolvedValue([
-      { id: "child-live", relativePath: "team-a/live.txt" },
-      { id: "child-trash", relativePath: "team-a/deleted.txt" },
-    ]);
     fileEntryMock.update.mockResolvedValue({ id: "ok" });
 
     const formData = new FormData();
@@ -291,18 +287,9 @@ describe("PATCH /api/files/[id] move", () => {
 
     expect(result.error).toBeUndefined();
     expect(result.success).toBeTruthy();
-    expect(fileEntryMock.findMany).toHaveBeenCalledWith({
-      where: {
-        storageNodeId: "node-1",
-        relativePath: { startsWith: "team-a/" },
-      },
-      select: { id: true, relativePath: true },
-      take: 10_001,
-    });
     // One UPDATE rewrites every descendant (live and recycled) instead of a round trip per row.
     expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
-    expect(fileEntryMock.update).not.toHaveBeenCalledWith(expect.objectContaining({ where: { id: "child-live" } }));
-    expect(fileEntryMock.update).not.toHaveBeenCalledWith(expect.objectContaining({ where: { id: "child-trash" } }));
+    expect(fileEntryMock.update).toHaveBeenCalledTimes(1);
   });
 
 });

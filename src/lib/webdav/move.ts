@@ -2,15 +2,13 @@ import { Prisma } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
-import { BusinessError, ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
+import { BusinessError, ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { t } from "@/lib/i18n/service-translations";
 import { createLogger } from "@/lib/logging";
 import {
   assertNotRecycled,
   deleteBackingObject,
-  getStorageAccessCapabilities,
-  getStorageAccessCapabilityKey,
   getStorageDriverCapabilities,
   isCaseInsensitiveStorageNode,
   lockStorageWriteAccess,
@@ -25,6 +23,7 @@ import {
   storageAccessDeniedCopy,
   WEBDAV_STAGE_PREFIX,
 } from "@/lib/storage";
+import { assertSubtreeFits } from "@/lib/files/indexed-subtree";
 import { buildWebDavHref, entryName, findEntry, loadNode, normalizeWebDavRelativePath, parentRelativePath, requireAccess, type WebDavContext } from "./handler-internals";
 import {
   assertRecycledBytesSafe,
@@ -102,48 +101,9 @@ export async function handleWebDavMove(
         entry.size !== admittedEntry.size || entry.updatedAt?.getTime() !== admittedEntry.updatedAt?.getTime()) {
       throw new ConflictError(apiCopy("apiCopy.files.op.changed"));
     }
+    // What is allowed on the folder is allowed below it; only a path grown too long is refused there.
     if (entry.entryType === "DIRECTORY") {
-      const descendants = await prisma.fileEntry.findMany({
-        where: {
-          storageNodeId: ctx.storageNodeId,
-          relativePath: {
-            startsWith: escapeLikeLiteral(`${entry.relativePath}/`),
-            ...(caseInsensitive ? { mode: "insensitive" as const } : {}),
-          },
-        },
-        select: { relativePath: true },
-        take: 10_001,
-      });
-      if (descendants.length > 10_000) {
-        throw new BusinessError(t("backend.storageHardening.files.tooManyChildren"));
-      }
-      if (descendants.length > 0) {
-        const sourceTargets = descendants.map((child) => ({
-          storageNodeId: ctx.storageNodeId,
-          relativePath: child.relativePath,
-        }));
-        const destTargets = descendants.map((child) => ({
-          storageNodeId: ctx.storageNodeId,
-          relativePath: destPath + child.relativePath.slice(entry.relativePath.length),
-        }));
-        const capabilities = await getStorageAccessCapabilities({
-          session: ctx.session,
-          targets: [...sourceTargets, ...destTargets],
-        });
-        for (const target of sourceTargets) {
-          const key = getStorageAccessCapabilityKey(target);
-          const cap = key ? capabilities.get(key) : undefined;
-          if (!cap || cap.canRead !== true || cap.canWrite !== true) {
-            throw new ForbiddenError(storageAccessDeniedCopy("no_access"));
-          }
-        }
-        for (const target of destTargets) {
-          const key = getStorageAccessCapabilityKey(target);
-          if (!key || capabilities.get(key)?.canWrite !== true) {
-            throw new ForbiddenError(storageAccessDeniedCopy("no_access"));
-          }
-        }
-      }
+      await assertSubtreeFits({ storageNodeId: ctx.storageNodeId, oldPath: entry.relativePath, newPath: destPath, caseInsensitive });
     }
     const { existingDest, unindexed, overwrite } = await inspectDestination(ctx, request, node, destPath, caseInsensitive);
 

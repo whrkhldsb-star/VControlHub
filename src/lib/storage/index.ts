@@ -82,6 +82,7 @@ export {
   isCaseInsensitiveStorageNode,
   isWindowsStorageBasePath,
   joinStoragePath,
+  MAX_STORAGE_PATH_BYTES,
   normalizeStorageEntryName,
   normalizeStorageRelativePath,
   normalizeStorageTargetDirectory,
