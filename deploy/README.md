@@ -93,7 +93,7 @@ sudo APP_DIR=/opt/VControlHub ./deploy/upgrade.sh --prebuilt
 
 安装和升级会自动识别 `prebuilt-manifest.json`。`--prebuilt` 或 `SKIP_BUILD=1` 要求清单存在。也可用 `SOURCE_DIR` 指向解压目录。脚本会核对平台、架构、glibc 版本、Node.js 主版本及 ABI，并校验文件的 SHA-256。校验失败会中止部署。升级在停止服务前完成校验和数据库备份，切换后健康检查失败会恢复原程序、数据路径及服务状态。已执行的数据库迁移会保留。
 
-预构建包包含 `.next`、`dist`、生产依赖、已生成的 Prisma Client 和迁移文件。新装与升级都会执行数据库预检、迁移、费用台账准备和初始化数据写入。`SKIP_SEED=1` 仅跳过初始化数据，`SKIP_DB_SETUP=1` 跳过全部数据库步骤。浏览器使用构建时的 `NEXT_PUBLIC_*` 值（见清单的 `publicBuildEnv`）。需要定制时，可在匹配目标架构的 Linux glibc 构建机上设置这些变量并运行 `./deploy/package.sh --prebuilt`，它会在临时目录中从 Git `HEAD` 构建。
+预构建包包含 `.next`、`dist`、生产依赖、已生成的 Prisma Client 和迁移文件。新装与升级都会执行数据库预检、迁移和初始化数据写入。`SKIP_SEED=1` 仅跳过初始化数据，`SKIP_DB_SETUP=1` 跳过全部数据库步骤。浏览器使用构建时的 `NEXT_PUBLIC_*` 值（见清单的 `publicBuildEnv`）。需要定制时，可在匹配目标架构的 Linux glibc 构建机上设置这些变量并运行 `./deploy/package.sh --prebuilt`，它会在临时目录中从 Git `HEAD` 构建。
 
 #### 源码包
 
@@ -161,7 +161,7 @@ sudo DOMAIN=your.example.com APP_DIR=/opt/VControlHub deploy/install.sh
 | `APP_SLUG` | 从 `APP_NAME` 自动生成，空时 `vcontrolhub` | 安全短标识，用于默认安装目录、运行目录和 cookie/session issuer |
 | `SITE_NAME` | `$APP_NAME` | systemd 描述、部署展示名 |
 | `SERVICE_PREFIX` | `$APP_SLUG` | systemd 服务名前缀，生成 `$SERVICE_PREFIX-next.service`、`$SERVICE_PREFIX-worker.service` 与 `$SERVICE_PREFIX-ssh-ws.service` |
-| `APP_DIR` | `/opt/$APP_SLUG` | 应用安装目录 |
+| `APP_DIR` | `/opt/VControlHub`（`APP_SLUG` 不是 `vcontrolhub` 时为 `/opt/$APP_SLUG`） | 应用安装目录 |
 | `APP_USER` | `$APP_SLUG` | systemd 运行用户 |
 | `DOMAIN` | 空 | Caddy 绑定域名；为空时跳过 Caddy 配置 |
 | `ENV_FILE` | `$APP_DIR/.env.local` | 运行环境变量文件 |
@@ -207,17 +207,11 @@ sudo DOMAIN=your.example.com APP_DIR=/opt/VControlHub deploy/install.sh
 | `deploy/uninstall.sh` | 彻底删除应用和全部本机应用数据，不提供保留模式；共享软件包和无关 Docker 资源不删除 | `sudo deploy/uninstall.sh --dry-run` |
 | `deploy/preflight.sh` | 部署前置检查；验证基础命令、环境变量占位符、密钥值编码（CRLF 行尾/首尾空白）、Node 版本、端口占用、磁盘空间和运行目录，且不输出密钥值 | `APP_DIR=/opt/my-console ENV_FILE=/opt/my-console/.env.local deploy/preflight.sh` |
 | `deploy/upgrade.sh` | 升级部署；在独立目录准备并核验候选版本，通过迁移预检后备份、切换目录并验证服务 | `sudo APP_NAME=my-console APP_SLUG=my-console APP_DIR=/opt/my-console DOMAIN=your.example.com deploy/upgrade.sh` |
-| `deploy/check.sh` | 检查环境变量、运行目录、systemd 服务和本地 `/login`，可选运行完整 npm 验证 | `APP_DIR=/opt/VControlHub CHECK_PUBLIC_URL=https://your.example.com deploy/check.sh` |
-| `deploy/backup.sh` | 备份数据库到 `BACKUP_DIR`，内部调用 `scripts/backup-db.sh` | `sudo APP_DIR=/opt/VControlHub BACKUP_DIR=/var/backups/vcontrolhub deploy/backup.sh` |
+| `deploy/check.sh` | 检查环境变量、运行目录、systemd 服务和本地 `/login` | `APP_DIR=/opt/VControlHub CHECK_PUBLIC_URL=https://your.example.com deploy/check.sh` |
+| `deploy/backup.sh` | 备份到 `BACKUP_DIR`，参数与 `scripts/backup.mjs` 相同（直接交给它执行） | `sudo APP_DIR=/opt/VControlHub BACKUP_DIR=/var/backups/vcontrolhub deploy/backup.sh` |
 | `scripts/restore-db.sh` | 从 `.sql` 或 `.sql.gz` 恢复数据库；默认需要 `CONFIRM_RESTORE=1` 防误操作 | `CONFIRM_RESTORE=1 APP_DIR=/opt/VControlHub scripts/restore-db.sh /var/backups/vcontrolhub/xxx.sql.gz` |
 
 备份/恢复的跨平台等价入口是 `npm run backup` / `npm run restore`（Node 运行器 `scripts/backup.mjs` / `scripts/restore.mjs`，产物格式与 bash 脚本互通）。Windows 主机没有 bash，只能使用 npm 入口；见 `docs/windows-development.md`。
-
-`deploy/check.sh` 默认只做轻量运行检查；如需在目标机器上执行完整质量门禁，可加：
-
-```bash
-RUN_NPM_CHECKS=1 APP_DIR=/opt/VControlHub deploy/check.sh
-```
 
 ## 升级部署
 
@@ -228,7 +222,7 @@ sudo APP_NAME=my-console APP_SLUG=my-console APP_DIR=/opt/my-console DOMAIN=your
 
 升级脚本在安装目录的同一文件系统准备完整发布。Git 安装按指定分支快进，压缩包安装可用 `SOURCE_DIR` 指向解包目录。安装依赖、生成 Prisma Client、构建页面和后台进程、核验产物期间，旧服务继续运行。
 
-脚本读取目标数据库的 Prisma 迁移记录，只自动执行可识别的增量 DDL。待执行迁移包含删表、删列、清空或改写数据、动态 SQL，或迁移记录无法核实时，升级在停服前退出。请检查报出的迁移并确认可接受数据影响、备份和旧代码兼容性，人工应用后重新运行升级。
+脚本读取目标数据库的 Prisma 迁移记录，只自动执行可识别的增量 DDL。待执行迁移包含删表、删列、清空或改写数据、动态 SQL，或迁移记录无法核实时，升级在停服前退出；评审过的迁移旁有 `reviewed.sha256`（`npm run prisma:approve -- <迁移名>` 写入其 SQL 的摘要），同样自动执行，SQL 改动后需重新评审。
 
 ### 统一发布迁移（`scripts/release-migrate.mjs`）
 
@@ -344,21 +338,7 @@ SQL
 
 ## 验证命令
 
-```bash
-cd /opt/my-console
-set -a; source .env.local; set +a
-npm run prisma:generate
-npm run typecheck
-npm run lint
-npm test
-npm run build
-npm run build:runtime  # 必跑：编译 Web、Worker 与 SSH-WS 三个运行入口
-curl -fsS http://127.0.0.1:3000/login >/dev/null
-# /health 或 /api/health 在未登录时可能按当前认证策略重定向到 /login，这不代表服务失败。
-systemctl status ${SERVICE_PREFIX:-my-console}-next.service ${SERVICE_PREFIX:-my-console}-worker.service ${SERVICE_PREFIX:-my-console}-ssh-ws.service caddy --no-pager
-```
-
-部署后 smoke 支持按部署形态拆分，避免把本机 systemd、PostgreSQL 和公网反代假设混在一起：
+`deploy/check.sh` 检查运行中的安装（环境变量、运行目录、systemd 服务和本地 `/login`），不构建也不运行测试：构建与测试属于构建机和 CI。部署后 smoke 支持按部署形态拆分，避免把本机 systemd、PostgreSQL 和公网反代假设混在一起：
 
 ```bash
 # 完整默认检查：本机 systemd/端口 + 公网 HTTP
@@ -427,9 +407,7 @@ Cron 示例：
 
 ## 回滚建议
 
-1. 部署前保留数据库备份：`scripts/backup-db.sh`。
-2. 保留上一版源码目录或 Git tag。
-3. 如新版本异常：回退源码后执行 `npm ci && npm run prisma:generate && npm run build && npm run build:runtime && systemctl restart ${SERVICE_PREFIX:-vcontrolhub}-next.service ${SERVICE_PREFIX:-vcontrolhub}-worker.service ${SERVICE_PREFIX:-vcontrolhub}-ssh-ws.service`。
+`deploy/upgrade.sh` 失败时自己换回旧代码和先前运行的服务；成功后换下的程序保存在 `$APP_DIR/dist.releases/`（最近 3 份），升级前的数据库是备份目录里最新的 `pre-migrate-*.sql.gz` 快照（见上文“统一发布迁移”）。
 
 
 ### Optional: AList WebDAV rclone mount

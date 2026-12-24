@@ -17,13 +17,11 @@ if command -v systemctl >/dev/null 2>&1; then
   [ -n "${DETECTED_APP_DIR}" ] && APP_DIR="${DETECTED_APP_DIR}"
 fi
 source "$(dirname "${BASH_SOURCE[0]}")/lib/listen-address.sh"
-source "$(dirname "${BASH_SOURCE[0]}")/lib/release-paths.sh"
 # shellcheck source=deploy/lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 ENV_FILE="${ENV_FILE:-$(installed_env_file "${APP_DIR}")}"
 SSH_WS_HOST="${SSH_WS_HOST:-127.0.0.1}"
 CHECK_PUBLIC_URL="${CHECK_PUBLIC_URL:-}"
-RUN_NPM_CHECKS="${RUN_NPM_CHECKS:-0}"
 SKIP_LIVE_CHECKS="${SKIP_LIVE_CHECKS:-0}"
 
 log() { printf '\033[1;32m[check]\033[0m %s\n' "$*"; }
@@ -92,16 +90,6 @@ if [ "${SKIP_LIVE_CHECKS}" != "1" ]; then
   fi
 else
   warn "Skipping live service and HTTP checks (SKIP_LIVE_CHECKS=1)"
-fi
-
-if [ "${RUN_NPM_CHECKS}" = "1" ]; then
-  cd "${APP_DIR}"
-  log "Running npm verification checks"
-  npm run prisma:generate
-  npm run typecheck
-  npm run lint
-  npm test
-  with_public_build_env "${APP_DIR}" "${ENV_FILE}" npm run build
 fi
 
 log "Check completed"
