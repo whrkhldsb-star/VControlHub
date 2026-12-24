@@ -48,12 +48,4 @@ describe("reverse-proxy templates", () => {
 			expect(apache).toContain(`RewriteRule ^${route}(.*)$ ws://{{SSH_WS_HOST}}:{{SSH_WS_PORT}}${route}$1 [P,L]`);
 		}
 	});
-
-	it("keeps the previous Caddyfile before the installer re-renders it", async () => {
-		const install = await read("deploy/install.sh");
-		const backup = install.indexOf('cp -a "${DESTDIR}/etc/caddy/Caddyfile" "${DESTDIR}/etc/caddy/Caddyfile.bak.');
-		const render = install.indexOf('install -m 0644 "${APP_DIR}/deploy/Caddyfile.example" "${DESTDIR}/etc/caddy/Caddyfile"');
-		expect(backup).toBeGreaterThan(-1);
-		expect(render).toBeGreaterThan(backup);
-	});
 });

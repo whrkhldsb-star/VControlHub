@@ -170,6 +170,7 @@ sudo DOMAIN=your.example.com APP_DIR=/opt/VControlHub deploy/install.sh
 | `REPO_URL` | 空 | 指定后从 Git 仓库 clone/pull |
 | `SKIP_PACKAGES` | `0` | 设为 `1` 使用已安装的系统依赖；构建仍检查 make、gcc、Python 3 |
 | `SKIP_CADDY` | `0` | 设为 `1` 跳过 Caddy 配置 |
+| `TAKE_OVER_CADDYFILE` | `0` | 已有的 `/etc/caddy/Caddyfile` 不是安装器写的（可能还托管着其他站点）时，安装器会停下；设为 `1` 才用模板替换它，原文件保留为同目录的 `Caddyfile.bak.<时间>` |
 | `SKIP_DB_SETUP` | `0` | 设为 `1` 跳过发布迁移（`scripts/release-migrate.mjs`：迁移、封存存储的密钥和 seed） |
 | `SKIP_RESTART` | `0` | 只安装/构建不重启服务 |
 | `APP_VERSION` | `package.json` 中的版本 | `deploy/package.sh` 生成包的语义版本，可显式覆盖 |

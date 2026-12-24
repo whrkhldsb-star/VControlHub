@@ -100,7 +100,7 @@ SSH_WS_HOST=127.0.0.1 SSH_WS_PORT=3001 npm run start:ssh-ws
 - 可选 `/files-proxy` → AList
 - 可选 `/emby`、`/web` → Emby
 
-`deploy/upgrade.sh` 沿用现有反向代理配置。`deploy/install.sh` 按模板重写整个 `/etc/caddy/Caddyfile`，并在同目录保留最近 5 份 `Caddyfile.bak.<时间>`。手工加的规则应同步到模板，否则升级后需从备份恢复。
+`deploy/upgrade.sh` 沿用现有反向代理配置。`deploy/install.sh` 按模板重写整个 `/etc/caddy/Caddyfile`，并在同目录保留最近 5 份 `Caddyfile.bak.<时间>`。手工加的规则应同步到模板，否则升级后需从备份恢复。已有的 Caddyfile 不是安装器写的（没有 `# Managed by VControlHub installer:` 这一行，可能还托管着其他站点）时，安装器停下并说明原因；确认要替换时以 `TAKE_OVER_CADDYFILE=1` 重跑，原文件留作备份，其中的其他站点可从备份加回。
 
 ## 8. 验证
 

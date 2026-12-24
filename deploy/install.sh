@@ -1328,9 +1328,10 @@ install_caddy() {
  fi
  log "Installing Caddy reverse proxy for ${DOMAIN}"
  mkdir -p "${DESTDIR}/etc/caddy"
- # Every install/upgrade re-renders the whole file. Keep the previous one (the
- # last five, same naming as deploy.sh) so hand-made changes can be restored.
+ # Re-render the whole file only over this installer's own or one it is told to take over, keeping the last five copies.
  if [ -f "${DESTDIR}/etc/caddy/Caddyfile" ]; then
+  grep -Fxq "# Managed by VControlHub installer: ${APP_SLUG}" "${DESTDIR}/etc/caddy/Caddyfile" || [ "${TAKE_OVER_CADDYFILE:-0}" = "1" ] ||
+   fail "/etc/caddy/Caddyfile was not written by this installer and may serve other sites, which replacing it would take offline. Re-run with TAKE_OVER_CADDYFILE=1 to replace it anyway: a copy is kept next to it as Caddyfile.bak.<time>, to add those sites back from."
   cp -a "${DESTDIR}/etc/caddy/Caddyfile" "${DESTDIR}/etc/caddy/Caddyfile.bak.$(date +%Y%m%d%H%M%S)"
   ls -1t "${DESTDIR}/etc/caddy/Caddyfile".bak.* 2>/dev/null | tail -n +6 | xargs -r rm -f || true
   log "Previous Caddyfile kept as a .bak copy next to it"
