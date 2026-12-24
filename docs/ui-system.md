@@ -411,6 +411,17 @@ banner is not in that sum, and it pushes the page's foot off the screen.
 - sets text in capitals with `uppercase` (labels, eyebrows and table headers
   keep the case they are written in; an initial or an HTTP method is written
   in capitals by the code).
+- gives a `ConfirmDialog` an `onConfirm` that throws its promise away
+  (`() => void …`) without `busy`: the dialog waits only for a promise it gets;
+- puts `data-action-button` on a raw `<button>` instead of using
+  `ActionButton`, or sizes a `StatusBadge`, `Badge` or `Notice` with `!`
+  overrides instead of its `size`;
+- adds a read through `useResourcePolling` with `intervalSeconds: 0` (a read
+  that never polls is `useApiResource`) or a refusal drawn as a red
+  `<p role="alert">` (it is a `Notice`): two counts that may only go down.
+
+Each of these rules is also run on a sample of what it forbids, so a rule that
+stops matching fails rather than passing in silence.
 
 `src/lib/i18n/__tests__/dictionary-text.test.ts` fails when a Chinese entry
 puts half-width punctuation next to Chinese text, when an entry starts or

@@ -128,6 +128,38 @@ function classNameOf(tag: string): string {
 	return /\sclassName=(?:"([^"]*)"|\{([\s\S]*)\})/.exec(tag)?.slice(1).find(Boolean) ?? "";
 }
 
+type SourceFile = { file: string; source: string };
+/** What a rule finds in a set of files; each one below is also run once on a sample of what it forbids. */
+type Rule = (files: SourceFile[]) => string[];
+
+// The dialog's own guard against a second press waits for the promise onConfirm returns; one thrown away with
+// "void" left the confirm button pressable while the request ran.
+const confirmsWithoutBusy: Rule = (files) => files.flatMap(({ file, source }) =>
+	openingTags(source, "ConfirmDialog")
+		.filter((tag) => /\sonConfirm=\{\s*(?:async\s*)?\(\)\s*=>\s*(?:\{\s*)?void\b/.test(tag) && !/\sbusy=/.test(tag))
+		.map(() => file));
+
+/** The button components draw [data-action-button]; a raw button wearing the attributes misses loading, blockedReason and the icon-only rules. */
+const ACTION_BUTTON_OWNERS = new Set(["components/action-button.tsx", "components/submit-button.tsx"]);
+const rawActionButtons: Rule = (files) => files.flatMap(({ file, source }) =>
+	ACTION_BUTTON_OWNERS.has(file) ? [] : openingTags(source, "button").filter((tag) => /\sdata-action-button\b/.test(tag)).map(() => file));
+
+/** A badge or a notice is sized by its component (`size`), not by !important utilities. */
+const resizedBadges: Rule = (files) => files.flatMap(({ file, source }) =>
+	["StatusBadge", "Badge", "Notice"].flatMap((name) =>
+		openingTags(source, name).filter((tag) => BUTTON_SIZE_OVERRIDE.test(classNameOf(tag))).map(() => `${file}: <${name}>`)));
+
+/** The polling hook used for a read that never polls: useApiResource is that read (keyed, cancelled, seeded). */
+const pollsThatNeverPoll: Rule = (files) => files.flatMap(({ file, source }) =>
+	source.includes("useResourcePolling(") ? [...source.matchAll(/\bintervalSeconds:\s*0\b/g)].map(() => file) : []);
+/** A refusal drawn as a red line of text: Notice says it, with a retry where one helps. */
+const handDrawnAlerts: Rule = (files) => files.flatMap(({ file, source }) =>
+	openingTags(source, "p").filter((tag) => /\srole="alert"/.test(tag) && classNameOf(tag).includes("text-[var(--danger)]")).map(() => file));
+
+const codeFiles: SourceFile[] = [...tsxFiles, ...collectFiles(SRC_ROOT, ".ts")
+	.filter((file) => !/\.test\.ts$/.test(file))
+	.map((file) => ({ file: relative(SRC_ROOT, file).split(/[\\/]/).join("/"), source: stripComments(readFileSync(file, "utf8")) }))];
+
 /** Mobile navigation drawers and the palette own their overlays. */
 const CUSTOM_OVERLAY_ALLOWED = new Set([
 	"components/modal-shell.tsx",
@@ -353,5 +385,39 @@ describe("UI conventions", () => {
 				.map((match) => `${file}: ${match[1]}`),
 		);
 		expect(offenders).toEqual([]);
+	});
+
+	it("lets a confirmation that throws its promise away say that it is busy", () => {
+		expect(confirmsWithoutBusy(tsxFiles)).toEqual([]);
+	});
+
+	it("draws an action button with ActionButton, not a raw button wearing its attributes", () => {
+		expect(rawActionButtons(tsxFiles)).toEqual([]);
+	});
+
+	it("sizes badges and notices with their components instead of !important overrides", () => {
+		expect(resizedBadges(tsxFiles)).toEqual([]);
+	});
+
+	// Counts that may only go down: lower the number when you remove one.
+	it("adds no read that uses the polling hook without polling", () => {
+		expect(pollsThatNeverPoll(codeFiles).length).toBeLessThanOrEqual(13);
+	});
+
+	it("adds no refusal drawn as a red line instead of a Notice", () => {
+		expect(handDrawnAlerts(tsxFiles).length).toBeLessThanOrEqual(27);
+	});
+});
+
+describe("each convention rule refuses what it is written against", () => {
+	const sample = (source: string): SourceFile[] => [{ file: "app/sample/page.tsx", source }];
+	it.each<[string, Rule, string]>([
+		["a confirmation that throws its promise away", confirmsWithoutBusy, `<ConfirmDialog open onCancel={close} onConfirm={() => void remove(id)} />`],
+		["a raw button wearing the action button's attributes", rawActionButtons, `<button type="button" data-action-button data-variant="ghost">x</button>`],
+		["a badge resized with !important utilities", resizedBadges, `<StatusBadge tone="neutral" className="!rounded-lg px-3 !text-sm">x</StatusBadge>`],
+		["a read through the polling hook that never polls", pollsThatNeverPoll, `const list = useResourcePolling({ fetcher, intervalSeconds: 0 });`],
+		["a refusal drawn as a red line", handDrawnAlerts, `<p role="alert" className="text-xs text-[var(--danger)]">{error}</p>`],
+	])("%s", (_what, rule, source) => {
+		expect(rule(sample(source))).not.toEqual([]);
 	});
 });
