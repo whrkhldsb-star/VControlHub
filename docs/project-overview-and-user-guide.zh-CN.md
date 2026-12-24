@@ -73,7 +73,7 @@ VControlHub 是面向个人运维及多客户服务场景的自托管服务器�
 
 ### 1.3 当前代码规模与口径
 
-项目包含：60 个 `page.tsx` 页面文件、237 个 API 路由文件和 92 个 Prisma 数据模型。业务权限、内置身份模板、后台 Worker、系统设置、个人偏好、AI 托管工具和快捷服务模板的逐项清单见第 24.6 节所列各节。
+项目包含：60 个 `page.tsx` 页面文件、236 个 API 路由文件和 92 个 Prisma 数据模型。业务权限、内置身份模板、后台 Worker、系统设置、个人偏好、AI 托管工具和快捷服务模板的逐项清单见第 24.6 节所列各节。
 
 这里的“页面”包含详情页、登录页和兼容跳转入口；“API 路由文件”可能同时处理多个 HTTP 方法；“应用模板”表示存在安装定义，不代表所有第三方应用在所有硬件和网络环境中都已逐项验收。
 
@@ -2577,7 +2577,7 @@ CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用
 
 ### 24.3 全部 API 路由分组
 
-按 `/api/` 下第一层路径分为 56 组，共 237 个 `route.ts` 文件。一个文件可提供多个方法，动态路径和协议入口也计入。完整路径、方法和声明权限可继续查看 [route-catalog.json](../src/generated/route-catalog.json) 与运行实例中的 API 文档。
+按 `/api/` 下第一层路径分为 56 组，共 236 个 `route.ts` 文件。一个文件可提供多个方法，动态路径和协议入口也计入。完整路径、方法和声明权限可继续查看 [route-catalog.json](../src/generated/route-catalog.json) 与运行实例中的 API 文档。
 
 | 路径前缀 | 路由文件数 | 主要接口能力 |
 | --- | ---: | --- |
@@ -2613,7 +2613,7 @@ CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用
 | [`/api/login`](../src/app/api/login/) | 1 | 账号登录 |
 | [`/api/mcp`](../src/app/api/mcp/) | 1 | 外部 AI 代理的 MCP 接口 |
 | [`/api/media`](../src/app/api/media/) | 4 | 媒体索引、详情、流和缩略图 |
-| [`/api/monitoring`](../src/app/api/monitoring/) | 2 | 主机统计 |
+| [`/api/monitoring`](../src/app/api/monitoring/) | 1 | 主机统计 |
 | [`/api/notifications`](../src/app/api/notifications/) | 1 | 个人通知 |
 | [`/api/operation-tasks`](../src/app/api/operation-tasks/) | 1 | 聚合业务任务 |
 | [`/api/playbooks`](../src/app/api/playbooks/) | 6 | 编排配置、运行、演练、历史和取消运行 |
@@ -2637,7 +2637,7 @@ CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用
 | [`/api/traffic`](../src/app/api/traffic/) | 3 | 各服务器流量、宿主机网卡与历史 |
 | [`/api/users`](../src/app/api/users/) | 2 | 用户及细粒度权限 |
 | [`/api/webdav`](../src/app/api/webdav/) | 1 | 对外 DAV 协议入口 |
-| **合计** | **237** | **所有 API 路由文件** |
+| **合计** | **236** | **所有 API 路由文件** |
 
 公开分享使用持链接及密码策略；Agent 使用服务器令牌；ITSM 入站使用签名；WebDAV 使用平台 API Token；浏览器会话和 Bearer Token 的支持范围由各接口守卫决定。路径出现在本表中不表示可以匿名调用或允许全部 Token 使用。
 

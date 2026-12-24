@@ -1,11 +1,11 @@
 {
-  "generatedAt": "2026-12-24T18:00:00.600Z",
+  "generatedAt": "2026-12-24T20:28:45.904Z",
   "summary": {
     "sidebarMain": 28,
     "sidebarSystem": 11,
     "sidebarMobile": 4,
     "pages": 60,
-    "apiRoutes": 237,
+    "apiRoutes": 236,
     "permissionsDefined": 54
   },
   "sidebar": {
@@ -4630,29 +4630,6 @@
     {
       "path": "/api/monitoring/stats",
       "file": "src/app/api/monitoring/stats/route.ts",
-      "methods": [
-        "GET"
-      ],
-      "guardMode": "withApiRoute",
-      "declaredPermissions": [
-        "health:read"
-      ],
-      "methodPermissions": {
-        "GET": [
-          "health:read"
-        ]
-      },
-      "methodPermissionGroups": {
-        "GET": [
-          [
-            "health:read"
-          ]
-        ]
-      }
-    },
-    {
-      "path": "/api/monitoring/stream",
-      "file": "src/app/api/monitoring/stream/route.ts",
       "methods": [
         "GET"
       ],
