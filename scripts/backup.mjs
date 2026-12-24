@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 /**
- * Cross-platform backup runner, also used by the Linux compatibility wrappers
- * deploy/backup.sh and scripts/backup-db.sh. All entrypoints share atomic
- * publication, retention and PostgreSQL credential handling.
+ * Backs the platform up, on Linux and Windows: for the backup page, the timer
+ * of an installation and by hand.
  *
  * Modes:
  *   node scripts/backup.mjs [output.sql.gz]            — database backup
@@ -12,7 +11,7 @@
  * Env: APP_DIR, BACKUP_DIR, APP_NAME/APP_SLUG, BACKUP_RETENTION_DAYS,
  *      ENV_FILE, DATABASE_URL (or DATABASE_HOST/PORT/USER/PASSWORD/NAME),
  *      PG_INSTALL_DIR (extra pg_dump search root), TAR_BIN.
- * Exit codes mirror the bash scripts: 0 ok, 1 failure.
+ * Exit code: 0 ok, 1 failure.
  */
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";

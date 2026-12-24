@@ -113,12 +113,10 @@ describe("restore runner destination and preflight", () => {
     expect(await readdir(fallback)).toEqual([]);
   });
 
-  it.each(process.platform === "win32" ? ["node"] : ["node", "bash"])("%s full restore requires database confirmation before overwriting any files", async (kind) => {
+  it("requires database confirmation of a full restore before overwriting any files", async () => {
     await mkdir(path.join(target, "storage"), { recursive: true });
     await writeFile(path.join(target, "storage/hello.txt"), "preserve current data");
-    const file = kind === "node" ? process.execPath : "bash";
-    const args = kind === "node" ? [runner, "full", archive, "all", target] : ["scripts/restore-full.sh", archive, "all", target];
-    await expect(runFile(file, args, { env: { ...env, CONFIRM_RESTORE: "0" } })).rejects.toThrow();
+    await expect(runFile(process.execPath, [runner, "full", archive, "all", target], { env: { ...env, CONFIRM_RESTORE: "0" } })).rejects.toThrow();
     expect(await readFile(path.join(target, "storage/hello.txt"), "utf8")).toBe("preserve current data");
   });
 
@@ -188,13 +186,11 @@ describe("restore runner destination and preflight", () => {
     expect(await readdir(target)).toEqual([]);
   });
 
-  it.each(process.platform === "win32" ? ["node"] : ["node", "bash"])("%s restore refuses to run while another live restore holds the installation lock", async (kind) => {
+  it("refuses to run while another live restore holds the installation lock", async () => {
     const lock = path.join(target, ".restore.lock");
     await mkdir(lock);
     await writeFile(path.join(lock, "owner"), `pid=${process.pid}\nhost=${os.hostname()}\nstartedAt=now\n`);
-    const file = kind === "node" ? process.execPath : "bash";
-    const args = kind === "node" ? [runner, "files", archive, target] : ["scripts/restore-files.sh", archive, target];
-    await expect(runFile(file, args, { env })).rejects.toMatchObject({ stderr: expect.stringContaining("another restore is already running") });
+    await expect(runFile(process.execPath, [runner, "files", archive, target], { env })).rejects.toMatchObject({ stderr: expect.stringContaining("another restore is already running") });
     expect(await readdir(target)).toEqual([".restore.lock"]);
     // A refused restore must not remove the live owner's lock.
     expect(await readdir(lock)).toEqual(["owner"]);
@@ -241,22 +237,18 @@ describe("restore runner destination and preflight", () => {
     expect(await readdir(path.join(versions, "blob"))).toEqual([]);
   });
 
-  it.skipIf(posixOnly).each(["node", "bash"])("%s restore reclaims a lock left by a dead process and releases it afterwards", async (kind) => {
+  it.skipIf(posixOnly)("reclaims a lock left by a dead process and releases it afterwards", async () => {
     const lock = path.join(target, ".restore.lock");
     await mkdir(lock);
     // PID 2^22+ is above the default pid_max, so it cannot be alive.
     await writeFile(path.join(lock, "owner"), `pid=${2 ** 22 + 7}\nhost=${os.hostname()}\nstartedAt=then\n`);
-    const file = kind === "node" ? process.execPath : "bash";
-    const args = kind === "node" ? [runner, "files", archive, target] : ["scripts/restore-files.sh", archive, target];
-    await runFile(file, args, { env });
+    await runFile(process.execPath, [runner, "files", archive, target], { env });
     expect(await readFile(path.join(target, "storage/hello.txt"), "utf8")).toBe("restored fixture");
     expect(await readdir(fallback)).toEqual([]);
   });
 
-  it.skipIf(posixOnly).each(["node", "bash"])("%s restore refuses while a platform service is still running", async (kind) => {
-    const file = kind === "node" ? process.execPath : "bash";
-    const args = kind === "node" ? [runner, "files", archive, target] : ["scripts/restore-files.sh", archive, target];
-    await expect(runFile(file, args, { env: { ...env, FAKE_SYSTEMCTL_STATE: "active" } })).rejects.toMatchObject({
+  it.skipIf(posixOnly)("refuses while a platform service is still running", async () => {
+    await expect(runFile(process.execPath, [runner, "files", archive, target], { env: { ...env, FAKE_SYSTEMCTL_STATE: "active" } })).rejects.toMatchObject({
       stderr: expect.stringContaining("OFFLINE RESTORE REQUIRED: vcontrolhub-next (active)"),
     });
     expect(await readdir(target)).toEqual([]);

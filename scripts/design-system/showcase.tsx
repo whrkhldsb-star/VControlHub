@@ -205,7 +205,7 @@ function States({ onRetry, retried }: { onRetry: () => void; retried: boolean })
 				<div style={{ display: "grid", gap: 12 }}>
 					<p className="text-sm text-[var(--text-secondary)]">Folded until needed — a native details element, so it works without JavaScript.</p>
 					<Disclosure variant="inset" title="Show commands">
-						<code className="ui-mono block rounded-md bg-[var(--surface-elevated)] p-3 text-xs text-[var(--text-secondary)]">bash deploy/backup.sh --type database</code>
+						<code className="ui-mono block rounded-md bg-[var(--surface-elevated)] p-3 text-xs text-[var(--text-secondary)]">node scripts/backup.mjs --full</code>
 					</Disclosure>
 				</div>
 			</Disclosure>

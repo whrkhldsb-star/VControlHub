@@ -3,8 +3,7 @@ import { Readable } from "node:stream";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 
-import { formatPowerShellCommand } from "../service-commands";
-import { backupRunnerSpec, restoreRunnerSpec } from "../platform-runner";
+import { formatPosixCommand, formatPowerShellCommand } from "../service-commands";
 import { offlineServiceCommands } from "../service-runtime";
 
 /** Normalize Windows separators so POSIX-shaped regexes assert on both OSes. */
@@ -35,24 +34,7 @@ vi.mock("@/lib/db", () => ({ prisma: mockPrisma }));
 vi.mock("@/lib/concurrency/advisory-lock", () => ({
   acquireAdvisoryLock: vi.fn(async () => async () => undefined),
 }));
-vi.mock("@/lib/backup/command-runner", () => {
-  const isMissingBackupBinaryError = (error: unknown) => {
-    if (!error || typeof error !== "object") return false;
-    return (error as { code?: unknown }).code === "ENOENT";
-  };
-  const backupCommandErrorMessage = (error: unknown) => {
-    if (isMissingBackupBinaryError(error)) {
-      return "bash is not installed or not in PATH. Please ask the administrator to install bash or fix PATH and retry.";
-    }
-    if (error instanceof Error) return error.message;
-    return "Backup execution failed";
-  };
-  return {
-    runBackupCommand: runBackupCommandMock,
-    isMissingBackupBinaryError,
-    backupCommandErrorMessage,
-  };
-});
+vi.mock("@/lib/backup/command-runner", () => ({ runBackupCommand: runBackupCommandMock }));
 vi.mock("node:fs/promises", () => ({ default: { stat: statMock }, stat: statMock }));
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs")>();
@@ -102,7 +84,7 @@ describe("backup service", () => {
       return { count: 1 };
     });
     mockPrisma.$executeRaw.mockResolvedValue(undefined);
-    runBackupCommandMock.mockResolvedValue({ stdout: "ok", stderr: "" });
+    runBackupCommandMock.mockResolvedValue(undefined);
     statMock.mockResolvedValue({ size: 1234, isFile: () => true });
     createReadStreamMock.mockImplementation(() => Readable.from(["backup-content"]));
   });
@@ -173,15 +155,12 @@ describe("backup service", () => {
 
   it("executes the requested backup command and records the real artifact size", async () => {
     const record = await runBackupRecord({ type: "FULL", createdBy: "u1", note: "before upgrade", projectRoot: "/opt/app" });
-    const { file, script } = backupRunnerSpec();
 
-    const call = runBackupCommandMock.mock.calls[0]![0] as { file: string; args: string[]; options: { cwd: string; env: Record<string, string> } };
-    expect(call.file).toBe(file);
-    expect(call.args[0]).toBe(script);
-    expect(call.args).toContain("--full");
+    const [args, options] = runBackupCommandMock.mock.calls[0]! as [string[], object];
+    expect(args.slice(0, -1)).toEqual(["scripts/backup.mjs", "--full"]);
     // Windows path.join yields backslashes; normalize before the POSIX-shaped regex.
-    expect(toPosix(call.args.at(-1) ?? "")).toMatch(/^\/var\/backups\/vcontrolhub\/backups\/full-.*\.tar\.gz$/);
-    expect(call.options).toEqual(expect.objectContaining({ cwd: "/opt/app", env: expect.objectContaining({ APP_DIR: "/opt/app" }) }));
+    expect(toPosix(args.at(-1) ?? "")).toMatch(/^\/var\/backups\/vcontrolhub\/backups\/full-.*\.tar\.gz$/);
+    expect(options).toEqual(expect.objectContaining({ cwd: "/opt/app", env: expect.objectContaining({ APP_DIR: "/opt/app", BACKUP_REQUIRE_COVERAGE: "1" }) }));
     expect(mockPrisma.backupRecord.updateMany).toHaveBeenCalledWith({
       where: { id: "bak1", jobId: null, status: "PENDING", filePath: expect.any(String), updatedAt: undefined },
       data: { status: "RUNNING", errorMessage: null },
@@ -195,38 +174,25 @@ describe("backup service", () => {
 
   it("marks backup records failed when the real backup command fails", async () => {
     runBackupCommandMock.mockRejectedValueOnce(new Error("tar failed"));
-    const { file, script } = backupRunnerSpec();
 
     const record = await runBackupRecord({ type: "FILES", createdBy: "u1", projectRoot: "/opt/app" });
 
-    const call = runBackupCommandMock.mock.calls[0]![0] as { file: string; args: string[] };
-    expect(call.file).toBe(file);
-    expect(call.args[0]).toBe(script);
-    expect(call.args).toContain("--files");
-    if (process.platform !== "win32") {
-      expect(toPosix(call.args.join(" "))).toMatch(/\/var\/backups\/vcontrolhub\/backups\/files-.*\.tar\.gz$/);
-    }
+    const [args] = runBackupCommandMock.mock.calls[0]! as [string[]];
+    expect(args.slice(0, -1)).toEqual(["scripts/backup.mjs", "--files"]);
+    expect(toPosix(args.at(-1) ?? "")).toMatch(/\/var\/backups\/vcontrolhub\/backups\/files-.*\.tar\.gz$/);
     expect(record.status).toBe("FAILED");
     expect(record.errorMessage).toContain("tar failed");
     expect(statMock).not.toHaveBeenCalled();
   });
 
   it("builds backup commands that match each requested backup type", () => {
-    const { script } = backupRunnerSpec();
-    const databaseCommand = buildPortableBackupCommand({ projectRoot: "/opt/whrkhldsb", outputPath: "backups/db.dump", type: "DATABASE" });
-    const filesCommand = buildPortableBackupCommand({ projectRoot: "/opt/whrkhldsb", outputPath: "backups/files.tar.gz", type: "FILES" });
-    const fullCommand = buildPortableBackupCommand({ projectRoot: "/opt/whrkhldsb", outputPath: "backups/full.tar.gz", type: "FULL" });
-
-    expect(databaseCommand).toContain(script);
-    expect(databaseCommand).not.toContain("--files");
-    expect(databaseCommand).not.toContain("--full");
-    expect(filesCommand).toContain("--files");
-    expect(fullCommand).toContain("--full");
-    for (const command of [databaseCommand, filesCommand, fullCommand]) {
-      // Absolute under BACKUP_DIR; the separator is the platform's (Windows CI runs this too).
-      expect(command).toMatch(/backups[\\/]/);
-      expect(command).not.toMatch(/PASSWORD|TOKEN|SECRET|PRIVATE_KEY/i);
-    }
+    const command = (type: "DATABASE" | "FILES" | "FULL", outputPath: string) => buildPortableBackupCommand({ projectRoot: "/opt/whrkhldsb", outputPath, type });
+    const quoted = (...args: string[]) => args.map((arg) => `'${arg}'`).join(" ");
+    // Absolute under BACKUP_DIR; the separator is the platform's.
+    const file = (name: string) => platformPath(`/var/backups/vcontrolhub/backups/${name}`);
+    expect(command("DATABASE", "backups/db.dump")).toContain(quoted(process.execPath, "scripts/backup.mjs", file("db.dump")));
+    expect(command("FILES", "backups/files.tar.gz")).toContain(quoted(process.execPath, "scripts/backup.mjs", "--files", file("files.tar.gz")));
+    expect(command("FULL", "backups/full.tar.gz")).toContain(quoted(process.execPath, "scripts/backup.mjs", "--full", file("full.tar.gz")));
   });
 
   it("creates backup records with type-specific portable file extensions", async () => {
@@ -349,40 +315,21 @@ describe("backup service", () => {
   });
 
   it("builds restore commands that match the stored backup artifact type", () => {
-    const { script: restoreScript } = restoreRunnerSpec();
-    const databaseCommand = buildBackupRestoreCommand({ projectRoot: "/opt/whrkhldsb", backupPath: "backups/database.sql.gz", type: "DATABASE" });
-    const filesCommand = buildBackupRestoreCommand({ projectRoot: "/opt/whrkhldsb", backupPath: "backups/files.tar.gz", type: "FILES" });
-    const fullAllCommand = buildBackupRestoreCommand({ projectRoot: "/opt/whrkhldsb", backupPath: "backups/full.tar.gz", type: "FULL", component: "all" });
-    const fullFilesOnlyCommand = buildBackupRestoreCommand({ projectRoot: "/opt/whrkhldsb", backupPath: "backups/full.tar.gz", type: "FULL", component: "files" });
-    const fullDatabaseOnlyCommand = buildBackupRestoreCommand({ projectRoot: "/opt/whrkhldsb", backupPath: "backups/full.tar.gz", type: "FULL", component: "database" });
-
-    if (process.platform === "win32") {
-      // Node restore runner: scripts/restore.mjs <component> <path> [component] [root]
-      expect(databaseCommand).toContain(`'${restoreScript}' 'database'`);
-      expect(databaseCommand).toContain("backups/database.sql.gz");
-      expect(filesCommand).toContain(`'${restoreScript}' 'files'`);
-      expect(filesCommand).not.toContain("'database'");
-      expect(fullAllCommand).toContain(`'${restoreScript}' 'full'`);
-      expect(fullAllCommand).toContain("'all'");
-      expect(fullFilesOnlyCommand).toContain("'files'");
-      expect(fullDatabaseOnlyCommand).toContain("'database'");
-    } else {
-      expect(databaseCommand).toContain("scripts/restore-db.sh");
-      expect(databaseCommand).toContain("backups/database.sql.gz");
-      expect(filesCommand).toContain("scripts/restore-files.sh");
-      expect(filesCommand).not.toContain("restore-db.sh");
-
-      expect(fullAllCommand).toContain("scripts/restore-full.sh");
-      expect(fullAllCommand).toContain("'all'");
-      expect(fullFilesOnlyCommand).toContain("scripts/restore-full.sh");
-      expect(fullFilesOnlyCommand).toContain("'files'");
-      expect(fullDatabaseOnlyCommand).toContain("scripts/restore-full.sh");
-      expect(fullDatabaseOnlyCommand).toContain("'database'");
+    const command = (type: "DATABASE" | "FILES" | "FULL", backupPath: string, component?: "all" | "files" | "database") =>
+      buildBackupRestoreCommand({ projectRoot: "/opt/whrkhldsb", backupPath, type, component });
+    const quoted = (...args: string[]) => [process.execPath, "scripts/restore.mjs", ...args].map((arg) => `'${arg}'`).join(" ");
+    expect(command("DATABASE", "backups/database.sql.gz")).toContain(quoted("database", "backups/database.sql.gz"));
+    expect(command("FILES", "backups/files.tar.gz")).toContain(quoted("files", "backups/files.tar.gz", "/opt/whrkhldsb"));
+    for (const component of ["all", "files", "database"] as const) {
+      expect(command("FULL", "backups/full.tar.gz", component)).toContain(quoted("full", "backups/full.tar.gz", component, "/opt/whrkhldsb"));
     }
+    expect(command("FULL", "backups/full.tar.gz")).toBe(command("FULL", "backups/full.tar.gz", "all"));
+  });
 
-    for (const command of [databaseCommand, filesCommand, fullAllCommand, fullFilesOnlyCommand, fullDatabaseOnlyCommand]) {
-      expect(command).not.toMatch(/DATABASE_URL=.*postgres|PASSWORD|TOKEN|SECRET|PRIVATE_KEY/i);
-    }
+  it("quotes a command for a POSIX shell and confirms a restore in it", () => {
+    const step = { file: "/usr/bin/node", args: ["scripts/restore.mjs", "database", "/srv/O'Brien/db.sql.gz"] };
+    expect(formatPosixCommand("/opt/app", step)).toBe("cd '/opt/app' && '/usr/bin/node' 'scripts/restore.mjs' 'database' '/srv/O'\\''Brien/db.sql.gz'");
+    expect(formatPosixCommand("/opt/app", step, true)).toContain("&& CONFIRM_RESTORE=1 '/usr/bin/node'");
   });
 
   it("prepares an offline restore plan only after verifying status and checksum, without running anything", async () => {
@@ -399,9 +346,9 @@ describe("backup service", () => {
       expect(plan.commands.stopServices).toContain("sudo systemctl stop vcontrolhub-backup.service");
       // The file the plan just verified, under BACKUP_DIR — not a path
       // relative to the app directory the command runs in.
-      expect(plan.commands.restore).toBe("cd '/opt/app' && CONFIRM_RESTORE=1 bash scripts/restore-db.sh '/var/backups/vcontrolhub/backups/database.sql.gz'");
+      expect(plan.commands.restore).toBe(`cd '/opt/app' && CONFIRM_RESTORE=1 '${process.execPath}' 'scripts/restore.mjs' 'database' '/var/backups/vcontrolhub/backups/database.sql.gz'`);
       // Under BACKUP_DIR too: a relative path was written under the app directory, where nothing lists or retains it.
-      expect(plan.commands.safetySnapshot).toMatch(/^cd '\/opt\/app' && bash deploy\/backup\.sh '\/var\/backups\/vcontrolhub\/pre-restore-bak1-\d+\.sql\.gz'$/);
+      expect(plan.commands.safetySnapshot).toMatch(/^cd '\/opt\/app' && '[^']+' 'scripts\/backup\.mjs' '\/var\/backups\/vcontrolhub\/pre-restore-bak1-\d+\.sql\.gz'$/);
       expect(plan.commands.startServices).toContain("sudo systemctl start vcontrolhub-ssh-ws vcontrolhub-worker vcontrolhub-next");
       expect(plan.commands.startServices).toContain("sudo systemctl start vcontrolhub-backup.timer");
     }
@@ -449,8 +396,8 @@ describe("backup service", () => {
     const plan = await prepareOfflineRestore({ id: "bak-full", projectRoot: "/opt/app", component: "files" });
     expect(plan.component).toBe("files");
     if (process.platform !== "win32") {
-      expect(plan.commands.restore).toBe("cd '/opt/app' && CONFIRM_RESTORE=1 bash scripts/restore-full.sh '/var/backups/vcontrolhub/backups/full.tar.gz' 'files' '/opt/app'");
-      expect(plan.commands.safetySnapshot).toContain("--files --restore-snapshot '/var/backups/vcontrolhub/pre-restore-bak-full-");
+      expect(plan.commands.restore).toBe(`cd '/opt/app' && CONFIRM_RESTORE=1 '${process.execPath}' 'scripts/restore.mjs' 'full' '/var/backups/vcontrolhub/backups/full.tar.gz' 'files' '/opt/app'`);
+      expect(plan.commands.safetySnapshot).toContain("'--files' '--restore-snapshot' '/var/backups/vcontrolhub/pre-restore-bak-full-");
     }
   });
 

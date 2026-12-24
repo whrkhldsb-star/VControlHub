@@ -29,10 +29,9 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 import { createLogger } from "@/lib/logging";
 import type { SessionPayload } from "@/lib/auth/session";
 
-import { backupCommandErrorMessage, runBackupCommand, type RunBackupCommandInput } from "./command-runner";
-import { backupRunnerSpec } from "./platform-runner";
+import { runBackupCommand } from "./command-runner";
 import { isBackupType, resolveBackupPath } from "./service-types";
-import { buildBackupRestoreCommand, buildPortableBackupCommand } from "./service-commands";
+import { backupArguments, buildBackupRestoreCommand, buildPortableBackupCommand, restoreArguments } from "./service-commands";
 import { IS_WINDOWS } from "@/lib/runtime/platform-paths";
 import {
 	type BackupJobClaim,
@@ -54,15 +53,6 @@ async function calculateFileSha256(filePath: string, signal?: AbortSignal): Prom
 	const hash = createHash("sha256");
 	for await (const chunk of createReadStream(filePath, { signal })) hash.update(chunk);
 	return hash.digest("hex");
-}
-
-/**
- * Platform dispatch for invoking the backup script: bash `deploy/backup.sh` on
- * POSIX, the current Node executable running `scripts/backup.mjs` on Windows.
- */
-function buildBackupInvocation(extraArgs: string[]): Pick<RunBackupCommandInput, "file" | "args"> {
-	const { file, script } = backupRunnerSpec();
-	return { file, args: [script, ...extraArgs] };
 }
 
 /**
@@ -122,10 +112,9 @@ export async function runExistingBackupRecord(input: { id: string; claim?: Backu
 
 	try {
 		const outputPath = resolveBackupPath(projectRoot, record.filePath);
-		const args = record.type === "FILES" ? ["--files", outputPath] : record.type === "FULL" ? ["--full", outputPath] : [outputPath];
-		await runBackupCommand({
-			...buildBackupInvocation(args),
-			options: { cwd: projectRoot, signal: input.signal, env: { ...process.env, APP_DIR: projectRoot, ...(record.type === "FULL" ? { BACKUP_REQUIRE_COVERAGE: "1" } : {}) } },
+		await runBackupCommand(backupArguments({ type: record.type, outputPath }), {
+			cwd: projectRoot, signal: input.signal,
+			env: { ...process.env, APP_DIR: projectRoot, ...(record.type === "FULL" ? { BACKUP_REQUIRE_COVERAGE: "1" } : {}) },
 		});
 		const fileInfo = await stat(outputPath);
 		if (!hasBackupContent(fileInfo.size)) {
@@ -150,7 +139,7 @@ export async function runExistingBackupRecord(input: { id: string; claim?: Backu
 	} catch (error) {
 		if (error instanceof LeaseLostError) throw error;
 		input.signal?.throwIfAborted();
-		return updateBackupRecordStatus(record.id, { status: "FAILED", errorMessage: backupCommandErrorMessage(error).slice(0, 2000) }, { filePath: record.filePath, claim: input.claim });
+		return updateBackupRecordStatus(record.id, { status: "FAILED", errorMessage: (error instanceof Error ? error.message : String(error)).slice(0, 2000) }, { filePath: record.filePath, claim: input.claim });
 	}
 }
 
@@ -225,17 +214,9 @@ function buildComposeOfflineCommands(input: {
 	restoreSnapshot: boolean;
 }) {
 	const composeRun = "docker compose run --rm --no-deps -e RUN_MIGRATIONS_ON_START=false -e SEED_ON_START=false";
-	const snapshotArgs = [
-		"node", "scripts/backup.mjs",
-		...(input.snapshotType === "FILES" ? ["--files"] : input.snapshotType === "FULL" ? ["--full"] : []),
-		...(input.restoreSnapshot ? ["--restore-snapshot"] : []),
-		`/app/backups/${input.snapshotPath}`,
-	].map(shellQuote).join(" ");
-	const restoreMode = input.type === "FULL" ? "full" : input.type === "FILES" ? "files" : "database";
-	const restoreArgs = [
-		"node", "scripts/restore.mjs", restoreMode, input.backupPath,
-		...(input.type === "FULL" ? [input.component, "/app"] : input.type === "FILES" ? ["/app"] : []),
-	].map(shellQuote).join(" ");
+	const node = (args: string[]) => ["node", ...args].map(shellQuote).join(" ");
+	const snapshotArgs = node(backupArguments({ type: input.snapshotType, restoreSnapshot: input.restoreSnapshot, outputPath: `/app/backups/${input.snapshotPath}` }));
+	const restoreArgs = node(restoreArguments({ type: input.type, component: input.component, backupPath: input.backupPath, appDir: "/app" }));
 	return {
 		stopServices: "docker compose stop app",
 		safetySnapshot: `${composeRun} app ${snapshotArgs}`,

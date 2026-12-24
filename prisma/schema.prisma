@@ -1577,7 +1577,7 @@ model OffsiteBackupPendingDeletion {
 // First-class backup schedules. Previously the only way to "schedule"
 // a backup was to wrap the local backup shell command in a generic
 // ScheduledTask row — but ScheduledTask dispatches via createCommandRequest
-// (remote SSH to VPS targets), while `deploy/backup.sh` only exists on the
+// (remote SSH to VPS targets), while `scripts/backup.mjs` only exists on the
 // VControlHub host. The workaround was architecturally broken.
 //
 // BackupSchedule is a dedicated model: cron + backupType + note +
@@ -1621,7 +1621,7 @@ model BackupSchedule {
 // VPS remote backup — schedules and records for backing up
 // remote VPS nodes via SSH exec (tar/mysqldump/pg_dump/docker) + SFTP
 // download. Distinct from BackupSchedule/BackupRecord which are
-// host-local (VControlHub self-backup via deploy/backup.sh).
+// host-local (VControlHub self-backup via scripts/backup.mjs).
 model VpsBackupSchedule {
   id             String    @id @default(cuid())
   serverId       String

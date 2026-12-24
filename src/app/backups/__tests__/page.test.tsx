@@ -2,7 +2,6 @@ import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 import { screen, act, fireEvent } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { backupRunnerSpec, restoreRunnerSpec } from "@/lib/backup/platform-runner";
 import { api } from "@/lib/http/api-client";
 import { APP_TIME_ZONE, zonedDateTimeToDate } from "@/lib/datetime/time-zone";
 import { MigrationWizardPanel } from "../migration-wizard-panel";
@@ -204,21 +203,15 @@ describe("BackupsPage", () => {
     expect(screen.getByText(/手动备份不会自动清理/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "创建备份计划" })).toBeInTheDocument();
 
-    // Displayed commands come from the platform runner specs: bash deploy/
-    // scripts on POSIX, the Node scripts/*.mjs runner on Windows (where the
-    // invoker and script are shell-quoted).
-    const esc = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const win32 = process.platform === "win32";
-    const backupScript = esc(backupRunnerSpec().script) + (win32 ? "'" : "");
-    const restoreScript = (type: "DATABASE" | "FILES" | "FULL") => esc(restoreRunnerSpec(type).script) + (win32 ? "'" : "");
-    const flag = (name: string) => (win32 ? `'${name}'` : name);
-    // The backup command names the file under the backup root, as absolute path.
-    expect(screen.getByText(new RegExp(`${backupScript} '[^']*[/\\\\]backups[/\\\\]database\\.sql\\.gz'`))).toBeInTheDocument();
-    expect(screen.getByText(new RegExp(`${backupScript} ${flag("--files")} '[^']*[/\\\\]backups[/\\\\]files\\.tar\\.gz'`))).toBeInTheDocument();
-    expect(screen.getByText(new RegExp(`${backupScript} ${flag("--full")} '[^']*[/\\\\]backups[/\\\\]full\\.tar\\.gz'`))).toBeInTheDocument();
-    expect(screen.getByText(new RegExp(win32 ? `${restoreScript("DATABASE")} 'database' '[^']*[/\\\\]backups[/\\\\]database\\.sql\\.gz'` : `${restoreScript("DATABASE")} '[^']*[/\\\\]backups[/\\\\]database\\.sql\\.gz'`))).toBeInTheDocument();
-    expect(screen.getByText(new RegExp(win32 ? `${restoreScript("FILES")} 'files'.*'[^']*[/\\\\]backups[/\\\\]files\\.tar\\.gz'` : `${restoreScript("FILES")}.*'[^']*[/\\\\]backups[/\\\\]files\\.tar\\.gz'`))).toBeInTheDocument();
-    expect(screen.getByText(new RegExp(win32 ? `${restoreScript("FULL")} 'full'.*'[^']*[/\\\\]backups[/\\\\]full\\.tar\\.gz'` : `${restoreScript("FULL")}.*'[^']*[/\\\\]backups[/\\\\]full\\.tar\\.gz'`))).toBeInTheDocument();
+    // Each record says how to make it again and how to restore it, with the file under the backup root as an absolute path.
+    const shown = [...document.querySelectorAll("code")].map((code) => code.textContent ?? "");
+    for (const args of [
+      "'scripts/backup.mjs' '<root>database.sql.gz'", "'scripts/backup.mjs' '--files' '<root>files.tar.gz'", "'scripts/backup.mjs' '--full' '<root>full.tar.gz'",
+      "'scripts/restore.mjs' 'database' '<root>database.sql.gz'", "'scripts/restore.mjs' 'files' '<root>files.tar.gz'", "'scripts/restore.mjs' 'full' '<root>full.tar.gz' 'all'",
+    ]) {
+      const [before, after] = args.split("<root>") as [string, string];
+      expect(shown.some((line) => /^[^']*[/\\]backups[/\\]$/.test(line.split(before)[1]?.split(after)[0] ?? "")), args).toBe(true);
+    }
     expect(screen.getAllByText("查看命令与高级信息")[0]?.closest("details")).not.toHaveAttribute("open");
     expect(screen.getAllByRole("button", { name: "恢复" })).toHaveLength(5);
     expect(screen.getAllByRole("button", { name: "标记作废" })).toHaveLength(2);

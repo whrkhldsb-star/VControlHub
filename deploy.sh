@@ -38,7 +38,7 @@ release_deploy_lock() {
 
 APP_DIR="${APP_DIR:-/opt/VControlHub}"
 
-# A restore in progress (scripts/restore.mjs or restore-files.sh) holds
+# A restore in progress (scripts/restore.mjs) holds
 # $APP_DIR/.restore.lock. Deploying over it would restart the services the
 # restore needs stopped and swap the tree it is writing. A lock whose owner is
 # dead on this host is only reported; restore.mjs reclaims it itself.

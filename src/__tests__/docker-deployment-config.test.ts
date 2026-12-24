@@ -64,12 +64,7 @@ describe("Docker deployment configuration", () => {
   it("ships what platform backup and restore run, with a client matching the compose database", async () => {
     const dockerfile = await readRootFile("Dockerfile");
     const compose = await readRootFile("docker-compose.yml");
-    const runner = await readRootFile("src/lib/backup/platform-runner.ts");
     const runtimeStage = dockerfile.slice(dockerfile.indexOf("AS runner"));
-    // Every POSIX entrypoint platform-runner.ts hands to bash, and what they load.
-    for (const script of [...runner.matchAll(/"((?:deploy|scripts)\/[\w-]+\.sh)"/g)].map((match) => match[1]!)) {
-      expect(runtimeStage).toContain(`/app/${script}`);
-    }
     for (const file of ["scripts/backup.mjs", "scripts/restore.mjs", "scripts/lib/*.mjs"]) {
       expect(runtimeStage).toContain(`/app/${file}`);
     }

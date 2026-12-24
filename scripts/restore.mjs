@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 /**
- * Cross-platform restore runner (Node implementation of scripts/restore-db.sh,
- * restore-files.sh, restore-full.sh) used on Windows hosts.
+ * Restores a backup of the platform, on Linux and Windows.
  *
  * Usage:
  *   node scripts/restore.mjs database <backup.sql.gz>

@@ -66,9 +66,8 @@ COPY --from=builder /app/dist/next.config.mjs ./next.config.mjs
 COPY --from=builder /app/src/generated/route-catalog.json ./src/generated/route-catalog.json
 COPY --from=builder /app/docker-entrypoint.sh ./docker-entrypoint.sh
 COPY --from=builder /app/scripts/check-ssh-gateway.mjs /app/scripts/check-app-ready.mjs ./scripts/
-# Platform backup and restore entrypoints (src/lib/backup/platform-runner.ts).
-COPY --from=builder /app/deploy/backup.sh ./deploy/backup.sh
-COPY --from=builder /app/scripts/backup.mjs /app/scripts/restore.mjs /app/scripts/restore-db.sh /app/scripts/restore-files.sh /app/scripts/restore-full.sh ./scripts/
+# Backup and restore of the platform (src/lib/backup/service-commands.ts).
+COPY --from=builder /app/scripts/backup.mjs /app/scripts/restore.mjs ./scripts/
 COPY --from=builder /app/scripts/lib/*.mjs ./scripts/lib/
 # The release migration docker-entrypoint.sh runs at start, and the steps it runs.
 COPY --from=builder /app/scripts/release-migrate.mjs ./scripts/

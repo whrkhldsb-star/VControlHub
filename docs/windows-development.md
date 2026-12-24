@@ -106,7 +106,7 @@ Windows Server 2019/2022/2025 或受支持的 Windows 10/11 可启用 Microsoft 
 
 ## 备份与恢复（Windows 与 Linux 统一入口）
 
-`bash deploy/backup.sh` 是 Linux 的传统入口；Windows 上的应用内备份走 Node 运行器（`scripts/backup.mjs` / `scripts/restore.mjs`）。两个运行器本身是跨平台的（PATH 搜索 pg_dump/psql/tar，Windows 额外探测 Program Files 的 PostgreSQL 目录），因此命令行入口已经统一：
+备份和恢复在 Linux 和 Windows 上是同一个程序（`scripts/backup.mjs` / `scripts/restore.mjs`）：它在 PATH 中查找 pg_dump、psql 和 tar，Windows 上还会查找 Program Files 里的 PostgreSQL 目录。命令行也是同样的入口：
 
 ```powershell
 npm run backup -- --full                       # 完整备份（数据库 + 文件）

@@ -208,10 +208,10 @@ sudo DOMAIN=your.example.com APP_DIR=/opt/VControlHub deploy/install.sh
 | `deploy/preflight.sh` | 部署前置检查；验证基础命令、环境变量占位符、密钥值编码（CRLF 行尾/首尾空白）、Node 版本、端口占用、磁盘空间和运行目录，且不输出密钥值 | `APP_DIR=/opt/my-console ENV_FILE=/opt/my-console/.env.local deploy/preflight.sh` |
 | `deploy/upgrade.sh` | 升级部署；在独立目录准备并核验候选版本，通过迁移预检后备份、切换目录并验证服务 | `sudo APP_NAME=my-console APP_SLUG=my-console APP_DIR=/opt/my-console DOMAIN=your.example.com deploy/upgrade.sh` |
 | `deploy/check.sh` | 检查环境变量、运行目录、systemd 服务和本地 `/login` | `APP_DIR=/opt/VControlHub CHECK_PUBLIC_URL=https://your.example.com deploy/check.sh` |
-| `deploy/backup.sh` | 备份到 `BACKUP_DIR`，参数与 `scripts/backup.mjs` 相同（直接交给它执行） | `sudo APP_DIR=/opt/VControlHub BACKUP_DIR=/var/backups/vcontrolhub deploy/backup.sh` |
-| `scripts/restore-db.sh` | 从 `.sql` 或 `.sql.gz` 恢复数据库；默认需要 `CONFIRM_RESTORE=1` 防误操作 | `CONFIRM_RESTORE=1 APP_DIR=/opt/VControlHub scripts/restore-db.sh /var/backups/vcontrolhub/xxx.sql.gz` |
+| `scripts/backup.mjs` | 备份平台：不带参数只备份数据库，`--files` 备份文件，`--full` 两者都备份；写入 `BACKUP_DIR` | `sudo APP_DIR=/opt/VControlHub BACKUP_DIR=/var/backups/vcontrolhub node scripts/backup.mjs --full` |
+| `scripts/restore.mjs` | 在平台停止后恢复备份：`database`、`files` 或 `full`；需要 `CONFIRM_RESTORE=1` 防误操作 | `CONFIRM_RESTORE=1 APP_DIR=/opt/VControlHub node scripts/restore.mjs database /var/backups/vcontrolhub/xxx.sql.gz` |
 
-备份/恢复的跨平台等价入口是 `npm run backup` / `npm run restore`（Node 运行器 `scripts/backup.mjs` / `scripts/restore.mjs`，产物格式与 bash 脚本互通）。Windows 主机没有 bash，只能使用 npm 入口；见 `docs/windows-development.md`。
+备份和恢复在 Linux 和 Windows 上是同一个程序，也可以用 `npm run backup` / `npm run restore` 启动。旧名字 `deploy/backup.sh` 和 `scripts/backup-db.sh` 只为已有的 cron 保留到 2027-06-30。
 
 ## 升级部署
 
@@ -276,7 +276,7 @@ Docker 入口脚本、`deploy/install.sh`、`deploy/upgrade.sh`、`deploy.sh`、
 
 #### 迁移前数据库快照（`SKIP_PRE_MIGRATE_BACKUP` / `PRE_MIGRATE_BACKUP_KEEP`）
 
-迁移会就地改写表结构，回滚只能换回旧版本程序，无法撤销已执行的迁移。因此在 `RUN_MIGRATIONS_ON_START=true` 且存在待应用的迁移、数据库中已有数据时，容器启动时的发布迁移会在迁移锁内先把当前数据库导出到备份目录（`BACKUP_DIR`，默认 `/app/backups`），文件名为 `pre-migrate-<UTC 时间戳>.sql.gz`，可用 `scripts/restore-db.sh` 恢复。快照写入失败时不会应用任何迁移，容器也不会启动。
+迁移会就地改写表结构，回滚只能换回旧版本程序，无法撤销已执行的迁移。因此在 `RUN_MIGRATIONS_ON_START=true` 且存在待应用的迁移、数据库中已有数据时，容器启动时的发布迁移会在迁移锁内先把当前数据库导出到备份目录（`BACKUP_DIR`，默认 `/app/backups`），文件名为 `pre-migrate-<UTC 时间戳>.sql.gz`，可用 `scripts/restore.mjs database` 恢复。快照写入失败时不会应用任何迁移，容器也不会启动。
 
 两个开关与 `RUN_MIGRATIONS_ON_START` 一样，写在宿主机环境或 `.env` 中，由 `docker-compose.yml` 传入容器：
 
@@ -382,16 +382,16 @@ SMOKE_PUBLIC_URL=https://your.example.com make smoke-http SERVICE_PREFIX=my-cons
 
 ## 数据库备份
 
-`scripts/backup-db.sh` 已支持可移植变量：
+手动备份数据库：
 
 ```bash
-APP_DIR=/opt/VControlHub BACKUP_DIR=/var/backups/vcontrolhub /opt/VControlHub/scripts/backup-db.sh
+APP_DIR=/opt/VControlHub BACKUP_DIR=/var/backups/vcontrolhub node /opt/VControlHub/scripts/backup.mjs
 ```
 
 Cron 示例：
 
 ```cron
-0 3 * * * APP_DIR=/opt/VControlHub BACKUP_DIR=/var/backups/vcontrolhub /opt/VControlHub/scripts/backup-db.sh >> /var/log/vcontrolhub-backup.log 2>&1
+0 3 * * * APP_DIR=/opt/VControlHub BACKUP_DIR=/var/backups/vcontrolhub node /opt/VControlHub/scripts/backup.mjs >> /var/log/vcontrolhub-backup.log 2>&1
 ```
 
 `deploy/install.sh` 已会渲染并启用 `<APP_SLUG>-backup.service/.timer`（每日 03:30 运行 `scripts/backup.mjs --full`，产物写入环境文件里的 `BACKUP_DIR`，随后由 `dist/upload-recovery-backup.js` 按设置做异地上传）；只有不用安装器的部署才需要上面的 cron。查看：`systemctl list-timers '<APP_SLUG>-backup*'`。

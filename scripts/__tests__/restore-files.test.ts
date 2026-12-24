@@ -10,8 +10,7 @@ import { installFakeRestoreTools } from "./helpers/fake-restore-tools";
 
 const runFile = promisify(execFile);
 
-// scripts/restore-files.sh is a Linux restore entrypoint (bash + POSIX tar
-// semantics + symlink privilege handling); it is not runnable on Windows.
+// The archives are made with POSIX tar and symbolic links.
 describe.skipIf(process.platform === "win32")("restore-files archive safety", () => {
   let tmp: string;
   let source: string;
@@ -39,7 +38,7 @@ describe.skipIf(process.platform === "win32")("restore-files archive safety", ()
     const archive = path.join(tmp, "regular.tar.gz");
     await runFile("tar", ["-czf", archive, "-C", source, "."]);
 
-    await runFile("bash", ["scripts/restore-files.sh", archive, target], { cwd: process.cwd(), env });
+    await runFile(process.execPath, ["scripts/restore.mjs", "files", archive, target], { cwd: process.cwd(), env });
     await expect(readFile(path.join(target, "storage", "hello.txt"), "utf8")).resolves.toBe("hello");
   });
 
@@ -57,7 +56,7 @@ describe.skipIf(process.platform === "win32")("restore-files archive safety", ()
     const archive = path.join(tmp, "full-like.tar.gz");
     await runFile("tar", ["-czf", archive, "-C", source, "storage", "public", "package.json"]);
 
-    await runFile("bash", ["scripts/restore-files.sh", archive, target], { cwd: process.cwd(), env });
+    await runFile(process.execPath, ["scripts/restore.mjs", "files", archive, target], { cwd: process.cwd(), env });
 
     await expect(readFile(path.join(target, "storage", "a.txt"), "utf8")).resolves.toBe("from-backup");
     await expect(readFile(path.join(target, "public", "sw.js"), "utf8")).resolves.toBe("new worker");
@@ -75,7 +74,7 @@ describe.skipIf(process.platform === "win32")("restore-files archive safety", ()
     const archive = path.join(tmp, "external.tar.gz");
     await runFile("tar", ["-czf", archive, "-C", source, "uploads", "srv", "external-data.json"]);
 
-    const { stdout, stderr } = await runFile("bash", ["scripts/restore-files.sh", archive, target], { cwd: process.cwd(), env });
+    const { stdout, stderr } = await runFile(process.execPath, ["scripts/restore.mjs", "files", archive, target], { cwd: process.cwd(), env });
 
     await expect(readFile(path.join(target, "uploads", "u.txt"), "utf8")).resolves.toBe("upload");
     await expect(readFile(path.join(target, "srv", "media", "big.bin"), "utf8")).rejects.toMatchObject({ code: "ENOENT" });
@@ -93,7 +92,7 @@ describe.skipIf(process.platform === "win32")("restore-files archive safety", ()
     const archive = path.join(tmp, "history.tar.gz");
     await runFile("tar", ["-czf", archive, "-C", source, "uploads", "var", "file-versions.json"]);
 
-    await runFile("bash", ["scripts/restore-files.sh", archive, target], { cwd: process.cwd(), env: { ...env, FILE_VERSION_DIR: history } });
+    await runFile(process.execPath, ["scripts/restore.mjs", "files", archive, target], { cwd: process.cwd(), env: { ...env, FILE_VERSION_DIR: history } });
 
     await expect(readFile(path.join(history, "node_1", "v1.blob"), "utf8")).resolves.toBe("old body");
     await expect(readFile(path.join(target, "var", "lib", "vch", "file-versions", "node_1", "v1.blob"), "utf8")).rejects.toMatchObject({ code: "ENOENT" });
@@ -105,7 +104,7 @@ describe.skipIf(process.platform === "win32")("restore-files archive safety", ()
     const archive = path.join(tmp, "symlink.tar.gz");
     await runFile("tar", ["-czf", archive, "-C", source, "."]);
 
-    await expect(runFile("bash", ["scripts/restore-files.sh", archive, target], { cwd: process.cwd(), env }))
+    await expect(runFile(process.execPath, ["scripts/restore.mjs", "files", archive, target], { cwd: process.cwd(), env }))
       .rejects.toMatchObject({ stderr: expect.stringContaining("archive links and special files are not supported") });
   });
 });

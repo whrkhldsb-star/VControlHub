@@ -19,9 +19,6 @@ export {
 export {
   buildBackupRestoreCommand,
   buildPortableBackupCommand,
-  formatPowerShellCommand,
-  planBackupRestoreSteps,
-  type BackupRestoreStep,
 } from "./service-commands";
 export {
   DEFAULT_KEEP_LATEST_PER_TYPE,

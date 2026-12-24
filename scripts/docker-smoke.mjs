@@ -72,8 +72,8 @@ try {
   }
   await docker("exec", app, "node", "-e", "require('prisma/config'); require('dotenv'); if(require('node:fs').existsSync('node_modules/tsx')) process.exit(1);");
   await docker("exec", app, "node", "scripts/check-ssh-gateway.mjs");
-  // Platform backup runs deploy/backup.sh (→ scripts/backup.mjs → pg_dump) inside the image.
-  await docker("exec", app, "bash", "deploy/backup.sh", "/app/backups/docker-smoke.sql.gz");
+  // As the platform starts it: scripts/backup.mjs → pg_dump, inside the image.
+  await docker("exec", app, "node", "scripts/backup.mjs", "/app/backups/docker-smoke.sql.gz");
   await docker("exec", app, "sh", "-c", "test -s /app/backups/docker-smoke.sql.gz && gzip -t /app/backups/docker-smoke.sql.gz && psql --version | grep -q ' 16\\.'");
   // Run the Compose probe inside the image against both a ready and an unavailable database.
   const probe = ["exec", app, "node", "scripts/check-app-ready.mjs", "http://127.0.0.1:3000/api/status"];

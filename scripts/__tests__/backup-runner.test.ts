@@ -187,7 +187,7 @@ process.exit(result.status ?? 2);
     await writeFile(path.join(versions, "before.blob"), "original");
     await writeFile(path.join(app, ".env.runtime"), "ENCRYPTION_KEY=original-key");
     const output = path.join(backups, "safety.tar.gz");
-    await runFile("bash", [path.resolve("deploy/backup.sh"), "--files", "--restore-snapshot", output], {
+    await runFile(process.execPath, [runner, "--files", "--restore-snapshot", output], {
       env: { ...env, FILE_VERSION_DIR: versions, BACKUP_INCLUDE_ENV: "false" },
     });
     const manifest = JSON.parse((await runFile("tar", ["-xOzf", output, "file-versions.json"])).stdout);
@@ -209,7 +209,7 @@ process.exit(result.status ?? 2);
     await mkdir(target);
     await writeFile(path.join(target, ".env.local"), "DATABASE_URL=postgresql://tester@127.0.0.1/audit_target\n");
     const restoreBin = await installFakeRestoreTools(tmp);
-    await runFile("bash", ["scripts/restore-files.sh", archive, target], {
+    await runFile(process.execPath, ["scripts/restore.mjs", "files", archive, target], {
       cwd: process.cwd(),
       env: { ...env, PATH: `${restoreBin}${path.delimiter}${env.PATH}`, APP_DIR: target, ENV_FILE: path.join(target, ".env.local"), CONFIRM_RESTORE: "1", DEPLOY_LOCK: path.join(tmp, "no-deploy.lock") },
     });
@@ -245,7 +245,7 @@ process.exit(result.status ?? 2);
     await writeFile(path.join(target, ".env.local"), "DATABASE_URL=postgresql://tester@127.0.0.1/audit_target\n");
     await chown(target, 23456, 23456);
     const restoreBin = await installFakeRestoreTools(tmp);
-    await runFile("bash", ["scripts/restore-files.sh", archive, target], {
+    await runFile(process.execPath, ["scripts/restore.mjs", "files", archive, target], {
       cwd: process.cwd(),
       env: { ...env, PATH: `${restoreBin}${path.delimiter}${env.PATH}`, APP_DIR: target, ENV_FILE: path.join(target, ".env.local"), CONFIRM_RESTORE: "1", DEPLOY_LOCK: path.join(tmp, "no-deploy.lock") },
     });
@@ -270,7 +270,7 @@ process.exit(result.status ?? 2);
     await mkdir(target);
     await writeFile(path.join(target, ".env.local"), "DATABASE_URL=postgresql://tester@127.0.0.1/audit_target\n");
     const restoreBin = await installFakeRestoreTools(tmp);
-    await runFile("bash", ["scripts/restore-files.sh", archive, target], {
+    await runFile(process.execPath, ["scripts/restore.mjs", "files", archive, target], {
       cwd: process.cwd(),
       env: { ...env, PATH: `${restoreBin}${path.delimiter}${env.PATH}`, APP_DIR: target, ENV_FILE: path.join(target, ".env.local"), FILE_VERSION_DIR: history, CONFIRM_RESTORE: "1", DEPLOY_LOCK: path.join(tmp, "no-deploy.lock") },
     });

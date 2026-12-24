@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ getBackupRecord: vi.fn(), runBackupCommand: vi.fn() }));
 vi.mock("../service-crud", () => ({ getBackupRecord: mocks.getBackupRecord, createBackupRecord: vi.fn(), listBackupRecords: vi.fn(), updateBackupRecordStatus: vi.fn() }));
-vi.mock("../command-runner", () => ({ runBackupCommand: mocks.runBackupCommand, backupCommandErrorMessage: (e: Error) => e.message }));
+vi.mock("../command-runner", () => ({ runBackupCommand: mocks.runBackupCommand }));
 vi.mock("../offsite-uploader", () => ({ uploadBackupToOffsite: vi.fn() }));
 vi.mock("@/lib/concurrency/advisory-lock", () => ({ acquireAdvisoryLock: vi.fn(async () => vi.fn()), tryAcquireAdvisoryLock: vi.fn() }));
 vi.mock("@/lib/db", () => ({ prisma: {} }));
@@ -30,14 +30,12 @@ describe("non-destructive backup drill", () => {
     await writeFile(path.join(backupDir, "database.sql.gz"), bytes);
     const checksum = createHash("sha256").update(bytes).digest("hex");
     mocks.getBackupRecord.mockResolvedValue({ id: "b1", type: "DATABASE", status: "COMPLETED", filePath: "database.sql.gz", checksumSha256: checksum });
-    mocks.runBackupCommand.mockResolvedValue({ stdout: "", stderr: "" });
     const report = await drillBackupRecord({ id: "b1", projectRoot: root });
     expect(report.safe).toBe(true);
     expect(report.checksum.matched).toBe(true);
     expect(report.checks.map((check) => check.name)).toEqual(["artifact", "sha256", "gzip", "database-format"]);
     // No shell pipeline: the database drill stays entirely in-process.
     expect(mocks.runBackupCommand).not.toHaveBeenCalled();
-    expect(mocks.runBackupCommand).not.toHaveBeenCalledWith(expect.objectContaining({ args: expect.arrayContaining(["scripts/restore-db.sh"]) }));
   });
 
   it("refuses a backup whose dump the restore would refuse, naming the statement", async () => {
