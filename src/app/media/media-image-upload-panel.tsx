@@ -11,6 +11,7 @@ import {
 	useChunkedMediaUpload,
 	type ChunkedUploadProgress,
 } from "@/components/media/chunked-uploader";
+import { withRateLimitRetry } from "@/components/storage/rate-limit-retry";
 
 import { getErrorMessage } from "./media-item-helpers";
 import { ActionButton } from "@/components/action-button";
@@ -215,7 +216,7 @@ export function MediaImageUploadPanel({ canWriteStorage = true, canScan = true }
 				formData.append("relativePath", targetPath.trim());
 			}
 			try {
-				await api.post("/api/images/upload", formData);
+				await withRateLimitRetry(() => api.post("/api/images/upload", formData));
 				success++;
 				setProgress((prev) => prev ? {
 					...prev,

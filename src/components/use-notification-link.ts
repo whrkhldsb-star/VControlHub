@@ -3,6 +3,7 @@
 import { createElement, useCallback, useState, type MouseEvent } from "react";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { announceCustomerScope } from "@/components/customer-switcher";
 import { useToast } from "@/components/toast-provider";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { getErrorMessage } from "@/lib/http/error-message";
@@ -45,12 +46,14 @@ export function useNotificationLink() {
 	const [switching, setSwitching] = useState(false);
 	const [switchError, setSwitchError] = useState<string | null>(null);
 
-	const runSwitch = useCallback(async (teamId: string, href: string, fromDialog: boolean) => {
+	const runSwitch = useCallback(async (teamId: string, name: string | null, href: string, fromDialog: boolean) => {
 		setSwitching(true);
 		setSwitchError(null);
 		beginScopeSwitchRelease();
 		try {
 			await api.post("/api/teams/switch", { teamId });
+			// The other tabs still show the customer before: what is written there would land under this one.
+			announceCustomerScope(teamId, name);
 			setPendingSwitch(null);
 			// Every page follows the selected customer: force a full document reload
 			// even when only the fragment differs so the new customer UI mounts cleanly.
@@ -98,7 +101,7 @@ export function useNotificationLink() {
 			});
 			return;
 		}
-		void runSwitch(teamId, href, false);
+		void runSwitch(teamId, notification.teamName ?? null, href, false);
 	}, [isAdmin, currentTeamId, runSwitch, t]);
 
 	const switchDialog = createElement(ConfirmDialog, {
@@ -119,7 +122,7 @@ export function useNotificationLink() {
 		},
 		onConfirm: () => {
 			if (!pendingSwitch) return;
-			void runSwitch(pendingSwitch.teamId, pendingSwitch.href, true);
+			void runSwitch(pendingSwitch.teamId, pendingSwitch.label, pendingSwitch.href, true);
 		},
 	});
 

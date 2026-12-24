@@ -10,6 +10,8 @@ vi.mock("@/components/toast-provider", () => ({ useToast: () => ({ addToast }) }
 vi.mock("@/lib/i18n/use-locale", () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 const postMock = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/http/api-client", () => ({ api: { post: postMock } }));
+const announce = vi.hoisted(() => vi.fn());
+vi.mock("@/components/customer-switcher", () => ({ announceCustomerScope: announce }));
 
 const { useNotificationLink } = await import("../use-notification-link");
 
@@ -39,8 +41,10 @@ describe("useNotificationLink", () => {
 	it("switches an administrator to the notification's customer before opening it", async () => {
 		const link = render({ roles: ["admin"], currentTeamId: "team_a" });
 		expect(link.showCustomer).toBe(true);
-		const event = await click(link.onOpen({ teamId: "team_b", actionUrl: "/servers" }));
+		const event = await click(link.onOpen({ teamId: "team_b", teamName: "Beta", actionUrl: "/servers" }));
 		expect(event.preventDefault).toHaveBeenCalled();
+		// The other tabs still show the old customer: they have to hear of it.
+		expect(announce).toHaveBeenCalledExactlyOnceWith("team_b", "Beta");
 		expect(postMock).toHaveBeenCalledWith("/api/teams/switch", { teamId: "team_b" });
 		expect(assign).toHaveBeenCalledWith("/servers");
 	});
