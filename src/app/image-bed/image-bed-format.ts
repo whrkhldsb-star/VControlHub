@@ -1,18 +1,13 @@
 import { formatShortDate, formatShortTime } from "@/lib/datetime/format";
+import type { TFn } from "@/lib/i18n/core";
 import type { ImageItem } from "./image-bed-types";
-import { formatImageSize } from "./image-bed-sections";
-
-export { formatImageSize };
 
 export function formatImageDate(iso: string, locale: string): string {
 	const typedLocale = locale as "zh" | "en";
 	return `${formatShortDate(iso, typedLocale)} ${formatShortTime(iso, typedLocale)}`;
 }
 
-export function formatPublishSource(
-	img: ImageItem,
-	t: (key: string, vars?: Record<string, string | number>) => string,
-): string {
+export function formatPublishSource(img: ImageItem, t: TFn): string {
 	if (!img.storageNodeId || !img.relativePath) {
 		return t("imageBedPage.source.directUpload");
 	}

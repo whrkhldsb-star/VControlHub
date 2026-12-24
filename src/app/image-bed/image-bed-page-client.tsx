@@ -15,7 +15,6 @@ import { useImageBedActions } from "./use-image-bed-actions";
 import type { ImageItem } from "./image-bed-types";
 import { ImagePreviewModalLazy } from "./image-preview-modal-lazy";
 import { ImageBedStatsPanel } from "./image-bed-sections";
-import { formatImageDate, formatImageSize, formatPublishSource } from "./image-bed-format";
 import { DeleteImageDialog, ImageGrid, PublishFromStorageModal } from "./image-bed-grid-and-modals";
 import { Check, ClipboardList, Folder, HardDrive, ImageIcon, LayoutDashboard, Plus, RefreshCw, Search, Share2, Trash2, User } from "@/components/icons";
 import { Pagination } from "@/components/pagination";
@@ -24,7 +23,7 @@ import { ImageUploadPanel } from "@/components/upload/image-upload-panel";
 
 export default function ImageBedPage({ canWrite, canUpload = canWrite, canDelete, canListAll = false, canReadStorage = true }: { canWrite: boolean; canUpload?: boolean; canDelete: boolean; canListAll?: boolean; canReadStorage?: boolean }) {
 	const { images, total, page, loading, error: listError, search, setSearch, showAll, setShowAll, showPage } = useImageBedList();
-	const { t, locale } = useI18n();
+	const { t } = useI18n();
 	const [showUpload, setShowUpload] = useState(false);
 	const [showPublishModal, setShowPublishModal] = useState(false);
 	const {
@@ -54,9 +53,6 @@ export default function ImageBedPage({ canWrite, canUpload = canWrite, canDelete
 		copyHTML,
 	} = useImageBedActions({ t, search, page, showAll, images, fetchImages: showPage });
 
-	const formatSize = formatImageSize;
-	const formatDate = (iso: string) => formatImageDate(iso, locale);
-	const formatSource = (img: ImageItem) => formatPublishSource(img, t);
 	const openPublishModal = () => setShowPublishModal(true);
 	const publishAndCopy = canWrite ? (image: ImageItem) => setPendingPublic({ images: [image], copy: true }) : undefined;
 
@@ -126,7 +122,7 @@ export default function ImageBedPage({ canWrite, canUpload = canWrite, canDelete
 
 			{/* Stats Panel */}
 			{showStats && stats && (
-				<ImageBedStatsPanel stats={stats} onClose={() => setShowStats(false)} t={t} />
+				<ImageBedStatsPanel stats={stats} onClose={() => setShowStats(false)} />
 			)}
 
 			{/* Hidden rather than unmounted when closed: a queue still going keeps its rows for when it is opened again. */}
@@ -180,8 +176,6 @@ export default function ImageBedPage({ canWrite, canUpload = canWrite, canDelete
 					batchMode={batchMode}
 					selectedIds={selectedIds}
 					canDelete={canDelete}
-					formatDate={formatDate}
-					formatPublishSource={formatSource}
 					toggleSelect={toggleSelect}
 					setPreviewImage={setPreviewImage}
 					copyLink={copyLink}
@@ -189,7 +183,6 @@ export default function ImageBedPage({ canWrite, canUpload = canWrite, canDelete
 					copyMarkdown={copyMarkdown}
 					copyHTML={copyHTML}
 					requestDelete={requestDelete}
-					t={t}
 				/>
 			)}
 
@@ -207,7 +200,6 @@ export default function ImageBedPage({ canWrite, canUpload = canWrite, canDelete
 					onCopyMarkdown={copyMarkdown}
 					onCopyHTML={copyHTML}
 					onRequestDelete={requestDelete}
-					formatSize={formatSize}
 				/>
 			)}
 
@@ -237,12 +229,11 @@ export default function ImageBedPage({ canWrite, canUpload = canWrite, canDelete
 						setShowPublishModal(false);
 						showPage(1);
 					}}
-					t={t}
 				/>
 			)}
 
 			{pendingDelete && (
-				<DeleteImageDialog pendingDelete={pendingDelete} confirmDelete={confirmDelete} onClose={() => setPendingDelete(null)} t={t} />
+				<DeleteImageDialog pendingDelete={pendingDelete} confirmDelete={confirmDelete} onClose={() => setPendingDelete(null)} />
 			)}
 
 			</PageShell>

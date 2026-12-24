@@ -16,6 +16,7 @@
 "use client";
 
 import Image from "next/image";
+import { formatBytes } from "@/lib/format/bytes";
 import { useI18n } from "@/lib/i18n/use-locale";
 import type { ImageItem } from "./image-bed-types";
 import { ActionButton } from "@/components/action-button";
@@ -32,7 +33,6 @@ export interface ImagePreviewModalProps {
 	onCopyMarkdown: (img: ImageItem) => void;
 	onCopyHTML: (img: ImageItem) => void;
 	onRequestDelete: (img: ImageItem) => void;
-	formatSize: (bytes: number) => string;
 }
 
 export function ImagePreviewModal({
@@ -44,7 +44,6 @@ export function ImagePreviewModal({
 	onCopyMarkdown,
 	onCopyHTML,
 	onRequestDelete,
-	formatSize,
 }: ImagePreviewModalProps) {
 	const { t } = useI18n();
 
@@ -57,7 +56,7 @@ export function ImagePreviewModal({
 			open
 			onClose={onClose}
 			title={<span className="break-all">{image.filename}</span>}
-			description={`${formatSize(image.sizeBytes)} · ${image.mimeType}`}
+			description={`${formatBytes(image.sizeBytes)} · ${image.mimeType}`}
 			bodyClassName="flex"
 			footer={<>
 				{!image.isPublic ? <PrivateImageActions image={image} publishAndCopy={publishAndCopy} /> : <>

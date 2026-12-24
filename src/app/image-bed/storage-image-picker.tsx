@@ -8,9 +8,8 @@ import { Pagination } from "@/components/pagination";
 import { listedFolderPath, useNodeFolderListing } from "@/components/storage/use-node-folder-listing";
 import { Notice, Spinner } from "@/components/ui-primitives";
 import { IMAGE_EXTENSIONS } from "@/lib/storage/client";
+import { useI18n } from "@/lib/i18n/use-locale";
 import { cn } from "@/lib/ui/cn";
-
-import type { ImageBedT } from "./image-bed-sections";
 
 /** The image types publish-from-storage takes: the image extensions, without SVG (it can carry script). */
 export function isPublishableImageName(name: string) {
@@ -35,13 +34,12 @@ export function StorageImagePicker({
 	nodeId,
 	selectedPath,
 	onPick,
-	t,
 }: {
 	nodeId: string;
 	selectedPath: string;
 	onPick: (relativePath: string, name: string) => void;
-	t: ImageBedT;
 }) {
+	const { t } = useI18n();
 	const [folder, setFolder] = useState("");
 	const [page, setPage] = useState(1);
 

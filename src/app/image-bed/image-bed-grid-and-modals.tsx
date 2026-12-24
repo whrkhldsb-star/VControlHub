@@ -9,7 +9,9 @@ import { api } from "@/lib/http/api-client";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Card } from "@/components/page-shell";
 import type { ImageItem, PendingDelete } from "./image-bed-types";
-import { formatImageSize, type ImageBedT } from "./image-bed-sections";
+import { formatImageDate, formatPublishSource } from "./image-bed-format";
+import { formatBytes } from "@/lib/format/bytes";
+import { useI18n } from "@/lib/i18n/use-locale";
 
 import { ActionButton } from "@/components/action-button";
 import { useLinkedStorageNodes } from "@/components/storage/use-linked-storage-nodes";
@@ -43,8 +45,6 @@ export function ImageGrid({
   batchMode,
   selectedIds,
   canDelete,
-  formatDate,
-  formatPublishSource,
   toggleSelect,
   setPreviewImage,
   copyLink,
@@ -52,14 +52,11 @@ export function ImageGrid({
   copyMarkdown,
   copyHTML,
   requestDelete,
-  t,
 }: {
   images: ImageItem[];
   batchMode: boolean;
   selectedIds: Set<string>;
   canDelete: boolean;
-  formatDate: (iso: string) => string;
-  formatPublishSource: (img: ImageItem) => string;
   toggleSelect: (id: string) => void;
   setPreviewImage: Dispatch<SetStateAction<ImageItem | null>>;
   copyLink: (url: string) => void;
@@ -67,8 +64,8 @@ export function ImageGrid({
   copyMarkdown: (img: ImageItem) => void;
   copyHTML: (img: ImageItem) => void;
   requestDelete: (img: ImageItem) => void;
-  t: ImageBedT;
 }) {
+  const { t, locale } = useI18n();
   return (
     <div
       data-testid="image-bed-grid"
@@ -129,13 +126,13 @@ export function ImageGrid({
           </div>
           <div
             className="mt-1 truncate text-xs text-[var(--text-muted)]"
-            title={formatPublishSource(img)}
+            title={formatPublishSource(img, t)}
           >
-            {t("imageBedPage.image.source")} {formatPublishSource(img)}
+            {t("imageBedPage.image.source")} {formatPublishSource(img, t)}
           </div>
           <div className="mt-2 space-y-2">
             <span className="block text-xs text-[var(--text-muted)]">
-              {formatImageSize(img.sizeBytes)} · {formatDate(img.createdAt)}
+              {formatBytes(img.sizeBytes)} · {formatImageDate(img.createdAt, locale)}
             </span>
             <div className="flex min-w-0 items-start gap-1.5">
               {img.album && (
@@ -159,7 +156,8 @@ export function ImageGrid({
 }
 
 /** Publishes a picture that is on a storage node: the dialog keeps its form and its request. */
-export function PublishFromStorageModal({ onClose, onPublished, t }: { onClose: () => void; onPublished: () => void; t: ImageBedT }) {
+export function PublishFromStorageModal({ onClose, onPublished }: { onClose: () => void; onPublished: () => void }) {
+  const { t } = useI18n();
   const nodes = useLinkedStorageNodes("read");
   const { addToast } = useToast();
   const [publishForm, setPublishForm] = useState(EMPTY_PUBLISH_FORM);
@@ -233,7 +231,6 @@ export function PublishFromStorageModal({ onClose, onPublished, t }: { onClose: 
             <StorageImagePicker
               nodeId={publishForm.storageNodeId}
               selectedPath={publishForm.relativePath}
-              t={t}
               onPick={(relativePath) => setPublishForm((form) => ({ ...form, relativePath }))}
             />
           </div>
@@ -304,13 +301,12 @@ export function DeleteImageDialog({
   pendingDelete,
   confirmDelete,
   onClose,
-  t,
 }: {
   pendingDelete: PendingDelete;
   confirmDelete: () => Promise<void>;
   onClose: () => void;
-  t: ImageBedT;
 }) {
+  const { t } = useI18n();
 
   return (
     <ConfirmDialog

@@ -30,7 +30,7 @@ describe("StorageImagePicker", () => {
 			return { folders: [{ name: "photos", path: "photos" }], files: [file("notes.txt"), file("logo.svg")], pagination: { page: 1, pageSize: 100, totalItems: 3, totalPages: 1 } };
 		});
 		const onPick = vi.fn();
-		renderWithI18n(<StorageImagePicker nodeId="node" selectedPath="" onPick={onPick} t={(key) => key} />);
+		renderWithI18n(<StorageImagePicker nodeId="node" selectedPath="" onPick={onPick} />);
 
 		await user.click(await screen.findByRole("button", { name: "photos" }));
 		expect(screen.queryByText("notes.txt")).toBeNull();
@@ -51,9 +51,9 @@ describe("StorageImagePicker", () => {
 	it("says why a folder could not be read, and reads it again on request", async () => {
 		const user = userEvent.setup();
 		vi.spyOn(api, "get").mockRejectedValueOnce(new Error("节点不可达")).mockResolvedValue({ folders: [{ name: "photos", path: "photos" }], files: [] });
-		renderWithI18n(<StorageImagePicker nodeId="node" selectedPath="" onPick={vi.fn()} t={(key) => key} />);
+		renderWithI18n(<StorageImagePicker nodeId="node" selectedPath="" onPick={vi.fn()} />);
 		expect(await screen.findByRole("alert")).toHaveTextContent("节点不可达");
-		await user.click(screen.getByRole("button", { name: "imageBedPage.picker.retry" }));
+		await user.click(screen.getByRole("button", { name: "重试" }));
 		await waitFor(() => expect(screen.getByRole("button", { name: "photos" })).toBeInTheDocument());
 	});
 });

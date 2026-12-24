@@ -1,26 +1,14 @@
 "use client";
 
 import { X } from "@/components/icons";
+import { useI18n } from "@/lib/i18n/use-locale";
 import { StatCard, StatGrid } from "@/components/page-shell";
 
 import type { ImageStats } from "./image-bed-types";
 import { formatBytes } from "@/lib/format/bytes";
 
-export type ImageBedT = (key: string, vars?: Record<string, string | number>) => string;
-
-export function formatImageSize(bytes: number) {
-  return formatBytes(bytes);
-}
-
-export function ImageBedStatsPanel({
-  stats,
-  onClose,
-  t,
-}: {
-  stats: ImageStats;
-  onClose: () => void;
-  t: ImageBedT;
-}) {
+export function ImageBedStatsPanel({ stats, onClose }: { stats: ImageStats; onClose: () => void }) {
+  const { t } = useI18n();
   const maxCount = Math.max(...stats.uploadTrend.map((x) => x.count), 1);
   return (
     <div data-tile className="mt-3 p-4">
@@ -92,7 +80,7 @@ export function ImageBedStatsPanel({
               >
                 <span className="text-[var(--text-secondary)]">{a.album}</span>
                 <span className="text-[var(--text-muted)]">
-                  {t("imageBedPage.stats.albumCountSize", { count: a.count, size: formatImageSize(a.sizeBytes) })}
+                  {t("imageBedPage.stats.albumCountSize", { count: a.count, size: formatBytes(a.sizeBytes) })}
                 </span>
               </div>
             ))}

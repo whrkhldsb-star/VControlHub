@@ -12,11 +12,9 @@ const image: ImageItem = {
 
 describe("image bed grid", () => {
 	it("[P3-17] shows the picture icon in place of a thumbnail that cannot be loaded", () => {
-		const t = (key: string) => key;
 		render(
-			<ImageGrid images={[image]} batchMode={false} selectedIds={new Set()} canDelete={false} formatDate={(iso) => iso}
-				formatPublishSource={() => ""} toggleSelect={vi.fn()} setPreviewImage={vi.fn()} copyLink={vi.fn()}
-				copyMarkdown={vi.fn()} copyHTML={vi.fn()} requestDelete={vi.fn()} t={t} />,
+			<ImageGrid images={[image]} batchMode={false} selectedIds={new Set()} canDelete={false} toggleSelect={vi.fn()}
+				setPreviewImage={vi.fn()} copyLink={vi.fn()} copyMarkdown={vi.fn()} copyHTML={vi.fn()} requestDelete={vi.fn()} />,
 		);
 		const picture = screen.getByRole("img", { name: "photo.png" });
 		expect(picture.tagName).toBe("IMG");
