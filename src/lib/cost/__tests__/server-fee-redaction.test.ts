@@ -41,14 +41,18 @@ describe("a server's monthly fee", () => {
     expect(await getCostEntry("fee", viewer(["cost:read", "server:read"]))).toMatchObject({ provider: "Hetzner", sourceRef: "srv-web-1", notes: fee.notes, tags: fee.tags });
   });
 
-  it("takes them out for an account without server:read, in a read and in the answer to its edit", async () => {
+  it("takes them out for an account without server:read", async () => {
     expect(await getCostEntry("fee", viewer(["cost:read"]))).toMatchObject(redacted);
-    expect(await updateCostEntry("fee", { amount: "12.50" }, viewer(["cost:read", "cost:write"]))).toMatchObject(redacted);
     expect(db.server.findMany).not.toHaveBeenCalled();
   });
 
   it("takes them out when the server is outside what the account may see", async () => {
     db.server.findMany.mockResolvedValue([]);
-    expect(await updateCostEntry("fee", { amount: "12.50" }, viewer(["cost:write", "server:read"]))).toMatchObject(redacted);
+    expect(await getCostEntry("fee", viewer(["cost:read", "server:read"]))).toMatchObject(redacted);
+  });
+
+  it("cannot be edited: the next synchronisation would write it back", async () => {
+    await expect(updateCostEntry("fee", { amount: "10.00" }, viewer(["cost:manage"]))).rejects.toThrow(/调整条目/);
+    expect(tx.costEntry.update).not.toHaveBeenCalled();
   });
 });

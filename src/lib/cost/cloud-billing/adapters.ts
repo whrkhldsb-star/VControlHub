@@ -1,20 +1,7 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
 /**
- * Cloud billing adapters (FEAT-COST-CLOUD-BILLING).
- *
- * Production design:
- * - Real AWS Cost Explorer / CUR, Aliyun BSS, Tencent Billing APIs require
- *   vendor SDKs and network egress. This module provides:
- *   1) Month and CSV export validation for all providers
- *   2) A deterministic "probe" mode when `config.sampleCsv` is set or
- *      `VCONTROLHUB_CLOUD_BILLING_MOCK=1` — used in tests and air-gapped hosts
- *   3) HTTP-ready structure so real SDK calls can replace `fetchLiveItems`
- *      without changing CostEntry upsert semantics
- *
- * Failure modes (never fake success):
- * - Missing CSV payload/export URL → ValidationError
- * - Adapter throw → sync run status=error with errorMessage
- * - Empty month → ok with imported=0 (legitimate empty bill)
+ * Reads a bill: the CSV export behind the account's address, or the one pasted into it. The provider labels the rows; no
+ * vendor is asked. A missing or unreadable bill is refused, never read as an empty one.
  */
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
@@ -35,27 +22,18 @@ import {
 import type { CostCategory, CostCurrency } from "../types";
 import { isCalendarDate } from "../calendar-date";
 import { COST_CURRENCY_VALUES } from "../types";
-import { config } from "@/lib/config/env";
 import { t } from "@/lib/i18n/service-translations";
 import type {
   CloudBillingAccountConfig,
-  CloudBillingCredentials,
   CloudBillingFetchResult,
   CloudBillingLineItem,
   CloudBillingProvider,
 } from "./types";
 
-function monthBounds(month: string): { start: string; end: string } {
-  const [ys, ms] = month.split("-");
-  const y = Number(ys);
-  const m = Number(ms);
+function assertBillingMonth(month: string) {
   if (!isCalendarDate(month + "-01")) {
     throw new ValidationError(apiCopy("apiCopy.invalid.billing.month.677bfd1d", { v0: String(month) }));
   }
-  const start = `${ys}-${ms}-01`;
-  const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
-  const end = `${ys}-${ms}-${String(lastDay).padStart(2, "0")}`;
-  return { start, end };
 }
 
 /**
@@ -288,63 +266,19 @@ function billingCsvFetchResult(
   csv: string,
   defaults: BillingCsvDefaults,
   month: string,
-  warnings: string[],
 ): CloudBillingFetchResult {
   const { items, rejected } = parseBillingCsvRows(csv, defaults);
   return {
     items: items.filter((i) => i.effectiveDate.startsWith(month)),
-    warnings: [
-      ...warnings,
-      ...rejected.slice(0, 20).map((r) =>
-        t(r.reason === "date" ? "backend.cost.csvRowInvalidDate" : "backend.cost.csvRowInvalidAmount", { row: String(r.row), value: r.value }),
-      ),
-    ],
+    warnings: rejected.slice(0, 20).map((r) =>
+      t(r.reason === "date" ? "backend.cost.csvRowInvalidDate" : "backend.cost.csvRowInvalidAmount", { row: String(r.row), value: r.value }),
+    ),
     rejectedRows: rejected.length,
     rowIssues: rejected.slice(0, 20).map(({ row, reason }) => ({ row, reason })),
   };
 }
 
-function mockItemsForProvider(
-  provider: CloudBillingProvider,
-  month: string,
-  currency: CostCurrency,
-  config: CloudBillingAccountConfig,
-): CloudBillingFetchResult {
-  const { start } = monthBounds(month);
-  if (config.sampleCsv?.trim()) {
-    return billingCsvFetchResult(
-      config.sampleCsv,
-      { currency, providerLabel: provider.toUpperCase(), categoryMap: config.categoryMap },
-      month,
-      ["Imported from sampleCsv config (probe mode)"],
-    );
-  }
-  // Deterministic synthetic line so sync path is testable without live APIs.
-  const base: CloudBillingLineItem = {
-    externalId: `${provider}:mock:${month}:compute`,
-    category: "vps",
-    providerLabel: `${provider.toUpperCase()} · Compute`,
-    amount: "12.34",
-    currency,
-    effectiveDate: start,
-    notes: `Probe import for ${month} (${provider})`,
-    productCode: "compute",
-  };
-  return {
-    items: [base],
-    warnings: [
-      `Used deterministic ${provider} probe data because VCONTROLHUB_CLOUD_BILLING_MOCK is enabled.`,
-    ],
-  };
-}
-
-async function fetchBillingCsvFromUrl(
-  url: string,
-  provider: CloudBillingProvider,
-  month: string,
-  currency: CostCurrency,
-  categoryMap?: Record<string, CostCategory>,
-): Promise<CloudBillingFetchResult> {
+async function fetchBillingCsv(url: string): Promise<string> {
   // Re-validate stored URL at fetch time (legacy rows / DB drift) + DNS rebind check.
   let safeUrl: string;
   try {
@@ -396,24 +330,14 @@ async function fetchBillingCsvFromUrl(
     if (!res.ok) {
       throw new ValidationError(apiCopy("apiCopy.billingcsvurl.http.1960beef", { v0: String(res.status) }));
     }
-    let text: string;
     try {
-      text = await readResponseTextLimited(res, 2_000_000);
+      return await readResponseTextLimited(res, 2_000_000);
     } catch (error) {
       if (error instanceof ResponseBodyTooLargeError) {
         throw new ValidationError(t("backend.cost.billingcsvurlResponseTooLarge"));
       }
       throw error;
     }
-    return billingCsvFetchResult(
-      text,
-      { currency, providerLabel: provider.toUpperCase(), categoryMap },
-      month,
-      // Nothing to warn about: where the rows came from is the account's own
-      // configuration. A note here made every import a "warning", and a
-      // month without charges a partial sync with the note as its error.
-      [],
-    );
   } catch (error) {
     if (error instanceof ValidationError) throw error;
     const msg = error instanceof Error ? error.message : String(error);
@@ -423,68 +347,17 @@ async function fetchBillingCsvFromUrl(
   }
 }
 
-async function fetchLiveItems(
-  provider: CloudBillingProvider,
-  _creds: CloudBillingCredentials,
-  config: CloudBillingAccountConfig,
-  month: string,
-  currency: CostCurrency,
-): Promise<CloudBillingFetchResult> {
-  // Provider-tagged imports use a vendor CSV export URL. Native vendor APIs
-  // are intentionally not advertised until their adapters are implemented.
-  if (config.billingCsvUrl?.trim()) {
-    return fetchBillingCsvFromUrl(
-      config.billingCsvUrl.trim(),
-      provider,
-      month,
-      currency,
-      config.categoryMap,
-    );
-  }
-  throw new ValidationError(
-    apiCopy("apiCopy.billing.import.requires.config.billingcsvurl.or.config.samplecsv.596def5b", { v0: String(provider) }),
-  );
-}
-
-function isCloudBillingMockEnabled(): boolean {
-  return config.cost.cloudBillingMock;
-}
-
-export async function fetchCloudBillingItems(input: {
+export async function fetchCloudBillingItems({ provider, config, month, currency }: {
   provider: CloudBillingProvider;
-  credentials: CloudBillingCredentials;
   config: CloudBillingAccountConfig;
   month: string;
   currency: CostCurrency;
 }): Promise<CloudBillingFetchResult> {
-  const { provider, credentials, config, month, currency } = input;
-  monthBounds(month); // validate
-  if (provider === "generic_csv" || !isCloudBillingMockEnabled()) {
-    // All production providers currently consume explicit CSV exports. Provider
-    // selection labels the imported rows; it does not imply a native SDK call.
-    if (config.billingCsvUrl?.trim()) {
-      return fetchBillingCsvFromUrl(
-        config.billingCsvUrl.trim(),
-        provider,
-        month,
-        currency,
-        config.categoryMap,
-      );
-    }
-    if (config.sampleCsv?.trim()) {
-      return billingCsvFetchResult(
-        config.sampleCsv,
-        {
-          currency,
-          providerLabel: provider === "generic_csv" ? "CSV" : provider.toUpperCase(),
-          categoryMap: config.categoryMap,
-        },
-        month,
-        [],
-      );
-    }
-    return fetchLiveItems(provider, credentials, config, month, currency);
-  }
-
-  return mockItemsForProvider(provider, month, currency, config);
+  assertBillingMonth(month);
+  const defaults = { currency, providerLabel: provider === "generic_csv" ? "CSV" : provider.toUpperCase(), categoryMap: config.categoryMap };
+  if (config.billingCsvUrl?.trim()) return billingCsvFetchResult(await fetchBillingCsv(config.billingCsvUrl.trim()), defaults, month);
+  if (config.sampleCsv?.trim()) return billingCsvFetchResult(config.sampleCsv, defaults, month);
+  throw new ValidationError(
+    apiCopy("apiCopy.billing.import.requires.config.billingcsvurl.or.config.samplecsv.596def5b", { v0: String(provider) }),
+  );
 }

@@ -346,11 +346,6 @@ export const config = {
 		get directPort(): number { return readInt("DIRECT_PORT", 31888); },
 	},
 
-	/** Cost / cloud billing adapters. */
-	cost: {
-		get cloudBillingMock(): boolean { return readBool("VCONTROLHUB_CLOUD_BILLING_MOCK", false); },
-	},
-
 	/** Test harness flags (vitest sets VITEST=true). */
 	test: {
 		get isVitest(): boolean { return readBool("VITEST", false); },

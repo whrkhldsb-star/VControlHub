@@ -57,7 +57,6 @@ export function useCostPageState(options: {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [adjustmentForId, setAdjustmentForId] = useState<string | null>(null);
   const editingEntry = entries.find(entry => entry.id === editingId);
-  const sourceDateLocked = isSourceManagedCost(editingEntry?.sourceType ?? null);
   const [form, setFormState] = useState(emptyForm());
   // Why the entry was not saved, and why it was not deleted: each is shown in the dialog that is open, where
   // a toast would be gone before the dialog is.
@@ -77,6 +76,7 @@ export function useCostPageState(options: {
     id: string;
     provider: string;
     amount: string;
+    fromSource: boolean;
   } | null>(null);
   const setConfirmDelete: typeof setConfirmDeleteState = (next) => {
     setDeleteError(null);
@@ -240,7 +240,7 @@ export function useCostPageState(options: {
         provider: form.provider.trim(),
         amount,
         currency: form.currency,
-        ...(sourceDateLocked ? {} : { effectiveDate: form.effectiveDate }),
+        effectiveDate: form.effectiveDate,
         ...(adjustmentForId ? { adjustmentForId } : {}),
         notes: form.notes.trim() || null,
       };
@@ -280,6 +280,7 @@ export function useCostPageState(options: {
       id: e.id,
       provider: e.provider,
       amount: formatAmount(e.amount, e.currency, localeTag),
+      fromSource: isSourceManagedCost(e.sourceType),
     });
   };
 
@@ -291,7 +292,6 @@ export function useCostPageState(options: {
     entryPage, total, fetchEntries, category, onChangeCategory,
     showForm,
     editingId,
-    sourceDateLocked,
     adjustmentForId,
     form,
     formError,

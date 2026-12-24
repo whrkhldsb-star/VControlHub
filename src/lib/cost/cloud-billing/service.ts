@@ -1,7 +1,6 @@
 /**
- * Cloud billing account service (FEAT-COST-CLOUD-BILLING).
+ * Accounts whose bills are imported as cost entries.
  *
- * - Credentials encrypted at rest (AES-256-GCM via encrypt/decrypt)
  * - Sync upserts CostEntry rows with sourceType=cloud_billing
  * - Unique key: sourceType + sourceRef + effectiveDate
  *   sourceRef = `${accountId}:${externalId}`; over-long values keep a prefix plus
@@ -17,13 +16,13 @@ import { Prisma } from "@prisma/client";
 import type { SessionPayload } from "@/lib/auth/session";
 import { teamCreateData, activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
-import { decryptJsonCredentials, encryptJsonCredentials } from "@/lib/crypto/json-credentials";
+import { encryptJsonCredentials } from "@/lib/crypto/json-credentials";
 import { currentCopyLocale } from "@/lib/i18n/api-copy";
 import { costMessage } from "../messages";
 import { markCostDaysChanged } from "../service-snapshots";
 import { prisma } from "@/lib/db";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
-import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
+import { BusinessError, ConflictError, isAppError, NotFoundError, ValidationError } from "@/lib/errors";
 import { createLogger } from "@/lib/logging";
 import { stripNul } from "@/lib/text/strip-nul";
 
@@ -42,7 +41,6 @@ import type {
 	BillingRowIssue,
 	CloudBillingAccountConfig,
 	CloudBillingAccountRecord,
-	CloudBillingCredentials,
 	CloudBillingLineItem,
 	CloudBillingProvider,
 	CloudBillingSyncRunRecord,
@@ -62,14 +60,6 @@ function iso(d: Date | null | undefined): string | null {
 function parseConfig(raw: Prisma.JsonValue | null | undefined): CloudBillingAccountConfig {
 	if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
 	return raw as CloudBillingAccountConfig;
-}
-
-function encryptCredentials(creds: CloudBillingCredentials): string {
-	return encryptJsonCredentials(creds);
-}
-
-function decryptCredentials(enc: string): CloudBillingCredentials {
-	return decryptJsonCredentials<CloudBillingCredentials>(enc, t("backend.cost.storedCloudBillingCredentialsAreCorrupt"));
 }
 
 // Older accounts contain free-form errors. Only validated fields from a new
@@ -96,7 +86,6 @@ function toAccountRecord(row: {
 	id: string;
 	name: string;
 	provider: string;
-	credentialsEnc: string;
 	config: Prisma.JsonValue;
 	currency: string;
 	enabled: boolean;
@@ -117,7 +106,6 @@ function toAccountRecord(row: {
 		currency: (row.currency as CostCurrency) || DEFAULT_CURRENCY,
 		enabled: row.enabled,
 		config: parseConfig(row.config),
-		hasCredentials: Boolean(row.credentialsEnc),
 		teamId: row.teamId ?? null,
 		lastSyncAt: iso(row.lastSyncAt),
 		lastSyncStatus: (row.lastSyncStatus as CloudBillingSyncStatus | null) ?? null,
@@ -183,7 +171,8 @@ export async function createCloudBillingAccount(
 		data: {
 			name: parsed.name,
 			provider: parsed.provider,
-			credentialsEnc: encryptCredentials(parsed.credentials ?? {}),
+			// The column is older than the decision to read exports only, and cannot be empty.
+			credentialsEnc: encryptJsonCredentials({}),
 			config: (parsed.config ?? {}) as Prisma.InputJsonValue,
 			currency: parsed.currency ?? DEFAULT_CURRENCY,
 			enabled: parsed.enabled ?? true,
@@ -234,18 +223,9 @@ export async function updateCloudBillingAccount(
 	if (parsed.currency !== undefined) data.currency = parsed.currency;
 	if (parsed.enabled !== undefined) data.enabled = parsed.enabled;
 	if (parsed.config !== undefined) data.config = parsed.config as Prisma.InputJsonValue;
-	// Ignore body teamId to prevent reassignment of billing records and credentials across customers.
-	if (parsed.credentials !== undefined) {
-		const prev = decryptCredentials(existing.credentialsEnc);
-		data.credentialsEnc = encryptCredentials({
-			...prev,
-			...parsed.credentials,
-		});
-	}
 
 	const claimed = await prisma.cloudBillingAccount.updateMany({
-		where: { id, ...(session ? activeCustomerTeamWhere(session) : {}), updatedAt: existing.updatedAt,
-			...(parsed.credentials !== undefined ? { credentialsEnc: existing.credentialsEnc } : {}) },
+		where: { id, ...(session ? activeCustomerTeamWhere(session) : {}), updatedAt: existing.updatedAt },
 		data,
 	});
 	if (!claimed.count) {
@@ -428,11 +408,9 @@ async function runCloudBillingSync(
 	let warnings: string[] = [];
 
 	try {
-		const creds = decryptCredentials(account.credentialsEnc);
 		const config = parseConfig(account.config);
 		const fetched = await fetchCloudBillingItems({
 			provider: account.provider as CloudBillingProvider,
-			credentials: creds,
 			config,
 			month,
 			currency: (account.currency as CostCurrency) || DEFAULT_CURRENCY,
@@ -527,10 +505,10 @@ async function runCloudBillingSync(
 		}, { timeout: 120_000 });
 		return { ...result, warnings };
 	} catch (err) {
-		const message = stripNul(err instanceof Error ? err.message : String(err));
-		await prisma.$transaction((tx) => finish(tx, "error", 0, skipped, message));
-		logger.warn("cloud billing sync failed", { accountId, month, error: message });
-		if (err instanceof ConflictError) throw err;
-		throw new ValidationError(message);
+		// What a reader of the bill can act on is said; a fault of the database or the code goes to the log.
+		const refusal = isAppError(err) ? err : new BusinessError(t("backend.cost.cloudBillingSyncFailed"));
+		await prisma.$transaction((tx) => finish(tx, "error", 0, skipped, stripNul(refusal.message)));
+		logger.warn("cloud billing sync failed", err, { accountId, month });
+		throw refusal;
 	}
 }

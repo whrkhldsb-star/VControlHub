@@ -3,8 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 /**
  * Contract tests for the six cost routes (3 billing-account, 3 budget).
  *
- * Cloud billing accounts hold encrypted provider credentials, so two properties
- * matter beyond the usual scoping: `teamId` is session-derived and a
+ * Two properties matter beyond the usual scoping: `teamId` is session-derived and a
  * client-supplied one must be stripped rather than honoured, and the schemas are
  * `.strict()` so an unknown field is a 400 instead of being silently dropped
  * into the stored config. The schemas are kept real for exactly that reason;
@@ -88,7 +87,6 @@ const accountView = {
 	currency: "USD",
 	enabled: true,
 	teamId: "team_1",
-	hasCredentials: true,
 };
 
 const budgetView = {
@@ -192,11 +190,9 @@ describe("cost routes", () => {
 			expect(input).not.toHaveProperty("teamId");
 		});
 
-		it("never echoes the submitted credentials back to the client", async () => {
-			const res = await accounts.POST(req("POST", accountBody()));
-			const text = await res.text();
-			expect(text).not.toContain("s3cr3t");
-			expect(JSON.parse(text).account).toMatchObject({ hasCredentials: true });
+		it("drops credentials an older page still sends", async () => {
+			expect((await accounts.POST(req("POST", accountBody()))).status).toBe(201);
+			expect(mocks.billing.createCloudBillingAccount.mock.calls[0]?.[0]).not.toHaveProperty("credentials");
 		});
 
 		it.each([

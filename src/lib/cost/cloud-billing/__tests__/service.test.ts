@@ -499,32 +499,24 @@ describe("billing CSV amounts", () => {
   });
 });
 
+/** A bill with one line, for accounts whose content does not matter. */
+const BILL = "date,amount\n2026-07-01,1.00\n";
+
 describe("cloud billing service", () => {
   beforeEach(() => {
     reset();
-    process.env.VCONTROLHUB_CLOUD_BILLING_MOCK = "1";
   });
   afterEach(() => {
-    delete process.env.VCONTROLHUB_CLOUD_BILLING_MOCK;
     vi.clearAllMocks();
   });
 
-  it("creates account without returning secrets", async () => {
+  it("keeps nothing of what a client sends as the provider's credentials", async () => {
+    const session = { userId: "user_1", roles: ["operator" as const], currentTeamId: "team_a" };
     const account = await createCloudBillingAccount(
-      {
-        name: "prod-aws",
-        provider: "aws",
-        currency: "USD",
-        credentials: { accessKeyId: "AKIA", secretAccessKey: "secret" },
-        config: { region: "us-east-1" },
-      },
-      { userId: "user_1", roles: ["operator"], currentTeamId: "team_a" },
-    );
-    expect(account.name).toBe("prod-aws");
-    expect(account.hasCredentials).toBe(true);
-    expect(account.teamId).toBe("team_a");
-    expect(JSON.stringify(account)).not.toContain("secret");
-    expect(JSON.stringify(account)).not.toContain("AKIA");
+      { name: "prod-aws", provider: "aws", currency: "USD", credentials: { secretAccessKey: "secret" }, config: { region: "us-east-1", sampleCsv: BILL } }, session);
+    expect(account).toMatchObject({ name: "prod-aws", teamId: "team_a" });
+    await updateCloudBillingAccount(account.id, { name: "renamed", credentials: { secretAccessKey: "secret" } }, session);
+    expect(JSON.stringify([...accountStore.values()])).not.toContain("secret");
   });
 
   it("ignores body teamId and stamps session currentTeamId", async () => {
@@ -533,7 +525,7 @@ describe("cloud billing service", () => {
         name: "spoof-attempt",
         provider: "aws",
         currency: "USD",
-        credentials: { accessKeyId: "AKIA", secretAccessKey: "secret" },
+        config: { sampleCsv: BILL },
         // Client may still send teamId; schema strips it before service use.
         teamId: "team_foreign",
       } as Record<string, unknown>,
@@ -547,7 +539,7 @@ describe("cloud billing service", () => {
       {
         name: "a",
         provider: "aws",
-        credentials: { accessKeyId: "A", secretAccessKey: "s" },
+        config: { sampleCsv: BILL },
       },
       { userId: "u1", roles: ["operator"], currentTeamId: "team_a" },
     );
@@ -556,7 +548,7 @@ describe("cloud billing service", () => {
       {
         name: "b",
         provider: "aws",
-        credentials: { accessKeyId: "B", secretAccessKey: "s" },
+        config: { sampleCsv: BILL },
       },
       null,
     );
@@ -578,7 +570,7 @@ describe("cloud billing service", () => {
       {
         name: "foreign",
         provider: "aws",
-        credentials: { accessKeyId: "A", secretAccessKey: "s" },
+        config: { sampleCsv: BILL },
       },
       null,
     );
@@ -601,7 +593,7 @@ describe("cloud billing service", () => {
       {
         name: "stay",
         provider: "aws",
-        credentials: { accessKeyId: "A", secretAccessKey: "s" },
+        config: { sampleCsv: BILL },
       },
       { userId: "u1", roles: ["operator"], currentTeamId: "team_a" },
     );
@@ -620,7 +612,6 @@ describe("cloud billing service", () => {
         name: "csv-acct",
         provider: "generic_csv",
         currency: "USD",
-        credentials: {},
         config: {
           sampleCsv: `date,amount,currency,category,product,notes
 2026-07-01,10.00,USD,vps,ec2,a
@@ -640,7 +631,7 @@ describe("cloud billing service", () => {
 
   it("notes where an entry came from in the importer's language when the file has no note", async () => {
     const account = await createCloudBillingAccount(
-      { name: "csv-notes", provider: "generic_csv", currency: "USD", credentials: {}, config: { sampleCsv: "date,amount\n2026-07-01,10.00\n" } },
+      { name: "csv-notes", provider: "generic_csv", currency: "USD", config: { sampleCsv: "date,amount\n2026-07-01,10.00\n" } },
       null,
     );
 
@@ -652,32 +643,18 @@ describe("cloud billing service", () => {
     expect(Array.from(entryStore.values())[0]?.notes).toBe("Cloud billing import: csv-notes 2026-07");
   });
 
-  it("mock provider path imports probe item", async () => {
-    const account = await createCloudBillingAccount(
-      {
-        name: "aws-probe",
-        provider: "aws",
-        currency: "USD",
-        credentials: { accessKeyId: "AKIA", secretAccessKey: "secret" },
-      },
-      null,
-    );
-    const result = await syncCloudBillingAccount(account.id, "2026-07");
-    expect(result.imported).toBe(1);
-    expect(result.warnings.length).toBeGreaterThan(0);
-  });
-
   it("allows renaming an older account without a CSV source but refuses a live sync", async () => {
     const account = await createCloudBillingAccount(
       {
         name: "aws-live",
         provider: "aws",
         currency: "USD",
-        credentials: { accessKeyId: "AKIA", secretAccessKey: "secret" },
+        enabled: false,
       },
       null,
     );
-    delete process.env.VCONTROLHUB_CLOUD_BILLING_MOCK;
+    // An account from before a source was required: enabled, with none.
+    Object.assign(accountStore.get(account.id)!, { enabled: true });
     await expect(updateCloudBillingAccount(account.id, { name: "Renamed" })).resolves.toMatchObject({ name: "Renamed" });
     await expect(syncCloudBillingAccount(account.id, "2026-07")).rejects.toThrow(/requires config\.billingCsvUrl/);
     const runs = Array.from(runStore.values());
@@ -689,7 +666,6 @@ describe("cloud billing service", () => {
       {
         name: "locked",
         provider: "generic_csv",
-        credentials: {},
         config: {
           sampleCsv: `date,amount
 2026-07-01,1
@@ -712,7 +688,6 @@ describe("cloud billing service", () => {
       {
         name: "bad-date",
         provider: "generic_csv",
-        credentials: {},
         config: {
           sampleCsv: `date,amount
 2026-02-31,89
@@ -737,7 +712,7 @@ describe("cloud billing service", () => {
     // They were dropped before the service saw them: "imported 1, skipped 0,
     // ok" for a file with two charges.
     const account = await createCloudBillingAccount(
-      { name: "bad-rows", provider: "generic_csv", credentials: {}, config: { sampleCsv: `date,amount
+      { name: "bad-rows", provider: "generic_csv", config: { sampleCsv: `date,amount
 2026-10-01,5
 2026-10-02,not-a-number
 ` } },
@@ -758,7 +733,6 @@ describe("cloud billing service", () => {
     const account = await createCloudBillingAccount({
       name: "duplicate-ids",
       provider: "generic_csv",
-      credentials: {},
       config: {
         sampleCsv: [
           "date,amount,external_id,id",
@@ -781,7 +755,6 @@ describe("cloud billing service", () => {
     const account = await createCloudBillingAccount({
       name: "valid-ids",
       provider: "generic_csv",
-      credentials: {},
       config: {
         sampleCsv: [
           "date,amount,external_id",
@@ -805,7 +778,6 @@ describe("cloud billing service", () => {
       {
         name: "long-ids",
         provider: "generic_csv",
-        credentials: {},
         config: {
           sampleCsv: `date,amount,external_id
 2026-07-01,10.00,${prefix}-one-tail
@@ -828,17 +800,18 @@ describe("cloud billing service", () => {
     }
   });
 
-  it("detects overlapping partial credential rotations and permits a fresh merge", async () => {
-    const account = await createCloudBillingAccount({ name: "rotate", provider: "aws", credentials: { accessKeyId: "old", sessionToken: "old" } });
-    const edits = [{ accessKeyId: "new-key" }, { sessionToken: "new-token" }];
-    const result = await Promise.allSettled(edits.map(credentials => updateCloudBillingAccount(account.id, { credentials })));
-    expect(result.filter(r => r.status === "fulfilled")).toHaveLength(1);
-    const loser = result.findIndex(r => r.status === "rejected");
-    expect(result[loser]).toMatchObject({ reason: { status: 409 } });
-    await updateCloudBillingAccount(account.id, { credentials: edits[loser] });
-    const cipher = String(accountStore.get(account.id)?.credentialsEnc);
-    expect(cipher).toContain("new-key");
-    expect(cipher).toContain("new-token");
+  it("refuses the second of two changes made from the same state", async () => {
+    const account = await createCloudBillingAccount({ name: "twice", provider: "aws", config: { sampleCsv: BILL } });
+    const result = await Promise.allSettled(["first", "second"].map((name) => updateCloudBillingAccount(account.id, { name })));
+    expect(result.map((one) => one.status).sort()).toEqual(["fulfilled", "rejected"]);
+    expect(result.find((one) => one.status === "rejected")).toMatchObject({ reason: { status: 409 } });
+  });
+
+  it("says nothing of a fault of the database to the reader of a bill", async () => {
+    const account = await createCloudBillingAccount({ name: "fault", provider: "aws", config: { sampleCsv: BILL } });
+    vi.mocked(prisma.costEntry.upsert).mockRejectedValueOnce(new Error("connection to 10.0.0.5:5432 refused"));
+    await expect(syncCloudBillingAccount(account.id, "2026-07")).rejects.toMatchObject({ message: expect.stringMatching(/没有完成/) });
+    expect(accountStore.get(account.id)).toMatchObject({ lastSyncStatus: "error", lastSyncError: expect.stringMatching(/没有完成/) });
   });
 
   it("deletes account", async () => {
@@ -846,7 +819,6 @@ describe("cloud billing service", () => {
       {
         name: "tmp",
         provider: "generic_csv",
-        credentials: {},
         config: {
           sampleCsv: `date,amount
 2026-07-01,1

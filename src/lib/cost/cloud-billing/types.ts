@@ -1,9 +1,4 @@
-/**
- * Cloud billing account types (FEAT-COST-CLOUD-BILLING).
- *
- * Credentials never leave the service layer unencrypted.
- * Clients only see hasCredentials / lastSync* metadata.
- */
+/** An account whose bills are imported from a CSV export. */
 import type { CostCategory, CostCurrency } from "../types";
 
 export const CLOUD_BILLING_PROVIDER_VALUES = [
@@ -24,27 +19,16 @@ export type CloudBillingSyncStatus = (typeof CLOUD_BILLING_SYNC_STATUS_VALUES)[n
 
 /** Plain config hints (no secrets). */
 export type CloudBillingAccountConfig = {
-	/** AWS: Cost Explorer region or CUR bucket region */
+	/** For display. */
 	region?: string;
 	/** Optional account / payer id for display */
 	accountId?: string;
-	/** generic_csv: sample payload embedded for dry-run import tests */
+	/** The bill itself, pasted in. */
 	sampleCsv?: string;
-	/** Optional HTTPS URL returning CSV (date,amount,...) for live-ish import without vendor SDK */
+	/** Address of a CSV export (date,amount,...). */
 	billingCsvUrl?: string;
 	/** Map product family → CostCategory override */
 	categoryMap?: Record<string, CostCategory>;
-};
-
-export type CloudBillingCredentials = {
-	/** AWS access key / Aliyun AccessKeyId / Tencent SecretId / CSV token label */
-	accessKeyId?: string;
-	/** AWS secret / Aliyun AccessKeySecret / Tencent SecretKey */
-	secretAccessKey?: string;
-	/** Optional session token / STS */
-	sessionToken?: string;
-	/** Optional role ARN (AWS assume-role path; stored but not required for mock) */
-	roleArn?: string;
 };
 
 export type BillingRowIssue = { row: number; reason: "date" | "amount" };
@@ -56,7 +40,6 @@ export interface CloudBillingAccountRecord {
 	currency: CostCurrency;
 	enabled: boolean;
 	config: CloudBillingAccountConfig;
-	hasCredentials: boolean;
 	teamId: string | null;
 	lastSyncAt: string | null;
 	lastSyncStatus: CloudBillingSyncStatus | null;

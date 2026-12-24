@@ -41,7 +41,6 @@ type Props = {
 	selectedBudget?: string;
 	initialBudgets: CostBudgetRecord[];
 	initialBillingAccounts: CloudBillingAccountRecord[];
-	billingMock?: boolean;
 	canManage: boolean;
 	availableCurrencies: CostCurrency[];
 };
@@ -60,7 +59,6 @@ export function CostPageClient({
 	initialEntries, initialTotal, selectedBudget,
 	initialBudgets,
 	initialBillingAccounts,
-	billingMock,
 	canManage,
 	availableCurrencies,
 }: Props) {
@@ -107,6 +105,10 @@ export function CostPageClient({
 		requestDelete,
 	} = state;
 
+	/** What a billing source writes is corrected with an entry beside it. */
+	const change = (entry: CostEntryRecord) => isSourceManagedCost(entry.sourceType)
+		? { label: costMessage("addAdjustment", locale), onSelect: () => openEdit(entry, true) }
+		: { label: t("costPage.actions.edit"), onSelect: () => openEdit(entry) };
 	const entryName = (entry: CostEntryRecord) => `${entry.provider} · ${entry.effectiveDate} · ${formatAmount(entry.amount, entry.currency, localeTag)}`;
 
 	return (
@@ -221,8 +223,7 @@ export function CostPageClient({
 								<p className="break-words">{e.provider} · {t(`costPage.category.${e.category}`)}</p></div>
 								{canManage ? (
 									<RowActions name={entryName(e)} items={[
-										{ label: t("costPage.actions.edit"), onSelect: () => openEdit(e) },
-										isSourceManagedCost(e.sourceType) && { label: costMessage("addAdjustment", locale), onSelect: () => openEdit(e, true) },
+										change(e),
 										{ label: t("costPage.actions.delete"), onSelect: () => requestDelete(e), busy: deletingId === e.id, danger: true },
 									]} />
 								) : null}
@@ -255,9 +256,8 @@ export function CostPageClient({
 												<RowActions
 													name={entryName(e)}
 													className="justify-end"
-													primary={{ label: t("costPage.actions.edit"), onSelect: () => openEdit(e) }}
+													primary={change(e)}
 													items={[
-														isSourceManagedCost(e.sourceType) && { label: costMessage("addAdjustment", locale), onSelect: () => openEdit(e, true) },
 														{ label: deletingId === e.id ? t("costPage.actions.deleting") : t("costPage.actions.delete"), onSelect: () => requestDelete(e), busy: deletingId === e.id, danger: true },
 													]}
 												/>
@@ -281,7 +281,6 @@ export function CostPageClient({
 			) : null}
 			<CostBudgetPanel userId={userId} selectedBudget={selectedBudget} initialBudgets={initialBudgets} canManage={canManage} currencies={availableCurrencies} refreshToken={state.refreshCount} />
 			<CostCloudBillingPanel
-				billingMock={billingMock}
 				initialAccounts={initialBillingAccounts}
 				canManage={canManage}
 				currencies={availableCurrencies}
@@ -292,7 +291,6 @@ export function CostPageClient({
 			<CostEntryFormModal
 				open={showForm && canManage}
 				editingId={editingId}
-				sourceDateLocked={state.sourceDateLocked}
 				adjustmentTitle={state.adjustmentForId ? costMessage("addAdjustment", locale) : undefined}
 				form={form}
 				availableCurrencies={availableCurrencies}

@@ -367,7 +367,7 @@
         "src/lib/backup/service-runtime.ts": 557,
         "src/lib/command/approval-policy-overrides-service.ts": 579,
         "src/lib/command/approval-policy.ts": 572,
-        "src/lib/cost/cloud-billing/service.ts": 536,
+        "src/lib/cost/cloud-billing/service.ts": 514,
         "src/lib/files/content-search.ts": 566,
         "src/lib/itsm/adapters.ts": 514,
         "src/lib/playbook/executor.ts": 522,

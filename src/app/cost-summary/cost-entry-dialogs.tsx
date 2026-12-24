@@ -11,7 +11,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 type T = (key: string, vars?: Record<string, string | number>) => string;
 type CostForm = { category: CostCategory; provider: string; amount: string; currency: CostCurrency; effectiveDate: string; notes: string };
 
-export function CostEntryFormModal({ open, editingId, sourceDateLocked, adjustmentTitle, form, availableCurrencies, saving, error, setForm, setShowForm, setEditingId, submitForm, t }: { open: boolean; editingId: string | null; sourceDateLocked: boolean; adjustmentTitle?: string; error?: string | null; form: CostForm; availableCurrencies: CostCurrency[]; saving: boolean; setForm: Dispatch<SetStateAction<CostForm>>; setShowForm: Dispatch<SetStateAction<boolean>>; setEditingId: Dispatch<SetStateAction<string | null>>; submitForm: () => void; t: T }) {
+export function CostEntryFormModal({ open, editingId, adjustmentTitle, form, availableCurrencies, saving, error, setForm, setShowForm, setEditingId, submitForm, t }: { open: boolean; editingId: string | null; adjustmentTitle?: string; error?: string | null; form: CostForm; availableCurrencies: CostCurrency[]; saving: boolean; setForm: Dispatch<SetStateAction<CostForm>>; setShowForm: Dispatch<SetStateAction<boolean>>; setEditingId: Dispatch<SetStateAction<string | null>>; submitForm: () => void; t: T }) {
 	return (
 		<Dialog
 			size="md"
@@ -88,7 +88,6 @@ export function CostEntryFormModal({ open, editingId, sourceDateLocked, adjustme
 				<FormField label={t("costPage.form.effectiveDate")} htmlFor="cost-effective-date">
 					<input
 						id="cost-effective-date"
-						disabled={sourceDateLocked}
 						type="date"
 						className={inputClass}
 						value={form.effectiveDate}
@@ -110,12 +109,14 @@ export function CostEntryFormModal({ open, editingId, sourceDateLocked, adjustme
 	);
 }
 
-export function CostDeleteDialog({ confirmDelete, deletingId, error, setConfirmDelete, onConfirmDelete, t }: { error?: string | null; confirmDelete: { id: string; provider: string; amount: string } | null; deletingId: string | null; setConfirmDelete: Dispatch<SetStateAction<{ id: string; provider: string; amount: string } | null>>; onConfirmDelete: () => void; t: T }) {
+type PendingDelete = { id: string; provider: string; amount: string; /** Written by a billing source, which writes it again. */ fromSource: boolean };
+
+export function CostDeleteDialog({ confirmDelete, deletingId, error, setConfirmDelete, onConfirmDelete, t }: { error?: string | null; confirmDelete: PendingDelete | null; deletingId: string | null; setConfirmDelete: Dispatch<SetStateAction<PendingDelete | null>>; onConfirmDelete: () => void; t: T }) {
 	return (
 		<ConfirmDialog
 			open={confirmDelete !== null}
 			title={t("costPage.delete.title")}
-			description={confirmDelete ? t("costPage.delete.confirm", { provider: confirmDelete.provider, amount: confirmDelete.amount }) : ""}
+			description={confirmDelete ? t(confirmDelete.fromSource ? "costPage.delete.confirmFromSource" : "costPage.delete.confirm", { provider: confirmDelete.provider, amount: confirmDelete.amount }) : ""}
 			cancelLabel={t("costPage.delete.cancel")}
 			confirmLabel={confirmDelete && deletingId === confirmDelete.id ? t("costPage.actions.deleting") : t("costPage.delete.confirmBtn")}
 			busy={confirmDelete ? deletingId === confirmDelete.id : false}

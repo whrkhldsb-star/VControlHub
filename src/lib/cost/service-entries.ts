@@ -45,10 +45,12 @@ export async function createCostEntry(input: unknown, createdById?: string | nul
 export async function updateCostEntry(id: string, input: unknown, session?: TeamSession | null): Promise<CostEntryRecord> {
 	const parsed = updateCostEntrySchema.parse(input);
 	const teamFilter = session ? activeCustomerTeamWhere(session) : {};
-	const updated = await prisma.$transaction(async (tx) => {
+	return prisma.$transaction(async (tx) => {
 		await tx.$queryRaw`SELECT id FROM cost_entries WHERE id = ${id} FOR UPDATE`;
 		const current = await tx.costEntry.findFirst({ where: { id, ...teamFilter } });
 		if (!current) throw new NotFoundError(t("backend.cost.costEntryNotFound"));
+		// Its source writes the entry anew at every synchronisation: a correction made here would be gone the next day.
+		if (isSourceManagedCost(current.sourceType)) throw new ValidationError(costMessage("sourceManaged", currentCopyLocale()));
 		const data: Prisma.CostEntryUpdateInput = {};
 		if (parsed.category !== undefined) data.category = parsed.category;
 		if (parsed.provider !== undefined) data.provider = parsed.provider;
@@ -58,20 +60,16 @@ export async function updateCostEntry(id: string, input: unknown, session?: Team
 		}
 		if (parsed.currency !== undefined) data.currency = parsed.currency;
 		if (parsed.effectiveDate !== undefined && parsed.effectiveDate !== isoDateOnly(current.effectiveDate)) {
-			if (isSourceManagedCost(current.sourceType)) throw new ValidationError(costMessage("sourceDate", currentCopyLocale()));
 			data.effectiveDate = new Date(`${parsed.effectiveDate}T00:00:00Z`);
 		}
 		if (parsed.notes !== undefined) data.notes = parsed.notes;
 		if (parsed.category !== undefined || parsed.provider !== undefined) {
-			const labels = automaticTags(current.sourceType ?? "manual", (parsed.category ?? current.category) as CostCategory,
-				parsed.provider ?? current.provider, current.sourceType === "server_monthly" ? current.sourceRef : null);
+			const labels = automaticTags(current.sourceType ?? "manual", (parsed.category ?? current.category) as CostCategory, parsed.provider ?? current.provider);
 			data.tags = [...new Set([...labels, ...current.tags.filter(tag => !/^(source|category|provider):/.test(tag))])];
 		}
 		await markCostDaysChanged(tx, [isoDateOnly(current.effectiveDate), parsed.effectiveDate ?? isoDateOnly(current.effectiveDate)]);
 		return toRecord(await tx.costEntry.update({ where: { id, ...teamFilter }, data }));
 	});
-	const [projected] = await projectCostEntriesForViewer([updated], session);
-	return projected ?? updated;
 }
 
 export async function deleteCostEntry(id: string, session?: TeamSession | null): Promise<void> {

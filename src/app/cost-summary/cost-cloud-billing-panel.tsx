@@ -84,7 +84,6 @@ export function changedBillingFields(saved: CloudBillingAccountRecord, next: Bil
 
 type Props = {
 	initialAccounts: CloudBillingAccountRecord[];
-	billingMock?: boolean;
 	canManage: boolean;
 	currencies: CostCurrency[];
 	month: string;
@@ -93,7 +92,6 @@ type Props = {
 
 export function CostCloudBillingPanel({
 	initialAccounts,
-	billingMock,
 	canManage,
 	currencies,
 	month,
@@ -182,7 +180,7 @@ export function CostCloudBillingPanel({
 		}
 		const generic = form.provider === "generic_csv";
 		const changes = editing ? changedBillingFields(editing, form) : null;
-		const needsSource = generic || (!billingMock && (!editing || (editing.enabled && changes?.config !== undefined)));
+		const needsSource = generic || !editing || (editing.enabled && changes?.config !== undefined);
 		if (needsSource && !form.sampleCsv.trim() && !form.billingCsvUrl.trim()) {
 			setFormError(t(generic ? "costPage.billing.error.csvRequired" : "costPage.billing.error.providerCsvRequired"));
 			return;
@@ -209,7 +207,6 @@ export function CostCloudBillingPanel({
 				name: form.name.trim(),
 				provider: form.provider,
 				currency: form.currency,
-				credentials: {},
 				config: configOf(form),
 			};
 			await api.post("/api/cost/billing-accounts", body);

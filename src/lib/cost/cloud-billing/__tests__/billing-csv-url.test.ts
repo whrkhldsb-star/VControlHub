@@ -31,7 +31,6 @@ describe("billingCsvUrl live path", () => {
 
 		const result = await fetchCloudBillingItems({
 			provider: "aws",
-			credentials: { accessKeyId: "AKIA", secretAccessKey: "secret" },
 			config: { billingCsvUrl: "https://example.com/bill.csv" },
 			month: "2026-07",
 			currency: "USD",
@@ -50,7 +49,6 @@ describe("billingCsvUrl live path", () => {
 
 		const result = await fetchCloudBillingItems({
 			provider: "aws",
-			credentials: { accessKeyId: "AKIA", secretAccessKey: "secret" },
 			config: { billingCsvUrl: "https://example.com/bill.csv" },
 			month: "2026-07",
 			currency: "USD",
@@ -63,7 +61,6 @@ describe("billingCsvUrl live path", () => {
 		await expect(
 			fetchCloudBillingItems({
 				provider: "aws",
-				credentials: { accessKeyId: "AKIA", secretAccessKey: "secret" },
 				config: { billingCsvUrl: "http://127.0.0.1/bill.csv" },
 				month: "2026-07",
 				currency: "USD",
@@ -75,7 +72,6 @@ describe("billingCsvUrl live path", () => {
 		await expect(
 			fetchCloudBillingItems({
 				provider: "aws",
-				credentials: { accessKeyId: "AKIA", secretAccessKey: "secret" },
 				config: { billingCsvUrl: "http://[fd00::1]/bill.csv" },
 				month: "2026-07",
 				currency: "USD",
@@ -97,7 +93,6 @@ describe("billingCsvUrl live path", () => {
 
 		const result = await fetchCloudBillingItems({
 			provider: "generic_csv",
-			credentials: {},
 			config: { billingCsvUrl: "https://example.com/export.csv" },
 			month: "2026-07",
 			currency: "USD",
@@ -112,7 +107,6 @@ describe("createCloudBillingAccountSchema billingCsvUrl", () => {
 		const parsed = createCloudBillingAccountSchema.parse({
 			name: "Live CUR",
 			provider: "aws",
-			credentials: { accessKeyId: "AKIA", secretAccessKey: "secret" },
 			config: { billingCsvUrl: "https://example.com/bill.csv" },
 		});
 		expect(parsed.config?.billingCsvUrl).toBe("https://example.com/bill.csv");
@@ -123,7 +117,6 @@ describe("createCloudBillingAccountSchema billingCsvUrl", () => {
 			createCloudBillingAccountSchema.parse({
 				name: "Bad",
 				provider: "aws",
-				credentials: { accessKeyId: "AKIA", secretAccessKey: "secret" },
 				config: { billingCsvUrl: "http://192.168.1.1/bill.csv" },
 			}),
 		).toThrow();
@@ -136,7 +129,6 @@ describe("createCloudBillingAccountSchema billingCsvUrl", () => {
 		const result = createCloudBillingAccountSchema.safeParse({
 			name: "Bad",
 			provider: "aws",
-			credentials: { accessKeyId: "AKIA", secretAccessKey: "secret" },
 			config: { billingCsvUrl: "http://127.0.0.1/bill.csv" },
 		});
 
@@ -149,7 +141,6 @@ describe("createCloudBillingAccountSchema billingCsvUrl", () => {
 		const result = createCloudBillingAccountSchema.safeParse({
 			name: "Bad",
 			provider: "aws",
-			credentials: { accessKeyId: "AKIA", secretAccessKey: "secret" },
 			config: { billingCsvUrl: "https://user:pw@example.com/bill.csv" },
 		});
 		expect(result.success).toBe(false);
@@ -159,7 +150,6 @@ describe("createCloudBillingAccountSchema billingCsvUrl", () => {
 		const parsed = createCloudBillingAccountSchema.parse({
 			name: "CSV live",
 			provider: "generic_csv",
-			credentials: {},
 			config: { billingCsvUrl: "https://example.com/bill.csv" },
 		});
 		expect(parsed.config?.billingCsvUrl).toMatch(/^https:\/\//);
@@ -171,7 +161,6 @@ describe("createCloudBillingAccountSchema billingCsvUrl", () => {
 			createCloudBillingAccountSchema.parse({
 				name: "Empty",
 				provider: "generic_csv",
-				credentials: {},
 				config: {},
 			}),
 		).toThrow(/sampleCsv|billingCsvUrl/);

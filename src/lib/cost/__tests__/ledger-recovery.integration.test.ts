@@ -231,11 +231,11 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("cost ledger
 		expect(await prisma.cloudBillingAccount.findUniqueOrThrow({ where: { id: billing.id } })).toMatchObject({ lastSyncError: "recovered" });
 	});
 
-	it("keeps source dates fixed and records independent, tenant-scoped debit and credit adjustments", async () => {
+	it("leaves what a source wrote alone and records independent, tenant-scoped debit and credit adjustments", async () => {
 		const billing = await account([header, rows[0]].join("\n"));
 		await syncCloudBillingAccount(billing.id, month, session);
 		const source = await prisma.costEntry.findFirstOrThrow({ where: { teamId, sourceRef: billing.id + ":csv:id:explicit" } });
-		await expect(updateCostEntry(source.id, { effectiveDate: "2026-07-02" }, session)).rejects.toThrow(/source|来源/);
+		for (const change of [{ effectiveDate: "2026-07-02" }, { amount: "1.00" }, { notes: "wrong" }]) await expect(updateCostEntry(source.id, change, session)).rejects.toThrow(/source|来源/);
 		const correction = { category: "other", provider: "CSV", currency: "USD", effectiveDate: "2026-07-02", amount: "-2.00", adjustmentForId: source.id };
 		await expect(createCostEntry(correction, null, { ...session, currentTeamId: "another-team" })).rejects.toMatchObject({ status: 404 });
 		const credit = await createCostEntry(correction, null, session);

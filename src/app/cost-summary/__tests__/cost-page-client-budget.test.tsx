@@ -335,11 +335,13 @@ describe("CostPageClient budget changes", () => {
 		// The phone's card and the table's row each have their menu, with the same actions.
 		const [card, , row] = screen.getAllByRole("button", { name: "ux.moreActions" });
 		await user.click(row!);
-		expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Add adjustment", "costPage.actions.delete"]);
+		expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["costPage.actions.delete"]);
+		// What a billing source wrote is corrected beside it: the row offers that in place of "edit".
+		expect(screen.getByRole("button", { name: /adjustment/i })).toBeInTheDocument();
 		await user.keyboard("{Escape}");
 		await user.click(card!);
 		expect(screen.getByRole("menuitem", { name: /adjustment/i })).toBeInTheDocument();
-		expect(screen.getByRole("menuitem", { name: "costPage.actions.edit" })).toBeInTheDocument();
+		expect(screen.queryByRole("menuitem", { name: "costPage.actions.edit" })).toBeNull();
 		expect(screen.getByRole("menuitem", { name: "costPage.actions.delete" })).toBeInTheDocument();
 	});
 });

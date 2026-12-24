@@ -2,7 +2,6 @@
  * Zod schemas for cloud billing accounts + sync.
  */
 import { z } from "zod";
-import { config } from "@/lib/config/env";
 
 import { normalizePublicHttpUrl } from "@/lib/storage/direct-access-url";
 
@@ -10,15 +9,6 @@ import { costCurrencySchema, costMonthSchema } from "../schema";
 import { CLOUD_BILLING_PROVIDER_VALUES } from "./types";
 
 export const cloudBillingProviderSchema = z.enum(CLOUD_BILLING_PROVIDER_VALUES);
-
-export const cloudBillingCredentialsSchema = z
-	.object({
-		accessKeyId: z.string().trim().min(1).max(256).optional(),
-		secretAccessKey: z.string().trim().min(1).max(512).optional(),
-		sessionToken: z.string().trim().max(4096).optional(),
-		roleArn: z.string().trim().max(512).optional(),
-	})
-	.strict();
 
 const cloudBillingConfigObjectSchema = z
 	.object({
@@ -68,7 +58,7 @@ export const cloudBillingConfigSchema = cloudBillingConfigObjectSchema.transform
 );
 
 function validateCsvSource(val: { provider: string; enabled?: boolean; config: CloudBillingConfigParsed }, ctx: z.RefinementCtx) {
-	if (val.provider !== "generic_csv" && (val.enabled === false || config.cost.cloudBillingMock)) return;
+	if (val.provider !== "generic_csv" && val.enabled === false) return;
 	if (val.config.sampleCsv?.trim() || val.config.billingCsvUrl?.trim()) return;
 	for (const field of ["sampleCsv", "billingCsvUrl"]) {
 		ctx.addIssue({ code: "custom", path: ["config", field], message: "At least one field must be provided" });
@@ -77,19 +67,20 @@ function validateCsvSource(val: { provider: string; enabled?: boolean; config: C
 
 export const billingSourceSchema = z.object({ provider: cloudBillingProviderSchema, config: cloudBillingConfigSchema }).superRefine(validateCsvSource);
 
+/** Sent and dropped: the customer comes from the session, and no import has ever needed a provider's credentials. */
+const IGNORED = { teamId: z.unknown().optional(), credentials: z.unknown().optional() };
+
 export const createCloudBillingAccountSchema = z
 	.object({
 		name: z.string().trim().min(1).max(128),
 		provider: cloudBillingProviderSchema,
 		currency: costCurrencySchema.optional(),
 		enabled: z.boolean().optional(),
-		credentials: cloudBillingCredentialsSchema,
 		config: cloudBillingConfigSchema.optional(),
-		// teamId is session-derived only; strip any client-supplied value.
-		teamId: z.unknown().optional(),
+		...IGNORED,
 	})
 	.strict()
-	.transform(({ teamId: _teamId, ...rest }) => ({
+	.transform(({ teamId: _teamId, credentials: _credentials, ...rest }) => ({
 		...rest,
 		config: rest.config ?? ({} as CloudBillingConfigParsed),
 	}))
@@ -100,13 +91,11 @@ export const updateCloudBillingAccountSchema = z
 		name: z.string().trim().min(1).max(128).optional(),
 		currency: costCurrencySchema.optional(),
 		enabled: z.boolean().optional(),
-		credentials: cloudBillingCredentialsSchema.optional(),
 		config: cloudBillingConfigSchema.optional(),
-		// teamId is session-derived only; strip any client-supplied value.
-		teamId: z.unknown().optional(),
+		...IGNORED,
 	})
 	.strict()
-	.transform(({ teamId: _teamId, ...rest }) => rest)
+	.transform(({ teamId: _teamId, credentials: _credentials, ...rest }) => rest)
 	.refine((v) => Object.keys(v).length > 0, { message: "At least one field must be provided" });
 
 export const syncCloudBillingSchema = z.object({

@@ -152,17 +152,11 @@ describe("useCostPageState", () => {
 			result.current.setForm({ category: "vps", provider: "aws", amount: "10.00", currency: "CNY", effectiveDate: "2026-08-01", notes: "" } as never);
 		});
 
-		it.each(["server_monthly", "cloud_billing"])("locks the %s date and posts a linked credit as a separate entry", async sourceType => {
+		it.each(["server_monthly", "cloud_billing"])("posts a linked credit beside an entry of %s", async sourceType => {
 			const source: CostEntryRecord = { id: "source", category: "vps", provider: "fixture", amount: "10.00", currency: "CNY",
 				effectiveDate: "2026-08-01", sourceType, sourceRef: "external", notes: null, createdById: null, tags: [], createdAt: "", updatedAt: "" };
 			const { result } = setup([source]);
-			act(() => result.current.openEdit(source));
-			expect(result.current.sourceDateLocked).toBe(true);
-			await act(() => result.current.submitForm());
-			expect(mocks.api.patch).toHaveBeenCalledWith("/api/cost/entries/source", expect.any(Object));
-			expect(mocks.api.patch.mock.calls[0]![1]).not.toHaveProperty("effectiveDate");
 			act(() => result.current.openEdit(source, true));
-			expect(result.current.sourceDateLocked).toBe(false);
 			act(() => result.current.setForm({ ...result.current.form, amount: "-1.00", effectiveDate: "2026-08-03" }));
 			await act(() => result.current.submitForm());
 			expect(mocks.api.post.mock.calls[0]![1]).toMatchObject({ adjustmentForId: source.id, amount: "-1.00", effectiveDate: "2026-08-03" });
