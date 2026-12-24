@@ -127,14 +127,4 @@ export const TaskRow = memo(function TaskRow({
       />
     </ListRow>
   );
-}, (prev, next) =>
-  prev.task === next.task &&
-  prev.t === next.t &&
-  prev.locale === next.locale &&
-  prev.sourceLabels === next.sourceLabels &&
-  prev.canReadCommands === next.canReadCommands &&
-  prev.canReadAudit === next.canReadAudit &&
-  prev.onViewEvents === next.onViewEvents &&
-  prev.onInspectCommand === next.onInspectCommand &&
-  prev.onInspectAuditChain === next.onInspectAuditChain &&
-  prev.onRequestCancel === next.onRequestCancel);
+});
