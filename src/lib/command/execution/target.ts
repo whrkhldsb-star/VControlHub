@@ -263,12 +263,12 @@ export async function executeTarget(
     };
     lease?.throwIfAborted();
     const usedSsh = !result;
-    const live = followLiveOutput(async (output) => {
+    const liveOutput = followLiveOutput(async (output) => {
       const masked = await maskOutputAtRestFor({ stdout: output.stdout || null, stderr: output.stderr || null });
       await writeReservation(commandRequestId, expectedEpoch, { where: { id: target.id, ...fence, status: "RUNNING" }, data: masked });
     });
     result ??= await executeCommandOverSsh({
-      onOutput: live.onOutput,
+      onOutput: liveOutput.onOutput,
       host: dialHost,
       beforeDispatch,
       port: target.server.port,
@@ -286,7 +286,7 @@ export async function executeTarget(
       exitCode: controller.signal.aborted ? 130 : 255,
       cancelled: controller.signal.aborted,
       outcomeUnknown: sshMarked,
-    })).finally(live.stop);
+    })).finally(liveOutput.stop);
 
     lease?.throwIfAborted();
     if (lostReservation) throw new LeaseLostError(commandRequestId);

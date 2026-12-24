@@ -51,7 +51,6 @@ export async function executeAndFinalizeCommand(
   lease?: AbortSignal,
   expectedEpoch?: number,
 ) {
-  await Promise.resolve();
   const request = await prisma.commandRequest.findUnique({
     where: { id: commandRequestId },
     include: { targets: true },
