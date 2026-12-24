@@ -356,7 +356,7 @@ function HostResources({ serverId, serverLabel, canManage = true }: HostProps) {
         busy={pendingDelete ? busyKey === `delete:${pendingDelete.type}:${pendingDelete.name}` : false}
         error={deleteError || undefined}
         onCancel={() => setPendingDelete(null)}
-        onConfirm={() => void confirmDeleteResource()}
+        onConfirm={confirmDeleteResource}
         closeOnBackdrop={false}
       />
       {detail ? (

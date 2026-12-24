@@ -181,7 +181,7 @@ function RevealPanel({ reveal }: { reveal: Reveal }) {
 			error={confirmSaved ? error : null}
 			closeOnBackdrop={false}
 			onCancel={() => { if (state !== "acknowledging") setConfirmSaved(false); }}
-			onConfirm={() => void acknowledge()}
+			onConfirm={acknowledge}
 		/>
 	</section>;
 }

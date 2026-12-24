@@ -251,7 +251,7 @@ export default function DockerPage({
 				cancelLabel={t("common.cancel")}
 				confirmLabel={t("dockerPage.project.downConfirmBtn")}
 				onCancel={() => setPendingProjectDown(null)}
-				onConfirm={() => void confirmProjectDown()}
+				onConfirm={confirmProjectDown}
 				busy={pendingProjectDown !== null && projectActionLoading === `${pendingProjectDown}:down`}
 				closeOnBackdrop={false}
 			/>

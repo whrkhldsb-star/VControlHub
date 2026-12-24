@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
 import { ActionButton } from "@/components/action-button";
 import { EmptyState } from "@/components/page-shell";
 import { InlineLoading } from "@/components/ui-primitives";
+import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { isImeComposition } from "@/lib/ui/keyboard";
@@ -24,25 +25,23 @@ export function ServerTargetPicker({ kind, selected, onChange, onEnabledCount }:
   const { t } = useI18n();
   const id = useId();
   const [draft, setDraft] = useState("");
-  const [request, setRequest] = useState({ query: "", page: 1, attempt: 0 });
-  const key = JSON.stringify([kind, request]);
-  const [state, setState] = useState<{ key: string; data?: ServerOperationTargets; error?: boolean }>({ key: "" });
-  useEffect(() => {
-    let active = true;
-    loadServerOperationTargets(kind, { query: request.query, page: request.page }).then((data) => {
-      if (!active) return;
-      setState({ key, data });
-      onEnabledCount?.(data.enabledCount);
-    }, () => { if (active) setState({ key, error: true }); });
-    return () => { active = false; };
-  }, [kind, key, request.query, request.page, onEnabledCount]);
-  const pending = state.key !== key;
-  const data = state.data;
+  const [request, setRequest] = useState({ query: "", page: 1 });
+  const { data, error, loading: pending, reload } = useApiResource<ServerOperationTargets>({
+    key: JSON.stringify([kind, request]),
+    fetcher: () => loadServerOperationTargets(kind, request),
+    keepPreviousData: true,
+    onSuccess: (page) => onEnabledCount?.(page.enabledCount),
+  });
   const rows = pending ? [] : data?.rows ?? [];
   const ids = new Set(selected.map((row) => row.id));
   const selectable = rows.filter((row) => kind === "batch" || row.available);
   const allPageSelected = selectable.length > 0 && selectable.every((row) => ids.has(row.id));
-  const search = () => setRequest({ query: draft.trim(), page: 1, attempt: request.attempt + 1 });
+  const search = () => {
+    const query = draft.trim();
+    // The same words again: whoever presses the button wants to see what is there now.
+    if (query === request.query && request.page === 1) void reload();
+    else setRequest({ query, page: 1 });
+  };
   return <section aria-label={t("serversPage.command.targetNodes")} aria-busy={pending} className="space-y-3 min-w-0">
     <label htmlFor={id} className="ui-label block">{t("serversPage.inventory.search")}</label>
     <div className="flex gap-2">
@@ -63,9 +62,9 @@ export function ServerTargetPicker({ kind, selected, onChange, onEnabledCount }:
       <ActionButton variant="secondary" disabled={!selected.length} onClick={() => onChange([])}>{t("serversPage.command.deselectAll")}</ActionButton>
       <span role="status">{t("serversPage.targets.summary", { count: selected.length, total: data?.total ?? 0 })}</span>
     </div>
-    {pending ? <InlineLoading label={t("common.loading")} /> : state.error ? <div role="alert">
+    {pending ? <InlineLoading label={t("common.loading")} /> : error ? <div role="alert">
       <p>{t("serversPage.inventory.loadFailed")}</p>
-      <ActionButton variant="secondary" onClick={() => setRequest({ ...request, attempt: request.attempt + 1 })}>{t("common.retry")}</ActionButton>
+      <ActionButton variant="secondary" onClick={reload}>{t("common.retry")}</ActionButton>
     </div> : !rows.length ? <EmptyState text={t("serversPage.inventory.noResults")} /> : <div className={TARGET_GRID}>
       {/* A batch edits profiles and takes every server; a command or deployment lists the ones it can reach first. */}
       <ReachableFirst fold={kind !== "batch"} rows={rows} chosen={(rowId) => ids.has(rowId)} gridClassName={TARGET_GRID}>{(row) => <div key={row.id} data-card className="min-w-0 p-3 text-sm">
@@ -82,7 +81,7 @@ export function ServerTargetPicker({ kind, selected, onChange, onEnabledCount }:
         {kind !== "batch" && <ServerTargetStatus serverId={row.id} reason={row.reason} />}
       </div>}</ReachableFirst>
     </div>}
-    {data && !state.error && <nav aria-label={t("common.pagination.label")} className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-3 text-sm">
+    {data && !error && <nav aria-label={t("common.pagination.label")} className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-3 text-sm">
       <ActionButton variant="secondary" disabled={pending || data.page <= 1} onClick={() => setRequest({ ...request, page: data.page - 1 })}>{t("common.pagination.previous")}</ActionButton>
       <span>{data.page} / {Math.max(1, Math.ceil(data.total / data.pageSize))}</span>
       <ActionButton variant="secondary" disabled={pending || data.page * data.pageSize >= data.total} onClick={() => setRequest({ ...request, page: data.page + 1 })}>{t("common.pagination.next")}</ActionButton>

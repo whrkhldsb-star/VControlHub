@@ -33,7 +33,7 @@ export function DockerRemovalDialog({
 			cancelLabel={t("dockerPage.removeDialog.cancel")}
 			confirmLabel={t("dockerPage.removeDialog.confirmBtn")}
 			onCancel={closeRemovalDialog}
-			onConfirm={() => void confirmRemoval()}
+			onConfirm={confirmRemoval}
 			error={error}
 			busy={busyContainers.has(pendingRemoval.Id)}
 			closeOnBackdrop={false}
@@ -101,7 +101,7 @@ function DisruptionConfirm({
 			onCancel={() => { if (!busy) onCancel(); }}
 			onConfirm={() => {
 				if (pending.typed && typedName.trim() !== name) { setMismatch(true); return; }
-				void onConfirm();
+				return onConfirm();
 			}}
 			error={mismatch ? t("dockerPage.controlPlane.typeMismatch", { name }) : error}
 			busy={busy}
