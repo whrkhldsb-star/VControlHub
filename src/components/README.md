@@ -6,6 +6,9 @@ change X everywhere" live in [`docs/ui-system.md`](../../docs/ui-system.md);
 exports to one-off Tailwind strings — `__tests__/ui-conventions.test.ts`
 rejects pasted button sizes, hand-rolled overlays and button-styled `<Link>`s.
 
+A component a second page folder needs moves here, into a folder of its domain
+(`components/<domain>/`); a page folder keeps what only its own pages show.
+
 ## Layout and surfaces (`page-shell.tsx`)
 
 - `PageShell` — page wrapper (renders a `div`; the root layout owns `<main>`). `maxW` optional.

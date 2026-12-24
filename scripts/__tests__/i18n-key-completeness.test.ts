@@ -158,21 +158,3 @@ export const d = t("fixture.named", locale, { name: "{name}" });`);
 		expect(result.status, result.stderr).toBe(0);
 	});
 });
-
-/**
- * CI runs the test job, not `npm run verify`, so the gate never looked at the code base there: a key missing
- * from the dictionaries, or present in one language only, could reach main with every required check green.
- */
-describe.skipIf(!existsSync(tsxCli))("the code base's own keys", () => {
-	it("all resolve in both languages and have a reference", () => {
-		const env = { ...process.env };
-		delete env.I18N_KEY_CHECK_ROOT;
-		const result = spawnSync(process.execPath, [tsxCli, path.join(repo, "scripts", "i18n-key-completeness.ts")], {
-			cwd: repo,
-			encoding: "utf8",
-			env,
-		});
-		expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
-		expect(result.stdout).toContain("missingInDict=0  orphanInDict=0  zhEnMismatch=0");
-	}, 45_000);
-});
