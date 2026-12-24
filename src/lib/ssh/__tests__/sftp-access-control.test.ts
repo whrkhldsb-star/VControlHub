@@ -61,6 +61,14 @@ describe("assertSftpPathAccess", () => {
 		await expect(assertSftpPathAccess({ session, serverId: "s1", paths: ["/home/alice/files/a.txt"] })).resolves.toEqual({ path: "/home/alice", windows: false, canonical: ["/home/alice/files/a.txt"] });
 	});
 
+	it("refuses a restricted read of a dot entry of the home, the account's keys and credentials", async () => {
+		await expect(assertSftpPathAccess({ session, serverId: "s1", paths: ["/home/alice/.ssh/id_ed25519"] })).rejects.toMatchObject({ status: 403 });
+		// Through a link inside the home as well.
+		resolveRealPathMock.mockImplementation(async ({ remotePath }: { remotePath: string }) =>
+			remotePath === "/home/alice/notes" ? "/home/alice/.pgpass" : remotePath);
+		await expect(assertSftpPathAccess({ session, serverId: "s1", paths: ["/home/alice/notes"] })).rejects.toMatchObject({ status: 403 });
+	});
+
 	it("rejects traversal and absolute paths outside the home directory", async () => {
 		await expect(assertSftpPathAccess({ session, serverId: "s1", paths: ["/home/alice/../../etc/passwd"] })).rejects.toThrow("outside the allowed home directory");
 		await expect(assertSftpPathAccess({ session, serverId: "s1", paths: ["/etc/passwd"] })).rejects.toThrow("outside the allowed home directory");

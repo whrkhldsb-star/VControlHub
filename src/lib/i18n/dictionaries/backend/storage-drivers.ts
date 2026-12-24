@@ -25,7 +25,7 @@ export const zh: Record<string, string> = {
 	"backend.sftp.cannotDownloadDirectory": "这是一个文件夹，不能直接下载",
 	"backend.sftp.homeVerifyFailed": "无法校验 SFTP 路径是否在允许的主目录内：{homeRoot}",
 	"backend.sftp.outsideHome": "SFTP 路径解析后超出允许的主目录：{homeRoot}",
-	"backend.sftp.protectedPathMutationDenied": "受限 SFTP 模式下禁止修改主目录根路径或登录配置路径：{path}",
+	"backend.sftp.protectedHomeEntryDenied": "受限 SFTP 模式下不能读写主目录中以点开头的条目，也不能修改主目录本身和 bin/：{path}",
 	"backend.sftp.directoryListingTruncated": "目录条目过多（超过 {limit} 项），Agent 无法完整列出，已跳过同步以免误删索引",
 
 	"backend.r14.storageSftpHostNotPublic": "仅平台管理员可将存储节点的 SFTP 地址指向本地或内网主机。",
@@ -98,7 +98,7 @@ export const en: Record<string, string> = {
 	"backend.sftp.cannotDownloadDirectory": "This is a folder and cannot be downloaded directly",
 	"backend.sftp.homeVerifyFailed": "Unable to verify SFTP path against the allowed home directory: {homeRoot}",
 	"backend.sftp.outsideHome": "SFTP path resolves outside the allowed home directory: {homeRoot}",
-	"backend.sftp.protectedPathMutationDenied": "Modifying the home root or shell/SSH login configuration paths is not allowed in restricted SFTP mode: {path}",
+	"backend.sftp.protectedHomeEntryDenied": "In restricted SFTP mode, entries of the home folder whose names begin with a dot cannot be read or changed, nor the home folder itself or bin/: {path}",
 	"backend.sftp.directoryListingTruncated": "The folder has more than {limit} entries and the Agent could not list it completely; sync was skipped so no index entry is removed by mistake",
 
 	"backend.r14.storageSftpHostNotPublic": "Only platform administrators can point an SFTP storage node at a local or private network address.",

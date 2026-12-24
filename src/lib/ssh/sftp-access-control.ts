@@ -12,53 +12,27 @@ import { t } from "@/lib/i18n/service-translations";
 
 const logger = createLogger("sftp-access-control");
 
-const PROTECTED_HOME_RELATIVE_EXACT = new Set([
-	".ssh",
-	".bashrc",
-	".bash_profile",
-	".bash_login",
-	".bash_logout",
-	".pam_environment",
-	".profile",
-	".zshrc",
-	".zprofile",
-	".zshenv",
-	".login",
-	".cshrc",
-	".kshrc",
-	".gnupg",
-	".config/systemd",
-	".config/autostart",
-]);
-
-const PROTECTED_HOME_RELATIVE_PREFIXES = [
-	".ssh/",
-	".gnupg/",
-	".config/systemd/",
-	".config/autostart/",
-];
-
-export function isProtectedLoginControlPath(candidate: string, root: string, windows = false): boolean {
+/**
+ * What a restricted session may not touch in the login account's home. The entries whose names begin with a dot (shell
+ * start-up files, SSH and GnuPG keys, the credentials and history of every tool) are neither read nor written: a list of
+ * them could never be complete. The home itself and `bin/`, first on the default PATH, are not written. On Windows a
+ * name is compared as NTFS opens it (trailing dots and spaces dropped), and a short `~` name may alias a dot entry.
+ */
+export function isProtectedHomePath(candidate: string, root: string, windows: boolean, mutation: boolean): boolean {
 	const norm = (value: string) => {
 		const trimmed = value.replace(/\/+$/, "") || "/";
 		return windows ? trimmed.toLowerCase() : trimmed;
 	};
 	const c = norm(candidate);
 	const r = norm(root);
-	if (c === r) return true;
+	if (c === r) return mutation;
 	const prefix = r === "/" ? "/" : `${r}/`;
 	if (!c.startsWith(prefix)) return false;
-	const rawRel = c.slice(prefix.length).replace(/^\/+/, "");
-	const segments = rawRel.split("/").filter(Boolean);
-	if (windows && segments.some((seg) => seg.includes("~"))) return true;
-	const normalizedSegments = windows
-		? segments.map((seg) => seg.replace(/[. ]+$/g, ""))
-		: segments;
-	const lowerRel = normalizedSegments.join("/").toLowerCase();
-	if (!lowerRel) return true;
-	if (PROTECTED_HOME_RELATIVE_EXACT.has(lowerRel)) return true;
-	if ([...PROTECTED_HOME_RELATIVE_EXACT].some((p) => p.startsWith(`${lowerRel}/`))) return true;
-	return PROTECTED_HOME_RELATIVE_PREFIXES.some((p) => lowerRel.startsWith(p));
+	const first = c.slice(prefix.length).split("/").find(Boolean) ?? "";
+	const entry = windows ? first.replace(/[. ]+$/, "") : first;
+	if (!entry) return mutation;
+	if (entry.startsWith(".") || (windows && entry.includes("~"))) return true;
+	return mutation && entry === "bin";
 }
 
 /**
@@ -69,7 +43,7 @@ export async function assertSftpPathAccess(input: {
 	session: SessionPayload;
 	serverId: string;
 	paths: string[];
-	/** When true, restricted operators also cannot mutate the home root or shell/SSH login-control files. */
+	/** A change: restricted operators also may not write the home itself or `bin/` (isProtectedHomePath). */
 	mutation?: boolean;
 	signal?: AbortSignal;
 	target?: Awaited<ReturnType<typeof loadEnabledServerForSftp>>;
@@ -84,8 +58,8 @@ export async function assertSftpPathAccess(input: {
 		if (!isInsideRoot(safePath, homeRoot, windows)) {
 			throw new ForbiddenError(apiCopy("apiCopy.sftp.path.is.outside.the.allowed.home.directory.c83fded2", { v0: String(homeRoot) }));
 		}
-		if (input.mutation && isProtectedLoginControlPath(safePath, homeRoot, windows)) {
-			throw new ForbiddenError(t("backend.sftp.protectedPathMutationDenied", { path: safePath }));
+		if (isProtectedHomePath(safePath, homeRoot, windows, input.mutation === true)) {
+			throw new ForbiddenError(t("backend.sftp.protectedHomeEntryDenied", { path: safePath }));
 		}
 	}
 
@@ -111,8 +85,8 @@ export async function assertSftpPathAccess(input: {
 		if (!isInsideRoot(realPath, realRoot, windows)) {
 			throw new ForbiddenError(t("backend.sftp.outsideHome", { homeRoot }));
 		}
-		if (input.mutation && isProtectedLoginControlPath(realPath, realRoot, windows)) {
-			throw new ForbiddenError(t("backend.sftp.protectedPathMutationDenied", { path: safePath }));
+		if (isProtectedHomePath(realPath, realRoot, windows, input.mutation === true)) {
+			throw new ForbiddenError(t("backend.sftp.protectedHomeEntryDenied", { path: safePath }));
 		}
 	}
 	return { path: realRoot, windows, canonical };
