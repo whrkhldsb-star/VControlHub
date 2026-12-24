@@ -5,7 +5,7 @@ import { ValidationError } from "@/lib/errors";
 import { encrypt } from "@/lib/crypto/service";
 import type { ExportFile, ImportOptions } from "@/lib/system/config-schema";
 import type { Counts, Tx } from "../import-executors-helpers";
-import { importPermissions } from "../import-executors-rbac";
+import { importRoles } from "../import-executors-rbac";
 import { importServers, importStorageNodes, importUserStorageAccess } from "../import-executors-infrastructure";
 import { importAlertRules } from "../import-executors-automation";
 import { importAiProviders } from "../import-executors-config";
@@ -80,15 +80,15 @@ describe("importAiProviders credential ownership", () => {
   });
 });
 
-// ── importPermissions ───────────────────────────────────
+// ── importRoles ───────────────────────────────────
 
-type PermRow = { id: string; key: string; name: string; description: string | null };
+type RoleRow = { id: string; key: string; name: string; description: string | null };
 
-function perm(id: string, key: string): PermRow {
+function role(id: string, key: string): RoleRow {
   return { id, key, name: key, description: null };
 }
 
-function permTx(opts: {
+function roleTx(opts: {
   existingIds?: string[];
   keysTaken?: { id: string; key: string }[];
   updateClash?: boolean;
@@ -101,49 +101,49 @@ function permTx(opts: {
   const createMany = vi.fn().mockResolvedValue({ count: opts.createCount ?? 0 });
   const findFirst = vi.fn().mockResolvedValue(opts.updateClash ? { id: "other" } : null);
   const update = vi.fn().mockResolvedValue({});
-  const tx = { permission: { findMany, createMany, findFirst, update } } as unknown as Tx;
+  const tx = { role: { findMany, createMany, findFirst, update } } as unknown as Tx;
   return { tx, findMany, createMany, findFirst, update };
 }
 
-describe("importPermissions", () => {
+describe("importRoles", () => {
   it("touches the database not at all for an empty table", async () => {
-    const { tx, findMany } = permTx({});
+    const { tx, findMany } = roleTx({});
     const c = counts();
 
-    await importPermissions(tx, tables({ permissions: [] }), OVERWRITE, c);
+    await importRoles(tx, tables({ roles: [] }), OVERWRITE, c);
 
     expect(findMany).not.toHaveBeenCalled();
     expect(c).toEqual({ created: 0, updated: 0, skipped: 0 });
   });
 
   it("skips a new row whose key is already taken by a different id", async () => {
-    // The bundle's `p-new` carries key "server:read", which a live row already
+    // The bundle's `p-new` carries key "admin", which a live row already
     // owns. Inserting it would violate the unique index and roll back everything.
-    const { tx, createMany } = permTx({
-      keysTaken: [{ id: "p-live", key: "server:read" }], createCount: 1,
+    const { tx, createMany } = roleTx({
+      keysTaken: [{ id: "p-live", key: "admin" }], createCount: 1,
     });
     const c = counts();
 
-    await importPermissions(
+    await importRoles(
       tx,
-      tables({ permissions: [perm("p-new", "server:read"), perm("p-ok", "server:write")] }),
+      tables({ roles: [role("p-new", "admin"), role("p-ok", "operator")] }),
       OVERWRITE,
       c,
     );
 
     expect(c.skipped).toBe(1);
     expect(createMany).toHaveBeenCalledTimes(1);
-    const data = createMany.mock.calls[0]?.[0]?.data as PermRow[];
+    const data = createMany.mock.calls[0]?.[0]?.data as RoleRow[];
     expect(data.map((r) => r.id)).toEqual(["p-ok"]);
   });
 
   it("counts only the rows createMany actually inserted", async () => {
-    const { tx, createMany } = permTx({ createCount: 2 });
+    const { tx, createMany } = roleTx({ createCount: 2 });
     const c = counts();
 
-    await importPermissions(
+    await importRoles(
       tx,
-      tables({ permissions: [perm("a", "k:a"), perm("b", "k:b"), perm("c", "k:c")] }),
+      tables({ roles: [role("a", "k:a"), role("b", "k:b"), role("c", "k:c")] }),
       OVERWRITE,
       c,
     );
@@ -153,20 +153,20 @@ describe("importPermissions", () => {
   });
 
   it("skips existing rows instead of overwriting them when overwriteExisting is off", async () => {
-    const { tx, update } = permTx({ existingIds: ["a"] });
+    const { tx, update } = roleTx({ existingIds: ["a"] });
     const c = counts();
 
-    await importPermissions(tx, tables({ permissions: [perm("a", "k:a")] }), NO_OVERWRITE, c);
+    await importRoles(tx, tables({ roles: [role("a", "k:a")] }), NO_OVERWRITE, c);
 
     expect(update).not.toHaveBeenCalled();
     expect(c).toEqual({ created: 0, updated: 0, skipped: 1 });
   });
 
   it("skips an update whose new key would collide with another live row", async () => {
-    const { tx, update, findFirst } = permTx({ existingIds: ["a"], updateClash: true });
+    const { tx, update, findFirst } = roleTx({ existingIds: ["a"], updateClash: true });
     const c = counts();
 
-    await importPermissions(tx, tables({ permissions: [perm("a", "k:taken")] }), OVERWRITE, c);
+    await importRoles(tx, tables({ roles: [role("a", "k:taken")] }), OVERWRITE, c);
 
     expect(findFirst).toHaveBeenCalledWith({
       where: { key: "k:taken", NOT: { id: "a" } },
@@ -177,10 +177,10 @@ describe("importPermissions", () => {
   });
 
   it("updates an existing row when its key is free", async () => {
-    const { tx, update } = permTx({ existingIds: ["a"] });
+    const { tx, update } = roleTx({ existingIds: ["a"] });
     const c = counts();
 
-    await importPermissions(tx, tables({ permissions: [perm("a", "k:a")] }), OVERWRITE, c);
+    await importRoles(tx, tables({ roles: [role("a", "k:a")] }), OVERWRITE, c);
 
     expect(update).toHaveBeenCalledWith({
       where: { id: "a" },

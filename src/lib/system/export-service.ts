@@ -31,9 +31,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 
 import {
-  exportPermissions,
   exportRoles,
-  exportRolePermissions,
   exportUsers,
   exportUserRoles,
   exportSshKeys,
@@ -134,9 +132,7 @@ async function collectExport(tx: Prisma.TransactionClient, sourceDomain: string,
   const userIds = users.map((u) => u.id);
 
   const [
-    permissions,
     roles,
-    rolePermissions,
     userRoles,
     sshKeys,
     servers,
@@ -151,9 +147,7 @@ async function collectExport(tx: Prisma.TransactionClient, sourceDomain: string,
     announcements,
     snippets,
   ] = await Promise.all([
-    exportPermissions(tx),
     exportRoles(tx),
-    exportRolePermissions(tx),
     exportUserRoles(scope, userIds, tx),
     exportSshKeys(mode, scope, teamId, tx),
     exportServers(mode, scope, teamId, tx),
@@ -190,9 +184,7 @@ async function collectExport(tx: Prisma.TransactionClient, sourceDomain: string,
       identityTemplates,
       teamMembers,
       userServerAccess,
-      permissions,
       roles,
-      rolePermissions,
       users,
       userRoles,
       sshKeys,
@@ -213,29 +205,5 @@ async function collectExport(tx: Prisma.TransactionClient, sourceDomain: string,
 }
 
 export function getExportSummary(file: ExportFile): Record<string, number> {
-  const t = file.tables;
-  return {
-    teams: t.teams.length,
-    identityTemplates: t.identityTemplates.length,
-    teamMembers: t.teamMembers.length,
-    userServerAccess: t.userServerAccess.length,
-    permissions: t.permissions.length,
-    roles: t.roles.length,
-    rolePermissions: t.rolePermissions.length,
-    users: t.users.length,
-    userRoles: t.userRoles.length,
-    sshKeys: t.sshKeys.length,
-    servers: t.servers.length,
-    storageNodes: t.storageNodes.length,
-    userStorageAccess: t.userStorageAccess.length,
-    commandTemplates: t.commandTemplates.length,
-    quickServices: t.quickServices.length,
-    playbooks: t.playbooks.length,
-    alertRules: t.alertRules.length,
-    settings: t.settings.length,
-    approvalPolicyOverrides: t.approvalPolicyOverrides.length,
-    aiProviders: t.aiProviders.length,
-    announcements: t.announcements.length,
-    snippets: t.snippets.length,
-  };
+  return Object.fromEntries(Object.entries(file.tables).map(([table, rows]) => [table, rows.length]));
 }

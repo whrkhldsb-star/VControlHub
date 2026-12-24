@@ -35,9 +35,7 @@ const prismaMock = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
 vi.mock("@/lib/db", () => ({ prisma: prismaMock.value }));
 
 for (const name of [
-  "permission",
   "role",
-  "rolePermission",
   "user",
   "userRole",
   "sshKey",
@@ -51,10 +49,9 @@ for (const name of [
 }
 
 const {
-  previewPermissions,
+  previewRoles,
   previewUsers,
   previewSshKeys,
-  previewRolePermissions,
   previewUserRoles,
   previewUserStorageAccess,
 } = await import("../import-preview-tables");
@@ -73,9 +70,7 @@ function tables(partial: Record<string, unknown>): ExportFile["tables"] {
     teams: [],
     teamMembers: [],
     identityTemplates: [],
-    permissions: [],
     roles: [],
-    rolePermissions: [],
     users: [],
     userRoles: [],
     sshKeys: [],
@@ -90,55 +85,55 @@ beforeEach(() => {
   for (const key of Object.keys(db)) delete db[key];
 });
 
-describe("previewPermissions (secondary unique: key)", () => {
+describe("previewRoles (secondary unique: key)", () => {
   it("counts a genuinely new row as a create", async () => {
     expect(
-      await previewPermissions(tables({ permissions: [{ id: "p1", key: "a:read" }] }), OVERWRITE),
+      await previewRoles(tables({ roles: [{ id: "p1", key: "a:read" }] }), OVERWRITE),
     ).toEqual({ create: 1, update: 0, skip: 0 });
   });
 
   it("counts a new row whose key a live row already owns as a skip", async () => {
     // The executor refuses this insert rather than violating the unique index,
     // so promising "create" here would over-report the import.
-    db.permission = [{ id: "p-live", key: "a:read" }];
+    db.role = [{ id: "p-live", key: "a:read" }];
     expect(
-      await previewPermissions(tables({ permissions: [{ id: "p1", key: "a:read" }] }), OVERWRITE),
+      await previewRoles(tables({ roles: [{ id: "p1", key: "a:read" }] }), OVERWRITE),
     ).toEqual({ create: 0, update: 0, skip: 1 });
   });
 
   it("counts an existing row as an update when overwriting", async () => {
-    db.permission = [{ id: "p1", key: "a:read" }];
+    db.role = [{ id: "p1", key: "a:read" }];
     expect(
-      await previewPermissions(tables({ permissions: [{ id: "p1", key: "a:read" }] }), OVERWRITE),
+      await previewRoles(tables({ roles: [{ id: "p1", key: "a:read" }] }), OVERWRITE),
     ).toEqual({ create: 0, update: 1, skip: 0 });
   });
 
   it("counts an existing row as a skip when not overwriting", async () => {
-    db.permission = [{ id: "p1", key: "a:read" }];
+    db.role = [{ id: "p1", key: "a:read" }];
     expect(
-      await previewPermissions(tables({ permissions: [{ id: "p1", key: "a:read" }] }), NO_OVERWRITE),
+      await previewRoles(tables({ roles: [{ id: "p1", key: "a:read" }] }), NO_OVERWRITE),
     ).toEqual({ create: 0, update: 0, skip: 1 });
   });
 
   it("counts an update whose new key belongs to a different live row as a skip", async () => {
-    db.permission = [
+    db.role = [
       { id: "p1", key: "a:read" },
       { id: "p2", key: "b:write" },
     ];
     expect(
-      await previewPermissions(tables({ permissions: [{ id: "p1", key: "b:write" }] }), OVERWRITE),
+      await previewRoles(tables({ roles: [{ id: "p1", key: "b:write" }] }), OVERWRITE),
     ).toEqual({ create: 0, update: 0, skip: 1 });
   });
 
   it("issues no query for an empty table", async () => {
-    const permission = prismaMock.value.permission as ReturnType<typeof model>;
-    permission.findMany.mockClear();
-    expect(await previewPermissions(tables({}), OVERWRITE)).toEqual({
+    const role = prismaMock.value.role as ReturnType<typeof model>;
+    role.findMany.mockClear();
+    expect(await previewRoles(tables({}), OVERWRITE)).toEqual({
       create: 0,
       update: 0,
       skip: 0,
     });
-    expect(permission.findMany).not.toHaveBeenCalled();
+    expect(role.findMany).not.toHaveBeenCalled();
   });
 });
 
@@ -170,43 +165,6 @@ describe("previewUsers / previewSshKeys secondary keys", () => {
         OVERWRITE,
       ),
     ).toEqual({ create: 2, update: 0, skip: 0 });
-  });
-});
-
-describe("previewRolePermissions (foreign keys)", () => {
-  it("accepts a grant whose role and permission exist only in the bundle", async () => {
-    // Regression guard: the executors run in dependency order, so both parents
-    // exist by the time the grants are written. Checking only the live database
-    // would report a first-time import as 0 records and disable Execute.
-    expect(
-      await previewRolePermissions(
-        tables({
-          roles: [{ id: "r1", key: "ops" }],
-          permissions: [{ id: "p1", key: "a:read" }],
-          rolePermissions: [{ roleId: "r1", permissionId: "p1" }],
-        }),
-      ),
-    ).toEqual({ create: 1, update: 0, skip: 0 });
-  });
-
-  it("skips a grant pointing at a role that exists nowhere", async () => {
-    db.permission = [{ id: "p1", key: "a:read" }];
-    expect(
-      await previewRolePermissions(
-        tables({ rolePermissions: [{ roleId: "ghost", permissionId: "p1" }] }),
-      ),
-    ).toEqual({ create: 0, update: 0, skip: 1 });
-  });
-
-  it("skips a grant that already exists, and never reports it as an update", async () => {
-    db.role = [{ id: "r1" }];
-    db.permission = [{ id: "p1" }];
-    db.rolePermission = [{ id: "rp1", roleId: "r1", permissionId: "p1" }];
-    expect(
-      await previewRolePermissions(
-        tables({ rolePermissions: [{ roleId: "r1", permissionId: "p1" }] }),
-      ),
-    ).toEqual({ create: 0, update: 0, skip: 1 });
   });
 });
 

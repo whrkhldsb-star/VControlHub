@@ -17,52 +17,6 @@ import { upsertByIdWithSecondaryUnique } from "./import-executors-helpers";
 import { parseDate } from "./import-executors-helpers";
 import type { Tx, Counts } from "./import-executors-helpers";
 
-// 1. Permissions
-export async function importPermissions(
-  tx: Tx,
-  t: ExportFile["tables"],
-  options: ImportOptions,
-  counts: Counts,
-): Promise<void> {
-  await upsertByIdWithSecondaryUnique(t.permissions, options, counts, {
-    listExistingIds: async (ids) =>
-      new Set(
-        (await tx.permission.findMany({ where: { id: { in: ids } }, select: { id: true } })).map((e) => e.id),
-      ),
-    listTakenSecondaryValues: async (values) =>
-      new Set(
-        (await tx.permission.findMany({ where: { key: { in: values } }, select: { key: true } })).map((h) => h.key),
-      ),
-    secondaryValueOf: (r) => r.key,
-    createManySkipDuplicates: async (rows) =>
-      (
-        await tx.permission.createMany({
-          data: rows.map((r) => ({
-            id: r.id,
-            key: r.key,
-            name: r.name,
-            description: r.description,
-          })),
-          skipDuplicates: true,
-        })
-      ).count,
-    hasSecondaryClash: async (r) =>
-      Boolean(
-        await tx.permission.findFirst({
-          where: { key: r.key, NOT: { id: r.id } },
-          select: { id: true },
-        }),
-      ),
-    updateById: async (r) => {
-      await tx.permission.update({
-        where: { id: r.id },
-        data: { key: r.key, name: r.name, description: r.description },
-      });
-    },
-  });
-}
-
-// 2. Roles
 export async function importRoles(
   tx: Tx,
   t: ExportFile["tables"],
@@ -113,38 +67,6 @@ export async function importRoles(
       });
     },
   });
-}
-
-// 3. RolePermissions (create-only junction table, no try/catch)
-export async function importRolePermissions(
-  tx: Tx,
-  t: ExportFile["tables"],
-  _options: ImportOptions,
-  counts: Counts,
-): Promise<void> {
-  const records = t.rolePermissions;
-  if (records.length === 0) return;
-  const roleIds = [...new Set(records.map((r) => r.roleId))];
-  const permissionIds = [...new Set(records.map((r) => r.permissionId))];
-  const [roles, permissions] = await Promise.all([
-    tx.role.findMany({ where: { id: { in: roleIds } }, select: { id: true } }),
-    tx.permission.findMany({ where: { id: { in: permissionIds } }, select: { id: true } }),
-  ]);
-  const validRoleIds = new Set(roles.map((row) => row.id));
-  const validPermissionIds = new Set(permissions.map((row) => row.id));
-  const validRecords = records.filter(
-    (row) => validRoleIds.has(row.roleId) && validPermissionIds.has(row.permissionId),
-  );
-  counts.skipped += records.length - validRecords.length;
-  const result = await tx.rolePermission.createMany({
-    data: validRecords.map((r) => ({
-      roleId: r.roleId,
-      permissionId: r.permissionId,
-    })),
-    skipDuplicates: true,
-  });
-  counts.created += result.count;
-  counts.skipped += validRecords.length - result.count;
 }
 
 function importedFactorSeed(row: ExportFile["tables"]["users"][number]) {

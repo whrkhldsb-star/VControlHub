@@ -4,12 +4,12 @@
  * `user:manage` is the permission that unlocks the settings "advanced" tab.
  * It is platform-only today (`PLATFORM_ONLY_PERMISSIONS`), but this gate keeps
  * the import surface bound to the `admin` role itself rather than to any
- * permission: `executeImport` writes the global RBAC catalog (permissions,
- * roles, rolePermissions, users, userRoles, settings) and takes each row's
+ * permission: `executeImport` writes roles, accounts, identity templates and
+ * settings of the whole platform and takes each row's
  * `teamId` straight from the uploaded file, where `teamId: null` is quarantined
  * legacy data that only administrators viewing all customers reach. Without
  * this gate a holder of the permission could upload a hand-written .vch.json
- * that grants their own account every permission, or publish rows into another
+ * that makes their own account an administrator, or publish rows into another
  * customer — writing globally what they are not even allowed to read globally.
  *
  * A tenant-scoped import is deliberately not offered: the importers have no

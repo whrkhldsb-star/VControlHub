@@ -28,9 +28,7 @@ function stub(key?: keyof ExportFile["tables"]) {
 }
 
 const stubs = {
-  previewPermissions: stub(),
   previewRoles: stub(),
-  previewRolePermissions: stub(),
   previewUsers: stub("users"),
   previewUserRoles: stub(),
   previewSshKeys: stub("sshKeys"),
@@ -94,9 +92,7 @@ function file(over: Record<string, unknown> = {}): ExportFile {
       "identityTemplates",
       "teamMembers",
       "userServerAccess",
-      "permissions",
       "roles",
-      "rolePermissions",
       "users",
       "userRoles",
       "sshKeys",
@@ -173,7 +169,7 @@ describe("previewImport", () => {
     const preview = await previewImport(file(), OPTIONS);
 
     const keys = Object.keys(preview.summary);
-    expect(keys).toHaveLength(21);
+    expect(keys).toHaveLength(19);
     for (const key of keys) {
       expect(key).toMatch(/^systemConfig\.import\.preview\.table\./);
       expect(zh[key]).toBeTypeOf("string");
@@ -253,9 +249,9 @@ describe("previewImport", () => {
     // counting it would enable an import that does nothing.
     const preview = await previewImport(file(), OPTIONS);
 
-    // 19 tables contribute create+update (customer memberships and per-server
-    // access can be overwritten); the two pure join tables contribute create only.
-    expect(preview.totalRecords).toBe(19 * 3 + 2 * 1);
+    // 18 tables contribute create+update (customer memberships and per-server
+    // access can be overwritten); the pure join table contributes create only.
+    expect(preview.totalRecords).toBe(18 * 3 + 1);
   });
 
   it("does not query the users table when user import is off, and says so", async () => {

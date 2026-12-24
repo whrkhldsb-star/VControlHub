@@ -88,22 +88,8 @@ function paginate<Row, Cursor>(cursorFor: (row: Row) => Cursor) {
 const readAllPages = paginate((r: { id: string }) => ({ id: r.id }));
 const readMembershipPages = paginate((r: { userId: string }) => ({ userId: r.userId }));
 const readSettingPages = paginate((r: { key: string }) => ({ key: r.key }));
-const readRolePermissionPages = paginate((r: { roleId: string; permissionId: string }) => ({ roleId_permissionId: { roleId: r.roleId, permissionId: r.permissionId } }));
 const readUserRolePages = paginate((r: { userId: string; roleId: string }) => ({ userId_roleId: { userId: r.userId, roleId: r.roleId } }));
 const readServerGrantPages = paginate((r: { userId: string; serverId: string }) => ({ userId_serverId: { userId: r.userId, serverId: r.serverId } }));
-
-export async function exportPermissions(db: ExportDb = prisma) {
-  const rows = await readAllPages(async (page) => db.permission.findMany({
-    orderBy: [{ key: "asc" }, { id: "asc" }],
-    ...page,
-  }));
-  return rows.map((r) => ({
-    id: r.id,
-    key: r.key,
-    name: r.name,
-    description: r.description,
-  }));
-}
 
 export async function exportRoles(db: ExportDb = prisma) {
   const rows = await readAllPages(async (page) => db.role.findMany({
@@ -115,17 +101,6 @@ export async function exportRoles(db: ExportDb = prisma) {
     key: r.key,
     name: r.name,
     description: r.description,
-  }));
-}
-
-export async function exportRolePermissions(db: ExportDb = prisma) {
-  const rows = await readRolePermissionPages(async (page) => db.rolePermission.findMany({
-    orderBy: [{ roleId: "asc" }, { permissionId: "asc" }],
-    ...page,
-  }));
-  return rows.map((r) => ({
-    roleId: r.roleId,
-    permissionId: r.permissionId,
   }));
 }
 

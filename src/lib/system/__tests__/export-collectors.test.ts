@@ -9,9 +9,7 @@ import { exportFileSchema } from "../config-schema";
  */
 
 const models = [
-  "permission",
   "role",
-  "rolePermission",
   "user",
   "userRole",
   "teamMember",
@@ -37,7 +35,7 @@ for (const name of models) {
 }
 
 const {
-  exportPermissions,
+  exportRoles,
   exportServers,
   exportUserStorageAccess,
   exportUserRoles,
@@ -79,13 +77,13 @@ it("gives locally seeded command templates the same catalog identity on independ
 
 describe("readAllPages", () => {
   it("stops after one page when the table is smaller than the page size", async () => {
-    model("permission").findMany.mockResolvedValueOnce([{ id: "p1", key: "a", name: "a", description: null }]);
+    model("role").findMany.mockResolvedValueOnce([{ id: "p1", key: "a", name: "a", description: null }]);
 
-    const rows = await exportPermissions();
+    const rows = await exportRoles();
 
     expect(rows).toHaveLength(1);
-    expect(model("permission").findMany).toHaveBeenCalledTimes(1);
-    expect(model("permission").findMany).toHaveBeenCalledWith(
+    expect(model("role").findMany).toHaveBeenCalledTimes(1);
+    expect(model("role").findMany).toHaveBeenCalledWith(
       expect.objectContaining({ take: 500, skip: 0 }),
     );
   });
@@ -99,15 +97,15 @@ describe("readAllPages", () => {
       name: "n",
       description: null,
     }));
-    model("permission").findMany
+    model("role").findMany
       .mockResolvedValueOnce(full)
       .mockResolvedValueOnce([{ id: "p500", key: "k500", name: "n", description: null }]);
 
-    const rows = await exportPermissions();
+    const rows = await exportRoles();
 
     expect(rows).toHaveLength(501);
-    expect(model("permission").findMany).toHaveBeenCalledTimes(2);
-    expect(model("permission").findMany).toHaveBeenLastCalledWith(
+    expect(model("role").findMany).toHaveBeenCalledTimes(2);
+    expect(model("role").findMany).toHaveBeenLastCalledWith(
       expect.objectContaining({ take: 500, skip: 1, cursor: { id: "p499" } }),
     );
   });
@@ -120,12 +118,12 @@ describe("readAllPages", () => {
         name: "n",
         description: null,
       }));
-    model("permission").findMany
+    model("role").findMany
       .mockResolvedValueOnce(page(0, 500))
       .mockResolvedValueOnce(page(500, 500))
       .mockResolvedValueOnce(page(1000, 3));
 
-    const rows = await exportPermissions();
+    const rows = await exportRoles();
 
     expect(rows).toHaveLength(1003);
     expect(rows[0]?.id).toBe("p0");

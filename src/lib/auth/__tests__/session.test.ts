@@ -53,9 +53,6 @@ vi.mock("@/lib/db", () => {
     team: {
       findUnique: readTeam,
     },
-    rolePermission: {
-      findMany: vi.fn(),
-    },
   };
   return { prisma };
 });

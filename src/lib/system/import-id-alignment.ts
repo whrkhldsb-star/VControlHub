@@ -98,9 +98,7 @@ async function assertAccountAlignment(db: Db, tables: Tables, userMap: IdMap, ro
 }
 
 export async function alignImportIds(db: Db, tables: Tables, overwrite = true): Promise<Tables> {
-	const [permissions, roles, users, teams, sshKeys, templates] = await Promise.all([
-		inChunks(unique(tables.permissions.map((r) => r.key)), async (keys) =>
-			(await db.permission.findMany({ where: { key: { in: keys } }, select: { id: true, key: true } }))),
+	const [roles, users, teams, sshKeys, templates] = await Promise.all([
 		inChunks(unique(tables.roles.map((r) => r.key)), async (keys) =>
 			(await db.role.findMany({ where: { key: { in: keys } }, select: { id: true, key: true } }))),
 		inChunks(unique(tables.users.map((r) => r.username)), async (keys) =>
@@ -116,15 +114,13 @@ export async function alignImportIds(db: Db, tables: Tables, overwrite = true): 
 	// Id lookups catch "the source id already exists here" for each table.
 	const presentIds = async (ids: string[], query: (chunk: string[]) => Promise<Array<{ id: string }>>) =>
 		new Set((await inChunks(unique(ids), query)).map((row) => row.id));
-	const [permissionIds, roleIds, userIds, teamIds, sshKeyIds, storedTemplates] = await Promise.all([
-		presentIds(tables.permissions.map((r) => r.id), (ids) => db.permission.findMany({ where: { id: { in: ids } }, select: { id: true } })),
+	const [roleIds, userIds, teamIds, sshKeyIds, storedTemplates] = await Promise.all([
 		presentIds(tables.roles.map((r) => r.id), (ids) => db.role.findMany({ where: { id: { in: ids } }, select: { id: true } })),
 		presentIds(tables.users.map((r) => r.id), (ids) => db.user.findMany({ where: { id: { in: ids } }, select: { id: true } })),
 		presentIds(tables.teams.map((r) => r.id), (ids) => db.team.findMany({ where: { id: { in: ids } }, select: { id: true } })),
 		presentIds(tables.sshKeys.map((r) => r.id), (ids) => db.sshKey.findMany({ where: { id: { in: ids } }, select: { id: true } })),
 		inChunks(unique(tables.identityTemplates.map((r) => r.id)), (ids) => db.identityTemplate.findMany({ where: { id: { in: ids } }, select: { id: true, isBuiltin: true, permissions: true } })),
 	]);
-	const permissionMap = mapByKey(tables.permissions, (r) => r.key, permissions, permissionIds);
 	const roleMap = mapByKey(tables.roles, (r) => r.key, roles, roleIds);
 	const userMap = mapByKey(tables.users, (r) => r.username, users, userIds);
 	const teamMap = mapByKey(tables.teams, (r) => r.slug, teams, teamIds);
@@ -161,14 +157,12 @@ export async function alignImportIds(db: Db, tables: Tables, overwrite = true): 
 
 	const id = (map: IdMap) => (value: string) => map.get(value) ?? value;
 	const maybe = (map: IdMap) => <T extends string | null | undefined>(value: T): T => (value ? (map.get(value) ?? value) : value) as T;
-	const perm = id(permissionMap), role = id(roleMap), user = id(userMap), team = id(teamMap), key = id(sshKeyMap), template = id(templateMap);
+	const role = id(roleMap), user = id(userMap), team = id(teamMap), key = id(sshKeyMap), template = id(templateMap);
 	const userOrNull = maybe(userMap), teamOrNull = maybe(teamMap), keyOrNull = maybe(sshKeyMap);
 
 	return {
 		...tables,
-		permissions: tables.permissions.map((r) => ({ ...r, id: perm(r.id) })),
 		roles: tables.roles.map((r) => ({ ...r, id: role(r.id) })),
-		rolePermissions: tables.rolePermissions.map((r) => ({ ...r, roleId: role(r.roleId), permissionId: perm(r.permissionId) })),
 		users: tables.users.map((r) => ({ ...r, id: user(r.id) })),
 		userRoles: tables.userRoles.map((r) => ({ ...r, userId: user(r.userId), roleId: role(r.roleId) })),
 		teams: tables.teams.map((r) => ({ ...r, id: team(r.id) })),

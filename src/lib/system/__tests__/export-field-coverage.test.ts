@@ -42,7 +42,6 @@ const NOT_EXPORTED: Record<string, { model: Record<string, string>; skip: string
 	announcements: { model: Prisma.AnnouncementScalarFieldEnum, skip: ["updatedAt"] },
 	snippets: { model: Prisma.SnippetScalarFieldEnum, skip: ["updatedAt"] },
 	roles: { model: Prisma.RoleScalarFieldEnum, skip: ["createdAt", "updatedAt"] },
-	permissions: { model: Prisma.PermissionScalarFieldEnum, skip: [] },
 };
 
 function exportedFields(table: string): Set<string> {

@@ -5,8 +5,7 @@
  * 统计将创建/更新/跳过的记录数，不实际写入数据库。
  *
  * 依赖顺序：
- *  Permission → Role → RolePermission
- *  → User → UserRole
+ *  Role → User → UserRole
  *  → SshKey → Server
  *  → StorageNode → UserStorageAccess
  *  → CommandTemplate → QuickService → Playbook → AlertRule
@@ -23,9 +22,7 @@ import { alignImportIds, findMissingTeamIds } from "./import-id-alignment";
 import { previewKeepsUsableAdministrator } from "./import-preview-admins";
 
 import {
-  previewPermissions,
   previewRoles,
-  previewRolePermissions,
   previewUsers,
   previewUserRoles,
   previewSshKeys,
@@ -56,9 +53,7 @@ import {
  * translates these with its own locale instead.
  */
 const T = {
-  permissions: "systemConfig.import.preview.table.permissions",
   roles: "systemConfig.import.preview.table.roles",
-  rolePermissions: "systemConfig.import.preview.table.rolePermissions",
   users: "systemConfig.import.preview.table.users",
   userRoles: "systemConfig.import.preview.table.userRoles",
   sshKeys: "systemConfig.import.preview.table.sshKeys",
@@ -152,25 +147,11 @@ export async function previewImport(
   if (await previewServerKeysMissing(t, options)) warnings.push(W.serverKeysMissing);
   if (await previewStorageServersMissing(t, options)) warnings.push(W.storageServersMissing);
 
-  // ── Permissions ──
-  {
-    const r = await previewPermissions(t, options);
-    summary[T.permissions] = r;
-    totalRecords += r.create + r.update;
-  }
-
   // ── Roles ──
   {
     const r = await previewRoles(t, options);
     summary[T.roles] = r;
     totalRecords += r.create + r.update;
-  }
-
-  // ── RolePermissions ──
-  {
-    const r = await previewRolePermissions(t, options);
-    summary[T.rolePermissions] = r;
-    totalRecords += r.create;
   }
 
   // ── Customers and identity templates ──

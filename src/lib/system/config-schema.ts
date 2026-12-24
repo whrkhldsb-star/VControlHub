@@ -42,23 +42,11 @@ export function isSensitiveSettingKey(key: string): boolean {
 }
 
 const byteCount = z.union([z.string(), z.int().nonnegative()]).nullable();
-const permissionSchema = z.object({
-  id: z.string(),
-  key: z.string(),
-  name: z.string(),
-  description: z.string().nullable(),
-});
-
 const roleSchema = z.object({
   id: z.string(),
   key: z.string(),
   name: z.string(),
   description: z.string().nullable(),
-});
-
-const rolePermissionSchema = z.object({
-  roleId: z.string(),
-  permissionId: z.string(),
 });
 
 const userExportSchema = z.object({
@@ -391,13 +379,12 @@ const snapshotSchema = z.object({
   exportTeamId: z.string().nullable().optional(),
   tables: z.object({
     // Added after schemaVersion 1 shipped. Packages are files kept outside the hub: one written before must still import.
+    // Those also carry `permissions` and `rolePermissions`, a catalogue nothing reads: ignored like every unknown name.
     teams: z.array(teamExportSchema).optional().default([]),
     identityTemplates: z.array(identityTemplateExportSchema).optional().default([]),
     teamMembers: z.array(teamMemberExportSchema).optional().default([]),
     userServerAccess: z.array(userServerAccessExportSchema).optional().default([]),
-    permissions: z.array(permissionSchema),
     roles: z.array(roleSchema),
-    rolePermissions: z.array(rolePermissionSchema),
     users: z.array(userExportSchema),
     userRoles: z.array(userRoleSchema),
     sshKeys: z.array(sshKeyExportSchema),

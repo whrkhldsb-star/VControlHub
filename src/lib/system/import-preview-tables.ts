@@ -8,6 +8,8 @@ import { playbookStepReferences, scopedPlaybooks, writableCommandTemplates } fro
 import { buildApprovalOverrideScopeKey, normalizePolicyTag } from "@/lib/command/approval-policy";
 import { MAX_LOADED_POLICY_OVERRIDES } from "@/lib/command/approval-policy-settings";
 import { prisma } from "@/lib/db";
+import { t as translate } from "@/lib/i18n/service-translations";
+import { duplicateServerEndpointWhere, formatServerEndpoint } from "@/lib/server/duplicate-host";
 import { importPlaybooksSchema, type ExportFile, type ImportOptions, type ImportIssue } from "@/lib/system/config-schema";
 import { byId, loadImportReferences, canBindServerKey, projectUniqueImportRows, planAlertRuleImport } from "./import-reference-scope";
 import { planQuickServiceImport } from "./import-quick-services";
@@ -78,13 +80,9 @@ async function previewByIdAndSecondaryKey<T extends { id: string }>(
   return countsFromPlan(records.length, accepted);
 }
 
-function projectCatalog(ids: string[], t: ExportFile["tables"], model: "role" | "permission", overwrite: boolean) {
-  const rows = model === "role" ? t.roles : t.permissions;
-  const find = (where: { id?: { in: string[] }; key?: { in: string[] } }) => {
-    const query = { where, select: { id: true, key: true } } as const;
-    return model === "role" ? prisma.role.findMany(query) : prisma.permission.findMany(query);
-  };
-  return projectUniqueImportRows(ids, rows, overwrite, (chunk) => find({ id: { in: chunk } }),
+function projectRoles(ids: string[], t: ExportFile["tables"], overwrite: boolean) {
+  const find = (where: { id?: { in: string[] }; key?: { in: string[] } }) => prisma.role.findMany({ where, select: { id: true, key: true } });
+  return projectUniqueImportRows(ids, t.roles, overwrite, (chunk) => find({ id: { in: chunk } }),
     (chunk) => find({ key: { in: chunk } }), (r) => r.key);
 }
 
@@ -92,22 +90,6 @@ function projectCatalog(ids: string[], t: ExportFile["tables"], model: "role" | 
 //
 // 每张表使用单次 batch findMany 替代 N 次 per-record findUnique，
 // 统计将创建/更新/跳过的记录数，不实际写入数据库。
-
-export async function previewPermissions(
-  t: ExportFile["tables"],
-  options: ImportOptions,
-): Promise<PreviewCounts> {
-  return previewByIdAndSecondaryKey(
-    t.permissions,
-    options,
-    (ids) => prisma.permission.findMany({ where: { id: { in: ids } }, select: { id: true } }),
-    (r) => r.key,
-    (keys) => prisma.permission.findMany({
-      where: { key: { in: keys } },
-      select: { id: true, key: true },
-    }),
-  );
-}
 
 export async function previewRoles(
   t: ExportFile["tables"],
@@ -123,32 +105,6 @@ export async function previewRoles(
       select: { id: true, key: true },
     }),
   );
-}
-
-export async function previewRolePermissions(
-  t: ExportFile["tables"],
-  options: Pick<ImportOptions, "overwriteExisting"> = { overwriteExisting: true },
-): Promise<PreviewCounts> {
-  const records = t.rolePermissions;
-  if (records.length === 0) return { ...ZERO };
-  const roleIds = [...new Set(records.map((r) => r.roleId))];
-  const [existing, roles, permissions] = await Promise.all([
-    prisma.rolePermission.findMany({
-      where: { roleId: { in: roleIds } },
-      select: { roleId: true, permissionId: true },
-    }),
-    projectCatalog(roleIds, t, "role", options.overwriteExisting),
-    projectCatalog(records.map((r) => r.permissionId), t, "permission", options.overwriteExisting),
-  ]);
-  const existingPairs = new Set(existing.map((e) => JSON.stringify([e.roleId, e.permissionId])));
-  const out: PreviewCounts = { create: 0, update: 0, skip: 0 };
-  for (const r of records) {
-    // A grant is a pure join row: it is either inserted or skipped, never updated.
-    if (existingPairs.has(JSON.stringify([r.roleId, r.permissionId]))) out.skip += 1;
-    else if (!roles.has(r.roleId) || !permissions.has(r.permissionId)) out.skip += 1;
-    else { existingPairs.add(JSON.stringify([r.roleId, r.permissionId])); out.create += 1; }
-  }
-  return out;
 }
 
 export async function previewUsers(
@@ -180,7 +136,7 @@ export async function previewUserRoles(
       select: { userId: true, roleId: true },
     }),
     projectUserIds(userIds, t, options),
-    projectCatalog(records.map((r) => r.roleId), t, "role", options.overwriteExisting),
+    projectRoles(records.map((r) => r.roleId), t, options.overwriteExisting),
   ]);
   const existingPairs = new Set(existing.map((e) => JSON.stringify([e.userId, e.roleId])));
   const out: PreviewCounts = { create: 0, update: 0, skip: 0 };
@@ -230,7 +186,16 @@ export async function previewServers(t: ExportFile["tables"], options: ImportOpt
   })));
   const plan = planUniqueImport(t.servers, [...existing.keys()].map((id) => ({ id, key: id })), (row) => row.id, options.overwriteExisting);
   const accepted = plan.filter(({ row, action }) => action === "create" || sameOwner("servers", row, existing.get(row.id)!, issues));
-  for (const { row } of accepted) applied?.add(row.id);
+  for (const { row, action } of accepted) {
+    applied?.add(row.id);
+    if (action !== "create") continue;
+    // Added here by hand before, under another id. The administrator decides which of the two stays.
+    const here = await prisma.server.findFirst({
+      where: { ...duplicateServerEndpointWhere(row), teamId: row.teamId ?? null }, select: { name: true, host: true, port: true, username: true },
+    });
+    if (here) issues.push({ table: "servers", id: row.id, reason: "backend.system.importServerExists",
+      text: translate("backend.system.importServerExists", { name: here.name, endpoint: formatServerEndpoint(here) }) });
+  }
   return countsFromPlan(t.servers.length, accepted);
 }
 

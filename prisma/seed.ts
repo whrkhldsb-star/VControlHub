@@ -1,12 +1,6 @@
 import { ADMIN_BOOTSTRAP, getInitialAdminPassword } from "@/lib/auth/bootstrap";
 import { isInitialAdminPasswordState } from "../src/lib/auth/bootstrap-state";
 import { prisma, isUniqueViolation } from "@/lib/db";
-import {
-  ALL_PERMISSIONS,
-  DEFAULT_ROLE_PERMISSIONS,
-  type Permission,
-  type RoleKey,
-} from "../src/lib/auth/rbac";
 import { hashPassword } from "../src/lib/auth/password";
 import { tenantStorageBasePath } from "../src/lib/storage/path-utils";
 import { syncBuiltinIdentityTemplates } from "../src/lib/auth/identity-template-service";
@@ -18,141 +12,12 @@ function seedLog(message: string) {
   }
 }
 
-// Keyed by Permission, so that a permission added without a label fails the type check instead of the seed
-// (which runs during install and upgrade and stopped there with "Cannot read properties of undefined").
-const PERMISSION_LABELS: Record<Permission, { name: string; description: string }> = {
-  "announcement:manage": { name: "管理公告", description: "允许发布、置顶和下线站内公告" },
- "api-token:manage": { name: "管理 API Token", description: "允许创建和撤销个人 API Token" },
- "ai:chat": { name: "使用 AI 助手", description: "允许与 AI 助手进行对话交互" },
- "ai:manage": { name: "管理 AI 助手", description: "允许配置 AI 提供商、创建对话与多模态交互" },
- "ai:action:approve": { name: "审批 AI 托管操作", description: "允许审批 AI 助手发起的高风险托管操作" },
- "ai:action:auto": { name: "启用 AI 自动模式", description: "允许在 AI 对话中使用 Auto 模式自动执行低/中风险服务器操作" },
- "ai:action:full-auto": { name: "启用 AI 全自动模式", description: "允许平台管理员在 AI 对话中使用 Full-Auto 模式自动执行非高危拦截名单的服务器操作（仅平台）" },
- "ai:ops:read": { name: "查看 AI 运维日志", description: "允许浏览 /ai-ops 页面与历史诊断记录" },
- "ai:ops:manage": { name: "管理 AI 运维", description: "允许切换 AI 运维 mode（recommendation/autonomous）、触发手动扫描与审批建议" },
- "ai:ops:autonomous": { name: "AI 自主执行", description: "允许开启 AI 自主执行模式（高风险，建议配合审批）" },
-  "deploy:export":{ name: "导出部署包", description: "允许生成不含敏感值的部署迁移模板包" },
-  "docker:manage": { name: "管理 Docker / 快捷服务", description: "允许管理 Docker 容器、镜像、编排与快捷服务部署" },
-  "image:read": { name: "查看图片外链", description: "允许查看图床中的图片与外链" },
-  "image:write": { name: "上传与管理图片外链", description: "允许上传、发布和删除图床图片（Docker 镜像归 docker:manage）" },
-  "media:manage": { name: "管理媒体库", description: "允许扫描、标记和浏览图片视频媒体资源" },
-  "snippet:manage": { name: "管理代码片段", description: "允许创建、搜索和维护在线代码片段" },
-  "ticket:create": { name: "创建工单", description: "允许提交新的站内请求工单" },
-  "ticket:manage": { name: "管理工单", description: "允许查看全部工单并流转、指派站内请求工单" },
-  "ticket:read": { name: "查看工单", description: "允许查看本人创建或被指派的工单并参与回复" },
-  "audit:read": { name: "查看审计日志", description: "允许查看操作与执行审计日志" },
-  "backup:create": { name: "创建备份", description: "允许创建数据库或平台备份记录" },
-  "backup:read": { name: "查看备份", description: "允许查看备份记录与迁移状态" },
-  "backup:restore": { name: "恢复备份", description: "允许发起备份恢复操作" },
-  "deploy:manage": { name: "管理部署", description: "允许管理应用部署模板与配置" },
-  "deploy:read": { name: "查看部署", description: "允许查看部署模板与运行记录" },
-  "deploy:run": { name: "执行部署", description: "允许基于模板发起应用部署任务" },
-  "health:read": { name: "查看系统健康", description: "允许查看系统健康中心与一键体检结果" },
-  "notification:manage": { name: "管理通知渠道", description: "允许配置告警与通知渠道" },
-  "share:create": { name: "创建分享", description: "允许为云盘文件创建分享链接" },
-  "share:manage": { name: "管理分享", description: "允许撤销和管理文件分享链接" },
-  "share:read": { name: "查看分享", description: "允许查看文件分享记录" },
-  "task:read": { name: "查看任务中心", description: "允许查看统一任务中心与操作队列" },
-  "team:read": { name: "查看客户", description: "允许查看所属客户与同事" },
-  "team:manage": { name: "管理客户", description: "允许创建、删除客户并管理客户账号（仅平台）" },
-  "command:approve": { name: "审批命令", description: "允许审批待执行命令" },
-  "command:create": { name: "创建命令", description: "允许创建命令执行请求" },
-  "command:execute": { name: "执行命令", description: "允许发起和执行命令" },
-  "command:read": { name: "查看命令", description: "允许查看命令执行记录" },
-  "cost:read": { name: "查看成本", description: "允许查看成本追踪条目、月报与每日快照趋势" },
-  "cost:manage": { name: "管理成本", description: "允许增删改成本追踪条目与每日快照" },
-  "playbook:manage": { name: "管理 Playbook", description: "允许创建、编辑和删除 Playbook 自动化链" },
-  "playbook:read": { name: "查看 Playbook", description: "允许浏览 Playbook 列表与运行历史" },
-  "playbook:run": { name: "运行 Playbook", description: "允许对 Playbook 进行演练或实跑" },
-  "role:manage": { name: "管理角色", description: "允许创建和修改角色与权限" },
-  "server:read": { name: "查看服务器", description: "允许查看 VPS 节点信息" },
-  "server:ssh": { name: "使用 SSH 终端", description: "允许打开 VPS WebSocket SSH 终端" },
-  "server:sftp:unrestricted": { name: "不受限 SFTP", description: "允许通过 SFTP 文件管理器访问 SSH 用户主目录以外的远程路径" },
-  "server:write": { name: "管理服务器", description: "允许新增、编辑、启停 VPS 节点配置" },
-  "storage:delete": { name: "删除文件", description: "允许删除云盘文件与目录" },
-  "storage:manage-node": { name: "管理存储节点", description: "允许配置本地或远端 SFTP 存储节点" },
-  "storage:read": { name: "查看云盘", description: "允许浏览文件与媒体预览" },
-  "storage:write": { name: "写入云盘", description: "允许上传、移动、重命名文件" },
-  "user:manage": { name: "管理用户", description: "允许创建和禁用后台用户" },
-  "user:read": { name: "查看用户", description: "允许查看用户与成员信息" },
-};
-
 /** "admin" is the only account role; customer accounts use identity templates. */
-const ROLE_LABELS: Partial<Record<RoleKey, { name: string; description: string }>> = {
-  admin: { name: "平台管理员", description: "管理全部客户、账号与平台设置" },
-};
-
-async function seedPermissions() {
-  seedLog("seedPermissions:start");
-  await prisma.$transaction(
-    ALL_PERMISSIONS.map((permission) => {
-      const label = PERMISSION_LABELS[permission];
-      return prisma.permission.upsert({
-        where: { key: permission },
-        update: {
-          name: label.name,
-          description: label.description,
-        },
-        create: {
-          key: permission,
-          name: label.name,
-          description: label.description,
-        },
-      });
-    }),
-  );
-  seedLog("seedPermissions:done");
-}
-
-async function seedRoles() {
-  seedLog("seedRoles:start");
-  const roleEntries = [["admin", DEFAULT_ROLE_PERMISSIONS.admin]] as [RoleKey, typeof ALL_PERMISSIONS][];
-  const roles = await prisma.$transaction(
-    roleEntries.map(([roleKey]) =>
-      prisma.role.upsert({
-        where: { key: roleKey },
-        update: {
-          name: ROLE_LABELS[roleKey]!.name,
-          description: ROLE_LABELS[roleKey]!.description,
-        },
-        create: {
-          key: roleKey,
-          name: ROLE_LABELS[roleKey]!.name,
-          description: ROLE_LABELS[roleKey]!.description,
-        },
-      }),
-    ),
-  );
-
-  const permissions = await prisma.permission.findMany({
-    where: { key: { in: ALL_PERMISSIONS } },
-    select: { id: true, key: true },
-  });
-  const permissionIdByKey = new Map(permissions.map((permission) => [permission.key, permission.id]));
-  const roleIdByKey = new Map(roles.map((role, index) => [roleEntries[index]![0], role.id]));
-
-  const rolePermissionRows = roleEntries.flatMap(([roleKey, rolePermissions]) => {
-    const roleId = roleIdByKey.get(roleKey);
-    if (!roleId) {
-      throw new Error(`Seed role ${roleKey} was not created`);
-    }
-    return rolePermissions.map((permission) => {
-      const permissionId = permissionIdByKey.get(permission);
-      if (!permissionId) {
-        throw new Error(`Seed permission ${permission} was not created`);
-      }
-      return { roleId, permissionId };
-    });
-  });
-
-  // One transaction: deleted and recreated as two steps, every built-in role
-  // had no permission in between (every deploy and container start runs the
-  // seed), and a failure there left them so until the next seed.
-  await prisma.$transaction([
-    ...roles.map((role) => prisma.rolePermission.deleteMany({ where: { roleId: role.id } })),
-    ...(rolePermissionRows.length > 0 ? [prisma.rolePermission.createMany({ data: rolePermissionRows, skipDuplicates: true })] : []),
-  ]);
-  seedLog("seedRoles:done");
+async function seedAdminRole() {
+  seedLog("seedAdminRole:start");
+  const label = { name: "平台管理员", description: "管理全部客户、账号与平台设置" };
+  await prisma.role.upsert({ where: { key: "admin" }, update: label, create: { key: "admin", ...label } });
+  seedLog("seedAdminRole:done");
 }
 
 export async function seedBootstrapAdmin(defaultTeamId: string | null) {
@@ -348,8 +213,8 @@ export async function seedDatabase() {
       }
     }
   }
-  await seedPermissions();
-  await seedRoles();
+
+  await seedAdminRole();
   const customer = await seedDefaultCustomer();
   const defaultTeamId = customer?.id ?? null;
   // Also completes an interrupted first install that created the default customer before its admin.

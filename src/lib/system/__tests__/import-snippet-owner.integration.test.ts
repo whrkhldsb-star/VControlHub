@@ -32,7 +32,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("the owner o
   const importPackage = async (tables: Partial<Tables>, overwriteExisting = false) => executeImport(exportFileSchema.parse({
     schemaVersion: EXPORT_SCHEMA_VERSION, exportedAt: stamp, sourceDomain: "import.test",
     tables: {
-      permissions: [], roles: [], rolePermissions: [], users: [], userRoles: [], sshKeys: [], servers: [], storageNodes: [],
+      roles: [], users: [], userRoles: [], sshKeys: [], servers: [], storageNodes: [],
       userStorageAccess: [], commandTemplates: [], quickServices: [], playbooks: [], alertRules: [], settings: [], aiProviders: [],
       announcements: [], snippets: [], ...tables,
     },

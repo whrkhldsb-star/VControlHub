@@ -19,8 +19,7 @@
  * N findUnique + N create → 1 findMany + 1 createMany + M updates（M = 已存在数）。
  *
  * 依赖顺序（导入前先按业务键对齐 ID，见 import-id-alignment）：
- *  Permission → Role → RolePermission
- *  → Team → IdentityTemplate
+ *  Role → Team → IdentityTemplate
  *  → User → UserRole → TeamMember
  *  → SshKey → Server → UserServerAccess
  *  → StorageNode → UserStorageAccess
@@ -34,7 +33,7 @@ export {
   type Counts, type ImportResult, type Tx,
 } from "./import-executors-helpers";
 export {
-  assertImportHasActiveAdmin, importPermissions, importRolePermissions, importRoles, importUserRoles,
+  assertImportHasActiveAdmin, importRoles, importUserRoles,
   importUsers, projectImportedLogin, type ImportedLoginState,
 } from "./import-executors-rbac";
 export {
@@ -64,9 +63,7 @@ import type { Counts, ImportResult, Tx } from "./import-executors-helpers";
 import { ProviderDefaultBusy } from "./import-config-plan";
 import {
   assertImportHasActiveAdmin,
-  importPermissions,
   importRoles,
-  importRolePermissions,
   importUsers,
   importUserRoles,
 } from "./import-executors-rbac";
@@ -169,12 +166,8 @@ export async function executeImport(
     if (missingTeams.length > 0) {
       throw new ValidationError(translate("backend.system.importMissingCustomers", { ids: missingTeams.slice(0, 5).join(", "), count: missingTeams.length }));
     }
-    stage = "permissions";
-    await importPermissions(tx, t, options, counts);
     stage = "roles";
     await importRoles(tx, t, options, counts);
-    stage = "rolePermissions";
-    await importRolePermissions(tx, t, options, counts);
     stage = "teams";
     await importTeams(tx, t, options, counts);
     stage = "identityTemplates";

@@ -15,9 +15,7 @@ vi.mock("@/lib/db", () => ({
   prisma: {
     $executeRaw: vi.fn(),
     $transaction(callback: (client: unknown) => unknown) { return callback(this); },
-    permission: { findMany: vi.fn().mockResolvedValue([]) },
     role: { findMany: vi.fn().mockResolvedValue([]) },
-    rolePermission: { findMany: vi.fn().mockResolvedValue([]) },
     user: {
       findMany: vi.fn().mockResolvedValue([
         {

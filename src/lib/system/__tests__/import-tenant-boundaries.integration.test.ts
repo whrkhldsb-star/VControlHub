@@ -25,7 +25,7 @@ function bundle(tables: Partial<Tables>) {
   return exportFileSchema.parse({
     schemaVersion: EXPORT_SCHEMA_VERSION, exportedAt: stamp, sourceDomain: "import.test",
     tables: {
-      permissions: [], roles: [], rolePermissions: [], users: [], userRoles: [],
+      roles: [], users: [], userRoles: [],
       sshKeys: [], servers: [], storageNodes: [], userStorageAccess: [], commandTemplates: [],
       quickServices: [], playbooks: [], alertRules: [], settings: [], aiProviders: [], announcements: [], snippets: [],
       ...tables,
@@ -126,6 +126,16 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("tenant-scop
     const stale = bundle({ users: [{ ...account(admin.id, admin.username), passwordHash: "snapshot-password-hash" }] });
     expect(await executeImport({ ...stale, exportMode: "full" }, options, await importActor(id("admin")))).toMatchObject({ rolledBack: true });
     expect((await prisma.user.findUniqueOrThrow({ where: { id: admin.id } })).passwordHash).toBe(admin.passwordHash);
+  });
+
+  it("names a server that is here already under another id, and imports it all the same", async () => {
+    const local = { ...serverData(id("by-hand"), a), host: `${id("same")}.test` };
+    await prisma.server.create({ data: local });
+    const incoming = { ...serverRow(id("from-package"), a, null), host: local.host.toUpperCase() };
+    const elsewhere = { ...serverRow(id("other-port"), a, null), host: local.host, port: 2222 };
+    const preview = await comparePreviewAndImport(bundle({ servers: [incoming, elsewhere] }));
+    expect(preview.issues).toEqual([expect.objectContaining({ table: "servers", id: incoming.id, text: expect.stringContaining(local.name) })]);
+    expect(preview.issues![0]!.blocking).toBeUndefined();
   });
 
   it("keeps shared snippets readable by a colleague after repeat slug-aligned imports", async () => {

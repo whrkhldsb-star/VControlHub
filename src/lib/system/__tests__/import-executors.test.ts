@@ -33,9 +33,7 @@ function recorder(name: string) {
 }
 
 const executors = {
-  importPermissions: recorder("permissions"),
   importRoles: recorder("roles"),
-  importRolePermissions: recorder("rolePermissions"),
   importUsers: recorder("users"),
   importUserRoles: recorder("userRoles"),
   importSshKeys: recorder("sshKeys"),
@@ -59,9 +57,7 @@ const executors = {
 
 vi.mock("../import-executors-rbac", () => ({
   assertImportHasActiveAdmin: mocks.assertAdmin,
-  importPermissions: executors.importPermissions,
   importRoles: executors.importRoles,
-  importRolePermissions: executors.importRolePermissions,
   importUsers: executors.importUsers,
   importUserRoles: executors.importUserRoles,
 }));
@@ -130,9 +126,7 @@ describe("executeImport", () => {
     expect(ORDER).toEqual([
       "admin-lock",
       "actor-check",
-      "permissions",
       "roles",
-      "rolePermissions",
       "teams",
       "identityTemplates",
       "users",
@@ -159,7 +153,7 @@ describe("executeImport", () => {
   it("reports the accumulated counts and no rollback flag on success", async () => {
     const result = await executeImport(FILE, OPTIONS, ACTOR);
 
-    expect(result).toEqual({ created: 22, updated: 0, skipped: 0, settingsWritten: 0, errors: [] });
+    expect(result).toEqual({ created: 20, updated: 0, skipped: 0, settingsWritten: 0, errors: [] });
     expect(result).not.toHaveProperty("rolledBack");
   });
 
@@ -266,7 +260,7 @@ describe("executeImport", () => {
     mocks.assertActor.mockRejectedValueOnce(new ForbiddenError("platform only"));
 
     await expect(executeImport(FILE, OPTIONS, ACTOR)).rejects.toBeInstanceOf(ForbiddenError);
-    expect(ORDER).not.toContain("permissions");
+    expect(ORDER).not.toContain("roles");
     expect(ORDER).not.toContain("users");
 
     mocks.assertActor.mockRejectedValueOnce(new AuthError("signed out"));

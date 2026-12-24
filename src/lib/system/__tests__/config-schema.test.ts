@@ -24,9 +24,7 @@ describe("config-schema", () => {
         exportedAt: new Date().toISOString(),
         sourceDomain: "test.example.com",
         tables: {
-          permissions: [],
           roles: [],
-          rolePermissions: [],
           users: [],
           userRoles: [],
           sshKeys: [],
@@ -45,6 +43,12 @@ describe("config-schema", () => {
       };
       const result = exportFileSchema.safeParse(minimal);
       expect(result.success).toBe(true);
+
+      // Packages written before 0.2.11 carry a catalogue of permissions as well: they still import, without it.
+      const older = exportFileSchema.parse({ ...minimal, tables: {
+        ...minimal.tables, permissions: [{ id: "p", key: "server:read", name: "Read", description: null }], rolePermissions: [{ roleId: "r", permissionId: "p" }],
+      } });
+      expect(older).toEqual(result.data);
     });
 
     it("should reject an export file with wrong schema version", () => {

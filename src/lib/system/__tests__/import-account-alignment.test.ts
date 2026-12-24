@@ -14,8 +14,8 @@ const stamp = "2026-01-01T00:00:00.000Z";
 const options = { dryRun: false, overwriteExisting: true, importUsers: true, importSettings: false };
 const counts = () => ({ created: 0, updated: 0, skipped: 0 });
 const tables = (rows: Partial<Tables>): Tables => ({
-  teams: [], identityTemplates: [], teamMembers: [], userServerAccess: [], permissions: [], roles: [],
-  rolePermissions: [], users: [], userRoles: [], sshKeys: [], servers: [], storageNodes: [], userStorageAccess: [],
+  teams: [], identityTemplates: [], teamMembers: [], userServerAccess: [], roles: [],
+  users: [], userRoles: [], sshKeys: [], servers: [], storageNodes: [], userStorageAccess: [],
   commandTemplates: [], quickServices: [], playbooks: [], alertRules: [], settings: [], approvalPolicyOverrides: [], aiProviders: [], announcements: [], snippets: [],
   ...rows,
 });

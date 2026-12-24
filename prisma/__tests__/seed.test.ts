@@ -2,19 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { mockPrisma } = vi.hoisted(() => ({
   mockPrisma: {
-    permission: {
-      upsert: vi.fn(),
-      findUniqueOrThrow: vi.fn(),
-      findMany: vi.fn(),
-    },
     role: {
       upsert: vi.fn(),
       findUniqueOrThrow: vi.fn(),
-    },
-    rolePermission: {
-      deleteMany: vi.fn(),
-      create: vi.fn(),
-      createMany: vi.fn(),
     },
     user: {
       findUnique: vi.fn(),
@@ -70,69 +60,8 @@ beforeEach(() => {
   delete process.env.DEMO_MODE;
   delete process.env.STORAGE_ROOT;
 
-  mockPrisma.permission.upsert.mockResolvedValue({ id: "perm_1" });
-  mockPrisma.permission.findUniqueOrThrow.mockImplementation(async ({ where }: any) => ({ id: `perm_${where.key}` }));
-  mockPrisma.permission.findMany.mockResolvedValue([
-    { id: "perm_announcement:manage", key: "announcement:manage" },
-    { id: "perm_api-token:manage", key: "api-token:manage" },
-    { id: "perm_ai:chat", key: "ai:chat" },
-    { id: "perm_ai:manage", key: "ai:manage" },
-    { id: "perm_ai:action:approve", key: "ai:action:approve" },
-    { id: "perm_ai:action:auto", key: "ai:action:auto" },
-    { id: "perm_ai:action:full-auto", key: "ai:action:full-auto" },
-    { id: "perm_ai:ops:read", key: "ai:ops:read" },
-    { id: "perm_ai:ops:manage", key: "ai:ops:manage" },
-    { id: "perm_ai:ops:autonomous", key: "ai:ops:autonomous" },
-    { id: "perm_deploy:export", key: "deploy:export" },
-    { id: "perm_docker:manage", key: "docker:manage" },
-    { id: "perm_image:read", key: "image:read" },
-    { id: "perm_image:write", key: "image:write" },
-    { id: "perm_media:manage", key: "media:manage" },
-    { id: "perm_snippet:manage", key: "snippet:manage" },
-    { id: "perm_ticket:create", key: "ticket:create" },
-    { id: "perm_ticket:manage", key: "ticket:manage" },
-    { id: "perm_ticket:read", key: "ticket:read" },
-    { id: "perm_audit:read", key: "audit:read" },
-    { id: "perm_backup:create", key: "backup:create" },
-    { id: "perm_backup:read", key: "backup:read" },
-    { id: "perm_backup:restore", key: "backup:restore" },
-    { id: "perm_deploy:manage", key: "deploy:manage" },
-    { id: "perm_deploy:read", key: "deploy:read" },
-    { id: "perm_deploy:run", key: "deploy:run" },
-    { id: "perm_health:read", key: "health:read" },
-    { id: "perm_notification:manage", key: "notification:manage" },
-    { id: "perm_share:create", key: "share:create" },
-    { id: "perm_share:manage", key: "share:manage" },
-    { id: "perm_share:read", key: "share:read" },
-    { id: "perm_task:read", key: "task:read" },
-    { id: "perm_command:approve", key: "command:approve" },
-    { id: "perm_command:create", key: "command:create" },
-    { id: "perm_command:execute", key: "command:execute" },
-    { id: "perm_command:read", key: "command:read" },
-    { id: "perm_cost:read", key: "cost:read" },
-    { id: "perm_cost:manage", key: "cost:manage" },
-    { id: "perm_role:manage", key: "role:manage" },
-    { id: "perm_server:read", key: "server:read" },
-    { id: "perm_server:ssh", key: "server:ssh" },
-    { id: "perm_server:sftp:unrestricted", key: "server:sftp:unrestricted" },
-    { id: "perm_server:write", key: "server:write" },
-    { id: "perm_storage:delete", key: "storage:delete" },
-    { id: "perm_storage:manage-node", key: "storage:manage-node" },
-    { id: "perm_storage:read", key: "storage:read" },
-    { id: "perm_storage:write", key: "storage:write" },
-    { id: "perm_user:manage", key: "user:manage" },
-    { id: "perm_user:read", key: "user:read" },
-    { id: "perm_playbook:manage", key: "playbook:manage" },
-    { id: "perm_playbook:read", key: "playbook:read" },
-    { id: "perm_playbook:run", key: "playbook:run" },
-    { id: "perm_team:read", key: "team:read" },
-    { id: "perm_team:manage", key: "team:manage" },
-  ]);
   mockPrisma.role.upsert.mockImplementation(async ({ where }: any) => ({ id: `role_${where.key}` }));
   mockPrisma.role.findUniqueOrThrow.mockResolvedValue({ id: "role_admin" });
-  mockPrisma.rolePermission.deleteMany.mockResolvedValue({ count: 0 });
-  mockPrisma.rolePermission.create.mockResolvedValue({});
-  mockPrisma.rolePermission.createMany.mockResolvedValue({ count: 0 });
   mockPrisma.user.findUnique.mockResolvedValue(null);
   mockPrisma.user.findUniqueOrThrow.mockResolvedValue({ id: "user_admin" });
   mockPrisma.user.upsert.mockResolvedValue({ id: "user_admin" });
@@ -159,9 +88,7 @@ describe("prisma seed", () => {
 
     await seedDatabase();
 
-    expect(mockPrisma.permission.upsert).toHaveBeenCalled();
     expect(mockPrisma.role.upsert).toHaveBeenCalled();
-    expect(mockPrisma.rolePermission.createMany).toHaveBeenCalled();
     expect(mockPrisma.user.upsert).toHaveBeenCalled();
     // One customer for the platform's own resources, preselected for the admin.
     expect(mockPrisma.team.create).toHaveBeenCalledWith({ data: expect.objectContaining({ slug: "default" }) });
@@ -193,17 +120,6 @@ describe("prisma seed", () => {
       }),
     });
     expect(mockPrisma.commandRequest.upsert).not.toHaveBeenCalled();
-  });
-
-  it("replaces the built-in roles' permissions in one transaction (H-4)", async () => {
-    const recreate = Promise.resolve({ count: 0 });
-    mockPrisma.rolePermission.createMany.mockReturnValue(recreate);
-    const { seedDatabase } = await loadSeedModule();
-    await seedDatabase();
-    const batches = mockPrisma.$transaction.mock.calls.map(([operations]) => operations as unknown[]);
-    const replacing = batches.find((operations) => Array.isArray(operations) && operations.includes(recreate));
-    expect(replacing).toBeDefined();
-    expect(replacing!.length).toBe(mockPrisma.rolePermission.deleteMany.mock.calls.length + 1);
   });
 
   it("does not recreate the default customer the administrator deleted", async () => {
