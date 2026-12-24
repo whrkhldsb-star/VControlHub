@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { execFileSync } from "node:child_process";
 import { realpathSync } from "node:fs";
-import { copyFile, lstat, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { copyFile, lstat, mkdir, mkdtemp, readdir, readFile, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -180,6 +180,33 @@ describe.skipIf(process.platform !== "win32" && !process.env.TEST_PWSH)("Windows
     expect(await readFile(path.join(live, helper), "utf8")).toBe("new helper");
     expect(await readFile(path.join(app, "storage/item"), "utf8")).toBe("data");
   }, 30000);
+
+  it("keeps the three newest programs it replaced", async () => {
+    // Each is a complete program of about 1.5 GB, and none was ever removed.
+    const app = await fixture();
+    const keys = ["AUTH_SESSION_SECRET", "SSH_WS_SECRET", "STORAGE_DIRECT_ACCESS_SECRET", "ARIA2_RPC_SECRET", "ENCRYPTION_KEY", "ADMIN_INITIAL_PASSWORD"];
+    const env = { ...process.env };
+    for (const key of [...keys, "DATABASE_URL", "SSH_WS_PORT"]) delete env[key];
+    await writeFile(path.join(app, ".env.local"), ["PORT=4891", "NEXT_HOST=::1", "DATABASE_URL=postgresql://localhost/windows_test", ...keys.map(key => key + "=fixture-value")].join("\n"));
+    const publish = async (phase: string) => {
+      execFileSync(pwsh, ["-NoProfile", "-NonInteractive", "-Command", harness], { env: { ...env, FIXTURE: app, NODE_EXE: process.execPath, BREAK_AT: phase } });
+      return JSON.parse((await readFile(path.join(app, "result.json"), "utf8")).replace(/^\uFEFF/, ""));
+    };
+    expect((await publish("fresh")).failure).toBeNull();
+    // Programs earlier releases replaced, under the names they were archived by, the oldest first.
+    const releases = path.join(app, ".vch-releases");
+    const earlier = ["0b0e6b2e-0000-4000-8000-000000000001", "f00dfeed-0000-4000-8000-000000000002", "1a2b3c4d-0000-4000-8000-000000000003"];
+    for (const [index, name] of earlier.entries()) {
+      await mkdir(path.join(releases, name, "node_modules"), { recursive: true });
+      const replaced = new Date(Date.UTC(2026, 11, index + 1));
+      await utimes(path.join(releases, name), replaced, replaced);
+    }
+    expect((await publish("success")).failure).toBeNull();
+    const kept = (await readdir(releases)).filter(name => name !== "current");
+    expect(kept).toHaveLength(3);
+    expect(kept).toEqual(expect.arrayContaining(earlier.slice(1)));
+    expect(await readFile(path.join(releases, "current/.next/BUILD_ID"), "utf8")).toBe("new");
+  }, 60000);
 
   it.each(["build", "migration", "health"])("restores the complete legacy version when %s fails", async phase => {
     const app = await fixture();

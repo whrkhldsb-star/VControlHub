@@ -293,6 +293,11 @@ try {
       [IO.Directory]::Move($programBackup, $archive)
       $programBackup = $archive
     }
+    # Each replaced program is a complete one: keep the three newest, as Linux upgrades do. Deleting never follows a link.
+    try {
+      Get-ChildItem -LiteralPath $releases -Directory -Force | Where-Object { $_.Name -match '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' } |
+        Sort-Object LastWriteTime -Descending | Select-Object -Skip 3 | ForEach-Object { [IO.Directory]::Delete($_.FullName, $true) }
+    } catch { Write-Warning "Kept older programs in ${releases}: $_" }
     Write-Host "VControlHub Windows runtime is ready at $healthUrl"
     $sshWsPort = if ($env:SSH_WS_PORT) { $env:SSH_WS_PORT.Trim() } else { '3001' }
     if ($Domain) { Write-Host "Configure Caddy or IIS HTTPS for $Domain and proxy /ssh to 127.0.0.1:${sshWsPort}; see docs/windows-development.md." }
