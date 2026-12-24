@@ -166,6 +166,9 @@ export function transferFileWriter(input: WriterInput): CopyFileWriter {
     let staged: Staged | undefined;
     let publishAttempted = false;
     let written = -1;
+    // The checksum describes the bytes of one version. A file found in place was read, not published here: no
+    // version is known to be the one read, and a later look could describe newer bytes. It is indexed without either.
+    let version: string | null = null;
     try {
       // A file without an index row where a taken-over job left off: put there whole by the worker before this one,
       // which ended before it could index it, or somebody's own. Its bytes tell; only the first is taken for ours.
@@ -212,6 +215,7 @@ export function transferFileWriter(input: WriterInput): CopyFileWriter {
             if (context.claim) await lockJobAttempt(prisma, context.claim);
             assertHeld();
           },
+          onVersion: published => { version = published; },
         });
       }
       const published = await statBackingObject({ storageNode: target, relativePath: destination });
@@ -221,15 +225,13 @@ export function transferFileWriter(input: WriterInput): CopyFileWriter {
         }));
       }
       const indexedPath = occupant?.relativePath ?? destination;
+      const content = { size: BigInt(read.size), mimeType: sourceRow?.mimeType, checksumSha256: version === null ? null : read.checksum, storageVersion: version };
       await indexCopy(context, async tx => {
         assertHeld();
         await tx.fileEntry.upsert({
           where: { storageNodeId_relativePath: { storageNodeId: target.id, relativePath: indexedPath } },
-          create: {
-            storageNodeId: target.id, relativePath: indexedPath, name: path.posix.basename(indexedPath), entryType: "FILE",
-            size: BigInt(read.size), mimeType: sourceRow?.mimeType, checksumSha256: read.checksum,
-          },
-          update: { size: BigInt(read.size), mimeType: sourceRow?.mimeType, checksumSha256: read.checksum },
+          create: { storageNodeId: target.id, relativePath: indexedPath, name: path.posix.basename(indexedPath), entryType: "FILE", ...content },
+          update: content,
         });
         assertHeld();
       });

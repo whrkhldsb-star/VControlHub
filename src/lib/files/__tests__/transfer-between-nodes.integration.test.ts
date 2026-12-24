@@ -12,6 +12,7 @@ afterAll(() => vi.unstubAllEnvs());
 
 import type { SessionPayload } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
+import { syncLocalDirectoryEntries } from "@/lib/storage";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 import { FILE_OPERATION_JOB_TYPE } from "../operation-schema";
 import { runFileOperationWorkerOnce } from "../operation-job";
@@ -92,6 +93,16 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("copy and mo
       ["docs", null], ["docs/a.txt", sha("alpha")], ["docs/sub", null], ["docs/sub/b.txt", sha("bravo-bravo")],
     ]);
     expect(await liveSource()).toBe(4);
+  });
+
+  it("keeps the checksums it recorded when the destination is listed afterwards", async () => {
+    await transfer();
+    for (const relativePath of ["docs", "docs/sub"]) {
+      expect((await syncLocalDirectoryEntries({ node: { id: target, driver: "LOCAL", basePath: roots.target }, relativePath })).errors).toEqual([]);
+    }
+    const files = (await targetRows()).filter(row => row.entryType === "FILE");
+    expect(files.map(row => [row.relativePath, row.checksumSha256])).toEqual([["docs/a.txt", sha("alpha")], ["docs/sub/b.txt", sha("bravo-bravo")]]);
+    expect(files.every(row => row.storageVersion)).toBe(true);
   });
 
   it("copies and moves a single file into the other node's top folder", async () => {
@@ -251,7 +262,9 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("copy and mo
     await writeFile(join(roots.target, "docs/a.txt"), "alpha");
     await expect(transfer({ move: true, resume })).resolves.toMatchObject({ path: "docs", skipped: false });
     expect(await tree(roots.target)).toEqual(["docs", "docs/a.txt", "docs/sub", "docs/sub/b.txt"]);
-    expect(await prisma.fileEntry.findFirstOrThrow({ where: { storageNodeId: target, relativePath: "docs/a.txt" } })).toMatchObject({ size: BigInt(5), checksumSha256: sha("alpha") });
+    // Read, not published here: no version is known to be the one read, so no checksum speaks for it.
+    expect(await prisma.fileEntry.findFirstOrThrow({ where: { storageNodeId: target, relativePath: "docs/a.txt" } })).toMatchObject({ size: BigInt(5), checksumSha256: null, storageVersion: null });
+    expect(await prisma.fileEntry.findFirstOrThrow({ where: { storageNodeId: target, relativePath: "docs/sub/b.txt" } })).toMatchObject({ checksumSha256: sha("bravo-bravo") });
     expect(await liveSource()).toBe(0);
   });
 
