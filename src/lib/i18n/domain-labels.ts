@@ -37,7 +37,6 @@ export function getBackupTypeLabel(t: Translator, type: string): string {
   return key ? t(key) : type;
 }
 
-/** How the task centre names a task: a backup by its type (its stored title reads "DATABASE backup"), any other by its title. */
 /**
  * Background jobs keep the English title they were created with ("Run playbook nightly", "Alert rule evaluation",
  * "ITSM ticket.created: Disk full"), and that is what the task centre and the dashboard showed in Chinese too. A
@@ -113,6 +112,7 @@ export function getJobTitleLabel(t: Translator, title: string): string {
   return title;
 }
 
+/** How the task centre names a task: a backup by its type (its stored title reads "DATABASE backup"), any other by its title. */
 export function getOperationTaskTitle(t: Translator, task: { source: string; taskType?: string | null; title: string }): string {
   if (task.source === "backup") {
     // A backup row is named by its type; the stored title is "<TYPE> backup".

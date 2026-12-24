@@ -17,10 +17,6 @@ export const translations: Record<Locale, Record<string, string>> = {
 
 export const t = makeT(translations);
 
-export function getAllTranslations(locale: Locale): Record<string, string> {
-	return translations[locale] || translations.zh;
-}
-
 export { getServerLocale } from "./server-locale-cookie";
 
 export { interpolate } from "./core";

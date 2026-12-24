@@ -11,8 +11,6 @@ import { withApiCopyLocale } from "./api-copy";
 import { t as translate, type TFn } from "./translations";
 import { getServerLocale } from "./server-locale-cookie";
 
-export { getServerLocale };
-
 /**
  * Convenience: produce a `t(key)` function bound to the request locale.
  * Use inside a server action: `const t = await serverT(); return { success: t("storagePage.action.success") }`.

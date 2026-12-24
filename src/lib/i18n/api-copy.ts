@@ -8,7 +8,16 @@ export type { Locale } from "./core";
 
 const localeStore = new AsyncLocalStorage<Locale>();
 const reverse: Map<string, keyof typeof en> = new Map(Object.entries(en).map(([key, value]) => [value, key as keyof typeof en]));
-const templateEntries = Object.entries(en).filter(([, value]) => /\{v\d+\}/.test(value));
+const escapePattern = (part: string) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** Every sentence with a value in it: a placeholder captures its value, a plural form ("{v0|file|files}") accepts either of its words. */
+const templates = Object.entries(en).filter(([, value]) => /\{v\d+\}/.test(value)).map(([key, template]) => {
+  const parts = template.split(/(\{v\d+\}|\{v\d+\|[^{}|]*\|[^{}|]*\})/g).map((part) => {
+    if (/^\{v\d+\}$/.test(part)) return "(.+?)";
+    const form = /^\{v\d+\|([^{}|]*)\|([^{}|]*)\}$/.exec(part);
+    return form ? `(?:${escapePattern(form[1]!)}|${escapePattern(form[2]!)})` : escapePattern(part);
+  });
+  return { key, pattern: new RegExp(`^${parts.join("")}$`), names: [...template.matchAll(/\{(v\d+)\}/g)].map((item) => item[1]!) };
+});
 
 export function withApiCopyLocale<T>(locale: Locale, callback: () => T): T {
   return localeStore.run(locale, callback);
@@ -56,19 +65,12 @@ export function apiCopy(key: keyof typeof en | string, vars?: Record<string, str
 export function localizeApiCopy(text: string, locale: Locale = currentApiRequestLocale() ?? "en"): string {
   const exact = reverse.get(text) as keyof typeof en | undefined;
   if (exact) return locale === "zh" ? interpolate((zh as Record<string, string>)[exact] ?? text) : text;
-  for (const [key, template] of templateEntries) {
-    // A placeholder captures its value; a plural form ("{v0|file|files}") accepts either of its words.
-    const escape = (part: string) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const parts = template.split(/(\{v\d+\}|\{v\d+\|[^{}|]*\|[^{}|]*\})/g).map((part) => {
-      if (/^\{v\d+\}$/.test(part)) return "(.+?)";
-      const form = /^\{v\d+\|([^{}|]*)\|([^{}|]*)\}$/.exec(part);
-      return form ? `(?:${escape(form[1]!)}|${escape(form[2]!)})` : escape(part);
-    });
-    const match = text.match(new RegExp(`^${parts.join("")}$`));
+  for (const { key, pattern, names } of templates) {
+    const match = text.match(pattern);
     if (!match) continue;
     if (locale !== "zh") return text;
     const values: Record<string, string> = {};
-    [...template.matchAll(/\{(v\d+)\}/g)].forEach((item, index) => { values[item[1]!] = match[index + 1]!; });
+    names.forEach((name, index) => { values[name] = match[index + 1]!; });
     return interpolate((zh as Record<string, string>)[key] ?? text, values);
   }
   return text;

@@ -11,7 +11,7 @@ import { backupDownloadParameter, backupGetContent, backupPostContract, machineC
 
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { t } from "@/lib/i18n/translations";
-import { getServerLocale } from "@/lib/i18n/server-locale";
+import { getServerLocale } from "@/lib/i18n/server-locale-cookie";
 import { davPermissions } from "@/lib/openapi/webdav";
 import routeCatalog from "@/generated/route-catalog.json";
 

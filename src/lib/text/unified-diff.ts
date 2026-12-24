@@ -63,7 +63,8 @@ function myersDiff(a: readonly string[], b: readonly string[]): DiffOp[] | null 
   const trace: Int32Array[] = [];
 
   for (let d = 0; d <= maxD; d++) {
-    trace.push(v.slice());
+    // What this step reads: one place further than it writes, on either side.
+    trace.push(v.slice(Math.max(0, offset - d - 1), offset + d + 2));
     for (let k = -d; k <= d; k += 2) {
       const kIdx = offset + k;
       let x: number;
@@ -99,15 +100,16 @@ function backtrack(
 
   for (let d = finalD; d > 0; d--) {
     const vPrev = trace[d]!;
+    const middle = offset - Math.max(0, offset - d - 1);
     const k = x - y;
-    const kIdx = offset + k;
+    const kIdx = middle + k;
     let prevK: number;
     if (k === -d || (k !== d && vPrev[kIdx - 1]! < vPrev[kIdx + 1]!)) {
       prevK = k + 1;
     } else {
       prevK = k - 1;
     }
-    const prevX = vPrev[offset + prevK]!;
+    const prevX = vPrev[middle + prevK]!;
     const prevY = prevX - prevK;
 
     while (x > prevX && y > prevY) {

@@ -8,7 +8,7 @@
 import { describe, expect, it } from "vitest";
 
 import { en, zh } from "../dictionaries/cost-page";
-import { getAllTranslations, t } from "../translations";
+import { translations, t } from "../translations";
 
 describe("costPage i18n aggregation", () => {
 	const REQUIRED_KEYS = [
@@ -34,7 +34,7 @@ describe("costPage i18n aggregation", () => {
 	});
 
 	it("en dict has all required costPage.* keys", async () => {
-		const dict = await getAllTranslations("en");
+		const dict = translations.en;
 		for (const key of REQUIRED_KEYS) {
 			expect(en[key], `en.${key} should be present`).toBeTypeOf("string");
 			expect(en[key]!.length, `en.${key} should not be empty`).toBeGreaterThan(0);
