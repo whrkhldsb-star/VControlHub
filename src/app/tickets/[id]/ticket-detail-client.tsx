@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
@@ -59,6 +59,31 @@ function priorityLabel(t: (k: string, vars?: Record<string, string | number>) =>
 
 const PRIORITIES = ["LOW", "NORMAL", "HIGH", "URGENT"] as const;
 
+/**
+ * A choice that a button beside it saves. Saved at once, walking over the options with the arrow keys or the wheel
+ * assigned the ticket to everybody on the way, and each of them was told.
+ */
+function SelectToApply({ id, value, onApply, disabled, label, children }: {
+  id: string;
+  value: string;
+  onApply: (value: string) => void;
+  disabled: boolean;
+  label?: string;
+  children: ReactNode;
+}) {
+  const { t } = useI18n();
+  const [choice, setChoice] = useState({ of: value, chosen: value });
+  const chosen = choice.of === value ? choice.chosen : value;
+  return (
+    <div className="flex items-center gap-2">
+      <select id={id} value={chosen} onChange={(event) => setChoice({ of: value, chosen: event.target.value })} disabled={disabled} aria-label={label} className={UI_INPUT}>
+        {children}
+      </select>
+      {chosen === value ? null : <ActionButton size="sm" variant="primary" disabled={disabled} onClick={() => onApply(chosen)}>{t("common.apply")}</ActionButton>}
+    </div>
+  );
+}
+
 const TRANSITIONS: Record<string, string[]> = {
   OPEN: ["IN_PROGRESS"],
   IN_PROGRESS: ["RESOLVED", "OPEN"],
@@ -104,7 +129,6 @@ export function TicketDetailClient({ initial, canManage, users = [], userSearch 
   const reportFailure = useCallback((message: string) => addToast("error", message), [addToast]);
   // Why the related objects and the timeline, which come from one request, could not be read.
   const [timelineError, setTimelineError] = useState<string | null>(null);
-  const [assigneeId, setAssigneeId] = useState(initial.assigneeId ?? "");
   const [timeline, setTimeline] = useState<TimelineResponse | null>(null);
   const [timelineLoading, setTimelineLoading] = useState(true);
   const [commandIdInput, setCommandIdInput] = useState(initial.relatedCommandId ?? "");
@@ -153,25 +177,15 @@ export function TicketDetailClient({ initial, canManage, users = [], userSearch 
   }, [loadTimeline]);
 
   const updateAssignee = async (newAssigneeId: string) => {
-    const previousAssigneeId = assigneeId;
-    setAssigneeId(newAssigneeId);
     await run("assignee", async () => {
       const data = await api.patch<{ ticket: Ticket }>(`/api/tickets/${ticket.id}`, { assigneeId: newAssigneeId || null });
       const assignee = users.find(user => user.id === data.ticket.assigneeId) ?? null;
       setTicket((prev) => ({ ...prev, ...data.ticket, assignee }));
-      setAssigneeId(data.ticket.assigneeId ?? "");
       await loadTimeline();
-    }, {
-      fallback: t("ticketsDetail.error.assignFailed"),
-      onError: (message) => {
-        setAssigneeId(previousAssigneeId);
-        reportFailure(message);
-      },
-    });
+    }, { fallback: t("ticketsDetail.error.assignFailed"), onError: reportFailure });
   };
 
   const updatePriority = async (newPriority: string) => {
-    if (newPriority === ticket.priority) return;
     await run("priority", async () => {
       const data = await api.patch<{ ticket: Ticket }>(`/api/tickets/${ticket.id}`, { priority: newPriority });
       // The answer carries the new SLA deadline: it restarts with the priority.
@@ -284,20 +298,19 @@ export function TicketDetailClient({ initial, canManage, users = [], userSearch 
               </div>
             )}
             <FormField label={t("ticketsDetail.assignTo")} htmlFor="ticket-assignee">
-            <select
+            <SelectToApply
               id="ticket-assignee"
-              value={assigneeId}
-              onChange={(e) => { void updateAssignee(e.target.value); }}
+              value={ticket.assigneeId ?? ""}
+              onApply={(id) => void updateAssignee(id)}
               disabled={saving}
-              aria-label={t("ticketsDetail.assignAria")}
-              className={UI_INPUT}
+              label={t("ticketsDetail.assignAria")}
             >
               <option value="">{t("ticketsDetail.unassigned")}</option>
               {ticket.assignee && !filteredUsers.some(user => user.id === ticket.assignee?.id) && <option value={ticket.assignee.id}>{ticket.assignee.displayName || ticket.assignee.username}</option>}
               {filteredUsers.map((u) => (
                 <option key={u.id} value={u.id}>{u.displayName || u.username}</option>
               ))}
-            </select>
+            </SelectToApply>
             </FormField>
             {(userPage > 1 || moreUsers) && (
               <div className="flex gap-3 text-xs">
@@ -306,19 +319,18 @@ export function TicketDetailClient({ initial, canManage, users = [], userSearch 
               </div>
             )}
             <FormField label={t("ticketsDetail.priorityLabel")} htmlFor="ticket-priority" hint={t("ticketsDetail.priorityHint")}>
-              <select
+              <SelectToApply
                 id="ticket-priority"
                 value={ticket.priority}
-                onChange={(e) => { void updatePriority(e.target.value); }}
+                onApply={(priority) => void updatePriority(priority)}
                 disabled={saving}
-                className={UI_INPUT}
               >
                 {/* A priority this page has no name for (an older import) stays selectable as itself. */}
                 {!PRIORITIES.some((p) => p === ticket.priority) && <option value={ticket.priority}>{ticket.priority}</option>}
                 {PRIORITIES.map((p) => (
                   <option key={p} value={p}>{priorityLabel(t, p)}</option>
                 ))}
-              </select>
+              </SelectToApply>
             </FormField>
           </div>
         )}

@@ -44,15 +44,23 @@ describe("TicketDetailClient", () => {
     expect(comment).toHaveAccessibleDescription("Customer: Acme");
   });
 
-  it("restores the previous assignee and exposes the failure as a dismissible alert", async () => {
+  it("assigns when the choice is applied, and exposes a refusal as a dismissible alert", async () => {
     vi.mocked(api.patch).mockRejectedValueOnce(new Error("Assignment API unavailable"));
     render(<TicketDetailClient initial={initial} canManage users={[{ id: "user-2", username: "ops", displayName: "Ops" }]} />, { locale: "en" });
 
     const assignee = await screen.findByRole("combobox", { name: "Assign to" });
+    // Walking over the options assigns nobody.
     fireEvent.change(assignee, { target: { value: "user-2" } });
+    expect(api.patch).not.toHaveBeenCalled();
+    fireEvent.change(assignee, { target: { value: "" } });
+    expect(screen.queryByRole("button", { name: "Apply" })).toBeNull();
+    fireEvent.change(assignee, { target: { value: "user-2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Assignment API unavailable");
-    expect(assignee).toHaveValue("");
+    expect(api.patch).toHaveBeenCalledExactlyOnceWith("/api/tickets/ticket-1", { assigneeId: "user-2" });
+    // Not saved, and it says so: the choice stands beside its button.
+    expect(screen.getByRole("button", { name: "Apply" })).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
@@ -198,20 +206,23 @@ describe("TicketDetailClient: priority", () => {
     const priority = await screen.findByRole("combobox", { name: "Priority" });
     expect(priority).toHaveValue("URGENT");
     fireEvent.change(priority, { target: { value: "LOW" } });
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
 
     await waitFor(() => expect(api.patch).toHaveBeenCalledWith("/api/tickets/ticket-1", { priority: "LOW" }));
     await waitFor(() => expect(priority).toHaveValue("LOW"));
+    expect(screen.queryByRole("button", { name: "Apply" })).toBeNull();
     expect(screen.getByText(/Priority changed to Low/)).toBeInTheDocument();
     expect(screen.getByText(/restarts the SLA deadline from now/)).toBeInTheDocument();
   });
 
-  it("keeps the priority and says why when the change is refused", async () => {
+  it("says why when the change is refused, and leaves it to be applied", async () => {
     vi.mocked(api.patch).mockRejectedValueOnce(new Error("Priority API unavailable"));
     render(<TicketDetailClient initial={initial} canManage users={[]} />, { locale: "en" });
     const priority = await screen.findByRole("combobox", { name: "Priority" });
     fireEvent.change(priority, { target: { value: "HIGH" } });
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Priority API unavailable");
-    expect(priority).toHaveValue("URGENT");
+    expect(screen.getByRole("button", { name: "Apply" })).toBeEnabled();
   });
 
   it("offers no priority selector to a reader who cannot manage tickets", async () => {
