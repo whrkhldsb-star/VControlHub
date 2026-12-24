@@ -1,15 +1,13 @@
 /**
  * Backup service — types, constants, and pure path/type helpers
  *
- * No I/O, no prisma, no env reads at module load — the storage root
- * helper goes through `config.storage.*` / `config.app.*` for
- * testability rather than reading `process.env` directly.
+ * No I/O, no prisma, no env reads at module load.
  */
 import { join, normalize, sep } from "node:path";
 
-import { config } from "@/lib/config/env";
 import { ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
+import { backupDir } from "@/lib/runtime/data-dirs";
 import { normalizeEndpoint } from "@/lib/storage/offsite/s3-client";
 import { backupArtifactId, isPortableArtifactPath, platformArtifactExtension } from "./artifact";
 
@@ -79,11 +77,6 @@ export function buildBackupFilePath(type: BackupType, now = new Date()) {
 	return `backups/${type.toLowerCase()}-${backupArtifactId(now)}.${platformArtifactExtension(type)}`;
 }
 
-export function getBackupStorageRoot(projectRoot: string) {
-	if (config.storage.backupDir) return config.storage.backupDir;
-	return join(projectRoot, "backups");
-}
-
 export function assertPortableBackupPath(filePath: string) {
 	const value = filePath.trim();
 	if (!isPortableArtifactPath(value)) {
@@ -98,5 +91,5 @@ export function assertPortableBackupPath(filePath: string) {
 
 export function resolveBackupPath(projectRoot: string, filePath: string) {
 	const portablePath = assertPortableBackupPath(filePath);
-	return join(getBackupStorageRoot(projectRoot), portablePath);
+	return join(backupDir(projectRoot), portablePath);
 }

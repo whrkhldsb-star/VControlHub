@@ -7,10 +7,11 @@
 import { isAbsolute, join } from "node:path";
 import { ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
+import { backupDir } from "@/lib/runtime/data-dirs";
 import { IS_WINDOWS } from "@/lib/runtime/platform-paths";
 import { shellQuote } from "@/lib/shell-quote";
 import type { BackupType } from "./service-types";
-import { assertPortableBackupPath, getBackupStorageRoot } from "./service-types";
+import { assertPortableBackupPath } from "./service-types";
 
 export type BackupInvocation = { file: string; args: string[] };
 export type RestoreComponent = "database" | "files" | "all";
@@ -51,7 +52,7 @@ export function buildPortableBackupCommand(input: { projectRoot: string; outputP
 	// Absolute, under BACKUP_DIR: a relative path is resolved by
 	// scripts/backup.mjs against the app directory, which is not where the
 	// application lists, retains or uploads backups from.
-	const outputPath = join(getBackupStorageRoot(input.projectRoot), assertPortableBackupPath(input.outputPath));
+	const outputPath = join(backupDir(input.projectRoot), assertPortableBackupPath(input.outputPath));
 	return formatCommand(input.projectRoot, backupArguments({ ...input, outputPath }));
 }
 

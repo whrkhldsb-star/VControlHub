@@ -18,9 +18,10 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 import { t } from "@/lib/i18n/service-translations";
 import { config } from "@/lib/config/env";
 import { publishOperationTasksUpdated } from "@/lib/notification/operation-task-events";
+import { backupDir } from "@/lib/runtime/data-dirs";
 
 import { backupArtifactKey, canCreatePlatformBackup, getBackupRecord, hasBackupArtifactReference } from "./service-crud";
-import { getBackupStorageRoot, resolveBackupPath } from "./service-types";
+import { resolveBackupPath } from "./service-types";
 
 type BackupSession = Pick<SessionPayload, "userId" | "roles" | "currentTeamId">;
 
@@ -61,7 +62,7 @@ async function containedArtifact(projectRoot: string, filePath: string) {
 		throw error;
 	}
 	if (!stat.isFile()) throw new ValidationError(t("backend.backup.pathNotPortable"));
-	const [root, actual] = await Promise.all([realpath(getBackupStorageRoot(projectRoot)), realpath(fullPath)]);
+	const [root, actual] = await Promise.all([realpath(backupDir(projectRoot)), realpath(fullPath)]);
 	const relative = path.relative(root, actual);
 	if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) throw new ValidationError(t("backend.backup.pathNotPortable"));
 	return { fullPath: actual, size: stat.size };

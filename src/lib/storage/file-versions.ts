@@ -1,6 +1,5 @@
 import { serializeBigInt } from "@/lib/format/bigint-json";
 import { assertNotRecycled } from "./archive-access";
-import { config } from "@/lib/config/env";
 import { getRuntimeSettingNumber } from "@/lib/settings/runtime";
 
 /**
@@ -37,13 +36,9 @@ import {
   writeStorageFileBuffer,
   type StorageFileNode,
 } from "@/lib/storage/file-content";
-import { defaultDataRoot } from "@/lib/runtime/platform-paths";
+import { fileVersionDir } from "@/lib/runtime/data-dirs";
 import { t } from "@/lib/i18n/service-translations";
 import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
-
-export const DEFAULT_FILE_VERSION_DIR =
-  config.fileVersion.dir ||
-  path.join(defaultDataRoot(), "file-versions");
 
 export type FileVersionView = {
   id: string;
@@ -63,7 +58,7 @@ export type FileVersionView = {
 };
 
 function blobAbsolutePath(blobRelativePath: string): string {
-  const base = path.resolve(DEFAULT_FILE_VERSION_DIR);
+  const base = path.resolve(fileVersionDir());
   const abs = path.resolve(base, blobRelativePath);
   if (!abs.startsWith(base + path.sep) && abs !== base) {
     throw new ValidationError(t("backend.storage.invalidVersionBlobPath"));

@@ -25,7 +25,8 @@ import path from "node:path";
 
 import { config } from "@/lib/config/env";
 
-import { defaultDataRoot, runtimeTempRoot } from "./platform-paths";
+import { fileVersionDir } from "./data-dirs";
+import { runtimeTempRoot } from "./platform-paths";
 
 const decided = new Map<string, string>();
 
@@ -35,7 +36,7 @@ const decided = new Map<string, string>();
  * and without a setting the application's own default sits in the same place.
  */
 function dataRoot(): string | null {
-	const fileVersions = config.fileVersion.dir || path.join(defaultDataRoot(), "file-versions");
+	const fileVersions = fileVersionDir();
 	return path.isAbsolute(fileVersions) ? path.dirname(fileVersions) : null;
 }
 

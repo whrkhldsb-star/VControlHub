@@ -7,7 +7,6 @@ export {
   VPS_BACKUP_CREATE_JOB_TYPE,
   assertPortableBackupPath,
   buildBackupFilePath,
-  getBackupStorageRoot,
   isBackupType,
   platformOffsiteDestination,
   resolveBackupPath,

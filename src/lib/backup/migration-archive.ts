@@ -6,9 +6,10 @@ import { z } from "zod";
 import { config } from "@/lib/config/env";
 import { BusinessError, NotFoundError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
+import { backupDir } from "@/lib/runtime/data-dirs";
 import { resolveLocalTarBinary } from "@/lib/runtime/tar-binary";
 import { archiveMemberPath } from "@/lib/system/export-serialization";
-import { assertPortableBackupPath, getBackupStorageRoot } from "./service-types";
+import { assertPortableBackupPath } from "./service-types";
 
 const runFile = promisify(execFile);
 
@@ -37,7 +38,7 @@ export function migrationProjectRoot() {
 }
 
 export function packagesRoot(root: string) {
-  return join(getBackupStorageRoot(root), MIGRATION_PACKAGE_DIR);
+  return join(backupDir(root), MIGRATION_PACKAGE_DIR);
 }
 
 export function assertInsidePackageRoot(root: string, candidate: string) {
@@ -80,7 +81,7 @@ export async function resolveMigrationPackageDir(
   const ref = packageRef.trim();
   if (!ref) throw new ValidationError(t("backend.backup.packagePathRequired"));
 
-  const storageRoot = getBackupStorageRoot(root);
+  const storageRoot = backupDir(root);
   let candidate = ref;
 
   if (!isAbsolute(ref)) {

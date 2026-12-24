@@ -32,6 +32,7 @@ import { stringifyWithBigInt } from "@/lib/format/bigint-json";
 import { sha256File } from "@/lib/crypto/sha256-file";
 
 import { t } from "@/lib/i18n/service-translations";
+import { backupDir } from "@/lib/runtime/data-dirs";
 import { backupArtifactId, platformArtifactExtension } from "./artifact";
 import {
   assertInsidePackageRoot, assertRealPath, assertSafePackageId, migrationProjectRoot, packagesRoot,
@@ -42,7 +43,6 @@ import {
   assertPortableBackupPath,
   backupKind,
   buildBackupFilePath,
-  getBackupStorageRoot,
   isBackupType,
   resolveBackupPath,
   type BackupType,
@@ -209,7 +209,7 @@ export async function exportMigrationPackage(input: {
 
   const packageId = `mig-${backupArtifactId()}`;
   const packageRelativeDir = `${MIGRATION_PACKAGE_DIR}/${packageId}`;
-  const absoluteDir = join(getBackupStorageRoot(root), packageRelativeDir);
+  const absoluteDir = join(backupDir(root), packageRelativeDir);
   const payloadFileName = `payload.${platformArtifactExtension(record.type)}`;
   await mkdir(dirname(absoluteDir), { recursive: true });
   await assertRealPath(dirname(absoluteDir));
@@ -258,7 +258,7 @@ export async function exportMigrationPackage(input: {
 
   // Optional convenience tarball next to the directory
   const tarRelative = `${packageRelativeDir}.tar.gz`;
-  const tarAbsolute = join(getBackupStorageRoot(root), tarRelative);
+  const tarAbsolute = join(backupDir(root), tarRelative);
   let tarballRelativePath: string | null = null;
   try {
     await writeMigrationTarball(absoluteDir, tarAbsolute);
@@ -430,7 +430,7 @@ export async function listMigrationPackages(
       if (filterByTeam && sourceTeamId !== null && sourceTeamId !== teamId) {
         continue;
       }
-      const tarPath = join(getBackupStorageRoot(root), `${relativeDir}.tar.gz`);
+      const tarPath = join(backupDir(root), `${relativeDir}.tar.gz`);
       const hasTarball = await lstat(tarPath)
         .then((s) => s.isFile())
         .catch(() => false);

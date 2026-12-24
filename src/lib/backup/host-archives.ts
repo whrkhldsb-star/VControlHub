@@ -5,7 +5,7 @@
  */
 import { lstat, readdir } from "node:fs/promises";
 import { join } from "node:path";
-import { getBackupStorageRoot } from "./service-types";
+import { backupDir } from "@/lib/runtime/data-dirs";
 
 const HOST_ARCHIVE = /_full_\d{8}_\d{6}\.tar\.gz$/;
 /** The recovery upload leaves this beside an archive that has reached the storage outside. */
@@ -19,7 +19,7 @@ export type HostBackup = {
   overdue: boolean;
 };
 
-export async function newestHostBackup(now = new Date(), root = getBackupStorageRoot(process.cwd())): Promise<HostBackup | null> {
+export async function newestHostBackup(now = new Date(), root = backupDir(process.cwd())): Promise<HostBackup | null> {
   // A directory that is not there or not readable has none to show.
   const names = await readdir(root).catch(() => [] as string[]);
   const archives: { name: string; at: Date; size: number }[] = [];
