@@ -5,11 +5,9 @@ const {
   alertCountMock,
   commandFailureCountMock,
   playbookFailureCountMock,
-  serverCountMock,
   backupFailureCountMock,
   aiOpsLogCountMock,
   aiOpsLogDeleteManyMock,
-  pruneJobsMock,
   getSettingMock,
   providerFindFirstMock,
   sendChatRequestMock,
@@ -29,11 +27,9 @@ const {
   alertCountMock: vi.fn(),
   commandFailureCountMock: vi.fn(),
   playbookFailureCountMock: vi.fn(),
-  serverCountMock: vi.fn(),
   backupFailureCountMock: vi.fn(),
   aiOpsLogCountMock: vi.fn(),
   aiOpsLogDeleteManyMock: vi.fn(),
-  pruneJobsMock: vi.fn(),
   getSettingMock: vi.fn(),
   providerFindFirstMock: vi.fn(),
   sendChatRequestMock: vi.fn(),
@@ -45,7 +41,6 @@ vi.mock("@/lib/job/service", () => ({
   heartbeatJob: jobMocks.heartbeatJob,
   completeJob: jobMocks.completeJob,
   failJob: jobMocks.failJob,
-  pruneCompletedJobsByType: pruneJobsMock,
 }));
 
 vi.mock("@/lib/concurrency/advisory-lock", () => ({
@@ -83,14 +78,10 @@ vi.mock("@/lib/db", () => ({
       updateMany: vi.fn(async () => ({ count: 1 })),
       count: vi.fn(async () => 0),
     },
-    systemConfig: {
-      findUnique: vi.fn(async () => null),
-    },
     aiProvider: {
       findMany: vi.fn(async () => []),
       findFirst: providerFindFirstMock,
     },
-    knowledgeDocument: { findMany: vi.fn(async () => []) },
     alertRule: {
       count: alertCountMock,
     },
@@ -99,12 +90,6 @@ vi.mock("@/lib/db", () => ({
     },
     playbookRun: {
       count: playbookFailureCountMock,
-    },
-    server: {
-      count: serverCountMock,
-    },
-    metricSnapshot: {
-      findMany: vi.fn(async () => []),
     },
     // Each server's latest sample (DISTINCT ON in SQL).
     $queryRaw: (sql: TemplateStringsArray) => {
@@ -213,17 +198,13 @@ beforeEach(() => {
   commandFailureCountMock.mockReset();
   commandFailureCountMock.mockResolvedValue(0);
   playbookFailureCountMock.mockReset();
-  playbackFailureCountMockResolveSafe(playbookFailureCountMock);
-  serverCountMock.mockReset();
-  serverCountMock.mockResolvedValue(0);
+  playbookFailureCountMock.mockResolvedValue(0);
   backupFailureCountMock.mockReset();
   backupFailureCountMock.mockResolvedValue(0);
   aiOpsLogCountMock.mockReset();
   aiOpsLogCountMock.mockResolvedValue(0);
   aiOpsLogDeleteManyMock.mockReset();
   aiOpsLogDeleteManyMock.mockResolvedValue({ count: 0 });
-  pruneJobsMock.mockReset();
-  pruneJobsMock.mockResolvedValue({ pruned: 0 });
   getSettingMock.mockReset();
   getSettingMock.mockResolvedValue(null);
   providerFindFirstMock.mockReset();
@@ -232,16 +213,13 @@ beforeEach(() => {
   vi.mocked(prisma.aiOpsLog.findFirst).mockReset().mockResolvedValue(null);
 });
 
-function playbackFailureCountMockResolveSafe(mock: ReturnType<typeof vi.fn>) {
-  mock.mockResolvedValue(0);
-}
 
 afterEach(() => {
   stopAiOpsScanWorkerForTests();
 });
 
 export {
-  jobMocks, alertCountMock, commandFailureCountMock, playbookFailureCountMock, serverCountMock, backupFailureCountMock,
-  aiOpsLogCountMock, aiOpsLogDeleteManyMock, pruneJobsMock, getSettingMock, providerFindFirstMock, sendChatRequestMock,
+  jobMocks, alertCountMock, commandFailureCountMock, playbookFailureCountMock, backupFailureCountMock,
+  aiOpsLogCountMock, aiOpsLogDeleteManyMock, getSettingMock, providerFindFirstMock, sendChatRequestMock,
   latestSamplesMock, cleanupCandidates, alertJobs, boundProvider, configureProvider, platformLocale,
 };
