@@ -51,6 +51,29 @@ describe("a tool call that failed before it had a card", () => {
     expect(messages.at(-1)!.content).toBe("The server could not be found.");
   });
 
+  it("keeps the card of a later call in the same turn after an error that disclosed nothing", async () => {
+    const card = {
+      id: "act-approve", teamId: "team-1", serverId: "srv-1", targetServerIds: ["srv-1"], requesterId: "u1", toolCallId: "call-2",
+      actionType: "execute_command", params: JSON.stringify({ command: "systemctl restart nginx", serverId: "srv-1" }),
+      result: null, status: "PENDING_APPROVAL", createdAt: now,
+    };
+    const messages = await load([
+      row("m-user", "user", { content: "restart nginx" }),
+      row("m-a1", "assistant", { content: "trying", toolCalls: JSON.stringify([{ id: "call-1", type: "function", function: { name: "bad_tool", arguments: "{}" } }]) }),
+      reply("m-t1", "call-1", { error: "Unknown tool", nonDisclosing: true }),
+      row("m-a2", "assistant", {
+        content: "Please approve restarting nginx.",
+        toolCalls: JSON.stringify([{ id: "call-2", type: "function", function: { name: "execute_command", arguments: card.params } }]),
+        hostedActions: [card],
+      }),
+    ]);
+    expect(messages[1]!.content).toBe("trying");
+    expect(messages[3]).toMatchObject({
+      content: "Please approve restarting nginx.",
+      hostedActions: [{ id: card.id, params: card.params, targetServerIds: ["srv-1"] }],
+    });
+  });
+
   it("tells nothing of an error that names a server the viewer cannot read", async () => {
     const messages = await load([
       row("m-user", "user", { content: "check the server" }),

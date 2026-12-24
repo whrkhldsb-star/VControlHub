@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionPayload } from "@/lib/auth/session";
 
@@ -80,6 +78,7 @@ import {
 } from "@/lib/playbook/execution-definition";
 import { queuePlaybookRunWithClient } from "@/lib/playbook/run-queue";
 import type { PlaybookStep } from "@/lib/playbook/types";
+import { executePlaybookChain } from "@/lib/playbook/executor";
 import { PlaybookAuthorizationError, processPlaybookRun } from "@/lib/playbook/worker";
 
 const now = new Date("2026-12-01T00:00:00Z");
@@ -314,11 +313,27 @@ describe("P1-4 playbook risk is classified on the rendered commands, per target 
     });
   }
 
-  it("uses one renderer for the proposal and the executor", () => {
+  it("runs the command the proposal classified: one renderer for both", async () => {
     expect(renderPlaybookCommand("{{ cmd }} / && echo {{missing}}", { cmd: "rm -rf" })).toBe("rm -rf / && echo {{missing}}");
-    const executor = readFileSync(join(process.cwd(), "src/lib/playbook/executor.ts"), "utf8");
-    expect(executor).toContain("renderPlaybookCommand(step.config.command, step.config.variables)");
-    expect(executor).not.toContain("function substituteVariables");
+    mocks.prisma.playbookRun.updateMany.mockResolvedValue({ count: 1 });
+    mocks.createCommandRequest.mockRejectedValue(new Error("not dispatched here"));
+    await executePlaybookChain({
+      playbook: { id: "pb-1", steps: [playbookStep("{{ cmd }} / && echo {{missing}}", ["srv-1"], { cmd: "rm -rf" })] },
+      runId: "run-1", dryRun: false, requesterId: "u1", teamId: "team-1",
+    });
+    expect(mocks.createCommandRequest).toHaveBeenCalledWith(expect.objectContaining({ command: "rm -rf / && echo {{missing}}" }));
+  });
+
+  it("gives the card the playbook's customer, not the one the proposer has open", async () => {
+    const admin: SessionPayload = { ...session, roles: ["admin"], currentTeamId: null };
+    mocks.prisma.playbook.findFirst.mockResolvedValue({ id: "pb-2", name: "rotate", enabled: true, steps: [playbookStep("uptime", ["srv-2"])], chainRetry: 0, teamId: "team-2" });
+    mocks.prisma.server.findMany.mockResolvedValue([{ id: "srv-2", teamId: "team-2", operatingSystem: "LINUX", policyTags: [] }]);
+    mocks.prisma.aiHostedAction.create.mockImplementation(async ({ data }: { data: Row }) => ({ id: "card", ...data }));
+    const card = await createHostedAction({
+      conversationId: "conv-1", messageId: "m", toolCallId: "c", tool: getToolByName("run_playbook")!,
+      args: { playbookId: "pb-2" }, userId: admin.userId, session: admin,
+    });
+    expect(card.teamId).toBe("team-2");
   });
 
   it("rates a step whose rendered command is denylisted critical, and requires the acknowledgement", async () => {

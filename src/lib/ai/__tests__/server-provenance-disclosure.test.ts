@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { assertToolDisclosure, HostedStreamAccessError } from "@/lib/ai/chat-disclosure";
 import { buildAiChatMessagePayload } from "@/lib/ai/chat-message-payload";
 import { emptyDisclosureDependencies, encodeAssistantDisclosure } from "@/lib/ai/hosted-disclosure";
 import {
@@ -40,7 +41,7 @@ const baseSession: SessionPayload = {
   permissions: ["ai:chat", "server:read", "server:ssh", "command:create"],
 };
 
-describe("Round 6 Opus max convergence fixes", () => {
+describe("what a reply or a card says about servers", () => {
   beforeEach(() => {
     vi.resetAllMocks();
   });
@@ -179,7 +180,7 @@ describe("Round 6 Opus max convergence fixes", () => {
     expect(JSON.stringify(conv)).not.toContain("10.9.9.9");
   });
 
-  it("allows all-customers admins to view legacy team-less run_playbook actions consistently across history, pending, and live status", async () => {
+  it("allows all-customers admins to view legacy team-less run_playbook actions consistently across history, pending, live status and the stream", async () => {
     const adminSession: SessionPayload = {
       userId: "admin-1",
       username: "admin",
@@ -244,5 +245,15 @@ describe("Round 6 Opus max convergence fixes", () => {
     });
     const conv = await getConversationById("conv-pb", adminSession);
     expect(conv.messages[1]).toMatchObject({ content: parent.content, hostedActions: [{ teamId: null, targetServerIds: ["srv-t1"] }] });
+
+    // While an answer streams, the card's servers are counted again: in any live customer for such an admin only.
+    const rows = [{ id: "srv-t1", teamId: "team-1" }];
+    const count = vi.fn(async ({ where }: { where: { id: { in: string[] }; teamId?: string | null } }) =>
+      rows.filter((row) => where.id.in.includes(row.id) && (where.teamId === undefined || row.teamId === where.teamId)).length);
+    const stream = { server: { count } } as never;
+    const scope = { actionType: "run_playbook", teamId: null, serverIds: ["srv-t1"] };
+    await expect(assertToolDisclosure(adminSession, [scope], "en", stream)).resolves.toBeUndefined();
+    const member: SessionPayload = { ...baseSession, permissions: [...baseSession.permissions!, "playbook:run"] };
+    await expect(assertToolDisclosure(member, [scope], "en", stream)).rejects.toBeInstanceOf(HostedStreamAccessError);
   });
 });
