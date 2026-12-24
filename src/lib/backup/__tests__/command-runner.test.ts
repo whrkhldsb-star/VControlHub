@@ -15,14 +15,18 @@ describe("running the backup program", () => {
 		expect(JSON.parse(await readFile(path.join(cwd, "seen.json"), "utf8"))).toEqual([process.execPath, cwd]);
 	});
 
-	it("fails with what the program printed", async () => {
-		await expect(runBackupCommand(["-e", "console.error('archive damaged'); process.exit(2)"], { cwd: ".", env: process.env })).rejects.toThrow("archive damaged");
+	it("fails with the reason the program gave, and what it printed before that after it", async () => {
+		const run = (code: string) => runBackupCommand(["-e", code], { cwd: ".", env: process.env }).then(() => "", (error: Error) => error.message);
+		expect(await run("console.error('[backup] a file changed\\n[backup] pg_dump not found. Install it.\\nSee the guide.'); process.exit(1)"))
+			.toBe("pg_dump not found. Install it.\nSee the guide.\n[backup] a file changed");
+		expect(await run("console.error('out of memory'); process.exit(134)")).toBe("out of memory");
+		expect(await run("process.exit(3)")).toContain("Command failed");
 	});
 
 	it("ends a backup that runs longer than allowed, or whose lease is lost", async () => {
 		const forever = ["-e", "setInterval(() => {}, 1000)"];
-		limit.ms = 50;
-		await expect(runBackupCommand(forever, { cwd: ".", env: process.env })).rejects.toMatchObject({ killed: true });
+		limit.ms = 1;
+		await expect(runBackupCommand(forever, { cwd: ".", env: process.env })).rejects.toThrow("backend.stored.backupTimeout");
 		limit.ms = 600_000;
 		const lease = new AbortController();
 		const running = runBackupCommand(forever, { cwd: ".", env: process.env, signal: lease.signal });

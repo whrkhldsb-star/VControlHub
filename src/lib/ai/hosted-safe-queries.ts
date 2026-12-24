@@ -12,6 +12,7 @@ import { activeCustomerTeamWhere, rawTeamScope, seesAllCustomers, serverTeamWher
 import { redactTemplateBody } from "@/lib/command-template/visibility";
 import { prisma } from "@/lib/db";
 import { t, type Locale } from "@/lib/i18n/service-translations";
+import { localizeStoredText } from "@/lib/i18n/stored-sentences";
 import { projectScheduledTask } from "@/lib/scheduled-task/visibility";
 
 export type SafeActionResult = { success: boolean; data: unknown; error?: string };
@@ -133,7 +134,7 @@ export async function executeServerlessQuery(
           fileSize: r.fileSize ?? null,
           createdAt: r.createdAt.toISOString(),
           completedAt: r.completedAt?.toISOString() ?? null,
-          errorMessage: r.errorMessage,
+          errorMessage: localizeStoredText(r.errorMessage, locale),
         })),
         count: records.length,
       },

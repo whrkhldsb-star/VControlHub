@@ -26,7 +26,7 @@ export const FAILURE_CATEGORIES: ReadonlyArray<[BackupFailureCategory, RegExp]> 
 	["timeout", /timeout|timed out|超时/],
 	["missing", /no such file|enoent|not found|不存在|missing/],
 	["storage", /no space|enospc|disk|write|写入|空间/],
-	["script", /exit code|command failed|backup\.sh|restore-db\.sh|脚本|execution failed/],
+	["script", /exit code|exited with code|command failed|backup\.sh|restore-db\.sh|脚本|execution failed/],
 ];
 
 export function parseBackupSizeBytes(value: BackupRecordForSummary["fileSize"]) {

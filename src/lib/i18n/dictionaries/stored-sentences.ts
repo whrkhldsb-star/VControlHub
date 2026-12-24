@@ -30,6 +30,7 @@ export const zh: Record<string, string> = {
 	"backend.stored.backupPendingTooLong": "等待 24 小时仍没有执行器领取",
 	"backend.stored.backupPendingTimeout": "等待超时仍没有执行器领取",
 	"backend.stored.backupWorkerLost": "执行器在运行中失去响应，已放弃",
+	"backend.stored.backupTimeout": "备份在 {minutes} 分钟内没有完成，已被终止（时限由 BACKUP_COMMAND_TIMEOUT_MINUTES 设置）",
 	"backend.stored.vpsBackupWorkerLost": "执行器在运行中失去响应，已放弃",
 	// Jobs that could not run.
 	"backend.stored.backupRecordMissing": "备份记录不存在，或不在该任务所属的客户下",
@@ -132,6 +133,7 @@ export const en: Record<string, string> = {
 	"backend.stored.backupPendingTooLong": "no worker picked it up within 24 hours",
 	"backend.stored.backupPendingTimeout": "no worker picked it up before the time limit",
 	"backend.stored.backupWorkerLost": "Abandoned: the worker stopped responding while it ran",
+	"backend.stored.backupTimeout": "The backup did not finish within {minutes} {minutes|minute|minutes} and was stopped (BACKUP_COMMAND_TIMEOUT_MINUTES sets the limit)",
 	"backend.stored.vpsBackupWorkerLost": "Abandoned: the worker stopped responding while it ran",
 	"backend.stored.backupRecordMissing": "The backup record does not exist or belongs to another customer than the job",
 	"backend.stored.backupEndedAs": "The backup ended as “{status}”",

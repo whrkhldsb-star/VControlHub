@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "@/lib/http/api-client";
 import { APP_TIME_ZONE, zonedDateTimeToDate } from "@/lib/datetime/time-zone";
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { MigrationWizardPanel } from "../migration-wizard-panel";
 
 const { loadOffsiteConfigMock, coverageMock, refresh } = vi.hoisted(() => ({
@@ -218,6 +219,17 @@ describe("BackupsPage", () => {
     expect(screen.getByRole("button", { name: "重试备份" })).toBeInTheDocument();
     // Said once above the list (see the test before this one), not under each of the two records.
     expect(screen.getAllByText("将历史等待中或失败记录标记为已作废，不删除备份审计记录。")).toHaveLength(1);
+  });
+
+  it("says why a backup failed in the language of the page, in the summary and in its record", async () => {
+    const { listBackupRecords } = await import("@/lib/backup/service");
+    const records = await listBackupRecords();
+    const failed = records.filter((record) => record.id === "bak-failed")
+      .map((record) => ({ ...record, errorMessage: encodeStructuredMessage({ code: "backend.stored.backupTimeout", params: { minutes: 120 } }) }));
+    vi.mocked(listBackupRecords).mockResolvedValueOnce(failed as typeof records);
+    await act(async () => { render(await BackupsPage({})); });
+    expect(screen.getAllByText(/备份在 120 分钟内没有完成，已被终止/)).toHaveLength(2);
+    expect(document.body).not.toHaveTextContent("vch:msg");
   });
 
   it("says which local storage directories its backups do not hold", async () => {

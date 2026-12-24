@@ -50,6 +50,7 @@ vi.mock("@/lib/scheduled-task/service", () => ({
 }));
 vi.mock("@/lib/command-template/service", () => ({ listTemplates: mocks.listTemplates, seedBuiltinTemplates: vi.fn() }));
 
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { executeServerlessQuery } from "../hosted-safe-queries";
 
 type Scope = { userId: string; roles: never; currentTeamId: string | null };
@@ -136,6 +137,11 @@ describe("executeServerlessQuery", () => {
 					where: expect.objectContaining({ type: "DATABASE", status: "FAILED" }),
 				}),
 			);
+		});
+
+		it("tells the model why a backup failed as a sentence", async () => {
+			mocks.backupFindMany.mockResolvedValue([{ id: "b1", createdAt: new Date(), errorMessage: encodeStructuredMessage({ code: "backend.stored.backupTimeout", params: { minutes: 120 } }) }]);
+			expect(await call("list_backups")).toMatchObject({ data: { backups: [{ errorMessage: expect.stringMatching(/^备份在 120 分钟内没有完成/) }] } });
 		});
 
 		it("omits a blank filter rather than matching an empty string", async () => {
