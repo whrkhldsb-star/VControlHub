@@ -11,6 +11,8 @@ const watches = added.mock.calls.filter(([type]) => type === "popstate").length;
 
 const heard = vi.fn();
 beforeEach(() => {
+	// On top of the history: what an earlier test went back from still counts in its length.
+	window.history.pushState(null, "", "/");
 	window.addEventListener("popstate", heard);
 });
 afterEach(() => {

@@ -45,9 +45,7 @@ const defaultServer = {
 };
 
 vi.mock("next/headers", () => ({
-  cookies: vi.fn().mockResolvedValue({
-    get: vi.fn().mockReturnValue({ value: "test-session-token" }),
-  }),
+  cookies: async () => ({ get: () => ({ value: "test-session-token" }) }),
 }));
 
 vi.mock("next/navigation", () => ({
@@ -56,29 +54,15 @@ vi.mock("next/navigation", () => ({
 }));
 
 vi.mock("@/lib/auth/require-session", () => ({
-  requireSession: vi.fn().mockResolvedValue({
-    userId: "u_1",
-    username: "admin",
-    roles: ["admin"],
-    mustChangePassword: false,
-  }),
+  requireSession: async () => ({ userId: "u_1", username: "admin", roles: ["admin"], mustChangePassword: false }),
 }));
 
 vi.mock("@/lib/auth/authorization", () => ({
-  sessionHasPermission: vi.fn().mockReturnValue(true),
+  sessionHasPermission: vi.fn(() => true),
 }));
 
 vi.mock("../actions-form-options", () => ({
-  getServerFormOptions: vi.fn().mockResolvedValue({
-    sshKeys: [
-      {
-        id: "key_1",
-        name: "prod-root-key",
-        fingerprint: "SHA256:abc",
-        description: null,
-      },
-    ],
-  }),
+  getServerFormOptions: async () => ({ sshKeys: [{ id: "key_1", name: "prod-root-key", fingerprint: "SHA256:abc", description: null }] }),
 }));
 
 vi.mock("../server-create-form", () => ({
@@ -340,7 +324,7 @@ describe("ServersPage", () => {
     renderPage(await ServersPage({}));
     await waitForAutoProbePreferences();
     await user.click(screen.getByRole("button", { name: /查看详情/ }));
-    await user.click(screen.getByRole("button", { name: "运行实时探测" }));
+    await user.click(await screen.findByRole("button", { name: "运行实时探测" }));
 
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/servers/monitor?serverId=srv_1",
@@ -370,7 +354,7 @@ describe("ServersPage", () => {
     renderPage(await ServersPage({}));
     await waitForAutoProbePreferences();
     await user.click(screen.getByRole("button", { name: /查看详情/ }));
-    await user.click(screen.getByRole("button", { name: "运行实时探测" }));
+    await user.click(await screen.findByRole("button", { name: "运行实时探测" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("失败：连接失败: timeout");
     expect(screen.getByText("状态与最近测量")).toBeInTheDocument();

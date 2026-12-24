@@ -88,26 +88,27 @@ function upstreamResponse(content: string): Response {
   );
 }
 
-describe("createAiChatResponse", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    mocks.getConversationById.mockResolvedValue(conversation);
-    mocks.createMessage.mockResolvedValue({ id: "user-message-1" });
-    mocks.buildKnowledgeContextForPrompt.mockResolvedValue({ context: "" });
-    mocks.getOpenAIToolsFormat.mockReturnValue([]);
-    mocks.parseToolCall.mockReturnValue(null);
-    mocks.sendChatRequest.mockResolvedValue({
-      response: upstreamResponse("hello"),
-      providerType: "OPENAI",
-      startTime: Date.now(),
-    });
-    mocks.prisma.aiMessage.create.mockResolvedValue({ id: "assistant-message-1" });
-    mocks.prisma.aiMessage.deleteMany.mockResolvedValue({ count: 1 });
-    mocks.prisma.aiHostedAction.update.mockResolvedValue({ id: "action-1" });
-    mocks.prisma.server.count.mockResolvedValue(1);
-    mocks.prisma.$transaction.mockResolvedValue([]);
+/** A conversation whose model answers "hello": every test starts from it. */
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.getConversationById.mockResolvedValue(conversation);
+  mocks.createMessage.mockResolvedValue({ id: "user-message-1" });
+  mocks.buildKnowledgeContextForPrompt.mockResolvedValue({ context: "" });
+  mocks.getOpenAIToolsFormat.mockReturnValue([]);
+  mocks.parseToolCall.mockReturnValue(null);
+  mocks.sendChatRequest.mockResolvedValue({
+    response: upstreamResponse("hello"),
+    providerType: "OPENAI",
+    startTime: Date.now(),
   });
+  mocks.prisma.aiMessage.create.mockResolvedValue({ id: "assistant-message-1" });
+  mocks.prisma.aiMessage.deleteMany.mockResolvedValue({ count: 1 });
+  mocks.prisma.aiHostedAction.update.mockResolvedValue({ id: "action-1" });
+  mocks.prisma.server.count.mockResolvedValue(1);
+  mocks.prisma.$transaction.mockResolvedValue([]);
+});
 
+describe("createAiChatResponse", () => {
   function repeatedTools(batchSize: number) {
     let sequence = 0;
     mocks.getConversationById.mockResolvedValue({ ...conversation, hostingEnabled: true });

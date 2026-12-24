@@ -313,6 +313,7 @@ describe("scheduled task service", () => {
     }]);
     mockPrisma.scheduledTaskRun.updateMany.mockResolvedValue({ count: 1 });
     mockPrisma.scheduledTask.updateMany.mockResolvedValue({ count: 1 });
+    mockPrisma.scheduledTask.update.mockResolvedValue({ id: "task1" });
 
     await expect(service.reconcileScheduledTaskRuns()).resolves.toEqual({
       inspected: 1,

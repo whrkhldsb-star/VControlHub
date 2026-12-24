@@ -382,6 +382,7 @@ describe("S5-P1-4 · /api/docker/containers protects VControlHub's own container
     vi.setSystemTime(Date.now() + ++minute * 120_000);
     process.env.HOSTNAME = "0123456789ab";
     mocks.requireApiPermission.mockResolvedValue({ session });
+    mocks.assertServerTeamAccess.mockResolvedValue({ ok: true as const, server: { id: "srv", teamId: "team-a" } });
   });
   afterEach(() => {
     vi.useRealTimers();

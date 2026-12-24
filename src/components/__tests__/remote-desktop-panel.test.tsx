@@ -1,6 +1,6 @@
 import { createRef } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { instruction, GuacParser } from "@/lib/rdp/protocol";
 import { RemoteDesktopPanel, type RemoteDesktopPanelHandle } from "../remote-desktop-panel";
 
@@ -24,6 +24,8 @@ class Socket {
   close = vi.fn();
   constructor(readonly url: string, readonly protocol: string) { Socket.instances.push(this); }
 }
+// A session loads the protocol client when it connects first, which no fake clock waits for.
+beforeAll(async () => { await import("guacamole-common-js"); });
 beforeEach(() => {
   Socket.instances = [];
   vi.stubGlobal("WebSocket", Socket);

@@ -1,4 +1,4 @@
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 const s = vi.hoisted(() => ({ cursor: 0, writes: [] as Array<{ where: Record<string, unknown>; data: Record<string, unknown> }>, now: Date.now(), sql: [] as string[], values: [] as unknown[][] }));
 vi.mock("@/lib/db", () => ({ prisma: { $transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn({
   agentInstallSlot: { findFirst: async () => null },
@@ -9,6 +9,7 @@ vi.mock("@/lib/db", () => ({ prisma: { $transaction: async (fn: (tx: unknown) =>
 vi.mock("@/lib/ssh/client", () => ({ buildSshParamsFromServer: vi.fn(), execRemoteCommand: vi.fn() }));
 const { claimNextServerAgentJob } = await import("../agent-service");
 const { DB_UTC_NOW } = await import("@/lib/db/utc-now");
+beforeEach(() => { Object.assign(s, { cursor: 0, writes: [], sql: [], values: [] }); });
 it("never dispatches the expired entry after the bounded sweep", async () => {
   expect(await claimNextServerAgentJob("s", "digest")).toEqual({ status: "idle" });
   expect(s.writes.filter((w) => w.data.status === "CANCELLED" && w.where.id)).toHaveLength(20);
@@ -16,7 +17,8 @@ it("never dispatches the expired entry after the bounded sweep", async () => {
 });
 // "createdAt" holds UTC wall time. Compared with a bare now() (a timestamptz) it is read in the session's zone, and
 // on a database set to Asia/Shanghai every job with less than eight hours to live looked expired.
-it("looks past the backlog with the job's age measured against UTC wall time", () => {
+it("looks past the backlog with the job's age measured against UTC wall time", async () => {
+  await claimNextServerAgentJob("s", "digest");
   expect(s.sql).toHaveLength(1);
   // The clock is the shared DB_UTC_NOW fragment, (NOW() AT TIME ZONE 'UTC'), bound as the last value after ">".
   expect(s.sql[0]).toMatch(/> \?\s*ORDER BY/);

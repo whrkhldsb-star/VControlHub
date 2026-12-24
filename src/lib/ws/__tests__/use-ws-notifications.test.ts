@@ -45,21 +45,15 @@ function installFakeWebSocket() {
 beforeEach(() => {
   vi.useFakeTimers();
   installFakeWebSocket();
-  Object.defineProperty(document, "cookie", {
-    configurable: true,
-    get: () => "vcontrolhub_session=cookie-token-abc",
-  });
+  document.cookie = "vcontrolhub_session=cookie-token-abc";
 });
 
 afterEach(() => {
+  resetWsClientStoreForTests();
   vi.useRealTimers();
-  Object.defineProperty(document, "cookie", {
-    configurable: true,
-    get: () => "",
-  });
 });
 
-import { useWsClientSnapshot } from "@/lib/ws/ws-client-store";
+import { resetWsClientStoreForTests, useWsClientSnapshot } from "@/lib/ws/ws-client-store";
 
 describe("useWsClientSnapshot", () => {
   it("starts with default values", () => {

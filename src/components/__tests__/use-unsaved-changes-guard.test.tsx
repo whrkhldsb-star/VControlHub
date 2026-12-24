@@ -30,6 +30,8 @@ describe("useUnsavedChangesGuard", () => {
   // Unmounting a dirty form steps back over its extra history entry; in
   // jsdom that popstate would arrive during the next test. Here it arrives at once.
   beforeEach(() => {
+    // On top of the history: what an earlier test went back from still counts in its length.
+    window.history.pushState(null, "", window.location.href);
     vi.spyOn(window.history, "back").mockImplementation(landBelow);
   });
 

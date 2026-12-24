@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const {
 	assertStorageAccessMock,
 	connectMock,
-	endMock,
+	ssh,
 	prismaMock,
 	requireApiPermissionMock,
 	sftpCreateReadStreamMock,
@@ -16,7 +16,7 @@ const {
 } = vi.hoisted(() => ({
 	assertStorageAccessMock: vi.fn(() => Promise.resolve({ allowed: true })),
 	connectMock: vi.fn(),
-	endMock: vi.fn(),
+	ssh: { end: vi.fn() },
 	prismaMock: {
 		fileEntry: { findFirst: vi.fn() },
 		storageNode: {
@@ -46,7 +46,7 @@ vi.mock("ssh2", async () => {
 				queueMicrotask(() => this.emit("ready"));
 			}
 			sftp = openSubsystem;
-			end = endMock;
+			end = ssh.end;
 		},
 	};
 });
@@ -118,6 +118,8 @@ describe("/api/storage/sftp-download", () => {
 	afterEach(() => vi.useRealTimers());
 	beforeEach(() => {
 		vi.clearAllMocks();
+		// One for each test: a download another test left unread closes its connection later.
+		ssh.end = vi.fn();
 		requireApiPermissionMock.mockResolvedValue({ session });
 		prismaMock.storageNode.findUnique.mockResolvedValue(sftpNode);
 		prismaMock.storageNode.findFirst.mockResolvedValue(sftpNode);
@@ -180,7 +182,7 @@ describe("/api/storage/sftp-download", () => {
 			if (reason === "cancel") controller.abort();
 			else await vi.advanceTimersByTimeAsync(15_000);
 			expect((await pending).status).toBe(502);
-			expect(endMock).toHaveBeenCalledOnce();
+			expect(ssh.end).toHaveBeenCalledOnce();
 			expect(closeHandle).toHaveBeenCalledTimes(step === "fstat" ? 1 : 0);
 			expect(sftpCreateReadStreamMock).not.toHaveBeenCalled();
 		}
@@ -191,7 +193,7 @@ describe("/api/storage/sftp-download", () => {
 		sftpCreateReadStreamMock.mockReturnValueOnce(source);
 		const response = await GET(new Request("https://example.com/api/storage/sftp-download?nodeId=node_1&path=test.txt"));
 		await response.body!.cancel();
-		await vi.waitFor(() => expect(endMock).toHaveBeenCalledOnce());
+		await vi.waitFor(() => expect(ssh.end).toHaveBeenCalledOnce());
 		expect(source.destroyed).toBe(true);
 	});
 
@@ -200,7 +202,7 @@ describe("/api/storage/sftp-download", () => {
 		sftpCreateReadStreamMock.mockReturnValueOnce(source);
 		const response = await GET(new Request("https://example.com/api/storage/sftp-download?nodeId=node_1&path=test.txt"));
 		await response.body!.cancel();
-		await vi.waitFor(() => expect(endMock).toHaveBeenCalledOnce());
+		await vi.waitFor(() => expect(ssh.end).toHaveBeenCalledOnce());
 		expect(() => {
 			source.emit("error", new Error("No response from server (READ)"));
 			source.emit("error", new Error("No response from server (CLOSE)"));
@@ -251,7 +253,7 @@ describe("/api/storage/sftp-download", () => {
 		expect(response.status).toBe(416);
 		expect(response.headers.get("content-range")).toBe("bytes */12");
 		expect(sftpCreateReadStreamMock).not.toHaveBeenCalled();
-		expect(endMock).toHaveBeenCalled();
+		expect(ssh.end).toHaveBeenCalled();
 	});
 
 	it("rejects a padded final name before the query can trim it or open SSH", async () => {

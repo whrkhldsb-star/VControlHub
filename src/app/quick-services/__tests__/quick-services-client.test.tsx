@@ -307,7 +307,7 @@ describe("QuickServicesClient", () => {
 		render(<QuickServicesClient canManage canManageHubHost />);
 		await user.click(await screen.findByRole("tab", { name: /已安装/ }));
 		await user.click(screen.getByRole("button", { name: "卸载" }));
-		await user.click(screen.getByRole("button", { name: "确认卸载" }));
+		await user.click(await screen.findByRole("button", { name: "确认卸载" }));
 
 		await waitFor(() => {
 			expect(api.delete).toHaveBeenCalledWith("/api/quick-services/alist", {
@@ -327,7 +327,7 @@ describe("QuickServicesClient", () => {
 		render(<QuickServicesClient canManage canManageHubHost />);
 		await user.click(await screen.findByRole("tab", { name: /已安装/ }));
 		await user.click(screen.getByRole("button", { name: "卸载" }));
-		const dialog = screen.getByRole("dialog", { name: "确认卸载快捷服务" });
+		const dialog = await screen.findByRole("dialog", { name: "确认卸载快捷服务" });
 		await user.click(within(dialog).getByLabelText(/同时删除数据目录/));
 		await user.click(within(dialog).getByRole("button", { name: "确认卸载" }));
 
@@ -361,7 +361,7 @@ describe("QuickServicesClient", () => {
 		await user.click(await screen.findByRole("tab", { name: /已安装/ }));
 		await user.click(screen.getByRole("button", { name: "更新" }));
 
-		const dialog = screen.getByRole("dialog", { name: "确认更新配置" });
+		const dialog = await screen.findByRole("dialog", { name: "确认更新配置" });
 		expect(dialog).toHaveTextContent("xhofe/alist:latest");
 		expect(dialog).toHaveTextContent("容器 5244 → 宿主机 5244");
 		expect(dialog).toHaveTextContent("/opt/alist/data → /opt/alist/data");
@@ -390,7 +390,7 @@ describe("QuickServicesClient", () => {
 		expect(screen.getByText("安装前配置预览")).toBeInTheDocument();
 		await user.click(screen.getByRole("button", { name: "下一步" }));
 
-		const dialog = screen.getByRole("dialog", { name: "确认安装配置" });
+		const dialog = await screen.findByRole("dialog", { name: "确认安装配置" });
 		expect(dialog).toHaveTextContent("环境变量：2 个键");
 		await user.click(within(dialog).getByRole("button", { name: "取消" }));
 
@@ -413,7 +413,7 @@ describe("QuickServicesClient", () => {
 		await waitFor(() => expect(screen.getByText("可用")).toBeInTheDocument());
 		await user.click(screen.getByRole("button", { name: "下一步" }));
 
-		const dialog = screen.getByRole("dialog", { name: "确认安装配置" });
+		const dialog = await screen.findByRole("dialog", { name: "确认安装配置" });
 		expect(dialog).toHaveTextContent("公开端口不会经过 VControlHub 登录鉴权");
 		expect(api.post).not.toHaveBeenCalled();
 		await user.click(within(dialog).getByRole("button", { name: "确认安装" }));
@@ -436,7 +436,7 @@ describe("QuickServicesClient", () => {
 		await user.click(screen.getByRole("button", { name: "删除" }));
 
 		expect(confirmSpy).not.toHaveBeenCalled();
-		const dialog = screen.getByRole("dialog", { name: "确认删除应用源" });
+		const dialog = await screen.findByRole("dialog", { name: "确认删除应用源" });
 		expect(dialog).toHaveTextContent("LinuxServer.io");
 
 		await user.click(within(dialog).getByRole("button", { name: "取消" }));
