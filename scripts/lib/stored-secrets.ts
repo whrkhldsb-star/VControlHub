@@ -12,6 +12,8 @@
  * no longer opens, would make a credential unreadable for good. A value that does not open stops the step, named by table, column and row id,
  * never by its value. Rows are rewritten in batches, each by a compare-and-swap on the value read; a second run finds
  * nothing to do and needs no key. Nothing secret is logged.
+ *
+ * compat(remove by 2027-06-30): for installations and backups from before 0.2.0; the three-segment form ends that day.
  */
 import type { Prisma } from "@prisma/client";
 import type { ClientBase } from "pg";
