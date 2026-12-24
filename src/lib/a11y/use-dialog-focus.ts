@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, type RefObject } from "react";
+import { isImeComposition } from "@/lib/ui/keyboard";
 import { openLayer } from "./layers";
 
 const FOCUSABLE_SELECTOR = [
@@ -81,7 +82,8 @@ export function useDialogFocus<TElement extends HTMLElement>({
 		}, 0);
 
 		const handleKeyDown = (event: KeyboardEvent) => {
-			if (!isTopDialog()) return;
+			// Escape gives up a word being composed: that key is the input method's.
+			if (!isTopDialog() || isImeComposition({ nativeEvent: event, keyCode: event.keyCode })) return;
 			const dialog = dialogRef.current;
 			if (!dialog) return;
 

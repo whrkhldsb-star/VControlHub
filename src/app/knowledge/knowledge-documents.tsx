@@ -4,6 +4,7 @@ import { ActionButton } from "@/components/action-button";
 import { SurfacePanel } from "@/components/page-shell";
 import { useToast } from "@/components/toast-provider";
 import { Dialog } from "@/components/ui/dialog";
+import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { FormField, Notice } from "@/components/ui-primitives";
 import type { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { api } from "@/lib/http/api-client";
@@ -210,6 +211,10 @@ export function useDocumentEditor({ canManage, library, actions }: DocumentProps
   const { loadDetail, loadBases } = library;
   const { run, busyKey: busy } = actions;
   const [editor, setEditor] = useState<DocumentEditor | null>(null);
+  const { requestDiscard, discardDialog } = useUnsavedChangesGuard({
+    dirty: Boolean(editor?.original && (editor.title !== editor.original.title || editor.content !== editor.original.content)),
+    onDiscard: () => setEditor(null),
+  });
 
   async function openDocument(doc: Pick<DocumentRow, "id" | "title">) {
     const pending = { id: doc.id, title: doc.title, content: "", original: null, loading: true, error: null };
@@ -250,7 +255,7 @@ export function useDocumentEditor({ canManage, library, actions }: DocumentProps
     <Dialog
       open
       size="xl"
-      onClose={() => setEditor(null)}
+      onClose={requestDiscard}
       busy={busy === `edit-doc-${editor.id}`}
       title={t(canManage ? "knowledgePage.editDocumentTitle" : "knowledgePage.viewDocumentTitle")}
       closeLabel={t("common.close")}
@@ -278,5 +283,5 @@ export function useDocumentEditor({ canManage, library, actions }: DocumentProps
     </Dialog>
   ) : null;
 
-  return { openDocument, editorDialog };
+  return { openDocument, editorDialog: <>{editorDialog}{discardDialog}</> };
 }

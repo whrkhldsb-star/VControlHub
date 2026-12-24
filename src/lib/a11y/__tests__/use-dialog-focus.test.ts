@@ -70,6 +70,11 @@ describe("useDialogFocus", () => {
     act(() => {
       result.current.current = container;
     });
+    // The input method's own Escape gives up the word being composed, not the dialog.
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", isComposing: true }));
+    });
+    expect(onClose).not.toHaveBeenCalled();
     act(() => {
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     });

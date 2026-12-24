@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({ addToast: vi.fn() }));
 
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), delete: vi.fn() }));
 vi.mock("@/lib/http/api-client", () => ({ api }));
+vi.mock("next/navigation", async (importOriginal) => ({ ...(await importOriginal<typeof import("next/navigation")>()), useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/components/toast-provider", () => ({ useToast: () => ({ addToast: mocks.addToast }) }));
 // Interpolate the vars: several aria-labels are only distinguishable by them
 // (`deleteBaseAria` includes the base name), and dropping them makes every row's
@@ -375,6 +376,12 @@ describe("KnowledgeClient — S1-P2-9", () => {
     // Nothing changed yet: nothing to save.
     expect(within(dialog).getByRole("button", { name: "common.saveChanges" })).toBeDisabled();
     fireEvent.change(content, { target: { value: "systemctl reload nginx" } });
+    // Escape asks first: the text typed here is nowhere else.
+    fireEvent.keyDown(window, { key: "Escape" });
+    const question = (await screen.findAllByRole("dialog")).at(-1)!;
+    expect(question).not.toBe(dialog);
+    fireEvent.click(within(question).getAllByRole("button")[0]!);
+    expect(content.value).toBe("systemctl reload nginx");
     fireEvent.click(within(dialog).getByRole("button", { name: "common.saveChanges" }));
     await waitFor(() => expect(post()).toContainEqual({ action: "update_document", documentId: "doc_1", content: "systemctl reload nginx" }));
   });
