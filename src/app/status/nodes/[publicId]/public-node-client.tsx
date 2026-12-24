@@ -15,6 +15,7 @@ import { LanguageToggle } from "@/components/language-toggle";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { SegmentedControl } from "@/components/ui-primitives";
 import { useUrlQueryState } from "@/lib/hooks/use-url-query-state";
+import { useResourcePolling } from "@/lib/http/use-resource-polling";
 import { api, ApiError } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { formatAge, formatDuration, formatIecBytes, formatIecRate, formatLatency, formatPercent } from "@/lib/public-status/format";
@@ -23,9 +24,8 @@ import type { PublicAvailabilityWindow, PublicBoardQuery, PublicHistoryRange, Pu
 import { CountryFlag, ExpiryBadge, OsMark, PriceBadge, TagChip, UsageMeter } from "../../board-visuals";
 import { Direction, nodeQuotaPercent, quotaModeLabel, systemLine } from "../../board-nodes";
 import { getUptimeColorClass, MIN_SAMPLE_COVERAGE } from "../../uptime-presentation";
-import { NodeFreshness, StatusPill, accentStyle } from "../../public-board-parts";
+import { NodeFreshness, PUBLIC_POLLING, StatusPill, accentStyle } from "../../public-board-parts";
 import { TimeSeriesChart, type ChartSeries } from "@/components/charts/time-series-chart";
-import { usePublicPolling } from "../../use-public-polling";
 
 type T = (key: string, vars?: Record<string, string | number>) => string;
 type Locale = "zh" | "en";
@@ -198,24 +198,23 @@ function LiveNode({ initial, initialRange, boardQuery = DEFAULT_BOARD_QUERY, pre
 			throw error;
 		}
 	}, [withdraw]);
-	const detailFetcher = useCallback(
-		(signal: AbortSignal) => read<PublicNodeDetailResponse>(`/api/status/nodes/${id}${suffix ? `?${suffix}` : ""}`, signal),
-		[id, suffix, read],
-	);
-	const detailPoll = usePublicPolling({ initial, key: id, intervalMs: initial.site.refreshSeconds * 1000, fetcher: detailFetcher, initialFresh: true });
+	const detailPoll = useResourcePolling({
+		key: id,
+		initialData: initial,
+		intervalSeconds: initial.site.refreshSeconds,
+		...PUBLIC_POLLING,
+		fetcher: (signal) => read<PublicNodeDetailResponse>(`/api/status/nodes/${id}${suffix ? `?${suffix}` : ""}`, signal),
+	});
+	const detail = detailPoll.data ?? initial;
+	const refreshedAt = detailPoll.updatedAt ?? Date.parse(initial.generatedAt);
 
-	const historyFetcher = useCallback(
-		(signal: AbortSignal) => read<PublicHistoryResponse>(`/api/status/nodes/${id}/history?range=${range}${suffix ? `&${suffix}` : ""}`, signal),
-		[id, range, suffix, read],
-	);
-	const historyPoll = usePublicPolling<PublicHistoryResponse | null>({
-		initial: null,
-		key: `${id}:${range}:${detailPoll.data.site.metrics.join(",")}`,
-		intervalMs: Math.max(60, initial.site.refreshSeconds) * 1000,
-		fetcher: historyFetcher,
+	const historyPoll = useResourcePolling({
+		key: `${id}:${range}:${detail.site.metrics.join(",")}`,
+		intervalSeconds: Math.max(60, initial.site.refreshSeconds),
+		...PUBLIC_POLLING,
+		fetcher: (signal) => read<PublicHistoryResponse>(`/api/status/nodes/${id}/history?range=${range}${suffix ? `&${suffix}` : ""}`, signal),
 	});
 
-	const detail = detailPoll.data;
 	const node = detail.node;
 	const m = node.metrics;
 	const metrics = detail.site.metrics;
@@ -309,14 +308,14 @@ function LiveNode({ initial, initialRange, boardQuery = DEFAULT_BOARD_QUERY, pre
 			{node.note ? <p className="whitespace-pre-line text-sm text-[var(--text-secondary)]">{node.note}</p> : null}
 			{detailPoll.error ? (
 				<div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--warning-border)] bg-[var(--warning-bg)] px-3 py-2 text-sm text-[var(--warning)]">
-					<span>{t("publicStatus.refreshFailed", { age: formatAge(new Date(detailPoll.refreshedAt).toISOString(), nowMs, locale) })}</span>
+					<span>{t("publicStatus.refreshFailed", { age: formatAge(new Date(refreshedAt).toISOString(), nowMs, locale) })}</span>
 					<ActionButton size="xs" variant="outline" onClick={detailPoll.refresh}>{t("publicStatus.retry")}</ActionButton>
 				</div>
 			) : null}
 			<p className="text-xs text-[var(--text-muted)]">
 				<NodeFreshness node={node} nowMs={nowMs} locale={locale} t={t} />
 				{node.reportIntervalSeconds ? ` · ${t("publicStatus.node.interval", { seconds: node.reportIntervalSeconds })}` : ""}
-				{` · ${t("publicStatus.summary.pageRefreshed", { age: formatAge(new Date(detailPoll.refreshedAt).toISOString(), nowMs, locale) })}`}
+				{` · ${t("publicStatus.summary.pageRefreshed", { age: formatAge(new Date(refreshedAt).toISOString(), nowMs, locale) })}`}
 			</p>
 
 			<section aria-label={t("publicStatus.detail.current")} className="grid grid-cols-2 gap-2 md:grid-cols-4">

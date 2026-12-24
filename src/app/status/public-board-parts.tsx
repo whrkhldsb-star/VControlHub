@@ -11,6 +11,12 @@ import type { Tone } from "@/lib/ui/classes";
 type T = (key: string, vars?: Record<string, string | number>) => string;
 type Locale = "zh" | "en";
 
+/**
+ * How the anonymous pages poll: a refused or unanswered request waits twice as long each time, up to five minutes,
+ * and one that hangs is given up after ten seconds.
+ */
+export const PUBLIC_POLLING = { maxBackoffSeconds: 300, timeoutMs: 10_000 } as const;
+
 export const ACCENT_VARS: Record<string, string> = {
 	default: "var(--accent)",
 	indigo: "var(--indigo)",

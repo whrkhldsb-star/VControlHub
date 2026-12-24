@@ -5,7 +5,7 @@
  * from the same projection; this component keeps it fresh by polling
  * `/api/status/board` — the only endpoint it calls.
  */
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { ActionButton, ButtonLink } from "@/components/action-button";
 import { ArrowDown, ArrowUp, Search } from "@/components/icons";
@@ -18,6 +18,7 @@ import { UI_INPUT } from "@/lib/ui/classes";
 import { useBrowserStorageSnapshot } from "@/lib/hooks/use-browser-storage-snapshot";
 import { api, ApiError } from "@/lib/http/api-client";
 import { useUrlQueryState } from "@/lib/hooks/use-url-query-state";
+import { useResourcePolling } from "@/lib/http/use-resource-polling";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { formatAge } from "@/lib/public-status/format";
 import { BOARD_SORTS, BOARD_STATUS_FILTERS, DEFAULT_PAGE_SIZE, PAGE_SIZE_OPTIONS, boardLinkSuffix, parseBoardQuery } from "@/lib/public-status/query";
@@ -25,8 +26,7 @@ import type { PublicBoardResponse } from "@/lib/public-status/types";
 import { NodeCard } from "./board-node-card";
 import { NodeTable } from "./board-node-table";
 import { BoardSummary, SUMMARY_TILES, type SummaryTile } from "./board-summary";
-import { accentStyle } from "./public-board-parts";
-import { usePublicPolling } from "./use-public-polling";
+import { PUBLIC_POLLING, accentStyle } from "./public-board-parts";
 
 const VIEW_KEY = "vch.publicStatus.view";
 const TILES_KEY = "vch.publicStatus.hiddenTiles";
@@ -77,8 +77,12 @@ function LiveBoard({ initial, preview, signedIn, canManageBoard = false, withdra
 	const searchRef = useRef<HTMLInputElement>(null);
 	const [nowMs, setNowMs] = useState(() => Date.parse(initial.generatedAt));
 
-	const fetcher = useCallback(
-		async (signal: AbortSignal) => {
+	const polling = useResourcePolling({
+		key: linkSuffix,
+		initialData: initial,
+		intervalSeconds: initial.site.refreshSeconds,
+		...PUBLIC_POLLING,
+		fetcher: async (signal) => {
 			try {
 				return await api.get<PublicBoardResponse>(`/api/status/board${linkSuffix}`, { signal, cache: "no-store" });
 			} catch (error) {
@@ -86,16 +90,9 @@ function LiveBoard({ initial, preview, signedIn, canManageBoard = false, withdra
 				throw error;
 			}
 		},
-		[linkSuffix, withdraw],
-	);
-	const polling = usePublicPolling({
-		initial,
-		key: linkSuffix,
-		intervalMs: initial.site.refreshSeconds * 1000,
-		fetcher,
-		initialFresh: true,
 	});
-	const board = polling.data;
+	const board = polling.data ?? initial;
+	const refreshedAt = polling.updatedAt ?? Date.parse(initial.generatedAt);
 	// The rows still describe the last response while a page is loading.
 	// Navigate from the requested page, bounded by the latest page count.
 	const requestedPage = Math.min(query.page, board.totalPages);
@@ -178,10 +175,10 @@ function LiveBoard({ initial, preview, signedIn, canManageBoard = false, withdra
 				<Notice tone="warning" role="alert">
 					<div className="flex flex-wrap items-center justify-between gap-2">
 						<span>
-							{t("publicStatus.refreshFailed", { age: formatAge(new Date(polling.refreshedAt).toISOString(), nowMs, locale) })}
+							{t("publicStatus.refreshFailed", { age: formatAge(new Date(refreshedAt).toISOString(), nowMs, locale) })}
 							{polling.nextAttemptAt ? `${locale === "en" ? " " : ""}${t("publicStatus.retryIn", { seconds: Math.max(1, Math.round((polling.nextAttemptAt - nowMs) / 1000)) })}` : ""}
 						</span>
-						<ActionButton size="xs" variant="outline" onClick={polling.refresh} loading={polling.loading}>{t("publicStatus.retry")}</ActionButton>
+						<ActionButton size="xs" variant="outline" onClick={polling.refresh} loading={polling.refreshing}>{t("publicStatus.retry")}</ActionButton>
 					</div>
 				</Notice>
 			) : null}
@@ -197,7 +194,7 @@ function LiveBoard({ initial, preview, signedIn, canManageBoard = false, withdra
 				summary={board.summary}
 				metrics={site.metrics}
 				nowMs={nowMs}
-				refreshedAt={polling.refreshedAt}
+				refreshedAt={refreshedAt}
 				generatedAtMs={Date.parse(initial.generatedAt)}
 				locale={locale}
 				t={t}
@@ -283,7 +280,7 @@ function LiveBoard({ initial, preview, signedIn, canManageBoard = false, withdra
 						) : null}
 						<p className="text-xs text-[var(--text-muted)]" aria-live="polite">
 							{t("publicStatus.resultCount", { from: firstIndex, to: lastIndex, filtered: board.filteredTotal, total: board.summary.total })}
-							{polling.loading ? ` · ${t("publicStatus.refreshing")}` : ""}
+							{polling.refreshing ? ` · ${t("publicStatus.refreshing")}` : ""}
 						</p>
 					</section>
 
