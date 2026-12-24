@@ -133,12 +133,8 @@ export function createStreamingResponse(input: ChatStreamInput): Response {
         if (streamError && !protectedInputs) send(streamError);
 
         result.toolCalls = tools.takeCalls(result.toolCalls);
-        const clampedContent = result.content.length > MAX_PERSISTED_ASSISTANT_CHARS
-          ? result.content.slice(0, MAX_PERSISTED_ASSISTANT_CHARS)
-          : result.content;
-        const clampedReasoning = result.reasoning && result.reasoning.length > MAX_PERSISTED_ASSISTANT_CHARS
-          ? result.reasoning.slice(0, MAX_PERSISTED_ASSISTANT_CHARS)
-          : result.reasoning;
+        const clampedContent = result.content.slice(0, MAX_PERSISTED_ASSISTANT_CHARS);
+        const clampedReasoning = result.reasoning.slice(0, MAX_PERSISTED_ASSISTANT_CHARS);
         const assistant = await withChatGeneration(input.conversationId, input.userMessageId, async (tx) => {
           if (protectedInputs) await revalidateResults(tx);
           return tx.aiMessage.create({
