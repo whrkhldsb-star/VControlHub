@@ -14,12 +14,12 @@ const { mockPrisma } = vi.hoisted(() => ({
     ticketComment: { create: vi.fn() },
     server: { findFirst: vi.fn() },
     commandRequest: { findFirst: vi.fn() },
-    itsmConnection: { findMany: vi.fn().mockResolvedValue([]) },
+    itsmConnection: { findMany: vi.fn<(...args: any[]) => any>(async () => []) },
     ticketEscalation: { create: vi.fn() },
     // The people on a ticket are told about its changes (./notify). Every account asked for here may take a
     // ticket: who may is covered by __tests__/assignee-eligibility.test.ts.
-    user: { findMany: vi.fn().mockResolvedValue([]), findFirst: vi.fn(async () => ({ id: "assignable" })) },
-    notification: { createManyAndReturn: vi.fn().mockResolvedValue([]) },
+    user: { findMany: vi.fn<(...args: any[]) => any>(async () => []), findFirst: vi.fn(async () => ({ id: "assignable" })) },
+    notification: { createManyAndReturn: vi.fn<(...args: any[]) => any>(async () => []) },
   },
 }));
 // Status changes commit with their timeline line; the mock runs the transaction on itself.

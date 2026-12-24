@@ -25,8 +25,8 @@ const {
   lockStorageFileOverwriteMock: vi.fn(async () => async () => {}),
   transactionMock: vi.fn(function<T>(this: unknown, callback: (tx: unknown) => T) { return callback(this); }),
   mediaDeleteManyMock: vi.fn(),
-  fileEntryDeleteManyMock: vi.fn().mockResolvedValue({ count: 1 }),
-  readEntryMock: vi.fn().mockResolvedValue({ storageVersion: "linked-local:original" }),
+  fileEntryDeleteManyMock: vi.fn(async () => ({ count: 1 })),
+  readEntryMock: vi.fn(async () => ({ storageVersion: "linked-local:original" })),
   deleteBackingObjectMock: vi.fn(),
   renameBackingObjectMock: vi.fn(async (_input: { oldRelativePath: string }) => {}),
   requireApiSessionMock: vi.fn(),
@@ -48,7 +48,7 @@ vi.mock("@/lib/auth/authorization", () => ({
 }));
 vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: vi.fn() }));
 vi.mock("@/lib/storage/file-overwrite-lock", () => ({ lockStorageFileOverwrite: lockStorageFileOverwriteMock }));
-vi.mock("@/lib/storage/access-control", () => ({ assertStorageAccess: vi.fn().mockResolvedValue({ allowed: true }) }));
+vi.mock("@/lib/storage/access-control", () => ({ assertStorageAccess: vi.fn(async () => ({ allowed: true })) }));
 vi.mock("@/lib/storage/archive-access", () => ({ assertNotRecycled: vi.fn() }));
 vi.mock("@/lib/storage/local-identity", () => ({ localPathVersion: async () => "original" }));
 vi.mock("@/lib/storage/linked-sftp-version", () => ({ linkedSftpVersion: async () => "linked-sftp:original" }));
@@ -88,7 +88,7 @@ vi.mock("@/lib/http/rate-limit-presets", async () => {
   >("@/lib/http/rate-limit-presets");
   return {
     ...actual,
-    withRateLimit: vi.fn().mockResolvedValue({ allowed: true }),
+    withRateLimit: vi.fn(async () => ({ allowed: true })),
   };
 });
 

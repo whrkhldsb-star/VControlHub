@@ -41,6 +41,7 @@ describe("/api/settings audit coverage", () => {
     vi.clearAllMocks();
     mocks.requireApiPermission.mockResolvedValue({ session: { userId: "u1", username: "alice", user: { id: "u1" }, currentTeamId: null } });
     mocks.getAllSettingsMasked.mockResolvedValue({});
+    mocks.currentSettings.mockResolvedValue([]);
     mocks.getSetting.mockResolvedValue("");
     mocks.setManySettings.mockResolvedValue(undefined);
   });
@@ -342,7 +343,7 @@ describe("/api/settings audit coverage", () => {
 
   it("does not store a Turnstile secret Cloudflare does not know: it would refuse every login", async () => {
     const service = await vi.importActual<typeof import("@/lib/settings/service")>("@/lib/settings/service");
-    const tx = { $executeRaw: vi.fn(), setting: { findMany: vi.fn().mockResolvedValue([]), upsert: vi.fn() } };
+    const tx = { $executeRaw: vi.fn(), setting: { findMany: vi.fn<(...args: any[]) => any>(async () => []), upsert: vi.fn() } };
     mocks.transaction.mockImplementation(fn => fn(tx));
     mocks.setManySettings.mockImplementation(service.setManySettings);
     mocks.getSetting.mockResolvedValue("");

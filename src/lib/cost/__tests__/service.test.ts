@@ -72,8 +72,8 @@ function insertCostEntry(data: NewCostEntry) {
 
 function makePrismaMock() {
 	return {
-		$queryRaw: vi.fn().mockResolvedValue([{ id: "srv_1" }]),
-		$executeRaw: vi.fn().mockResolvedValue(1),
+		$queryRaw: vi.fn(async () => [{ id: "srv_1" }]),
+		$executeRaw: vi.fn(async () => 1),
 		costEntry: {
 			findFirst: vi.fn(async ({ where }: { where: { id: string } }) => store.entries.get(where.id) ?? null),
 			count: vi.fn(async ({ where }: { where: { tags: { has: string } } }) => [...store.entries.values()].filter(row => row.tags.includes(where.tags.has)).length),

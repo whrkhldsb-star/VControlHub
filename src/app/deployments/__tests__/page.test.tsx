@@ -9,14 +9,14 @@ import { ToastProvider } from "@/components/toast-provider";
 vi.mock("@/lib/http/api-client", () => ({ api: { post: vi.fn() } }));
 
 vi.mock("@/lib/auth/require-session", () => ({
-  requireSession: vi.fn().mockResolvedValue({
+  requireSession: vi.fn(async () => ({
     userId: "u1",
     username: "admin",
     roles: ["viewer"],
     permissions: ["deploy:read", "deploy:run", "deploy:export", "server:read", "command:read"],
     currentTeamId: "team-a",
     mustChangePassword: false,
-  }),
+  })),
 }));
 
 vi.mock("@/lib/auth/authorization", () => ({
@@ -32,15 +32,15 @@ vi.mock("next/navigation", () => ({
 }));
 
 vi.mock("next/headers", () => ({
-  cookies: vi.fn().mockResolvedValue({
-    get: vi.fn().mockReturnValue(undefined),
-  }),
+  cookies: vi.fn(async () => ({
+    get: vi.fn(() => undefined),
+  })),
 }));
 
 vi.mock("@/lib/deployment/service", async (original) => ({
   ...(await original<typeof import("@/lib/deployment/service")>()),
-  listDeploymentRuns: vi.fn().mockResolvedValue([]),
-  listDeploymentTemplatePage: vi.fn().mockResolvedValue({ nextCursor: null, templates: [
+  listDeploymentRuns: vi.fn(async () => []),
+  listDeploymentTemplatePage: vi.fn(async () => ({ nextCursor: null, templates: [
     {
       id: "tmpl1",
       name: "Docker Compose 更新",
@@ -48,7 +48,7 @@ vi.mock("@/lib/deployment/service", async (original) => ({
       command: "cd {{project_dir}} && docker compose up -d",
       variables: ["project_dir"],
     },
-  ] }),
+  ] })),
 }));
 
 const { loadTargets } = vi.hoisted(() => ({ loadTargets: vi.fn() }));

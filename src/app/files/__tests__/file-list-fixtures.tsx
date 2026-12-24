@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: mocks.push, refresh: mocks.refresh }) }));
-vi.mock("@/lib/http/api-client", () => ({ api: { get: mocks.get, post: mocks.post, patch: vi.fn().mockResolvedValue({}) } }));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: mocks.get, post: mocks.post, patch: vi.fn(async () => ({})) } }));
 
 const folder: FolderProp = {
 	name: "photos",

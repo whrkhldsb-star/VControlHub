@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Prisma } from "@prisma/client";
 import { serverTeamWhere } from "@/lib/auth/team-scope";
 
-const mocks = vi.hoisted(() => ({ raw: vi.fn(), projection: vi.fn(), targets: vi.fn(), findMany: vi.fn(), commandGroups: vi.fn().mockResolvedValue([]), transaction: vi.fn() }));
+const mocks = vi.hoisted(() => ({ raw: vi.fn(), projection: vi.fn(), targets: vi.fn(), findMany: vi.fn(), commandGroups: vi.fn<(...args: any[]) => any>(async () => []), transaction: vi.fn() }));
 // The fleet statement (every server in scope with its verdict) and the page's projection are told apart by their SQL.
 vi.mock("@/lib/db", () => ({ prisma: { $transaction: mocks.transaction, $queryRaw: (sql: { sql?: string }, ...rest: unknown[]) => (sql?.sql?.includes("AS matches") ? mocks.raw(sql) : mocks.projection(sql, ...rest)), server: { findMany: mocks.findMany }, commandTarget: { groupBy: mocks.commandGroups, findMany: mocks.targets } } }));
 vi.mock("@/lib/storage/readable-scope", () => ({ getReadableStorageScope: vi.fn(async () => ({ nodesWithoutGrants: ["visible"], grantRules: [] })) }));

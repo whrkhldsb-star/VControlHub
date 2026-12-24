@@ -8,15 +8,15 @@ import type { Tx } from "../import-executors-helpers";
 import { previewPlaybooks } from "../import-preview-tables";
 
 const playbook = vi.hoisted(() => ({
-  findMany: vi.fn().mockResolvedValue([]),
+  findMany: vi.fn<(...args: any[]) => any>(async () => []),
   findUnique: vi.fn(), update: vi.fn(),
-  createMany: vi.fn().mockResolvedValue({ count: 1 }),
+  createMany: vi.fn<(...args: any[]) => any>(async () => ({ count: 1 })),
 }));
 const user = vi.hoisted(() => ({
-  findMany: vi.fn().mockResolvedValue([{ id: "operator", username: "operator", roles: [{ role: { id: "platform", key: "admin" } }], teamMembership: null }]),
-  findFirst: vi.fn().mockResolvedValue({ id: "operator" }),
+  findMany: vi.fn<(...args: any[]) => any>(async () => [{ id: "operator", username: "operator", roles: [{ role: { id: "platform", key: "admin" } }], teamMembership: null }]),
+  findFirst: vi.fn<(...args: any[]) => any>(async () => ({ id: "operator" })),
 }));
-vi.mock("@/lib/db", () => ({ prisma: { playbook, user, role: { findMany: vi.fn().mockResolvedValue([{ id: "platform", key: "admin" }]) } } }));
+vi.mock("@/lib/db", () => ({ prisma: { playbook, user, role: { findMany: vi.fn<(...args: any[]) => any>(async () => [{ id: "platform", key: "admin" }]) } } }));
 
 const tx = { playbook, user } as unknown as Tx;
 const options = { dryRun: false, overwriteExisting: true, importUsers: true, importSettings: true };

@@ -6,7 +6,7 @@ import { getServerLocale } from "@/lib/i18n/translations";
 
 vi.mock("@/lib/i18n/translations", async (load) => ({
 	...await load<typeof import("@/lib/i18n/translations")>(),
-	getServerLocale: vi.fn().mockResolvedValue("zh"),
+	getServerLocale: vi.fn(async () => "zh"),
 }));
 
 describe("OfflinePage", () => {

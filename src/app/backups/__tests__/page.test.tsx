@@ -18,13 +18,13 @@ vi.mock("@/lib/backup/coverage", () => ({ getLocalStorageBackupCoverage: coverag
 vi.mock("@/lib/settings/offsite", () => ({ loadOffsiteConfig: loadOffsiteConfigMock }));
 
 vi.mock("@/lib/auth/require-session", () => ({
-  requireSession: vi.fn().mockResolvedValue({
+  requireSession: vi.fn(async () => ({
     userId: "u1",
     username: "admin",
     roles: ["admin"],
     permissions: ["backup:read", "backup:create", "backup:restore"],
     mustChangePassword: false,
-  }),
+  })),
 }));
 
 vi.mock("@/lib/auth/authorization", () => ({
@@ -37,26 +37,26 @@ vi.mock("next/navigation", () => ({
 }));
 
 vi.mock("@/lib/server/service", () => ({
-  listServerProfiles: vi.fn().mockResolvedValue([{ id: "srv_1", name: "主节点", enabled: true }]),
+  listServerProfiles: vi.fn(async () => [{ id: "srv_1", name: "主节点", enabled: true }]),
 }));
 
 vi.mock("@/lib/backup/service", async () => {
   const actual = await vi.importActual<typeof import("@/lib/backup/service")>("@/lib/backup/service");
   return {
     ...actual,
-    offsiteHistory: vi.fn().mockResolvedValue({ lastTest: null, verifiedAt: null, endpoint: "https://example.invalid" }),
-    latestBackupDrills: vi.fn().mockResolvedValue(new Map([["bak-db", {
+    offsiteHistory: vi.fn(async () => ({ lastTest: null, verifiedAt: null, endpoint: "https://example.invalid" })),
+    latestBackupDrills: vi.fn(async () => new Map([["bak-db", {
       id: "drill-1", status: "COMPLETED", time: new Date("2026-05-29T00:01:00Z"),
       result: { drillReport: { checks: ["artifact", "sha256", "gzip", "database-format"].map(name => ({ name, status: "passed" })) } },
     }]])),
     getBackupPolicySummary: vi.fn(),
-    getBackupHeadline: vi.fn().mockResolvedValue({ latest: null, failedSince: null, late: null, drill: null }),
-    listCompletedBackupOptions: vi.fn().mockResolvedValue({ backups: [
+    getBackupHeadline: vi.fn(async () => ({ latest: null, failedSince: null, late: null, drill: null })),
+    listCompletedBackupOptions: vi.fn(async () => ({ backups: [
       { id: "bak-db", type: "DATABASE", filePath: "backups/database.sql.gz" },
       { id: "bak-files", type: "FILES", filePath: "backups/files.tar.gz" },
       { id: "bak-full", type: "FULL", filePath: "backups/full.tar.gz" },
-    ], nextCursor: null }),
-    listBackupRecords: vi.fn().mockResolvedValue([
+    ], nextCursor: null })),
+    listBackupRecords: vi.fn(async () => [
       {
         id: "bak-db",
         type: "DATABASE",

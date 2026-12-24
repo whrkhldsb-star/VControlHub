@@ -38,7 +38,7 @@ describe("ticket SLA service", () => {
 		txMocks.createNotifications.mockResolvedValue([]);
 		announceMock.mockResolvedValue(undefined);
 		prismaMocks.transaction.mockImplementation(async (callback: (tx: unknown) => unknown) => callback({
-			$queryRaw: vi.fn().mockResolvedValue([{ id: "team-1" }]),
+			$queryRaw: vi.fn(async () => [{ id: "team-1" }]),
 			ticket: { updateManyAndReturn: txMocks.updateMany },
 			ticketEscalation: { create: txMocks.createEscalation },
 			user: { findMany: txMocks.findManagers },
@@ -192,7 +192,7 @@ describe("ticket SLA service", () => {
 				{ id: "n2", userId: "mgr-2", title: "t", message: "m", messageCode: "ticketSlaEscalated", messageParams: {}, actionUrl: "/tickets/ticket-1", teamId: "team-1", createdAt: dueAt },
 			];
 			const tx = {
-				$queryRaw: vi.fn().mockResolvedValue([{ id: "team-1" }]),
+				$queryRaw: vi.fn(async () => [{ id: "team-1" }]),
 				ticket: { updateManyAndReturn: txMocks.updateMany },
 				ticketEscalation: { create: txMocks.createEscalation },
 				user: { findMany: txMocks.findManagers },
@@ -278,7 +278,7 @@ describe("ticket SLA service", () => {
 			prismaMocks.transaction
 				.mockRejectedValueOnce(new Error("database unavailable"))
 				.mockImplementationOnce(async (callback: (tx: unknown) => unknown) => callback({
-					$queryRaw: vi.fn().mockResolvedValue([{ id: "team-1" }]),
+					$queryRaw: vi.fn(async () => [{ id: "team-1" }]),
 					ticket: { updateManyAndReturn: txMocks.updateMany },
 					ticketEscalation: { create: txMocks.createEscalation },
 					user: { findMany: txMocks.findManagers },

@@ -60,7 +60,7 @@ vi.mock("@/lib/image-bed/constants", () => ({
 }));
 vi.mock("@/lib/image/service", () => ({
   extractMetadata: extractMetadataMock,
-  generateThumbnail: vi.fn().mockResolvedValue(Buffer.from("thumb")),
+  generateThumbnail: vi.fn(async () => Buffer.from("thumb")),
   canonicalImageMime: (format?: string) =>
     format ? (format === "svg" ? "image/svg+xml" : `image/${format}`) : "application/octet-stream",
   MAX_IMAGE_PIXELS: 50_000_000,

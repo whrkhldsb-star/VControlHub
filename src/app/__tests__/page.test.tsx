@@ -5,20 +5,20 @@ import { I18nProvider } from "@/lib/i18n/provider";
 vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn() } }));
 
 vi.mock("@/lib/auth/server-session", () => ({
-  getCurrentSession: vi.fn().mockResolvedValue({ userId: "u_1", username: "admin", roles: ["admin"] }),
+  getCurrentSession: vi.fn(async () => ({ userId: "u_1", username: "admin", roles: ["admin"] })),
 }));
 
 vi.mock("@/lib/auth/require-session", () => ({
-  requireSession: vi.fn().mockResolvedValue({
+  requireSession: vi.fn(async () => ({
     userId: "u_1",
     username: "admin",
     roles: ["admin"],
     mustChangePassword: false,
-  }),
+  })),
 }));
 
 vi.mock("@/lib/server/service", () => ({
-  listServerProfiles: vi.fn().mockResolvedValue([
+  listServerProfiles: vi.fn(async () => [
     {
       id: "srv_1",
       name: "hk-prod-1",
@@ -34,7 +34,7 @@ vi.mock("@/lib/server/service", () => ({
 }));
 
 vi.mock("@/lib/storage/service", () => ({
-  getStorageOverview: vi.fn().mockResolvedValue({
+  getStorageOverview: vi.fn(async () => ({
     nodes: [
       {
         id: "node_1",
@@ -75,24 +75,24 @@ vi.mock("@/lib/storage/service", () => ({
       totalEntries: 1,
       previewableEntries: 1,
     },
-  }),
+  })),
 }));
 
 vi.mock("@/lib/command/service", () => ({
-  listCommandRequests: vi.fn().mockResolvedValue([]),
+  listCommandRequests: vi.fn(async () => []),
 }));
 
 vi.mock("@/lib/notification/service", () => ({
-  getUnreadCount: vi.fn().mockResolvedValue(0),
+  getUnreadCount: vi.fn(async () => 0),
 }));
 
 vi.mock("@/lib/db", () => ({
   prisma: {
     $transaction<T>(callback: (tx: unknown) => T) { return callback(this); },
-    $queryRaw: vi.fn().mockResolvedValue([{ id: "audit_1" }]),
-    commandRequest: { count: vi.fn().mockResolvedValue(0), findFirst: vi.fn().mockResolvedValue(null), findMany: vi.fn().mockResolvedValue([]) },
+    $queryRaw: vi.fn(async () => [{ id: "audit_1" }]),
+    commandRequest: { count: vi.fn(async () => 0), findFirst: vi.fn(async () => null), findMany: vi.fn(async () => []) },
     auditLog: {
-      findMany: vi.fn().mockResolvedValue([
+      findMany: vi.fn(async () => [
         {
           id: "audit_1",
           action: "server.updated",
@@ -104,26 +104,26 @@ vi.mock("@/lib/db", () => ({
       ]),
     },
     downloadTask: {
-      groupBy: vi.fn().mockResolvedValue([{ status: "COMPLETED", _count: 1 }]),
+      groupBy: vi.fn(async () => [{ status: "COMPLETED", _count: 1 }]),
     },
     scheduledTask: {
-      count: vi.fn().mockResolvedValue(1),
+      count: vi.fn(async () => 1),
     },
     alertRule: {
-      count: vi.fn().mockResolvedValue(1),
+      count: vi.fn(async () => 1),
     },
     backupSchedule: {
-      count: vi.fn().mockResolvedValue(1),
+      count: vi.fn(async () => 1),
     },
     vpsBackupSchedule: {
-      count: vi.fn().mockResolvedValue(0),
+      count: vi.fn(async () => 0),
     },
     server: {
-      count: vi.fn().mockResolvedValue(1),
+      count: vi.fn(async () => 1),
     },
     setting: {
-      findUnique: vi.fn().mockResolvedValue(null),
-      findMany: vi.fn().mockResolvedValue([]),
+      findUnique: vi.fn(async () => null),
+      findMany: vi.fn(async () => []),
     },
   },
 }));

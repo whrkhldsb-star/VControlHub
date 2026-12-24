@@ -3,7 +3,7 @@ import { POST } from "../route";
 import { encodeExpectedTeam, EXPECTED_TEAM_HEADER } from "@/lib/http/expected-team";
 
 const { authorize, audit } = vi.hoisted(() => ({
-  authorize: vi.fn().mockResolvedValue({ session: { userId: "approver_1", roles: ["admin"], currentTeamId: null } }),
+  authorize: vi.fn<(...args: any[]) => any>(async () => ({ session: { userId: "approver_1", roles: ["admin"], currentTeamId: null } })),
   audit: vi.fn(),
 }));
 vi.mock("@/lib/auth/require-api-permission", () => ({ requireApiPermission: authorize }));

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
   requireApiSessionMock,
@@ -140,7 +140,9 @@ vi.mock("@/lib/ssh/client", async () => ({
 import { POST } from "../route";
 
 // The index rewrite of a rename runs in one transaction; the test client is its own transaction client.
-prismaMock.$transaction.mockImplementation(async (callback: (tx: typeof prismaMock) => unknown) => callback(prismaMock));
+beforeEach(() => {
+  prismaMock.$transaction.mockImplementation(async (callback: (tx: typeof prismaMock) => unknown) => callback(prismaMock));
+});
 
 function request(body: unknown) {
   return new Request("https://example.com/api/storage/sftp-ops", {

@@ -635,7 +635,7 @@ describe("sftp sync of a root that lists as empty", () => {
     listRemoteDirectoryMock.mockResolvedValueOnce([
       { name: "a.txt", longname: "-rw-r--r-- a.txt", type: "file", size: 1, modifyTime: 1, accessTime: 1 },
     ]);
-    prismaMock.fileEntry.findMany.mockResolvedValueOnce([]);
+    prismaMock.fileEntry.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([{ id: "docs", relativePath: "docs" }]);
     prismaMock.fileEntry.createMany.mockResolvedValue({ count: 0 });
     prismaMock.$queryRaw.mockResolvedValueOnce(rootIndex);
     prismaMock.fileEntry.deleteMany.mockResolvedValue({ count: 1 });

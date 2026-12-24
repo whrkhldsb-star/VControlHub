@@ -5,7 +5,7 @@ const { lockPaths, unlockPaths } = vi.hoisted(() => {
   const unlockPaths = vi.fn(async () => undefined);
   return { lockPaths: vi.fn(async (_nodeId?: string, _dest?: string, _source?: string) => unlockPaths), unlockPaths };
 });
-const operationLockMock = vi.hoisted(() => vi.fn().mockResolvedValue(async () => undefined));
+const operationLockMock = vi.hoisted(() => vi.fn<(...args: any[]) => any>(async () => async () => undefined));
 // What the recycle bin hands out to be purged when it is emptied.
 const purgeRootsMock = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/files/recycle-bin", async (importOriginal) => ({
@@ -36,8 +36,8 @@ const {
 } = vi.hoisted(() => {
   const prismaMock: any = {
     fileEntry: {
-      count: vi.fn().mockResolvedValue(0),
-      findFirst: vi.fn().mockResolvedValue(null),
+      count: vi.fn<(...args: any[]) => any>(async () => 0),
+      findFirst: vi.fn<(...args: any[]) => any>(async () => null),
       findMany: vi.fn(),
       findUnique: vi.fn(),
       update: vi.fn(),
@@ -49,38 +49,38 @@ const {
       findUnique: vi.fn(),
       findFirst: vi.fn(),
     },
-    auditLog: { create: vi.fn().mockResolvedValue({}) },
+    auditLog: { create: vi.fn<(...args: any[]) => any>(async () => ({})) },
     shareLink: {
-      findMany: vi.fn().mockResolvedValue([]),
-      update: vi.fn().mockResolvedValue({}),
-      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+      findMany: vi.fn<(...args: any[]) => any>(async () => []),
+      update: vi.fn<(...args: any[]) => any>(async () => ({})),
+      updateMany: vi.fn<(...args: any[]) => any>(async () => ({ count: 0 })),
     },
     // A permanent delete purges version blobs before the cascade;
     // default to no versions so the purge is a no-op unless a test opts in.
     fileVersion: {
-      findMany: vi.fn().mockResolvedValue([]),
-      delete: vi.fn().mockResolvedValue({}),
+      findMany: vi.fn<(...args: any[]) => any>(async () => []),
+      delete: vi.fn<(...args: any[]) => any>(async () => ({})),
     },
   };
   // Support both Prisma transaction forms: the array form ($transaction([...]))
   // and the interactive/callback form ($transaction(async (tx) => ...)). The
   // callback receives the same mock as the tx client (single in-memory store).
-  prismaMock.$executeRaw = vi.fn().mockResolvedValue(1);
+  prismaMock.$executeRaw = vi.fn<(...args: any[]) => any>(async () => 1);
   // The longest path below a folder: none.
-  prismaMock.$queryRaw = vi.fn().mockResolvedValue([{ bytes: null }]);
+  prismaMock.$queryRaw = vi.fn<(...args: any[]) => any>(async () => [{ bytes: null }]);
   prismaMock.$transaction = vi.fn(
     async (
       arg: Array<Promise<unknown>> | ((tx: unknown) => Promise<unknown>),
     ) => (typeof arg === "function" ? arg(prismaMock) : Promise.all(arg)),
   );
   return {
-  requirePermissionMock: vi.fn().mockResolvedValue({
+  requirePermissionMock: vi.fn<(...args: any[]) => any>(async () => ({
     userId: "user-1",
     username: "alice",
     roles: ["operator"],
     currentTeamId: "team-1",
     mustChangePassword: false,
-  }),
+  })),
   prismaMock,
   createFileEntryMock: vi.fn(),
   restoreFileEntryMock: vi.fn(),
@@ -88,9 +88,9 @@ const {
   deleteRemoteFileMock: vi.fn(),
   renameRemoteFileMock: vi.fn(),
   mkdirMock: vi.fn(),
-  rmdirMock: vi.fn().mockResolvedValue(undefined),
-  lstatMock: vi.fn().mockRejectedValue(Object.assign(new Error("not found"), { code: "ENOENT" })),
-  rmMock: vi.fn().mockResolvedValue(undefined),
+  rmdirMock: vi.fn<(...args: any[]) => any>(async () => undefined),
+  lstatMock: vi.fn<(...args: any[]) => any>(async () => { throw Object.assign(new Error("not found"), { code: "ENOENT" }); }),
+  rmMock: vi.fn<(...args: any[]) => any>(async () => undefined),
   unlinkMock: vi.fn(),
   renameExclusiveMock: vi.fn(),
   };
@@ -100,7 +100,7 @@ vi.mock("@/lib/auth/require-api-permission", () => ({
   requireApiPermission: async () => ({ session: await requirePermissionMock() }),
 }));
 vi.mock("@/lib/auth/authorization", () => ({
-  sessionHasPermission: vi.fn().mockReturnValue(false),
+  sessionHasPermission: vi.fn<(...args: any[]) => any>(() => false),
 }));
 
 vi.mock("@/lib/db", () => ({
@@ -108,7 +108,7 @@ vi.mock("@/lib/db", () => ({
 }));
 
 vi.mock("@/lib/storage", async (importOriginal) => {
-  const assertStorageAccess = vi.fn().mockResolvedValue({ allowed: true, storageNode: { id: "sn_team_alpha", userId: "u_1" } });
+  const assertStorageAccess = vi.fn<(...args: any[]) => any>(async () => ({ allowed: true, storageNode: { id: "sn_team_alpha", userId: "u_1" } }));
   const releaseStorageQuotaGuard = vi.fn(async (decision?: { releaseQuotaGuard?: () => Promise<void> }) => {
     await decision?.releaseQuotaGuard?.();
   });

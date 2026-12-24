@@ -190,7 +190,7 @@ vi.mock("@/lib/db", () => ({
       ),
     },
     cloudBillingSyncRun: {
-      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+      updateMany: vi.fn(async () => ({ count: 0 })),
       create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         seq += 1;
         const row = {
@@ -227,7 +227,7 @@ vi.mock("@/lib/db", () => ({
       ),
     },
     costEntry: {
-      findMany: vi.fn().mockResolvedValue([]),
+      findMany: vi.fn(async () => []),
       upsert: vi.fn(
         async ({
           where,

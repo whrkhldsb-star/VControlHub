@@ -15,9 +15,9 @@ vi.mock("@/lib/db", () => ({
   prisma: {
     $executeRaw: vi.fn(),
     $transaction(callback: (client: unknown) => unknown) { return callback(this); },
-    role: { findMany: vi.fn().mockResolvedValue([]) },
+    role: { findMany: vi.fn(async () => []) },
     user: {
-      findMany: vi.fn().mockResolvedValue([
+      findMany: vi.fn(async () => [
         {
           id: "u1",
           username: "admin",
@@ -33,13 +33,13 @@ vi.mock("@/lib/db", () => ({
         },
       ]),
     },
-    userRole: { findMany: vi.fn().mockResolvedValue([]) },
-    teamMember: { findMany: vi.fn().mockResolvedValue([]) },
-    team: { findMany: vi.fn().mockResolvedValue([]) },
-    identityTemplate: { findMany: vi.fn().mockResolvedValue([]) },
-    userServerAccess: { findMany: vi.fn().mockResolvedValue([]) },
+    userRole: { findMany: vi.fn(async () => []) },
+    teamMember: { findMany: vi.fn(async () => []) },
+    team: { findMany: vi.fn(async () => []) },
+    identityTemplate: { findMany: vi.fn(async () => []) },
+    userServerAccess: { findMany: vi.fn(async () => []) },
     sshKey: {
-      findMany: vi.fn().mockResolvedValue([
+      findMany: vi.fn(async () => [
         {
           id: "k1",
           name: "test-key",
@@ -53,7 +53,7 @@ vi.mock("@/lib/db", () => ({
       ]),
     },
     server: {
-      findMany: vi.fn().mockResolvedValue([
+      findMany: vi.fn(async () => [
         {
           id: "s1",
           name: "test-server",
@@ -75,11 +75,11 @@ vi.mock("@/lib/db", () => ({
         },
       ]),
     },
-    storageNode: { findMany: vi.fn().mockResolvedValue([]) },
-    userStorageAccess: { findMany: vi.fn().mockResolvedValue([]) },
-    commandTemplate: { findMany: vi.fn().mockResolvedValue([]) },
+    storageNode: { findMany: vi.fn(async () => []) },
+    userStorageAccess: { findMany: vi.fn(async () => []) },
+    commandTemplate: { findMany: vi.fn(async () => []) },
     quickService: {
-      findMany: vi.fn().mockResolvedValue([
+      findMany: vi.fn(async () => [
         {
           id: "qs1",
           slug: "redis",
@@ -102,10 +102,10 @@ vi.mock("@/lib/db", () => ({
         },
       ]),
     },
-    playbook: { findMany: vi.fn().mockResolvedValue([]) },
-    alertRule: { findMany: vi.fn().mockResolvedValue([]) },
+    playbook: { findMany: vi.fn(async () => []) },
+    alertRule: { findMany: vi.fn(async () => []) },
     setting: {
-      findMany: vi.fn().mockResolvedValue([
+      findMany: vi.fn(async () => [
         { key: "platform.name", value: "VControlHub", createdAt: new Date("2025-01-01"), updatedAt: new Date("2025-01-01") },
         { key: "smtp.pass", value: "SMTP_SECRET", createdAt: new Date("2025-01-01"), updatedAt: new Date("2025-01-01") },
         { key: "telegram.botToken", value: "BOT_TOKEN_SECRET", createdAt: new Date("2025-01-01"), updatedAt: new Date("2025-01-01") },
@@ -113,7 +113,7 @@ vi.mock("@/lib/db", () => ({
       ]),
     },
     aiProvider: {
-      findMany: vi.fn().mockResolvedValue([
+      findMany: vi.fn(async () => [
         {
           id: "ai1",
           name: "openai",
@@ -127,8 +127,8 @@ vi.mock("@/lib/db", () => ({
         },
       ]),
     },
-    announcement: { findMany: vi.fn().mockResolvedValue([]) },
-    snippet: { findMany: vi.fn().mockResolvedValue([]) },
+    announcement: { findMany: vi.fn(async () => []) },
+    snippet: { findMany: vi.fn(async () => []) },
   },
 }));
 

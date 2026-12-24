@@ -8,7 +8,7 @@ const { deleteBackupScheduleMock, auditUserActionMock } = vi.hoisted(() => ({
 vi.mock("@/lib/backup/schedule-service", () => ({ deleteBackupSchedule: deleteBackupScheduleMock }));
 vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: auditUserActionMock }));
 vi.mock("@/lib/auth/require-api-permission", () => ({
-	requireApiPermission: vi.fn().mockResolvedValue({ session: { userId: "u1", username: "admin", roles: ["admin"] } }),
+	requireApiPermission: vi.fn(async () => ({ session: { userId: "u1", username: "admin", roles: ["admin"] } })),
 }));
 
 const route = await import("../route");

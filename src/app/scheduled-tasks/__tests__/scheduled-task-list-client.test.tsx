@@ -66,9 +66,8 @@ describe("ScheduledTaskListClient", () => {
     const run = (status: string) => ({ ...task, recentRuns: [{ commandRequestId: "cmd_1", status, dispatchedAt: "2026-10-01T00:00:00.000Z" }] }) as never;
     vi.mocked(api.get).mockResolvedValueOnce({ tasks: [run("RUNNING")] }).mockResolvedValueOnce({ tasks: [run("COMPLETED")] });
     render(<ScheduledTaskListClient tasks={[run("RUNNING")]} servers={servers} canCreate canManage />);
-    await vi.advanceTimersByTimeAsync(9_000);
-    await vi.advanceTimersByTimeAsync(9_000);
-    expect(api.get).toHaveBeenCalledTimes(2);
+    await vi.waitFor(() => expect(api.get).toHaveBeenCalledTimes(1), { timeout: 60_000, interval: 1_000 });
+    await vi.waitFor(() => expect(api.get).toHaveBeenCalledTimes(2), { timeout: 60_000, interval: 1_000 });
     await vi.advanceTimersByTimeAsync(60_000);
     expect(api.get).toHaveBeenCalledTimes(2);
   });

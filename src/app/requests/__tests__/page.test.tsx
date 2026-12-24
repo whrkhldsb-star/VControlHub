@@ -14,22 +14,22 @@ vi.mock("next/navigation", () => ({
 }));
 
 vi.mock("@/lib/auth/require-session", () => ({
-  requireSession: vi.fn().mockResolvedValue({
+  requireSession: vi.fn(async () => ({
     userId: "u_1",
     username: "admin",
     roles: ["admin"],
-    mustChangePassword: false }) }));
+    mustChangePassword: false })) }));
 
 vi.mock("@/lib/auth/page-guard", () => ({
-  requirePagePermission: vi.fn().mockResolvedValue({
+  requirePagePermission: vi.fn(async () => ({
     userId: "u_1",
     username: "admin",
     roles: ["admin"],
-    mustChangePassword: false }),
+    mustChangePassword: false })),
 }));
 
 vi.mock("@/lib/auth/authorization", () => ({
-  sessionHasPermission: vi.fn().mockReturnValue(true) }));
+  sessionHasPermission: vi.fn(() => true) }));
 
 vi.mock("../review-command-form", () => ({
   ReviewCommandForm: ({ commandRequestId }: { commandRequestId: string }) => (
@@ -99,7 +99,7 @@ const basePage = () => ({ pendingCount: 2, nextCursor: null as string | null, re
 ] });
 
 vi.mock("@/lib/command/service", () => ({
-  getCommandRequestForViewer: vi.fn().mockResolvedValue(null),
+  getCommandRequestForViewer: vi.fn(async () => null),
   listCommandRequestPage: vi.fn(),
 }));
 
@@ -108,18 +108,18 @@ vi.mock("@/lib/ai/hosted-service", () => ({
 }));
 
 vi.mock("@/lib/ai/ops/service", () => ({
-  countPendingAiOpsRecommendations: vi.fn().mockResolvedValue(0),
+  countPendingAiOpsRecommendations: vi.fn(async () => 0),
 }));
 
 vi.mock("@/lib/command/approval-policy-settings", () => ({
-  getApprovalPolicySettings: vi.fn().mockResolvedValue({
+  getApprovalPolicySettings: vi.fn(async () => ({
     commandApprovalPolicy: "never",
     aiCommandApprovalPolicy: "high_risk",
     deployApprovalPolicy: "always",
     commandSelfReview: "platform_admins",
     aiMaxAutomationMode: "full_auto",
     aiFullAutoAllowCritical: false,
-  }),
+  })),
 }));
 
 import RequestsPage from "../page";

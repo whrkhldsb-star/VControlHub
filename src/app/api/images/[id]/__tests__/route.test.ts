@@ -26,7 +26,7 @@ const {
   imageDeleteMock: vi.fn(async () => imageFindUniqueMock.mock.results.at(-1)?.value),
   storageFindFirstMock: vi.fn(),
   mediaDeleteManyMock: vi.fn(),
-  fileDeleteManyMock: vi.fn().mockResolvedValue({ count: 1 }),
+  fileDeleteManyMock: vi.fn<(...args: any[]) => any>(async () => ({ count: 1 })),
   transactionMock: vi.fn(function<T>(this: unknown, callback: (tx: unknown) => T) { return callback(this); }),
   unlinkMock: vi.fn(),
 }));
@@ -46,9 +46,9 @@ vi.mock("@/lib/auth/team-scope", async (original) => ({
   teamWhere: () => ({ teamId: "team_1" }),
 }));
 const { accessMock, lockMock, readEntryMock, streamMock } = vi.hoisted(() => ({
-  accessMock: vi.fn().mockResolvedValue({ allowed: true }),
+  accessMock: vi.fn<(...args: any[]) => any>(async () => ({ allowed: true })),
   lockMock: vi.fn(async () => async () => {}),
-  readEntryMock: vi.fn().mockResolvedValue({ storageVersion: "linked-local:original" }),
+  readEntryMock: vi.fn<(...args: any[]) => any>(async () => ({ storageVersion: "linked-local:original" })),
   streamMock: vi.fn(async () => ({ size: 3, stream: Readable.from([Buffer.from("img")]), close: () => {} })),
 }));
 vi.mock("@/lib/storage/access-control", () => ({ assertStorageAccess: accessMock }));
@@ -96,7 +96,7 @@ vi.mock("@/lib/http/rate-limit-presets", async () => {
   >("@/lib/http/rate-limit-presets");
   return {
     ...actual,
-    withRateLimit: vi.fn().mockResolvedValue({ allowed: true }),
+    withRateLimit: vi.fn<(...args: any[]) => any>(async () => ({ allowed: true })),
   };
 });
 

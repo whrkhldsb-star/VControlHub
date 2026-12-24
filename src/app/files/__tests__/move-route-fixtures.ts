@@ -17,16 +17,16 @@ const { moveBackingObjectMock, fileEntryMock, shareLinkMock } = vi.hoisted(() =>
 const auditUserAction = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction }));
 vi.mock("@/lib/auth/require-api-permission", () => ({
-  requireApiPermission: vi.fn().mockResolvedValue({ session: {
+  requireApiPermission: vi.fn(async () => ({ session: {
     userId: "user-1",
     username: "alice",
     roles: ["operator"],
     currentTeamId: "team-1",
     mustChangePassword: false,
-  } }),
+  } })),
 }));
 vi.mock("@/lib/auth/authorization", () => ({
-  sessionHasPermission: vi.fn().mockReturnValue(false),
+  sessionHasPermission: vi.fn(() => false),
 }));
 
 vi.mock("@/lib/db", () => {
@@ -35,7 +35,7 @@ vi.mock("@/lib/db", () => {
   return {
     prisma: {
       fileEntry: fileEntryMock,
-      userStorageAccess: { findMany: vi.fn().mockResolvedValue([]) },
+      userStorageAccess: { findMany: vi.fn(async () => []) },
       shareLink: shareLinkMock,
       $executeRaw: executeRaw,
       // The longest path below a moved folder, in bytes.
@@ -47,13 +47,13 @@ vi.mock("@/lib/db", () => {
 
 vi.mock("@/lib/storage/access-control", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/storage/access-control")>()),
-  assertStorageAccess: vi.fn().mockResolvedValue({ allowed: true }),
+  assertStorageAccess: vi.fn(async () => ({ allowed: true })),
   releaseStorageQuotaGuard: vi.fn(async () => undefined),
 }));
 
 vi.mock("@/lib/storage/fs-backend", () => ({
   moveBackingObject: moveBackingObjectMock,
-  statBackingObject: vi.fn().mockResolvedValue(null),
+  statBackingObject: vi.fn(async () => null),
 }));
 vi.mock("@/lib/storage/mutation-lock", () => ({
   lockStorageMove: vi.fn(async (nodeId: string) => ({

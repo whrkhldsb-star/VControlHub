@@ -108,11 +108,11 @@ vi.mock("@/lib/http/rate-limit-presets", async (importOriginal) => {
 	>();
 	return {
 		...actual,
-		withRateLimit: vi.fn().mockResolvedValue({
+		withRateLimit: vi.fn(async () => ({
 			allowed: true,
 			retryAfterMs: 0,
 			remaining: 999,
-		}),
+		})),
 		rateLimitResponse: actual.rateLimitResponse,
 	};
 });
