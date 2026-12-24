@@ -1,3 +1,4 @@
+import { encodePowerShellProgram } from "@/lib/command/template-command";
 import { windowsSftpPathToNative, WINDOWS_FINAL_PATH_TYPE } from "@/lib/ssh/windows-path";
 import { DIRECT_GATEWAY_DEFAULT_PORT } from "./direct-gateway";
 
@@ -201,10 +202,6 @@ try {
 `;
 }
 
-function encodedCommand(script: string) {
-  return `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ${Buffer.from(script, "utf16le").toString("base64")}`;
-}
-
 export function buildPrepareWindowsDirectGatewayCommand() {
   const prepare = String.raw`$ErrorActionPreference = 'Stop'
 $dir = Join-Path $env:ProgramData 'VControlHub\direct-gateway'
@@ -213,7 +210,7 @@ New-Item -ItemType Directory -Path $dir -Force | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Could not secure direct gateway script' }
 Write-Output ('DIRECT_DIR=' + $dir)
 `;
-  return encodedCommand(prepare);
+  return encodePowerShellProgram(prepare);
 }
 
 export function buildInstallWindowsDirectGatewayCommand(input: { publicListen?: boolean }) {
@@ -243,7 +240,7 @@ for ($i = 0; $i -lt 12; $i++) {
 }
 if (!$ready) { throw 'Direct gateway did not become healthy on localhost' }
 `;
-  return encodedCommand(install);
+  return encodePowerShellProgram(install);
 }
 
 export function buildUninstallWindowsDirectGatewayCommand() {
@@ -257,5 +254,5 @@ if (Get-ScheduledTask -ErrorAction Stop | Where-Object TaskName -eq '${TASK_NAME
 $script = Join-Path $dir '${WINDOWS_GATEWAY_SCRIPT_NAME}'
 if (Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction Stop | Where-Object { $_.CommandLine -and $_.CommandLine.IndexOf($script, [StringComparison]::OrdinalIgnoreCase) -ge 0 }) { throw 'Gateway process still running' }
 `;
-  return encodedCommand(uninstall);
+  return encodePowerShellProgram(uninstall);
 }
