@@ -13,15 +13,9 @@ import { NodeSampleTiming } from "./node-sample-timing";
 import { formatShortDate, formatShortTime } from "@/lib/datetime/format";
 import { formatDuration } from "@/lib/public-status/format";
 
-import {
-	healthStatusBadgeTone,
-	statusLabelKey,
-	statusToneClasses,
-	unknownTone,
-	usageBarTone,
-	usageColor,
-} from "@/app/health/health-dashboard-helpers";
-import type { MetricPoint, ServerHealth } from "@/app/health/health-types";
+import { healthStatusBadgeTone, statusLabelKey, statusToneClasses, unknownTone } from "@/components/health/health-status";
+import { usageBarTone, usageColor } from "./usage-tone";
+import type { MetricPoint, ServerHealth } from "./fleet-types";
 import { TimeSeriesChart } from "@/components/charts/time-series-chart";
 import { Notice, ProgressBar } from "@/components/ui-primitives";
 import { StatusBadge } from "@/components/status-badge";

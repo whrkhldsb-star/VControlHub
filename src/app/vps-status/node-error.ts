@@ -1,4 +1,4 @@
-import type { ServerHealth } from "@/app/health/health-types";
+import type { ServerHealth } from "./fleet-types";
 import { sampleErrorReason } from "@/lib/monitoring/sample-error-reason";
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;

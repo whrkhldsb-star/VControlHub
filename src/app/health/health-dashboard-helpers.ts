@@ -1,7 +1,7 @@
-/** Pure helpers / tone maps for the health dashboard. */
+/** The repair advice of the platform self-check. */
 
+import type { TFn } from "@/lib/i18n/core";
 import type { SystemHealthReport, SystemHealthStatus } from "./health-types";
-import type { Tone } from "@/lib/ui/classes";
 
 export type { SystemHealthStatus };
 
@@ -15,8 +15,6 @@ export type RepairSuggestion = {
 	status: SystemHealthStatus;
 	href?: string;
 };
-
-export type TFunc = (key: string, vars?: Record<string, string | number>) => string;
 
 type AdviceDefinition = {
 	id: string;
@@ -38,7 +36,7 @@ const ADVICE: AdviceDefinition[] = [
 /** Advice for the checks that are not healthy, worst first; empty when all pass. */
 export const repairSuggestions = (
 	report: SystemHealthReport | null | undefined,
-	t: TFunc,
+	t: TFn,
 ): RepairSuggestion[] => {
 	if (!report) return [];
 	const suggestions = ADVICE.flatMap((advice): RepairSuggestion[] => {
@@ -56,69 +54,3 @@ export const repairSuggestions = (
 	});
 	return suggestions.sort((a, b) => Number(b.status === "critical") - Number(a.status === "critical"));
 };
-
-export const statusToneClasses: Record<string, { bg: string; text: string; dot: string }> = {
-	healthy: {
-		bg: "border-[var(--success-border)] bg-[var(--success-bg)]",
-		text: "text-[var(--success)]",
-		dot: "bg-[var(--success)]",
-	},
-	warning: {
-		bg: "border-[var(--warning-border)] bg-[var(--warning-bg)]",
-		text: "text-[var(--warning)]",
-		dot: "bg-[var(--warning)]",
-	},
-	critical: {
-		bg: "border-[var(--danger-border)] bg-[var(--danger-bg)]",
-		text: "text-[var(--danger)]",
-		dot: "bg-[var(--danger)]",
-	},
-	offline: {
-		bg: "border-[var(--border)] bg-[var(--surface)]",
-		text: "text-[var(--text-secondary)]",
-		dot: "bg-[var(--surface)]",
-	},
-	unknown: {
-		bg: "border-[var(--border)] bg-[var(--surface)]",
-		text: "text-[var(--text-secondary)]",
-		dot: "bg-[var(--surface)]",
-	},
-};
-
-export const unknownTone = statusToneClasses.unknown!;
-
-export type HealthStatusKey = keyof typeof statusToneClasses;
-
-export function statusLabelKey(status: string): `healthPage.status.${HealthStatusKey}` {
-	return `healthPage.status.${status in statusToneClasses ? (status as HealthStatusKey) : "unknown"}`;
-}
-
-/** Maps a health status to the shared StatusBadge tone (offline/unknown/other → neutral). */
-export function healthStatusBadgeTone(status: string): "success" | "warning" | "danger" | "neutral" {
-	switch (status) {
-		case "healthy":
-			return "success";
-		case "warning":
-			return "warning";
-		case "critical":
-			return "danger";
-		default:
-			return "neutral";
-	}
-}
-
-export function usageColor(val: number | undefined, warn = 80, crit = 95): string {
-	if (val === undefined) return "text-[var(--text-muted)]";
-	if (val >= crit) return "text-[var(--danger)]";
-	if (val >= warn) return "text-[var(--warning)]";
-	return "text-[var(--success)]";
-}
-
-/** Tone equivalent of usageBarColor, for the shared ProgressBar primitive.
- *  undefined → "neutral" (rendered at 0 width, so never visible). */
-export function usageBarTone(val: number | undefined, warn = 80, crit = 95): Tone {
-	if (val === undefined) return "neutral";
-	if (val >= crit) return "danger";
-	if (val >= warn) return "warning";
-	return "success";
-}

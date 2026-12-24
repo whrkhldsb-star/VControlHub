@@ -1,10 +1,10 @@
-import type { TFunc } from "@/app/health/health-dashboard-helpers";
-import type { ServerHealth } from "@/app/health/health-types";
+import type { TFn } from "@/lib/i18n/core";
+import type { ServerHealth } from "./fleet-types";
 import { APP_TIME_ZONE, formatDateTime } from "@/lib/datetime/format";
 import type { Locale } from "@/lib/i18n/core";
 
 /** When the node was last sampled, and since when that has failed. The zone and the cadence, the same for every node, are in the hint. */
-export function NodeSampleTiming({ server, locale, t }: { server: ServerHealth; locale: Locale; t: TFunc }) {
+export function NodeSampleTiming({ server, locale, t }: { server: ServerHealth; locale: Locale; t: TFn }) {
 	const failure = server.enabled && (server.status === "offline" || server.error);
 	const interval = server.samplingIntervalSeconds;
 

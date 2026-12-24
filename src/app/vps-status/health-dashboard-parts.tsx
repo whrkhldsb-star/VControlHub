@@ -1,5 +1,6 @@
-import type { HealthOverview } from "@/app/health/health-types";
-import { usageBarTone, usageColor, type TFunc } from "@/app/health/health-dashboard-helpers";
+import type { HealthOverview } from "./fleet-types";
+import type { TFn } from "@/lib/i18n/core";
+import { usageBarTone, usageColor } from "./usage-tone";
 import { ProgressBar } from "@/components/ui-primitives";
 import { formatKibPerSecond } from "./vps-node-card";
 
@@ -22,7 +23,7 @@ export function FleetResourceSummary({
 	t,
 }: {
 	overview: HealthOverview;
-	t: TFunc;
+	t: TFn;
 }) {
 	const onlineServers = overview.servers.filter(s => s.status !== "offline");
 	if (!onlineServers.length) return null;

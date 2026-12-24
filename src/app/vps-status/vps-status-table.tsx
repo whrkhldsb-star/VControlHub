@@ -6,14 +6,9 @@ import { nodeErrorText } from "./node-error";
 import { isUnmanageable } from "@/lib/monitoring/manageability";
 import { NodeSampleTiming } from "./node-sample-timing";
 
-import {
-	healthStatusBadgeTone,
-	statusLabelKey,
-	statusToneClasses,
-	unknownTone,
-	usageColor,
-} from "@/app/health/health-dashboard-helpers";
-import type { ServerHealth } from "@/app/health/health-types";
+import { healthStatusBadgeTone, statusLabelKey, statusToneClasses, unknownTone } from "@/components/health/health-status";
+import { usageColor } from "./usage-tone";
+import type { ServerHealth } from "./fleet-types";
 
 import { StatusBadge } from "@/components/status-badge";
 import type { Locale } from "@/lib/i18n/core";

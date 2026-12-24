@@ -10,11 +10,8 @@ import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 
 import { ActiveIncidentsBanner } from "./active-incidents-banner";
-import {
-	healthStatusBadgeTone,
-	repairSuggestions,
-	statusLabelKey,
-} from "./health-dashboard-helpers";
+import { healthStatusBadgeTone, statusLabelKey } from "@/components/health/health-status";
+import { repairSuggestions } from "./health-dashboard-helpers";
 import { getDomainStatusLabel } from "@/lib/i18n/domain-labels";
 import type { SystemHealthCheck, SystemHealthReport } from "./health-types";
 import { Badge, Notice } from "@/components/ui-primitives";

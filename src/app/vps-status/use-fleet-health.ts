@@ -10,7 +10,7 @@ import { useResourcePolling } from "@/lib/http/use-resource-polling";
 import { browserT as t } from "@/lib/i18n/browser-translations";
 import { getRefreshIntervalFromStorage, REFRESH_PREFERENCES_STORAGE_KEY } from "@/lib/preferences/refresh-interval";
 
-import type { HealthOverview, MetricPoint } from "@/app/health/health-types";
+import type { HealthOverview, MetricPoint } from "./fleet-types";
 
 function readRefreshInterval(storage: Storage): number {
 	return getRefreshIntervalFromStorage(storage, 30);
