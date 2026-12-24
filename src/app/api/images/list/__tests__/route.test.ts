@@ -213,4 +213,13 @@ describe("GET /api/images/list", () => {
     expect(requireApiSessionMock).not.toHaveBeenCalled();
     expect(imageCountMock).not.toHaveBeenCalled();
   });
+
+  it("searches for a percent sign as a percent sign, not as a wildcard", async () => {
+    const response = await GET(new Request("http://local/api/images/list?q=100%25_off"));
+    expect(response.status).toBe(200);
+    const contains = { contains: "100\\%\\_off", mode: "insensitive" };
+    expect(imageFindManyMock).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ OR: [{ filename: contains }, { relativePath: contains }, { album: contains }] }),
+    }));
+  });
 });

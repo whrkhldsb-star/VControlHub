@@ -1,6 +1,7 @@
 import type { z } from "zod";
 import { imageTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
+import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import type { SessionPayload } from "@/lib/auth/session";
 import type { imageListQuerySchema } from "@/lib/image-bed/schema";
 
@@ -14,11 +15,9 @@ export async function listImages(
   const where: Record<string, unknown> = {};
   if (album) where.album = album;
   if (q) {
-    where.OR = [
-      { filename: { contains: q, mode: "insensitive" } },
-      { relativePath: { contains: q, mode: "insensitive" } },
-      { album: { contains: q, mode: "insensitive" } },
-    ];
+    // % and _ are wildcards inside contains; escaped, a search for "100%" finds "100%" and not every image.
+    const contains = { contains: escapeLikeLiteral(q), mode: "insensitive" };
+    where.OR = [{ filename: contains }, { relativePath: contains }, { album: contains }];
   }
 
   // Own images only unless showAll + elevated role.
