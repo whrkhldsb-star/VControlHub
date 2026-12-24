@@ -164,7 +164,7 @@ function StorageNodeCard({
 					{!node.connectionHidden && connection && <p className="mt-2 break-all text-sm leading-7 text-[var(--text-secondary)]">{connection}</p>}
 				</div>
 					<div className="flex items-center gap-2">
-						<StatusBadge tone="neutral" className="!rounded-lg px-3 py-1 !text-sm">
+						<StatusBadge tone="neutral" size="md">
 							{sourceLabel}
 						</StatusBadge>
 						<Badge tone="success">

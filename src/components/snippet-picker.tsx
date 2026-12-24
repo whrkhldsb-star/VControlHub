@@ -109,10 +109,10 @@ export function SnippetPicker({ mode, onInsert, canReadSavedSnippets, osHint, di
 	return <div className="space-y-2" onKeyDown={e => {
 		if (open && e.key === "Escape" && !isImeComposition(e)) { e.preventDefault(); e.stopPropagation(); close(); }
 	}}>
-		<button type="button" ref={trigger} data-action-button data-variant="secondary" data-size="sm" disabled={disabled} aria-expanded={open} aria-controls={id}
+		<ActionButton ref={trigger} variant="secondary" size="sm" disabled={disabled} aria-expanded={open} aria-controls={id}
 			onClick={() => { if (open) return close(); setOpen(true); setChoice(null); setError(""); setQuery(""); setActive(0); saved.setData(null); setShowAllOs(false); setCategory(""); setInsertMode("insert"); setLanguage(""); }}>
 			{t("snippetsPage.picker.open")}
-		</button>
+		</ActionButton>
 		{open && !disabled && <div id={id} data-inset className="space-y-3 p-3">
 			<label className="ui-label grid gap-1">{t("snippetsPage.picker.action")}<select className={UI_INPUT} value={insertMode} onChange={e => setInsertMode(e.target.value as InsertMode)}>
 				<option value="insert">{t("snippetsPage.picker.insert")}</option><option value="replace">{t("snippetsPage.picker.replace")}</option></select></label>

@@ -12,6 +12,7 @@
 import Link from "next/link";
 import { useState, type MouseEvent, type ReactNode } from "react";
 
+import { ActionButton } from "@/components/action-button";
 import { ArrowDown, ArrowUp, Download, LinkIcon, Star } from "@/components/icons";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { cn } from "@/lib/ui/cn";
@@ -140,16 +141,14 @@ function QuickActions({ row }: { row: DriveRow }) {
 		<div className="flex shrink-0 items-center justify-end gap-0.5">
 			<div className="hidden items-center gap-0.5 md:flex pointer-fine:opacity-0 pointer-fine:transition-opacity pointer-fine:group-hover:opacity-100 pointer-fine:group-focus-within:opacity-100">
 				{row.onShare ? (
-					<button type="button" aria-label={`${t("sharesPage.button.compact")} ${row.name}`} title={t("sharesPage.button.compact")}
-						data-action-button="" data-variant="ghost" data-size="sm" data-square="" onClick={row.onShare}>
+					<ActionButton variant="ghost" size="sm" square aria-label={`${t("sharesPage.button.compact")} ${row.name}`} title={t("sharesPage.button.compact")} onClick={row.onShare}>
 						<LinkIcon size={15} aria-hidden />
-					</button>
+					</ActionButton>
 				) : null}
 				{row.downloadHref ? (
-					<button type="button" aria-label={`${t("fileListClient.downloadTitle")} ${row.name}`} title={t("fileListClient.downloadTitle")}
-						data-action-button="" data-variant="ghost" data-size="sm" data-square="" onClick={() => triggerDownload(row.downloadHref!)}>
+					<ActionButton variant="ghost" size="sm" square aria-label={`${t("fileListClient.downloadTitle")} ${row.name}`} title={t("fileListClient.downloadTitle")} onClick={() => triggerDownload(row.downloadHref!)}>
 						<Download size={15} aria-hidden />
-					</button>
+					</ActionButton>
 				) : null}
 			</div>
 			<EntryMoreButton model={row.menu} label={t("fileMoreActions.more") + " " + row.name} />

@@ -7,6 +7,7 @@
  */
 import { Fragment, useRef, useState, type ReactNode } from "react";
 
+import { ActionButton } from "@/components/action-button";
 import { Copy, Download, Eye, FolderInput, FolderOpen, Info, LinkIcon, Pencil, Star, Tag, Trash2 } from "@/components/icons";
 import { IconMore } from "@/components/nav-icons";
 import { AnchoredMenu, MenuItem, MenuSeparator } from "@/components/ui/menu";
@@ -189,17 +190,15 @@ export function EntryMoreButton({ model, label, className }: { model: EntryMenuM
 	if (!entryMenuHasActions(model)) return null;
 	return (
 		<>
-			<button
+			<ActionButton
 				ref={buttonRef}
-				type="button"
+				variant="ghost"
+				size="sm"
+				square
 				aria-label={label}
 				title={label}
 				aria-haspopup="menu"
 				aria-expanded={anchor !== null}
-				data-action-button=""
-				data-variant="ghost"
-				data-size="sm"
-				data-square=""
 				className={className}
 				onClick={(event) => {
 					event.stopPropagation();
@@ -207,7 +206,7 @@ export function EntryMoreButton({ model, label, className }: { model: EntryMenuM
 				}}
 			>
 				<IconMore size={16} aria-hidden />
-			</button>
+			</ActionButton>
 			<AnchoredMenu anchor={anchor} label={label} onClose={() => setAnchor(null)}>
 				<EntryMenuItems model={model} />
 			</AnchoredMenu>
