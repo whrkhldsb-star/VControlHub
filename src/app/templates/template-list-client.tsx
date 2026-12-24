@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { randomId } from "@/lib/ui/random-id";
 import { UNSUCCESSFUL_DEPLOYMENT_STATUSES } from "@/lib/deployment/status";
 
 import { ActionButton, ButtonLink } from "@/components/action-button";
@@ -10,6 +9,7 @@ import { PageGuide } from "@/components/page-guide";
 import { useToast } from "@/components/toast-provider";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
+import { useIdempotencyKey } from "@/lib/hooks/use-idempotency-key";
 import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import type { Locale } from "@/lib/i18n/translations";
@@ -87,7 +87,7 @@ export function TemplateListClient({
 	const searchQuery = filters.q || "";
 	const setFilterTag = (tag: string | null) => setFilter("tag", tag ?? "");
 	const { run: runDeploy, busyKey: deploying } = useAsyncAction();
-	const lastDeploy = useRef<{ body: string; key: string } | null>(null);
+	const { keyFor, settle } = useIdempotencyKey();
 	const [templatePendingDelete, setTemplatePendingDelete] = useState<Template | null>(null);
 
 	const closeDeleteDialog = useCallback(() => setTemplatePendingDelete(null), []);
@@ -147,12 +147,10 @@ export function TemplateListClient({
 					...approval,
 					reason: t("templatesPage.deployReason", { name: template.name }),
 				};
-				const body = JSON.stringify(request);
-				if (lastDeploy.current?.body !== body) lastDeploy.current = { body, key: randomId() };
 				const result = await api.post<{ deployment?: { id?: string; status?: string; commandRequestId?: string | null } }>("/api/deployments", request, {
-					headers: { "Idempotency-Key": lastDeploy.current.key },
+					headers: { "Idempotency-Key": keyFor(JSON.stringify(request)) },
 				});
-				lastDeploy.current = null;
+				settle();
 				if (UNSUCCESSFUL_DEPLOYMENT_STATUSES.has(result.deployment?.status ?? "")) {
 					addToast("error", t("templatesPage.toast.submitFailed"));
 					return false;
@@ -169,7 +167,7 @@ export function TemplateListClient({
 			}, { fallback: t("templatesPage.toast.submitFailed"), onError: (message) => addToast("error", message) });
 			return submitted ?? false;
 		},
-		[addToast, canReadDeployments, runDeploy, t],
+		[addToast, canReadDeployments, keyFor, runDeploy, settle, t],
 	);
 
 	return (

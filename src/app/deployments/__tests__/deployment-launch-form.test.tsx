@@ -39,7 +39,7 @@ describe("DeploymentLaunchForm", () => {
 		expect(screen.getByLabelText("app")).toHaveAttribute("name", "variables.app");
 		expect(screen.getByLabelText("version")).toHaveAttribute("name", "variables.version");
 		expect(screen.getByText("部署指定版本")).toBeInTheDocument();
-		expect(screen.getByText(/deploy <app> --version <version>/)).toBeInTheDocument();
+		expect(screen.getByText("deploy {{app}} --version {{version}}")).toBeInTheDocument();
 		const serverList = screen.getByText("目标服务器").closest("div")?.parentElement;
 		expect(serverList).toBeTruthy();
 		expect(await within(serverList as HTMLElement).findByText(/香港 VPS/)).toBeInTheDocument();
@@ -184,5 +184,24 @@ describe("DeploymentLaunchForm", () => {
 		fireEvent.click(review.getByText("查看其余 1 台服务器"));
 		expect(review.getByText("Node 2").closest("li")).toHaveTextContent("host-2.test:2222");
 		expect(api.post).toHaveBeenCalledWith("/api/deployments/preview", expect.objectContaining({ serverIds: ["3", "0", "1", "2"] }));
+	});
+
+	it("approves a severe command oneself with one confirmation, which says what it means", async () => {
+		loadTargets.mockResolvedValue({ rows: servers.map(row => ({ ...row, available: true })), total: 1, enabledCount: 1, page: 1, pageSize: 24 });
+		vi.mocked(api.post).mockReset().mockResolvedValueOnce({ preview: {
+			riskLevel: "critical", riskReasons: [], requiresApproval: true, canSelfApprove: true, requiresRiskAck: true,
+			targetCount: 1, targets: servers, hasRollbackCommand: true,
+		} }).mockResolvedValueOnce({ deployment: { id: "run-1", status: "RUNNING" } });
+		render(<DeploymentLaunchForm templates={templates} />);
+		fireEvent.click(await screen.findByRole("checkbox", { name: /香港 VPS/ }));
+		fireEvent.click(screen.getByRole("button", { name: "预览并确认" }));
+		const review = within(await screen.findByRole("dialog"));
+		expect(review.queryByText(/做了可能无法撤销/)).toBeNull();
+		fireEvent.click(review.getByRole("checkbox", { name: /由我批准/ }));
+		expect(review.getByText(/做了可能无法撤销/)).toBeInTheDocument();
+		expect(review.getAllByRole("checkbox")).toHaveLength(1);
+		fireEvent.click(review.getByRole("button", { name: "立即部署" }));
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+		expect(JSON.parse(vi.mocked(api.post).mock.calls[1]![1] as string)).toMatchObject({ autoApprove: true, acknowledgeRisk: true });
 	});
 });

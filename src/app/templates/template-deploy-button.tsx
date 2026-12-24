@@ -6,7 +6,7 @@ import { ActionButton } from "@/components/action-button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { StatusBadge } from "@/components/status-badge";
 import { InlineLoading, Notice } from "@/components/ui-primitives";
-import { renderCommand } from "@/lib/command-template/render";
+import { previewCommand } from "@/lib/command-template/render";
 import { riskReasonKey } from "@/lib/command/risk-level";
 import { riskTone } from "@/lib/command/status-tone";
 import type { DeploymentPreview } from "@/lib/deployment/service";
@@ -80,8 +80,8 @@ function DeployPanel({ template, canReadServers, onDeploy, loading, onClose }: R
 	};
 
 	// What will run, with the values typed so far: a placeholder still unfilled stays visible as {{name}}.
-	const preview = template.bodyHidden ? null : renderCommand(template.command, vars);
-	const rollbackPreview = template.bodyHidden || !template.rollbackCommand ? null : renderCommand(template.rollbackCommand, vars);
+	const preview = template.bodyHidden ? null : previewCommand(template.command, vars);
+	const rollbackPreview = template.bodyHidden || !template.rollbackCommand ? null : previewCommand(template.rollbackCommand, vars);
 
 	return (
 		<div data-template-deploy="" className="w-full min-w-0 space-y-2.5">

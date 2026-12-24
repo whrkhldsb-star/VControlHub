@@ -9,6 +9,8 @@ import { EditorSnippetPicker, homogeneousTargetOs } from "@/components/snippet-p
 import { Badge, Notice } from "@/components/ui-primitives";
 import { riskReasonKey } from "@/lib/command/risk-level";
 import { commandStatusTone } from "@/lib/command/status-tone";
+import { useApiResource } from "@/lib/hooks/use-api-resource";
+import { useIdempotencyKey } from "@/lib/hooks/use-idempotency-key";
 import { api } from "@/lib/http/api-client";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { labelOr } from "@/lib/i18n/core";
@@ -20,10 +22,10 @@ import { getDomainStatusLabel } from "@/lib/i18n/domain-labels";
 import { CommandOutputButton } from "@/app/operation-tasks/command-output-button";
 import { CommandTargetResults, type CommandTargetDetail } from "@/app/operation-tasks/command-target-results";
 import { StatusBadge } from "@/components/status-badge";
-import { randomId } from "@/lib/ui/random-id";
 import { ServerTargetPicker, type ServerTarget } from "@/app/servers/server-target-picker";
 import { ServerTargetStatus, type ServerTargetReason } from "@/app/servers/server-target-status";
 import { ReachableFirst } from "./reachable-first";
+import { DEFAULT_ROLLOUT, RolloutFields, type Rollout } from "./rollout-fields";
 
 export type CommandTargetOption = {
 	id: string;
@@ -133,9 +135,11 @@ export function DirectCommandComposer({ servers, allowDirectExecution, remoteTar
 	const [remote, setRemote] = useState<ServerTarget[]>([]);
 	const byId = useMemo(() => new Map([...servers, ...remote].map(s => [s.id, s])), [servers, remote]);
 	const selected = useMemo(() => selection.filter(id => byId.has(id) && byId.get(id)?.available !== false), [selection, byId]);
-	const [canaryFirst, setCanaryFirst] = useState(initial?.canaryFirst ?? false);
-	const [maxConcurrency, setMaxConcurrency] = useState(initial?.maxConcurrency ?? 5);
-	const [stopOnFailure, setStopOnFailure] = useState(initial?.stopOnFailure ?? false);
+	const [rollout, setRollout] = useState<Rollout>({
+		canaryFirst: initial?.canaryFirst ?? DEFAULT_ROLLOUT.canaryFirst,
+		maxConcurrency: initial?.maxConcurrency ?? DEFAULT_ROLLOUT.maxConcurrency,
+		stopOnFailure: initial?.stopOnFailure ?? DEFAULT_ROLLOUT.stopOnFailure,
+	});
 	const [confirmedCanary, setConfirmedCanary] = useState(() => {
 		if (!initial?.canaryFirst) return undefined;
 		return initial.originalCanaryId === undefined ? initial.serverIds?.[0] ?? null : initial.originalCanaryId;
@@ -144,8 +148,8 @@ export function DirectCommandComposer({ servers, allowDirectExecution, remoteTar
 	// targets: with one selected the controls are not shown and none of it is sent. A canary that is already set
 	// (a rerun whose other targets are gone) keeps them in view: dropping it silently would run unstaged what was
 	// reviewed as staged, so the operator replaces or switches it off themselves.
-	const staged = selected.length > 1 || canaryFirst;
-	const needsCanary = canaryFirst && confirmedCanary !== undefined && (!selected.length || selected[0] !== confirmedCanary);
+	const staged = selected.length > 1 || rollout.canaryFirst;
+	const needsCanary = rollout.canaryFirst && confirmedCanary !== undefined && (!selected.length || selected[0] !== confirmedCanary);
 	const targets = selected.map(id => byId.get(id)!);
 	const emptyInventory = !remoteTargets && servers.length === 0;
 	const [save, setSave] = useState(false);
@@ -158,23 +162,16 @@ export function DirectCommandComposer({ servers, allowDirectExecution, remoteTar
 	const [receipt, setReceipt] = useState<Receipt | null>(null);
 	const [error, setError] = useState("");
 	const [confirm, setConfirm] = useState(false);
-	const [attempt, setAttempt] = useState(0);
-	const key = useRef<{ fingerprint: string; id: string } | null>(null);
-	const previewPayload = useMemo(() => ({ command: body, serverIds: selected, canaryFirst: staged && canaryFirst, maxConcurrency: staged ? maxConcurrency : 5, stopOnFailure: staged && stopOnFailure, ...(!allowDirectExecution || peer ? { approvalRequired: true } : {}) }), [body, selected, staged, canaryFirst, maxConcurrency, stopOnFailure, allowDirectExecution, peer]);
-	const [assessment, setAssessment] = useState<{ payload: typeof previewPayload; data?: Preview; failed?: boolean } | null>(null);
+	const { keyFor, settle } = useIdempotencyKey("command-ui:");
+	const previewPayload = { command: body, serverIds: selected, ...(staged ? rollout : DEFAULT_ROLLOUT), ...(!allowDirectExecution || peer ? { approvalRequired: true } : {}) };
 	const validBody = !!body && complete && body.length <= MAX_COMMAND_BODY_LENGTH;
 	const withinTargetLimit = selected.length <= 500;
-	useEffect(() => {
-		if (!validBody || !withinTargetLimit || needsCanary || receipt) return;
-		const controller = new AbortController();
-		const timer = setTimeout(async () => {
-			try {
-				const { preview } = await api.post<{ preview: Preview }>("/api/commands/preview", previewPayload, { signal: controller.signal });
-				if (!controller.signal.aborted) setAssessment({ payload: previewPayload, data: preview });
-			} catch { if (!controller.signal.aborted) setAssessment({ payload: previewPayload, failed: true }); }
-		}, 300);
-		return () => { clearTimeout(timer); controller.abort(); };
-	}, [previewPayload, validBody, withinTargetLimit, needsCanary, receipt, attempt]);
+	const previewKey = validBody && withinTargetLimit && !needsCanary && !receipt ? JSON.stringify(previewPayload) : null;
+	const assessment = useApiResource({
+		key: previewKey,
+		debounceMs: 300,
+		fetcher: async (signal) => (await api.post<{ preview: Preview }>("/api/commands/preview", previewPayload, { signal })).preview,
+	});
 	// The receipt follows its request: "pending approval" becomes "running" and then the result without a reload.
 	const receiptId = receipt?.id;
 	const receiptInFlight = Boolean(receipt && RECEIPT_IN_FLIGHT.has(receipt.status));
@@ -203,7 +200,7 @@ export function DirectCommandComposer({ servers, allowDirectExecution, remoteTar
 		}, RECEIPT_POLL_MS);
 		return () => { controller.abort(); clearInterval(timer); };
 	}, [receiptId, receiptInFlight, canReadRequests]);
-	const preview = assessment?.payload === previewPayload ? assessment.data : undefined;
+	const preview = previewKey === null ? null : assessment.data;
 	const requiresReview = !allowDirectExecution || peer || preview?.requiresApproval;
 	const elevated = preview && (preview.denylisted || ["high", "critical"].includes(preview.riskLevel));
 	// Why this will wait for a reviewer. What the composer itself decided comes first (the caller asked, or may not
@@ -223,10 +220,8 @@ export function DirectCommandComposer({ servers, allowDirectExecution, remoteTar
 		if (!ready) return;
 		setSubmitting(true); setError("");
 		const payload = { ...previewPayload, title: title.trim() || defaultTitle, reason: reason.trim() || undefined, submissionMode: "user" };
-		const fingerprint = JSON.stringify(payload);
-		if (key.current?.fingerprint !== fingerprint) key.current = { fingerprint, id: `command-ui:${randomId()}` };
 		try {
-			const result = await api.post<{ command: Receipt }>("/api/commands", { ...payload, idempotencyKey: key.current.id });
+			const result = await api.post<{ command: Receipt }>("/api/commands", { ...payload, idempotencyKey: keyFor(JSON.stringify(payload)) });
 			setReceipt(result.command); setConfirm(false);
 			if (save) await persistTemplate({ name: templateName.trim(), description: description.trim() || undefined, command: body });
 		} catch (cause) { setError(getErrorMessage(cause, t("serversPage.command.failed"))); }
@@ -244,7 +239,7 @@ export function DirectCommandComposer({ servers, allowDirectExecution, remoteTar
 			{canReadTasks && <ButtonLink variant="secondary" href="/operation-tasks">{t("commandsPage.openTasks")}</ButtonLink>}</div>
 		{saving && <p>{t("common.loading")}</p>}{templateSaved && <Notice tone="success">{t("commandsPage.templateSaved")}</Notice>}
 		{templateFailed && <Notice tone="warning" action={{ label: t("commandsPage.retryTemplate"), onClick: () => void persistTemplate(templateFailed) }}>{t("commandsPage.templateFailed")}</Notice>}
-		<ActionButton disabled={saving} variant="secondary" onClick={() => { key.current = null; setReceipt(null); setAssessment(null); setTemplateSaved(false); setTemplateFailed(null); setSave(false); setCommand(""); setTitle(""); setReason(""); setTemplateName(""); setDescription(""); setVariables({}); }}>{t("commandsPage.new")}</ActionButton>
+		<ActionButton disabled={saving} variant="secondary" onClick={() => { settle(); setReceipt(null); setTemplateSaved(false); setTemplateFailed(null); setSave(false); setCommand(""); setTitle(""); setReason(""); setTemplateName(""); setDescription(""); setVariables({}); }}>{t("commandsPage.new")}</ActionButton>
 	</section>;
 	return <><form aria-label={t("serversPage.command.title")} className="space-y-4" onSubmit={e => { e.preventDefault(); if (!ready) return; if (elevated) { setError(""); setConfirm(true); } else void dispatch(); }}>
 		<fieldset disabled={submitting} className="space-y-4">
@@ -258,13 +253,8 @@ export function DirectCommandComposer({ servers, allowDirectExecution, remoteTar
 			{!withinTargetLimit && <Notice tone="warning">{t("commandsPage.tooManyTargets")}</Notice>}
 		</section>
 		{staged && <section data-card className="space-y-3 p-4" data-rollout-controls><h2 className="ui-title-section">{t("commandsPage.rollout")}</h2>
-			<label className="flex items-center gap-2"><input type="checkbox" checked={canaryFirst} onChange={e => setCanaryFirst(e.target.checked)} />{t("commandsPage.canaryFirst")}</label>
-			{needsCanary && <Notice tone="warning">{t("commandsPage.replaceCanary")}</Notice>}
-			{canaryFirst && <label className="ui-label grid gap-1">{t("commandsPage.canaryTarget")}<select className={UI_INPUT} value={needsCanary ? "" : selected[0] ?? ""} onChange={e => {
-				const id = e.target.value; setConfirmedCanary(id); setSelected(prev => [id, ...prev.filter(other => other !== id)]);
-			}}><option disabled value="">{t("commandsPage.chooseCanary")}</option>{targets.map(s => <option key={s.id} value={s.id}>{s.name} ({s.host})</option>)}</select></label>}
-			<label className="ui-label grid gap-1">{t("commandsPage.concurrency")}<select className={UI_INPUT} value={maxConcurrency} onChange={e => setMaxConcurrency(Number(e.target.value))}>{[1, 2, 3, 4, 5].map(n => <option key={n}>{n}</option>)}</select></label>
-			<label className="flex items-center gap-2"><input type="checkbox" checked={stopOnFailure} onChange={e => setStopOnFailure(e.target.checked)} />{t("commandsPage.stopOnFailure")}</label>
+			<RolloutFields targets={targets} value={rollout} onChange={setRollout} canaryId={selected[0] ?? ""} canaryMissing={needsCanary}
+				onCanary={id => { setConfirmedCanary(id); setSelected(prev => [id, ...prev.filter(other => other !== id)]); }} />
 		</section>}
 		<section data-card className="space-y-3 p-4"><h2 className="ui-title-section">{t("commandsPage.command")}</h2>
 			<label className="ui-label grid gap-1">{t("serversPage.command.titleLabel")}<input className={UI_INPUT} maxLength={120} placeholder={defaultTitle} value={title} onChange={e => setTitle(e.target.value)} /></label>
@@ -291,7 +281,7 @@ export function DirectCommandComposer({ servers, allowDirectExecution, remoteTar
 					<ul>{preview.policy.matchedRules.map(rule => <li key={rule.id}>{t(`commandsPage.rule.${rule.scope}`)}{rule.serverTag && `: ${rule.serverTag}`}</li>)}</ul>
 				</Notice>}
 				{preview.policy?.degraded && <Notice tone="warning">{t("commandsPage.policyDegraded")}</Notice>}</>
-				: assessment?.payload === previewPayload && assessment.failed ? <Notice tone="warning" action={{ label: t("common.retry"), onClick: () => setAttempt(a => a + 1) }}>{t("commandsPage.previewFailed")}</Notice> : <p>{t(needsCanary ? "commandsPage.chooseCanary" : !withinTargetLimit ? "commandsPage.tooManyTargets" : validBody ? "common.loading" : "commandsPage.previewHint")}</p>}</div>
+				: assessment.error ? <Notice tone="warning" action={{ label: t("common.retry"), onClick: assessment.reload }}>{t("commandsPage.previewFailed")}</Notice> : <p>{t(needsCanary ? "commandsPage.chooseCanary" : !withinTargetLimit ? "commandsPage.tooManyTargets" : validBody ? "common.loading" : "commandsPage.previewHint")}</p>}</div>
 		</section>
 		<section data-card className="space-y-3 p-4"><h2 className="ui-title-section">{t("commandsPage.reuse")}</h2><label className="flex items-center gap-2"><input type="checkbox" checked={save} onChange={e => setSave(e.target.checked)} />{t("commandsPage.saveTemplate")}</label>
 			{save && <><label className="ui-label grid gap-1">{t("commandsPage.templateName")}<input className={UI_INPUT} required maxLength={120} value={templateName} onChange={e => setTemplateName(e.target.value)} /></label>
@@ -301,5 +291,5 @@ export function DirectCommandComposer({ servers, allowDirectExecution, remoteTar
 		<ActionButton type="submit" disabled={!ready}>{t(submitting ? "serversPage.command.submitting" : requiresReview ? "serversPage.command.submitApproval" : "serversPage.command.submitDirect")}</ActionButton>
 	</form><ConfirmDialog open={confirm} title={t(requiresReview ? "commandsPage.confirmReview" : "serversPage.command.directConfirmTitle")} busy={submitting} closeOnBackdrop={false} error={error}
 		description={<div className="space-y-2">{elevated && <Notice tone="danger">{t("commandsPage.elevated")}</Notice>}<p>{t("commandsPage.targetCount", { count: selected.length })}: {targets.map(s => s.name).join(t("common.listSeparator"))}</p><p>{reason}</p><pre className="max-h-52 overflow-auto whitespace-pre-wrap">{body}</pre></div>}
-		onCancel={() => { if (!submitting) setConfirm(false); }} onConfirm={() => void dispatch()} cancelLabel={t("common.cancel")} confirmLabel={t(requiresReview ? "serversPage.command.submitApproval" : "serversPage.command.directConfirmAction")} /></>;
+		onCancel={() => { if (!submitting) setConfirm(false); }} onConfirm={dispatch} cancelLabel={t("common.cancel")} confirmLabel={t(requiresReview ? "serversPage.command.submitApproval" : "serversPage.command.directConfirmAction")} /></>;
 }

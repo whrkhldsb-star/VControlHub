@@ -1,8 +1,8 @@
 "use client";
 
-import { randomId } from "@/lib/ui/random-id";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { useIdempotencyKey } from "@/lib/hooks/use-idempotency-key";
 import { api } from "@/lib/http/api-client";
 import { UNSUCCESSFUL_DEPLOYMENT_STATUSES } from "@/lib/deployment/status";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -23,7 +23,7 @@ export function ResendDeployButton({ templateId, variables, serverIds, reason, l
 	const router = useRouter();
 	const { t } = useI18n();
 	const { addToast } = useToast();
-	const lastRequest = useRef<{ body: string; key: string } | null>(null);
+	const { keyFor, settle } = useIdempotencyKey();
 	const [pending, setPending] = useState(false);
 	const [confirming, setConfirming] = useState(false);
 	const [error, setError] = useState<string | null>(null);
@@ -46,11 +46,10 @@ export function ResendDeployButton({ templateId, variables, serverIds, reason, l
 				serverIds,
 				reason,
 			});
-			if (lastRequest.current?.body !== body) lastRequest.current = { body, key: randomId() };
 			const result = await api.post<{ deployment: { status: string } }>("/api/deployments", body, {
-				headers: { "Idempotency-Key": lastRequest.current.key },
+				headers: { "Idempotency-Key": keyFor(body) },
 			});
-			lastRequest.current = null;
+			settle();
 			if (UNSUCCESSFUL_DEPLOYMENT_STATUSES.has(result?.deployment?.status)) {
 				const message = t("deploymentsPage.resend.toast.failed");
 				setError(message);

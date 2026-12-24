@@ -27,3 +27,8 @@ export function renderCommand(template: string, vars: Record<string, string>): s
 	return template.replace(/\{\{(\w+)\}\}/g, (placeholder, name: string) =>
 		Object.prototype.hasOwnProperty.call(vars, name) ? vars[name]! : placeholder);
 }
+
+/** The command as far as its form is filled in: a value not typed yet leaves its `{{name}}` standing. */
+export function previewCommand(template: string, vars: Record<string, string>): string {
+	return renderCommand(template, Object.fromEntries(Object.entries(vars).filter(([, value]) => value)));
+}

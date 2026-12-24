@@ -3,7 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { extractVariables, previewCommand } from "@/lib/command-template/render";
 import { riskReasonKey } from "@/lib/command/risk-level";
+import { useIdempotencyKey } from "@/lib/hooks/use-idempotency-key";
 import { api } from "@/lib/http/api-client";
 import { UNSUCCESSFUL_DEPLOYMENT_STATUSES } from "@/lib/deployment/status";
 import type { DeploymentPreview } from "@/lib/deployment/service";
@@ -17,8 +19,8 @@ import { CommandText } from "@/components/command-text";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Badge, Notice } from "@/components/ui-primitives";
 import { Disclosure } from "@/components/ui/disclosure";
+import { DEFAULT_ROLLOUT, RolloutFields, type Rollout } from "@/app/commands/rollout-fields";
 import { ServerTargetPicker, type ServerTarget } from "@/app/servers/server-target-picker";
-import { randomId } from "@/lib/ui/random-id";
 import { TargetSummary } from "./target-summary";
 
 type DeploymentTemplateOption = {
@@ -35,18 +37,11 @@ type DeploymentDraft = {
 	serverIds: string[];
 	variables: Record<string, string>;
 	reason?: string;
-	canaryFirst?: boolean;
-	maxConcurrency?: number;
-	stopOnFailure?: boolean;
-};
+} & Partial<Rollout>;
 
 function uniqueVariables(template?: DeploymentTemplateOption) {
-	if (!template) return [];
-	const explicit = Array.isArray(template.variables) ? template.variables : [];
-	const fromCommand = Array.from(template.command.matchAll(/\{\{([A-Za-z0-9_]+)\}\}/g)).map((match) => match[1]!);
-	return Array.from(new Set([...explicit, ...fromCommand])).filter(Boolean);
+	return template ? [...new Set([...(template.variables ?? []), ...extractVariables(template.command)])] : [];
 }
-
 
 export function DeploymentLaunchForm({ templates: initialTemplates, nextCursor: initialCursor = null, canCreateCommand, canManagePolicy = false }: {
 	templates: DeploymentTemplateOption[];
@@ -87,18 +82,15 @@ export function DeploymentLaunchForm({ templates: initialTemplates, nextCursor: 
 	const [receipt, setReceipt] = useState("");
 	const [pending, setPending] = useState(false);
 	const [error, setError] = useState<string | null>(null);
-	const lastRequest = useRef<{ body: string; key: string } | null>(null);
+	const { keyFor, settle } = useIdempotencyKey();
 	const formRef = useRef<HTMLFormElement>(null);
 	// Rollout of a multi-server deployment. The first target in the list sent is the canary.
-	const [canaryFirst, setCanaryFirst] = useState(false);
+	const [rollout, setRollout] = useState(DEFAULT_ROLLOUT);
 	const [canaryId, setCanaryId] = useState("");
-	const [maxConcurrency, setMaxConcurrency] = useState(5);
-	const [stopOnFailure, setStopOnFailure] = useState(false);
 	// The review step: what the server says this launch will do, shown before it is sent.
 	const [reviewed, setReview] = useState<{ draft: DeploymentDraft; templateName: string; templateCommand: string; preview: DeploymentPreview } | null>(null);
 	const review = reviewed?.draft.templateId === templateId ? reviewed : null;
 	const [autoApprove, setAutoApprove] = useState(false);
-	const [riskAcknowledged, setRiskAcknowledged] = useState(false);
 	const multiTarget = selected.length > 1;
 	const canary = selected.find((row) => row.id === canaryId) ?? selected[0];
 	const label = (key: string, value: string) => labelOr(t, key, value);
@@ -168,7 +160,7 @@ export function DeploymentLaunchForm({ templates: initialTemplates, nextCursor: 
 			}
 			const staged = ids.length > 1;
 			// The canary is the first target dispatched: it leads the list that is sent.
-			const serverIds = staged && canaryFirst && canary ? [canary.id, ...ids.filter((id) => id !== canary.id)] : ids;
+			const serverIds = staged && rollout.canaryFirst && canary ? [canary.id, ...ids.filter((id) => id !== canary.id)] : ids;
 			const reason = String(fd.get("reason") ||"").trim();
 			const draft: DeploymentDraft = {
 				templateId: selectedTemplate.id,
@@ -176,7 +168,7 @@ export function DeploymentLaunchForm({ templates: initialTemplates, nextCursor: 
 				variables: vars,
 				reason: reason || undefined,
 				// Rollout only means something with more than one target.
-				...(staged ? { canaryFirst, maxConcurrency, stopOnFailure } : {}),
+				...(staged ? rollout : {}),
 			};
 			const { preview } = await api.post<{ preview: DeploymentPreview }>("/api/deployments/preview", {
 				templateId: draft.templateId,
@@ -184,7 +176,6 @@ export function DeploymentLaunchForm({ templates: initialTemplates, nextCursor: 
 				variables: draft.variables,
 			});
 			setAutoApprove(false);
-			setRiskAcknowledged(false);
 			setReview({ draft, templateName: selectedTemplate.name, templateCommand: selectedTemplate.command, preview });
 		} catch (err) {
 			const msg = getErrorMessage(err, t("deploymentsPage.launch.errorFallback"));
@@ -204,13 +195,12 @@ export function DeploymentLaunchForm({ templates: initialTemplates, nextCursor: 
 		try {
 			const body = JSON.stringify({
 				...review.draft,
-				...(selfApprove ? { autoApprove: true, ...(review.preview.requiresRiskAck ? { acknowledgeRisk: riskAcknowledged } : {}) } : {}),
+				...(selfApprove ? { autoApprove: true, ...(review.preview.requiresRiskAck ? { acknowledgeRisk: true } : {}) } : {}),
 			});
-			if (lastRequest.current?.body !== body) lastRequest.current = { body, key: randomId() };
 			const result = await api.post<{ deployment?: { id: string; status?: string } }>("/api/deployments", body, {
-				headers: { "Idempotency-Key": lastRequest.current.key },
+				headers: { "Idempotency-Key": keyFor(body) },
 			});
-			lastRequest.current = null;
+			settle();
 			if (UNSUCCESSFUL_DEPLOYMENT_STATUSES.has(result?.deployment?.status ?? "")) {
 				const message = t("deploymentsPage.launch.errorFallback");
 				setError(message);
@@ -223,9 +213,8 @@ export function DeploymentLaunchForm({ templates: initialTemplates, nextCursor: 
 			setValues({});
 			formRef.current?.reset();
 			setSelected([]);
-			setCanaryFirst(false);
+			setRollout(DEFAULT_ROLLOUT);
 			setCanaryId("");
-			setStopOnFailure(false);
 			setTemplateId(templates[0]?.id ?? "");
 			router.refresh();
 		} catch (err) {
@@ -298,33 +287,12 @@ export function DeploymentLaunchForm({ templates: initialTemplates, nextCursor: 
 				<fieldset data-inset className="grid gap-3 p-4" data-deployment-rollout>
 					<legend className="ui-title-group px-1">{t("deploymentsPage.launch.rolloutTitle")}</legend>
 					<p className="text-xs text-[var(--text-muted)]">{t("deploymentsPage.launch.rolloutHint")}</p>
-					<label className="flex items-center gap-2 text-sm">
-						<input type="checkbox" checked={canaryFirst} onChange={(event) => setCanaryFirst(event.target.checked)} className="accent-[var(--color-action)]" />
-						{t("commandsPage.canaryFirst")}
-					</label>
-					{canaryFirst && (
-						<label className="ui-label grid gap-1.5">
-							{t("commandsPage.canaryTarget")}
-							<select className={UI_INPUT} value={canary?.id ?? ""} onChange={(event) => setCanaryId(event.target.value)}>
-								{selected.map((row) => <option key={row.id} value={row.id}>{row.name} ({row.host})</option>)}
-							</select>
-						</label>
-					)}
-					<label className="ui-label grid gap-1.5">
-						{t("commandsPage.concurrency")}
-						<select className={UI_INPUT} value={maxConcurrency} onChange={(event) => setMaxConcurrency(Number(event.target.value))}>
-							{[1, 2, 3, 4, 5].map((n) => <option key={n}>{n}</option>)}
-						</select>
-					</label>
-					<label className="flex items-center gap-2 text-sm">
-						<input type="checkbox" checked={stopOnFailure} onChange={(event) => setStopOnFailure(event.target.checked)} className="accent-[var(--color-action)]" />
-						{t("commandsPage.stopOnFailure")}
-					</label>
+					<RolloutFields targets={selected} canaryId={canary?.id ?? ""} onCanary={setCanaryId} value={rollout} onChange={setRollout} />
 				</fieldset>
 			)}
 
 			{selectedTemplate?.command && <Disclosure variant="inset" title={t("deploymentsPage.launch.previewCommand")}>
-				<code className="ui-mono block max-h-40 overflow-auto whitespace-pre-wrap rounded-md bg-[var(--surface-elevated)] p-3 text-xs text-[var(--text-secondary)]">{selectedTemplate.command.replace(/\{\{([A-Za-z0-9_]+)\}\}/g, (_, name: string) => values[name] || `<${name}>`)}</code>
+				<code className="ui-mono block max-h-40 overflow-auto whitespace-pre-wrap rounded-md bg-[var(--surface-elevated)] p-3 text-xs text-[var(--text-secondary)]">{previewCommand(selectedTemplate.command, values)}</code>
 			</Disclosure>}
 
 			{receipt && <Notice tone="success" compact><ButtonLink href={`/deployments?deploymentId=${encodeURIComponent(receipt)}`} size="sm">{t("deploymentsPage.launch.viewRun")}</ButtonLink></Notice>}
@@ -341,14 +309,7 @@ export function DeploymentLaunchForm({ templates: initialTemplates, nextCursor: 
 				confirmLabel={preview?.requiresApproval && !selfApproving ? t("deploymentsPage.launch.submit") : t("deploymentsPage.launch.deployNow")}
 				confirmVariant={elevated && (!preview?.requiresApproval || selfApproving) ? "danger-solid" : "primary"}
 				onCancel={() => { if (!pending) { setReview(null); setError(null); } }}
-				onConfirm={() => {
-					// Approving a critical command oneself takes the acknowledgement the approvals page asks for.
-					if (selfApproving && preview?.requiresRiskAck && !riskAcknowledged) {
-						setError(t("deploymentsPage.launch.riskAckMissing"));
-						return;
-					}
-					void launch();
-				}}
+				onConfirm={launch}
 				description={preview && review && selectedTemplate ? (
 					<div className="space-y-3 text-sm" data-deployment-review>
 						<p className="flex flex-wrap items-center gap-2">
@@ -380,12 +341,7 @@ export function DeploymentLaunchForm({ templates: initialTemplates, nextCursor: 
 								<span>{t("deploymentsPage.launch.selfApprove")}</span>
 							</label>
 						)}
-						{selfApproving && preview.requiresRiskAck && (
-							<label className="flex items-start gap-2 rounded-[var(--radius-sm)] border border-[var(--danger)]/40 bg-[var(--danger-bg)] p-3 text-xs text-[var(--text-primary)]">
-								<input type="checkbox" className="mt-0.5 shrink-0" checked={riskAcknowledged} onChange={(event) => { setRiskAcknowledged(event.target.checked); setError(null); }} />
-								<span>{t("deploymentsPage.launch.riskAck")}</span>
-							</label>
-						)}
+						{selfApproving && preview.requiresRiskAck && <Notice tone="danger" compact>{t("deploymentsPage.launch.riskAck")}</Notice>}
 					</div>
 				) : undefined}
 			/>

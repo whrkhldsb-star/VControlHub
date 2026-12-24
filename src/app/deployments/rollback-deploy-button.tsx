@@ -29,7 +29,6 @@ export function RollbackDeployButton({ runId, templateName, disabled = false, ca
   const [autoApprove, setAutoApprove] = useState(false);
   // Asked for only once the server says this rollback command is critical-risk (it holds the command, not this button).
   const [needsRiskAck, setNeedsRiskAck] = useState(false);
-  const [riskAcknowledged, setRiskAcknowledged] = useState(false);
 
   async function handleRollback() {
     if (pending || disabled) return;
@@ -44,18 +43,20 @@ export function RollbackDeployButton({ runId, templateName, disabled = false, ca
     try {
       const answer = await api.post<{ rollback?: { status: string } }>(`/api/deployments/${runId}/rollback`, {
         reason: t("deploymentsPage.rollback.reason", { name: templateName }),
-        ...(canSelfApprove && autoApprove ? { autoApprove: true, ...(needsRiskAck ? { acknowledgeRisk: riskAcknowledged } : {}) } : {}),
+        ...(canSelfApprove && autoApprove ? { autoApprove: true, ...(needsRiskAck ? { acknowledgeRisk: true } : {}) } : {}),
       });
       setConfirming(false);
       setNeedsRiskAck(false);
-      setRiskAcknowledged(false);
       // The approval rules decide by the command's risk whether it runs at once: the answer says which it was.
       addToast("success", t(answer?.rollback?.status === "RUNNING" ? "deploymentsPage.rollback.toast.started" : "deploymentsPage.rollback.toast.success"));
       router.refresh();
     } catch (err) {
+      // Refused only because the command is a severe one: that is said, and confirming again is the acknowledgement.
+      if (err instanceof ApiError && (err.body.details as { requiresRiskAck?: boolean } | undefined)?.requiresRiskAck) {
+        setNeedsRiskAck(true);
+        return;
+      }
       const msg = getErrorMessage(err, t("deploymentsPage.rollback.toast.failed"));
-      // A self-approved rollback of a critical command was refused for want of the acknowledgement: offer it.
-      if (err instanceof ApiError && (err.body.details as { requiresRiskAck?: boolean } | undefined)?.requiresRiskAck) setNeedsRiskAck(true);
       setError(msg);
       addToast("error", msg);
     } finally {
@@ -78,23 +79,17 @@ export function RollbackDeployButton({ runId, templateName, disabled = false, ca
       </ActionButton>
       {confirming && canSelfApprove ? (
         <label className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
-          <input type="checkbox" checked={autoApprove} onChange={(event) => { setAutoApprove(event.target.checked); setNeedsRiskAck(false); setRiskAcknowledged(false); }} />
+          <input type="checkbox" checked={autoApprove} onChange={(event) => { setAutoApprove(event.target.checked); setNeedsRiskAck(false); }} />
           {t("deploymentsPage.rollback.selfApprove")}
         </label>
       ) : null}
-      {confirming && autoApprove && needsRiskAck ? (
-        <label className="flex items-center gap-1.5 text-xs text-[var(--danger)]">
-          <input type="checkbox" checked={riskAcknowledged} onChange={(event) => setRiskAcknowledged(event.target.checked)} />
-          {t("deploymentsPage.launch.riskAck")}
-        </label>
-      ) : null}
+      {confirming && needsRiskAck ? <Notice tone="danger" compact>{t("deploymentsPage.launch.riskAck")}</Notice> : null}
       {confirming ? (
         <ActionButton size="sm" variant="secondary"
           onClick={() => {
             setConfirming(false);
             setError(null);
             setNeedsRiskAck(false);
-            setRiskAcknowledged(false);
           }}
           disabled={pending}>
           {t("common.cancel")}

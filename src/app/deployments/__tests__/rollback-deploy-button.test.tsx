@@ -60,7 +60,7 @@ describe("RollbackDeployButton", () => {
     expect(await screen.findByText("回滚命令已提交审批")).toBeInTheDocument();
   });
 
-  it("asks for the risk only when that is what the server refused for", async () => {
+  it("names the risk only when that is what the server refused for, and confirming again accepts it", async () => {
     const user = userEvent.setup();
     postMock.mockRejectedValueOnce(new ApiError(503, { message: "目标离线" }))
       .mockRejectedValueOnce(new ApiError(422, { message: "请先确认风险", details: { requiresRiskAck: true } }));
@@ -69,9 +69,13 @@ describe("RollbackDeployButton", () => {
     await user.click(screen.getByRole("checkbox"));
     await user.click(screen.getByRole("button", { name: /确认回滚/ }));
     expect((await screen.findAllByText("目标离线")).length).toBeGreaterThan(0);
-    expect(screen.getAllByRole("checkbox")).toHaveLength(1);
+    expect(screen.queryByText(/做了可能无法撤销/)).toBeNull();
     await user.click(screen.getByRole("button", { name: /确认回滚/ }));
-    await waitFor(() => expect(screen.getAllByRole("checkbox")).toHaveLength(2));
+    expect(await screen.findByText(/做了可能无法撤销/)).toBeInTheDocument();
+    expect(postMock.mock.calls.map(([, body]) => (body as { acknowledgeRisk?: boolean }).acknowledgeRisk)).toEqual([undefined, undefined]);
+    postMock.mockResolvedValueOnce({ rollback: { status: "RUNNING" } });
+    await user.click(screen.getByRole("button", { name: /确认回滚/ }));
+    await waitFor(() => expect(postMock).toHaveBeenLastCalledWith("/api/deployments/run_1/rollback", expect.objectContaining({ autoApprove: true, acknowledgeRisk: true })));
   });
 
   it("cancels the inline confirmation without submitting rollback", async () => {
