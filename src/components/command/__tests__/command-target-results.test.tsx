@@ -1,7 +1,7 @@
 import { screen, within } from "@testing-library/react";
 import { expect, it } from "vitest";
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
-import { CommandTargetResults, type CommandTargetDetail } from "../command-target-results";
+import { CommandTargetResults, type CommandTargetDetail } from "@/components/command/command-target-results";
 
 const target = (name: string, status: string, exitCode: number | null): CommandTargetDetail =>
   ({ id: name, status, exitCode, stdout: status === "COMPLETED" ? " 10:00:01 up 3 days" : null, stderr: null, server: { id: name, name } });

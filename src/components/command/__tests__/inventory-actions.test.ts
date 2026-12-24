@@ -3,8 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GET } from "@/app/api/servers/operation-targets/route";
 import type { Permission } from "@/lib/auth/rbac";
 import { ForbiddenError } from "@/lib/errors";
-import { getServerFormOptions } from "../actions-form-options";
-import { loadServerOperationTargets } from "../inventory-actions";
+import { getServerFormOptions } from "@/app/servers/actions-form-options";
+import { loadServerOperationTargets } from "@/components/command/inventory-actions";
 
 const mocks = vi.hoisted(() => ({ session: vi.fn(), targets: vi.fn(), sshKeys: vi.fn() }));
 vi.mock("server-only", () => ({}));

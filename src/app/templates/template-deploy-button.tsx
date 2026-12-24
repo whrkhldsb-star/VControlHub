@@ -16,7 +16,7 @@ import { useI18n } from "@/lib/i18n/use-locale";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
 
-import { ServerTargetPicker, type ServerTarget } from "@/app/servers/server-target-picker";
+import { ServerTargetPicker, type ServerTarget } from "@/components/command/server-target-picker";
 import type { Template } from "./template-types";
 
 /** The launcher's own approval, sent with a launch that needs one they may give. */

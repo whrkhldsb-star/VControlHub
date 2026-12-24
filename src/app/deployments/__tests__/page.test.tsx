@@ -52,7 +52,7 @@ vi.mock("@/lib/deployment/service", async (original) => ({
 }));
 
 const { loadTargets } = vi.hoisted(() => ({ loadTargets: vi.fn() }));
-vi.mock("@/app/servers/inventory-actions", () => ({ loadServerOperationTargets: loadTargets }));
+vi.mock("@/components/command/inventory-actions", () => ({ loadServerOperationTargets: loadTargets }));
 
 import { api } from "@/lib/http/api-client";
 import { listDeploymentRuns } from "@/lib/deployment/service";

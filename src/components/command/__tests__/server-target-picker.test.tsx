@@ -2,10 +2,10 @@ import { useState } from "react";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
-import { ServerTargetPicker, type ServerTarget } from "../server-target-picker";
+import { ServerTargetPicker, type ServerTarget } from "@/components/command/server-target-picker";
 
 const load = vi.hoisted(() => vi.fn());
-vi.mock("../inventory-actions", () => ({ loadServerOperationTargets: load }));
+vi.mock("@/components/command/inventory-actions", () => ({ loadServerOperationTargets: load }));
 const rows: ServerTarget[] = Array.from({ length: 25 }, (_, i) => ({ id: `node-${i}`, name: `Node ${i}`, host: `host-${i}`, enabled: true, operatingSystem: "LINUX", available: true, reason: null }));
 function Harness({ submit = vi.fn() }: { submit?: () => void }) {
   const [selected, setSelected] = useState<ServerTarget[]>([]);

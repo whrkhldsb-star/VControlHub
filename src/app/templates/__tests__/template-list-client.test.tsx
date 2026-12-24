@@ -9,7 +9,7 @@ import { MORE_ACTIONS, openRowMenuItem } from "@/test/row-actions";
 import { isTouchTarget } from "@/test/ui-assertions";
 
 const loadTargets = vi.hoisted(() => vi.fn());
-vi.mock("@/app/servers/inventory-actions", () => ({ loadServerOperationTargets: loadTargets }));
+vi.mock("@/components/command/inventory-actions", () => ({ loadServerOperationTargets: loadTargets }));
 vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() } }));
 // The form's unsaved-changes guard intercepts navigation through the router (the page's filters keep the rest).
 vi.mock("next/navigation", async (importOriginal) => ({

@@ -2,11 +2,11 @@ import { useState } from "react";
 import { fireEvent, screen } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
-import { ServerTargetPicker, type ServerTarget } from "@/app/servers/server-target-picker";
+import { ServerTargetPicker, type ServerTarget } from "@/components/command/server-target-picker";
 import { DirectCommandComposer } from "../direct-command-composer";
 
 const load = vi.hoisted(() => vi.fn());
-vi.mock("@/app/servers/inventory-actions", () => ({ loadServerOperationTargets: load }));
+vi.mock("@/components/command/inventory-actions", () => ({ loadServerOperationTargets: load }));
 vi.mock("@/lib/http/api-client", () => ({ api: { post: vi.fn(async () => ({ preview: { riskLevel: "low", riskReasons: [], denylisted: false, requiresApproval: false } })) } }));
 
 const row = (id: string, available: boolean, reason: ServerTarget["reason"] = null): ServerTarget =>

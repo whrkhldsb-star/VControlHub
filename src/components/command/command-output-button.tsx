@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { ActionButton, type ButtonSize } from "@/components/action-button";
 import { useI18n } from "@/lib/i18n/use-locale";
 
-import { CommandDetailDialog } from "./command-detail-dialog";
+import { CommandDetailDialog } from "@/components/command/command-detail-dialog";
 
 /**
  * "View output" for one command request, wherever the request is mentioned: an approval card, a submission

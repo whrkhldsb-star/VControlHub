@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { severeRefusal } from "@/app/scheduled-tasks/severe-command";
+import { severeRefusal } from "@/components/command/severe-command";
 import { api } from "@/lib/http/api-client";
 import { ApiError } from "@/lib/http/api-client-error";
 import { getErrorMessage } from "@/lib/http/error-message";

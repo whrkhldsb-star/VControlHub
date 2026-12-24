@@ -17,7 +17,7 @@ const mocks = vi.hoisted(() => ({
 		setting: { findMany: vi.fn(), findUnique: vi.fn() },
 	},
 }));
-vi.mock("@/app/servers/inventory-actions", () => ({ loadServerOperationTargets: mocks.loadTargets }));
+vi.mock("@/components/command/inventory-actions", () => ({ loadServerOperationTargets: mocks.loadTargets }));
 vi.mock("next/navigation", async (importOriginal) => ({
 	...(await importOriginal<typeof import("next/navigation")>()),
 	useRouter: () => ({ push: mocks.push, replace: vi.fn(), refresh: vi.fn() }),

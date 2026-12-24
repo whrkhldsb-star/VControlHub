@@ -3,7 +3,7 @@ import { commandStatusTone } from "@/lib/command/status-tone";
 import type { TFn } from "@/lib/i18n/core";
 import { getDomainStatusLabel } from "@/lib/i18n/domain-labels";
 import type { OperationTask } from "@/lib/operation-task/dto";
-import { describeTargetCounts } from "./command-target-results";
+import { describeTargetCounts } from "@/components/command/command-target-results";
 
 /**
  * Where a command ran and how it went there. One server needs only its name, the row's badge says the rest; of several,

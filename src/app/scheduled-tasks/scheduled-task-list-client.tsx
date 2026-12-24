@@ -32,8 +32,8 @@ import {
 } from "@/lib/scheduled-task/describe-cron";
 import { getDomainStatusLabel } from "@/lib/i18n/domain-labels";
 import { commandRequestHref } from "@/lib/ui/deep-links";
-import { CommandOutputButton } from "@/app/operation-tasks/command-output-button";
-import { TargetSummary } from "@/app/deployments/target-summary";
+import { CommandOutputButton } from "@/components/command/command-output-button";
+import { TargetSummary } from "@/components/command/target-summary";
 import Link from "next/link";
 import type { ScheduledTaskListPage, ScheduledTaskListRow as Task } from "@/lib/scheduled-task/task-list";
 import { type ServerOption, type TemplateOption, TaskForm } from "./scheduled-task-form";

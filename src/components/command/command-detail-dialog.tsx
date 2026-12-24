@@ -20,7 +20,7 @@ import { localizeRequestTitle } from "@/lib/i18n/request-title";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { copyText } from "@/lib/ui/clipboard";
 import { commandRequestHref, directCommandHref } from "@/lib/ui/deep-links";
-import { CommandTargetResults, type CommandTargetDetail } from "./command-target-results";
+import { CommandTargetResults, type CommandTargetDetail } from "@/components/command/command-target-results";
 
 type CommandDetailPayload = {
   id: string;

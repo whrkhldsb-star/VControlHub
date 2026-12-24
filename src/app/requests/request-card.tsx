@@ -19,7 +19,7 @@ import { getDomainStatusLabel } from "@/lib/i18n/domain-labels";
 import { CommandText } from "@/components/command-text";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Notice } from "@/components/ui-primitives";
-import { CommandOutputButton } from "@/app/operation-tasks/command-output-button";
+import { CommandOutputButton } from "@/components/command/command-output-button";
 import type { Locale } from "@/lib/i18n/translations";
 import { getRequestStatusLabel, InfoSection, OriginBadge } from "./request-badges";
 

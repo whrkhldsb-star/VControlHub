@@ -6,7 +6,7 @@ import { SubmitButton } from "@/components/submit-button";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { useServerForm } from "./use-server-form";
 import { ActionButton } from "@/components/action-button";
-import { ServerTargetPicker, type ServerTarget } from "./server-target-picker";
+import { ServerTargetPicker, type ServerTarget } from "@/components/command/server-target-picker";
 import { Notice } from "@/components/ui-primitives";
 
 /** Switches several servers off at once. */

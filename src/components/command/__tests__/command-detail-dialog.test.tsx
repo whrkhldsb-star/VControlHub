@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import { api } from "@/lib/http/api-client";
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
-import { CommandDetailDialog } from "../command-detail-dialog";
+import { CommandDetailDialog } from "@/components/command/command-detail-dialog";
 
 vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn() } }));
 

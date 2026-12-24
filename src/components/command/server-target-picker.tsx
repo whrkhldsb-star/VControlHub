@@ -8,9 +8,9 @@ import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { isImeComposition } from "@/lib/ui/keyboard";
-import { loadServerOperationTargets, type ServerOperationTargets } from "./inventory-actions";
-import { ServerTargetStatus } from "./server-target-status";
-import { ReachableFirst } from "@/app/commands/reachable-first";
+import { loadServerOperationTargets, type ServerOperationTargets } from "@/components/command/inventory-actions";
+import { ServerTargetStatus } from "@/components/command/server-target-status";
+import { ReachableFirst } from "@/components/command/reachable-first";
 
 export type ServerTarget = ServerOperationTargets["rows"][number];
 const TARGET_GRID = "grid gap-2 sm:grid-cols-2 xl:grid-cols-3";

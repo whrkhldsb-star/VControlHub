@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useI18n } from "@/lib/i18n/use-locale";
-import type { ServerOperationTargets } from "./inventory-actions";
+import type { ServerOperationTargets } from "@/components/command/inventory-actions";
 
 export type ServerTargetReason = ServerOperationTargets["rows"][number]["reason"] | "disabled";
 

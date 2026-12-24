@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { SevereCommand } from "@/app/scheduled-tasks/severe-command";
+import { SevereCommand } from "@/components/command/severe-command";
 import { ActionButton, ButtonLink } from "@/components/action-button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { PageHeader, PageShell } from "@/components/page-shell";

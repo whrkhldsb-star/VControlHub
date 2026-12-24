@@ -9,7 +9,7 @@ vi.mock("@/lib/http/api-client", async (original) => ({
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
-vi.mock("../inventory-actions", () => ({
+vi.mock("@/components/command/inventory-actions", () => ({
 	loadServerOperationTargets: async () => ({
 		rows: [
 			{ id: "srv_1", name: "香港生产节点", host: "203.0.113.1", enabled: true, available: true, reason: null },

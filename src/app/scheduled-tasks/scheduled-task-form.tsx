@@ -11,7 +11,7 @@ import { Chip, Notice, SegmentedControl } from "@/components/ui-primitives";
 import { UI_INPUT, UI_LABEL } from "@/lib/ui/classes";
 import { APP_TIME_ZONE, appTimeZoneDateTimeLocal, zonedDateTimeToIso } from "@/lib/datetime/time-zone";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
-import { SevereScheduleDialog, severeRefusal, type SevereSchedule } from "./severe-command";
+import { SevereScheduleDialog, severeRefusal, type SevereSchedule } from "@/components/command/severe-command";
 import { changedTaskFields, type TaskFormValues } from "./task-changes";
 import {
 	describeCron,

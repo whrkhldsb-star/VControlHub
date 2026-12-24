@@ -3,14 +3,14 @@
 import { useCallback, useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useToast } from "@/components/toast-provider";
-import { TargetSummary } from "@/app/deployments/target-summary";
+import { TargetSummary } from "@/components/command/target-summary";
 import { isHighOrCriticalRisk } from "@/lib/command/risk-level";
 import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import type { ScheduledTaskListRow as Task } from "@/lib/scheduled-task/task-list";
 import { commandRequestHref } from "@/lib/ui/deep-links";
 import { randomId } from "@/lib/ui/random-id";
-import { SevereCommand } from "./severe-command";
+import { SevereCommand } from "@/components/command/severe-command";
 
 /** Where a manual run went: the request it filed, and whether that waits for a person. */
 type RunOutcome = { commandRequestId: string; awaitsApproval: boolean };

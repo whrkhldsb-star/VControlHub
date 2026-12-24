@@ -20,8 +20,8 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Badge, Notice } from "@/components/ui-primitives";
 import { Disclosure } from "@/components/ui/disclosure";
 import { DEFAULT_ROLLOUT, RolloutFields, type Rollout } from "@/app/commands/rollout-fields";
-import { ServerTargetPicker, type ServerTarget } from "@/app/servers/server-target-picker";
-import { TargetSummary } from "./target-summary";
+import { ServerTargetPicker, type ServerTarget } from "@/components/command/server-target-picker";
+import { TargetSummary } from "@/components/command/target-summary";
 
 type DeploymentTemplateOption = {
 	bodyHidden?: boolean;

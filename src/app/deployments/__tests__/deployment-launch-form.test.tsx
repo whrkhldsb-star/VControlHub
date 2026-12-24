@@ -11,7 +11,7 @@ vi.mock("next/navigation", () => ({
 	useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn(), refresh: vi.fn() }) }));
 
 const { loadTargets } = vi.hoisted(() => ({ loadTargets: vi.fn() }));
-vi.mock("@/app/servers/inventory-actions", () => ({ loadServerOperationTargets: loadTargets }));
+vi.mock("@/components/command/inventory-actions", () => ({ loadServerOperationTargets: loadTargets }));
 
 const servers = [
 	{ id: "srv_1", name: "香港 VPS", host: "hk.example.test", username: "root" },

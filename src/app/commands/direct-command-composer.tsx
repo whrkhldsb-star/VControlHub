@@ -20,12 +20,12 @@ import { MAX_COMMAND_BODY_LENGTH, extractSnippetVariables, substituteSnippetVari
 import { UI_INPUT } from "@/lib/ui/classes";
 import { commandRequestHref } from "@/lib/ui/deep-links";
 import { getDomainStatusLabel } from "@/lib/i18n/domain-labels";
-import { CommandOutputButton } from "@/app/operation-tasks/command-output-button";
-import { CommandTargetResults, type CommandTargetDetail } from "@/app/operation-tasks/command-target-results";
+import { CommandOutputButton } from "@/components/command/command-output-button";
+import { CommandTargetResults, type CommandTargetDetail } from "@/components/command/command-target-results";
 import { StatusBadge } from "@/components/status-badge";
-import { ServerTargetPicker, type ServerTarget } from "@/app/servers/server-target-picker";
-import { ServerTargetStatus, type ServerTargetReason } from "@/app/servers/server-target-status";
-import { ReachableFirst } from "./reachable-first";
+import { ServerTargetPicker, type ServerTarget } from "@/components/command/server-target-picker";
+import { ServerTargetStatus, type ServerTargetReason } from "@/components/command/server-target-status";
+import { ReachableFirst } from "@/components/command/reachable-first";
 import { DEFAULT_ROLLOUT, RolloutFields, type Rollout } from "./rollout-fields";
 
 export type CommandTargetOption = {

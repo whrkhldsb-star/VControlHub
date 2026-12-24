@@ -21,7 +21,7 @@ import { PaginatedList } from "@/components/paginated-list";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Notice } from "@/components/ui-primitives";
 import { isGlobalTeamManager } from "@/lib/auth/team-scope";
-import { OperationLiveRefresh } from "@/app/operation-tasks/operation-live-refresh";
+import { OperationLiveRefresh } from "@/components/command/operation-live-refresh";
 import { OriginChip } from "./request-badges";
 import { ACTIVE_REQUEST_STATUSES, RequestCard, type RequestCardViewer } from "./request-card";
 

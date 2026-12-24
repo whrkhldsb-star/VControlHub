@@ -15,7 +15,7 @@ import { AuditChainDrawer } from "@/components/audit-chain-drawer";
 import { ActionButton, ButtonLink } from "@/components/action-button";
 import { getOperationTaskTitle, getTaskTypeLabel } from "@/lib/i18n/domain-labels";
 import { JobEventsDialog } from "./job-events-dialog";
-import { CommandDetailDialog } from "./command-detail-dialog";
+import { CommandDetailDialog } from "@/components/command/command-detail-dialog";
 import { OperationTaskInsights } from "./operation-task-insights";
 import { TaskRow } from "./operation-task-row";
 import { useOperationTaskList, type InitialTaskList } from "./use-operation-task-list";
