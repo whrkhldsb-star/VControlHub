@@ -56,7 +56,7 @@ export function createSftpDriver(node: StorageNodeWithCredentials): StorageDrive
     const connection = { ...credentials, signal };
     return (await resolveStorageRemotePath(node, relativePath, { credentials: connection })).remotePath;
   };
-  const connect = (signal?: AbortSignal) => connectSsh({ ...credentials, enforceHostKeyPin: true, readyTimeout: 15000, timeout: 10000 }, signal);
+  const connect = (signal?: AbortSignal) => connectSsh({ ...credentials, enforceHostKeyPin: true }, signal);
 
   async function withChannel<T>(signal: AbortSignal | undefined, operation: (sftp: SFTPWrapper) => Promise<T>) {
     const client = await connect(signal);

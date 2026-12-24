@@ -194,8 +194,6 @@ export async function openShareResponse(
         privateKey: credentials.privateKey,
         passphrase: credentials.passphrase,
         password: credentials.password,
-        readyTimeout: 15000,
-        timeout: 10000,
       }, request.signal);
       remotePath = await assertRemotePathContained({ ...credentials, signal: request.signal }, node.basePath, remotePath, client);
       if (head) {

@@ -61,15 +61,12 @@ function standardSha256Fingerprint(hexDigest: string): string | null {
  return Buffer.from(normalized, "hex").toString("base64").replace(/=+$/, "");
 }
 
-const PIN_CUSTOMER_HOST_SYMBOL = Symbol("vch.pinCustomerHost");
-type PinnedConnectConfig = ConnectConfig & { [PIN_CUSTOMER_HOST_SYMBOL]?: boolean };
-
 export function createSshConfig(input: SshConnectionParams): ConnectConfig {
  const expectedHostKey = stripHostKeyFingerprintPrefix(input.hostKeySha256);
  if (input.enforceHostKeyPin && !expectedHostKey && !(input.onHostKeySha256 && input.rejectUnknownHostKeyAfterCapture)) {
    throw new HostKeyNotPinnedError();
  }
- const config: PinnedConnectConfig = {
+ const config: ConnectConfig = {
   host: input.connectHost ?? input.host,
   port: input.port,
   username: input.username,
@@ -111,10 +108,6 @@ export function createSshConfig(input: SshConnectionParams): ConnectConfig {
    return !input.rejectUnknownHostKeyAfterCapture;
   };
  }
-
- if (input.pinCustomerHost && !input.connectHost) {
-   config[PIN_CUSTOMER_HOST_SYMBOL] = true;
- }
  return config;
 }
 
@@ -136,19 +129,16 @@ export function assertSshClientOpen(client: Client) {
   if (closedClients.has(client)) throw new Error("SSH connection closed before use");
 }
 
-export async function connectSsh(config: ConnectConfig | SshConnectionParams, signal?: AbortSignal): Promise<Client> {
-  const resolved =
-    "pinCustomerHost" in config && config.pinCustomerHost && !config.connectHost
-      ? await resolveDialParams(config as SshConnectionParams)
-      : config;
-  const connectConfig: PinnedConnectConfig =
-    "hostKeySha256" in resolved || "enforceHostKeyPin" in resolved || "onHostKeySha256" in resolved || "connectHost" in resolved || "pinCustomerHost" in resolved
-      ? createSshConfig(resolved as SshConnectionParams)
-      : { ...resolved };
-  if ((resolved as PinnedConnectConfig)[PIN_CUSTOMER_HOST_SYMBOL] && typeof connectConfig.host === "string") {
-    connectConfig.host = await resolvePinnedCustomerSshHost(connectConfig.host);
-    delete connectConfig[PIN_CUSTOMER_HOST_SYMBOL];
-  }
+/** A customer host is dialled at its vetted address, and the host key is checked as the parameters and the platform ask. */
+export async function connectSsh(params: SshConnectionParams, signal?: AbortSignal): Promise<Client> {
+  return dialSsh(createSshConfig(await resolveDialParams(params)), signal);
+}
+
+/**
+ * Dials what createSshConfig built from resolved parameters. Only the pool calls it itself: it builds the configuration
+ * before it records the dial, so a refused pin never counts as a failed connection.
+ */
+export function dialSsh(connectConfig: ConnectConfig, signal?: AbortSignal): Promise<Client> {
   return new Promise((resolve, reject) => {
     const client = new Client();
     // Pooled connections multiplex concurrent operations, each registering its

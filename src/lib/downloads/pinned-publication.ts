@@ -4,7 +4,7 @@ import path from "node:path/posix";
 import { createInterface } from "node:readline";
 import { pipeline } from "node:stream/promises";
 import type { ClientChannel } from "ssh2";
-import { connectSsh, createVerifiedSshConfig, type SshConnectionParams } from "@/lib/ssh/client";
+import { connectSsh, type SshConnectionParams } from "@/lib/ssh/client";
 import { shellQuote } from "@/lib/shell-quote";
 
 export type PublicationRoot = { lexical: string; physical: string };
@@ -62,7 +62,7 @@ export function pinnedPublicationCommand(remote: string, prefix: string, digest:
 export type CommitPinned = (rename: () => Promise<void>, state?: { original: string; staged: string; matches: boolean }) => Promise<void>;
 export async function publishPinnedFile(ssh: SshConnectionParams, remote: string, prefix: string, digest: string,
   local: string, commit: CommitPinned, signal: AbortSignal | undefined, root: PublicationRoot) {
-  const client = await connectSsh(createVerifiedSshConfig({ ...ssh, enforceHostKeyPin: true }));
+  const client = await connectSsh({ ...ssh, enforceHostKeyPin: true });
   try {
     const channel = await new Promise<ClientChannel>((resolve, reject) =>
       client.exec(pinnedPublicationCommand(remote, prefix, digest, root, true), (error, channel) => error ? reject(error) : resolve(channel)));

@@ -231,8 +231,6 @@ export async function GET(
           privateKey: connectionCredentials.privateKey,
           passphrase: connectionCredentials.passphrase,
           password: connectionCredentials.password,
-          readyTimeout: 15000,
-          timeout: 10000,
         }, request.signal);
         // Contained and read on one connection, as the file manager's download does: one handshake per range request.
         file = await openContainedSftpRead(client, connection, node.basePath, normalizedRemotePath);

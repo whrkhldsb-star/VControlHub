@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import path from "node:path";
 import { realpathSync } from "node:fs";
 
-import { Client, type ConnectConfig } from "ssh2";
+import { Client } from "ssh2";
 import { connectSsh, type SshConnectionParams } from "@/lib/ssh/client";
 import { SFTP_TRANSFER_IDLE_TIMEOUT_MS } from "@/lib/ssh/sftp-timeout";
 import { isWindowsStorageBasePath, resolveThroughExistingAncestor } from "./path-utils";
@@ -189,8 +189,8 @@ export function streamLocalTarGz(directoryPath: string, entryName: string, exclu
 	return out;
 }
 
-export function connectArchiveSsh(config: ConnectConfig | SshConnectionParams): Promise<Client> {
-	return connectSsh(config);
+export function connectArchiveSsh(params: SshConnectionParams): Promise<Client> {
+	return connectSsh(params);
 }
 
 type ArchiveNode = {

@@ -192,8 +192,6 @@ export async function downloadDirectoryArchive(
       passphrase: credentials.passphrase,
       password: credentials.password,
       enforceHostKeyPin: true,
-      readyTimeout: 15000,
-      timeout: 10000,
     });
     const archiveClient = client;
     const stream = await openManagedArchive({

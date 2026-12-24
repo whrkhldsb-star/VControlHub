@@ -11,6 +11,7 @@ import {
   buildSshParamsFromServer,
   connectSsh,
   createSshConfig,
+  dialSsh,
   resolveDialParams,
   stripHostKeyFingerprintPrefix,
   type SshConnectionParams,
@@ -77,7 +78,7 @@ async function acquirePooledSsh(rawInput: SshConnectionParams, deadline: number)
   if (!slot) {
     const dial = new AbortController();
     let handshakeCompleted = false;
-    const pending = connectSsh(createSshConfig(input), dial.signal).then((client) => {
+    const pending = dialSsh(createSshConfig(input), dial.signal).then((client) => {
       handshakeCompleted = true;
       assertSshClientOpen(client);
       const entry: PooledSsh = { client, active: 0, waiting: [], idleTimer: null, closed: false };
@@ -201,8 +202,7 @@ export async function withReusableSshClient<T>(
   operation: (client: Client) => Promise<T>,
 ): Promise<T> {
   if (!shouldPoolSsh(input)) {
-    const dial = await resolveDialParams(input);
-    const client = await waitForSshResource(connectSsh(createSshConfig(dial)), input.signal, client => { client.end(); });
+    const client = await waitForSshResource(connectSsh(input), input.signal, client => { client.end(); });
     try {
       assertSshClientOpen(client);
       return await operation(client);
@@ -363,8 +363,7 @@ export async function executeSshCommand(input: RemoteCommandInput, agentFallback
    await assertCurrentCommandEndpoint(input);
  }
  if (!shouldPoolSsh(input)) {
-   const dial = await resolveDialParams(input);
-   const client = await waitForSshResource(connectSsh(createSshConfig(dial)), input.signal, (client) => { client.end(); });
+   const client = await waitForSshResource(connectSsh(input), input.signal, (client) => { client.end(); });
    try {
      await assertCurrentCommandEndpoint(input);
      return await execCommandOnClient(client, input.command, input.timeout ?? 120_000, input.signal, input.stdin);

@@ -64,7 +64,7 @@ vi.mock("@/lib/concurrency/advisory-lock", () => ({ acquireAdvisoryLock: acquire
 vi.mock("@/lib/db", () => ({ prisma: { server: { findUnique: findServer } } }));
 vi.mock("@/lib/ssh/agent-transport", () => ({ executeAgentCommand: agent }));
 
-import { buildSshParamsFromServer, closeSshPool, execRemoteCommand, listRemoteDirectory, readRemoteFile } from "../client";
+import { buildSshParamsFromServer, closeSshPool, connectSsh, execRemoteCommand, listRemoteDirectory, readRemoteFile } from "../client";
 import { SshChannelsBusyError } from "../refusals";
 import { encryptServerPassword } from "../ssh-key-crypto";
 
@@ -189,6 +189,14 @@ describe("SSH connection pool", () => {
     await expect(execRemoteCommand({ ...params, command: "uptime" })).rejects.toThrow();
     await expect(listRemoteDirectory({ ...params, remotePath: "/" })).rejects.toThrow();
     expect(state.connectCount).toBe(0);
+  });
+
+  it("checks the host key of a direct dial whose parameters name no pin, as the platform's policy asks", async () => {
+    vi.spyOn(await import("@/lib/settings/cached-flags"), "getSshEnforceHostKeyPin").mockReturnValue(true);
+    const client = await connectSsh({ host: "203.0.113.10", port: 22, username: "root", password: "secret" });
+    client.end();
+    const verify = state.lastConfig?.hostVerifier as ((hash: string) => boolean) | undefined;
+    expect(verify?.("an-unpinned-host-key")).toBe(false);
   });
 
   it("keeps pooled connections alive, so one dropped silently is closed and replaced (C-2)", async () => {
