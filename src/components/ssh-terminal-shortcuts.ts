@@ -42,7 +42,7 @@ export function useTerminalShortcuts() {
 	const clearCommandHistory = useCallback(() => setCommandHistory([]), []);
 	const favoriteKey = currentFavoriteKey();
 	useEffect(() => {
-		// Origin-wide entries cannot be attributed to any account. Do not migrate them.
+		// compat(remove by 2027-06-30): favorites of the whole origin, which belong to no account and are not taken over.
 		try { window.localStorage.removeItem("ssh-favorite-commands"); } catch { /* Storage may be disabled. */ }
 	}, [favoriteKey]);
 	const readFavorites = useCallback((storage: Storage) => favoriteKey && currentFavoriteKey() === favoriteKey ? storage.getItem(favoriteKey) : null, [favoriteKey]);
@@ -52,7 +52,8 @@ export function useTerminalShortcuts() {
 	const storedQuickKeyPresets = useBrowserStorageSnapshot(QUICK_KEY_PRESETS_KEY, readQuickKeyPresets, null);
 	const quickKeyPresets = useMemo(() => parseQuickKeyPresets(storedQuickKeyPresets), [storedQuickKeyPresets]);
 	const customQuickKeys = useMemo(
-		() => (quickKeyPresets ? quickKeyPresetsToEntries(quickKeyPresets) : null),
+		// A reset leaves an empty list behind: the defaults, with nothing to go back from.
+		() => (quickKeyPresets?.length ? quickKeyPresetsToEntries(quickKeyPresets) : null),
 		[quickKeyPresets],
 	);
 

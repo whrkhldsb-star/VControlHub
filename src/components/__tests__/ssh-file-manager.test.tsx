@@ -32,7 +32,7 @@ describe("SshFileManager", () => {
 	});
 
 	it("loads and displays the remote file listing on first visible", async () => {
-		render(<SshFileManager serverId="srv1" visible={true} />);
+		render(<SshFileManager serverId="srv1" />);
 
 		expect(mocks.post).toHaveBeenCalledWith(
 			expect.stringContaining("/api/servers/srv1/sftp/list"),
@@ -56,7 +56,7 @@ describe("SshFileManager", () => {
 		mocks.post.mockImplementation(
 			() => new Promise((resolve) => { resolveList = resolve; }),
 		);
-		render(<SshFileManager serverId="srv1" visible={true} />);
+		render(<SshFileManager serverId="srv1" />);
 
 		expect(screen.getByRole("button", { name: "上传" })).toBeDisabled();
 		expect(screen.getByRole("button", { name: "新建文件夹" })).toBeDisabled();
@@ -70,16 +70,8 @@ describe("SshFileManager", () => {
 		});
 	});
 
-	it("does not render when visible is false", () => {
-		const { container } = render(<SshFileManager serverId="srv1" visible={false} />);
-		// The i18n test wrapper mounts a ToastProvider viewport div; the manager
-		// itself must not render any panel or trigger any fetch.
-		expect(container.querySelector('[data-testid="ssh-file-manager-srv1"]')).toBeNull();
-		expect(mocks.post).not.toHaveBeenCalled();
-	});
-
 	it("shows file icons based on entry type", async () => {
-		render(<SshFileManager serverId="srv1" visible={true} />);
+		render(<SshFileManager serverId="srv1" />);
 		await waitFor(() => screen.getByText("report.txt"));
 		expect(document.querySelector('[data-ssh-file-kind="directory"] svg')).toBeInTheDocument();
 		expect(document.querySelector('[data-ssh-file-kind="file"] svg')).toBeInTheDocument();
@@ -88,7 +80,7 @@ describe("SshFileManager", () => {
 
 	it("downloads a file via window.open when the download button is clicked", async () => {
 		const openSpy = vi.spyOn(window, "open").mockImplementation(() => null);
-		render(<SshFileManager serverId="srv1" visible={true} />);
+		render(<SshFileManager serverId="srv1" />);
 		await waitFor(() => screen.getByText("report.txt"));
 
 		// Two file entries (report.txt, link.conf) each render a download button
@@ -124,7 +116,7 @@ describe("SshFileManager", () => {
 		}
 		vi.stubGlobal("XMLHttpRequest", MockXHR);
 
-		render(<SshFileManager serverId="srv1" visible={true} />);
+		render(<SshFileManager serverId="srv1" />);
 		await waitFor(() => screen.getByText("report.txt"));
 
 		const input = document.querySelector('input[type="file"]') as HTMLInputElement;
@@ -164,7 +156,7 @@ describe("SshFileManager", () => {
 		}
 		vi.stubGlobal("XMLHttpRequest", MockXHR);
 
-		render(<SshFileManager serverId="srv1" visible={true} />);
+		render(<SshFileManager serverId="srv1" />);
 		await waitFor(() => screen.getByText("report.txt"));
 		const input = document.querySelector('input[type="file"]') as HTMLInputElement;
 		await act(async () => {
@@ -179,7 +171,7 @@ describe("SshFileManager", () => {
 	});
 
 	it("creates a new folder when the mkdir form is submitted", async () => {
-		render(<SshFileManager serverId="srv1" visible={true} />);
+		render(<SshFileManager serverId="srv1" />);
 		await waitFor(() => screen.getByText("report.txt"));
 
 		// Open the mkdir input
@@ -210,7 +202,7 @@ describe("SshFileManager", () => {
 			if (url.includes("/sftp/list")) return { path: "/root", entries: fileEntries };
 			return new Promise((resolve) => { answer = () => resolve({}); });
 		});
-		render(<SshFileManager serverId="srv1" visible={true} />);
+		render(<SshFileManager serverId="srv1" />);
 		await screen.findByText("report.txt");
 		fireEvent.click(screen.getByRole("button", { name: "新建文件夹" }));
 		const input = screen.getByPlaceholderText("文件夹名称…");
@@ -225,7 +217,7 @@ describe("SshFileManager", () => {
 	it("deletes once and says in the dialog why it did not work", async () => {
 		let refuse!: () => void;
 		mocks.delete.mockImplementation(() => new Promise((_, reject) => { refuse = () => reject(new Error("权限不足")); }));
-		render(<SshFileManager serverId="srv1" visible={true} />);
+		render(<SshFileManager serverId="srv1" />);
 		fireEvent.click(await screen.findByText("report.txt"));
 		fireEvent.click(document.querySelector('[data-ssh-file-entry="report.txt"]')!.querySelector('[aria-label*="删除"]')!);
 		const confirm = await screen.findByRole("button", { name: "确认删除" });
@@ -247,7 +239,7 @@ describe("SshFileManager", () => {
 			return { path: body.path ?? "/", entries: [] };
 		});
 
-		render(<SshFileManager serverId="srv1" visible={true} />);
+		render(<SshFileManager serverId="srv1" />);
 
 		await waitFor(() => {
 			expect(screen.getByText("report.txt")).toBeInTheDocument();

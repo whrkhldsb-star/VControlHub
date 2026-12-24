@@ -9,8 +9,9 @@ import { isImeComposition } from "@/lib/ui/keyboard";
 import { cn } from "@/lib/ui/cn";
 import { ActionButton } from "@/components/action-button";
 import { QuickKeyBuilder } from "@/components/ssh-quick-key-builder";
-import { DEFAULT_QUICK_KEY_PRESETS, type QuickKeyPreset } from "@/components/ssh-quick-keys";
+import { DEFAULT_QUICK_KEY_PRESETS } from "@/components/ssh-quick-keys";
 import { MAX_SSH_TERMINAL_FONT_SIZE, MIN_SSH_TERMINAL_FONT_SIZE } from "@/components/ssh-terminal-font-size";
+import type { useTerminalShortcuts } from "@/components/ssh-terminal-shortcuts";
 import type { SshTerminalOperatingSystem } from "@/components/ssh-terminal-types";
 
 const QUICK_COMMANDS_BY_OS: Record<SshTerminalOperatingSystem, readonly string[]> = {
@@ -36,22 +37,16 @@ function renderQuickKeyLabel(label: string) {
 
 export function SshTerminalSidePanel({
 	serverId,
-	operatingSystem = "LINUX",
-	connected = true,
-	touch = false,
+	operatingSystem,
+	connected,
+	touch,
 	t,
-	favoriteCommands,
-	newFavorite,
-	setNewFavorite,
-	addFavorite,
-	removeFavorite,
-	commandHistory,
-	onClearHistory,
+	shortcuts: {
+		favoriteCommands, newFavorite, setNewFavorite, addFavorite, removeFavorite, commandHistory, clearCommandHistory,
+		customQuickKeys, addQuickKeyPreset, resetQuickKeyPresets,
+	},
 	sendCommand,
 	sendKeys,
-	customQuickKeys,
-	onAddQuickKey,
-	onResetQuickKeys,
 	fontSize,
 	onFontSizeChange,
 	keepAlive,
@@ -60,24 +55,14 @@ export function SshTerminalSidePanel({
 	onResetTerminal,
 }: {
 	serverId: string;
-	operatingSystem?: SshTerminalOperatingSystem;
-	connected?: boolean;
+	operatingSystem: SshTerminalOperatingSystem;
+	connected: boolean;
 	/** A touch screen: the key row under the terminal has the everyday keys and the text sheet. */
-	touch?: boolean;
+	touch: boolean;
 	t: TFn;
-	favoriteCommands: string[];
-	newFavorite: string;
-	setNewFavorite: (value: string) => void;
-	addFavorite: () => void;
-	removeFavorite: (cmd: string) => void;
-	commandHistory: string[];
-	onClearHistory: () => void;
+	shortcuts: ReturnType<typeof useTerminalShortcuts>;
 	sendCommand: (cmd: string) => boolean | void;
 	sendKeys: (data: string) => void;
-	/** User-composable presets; null/undefined → show the fixed defaults. */
-	customQuickKeys?: ReadonlyArray<{ label: string; data: string }> | null;
-	onAddQuickKey: (preset: QuickKeyPreset) => void;
-	onResetQuickKeys: () => void;
 	/** Terminal font size in CSS pixels; the stepper stays within the allowed range. */
 	fontSize: number;
 	onFontSizeChange: (size: number) => void;
@@ -87,7 +72,7 @@ export function SshTerminalSidePanel({
 	keepAliveMinutes: number | null;
 	onKeepAliveChange: (value: boolean) => void;
 	/** Clear modes a crashed program left on (mouse reports, hidden cursor, alternate screen). */
-	onResetTerminal?: () => void;
+	onResetTerminal: () => void;
 }) {
 	return (
 		<div className="flex max-h-[50vh] w-full shrink-0 flex-col gap-3 overflow-y-auto lg:ml-3 lg:max-h-none lg:w-56">
@@ -171,19 +156,19 @@ export function SshTerminalSidePanel({
 						</ActionButton>
 					))}
 				</div>
-				{customQuickKeys && customQuickKeys.length > 0 && (
+				{customQuickKeys && (
 					<p className="mt-1 text-[10px] text-[var(--text-muted)]/50 light:text-[var(--text-primary)]/50">
 						{t("sshTerminalModal.quickKeysResetHint")}
 						<button
 							type="button"
-							onClick={onResetQuickKeys}
+							onClick={resetQuickKeyPresets}
 							className="ml-1 underline underline-offset-2 hover:text-[var(--text-muted)]"
 						>
 							{t("sshTerminalModal.quickKeysReset")}
 						</button>
 					</p>
 				)}
-				<QuickKeyBuilder t={t} onAdd={onAddQuickKey} />
+				<QuickKeyBuilder t={t} onAdd={addQuickKeyPreset} />
 			</section>
 			<section data-inset className="light:border-[var(--border)] light:bg-[var(--surface)] p-3">
 				<div className="mb-2 flex items-center justify-between gap-2">
@@ -193,7 +178,7 @@ export function SshTerminalSidePanel({
 					{commandHistory.length > 0 && (
 						<button
 							type="button"
-							onClick={onClearHistory}
+							onClick={clearCommandHistory}
 							className="text-[11px] text-[var(--text-muted)] underline underline-offset-2 hover:text-[var(--text-secondary)]"
 						>
 							{t("sshTerminalModal.historyClear")}
@@ -283,11 +268,9 @@ export function SshTerminalSidePanel({
 				<h4 className="ui-title-caption mb-2">
 					{t("sshTerminalModal.terminalStateTitle")}
 				</h4>
-				{onResetTerminal && (
-					<ActionButton variant="outline" onClick={onResetTerminal} data-tone="cyan" className="min-h-11 w-full !text-[13px]">
-						{t("sshTerminalModal.resetTerminal")}
-					</ActionButton>
-				)}
+				<ActionButton variant="outline" onClick={onResetTerminal} data-tone="cyan" className="min-h-11 w-full !text-[13px]">
+					{t("sshTerminalModal.resetTerminal")}
+				</ActionButton>
 				<p className="mt-2 text-xs leading-5 text-[var(--text-muted)]">{t("sshTerminalModal.resetTerminalHint")}</p>
 				{/* Selecting with Shift or Ctrl+C needs a keyboard and a mouse; a touch screen takes text from the sheet. */}
 				<p className="mt-2 text-xs leading-5 text-[var(--text-muted)]">{t(touch ? "sshTerminalModal.copyHintTouch" : "sshTerminalModal.copyHint")}</p>

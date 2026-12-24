@@ -19,7 +19,8 @@ describe("AW5 · browser state", () => {
 	it("S5B-P2-5 · SSH favorites follow the account and selected customer, ignoring origin-wide history", async () => {
 		const { SshTerminalPanel } = await import("@/components/ssh-terminal-panel");
 		const identity = document.documentElement.dataset;
-		const panel = () => h(SshTerminalPanel, { serverId: "test", serverName: "fixture", host: "example.invalid", visible: true, onClose: vi.fn() });
+		const panel = () => h(SshTerminalPanel, { serverId: "test", serverName: "fixture", host: "example.invalid", visible: true,
+			operatingSystem: "LINUX", tabId: "tab", resumeForTab: () => ({ load: () => null, save() {}, clear() {} }) as never, onCloseRequest: vi.fn() });
 		localStorage.setItem("ssh-favorite-commands", JSON.stringify(["legacy command"]));
 		identity.preferencesUser = "alpha"; identity.preferencesTeam = "customer";
 		try {

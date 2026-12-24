@@ -23,7 +23,6 @@ import {
 import {
 	SSH_TERMINAL_KEEP_ALIVE_KEY,
 	type createTerminalResumeGroup,
-	sshTerminalResumeStore,
 	parseSshTerminalKeepAlive,
 	readSshTerminalKeepAlive,
 } from "@/components/ssh-terminal-keep-alive";
@@ -54,20 +53,18 @@ export type SshTerminalPanelHandle = {
 
 export type SshTerminalPanelProps = {
 	ref?: Ref<SshTerminalPanelHandle>;
-	resumeForTab?: ReturnType<typeof createTerminalResumeGroup>;
-	tabId?: string;
+	resumeForTab: ReturnType<typeof createTerminalResumeGroup>;
+	tabId: string;
 	freshSession?: boolean;
 	serverId: string;
 	serverName: string;
 	host: string;
 	/** Shell family used to choose commands that are safe for this server. */
-	operatingSystem?: SshTerminalOperatingSystem;
+	operatingSystem: SshTerminalOperatingSystem;
 	/** When false, the panel is hidden via CSS but keeps its WS + terminal alive. */
 	visible: boolean;
-	/** Called when the user clicks the close button on this tab, after its shell was ended. */
-	onClose: () => void;
-	/** A manager confirms the close before calling endSession. */
-	onCloseRequest?: () => void;
+	/** The close button: the manager asks first where a shell would end, and then calls `endSession`. */
+	onCloseRequest: () => void;
 	/** Called when connection status changes (for tab badge display). */
 	onStatusChange?: (status: TerminalStatus) => void;
 	/** Full screen: the terminal fills the viewport, chrome shrinks to a strip. */
@@ -82,9 +79,8 @@ export function SshTerminalPanel({
 	serverId,
 	serverName,
 	host,
-	operatingSystem = "LINUX",
+	operatingSystem,
 	visible,
-	onClose,
 	onCloseRequest,
 	onStatusChange,
 	fullscreen = false,
@@ -320,7 +316,7 @@ export function SshTerminalPanel({
 				}
 			},
 			onInputOverflow: () => setInputError(tRef.current("sshTerminalModal.errInputTooLarge")),
-			resumeStore: resumeForTab?.(serverId, tabId ?? serverId, !!freshSession) ?? sshTerminalResumeStore(serverId),
+			resumeStore: resumeForTab(serverId, tabId, !!freshSession),
 			onStrayMouseTracking: () => setSessionNotice("strayMouse"),
 		});
 		connectionRef.current = connection;
@@ -405,19 +401,6 @@ export function SshTerminalPanel({
 	// for a reconnect (see ssh-terminal-connection's resumeStore).
 	useImperativeHandle(ref, () => ({ endSession: () => connectionRef.current?.end() }), []);
 
-	/**
-	 * Closing the tab ends its shell; leaving the page keeps it for a reconnect. Inside the workbench the close
-	 * is the manager's to confirm: this button used to end a connected shell before anybody was asked.
-	 */
-	const closeTerminal = () => {
-		if (onCloseRequest) {
-			onCloseRequest();
-			return;
-		}
-		connectionRef.current?.end();
-		onClose();
-	};
-
 	const handleReconnect = () => {
 		setInputError("");
 		connectionRef.current?.reconnect();
@@ -455,7 +438,7 @@ export function SshTerminalPanel({
 				onToggleFileManager={() => setShowFileManager(!showFileManager)}
 				onToggleFullscreen={onToggleFullscreen}
 				onReconnect={handleReconnect}
-				onClose={closeTerminal}
+				onClose={onCloseRequest}
 			/>
 
 			{/* Error banner */}
@@ -545,28 +528,17 @@ export function SshTerminalPanel({
 						/>
 					)}
 				</div>
-				{showFileManager && (
-				<SshFileManager serverId={serverId} visible={showFileManager} />
-			)}
-			{showSidePanel && (
+				{showFileManager && <SshFileManager serverId={serverId} />}
+				{showSidePanel && (
 					<SshTerminalSidePanel
 						serverId={serverId}
 						operatingSystem={operatingSystem}
 						connected={status === "connected"}
 						touch={touch}
 						t={t}
-						favoriteCommands={shortcuts.favoriteCommands}
-						newFavorite={shortcuts.newFavorite}
-						setNewFavorite={shortcuts.setNewFavorite}
-						addFavorite={shortcuts.addFavorite}
-						removeFavorite={shortcuts.removeFavorite}
-						commandHistory={shortcuts.commandHistory}
-						onClearHistory={shortcuts.clearCommandHistory}
+						shortcuts={shortcuts}
 						sendCommand={sendCommand}
 						sendKeys={sendKeys}
-						customQuickKeys={shortcuts.customQuickKeys}
-						onAddQuickKey={shortcuts.addQuickKeyPreset}
-						onResetQuickKeys={shortcuts.resetQuickKeyPresets}
 						fontSize={fontSize}
 						onFontSizeChange={changeFontSize}
 						keepAlive={keepAlive}

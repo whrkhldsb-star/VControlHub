@@ -32,6 +32,7 @@ vi.mock("@xterm/xterm/css/xterm.css", () => ({}));
 
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 import { browserT } from "@/lib/i18n/browser-translations";
+import { sshTerminalResumeStore } from "@/components/ssh-terminal-keep-alive";
 import type { SshTerminalPanelHandle } from "@/components/ssh-terminal-panel";
 
 beforeEach(() => {
@@ -71,10 +72,11 @@ describe("follow-up · the SSH panel's close button asks its owner before a shel
   });
   afterEach(() => { window.sessionStorage.removeItem(RESUME_KEY); });
 
-  async function connectedPanel(props: { onClose: () => void; onCloseRequest?: () => void }) {
+  async function connectedPanel(onCloseRequest: () => void) {
     const { SshTerminalPanel } = await import("@/components/ssh-terminal-panel");
     const ref = createRef<SshTerminalPanelHandle>();
-    renderWithI18n(createElement(SshTerminalPanel, { ref, serverId: "srv_close", serverName: "web", host: "203.0.113.10:22", visible: true, ...props }), { locale: "zh" });
+    renderWithI18n(createElement(SshTerminalPanel, { ref, serverId: "srv_close", serverName: "web", host: "203.0.113.10:22", visible: true,
+      operatingSystem: "LINUX", tabId: "tab", resumeForTab: () => sshTerminalResumeStore("srv_close"), onCloseRequest }), { locale: "zh" });
     await waitFor(() => expect(FakeSocket.instances).toHaveLength(1));
     const socket = FakeSocket.instances[0]!;
     act(() => {
@@ -88,26 +90,16 @@ describe("follow-up · the SSH panel's close button asks its owner before a shel
   }
 
   it("only asks when an owner decides the close, and ends the shell once the owner says so", async () => {
-    const onClose = vi.fn();
     const onCloseRequest = vi.fn();
-    const { socket, ref } = await connectedPanel({ onClose, onCloseRequest });
+    const { socket, ref } = await connectedPanel(onCloseRequest);
     fireEvent.click(screen.getByRole("button", { name: browserT("sshTerminalModal.ariaClose", "zh") }));
     // The shell lives on while the owner asks the user: nothing was sent, nothing forgotten.
     expect(onCloseRequest).toHaveBeenCalledTimes(1);
-    expect(onClose).not.toHaveBeenCalled();
     expect(socket.sent).not.toContain(END);
     expect(window.sessionStorage.getItem(RESUME_KEY)).toBe("c".repeat(32));
     // Confirmed: the owner ends it through the handle.
     act(() => { ref.current!.endSession(); });
     expect(socket.sent.filter((data) => data === END)).toHaveLength(1);
     expect(window.sessionStorage.getItem(RESUME_KEY)).toBeNull();
-  });
-
-  it("ends the shell itself where nobody else decides", async () => {
-    const onClose = vi.fn();
-    const { socket } = await connectedPanel({ onClose });
-    fireEvent.click(screen.getByRole("button", { name: browserT("sshTerminalModal.ariaClose", "zh") }));
-    expect(socket.sent).toContain(END);
-    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

@@ -23,10 +23,9 @@ import { randomId } from "@/lib/ui/random-id";
 
 export type SshFileManagerProps = {
   serverId: string;
-  visible: boolean;
 };
 
-export function SshFileManager({ serverId, visible }: SshFileManagerProps) {
+export function SshFileManager({ serverId }: SshFileManagerProps) {
   const { t } = useI18n();
   const [currentPath, setCurrentPath] = useState("");
   const [entries, setEntries] = useState<DirEntry[]>([]);
@@ -92,7 +91,7 @@ export function SshFileManager({ serverId, visible }: SshFileManagerProps) {
   );
 
   useEffect(() => {
-    if (!visible || currentPath) return;
+    if (currentPath) return;
     const init = async () => {
       try {
         // Let the server select the configured account's initial directory.
@@ -103,7 +102,7 @@ export function SshFileManager({ serverId, visible }: SshFileManagerProps) {
       }
     };
     void init();
-  }, [visible, currentPath, loadDir]);
+  }, [currentPath, loadDir]);
 
   const breadcrumbs = currentPath ? currentPath.split("/").filter(Boolean) : [];
 
@@ -240,8 +239,6 @@ export function SshFileManager({ serverId, visible }: SshFileManagerProps) {
     setDragOver(false);
     if (e.dataTransfer.files.length > 0) handleUpload(e.dataTransfer.files);
   }
-
-  if (!visible) return null;
 
   return (
     <div className="flex max-h-[50vh] w-full shrink-0 flex-col gap-2 overflow-y-auto lg:ml-3 lg:max-h-none lg:w-72" data-testid={`ssh-file-manager-${serverId}`}>

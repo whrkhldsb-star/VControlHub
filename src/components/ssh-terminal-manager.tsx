@@ -15,7 +15,7 @@ export { closingEndsLiveShell, type SshTerminalManagerProps, type SshTerminalTab
 
 /** Keep the panels mounted while the floating workbench folds or enters full screen. */
 export function SshTerminalManager(props: SshTerminalManagerProps) {
-	const { tabs, activeTabIndex, onTabSelect, onTabClose, onStatusChange } = props;
+	const { tabs, activeTabIndex, onTabSelect, onStatusChange } = props;
 	const { t } = useI18n();
 	const sessions = useTerminalSessions(props);
 	const {
@@ -124,7 +124,6 @@ export function SshTerminalManager(props: SshTerminalManagerProps) {
 				<TerminalPanels
 					tabs={tabs}
 					activeTabIndex={activeTabIndex}
-					onTabClose={onTabClose}
 					onStatusChange={onStatusChange}
 					sessions={sessions}
 					minimized={minimized}

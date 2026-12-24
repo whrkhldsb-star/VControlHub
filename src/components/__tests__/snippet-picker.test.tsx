@@ -10,15 +10,17 @@ import { useI18n } from "@/lib/i18n/use-locale";
 
 vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn() } }));
 beforeEach(() => { vi.mocked(api.get).mockReset(); });
+const shortcuts = { favoriteCommands: [], newFavorite: "", setNewFavorite: vi.fn(), addFavorite: vi.fn(), removeFavorite: vi.fn(), commandHistory: [], clearCommandHistory: vi.fn(), rememberCommand: vi.fn(),
+	customQuickKeys: null, addQuickKeyPreset: vi.fn(), resetQuickKeyPresets: vi.fn() };
 const open = () => fireEvent.click(screen.getByRole("button", { name: "Insert snippet" }));
 it("only sends the reviewed SSH draft after an explicit terminal action", async () => {
 	vi.mocked(api.get).mockResolvedValue({ snippets: [] });
 	const sendCommand = vi.fn(), sendKeys = vi.fn();
 	function Panel() {
 		const { t } = useI18n();
-		return <SshTerminalSidePanel serverId="node" t={t} favoriteCommands={[]} newFavorite="" setNewFavorite={vi.fn()} addFavorite={vi.fn()} removeFavorite={vi.fn()}
-			commandHistory={[]} onClearHistory={vi.fn()} sendCommand={sendCommand} sendKeys={sendKeys} onAddQuickKey={vi.fn()} onResetQuickKeys={vi.fn()} fontSize={14}
-			onFontSizeChange={vi.fn()} keepAlive={false} keepAliveMinutes={null} onKeepAliveChange={vi.fn()} />;
+		return <SshTerminalSidePanel serverId="node" connected t={t} shortcuts={shortcuts}
+			sendCommand={sendCommand} sendKeys={sendKeys} fontSize={14}
+			onFontSizeChange={vi.fn()} keepAlive={false} keepAliveMinutes={null} onKeepAliveChange={vi.fn()} onResetTerminal={vi.fn()} operatingSystem="LINUX" touch={false} />;
 	}
 	renderWithI18n(<Panel />, { locale: "en" });
 	fireEvent.click(screen.getByText("Local command draft")); open(); fireEvent.click(screen.getByText("Inspect system resources"));
@@ -70,14 +72,14 @@ it("refuses an overflowing insertion, then replaces only the selected range with
 	fireEvent.click(await screen.findByText("Saved body")); await waitFor(() => expect(buffer.value).toBe(content));
 });
 
-it("keeps the SSH draft intact when send fails or terminal is disconnected (Carbon P1-4)", () => {
+it("keeps the SSH draft intact when send fails or terminal is disconnected", () => {
 	vi.mocked(api.get).mockResolvedValue({ snippets: [] });
 	const sendCommand = vi.fn().mockReturnValue(false);
 	function Panel({ connected }: { connected: boolean }) {
 		const { t } = useI18n();
-		return <SshTerminalSidePanel serverId="node" connected={connected} t={t} favoriteCommands={[]} newFavorite="" setNewFavorite={vi.fn()} addFavorite={vi.fn()} removeFavorite={vi.fn()}
-			commandHistory={[]} onClearHistory={vi.fn()} sendCommand={sendCommand} sendKeys={vi.fn()} onAddQuickKey={vi.fn()} onResetQuickKeys={vi.fn()} fontSize={14}
-			onFontSizeChange={vi.fn()} keepAlive={false} keepAliveMinutes={null} onKeepAliveChange={vi.fn()} />;
+		return <SshTerminalSidePanel serverId="node" connected={connected} t={t} shortcuts={shortcuts}
+			sendCommand={sendCommand} sendKeys={vi.fn()} fontSize={14}
+			onFontSizeChange={vi.fn()} keepAlive={false} keepAliveMinutes={null} onKeepAliveChange={vi.fn()} onResetTerminal={vi.fn()} operatingSystem="LINUX" touch={false} />;
 	}
 	const { rerender } = renderWithI18n(<Panel connected={true} />, { locale: "en" });
 	fireEvent.click(screen.getByText("Local command draft"));

@@ -144,7 +144,7 @@ export function TerminalCloseDialogs({ sessions, tabs }: { sessions: Sessions; t
 	);
 }
 
-type PanelProps = Pick<SshTerminalManagerProps, "tabs" | "activeTabIndex" | "onTabClose" | "onStatusChange"> & {
+type PanelProps = Pick<SshTerminalManagerProps, "tabs" | "activeTabIndex" | "onStatusChange"> & {
 	sessions: Sessions;
 	minimized: boolean;
 	fullscreen: boolean;
@@ -152,7 +152,7 @@ type PanelProps = Pick<SshTerminalManagerProps, "tabs" | "activeTabIndex" | "onT
 };
 
 export function TerminalPanels({
-	tabs, activeTabIndex, onTabClose, onStatusChange, sessions, minimized, fullscreen, toggleFullscreen,
+	tabs, activeTabIndex, onStatusChange, sessions, minimized, fullscreen, toggleFullscreen,
 }: PanelProps) {
 	const { registerPanel, requestCloseTab, closeTab } = sessions;
 	return (
@@ -182,8 +182,7 @@ export function TerminalPanels({
 								tabId={tab.id}
 								freshSession={tab.freshSession}
 								ref={(handle) => registerPanel(tab, handle)}
-								operatingSystem={tab.operatingSystem}
-								onClose={() => onTabClose(i)}
+								operatingSystem={tab.operatingSystem ?? "LINUX"}
 								onCloseRequest={() => requestCloseTab(i)}
 							/>
 						)}

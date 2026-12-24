@@ -124,7 +124,6 @@ export function encodeQuickKeySequence(sequence: QuickKeySequence): string {
 			return "\t";
 		case "enter":
 			if (hasAlt) return "\u001b\r";
-			if (hasShift) return "\r";
 			return "\r";
 		case "space":
 			if (hasCtrl) return "\u0000";

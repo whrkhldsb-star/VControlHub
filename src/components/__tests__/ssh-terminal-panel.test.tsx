@@ -2,7 +2,7 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 
 import { SshTerminalPanel } from "../ssh-terminal-panel";
-import { encodeBase64 } from "../ssh-terminal-codec";
+import { sshTerminalResumeStore } from "../ssh-terminal-keep-alive";
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 import { Terminal } from "@xterm/xterm";
 
@@ -104,12 +104,17 @@ function connectSocket(socket: MockWebSocket, session?: { resumeId: string | nul
 	});
 }
 
+const encodeBase64 = (text: string) => Buffer.from(text, "utf8").toString("base64");
+
 const defaultProps = {
 	serverId: "srv_1",
 	serverName: "prod-vps",
 	host: "203.0.113.10:22",
 	visible: true,
-	onClose: vi.fn(),
+	operatingSystem: "LINUX",
+	tabId: "tab_1",
+	resumeForTab: () => sshTerminalResumeStore("srv_1"),
+	onCloseRequest: vi.fn(),
 } as const;
 
 describe("SshTerminalPanel", () => {
@@ -203,20 +208,6 @@ describe("SshTerminalPanel", () => {
 		expect(screen.getByRole("button", { name: "关闭 SSH 终端" })).toBeInTheDocument();
 	});
 
-	it("ends the shell when the user closes the terminal", async () => {
-		const onClose = vi.fn();
-		render(<SshTerminalPanel {...defaultProps} onClose={onClose} />);
-		await waitFor(() => expect(MockWebSocket.instances).toHaveLength(1));
-		const socket = MockWebSocket.instances[0]!;
-		const send = vi.spyOn(socket, "send");
-		connectSocket(socket, { resumeId: "a".repeat(32), resumed: false, keepAliveMs: 600_000 });
-		expect(window.sessionStorage.getItem("ssh-terminal-resume:srv_1")).toBe("a".repeat(32));
-		fireEvent.click(screen.getByRole("button", { name: "关闭 SSH 终端" }));
-		expect(send).toHaveBeenCalledWith(JSON.stringify({ type: "end" }));
-		expect(onClose).toHaveBeenCalled();
-		expect(window.sessionStorage.getItem("ssh-terminal-resume:srv_1")).toBeNull();
-	});
-
 	it("continues the shell this tab had before a reload", async () => {
 		window.sessionStorage.setItem("ssh-terminal-resume:srv_1", "b".repeat(32));
 		try {
@@ -249,14 +240,13 @@ describe("SshTerminalPanel", () => {
 		expect(screen.queryByRole("button", { name: "重连" })).not.toBeInTheDocument();
 	});
 
-	it("calls onClose when the close button is clicked", async () => {
+	it("asks its manager when the close button is clicked", async () => {
 		const { userEvent } = require("@testing-library/user-event");
 		const user = userEvent.setup();
-		const onClose = vi.fn();
-		render(<SshTerminalPanel {...defaultProps} onClose={onClose} />);
+		render(<SshTerminalPanel {...defaultProps} />);
 
 		await user.click(screen.getByRole("button", { name: "关闭 SSH 终端" }));
-		expect(onClose).toHaveBeenCalled();
+		expect(defaultProps.onCloseRequest).toHaveBeenCalledOnce();
 	});
 
 	it("keeps the search folded into its button until it is asked for, and folds it again on clear", async () => {
