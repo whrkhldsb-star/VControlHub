@@ -23,9 +23,9 @@
 import os from "node:os";
 
 import { BusinessError, ConflictError, NotFoundError } from "@/lib/errors";
+import { COMPOSE_PROJECT_LABEL } from "./compose-inventory";
 import { t } from "@/lib/i18n/service-translations";
 
-const COMPOSE_PROJECT_LABEL = "com.docker.compose.project";
 
 export type ControlPlaneRole = "self" | "member";
 
