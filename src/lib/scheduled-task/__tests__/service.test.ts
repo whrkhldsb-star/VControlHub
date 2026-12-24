@@ -277,7 +277,7 @@ describe("scheduled task service", () => {
       serverIds: ["srv1"],
       approvalRequired: true,
       teamId: null,
-    }, undefined, undefined, expect.any(Function));
+    }, undefined, undefined, expect.any(Function), { origin: "SCHEDULED_TASK" });
     expect(mockPrisma.scheduledTask.updateMany).toHaveBeenCalledWith({
       where: expect.objectContaining({ id: "task1", approvalRequired: true }),
       data: expect.objectContaining({
@@ -592,14 +592,14 @@ describe("scheduled task service", () => {
       expect(mockCreateCommandRequest).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
         requesterId: unattended.createdById,
         serverIds: unattended.serverIds,
-      }), undefined, undefined, expect.any(Function));
+      }), undefined, undefined, expect.any(Function), { origin: "SCHEDULED_TASK" });
 
       mockCreateCommandRequest.mockClear();
       mockPrisma.scheduledTask.findFirst.mockResolvedValue({ ...unattended, approvalRequired: true });
       await service.retryScheduledTask("task1", { ...createOnly, username: "shift-lead" });
       expect(mockCreateCommandRequest).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
         title: expect.stringContaining("shift-lead"), requesterId: unattended.createdById,
-      }), undefined, undefined, expect.any(Function));
+      }), undefined, undefined, expect.any(Function), { origin: "SCHEDULED_TASK" });
     });
 
     it.each([true, false])("refuses the entire retry when one target is outside the operator's connect scope (approvalRequired=%s)", async (approvalRequired) => {

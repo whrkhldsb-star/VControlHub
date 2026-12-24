@@ -90,7 +90,7 @@ describe("reviewed execution", () => {
     db.commandRequest.create.mockResolvedValue({ id: "request", teamId: "team", targets: [] });
     db.commandTarget.findMany.mockResolvedValue([a, b].map(server => ({ id: `target-${server.id}`, serverId: server.id, server })));
     await createCommandRequest({ title: "report", command: "uptime", submissionMode: "user", requesterId: viewer.userId, teamId: "team", serverIds: ["a", "b"], idempotencyKey: "scheduled-task:task:now" },
-      undefined, undefined, undefined, { scheduledTaskGuard: client => lockScheduledTaskForDispatch(client, occurrence) });
+      undefined, undefined, undefined, { origin: "SCHEDULED_TASK", scheduledTaskGuard: client => lockScheduledTaskForDispatch(client, occurrence) });
     expect(db.executionLog.createMany.mock.lastCall![0].data.map((row: Row) => row.id)).toEqual([a, b].map(s => approvalReceiptId(`target-${s.id}`, s)));
     const legacy = { ...definition, expectedEndpointFingerprints: null };
     db.scheduledTask.findUnique.mockResolvedValue(legacy); db.scheduledTask.findFirst.mockResolvedValue(legacy);

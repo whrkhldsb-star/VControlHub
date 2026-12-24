@@ -271,7 +271,7 @@ describe("command service execution flow", () => {
       requesterId: "u_1",
       submissionMode: "user",
       serverIds: ["srv_1"],
-    });
+    }, undefined, undefined, undefined, { origin: "USER_UI" });
 
     expect(result.requiresApproval).toBe(false);
     expect(mockPrisma.commandTarget.updateMany).toHaveBeenCalledWith(
@@ -323,7 +323,7 @@ describe("command service execution flow", () => {
       requesterId: "u_1",
       submissionMode: "user",
       serverIds: ["srv_1"],
-    });
+    }, undefined, undefined, undefined, { origin: "USER_UI" });
 
     expect(result).toMatchObject({ id: "req_enqueue_fail", status: "APPROVED", requiresApproval: false });
   });
@@ -342,7 +342,7 @@ describe("command service execution flow", () => {
       submissionMode: "user",
       approvalRequired: true,
       serverIds: ["srv_1"],
-    });
+    }, undefined, undefined, undefined, { origin: "USER_UI" });
 
     expect(result.requiresApproval).toBe(true);
     expect(mockPrisma.commandRequest.create).toHaveBeenCalledWith(
@@ -400,7 +400,7 @@ describe("command service execution flow", () => {
       requesterId: "u_1",
       submissionMode: "user",
       serverIds: ["srv_heartbeat"],
-    });
+    }, undefined, undefined, undefined, { origin: "USER_UI" });
 
     await vi.waitFor(() => expect(spawnMock).toHaveBeenCalled());
     const heartbeatCallsBeforeInterval = mockPrisma.commandRequest.updateMany.mock.calls.length;
@@ -463,7 +463,7 @@ describe("command service execution flow", () => {
       requesterId: "u_1",
       submissionMode: "user",
       serverIds: ["srv_pw_1"],
-    });
+    }, undefined, undefined, undefined, { origin: "USER_UI" });
 
     await vi.waitFor(() => expect(spawnMock).toHaveBeenCalledWith(
       "sshpass",
@@ -511,7 +511,7 @@ describe("command service execution flow", () => {
       requesterId: "u_1",
       submissionMode: "user",
       serverIds: ["srv_known_hosts_1"],
-    });
+    }, undefined, undefined, undefined, { origin: "USER_UI" });
 
     await vi.waitFor(() => expect(spawnMock).toHaveBeenCalledWith(
       "ssh",
@@ -559,7 +559,7 @@ describe("command service execution flow", () => {
       requesterId: "u_1",
       submissionMode: "user",
       serverIds: ["srv_nopin_1"],
-    });
+    }, undefined, undefined, undefined, { origin: "USER_UI" });
 
     // No SSH subprocess is ever spawned, and the target is marked FAILED.
     await vi.waitFor(() => expect(mockPrisma.commandTarget.updateMany).toHaveBeenCalledWith(
@@ -584,7 +584,7 @@ describe("command service execution flow", () => {
       requesterId: "u_1",
       submissionMode: "assistant",
       serverIds: [" srv_1 ", "srv_1", "", "srv_2", " srv_2 "],
-    });
+    }, undefined, undefined, undefined, { origin: "AI_CHAT" });
 
     expect(mockPrisma.commandRequest.create).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -607,7 +607,7 @@ describe("command service execution flow", () => {
       requesterId: "u_1",
       submissionMode: "assistant",
       serverIds: ["", "   "],
-    })).rejects.toThrow("At least 1 target server must be selected");
+    }, undefined, undefined, undefined, { origin: "AI_CHAT" })).rejects.toThrow("At least 1 target server must be selected");
 
     expect(mockPrisma.commandRequest.create).not.toHaveBeenCalled();
   });
@@ -647,7 +647,7 @@ describe("command service execution flow", () => {
         submissionMode: "user",
         teamId: null,
         serverIds: ["srv_team_a"],
-      }),
+      }, undefined, undefined, undefined, { origin: "USER_UI" }),
     ).rejects.toThrow();
 
     expect(mockPrisma.commandRequest.create).not.toHaveBeenCalled();
@@ -719,7 +719,7 @@ describe("command service execution flow", () => {
       requesterId: "u_1",
       submissionMode: "user",
       serverIds: ["srv_ok", "srv_fail"],
-    });
+    }, undefined, undefined, undefined, { origin: "USER_UI" });
 
     await vi.waitFor(() =>
       expect(mockPrisma.commandRequest.updateMany).toHaveBeenCalledWith({
@@ -798,7 +798,7 @@ describe("command service execution flow", () => {
       requesterId: "u_1",
       submissionMode: "user",
       serverIds: ["srv_slow", "srv_fast"],
-    });
+    }, undefined, undefined, undefined, { origin: "USER_UI" });
 
     await vi.waitFor(() =>
       expect(mockPrisma.commandTarget.updateMany).toHaveBeenCalledWith(
@@ -955,7 +955,7 @@ describe("command service execution flow", () => {
       requesterId: "u_1",
       submissionMode: "user",
       serverIds: ["srv_timeout"],
-    });
+    }, undefined, undefined, undefined, { origin: "USER_UI" });
 
     await vi.waitFor(() => expect(spawnMock).toHaveBeenCalled());
     await vi.advanceTimersByTimeAsync(5000);
@@ -1027,7 +1027,7 @@ describe("command service execution flow", () => {
       requesterId: "u_1",
       submissionMode: "user",
       serverIds: ["srv_cancel"],
-    });
+    }, undefined, undefined, undefined, { origin: "USER_UI" });
     await vi.waitFor(() => expect(spawnMock).toHaveBeenCalled());
 
     await cancelCommandRequest({ commandRequestId: "req_cancel_1", actorId: "u_2", reason: "wrong window" });
@@ -1164,7 +1164,7 @@ describe("command service execution flow", () => {
       requesterId: "u_1",
       submissionMode: "user",
       serverIds: ["srv_cancel_race"],
-    });
+    }, undefined, undefined, undefined, { origin: "USER_UI" });
     await vi.waitFor(() => expect(spawnMock).toHaveBeenCalled());
 
     await cancelCommandRequest({
@@ -1246,7 +1246,7 @@ describe("command service execution flow", () => {
       requesterId: "u_1",
       submissionMode: "user",
       serverIds: ["srv_output"],
-    });
+    }, undefined, undefined, undefined, { origin: "USER_UI" });
 
     await vi.waitFor(() =>
       expect(mockPrisma.commandTarget.updateMany).toHaveBeenCalledWith({
@@ -1365,7 +1365,7 @@ describe("command service execution flow", () => {
           userId: "u_team_a",
           roles: ["operator"],
           currentTeamId: "team_a",
-        },
+        }, undefined, undefined, { origin: "USER_UI" },
       ),
     ).rejects.toThrow();
 
@@ -1391,7 +1391,7 @@ describe("command service execution flow", () => {
         submissionMode: "user",
         serverIds: ["srv_in_team", "srv_other_team"],
         teamId: "team_a",
-      }),
+      }, undefined, undefined, undefined, { origin: "PLAYBOOK" }),
     ).rejects.toThrow();
 
     expect(mockPrisma.commandRequest.create).not.toHaveBeenCalled();
@@ -1403,6 +1403,17 @@ describe("command service execution flow", () => {
         }),
       }),
     );
+  });
+
+  it("refuses an internal request that names no origin, whatever its key says", async () => {
+    // A playbook's request needs no approval: that must not follow from a key that only looks like a playbook's.
+    mockPrisma.commandRequest.findFirst.mockResolvedValueOnce(null);
+    mockPrisma.server.findMany.mockResolvedValueOnce([{ id: "srv_1", connectionType: "SSH_KEY", sshKeyId: "key_1", hostKeySha256: "SHA256:testpinnedhostkeyfingerprintvalue000000000" }]);
+    await expect(createCommandRequest({
+      title: "Reboot", command: "reboot", requesterId: "u_1", submissionMode: "user", serverIds: ["srv_1"], teamId: "team_a",
+      idempotencyKey: "playbook:run-1:step:s1:a0",
+    })).rejects.toThrow(/origin/);
+    expect(mockPrisma.commandRequest.create).not.toHaveBeenCalled();
   });
 
   it("rejects command creation for a disabled target VPS", async () => {
@@ -1423,7 +1434,7 @@ describe("command service execution flow", () => {
           userId: "u_team_a",
           roles: ["operator"],
           currentTeamId: "team_a",
-        },
+        }, undefined, undefined, { origin: "USER_UI" },
       ),
     ).rejects.toThrow(/已禁用|disabled/i);
 
@@ -1452,7 +1463,7 @@ describe("command service execution flow", () => {
         userId: "u_team_a",
         roles: ["operator"],
         currentTeamId: "team_a",
-      },
+      }, undefined, undefined, { origin: "AI_CHAT" },
     );
 
     expect(mockPrisma.commandRequest.create).toHaveBeenCalledWith(
@@ -1489,7 +1500,7 @@ describe("command service execution flow", () => {
           userId: "u_team_a",
           roles: ["operator"],
           currentTeamId: "team_a",
-        },
+        }, undefined, undefined, { origin: "PLAYBOOK" },
       ),
     ).rejects.toThrow(/Idempotency|幂等/);
 
@@ -1528,7 +1539,7 @@ describe("command service execution flow", () => {
         userId: "u_team_a",
         roles: ["operator"],
         currentTeamId: "team_a",
-      },
+      }, undefined, undefined, { origin: "PLAYBOOK" },
     );
 
     expect(result.targets).toEqual([]);
@@ -1552,10 +1563,10 @@ describe("command service execution flow", () => {
     const input = { title: "Replay", command: "uptime", requesterId: "user", teamId: "team_a", submissionMode: "assistant" as const, serverIds: ["srv_b", "srv_a"], idempotencyKey: "key" };
     const existing = { id: "req", command, status: "PENDING_APPROVAL", targets: servers.map(serverId => ({ serverId })) };
     mockPrisma.commandRequest.findFirst.mockResolvedValueOnce(existing);
-    await expect(createCommandRequest(input)).rejects.toMatchObject({ status: 409 });
+    await expect(createCommandRequest(input, undefined, undefined, undefined, { origin: "AI_CHAT" })).rejects.toMatchObject({ status: 409 });
     mockPrisma.commandRequest.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce(existing);
     mockPrisma.commandRequest.create.mockRejectedValueOnce(Object.assign(new Error("concurrent insert"), { code: "P2002" }));
-    await expect(createCommandRequest(input)).rejects.toMatchObject({ status: 409 });
+    await expect(createCommandRequest(input, undefined, undefined, undefined, { origin: "AI_CHAT" })).rejects.toMatchObject({ status: 409 });
   });
 
   it("looks a public key up only in its namespaced form, never as the client sent it", async () => {
@@ -1910,7 +1921,7 @@ describe("command service execution flow", () => {
       requesterId: "u_1",
       submissionMode: "user",
       serverIds: ["srv_skip"],
-    });
+    }, undefined, undefined, undefined, { origin: "USER_UI" });
     await Promise.allSettled([...pendingExecutions]);
 
     expect(spawnMock).not.toHaveBeenCalled();

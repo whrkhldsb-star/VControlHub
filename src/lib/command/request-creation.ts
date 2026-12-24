@@ -131,13 +131,7 @@ export async function createCommandRequest(
   const refusal = commandRefusal(payload.command, targetServers);
   if (refusal) throw new ValidationError(refusal);
 
-  const origin = deriveCommandOrigin({
-    source,
-    explicitOrigin: internalOptions?.origin,
-    viaToken: internalOptions?.viaToken,
-    storedKey,
-    submissionMode: payload.submissionMode,
-  });
+  const origin = deriveCommandOrigin({ source, explicitOrigin: internalOptions?.origin, viaToken: internalOptions?.viaToken });
   let assessment = classifyCommandRiskForTargets(
     payload.command,
     targetServers.map((server) => server.operatingSystem),

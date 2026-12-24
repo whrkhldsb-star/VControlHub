@@ -120,6 +120,7 @@ describe("executePlaybookChain", () => {
 				teamId: "team1",
 				idempotencyKey: "playbook:run-1:step:s1:a0",
 			}),
+			undefined, undefined, expect.any(Function), { origin: "PLAYBOOK" },
 		);
 		expect(mocks.commandRequestFindUnique).toHaveBeenCalledWith(
 			expect.objectContaining({ where: { id: "request-1" } }),
@@ -521,11 +522,11 @@ describe("executePlaybookChain", () => {
 		expect(mocks.createCommandRequest).toHaveBeenCalledTimes(2);
 		expect(mocks.createCommandRequest).toHaveBeenNthCalledWith(
 			1,
-			expect.objectContaining({ idempotencyKey: "playbook:run-1:step:s1:a0" }),
+			expect.objectContaining({ idempotencyKey: "playbook:run-1:step:s1:a0" }), undefined, undefined, expect.any(Function), { origin: "PLAYBOOK" },
 		);
 		expect(mocks.createCommandRequest).toHaveBeenNthCalledWith(
 			2,
-			expect.objectContaining({ idempotencyKey: "playbook:run-1:step:s1:a1" }),
+			expect.objectContaining({ idempotencyKey: "playbook:run-1:step:s1:a1" }), undefined, undefined, expect.any(Function), { origin: "PLAYBOOK" },
 		);
 		expect(results[0]?.commandRequestId).toBe("request-2");
 	});

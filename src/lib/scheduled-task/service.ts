@@ -366,9 +366,9 @@ export async function retryScheduledTask(
 		if (!changed.count) throw new ConflictError(t("backend.scheduled-task.taskChangedRetry"));
 		await tx.scheduledTaskRun.create({ data: { scheduledTaskId: id, commandRequestId, dispatchedAt, manual: true } });
 		dispatched.task = await tx.scheduledTask.findUniqueOrThrow({ where: { id } });
-	}, ...(task.source === "AI" || reviewedScheduleEndpoints(task) ? [{ origin: "SCHEDULED_TASK", scheduledTaskGuard: async (tx: Prisma.TransactionClient) => ({
+	}, { origin: "SCHEDULED_TASK", ...((task.source === "AI" || reviewedScheduleEndpoints(task)) && { scheduledTaskGuard: async (tx: Prisma.TransactionClient) => ({
 		approvalRequired: task.approvalRequired, aiSchedule: task.source === "AI", recordEndpointReceipts: await lockScheduledEndpoints(tx, task),
-	}) }] as const : []));
+	}) }) });
 	// A copy of this request committed first: the command request was answered by its key, without a run recorded here.
 	if (!dispatched.task) {
 		const started = await startedManualRun(idempotencyKey, task, session);

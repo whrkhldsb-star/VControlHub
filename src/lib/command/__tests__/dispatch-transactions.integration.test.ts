@@ -48,7 +48,7 @@ describe.runIf(runIntegration)("command and schedule transaction boundaries", ()
   it("keeps peer review, missing permission and a locked per-run schedule distinct after submission", async () => {
     const input = { title: id, requesterId: id, command: "hostname", submissionMode: "user" as const, serverIds: [id], approvalRequired: true };
     const peer = await createCommandRequest(input, session, "api");
-    const restricted = await createCommandRequest(input, session, undefined, undefined, { submitterMayExecute: false });
+    const restricted = await createCommandRequest(input, session, undefined, undefined, { origin: "USER_UI", submitterMayExecute: false });
     const scheduled = await createCommandRequest({ ...input, approvalRequired: false }, session, undefined, undefined, {
       origin: "SCHEDULED_TASK", scheduledTaskGuard: async () => ({ approvalRequired: true }),
     });

@@ -143,31 +143,18 @@ function unavailableTargetsSentence(servers: Array<Parameters<typeof operationTa
   return t(`backend.command.targetUnavailable.${unmanageable ? "unmanageable" : reason}`, { server: server.name });
 }
 
-export function deriveCommandOrigin(input: {
-  source?: "api";
-  explicitOrigin?: CommandOrigin;
-  viaToken?: boolean;
-  storedKey?: string;
-  submissionMode: "user" | "assistant";
-}): CommandOrigin {
-  // Public API requests may NEVER choose AI/DEPLOYMENT/PLAYBOOK origins.
-  if (input.source === "api") {
-    return input.viaToken ? "API" : "USER_UI";
-  }
-  if (input.explicitOrigin) {
-    return input.explicitOrigin;
-  }
-  const key = input.storedKey ?? "";
-  if (key.startsWith("deployment-rollback:")) return "DEPLOYMENT_ROLLBACK";
-  if (key.startsWith("deployment:")) return "DEPLOYMENT";
-  if (key.startsWith("ai-hosted-action:")) return "AI_CHAT";
-  if (key.startsWith("ai-automation:")) return "AI_AUTOMATION";
-  if (key.startsWith("scheduled-task:")) return "SCHEDULED_TASK";
-  if (key.startsWith("playbook:")) return "PLAYBOOK";
-  return input.submissionMode === "assistant" ? "AI_CHAT" : "USER_UI";
+/**
+ * A public request (the website or an API token) is USER_UI or API, whatever else it carries. Every other caller is an
+ * internal producer and names its origin: none is read from the idempotency key, since PLAYBOOK means no approval.
+ */
+export function deriveCommandOrigin(input: { source?: "api"; explicitOrigin?: CommandOrigin; viaToken?: boolean }): CommandOrigin {
+  if (input.source === "api") return input.viaToken ? "API" : "USER_UI";
+  if (!input.explicitOrigin) throw new Error("An internal command request must name its origin");
+  return input.explicitOrigin;
 }
 
 export type CreateCommandInternalOptions = {
+  /** Required unless the request is public (`source` "api"). */
   origin?: CommandOrigin;
   decisionSource?: CommandDecisionSource;
   /** Record an explicit human approval + endpoint receipts atomically on creation (AI inline self-review or cross-user approve). */

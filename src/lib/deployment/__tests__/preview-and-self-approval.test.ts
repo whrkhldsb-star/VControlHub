@@ -144,14 +144,14 @@ describe("S1-P2-6: deployments are previewed, staged, and approved by those who 
     await createDeploymentRunFromTemplate({ ...launch, approval: { autoApprove: true } }, approver);
     const [input, , , , options] = createCommand.mock.calls[0]!;
     expect(input).toMatchObject({ command: expect.stringContaining("1.2.3"), serverIds: ["a", "b"], teamId: "team" });
-    expect(options).toEqual({ submitterMayExecute: true, approveOnCreate: { approverId: "approver", decisionSource: "SELF_REVIEW" } });
+    expect(options).toEqual({ origin: "DEPLOYMENT", submitterMayExecute: true, approveOnCreate: { approverId: "approver", decisionSource: "SELF_REVIEW" } });
     expect(audit.user).toHaveBeenCalledWith("approver", "command.approve", expect.objectContaining({ commandRequestId: "cmd", selfApprovedOnCreate: true, origin: "DEPLOYMENT" }), undefined, "team");
     expect(db.deploymentRun.update).toHaveBeenLastCalledWith(expect.objectContaining({ data: expect.objectContaining({ commandRequestId: "cmd", status: "RUNNING" }) }));
   });
 
   it("leaves everyone else's deployment waiting, and refuses a self-approval that is not theirs to give", async () => {
     await createDeploymentRunFromTemplate({ ...launch, requesterId: "operator" }, operator);
-    expect(createCommand.mock.calls[0]![4]).toEqual({ submitterMayExecute: true });
+    expect(createCommand.mock.calls[0]![4]).toEqual({ origin: "DEPLOYMENT", submitterMayExecute: true });
     expect(db.deploymentRun.update).toHaveBeenLastCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "PENDING" }) }));
 
     createCommand.mockClear();
@@ -176,7 +176,7 @@ describe("S1-P2-6: deployments are previewed, staged, and approved by those who 
     policy.deploy = "never";
     createCommand.mockImplementation(async (input: Row) => ({ ...accepted(input), decisionSource: "POLICY_DIRECT" }));
     await createDeploymentRunFromTemplate({ ...launch, approval: { autoApprove: true } }, approver);
-    expect(createCommand.mock.calls[0]![4]).toEqual({ submitterMayExecute: true });
+    expect(createCommand.mock.calls[0]![4]).toEqual({ origin: "DEPLOYMENT", submitterMayExecute: true });
     expect(audit.user).not.toHaveBeenCalled();
   });
 
@@ -204,7 +204,7 @@ describe("S1-P2-6: deployments are previewed, staged, and approved by those who 
 
     const rollback = await createDeploymentRollbackRun({ sourceRunId: "dep", requesterId: "approver", approval: { autoApprove: true } }, approver);
     expect(rollback).toMatchObject({ commandRequestId: "cmd", status: "RUNNING" });
-    expect(createCommand.mock.calls[0]![4]).toEqual({ submitterMayExecute: true, approveOnCreate: { approverId: "approver", decisionSource: "SELF_REVIEW" } });
+    expect(createCommand.mock.calls[0]![4]).toEqual({ origin: "DEPLOYMENT_ROLLBACK", submitterMayExecute: true, approveOnCreate: { approverId: "approver", decisionSource: "SELF_REVIEW" } });
 
     // Not theirs to approve: refused before a rollback attempt is recorded.
     db.deploymentRollbackRun.create.mockClear();

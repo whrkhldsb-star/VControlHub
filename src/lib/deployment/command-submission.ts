@@ -108,12 +108,9 @@ export async function submitDeploymentCommand(
   origin: DeploymentOrigin = "DEPLOYMENT",
 ) {
   const approveOnCreate = session ? await resolveDeploymentSelfApproval(input, session, approval, origin) : undefined;
-  const internalOptions = session
-    ? { submitterMayExecute: sessionHasPermission(session, "command:execute"), ...(approveOnCreate ? { approveOnCreate } : {}) }
-    : undefined;
-  const command = internalOptions || recordCreation
-    ? await createCommandRequest(input, undefined, undefined, recordCreation, internalOptions)
-    : await createCommandRequest(input);
+  const command = await createCommandRequest(input, undefined, undefined, recordCreation, {
+    origin, ...(session && { submitterMayExecute: sessionHasPermission(session, "command:execute") }), ...(approveOnCreate && { approveOnCreate }),
+  });
   // The approval is the launcher's own decision: it is on the audit trail like one made on the approvals page.
   if (session && approveOnCreate && command.status !== "PENDING_APPROVAL" && "decisionSource" in command && command.decisionSource === "SELF_REVIEW") {
     await auditUserAction(session.userId, "command.approve", {

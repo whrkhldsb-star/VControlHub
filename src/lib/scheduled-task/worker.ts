@@ -210,6 +210,7 @@ async function dispatchDueTask(task: {
       // waiting requests of one schedule, and never none because the old one expired without a successor.
       superseded = await supersedePendingScheduledRequests(tx, task.id, requestId);
     }, {
+      origin: "SCHEDULED_TASK",
       // The approvers were told when the request this one replaces was filed; every occurrence telling them
       // again was the other half of the flood.
       skipPendingNotification: () => superseded.length > 0,

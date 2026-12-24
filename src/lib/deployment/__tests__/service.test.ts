@@ -93,7 +93,7 @@ describe("deployment service", () => {
       undefined,
       undefined,
       expect.any(Function),
-      { submitterMayExecute: true },
+      { origin: "DEPLOYMENT", submitterMayExecute: true },
     );
   });
 
@@ -113,7 +113,7 @@ describe("deployment service", () => {
       undefined,
       undefined,
       expect.any(Function),
-      { submitterMayExecute: false },
+      { origin: "DEPLOYMENT", submitterMayExecute: false },
     );
   });
 
@@ -130,7 +130,7 @@ describe("deployment service", () => {
       undefined,
       undefined,
       expect.any(Function),
-      { submitterMayExecute: true },
+      { origin: "DEPLOYMENT", submitterMayExecute: true },
     );
   });
 
@@ -179,7 +179,7 @@ describe("deployment service", () => {
       undefined,
       undefined,
       expect.any(Function),
-      { submitterMayExecute: true },
+      { origin: "DEPLOYMENT", submitterMayExecute: true },
     );
   });
 
@@ -235,7 +235,7 @@ describe("deployment service", () => {
       undefined,
       undefined,
       expect.any(Function),
-      { submitterMayExecute: true },
+      { origin: "DEPLOYMENT", submitterMayExecute: true },
     );
     expect(run.commandRequestId).toBe("cmd1");
   });
@@ -419,7 +419,7 @@ describe("deployment service", () => {
       undefined,
       undefined,
       undefined,
-      { submitterMayExecute: true },
+      { origin: "DEPLOYMENT_ROLLBACK", submitterMayExecute: true },
     );
     expect(rollback).toMatchObject({ id: "rb1", commandRequestId: "cmd1", status: "PENDING" });
   });
@@ -459,7 +459,7 @@ describe("deployment service", () => {
       undefined,
       undefined,
       undefined,
-      { submitterMayExecute: true },
+      { origin: "DEPLOYMENT_ROLLBACK", submitterMayExecute: true },
     );
     expect(rollback).toMatchObject({ id: "rb1", commandRequestId: "cmd1", status: "PENDING" });
   });
@@ -684,7 +684,7 @@ describe("deployment service", () => {
     expect(mockPrisma.deploymentRollbackRun.create).toHaveBeenCalledTimes(1);
     expect(commandService.createCommandRequest).toHaveBeenCalledWith(
       expect.objectContaining({ command: "apt remove nginx", serverIds: ["srv1"], teamId: "team_a" }),
-      undefined, undefined, undefined, { submitterMayExecute: true },
+      undefined, undefined, undefined, { origin: "DEPLOYMENT_ROLLBACK", submitterMayExecute: true },
     );
   });
 

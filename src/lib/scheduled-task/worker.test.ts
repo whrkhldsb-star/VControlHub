@@ -266,7 +266,7 @@ describe("scheduled-task durable job worker", () => {
       idempotencyKey: "scheduled-task:task-1:2026-01-01T00:00:00.000Z",
       // The guard locks and re-checks the task inside the request's transaction.
       // And the pending-approval notification is left out when this occurrence replaced an unapproved older one.
-    }, undefined, undefined, expect.any(Function), { scheduledTaskGuard: expect.any(Function), skipPendingNotification: expect.any(Function) });
+    }, undefined, undefined, expect.any(Function), { origin: "SCHEDULED_TASK", scheduledTaskGuard: expect.any(Function), skipPendingNotification: expect.any(Function) });
     expect(recordTaskDispatchMock).toHaveBeenCalledWith("task-1", "cmd-1", false, {
       occurrence: new Date("2026-01-01T00:00:00.000Z"),
       lease: expect.any(Date),

@@ -77,7 +77,7 @@ describe("P1: a scheduled command cannot outlive its task or skip its new approv
   it("runs the guard inside the creating transaction, before the request row is written, and rolls back on a change", async () => {
     primeCommandCreation();
     const guard = vi.fn(async () => { throw new ScheduledTaskDispatchChangedError("task-1", "deleted"); });
-    await expect(createCommandRequestReal(scheduledInput, undefined, undefined, undefined, { scheduledTaskGuard: guard }))
+    await expect(createCommandRequestReal(scheduledInput, undefined, undefined, undefined, { origin: "SCHEDULED_TASK", scheduledTaskGuard: guard }))
       .rejects.toBeInstanceOf(ScheduledTaskDispatchChangedError);
     expect(guard).toHaveBeenCalledWith(h.prisma);
     expect(h.prisma.$transaction).toHaveBeenCalledTimes(1);
@@ -88,7 +88,7 @@ describe("P1: a scheduled command cannot outlive its task or skip its new approv
   it("decides the request's approval from the locked row, not from the copy read before the claim", async () => {
     primeCommandCreation();
     const guard = vi.fn(async () => ({ approvalRequired: true }));
-    const created = await createCommandRequestReal(scheduledInput, undefined, undefined, undefined, { scheduledTaskGuard: guard });
+    const created = await createCommandRequestReal(scheduledInput, undefined, undefined, undefined, { origin: "SCHEDULED_TASK", scheduledTaskGuard: guard });
     expect(guard.mock.invocationCallOrder[0]).toBeLessThan(h.prisma.commandRequest.create.mock.invocationCallOrder[0]!);
     expect(h.prisma.commandRequest.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ status: "PENDING_APPROVAL", decisionSource: null, origin: "SCHEDULED_TASK" }),
@@ -99,7 +99,7 @@ describe("P1: a scheduled command cannot outlive its task or skip its new approv
 
   it("still runs an unchanged unattended task directly", async () => {
     primeCommandCreation();
-    const created = await createCommandRequestReal(scheduledInput, undefined, undefined, undefined, {
+    const created = await createCommandRequestReal(scheduledInput, undefined, undefined, undefined, { origin: "SCHEDULED_TASK",
       scheduledTaskGuard: async () => ({ approvalRequired: false }),
     });
     expect(created.status).toBe("APPROVED");

@@ -144,17 +144,17 @@ async function dispatchStep(input: {
           idempotencyKey,
           serverIds: step.config.serverIds,
         };
-        const reviewed = input.reviewedCommand;
-        const request = input.version === undefined && !reviewed ? await createCommandRequest(payload) : await createCommandRequest(
-          payload, undefined, undefined, async (tx, id) => {
-            await input.checkWrite?.(tx);
-            input.signal?.throwIfAborted();
-            if (Date.now() >= deadline) throw new Error("Command attempt deadline expired");
-            running.commandRequestId = id;
-            await persistProgress(input.runId, input.results, input.version, tx);
-          },
-          ...(reviewed ? [{ reviewedPlaybookGuard: (tx: Prisma.TransactionClient, command: string, ids: string[]) => reviewed(tx, step.id, command, ids) }] as const : []),
-        );
+        const { reviewedCommand } = input;
+        const request = await createCommandRequest(payload, undefined, undefined, async (tx, id) => {
+          await input.checkWrite?.(tx);
+          input.signal?.throwIfAborted();
+          if (Date.now() >= deadline) throw new Error("Command attempt deadline expired");
+          running.commandRequestId = id;
+          await persistProgress(input.runId, input.results, input.version, tx);
+        }, {
+          origin: "PLAYBOOK",
+          ...(reviewedCommand && { reviewedPlaybookGuard: (tx, command, ids) => reviewedCommand(tx, step.id, command, ids) }),
+        });
         commandRequestId = request.id;
         running.commandRequestId = commandRequestId;
         running.summary = `command request ${commandRequestId} dispatched (attempt ${input.attempt + 1})`;

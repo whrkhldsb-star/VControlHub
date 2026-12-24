@@ -38,7 +38,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("commands of
 	});
 
 	it("refuses to run it now, on Windows alone or among other servers", async () => {
-		const submit = (serverIds: string[]) => createCommandRequest({ title: "t", command: SEVERAL_LINES, requesterId: id, submissionMode: "assistant", serverIds }, session);
+		const submit = (serverIds: string[]) => createCommandRequest({ title: "t", command: SEVERAL_LINES, requesterId: id, submissionMode: "assistant", serverIds }, session, undefined, undefined, { origin: "AI_CHAT" });
 		await expect(submit([windows])).rejects.toMatchObject(refused);
 		await expect(submit([linux, windows])).rejects.toMatchObject(refused);
 		expect(await prisma.commandRequest.count({ where: { requesterId: id } })).toBe(0);

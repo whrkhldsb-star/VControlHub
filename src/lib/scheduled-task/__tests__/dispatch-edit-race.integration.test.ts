@@ -83,7 +83,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("scheduled-t
     expect(authorize).toHaveBeenCalledTimes(2);
     expect(createCommandRequest).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ command: "pwd", approvalRequired: false, teamId, serverIds: [serverId] }), undefined, undefined,
-      expect.any(Function), { scheduledTaskGuard: expect.any(Function), skipPendingNotification: expect.any(Function) },
+      expect.any(Function), { origin: "SCHEDULED_TASK", scheduledTaskGuard: expect.any(Function), skipPendingNotification: expect.any(Function) },
     );
   });
 
