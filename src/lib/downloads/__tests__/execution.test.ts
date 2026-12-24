@@ -44,7 +44,7 @@ const ssh = {
   buildSshParamsFromServer: vi.fn(async () => ({ host: "h", port: 22, username: "u" })),
   resolveRemoteRealPath: vi.fn(async ({remotePath}: {remotePath: string}) => remotePath),
   connectSsh: vi.fn(),
-  createVerifiedSshConfig: vi.fn(() => ({})),
+  createSshConfig: vi.fn(() => ({})),
 };
 vi.mock("@/lib/ssh/client", () => ssh);
 

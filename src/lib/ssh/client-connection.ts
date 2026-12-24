@@ -61,6 +61,7 @@ function standardSha256Fingerprint(hexDigest: string): string | null {
  return Buffer.from(normalized, "hex").toString("base64").replace(/=+$/, "");
 }
 
+/** The ssh2 configuration for these parameters, with the host-key check they and the platform's policy ask for. */
 export function createSshConfig(input: SshConnectionParams): ConnectConfig {
  const expectedHostKey = stripHostKeyFingerprintPrefix(input.hostKeySha256);
  if (input.enforceHostKeyPin && !expectedHostKey && !(input.onHostKeySha256 && input.rejectUnknownHostKeyAfterCapture)) {
@@ -109,11 +110,6 @@ export function createSshConfig(input: SshConnectionParams): ConnectConfig {
   };
  }
  return config;
-}
-
-/** Public SSH connect-config builder (host-key pin/TOFU handled inside createSshConfig). */
-export function createVerifiedSshConfig(input: SshConnectionParams): ConnectConfig {
-  return createSshConfig(input);
 }
 
 export async function resolveDialParams(input: SshConnectionParams): Promise<SshConnectionParams> {

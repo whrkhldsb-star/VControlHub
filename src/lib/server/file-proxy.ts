@@ -7,7 +7,7 @@ import { prisma } from "@/lib/db";
 import { AppError, NotFoundError } from "@/lib/errors";
 import type { Locale } from "@/lib/i18n/core";
 import { t } from "@/lib/i18n/service-translations";
-import { createVerifiedSshConfig, resolvePinnedCustomerSshHost } from "@/lib/ssh/client";
+import { createSshConfig, resolvePinnedCustomerSshHost } from "@/lib/ssh/client";
 import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
 import { decryptServerPassword, decryptStoredSshKey } from "@/lib/ssh/ssh-key-crypto";
 import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
@@ -84,7 +84,7 @@ async function sshExec(
       resolve(result);
     };
 
-    const config = createVerifiedSshConfig({
+    const config = createSshConfig({
       host: server.host,
       ...(connectHost ? { connectHost } : {}),
       port: server.port,

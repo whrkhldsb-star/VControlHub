@@ -35,7 +35,7 @@ vi.mock("@/lib/db", () => ({
 		server: { findUnique: mocks.serverFindUnique, updateMany: mocks.serverUpdateMany },
 	},
 }));
-import { buildSshParamsFromServer, createVerifiedSshConfig } from "@/lib/ssh/client";
+import { buildSshParamsFromServer, createSshConfig } from "@/lib/ssh/client";
 import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
 import { storageFileNodeSelect } from "@/lib/storage/file-content";
 import { resolveStorageSshCredentials } from "@/lib/ssh/sftp-credentials";
@@ -71,7 +71,7 @@ describe("customer SSH host pinning", () => {
 		expect(params.connectHost).toBe("93.184.216.34");
 		expect(params.pinCustomerHost).toBe(true);
 		// Actual ssh2 dial config connects to the pinned public IP
-		expect(createVerifiedSshConfig(params).host).toBe("93.184.216.34");
+		expect(createSshConfig(params).host).toBe("93.184.216.34");
 
 		// All shared server selectors include `origin: true`
 		expect(SSH_CONNECTION_SERVER_SELECT.origin).toBe(true);

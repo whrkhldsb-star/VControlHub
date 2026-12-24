@@ -33,7 +33,7 @@ vi.mock("../pinned-publication", () => ({ publishPinnedFile: mocks.open }));
 vi.mock("@/lib/storage/archive-access", () => ({ assertNotRecycled: vi.fn() }));
 vi.mock("@/lib/storage/file-overwrite-lock", () => ({ lockStorageFileOverwrite: vi.fn(async () => () => {}) }));
 vi.mock("@/lib/ssh/client", () => ({
-  execRemoteCommand: mocks.run, connectSsh: mocks.open, createVerifiedSshConfig: vi.fn(),
+  execRemoteCommand: mocks.run, connectSsh: mocks.open, createSshConfig: vi.fn(),
   buildSshParamsFromServer: vi.fn(async () => ({})),
   resolveRemoteRealPath: vi.fn(async ({ remotePath }) => remotePath),
 }));

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ConnectConfig } from "ssh2";
 
-import { buildSshParamsFromServer, createVerifiedSshConfig } from "../client";
+import { buildSshParamsFromServer, createSshConfig } from "../client";
 import { encryptServerPassword, encryptSshPrivateKey } from "../ssh-key-crypto";
 import { requireApprovedSshHostKey, SshHostKeyApprovalRequiredError } from "../host-key";
 
@@ -20,7 +20,7 @@ describe("SSH client host key verification", () => {
   it("honors SSH_ENFORCE_HOST_KEY_PIN when callers omit an explicit override", () => {
     process.env.SSH_ENFORCE_HOST_KEY_PIN = "true";
     try {
-      const config = createVerifiedSshConfig({ host: "203.0.113.10", port: 22, username: "root", password: "secret" }) as ConnectConfig;
+      const config = createSshConfig({ host: "203.0.113.10", port: 22, username: "root", password: "secret" }) as ConnectConfig;
       expect(config.hostHash).toBe("sha256");
       const verifier = config.hostVerifier as unknown as (hash: string) => boolean;
       expect(verifier("unknown-host-key")).toBe(false);
@@ -32,14 +32,14 @@ describe("SSH client host key verification", () => {
   it("lets an explicit bootstrap override disable the global pin requirement", () => {
     process.env.SSH_ENFORCE_HOST_KEY_PIN = "true";
     try {
-      const config = createVerifiedSshConfig({ host: "203.0.113.10", port: 22, username: "root", password: "secret", enforceHostKeyPin: false }) as ConnectConfig;
+      const config = createSshConfig({ host: "203.0.113.10", port: 22, username: "root", password: "secret", enforceHostKeyPin: false }) as ConnectConfig;
       expect(config.hostVerifier).toBeUndefined();
     } finally {
       delete process.env.SSH_ENFORCE_HOST_KEY_PIN;
     }
   });
   it("installs a sha256 hostVerifier when a host key fingerprint is configured", () => {
-    const config = createVerifiedSshConfig({
+    const config = createSshConfig({
       host: "203.0.113.10",
       port: 22,
       username: "root",
@@ -55,7 +55,7 @@ describe("SSH client host key verification", () => {
 
   it("converts ssh2 hex host hashes to standard OpenSSH Base64 fingerprints", () => {
     const observed: string[] = [];
-    const config = createVerifiedSshConfig({
+    const config = createSshConfig({
       host: "203.0.113.10",
       port: 22,
       username: "root",
@@ -74,7 +74,7 @@ describe("SSH client host key verification", () => {
   it("accepts a standard Base64 pin while retaining legacy hex compatibility", () => {
     const hex = "c6e6baffe9fd581a60c49df60c5bc7e3798374811eb41957a21fa3c03384ac13";
     const standardPin = "SHA256:xua6/+n9WBpgxJ32DFvH43mDdIEetBlXoh+jwDOErBM";
-    const config = createVerifiedSshConfig({
+    const config = createSshConfig({
       host: "203.0.113.10",
       port: 22,
       username: "root",
@@ -88,7 +88,7 @@ describe("SSH client host key verification", () => {
 
   it("captures an unknown host key but rejects the first connection before authentication", () => {
     const observed: string[] = [];
-    const config = createVerifiedSshConfig({
+    const config = createSshConfig({
       host: "203.0.113.10",
       port: 22,
       username: "root",

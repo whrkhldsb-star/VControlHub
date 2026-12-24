@@ -104,7 +104,7 @@ vi.mock("@/lib/ssh/ssh-key-crypto", async () => (await import("@/test/ssh-key-cr
   decryptSshPrivateKey: vi.fn((value: string) => value),
 }));
 vi.mock("@/lib/ssh/client", () => ({
-  createVerifiedSshConfig: vi.fn(() => ({})),
+  createSshConfig: vi.fn(() => ({})),
 }));
 vi.mock("@/lib/concurrency/advisory-lock", () => ({
   acquireAdvisoryLock: acquireLockMock,

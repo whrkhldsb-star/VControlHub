@@ -5,7 +5,7 @@ import { AgentOfflineError } from "./refusals";
 export {
   buildSshParamsFromServer,
   connectSsh,
-  createVerifiedSshConfig,
+  createSshConfig,
   resolvePinnedCustomerSshHost,
   usesAgentOnly,
   type SshConnectionParams,

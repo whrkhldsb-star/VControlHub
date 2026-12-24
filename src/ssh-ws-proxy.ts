@@ -17,7 +17,7 @@ import { prisma } from "@/lib/db";
 import { AuthError } from "./lib/errors";
 import { t } from "./lib/i18n/service-translations";
 import { getSshTerminalRuntimeConfig } from "./lib/settings/runtime";
-import { createVerifiedSshConfig, resolvePinnedCustomerSshHost } from "@/lib/ssh/client";
+import { createSshConfig, resolvePinnedCustomerSshHost } from "@/lib/ssh/client";
 import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
 import { decryptServerPassword, decryptSshPrivateKey, decryptSshKeyPassphrase } from "@/lib/ssh/ssh-key-crypto";
 import { closeSocket } from "@/lib/ws/close-socket";
@@ -101,7 +101,7 @@ export function buildTerminalSshConfig(
 	terminalRuntimeConfig: { sshKeepaliveIntervalMs: number; sshKeepaliveCountMax: number },
 	onHostKeySha256?: (fingerprint: string) => void,
 ) {
-	const sshConfig = createVerifiedSshConfig({
+	const sshConfig = createSshConfig({
 		host: connParams.host,
 		...(connParams.connectHost ? { connectHost: connParams.connectHost } : {}),
 		port: connParams.port,

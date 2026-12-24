@@ -10,7 +10,7 @@
 import { Client } from "ssh2";
 
 import { createLogger } from "@/lib/logging";
-import { createVerifiedSshConfig } from "@/lib/ssh/client";
+import { createSshConfig } from "@/lib/ssh/client";
 import { SshHostKeyChangedError } from "@/lib/ssh/host-key";
 import { isHostKeyRejection } from "@/lib/ssh/host-key-error";
 
@@ -70,7 +70,7 @@ export function runSsh2Command(input: Ssh2ExecutionInput): Promise<SshExecutionR
   const outputLimitBytes = input.runtimeConfig.outputLimitBytes;
 
   return new Promise<SshExecutionResult>((resolve, reject) => {
-    const config = createVerifiedSshConfig({
+    const config = createSshConfig({
       host,
       port,
       username,

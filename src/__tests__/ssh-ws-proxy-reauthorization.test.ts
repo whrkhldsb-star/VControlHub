@@ -49,7 +49,7 @@ vi.mock("@/lib/auth/session", () => ({ getSessionCookieName: () => "re_session",
 vi.mock("@/lib/auth/ssh-ws-token", () => ({ verifySshWsHandshakeToken: () => ({ userId: "re-user" }) }));
 vi.mock("@/lib/auth/team-scope", () => ({ serverTeamWhere: state.scope }));
 vi.mock("@/lib/ssh/ssh-key-crypto", async () => (await import("@/test/ssh-key-crypto-mock")).withStoredKeyHelpers({ decryptServerPassword: (v: string) => v, decryptSshPrivateKey: (v: string) => v, decryptSshKeyPassphrase: (v: string) => v }));
-vi.mock("@/lib/ssh/client", () => ({ createVerifiedSshConfig: (v: unknown) => v, resolvePinnedCustomerSshHost: state.resolve }));
+vi.mock("@/lib/ssh/client", () => ({ createSshConfig: (v: unknown) => v, resolvePinnedCustomerSshHost: state.resolve }));
 vi.mock("@/lib/rdp/ws", () => ({ setupRdpWebSocket: () => () => undefined }));
 vi.mock("@/lib/settings/runtime", () => ({ getSshTerminalRuntimeConfig: async () => ({ wsHeartbeatIntervalMs: 30_000, sshIdleTimeoutMs: 0 }) }));
 vi.mock("@/lib/server/terminal-handover", () => ({ registerTerminalSession: vi.fn(async () => () => {}), closeTerminalRegistry: vi.fn(async () => {}) }));

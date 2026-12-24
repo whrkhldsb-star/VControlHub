@@ -57,7 +57,7 @@ vi.mock("@/lib/auth/session", () => ({ getSessionCookieName: () => "audit_sessio
 vi.mock("@/lib/auth/ssh-ws-token", () => ({ verifySshWsHandshakeToken: () => (state.handshakeUserId === null ? null : { userId: state.handshakeUserId }) }));
 vi.mock("@/lib/auth/team-scope", () => ({ serverTeamWhere: () => ({ teamId: "audit-team" }) }));
 vi.mock("@/lib/ssh/ssh-key-crypto", async () => (await import("@/test/ssh-key-crypto-mock")).withStoredKeyHelpers({ decryptServerPassword: (v: string) => v, decryptSshPrivateKey: (v: string) => v, decryptSshKeyPassphrase: (v: string) => v }));
-vi.mock("@/lib/ssh/client", () => ({ createVerifiedSshConfig: (v: unknown) => v }));
+vi.mock("@/lib/ssh/client", () => ({ createSshConfig: (v: unknown) => v }));
 vi.mock("@/lib/rdp/ws", () => ({ setupRdpWebSocket: () => () => undefined }));
 vi.mock("@/lib/settings/runtime", () => ({ getSshTerminalRuntimeConfig: async () => ({ wsHeartbeatIntervalMs: 30_000, sshIdleTimeoutMs: 0 }) }));
 

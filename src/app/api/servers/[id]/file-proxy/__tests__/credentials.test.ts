@@ -44,7 +44,7 @@ vi.mock("@/lib/ssh/ssh-key-crypto", async (importOriginal) => ({
     key?.privateKey ? { privateKey: key.passphrase ? "UNLOCKED-KEY" : "PLAIN-KEY" } : null,
 }));
 vi.mock("@/lib/ssh/client", () => ({
-  createVerifiedSshConfig: vi.fn((input: Record<string, unknown>) => { mocks.configInputs.push(input); return {}; }),
+  createSshConfig: vi.fn((input: Record<string, unknown>) => { mocks.configInputs.push(input); return {}; }),
 }));
 vi.mock("@/lib/concurrency/advisory-lock", () => ({ acquireAdvisoryLock: vi.fn(async () => async () => undefined) }));
 vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: vi.fn() }));
