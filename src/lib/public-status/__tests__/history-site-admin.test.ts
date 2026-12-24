@@ -36,7 +36,7 @@ it("writes decimal counters back to bigint columns with their full precision", a
 		serverId: "s1", checkedAt: now, online: true, intervalSeconds: 60,
 		metrics: { sampledAt: now, source: "agent", values },
 	}])).resolves.toBe(1);
-	const bindings = prismaMock.$executeRaw.mock.calls[0]![1].values;
+	const bindings = prismaMock.$executeRaw.mock.calls[0]!.flatMap((part: { values?: unknown[] }) => part.values ?? []);
 	expect(bindings).toContain(BigInt("9007199254740993"));
 	expect(bindings).toContain(BigInt(Number.MAX_SAFE_INTEGER));
 });

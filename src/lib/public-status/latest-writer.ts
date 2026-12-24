@@ -23,6 +23,7 @@ import { Prisma } from "@prisma/client";
 import { sampledEndpoint, sampledServerScope, type HealthEndpoint } from "@/lib/monitoring";
 import { withSamplingClaim, type SamplingClaim } from "@/lib/monitoring/sampling-claim";
 import { startOfMonthInAppTimeZone } from "@/lib/datetime/time-zone";
+import { postgresErrorCode } from "@/lib/errors/adapters";
 import { createLogger } from "@/lib/logging";
 import { counterOrNull, pgNonnegativeInt, type NormalizedMetrics } from "./normalize";
 
@@ -111,116 +112,85 @@ async function writeWave(inputs: LatestMetricInput[], claim?: SamplingClaim): Pr
 
 const logger = createLogger("public-status:latest");
 
+/** In the order of rowSql's values. */
+const COLUMN_LIST = Prisma.raw([
+	"serverId", "checkedAt", "online", "offlineReason",
+	"metricsAt", "metricsSource", "intervalSeconds",
+	"cpuUsage", "cpuCores", "load1", "load5", "load15",
+	"memUsage", "memUsedMb", "memTotalMb", "swapUsage", "diskUsage",
+	"diskUsedBytes", "diskTotalBytes", "uptimeSeconds", "netIface",
+	"netRxBytes", "netTxBytes", "periodStart",
+	"probeAt", "probeOk", "probeLatencyMs",
+	"arch", "kernelVersion", "osName", "cpuModel", "virtualization",
+	"processCount", "tcpConnections", "udpConnections", "updatedAt",
+].map((column) => `"${column}"`).join(", "));
+
+const NEWER_VERDICT = 'EXCLUDED."checkedAt" >= t."checkedAt"';
+const NEWER_PROBE = 'EXCLUDED."probeAt" IS NOT NULL AND (t."probeAt" IS NULL OR EXCLUDED."probeAt" > t."probeAt")';
+const NEWER_SAMPLE = 'EXCLUDED."metricsAt" IS NOT NULL AND (t."metricsAt" IS NULL OR EXCLUDED."metricsAt" > t."metricsAt")';
+const SECONDS_BETWEEN = 'EXTRACT(EPOCH FROM (EXCLUDED."metricsAt" - t."metricsAt"))';
+
+/** Each column takes the incoming value where the condition holds, and keeps the stored one elsewhere. */
+function take(newer: string, columns: string[], value = (column: string) => `EXCLUDED."${column}"`) {
+	return columns.map((column) => `"${column}" = CASE WHEN ${newer} THEN ${value(column)} ELSE t."${column}" END`);
+}
+
+/** One direction's rate since the stored sample, and its sum in the traffic period. A counter that went back was reset. */
+function traffic(rate: string, bytes: string, period: string) {
+	return [
+		`"${rate}" = CASE
+			WHEN NOT (${NEWER_SAMPLE}) THEN t."${rate}"
+			WHEN t."netIface" IS NOT DISTINCT FROM EXCLUDED."netIface" AND t."${bytes}" IS NOT NULL AND EXCLUDED."${bytes}" >= t."${bytes}"
+				AND ${SECONDS_BETWEEN} <= 3 * GREATEST(EXCLUDED."intervalSeconds", 60)
+			THEN (EXCLUDED."${bytes}" - t."${bytes}")::float8 / ${SECONDS_BETWEEN}
+			ELSE NULL END`,
+		`"${period}" = CASE
+			WHEN EXCLUDED."periodStart" IS NULL OR NOT (${NEWER_SAMPLE}) THEN t."${period}"
+			WHEN t."periodStart" IS DISTINCT FROM EXCLUDED."periodStart" THEN 0
+			WHEN EXCLUDED."${bytes}" IS NULL OR t."${bytes}" IS NULL OR t."netIface" IS DISTINCT FROM EXCLUDED."netIface" THEN t."${period}"
+			WHEN EXCLUDED."${bytes}" >= t."${bytes}" THEN t."${period}" + (EXCLUDED."${bytes}" - t."${bytes}")
+			ELSE t."${period}" + EXCLUDED."${bytes}" END`,
+	];
+}
+
+const KEEP_THE_NEWER = Prisma.raw([
+	...take(NEWER_VERDICT, ["checkedAt", "online", "offlineReason", "intervalSeconds"]),
+	...take(NEWER_PROBE, ["probeAt", "probeOk", "probeLatencyMs"]),
+	...traffic("rxRateBps", "netRxBytes", "periodRxBytes"),
+	...traffic("txRateBps", "netTxBytes", "periodTxBytes"),
+	`"rateIntervalSeconds" = CASE
+		WHEN NOT (${NEWER_SAMPLE}) THEN t."rateIntervalSeconds"
+		WHEN t."metricsAt" IS NOT NULL THEN ${SECONDS_BETWEEN}::float8
+		ELSE NULL END`,
+	`"periodSince" = CASE
+		WHEN EXCLUDED."periodStart" IS NULL OR NOT (${NEWER_SAMPLE}) THEN t."periodSince"
+		WHEN t."periodStart" IS DISTINCT FROM EXCLUDED."periodStart" THEN EXCLUDED."metricsAt"
+		ELSE COALESCE(t."periodSince", EXCLUDED."metricsAt") END`,
+	...take(`EXCLUDED."periodStart" IS NOT NULL AND ${NEWER_SAMPLE}`, ["periodStart"]),
+	// These describe one sample and follow it, null included.
+	...take(NEWER_SAMPLE, [
+		"metricsAt", "metricsSource", "cpuUsage", "cpuCores", "load1", "load5", "load15", "memUsage", "memUsedMb", "memTotalMb", "swapUsage",
+		"diskUsage", "diskUsedBytes", "diskTotalBytes", "uptimeSeconds", "netIface", "netRxBytes", "netTxBytes",
+		"processCount", "tcpConnections", "udpConnections",
+	]),
+	// Static facts survive a newer sample that lacks them: an Agent installed by an earlier release does not send them.
+	...take(NEWER_SAMPLE, ["arch", "kernelVersion", "osName", "cpuModel", "virtualization"], (column) => `COALESCE(EXCLUDED."${column}", t."${column}")`),
+].join(",\n"));
+
 async function writeChunk(chunk: LatestMetricInput[], claim?: SamplingClaim): Promise<number> {
 	try {
 		// Isolating a malformed chunk needs a fresh transaction after the failed statement.
 		return await withSamplingClaim(claim, (db) => db.$executeRaw`
-			INSERT INTO "server_metric_latest" AS t (
-				"serverId", "checkedAt", "online", "offlineReason",
-				"metricsAt", "metricsSource", "intervalSeconds",
-				"cpuUsage", "cpuCores", "load1", "load5", "load15",
-				"memUsage", "memUsedMb", "memTotalMb", "swapUsage", "diskUsage",
-				"diskUsedBytes", "diskTotalBytes", "uptimeSeconds", "netIface",
-				"netRxBytes", "netTxBytes", "periodStart",
-				"probeAt", "probeOk", "probeLatencyMs",
-				"arch", "kernelVersion", "osName", "cpuModel", "virtualization",
-				"processCount", "tcpConnections", "udpConnections", "updatedAt",
-				"periodSince", "periodRxBytes", "periodTxBytes"
-			)
+			INSERT INTO "server_metric_latest" AS t (${COLUMN_LIST}, "periodSince", "periodRxBytes", "periodTxBytes")
 			SELECT v.*, CASE WHEN v."periodStart" IS NOT NULL THEN v."metricsAt" END, 0::bigint, 0::bigint
-			FROM (VALUES ${Prisma.join(chunk.map(rowSql))}) AS v (
-				"serverId", "checkedAt", "online", "offlineReason",
-				"metricsAt", "metricsSource", "intervalSeconds",
-				"cpuUsage", "cpuCores", "load1", "load5", "load15",
-				"memUsage", "memUsedMb", "memTotalMb", "swapUsage", "diskUsage",
-				"diskUsedBytes", "diskTotalBytes", "uptimeSeconds", "netIface",
-				"netRxBytes", "netTxBytes", "periodStart",
-				"probeAt", "probeOk", "probeLatencyMs",
-				"arch", "kernelVersion", "osName", "cpuModel", "virtualization",
-				"processCount", "tcpConnections", "udpConnections", "updatedAt"
-			)
+			FROM (VALUES ${Prisma.join(chunk.map(rowSql))}) AS v (${COLUMN_LIST})
 			JOIN "servers" s ON s."id" = v."serverId" ${sampledServerScope(chunk)}
 			FOR SHARE OF s
-			ON CONFLICT ("serverId") DO UPDATE SET
-				"checkedAt" = CASE WHEN EXCLUDED."checkedAt" >= t."checkedAt" THEN EXCLUDED."checkedAt" ELSE t."checkedAt" END,
-				"online" = CASE WHEN EXCLUDED."checkedAt" >= t."checkedAt" THEN EXCLUDED."online" ELSE t."online" END,
-				"offlineReason" = CASE WHEN EXCLUDED."checkedAt" >= t."checkedAt" THEN EXCLUDED."offlineReason" ELSE t."offlineReason" END,
-				"intervalSeconds" = CASE WHEN EXCLUDED."checkedAt" >= t."checkedAt" THEN EXCLUDED."intervalSeconds" ELSE t."intervalSeconds" END,
-				"probeAt" = CASE WHEN EXCLUDED."probeAt" IS NOT NULL AND (t."probeAt" IS NULL OR EXCLUDED."probeAt" > t."probeAt") THEN EXCLUDED."probeAt" ELSE t."probeAt" END,
-				"probeOk" = CASE WHEN EXCLUDED."probeAt" IS NOT NULL AND (t."probeAt" IS NULL OR EXCLUDED."probeAt" > t."probeAt") THEN EXCLUDED."probeOk" ELSE t."probeOk" END,
-				"probeLatencyMs" = CASE WHEN EXCLUDED."probeAt" IS NOT NULL AND (t."probeAt" IS NULL OR EXCLUDED."probeAt" > t."probeAt") THEN EXCLUDED."probeLatencyMs" ELSE t."probeLatencyMs" END,
-				"rxRateBps" = CASE
-					WHEN NOT (EXCLUDED."metricsAt" IS NOT NULL AND (t."metricsAt" IS NULL OR EXCLUDED."metricsAt" > t."metricsAt")) THEN t."rxRateBps"
-					WHEN t."netIface" IS NOT DISTINCT FROM EXCLUDED."netIface" AND t."netRxBytes" IS NOT NULL AND EXCLUDED."netRxBytes" >= t."netRxBytes"
-						AND EXTRACT(EPOCH FROM (EXCLUDED."metricsAt" - t."metricsAt")) <= 3 * GREATEST(EXCLUDED."intervalSeconds", 60)
-					THEN (EXCLUDED."netRxBytes" - t."netRxBytes")::float8 / EXTRACT(EPOCH FROM (EXCLUDED."metricsAt" - t."metricsAt"))
-					ELSE NULL END,
-				"txRateBps" = CASE
-					WHEN NOT (EXCLUDED."metricsAt" IS NOT NULL AND (t."metricsAt" IS NULL OR EXCLUDED."metricsAt" > t."metricsAt")) THEN t."txRateBps"
-					WHEN t."netIface" IS NOT DISTINCT FROM EXCLUDED."netIface" AND t."netTxBytes" IS NOT NULL AND EXCLUDED."netTxBytes" >= t."netTxBytes"
-						AND EXTRACT(EPOCH FROM (EXCLUDED."metricsAt" - t."metricsAt")) <= 3 * GREATEST(EXCLUDED."intervalSeconds", 60)
-					THEN (EXCLUDED."netTxBytes" - t."netTxBytes")::float8 / EXTRACT(EPOCH FROM (EXCLUDED."metricsAt" - t."metricsAt"))
-					ELSE NULL END,
-				"rateIntervalSeconds" = CASE
-					WHEN NOT (EXCLUDED."metricsAt" IS NOT NULL AND (t."metricsAt" IS NULL OR EXCLUDED."metricsAt" > t."metricsAt")) THEN t."rateIntervalSeconds"
-					WHEN t."metricsAt" IS NOT NULL THEN EXTRACT(EPOCH FROM (EXCLUDED."metricsAt" - t."metricsAt"))::float8
-					ELSE NULL END,
-				"periodRxBytes" = CASE
-					WHEN EXCLUDED."periodStart" IS NULL THEN t."periodRxBytes"
-					WHEN NOT (EXCLUDED."metricsAt" IS NOT NULL AND (t."metricsAt" IS NULL OR EXCLUDED."metricsAt" > t."metricsAt")) THEN t."periodRxBytes"
-					WHEN t."periodStart" IS DISTINCT FROM EXCLUDED."periodStart" THEN 0
-					WHEN EXCLUDED."netRxBytes" IS NULL OR t."netRxBytes" IS NULL OR t."netIface" IS DISTINCT FROM EXCLUDED."netIface" THEN t."periodRxBytes"
-					WHEN EXCLUDED."netRxBytes" >= t."netRxBytes" THEN t."periodRxBytes" + (EXCLUDED."netRxBytes" - t."netRxBytes")
-					ELSE t."periodRxBytes" + EXCLUDED."netRxBytes" END,
-				"periodTxBytes" = CASE
-					WHEN EXCLUDED."periodStart" IS NULL THEN t."periodTxBytes"
-					WHEN NOT (EXCLUDED."metricsAt" IS NOT NULL AND (t."metricsAt" IS NULL OR EXCLUDED."metricsAt" > t."metricsAt")) THEN t."periodTxBytes"
-					WHEN t."periodStart" IS DISTINCT FROM EXCLUDED."periodStart" THEN 0
-					WHEN EXCLUDED."netTxBytes" IS NULL OR t."netTxBytes" IS NULL OR t."netIface" IS DISTINCT FROM EXCLUDED."netIface" THEN t."periodTxBytes"
-					WHEN EXCLUDED."netTxBytes" >= t."netTxBytes" THEN t."periodTxBytes" + (EXCLUDED."netTxBytes" - t."netTxBytes")
-					ELSE t."periodTxBytes" + EXCLUDED."netTxBytes" END,
-				"periodSince" = CASE
-					WHEN EXCLUDED."periodStart" IS NULL THEN t."periodSince"
-					WHEN NOT (EXCLUDED."metricsAt" IS NOT NULL AND (t."metricsAt" IS NULL OR EXCLUDED."metricsAt" > t."metricsAt")) THEN t."periodSince"
-					WHEN t."periodStart" IS DISTINCT FROM EXCLUDED."periodStart" THEN EXCLUDED."metricsAt"
-					ELSE COALESCE(t."periodSince", EXCLUDED."metricsAt") END,
-				"periodStart" = CASE WHEN EXCLUDED."periodStart" IS NOT NULL AND EXCLUDED."metricsAt" IS NOT NULL AND (t."metricsAt" IS NULL OR EXCLUDED."metricsAt" > t."metricsAt") THEN EXCLUDED."periodStart" ELSE t."periodStart" END,
-				"metricsSource" = CASE WHEN EXCLUDED."metricsAt" IS NOT NULL AND (t."metricsAt" IS NULL OR EXCLUDED."metricsAt" > t."metricsAt") THEN EXCLUDED."metricsSource" ELSE t."metricsSource" END,
-				"cpuUsage" = CASE WHEN EXCLUDED."metricsAt" IS NOT NULL AND (t."metricsAt" IS NULL OR EXCLUDED."metricsAt" > t."metricsAt") THEN EXCLUDED."cpuUsage" ELSE t."cpuUsage" END,
-				"cpuCores" = CASE WHEN EXCLUDED."metricsAt" IS NOT NULL AND (t."metricsAt" IS NULL OR EXCLUDED."metricsAt" > t."metricsAt") THEN EXCLUDED."cpuCores" ELSE t."cpuCores" END,
-				"load1" = CASE WHEN EXCLUDED."metricsAt" IS NOT NULL AND (t."metricsAt" IS NULL OR EXCLUDED."metricsAt" > t."metricsAt") THEN EXCLUDED."load1" ELSE t."load1" END,
-				"load5" = CASE WHEN EXCLUDED."metricsAt" IS NOT NULL AND (t."metricsAt" IS NULL OR EXCLUDED."metricsAt" > t."metricsAt") THEN EXCLUDED."load5" ELSE t."load5" END,
-				"load15" = CASE WHEN EXCLUDED."metricsAt" IS NOT NULL AND (t."metricsAt" IS NULL OR EXCLUDED."metricsAt" > t."metricsAt") THEN EXCLUDED."load15" ELSE t."load15" END,
-				"memUsage" = CASE WHEN EXCLUDED."metricsAt" IS NOT NULL AND (t."metricsAt" IS NULL OR EXCLUDED."metricsAt" > t."metricsAt") THEN EXCLUDED."memUsage" ELSE t."memUsage" END,
-				"memUsedMb" = CASE WHEN EXCLUDED."metricsAt" IS NOT NULL AND (t."metricsAt" IS NULL OR EXCLUDED."metricsAt" > t."metricsAt") THEN EXCLUDED."memUsedMb" ELSE t."memUsedMb" END,
-				"memTotalMb" = CASE WHEN EXCLUDED."metricsAt" IS NOT NULL AND (t."metricsAt" IS NULL OR EXCLUDED."metricsAt" > t."metricsAt") THEN EXCLUDED."memTotalMb" ELSE t."memTotalMb" END,
-				"swapUsage" = CASE WHEN EXCLUDED."metricsAt" IS NOT NULL AND (t."metricsAt" IS NULL OR EXCLUDED."metricsAt" > t."metricsAt") THEN EXCLUDED."swapUsage" ELSE t."swapUsage" END,
-				"diskUsage" = CASE WHEN EXCLUDED."metricsAt" IS NOT NULL AND (t."metricsAt" IS NULL OR EXCLUDED."metricsAt" > t."metricsAt") THEN EXCLUDED."diskUsage" ELSE t."diskUsage" END,
-				"diskUsedBytes" = CASE WHEN EXCLUDED."metricsAt" IS NOT NULL AND (t."metricsAt" IS NULL OR EXCLUDED."metricsAt" > t."metricsAt") THEN EXCLUDED."diskUsedBytes" ELSE t."diskUsedBytes" END,
-				"diskTotalBytes" = CASE WHEN EXCLUDED."metricsAt" IS NOT NULL AND (t."metricsAt" IS NULL OR EXCLUDED."metricsAt" > t."metricsAt") THEN EXCLUDED."diskTotalBytes" ELSE t."diskTotalBytes" END,
-				"uptimeSeconds" = CASE WHEN EXCLUDED."metricsAt" IS NOT NULL AND (t."metricsAt" IS NULL OR EXCLUDED."metricsAt" > t."metricsAt") THEN EXCLUDED."uptimeSeconds" ELSE t."uptimeSeconds" END,
-				"netIface" = CASE WHEN EXCLUDED."metricsAt" IS NOT NULL AND (t."metricsAt" IS NULL OR EXCLUDED."metricsAt" > t."metricsAt") THEN EXCLUDED."netIface" ELSE t."netIface" END,
-				"netRxBytes" = CASE WHEN EXCLUDED."metricsAt" IS NOT NULL AND (t."metricsAt" IS NULL OR EXCLUDED."metricsAt" > t."metricsAt") THEN EXCLUDED."netRxBytes" ELSE t."netRxBytes" END,
-				"netTxBytes" = CASE WHEN EXCLUDED."metricsAt" IS NOT NULL AND (t."metricsAt" IS NULL OR EXCLUDED."metricsAt" > t."metricsAt") THEN EXCLUDED."netTxBytes" ELSE t."netTxBytes" END,
-				-- Static facts survive a newer sample that lacks them (an Agent installed by an earlier release, which the
-				-- hub keeps accepting: it sets no Agent version floor);
-				-- counts describe one sample and follow it, null included.
-				"arch" = CASE WHEN EXCLUDED."metricsAt" IS NOT NULL AND (t."metricsAt" IS NULL OR EXCLUDED."metricsAt" > t."metricsAt") THEN COALESCE(EXCLUDED."arch", t."arch") ELSE t."arch" END,
-				"kernelVersion" = CASE WHEN EXCLUDED."metricsAt" IS NOT NULL AND (t."metricsAt" IS NULL OR EXCLUDED."metricsAt" > t."metricsAt") THEN COALESCE(EXCLUDED."kernelVersion", t."kernelVersion") ELSE t."kernelVersion" END,
-				"osName" = CASE WHEN EXCLUDED."metricsAt" IS NOT NULL AND (t."metricsAt" IS NULL OR EXCLUDED."metricsAt" > t."metricsAt") THEN COALESCE(EXCLUDED."osName", t."osName") ELSE t."osName" END,
-				"cpuModel" = CASE WHEN EXCLUDED."metricsAt" IS NOT NULL AND (t."metricsAt" IS NULL OR EXCLUDED."metricsAt" > t."metricsAt") THEN COALESCE(EXCLUDED."cpuModel", t."cpuModel") ELSE t."cpuModel" END,
-				"virtualization" = CASE WHEN EXCLUDED."metricsAt" IS NOT NULL AND (t."metricsAt" IS NULL OR EXCLUDED."metricsAt" > t."metricsAt") THEN COALESCE(EXCLUDED."virtualization", t."virtualization") ELSE t."virtualization" END,
-				"processCount" = CASE WHEN EXCLUDED."metricsAt" IS NOT NULL AND (t."metricsAt" IS NULL OR EXCLUDED."metricsAt" > t."metricsAt") THEN EXCLUDED."processCount" ELSE t."processCount" END,
-				"tcpConnections" = CASE WHEN EXCLUDED."metricsAt" IS NOT NULL AND (t."metricsAt" IS NULL OR EXCLUDED."metricsAt" > t."metricsAt") THEN EXCLUDED."tcpConnections" ELSE t."tcpConnections" END,
-				"udpConnections" = CASE WHEN EXCLUDED."metricsAt" IS NOT NULL AND (t."metricsAt" IS NULL OR EXCLUDED."metricsAt" > t."metricsAt") THEN EXCLUDED."udpConnections" ELSE t."udpConnections" END,
-				"metricsAt" = CASE WHEN EXCLUDED."metricsAt" IS NOT NULL AND (t."metricsAt" IS NULL OR EXCLUDED."metricsAt" > t."metricsAt") THEN EXCLUDED."metricsAt" ELSE t."metricsAt" END,
-				"updatedAt" = (now() AT TIME ZONE 'UTC')
+			ON CONFLICT ("serverId") DO UPDATE SET ${KEEP_THE_NEWER}, "updatedAt" = (now() AT TIME ZONE 'UTC')
 		`);
 	} catch (error) {
 		// Only isolate malformed data. Infrastructure errors still reach the caller.
-		const meta = error instanceof Prisma.PrismaClientKnownRequestError ? error.meta : undefined;
-		const adapter = meta?.driverAdapterError as { cause?: { originalCode?: string } } | undefined;
-		const sqlState = String(adapter?.cause?.originalCode ?? meta?.code ?? "");
+		const sqlState = postgresErrorCode(error) ?? "";
 		if (!sqlState.startsWith("22") && !(error instanceof RangeError)) throw error;
 		if (chunk.length === 1) {
 			logger.warn("Skipped invalid latest metric row", { serverId: chunk[0]!.serverId, sqlState });

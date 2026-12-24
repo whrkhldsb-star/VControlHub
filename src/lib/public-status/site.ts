@@ -46,14 +46,3 @@ export function publicSiteFields(input: PublicSiteUpdate, actorId: string) {
 		updatedById: actorId,
 	};
 }
-
-export async function savePublicSite(input: PublicSiteUpdate, actorId: string): Promise<PublicSiteConfig> {
-	const data = { enabled: input.enabled, ...publicSiteFields(input, actorId) };
-	const row = await prisma.publicStatusSite.upsert({
-		where: { id: "default" },
-		create: { id: "default", ...data },
-		update: data,
-		select: SITE_SELECT,
-	});
-	return siteConfigFromRow(row);
-}

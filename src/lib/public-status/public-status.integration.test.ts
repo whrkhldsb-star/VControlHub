@@ -17,7 +17,8 @@ import { applyNodeBatch, updateNodePublication } from "./nodes-admin";
 import { invalidatePublicStatusCache, loadVisibleNodeRows } from "./projection";
 import { queryCoverage, queryNetworkBuckets, queryResourceBuckets } from "./history";
 import { clearPublicHistoryCache, readPublicBoard, readPublicHistory, readPublicNode } from "./read";
-import { savePublicSite } from "./site";
+import { publicSiteFields } from "./site";
+import type { PublicSiteUpdate } from "./site-config";
 import * as siteService from "./site";
 import { DEFAULT_BOARD_QUERY } from "./query";
 import type { NormalizedMetrics } from "./normalize";
@@ -37,6 +38,12 @@ function values(rx: bigint | null, tx: bigint | null, iface = "eth0"): Normalize
 		arch: "x86_64", kernelVersion: "6.8.0-45-generic", osName: "Ubuntu 24.04.1 LTS", cpuModel: "AMD EPYC 7763", virtualization: "kvm",
 		processCount: 120, tcpConnections: 40, udpConnections: 5,
 	};
+}
+
+/** The settings row alone, without the audit entry the settings page writes with it. */
+function saveSite(input: PublicSiteUpdate) {
+	const data = { enabled: input.enabled, ...publicSiteFields(input, "integration-admin") };
+	return prisma.publicStatusSite.upsert({ where: { id: "default" }, create: { id: "default", ...data }, update: data });
 }
 
 describe.skipIf(!RUN)("public status board (PostgreSQL)", () => {
@@ -93,10 +100,10 @@ describe.skipIf(!RUN)("public status board (PostgreSQL)", () => {
 		await prisma.server.update({ where: { id: ids.disabled }, data: { enabled: false } });
 		await prisma.server.update({ where: { id: ids.moved }, data: { teamId: teamB } });
 		await prisma.team.update({ where: { id: teamGone }, data: { deletedAt: new Date() } });
-		await savePublicSite({
+		await saveSite({
 			enabled: true, title: null, description: null, announcement: null, defaultView: "cards", refreshSeconds: 15,
 			accent: "default", metrics: ["cpu", "memory", "disk", "network", "traffic", "uptime", "load", "latency", "availability"], showPlatformStatus: false,
-		}, "integration-admin");
+		});
 		invalidatePublicStatusCache();
 	});
 
@@ -133,7 +140,7 @@ describe.skipIf(!RUN)("public status board (PostgreSQL)", () => {
 		await writeLatestMetrics([initial]);
 		const hook = vi.spyOn(siteService, "loadPublicSite").mockImplementationOnce(async (db) => {
 			const policy = await load(db);
-			await savePublicSite({ ...site, metrics: site.metrics.filter((metric) => metric !== "cpu") }, "integration-admin");
+			await saveSite({ ...site, metrics: site.metrics.filter((metric) => metric !== "cpu") });
 			const next = new Date(time.getTime() + 1000);
 			await writeLatestMetrics([{ ...initial, checkedAt: next, metrics: { ...initial.metrics, sampledAt: next, values: { ...initial.metrics.values, cpuUsage: 98 } } }]);
 			return policy;
@@ -143,7 +150,7 @@ describe.skipIf(!RUN)("public status board (PostgreSQL)", () => {
 			expect((await readPublicNode(publicId))?.node.metrics.cpu).toBeUndefined();
 		} finally {
 			hook.mockRestore();
-			await savePublicSite(site, "integration-admin");
+			await saveSite(site);
 			await prisma.serverMetricLatest.deleteMany({ where: { serverId: ids.pub } });
 		}
 	});
