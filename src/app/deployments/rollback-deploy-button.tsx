@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { useToast } from "@/components/toast-provider";
+import { ApiError } from "@/lib/http/api-client-error";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { ActionButton } from "@/components/action-button";
 import { Notice } from "@/components/ui-primitives";
@@ -54,7 +55,7 @@ export function RollbackDeployButton({ runId, templateName, disabled = false, ca
     } catch (err) {
       const msg = getErrorMessage(err, t("deploymentsPage.rollback.toast.failed"));
       // A self-approved rollback of a critical command was refused for want of the acknowledgement: offer it.
-      if (canSelfApprove && autoApprove && !riskAcknowledged) setNeedsRiskAck(true);
+      if (err instanceof ApiError && (err.body.details as { requiresRiskAck?: boolean } | undefined)?.requiresRiskAck) setNeedsRiskAck(true);
       setError(msg);
       addToast("error", msg);
     } finally {

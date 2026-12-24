@@ -178,7 +178,7 @@ describe("RequestsPage", () => {
     expect(deployCard).not.toHaveTextContent("AI 助手");
     expect(within(aiCard as HTMLElement).getByText("高风险")).toBeInTheDocument();
     expect(within(aiCard as HTMLElement).getByText("更改系统服务。")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "目标服务器（73）" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "目标服务器 73" })).toBeInTheDocument();
     expect(screen.getByText("hk-prod-1")).toBeInTheDocument();
     // Only where there is one: a waiting request has no record yet, and an empty box said so on every card.
     expect(screen.getAllByText("执行记录")).toHaveLength(1);

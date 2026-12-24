@@ -96,7 +96,7 @@ export async function resolveDeploymentSelfApproval(
   const { decision, canSelfApprove, requiresRiskAck } = await assessDeploymentCommand(input.command, input.serverIds, session, origin);
   if (!decision.requiresApproval) return undefined;
   if (!canSelfApprove) throw new ForbiddenError(t("backend.command.cannotSelfReview"));
-  if (requiresRiskAck && approval.acknowledgeRisk !== true) throw new BusinessError(t("backend.command.riskAckRequired"));
+  if (requiresRiskAck && approval.acknowledgeRisk !== true) throw new BusinessError(t("backend.command.riskAckRequired"), { requiresRiskAck: true });
   return { approverId: session.userId, decisionSource: "SELF_REVIEW" as const };
 }
 

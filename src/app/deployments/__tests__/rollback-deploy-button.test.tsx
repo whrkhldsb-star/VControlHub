@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ToastProvider } from "@/components/toast-provider";
 import { I18nProvider } from "@/lib/i18n/provider";
 import { api } from "@/lib/http/api-client";
+import { ApiError } from "@/lib/http/api-client-error";
 import { RollbackDeployButton } from "../rollback-deploy-button";
 
 const refresh = vi.fn();
@@ -57,6 +58,20 @@ describe("RollbackDeployButton", () => {
     await user.click(screen.getByRole("button", { name: /回滚到上一版本/ }));
     await user.click(screen.getByRole("button", { name: /确认回滚/ }));
     expect(await screen.findByText("回滚命令已提交审批")).toBeInTheDocument();
+  });
+
+  it("asks for the risk only when that is what the server refused for", async () => {
+    const user = userEvent.setup();
+    postMock.mockRejectedValueOnce(new ApiError(503, { message: "目标离线" }))
+      .mockRejectedValueOnce(new ApiError(422, { message: "请先确认风险", details: { requiresRiskAck: true } }));
+    render(<RollbackDeployButton runId="run_1" templateName="Nginx" canSelfApprove />, { wrapper });
+    await user.click(screen.getByRole("button", { name: /回滚到上一版本/ }));
+    await user.click(screen.getByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: /确认回滚/ }));
+    expect((await screen.findAllByText("目标离线")).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("checkbox")).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: /确认回滚/ }));
+    await waitFor(() => expect(screen.getAllByRole("checkbox")).toHaveLength(2));
   });
 
   it("cancels the inline confirmation without submitting rollback", async () => {

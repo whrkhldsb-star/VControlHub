@@ -1,3 +1,4 @@
+import { CountBadge } from "@/components/page-shell";
 import Link from "next/link";
 import { riskReasonKey } from "@/lib/command/risk-level";
 import { commandFiledThrough, sayFiledThrough } from "@/lib/command/filed-through";
@@ -43,7 +44,7 @@ function RequestTargets({ request, locale }: { request: CommandRequestRow; local
 	const waits = request.status === "PENDING_APPROVAL";
 	return (
 		<section className="mt-4">
-			<h4 className="ui-title-caption">{t("requestsPage.card.targetNodesTitle", locale)}{request.targetCount > 1 ? `（${request.targetCount}）` : null}</h4>
+			<h4 className="ui-title-caption">{t("requestsPage.card.targetNodesTitle", locale)}{request.targetCount > 1 ? <> <CountBadge>{request.targetCount}</CountBadge></> : null}</h4>
 			{request.targets.length === 0 ? <p className="mt-1.5 text-xs text-[var(--text-muted)]">{t("requestsPage.card.noTargets", locale)}</p> : (
 				<ul data-inset="" className="mt-1.5 divide-y divide-[var(--border-subtle)]">
 					{request.targets.map((target, index) => (

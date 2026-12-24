@@ -17,6 +17,8 @@ import { UI_INPUT } from "@/lib/ui/classes";
 import { PaginatedList } from "@/components/paginated-list";
 import { useUrlQueryState } from "@/lib/hooks/use-url-query-state";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
+import { useVisibilityInterval } from "@/lib/hooks/use-visibility-interval";
+import { useOperationTasksLiveSignal } from "@/lib/ws/ws-client-store";
 import { formatDateTime } from "@/lib/datetime/format";
 import { IconCalendarClock } from "@/components/nav-icons";
 import { Plus } from "@/components/icons";
@@ -42,6 +44,9 @@ function runTone(status: string): "success" | "warning" | "neutral" | "danger" |
 	if (status === "APPROVED" || status === "RUNNING") return "accent";
 	return "neutral";
 }
+
+/** A run that will change by itself; one that waits for an approval may do so for days. */
+const RUN_UNDER_WAY = new Set(["PENDING", "APPROVED", "RUNNING", "CANCELLING"]);
 
 type Props = {
 	/** Page header; rendered here so the create command sits in its actions. */
@@ -126,6 +131,11 @@ export function ScheduledTaskListClient({ header, tasks: initialTasks, initialHa
 			if (generation === request.current) setLoading(false);
 		}
 	}, [addToast, t, tasks]);
+
+	// A run that was started here is followed until it ends, as on the pages of approvals and deployments.
+	const running = tasks.some((task) => task.recentRuns.some((run) => RUN_UNDER_WAY.has(run.status)));
+	const { connected } = useOperationTasksLiveSignal(() => { if (running) void refresh(); });
+	useVisibilityInterval(() => void refresh(), running ? (connected ? 30_000 : 8_000) : null);
 
 	const filteredTasks = useMemo(() => tasks.filter((task) => matchesTask(task, searchQuery)), [tasks, searchQuery]);
 
