@@ -157,12 +157,7 @@ export async function markAsRead(notificationId: string, session: TeamSession) {
 	if (result.count === 0) {
 		throw new NotFoundError(t("backend.notification.notificationNotFoundOrForbidden"));
 	}
-	// Push updated unread count after marking as read (best-effort; DB already committed)
-	try {
-		await pushCurrentUnreadCount(session.userId);
-	} catch (err) {
-		logger.warn("WS unread push failed after markAsRead", err);
-	}
+	pushCurrentUnreadCount(session.userId);
 	return result;
 }
 
@@ -173,11 +168,7 @@ export async function markAllAsRead(session: TeamSession) {
 	});
 	// The count as it is now, not 0: a notification created while the update
 	// ran is still unread, and a late "0" overwrote its badge.
-	try {
-		await pushCurrentUnreadCount(session.userId);
-	} catch (err) {
-		logger.warn("WS unread push failed after markAllAsRead", err);
-	}
+	pushCurrentUnreadCount(session.userId);
 	return result;
 }
 
@@ -188,12 +179,7 @@ export async function deleteNotification(notificationId: string, session: TeamSe
 	if (result.count === 0) {
 		throw new NotFoundError(t("backend.notification.notificationNotFoundOrForbidden"));
 	}
-	// Push updated unread count after deletion (best-effort; DB already committed)
-	try {
-		await pushCurrentUnreadCount(session.userId);
-	} catch (err) {
-		logger.warn("WS unread push failed after deleteNotification", err);
-	}
+	pushCurrentUnreadCount(session.userId);
 	return result;
 }
 

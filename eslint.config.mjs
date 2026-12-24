@@ -159,6 +159,18 @@ const eslintConfig = defineConfig([
   production(["src/app/api"], { imports: DATABASE, patterns: [driverByName, rawJson], except: ["src/app/api/auth/**", "src/app/api/login/**"] }),
   production(["src/components"], { imports: [...DATABASE, PAGES] }),
   {
+    // A promise nobody waits for goes on after the answer, and one in a condition is always true. Say `void` where the
+    // first is meant, and handle its failure there. These rules read the types: they take as long as all others together.
+    files: ["src/lib/**/*.ts", "src/app/api/**/*.ts", "src/{server,worker,ssh-ws-proxy,instrumentation}.ts", "src/ssh-ws-proxy/**/*.ts"],
+    ignores: nonProduction,
+    languageOptions: { parserOptions: { project: "./tsconfig.json", tsconfigRootDir: import.meta.dirname } },
+    rules: {
+      "@typescript-eslint/no-floating-promises": "error",
+      "@typescript-eslint/await-thenable": "error",
+      "@typescript-eslint/no-misused-promises": ["error", { checksVoidReturn: false }],
+    },
+  },
+  {
     files: ["e2e/**/*.ts"],
     ignores: ["e2e/helpers/test.ts"],
     rules: {

@@ -330,7 +330,7 @@ export function setupWebSocketServer(
 		const timeout = setTimeout(() => socket.destroy(), 5000);
 		const stopTimer = () => clearTimeout(timeout);
 		socket.once("close", stopTimer);
-		(async () => {
+		void (async () => {
 			try {
 				const session = await verifySessionToken(token);
 				if (!session || session.mustChangePassword || wss !== instance || socket.destroyed) {

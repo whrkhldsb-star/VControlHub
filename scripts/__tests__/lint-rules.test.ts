@@ -3,7 +3,15 @@ import { ESLint } from "eslint";
 import { describe, expect, it } from "vitest";
 
 /** The rules of AGENTS.md that eslint.config.mjs holds: each refuses what it is for and lets the usual way pass. */
-const eslint = new ESLint({ cwd: process.cwd() });
+const eslint = new ESLint({
+  cwd: process.cwd(),
+  // The files below do not exist, so the rules that read the types of the whole program cannot look at them.
+  overrideConfig: [{
+    files: ["**/*.ts"],
+    languageOptions: { parserOptions: { project: null } },
+    rules: Object.fromEntries(["no-floating-promises", "await-thenable", "no-misused-promises"].map((name) => [`@typescript-eslint/${name}`, "off"])),
+  }],
+});
 async function errors(filePath: string, code: string) {
   const [result] = await eslint.lintText(code, { filePath });
   return result?.messages.filter((message) => message.severity === 2).map((message) => message.ruleId);

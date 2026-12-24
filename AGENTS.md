@@ -88,7 +88,7 @@ Expected failures inside the process are `AppError`s too; there is no second res
 
 ## 6. What is checked, and where
 
-**ESLint** holds what one file shows by itself (`eslint.config.mjs`): who may import whom (§1, also with dots and inside a function), `*-internals` of another domain, copies of the shared helpers and errors recognised by name or text (§2), `'use server'`, storage drivers compared by name, `export *` in `src/lib`, answers of a route that go around `jsonResponse`, and names a plain script uses that nobody defined. Each refusal says what to use instead. An exception stands on the line it is for: `// eslint-disable-next-line <rule> -- <why>`. `scripts/__tests__/lint-rules.test.ts` breaks each rule once.
+**ESLint** holds what one file shows by itself (`eslint.config.mjs`): who may import whom (§1, also with dots and inside a function), `*-internals` of another domain, copies of the shared helpers and errors recognised by name or text (§2), `'use server'`, storage drivers compared by name, `export *` in `src/lib`, answers of a route that go around `jsonResponse`, a promise the server's code neither waits for nor marks with `void`, and names a plain script uses that nobody defined. Each refusal says what to use instead. An exception stands on the line it is for: `// eslint-disable-next-line <rule> -- <why>`. `scripts/__tests__/lint-rules.test.ts` breaks each rule once.
 
 **The ratchet** (`npm run arch:check`) holds what needs the whole graph or a count. Each budget may only go down. For `size.oversizedFiles`, the table reports file count but gates total oversized LOC and each existing file's cap (§4). When `arch:check` fails, find its metric here.
 
