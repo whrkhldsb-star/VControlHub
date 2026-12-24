@@ -48,18 +48,35 @@ describe("local storage directory sync", () => {
     if (root) await rm(root, { recursive: true, force: true });
   });
 
-  it("removes a transfer's stage that nobody has written to for a day, and leaves one in progress alone", async () => {
-    const abandoned = path.join(root, `.vch-transfers-${"a".repeat(32)}`);
-    const current = path.join(root, `.vch-transfers-${"b".repeat(32)}`);
-    await writeFile(abandoned, "half a file");
-    await writeFile(current, "half a file");
-    const yesterday = new Date(Date.now() - 25 * 60 * 60_000);
-    await utimes(abandoned, yesterday, yesterday);
+  it("removes the stages writers left that nothing touched for a day, and keeps what a replacement set aside", async () => {
+    const left = [`.vch-transfers-${"a".repeat(32)}`, ".vch-copy-0f.tmp", ".vch-copy-1e", ".vch-upload-2d.tmp", ".vch-edit-3c.tmp", ".vch-write-4b.tmp", ".vch-extract-5a.tmp"];
+    const kept = [".vch-backup-6f", ".vcontrolhub-webdav-7e.staged", ".vcontrolhub-recycled-8d", `.vch-transfers-${"b".repeat(32)}`];
+    for (const name of [...left, ...kept]) await writeFile(path.join(root, name), "bytes");
+    // The clock moves on a day: a time stamp can be set back, a file's change time cannot.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(Date.now() + 25 * 60 * 60_000);
+      const current = new Date();
+      await utimes(path.join(root, kept[3]!), current, current);
 
-    const result = await syncLocalDirectoryEntries({ node: { id: "node_local", name: "Local", driver: "LOCAL", basePath: root } });
+      const result = await syncLocalDirectoryEntries({ node: { id: "node_local", name: "Local", driver: "LOCAL", basePath: root } });
 
-    expect(result.created).toBe(0);
-    expect(await readdir(root)).toEqual([path.basename(current)]);
+      expect(result.created).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect((await readdir(root)).sort()).toEqual([...kept].sort());
+  });
+
+  it("keeps a stage whose time stamp is old when the file itself is new, as a copy's is", async () => {
+    const copy = path.join(root, ".vch-copy-9c.tmp");
+    await writeFile(copy, "being copied");
+    const lastYear = new Date(Date.now() - 365 * 24 * 60 * 60_000);
+    await utimes(copy, lastYear, lastYear);
+
+    await syncLocalDirectoryEntries({ node: { id: "node_local", name: "Local", driver: "LOCAL", basePath: root } });
+
+    expect(await readdir(root)).toEqual([path.basename(copy)]);
   });
 
   it("indexes files and folders already present on disk", async () => {
