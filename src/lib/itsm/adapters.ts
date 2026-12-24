@@ -5,7 +5,7 @@
  * - telegram: Bot API sendMessage (public API host, not SSRF-sensitive private IPs)
  *
  * Live vendor SDKs are intentionally not required: failures surface as explicit
- * errors (no fake success). Tests inject fetch via __setItsmFetch.
+ * errors (no fake success).
  */
 import { createDecipheriv, createHmac, timingSafeEqual, createHash } from "node:crypto";
 

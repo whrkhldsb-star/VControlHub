@@ -102,9 +102,8 @@ async function recordTriggerAudit(
   // The run/job transaction has already committed at this point. Audit
   // availability must not cause a retry that replays an automatic action.
   try {
-    // `teamId` matters: an unstamped row is `teamId: null`, which `teamWhere`
-    // treats as shared/legacy data, so the playbook name and the breaching
-    // server ids in `readings` would be visible to every tenant.
+    // Stamped with the customer: the playbook name and the breaching server ids in `readings` are that customer's
+    // to read, and a row of no customer only the platform's administrators see.
     await auditSystemAction(action, context, "INFO", teamId);
   } catch {
     // The durable PlaybookRun, Job and trigger context remain observable even

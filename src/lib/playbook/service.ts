@@ -104,9 +104,8 @@ export async function createPlaybook(
     });
   });
   const narrowed = narrowPlaybook(row);
-  // Stamp the customer: an audit row left at `teamId: null` is treated as
-  // shared/legacy data by `teamWhere` and shown to every tenant, and a playbook
-  // name is tenant-authored content.
+  // Stamp the customer: a playbook name is the customer's content, for its auditors to read; a row of no customer
+  // only the platform's administrators see.
   await auditUserAction(
     createdById,
     "playbook.create",

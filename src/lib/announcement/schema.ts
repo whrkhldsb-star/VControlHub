@@ -2,16 +2,11 @@ import { z } from "zod";
 
 import { idQuerySchema } from "@/lib/http/parse-search-params";
 
-/* ── 公告级别 (共享给 schema + service) ──────────────────────────────── */
-
 export const ANNOUNCEMENT_LEVELS = ["info", "warning", "urgent"] as const;
 
 export function isAnnouncementWindowValid(startsAt: number, expiresAt: number | null) {
   return Number.isFinite(startsAt) && (expiresAt === null || expiresAt > startsAt);
 }
-
-/* ── GET /api/announcements ──────────────────────────────────────────── */
-/* (list 端点当前无 query 参数,留作占位以备将来扩展) */
 
 /* ── POST /api/announcements ─────────────────────────────────────────── */
 

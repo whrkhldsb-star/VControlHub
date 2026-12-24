@@ -1,28 +1,9 @@
 /**
- * Shared boilerplate for "singleton interval worker" modules (TR: one factory, ~20 former copies).
- *
- * Every background worker in this repo used to carry a verbatim copy of the same
- * three-part skeleton:
- *   1. a globalThis-keyed singleton state (`__vcontrolhubXxxWorker ??= { started,
- *      running, timer }`) that survives Next.js dev-mode module reloads,
- *   2. a `startX()` that flips `started`, fires a startup tick, installs
- *      `setInterval` and `unref()`s the timer so tests can exit,
- *   3. a `stopXForTests()` that clears the timer and resets all three fields.
- *
- * They drifted only in interval source (env const, config getter, options
- * override, async runtime setting) and in the tick body. This factory keeps the
- * globalThis key per worker (so dev-reload semantics are unchanged) and leaves
- * interval resolution + tick body in the caller. When the resolved interval is
- * a plain number the whole start runs synchronously — exactly like the former
- * inline code — so two racing starts still cannot install two intervals. An
- * async resolver is awaited BEFORE `started` latches, so a settings/DB failure
- * cannot permanently disable the worker (started=true with timer=null).
- *
- * Importers keep their public surface: `export async function startX()` wraps
- * `worker.start()` and `export function stopXForTests()` wraps
- * `worker.stopForTests()`, so existing call sites and tests do not change.
- * `onStarted` fires only when this call actually started the worker, so the
- * per-worker "started" log keeps its former once-only semantics.
+ * One background worker that ticks on an interval, once per process. Its state lives on `globalThis` under the
+ * worker's key, so a Next.js dev-mode module reload does not start a second interval. With a plain number the whole
+ * start runs synchronously, so two racing starts cannot install two intervals; an async interval is awaited before
+ * `started` latches, so a settings or database failure cannot leave the worker started without a timer.
+ * `onStarted` fires only for the call that actually started it.
  */
 
 export type SingletonIntervalWorkerState = {

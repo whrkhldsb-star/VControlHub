@@ -200,9 +200,8 @@ async function finalizeRun(input: {
       stepCount: chain.results.length,
     },
     status === "completed" ? "INFO" : "WARNING",
-    // Without the customer stamp this row lands at `teamId: null`, which
-    // `teamWhere` treats as shared/legacy data — the step summary and error
-    // text of one tenant's run would show up on every tenant's audit page.
+    // The customer's auditors read the step summary and error of its run; a row of no customer only the
+    // platform's administrators see.
     latest.teamId,
   );
   return { status, summary: chain.summary };

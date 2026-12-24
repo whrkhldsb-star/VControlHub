@@ -12,10 +12,6 @@ import { apiCopy } from "@/lib/i18n/api-copy";
  *  - Auto-reconnect built into EventSource.
  *  - HTTP-only: works behind Caddy/Cloudflare without WS upgrade.
  *  - Each event is a discrete JSON payload — no framing protocol.
- *
- * The /proc collection logic is shared with ../stats/route.ts
- * (same module-level helpers). Keep them in sync until a shared
- * module is extracted.
  */
 
 import { readCookie } from "@/lib/http/request-cookie";
