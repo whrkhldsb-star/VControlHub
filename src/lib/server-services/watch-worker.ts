@@ -3,6 +3,8 @@
  * tick at a time over all processes, under a lease, its old runs pruned like the samplers'. It records what it saw and
  * alerts nobody: the alert evaluation reads the marks as it reads samples.
  */
+import { localizeStoredSentence } from "@/lib/i18n/stored-sentences";
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { config } from "@/lib/config/env";
 import { enqueueTickIfIdle } from "@/lib/job/active-job";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
@@ -25,7 +27,7 @@ const worker = defineJob({
   intervalMs: () => serviceWatchIntervalMs().catch(() => DEFAULT_INTERVAL_MS),
   leaseMs: computeLeaseMs("service-watch"),
   retryAfterMs: 60_000,
-  progress: "Checking watched services",
+  progress: encodeStructuredMessage({ code: "backend.stored.progress.serviceWatch" }),
   keepLatest: 50,
   beforePoll: (reason) => enqueueTickIfIdle({
     type: SERVICE_WATCH_JOB_TYPE,
@@ -42,11 +44,11 @@ const worker = defineJob({
       return { result: await withPlatformCopyLocale(() => checkWatchedServices(signal)) };
     } catch (error) {
       if (error instanceof LeaseLostError || signal.aborted) throw error;
-      return { terminalError: (error instanceof Error ? error.message : String(error)).slice(0, 2000) };
+      return { terminalError: error instanceof Error ? error.message : String(error) };
     }
   },
   afterFailure(job, error) {
-    logger.error("watched services check failed", { jobId: job.id, error });
+    logger.error("watched services check failed", { jobId: job.id, error: localizeStoredSentence(error, "en") });
   },
   onStarted(intervalMs) {
     logger.info("watched services worker started", { workerId: WORKER_ID, intervalMs });
