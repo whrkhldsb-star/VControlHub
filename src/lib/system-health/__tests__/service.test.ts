@@ -59,7 +59,7 @@ describe("system health service", () => {
   it.each([[0, "healthy"], [3, "warning"]])("says whether the audit log misses records (%i of them)", async (count, status) => {
     mockPrisma.$queryRaw.mockResolvedValue([{ room: 90, count }]);
     const { checks } = await collectSystemHealthChecks({ projectRoot: process.cwd() });
-    expect(checks.find((entry) => entry.id === "audit-records")).toMatchObject({ status, messageCode: status, params: { count, days: 30 } });
+    expect(checks.find((entry) => entry.id === "audit-records")).toMatchObject({ status, messageCode: status, params: { count } });
   });
 
   it("leaves a database that does not answer to its own check", async () => {

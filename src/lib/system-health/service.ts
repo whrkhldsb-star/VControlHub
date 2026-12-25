@@ -94,14 +94,13 @@ async function checkDatabaseConnections(): Promise<SystemHealthCheck[]> {
   }];
 }
 
-const AUDIT_GAP_DAYS = 30;
-
 async function checkAuditRecords(): Promise<SystemHealthCheck[]> {
-  const count = await missingAuditRecords(new Date(Date.now() - AUDIT_GAP_DAYS * 24 * 60 * 60_000)).catch(() => null);
+  // Of the last 30 days, as the sentences say.
+  const count = await missingAuditRecords(new Date(Date.now() - 30 * 24 * 60 * 60_000)).catch(() => null);
   if (count === null) return [];
-  const params = { count, days: AUDIT_GAP_DAYS };
+  const params = { count };
   return [count
-    ? { id: "audit-records", label: "Audit records", status: "warning", message: `${count} audit records of the last ${AUDIT_GAP_DAYS} days could not be written`, params, messageCode: "warning" }
+    ? { id: "audit-records", label: "Audit records", status: "warning", message: `${count} audit records of the last 30 days could not be written`, params, messageCode: "warning" }
     : { id: "audit-records", label: "Audit records", status: "healthy", message: "Every audit record was written", params, messageCode: "healthy" }];
 }
 
