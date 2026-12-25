@@ -11,7 +11,7 @@ import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
-import { buildSearchHref } from "./file-entry-utils";
+import { buildSearchHref } from "@/lib/files/file-links";
 import { FilePreferencesDialog } from "./file-preferences-dialog";
 
 type Preference = {

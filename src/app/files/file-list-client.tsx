@@ -26,7 +26,6 @@ import { useViewMode } from "./use-view-mode";
 import { FileDetailPanelLazy } from "./file-detail-panel-lazy";
 import {
   buildForcedDownloadHref,
-  containingFolderPath,
   formatEntryDay,
   formatEntryTime,
   getArchiveExtractionOptions,
@@ -36,6 +35,7 @@ import {
   getThumbnailUrl,
   toStorageEntry,
 } from "./file-entry-utils";
+import { containingFolderPath } from "@/lib/files/file-links";
 import { getFileKind } from "./file-entry-icons";
 import { FileActionsProvider, useFileActions } from "./file-actions";
 import { EntryMenuItems, fileActionTarget, triggerDownload } from "./file-entry-menu";

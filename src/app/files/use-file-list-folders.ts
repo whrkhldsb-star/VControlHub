@@ -12,7 +12,8 @@ import {
   type FileListSortKey,
 } from "./file-list-model";
 import { useFileListSort } from "./use-file-list-sort";
-import { buildArchiveDownloadHref, buildSearchHref, type FileProp } from "./file-entry-utils";
+import { buildSearchHref } from "@/lib/files/file-links";
+import { buildArchiveDownloadHref, type FileProp } from "./file-entry-utils";
 import { folderActionTarget } from "./file-entry-menu";
 import type { DriveRow } from "./file-list-views";
 import { recordFileOpen } from "./file-preferences-client";

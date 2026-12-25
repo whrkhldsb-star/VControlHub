@@ -1,11 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  appendDownloadFlag,
   buildDirectDownloadHref,
   buildForcedDownloadHref,
   buildProxyDownloadHref,
-  buildSearchHref,
   getPreviewHref,
   getThumbnailUrl,
   toStorageEntry,
@@ -37,11 +35,6 @@ describe("file-entry-utils", () => {
     expect(buildDirectDownloadHref(entry)).toBeNull();
     expect(() => buildProxyDownloadHref(toStorageEntry({ ...baseFile, storageNodeDriver: "UNKNOWN" }))).toThrow("Unsupported storage driver");
   });
-  it("builds file browser search URLs from path and filters", () => {
-    expect(buildSearchHref("photos", { nodeId: "node_1", q: "cat" })).toBe("/files?path=photos&nodeId=node_1&q=cat");
-    expect(buildSearchHref("", { nodeId: "" })).toBe("/files");
-  });
-
   it("maps serialised file props to storage entries", () => {
     expect(toStorageEntry(baseFile)).toMatchObject({
       id: "file_1",
@@ -64,11 +57,6 @@ describe("file-entry-utils", () => {
     });
     expect(buildDirectDownloadHref(relayOnly)).toBeNull();
     expect(buildForcedDownloadHref(relayOnly)).toBe("/api/storage/sftp-download?nodeId=node_sftp&path=docs%2Freport.pdf&download=1");
-  });
-
-  it("adds download flags without losing existing query strings", () => {
-    expect(appendDownloadFlag("/api/storage/local?path=a")).toBe("/api/storage/local?path=a&download=1");
-    expect(appendDownloadFlag("/api/storage/local")).toBe("/api/storage/local?download=1");
   });
 
   it("sends the download of a file on a direct-access node to the hub's issuing route", () => {

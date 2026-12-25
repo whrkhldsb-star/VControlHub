@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import type { ContentSearchResponse } from "@/lib/files/content-search";
 import { useI18n } from "@/lib/i18n/use-locale";
-import { buildNodeDownloadHref, buildSearchHref } from "./file-entry-utils";
+import { buildNodeDownloadHref, buildSearchHref } from "@/lib/files/file-links";
 import { api } from "@/lib/http/api-client";
 import { isAbortError } from "@/lib/errors/adapters";
 import { describeFailure } from "@/lib/http/error-message";

@@ -1,6 +1,6 @@
 "use client";
 
-import { appendDownloadFlag, buildNodeDownloadHref, buildSearchHref, containingFolderPath } from "@/app/files/file-entry-utils";
+import { appendDownloadFlag, buildNodeDownloadHref, buildSearchHref, containingFolderPath } from "@/lib/files/file-links";
 
 export interface MediaItem {
   id: string;

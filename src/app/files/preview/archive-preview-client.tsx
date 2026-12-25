@@ -11,7 +11,8 @@ import { Download, FolderOpen, RefreshCw } from "@/components/icons";
 import { InlineLoading, Notice } from "@/components/ui-primitives";
 import { isStorageDriverName } from "@/lib/storage/client";
 import { FileTypeIcon } from "../file-entry-icons";
-import { appendDownloadFlag, buildNodeDownloadHref, buildSearchHref, supportsLocalArchives } from "../file-entry-utils";
+import { appendDownloadFlag, buildNodeDownloadHref, buildSearchHref } from "@/lib/files/file-links";
+import { supportsLocalArchives } from "../file-entry-utils";
 
 type ArchiveEntry = {
   name: string;

@@ -5,8 +5,8 @@ import { ArrowLeft, Download, FolderOpen, ImageIcon, Music2, Star, Tag, Video } 
 import { requirePagePermission } from "@/lib/auth/page-guard";
 import { getMediaItem, getMediaNeighbors, mediaListFiltersFromHref } from "@/lib/media/service";
 import { PageShell, PageHeader } from "@/components/page-shell";
-import { MediaPreviewClient } from "@/app/files/preview/media-preview-client";
-import { buildSearchHref, containingFolderPath } from "@/app/files/file-entry-utils";
+import { MediaPreviewClient } from "@/components/media/media-preview-client";
+import { buildSearchHref, containingFolderPath } from "@/lib/files/file-links";
 import { mediaReturnHref } from "@/app/media/media-return-href";
 
 import { getServerLocale, t } from "@/lib/i18n/translations";

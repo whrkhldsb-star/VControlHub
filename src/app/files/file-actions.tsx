@@ -28,7 +28,7 @@ import { useSessionGate } from "@/lib/auth/session-context";
 import { ApiError } from "@/lib/http/api-client-error";
 import { ShareDialog } from "./file-sharing-dialogs";
 import { FilePreferencesDialog } from "./file-preferences-dialog";
-import { containingFolderPath } from "./file-entry-utils";
+import { containingFolderPath } from "@/lib/files/file-links";
 import { FolderBrowser } from "./folder-destination-picker";
 import { DestinationNodeList, type DestinationNode } from "./destination-nodes";
 import { openFileOperations, submitFileOperation } from "./file-operation-controls";

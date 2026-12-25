@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 import { DiffReviewDialog } from "./diff-review-dialog";
 import { EditConflictDialog } from "./edit-conflict-dialog";
-import { buildSearchHref, containingFolderPath } from "../file-entry-utils";
+import { buildSearchHref, containingFolderPath } from "@/lib/files/file-links";
 import { highlightLine } from "./syntax-highlighter";
 import { TextPreviewBody, TextPreviewToolbar } from "./text-preview-renderers";
 import { TextPreviewError, TextPreviewLoading } from "./text-preview-states";

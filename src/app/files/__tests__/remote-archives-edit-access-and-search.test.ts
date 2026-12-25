@@ -3,7 +3,7 @@ import path from "node:path";
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { getPreviewHref, isRemoteArchive, buildNodeDownloadHref, type StorageEntry } from "@/app/files/file-entry-utils";
+import { getPreviewHref, isRemoteArchive, type StorageEntry } from "@/app/files/file-entry-utils";
 import { archiveListQuerySchema } from "@/lib/files/schema";
 import * as archivePreviewCopy from "@/lib/i18n/dictionaries/archive-preview";
 import * as storageHardeningCopy from "@/lib/i18n/dictionaries/storage-hardening-api";
@@ -30,13 +30,6 @@ describe("S3-P2-4: an archive on a remote node is downloaded, not opened into an
     expect(isRemoteArchive(entry("SFTP", "text/plain"))).toBe(false);
     expect(isRemoteArchive(entry("SFTP", "", { name: "notes.txt" }))).toBe(false);
     expect(isRemoteArchive(entry("SFTP", "application/octet-stream; charset=binary"))).toBe(true);
-  });
-
-  it("builds the download of each kind of node", () => {
-    expect(buildNodeDownloadHref("SFTP", "n1", "a/b.zip")).toBe("/api/storage/sftp-download?nodeId=n1&path=a%2Fb.zip");
-    expect(buildNodeDownloadHref("WEBDAV", "n1", "a/b.zip")).toBe("/api/storage/webdav-download?nodeId=n1&path=a%2Fb.zip");
-    expect(buildNodeDownloadHref("AGENT", "n1", "a/b.zip")).toBe("/api/storage/webdav-download?nodeId=n1&path=a%2Fb.zip");
-    expect(buildNodeDownloadHref("LOCAL", "n1", "a/b.zip")).toBe("/api/storage/local?path=a%2Fb.zip&nodeId=n1");
   });
 
   it("takes any driver name in the listing request: the route answers by the stored node", () => {

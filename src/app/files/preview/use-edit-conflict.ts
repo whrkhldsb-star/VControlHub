@@ -5,7 +5,7 @@ import { useCallback, useRef, useState } from "react";
 import { api } from "@/lib/http/api-client";
 import { ApiError } from "@/lib/http/api-client-error";
 import { getErrorMessage } from "@/lib/http/error-message";
-import { containingFolderPath } from "../file-entry-utils";
+import { containingFolderPath } from "@/lib/files/file-links";
 import { buildLineDiff } from "./syntax-highlighter";
 import { editorText, withFileLineEndings } from "./text-preview-helpers";
 import { loadTextPreview, type LoadedText } from "./text-preview-load";

@@ -10,7 +10,7 @@ import { OFFICE_MIME_TYPES, ARCHIVE_MIME_TYPES, CSV_MIME_TYPES, MARKDOWN_MIME_TY
 import { PageHeader, PageShell } from "@/components/page-shell";
 import { Notice } from "@/components/ui-primitives";
 import { ArrowLeft, File as FileIcon } from "@/components/icons";
-import { MediaPreviewClient } from "./media-preview-client";
+import { MediaPreviewClient } from "@/components/media/media-preview-client";
 import { TextPreviewClient } from "./text-preview-client";
 import { MarkdownPreviewClient } from "./markdown-preview-client";
 import { CsvPreviewClient } from "./csv-preview-client";
@@ -19,7 +19,7 @@ import { ArchivePreviewClient } from "./archive-preview-client";
 import { getServerLocale, t } from "@/lib/i18n/translations";
 import { getStorageDriverLabel } from "@/lib/i18n/domain-labels";
 import { ButtonLink } from "@/components/action-button";
-import { buildSearchHref, containingFolderPath } from "../file-entry-utils";
+import { buildSearchHref, containingFolderPath } from "@/lib/files/file-links";
 
 export const dynamic ="force-dynamic";
 
