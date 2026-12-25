@@ -7,6 +7,7 @@
 
 import { Prisma } from "@prisma/client";
 import { sealIncomingSecret } from "@/lib/crypto/service";
+import { resealRecoveryCodes } from "@/lib/auth/two-factor-recovery";
 import { isUsableAdministrator, type AdministratorLogin } from "@/lib/auth/administrator-usability";
 import { IMPORT_RESET_PASSWORD_HASH as RESET_HASH } from "@/lib/user/admin-invariant";
 
@@ -154,7 +155,7 @@ export async function importUsers(
             // its redacted seed cannot be enrolled on the target.
             twoFactorEnabled: r.twoFactorEnabled && Boolean(r.twoFactorSecret),
             twoFactorSecret: importedFactorSeed(r),
-            twoFactorRecoveryCodes: r.twoFactorEnabled && r.twoFactorSecret ? (r.twoFactorRecoveryCodes ?? undefined) as Prisma.InputJsonValue | undefined : undefined,
+            twoFactorRecoveryCodes: r.twoFactorEnabled && r.twoFactorSecret ? (resealRecoveryCodes(r.twoFactorRecoveryCodes) ?? undefined) as Prisma.InputJsonValue | undefined : undefined,
             preferences: r.preferences as Prisma.InputJsonValue | undefined,
           })),
           skipDuplicates: true,
@@ -194,7 +195,7 @@ export async function importUsers(
           // codes were exported, which replaces the seed, must retire the old set.
           ...(restoresFactor || suppliesRecoveryCodes ? {
             twoFactorRecoveryCodes: suppliesRecoveryCodes && (!restoresFactor || (r.twoFactorEnabled && r.twoFactorSecret))
-              ? r.twoFactorRecoveryCodes as Prisma.InputJsonValue : Prisma.DbNull,
+              ? resealRecoveryCodes(r.twoFactorRecoveryCodes) as Prisma.InputJsonValue : Prisma.DbNull,
           } : {}),
           // Retire sessions atomically for new restrictions and credential restores.
           ...(restricted || r.passwordHash || restoresFactor || suppliesRecoveryCodes

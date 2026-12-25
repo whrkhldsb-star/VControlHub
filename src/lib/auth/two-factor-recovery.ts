@@ -1,7 +1,7 @@
 import { createHash, createHmac, randomInt, timingSafeEqual } from "node:crypto";
 
 import { config } from "@/lib/config/env";
-import { decrypt, encrypt } from "@/lib/crypto/service";
+import { decrypt, encrypt, resealStoredSecret } from "@/lib/crypto/service";
 
 const RECOVERY_V2 = "v2:";
 const portableDigest = (value: string) => createHash("sha256").update(`vcontrolhub:2fa-recovery:v2:${value}`).digest("base64url");
@@ -13,6 +13,14 @@ import {
 } from "./two-factor-challenge-shape";
 
 const RECOVERY_CODE_COUNT = 10;
+
+/** Earlier fingerprints used the session signing secret and have no envelope to replace. */
+export function resealRecoveryCodes(stored: unknown): unknown {
+  if (!Array.isArray(stored)) return stored;
+  return stored.map(entry => typeof entry === "string" && entry.startsWith(RECOVERY_V2)
+    ? RECOVERY_V2 + resealStoredSecret(entry.slice(RECOVERY_V2.length))
+    : entry);
+}
 
 function getRecoveryCodeSigningSecret(): string {
   const configured = config.auth.sessionSecret;

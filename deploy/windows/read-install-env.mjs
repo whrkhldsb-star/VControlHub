@@ -12,6 +12,7 @@ for (const [key, value] of Object.entries(values)) {
 }
 const { PLACEHOLDER } = await import("../check-aria2-secret.mjs");
 if (!runtime) {
+  if (values.ENCRYPTION_KEY_PREVIOUS && PLACEHOLDER.test(values.ENCRYPTION_KEY_PREVIOUS)) throw new Error("Placeholder: ENCRYPTION_KEY_PREVIOUS");
   for (const key of ["DATABASE_URL", "AUTH_SESSION_SECRET", "SSH_WS_SECRET", "STORAGE_DIRECT_ACCESS_SECRET", "ARIA2_RPC_SECRET", "ENCRYPTION_KEY", "ADMIN_INITIAL_PASSWORD"]) {
     if (!values[key] || PLACEHOLDER.test(values[key])) throw new Error(`Missing or placeholder: ${key}`);
   }

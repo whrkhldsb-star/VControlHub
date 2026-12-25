@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { utils } from "ssh2";
 import { ValidationError } from "@/lib/errors";
-import { isEncrypted, openIncomingSecret } from "@/lib/crypto/service";
+import { isEncrypted, openIncomingSecret, resealStoredSecret } from "@/lib/crypto/service";
 import { normalizeImportedSshKey } from "@/lib/server/ssh-keys";
 import { encryptSshPrivateKey } from "@/lib/ssh/ssh-key-crypto";
 import type { ExportFile } from "./config-schema";
@@ -25,5 +25,6 @@ export async function importKeyMaterial(row: Key, store: boolean) {
   const key = await normalizeImportedSshKey({ privateKey, publicKey: row.publicKey, passphrase: row.passphrase ? openIncomingSecret(row.passphrase) : undefined });
   if (key.fingerprint !== row.fingerprint) throw new ValidationError("IMPORT_SSH_IDENTITY");
   const keepEnvelope = isEncrypted(row.privateKey) && privateKey === key.privateKey;
-  return { publicKey: key.publicKey, privateKey: store && !keepEnvelope ? encryptSshPrivateKey(key.privateKey) : row.privateKey, passphrase: null };
+  if (!store) return { publicKey: key.publicKey, privateKey: row.privateKey, passphrase: null };
+  return { publicKey: key.publicKey, privateKey: keepEnvelope ? resealStoredSecret(row.privateKey) : encryptSshPrivateKey(key.privateKey), passphrase: null };
 }

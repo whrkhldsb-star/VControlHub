@@ -114,6 +114,22 @@ function openEnvelope(envelope: Envelope, passphrase: string): string {
   return decipher.update(envelope.data, undefined, "utf8") + decipher.final("utf8");
 }
 
+function openWithInstalledKeys(envelope: Envelope, passphrase: string, refused?: (problem: StoredSecretProblem) => Error) {
+  try {
+    return { plaintext: openEnvelope(envelope, passphrase), previous: false };
+  } catch {
+    const previous = config.crypto.encryptionKeyPrevious;
+    if (previous && previous !== passphrase) {
+      try {
+        return { plaintext: openEnvelope(envelope, previous), previous: true };
+      } catch {
+        // Both authentication failures have the same refusal.
+      }
+    }
+    throw refused?.("unreadable") ?? new StoredSecretError("unreadable");
+  }
+}
+
 /** True for a value in the envelope encrypt() writes, including the envelope of an empty string. */
 export function isEncrypted(value: string): boolean {
   return parseEnvelope(value) !== null;
@@ -125,14 +141,22 @@ export function isEncrypted(value: string): boolean {
  * ENCRYPTION_KEY in production is reported as such, not as a refused secret.
  */
 export function decrypt(ciphertext: string, refused?: (problem: StoredSecretProblem) => Error): string {
+  return openStoredSecret(ciphertext, refused).plaintext;
+}
+
+/** The release step needs to distinguish current values from those still using the previous key. */
+export function openStoredSecret(ciphertext: string, refused?: (problem: StoredSecretProblem) => Error) {
   const passphrase = getPassphrase();
   const envelope = parseEnvelope(ciphertext);
   if (!envelope) throw refused?.("not-sealed") ?? new StoredSecretError("not-sealed");
-  try {
-    return openEnvelope(envelope, passphrase);
-  } catch {
-    throw refused?.("unreadable") ?? new StoredSecretError("unreadable");
-  }
+  return openWithInstalledKeys(envelope, passphrase, refused);
+}
+
+/** A copy or import during rotation must not put a retired envelope back into a column already swept. */
+export function resealStoredSecret(value: string): string {
+  if (!config.crypto.encryptionKeyPrevious) return value;
+  const opened = openStoredSecret(value);
+  return opened.previous ? encrypt(opened.plaintext) : value;
 }
 
 // compat(remove by 2027-06-30): ciphertext written before the salted envelope (2026-07-24): three segments, key derived with this fixed salt.
@@ -161,18 +185,12 @@ export function openIncomingSecret(value: string, refused?: (problem: StoredSecr
   const envelope = parseEnvelope(value) ?? parseLegacyEnvelope(value);
   if (!envelope) return value;
   if (envelope.data.length === 0) return "";
-  const passphrase = getPassphrase();
-  try {
-    return openEnvelope(envelope, passphrase);
-  } catch {
-    throw refused?.("unreadable") ?? new StoredSecretError("unreadable");
-  }
+  return openWithInstalledKeys(envelope, getPassphrase(), refused).plaintext;
 }
 
 /**
- * Such a secret in the form this release stores: an envelope stays as it is (it opens wherever the same ENCRYPTION_KEY
- * is installed), three-segment ciphertext is opened with this installation's key and sealed again, plain text is sealed.
+ * Outside rotation a portable envelope may arrive before its key. Older ciphertext and plain text need a fresh seal.
  */
 export function sealIncomingSecret(value: string): string {
-  return isEncrypted(value) ? value : encrypt(openIncomingSecret(value));
+  return isEncrypted(value) ? resealStoredSecret(value) : encrypt(openIncomingSecret(value));
 }

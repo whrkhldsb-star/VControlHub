@@ -1,4 +1,6 @@
-import { decrypt, encrypt } from "@/lib/crypto/service";
+import { config } from "@/lib/config/env";
+import { decrypt, encrypt, resealStoredSecret } from "@/lib/crypto/service";
+import { resealStoredServerPassword } from "@/lib/ssh/ssh-key-crypto";
 import type { buildSshParamsFromServer } from "@/lib/ssh/client";
 import { z } from "zod";
 
@@ -23,9 +25,26 @@ const envelope = z.object({
   error: z.string().optional(), result: z.string().optional(), cleanup: z.string().optional(),
 });
 
+/** A cleanup snapshot can outlive both the credentials it copied and the key that sealed them. */
+export function resealCleanup(endpoints: CleanupEndpoint[]) {
+  if (!config.crypto.encryptionKeyPrevious) return endpoints;
+  return endpoints.map(endpoint => {
+    const key = endpoint.sshKey;
+    return {
+      ...endpoint,
+      password: endpoint.password && resealStoredServerPassword(endpoint.password),
+      sshKey: key && {
+        ...key,
+        privateKey: key.privateKey && resealStoredSecret(key.privateKey),
+        passphrase: key.passphrase && resealStoredSecret(key.passphrase),
+      },
+    };
+  });
+}
+
 export function encodeSyncRun(receipt: SyncRunReceipt) {
   const { cleanup, ...history } = receipt;
-  return PREFIX + JSON.stringify({ ...history, ...(cleanup && { cleanup: encrypt(JSON.stringify(cleanup)) }) });
+  return PREFIX + JSON.stringify({ ...history, ...(cleanup && { cleanup: encrypt(JSON.stringify(resealCleanup(cleanup))) }) });
 }
 
 export function readSyncRun(value?: string | null, forCleanup = false): SyncRunReceipt | null {

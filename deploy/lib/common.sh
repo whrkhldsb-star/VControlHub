@@ -50,7 +50,10 @@ require_production_settings() {
     [[ -n ${!name:-} ]] || fail "${name} is missing in ${env_file}"
     if is_placeholder_value "${!name}"; then fail "${name} still contains a placeholder in ${env_file}"; fi
   done
-  for name in SSH_WS_SECRET AUTH_SESSION_SECRET ENCRYPTION_KEY; do check_secret_encoding "${name}" "${env_file}"; done
+  if [[ -n ${ENCRYPTION_KEY_PREVIOUS:-} ]] && is_placeholder_value "${ENCRYPTION_KEY_PREVIOUS}"; then
+    fail "ENCRYPTION_KEY_PREVIOUS still contains a placeholder in ${env_file}"
+  fi
+  for name in SSH_WS_SECRET AUTH_SESSION_SECRET ENCRYPTION_KEY ENCRYPTION_KEY_PREVIOUS; do check_secret_encoding "${name}" "${env_file}"; done
   (( ${#AUTH_SESSION_SECRET} >= 32 )) || fail "AUTH_SESSION_SECRET is shorter than 32 characters. Generate one with: openssl rand -base64 48"
   reject_unsafe_production_flags
 }

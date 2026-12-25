@@ -1002,7 +1002,7 @@ build_app() {
       stage_dir="$(mktemp -d /var/tmp/vch-build.XXXXXXXX)"
       prepare_release_inputs "${release}" "${stage_dir}"
       cd "${stage_dir}"
-      unset DATABASE_URL PG_DB_PASSWORD AUTH_SESSION_SECRET ADMIN_INITIAL_PASSWORD SSH_WS_SECRET STORAGE_DIRECT_ACCESS_SECRET ARIA2_RPC_SECRET ENCRYPTION_KEY
+      unset DATABASE_URL PG_DB_PASSWORD AUTH_SESSION_SECRET ADMIN_INITIAL_PASSWORD SSH_WS_SECRET STORAGE_DIRECT_ACCESS_SECRET ARIA2_RPC_SECRET ENCRYPTION_KEY ENCRYPTION_KEY_PREVIOUS
     fi
     if [[ ${SKIP_BUILD} != 1 ]]; then
       as_release_builder npm ci --include=dev
@@ -1051,8 +1051,7 @@ import sys
 source = Path(sys.argv[1])
 dest = Path(sys.argv[2])
 skip = {"PORT", "NEXT_PORT", "SSH_WS_PORT", "HOSTNAME"}
-# DATABASE_URL is not kept: the migrations and the seed run against the one in the env file, so a runtime copy
-# that outlived an edit sent the service to the old database while the new one was migrated and seeded.
+# The service and the migrations must use the same DATABASE_URL and rotation window.
 preserve = {"AUTH_SESSION_SECRET", "ENCRYPTION_KEY", "SSH_WS_SECRET", "STORAGE_DIRECT_ACCESS_SECRET", "ADMIN_INITIAL_PASSWORD"}
 existing = {}
 if dest.exists():

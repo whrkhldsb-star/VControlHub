@@ -19,6 +19,7 @@ The envelope every stored secret uses: AES-256-GCM with a key derived by scrypt 
 3. **Older releases' rows are sealed once, at release.** `scripts/seal-stored-secrets.ts` (run by `scripts/release-migrate.mjs` after the migrations, under its lock) seals plain text, re-seals three-segment ciphertext, clears encrypted empty platform secrets and moves ITSM config secrets into the sealed credentials. It writes nothing unless every value it reads opens with the current key. A new column that holds a secret is sealed by its writer from the start; add it to the step's list only if a release already stored it in another form.
 4. **Three-segment ciphertext has a removal date.** `LEGACY_SALT` (`compat(remove by 2027-06-30)`) serves only the release step and imports of packages exported before 2026-07-24. When it goes, both refuse such values explicitly.
 5. **Never generate a key for data that outlives the process.** `getPassphrase` makes a throwaway key only for development; the release step refuses to seal without `ENCRYPTION_KEY`.
+6. **One write key.** During rotation readers try `ENCRYPTION_KEY` first and `ENCRYPTION_KEY_PREVIOUS` only after authentication fails. New seals always use the current key. Imports and sync snapshots copying a stored envelope use `resealStoredSecret` to avoid reintroducing an old seal.
 
 ## Tests
 

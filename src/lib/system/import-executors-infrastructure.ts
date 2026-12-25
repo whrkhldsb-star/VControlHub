@@ -5,7 +5,7 @@
  * 从 import-executors.ts 按域拆分而来。
  */
 
-import { sealIncomingSecret } from "@/lib/crypto/service";
+import { resealStoredSecret, sealIncomingSecret } from "@/lib/crypto/service";
 import { sealIncomingServerPassword } from "@/lib/ssh/ssh-key-crypto";
 import { importKeyMaterial } from "./import-ssh-keys";
 import { ValidationError } from "@/lib/errors";
@@ -320,7 +320,8 @@ export async function importStorageNodes(
     teamId: r.teamId ?? null,
     hostKeySha256: r.hostKeySha256,
     // Standard exports carry no WebDAV credentials: keep what is here.
-    ...(r.webdavConfigEncrypted || mode === "full" && r.webdavConfigEncrypted !== undefined ? { webdavConfigEncrypted: r.webdavConfigEncrypted } : {}),
+    ...(r.webdavConfigEncrypted || mode === "full" && r.webdavConfigEncrypted !== undefined
+      ? { webdavConfigEncrypted: r.webdavConfigEncrypted && resealStoredSecret(r.webdavConfigEncrypted) } : {}),
   });
   await upsertById(plan.map(({ row }) => row), options, counts, {
     listExistingIds: async () => new Set(existing.keys()),

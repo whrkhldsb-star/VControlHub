@@ -38,6 +38,8 @@ describe("the deploy scripts' shared production checks", () => {
     ["a short session secret", { AUTH_SESSION_SECRET: "short-but-real" }, "AUTH_SESSION_SECRET is shorter than 32 characters"],
     ["a carriage return in a signing key", { SSH_WS_SECRET: "w".repeat(47) + "\r" }, "SSH_WS_SECRET contains a carriage return"],
     ["surrounding whitespace in a key", { ENCRYPTION_KEY: " " + "e".repeat(47) }, "ENCRYPTION_KEY has leading or trailing whitespace"],
+    ["a malformed previous key", { ENCRYPTION_KEY_PREVIOUS: "old " }, "ENCRYPTION_KEY_PREVIOUS has leading or trailing whitespace"],
+    ["a placeholder previous key", { ENCRYPTION_KEY_PREVIOUS: "CHANGE_ME" }, "ENCRYPTION_KEY_PREVIOUS still contains a placeholder"],
     ["a demo switch", { SEED_DEMO_DATA: "true" }, "SEED_DEMO_DATA=true is unsafe for production"],
   ])("refuses %s without printing secret values", (_name, change, message) => {
     const result = run("require_production_settings .env.local", { ...valid, ...change });

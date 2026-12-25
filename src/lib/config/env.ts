@@ -152,6 +152,7 @@ export const config = {
     get encryptionKey(): string { return readString("ENCRYPTION_KEY"); },
     /** Optional — crypto bootstrap may generate when unset in dev. */
     get encryptionKeyOptional(): string | undefined { return readOptionalString("ENCRYPTION_KEY"); },
+    get encryptionKeyPrevious(): string | undefined { return readOptionalString("ENCRYPTION_KEY_PREVIOUS"); },
   },
 
   /** SSH / WebSocket proxy. */

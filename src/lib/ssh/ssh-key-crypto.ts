@@ -8,7 +8,7 @@
 import { createHash, createPrivateKey } from "node:crypto";
 import { parsePrivateKey } from "sshpk";
 
-import { StoredSecretError, decrypt, encrypt, isEncrypted, isLegacyEnvelope, openIncomingSecret, type StoredSecretProblem } from "@/lib/crypto/service";
+import { StoredSecretError, decrypt, encrypt, isEncrypted, isLegacyEnvelope, openIncomingSecret, resealStoredSecret, type StoredSecretProblem } from "@/lib/crypto/service";
 import { t } from "@/lib/i18n/service-translations";
 
 /**
@@ -47,13 +47,18 @@ export function decryptServerPassword(storedPassword: string): string {
   return decrypt(serverPasswordEnvelope(storedPassword), passwordRefused);
 }
 
+export function resealStoredServerPassword(value: string): string {
+  const payload = serverPasswordEnvelope(value);
+  const current = resealStoredSecret(payload);
+  return current === payload ? value : SERVER_PASSWORD_PREFIX + current;
+}
+
 /**
- * A server password from a configuration package or a row of an older release, in its stored form: an envelope stays
- * as it is (with or without the prefix), three-segment ciphertext is sealed again, plain text is sealed.
+ * Keep a current envelope with or without its prefix. New seals always carry the prefix.
  */
 export function sealIncomingServerPassword(value: string): string {
   const payload = serverPasswordEnvelope(value);
-  if (isEncrypted(payload)) return value;
+  if (isEncrypted(payload)) return resealStoredServerPassword(value);
   return encryptServerPassword(isLegacyEnvelope(payload) ? openIncomingSecret(payload, passwordRefused) : value);
 }
 

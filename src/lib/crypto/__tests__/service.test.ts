@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { decryptJsonCredentials } from "../json-credentials";
 import { ValidationError } from "@/lib/errors";
 import {
-  StoredSecretError, decrypt, encrypt, isEncrypted, isLegacyEnvelope, openIncomingSecret, sealIncomingSecret,
+  StoredSecretError, decrypt, encrypt, isEncrypted, isLegacyEnvelope, openIncomingSecret, openStoredSecret, sealIncomingSecret,
 } from "@/lib/crypto/service";
 
 /** Ciphertext as releases before the salted envelope wrote it: "iv:tag:data" with the fixed salt. */
@@ -28,6 +28,7 @@ describe("crypto service", () => {
   beforeEach(() => {
     vi.unstubAllEnvs();
     vi.stubEnv("ENCRYPTION_KEY", "test-passphrase-for-the-envelope");
+    vi.stubEnv("ENCRYPTION_KEY_PREVIOUS", undefined);
     vi.stubEnv("NODE_ENV", "test");
   });
 
@@ -79,6 +80,34 @@ describe("crypto service", () => {
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("ENCRYPTION_KEY", "");
     expect(() => read(envelope.join(":"))).toThrow(/ENCRYPTION_KEY/);
+  });
+
+  it("reads either key during rotation, writes only the new one and rewraps old imports", () => {
+    const old = encrypt("old");
+    const legacy = legacySeal("earlier", process.env.ENCRYPTION_KEY!);
+    vi.stubEnv("ENCRYPTION_KEY_PREVIOUS", process.env.ENCRYPTION_KEY);
+    vi.stubEnv("ENCRYPTION_KEY", "new-key");
+    const fresh = encrypt("new");
+    const copied = sealIncomingSecret(old);
+    expect(openStoredSecret(old)).toEqual({ plaintext: "old", previous: true });
+    expect(openStoredSecret(fresh)).toEqual({ plaintext: "new", previous: false });
+    expect(sealIncomingSecret(fresh)).toBe(fresh);
+    expect(openIncomingSecret(legacy)).toBe("earlier");
+    vi.stubEnv("ENCRYPTION_KEY_PREVIOUS", undefined);
+    expect(decrypt(fresh)).toBe("new");
+    expect(decrypt(copied)).toBe("old");
+    expect(refusal(() => decrypt(old))).toMatchObject({ problem: "unreadable" });
+  });
+
+  it("refuses once with the original problem when neither key works", () => {
+    const foreign = encrypt("");
+    vi.stubEnv("ENCRYPTION_KEY", "new-key");
+    vi.stubEnv("ENCRYPTION_KEY_PREVIOUS", "older-key");
+    const refused = vi.fn((reason: string) => new ValidationError(reason));
+    expect(() => decrypt(foreign, refused)).toThrow("unreadable");
+    expect(refused).toHaveBeenCalledExactlyOnceWith("unreadable");
+    expect(() => decrypt("plain", refused)).toThrow("not-sealed");
+    expect(() => sealIncomingSecret(foreign)).toThrow(StoredSecretError);
   });
 
   describe("isEncrypted", () => {

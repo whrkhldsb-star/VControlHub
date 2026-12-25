@@ -224,7 +224,7 @@ prepare_release() {
   if [[ ${SKIP_BUILD:-0} != 1 ]]; then
     (
       cd "${stage_dir}"
-      unset DATABASE_URL PG_DB_PASSWORD AUTH_SESSION_SECRET ADMIN_INITIAL_PASSWORD SSH_WS_SECRET STORAGE_DIRECT_ACCESS_SECRET ARIA2_RPC_SECRET ENCRYPTION_KEY
+      unset DATABASE_URL PG_DB_PASSWORD AUTH_SESSION_SECRET ADMIN_INITIAL_PASSWORD SSH_WS_SECRET STORAGE_DIRECT_ACCESS_SECRET ARIA2_RPC_SECRET ENCRYPTION_KEY ENCRYPTION_KEY_PREVIOUS
       as_release_builder npm ci --include=dev
       DATABASE_URL="postgresql://build:build@127.0.0.1:5432/build" as_release_builder npm run prisma:generate
       VCONTROLHUB_ALLOW_BUILD=1 NEXT_TELEMETRY_DISABLED=1 with_public_build_env "${APP_DIR}" "${ENV_FILE}" as_release_builder npm run build
