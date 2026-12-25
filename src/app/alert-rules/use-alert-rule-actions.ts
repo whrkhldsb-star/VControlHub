@@ -8,7 +8,8 @@ import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { getErrorMessage } from "@/lib/http/error-message";
 
-import type { AlertIncident, AlertRule, TestResult } from "./alert-rule-types";
+import type { AlertIncident } from "@/lib/alert/incident-dto";
+import type { AlertRule, TestResult } from "./alert-rule-types";
 
 type IncidentPage = { incidents?: AlertIncident[]; nextCursor?: string | null };
 

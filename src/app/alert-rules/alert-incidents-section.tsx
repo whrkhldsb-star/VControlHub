@@ -14,8 +14,8 @@ import { formatDateTime } from "@/lib/datetime/format";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { serverServicesHref } from "@/lib/ui/deep-links";
 
-import type { AlertIncident } from "./alert-rule-types";
-import { incidentDetail, incidentTitle } from "./incident-labels";
+import type { AlertIncident } from "@/lib/alert/incident-dto";
+import { incidentDetail, incidentTitle } from "@/lib/alert/incident-labels";
 
 type Props = {
   incidents: AlertIncident[];

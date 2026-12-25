@@ -1,7 +1,7 @@
 import { alertValueText } from "@/lib/alert/metric-unit";
 import { alertOperatorSign } from "@/lib/alert/operator";
 
-import type { AlertIncident } from "./alert-rule-types";
+import type { AlertIncident } from "./incident-dto";
 import { knownLabel } from "@/lib/i18n/core";
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;

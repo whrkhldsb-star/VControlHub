@@ -9,7 +9,8 @@ import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { isPlatformChannel } from "@/lib/notification/channel-names";
 
-import { channelLabel, type AlertIncident, type AlertRule } from "./alert-rule-types";
+import type { AlertIncident } from "@/lib/alert/incident-dto";
+import { channelLabel, type AlertRule } from "./alert-rule-types";
 
 type Target = { rule: AlertRule; serverId: string; serverName: string };
 

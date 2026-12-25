@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 
 import { AlertIncidentsSection, incidentRowId } from "../alert-incidents-section";
-import type { AlertIncident } from "../alert-rule-types";
+import type { AlertIncident } from "@/lib/alert/incident-dto";
 
 function incident(id: string, overrides: Partial<AlertIncident> = {}): AlertIncident {
   return {

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { zh } from "@/lib/i18n/dictionaries/alert-rules-page";
 import { incidentDetail, incidentTitle } from "../incident-labels";
-import type { AlertIncident } from "../alert-rule-types";
+import type { AlertIncident } from "../incident-dto";
 
 const t = (key: string, vars?: Record<string, string | number>) =>
   (zh[key] ?? key).replace(/\{(\w+)\}/g, (_, name: string) => String(vars?.[name] ?? ""));
