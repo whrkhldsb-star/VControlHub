@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { createPortal } from "react-dom";
 import { useEffect, useState, useCallback, useMemo, useRef, useLayoutEffect, type MouseEvent } from "react";
 import { useWsClientSnapshot } from "@/lib/ws/ws-client-store";
+import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { api } from "@/lib/http/api-client";
 import { getSafeNotificationActionUrl } from "@/lib/notification/action-url";
 import { getRefreshIntervalLabel } from "@/lib/preferences/refresh-interval";
@@ -12,7 +13,7 @@ import { readUserPreferencesCache } from "@/lib/preferences/browser-cache";
 import { defaultUserPreferences } from "@/lib/settings/user-preferences";
 import { useRefreshInterval } from "@/lib/preferences/use-refresh-interval";
 import { useI18n } from "@/lib/i18n/use-locale";
-import { useVisibilityInterval } from "@/lib/hooks/use-visibility-interval";
+import { useVisibilityInterval, useVisibleResourceKey } from "@/lib/hooks/use-visibility-interval";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { localizeNotification, type NotificationMessageCode } from "@/lib/notification/message";
 import { useNotificationLink } from "@/components/use-notification-link";
@@ -109,60 +110,46 @@ export function NotificationBell() {
   // reconnect invalidates it, but an ordinary notification carries no count and cannot supersede it.
   const countEpoch = useMemo(() => ({ wsConnected, wsReady }), [wsConnected, wsReady]);
   const [fallback, setFallback] = useState<{ epoch: typeof countEpoch; count: number } | null>(null);
-  const countRequest = useRef(0);
-  const listRequest = useRef(0);
+  const supersededByWrite = useRef(false);
   const pendingSingleReads = useRef(new Set<string>());
   const refreshIntervalSeconds = useRefreshInterval(30);
   const effectiveUnread = !wsReady && fallback?.epoch === countEpoch ? fallback.count : unreadCount;
 
-  const fetchUnread = useCallback(async () => {
-    if (wsReady) return;
-    const request = ++countRequest.current;
-    try {
-      const data = await api.get<{ unreadCount?: number }>("/api/notifications?countOnly=1");
-      if (request === countRequest.current) setFallback({ epoch: countEpoch, count: data.unreadCount ?? 0 });
-    } catch (error) {
-      if (request === countRequest.current) setFeedback({ type: "error", message: getErrorMessage(error, t("notificationBell.error.load")) });
-    }
-  }, [t, countEpoch, wsReady]);
-
-  const fetchList = useCallback(async () => {
-    const count = ++countRequest.current, list = ++listRequest.current;
-    setListState(hasLoaded.current ? "refreshing" : "loading");
-    setFeedback(null);
-    try {
-      const data = await api.get<{ notifications?: typeof notifications; unreadCount?: number }>("/api/notifications?unreadFirst=1");
-      if (list !== listRequest.current) return;
-      hasLoaded.current = true;
-      setListState("ready");
-      setNotifications(data.notifications ?? []);
-      if (!wsReady && count === countRequest.current) setFallback({ epoch: countEpoch, count: data.unreadCount ?? 0 });
-    } catch (err) {
-      if (list !== listRequest.current) return;
-      setListState("error");
-      setFeedback({ type: "error", message: getErrorMessage(err, t("notificationBell.error.load")) });
-    }
-  }, [t, countEpoch, wsReady]);
-
-  useEffect(() => {
-    if (isOpen || wsReady || (!wsConnected && refreshIntervalSeconds <= 0)) return;
-    if (document.hidden) {
-      // Polling already catches visibility changes. Manual mode needs one chance to recover a missing frame.
-      if (refreshIntervalSeconds > 0) return;
-      const onVisible = () => {
-        if (document.hidden) return;
-        document.removeEventListener("visibilitychange", onVisible);
-        void fetchUnread();
-      };
-      document.addEventListener("visibilitychange", onVisible);
-      return () => document.removeEventListener("visibilitychange", onVisible);
-    }
-    const timer = window.setTimeout(() => { void fetchUnread(); }, 0);
-    return () => window.clearTimeout(timer);
-  }, [fetchUnread, isOpen, wsReady, wsConnected, refreshIntervalSeconds]);
+  const countKey = useVisibleResourceKey(
+    !isOpen && !wsReady && (wsConnected || refreshIntervalSeconds > 0)
+      ? `count:${wsConnected}:${refreshIntervalSeconds}`
+      : null,
+  );
+  const { reload } = useApiResource({
+    key: isOpen ? "list" : countKey,
+    fetcher: async (signal) => {
+      supersededByWrite.current = false;
+      if (isOpen) {
+        setListState(hasLoaded.current ? "refreshing" : "loading");
+        setFeedback(null);
+      }
+      const url = isOpen ? "/api/notifications?unreadFirst=1" : "/api/notifications?countOnly=1";
+      const data = await api.get<{ notifications?: typeof notifications; unreadCount?: number }>(url, { signal });
+      return { data, epoch: countEpoch };
+    },
+    onSuccess: ({ data, epoch }) => {
+      if (supersededByWrite.current) return;
+      if (isOpen) {
+        hasLoaded.current = true;
+        setListState("ready");
+        setNotifications(data.notifications ?? []);
+      }
+      if (!wsReady && epoch === countEpoch) setFallback({ epoch, count: data.unreadCount ?? 0 });
+    },
+    onError: (error) => {
+      if (supersededByWrite.current) return;
+      if (isOpen) setListState("error");
+      setFeedback({ type: "error", message: getErrorMessage(error, t("notificationBell.error.load")) });
+    },
+  });
   useVisibilityInterval(
-    () => { void (isOpen ? fetchList() : fetchUnread()); },
-    !wsReady && refreshIntervalSeconds > 0 ? refreshIntervalSeconds * 1000 : null,
+    () => { void reload(); },
+    !wsReady && refreshIntervalSeconds > 0 && (isOpen || countKey !== null) ? refreshIntervalSeconds * 1000 : null,
   );
 
   const { addToast } = useToast();
@@ -235,16 +222,9 @@ export function NotificationBell() {
     if (isOpen && positioned) headingRef.current?.focus({ preventScroll: true });
   }, [isOpen, positioned]);
 
-  const togglePanel = async () => {
-    // Decided from what is shown, not inside the state updater: React may
-    // run that later, and a panel opened again then showed the list from
-    // the first opening without asking for a new one.
-    const willOpen = !isOpen;
-    setIsOpen(willOpen);
-    if (willOpen) {
-      setNowMs(Date.now());
-      await fetchList();
-    }
+  const togglePanel = () => {
+    if (!isOpen) setNowMs(Date.now());
+    setIsOpen(!isOpen);
   };
 
   const markRead = async (id?: string) => {
@@ -254,10 +234,10 @@ export function NotificationBell() {
     try {
       const body = id ? { action: "markAsRead", notificationId: id } : { markAllAsRead: true };
       await api.patch("/api/notifications", body, { keepalive: Boolean(id) });
-      ++listRequest.current;
+      // A pending list or count predates the successful write, even if it fails later.
+      supersededByWrite.current = true;
       if (hasLoaded.current) setListState("ready");
-      else void fetchList();
-      ++countRequest.current;
+      else void reload();
       if (!wsReady) setFallback(prev => ({ epoch: countEpoch, count: id ? Math.max(0, (prev?.epoch === countEpoch ? prev.count : unreadCount) - 1) : 0 }));
       setNotifications(prev => prev.map(n => !id || n.id === id ? { ...n, isRead: true } : n));
     } catch (err) {
@@ -344,7 +324,7 @@ export function NotificationBell() {
           {feedback && (
             <div role="alert" data-tone="danger" className="border-b border-[var(--danger-border)] px-4 py-2 text-xs text-[var(--danger)]">
               {feedback.message}
-              {listState === "error" && <button type="button" className="ml-2 underline" onClick={() => void fetchList()}>{t("common.retry")}</button>}
+              {listState === "error" && <button type="button" className="ml-2 underline" onClick={() => void reload()}>{t("common.retry")}</button>}
             </div>
           )}
           {(listState === "loading" || listState === "refreshing") && <p role="status" className="px-4 py-2 text-xs">{t("common.loading")}</p>}

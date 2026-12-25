@@ -125,10 +125,10 @@ describe("NotificationBell", () => {
   it("polls only the count while closed and requests the list on open", async () => {
     render(<NotificationBell />, { locale: "en" });
     expect(await screen.findByText("1")).toBeInTheDocument();
-    expect(api.get).toHaveBeenCalledWith("/api/notifications?countOnly=1");
-    expect(api.get).not.toHaveBeenCalledWith("/api/notifications?unreadFirst=1");
+    expect(api.get).toHaveBeenCalledWith("/api/notifications?countOnly=1", { signal: expect.any(AbortSignal) });
+    expect(vi.mocked(api.get).mock.calls.map(([url]) => url)).not.toContain("/api/notifications?unreadFirst=1");
     await userEvent.click(screen.getByRole("button", { name: "Notifications" }));
-    expect(api.get).toHaveBeenCalledWith("/api/notifications?unreadFirst=1");
+    expect(api.get).toHaveBeenCalledWith("/api/notifications?unreadFirst=1", { signal: expect.any(AbortSignal) });
   });
 
   it("recovers the badge with a count-only read when a connected socket has no initial count", async () => {
@@ -136,8 +136,8 @@ describe("NotificationBell", () => {
     vi.mocked(api.get).mockResolvedValue({ unreadCount: 4 });
     render(<NotificationBell />, { locale: "en" });
     expect(await screen.findByText("4")).toBeInTheDocument();
-    expect(api.get).toHaveBeenCalledWith("/api/notifications?countOnly=1");
-    expect(api.get).not.toHaveBeenCalledWith("/api/notifications?unreadFirst=1");
+    expect(api.get).toHaveBeenCalledWith("/api/notifications?countOnly=1", { signal: expect.any(AbortSignal) });
+    expect(vi.mocked(api.get).mock.calls.map(([url]) => url)).not.toContain("/api/notifications?unreadFirst=1");
   });
 
   it("discards a count in flight before the first authoritative frame, even after disconnect", async () => {
@@ -173,7 +173,7 @@ describe("NotificationBell", () => {
       hidden.mockReturnValue(false);
       await act(async () => { document.dispatchEvent(new Event("visibilitychange")); document.dispatchEvent(new Event("visibilitychange")); });
       if (event === "visible") {
-        expect(api.get).toHaveBeenCalledExactlyOnceWith("/api/notifications?countOnly=1");
+        expect(api.get).toHaveBeenCalledExactlyOnceWith("/api/notifications?countOnly=1", { signal: expect.any(AbortSignal) });
         expect(screen.getByRole("button", { name: "Notifications" })).toHaveTextContent("1");
       } else expect(api.get).not.toHaveBeenCalled();
     } finally { hidden.mockRestore(); }

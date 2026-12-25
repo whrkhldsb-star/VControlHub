@@ -46,7 +46,7 @@
     "layers.privateDomainImports": {
       "title": "imports bypassing declared domain entry points (per caller and target)",
       "gate": "capped",
-      "value": 242,
+      "value": 240,
       "items": {
         "src/app/api/agent/v1/files/route.ts -> src/lib/storage/agent-file-queue.ts": 1,
         "src/app/api/files/[id]/route.ts -> src/lib/storage/operation-result.ts": 1,
@@ -117,7 +117,6 @@
         "src/app/api/storage/webdav-download/route.ts -> src/lib/storage/path-utils.ts": 1,
         "src/app/api/storage/webdav-download/route.ts -> src/lib/storage/schema.ts": 1,
         "src/app/api/storage/webdav-download/route.ts -> src/lib/storage/streaming.ts": 1,
-        "src/app/dashboard-content.tsx -> src/lib/storage/service.ts": 1,
         "src/app/files/page.tsx -> src/lib/storage/health.ts": 1,
         "src/app/files/preview/page.tsx -> src/lib/storage/access-control.ts": 1,
         "src/app/files/preview/page.tsx -> src/lib/storage/mime-constants.ts": 1,
@@ -125,7 +124,6 @@
         "src/app/files/webdav/page.tsx -> src/lib/storage/service.ts": 1,
         "src/app/share/[token]/page.tsx -> src/lib/storage/drivers/capabilities.ts": 1,
         "src/app/shares/page.tsx -> src/lib/storage/service.ts": 1,
-        "src/app/storage/actions-form-options.ts -> src/lib/storage/service.ts": 1,
         "src/lib/ai/provider-crud.ts -> src/lib/storage/direct-access-url.ts": 1,
         "src/lib/ai/provider-http.ts -> src/lib/storage/direct-access-url.ts": 1,
         "src/lib/backup/coverage.ts -> src/lib/storage/path-utils.ts": 1,
@@ -301,23 +299,8 @@
     "layers.crossPageImports": {
       "title": "imports from one page folder of src/app into another (per importing file and folder)",
       "gate": "capped",
-      "value": 18,
-      "items": {
-        "src/app/ai/ai-live-action-panel.tsx -> requests": 1,
-        "src/app/customers/customer-members-dialog.tsx -> users": 2,
-        "src/app/dashboard-content.tsx -> alert-rules": 1,
-        "src/app/dashboard/page.tsx -> (root)": 1,
-        "src/app/files/page.tsx -> storage": 1,
-        "src/app/files/storage-node-manager.tsx -> storage": 2,
-        "src/app/files/sync/page.tsx -> storage": 1,
-        "src/app/layout.tsx -> settings": 1,
-        "src/app/media/[id]/page.tsx -> files": 2,
-        "src/app/media/media-item-helpers.ts -> files": 1,
-        "src/app/public-status/public-status-node-editor.tsx -> status": 1,
-        "src/app/public-status/public-status-site-settings.tsx -> status": 1,
-        "src/app/servers/command-launch-form.tsx -> commands": 2,
-        "src/app/settings/unified-settings-page-client.tsx -> preferences": 1
-      }
+      "value": 0,
+      "items": {}
     },
     "hygiene.auditNamedTests": {
       "title": "test files named after an audit model/round/wave/shard",
@@ -405,7 +388,6 @@
         "src/app/cost-summary/use-cost-page-state.ts": 1,
         "src/app/customers/customers-client.tsx": 1,
         "src/app/customers/identity-templates-section.tsx": 1,
-        "src/app/dashboard-preference-client.tsx": 1,
         "src/app/deployments/deployment-launch-form.tsx": 1,
         "src/app/docker/docker-page-client.tsx": 1,
         "src/app/docker/docker-resources-panel.tsx": 1,
@@ -424,7 +406,6 @@
         "src/app/playbooks/playbook-form.tsx": 1,
         "src/app/playbooks/playbook-list-client.tsx": 1,
         "src/app/playbooks/step-config-editor.tsx": 1,
-        "src/app/preferences/preferences-page-client.tsx": 1,
         "src/app/public-status/public-status-node-publication.tsx": 1,
         "src/app/quick-services/quick-services-client.tsx": 1,
         "src/app/quick-services/use-quick-service-actions.ts": 1,
@@ -450,8 +431,10 @@
         "src/app/users/users-client.tsx": 1,
         "src/components/app-sidebar.tsx": 1,
         "src/components/audit-chain-drawer.tsx": 1,
+        "src/components/dashboard/dashboard-preference-client.tsx": 1,
         "src/components/global-search.tsx": 1,
         "src/components/notification-bell.tsx": 1,
+        "src/components/preferences/preferences-page-client.tsx": 1,
         "src/components/remote-desktop-panel.tsx": 1,
         "src/components/remote-desktop/keyboard.ts": 1,
         "src/components/remote-desktop/viewport.ts": 1,
@@ -498,25 +481,8 @@
     "legacy.useEffectApiGetFiles": {
       "title": "UI files where useEffect reaches api.get (use a resource hook)",
       "gate": "set",
-      "value": 16,
-      "items": {
-        "src/app/ai-ops/ai-ops-page-client.tsx": 1,
-        "src/app/ai/hooks/use-conversations.ts": 1,
-        "src/app/ai/hooks/use-hosted-action-tracker.ts": 1,
-        "src/app/commands/direct-command-composer.tsx": 1,
-        "src/app/cost-summary/cost-budget-panel.tsx": 1,
-        "src/app/dashboard-preference-client.tsx": 1,
-        "src/app/deployments/deployment-launch-form.tsx": 1,
-        "src/app/notifications/notification-list-client.tsx": 1,
-        "src/app/preferences/preferences-page-client.tsx": 1,
-        "src/app/quick-services/install-dialog.tsx": 1,
-        "src/app/quick-services/use-quick-service-catalog.ts": 1,
-        "src/app/servers/auto-probe-context.tsx": 1,
-        "src/app/servers/use-server-diagnostics.ts": 1,
-        "src/app/tickets/[id]/ticket-detail-client.tsx": 1,
-        "src/app/users/users-client.tsx": 1,
-        "src/components/notification-bell.tsx": 1
-      }
+      "value": 0,
+      "items": {}
     }
   }
 }
