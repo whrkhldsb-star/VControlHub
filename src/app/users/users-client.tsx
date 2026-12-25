@@ -3,6 +3,7 @@
 import { useState, useEffect, useEffectEvent, useCallback, useRef } from "react";
 import { useSearchParams } from "next/navigation";
 import { useApiResource } from "@/lib/hooks/use-api-resource";
+import { useTeamDirectory } from "@/lib/hooks/use-team-directory";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { useUrlQueryState } from "@/lib/hooks/use-url-query-state";
 import { api } from "@/lib/http/api-client";
@@ -15,7 +16,6 @@ import {
   UsersCreateForm,
   statusLabel,
   type CreateUserFormState,
-  type CustomerOption,
   type PasswordRules,
 } from "./users-forms";
 import type { IdentityTemplateInfo } from "@/components/users/template-permissions";
@@ -88,18 +88,10 @@ export function UserManagementClient({ header, canManage = false, currentUserId 
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [createForm, setCreateForm] = useState(() => newAccount(currentTeamId));
   const [createBaseline, setCreateBaseline] = useState(createForm);
-  const [customers, setCustomers] = useState<CustomerOption[]>([]);
-  const [optionsLoaded, setOptionsLoaded] = useState(false);
-  const [templates, setTemplates] = useState<IdentityTemplateInfo[]>([]);
   const { run: runCreate, busyKey: creatingKey } = useAsyncAction();
   const creating = creatingKey !== null;
   // The directory has shown an account: from then on the search box stays, also while a search reloads the list.
   const [seenAccounts, setSeenAccounts] = useState(false);
-  // Why the customers and identity templates of the create form could not be read.
-  const [optionsError, setOptionsError] = useState<string | null>(null);
-  // The translator for effects that must not run again when the language changes.
-  const tRef = useRef(t);
-  useEffect(() => { tRef.current = t; }, [t]);
 
   // Only the newest page lands: an older one answering late (rapid paging) is dropped.
   const userList = useApiResource<{ users: UserInfo[]; total: number }>({
@@ -122,23 +114,18 @@ export function UserManagementClient({ header, canManage = false, currentUserId 
   const users = (!loadFailed && userList.data?.users) || NO_USERS;
   const total = userList.data?.total ?? 0;
 
-  // Options for the create form: live customers and identity templates.
-  useEffect(() => {
-    if (!canManage) return;
-    void Promise.all([
-      api.get<{ teams: CustomerOption[] }>("/api/teams"),
-      api.get<{ templates: IdentityTemplateInfo[] }>("/api/identity-templates"),
-    ]).then(([teamData, templateData]) => {
-      setCustomers(teamData.teams ?? []);
-      setTemplates(templateData.templates ?? []);
-      setOptionsLoaded(true);
-      setOptionsError(null);
-    }).catch((err: unknown) => {
-      // Said in the form. In silence it left an empty list of customers and a button that stayed disabled.
-      setOptionsError(getErrorMessage(err, tRef.current("usersPage.error.optionsFailed")));
-      setOptionsLoaded(true);
-    });
-  }, [canManage]);
+  const directory = useTeamDirectory(canManage);
+  const identities = useApiResource({
+    key: canManage ? "/api/identity-templates" : null,
+    fetcher: (signal) => api.get<{ templates: IdentityTemplateInfo[] }>("/api/identity-templates", { signal }),
+    errorFallback: t("usersPage.error.optionsFailed"),
+  });
+  const customers = directory.data?.teams ?? [];
+  const templates = identities.data?.templates ?? [];
+  const optionsError = directory.error
+    ? getErrorMessage(directory.error, t("usersPage.error.optionsFailed"))
+    : identities.error;
+  const optionsLoaded = Boolean(optionsError || (directory.data && identities.data));
 
   // A link that asks for the form (`/users?create=1&teamId=…`: the next step after a new customer, the command
   // palette) opens it, also on a page already open. Only a live option can be submitted.
