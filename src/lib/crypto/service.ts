@@ -26,20 +26,9 @@ function getPassphrase(): string {
   return generated;
 }
 
-/**
- * Derived-key cache.
- *
- * scryptSync is ~90ms per call and blocks the *whole* event loop, and the same
- * ciphertext is decrypted over and over in hot paths: one SSH key shared by N
- * servers is derived N times per health sweep, and every server-card poll
- * decrypts the same stored credential again. Caching the derivation (keyed by
- * passphrase + salt, which is exactly what scrypt depends on) collapses those
- * repeats to a Map lookup without changing the encryption scheme.
- *
- * Bounded LRU: encrypt() uses a fresh random salt per call, so the cache would
- * otherwise grow without limit under write-heavy workloads.
- */
-const DERIVED_KEY_CACHE_MAX = 256;
+// A sweep larger than the LRU can miss on every pass, blocking the event loop for ~90 ms per scrypt.
+// 4,096 entries take well under 2 MB, including fresh seals which are often opened next.
+const DERIVED_KEY_CACHE_MAX = 4_096;
 const derivedKeyCache = new Map<string, Buffer>();
 
 function derivedKeyCacheKey(passphrase: string, salt: Buffer | string): string {
