@@ -182,7 +182,7 @@ export function scanToolComments(path: string, text: string): CommentFacts {
     const comments = Array.from(text.matchAll(GO_COMMENT), match => match[1] ?? "");
     return { auditCommentLines: [], compatDates: compatDates(comments) };
   }
-  const lineComment = path.endsWith(".sh") ? SHELL_COMMENT : path.endsWith(".prisma") ? PRISMA_COMMENT : null;
+  const lineComment = /(?:\.(?:sh|example|ya?ml)|Dockerfile)$/.test(path) ? SHELL_COMMENT : path.endsWith(".prisma") ? PRISMA_COMMENT : null;
   if (!lineComment) {
     const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, scriptKindFor(path));
     return commentFacts(extractComments(text, source));

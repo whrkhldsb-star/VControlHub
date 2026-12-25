@@ -10,9 +10,9 @@ Group={{APP_USER}}
 WorkingDirectory={{APP_DIR}}
 EnvironmentFile={{RUNTIME_ENV_FILE}}
 Environment=ENV_FILE={{RUNTIME_ENV_FILE}}
-# BACKUP_DIR, retention and the offsite switch come from the environment file
-# (A10-02): fixed values here hid the nightly backups from the application's
-# own listing, retention and offsite upload.
+# BACKUP_DIR, retention and the offsite switch come from the environment file:
+# fixed values here hid the nightly backups from the application's own listing,
+# retention and offsite upload.
 Environment=BACKUP_INCLUDE_ENV=true
 Environment=BACKUP_REQUIRE_COVERAGE=1
 ExecStart={{NODE_BIN}} {{APP_DIR}}/scripts/backup.mjs --full

@@ -31,8 +31,8 @@ const UI_LAYER = /^src\/(?:app|components|lib\/hooks|lib\/ui)\//;
 const RESOURCE_HOOK = /^src\/lib\/hooks\/use-(?:api-resource|team-directory|user-directory|resource-polling)\.ts$/;
 
 const SOURCE_FILE = /\.(?:[cm]?[jt]sx?)$/;
-/** Tooling held to the comment rule besides production sources: scripts, deploy, root shell scripts, configuration and the schema. */
-export const TOOL_COMMENT_PATHS = /^(?:(?:scripts|deploy)\/.*\.(?:[cm]?[jt]sx?|sh)|[^/]+\.sh|[^/]+\.config\.[cm]?[jt]s|prisma\/schema\.prisma)$/;
+/** Tooling held to the comment rule besides production sources: scripts, deploy with its templates, root shell scripts, configuration, container and workflow files, and the schema. */
+export const TOOL_COMMENT_PATHS = /^(?:(?:scripts|deploy)\/.*\.(?:[cm]?[jt]sx?|sh|example)|[^/]+\.(?:sh|ya?ml)|Dockerfile|\.env\.example|[^/]+\.config\.[cm]?[jt]s|\.github\/.*\.ya?ml|prisma\/schema\.prisma)$/;
 const SKIP_DIRECTORIES = new Set([".git", "node_modules", ".next", "dist", "coverage", "tmp"]);
 
 export type ScannedFile = FileFacts & { path: string; loc: number };

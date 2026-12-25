@@ -82,7 +82,9 @@ describe("arch scan: imports and comments", () => {
     ].join("\n");
     expect(scanToolComments("prisma/schema.prisma", schema).auditCommentLines).toEqual(["TR-012: keep the legacy column", "R19: approval cards"]);
     expect(scanToolComments("deploy.sh", 'echo "# TR-014" # A4-24: rotate\n').auditCommentLines).toEqual(["A4-24: rotate"]);
-    expect(["prisma/schema.prisma", "deploy.sh", "docker-entrypoint.sh", "scripts/a.ts", "deploy/lib/b.sh"].every((path) => TOOL_COMMENT_PATHS.test(path))).toBe(true);
+    expect(scanToolComments("deploy/systemd/web.service.example", "[Service]\n# (A4-24): fixed values\nUMask=0027\n").auditCommentLines).toEqual(["(A4-24): fixed values"]);
+    expect(["prisma/schema.prisma", "deploy.sh", "docker-entrypoint.sh", "scripts/a.ts", "deploy/lib/b.sh", "deploy/systemd/web.service.example", "docker-compose.yml", ".github/workflows/ci.yml", ".env.example"]
+      .every((path) => TOOL_COMMENT_PATHS.test(path))).toBe(true);
     expect(["prisma/seed.ts", "prisma/migrations/1/migration.sql", "docs/x.sh", "README.md"].some((path) => TOOL_COMMENT_PATHS.test(path))).toBe(false);
   });
 
