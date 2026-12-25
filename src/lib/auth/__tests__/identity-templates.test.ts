@@ -5,7 +5,8 @@ import {
 	identityTemplateName,
 	normalizeIdentityPermissions,
 	PLATFORM_ONLY_PERMISSIONS,
-	resolveSessionPermissions,
+	accountAccess,
+	customerPermissions,
 } from "../identity-templates";
 import { ALL_PERMISSIONS } from "../rbac";
 
@@ -18,22 +19,26 @@ describe("identity templates", () => {
 		expect(normalizeIdentityPermissions(["user:manage", "server:read", "made:up"])).toEqual(["server:read"]);
 	});
 
-	it("drops platform AI operations from legacy customer templates without granting admins extra scopes", () => {
+	it("drops platform AI operations from legacy customer templates", () => {
 		expect(normalizeIdentityPermissions(["ai:ops:read", "ai:ops:manage", "ai:ops:autonomous", "ai:chat"])).toEqual(["ai:chat"]);
-		expect(resolveSessionPermissions({ roles: ["admin"], accountPermissions: ["ai:ops:read"], identityPermissions: null })).toEqual(["ai:ops:read"]);
+		expect(customerPermissions(["ai:ops:read", "ai:chat"])).not.toContain("ai:ops:read");
 	});
 
-	it("gives an administrator every permission and ignores templates", () => {
-		expect(resolveSessionPermissions({ roles: ["admin"], accountPermissions: ALL_PERMISSIONS, identityPermissions: ["server:read"] })).toEqual(ALL_PERMISSIONS);
+	it("gives an administrator every permission in the customer it selected, whatever its membership", () => {
+		const membership = { teamId: "member", templatePermissions: ["server:read"] };
+		expect(accountAccess({ roleKeys: ["admin"], liveMembership: membership, liveSelectedTeamId: "selected" }))
+			.toEqual({ roles: ["admin"], currentTeamId: "selected", permissions: ALL_PERMISSIONS });
 	});
 
-	it("gives a customer account exactly its template plus reading its customer", () => {
-		const permissions = resolveSessionPermissions({ roles: ["operator"], accountPermissions: [], identityPermissions: ["server:ssh"] });
-		expect(permissions.sort()).toEqual(["server:ssh", "team:read", "user:read"]);
+	it("gives a customer account exactly its template plus reading its customer, whatever old role keys it holds", () => {
+		const access = accountAccess({ roleKeys: ["operator"], liveMembership: { teamId: "member", templatePermissions: ["server:ssh"] }, liveSelectedTeamId: "selected" });
+		expect(access).toMatchObject({ roles: [], currentTeamId: "member" });
+		expect(access.permissions.sort()).toEqual(["server:ssh", "team:read", "user:read"]);
 	});
 
-	it("leaves an account without a customer able to read only its own profile", () => {
-		expect(resolveSessionPermissions({ roles: [], accountPermissions: [], identityPermissions: null })).toEqual(["user:read"]);
+	it("leaves an account without a live customer able to read only its own profile", () => {
+		expect(accountAccess({ roleKeys: [], liveMembership: null, liveSelectedTeamId: "selected" }))
+			.toEqual({ roles: [], currentTeamId: null, permissions: ["user:read"] });
 	});
 
 	it("names built-in templates in the viewer's language and custom ones as typed", () => {

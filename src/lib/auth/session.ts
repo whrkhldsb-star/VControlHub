@@ -5,8 +5,7 @@ import { AuthError } from "@/lib/errors";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { t } from "@/lib/i18n/service-translations";
 import { decodeBase64Url, signHmacToken, verifyHmacTokenSignature } from "./hmac-token";
-import { resolveSessionPermissions } from "./identity-templates";
-import { DEFAULT_ROLE_PERMISSIONS, getPermissionsFromRoles, type RoleKey } from "./rbac";
+import { accountAccess } from "./identity-templates";
 import { captureSessionCredentialBinding, credentialFingerprint, type SessionCredentialBinding } from "./session-credentials";
 import { hasSessionId } from "./session-revocation-key";
 import { getSessionSecret } from "./session-secret";
@@ -221,18 +220,11 @@ export async function verifySessionToken(token: string, seenFrom?: SessionSeenFr
     throw new AuthError(t("backend.auth.sessionCredentialsChanged"));
   }
 
-  const roles = user.roleKeys.filter(
-    (key): key is RoleKey => Object.hasOwn(DEFAULT_ROLE_PERMISSIONS, key),
-  );
-  const accountPermissions = getPermissionsFromRoles(roles);
-
-  const isAdmin = roles.includes("admin");
   // Only a current administrator may follow the signed cookie's selected team.
-  const currentTeamId = isAdmin ? user.selectedTeamId : user.memberTeamId;
-  const permissions = resolveSessionPermissions({
-    roles,
-    accountPermissions,
-    identityPermissions: !isAdmin && user.memberTeamId ? user.identityPermissions : null,
+  const { roles, currentTeamId, permissions } = accountAccess({
+    roleKeys: user.roleKeys,
+    liveMembership: user.memberTeamId ? { teamId: user.memberTeamId, templatePermissions: user.identityPermissions ?? [] } : null,
+    liveSelectedTeamId: user.selectedTeamId,
   });
 
   const session = {

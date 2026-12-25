@@ -58,20 +58,33 @@ export function normalizeIdentityPermissions(raw: readonly string[]): Permission
 	return CUSTOMER_PERMISSIONS.filter((permission) => wanted.has(permission));
 }
 
+/** What a customer account may do with this template: read its customer and colleagues, and what the template grants. */
+export function customerPermissions(templatePermissions: readonly string[]): Permission[] {
+	return Array.from(new Set([...CUSTOMER_BASE_PERMISSIONS, ...normalizeIdentityPermissions(templatePermissions)]));
+}
+
+/** The rows that decide what an account is and may do; every reader fetches them and asks accountAccess. */
+export type AccountRows = {
+	/** The keys of its roles. Only `admin` decides anything: the keys of the old fixed roles grant nothing. */
+	roleKeys: readonly string[];
+	/** Its membership, unless the customer is archived. */
+	liveMembership: { teamId: string; templatePermissions: readonly string[] } | null;
+	/** The customer an administrator selected, unless it is archived. */
+	liveSelectedTeamId: string | null;
+};
+
 /**
- * Effective permissions of a session.
- * - platform administrator: its account permissions (all of them);
- * - customer account in its customer: base + identity template;
- * - account without a customer: nothing beyond reading its own profile.
+ * What an account is and may do:
+ * - platform administrator: every permission, in the customer it selected or across all of them;
+ * - customer account: base + identity template, in its customer;
+ * - account without a live customer: nothing beyond reading its own profile.
  */
-export function resolveSessionPermissions(input: {
-	roles: RoleKey[];
-	accountPermissions: Permission[];
-	identityPermissions: readonly string[] | null;
-}): Permission[] {
-	if (input.roles.includes("admin")) return input.accountPermissions;
-	if (!input.identityPermissions) return ["user:read"];
-	return Array.from(new Set([...CUSTOMER_BASE_PERMISSIONS, ...normalizeIdentityPermissions(input.identityPermissions)]));
+export function accountAccess(rows: AccountRows): { roles: RoleKey[]; currentTeamId: string | null; permissions: Permission[] } {
+	if (rows.roleKeys.includes("admin")) return { roles: ["admin"], currentTeamId: rows.liveSelectedTeamId, permissions: [...ALL_PERMISSIONS] };
+	const member = rows.liveMembership;
+	return member
+		? { roles: [], currentTeamId: member.teamId, permissions: customerPermissions(member.templatePermissions) }
+		: { roles: [], currentTeamId: null, permissions: ["user:read"] };
 }
 
 /** Built-in templates are named in the viewer's language; custom ones as typed. */

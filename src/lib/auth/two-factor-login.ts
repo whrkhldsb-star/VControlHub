@@ -3,7 +3,7 @@ import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
 import { clearLoginFailureAsync, isAccountLockedAsync, settleLoginAttemptAsync } from "@/lib/rate-limit";
 import { recordLoginFailureAsync, reserveLoginAttemptAsync } from "./login-lockout";
-import { DEFAULT_ROLE_PERMISSIONS, type RoleKey } from "./rbac";
+import { accountAccess } from "./identity-templates";
 import { createSessionToken, getConfiguredSessionTtlSeconds, verifyPending2faToken } from "./session";
 import { verifyTwoFactorChallenge } from "./two-factor-challenge";
 
@@ -26,7 +26,8 @@ export async function completeTwoFactorLogin(pendingToken: string, code: string,
 			username: true,
 			mustChangePassword: true,
 			currentTeamId: true,
-			teamMembership: { select: { teamId: true, team: { select: { deletedAt: true } } } },
+			currentTeam: { select: { deletedAt: true } },
+			teamMembership: { select: { teamId: true, team: { select: { deletedAt: true } }, identityTemplate: { select: { permissions: true } } } },
 			roles: { select: { role: { select: { key: true } } } },
 		},
 	});
@@ -48,9 +49,12 @@ export async function completeTwoFactorLogin(pendingToken: string, code: string,
 	if (twoFactorLock.locked) {
 		return { ok: false, code: "ACCOUNT_LOCKED" } as const;
 	}
-	const liveRoles = user.roles.map((entry) => entry.role.key).filter((key): key is RoleKey => key in DEFAULT_ROLE_PERMISSIONS);
-	const liveMemberTeamId = user.teamMembership && !user.teamMembership.team.deletedAt ? user.teamMembership.teamId : null;
-	const resolvedTeamId = liveRoles.includes("admin") ? user.currentTeamId : liveMemberTeamId;
+	const membership = user.teamMembership && !user.teamMembership.team.deletedAt ? user.teamMembership : null;
+	const { roles: liveRoles, currentTeamId: resolvedTeamId } = accountAccess({
+		roleKeys: user.roles.map((entry) => entry.role.key),
+		liveMembership: membership && { teamId: membership.teamId, templatePermissions: membership.identityTemplate.permissions },
+		liveSelectedTeamId: user.currentTeam && !user.currentTeam.deletedAt ? user.currentTeamId : null,
+	});
 	const rememberSession = sessionPayload.remember === true;
 	const sessionMaxAge = await getConfiguredSessionTtlSeconds(rememberSession);
 	const attempt = await reserveLoginAttemptAsync(user.username, clientIp);
@@ -82,7 +86,7 @@ export async function completeTwoFactorLogin(pendingToken: string, code: string,
 	}
 	if (!login) {
 		// A platform administrator's failed code is a platform event too (see /api/login), not the selected customer's.
-		const failedAuditTeamId = liveRoles.includes("admin") ? null : liveMemberTeamId;
+		const failedAuditTeamId = liveRoles.includes("admin") ? null : resolvedTeamId;
 		await auditSystemAction("auth.2fa_failed", { userId: sessionPayload.userId, ip: clientIp }, "WARNING", failedAuditTeamId);
 		// Count 2FA misses against the account lockout (same counter the
 		// password stage uses). Without this, a leaked password plus IP
@@ -103,7 +107,7 @@ export async function completeTwoFactorLogin(pendingToken: string, code: string,
 		{ username: user.username, ip: clientIp },
 		undefined,
 		// Platform administrators' sign-ins are platform events (see /api/login).
-		liveRoles.includes("admin") ? null : liveMemberTeamId,
+		liveRoles.includes("admin") ? null : resolvedTeamId,
 	).catch(error => logger.warn("Second-factor login audit unavailable", error));
 
 	await clearLoginFailureAsync(user.username, clientIp).catch(error => logger.warn("Login failure counter cleanup unavailable", error));

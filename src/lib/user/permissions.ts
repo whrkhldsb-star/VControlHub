@@ -3,8 +3,7 @@ import type { SessionPayload } from "@/lib/auth/session";
 import { z } from "zod";
 
 import { writeAuditLog } from "@/lib/auth/audit-log";
-import { getPermissionsFromRoles, type RoleKey } from "@/lib/auth/rbac";
-import { resolveSessionPermissions } from "@/lib/auth/identity-templates";
+import { accountAccess } from "@/lib/auth/identity-templates";
 import { identityTemplateOptions } from "@/lib/auth/identity-template-service";
 import { listLiveCustomerOptions } from "./customer-membership";
 import { prisma } from "@/lib/db";
@@ -79,10 +78,15 @@ export async function getUserPermissions(query: z.infer<typeof permissionQuerySc
   }) : user;
   if (!identity) throw new NotFoundError(apiCopy("apiCopy.user.not.found.4a1793e9"));
 
-  const roles = identity.roles.map((entry) => entry.role.key).filter((key): key is RoleKey => key === "admin");
-  const isAdmin = roles.includes("admin");
-  const membership = isAdmin ? null : identity.teamMembership;
-  const teamId = membership && !membership.team.deletedAt ? membership.teamId : null;
+  const membership = identity.teamMembership;
+  const live = membership && !membership.team.deletedAt ? membership : null;
+  const access = accountAccess({
+    roleKeys: identity.roles.map((entry) => entry.role.key),
+    liveMembership: live && { teamId: live.teamId, templatePermissions: live.identityTemplate.permissions },
+    liveSelectedTeamId: null,
+  });
+  const isAdmin = access.roles.includes("admin");
+  const teamId = access.currentTeamId;
   const scope = { teamId, team: { deletedAt: null }, ...optionFilter(query) };
   const orderBy = [{ name: "asc" }, { id: "asc" }] satisfies Array<{ name?: "asc"; id?: "asc" }>;
   const optionsQuery = { ...query, pageSize: query.pageSize ?? (query.resource ? 25 : undefined) };
@@ -107,11 +111,7 @@ export async function getUserPermissions(query: z.infer<typeof permissionQuerySc
     servers: serverPage.items,
   };
   if (!user) return options;
-  const effectivePermissions = resolveSessionPermissions({
-    roles,
-    accountPermissions: getPermissionsFromRoles(roles),
-    identityPermissions: teamId && membership ? membership.identityTemplate.permissions : null,
-  }).sort();
+  const effectivePermissions = [...access.permissions].sort();
   const visibleServerIds = new Set(options.servers.map((server) => server.id));
   const visibleNodeIds = new Set(options.storageNodes.map((node) => node.id));
 

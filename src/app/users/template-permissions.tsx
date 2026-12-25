@@ -1,7 +1,7 @@
 "use client";
 
 import { Notice } from "@/components/ui-primitives";
-import { resolveSessionPermissions } from "@/lib/auth/identity-templates";
+import { customerPermissions } from "@/lib/auth/identity-templates";
 import { groupPermissionsByDomain, permissionLabelKey } from "@/lib/auth/permission-labels";
 import { useI18n } from "@/lib/i18n/use-locale";
 import type { IdentityTemplateInfo } from "./permission-option-page";
@@ -10,9 +10,7 @@ import type { IdentityTemplateInfo } from "./permission-option-page";
 export function TemplatePermissions({ template }: { template?: IdentityTemplateInfo | null }) {
   const { t } = useI18n();
   if (!template?.permissions) return null;
-  const permissions = resolveSessionPermissions({
-    roles: [], accountPermissions: [], identityPermissions: template.permissions,
-  });
+  const permissions = customerPermissions(template.permissions);
   const groups = groupPermissionsByDomain(permissions);
   const separator = t("common.listSeparator");
   const otherAreas = groups.filter(group => !["storage", "media", "share"].includes(group.domain));

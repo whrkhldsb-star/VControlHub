@@ -199,7 +199,7 @@ describe("POST /api/auth/2fa/verify-login", () => {
 			username: "admin",
 			mustChangePassword: false,
 			currentTeamId: "team_1",
-			teamMembership: { teamId: "team_1", team: { deletedAt: null } },
+			teamMembership: { teamId: "team_1", team: { deletedAt: null }, identityTemplate: { permissions: [] } },
 			roles: [{ role: { key: "viewer" } }],
 		});
 
@@ -214,7 +214,8 @@ describe("POST /api/auth/2fa/verify-login", () => {
 			{
 				userId: "u_1",
 				username: "admin",
-				roles: ["viewer"],
+				// The live membership decides; an old role key grants nothing.
+				roles: [],
 				mustChangePassword: false,
 				currentTeamId: "team_1",
 			},

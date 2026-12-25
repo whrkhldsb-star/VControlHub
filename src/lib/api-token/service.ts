@@ -2,8 +2,7 @@ import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { encodePageCursor, readPageCursor } from "@/lib/http/page-cursor";
 import type { Prisma } from "@prisma/client";
-import { resolveSessionPermissions } from "@/lib/auth/identity-templates";
-import { getPermissionsFromRoles, type RoleKey } from "@/lib/auth/rbac";
+import { accountAccess } from "@/lib/auth/identity-templates";
 import { assertSessionCredentialBinding, assertSessionStillLive, type SessionPayload } from "@/lib/auth/session";
 import { writeAuditLog } from "@/lib/auth/audit-log";
 import { prisma } from "@/lib/db";
@@ -86,19 +85,22 @@ export async function createApiToken(input: {
     const [adminGrant] = await tx.$queryRaw<Array<{ id: string }>>`
       SELECT r.id FROM "UserRole" ur JOIN "Role" r ON r.id = ur."roleId"
       WHERE ur."userId" = ${userId} AND r.key = 'admin' FOR SHARE OF ur, r`;
-    const roles: RoleKey[] = adminGrant ? ["admin"] : [];
-    let identityPermissions: string[] | null = null;
+    let membership: { permissions: string[] } | undefined;
     if (!adminGrant) {
       // Editing a shared template does not touch any user's row.
-      const [membership] = await tx.$queryRaw<Array<{ permissions: string[] }>>`
+      [membership] = await tx.$queryRaw<Array<{ permissions: string[] }>>`
         SELECT template.permissions FROM team_members AS member
         JOIN identity_templates AS template ON template.id = member."identityTemplateId"
         WHERE member."userId" = ${userId} AND member."teamId" = ${teamId}
         FOR SHARE OF member, template`;
       if (!membership) throw new ForbiddenError(t("backend.api-token.activeCustomerRequired"));
-      identityPermissions = membership.permissions;
     }
-    const permissions = resolveSessionPermissions({ roles, accountPermissions: getPermissionsFromRoles(roles), identityPermissions });
+    // The customer is live: it is locked above.
+    const { roles, permissions } = accountAccess({
+      roleKeys: adminGrant ? ["admin"] : [],
+      liveMembership: membership ? { teamId, templatePermissions: membership.permissions } : null,
+      liveSelectedTeamId: teamId,
+    });
     if (!permissions.includes("api-token:manage")) {
       throw new ForbiddenError(t("apiCopy.insufficient.permissions.37e6815b"));
     }

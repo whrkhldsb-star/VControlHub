@@ -7,7 +7,7 @@ import { AppSidebar } from "../app-sidebar";
 import { navItems } from "../nav-items";
 import { ToastProvider } from "../toast-provider";
 import { loadSidebarDeclaredPermissions } from "@/lib/auth/declared-permissions";
-import { BUILTIN_IDENTITY_TEMPLATES, resolveSessionPermissions } from "@/lib/auth/identity-templates";
+import { BUILTIN_IDENTITY_TEMPLATES, customerPermissions } from "@/lib/auth/identity-templates";
 import { SessionGateProvider } from "@/lib/auth/session-context";
 import { gateFromRoles, type SessionGate } from "@/lib/auth/session-gate";
 import { I18nProvider } from "@/lib/i18n/provider";
@@ -214,7 +214,7 @@ describe("AppSidebar permission-gated render", () => {
 
 	it("shows a customer account only the groups it may open a page in, and no platform-only page", async () => {
 		const viewer = BUILTIN_IDENTITY_TEMPLATES.find((template) => template.key === "viewer")!;
-		const permissions = resolveSessionPermissions({ roles: [], accountPermissions: [], identityPermissions: viewer.permissions });
+		const permissions = customerPermissions(viewer.permissions);
 		renderWithGate(gateFromRoles([], permissions, "team_customer"), loadSidebarDeclaredPermissions(navItems.map((item) => item.href)));
 		await expandNavGroup(/^平台运维$/);
 		await expandNavGroup(/^组织与系统$/);

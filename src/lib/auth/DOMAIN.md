@@ -11,7 +11,7 @@ Proof of identity, the live account behind a request, effective permissions and 
 | `service.ts`, `login-lockout.ts`, `two-factor-challenge.ts`, `two-factor-recovery.ts` | Sign-in, lockout, authenticator and recovery-code verification |
 | `session.ts`, `session-revocation-key.ts`, `session-revocation.ts`, `cookie-prefix.ts` | Signed session and pending challenge envelopes, credential binding, sign-out and cookie names |
 | `session-use.ts`, `user-sessions.ts`, `user-agent-label.ts`, `request-device.ts` | The account's list of signed-in devices (`user_sessions`): noting a use, listing, signing one or all others out |
-| `rbac.ts`, `identity-templates.ts`, `authorization.ts` | Permission identifiers, account roles, customer templates and `sessionHasPermission` |
+| `rbac.ts`, `identity-templates.ts`, `authorization.ts` | Permission identifiers, account roles, customer templates, what an account is and may do (`accountAccess`) and `sessionHasPermission` |
 | `api-guard.ts`, `api-session.ts`, `bearer-token.ts`, `bearer-route-policy.ts` | API guard, forced-password gate and scoped API-token authentication |
 | `team-scope.ts`, `command-execution-authz.ts`, `execution-actor.ts` | Prisma/SQL scopes and fresh authority for deferred operations |
 
@@ -21,7 +21,7 @@ Password proof → pending second factor when required → full signed cookie �
 
 ## Invariants
 
-1. **The cookie cannot grant privileges.** `verifySessionToken` checks the signature, issuer, audience, expiry and session identifier (a cookie without one is refused: its holder signs in again), rejects pending-2FA envelopes, then checks the live user, revocation, password fingerprint and session epoch. Rebuild roles and effective permissions from current data. Only a current administrator follows the signed customer selection; other users follow their live membership.
+1. **The cookie cannot grant privileges.** `verifySessionToken` checks the signature, issuer, audience, expiry and session identifier (a cookie without one is refused: its holder signs in again), rejects pending-2FA envelopes, then checks the live user, revocation, password fingerprint and session epoch. Rebuild roles and effective permissions from current data. Only a current administrator follows the signed customer selection; other users follow their live membership. Every reader of an account (this verification, the owner of a token or job, both logins, the issue of an API token and the permissions page) fetches its rows and asks `accountAccess`: `admin` is the only role key that decides anything, and an archived customer, as a membership or a selection, counts as none.
 2. **Spend a challenge once.** `verifyTwoFactorChallenge` consumes a newer TOTP step with a conditional update against the same enabled credential, or atomically removes a matching recovery fingerprint. Session issuance consumes the pending challenge nonce. A valid cryptographic proof alone cannot win a concurrent replay.
 3. **Revocation survives reissue.** `revokeSessionToken` serializes with writes on the user row and stores the sign-in revocation key. `bumpUserSessionEpoch` also revokes the account's API tokens in its transaction. Sensitive writes that recheck a session under lock must honor both the credential binding and sign-out.
 4. **Use the correct guard.** `withApiRoute` checks rate limits, authentication/permissions, optional expected-customer consistency and request schemas before the handler. Writes carrying an expected draft owner also check the owner and supplied customer against that same authenticated session before reading the body. `permissions` is any-of. `requireAuth` alone needs a browser session. Only the password-change route pairs it with `allowMustChangePassword` to accept forced resets and check CSRF before the write. `requireApiSession` returns 401 for missing/invalid credentials and 403 for a forced password change except the explicit final-code recovery path. Database failures during verification propagate and keep the cookie valid.
@@ -34,6 +34,7 @@ Password proof → pending second factor when required → full signed cookie �
 
 ## Tests
 
+- `__tests__/account-access-readers.integration.test.ts` gives the same accounts to all six readers and expects one answer.
 - `__tests__/session.test.ts`, `session-revocation-row-lock.test.ts`, `signout-revocation-and-pending-challenges.test.ts`, `two-factor-replay.test.ts` and `totp-consumption.integration.test.ts` cover identity and replay.
 - `__tests__/signed-in-devices.integration.test.ts` and `user-agent-label.test.ts` cover the list of signed-in devices.
 - `__tests__/api-guard.test.ts`, `bearer-token.test.ts`, `platform-admin-boundary.test.ts`, `team-scope.test.ts`, `server-scope-sql-parity.integration.test.ts`, `platform-only-surfaces.test.ts`, `archived-resources.integration.test.ts` and `command-execution-authz.test.ts` cover access. `../__tests__/external-persisted-contracts.test.ts` freezes permission keys and login routes.

@@ -7,10 +7,10 @@ import { ValidationError } from "@/lib/errors";
 import { hashPassword, verifyPassword } from "./password";
 import { validatePasswordPolicy } from "./password-policy";
 import { changePasswordSchema, loginSchema, type ChangePasswordInput, type LoginInput } from "./schema";
-import { DEFAULT_ROLE_PERMISSIONS, getPermissionsFromRoles, type Permission, type RoleKey } from "./rbac";
+import type { Permission, RoleKey } from "./rbac";
 import type { UserPreferences } from "@/lib/settings/user-preferences";
 import { normalizeUserPreferencesForSession } from "./user-preferences";
-import { resolveSessionPermissions } from "./identity-templates";
+import { accountAccess } from "./identity-templates";
 import { assertSessionCredentialBinding, captureSessionCredentialBinding, revokeUserApiTokens, verifiedSessionExpiresAt, type SessionCredentialBinding, type SessionPayload } from "./session";
 import { t } from "@/lib/i18n/service-translations";
 
@@ -82,10 +82,6 @@ export async function reservePasswordChangeAttempt(userId: string): Promise<{ se
 // admin-forced resets) distributes a credential somebody else already knows,
 // so the flag must only ever be cleared by the owner setting a new password.
 
-function deriveRoleKeys(keys: string[]): RoleKey[] {
- return keys.filter((key): key is RoleKey => key in DEFAULT_ROLE_PERMISSIONS);
-}
-
 /**
  * Fixed cost-12 bcrypt hash of a random placeholder. Compared against when a
  * username does not exist so failed logins take the same time whether or not
@@ -105,6 +101,7 @@ export async function authenticateUser(input: LoginInput): Promise<Authenticated
  where: { username: payload.username },
  include: {
  teamMembership: { select: { teamId: true, team: { select: { deletedAt: true } }, identityTemplate: { select: { permissions: true } } } },
+ currentTeam: { select: { deletedAt: true } },
  roles: {
  include: {
  role: true,
@@ -150,14 +147,12 @@ export async function authenticateUser(input: LoginInput): Promise<Authenticated
    user.mustChangePassword = mustChangePassword;
  }
 
- const assignedRoleKeys = user.roles.map((entry) => entry.role.key);
- const roleKeys = deriveRoleKeys(assignedRoleKeys);
- // Same resolution as the session, so the login redirect matches the guards.
+ // Same rows and the same answer as the session, so the login redirect matches the guards.
  const membership = user.teamMembership && !user.teamMembership.team.deletedAt ? user.teamMembership : null;
- const permissions = resolveSessionPermissions({
-   roles: roleKeys,
-   accountPermissions: getPermissionsFromRoles(roleKeys),
-   identityPermissions: membership ? membership.identityTemplate.permissions : null,
+ const { roles: roleKeys, currentTeamId, permissions } = accountAccess({
+   roleKeys: user.roles.map((entry) => entry.role.key),
+   liveMembership: membership && { teamId: membership.teamId, templatePermissions: membership.identityTemplate.permissions },
+   liveSelectedTeamId: user.currentTeam && !user.currentTeam.deletedAt ? user.currentTeamId : null,
  });
 
  return {
@@ -174,7 +169,7 @@ export async function authenticateUser(input: LoginInput): Promise<Authenticated
    roles: roleKeys,
    permissions,
  }),
- currentTeamId: roleKeys.includes("admin") ? user.currentTeamId : (membership?.teamId ?? null),
+ currentTeamId,
  credentialBinding: captureSessionCredentialBinding(user),
  };
 }

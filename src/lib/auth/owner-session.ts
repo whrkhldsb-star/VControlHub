@@ -1,6 +1,5 @@
 import type { Prisma } from "@prisma/client";
-import { DEFAULT_ROLE_PERMISSIONS, getPermissionsFromRoles, type RoleKey } from "./rbac";
-import { resolveSessionPermissions } from "./identity-templates";
+import { accountAccess } from "./identity-templates";
 import type { SessionPayload } from "./session";
 import { prisma } from "@/lib/db";
 
@@ -26,29 +25,20 @@ export async function loadApiTokenOwnerSession(
 	if (!user || user.status === "DISABLED" || user.mustChangePassword) {
 		return null;
 	}
-	const assignedRoleKeys = user.roles.map((entry) => entry.role.key);
-	const roles = assignedRoleKeys.filter(
-		(key): key is RoleKey => key in DEFAULT_ROLE_PERMISSIONS,
-	);
-	const accountPermissions = getPermissionsFromRoles(roles);
-	const isAdmin = roles.includes("admin");
+	const roleKeys = user.roles.map((entry) => entry.role.key);
 	const membership = user.teamMembership && !user.teamMembership.team.deletedAt ? user.teamMembership : null;
 	// Bearer/WebDAV credentials carry an immutable customer. Removing the owner
 	// from it, or deleting the customer, invalidates the credential at once.
-	let currentTeamId: string | null;
-	if (isAdmin) {
-		const teamId = boundTeamId ?? user.currentTeamId;
-		const team = teamId ? await db.team.findUnique({ where: { id: teamId }, select: { deletedAt: true } }) : null;
-		currentTeamId = team && !team.deletedAt ? teamId : null;
-	} else {
-		currentTeamId = membership && (!boundTeamId || membership.teamId === boundTeamId) ? membership.teamId : null;
-	}
-	if (boundTeamId && currentTeamId !== boundTeamId) return null;
-	const permissions = resolveSessionPermissions({
-		roles,
-		accountPermissions,
-		identityPermissions: !isAdmin && membership ? membership.identityTemplate.permissions : null,
+	const selectedTeamId = boundTeamId ?? user.currentTeamId;
+	const selected = roleKeys.includes("admin") && selectedTeamId
+		? await db.team.findUnique({ where: { id: selectedTeamId }, select: { deletedAt: true } })
+		: null;
+	const { roles, currentTeamId, permissions } = accountAccess({
+		roleKeys,
+		liveMembership: membership && { teamId: membership.teamId, templatePermissions: membership.identityTemplate.permissions },
+		liveSelectedTeamId: selected && !selected.deletedAt ? selectedTeamId : null,
 	});
+	if (boundTeamId && currentTeamId !== boundTeamId) return null;
 	return {
 		userId: user.id,
 		username: user.username,

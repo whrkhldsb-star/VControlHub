@@ -154,10 +154,11 @@ describe("session auth helpers", () => {
       currentTeamId: null,
     });
 
+    // The live row decides: the cookie's administrator is not one, and an old role key grants nothing.
     await expect(verifySessionToken(token)).resolves.toMatchObject({
       userId: "u_1",
       username: "admin",
-      roles: ["viewer"],
+      roles: [],
       mustChangePassword: false,
       currentTeamId: null,
     });
