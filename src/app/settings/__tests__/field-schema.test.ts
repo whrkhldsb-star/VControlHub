@@ -141,12 +141,6 @@ describe("SMTP dynamic schema", () => {
     expect(tone).toBe("success");
   });
 
-  it("disables connection fields when smtp is off and enables them when on", () => {
-    const hostField = smtp.fields.find((f) => f.key === "smtp.host")!;
-    expect(hostField.disabled?.(baseSettings)).toBe(true);
-    expect(hostField.disabled?.(enabledSettings)).toBe(false);
-  });
-
   it("says the same about the port whether smtp is on or off", () => {
     // A channel that is off shows only its header: no hint says its fields can be edited later.
     const portField = smtp.fields.find((f) => f.key === "smtp.port")!;

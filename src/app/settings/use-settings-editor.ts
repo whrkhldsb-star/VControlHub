@@ -135,8 +135,9 @@ export function useSettingsEditor(initialSettings: Record<string, string>) {
     setSettings((prev) => ({ ...prev, [key]: value }));
     // A token proves the keys it was issued for; edited keys need a new one.
     if (TURNSTILE_KEYS.has(key)) setTurnstileToken(null);
-    // An edited field is no longer marked; the section's notice goes with its last mark.
+    // An edited field is no longer marked; the section's notice goes with its last mark, or when it is switched off.
     setFailure((prev) => {
+      if (prev && SETTINGS_SCHEMA.find((section) => section.id === prev.sectionId)?.headerSwitchKey === key) return null;
       if (!prev || !(key in prev.fields)) return prev;
       const { [key]: _corrected, ...fields } = prev.fields;
       return Object.keys(fields).length > 0 || prev.message ? { ...prev, fields } : null;
@@ -145,20 +146,27 @@ export function useSettingsEditor(initialSettings: Record<string, string>) {
 
   async function handleSave(section: SectionDef) {
     const sectionKeys = getSectionSaveKeys(section).filter((key) => !key.startsWith("runtime.") || settings[key] !== undefined);
-    const keys = sectionKeys.filter((key) => (settings[key] ?? "") !== (baselineSettings[key] ?? ""));
+    const off = section.headerSwitchKey !== undefined && settings[section.headerSwitchKey] !== "true";
     const invalid: Record<string, string> = {};
+    const dropped: Record<string, string> = {};
     for (const key of sectionKeys) {
       const field = section.fields.find((f) => f.key === key);
       const refused = field?.validate?.(settings[key] ?? "", settings);
-      if (field && refused) invalid[key] = t(refused.key, { ...refused.params, label: t(field.labelKey) });
+      if (!field || !refused) continue;
+      // Of a channel that is switched off nothing wrong is saved, and nothing is left to correct: the field goes back.
+      if (off) dropped[key] = baselineSettings[key] ?? "";
+      else invalid[key] = t(refused.key, { ...refused.params, label: t(field.labelKey) });
     }
     if (Object.keys(invalid).length > 0) {
       setFailure({ sectionId: section.id, fields: invalid });
       return;
     }
+    const values = { ...settings, ...dropped };
+    setSettings((prev) => ({ ...prev, ...dropped }));
+    const keys = sectionKeys.filter((key) => (values[key] ?? "") !== (baselineSettings[key] ?? ""));
     if (keys.length === 0) return;
     // Turnstile on with keys never seen to work would refuse every sign-in: the check comes first.
-    const probeToken = keys.some((key) => TURNSTILE_KEYS.has(key)) && turnstileProbeRequired(settings, baselineSettings)
+    const probeToken = keys.some((key) => TURNSTILE_KEYS.has(key)) && turnstileProbeRequired(values, baselineSettings)
       ? turnstileToken
       : undefined;
     if (probeToken === null) {
@@ -169,7 +177,7 @@ export function useSettingsEditor(initialSettings: Record<string, string>) {
     // show the confirm modal before performing the save.
     const pendingForSection = getPendingChanges(
       [section],
-      settings,
+      values,
       baselineSettings,
     );
     const highChanges = pendingForSection.filter(
@@ -181,7 +189,7 @@ export function useSettingsEditor(initialSettings: Record<string, string>) {
       try {
         const payload: Record<string, string> = {};
         for (const k of keys) {
-          payload[k] = settings[k] ?? "";
+          payload[k] = values[k] ?? "";
         }
         try {
           await api.patch("/api/settings", probeToken ? { ...payload, turnstileProbeToken: probeToken } : payload);

@@ -30,7 +30,6 @@ export const PUSH_SETTINGS_SECTIONS: SectionDef[] = [
         labelKey: "settingsClient.field.wechat.service.label",
         type: "select",
         defaultValue: "serverchan",
-        disabled: isWeChatOff,
         options: [
           { value: "serverchan", labelKey: "settingsClient.option.wechat.serverchan" },
           { value: "pushplus", labelKey: "settingsClient.option.wechat.pushplus" },
@@ -43,7 +42,6 @@ export const PUSH_SETTINGS_SECTIONS: SectionDef[] = [
         type: "password",
         placeholderKey: "settingsClient.field.wechat.key.placeholder",
         autoComplete: "off",
-        disabled: isWeChatOff,
         helperTextKey: (s) => KEY_HELPERS[parseWeChatService(s["wechat.service"])],
         riskLevel: "high",
         validate: (value) => (value && value !== "***" && !PUSH_KEY_PATTERN.test(pushKeyFrom(value)) ? { key: "settingsClient.validate.wechat.key.invalid" } : null),
@@ -68,7 +66,6 @@ export const PUSH_SETTINGS_SECTIONS: SectionDef[] = [
         type: "text",
         placeholderKey: "settingsClient.field.qq.appId.placeholder",
         autoComplete: "off",
-        disabled: isQqOff,
         helperTextKey: "settingsClient.field.qq.appId.helper",
         validate: (value) => (/^\d{0,20}$/.test(value.trim()) ? null : { key: "settingsClient.validate.qq.appId.invalid" }),
       },
@@ -78,7 +75,6 @@ export const PUSH_SETTINGS_SECTIONS: SectionDef[] = [
         type: "password",
         placeholderKey: "settingsClient.field.qq.appSecret.placeholder",
         autoComplete: "off",
-        disabled: isQqOff,
         helperTextKey: "settingsClient.field.qq.appSecret.helper",
         riskLevel: "high",
       },
@@ -87,7 +83,6 @@ export const PUSH_SETTINGS_SECTIONS: SectionDef[] = [
         labelKey: "settingsClient.field.qq.openId.label",
         type: "textarea",
         placeholderKey: "settingsClient.field.qq.openId.placeholder",
-        disabled: isQqOff,
         helperTextKey: "settingsClient.field.qq.openId.helper",
         validate: (value) => {
           const invalid = value.split(/[\n,;，；]+/).map((id) => id.trim()).filter(Boolean).find((id) => !QQ_OPEN_ID_PATTERN.test(id));

@@ -1,4 +1,4 @@
-import { isSmtpDisabled, isTelegramDisabled, isValidEmail, parseInteger, type SectionDef } from "./field-schema-core";
+import { isValidEmail, parseInteger, type SectionDef } from "./field-schema-core";
 import { SMTP_PORT } from "@/lib/settings/field-predicates";
 
 export const NOTIFICATION_SETTINGS_SECTIONS: SectionDef[] = [
@@ -22,7 +22,6 @@ export const NOTIFICATION_SETTINGS_SECTIONS: SectionDef[] = [
         labelKey: "settingsClient.field.smtp.host.label",
         type: "text",
         placeholderKey: "settingsClient.field.smtp.host.placeholder",
-        disabled: isSmtpDisabled,
       },
       {
         key: "smtp.port",
@@ -31,7 +30,6 @@ export const NOTIFICATION_SETTINGS_SECTIONS: SectionDef[] = [
         placeholderKey: "settingsClient.field.smtp.port.placeholder",
         min: SMTP_PORT.min,
         max: SMTP_PORT.max,
-        disabled: isSmtpDisabled,
         helperTextKey: "settingsClient.field.smtp.port.helper.enabled",
         validate: (value) => parseInteger(value || String(SMTP_PORT.defaultValue), SMTP_PORT.min, SMTP_PORT.max),
       },
@@ -40,7 +38,6 @@ export const NOTIFICATION_SETTINGS_SECTIONS: SectionDef[] = [
         labelKey: "settingsClient.field.smtp.requireTls.label",
         type: "switch",
         defaultValue: "false",
-        disabled: isSmtpDisabled,
         helperTextKey: "settingsClient.field.smtp.requireTls.helper",
         riskLevel: "medium",
       },
@@ -50,7 +47,6 @@ export const NOTIFICATION_SETTINGS_SECTIONS: SectionDef[] = [
         type: "text",
         placeholderKey: "settingsClient.field.smtp.user.placeholder",
         autoComplete: "off",
-        disabled: isSmtpDisabled,
       },
       {
         key: "smtp.pass",
@@ -58,7 +54,6 @@ export const NOTIFICATION_SETTINGS_SECTIONS: SectionDef[] = [
         type: "password",
         placeholderKey: "settingsClient.field.smtp.pass.placeholder",
         autoComplete: "new-password",
-        disabled: isSmtpDisabled,
         riskLevel: "high",
       },
       {
@@ -66,7 +61,6 @@ export const NOTIFICATION_SETTINGS_SECTIONS: SectionDef[] = [
         labelKey: "settingsClient.field.smtp.from.label",
         type: "text",
         placeholderKey: "settingsClient.field.smtp.from.placeholder",
-        disabled: isSmtpDisabled,
         helperTextKey: "settingsClient.field.smtp.from.helper.enabled",
         validate: (value) => (value.trim() && !isValidEmail(value.trim()) ? { key: "settingsClient.validate.smtp.from.invalid" } : null),
       },
@@ -75,7 +69,6 @@ export const NOTIFICATION_SETTINGS_SECTIONS: SectionDef[] = [
         labelKey: "settingsClient.field.smtp.alertRecipients.label",
         type: "textarea",
         placeholderKey: "settingsClient.field.smtp.alertRecipients.placeholder",
-        disabled: isSmtpDisabled,
         helperTextKey: "settingsClient.field.smtp.alertRecipients.helper.enabled",
         validate: (value) => {
           const recipients = value.split(/[\n,;，；]+/).map((item) => item.trim()).filter(Boolean);
@@ -105,7 +98,6 @@ export const NOTIFICATION_SETTINGS_SECTIONS: SectionDef[] = [
         type: "password",
         placeholderKey: "settingsClient.field.telegram.botToken.placeholder",
         autoComplete: "off",
-        disabled: isTelegramDisabled,
         helperTextKey: "settingsClient.field.telegram.botToken.helper.enabled",
         riskLevel: "high",
       },
@@ -114,15 +106,13 @@ export const NOTIFICATION_SETTINGS_SECTIONS: SectionDef[] = [
         labelKey: "settingsClient.field.telegram.chatId.label",
         type: "textarea",
         placeholderKey: "settingsClient.field.telegram.chatId.placeholder",
-        disabled: isTelegramDisabled,
         helperTextKey: "settingsClient.field.telegram.chatId.helper.enabled",
         validate: (value, settings) => {
-          if (isTelegramDisabled(settings)) return null;
           const tokens = value
             .split(/[\n,;，；]+/)
             .map((item) => item.trim())
             .filter(Boolean);
-          if (tokens.length === 0) return { key: "settingsClient.validate.telegram.chatId.required" };
+          if (tokens.length === 0) return settings["telegram.enabled"] === "true" ? { key: "settingsClient.validate.telegram.chatId.required" } : null;
           const invalid = tokens.find(
             (token) => !/^-?\d+$/.test(token) && !/^@[A-Za-z0-9_]{4,}$/.test(token),
           );

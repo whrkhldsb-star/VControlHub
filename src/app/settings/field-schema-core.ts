@@ -114,5 +114,3 @@ export function runtimeNumber(key: RuntimeSettingKey, riskLevel: FieldRiskLevel 
 /** View metadata supplied by the settings shell. It is never a schema/save key. */
 export const AI_POLICY_EDITABLE = "$ui.aiPolicyEditable";
 
-export const isSmtpDisabled = (s: Record<string, string>) => s["smtp.enabled"] !== "true";
-export const isTelegramDisabled = (s: Record<string, string>) => s["telegram.enabled"] !== "true";

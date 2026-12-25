@@ -354,6 +354,27 @@ describe("SettingsClient", () => {
     expect(smtp.getByLabelText("SMTP 服务器")).toHaveValue("smtp.example.com");
   });
 
+  it("switches a channel off whatever half-typed value it holds, and does not save that value", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.patch).mockResolvedValueOnce({ success: true });
+    render(<SettingsClient visibleSectionIds={["smtp"]} settings={{ "smtp.enabled": "true", "smtp.host": "smtp.example.com", "smtp.port": "587", "smtp.from": "ops@example.com" }} />);
+    const smtp = within(document.getElementById("smtp")!);
+    fireEvent.change(smtp.getByLabelText("发件人地址"), { target: { value: "bad" } });
+    fireEvent.change(smtp.getByLabelText("SMTP 服务器"), { target: { value: "mail.example.com" } });
+    await user.click(smtp.getByRole("button", { name: "保存" }));
+    expect(smtp.getByLabelText("发件人地址")).toHaveAttribute("aria-invalid", "true");
+    expect(api.patch).not.toHaveBeenCalled();
+
+    await user.click(smtp.getByRole("switch", { name: "启用 SMTP" }));
+    expect(smtp.queryByText("有 1 项填写有误，请修正后再保存")).not.toBeInTheDocument();
+    await user.click(smtp.getByRole("button", { name: "保存" }));
+
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith("/api/settings", { "smtp.enabled": "false", "smtp.host": "mail.example.com" }));
+    await user.click(smtp.getByRole("switch", { name: "启用 SMTP" }));
+    expect(smtp.getByLabelText("发件人地址")).toHaveValue("ops@example.com");
+    expect(smtp.getByLabelText("SMTP 服务器")).toHaveValue("mail.example.com");
+  });
+
   it("validates runtime number bounds before saving", async () => {
     const user = userEvent.setup();
     vi.mocked(api.patch).mockResolvedValueOnce({ success: true });

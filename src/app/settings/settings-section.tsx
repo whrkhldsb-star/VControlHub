@@ -102,8 +102,6 @@ export function SchemaDrivenSection({
   const switchField = section.headerSwitchKey ? section.fields.find((f) => f.key === section.headerSwitchKey) : undefined;
   const on = !switchField || settings[switchField.key] === "true";
   const pendingChanges = getPendingChanges([section], settings, initialSettings);
-  // A refusal of a field shows that field even while the section is off: a mark nobody can see fixes nothing.
-  const showFields = on || Object.keys(fieldErrors ?? {}).length > 0;
   // Switching a section off is a change to save, so Save stays while there is one.
   const showFooter = getSectionSaveKeys(section).length > 0 && (on || pendingChanges.length > 0 || Boolean(saveError));
   const Body = section.asForm ? "form" : "div";
@@ -140,7 +138,7 @@ export function SchemaDrivenSection({
         />
       ) : undefined}
     >
-      {showFields ? (
+      {on ? (
         <Body className="space-y-4" {...(section.asForm ? { onSubmit: (event: React.FormEvent) => event.preventDefault() } : {})}>
           {section.noticeBannerKey ? <Notice tone="info" compact>{t(section.noticeBannerKey)}</Notice> : null}
           <FormGrid>
