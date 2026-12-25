@@ -89,7 +89,7 @@ export function AiOpsPageClient({
   const [logsPage, setLogsPage] = useState(0);
   const [totalLogs, setTotalLogs] = useState(initialTotal);
   const [hasMoreLogs, setHasMoreLogs] = useState(initialHasMore);
-  const [loadingLogs, setLoadingLogs] = useState(false);
+  const [targetPage, setTargetPage] = useState(0);
   const [summary, setSummary] = useState<AiOpsSummary>(initialSummary);
   const [settings, setSettings] = useState<AiOpsSettings>(initialSettings);
   const [modeFilter, setModeFilter] = useState<"all" | AiOpsMode>("all");
@@ -117,76 +117,62 @@ export function AiOpsPageClient({
     requestAnimationFrame(() => document.getElementById("ai-ops-detail")?.scrollIntoView?.({ block: "start" }));
   };
   const [executing, setExecuting] = useState<string | null>(null);
-  // Only the latest load may write the list: an earlier filter's answer
-  // arriving late replaced the list under the newer filter.
-  const latestLoad = useRef(0);
-  const browse = () => {
-    selectionVersion.current += 1;
-    setFocusedId(null);
-  };
-  const loadLogsPage = useCallback(async (targetPage: number, jobId?: string) => {
-    const load = ++latestLoad.current;
-    setLoadingLogs(true);
-    try {
-      const params = new URLSearchParams();
-      if (modeFilter !== "all") params.set("mode", modeFilter);
-      if (statusFilter !== "all") params.set("status", statusFilter);
-      if (triggerFilter !== "all") params.set("triggerType", triggerFilter);
-      params.set("limit", "20");
-      params.set("offset", String(targetPage * 20));
+  const params = new URLSearchParams();
+  if (modeFilter !== "all") params.set("mode", modeFilter);
+  if (statusFilter !== "all") params.set("status", statusFilter);
+  if (triggerFilter !== "all") params.set("triggerType", triggerFilter);
+  params.set("limit", "20");
+  params.set("offset", String(targetPage * 20));
+
+  // A scan asks for its own job status alongside the current page of logs.
+  const requestedJob = useRef<string | undefined>(undefined);
+  const { loading: loadingLogs, reloadWithResult, reload: retryPage } = useApiResource({
+    key: params.toString(),
+    initialData: {
+      logsBody: { logs: initialLogs, total: initialTotal, hasMore: initialHasMore },
+      summaryBody: { summary: initialSummary },
+      jobId: undefined,
+    },
+    fetcher: async (signal) => {
+      const jobId = requestedJob.current;
+      requestedJob.current = undefined;
       const [logsBody, summaryBody] = await Promise.all([
-        api.get<{ logs: AiOpsLogRecord[]; total: number; hasMore: boolean }>(`/api/ai/ops/logs?${params.toString()}`),
+        api.get<{ logs: AiOpsLogRecord[]; total: number; hasMore: boolean }>(`/api/ai/ops/logs?${params}`, { signal }),
         api.get<{ summary: AiOpsSummary; jobStatus?: string | null; logId?: string | null }>(
           jobId ? `/api/ai/ops/summary?jobId=${encodeURIComponent(jobId)}` : "/api/ai/ops/summary",
+          { signal },
         ),
       ]);
-      if (load !== latestLoad.current) return null;
+      return { logsBody, summaryBody, jobId };
+    },
+    onSuccess: ({ logsBody, summaryBody }) => {
       setLogs(logsBody.logs);
       setLogsPage(targetPage);
       setTotalLogs(logsBody.total);
       setHasMoreLogs(logsBody.hasMore);
       setSummary(summaryBody.summary);
       setSelectedLogId((prev) =>
-        prev && logsBody.logs.some((l) => l.id === prev)
-          ? prev
-          : (logsBody.logs[0]?.id ?? null),
+        prev && logsBody.logs.some((log) => log.id === prev) ? prev : (logsBody.logs[0]?.id ?? null),
       );
-      return summaryBody;
-    } catch (error) {
-      if (load !== latestLoad.current) return null;
-      addToast("error", describeFailure(t("aiOpsPage.actions.loadFailed"), error));
-      return null;
-    } finally {
-      if (load === latestLoad.current) setLoadingLogs(false);
-    }
-  }, [modeFilter, statusFilter, triggerFilter, addToast, t]);
-
-  const reload = useCallback(
-    async (jobId?: string) => loadLogsPage(logsPage, jobId),
-    [loadLogsPage, logsPage],
-  );
-
-  // Refetch when filters change. Skip the initial mount so the
-  // server-provided initial data stays as-is (avoids a redundant round
-  // trip on first paint and the React 19 set-state-in-effect warning).
-  const isFirstRender = useRef(true);
-  useEffect(() => {
-    if (isFirstRender.current) {
-      isFirstRender.current = false;
-      return;
-    }
-    void loadLogsPage(0);
-  }, [loadLogsPage]);
+    },
+    onError: (error) => addToast("error", describeFailure(t("aiOpsPage.actions.loadFailed"), error)),
+  });
+  const browse = (page?: number) => {
+    selectionVersion.current += 1;
+    setFocusedId(null);
+    if (page === targetPage) void retryPage();
+    setTargetPage(page ?? 0);
+  };
+  const reload = useCallback(async (jobId?: string) => {
+    requestedJob.current = jobId;
+    const result = await reloadWithResult().catch(() => undefined);
+    return result?.jobId === jobId ? result?.summaryBody : undefined;
+  }, [reloadWithResult]);
 
   // Filtered logs may show older or unrelated scans. Follow the actual queued job.
   const scanWatch = useRef<number | null>(null);
   const scanWatchGen = useRef(0);
   const mountedRef = useRef(true);
-  // The list as it is filtered and paged now, not as it was when the scan was requested.
-  const reloadNow = useRef(reload);
-  useEffect(() => {
-    reloadNow.current = reload;
-  }, [reload]);
   useEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -201,7 +187,7 @@ export function AiOpsPageClient({
     if (scanWatch.current !== null) window.clearTimeout(scanWatch.current);
     const look = async () => {
       scanWatch.current = null;
-      const result = await reloadNow.current(jobId);
+      const result = await reload(jobId);
       const status = result?.jobStatus;
       if (!mountedRef.current || gen !== scanWatchGen.current) return;
       if (status === "FAILED" || status === "CANCELLED") {
@@ -223,7 +209,7 @@ export function AiOpsPageClient({
       }
     };
     scanWatch.current = window.setTimeout(() => { void look(); }, SCAN_RESULT_POLL_MS);
-  }, [addToast, t]);
+  }, [addToast, t, reload]);
 
   const triggerScan = useCallback(async () => {
     if (!canManage) return;
@@ -238,7 +224,7 @@ export function AiOpsPageClient({
           ? t("aiOpsPage.actions.scanQueued")
           : t("aiOpsPage.actions.scanning"),
       );
-      await reloadNow.current();
+      await reload();
       if (body.triggered && body.jobId && mountedRef.current) {
         setFinishedId(null);
         watchForScanResult(body.jobId, selection);
@@ -248,7 +234,7 @@ export function AiOpsPageClient({
     } finally {
       setScanning(false);
     }
-  }, [canManage, addToast, t, watchForScanResult]);
+  }, [canManage, addToast, t, watchForScanResult, reload]);
 
   const saveSettings = useCallback(async (reauthorize = false) => {
     if (!canManage) return;
@@ -282,8 +268,8 @@ export function AiOpsPageClient({
   });
   const selectedLog = extra?.log ?? row;
   const reloadSelection = useCallback(async () => {
-    await Promise.all([reloadNow.current(), remoteId && reloadExtra()]);
-  }, [remoteId, reloadExtra]);
+    await Promise.all([reload(), remoteId && reloadExtra()]);
+  }, [remoteId, reloadExtra, reload]);
 
   const executeAction = useCallback(
     async (logId: string, actionId: string) => {
@@ -394,8 +380,8 @@ export function AiOpsPageClient({
         ) : undefined}
         selectedLogId={focusedId ?? selectedLogId}
         setSelectedLogId={selectLog}
-        onPrevious={() => { browse(); void loadLogsPage(logsPage - 1); }}
-        onNext={() => { browse(); void loadLogsPage(logsPage + 1); }}
+        onPrevious={() => browse(logsPage - 1)}
+        onNext={() => browse(logsPage + 1)}
         t={t}
       />
       {extraError && <Notice tone="danger">{extraError}</Notice>}

@@ -363,7 +363,7 @@ describe("AiOpsPageClient conditional render audit", () => {
 
     await user.click(screen.getByRole("button", { name: "下一页" }));
     await waitFor(() => {
-      expect(api.get).toHaveBeenCalledWith(expect.stringContaining("offset=20"));
+      expect(api.get).toHaveBeenCalledWith(expect.stringContaining("offset=20"), { signal: expect.any(AbortSignal) });
       expect(screen.getByText("显示 21–21，共 21 条")).toBeInTheDocument();
     });
   });
@@ -522,8 +522,7 @@ describe("AiOpsPageClient conditional render audit", () => {
     await user.selectOptions(status, "error");
     const rowStatuses = () => screen.queryAllByRole("row").slice(1).map((row) => row.querySelectorAll("td")[3]?.textContent);
     await waitFor(() => expect(rowStatuses()).toEqual(["失败"]));
-    releaseOk();
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await act(async () => releaseOk());
     expect(rowStatuses()).toEqual(["失败"]);
   });
 });
