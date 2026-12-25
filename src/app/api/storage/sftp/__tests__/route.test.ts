@@ -175,22 +175,36 @@ describe("/api/storage/sftp", () => {
     mockSftpNode();
     listRemoteDirectoryMock.mockResolvedValueOnce([]);
 
-    const response = await GET(request("/logs/../reports"));
+    const response = await GET(request("/logs//reports/"));
 
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({
-      remotePath: "/logs/../reports",
+      remotePath: "/logs//reports/",
     });
     expect(listRemoteDirectoryMock).toHaveBeenCalledWith(
-      expect.objectContaining({ remotePath: "/data/files/reports" }),
+      expect.objectContaining({ remotePath: "/data/files/logs/reports" }),
     );
     expect(assertStorageAccessMock).toHaveBeenCalledWith(
       expect.objectContaining({
         storageNodeId: "node_1",
-        relativePath: "reports",
+        relativePath: "logs/reports",
         operation: "read",
       }),
     );
+  });
+
+  it("refuses a parent segment before asking for access or opening a connection", async () => {
+    vi.clearAllMocks();
+    requireApiPermissionMock.mockResolvedValueOnce({
+      session: { userId: "u_1", username: "alice", roles: ["admin"], currentTeamId: null },
+    });
+    mockSftpNode();
+
+    const response = await GET(request("/logs/../reports"));
+
+    expect(response.status).toBe(400);
+    expect(assertStorageAccessMock).not.toHaveBeenCalled();
+    expect(listRemoteDirectoryMock).not.toHaveBeenCalled();
   });
 
   it("decrypts password-based VPS credentials before listing a remote directory", async () => {

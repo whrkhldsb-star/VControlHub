@@ -57,7 +57,8 @@ vi.mock("@/lib/db", () => ({
 }));
 vi.mock("@/lib/concurrency/advisory-lock", () => ({ acquireAdvisoryLock: vi.fn(async () => async () => undefined) }));
 vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.audit }));
-vi.mock("@/lib/i18n/service-translations", () => ({
+vi.mock("@/lib/i18n/service-translations", async (original) => ({
+  ...(await original<typeof import("@/lib/i18n/service-translations")>()),
   t: (key: string, vars?: Record<string, string>) => (vars ? `${key} ${JSON.stringify(vars)}` : key),
 }));
 vi.mock("../terminal-handover", () => ({ drainTerminalSessions: vi.fn() }));
