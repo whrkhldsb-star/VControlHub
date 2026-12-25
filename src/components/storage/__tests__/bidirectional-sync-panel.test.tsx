@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
@@ -49,6 +49,30 @@ describe("BidirectionalSyncPanel", () => {
       "/api/sync-jobs",
       expect.objectContaining({ method: "GET" }),
     );
+  });
+
+  it("keeps following the running page when an older refresh finishes late", async () => {
+    const previous = Promise.withResolvers<Response>();
+    const job = { id: "second", name: "Copy in progress", status: "RUNNING", sourceServer: servers[0], targetServer: servers[1] };
+    vi.mocked(globalThis.fetch)
+      .mockResolvedValueOnce(jsonResponse({ jobs: [], nextCursor: "more" }))
+      .mockReturnValueOnce(previous.promise)
+      .mockResolvedValueOnce(jsonResponse({ jobs: [job] }))
+      .mockResolvedValueOnce(jsonResponse({ jobs: [{ ...job, status: "IDLE", name: "Copy done" }] }));
+    renderWithI18n(<BidirectionalSyncPanel canManage={false} servers={servers} />);
+    const next = await screen.findByRole("button", { name: "下一页同步任务" });
+    fireEvent.click(screen.getByRole("button", { name: "刷新" }));
+    vi.useFakeTimers();
+    try {
+      await act(async () => { fireEvent.click(next); });
+      expect(screen.getByText("Copy in progress")).toBeVisible();
+      await act(async () => { previous.resolve(jsonResponse({ jobs: [] })); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+      expect(globalThis.fetch).toHaveBeenCalledTimes(4);
+      expect(screen.getByText("Copy done")).toBeVisible();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("creates through the unified API client and refreshes the list", async () => {

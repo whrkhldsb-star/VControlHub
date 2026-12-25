@@ -37,15 +37,15 @@ export function BidirectionalSyncPanel({ servers, canManage }: { canManage: bool
 
   const [pages, setPages] = useState<string[]>([]);
   const cursor = pages.at(-1);
-  const fetchJobs = useCallback(async () => {
-    const data = await api.get<{ jobs?: SyncJobRow[]; nextCursor?: string | null }>(`/api/sync-jobs${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`);
-    const jobs = data.jobs ?? [];
-    setHasRunning(jobs.some((job) => job.status === "RUNNING"));
-    return { jobs, nextCursor: data.nextCursor, cursor };
+  const fetchJobs = useCallback(async (signal: AbortSignal) => {
+    const url = cursor ? `/api/sync-jobs?cursor=${encodeURIComponent(cursor)}` : "/api/sync-jobs";
+    const data = await api.get<{ jobs?: SyncJobRow[]; nextCursor?: string | null }>(url, { signal });
+    return { jobs: data.jobs ?? [], nextCursor: data.nextCursor, cursor };
   }, [cursor]);
   const { data, loading, error: loadError, refresh: load } = useResourcePolling({
     key: cursor ?? "",
     fetcher: fetchJobs,
+    onSuccess: ({ jobs }) => setHasRunning(jobs.some((job) => job.status === "RUNNING")),
     intervalSeconds: hasRunning ? 5 : 0,
     errorFallback: t("filesPage.syncJobs.loadFailed"),
   });
