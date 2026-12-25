@@ -753,6 +753,22 @@ describe("/api/storage/local", () => {
     expect(response.headers.get("content-length")).toBe("4");
   });
 
+  it.each([
+    ["EACCES", 422, /无权使用/],
+    ["ENOENT", 404, /不存在/],
+  ])("says why the server's disk does not give a file: %s", async (code, status, reason) => {
+    prismaMock.fileEntry.findFirst.mockResolvedValueOnce({
+      id: "file_kept", name: "kept.zip", relativePath: "kept.zip", entryType: "FILE", mimeType: "application/zip",
+      storageNode: { id: "node_1", name: "本机存储", basePath: "/tmp/storage", driver: "LOCAL" },
+    });
+    openManagedLocalFileMock.mockRejectedValueOnce(Object.assign(new Error(`${code}: refused, open '/tmp/storage/kept.zip'`), { code, syscall: "open" }));
+    const response = await GET(new Request("https://example.com/api/storage/local?path=kept.zip&nodeId=node_1", { headers: { cookie: "vps-locale=zh" } }));
+    expect(response.status).toBe(status);
+    const { error } = await response.json();
+    expect(error).toMatch(reason);
+    expect(error).not.toContain("/tmp");
+  });
+
   it("returns 416 for invalid local download ranges", async () => {
     prismaMock.fileEntry.findFirst.mockResolvedValueOnce({
       id: "file_video",

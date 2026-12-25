@@ -6,6 +6,7 @@ import {
 	NotFoundError,
 	ValidationError,
 } from "@/lib/errors";
+import { withApiCopyLocale } from "@/lib/i18n/api-copy";
 
 async function readJson(res: Response) {
 	return (await res.json()) as Record<string, unknown>;
@@ -146,6 +147,15 @@ describe("lib/http/api-error", () => {
 			expect(body.code).toBe("INTERNAL_ERROR");
 			expect(body.message).toBe("Operation failed");
 			expect(body.error).toBe("Operation failed");
+		});
+
+		it("says that the server's disk refused, without the path on the host", async () => {
+			const refused = Object.assign(new Error("EACCES: permission denied, open '/var/lib/console/storage/a.zip'"), { code: "EACCES", syscall: "open", path: "/var/lib/console/storage/a.zip" });
+			const res = withApiCopyLocale("en", () => apiCatch(refused, 500, "Download failed"));
+			expect(res.status).toBe(500);
+			const { message } = await res.json();
+			expect(message).toMatch(/^Download failed: The system account this site runs as may not use it/);
+			expect(message).not.toContain("/var/lib");
 		});
 
 		it("non-Error value → fallback message + INTERNAL_ERROR", async () => {

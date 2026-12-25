@@ -7,6 +7,7 @@ import { ValidationError } from "@/lib/errors";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { guessContentType } from "@/lib/http/mime-types";
 import { t, type Locale } from "@/lib/i18n/service-translations";
+import { systemRefusal } from "@/lib/i18n/system-refusal";
 import { logError } from "@/lib/logging";
 import { assertStorageAccess } from "@/lib/storage/access-control";
 import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
@@ -15,6 +16,13 @@ import { normalizeStorageRelativePath } from "@/lib/storage/path-utils";
 import type { contentDownloadQuerySchema } from "@/lib/storage/schema";
 import { parseStorageRange, storageStreamResponse } from "@/lib/storage/streaming";
 import type { z } from "zod";
+
+/** The server's own disk refused, and this says why; anything else reads as a file that is gone. */
+function unavailable(error: unknown, locale: Locale) {
+  logError("[/api/storage/local] download error:", error);
+  const refusal = systemRefusal(error, locale);
+  return NextResponse.json({ error: refusal ?? t("api.storage.fileUnavailable", locale) }, { status: refusal ? 422 : 404 });
+}
 
 export async function downloadLocalFile(
   session: SessionPayload,
@@ -86,8 +94,7 @@ export async function downloadLocalFile(
         { status: 400 },
       );
     }
-    logError("[/api/storage/local] download error:", error);
-    return NextResponse.json({ error: t("api.storage.fileUnavailable", locale) }, { status: 404 });
+    return unavailable(error, locale);
   }
   let handedOff = false;
   try {
@@ -112,8 +119,7 @@ export async function downloadLocalFile(
       download,
     });
   } catch (downloadError) {
-    logError("[/api/storage/local] download error:", downloadError);
-    return NextResponse.json({ error: t("api.storage.fileUnavailable", locale) }, { status: 404 });
+    return unavailable(downloadError, locale);
   } finally {
     if (!handedOff) await handle.close().catch(() => undefined);
   }

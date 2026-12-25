@@ -34,6 +34,7 @@ import { toJsonDto } from "@/lib/format/bigint-json";
 import { createLogger } from "@/lib/logging";
 import { isAppError } from "@/lib/errors";
 import { type ApiErrorCode } from "@/lib/errors/api-error-codes";
+import { describeInternalFailure } from "./error-message";
 
 const logger = createLogger("api");
 
@@ -122,11 +123,12 @@ export function apiCatch(
 		// messages carry server paths, SQL fragments and stack context, and
 		// must never reach the client — regardless of the route's configured
 		// fallbackStatus. Routes that want to show copy for an expected
-		// failure must throw a typed AppError (ValidationError et al).
+		// failure must throw a typed AppError (ValidationError et al). What the
+		// disk of this host refused is said in words of ours, without the path.
 		const isServerError = fallbackStatus >= 500;
 		opts = {
 			code: isServerError ? "INTERNAL_ERROR" : "GENERIC_ERROR",
-			message: fallbackMessage,
+			message: describeInternalFailure(fallbackMessage, e),
 			status: fallbackStatus,
 		};
 		// 5xx is logged once below, with every other server error.

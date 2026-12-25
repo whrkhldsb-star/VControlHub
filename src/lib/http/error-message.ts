@@ -1,6 +1,7 @@
 import { ZodError } from "zod";
 import { isAuthorizationError, isPrismaError } from "@/lib/errors/adapters";
 import { ambientCopyLocale, ambientSchemaSentence } from "@/lib/i18n/ambient-locale";
+import { systemRefusal } from "@/lib/i18n/system-refusal";
 
 /**
  * Shared client/server helper for turning unknown catch values into a
@@ -11,12 +12,15 @@ import { ambientCopyLocale, ambientSchemaSentence } from "@/lib/i18n/ambient-loc
  * ("Invalid `prisma.sshKey.create()` invocation"), models, fields and SQL
  * codes. API routes already hide it (apiCatch); server actions showed it.
  * Neither is what a production build puts in place of a server error's
- * message (see isServerRedaction).
+ * message (see isServerRedaction). What the host's own disk refused is said
+ * in words for people (see systemRefusal).
  */
 export function getErrorMessage(error: unknown, fallback: string): string {
 	if (isPrismaError(error) || isServerRedaction(error)) return fallback;
 	const refused = schemaIssueMessages(error);
 	if (refused !== null) return refused || fallback;
+	const disk = systemRefusal(error, ambientCopyLocale() ?? "en");
+	if (disk) return disk;
 	return error instanceof Error && error.message ? error.message : fallback;
 }
 
@@ -26,9 +30,17 @@ export function getErrorMessage(error: unknown, fallback: string): string {
  * "Save failed: permission denied" — a half-width colon after Chinese reads as another hand's.
  */
 export function describeFailure(what: string, error: unknown): string {
-	const why = getErrorMessage(error, "");
+	return withReason(what, getErrorMessage(error, ""));
+}
+
+function withReason(what: string, why: string): string {
 	if (!why) return what;
 	return `${what}${/[\u3000-\u303f\u3400-\u9fff\uff00-\uffef]$/.test(what) ? "：" : ": "}${why}`;
+}
+
+/** The same for an error whose own message may not be shown: only what the host's disk refused is named. */
+export function describeInternalFailure(what: string, error: unknown): string {
+	return withReason(what, systemRefusal(error, ambientCopyLocale() ?? "en") ?? "");
 }
 
 /** The sentence in the body of an API refusal: its `message`, else its `error`; "" when it has neither. */

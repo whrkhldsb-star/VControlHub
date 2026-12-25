@@ -36,6 +36,18 @@ describe("getErrorMessage", () => {
     expect(getErrorMessage(validation, "Failed")).toBe("Failed");
   });
 
+  it("says in the reader's language what the server's disk refused, and not where", () => {
+    const refused = (code: string, syscall = "unlink") => Object.assign(new Error(`${code}: permission denied, ${syscall} '/var/lib/console/storage/a.zip'`), { code, syscall });
+    const words = (error: Error) => withApiCopyLocale("zh", () => getErrorMessage(error, "删除失败"));
+    expect(words(refused("EACCES"))).toBe("运行本站的系统账号在服务器上无权使用它：它属于别的账号，或正被别的程序占用。");
+    expect(words(refused("ENOSPC", "write"))).toBe("服务器的磁盘已满。");
+    expect(withApiCopyLocale("en", () => getErrorMessage(refused("EROFS"), "Delete failed"))).toBe("The server's disk can only be read.");
+    // Not the disk: a socket, a program, or an error that only bears such a code.
+    expect(words(refused("EACCES", "connect"))).toContain("EACCES");
+    expect(words(refused("EACCES", "spawn docker"))).toContain("EACCES");
+    expect(words(Object.assign(new Error("refused upstream"), { code: "EACCES" }))).toBe("refused upstream");
+  });
+
   it("shows what a schema refused, not the dump of its issues", () => {
     // What the server form showed for a host typed as a URL: `[\n  {\n    "code": "custom", …` (ZodError.message).
     const schema = z.object({
