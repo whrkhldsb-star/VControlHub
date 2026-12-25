@@ -4,6 +4,8 @@
  * `src/lib/i18n/stored-sentences.ts` recognises the stored forms; what is stored is unchanged.
  */
 export const zh: Record<string, string> = {
+  "backend.stored.scanFailed": "AI 运维扫描失败。",
+  "backend.stored.scanLost": "扫描已停止，执行任务已失效。",
   "backend.stored.pruneFailed": "以下来源的历史记录清理失败：{sources}",
   "backend.stored.itsmMissing": "找不到要发送的事件。",
   "backend.stored.itsmNoAnswer": "未收到回执，请向接收方确认。",
@@ -140,6 +142,8 @@ export const zh: Record<string, string> = {
 };
 
 export const en: Record<string, string> = {
+  "backend.stored.scanFailed": "The AI operations scan failed.",
+  "backend.stored.scanLost": "The scan stopped because its job lease expired.",
   "backend.stored.pruneFailed": "Could not clear old records from {sources}.",
   "backend.stored.itsmMissing": "The delivery task has no event to send.",
   "backend.stored.itsmNoAnswer": "No reply received. Check with the recipient.",

@@ -1,3 +1,5 @@
+import { localizeStoredText } from "@/lib/i18n/stored-sentences";
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import type { SessionPayload } from "@/lib/auth/session";
 import { restrictScanSamples } from "./scan-samples";
 import { apiCopy } from "@/lib/i18n/api-copy";
@@ -63,7 +65,7 @@ function toRecord(row: {
     findings,
     actions,
     notes: row.notes,
-    errorMessage: row.errorMessage,
+    errorMessage: localizeStoredText(row.errorMessage),
     providerId: row.providerId,
     providerHealth,
     providerAnalysis: readScanAnalysis({ notes: row.notes, providerHealth }),
@@ -163,7 +165,7 @@ export async function getAiOpsLog(id: string, session?: SessionPayload): Promise
   return record;
 }
 
-export const SCAN_LEASE_LOST = "The scan lost its job lease";
+export const SCAN_LEASE_LOST = encodeStructuredMessage({ code: "backend.stored.scanLost" });
 /** A completed scan: only such a report acknowledges its job (one that lost its lease is recorded as skipped). */
 export const acknowledgeableScan = { status: { in: ["ok", "warning"] } };
 

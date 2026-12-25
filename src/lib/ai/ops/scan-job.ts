@@ -1,3 +1,5 @@
+import { localizeStoredSentence } from "@/lib/i18n/stored-sentences";
+import { encodeStructuredMessage, limitStoredMessage } from "@/lib/i18n/structured-message";
 import { Prisma } from "@prisma/client";
 import { analysisMarker } from "./scan-report";
 import { pruneAiOpsLogs } from "./retention";
@@ -5,7 +7,6 @@ import { prisma } from "@/lib/db";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { defineJob, type JobAttemptContext } from "@/lib/job/runner";
 import type { Claim } from "@/lib/job/claim-context";
-import { t } from "@/lib/i18n/service-translations";
 import { AI_OPS_SCAN_JOB_TYPE, type AiOpsRecommendedAction } from "./types";
 import { loadBoundAiOpsProvider, providerConfigurationVersion, readAiOpsSettings } from "./provider-binding";
 import {
@@ -205,7 +206,7 @@ async function saveScan(context: JobAttemptContext, state: ScanAttempt, notes?: 
     actions,
     notes: completedNotes,
     providerHealth,
-    errorMessage: signal.aborted ? SCAN_LEASE_LOST : providerDegraded ? t("backend.ai.providerUnavailable") : null,
+    errorMessage: signal.aborted ? SCAN_LEASE_LOST : providerDegraded ? encodeStructuredMessage({ code: "backend.ai.providerUnavailable" }) : null,
   };
   if (signal.aborted) {
     await completeScan(reportToSave);
@@ -222,18 +223,18 @@ async function saveScan(context: JobAttemptContext, state: ScanAttempt, notes?: 
 
 // A committed report may be acknowledged again without consuming a scan attempt.
 async function deferAcknowledgement(error: unknown, claim: Claim, schedule: () => void) {
-  const message = error instanceof Error ? error.message : "AI ops scan failed";
+  const message = error instanceof Error ? error.message : encodeStructuredMessage({ code: "backend.stored.scanFailed" });
   const updated = await prisma.job.updateMany({
     where: { ...claim, status: "RUNNING", leaseExpiresAt: { gt: new Date() } },
     data: {
       status: "PENDING", availableAt: new Date(Date.now() + retryAfterMs),
       attempts: { decrement: 1 }, workerId: null, workerHeartbeatAt: null,
-      leaseExpiresAt: null, errorMessage: message.slice(0, 2000),
+      leaseExpiresAt: null, errorMessage: limitStoredMessage(message),
     },
   });
   if (updated.count) {
     schedule();
-    logger.error("AI ops scan acknowledgement deferred", { jobId: claim.id, error: message });
+    logger.error("AI ops scan acknowledgement deferred", { jobId: claim.id, error: localizeStoredSentence(message, "en") });
   }
   return updated;
 }
@@ -250,8 +251,8 @@ export async function runScanTick(
     globalKey: AI_OPS_SCAN_STATE_KEY,
     leaseMs: AI_OPS_SCAN_LEASE_MS,
     intervalMs: AI_OPS_SCAN_QUEUE_POLL_MS,
-    progress: "Collecting system health signals",
-    runningProgress: "Running AI operations scan",
+    progress: encodeStructuredMessage({ code: "backend.stored.progress.healthSignals" }),
+    runningProgress: encodeStructuredMessage({ code: "backend.stored.progress.aiOpsScan" }),
     keepLatest: 25,
     retryAfterMs,
     onBusy: () => logger.warn("Skipping AI ops scan tick because a previous tick is still running", { reason }),
@@ -288,12 +289,12 @@ export async function runScanTick(
     async onError(error, job, claim) {
       const { aiOpsLogId } = state;
       const message =
-        error instanceof Error ? error.message : "AI ops scan failed";
+        error instanceof Error ? error.message : encodeStructuredMessage({ code: "backend.stored.scanFailed" });
       if (aiOpsLogId) {
         try {
           const failed = await prisma.aiOpsLog.updateMany({
             where: { id: aiOpsLogId, status: "running", completedAt: null },
-            data: { status: "error", completedAt: new Date(), errorMessage: message.slice(0, 2000) },
+            data: { status: "error", completedAt: new Date(), errorMessage: limitStoredMessage(message) },
           });
           // A lost database reply can also mean completeScan committed.
           if (failed.count === 0) state.reportSaved = Boolean(await findCompletedScanForJob(job.id));
@@ -304,8 +305,8 @@ export async function runScanTick(
       if (state.reportSaved) {
         return { settle: () => deferAcknowledgement(error, claim, scheduleNextAiOpsScan) };
       }
-      logger.error("AI ops scan failed", { jobId: job.id, reason: state.payloadReason, error: message });
-      return { retryError: message.slice(0, 2000) };
+      logger.error("AI ops scan failed", { jobId: job.id, reason: state.payloadReason, error: localizeStoredSentence(message, "en") });
+      return { retryError: limitStoredMessage(message) };
     },
     afterFailure: scheduleNextAiOpsScan,
   });

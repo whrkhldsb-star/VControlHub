@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 import { applyMigrationSql } from "@/test/helpers/migration-sql";
-import { findCompletedScanForJob, listAiOpsLogs, SCAN_LEASE_LOST } from "../service";
+import { findCompletedScanForJob, listAiOpsLogs } from "../service";
 
 const MIGRATION = "20261222010800_ai_ops_scans_that_lost_their_lease";
 
@@ -25,8 +25,8 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("AI Ops scan
 
   it("records them as skipped, so only a scan that completed acknowledges the job", async () => {
     await prisma.aiOpsLog.createMany({ data: [
-      { ...fields, id: prefix + "-lost-warning", status: "warning", errorMessage: SCAN_LEASE_LOST },
-      { ...fields, id: prefix + "-lost-ok", status: "ok", errorMessage: SCAN_LEASE_LOST },
+      { ...fields, id: prefix + "-lost-warning", status: "warning", errorMessage: "The scan lost its job lease" },
+      { ...fields, id: prefix + "-lost-ok", status: "ok", errorMessage: "The scan lost its job lease" },
       // A degraded provider is a completed warning with another diagnostic: it stays one.
       { ...fields, jobId: prefix + "-other", id: prefix + "-degraded", status: "warning", errorMessage: "AI provider unavailable" },
     ] });
