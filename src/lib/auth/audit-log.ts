@@ -4,7 +4,7 @@ import { prisma } from "@/lib/db";
 import { toJsonDto } from "@/lib/format/bigint-json";
 import { createLogger } from "@/lib/logging";
 import { stripNulDeep } from "@/lib/text/strip-nul";
-import { keepAuditRecord } from "./audit-backlog";
+import { keepAuditRecord, trackAuditWrite } from "./audit-backlog";
 import type { SessionPayload } from "./session";
 
 const logger = createLogger("audit");
@@ -52,12 +52,10 @@ export function accountSecurityAuditTeam(session: Pick<SessionPayload, "roles" |
  */
 async function persistAuditLog(input: AuditRecord): Promise<void> {
   const createdAt = new Date();
-  try {
-    await writeAuditLog(input);
-  } catch (err) {
+  await trackAuditWrite(writeAuditLog(input).catch((err: unknown) => {
     logger.error("audit write failed", err, { action: input.action, ...(input.actorId ? { actorId: input.actorId } : {}) });
     keepAuditRecord({ ...input, createdAt }, writeAuditLog);
-  }
+  }));
 }
 
 /** Convenience: persist a USER audit record before the caller completes. */

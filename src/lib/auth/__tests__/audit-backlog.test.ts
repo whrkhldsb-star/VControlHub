@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const db = vi.hoisted(() => ({ create: vi.fn() }));
+const { db, log } = vi.hoisted(() => ({ db: { create: vi.fn() }, log: { error: vi.fn() } }));
 vi.mock("@/lib/db", () => ({ prisma: { auditLog: { create: db.create } } }));
-vi.mock("@/lib/logging", () => ({ createLogger: () => ({ error: vi.fn() }) }));
+vi.mock("@/lib/logging", () => ({ createLogger: () => log }));
 
 type Row = { action: string; createdAt?: Date; actorId?: string; teamId?: string | null; severity: string; detail: Record<string, unknown> };
 const NOON = new Date("2026-12-25T12:00:00Z");
@@ -15,6 +15,8 @@ describe("an audit record the database does not take", () => {
   beforeEach(async () => {
     vi.useFakeTimers({ now: NOON });
     vi.resetModules();
+    Reflect.deleteProperty(globalThis, "__vcontrolhubAuditBacklog");
+    log.error.mockClear();
     audit = await import("../audit-log");
     written = [];
     available = () => null;
@@ -92,6 +94,38 @@ describe("an audit record the database does not take", () => {
     await seconds(5);
     expect(written).toHaveLength(1_001);
     expect(written.at(-1)).toMatchObject({ action: "audit.records_lost", detail: { count: 3 } });
+  });
+
+  it("is written before the process ends, also by the bundle that hears of the end", async () => {
+    available = () => new Error("Can't reach database server");
+    await audit.auditSystemAction("job.sweep", {});
+    available = () => null;
+    vi.resetModules();
+    const { settleAuditRecords } = await import("../audit-backlog");
+    const stillOnItsWay = audit.auditUserAction("user", "server.rdp.closed", {});
+    await settleAuditRecords();
+    expect(written.map(({ action }) => action)).toEqual(["server.rdp.closed", "job.sweep"]);
+    expect(log.error).toHaveBeenCalledTimes(1);
+    await stillOnItsWay;
+    // The try that was due would write nothing twice.
+    await seconds(60);
+    expect(written).toHaveLength(2);
+  });
+
+  it("holds up the end of the process for seconds only, which says how many go with it", async () => {
+    available = () => new Error("Can't reach database server");
+    await audit.auditSystemAction("job.sweep", {});
+    db.create.mockImplementation(() => new Promise(() => undefined));
+    void audit.auditSystemAction("job.sweep", {});
+    log.error.mockClear();
+    const { settleAuditRecords } = await import("../audit-backlog");
+    const ended = vi.fn();
+    void settleAuditRecords().then(ended);
+    await seconds(2.9);
+    expect(ended).not.toHaveBeenCalled();
+    await seconds(0.2);
+    expect(ended).toHaveBeenCalled();
+    expect(log.error).toHaveBeenCalledExactlyOnceWith(expect.any(String), undefined, { count: 2 });
   });
 
   it("tells what is lost while an earlier gap is being told, too", async () => {

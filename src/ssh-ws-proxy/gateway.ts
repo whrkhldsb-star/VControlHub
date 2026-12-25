@@ -1,5 +1,6 @@
 import { createServer, type IncomingMessage } from "http";
 import { WebSocketServer, type WebSocket } from "ws";
+import { settleAuditRecords } from "@/lib/auth/audit-backlog";
 import { wsOriginAllowed } from "@/lib/auth/ws-origin";
 import { config } from "@/lib/config/env";
 import { prisma } from "@/lib/db";
@@ -137,9 +138,10 @@ export function startGateway(stopHeartbeat: () => void) {
   }
 
   function shutdown() {
+    // Every desktop and every shell ends with an audit record; the database is closed only after those.
     closeRdp();
-    // Every shell ends with an audit row; the database is closed only after those writes.
-    const shellsEnded = endAllShellsForShutdown();
+    endAllShellsForShutdown();
+    const recorded = settleAuditRecords();
     stopHeartbeat();
     wss.close();
     server.close();
@@ -148,7 +150,7 @@ export function startGateway(stopHeartbeat: () => void) {
     // timer mirrors server.ts so a stuck handle can never hang the exit.
     const forceExit = setTimeout(() => process.exit(0), 15_000);
     forceExit.unref?.();
-    void shellsEnded
+    void recorded
       .finally(() => Promise.allSettled([closeTerminalRegistry(), getNotificationBus().stop(), prisma.$disconnect(), closeLockPools()]))
       .finally(() => process.exit(0));
   }

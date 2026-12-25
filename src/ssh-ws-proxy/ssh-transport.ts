@@ -4,7 +4,6 @@ import { t } from "@/lib/i18n/service-translations";
 import { isHostKeyRejection, isSshAuthenticationFailure } from "@/lib/ssh/host-key-error";
 import { recordShellOutput } from "./replay";
 import {
-  auditTerminal,
   auditTerminalFailure,
   endShellSession,
   resetShellIdle,
@@ -71,7 +70,7 @@ export function prepareShellConnection(
         return;
       }
       shell.stream = stream;
-      void auditTerminal(shell, "connected").catch(() => undefined);
+      void shell.audit("connected", {});
       // A resize may have arrived while the shell request was in flight.
       if (shell.window) stream.setWindow(shell.window.rows, shell.window.cols, 0, 0);
       if (shell.attachment?.ws === ws) announceShell(shell.outputEnd, false);

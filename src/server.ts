@@ -28,6 +28,7 @@ import { markPeerAddressStamping } from "@/lib/rate-limit/peer-address";
 import { createLogger, sanitizedRequestPath } from "@/lib/logging";
 import { parseTcpPort } from "@/lib/runtime/listen-port";
 import { beginWebDrain, getWebDrainSignal } from "@/lib/runtime/web-drain";
+import { settleAuditRecords } from "@/lib/auth/audit-backlog";
 import { disconnectInitializedPrisma } from "@/lib/db";
 import { closeLockPools } from "@/lib/db/lock-pools";
 
@@ -153,6 +154,7 @@ async function main() {
       let exitCode = 0;
       try {
         if (error) throw error;
+        await settleAuditRecords();
         await Promise.all([disconnectInitializedPrisma(), closeLockPools(), (async () => {
           if (!process.env.SENTRY_DSN) return;
           const sentry = await import("@sentry/node");

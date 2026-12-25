@@ -14,13 +14,14 @@ const state = vi.hoisted(() => ({
 vi.mock("http", async (original) => {
   const http = await original<typeof import("node:http")>();
   const { EventEmitter: Emitter } = await import("node:events");
-  const createServer = () => new Emitter();
+  const createServer = () => Object.assign(new Emitter(), { close: () => undefined });
   return { ...http, createServer, default: { ...http, createServer } };
 });
 vi.mock("ws", async () => {
   const { EventEmitter: Emitter } = await import("node:events");
   return { WebSocket: { OPEN: 1 }, WebSocketServer: class extends Emitter {
     clients = state.clients;
+    close() {}
     override on(event: string | symbol, listener: (...args: unknown[]) => void) {
       if (event === "connection") state.connection = listener as typeof state.connection;
       return super.on(event, listener);
@@ -319,21 +320,25 @@ it("says a resume is already under way, without making the browser wait for the 
   expect(sessionOf(await first)?.resumed).toBe(true);
 });
 
-it("ends every terminal on a graceful stop, attached ones too, and waits for their audit rows", async () => {
-  const { endAllShellsForShutdown } = await import("@/ssh-ws-proxy");
+it("ends every terminal on a graceful stop, attached ones too, and closes the database after their audit records", async () => {
   const kept = await connect("&keepAlive=1");
   const plain = await connect();
   state.audit.mockClear();
+  const { trackAuditWrite } = await import("@/lib/auth/audit-backlog");
   const written = Promise.withResolvers<undefined>();
-  state.audit.mockImplementation(() => written.promise);
+  state.audit.mockImplementation(() => { void trackAuditWrite(written.promise); return written.promise; });
+  const { prisma } = await import("@/lib/db");
+  const exit = vi.spyOn(process, "exit").mockImplementation(() => undefined as never);
 
-  let settled = false;
-  const stopping = endAllShellsForShutdown().then(() => { settled = true; });
-  await vi.advanceTimersByTimeAsync(0);
-  // Not done before the rows are written: the database is closed only after them.
-  expect(settled).toBe(false);
+  const stop = process.listeners("SIGTERM").find((listener) => !initialProcessListeners.get("SIGTERM")!.includes(listener))!;
+  stop("SIGTERM");
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(prisma.$disconnect).not.toHaveBeenCalled();
   written.resolve(undefined);
-  await stopping;
+  await vi.advanceTimersByTimeAsync(0);
+  expect(prisma.$disconnect).toHaveBeenCalledOnce();
+  expect(exit).toHaveBeenCalledExactlyOnceWith(0);
+  exit.mockRestore();
 
   const closings = state.audit.mock.calls.filter(([, action]) => action === "server.ssh.closed");
   expect(closings).toHaveLength(2);

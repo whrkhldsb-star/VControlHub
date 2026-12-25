@@ -130,23 +130,10 @@ export function setShellPaused(session: ShellSession, paused: boolean) {
   else session.stream?.resume();
 }
 
-/** Audit writes still in flight: a graceful shutdown waits for them before it closes the database. */
-const pendingTerminalAudits = new Set<Promise<void>>();
-
-export async function auditTerminal(session: ShellSession, event: ShellEvent, detail: Record<string, string> = {}) {
-  const write = session.audit(event, detail);
-  pendingTerminalAudits.add(write);
-  try {
-    await write;
-  } finally {
-    pendingTerminalAudits.delete(write);
-  }
-}
-
 export function auditTerminalFailure(session: ShellSession, message: string) {
   if (session.stream || session.ended || session.failureAudited) return;
   session.failureAudited = true;
-  void auditTerminal(session, "failed", { message }).catch(() => undefined);
+  void session.audit("failed", { message });
 }
 
 /** A notice in words: the gateway's own (capacity, restart) are kept with the shell copy, the rest with the services'. */
@@ -159,8 +146,8 @@ function noticeText(notice: ShellNotice, locale: Locale): string {
 /** Close the shell and its SSH connection; the attached browser, if any, learns why. */
 export function endShellSession(session: ShellSession, notice?: ShellNotice, reason: ShellEndReason = "lost") {
   if (session.ended) return;
-  if (session.stream) void auditTerminal(session, "closed", notice?.auditReason ? { reason: notice.auditReason } : {}).catch(() => undefined);
-  else if (!session.failureAudited) void auditTerminal(session, "failed", notice ? { message: noticeText(notice, backgroundCopyLocale() ?? "zh") } : {}).catch(() => undefined);
+  if (session.stream) void session.audit("closed", notice?.auditReason ? { reason: notice.auditReason } : {});
+  else if (!session.failureAudited) void session.audit("failed", notice ? { message: noticeText(notice, backgroundCopyLocale() ?? "zh") } : {});
   session.ended = true;
   liveShells.delete(session);
   clearInterval(session.authorizationTimer);
@@ -344,14 +331,13 @@ export function endAllDetachedSessions() {
 }
 
 /**
- * A graceful stop ends every shell, the attached ones too, and waits for their audit rows. Only detached shells
- * were ended before: an attached terminal just stopped with the process, so the audit log had its
- * `server.ssh.connected` and never a `server.ssh.closed`. Each browser is told the gateway is restarting and
- * reconnects on its own once it is back (`lost`).
+ * A graceful stop ends every shell, the attached ones too. Only detached shells were ended before: an attached
+ * terminal just stopped with the process, so the audit log had its `server.ssh.connected` and never a
+ * `server.ssh.closed`. Each browser is told the gateway is restarting and reconnects on its own once it is back
+ * (`lost`).
  */
-export async function endAllShellsForShutdown(): Promise<void> {
+export function endAllShellsForShutdown() {
   for (const shell of [...liveShells]) {
     endShellSession(shell, { key: "shell.terminal.gatewayRestarting", auditReason: "gateway_shutdown" }, "lost");
   }
-  await Promise.allSettled([...pendingTerminalAudits]);
 }

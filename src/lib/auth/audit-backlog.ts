@@ -18,22 +18,59 @@ const LAST_RETRY_MS = 60_000;
 const PASSING = new Set(["P2024", "P2028", "P2034", "P2037"]);
 
 type Gap = { count: number; from: Date; to: Date };
-
-const waiting: AuditRecord[] = [];
-let missing: Gap | null = null;
-let timer: ReturnType<typeof setTimeout> | undefined;
-let retryMs = FIRST_RETRY_MS;
-
 type Write = (record: AuditRecord) => Promise<void>;
+type Backlog = {
+  waiting: AuditRecord[];
+  missing: Gap | null;
+  retryMs: number;
+  timer?: ReturnType<typeof setTimeout>;
+  /** How the records that wait are written, and the attempt to do it while it runs. */
+  write?: Write;
+  pass?: Promise<boolean>;
+  /** Records on their way to the database for the first time. */
+  writing: Set<Promise<void>>;
+};
+
+// One for the whole process: the pages' bundles and the server that hears of its end are built apart.
+const shared = globalThis as typeof globalThis & { __vcontrolhubAuditBacklog?: Backlog };
+const backlog = shared.__vcontrolhubAuditBacklog ??= { waiting: [], missing: null, retryMs: FIRST_RETRY_MS, writing: new Set() };
 
 export function keepAuditRecord(record: AuditRecord & { createdAt: Date }, write: Write) {
-  if (waiting.length < MOST_WAITING) waiting.push(record);
+  if (backlog.waiting.length < MOST_WAITING) backlog.waiting.push(record);
   else countMissing(record.createdAt);
+  backlog.write = write;
   retryLater(write);
 }
 
+/** Lets the end of the process wait for a record on its way. */
+export async function trackAuditWrite(write: Promise<void>): Promise<void> {
+  backlog.writing.add(write);
+  try {
+    await write;
+  } finally {
+    backlog.writing.delete(write);
+  }
+}
+
+/**
+ * For a process that ends, before it closes its connections: records on their way are waited for, and those that wait are
+ * tried once more. A database that does not answer holds up the end for `withinMs` at most.
+ */
+export async function settleAuditRecords(withinMs = 3_000): Promise<void> {
+  const settled = (async () => {
+    while (backlog.writing.size) await Promise.allSettled(backlog.writing);
+    if (backlog.write && (backlog.waiting.length || backlog.missing)) await writeWaiting(backlog.write);
+  })();
+  let limit: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([settled, new Promise<void>((resolve) => { limit = setTimeout(resolve, withinMs); })]);
+  clearTimeout(limit);
+  const count = backlog.writing.size + backlog.waiting.length + (backlog.missing?.count ?? 0);
+  if (count) logger.error("the process ends with audit records the database did not take", undefined, { count });
+}
+
 function countMissing(from: Date, to = from, count = 1) {
-  missing = {
+  const { missing } = backlog;
+  backlog.missing = {
     count: count + (missing?.count ?? 0),
     from: missing && missing.from < from ? missing.from : from,
     to: missing && missing.to > to ? missing.to : to,
@@ -41,19 +78,24 @@ function countMissing(from: Date, to = from, count = 1) {
 }
 
 function retryLater(write: Write) {
-  if (timer) return;
-  timer = setTimeout(() => {
+  if (backlog.timer) return;
+  backlog.timer = setTimeout(() => {
     void writeWaiting(write).then((done) => {
-      timer = undefined;
-      retryMs = done ? FIRST_RETRY_MS : Math.min(retryMs * 2, LAST_RETRY_MS);
-      if (!done || waiting.length || missing) retryLater(write);
+      backlog.timer = undefined;
+      backlog.retryMs = done ? FIRST_RETRY_MS : Math.min(backlog.retryMs * 2, LAST_RETRY_MS);
+      if (!done || backlog.waiting.length || backlog.missing) retryLater(write);
     });
-  }, retryMs);
-  timer.unref();
+  }, backlog.retryMs);
+  backlog.timer.unref();
 }
 
-/** False while the database takes nothing. */
-async function writeWaiting(write: Write): Promise<boolean> {
+/** False while the database takes nothing. One attempt at a time: two would write the first record twice. */
+function writeWaiting(write: Write): Promise<boolean> {
+  return backlog.pass ??= writeInOrder(write).finally(() => { backlog.pass = undefined; });
+}
+
+async function writeInOrder(write: Write): Promise<boolean> {
+  const { waiting } = backlog;
   while (waiting.length) {
     const record = waiting[0]!;
     let outcome = await attempt(record, write);
@@ -66,10 +108,10 @@ async function writeWaiting(write: Write): Promise<boolean> {
     }
     waiting.shift();
   }
-  if (!missing) return true;
+  if (!backlog.missing) return true;
   // What gets lost while this is written is a gap of its own.
-  const { count, from, to } = missing;
-  missing = null;
+  const { count, from, to } = backlog.missing;
+  backlog.missing = null;
   const told = await attempt({ actorType: "SYSTEM", action: "audit.records_lost", severity: "CRITICAL", detail: { count, from: from.toISOString(), to: to.toISOString() } }, write);
   if (told === "written") return true;
   countMissing(from, to, count);
