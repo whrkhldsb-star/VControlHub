@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
-import { DASHBOARD_WIDGET_IDS, normalizeUserPreferences, type DashboardWidgetId, type UserPreferences } from "@/lib/settings/user-preferences";
+import { DASHBOARD_WIDGET_IDS, type DashboardWidgetId, type UserPreferences } from "@/lib/settings/user-preferences";
 import {
   mergeUserPreferencesCache,
   readUserPreferencesCache,
@@ -61,46 +62,36 @@ export function DashboardPreferenceClient({
   // holds the layout from before and must not put it back (or into the cache).
   const layoutChangedRef = useRef(false);
 
-  // Load preferences from localStorage and /api/preferences on mount.
   useEffect(() => {
-    let active = true;
-
-    const loadPreferences = (value: unknown) => {
-      const nextPreferences = normalizeUserPreferences(value);
-      if (active) {
-        setPreferences({ dashboardWidgets: nextPreferences.dashboardWidgets });
-      }
-    };
-
-    const cachedPreferences = readUserPreferencesCache();
-    if (cachedPreferences) loadPreferences(cachedPreferences);
-
-    api.get<Partial<UserPreferences>>("/api/preferences")
-      .then((data) => {
-        if (!active || layoutChangedRef.current || JSON.stringify(readUserPreferencesCache()) !== JSON.stringify(cachedPreferences)) return;
-        const nextPreferences = normalizeUserPreferences(data);
-        writeUserPreferencesCache(nextPreferences, { notify: false });
-        loadPreferences(nextPreferences);
-      })
-      .catch((error) => {
-        if (active) setPreferenceError(getErrorMessage(error, t("dashboard.preferences-load-failed")));
-      });
-
     const onStorage = () => {
-      loadPreferences(readUserPreferencesCache());
+      const current = readUserPreferencesCache() ?? defaultDashboardPreferences;
+      setPreferences({ dashboardWidgets: current.dashboardWidgets });
     };
+    onStorage();
     window.addEventListener("storage", onStorage);
     window.addEventListener(USER_PREFERENCES_CHANGED_EVENT, onStorage);
-
     return () => {
-      active = false;
       window.removeEventListener("storage", onStorage);
       window.removeEventListener(USER_PREFERENCES_CHANGED_EVENT, onStorage);
     };
-  // Initial preference hydration runs once; locale changes do not require a
-  // second network load, and any later action uses the current translator.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useApiResource({
+    key: "/api/preferences",
+    fetcher: async (signal) => {
+      const cached = readUserPreferencesCache();
+      const data = await api.get<Partial<UserPreferences>>("/api/preferences", { signal });
+      return { cached, data };
+    },
+    onSuccess: ({ cached, data }) => {
+      if (layoutChangedRef.current || JSON.stringify(readUserPreferencesCache()) !== JSON.stringify(cached)) return;
+      const next = writeUserPreferencesCache(data, { notify: false });
+      setPreferences({ dashboardWidgets: next.dashboardWidgets });
+    },
+    onError: (error) => {
+      if (!layoutChangedRef.current) setPreferenceError(getErrorMessage(error, t("dashboard.preferences-load-failed")));
+    },
+  });
 
   const effectiveHidden = useMemo(() => {
     if (draftHidden) return draftHidden;

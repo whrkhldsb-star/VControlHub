@@ -49,7 +49,7 @@ describe("DashboardPreferenceClient", () => {
     expect(screen.getByText("快捷入口")).toBeInTheDocument();
     expect(screen.getByText("数据趋势")).toBeInTheDocument();
     expect(screen.getByText("最近操作日志")).toBeInTheDocument();
-    await waitFor(() => expect(getMock).toHaveBeenCalledWith("/api/preferences"));
+    await waitFor(() => expect(getMock).toHaveBeenCalledWith("/api/preferences", { signal: expect.any(AbortSignal) }));
     // Saved order is applied via CSS `order` even outside edit mode; the key
     // invariant for "all widgets by default" is that nothing is display:none.
     expect(document.querySelector("style")?.textContent ?? "").not.toContain("display:none");
@@ -86,7 +86,7 @@ describe("DashboardPreferenceClient", () => {
     renderDashboardPreferenceClient();
     // Wait for the server preferences to be applied (otherwise we might race the
     // initial useEffect-driven load).
-    await waitFor(() => expect(getMock).toHaveBeenCalledWith("/api/preferences"));
+    await waitFor(() => expect(getMock).toHaveBeenCalledWith("/api/preferences", { signal: expect.any(AbortSignal) }));
 
     // Enter edit mode via the toolbar's edit button.
     fireEvent.click(screen.getByRole("button", { name: "dashboard.customize-edit" }));
@@ -117,7 +117,7 @@ describe("DashboardPreferenceClient", () => {
         </section>
       </DashboardPreferenceClient>,
     );
-    await waitFor(() => expect(getMock).toHaveBeenCalledWith("/api/preferences"));
+    await waitFor(() => expect(getMock).toHaveBeenCalledWith("/api/preferences", { signal: expect.any(AbortSignal) }));
 
     fireEvent.click(screen.getByText(/快捷入口/));
     fireEvent.click(screen.getByRole("link", { name: "服务器" }));
@@ -128,7 +128,7 @@ describe("DashboardPreferenceClient", () => {
   it("reorders with the move buttons, for a keyboard or a touch screen", async () => {
     // Dragging was the only way to reorder: it needs a mouse.
     renderDashboardPreferenceClient();
-    await waitFor(() => expect(getMock).toHaveBeenCalledWith("/api/preferences"));
+    await waitFor(() => expect(getMock).toHaveBeenCalledWith("/api/preferences", { signal: expect.any(AbortSignal) }));
     fireEvent.click(screen.getByRole("button", { name: "dashboard.customize-edit" }));
 
     const rows = () => screen.getAllByRole("listitem").map((row) => row.getAttribute("data-widget-row"));
@@ -160,7 +160,7 @@ describe("DashboardPreferenceClient", () => {
     });
 
     renderDashboardPreferenceClient();
-    await waitFor(() => expect(getMock).toHaveBeenCalledWith("/api/preferences"));
+    await waitFor(() => expect(getMock).toHaveBeenCalledWith("/api/preferences", { signal: expect.any(AbortSignal) }));
 
     // Enter edit mode.
     fireEvent.click(screen.getByRole("button", { name: "dashboard.customize-edit" }));
@@ -208,7 +208,7 @@ describe("DashboardPreferenceClient", () => {
     expect(screen.getByText("数据趋势")).toBeInTheDocument();
     expect(screen.getByText("最近操作日志")).toBeInTheDocument();
 
-    await waitFor(() => expect(getMock).toHaveBeenCalledWith("/api/preferences"));
+    await waitFor(() => expect(getMock).toHaveBeenCalledWith("/api/preferences", { signal: expect.any(AbortSignal) }));
   });
 
   it("renders the customize toolbar by default (dragReorderEnabled defaults to true)", async () => {
@@ -221,7 +221,7 @@ describe("DashboardPreferenceClient", () => {
     });
 
     renderDashboardPreferenceClient();
-    await waitFor(() => expect(getMock).toHaveBeenCalledWith("/api/preferences"));
+    await waitFor(() => expect(getMock).toHaveBeenCalledWith("/api/preferences", { signal: expect.any(AbortSignal) }));
 
     // 默认 dragReorderEnabled=true, 编辑入口应当可见
     expect(screen.getByRole("button", { name: "dashboard.customize-edit" })).toBeInTheDocument();

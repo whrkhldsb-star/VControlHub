@@ -125,7 +125,7 @@ beforeEach(() => mockServerRequests(false));
 
 async function waitForAutoProbePreferences() {
   await waitFor(() => {
-    expect(vi.mocked(api.get)).toHaveBeenCalledWith("/api/preferences");
+    expect(vi.mocked(api.get)).toHaveBeenCalledWith("/api/preferences", { signal: expect.any(AbortSignal) });
   });
 }
 

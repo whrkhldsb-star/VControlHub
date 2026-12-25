@@ -376,7 +376,7 @@ describe("Dashboard", () => {
     expect(quickLinks.getByText("远程下载")).toBeInTheDocument();
     expect(quickLinks.getByText("审批中心")).toBeInTheDocument();
     expect(screen.getByText("最近审批活动")).toBeInTheDocument();
-    await waitFor(() => expect(apiGetMock).toHaveBeenCalledWith("/api/preferences"));
+    await waitFor(() => expect(apiGetMock).toHaveBeenCalledWith("/api/preferences", { signal: expect.any(AbortSignal) }));
     expect(screen.getByText("最近操作日志")).toBeInTheDocument();
     expect(screen.getByText("server.updated")).toBeInTheDocument();
     expect(screen.getByText("2026/05/27 16:30:00")).toBeInTheDocument();

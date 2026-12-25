@@ -5,6 +5,7 @@ import { Card, PageShell, PageHeader } from "@/components/page-shell";
 import { FormGrid, InlineLoading, Notice, Switch } from "@/components/ui-primitives";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { useToast } from "@/components/toast-provider";
+import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { api } from "@/lib/http/api-client";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { preferencesStorageKey } from "@/lib/preferences/cache-scope";
@@ -121,8 +122,7 @@ export function PreferencesSettingsContent({
   // Why the saved preferences could not be read; a refused save is said by toast.
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
-  const [loadAttempt, setLoadAttempt] = useState(0);
-  const activeLoadRequestIdRef = useRef(0);
+  const [readEnabled, setReadEnabled] = useState(true);
   const latestSaveRequestIdRef = useRef(0);
   const savingRef = useRef(false);
   const pendingSavePrefsRef = useRef<Partial<Preferences> | null>(null);
@@ -136,60 +136,53 @@ export function PreferencesSettingsContent({
     [allowedDefaultPageOptions],
   );
 
-
   useEffect(() => {
-    if (savingRef.current) return;
-    const storedPrefs = readUserPreferencesCache();
-    if (storedPrefs) {
-      // Local cache must be applied immediately after hydration so preference buttons do not flash defaults.
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setPrefs(storedPrefs);
-      setLastSavedPrefs(storedPrefs);
+    const stored = readUserPreferencesCache();
+    if (!stored) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- show cached choices as soon as the page hydrates
+    setPrefs(stored);
+    setLastSavedPrefs(stored);
+    setLoading(false);
+  }, []);
+
+  const { reload } = useApiResource({
+    key: readEnabled ? JSON.stringify(allowedDefaultPageOptions) : null,
+    fetcher: async (signal) => {
+      const cacheKey = preferencesStorageKey();
+      const data = await api.get<Partial<Preferences> & { error?: string }>("/api/preferences", { signal });
+      return preferencesStorageKey() === cacheKey ? data : null;
+    },
+    onSuccess: (data) => {
       setLoading(false);
-    }
-    const loadRequestId = activeLoadRequestIdRef.current + 1;
-    const cacheKey = preferencesStorageKey();
-    activeLoadRequestIdRef.current = loadRequestId;
-    const timer = window.setTimeout(() => {
-      api.get<Partial<Preferences> & { error?: string }>("/api/preferences")
-        .then((data) => {
-          if (loadRequestId !== activeLoadRequestIdRef.current || preferencesStorageKey() !== cacheKey) {
-            return;
-          }
-          if (!data.error) {
-            const nextPrefs = normalizePrefs({ ...defaultPrefs, ...data });
-            setPrefs(nextPrefs);
-            setLastSavedPrefs(nextPrefs);
-            writeUserPreferencesCache(nextPrefs, { notify: false });
-            setError("");
-          } else {
-            setError(typeof data.error === "string" ? data.error : t("preferencesPage.error.load"));
-          }
-        })
-        .catch((err) => {
-          if (loadRequestId !== activeLoadRequestIdRef.current) {
-            return;
-          }
-          setError(getErrorMessage(err, t("preferencesPage.error.load")));
-        })
-        .finally(() => {
-          if (loadRequestId !== activeLoadRequestIdRef.current) {
-            return;
-          }
-          setLoading(false);
-        });
-    }, 0);
-    return () => {
-      activeLoadRequestIdRef.current += 1;
-      window.clearTimeout(timer);
-    };
-  }, [normalizePrefs, t, loadAttempt]);
+      if (!data) return;
+      if (data.error) {
+        setError(typeof data.error === "string" ? data.error : t("preferencesPage.error.load"));
+        return;
+      }
+      const next = normalizePrefs({ ...defaultPrefs, ...data });
+      setPrefs(next);
+      setLastSavedPrefs(next);
+      writeUserPreferencesCache(next, { notify: false });
+      setError("");
+    },
+    onError: (err) => {
+      setError(getErrorMessage(err, t("preferencesPage.error.load")));
+      setLoading(false);
+    },
+  });
+
+  function retry() {
+    setError("");
+    if (readEnabled) void reload();
+    else setReadEnabled(true);
+  }
 
   const save = async (patch: Partial<Preferences>) => {
     const cacheKey = preferencesStorageKey();
     const normalizedPrefs = normalizePrefs({ ...prefs, ...patch });
     latestSaveRequestIdRef.current += 1;
-    activeLoadRequestIdRef.current += 1;
+    // A read started before this edit must not put the previous choices back.
+    setReadEnabled(false);
     setLoading(false);
     setPrefs(normalizedPrefs);
     // Coalesce: if a PUT is in flight, keep the latest optimistic prefs and re-PUT after it finishes.
@@ -267,7 +260,7 @@ export function PreferencesSettingsContent({
           tone="danger"
           compact
           className="mb-4"
-          action={{ label: t("common.retry"), onClick: () => { setError(""); setLoadAttempt((attempt) => attempt + 1); } }}
+          action={{ label: t("common.retry"), onClick: retry }}
         >
           {error}
         </Notice>

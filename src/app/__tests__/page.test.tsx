@@ -165,7 +165,7 @@ describe("Home", () => {
     expect(screen.getAllByText("远程下载").length).toBeGreaterThan(0);
     expect(screen.getAllByText("审批中心").length).toBeGreaterThan(0);
     expect(screen.getByText("最近审批活动")).toBeInTheDocument();
-    await waitFor(() => expect(getMock).toHaveBeenCalledWith("/api/preferences"));
+    await waitFor(() => expect(getMock).toHaveBeenCalledWith("/api/preferences", { signal: expect.any(AbortSignal) }));
     expect(screen.getByText("最近操作日志")).toBeInTheDocument();
     expect(screen.getByText("server.updated")).toBeInTheDocument();
     expect(screen.getByText("2026/05/27 16:30:00")).toBeInTheDocument();
