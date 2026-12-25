@@ -9,7 +9,7 @@
  * 1.46 s against 43 ms, on every visit to the dashboard.
  */
 import { auditScope, type AuditSessionScope } from "@/lib/audit/service";
-import { rawServerScope, rawTeamScope, type TeamSession } from "@/lib/auth/team-scope";
+import { rawServerScope, rawActiveCustomerScope, type TeamSession } from "@/lib/auth/team-scope";
 import { Prisma } from "@prisma/client";
 
 import { appTimeZoneDateKey, shiftAppTimeZoneDay, startOfDayInAppTimeZone } from "@/lib/datetime/time-zone";
@@ -35,7 +35,7 @@ export async function hourlyServerUsage(since: Date, session: TeamSession): Prom
     WHERE "createdAt" >= ${since}
       AND "isOnline" = true
       AND "cpuUsage" IS NOT NULL AND "memUsage" IS NOT NULL AND "diskUsage" IS NOT NULL
-      AND ${rawTeamScope(session, Prisma.sql`metric_snapshots."teamId"`)}
+      AND ${rawActiveCustomerScope(session, Prisma.sql`metric_snapshots."teamId"`)}
       AND EXISTS (SELECT 1 FROM servers s
                   WHERE s.id = metric_snapshots."serverId" AND ${rawServerScope(session, "canRead")})
     GROUP BY 1
