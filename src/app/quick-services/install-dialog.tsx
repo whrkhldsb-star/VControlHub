@@ -13,13 +13,14 @@ import { cn } from "@/lib/ui/cn";
  * final confirmation dialog.
  *
  * Owns its own
- * `customPort` / `portCheck` / debounce-timer state so the parent only
+ * `customPort` and availability check so the parent only
  * passes the open/close + "ready to advance" hooks. NOT lazy-loaded —
  * the install flow is the first thing a new admin hits, so the chunk
  * has to be available as soon as they click the tile.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
+import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { getErrorMessage } from "@/lib/http/error-message";
@@ -33,20 +34,6 @@ type InstallDialogProps = {
   onAdvance: (port: number) => void;
 };
 
-type PortCheckState = {
-  serverId: string;
-  port: number | null;
-  available: boolean;
-  usedBy: string | null;
-  checking: boolean;
-  /**
-   * Why the port could not be checked at all (no answer, a refusal, an unreachable node). Kept apart from
-   * `usedBy`: the reason used to go there, and the dialog said "in use — used by: could not reach the server"
-   * about a port nobody had looked at.
-   */
-  failed?: string;
-};
-
 /** A port as typed: a whole number in range, or null. `Number("80.5")` and `Number("1e3")` are numbers too. */
 function parsePort(value: string): number | null {
   if (!/^\d{1,5}$/.test(value.trim())) return null;
@@ -54,93 +41,50 @@ function parsePort(value: string): number | null {
   return port >= 1 && port <= 65535 ? port : null;
 }
 
-export function InstallDialog({
-  open,
-  targetLabel,
-  serverId,
-  onClose,
-  onAdvance,
-}: InstallDialogProps) {
-  const { t } = useI18n();
-  const [customPort, setCustomPort] = useState<string>("");
-  const [portCheck, setPortCheck] = useState<PortCheckState | null>(null);
-  const portCheckTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const allocateGen = useRef(0);
-  const portCheckGenRef = useRef(0);
-
-  const checkPortAvailability = useCallback(async (port: number) => {
-    const gen = ++portCheckGenRef.current;
-    setPortCheck({ serverId: serverId ?? "", port, available: false, usedBy: null, checking: true });
-    try {
-      const data = await api.get<{ available: boolean; usedBy?: string | null }>(
-        `/api/quick-services/check-port?port=${encodeURIComponent(String(port))}${serverId ? `&serverId=${encodeURIComponent(serverId)}` : ""}`,
-      );
-      if (gen !== portCheckGenRef.current) return;
-      setPortCheck({ serverId: serverId ?? "", port, available: data.available, usedBy: data.usedBy ?? null, checking: false });
-    } catch (err) {
-      if (gen !== portCheckGenRef.current) return;
-      setPortCheck({
-        serverId: serverId ?? "", port, available: false,
-        usedBy: null,
-        checking: false,
-        failed: getErrorMessage(err, t("qsPage.checkFailed")),
-      });
-    }
-  }, [serverId, t]);
-
-  // Reset state every time the dialog opens — the cascading render is the
-  // desired behavior: open dialog → seed default port + immediate check.
-  // (Following the same disable pattern as other dialogs in this repo,
-  // e.g. `file-upload-dropzone.tsx`, `users-client.tsx`.)
-  /* eslint-disable react-hooks/set-state-in-effect */
-  useEffect(() => {
-    if (!open) return;
-    const portCheckGen = portCheckGenRef;
-    const allocGen = allocateGen;
-    const timerRef = portCheckTimer;
-    setCustomPort(String(open.defaultPort));
-    void checkPortAvailability(open.defaultPort);
-    return () => {
-      ++portCheckGen.current;
-      ++allocGen.current;
-      if (timerRef.current) clearTimeout(timerRef.current);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- one-shot init per open
-  }, [open?.slug, checkPortAvailability]);
-  /* eslint-enable react-hooks/set-state-in-effect */
-
-  const handlePortInput = useCallback(
-    (value: string) => {
-      ++allocateGen.current;
-      ++portCheckGenRef.current;
-      setPortCheck(null);
-      setCustomPort(value);
-      if (portCheckTimer.current) clearTimeout(portCheckTimer.current);
-      const port = parsePort(value);
-      if (port === null) {
-        setPortCheck(null);
-        return;
-      }
-      portCheckTimer.current = setTimeout(() => {
-        void checkPortAvailability(port);
-      }, 400);
-    },
-    [checkPortAvailability],
-  );
-
+export function InstallDialog({ open, ...props }: InstallDialogProps) {
   if (!open) return null;
+  return <InstallPort key={JSON.stringify([open.slug, props.serverId])} open={open} {...props} />;
+}
 
+function InstallPort({
+  open, targetLabel, serverId, onClose, onAdvance,
+}: InstallDialogProps & { open: InstallableItem }) {
+  const { t } = useI18n();
+  const [customPort, setCustomPort] = useState(() => String(open.defaultPort));
+  const [allocationError, setAllocationError] = useState<string | null>(null);
+  const allocateGen = useRef(0);
   const port = parsePort(customPort);
-  const portValid = port !== null;
+  const check = useApiResource({
+    key: port === null ? null : customPort,
+    debounceMs: 400,
+    fetcher: (signal) => api.get<{ available: boolean; usedBy?: string | null }>(
+      `/api/quick-services/check-port?port=${port}${serverId ? `&serverId=${encodeURIComponent(serverId)}` : ""}`, { signal },
+    ),
+    errorFallback: t("qsPage.checkFailed"),
+  });
+  const failed = allocationError ?? check.error;
+  const portCheck = port === null ? null : {
+    checking: check.loading && !allocationError,
+    failed,
+    available: !failed && !check.loading && check.data?.available,
+    usedBy: !failed && !check.loading ? check.data?.usedBy : null,
+  };
+
+  function handlePortInput(value: string) {
+    ++allocateGen.current;
+    setAllocationError(null);
+    setCustomPort(value);
+    if (value === customPort && port !== null) void check.reload();
+  }
+
   const containerPort = getPrimaryContainerPort(open);
   const envCount = getEnvCount(open);
   const volumeCount = getVolumeMounts(open).length;
   // Require a successful availability check (not merely "not known busy") before Confirm.
-  const advanceDisabled =
-    !portValid || !portCheck || portCheck.checking || !portCheck.available || portCheck.port !== port || portCheck.serverId !== (serverId ?? "");
+  const advanceDisabled = !portCheck?.available;
 
   const handleAdvance = () => {
-    if (!open || port === null) return;
+    if (port === null) return;
     if (advanceDisabled) return;
     onAdvance(port);
   };
@@ -158,7 +102,7 @@ export function InstallDialog({
     } catch (err) {
       if (gen !== allocateGen.current) return;
       // The port can still be typed, but the button must not look dead.
-      setPortCheck({ serverId: serverId ?? "", port, available: false, usedBy: null, checking: false, failed: getErrorMessage(err, t("qsPage.checkFailed")) });
+      setAllocationError(getErrorMessage(err, t("qsPage.checkFailed")));
     }
   };
 
@@ -227,7 +171,7 @@ export function InstallDialog({
           <Notice tone="danger" compact>{t("qsPage.portInUseDetail", { usedBy: portCheck.usedBy })}</Notice>
         )}
         {portCheck?.failed && port !== null ? (
-          <Notice tone="warning" compact action={{ label: t("qsPage.recheckPort"), onClick: () => void checkPortAvailability(port) }}>
+          <Notice tone="warning" compact action={{ label: t("qsPage.recheckPort"), onClick: () => { setAllocationError(null); void check.reload(); } }}>
             {t("qsPage.portCheckFailedDetail", { reason: portCheck.failed })}
           </Notice>
         ) : null}

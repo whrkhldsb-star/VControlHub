@@ -274,6 +274,7 @@ describe("QuickServicesClient", () => {
     await waitFor(() => {
       expect(api.get).toHaveBeenCalledWith(
         "/api/quick-services/check-port?port=5244&serverId=server-remote",
+        { signal: expect.any(AbortSignal) },
       );
     });
   });
