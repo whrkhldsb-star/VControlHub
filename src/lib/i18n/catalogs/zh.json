@@ -5235,6 +5235,7 @@
   "operationTasks.jobType.health.sample": "健康采样",
   "operationTasks.jobType.services.watch": "关注的服务检查",
   "operationTasks.jobType.itsm.outbound": "ITSM 推送",
+  "operationTasks.jobType.media.scan": "扫描媒体库",
   "operationTasks.jobType.operation-task.retention": "任务记录清理",
   "operationTasks.jobType.playbook.run": "Playbook 运行",
   "operationTasks.jobType.playbook.trigger.tick": "Playbook 定时分派",

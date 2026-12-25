@@ -5235,6 +5235,7 @@
   "operationTasks.jobType.health.sample": "Health sampling",
   "operationTasks.jobType.services.watch": "Watched services check",
   "operationTasks.jobType.itsm.outbound": "ITSM push",
+  "operationTasks.jobType.media.scan": "Media library scan",
   "operationTasks.jobType.operation-task.retention": "Task record cleanup",
   "operationTasks.jobType.playbook.run": "Playbook run",
   "operationTasks.jobType.playbook.trigger.tick": "Playbook cron dispatch",
