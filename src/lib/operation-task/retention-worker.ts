@@ -1,3 +1,5 @@
+import { localizeStoredSentence } from "@/lib/i18n/stored-sentences";
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { config } from "@/lib/config/env";
 import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { hasActiveJob } from "@/lib/job/active-job";
@@ -37,7 +39,7 @@ const worker = defineJob({
   leaseMs: computeLeaseMs("operation-task-retention"),
   retryAfterMs: 60 * 60_000,
   keepLatest: 25,
-  progress: "Pruning historical records across sources",
+  progress: encodeStructuredMessage({ code: "backend.stored.progress.taskRetention" }),
   beforePoll: enqueueRetention,
   async retryOnIdle(enqueuedJobId) {
     // A missed claim after insertion would otherwise wait for the next six-hour tick.
@@ -58,12 +60,12 @@ const worker = defineJob({
       await pruneOperationTaskHistory({ signal });
     // Pruning isolates each source. Any failed source still requires a retry.
     if (failedSources.length) {
-      return { retryError: `Retention pruning failed for: ${failedSources.join(", ")}` };
+      return { retryError: encodeStructuredMessage({ code: "backend.stored.pruneFailed", params: { sources: failedSources.join(", ") } }) };
     }
     return { result: { totalDeleted, perSource, durationMs, olderThan, keepLatest } };
   },
   afterFailure(job, error, reason) {
-    logger.error("Operation task retention failed", { reason, jobId: job.id, error });
+    logger.error("Operation task retention failed", { reason, jobId: job.id, error: localizeStoredSentence(error, "en") });
   },
   onBusy(reason) {
     logger.warn("Skipping operation-task retention tick because a previous tick is still running", { reason });

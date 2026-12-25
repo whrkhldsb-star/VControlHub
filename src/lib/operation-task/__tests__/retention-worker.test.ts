@@ -1,3 +1,4 @@
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -131,7 +132,7 @@ describe("operation task retention worker", () => {
       expect.stringContaining("operation-task-retention:"),
       expect.objectContaining({
         leaseMs: expect.any(Number),
-        progress: "Pruning historical records across sources",
+        progress: encodeStructuredMessage({ code: "backend.stored.progress.taskRetention" }),
       }),
     );
     expect(pruneHistoryMock).toHaveBeenCalledTimes(1);
@@ -228,7 +229,7 @@ describe("operation task retention worker", () => {
     expect(jobMocks.failJob).toHaveBeenCalledWith(
       "job-err",
       expect.stringContaining("operation-task-retention:"),
-      expect.stringContaining("command"),
+      encodeStructuredMessage({ code: "backend.stored.pruneFailed", params: { sources: "command" } }),
       expect.objectContaining({ retryAfterMs: expect.any(Number) }),
     );
   });
