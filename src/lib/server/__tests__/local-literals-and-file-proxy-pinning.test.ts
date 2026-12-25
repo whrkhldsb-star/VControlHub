@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buildFileProxyScript } from "@/lib/server/file-proxy-script";
 import { isLocalHostLiteral } from "@/lib/server/host-address";
 
-describe("Round 14 full-system audit regressions", () => {
+describe("local literals and file proxy pinning", () => {
   it("recognizes expanded local, link-local, metadata, and IPv4-mapped loopback literals", () => {
     expect(isLocalHostLiteral("127.0.0.1")).toBe(true);
     expect(isLocalHostLiteral("0.0.0.0")).toBe(true);

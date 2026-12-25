@@ -16,7 +16,7 @@ function fixture() {
 }
 afterEach(() => { for (const dir of roots.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 
-describe("Round 3B restore privilege boundary", () => {
+describe("restore privilege boundary", () => {
   it("validates both parts of a salted key check when inspecting a full archive", async () => {
     const dir = fixture();
     const check = createBackupKeyCheck("original");

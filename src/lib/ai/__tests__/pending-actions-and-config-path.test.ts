@@ -77,7 +77,7 @@ import { getPendingActions } from "@/lib/ai/hosted-service";
 import { getConversationById } from "@/lib/ai/service-crud";
 import { configChangeFromTrailer } from "@/lib/ai/hosted-config-change";
 
-describe("R20 post-merge deep audit regressions", () => {
+describe("pending actions and config path", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     invalidateApprovalPolicyCache();

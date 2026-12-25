@@ -15,7 +15,7 @@ import { assertStorageAccess, releaseStorageQuotaGuard, getStorageAccessUsage } 
 import { localRootIdentity, localPathVersion } from "../local-identity";
 import { restoreRecycledEntry } from "@/lib/files/recycle-operations";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
-describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("audit remediation integration", () => {
+describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("restore capacity", () => {
   const id=`audit-r2-quota-${randomUUID()}`;
   let dir:string;
   const actor=(u:string):SessionPayload=>({userId:u,username:u,roles:[],permissions:["storage:read","storage:write","storage:delete"],currentTeamId:id,mustChangePassword:false});

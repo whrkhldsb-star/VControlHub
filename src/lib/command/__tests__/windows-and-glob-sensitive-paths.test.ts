@@ -6,7 +6,7 @@ import { powershell } from "./everyday-commands";
 
 const r = String.raw;
 
-describe("R3 Opus Half A: Windows sensitive-path classification", () => {
+describe("Windows sensitive-path classification", () => {
   it.each([
     // PowerShell expands wildcards in every component; backslashes are separators, not escapes.
     r`Get-Content C:\Users\bob\.ss?\id_rs?`,
@@ -64,7 +64,7 @@ describe("R3 Opus Half A: Windows sensitive-path classification", () => {
   });
 });
 
-describe("R3 Opus Half A: absolute glob paths outside the canonical probe directories", () => {
+describe("absolute glob paths outside the canonical probe directories", () => {
   it.each([
     "cat /home/bob/.ss?/id_rs?",
     "cat /home/bob/.a?s/credentials",

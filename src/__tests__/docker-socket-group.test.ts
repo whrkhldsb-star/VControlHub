@@ -64,7 +64,7 @@ vi.mock("@/lib/ticket/transaction", () => ({
 }));
 import { __clearDingTalkReplayCacheForTest } from "@/lib/itsm/service-inbound";
 
-describe("Opus high whole-project audit fixes (Shards A, B & C)", () => {
+describe("docker socket group", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     __clearDingTalkReplayCacheForTest();

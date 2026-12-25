@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { __clearDingTalkReplayCacheForTest, __testDingTalkReplay } from "@/lib/itsm/service-inbound";
 
-describe("Round 3B: Tri-model adversarial fixes", () => {
+describe("dingtalk replay ttl", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     __clearDingTalkReplayCacheForTest();

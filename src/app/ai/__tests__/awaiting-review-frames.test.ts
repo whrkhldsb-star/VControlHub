@@ -34,7 +34,7 @@ describe("R19 Phase 4 review hardening", () => {
     prismaMock.$transaction.mockImplementation(async (fn: (tx: typeof prismaMock) => unknown) => fn(prismaMock));
   });
 
-  it("maps tool_execution awaiting_review frames to awaiting state instead of running (Astra P2-1)", () => {
+  it("maps tool_execution awaiting_review frames to awaiting state instead of running", () => {
     const update = toolExecutionStepUpdate({
       toolCallId: "tc_review",
       actionId: "act_review",

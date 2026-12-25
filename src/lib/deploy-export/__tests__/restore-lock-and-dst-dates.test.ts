@@ -13,7 +13,7 @@ it("runs portable migration and seed in production and rejects demo mode before 
   expect(script).toContain("NODE_ENV=production node scripts/release-migrate.mjs --pre-migrate-backup --seed");
 });
 
-describe("W6 — Shard 6 & Backup/Deploy/Prisma/TimeZone audit fixes", () => {
+describe("restore lock and dst dates", () => {
   it("Shard 5 P2-7 & P2-18: deploy-export publishes PID + checks .restore.lock, and DST midnight-skip dates resolve cleanly", () => {
     const pkg = buildPortableDeploymentPackage({ domain: "panel.example.org", appName: "myhub" });
     const script = pkg.files["deploy.sh"];

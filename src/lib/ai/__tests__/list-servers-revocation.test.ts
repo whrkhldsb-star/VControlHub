@@ -3,7 +3,7 @@ import { __clearDingTalkReplayCacheForTest } from "@/lib/itsm/service-inbound";
 import { collectHostedActionServerIds } from "@/lib/ai/hosted-snapshot";
 import { sanitizeStoredActionResult } from "@/lib/ai/hosted-outcome";
 
-describe("Round 3B: Tri-model adversarial fixes", () => {
+describe("list servers revocation", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     __clearDingTalkReplayCacheForTest();

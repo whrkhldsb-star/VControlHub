@@ -94,7 +94,7 @@ function textSse(content: string): Response {
   );
 }
 
-describe("Round 7 Opus max convergence fixes", () => {
+describe("non disclosing pre action errors", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     mocks.buildKnowledgeContextForPrompt.mockResolvedValue({ context: "" });

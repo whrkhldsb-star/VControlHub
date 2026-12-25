@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 const root = process.cwd();
 const readText = (rel: string) => readFileSync(path.join(root, rel), "utf8");
 
-describe("W6 — Shard 6 & Backup/Deploy/Prisma/TimeZone audit fixes", () => {
+describe("installer and container hardening", () => {
   it("P1-4: install.sh, check.sh, and upgrade.sh drop root privileges with runuser for probes and backup", () => {
     // Both run the gateway probe through the shared helper, which drops to the service account under root.
     expect(readText("deploy/install.sh")).toContain('run_ssh_gateway_probe "${APP_DIR}" "${APP_USER:-}"');

@@ -75,7 +75,7 @@ vi.mock("@/lib/command/visibility", async () => {
 import { invalidateApprovalPolicyCache } from "@/lib/command/approval-policy-settings";
 import { findMissingTeamIds } from "@/lib/system/import-id-alignment";
 
-describe("R20 post-merge deep audit regressions", () => {
+describe("import policy override teams", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     invalidateApprovalPolicyCache();

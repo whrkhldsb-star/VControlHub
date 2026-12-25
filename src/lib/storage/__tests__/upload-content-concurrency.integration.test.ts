@@ -18,7 +18,7 @@ import { cleanupMediaUploadTempDir } from "@/lib/storage/upload-chunks";
 import {completeStorageFileUpload} from "../resumable-upload";
 import {saveLocalEditableFileDraft,getLocalEditableFileDraft} from "../service-editable";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
-describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("audit remediation integration", () => {
+describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("upload content concurrency", () => {
   const id=`audit-r2-overwrite-${randomUUID()}`;let dir:string;const sessions:string[]=[];
   const actor:SessionPayload={userId:id,username:id,roles:[],permissions:["storage:read","storage:write"],currentTeamId:id,mustChangePassword:false};
   beforeAll(async()=>{

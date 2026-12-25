@@ -95,7 +95,7 @@ const platformAdminNoAiOps: SessionPayload = {
   mustChangePassword: false,
 };
 
-describe("R20 post-merge deep audit regressions", () => {
+describe("policy overrides recovery and approval ack", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     invalidateApprovalPolicyCache();

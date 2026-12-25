@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { __clearDingTalkReplayCacheForTest } from "@/lib/itsm/service-inbound";
 import { ExportTooLargeError, exportRoles, withExportByteBudget } from "@/lib/system/export-collectors";
 
-describe("Round 3B: Tri-model adversarial fixes", () => {
+describe("export byte budget", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     __clearDingTalkReplayCacheForTest();

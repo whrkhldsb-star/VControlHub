@@ -109,7 +109,7 @@ function textSse(content: string): Response {
   );
 }
 
-describe("Round 8 Opus max convergence fixes", () => {
+describe("local config refusals", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     mocks.buildKnowledgeContextForPrompt.mockResolvedValue({ context: "" });

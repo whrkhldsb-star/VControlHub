@@ -68,7 +68,7 @@ import { __clearDingTalkReplayCacheForTest } from "@/lib/itsm/service-inbound";
 
 const fakeT = ((key: string) => key) as never;
 
-describe("Opus high whole-project audit fixes (Shards A, B & C)", () => {
+describe("local host literal and dns pinning", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     __clearDingTalkReplayCacheForTest();

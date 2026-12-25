@@ -40,7 +40,7 @@ import {
   putConditionsPass,
 } from "@/lib/webdav/representation";
 
-describe("Deep 4-shard Opus high audit remediation", () => {
+describe("sftp etag and download slots", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });

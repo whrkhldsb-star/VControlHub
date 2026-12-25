@@ -426,7 +426,7 @@ describe("RequestsPage", () => {
     expect(screen.getByText("未找到这条命令申请，或当前客户范围内无权查看。")).toBeInTheDocument();
   });
 
-  it("offers self-review to non-admin approvers when command.selfReview is approvers (Astra P2-4)", async () => {
+  it("offers self-review to non-admin approvers when command.selfReview is approvers", async () => {
     vi.mocked(requirePagePermission).mockResolvedValueOnce({
       userId: "u_1",
       username: "reviewer",

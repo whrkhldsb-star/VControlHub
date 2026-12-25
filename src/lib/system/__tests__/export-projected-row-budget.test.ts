@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { exportQuickServices, exportSettings, withExportByteBudget } from "@/lib/system/export-collectors";
 
-describe("Round 4 Workstream A: Command, Export & ITSM hardening", () => {
-  it("Astra P2 #7: standard-mode export budget counts projected rows so huge omitted secrets do not trigger false 413", async () => {
+describe("export projected row budget", () => {
+  it("standard-mode export budget counts projected rows so huge omitted secrets do not trigger false 413", async () => {
     const hugeSecret = "S".repeat(8192);
     const fakeDb = {
       quickService: {

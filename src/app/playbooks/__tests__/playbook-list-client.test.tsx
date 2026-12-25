@@ -311,7 +311,7 @@ describe("PlaybookListClient editing", () => {
   });
 });
 
-describe("Playbooks: manual trigger, stopping a run, readable step results (Fable W2B)", () => {
+describe("Playbooks: manual trigger, stopping a run, readable step results", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });

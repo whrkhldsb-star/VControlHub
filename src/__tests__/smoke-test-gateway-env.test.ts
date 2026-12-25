@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-describe("Round 2 Half-B: ITSM & Telegram outbound hardening", () => {
+describe("smoke test gateway env", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });

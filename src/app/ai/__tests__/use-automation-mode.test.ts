@@ -150,7 +150,7 @@ describe("useAutomationMode", () => {
     expect(result.current.effective).toMatchObject({ effective: "ASSISTED", downgraded: true, reasons: ["expired"], remainingMs: null });
   });
 
-  it("closes the Full auto confirmation dialog when switching conversations (Astra P2-2)", async () => {
+  it("closes the Full auto confirmation dialog when switching conversations", async () => {
     const { result, rerender } = setup(conv({ id: "conv-1" }));
     act(() => { result.current.requestMode("FULL_AUTO"); });
     expect(result.current.fullAutoDialogOpen).toBe(true);

@@ -64,7 +64,7 @@ import { NotFoundError } from "@/lib/errors";
 import { authorizeShareDownload } from "@/lib/share-link/service";
 import { __clearDingTalkReplayCacheForTest } from "@/lib/itsm/service-inbound";
 
-describe("Opus high whole-project audit fixes (Shards A, B & C)", () => {
+describe("demoted creator platform links", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     __clearDingTalkReplayCacheForTest();

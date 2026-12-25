@@ -13,7 +13,7 @@ import { createItsmConnectionSchema } from "@/lib/itsm/schema";
 import { deliverOutbound } from "@/lib/itsm/adapters";
 import { __clearDingTalkReplayCacheForTest, __testDingTalkReplay } from "@/lib/itsm/service-inbound";
 
-describe("Round 2 Half-B: ITSM & Telegram outbound hardening", () => {
+describe("webhook headers and replay capacity", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });

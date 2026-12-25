@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { canRouteValidateBearerToken } from "@/lib/auth/bearer-route-policy";
 
-describe("Round 14 full-system audit regressions", () => {
+describe("bearer route pass through", () => {
   it("restricts edge Bearer pass-through strictly to routes and methods that validate API tokens", () => {
     expect(canRouteValidateBearerToken("/api/servers", "GET")).toBe(true);
     expect(canRouteValidateBearerToken("/api/webdav/node_1/docs/file.txt", "PUT")).toBe(true);

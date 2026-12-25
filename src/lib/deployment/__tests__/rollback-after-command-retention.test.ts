@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/db", () => ({ prisma: {} }));
 import { canRollbackSourceCommand } from "@/lib/deployment/service";
 
-describe("Round 3 Half-B: deployment rollback after command retention", () => {
+describe("deployment rollback after command retention", () => {
   it("keeps a settled COMPLETED run rollbackable once its command is pruned", () => {
     expect(canRollbackSourceCommand(null, "COMPLETED")).toBe(true);
   });

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { S3Client } from "@/lib/offsite/s3-client";
 import { validateOffsiteConfigForUse } from "@/lib/offsite/schema";
 
-describe("Round 14 full-system audit regressions", () => {
+describe("endpoint validation", () => {
   it("rejects unsafe S3 bucket names and blocks loopback/IMDS offsite endpoints", () => {
     expect(
       validateOffsiteConfigForUse({

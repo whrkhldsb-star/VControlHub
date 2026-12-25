@@ -49,7 +49,7 @@ import { scopedPlaybooks } from "@/lib/system/import-executors-automation";
 import { importPlaybooksSchema } from "@/lib/system/config-schema";
 import { executeImport } from "@/lib/system/import-executors";
 
-describe("Round 15 Track C remediations", () => {
+describe("import playbook scope and malformed input", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     prismaMock.jobEvent.create.mockResolvedValue({ id: "evt-1" });

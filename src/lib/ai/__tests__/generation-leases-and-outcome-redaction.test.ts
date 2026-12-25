@@ -42,7 +42,7 @@ describe("R19 Phase 4 review hardening", () => {
     prismaMock.$transaction.mockImplementation(async (fn: (tx: typeof prismaMock) => unknown) => fn(prismaMock));
   });
 
-  it("skips loading CommandTarget stdout/stderr when no unsettled AiHostedAction links to the command (Astra P2-8)", async () => {
+  it("skips loading CommandTarget stdout/stderr when no unsettled AiHostedAction links to the command", async () => {
     prismaMock.commandRequest.findUnique.mockResolvedValueOnce({
       id: "cmd_plain",
       status: "COMPLETED",
@@ -54,7 +54,7 @@ describe("R19 Phase 4 review hardening", () => {
     expect(prismaMock.commandTarget.findMany).not.toHaveBeenCalled();
   });
 
-  it("redacts stored action.result and suppresses command details in live polling without server:read (Astra P1-6)", async () => {
+  it("redacts stored action.result and suppresses command details in live polling without server:read", async () => {
     prismaMock.aiHostedAction.findFirst.mockResolvedValueOnce({
       id: "act_live_1",
       conversationId: "conv_1",

@@ -23,7 +23,7 @@ describe("command review scope", () => {
     expect(maySelfReviewCommands(session("u_1", ["command:approve"]), "approvers")).toBe(true);
   });
 
-  it("computes shared cancellation scope matching PATCH /api/commands (Astra P2-6)", () => {
+  it("computes shared cancellation scope matching PATCH /api/commands", () => {
     expect(mayCancelCommandRequest(session("u_1", ["command:create"]), { status: "PENDING_APPROVAL", requesterId: "u_1" })).toBe(true);
     expect(mayCancelCommandRequest(session("u_1", ["command:create"]), { status: "RUNNING", requesterId: "u_1" })).toBe(false);
     expect(mayCancelCommandRequest(session("u_1", ["command:create"]), { status: "PENDING_APPROVAL", requesterId: "u_2" })).toBe(false);

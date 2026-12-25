@@ -145,7 +145,7 @@ describe("AiToolApprovalCard", () => {
     expect(screen.getByRole("button", { name: "确认并执行" })).toBeDisabled();
   });
 
-  it("reclassifies edited commands live and clears critical acknowledgement on subsequent edits (Astra P1-8)", () => {
+  it("reclassifies edited commands live and clears critical acknowledgement on subsequent edits", () => {
     const onDecide = vi.fn();
     render(
       <AiToolApprovalCard

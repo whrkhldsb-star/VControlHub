@@ -9,7 +9,7 @@ afterEach(() => {
   for (const dir of roots.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-describe("Round 5 Opus Convergence Gate fixes", () => {
+describe("wildcard username probes", () => {
   beforeEach(() => {
     vi.resetAllMocks();
   });

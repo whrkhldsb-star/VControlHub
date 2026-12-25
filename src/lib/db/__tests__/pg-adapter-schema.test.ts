@@ -7,7 +7,7 @@ import { parseDatabaseSchema } from "@/lib/db/pg-adapter";
 const root = process.cwd();
 const readText = (rel: string) => readFileSync(path.join(root, rel), "utf8");
 
-describe("W6 — Shard 6 & Backup/Deploy/Prisma/TimeZone audit fixes", () => {
+describe("pg adapter schema", () => {
   it("P1-3: pg-adapter parses schema from DATABASE_URL and is used by db + recovery CLIs", () => {
     expect(parseDatabaseSchema("postgresql://u:p@localhost:5432/db?schema=hub_private")).toBe("hub_private");
     expect(parseDatabaseSchema("postgresql://u:p@localhost:5432/db")).toBe("public");

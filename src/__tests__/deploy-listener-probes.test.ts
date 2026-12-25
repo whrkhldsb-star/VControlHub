@@ -19,7 +19,7 @@ function copyScript(source: string, target: string) {
   writeFileSync(target, readFileSync(source, "utf8").replaceAll("\r\n", "\n"));
 }
 
-describe.skipIf(!existsSync(bash))("Round 3B deploy probes", () => {
+describe.skipIf(!existsSync(bash))("deploy listener probes", () => {
   it.each([
     ["2001:db8::10", "[2001:db8::10]", "[2001:db8::10]", true],
     ["::", "[::]", "[::1]", true],

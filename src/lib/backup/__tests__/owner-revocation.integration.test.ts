@@ -8,7 +8,7 @@ import { prisma } from "@/lib/db";
 import { runVpsBackupJobWorkerOnce } from "../vps-backup-job-worker";
 import { dispatchDueVpsBackupSchedules } from "../vps-backup-schedule-service";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
-describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("audit remediation integration", () => {
+describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("owner revocation", () => {
   // Other files dispatch every due VPS backup schedule too: not while this one parks theirs.
   const id=`audit-r2-backup-${randomUUID()}`;
   beforeAll(async()=>{

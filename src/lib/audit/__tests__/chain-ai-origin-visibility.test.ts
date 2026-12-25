@@ -65,7 +65,7 @@ vi.mock("@/lib/command/visibility", async () => {
 import { invalidateApprovalPolicyCache } from "@/lib/command/approval-policy-settings";
 import { getAuditEvidenceChain } from "@/lib/composition/audit-chain";
 
-describe("R20 post-merge deep audit regressions", () => {
+describe("chain ai origin visibility", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     invalidateApprovalPolicyCache();

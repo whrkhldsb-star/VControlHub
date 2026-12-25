@@ -34,7 +34,7 @@ vi.mock("@/lib/db", () => ({
 import type { SessionPayload } from "@/lib/auth/session";
 import { assertStorageAccess } from "@/lib/storage/access-control";
 
-describe("Deep 4-shard Opus high audit remediation", () => {
+describe("quota recycle bin and write locks", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });

@@ -9,7 +9,7 @@ function firstIssueMessage(input: unknown): string {
   return parsed.success ? "" : parsed.error.issues[0]!.message;
 }
 
-describe("Round 3 Half-B: ITSM schema refusals are localized", () => {
+describe("ITSM schema refusals are localized", () => {
   const base = { name: "hook", provider: "generic_webhook", direction: "outbound", credentials: {} };
 
   it.each([

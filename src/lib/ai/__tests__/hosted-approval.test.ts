@@ -1179,7 +1179,7 @@ describe("AI hosted action approvals", () => {
     }));
   });
 
-  it("blocks approveHostedAction when actor lacks command:approve or violates separation of duties (Astra P0)", async () => {
+  it("blocks approveHostedAction when actor lacks command:approve or violates separation of duties", async () => {
     const { approveHostedAction } = await import("../hosted-service");
     const action = {
       id: "action_sod",
@@ -1220,7 +1220,7 @@ describe("AI hosted action approvals", () => {
     expect(commandServiceMock.createCommandRequest).not.toHaveBeenCalled();
   });
 
-  it("rejects executeAutoHostedCommandAction when conversation pins are narrowed mid-turn (Astra P1-1)", async () => {
+  it("rejects executeAutoHostedCommandAction when conversation pins are narrowed mid-turn", async () => {
     const { executeAutoHostedCommandAction } = await import("../hosted-service");
     const actor = {
       userId: "ops_1",

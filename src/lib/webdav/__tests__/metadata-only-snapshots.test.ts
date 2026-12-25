@@ -68,7 +68,7 @@ import { BusinessError } from "@/lib/errors";
 import { openRepresentation } from "@/lib/webdav/representation";
 import { __clearDingTalkReplayCacheForTest } from "@/lib/itsm/service-inbound";
 
-describe("Opus high whole-project audit fixes (Shards A, B & C)", () => {
+describe("metadata only snapshots", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     __clearDingTalkReplayCacheForTest();
