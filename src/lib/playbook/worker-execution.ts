@@ -12,7 +12,7 @@ import { loadJobOwnerSession } from "@/lib/auth/owner-session";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { isGlobalTeamManager, liveCustomerRowsWhere } from "@/lib/auth/team-scope";
 import { ForbiddenError } from "@/lib/errors";
-import { t } from "@/lib/i18n/service-translations";
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { assertRequesterMayExecuteCommand } from "@/lib/auth/command-execution-authz";
 import { executePlaybookChain } from "./executor";
 import { playbookDefinitionSha256, reviewedPlaybookGuards } from "./execution-definition";
@@ -37,7 +37,7 @@ export class PlaybookAuthorizationError extends ForbiddenError {
 async function assertRunOwner(requesterId: string | null, teamId: string | null) {
   const owner = requesterId ? await loadJobOwnerSession(requesterId, teamId) : null;
   if (!owner || !sessionHasPermission(owner, "playbook:run") || (teamId === null && !isGlobalTeamManager(owner))) {
-    throw new PlaybookAuthorizationError(t("backend.execution.ownerInactive"));
+    throw new PlaybookAuthorizationError(encodeStructuredMessage({ code: "backend.execution.ownerInactive" }));
   }
 }
 
@@ -70,7 +70,7 @@ function terminalJobResult(status: string, errorMessage: string | null | undefin
     status: status === "completed" ? "completed" : "failed",
     // A terminal row may predate webhook redaction. The job needs only its
     // failure status when reclaimed; never copy that historical error into a new event.
-    summary: status === "failed" ? status : errorMessage ?? status,
+    summary: status === "cancelled" && errorMessage ? errorMessage : encodeStructuredMessage({ code: `backend.stored.run.${status}` }),
   };
 }
 
@@ -95,13 +95,13 @@ async function assertAlertRunScope(context: Prisma.JsonValue, playbookId: string
     prisma.playbook.findUnique({ where: { id: playbookId, enabled: true, ...liveCustomerRowsWhere() }, select: { teamId: true } }),
   ]);
   if (!rule || !playbook || (sourceTeamId !== undefined && rule.teamId !== sourceTeamId) || playbook.teamId !== runTeamId || !canAlertRuleTargetTeam(rule.teamId, playbook.teamId)) {
-    throw new PlaybookAuthorizationError(t("backend.alert.oneOrMorePlaybookidsAreOutsideTheCurrent"));
+    throw new PlaybookAuthorizationError(encodeStructuredMessage({ code: "backend.alert.oneOrMorePlaybookidsAreOutsideTheCurrent" }));
   }
   const host = typeof context.serverId === "string" && await prisma.server.findFirst({
     where: { id: context.serverId, ...(runTeamId === null ? {} : { teamId: runTeamId }), enabled: true, ...liveCustomerRowsWhere() },
     select: { id: true },
   });
-  if (!host) throw new PlaybookAuthorizationError(t("backend.alert.oneOrMoreServeridsAreOutsideTheCurrent"));
+  if (!host) throw new PlaybookAuthorizationError(encodeStructuredMessage({ code: "backend.alert.oneOrMoreServeridsAreOutsideTheCurrent" }));
 }
 
 async function authorizeRun(run: Run, maxAttempts: number) {
@@ -119,7 +119,7 @@ async function authorizeRun(run: Run, maxAttempts: number) {
   const reviewed = state?.schemaVersion === 2 && (hosted || state.definitionSha256 !== undefined || state.riskInputsSha256 !== undefined) ? state : null;
   if ((hosted && !reviewed) || (reviewed && (typeof reviewed.riskInputsSha256 !== "string" ||
       playbookDefinitionSha256({ steps, chainRetry, teamId: run.teamId ?? null }) !== reviewed.definitionSha256))) {
-    throw new PlaybookAuthorizationError(t("backend.ai.automationProposalChanged"));
+    throw new PlaybookAuthorizationError(encodeStructuredMessage({ code: "backend.ai.automationProposalChanged" }));
   }
   const guards = reviewed ? reviewedPlaybookGuards(steps, reviewed.riskInputsSha256!) : null;
   if (guards) await prisma.$transaction(guards.checkRun).catch(error => {
@@ -128,7 +128,7 @@ async function authorizeRun(run: Run, maxAttempts: number) {
   });
   const hasCommandStep = Array.isArray(steps) && steps.some((step) => step?.type === "run_command");
   if (hasCommandStep && !requesterId) {
-    throw new Error("playbook command step requires a creator/requester");
+    throw new Error(encodeStructuredMessage({ code: "backend.execution.ownerInactive" }));
   }
 
   // Membership and command authority can change after the snapshot was queued.
@@ -141,7 +141,7 @@ async function authorizeRun(run: Run, maxAttempts: number) {
   return { requesterId, steps, chainRetry, sourceTeamId, guards };
 }
 
-async function resolveClaimRace(runId: string, stage: string) {
+async function resolveClaimRace(runId: string) {
   const latest = await prisma.playbookRun.findUnique({
     where: { id: runId },
     select: { status: true, errorMessage: true },
@@ -149,7 +149,7 @@ async function resolveClaimRace(runId: string, stage: string) {
   if (latest && ["completed", "failed", "cancelled"].includes(latest.status)) {
     return terminalJobResult(latest.status, latest.errorMessage);
   }
-  throw new Error(`playbook run is not claimable${stage}: ${runId}`);
+  throw new Error(encodeStructuredMessage({ code: "backend.stored.runUnavailable", params: { id: runId } }));
 }
 
 async function finalizeRun(input: {
@@ -182,7 +182,7 @@ async function finalizeRun(input: {
       where: { id: runId },
       select: { status: true, errorMessage: true },
     });
-    return terminalJobResult(after?.status ?? "cancelled", after?.errorMessage ?? "cancelled");
+    return terminalJobResult(after?.status ?? "cancelled", after?.errorMessage);
   }
   // Terminal audit: queue-time playbook.run exists, but operators had no
   // audit trail when a step failed after the job was already queued.
@@ -212,7 +212,7 @@ async function finalizeRun(input: {
  * address with its query string, so text holding one is replaced.
  */
 function heartbeatText(progress: string) {
-  return /https?:\/\//i.test(progress) ? "Playbook step progress" : progress;
+  return /https?:\/\//i.test(progress) ? encodeStructuredMessage({ code: "backend.stored.playbookProgress" }) : progress;
 }
 
 export async function executePlaybookRun(input: Execution): Promise<RunResult> {
@@ -222,7 +222,7 @@ export async function executePlaybookRun(input: Execution): Promise<RunResult> {
     where: { id: runId },
     include: { playbook: true },
   });
-  if (!run) throw new Error(`playbook run not found: ${runId}`);
+  if (!run) throw new Error(encodeStructuredMessage({ code: "backend.playbook.runNotFound" }));
   if (["completed", "failed", "cancelled"].includes(run.status)) {
     return terminalJobResult(run.status, run.errorMessage);
   }
@@ -231,7 +231,7 @@ export async function executePlaybookRun(input: Execution): Promise<RunResult> {
     where: { id: runId, status: { in: ["queued", "running"] } },
     data: { status: "running", startedAt: run.startedAt ?? new Date(), errorMessage: null },
   });
-  if (!claimed.count) return resolveClaimRace(runId, "");
+  if (!claimed.count) return resolveClaimRace(runId);
 
   signal?.throwIfAborted();
   const { requesterId, steps, chainRetry, sourceTeamId, guards } = await authorizeRun(run, maxAttempts);
@@ -247,7 +247,7 @@ export async function executePlaybookRun(input: Execution): Promise<RunResult> {
       where: { id: runId },
       select: { status: true, errorMessage: true, stepResults: true, dryRun: true, teamId: true },
     });
-    if (!latest) throw new Error(`playbook run not found: ${runId}`);
+    if (!latest) throw new Error(encodeStructuredMessage({ code: "backend.playbook.runNotFound" }));
     if (["completed", "failed", "cancelled"].includes(latest.status)) {
       return terminalJobResult(latest.status, latest.errorMessage);
     }
@@ -258,7 +258,7 @@ export async function executePlaybookRun(input: Execution): Promise<RunResult> {
       where: { id: runId, status: { in: ["queued", "running"] } },
       data: { status: "running" },
     });
-    if (!stillClaimable.count) return resolveClaimRace(runId, " after lock");
+    if (!stillClaimable.count) return resolveClaimRace(runId);
 
     signal?.throwIfAborted();
     // Fence every older execution of this definition, even if its job lease still renews.

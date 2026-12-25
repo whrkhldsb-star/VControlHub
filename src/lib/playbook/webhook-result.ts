@@ -1,3 +1,4 @@
+import { decodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { z } from "zod";
 import { maskCommandOutput } from "@/lib/command/output-masker";
 import { snapshotSteps } from "./step-snapshot";
@@ -102,7 +103,9 @@ export function redactRunHistory(executionState: unknown, results: unknown, erro
       });
     }
   }
-  if (errorMessage && rebuildParentError) {
+  // A parameterless system message cannot contain a webhook address or command output.
+  const systemError = errorMessage && decodeStructuredMessage(errorMessage);
+  if (errorMessage && rebuildParentError && (!systemError || systemError.params)) {
     // Old workers copied arbitrary transport errors to the parent, sometimes before writing a step result.
     errorMessage = stepResults.find((result) => result.status === "failed")?.error ?? "failed";
   }

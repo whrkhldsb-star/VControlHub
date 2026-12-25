@@ -1,3 +1,5 @@
+import { playbookProgress, playbookSummary } from "./run-messages";
+import { encodeStructuredMessage, limitStoredMessage } from "@/lib/i18n/structured-message";
 import type { Prisma } from "@prisma/client";
 /** Durable Playbook chain executor.
  *
@@ -67,7 +69,7 @@ function failedResult(step: Pick<PlaybookStep, "id"> & { type?: PlaybookStep["ty
     summary: "",
     ...(summaryCode ? { summaryCode } : {}),
     ...(error instanceof CommandOutcomeUnknownError || error instanceof WebhookOutcomeUnknownError ? { outcomeUnknown: true } : {}),
-    error: truncate(error instanceof Error ? error.message : String(error)),
+    error: limitStoredMessage(error instanceof Error ? error.message : String(error), TRUNCATE_AT),
   };
 }
 
@@ -341,9 +343,9 @@ export async function executePlaybookChain(input: {
 }): Promise<{ results: PlaybookStepResult[]; summary: string }> {
   const { chainRetry = 0 } = input.playbook;
   let results: PlaybookStepResult[] = [];
-  const rejectPlan = (message: string, stepId = "playbook") => ({
+  const rejectPlan = (message: string, stepId = "playbook", summary = message) => ({
     results: [...results, failedResult({ id: stepId }, new Error(message), nowIso())],
-    summary: message,
+    summary,
   });
   // Stored JSON and queued snapshots can predate import validation. Check the
   // entire budget before the first step can dispatch, including on reclaim.
@@ -353,16 +355,16 @@ export async function executePlaybookChain(input: {
     const index = issue.path[0];
     const step = typeof index === "number" ? input.playbook.steps[index] : undefined;
     const id = typeof step?.id === "string" ? step.id : undefined;
-    if (issue.code === "custom" && issue.path[1] === "id") return rejectPlan("Step id is used by more than one step");
-    if (step?.type === "call_webhook") return rejectPlan(describeWebhookStep(step, { status: "failed" }), id);
-    return rejectPlan(`Invalid playbook ${issue.path.join(".") || "steps"}: ${issue.message}`, id);
+    if (issue.code === "custom" && issue.path[1] === "id") return rejectPlan(encodeStructuredMessage({ code: "backend.stored.duplicateStep" }));
+    if (step?.type === "call_webhook") return rejectPlan(describeWebhookStep(step, { status: "failed" }), id, encodeStructuredMessage({ code: "backend.stored.invalidWebhook" }));
+    return rejectPlan(encodeStructuredMessage({ code: "backend.stored.invalidPlan", params: { field: issue.path.join(".") || "steps", message: issue.message } }), id);
   }
   const steps = parsed.data;
   results = (input.resumeResults ?? []).map((result) =>
     redactWebhookResult(steps.find((step) => step.id === result.stepId), result),
   );
   if (!playbookRetrySchema.safeParse(chainRetry).success) {
-    return rejectPlan(`Playbook chainRetry must be an integer from 0 to ${MAX_PLAYBOOK_RETRIES}`);
+    return rejectPlan(encodeStructuredMessage({ code: "backend.stored.invalidRetry", params: { limit: MAX_PLAYBOOK_RETRIES } }));
   }
   const totalSteps = steps.length;
   let remaining = chainRetry;
@@ -499,24 +501,16 @@ export async function executePlaybookChain(input: {
     input.signal?.throwIfAborted();
     await persistProgress(input.runId, results, input.version);
     const progressLabel = step.type === "call_webhook" ? describeWebhookStep(step, result) : step.name || step.id;
-    await input.onProgress?.(`step ${index + 1}/${totalSteps}: ${progressLabel} ${result.status}`);
+    await input.onProgress?.(playbookProgress(index, totalSteps, progressLabel, result.status));
     await recordJobEvent({
       jobId: input.eventJobId ?? input.runId,
       type: "progress",
       level: result.status === "failed" ? "warn" : "info",
-      message: `step ${step.id} ${result.status} (${index + 1}/${totalSteps})`,
+      message: playbookProgress(index, totalSteps, step.id, result.status),
       payload: { stepId: step.id, status: result.status, stepIndex: index, totalSteps },
     });
     if (result.status === "failed" && !input.dryRun) break;
   }
 
-  const okCount = results.filter((result) => result.status === "ok").length;
-  const failedCount = results.filter((result) => result.status === "failed").length;
-  const dryRunCount = results.filter((result) => result.status === "dry_run").length;
-  return {
-    results,
-    summary: input.dryRun
-      ? `dry-run: ${dryRunCount}/${totalSteps} steps planned`
-      : `completed ${okCount}/${totalSteps} steps${failedCount ? `, ${failedCount} failed` : ""}`,
-  };
+  return { results, summary: playbookSummary(results, totalSteps, input.dryRun) };
 }

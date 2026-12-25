@@ -1,3 +1,4 @@
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { getServerLocale } from "@/lib/i18n/server-locale-cookie";
 import { localizeStoredText } from "@/lib/i18n/stored-sentences";
 import { Prisma } from "@prisma/client";
@@ -60,7 +61,7 @@ export async function reconcileTerminalPlaybookJobs(db: Prisma.TransactionClient
                       WHEN j.status = 'COMPLETED' AND COALESCE(j.result->>'status', '') <> 'failed' THEN 'completed'
                       ELSE 'failed' END::"PlaybookRunStatus",
         "errorMessage" = CASE WHEN j.status = 'FAILED' OR j.result->>'status' = 'failed'
-                              THEN ${t("backend.job.parentDurableJobAttemptsExhausted", "en")} ELSE NULL END,
+                              THEN ${encodeStructuredMessage({ code: "backend.job.parentDurableJobAttemptsExhausted" })} ELSE NULL END,
         "completedAt" = COALESCE(j."completedAt", (now() AT TIME ZONE 'UTC')), "updatedAt" = (now() AT TIME ZONE 'UTC')
     FROM jobs j WHERE r."jobId" = j.id AND j.type = 'playbook.run'
       AND r.status IN ('queued', 'running') AND j.status IN ('FAILED', 'CANCELLED', 'COMPLETED')
@@ -81,6 +82,7 @@ async function projectRuns(rows: RawPlaybookRun[], session?: TeamSession): Promi
   const failures = session && ids.length ? await firstRunFailures(ids, session) : new Map();
   return runs.map((run) => {
     run.errorMessage = localizeStoredText(run.errorMessage, locale);
+    for (const result of run.stepResults) if (result.error) result.error = localizeStoredText(result.error, locale) ?? "";
     const step = failedStep(run);
     const failure = step ? failures.get(step.commandRequestId!) : undefined;
     return failure ? { ...run, failure: { stepId: step!.stepId, serverName: failure.serverName, exitCode: failure.exitCode, stderr: failure.stderr } } : run;

@@ -1,5 +1,6 @@
 /** How a command step waits for its request, and whether a failed attempt may be followed by a new one. */
 
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { prisma } from "@/lib/db";
 import { readCommandReissue, type CommandReissue } from "@/lib/command";
 import { cancelCommandRequest } from "@/lib/command/service";
@@ -47,7 +48,10 @@ async function pollUntilTerminal(
     // Keep durable playbook job lease alive during long SSH waits.
     if (control.onProgress && now - lastHeartbeat >= 15_000) {
       lastHeartbeat = now;
-      await control.onProgress(`waiting command ${commandRequestId} (${request.status})`);
+      await control.onProgress(encodeStructuredMessage({
+        code: "backend.stored.waitingCommand",
+        params: { id: commandRequestId, status: encodeStructuredMessage({ code: `backend.stored.commandStatus.${request.status}` }) },
+      }));
     }
     await waitForPoll(Math.max(1, Math.min(COMMAND_POLL_MS, deadline - Date.now())), control.signal);
   }

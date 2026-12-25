@@ -5,6 +5,8 @@
  * Cron occurrences into those durable runs. Metric edges are dispatched by
  * the health sampling worker immediately after a fresh fleet sample.
  */
+import { localizeStoredSentence } from "@/lib/i18n/stored-sentences";
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { config } from "@/lib/config/env";
 import { enqueueTickIfIdle } from "@/lib/job/active-job";
 import { computeLeaseMs } from "@/lib/job/lease";
@@ -25,7 +27,7 @@ const worker = defineJob({
   leaseMs: computeLeaseMs("playbook-trigger"),
   retryAfterMs: INTERVAL_MS,
   keepLatest: 50,
-  progress: "Dispatching due Playbook Cron triggers",
+  progress: encodeStructuredMessage({ code: "backend.stored.progress.playbookTriggers" }),
   beforePoll: reason => enqueueTickIfIdle({
     type: PLAYBOOK_TRIGGER_TICK_JOB_TYPE,
     lockNamespace: "playbook-trigger-enqueue",
@@ -42,7 +44,7 @@ const worker = defineJob({
     return { result: { initialized, ...due } };
   },
   afterFailure(job, error, reason) {
-    logger.error("Playbook trigger tick job failed", { reason, jobId: job.id, error });
+    logger.error("Playbook trigger tick job failed", { reason, jobId: job.id, error: localizeStoredSentence(error, "en") });
   },
   onStarted(intervalMs) {
     logger.info("Playbook trigger worker started", { workerId: WORKER_ID, intervalMs });

@@ -1,3 +1,4 @@
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { mocks } = vi.hoisted(() => ({
@@ -101,7 +102,6 @@ describe("processPlaybookRun dual-owner races", () => {
     mocks.acquireMonitoredAdvisoryLock.mockResolvedValue({ release: mocks.releaseLock, signal: new AbortController().signal, generation: "101", assertHeld: vi.fn() });
     mocks.auditSystemAction.mockResolvedValue(undefined);
     mocks.heartbeatJob.mockResolvedValue({ count: 1 });
-    // Default: requester is a valid, fully-permitted team member.
     mocks.loadApiTokenOwnerSession.mockResolvedValue({ userId: "u1", roles: ["operator"] });
     mocks.sessionHasPermission.mockReturnValue(true);
     mocks.teamMemberFindUnique.mockResolvedValue({ userId: "u1" });
@@ -133,7 +133,7 @@ describe("processPlaybookRun dual-owner races", () => {
 
     const result = await processPlaybookRun("run-1", "job-1");
 
-    expect(result).toEqual({ status: "completed", summary: "completed" });
+    expect(result).toEqual({ status: "completed", summary: encodeStructuredMessage({ code: "backend.stored.run.completed" }) });
     expect(mocks.executePlaybookChain).not.toHaveBeenCalled();
     expect(mocks.acquireMonitoredAdvisoryLock).toHaveBeenCalledWith("playbook-execute", "pb1");
     expect(mocks.releaseLock).toHaveBeenCalledTimes(1);
@@ -215,9 +215,8 @@ describe("processPlaybookRun dual-owner races", () => {
       return { results: [], summary: "done" };
     });
     await expect(processPlaybookRun("run", "job")).resolves.toMatchObject({ status: "completed" });
-    expect(mocks.heartbeatJob.mock.calls.map(([, , options]) => options.progress)).toEqual(
-      expect.arrayContaining(["Playbook step progress", "step 2/2: notify ok"]),
-    );
+    const messages = mocks.heartbeatJob.mock.calls.map(([, , options]) => options.progress);
+    expect(messages).toEqual(expect.arrayContaining([encodeStructuredMessage({ code: "backend.stored.playbookProgress" }), "step 2/2: notify ok"]));
     expect(JSON.stringify(mocks.heartbeatJob.mock.calls)).not.toContain("private");
   });
 
@@ -408,7 +407,7 @@ describe("processPlaybookRun dual-owner races", () => {
     mocks.playbookRunFindUnique.mockResolvedValueOnce({
       status: "failed", errorMessage: "webhook POST https://example.com/secret-path?token=private returned 500",
     });
-    await expect(processPlaybookRun("run-1", "job-1")).resolves.toEqual({ status: "failed", summary: "failed" });
+    await expect(processPlaybookRun("run-1", "job-1")).resolves.toEqual({ status: "failed", summary: encodeStructuredMessage({ code: "backend.stored.run.failed" }) });
     expect(mocks.executePlaybookChain).not.toHaveBeenCalled();
   });
 });

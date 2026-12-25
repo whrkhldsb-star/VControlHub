@@ -1,4 +1,4 @@
-import { limitStoredMessage } from "@/lib/i18n/structured-message";
+import { encodeStructuredMessage, limitStoredMessage } from "@/lib/i18n/structured-message";
 import { localizeStoredSentence } from "@/lib/i18n/stored-sentences";
 import { JobStatus, type Prisma } from "@prisma/client";
 import { config } from "@/lib/config/env";
@@ -43,7 +43,7 @@ type State = SingletonIntervalWorkerState;
 
 function parsePayload(value: Prisma.JsonValue): Payload {
   if (!value || typeof value !== "object" || Array.isArray(value) || typeof value.runId !== "string" || !value.runId.trim()) {
-    throw new Error("Playbook run job payload missing runId");
+    throw new Error(encodeStructuredMessage({ code: "backend.playbook.runNotFound" }));
   }
   return { runId: value.runId.trim() };
 }
@@ -68,7 +68,7 @@ const playbookRunWorker = defineJob({
       runId, jobId: job.id, signal, maxAttempts: job.maxAttempts, attempts: job.attempts, renew: reportProgress,
     });
     if (result.status !== "completed") {
-      return { terminalError: result.summary || `Playbook run ${result.status}`, result };
+      return { terminalError: result.summary || encodeStructuredMessage({ code: "backend.stored.run.failed" }), result };
     }
     return { result };
   },

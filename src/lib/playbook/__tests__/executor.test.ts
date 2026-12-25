@@ -1,3 +1,4 @@
+import { localizeStoredText } from "@/lib/i18n/stored-sentences";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { mocks } = vi.hoisted(() => ({
@@ -83,11 +84,9 @@ describe("executePlaybookChain", () => {
         timeoutSec: 60,
       },
     ]);
-    const { results: results, summary: _chainSummary } = await executePlaybookChain({
-      playbook,
-      runId: "run-1",
-      dryRun: true,
-    });
+    const { results, summary } = await executePlaybookChain({ playbook, runId: "run-1", dryRun: true });
+    expect(summary).toContain("backend.stored.playbookDryRun");
+    expect(localizeStoredText(summary, "zh")).toContain("2/2");
     expect(results).toHaveLength(2);
     expect(results[0]?.status).toBe("dry_run");
     expect(results[1]?.status).toBe("dry_run");
@@ -145,7 +144,7 @@ describe("executePlaybookChain", () => {
       playbook: { id: "pb", steps, chainRetry }, runId: "run-budget", dryRun: false,
     });
 
-    expect(results).toEqual([expect.objectContaining({ status: "failed", error: expect.stringMatching(error) })]);
+    expect(results.map(r => [r.status, localizeStoredText(r.error, "en")])).toEqual([["failed", expect.stringMatching(error)]]);
     expect(mocks.notificationCreate).not.toHaveBeenCalled();
   });
 
@@ -354,7 +353,7 @@ describe("executePlaybookChain", () => {
       runId: "run-dup",
       dryRun: false,
     });
-    expect(results.some((result) => result.status === "failed" && /more than one step/.test(result.error ?? ""))).toBe(true);
+    expect(results.some((result) => result.status === "failed" && /more than one step/i.test(localizeStoredText(result.error, "en") ?? ""))).toBe(true);
     expect(mocks.fetchWebhookSafely).not.toHaveBeenCalled();
     mocks.fetchWebhookSafely.mockReset();
   });
