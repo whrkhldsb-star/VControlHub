@@ -46,6 +46,15 @@ describe("advisory-lock service", () => {
     expect(getLockKeys("unknown", "x").k1).toBe(hashToInt32("unknown"));
   });
 
+  it("gives names that differ in two letters numbers of their own", () => {
+    // Both pairs have one and the same number under the usual string hash (31 per letter).
+    expect(hashToInt32("node:photos/Aa")).not.toBe(hashToInt32("node:photos/BB"));
+    expect(hashToInt32("node:docs/C#")).not.toBe(hashToInt32("node:docs/BB"));
+    const numbers = Array.from({ length: 5_000 }, (_, index) => hashToInt32(`node:photos/${index}.jpg`));
+    expect(numbers.every((number) => Number.isInteger(number) && Math.abs(number) <= 2 ** 31)).toBe(true);
+    expect(new Set(numbers).size).toBe(5_000);
+  });
+
   it("acquires and releases on the exact same dedicated client", async () => {
     mocks.query
       .mockResolvedValueOnce({ rows: [] }) // SET lock_timeout

@@ -5,6 +5,7 @@
  * Prisma's pooled $executeRaw calls do not guarantee that property, so each
  * lock holds a PoolClient until its release callback completes.
  */
+import { createHash } from "node:crypto";
 import type { PoolClient } from "pg";
 
 import { lockPool } from "@/lib/db/lock-pools";
@@ -40,11 +41,12 @@ export class AdvisoryLockBusyError extends AppError {
 /** SQLSTATE lock_not_available: the statement was cancelled by `lock_timeout`. */
 const PG_LOCK_NOT_AVAILABLE = "55P03";
 
+/**
+ * The number PostgreSQL knows a name by. Two names with one number wait for each other for no reason, so the number has
+ * to be as good as random: file paths, which differ in a letter or two, are what is locked most.
+ */
 export function hashToInt32(s: string): number {
-  let h = 0;
-  for (let i = 0; i < s.length; i++)
-    h = (Math.imul(31, h) + s.charCodeAt(i)) | 0;
-  return h;
+  return createHash("sha256").update(s).digest().readInt32BE(0);
 }
 
 const NAMESPACE_KEYS: Record<string, number> = {
