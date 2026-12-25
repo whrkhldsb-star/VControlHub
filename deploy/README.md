@@ -271,6 +271,8 @@ Docker 入口脚本、`deploy/install.sh`、`deploy/upgrade.sh`、Windows 的 `d
 
 **单机 systemd** 在安装主机执行 `sudo /opt/VControlHub/deploy/rotate-encryption-key.sh`。自定义安装请换成实际路径，按需传入 `ENV_FILE`、`RUNTIME_ENV_FILE`、`SERVICE_PREFIX`。脚本在原文件旁保留权限为 600 的 `*.before-rotation.*` 副本，逐份原子更新安装和运行配置，重启服务让它们只用新密钥写入、同时能读两把密钥。它逐项验证后分批重加密，复查剩余为 0 才移除旧密钥并再次重启。中断后保留现场，重跑同一命令。若列出表、列和行号，先核对密钥或修复对应凭据。
 
+**Windows 计划任务安装** 没有这个脚本，照下面 Compose 的三步做：改安装目录的 `.env.local`，把重建命令换成重新发布（`deploy/windows/install.ps1`），轮换命令换成在 `.vch-releases\current` 目录执行 `node --env-file=.env.local scripts/release-migrate.mjs --rotate-encryption-key`。
+
 **Docker Compose** 在项目目录操作。共用数据库的所有实例须同步更换，先确认外部环境变量没有覆盖 `.env`。
 
 1. 安全保存原 `.env`（权限 600）。把原密钥移到 `ENCRYPTION_KEY_PREVIOUS`，用密码管理器生成 32 个随机字节的十六进制字符串作为新 `ENCRYPTION_KEY`。
