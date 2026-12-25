@@ -104,6 +104,27 @@ describe("server diagnostic lifecycle", () => {
     expect(result.current.diagnosticRun).toMatchObject({ status: "error", message: "连接超时", unmanageable: false });
   });
 
+  it("waits for a hidden tab before the first automatic probe and pauses subsequent probes", async () => {
+    prefs.enabled = true;
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    try {
+      vi.mocked(api.get).mockImplementation(async () => Response.json(metrics));
+      renderHookWithI18n(() => useServerDiagnostics("a", true));
+      expect(api.get).not.toHaveBeenCalled();
+      visibility.mockReturnValue("visible");
+      await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+      expect(api.get).toHaveBeenCalledTimes(1);
+      visibility.mockReturnValue("hidden");
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"));
+        await vi.advanceTimersByTimeAsync(10_000);
+      });
+      expect(api.get).toHaveBeenCalledTimes(1);
+    } finally {
+      visibility.mockRestore();
+    }
+  });
+
   it("does not probe disabled nodes", async () => {
     prefs.enabled = true;
     const { result } = renderHookWithI18n(() => useServerDiagnostics("a", false));
