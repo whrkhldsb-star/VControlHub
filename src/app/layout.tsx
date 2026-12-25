@@ -18,7 +18,7 @@ import { BrandTile } from "@/components/nav-icons";
 import { LanguageToggle } from "@/components/language-toggle";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { SignOutButton } from "@/components/sign-out-button";
-import { UrgentAnnouncements } from "./announcements/urgent-announcements";
+import { UrgentAnnouncements } from "@/components/announcements/urgent-announcements";
 import { KeyboardShortcuts } from "@/components/keyboard-shortcuts";
 import { SkipLink } from "@/components/skip-link";
 import { navItems } from "@/components/nav-items";

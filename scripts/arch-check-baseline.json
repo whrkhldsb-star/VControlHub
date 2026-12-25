@@ -301,17 +301,15 @@
     "layers.crossPageImports": {
       "title": "imports from one page folder of src/app into another (per importing file and folder)",
       "gate": "capped",
-      "value": 20,
+      "value": 18,
       "items": {
         "src/app/ai/ai-live-action-panel.tsx -> requests": 1,
-        "src/app/announcements/create-announcement-form.tsx -> account": 1,
         "src/app/customers/customer-members-dialog.tsx -> users": 2,
         "src/app/dashboard-content.tsx -> alert-rules": 1,
         "src/app/dashboard/page.tsx -> (root)": 1,
         "src/app/files/page.tsx -> storage": 1,
         "src/app/files/storage-node-manager.tsx -> storage": 2,
         "src/app/files/sync/page.tsx -> storage": 1,
-        "src/app/layout.tsx -> announcements": 1,
         "src/app/layout.tsx -> settings": 1,
         "src/app/media/[id]/page.tsx -> files": 2,
         "src/app/media/media-item-helpers.ts -> files": 1,

@@ -2,7 +2,7 @@
 
 import { useId, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useDraftSession } from "@/app/account/use-draft-session";
+import { useDraftSession } from "./use-draft-session";
 import { api } from "@/lib/http/api-client";
 import { APP_TIME_ZONE, zonedDateTimeToIso } from "@/lib/datetime/time-zone";
 import { useI18n } from "@/lib/i18n/use-locale";
