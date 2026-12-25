@@ -14,8 +14,13 @@ const MOST_WAITING = 1_000;
 const FIRST_RETRY_MS = 5_000;
 const LAST_RETRY_MS = 60_000;
 
+/** No free connection, a deadlock, a transaction cut short: answers about the moment that say nothing about the record. */
+const PASSING = new Set(["P2024", "P2028", "P2034", "P2037"]);
+
+type Gap = { count: number; from: Date; to: Date };
+
 const waiting: AuditRecord[] = [];
-let missing: { count: number; from: Date; to: Date } | null = null;
+let missing: Gap | null = null;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let retryMs = FIRST_RETRY_MS;
 
@@ -27,8 +32,12 @@ export function keepAuditRecord(record: AuditRecord & { createdAt: Date }, write
   retryLater(write);
 }
 
-function countMissing(at: Date) {
-  missing = { count: (missing?.count ?? 0) + 1, from: missing?.from ?? at, to: at };
+function countMissing(from: Date, to = from, count = 1) {
+  missing = {
+    count: count + (missing?.count ?? 0),
+    from: missing && missing.from < from ? missing.from : from,
+    to: missing && missing.to > to ? missing.to : to,
+  };
 }
 
 function retryLater(write: Write) {
@@ -47,32 +56,35 @@ function retryLater(write: Write) {
 async function writeWaiting(write: Write): Promise<boolean> {
   while (waiting.length) {
     const record = waiting[0]!;
-    // The account or the customer may be gone since: then the record keeps their ids in its text.
-    const outcome = await attempt(record, write) ?? await attempt(withoutReferences(record), write);
-    if (outcome === false) return false;
-    if (outcome === null) {
+    let outcome = await attempt(record, write);
+    // The account or the customer is gone since: the record keeps their ids in its text.
+    if (outcome === "orphan") outcome = await attempt(withoutReferences(record), write);
+    if (outcome === "later") return false;
+    if (outcome !== "written") {
       logger.error("audit record refused for good", undefined, { action: record.action });
       countMissing(record.createdAt!);
     }
     waiting.shift();
   }
   if (!missing) return true;
+  // What gets lost while this is written is a gap of its own.
   const { count, from, to } = missing;
+  missing = null;
   const told = await attempt({ actorType: "SYSTEM", action: "audit.records_lost", severity: "CRITICAL", detail: { count, from: from.toISOString(), to: to.toISOString() } }, write);
-  if (told) missing = null;
-  return told === true;
+  if (told === "written") return true;
+  countMissing(from, to, count);
+  return false;
 }
 
-/** True when written, false when the database takes nothing at the moment, null when it refuses this record. */
-async function attempt(record: AuditRecord, write: Write): Promise<boolean | null> {
+/** `later`: the database takes nothing at the moment. `orphan`: a row the record points to is gone. `refused`: for good. */
+async function attempt(record: AuditRecord, write: Write): Promise<"written" | "later" | "orphan" | "refused"> {
   try {
     await write(record);
-    return true;
+    return "written";
   } catch (error) {
-    // P2024 and P2037: no connection was free, which says nothing about the record.
     const code = prismaErrorCode(error);
-    const refused = isPrismaValidationError(error) || (code?.startsWith("P2") && code !== "P2024" && code !== "P2037");
-    return refused ? null : false;
+    if (code === "P2003") return "orphan";
+    return isPrismaValidationError(error) || (code?.startsWith("P2") && !PASSING.has(code)) ? "refused" : "later";
   }
 }
 

@@ -63,6 +63,16 @@ describe("an audit record the database does not take", () => {
     expect(written[0]!.actorId).toBeUndefined();
   });
 
+  it("keeps its account and its customer through a deadlock", async () => {
+    available = () => new Error("Can't reach database server");
+    await audit.auditUserAction("user", "server.update", { serverId: "srv" }, undefined, "team");
+    let deadlocks = 1;
+    available = () => deadlocks-- > 0 ? refusal("P2034") : null;
+    await seconds(5 + 10);
+    expect(written).toHaveLength(1);
+    expect(written[0]).toMatchObject({ actorId: "user", teamId: "team", createdAt: NOON, detail: { serverId: "srv" } });
+  });
+
   it("is missed in the audit log itself when it can never be written, and does not hold up the ones behind it", async () => {
     available = (row) => row.action === "file.upload" ? refusal("P2023") : new Error("Can't reach database server");
     await audit.auditUserAction("user", "file.upload", {});
@@ -82,5 +92,20 @@ describe("an audit record the database does not take", () => {
     await seconds(5);
     expect(written).toHaveLength(1_001);
     expect(written.at(-1)).toMatchObject({ action: "audit.records_lost", detail: { count: 3 } });
+  });
+
+  it("tells what is lost while an earlier gap is being told, too", async () => {
+    available = () => new Error("Can't reach database server");
+    const lose = (rows: number) => Promise.all(Array.from({ length: rows }, (_, index) => audit.auditSystemAction("job.sweep", { index })));
+    await lose(1_003);
+    let told = 0;
+    db.create.mockImplementation(async ({ data }: { data: Row }) => {
+      if (told === 1) throw new Error("Can't reach database server");
+      if (data.action === "audit.records_lost" && ++told === 1) { await lose(1_002); told = 2; }
+      written.push(data);
+    });
+    await seconds(60);
+    expect(written.filter(({ action }) => action === "audit.records_lost").map(({ detail }) => detail.count)).toEqual([3, 2]);
+    expect(written.filter(({ action }) => action === "job.sweep")).toHaveLength(2_000);
   });
 });
