@@ -36,6 +36,15 @@ describe("an account Windows refuses", () => {
     expect(connect).toHaveBeenCalled();
   });
 
+  it("is not tried every few seconds when the server says a lock is over and Windows says it is not", async () => {
+    http.get.mockResolvedValue(account({ unlocksInSeconds: 0 }));
+    await show(2);
+    await after(14_000);
+    expect(connect).not.toHaveBeenCalled();
+    await after(2_000);
+    expect(connect).toHaveBeenCalled();
+  });
+
   it("is unlocked and connected with one press", async () => {
     http.get.mockResolvedValueOnce(account()).mockResolvedValueOnce(account({ unlocksInSeconds: 190 })).mockResolvedValue(account({ state: "usable", unlocksInSeconds: null }));
     http.post.mockResolvedValue({ commandId: "c1", waitsForApproval: false });

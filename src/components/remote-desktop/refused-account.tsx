@@ -17,6 +17,8 @@ const RETRY_MS = 60_000;
 const RETRY_FOR_MS = 30 * 60_000;
 /** Windows counts the lock in whole seconds: a moment later it is surely over. */
 const UNLOCK_MARGIN_MS = 2_000;
+/** Refused again although the lock should have been over: not sooner than this, whatever the server says is left. */
+const NEXT_TRY_MS = 15_000;
 /** After the command that lifts a lock was filed: how often the account is looked at, and how many times. */
 const LOOK_AGAIN_MS = 3_000;
 const LOOKS = 10;
@@ -54,7 +56,7 @@ export function RefusedAccount({ serverId, refusal, onConnect }: { serverId: str
   const unlocksAt = account?.state === "locked" && account.unlocksInSeconds !== null ? readAt + account.unlocksInSeconds * 1_000 : null;
   // A lock that has just ended is worth one try; an account refused again although nothing is held against it is not.
   const free = account?.state === "usable" && (refusal.count === 1 || filed !== null);
-  const connectAt = unlocksAt !== null ? unlocksAt + UNLOCK_MARGIN_MS
+  const connectAt = unlocksAt !== null ? Math.max(unlocksAt + UNLOCK_MARGIN_MS, refusal.count > 1 ? readAt + NEXT_TRY_MS : 0)
     : free ? readAt
       : error && now - refusal.since < RETRY_FOR_MS ? readAt + RETRY_MS : null;
   const due = connectAt !== null && now >= connectAt;
