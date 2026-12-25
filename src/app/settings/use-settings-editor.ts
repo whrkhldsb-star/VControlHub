@@ -10,6 +10,7 @@ import { turnstileProbeRequired } from "./settings-section-extras";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { useToast } from "@/components/toast-provider";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
+import { announceNavigationChange } from "@/components/navigation-visibility";
 
 export const TURNSTILE_KEYS = new Set(["security.turnstileSiteKey", "security.turnstileSecretKey"]);
 
@@ -193,6 +194,7 @@ export function useSettingsEditor(initialSettings: Record<string, string>) {
         }
         // The effective-value panel and "last changed by" come from the
         // server render: refresh it (form state is client state and stays).
+        if ("navigation.hiddenPages" in payload) announceNavigationChange();
         router.refresh();
         commitFields(payload);
         // A toast stays in view wherever the section is; some of these say when the change takes effect,

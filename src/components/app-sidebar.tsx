@@ -19,6 +19,7 @@ import { BrandTile, IconChevronRight, IconExternalLink, IconStar } from "./nav-i
 import { X } from "./icons";
 import { IconButton } from "./ui-primitives";
 import { navGroups, type AppNavGroup, type AppNavItem } from "./nav-items";
+import { useNavigationRefresh, useNavigationVisibility } from "./navigation-visibility";
 
 interface QuickServiceLink {
   slug: string;
@@ -127,8 +128,10 @@ export function AppSidebar({
   appName?: string;
 }) {
   const pathname = usePathname() ?? "/";
+  useNavigationRefresh(pathname);
   const { t } = useI18n();
   const gate = useGateRoute();
+  const { groups } = useNavigationVisibility();
   const collapsed = useSidebarCollapsed();
   const { pins, toggle: togglePin } = useNavPins();
   const { groups: storedGroups, setOpen: setGroupOpen } = useNavGroupState(NAV_GROUP_IDS);
@@ -164,13 +167,13 @@ export function AppSidebar({
   }, []);
 
   const visibleGroups = useMemo(() => {
-    return navGroups
+    return groups
       .map((group) => ({
         ...group,
         items: filterByHrefPermissions(group.items, declaredPermissionsByHref, gate.canAny),
       }))
       .filter((group) => group.items.length > 0);
-  }, [declaredPermissionsByHref, gate]);
+  }, [groups, declaredPermissionsByHref, gate]);
 
   const visibleItems = useMemo(() => visibleGroups.flatMap((group) => group.items), [visibleGroups]);
   const pinnedItems = useMemo(
@@ -271,7 +274,7 @@ export function AppSidebar({
               },
             });
           })}
-          {quickServices.length > 0
+          {quickServices.length > 0 && visibleItems.some((item) => item.href === "/quick-services")
             ? section(
               "quick",
               t("nav.quickservice"),

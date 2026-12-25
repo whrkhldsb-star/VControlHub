@@ -4,6 +4,7 @@ import { getAppMetadataTitle } from "@/lib/branding";
 import { getAppName } from "@/lib/settings/app-identity";
 import { AppSidebar } from "@/components/app-sidebar";
 import { AppTopbar } from "@/components/app-topbar";
+import { NavigationVisibilityProvider } from "@/components/navigation-visibility";
 import RootLayout, { generateMetadata } from "@/app/layout";
 import { getPlatformDefaults } from "@/lib/settings/platform-defaults";
 
@@ -27,6 +28,12 @@ function findInLayout(node: ReactNode, type: unknown): Record<string, unknown> |
     if (result) return result;
   }
 }
+
+it("feeds the saved navigation choice into the signed-in shell", async () => {
+  vi.mocked(getPlatformDefaults).mockResolvedValue({ locale: "en", theme: "dark", hiddenPages: ["/ai"] });
+  const layout = await RootLayout({ children: null });
+  expect(findInLayout(layout, NavigationVisibilityProvider)?.hiddenPages).toEqual(["/ai"]);
+});
 
 it("uses the saved name for metadata and both navigation surfaces, with safe logo and deployment fallbacks", async () => {
   vi.mocked(getPlatformDefaults).mockResolvedValue({ locale: "en", theme: "dark", name: "Operations", logo: "/brand.png" });

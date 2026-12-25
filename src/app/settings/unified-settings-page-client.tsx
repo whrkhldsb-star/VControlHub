@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useRef, useId, useTransition, type Re
 import { useRouter } from "next/navigation";
 import { Bell, Database, Globe, HardDrive, Settings, Sparkles, User } from "@/components/icons";
 import { IconKey } from "@/components/nav-items";
+import { announceNavigationChange } from "@/components/navigation-visibility";
 import { PageHeader } from "@/components/page-shell";
 import { Notice, SegmentedTabs } from "@/components/ui-primitives";
 import type { RuntimeSettingSummaryDto as RuntimeSettingSummary } from "@/lib/settings/runtime-dto";
@@ -134,6 +135,7 @@ export function UnifiedSettingsPageClient({
   const [pendingSettings, setPendingSettings] = useState(0);
   const [refreshingSettings, startSettingsRefresh] = useTransition();
   const refreshImportedSettings = () => startSettingsRefresh(() => {
+    announceNavigationChange();
     router.refresh();
     setSettingsRevision((revision) => revision + 1);
   });

@@ -4,6 +4,7 @@ import { useEffect, useState, useRef, useCallback, useMemo, useSyncExternalStore
 import { useRouter } from "next/navigation";
 import { requestNavigation } from "@/lib/forms/navigation-request";
 import { navItems } from "./nav-items";
+import { useNavigationVisibility } from "./navigation-visibility";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { useSwitchLocale } from "@/lib/i18n/use-switch-locale";
 import { type Permission } from "@/lib/auth/rbac";
@@ -34,9 +35,6 @@ function searchIcon(href: string) {
 type DynamicSearchResponse = {
   results?: SearchItem[];
 };
-
-/** Search alias — shared contract lives in filter-by-href-permissions. */
-const filterItemsByPermissions = filterByHrefPermissions;
 
 type PaletteEntry =
   | { kind: "link"; key: string; label: string; detail: string; description?: string; icon: ReactNode; item: SearchItem }
@@ -85,6 +83,7 @@ export function GlobalSearch({
   const recentHrefs = useRecentPages();
   const drawerLayout = useSyncExternalStore(subscribeDrawerLayout, () => window.matchMedia?.(drawerQuery).matches ?? false, () => false);
   const { can, canAny } = useGateRoute();
+  const { shown } = useNavigationVisibility();
   // Servers, playbooks and services the server finds, once two letters are typed and the typing pauses.
   const remoteQuery = query.trim();
   const remoteSearch = useApiResource<SearchItem[]>({
@@ -99,15 +98,15 @@ export function GlobalSearch({
   const remoteItems = remoteSearch.data;
   const searchError = remoteSearch.error;
   const searchItems = useMemo(() => {
-    const routeVisible = filterItemsByPermissions(
+    const routeVisible = filterByHrefPermissions(
       localizeSearchItems(locale),
       declaredPermissionsByHref,
       canAny,
     );
     return routeVisible.filter(
-      (item) => !item.requiredPermission || can(item.requiredPermission),
+      (item) => shown(item) && (!item.requiredPermission || can(item.requiredPermission)),
     );
-  }, [locale, declaredPermissionsByHref, can, canAny]);
+  }, [locale, declaredPermissionsByHref, can, canAny, shown]);
 
   const closeSearch = useCallback(() => {
     setOpen(false);
@@ -172,12 +171,12 @@ export function GlobalSearch({
       const key = REMOTE_CATEGORY_KEYS[code];
       return key ? t(key) : code;
     };
-    const remote = (remoteItems ?? []).map((item) => toLink({ ...item, category: remoteCategory(item.category) }, "remote"));
+    const remote = (remoteItems ?? []).filter(shown).map((item) => toLink({ ...item, category: remoteCategory(item.category) }, "remote"));
     return [
       { id: "matches", title: t("search.pagesAndActions"), entries: matches },
       { id: "resources", title: t("shell.palette.resources"), entries: remote },
     ].filter((section) => section.entries.length > 0);
-  }, [query, searchItems, recentHrefs, remoteItems, t, theme, toggleTheme, setLocale, locale, drawerLayout]);
+  }, [query, searchItems, recentHrefs, remoteItems, shown, t, theme, toggleTheme, setLocale, locale, drawerLayout]);
 
   const flat = useMemo(() => sections.flatMap((section) => section.entries), [sections]);
 

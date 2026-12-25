@@ -13,6 +13,7 @@ import { toggleSidebarCollapsed } from "@/lib/ui/shell-preferences";
 import { useModifierKey } from "@/lib/ui/use-modifier-key";
 import { Dialog } from "./ui/dialog";
 import { navItems } from "./nav-items";
+import { useNavigationVisibility } from "./navigation-visibility";
 import { OPEN_SHORTCUTS_EVENT } from "./user-menu";
 
 /** `G` then a letter jumps to a page. */
@@ -57,11 +58,12 @@ export function KeyboardShortcuts({
   const router = useRouter();
   const { t } = useI18n();
   const { canAny } = useGateRoute();
+  const { shown } = useNavigationVisibility();
   const [helpOpen, setHelpOpen] = useState(false);
   const pendingGo = useRef<number | null>(null);
   const goToShortcuts = useMemo(
-    () => filterByHrefPermissions(GO_TO_SHORTCUTS, declaredPermissionsByHref, canAny),
-    [declaredPermissionsByHref, canAny],
+    () => filterByHrefPermissions(GO_TO_SHORTCUTS, declaredPermissionsByHref, canAny).filter(shown),
+    [declaredPermissionsByHref, canAny, shown],
   );
   const goToRef = useRef(goToShortcuts);
   useEffect(() => { goToRef.current = goToShortcuts; }, [goToShortcuts]);

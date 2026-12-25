@@ -2,17 +2,16 @@
 
 import Link from "next/link";
 
-import { navGroups } from "@/components/nav-items";
+import { useNavigationVisibility } from "@/components/navigation-visibility";
 import { Disclosure } from "@/components/ui/disclosure";
 import { useI18n } from "@/lib/i18n/use-locale";
 
 /**
- * Every page this account can open, by sidebar group, each with the one sentence that says what it is for — so a
- * newcomer can scan the whole platform in a few seconds. Folded by default: people who know the console never
- * need it open. The server decides which pages are visible (the same rule as the sidebar).
+ * The installation's navigation, limited to pages the server admitted for this account.
  */
 export function DashboardFeatureMap({ visibleHrefs }: { visibleHrefs: readonly string[] }) {
   const { t } = useI18n();
+  const { groups: navGroups } = useNavigationVisibility();
   const visible = new Set(visibleHrefs);
   const groups = navGroups
     .map((group) => ({ ...group, items: group.items.filter((item) => visible.has(item.href)) }))

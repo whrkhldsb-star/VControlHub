@@ -22,6 +22,7 @@ import { UrgentAnnouncements } from "./announcements/urgent-announcements";
 import { KeyboardShortcuts } from "@/components/keyboard-shortcuts";
 import { SkipLink } from "@/components/skip-link";
 import { navItems } from "@/components/nav-items";
+import { NavigationVisibilityProvider } from "@/components/navigation-visibility";
 import { PwaRegister } from "@/components/pwa-register";
 import { SentryProvider } from "@/components/sentry-provider";
 import { I18nProvider, PageCatalog } from "@/lib/i18n/provider";
@@ -100,8 +101,7 @@ export default async function RootLayout({
     "--platform-logo": `url(${JSON.stringify(logo)})`,
   } as CSSProperties : undefined;
   const sessionGate = session ? gateFromRoles(session.roles, session.permissions, session.currentTeamId) : EMPTY_GATE;
-  // Same permission map as SidebarLoader so ⌘K search cannot list
-  // routes the user cannot open (filterItemsByPermissions is a no-op when empty).
+  // Same permission map as SidebarLoader so search cannot list routes the user cannot open.
   const declaredPermissionsByHref = shouldRenderAuthenticatedChrome
     ? loadSidebarDeclaredPermissions(navItems.map((item) => item.href))
     : {};
@@ -155,6 +155,7 @@ export default async function RootLayout({
               {/* One gate for the whole shell: the topbar's notification bell and the pages read it too (outside any
                   provider they saw an empty gate, which switched off opening another customer's notification). */}
               <SessionGateProvider value={sessionGate}>
+              <NavigationVisibilityProvider hiddenPages={shouldRenderAuthenticatedChrome ? platformDefaults.hiddenPages : undefined}>
               <div data-app-shell className="flex min-h-dvh min-w-0">
                 {sidebar && platformDefaults.name ? cloneElement(sidebar, { appName: platformDefaults.name }) : sidebar}
                 <div className="flex min-w-0 flex-1 flex-col">
@@ -180,6 +181,7 @@ export default async function RootLayout({
                   <KeyboardShortcuts declaredPermissionsByHref={declaredPermissionsByHref} />
                 </>
               )}
+              </NavigationVisibilityProvider>
               </SessionGateProvider>
               </SshTerminalProvider>
               </StorageUploadProvider>
