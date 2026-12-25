@@ -55,7 +55,7 @@ describe("New conversation while one is open", () => {
     render(<AiClient initialProviders={[provider]} initialConversations={[conv]} capabilities={capabilities} />);
     await user.click(screen.getByRole("button", { name: conv.title === "New conversation" ? "未命名对话" : conv.title }));
     await screen.findByRole("textbox", { name: "消息输入" });
-    await waitFor(() => expect(api.get).toHaveBeenCalledWith(`/api/ai/conversations/${conv.id}`));
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith(`/api/ai/conversations/${conv.id}`, { signal: expect.any(AbortSignal) }));
     return user;
   };
   const start = () => screen.getByRole("button", { name: "新对话" });

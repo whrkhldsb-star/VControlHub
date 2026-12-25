@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isUntitledConversation } from "@/lib/ai/conversation-title";
+import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import type { ConvItem, ConversationPage, Message } from "../ai-types";
@@ -64,42 +65,42 @@ export function useConversations({
   }, []);
   const [messagesLoaded, setMessagesLoaded] = useState(false);
   const [messagesError, setMessagesError] = useState<unknown>(null);
-  const [reloadTick, setReloadTick] = useState(0);
+  const historyVersion = useRef(0);
 
   const activeConv =
     conversations.find((c) => c.id === activeConvId) ?? null;
 
-  // Fetch the conversation (with its messages) whenever the active id
-  // changes. Clear immediately so conversation A never paints under B.
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- activeConvId 切换时同步清空消息列表,避免旧会话残留闪烁
+  const clearHistory = useCallback(() => {
     setMessages([]);
     setMessagesLoaded(false);
     setMessagesError(null);
-    if (!activeConvId) {
-      return;
-    }
-    let cancelled = false;
-    const version = messageVersion.current;
-    api.get<ConversationPage>(
-      `/api/ai/conversations/${activeConvId}`,
-    )
-      .then((data) => {
-        if (cancelled || version !== messageVersion.current) return;
-        if (data.conversation?.messages) setMessages(data.conversation.messages);
-        setMessagesLoaded(true);
-      })
-      .catch((error: unknown) => {
-        // The list stays empty, and the page says why: swallowed, the failure looked like a conversation in
-        // which nothing had been said yet.
-        if (!cancelled && version === messageVersion.current) setMessagesError(error ?? new Error("load failed"));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [activeConvId, reloadTick, setMessages]);
+  }, [setMessages]);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- a different conversation starts with its own transcript
+    clearHistory();
+  }, [activeConvId, clearHistory]);
 
-  const retryMessages = useCallback(() => setReloadTick((tick) => tick + 1), []);
+  const { reload: reloadHistory } = useApiResource({
+    key: activeConvId,
+    fetcher: (signal) => {
+      historyVersion.current = messageVersion.current;
+      return api.get<ConversationPage>(`/api/ai/conversations/${activeConvId}`, { signal });
+    },
+    onSuccess: (data) => {
+      // A streamed or optimistic message may have arrived after this history was requested.
+      if (historyVersion.current !== messageVersion.current) return;
+      if (data.conversation?.messages) setMessages(data.conversation.messages);
+      setMessagesLoaded(true);
+    },
+    onError: (error) => {
+      if (historyVersion.current === messageVersion.current) setMessagesError(error ?? new Error("load failed"));
+    },
+  });
+
+  const retryMessages = useCallback(() => {
+    clearHistory();
+    void reloadHistory();
+  }, [clearHistory, reloadHistory]);
 
   const listRevision = useRef(0);
   const refreshConversations = useCallback(async () => {

@@ -98,9 +98,9 @@ describe("AiClient inline execution", () => {
       stage = "answered";
       return sse([{ type: "content", content: "根分区只用了 12%，" }, { type: "content", content: "磁盘没有问题。" }, { type: "done" }]);
     });
-    vi.mocked(api.get).mockImplementation(async (input, init) => {
+    vi.mocked(api.get).mockImplementation(async (input) => {
       const url = String(input);
-      if (url === "/api/ai/conversations/conv-1" && !init) {
+      if (url === "/api/ai/conversations/conv-1") {
         const messages = stage === "proposed" ? [proposal("PENDING_APPROVAL")]
           : stage === "running" ? [proposal("EXECUTING")]
             : stage === "done" ? [proposal("COMPLETED", result)]
@@ -152,9 +152,9 @@ describe("AiClient inline execution", () => {
       stage = "review";
       return { accepted: true, completed: false, executedInline: false, requiresApproval: true, commandRequestId: "cmd-7", success: true, action: { id: "act-1", status: "APPROVED" } };
     });
-    vi.mocked(api.get).mockImplementation(async (input, init) => {
+    vi.mocked(api.get).mockImplementation(async (input) => {
       const url = String(input);
-      if (url === "/api/ai/conversations/conv-1" && !init) {
+      if (url === "/api/ai/conversations/conv-1") {
         return { conversation: { ...conversation, messages: [proposal(stage === "proposed" ? "PENDING_APPROVAL" : "APPROVED", stage === "review" ? JSON.stringify({ commandRequestId: "cmd-7" }) : null)] } };
       }
       if (url === "/api/ai/hosted-actions/act-1") {

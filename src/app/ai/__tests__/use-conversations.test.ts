@@ -73,7 +73,7 @@ describe("useConversations", () => {
       result.current.setActiveConvId("c1");
     });
     await waitFor(() =>
-      expect(api.get).toHaveBeenCalledWith("/api/ai/conversations/c1"),
+      expect(api.get).toHaveBeenCalledWith("/api/ai/conversations/c1", { signal: expect.any(AbortSignal) }),
     );
     await waitFor(() => expect(result.current.messages).toHaveLength(1));
     expect(result.current.messages[0]!.content).toBe("hi");

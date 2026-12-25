@@ -66,9 +66,9 @@ const conversation: ConvItem = {
 };
 
 function mockAiFetches() {
-  vi.mocked(api.get).mockImplementation(async (input, init) => {
+  vi.mocked(api.get).mockImplementation(async (input) => {
     const url = String(input);
-    if (url === "/api/ai/conversations/conv-1" && !init) {
+    if (url === "/api/ai/conversations/conv-1") {
       return { conversation: { ...conversation, messages: [] } };
     }
     if (url === "/api/ai/models?providerId=provider-1") {
@@ -292,9 +292,9 @@ describe("AiClient destructive actions", () => {
       confirmCalls += 1;
       return { success: true, action: { id: "act-1" } };
     });
-    vi.mocked(api.get).mockImplementation(async (input, init) => {
+    vi.mocked(api.get).mockImplementation(async (input) => {
       const url = String(input);
-      if (url === "/api/ai/conversations/conv-1" && !init) {
+      if (url === "/api/ai/conversations/conv-1") {
         return { conversation: { ...conversation, messages: confirmCalls > 0 ? [refreshedMessage] : [] } };
       }
       if (url === "/api/ai/models?providerId=provider-1") {
@@ -378,9 +378,9 @@ describe("AiClient destructive actions", () => {
       confirmed = true;
       return { success: true, action: hostedMessage().hostedActions?.[0] };
     });
-    vi.mocked(api.get).mockImplementation(async (input, init) => {
+    vi.mocked(api.get).mockImplementation(async (input) => {
       const url = String(input);
-      if (url === "/api/ai/conversations/conv-1" && !init) {
+      if (url === "/api/ai/conversations/conv-1") {
         return { conversation: { ...conversation, messages: [hostedMessage()] } };
       }
       if (url === "/api/ai/models?providerId=provider-1") {
