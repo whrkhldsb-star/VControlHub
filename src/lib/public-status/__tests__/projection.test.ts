@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/db", () => ({ prisma: {} }));
 vi.mock("@/lib/public-status/platform", () => ({ getPublicStatusSummary: vi.fn() }));
 
-import { applyBoardQuery, effectiveSort, summarizeNodes, toPublicNode, type VisibleNodeRow } from "../projection";
+import { applyBoardQuery, effectiveSort } from "../apply-query";
+import { summarizeNodes, toPublicNode, type VisibleNodeRow } from "../projection";
 import { PUBLIC_METRIC_CATEGORIES, type PublicMetricCategory } from "../site-config";
 import { DEFAULT_BOARD_QUERY, parseBoardQuery, boardQueryToSearch } from "../query";
 import { publicationHiddenReason } from "../visibility";

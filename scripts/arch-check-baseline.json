@@ -373,7 +373,7 @@
     "size.oversizedFiles": {
       "title": "production src/ files over 500 lines (splits must reduce oversized LOC)",
       "gate": "capped",
-      "value": 23,
+      "value": 22,
       "items": {
         "src/app/ai/ai-hosted-action-utils.ts": 504,
         "src/components/ssh-terminal-panel.tsx": 554,
@@ -389,7 +389,6 @@
         "src/lib/itsm/adapters.ts": 514,
         "src/lib/playbook/executor.ts": 522,
         "src/lib/playbook/trigger-service.ts": 587,
-        "src/lib/public-status/projection.ts": 511,
         "src/lib/quick-service/service-lifecycle-install.ts": 606,
         "src/lib/server/direct-gateway.ts": 632,
         "src/lib/ssh/sftp-service.ts": 503,
