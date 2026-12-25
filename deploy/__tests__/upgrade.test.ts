@@ -120,6 +120,8 @@ describeLinux("deploy/upgrade.sh pulling a one-click install", () => {
     const { root, app } = await installedClone();
     const origin = path.join(root, "origin");
     await writeFile(path.join(origin, "package.json"), '{"version":"1.10.0"}');
+    await writeFile(path.join(origin, ".gitignore"), "/.next/\n/dist/\n/dist.releases/\n/node_modules/\n");
+    git(origin, "add", ".gitignore");
     git(origin, "commit", "-qam", "release");
     for (const tag of ["v1.9.0", "v1.10.0", "v1.11.0-rc.1"]) git(origin, "tag", tag);
     const release = git(origin, "rev-parse", "HEAD");

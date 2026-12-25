@@ -53,10 +53,9 @@ describe("S4-P2-9 / S4-P2-10: releases and upgrades go through the migration gat
     expect(text("Dockerfile")).toContain("/app/scripts/backup.mjs");
   });
 
-  it("says when an upgrade follows a branch, and can follow published releases instead", () => {
+  it("follows published releases unless told otherwise, and says when an upgrade follows a branch", () => {
     const upgrade = text("deploy/upgrade.sh");
-    // Existing automation keeps working: the default is unchanged.
-    expect(upgrade).toContain('UPGRADE_REF="${UPGRADE_REF:-main}"');
+    expect(upgrade).toContain('UPGRADE_REF="${UPGRADE_REF:-latest-release}"');
     expect(upgrade).toContain("if [[ ${UPGRADE_REF} == latest-release ]]; then");
     expect(upgrade).toContain("ls-remote --tags --refs --sort=-v:refname origin 'v*'");
     expect(upgrade).toContain("Set UPGRADE_REF=latest-release (or a tag such as v1.4.0) to install published releases only.");
