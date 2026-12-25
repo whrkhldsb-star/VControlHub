@@ -37,27 +37,27 @@ export async function readRemoteFile(
   }
   return withReusableSshClient(input, async (client) => {
     return withSftpChannel(client, (sftp, progress) => new Promise<Buffer>((resolve, reject) => {
-        const chunks: Buffer[] = [];
-        let received = 0;
-        const readStream = sftp.createReadStream(input.remotePath);
-        readStream.on("data", (chunk: Buffer | string) => {
-          progress();
-          const buf = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
-          received += buf.length;
-          // Enforce the cap while streaming so an unindexed multi-GB file can
-          // never be buffered whole into memory (OOM). Destroy the stream and
-          // reject as soon as we cross the limit instead of reading to EOF.
-          if (input.maxBytes !== undefined && received > input.maxBytes) {
-            try { readStream.destroy(); } catch { /* best-effort */ }
-            reject(new BusinessError(t("backend.storage.remoteReadTooLarge")));
-            return;
-          }
-          chunks.push(buf);
-        });
-        readStream.on("end", () => {
-          resolve(Buffer.concat(chunks));
-        });
-        readStream.on("error", reject);
+      const chunks: Buffer[] = [];
+      let received = 0;
+      const readStream = sftp.createReadStream(input.remotePath);
+      readStream.on("data", (chunk: Buffer | string) => {
+        progress();
+        const buf = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
+        received += buf.length;
+        // Enforce the cap while streaming so an unindexed multi-GB file can
+        // never be buffered whole into memory (OOM). Destroy the stream and
+        // reject as soon as we cross the limit instead of reading to EOF.
+        if (input.maxBytes !== undefined && received > input.maxBytes) {
+          try { readStream.destroy(); } catch { /* best-effort */ }
+          reject(new BusinessError(t("backend.storage.remoteReadTooLarge")));
+          return;
+        }
+        chunks.push(buf);
+      });
+      readStream.on("end", () => {
+        resolve(Buffer.concat(chunks));
+      });
+      readStream.on("error", reject);
     }), input.signal, SFTP_TRANSFER_IDLE_TIMEOUT_MS);
   });
 }

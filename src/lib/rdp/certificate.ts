@@ -6,11 +6,11 @@ type CertificateTarget = { rdpCertificateSha256?: string | null; rdpIgnoreCertif
 
 /** Deployment attestation, not automatic detection. Never enable for stock guacd. */
 export function rdpCertificateOptions(target: CertificateTarget, args?: string[]): Record<string, string> {
- const pin = rdpCertificateSha256Schema.parse(target.rdpCertificateSha256 ?? "");
- if (pin) {
-  if (target.rdpIgnoreCertificate || !rdpCertificatePinSupported()) throw new BusinessError(t("backend.rdp.pinGatewayUnavailable"));
-  if (args && !["cert-fingerprints", "ignore-cert", "cert-tofu"].every(key => args.includes(key))) throw new BusinessError(t("backend.rdp.pinGatewayUnavailable"));
-  return { "ignore-cert": "false", "cert-tofu": "false", "cert-fingerprints": `sha256:${pin.match(/../g)!.join(":")}` };
- }
- return { "ignore-cert": target.rdpIgnoreCertificate ? "true" : "false", "cert-tofu": "false", "cert-fingerprints": "" };
+  const pin = rdpCertificateSha256Schema.parse(target.rdpCertificateSha256 ?? "");
+  if (pin) {
+    if (target.rdpIgnoreCertificate || !rdpCertificatePinSupported()) throw new BusinessError(t("backend.rdp.pinGatewayUnavailable"));
+    if (args && !["cert-fingerprints", "ignore-cert", "cert-tofu"].every(key => args.includes(key))) throw new BusinessError(t("backend.rdp.pinGatewayUnavailable"));
+    return { "ignore-cert": "false", "cert-tofu": "false", "cert-fingerprints": `sha256:${pin.match(/../g)!.join(":")}` };
+  }
+  return { "ignore-cert": target.rdpIgnoreCertificate ? "true" : "false", "cert-tofu": "false", "cert-fingerprints": "" };
 }

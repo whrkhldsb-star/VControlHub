@@ -50,66 +50,66 @@ export function usesAgentOnly(input: SshConnectionParams) {
  * prefix — same old name, opposite behaviour, hence the split names.)
  */
 export function stripHostKeyFingerprintPrefix(fingerprint?: string | null): string | null {
- const value = canonicalHostKeyFingerprint(fingerprint);
- if (!value) return null;
- return value.replace(/^SHA256:/i, "");
+  const value = canonicalHostKeyFingerprint(fingerprint);
+  if (!value) return null;
+  return value.replace(/^SHA256:/i, "");
 }
 
 function standardSha256Fingerprint(hexDigest: string): string | null {
- const normalized = hexDigest.trim();
- if (!/^[a-f0-9]{64}$/i.test(normalized)) return null;
- return Buffer.from(normalized, "hex").toString("base64").replace(/=+$/, "");
+  const normalized = hexDigest.trim();
+  if (!/^[a-f0-9]{64}$/i.test(normalized)) return null;
+  return Buffer.from(normalized, "hex").toString("base64").replace(/=+$/, "");
 }
 
 /** The ssh2 configuration for these parameters, with the host-key check they and the platform's policy ask for. */
 export function createSshConfig(input: SshConnectionParams): ConnectConfig {
- const expectedHostKey = stripHostKeyFingerprintPrefix(input.hostKeySha256);
- if (input.enforceHostKeyPin && !expectedHostKey && !(input.onHostKeySha256 && input.rejectUnknownHostKeyAfterCapture)) {
-   throw new HostKeyNotPinnedError();
- }
- const config: ConnectConfig = {
-  host: input.connectHost ?? input.host,
-  port: input.port,
-  username: input.username,
-  readyTimeout: 15000,
-  timeout: 10000,
-  // Pooled connections idle up to the pool timeout. Without keepalives one
-  // that a NAT or firewall dropped silently was found dead only by the next
-  // request, which stalled until TCP gave up (often 15 minutes or more): the
-  // file manager or a health sample looked hung. ssh2 closes a connection
-  // that misses this many keepalives, and the pool then replaces it.
-  keepaliveInterval: appConfig.ssh.keepaliveIntervalMs,
-  keepaliveCountMax: appConfig.ssh.keepaliveCountMax,
- };
-
- if (input.privateKey) {
-   config.privateKey = input.privateKey;
-   if (input.passphrase) config.passphrase = input.passphrase;
- } else if (input.password) {
-  config.password = input.password;
- }
-
- const enforceHostKeyPin = input.enforceHostKeyPin ?? getSshEnforceHostKeyPin();
- const needsVerifier = expectedHostKey || input.onHostKeySha256 || enforceHostKeyPin;
- if (needsVerifier) {
-  config.hostHash = "sha256";
-  config.hostVerifier = (hashedKey: string) => {
-   const actualHex = hashedKey.trim();
-   const actualStandard = standardSha256Fingerprint(actualHex);
-   input.onHostKeySha256?.(`SHA256:${actualStandard ?? actualHex}`);
-   if (expectedHostKey) {
-    // ssh2 supplies a hex digest, while OpenSSH/cloud consoles use the
-    // standard unpadded Base64 SHA256 fingerprint. The server form takes the
-    // fingerprint as free text, so a pin may be written either way.
-    return expectedHostKey === (actualStandard ?? actualHex) || expectedHostKey.toLowerCase() === actualHex.toLowerCase();
-   }
-   // No pinned key — if enforceHostKeyPin is set, reject to force
-   // explicit approval. Otherwise accept (backward-compatible TOFU).
-   if (enforceHostKeyPin) return false;
-   return !input.rejectUnknownHostKeyAfterCapture;
+  const expectedHostKey = stripHostKeyFingerprintPrefix(input.hostKeySha256);
+  if (input.enforceHostKeyPin && !expectedHostKey && !(input.onHostKeySha256 && input.rejectUnknownHostKeyAfterCapture)) {
+    throw new HostKeyNotPinnedError();
+  }
+  const config: ConnectConfig = {
+    host: input.connectHost ?? input.host,
+    port: input.port,
+    username: input.username,
+    readyTimeout: 15000,
+    timeout: 10000,
+    // Pooled connections idle up to the pool timeout. Without keepalives one
+    // that a NAT or firewall dropped silently was found dead only by the next
+    // request, which stalled until TCP gave up (often 15 minutes or more): the
+    // file manager or a health sample looked hung. ssh2 closes a connection
+    // that misses this many keepalives, and the pool then replaces it.
+    keepaliveInterval: appConfig.ssh.keepaliveIntervalMs,
+    keepaliveCountMax: appConfig.ssh.keepaliveCountMax,
   };
- }
- return config;
+
+  if (input.privateKey) {
+    config.privateKey = input.privateKey;
+    if (input.passphrase) config.passphrase = input.passphrase;
+  } else if (input.password) {
+    config.password = input.password;
+  }
+
+  const enforceHostKeyPin = input.enforceHostKeyPin ?? getSshEnforceHostKeyPin();
+  const needsVerifier = expectedHostKey || input.onHostKeySha256 || enforceHostKeyPin;
+  if (needsVerifier) {
+    config.hostHash = "sha256";
+    config.hostVerifier = (hashedKey: string) => {
+      const actualHex = hashedKey.trim();
+      const actualStandard = standardSha256Fingerprint(actualHex);
+      input.onHostKeySha256?.(`SHA256:${actualStandard ?? actualHex}`);
+      if (expectedHostKey) {
+        // ssh2 supplies a hex digest, while OpenSSH/cloud consoles use the
+        // standard unpadded Base64 SHA256 fingerprint. The server form takes the
+        // fingerprint as free text, so a pin may be written either way.
+        return expectedHostKey === (actualStandard ?? actualHex) || expectedHostKey.toLowerCase() === actualHex.toLowerCase();
+      }
+      // No pinned key — if enforceHostKeyPin is set, reject to force
+      // explicit approval. Otherwise accept (backward-compatible TOFU).
+      if (enforceHostKeyPin) return false;
+      return !input.rejectUnknownHostKeyAfterCapture;
+    };
+  }
+  return config;
 }
 
 export async function resolveDialParams(input: SshConnectionParams): Promise<SshConnectionParams> {

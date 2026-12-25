@@ -48,7 +48,7 @@ export {
 } from "./relay-publication";
 
 class RelayLaunchUnconfirmed extends Error {
- constructor() { super("Aria2 launch acknowledgement unavailable"); }
+  constructor() { super("Aria2 launch acknowledgement unavailable"); }
 }
 
 type RelayReservation = ReturnType<typeof relayState>;
@@ -58,46 +58,46 @@ type RelayReservation = ReturnType<typeof relayState>;
  * Returns false when the task moved on before its gid could be recorded.
  */
 async function startRelayDownload(run: RelayRun, reservedGid: string, reservation: RelayReservation): Promise<boolean> {
- const { urls, signal } = run;
- await ensureAria2Daemon();
- // Fresh claim — we own this task; start the download.
- await fs.mkdir(run.tempDir, { recursive: true });
+  const { urls, signal } = run;
+  await ensureAria2Daemon();
+  // Fresh claim — we own this task; start the download.
+  await fs.mkdir(run.tempDir, { recursive: true });
 
- // aria2 runs on the control plane and resolves/redirects on its own, so it
- // must never follow a redirect: the chain is resolved here, every hop
- // validated against the public-address rules (see redirect-chain.ts).
- const resolvedUrls: string[] = [];
- // A single plain-http source is pinned to the address that passed the
- // checks (Host header carries the name); aria2 options apply to the whole
- // download, so a multi-source request keeps the hostnames.
- const pinnedOptions: Record<string, string> = {};
- for (const url of urls) {
-  const resolved = await resolveDownloadRedirects(url);
-  if (!resolved.ok) throw new DownloadSourceRejectedError(resolved.reason);
-  if (urls.length === 1) {
-   const pinned = pinHttpSourceForAria2(resolved.url, resolved.resolution);
-   resolvedUrls.push(pinned.uri);
-   Object.assign(pinnedOptions, pinned.options);
-  } else {
-   resolvedUrls.push(resolved.url);
+  // aria2 runs on the control plane and resolves/redirects on its own, so it
+  // must never follow a redirect: the chain is resolved here, every hop
+  // validated against the public-address rules (see redirect-chain.ts).
+  const resolvedUrls: string[] = [];
+  // A single plain-http source is pinned to the address that passed the
+  // checks (Host header carries the name); aria2 options apply to the whole
+  // download, so a multi-source request keeps the hostnames.
+  const pinnedOptions: Record<string, string> = {};
+  for (const url of urls) {
+    const resolved = await resolveDownloadRedirects(url);
+    if (!resolved.ok) throw new DownloadSourceRejectedError(resolved.reason);
+    if (urls.length === 1) {
+      const pinned = pinHttpSourceForAria2(resolved.url, resolved.resolution);
+      resolvedUrls.push(pinned.uri);
+      Object.assign(pinnedOptions, pinned.options);
+    } else {
+      resolvedUrls.push(resolved.url);
+    }
   }
- }
- if (urls.some(isMagnetLink)) run.trackerEgress = await prepareTrackerEgress(resolvedUrls);
- const options: Record<string, string> = {
-  ...run.trackerEgress?.options,
-  gid: reservedGid, dir: run.tempDir,
-  "seed-time": "0",
-  "max-redirect": "0",
-  ...pinnedOptions,
- };
- if (run.maxSpeedKb) options["max-download-limit"] = `${run.maxSpeedKb}K`;
+  if (urls.some(isMagnetLink)) run.trackerEgress = await prepareTrackerEgress(resolvedUrls);
+  const options: Record<string, string> = {
+    ...run.trackerEgress?.options,
+    gid: reservedGid, dir: run.tempDir,
+    "seed-time": "0",
+    "max-redirect": "0",
+    ...pinnedOptions,
+  };
+  if (run.maxSpeedKb) options["max-download-limit"] = `${run.maxSpeedKb}K`;
 
- signal?.throwIfAborted();
- try { run.gid = await addUri(run.trackerEgress?.uris ?? resolvedUrls, options); }
- catch { throw new RelayLaunchUnconfirmed(); }
- run.ownedGid = run.gid;
- if (run.gid !== reservedGid) throw new Error("Aria2 did not honor the reserved gid");
- return recordRelayLaunch(run, reservedGid, reservation.deadline ?? Date.now() + 7200_000);
+  signal?.throwIfAborted();
+  try { run.gid = await addUri(run.trackerEgress?.uris ?? resolvedUrls, options); }
+  catch { throw new RelayLaunchUnconfirmed(); }
+  run.ownedGid = run.gid;
+  if (run.gid !== reservedGid) throw new Error("Aria2 did not honor the reserved gid");
+  return recordRelayLaunch(run, reservedGid, reservation.deadline ?? Date.now() + 7200_000);
 }
 
 /**
@@ -105,20 +105,20 @@ async function startRelayDownload(run: RelayRun, reservedGid: string, reservatio
  * write: the task is PENDING again then and stays paused, with the deadline and progress text its pause wrote.
  */
 async function recordRelayLaunch(run: RelayRun, reservedGid: string, deadline: number) {
- run.signal?.throwIfAborted();
- return prisma.$transaction(async tx => {
-  await lockDownloadClaim(tx, run.claim);
   run.signal?.throwIfAborted();
-  const [row] = await tx.$queryRaw<{ status: string; transferManifest: unknown }[]>`
+  return prisma.$transaction(async tx => {
+    await lockDownloadClaim(tx, run.claim);
+    run.signal?.throwIfAborted();
+    const [row] = await tx.$queryRaw<{ status: string; transferManifest: unknown }[]>`
    SELECT status, "transferManifest" FROM download_tasks
    WHERE id = ${run.taskId} AND "aria2Gid" = ${reservedGid} AND status IN ('RUNNING', 'PENDING') FOR UPDATE`;
-  if (!row) return false;
-  const launched = { phase: "dispatched", deadline };
-  await tx.downloadTask.update({ where: { id: run.taskId }, data: row.status === "PENDING"
-   ? { transferManifest: { ...relayState(row.transferManifest), ...launched, pausedUntil: relayPausedUntil(row.transferManifest) } }
-   : { transferManifest: launched, progress: t("backend.downloads.progress.relayInProgress") } });
-  return true;
- });
+    if (!row) return false;
+    const launched = { phase: "dispatched", deadline };
+    await tx.downloadTask.update({ where: { id: run.taskId }, data: row.status === "PENDING"
+        ? { transferManifest: { ...relayState(row.transferManifest), ...launched, pausedUntil: relayPausedUntil(row.transferManifest) } }
+        : { transferManifest: launched, progress: t("backend.downloads.progress.relayInProgress") } });
+    return true;
+  });
 }
 
 type RelayTaskRow = { status: string; aria2Gid: string | null; transferManifest: unknown } | null;
@@ -130,36 +130,36 @@ type RelayTaskRow = { status: string; aria2Gid: string | null; transferManifest:
  * Returns false when there is nothing left to poll.
  */
 async function resumeRelayDownload(run: RelayRun, current: RelayTaskRow): Promise<boolean> {
- const { taskId, urls } = run;
- if (current?.status === "RUNNING") run.preparedManifest = parseTransferManifest(current.transferManifest);
- if (run.preparedManifest) {
-  await publishRelayFiles(taskId, run.server, run.tempDir, run.targetPath, run.preparedManifest, run.signal, run.claim);
-  notifyRelayResult(run, "completed");
-  await cleanupTemp(run.tempDir);
-  return false;
- }
- // RUNNING with a gid resumes; PENDING with a gid is paused by the user and
- // waits in the poll loop until it is resumed or given up on.
- if (current?.status === "RUNNING" && !current.aria2Gid) throw new Error("Running relay has no recorded gid");
- if (!current || (current.status !== "RUNNING" && current.status !== "PENDING") || !current.aria2Gid) {
-  logError(
-   `[DownloadAPI] Relay task ${taskId} not resumable (status=${current?.status ?? "missing"}, gid=${current?.aria2Gid ?? "none"}); skipping without touching tempDir`,
-  );
-  return false;
- }
- run.gid = current.aria2Gid;
- run.metadataGid = relayMetadataGid(current.transferManifest);
- await ensureAria2Daemon();
- if (urls.some(isMagnetLink)) {
-  const content = await relayContentStatus(run.gid);
-  if (["active", "waiting", "paused"].includes(content.status.status)) {
-   run.trackerEgress = await prepareTrackerEgress(urls);
-   run.signal?.throwIfAborted();
-   await changeOption(content.gid, run.trackerEgress.options);
+  const { taskId, urls } = run;
+  if (current?.status === "RUNNING") run.preparedManifest = parseTransferManifest(current.transferManifest);
+  if (run.preparedManifest) {
+    await publishRelayFiles(taskId, run.server, run.tempDir, run.targetPath, run.preparedManifest, run.signal, run.claim);
+    notifyRelayResult(run, "completed");
+    await cleanupTemp(run.tempDir);
+    return false;
   }
- }
- await fs.mkdir(run.tempDir, { recursive: true });
- return true;
+  // RUNNING with a gid resumes; PENDING with a gid is paused by the user and
+  // waits in the poll loop until it is resumed or given up on.
+  if (current?.status === "RUNNING" && !current.aria2Gid) throw new Error("Running relay has no recorded gid");
+  if (!current || (current.status !== "RUNNING" && current.status !== "PENDING") || !current.aria2Gid) {
+    logError(
+      `[DownloadAPI] Relay task ${taskId} not resumable (status=${current?.status ?? "missing"}, gid=${current?.aria2Gid ?? "none"}); skipping without touching tempDir`,
+    );
+    return false;
+  }
+  run.gid = current.aria2Gid;
+  run.metadataGid = relayMetadataGid(current.transferManifest);
+  await ensureAria2Daemon();
+  if (urls.some(isMagnetLink)) {
+    const content = await relayContentStatus(run.gid);
+    if (["active", "waiting", "paused"].includes(content.status.status)) {
+      run.trackerEgress = await prepareTrackerEgress(urls);
+      run.signal?.throwIfAborted();
+      await changeOption(content.gid, run.trackerEgress.options);
+    }
+  }
+  await fs.mkdir(run.tempDir, { recursive: true });
+  return true;
 }
 
 /**
@@ -174,135 +174,135 @@ async function resumeRelayDownload(run: RelayRun, current: RelayTaskRow): Promis
  * Returns false when there is nothing left to poll.
  */
 async function claimRelayDownload(run: RelayRun): Promise<boolean> {
- let reservedGid = randomBytes(8).toString("hex");
- run.signal?.throwIfAborted();
- const claimed = await run.update({
-  where: { id: run.taskId, status: "PENDING", aria2Gid: null },
-  data: { status: "RUNNING", aria2Gid: reservedGid, transferManifest: { phase: "reserved", deadline: Date.now() + 7200_000 }, progress: t("backend.downloads.progress.relayStarting") },
- });
+  let reservedGid = randomBytes(8).toString("hex");
+  run.signal?.throwIfAborted();
+  const claimed = await run.update({
+    where: { id: run.taskId, status: "PENDING", aria2Gid: null },
+    data: { status: "RUNNING", aria2Gid: reservedGid, transferManifest: { phase: "reserved", deadline: Date.now() + 7200_000 }, progress: t("backend.downloads.progress.relayStarting") },
+  });
 
- const current = claimed.count ? null : await prisma.downloadTask.findUnique({
-  where: { id: run.taskId }, select: { status: true, aria2Gid: true, transferManifest: true },
- });
- const reservation = relayState(current?.transferManifest);
- let start = claimed.count > 0;
- if (!start && current?.status === "RUNNING" && current.aria2Gid && reservation.phase === "reserved") {
-  reservedGid = current.aria2Gid;
-  await ensureAria2Daemon();
-  try { await tellStatus(reservedGid, ["gid"]); }
-  catch (error) {
-   if (!(error instanceof Aria2GidNotFoundError)) throw new RelayLaunchUnconfirmed();
-   start = true;
+  const current = claimed.count ? null : await prisma.downloadTask.findUnique({
+    where: { id: run.taskId }, select: { status: true, aria2Gid: true, transferManifest: true },
+  });
+  const reservation = relayState(current?.transferManifest);
+  let start = claimed.count > 0;
+  if (!start && current?.status === "RUNNING" && current.aria2Gid && reservation.phase === "reserved") {
+    reservedGid = current.aria2Gid;
+    await ensureAria2Daemon();
+    try { await tellStatus(reservedGid, ["gid"]); }
+    catch (error) {
+      if (!(error instanceof Aria2GidNotFoundError)) throw new RelayLaunchUnconfirmed();
+      start = true;
+    }
   }
- }
- return start ? startRelayDownload(run, reservedGid, reservation) : resumeRelayDownload(run, current);
+  return start ? startRelayDownload(run, reservedGid, reservation) : resumeRelayDownload(run, current);
 }
 
 /** Hash what arrived, journal the manifest and publish it to the target. */
 async function publishCompletedRelay(run: RelayRun, torrentFiles: Map<string, string> | undefined) {
- const { taskId, tempDir, signal, limits } = run;
- await run.update({ where: { id: taskId, status: "RUNNING" }, data: { progress: t("backend.downloads.progress.transferring") } });
+  const { taskId, tempDir, signal, limits } = run;
+  await run.update({ where: { id: taskId, status: "RUNNING" }, data: { progress: t("backend.downloads.progress.transferring") } });
 
- const listed = await listRelayFiles(tempDir, "", torrentFiles);
- const filesToTransfer = torrentFiles ? listed.filter(name => torrentFiles.has(path.resolve(tempDir, name))) : listed;
- if (torrentFiles && filesToTransfer.length !== torrentFiles.size) throw new Error("Missing torrent content");
+  const listed = await listRelayFiles(tempDir, "", torrentFiles);
+  const filesToTransfer = torrentFiles ? listed.filter(name => torrentFiles.has(path.resolve(tempDir, name))) : listed;
+  if (torrentFiles && filesToTransfer.length !== torrentFiles.size) throw new Error("Missing torrent content");
 
- if (filesToTransfer.length === 0) {
-  const failed = await run.update({ where: { id: taskId, status: "RUNNING" }, data: { status: "FAILED", errorMessage: apiCopy("apiCopy.download.completed.but.file.not.found.191e1079") } });
-  if (!failed.count) return;
-  notifyRelayResult(run, "failed", { key: "notification.reason.downloadFileMissing" });
+  if (filesToTransfer.length === 0) {
+    const failed = await run.update({ where: { id: taskId, status: "RUNNING" }, data: { status: "FAILED", errorMessage: apiCopy("apiCopy.download.completed.but.file.not.found.191e1079") } });
+    if (!failed.count) return;
+    notifyRelayResult(run, "failed", { key: "notification.reason.downloadFileMissing" });
+    await cleanupTemp(tempDir);
+    return;
+  }
+
+  const customName = normalizeDownloadFileName(run.fileName);
+  if (customName && filesToTransfer.length !== 1) throw new DownloadSourceRejectedError(t("backend.downloads.multiFileName"));
+  const files: TransferManifest["files"] = [];
+  for (const f of filesToTransfer) {
+    signal?.throwIfAborted();
+    const local = path.join(tempDir, ...f.split("/"));
+    const stat = await fs.stat(local);
+    if (torrentFiles && String(stat.size) !== torrentFiles.get(path.resolve(local))) throw new Error("Incomplete torrent file");
+    files.push({ name: customName ?? f, ...(customName && customName !== f ? { sourceName: f } : {}), size: stat.size, sha256: await hashTransferFile(local, signal) });
+  }
+  // Sizes are known now, before anything reaches the VPS: hold them to the
+  // creator's per-file limit and what the quota has left.
+  if (limits && relayExceedsLimits(files, limits)) {
+    throw new DownloadSourceRejectedError(t("backend.downloads.storageLimitExceeded"));
+  }
+  const manifest = parseTransferManifest({ version: 1, files, metadataGid: run.metadataGid, agentRootIdentity: run.server.agentRootIdentity })!;
+  const journaled = await run.update({
+    where: { id: taskId, status: "RUNNING" },
+    data: { transferManifest: toJsonDto(manifest) },
+  });
+  if (!journaled.count) return;
+  run.preparedManifest = manifest;
+  await publishRelayFiles(taskId, run.server, tempDir, run.targetPath, manifest, signal, run.claim);
+  notifyRelayResult(run, "completed");
+
   await cleanupTemp(tempDir);
-  return;
- }
-
- const customName = normalizeDownloadFileName(run.fileName);
- if (customName && filesToTransfer.length !== 1) throw new DownloadSourceRejectedError(t("backend.downloads.multiFileName"));
- const files: TransferManifest["files"] = [];
- for (const f of filesToTransfer) {
-  signal?.throwIfAborted();
-  const local = path.join(tempDir, ...f.split("/"));
-  const stat = await fs.stat(local);
-  if (torrentFiles && String(stat.size) !== torrentFiles.get(path.resolve(local))) throw new Error("Incomplete torrent file");
-  files.push({ name: customName ?? f, ...(customName && customName !== f ? { sourceName: f } : {}), size: stat.size, sha256: await hashTransferFile(local, signal) });
- }
- // Sizes are known now, before anything reaches the VPS: hold them to the
- // creator's per-file limit and what the quota has left.
- if (limits && relayExceedsLimits(files, limits)) {
-  throw new DownloadSourceRejectedError(t("backend.downloads.storageLimitExceeded"));
- }
- const manifest = parseTransferManifest({ version: 1, files, metadataGid: run.metadataGid, agentRootIdentity: run.server.agentRootIdentity })!;
- const journaled = await run.update({
-  where: { id: taskId, status: "RUNNING" },
-  data: { transferManifest: toJsonDto(manifest) },
- });
- if (!journaled.count) return;
- run.preparedManifest = manifest;
- await publishRelayFiles(taskId, run.server, tempDir, run.targetPath, manifest, signal, run.claim);
- notifyRelayResult(run, "completed");
-
- await cleanupTemp(tempDir);
 }
 
 /** A relay that threw: fail the task unless another owner may still finish it. */
 async function failRelay(run: RelayRun, error: unknown) {
- logError("[DownloadAPI] Relay download execution failed:", error);
- // Preserve the durable manifest and local files for a replacement worker.
- // A lost lease must never publish, delete data or mark another owner's task failed.
- if (run.signal?.aborted || error instanceof LeaseLostError || error instanceof RelayLaunchUnconfirmed) throw error;
- if (run.preparedManifest) throw error;
- // Force-remove the download we started so a mid-dispatch throw (e.g. the
- // gid-persist updateMany failing right after addUri) can't orphan a live
- // aria2 job. Best-effort; never masks the original error.
- try {
-  const publicError = error instanceof DownloadSourceRejectedError ? error.message : getPublicAria2Error(error);
-  const failed = await run.update({ where: { id: run.taskId, status: { in: ["PENDING", "RUNNING"] } }, data: { status: "FAILED", errorMessage: publicError } });
-  if (!failed.count) return;
-  if (run.ownedGid) await removeDownload(run.ownedGid, true).catch(() => {});
-  await cleanupTemp(run.tempDir);
-  notifyRelayResult(run, "failed", publicError);
- } catch (err) { if (err instanceof LeaseLostError) throw err; logError("[DownloadAPI] Failed to update task status after relay failure:", err); }
+  logError("[DownloadAPI] Relay download execution failed:", error);
+  // Preserve the durable manifest and local files for a replacement worker.
+  // A lost lease must never publish, delete data or mark another owner's task failed.
+  if (run.signal?.aborted || error instanceof LeaseLostError || error instanceof RelayLaunchUnconfirmed) throw error;
+  if (run.preparedManifest) throw error;
+  // Force-remove the download we started so a mid-dispatch throw (e.g. the
+  // gid-persist updateMany failing right after addUri) can't orphan a live
+  // aria2 job. Best-effort; never masks the original error.
+  try {
+    const publicError = error instanceof DownloadSourceRejectedError ? error.message : getPublicAria2Error(error);
+    const failed = await run.update({ where: { id: run.taskId, status: { in: ["PENDING", "RUNNING"] } }, data: { status: "FAILED", errorMessage: publicError } });
+    if (!failed.count) return;
+    if (run.ownedGid) await removeDownload(run.ownedGid, true).catch(() => {});
+    await cleanupTemp(run.tempDir);
+    notifyRelayResult(run, "failed", publicError);
+  } catch (err) { if (err instanceof LeaseLostError) throw err; logError("[DownloadAPI] Failed to update task status after relay failure:", err); }
 }
 
 export async function executeAria2RelayDownload(input: {
- taskId: string;
- server: DownloadServer;
- urls: string[];
- targetPath: string;
- fileName?: string | null;
- maxSpeedKb?: number | null;
- userId?: string;
- signal?: AbortSignal;
- /** The creator's storage limits for the target; the relay knows the real sizes before publishing. */
- limits?: StorageWriteCapacity;
- stagedHttp?: boolean;
- claim?: DownloadClaim;
+  taskId: string;
+  server: DownloadServer;
+  urls: string[];
+  targetPath: string;
+  fileName?: string | null;
+  maxSpeedKb?: number | null;
+  userId?: string;
+  signal?: AbortSignal;
+  /** The creator's storage limits for the target; the relay knows the real sizes before publishing. */
+  limits?: StorageWriteCapacity;
+  stagedHttp?: boolean;
+  claim?: DownloadClaim;
 }) {
- const { taskId, server, urls, targetPath, fileName, maxSpeedKb, userId, signal, limits, stagedHttp = false, claim } = input;
- if (stagedHttp && server.storageNode && !server.agentStorageNodeId) {
-  return receiveAgentHttpDownload({ taskId, serverId: server.id, nodeId: server.storageNode.id, url: urls[0]!,
-   targetPath, fileName, maxSpeedKb, signal, limits, claim,
-   publishSftp: (local, file, active) => publishSftpDownloadFile(taskId, server, targetPath, local, file, active, claim),
-  });
- }
- if (server.agentStorageNodeId && urls.length === 1 && !isMagnetLink(urls[0]!)) {
-  return receiveAgentHttpDownload({ taskId, serverId: server.id, nodeId: server.agentStorageNodeId, url: urls[0]!,
-   targetPath, fileName, maxSpeedKb, signal, limits, claim });
- }
- const run: RelayRun = {
-  taskId, server, urls, targetPath, fileName, maxSpeedKb, userId, signal, limits, claim,
-  update: (args) => updateClaimedDownload(claim, signal, args),
-  tempDir: relayTempDir(taskId),
-  teamId: await loadDownloadTeamId(taskId),
-  gid: "",
-  ownedGid: null,
-  preparedManifest: null,
- };
- try {
-  if (!(await claimRelayDownload(run))) return;
-  const completion = await pollRelayUntilComplete(run);
-  if (!completion) return;
-  await publishCompletedRelay(run, completion.torrentFiles);
- } catch (error) {
-  await failRelay(run, error);
- } finally { run.trackerEgress?.close(); }
+  const { taskId, server, urls, targetPath, fileName, maxSpeedKb, userId, signal, limits, stagedHttp = false, claim } = input;
+  if (stagedHttp && server.storageNode && !server.agentStorageNodeId) {
+    return receiveAgentHttpDownload({ taskId, serverId: server.id, nodeId: server.storageNode.id, url: urls[0]!,
+      targetPath, fileName, maxSpeedKb, signal, limits, claim,
+      publishSftp: (local, file, active) => publishSftpDownloadFile(taskId, server, targetPath, local, file, active, claim),
+    });
+  }
+  if (server.agentStorageNodeId && urls.length === 1 && !isMagnetLink(urls[0]!)) {
+    return receiveAgentHttpDownload({ taskId, serverId: server.id, nodeId: server.agentStorageNodeId, url: urls[0]!,
+      targetPath, fileName, maxSpeedKb, signal, limits, claim });
+  }
+  const run: RelayRun = {
+    taskId, server, urls, targetPath, fileName, maxSpeedKb, userId, signal, limits, claim,
+    update: (args) => updateClaimedDownload(claim, signal, args),
+    tempDir: relayTempDir(taskId),
+    teamId: await loadDownloadTeamId(taskId),
+    gid: "",
+    ownedGid: null,
+    preparedManifest: null,
+  };
+  try {
+    if (!(await claimRelayDownload(run))) return;
+    const completion = await pollRelayUntilComplete(run);
+    if (!completion) return;
+    await publishCompletedRelay(run, completion.torrentFiles);
+  } catch (error) {
+    await failRelay(run, error);
+  } finally { run.trackerEgress?.close(); }
 }

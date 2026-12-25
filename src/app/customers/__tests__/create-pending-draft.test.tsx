@@ -23,21 +23,21 @@ const acme: Customer = {
 
 
 it("locks draft fields and cancel while the create request is pending", async () => {
- let resolve!: (v: unknown) => void;
- vi.mocked(api.get).mockResolvedValue({ teams: [acme], deletedTeams: [] });
- vi.mocked(api.post).mockImplementation(() => new Promise(done => { resolve = done; }));
- render(<CustomersClient />);
- await screen.findByText("Acme");
- fireEvent.click(screen.getByRole("button", { name: "新建客户" }));
- fireEvent.change(document.querySelector("#customer-name")!, { target: { value: "First customer" } });
- const buttons = screen.getAllByRole("button", { name: "新建客户" });
- fireEvent.click(buttons[buttons.length - 1]!);
- expect(document.querySelector("#customer-name")).toBeDisabled();
- expect(document.querySelector("#customer-slug")).toBeDisabled();
- expect(document.querySelector("#customer-description")).toBeDisabled();
- expect(screen.getByRole("button", { name: "取消" })).toBeDisabled();
- await act(async () => { resolve({ success: true }); });
- fireEvent.click(screen.getByRole("button", { name: "新建客户" }));
- expect(document.querySelector("#customer-name")).toHaveValue("");
- expect(vi.mocked(api.post).mock.calls[0]?.[1]).toMatchObject({ name: "First customer" });
+  let resolve!: (v: unknown) => void;
+  vi.mocked(api.get).mockResolvedValue({ teams: [acme], deletedTeams: [] });
+  vi.mocked(api.post).mockImplementation(() => new Promise(done => { resolve = done; }));
+  render(<CustomersClient />);
+  await screen.findByText("Acme");
+  fireEvent.click(screen.getByRole("button", { name: "新建客户" }));
+  fireEvent.change(document.querySelector("#customer-name")!, { target: { value: "First customer" } });
+  const buttons = screen.getAllByRole("button", { name: "新建客户" });
+  fireEvent.click(buttons[buttons.length - 1]!);
+  expect(document.querySelector("#customer-name")).toBeDisabled();
+  expect(document.querySelector("#customer-slug")).toBeDisabled();
+  expect(document.querySelector("#customer-description")).toBeDisabled();
+  expect(screen.getByRole("button", { name: "取消" })).toBeDisabled();
+  await act(async () => { resolve({ success: true }); });
+  fireEvent.click(screen.getByRole("button", { name: "新建客户" }));
+  expect(document.querySelector("#customer-name")).toHaveValue("");
+  expect(vi.mocked(api.post).mock.calls[0]?.[1]).toMatchObject({ name: "First customer" });
 });

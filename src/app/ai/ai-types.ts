@@ -20,35 +20,35 @@ export interface Provider {
 }
 
 export interface ConvItem {
- id: string;
- title: string;
- /** Nothing has named it yet; `title` then says so in the reader's language. */
- untitled?: boolean;
- providerId: string;
- model: string;
- systemPrompt: string | null;
- temperature: number;
- maxTokens: number;
- topP: number;
- frequencyPenalty: number;
- presencePenalty: number;
- enableVision: boolean;
- hostingEnabled: boolean;
- automationMode?: AutomationMode;
- /** When a Full auto window ends (ISO); null outside Full auto. */
- automationModeExpiresAt?: string | null;
- /** Servers the assistant should act on first; Auto and Full auto run only on these when any are pinned. */
- pinnedServerIds?: string[];
- pinnedServerNames?: string[];
- /**
-  * The execution-mode ceiling the pinned servers' policy (a customer or tag override) puts on this conversation,
-  * when it is lower than the platform's; null when there is none.
-  */
- automationCeiling?: AutomationMode | null;
- createdBy: string;
- createdAt: string;
- updatedAt: string;
- provider: { id: string; name: string; type: string } | null;
+  id: string;
+  title: string;
+  /** Nothing has named it yet; `title` then says so in the reader's language. */
+  untitled?: boolean;
+  providerId: string;
+  model: string;
+  systemPrompt: string | null;
+  temperature: number;
+  maxTokens: number;
+  topP: number;
+  frequencyPenalty: number;
+  presencePenalty: number;
+  enableVision: boolean;
+  hostingEnabled: boolean;
+  automationMode?: AutomationMode;
+  /** When a Full auto window ends (ISO); null outside Full auto. */
+  automationModeExpiresAt?: string | null;
+  /** Servers the assistant should act on first; Auto and Full auto run only on these when any are pinned. */
+  pinnedServerIds?: string[];
+  pinnedServerNames?: string[];
+  /**
+   * The execution-mode ceiling the pinned servers' policy (a customer or tag override) puts on this conversation,
+   * when it is lower than the platform's; null when there is none.
+   */
+  automationCeiling?: AutomationMode | null;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+  provider: { id: string; name: string; type: string } | null;
 }
 
 export interface Message {
@@ -145,55 +145,55 @@ export const PROVIDER_PRESETS: Array<{
   /** Local endpoints need no key — create is one click. */
   local?: boolean;
 }> = [
-  {
-    id: "deepseek",
-    type: "OPENAI_COMPATIBLE",
-    name: "DeepSeek",
-    baseUrl: "https://api.deepseek.com/v1",
-    models: ["deepseek-chat", "deepseek-reasoner"],
-    apiKeyUrl: "https://platform.deepseek.com/api_keys",
-  },
-  {
-    id: "openai",
-    type: "OPENAI",
-    name: "OpenAI",
-    baseUrl: "https://api.openai.com/v1",
-    models: ["gpt-4o", "gpt-4o-mini", "o3-mini"],
-    apiKeyUrl: "https://platform.openai.com/api-keys",
-  },
-  {
-    id: "zhipu",
-    type: "OPENAI_COMPATIBLE",
-    name: "智谱 GLM",
-    baseUrl: "https://open.bigmodel.cn/api/paas/v4",
-    models: ["glm-4-plus", "glm-4-flash"],
-    apiKeyUrl: "https://open.bigmodel.cn/usercenter/apikeys",
-  },
-  {
-    id: "moonshot",
-    type: "OPENAI_COMPATIBLE",
-    name: "Kimi",
-    baseUrl: "https://api.moonshot.cn/v1",
-    models: ["moonshot-v1-8k", "moonshot-v1-32k"],
-    apiKeyUrl: "https://platform.moonshot.cn/console/api-keys",
-  },
-  {
-    id: "anthropic",
-    type: "ANTHROPIC",
-    name: "Anthropic",
-    baseUrl: "https://api.anthropic.com/v1",
-    models: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"],
-    apiKeyUrl: "https://console.anthropic.com/settings/keys",
-  },
-  {
-    id: "ollama",
-    type: "OPENAI_COMPATIBLE",
-    name: "Ollama 本地",
-    baseUrl: "http://127.0.0.1:11434/v1",
-    models: ["qwen3:8b", "llama3.1:8b"],
-    local: true,
-  },
-];
+    {
+      id: "deepseek",
+      type: "OPENAI_COMPATIBLE",
+      name: "DeepSeek",
+      baseUrl: "https://api.deepseek.com/v1",
+      models: ["deepseek-chat", "deepseek-reasoner"],
+      apiKeyUrl: "https://platform.deepseek.com/api_keys",
+    },
+    {
+      id: "openai",
+      type: "OPENAI",
+      name: "OpenAI",
+      baseUrl: "https://api.openai.com/v1",
+      models: ["gpt-4o", "gpt-4o-mini", "o3-mini"],
+      apiKeyUrl: "https://platform.openai.com/api-keys",
+    },
+    {
+      id: "zhipu",
+      type: "OPENAI_COMPATIBLE",
+      name: "智谱 GLM",
+      baseUrl: "https://open.bigmodel.cn/api/paas/v4",
+      models: ["glm-4-plus", "glm-4-flash"],
+      apiKeyUrl: "https://open.bigmodel.cn/usercenter/apikeys",
+    },
+    {
+      id: "moonshot",
+      type: "OPENAI_COMPATIBLE",
+      name: "Kimi",
+      baseUrl: "https://api.moonshot.cn/v1",
+      models: ["moonshot-v1-8k", "moonshot-v1-32k"],
+      apiKeyUrl: "https://platform.moonshot.cn/console/api-keys",
+    },
+    {
+      id: "anthropic",
+      type: "ANTHROPIC",
+      name: "Anthropic",
+      baseUrl: "https://api.anthropic.com/v1",
+      models: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"],
+      apiKeyUrl: "https://console.anthropic.com/settings/keys",
+    },
+    {
+      id: "ollama",
+      type: "OPENAI_COMPATIBLE",
+      name: "Ollama 本地",
+      baseUrl: "http://127.0.0.1:11434/v1",
+      models: ["qwen3:8b", "llama3.1:8b"],
+      local: true,
+    },
+  ];
 
 /**
  * Slash-command starters for the composer. `prompt` is what gets inserted;
@@ -214,48 +214,48 @@ export const DEFAULT_PROV_FORM = {
 };
 
 export const DEFAULT_SETTINGS_FORM = {
- model: "",
- systemPrompt: "",
- temperature: 0.7,
- maxTokens: 4096,
- topP: 1.0,
- frequencyPenalty: 0.0,
- presencePenalty: 0.0,
- enableVision: false,
- hostingEnabled: false,
+  model: "",
+  systemPrompt: "",
+  temperature: 0.7,
+  maxTokens: 4096,
+  topP: 1.0,
+  frequencyPenalty: 0.0,
+  presencePenalty: 0.0,
+  enableVision: false,
+  hostingEnabled: false,
 };
 
 /* ── AI 托管操作类型 ───────────────────────────────────────── */
 
 export interface HostedAction {
- id: string;
- conversationId: string;
- messageId: string;
- toolCallId: string | null;
- serverId: string | null;
- actionType: string;
- actionName: string;
- params: string;
- status: "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "EXECUTING" | "COMPLETED" | "FAILED" | "CANCELLED";
- riskLevel: string;
- /** Risk after re-classifying the final command: the level that authorizes the card. */
- effectiveRisk: string;
- /** Classifier reason codes, e.g. "critical.destructive_rm_root". */
- riskReasons?: unknown;
- /** How the linked command was let through: REQUESTER_CONFIRMED, SELF_REVIEW, AI_MODE_AUTO… */
- decisionSource?: string | null;
- modeAtDecision?: string | null;
- commandRequestId?: string | null;
- /** Ordered targets of a multi-server command (empty for one server). */
- targetServerIds?: string[];
- autoApproved: boolean;
- result: string | null;
- errorMessage: string | null;
- createdAt: string;
- approvedAt: string | null;
- executedAt: string | null;
- completedAt: string | null;
- server: { id: string; name: string; host: string } | null;
+  id: string;
+  conversationId: string;
+  messageId: string;
+  toolCallId: string | null;
+  serverId: string | null;
+  actionType: string;
+  actionName: string;
+  params: string;
+  status: "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "EXECUTING" | "COMPLETED" | "FAILED" | "CANCELLED";
+  riskLevel: string;
+  /** Risk after re-classifying the final command: the level that authorizes the card. */
+  effectiveRisk: string;
+  /** Classifier reason codes, e.g. "critical.destructive_rm_root". */
+  riskReasons?: unknown;
+  /** How the linked command was let through: REQUESTER_CONFIRMED, SELF_REVIEW, AI_MODE_AUTO… */
+  decisionSource?: string | null;
+  modeAtDecision?: string | null;
+  commandRequestId?: string | null;
+  /** Ordered targets of a multi-server command (empty for one server). */
+  targetServerIds?: string[];
+  autoApproved: boolean;
+  result: string | null;
+  errorMessage: string | null;
+  createdAt: string;
+  approvedAt: string | null;
+  executedAt: string | null;
+  completedAt: string | null;
+  server: { id: string; name: string; host: string } | null;
 }
 
 export interface HostedActionDecision {
@@ -271,112 +271,112 @@ export type HostedActionStatus = HostedAction["status"];
 
 /** One target of the command behind a hosted action, as GET /api/ai/hosted-actions/[id] reports it (output masked). */
 export interface HostedActionLiveTarget {
- id: string;
- serverId: string;
- serverName: string | null;
- status: string;
- exitCode: number | null;
- outcomeUnknown: boolean;
- stdout: string | null;
- stderr: string | null;
- finishedAt: string | null;
- /** Position in a rolling run (0 is the canary). */
- dispatchOrder?: number;
- /** Why a rolling run skipped this target (CANARY_FAILED, TARGET_FAILED, …). */
- skipReason?: string | null;
+  id: string;
+  serverId: string;
+  serverName: string | null;
+  status: string;
+  exitCode: number | null;
+  outcomeUnknown: boolean;
+  stdout: string | null;
+  stderr: string | null;
+  finishedAt: string | null;
+  /** Position in a rolling run (0 is the canary). */
+  dispatchOrder?: number;
+  /** Why a rolling run skipped this target (CANARY_FAILED, TARGET_FAILED, …). */
+  skipReason?: string | null;
 }
 
 /** Canary / halt / skip counts of a multi-target run. */
 export interface HostedRolloutSummary {
- canaryFirst: boolean;
- maxConcurrency: number;
- stopOnFailure: boolean;
- haltReason: string | null;
- haltedAt: string | null;
- total: number;
- completed: number;
- failed: number;
- skipped: number;
- running: number;
+  canaryFirst: boolean;
+  maxConcurrency: number;
+  stopOnFailure: boolean;
+  haltReason: string | null;
+  haltedAt: string | null;
+  total: number;
+  completed: number;
+  failed: number;
+  skipped: number;
+  running: number;
 }
 
 /** GET /api/ai/hosted-actions/[id]: the action, and the command it became (null before it is created). */
 export interface HostedActionLive {
- action: {
-  id: string;
-  status: HostedActionStatus;
-  actionType?: string;
-  actionName?: string;
-  errorMessage?: string | null;
-  commandRequestId?: string | null;
-  effectiveRisk?: string | null;
-  decisionSource?: string | null;
-  /** The stored outcome (JSON), e.g. a config change's `configChange` receipt. */
-  result?: string | null;
-  server?: { id: string; name: string; host: string } | null;
- };
- command: {
-  id: string;
-  status: string;
-  command: string;
-  /** A config write/restore program: `command` holds the file path instead. */
-  commandHidden?: boolean;
-  origin: string | null;
-  riskLevel: string | null;
-  decisionSource: string | null;
-  rollout?: HostedRolloutSummary | null;
-  targets: HostedActionLiveTarget[];
- } | null;
+  action: {
+    id: string;
+    status: HostedActionStatus;
+    actionType?: string;
+    actionName?: string;
+    errorMessage?: string | null;
+    commandRequestId?: string | null;
+    effectiveRisk?: string | null;
+    decisionSource?: string | null;
+    /** The stored outcome (JSON), e.g. a config change's `configChange` receipt. */
+    result?: string | null;
+    server?: { id: string; name: string; host: string } | null;
+  };
+  command: {
+    id: string;
+    status: string;
+    command: string;
+    /** A config write/restore program: `command` holds the file path instead. */
+    commandHidden?: boolean;
+    origin: string | null;
+    riskLevel: string | null;
+    decisionSource: string | null;
+    rollout?: HostedRolloutSummary | null;
+    targets: HostedActionLiveTarget[];
+  } | null;
 }
 
 /** The page-only preview of a `modify_config` change (never sent to the model). */
 export interface ConfigPreview {
- v: 1;
- status: "diff" | "new_file" | "unchanged" | "protected" | "binary" | "unavailable";
- path: string;
- protected: boolean;
- beforeSha256: string | null;
- afterSha256: string;
- diff: string | null;
- truncated: boolean;
- added: number;
- removed: number;
- notice: string | null;
- /** `patch`: the diff lists the replacements of a patch_config call (no context lines). */
- mode?: "patch";
- /** Lines holding a secret that the change touches (the masked diff cannot show what they become). */
- secretChange?: { modified: number; lines: number[]; added: number } | null;
- beforeLines?: number;
- afterLines?: number;
+  v: 1;
+  status: "diff" | "new_file" | "unchanged" | "protected" | "binary" | "unavailable";
+  path: string;
+  protected: boolean;
+  beforeSha256: string | null;
+  afterSha256: string;
+  diff: string | null;
+  truncated: boolean;
+  added: number;
+  removed: number;
+  notice: string | null;
+  /** `patch`: the diff lists the replacements of a patch_config call (no context lines). */
+  mode?: "patch";
+  /** Lines holding a secret that the change touches (the masked diff cannot show what they become). */
+  secretChange?: { modified: number; lines: number[]; added: number } | null;
+  beforeLines?: number;
+  afterLines?: number;
 }
 
 /** The receipt a completed `modify_config` stores in its result (frozen v1 shape). */
 export interface ConfigChangeReceipt {
- v: 1;
- path: string;
- protected: boolean;
- beforeSha256: string | null;
- afterSha256: string | null;
- backupId: string | null;
- status: string | null;
+  v: 1;
+  path: string;
+  protected: boolean;
+  beforeSha256: string | null;
+  afterSha256: string | null;
+  backupId: string | null;
+  status: string | null;
 }
 
 /** A server the pinned-server picker offers (scoped to the account, `server:read` only). */
 export interface AiServerOption {
- id: string;
- name: string;
- host: string;
+  id: string;
+  name: string;
+  host: string;
 }
 
 export interface ToolCallEvent {
- id: string;
- name: string;
- args: Record<string, unknown>;
- riskLevel: string;
- autoApproved: boolean;
- actionName: string;
- /** Absent from servers before 2026-11: the step then shows `actionName` as it is. */
- actionType?: string;
+  id: string;
+  name: string;
+  args: Record<string, unknown>;
+  riskLevel: string;
+  autoApproved: boolean;
+  actionName: string;
+  /** Absent from servers before 2026-11: the step then shows `actionName` as it is. */
+  actionType?: string;
 }
 
 /**
@@ -384,48 +384,48 @@ export interface ToolCallEvent {
  * whether it runs or waits for approval), then answered. A call the server answers without naming it first (an unknown tool) has no name.
  */
 export interface StreamStep {
- toolCallId: string;
- actionType?: string;
- name: string | null;
- state: "running" | "proposed" | "awaiting" | "succeeded" | "failed";
- riskLevel?: string;
- /** The hosted action behind the call, once the server names it. */
- actionId?: string;
- /** Run by Auto / Full auto without a confirmation card (a `tool_execution` frame). */
- auto?: boolean;
- /** Where an automatically run command is: `timeout` means the server stopped waiting, the command did not; `awaiting_review` means policy routed it for approval instead of running immediately. */
- phase?: "running" | "completed" | "failed" | "timeout" | "awaiting_review";
- decisionSource?: string;
- commandRequestId?: string;
- exitCode?: number | null;
- /** How many entries a list-shaped result held. */
- resultCount?: number;
- /** What went wrong, when the result says. */
- error?: string;
- /** The (server-masked) output or data the call returned, shortened for the timeline. */
- output?: string;
+  toolCallId: string;
+  actionType?: string;
+  name: string | null;
+  state: "running" | "proposed" | "awaiting" | "succeeded" | "failed";
+  riskLevel?: string;
+  /** The hosted action behind the call, once the server names it. */
+  actionId?: string;
+  /** Run by Auto / Full auto without a confirmation card (a `tool_execution` frame). */
+  auto?: boolean;
+  /** Where an automatically run command is: `timeout` means the server stopped waiting, the command did not; `awaiting_review` means policy routed it for approval instead of running immediately. */
+  phase?: "running" | "completed" | "failed" | "timeout" | "awaiting_review";
+  decisionSource?: string;
+  commandRequestId?: string;
+  exitCode?: number | null;
+  /** How many entries a list-shaped result held. */
+  resultCount?: number;
+  /** What went wrong, when the result says. */
+  error?: string;
+  /** The (server-masked) output or data the call returned, shortened for the timeline. */
+  output?: string;
 }
 
 export interface ToolApprovalNeeded {
   createdAt?: string;
- toolCallId: string;
- actionId: string;
+  toolCallId: string;
+  actionId: string;
   actionName: string;
   actionType: string;
- /** The tool's own minimum, as the card stores it (`effectiveRisk` is the level that authorizes). */
- riskLevel: string;
- params: Record<string, unknown>;
- /** The server the action is bound to, by name: the card showed only its internal id. */
- server?: { name: string; host: string } | null;
- /** Risk after classifying the proposed command (the stream sends it as `effectiveRisk`). */
- effectiveRisk: string;
- riskReasons?: string[];
- /** Matches the catastrophic-command denylist: confirming needs an explicit acknowledgement. */
- denylisted?: boolean;
- /** The stream's answer to "does confirming run it now?"; absent on cards restored from history. */
- willExecuteInline?: boolean;
- /** Why Auto / Full auto did not run this by itself (a reason code of `decideAiAutoExecution`, or `mode_capped`). */
- autoDeclineReason?: string;
- /** Page only: the server refused to confirm it, since what was reviewed can no longer be checked. It offers a recheck. */
- unconfirmable?: boolean;
+  /** The tool's own minimum, as the card stores it (`effectiveRisk` is the level that authorizes). */
+  riskLevel: string;
+  params: Record<string, unknown>;
+  /** The server the action is bound to, by name: the card showed only its internal id. */
+  server?: { name: string; host: string } | null;
+  /** Risk after classifying the proposed command (the stream sends it as `effectiveRisk`). */
+  effectiveRisk: string;
+  riskReasons?: string[];
+  /** Matches the catastrophic-command denylist: confirming needs an explicit acknowledgement. */
+  denylisted?: boolean;
+  /** The stream's answer to "does confirming run it now?"; absent on cards restored from history. */
+  willExecuteInline?: boolean;
+  /** Why Auto / Full auto did not run this by itself (a reason code of `decideAiAutoExecution`, or `mode_capped`). */
+  autoDeclineReason?: string;
+  /** Page only: the server refused to confirm it, since what was reviewed can no longer be checked. It offers a recheck. */
+  unconfirmable?: boolean;
 }

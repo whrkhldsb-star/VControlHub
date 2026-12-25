@@ -5,9 +5,9 @@
  */
 import { ForbiddenError } from "@/lib/errors";
 import {
- GUAC_UPSTREAM_ERROR, GUAC_UPSTREAM_NOT_FOUND, GUAC_UPSTREAM_TIMEOUT, GUAC_UPSTREAM_UNAVAILABLE,
- RDP_GATEWAY_SESSION_CAP, RDP_STATUS_CERTIFICATE, RDP_STATUS_DENIED, RDP_STATUS_GATEWAY_DOWN, RDP_STATUS_GATEWAY_FULL,
- RDP_STATUS_TICKET_EXPIRED, isCertificateFailureMessage,
+  GUAC_UPSTREAM_ERROR, GUAC_UPSTREAM_NOT_FOUND, GUAC_UPSTREAM_TIMEOUT, GUAC_UPSTREAM_UNAVAILABLE,
+  RDP_GATEWAY_SESSION_CAP, RDP_STATUS_CERTIFICATE, RDP_STATUS_DENIED, RDP_STATUS_GATEWAY_DOWN, RDP_STATUS_GATEWAY_FULL,
+  RDP_STATUS_TICKET_EXPIRED, isCertificateFailureMessage,
 } from "./status";
 
 /**
@@ -83,19 +83,19 @@ const UPSTREAM_STATUSES = new Set([GUAC_UPSTREAM_TIMEOUT, GUAC_UPSTREAM_ERROR, G
 
 /** The status a failed connection is reported with, from guacd's own status and words. */
 export function upstreamFailureStatus(status: string, message: string): string {
- if (isCertificateFailureMessage(message)) return String(RDP_STATUS_CERTIFICATE);
- return UPSTREAM_STATUSES.has(status) ? status : "512";
+  if (isCertificateFailureMessage(message)) return String(RDP_STATUS_CERTIFICATE);
+  return UPSTREAM_STATUSES.has(status) ? status : "512";
 }
 
 /** Where the authentication of a new desktop stood when it failed, and the status that says why. */
 export type PreSessionStage = "auth" | "ticket" | "gateway" | "setup";
 export function preSessionFailureStatus(stage: PreSessionStage, error: unknown, gatewayFull: boolean): string {
- if (gatewayFull) return String(RDP_STATUS_GATEWAY_FULL);
- if (stage === "auth") return String(RDP_STATUS_DENIED);
- // A ticket refused as such: used, expired, another sign-in's, or minted before the node changed.
- if (stage === "ticket") return String(error instanceof ForbiddenError ? RDP_STATUS_TICKET_EXPIRED : RDP_STATUS_DENIED);
- if (stage === "gateway") return String(RDP_STATUS_GATEWAY_DOWN);
- return "512";
+  if (gatewayFull) return String(RDP_STATUS_GATEWAY_FULL);
+  if (stage === "auth") return String(RDP_STATUS_DENIED);
+  // A ticket refused as such: used, expired, another sign-in's, or minted before the node changed.
+  if (stage === "ticket") return String(error instanceof ForbiddenError ? RDP_STATUS_TICKET_EXPIRED : RDP_STATUS_DENIED);
+  if (stage === "gateway") return String(RDP_STATUS_GATEWAY_DOWN);
+  return "512";
 }
 /**
  * Credential-less sockets must not be able to squat the session cap: the
@@ -147,11 +147,11 @@ export const MAX_DROPPED_PER_MINUTE = 50;
  * off-pixel centred desktop gives -1 at its edge — is clamped onto the desktop.
  */
 export function normalizeMouse(row: string[]): string[] | null {
- if (row[0] !== "mouse" || row.length !== 4) return null;
- const [x, y, mask] = row.slice(1).map(Number);
- if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isInteger(mask) || mask! < 0 || mask! > 31) return null;
- const clamp = (n: number) => String(Math.min(8192, Math.max(0, Math.floor(n))));
- return ["mouse", clamp(x!), clamp(y!), String(mask)];
+  if (row[0] !== "mouse" || row.length !== 4) return null;
+  const [x, y, mask] = row.slice(1).map(Number);
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isInteger(mask) || mask! < 0 || mask! > 31) return null;
+  const clamp = (n: number) => String(Math.min(8192, Math.max(0, Math.floor(n))));
+  return ["mouse", clamp(x!), clamp(y!), String(mask)];
 }
 
 /** The desktop size a session starts at when the browser does not say. */
@@ -171,16 +171,16 @@ const DEFAULT_DESKTOP = { width: 1280, height: 800 };
  * it, so they resize nothing.
  */
 export function initialDesktopSize(url: string | undefined): { width: number; height: number } {
- let params: URLSearchParams;
- try { params = new URL(url ?? "/", "http://localhost").searchParams; } catch { return DEFAULT_DESKTOP; }
- const width = Number(params.get("width")), height = Number(params.get("height"));
- const valid = (n: number) => Number.isInteger(n) && n >= 200 && n <= 4096;
- if (!valid(width) || !valid(height)) return DEFAULT_DESKTOP;
- return { width: width - (width % 4), height };
+  let params: URLSearchParams;
+  try { params = new URL(url ?? "/", "http://localhost").searchParams; } catch { return DEFAULT_DESKTOP; }
+  const width = Number(params.get("width")), height = Number(params.get("height"));
+  const valid = (n: number) => Number.isInteger(n) && n >= 200 && n <= 4096;
+  if (!valid(width) || !valid(height)) return DEFAULT_DESKTOP;
+  return { width: width - (width % 4), height };
 }
 
 /** What a dropped instruction looked like, for the log: its numbers, not what was typed. */
 export function describeInstruction(row: string[]) {
- const [op = "", ...args] = row;
- return { op: op.slice(0, 32), args: op === "key" ? args.map(() => "<keysym>") : args.slice(0, 6).map((v) => (/^-?[\d.e+]{1,24}$/i.test(v) || v === "NaN" || v === "Infinity" || v === "-Infinity" ? v : `<${v.length} chars>`)) };
+  const [op = "", ...args] = row;
+  return { op: op.slice(0, 32), args: op === "key" ? args.map(() => "<keysym>") : args.slice(0, 6).map((v) => (/^-?[\d.e+]{1,24}$/i.test(v) || v === "NaN" || v === "Infinity" || v === "-Infinity" ? v : `<${v.length} chars>`)) };
 }

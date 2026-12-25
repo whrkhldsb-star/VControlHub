@@ -9,15 +9,15 @@ import { sftpRequest } from "./sftp-operations";
 import { isInsideRoot } from "./sftp-root";
 
 export type SftpListEntry = {
- name: string;
- longname: string;
- /** The entry itself (lstat): a symbolic link is "other", never followed. */
- type: "file" | "directory" | "other";
- /** The entry is a symbolic link; `type` still describes the link, not its target. */
- symlink?: boolean;
- size: number;
- modifyTime: number;
- accessTime: number;
+  name: string;
+  longname: string;
+  /** The entry itself (lstat): a symbolic link is "other", never followed. */
+  type: "file" | "directory" | "other";
+  /** The entry is a symbolic link; `type` still describes the link, not its target. */
+  symlink?: boolean;
+  size: number;
+  modifyTime: number;
+  accessTime: number;
 };
 
 export type SftpStatEntry = {
@@ -111,17 +111,17 @@ else:
   }
   return withReusableSshClient(input, async (client) => {
     return withSftpChannel(client, (sftp) => new Promise<SftpStatEntry>((resolve, reject) => {
-        sftp.lstat(input.remotePath, (statErr, attrs) => {
-          if (statErr) return reject(statErr);
-          const mode = attrs.mode ?? 0;
-          resolve({
-            mode,
-            size: attrs.size,
-            type: attrs.isDirectory() ? "directory" : attrs.isFile() ? "file" : "other",
-            modifyTime: (attrs.mtime ?? 0) * 1000,
-            accessTime: (attrs.atime ?? 0) * 1000,
-          });
+      sftp.lstat(input.remotePath, (statErr, attrs) => {
+        if (statErr) return reject(statErr);
+        const mode = attrs.mode ?? 0;
+        resolve({
+          mode,
+          size: attrs.size,
+          type: attrs.isDirectory() ? "directory" : attrs.isFile() ? "file" : "other",
+          modifyTime: (attrs.mtime ?? 0) * 1000,
+          accessTime: (attrs.atime ?? 0) * 1000,
         });
+      });
     }), input.signal);
   });
 }

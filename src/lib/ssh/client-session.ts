@@ -342,42 +342,42 @@ export type RemoteCommandInput = SshConnectionParams & Pick<AgentCommand, "redac
 };
 
 export async function executeSshCommand(input: RemoteCommandInput, agentFallback: boolean) {
- if (agentFallback && input.agentServerId) {
-   if (!input.hostKeySha256) throw new HostKeyNotPinnedError();
-   // The node could have changed while its Agent job was pending. Verify the
-   // saved endpoint and credential again before opening a fallback connection.
-   const { prisma } = await import("@/lib/db");
-   const { SSH_CONNECTION_SERVER_SELECT } = await import("./server-connection-select");
-   const current = await prisma.server.findUnique({
-     where: { id: input.agentServerId, enabled: true, managementMode: "AGENT", host: input.expectedIdentity?.endpoint?.host ?? input.host,
-       port: input.port, username: input.username, hostKeySha256: input.hostKeySha256,
-       ...(input.expectedIdentity && { teamId: input.expectedIdentity.teamId, agentTokenHash: input.expectedIdentity.tokenHash }) },
-     select: SSH_CONNECTION_SERVER_SELECT,
-   });
-   if (!current) throw new BusinessError(t("backend.command.connectionChanged"));
-   const login = await buildSshParamsFromServer(current, current.sshKey, current.teamId);
-   if (login.password !== input.password || login.privateKey !== input.privateKey || login.passphrase !== input.passphrase) {
-     throw new BusinessError(t("backend.command.connectionChanged"));
-   }
- } else {
-   await assertCurrentCommandEndpoint(input);
- }
- if (!shouldPoolSsh(input)) {
-   const client = await waitForSshResource(connectSsh(input), input.signal, (client) => { client.end(); });
-   try {
-     await assertCurrentCommandEndpoint(input);
-     return await execCommandOnClient(client, input.command, input.timeout ?? 120_000, input.signal, input.stdin);
-   } finally {
-     client.end();
-   }
- }
- // A command waits for a channel no longer than it may run.
- const pooled = acquirePooledSsh(input, Date.now() + (input.timeout ?? 120_000));
- const { key, entry } = await waitForSshResource(pooled, input.signal, ({ key, entry }) => releasePooledSsh(key, entry));
- try {
-   await assertCurrentCommandEndpoint(input);
-   return await execCommandOnClient(entry.client, input.command, input.timeout ?? 120_000, input.signal, input.stdin);
- } finally {
-   releasePooledSsh(key, entry);
- }
+  if (agentFallback && input.agentServerId) {
+    if (!input.hostKeySha256) throw new HostKeyNotPinnedError();
+    // The node could have changed while its Agent job was pending. Verify the
+    // saved endpoint and credential again before opening a fallback connection.
+    const { prisma } = await import("@/lib/db");
+    const { SSH_CONNECTION_SERVER_SELECT } = await import("./server-connection-select");
+    const current = await prisma.server.findUnique({
+      where: { id: input.agentServerId, enabled: true, managementMode: "AGENT", host: input.expectedIdentity?.endpoint?.host ?? input.host,
+        port: input.port, username: input.username, hostKeySha256: input.hostKeySha256,
+        ...(input.expectedIdentity && { teamId: input.expectedIdentity.teamId, agentTokenHash: input.expectedIdentity.tokenHash }) },
+      select: SSH_CONNECTION_SERVER_SELECT,
+    });
+    if (!current) throw new BusinessError(t("backend.command.connectionChanged"));
+    const login = await buildSshParamsFromServer(current, current.sshKey, current.teamId);
+    if (login.password !== input.password || login.privateKey !== input.privateKey || login.passphrase !== input.passphrase) {
+      throw new BusinessError(t("backend.command.connectionChanged"));
+    }
+  } else {
+    await assertCurrentCommandEndpoint(input);
+  }
+  if (!shouldPoolSsh(input)) {
+    const client = await waitForSshResource(connectSsh(input), input.signal, (client) => { client.end(); });
+    try {
+      await assertCurrentCommandEndpoint(input);
+      return await execCommandOnClient(client, input.command, input.timeout ?? 120_000, input.signal, input.stdin);
+    } finally {
+      client.end();
+    }
+  }
+  // A command waits for a channel no longer than it may run.
+  const pooled = acquirePooledSsh(input, Date.now() + (input.timeout ?? 120_000));
+  const { key, entry } = await waitForSshResource(pooled, input.signal, ({ key, entry }) => releasePooledSsh(key, entry));
+  try {
+    await assertCurrentCommandEndpoint(input);
+    return await execCommandOnClient(entry.client, input.command, input.timeout ?? 120_000, input.signal, input.stdin);
+  } finally {
+    releasePooledSsh(key, entry);
+  }
 }

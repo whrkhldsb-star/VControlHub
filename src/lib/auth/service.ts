@@ -15,20 +15,20 @@ import { assertSessionCredentialBinding, captureSessionCredentialBinding, revoke
 import { t } from "@/lib/i18n/service-translations";
 
 export type AuthenticatedUser = {
- id: string;
- username: string;
- displayName: string | null;
- mustChangePassword: boolean;
- twoFactorEnabled: boolean;
- /** True when a sealed TOTP seed is present; secret itself is never returned from authenticateUser. */
- hasTwoFactorSecret: boolean;
- status: string;
- roles: RoleKey[];
- permissions: Permission[];
- preferences: UserPreferences;
- currentTeamId: string | null;
- /** Server-only proof; never return this authentication result as an API DTO. */
- credentialBinding: SessionCredentialBinding;
+  id: string;
+  username: string;
+  displayName: string | null;
+  mustChangePassword: boolean;
+  twoFactorEnabled: boolean;
+  /** True when a sealed TOTP seed is present; secret itself is never returned from authenticateUser. */
+  hasTwoFactorSecret: boolean;
+  status: string;
+  roles: RoleKey[];
+  permissions: Permission[];
+  preferences: UserPreferences;
+  currentTeamId: string | null;
+  /** Server-only proof; never return this authentication result as an API DTO. */
+  credentialBinding: SessionCredentialBinding;
 };
 
 export type ChangePasswordResult =
@@ -91,87 +91,87 @@ const DUMMY_PASSWORD_HASH_FOR_TIMING =
   "$2b$12$iyxLnESNwAUrz8qhz2FYCOwXhUeOv1zwowkGuJsB6xvaXjKuKzGN.";
 
 export async function authenticateUser(input: LoginInput): Promise<AuthenticatedUser | null> {
- const parsed = loginSchema.safeParse(input);
- if (!parsed.success) {
- return null;
- }
- const payload = parsed.data;
+  const parsed = loginSchema.safeParse(input);
+  if (!parsed.success) {
+    return null;
+  }
+  const payload = parsed.data;
 
- const user = await prisma.user.findUnique({
- where: { username: payload.username },
- include: {
- teamMembership: { select: { teamId: true, team: { select: { deletedAt: true } }, identityTemplate: { select: { permissions: true } } } },
- currentTeam: { select: { deletedAt: true } },
- roles: {
- include: {
- role: true,
- },
- },
- },
- });
+  const user = await prisma.user.findUnique({
+    where: { username: payload.username },
+    include: {
+      teamMembership: { select: { teamId: true, team: { select: { deletedAt: true } }, identityTemplate: { select: { permissions: true } } } },
+      currentTeam: { select: { deletedAt: true } },
+      roles: {
+        include: {
+          role: true,
+        },
+      },
+    },
+  });
 
- if (!user) {
-  // Username-enumeration timing: an existing account costs a full bcrypt
-  // compare (SALT_ROUNDS = 12, hundreds of ms) while a missing one returned
-  // immediately. Burn the same cost on a fixed dummy hash so the response
-  // time cannot be used to probe which usernames exist.
-  await verifyPassword(payload.password, DUMMY_PASSWORD_HASH_FOR_TIMING);
-  return null;
- }
+  if (!user) {
+    // Username-enumeration timing: an existing account costs a full bcrypt
+    // compare (SALT_ROUNDS = 12, hundreds of ms) while a missing one returned
+    // immediately. Burn the same cost on a fixed dummy hash so the response
+    // time cannot be used to probe which usernames exist.
+    await verifyPassword(payload.password, DUMMY_PASSWORD_HASH_FOR_TIMING);
+    return null;
+  }
 
- const passwordMatches = await verifyPassword(payload.password, user.passwordHash);
- if (!passwordMatches || user.status === "DISABLED" || (user.twoFactorEnabled && !user.twoFactorSecret)) {
- return null;
- }
+  const passwordMatches = await verifyPassword(payload.password, user.passwordHash);
+  if (!passwordMatches || user.status === "DISABLED" || (user.twoFactorEnabled && !user.twoFactorSecret)) {
+    return null;
+  }
 
- // compat(remove by 2027-06-30): rewrite a bare bcrypt hash stored before the prehash (2026-10-31).
- // Upgrade only the credential we proved. A concurrent reset/disable wins;
- // never mint a session bound to a newer password we have not verified.
- // Sessions are bound to the hash, so the rewrite signs the account out
- // everywhere else; it advances the session epoch as well, as every other
- // password write does, so the list of signed-in devices drops them too.
- // For a 2FA account that would let anyone holding only the
- // password trigger that before the second factor: those accounts keep the
- // legacy hash until their next password change.
- const twoFactorGuarded = user.twoFactorEnabled && Boolean(user.twoFactorSecret);
- if (/^\$2[aby]\$/.test(user.passwordHash) && !twoFactorGuarded) {
-   const nextHash = await hashPassword(payload.password);
-   const mustChangePassword = user.mustChangePassword || Buffer.byteLength(payload.password, "utf8") >= 72;
-   const upgraded = await prisma.user.updateMany({
-     where: { id: user.id, passwordHash: user.passwordHash, sessionEpoch: user.sessionEpoch ?? 0, status: { not: "DISABLED" } },
-     data: { passwordHash: nextHash, mustChangePassword, sessionEpoch: { increment: 1 } },
-   });
-   if (upgraded.count !== 1) return null;
-   user.passwordHash = nextHash;
-   user.sessionEpoch = (user.sessionEpoch ?? 0) + 1;
-   user.mustChangePassword = mustChangePassword;
- }
+  // compat(remove by 2027-06-30): rewrite a bare bcrypt hash stored before the prehash (2026-10-31).
+  // Upgrade only the credential we proved. A concurrent reset/disable wins;
+  // never mint a session bound to a newer password we have not verified.
+  // Sessions are bound to the hash, so the rewrite signs the account out
+  // everywhere else; it advances the session epoch as well, as every other
+  // password write does, so the list of signed-in devices drops them too.
+  // For a 2FA account that would let anyone holding only the
+  // password trigger that before the second factor: those accounts keep the
+  // legacy hash until their next password change.
+  const twoFactorGuarded = user.twoFactorEnabled && Boolean(user.twoFactorSecret);
+  if (/^\$2[aby]\$/.test(user.passwordHash) && !twoFactorGuarded) {
+    const nextHash = await hashPassword(payload.password);
+    const mustChangePassword = user.mustChangePassword || Buffer.byteLength(payload.password, "utf8") >= 72;
+    const upgraded = await prisma.user.updateMany({
+      where: { id: user.id, passwordHash: user.passwordHash, sessionEpoch: user.sessionEpoch ?? 0, status: { not: "DISABLED" } },
+      data: { passwordHash: nextHash, mustChangePassword, sessionEpoch: { increment: 1 } },
+    });
+    if (upgraded.count !== 1) return null;
+    user.passwordHash = nextHash;
+    user.sessionEpoch = (user.sessionEpoch ?? 0) + 1;
+    user.mustChangePassword = mustChangePassword;
+  }
 
- // Same rows and the same answer as the session, so the login redirect matches the guards.
- const membership = user.teamMembership && !user.teamMembership.team.deletedAt ? user.teamMembership : null;
- const { roles: roleKeys, currentTeamId, permissions } = accountAccess({
-   roleKeys: user.roles.map((entry) => entry.role.key),
-   liveMembership: membership && { teamId: membership.teamId, templatePermissions: membership.identityTemplate.permissions },
-   liveSelectedTeamId: user.currentTeam && !user.currentTeam.deletedAt ? user.currentTeamId : null,
- });
+  // Same rows and the same answer as the session, so the login redirect matches the guards.
+  const membership = user.teamMembership && !user.teamMembership.team.deletedAt ? user.teamMembership : null;
+  const { roles: roleKeys, currentTeamId, permissions } = accountAccess({
+    roleKeys: user.roles.map((entry) => entry.role.key),
+    liveMembership: membership && { teamId: membership.teamId, templatePermissions: membership.identityTemplate.permissions },
+    liveSelectedTeamId: user.currentTeam && !user.currentTeam.deletedAt ? user.currentTeamId : null,
+  });
 
- return {
- id: user.id,
- username: user.username,
- displayName: user.displayName,
- mustChangePassword: user.mustChangePassword,
- twoFactorEnabled: user.twoFactorEnabled,
- hasTwoFactorSecret: Boolean(user.twoFactorSecret),
- status: user.status,
- roles: roleKeys,
- permissions,
- preferences: normalizeUserPreferencesForSession(user.preferences, {
-   roles: roleKeys,
-   permissions,
- }),
- currentTeamId,
- credentialBinding: captureSessionCredentialBinding(user),
- };
+  return {
+    id: user.id,
+    username: user.username,
+    displayName: user.displayName,
+    mustChangePassword: user.mustChangePassword,
+    twoFactorEnabled: user.twoFactorEnabled,
+    hasTwoFactorSecret: Boolean(user.twoFactorSecret),
+    status: user.status,
+    roles: roleKeys,
+    permissions,
+    preferences: normalizeUserPreferencesForSession(user.preferences, {
+      roles: roleKeys,
+      permissions,
+    }),
+    currentTeamId,
+    credentialBinding: captureSessionCredentialBinding(user),
+  };
 }
 
 /** `input` has passed precheckPasswordChange. */

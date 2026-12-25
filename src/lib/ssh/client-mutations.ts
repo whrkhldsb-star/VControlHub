@@ -84,10 +84,10 @@ except FileExistsError:
       if (result.exitCode !== 0) {
         throw new BusinessError(
           result.stderr ||
-            result.stdout ||
-            (sftpError instanceof Error
-              ? sftpError.message
-              : "Remote directory creation failed"),
+          result.stdout ||
+          (sftpError instanceof Error
+            ? sftpError.message
+            : "Remote directory creation failed"),
         );
       }
     }
@@ -150,28 +150,28 @@ except OSError as e:
   }
   await withReusableSshClient(input, async (client) => {
     await withSftpChannel(client, (sftp) => new Promise<void>((resolve, reject) => {
-        if (input.isDirectory && input.emptyOnly) {
-          sftp.rmdir(input.remotePath, (err) => {
-            if (!err) return resolve();
-            // SFTP v3 often reports a generic FAILURE for a nonempty directory.
-            if ((err as { code?: number }).code !== 4) return reject(err);
-            sftp.readdir(input.remotePath, (readErr, rows) => {
-              if (readErr || !rows.some(row => row.filename !== "." && row.filename !== "..")) return reject(err);
-              reject(new FileSystemError("ENOTEMPTY", "Directory not empty"));
-            });
+      if (input.isDirectory && input.emptyOnly) {
+        sftp.rmdir(input.remotePath, (err) => {
+          if (!err) return resolve();
+          // SFTP v3 often reports a generic FAILURE for a nonempty directory.
+          if ((err as { code?: number }).code !== 4) return reject(err);
+          sftp.readdir(input.remotePath, (readErr, rows) => {
+            if (readErr || !rows.some(row => row.filename !== "." && row.filename !== "..")) return reject(err);
+            reject(new FileSystemError("ENOTEMPTY", "Directory not empty"));
           });
-        } else if (input.isDirectory) {
-          // Recursively remove the whole tree (contents + directory) so the
-          // physical delete matches the recursive index soft-delete. Previously
-          // a non-empty directory was rejected, leaving files orphaned on disk
-          // while the UI showed them as deleted.
-          sftpRemoveRecursive(sftp, input.remotePath).then(resolve, reject);
-        } else {
-          sftp.unlink(input.remotePath, (unlinkErr) => {
-            if (unlinkErr) reject(unlinkErr);
-            else resolve();
-          });
-        }
+        });
+      } else if (input.isDirectory) {
+        // Recursively remove the whole tree (contents + directory) so the
+        // physical delete matches the recursive index soft-delete. Previously
+        // a non-empty directory was rejected, leaving files orphaned on disk
+        // while the UI showed them as deleted.
+        sftpRemoveRecursive(sftp, input.remotePath).then(resolve, reject);
+      } else {
+        sftp.unlink(input.remotePath, (unlinkErr) => {
+          if (unlinkErr) reject(unlinkErr);
+          else resolve();
+        });
+      }
     }), input.signal);
   });
 }
@@ -184,10 +184,10 @@ export async function renameRemoteFile(input: SshConnectionParams & { oldPath: s
   }
   await withReusableSshClient(input, async (client) => {
     await withSftpChannel(client, (sftp) => new Promise<void>((resolve, reject) => {
-        sftp.rename(input.oldPath, input.newPath, (renameErr) => {
-          if (renameErr) reject(renameErr);
-          else resolve();
-        });
+      sftp.rename(input.oldPath, input.newPath, (renameErr) => {
+        if (renameErr) reject(renameErr);
+        else resolve();
+      });
     }), input.signal);
   });
 }

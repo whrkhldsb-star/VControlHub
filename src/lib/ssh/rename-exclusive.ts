@@ -26,7 +26,7 @@ export async function renameLocalExclusive(from: string, to: string) {
     if (process.platform === "win32") {
       await promisify(execFile)("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
         "$ErrorActionPreference='Stop'; if ([IO.Directory]::Exists($env:VCH_MOVE_FROM)) { [IO.Directory]::Move($env:VCH_MOVE_FROM,$env:VCH_MOVE_TO) } else { [IO.File]::Move($env:VCH_MOVE_FROM,$env:VCH_MOVE_TO) }"],
-      { env: { ...process.env, VCH_MOVE_FROM: from, VCH_MOVE_TO: to }, timeout: 15_000 });
+        { env: { ...process.env, VCH_MOVE_FROM: from, VCH_MOVE_TO: to }, timeout: 15_000 });
     } else {
       await promisify(execFile)("python3", ["-c", NO_REPLACE_RENAME_PYTHON, from, to], { timeout: 15_000 });
     }

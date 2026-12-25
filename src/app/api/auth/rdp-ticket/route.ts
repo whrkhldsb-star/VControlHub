@@ -14,25 +14,25 @@ import { jsonResponse } from "@/lib/http/json-response";
 
 /** Cookie-authenticated only. Send the ticket as the first /rdp WS frame, never a URL. */
 export async function POST(request: NextRequest) {
- return withApiRoute(request, {
-  permission: "server:ssh", rateLimit: WS_TOKEN_LIMIT,
-  bodySchema: z.object({ serverId: z.string().min(1).max(128) }).strict(),
- }, async ({session, body}) => {
-  const origin = request.headers.get("origin") ?? "";
-  // TLS may terminate at the trusted reverse proxy; request.url can be internal HTTP.
-  // Trust only explicitly configured public origins, never arbitrary forwarded headers.
-  const cookie = readPrefixedCookieFromStore(request.cookies, getSessionCookieName());
-  if (!cookie) throw new AuthError();
-  // API bearer authentication must never substitute for this cookie session.
-  if (request.headers.has("authorization")) throw new ForbiddenError();
-  const cookieSession = await verifySessionToken(cookie);
-  if (cookieSession.mustChangePassword || !sessionHasPermission(cookieSession, "server:ssh") || cookieSession.userId !== session.userId || cookieSession.currentTeamId !== session.currentTeamId) throw new ForbiddenError();
-  if (!rdpOriginAllowed(origin)) {
-    const message = t("api.auth.gatewayOriginNotConfigured");
-    return jsonResponse({ code: "FORBIDDEN", reason: WS_ORIGIN_REFUSAL, message, error: message }, { status: 403 });
-  }
-  const token = await mintRdpTicket(body.serverId, cookieSession, cookie, origin);
-  await auditUserAction(session.userId, "server.rdp.ticket", { serverId: body.serverId }, undefined, session.currentTeamId ?? null);
-  return jsonResponse({token, expiresIn: 30, path: "/rdp", protocol: "guacamole"}, {headers: {"Cache-Control":"no-store", "Pragma":"no-cache"}});
- });
+  return withApiRoute(request, {
+    permission: "server:ssh", rateLimit: WS_TOKEN_LIMIT,
+    bodySchema: z.object({ serverId: z.string().min(1).max(128) }).strict(),
+  }, async ({session, body}) => {
+    const origin = request.headers.get("origin") ?? "";
+    // TLS may terminate at the trusted reverse proxy; request.url can be internal HTTP.
+    // Trust only explicitly configured public origins, never arbitrary forwarded headers.
+    const cookie = readPrefixedCookieFromStore(request.cookies, getSessionCookieName());
+    if (!cookie) throw new AuthError();
+    // API bearer authentication must never substitute for this cookie session.
+    if (request.headers.has("authorization")) throw new ForbiddenError();
+    const cookieSession = await verifySessionToken(cookie);
+    if (cookieSession.mustChangePassword || !sessionHasPermission(cookieSession, "server:ssh") || cookieSession.userId !== session.userId || cookieSession.currentTeamId !== session.currentTeamId) throw new ForbiddenError();
+    if (!rdpOriginAllowed(origin)) {
+      const message = t("api.auth.gatewayOriginNotConfigured");
+      return jsonResponse({ code: "FORBIDDEN", reason: WS_ORIGIN_REFUSAL, message, error: message }, { status: 403 });
+    }
+    const token = await mintRdpTicket(body.serverId, cookieSession, cookie, origin);
+    await auditUserAction(session.userId, "server.rdp.ticket", { serverId: body.serverId }, undefined, session.currentTeamId ?? null);
+    return jsonResponse({token, expiresIn: 30, path: "/rdp", protocol: "guacamole"}, {headers: {"Cache-Control":"no-store", "Pragma":"no-cache"}});
+  });
 }

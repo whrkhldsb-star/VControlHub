@@ -10,11 +10,11 @@
  *   with FreeRDP audio and enough bandwidth headroom.
  */
 export function rdpClipboardEnabled() {
- return process.env.RDP_ENABLE_CLIPBOARD !== "false";
+  return process.env.RDP_ENABLE_CLIPBOARD !== "false";
 }
 
 export function rdpAudioEnabled() {
- return process.env.RDP_AUDIO_ENABLED === "true";
+  return process.env.RDP_AUDIO_ENABLED === "true";
 }
 
 /**
@@ -25,10 +25,10 @@ export function rdpAudioEnabled() {
  * follows RDP_WEBP_IMAGES, off by default. Read per connection.
  */
 export async function rdpImageMimetypes(): Promise<string[]> {
- const { getSetting } = await import("@/lib/settings/service");
- const stored = (await getSetting("rdp.webpImages").catch(() => "")).trim().toLowerCase();
- const webp = stored === "true" || (stored !== "false" && process.env.RDP_WEBP_IMAGES === "true");
- return webp ? ["image/png", "image/jpeg", "image/webp"] : ["image/png", "image/jpeg"];
+  const { getSetting } = await import("@/lib/settings/service");
+  const stored = (await getSetting("rdp.webpImages").catch(() => "")).trim().toLowerCase();
+  const webp = stored === "true" || (stored !== "false" && process.env.RDP_WEBP_IMAGES === "true");
+  return webp ? ["image/png", "image/jpeg", "image/webp"] : ["image/png", "image/jpeg"];
 }
 
 /** Raw PCM mimetypes guacamole-common-js can play natively (Web Audio API). */
