@@ -1,8 +1,7 @@
 import type { CommandRequestStatus } from "@prisma/client";
-import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { SessionPayload } from "@/lib/auth/session";
-import { decideCommandApproval } from "@/lib/command/approval-policy";
-import { maySelfReviewCommands } from "@/lib/command/review-scope";
+import { inlineCommandDecision } from "@/lib/command/inline-approval";
+import { aiCommandCapabilities } from "@/lib/command/review-scope";
 import { prisma } from "@/lib/db";
 import { t } from "@/lib/i18n/service-translations";
 import { chatLogger, SSE_HEARTBEAT_INTERVAL_MS, type DisclosureScope, type HostedToolInput, type ToolResult } from "./chat-turn";
@@ -86,12 +85,12 @@ type HostedChange = {
 
 export async function dispatchHostedChange(input: HostedToolInput, change: HostedChange): Promise<ToolResult> {
   const { action, tool, toolCallId, dispatchSession, params, scope, revalidate, markAnswered } = change;
-  const submitterMayExecute = sessionHasPermission(dispatchSession, "command:execute");
   // The layered policy (and target ceiling) of THIS action's servers, not the stream's defaults.
   const targetIds = hostedActionTargetIds({ serverId: action.serverId, targetServerIds: action.targetServerIds, params });
   const actionPolicies = targetIds.length > 0
     ? (await resolveHostedPolicies({ serverIds: targetIds, fresh: true })).policies
     : input.policies;
+  const capabilities = aiCommandCapabilities(dispatchSession, actionPolicies);
   // The turn's budget is counted durably against its real user message: a continuation of the same
   // turn spends from what earlier streams already used, not from a fresh in-memory counter.
   const spentThisTurn = input.automationMode === "AUTO" || input.automationMode === "FULL_AUTO"
@@ -103,7 +102,7 @@ export async function dispatchHostedChange(input: HostedToolInput, change: Hoste
     effectiveRisk: action.effectiveRisk,
     denylisted: action.denylisted,
     policies: actionPolicies,
-    submitterMayExecute,
+    submitterMayExecute: capabilities.canExecute,
     targetServerId: action.serverId,
     targetServerIds: targetIds,
     ...decisionRollout(params, targetIds),
@@ -275,18 +274,7 @@ export async function dispatchHostedChange(input: HostedToolInput, change: Hoste
     }
   }
 
-  const approvalCheck = decideCommandApproval({
-    policies: actionPolicies,
-    origin: "AI_CHAT",
-    riskLevel: action.effectiveRisk,
-    denylisted: action.denylisted,
-    submitterMayExecute,
-    requestedReview: false,
-  });
-  const canSelfApprove = maySelfReviewCommands(dispatchSession, actionPolicies.commandSelfReview);
-  const willExecuteInline =
-    submitterMayExecute &&
-    (!approvalCheck.requiresApproval || canSelfApprove);
+  const willExecuteInline = Boolean(inlineCommandDecision(capabilities, action.effectiveRisk, action.denylisted));
 
   await input.checkContext();
   markAnswered();

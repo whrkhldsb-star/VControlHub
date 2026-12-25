@@ -9,7 +9,6 @@ import {
   modeLockReason,
   nextCycleMode,
   permittedModes,
-  predictInlineExecution,
   resolveEffectiveMode,
   startingTier,
 } from "../ai-automation-mode";
@@ -20,7 +19,6 @@ const caps = (overrides: Partial<AiCapabilities> = {}): AiCapabilities => ({
   canFullAuto: true,
   canExecute: true,
   aiMaxAutomationMode: "full_auto",
-  aiCommandPolicy: "high_risk",
   ...overrides,
 });
 
@@ -116,19 +114,5 @@ describe("AI working mode rules as the page offers them (the server's, from exec
     expect(formatCountdown(1_000)).toBe("00:01");
     expect(formatCountdown(-5)).toBe("00:00");
     expect(formatCountdown(3_661_000)).toBe("1:01:01");
-  });
-
-  it("predicts whether a restored card's confirmation runs now or goes to another reviewer", () => {
-    expect(predictInlineExecution({ caps: caps({ aiCommandPolicy: "never" }), riskLevel: "high" })).toBe(true);
-    expect(predictInlineExecution({ caps: caps({ aiCommandPolicy: "high_risk" }), riskLevel: "medium" })).toBe(true);
-    expect(predictInlineExecution({ caps: caps({ aiCommandPolicy: "high_risk" }), riskLevel: "high" })).toBe(false);
-    expect(predictInlineExecution({ caps: caps({ aiCommandPolicy: "always" }), riskLevel: "low" })).toBe(false);
-    // A platform admin reviews their own; an approver too under the "approvers" self-review policy.
-    expect(predictInlineExecution({ caps: caps({ aiCommandPolicy: "always", isPlatformAdmin: true }), riskLevel: "low" })).toBe(true);
-    expect(predictInlineExecution({ caps: caps({ aiCommandPolicy: "always", selfReviewPolicy: "approvers", canApprove: true }), riskLevel: "low" })).toBe(true);
-    expect(predictInlineExecution({ caps: caps({ aiCommandPolicy: "never" }), riskLevel: "critical", denylisted: true })).toBe(true);
-    expect(predictInlineExecution({ caps: caps({ aiCommandPolicy: "high_risk" }), riskLevel: "low", denylisted: true })).toBe(false);
-    // Without command:execute every confirmation is a request.
-    expect(predictInlineExecution({ caps: caps({ canExecute: false, aiCommandPolicy: "never" }), riskLevel: "low" })).toBe(false);
   });
 });

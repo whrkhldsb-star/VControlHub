@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-25T11:35:35.561Z",
+  "generatedAt": "2026-12-25T13:16:19.250Z",
   "summary": {
     "sidebarMain": 28,
     "sidebarSystem": 11,
@@ -231,11 +231,8 @@
         "ai:action:full-auto",
         "ai:chat",
         "ai:manage",
-        "command:approve",
-        "command:execute",
         "server:read",
-        "server:ssh",
-        "team:manage"
+        "server:ssh"
       ],
       "navigationPermissions": [
         "ai:chat"

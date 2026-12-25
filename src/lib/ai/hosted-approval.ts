@@ -1,8 +1,9 @@
 import { auditUserAction } from "@/lib/auth/audit-log";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { teamWhere } from "@/lib/auth/team-scope";
-import { decideCommandApproval, type CommandDecisionSource } from "@/lib/command/approval-policy";
-import { mayReviewCommandRequest, maySelfReviewCommands } from "@/lib/command/review-scope";
+import type { CommandDecisionSource } from "@/lib/command/approval-policy";
+import { inlineCommandDecision } from "@/lib/command/inline-approval";
+import { aiCommandCapabilities, mayReviewCommandRequest } from "@/lib/command/review-scope";
 import {
   classifyCommandRisk,
   classifyCommandRiskForTargets,
@@ -278,25 +279,11 @@ export async function confirmHostedAction(
     serverIds: hostedActionTargetIds({ serverId: action.serverId, targetServerIds: action.targetServerIds, params: effectiveParams }),
     fresh: true,
   });
-  const submitterMayExecute = sessionHasPermission(requester, "command:execute");
-  const decision = decideCommandApproval({
-    policies,
-    origin: "AI_CHAT",
-    riskLevel: effectiveRisk,
-    denylisted: assessment.denylisted,
-    submitterMayExecute,
-    requestedReview: false,
-  });
-  const canSelfApprove = maySelfReviewCommands(requester, policies.commandSelfReview);
   const criticalNeedsAck = (assessment.denylisted || effectiveRisk === "critical") && options?.acknowledgeCritical !== true;
-  const runInlineDirect = submitterMayExecute && !decision.requiresApproval && !criticalNeedsAck;
-  const runInlineSelfReview = submitterMayExecute && decision.requiresApproval && canSelfApprove && !criticalNeedsAck;
-  const willExecuteInline = runInlineDirect || runInlineSelfReview;
-  const decisionSource: CommandDecisionSource | undefined = runInlineSelfReview
-    ? "SELF_REVIEW"
-    : runInlineDirect
-      ? "REQUESTER_CONFIRMED"
-      : undefined;
+  const decisionSource = criticalNeedsAck
+    ? undefined
+    : inlineCommandDecision(aiCommandCapabilities(requester, policies), effectiveRisk, assessment.denylisted);
+  const willExecuteInline = decisionSource !== undefined;
 
   // Atomic compare-and-swap: persist edited command + reclassified risk inside the claim itself.
   const claimed = await claimPendingHostedAction(
@@ -331,7 +318,7 @@ export async function confirmHostedAction(
         origin: "AI_CHAT",
         reviewedCommand,
         recordEndpointReceipts: true,
-        ...(runInlineSelfReview
+        ...(decisionSource === "SELF_REVIEW"
           ? {
               approveOnCreate: {
                 approverId: requester.userId,

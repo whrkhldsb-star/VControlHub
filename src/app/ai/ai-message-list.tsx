@@ -22,6 +22,7 @@
  */
 import { type DragEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n/use-locale";
+import { maySelfReview } from "@/lib/command/inline-approval";
 import type { Message, ModelCapabilities, StreamStep, ToolApprovalNeeded } from "./ai-types";
 import { type AiCapabilities, DEFAULT_AI_CAPABILITIES } from "./ai-automation-mode";
 import { formatAllowedTypes } from "./ai-file-helpers";
@@ -118,7 +119,7 @@ export function AiMessageList({
   const { t } = useI18n();
   // Cancelling needs command:execute (a submitter without it may only withdraw a request still under review).
   const canCancel = capabilities.canExecute;
-  const canReviewOwn = capabilities.canApprove && (capabilities.isPlatformAdmin || capabilities.selfReviewPolicy === "approvers");
+  const canReviewOwn = capabilities.canApprove && maySelfReview(capabilities);
   const cancel = useCallback((actionId: string) => onCancelAction?.(actionId), [onCancelAction]);
   // Tool-role rows are never rendered; filter once per messages change —
   // re-running this on every stream chunk was pure waste, and the index math

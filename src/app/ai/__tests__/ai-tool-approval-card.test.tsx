@@ -52,6 +52,23 @@ describe("AiToolApprovalCard", () => {
     expect(onDecide).toHaveBeenLastCalledWith(expect.objectContaining({ actionId: "act-1" }), "confirm", undefined);
   });
 
+  it("uses the edited command's risk until the original proposal is restored", () => {
+    const approval = command({ riskLevel: "low", effectiveRisk: "low", willExecuteInline: true, params: { command: "uptime" } });
+    render(
+      <AiToolApprovalCard
+        approval={approval}
+        busy={false}
+        capabilities={{ ...runsNow, aiCommandPolicy: "high_risk" }}
+        onDecide={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "编辑命令" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "执行前编辑命令" }), { target: { value: "rm -rf -- /srv/app" } });
+    expect(screen.getByRole("button", { name: "确认创建请求" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "恢复原命令" }));
+    expect(screen.getByRole("button", { name: "确认并执行" })).toBeInTheDocument();
+  });
+
   it("refuses to confirm an emptied command", () => {
     render(<AiToolApprovalCard approval={command()} busy={false} capabilities={runsNow} onDecide={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "编辑命令" }));

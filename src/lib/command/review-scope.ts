@@ -1,20 +1,31 @@
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import type { SelfReviewPolicy } from "@/lib/settings/command-policy";
+import type { ApprovalPolicySnapshot, SelfReviewPolicy } from "@/lib/settings/command-policy";
+import { resolveEffectivePolicyForOrigin } from "./approval-policy";
+import { maySelfReview, type AiCommandCapabilities } from "./inline-approval";
 
 type PermissionSession = Parameters<typeof sessionHasPermission>[0];
 
-/**
- * Separation of duties: whoever filed a command request does not approve or reject it, unless they also manage
- * the team (single-operator deployment) or the platform explicitly enables `command.selfReview = "approvers"`
- * for accounts holding `command:approve`.
- */
+function reviewCapabilities(session: PermissionSession, selfReviewPolicy: SelfReviewPolicy) {
+  return {
+    isPlatformAdmin: sessionHasPermission(session, "team:manage"),
+    canApprove: sessionHasPermission(session, "command:approve"),
+    selfReviewPolicy,
+  };
+}
+
+export function aiCommandCapabilities(session: PermissionSession, policies: ApprovalPolicySnapshot): AiCommandCapabilities {
+  return {
+    ...reviewCapabilities(session, policies.commandSelfReview),
+    canExecute: sessionHasPermission(session, "command:execute"),
+    aiCommandPolicy: resolveEffectivePolicyForOrigin(policies, "AI_CHAT"),
+  };
+}
+
 export function maySelfReviewCommands(
   session: PermissionSession | null | undefined,
   selfReviewPolicy: SelfReviewPolicy = "platform_admins",
 ): boolean {
-  if (!session) return false;
-  if (sessionHasPermission(session, "team:manage")) return true;
-  return selfReviewPolicy === "approvers" && sessionHasPermission(session, "command:approve");
+  return !!session && maySelfReview(reviewCapabilities(session, selfReviewPolicy));
 }
 
 /**

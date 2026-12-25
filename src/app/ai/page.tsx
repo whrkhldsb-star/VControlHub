@@ -3,7 +3,7 @@ import { sessionHasPermission } from "@/lib/auth/authorization";
 import { requirePagePermission } from "@/lib/auth/page-guard";
 import { getLinkedConversation, listPinnableServers } from "@/lib/ai/page-service";
 import { DEFAULT_FULL_AUTO_TTL_MINUTES } from "@/lib/ai/execution-mode-limits";
-import { resolveEffectivePolicyForOrigin } from "@/lib/command/approval-policy";
+import { aiCommandCapabilities } from "@/lib/command/review-scope";
 import { getApprovalPolicySettings } from "@/lib/command/approval-policy-settings";
 import { getAiMaxFullAutoTtlMinutes } from "@/lib/settings/service";
 import {
@@ -54,16 +54,12 @@ export default async function AiPage({
   const initialPinnedServerId = requestedServer && servers.some((server) => server.id === requestedServer) ? requestedServer : null;
 
   const capabilities: AiCapabilities = {
+    ...aiCommandCapabilities(session, policies),
     canAuto: sessionHasPermission(session, "ai:action:auto"),
     canFullAuto: sessionHasPermission(session, "ai:action:full-auto"),
-    canExecute: sessionHasPermission(session, "command:execute"),
-    canApprove: sessionHasPermission(session, "command:approve"),
     canReadServers,
     canUseServerTools: sessionHasPermission(session, "server:ssh"),
     aiMaxAutomationMode: policies.aiMaxAutomationMode,
-    selfReviewPolicy: policies.commandSelfReview,
-    isPlatformAdmin: sessionHasPermission(session, "team:manage"),
-    aiCommandPolicy: resolveEffectivePolicyForOrigin(policies, "AI_CHAT"),
     fullAutoAllowCritical: policies.aiFullAutoAllowCritical,
     maxFullAutoTtlMinutes,
     defaultFullAutoTtlMinutes: Math.min(DEFAULT_FULL_AUTO_TTL_MINUTES, maxFullAutoTtlMinutes ?? DEFAULT_FULL_AUTO_TTL_MINUTES),

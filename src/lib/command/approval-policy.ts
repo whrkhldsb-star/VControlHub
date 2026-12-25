@@ -12,7 +12,7 @@ import type { CommandOrigin } from "@prisma/client";
 import type {
   ApprovalPolicyMode, ApprovalPolicySnapshot, MaxAiAutomationMode, PolicyEvidenceV1, PolicyOverrideScope,
 } from "@/lib/settings/command-policy";
-import { isHighOrCriticalRisk, type CommandRiskLevel } from "./risk-classifier";
+import { isHighOrCriticalRisk, type CommandRiskLevel } from "./risk-level";
 
 /** Single shared format for admin-only `Server.policyTags` and `ApprovalPolicyOverride.serverTag`. */
 export const POLICY_TAG_REGEX = /^[a-z0-9][a-z0-9_.:-]{0,63}$/;
@@ -520,28 +520,17 @@ export type CommandApprovalDecision = {
   effectivePolicy: ApprovalPolicyMode;
 };
 
-/**
- * Single authoritative decision rule for whether a command requires human
- * approval before execution.
- *
- * Precedence:
- * 1. PLAYBOOK origin -> exempt (gated by playbook:run at launch).
- * 2. Submitter lacks `command:execute` -> ALWAYS requires approval.
- * 3. Caller explicitly requested review (`requestedReview === true`) -> requires approval.
- * 4. Effective policy is `always` -> requires approval, recorded as `policy_always` even for a denylisted command.
- * 5. Denylisted critical command under `high_risk` -> requires approval.
- * 6. Effective policy is `high_risk` and risk is high/critical -> requires approval.
- * 7. Otherwise -> direct execution permitted.
- */
+/** A chat card has only the policy resolved for its origin. The first matching rule supplies the recorded reason. */
 export function decideCommandApproval(input: {
-  policies: ApprovalPolicySnapshot;
-  origin: CommandOrigin;
   riskLevel: CommandRiskLevel;
   denylisted?: boolean;
   submitterMayExecute: boolean;
   requestedReview?: boolean;
-}): CommandApprovalDecision {
-  const effectivePolicy = resolveEffectivePolicyForOrigin(input.policies, input.origin);
+} & (
+  | { origin: CommandOrigin; policies: ApprovalPolicySnapshot }
+  | { origin: "AI_CHAT"; effectivePolicy: ApprovalPolicyMode }
+)): CommandApprovalDecision {
+  const effectivePolicy = "policies" in input ? resolveEffectivePolicyForOrigin(input.policies, input.origin) : input.effectivePolicy;
 
   if (input.origin === "PLAYBOOK") {
     return { requiresApproval: false, reason: "playbook_exempt", effectivePolicy };

@@ -20,14 +20,13 @@ import {
   type ModeDowngradeReason,
 } from "@/lib/ai/execution-mode-rules";
 import { FULL_AUTO_TTL_MINUTES } from "@/lib/settings/field-predicates";
+import type { MaxAiAutomationMode } from "@/lib/settings/command-policy";
+import type { AiCommandCapabilities } from "@/lib/command/inline-approval";
 import type { CommandRiskAssessment } from "@/lib/command/risk-classifier";
 import { maxRiskLevel, type CommandRiskLevel } from "@/lib/command/risk-level";
 import { parseParams } from "./ai-hosted-action-utils";
 
 export { AUTOMATION_MODES, type AutomationMode };
-export type MaxAutomationSetting = "plan" | "confirm" | "auto" | "full_auto";
-export type SelfReviewPolicy = "platform_admins" | "approvers";
-export type AiCommandPolicy = "always" | "high_risk" | "never";
 
 /** The three tiers the page offers: Manual, Auto, Full auto. */
 export const AUTOMATION_TIERS: readonly AutomationMode[] = ["ASSISTED", "AUTO", "FULL_AUTO"];
@@ -38,26 +37,17 @@ export function tierOf(mode: AutomationMode): AutomationMode {
 }
 
 /** What the signed-in account may do with the assistant, resolved on the server (page.tsx). */
-export type AiCapabilities = {
+export type AiCapabilities = AiCommandCapabilities & {
   /** `ai:action:auto` */
   canAuto: boolean;
   /** `ai:action:full-auto` */
   canFullAuto: boolean;
-  /** `command:execute`: without it every mode above Manual falls back to Manual. */
-  canExecute: boolean;
-  /** `command:approve`: with the `approvers` self-review policy, the account reviews its own requests. */
-  canApprove: boolean;
   /** `server:read`: the pinned-server picker lists servers only with it. */
   canReadServers: boolean;
   /** `server:ssh`: the account may use the server tools, so a new conversation starts with them on (Manual mode). */
   canUseServerTools?: boolean;
   /** The platform ceiling (`ai.maxAutomationMode`). */
-  aiMaxAutomationMode: MaxAutomationSetting;
-  selfReviewPolicy: SelfReviewPolicy;
-  /** Manages every customer (`team:manage`): may always review its own command requests. */
-  isPlatformAdmin: boolean;
-  /** The approval policy that applies to AI chat commands (`inherit` already resolved). */
-  aiCommandPolicy: AiCommandPolicy;
+  aiMaxAutomationMode: MaxAiAutomationMode;
   /** Whether Full auto may run commands classified as critical. */
   fullAutoAllowCritical: boolean;
   /** Null when the grant limit could not be read; this does not revoke an existing window. */
@@ -311,25 +301,4 @@ export function approvalRiskDisplay(approval: {
   }
   // A card that does not record the command's own level shows the level that governed it, as the server reads it.
   return { risk: effective, floor: null };
-}
-
-/**
- * Best guess, for a card restored from history (the stream's `willExecuteInline` is gone), whether confirming
- * runs the command right away or files it for another reviewer. Mirrors decideCommandApproval +
- * maySelfReviewCommands; the confirmation's answer is what the page reports afterwards.
- */
-export function predictInlineExecution(input: {
-  caps: AiCapabilities;
-  riskLevel: string;
-  denylisted?: boolean;
-}): boolean {
-  const { caps } = input;
-  if (!caps.canExecute) return false;
-  const risk = input.riskLevel.toLowerCase();
-  const highOrCritical = risk === "high" || risk === "critical";
-  const requiresApproval = caps.aiCommandPolicy === "always"
-    || (Boolean(input.denylisted) && caps.aiCommandPolicy !== "never")
-    || (caps.aiCommandPolicy === "high_risk" && highOrCritical);
-  if (!requiresApproval) return true;
-  return caps.isPlatformAdmin || (caps.selfReviewPolicy === "approvers" && caps.canApprove);
 }

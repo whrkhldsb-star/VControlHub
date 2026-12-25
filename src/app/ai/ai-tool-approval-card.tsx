@@ -14,6 +14,7 @@ import { ActionButton } from "@/components/action-button";
 import { AlertTriangle, Pencil, RotateCcw } from "@/components/icons";
 import { StatusBadge } from "@/components/status-badge";
 import { Badge } from "@/components/ui-primitives";
+import { inlineCommandDecision } from "@/lib/command/inline-approval";
 import { classifyCommandRisk, maxRiskLevel, type CommandRiskLevel } from "@/lib/command/risk-classifier";
 import { riskReasonKey } from "@/lib/command/risk-level";
 import { riskTone } from "@/lib/command/status-tone";
@@ -24,7 +25,7 @@ import { useI18n } from "@/lib/i18n/use-locale";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
 
-import { type AiCapabilities, approvalRiskDisplay, DEFAULT_AI_CAPABILITIES, isCommandActionType, predictInlineExecution } from "./ai-automation-mode";
+import { type AiCapabilities, approvalRiskDisplay, DEFAULT_AI_CAPABILITIES, isCommandActionType } from "./ai-automation-mode";
 import { AiConfigDiff } from "./ai-config-diff";
 import { approvalDetails, automationSummary, configPreviewOf, isCriticalApproval, multiTargetSummary, type MultiTargetSummary } from "./ai-hosted-action-utils";
 import { scrollIntoContainer } from "./ai-scroll";
@@ -128,18 +129,16 @@ export function AiToolApprovalCard({
   const draftAssessment = edited && draft.trim() !== "" ? classifyCommandRisk(
     draft, typeof approval.params.commandOperatingSystem === "string" ? approval.params.commandOperatingSystem : undefined,
   ) : null;
-  const baseRisk = approval.effectiveRisk as CommandRiskLevel;
+  const baseRisk = approval.effectiveRisk.toLowerCase() as CommandRiskLevel;
   const risk = draftAssessment
     ? maxRiskLevel((approval.riskLevel || "low") as CommandRiskLevel, draftAssessment.level)
     : baseRisk;
   const effectiveDenylisted = draftAssessment ? draftAssessment.denylisted : Boolean(approval.denylisted);
   const critical = effectiveDenylisted || risk === "critical" || (!edited && isCriticalApproval(approval));
   const confirmOnly = CONFIRM_ONLY_ACTIONS.has(approval.actionType);
-  const runsInline = isCommandActionType(approval.actionType)
-    ? edited
-      ? predictInlineExecution({ caps: capabilities, riskLevel: risk, denylisted: effectiveDenylisted })
-      : approval.willExecuteInline ?? predictInlineExecution({ caps: capabilities, riskLevel: risk, denylisted: effectiveDenylisted })
-    : false;
+  const streamedDecision = edited ? undefined : approval.willExecuteInline;
+  const runsInline = isCommandActionType(approval.actionType) &&
+    (streamedDecision ?? Boolean(inlineCommandDecision(capabilities, risk, effectiveDenylisted)));
   const confirmLabel = confirmOnly
     ? t("aiPage.confirmAction")
     : runsInline
