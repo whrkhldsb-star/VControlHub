@@ -73,7 +73,7 @@ VControlHub 是面向个人运维及多客户服务场景的自托管服务器�
 
 ### 1.3 当前代码规模与口径
 
-项目包含：60 个 `page.tsx` 页面文件、237 个 API 路由文件和 92 个 Prisma 数据模型。业务权限、内置身份模板、后台 Worker、系统设置、个人偏好、AI 托管工具和快捷服务模板的逐项清单见第 24.6 节所列各节。
+项目包含：60 个 `page.tsx` 页面文件、237 个 API 路由文件和 91 个 Prisma 数据模型。业务权限、内置身份模板、后台 Worker、系统设置、个人偏好、AI 托管工具和快捷服务模板的逐项清单见第 24.6 节所列各节。
 
 这里的“页面”包含详情页、登录页和兼容跳转入口；“API 路由文件”可能同时处理多个 HTTP 方法；“应用模板”表示存在安装定义，不代表所有第三方应用在所有硬件和网络环境中都已逐项验收。
 
@@ -2107,7 +2107,7 @@ RDP：浏览器领取单次票据 → 连接 `/rdp` → 校验票据、用户、
 | 部署与应用，7 个 | `DeploymentRun`、`DeploymentSnapshot`、`DeploymentRollbackRun`、`DeploymentExport`、`QuickService`、`AppSource`、`AppSourceApp` | 部署快照、回滚、导出、应用实例及来源目录 |
 | AI 与知识，8 个 | `AiProvider`、`AiConversation`、`AiMessage`、`AiHostedAction`、`AiOpsLog`、`KnowledgeBase`、`KnowledgeDocument`、`KnowledgeChunk` | 模型连接、对话、工具结果、巡检及文档分块 |
 | 工单与集成，5 个 | `Ticket`、`TicketEscalation`、`TicketComment`、`ItsmConnection`、`ItsmEvent` | 工单、升级、讨论和外部事件 |
-| 成本，6 个 | `CostEntry`、`CostSnapshot`、`CostBudget`、`CostBudgetAlertDelivery`、`CloudBillingAccount`、`CloudBillingSyncRun` | 费用、旧版本留下的每日合计（不再读写）、预算、预算告警投递、账户和同步批次 |
+| 成本，5 个 | `CostEntry`、`CostBudget`、`CostBudgetAlertDelivery`、`CloudBillingAccount`、`CloudBillingSyncRun` | 费用、预算、预算告警投递、账户和同步批次 |
 | 文本复用，1 个 | `Snippet` | 脚本、命令和配置片段 |
 
 ### 20.2 主要关系

@@ -108,7 +108,7 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 </tbody>
 </table></div>
 <h3 id="section-1-3">1.3 当前代码规模与口径</h3>
-<p>项目包含：60 个 <code>page.tsx</code> 页面文件、237 个 API 路由文件和 92 个 Prisma 数据模型。业务权限、内置身份模板、后台 Worker、系统设置、个人偏好、AI 托管工具和快捷服务模板的逐项清单见第 24.6 节所列各节。</p>
+<p>项目包含：60 个 <code>page.tsx</code> 页面文件、237 个 API 路由文件和 91 个 Prisma 数据模型。业务权限、内置身份模板、后台 Worker、系统设置、个人偏好、AI 托管工具和快捷服务模板的逐项清单见第 24.6 节所列各节。</p>
 <p>这里的“页面”包含详情页、登录页和兼容跳转入口；“API 路由文件”可能同时处理多个 HTTP 方法；“应用模板”表示存在安装定义，不代表所有第三方应用在所有硬件和网络环境中都已逐项验收。</p>
 <p>依据：<a href="../README.md">README</a>、<a href="../src/generated/route-catalog.json">页面与接口目录</a>、<a href="../prisma/schema.prisma">数据模型</a>、<a href="../src/lib/composition/worker-registry.ts">Worker 注册表</a>。</p>
 <p><a id="functional-goals"></a></p>
@@ -3238,9 +3238,9 @@ sudo npm run admin:reset-2fa -- 账号名
 <td>工单、升级、讨论和外部事件</td>
 </tr>
 <tr>
-<td>成本，6 个</td>
-<td><code>CostEntry</code>、<code>CostSnapshot</code>、<code>CostBudget</code>、<code>CostBudgetAlertDelivery</code>、<code>CloudBillingAccount</code>、<code>CloudBillingSyncRun</code></td>
-<td>费用、旧版本留下的每日合计（不再读写）、预算、预算告警投递、账户和同步批次</td>
+<td>成本，5 个</td>
+<td><code>CostEntry</code>、<code>CostBudget</code>、<code>CostBudgetAlertDelivery</code>、<code>CloudBillingAccount</code>、<code>CloudBillingSyncRun</code></td>
+<td>费用、预算、预算告警投递、账户和同步批次</td>
 </tr>
 <tr>
 <td>文本复用，1 个</td>
@@ -3482,7 +3482,7 @@ sudo npm run admin:reset-2fa -- 账号名
 <li>systemd／反代配置及必要的自定义 drop-in。</li>
 <li>明确选定的外部本地路径与远端数据；它们不会因在数据库里有记录就自动被打包。</li>
 </ul>
-<p>历史记录按表定期清理，由后台维护任务执行：审计日志默认保留 365 天（<code>AUDIT_RETENTION_DAYS</code>）；Agent 任务和已结束的上传会话保留 30 天，Playbook 运行、同步日志和 ITSM 事件保留 90 天，分享访问日志和云账单同步批次保留 180 天。<code>LOG_RETENTION_DAYS</code> 可为这些表统一指定天数，设为 0 表示不清理。需要长期留存时，应先在外部归档再调短保留期。</p>
+<p>历史记录按表定期清理，由后台维护任务执行：审计日志默认保留 365 天（<code>AUDIT_RETENTION_DAYS</code>）；Agent 任务和已结束的上传会话保留 30 天，Playbook 运行、同步日志和 ITSM 事件保留 90 天，分享访问日志、云账单同步批次和早已恢复的告警保留 180 天。<code>LOG_RETENTION_DAYS</code> 可为这些表统一指定天数，设为 0 表示不清理。需要长期留存时，应先在外部归档再调短保留期。</p>
 <p><code>.next</code>、编译后的 <code>dist</code> 和 <code>node_modules</code> 属于运行产物；是否保留用于版本回滚可按部署方案决定，不能用它们代替业务数据备份。</p>
 <h3 id="section-21-4">21.4 升级与回滚设计</h3>
 <p>推荐通过生命周期入口或 <code>deploy/upgrade.sh</code> 升级。升级在独立暂存目录准备依赖、生成 Prisma 客户端、构建 Next 和运行时，然后停服务、执行数据库迁移、切换整个发布目录，并按新版本的模板重写 systemd 单元。</p>

@@ -2223,17 +2223,6 @@ model CostEntry {
   @@map("cost_entries")
 }
 
-model CostSnapshot {
-  id           String   @id @default(cuid())
-  snapshotDate DateTime @unique @db.Date
-  totalAmount  Decimal  @db.Decimal(14, 2)
-  byCategory   Json // { vps: "10.00", bandwidth: "5.00", ... }
-  entryCount   Int
-  createdAt    DateTime @default(now())
-
-  @@map("cost_snapshots")
-}
-
 // 成本预算告警
 model CostBudget {
   id                    String   @id @default(cuid())
