@@ -4,6 +4,8 @@ All notable changes to VControlHub are documented here. Versions follow Semantic
 
 ## [Unreleased]
 
+## [0.2.12] - 2026-12-25
+
 - **Windows servers are offered the native Agent of 0.2.11.** It keeps a log, comes back by itself after a refusal and takes PowerShell scripts of any length. The servers page updates the connected Agents with one press.
 - **An upgrade brings the systemd units of the new version.** An installation kept the units of the day it was installed: thirty upgrades later the nightly backup still had a fixed directory, retention and a switched-off offsite copy, whatever the settings said. An upgrade now writes the units from the new version's templates, with the values of this installation, lets systemd check them before anything stops, and puts the old ones back when it fails. The replaced files are in `dist.releases/<name>/systemd-units`; drop-ins stay, and settings of your own belong into `systemctl edit <unit>`. An installation without the nightly backup gets it. Files the services create from then on can be read by their account and its group only (`UMask=0027`).
 - **There is one way to upgrade.** `deploy.sh` only calls `deploy/upgrade.sh` for the folder it lies in, until 2027-06-30; copies it kept beside the installation (`.vcontrolhub-rollback-…`, about 1 GB each) can be deleted. An upgrade adds a secret that an old environment file lacks, gives a file history that still belongs to root back to the service's account, and ends with code 75 while another deployment or a restore runs.
