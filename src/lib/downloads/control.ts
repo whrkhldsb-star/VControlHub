@@ -5,7 +5,7 @@ import { z } from "zod";
 import { changeGlobalOption, changeOption, ensureAria2Daemon, pauseDownload, unpauseDownload } from "@/lib/aria2/service";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { SessionPayload } from "@/lib/auth/session";
-import { isGlobalTeamManager } from "@/lib/auth/team-scope";
+import { isGlobalTeamManager, lockLiveCustomer } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { AppError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { t, type Locale } from "@/lib/i18n/service-translations";
@@ -148,6 +148,8 @@ export async function controlDownloadTask(session: SessionPayload, body: z.infer
     }
     const receipt = relayState(task.transferManifest);
     const resumed = await prisma.$transaction(async tx => {
+      // Archived while aria2 answered: a customer's row is held until its task runs again.
+      if (task.teamId) await lockLiveCustomer(tx, task.teamId);
       const changed = await tx.downloadTask.updateMany({
         where: { ...relaySnapshot, ...attempt.where },
         data: { status: "RUNNING", ...(task.status === "PENDING" ? { transferManifest: { ...receipt, deadline: Date.now() + 7200_000 } } : {}), progress: encodeStructuredMessage({ code: "apiDownloads.resuming" }) },
@@ -160,6 +162,9 @@ export async function controlDownloadTask(session: SessionPayload, body: z.infer
           userId: task.createdBy, serverId: task.serverId, storageNodeId: task.server.storageNode?.id }, tx);
       }
       return true;
+    }).catch(async (error: unknown) => {
+      if (error instanceof NotFoundError) await pauseDownload(task.aria2Gid!).catch((cause: unknown) => logError("[DownloadAPI] Failed to pause aria2 download:", cause));
+      throw error;
     });
     if (!resumed) return currentOutcome(true);
     return { success: true };

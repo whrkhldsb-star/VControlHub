@@ -1310,6 +1310,18 @@ describe("/api/downloads", () => {
     });
   });
 
+  it("pauses a download again whose customer was archived while aria2 answered", async () => {
+    prismaMock.downloadTask.findFirst.mockResolvedValueOnce({ id: "paused", createdBy: "u_1", teamId: "team_1", server: serverFixture(),
+      targetPath: "/srv/cloud/downloads", status: "PENDING", aria2Gid: "gid", transferManifest: { pausedUntil: Date.now() + 60_000 }, updatedAt: new Date() });
+    unpauseDownloadMock.mockImplementationOnce(async () => { prismaMock.$queryRaw.mockResolvedValueOnce([]); });
+    pauseDownloadMock.mockResolvedValueOnce(undefined);
+    const response = await PATCH(new Request("https://example.com/api/downloads", { method: "PATCH", body: JSON.stringify({ taskId: "paused", action: "resume" }) }));
+    expect(response.status).toBe(404);
+    expect(pauseDownloadMock).toHaveBeenCalledExactlyOnceWith("gid");
+    expect(prismaMock.downloadTask.updateMany).not.toHaveBeenCalled();
+    expect(enqueueDownloadExecutionJobMock).not.toHaveBeenCalled();
+  });
+
   it.each(["pause", "resume", "refresh"])("returns the winning cancellation after a concurrent %s RPC", async action => {
     prismaMock.downloadTask.findFirst.mockResolvedValueOnce({ id: "racing", createdBy: "u_1", server: serverFixture(),
       targetPath: "/srv/cloud/downloads", status: action === "resume" ? "PENDING" : "RUNNING", updatedAt: new Date(), aria2Gid: "gid",
