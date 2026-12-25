@@ -24,7 +24,6 @@ import { removeUnusedConversations } from "@/lib/ai/service";
 import { pruneExpiredRevokedSessions } from "@/lib/auth/session-revocation";
 import { pruneExpiredExtractionIntents } from "@/lib/files/extraction-journal";
 import { pruneInstallReveals } from "@/lib/quick-service/install-reveal";
-import { scrubQuickServiceJobPayloadSecrets } from "@/lib/job/terminal-payload";
 import { pruneLogTables } from "@/lib/data-retention/log-retention";
 import { settleAllNotices } from "@/lib/notification/settled";
 import { reconcileStaleRunningDownloadTasks } from "@/lib/downloads/reconcile";
@@ -60,9 +59,6 @@ export function abandonOrphanPendingJobs(options?: OrphanJobOptions) {
     knownTypes: KNOWN_JOB_TYPES,
     // Cancelling an outbox head permanently strands its FIFO successors.
     hardOrphanExemptType: "itsm.outbound",
-    async onCancelled(job, tx) {
-      if (job.type === "quick_service.lifecycle") await scrubQuickServiceJobPayloadSecrets(job.id, tx);
-    },
   }, options);
 }
 

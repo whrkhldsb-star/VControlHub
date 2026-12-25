@@ -92,6 +92,16 @@ describe("QuickService lifecycle job enqueue", () => {
     expect(mocks.enqueueJob).not.toHaveBeenCalled();
   });
 
+  it("recognizes a duplicate install without opening its private inputs", async () => {
+    const { SERVICE_CATALOG } = await import("../catalog");
+    const template = SERVICE_CATALOG[0]!;
+    const identity = { action: "install" as const, slug: template.slug, revision: "current", customPort: 10001 };
+    const job = { id: "queued", status: "PENDING", payload: { ...identity, secrets: "opaque-to-the-enqueuer" } };
+    mocks.findMany.mockResolvedValueOnce([job]);
+    await expect(enqueueQuickServiceJob({ title: "Install", payload: { ...identity, template } })).resolves.toMatchObject({ job, reused: true });
+    expect(mocks.enqueueJob).not.toHaveBeenCalled();
+  });
+
   it("does not reuse an install from another or unknown review, even on the same port", async () => {
     const { SERVICE_CATALOG } = await import("../catalog");
     const { ReviewChangedError } = await import("../template-revision");

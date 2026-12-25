@@ -2,7 +2,6 @@ import type { Prisma } from "@prisma/client";
 import { VPS_BACKUP_CREATE_JOB_TYPE } from "@/lib/backup/service-types";
 import { prisma } from "@/lib/db";
 import { failRelayTask } from "@/lib/downloads/reconcile";
-import { scrubTerminalJobPayload } from "@/lib/job/service-lifecycle";
 import type { StaleJobHandlers } from "@/lib/job/service-maintenance";
 import { logError } from "@/lib/logging";
 import { reconcileTerminalPlaybookJobs } from "@/lib/playbook/service";
@@ -29,7 +28,6 @@ export const staleJobHandlers: StaleJobHandlers = {
       return recoverVpsBackup(job, job.payload.recordId, tx);
     }
     if (job.type === "playbook.run") await reconcileTerminalPlaybookJobs(tx, { jobId: job.id });
-    await scrubTerminalJobPayload(job, tx);
   },
 
   // Relay cleanup can contact another process and delete files. The failed job must be visible first.

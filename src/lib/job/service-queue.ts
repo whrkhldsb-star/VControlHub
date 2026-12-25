@@ -3,11 +3,13 @@ import { JobStatus, Prisma } from "@prisma/client";
 import { beginJobClaim } from "./claim-context";
 import { jobClaimsAllowed } from "./drain";
 import { config } from "@/lib/config/env";
+import { encrypt } from "@/lib/crypto/service";
 import { prisma } from "@/lib/db";
-import { toJsonDto } from "@/lib/format/bigint-json";
+import { stringifyWithBigInt } from "@/lib/format/bigint-json";
 import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { getRuntimeSettingNumberCached } from "@/lib/settings/runtime-cache";
 import { publishOperationTasksUpdated } from "@/lib/notification/operation-task-events";
+import { isRecord } from "@/lib/type-guards";
 
 import {
   DEFAULT_LEASE_MS,
@@ -28,11 +30,16 @@ export async function enqueueJob(
 ) {
   const type = input.type.trim();
   const priority = input.priority ?? 0;
+  // Inspect what Prisma will store, including a payload whose toJSON supplies the secrets.
+  const payload = JSON.parse(stringifyWithBigInt(input.payload ?? {})) as Prisma.JsonValue;
+  const stored = isRecord(payload) && payload.secrets !== undefined
+    ? { ...payload, secrets: encrypt(JSON.stringify(payload.secrets)) }
+    : payload ?? Prisma.JsonNull;
   const job = await client.job.create({
     data: {
       type,
       title: input.title.trim(),
-      payload: toJsonDto(input.payload ?? {}),
+      payload: stored,
       createdBy: input.createdBy ?? null,
       teamId: input.teamId ?? null,
       priority,

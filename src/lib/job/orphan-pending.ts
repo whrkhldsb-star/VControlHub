@@ -1,4 +1,4 @@
-import { JobStatus, type Prisma } from "@prisma/client";
+import { JobStatus } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
 
@@ -14,7 +14,6 @@ type OrphanJobPolicy = {
   workerId: string;
   knownTypes: ReadonlySet<string>;
   hardOrphanExemptType: string;
-  onCancelled: (job: { id: string; type: string }, tx: Prisma.TransactionClient) => Promise<void>;
 };
 
 /** Cancel stale jobs with no consumer, or never-claimed jobs past the hard cutoff. */
@@ -38,24 +37,18 @@ export async function cancelOrphanPendingJobs(policy: OrphanJobPolicy, options?:
   });
   const ids: string[] = [];
   for (const job of toCancel) {
-    // A concurrent claim or retry wins. Only the successful transition can
-    // clean up the job's payload, and that cleanup must commit with it.
-    const updated = await prisma.$transaction(async tx => {
-      const result = await tx.job.updateMany({
-        where: { ...eligible, id: job.id, updatedAt: job.updatedAt, attempts: job.attempts },
-        data: {
-          status: JobStatus.CANCELLED,
-          cancelledAt: new Date(), completedAt: new Date(),
-          errorMessage: policy.knownTypes.has(job.type)
-            ? "Stale PENDING job abandoned after 7d without claim"
-            : `Orphan job type cancelled (no consumer): ${job.type}`,
-          workerId: null,
-          workerHeartbeatAt: null,
-          leaseExpiresAt: null,
-        },
-      });
-      if (result.count) await policy.onCancelled(job, tx);
-      return result;
+    const updated = await prisma.job.updateMany({
+      where: { ...eligible, id: job.id, updatedAt: job.updatedAt, attempts: job.attempts },
+      data: {
+        status: JobStatus.CANCELLED,
+        cancelledAt: new Date(), completedAt: new Date(),
+        errorMessage: policy.knownTypes.has(job.type)
+          ? "Stale PENDING job abandoned after 7d without claim"
+          : `Orphan job type cancelled (no consumer): ${job.type}`,
+        workerId: null,
+        workerHeartbeatAt: null,
+        leaseExpiresAt: null,
+      },
     });
     if (updated.count > 0) ids.push(job.id);
   }

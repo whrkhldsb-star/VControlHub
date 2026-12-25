@@ -1,7 +1,6 @@
 import crypto from "node:crypto";
 
 import { buildQuickServiceAccessUrl } from "./access-url";
-import { isSecretEnvKey } from "@/lib/job/terminal-payload";
 import { config } from "@/lib/config/env";
 import type { ServiceTemplate } from "./types";
 import { supportsCredentialReset } from "./credential-reset";
@@ -122,6 +121,12 @@ function secretLabelFromEnvKey(key: string) {
   if (normalized.includes("secret")) return `${key} Secret`;
   if (normalized.includes("password")) return key === "PASSWORD" ? "Password" : `${key} Password`;
   return key;
+}
+
+/** Which credentials to show in the notice. A proxy's BYPASS names exclusions. */
+export function isSecretEnvKey(key: string): boolean {
+  if (/^(PUID|PGID|UMASK|DB_HOSTNAME|PGSSLMODE|DOCKER_ENABLE_SECURITY)$/i.test(key)) return false;
+  return /(PASSWORD|PASSWD|(?<!BY)PASS|PWD|TOKEN|SECRET|KEY|CREDENTIALS?)$/i.test(key);
 }
 
 function collectStaticEnvCredentials(envJson: Record<string, string>, alreadyReportedKeys: Set<string>) {

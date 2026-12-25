@@ -3,7 +3,6 @@ import { KNOWN_JOB_TYPES } from "../maintenance-job-types";
 
 const mocks = vi.hoisted(() => ({
   findMany: vi.fn(),
-  scrubPayload: vi.fn(),
   settingFindUnique: vi.fn(),
   auditLogFindMany: vi.fn(),
   updateMany: vi.fn(),
@@ -53,7 +52,6 @@ vi.mock("@/lib/job/service-maintenance", () => ({
 vi.mock("@/lib/job/events", () => ({
   pruneJobEvents: vi.fn(async () => ({ count: 0 })),
 }));
-vi.mock("@/lib/job/terminal-payload", () => ({ scrubQuickServiceJobPayloadSecrets: mocks.scrubPayload }));
 
 vi.mock("@/lib/files/extraction-journal", async (load) => ({
   ...await load<typeof import("@/lib/files/extraction-journal")>(),
@@ -155,12 +153,11 @@ describe("abandonOrphanPendingJobs", () => {
     ]);
   });
 
-  it("scrubs only winning cancellations in the same transaction", async () => {
+  it("counts only cancellations that won against a claim", async () => {
     const quickService = { type: "quick_service.lifecycle", attempts: 0, updatedAt: new Date(0) };
     mocks.findMany.mockResolvedValueOnce([{ ...quickService, id: "claimed" }, { ...quickService, id: "orphan" }]);
     mocks.updateMany.mockResolvedValueOnce({ count: 0 });
     expect(await abandonOrphanPendingJobs()).toEqual({ cancelled: 1, ids: ["orphan"] });
-    expect(mocks.scrubPayload).toHaveBeenCalledExactlyOnceWith("orphan", expect.objectContaining({ job: expect.objectContaining({ updateMany: mocks.updateMany }) }));
   });
 
   // KNOWN_JOB_TYPES comes from the worker descriptions, which name each type a

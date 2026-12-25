@@ -5,6 +5,7 @@ import { JobStatus, type Prisma } from "@prisma/client";
 
 import { tryAcquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { config } from "@/lib/config/env";
+import { decryptJsonCredentials } from "@/lib/crypto/json-credentials";
 import { prisma } from "@/lib/db";
 import { computeLeaseMs } from "@/lib/job/lease";
 import { quickServiceJobServerId, QUICK_SERVICE_JOB_TYPE, HUB_HOST_INSTANCE_KEY } from "@/lib/job/quick-service-target";
@@ -59,6 +60,13 @@ type QuickServiceExistingJobPayload = {
 
 export type QuickServiceJobPayload = (QuickServiceInstallJobPayload | QuickServiceExistingJobPayload) & { endpointFingerprint?: string };
 
+function queuedPayload(payload: QuickServiceJobPayload) {
+  if (payload.action !== "install") return toJsonValue(payload);
+  // A community template can put credentials under any environment name or in its command.
+  const { template, installNoticeCredentials, installNoticeNotes, ...identity } = payload;
+  return toJsonValue({ ...identity, secrets: { template, installNoticeCredentials, installNoticeNotes } });
+}
+
 function parseString(value: unknown, label: string) {
   if (typeof value !== "string" || !value.trim()) throw new Error(`QuickService task missing ${label}`);
   return value.trim();
@@ -79,8 +87,8 @@ function parseNotes(value: unknown): string[] | undefined {
   return value.filter((item): item is string => typeof item === "string");
 }
 
-export function parseQuickServiceJobPayload(payload: Prisma.JsonValue): QuickServiceJobPayload {
-  if (!isRecord(payload)) throw new Error("QuickService task payload invalid");
+/** The enqueue and recovery checks need only the public identity of the operation. */
+function parseOperation(payload: Prisma.JsonObject) {
   const action = parseString(payload.action, "action");
   const slug = parseString(payload.slug, "service identifier");
   const endpoint = payload.endpointFingerprint === undefined ? {} : { endpointFingerprint: parseString(payload.endpointFingerprint, "endpoint fingerprint") };
@@ -96,14 +104,11 @@ export function parseQuickServiceJobPayload(payload: Prisma.JsonValue): QuickSer
       ...endpoint,
       action,
       slug,
-      template: parseTemplate(payload.template),
       ...(typeof payload.revision === "string" && { revision: payload.revision }),
       customPort,
       instanceKey,
       serverId,
-      installNoticeCredentials: parseCredentials(payload.installNoticeCredentials),
-      installNoticeNotes: parseNotes(payload.installNoticeNotes),
-    };
+    } as const;
   }
 
   if (action === "start" || action === "stop" || action === "sync" || action === "update" || action === "reset_credentials" || action === "uninstall") {
@@ -114,10 +119,25 @@ export function parseQuickServiceJobPayload(payload: Prisma.JsonValue): QuickSer
       instanceKey,
       serverId,
       deleteVolumes: typeof payload.deleteVolumes === "boolean" ? payload.deleteVolumes : undefined,
-    };
+    } as const;
   }
 
   throw new Error(`Unsupported QuickService action: ${action}`);
+}
+
+export function parseQuickServiceJobPayload(payload: Prisma.JsonValue): QuickServiceJobPayload {
+  if (!isRecord(payload)) throw new Error("QuickService task payload invalid");
+  const operation = parseOperation(payload);
+  if (operation.action !== "install") return operation;
+  // compat(remove by 2027-03-31): installs already queued at upgrade carry these fields directly.
+  const install = payload.secrets === undefined ? payload
+    : decryptJsonCredentials<Record<string, unknown>>(parseString(payload.secrets, "secrets"), t("backend.crypto.storedSecretUnreadable"));
+  return {
+    ...operation,
+    template: parseTemplate(install.template),
+    installNoticeCredentials: parseCredentials(install.installNoticeCredentials),
+    installNoticeNotes: parseNotes(install.installNoticeNotes),
+  };
 }
 
 /**
@@ -140,11 +160,12 @@ async function findActiveQuickServiceJob(slug: string, instanceKey: string = HUB
       ...(cursor ? { cursor, skip: 1 } : {}),
     });
     for (const job of candidates) {
+      if (!isRecord(job.payload)) continue;
       try {
-        const p = parseQuickServiceJobPayload(job.payload);
-        if ((p.instanceKey ?? HUB_HOST_INSTANCE_KEY) === instanceKey) return job;
+        const operation = parseOperation(job.payload);
+        if (operation.instanceKey === instanceKey) return { job, operation };
       } catch {
-        // ignore malformed
+        // A malformed operation cannot identify the active job for this host.
       }
     }
     cursor = candidates.length === PAGE ? { id: candidates[candidates.length - 1]!.id } : undefined;
@@ -160,8 +181,8 @@ export async function enqueueQuickServiceJob(input: {
   priority?: number;
 }) {
   const instanceKey = input.payload.instanceKey ?? HUB_HOST_INSTANCE_KEY;
-  function reuse(activeJob: NonNullable<Awaited<ReturnType<typeof findActiveQuickServiceJob>>>) {
-    const activePayload = parseQuickServiceJobPayload(activeJob.payload);
+  function reuse(active: NonNullable<Awaited<ReturnType<typeof findActiveQuickServiceJob>>>) {
+    const { job: activeJob, operation: activePayload } = active;
     const sameOperation = (input.teamId ?? null) === (activeJob.teamId ?? null)
       && activePayload.endpointFingerprint === input.payload.endpointFingerprint
       && activePayload.action === input.payload.action
@@ -198,7 +219,7 @@ export async function enqueueQuickServiceJob(input: {
     const job = await enqueueJob({
       type: QUICK_SERVICE_JOB_TYPE,
       title: input.title,
-      payload: toJsonValue(input.payload),
+      payload: queuedPayload(input.payload),
       targetServerId: quickServiceJobServerId(input.payload),
       createdBy: input.createdBy ?? null,
       teamId: input.teamId ?? null,
@@ -394,11 +415,10 @@ const quickServiceWorker = defineJob<Prisma.InputJsonValue>({
   leaseMs: QUICK_SERVICE_WORKER_LEASE_MS,
   retryAfterMs: 60_000,
   withLock(job, work) {
-    const { serverId } = parseQuickServiceJobPayload(job.payload);
+    const serverId = isRecord(job.payload) && quickServiceJobServerId(job.payload);
     return serverId ? withServerInUse(serverId, work) : work();
   },
   async run(context) {
-    // The terminal transition scrubs install credentials in the same transaction.
     return { result: await executeAuthorizedQuickServiceJob(context) };
   },
   async onIdle() {

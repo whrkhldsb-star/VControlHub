@@ -4,7 +4,6 @@ import { getRuntimeSettingNumberStrict } from "@/lib/settings/runtime";
 import { prisma } from "@/lib/db";
 import { t } from "@/lib/i18n/service-translations";
 import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
-import { scrubTerminalJobPayload } from "./service-lifecycle";
 import {
   futureFrom,
   type PruneCompletedJobsByTypeOptions,
@@ -50,11 +49,10 @@ export async function recoverStaleRunningJobs(options: {
         workerId: null, workerHeartbeatAt: null, leaseExpiresAt: null, errorMessage: EXHAUSTED_ERROR },
       select: { ...selection, payload: true, teamId: true, targetServerId: true },
     });
-    const onExhausted = options.handlers?.onExhausted ?? scrubTerminalJobPayload;
     const completed: string[] = [];
     const exhausted: typeof jobs = [];
     for (const job of jobs) {
-      const committed = await onExhausted(job, tx);
+      const committed = await options.handlers?.onExhausted(job, tx);
       if (!committed) {
         exhausted.push(job);
         continue;

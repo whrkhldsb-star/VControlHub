@@ -6,7 +6,6 @@ import { toJsonDto } from "@/lib/format/bigint-json";
 import type { SessionPayload } from "@/lib/auth/session";
 import { teamWhere } from "@/lib/auth/team-scope";
 import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
-import { scrubQuickServiceJobPayloadSecrets } from "./terminal-payload";
 import { publishOperationTasksUpdated } from "@/lib/notification/operation-task-events";
 import {
   DEFAULT_LEASE_MS,
@@ -38,16 +37,6 @@ function emitJobInvalidation(jobId: string) {
  */
 const MAX_JOB_ERROR_MESSAGE = 2000;
 
-/** Recovery already knows the job type. Other terminal writes only have the id. */
-export async function scrubTerminalJobPayload(
-  job: { id: string; type?: string },
-  tx: Pick<Prisma.TransactionClient, "job">,
-) {
-  if (job.type === undefined || job.type === "quick_service.lifecycle") {
-    await scrubQuickServiceJobPayloadSecrets(job.id, tx);
-  }
-}
-
 function finishableClaim(id: string, workerId: string, attempts: number | undefined, now: Date) {
   return { ...activeJobClaim(id, workerId, attempts), leaseExpiresAt: { gt: now } };
 }
@@ -75,25 +64,16 @@ export async function heartbeatJob(
 export async function completeJob(jobId: string, workerId: string, result?: JobResult, attempts?: number) {
   const now = new Date();
   const storedResult = toJsonDto(result);
-  // Commit completion and scrub any quick-service install credentials atomically
-  // (matching failJob/failJobTerminal/cancelJob) so a crash between writes cannot
-  // leave secrets behind in a completed job payload.
-  const updated = await prisma.$transaction(async (tx) => {
-    const res = await tx.job.updateMany({
-      where: finishableClaim(jobId, workerId, attempts, now),
-      data: {
-        status: JobStatus.COMPLETED,
-        result: storedResult ?? Prisma.JsonNull,
-        completedAt: now,
-        workerHeartbeatAt: now,
-        leaseExpiresAt: null,
-        progress: "100%",
-      },
-    });
-    if (res.count > 0) {
-      await scrubTerminalJobPayload({ id: jobId }, tx);
-    }
-    return res;
+  const updated = await prisma.job.updateMany({
+    where: finishableClaim(jobId, workerId, attempts, now),
+    data: {
+      status: JobStatus.COMPLETED,
+      result: storedResult ?? Prisma.JsonNull,
+      completedAt: now,
+      workerHeartbeatAt: now,
+      leaseExpiresAt: null,
+      progress: "100%",
+    },
   });
   if (updated.count > 0) {
     safeRecordJobEvent({
@@ -122,25 +102,18 @@ export async function failJob(
   if (!job) return { count: 0 };
   const canRetry = job.attempts < job.maxAttempts;
   const message = errorMessage.slice(0, MAX_JOB_ERROR_MESSAGE);
-  const applyTransition = async (db: Pick<Prisma.TransactionClient, "job">) => {
-    const updated = await db.job.updateMany({
-      where: finishableClaim(jobId, workerId, options.attempts, now),
-      data: {
-        status: canRetry ? JobStatus.PENDING : JobStatus.FAILED,
-        errorMessage: message,
-        availableAt: canRetry ? futureFrom(now, options.retryAfterMs ?? 30_000) : undefined,
-        completedAt: canRetry ? null : now,
-        workerId: null,
-        workerHeartbeatAt: null,
-        leaseExpiresAt: null,
-      },
-    });
-    if (!canRetry && updated.count > 0) {
-      await scrubTerminalJobPayload({ id: jobId }, db);
-    }
-    return updated;
-  };
-  const updated = canRetry ? await applyTransition(prisma) : await prisma.$transaction(applyTransition);
+  const updated = await prisma.job.updateMany({
+    where: finishableClaim(jobId, workerId, options.attempts, now),
+    data: {
+      status: canRetry ? JobStatus.PENDING : JobStatus.FAILED,
+      errorMessage: message,
+      availableAt: canRetry ? futureFrom(now, options.retryAfterMs ?? 30_000) : undefined,
+      completedAt: canRetry ? null : now,
+      workerId: null,
+      workerHeartbeatAt: null,
+      leaseExpiresAt: null,
+    },
+  });
   if (updated.count > 0) {
     safeRecordJobEvent({
       jobId,
@@ -163,24 +136,18 @@ export async function failJobTerminal(
 ) {
   const now = options.now ?? new Date();
   const storedResult = toJsonDto(options.result) as Prisma.InputJsonValue | undefined;
-  const updated = await prisma.$transaction(async (tx) => {
-    const result = await tx.job.updateMany({
-      where: finishableClaim(jobId, workerId, options.attempts, now),
-      data: {
-        status: JobStatus.FAILED,
-        ...(storedResult !== undefined ? { result: storedResult } : {}),
-        errorMessage: errorMessage.slice(0, MAX_JOB_ERROR_MESSAGE),
-        completedAt: now,
-        workerId: null,
-        workerHeartbeatAt: null,
-        leaseExpiresAt: null,
-        progress: null,
-      },
-    });
-    if (result.count > 0) {
-      await scrubTerminalJobPayload({ id: jobId }, tx);
-    }
-    return result;
+  const updated = await prisma.job.updateMany({
+    where: finishableClaim(jobId, workerId, options.attempts, now),
+    data: {
+      status: JobStatus.FAILED,
+      ...(storedResult !== undefined ? { result: storedResult } : {}),
+      errorMessage: errorMessage.slice(0, MAX_JOB_ERROR_MESSAGE),
+      completedAt: now,
+      workerId: null,
+      workerHeartbeatAt: null,
+      leaseExpiresAt: null,
+      progress: null,
+    },
   });
   if (updated.count > 0) {
     safeRecordJobEvent({
@@ -224,7 +191,6 @@ export async function cancelJobInTx(
     },
   });
   if (count) {
-    await scrubTerminalJobPayload({ id: jobId }, tx);
     await recordJobEventWithClient({
       jobId,
       type: "cancelled",
