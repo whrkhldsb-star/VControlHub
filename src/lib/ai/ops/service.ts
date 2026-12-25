@@ -1,3 +1,5 @@
+import type { Locale } from "@/lib/i18n/core";
+import { getServerLocale } from "@/lib/i18n/server-locale-cookie";
 import { localizeStoredText } from "@/lib/i18n/stored-sentences";
 import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import type { SessionPayload } from "@/lib/auth/session";
@@ -53,7 +55,7 @@ function toRecord(row: {
   triggeredById: string | null;
   createdAt: Date;
   updatedAt: Date;
-}): AiOpsLogRecord {
+}, locale?: Locale): AiOpsLogRecord {
   const findings = parseFindings(row.findings);
   const providerHealth = parseProviderHealth(row.providerHealth);
   const actions = parseActions(row.actions, row.mode as AiOpsMode);
@@ -65,7 +67,7 @@ function toRecord(row: {
     findings,
     actions,
     notes: row.notes,
-    errorMessage: localizeStoredText(row.errorMessage),
+    errorMessage: localizeStoredText(row.errorMessage, locale),
     providerId: row.providerId,
     providerHealth,
     providerAnalysis: readScanAnalysis({ notes: row.notes, providerHealth }),
@@ -146,7 +148,8 @@ export async function listAiOpsLogs(
     take: limit,
     skip: Math.max(input.offset ?? 0, 0),
   });
-  const records = rows.map(toRecord);
+  const locale = await getServerLocale();
+  const records = rows.map((row) => toRecord(row, locale));
   await hydrateScanRecords(records, session);
   return records;
 }
@@ -160,7 +163,7 @@ export async function countAiOpsLogs(
 export async function getAiOpsLog(id: string, session?: SessionPayload): Promise<AiOpsLogRecord | null> {
   const row = await prisma.aiOpsLog.findUnique({ where: { id } });
   if (!row) return null;
-  const record = toRecord(row);
+  const record = toRecord(row, await getServerLocale());
   await hydrateScanRecords([record], session);
   return record;
 }

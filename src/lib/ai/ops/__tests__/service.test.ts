@@ -165,6 +165,7 @@ import {
   executeRecommendation,
   getAiOpsLog,
   listAiOpsLogs,
+  SCAN_LEASE_LOST,
   summariseAiOps,
 } from "../service";
 
@@ -180,7 +181,18 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+// The reader of a page the server renders has chosen English; nothing else says so there.
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => ({ value: "en" }) }) }));
+
 describe("AiOpsLog CRUD", () => {
+  it("says why a scan ended in the language of the page's reader", async () => {
+    const log = await createAiOpsLog({ triggerType: "manual", mode: "recommendation" });
+    store.logs.get(log.id)!.errorMessage = SCAN_LEASE_LOST;
+    const said = "The scan was interrupted: the job that ran it is no longer valid.";
+    expect((await listAiOpsLogs())[0]?.errorMessage).toBe(said);
+    expect((await getAiOpsLog(log.id))?.errorMessage).toBe(said);
+  });
+
   it("createAiOpsLog returns a running row with mode=recommendation by default", async () => {
     const log = await createAiOpsLog({
       triggerType: "manual",
