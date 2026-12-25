@@ -116,6 +116,11 @@ Every gate starts with `npm run check:static` (`scripts/check-static.mjs`), whic
 side. It compares the checked-in route catalog, browser catalogs and documents with
 what they are made from, without rewriting them: regenerate and review the one it names.
 
+It also names a source file that does not indent with two spaces (Go keeps the tabs of `gofmt`),
+and `npm run gen` rewrites it, templates included: write a tab that is content as `\t`. After
+`git config blame.ignoreRevsFile .git-blame-ignore-revs`, `git blame` skips the commit that gave
+all files one indentation; GitHub does so by itself.
+
 On Linux outside CI, `npm run build` first asks systemd about
 `vcontrolhub-next.service` and refuses when it cannot tell that no live
 installation is being overwritten — which includes a checkout on a machine

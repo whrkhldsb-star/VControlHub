@@ -421,7 +421,7 @@ cleanup_app_directory() (
     fi
     if [[ -n ${program[${name}]:-} ]]; then find "${path}" -xdev -depth -delete; continue; fi
     case "${name}" in
-      .dockerignore|.env|.env.local|.env.runtime|.env.production|.env.example|.gitattributes|.gitignore|\
+      .dockerignore|.env|.env.local|.env.runtime|.env.production|.env.example|.git-blame-ignore-revs|.gitattributes|.gitignore|\
       AGENTS.md|CHANGELOG.md|CLAUDE.md|Dockerfile|Makefile|README.md|deploy.sh|docker-compose.yml|docker-compose.docker-socket.yml|\
       docker-entrypoint.sh|eslint.config.mjs|install.sh|next.config.ts|next-env.d.ts|package-lock.json|package.json|\
       playwright.config.ts|postcss.config.mjs|prebuilt-manifest.json|prisma.config.ts|tsconfig.json|tsconfig.build.json|tsconfig.tsbuildinfo|vitest.config.ts)
