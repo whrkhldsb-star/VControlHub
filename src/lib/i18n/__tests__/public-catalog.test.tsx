@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { publicEntries, PUBLIC_GROUPS } from "../public-groups";
+import { PUBLIC_GROUPS } from "../public-groups";
 import { browserTranslations } from "../ui-catalogs.server";
 
 describe("the dictionary of a page without a sign-in", () => {
@@ -27,7 +27,7 @@ describe("the dictionary of a page without a sign-in", () => {
     await page("publicStatus.footer", "public");
     expect(screen.getByText(browserTranslations.en["publicStatus.footer"]!)).toBeInTheDocument();
     expect(entries.loadedBrowserCatalog("en")).toBeUndefined();
-    expect(JSON.stringify(publicEntries(browserTranslations.en)).length).toBeLessThan(JSON.stringify(browserTranslations.en).length / 20);
+    expect(JSON.stringify(entries.loadedBrowserCatalog("en", "public")).length).toBeLessThan(JSON.stringify(browserTranslations.en).length / 20);
   });
 
   it("is followed by the whole one when the page says something it does not have", async () => {

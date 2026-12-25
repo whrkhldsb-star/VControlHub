@@ -253,6 +253,22 @@ function declarationKind(node: ts.ImportDeclaration | ts.ExportDeclaration): Imp
   return bindings.elements.length > 0 && bindings.elements.every((element) => element.isTypeOnly) ? "typeOnly" : "static";
 }
 
+/** The architecture check and the browser catalog compiler follow the same module edges. */
+export function collectImport(node: ts.Node, addImport: (specifier: string, kind: ImportKind) => void) {
+  if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
+    addImport(node.moduleSpecifier.text, declarationKind(node));
+  } else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference) && ts.isStringLiteral(node.moduleReference.expression)) {
+    addImport(node.moduleReference.expression.text, node.isTypeOnly ? "typeOnly" : "static");
+  } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument) && ts.isStringLiteral(node.argument.literal)) {
+    addImport(node.argument.literal.text, "typeOnly");
+  } else if (ts.isCallExpression(node)) {
+    const [first] = node.arguments;
+    const isImportCall = node.expression.kind === ts.SyntaxKind.ImportKeyword;
+    const isRequire = ts.isIdentifier(node.expression) && node.expression.text === "require";
+    if ((isImportCall || isRequire) && first && ts.isStringLiteralLike(first)) addImport(first.text, isImportCall ? "dynamic" : "static");
+  }
+}
+
 const ITERATION_METHODS = new Set([
   "forEach", "map", "flatMap", "filter", "some", "every", "reduce", "reduceRight",
   "find", "findIndex", "findLast", "findLastIndex", "sort", "toSorted",
@@ -329,17 +345,9 @@ export function scanSourceFile(path: string, text: string): FileFacts {
     facts.importsByKind[kind].push(specifier);
   };
   const visit = (node: ts.Node): void => {
-    if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
-      addImport(node.moduleSpecifier.text, declarationKind(node));
-    } else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference) && ts.isStringLiteral(node.moduleReference.expression)) {
-      addImport(node.moduleReference.expression.text, node.isTypeOnly ? "typeOnly" : "static");
-    } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument) && ts.isStringLiteral(node.argument.literal)) {
-      addImport(node.argument.literal.text, "typeOnly");
-    } else if (ts.isCallExpression(node)) {
+    collectImport(node, addImport);
+    if (ts.isCallExpression(node)) {
       const [first] = node.arguments;
-      const isImportCall = node.expression.kind === ts.SyntaxKind.ImportKeyword;
-      const isRequire = ts.isIdentifier(node.expression) && node.expression.text === "require";
-      if ((isImportCall || isRequire) && first && ts.isStringLiteralLike(first)) addImport(first.text, isImportCall ? "dynamic" : "static");
       if (first && terminalName(node.expression) === "useEffect") effects.push(first);
       if (ts.isPropertyAccessExpression(node.expression)) {
         const target = node.expression.expression;
