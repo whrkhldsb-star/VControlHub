@@ -1,3 +1,4 @@
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { localizeStoredText } from "@/lib/i18n/stored-sentences";
 import { hostname } from "node:os";
 import { Prisma, type Job } from "@prisma/client";
@@ -121,11 +122,12 @@ async function scan(job: Readonly<Job>, workerId: string, signal: AbortSignal) {
   const cp = job.result as Checkpoint | null ?? newCheckpoint();
   const started = (job.startedAt ?? new Date()).getTime();
   const save = async (tx: Prisma.TransactionClient, stageChange = false) => {
+    const progress = encodeStructuredMessage({ code: `backend.stored.media.${cp.stage}` });
     cp.result.durationMs = Math.max(0, Date.now() - started);
     const saved = await tx.job.updateMany({ where: { id: job.id, workerId, attempts: job.attempts, status: "RUNNING", leaseExpiresAt: { gt: new Date() } },
-      data: { result: toJsonValue(cp), progress: cp.stage } });
+      data: { result: toJsonValue(cp), progress } });
     if (!saved.count) throw new LeaseLostError(job.id);
-    if (stageChange) await tx.jobEvent.create({ data: { jobId: job.id, workerId, type: "progress", message: cp.stage } });
+    if (stageChange) await tx.jobEvent.create({ data: { jobId: job.id, workerId, type: "progress", message: progress } });
   };
 
   signal.throwIfAborted();
@@ -204,8 +206,9 @@ const worker = defineJob({
     } catch (error) {
       if (active.aborted || error instanceof LeaseLostError) throw new LeaseLostError(job.id);
       logger.error("Media scan failed", error, { jobId: job.id });
-      if (error instanceof ForbiddenError || error instanceof NotFoundError) return { terminalError: error.message };
-      return { retryError: apiCopy("apiCopy.operation.failed.4e1af7c7") };
+      if (error instanceof ForbiddenError) return { terminalError: encodeStructuredMessage({ code: "backend.execution.permissionRevoked" }) };
+      if (error instanceof NotFoundError) return { terminalError: encodeStructuredMessage({ code: "backend.storage.nodeNotFound" }) };
+      return { retryError: encodeStructuredMessage({ code: "apiCopy.operation.failed.4e1af7c7" }) };
     }
   },
 });

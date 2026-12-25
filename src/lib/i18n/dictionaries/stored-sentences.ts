@@ -4,6 +4,8 @@
  * `src/lib/i18n/stored-sentences.ts` recognises the stored forms; what is stored is unchanged.
  */
 export const zh: Record<string, string> = {
+  "backend.stored.media.indexing": "正在索引媒体文件",
+  "backend.stored.media.scanning": "正在扫描媒体库",
   "backend.stored.downloadActive": "{pct}% · {speed} · {completed}/{total}{filename}",
   "backend.stored.downloadDone": "已完成 · {total}{filename}",
   "backend.stored.downloadError": "下载失败 · {completed}/{total}",
@@ -199,6 +201,8 @@ export const zh: Record<string, string> = {
 };
 
 export const en: Record<string, string> = {
+  "backend.stored.media.indexing": "Indexing media files",
+  "backend.stored.media.scanning": "Scanning the media library",
   "backend.stored.downloadActive": "{pct}% · {speed} · {completed}/{total}{filename}",
   "backend.stored.downloadDone": "Completed · {total}{filename}",
   "backend.stored.downloadError": "Failed · {completed}/{total}",
