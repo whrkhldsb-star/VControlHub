@@ -322,7 +322,8 @@ export function AiOpsPageClient({
             canManage={canManage}
             scanning={scanning}
             onTriggerScan={() => void triggerScan()}
-            onReload={() => void reloadSelection()}
+            // After a page turn that failed, the page on screen is the one to refresh.
+            onReload={() => { if (loadingLogs || targetPage === logsPage) void reloadSelection(); else browse(logsPage); }}
             t={t}
           />
         </PageHeader>

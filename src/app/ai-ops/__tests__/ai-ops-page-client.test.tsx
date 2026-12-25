@@ -368,6 +368,21 @@ describe("AiOpsPageClient conditional render audit", () => {
     });
   });
 
+  it("refreshes the page on screen after a page turn that failed", async () => {
+    const user = userEvent.setup();
+    api.get.mockImplementation(async (url: string) => {
+      if (url.includes("offset=20")) throw new Error("offline");
+      return url.startsWith("/api/ai/ops/logs") ? { logs: [makeLogWithAction()], total: 21, hasMore: true } : { summary: initialSummary };
+    });
+    render(<AiOpsPageClient header={header} initialSummary={{ ...initialSummary, total: 21 }} initialLogs={[makeLogWithAction()]}
+      initialHasMore initialTotal={21} initialSettings={initialSettings} canManage={false} />);
+    await user.click(screen.getByRole("button", { name: "下一页" }));
+    await waitFor(() => expect(addToast).toHaveBeenCalledWith("error", expect.stringContaining("offline")));
+    await user.click(screen.getByRole("button", { name: "刷新" }));
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith(expect.stringContaining("offset=0"), expect.anything()));
+    expect(addToast).toHaveBeenCalledOnce();
+  });
+
   // Every failure read "…: Error: status=403": the answer was taken raw and its message thrown away.
   it("says why a request failed in the server's words", async () => {
     const user = userEvent.setup();
