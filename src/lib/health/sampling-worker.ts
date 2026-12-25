@@ -1,3 +1,5 @@
+import { localizeStoredSentence } from "@/lib/i18n/stored-sentences";
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import type { SamplingClaim } from "@/lib/monitoring/sampling-claim";
 import { JobStatus } from "@prisma/client";
 
@@ -108,7 +110,7 @@ const worker = defineJob({
     .then((minutes) => minutes * 60_000)
     .catch(() => DEFAULT_INTERVAL_MS),
   leaseMs: LEASE_MS,
-  progress: "Collecting fleet metrics",
+  progress: encodeStructuredMessage({ code: "backend.stored.progress.fleetMetrics" }),
   retryAfterMs: 60_000,
   keepLatest: HEALTH_SAMPLE_JOB_KEEP_LATEST,
   beforePoll: (reason) => enqueueHealthSampleIfIdle(reason),
@@ -118,11 +120,11 @@ const worker = defineJob({
     } catch (error) {
       if (error instanceof LeaseLostError || signal.aborted) throw error;
       // The stored failure reason is bounded; the sample is retried within the job's attempts.
-      return { retryError: (error instanceof Error ? error.message : String(error)).slice(0, 2000) };
+      return { retryError: error instanceof Error ? error.message : String(error) };
     }
   },
   afterFailure(job, error) {
-    logger.error("fleet health sample failed", { jobId: job.id, error });
+    logger.error("fleet health sample failed", { jobId: job.id, error: localizeStoredSentence(error, "en") });
   },
   onStarted(intervalMs) {
     activeIntervalMs = intervalMs;

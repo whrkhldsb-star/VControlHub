@@ -1,3 +1,5 @@
+import { localizeStoredSentence } from "@/lib/i18n/stored-sentences";
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { ensureDefaultAlertRules } from "@/lib/alert/service";
 import { config } from "@/lib/config/env";
 import { enqueueTickIfIdle } from "@/lib/job/active-job";
@@ -41,7 +43,7 @@ const worker = defineJob({
   intervalMs: 60_000,
   leaseMs: computeLeaseMs("alert-evaluation"),
   retryAfterMs: 60_000,
-  progress: "Ensuring default alert rules",
+  progress: encodeStructuredMessage({ code: "backend.stored.progress.defaultAlertRules" }),
   beforePoll: reason => enqueueTickIfIdle({
     type: ALERT_EVALUATION_JOB_TYPE,
     title: "Alert rule evaluation",
@@ -62,12 +64,12 @@ const worker = defineJob({
         error: error instanceof Error ? error.message : String(error),
       });
     }
-    await reportProgress("Evaluating alert rules");
+    await reportProgress(encodeStructuredMessage({ code: "backend.stored.progress.alertEvaluation" }));
     const result = await evaluateAlerts({ claim: evaluation });
     return { result: result ?? { evaluated: true }, afterComplete: pruneCompletedAlertEvaluationJobs };
   },
   afterFailure(job, error, reason) {
-    logger.error("Alert evaluation failed", { reason, jobId: job.id, error });
+    logger.error("Alert evaluation failed", { reason, jobId: job.id, error: localizeStoredSentence(error, "en") });
   },
   onBusy(reason) {
     logger.warn("Skipping alert evaluation tick because a previous tick is still running", { reason });
