@@ -38,7 +38,7 @@ vi.mock("@/lib/server/service", () => ({
   ]),
 }));
 
-vi.mock("@/lib/storage/service", () => ({
+vi.mock("@/lib/storage", () => ({
   getStorageOverview: vi.fn(async () => ({
     nodes: [
       {
@@ -143,7 +143,7 @@ import { api } from "@/lib/http/api-client";
 import Dashboard from "../page";
 import { requireSession } from "@/lib/auth/require-session";
 import { listServerProfiles } from "@/lib/server/service";
-import { getStorageOverview } from "@/lib/storage/service";
+import { getStorageOverview } from "@/lib/storage";
 import { prisma } from "@/lib/db";
 import { dashboardCommands, openIncidentSummary, failedTaskSummary } from "@/lib/dashboard/attention-queries";
 import { downloadSummary } from "@/lib/dashboard/download-summary";

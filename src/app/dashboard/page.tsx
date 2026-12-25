@@ -1,4 +1,4 @@
-import { DashboardContent } from "../dashboard-content";
+import { DashboardContent } from "@/components/dashboard/dashboard-content";
 
 export const dynamic = "force-dynamic";
 

@@ -31,7 +31,7 @@ export {
 export { listStorageNodes } from "./service-nodes";
 export { checkStorageNodeHealth } from "./node-health";
 export { createFileEntry, listFileEntries, resolveLocalAbsolutePath, restoreFileEntry } from "./service-entries";
-export { summarizeStorageNodes } from "./service-overview";
+export { getStorageOverview, summarizeStorageNodes } from "./service-overview";
 export { getFileIndexStatistics, getFileIndexStatisticsCached, queryFolderCounts, queryListingCounts } from "./service-statistics";
 export { readDirectoryIndex } from "./directory-index";
 export { directorySyncFor, indexStorageTree } from "./recursive-index";

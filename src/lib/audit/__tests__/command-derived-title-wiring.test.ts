@@ -19,7 +19,7 @@ describe("R10 Part A & Part B regression tests", () => {
       for (const file of [
         "src/lib/command/request-view.ts",
         "src/lib/command/submission-record.ts",
-        "src/app/dashboard-content.tsx",
+        "src/components/dashboard/dashboard-content.tsx",
         "src/lib/operation-task/list-projection.ts",
         "src/lib/ticket/timeline.ts",
       ]) {

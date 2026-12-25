@@ -33,7 +33,7 @@ vi.mock("@/lib/server/service", () => ({
   ]),
 }));
 
-vi.mock("@/lib/storage/service", () => ({
+vi.mock("@/lib/storage", () => ({
   getStorageOverview: vi.fn(async () => ({
     nodes: [
       {

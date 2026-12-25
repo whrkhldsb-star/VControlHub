@@ -20,7 +20,7 @@ import { listServerProfiles } from "@/lib/server/service";
 import { serversNotOnlineOf } from "@/lib/server/fleet-state";
 import { configuredPlatformChannels } from "@/lib/notification/platform-channels";
 import { getSetting } from "@/lib/settings/service";
-import { getStorageOverview } from "@/lib/storage/service";
+import { getStorageOverview } from "@/lib/storage";
 
 import { incidentTitle } from "@/lib/alert/incident-labels";
 import { DashboardAnalyticsPanel } from "./dashboard-analytics-panel";

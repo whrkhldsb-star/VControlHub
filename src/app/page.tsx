@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 
 import { getCurrentSession } from "@/lib/auth/server-session";
 import { loadPublicSite } from "@/lib/public-status/site";
-import { DashboardContent } from "./dashboard-content";
+import { DashboardContent } from "@/components/dashboard/dashboard-content";
 
 export const dynamic = "force-dynamic";
 
