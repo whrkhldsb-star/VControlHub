@@ -8,12 +8,13 @@ import { countMatches, TAB_INDENT } from "./text-preview-helpers";
 import { isImeComposition } from "@/lib/ui/keyboard";
 
 /** The editor's keys and scrolling: jump to a line, Tab indents, the find bar (Ctrl+F) and the gutter that follows. */
-export function useTextEditorInput({ draft, setDraft, jumpLine, initialLine, editorFind, setEditorFind }: {
+export function useTextEditorInput({ draft, setDraft, jumpLine, initialLine, editorFind, setEditorFind, onPreviewSave }: {
   draft: string;
   setDraft: (next: string) => void;
   jumpLine: string;
   initialLine?: number;
   editorFind: EditorFindState;
+  onPreviewSave?: () => void;
   setEditorFind: Dispatch<SetStateAction<EditorFindState>>;
 }) {
   const lineRef = useRef<Map<number, HTMLDivElement>>(new Map());
@@ -109,6 +110,11 @@ export function useTextEditorInput({ draft, setDraft, jumpLine, initialLine, edi
       // While a candidate is being composed the keys belong to the input method: Tab moves between candidates and
       // Escape drops them.
       if (isImeComposition(event)) return;
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "s") {
+        event.preventDefault();
+        if (!event.repeat) onPreviewSave?.();
+        return;
+      }
       if (event.key === "Tab") {
         applyTabIndent(event);
         return;
@@ -134,7 +140,7 @@ export function useTextEditorInput({ draft, setDraft, jumpLine, initialLine, edi
         });
       }
     },
-    [applyTabIndent, editorFind.open, setEditorFind],
+    [applyTabIndent, editorFind.open, setEditorFind, onPreviewSave],
   );
 
   const updateEditorFindQuery = useCallback(

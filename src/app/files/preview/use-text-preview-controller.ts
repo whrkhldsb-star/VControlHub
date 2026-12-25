@@ -57,6 +57,7 @@ export function useTextPreviewController(options: {
   const [sanitizeHighlight, setSanitizeHighlight] = useState<((html: string) => string) | null>(null);
   const [rendererFailed, setRendererFailed] = useState(false);
   const [loadVersion, resetForLoad] = useReducer((value: number) => value + 1, 0);
+  const [replacing, setReplacing] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [jumpLine, setJumpLine] = useState(options.initialLine?.toString() ?? "");
   const [previewMeta, setPreviewMeta] = useState<PreviewMetaState>(INITIAL_PREVIEW_META);
@@ -141,6 +142,7 @@ export function useTextPreviewController(options: {
       return;
     }
     resetForLoad();
+    setReplacing(false);
     setDraft("");
     setEditMode(false);
     setShowDiffReview(false);
@@ -169,32 +171,36 @@ export function useTextPreviewController(options: {
     void loadTextPreview({ href, fileEntryId, editRequested, sshBound, nodeId, relativePath, signal: controller.signal, t }).then(
       ({ content, truncated, draftVersion: nextDraftVersion, refused }) => {
         if (cancelled) return;
+        setReplacing(false);
+        if (refused) setEditMode(false);
         setEditRefused(refused);
         setState({ loading: false, content, error: null, truncated });
         setDraft(editorText(content));
         setDraftVersion(nextDraftVersion);
       },
       (err: unknown) => {
-        if (!cancelled && !isAbortError(err)) {
-          setState({
-            loading: false,
-            content: null,
-            error: getErrorMessage(err, t("textPreview.error.loadFailed")),
-          });
-        }
+        if (cancelled || isAbortError(err)) return;
+        const error = getErrorMessage(err, t("textPreview.error.loadFailed"));
+        // A failed replacement leaves the original text, version and unsaved draft together.
+        setReplacing(false);
+        setState(current => current.loading ? { loading: false, content: null, error } : current);
+        setSaveStatus("error");
+        setSaveMessage(error);
       },
     );
     return () => {
       cancelled = true;
       controller.abort();
     };
-  }, [href, fileEntryId, editRequested, sshBound, nodeId, relativePath, loadVersion, setDraft]);
+  }, [href, fileEntryId, editRequested, sshBound, nodeId, relativePath, loadVersion, setDraft, setEditMode, setSaveStatus, setSaveMessage]);
 
   const {
     lineRef, editorRef, gutterRef, editorFindInputRef,
     handleJumpToLine, handleEditorScroll, handleEditorKeyDown, updateEditorFindQuery, moveEditorFind, closeEditorFind,
   } = useTextEditorInput({
     draft, setDraft, jumpLine, editorFind, setEditorFind,
+    onPreviewSave: canEdit && draft !== currentContent && saveStatus !== "saving" && saveStatus !== "reloading"
+      ? () => setShowDiffReview(true) : undefined,
     initialLine: !state.loading && sanitizeHighlight ? options.initialLine : undefined,
   });
 
@@ -208,6 +214,7 @@ export function useTextPreviewController(options: {
   // Reads the file again and puts its text, and the version a save compares against, in place of the draft.
   const loadTheirs = useCallback(() => {
     closeConflict();
+    setReplacing(true);
     resetForLoad();
   }, [closeConflict]);
   // Saves the draft over the version just compared with; one saved since is refused again, and asked about again.
@@ -230,7 +237,7 @@ export function useTextPreviewController(options: {
   }, [currentContent, setEditMode, setReloadMessage, setSaveMessage, setSaveStatus, setShowDiffReview, setDraft]);
 
   return {
-    state,
+    state: replacing ? { loading: true as const } : state,
     sanitizeHighlight,
     rendererFailed,
     searchQuery,

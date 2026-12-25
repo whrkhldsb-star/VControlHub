@@ -85,6 +85,7 @@ type BodyProps = {
   editMode: boolean;
   editorFind: EditorFindState;
   draft: string;
+  totalLines: number;
   lines: string[];
   lang: string;
   showDiffReview: boolean;
@@ -130,11 +131,9 @@ export function TextPreviewBody(props: BodyProps) {
   const needle = query.trim().toLowerCase();
   // One text node for the gutter instead of a <div> per line: the
   // editor re-rendered 20 000 elements on every keystroke.
-  const gutterText = useMemo(() => {
-    let count = 1;
-    for (let i = 0; i < draft.length; i++) if (draft.charCodeAt(i) === 10) count++;
-    return Array.from({ length: count }, (_, i) => i + 1).join("\n");
-  }, [draft]);
+  const gutterText = useMemo(() => editMode
+    ? Array.from({ length: props.totalLines }, (_, i) => i + 1).join("\n")
+    : "", [editMode, props.totalLines]);
   const lineHtml = useMemo(
     () => (needle
       ? baseHtml.map((html, i) => (lines[i]!.toLowerCase().includes(needle) ? sanitizeHighlight(highlightSearchTerm(highlightLine(lines[i]!, lang), query)) : html))
@@ -145,9 +144,9 @@ export function TextPreviewBody(props: BodyProps) {
     return (
       <div className="space-y-2">
         {editorFind.open ? <EditorFindBar inputRef={editorFindInputRef} find={editorFind} onQueryChange={onQueryChange} onMove={onMove} onClose={onCloseFind} /> : null}
-        <div data-card="" title={t("textPreview.editor.indentHint")} className="flex min-h-[70vh] overflow-hidden p-0 font-mono text-sm leading-relaxed text-[var(--text-primary)] focus-within:border-[var(--color-action-border)]">
-          <pre ref={gutterRef} aria-hidden data-testid="editor-line-gutter" className="m-0 select-none overflow-hidden border-r border-[var(--border)]/[0.10] bg-[var(--surface)]/70 px-2 py-4 text-right font-mono text-sm leading-relaxed text-[var(--text-muted)]" style={{ minWidth: "3rem" }}>{gutterText}</pre>
-          <textarea ref={editorRef} aria-label={t("textPreview.editAria")} value={draft} onChange={(event) => setDraft(event.currentTarget.value)} onClick={() => showDiffReview && setShowDiffReview(false)} onScroll={onEditorScroll} onKeyDown={onEditorKeyDown} className="min-h-[70vh] w-full resize-none bg-[var(--surface)] p-4 font-mono text-sm leading-relaxed text-[var(--text-primary)] outline-none" spellCheck={false} />
+        <div data-card="" title={t("textPreview.editor.indentHint")} className="flex h-[70vh] overflow-hidden p-0 font-mono text-sm leading-relaxed text-[var(--text-primary)] focus-within:border-[var(--color-action-border)]">
+          <pre ref={gutterRef} aria-hidden data-testid="editor-line-gutter" className="m-0 min-w-12 shrink-0 select-none overflow-hidden border-r border-[var(--border)]/[0.10] bg-[var(--surface)]/70 px-2 py-4 text-right font-mono text-sm leading-relaxed text-[var(--text-muted)]">{gutterText}</pre>
+          <textarea ref={editorRef} aria-label={t("textPreview.editAria")} value={draft} wrap="off" onChange={(event) => setDraft(event.currentTarget.value)} onClick={() => showDiffReview && setShowDiffReview(false)} onScroll={onEditorScroll} onKeyDown={onEditorKeyDown} className="min-w-0 flex-1 resize-none overflow-auto whitespace-pre bg-[var(--surface)] p-4 font-mono text-sm leading-relaxed text-[var(--text-primary)] outline-none" spellCheck={false} />
         </div>
       </div>
     );

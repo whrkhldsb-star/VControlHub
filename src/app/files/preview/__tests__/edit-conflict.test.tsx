@@ -1,5 +1,5 @@
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -99,6 +99,32 @@ describe("a save refused because somebody else saved in between", () => {
     await actor.click(within(dialog).getByRole("button", { name: "另存副本" }));
     expect(await within(dialog).findByText("副本要用和原文件不同的名字")).toBeInTheDocument();
     expect(api.post).not.toHaveBeenCalled();
+  });
+
+  async function loadAfterConflict() {
+    const { actor, dialog } = await editAndSave();
+    const read = Promise.withResolvers<unknown>();
+    vi.mocked(api.get).mockReturnValueOnce(read.promise);
+    await actor.click(within(dialog).getByRole("button", { name: "载入对方的版本" }));
+    await actor.click(await screen.findByRole("button", { name: "丢掉并载入" }));
+    return read;
+  }
+
+  it("prevents editing during a replacement read and recovers the draft if that read fails", async () => {
+    const read = await loadAfterConflict();
+    expect(screen.queryByRole("textbox", { name: "在线编辑文件内容" })).toBeNull();
+    await act(async () => { read.reject(new Error("offline")); });
+    expect(screen.getByRole("alert")).toHaveTextContent("offline");
+    expect(screen.getByRole("textbox", { name: "在线编辑文件内容" })).toHaveValue("alpha\nmine\n");
+    expect(screen.getByRole("button", { name: "预览并保存" })).toBeEnabled();
+  });
+
+  it("leaves editing when the replacement can only be read as a prefix", async () => {
+    const read = await loadAfterConflict();
+    vi.mocked(apiRequest).mockResolvedValueOnce(new Response("prefix"));
+    await act(async () => { read.reject(new ApiError(413, { message: "too large" })); });
+    expect(screen.queryByRole("textbox", { name: "在线编辑文件内容" })).toBeNull();
+    expect(screen.getByText("prefix")).toBeVisible();
   });
 
   it("[P3-16] asks before loading the other version over the typed text, and loads it only when told to", async () => {

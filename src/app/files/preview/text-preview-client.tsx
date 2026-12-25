@@ -56,6 +56,12 @@ export function TextPreviewClient({
 
   // Stable between renders, so the body's per-line highlighting is reused.
   const lines = useMemo(() => ctrl.currentContent.split("\n"), [ctrl.currentContent]);
+  const totalLines = useMemo(() => {
+    if (!ctrl.editMode) return lines.length;
+    let count = 1;
+    for (let i = 0; i < ctrl.draft.length; i++) if (ctrl.draft.charCodeAt(i) === 10) count++;
+    return count;
+  }, [ctrl.editMode, ctrl.draft, lines.length]);
 
   // Editing nginx.conf or a compose file: a stray click on a link, Back or a reload used to throw the draft away
   // without a word. The same guard as the other editors asks first.
@@ -77,7 +83,6 @@ export function TextPreviewClient({
     return <TextPreviewLoading label={t("textPreview.loading")} />;
   }
 
-  const totalLines = lines.length;
   const hasUnsavedChanges = ctrl.draft !== ctrl.currentContent;
 
   return (
@@ -145,6 +150,7 @@ export function TextPreviewClient({
         editMode={ctrl.editMode}
         editorFind={ctrl.editorFind}
         draft={ctrl.draft}
+        totalLines={totalLines}
         lines={lines}
         lang={ctrl.lang}
         showDiffReview={ctrl.showDiffReview}

@@ -416,9 +416,25 @@ describe("TextPreviewClient editable mode", () => {
 
     await actor.click(await screen.findByRole("button", { name: "编辑" }));
     const gutter = await screen.findByTestId("editor-line-gutter");
+    expect(screen.getByRole("textbox", { name: "在线编辑文件内容" })).toHaveAttribute("wrap", "off");
     expect(gutter).toHaveTextContent("1");
     expect(gutter).toHaveTextContent("2");
     expect(gutter).toHaveTextContent("3");
+  });
+
+  it.each(["ctrlKey", "metaKey"])("opens the diff with %s+S without writing the file", async (modifier) => {
+    vi.mocked(api.get).mockResolvedValueOnce({ draft: { content: "alpha" } });
+    render(<TextPreviewClient href="/readme" name="readme.txt" fileEntryId="file_1" editable />);
+    fireEvent.click(await screen.findByRole("button", { name: "编辑" }));
+    const editor = screen.getByRole("textbox", { name: "在线编辑文件内容" });
+    const save = () => fireEvent.keyDown(editor, { key: "s", [modifier]: true });
+    expect(save()).toBe(false);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.change(editor, { target: { value: "alpha\nbeta" } });
+    expect(screen.getByText("2 行")).toBeVisible();
+    expect(save()).toBe(false);
+    expect(screen.getByRole("dialog", { name: "保存前差异预览" })).toBeVisible();
+    expect(api.put).not.toHaveBeenCalled();
   });
 
   it("opens the in-editor find bar, counts matches, and lets users cycle through them", async () => {
