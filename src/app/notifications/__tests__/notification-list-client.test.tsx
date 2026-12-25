@@ -190,7 +190,7 @@ describe("NotificationListClient", () => {
     expect(api.delete).toHaveBeenCalledWith("/api/notifications?id=n_49");
 
     expect(await screen.findByText("第 51 条通知")).toBeInTheDocument();
-    expect(vi.mocked(api.get)).toHaveBeenCalledWith("/api/notifications?limit=50&cursorCreatedAt=2026-05-25T00%3A00%3A00.000Z&cursorId=n_49");
+    expect(vi.mocked(api.get)).toHaveBeenCalledWith("/api/notifications?limit=50&cursorCreatedAt=2026-05-25T00%3A00%3A00.000Z&cursorId=n_49", { signal: expect.any(AbortSignal) });
   });
 
   it("says where notifications come from when there are none", () => {

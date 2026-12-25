@@ -3,6 +3,7 @@
 import { useState, useCallback, useEffect, memo, type ReactNode } from "react";
 import Link from "next/link";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
+import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { api } from "@/lib/http/api-client";
 import { getSafeNotificationActionUrl } from "@/lib/notification/action-url";
 import { CountBadge, EmptyState, ToggleChip, PageHeader } from "@/components/page-shell";
@@ -183,7 +184,7 @@ export function NotificationListClient({ initialNotifications, initialUnreadCoun
   // The boundary belongs to the server page even when the last displayed row is deleted.
   const [cursor, setCursor] = useState(() => (initialHasMore ?? initialNotifications.length >= 50) ? initialNotifications.at(-1) : undefined);
   const hasMore = Boolean(cursor);
-  const [loadingMore, setLoadingMore] = useState(false);
+  const [requested, setRequested] = useState<NotificationItem>();
   // Unread-only view: with hundreds of read notifications, finding the new
   // ones meant scrolling past all history.
   const [unreadOnly, setUnreadOnly] = useState(false);
@@ -273,32 +274,26 @@ export function NotificationListClient({ initialNotifications, initialUnreadCoun
     });
   }, [runClearRead, t]);
 
-  const loadMore = useCallback(async () => {
-    if (loadingMore || !cursor) return;
-    setLoadingMore(true);
-    setError(null);
-    try {
-      const params = new URLSearchParams({ limit: "50", cursorCreatedAt: cursor.createdAt, cursorId: cursor.id });
-      const data = await api.get<{ notifications: NotificationItem[]; hasMore: boolean }>(`/api/notifications?${params}`);
+  // When deletion empties the page, continue from the last server cursor even if its row is gone.
+  const next = requested ?? (notifications.length === 0 && !error ? cursor : undefined);
+  const query = next && new URLSearchParams({ limit: "50", cursorCreatedAt: next.createdAt, cursorId: next.id });
+  const { loading: loadingMore } = useApiResource({
+    key: query?.toString() ?? null,
+    fetcher: (signal) => api.get<{ notifications: NotificationItem[]; hasMore: boolean }>(`/api/notifications?${query}`, { signal }),
+    onSuccess: (data) => {
+      setRequested(undefined);
       const batch = data.notifications;
       setNotifications((prev) => {
         const seen = new Set(prev.map((x) => x.id));
         return [...prev, ...batch.filter((x) => !seen.has(x.id))];
       });
       setCursor(data.hasMore ? batch.at(-1) : undefined);
-    } catch (err) {
+    },
+    onError: (err) => {
+      setRequested(undefined);
       setError(messageFromError(err, t("notificationsPage.error.loadMoreFailed")));
-    } finally {
-      setLoadingMore(false);
-    }
-  }, [cursor, loadingMore, setNotifications, t]);
-
-  // Deleting the last notification on screen left "no notifications" with
-  // more waiting on the server and no way to reach them: fetch the next batch.
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- fetches the next page from the server
-    if (notifications.length === 0 && hasMore && !loadingMore && !error) void loadMore();
-  }, [notifications.length, hasMore, loadingMore, error, loadMore]);
+    },
+  });
 
   const description = unreadCount > 0 ? t("notificationsPage.unread", { count: unreadCount })
     : unreadOnly ? undefined : t("notificationsPage.allRead");
@@ -398,7 +393,7 @@ export function NotificationListClient({ initialNotifications, initialUnreadCoun
       {hasMore ? (
         <div className="flex justify-center pt-2">
           <ActionButton size="sm" variant="secondary"
-            onClick={() => void loadMore()}
+            onClick={() => { setError(null); setRequested(cursor); }}
             disabled={loadingMore}>
             {loadingMore ? t("notificationsPage.loadingMore") : t("notificationsPage.loadMore")}
           </ActionButton>
