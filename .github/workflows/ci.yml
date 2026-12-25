@@ -130,6 +130,8 @@ jobs:
       - *generate-prisma
       - name: Unit tests
         run: npx vitest run --shard=${{ matrix.shard }}/4 --exclude '**/*.integration.test.*'
+        env:
+          NIGHTLY: ${{ needs.scope.outputs.nightly }}
 
   pg-integration:
     needs: scope
@@ -450,6 +452,8 @@ jobs:
       - *generate-prisma
       - name: Unit tests
         run: npx vitest run --shard=${{ matrix.shard }}/4 --exclude '**/*.integration.test.*'
+        env:
+          NIGHTLY: ${{ needs.scope.outputs.nightly }}
 
   dast-baseline:
     needs: scope
