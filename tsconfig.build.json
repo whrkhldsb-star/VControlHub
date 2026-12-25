@@ -1,6 +1,11 @@
 {
   // What `next build` checks: the application. Its tests are two fifths of the files and nearly half of the memory, and
-  // `npm run typecheck` (tsconfig.json) checks everything before a merge.
+  // `npm run typecheck` (tsconfig.json) checks everything before a merge. The types Next writes for the routes belong
+  // here only: they name the routes of the last build, so a check without a build would look for files that are gone.
   "extends": "./tsconfig.json",
-  "exclude": ["node_modules", "node_modules.*", ".next.*", "dist", "dist.*", "**/__tests__/**", "**/*.test.ts", "**/*.test.tsx", "e2e", "scripts", "src/test"]
+  "include": ["next-env.d.ts", ".next/types/**/*.ts", ".next/dev/types/**/*.ts", "**/*.mts", "**/*.ts", "**/*.tsx"],
+  "exclude": [
+    "node_modules", "node_modules.*", ".next.*", "dist", "dist.*", "storage", "uploads", "downloads", "backups", "tmp", "logs", "coverage",
+    "**/__tests__/**", "**/*.test.ts", "**/*.test.tsx", "e2e", "scripts", "src/test"
+  ]
 }
