@@ -24,7 +24,7 @@ import type { HostedRolloutSummary } from "./ai-types";
 import type { RollbackState, TrackedAction } from "./hooks/use-hosted-action-tracker";
 
 const OUTPUT_TAIL_CHARS = 4_000;
-const InlineReview = lazy(() => import("../requests/review-command-form").then(module => ({ default: module.ReviewCommandForm })));
+const InlineReview = lazy(() => import("@/components/command/review-command-form").then(module => ({ default: module.ReviewCommandForm })));
 
 function tail(text: string | null | undefined): string {
   if (!text) return "";

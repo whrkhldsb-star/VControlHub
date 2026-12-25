@@ -2,7 +2,7 @@ import { act, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 import { api } from "@/lib/http/api-client";
-import { DirectCommandComposer } from "@/app/commands/direct-command-composer";
+import { DirectCommandComposer } from "@/components/command/direct-command-composer";
 
 vi.mock("@/lib/http/api-client", () => ({ api: { post: vi.fn(), get: vi.fn() } }));
 // A finished receipt offers the command output, which navigates.

@@ -3,7 +3,7 @@ import { fireEvent, screen } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 import { ServerTargetPicker, type ServerTarget } from "@/components/command/server-target-picker";
-import { DirectCommandComposer } from "@/app/commands/direct-command-composer";
+import { DirectCommandComposer } from "@/components/command/direct-command-composer";
 
 const load = vi.hoisted(() => vi.fn());
 vi.mock("@/components/command/inventory-actions", () => ({ loadServerOperationTargets: load }));

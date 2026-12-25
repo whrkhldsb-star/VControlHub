@@ -6,7 +6,7 @@
  * Used by:
  *   - src/app/requests/page.tsx (RSC, `t(key, locale)`)
  *   - src/app/requests/cancel-command-button.tsx (client, `useI18n().t(key)`)
- *   - src/app/requests/review-command-form.tsx (client, `useI18n().t(key)`)
+ *   - src/components/command/review-command-form.tsx (client, `useI18n().t(key)`)
  *   - src/app/requests/batch-review-toolbar.tsx (client, `useI18n().t(key)`)
  *   - src/app/ai/** (decision sources of commands the assistant ran)
  *

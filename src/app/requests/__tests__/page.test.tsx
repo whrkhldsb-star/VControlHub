@@ -31,7 +31,7 @@ vi.mock("@/lib/auth/page-guard", () => ({
 vi.mock("@/lib/auth/authorization", () => ({
   sessionHasPermission: vi.fn(() => true) }));
 
-vi.mock("../review-command-form", () => ({
+vi.mock("@/components/command/review-command-form", () => ({
   ReviewCommandForm: ({ commandRequestId }: { commandRequestId: string }) => (
     <div data-testid="review-command-form">审批表单：{commandRequestId}</div>
   ) }));

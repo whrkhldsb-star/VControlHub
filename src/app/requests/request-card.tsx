@@ -4,7 +4,7 @@ import { riskReasonKey } from "@/lib/command/risk-level";
 import { commandFiledThrough, sayFiledThrough } from "@/lib/command/filed-through";
 import { commandStatusTone, riskTone } from "@/lib/command/status-tone";
 import type { listCommandRequestPage } from "@/lib/command/service";
-import { ReviewCommandForm } from "./review-command-form";
+import { ReviewCommandForm } from "@/components/command/review-command-form";
 import { CancelCommandButton } from "./cancel-command-button";
 import { AuditChainTrigger } from "./audit-chain-trigger";
 import { BatchSelectCheckbox } from "./batch-review-toolbar";
