@@ -3,12 +3,13 @@
 # Prepare a complete release on the installation filesystem before taking units offline.
 #
 # What is installed (git checkouts; a pinned UPGRADE_COMMIT takes precedence):
-#   UPGRADE_REF=latest-release  the newest published release tag (vX.Y.Z) on origin
+#   UPGRADE_REF=latest-release  the newest published release tag (vX.Y.Z) on origin;
+#                               the default. It does nothing when the installed
+#                               version is that release or newer.
 #   UPGRADE_REF=v1.4.0          exactly that release
-#   UPGRADE_REF=main            the tip of a branch (the default, kept for existing
-#                               automation): this follows every commit pushed to it,
-#                               including ones no release has gone through. The
-#                               upgrade says so each time it does this.
+#   UPGRADE_REF=main            the tip of a branch: this follows every commit pushed
+#                               to it, including ones no release has gone through.
+#                               The upgrade says so each time it does this.
 #
 # deploy/check-upgrade-migrations.mjs reviews the pending migrations before any
 # unit is stopped. Once the units are stopped, scripts/release-migrate.mjs dumps
@@ -36,7 +37,7 @@ ENV_FILE="$(realpath -ms -- "${ENV_FILE:-${APP_DIR}/.env.local}")"
 BACKUP_DIR="${BACKUP_DIR:-${APP_DIR}/backups}"
 SKIP_POST_CHECK="${SKIP_POST_CHECK:-0}"
 SKIP_PULL="${SKIP_PULL:-0}"
-UPGRADE_REF="${UPGRADE_REF:-main}"
+UPGRADE_REF="${UPGRADE_REF:-latest-release}"
 readonly pinned_commit="${UPGRADE_COMMIT:-}"
 CHECK_PUBLIC_URL="${CHECK_PUBLIC_URL:-}"
 
@@ -114,7 +115,7 @@ source "${SCRIPT_DIR}/package.sh"
 
 # Turn UPGRADE_REF into what is fetched, and say when that is a moving branch.
 resolve_upgrade_ref() {
-  local tags line name tag=""
+  local tags line name installed tag=""
   if [[ ${UPGRADE_REF} == latest-release ]]; then
     tags="$(git_app ls-remote --tags --refs --sort=-v:refname origin 'v*')"
     while IFS= read -r line; do
@@ -124,6 +125,13 @@ resolve_upgrade_ref() {
     done <<< "${tags}"
     [[ -n ${tag} ]] || fail "UPGRADE_REF=latest-release: origin has no published release tag (vX.Y.Z)"
     log "Latest published release on origin: ${tag}"
+    # An installation that follows main is ahead of the newest release until the next one comes out.
+    installed="v$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).version' "${APP_DIR}/package.json")"
+    if [[ ${installed} =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$(printf '%s\n' "${tag}" "${installed}" | sort -V | tail -n 1)" == "${installed}" ]]; then
+      log "Version ${installed#v} is installed already: nothing to do."
+      log "SKIP_PULL=1 builds the installed version again, UPGRADE_REF=main installs the newest commit of main."
+      exit 0
+    fi
     UPGRADE_REF="refs/tags/${tag}"
     return
   fi

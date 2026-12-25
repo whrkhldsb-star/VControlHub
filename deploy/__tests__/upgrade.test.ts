@@ -116,6 +116,27 @@ describeLinux("deploy/upgrade.sh pulling a one-click install", () => {
     expect(git(app, "rev-parse", "HEAD")).toBe(head);
   });
 
+  it("installs the newest published release when nothing else is asked for, and nothing once it is there", async () => {
+    const { root, app } = await installedClone();
+    const origin = path.join(root, "origin");
+    await writeFile(path.join(origin, "package.json"), '{"version":"1.10.0"}');
+    git(origin, "commit", "-qam", "release");
+    for (const tag of ["v1.9.0", "v1.10.0", "v1.11.0-rc.1"]) git(origin, "tag", tag);
+    const release = git(origin, "rev-parse", "HEAD");
+    await writeFile(path.join(origin, "README.md"), "after the release\n");
+    git(origin, "commit", "-qam", "not released yet");
+    const env = { ...await fixtureCommands(root), SKIP_POST_CHECK: "1" };
+    const first = await invoke(app, env);
+    expect(first.code, first.text).toBe(0);
+    expect(git(app, "rev-parse", "HEAD")).toBe(release);
+    const calls = await readFile(env.LOG, "utf8");
+    const second = await invoke(app, env);
+    expect(second.code, second.text).toBe(0);
+    expect(second.text).toContain("Version 1.10.0 is installed already: nothing to do.");
+    expect((await readFile(env.LOG, "utf8")).slice(calls.length)).not.toMatch(/npm |systemctl (?:stop|start)/);
+    expect(git(app, "rev-parse", "HEAD")).toBe(release);
+  });
+
   it("builds only the pinned local commit using installed env and keeps repository authentication for the next fetch", async () => {
     const { root, app, head } = await installedClone();
     const origin = path.join(root, "origin");
