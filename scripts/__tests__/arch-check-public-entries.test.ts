@@ -1,6 +1,10 @@
 // @vitest-environment node
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { build } from "esbuild";
 import { describe, expect, it } from "vitest";
+import { DOMAIN_PUBLIC_ENTRIES } from "../arch/entries";
+import { libDomainOf, resolveImport } from "../arch/graph";
 import { measure, scanFiles } from "../arch/measure";
 import { compareToBaseline, toBaseline } from "../arch/ratchet";
 
@@ -60,6 +64,18 @@ describe("domain public entries", () => {
       message: "new: src/lib/webdav/read.ts -> src/lib/storage/sftp-sync.ts (1)",
     });
   });
+
+  it("names only modules that exist and that another domain, a component or a page imports", () => {
+    const paths = readdirSync("src", { recursive: true, encoding: "utf8" }).map((name) => join("src", name).replaceAll("\\", "/"))
+      .filter((path) => /\.tsx?$/.test(path) && !/\.d\.ts$/.test(path));
+    const { files, allPaths } = scanFiles(paths, (path) => readFileSync(path, "utf8"));
+    const known = new Set(allPaths), used = new Set<string>();
+    for (const file of files) for (const specifier of file.imports) {
+      const target = resolveImport(file.path, specifier, (path) => known.has(path));
+      if (target && libDomainOf(target) !== libDomainOf(file.path)) used.add(target);
+    }
+    expect([...DOMAIN_PUBLIC_ENTRIES.values()].flat().filter((entry) => !used.has(entry))).toEqual([]);
+  }, 60_000);
 
   it("bundles the storage client entry for browsers without the server registry", async () => {
     const { metafile } = await build({
