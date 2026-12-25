@@ -48,9 +48,42 @@ export async function takeOwnDatabase(file: string | undefined): Promise<void> {
 	process.env.TEST_DATABASE_URL = url.href;
 }
 
+/** Rows written so far, by table, into the database the copies are made of; read once nobody else is connected to it. */
+async function writesIntoSource(): Promise<Map<string, number>> {
+	const source = new Client({ connectionString: assertDisposableTestDatabase().href });
+	await source.connect();
+	try {
+		// A session hands in its counts when it ends, and the last ones may be ending.
+		for (let tries = 0; tries < 50; tries++) {
+			const { rows: [others] } = await source.query<{ n: number }>("SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid()");
+			if (!others?.n) break;
+			await new Promise((resolve) => setTimeout(resolve, 100));
+		}
+		const { rows } = await source.query<{ table: string; writes: string }>('SELECT relname AS "table", n_tup_ins + n_tup_upd + n_tup_del AS writes FROM pg_stat_user_tables');
+		return new Map(rows.map(({ table, writes }) => [table, Number(writes)]));
+	} finally {
+		await source.end();
+	}
+}
+
+/**
+ * Called before the first file; what it returns ends the run. A file that writes into the database the others are
+ * copied from gives them rows they know nothing of, now and then, and they fail instead of it: the run names the tables.
+ */
+export async function guardSourceDatabase(): Promise<() => Promise<void>> {
+	if (!enabled()) return async () => undefined;
+	const before = await writesIntoSource();
+	return async () => {
+		await dropOwnDatabases();
+		const written = [...await writesIntoSource()].filter(([table, writes]) => writes > (before.get(table) ?? 0)).map(([table]) => table);
+		if (written.length) {
+			throw new Error(`A test wrote into the database the others are copied from: ${written.sort().join(", ")}. It starts for real what it should stand in for, or it uses PostgreSQL without naming RUN_DATABASE_INTEGRATION_TESTS.`);
+		}
+	};
+}
+
 /** Removes the copies once every worker has ended. */
-export async function dropOwnDatabases(): Promise<void> {
-	if (!enabled()) return;
+async function dropOwnDatabases(): Promise<void> {
 	const url = assertDisposableTestDatabase();
 	await asAdmin(url, async (admin) => {
 		const copies = copyName(sourceName(url), "[0-9]+").replaceAll(".", "\\.");

@@ -14,9 +14,9 @@
  * Holding the addon here for the whole run keeps it registered.
  */
 import { createRequire } from "node:module";
-import { dropOwnDatabases } from "./own-database";
+import { guardSourceDatabase } from "./own-database";
 
-export default function setup(): () => Promise<void> {
+export default function setup(): Promise<() => Promise<void>> {
   createRequire(import.meta.url)("bcrypt");
-  return dropOwnDatabases;
+  return guardSourceDatabase();
 }
