@@ -1,3 +1,4 @@
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { JobStatus, Prisma } from "@prisma/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -371,7 +372,7 @@ describe("scheduled-task durable job worker", () => {
     scheduledTaskFindManyMock.mockResolvedValueOnce([makeTask({ id: "revoked" })]);
     assertRequesterMayExecuteCommandMock.mockResolvedValueOnce({
       ok: false,
-      reason: "command requester is disabled or no longer valid",
+      reason: encodeStructuredMessage({ code: "backend.stored.requester.inactive" }),
     });
 
     await startScheduledTaskWorker();
@@ -379,15 +380,13 @@ describe("scheduled-task durable job worker", () => {
     await Promise.resolve();
     await Promise.resolve();
 
-    // No command is dispatched under a revoked identity...
     expect(createCommandRequestMock).not.toHaveBeenCalled();
-    // ...the authz check runs before the CAS claim, so the row is never claimed...
     expect(scheduledTaskUpdateManyMock).not.toHaveBeenCalled();
-    // ...and the localised skip reason is recorded with a structured outcome
-    // (recordTaskRun advances nextRunAt).
     expect(recordTaskRunMock).toHaveBeenCalledWith(
       "revoked",
-      "已跳过：创建者已无执行权限（command requester is disabled or no longer valid）",
+      encodeStructuredMessage({ code: "backend.scheduled-task.skippedRequesterNotAuthorized", params: {
+        reason: encodeStructuredMessage({ code: "backend.stored.requester.inactive" }),
+      } }),
       "failed", expect.objectContaining({ claimedOccurrenceAt: null }),
     );
     expect(completeJobMock).toHaveBeenCalledWith(

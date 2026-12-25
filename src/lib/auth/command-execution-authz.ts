@@ -1,3 +1,4 @@
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import type { Prisma } from "@prisma/client";
 import { loadApiTokenOwnerSession, loadJobOwnerSession } from "@/lib/auth/owner-session";
 import { sessionHasPermission } from "@/lib/auth/authorization";
@@ -37,28 +38,30 @@ export async function assertRequesterMayExecuteCommand(
   const db = options.db ?? prisma;
   const accountSession = await loadApiTokenOwnerSession(requesterId, undefined, db);
   if (!accountSession) {
-    return { ok: false, reason: "command requester is disabled or no longer valid" };
+    return { ok: false, reason: encodeStructuredMessage({ code: "backend.stored.requester.inactive" }) };
   }
   const platformAdmin = sessionHasPermission(accountSession, "team:manage");
   if (!platformAdmin && !teamId) {
-    return { ok: false, reason: "command target has no customer" };
+    return { ok: false, reason: encodeStructuredMessage({ code: "backend.stored.requester.noCustomer" }) };
   }
   // The command's customer, not the one an administrator has selected now.
   const teamSession = await loadJobOwnerSession(requesterId, teamId, db);
   if (!teamSession) {
-    return { ok: false, reason: "command requester is no longer a member of the target team" };
+    return { ok: false, reason: encodeStructuredMessage({ code: "backend.stored.requester.notMember" }) };
   }
   if (options.requireExecutePermission === false && !sessionHasPermission(teamSession, "command:create")) {
-    return { ok: false, reason: "command requester lacks command:create permission in the target team" };
+    return { ok: false, reason: encodeStructuredMessage({ code: "backend.stored.requester.noCreateInTeam" }) };
   }
   if (options.requireExecutePermission !== false && !sessionHasPermission(teamSession, "command:execute")) {
-    return { ok: false, reason: platformAdmin ? "command requester lacks command:execute permission" : "command requester lacks command:execute permission in the target team" };
+    return { ok: false, reason: encodeStructuredMessage({
+      code: platformAdmin ? "backend.stored.requester.noExecute" : "backend.stored.requester.noExecuteInTeam",
+    }) };
   }
   if (serverId && !await db.server.findFirst({
     where: { AND: [{ id: serverId, enabled: true }, serverTeamWhere(teamSession, "connect")] },
     select: { id: true },
   })) {
-    return { ok: false, reason: "command target is disabled or no longer accessible to the requester" };
+    return { ok: false, reason: encodeStructuredMessage({ code: "backend.stored.requester.targetUnavailable" }) };
   }
   return { ok: true };
 }

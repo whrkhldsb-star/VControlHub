@@ -4,6 +4,7 @@
  * `src/lib/i18n/stored-sentences.ts` recognises the stored forms; what is stored is unchanged.
  */
 export const zh: Record<string, string> = {
+  "backend.stored.requester.noCreateInTeam": "创建者在目标客户中没有提交命令的权限",
   "backend.stored.unavailable": "无法显示这条消息",
   // Scheduled tasks and backup schedules.
   "backend.stored.commandRequestCompleted": "命令请求 {id} 已完成",
@@ -111,6 +112,7 @@ export const zh: Record<string, string> = {
 };
 
 export const en: Record<string, string> = {
+  "backend.stored.requester.noCreateInTeam": "the creator may not submit commands in the target customer",
   "backend.stored.unavailable": "Message unavailable",
   "backend.stored.commandRequestCompleted": "Command request {id} completed",
   "backend.stored.commandRequestEnded": "Execution failed: command request {id} ended as “{status}”",

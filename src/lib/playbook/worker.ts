@@ -1,3 +1,5 @@
+import { limitStoredMessage } from "@/lib/i18n/structured-message";
+import { localizeStoredSentence } from "@/lib/i18n/stored-sentences";
 import { JobStatus, type Prisma } from "@prisma/client";
 import { config } from "@/lib/config/env";
 import { prisma } from "@/lib/db";
@@ -86,7 +88,7 @@ const playbookRunWorker = defineJob({
         return released;
       }) };
     }
-    const message = (error instanceof Error ? error.message : String(error)).slice(0, 2000);
+    const message = limitStoredMessage(error instanceof Error ? error.message : String(error));
     const isTerminal = error instanceof PlaybookAuthorizationError;
     let payload: Payload;
     try { payload = parsePayload(job.payload); }
@@ -103,10 +105,10 @@ const playbookRunWorker = defineJob({
       },
     }));
     if (isTerminal) {
-      logger.warn("playbook run terminally failed authorization", { jobId: job.id, error: message });
+      logger.warn("playbook run terminally failed authorization", { jobId: job.id, error: localizeStoredSentence(message, "en") });
       return { terminalError: message };
     }
-    logger.error("playbook run job failed", { jobId: job.id, error: message });
+    logger.error("playbook run job failed", { jobId: job.id, error: localizeStoredSentence(message, "en") });
     return { retryError: message };
   },
   afterBatch: () => pruneTerminalJobsByType({

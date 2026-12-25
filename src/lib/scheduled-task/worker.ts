@@ -1,3 +1,5 @@
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
+import { localizeStoredSentence } from "@/lib/i18n/stored-sentences";
 import { prisma } from "@/lib/db";
 import { createCommandRequest } from "@/lib/command/service";
 import { commandRequestTitle } from "@/lib/command/schema";
@@ -90,16 +92,16 @@ async function dispatchDueTask(task: {
     where: { AND: [serverTeamWhere(session, "connect"), { teamId: task.teamId, enabled: true, id: { in: task.serverIds } }] },
   }) === new Set(task.serverIds).size);
   if (!authz.ok || !reachable) {
-    const reason = authz.ok ? "command target is disabled or no longer accessible to the requester" : authz.reason;
+    const reason = authz.ok ? encodeStructuredMessage({ code: "backend.stored.requester.targetUnavailable" }) : authz.reason;
     await recordTaskRun(
       task.id,
-      t("backend.scheduled-task.skippedRequesterNotAuthorized", { reason }),
+      encodeStructuredMessage({ code: "backend.scheduled-task.skippedRequesterNotAuthorized", params: { reason } }),
       "failed", expected,
     );
     logger.warn("Scheduled task skipped: requester no longer authorized", {
       taskId: task.id,
       taskName: task.name,
-      reason,
+      reason: localizeStoredSentence(reason, "en"),
     });
     return false;
   }

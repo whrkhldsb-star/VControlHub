@@ -1,3 +1,4 @@
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionPayload } from "../session";
 
@@ -31,7 +32,7 @@ describe("background command authorization", () => {
 
     expect(await assertRequesterMayExecuteCommand("user-1", "team-b")).toEqual({
       ok: false,
-      reason: "command requester lacks command:execute permission in the target team",
+      reason: encodeStructuredMessage({ code: "backend.stored.requester.noExecuteInTeam" }),
     });
     expect(loadApiTokenOwnerSession).toHaveBeenNthCalledWith(2, "user-1", "team-b");
   });
@@ -42,7 +43,7 @@ describe("background command authorization", () => {
     // Unattended: nobody approved it, so the requester's own authority is what runs it.
     expect(await assertRequesterMayExecuteCommand("user-1", "team-a")).toEqual({
       ok: false,
-      reason: "command requester lacks command:execute permission in the target team",
+      reason: encodeStructuredMessage({ code: "backend.stored.requester.noExecuteInTeam" }),
     });
     // Approved: the reviewer's decision authorizes it. Account validity and membership still apply.
     expect(await assertRequesterMayExecuteCommand("user-1", "team-a", undefined, { requireExecutePermission: false })).toEqual({ ok: true });

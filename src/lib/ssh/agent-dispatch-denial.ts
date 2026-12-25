@@ -1,3 +1,5 @@
+import { localizeStoredSentence } from "@/lib/i18n/stored-sentences";
+
 /**
  * The hub refuses to hand a queued command to the Agent when its requester may no longer run it on that server.
  * `ServerAgentJob` has no reason column: the refusal is stored as the job's stderr, which users see as the target's
@@ -10,7 +12,7 @@ const DENIED = "Command dispatch denied:";
 
 /** The stderr recorded on a job (and on its command target) the hub refused to dispatch. */
 export function agentDispatchDenialText(reason: string) {
-  return `${DENIED} ${reason}`;
+  return `${DENIED} ${localizeStoredSentence(reason)}`;
 }
 
 /**
