@@ -130,28 +130,31 @@ export function BoardSummary({ summary, metrics, nowMs, refreshedAt, generatedAt
         </Tile>
       ),
     },
-    {
-      key: "regions",
-      node: (
-        <Tile
-          label={t("publicStatus.summary.regions")}
-          icon={<MapPin size={13} />}
-          detail={summary.groups.length ? t("publicStatus.summary.groups", { count: summary.groups.length }) : undefined}
-        >
-          <span className="font-mono tabular-nums">{placeCount}</span>
-          {flags.length ? (
-            <span
-              data-country-flag
-              className="ml-2 inline-flex flex-wrap items-center gap-1 text-base font-normal leading-none"
-              title={countries.map((country) => `${countryName(country.name, locale)} ${country.online}/${country.total}`).join("\n")}
+    // An owner who has named no place shows no count of none.
+    ...(placeCount
+      ? [{
+          key: "regions" as const,
+          node: (
+            <Tile
+              label={t("publicStatus.summary.regions")}
+              icon={<MapPin size={13} />}
+              detail={summary.groups.length ? t("publicStatus.summary.groups", { count: summary.groups.length }) : undefined}
             >
-              {flags.slice(0, 8).map((flag) => <span key={flag}>{flag}</span>)}
-              {flags.length > 8 ? <span className="font-sans text-xs text-[var(--text-muted)]">+{flags.length - 8}</span> : null}
-            </span>
-          ) : null}
-        </Tile>
-      ),
-    },
+              <span className="font-mono tabular-nums">{placeCount}</span>
+              {flags.length ? (
+                <span
+                  data-country-flag
+                  className="ml-2 inline-flex flex-wrap items-center gap-1 text-base font-normal leading-none"
+                  title={countries.map((country) => `${countryName(country.name, locale)} ${country.online}/${country.total}`).join("\n")}
+                >
+                  {flags.slice(0, 8).map((flag) => <span key={flag}>{flag}</span>)}
+                  {flags.length > 8 ? <span className="font-sans text-xs text-[var(--text-muted)]">+{flags.length - 8}</span> : null}
+                </span>
+              ) : null}
+            </Tile>
+          ),
+        }]
+      : []),
     ...(metrics.includes("traffic")
       ? [{
           key: "traffic" as const,
@@ -181,7 +184,7 @@ export function BoardSummary({ summary, metrics, nowMs, refreshedAt, generatedAt
   return (
     <section aria-label={t("publicStatus.summary.label")} className="flex flex-col gap-2">
       {visible.length ? (
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+        <div className={cn("grid grid-cols-2 gap-2", visible.length === 4 ? "lg:grid-cols-4" : "sm:grid-cols-3 lg:grid-cols-5")}>
           {visible.map((tile) => (
             <div key={tile.key} className={cn("flex min-w-0", tile.key === "clock" && visible.length % 2 === 1 && "col-span-2 sm:col-span-1")}>
               {tile.node}

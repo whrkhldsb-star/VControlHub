@@ -5,6 +5,7 @@ All notable changes to VControlHub are documented here. Versions follow Semantic
 ## [Unreleased]
 
 - **Windows servers are offered the native Agent of 0.2.12.** It is the one of 0.2.11 without the update channel nobody could use.
+- **The public status board does not count the places of servers that have none.** Its summary said "Regions 0".
 - **For those who change the code.** Every source file indents with two spaces; `npm run gen` keeps it so.
 
 ## [0.2.12] - 2026-12-25

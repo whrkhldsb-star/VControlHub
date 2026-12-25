@@ -95,6 +95,16 @@ describe("PublicBoardClient", () => {
     expect([...sort.options].map((o) => o.value)).toEqual(["default", "name", "cpu", "memory", "disk", "network", "status"]);
   });
 
+  it("counts the places of the servers, and leaves the count out where nobody has named one", () => {
+    const placed = board([node("a", "Alpha")]);
+    const { unmount } = renderBoard(placed);
+    expect(screen.getByText("Regions")).toBeInTheDocument();
+    unmount();
+    renderBoard({ ...placed, summary: { ...placed.summary, regions: [], countries: [] } });
+    expect(screen.queryByText("Regions")).not.toBeInTheDocument();
+    expect(screen.getByText("Live throughput")).toBeInTheDocument();
+  });
+
   it("offers a signed-in administrator the board's settings, and nobody else", () => {
     const { unmount } = renderBoard(board([node("a", "Alpha")]), { signedIn: true, canManageBoard: true });
     expect(screen.getByRole("link", { name: "Status board settings" })).toHaveAttribute("href", "/public-status");
