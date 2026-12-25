@@ -1,5 +1,5 @@
 import { cloneElement, type CSSProperties, Suspense } from "react";
-import brandStyles from "./settings/platform-brand.module.css";
+import brandStyles from "./platform-brand.module.css";
 import type { Metadata, Viewport } from "next";
 import { getPlatformDefaults } from "@/lib/settings/platform-defaults";
 import { resolvePlatformLogo } from "@/lib/settings/platform-logo";
