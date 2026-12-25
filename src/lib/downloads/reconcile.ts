@@ -1,3 +1,4 @@
+import { limitStoredMessage } from "@/lib/i18n/structured-message";
 import { directEndpointChanged, directLaunchReceipt } from "./direct-identity";
 import { completeDirectDownload } from "./direct-publication";
 import { DB_UTC_NOW } from "@/lib/db/utc-now";
@@ -128,7 +129,7 @@ export async function failRelayTask(task: { id: string; aria2Gid: string | null;
   // A pending retry owns the staging directory too. The job recovery worker
   // resolves expired leases before the reconciler may take over.
   const failed = await prisma.$queryRaw<{ publishing: boolean }[]>`
-    UPDATE download_tasks d SET status = 'FAILED', "errorMessage" = ${errorMessage.slice(0, 500)}, "updatedAt" = ${DB_UTC_NOW}
+    UPDATE download_tasks d SET status = 'FAILED', "errorMessage" = ${limitStoredMessage(errorMessage, 500)}, "updatedAt" = ${DB_UTC_NOW}
     WHERE d.id = ${task.id} AND d."updatedAt" = ${task.updatedAt}
       AND (d.status = 'RUNNING' OR (${includePending} AND d.status = 'PENDING'))
       AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.type = 'download.execute'
@@ -148,7 +149,7 @@ export async function failRelayTask(task: { id: string; aria2Gid: string | null;
 async function failRunningTask(task: { id: string; updatedAt: Date }, errorMessage: string): Promise<boolean> {
   const res = await prisma.downloadTask.updateMany({
     where: { id: task.id, status: "RUNNING", updatedAt: task.updatedAt },
-    data: { status: "FAILED", errorMessage: errorMessage.slice(0, 500) },
+    data: { status: "FAILED", errorMessage: limitStoredMessage(errorMessage, 500) },
   });
   return res.count > 0;
 }

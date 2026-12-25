@@ -97,9 +97,10 @@ export function renderNotificationFallback(notice: NotificationMessage, locale: 
 }
 
 /** Title and message in the viewer's language, falling back to the stored text. */
-export function localizeNotification(notification: LocalizableNotification, translate: Translate) {
+export function localizeNotification(notification: LocalizableNotification, translate: Translate, locale?: Locale) {
   const { messageCode, messageParams } = notification;
   if (!messageCode) return { title: notification.title, message: notification.message };
-  const parts = renderParts(messageCode, isParams(messageParams) ? messageParams : {}, translate);
+  const params = isParams(messageParams) ? messageParams : {};
+  const parts = renderParts(messageCode, locale === "en" && params.errorEn ? { ...params, error: params.errorEn } : params, translate);
   return { title: parts.title ?? notification.title, message: parts.message ?? notification.message };
 }

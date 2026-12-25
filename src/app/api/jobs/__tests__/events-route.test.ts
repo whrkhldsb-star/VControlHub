@@ -1,3 +1,4 @@
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { customerSession, platformSession, routeSession } from "@/test/route-session-mock";
@@ -32,6 +33,16 @@ describe("GET /api/jobs/[id]/events", () => {
     routeSession.current = customerSession(["task:read"]);
     mocks.jobFindFirst.mockResolvedValue({ id: "job_1" });
     mocks.listJobEvents.mockResolvedValue([{ id: "e1", jobId: "job_1", type: "progress", level: "info", message: "m", workerId: "w", payload: null, createdAt: new Date("2026-10-11T00:00:00Z") }]);
+  });
+
+  it("returns a readable playbook failure in both the journal line and its result", async () => {
+    const summary = encodeStructuredMessage({ code: "backend.stored.playbookStepsFailed", params: { ok: 1, total: 2, failed: 1 } });
+    mocks.jobFindFirst.mockResolvedValueOnce({ id: "job_1", type: "playbook.run" });
+    mocks.listJobEvents.mockResolvedValueOnce([{ type: "failed", message: summary, payload: { summary, status: "failed" } }]);
+    const body = await (await get("http://local/api/jobs/job_1/events")).json();
+    expect(JSON.stringify(body)).not.toContain("vch:msg:");
+    expect(body.events[0].message).toBe(body.events[0].payload.summary);
+    expect(body.events[0].message).toContain("1");
   });
 
   it("a customer only sees events of jobs they created inside their tenant", async () => {

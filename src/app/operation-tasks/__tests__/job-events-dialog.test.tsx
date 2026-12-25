@@ -63,7 +63,7 @@ describe("job event messages", () => {
     expect(screen.getByText("后台执行器 host-7 已认领任务")).toBeInTheDocument();
   });
 
-  it("preserves unknown codes, truncated rows and arbitrary JSON output", async () => {
+  it("hides unknown codes and preserves truncated rows and arbitrary JSON output", async () => {
     const messages = [
       encodeStructuredMessage({ code: "future.job.outcome", params: { value: 0 } }),
       'vch:msg:1:{"code":',
@@ -72,7 +72,8 @@ describe("job event messages", () => {
     const events = messages.map((message, i) => ({ ...row(String(i)), type: "failed", message }));
     vi.mocked(api.get).mockReset().mockResolvedValue({ events });
     renderWithI18n(<JobEventsDialog open jobId="job" onClose={vi.fn()} />);
-    for (const message of messages) expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(await screen.findByText("无法显示这条消息")).toBeInTheDocument();
+    for (const message of messages.slice(1)) expect(screen.getByText(message)).toBeInTheDocument();
   });
 });
 

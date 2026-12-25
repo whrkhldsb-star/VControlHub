@@ -163,10 +163,10 @@ export function NotificationBell() {
     if (!preferences.notificationsEnabled) return;
     if (onAiPage && SHOWN_ON_AI_CARD.has(lastNotification.messageCode ?? "")) return;
     if (resultOnThisPage(lastNotification.messageCode, lastNotification.messageParams)) return;
-    const { title, message } = localizeNotification(lastNotification, t);
+    const { title, message } = localizeNotification(lastNotification, t, locale);
     if (!isOpen) addToast("info", title || message);
     if (preferences.notificationSound) playNotificationSound();
-  }, [lastNotification, t, addToast, isOpen, onAiPage]);
+  }, [lastNotification, t, locale, addToast, isOpen, onAiPage]);
 
   useEffect(() => {
     if (lastNotification) {
@@ -333,7 +333,7 @@ export function NotificationBell() {
           ) : notifications.length > 0 ? (
             <ul className="divide-y divide-[var(--border-subtle)]" aria-label={recentListLabel}>
               {notifications.slice(0, 10).map((n) => {
-                const text = localizeNotification(n, t);
+                const text = localizeNotification(n, t, locale);
                 return (
                 <li key={n.id}>
                   <Link

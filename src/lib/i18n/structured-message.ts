@@ -35,11 +35,45 @@ export function decodeStructuredMessage(text: string): StructuredMessage | null 
   }
 }
 
-/** Only the stored-sentence and job-event dictionaries are shared with the browser. */
-export function localizeStructuredMessage({ code, params }: StructuredMessage, locale: Locale): string | null {
+function clipParameters(message: StructuredMessage, length: number): string {
+  if (!message.params) return encodeStructuredMessage(message);
+  const params = Object.fromEntries(Object.entries(message.params).map(([name, value]) => {
+    if (typeof value !== "string") return [name, value];
+    const child = decodeStructuredMessage(value);
+    return [name, child ? clipParameters(child, length) : value.slice(0, length).toWellFormed()];
+  }));
+  return encodeStructuredMessage({ code: message.code, params });
+}
+
+/** Escaping (especially of a nested reason) counts towards the column's budget too. */
+export function limitStoredMessage(text: string, limit = 2000): string {
+  if (text.length <= limit) return text;
+  const message = decodeStructuredMessage(text);
+  if (!message) return text.slice(0, limit).toWellFormed();
+  let low = 0;
+  let high = limit;
+  while (low < high) {
+    const length = Math.ceil((low + high) / 2);
+    if (clipParameters(message, length).length <= limit) low = length;
+    else high = length - 1;
+  }
+  const clipped = clipParameters(message, low);
+  return clipped.length <= limit ? clipped : encodeStructuredMessage({ code: "backend.stored.unavailable" });
+}
+
+/** Only the server supplies the service catalog. A name or a command's output stays literal. */
+export function localizeStructuredMessage(
+  { code, params }: StructuredMessage, locale: Locale, service?: Record<string, string>,
+): string | null {
   const catalog = code.startsWith("jobEventsDialog.message.") ? operations[locale] : stored[locale];
-  if (!Object.hasOwn(catalog, code)) return null;
-  return interpolate(catalog[code]!, params);
+  const template = Object.hasOwn(catalog, code) ? catalog[code] : service && Object.hasOwn(service, code) ? service[code] : undefined;
+  if (!template) return null;
+  if (!params) return template;
+  const values = Object.fromEntries(Object.entries(params).map(([name, value]) => {
+    const child = typeof value === "string" && decodeStructuredMessage(value);
+    return [name, child ? localizeStructuredMessage(child, locale, service) ?? stored[locale]["backend.stored.unavailable"]! : value];
+  }));
+  return interpolate(template, values);
 }
 
 // compat(remove by 2027-06-30): older events share their type with custom messages. Match both fields.
@@ -71,5 +105,5 @@ function readJobEventMessage(event: EventMessage): StructuredMessage | null {
 
 export function localizeJobEventMessage(event: EventMessage, locale: Locale): string {
   const message = readJobEventMessage(event);
-  return message ? localizeStructuredMessage(message, locale) ?? event.message : event.message;
+  return message ? localizeStructuredMessage(message, locale) ?? stored[locale]["backend.stored.unavailable"]! : event.message;
 }

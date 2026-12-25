@@ -1,3 +1,7 @@
+import { type Locale } from "@/lib/i18n/core";
+import { isRecord } from "@/lib/type-guards";
+import { getServerLocale } from "@/lib/i18n/server-locale-cookie";
+import { localizeStoredSentence } from "@/lib/i18n/stored-sentences";
 import { Prisma } from "@prisma/client";
 import { activeCustomerTeamWhere, isGlobalTeamManager, rawServerScope, type TeamSession } from "@/lib/auth/team-scope";
 import { sessionHasPermission } from "@/lib/auth/authorization";
@@ -80,13 +84,24 @@ export async function deleteReadNotifications(session: TeamSession): Promise<num
   return (await prisma.notification.deleteMany({ where: { ...inboxWhere(session), isRead: true } })).count;
 }
 
+// A live socket has no request locale. Give the page both readings of a stored failure.
+function visibleParams(row: StoredNotification, locale?: Locale) {
+  const params = toJsonDto(row.messageParams);
+  if (!isRecord(params) || typeof params.error !== "string") return params;
+  const error = params.error;
+  return {
+    ...params, error: localizeStoredSentence(error, locale ?? "zh"),
+    ...(!locale && { errorEn: localizeStoredSentence(error, "en") }),
+  };
+}
+
 export function pushPayload(row: StoredNotification) {
   return {
     id: row.id,
     title: row.title,
     message: row.message,
     messageCode: row.messageCode,
-    messageParams: toJsonDto(row.messageParams),
+    messageParams: visibleParams(row),
     actionUrl: row.actionUrl,
     teamId: row.teamId,
     isRead: row.isRead,
@@ -190,6 +205,7 @@ type InboxOptions = {
 export async function listUserNotifications(viewer: TeamSession | string, opts?: InboxOptions) {
   const session = typeof viewer === "string" ? await loadApiTokenOwnerSession(viewer) : viewer;
   if (!session) return [];
+  const locale = await getServerLocale();
   return prisma.$transaction(async tx => {
     const before = opts?.before;
     const skip = before ? 0 : opts?.skip ?? 0;
@@ -220,7 +236,7 @@ export async function listUserNotifications(viewer: TeamSession | string, opts?:
       include: { team: { select: { name: true } } },
     });
     const visible = await projectInboxRows(rows, session, tx);
-    return visible.map(row => ({ ...row, messageParams: toJsonDto(row.messageParams) }));
+    return visible.map(row => ({ ...row, messageParams: visibleParams(row, locale) }));
   }, { isolationLevel: "RepeatableRead" });
 }
 

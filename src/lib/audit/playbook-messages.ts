@@ -1,3 +1,4 @@
+import { localizeStoredSentence } from "@/lib/i18n/stored-sentences";
 import type { Prisma } from "@prisma/client";
 
 const address = /https?:\/\/\S+/gi;
@@ -10,8 +11,10 @@ const address = /https?:\/\/\S+/gi;
  */
 export function projectPlaybookAuditEntry<T extends { action: string; detail: Prisma.JsonValue }>(row: T): T {
   const detail = row.detail;
-  if (row.action !== "playbook.run.failed" || !detail || typeof detail !== "object" || Array.isArray(detail)
-    || typeof detail.failedError !== "string") return row;
-  const failedError = detail.failedError.replace(address, "[URL]");
-  return failedError === detail.failedError ? row : { ...row, detail: { ...detail, failedError } };
+  if (!["playbook.run.completed", "playbook.run.failed"].includes(row.action)
+    || !detail || typeof detail !== "object" || Array.isArray(detail)) return row;
+  const projected = { ...detail };
+  if (typeof detail.summary === "string") projected.summary = localizeStoredSentence(detail.summary);
+  if (row.action === "playbook.run.failed" && typeof detail.failedError === "string") projected.failedError = localizeStoredSentence(detail.failedError).replace(address, "[URL]");
+  return projected.failedError === detail.failedError && projected.summary === detail.summary ? row : { ...row, detail: projected };
 }

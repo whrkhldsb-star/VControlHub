@@ -83,7 +83,7 @@ const NotificationRow = memo(function NotificationRow({
   onMarkRead: (id: string) => void;
   onDelete: (notification: NotificationItem) => void;
 }) {
-  const text = localizeNotification(n, t);
+  const text = localizeNotification(n, t, locale);
   return (
     <article
       data-card
@@ -345,7 +345,7 @@ export function NotificationListClient({ initialNotifications, initialUnreadCoun
       <ConfirmDialog
         open={pendingDelete !== null}
         title={t("notificationsPage.deleteOne.title")}
-        description={pendingDelete && <p className="wrap-anywhere">{t("notificationsPage.deleteOne.desc", { title: localizeNotification(pendingDelete, t).title })}</p>}
+        description={pendingDelete && <p className="wrap-anywhere">{t("notificationsPage.deleteOne.desc", { title: localizeNotification(pendingDelete, t, locale).title })}</p>}
         cancelLabel={t("common.cancel")}
         confirmLabel={t("notificationsPage.deleteOne.confirm")}
         errorFallback={t("notificationsPage.error.deleteFailed")}

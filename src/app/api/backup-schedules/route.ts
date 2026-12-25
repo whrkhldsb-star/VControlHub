@@ -87,7 +87,7 @@ export async function PATCH(request: Request) {
           undefined,
           result.teamId ?? null,
         );
-        return jsonResponse({ schedule: result });
+        return jsonResponse({ schedule: { ...result, lastResult: localizeStoredText(result.lastResult) } });
       }
       const { id, changes } = intent;
       const result = await updateBackupSchedule(id, changes, session);
@@ -104,7 +104,7 @@ export async function PATCH(request: Request) {
         undefined,
         result.teamId ?? null,
       );
-      return jsonResponse({ schedule: result });
+      return jsonResponse({ schedule: { ...result, lastResult: localizeStoredText(result.lastResult) } });
     },
   );
 }

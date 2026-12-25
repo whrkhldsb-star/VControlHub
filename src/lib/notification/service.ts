@@ -1,3 +1,4 @@
+import { localizeStoredSentence } from "@/lib/i18n/stored-sentences";
 import { Prisma } from "@prisma/client";
 import { isGlobalTeamManager, type TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
@@ -72,7 +73,13 @@ export type CreateNotificationInput = NotificationContent & {
  * trigger the notice.
  */
 export function notificationContentData(content: NotificationContent) {
-  const fallback = content.notice ? renderNotificationFallback(content.notice, backgroundCopyLocale() ?? "zh", serverUiT) : null;
+  const locale = backgroundCopyLocale() ?? "zh";
+  const notice = content.notice;
+  const error = notice?.params?.error;
+  const fallback = notice && renderNotificationFallback(
+    typeof error === "string" ? { ...notice, params: { ...notice.params, error: localizeStoredSentence(error, locale) } } : notice,
+    locale, serverUiT,
+  );
   return {
     title: content.title ?? fallback?.title ?? "",
     message: content.message ?? fallback?.message ?? "",

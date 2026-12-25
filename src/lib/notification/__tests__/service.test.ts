@@ -1,3 +1,4 @@
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { prismaMock, publish } = vi.hoisted(() => ({
@@ -43,6 +44,20 @@ describe("notification service state synchronization", () => {
     prismaMock.$queryRaw.mockImplementation(async (_sql: TemplateStringsArray, inbox: { values: string[] }) => [
       { count: await prismaMock.notification.count({ where: { userId: inbox.values[0], isRead: false } }), asOfUs: BigInt(++readAt) },
     ]);
+  });
+
+  it("words a nested task error for both a live socket and the stored fallback", async () => {
+    const error = encodeStructuredMessage({ code: "backend.stored.executionFailed", params: {
+      message: encodeStructuredMessage({ code: "backend.stored.backupPendingTimeout" }),
+    } });
+    const data = notificationContentData({ notice: { code: "taskFailedOnce", params: { task: "nightly", error } } });
+    expect(data.message).not.toContain("vch:msg:");
+    prismaMock.$queryRaw.mockResolvedValueOnce([{ ...data, id: "n1", type: "task_consecutive_failed", createdAt: new Date() }]);
+    const pushed = await getVisibleNotificationForPush(customer.userId, "n1");
+    expect(JSON.stringify(pushed)).not.toContain("vch:msg:");
+    expect(pushed?.messageParams).toMatchObject({
+      error: "执行失败：等待超时仍没有执行器领取", errorEn: expect.stringMatching(/^Execution failed: /),
+    });
   });
 
   it("serializes count timestamps and nested inbox and push parameters without rounding large integers", async () => {

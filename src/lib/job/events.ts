@@ -1,3 +1,4 @@
+import { limitStoredMessage } from "@/lib/i18n/structured-message";
 import { Prisma } from "@prisma/client";
 
 import { prisma } from "@/lib/db";
@@ -93,7 +94,7 @@ export async function recordJobEvent(
         jobId: input.jobId,
         type: input.type,
         level: input.level ?? "info",
-        message: input.message.slice(0, 2000),
+        message: limitStoredMessage(input.message),
         workerId: input.workerId ?? null,
         payload: toJsonDto(input.payload) ?? Prisma.JsonNull,
       },

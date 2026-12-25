@@ -167,15 +167,11 @@ const RENDERED_FORMS: Array<{ key: string; pattern: RegExp; names: string[] }> =
     .map((template) => ({ key, ...renderedPattern(template) })),
 );
 
-const storedKeys = new Set<string>(STORED_KEYS);
-
-/** Return null for an unrecognized row so the caller can apply its legacy text handling. */
+/** Render before clipping or handing the text to a caller outside the process. */
 export function localizeStructuredText(text: string, locale: Locale): string | null {
   const message = decodeStructuredMessage(text);
   if (!message) return null;
-  // Service-only sentences use their existing dictionary without shipping it to the browser.
-  if (storedKeys.has(message.code)) return serviceT(message.code, locale, message.params);
-  return localizeStructuredMessage(message, locale);
+  return localizeStructuredMessage(message, locale, serviceTranslations[locale]) ?? serviceT("backend.stored.unavailable", locale);
 }
 
 // A sentence inside a sentence ("Execution failed: <reason>") is said again too, a couple of levels deep.

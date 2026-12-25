@@ -1,12 +1,12 @@
+import { decodeStructuredMessage } from "@/lib/i18n/structured-message";
 import type { TeamSession } from "@/lib/auth/team-scope";
 import { getOperationTaskListLimit } from "@/lib/settings/runtime";
 import { serviceT } from "@/lib/i18n/service-locale";
 import { getServerLocale } from "@/lib/i18n/server-locale-cookie";
-import { localizeStoredSentence, localizeStoredText, localizeStructuredText } from "@/lib/i18n/stored-sentences";
 import type { TFn } from "@/lib/i18n/core";
 import { getJobTypeLabel, getOperationTaskTitle, getTaskTypeLabel } from "@/lib/i18n/domain-labels";
 import { normalizeStatusFilter, normalizeTaskTypeFilter, readOperationTaskSources } from "./list-sources";
-import { projectOperationTasks, shortenLogLine } from "./list-projection";
+import { projectOperationTasks } from "./list-projection";
 import type {
   OperationTask,
   OperationTaskFailureSummary,
@@ -67,8 +67,19 @@ function summarizeOperationTaskSources(tasks: OperationTask[]): OperationTaskSou
   return Array.from(summary.values()).sort((a, b) => b.attention - a.attention || b.total - a.total || a.source.localeCompare(b.source));
 }
 
-function normalizeFailureReason(task: OperationTask, t: (key: string, vars?: Record<string, string | number>) => string) {
-  const text = `${task.title} ${task.progress ?? ""}`.toLowerCase();
+function normalizeFailureReason(task: OperationTask, t: TFn, progress = task.progress) {
+  const message = progress && decodeStructuredMessage(progress);
+  if (message) {
+    if (["backend.stored.downloadMissing", "backend.stored.downloadWithoutServer", "backend.stored.backupRecordMissing",
+      "backend.stored.vpsBackupRecordMissing"].includes(message.code)) return t("backend.operationTask.failure.fileOrResourceNotFound");
+    if (message.code.startsWith("backend.execution.") || message.code.startsWith("backend.stored.requester.")) {
+      return t("backend.operationTask.failure.authOrPermission");
+    }
+    if (message.code === "backend.stored.backupTimeout" || message.code === "backend.stored.backupPendingTimeout") {
+      return t("backend.operationTask.failure.timeout");
+    }
+  }
+  const text = `${task.title} ${message ? "" : progress ?? ""}`.toLowerCase();
   if (/permission|denied|forbidden|unauthorized|401|403|权限|拒绝/.test(text)) return t("backend.operationTask.failure.authOrPermission");
   if (/timeout|timed out|超时|deadline/.test(text)) return t("backend.operationTask.failure.timeout");
   if (/no such file|not found|missing|不存在|未找到/.test(text)) return t("backend.operationTask.failure.fileOrResourceNotFound");
@@ -79,11 +90,15 @@ function normalizeFailureReason(task: OperationTask, t: (key: string, vars?: Rec
   return task.taskType ? t("backend.operationTask.failure.taskTypeFailed", { taskType: getJobTypeLabel(t, task.taskType) }) : t("backend.operationTask.failure.sourceFailed", { source: t(`backend.operationTask.source.${task.source}`) });
 }
 
-function summarizeOperationTaskFailures(tasks: OperationTask[], t: (key: string, vars?: Record<string, string | number>) => string): OperationTaskFailureSummary[] {
+function summarizeOperationTaskFailures(
+  tasks: OperationTask[], t: TFn, sources: Awaited<ReturnType<typeof readOperationTaskSources>>,
+): OperationTaskFailureSummary[] {
+  const progress = new Map(sources.jobs.map(job => [`job:${job.id}`, job.errorMessage ?? job.progress]));
+  for (const download of sources.downloads) progress.set(`download:${download.id}`, download.progress);
   const summary = new Map<string, OperationTaskFailureSummary & { sourceSet: Set<OperationTaskSource> }>();
   for (const task of tasks) {
     if (task.status !== "failed") continue;
-    const reason = normalizeFailureReason(task, t);
+    const reason = normalizeFailureReason(task, t, progress.get(task.id));
     const existing = summary.get(reason);
     if (!existing) {
       summary.set(reason, { reason, total: 1, sourceSet: new Set([task.source]), sources: [task.source], latestTaskId: task.id, latestTitle: task.title, latestAt: task.updatedAt });
@@ -116,23 +131,14 @@ export async function listOperationTaskResult(options: OperationTaskListOptions,
   const locale = await getServerLocale();
   const t = await serviceT(locale);
   const sources = await readOperationTaskSources(options, session, limit, t);
-  const tasks = await projectOperationTasks(sources, session);
+  const tasks = await projectOperationTasks(sources, session, locale);
 
   const filteredTasks = sortOperationTasks(filterOperationTasks(tasks, options, t), options.sort)
     .slice(0, limit);
-  const jobLogLine = (line: string) => {
-    // Clipping the envelope first would break the JSON. Plain rows retain their original clipping order.
-    const structured = localizeStructuredText(line, locale);
-    return structured === null ? localizeStoredSentence(shortenLogLine(line), locale) : shortenLogLine(structured);
-  };
   return {
-    // A job's progress and failure are sentences its worker stored: said in the reader's language. The
-    // failure groups are read from the stored text, so they do not depend on the reader.
-    tasks: filteredTasks.map((task) => task.source === "job"
-      ? { ...task, progress: localizeStoredText(task.progress, locale), logPreview: task.logPreview?.map(jobLogLine) }
-      : task),
+    tasks: filteredTasks,
     counts: sources.unfilteredCounts,
     sourceSummary: summarizeOperationTaskSources(filteredTasks),
-    failureSummary: summarizeOperationTaskFailures(filteredTasks, t),
+    failureSummary: summarizeOperationTaskFailures(filteredTasks, t, sources),
   };
 }

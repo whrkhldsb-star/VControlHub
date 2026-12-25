@@ -169,7 +169,7 @@ export default async function BackupsPage({ searchParams }: { searchParams?: Pro
                 {item.category === "offsite" ? <OffsiteIssue t={t} diagnostic={item.latestMessage} /> : (
                   <>
                     <p className="mt-2 text-xs leading-5 text-[var(--text-secondary)]">{t("backupsPage.failures.remediation", { remediation: t(`backupsPage.failure.${item.category}.remediation`) })}</p>
-                    {item.latestMessage && <p className="mt-1 line-clamp-2 text-xs text-[var(--text-muted)]">{localizeStoredSentence(item.latestMessage, locale)}</p>}
+                    {item.latestMessage && <p className="mt-1 line-clamp-2 text-xs text-[var(--text-muted)]">{item.latestMessage}</p>}
                   </>
                 )}
               </div>

@@ -1,3 +1,5 @@
+import { getServerLocale } from "@/lib/i18n/server-locale-cookie";
+import { localizeStoredText } from "@/lib/i18n/stored-sentences";
 import { Prisma } from "@prisma/client";
 import { activeCustomerTeamWhere, isGlobalTeamManager, rawActiveCustomerScope } from "@/lib/auth/team-scope";
 import type { SessionPayload } from "@/lib/auth/session";
@@ -28,6 +30,7 @@ export function backupRecordScope(session?: BackupSession) {
 /** An explicit cleanup has a single owner, while inventory can span several owners. */
 export async function getBackupPolicySummary(session?: BackupSession, scope: "inventory" | "retention" = "retention") {
   const teamId = session?.currentTeamId ?? null;
+  const locale = await getServerLocale();
   const inventory = backupRecordScope(session);
   const filter = scope === "inventory" ? inventory.sql
     : Prisma.sql`(${inventory.sql}) AND "teamId" IS NOT DISTINCT FROM ${teamId}::text`;
@@ -67,6 +70,7 @@ export async function getBackupPolicySummary(session?: BackupSession, scope: "in
       )
       SELECT category, count, "latestMessage", "latestRecordPath" FROM latest ORDER BY count DESC, finished DESC
     `;
+    for (const item of summary.failureSummary) item.latestMessage = localizeStoredText(item.latestMessage, locale);
     summary.failedRecords = summary.failureSummary.reduce((total, item) => total + item.count, 0);
     let eligibleRecords = 0;
     let eligibleSizeBytes = BigInt(0);

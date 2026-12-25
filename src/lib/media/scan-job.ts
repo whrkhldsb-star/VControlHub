@@ -1,3 +1,4 @@
+import { localizeStoredText } from "@/lib/i18n/stored-sentences";
 import { hostname } from "node:os";
 import { Prisma, type Job } from "@prisma/client";
 import { z } from "zod";
@@ -47,7 +48,7 @@ function statusOf(job: Job) {
   return { id: job.id, status: job.status, stage,
     startedAt: (job.startedAt ?? job.createdAt).toISOString(),
     result: complete ? job.result as MediaScanResult : checkpoint?.result ?? null,
-    error: job.status === "FAILED" ? job.errorMessage : null };
+    error: job.status === "FAILED" ? localizeStoredText(job.errorMessage) : null };
 }
 export type MediaScanStatus = ReturnType<typeof statusOf>;
 

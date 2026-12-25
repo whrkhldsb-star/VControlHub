@@ -1,3 +1,4 @@
+import { localizeStoredText } from "@/lib/i18n/stored-sentences";
 import { z } from "zod";
 import type { SessionPayload } from "@/lib/auth/session";
 import { sessionHasPermission } from "@/lib/auth/authorization";
@@ -203,6 +204,8 @@ export async function listDownloadTasks(session: SessionPayload, filters: z.infe
     })() : rest.server;
     return {
       ...rest,
+      progress: localizeStoredText(rest.progress, locale),
+      errorMessage: localizeStoredText(rest.errorMessage, locale),
       server,
       targetPath: viewConnection ? rest.targetPath : `/${relativeTargetPath ?? ""}`,
       pid: rest.pid ?? null,

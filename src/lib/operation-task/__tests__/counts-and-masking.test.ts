@@ -173,6 +173,20 @@ describe("operation task unfiltered counts & unconditional logPreview masking (R
     });
   });
 
+  it("groups a failed job by the refusal code even when progress still names the last stage", async () => {
+    mockPrisma.job.findMany.mockResolvedValueOnce([{
+      id: "sync", type: "storage.sync", title: "Sync", status: "FAILED",
+      createdAt: new Date(), updatedAt: new Date(),
+      progress: encodeStructuredMessage({ code: "backend.stored.scanAll" }),
+      errorMessage: encodeStructuredMessage({ code: "backend.execution.storageRevoked" }),
+    }]);
+    mockPrisma.job.groupBy.mockResolvedValueOnce([{ type: "storage.sync", status: "FAILED", _count: { _all: 1 } }]);
+    const result = await listOperationTaskResult({}, {
+      userId: "reader", currentTeamId: "team-1", roles: [], permissions: ["task:read"],
+    });
+    expect(result.failureSummary.map(item => item.reason)).toEqual(["权限或认证失败"]);
+  });
+
   it("decodes structured job text before applying the 180-character preview limit", async () => {
     const node = "a".repeat(200);
     mockPrisma.job.findMany.mockResolvedValueOnce([{

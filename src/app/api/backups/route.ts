@@ -1,3 +1,5 @@
+import { t } from "@/lib/i18n/service-translations";
+import { localizeStoredText } from "@/lib/i18n/stored-sentences";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { z } from "zod";
 
@@ -33,7 +35,10 @@ export async function GET(request: Request) {
       return jsonResponse(await listCompletedBackupOptions(session, after));
     }
     const backups = await listBackupRecords(session);
-    return jsonResponse({ backups, summary: backups.policySummary });
+    return jsonResponse({
+      backups: backups.map(backup => ({ ...backup, errorMessage: localizeStoredText(backup.errorMessage) })),
+      summary: backups.policySummary,
+    });
   });
 }
 
@@ -104,10 +109,10 @@ export async function POST(request: Request) {
       const backup = await runBackupRecord({ type: body.type, createdBy: session.userId, note: body.note, teamId: null });
       // runBackupRecord returns FAILED records without throwing — surface as BusinessError.
       if (backup.status !== "COMPLETED") {
-        throw new BusinessError(backup.errorMessage?.slice(0, 500) || `Backup finished with status ${backup.status}`);
+        throw new BusinessError(localizeStoredText(backup.errorMessage)?.slice(0, 500) || t("backend.stored.backupEndedAs", { status: t(`backend.stored.backupStatus.${backup.status}`) }));
       }
       await auditUserAction(session.userId, "backup.create", { backupId: backup.id }, undefined, null);
-      return jsonResponse({ backup: backupRecordDto(backup) }, { status: 201 });
+      return jsonResponse({ backup: { ...backupRecordDto(backup), errorMessage: localizeStoredText(backup.errorMessage) } }, { status: 201 });
     }
 
     const tr = await serverT();

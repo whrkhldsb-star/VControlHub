@@ -5,7 +5,7 @@ import { prisma } from "@/lib/db";
 import { toJsonDto } from "@/lib/format/bigint-json";
 import type { SessionPayload } from "@/lib/auth/session";
 import { activeCustomerTeamWhere } from "@/lib/auth/team-scope";
-import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
+import { encodeStructuredMessage, limitStoredMessage } from "@/lib/i18n/structured-message";
 import { publishOperationTasksUpdated } from "@/lib/notification/operation-task-events";
 import {
   DEFAULT_LEASE_MS,
@@ -28,14 +28,6 @@ function emitJobInvalidation(jobId: string) {
     })
     .catch(() => undefined);
 }
-
-/**
- * `Job.errorMessage` is persisted verbatim and the operation-task list ships it
- * to the browser as the task's `progress`, so a worker that joins one message
- * per failed item would put an unbounded string in both. Cap it here instead of
- * relying on every call site to remember `.slice()`.
- */
-const MAX_JOB_ERROR_MESSAGE = 2000;
 
 function finishableClaim(id: string, workerId: string, attempts: number | undefined, now: Date) {
   return { ...activeJobClaim(id, workerId, attempts), leaseExpiresAt: { gt: now } };
@@ -101,7 +93,7 @@ export async function failJob(
   });
   if (!job) return { count: 0 };
   const canRetry = job.attempts < job.maxAttempts;
-  const message = errorMessage.slice(0, MAX_JOB_ERROR_MESSAGE);
+  const message = limitStoredMessage(errorMessage);
   const updated = await prisma.job.updateMany({
     where: finishableClaim(jobId, workerId, options.attempts, now),
     data: {
@@ -135,13 +127,14 @@ export async function failJobTerminal(
   options: { attempts?: number; now?: Date; result?: unknown } = {},
 ) {
   const now = options.now ?? new Date();
+  const message = limitStoredMessage(errorMessage);
   const storedResult = toJsonDto(options.result) as Prisma.InputJsonValue | undefined;
   const updated = await prisma.job.updateMany({
     where: finishableClaim(jobId, workerId, options.attempts, now),
     data: {
       status: JobStatus.FAILED,
       ...(storedResult !== undefined ? { result: storedResult } : {}),
-      errorMessage: errorMessage.slice(0, MAX_JOB_ERROR_MESSAGE),
+      errorMessage: message,
       completedAt: now,
       workerId: null,
       workerHeartbeatAt: null,
@@ -153,7 +146,7 @@ export async function failJobTerminal(
     safeRecordJobEvent({
       jobId,
       type: "failed",
-      message: errorMessage.slice(0, MAX_JOB_ERROR_MESSAGE),
+      message,
       level: "error",
       workerId,
       ...(storedResult ? { payload: storedResult } : {}),

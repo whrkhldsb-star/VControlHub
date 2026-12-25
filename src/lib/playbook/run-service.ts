@@ -1,3 +1,5 @@
+import { getServerLocale } from "@/lib/i18n/server-locale-cookie";
+import { localizeStoredText } from "@/lib/i18n/stored-sentences";
 import { Prisma } from "@prisma/client";
 import { firstRunFailures } from "@/lib/command";
 import { auditUserAction } from "@/lib/auth/audit-log";
@@ -68,7 +70,8 @@ export async function reconcileTerminalPlaybookJobs(db: Prisma.TransactionClient
 
 async function projectRuns(rows: RawPlaybookRun[], session?: TeamSession): Promise<PlaybookRunRecord[]> {
   const showCommands = mayReadCommandSteps(session);
-  const [contexts, plans] = await Promise.all([
+  const [locale, contexts, plans] = await Promise.all([
+    getServerLocale(),
     session && projectTriggerContexts(rows.map(row => row.triggerContext), session),
     projectRunSteps(rows, showCommands, session),
   ]);
@@ -77,6 +80,7 @@ async function projectRuns(rows: RawPlaybookRun[], session?: TeamSession): Promi
   const ids = runs.flatMap((run) => failedStep(run)?.commandRequestId ?? []);
   const failures = session && ids.length ? await firstRunFailures(ids, session) : new Map();
   return runs.map((run) => {
+    run.errorMessage = localizeStoredText(run.errorMessage, locale);
     const step = failedStep(run);
     const failure = step ? failures.get(step.commandRequestId!) : undefined;
     return failure ? { ...run, failure: { stepId: step!.stepId, serverName: failure.serverName, exitCode: failure.exitCode, stderr: failure.stderr } } : run;

@@ -202,7 +202,8 @@ export async function readOperationTaskSources(options: OperationTaskListOptions
     };
   const downloadSearchWhere: WhereClause = !ci || terms?.names("download")
     ? {}
-    : { OR: [{ id: ci }, { fileName: ci }, { progress: ci }, { creator: creatorCi }] };
+    : { OR: [{ id: ci }, { fileName: ci }, { progress: ci }, { creator: creatorCi },
+        ...(terms?.messageCodes ?? []).map(code => ({ progress: { contains: JSON.stringify(code) } }))] };
   const syncSearchWhere: WhereClause = !ci || terms?.names("sync")
     ? {}
     : { OR: [{ id: ci }, { name: ci }, { lastSyncResult: ci }, { creator: creatorCi }] };

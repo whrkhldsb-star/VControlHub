@@ -1,3 +1,4 @@
+import { localizeStoredText } from "@/lib/i18n/stored-sentences";
 import { apiCopy } from "@/lib/i18n/api-copy";
 
 import { auditUserAction } from "@/lib/auth/audit-log";
@@ -23,7 +24,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       const { id } = await params;
       const backup = await voidBackupRecord({ id, reason: body.reason, session: session });
       await auditUserAction(session.userId, "backup.void", { backupId: id, reason: body.reason }, undefined, backup.teamId ?? null);
-      return jsonResponse({ backup });
+      return jsonResponse({ backup: { ...backup, errorMessage: localizeStoredText(backup.errorMessage) } });
     },
   );
 }

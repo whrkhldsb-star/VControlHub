@@ -1,3 +1,4 @@
+import { localizeStoredText } from "@/lib/i18n/stored-sentences";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { changeGlobalOption, changeOption, ensureAria2Daemon, pauseDownload, unpauseDownload } from "@/lib/aria2/service";
@@ -95,7 +96,7 @@ export async function controlDownloadTask(session: SessionPayload, body: z.infer
     const row = await prisma.downloadTask.findUnique({ where: { id: taskId }, select: { status: true, progress: true } });
     if (!row) throw new NotFoundError(t("apiDownloads.taskNotFound", locale));
     if (conflict) throw new DownloadOutcomeError("CONFLICT", t("apiDownloads.taskNoLongerActive", locale), row);
-    return row;
+    return { ...row, progress: localizeStoredText(row.progress, locale) };
   };
   const relaySnapshot = {
     id: taskId, status: task.status, aria2Gid: task.aria2Gid,
@@ -167,7 +168,7 @@ export async function controlDownloadTask(session: SessionPayload, body: z.infer
   if (action === "refresh" && task.aria2Gid && !active) {
     return {
       status: task.status,
-      progress: task.progress,
+      progress: localizeStoredText(task.progress, locale),
       downloadAccess: taskDownloadAccess({ ...task, locale, viewConnection, status: task.status, fileName: task.fileName ?? null, relayMode: task.relayMode ?? null }),
     };
   }
@@ -292,7 +293,7 @@ export async function controlDownloadTask(session: SessionPayload, body: z.infer
     }
     return {
       status: task.status,
-      progress: task.progress,
+      progress: localizeStoredText(task.progress, locale),
     };
   }
 

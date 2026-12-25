@@ -1,3 +1,5 @@
+import { type Locale } from "@/lib/i18n/core";
+import { localizeStoredText } from "@/lib/i18n/stored-sentences";
 import type { ScheduledTask } from "@prisma/client";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { TeamSession } from "@/lib/auth/team-scope";
@@ -10,7 +12,7 @@ export function canReadScheduledTaskBody(task: Pick<ScheduledTask, "createdById"
   return canRead && canReadCommandBody(session.userId, task.createdById, sessionHasPermission(session, "command:approve"));
 }
 
-export function projectScheduledTask<T extends Pick<ScheduledTask, "command" | "createdById" | "reason" | "plan" | "verificationCommand" | "rollbackCommand" | "lastResult">>(task: T, session: TeamSession) {
-  if (canReadScheduledTaskBody(task, session)) return task;
+export function projectScheduledTask<T extends Pick<ScheduledTask, "command" | "createdById" | "reason" | "plan" | "verificationCommand" | "rollbackCommand" | "lastResult">>(task: T, session: TeamSession, locale?: Locale) {
+  if (canReadScheduledTaskBody(task, session)) return { ...task, lastResult: localizeStoredText(task.lastResult, locale) };
   return { ...task, command: "", reason: null, plan: null, verificationCommand: null, rollbackCommand: null, lastResult: null };
 }

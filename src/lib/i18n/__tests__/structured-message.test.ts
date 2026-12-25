@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { withApiCopyLocale } from "../api-copy";
 import { localizeStoredSentence, localizeStoredText } from "../stored-sentences";
-import { decodeStructuredMessage, encodeStructuredMessage, localizeStructuredMessage } from "../structured-message";
+import { decodeStructuredMessage, encodeStructuredMessage, limitStoredMessage, localizeStructuredMessage } from "../structured-message";
 
 describe("stored message envelopes", () => {
   it("round-trips string and numeric params and interpolates values exactly once", () => {
@@ -43,12 +43,12 @@ describe("stored message envelopes", () => {
   });
 
   it.each(["future.version.code", "constructor", "__proto__", "jobEventsDialog.title"])(
-    "retains the complete original for unknown code %s", (code) => {
+    "keeps an unknown code %s out of displayed text", (code) => {
       const message = { code, params: { id: "task-7" } };
       const text = encodeStructuredMessage(message);
       expect(decodeStructuredMessage(text)).toEqual(message);
       expect(localizeStructuredMessage(message, "en")).toBeNull();
-      expect(localizeStoredSentence(text, "zh")).toBe(text);
+      expect(localizeStoredSentence(text, "zh")).toBe("无法显示这条消息");
     },
   );
 
@@ -68,6 +68,20 @@ describe("stored message envelopes", () => {
   ])("leaves unmarked, malformed and unsupported input intact (%s)", (text) => {
     expect(decodeStructuredMessage(text)).toBeNull();
     expect(localizeStoredSentence(text, "en")).toBe(text);
+  });
+
+  it("limits escaped parameters without breaking the nested reason or changing a literal name", () => {
+    const reason = encodeStructuredMessage({ code: "backend.stored.progress.scanNode", params: { node: '"\\😀'.repeat(2000) } });
+    const text = encodeStructuredMessage({ code: "backend.stored.executionFailed", params: { message: reason } });
+    const limited = limitStoredMessage(text, 500);
+    expect(limited.length).toBeLessThanOrEqual(500);
+    expect(localizeStoredSentence(limited, "zh")).toMatch(/^执行失败：正在扫描 "/);
+    expect(localizeStoredSentence(limited, "en")).toMatch(/^Execution failed: Scanning "/);
+    expect(localizeStoredSentence(limited, "en")).not.toContain("vch:msg:");
+    expect(limitStoredMessage(limited, 500)).toBe(limited);
+    expect(limitStoredMessage("x".repeat(2100))).toHaveLength(2000);
+    const literal = encodeStructuredMessage({ code: "backend.stored.progress.scanNode", params: { node: "Running DATABASE backup" } });
+    expect(localizeStoredSentence(literal, "zh")).toBe("正在扫描 Running DATABASE backup");
   });
 
   it("refuses to serialize non-finite numbers as JSON null", () => {

@@ -2,7 +2,6 @@ import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { TeamSession } from "@/lib/auth/team-scope";
 import { classifyCommandRiskForTargets } from "@/lib/command/risk-classifier";
 import type { Locale } from "@/lib/i18n/core";
-import { localizeStoredText } from "@/lib/i18n/stored-sentences";
 import { describeCron } from "./describe-cron";
 import { firstRunFailures } from "@/lib/command";
 import { listRecentScheduledTaskRuns, listScheduledTasks, scheduledTargetSystems } from "./task-queries";
@@ -39,7 +38,7 @@ export async function listScheduledTaskPage(session: TeamSession, { locale, t }:
     const known = task.serverIds.map(id => systems.get(id));
     return classifyCommandRiskForTargets(task.command, known.length ? known : [task.expectedOperatingSystem]);
   };
-  const tasks = page.map(row => ({ row: projectScheduledTask(row, session), risk: riskOf(row) })).map(({ row: task, risk }) => ({
+  const tasks = page.map(row => ({ row: projectScheduledTask(row, session, locale), risk: riskOf(row) })).map(({ row: task, risk }) => ({
     id: task.id,
     name: task.name,
     cronExpression: task.cronExpression,
@@ -65,7 +64,7 @@ export async function listScheduledTaskPage(session: TeamSession, { locale, t }:
     targets: canReadServers ? task.targets : [],
     lastRunAt: task.lastRunAt?.toISOString() ?? null,
     nextRunAt: task.nextRunAt?.toISOString() ?? null,
-    lastResult: localizeStoredText(task.lastResult, locale),
+    lastResult: task.lastResult,
     latestFailure: failures.get(recentRuns[task.id]?.[0]?.commandRequestId ?? "") ?? null,
     runCount: task.runCount,
     recentRuns: (recentRuns[task.id] ?? []).map(run => ({

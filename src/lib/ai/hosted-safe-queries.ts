@@ -198,7 +198,7 @@ export async function executeServerlessQuery(
       data: {
         // The schedule page's projection: another creator's last result (command output) is blanked for a
         // viewer who may not read that task's body. The creator is recorded so a replay re-projects it.
-        tasks: tasks.map((task) => projectScheduledTask(task, scope)).map((task) => ({
+        tasks: tasks.map((task) => projectScheduledTask(task, scope, locale)).map((task) => ({
           id: task.id,
           name: task.name,
           cronExpression: task.cronExpression,
@@ -209,10 +209,7 @@ export async function executeServerlessQuery(
           status: task.status,
           nextRunAt: task.nextRunAt?.toISOString?.() ?? task.nextRunAt ?? null,
           lastRunAt: task.lastRunAt?.toISOString?.() ?? task.lastRunAt ?? null,
-          lastResult:
-            typeof task.lastResult === "string"
-              ? task.lastResult.slice(0, 200)
-              : task.lastResult,
+          lastResult: task.lastResult?.slice(0, 200) ?? null,
           createdById: task.createdById ?? null,
         })),
         count: tasks.length,

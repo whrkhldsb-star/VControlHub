@@ -1,3 +1,5 @@
+import { type Locale } from "@/lib/i18n/core";
+import { localizeStoredText } from "@/lib/i18n/stored-sentences";
 import { taskTargetRelativePath } from "@/lib/downloads/route-helpers";
 import type { Prisma } from "@prisma/client";
 
@@ -81,7 +83,7 @@ function summarizeTargets(targets: CommandTarget[]) {
   return summary;
 }
 
-export function shortenLogLine(line: string) {
+function shortenLogLine(line: string) {
   return line.length > 180 ? `${line.slice(0, 177)}...` : line;
 }
 
@@ -175,7 +177,7 @@ async function projectCommands(
   });
 }
 
-async function projectJobs({ jobs }: Sources, session: TeamSession): Promise<OperationTask[]> {
+async function projectJobs({ jobs }: Sources, session: TeamSession, locale: Locale): Promise<OperationTask[]> {
   // A queued or running playbook run can be stopped from here by whoever may run playbooks.
   const activePlaybookJobIds = sessionHasPermission(session, "playbook:run")
     ? jobs.filter((job) => job.type === "playbook.run" && (job.status === "PENDING" || job.status === "RUNNING")).map((job) => job.id)
@@ -200,8 +202,8 @@ async function projectJobs({ jobs }: Sources, session: TeamSession): Promise<Ope
     createdAt: toIso(item.createdAt),
     updatedAt: toIso(item.updatedAt),
     actor: actorName(item.creator),
-    progress: item.progress ?? item.errorMessage,
-    logPreview: previewLines([item.progress, item.errorMessage]),
+    progress: localizeStoredText(item.progress ?? item.errorMessage, locale),
+    logPreview: compactLogPreview([localizeStoredText(item.progress, locale), localizeStoredText(item.errorMessage, locale)]),
     workerId: item.workerId,
     workerHeartbeatAt: item.workerHeartbeatAt ? toIso(item.workerHeartbeatAt) : null,
     taskType: item.type,
@@ -211,11 +213,11 @@ async function projectJobs({ jobs }: Sources, session: TeamSession): Promise<Ope
   }));
 }
 
-export async function projectOperationTasks(sources: Sources, session: TeamSession): Promise<OperationTask[]> {
+export async function projectOperationTasks(sources: Sources, session: TeamSession, locale: Locale): Promise<OperationTask[]> {
   const { downloads, syncJobs, backups, deployments, canReadCommands } = sources;
   const canViewStorageConnection = !session || sessionHasPermission(session, "storage:manage-node");
   const commands = await projectCommands(sources, session);
-  const jobs = await projectJobs(sources, session);
+  const jobs = await projectJobs(sources, session, locale);
   return [
     ...jobs,
     ...commands,
@@ -228,8 +230,8 @@ export async function projectOperationTasks(sources: Sources, session: TeamSessi
       createdAt: toIso(item.createdAt),
       updatedAt: toIso(item.updatedAt),
       actor: actorName(item.creator),
-      progress: item.progress,
-      logPreview: compactLogPreview([item.progress, canViewStorageConnection ? item.targetPath : `/${taskTargetRelativePath({ targetPath: item.targetPath, server: { storageNode: resolveTaskDrive(item).server.storageNode } }) ?? ""}`]),
+      progress: localizeStoredText(item.progress, locale),
+      logPreview: compactLogPreview([localizeStoredText(item.progress, locale), canViewStorageConnection ? item.targetPath : `/${taskTargetRelativePath({ targetPath: item.targetPath, server: { storageNode: resolveTaskDrive(item).server.storageNode } }) ?? ""}`]),
       href: "/downloads",
     })),
     ...syncJobs.map((item: SyncJobTaskRow) => ({

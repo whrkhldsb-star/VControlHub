@@ -1,3 +1,4 @@
+import { localizeStoredSentence } from "@/lib/i18n/stored-sentences";
 import { JobStatus } from "@prisma/client";
 import { isGlobalTeamManager, type TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
@@ -51,7 +52,7 @@ export async function readQuickServiceJobStates(
         status: QUICK_SERVICE_JOB_STATUS[row.status],
         action: typeof payload.action === "string" ? payload.action : null,
         slug: typeof payload.slug === "string" ? payload.slug : null,
-        error: failed && mayReadError && row.errorMessage ? row.errorMessage.slice(0, QUICK_SERVICE_JOB_ERROR_CHARS) : null,
+        error: failed && mayReadError && row.errorMessage ? localizeStoredSentence(row.errorMessage).slice(0, QUICK_SERVICE_JOB_ERROR_CHARS) : null,
       });
     }
   }

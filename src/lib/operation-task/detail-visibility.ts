@@ -35,6 +35,9 @@ export function jobSearch(needle: string | null, terms: ReturnType<typeof search
   const optional = { ...match, not: null };
   return { OR: [
     { id: match }, { title: match }, { type: match }, { type: { in: terms?.jobTypes ?? [] } }, { progress: optional }, { errorMessage: optional },
+    ...(terms?.messageCodes ?? []).flatMap(code => [
+      { progress: { contains: JSON.stringify(code) } }, { errorMessage: { contains: JSON.stringify(code) } },
+    ]),
     { creator: { OR: [{ username: match }, { displayName: optional }] } },
   ] };
 }

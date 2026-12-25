@@ -1,3 +1,4 @@
+import { localizeStoredText } from "@/lib/i18n/stored-sentences";
 import { isUniqueViolation, prisma } from "@/lib/db";
 import type { Prisma } from "@prisma/client";
 import { activeCustomerTeamWhere, liveCustomerRowsWhere } from "@/lib/auth/team-scope";
@@ -242,7 +243,8 @@ export async function listFileOperations(session: SessionPayload) {
       const bytes = /^(.*) (\d+)\/(\d+)B$/.exec(job.progress ?? "");
       return {
         ...job,
-        progress: bytes ? bytes[1]! : job.progress,
+        progress: bytes ? bytes[1]! : localizeStoredText(job.progress),
+        errorMessage: localizeStoredText(job.errorMessage),
         bytes: bytes ? { done: Number(bytes[2]), total: Number(bytes[3]) } : null,
         // What it is about: the first item by name, and the node a copy or move goes to when that is another one.
         name: parsed.success ? firstName(payload, parsed.data.fileEntryIds[0]) : null,

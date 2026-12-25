@@ -1,3 +1,7 @@
+import { isRecord } from "@/lib/type-guards";
+import { localizeJobEventMessage } from "@/lib/i18n/structured-message";
+import { currentCopyLocale } from "@/lib/i18n/api-copy";
+import { localizeStoredSentence, localizeStructuredText } from "@/lib/i18n/stored-sentences";
 import type { SessionPayload } from "@/lib/auth/session";
 import { listJobEvents, type ListJobEventsOptions } from "@/lib/job/events";
 import { FILE_OPERATION_JOB_TYPE } from "@/lib/files/operation-schema";
@@ -8,6 +12,7 @@ export async function listVisibleJobEvents(
 ) {
   const raw = await listJobEvents({ jobId: job.id, ...options });
   const events = job.type === FILE_OPERATION_JOB_TYPE ? await projectFileOperationEvents(raw, session) : raw;
+  const locale = currentCopyLocale() ?? "zh";
   return {
     jobId: job.id,
     events: events.map((event) => ({
@@ -15,9 +20,11 @@ export async function listVisibleJobEvents(
       jobId: event.jobId,
       type: event.type,
       level: event.level,
-      message: event.message,
+      message: localizeStructuredText(event.message, locale) ?? localizeStoredSentence(localizeJobEventMessage(event, locale), locale),
       workerId: event.workerId,
-      payload: event.payload,
+      payload: job.type === "playbook.run" && isRecord(event.payload) && typeof event.payload.summary === "string"
+        ? { ...event.payload, summary: localizeStoredSentence(event.payload.summary, locale) }
+        : event.payload,
       createdAt: event.createdAt instanceof Date ? event.createdAt.toISOString() : event.createdAt,
     })),
   };

@@ -1,3 +1,4 @@
+import { localizeStoredText } from "@/lib/i18n/stored-sentences";
 import { tryLockForTransactionShared } from "@/lib/concurrency/advisory-lock";
 import { apiCopy } from "@/lib/i18n/api-copy";
 /**
@@ -54,7 +55,12 @@ export async function listVpsBackupSchedules(serverId: string, session: TeamSess
   })), { isolationLevel: "RepeatableRead" });
   return schedules.map(({ records, ...schedule }) => {
     const last = records[0];
-    return { ...schedule, lastBackup: last ? { id: last.id, status: last.status, fileSize: last.fileSize, createdAt: last.createdAt, reason: last.errorMessage } : null };
+    return {
+      ...schedule, lastResult: localizeStoredText(schedule.lastResult),
+      lastBackup: last ? {
+        id: last.id, status: last.status, fileSize: last.fileSize, createdAt: last.createdAt, reason: localizeStoredText(last.errorMessage),
+      } : null,
+    };
   });
 }
 
@@ -179,7 +185,8 @@ export async function updateVpsBackupSchedule(
       );
     }
 
-    return tx.vpsBackupSchedule.update({ where: { id, serverId }, data });
+    const updated = await tx.vpsBackupSchedule.update({ where: { id, serverId }, data });
+    return { ...updated, lastResult: localizeStoredText(updated.lastResult) };
   });
 }
 
