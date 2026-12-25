@@ -1,8 +1,8 @@
 /**
  * One browser's RDP WebSocket: its pre-authentication window, session slot,
- * flow control towards the browser, housekeeping timers and the client
- * instructions it forwards to guacd. Authentication of the first frame and
- * the guacd tunnel live in ./ws-session.
+ * housekeeping timers and the client instructions it forwards to guacd. What
+ * guacd draws reaches the browser through ./browser-feed. Authentication of
+ * the first frame and the guacd tunnel live in ./ws-session.
  */
 import type { IncomingMessage } from "node:http";
 import type { createConnection } from "node:net";
@@ -11,14 +11,13 @@ import { auditUserAction } from "@/lib/auth/audit-log";
 import { createLogger } from "@/lib/logging";
 import { closeSocket } from "@/lib/ws/close-socket";
 import type { PreAuthLimiter } from "@/lib/ws/pre-auth-limiter";
+import { BrowserFeed } from "./browser-feed";
 import { GuacParser, instruction, validateClientInstruction } from "./protocol";
 import { GUAC_UPSTREAM_TIMEOUT, RDP_STATUS_IDLE_LIMIT, RDP_STATUS_TIME_LIMIT } from "./status";
 import {
   AUTHORIZATION_TIMEOUT_MS, DEAD_TRANSPORT_MS, MAX_CLIPBOARD_BLOBS, MAX_CLIPBOARD_STREAMS, MAX_DROPPED_PER_MINUTE,
-  MAX_PING_ECHOES_PER_SECOND, PING_INTERVAL_MS, PRE_AUTH_TICKET_WINDOW_MS, PRE_AUTH_WINDOW_MS, RDP_BATCH_BYTES,
-  RDP_FRAME_ANSWER_GIVE_UP_MS, RDP_FRAME_LAG_PAUSE_MS, RDP_FRAME_LAG_RESUME_MS, RDP_PAUSE_BYTES, RDP_RESUME_BYTES,
-  RDP_RESUME_POLL_MS, RDP_STATUS_SIGNED_OUT, RDP_STATUS_TAKEN_OVER, REVALIDATE_INTERVAL_MS, TUNNEL_CLOSE_GRACE_MS,
-  describeInstruction, initialDesktopSize, normalizeMouse,
+  MAX_PING_ECHOES_PER_SECOND, PING_INTERVAL_MS, PRE_AUTH_TICKET_WINDOW_MS, PRE_AUTH_WINDOW_MS, RDP_STATUS_SIGNED_OUT,
+  RDP_STATUS_TAKEN_OVER, REVALIDATE_INTERVAL_MS, TUNNEL_CLOSE_GRACE_MS, describeInstruction, initialDesktopSize, normalizeMouse,
 } from "./ws-policy";
 
 const logger = createLogger("rdp-ws");
@@ -48,6 +47,8 @@ export type RdpGateway = {
 export class RdpConnection {
   tunnel: ReturnType<typeof createConnection> | undefined;
   readonly desktop: { width: number; height: number };
+  /** What guacd draws, on its way to this browser. */
+  readonly feed: BrowserFeed;
   lastPongAt = Date.now();
   lastPingAt = Date.now();
   /** Set while this connection holds one of the user's session slots. */
@@ -63,22 +64,6 @@ export class RdpConnection {
   lastRevalidatedAt = 0;
   authorizationDeadline = 0;
   started = false;
-  tunnelPaused = false;
-  resumePoll: ReturnType<typeof setInterval> | undefined;
-  /**
-   * Frames sent to the browser and not yet answered as drawn, oldest first,
-   * and the latest timestamp it answered: it answers each timestamp once, so
-   * a frame guacd ends with an answered timestamp is never waited for.
-   */
-  readonly undrawn: { timestamp: number; sentAt: number }[] = [];
-  drawnUpTo = -Infinity;
-  /**
-   * Instructions of one guacd chunk, sent as one WebSocket message: one
-   * message per instruction (thousands a second while the screen changes)
-   * cost a frame header and Cloudflare's per-message handling each.
-   */
-  outbox: string[] = [];
-  outboxBytes = 0;
   lastInput = Date.now();
   /**
    * The last key or mouse instruction: what the idle limit counts from. Every
@@ -127,6 +112,7 @@ export class RdpConnection {
     readonly releasePreAuth: () => void,
   ) {
     this.desktop = initialDesktopSize(req.url);
+    this.feed = new BrowserFeed(ws, () => this.tunnel);
     ws.on("pong", () => { this.lastPongAt = Date.now(); });
     // Windows did not finish the connection in time (host down, port filtered, a slow domain controller).
     this.handshakeTimeout = setTimeout(() => this.close("RDP handshake timed out", 1011, String(GUAC_UPSTREAM_TIMEOUT)), 30_000);
@@ -140,42 +126,6 @@ export class RdpConnection {
     ws.on("close", (code: number) => this.onClose(code));
     this.input = new GuacParser((parsed) => this.onClientInstruction(parsed), 16_384);
     ws.on("message", (raw, binary) => this.onMessage(raw, binary));
-  }
-
-  frameLagMs() {
-    const now = Date.now();
-    while (this.undrawn.length && now - this.undrawn[0]!.sentAt > RDP_FRAME_ANSWER_GIVE_UP_MS) this.undrawn.shift();
-    return this.undrawn.length ? now - this.undrawn[0]!.sentAt : 0;
-  }
-
-  holdBack(paused: boolean) {
-    return this.ws.readyState === WebSocket.OPEN &&
-      (this.ws.bufferedAmount > (paused ? RDP_RESUME_BYTES : RDP_PAUSE_BYTES) || this.frameLagMs() > (paused ? RDP_FRAME_LAG_RESUME_MS : RDP_FRAME_LAG_PAUSE_MS));
-  }
-
-  resumeIfCaughtUp = () => {
-    if (!this.tunnelPaused || this.holdBack(true)) return;
-    clearInterval(this.resumePoll); this.resumePoll = undefined;
-    this.tunnelPaused = false; this.tunnel?.resume();
-  };
-
-  flushOutbox() {
-    if (!this.outbox.length) return;
-    const payload = this.outbox.join("");
-    this.outbox = []; this.outboxBytes = 0;
-    if (this.ws.readyState === WebSocket.OPEN) this.ws.send(payload);
-    if (!this.tunnelPaused && this.holdBack(false)) {
-      // A slow browser holds guacd back instead of queueing seconds of frames;
-      // guacd then paces itself and Windows sends fewer, newer updates.
-      this.tunnelPaused = true; this.tunnel?.pause();
-      this.resumePoll = setInterval(this.resumeIfCaughtUp, RDP_RESUME_POLL_MS);
-    }
-  }
-
-  /** Queue one guacd instruction for the browser; a full batch goes out at once. */
-  queueForBrowser(text: string) {
-    this.outbox.push(text); this.outboxBytes += text.length;
-    if (this.outboxBytes >= RDP_BATCH_BYTES) this.flushOutbox();
   }
 
   audit(event: string, detail: Record<string, string> = {}) {
@@ -229,8 +179,8 @@ export class RdpConnection {
   close(reason: string, code = 1011, status = "512") {
     this.stopped = true;
     this.endedBy ??= `gateway: ${reason}`;
-    this.flushOutbox();
-    clearInterval(this.resumePoll);
+    this.feed.flush();
+    this.feed.stop();
     if (this.ws.readyState === WebSocket.OPEN) { this.ws.send(instruction("error", reason, status)); closeSocket(this.ws, code); }
     this.endTunnel();
   }
@@ -291,7 +241,7 @@ export class RdpConnection {
   private onClose(code: number) {
     this.stopped = true;
     this.endedBy ??= `browser: ${code}`;
-    clearTimeout(this.handshakeTimeout); clearTimeout(this.preAuthTimer); clearInterval(this.timer); clearInterval(this.resumePoll); this.endTunnel();
+    clearTimeout(this.handshakeTimeout); clearTimeout(this.preAuthTimer); clearInterval(this.timer); this.feed.stop(); this.endTunnel();
     this.gateway.connections.delete(this.ws);
     this.releaseSlot();
     if (this.started) this.audit("server.rdp.closed", { reason: this.endedBy.slice(0, 120), seconds: String(Math.round((Date.now() - this.openedAt) / 1000)) });
@@ -357,12 +307,7 @@ export class RdpConnection {
     // somebody is using the desktop.
     this.lastInput = Date.now();
     if (row[0] === "key" || row[0] === "mouse") this.lastUserInput = this.lastInput;
-    if (row[0] === "sync") {
-      const timestamp = Number(row[1]);
-      if (timestamp > this.drawnUpTo) this.drawnUpTo = timestamp;
-      while (this.undrawn.length && this.undrawn[0]!.timestamp <= this.drawnUpTo) this.undrawn.shift();
-      this.resumeIfCaughtUp();
-    }
+    if (row[0] === "sync") this.feed.frameDrawn(Number(row[1]));
     if (row[0] === "") {
       // Each echo is tiny, but a client that never reads would queue them without limit.
       const now = Date.now();

@@ -108,11 +108,8 @@ function onGuacdInstruction(conn: RdpConnection, target: RdpTarget, options: Rec
   const allowed = (op === "clipboard" && conn.clipboardAllowed) || (op === "audio" && conn.audioAllowed);
   if (["clipboard", "file", "pipe", "filesystem", "audio", "video"].includes(op) && !allowed) { conn.close("Unsupported RDP stream", 1008); return; }
   if (ws.bufferedAmount > 64_000_000) { conn.close("RDP backpressure limit reached"); return; }
-  if (op === "sync") {
-    const timestamp = Number(row[1]);
-    if (timestamp > conn.drawnUpTo) { conn.undrawn.push({ timestamp, sentAt: Date.now() }); if (conn.undrawn.length > 1_000) conn.undrawn.shift(); }
-  }
-  conn.queueForBrowser(instruction(...row));
+  if (op === "sync") conn.feed.frameSent(Number(row[1]));
+  conn.feed.queue(instruction(...row));
 }
 
 function openGuacdTunnel(conn: RdpConnection, target: RdpTarget, options: Record<string, string>) {
@@ -127,7 +124,7 @@ function openGuacdTunnel(conn: RdpConnection, target: RdpTarget, options: Record
   const output = new GuacParser(row => onGuacdInstruction(conn, target, options, state, row));
   tunnel.on("data", data => {
     try { output.feed(decoder.write(data)); } catch { conn.close("Invalid RDP gateway response"); return; }
-    conn.flushOutbox();
+    conn.feed.flush();
   });
 }
 
