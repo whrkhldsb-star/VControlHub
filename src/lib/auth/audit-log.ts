@@ -4,13 +4,14 @@ import { prisma } from "@/lib/db";
 import { toJsonDto } from "@/lib/format/bigint-json";
 import { createLogger } from "@/lib/logging";
 import { stripNulDeep } from "@/lib/text/strip-nul";
+import { keepAuditRecord } from "./audit-backlog";
 import type { SessionPayload } from "./session";
 
 const logger = createLogger("audit");
 
 type AuditInputValue = string | number | bigint | boolean | null | { [key: string]: AuditInputValue } | AuditInputValue[];
 
-type WriteAuditLogInput = {
+export type AuditRecord = {
   actorType: ActorType;
   actorId?: string;
   action: string;
@@ -18,13 +19,15 @@ type WriteAuditLogInput = {
   detail: Record<string, AuditInputValue>;
   /** Optional team stamp for multi-tenant isolation. */
   teamId?: string | null;
+  /** When it happened, for a record that is written later. */
+  createdAt?: Date;
 };
 
 /**
  * Write an audit log entry. Fire-and-forget by design — callers should catch
  * failures so audit writes do not block the main operation.
  */
-export async function writeAuditLog(input: WriteAuditLogInput, db: Prisma.TransactionClient = prisma): Promise<void> {
+export async function writeAuditLog(input: AuditRecord, db: Prisma.TransactionClient = prisma): Promise<void> {
   await db.auditLog.create({
     data: {
       actorType: input.actorType,
@@ -34,6 +37,7 @@ export async function writeAuditLog(input: WriteAuditLogInput, db: Prisma.Transa
       // Details carry user-typed text (a failed login's account name): jsonb cannot hold U+0000.
       detail: stripNulDeep(toJsonDto<unknown>(input.detail)) as Prisma.InputJsonObject,
       ...(input.teamId !== undefined ? { teamId: input.teamId } : {}),
+      ...(input.createdAt ? { createdAt: input.createdAt } : {}),
     },
   });
 }
@@ -42,12 +46,17 @@ export function accountSecurityAuditTeam(session: Pick<SessionPayload, "roles" |
   return session.roles?.includes("admin") ? null : session.currentTeamId;
 }
 
-/** Persist one record before the caller completes. A failed write is logged and never fails the operation. */
-async function persistAuditLog(input: WriteAuditLogInput): Promise<void> {
+/**
+ * Persist one record before the caller completes. A failed write never fails the operation: it is logged, and the
+ * record is written as soon as the database takes it (audit-backlog.ts).
+ */
+async function persistAuditLog(input: AuditRecord): Promise<void> {
+  const createdAt = new Date();
   try {
     await writeAuditLog(input);
   } catch (err) {
     logger.error("audit write failed", err, { action: input.action, ...(input.actorId ? { actorId: input.actorId } : {}) });
+    keepAuditRecord({ ...input, createdAt }, writeAuditLog);
   }
 }
 

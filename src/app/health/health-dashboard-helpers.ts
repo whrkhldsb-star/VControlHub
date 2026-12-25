@@ -28,6 +28,7 @@ type AdviceDefinition = {
 const ADVICE: AdviceDefinition[] = [
   { id: "db", issueKey: "descriptionCritical", covers: (id) => id === "database" || id === "env-database-url" },
   { id: "connections", issueKey: "description", covers: (id) => id === "database-connections" },
+  { id: "audit", issueKey: "description", href: "/audit?action=audit.records_lost", covers: (id) => id === "audit-records" },
   { id: "services", issueKey: "descriptionCritical", covers: (id) => id.endsWith("-service") },
   { id: "directories", issueKey: "description", covers: (id) => id === "data-directories" },
   { id: "inventory", issueKey: "description", href: "/servers", covers: (id) => id === "server-inventory" || id === "storage-inventory" },

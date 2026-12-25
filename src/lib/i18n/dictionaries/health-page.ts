@@ -107,6 +107,11 @@ export const zh: Record<string, string> = {
   "healthPage.repair.connections.description": "连接不够时，任务一多，页面和备份都会报“too many clients already”。把 postgresql.conf 里的 max_connections 调大并重启 PostgreSQL；或者在环境文件里调小 DB_POOL_SIZE，再重启平台。",
   "healthPage.repair.connections.action": "ALTER SYSTEM SET max_connections = 200;",
 
+  // Repair: audit records
+  "healthPage.repair.audit.label": "核对审计日志的缺口",
+  "healthPage.repair.audit.description": "这些记录写不进数据库，重试后也没写进去。审计日志里有一条“有审计记录没能写入”，写明了缺多少条、在哪段时间。",
+  "healthPage.repair.audit.action": "在审计日志里查看这段时间，再到服务日志里搜索 audit write failed",
+
   // Repair: services
   "healthPage.repair.services.label": "核对核心服务",
   "healthPage.repair.services.descriptionCritical": "优先确认 Next.js、SSH WebSocket 与 Caddy 是否都在运行。",
@@ -125,6 +130,7 @@ export const zh: Record<string, string> = {
   // System health check labels (rendered via healthPage.check.{id}.label)
   "healthPage.check.database.label": "数据库连接",
   "healthPage.check.database-connections.label": "数据库连接数",
+  "healthPage.check.audit-records.label": "审计记录",
   "healthPage.check.server-inventory.label": "服务器资产",
   "healthPage.check.storage-inventory.label": "云盘存储节点",
   "healthPage.check.data-directories.label": "数据目录",
@@ -141,6 +147,8 @@ export const zh: Record<string, string> = {
   "healthPage.check.database.message.critical": "数据库不可用",
   "healthPage.check.database-connections.message.healthy": "平台最多用 {needed} 个连接，PostgreSQL 还能给 {room} 个",
   "healthPage.check.database-connections.message.warning": "平台最忙时要用 {needed} 个连接，PostgreSQL 只能给 {room} 个",
+  "healthPage.check.audit-records.message.healthy": "近 {days} 天的审计记录都已写入",
+  "healthPage.check.audit-records.message.warning": "近 {days} 天有 {count} 条审计记录没能写入",
   "healthPage.check.server-inventory.message.healthy": "已纳管 {count} 台服务器",
   "healthPage.check.server-inventory.message.warning": "无法读取服务器",
   "healthPage.check.storage-inventory.message.healthy": "已配置 {count} 个存储节点",
@@ -274,6 +282,11 @@ export const en: Record<string, string> = {
   "healthPage.repair.connections.description": "Without enough, pages and backups answer “too many clients already” as soon as there is much to do. Raise max_connections in postgresql.conf and restart PostgreSQL, or lower DB_POOL_SIZE in the environment file and restart the platform.",
   "healthPage.repair.connections.action": "ALTER SYSTEM SET max_connections = 200;",
 
+  // Repair: audit records
+  "healthPage.repair.audit.label": "Look into the gap in the audit log",
+  "healthPage.repair.audit.description": "The database refused these records, also when they were tried again. The entry “Audit records could not be written” in the audit log says how many are missing and from when to when.",
+  "healthPage.repair.audit.action": "Look at that time in the audit log, then search the service logs for “audit write failed”",
+
   // Repair: services
   "healthPage.repair.services.label": "Verify core services",
   "healthPage.repair.services.descriptionCritical": "First confirm Next.js, SSH WebSocket, and Caddy are all running.",
@@ -293,6 +306,7 @@ export const en: Record<string, string> = {
   // System health check labels
   "healthPage.check.database.label": "Database connection",
   "healthPage.check.database-connections.label": "Database connections",
+  "healthPage.check.audit-records.label": "Audit records",
   "healthPage.check.server-inventory.label": "Server inventory",
   "healthPage.check.storage-inventory.label": "Cloud storage nodes",
   "healthPage.check.data-directories.label": "Data directories",
@@ -309,6 +323,8 @@ export const en: Record<string, string> = {
   "healthPage.check.database.message.critical": "Database is unavailable",
   "healthPage.check.database-connections.message.healthy": "The platform opens at most {needed} connections; PostgreSQL has room for {room}",
   "healthPage.check.database-connections.message.warning": "At its busiest the platform needs {needed} connections; PostgreSQL has room for only {room}",
+  "healthPage.check.audit-records.message.healthy": "Every audit record of the last {days} days was written",
+  "healthPage.check.audit-records.message.warning": "{count} audit {count|record|records} of the last {days} days could not be written",
   "healthPage.check.server-inventory.message.healthy": "Managed {count} {count|server|servers}",
   "healthPage.check.server-inventory.message.warning": "Unable to read servers",
   "healthPage.check.storage-inventory.message.healthy": "Configured {count} storage {count|node|nodes}",

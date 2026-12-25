@@ -39,6 +39,13 @@ export function isPrismaInitializationError(error: unknown): boolean {
   return isRecord(error) && error.name === PRISMA_INITIALIZATION_ERROR;
 }
 
+const PRISMA_VALIDATION_ERROR = "PrismaClientValidationError";
+
+/** The query never reached the database: Prisma found its data wrong. */
+export function isPrismaValidationError(error: unknown): boolean {
+  return isRecord(error) && error.name === PRISMA_VALIDATION_ERROR;
+}
+
 /** Validation and initialization failures can contain SQL or model names even without a request code. */
 export function isPrismaError(error: unknown): boolean {
   if (!isRecord(error)) return false;

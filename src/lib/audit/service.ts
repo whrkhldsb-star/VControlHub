@@ -132,6 +132,14 @@ export function auditScope(session?: SessionScope | null): Prisma.Sql {
   return Prisma.sql`${customer} AND NOT ${reachesServer(hidden)}`;
 }
 
+/** How many records the log says it is missing since then (lib/auth/audit-backlog). */
+export async function missingAuditRecords(since: Date): Promise<number> {
+  const [row] = await prisma.$queryRaw<{ count: number }[]>`
+    SELECT COALESCE(sum((detail->>'count')::int), 0)::int AS count FROM audit_logs
+    WHERE action = 'audit.records_lost' AND "createdAt" >= ${since}`;
+  return row?.count ?? 0;
+}
+
 /** The dashboard's latest events, under the same visibility as the audit page. */
 export async function listRecentAuditLogs(session: SessionScope, take: number) {
   const rows = await prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`

@@ -14,6 +14,7 @@ Proof of identity, the live account behind a request, effective permissions and 
 | `rbac.ts`, `identity-templates.ts`, `authorization.ts` | Permission identifiers, account roles, customer templates, what an account is and may do (`accountAccess`) and `sessionHasPermission` |
 | `api-guard.ts`, `api-session.ts`, `bearer-token.ts`, `bearer-route-policy.ts` | API guard, forced-password gate and scoped API-token authentication |
 | `team-scope.ts`, `command-execution-authz.ts`, `execution-actor.ts` | Prisma/SQL scopes and fresh authority for deferred operations |
+| `audit-log.ts`, `audit-backlog.ts` | Writing audit records, and those the database did not take: they are written later, or counted as missing |
 
 ## Lifecycle
 

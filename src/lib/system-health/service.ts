@@ -1,5 +1,6 @@
 import { access, readFile } from "node:fs/promises";
 
+import { missingAuditRecords } from "@/lib/audit/service";
 import { prisma } from "@/lib/db";
 import { config } from "@/lib/config/env";
 import { configuredPlatformChannels } from "@/lib/notification/platform-channels";
@@ -93,6 +94,17 @@ async function checkDatabaseConnections(): Promise<SystemHealthCheck[]> {
   }];
 }
 
+const AUDIT_GAP_DAYS = 30;
+
+async function checkAuditRecords(): Promise<SystemHealthCheck[]> {
+  const count = await missingAuditRecords(new Date(Date.now() - AUDIT_GAP_DAYS * 24 * 60 * 60_000)).catch(() => null);
+  if (count === null) return [];
+  const params = { count, days: AUDIT_GAP_DAYS };
+  return [count
+    ? { id: "audit-records", label: "Audit records", status: "warning", message: `${count} audit records of the last ${AUDIT_GAP_DAYS} days could not be written`, params, messageCode: "warning" }
+    : { id: "audit-records", label: "Audit records", status: "healthy", message: "Every audit record was written", params, messageCode: "healthy" }];
+}
+
 export async function collectSystemHealthChecks(options: { projectRoot?: string; session?: TeamSession; platform?: NodeJS.Platform } = {}): Promise<SystemHealthReport> {
   const projectRoot = options.projectRoot ?? process.cwd();
   const checks: SystemHealthCheck[] = [];
@@ -104,7 +116,7 @@ export async function collectSystemHealthChecks(options: { projectRoot?: string;
     checks.push({ id: "database", label: "Database connection", status: "critical", message: "Database is unavailable", detail: sanitizeDetail(error instanceof Error ? error.message : String(error)), messageCode: "critical" });
   }
 
-  checks.push(...await checkDatabaseConnections());
+  checks.push(...await checkDatabaseConnections(), ...await checkAuditRecords());
 
   // An administrator who looks at one customer counts that customer's.
   const serverScope = options.session ? serverTeamWhere(options.session) : {};
