@@ -1,3 +1,4 @@
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import type { Prisma } from "@prisma/client";
 import { activeCustomerTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { t } from "@/lib/i18n/service-translations";
@@ -68,7 +69,7 @@ export async function expireSupersededScheduledRequest(
   // "failed twice in a row" notification.
   await tx.scheduledTaskRun.updateMany({
     where: { commandRequestId, status: "DISPATCHED" },
-    data: { status: SUPERSEDED_RUN_STATUS, result: message, completedAt: now },
+    data: { status: SUPERSEDED_RUN_STATUS, result: encodeStructuredMessage({ code: "backend.scheduled-task.requestSuperseded" }), completedAt: now },
   });
   return true;
 }

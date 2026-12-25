@@ -326,21 +326,16 @@ describe("scheduled-task durable job worker", () => {
     await Promise.resolve();
 
     expect(createCommandRequestMock).not.toHaveBeenCalled();
-    // Skip copy is localised (ops-hardening-api.ts) and carries a structured
-    // outcome so failure detection never parses the display string.
     expect(recordTaskRunMock).toHaveBeenCalledWith(
       "no-srv",
-      "已跳过：任务缺少目标服务器或创建者",
+      encodeStructuredMessage({ code: "backend.scheduled-task.skippedMissingTargetOrCreator" }),
       "failed", expect.objectContaining({ claimedOccurrenceAt: null }),
     );
     expect(recordTaskRunMock).toHaveBeenCalledWith(
       "no-creator",
-      "已跳过：任务缺少目标服务器或创建者",
+      encodeStructuredMessage({ code: "backend.scheduled-task.skippedMissingTargetOrCreator" }),
       "failed", expect.objectContaining({ claimedOccurrenceAt: null }),
     );
-    // New-B (2026-06-15): both tasks short-circuited (no servers / no
-    // creator) so they don't count as "dispatched" — only tasks that
-    // actually went through createCommandRequest do.
     expect(completeJobMock).toHaveBeenCalledWith(
       "job-1",
       expect.any(String),
@@ -413,7 +408,7 @@ describe("scheduled-task durable job worker", () => {
     await Promise.resolve();
     await Promise.resolve();
 
-    expect(recordTaskRunMock).toHaveBeenCalledWith("bad", "Execution failed: boom", "failed", expect.objectContaining({ claimedOccurrenceAt: null }));
+    expect(recordTaskRunMock).toHaveBeenCalledWith("bad", encodeStructuredMessage({ code: "backend.stored.executionFailed", params: { message: "boom" } }), "failed", expect.objectContaining({ claimedOccurrenceAt: null }));
     expect(recordTaskDispatchMock).toHaveBeenCalledWith("good", "cmd-good", false, expect.objectContaining({ lease: expect.any(Date) }));
     // New-B (2026-06-15): only the `good` task actually went through
     // createCommandRequest; `bad` failed and was caught by the per-task
@@ -514,7 +509,7 @@ describe("scheduled-task durable job worker", () => {
     });
     expect(recordTaskRunMock).toHaveBeenCalledWith(
       "claim-rollback",
-      "Execution failed: downstream API 503",
+      encodeStructuredMessage({ code: "backend.stored.executionFailed", params: { message: "downstream API 503" } }),
       "failed", expect.objectContaining({ claimedOccurrenceAt: null }),
     );
     // Tick job still completes — per-task failures don't fail the whole

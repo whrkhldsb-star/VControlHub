@@ -1,3 +1,4 @@
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import type { Prisma } from "@prisma/client";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { activeCustomerTeamWhere, teamCreateDataForServers } from "@/lib/auth/team-scope";
@@ -323,7 +324,7 @@ export async function retryScheduledTask(
     // cancelled a one-time task that was still to come.
     await prisma.scheduledTask.updateMany({
       where: { id: task.id, ...activeCustomerTeamWhere(session), updatedAt: task.updatedAt },
-      data: { lastRunAt: new Date(), lastResult: t("backend.scheduled-task.manualRetryMissingTargetOrCreator") },
+      data: { lastRunAt: new Date(), lastResult: encodeStructuredMessage({ code: "backend.scheduled-task.manualRetryMissingTargetOrCreator" }) },
     });
     throw new BusinessError(t("backend.scheduled-task.scheduledTaskMissingTargetServerOrCreatorCannot"));
   }
@@ -354,7 +355,7 @@ export async function retryScheduledTask(
     const dispatchedAt = new Date();
     const changed = await tx.scheduledTask.updateMany({
       where: { id, ...activeCustomerTeamWhere(session), updatedAt: task.updatedAt, approvalRequired: task.approvalRequired },
-      data: { lastRunAt: dispatchedAt, runCount: { increment: 1 }, lastResult: t("backend.scheduled-task.manualRetryDispatched", { id: commandRequestId }) },
+      data: { lastRunAt: dispatchedAt, runCount: { increment: 1 }, lastResult: encodeStructuredMessage({ code: "backend.scheduled-task.manualRetryDispatched", params: { id: commandRequestId } }) },
     });
     if (!changed.count) throw new ConflictError(t("backend.scheduled-task.taskChangedRetry"));
     await tx.scheduledTaskRun.create({ data: { scheduledTaskId: id, commandRequestId, dispatchedAt, manual: true } });

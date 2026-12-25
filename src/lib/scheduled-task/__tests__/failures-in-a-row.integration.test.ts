@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { localizeStoredSentence } from "@/lib/i18n/stored-sentences";
 import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
 
@@ -47,7 +48,12 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("a scheduled
     const request = await prisma.commandRequest.create({ data: { title: prefix, command: "uptime", initiatedByType: "USER", origin: "SCHEDULED_TASK", requesterId: prefix, status: "REJECTED" } });
     await prisma.scheduledTaskRun.create({ data: { scheduledTaskId: task.id, commandRequestId: request.id } });
     await reconcileScheduledTaskRuns(10);
-    expect(await read(task.id)).toMatchObject({ consecutiveFailures: 1, lastResult: expect.stringContaining("REJECTED") });
+    const updated = await read(task.id);
+    expect(updated.consecutiveFailures).toBe(1);
+    const run = await prisma.scheduledTaskRun.findUniqueOrThrow({ where: { commandRequestId: request.id } });
+    expect(run.result).toBe(updated.lastResult);
+    expect(localizeStoredSentence(run.result!, "zh")).toContain("已拒绝");
+    expect(localizeStoredSentence(run.result!, "en")).toContain("rejected");
   });
 
   it("tells whoever may release commands when its creator's account is closed", async () => {

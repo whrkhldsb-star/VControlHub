@@ -15,7 +15,6 @@ import { enqueueTickIfIdle } from "@/lib/job/active-job";
 import { computeLeaseMs } from "@/lib/job/lease";
 import { defineJob } from "@/lib/job/runner";
 import { createLogger } from "@/lib/logging";
-import { t } from "@/lib/i18n/service-translations";
 import { publishOperationTasksUpdated } from "@/lib/notification/operation-task-events";
 
 import { lockScheduledTaskForDispatch, ScheduledTaskDispatchChangedError } from "./dispatch-guard";
@@ -64,12 +63,12 @@ async function dispatchDueTask(task: {
   }
   if (occurrence && isMissedRun(occurrence, new Date())) {
     const time = formatDateTime(occurrence, "zh");
-    await recordTaskRun(task.id, t("backend.scheduled-task.missedRun", { time, minutes: plannedRunGraceMs() / 60_000 }), "missed", expected, time);
+    await recordTaskRun(task.id, encodeStructuredMessage({ code: "backend.scheduled-task.missedRun", params: { time, minutes: plannedRunGraceMs() / 60_000 } }), "missed", expected, time);
     logger.warn("Scheduled task missed its run: the platform was not running", { taskId: task.id, taskName: task.name, occurrence: occurrence.toISOString() });
     return false;
   }
   if (task.serverIds.length === 0 || !task.createdById) {
-    await recordTaskRun(task.id, t("backend.scheduled-task.skippedMissingTargetOrCreator"), "failed", expected);
+    await recordTaskRun(task.id, encodeStructuredMessage({ code: "backend.scheduled-task.skippedMissingTargetOrCreator" }), "failed", expected);
     return false;
   }
 
@@ -116,7 +115,7 @@ async function dispatchDueTask(task: {
       const reason = osError instanceof Error ? osError.message : "target OS mismatch";
       await recordTaskRun(
         task.id,
-        t("backend.scheduled-task.skippedTargetOsMismatch", { reason }),
+        encodeStructuredMessage({ code: "backend.scheduled-task.skippedTargetOsMismatch", params: { reason } }),
         "failed",
         expected,
       );
@@ -124,7 +123,7 @@ async function dispatchDueTask(task: {
         taskId: task.id,
         taskName: task.name,
         expectedOperatingSystem: task.expectedOperatingSystem ?? null,
-        reason,
+        reason: localizeStoredSentence(reason, "en"),
       });
       return false;
     }
@@ -137,7 +136,7 @@ async function dispatchDueTask(task: {
   if (inFlight) {
     await recordTaskRun(
       task.id,
-      t("backend.scheduled-task.skippedPreviousRunActive", { id: inFlight.commandRequestId }),
+      encodeStructuredMessage({ code: "backend.scheduled-task.skippedPreviousRunActive", params: { id: inFlight.commandRequestId } }),
       "skipped", expected,
     );
     logger.info("Scheduled task skipped: its previous run has not finished", {
@@ -265,7 +264,7 @@ async function dispatchDueTask(task: {
     // from the saved definition (authorized again) on the next tick, unless the
     // edit paused, rescheduled or deleted it.
     const changed = error instanceof ScheduledTaskDispatchChangedError;
-    const detail = { taskId: task.id, error: error instanceof Error ? error.message : String(error) };
+    const detail = { taskId: task.id, error: localizeStoredSentence(error instanceof Error ? error.message : String(error), "en") };
     if (changed) logger.info("Scheduled task changed after its occurrence was claimed; nothing was dispatched", detail);
     else logger.error("Scheduled task CAS claimed but createCommandRequest failed; rolling claim back", detail);
     try {
@@ -344,15 +343,13 @@ export async function dispatchDueScheduledTasks(reason: string, signal?: AbortSi
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       signal?.throwIfAborted();
-      logger.error("Scheduled task execution failed", { reason, taskId: task.id, error: message });
+      logger.error("Scheduled task execution failed", { reason, taskId: task.id, error: localizeStoredSentence(message, "en") });
       if (error instanceof DispatchLinkError) continue;
       // The claim was handed back, so the next tick replays this occurrence under the same idempotency key.
       // Recording a failure here advanced nextRunAt and disabled a ONCE task for good over a database blip.
       if (isTransientDispatchError(error)) continue;
       try {
-        // Structured "failed" outcome — the prefix on this string is display
-        // copy only; failure detection must never parse it (see recordTaskRun).
-        await recordTaskRun(task.id, `Execution failed: ${message}`, "failed", {
+        await recordTaskRun(task.id, encodeStructuredMessage({ code: "backend.stored.executionFailed", params: { message } }), "failed", {
           definitionVersion: task.definitionVersion,
           nextRunAt: task.claimedOccurrenceAt ?? task.nextRunAt, claimedOccurrenceAt: null,
         });
@@ -377,7 +374,7 @@ const worker = defineJob({
   leaseMs: computeLeaseMs("scheduled-task"),
   retryAfterMs: SCHEDULED_TASK_INTERVAL_MS,
   keepLatest: 50,
-  progress: "Dispatching due scheduled tasks",
+  progress: encodeStructuredMessage({ code: "backend.stored.progress.scheduledTasks" }),
   beforePoll: reason => enqueueTickIfIdle({
     type: SCHEDULED_TASK_TICK_JOB_TYPE,
     lockNamespace: "scheduled-task-enqueue",
@@ -392,7 +389,7 @@ const worker = defineJob({
     return { result: { ...dispatch, reconciled } };
   },
   afterFailure(job, error, reason) {
-    logger.error("Scheduled task tick job failed", { reason, jobId: job.id, error });
+    logger.error("Scheduled task tick job failed", { reason, jobId: job.id, error: localizeStoredSentence(error, "en") });
   },
   onBusy(reason) {
     logger.warn("Skipping scheduled task tick because a previous tick is still running", { reason });

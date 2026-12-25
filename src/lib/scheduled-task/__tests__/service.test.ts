@@ -1,3 +1,4 @@
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RoleKey } from "@/lib/auth/rbac";
 import { serverTeamWhere } from "@/lib/auth/team-scope";
@@ -317,16 +318,13 @@ describe("scheduled task service", () => {
     mockPrisma.scheduledTask.updateMany.mockResolvedValue({ count: 1 });
     mockPrisma.scheduledTask.update.mockResolvedValue({ id: "task1" });
 
-    await expect(service.reconcileScheduledTaskRuns()).resolves.toEqual({
-      inspected: 1,
-      reconciled: 1,
-    });
+    await expect(service.reconcileScheduledTaskRuns()).resolves.toEqual({ inspected: 1, reconciled: 1 });
 
     expect(mockPrisma.scheduledTaskRun.updateMany).toHaveBeenCalledWith({
       where: { id: "run1", status: "DISPATCHED" },
       data: {
         status: "COMPLETED",
-        result: "Completed command request cmd1",
+        result: encodeStructuredMessage({ code: "backend.stored.commandRequestCompleted", params: { id: "cmd1" } }),
         completedAt: expect.any(Date),
       },
     });
@@ -335,7 +333,7 @@ describe("scheduled task service", () => {
         id: "task1",
         OR: [{ lastRunAt: null }, { lastRunAt: { lte: dispatchedAt } }],
       },
-      data: { lastResult: "Completed command request cmd1" },
+      data: { lastResult: encodeStructuredMessage({ code: "backend.stored.commandRequestCompleted", params: { id: "cmd1" } }) },
     });
   });
 

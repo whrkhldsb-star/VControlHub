@@ -1,6 +1,6 @@
 import type { CommandRequestStatus, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
-import { t } from "@/lib/i18n/service-translations";
+import { encodeStructuredMessage, limitStoredMessage } from "@/lib/i18n/structured-message";
 import { createLogger } from "@/lib/logging";
 import { notifyScheduledTaskTrouble } from "@/lib/notification/service";
 import { ScheduledTaskDispatchChangedError } from "./dispatch-guard";
@@ -18,7 +18,7 @@ function tell(task: TroubledTask, notice: Parameters<typeof notifyScheduledTaskT
 
 /** At the second failure in a row, then at the fourth, the eighth and so on. A one-time task has no second. */
 function tellOfFailure(task: TroubledTask, reason: string) {
-  const count = task.consecutiveFailures, error = reason.slice(0, 200);
+  const count = task.consecutiveFailures, error = limitStoredMessage(reason, 200);
   if (task.scheduleType === "ONCE") tell(task, { code: "taskFailedOnce", params: { task: task.name, error } });
   else if (count >= 2 && (count & (count - 1)) === 0) tell(task, { code: "taskConsecutiveFailed", params: { task: task.name, count, error } });
 }
@@ -62,7 +62,9 @@ async function recordDispatch(tx: Prisma.TransactionClient, id: string, commandR
       where: { id },
       data: {
         lastRunAt: dispatchedAt,
-        lastResult: t(manual ? "backend.scheduled-task.manualRetryDispatched" : "backend.scheduled-task.dispatched", { id: commandRequestId }),
+        lastResult: encodeStructuredMessage({
+          code: manual ? "backend.scheduled-task.manualRetryDispatched" : "backend.scheduled-task.dispatched", params: { id: commandRequestId },
+        }),
         runCount: { increment: 1 },
       },
     });
@@ -92,8 +94,11 @@ async function recordRunOutcome(run: DispatchedRun): Promise<boolean> {
   const status = run.commandRequest.status;
   if (!TERMINAL_COMMAND_STATUSES.has(status)) return false;
   const result = status === "COMPLETED"
-    ? `Completed command request ${run.commandRequestId}`
-    : `Execution failed: command request ${run.commandRequestId} ended as ${status}`;
+    ? encodeStructuredMessage({ code: "backend.stored.commandRequestCompleted", params: { id: run.commandRequestId } })
+    : encodeStructuredMessage({
+      code: "backend.stored.commandRequestEnded",
+      params: { id: run.commandRequestId, status: encodeStructuredMessage({ code: `backend.stored.commandStatus.${status}` }) },
+    });
   const completedAt = new Date();
   // The run's outcome and the task's summary commit together: written
   // one after the other, a failed summary left the run finished and out
@@ -179,7 +184,7 @@ export async function recordTaskRun(
   const { count } = await prisma.scheduledTask.updateMany({
     where: { id, status: "ACTIVE", ...expected },
     data: {
-      lastResult: result,
+      lastResult: limitStoredMessage(result),
       ...(outcome !== "missed" && { lastRunAt: new Date(), runCount: { increment: 1 } }),
       ...(outcome === "failed" && { consecutiveFailures: { increment: 1 } }),
       claimedOccurrenceAt: null,

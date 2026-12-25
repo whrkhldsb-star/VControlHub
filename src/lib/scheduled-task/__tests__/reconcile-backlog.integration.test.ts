@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
 
@@ -69,7 +70,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("scheduled r
       await prisma.$executeRaw`DELETE FROM "vch_test_fail_once" WHERE task_id = ${task.id}`;
       await reconcileScheduledTaskRuns(10);
       expect((await prisma.scheduledTaskRun.findFirstOrThrow({ where: { scheduledTaskId: task.id } })).status).toBe("COMPLETED");
-      expect((await prisma.scheduledTask.findUniqueOrThrow({ where: { id: task.id } })).lastResult).toBe(`Completed command request ${request.id}`);
+      expect((await prisma.scheduledTask.findUniqueOrThrow({ where: { id: task.id } })).lastResult).toBe(encodeStructuredMessage({ code: "backend.stored.commandRequestCompleted", params: { id: request.id } }));
     } finally {
       await prisma.$executeRawUnsafe(`DROP TRIGGER IF EXISTS vch_test_fail_summary ON scheduled_tasks`);
       await prisma.$executeRawUnsafe(`DROP FUNCTION IF EXISTS vch_test_fail_summary()`);
