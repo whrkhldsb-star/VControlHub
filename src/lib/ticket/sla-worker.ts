@@ -1,3 +1,5 @@
+import { localizeStoredSentence } from "@/lib/i18n/stored-sentences";
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { config } from "@/lib/config/env";
 import { enqueueTickIfIdle } from "@/lib/job/active-job";
 import { computeLeaseMs } from "@/lib/job/lease";
@@ -18,7 +20,7 @@ const worker = defineJob({
   leaseMs: computeLeaseMs("ticket-sla"),
   retryAfterMs: INTERVAL_MS,
   keepLatest: 25,
-  progress: "Checking ticket SLA deadlines",
+  progress: encodeStructuredMessage({ code: "backend.stored.progress.ticketSla" }),
   beforePoll: reason => enqueueTickIfIdle({
     type: TICKET_SLA_JOB_TYPE,
     lockNamespace: "ticket-sla-enqueue",
@@ -30,7 +32,7 @@ const worker = defineJob({
     return { result: { escalated: await escalateBreachedTickets({ signal }) } };
   },
   afterFailure(job, error, reason) {
-    logger.error("Ticket SLA escalation failed", { reason, jobId: job.id, error });
+    logger.error("Ticket SLA escalation failed", { reason, jobId: job.id, error: localizeStoredSentence(error, "en") });
   },
   onBusy(reason) {
     logger.warn("Skipping ticket SLA tick because a previous tick is still running", { reason });
