@@ -1,3 +1,5 @@
+import { localizeStoredSentence } from "@/lib/i18n/stored-sentences";
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { config } from "@/lib/config/env";
 import { defineJob } from "@/lib/job/runner";
 import { computeLeaseMs } from "@/lib/job/lease";
@@ -31,7 +33,7 @@ const commandExecutionWorker = defineJob({
   onBusy: () => logger.warn("Skipping command execution tick because a previous tick is still running"),
   onHandoff: claim => recordJobEvent({
     jobId: claim.id, type: "progress", level: "warn", workerId,
-    message: "Worker stopped before command result confirmation", payload: { attempts: claim.attempts, handoff: true },
+    message: encodeStructuredMessage({ code: "backend.stored.commandStopped" }), payload: { attempts: claim.attempts, handoff: true },
   }),
   async run({ job, signal, reportProgress }) {
     let payload: CommandExecutionJobPayload;
@@ -39,17 +41,24 @@ const commandExecutionWorker = defineJob({
       payload = parseCommandExecutionJobPayload(job.payload);
     } catch (error) {
       const message = error instanceof Error ? error.message : "Command execution task payload parse failed";
-      logger.error("Command execution job payload invalid", { jobId: job.id, error: message });
-      return { retryError: message.slice(0, 2000) };
+      logger.error("Command execution job payload invalid", { jobId: job.id, error: localizeStoredSentence(message, "en") });
+      return { retryError: encodeStructuredMessage({ code: "backend.stored.commandInvalid" }) };
     }
 
     const { commandRequestId, executionEpoch } = payload;
-    await reportProgress(`Dispatching command request ${commandRequestId}`, `Executing command request ${commandRequestId}`);
+    await reportProgress(
+      encodeStructuredMessage({ code: "backend.stored.progress.commandDispatch", params: { id: commandRequestId } }),
+      encodeStructuredMessage({ code: "backend.stored.progress.commandExecute", params: { id: commandRequestId } }),
+    );
     const request = await executeAndFinalizeCommand(commandRequestId, signal, executionEpoch);
     const status = request?.status ?? null;
     const result = { commandRequestId, status };
     if (status === "FAILED" || status === "CANCELLED") {
-      return { terminalError: `Command request ${commandRequestId} ended with ${status}`, result };
+      const terminalError = encodeStructuredMessage({
+        code: "backend.stored.commandRequestEnded",
+        params: { id: commandRequestId, status: encodeStructuredMessage({ code: `backend.stored.commandStatus.${status}` }) },
+      });
+      return { terminalError, result };
     }
     return { result };
   },
@@ -61,8 +70,8 @@ const commandExecutionWorker = defineJob({
     } catch (markError) {
       logger.error("markCommandExecutionFailed failed after execution error", markError, { jobId: job.id, commandRequestId });
     }
-    logger.error("Command execution job failed", { jobId: job.id, commandRequestId, error: message });
-    return { retryError: message.slice(0, 2000) };
+    logger.error("Command execution job failed", { jobId: job.id, commandRequestId, error: localizeStoredSentence(message, "en") });
+    return { retryError: message };
   },
 });
 

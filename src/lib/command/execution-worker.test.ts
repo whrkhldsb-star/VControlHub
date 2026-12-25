@@ -1,3 +1,4 @@
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Prisma } from "@prisma/client";
 
@@ -205,7 +206,7 @@ describe("command execution durable job worker", () => {
       expect(heartbeatJobMock).toHaveBeenCalledWith(
         "job-cmd-1",
         expect.stringContaining(":command-execution:"),
-        expect.objectContaining({ progress: expect.stringContaining("req-1") }),
+        expect.objectContaining({ progress: encodeStructuredMessage({ code: "backend.stored.progress.commandDispatch", params: { id: "req-1" } }) }),
       );
       expect(executeAndFinalizeCommandMock).toHaveBeenCalledWith("req-1", expect.any(AbortSignal), 0);
       expect(completeJobMock).toHaveBeenCalledWith(
@@ -279,7 +280,7 @@ describe("command execution durable job worker", () => {
       expect(failJobMock).toHaveBeenCalledWith(
         "job-cmd-1",
         expect.stringContaining(":command-execution:"),
-        expect.stringContaining("commandRequestId"),
+        encodeStructuredMessage({ code: "backend.stored.commandInvalid" }),
         { attempts: 1 },
       );
       expect(executeAndFinalizeCommandMock).not.toHaveBeenCalled();
