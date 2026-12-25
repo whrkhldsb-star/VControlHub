@@ -21,7 +21,7 @@ export async function GET(request: Request) {
   return withApiRoute(request, { permission: "backup:read" }, async ({ session }) => {
     // The last result is a sentence the scheduler stored; it is said in the reader's language.
     const schedules = await listBackupSchedules("all", session);
-    const latest = await latestScheduledBackups(schedules.map((schedule) => schedule.id));
+    const latest = await latestScheduledBackups(schedules.map((schedule) => schedule.id), session);
     return jsonResponse({ schedules: schedules.map((schedule) => {
       const backup = latest.get(schedule.id);
       return {

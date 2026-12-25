@@ -21,6 +21,7 @@ import { publishOperationTasksUpdated } from "@/lib/notification/operation-task-
 import { backupDir } from "@/lib/runtime/data-dirs";
 
 import { backupArtifactKey, canCreatePlatformBackup, getBackupRecord, hasBackupArtifactReference } from "./service-crud";
+import { backupRecordScope } from "./policy-summary";
 import { resolveBackupPath } from "./service-types";
 
 type BackupSession = Pick<SessionPayload, "userId" | "roles" | "currentTeamId">;
@@ -89,7 +90,8 @@ export async function deleteBackupRecord(input: { id: string; session: BackupSes
   if (!(DELETABLE_BACKUP_STATUSES as readonly string[]).includes(record.status)) {
     throw new ValidationError(apiCopy("apiCopy.backup.deleteActive"));
   }
-  if (!await claimIdleBackupForPruning(record)) throw new ConflictError(apiCopy("apiCopy.backup.busy"));
+  const scope = backupRecordScope(input.session).where;
+  if (!await claimIdleBackupForPruning(record, undefined, scope)) throw new ConflictError(apiCopy("apiCopy.backup.busy"));
 
   const artifactKey = backupArtifactKey(record.filePath);
   // Should this fail, the record stays PRUNING: the file may already be gone, so it is never shown as a
@@ -97,7 +99,7 @@ export async function deleteBackupRecord(input: { id: string; session: BackupSes
   const outcome = await prisma.$transaction(async (tx) => {
     // Two records can name one file: their removals take turns, and the last one removes the file.
     await lockForTransaction(tx, "backup-retention-path", artifactKey);
-    const removed = await tx.backupRecord.deleteMany({ where: { id: record.id, status: "PRUNING" } });
+    const removed = await tx.backupRecord.deleteMany({ where: { ...scope, id: record.id, status: "PRUNING" } });
     if (!removed.count) return "already-removed" as const;
     if (await hasBackupArtifactReference(tx, artifactKey)) return "shared" as const;
     // No file (a failed or voided backup may have none): the record goes all the same.

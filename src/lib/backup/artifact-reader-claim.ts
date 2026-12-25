@@ -1,4 +1,4 @@
-import type { BackupRecord } from "@prisma/client";
+import type { BackupRecord, Prisma } from "@prisma/client";
 import { acquireAdvisoryLock, getLockKeys, lockForTransaction } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
 
@@ -16,7 +16,7 @@ export function lockBackupArtifactReader(id: string) {
 }
 
 /** A committed PRUNING claim bars new readers; a committed reader bars this claim until terminal. */
-export function claimIdleBackupForPruning(record: Pick<BackupRecord, "id" | "status" | "updatedAt">, signal?: AbortSignal) {
+export function claimIdleBackupForPruning(record: Pick<BackupRecord, "id" | "status" | "updatedAt">, signal?: AbortSignal, scope?: Prisma.BackupRecordWhereInput) {
   return prisma.$transaction(async tx => {
     const { k1, k2 } = getLockKeys(ARTIFACT, record.id);
     const [lock] = await tx.$queryRaw<{ held: boolean }[]>`SELECT pg_try_advisory_xact_lock(${k1}::int, ${k2}::int) AS held`;
@@ -28,7 +28,7 @@ export function claimIdleBackupForPruning(record: Pick<BackupRecord, "id" | "sta
     signal?.throwIfAborted();
     if (readers) return false;
     const claimed = await tx.backupRecord.updateMany({
-      where: { id: record.id, status: record.status, updatedAt: record.updatedAt }, data: { status: "PRUNING" },
+      where: { ...scope, id: record.id, status: record.status, updatedAt: record.updatedAt }, data: { status: "PRUNING" },
     });
     signal?.throwIfAborted(); // Roll back if the row lock outlasted the lease.
     return claimed.count === 1;

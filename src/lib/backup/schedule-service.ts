@@ -1,12 +1,13 @@
 import { prisma } from "@/lib/db";
 import { collectOptionPages } from "@/lib/db/collect-option-pages";
-import { isGlobalTeamManager, teamWhere } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere, isGlobalTeamManager, type TeamSession } from "@/lib/auth/team-scope";
 import type { SessionPayload } from "@/lib/auth/session";
 import { NotFoundError, ValidationError } from "@/lib/errors";
 import { computeNextRun } from "@/lib/scheduled-task/service";
 import { isBackupType, type BackupType } from "./service-types";
 import { backupOccurrenceWhere, validateCronExpression, validateScheduleName, type BackupOccurrence } from "./schedule-policy";
 import { canCreatePlatformBackup, createBackupRecord } from "./service-crud";
+import { backupRecordScope } from "./policy-summary";
 import { enqueueBackupExecutor } from "./job-link";
 import { t } from "@/lib/i18n/service-translations";
 
@@ -71,13 +72,10 @@ export async function createBackupSchedule(input: CreateBackupScheduleInput) {
   });
 }
 
-function scheduleScope(session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">) {
-  // Backup schedules are platform resources: they are created with
-  // a null teamId, so a platform admin manages every schedule regardless of
-  // the selected customer, while customer accounts keep their team scope over
-  // legacy team-bound schedules (teamWhere keeps null-team rows out of their scope).
-  if (!session || isGlobalTeamManager(session)) return {};
-  return teamWhere(session);
+function scheduleScope(session?: TeamSession) {
+  if (!session) return {};
+  // Administrators manage platform schedules across customer selections.
+  return activeCustomerTeamWhere(isGlobalTeamManager(session) ? { ...session, currentTeamId: null } : session);
 }
 
 export async function listBackupSchedules(limit: number | "all" = 200, session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">) {
@@ -94,9 +92,10 @@ export async function listBackupSchedules(limit: number | "all" = 200, session?:
  * The newest backup each schedule produced, as its record says now: waiting, running, completed (with its size) or
  * failed (with why). A schedule's own `lastResult` only says that it queued one.
  */
-export async function latestScheduledBackups(scheduleIds: string[]) {
+export async function latestScheduledBackups(scheduleIds: string[], session?: TeamSession) {
+  const scope = backupRecordScope(session).where;
   const rows = await Promise.all(scheduleIds.map((scheduleId) => prisma.backupRecord.findFirst({
-    where: { scheduleId }, orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    where: { scheduleId, ...scope }, orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     select: { id: true, scheduleId: true, status: true, fileSize: true, errorMessage: true, createdAt: true, completedAt: true },
   })));
   return new Map(rows.flatMap((row) => (row?.scheduleId ? [[row.scheduleId, row] as const] : [])));
@@ -140,7 +139,7 @@ export async function updateBackupSchedule(id: string, input: UpdateBackupSchedu
     if ((input.status ?? existing.status) !== "ACTIVE") data.nextRunAt = null;
     else if (input.cronExpression !== undefined || existing.status !== "ACTIVE" || !existing.nextRunAt) data.nextRunAt = computeNextRun(cronExpression);
     return tx.backupSchedule.update({
-      where: { id, teamId: existing.teamId ?? null },
+      where: { id, ...scheduleScope(session), teamId: existing.teamId ?? null },
       data,
       include: { creator: { select: { username: true, displayName: true } } },
     });
@@ -150,7 +149,7 @@ export async function updateBackupSchedule(id: string, input: UpdateBackupSchedu
 export async function deleteBackupSchedule(id: string, session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">) {
   const existing = await getBackupSchedule(id, session);
   if (!existing) throw new NotFoundError(t("backend.backup.scheduleNotFound"));
-  return prisma.backupSchedule.delete({ where: { id, teamId: existing.teamId ?? null }, select: { id: true, teamId: true } });
+  return prisma.backupSchedule.delete({ where: { id, ...scheduleScope(session), teamId: existing.teamId ?? null }, select: { id: true, teamId: true } });
 }
 
 export async function toggleBackupSchedule(id: string, session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">) {

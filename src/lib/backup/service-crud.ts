@@ -193,7 +193,7 @@ export async function prepareBackupRecordRetry(input: { id: string; session?: Pi
   assertPortableBackupPath(record.filePath);
   // CAS: only re-queue while still FAILED.
   const claimed = await client.backupRecord.updateMany({
-    where: { id: record.id, status: "FAILED", updatedAt: record.updatedAt },
+    where: { id: record.id, ...backupRecordScope(input.session).where, status: "FAILED", updatedAt: record.updatedAt },
     data: { status: "PENDING", errorMessage: null, filePath: buildBackupFilePath(record.type) },
   });
   if (claimed.count === 0) {

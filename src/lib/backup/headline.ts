@@ -63,7 +63,7 @@ export async function getBackupHeadline(session: BackupSession, offsiteEnabled: 
     select: { id: true, createdAt: true, completedAt: true },
   });
   const active = schedules.filter((schedule) => schedule.status === "ACTIVE");
-  const newestRuns = await latestScheduledBackups(active.map((schedule) => schedule.id));
+  const newestRuns = await latestScheduledBackups(active.map((schedule) => schedule.id), session);
   const lastSuccess = new Map(newestByType.map((group) => [group.type, group._max.completedAt ?? group._max.createdAt]));
   let late: BackupHeadline["late"] = null;
   for (const schedule of active) {

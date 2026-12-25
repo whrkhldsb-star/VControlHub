@@ -1,5 +1,5 @@
 import { Prisma } from "@prisma/client";
-import { activeCustomerTeamWhere, isGlobalTeamManager, rawActiveCustomerScope, teamWhere } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere, isGlobalTeamManager, rawActiveCustomerScope } from "@/lib/auth/team-scope";
 import type { SessionPayload } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
 import { OFFSITE_FAILURE_PREFIX } from "./offsite-status";
@@ -27,11 +27,10 @@ export function backupRecordScope(session?: BackupSession) {
 
 /** An explicit cleanup has a single owner, while inventory can span several owners. */
 export async function getBackupPolicySummary(session?: BackupSession, scope: "inventory" | "retention" = "retention") {
-  const visible = session ? teamWhere(session) : {};
-  const teamId = typeof visible.teamId === "string" ? visible.teamId : null;
+  const teamId = session?.currentTeamId ?? null;
   const inventory = backupRecordScope(session);
   const filter = scope === "inventory" ? inventory.sql
-    : visible.teamId && !teamId ? Prisma.sql`FALSE` : Prisma.sql`"teamId" IS NOT DISTINCT FROM ${teamId}::text`;
+    : Prisma.sql`(${inventory.sql}) AND "teamId" IS NOT DISTINCT FROM ${teamId}::text`;
   const cutoff = new Date(Date.now() - DEFAULT_RETENTION_DAYS * 86_400_000);
   return prisma.$transaction(async (tx) => {
     const groups = await tx.$queryRaw<Aggregate[]>`

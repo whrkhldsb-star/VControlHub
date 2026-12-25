@@ -1,5 +1,5 @@
 import type { BackupRecord, Prisma } from "@prisma/client";
-import { isGlobalTeamManager, type TeamSession } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere, isGlobalTeamManager, type TeamSession } from "@/lib/auth/team-scope";
 import { ConflictError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { cancelDetailExecutor, findDetailExecutor, type JobDetail } from "@/lib/job/detail-query";
@@ -33,7 +33,7 @@ export function voidBackupAttempt(record: JobDetail, errorMessage: string, sessi
   const scope = record.teamId === null && session && isGlobalTeamManager(session) ? { ...session, currentTeamId: null } : session;
   return cancelDetailExecutor(record, backupExecutor, scope, async tx => {
     const changed = await tx.backupRecord.updateMany({
-      where: { id: record.id, teamId: record.teamId, jobId: record.jobId, status: { in: ["PENDING", "FAILED"] } },
+      where: { id: record.id, ...(scope && activeCustomerTeamWhere(scope)), teamId: record.teamId, jobId: record.jobId, status: { in: ["PENDING", "FAILED"] } },
       data: { status: "VOIDED", errorMessage },
     });
     return changed.count ? true : null;

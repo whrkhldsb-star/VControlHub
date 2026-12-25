@@ -211,6 +211,36 @@ const cases: Scenario[] = [
       };
     },
   },
+  {
+    table: "backup records",
+    async prepare(id, session) {
+      const { getBackupRecord, listBackupRecords, prepareBackupRecordRetry, voidBackupRecord } = await import("@/lib/backup/service-crud");
+      const { exportMigrationPackage } = await import("@/lib/backup/migration-package");
+      const { latestScheduledBackups, listBackupSchedules } = await import("@/lib/backup/schedule-service");
+      const platform = id + "-platform";
+      const record = { type: "DATABASE", status: "FAILED", filePath: "backups/" + id + ".sql.gz" };
+      await prisma.backupRecord.create({ data: { ...record, id: platform } });
+      const initial = (await listBackupRecords(session)).policySummary.totalRecords;
+      await prisma.backupSchedule.create({ data: { id, teamId: id, name: id, cronExpression: "0 3 * * *", backupType: "DATABASE" } });
+      await prisma.backupRecord.create({ data: { ...record, id, scheduleId: id, teamId: id } });
+      return {
+        async read(visible) {
+          const page = await listBackupRecords(session);
+          expect(page.policySummary.totalRecords).toBe(initial + Number(visible));
+          expect(page.some(row => row.id === id)).toBe(visible);
+          expect(page.some(row => row.id === platform)).toBe(true);
+          expect((await getBackupRecord(id, session))?.status).toBe(visible ? "FAILED" : undefined);
+          expect((await listBackupSchedules("all", session)).some(row => row.id === id)).toBe(visible);
+          expect((await latestScheduledBackups([id], session)).has(id)).toBe(visible);
+          if (!visible) {
+            await expect(prepareBackupRecordRetry({ id, session })).rejects.toMatchObject({ status: 404 });
+            await expect(exportMigrationPackage({ backupId: id, session })).rejects.toMatchObject({ status: 404 });
+          }
+        },
+        write: () => voidBackupRecord({ id, reason: "Discard failed attempt", session }),
+      };
+    },
+  },
 ];
 
 async function customer(prepare: Scenario["prepare"]) {

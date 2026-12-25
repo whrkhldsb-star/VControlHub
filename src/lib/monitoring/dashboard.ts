@@ -20,7 +20,7 @@ export async function dashboardStats(session: SessionPayload) {
       sessionHasPermission(session, "notification:manage")
         ? prisma.alertRule.count({ where: { enabled: true, ...activeTeamScope } }).catch(() => null) : null,
       canReadBackups
-        ? prisma.backupSchedule.count({ where: isGlobalTeamManager(session) ? {} : activeTeamScope }).catch(() => 0) : 0,
+        ? prisma.backupSchedule.count({ where: isGlobalTeamManager(session) ? liveCustomerRowsWhere() : activeTeamScope }).catch(() => 0) : 0,
       canReadBackups
         ? prisma.vpsBackupSchedule.count({ where: { server: serverScope } }).catch(() => 0) : 0,
       // Servers with a monthly cost, for the setup step that asks for one. An editor without cost:read fills the cost

@@ -79,7 +79,7 @@ describe("/api/backup-schedules", () => {
     }]]));
     const res = await route.GET(new Request("http://local/api/backup-schedules", { method: "GET" }));
     const [schedule] = (await res.json()).schedules;
-    expect(latestScheduledBackupsMock).toHaveBeenCalledWith(["sched_1"]);
+    expect(latestScheduledBackupsMock).toHaveBeenCalledWith(["sched_1"], session);
     expect(schedule.lastBackup).toEqual({ id: "bak_1", status: "FAILED", fileSize: null, createdAt: "2026-12-22T03:00:00.000Z", completedAt: null, reason: "pg_dump not found." });
   });
 

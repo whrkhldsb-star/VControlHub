@@ -22,7 +22,8 @@ import { access, lstat, mkdir, mkdtemp, open, readdir, rename, rm, stat, writeFi
 import { dirname, join, resolve } from "node:path";
 
 import type { SessionPayload } from "@/lib/auth/session";
-import { isGlobalTeamManager, teamWhere } from "@/lib/auth/team-scope";
+import { getBackupRecord } from "./service-crud";
+import { isGlobalTeamManager } from "@/lib/auth/team-scope";
 import { config } from "@/lib/config/env";
 import { prisma } from "@/lib/db";
 import { BusinessError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
@@ -186,11 +187,7 @@ export async function exportMigrationPackage(input: {
   note?: string;
 }): Promise<MigrationExportResult> {
   const root = input.projectRoot || migrationProjectRoot();
-  const record = input.session && !isGlobalTeamManager(input.session)
-    ? await prisma.backupRecord.findFirst({
-        where: { id: input.backupId, ...teamWhere(input.session) },
-      })
-    : await prisma.backupRecord.findUnique({ where: { id: input.backupId } });
+  const record = await getBackupRecord(input.backupId, input.session);
 
   if (!record) throw new NotFoundError(t("backend.backup.recordNotFound"));
   if (record.status !== "COMPLETED") {
@@ -411,8 +408,6 @@ export async function listMigrationPackages(
   const entries = await readdir(rootDir, { withFileTypes: true });
   const results: MigrationPackageSummary[] = [];
 
-  // Non-admin team sessions only see packages whose manifest source.teamId matches
-  // (or legacy null packages — still visible under teamWhere-null policy).
   const isAdmin = Boolean(session?.roles?.includes("admin"));
   const teamId = session?.currentTeamId ?? null;
   const filterByTeam = Boolean(session && !isAdmin);
