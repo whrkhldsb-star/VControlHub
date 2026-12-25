@@ -18,8 +18,7 @@ import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
 import { userCreateHref } from "@/lib/ui/deep-links";
 import type { Customer } from "./customers-client";
-import type { IdentityTemplateInfo } from "../users/permission-option-page";
-import { TemplatePermissions } from "../users/template-permissions";
+import { TemplatePermissions, type IdentityTemplateInfo } from "@/components/users/template-permissions";
 
 type TemplateOption = { id: string; name: string; isBuiltin: boolean };
 type Member = {

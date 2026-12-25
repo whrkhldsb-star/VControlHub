@@ -18,7 +18,7 @@ import {
   type CustomerOption,
   type PasswordRules,
 } from "./users-forms";
-import type { IdentityTemplateInfo } from "./permission-option-page";
+import type { IdentityTemplateInfo } from "@/components/users/template-permissions";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { ActionButton } from "@/components/action-button";
 import { Plus, Search } from "@/components/icons";

@@ -15,8 +15,7 @@ import { identityTemplateName } from "@/lib/auth/identity-templates";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { generateStrongPassword } from "@/lib/user/generate-password";
 import { USER_DISPLAY_NAME_MAX } from "@/lib/user/limits";
-import type { IdentityTemplateInfo } from "./permission-option-page";
-import { TemplatePermissions } from "./template-permissions";
+import { TemplatePermissions, type IdentityTemplateInfo } from "@/components/users/template-permissions";
 
 type Translate = (k: string, vars?: Record<string, string | number>) => string;
 

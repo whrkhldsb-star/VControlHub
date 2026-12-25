@@ -14,7 +14,7 @@ import { getStorageDriverLabel } from "@/lib/i18n/domain-labels";
 import { Plus } from "@/components/icons";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
-import { TemplatePermissions } from "./template-permissions";
+import { TemplatePermissions, type IdentityTemplateInfo } from "@/components/users/template-permissions";
 import { identityTemplateName } from "@/lib/auth/identity-templates";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { ApiError } from "@/lib/http/api-client-error";
@@ -31,7 +31,7 @@ export function isPermissionsChangedError(error: unknown): boolean {
   return details?.reason === PERMISSIONS_CHANGED;
 }
 import {
-  readPermissionPage, usePermissionOptions, type PermissionOptionPage, type ServerInfo, type StorageNodeInfo, type IdentityTemplateInfo,
+  readPermissionPage, usePermissionOptions, type PermissionOptionPage, type ServerInfo, type StorageNodeInfo,
 } from "./permission-option-page";
 
 type ServerGrant = {

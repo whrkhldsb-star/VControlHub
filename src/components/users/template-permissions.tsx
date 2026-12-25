@@ -4,7 +4,8 @@ import { Notice } from "@/components/ui-primitives";
 import { customerPermissions } from "@/lib/auth/identity-templates";
 import { groupPermissionsByDomain, permissionLabelKey } from "@/lib/auth/permission-labels";
 import { useI18n } from "@/lib/i18n/use-locale";
-import type { IdentityTemplateInfo } from "./permission-option-page";
+
+export type IdentityTemplateInfo = { id: string; name: string; isBuiltin: boolean; permissions: string[] };
 
 /** Preview the same customer grants as a signed-in account, including directory access. */
 export function TemplatePermissions({ template }: { template?: IdentityTemplateInfo | null }) {

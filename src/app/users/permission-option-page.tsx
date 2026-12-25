@@ -7,10 +7,10 @@ import { api } from "@/lib/http/api-client";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { UI_INPUT } from "@/lib/ui/classes";
+import type { IdentityTemplateInfo } from "@/components/users/template-permissions";
 
 export type StorageNodeInfo = { id: string; name: string; driver: string; basePath: string };
 export type ServerInfo = { id: string; name: string; operatingSystem: string; teamId: string | null };
-export type IdentityTemplateInfo = { id: string; name: string; isBuiltin: boolean; permissions: string[] };
 
 type Options = { servers: ServerInfo; storageNodes: StorageNodeInfo; identityTemplates: IdentityTemplateInfo };
 type Kind = keyof Options;
