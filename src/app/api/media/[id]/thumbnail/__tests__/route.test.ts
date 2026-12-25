@@ -51,6 +51,8 @@ vi.mock("ssh2", () => ({ Client: vi.fn() }));
 
 let tempRoot: string;
 let cacheRoot: string;
+// The route remembers a node it could not reach: each test has one of its own.
+let nodes = 0;
 
 /** An SFTP client that connects fine but cannot read the requested file. */
 function fakeSftpClient() {
@@ -85,7 +87,7 @@ function remoteItem(id: string) {
     relativePath: `pics/${id}.png`,
     updatedAt: new Date("2026-08-27T00:00:00.000Z"),
     storageNode: {
-      id: "node-sftp",
+      id: `node-sftp-${nodes}`,
       driver: "SFTP",
       basePath: "/srv/data",
       host: "10.0.0.9",
@@ -107,6 +109,7 @@ function call(id = "media-1") {
 describe("media thumbnail route", () => {
   beforeEach(async () => {
     vi.clearAllMocks();
+    nodes += 1;
     tempRoot = await mkdtemp(path.join(os.tmpdir(), "vch-thumb-src-"));
     cacheRoot = await mkdtemp(path.join(os.tmpdir(), "vch-thumb-cache-"));
     process.env.MEDIA_THUMB_CACHE_DIR = cacheRoot;

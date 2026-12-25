@@ -29,9 +29,10 @@ vi.mock("@/lib/downloads/helpers", async (original) => {
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("download recovery PostgreSQL transaction", () => {
   const id = `download-audit-${randomUUID()}`;
   let ready = false;
-  const findMany = prisma.downloadTask.findMany.bind(prisma.downloadTask);
+  let findMany: typeof prisma.downloadTask.findMany;
   beforeAll(async () => {
     assertDisposableTestDatabase();
+    findMany = prisma.downloadTask.findMany.bind(prisma.downloadTask);
     await prisma.server.create({ data: { id, name: id, host: "192.0.2.1", port: 22, username: "fixture", connectionType: "PASSWORD", enabled: false } });
     await prisma.storageNode.create({ data: { id, name: id, driver: "SFTP", serverId: id, basePath: "/data" } });
     const server = await prisma.server.findUniqueOrThrow({ where: { id }, include: { storageNode: true } });
