@@ -48,13 +48,20 @@ export type ApiResource<T> = {
   loading: boolean;
   /** Asks again now; resolves once that answer (or a newer one) has landed. */
   reload: () => Promise<void>;
+  /** For actions that need the fresh value or the original failure. Leaving this key resolves to undefined. */
+  reloadWithResult: () => Promise<T | undefined>;
   /** Replaces the current key's data locally (an optimistic update, or forgetting it after a failure). */
   setData: (next: T | null | ((current: T | null) => T | null)) => void;
 };
 
 type Answer = { key: string; round: number; epoch: number; error: string | null };
 type Stored<T> = { key: string | null; data: T | null };
-type Waiter = { round: number; resolve: () => void };
+type Waiter<T> = {
+  round: number;
+  epoch: number;
+  resolve: (value: T | undefined) => void;
+  reject: (cause: unknown) => void;
+};
 
 export function useApiResource<T>(options: ApiResourceOptions<T>): ApiResource<T> {
   const { key, initialData, keepPreviousData = false } = options;
@@ -72,17 +79,22 @@ export function useApiResource<T>(options: ApiResourceOptions<T>): ApiResource<T
   const [stored, setStored] = useState<Stored<T>>(() => ({ key: seeded ? key : null, data: seeded ? initialData : null }));
   const answered = useRef<{ key: string; round: number; epoch: number } | null>(seeded ? { key, round: 0, epoch: 0 } : null);
   const rounds = useRef(0);
-  const waiters = useRef<Waiter[]>([]);
+  const mounted = useRef(true);
+  const waiters = useRef<Waiter<T>[]>([]);
   const lastKey = useRef<string | null | undefined>(undefined);
-  const latest = useRef({ options, t });
+  const latest = useRef({ options, t, epoch });
   useEffect(() => {
-    latest.current = { options, t };
+    latest.current = { options, t, epoch };
   });
 
-  const release = useCallback((settledRound: number) => {
+  const release = useCallback((settledRound: number, result?: { epoch: number; data: T } | { epoch: number; cause: unknown }) => {
     const ready = waiters.current.filter((waiter) => waiter.round <= settledRound);
     waiters.current = waiters.current.filter((waiter) => waiter.round > settledRound);
-    for (const waiter of ready) waiter.resolve();
+    for (const waiter of ready) {
+      if (result?.epoch !== waiter.epoch) waiter.resolve(undefined);
+      else if ("cause" in result) waiter.reject(result.cause);
+      else waiter.resolve(result.data);
+    }
   }, []);
 
   useEffect(() => {
@@ -98,7 +110,6 @@ export function useApiResource<T>(options: ApiResourceOptions<T>): ApiResource<T
     const land = (error: string | null) => {
       answered.current = { key, round, epoch };
       setAnswer({ key, round, epoch, error });
-      release(round);
     };
     const start = () => {
       let request: Promise<T>;
@@ -112,12 +123,14 @@ export function useApiResource<T>(options: ApiResourceOptions<T>): ApiResource<T
           if (controller.signal.aborted) return;
           setStored({ key, data });
           land(null);
+          release(round, { epoch, data });
           latest.current.options.onSuccess?.(data);
         },
         (cause: unknown) => {
           if (controller.signal.aborted) return;
           const { options: current, t: translate } = latest.current;
           land(getErrorMessage(cause, current.errorFallback ?? translate("common.requestFailed")));
+          release(round, { epoch, cause });
           current.onError?.(cause);
         },
       );
@@ -132,13 +145,26 @@ export function useApiResource<T>(options: ApiResourceOptions<T>): ApiResource<T
   }, [key, round, epoch, release]);
 
   // Whoever still awaits a reload is not left hanging by an unmount.
-  useEffect(() => () => release(Number.POSITIVE_INFINITY), [release]);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      release(Number.POSITIVE_INFINITY);
+    };
+  }, [release]);
 
-  const reload = useCallback(() => new Promise<void>((resolve) => {
+  const reloadWithResult = useCallback(() => new Promise<T | undefined>((resolve, reject) => {
+    // A save started on this page can finish after it has closed.
+    if (!mounted.current) return resolve(undefined);
     rounds.current += 1;
-    waiters.current.push({ round: rounds.current, resolve });
+    waiters.current.push({ round: rounds.current, epoch: latest.current.epoch, resolve, reject });
     setRound(rounds.current);
   }), []);
+
+  // Ordinary refresh buttons read failures from the resource, never from a rejected event handler.
+  const reload = useCallback(async () => {
+    await reloadWithResult().catch(() => undefined);
+  }, [reloadWithResult]);
 
   const setData = useCallback((next: T | null | ((current: T | null) => T | null)) => {
     const current = latest.current.options.key;
@@ -156,6 +182,7 @@ export function useApiResource<T>(options: ApiResourceOptions<T>): ApiResource<T
     error: isAnswered ? answer.error : null,
     loading: key !== null && !isAnswered,
     reload,
+    reloadWithResult,
     setData,
   };
 }

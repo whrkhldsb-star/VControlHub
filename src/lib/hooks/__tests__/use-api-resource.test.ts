@@ -22,6 +22,34 @@ function renderResource<T>(initial: ApiResourceOptions<T>) {
 }
 
 describe("useApiResource", () => {
+  it("returns a refresh to its caller without handing it a different key's data", async () => {
+    const pending = deferred<string>();
+    const failure = new Error("offline");
+    const fetcher = vi.fn().mockResolvedValueOnce("new").mockRejectedValueOnce(failure)
+      .mockReturnValueOnce(pending.promise).mockResolvedValueOnce("other");
+    const { result, rerender } = renderResource<string>({ key: "a", fetcher, initialData: "old" });
+    let request!: Promise<string | undefined>;
+    act(() => { request = result.current.reloadWithResult(); });
+    await act(async () => { await expect(request).resolves.toBe("new"); });
+    act(() => { request = result.current.reloadWithResult(); });
+    await act(async () => { await expect(request).rejects.toBe(failure); });
+    expect(result.current.data).toBe("new");
+    act(() => { request = result.current.reloadWithResult(); });
+    rerender({ key: "b", fetcher });
+    await act(async () => { await expect(request).resolves.toBeUndefined(); });
+    await act(async () => pending.resolve("late"));
+    expect(result.current.data).toBe("other");
+  });
+
+  it("settles a refresh requested by an action after the reader unmounted", async () => {
+    const fetcher = vi.fn().mockResolvedValue("unused");
+    const { result, unmount } = renderResource({ key: "a", fetcher, initialData: "old" });
+    const reload = result.current.reloadWithResult;
+    unmount();
+    await expect(reload()).resolves.toBeUndefined();
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
   it("loads the key and reports the answer", async () => {
     const fetcher = vi.fn().mockResolvedValue({ name: "a" });
     const { result } = renderResource({ key: "a", fetcher });
