@@ -34,6 +34,14 @@ describe("release workflow", () => {
     expect(release.indexOf("npm run verify")).toBeLessThan(release.indexOf("gh release create"));
   });
 
+  it("publishes what the changelog says about the version, and stops early when it says nothing", async () => {
+    const release = await readFile(path.resolve(process.cwd(), ".github/workflows/release.yml"), "utf8");
+    const written = release.indexOf('node scripts/release-notes.mjs "${GITHUB_REF_NAME#v}" > "$RUNNER_TEMP/release-notes.md"');
+    expect(written).toBeGreaterThan(0);
+    expect(written).toBeLessThan(release.indexOf("npm run release:package"));
+    expect(release).toContain('--notes-file "$RUNNER_TEMP/release-notes.md"');
+  });
+
   it("writes a portable checksum containing only the archive basename", async () => {
     const workflow = await readFile(
       path.resolve(process.cwd(), ".github/workflows/release.yml"),

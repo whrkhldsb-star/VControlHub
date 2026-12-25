@@ -80,8 +80,10 @@ jobs:
           rm -f drift-report.txt
           echo 'No drift between schema and migrations.'
 
-      - name: Verify tag
-        run: npm run version:check -- "$GITHUB_REF_NAME"
+      - name: Verify tag and changelog
+        run: |
+          npm run version:check -- "$GITHUB_REF_NAME"
+          node scripts/release-notes.mjs "${GITHUB_REF_NAME#v}" > "$RUNNER_TEMP/release-notes.md"
 
       # A commit whose version is not released yet gets the full CI run before main takes it, every check of `verify`
       # and more. It is not checked a second time here, which took three quarters of a release's half hour.
@@ -153,5 +155,5 @@ jobs:
           dist/vch-agent-* dist/vch-agent.sha256
           --verify-tag
           --title "VControlHub $GITHUB_REF_NAME"
-          --notes 'vch-agent.sha256 and agent-files.sha256 hold the checksums of the native Agents (vch-agent-*) and file Agents (vch-files-*).'
+          --notes-file "$RUNNER_TEMP/release-notes.md"
           --generate-notes
