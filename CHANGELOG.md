@@ -23,7 +23,7 @@ All notable changes to VControlHub are documented here. Versions follow Semantic
 - **The host's own monitoring page asks every five seconds** instead of keeping a connection open; its badge "live stream" is gone. A public status board that stood in a background tab is brought up to date as soon as it is looked at. A failed refresh of the task centre stays on the page until one succeeds.
 - **A row's button that cannot be used says why when it is pressed.** The reason was only its tooltip, which a phone never shows.
 - **The native Agent no longer has an update channel of its own.** It needed a signed list of versions that was never published; the site updates its Agents. A configuration that holds those settings stays valid. A release has seven files fewer: the `vch-manifest` tools with their checksums, `agent-unsigned.json` and `agent-signing.txt`.
-- **For those who change the code.** About 8,000 lines fewer. A script in `scripts/` or `deploy/` cannot use a name nobody defined, the server's code cannot forget to wait for a promise, and imports from one page's folder into another are counted and may only become fewer.
+- **For those who change the code.** About 8,700 lines fewer. What an account is and may do is worked out in one function for all its readers, a background worker is described once, every SSH connection is dialled by one function that checks the host key. A script in `scripts/` or `deploy/` cannot use a name nobody defined, the server's code cannot forget to wait for a promise, and imports from one page's folder into another are counted and may only become fewer.
 
 ## [0.2.11] - 2026-12-24
 
