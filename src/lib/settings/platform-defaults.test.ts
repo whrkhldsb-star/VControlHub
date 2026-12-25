@@ -33,6 +33,17 @@ describe("getPlatformDefaults", () => {
     expect(findMany).toHaveBeenCalledTimes(2);
   });
 
+  it("reads the optional pages again on a committed settings save or import", async () => {
+    const { rememberSaved } = await import("./service");
+    expect((await getPlatformDefaults()).hiddenPages).toBeUndefined();
+    rows.push({ key: "navigation.hiddenPages", value: "/tickets,/settings,/retired" });
+    rememberSaved(rows);
+    expect((await getPlatformDefaults()).hiddenPages).toEqual(["/tickets"]);
+    expect(findMany).toHaveBeenLastCalledWith(expect.objectContaining({
+      where: { key: { in: expect.arrayContaining(["navigation.hiddenPages"]) } },
+    }));
+  });
+
   it("shares the startup locale reader and save invalidation across server bundles", async () => {
     const { primeSettingCaches } = await import("./prime");
     await primeSettingCaches();

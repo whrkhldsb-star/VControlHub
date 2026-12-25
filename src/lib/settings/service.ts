@@ -5,7 +5,7 @@ import { ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { prisma } from "@/lib/db";
 import {
-  VALID_SETTING_KEYS, SETTING_VALUE_SCHEMAS, isValidSettingKey,
+  VALID_SETTING_KEYS, SETTING_VALUE_SCHEMAS, isValidSettingKey, readStoredSetting,
   SETTING_DEFAULTS, fullAutoTtlMinutesSchema,
   isSensitiveKey,
   MASKED_VALUE,
@@ -42,7 +42,7 @@ function auditKeys(detail: unknown): string[] {
 export async function getSetting(key: string): Promise<string> {
   const row = await prisma.setting.findUnique({ where: { key }, select: { key: true, value: true } });
   const raw = row?.value ?? (isValidSettingKey(key) ? SETTING_DEFAULTS[key] : "");
-  return isSensitiveKey(key) ? openSettingSecret(key, raw) : raw;
+  return isSensitiveKey(key) ? openSettingSecret(key, raw) : readStoredSetting(key, raw);
 }
 
 /** A fresh ceiling at grant/renewal time. An invalid row or failed read must not extend a grant. */
@@ -54,7 +54,7 @@ export async function getAiMaxFullAutoTtlMinutes(): Promise<number> {
 async function readStoredSettings(keys: readonly string[]): Promise<Record<string, string>> {
   const rows = await prisma.setting.findMany({ where: { key: { in: [...keys] } }, select: { key: true, value: true } });
   const stored: Record<string, string> = Object.fromEntries(keys.map((key) => [key, isValidSettingKey(key) ? SETTING_DEFAULTS[key] : ""]));
-  for (const row of rows) stored[row.key] = row.value;
+  for (const row of rows) stored[row.key] = readStoredSetting(row.key, row.value);
   return stored;
 }
 
@@ -172,7 +172,7 @@ export function rememberSaved(entries: Array<{ key: string; value: string }>) {
   for (const { key, value } of entries) {
     if (isRuntimeSettingKey(key)) rememberRuntimeSettingNumber(key, Number(value));
   }
-  if (entries.some(({ key }) => key.startsWith("platform."))) invalidatePlatformDefaults();
+  if (entries.some(({ key }) => key.startsWith("platform.") || key === "navigation.hiddenPages")) invalidatePlatformDefaults();
   if (entries.some(({ key }) => key === "security.sshEnforceHostKeyPin")) invalidateCachedFlags();
   invalidateSettingCaches(entries);
 }

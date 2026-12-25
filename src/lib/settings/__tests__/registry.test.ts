@@ -7,6 +7,15 @@ import { isSensitiveKey, SETTING_DEFAULTS, SETTING_VALUE_SCHEMAS, VALID_SETTING_
 import { isValidSettingKey, normalizeStoredSetting } from "../service";
 
 describe("public setting definitions", () => {
+  it("shows all pages by default and only accepts optional navigation pages", () => {
+    const key = "navigation.hiddenPages";
+    expect(SETTING_DEFAULTS[key]).toBe("");
+    expect(normalizeStoredSetting(key, " /ai, /docker, /ai ")).toBe("/docker,/ai");
+    for (const value of ["/settings", "/servers", "/ai,/unknown", "/ai?panel=providers", "/docker/jobs"]) {
+      expect(() => normalizeStoredSetting(key, value)).toThrow(ValidationError);
+    }
+  });
+
   it("provides a valid default and exactly one value rule for every public key", () => {
     expect(Object.keys(SETTING_DEFAULTS)).toEqual(VALID_SETTING_KEYS);
     for (const key of VALID_SETTING_KEYS) {

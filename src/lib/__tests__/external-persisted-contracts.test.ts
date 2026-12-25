@@ -101,6 +101,7 @@ describe("external and persisted contracts", () => {
         "monitoring.capacityWindowHours",
         "monitoring.healthSampleIntervalMinutes",
         "monitoring.serviceWatchIntervalMinutes",
+        "navigation.hiddenPages",
         "offsite.accessKeyId",
         "offsite.bucket",
         "offsite.compress",

@@ -9,6 +9,7 @@ Platform-wide string values in `Setting`, their public allowlist, defaults, vali
 | File | Owns |
 |---|---|
 | `schema.ts`, `field-predicates.ts` | Accepted keys, value schemas, browser-safe field rules, secret classification and mask |
+| `navigation.ts` | Optional navigation pages in sidebar order and their translation keys |
 | `service.ts` | Reads, writes, writer metadata, masked projection and notification tests |
 | `secrets.ts` | Opening a stored secret setting, and `SettingSecretError` for one that does not open |
 | `bindings.ts` | Related-key lock, merged validation and destination/credential binding |
@@ -35,6 +36,7 @@ Validate a public key → normalize its value → preflight Turnstile if applica
 6. **Keep Turnstile HTTP outside locks.** Both `setManySettings` and configuration imports preflight the effective site key and plaintext secret before opening the transaction or acquiring advisory locks. Recompute the pair under the settings table lock, including the import's overwrite and redaction rules. A mismatch rolls back the attempt and releases all locks before checking the replacement. Stop after three mismatched attempts. A nonempty staged secret is checked even without a site key. Clearing a key never depends on the previous secret. Only an explicit invalid-secret response blocks the secret check. The API owns the one-time widget proof. Retries use only the repeatable secret check.
 7. **Caches are per process.** Single writes, batches and configuration imports call `rememberSaved` after commit. It updates runtime numbers, invalidates affected platform and host-key caches, and runs each matching subscriber once. Command loaders register their approval (including overrides) and output-masking invalidators when loaded. Server bundles in the same process share the subscriptions. In other processes, the next read after expiry triggers a refresh (five seconds for command caches, one minute for synchronous runtime numbers). Startup priming reads all runtime numbers in one strict query. Validate the batch before publishing any of it. Preserve newer saves and resets with generation guards. A failed prime keeps the previous snapshot. Use a fresh or strict read where a stale or default value could extend authority.
 8. **Credit the actual writer.** A row names its writer in `updatedBy`; null means the system wrote it (rows from before the column got the writer of the audit entry written within the minute after their last change, once, by a migration). Only a key without a row is credited to the newest audit entry naming it.
+9. **Hiding a page only removes navigation entries.** `navigation.hiddenPages` is empty by default. Writes and imports accept only optional pages. Reads and exports drop retired or protected paths. Saving or importing the list invalidates the platform defaults used by the shell. Page admission and links from other pages depend on permissions alone.
 
 ## Tests
 

@@ -1,13 +1,10 @@
 /**
- * Per-table collectors for the system export service.
- *
- * Extracted from export-service.ts so the public API (resolveExportAuthorization,
- * buildExportFile, getExportSummary) stays focused on orchestration. Each
- * collector reads one Prisma table and strips secrets according to mode/scope.
+ * Each system export collector reads one Prisma table and strips secrets according to mode and scope.
  */
 
 import { AsyncLocalStorage } from "node:async_hooks";
 import { isPortableSettingKey, PORTABLE_SETTING_KEYS } from "@/lib/settings/portable-keys";
+import { readStoredSetting } from "@/lib/settings/schema";
 import type { Prisma } from "@prisma/client";
 
 import { prisma } from "@/lib/db";
@@ -596,7 +593,7 @@ export async function exportSettings(mode: ExportMode, scope: ExportScope, db: E
       .filter((r) => isPortableSettingKey(r.key))
       .map((r) => ({
         key: r.key,
-        value: isSensitiveSettingKey(r.key) ? exportSecret(mode, r.value, "") : r.value,
+        value: isSensitiveSettingKey(r.key) ? exportSecret(mode, r.value, "") : readStoredSetting(r.key, r.value),
       })),
   );
 }

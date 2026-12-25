@@ -7,6 +7,7 @@ import {
   SECRET_SETTING_FORMATS, SMTP_PORT, validFullAutoTtl,
 } from "./field-predicates";
 import { RUNTIME_SETTING_DEFINITIONS } from "./runtime-definitions";
+import { hiddenNavigationPages, OPTIONAL_NAV_PAGES } from "./navigation";
 export { FULL_AUTO_TTL_MINUTES, isPlatformLogoUrl, isSettingsEmail, isSensitiveKey, MASKED_VALUE } from "./field-predicates";
 
 /*
@@ -77,6 +78,8 @@ const stringFields = {
   "smtp.enabled": field("false", bool),
   "smtp.requireTls": field("false", bool),
   "dashboard.layout.dragReorderEnabled": field("true", bool),
+  "navigation.hiddenPages": field("", list((href) => OPTIONAL_NAV_PAGES.has(href))
+    .transform((value) => hiddenNavigationPages(value).join(","))),
   "offsite.enabled": field("false", bool),
   "offsite.provider": field("s3", offsiteProviderSchema),
   "offsite.endpoint": field(""),
@@ -127,4 +130,9 @@ export const SETTING_VALUE_SCHEMAS = Object.fromEntries(
 
 export function isValidSettingKey(key: string): key is SettingKey {
   return Object.hasOwn(definitions, key);
+}
+
+/** A saved list can outlive a page. Omit retired entries from the form and portable exports too. */
+export function readStoredSetting(key: string, value: string): string {
+  return key === "navigation.hiddenPages" ? hiddenNavigationPages(value).join(",") : value;
 }

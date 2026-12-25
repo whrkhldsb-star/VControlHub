@@ -40,6 +40,14 @@ function settingsDb(rows: Array<{ key: string; value: string }>, honourFilter: b
 }
 
 describe("portable settings allowlist", () => {
+  it.each(["standard", "full"] as const)("carries current navigation choices in a %s configuration", async (mode) => {
+    const key = "navigation.hiddenPages";
+    const { db } = settingsDb([{ key, value: "/retired,/docker,/media" }], true);
+    const rows = await exportSettings(mode, "global", db);
+    expect(rows).toEqual([{ key, value: "/media,/docker" }]);
+    expect(writableSetting(rows[0]!, mode)).toBe(true);
+  });
+
   it("never exports a private or unknown row, even when the database returns one", async () => {
     for (const honourFilter of [true, false]) {
       const { db, findMany } = settingsDb([...privateRows, ...publicRows], honourFilter);

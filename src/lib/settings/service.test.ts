@@ -23,7 +23,16 @@ vi.mock("@/lib/crypto/service", () => ({
   isEncrypted: (value: string) => value.startsWith("encrypted:"),
 }));
 
-const { getAiMaxFullAutoTtlMinutes, getAllSettingsMasked, getSettingUpdateMetadata, setManySettings, setSetting } = await import("./service");
+const { getAiMaxFullAutoTtlMinutes, getAllSettingsMasked, getSetting, getSettingUpdateMetadata, setManySettings, setSetting } = await import("./service");
+
+it("drops retired and protected pages when reading navigation for the shell and settings form", async () => {
+  const key = "navigation.hiddenPages";
+  const row = { key, value: "/ai,/gone,/dashboard,/media" };
+  prismaMock.setting.findUnique.mockResolvedValueOnce(row);
+  prismaMock.setting.findMany.mockResolvedValueOnce([row]);
+  expect(await getSetting(key)).toBe("/media,/ai");
+  expect((await getAllSettingsMasked())[key]).toBe("/media,/ai");
+});
 
 it("reads a fresh validated Full Auto ceiling for each grant", async () => {
   prismaMock.setting.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce({ value: "60" }).mockResolvedValueOnce({ value: "10081" }).mockRejectedValueOnce(new Error("read failed"));

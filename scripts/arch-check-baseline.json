@@ -376,7 +376,7 @@
         "src/lib/storage/file-versions.ts": 506,
         "src/lib/storage/service-entries.ts": 577,
         "src/lib/system/config-schema.ts": 526,
-        "src/lib/system/export-collectors.ts": 728
+        "src/lib/system/export-collectors.ts": 725
       }
     },
     "size.oversizedFunctions": {

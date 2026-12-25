@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { findNavLocation, mainNavItems, navGroups, navItems, systemNavItems } from "../nav-items";
 import { en, zh } from "@/lib/i18n/dictionaries/nav";
+import { OPTIONAL_NAV_PAGES } from "@/lib/settings/navigation";
 
 const DISCOVERABLE_FEATURE_ROUTES = [
   "/monitoring",
@@ -22,6 +23,14 @@ describe("navItems", () => {
 });
 
 describe("navigation catalogue", () => {
+  it("offers every optional page in sidebar order with its own name, and keeps the essential pages", () => {
+    const essential = new Set([
+      "/dashboard", "/notifications", "/servers", "/alert-rules", "/files", "/commands", "/operation-tasks",
+      "/requests", "/health", "/monitoring", "/backups", "/settings", "/customers", "/users", "/audit",
+    ]);
+    expect([...OPTIONAL_NAV_PAGES]).toEqual(navItems.filter(({ href }) => !essential.has(href)).map(({ href, labelKey }) => [href, labelKey]));
+  });
+
   it("lists every page exactly once", () => {
     const hrefs = navItems.map((item) => item.href);
     expect(new Set(hrefs).size).toBe(hrefs.length);

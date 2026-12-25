@@ -1,9 +1,16 @@
 import { isPlatformLogoUrl, SETTING_DEFAULTS } from "./schema";
+import { hiddenNavigationPages } from "./navigation";
 import { prisma } from "@/lib/db";
 
 export type PlatformLocaleDefault = "zh" | "en";
 export type PlatformThemeDefault = "dark" | "light";
-export type PlatformDefaults = { locale: PlatformLocaleDefault; theme: PlatformThemeDefault; name?: string; logo?: string };
+export type PlatformDefaults = {
+  locale: PlatformLocaleDefault;
+  theme: PlatformThemeDefault;
+  name?: string;
+  logo?: string;
+  hiddenPages?: readonly string[];
+};
 
 const FALLBACK: PlatformDefaults = { locale: "zh", theme: "dark" };
 const TTL_MS = 15_000;
@@ -24,7 +31,7 @@ export async function getPlatformDefaults(): Promise<PlatformDefaults> {
   let value = FALLBACK;
   try {
     const rows = await prisma.setting.findMany({
-      where: { key: { in: ["platform.defaultLocale", "platform.defaultTheme", "platform.name", "platform.logo"] } },
+      where: { key: { in: ["platform.defaultLocale", "platform.defaultTheme", "platform.name", "platform.logo", "navigation.hiddenPages"] } },
       select: { key: true, value: true },
     });
     const map = new Map(rows.map((row) => [row.key, row.value]));
@@ -32,7 +39,9 @@ export async function getPlatformDefaults(): Promise<PlatformDefaults> {
     const theme = map.get("platform.defaultTheme");
     const name = map.get("platform.name")?.trim();
     const logo = map.get("platform.logo")?.trim();
+    const hiddenPages = hiddenNavigationPages(map.get("navigation.hiddenPages") ?? "");
     value = {
+      ...(hiddenPages.length ? { hiddenPages } : {}),
       ...(name ? { name } : {}),
       ...(logo && isPlatformLogoUrl(logo) ? { logo } : {}),
       locale: locale === "en" ? "en" : "zh",
