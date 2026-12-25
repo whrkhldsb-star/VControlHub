@@ -1,17 +1,17 @@
 /**
  * Multi-tenant: team-scoped data filtering utilities.
  *
- * Central Prisma filters for tenant-owned records. Callers spread `teamWhere`
- * into their outermost `where` clause so a member only reaches the active team.
+ * Use `activeCustomerTeamWhere` on operational reads and writes and
+ * `rawActiveCustomerScope` for their SQL equivalents.
  *
  * Rules: a customer account sees exactly its customer. A platform admin sees
- * the customer it has selected, or every customer when none is selected
+ * the customer it has selected, or every live customer when none is selected
  * ("all customers"). A null teamId is quarantined legacy data, never an
  * implicit share across customers.
  *
  * Usage in a service:
  * ```ts
- * const where = { ...teamWhere(session), status: "PENDING_APPROVAL" };
+ * const where = { ...activeCustomerTeamWhere(session), status: "PENDING_APPROVAL" };
  * ```
  */
 
@@ -36,14 +36,13 @@ export function isGlobalTeamManager(session: Pick<TeamSession, "roles">): boolea
   return session.roles?.includes("admin") === true;
 }
 
-/** A platform admin in "all customers" mode: list filters do not narrow. */
+/** A platform admin in "all customers" mode has no single customer selected. */
 export function seesAllCustomers(session: TeamSession): boolean {
   return isGlobalTeamManager(session) && !session.currentTeamId;
 }
 
 /**
- * Returns a Prisma `where` fragment that filters by teamId.
- * Spread this into the outermost `where` on list queries.
+ * Selection alone includes archived customers, so only audit history uses it directly.
  */
 export function teamWhere(session: TeamSession): { teamId?: string | { in: never[] }; AND?: { teamId: { in: never[] } } } {
   if (seesAllCustomers(session)) {

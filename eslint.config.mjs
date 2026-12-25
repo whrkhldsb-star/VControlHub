@@ -41,6 +41,14 @@ const DATABASE = [
 ];
 const PAGES = closed("app", "src/components cannot import src/app: move what both need into src/lib, or pass a callback from the page (AGENTS.md §1).");
 const UI = closed("app|components", "src/lib cannot import the UI: move what both need into src/lib (AGENTS.md §1).");
+const AUDIT_SCOPE = {
+  regex: "(?:^|/)team-scope(?:\\.[cm]?[jt]s)?$",
+  importNames: ["teamWhere", "rawTeamScope"],
+  message: "Import activeCustomerTeamWhere or rawActiveCustomerScope by name. Only audit history includes archived customers (AGENTS.md §2).",
+};
+const restrictedImports = (imports, importNames = AUDIT_SCOPE.importNames) => ["error", {
+  patterns: [INTERNALS, ...imports, { ...AUDIT_SCOPE, importNames }],
+}];
 
 /** Helpers that exist once. Others by these names are copies; the shared one says so where it stands. */
 const SHARED_HELPERS = "/^(isRecord|isLeaseLostError|getWorkerState|formatBytes|formatTime|formatSize|formatFileSize|readCookie|extractCookie|hasActive\\w*Job)$/";
@@ -127,9 +135,9 @@ const production = (files, { imports = [], patterns = [driverByName], except = [
   files: files.map((folder) => `${folder}/**/*.${extensions}`),
   ignores: [...nonProduction, ...except],
   rules: {
-    "no-restricted-imports": ["error", { patterns: [INTERNALS, ...imports] }],
+    "no-restricted-imports": restrictedImports(imports),
     "no-restricted-syntax": ["error", ...Object.values(everywhere), ...patterns,
-      ...[INTERNALS, ...imports].map(({ regex, message }) => ({ selector: `ImportExpression[source.value=/${regex.replaceAll("/", "\\u002F")}/]`, message }))],
+      ...[INTERNALS, ...imports, AUDIT_SCOPE].map(({ regex, message }) => ({ selector: `ImportExpression[source.value=/${regex.replaceAll("/", "\\u002F")}/]`, message }))],
   },
 });
 
@@ -158,6 +166,14 @@ const eslintConfig = defineConfig([
   // Signing in and out sets cookies on its answer.
   production(["src/app/api"], { imports: DATABASE, patterns: [driverByName, rawJson], except: ["src/app/api/auth/**", "src/app/api/login/**"] }),
   production(["src/components"], { imports: [...DATABASE, PAGES] }),
+  // The audit log and its evidence chain retain ownership history after a customer is archived.
+  ...[
+    ["src/lib/audit/service.ts", "rawTeamScope"],
+    ["src/lib/composition/audit-chain.ts", "teamWhere"],
+  ].map(([file, allowed]) => ({
+    files: [file],
+    rules: { "no-restricted-imports": restrictedImports([UI], AUDIT_SCOPE.importNames.filter(name => name !== allowed)) },
+  })),
   {
     // A promise nobody waits for goes on after the answer, and one in a condition is always true. Say `void` where the
     // first is meant, and handle its failure there. These rules read the types: they take as long as all others together.

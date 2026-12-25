@@ -18,6 +18,20 @@ async function errors(filePath: string, code: string) {
 }
 const IMPORT = "no-restricted-imports", PATTERN = "no-restricted-syntax";
 
+describe("only audit history includes archived customers", () => {
+  it.each([
+    ["src/lib/job/service.ts", 'import { teamWhere as scope } from "@/lib/auth/team-scope"; export { scope };', [IMPORT]],
+    ["src/app/x/page.tsx", 'export { rawTeamScope as scope } from "../../lib/auth/team-scope";', [IMPORT]],
+    ["src/lib/auth/helper.ts", 'import * as scope from "./team-scope"; export { scope };', [IMPORT]],
+    ["src/lib/storage/service.ts", 'export const load = () => import("../auth/team-scope");', [PATTERN]],
+    ["src/lib/audit/service.ts", 'export { rawTeamScope, teamWhere } from "../auth/team-scope";', [IMPORT]],
+    ["src/lib/composition/audit-chain.ts", 'export { teamWhere, rawTeamScope } from "@/lib/auth/team-scope";', [IMPORT]],
+    ["src/lib/job/service.ts", 'export { activeCustomerTeamWhere, rawActiveCustomerScope } from "@/lib/auth/team-scope";', []],
+  ])("checks customer filters in %s", async (file, code, expected) => {
+    expect(await errors(file, code)).toEqual(expected);
+  });
+});
+
 describe("layers", () => {
   it.each([
     ["src/app/api/x/route.ts", 'import { prisma } from "@/lib/db"; import type { Prisma } from "@prisma/client"; export { prisma, type Prisma };', [IMPORT, IMPORT]],

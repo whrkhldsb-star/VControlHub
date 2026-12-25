@@ -120,6 +120,7 @@ const PLATFORM_ACCOUNT_SECURITY = Prisma.sql`(l."teamId" IS NULL AND (starts_wit
  */
 export function auditScope(session?: SessionScope | null): Prisma.Sql {
   if (!session) return Prisma.sql`TRUE`;
+  // Ownership history includes actions taken before a customer was archived.
   const customer = rawTeamScope(session, Prisma.sql`l."teamId"`);
   // A platform administrator looking at one customer still sees the platform's account-security records: someone
   // guessing a password is news wherever they look. Nobody else sees a row of no customer.

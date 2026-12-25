@@ -77,7 +77,7 @@ Running shell commands on managed servers under change control. A `CommandReques
     - Targets with SSH evidence become `FAILED` with `outcomeUnknown`.
     - Only targets provably never dispatched go back to `APPROVED`, with a fresh-epoch job queued in the same transaction.
 11. **Customer scope.**
-    - Requests are scoped strictly to the current customer (`teamWhere`), and targets must be in `serverTeamWhere(session, "connect")`.
+    - Request lists, counts, details and decisions use `activeCustomerTeamWhere` or `rawActiveCustomerScope`. Targets must be in `serverTeamWhere(session, "connect")`.
     - Calling without a `session` means a trusted system caller (worker, playbook, schedule). That uses the stamped `teamId`, or reaches only quarantined null-customer servers.
     - Never call the service without a session from a request handler.
 12. **Idempotency and origin.** `idempotencyKey` is unique. Public keys are rewritten to `api:sha256([teamId, requesterId, rawKey])`. Every request records its origin (the column is required), and nobody infers one from the key: an internal producer names it when it files (`createCommandRequest` refuses one that does not), readers take it as stored. Public callers get only the `API` or `USER_UI` origin, so they cannot claim the playbook exemption. Replaying a key with a different command or target set raises a `ConflictError`. A manual scheduled-task run keys its request `scheduled-task:retry:<initiator>:` plus a random suffix, or plus `sha256([teamId, operation])` when the caller names the operation of one confirmation, so that confirmation sent again is the same request.
