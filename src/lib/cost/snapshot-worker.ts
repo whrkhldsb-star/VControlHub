@@ -5,6 +5,8 @@
  * that day. A ledger change on a closed day leaves a marker (`markCostDaysChanged`); the next tick checks that day's
  * budgets again and clears it.
  */
+import { localizeStoredSentence } from "@/lib/i18n/stored-sentences";
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { APP_TIME_ZONE, appTimeZoneDateKey, shiftAppTimeZoneDay, startOfDayInAppTimeZone, zonedDateTimeToDate } from "@/lib/datetime/time-zone";
 import { DIRTY_DAY_PREFIX } from "./service-snapshots";
 import { isCalendarDate } from "./calendar-date";
@@ -144,7 +146,7 @@ const worker = defineJob({
   intervalMs: COST_SNAPSHOT_INTERVAL_MS,
   leaseMs: COST_SNAPSHOT_LEASE_MS,
   retryAfterMs: 60 * 60_000,
-  progress: "Syncing server monthly fees and checking budgets",
+  progress: encodeStructuredMessage({ code: "backend.stored.progress.costSync" }),
   drainOnTick: true,
   async beforePoll(reason) {
     await enqueueCostSnapshotJob(reason);
@@ -177,7 +179,7 @@ const worker = defineJob({
     return { result, afterComplete: () => logger.info("Cost daily run finished", result) };
   },
   afterFailure(job, error, reason) {
-    logger.error("Cost snapshot failed", { reason, jobId: job.id, error });
+    logger.error("Cost snapshot failed", { reason, jobId: job.id, error: localizeStoredSentence(error, "en") });
   },
   onStarted(intervalMs) {
     logger.info("Cost snapshot durable job worker started", { workerId: COST_SNAPSHOT_WORKER_ID, intervalMs });
