@@ -7,6 +7,7 @@ const delegates = vi.hoisted(() => {
     mediaUploadSession: make(),
     playbookRun: make(),
     syncLog: make(),
+    alertIncident: make(),
     itsmEvent: make(),
     shareAccessLog: make(),
     cloudBillingSyncRun: make(),
@@ -53,6 +54,15 @@ describe("pruneLogTables", () => {
     const remove = statement(raw.execute.mock.calls[0]!);
     expect(remove.text).toMatch(/^\s*DELETE FROM server_agent_jobs j USING servers s/);
     expect(remove.values).toEqual(expect.arrayContaining(["j1", "j2", daysAgo(30)]));
+  });
+
+  it("removes an alert only when it has been over for half a year, and not when it opened again meanwhile", async () => {
+    delegates.alertIncident.findMany.mockResolvedValueOnce([{ id: "quiet" }]);
+    const result = await pruneLogTables({ now: NOW });
+    expect(result.deleted).toEqual({ alertIncident: 1 });
+    const over = { status: "RESOLVED", resolvedAt: { lt: daysAgo(180) } };
+    expect(delegates.alertIncident.findMany.mock.calls[0]![0].where).toEqual(over);
+    expect(delegates.alertIncident.deleteMany).toHaveBeenCalledWith({ where: { id: { in: ["quiet"] }, ...over } });
   });
 
   it("clears the text of Agent jobs settled a day ago and keeps their rows", async () => {

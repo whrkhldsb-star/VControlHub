@@ -12,7 +12,7 @@
  * Not here, on purpose: ExecutionLog and ScheduledTaskRun cascade from
  * CommandRequest (pruned by operation-task retention); backup records are
  * pruned with their archives by the backup domain; deployment snapshots and
- * daily cost/uptime rollups are small, long-lived history users read.
+ * the daily uptime rollups are small, long-lived history users read.
  *
  * LOG_RETENTION_DAYS overrides every table's default; 0 disables pruning.
  */
@@ -120,6 +120,16 @@ export const LOG_RETENTION_TABLES = {
       orderBy: { startedAt: "asc" }, take, select: { id: true },
     }),
     remove: (ids) => prisma.syncLog.deleteMany({ where: { id: { in: ids } } }),
+  },
+  // An alert has one row per rule, server and metric, which opens again when it comes back. What this removes are rows
+  // nothing will open any more: of servers that were deleted, services no longer watched, metrics taken out of a rule.
+  alertIncident: {
+    days: 180,
+    find: (before, take) => prisma.alertIncident.findMany({
+      where: { status: "RESOLVED", resolvedAt: { lt: before } },
+      orderBy: { resolvedAt: "asc" }, take, select: { id: true },
+    }),
+    remove: (ids, before) => prisma.alertIncident.deleteMany({ where: { id: { in: ids }, status: "RESOLVED", resolvedAt: { lt: before } } }),
   },
   itsmEvent: itsmPruner(90, false),
   itsmRejectedEvent: itsmPruner(7, true),
