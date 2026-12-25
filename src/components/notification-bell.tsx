@@ -24,6 +24,9 @@ import { IconBell } from "./nav-icons";
 import { useDismiss } from "./ui/menu";
 import { useToast } from "./toast-provider";
 
+/** How long the live connection may take to bring the first count before the API is asked. */
+const LIVE_COUNT_WAIT_MS = 1_000;
+
 function playNotificationSound() {
   if (!window.AudioContext) return;
   try {
@@ -115,8 +118,15 @@ export function NotificationBell() {
   const refreshIntervalSeconds = useRefreshInterval(30);
   const effectiveUnread = !wsReady && fallback?.epoch === countEpoch ? fallback.count : unreadCount;
 
+  // The live connection brings the count moments after the page opened. Asked for at once, it was thrown away on
+  // nearly every page, so the API is asked only where that connection has not answered.
+  const [liveCountLate, setLiveCountLate] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setLiveCountLate(true), LIVE_COUNT_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, []);
   const countKey = useVisibleResourceKey(
-    !isOpen && !wsReady && (wsConnected || refreshIntervalSeconds > 0)
+    liveCountLate && !isOpen && !wsReady && (wsConnected || refreshIntervalSeconds > 0)
       ? `count:${wsConnected}:${refreshIntervalSeconds}`
       : null,
   );

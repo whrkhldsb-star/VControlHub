@@ -131,6 +131,20 @@ describe("NotificationBell", () => {
     expect(api.get).toHaveBeenCalledWith("/api/notifications?unreadFirst=1", { signal: expect.any(AbortSignal) });
   });
 
+  it("asks for no count when the live connection brings one in its first second", async () => {
+    vi.useFakeTimers();
+    const view = render(<NotificationBell />, { locale: "en" });
+    await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+    ws.state = { ...ws.state, connected: true };
+    view.rerender(<NotificationBell />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+    ws.state = { ...ws.state, hasInitialCount: true, unreadCount: 3 };
+    view.rerender(<NotificationBell />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(120_000); });
+    expect(screen.getByRole("button", { name: "Notifications" })).toHaveTextContent("3");
+    expect(api.get).not.toHaveBeenCalled();
+  });
+
   it("recovers the badge with a count-only read when a connected socket has no initial count", async () => {
     ws.state = { ...ws.state, connected: true };
     vi.mocked(api.get).mockResolvedValue({ unreadCount: 4 });
@@ -158,10 +172,12 @@ describe("NotificationBell", () => {
   });
 
   it.each(["visible", "frame", "disconnect", "unmount"])("defers a hidden manual-mode reconnect read until visible, unless superseded: %s", async event => {
+    vi.useFakeTimers();
     window.localStorage.setItem("vps-preferences", JSON.stringify({ autoRefreshInterval: 0 }));
     const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
     try {
       const view = render(<NotificationBell />, { locale: "en" });
+      await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
       ws.state = { ...ws.state, connected: true };
       view.rerender(<NotificationBell />);
       expect(api.get).not.toHaveBeenCalled();
