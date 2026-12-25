@@ -5,18 +5,22 @@ import { peakConnections } from "@/lib/db/connection-budget";
  * Whether PostgreSQL has room for everything the platform opens at its peak. Without it the first burst of work ends
  * in "too many clients already" for whoever comes next, a page as well as a backup.
  *
- * `room` is what the server grants ordinary accounts, less what others hold right now, and at most what the database
- * or the account is limited to by itself.
+ * `room` is the least of what the server, the database and the account allow, each less what others hold of it now:
+ * connections to other databases count against the account's limit, those of other accounts against the database's.
  */
 export async function databaseConnectionRoom(): Promise<{ needed: number; room: number }> {
   const [row] = await prisma.$queryRaw<{ room: number }[]>`
+    WITH others AS MATERIALIZED (
+      SELECT datname = current_database() AS same_database, usename = current_user AS same_account
+      FROM pg_stat_activity WHERE backend_type = 'client backend' AND NOT (datname = current_database() AND usename = current_user)
+    )
     SELECT LEAST(
       current_setting('max_connections')::int - current_setting('superuser_reserved_connections')::int
-        - COALESCE(current_setting('reserved_connections', true), '0')::int
-        - (SELECT count(*)::int FROM pg_stat_activity WHERE backend_type = 'client backend'
-             AND NOT (datname = current_database() AND usename = current_user)),
-      (SELECT NULLIF(datconnlimit, -1) FROM pg_database WHERE datname = current_database()),
+        - COALESCE(current_setting('reserved_connections', true), '0')::int - (SELECT count(*)::int FROM others),
+      (SELECT NULLIF(datconnlimit, -1) FROM pg_database WHERE datname = current_database())
+        - (SELECT count(*)::int FROM others WHERE same_database),
       (SELECT NULLIF(rolconnlimit, -1) FROM pg_roles WHERE rolname = current_user)
+        - (SELECT count(*)::int FROM others WHERE same_account)
     ) AS room`;
   return { needed: peakConnections(), room: row!.room };
 }

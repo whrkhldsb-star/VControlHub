@@ -27,7 +27,7 @@ it("has one bounded pool for each kind of lock, however often it is asked for", 
   expect(pg.made.map(({ options }) => options.max)).toEqual([10, 10]);
 });
 
-it.each([["1", 4, 1], ["8", 8, 8], ["50", 12, 10]])("follows a DB_POOL_SIZE of %s within its own bounds", (size, advisory, storage) => {
+it.each([["1", 4, 2], ["8", 8, 8], ["50", 12, 10]])("follows a DB_POOL_SIZE of %s within its own bounds", (size, advisory, storage) => {
   vi.stubEnv("DB_POOL_SIZE", size);
   lockPool("advisory");
   lockPool("storage");

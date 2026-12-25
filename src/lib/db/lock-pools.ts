@@ -10,9 +10,12 @@ import { createLogger } from "@/lib/logging";
 
 const logger = createLogger("lock-pools");
 
-/** The most connections each pool opens, from the installation's DB_POOL_SIZE (DOMAIN.md adds them up). */
+/**
+ * The most connections each pool opens, from the installation's DB_POOL_SIZE (DOMAIN.md adds them up). A move to another
+ * node holds its source while it locks each file's destination: with one storage connection it waited for itself.
+ */
 export function lockPoolSizes(poolSize: number) {
-  return { advisory: Math.max(4, Math.min(poolSize, 12)), storage: Math.max(1, Math.min(poolSize, 10)) };
+  return { advisory: Math.max(4, Math.min(poolSize, 12)), storage: Math.max(2, Math.min(poolSize, 10)) };
 }
 
 type LockPoolName = keyof ReturnType<typeof lockPoolSizes>;
