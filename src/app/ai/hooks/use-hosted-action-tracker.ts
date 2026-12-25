@@ -16,6 +16,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { useResourcePolling } from "@/lib/http/use-resource-polling";
 import { api } from "@/lib/http/api-client";
 import { isAbortError } from "@/lib/errors/adapters";
 import { ApiError } from "@/lib/http/api-client-error";
@@ -190,15 +191,13 @@ export function useHostedActionTracker({
     .map((action) => action.actionId)), [tracked, liveById]);
 
   const trackedRef = useRef(tracked);
-  const rereadRef = useRef(rereadIds);
   const onSettledRef = useRef(onSettled);
   const settledRef = useRef(new Set<string>());
-  const pollNowRef = useRef<() => void>(() => undefined);
+  const schedule = useRef(new Map<string, { started: number; last: number; failures: number }>());
   useEffect(() => {
     trackedRef.current = tracked;
-    rereadRef.current = rereadIds;
     onSettledRef.current = onSettled;
-  }, [tracked, rereadIds, onSettled]);
+  }, [tracked, onSettled]);
 
   const track = useCallback((input: TrackInput) => {
     setRegistrations((prev) => {
@@ -218,82 +217,54 @@ export function useHostedActionTracker({
 
   const hasOpen = rereadIds.size > 0 || Object.values(tracked).some((action) => action.phase !== "settled");
 
+  const pollingKey = hasOpen ? activeConvId : null;
   useEffect(() => {
-    if (!activeConvId || !hasOpen) return;
-    const controller = new AbortController();
-    const lastPolled = new Map<string, number>();
-    const startedAt = new Map<string, number>();
-    const failures = new Map<string, number>();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let stopped = false;
-    let running = false;
+    schedule.current = new Map();
+  }, [pollingKey]);
 
-    const pollOne = async (action: TrackedAction) => {
-      try {
-        const live = await api.get<HostedActionLive>(`/api/ai/hosted-actions/${action.actionId}`, { signal: controller.signal });
-        if (stopped || !live?.action) return;
-        failures.set(action.actionId, 0);
-        setLiveById((prev) => ({ ...prev, [action.actionId]: { live, failures: 0, gone: false } }));
-        if (isTerminalActionStatus(live.action.status) && !settledRef.current.has(action.actionId)) {
-          settledRef.current.add(action.actionId);
-          // A card the transcript already shows final needs no second read of the transcript.
-          if (action.phase !== "settled") onSettledRef.current?.({ ...action, status: live.action.status, live, phase: "settled" });
-        }
-      } catch (error) {
-        if (stopped || isAbortError(error)) return;
-        // Gone, or not this account's: stop following it.
-        const gone = error instanceof ApiError && (error.status === 404 || error.status === 403);
-        const count = (failures.get(action.actionId) ?? 0) + 1;
-        failures.set(action.actionId, count);
-        setLiveById((prev) => ({
-          ...prev,
-          [action.actionId]: { live: prev[action.actionId]?.live ?? null, failures: count, gone },
-        }));
-      }
-    };
-
-    const tick = async () => {
-      if (stopped || running) return;
-      running = true;
-      try {
-        const now = Date.now();
-        const hidden = typeof document !== "undefined" && document.visibilityState === "hidden";
-        const due = Object.values(trackedRef.current).filter((action) => {
-          if (action.phase === "settled" && !rereadRef.current.has(action.actionId)) return false;
-          if (!startedAt.has(action.actionId)) startedAt.set(action.actionId, now);
-          const interval = pollIntervalFor({
-            phase: action.phase,
-            failures: failures.get(action.actionId) ?? 0,
-            elapsedMs: now - (startedAt.get(action.actionId) ?? now),
-            hidden,
-          });
-          return now - (lastPolled.get(action.actionId) ?? 0) >= interval;
+  const { refresh } = useResourcePolling({
+    key: pollingKey,
+    intervalSeconds: TICK_MS / 1000,
+    // Waiting for approval and running in a hidden tab each have their own slower cadence.
+    pauseWhenHidden: false,
+    fetcher: async (signal) => {
+      const now = Date.now();
+      const hidden = document.visibilityState === "hidden";
+      let polled = 0;
+      for (const action of Object.values(tracked)) {
+        if (signal.aborted || polled >= MAX_POLLS_PER_TICK) break;
+        if (action.phase === "settled" && !rereadIds.has(action.actionId)) continue;
+        const timing = schedule.current.get(action.actionId) ?? { started: now, last: 0, failures: 0 };
+        const interval = pollIntervalFor({
+          phase: action.phase, failures: timing.failures, elapsedMs: now - timing.started, hidden,
         });
-        for (const action of due.slice(0, MAX_POLLS_PER_TICK)) {
-          lastPolled.set(action.actionId, Date.now());
-          await pollOne(action);
-          if (stopped) return;
+        if (now - timing.last < interval) continue;
+        timing.last = Date.now();
+        schedule.current.set(action.actionId, timing);
+        polled++;
+        try {
+          const live = await api.get<HostedActionLive>(`/api/ai/hosted-actions/${action.actionId}`, { signal });
+          if (signal.aborted || !live?.action) continue;
+          timing.failures = 0;
+          setLiveById((prev) => ({ ...prev, [action.actionId]: { live, failures: 0, gone: false } }));
+          if (isTerminalActionStatus(live.action.status) && !settledRef.current.has(action.actionId)) {
+            settledRef.current.add(action.actionId);
+            // A card the transcript already shows final needs no second read of the transcript.
+            if (action.phase !== "settled") onSettledRef.current?.({ ...action, status: live.action.status, live, phase: "settled" });
+          }
+        } catch (error) {
+          if (signal.aborted || isAbortError(error)) continue;
+          // Gone, or not this account's: stop following it.
+          const gone = error instanceof ApiError && (error.status === 404 || error.status === 403);
+          const count = ++timing.failures;
+          setLiveById((prev) => ({
+            ...prev,
+            [action.actionId]: { live: prev[action.actionId]?.live ?? null, failures: count, gone },
+          }));
         }
-      } finally {
-        running = false;
       }
-      if (!stopped) timer = setTimeout(() => void tick(), TICK_MS);
-    };
-
-    pollNowRef.current = () => {
-      if (stopped) return;
-      lastPolled.clear();
-      if (timer) clearTimeout(timer);
-      timer = setTimeout(() => void tick(), 0);
-    };
-    timer = setTimeout(() => void tick(), 0);
-    return () => {
-      stopped = true;
-      controller.abort();
-      if (timer) clearTimeout(timer);
-      pollNowRef.current = () => undefined;
-    };
-  }, [activeConvId, hasOpen]);
+    },
+  });
 
   /** Stop the command behind an action (or withdraw it while it waits for review). */
   const cancel = useCallback(async (actionId: string) => {
@@ -304,12 +275,15 @@ export function useHostedActionTracker({
     try {
       await api.patch("/api/commands", { action: "cancel", commandRequestId, reason: t("aiPage.live.cancelReason") });
       setCancelById((prev) => ({ ...prev, [actionId]: "requested" }));
-      pollNowRef.current();
+      if (trackedRef.current[actionId]?.commandRequestId === commandRequestId) {
+        for (const timing of schedule.current.values()) timing.last = 0;
+        void refresh();
+      }
     } catch (error) {
       setCancelById((prev) => ({ ...prev, [actionId]: "failed" }));
       addToast("error", getErrorMessage(error, t("aiPage.live.cancelFailed")));
     }
-  }, [addToast, t]);
+  }, [addToast, t, refresh]);
 
   const onRollbackRequestedRef = useRef(onRollbackRequested);
   useEffect(() => {
