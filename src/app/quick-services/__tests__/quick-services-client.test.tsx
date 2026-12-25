@@ -179,7 +179,8 @@ describe("QuickServicesClient", () => {
 		await waitFor(() => expect(next).toBeEnabled());
 		await user.click(next);
 		const preview = () => screen.getByRole("dialog", { name: "确认安装配置" });
-		expect(preview()).toHaveTextContent("fixture/demo:1");
+		// Fetched when it is first opened, which may be here.
+		expect(await screen.findByRole("dialog", { name: "确认安装配置" })).toHaveTextContent("fixture/demo:1");
 		await user.click(within(preview()).getByRole("button", { name: "确认安装" }));
 		await waitFor(() => expect(preview()).toHaveTextContent("fixture/demo:2"));
 		expect(preview()).toHaveTextContent("应用配置已变更");
