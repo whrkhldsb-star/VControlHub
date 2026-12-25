@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { Client } from "pg";
 
+import { prisma } from "@/lib/db";
 import { databaseConnectionRoom } from "../database-connections";
 
 const live = process.env.RUN_DATABASE_INTEGRATION_TESTS === "1";
@@ -27,6 +28,13 @@ it.skipIf(!live)("reads from PostgreSQL what is left for the platform, and count
     const guest = new Client({ connectionString: process.env.DATABASE_URL!.replace(/\/\/[^@]*@/, `//${neighbour}:next-door@`) });
     await guest.connect();
     try { expect((await databaseConnectionRoom()).room).toBe(6); } finally { await guest.end(); }
+    // An installation's own account is an ordinary one: PostgreSQL shows it less of the others' connections, and they count all the same.
+    await prisma.$transaction(async (tx) => {
+      const [held] = await tx.$queryRaw<{ count: number }[]>`SELECT count(*)::int FROM pg_stat_activity
+        WHERE backend_type = 'client backend' AND datname = current_database()`;
+      await tx.$executeRawUnsafe(`SET LOCAL ROLE "${neighbour}"`);
+      expect((await databaseConnectionRoom(tx)).room).toBe(7 - held!.count);
+    });
   } finally {
     await client.query(`ALTER DATABASE "${client.database}" CONNECTION LIMIT -1`);
     await client.query(`DROP ROLE IF EXISTS "${neighbour}"`);

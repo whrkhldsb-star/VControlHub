@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { peakConnections } from "@/lib/db/connection-budget";
 
@@ -7,12 +8,14 @@ import { peakConnections } from "@/lib/db/connection-budget";
  *
  * `room` is the least of what the server, the database and the account allow, each less what others hold of it now:
  * connections to other databases count against the account's limit, those of other accounts against the database's.
+ * PostgreSQL tells an ordinary account which database and whose a connection of others is, but not its backend_type.
  */
-export async function databaseConnectionRoom(): Promise<{ needed: number; room: number }> {
-  const [row] = await prisma.$queryRaw<{ room: number }[]>`
+export async function databaseConnectionRoom(db: Pick<Prisma.TransactionClient, "$queryRaw"> = prisma): Promise<{ needed: number; room: number }> {
+  const [row] = await db.$queryRaw<{ room: number }[]>`
     WITH others AS MATERIALIZED (
       SELECT datname = current_database() AS same_database, usename = current_user AS same_account
-      FROM pg_stat_activity WHERE backend_type = 'client backend' AND NOT (datname = current_database() AND usename = current_user)
+      FROM pg_stat_activity WHERE COALESCE(backend_type, 'client backend') = 'client backend' AND datname IS NOT NULL AND usename IS NOT NULL
+        AND NOT (datname = current_database() AND usename = current_user)
     )
     SELECT LEAST(
       current_setting('max_connections')::int - current_setting('superuser_reserved_connections')::int
