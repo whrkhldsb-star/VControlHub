@@ -1,7 +1,7 @@
 import { budgetAlertActionUrl, claimBudgetDeliveries, resetBudgetDeliveries, type BudgetAlertStage } from "./budget-deliveries";
 import { wallClockInAppTimeZone } from "@/lib/datetime/time-zone";
 import { Prisma } from "@prisma/client";
-import { liveCustomerRowsWhere, teamCreateData, teamWhere } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere, liveCustomerRowsWhere, teamCreateData } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { NotFoundError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
@@ -103,7 +103,7 @@ export async function listCostBudgets(now = new Date(), session?: TeamSession | 
 }
 
 function budgetScope(session?: TeamSession | null): Prisma.CostBudgetWhereInput {
-  return session ? { AND: [teamWhere(session), liveCustomerRowsWhere()] } : liveCustomerRowsWhere();
+  return session ? activeCustomerTeamWhere(session) : liveCustomerRowsWhere();
 }
 
 /** What a budget alerts on. An edit of any of these makes the period's delivered alerts stale. */
