@@ -13,7 +13,7 @@ import { useI18n } from "@/lib/i18n/use-locale";
 import type { AdminNodeRow } from "@/lib/public-status/nodes-admin";
 import { COMMON_COUNTRY_CODES, countryName, normalizeCountryCode } from "@/lib/public-status/region-flag";
 import { UI_INPUT } from "@/lib/ui/classes";
-import { CountryFlag } from "../status/board-visuals";
+import { CountryFlag } from "@/components/public-status/country-flag";
 import { errorText, SwitchRow, type T } from "./public-status-admin-parts";
 
 export type EditState = {

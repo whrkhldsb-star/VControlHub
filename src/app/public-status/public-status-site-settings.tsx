@@ -16,7 +16,7 @@ import {
   type PublicSiteConfig,
 } from "@/lib/public-status/site-config";
 import { UI_INPUT } from "@/lib/ui/classes";
-import { ACCENT_VARS } from "../status/public-board-parts";
+import { ACCENT_VARS } from "@/components/public-status/accent";
 import { errorText, SwitchRow, type T } from "./public-status-admin-parts";
 
 /* ── Site settings ─────────────────────────────────────────────── */

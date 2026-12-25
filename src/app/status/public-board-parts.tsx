@@ -3,6 +3,7 @@
 /** Pieces shared by the board, its node views and the detail page. */
 import type { CSSProperties } from "react";
 
+import { ACCENT_VARS } from "@/components/public-status/accent";
 import { StatusBadge } from "@/components/status-badge";
 import { formatAge } from "@/lib/public-status/format";
 import type { PublicNode, PublicNodeStatus } from "@/lib/public-status/types";
@@ -16,15 +17,6 @@ type Locale = "zh" | "en";
  * and one that hangs is given up after ten seconds.
  */
 export const PUBLIC_POLLING = { maxBackoffSeconds: 300, timeoutMs: 10_000 } as const;
-
-export const ACCENT_VARS: Record<string, string> = {
-  default: "var(--accent)",
-  indigo: "var(--indigo)",
-  purple: "var(--purple)",
-  emerald: "var(--success)",
-  amber: "var(--warning)",
-  rose: "var(--danger)",
-};
 
 export function accentStyle(accent: string): CSSProperties {
   return { "--board-accent": ACCENT_VARS[accent] ?? ACCENT_VARS.default } as CSSProperties;

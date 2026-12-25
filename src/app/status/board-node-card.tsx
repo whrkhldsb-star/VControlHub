@@ -9,7 +9,8 @@ import { IconButton } from "@/components/ui-primitives";
 import { formatDuration, formatIecBytes, formatLatency } from "@/lib/public-status/format";
 import type { PublicNode } from "@/lib/public-status/types";
 import { cn } from "@/lib/ui/cn";
-import { CountryFlag, ExpiryBadge, OsMark, PriceBadge, StatusDot, TagChip, UsageMeter } from "./board-visuals";
+import { CountryFlag } from "@/components/public-status/country-flag";
+import { ExpiryBadge, OsMark, PriceBadge, StatusDot, TagChip, UsageMeter } from "./board-visuals";
 import { NodeFreshness, StatusPill } from "./public-board-parts";
 
 import { nodeQuotaPercent, offlineText, quotaModeLabel, Rates, Row, systemLine, usedOfTotal, Volumes, type Locale, type T } from "./board-nodes";

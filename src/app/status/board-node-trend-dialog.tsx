@@ -6,7 +6,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { api } from "@/lib/http/api-client";
 import { formatLatency } from "@/lib/public-status/format";
 import type { PublicHistoryResponse, PublicNode } from "@/lib/public-status/types";
-import { CountryFlag } from "./board-visuals";
+import { CountryFlag } from "@/components/public-status/country-flag";
 import { TimeSeriesChart } from "@/components/charts/time-series-chart";
 import { useApiResource } from "@/lib/hooks/use-api-resource";
 

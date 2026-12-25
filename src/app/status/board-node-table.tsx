@@ -5,7 +5,8 @@ import Link from "next/link";
 import { memo } from "react";
 import { formatAge, formatDuration, formatLatency, formatPercent } from "@/lib/public-status/format";
 import type { PublicNode } from "@/lib/public-status/types";
-import { CountryFlag, ExpiryBadge, OsMark, UsageMeter } from "./board-visuals";
+import { CountryFlag } from "@/components/public-status/country-flag";
+import { ExpiryBadge, OsMark, UsageMeter } from "./board-visuals";
 import { StatusPill } from "./public-board-parts";
 
 import { nodeQuotaPercent, Rates, Volumes, type Locale, type T } from "./board-nodes";

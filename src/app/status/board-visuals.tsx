@@ -2,7 +2,7 @@
 
 /**
  * Small visual building blocks of the status board, in the spirit of
- * Komari's node cards: country flag, OS mark, colour-graded usage meters,
+ * Komari's node cards: OS mark, colour-graded usage meters,
  * price and expiry badges, coloured tags, a live clock. Pure presentation;
  * every value comes from the public DTO.
  */
@@ -11,7 +11,6 @@ import { useEffect, useState, type ReactNode } from "react";
 import { APP_TIME_ZONE } from "@/lib/datetime/time-zone";
 import { daysUntil, expiryTone, usageTone, type ExpiryTone } from "@/lib/public-status/billing";
 import { formatPercent } from "@/lib/public-status/format";
-import { countryFlag, countryName } from "@/lib/public-status/region-flag";
 import { cn } from "@/lib/ui/cn";
 
 type T = (key: string, vars?: Record<string, string | number>) => string;
@@ -23,17 +22,6 @@ const TONE_COLOR: Record<"success" | "warning" | "danger" | "neutral", string> =
   danger: "var(--danger)",
   neutral: "var(--text-muted)",
 };
-
-export function CountryFlag({ code, locale, className }: { code: string | null | undefined; locale: Locale; className?: string }) {
-  const flag = countryFlag(code);
-  if (!flag || !code) return null;
-  const name = countryName(code.toUpperCase(), locale);
-  return (
-    <span role="img" aria-label={name} title={name} data-country-flag className={cn("inline-block shrink-0 leading-none", className)}>
-      {flag}
-    </span>
-  );
-}
 
 /**
  * Usage with a thin bar: green, amber from 60 %, red from 80 % (Komari's
