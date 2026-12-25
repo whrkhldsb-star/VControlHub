@@ -4,6 +4,8 @@ All notable changes to VControlHub are documented here. Versions follow Semantic
 
 ## [Unreleased]
 
+- **Windows servers are offered the native Agent of 0.2.12.** It is the one of 0.2.11 without the update channel nobody could use.
+
 ## [0.2.12] - 2026-12-25
 
 - **Windows servers are offered the native Agent of 0.2.11.** It keeps a log, comes back by itself after a refusal and takes PowerShell scripts of any length. The servers page updates the connected Agents with one press.
