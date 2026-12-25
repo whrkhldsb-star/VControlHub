@@ -303,6 +303,25 @@ describe("/api/storage/local", () => {
     expect(payload.size).toBeGreaterThan(0);
   });
 
+  it("names why a server does not take the folder of an upload, and lists no file", async () => {
+    const node = {
+      teamId: null, id: "node_1", name: "远端媒体库", driver: "SFTP", basePath: "/data/storage", host: null, port: null, username: null,
+      server: { teamId: null, host: "203.0.113.20", port: 2222, username: "deploy", connectionType: "PASSWORD", password: "secret", sshKey: null },
+    };
+    prismaMock.storageNode.findUnique.mockResolvedValueOnce(node);
+    prismaMock.storageNode.findFirst.mockResolvedValueOnce(node);
+    prismaMock.fileEntry.findFirst.mockResolvedValueOnce(null);
+    prismaMock.fileEntry.create.mockResolvedValueOnce({ id: "file_1" });
+    createRemoteDirectoryMock.mockRejectedValueOnce(new Error("Permission denied"));
+
+    const response = await POST(uploadRequest("nested/docs/notes.txt"));
+
+    expect(response.status).toBe(502);
+    expect((await response.json()).error).toMatch(/(?:远端上传失败：|Remote upload failed: )Permission denied/);
+    expect(writeRemoteFileMock).not.toHaveBeenCalled();
+    expect(prismaMock.fileEntry.deleteMany).toHaveBeenCalled();
+  });
+
   it("uploads files to SFTP nodes through the same endpoint", async () => {
     prismaMock.storageNode.findUnique.mockResolvedValueOnce({
       teamId: null,

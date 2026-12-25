@@ -25,8 +25,8 @@ import {
 import { resolveStorageSshCredentials } from "@/lib/ssh/sftp-credentials";
 import { normalizeRemoteTargetPath } from "@/lib/storage/remote-path";
 import { assertRemotePathContained } from "@/lib/storage/remote-containment";
-import { ConflictError, ValidationError } from "@/lib/errors";
-import { getErrorMessage } from "@/lib/http/error-message";
+import { ConflictError, isAppError, ValidationError } from "@/lib/errors";
+import { describeFailure, getErrorMessage } from "@/lib/http/error-message";
 import { t, type Locale } from "@/lib/i18n/service-translations";
 import { writeStorageFileBuffer } from "@/lib/storage/file-content";
 import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
@@ -257,14 +257,21 @@ export async function uploadStorageFile(
           await writeStorageFileBuffer(storageNode, normalizedRelativePath, fileBuffer);
         }
       } catch (error) {
-        if (!remoteWriteAttempted) { await rollback(); throw error; }
+        const refusedByServer = (failure: unknown) =>
+          storageResult({ error: describeFailure(t("api.storage.remoteUploadFailed", locale), failure) }, 502);
+        if (!remoteWriteAttempted) {
+          await rollback();
+          // The server did not take the folder: said with its reason, not as a failure of this site.
+          if (transport === "ssh" && !isAppError(error)) return refusedByServer(error);
+          throw error;
+        }
         try {
           await reconcileBufferWrite({ storageNode, relativePath: normalizedRelativePath, content: fileBuffer, wasAbsent: backing === null,
             original: backing && { ...backing, checksum: originalChecksum }, error, rollback });
         } catch (failure) {
           logError("[/api/storage/local] remote upload error:", failure);
           if (failure instanceof FileOperationUncertainError) return storageResult({ error: failure.message, code: "FILE_OPERATION_UNCERTAIN" }, 500);
-          if (transport === "ssh") return storageResult({ error: t("api.storage.remoteUploadFailed", locale) }, 502);
+          if (transport === "ssh") return refusedByServer(failure);
           throw failure;
         }
       }
