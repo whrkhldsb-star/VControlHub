@@ -22,7 +22,7 @@ function deferred<T>() {
 }
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
   vi.mocked(api.get).mockReset();
   vi.mocked(api.post).mockReset().mockImplementation(async (url) => {
     if (url === "/api/commands") return { command: { id: "cmd-1", status: "PENDING_APPROVAL", riskLevel: "low", targets: [{}] } };
@@ -33,11 +33,12 @@ afterEach(() => vi.useRealTimers());
 
 async function dispatch() {
   const view = renderWithI18n(<DirectCommandComposer servers={servers} allowDirectExecution canReadRequests initial={{ command: "uptime", serverIds: ["a"] }} />, { locale: "en" });
-  await screen.findByText("Inspects system state without changing it.");
-  fireEvent.click(screen.getByRole("button", { name: "Confirm and run now" }));
-  await screen.findByText("Command receipt");
-  // The receipt starts following its request in an effect: let it run before the clock moves.
   await act(async () => {});
+  expect(screen.getByText("Inspects system state without changing it.")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Confirm and run now" }));
+  await act(async () => {});
+  expect(screen.getByText("Command receipt")).toBeVisible();
+  expect(api.get).not.toHaveBeenCalled();
   return view;
 }
 

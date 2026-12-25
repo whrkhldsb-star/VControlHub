@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import Link from "next/link";
 import { ActionButton, ButtonLink } from "@/components/action-button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -12,6 +12,7 @@ import { riskReasonKey } from "@/lib/command/risk-level";
 import { commandStatusTone } from "@/lib/command/status-tone";
 import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { useIdempotencyKey } from "@/lib/hooks/use-idempotency-key";
+import { useResourcePolling } from "@/lib/http/use-resource-polling";
 import { api } from "@/lib/http/api-client";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { labelOr } from "@/lib/i18n/core";
@@ -58,13 +59,42 @@ type Preview = { riskLevel: string; riskReasons: string[]; denylisted: boolean; 
     strictestTargetIds?: string[] } };
 /** A request in one of these has not finished: its receipt follows it. */
 const RECEIPT_IN_FLIGHT = new Set(["PENDING_APPROVAL", "APPROVED", "RUNNING", "CANCELLING"]);
-const RECEIPT_POLL_MS = 3_000;
 /** About ten minutes of following a receipt; after that the links say where to look. */
 const RECEIPT_POLL_LIMIT = 200;
 type Receipt = { id: string; status: string; riskLevel: string; targets: unknown[]; requiresApproval: boolean; followingEnded?: boolean;
   /** What each server answered so far, once the request has been read again. */
   results?: CommandTargetDetail[] };
 type Template = { name: string; description?: string; command: string };
+
+function ReceiptFollowing({ receiptId, setReceipt }: {
+  receiptId: string;
+  setReceipt: Dispatch<SetStateAction<Receipt | null>>;
+}) {
+  const { t } = useI18n();
+  const polls = useRef(0);
+  useResourcePolling({
+    key: receiptId,
+    // The dispatch response already gave the first status.
+    initialData: null,
+    intervalSeconds: 3,
+    fetcher: (signal) => {
+      if (++polls.current > RECEIPT_POLL_LIMIT) return Promise.resolve(null);
+      return api.get<{ command: { status: string; commandHidden?: boolean; targets?: CommandTargetDetail[] } }>(
+        `/api/commands/${encodeURIComponent(receiptId)}`, { signal },
+      );
+    },
+    onSuccess: (answer) => {
+      const latest = answer?.command;
+      if (answer && !latest?.status) return;
+      setReceipt((current) => {
+        if (current?.id !== receiptId) return current;
+        if (!latest) return { ...current, followingEnded: true };
+        return { ...current, status: latest.status, results: latest.commandHidden ? undefined : latest.targets };
+      });
+    },
+  });
+  return <p className="text-xs text-[var(--text-muted)]">{t("commandsPage.receiptFollowing")}</p>;
+}
 
 function LocalCommandTargets({ servers, selected, preselected = [], setSelected, canAddServers }: {
   servers: CommandTargetOption[];
@@ -176,33 +206,9 @@ export function DirectCommandComposer({ servers, allowDirectExecution, remoteTar
     fetcher: async (signal) => (await api.post<{ preview: Preview }>("/api/commands/preview", previewPayload, { signal })).preview,
   });
   // The receipt follows its request: "pending approval" becomes "running" and then the result without a reload.
-  const receiptId = receipt?.id;
   const receiptInFlight = Boolean(receipt && RECEIPT_IN_FLIGHT.has(receipt.status));
   // While it only waits for a person there is nothing to show per server.
   const results = receipt && receipt.status !== "PENDING_APPROVAL" && receipt.status !== "REJECTED" && receipt.results?.length ? receipt.results : null;
-  useEffect(() => {
-    if (!receiptId || !receiptInFlight || !canReadRequests) return;
-    const controller = new AbortController();
-    let polls = 0;
-    let reading = false;
-    const timer = setInterval(async () => {
-      // One read at a time: a slow answer that arrived after a newer one moved the receipt back.
-      if (reading || document.visibilityState === "hidden") return;
-      if (++polls > RECEIPT_POLL_LIMIT) {
-        clearInterval(timer);
-        setReceipt(current => current?.id === receiptId ? { ...current, followingEnded: true } : current);
-        return;
-      }
-      reading = true;
-      try {
-        const { command: latest } = await api.get<{ command: { status: string; commandHidden?: boolean; targets?: CommandTargetDetail[] } }>(`/api/commands/${encodeURIComponent(receiptId)}`, { signal: controller.signal });
-        const results = latest?.commandHidden ? undefined : latest?.targets;
-        if (!controller.signal.aborted && latest?.status) setReceipt(current => current?.id === receiptId ? { ...current, status: latest.status, results } : current);
-      } catch { /* The next poll tries again; the links below still lead to the request. */ }
-      finally { reading = false; }
-    }, RECEIPT_POLL_MS);
-    return () => { controller.abort(); clearInterval(timer); };
-  }, [receiptId, receiptInFlight, canReadRequests]);
   const preview = previewKey === null ? null : assessment.data;
   const requiresReview = !allowDirectExecution || peer || preview?.requiresApproval;
   const elevated = preview && (preview.denylisted || ["high", "critical"].includes(preview.riskLevel));
@@ -236,7 +242,7 @@ export function DirectCommandComposer({ servers, allowDirectExecution, remoteTar
     {["APPROVED", "RUNNING"].includes(receipt.status) && <p>{t("serversPage.command.success")}</p>}
     <p className="flex flex-wrap items-center gap-2"><StatusBadge data-receipt-status={receipt.status} tone={commandStatusTone(receipt.status)}>{getDomainStatusLabel(t, receipt.status)}</StatusBadge>{receipt.riskLevel && <Badge>{t("requestsPage.card.risk", { risk: riskLabel(receipt.riskLevel) })}</Badge>}{results ? null : <span className="text-sm">{t("commandsPage.targetCount", { count: receipt.targets.length })}</span>}</p>
     {results && <CommandTargetResults targets={results} />}
-    {receiptInFlight && !receipt.followingEnded && canReadRequests && <p className="text-xs text-[var(--text-muted)]">{t("commandsPage.receiptFollowing")}</p>}
+    {receiptInFlight && !receipt.followingEnded && canReadRequests && <ReceiptFollowing key={receipt.id} receiptId={receipt.id} setReceipt={setReceipt} />}
     <div className="flex flex-wrap gap-2">{canReadRequests && !results && receipt.status !== "PENDING_APPROVAL" && receipt.status !== "REJECTED" && <CommandOutputButton commandRequestId={receipt.id} canCreateCommands size="md" />}
       {canReadRequests && <ButtonLink href={commandRequestHref(receipt.id)}>{t("commandsPage.openRequest")}</ButtonLink>}
       {canReadTasks && <ButtonLink variant="secondary" href="/operation-tasks">{t("commandsPage.openTasks")}</ButtonLink>}</div>
