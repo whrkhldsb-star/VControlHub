@@ -316,10 +316,11 @@ test("visitor: node detail with history ranges, latency and the 90-day strip", a
   await expect(page.locator("figcaption").first()).toContainText("%");
   await shot(page, testInfo, "node-detail-zh-light");
 
-  // An Agent-only node reports its latency as not measured.
+  // The hub probes no server whose Agent reports: its page has no chart of the latency.
   await page.goto(`/status/nodes/${pid.agent}`);
   await expect(page.getByText("指标已过期").first()).toBeVisible();
-  await expect(page.getByText(/未采集/).first()).toBeVisible();
+  await expect(page.getByRole("img", { name: "CPU / 内存 / 磁盘" })).toBeVisible();
+  await expect(page.getByRole("img", { name: "控制端到服务器 TCP 延迟" })).toHaveCount(0);
 
   expect(loadedScripts.some((src) => /xterm|ssh-terminal|upload/i.test(src))).toBe(false);
   await context.close();

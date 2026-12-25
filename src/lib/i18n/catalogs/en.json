@@ -7834,7 +7834,6 @@
   "publicStatus.history.network": "Network rate",
   "publicStatus.history.latency": "Hub-to-server TCP latency",
   "publicStatus.history.latencyStats": "{probes} probes in this window, {failed} failed (a failed probe is not network packet loss; unprobed time is not counted).",
-  "publicStatus.history.latencyNotMeasured": "Not measured: this server reports through its Agent, so the hub ran no TCP probe in this window.",
   "publicStatus.history.table": "Show data table",
   "publicStatus.history.time": "Time",
   "publicStatus.range.1h": "1 hour",

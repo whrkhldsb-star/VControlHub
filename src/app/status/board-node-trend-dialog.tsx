@@ -34,7 +34,7 @@ export function TrendDialog({ node, linkSuffix, preview, locale, t, onClose }: {
   const memoryPoints = resources?.map((point) => ({ t: Date.parse(point.t), v: point.memory ?? null })) ?? [];
   const hasCpu = resources?.some((point) => point.cpu !== undefined) ?? false;
   const hasMemory = resources?.some((point) => point.memory !== undefined) ?? false;
-  const latency = data?.latency ?? null;
+  const latency = data?.latency?.measured ? data.latency : null;
   return (
     <Dialog
       open
@@ -85,24 +85,20 @@ export function TrendDialog({ node, linkSuffix, preview, locale, t, onClose }: {
           {latency ? (
             <div>
               <p className="mb-1 text-xs font-medium text-[var(--text-secondary)]">{t("publicStatus.history.latency")}</p>
-              {latency.measured ? (
-                <TimeSeriesChart
-                  ariaLabel={t("publicStatus.trend.latencyChart")}
-                  from={from}
-                  to={to}
-                  height={140}
-                  series={[{ key: "latency", label: t("publicStatus.latency.avg"), color: "var(--chart-3)", points: latency.points.map((point) => ({ t: Date.parse(point.t), v: point.avg })) }]}
-                  markers={latency.points.filter((point) => point.failed > 0).map((point) => ({ t: Date.parse(point.t), label: t("publicStatus.latency.failedCount", { count: point.failed }) }))}
-                  markerLabel={t("publicStatus.latency.failedMarker")}
-                  formatY={(value) => formatLatency(value)}
-                  formatX={formatX}
-                  emptyLabel={t("publicStatus.history.empty")}
-                  tableLabel={t("publicStatus.history.table")}
-                  timeLabel={t("publicStatus.history.time")}
-                />
-              ) : (
-                <p className="text-xs text-[var(--text-muted)]">{t("publicStatus.history.latencyNotMeasured")}</p>
-              )}
+              <TimeSeriesChart
+                ariaLabel={t("publicStatus.trend.latencyChart")}
+                from={from}
+                to={to}
+                height={140}
+                series={[{ key: "latency", label: t("publicStatus.latency.avg"), color: "var(--chart-3)", points: latency.points.map((point) => ({ t: Date.parse(point.t), v: point.avg })) }]}
+                markers={latency.points.filter((point) => point.failed > 0).map((point) => ({ t: Date.parse(point.t), label: t("publicStatus.latency.failedCount", { count: point.failed }) }))}
+                markerLabel={t("publicStatus.latency.failedMarker")}
+                formatY={(value) => formatLatency(value)}
+                formatX={formatX}
+                emptyLabel={t("publicStatus.history.empty")}
+                tableLabel={t("publicStatus.history.table")}
+                timeLabel={t("publicStatus.history.time")}
+              />
             </div>
           ) : null}
           {!resources && !latency ? <p className="text-sm text-[var(--text-muted)]">{t("publicStatus.history.empty")}</p> : null}

@@ -180,6 +180,12 @@ describe("toPublicNode whitelist", () => {
     expect(node.metrics.latency).toMatchObject({ ms: null, ok: false });
   });
 
+  it("shows no latency from a probe of another day", () => {
+    const node = toPublicNode(row({ managementMode: "AGENT", probeAt: new Date(now.getTime() - 3 * 86_400_000) }), ALL, now);
+    expect(node.metrics).not.toHaveProperty("latency");
+    expect(node.metrics).toHaveProperty("cpu");
+  });
+
   it("only Agent nodes expose a heartbeat time", () => {
     const at = new Date(now.getTime() - 10_000);
     expect(toPublicNode(row({ agentLastSeenAt: at }), ALL, now).heartbeatAt).toBeNull();

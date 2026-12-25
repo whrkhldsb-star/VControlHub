@@ -434,12 +434,10 @@ function LiveNode({ initial, initialRange, boardQuery = DEFAULT_BOARD_QUERY, pre
                 <TimeSeriesChart ariaLabel={t("publicStatus.history.network")} from={charts.from} to={charts.to} series={charts.network} formatY={(v) => formatIecRate(v)} {...chartProps} />
               </ChartCard>
             ) : null}
-            {metrics.includes("latency") && history?.latency ? (
+            {metrics.includes("latency") && history?.latency?.measured ? (
               <ChartCard
                 title={t("publicStatus.history.latency")}
-                note={history.latency.measured
-                  ? t("publicStatus.history.latencyStats", { probes: history.latency.probes, failed: history.latency.failed })
-                  : t("publicStatus.history.latencyNotMeasured")}
+                note={t("publicStatus.history.latencyStats", { probes: history.latency.probes, failed: history.latency.failed })}
               >
                 <TimeSeriesChart
                   ariaLabel={t("publicStatus.history.latency")}
@@ -450,7 +448,6 @@ function LiveNode({ initial, initialRange, boardQuery = DEFAULT_BOARD_QUERY, pre
                   markerLabel={t("publicStatus.latency.failedMarker")}
                   formatY={(v) => formatLatency(v)}
                   {...chartProps}
-                  emptyLabel={history.latency.measured ? t("publicStatus.history.empty") : t("publicStatus.history.latencyNotMeasured")}
                   height={150}
                 />
               </ChartCard>

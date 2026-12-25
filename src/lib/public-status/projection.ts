@@ -17,6 +17,7 @@ import { Prisma } from "@prisma/client";
 import { startOfMonthInAppTimeZone } from "@/lib/datetime/time-zone";
 import { prisma } from "@/lib/db";
 import { serializeBigInt } from "@/lib/format/bigint-json";
+import { freshnessWindowMs } from "@/lib/monitoring/sample-interval";
 import { getPublicStatusSummary } from "@/lib/public-status/platform";
 import { applyBoardQuery } from "./apply-query";
 import { isTrafficQuotaMode, trafficQuotaDto } from "./billing";
@@ -272,7 +273,8 @@ export function toPublicNode(row: VisibleNodeRow, allowed: ReadonlySet<PublicMet
     metrics.connections = { processes: row.processCount, tcp: row.tcpConnections, udp: row.udpConnections };
   }
   if (hasMetrics && allowed.has("uptime")) metrics.uptime = { seconds: row.uptimeSeconds };
-  if (allowed.has("latency") && row.probeAt) {
+  // Fresh Agent reports take the place of the hub's probe, so the last one may be weeks old.
+  if (allowed.has("latency") && row.probeAt && now.getTime() - row.probeAt.getTime() <= freshnessWindowMs(row.intervalSeconds)) {
     metrics.latency = { ms: row.probeOk ? round(row.probeLatencyMs, 1) : null, ok: row.probeOk, at: iso(row.probeAt) };
   }
   return {

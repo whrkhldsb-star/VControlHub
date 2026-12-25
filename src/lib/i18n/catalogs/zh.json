@@ -7834,7 +7834,6 @@
   "publicStatus.history.network": "网络速率",
   "publicStatus.history.latency": "控制端到服务器 TCP 延迟",
   "publicStatus.history.latencyStats": "该时段共 {probes} 次探测，{failed} 次失败（失败不等于网络丢包；未探测的时段不计入）。",
-  "publicStatus.history.latencyNotMeasured": "未采集：该服务器由 Agent 上报，期间控制端没有做 TCP 探测。",
   "publicStatus.history.table": "查看数据表",
   "publicStatus.history.time": "时间",
   "publicStatus.range.1h": "1 小时",
