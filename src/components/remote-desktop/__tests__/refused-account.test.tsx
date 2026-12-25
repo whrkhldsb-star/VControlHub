@@ -69,6 +69,29 @@ describe("an account Windows refuses", () => {
     expect(screen.getByRole("link", { name: "rdp.account.viewCommand" })).toHaveAttribute("href", expect.stringContaining("c1"));
   });
 
+  it("connects when the approval comes after minutes, and stops promising it after half an hour", async () => {
+    http.get.mockResolvedValue(account({ unlocksInSeconds: null }));
+    http.post.mockResolvedValue({ commandId: "c1", waitsForApproval: true });
+    await show();
+    fireEvent.click(screen.getByRole("button", { name: "rdp.account.unlock" }));
+    await after(0);
+    await after(8 * 60_000);
+    expect(screen.getByRole("alert")).toHaveTextContent("rdp.account.unlockWaits");
+    expect(connect).not.toHaveBeenCalled();
+    http.get.mockResolvedValue(account({ state: "usable", unlocksInSeconds: null }));
+    await after(16_000);
+    expect(connect).toHaveBeenCalled();
+    cleanup(); connect.mockClear();
+    http.get.mockResolvedValue(account({ unlocksInSeconds: null }));
+    await show();
+    fireEvent.click(screen.getByRole("button", { name: "rdp.account.unlock" }));
+    await after(0);
+    await after(31 * 60_000);
+    expect(screen.getByRole("alert")).not.toHaveTextContent("rdp.account.unlockWaits");
+    expect(screen.getByRole("alert")).toHaveTextContent("rdp.account.unlockSlow");
+    expect(screen.getByRole("link", { name: "rdp.account.viewCommand" })).toBeInTheDocument();
+  });
+
   it("points to the command when the account stays locked after it", async () => {
     http.get.mockResolvedValue(account({ unlocksInSeconds: null }));
     http.post.mockResolvedValue({ commandId: "c1", waitsForApproval: false });

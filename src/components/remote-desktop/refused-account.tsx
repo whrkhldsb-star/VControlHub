@@ -19,9 +19,9 @@ const RETRY_FOR_MS = 30 * 60_000;
 const UNLOCK_MARGIN_MS = 2_000;
 /** Refused again although the lock should have been over: not sooner than this, whatever the server says is left. */
 const NEXT_TRY_MS = 15_000;
-/** After the command that lifts a lock was filed: how often the account is looked at, and how many times. */
-const LOOK_AGAIN_MS = 3_000;
-const LOOKS = 10;
+/** After the command that lifts a lock was filed: how often the account is looked at, and how many times. A person's approval takes longer. */
+const RUNS_AT_ONCE = { everyMs: 3_000, looks: 10 };
+const WAITS_FOR_APPROVAL = { everyMs: 15_000, looks: RETRY_FOR_MS / 15_000 };
 
 export type AccountRefusal = {
   /** The first refusal since the desktop was last shown, and how many there were. */
@@ -62,15 +62,16 @@ export function RefusedAccount({ serverId, refusal, onConnect }: { serverId: str
   const due = connectAt !== null && now >= connectAt;
   useEffect(() => { if (due) onConnect(); }, [due, onConnect]);
 
-  const looking = filed !== null && filed.looks < LOOKS && account?.state === "locked";
+  const { everyMs, looks } = filed?.waitsForApproval ? WAITS_FOR_APPROVAL : RUNS_AT_ONCE;
+  const looking = filed !== null && filed.looks < looks && account?.state === "locked";
   useEffect(() => {
     if (!looking) return;
     const timer = setInterval(() => {
       setFiled((current) => current && { ...current, looks: current.looks + 1 });
       void reload();
-    }, LOOK_AGAIN_MS);
+    }, everyMs);
     return () => clearInterval(timer);
-  }, [looking, reload]);
+  }, [looking, everyMs, reload]);
 
   const unlock = async () => {
     setUnlocking(true);
@@ -96,8 +97,8 @@ export function RefusedAccount({ serverId, refusal, onConnect }: { serverId: str
         <p>{unlocksAt === null ? t("rdp.account.unlocksByHand") : t("rdp.account.unlocksIn", { time: clockTime(Math.max(0, Math.ceil((unlocksAt - now) / 1_000))) })}</p>
       ) : null}
       {failures.length > 0 ? <p>{t("rdp.account.failures", { sources: failures.join(t("rdp.account.failure.separator")) })}</p> : null}
-      {filed?.waitsForApproval ? <p>{t("rdp.account.unlockWaits")}</p> : null}
-      {filed && !filed.waitsForApproval && !looking && account?.state === "locked" ? <p className="text-[var(--warning)]">{t("rdp.account.unlockSlow")}</p> : null}
+      {looking && filed.waitsForApproval ? <p>{t("rdp.account.unlockWaits")}</p> : null}
+      {filed && !looking && account?.state === "locked" ? <p className="text-[var(--warning)]">{t("rdp.account.unlockSlow")}</p> : null}
       {refused ? <p className="text-[var(--danger)]">{refused}</p> : null}
       <div className="flex flex-wrap gap-2 pt-1">
         {account?.state === "locked" && account.canUnlock && !filed ? (
