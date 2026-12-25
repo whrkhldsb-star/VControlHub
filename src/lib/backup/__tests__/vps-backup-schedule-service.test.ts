@@ -1,3 +1,4 @@
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const prismaMock = vi.hoisted(() => ({
@@ -251,7 +252,7 @@ describe("dispatchDueVpsBackupSchedules overlap guard", () => {
     expect(prismaMock.vpsBackupSchedule.update).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: "schedule-1" },
-        data: expect.objectContaining({ lastResult: "SKIPPED_OVERLAP" }),
+        data: expect.objectContaining({ lastResult: encodeStructuredMessage({ code: "backend.stored.vpsOverlap" }) }),
       }),
     );
   });
@@ -267,7 +268,7 @@ describe("dispatchDueVpsBackupSchedules overlap guard", () => {
     expect(prismaMock.vpsBackupSchedule.update).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: "schedule-1" },
-        data: expect.objectContaining({ lastResult: "SKIPPED_OVERLAP" }),
+        data: expect.objectContaining({ lastResult: encodeStructuredMessage({ code: "backend.stored.vpsOverlap" }) }),
       }),
     );
   });
@@ -287,9 +288,9 @@ describe("dispatchDueVpsBackupSchedules overlap guard", () => {
       backupType: dueSchedule.backupType, cronExpression: dueSchedule.cronExpression, createdById: dueSchedule.createdById,
       serverId: dueSchedule.serverId, name: dueSchedule.name,
     });
-    expect(retry.data.lastResult).toBe("DISPATCH_FAILED: connection reset");
+    expect(retry.data.lastResult).toBe(encodeStructuredMessage({ code: "backend.stored.vpsDispatchFailed", params: { message: "connection reset" } }));
     expect(retry.data.nextRunAt.getTime()).toBeLessThanOrEqual(before + 5 * 60_000 + 1_000);
-    expect(prismaMock.vpsBackupSchedule.update).not.toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ lastResult: expect.stringContaining("DISPATCH_FAILED") }) }));
+    expect(prismaMock.vpsBackupSchedule.update).not.toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ lastResult: retry.data.lastResult }) }));
   });
 
   it("leaves the occurrence untouched when the parent owner changes before dispatch", async () => {

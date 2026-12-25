@@ -1,3 +1,4 @@
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { mocks } = vi.hoisted(() => ({
@@ -203,7 +204,7 @@ describe("backup job worker create path", () => {
     expect(mocks.failJobTerminal).toHaveBeenCalledWith(
       "job_missing",
       expect.any(String),
-      expect.stringContaining("not found or outside job team scope"),
+      encodeStructuredMessage({ code: "backend.stored.backupRecordMissing" }),
       { attempts: 1 },
     );
     expect(mocks.failJob).not.toHaveBeenCalled();
@@ -216,7 +217,7 @@ describe("backup job worker create path", () => {
 
     expect(await runBackupJobWorkerOnce()).toBe(true);
     expect(mocks.runExistingBackupRecord).not.toHaveBeenCalled();
-    expect(mocks.failJobTerminal).toHaveBeenCalledWith("job_stray", expect.any(String), expect.stringContaining("outside job team scope"), { attempts: 1 });
+    expect(mocks.failJobTerminal).toHaveBeenCalledWith("job_stray", expect.any(String), encodeStructuredMessage({ code: "backend.stored.backupRecordMissing" }), { attempts: 1 });
   });
 
   it("terminally fails (no retry) on a malformed payload", async () => {
@@ -231,7 +232,7 @@ describe("backup job worker create path", () => {
     expect(mocks.failJobTerminal).toHaveBeenCalledWith(
       "job_badpayload",
       expect.any(String),
-      expect.stringContaining("backupId"),
+      encodeStructuredMessage({ code: "backend.stored.backupPayloadInvalid" }),
       { attempts: 1 },
     );
     expect(mocks.failJob).not.toHaveBeenCalled();
@@ -249,7 +250,7 @@ describe("backup job worker create path", () => {
     expect(mocks.failJobTerminal).toHaveBeenCalledWith(
       "job_unknown",
       expect.any(String),
-      expect.stringContaining("Unsupported backup job type"),
+      encodeStructuredMessage({ code: "backend.stored.backupJobUnsupported", params: { type: "backup.not-a-real-type" } }),
       { attempts: 1 },
     );
     expect(mocks.failJob).not.toHaveBeenCalled();
@@ -275,7 +276,7 @@ describe("backup job worker create path", () => {
     const ran = await runBackupJobWorkerOnce();
     expect(ran).toBe(true);
     expect(mocks.heartbeatJob).toHaveBeenCalledWith(
-      "job_retention", expect.any(String), expect.objectContaining({ attempts: 1, progress: "Cleaning up old backups" }),
+      "job_retention", expect.any(String), expect.objectContaining({ attempts: 1, progress: encodeStructuredMessage({ code: "backend.stored.progress.backupCleanup" }) }),
     );
     expect(mocks.pruneOldBackupRecordsNow).toHaveBeenCalledWith(expect.objectContaining({ signal: expect.any(AbortSignal) }));
     expect(mocks.completeJob).toHaveBeenCalledWith(
@@ -366,13 +367,13 @@ describe("backup job worker create path", () => {
     // One summary for the day's catch-up (first attempt), not one per record.
     expect(mocks.sendOffsiteFailureAlert).toHaveBeenCalledTimes(1);
     expect(mocks.sendOffsiteFailureAlert).toHaveBeenCalledWith(expect.objectContaining({
-      backupLabel: "1 of 3 pending backups",
+      backupLabel: encodeStructuredMessage({ code: "backend.stored.offsiteBatch", params: { failed: 1, observed: 3 } }),
       error: "rec-2: UploadError: denied",
     }));
     expect(mocks.failJob).toHaveBeenCalledWith(
       "job_offsite_fail",
       expect.any(String),
-      expect.stringContaining("1 of 3"),
+      encodeStructuredMessage({ code: "backend.stored.offsiteSyncFailed", params: { failed: 1, observed: 3 } }),
       expect.objectContaining({ retryAfterMs: 60_000 }),
     );
     expect(mocks.completeJob).not.toHaveBeenCalled();

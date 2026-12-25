@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
 
@@ -33,7 +34,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("VPS backup 
   it("still runs a live server's schedule when more than a batch of disabled servers' schedules is due before it", async () => {
     await dispatchDueVpsBackupSchedules();
     expect(await prisma.vpsBackupRecord.count({ where: { serverId: live } })).toBe(1);
-    expect(await prisma.vpsBackupSchedule.findFirstOrThrow({ where: { serverId: live } })).toMatchObject({ lastResult: "DISPATCHED", runCount: 1 });
+    expect(await prisma.vpsBackupSchedule.findFirstOrThrow({ where: { serverId: live } })).toMatchObject({ lastResult: encodeStructuredMessage({ code: "backend.stored.vpsDispatched" }), runCount: 1 });
     expect(await prisma.vpsBackupRecord.count({ where: { serverId: { in: disabled } } })).toBe(0);
   });
 });

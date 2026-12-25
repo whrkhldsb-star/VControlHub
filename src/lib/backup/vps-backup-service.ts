@@ -1,3 +1,4 @@
+import { encodeStructuredMessage, limitStoredMessage } from "@/lib/i18n/structured-message";
 import { failStaleBackupRecords } from "./stale-records";
 import { prisma } from "@/lib/db";
 import { backupRecordDto } from "./record-dto";
@@ -20,7 +21,7 @@ export async function forceFailVpsBackupRecordIfRunning(
     where: { id: recordId, status: "RUNNING", ...(jobId && { jobId }) },
     data: {
       status: "FAILED",
-      errorMessage: errorMessage.slice(0, 500),
+      errorMessage: limitStoredMessage(errorMessage, 500),
       completedAt: new Date(),
     },
   });
@@ -33,9 +34,7 @@ export async function abandonStaleRunningVpsBackupRecords(input?: {
   limit?: number;
 }) {
   const olderThanMs = input?.olderThanMs ?? config.backup.vpsStaleRunningAfterMs;
-  const reason = (
-    input?.reason ?? "Stale RUNNING VPS backup abandoned after worker timeout"
-  ).slice(0, 500);
+  const reason = limitStoredMessage(input?.reason ?? encodeStructuredMessage({ code: "backend.stored.vpsBackupWorkerLost" }), 500);
   const limit = Math.min(Math.max(input?.limit ?? 50, 1), 200);
   const cutoff = new Date(Date.now() - olderThanMs);
   return failStaleBackupRecords("vps-running", cutoff, limit, reason);
@@ -47,10 +46,7 @@ export async function abandonStalePendingVpsBackupRecords(input?: {
   limit?: number;
 }) {
   const olderThanMs = input?.olderThanMs ?? 24 * 60 * 60 * 1000;
-  const reason = (
-    input?.reason ??
-    "Stale PENDING VPS backup abandoned (never claimed by a worker)"
-  ).slice(0, 500);
+  const reason = limitStoredMessage(input?.reason ?? encodeStructuredMessage({ code: "backend.stored.vpsPendingLost" }), 500);
   const limit = Math.min(Math.max(input?.limit ?? 50, 1), 200);
   const cutoff = new Date(Date.now() - olderThanMs);
   return failStaleBackupRecords("vps-pending", cutoff, limit, reason);

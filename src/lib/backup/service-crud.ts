@@ -1,4 +1,4 @@
-import { apiCopy } from "@/lib/i18n/api-copy";
+import { encodeStructuredMessage, limitStoredMessage } from "@/lib/i18n/structured-message";
 /**
  * Backup service — prisma CRUD + lifecycle.
  *
@@ -160,12 +160,9 @@ export async function voidBackupRecord(input: { id: string; reason: string; sess
   if (!record) throw new NotFoundError(t("backend.backup.recordNotFound"));
   if (record.status === "COMPLETED") throw new BusinessError(t("backend.backup.cannotVoidCompleted"));
   if (record.status === "RUNNING") throw new BusinessError(t("backend.backup.cannotVoidRunning"));
-  const reason = input.reason.trim().slice(0, 500);
+  const reason = limitStoredMessage(input.reason.trim(), 500);
   if (!reason) throw new ValidationError(t("backend.backup.voidReasonRequired"));
-  const prefix = "Voided";
-  const errorMessage = record.errorMessage?.includes(prefix)
-    ? record.errorMessage
-    : `${prefix}: ${reason}`;
+  const errorMessage = encodeStructuredMessage({ code: "apiCopy.voided.991e85c4", params: { v0: reason } });
   // CAS: only void if still in a voidable terminal/non-running state.
   // Use VOIDED (not FAILED) so voided rows cannot be retried as ordinary failures.
   if (!await voidBackupAttempt(record, errorMessage, input.session)) {
@@ -215,12 +212,12 @@ export async function abandonStalePendingBackupRecords(input?: {
   limit?: number;
 }) {
   const olderThanMs = input?.olderThanMs ?? 24 * 60 * 60 * 1000;
-  const reason = (input?.reason ?? "Stale PENDING backup abandoned after timeout").slice(0, 500);
+  const reason = limitStoredMessage(input?.reason ?? encodeStructuredMessage({ code: "backend.stored.backupPendingTimeout" }), 500);
   const limit = Math.min(Math.max(input?.limit ?? 50, 1), 200);
   const cutoff = new Date(Date.now() - olderThanMs);
   // Filter jobs before LIMIT so that a backlog cannot hide older orphans.
   // Lock the selected records in the same statement that voids them.
-  const message = apiCopy("apiCopy.voided.991e85c4", { v0: reason });
+  const message = encodeStructuredMessage({ code: "apiCopy.voided.991e85c4", params: { v0: reason } });
   const rows = await prisma.$queryRaw<{ id: string }[]>`
     WITH orphans AS (
       SELECT b.id, b."updatedAt" FROM backup_records b
@@ -262,7 +259,7 @@ export async function abandonStaleRunningBackupRecords(input?: {
   limit?: number;
 }) {
   const olderThanMs = input?.olderThanMs ?? config.backup.staleRunningAfterMs;
-  const reason = (input?.reason ?? "Stale RUNNING backup abandoned after worker timeout").slice(0, 500);
+  const reason = limitStoredMessage(input?.reason ?? encodeStructuredMessage({ code: "backend.stored.backupWorkerLost" }), 500);
   const limit = Math.min(Math.max(input?.limit ?? 50, 1), 200);
   const cutoff = new Date(Date.now() - olderThanMs);
   return failStaleBackupRecords("platform-running", cutoff, limit, reason);

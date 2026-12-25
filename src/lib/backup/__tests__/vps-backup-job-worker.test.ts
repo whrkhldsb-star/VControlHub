@@ -1,3 +1,4 @@
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   runVpsBackupJobWorkerOnce, startVpsBackupJobWorker, stopVpsBackupForTests,
@@ -89,7 +90,7 @@ describe("VPS backup worker", () => {
   it("settles a missing record id terminally before dispatch", async () => {
     io.claimNextJob.mockResolvedValue({ ...job, payload: { paths: ["/etc"] } });
     await runVpsBackupJobWorkerOnce();
-    expect(io.failJobTerminal).toHaveBeenCalledWith("job", expect.any(String), "Missing recordId in job payload", { attempts: 4 });
+    expect(io.failJobTerminal).toHaveBeenCalledWith("job", expect.any(String), encodeStructuredMessage({ code: "backend.stored.vpsBackupRecordMissing" }), { attempts: 4 });
     expect(io.failJob).not.toHaveBeenCalled();
     expect(io.run).not.toHaveBeenCalled();
   });
@@ -105,7 +106,7 @@ describe("VPS backup worker", () => {
   it("rejects a malformed server binding before starting a transfer", async () => {
     io.claimNextJob.mockResolvedValue({ ...job, payload: { recordId: "record", serverId: 42 } });
     await runVpsBackupJobWorkerOnce();
-    expect(io.failJobTerminal).toHaveBeenCalledWith("job", expect.any(String), "Invalid serverId in job payload", { attempts: 4 });
+    expect(io.failJobTerminal).toHaveBeenCalledWith("job", expect.any(String), encodeStructuredMessage({ code: "backend.stored.vpsMissingServer" }), { attempts: 4 });
     expect(io.run).not.toHaveBeenCalled();
   });
 
@@ -113,7 +114,7 @@ describe("VPS backup worker", () => {
     io.run.mockRejectedValue(new Error("db unavailable"));
     await runVpsBackupJobWorkerOnce();
     expect(io.failJob).toHaveBeenCalledWith("job", expect.any(String), "db unavailable", { attempts: 4 });
-    expect(io.forceFail).toHaveBeenCalledWith("record", "Job worker failed: db unavailable", "job");
+    expect(io.forceFail).toHaveBeenCalledWith("record", encodeStructuredMessage({ code: "backend.stored.vpsWorkerFailed", params: { message: "db unavailable" } }), "job");
     expect(io.forceFail).toHaveBeenCalledAfter(io.failJob);
     expect(io.failJobTerminal).not.toHaveBeenCalled();
   });

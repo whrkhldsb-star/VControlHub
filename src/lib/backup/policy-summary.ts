@@ -1,12 +1,13 @@
+import { structuredMessagePrefix } from "@/lib/i18n/structured-message";
 import { getServerLocale } from "@/lib/i18n/server-locale-cookie";
 import { localizeStoredText } from "@/lib/i18n/stored-sentences";
 import { Prisma } from "@prisma/client";
 import { activeCustomerTeamWhere, isGlobalTeamManager, rawActiveCustomerScope } from "@/lib/auth/team-scope";
 import type { SessionPayload } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
-import { OFFSITE_FAILURE_PREFIX } from "./offsite-status";
+import { OFFSITE_FAILURE_CODE, OFFSITE_FAILURE_PREFIX } from "./offsite-status";
 import { exportInteger } from "@/lib/system/export-serialization";
-import { DEFAULT_KEEP_LATEST_PER_TYPE, DEFAULT_RETENTION_DAYS, FAILURE_CATEGORIES, summarizeBackupPolicy } from "./service-policy";
+import { BACKUP_FAILURE_CODES, DEFAULT_KEEP_LATEST_PER_TYPE, DEFAULT_RETENTION_DAYS, FAILURE_CATEGORIES, summarizeBackupPolicy } from "./service-policy";
 import { isBackupType, type BackupFailureSummaryItem, type BackupPolicySummary } from "./service-types";
 
 type Aggregate = {
@@ -55,15 +56,20 @@ export async function getBackupPolicySummary(session?: BackupSession, scope: "in
       FROM candidates GROUP BY type, status
     `;
     const summary: BackupPolicySummary = summarizeBackupPolicy([]);
+    const codes = Object.entries(BACKUP_FAILURE_CODES).map(([code, category]) => Prisma.sql`
+      WHEN starts_with("errorMessage", ${structuredMessagePrefix(code)}) THEN ${category}::text`);
     const categories = FAILURE_CATEGORIES.map(([category, pattern]) => Prisma.sql`
       WHEN lower("errorMessage") ~ ${pattern.source} THEN ${category}::text`);
     summary.failureSummary = await tx.$queryRaw<BackupFailureSummaryItem[]>`
       WITH failures AS (
-        SELECT id, CASE WHEN status = 'COMPLETED' THEN 'offsite' ${Prisma.join(categories, " ")} ELSE 'unknown' END AS category,
+        SELECT id, CASE WHEN status = 'COMPLETED' THEN 'offsite' ${Prisma.join(codes, " ")}
+          WHEN starts_with("errorMessage", ${structuredMessagePrefix()}) THEN 'unknown'
+          ${Prisma.join(categories, " ")} ELSE 'unknown' END AS category,
           COALESCE("completedAt", "createdAt") AS finished, "filePath" AS "latestRecordPath",
           COALESCE(NULLIF("errorMessage", ''), NULLIF(note, '')) AS "latestMessage"
         FROM backup_records WHERE (${filter}) AND (status = 'FAILED'
-          OR (status = 'COMPLETED' AND starts_with("errorMessage", ${OFFSITE_FAILURE_PREFIX})))
+          OR (status = 'COMPLETED' AND (starts_with("errorMessage", ${structuredMessagePrefix(OFFSITE_FAILURE_CODE)})
+            OR starts_with("errorMessage", ${OFFSITE_FAILURE_PREFIX}))))
       ), latest AS (
         SELECT DISTINCT ON (category) *, (count(*) OVER (PARTITION BY category))::int AS count
         FROM failures ORDER BY category, finished DESC, id

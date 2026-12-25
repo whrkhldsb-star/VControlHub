@@ -1,8 +1,17 @@
-/** The uploader leaves the local record complete so it can still be restored. */
+import { decodeStructuredMessage, encodeStructuredMessage, limitStoredMessage } from "@/lib/i18n/structured-message";
+
+export const OFFSITE_FAILURE_CODE = "backend.stored.offsiteFailure";
+
+export function offsiteFailure(detail: string, limit = 2000) {
+  return limitStoredMessage(encodeStructuredMessage({ code: OFFSITE_FAILURE_CODE, params: { detail } }), limit);
+}
+
+// compat(remove by 2027-06-30): completed backups can still carry the old upload diagnostic until backfilled.
 export const OFFSITE_FAILURE_PREFIX = "[offsite-upload]";
 
 export function hasOffsiteFailure(record: { status: string; errorMessage?: string | null }) {
-  return record.status === "COMPLETED" && !!record.errorMessage?.startsWith(OFFSITE_FAILURE_PREFIX);
+  if (record.status !== "COMPLETED" || !record.errorMessage) return false;
+  return decodeStructuredMessage(record.errorMessage)?.code === OFFSITE_FAILURE_CODE || record.errorMessage.startsWith(OFFSITE_FAILURE_PREFIX);
 }
 
 export const offsiteProblems = ["dns", "refused", "timeout", "auth", "other"] as const;

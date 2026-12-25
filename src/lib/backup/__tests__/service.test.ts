@@ -1,3 +1,5 @@
+import { localizeStoredSentence } from "@/lib/i18n/stored-sentences";
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { Readable } from "node:stream";
 import { spawnSync } from "node:child_process";
@@ -237,10 +239,10 @@ describe("backup service", () => {
     const record = await voidBackupRecord({ id: "bak-pending", reason: "stale queued record" });
 
     expect(record.status).toBe("VOIDED");
-    expect(record.errorMessage).toMatch(/^Voided:/);
+    expect(localizeStoredSentence(record.errorMessage!, "zh")).toBe("已作废：stale queued record");
     expect(mockPrisma.backupRecord.updateMany).toHaveBeenCalledWith({
       where: { id: "bak-pending", status: { in: ["PENDING", "FAILED"] } },
-      data: { status: "VOIDED", errorMessage: "Voided: stale queued record" },
+      data: { status: "VOIDED", errorMessage: encodeStructuredMessage({ code: "apiCopy.voided.991e85c4", params: { v0: "stale queued record" } }) },
     });
   });
 
@@ -249,7 +251,7 @@ describe("backup service", () => {
     const result = await abandonStalePendingBackupRecords({ olderThanMs: 60_000, reason: "timeout" });
     expect(result).toEqual({ abandoned: 2, ids: ["stale-1", "stale-2"] });
     expect(mockPrisma.$queryRaw).toHaveBeenCalledWith(
-      expect.any(Array), expect.any(Date), "backup.create", 50, "Voided: timeout", expect.any(Date),
+      expect.any(Array), expect.any(Date), "backup.create", 50, encodeStructuredMessage({ code: "apiCopy.voided.991e85c4", params: { v0: "timeout" } }), expect.any(Date),
     );
   });
 

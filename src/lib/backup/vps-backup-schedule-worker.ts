@@ -1,5 +1,5 @@
 import { config } from "@/lib/config/env";
-import { apiCopy } from "@/lib/i18n/api-copy";
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { defineSweep } from "@/lib/job/runner";
 import { resumeVpsBackupRemovals } from "./vps-backup-retention";
 import { dispatchDueVpsBackupSchedules } from "./vps-backup-schedule-service";
@@ -13,7 +13,7 @@ const worker = defineSweep({
   delayFirstTick: true,
   leaseMs: 120_000,
   keepLatest: 50,
-  expiredMessage: () => apiCopy("apiCopy.stale.vps.backup.schedule.tick.lease.expired.8a209563"),
+  expiredMessage: () => encodeStructuredMessage({ code: "apiCopy.stale.vps.backup.schedule.tick.lease.expired.8a209563" }),
   async run({ signal }) {
     const dispatched = await dispatchDueVpsBackupSchedules(signal);
     await resumeVpsBackupRemovals(signal);

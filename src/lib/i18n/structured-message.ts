@@ -21,7 +21,12 @@ function isStructuredMessage(value: unknown): value is StructuredMessage {
 
 export function encodeStructuredMessage(message: StructuredMessage): string {
   if (!isStructuredMessage(message)) throw new TypeError("Invalid structured message");
-  return PREFIX + JSON.stringify(message);
+  return PREFIX + JSON.stringify({ code: message.code, params: message.params });
+}
+
+/** Match a code in SQL without casting arbitrary remote text to JSON. */
+export function structuredMessagePrefix(code?: string): string {
+  return code ? PREFIX + '{"code":' + JSON.stringify(code) : PREFIX;
 }
 
 export function decodeStructuredMessage(text: string): StructuredMessage | null {

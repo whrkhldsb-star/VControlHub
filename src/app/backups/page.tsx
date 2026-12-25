@@ -166,10 +166,10 @@ export default async function BackupsPage({ searchParams }: { searchParams?: Pro
                   <StatusBadge tone="danger">{t("backupsPage.failures.itemCount", { count: item.count })}</StatusBadge>
                 </div>
                 {item.latestRecordPath && <p className="mt-2 text-xs text-[var(--text-muted)]">{t("backupsPage.failures.latestRecord", { path: item.latestRecordPath })}</p>}
-                {item.category === "offsite" ? <OffsiteIssue t={t} diagnostic={item.latestMessage} /> : (
+                {item.category === "offsite" ? <OffsiteIssue t={t} diagnostic={item.latestMessage && localizeStoredSentence(item.latestMessage, locale)} /> : (
                   <>
                     <p className="mt-2 text-xs leading-5 text-[var(--text-secondary)]">{t("backupsPage.failures.remediation", { remediation: t(`backupsPage.failure.${item.category}.remediation`) })}</p>
-                    {item.latestMessage && <p className="mt-1 line-clamp-2 text-xs text-[var(--text-muted)]">{item.latestMessage}</p>}
+                    {item.latestMessage && <p className="mt-1 line-clamp-2 text-xs text-[var(--text-muted)]">{localizeStoredSentence(item.latestMessage, locale)}</p>}
                   </>
                 )}
               </div>
@@ -231,7 +231,7 @@ export default async function BackupsPage({ searchParams }: { searchParams?: Pro
                 <span>{b.completedAt ? t("backupsPage.records.completedAt", { time: formatDateTime(b.completedAt, locale) }) : t("backupsPage.records.notCompleted")}</span>
               </div>
               {b.errorMessage && !hasOffsiteFailure(b) && <BackupFailure t={t} message={localizeStoredSentence(b.errorMessage, locale)} />}
-              {hasOffsiteFailure(b) && <OffsiteIssue t={t} diagnostic={b.errorMessage} />}
+              {hasOffsiteFailure(b) && <OffsiteIssue t={t} diagnostic={b.errorMessage && localizeStoredSentence(b.errorMessage, locale)} />}
               {b.note && <p className="mt-2 text-xs text-[var(--text-muted)]">{b.note}</p>}
               {canRestore && <LatestDrill drill={drills.get(b.id)} locale={locale} t={t} />}
               {canRestore || canCreate ? (

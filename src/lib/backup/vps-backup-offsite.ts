@@ -3,6 +3,7 @@ import { offsiteDestination, readUploadedObject, receiptVersionId } from "@/lib/
 import { tryAcquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
+import { offsiteFailure } from "./offsite-status";
 import { sendOffsiteFailureAlert } from "./offsite-uploader";
 import { catchUpOffsiteUploads, offsiteSkipReason } from "./offsite-catch-up";
 import { buildPortableLocalPath, resolveVpsBackupFilePath } from "./vps-backup-artifacts";
@@ -128,7 +129,7 @@ async function uploadCompletedVpsBackup(recordId: string, options: { alert?: boo
   } catch (error) {
     if (options.signal?.aborted) throw error;
     const message = error instanceof Error ? error.message : String(error);
-    const persistedMessage = `[offsite-upload] ${message}`.slice(0, 500);
+    const persistedMessage = offsiteFailure(message, 500);
     vpsBackupLogger.warn("vps offsite upload failed (non-fatal)", {
       recordId,
       error: message,

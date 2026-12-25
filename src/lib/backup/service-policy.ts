@@ -5,6 +5,7 @@
  * Consumes `BackupRecordForSummary` and produces a `BackupPolicySummary`
  * (or a `BackupFailureSummaryItem[]`) without touching the DB.
  */
+import { decodeStructuredMessage } from "@/lib/i18n/structured-message";
 import type {
   BackupFailureSummaryItem,
   BackupPolicySummary,
@@ -35,7 +36,15 @@ export function parseBackupSizeBytes(value: BackupRecordForSummary["fileSize"]) 
   return BigInt(value);
 }
 
+export const BACKUP_FAILURE_CODES: Record<string, BackupFailureCategory> = {
+  "backend.stored.backupTimeout": "timeout",
+  "backend.stored.backupWorkerLost": "timeout",
+  "backend.execution.ownerInactive": "permission",
+};
+
 function classifyBackupFailure(message: string | null | undefined): BackupFailureCategory {
+  const structured = message && decodeStructuredMessage(message);
+  if (structured) return BACKUP_FAILURE_CODES[structured.code] ?? "unknown";
   const value = (message || "").toLowerCase();
   return FAILURE_CATEGORIES.find(([, pattern]) => pattern.test(value))?.[0] ?? "unknown";
 }

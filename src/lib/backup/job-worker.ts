@@ -19,7 +19,8 @@ import { defineJob, type JobContext } from "@/lib/job/runner";
 import { isRecord } from "@/lib/type-guards";
 import { enqueueJob } from "@/lib/job/service";
 import { createLogger } from "@/lib/logging";
-import { t } from "@/lib/i18n/service-translations";
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
+import { localizeStoredSentence } from "@/lib/i18n/stored-sentences";
 import { canCreatePlatformBackup } from "./service-crud";
 import { backupRecordDto } from "./record-dto";
 import { BACKUP_CREATE_JOB_TYPE } from "./service-types";
@@ -76,7 +77,7 @@ function parseRetentionPayload(
 ): BackupRetentionPayload {
   if (payload == null) return {};
   if (!isRecord(payload)) {
-    throw new PermanentBackupJobError("Invalid backup retention job payload format");
+    throw new PermanentBackupJobError(encodeStructuredMessage({ code: "backend.stored.backupPayloadInvalid" }));
   }
   const scope = backupPayloadScope(payload);
   const keepLatestPerType =
@@ -116,7 +117,7 @@ function parseCreatePayload(payload: Prisma.JsonValue) {
     typeof payload.backupId !== "string" ||
     !payload.backupId.trim()
   ) {
-    throw new PermanentBackupJobError("Backup job payload missing backupId");
+    throw new PermanentBackupJobError(encodeStructuredMessage({ code: "backend.stored.backupPayloadInvalid" }));
   }
   return {
     ...backupPayloadScope(payload),
@@ -142,7 +143,7 @@ function workerSession(
 }
 
 async function requirePlatformBackupOwner(userId: string | null) {
-  if (!userId || !await canCreatePlatformBackup(userId)) throw new ForbiddenError(t("backend.execution.ownerInactive"));
+  if (!userId || !await canCreatePlatformBackup(userId)) throw new ForbiddenError(encodeStructuredMessage({ code: "backend.execution.ownerInactive" }));
 }
 
 async function createBackup({ job, claim, signal, reportProgress }: JobContext) {
@@ -150,10 +151,10 @@ async function createBackup({ job, claim, signal, reportProgress }: JobContext) 
   const session = workerSession(job, payload.teamId);
   const record = await getBackupRecord(payload.backupId, session);
   if (!record || !ownsJobDetail(job, record)) {
-    return { terminalError: "Backup record not found or outside job team scope" };
+    return { terminalError: encodeStructuredMessage({ code: "backend.stored.backupRecordMissing" }) };
   }
 
-  await reportProgress(`Running ${record.type} backup`);
+  await reportProgress(encodeStructuredMessage({ code: `backend.stored.progress.backup.${record.type}` }));
   const backup = await runExistingBackupRecord({
     id: payload.backupId,
     requestedBy: job.createdBy ?? null,
@@ -165,11 +166,13 @@ async function createBackup({ job, claim, signal, reportProgress }: JobContext) 
   // A failed record has consumed its PENDING claim. Retrying the job would
   // replace its real failure with a conflict from the record claim.
   if (backup.status !== "COMPLETED") {
-    const message = backup.errorMessage || `Backup finished with status ${backup.status}`;
-    logger.error("backup create job finished without COMPLETED status", {
-      jobId: job.id, backupId: backup.id, status: backup.status, error: message,
+    const message = backup.errorMessage || encodeStructuredMessage({
+      code: "backend.stored.backupEndedAs", params: { status: encodeStructuredMessage({ code: `backend.stored.backupStatus.${backup.status}` }) },
     });
-    return { terminalError: message.slice(0, 2000) };
+    logger.error("backup create job finished without COMPLETED status", {
+      jobId: job.id, backupId: backup.id, status: backup.status, error: localizeStoredSentence(message, "en"),
+    });
+    return { terminalError: message };
   }
   return {
     result: backupRecordDto({ backupId: backup.id, status: backup.status, filePath: backup.filePath, fileSize: backup.fileSize ?? null }),
@@ -196,7 +199,7 @@ async function runRetention({ job, signal, reportProgress }: JobContext) {
   const payload = parseRetentionPayload(job.payload);
   // Only the system daily offsite sweep has no submitting account.
   if (job.createdBy || !payload.offsiteOnly) await requirePlatformBackupOwner(job.createdBy);
-  await reportProgress("Cleaning up old backups");
+  await reportProgress(encodeStructuredMessage({ code: "backend.stored.progress.backupCleanup" }));
   const summary = payload.offsiteOnly
     ? null
     : payload.scheduleId
@@ -236,7 +239,7 @@ async function runRetention({ job, signal, reportProgress }: JobContext) {
 }
 
 async function syncOffsite({ job, signal, reportProgress }: JobContext) {
-  await reportProgress("Uploading pending offsite backups");
+  await reportProgress(encodeStructuredMessage({ code: "backend.stored.progress.offsiteUpload" }));
   const { retryPendingOffsiteUploads, sendOffsiteFailureAlert } = await import("./offsite-uploader");
   signal.throwIfAborted();
   const local = await retryPendingOffsiteUploads({ projectRoot: config.app.appDir, signal });
@@ -253,11 +256,11 @@ async function syncOffsite({ job, signal, reportProgress }: JobContext) {
       signal.throwIfAborted();
       await sendOffsiteFailureAlert({
         recipient,
-        backupLabel: `${failed} of ${observed} pending backups`,
+        backupLabel: encodeStructuredMessage({ code: "backend.stored.offsiteBatch", params: { failed, observed } }),
         error: [...local.errors, ...vps.errors].slice(0, 5).join("\n"),
       });
     }
-    return { retryError: `Offsite backup sync failed for ${failed} of ${observed} record(s)` };
+    return { retryError: encodeStructuredMessage({ code: "backend.stored.offsiteSyncFailed", params: { failed, observed } }) };
   }
   return {
     result: {
@@ -283,7 +286,7 @@ async function dispatch(context: JobContext) {
     case BACKUP_DRILL_JOB_TYPE: {
       await requirePlatformBackupOwner(job.createdBy);
       const payload = parseCreatePayload(job.payload);
-      await reportProgress("Running non-destructive restore drill");
+      await reportProgress(encodeStructuredMessage({ code: "backend.stored.progress.backupDrill" }));
       const drillReport = await drillBackupRecord({
         signal,
         id: payload.backupId,
@@ -293,7 +296,7 @@ async function dispatch(context: JobContext) {
       return { result: { drillReport } };
     }
     default:
-      return { terminalError: `Unsupported backup job type: ${job.type}` };
+      return { terminalError: encodeStructuredMessage({ code: "backend.stored.backupJobUnsupported", params: { type: job.type } }) };
   }
 }
 
@@ -310,13 +313,13 @@ const worker = defineJob<Prisma.InputJsonValue>({
       return await dispatch(context);
     } catch (error) {
       if (error instanceof PermanentBackupJobError || error instanceof ForbiddenError) {
-        return { terminalError: error.message.slice(0, 2000) };
+        return { terminalError: error.message };
       }
       throw error;
     }
   },
   afterFailure(job, error) {
-    logger.error("backup job failed", { jobId: job.id, type: job.type, error });
+    logger.error("backup job failed", { jobId: job.id, type: job.type, error: localizeStoredSentence(error, "en") });
   },
   onStarted(pollMs) {
     logger.info("backup job worker started", { workerId: WORKER_ID, pollMs });
@@ -333,7 +336,7 @@ const pendingRecovery = poll({
 }, async ({ reason }) => {
   const result = await abandonStalePendingBackupRecords({
     olderThanMs: 24 * 60 * 60_000,
-    reason: "Stale PENDING backup abandoned after 24h without worker claim",
+    reason: encodeStructuredMessage({ code: "backend.stored.backupPendingTooLong" }),
   });
   if (result.abandoned > 0) logger.warn("abandoned stale PENDING backup records", { reason, ...result });
 });

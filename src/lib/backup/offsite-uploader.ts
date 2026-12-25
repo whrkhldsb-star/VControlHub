@@ -3,7 +3,7 @@
  *
  * 目标: 走完 "backup 完成 → (可选 gzip 压缩) → S3 putObject → 写 offsiteKey/offsiteUploadedAt/offsiteSize"
  * 整条链, 同时 best-effort: offsite 失败不影响 backup 本体的 COMPLETED 状态,
- * 只把失败原因写到 BackupRecord.errorMessage (前缀 [offsite-upload]) 让 UI / 日志可查。
+ * 只把失败原因写到 BackupRecord.errorMessage 让 UI / 日志可查。
  *
  * 设计要点:
  *   - 不引新依赖, 复用 M03 S3Client (s3-compatible 通用, 同样适用于 B2/R2/MinIO)
@@ -12,6 +12,8 @@
  *   - S3 key 规则: `${pathPrefix}${YYYY-MM-DD}/${backupId}-${type}${ext}`
  *     其中 ext = `.gz` 走压缩, `` 不压缩; pathPrefix 默认 `vcontrolhub-backups/`
  */
+import { t } from "@/lib/i18n/service-translations";
+import { localizeStoredSentence } from "@/lib/i18n/stored-sentences";
 import { appTimeZoneDateKey } from "@/lib/datetime/time-zone";
 import { createHash } from "node:crypto";
 import { ChecksumMismatchError, verifyRecordedChecksum } from "@/lib/crypto/sha256-file";
@@ -30,7 +32,7 @@ import { readUploadedObject, receiptVersionId, S3Client, type S3ClientConfig, S3
 import { loadOffsiteConfig } from "@/lib/settings/offsite";
 
 import { compressBuffer, compressFileToGz } from "./compress";
-import { OFFSITE_FAILURE_PREFIX } from "./offsite-status";
+import { offsiteFailure } from "./offsite-status";
 import { catchUpOffsiteUploads, offsiteSkipReason } from "./offsite-catch-up";
 import { resolveBackupPath, platformOffsiteDestination } from "./service-types";
 import { PLATFORM_RECEIPT_PREFIX } from "@/lib/settings/internal-keys";
@@ -45,15 +47,16 @@ export async function sendOffsiteFailureAlert(input: {
   const recipient = input.recipient?.trim();
   if (!recipient) return false;
   try {
+    const backup = localizeStoredSentence(input.backupLabel);
     await sendEmail({
       to: recipient,
-      subject: `VControlHub offsite backup failed: ${input.backupLabel}`,
-      text: `The local backup completed, but its offsite upload failed.\n\nBackup: ${input.backupLabel}\nError: ${input.error}`,
+      subject: t("backend.stored.offsiteMailSubject", { backup }),
+      text: t("backend.stored.offsiteMailBody", { backup, error: localizeStoredSentence(input.error) }),
     });
     return true;
   } catch (error) {
     logger.warn("offsite failure alert delivery failed", {
-      backupLabel: input.backupLabel,
+      backupLabel: localizeStoredSentence(input.backupLabel, "en"),
       error: formatError(error),
     });
     return false;
@@ -339,7 +342,7 @@ async function recordOffsiteFailure(input: {
   code: string;
   error: string;
 }): Promise<OffsiteUploadResult> {
-  const failMessage = `${OFFSITE_FAILURE_PREFIX} ${input.code}: ${input.error}`.slice(0, 2000);
+  const failMessage = offsiteFailure(`${input.code}: ${input.error}`);
   await prisma.backupRecord.update({
     where: { id: input.record.id },
     data: { errorMessage: failMessage },

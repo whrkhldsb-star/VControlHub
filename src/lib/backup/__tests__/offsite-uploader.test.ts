@@ -7,11 +7,12 @@
  *   - backup record 不存在 → ok=false
  *   - backup record status != COMPLETED → ok=true skipped=backup_not_completed
  *   - happy path: mock S3Client + mock prisma → ok=true, key 含 backupId, etag 写回
- *   - 失败: S3 PUT 抛 S3Error → ok=false, errorMessage 写进 backup record (前缀 [offsite-upload])
+ *   - 失败: S3 PUT 抛 S3Error → ok=false, errorMessage 写进 backup record (含服务商诊断)
  *
  * 用 vitest.mock 拦截 S3Client + prisma + getSetting + loadOffsiteConfig, 跟 M03 s3-client test
  * 一样的 fetchImpl 注入模式, 不去碰真 S3。
  */
+import { decodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -274,7 +275,7 @@ describe("uploadBackupToOffsite", () => {
     }
   });
 
-  it("S3 PUT 抛 S3Error → ok=false code 透传, errorMessage 写回 record (前缀 [offsite-upload])", async () => {
+  it("S3 PUT 抛 S3Error → ok=false code 透传, errorMessage 写回 record (含服务商诊断)", async () => {
     loadConfigMock.mockResolvedValue(baseConfig);
     mockPrisma.backupRecord.findUnique.mockResolvedValue({
       ...baseRecord,
@@ -297,7 +298,9 @@ describe("uploadBackupToOffsite", () => {
       // prisma.update 应被调 1 次 (写错误进 errorMessage)
       expect(mockPrisma.backupRecord.update).toHaveBeenCalledTimes(1);
       const updateArg = mockPrisma.backupRecord.update.mock.calls[0]?.[0];
-      expect(updateArg?.data?.errorMessage).toMatch(/^\[offsite-upload\] NoSuchBucket:/);
+      expect(decodeStructuredMessage(updateArg.data.errorMessage)).toMatchObject({
+        code: "backend.stored.offsiteFailure", params: { detail: expect.stringMatching(/^NoSuchBucket:/) },
+      });
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

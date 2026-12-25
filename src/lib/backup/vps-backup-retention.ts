@@ -1,3 +1,4 @@
+import { encodeStructuredMessage, limitStoredMessage } from "@/lib/i18n/structured-message";
 import { tryAcquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
@@ -63,7 +64,7 @@ async function removeCandidate(id: string, claim?: () => Promise<boolean>) {
     logger.warn("VPS local archive cleanup will be retried", { recordId: id, error: message });
     await prisma.vpsBackupRecord.updateMany({
       where: { id, ...pending },
-      data: { errorMessage: ("[local-prune] " + message).slice(0, 500) },
+      data: { errorMessage: limitStoredMessage(encodeStructuredMessage({ code: "backend.stored.localPruneFailed", params: { message } }), 500) },
     }).catch(cause => logger.warn("Could not record VPS cleanup failure", { recordId: id, error: String(cause) }));
     return false;
   } finally {

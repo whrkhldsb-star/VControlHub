@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { beforeEach, expect, it, vi } from "vitest";
 import { runBackupScheduleTickJobWorkerOnce } from "../schedule-worker";
 
@@ -57,7 +58,7 @@ it("claims an older tick under enqueue contention and retries failed occurrences
   expect(io.enqueueJob).not.toHaveBeenCalled();
   expect(io.dispatch).toHaveBeenCalledTimes(2);
   expect(io.failJob).toHaveBeenCalledExactlyOnceWith(
-    "tick", expect.any(String), "Failed to dispatch 1 due backup schedules", { attempts: 2, retryAfterMs: 60_000 },
+    "tick", expect.any(String), encodeStructuredMessage({ code: "backend.stored.backupDispatchFailed", params: { count: 1 } }), { attempts: 2, retryAfterMs: 60_000 },
   );
   expect(io.completeJob).not.toHaveBeenCalled();
   expect(io.pruneCompletedJobsByType).not.toHaveBeenCalled();

@@ -1,3 +1,5 @@
+import { localizeStoredSentence } from "@/lib/i18n/stored-sentences";
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { liveCustomerRowsWhere } from "@/lib/auth/team-scope";
 import { config } from "@/lib/config/env";
 import { appTimeZoneDateKey, startOfDayInAppTimeZone, wallClockInAppTimeZone } from "@/lib/datetime/time-zone";
@@ -140,7 +142,7 @@ async function dispatchDueBackupSchedules(reason: string, signal: AbortSignal) {
     }
   }
 
-  if (dispatchFailures) throw new Error(`Failed to dispatch ${dispatchFailures} due backup schedules`);
+  if (dispatchFailures) throw new Error(encodeStructuredMessage({ code: "backend.stored.backupDispatchFailed", params: { count: dispatchFailures } }));
   return { dispatched: dispatchedCount, observed: dueSchedules.length };
 }
 
@@ -152,7 +154,7 @@ const worker = defineJob({
   leaseMs: computeLeaseMs("backup-schedule"),
   retryAfterMs: 60_000,
   keepLatest: 50,
-  progress: "Dispatching due backup schedules",
+  progress: encodeStructuredMessage({ code: "backend.stored.progress.backupSchedules" }),
   beforePoll: reason => enqueueTickIfIdle({
     type: BACKUP_SCHEDULE_TICK_JOB_TYPE,
     title: "Backup schedule dispatch tick",
@@ -170,7 +172,7 @@ const worker = defineJob({
     return { result: { offsiteRetentionTick, offsiteUploadTick, ...schedules } };
   },
   afterFailure(job, error, reason) {
-    logger.error("Backup schedule tick job failed", { reason, jobId: job.id, error });
+    logger.error("Backup schedule tick job failed", { reason, jobId: job.id, error: localizeStoredSentence(error, "en") });
   },
   onBusy(reason) {
     logger.warn("Skipping backup schedule tick because a previous tick is still running", { reason });

@@ -1,6 +1,6 @@
+import { offsiteFailure } from "./offsite-status";
 import { withServerInUse } from "@/lib/ssh/lifecycle-lock";
-import { apiCopy } from "@/lib/i18n/api-copy";
-import { t } from "@/lib/i18n/service-translations";
+import { encodeStructuredMessage, limitStoredMessage } from "@/lib/i18n/structured-message";
 import { createWriteStream, openSync, unlinkSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { Transform } from "node:stream";
@@ -44,7 +44,7 @@ export async function runVpsBackupRecord(recordId: string, options: BackupExecut
   const parent = await prisma.vpsBackupRecord.findUnique({ where: { id: recordId }, select: { serverId: true } });
   if (!parent || (options.expectedServerId && options.expectedServerId !== parent.serverId)) {
     return { success: false, fileSize: null, checksumSha256: null, localPath: null, remotePath: null,
-      errorMessage: apiCopy("apiCopy.vpsbackuprecord.not.found.54bb3bdf", { v0: recordId }) };
+      errorMessage: encodeStructuredMessage({ code: "apiCopy.vpsbackuprecord.not.found.54bb3bdf", params: { v0: recordId } }) };
   }
   return withServerInUse(parent.serverId, () => runLockedBackup(recordId, parent.serverId, options));
 }
@@ -81,7 +81,7 @@ async function runLockedBackup(recordId: string, serverId: string, options: Back
       checksumSha256: null,
       localPath: null,
       remotePath: null,
-      errorMessage: apiCopy("apiCopy.vpsbackuprecord.not.found.54bb3bdf", { v0: String(recordId) }),
+      errorMessage: encodeStructuredMessage({ code: "apiCopy.vpsbackuprecord.not.found.54bb3bdf", params: { v0: recordId } }),
     };
   }
 
@@ -95,23 +95,23 @@ async function runLockedBackup(recordId: string, serverId: string, options: Back
   // first, then CAS-fail only the claimed row.
   let preClaimError: string | null = null;
   if (!record.server) {
-    preClaimError = "Associated server not found";
+    preClaimError = encodeStructuredMessage({ code: "backend.stored.vpsServerMissing" });
   } else if (!record.server.enabled) {
-    preClaimError = "Server is disabled";
+    preClaimError = encodeStructuredMessage({ code: "backend.stored.vpsServerDisabled" });
   } else if (record.server.operatingSystem === "WINDOWS") {
     // The presets are POSIX shell (tar, set -o pipefail): a schedule on a
     // Windows node failed every run with a shell error instead of this.
-    preClaimError = t("backend.server.linuxOnly");
+    preClaimError = encodeStructuredMessage({ code: "backend.server.linuxOnly" });
   } else if (!getPreset(record.backupType)) {
-    preClaimError = `Unknown backup type: ${record.backupType}`;
+    preClaimError = encodeStructuredMessage({ code: "backend.stored.vpsUnknownType", params: { type: record.backupType } });
   }
 
   if (!preClaimError) {
     const actor = record.createdBy ? await loadJobOwnerSession(record.createdBy, record.server?.teamId) : null;
     if (!actor || record.server?.team?.deletedAt || !sessionHasPermission(actor, "server:write")) {
-      preClaimError = t("backend.execution.ownerInactive");
+      preClaimError = encodeStructuredMessage({ code: "backend.execution.ownerInactive" });
     } else if (!await prisma.server.count({ where: { id: record.serverId, enabled: true, ...serverTeamWhere(actor, "manage") } })) {
-      preClaimError = t("backend.execution.serverUnavailable");
+      preClaimError = encodeStructuredMessage({ code: "backend.execution.serverUnavailable" });
     }
   }
 
@@ -130,7 +130,7 @@ async function runLockedBackup(recordId: string, serverId: string, options: Back
       checksumSha256: null,
       localPath: null,
       remotePath: null,
-      errorMessage: apiCopy("apiCopy.vpsbackuprecord.is.already.running.or.completed.89d5fb78", { v0: String(recordId) }),
+      errorMessage: encodeStructuredMessage({ code: "apiCopy.vpsbackuprecord.is.already.running.or.completed.89d5fb78", params: { v0: recordId } }),
     };
   }
 
@@ -177,7 +177,9 @@ async function transferArchive(
 
     if (execResult.exitCode !== 0) {
       const detail = (execResult.stderr || execResult.stdout || "").trim();
-      const errMsg = `Remote backup command failed (exit ${execResult.exitCode})${detail ? `: ${detail}` : ""}`.slice(0, 500);
+      const errMsg = encodeStructuredMessage({
+        code: "backend.stored.vpsRemoteFailed", params: { exit: String(execResult.exitCode), detail: detail ? `: ${detail}` : "" },
+      });
       return failRecord(record.id, errMsg, remoteFilePath, sshParams);
     }
 
@@ -207,16 +209,16 @@ async function transferArchive(
     const sha256 = hash.digest("hex");
     if (record.backupType === "docker-volumes" &&
         !execResult.stdout?.split(/\r?\n/).includes(`VCH_VOLUME_ARCHIVE_SHA256 ${sha256}`)) {
-      throw new Error("Downloaded Docker volume backup does not match the verified inventory archive");
+      throw new Error(encodeStructuredMessage({ code: "backend.stored.vpsInventoryMismatch" }));
     }
     const sizeBytes = fileStream.bytesWritten;
     const fileSize = sizeBytes.toString();
-    if (sizeBytes !== size) throw new Error(`VPS backup size mismatch: expected ${size} bytes, received ${sizeBytes}`);
+    if (sizeBytes !== size) throw new Error(encodeStructuredMessage({ code: "backend.stored.vpsSizeMismatch", params: { expected: size, received: sizeBytes } }));
 
     if (!hasBackupContent(sizeBytes)) {
       return failRecord(
         record.id,
-        `Remote backup archive is empty or too small (${sizeBytes} bytes); source path may be missing`,
+        encodeStructuredMessage({ code: "backend.stored.vpsTooSmall", params: { bytes: sizeBytes } }),
         remoteFilePath,
         sshParams,
         localAbsolutePath,
@@ -256,7 +258,7 @@ async function transferArchive(
         localPath: portablePath,
         remotePath: remoteFilePath,
         errorMessage:
-          apiCopy("apiCopy.backup.finished.but.its.record.was.already.moved.to.a.terminal.s.51d91311"),
+          encodeStructuredMessage({ code: "apiCopy.backup.finished.but.its.record.was.already.moved.to.a.terminal.s.51d91311" }),
       };
     }
 
@@ -266,7 +268,7 @@ async function transferArchive(
     const offsite = await uploadVpsBackupToOffsite(recordId, { signal: options.signal });
     const offsiteError = offsite.ok
       ? null
-      : `[offsite-upload] ${offsite.error}`.slice(0, 500);
+      : offsiteFailure(offsite.error, 500);
 
     return {
       success: true,
@@ -281,7 +283,7 @@ async function transferArchive(
     const errMsg = err instanceof Error ? err.message : String(err);
     return failRecord(
       record.id,
-      errMsg.slice(0, 500),
+      errMsg,
       remoteFilePath,
       sshParams,
       localWritten ? localAbsolutePath : undefined,
@@ -313,7 +315,7 @@ async function failRecord(
     where: { id: recordId, status: { in: ["PENDING", "RUNNING"] } },
     data: {
       status: "FAILED",
-      errorMessage: errorMessage.slice(0, 500),
+      errorMessage: limitStoredMessage(errorMessage, 500),
       completedAt: failedAt,
       ...(durationMs !== null ? { durationMs } : {}),
       ...(remotePath ? { remotePath } : {}),

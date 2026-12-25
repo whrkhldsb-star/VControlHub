@@ -1,3 +1,4 @@
+import { encodeStructuredMessage, limitStoredMessage } from "@/lib/i18n/structured-message";
 import { prisma } from "@/lib/db";
 import { collectOptionPages } from "@/lib/db/collect-option-pages";
 import { activeCustomerTeamWhere, isGlobalTeamManager, type TeamSession } from "@/lib/auth/team-scope";
@@ -171,7 +172,7 @@ export async function recordScheduleRun(id: string, result: string, updatedAt: D
     where: { id, updatedAt, status: "ACTIVE" },
     data: {
       lastRunAt: new Date(),
-      lastResult: result.slice(0, 500),
+      lastResult: limitStoredMessage(result, 500),
       runCount: schedule.runCount + 1,
       nextRunAt: computeNextRun(schedule.cronExpression),
     },
@@ -213,11 +214,11 @@ export async function dispatchDueSchedule(schedule: BackupOccurrence & {
     return null;
   }
   if (!schedule.createdById) {
-    await recordScheduleRun(schedule.id, t("backend.backup.scheduleSkippedNoCreator"), schedule.updatedAt);
+    await recordScheduleRun(schedule.id, encodeStructuredMessage({ code: "backend.backup.scheduleSkippedNoCreator" }), schedule.updatedAt);
     return null;
   }
   if (!isBackupType(schedule.backupType)) {
-    await recordScheduleRun(schedule.id, `Skipped: invalid backup type ${schedule.backupType}`, schedule.updatedAt);
+    await recordScheduleRun(schedule.id, encodeStructuredMessage({ code: "backend.stored.backupTypeInvalid", params: { type: schedule.backupType } }), schedule.updatedAt);
     return null;
   }
   const backupType = schedule.backupType;
@@ -236,7 +237,7 @@ export async function dispatchDueSchedule(schedule: BackupOccurrence & {
     });
     if (claimed.count === 0) return null;
     if (!await canCreatePlatformBackup(createdById, tx)) {
-      await tx.backupSchedule.update({ where: { id: schedule.id }, data: { lastResult: t("backend.execution.ownerInactive") } });
+      await tx.backupSchedule.update({ where: { id: schedule.id }, data: { lastResult: encodeStructuredMessage({ code: "backend.execution.ownerInactive" }) } });
       return null;
     }
     const backup = await createBackupRecord({ type: backupType, createdBy: createdById, teamId: schedule.teamId ?? null, scheduleId: schedule.id, note }, tx);
@@ -244,7 +245,7 @@ export async function dispatchDueSchedule(schedule: BackupOccurrence & {
     const job = await enqueueBackupExecutor(tx, backup, `Scheduled backup: ${schedule.name}`, createdById, schedule.id);
     await tx.backupSchedule.update({
       where: { id: schedule.id },
-      data: { lastResult: `Backup task ${backup.id} triggered (job ${job.id})` },
+      data: { lastResult: encodeStructuredMessage({ code: "backend.stored.backupTriggered", params: { id: backup.id, job: job.id } }) },
     });
     signal?.throwIfAborted();
     return { scheduleId: schedule.id, backupRecordId: backup.id, jobId: job.id };

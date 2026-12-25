@@ -1,3 +1,4 @@
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { pruneOldVpsBackupRecords, resumeVpsBackupRemovals } from "../vps-backup-retention";
 
@@ -58,7 +59,7 @@ describe("local VPS retention", () => {
     expect(io.deleteMany).not.toHaveBeenCalled();
     expect(io.warn).toHaveBeenCalledOnce();
     expect(io.updateMany).toHaveBeenLastCalledWith({
-      where: expect.objectContaining({ id, status: "PRUNING" }), data: { errorMessage: "[local-prune] denied" },
+      where: expect.objectContaining({ id, status: "PRUNING" }), data: { errorMessage: encodeStructuredMessage({ code: "backend.stored.localPruneFailed", params: { message: "denied" } }) },
     });
     io.findMany.mockResolvedValueOnce([{ id }]);
     io.deleteMany.mockResolvedValueOnce({ count: 0 });

@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { decodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { randomUUID } from "node:crypto";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -92,7 +93,8 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("backup sche
     const after = await prisma.vpsBackupSchedule.findUniqueOrThrow({ where: { id: schedule.id } });
     expect(after.nextRunAt!.getTime()).toBeGreaterThan(Date.now());
     expect(after.nextRunAt!.getFullYear()).toBeLessThan(2099);
-    expect(after).toMatchObject({ lastResult: "DISPATCHED", runCount: 1 });
+    expect(after.runCount).toBe(1);
+    expect(decodeStructuredMessage(after.lastResult!)?.code).toBe("backend.stored.vpsDispatched");
   });
 
   it("VPS schedule: an ordinary dispatch error keeps the run for a short retry and never overwrites another claim", async () => {
@@ -106,7 +108,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("backup sche
     await dispatchDueVpsBackupSchedules();
     hooks.crashOnEnqueue = false;
     const retry = await prisma.vpsBackupSchedule.findUniqueOrThrow({ where: { id: schedule.id } });
-    expect(retry.lastResult).toMatch(/^DISPATCH_FAILED/);
+    expect(decodeStructuredMessage(retry.lastResult!)?.code).toBe("backend.stored.vpsDispatchFailed");
     // Due again within five minutes, not at the next cron time.
     expect(retry.nextRunAt!.getTime()).toBeGreaterThan(before);
     expect(retry.nextRunAt!.getTime()).toBeLessThanOrEqual(Date.now() + 5 * 60_000);

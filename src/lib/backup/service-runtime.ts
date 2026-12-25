@@ -11,6 +11,7 @@
  * portable paths under `BACKUP_DIR` / `<projectRoot>/backups`), and
  * removes the corresponding DB rows.
  */
+import { encodeStructuredMessage, limitStoredMessage } from "@/lib/i18n/structured-message";
 import { rm, stat } from "node:fs/promises";
 import { createReadStream } from "node:fs";
 import { createHash } from "node:crypto";
@@ -81,19 +82,17 @@ export async function runExistingBackupRecord(input: { id: string; claim?: Backu
   if (!isBackupType(record.type)) throw new ValidationError(t("backend.backup.invalidType"));
   if (input.claim && record.jobId !== input.claim.id) throw new LeaseLostError(input.claim.id);
   const attempt = { jobId: record.jobId };
-  // A queued create always needs its submitting user, including a retry by a different admin.
   input.signal?.throwIfAborted();
   const ownerId = input.requestedBy === undefined ? record.createdBy : input.requestedBy;
   const authorized = ownerId ? await canCreatePlatformBackup(ownerId) : input.requestedBy === undefined && !record.scheduleId;
   if (!authorized) {
-    const reason = t("backend.execution.ownerInactive");
+    const reason = encodeStructuredMessage({ code: "backend.execution.ownerInactive" });
     await prisma.backupRecord.updateMany({
       where: { id: record.id, ...attempt, status: "PENDING", updatedAt: record.updatedAt },
       data: { status: "FAILED", errorMessage: reason, completedAt: new Date() },
     });
-    throw new ForbiddenError(reason);
+    throw new ForbiddenError(input.claim ? reason : t("backend.execution.ownerInactive"));
   }
-  // CAS claim: only one worker can move PENDING → RUNNING.
   const claimed = await prisma.backupRecord.updateMany({
     where: { id: record.id, ...attempt, status: "PENDING", filePath: record.filePath, updatedAt: record.updatedAt },
     data: { status: "RUNNING", errorMessage: null },
@@ -118,9 +117,9 @@ export async function runExistingBackupRecord(input: { id: string; claim?: Backu
     });
     const fileInfo = await stat(outputPath);
     if (!hasBackupContent(fileInfo.size)) {
-      throw new BusinessError(
-        apiCopy("apiCopy.backup.artifact.is.empty.or.too.small.bytes.treating.as.failed.f5213af8", { v0: String(fileInfo.size) }),
-      );
+      throw new BusinessError(encodeStructuredMessage({
+        code: "apiCopy.backup.artifact.is.empty.or.too.small.bytes.treating.as.failed.f5213af8", params: { v0: fileInfo.size },
+      }));
     }
     const checksumSha256 = await calculateFileSha256(outputPath, input.signal);
     input.signal?.throwIfAborted();
@@ -139,7 +138,7 @@ export async function runExistingBackupRecord(input: { id: string; claim?: Backu
   } catch (error) {
     if (error instanceof LeaseLostError) throw error;
     input.signal?.throwIfAborted();
-    return updateBackupRecordStatus(record.id, { status: "FAILED", errorMessage: (error instanceof Error ? error.message : String(error)).slice(0, 2000) }, { filePath: record.filePath, claim: input.claim });
+    return updateBackupRecordStatus(record.id, { status: "FAILED", errorMessage: limitStoredMessage(error instanceof Error ? error.message : String(error)) }, { filePath: record.filePath, claim: input.claim });
   }
 }
 

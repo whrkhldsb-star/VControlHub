@@ -1,3 +1,4 @@
+import { encodeStructuredMessage, limitStoredMessage } from "@/lib/i18n/structured-message";
 import { localizeStoredText } from "@/lib/i18n/stored-sentences";
 import { tryLockForTransactionShared } from "@/lib/concurrency/advisory-lock";
 import { apiCopy } from "@/lib/i18n/api-copy";
@@ -257,7 +258,7 @@ export async function dispatchDueVpsBackupSchedules(signal?: AbortSignal): Promi
         });
         if (claimed.count === 0) return "claimed-elsewhere" as const;
         if (inFlight > 0) {
-          await tx.vpsBackupSchedule.update({ where: { id: schedule.id }, data: { lastResult: "SKIPPED_OVERLAP" } });
+          await tx.vpsBackupSchedule.update({ where: { id: schedule.id }, data: { lastResult: encodeStructuredMessage({ code: "backend.stored.vpsOverlap" }) } });
           return { skipped: inFlight };
         }
         // The record carries what this run backs up: a retry is a new record
@@ -288,7 +289,7 @@ export async function dispatchDueVpsBackupSchedules(signal?: AbortSignal): Promi
         await tx.vpsBackupRecord.update({ where: { id: recordId }, data: { jobId: job.id } });
         await tx.vpsBackupSchedule.update({
           where: { id: schedule.id },
-          data: { lastRunAt: now, runCount: { increment: 1 }, lastResult: "DISPATCHED" },
+          data: { lastRunAt: now, runCount: { increment: 1 }, lastResult: encodeStructuredMessage({ code: "backend.stored.vpsDispatched" }) },
         });
         signal?.throwIfAborted();
         return "dispatched" as const;
@@ -327,7 +328,7 @@ export async function dispatchDueVpsBackupSchedules(signal?: AbortSignal): Promi
           where: occurrence,
           data: {
             nextRunAt: retryAt,
-            lastResult: `DISPATCH_FAILED: ${errMsg}`.slice(0, 500),
+            lastResult: limitStoredMessage(encodeStructuredMessage({ code: "backend.stored.vpsDispatchFailed", params: { message: errMsg } }), 500),
           },
         });
       } catch (rollbackError) {

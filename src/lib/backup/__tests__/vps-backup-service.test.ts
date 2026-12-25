@@ -1,3 +1,4 @@
+import { localizeStoredText } from "@/lib/i18n/stored-sentences";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { Readable } from "node:stream";
 import { existsSync, mkdirSync, readFileSync, statSync, rmSync, writeFileSync } from "node:fs";
@@ -9,8 +10,6 @@ import { config } from "@/lib/config/env";
 import type { OffsiteConfig } from "@/lib/settings/offsite-schema";
 
 const offsiteMocks = vi.hoisted(() => ({
-  // Default matches the real disabled-config behaviour so existing run tests
-  // keep skipping the best-effort offsite step.
   loadConfig: vi.fn(async (): Promise<Record<string, unknown>> => ({ enabled: false, failureAlertRecipient: null })),
   deleteObject: vi.fn(),
   headObject: vi.fn(),
@@ -189,7 +188,7 @@ describe("runVpsBackupRecord false-success guards", () => {
     const result = await runVpsBackupRecord("rec_1");
 
     expect(result.success).toBe(false);
-    expect(result.errorMessage).toMatch(/Linux/);
+    expect(localizeStoredText(result.errorMessage, "en")).toMatch(/Linux/);
     expect(mocks.execRemoteCommand).not.toHaveBeenCalled();
   });
 
@@ -203,7 +202,7 @@ describe("runVpsBackupRecord false-success guards", () => {
     const result = await runVpsBackupRecord("rec_1");
 
     expect(result.success).toBe(false);
-    expect(result.errorMessage).toMatch(/exit 1/);
+    expect(localizeStoredText(result.errorMessage, "en")).toMatch(/exit 1/);
     expect(mocks.downloadFile).not.toHaveBeenCalled();
   });
 
@@ -222,11 +221,8 @@ describe("runVpsBackupRecord false-success guards", () => {
     const result = await runVpsBackupRecord("rec_1");
 
     expect(result.success).toBe(false);
-    expect(result.errorMessage).toMatch(/SFTP stream aborted|aborted/i);
-    // Must not have written COMPLETED
-    const completedCalls = mocks.update.mock.calls.filter(
-      (call) => call[0]?.data?.status === "COMPLETED",
-    );
+    expect(localizeStoredText(result.errorMessage, "en")).toMatch(/SFTP stream aborted|aborted/i);
+    const completedCalls = mocks.update.mock.calls.filter((call) => call[0]?.data?.status === "COMPLETED");
     expect(completedCalls).toHaveLength(0);
   });
 
@@ -267,17 +263,16 @@ describe("runVpsBackupRecord false-success guards", () => {
 
     const result = await runVpsBackupRecord("rec_1");
     expect(result.success).toBe(false);
-    expect(result.errorMessage).toMatch(/empty or too small/i);
-    const completedCalls = mocks.update.mock.calls.filter(
-      (call) => call[0]?.data?.status === "COMPLETED",
-    );
+    expect(localizeStoredText(result.errorMessage, "en")).toMatch(/empty or too small/i);
+    const completedCalls = mocks.update.mock.calls.filter((call) => call[0]?.data?.status === "COMPLETED");
     expect(completedCalls).toHaveLength(0);
   });
 
   it("rejects a short clean EOF and removes the incomplete artifact", async () => {
     mocks.downloadFile.mockResolvedValueOnce({ stream: Readable.from([Buffer.alloc(64)]), size: 128 });
     const result = await runVpsBackupRecord("rec_1");
-    expect(result).toMatchObject({ success: false, errorMessage: expect.stringContaining("expected 128 bytes, received 64") });
+    expect(result.success).toBe(false);
+    expect(localizeStoredText(result.errorMessage, "en")).toContain("expected 128 bytes, received 64");
     expect(existsSync(join(storageRoot, "storage/vps-backups/srv_1/nginx-config-rec_1.tar.gz"))).toBe(false);
     expect(mocks.updateMany).not.toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "COMPLETED" }) }));
   });
@@ -285,7 +280,9 @@ describe("runVpsBackupRecord false-success guards", () => {
   it("S6-P1-4: rejects a size-matched Docker download without the verified remote digest", async () => {
     mocks.findUnique.mockResolvedValue({ ...baseRecord(), backupType: "docker-volumes" });
     mocks.downloadFile.mockResolvedValueOnce({ stream: Readable.from([Buffer.alloc(64)]), size: 64 });
-    expect(await runVpsBackupRecord("rec_1")).toMatchObject({ success: false, errorMessage: expect.stringContaining("inventory") });
+    const result = await runVpsBackupRecord("rec_1");
+    expect(result.success).toBe(false);
+    expect(localizeStoredText(result.errorMessage, "en")).toContain("inventory");
   });
 
   it("S6-P2-4: aborts the immediate S3 transfer on lease loss and retains the committed local archive", async () => {

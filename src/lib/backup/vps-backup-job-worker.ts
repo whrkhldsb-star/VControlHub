@@ -1,3 +1,4 @@
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import {
   forceFailVpsBackupRecordIfRunning,
   pruneOldVpsBackupRecords,
@@ -29,16 +30,16 @@ const worker = defineJob({
   intervalMs: 5_000,
   delayFirstTick: true,
   leaseMs: computeLeaseMs("vps-backup"),
-  progress: "Running VPS backup",
+  progress: encodeStructuredMessage({ code: "backend.stored.progress.vpsBackup" }),
   async run({ job, claim, signal }) {
     const { payload } = job;
     if (!isRecord(payload) || typeof payload.recordId !== "string" || !payload.recordId) {
-      return { terminalError: "Missing recordId in job payload" };
+      return { terminalError: encodeStructuredMessage({ code: "backend.stored.vpsBackupRecordMissing" }) };
     }
 
     const { recordId, serverId } = payload;
     if (serverId != null && typeof serverId !== "string") {
-      return { terminalError: "Invalid serverId in job payload" };
+      return { terminalError: encodeStructuredMessage({ code: "backend.stored.vpsMissingServer" }) };
     }
     const paths = Array.isArray(payload.paths)
       ? payload.paths.filter((p): p is string => typeof p === "string" && p.trim().length > 0).slice(0, 20)
@@ -48,7 +49,7 @@ const worker = defineJob({
     });
 
     // A reported failure consumed the record's PENDING claim. Only a new record can retry it.
-    if (!result.success) return { terminalError: result.errorMessage || "Backup failed" };
+    if (!result.success) return { terminalError: result.errorMessage || encodeStructuredMessage({ code: "backend.stored.vpsFailed" }) };
     const { fileSize, checksumSha256, localPath } = result;
     return {
       result: backupRecordDto({ fileSize, checksumSha256, localPath }),
@@ -58,7 +59,7 @@ const worker = defineJob({
   async afterFailure({ id, payload }, message) {
     // A throw before the record claim leaves it PENDING, eligible for a retry.
     if (isRecord(payload) && typeof payload.recordId === "string") {
-      await forceFailVpsBackupRecordIfRunning(payload.recordId, `Job worker failed: ${message}`, id);
+      await forceFailVpsBackupRecordIfRunning(payload.recordId, encodeStructuredMessage({ code: "backend.stored.vpsWorkerFailed", params: { message } }), id);
     }
   },
 });
