@@ -248,17 +248,22 @@ describe("a desktop whose browser connection dropped", () => {
     expect(first.ws.close).toHaveBeenCalledWith(1000);
   });
 
-  it("belongs to the last of two windows that come for it at once", async () => {
-    const first = await desktop();
-    drop(first.ws);
-    const one = await browser();
-    const two = await browser();
-    await answers(one.tunnel, "$a");
-    await answers(two.tunnel, "$a");
-    says(two.tunnel, ["sync", "1"]);
-    says(one.tunnel, ["sync", "1"]);
-    expect(two.ws.close).not.toHaveBeenCalled();
-    expect(sent(one.ws)).toContain(instruction("error", "RDP session taken over by a new connection", "521"));
+  it.each(["earlier", "later"])("belongs to the later of two connections that come for it at once, though guacd lets the %s in first", async (first) => {
+    const left = await desktop();
+    drop(left.ws);
+    const earlier = await browser();
+    const later = await browser();
+    await answers(earlier.tunnel, "$a");
+    await answers(later.tunnel, "$a");
+    for (const { tunnel } of first === "earlier" ? [earlier, later] : [later, earlier]) says(tunnel, ["sync", "1"]);
+    expect(later.ws.close).not.toHaveBeenCalled();
+    expect(sent(later.ws)).toContain(instruction("sync", "1"));
+    expect(sent(earlier.ws)).toContain(instruction("error", "RDP session taken over by a new connection", "521"));
+    expect(left.tunnel.end).toHaveBeenCalledWith(instruction("disconnect"));
+    // Both places the two lost are free again: with this one there is room for two more.
+    await desktop("b");
+    const third = await desktop("c");
+    expect(sent(third.ws)).toContain(instruction("", "$c"));
   });
 
   it("gives its place to a desktop on another server before one that is in use", async () => {

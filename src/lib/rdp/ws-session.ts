@@ -33,7 +33,7 @@ type DesktopTunnel = {
   /** The one address the claim of the ticket checked. */
   address: string;
   phase: "args" | "authorizing" | "ready" | "joining" | "stream";
-  /** The connection whose desktop this one goes on with; none for a new desktop. */
+  /** The connection whose desktop this one is about to go on with; none for a new desktop, and none once it is in. */
   joins?: RdpConnection;
   /** That desktop cannot be joined: a new one is opened instead. False when this tunnel is for a new one already. */
   startAnew: () => boolean;
@@ -106,6 +106,8 @@ function startStream(tunnel: DesktopTunnel, name: string) {
   conn.guacdId = GUACD_ID.test(name) ? name : undefined;
   tunnel.phase = "stream"; conn.markStarted(tunnel.joins);
   conn.audit("server.rdp.connected", tunnel.joins ? { resumed: "true" } : {});
+  // Every return would otherwise hold on to the connection before it, and that one to the one before.
+  tunnel.joins = undefined;
   conn.ws.send(instruction("", name));
 }
 
@@ -131,7 +133,7 @@ function onGuacdInstruction(tunnel: DesktopTunnel, row: string[]) {
   }
   if (tunnel.phase === "joining") {
     const name = tunnel.joins!.guacdId!;
-    if (!conn.takeOver(tunnel.joins)) return;
+    if (!conn.takeOver()) return;
     startStream(tunnel, name);
   }
   // Clipboard and audio streams pass through only when the deployment
@@ -158,13 +160,13 @@ function openGuacdTunnel(conn: RdpConnection, target: RdpTarget, address: string
     socket.removeAllListeners();
     socket.on("error", () => undefined);
     leaveGuacd(socket);
-    if (conn.takeOver(joins)) openGuacdTunnel(conn, target, address);
+    if (conn.takeOver()) openGuacdTunnel(conn, target, address);
     return true;
   };
   const tunnel: DesktopTunnel = { conn, target, address, phase: "args", joins, startAnew };
   const limit = joins ? setTimeout(startAnew, JOIN_LIMIT_MS) : undefined;
   if (joins) joins.feed.release(JOIN_LIMIT_MS); else conn.audit("server.rdp.connecting", { resolvedAddress: address });
-  socket.once("connect", () => { if (!conn.tunnelEnding) socket.write(instruction("select", joins?.guacdId ?? "rdp")); });
+  socket.once("connect", () => { if (!conn.tunnelEnding) socket.write(instruction("select", tunnel.joins?.guacdId ?? "rdp")); });
   // guacd went away (or never answered this connection): the gateway, not Windows.
   socket.on("error", () => conn.close("RDP gateway connection failed", 1011, String(RDP_STATUS_GATEWAY_DOWN)));
   socket.on("close", () => { if (!startAnew()) conn.tunnelClosed(); });

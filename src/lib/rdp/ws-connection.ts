@@ -51,6 +51,8 @@ export type RdpGateway = {
   liveSessions: Map<string, RdpConnection>;
   /** Every connection until it and its desktop are over: a sign-out ends those of its sign-in (see lib/ws/session-signout). */
   connections: Set<RdpConnection>;
+  /** How many connections came so far. */
+  opened: number;
   /** The process goes down: no desktop is kept any more. */
   stopping: boolean;
   /** Authenticates a connection's first frame (the ticket) and opens its desktop (see ./ws-session). */
@@ -96,6 +98,8 @@ export class RdpConnection {
   echoWindowStart = 0;
   echoes = 0;
   readonly openedAt = Date.now();
+  /** Its place in the order in which connections came to this gateway. */
+  private readonly number: number;
   /** When the desktop was opened, by this connection or the one it was taken over from: what the longest session time counts from. */
   private desktopSince = this.openedAt;
   // Session policy (runtime.sshIdleTimeoutSec-style settings, 0 = unlimited)
@@ -145,6 +149,7 @@ export class RdpConnection {
     // remainder of PRE_AUTH_WINDOW_MS (the housekeeping tick enforces that as well).
     this.preAuthTimer = setTimeout(this.expirePreAuth, PRE_AUTH_TICKET_WINDOW_MS);
     this.preAuthTimer.unref?.();
+    this.number = ++gateway.opened;
     gateway.connections.add(this);
     this.timer = setInterval(() => this.tick(), 5000);
     // A "close" follows every error, and decides what becomes of the desktop.
@@ -197,15 +202,16 @@ export class RdpConnection {
   }
 
   /**
-   * From here on the user's desktop on this server is this connection's; the
-   * one that had it leaves. False when a third connection took it meanwhile,
-   * which ends this one.
+   * From here on the user's desktop on this server is this connection's, and
+   * whichever had it leaves. False when a newer one has it already: of two
+   * that come for a desktop at once the later is the one somebody looks at,
+   * whichever guacd lets in first. This one is over then.
    */
-  takeOver(previous?: RdpConnection): boolean {
+  takeOver(): boolean {
     const { gateway } = this, key = this.slotKey!;
     const current = gateway.liveSessions.get(key);
-    if (current && current !== previous) { this.close("RDP session taken over by a new connection", 1000, RDP_STATUS_TAKEN_OVER); return false; }
-    previous?.supersede();
+    if (current && current.number > this.number) { this.close("RDP session taken over by a new connection", 1000, RDP_STATUS_TAKEN_OVER); return false; }
+    current?.supersede();
     gateway.liveSessions.set(key, this);
     return true;
   }

@@ -21,6 +21,7 @@ export function setupRdpWebSocket(server: HttpServer) {
     authedSessions: 0,
     liveSessions: new Map(),
     connections: new Set(),
+    opened: 0,
     stopping: false,
     authenticate: authenticateRdpConnection,
   };
