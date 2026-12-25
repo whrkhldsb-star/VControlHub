@@ -227,9 +227,9 @@ describe("SettingsClient", () => {
     expect(runtimeSection?.querySelector(".md\\:grid-cols-2")).not.toBeNull();
 
     const commandTimeout = screen.getByLabelText("命令执行超时（毫秒）");
-    const fieldCard = commandTimeout.parentElement;
-    // Each field sits in its own well (the shared [data-inset] surface).
-    expect(fieldCard).toHaveAttribute("data-inset");
+    // Each field is a form field of the shared grid, without a box of its own.
+    expect(commandTimeout.closest("[data-form-field]")).not.toBeNull();
+    expect(runtimeSection?.querySelector("[data-inset]")).toBeNull();
   });
 
   it("says the terminal job retention also bounds the jobs AI ops receipts link to", () => {
@@ -276,15 +276,17 @@ describe("SettingsClient", () => {
     }]} />);
 
     expect(screen.getByText(/当前运行值来自数据库设置、环境变量或系统默认值/)).toBeInTheDocument();
-    expect(screen.getByText(/当前运行值：/)).toBeInTheDocument();
-    expect(screen.getByText("45000")).toBeInTheDocument();
-    expect(screen.getByText(/来源：环境变量/)).toBeInTheDocument();
-    expect(screen.getByText(/COMMAND_RECONCILE_INTERVAL_MS/)).toBeInTheDocument();
-    expect(screen.getAllByText(/需重启对应服务/).length).toBeGreaterThan(0);
+    // Under the hint: the range with when a change applies, then the source with its variable.
+    const lines = screen.getByText("COMMAND_RECONCILE_INTERVAL_MS").closest("p")!;
+    expect(lines).toHaveTextContent("5000–3600000 毫秒 · 重启服务后按新间隔安排后台扫描");
+    expect(lines).toHaveTextContent("环境变量 · COMMAND_RECONCILE_INTERVAL_MS");
+    // The field shows the default (60000); the process runs 45000, so that is said too.
+    expect(lines).toHaveTextContent("当前运行值：45000 毫秒");
+    expect(lines).toHaveTextContent("保存后需重启对应服务才会改变已启动进程。");
   });
 
-  it("surfaces latest setting update audit metadata per high-risk section", () => {
-    render(<SettingsClient visibleSectionIds={["runtime", "jobs", "smtp", "telegram"]} settings={{}} settingUpdateMetadata={{
+  it("says who changed a section last, and when, at the left of its footer", () => {
+    render(<SettingsClient visibleSectionIds={["runtime", "jobs", "smtp", "telegram"]} settings={{ "smtp.enabled": "true" }} settingUpdateMetadata={{
       "runtime.commandExecutionTimeoutMs": {
         updatedAt: new Date("2026-06-02T03:04:05Z"),
         actorId: "u1",
@@ -297,10 +299,11 @@ describe("SettingsClient", () => {
       },
     }} />);
 
-    expect(screen.getAllByText("最近修改").length).toBeGreaterThanOrEqual(4);
-    expect(screen.getByText("修改人：Alice Admin")).toBeInTheDocument();
-    expect(screen.getByText("修改人：Ops User")).toBeInTheDocument();
-    expect(screen.getAllByText("修改人：暂无审计记录").length).toBeGreaterThanOrEqual(1);
+    const footer = (id: string) => document.getElementById(id)!.querySelector("[data-card-footer]");
+    expect(footer("runtime")).toHaveTextContent(`最近修改：${formatDateTime(new Date("2026-06-02T03:04:05Z"), "zh")} · Alice Admin`);
+    expect(footer("smtp")).toHaveTextContent(`最近修改：${formatDateTime(new Date("2026-06-01T03:04:05Z"), "zh")} · Ops User`);
+    // Nothing when a section has no record.
+    expect(footer("jobs")).not.toHaveTextContent("最近修改");
   });
 
   it("writes the time of the last change the way the page's language does", () => {
@@ -308,28 +311,47 @@ describe("SettingsClient", () => {
     // English page as well.
     const updatedAt = new Date("2026-06-02T03:04:05Z");
     renderWithLocale(<SettingsClient visibleSectionIds={["smtp", "telegram", "alerts"]} settings={{}} settingUpdateMetadata={{
-      "smtp.enabled": { updatedAt, actorId: "u2", actorName: "Ops User" },
+      "alerts.pushApprovals": { updatedAt, actorId: "u2", actorName: "Ops User" },
     }} />, { locale: "en" });
     expect(formatDateTime(updatedAt, "en")).not.toBe(formatDateTime(updatedAt, "zh"));
-    expect(document.getElementById("smtp")).toHaveTextContent(formatDateTime(updatedAt, "en"));
+    expect(document.getElementById("alerts")).toHaveTextContent(formatDateTime(updatedAt, "en"));
   });
 
-  it("makes disabled SMTP fields visually and behaviorally inactive until SMTP is enabled", async () => {
+  it("shows a channel that is off as its header alone, and its stored values once it is switched on", async () => {
     const user = userEvent.setup();
 
     render(<SettingsClient visibleSectionIds={["smtp", "telegram", "alerts"]} settings={{ "smtp.enabled": "false", "smtp.host": "smtp.example.com", "smtp.port": "587" }} />);
 
-    expect(screen.getByText(/SMTP 未启用，连接参数会保留但不会被用于发送邮件/)).toBeInTheDocument();
-    const smtpHost = screen.getByLabelText("SMTP 服务器");
-    expect(smtpHost).toBeDisabled();
-    expect(smtpHost.parentElement).toHaveClass("opacity-70");
-    expect(screen.getAllByText("启用 SMTP 后可编辑").length).toBeGreaterThan(0);
+    const smtp = within(document.getElementById("smtp")!);
+    expect(smtp.getByText(/SMTP 未启用，连接参数会保留但不会被用于发送邮件/)).toBeInTheDocument();
+    expect(smtp.queryByLabelText("SMTP 服务器")).not.toBeInTheDocument();
+    expect(smtp.queryByRole("button", { name: "保存" })).not.toBeInTheDocument();
+    expect(screen.queryByText("启用 SMTP 后可编辑")).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("switch", { name: "启用 SMTP" }));
+    await user.click(smtp.getByRole("switch", { name: "启用 SMTP" }));
 
-    expect(screen.getByText("SMTP 已启用，告警规则选择 email 渠道时会发送到下方收件人。")).toBeInTheDocument();
-    expect(screen.getByLabelText("SMTP 服务器")).toBeEnabled();
-    expect(screen.getByLabelText("告警收件人")).toBeEnabled();
+    expect(smtp.getByText("SMTP 已启用，告警规则选择 email 渠道时会发送到下方收件人。")).toBeInTheDocument();
+    expect(smtp.getByLabelText("SMTP 服务器")).toHaveValue("smtp.example.com");
+    expect(smtp.getByLabelText("SMTP 服务器")).toBeEnabled();
+    expect(smtp.getByLabelText("告警收件人")).toBeEnabled();
+  });
+
+  it("saves a channel switched off and sends nothing of what it stores", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.patch).mockResolvedValueOnce({ success: true });
+    render(<SettingsClient visibleSectionIds={["smtp"]} settings={{ "smtp.enabled": "true", "smtp.host": "smtp.example.com", "smtp.port": "587", "smtp.from": "ops@example.com" }} />);
+    const smtp = within(document.getElementById("smtp")!);
+
+    await user.click(smtp.getByRole("switch", { name: "启用 SMTP" }));
+    // Off: the fields go, Save stays while the change waits.
+    expect(smtp.queryByLabelText("SMTP 服务器")).not.toBeInTheDocument();
+    await user.click(smtp.getByRole("button", { name: "保存" }));
+
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith("/api/settings", { "smtp.enabled": "false" }));
+    await waitFor(() => expect(smtp.queryByRole("button", { name: "保存" })).not.toBeInTheDocument());
+    // Switched on again, the card still holds what was stored.
+    await user.click(smtp.getByRole("switch", { name: "启用 SMTP" }));
+    expect(smtp.getByLabelText("SMTP 服务器")).toHaveValue("smtp.example.com");
   });
 
   it("validates runtime number bounds before saving", async () => {

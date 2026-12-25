@@ -1,4 +1,3 @@
-import { IconMessage } from "@/components/nav-icons";
 import { parseWeChatService, PUSH_KEY_PATTERN, pushKeyFrom, QQ_OPEN_ID_PATTERN, type WeChatService } from "@/lib/settings/channel-values";
 import type { SectionDef } from "./field-schema-core";
 
@@ -16,14 +15,11 @@ const KEY_HELPERS: Record<WeChatService, string> = {
 export const PUSH_SETTINGS_SECTIONS: SectionDef[] = [
   {
     id: "wechat",
-    icon: IconMessage,
     titleKey: "settingsClient.schema.section.wechat.title",
     descriptionKey: (s) => (isWeChatOff(s) ? "settingsClient.schema.section.wechat.description.disabled" : "settingsClient.schema.section.wechat.description.enabled"),
     badgeKey: (s) => (isWeChatOff(s) ? "settingsClient.schema.badge.disabled" : "settingsClient.schema.badge.enabled"),
     badgeTone: (s) => (isWeChatOff(s) ? "neutral" : "success"),
-    defaultOpen: false,
     asForm: true,
-    layout: "grid-2",
     saveMessageKey: "settingsClient.schema.section.wechat.saveMessage",
     headerSwitchKey: "wechat.enabled",
     testChannel: "wechat",
@@ -48,7 +44,7 @@ export const PUSH_SETTINGS_SECTIONS: SectionDef[] = [
         placeholderKey: "settingsClient.field.wechat.key.placeholder",
         autoComplete: "off",
         disabled: isWeChatOff,
-        helperTextKey: (s) => (isWeChatOff(s) ? "settingsClient.helper.wechat.disabledHint" : KEY_HELPERS[parseWeChatService(s["wechat.service"])]),
+        helperTextKey: (s) => KEY_HELPERS[parseWeChatService(s["wechat.service"])],
         riskLevel: "high",
         validate: (value) => (value && value !== "***" && !PUSH_KEY_PATTERN.test(pushKeyFrom(value)) ? { key: "settingsClient.validate.wechat.key.invalid" } : null),
       },
@@ -56,14 +52,11 @@ export const PUSH_SETTINGS_SECTIONS: SectionDef[] = [
   },
   {
     id: "qq",
-    icon: IconMessage,
     titleKey: "settingsClient.schema.section.qq.title",
     descriptionKey: (s) => (isQqOff(s) ? "settingsClient.schema.section.qq.description.disabled" : "settingsClient.schema.section.qq.description.enabled"),
     badgeKey: (s) => (isQqOff(s) ? "settingsClient.schema.badge.disabled" : "settingsClient.schema.badge.enabled"),
     badgeTone: (s) => (isQqOff(s) ? "neutral" : "success"),
-    defaultOpen: false,
     asForm: true,
-    layout: "grid-2",
     saveMessageKey: "settingsClient.schema.section.qq.saveMessage",
     headerSwitchKey: "qq.enabled",
     testChannel: "qq",
@@ -76,7 +69,7 @@ export const PUSH_SETTINGS_SECTIONS: SectionDef[] = [
         placeholderKey: "settingsClient.field.qq.appId.placeholder",
         autoComplete: "off",
         disabled: isQqOff,
-        helperTextKey: (s) => (isQqOff(s) ? "settingsClient.helper.qq.disabledHint" : "settingsClient.field.qq.appId.helper"),
+        helperTextKey: "settingsClient.field.qq.appId.helper",
         validate: (value) => (/^\d{0,20}$/.test(value.trim()) ? null : { key: "settingsClient.validate.qq.appId.invalid" }),
       },
       {
@@ -86,7 +79,7 @@ export const PUSH_SETTINGS_SECTIONS: SectionDef[] = [
         placeholderKey: "settingsClient.field.qq.appSecret.placeholder",
         autoComplete: "off",
         disabled: isQqOff,
-        helperTextKey: (s) => (isQqOff(s) ? "settingsClient.helper.qq.disabledHint" : "settingsClient.field.qq.appSecret.helper"),
+        helperTextKey: "settingsClient.field.qq.appSecret.helper",
         riskLevel: "high",
       },
       {
@@ -95,7 +88,7 @@ export const PUSH_SETTINGS_SECTIONS: SectionDef[] = [
         type: "textarea",
         placeholderKey: "settingsClient.field.qq.openId.placeholder",
         disabled: isQqOff,
-        helperTextKey: (s) => (isQqOff(s) ? "settingsClient.helper.qq.disabledHint" : "settingsClient.field.qq.openId.helper"),
+        helperTextKey: "settingsClient.field.qq.openId.helper",
         validate: (value) => {
           const invalid = value.split(/[\n,;，；]+/).map((id) => id.trim()).filter(Boolean).find((id) => !QQ_OPEN_ID_PATTERN.test(id));
           return invalid ? { key: "settingsClient.validate.qq.openId.invalid", params: { invalid } } : null;

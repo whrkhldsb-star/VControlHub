@@ -4,7 +4,7 @@
  * 重点：
  *  - riskLevel: low 不渲染 badge, medium/high 渲染 + role="img" via aria-label
  *  - rollbackable: 推断 (有 defaultValue 且非 password) + 显式 false 关闭
- *  - 恢复默认按钮: 当前已是 defaultValue 时禁用, 避免无操作
+ *  - 恢复默认按钮: 只在会改变什么时出现 (当前已是 defaultValue 或为空时不显示)
  */
 
 import { describe, expect, it, vi } from "vitest";
@@ -104,30 +104,14 @@ describe("FieldRollbackButton", () => {
     expect(screen.queryByRole("button", { name: /恢复/ })).toBeNull();
   });
 
-  it("cannot be used when the value already equals the default", () => {
-    wrap(
-      <FieldRollbackButton
-        field={makeField()}
-        value="默认值"
-        onChange={() => {}}
-        disabled={false}
-              />,
-    );
-    const btn = screen.getByRole("button", { name: /恢复/ });
-    expect(btn).toHaveAttribute("aria-disabled", "true");
+  it("is not offered when the value already equals the default", () => {
+    wrap(<FieldRollbackButton field={makeField()} value="默认值" onChange={() => {}} disabled={false} />);
+    expect(screen.queryByRole("button", { name: /恢复/ })).toBeNull();
   });
 
-  it("cannot be used when the value is empty (treats empty as 'no value yet')", () => {
-    wrap(
-      <FieldRollbackButton
-        field={makeField()}
-        value=""
-        onChange={() => {}}
-        disabled={false}
-              />,
-    );
-    const btn = screen.getByRole("button", { name: /恢复/ });
-    expect(btn).toHaveAttribute("aria-disabled", "true");
+  it("is not offered when the value is empty (treats empty as 'no value yet')", () => {
+    wrap(<FieldRollbackButton field={makeField()} value="" onChange={() => {}} disabled={false} />);
+    expect(screen.queryByRole("button", { name: /恢复/ })).toBeNull();
   });
 
   it("calls onChange with defaultValue when clicked", async () => {

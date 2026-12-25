@@ -14,7 +14,6 @@ import { ButtonLink } from "@/components/action-button";
 import { AlertChannelUse } from "@/components/alert-channel-use";
 import { QqBindingPanel } from "./qq-binding-panel";
 import { ChannelTestPanel, TurnstileProbe } from "./settings-section-extras";
-import { useSettingsNavigation } from "./settings-navigation";
 import { TURNSTILE_KEYS, useSettingsEditor } from "./use-settings-editor";
 
 type Props = {
@@ -24,7 +23,6 @@ type Props = {
   /** The sections of the tab on screen. */
   visibleSectionIds: string[];
   onPendingChange?: (count: number) => void;
-  reveal?: { id: string } | null;
 };
 
 export function SettingsClient({
@@ -33,7 +31,6 @@ export function SettingsClient({
   settingUpdateMetadata = {},
   visibleSectionIds,
   onPendingChange,
-  reveal,
 }: Props) {
   const { t } = useI18n();
   const {
@@ -42,7 +39,6 @@ export function SettingsClient({
     turnstileProbeRound, turnstileToken, setTurnstileToken, needsTurnstileProbe,
   } = useSettingsEditor(initialSettings);
   useEffect(() => { onPendingChange?.(pendingCount); }, [onPendingChange, pendingCount]);
-  const { openSections, handleToggle } = useSettingsNavigation(reveal);
   // Per-section diff-pill expanded state
   const [expandedDiffs, setExpandedDiffs] = useState<Record<string, boolean>>({});
   const runtimeSummaryByKey = useMemo(
@@ -53,13 +49,11 @@ export function SettingsClient({
   const visibleSchema = SETTINGS_SCHEMA.filter((s) => visibleSectionIds.includes(s.id));
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {visibleSchema.map((section) => (
         <SchemaDrivenSection
           key={section.id}
           section={section}
-          open={openSections[section.id] ?? section.defaultOpen}
-          onToggle={handleToggle(section.id)}
           settings={settings}
           initialSettings={baselineSettings}
           updateField={updateField}

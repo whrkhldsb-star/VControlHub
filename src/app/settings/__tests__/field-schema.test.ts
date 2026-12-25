@@ -147,11 +147,10 @@ describe("SMTP dynamic schema", () => {
     expect(hostField.disabled?.(enabledSettings)).toBe(false);
   });
 
-  it("swaps the helperTextKey for the port field based on smtp.enabled", () => {
+  it("says the same about the port whether smtp is on or off", () => {
+    // A channel that is off shows only its header: no hint says its fields can be edited later.
     const portField = smtp.fields.find((f) => f.key === "smtp.port")!;
-    const helperFn = portField.helperTextKey as (s: Record<string, string>) => string | undefined;
-    expect(helperFn(baseSettings)).toBe("settingsClient.helper.smtp.disabledHint");
-    expect(helperFn(enabledSettings)).toBe("settingsClient.field.smtp.port.helper.enabled");
+    expect(portField.helperTextKey).toBe("settingsClient.field.smtp.port.helper.enabled");
   });
 
   it("validates alert recipients with a mix of separators", () => {

@@ -1,5 +1,4 @@
 import { isValidEmail, parseInteger, type FieldValidationError, type SectionDef } from "./field-schema-core";
-import { IconArchive, IconBot, IconDashboard } from "@/components/nav-icons";
 import { OFFSITE_RETENTION_DAYS, OFFSITE_WINDOW_HOUR } from "@/lib/settings/field-predicates";
 import { offsiteBucketFieldProblem, offsiteEndpointFieldProblem, offsitePathPrefixFieldProblem } from "@/lib/settings/offsite-fields";
 
@@ -15,10 +14,8 @@ function offsiteWholeNumber(value: string, min: number, max: number): FieldValid
 export const DASHBOARD_SETTINGS_SECTIONS: SectionDef[] = [
   {
     id: "dashboard",
-    icon: IconDashboard,
     titleKey: "settingsClient.schema.section.dashboard.title",
     descriptionKey: "settingsClient.schema.section.dashboard.description",
-    defaultOpen: false,
     saveMessageKey: "settingsClient.schema.section.dashboard.saveMessage",
     fields: [
       {
@@ -35,16 +32,13 @@ export const DASHBOARD_SETTINGS_SECTIONS: SectionDef[] = [
 export const OFFSITE_SETTINGS_SECTIONS: SectionDef[] = [
   {
     id: "offsite",
-    icon: IconArchive,
     titleKey: "settingsClient.schema.section.offsite.title",
     descriptionKey: (s) => (s["offsite.enabled"] === "true"
       ? "settingsClient.schema.section.offsite.description.enabled"
       : "settingsClient.schema.section.offsite.description.disabled"),
     badgeKey: (s) => (s["offsite.enabled"] === "true" ? "settingsClient.schema.badge.enabled" : "settingsClient.schema.badge.disabled"),
     badgeTone: (s) => (s["offsite.enabled"] === "true" ? "success" : "neutral"),
-    defaultOpen: false,
     asForm: true,
-    layout: "grid-2",
     headerSwitchKey: "offsite.enabled",
     noticeBannerKey: "settingsClient.schema.section.offsite.noticeBanner",
     saveMessageKey: "settingsClient.schema.section.offsite.saveMessage",
@@ -150,14 +144,12 @@ export const OFFSITE_SETTINGS_SECTIONS: SectionDef[] = [
 export const AI_OPS_SETTINGS_SECTIONS: SectionDef[] = [
   {
     id: "aiOps",
-    icon: IconBot,
     titleKey: "settingsClient.schema.section.aiOps.title",
     descriptionKey: (s) => (s["ai.ops.mode"] === "autonomous"
       ? "settingsClient.schema.section.aiOps.description.autonomous"
       : "settingsClient.schema.section.aiOps.description.recommendation"),
     badgeKey: (s) => (s["ai.ops.mode"] === "autonomous" ? "settingsClient.schema.badge.aiOps.autonomous" : "settingsClient.schema.badge.aiOps.recommendation"),
     badgeTone: (s) => (s["ai.ops.mode"] === "autonomous" ? "warning" : "accent"),
-    defaultOpen: false,
     saveMessageKey: "settingsClient.schema.section.aiOps.saveMessage",
     fields: [
       {

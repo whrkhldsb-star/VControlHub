@@ -64,25 +64,23 @@ test("inventory filters span all pages and keyboard tabs have named panels", asy
   await expect(page.getByRole("tabpanel")).toHaveAccessibleName(/命令下发|command/i);
 });
 
-test("settings bookmarks, drafts and mobile category navigation remain consistent", async ({ page }) => {
-  await page.goto("/settings#platform");
+test("settings bookmarks, drafts and the tab strip on a phone remain consistent", async ({ page }) => {
+  // A section's address opens its tab and brings its card into view: config export/import is the platform tab's last card.
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await page.goto("/settings#system-config");
+  await expect(page.getByRole("tab", { name: /平台与外观|Platform & appearance/ })).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#system-config")).toBeInViewport();
+  // No rail and no chooser of sections beside the tab strip.
+  await expect(page.getByRole("combobox", { name: /分类|categor/i })).toHaveCount(0);
   const name = page.getByLabel(/平台名称|Platform name/);
-  await expect(name).toBeVisible();
   await name.fill("UI unsaved draft");
   // The draft survives a visit to another tab; the platform name lives under "Platform & appearance".
   await page.getByRole("tab", { name: /个人偏好|Personal/ }).click();
   await expect(name).toBeHidden();
   await page.getByRole("tab", { name: /平台与外观|Platform & appearance/ }).click();
   await expect(name).toHaveValue("UI unsaved draft");
-  // Between a phone and a desktop the section list of the tab is a select; config export/import is its last section.
-  await page.setViewportSize({ width: 768, height: 1024 });
-  const sections = page.getByRole("combobox", { name: /分类|categor/i });
-  await sections.selectOption("system-config");
-  await expect(page).toHaveURL(/#system-config$/);
-  await expect(page.locator("#system-config")).toBeInViewport();
-  // A phone has the sections one after another, and one button that lists the tabs its strip cannot show at once.
+  // A phone has the cards one after another, and one button that lists the tabs its strip cannot show at once.
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(sections).toBeHidden();
   await page.getByRole("button", { name: /^(?:全部栏目|All sections)$/ }).click();
   await page.getByRole("menuitemradio", { name: /个人偏好|Personal/ }).click();
   await expect(page.getByRole("tab", { name: /个人偏好|Personal/ })).toHaveAttribute("aria-selected", "true");

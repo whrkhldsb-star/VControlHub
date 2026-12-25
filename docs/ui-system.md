@@ -214,7 +214,8 @@ Field labels use `UI_LABEL` (= `ui-label`).
 
 ### Forms and data
 
-- **`FormField`** (label, hint, error, wiring of `aria-describedby`),
+- **`FormField`** (label, hint, error, wiring of `aria-describedby`; `mark`
+  beside the label, outside its name; `actions` at the end of the label row),
   **`FormGrid`**, **`CheckboxField`**, **`Switch`**, **`SegmentedTabs`**
   (`variant="underline"` for page tabs, `"pills"` for filters) and
   **`TabNav`**, the same tabs as links between pages; both share
@@ -238,6 +239,12 @@ Field labels use `UI_LABEL` (= `ui-label`).
 - A panel's commands and filters sit in the panel they act on (the scan
   history's filters in the history), and a refusal is said in the panel
   where it was asked for, not at the foot of the page.
+- A settings form is a `Card` (the AI ops and status page settings, every
+  section of `/settings`): its fields in a `FormGrid` without boxes; in a
+  field's label row the reset, only when it would change something, and
+  its risk as a small icon; a section's own on/off `Switch` in the card's
+  `actions`, the card only its header while off; in the `footer` the last
+  change at the left and Save at the right.
 - **`KeyValueList`** — label/value pairs (`columns`, `layout="inline"`,
   `mono` for hosts and ids, `wide` for long values, an em dash when empty).
 - Tables inside `PageShell` are styled globally; write plain `<table>` markup.
@@ -295,7 +302,7 @@ banner is not in that sum, and it pushes the page's foot off the screen.
 - Use icons with accessible names or tooltips for utilities, selects for
   option sets, switches for booleans and labelled inputs for values.
 - Every tab controls a named panel and supports arrow / Home / End keys.
-- Preserve unsaved settings while changing categories; changing the URL must
+- Preserve unsaved settings while changing tabs; changing the URL must
   preserve framework history state. Permission checks also apply to bookmarks.
 - Cancel obsolete requests and delayed UI actions on navigation or unmount.
   Validate probe response bodies before showing a successful state.
@@ -371,8 +378,7 @@ banner is not in that sum, and it pushes the page's foot off the screen.
   symbol characters (⚠ ▶ ✓ ⬇ ⭐ × ↑) are not icons: they are drawn differently
   on each system and do not follow the theme. A direction beside a number
   (received / sent, input / output) is an `ArrowDown` / `ArrowUp` icon with
-  the word for screen readers (`sr-only`) and as the title. A settings
-  section names its icon with a `nav-icons` glyph.
+  the word for screen readers (`sr-only`) and as the title.
 - A link to a page of the application is a `Link` or a `ButtonLink`. A plain
   `<a>` is for files, exports and streams under `/api`, for another site
   (`external`), and for a jump within the page.

@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { PageShell, PageHeader } from "@/components/page-shell";
-import { Chip, InlineLoading, Notice, Switch } from "@/components/ui-primitives";
-import { Bell, Home, LayoutDashboard, Radio, RefreshCw, User } from "@/components/icons";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { Card, PageShell, PageHeader } from "@/components/page-shell";
+import { FormGrid, InlineLoading, Notice, Switch } from "@/components/ui-primitives";
+import { UI_INPUT } from "@/lib/ui/classes";
 import { useToast } from "@/components/toast-provider";
 import { api } from "@/lib/http/api-client";
 import { getErrorMessage } from "@/lib/http/error-message";
@@ -46,37 +46,7 @@ function widgetLabel(t: (key: string, vars?: Record<string, string | number>) =>
   return t(WIDGET_KEYS[value] ?? "preferencesPage.widget.serverStatus");
 }
 
-
-/** Section card — extracted to module top to avoid re-creation on every render */
-function Section({
-  summaryId,
-  children,
-}: {
-  summaryId: Exclude<PreferencesCategorySummaryId, "personal-preferences">;
-  children: React.ReactNode;
-}) {
-  const { t } = useI18n();
-  const summary = PREFERENCES_CATEGORY_SUMMARIES.find((item) => item.id === summaryId);
-  const title = summary ? t(summary.title) : summaryId;
-  const subtitle = summary ? t(summary.subtitle) : "";
-  return (
-    <section id={summaryId} className="scroll-mt-28 border-b border-[var(--border)] pb-6">
-      <div className="space-y-4 py-3">
-        <div className="flex flex-col gap-1 border-b border-[var(--border-subtle)] pb-3">
-          <h2 className="ui-title-section flex flex-wrap items-center gap-2">
-            {summary?.icon && <span aria-hidden>{summary.icon}</span>}
-            <span>{title}</span>
-          </h2>
-          {subtitle && <p className="text-xs leading-5 text-[var(--text-muted)]">{subtitle}</p>}
-        </div>
-        <div className="space-y-3">{children}</div>
-      </div>
-    </section>
-  );
-}
-
 type PreferencesCategorySummaryId =
-  | "personal-preferences"
   | "preferences-default-page"
   | "preferences-dashboard-widgets"
   | "preferences-notifications"
@@ -86,83 +56,50 @@ type PreferencesCategorySummaryId =
 
 export type PreferencesCategorySummary = {
   id: PreferencesCategorySummaryId;
-  icon: ReactNode;
   title: string;
   subtitle: string;
 };
 
+/** The cards of the personal tab, in reading order; their ids are addresses (`/settings#preferences-rdp-probe`). */
 export const PREFERENCES_CATEGORY_SUMMARIES: PreferencesCategorySummary[] = [
-  {
-    id: "personal-preferences",
-    icon: <User size={18} />,
-    title: "preferencesPage.category.personal.title",
-    subtitle: "preferencesPage.category.personal.subtitle",
-  },
-  {
-    id: "preferences-default-page",
-    icon: <Home size={18} />,
-    title: "preferencesPage.category.defaultPage.title",
-    subtitle: "preferencesPage.category.defaultPage.subtitle",
-  },
-  {
-    id: "preferences-dashboard-widgets",
-    icon: <LayoutDashboard size={18} />,
-    title: "preferencesPage.category.dashboardWidgets.title",
-    subtitle: "preferencesPage.category.dashboardWidgets.subtitle",
-  },
-  {
-    id: "preferences-notifications",
-    icon: <Bell size={18} />,
-    title: "preferencesPage.category.notifications.title",
-    subtitle: "preferencesPage.category.notifications.subtitle",
-  },
-  {
-    id: "preferences-auto-refresh",
-    icon: <RefreshCw size={18} />,
-    title: "preferencesPage.category.autoRefresh.title",
-    subtitle: "preferencesPage.category.autoRefresh.subtitle",
-  },
-  {
-    id: "preferences-auto-probe",
-    icon: <Radio size={18} />,
-    title: "preferencesPage.category.autoProbe.title",
-    subtitle: "preferencesPage.category.autoProbe.subtitle",
-  },
-  {
-    id: "preferences-rdp-probe",
-    icon: <Radio size={18} />,
-    title: "preferencesPage.category.rdpProbe.title",
-    subtitle: "preferencesPage.category.rdpProbe.subtitle",
-  },
+  { id: "preferences-default-page", title: "preferencesPage.category.defaultPage.title", subtitle: "preferencesPage.category.defaultPage.subtitle" },
+  { id: "preferences-auto-refresh", title: "preferencesPage.category.autoRefresh.title", subtitle: "preferencesPage.category.autoRefresh.subtitle" },
+  { id: "preferences-dashboard-widgets", title: "preferencesPage.category.dashboardWidgets.title", subtitle: "preferencesPage.category.dashboardWidgets.subtitle" },
+  { id: "preferences-notifications", title: "preferencesPage.category.notifications.title", subtitle: "preferencesPage.category.notifications.subtitle" },
+  { id: "preferences-auto-probe", title: "preferencesPage.category.autoProbe.title", subtitle: "preferencesPage.category.autoProbe.subtitle" },
+  { id: "preferences-rdp-probe", title: "preferencesPage.category.rdpProbe.title", subtitle: "preferencesPage.category.rdpProbe.subtitle" },
 ];
 
-/** Toggle switch — extracted to module top to avoid re-creation on every render */
+/** A card of the personal tab, titled like every settings section. */
+function PreferenceCard({ summaryId, children }: { summaryId: PreferencesCategorySummaryId; children: ReactNode }) {
+  const { t } = useI18n();
+  const summary = PREFERENCES_CATEGORY_SUMMARIES.find((item) => item.id === summaryId)!;
+  return <Card as="section" id={summaryId} padding="lg" title={t(summary.title)} description={t(summary.subtitle)}>{children}</Card>;
+}
+
+/** One row of label and switch; rows of a card are divided by hairlines. */
 function Toggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
-  const sanitizedId = `preference-toggle-${hashLabel(label)}`;
+  const id = useId();
   return (
-    <div className="flex items-center justify-between gap-3 border-b border-[var(--border-subtle)] py-3 last:border-0">
-      <span id={`${sanitizedId}-label`} className="text-sm text-[var(--text-secondary)]">
-        {label}
-      </span>
-      <Switch
-        id={sanitizedId}
-        label={label}
-        checked={checked}
-        onCheckedChange={onChange}
-      />
+    <div className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
+      <label htmlFor={id} className="text-sm text-[var(--text-secondary)]">{label}</label>
+      <Switch id={id} label={label} checked={checked} onCheckedChange={onChange} />
     </div>
   );
 }
 
-function hashLabel(label: string): string {
-  // FNV-1a 32-bit — 稳定、轻量、零依赖。足够给 label → id 散列用。
-  let h = 0x811c9dc5;
-  for (let i = 0; i < label.length; i++) {
-    h ^= label.charCodeAt(i);
-    h = Math.imul(h, 0x01000193);
-  }
-  // 转无符号 + 8 位 hex
-  return (h >>> 0).toString(16).padStart(8, "0");
+/** How often something is asked: half a card wide, like the default page beside it. */
+function IntervalSelect({ label, value, options, disabled, onChange }: {
+  label: string; value: number; options: readonly { value: number }[]; disabled?: boolean; onChange: (value: number) => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <FormGrid>
+      <select aria-label={label} className={UI_INPUT} value={value} disabled={disabled} onChange={(event) => onChange(Number(event.target.value))}>
+        {options.map((option) => <option key={option.value} value={option.value}>{getRefreshIntervalLabel(option.value, t)}</option>)}
+      </select>
+    </FormGrid>
+  );
 }
 
 export function PreferencesSettingsContent({
@@ -336,90 +273,54 @@ export function PreferencesSettingsContent({
         </Notice>
       ) : null}
 
-      <div id="personal-preferences" className="space-y-4 max-w-2xl scroll-mt-24">
-        <Section summaryId="preferences-default-page">
-          <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
-            {allowedDefaultPageOptions.map((value) => (
-              <Chip
-                key={value}
-                selected={prefs.defaultPage === value}
-                onClick={() => save({ defaultPage: value })}
-              >
-                {pageLabel(t, value)}
-              </Chip>
-            ))}
-          </div>
-        </Section>
+      <div id="personal-preferences" className="grid min-w-0 gap-5 xl:grid-cols-2">
+        <PreferenceCard summaryId="preferences-default-page">
+          <FormGrid>
+            <select aria-label={t("preferencesPage.category.defaultPage.title")} className={UI_INPUT} value={prefs.defaultPage}
+              onChange={(event) => save({ defaultPage: event.target.value as DefaultPageOption })}>
+              {allowedDefaultPageOptions.map((value) => <option key={value} value={value}>{pageLabel(t, value)}</option>)}
+            </select>
+          </FormGrid>
+        </PreferenceCard>
 
-        <Section summaryId="preferences-dashboard-widgets">
-          <div className="space-y-2">
+        <PreferenceCard summaryId="preferences-auto-refresh">
+          <div className="space-y-3">
+            <IntervalSelect label={t("preferencesPage.category.autoRefresh.title")} value={prefs.autoRefreshInterval} options={REFRESH_INTERVAL_OPTIONS}
+              onChange={(value) => save({ autoRefreshInterval: value })} />
+            <p className="text-xs leading-5 text-[var(--text-muted)]">{t("preferencesPage.hint.autoRefresh")}</p>
+          </div>
+        </PreferenceCard>
+
+        <PreferenceCard summaryId="preferences-dashboard-widgets">
+          <div className="divide-y divide-[var(--border-subtle)]">
             {(Object.keys(WIDGET_KEYS) as DashboardWidgetId[]).map((value) => (
-              <Toggle
-                key={value}
-                label={widgetLabel(t, value)}
-                checked={prefs.dashboardWidgets.includes(value)}
-                onChange={() => toggleWidget(value)}
-              />
+              <Toggle key={value} label={widgetLabel(t, value)} checked={prefs.dashboardWidgets.includes(value)} onChange={() => toggleWidget(value)} />
             ))}
           </div>
-        </Section>
+        </PreferenceCard>
 
-        <Section summaryId="preferences-notifications">
-          <Toggle label={t("preferencesPage.toggle.notifications")} checked={prefs.notificationsEnabled} onChange={(v) => save({ notificationsEnabled: v })} />
-          <Toggle label={t("preferencesPage.toggle.notificationSound")} checked={prefs.notificationSound} onChange={(v) => save({ notificationSound: v })} />
-        </Section>
-
-        <Section summaryId="preferences-auto-refresh">
-          <div className="flex flex-wrap gap-2">
-            {REFRESH_INTERVAL_OPTIONS.map((opt) => (
-              <Chip
-                key={opt.value}
-                selected={prefs.autoRefreshInterval === opt.value}
-                onClick={() => save({ autoRefreshInterval: opt.value })}
-              >
-                {getRefreshIntervalLabel(opt.value, t)}
-              </Chip>
-            ))}
+        <PreferenceCard summaryId="preferences-notifications">
+          <div className="divide-y divide-[var(--border-subtle)]">
+            <Toggle label={t("preferencesPage.toggle.notifications")} checked={prefs.notificationsEnabled} onChange={(v) => save({ notificationsEnabled: v })} />
+            <Toggle label={t("preferencesPage.toggle.notificationSound")} checked={prefs.notificationSound} onChange={(v) => save({ notificationSound: v })} />
           </div>
-          <p className="text-xs leading-5 text-[var(--text-muted)]">{t("preferencesPage.hint.autoRefresh")}</p>
-        </Section>
+        </PreferenceCard>
 
-        <Section summaryId="preferences-auto-probe">
-          <Toggle
-            label={t("preferencesPage.toggle.autoProbe")}
-            checked={prefs.autoProbeEnabled}
-            onChange={(v) => save({ autoProbeEnabled: v })}
-          />
-          <div className="flex flex-wrap gap-2">
-            {AUTO_PROBE_INTERVAL_OPTIONS.map((opt) => (
-              <Chip
-                key={opt.value}
-                selected={prefs.autoProbeIntervalSec === opt.value}
-                onClick={() => {
-                  if (!prefs.autoProbeEnabled) return;
-                  save({ autoProbeIntervalSec: opt.value });
-                }}
-                disabled={!prefs.autoProbeEnabled}
-              >
-                {getRefreshIntervalLabel(opt.value, t)}
-              </Chip>
-            ))}
+        <PreferenceCard summaryId="preferences-auto-probe">
+          <div className="space-y-3">
+            <Toggle label={t("preferencesPage.toggle.autoProbe")} checked={prefs.autoProbeEnabled} onChange={(v) => save({ autoProbeEnabled: v })} />
+            <IntervalSelect label={t("preferencesPage.category.autoProbe.title")} value={prefs.autoProbeIntervalSec} options={AUTO_PROBE_INTERVAL_OPTIONS}
+              disabled={!prefs.autoProbeEnabled} onChange={(value) => save({ autoProbeIntervalSec: value })} />
+            <p className="text-xs leading-5 text-[var(--text-muted)]">{t("preferencesPage.hint.autoProbe")}</p>
           </div>
-          <p className="text-xs leading-5 text-[var(--text-muted)]">
-            {t("preferencesPage.hint.autoProbe")}
-          </p>
-        </Section>
+        </PreferenceCard>
 
-        <Section summaryId="preferences-rdp-probe">
-          <Toggle
-            label={t("preferencesPage.toggle.rdpProbe")}
-            checked={prefs.rdpAutoProbe}
-            onChange={(v) => save({ rdpAutoProbe: v })}
-          />
-          <p className="text-xs leading-5 text-[var(--text-muted)]">
-            {t("preferencesPage.hint.rdpProbe")}
-          </p>
-        </Section>
+        <PreferenceCard summaryId="preferences-rdp-probe">
+          <div className="space-y-3">
+            <Toggle label={t("preferencesPage.toggle.rdpProbe")} checked={prefs.rdpAutoProbe} onChange={(v) => save({ rdpAutoProbe: v })} />
+            <p className="text-xs leading-5 text-[var(--text-muted)]">{t("preferencesPage.hint.rdpProbe")}</p>
+          </div>
+        </PreferenceCard>
       </div>
     </>
   );

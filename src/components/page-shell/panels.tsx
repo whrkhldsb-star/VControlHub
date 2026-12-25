@@ -72,9 +72,11 @@ export function Card({
   as?: "div" | "section" | "article" | "li";
 } & Omit<HTMLAttributes<HTMLElement>, "title">) {
   const hasHeader = title != null || description != null || actions != null;
+  // A card that is only its header (a section switched off) keeps the same space above and below it.
+  const headerOnly = (children == null || children === false) && !footer;
   return (
     <Element data-card className={[CARD_PADDING[padding], className].filter(Boolean).join(" ") || undefined} {...rest}>
-      {hasHeader ? <PanelHeader data-card-header className="mb-3" title={title} description={description} actions={actions} /> : null}
+      {hasHeader ? <PanelHeader data-card-header className={headerOnly ? undefined : "mb-3"} title={title} description={description} actions={actions} /> : null}
       {children}
       {footer ? (
         <div data-card-footer className={`${CARD_FOOTER_BLEED[padding]} mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-[var(--border-subtle)] py-3`}>

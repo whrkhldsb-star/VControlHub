@@ -1,6 +1,5 @@
 import { numberField, runtimeNumber, validateLogoUrl, type SectionDef } from "./field-schema-core";
 import { PASSWORD_MIN_LENGTH } from "@/lib/settings/field-predicates";
-import { IconGlobe, IconKey, IconSliders } from "@/components/nav-icons";
 
 /** These numbers stand without a sentence of their own: what they mean is in their name and the line below the box. */
 const shortNumber = (...field: Parameters<typeof runtimeNumber>) => ({ ...runtimeNumber(...field), helperTextKey: undefined });
@@ -8,10 +7,8 @@ const shortNumber = (...field: Parameters<typeof runtimeNumber>) => ({ ...runtim
 export const BASE_SETTINGS_SECTIONS: SectionDef[] = [
   {
     id: "platform",
-    icon: IconGlobe,
     titleKey: "settingsClient.schema.section.platform.title",
     descriptionKey: "settingsClient.schema.section.platform.description",
-    defaultOpen: true,
     saveMessageKey: "settingsClient.schema.section.platform.saveMessage",
     fields: [
       {
@@ -56,10 +53,8 @@ export const BASE_SETTINGS_SECTIONS: SectionDef[] = [
   },
   {
     id: "password",
-    icon: IconKey,
     titleKey: "settingsClient.schema.section.password.title",
     descriptionKey: "settingsClient.schema.section.password.description",
-    defaultOpen: true,
     saveMessageKey: "settingsClient.schema.section.password.saveMessage",
     fields: [
       runtimeNumber("session.timeout", "high"),
@@ -71,12 +66,8 @@ export const BASE_SETTINGS_SECTIONS: SectionDef[] = [
   },
   {
     id: "runtime",
-    icon: IconSliders,
     titleKey: "settingsClient.schema.section.runtime.title",
     descriptionKey: "settingsClient.schema.section.runtime.description",
-    badgeKey: "settingsClient.schema.section.runtime.badge",
-    defaultOpen: false,
-    layout: "grid-2",
     noticeBannerKey: "settingsClient.schema.section.runtime.noticeBanner",
     saveMessageKey: "settingsClient.schema.section.runtime.saveMessage",
     fields: [

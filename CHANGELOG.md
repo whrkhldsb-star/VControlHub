@@ -4,6 +4,7 @@ All notable changes to VControlHub are documented here. Versions follow Semantic
 
 ## [Unreleased]
 
+- **Settings look like the other pages.** Every group of settings is a card like those of the other pages, under the tabs and over the whole width; the second navigation at the left, the folding and the box around every single field are gone. A channel that is switched off is one line with its switch, and shows its fields once it is on. The last change stands at the foot of the card, beside Save.
 - **Windows servers are offered the native Agent of 0.2.12.** It is the one of 0.2.11 without the update channel nobody could use.
 - **A Windows server shows no load average any more.** Windows has none, and the pages said 0.00.
 - **The public board shows no latency measured days ago.** A server that reports through its Agent is not probed; its page showed the last probe as current, beside an empty chart that said there had been none.

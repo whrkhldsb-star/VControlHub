@@ -42,7 +42,7 @@ A component a second page folder needs moves here, into a folder of its domain
 
 - `StatusBadge` — state of a thing (pill with dot). `Badge` — tag or label.
 - `Notice` — inline message (`tone`, `title`, `action`, dismiss) — the only tinted message box.
-- `FormField`, `FormGrid`, `CheckboxField`, `Switch`, `SegmentedTabs` (`underline` | `pills`), `TabNav` (link tabs), `SideNav`, `SplitPane`.
+- `FormField`, `FormGrid`, `CheckboxField`, `Switch`, `SegmentedTabs` (`underline` | `pills`), `TabNav` (link tabs).
 - `Spinner`, `InlineLoading`, `ProgressBar`; skeletons in `skeleton.tsx`.
 - `KeyValueList` — label/value pairs (`columns`, `layout`, `mono`, `wide`).
 - `Pagination` (`pagination.tsx`) — the pages of a list: `onPageChange` where the list turns them itself, `pageHref` (its address without a page) for one the server renders; `PaginatedList` shows a list that is all in the browser a page at a time.

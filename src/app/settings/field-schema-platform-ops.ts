@@ -1,16 +1,12 @@
-import { numberField, runtimeNumber, type FieldDef, type SectionDef } from "./field-schema-core";
+import { AI_POLICY_EDITABLE, numberField, runtimeNumber, type FieldDef, type SectionDef } from "./field-schema-core";
 import { DEFAULT_APPROVAL_POLICIES as defaults } from "@/lib/settings/command-policy";
 import { FULL_AUTO_TTL_MINUTES, validFullAutoTtl } from "@/lib/settings/field-predicates";
-import { IconFolder, IconGauge, IconHistory, IconListChecks, IconLock, IconSiren, IconSparkles } from "@/components/nav-icons";
 
 export const SECURITY_POLICY_SETTINGS_SECTIONS: SectionDef[] = [
   {
     id: "securityPolicy",
-    icon: IconLock,
     titleKey: "settingsClient.schema.section.securityPolicy.title",
     descriptionKey: "settingsClient.schema.section.securityPolicy.description",
-    defaultOpen: true,
-    layout: "grid-2",
     saveMessageKey: "settingsClient.schema.section.securityPolicy.saveMessage",
     fields: [
       runtimeNumber("security.loginLockoutClientFailures", "high"),
@@ -60,11 +56,8 @@ export const SECURITY_POLICY_SETTINGS_SECTIONS: SectionDef[] = [
 export const OPERATIONS_SETTINGS_SECTIONS: SectionDef[] = [
   {
     id: "jobs",
-    icon: IconListChecks,
     titleKey: "settingsClient.schema.section.jobs.title",
     descriptionKey: "settingsClient.schema.section.jobs.description",
-    defaultOpen: true,
-    layout: "grid-2",
     saveMessageKey: "settingsClient.schema.section.jobs.saveMessage",
     fields: [
       runtimeNumber("jobs.defaultMaxAttempts"),
@@ -76,11 +69,8 @@ export const OPERATIONS_SETTINGS_SECTIONS: SectionDef[] = [
 export const ALERT_SETTINGS_SECTIONS: SectionDef[] = [
   {
     id: "alerts",
-    icon: IconSiren,
     titleKey: "settingsClient.schema.section.alerts.title",
     descriptionKey: "settingsClient.schema.section.alerts.description",
-    defaultOpen: true,
-    layout: "grid-2",
     saveMessageKey: "settingsClient.schema.section.alerts.saveMessage",
     fields: [
       runtimeNumber("alerts.defaultEscalationMinutes"),
@@ -100,11 +90,8 @@ export const ALERT_SETTINGS_SECTIONS: SectionDef[] = [
 export const STORAGE_SETTINGS_SECTIONS: SectionDef[] = [
   {
     id: "storage",
-    icon: IconFolder,
     titleKey: "settingsClient.schema.section.storage.title",
     descriptionKey: "settingsClient.schema.section.storage.description",
-    defaultOpen: true,
-    layout: "grid-2",
     saveMessageKey: "settingsClient.schema.section.storage.saveMessage",
     fields: [
       runtimeNumber("storage.uploadMaxBytes", "high"),
@@ -118,11 +105,8 @@ export const STORAGE_SETTINGS_SECTIONS: SectionDef[] = [
 export const MONITORING_SETTINGS_SECTIONS: SectionDef[] = [
   {
     id: "monitoring",
-    icon: IconGauge,
     titleKey: "settingsClient.schema.section.monitoring.title",
     descriptionKey: "settingsClient.schema.section.monitoring.description",
-    defaultOpen: true,
-    layout: "grid-2",
     noticeBannerKey: "settingsClient.schema.section.monitoring.noticeBanner",
     saveMessageKey: "settingsClient.schema.section.monitoring.saveMessage",
     fields: [
@@ -134,11 +118,8 @@ export const MONITORING_SETTINGS_SECTIONS: SectionDef[] = [
   },
   {
     id: "retention",
-    icon: IconHistory,
     titleKey: "settingsClient.schema.section.retention.title",
     descriptionKey: "settingsClient.schema.section.retention.description",
-    defaultOpen: true,
-    layout: "grid-2",
     saveMessageKey: "settingsClient.schema.section.retention.saveMessage",
     fields: [
       runtimeNumber("retention.auditLogDays", "high"),
@@ -149,9 +130,6 @@ export const MONITORING_SETTINGS_SECTIONS: SectionDef[] = [
   },
 ];
 
-// View metadata supplied by the settings shell. It is never a schema/save key.
-export { AI_POLICY_EDITABLE } from "./settings-toc";
-import { AI_POLICY_EDITABLE } from "./settings-toc";
 function policySelect(key: string, defaultValue: string, options: string[], platformOnly = false): FieldDef {
   return { key, labelKey: `settingsClient.field.${key}.label`, type: "select", defaultValue, riskLevel: "high",
     options: options.map(value => ({ value, labelKey: `settingsClient.option.approval.${value}` })),
@@ -161,15 +139,13 @@ const policies = ["always", "high_risk", "never"];
 export const AI_SETTINGS_SECTIONS: SectionDef[] = [
   {
     id: "ai",
-    icon: IconSparkles,
     titleKey: "settingsClient.schema.section.ai.title",
     descriptionKey: "settingsClient.schema.section.ai.description",
-    defaultOpen: true,
     saveMessageKey: "settingsClient.schema.section.ai.saveMessage",
     fields: [runtimeNumber("ai.knowledgeMaxResults", "low"), runtimeNumber("ai.inlineWaitSeconds")],
   },
   {
-    id: "commandApproval", icon: IconLock, defaultOpen: true, layout: "grid-2",
+    id: "commandApproval",
     titleKey: "settingsClient.schema.section.commandApproval.title",
     descriptionKey: "settingsClient.schema.section.commandApproval.description",
     saveMessageKey: "settingsClient.schema.section.commandApproval.saveMessage",

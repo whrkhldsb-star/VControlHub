@@ -32,7 +32,6 @@ export function useConfigImport({ onSettingsImported, onPreviewed }: {
 }) {
   const { t } = useI18n();
   const [selectedFile, setSelectedFile] = useState<ExportFile | null>(null);
-  const [selectedFileName, setSelectedFileName] = useState("");
   const [fileError, setFileError] = useState<string | null>(null);
 
   // Off by default: replacing existing users, servers and settings is the destructive choice and has to be made.
@@ -98,7 +97,6 @@ export function useConfigImport({ onSettingsImported, onPreviewed }: {
     setSelectedFile(null);
     setFileError(null);
     const file = e.target.files?.[0];
-    setSelectedFileName(file?.name ?? "");
     if (!file) return;
     // Leave room for the options sent alongside the file.
     if (file.size > CONFIG_MAX_FILE_BYTES) {
@@ -205,7 +203,7 @@ export function useConfigImport({ onSettingsImported, onPreviewed }: {
   }
 
   return {
-    selectedFile, selectedFileName, fileError,
+    selectedFile, fileError,
     overwrite, setOverwrite, importUsers, setImportUsers, importSettings, setImportSettings,
     previewing, preview, executing, result, importError, confirmingImport, setConfirmingImport,
     invalidatePreview, stageLabel, handleFileSelect, handlePreview, handleExecute,

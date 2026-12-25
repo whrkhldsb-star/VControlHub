@@ -46,7 +46,7 @@ describe("UnifiedSettingsPageClient", () => {
   it("keeps restricted bookmarks on personal preferences", async () => {
     window.history.replaceState(null, "", "#runtime");
     render(<UnifiedSettingsPageClient settings={{}} canManage={false} />);
-    expect(await screen.findByRole("button", { name: "仪表盘" }, { timeout: 5_000 })).toBeVisible();
+    expect(await screen.findByRole("combobox", { name: "默认页面" }, { timeout: 5_000 })).toBeVisible();
     // Personal preferences are the whole page: no tab bar of one tab.
     expect(screen.queryByRole("tab")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("平台名称")).not.toBeInTheDocument();
@@ -55,7 +55,7 @@ describe("UnifiedSettingsPageClient", () => {
   it("draws no tab bar or tab panel when personal preferences are the only tab", async () => {
     // A bar with one selected tab, and a panel named after it, for an account that has nothing else to choose.
     const { container } = render(<UnifiedSettingsPageClient settings={{}} canManage={false} />);
-    expect(await screen.findByRole("button", { name: "仪表盘" })).toBeVisible();
+    expect(await screen.findByRole("combobox", { name: "默认页面" })).toBeVisible();
     expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
     expect(screen.queryByRole("tabpanel")).not.toBeInTheDocument();
     expect(container.querySelector("[aria-labelledby$='-tab']")).toBeNull();
@@ -75,24 +75,23 @@ describe("UnifiedSettingsPageClient", () => {
     try {
       render(<UnifiedSettingsPageClient settings={{}} canManage={false} />);
       expect(await screen.findByText("该部分仅管理员可以修改")).toBeInTheDocument();
-      expect(await screen.findByRole("button", { name: "仪表盘" })).toBeVisible();
+      expect(await screen.findByRole("combobox", { name: "默认页面" })).toBeVisible();
     } finally {
       window.history.replaceState({}, "", "/settings");
     }
   });
 
-  it("drops the notice about an administrator section once a section is chosen", async () => {
+  it("drops the notice about an administrator section once a tab is chosen", async () => {
     // It stayed above every section the person opened afterwards, as if each one were the refused address.
-    window.history.replaceState(null, "", "#smtp");
+    window.history.replaceState(null, "", "#approval-overrides");
     try {
-      render(<UnifiedSettingsPageClient settings={{}} canManage={false} />);
+      render(<UnifiedSettingsPageClient settings={{ ...runtimeDefaults }} canManage />);
       expect(await screen.findByText("该部分仅管理员可以修改")).toBeInTheDocument();
-      const menu = screen.getByRole("combobox", { name: "设置分类导航" }) as HTMLSelectElement;
-      fireEvent.change(menu, { target: { value: menu.options[1]!.value } });
+      fireEvent.click(screen.getByRole("tab", { name: /平台与外观/ }));
       expect(screen.queryByText("该部分仅管理员可以修改")).not.toBeInTheDocument();
       // A later address is answered as before.
       act(() => {
-        window.history.replaceState(null, "", "#offsite");
+        window.history.replaceState(null, "", "#approval-overrides");
         window.dispatchEvent(new Event("hashchange"));
       });
       expect(await screen.findByText("该部分仅管理员可以修改")).toBeInTheDocument();
@@ -106,8 +105,9 @@ describe("UnifiedSettingsPageClient", () => {
     try {
       render(<UnifiedSettingsPageClient settings={{ "platform.name": "VControlHub", "platform.logo": "", ...runtimeDefaults }} canManage />);
       await waitFor(() => expect(screen.getByRole("tab", { name: /存储与备份/ })).toHaveAttribute("aria-selected", "true"));
-      const menu = screen.getByRole("combobox", { name: "设置分类导航" }) as HTMLSelectElement;
-      await waitFor(() => expect(menu).toHaveValue("offsite"));
+      // The section's card is brought into view once the tab's sections are there.
+      await act(vi.dynamicImportSettled);
+      await waitFor(() => expect(vi.mocked(Element.prototype.scrollIntoView).mock.contexts).toContain(document.getElementById("offsite")));
     } finally {
       window.history.replaceState({}, "", "/settings");
     }
@@ -132,8 +132,8 @@ describe("UnifiedSettingsPageClient", () => {
     try {
       render(<UnifiedSettingsPageClient settings={{ "platform.name": "VControlHub", "platform.logo": "", ...runtimeDefaults }} canManage />);
       await waitFor(() => expect(screen.getByRole("tab", { name: /通知与集成/ })).toHaveAttribute("aria-selected", "true"));
-      const menu = screen.getByRole("combobox", { name: "设置分类导航" }) as HTMLSelectElement;
-      await waitFor(() => expect(menu).toHaveValue("smtp"));
+      await act(vi.dynamicImportSettled);
+      await waitFor(() => expect(vi.mocked(Element.prototype.scrollIntoView).mock.contexts).toContain(document.getElementById("smtp")));
     } finally {
       window.history.replaceState({}, "", "/settings");
     }
@@ -142,7 +142,7 @@ describe("UnifiedSettingsPageClient", () => {
   it("routes the retired workspace bookmark to personal preferences", async () => {
     window.history.replaceState(null, "", "#team-workspaces");
     render(<UnifiedSettingsPageClient settings={{}} canManage={false} />);
-    expect(await screen.findByRole("button", { name: "仪表盘" })).toBeVisible();
+    expect(await screen.findByRole("combobox", { name: "默认页面" })).toBeVisible();
     expect(screen.queryByRole("tab", { name: /团队与权限/ })).not.toBeInTheDocument();
   });
 
@@ -197,7 +197,7 @@ describe("UnifiedSettingsPageClient", () => {
     expect(screen.getAllByRole("tab")).toHaveLength(8);
 
     // Personal preferences content is visible by default
-    expect(await screen.findByRole("button", { name: "服务器" })).toBeInTheDocument();
+    expect(await screen.findByRole("combobox", { name: "默认页面" })).toBeInTheDocument();
     expect(screen.getByRole("switch", { name: "启用通知" })).toBeInTheDocument();
   });
 
@@ -211,7 +211,7 @@ describe("UnifiedSettingsPageClient", () => {
     );
 
     // ── Tab 1: Personal preferences ──
-    await user.click(await screen.findByRole("button", { name: "服务器" }));
+    await user.selectOptions(await screen.findByRole("combobox", { name: "默认页面" }), "/servers");
     expect(await screen.findByRole("status")).toHaveTextContent("设置已保存");
     expect(api.put).toHaveBeenCalledWith("/api/preferences", expect.objectContaining({ defaultPage: "/servers" }));
 
@@ -239,7 +239,7 @@ describe("UnifiedSettingsPageClient", () => {
     );
 
     // Personal preferences are visible
-    expect(await screen.findByRole("button", { name: "仪表盘" })).toBeInTheDocument();
+    expect(await screen.findByRole("combobox", { name: "默认页面" })).toBeInTheDocument();
     expect(screen.getByRole("switch", { name: "启用通知" })).toBeInTheDocument();
 
     // Non-admin users only see personal settings; system-setting tabs are hidden.
@@ -250,7 +250,7 @@ describe("UnifiedSettingsPageClient", () => {
     expect(screen.getByText("个性化设置")).toBeInTheDocument();
   });
 
-  it("switches tabs and says what the open tab holds instead of counting its sections", async () => {
+  it("switches tabs without counting their sections or repeating what they hold", async () => {
     render(
       <UnifiedSettingsPageClient
         settings={{ "platform.name": "VControlHub", "platform.logo": "", ...runtimeDefaults }}
@@ -266,14 +266,13 @@ describe("UnifiedSettingsPageClient", () => {
     expect(personalTab).toHaveAttribute("aria-selected", "true");
     expect(securityTab).toHaveAttribute("aria-selected", "false");
 
-    // No count on a tab: it read as unread items.
+    // No count on a tab: it read as unread items. No line under the strip either: the cards say what they hold.
     expect(personalTab).not.toHaveTextContent(/\d/);
-    expect(screen.getByText("默认页面、仪表盘组件、通知、刷新")).toBeInTheDocument();
+    expect(screen.queryByText("默认页面、仪表盘组件、通知、刷新")).not.toBeInTheDocument();
 
     // Switch to notifications tab
     await userEvent.click(notificationsTab);
     expect(notificationsTab).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByText("邮件、Telegram、微信和 QQ 推送，以及提醒与升级")).toBeInTheDocument();
     expect(personalTab).toHaveAttribute("aria-selected", "false");
 
     // Switch to advanced tab
@@ -288,9 +287,11 @@ describe("UnifiedSettingsPageClient", () => {
       render(<UnifiedSettingsPageClient settings={{ "platform.name": "VControlHub", "platform.logo": "", ...runtimeDefaults }} canManage />);
       const personalTab = screen.getByRole("tab", { name: /个人偏好/ });
       await waitFor(() => expect(personalTab).toHaveAttribute("aria-selected", "true"));
-      const menu = screen.getByRole("combobox", { name: "设置分类导航" }) as HTMLSelectElement;
-      expect(menu.options).toHaveLength(6);
-      await waitFor(() => expect(menu).toHaveValue("preferences-rdp-probe"));
+      await screen.findByRole("combobox", { name: "默认页面" });
+      for (const id of ["preferences-default-page", "preferences-auto-refresh", "preferences-dashboard-widgets", "preferences-notifications", "preferences-auto-probe", "preferences-rdp-probe"]) {
+        expect(document.getElementById(id), id).toHaveAttribute("data-card");
+      }
+      await waitFor(() => expect(vi.mocked(Element.prototype.scrollIntoView).mock.contexts).toContain(document.getElementById("preferences-rdp-probe")));
     } finally {
       window.history.replaceState({}, "", "/settings");
     }

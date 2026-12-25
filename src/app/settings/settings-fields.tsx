@@ -1,36 +1,29 @@
 "use client";
 
 /**
- * Settings input field renderers — Switch / Select / Input / TextArea
- * + the FieldRenderer dispatcher that picks the right variant per
- * `field.type`.
- *
- * Each variant carries its
- * own a11y wiring (label htmlFor, helper id, runtime summary id, blur
- * warning id) so the main component stays a thin orchestrator.
+ * The fields of a settings section, one `FormField` each and without a box of their own. The label row carries the
+ * risk mark beside the label and, at its end, the clear button of a stored secret or the reset; a switch stands before it.
+ * Under the control: the refusal, or the hint followed by what the running platform says about the value.
  */
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { useI18n } from "@/lib/i18n/use-locale";
 import { isSensitiveKey, MASKED_VALUE } from "@/lib/settings/field-predicates";
 import { ActionButton } from "@/components/action-button";
-import { Notice, Switch } from "@/components/ui-primitives";
+import { FormField, Notice, Switch } from "@/components/ui-primitives";
 import { UI_INPUT } from "@/lib/ui/classes";
 import type { RuntimeSettingSummaryDto as RuntimeSettingSummary } from "@/lib/settings/runtime-dto";
 import { runtimeSummaryLabels } from "@/lib/settings/runtime-labels";
 import type { FieldDef } from "./field-schema";
-import {
-  FieldRiskBadge,
-  FieldRollbackButton,
-} from "./settings-field-risk";
+import { FieldRiskBadge, FieldRollbackButton } from "./settings-field-risk";
 
-type CommonProps = {
+export type FieldRendererProps = {
   field: FieldDef;
   value: string;
   disabled: boolean;
   helperText: string | undefined;
   onChange: (value: string) => void;
-  runtimeSummary: RuntimeSettingSummary | undefined;
+  runtimeSummary?: RuntimeSettingSummary;
   showHighRiskWarning: boolean;
   onHighRiskBlur: (currentValue: string) => void;
   /** Last saved value (the section's baseline); "***" means a secret is stored. */
@@ -39,159 +32,72 @@ type CommonProps = {
   error?: string;
 };
 
-/** Under the control it is about; the control points at it. */
-function FieldError({ id, children }: { id: string; children: string }) {
-  return <p id={id} role="alert" className="text-xs leading-5 text-[var(--danger)]">{children}</p>;
-}
-
-export type FieldRendererProps = CommonProps;
-
-export function FieldRenderer({
-  field,
-  value,
-  disabled,
-  helperText,
-  onChange,
-  runtimeSummary,
-  showHighRiskWarning,
-  onHighRiskBlur,
-  savedValue,
-  error,
-}: FieldRendererProps) {
-  if (field.type === "switch") {
-    return <SwitchTile field={field} value={value} disabled={disabled} helperText={helperText} onChange={onChange} error={error} />;
-  }
-  if (field.type === "select") {
-    return (
-      <SelectField
-        field={field}
-        value={value}
-        disabled={disabled}
-        helperText={helperText}
-        onChange={onChange}
-        runtimeSummary={runtimeSummary}
-        showHighRiskWarning={showHighRiskWarning}
-        onHighRiskBlur={onHighRiskBlur}
-        error={error}
-      />
-    );
-  }
-  if (field.type === "textarea") {
-    return (
-      <TextAreaField
-        field={field}
-        value={value}
-        disabled={disabled}
-        helperText={helperText}
-        onChange={onChange}
-        runtimeSummary={runtimeSummary}
-        showHighRiskWarning={showHighRiskWarning}
-        onHighRiskBlur={onHighRiskBlur}
-        error={error}
-      />
-    );
-  }
-  return (
-    <InputField
-      field={field}
-      value={value}
-      disabled={disabled}
-      helperText={helperText}
-      onChange={onChange}
-      runtimeSummary={runtimeSummary}
-      showHighRiskWarning={showHighRiskWarning}
-      onHighRiskBlur={onHighRiskBlur}
-      savedValue={savedValue}
-      error={error}
-    />
-  );
-}
-
-function RuntimeSummaryPanel({
-  id,
-  summary,
-}: {
-  id: string;
-  summary: RuntimeSettingSummary;
-}) {
+/**
+ * Two muted lines under the hint: the range with when a change applies, and where the value comes from with its
+ * variable. The running value only when it differs from what the field shows; the restart warning when one is needed.
+ */
+function RuntimeLines({ summary, value }: { summary: RuntimeSettingSummary; value: string }) {
   const { t } = useI18n();
   const labels = runtimeSummaryLabels(summary, t);
   return (
-    <div
-      id={id}
-      data-inset className="px-2.5 py-2 text-xs leading-5 text-[var(--text-secondary)] [overflow-wrap:anywhere]"
-    >
-      <p>
-        {t("settingsClient.runtimeValueLabel")}
-        <strong className="text-[var(--text-primary)]">{summary.value}</strong> {labels.unit} ·{" "}
-        {t("settingsClient.runtimeSourceLabel")}
-        {labels.source}
-      </p>
-      <p>
-        {t("settingsClient.runtimeAppliesLabel")}
-        {labels.applies}
-      </p>
-      <p>
-        {t("settingsClient.runtimeEnvLabel")}
-        <code>{summary.env}</code> ·{" "}
-        <span className="inline-block">{t("settingsClient.runtimeRangeLabel")}{summary.min}–{summary.max} {labels.rangeUnit}</span>
-      </p>
-      {summary.requiresRestart && (
-        <p className="font-medium text-[var(--warning)]">
-          {t("settingsClient.runtimeRestartWarning")}
-        </p>
+    <>
+      <span className="block">{summary.min}–{summary.max} {labels.rangeUnit} · {labels.applies}</span>
+      <span className="block">{labels.source} · <code className="[overflow-wrap:anywhere]">{summary.env}</code></span>
+      {String(summary.value) === value.trim() ? null : (
+        <span className="block">{t("settingsClient.runtimeValueLabel")}<strong className="font-medium text-[var(--text-secondary)]">{summary.value}</strong> {labels.unit}</span>
       )}
-    </div>
+      {summary.requiresRestart ? <span className="block text-[var(--warning)]">{t("settingsClient.runtimeRestartWarning")}</span> : null}
+    </>
   );
 }
 
-function HighRiskBlurWarning({ id }: { id: string }) {
+/** The block every field shares: label row, the control, the warning after a high-risk edit, and the lines under it. */
+function FieldBlock({ field, controlId, value, helperText, runtimeSummary, showHighRiskWarning, error, actions, children }: {
+  field: FieldDef;
+  controlId: string;
+  value: string;
+  helperText: string | undefined;
+  runtimeSummary?: RuntimeSettingSummary;
+  showHighRiskWarning: boolean;
+  error?: string;
+  actions?: ReactNode;
+  children: ReactNode;
+}) {
   const { t } = useI18n();
+  const hint = helperText || runtimeSummary
+    ? <>{helperText}{runtimeSummary ? <RuntimeLines summary={runtimeSummary} value={value} /> : null}</>
+    : undefined;
   return (
-    <Notice tone="danger" compact
-      id={id}
-      data-testid="high-risk-blur-warning">
-      {t("settingsClient.highRiskWarning")}
-    </Notice>
+    <FormField label={t(field.labelKey)} htmlFor={controlId} mark={<FieldRiskBadge level={field.riskLevel} />} actions={actions}
+      error={error} hint={hint} className={field.type === "textarea" ? "md:col-span-2" : undefined}>
+      {children}
+      {showHighRiskWarning ? (
+        <Notice tone="danger" compact id={`${controlId}-warning`} data-testid="high-risk-blur-warning">{t("settingsClient.highRiskWarning")}</Notice>
+      ) : null}
+    </FormField>
   );
 }
 
-export function SelectField({
-  field,
-  value,
-  disabled,
-  helperText,
-  onChange,
-  runtimeSummary,
-  showHighRiskWarning,
-  onHighRiskBlur,
-  error,
-}: CommonProps) {
+const warningIdOf = (controlId: string, shown: boolean) => (shown ? `${controlId}-warning` : undefined);
+
+export function FieldRenderer(props: FieldRendererProps) {
+  if (props.field.type === "switch") return <SwitchField {...props} />;
+  if (props.field.type === "select") return <SelectField {...props} />;
+  if (props.field.type === "textarea") return <TextAreaField {...props} />;
+  return <InputField {...props} />;
+}
+
+function SelectField({ field, value, disabled, onChange, showHighRiskWarning, onHighRiskBlur, ...rest }: FieldRendererProps) {
   const { t } = useI18n();
-  const inputId = useId();
-  const helperId = useId();
-  const runtimeId = useId();
-  const warningId = useId();
-  const errorId = useId();
-  const describedBy =
-    [
-      helperText ? helperId : null,
-      runtimeSummary ? runtimeId : null,
-      showHighRiskWarning ? warningId : null,
-      error ? errorId : null,
-    ]
-      .filter(Boolean)
-      .join(" ") || undefined;
+  const controlId = useId();
   // compat(remove by 2027-06-30): keep persisted legacy option values visible until migrated
   const options = (field.options ?? []).filter((opt) => !opt.legacy || opt.value === value);
-  // If the persisted value isn't one of the listed options (legacy rows,
-  // custom edit), still render it as the current selection so users can
-  // see and switch away.
+  // A persisted value that is not one of the options (a removed option, an empty row) shows as the default, so
+  // the person sees a choice and can switch away from it.
   const normalizedValue = options.some((opt) => opt.value === value)
     ? value
     : field.defaultValue ?? options[0]?.value ?? "";
-  // One-shot write-back so dirty baseline / save payload match the visible
-  // select when DB holds a removed option (or empty) while UI shows default.
+  // One-shot write-back so dirty baseline / save payload match the visible select.
   const legacySyncKeyRef = useRef<string | null>(null);
   useEffect(() => {
     if (normalizedValue === value) {
@@ -205,38 +111,16 @@ export function SelectField({
     onChange(normalizedValue);
   }, [disabled, field.key, normalizedValue, onChange, value]);
   return (
-    <div data-inset=""
-      data-form-field
-      className={`space-y-1.5 p-3.5 transition ${
-        disabled
-          ? "opacity-70"
-          : "focus-within:border-[var(--accent-border)] focus-within:bg-[var(--surface)]"
-      }`}
-    >
-      <div className="flex items-center justify-between gap-2">
-        <label
-          htmlFor={inputId}
-          className="flex flex-1 items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)] "
-        >
-          {t(field.labelKey)}
-        </label>
-        <FieldRiskBadge level={field.riskLevel} />
-        <FieldRollbackButton
-          field={field}
-          value={value}
-          onChange={onChange}
-          disabled={disabled}
-        />
-      </div>
+    <FieldBlock field={field} controlId={controlId} value={normalizedValue} showHighRiskWarning={showHighRiskWarning} {...rest}
+      actions={<FieldRollbackButton field={field} value={value} onChange={onChange} disabled={disabled} />}>
       <select
-        id={inputId}
+        id={controlId}
         data-input
         value={normalizedValue}
         onChange={(e) => onChange(e.target.value)}
         onBlur={() => onHighRiskBlur(normalizedValue)}
         disabled={disabled}
-        aria-describedby={describedBy}
-        aria-invalid={error ? true : undefined}
+        aria-describedby={warningIdOf(controlId, showHighRiskWarning)}
         className={UI_INPUT}
       >
         {options.map((opt) => (
@@ -245,38 +129,13 @@ export function SelectField({
           </option>
         ))}
       </select>
-      {error && <FieldError id={errorId}>{error}</FieldError>}
-      {showHighRiskWarning && <HighRiskBlurWarning id={warningId} />}
-      {helperText && (
-        <p id={helperId} className="text-xs leading-5 text-[var(--text-muted)]">
-          {helperText}
-        </p>
-      )}
-      {runtimeSummary && (
-        <RuntimeSummaryPanel id={runtimeId} summary={runtimeSummary} />
-      )}
-    </div>
+    </FieldBlock>
   );
 }
 
-export function InputField({
-  field,
-  value,
-  disabled,
-  helperText,
-  onChange,
-  runtimeSummary,
-  showHighRiskWarning,
-  onHighRiskBlur,
-  savedValue,
-  error,
-}: CommonProps) {
+export function InputField({ field, value, disabled, onChange, showHighRiskWarning, onHighRiskBlur, savedValue, ...rest }: FieldRendererProps) {
   const { t } = useI18n();
-  const inputId = useId();
-  const helperId = useId();
-  const runtimeId = useId();
-  const warningId = useId();
-  const errorId = useId();
+  const controlId = useId();
   // A stored secret arrives as the "***" sentinel, which the settings API
   // skips on save. The field shows it empty, so whatever is typed or pasted
   // is the new secret verbatim; emptying the field again keeps the stored
@@ -289,15 +148,6 @@ export function InputField({
   const [secretEdit, setSecretEdit] = useState<{ value: string; cleared: boolean } | null>(null);
   const secretEditActive = secretEdit !== null && secretEdit.value === value;
   const storedSecretKept = secretStored && value === MASKED_VALUE && !secretEditActive;
-  const describedBy =
-    [
-      helperText ? helperId : null,
-      runtimeSummary ? runtimeId : null,
-      showHighRiskWarning ? warningId : null,
-      error ? errorId : null,
-    ]
-      .filter(Boolean)
-      .join(" ") || undefined;
   const handleChange = (next: string) => {
     if (!secretStored) {
       onChange(next);
@@ -313,22 +163,8 @@ export function InputField({
     onChange(next);
   };
   return (
-    <div data-inset=""
-      data-form-field
-      className={`space-y-1.5 p-3.5 transition ${
-        disabled
-          ? "opacity-70"
-          : "focus-within:border-[var(--accent-border)] focus-within:bg-[var(--surface)]"
-      }`}
-    >
-      <div className="flex items-center justify-between gap-2">
-        <label
-          htmlFor={inputId}
-          className="flex flex-1 items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)] "
-        >
-          {t(field.labelKey)}
-        </label>
-        <FieldRiskBadge level={field.riskLevel} />
+    <FieldBlock field={field} controlId={controlId} value={value} showHighRiskWarning={showHighRiskWarning} {...rest}
+      actions={<>
         {storedSecretKept && (
           <ActionButton
             size="xs"
@@ -343,15 +179,10 @@ export function InputField({
             {t("settingsClient.secretClear")}
           </ActionButton>
         )}
-        <FieldRollbackButton
-          field={field}
-          value={value}
-          onChange={onChange}
-          disabled={disabled}
-        />
-      </div>
+        <FieldRollbackButton field={field} value={value} onChange={onChange} disabled={disabled} />
+      </>}>
       <input
-        id={inputId}
+        id={controlId}
         data-input
         type={field.type}
         value={storedSecretKept ? "" : value}
@@ -362,124 +193,48 @@ export function InputField({
           : field.placeholderKey ? t(field.placeholderKey) : field.defaultValue ?? ""}
         autoComplete={field.autoComplete}
         disabled={disabled}
-        aria-describedby={describedBy}
-        aria-invalid={error ? true : undefined}
+        aria-describedby={warningIdOf(controlId, showHighRiskWarning)}
         className={UI_INPUT}
       />
-      {error && <FieldError id={errorId}>{error}</FieldError>}
-      {showHighRiskWarning && <HighRiskBlurWarning id={warningId} />}
-      {helperText && (
-        <p id={helperId} className="text-xs leading-5 text-[var(--text-muted)]">
-          {helperText}
-        </p>
-      )}
-      {runtimeSummary && (
-        <RuntimeSummaryPanel id={runtimeId} summary={runtimeSummary} />
-      )}
-    </div>
+    </FieldBlock>
   );
 }
 
-export function TextAreaField({
-  field,
-  value,
-  disabled,
-  helperText,
-  onChange,
-  showHighRiskWarning,
-  onHighRiskBlur,
-  error,
-}: CommonProps) {
+function TextAreaField({ field, value, disabled, onChange, showHighRiskWarning, onHighRiskBlur, ...rest }: FieldRendererProps) {
   const { t } = useI18n();
-  const inputId = useId();
-  const helperId = useId();
-  const warningId = useId();
-  const errorId = useId();
+  const controlId = useId();
   return (
-    <div data-inset=""
-      data-form-field
-      className={`space-y-1.5 p-3.5 transition ${
-        disabled
-          ? "opacity-70"
-          : "focus-within:border-[var(--accent-border)] focus-within:bg-[var(--surface)]"
-      }`}
-    >
-      <div className="flex items-center justify-between gap-2">
-        <label
-          htmlFor={inputId}
-          className="flex flex-1 items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)] "
-        >
-          {t(field.labelKey)}
-        </label>
-        <FieldRiskBadge level={field.riskLevel} />
-        <FieldRollbackButton
-          field={field}
-          value={value}
-          onChange={onChange}
-          disabled={disabled}
-        />
-      </div>
+    <FieldBlock field={field} controlId={controlId} value={value} showHighRiskWarning={showHighRiskWarning} {...rest} runtimeSummary={undefined}
+      actions={<FieldRollbackButton field={field} value={value} onChange={onChange} disabled={disabled} />}>
       <textarea
-        id={inputId}
+        id={controlId}
         data-input
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onBlur={() => onHighRiskBlur(value)}
         placeholder={field.placeholderKey ? t(field.placeholderKey) : field.defaultValue ?? ""}
         disabled={disabled}
-        aria-describedby={
-          [helperText ? helperId : null, showHighRiskWarning ? warningId : null, error ? errorId : null]
-            .filter(Boolean)
-            .join(" ") || undefined
-        }
-        aria-invalid={error ? true : undefined}
+        aria-describedby={warningIdOf(controlId, showHighRiskWarning)}
         rows={4}
         className={`${UI_INPUT} min-h-[6rem] resize-y`}
       />
-      {error && <FieldError id={errorId}>{error}</FieldError>}
-      {showHighRiskWarning && <HighRiskBlurWarning id={warningId} />}
-      {helperText && (
-        <p id={helperId} className="text-xs leading-5 text-[var(--text-muted)]">
-          {helperText}
-        </p>
-      )}
-    </div>
+    </FieldBlock>
   );
 }
 
-/** A switch among a section's fields: a tile like theirs, with what it does under it. */
-function SwitchTile({ field, value, disabled, helperText, onChange, error }: Pick<CommonProps, "field" | "value" | "disabled" | "helperText" | "onChange" | "error">) {
+/** A switch among a section's fields: the same block, with the switch before its label. */
+function SwitchField({ field, value, disabled, helperText, onChange, error }: FieldRendererProps) {
   const { t } = useI18n();
-  const helperId = useId();
-  const errorId = useId();
-  const label = t(field.labelKey);
+  const controlId = useId();
   return (
-    <div data-inset="" data-form-field className={`space-y-1.5 p-3.5 ${disabled ? "opacity-70" : ""}`}>
-      <div className="flex items-center justify-between gap-3">
-        <span className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
-          {label}
-          <FieldRiskBadge level={field.riskLevel} />
-        </span>
-        <Switch
-          label={label}
-          checked={value === "true"}
-          disabled={disabled}
-          onCheckedChange={(next) => onChange(next ? "true" : "false")}
-          aria-describedby={[helperText ? helperId : null, error ? errorId : null].filter(Boolean).join(" ") || undefined}
-        />
-      </div>
-      {error && <FieldError id={errorId}>{error}</FieldError>}
-      {helperText && <p id={helperId} className="text-xs leading-5 text-[var(--text-muted)]">{helperText}</p>}
-    </div>
-  );
-}
-
-/** The switch in a section's head, which turns the whole section on. */
-export function SwitchField({ label, value, onChange }: { label: string; value: boolean; onChange: (v: boolean) => void }) {
-  return (
-    <div className="flex items-center justify-between gap-3">
-      <span className="text-sm text-[var(--text-secondary)]">{label}</span>
-      <Switch label={label} checked={value} onCheckedChange={onChange} />
-    </div>
+    <FormField label={t(field.labelKey)} htmlFor={controlId} mark={<FieldRiskBadge level={field.riskLevel} />} error={error} hint={helperText}
+      lead={<Switch
+        id={controlId}
+        label={t(field.labelKey)}
+        checked={value === "true"}
+        disabled={disabled}
+        onCheckedChange={(next) => onChange(next ? "true" : "false")}
+        aria-describedby={error ? `${controlId}-error` : helperText ? `${controlId}-hint` : undefined}
+      />} />
   );
 }

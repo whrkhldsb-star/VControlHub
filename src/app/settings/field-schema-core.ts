@@ -1,7 +1,6 @@
 import type { NotificationTestChannel } from "@/lib/settings/channel-values";
 import { isPlatformLogoUrl } from "@/lib/settings/field-predicates";
 import { RUNTIME_SETTING_DEFINITIONS, type RuntimeSettingKey } from "@/lib/settings/runtime-definitions";
-import type { NavGlyph } from "@/components/nav-icons";
 import type { Tone } from "@/lib/ui/classes";
 
 /**
@@ -57,22 +56,18 @@ export type FieldDef = {
 };
 
 
-export type SectionLayout = "stack" | "grid-2";
-
 export type SectionDef = {
   id: string;
-  /** An outline glyph from nav-icons (it was an emoji, drawn differently on every system and deaf to the theme). */
-  icon: NavGlyph;
   titleKey: string;
   descriptionKey: string | ((settings: Record<string, string>) => string);
   badgeKey?: string | ((settings: Record<string, string>) => string);
+  /** A badge says a state (on, off, a mode) beside the title; a section without one has none. */
   badgeTone?: Tone | ((settings: Record<string, string>) => Tone);
-  defaultOpen: boolean;
   asForm?: boolean;
-  layout?: SectionLayout;
   noticeBannerKey?: string;
   saveMessageKey: string;
   fields: FieldDef[];
+  /** The section is on or off as a whole: its switch stands in the card header, and an off section shows only that. */
   headerSwitchKey?: string;
   /** The section can send a test message with the values on the page. */
   testChannel?: NotificationTestChannel;
@@ -115,6 +110,9 @@ export function runtimeNumber(key: RuntimeSettingKey, riskLevel: FieldRiskLevel 
 }
 
 /* ── Schema ──────────────────────────────────────────────── */
+
+/** View metadata supplied by the settings shell. It is never a schema/save key. */
+export const AI_POLICY_EDITABLE = "$ui.aiPolicyEditable";
 
 export const isSmtpDisabled = (s: Record<string, string>) => s["smtp.enabled"] !== "true";
 export const isTelegramDisabled = (s: Record<string, string>) => s["telegram.enabled"] !== "true";

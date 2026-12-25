@@ -377,7 +377,7 @@
       "items": {
         "src/app/ai/ai-hosted-action-utils.ts": 504,
         "src/components/ssh-terminal-panel.tsx": 554,
-        "src/components/ui-primitives.tsx": 650,
+        "src/components/ui-primitives.tsx": 582,
         "src/lib/ai/hosted-config-change.ts": 629,
         "src/lib/ai/hosted-disclosure.ts": 550,
         "src/lib/alert/service.ts": 592,
@@ -402,7 +402,7 @@
     "size.oversizedFunctions": {
       "title": "production src/ functions over 200 lines",
       "gate": "total",
-      "value": 113,
+      "value": 112,
       "items": {
         "src/app/ai-ops/ai-ops-page-client.tsx": 1,
         "src/app/ai/ai-client.tsx": 1,
@@ -459,7 +459,6 @@
         "src/app/servers/vps-backup-section.tsx": 1,
         "src/app/settings/approval-overrides-section.tsx": 1,
         "src/app/settings/system-config-section.tsx": 1,
-        "src/app/settings/unified-settings-page-client.tsx": 1,
         "src/app/share/[token]/page.tsx": 1,
         "src/app/shares/share-file-picker.tsx": 1,
         "src/app/snippets/snippet-list-client.tsx": 1,

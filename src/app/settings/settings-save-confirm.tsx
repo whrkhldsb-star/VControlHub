@@ -13,7 +13,7 @@
  *   - `HighRiskConfirmModal` — `<dialog>` second-confirm before
  *     persisting any `high` risk change.
  */
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { useI18n } from "@/lib/i18n/use-locale";
 import type { FieldType, SectionDef, SelectOption } from "./field-schema";
@@ -91,16 +91,12 @@ export function renderDiffValue(
 }
 
 /**
- * Save CTA combined with the inline diff table.
- *
- * - Shows a pill with the pending-change count (color tinted by the
- *   highest risk level — rose/amber/cyan).
- * - Clicking the pill toggles an inline diff table (field / before /
- *   after / risk).
- * - The "Save" button is always visible; its color flips to rose when
- *   any high-risk change is queued.
+ * The footer of a settings card: what `leading` says at the left (the last change), and at the right the pending
+ * changes, tinted by their highest risk, which open an inline diff table (field / before / after / risk), and Save,
+ * which turns to the danger colour when a high-risk change is queued.
  */
 export function SaveButtonWithDiff({
+  leading,
   pendingChanges,
   expanded,
   onToggleExpand,
@@ -109,6 +105,7 @@ export function SaveButtonWithDiff({
   error,
   onClick,
 }: {
+  leading?: ReactNode;
   pendingChanges: PendingChange[];
   expanded: boolean;
   onToggleExpand: () => void;
@@ -124,10 +121,11 @@ export function SaveButtonWithDiff({
   const highCount = pendingChanges.filter((c) => c.riskLevel === "high").length;
   const mediumCount = pendingChanges.filter((c) => c.riskLevel === "medium").length;
   return (
-    <div className="pt-2 space-y-2" data-component="save-button-with-diff">
+    <div className="w-full space-y-2" data-component="save-button-with-diff">
       {/* By the button that was pressed. */}
       {error ? <Notice tone="danger" compact>{error}</Notice> : null}
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {leading ? <div className="mr-auto min-w-0">{leading}</div> : null}
         {count > 0 && (
           <ActionButton
             size="xs"
@@ -171,7 +169,7 @@ export function SaveButtonWithDiff({
           data-component="diff-table"
           role="region"
           aria-label={t("settingsPage.unsavedChangesAria")}
-          className="overflow-hidden"
+          className="overflow-x-auto"
         >
           <table className="w-full text-xs">
             <thead className="border-b border-[var(--border)] bg-[var(--surface-elevated)] text-left text-xs text-[var(--text-muted)] light:bg-[var(--surface)]/70">

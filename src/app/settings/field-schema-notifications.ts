@@ -1,20 +1,16 @@
 import { isSmtpDisabled, isTelegramDisabled, isValidEmail, parseInteger, type SectionDef } from "./field-schema-core";
-import { IconMail, IconMessage } from "@/components/nav-icons";
 import { SMTP_PORT } from "@/lib/settings/field-predicates";
 
 export const NOTIFICATION_SETTINGS_SECTIONS: SectionDef[] = [
   {
     id: "smtp",
-    icon: IconMail,
     titleKey: "settingsClient.schema.section.smtp.title",
     descriptionKey: (s) => (s["smtp.enabled"] === "true"
       ? "settingsClient.schema.section.smtp.description.enabled"
       : "settingsClient.schema.section.smtp.description.disabled"),
     badgeKey: (s) => (s["smtp.enabled"] === "true" ? "settingsClient.schema.badge.enabled" : "settingsClient.schema.badge.disabled"),
     badgeTone: (s) => (s["smtp.enabled"] === "true" ? "success" : "neutral"),
-    defaultOpen: false,
     asForm: true,
-    layout: "grid-2",
     saveMessageKey: "settingsClient.schema.section.smtp.saveMessage",
     headerSwitchKey: "smtp.enabled",
     // "Send test" with the values on the page: a wrong login shows up here, not at the first real alert.
@@ -27,7 +23,6 @@ export const NOTIFICATION_SETTINGS_SECTIONS: SectionDef[] = [
         type: "text",
         placeholderKey: "settingsClient.field.smtp.host.placeholder",
         disabled: isSmtpDisabled,
-        helperTextKey: (s) => (isSmtpDisabled(s) ? "settingsClient.helper.smtp.disabledHint" : undefined),
       },
       {
         key: "smtp.port",
@@ -37,7 +32,7 @@ export const NOTIFICATION_SETTINGS_SECTIONS: SectionDef[] = [
         min: SMTP_PORT.min,
         max: SMTP_PORT.max,
         disabled: isSmtpDisabled,
-        helperTextKey: (s) => (isSmtpDisabled(s) ? "settingsClient.helper.smtp.disabledHint" : "settingsClient.field.smtp.port.helper.enabled"),
+        helperTextKey: "settingsClient.field.smtp.port.helper.enabled",
         validate: (value) => parseInteger(value || String(SMTP_PORT.defaultValue), SMTP_PORT.min, SMTP_PORT.max),
       },
       {
@@ -46,7 +41,7 @@ export const NOTIFICATION_SETTINGS_SECTIONS: SectionDef[] = [
         type: "switch",
         defaultValue: "false",
         disabled: isSmtpDisabled,
-        helperTextKey: (s) => (isSmtpDisabled(s) ? "settingsClient.helper.smtp.disabledHint" : "settingsClient.field.smtp.requireTls.helper"),
+        helperTextKey: "settingsClient.field.smtp.requireTls.helper",
         riskLevel: "medium",
       },
       {
@@ -56,7 +51,6 @@ export const NOTIFICATION_SETTINGS_SECTIONS: SectionDef[] = [
         placeholderKey: "settingsClient.field.smtp.user.placeholder",
         autoComplete: "off",
         disabled: isSmtpDisabled,
-        helperTextKey: (s) => (isSmtpDisabled(s) ? "settingsClient.helper.smtp.disabledHint" : undefined),
       },
       {
         key: "smtp.pass",
@@ -65,7 +59,6 @@ export const NOTIFICATION_SETTINGS_SECTIONS: SectionDef[] = [
         placeholderKey: "settingsClient.field.smtp.pass.placeholder",
         autoComplete: "new-password",
         disabled: isSmtpDisabled,
-        helperTextKey: (s) => (isSmtpDisabled(s) ? "settingsClient.helper.smtp.disabledHint" : undefined),
         riskLevel: "high",
       },
       {
@@ -74,7 +67,7 @@ export const NOTIFICATION_SETTINGS_SECTIONS: SectionDef[] = [
         type: "text",
         placeholderKey: "settingsClient.field.smtp.from.placeholder",
         disabled: isSmtpDisabled,
-        helperTextKey: (s) => (isSmtpDisabled(s) ? "settingsClient.helper.smtp.disabledHint" : "settingsClient.field.smtp.from.helper.enabled"),
+        helperTextKey: "settingsClient.field.smtp.from.helper.enabled",
         validate: (value) => (value.trim() && !isValidEmail(value.trim()) ? { key: "settingsClient.validate.smtp.from.invalid" } : null),
       },
       {
@@ -83,9 +76,7 @@ export const NOTIFICATION_SETTINGS_SECTIONS: SectionDef[] = [
         type: "textarea",
         placeholderKey: "settingsClient.field.smtp.alertRecipients.placeholder",
         disabled: isSmtpDisabled,
-        helperTextKey: (s) => (isSmtpDisabled(s)
-          ? "settingsClient.helper.smtp.disabledHint"
-          : "settingsClient.field.smtp.alertRecipients.helper.enabled"),
+        helperTextKey: "settingsClient.field.smtp.alertRecipients.helper.enabled",
         validate: (value) => {
           const recipients = value.split(/[\n,;，；]+/).map((item) => item.trim()).filter(Boolean);
           const invalid = recipients.find((recipient) => !isValidEmail(recipient));
@@ -96,16 +87,13 @@ export const NOTIFICATION_SETTINGS_SECTIONS: SectionDef[] = [
   },
   {
     id: "telegram",
-    icon: IconMessage,
     titleKey: "settingsClient.schema.section.telegram.title",
     descriptionKey: (s) => (s["telegram.enabled"] === "true"
       ? "settingsClient.schema.section.telegram.description.enabled"
       : "settingsClient.schema.section.telegram.description.disabled"),
     badgeKey: (s) => (s["telegram.enabled"] === "true" ? "settingsClient.schema.badge.enabled" : "settingsClient.schema.badge.disabled"),
     badgeTone: (s) => (s["telegram.enabled"] === "true" ? "success" : "neutral"),
-    defaultOpen: false,
     asForm: true,
-    layout: "grid-2",
     saveMessageKey: "settingsClient.schema.section.telegram.saveMessage",
     headerSwitchKey: "telegram.enabled",
     testChannel: "telegram",
@@ -118,9 +106,7 @@ export const NOTIFICATION_SETTINGS_SECTIONS: SectionDef[] = [
         placeholderKey: "settingsClient.field.telegram.botToken.placeholder",
         autoComplete: "off",
         disabled: isTelegramDisabled,
-        helperTextKey: (s) => (isTelegramDisabled(s)
-          ? "settingsClient.helper.telegram.disabledHint"
-          : "settingsClient.field.telegram.botToken.helper.enabled"),
+        helperTextKey: "settingsClient.field.telegram.botToken.helper.enabled",
         riskLevel: "high",
       },
       {
@@ -129,9 +115,7 @@ export const NOTIFICATION_SETTINGS_SECTIONS: SectionDef[] = [
         type: "textarea",
         placeholderKey: "settingsClient.field.telegram.chatId.placeholder",
         disabled: isTelegramDisabled,
-        helperTextKey: (s) => (isTelegramDisabled(s)
-          ? "settingsClient.helper.telegram.disabledHint"
-          : "settingsClient.field.telegram.chatId.helper.enabled"),
+        helperTextKey: "settingsClient.field.telegram.chatId.helper.enabled",
         validate: (value, settings) => {
           if (isTelegramDisabled(settings)) return null;
           const tokens = value

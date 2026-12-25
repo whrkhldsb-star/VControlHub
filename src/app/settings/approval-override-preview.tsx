@@ -90,8 +90,8 @@ export function ApprovalOverridePreview({ formId, serverOptions, policyRevision,
   };
 
   return (
-    <div className="space-y-2 border-t border-[var(--border-subtle)] pt-3">
-      <h3 className="ui-title-caption">{t("settingsPage.approvalOverrides.preview.title")}</h3>
+    <div className="space-y-2 border-t border-[var(--border-subtle)] pt-4">
+      <h3 className="ui-title-group">{t("settingsPage.approvalOverrides.preview.title")}</h3>
       <p className="text-xs text-[var(--text-muted)]">{t("settingsPage.approvalOverrides.preview.description")}</p>
       <form
         className="space-y-2"

@@ -25,9 +25,10 @@ it("names a switch among a section's fields once and says what it does", () => {
   expect(control).toBeChecked();
 });
 
-it("holds a switch that belongs to a channel that is off", () => {
+it("holds the switches of a channel that is off out of reach, and gives its own switch in the header", () => {
   show("smtp", { "smtp.enabled": "false", "smtp.requireTls": "false" });
-  fireEvent.click(screen.getByLabelText("展开“邮件通知（SMTP）”设置区"));
   expect(screen.getByRole("switch", { name: "启用 SMTP" })).toBeEnabled();
-  expect(screen.getByRole("switch", { name: "必须加密连接" })).toBeDisabled();
+  expect(screen.queryByRole("switch", { name: "必须加密连接" })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("switch", { name: "启用 SMTP" }));
+  expect(screen.getByRole("switch", { name: "必须加密连接" })).toBeEnabled();
 });

@@ -417,88 +417,13 @@ export function SegmentedControl<T extends string>({
   );
 }
 
-/** Vertical section rail for long settings / filter pages. */
-export function SideNav({
-  items,
-  activeId,
-  onSelect,
-  ariaLabel,
-  className,
-}: {
-  items: { id: string; label: ReactNode; description?: ReactNode; icon?: ReactNode }[];
-  activeId?: string;
-  onSelect: (id: string) => void;
-  ariaLabel: string;
-  className?: string;
-}) {
-  return (
-    <nav
-      aria-label={ariaLabel}
-      data-side-nav
-      className={`space-y-0.5 ${className ?? ""}`}
-    >
-      {items.map((item) => {
-        const active = item.id === activeId;
-        return (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => onSelect(item.id)}
-            aria-current={active ? "location" : undefined}
-            className={`relative flex w-full items-start gap-2.5 rounded-md px-3 py-2 text-left transition ${
-              active
-                ? "bg-[var(--accent-soft)] text-[var(--text-primary)] before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-[var(--accent)]"
-                : "text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
-            }`}
-          >
-            {item.icon ? (
-              <span className="mt-0.5 text-base leading-none" aria-hidden>
-                {item.icon}
-              </span>
-            ) : null}
-            <span className="min-w-0 flex-1">
-              <span className="block text-sm font-medium">{item.label}</span>
-              {item.description ? (
-                <span
-                  className="mt-0.5 block text-xs leading-4 text-[var(--text-muted)]"
-                >
-                  {item.description}
-                </span>
-              ) : null}
-            </span>
-          </button>
-        );
-      })}
-    </nav>
-  );
-}
-
-/** Two-column settings / dense-form layout: rail + content. */
-export function SplitPane({
-  rail,
-  children,
-  className,
-}: {
-  rail: ReactNode;
-  children: ReactNode;
-  className?: string;
-}) {
-  return (
-    <div
-      data-split-pane
-      className={`grid gap-5 lg:grid-cols-[15.5rem_minmax(0,1fr)] xl:grid-cols-[16.5rem_minmax(0,1fr)] ${className ?? ""}`}
-    >
-      <div className="lg:sticky lg:top-4 lg:self-start">{rail}</div>
-      <div className="min-w-0 space-y-5">{children}</div>
-    </div>
-  );
-}
-
 export function FormField({
   label,
   htmlFor,
   hint,
   error,
+  lead,
+  mark,
   actions,
   children,
   className,
@@ -507,8 +432,13 @@ export function FormField({
   htmlFor?: string;
   hint?: ReactNode;
   error?: ReactNode;
+  /** Beside the label but not part of its name: a small risk or state icon with an accessible name of its own. */
+  mark?: ReactNode;
+  /** Before the label: the field itself when it is a switch, which then needs no children. */
+  lead?: ReactNode;
+  /** At the end of the label row: a reset, a link to where the value comes from. */
   actions?: ReactNode;
-  children: ReactNode;
+  children?: ReactNode;
   className?: string;
 }) {
   const descriptionId = htmlFor && (error ? `${htmlFor}-error` : hint ? `${htmlFor}-hint` : undefined);
@@ -530,11 +460,13 @@ export function FormField({
       data-form-field
       className={`min-w-0 space-y-1.5 ${className ?? ""}`}
     >
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex items-center gap-2">
+        {lead}
         <label htmlFor={htmlFor} className={UI_LABEL}>
           {label}
         </label>
-        {actions ? <div className="flex shrink-0 items-center gap-1.5">{actions}</div> : null}
+        {mark}
+        {actions ? <div className="ml-auto flex shrink-0 items-center gap-1.5">{actions}</div> : null}
       </div>
       {associate(children)}
       {error ? <p id={htmlFor ? `${htmlFor}-error` : undefined} role="alert" className="text-xs text-[var(--danger)]">{error}</p> : null}

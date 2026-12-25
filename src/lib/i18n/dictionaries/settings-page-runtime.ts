@@ -1,5 +1,4 @@
 export const zh: Record<string, string> = {
-  "settingsClient.runtimeAppliesLabel": "生效时间：",
   "settingsClient.runtime.source.database": "数据库设置",
   "settingsClient.runtime.source.environment": "环境变量",
   "settingsClient.runtime.source.default": "系统默认值",
@@ -58,7 +57,6 @@ export const zh: Record<string, string> = {
 };
 
 export const en: Record<string, string> = {
-  "settingsClient.runtimeAppliesLabel": "When it applies: ",
   "settingsClient.runtime.source.database": "Database setting",
   "settingsClient.runtime.source.environment": "Environment variable",
   "settingsClient.runtime.source.default": "System default",

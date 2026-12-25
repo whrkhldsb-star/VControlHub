@@ -14,18 +14,18 @@ import { ChannelTestPanel } from "../settings-section-extras";
 vi.mock("@/lib/http/api-client", () => ({ api: { post: vi.fn() } }));
 
 it.each([
-  ["zh", "30 分钟", "来源：系统默认值", "对此后新建的告警规则生效，已有规则不变", "1–1440 分钟"],
-  ["en", "30 minutes", "Source: System default", "For alert rules created from now on; existing rules keep theirs", "1–1440 minutes"],
-] as const)("renders the runtime value, source, timing and range in %s", (locale, value, source, when, range) => {
+  ["zh", "1–1440 分钟 · 对此后新建的告警规则生效，已有规则不变", "系统默认值 · ", "当前运行值：30 分钟"],
+  ["en", "1–1440 minutes · For alert rules created from now on; existing rules keep theirs", "System default · ", "Current runtime value: 30 minutes"],
+] as const)("renders the range with its timing, the source with its variable and a running value that differs, in %s", (locale, range, source, running) => {
   const key = "alerts.defaultEscalationMinutes";
   const summary = resolveRuntimeSettingSummary(key);
-  const { container } = render(
-    <InputField field={{ key, type: "number", labelKey: "settingsClient.field.alerts.defaultEscalationMinutes.label" }}
-      value="30" disabled={false} helperText={undefined} onChange={vi.fn()} showHighRiskWarning={false}
-      onHighRiskBlur={vi.fn()} runtimeSummary={{ ...summary, value: 30, source: "default" }} />,
-    { locale },
-  );
-  for (const text of [value, source, when, range]) expect(container).toHaveTextContent(text);
+  const field = { key, type: "number" as const, labelKey: "settingsClient.field.alerts.defaultEscalationMinutes.label" };
+  const props = { field, disabled: false, helperText: undefined, onChange: vi.fn(), showHighRiskWarning: false, onHighRiskBlur: vi.fn(), runtimeSummary: { ...summary, value: 30, source: "default" as const } };
+  const { container, rerender } = render(<InputField {...props} value="45" />, { locale });
+  for (const text of [range, source + summary.env, running]) expect(container).toHaveTextContent(text);
+  // While the field shows what runs, the running value is not said twice.
+  rerender(<InputField {...props} value="30" />);
+  expect(container).not.toHaveTextContent(running);
 });
 
 it("translates every runtime setting and keeps the plural unit for ranges", () => {
