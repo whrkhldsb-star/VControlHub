@@ -1,6 +1,6 @@
 {
 	"public": ["public-smoke", "ssh-terminal-clipboard", "ssh-terminal-modes-xterm"],
-	"authenticated": ["authenticated-flow", "rdp-clipboard", "rdp-touch", "public-status-board", "server-credential-edit"],
+	"authenticated": ["authenticated-flow", "rdp-clipboard", "rdp-reconnect", "rdp-touch", "public-status-board", "server-credential-edit"],
 	"ui": ["ui-site", "ui-workspace"],
 	"layout": ["responsive-layout"],
 	"journeys-1": [

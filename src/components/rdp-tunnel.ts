@@ -5,10 +5,17 @@ import { wsOriginGuidance } from "@/lib/auth/ws-origin";
 /** How the bridge is pinged, and how much later than due a timer means the page itself stood still. */
 const PING_INTERVAL_MS = 5_000;
 const LATE_TIMER_MS = 5_000;
+/** How long the bridge may take to give a sign of life once somebody looks at the desktop again. */
+const PROBE_LIMIT_MS = 5_000;
 
 export type RdpTunnel = Guacamole.Tunnel & {
   /** Sends the frame answer held while the desktop was not shown; call it once it is. */
   releaseSync(): void;
+  /**
+   * The page is looked at again, or the network is back: a phone that slept has often lost the connection without
+   * hearing of it. Asks the bridge, and gives the connection up soon when nothing comes, not after the usual limit.
+   */
+  probe(): void;
 };
 
 /**
@@ -21,6 +28,7 @@ export type RdpTunnel = Guacamole.Tunnel & {
 export function createRdpTunnel(G: typeof Guacamole, url: string, onLatency?: (ms: number) => void, shown: () => boolean = () => true): RdpTunnel {
   class TicketTunnel extends G.Tunnel {
     releaseSync = () => {};
+    probe = () => {};
     constructor() {
       super();
       let socket: WebSocket | undefined;
@@ -96,6 +104,13 @@ export function createRdpTunnel(G: typeof Guacamole, url: string, onLatency?: (m
       };
       this.disconnect = close;
       this.releaseSync = releaseSync;
+      this.probe = () => {
+        if (this.state !== G.Tunnel.State.OPEN) return;
+        ping();
+        clearTimeout(timeout);
+        // Whatever arrives sets the usual limit again.
+        timeout = setTimeout(() => fail(GUAC_UPSTREAM_TIMEOUT), PROBE_LIMIT_MS);
+      };
       this.connect = (ticket = "") => {
         state(G.Tunnel.State.CONNECTING);
         const parser = new G.Parser();

@@ -42,9 +42,23 @@ Session lifetime is managed by the same runtime settings surface as the SSH time
 - When either limit ends a desktop, the page says which one and does **not** reconnect by itself; the user selects Reconnect to open a new session (programs in Windows keep running meanwhile). The gateway sends these as its own statuses (`0x0A01` idle limit, `0x0A02` session time limit), outside the codes Guacamole assigns.
 - Independent of both settings, a session with no browser traffic at all for 10 minutes is always treated as a dead transport (crashed browser on a half-open connection) and closed. A page that is still there reconnects after that, as after any dropped connection.
 
+### A dropped browser connection
+
+A browser connection drops far more often than the desktop has a reason to end: a phone locks its screen, the network changes, the page is loaded again, a proxy in between restarts. The bridge then keeps its own connection to guacd for `SSH_WS_DETACH_TTL_MS` (default 10 minutes, `0` = off; the terminals' shells follow the same setting). It lets go of the keys and mouse buttons the browser held, goes on sending `nop`, and answers guacd's frames every 5 seconds only, so guacd draws at its slowest while nobody looks.
+
+A new connection of the same user to the same server **joins that desktop at guacd** (`select` with guacd's connection id) instead of opening one: the picture is there at once, and Windows is not asked for a sign-in, so a slow domain controller or an account that is locked at that moment does not matter. No password is sent for a join. The connection that had the desktop leaves once the new one is in; a second window takes a desktop over the same way. A desktop that is gone, or lets nobody in within 8 seconds, is opened anew. After a change of the server's address, account, password or certificate settings nothing is joined.
+
+A kept desktop counts as one of the user's three and is the first to give its place up. It ends with the sign-in that opened it, when the permission is withdrawn (checked every 30 seconds as before), at the idle and session time limits, and when the gateway stops.
+
+### An account Windows refuses
+
+guacd reports one status (`0x0303`) for a locked, a disabled and an expired account. With an Agent on the server, `GET /api/servers/[id]/windows-account` says which it is: it reads the account (ADSI) and the wrong passwords of the last hour (Security log, events 4625 and 4740) and names the program or address they came from. The page waits for the lock to end and connects again; `POST` files the command that lifts the lock (`command:create`; without `command:execute` it waits for approval). Without an Agent, or for an account of a domain, the page tries again every minute for half an hour: Windows refuses a locked account before it looks at the password, so this counts nothing. A wrong user name or password (`0x0301`) is never tried again by itself.
+
+An account that is locked again and again without anybody mistyping is usually a program on the server itself, or a remote desktop port open to the internet. Microsoft Edge, for one, tries the signed-in account once with an empty password when it starts with a new profile: automation that does so ten times in ten minutes locks the account where the policy is ten attempts. Let it keep one profile folder.
+
 Clipboard sync is text-only (`text/plain`) in both directions; the bridge validates the clipboard stream instructions, bounds each blob, and caps a session at ~1.5 MB of clipboard traffic. File/drive transfer, printing and piping remain blocked.
 
-Sessions also close when authorization is revoked. A slow browser pauses the guacd stream instead of being disconnected; the session is only dropped if the socket buffer exceeds 64 MB. After an unexpected drop of an established session, the browser retries with exponential backoff up to 8 times, and a failed first connection shows the error without retrying.
+Sessions also close when authorization is revoked. A slow browser pauses the guacd stream instead of being disconnected; the session is only dropped if the socket buffer exceeds 64 MB. After an unexpected drop of an established session, the browser reconnects after half a second and then ever more rarely for 3 minutes, and at once when the page is looked at again or the network is back; a failed first connection shows the error without retrying.
 
 ## Acceptance
 

@@ -108,7 +108,7 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 </tbody>
 </table></div>
 <h3 id="section-1-3">1.3 当前代码规模与口径</h3>
-<p>项目包含：60 个 <code>page.tsx</code> 页面文件、236 个 API 路由文件和 92 个 Prisma 数据模型。业务权限、内置身份模板、后台 Worker、系统设置、个人偏好、AI 托管工具和快捷服务模板的逐项清单见第 24.6 节所列各节。</p>
+<p>项目包含：60 个 <code>page.tsx</code> 页面文件、237 个 API 路由文件和 92 个 Prisma 数据模型。业务权限、内置身份模板、后台 Worker、系统设置、个人偏好、AI 托管工具和快捷服务模板的逐项清单见第 24.6 节所列各节。</p>
 <p>这里的“页面”包含详情页、登录页和兼容跳转入口；“API 路由文件”可能同时处理多个 HTTP 方法；“应用模板”表示存在安装定义，不代表所有第三方应用在所有硬件和网络环境中都已逐项验收。</p>
 <p>依据：<a href="../README.md">README</a>、<a href="../src/generated/route-catalog.json">页面与接口目录</a>、<a href="../prisma/schema.prisma">数据模型</a>、<a href="../src/lib/composition/worker-registry.ts">Worker 注册表</a>。</p>
 <p><a id="functional-goals"></a></p>
@@ -1206,14 +1206,15 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 </table></div>
 <p>手机和平板使用软键盘，固定为本机输入法。</p>
 <h4>断开与重连</h4>
-<p>首次连接失败会在画面中显示具体错误。曾经连接成功的会话意外断开时，自动重连最多尝试 8 次，等待间隔从 3 秒递增至最多 60 秒；关闭标签会停止重连。重新连接时，网关已让旧连接立即退出，Windows 直接接回原会话，登录界面显示的是这个账号。</p>
-<p>每个用户最多同时打开 3 个远程桌面（重连同一台服务器会顶替旧连接，不占新名额）。浏览器暂时不响应不会断开会话：Chrome 会冻结在后台持续解码画面约 5 分钟的标签页，笔记本也会休眠，回到页面后会话接着用，期间积压的画面会快速补完。网关只在浏览器 10 分钟没有任何动静时结束会话；名额已满时再打开另一台服务器，会让出浏览器已超过 1 分钟无响应、且无响应时间最长的那个会话（它的页面会说明已被新连接接管，不会自动重连）。</p>
+<p>浏览器的连接断开时（手机锁屏、切换网络、刷新或误关页面、中间线路中断），平台会替你把远程桌面保留 10 分钟（与 SSH 终端共用部署变量 <code>SSH_WS_DETACH_TTL_MS</code>，0 为关闭）。这段时间内回来，直接接上原来的桌面，<strong>不需要重新登录 Windows</strong>；断开时按着的键和鼠标按钮会自动松开。页面在断开半秒后开始自动重连，期间保留最后一帧画面并变暗；手机解锁、回到标签页或网络恢复时立即检查连接。连续 3 分钟连不上就先停下，等你回到页面或网络恢复再继续。首次连接失败会在画面中显示具体错误，不会反复重试。点标签上的关闭则立即结束连接。</p>
+<p>每个用户最多同时打开 3 个远程桌面（重连同一台服务器接的是同一个桌面，不占新名额）。浏览器暂时不响应不会断开会话：Chrome 会冻结在后台持续解码画面约 5 分钟的标签页，笔记本也会休眠，回到页面后会话接着用，期间积压的画面会快速补完。网关只在浏览器 10 分钟没有任何动静时结束会话；名额已满时再打开另一台服务器，会先让出已经没有页面在看的桌面，再让出浏览器已超过 1 分钟无响应、且无响应时间最长的那个会话（它的页面会说明已被新连接接管，不会自动重连）。</p>
 <p>以下情况由 Windows 主动结束会话，不会自动重连，画面中会说明原因，需要时点“重新连接”：</p>
 <ul>
 <li>同一账号在别处登录了远程桌面（另一个浏览器窗口、设备或远程桌面客户端），会话被那边接管。自动重连只会把会话抢回来，对方再抢回去。</li>
 <li>在 Windows 中注销或断开、被管理员结束，或超过 Windows 的空闲、会话时长限制。</li>
 </ul>
-<p>每次断开的原因（浏览器离开及其关闭码、网关原因或 Windows 返回的状态）记录在审计日志“RDP 已断开”中，便于排查。</p>
+<p>Windows 拒绝账户时（例如短时间内输错密码太多次，被系统策略临时锁定），服务器装了 Agent 就会显示具体原因：是锁定、停用、过期还是必须改密码，还有多久自动解锁，以及最近一小时错误密码来自这台服务器上的哪个程序或哪个地址。锁定结束时页面自动连接；有提交命令权限的用户也可以点“解除锁定并连接”，这会提交一条只解除锁定的命令（按审批规则执行，记入审计日志），不会启用被停用的账户。没有 Agent、或使用域账户时查不到原因，页面每分钟自动重试一次，最多半小时；锁定期间的重试不会让 Windows 延长锁定。</p>
+<p>每次断开的原因（浏览器离开及其关闭码、保留了多久、网关原因或 Windows 返回的状态）记录在审计日志“RDP 已断开”中，便于排查。</p>
 <h4>文字剪贴板</h4>
 <div class="table-scroll" tabindex="0"><table>
 <thead>
@@ -4778,7 +4779,7 @@ npm run docs:check
 </table></div>
 <p>权限项是代码定义的授权词汇，不等于每项都有一个独立按钮。部分操作组合使用多个权限，部分平台级操作还明确检查内置 <code>admin</code> 身份。</p>
 <h3 id="section-24-3">24.3 全部 API 路由分组</h3>
-<p>按 <code>/api/</code> 下第一层路径分为 56 组，共 236 个 <code>route.ts</code> 文件。一个文件可提供多个方法，动态路径和协议入口也计入。完整路径、方法和声明权限可继续查看 <a href="../src/generated/route-catalog.json">route-catalog.json</a> 与运行实例中的 API 文档。</p>
+<p>按 <code>/api/</code> 下第一层路径分为 56 组，共 237 个 <code>route.ts</code> 文件。一个文件可提供多个方法，动态路径和协议入口也计入。完整路径、方法和声明权限可继续查看 <a href="../src/generated/route-catalog.json">route-catalog.json</a> 与运行实例中的 API 文档。</p>
 <div class="table-scroll" tabindex="0"><table>
 <thead>
 <tr>
@@ -4990,7 +4991,7 @@ npm run docs:check
 </tr>
 <tr>
 <td><a href="../src/app/api/servers/"><code>/api/servers</code></a></td>
-<td style="text-align:right">31</td>
+<td style="text-align:right">32</td>
 <td>采样、操作目标查询、SFTP、OS 探测、重载、RDP、网关、服务器备份及客户间转移</td>
 </tr>
 <tr>
@@ -5070,7 +5071,7 @@ npm run docs:check
 </tr>
 <tr>
 <td><strong>合计</strong></td>
-<td style="text-align:right"><strong>236</strong></td>
+<td style="text-align:right"><strong>237</strong></td>
 <td><strong>所有 API 路由文件</strong></td>
 </tr>
 </tbody>
@@ -6703,6 +6704,12 @@ npm run docs:check
 <td>POST</td>
 <td>重装 Linux Agent 或生成 Windows Agent 一次性安装命令</td>
 <td><a href="#servers">服务器纳管与服务器管理</a></td>
+</tr>
+<tr>
+<td><a href="../src/app/api/servers/%5Bid%5D/windows-account/route.ts"><code>/api/servers/[id]/windows-account</code></a></td>
+<td>GET / POST</td>
+<td>通过 Agent 查看远程桌面账户为什么被 Windows 拒绝（锁定、停用、过期、需改密码）；以命令提交解除锁定</td>
+<td><a href="#remote-access">浏览器 SSH、文件面板与 Windows 远程桌面</a></td>
 </tr>
 <tr>
 <td><a href="../src/app/api/storage/nodes/%5Bid%5D/route.ts"><code>/api/storage/nodes/[id]</code></a></td>

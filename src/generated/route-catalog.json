@@ -1,11 +1,11 @@
 {
-  "generatedAt": "2026-12-24T20:28:45.904Z",
+  "generatedAt": "2026-12-25T11:35:35.561Z",
   "summary": {
     "sidebarMain": 28,
     "sidebarSystem": 11,
     "sidebarMobile": 4,
     "pages": 60,
-    "apiRoutes": 236,
+    "apiRoutes": 237,
     "permissionsDefined": 54
   },
   "sidebar": {
@@ -5798,6 +5798,39 @@
         "POST": [
           [
             "server:write"
+          ]
+        ]
+      }
+    },
+    {
+      "path": "/api/servers/[id]/windows-account",
+      "file": "src/app/api/servers/[id]/windows-account/route.ts",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "guardMode": "withApiRoute",
+      "declaredPermissions": [
+        "command:create",
+        "server:ssh"
+      ],
+      "methodPermissions": {
+        "GET": [
+          "server:ssh"
+        ],
+        "POST": [
+          "command:create"
+        ]
+      },
+      "methodPermissionGroups": {
+        "GET": [
+          [
+            "server:ssh"
+          ]
+        ],
+        "POST": [
+          [
+            "command:create"
           ]
         ]
       }

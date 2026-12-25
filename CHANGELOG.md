@@ -4,7 +4,10 @@ All notable changes to VControlHub are documented here. Versions follow Semantic
 
 ## [Unreleased]
 
+- **A remote desktop is still there after the connection dropped.** A locked phone, another network, a page loaded again or a proxy that restarted ended the desktop, and coming back was a new sign-in to Windows, which Windows refuses while the account is locked. The hub now keeps the desktop for ten minutes, as it keeps the terminals' shells (`SSH_WS_DETACH_TTL_MS`), and a returning browser is in it again within a second, without a sign-in. The last picture stays, dimmed, meanwhile; keys that were down are let go of. Waking the phone or getting the network back reconnects at once.
+- **"Windows refused this account" says why, and can be put right there.** With the Agent on the server the page tells a locked account from a disabled or expired one, when the lock ends and which program or address the wrong passwords came from. It connects by itself once the lock is over; "Unlock and connect" lifts it at once, as a command under the usual approval rules.
 - **Settings look like the other pages.** Every group of settings is a card like those of the other pages, under the tabs and over the whole width; the second navigation at the left, the folding and the box around every single field are gone. A channel that is switched off is one line with its switch, and shows its fields once it is on. The last change stands at the foot of the card, beside Save.
+- **A server that is off is not dialled every few seconds for as long as its desktop's page is open.** The page took each attempt for a success, because Guacamole reports a connection before Windows has answered.
 - **Windows servers are offered the native Agent of 0.2.12.** It is the one of 0.2.11 without the update channel nobody could use.
 - **A Windows server shows no load average any more.** Windows has none, and the pages said 0.00.
 - **The public board shows no latency measured days ago.** A server that reports through its Agent is not probed; its page showed the last probe as current, beside an empty chart that said there had been none.

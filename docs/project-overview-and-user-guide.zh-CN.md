@@ -73,7 +73,7 @@ VControlHub 是面向个人运维及多客户服务场景的自托管服务器�
 
 ### 1.3 当前代码规模与口径
 
-项目包含：60 个 `page.tsx` 页面文件、236 个 API 路由文件和 92 个 Prisma 数据模型。业务权限、内置身份模板、后台 Worker、系统设置、个人偏好、AI 托管工具和快捷服务模板的逐项清单见第 24.6 节所列各节。
+项目包含：60 个 `page.tsx` 页面文件、237 个 API 路由文件和 92 个 Prisma 数据模型。业务权限、内置身份模板、后台 Worker、系统设置、个人偏好、AI 托管工具和快捷服务模板的逐项清单见第 24.6 节所列各节。
 
 这里的“页面”包含详情页、登录页和兼容跳转入口；“API 路由文件”可能同时处理多个 HTTP 方法；“应用模板”表示存在安装定义，不代表所有第三方应用在所有硬件和网络环境中都已逐项验收。
 
@@ -607,16 +607,18 @@ AI 也能直接用这个页面：AI 助手的 `list_services`、`read_service_lo
 
 #### 断开与重连
 
-首次连接失败会在画面中显示具体错误。曾经连接成功的会话意外断开时，自动重连最多尝试 8 次，等待间隔从 3 秒递增至最多 60 秒；关闭标签会停止重连。重新连接时，网关已让旧连接立即退出，Windows 直接接回原会话，登录界面显示的是这个账号。
+浏览器的连接断开时（手机锁屏、切换网络、刷新或误关页面、中间线路中断），平台会替你把远程桌面保留 10 分钟（与 SSH 终端共用部署变量 `SSH_WS_DETACH_TTL_MS`，0 为关闭）。这段时间内回来，直接接上原来的桌面，**不需要重新登录 Windows**；断开时按着的键和鼠标按钮会自动松开。页面在断开半秒后开始自动重连，期间保留最后一帧画面并变暗；手机解锁、回到标签页或网络恢复时立即检查连接。连续 3 分钟连不上就先停下，等你回到页面或网络恢复再继续。首次连接失败会在画面中显示具体错误，不会反复重试。点标签上的关闭则立即结束连接。
 
-每个用户最多同时打开 3 个远程桌面（重连同一台服务器会顶替旧连接，不占新名额）。浏览器暂时不响应不会断开会话：Chrome 会冻结在后台持续解码画面约 5 分钟的标签页，笔记本也会休眠，回到页面后会话接着用，期间积压的画面会快速补完。网关只在浏览器 10 分钟没有任何动静时结束会话；名额已满时再打开另一台服务器，会让出浏览器已超过 1 分钟无响应、且无响应时间最长的那个会话（它的页面会说明已被新连接接管，不会自动重连）。
+每个用户最多同时打开 3 个远程桌面（重连同一台服务器接的是同一个桌面，不占新名额）。浏览器暂时不响应不会断开会话：Chrome 会冻结在后台持续解码画面约 5 分钟的标签页，笔记本也会休眠，回到页面后会话接着用，期间积压的画面会快速补完。网关只在浏览器 10 分钟没有任何动静时结束会话；名额已满时再打开另一台服务器，会先让出已经没有页面在看的桌面，再让出浏览器已超过 1 分钟无响应、且无响应时间最长的那个会话（它的页面会说明已被新连接接管，不会自动重连）。
 
 以下情况由 Windows 主动结束会话，不会自动重连，画面中会说明原因，需要时点“重新连接”：
 
 - 同一账号在别处登录了远程桌面（另一个浏览器窗口、设备或远程桌面客户端），会话被那边接管。自动重连只会把会话抢回来，对方再抢回去。
 - 在 Windows 中注销或断开、被管理员结束，或超过 Windows 的空闲、会话时长限制。
 
-每次断开的原因（浏览器离开及其关闭码、网关原因或 Windows 返回的状态）记录在审计日志“RDP 已断开”中，便于排查。
+Windows 拒绝账户时（例如短时间内输错密码太多次，被系统策略临时锁定），服务器装了 Agent 就会显示具体原因：是锁定、停用、过期还是必须改密码，还有多久自动解锁，以及最近一小时错误密码来自这台服务器上的哪个程序或哪个地址。锁定结束时页面自动连接；有提交命令权限的用户也可以点“解除锁定并连接”，这会提交一条只解除锁定的命令（按审批规则执行，记入审计日志），不会启用被停用的账户。没有 Agent、或使用域账户时查不到原因，页面每分钟自动重试一次，最多半小时；锁定期间的重试不会让 Windows 延长锁定。
+
+每次断开的原因（浏览器离开及其关闭码、保留了多久、网关原因或 Windows 返回的状态）记录在审计日志“RDP 已断开”中，便于排查。
 
 #### 文字剪贴板
 
@@ -2577,7 +2579,7 @@ CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用
 
 ### 24.3 全部 API 路由分组
 
-按 `/api/` 下第一层路径分为 56 组，共 236 个 `route.ts` 文件。一个文件可提供多个方法，动态路径和协议入口也计入。完整路径、方法和声明权限可继续查看 [route-catalog.json](../src/generated/route-catalog.json) 与运行实例中的 API 文档。
+按 `/api/` 下第一层路径分为 56 组，共 237 个 `route.ts` 文件。一个文件可提供多个方法，动态路径和协议入口也计入。完整路径、方法和声明权限可继续查看 [route-catalog.json](../src/generated/route-catalog.json) 与运行实例中的 API 文档。
 
 | 路径前缀 | 路由文件数 | 主要接口能力 |
 | --- | ---: | --- |
@@ -2621,7 +2623,7 @@ CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用
 | [`/api/quick-services`](../src/app/api/quick-services/) | 4 | 应用目录、实例动作与端口检查 |
 | [`/api/scheduled-tasks`](../src/app/api/scheduled-tasks/) | 1 | 周期及一次性命令计划 |
 | [`/api/search`](../src/app/api/search/) | 1 | 全局动态资源搜索 |
-| [`/api/servers`](../src/app/api/servers/) | 31 | 采样、操作目标查询、SFTP、OS 探测、重载、RDP、网关、服务器备份及客户间转移 |
+| [`/api/servers`](../src/app/api/servers/) | 32 | 采样、操作目标查询、SFTP、OS 探测、重载、RDP、网关、服务器备份及客户间转移 |
 | [`/api/settings`](../src/app/api/settings/) | 6 | 平台设置、通知渠道测试与分层审批策略覆盖 |
 | [`/api/share`](../src/app/api/share/) | 2 | 持链接访问的公开文件／目录 |
 | [`/api/share-links`](../src/app/api/share-links/) | 1 | 创建、列出和撤销分享 |
@@ -2637,7 +2639,7 @@ CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用
 | [`/api/traffic`](../src/app/api/traffic/) | 3 | 各服务器流量、宿主机网卡与历史 |
 | [`/api/users`](../src/app/api/users/) | 2 | 用户及细粒度权限 |
 | [`/api/webdav`](../src/app/api/webdav/) | 1 | 对外 DAV 协议入口 |
-| **合计** | **236** | **所有 API 路由文件** |
+| **合计** | **237** | **所有 API 路由文件** |
 
 公开分享使用持链接及密码策略；Agent 使用服务器令牌；ITSM 入站使用签名；WebDAV 使用平台 API Token；浏览器会话和 Bearer Token 的支持范围由各接口守卫决定。路径出现在本表中不表示可以匿名调用或允许全部 Token 使用。
 
@@ -2945,6 +2947,7 @@ HTTP 方法列来自实际源码导出，包括转导出的下载及 OpenAPI 路
 | [`/api/servers/[id]/direct-gateway`](../src/app/api/servers/[id]/direct-gateway/route.ts) | PATCH | 切换服务器的托管文件直连网关 | [服务器纳管与服务器管理](#servers) |
 | [`/api/servers/batch-disable`](../src/app/api/servers/batch-disable/route.ts) | POST | 批量停用服务器并汇总结果 | [服务器纳管与服务器管理](#servers) |
 | [`/api/servers/[id]/agent`](../src/app/api/servers/[id]/agent/route.ts) | POST | 重装 Linux Agent 或生成 Windows Agent 一次性安装命令 | [服务器纳管与服务器管理](#servers) |
+| [`/api/servers/[id]/windows-account`](../src/app/api/servers/[id]/windows-account/route.ts) | GET / POST | 通过 Agent 查看远程桌面账户为什么被 Windows 拒绝（锁定、停用、过期、需改密码）；以命令提交解除锁定 | [浏览器 SSH、文件面板与 Windows 远程桌面](#remote-access) |
 | [`/api/storage/nodes/[id]`](../src/app/api/storage/nodes/[id]/route.ts) | PATCH / DELETE | 更新存储节点配置或经授权及依赖检查删除存储节点 | [存储节点与文件管理](#files) |
 | [`/api/storage/nodes/[id]/health`](../src/app/api/storage/nodes/[id]/health/route.ts) | POST | 检查并更新存储节点健康状态 | [存储节点与文件管理](#files) |
 | [`/api/storage/nodes/[id]/pair`](../src/app/api/storage/nodes/[id]/pair/route.ts) | POST | 为 Agent 存储节点签发或更换文件 Agent 配对凭据 | [存储节点与文件管理](#files) |

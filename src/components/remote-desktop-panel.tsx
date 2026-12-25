@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
 
 import { RdpExtraKeys } from "@/components/rdp-extra-keys";
 import { RdpPanControl } from "@/components/rdp-pan-control";
@@ -10,7 +10,9 @@ import { useI18n } from "@/lib/i18n/use-locale";
 import type { ModifierStates } from "@/lib/rdp/sticky-modifiers";
 import { cn } from "@/lib/ui/cn";
 import { isTouchScreen } from "@/lib/ui/pointer";
-import { startDesktopSession, type DesktopControls, type Phase } from "./remote-desktop/session";
+import { clockTime } from "./remote-desktop/clock";
+import { RefusedAccount, type AccountRefusal } from "./remote-desktop/refused-account";
+import { ACCOUNT_REFUSED, STEADY_MS, startDesktopSession, type DesktopControls, type Phase } from "./remote-desktop/session";
 
 /** How long the long-press ring stays on screen. */
 const HOLD_RING_MS = 600;
@@ -29,12 +31,6 @@ function storedResolution(serverId: string): RemoteDesktopResolution {
   } catch {
     return "auto";
   }
-}
-
-function formatElapsed(seconds: number) {
-  const h = Math.floor(seconds / 3600), m = Math.floor((seconds % 3600) / 60), s = seconds % 60;
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
 }
 
 function storedInputMethod(): RemoteDesktopInputMethod {
@@ -97,6 +93,7 @@ export function RemoteDesktopPanel({
   const { t } = useI18n();
   const container = useRef<HTMLDivElement>(null);
   const stop = useRef<() => void>(() => {});
+  const wake = useRef<() => void>(() => {});
   const desktop = useRef<DesktopControls | null>(null);
   // An SSH tab connects when it opens; so does this one.
   const [attempt, setAttempt] = useState(1);
@@ -105,6 +102,8 @@ export function RemoteDesktopPanel({
   const [error, setError] = useState<string | null>(null);
   // The ticket API's own sentence for a refusal, already in the page's language; shown instead of the key's.
   const [errorDetail, setErrorDetail] = useState<string | null>(null);
+  // Windows refused the account since the desktop was last shown.
+  const [refusal, setRefusal] = useState<AccountRefusal | null>(null);
   const [clipboardError, setClipboardError] = useState<string | null>(null);
   const [resolution, setResolution] = useState<RemoteDesktopResolution>(() => storedResolution(serverId));
   const resolutionRef = useRef<RemoteDesktopResolution>(resolution);
@@ -160,6 +159,7 @@ export function RemoteDesktopPanel({
       isVisible: () => visibleRef.current,
       setControls: controls => { desktop.current = controls; },
       setPhase, setReconnectAttempt, setError, setErrorDetail, setLatency, setTouchHint,
+      onAccountRefused: () => setRefusal(earlier => ({ since: earlier?.since ?? Date.now(), count: (earlier?.count ?? 0) + 1 })),
       keyboard: {
         localInput: () => touch || inputMethodRef.current === "local",
         clipboardGeneration: () => clipboardGeneration.current,
@@ -173,8 +173,20 @@ export function RemoteDesktopPanel({
       },
     });
     stop.current = session.stop;
+    wake.current = session.wake;
     return session.dispose;
   }, [attempt, serverId, touch]);
+
+  // A phone coming back from its lock screen, or a laptop whose network is back, is in the desktop again at once.
+  useEffect(() => {
+    const look = () => { if (document.visibilityState === "visible") wake.current(); };
+    window.addEventListener("online", look);
+    document.addEventListener("visibilitychange", look);
+    return () => {
+      window.removeEventListener("online", look);
+      document.removeEventListener("visibilitychange", look);
+    };
+  }, []);
 
   // A resolution change never reconnects: the live desktop is resized and fitted.
   useEffect(() => {
@@ -237,17 +249,18 @@ export function RemoteDesktopPanel({
     if (!connected) return;
     const openedAt = Date.now();
     const timer = setInterval(() => setConnectedFor(Math.floor((Date.now() - openedAt) / 1000)), 1000);
-    return () => { clearInterval(timer); setConnectedFor(0); };
+    const steady = setTimeout(() => setRefusal(null), STEADY_MS);
+    return () => { clearInterval(timer); clearTimeout(steady); setConnectedFor(0); };
   }, [connected]);
 
-  const reconnect = () => {
+  const reconnect = useCallback(() => {
     stop.current();
     setError(null);
     setErrorDetail(null);
     setClipboardError(null);
     setPhase("connecting");
     setAttempt(value => value + 1);
-  };
+  }, []);
 
   const overlay = phase === "connected"
     ? null
@@ -275,7 +288,7 @@ export function RemoteDesktopPanel({
         keyboardOpen={keyboardOpen}
         inputMethod={inputMethod}
         resolution={resolution}
-        elapsed={connected ? formatElapsed(connectedFor) : null}
+        elapsed={connected ? clockTime(connectedFor) : null}
         latency={connected ? latency : null}
         onToggleTouchMode={() => { setTouchMode(mode => mode === "touchpad" ? "touch" : "touchpad"); setTouchHint(true); }}
         onKeyboard={() => desktop.current?.keyboard.softKeyboard?.toggle()}
@@ -301,17 +314,20 @@ export function RemoteDesktopPanel({
             className="flex min-h-0 min-w-0 flex-1 overflow-hidden"
             style={{ touchAction: "none" }}
           />
-          {overlay ? (
-            <p
-              role={error ? "alert" : "status"}
-              className={cn(
-                "pointer-events-none absolute inset-x-4 top-1/2 -translate-y-1/2 text-center text-sm",
-                error && phase === "disconnected" ? "text-[var(--danger)]" : "text-[var(--text-secondary)]",
-              )}
-              data-testid="rdp-overlay"
-            >
-              {overlay}
-            </p>
+          {refusal && phase === "disconnected" && error === ACCOUNT_REFUSED ? (
+            <RefusedAccount serverId={serverId} refusal={refusal} onConnect={reconnect} />
+          ) : overlay ? (
+            // Over the last picture of a desktop that is on its way back: dimmed, so that it does not pass for the live one.
+            <div className="pointer-events-none absolute inset-0 grid place-items-center bg-black/50 p-4">
+              <p
+                role={error ? "alert" : "status"}
+                data-popover
+                className={cn("max-w-lg px-4 py-2.5 text-center text-sm leading-6", error && phase === "disconnected" ? "text-[var(--danger)]" : "text-[var(--text-primary)]")}
+                data-testid="rdp-overlay"
+              >
+                {overlay}
+              </p>
+            </div>
           ) : null}
           {canPan && connected ? <RdpPanControl label={t("rdp.pan.label")} onPan={(dx, dy) => desktop.current?.viewport.panView(dx, dy)} /> : null}
           {holdRing ? (

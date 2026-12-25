@@ -8,16 +8,24 @@ import {
 } from "@/lib/rdp/status";
 import { createRdpTunnel, rdpTicketRefusal, rdpWebSocketUrl } from "../rdp-tunnel";
 import { attachDesktopKeyboard, type DesktopKeyboardOptions } from "./keyboard";
+import { createReconnect } from "./reconnect";
 import { attachDesktopViewport, initialDesktopArea, type DesktopViewportOptions } from "./viewport";
 
-/** Bounded recovery: transient gateway drops retry, a flapping gateway gives up. */
-const MAX_RECONNECT_ATTEMPTS = 8;
 /**
- * Guacamole status codes for Windows refusing the account (wrong user or
- * password; locked, disabled or expired account). Retrying cannot help and
- * each attempt counts towards the account lockout.
+ * Guacamole calls a session connected with its first, empty frame, before
+ * Windows has answered at all. A desktop that has stood this long is one:
+ * only then the attempts are counted anew, or a server that is off would be
+ * dialled twice a second for as long as the page is open.
  */
-const LOGIN_REFUSED_ERRORS: Record<number, string> = { 0x0301: "rdp.error.credentials", 0x0303: "rdp.error.accountRefused", 0x031d: "rdp.error.tooMany" };
+export const STEADY_MS = 10_000;
+/** Windows has nothing against the password but refuses the account: locked, disabled or expired (see ./refused-account). */
+export const ACCOUNT_REFUSED = "rdp.error.accountRefused";
+/**
+ * Guacamole status codes for a refused sign-in. After a wrong user name or
+ * password another try cannot help, and each counts towards the lock of the
+ * account; what becomes of a refused account is the panel's to say.
+ */
+const LOGIN_REFUSED_ERRORS: Record<number, string> = { 0x0301: "rdp.error.credentials", 0x0303: ACCOUNT_REFUSED, 0x031d: "rdp.error.tooMany" };
 /**
  * Statuses for a session Windows ended itself: signed out or disconnected
  * inside Windows (0), taken over by another connection to the same account
@@ -72,6 +80,7 @@ type SessionOptions = {
   setErrorDetail(detail: string | null): void;
   setLatency(ms: number): void;
   setTouchHint(show: boolean): void;
+  onAccountRefused(): void;
 };
 
 function createSurface(host: HTMLDivElement, displayElement: HTMLElement) {
@@ -100,19 +109,36 @@ function createSurface(host: HTMLDivElement, displayElement: HTMLElement) {
   input.spellcheck = false;
   input.className = "absolute left-0 top-0 h-px w-px resize-none opacity-0";
   surface.appendChild(input);
-  host.replaceChildren(surface);
-  return { surface, input };
+  // The last picture of a lost connection stays until this one has its own.
+  const last = host.firstElementChild;
+  if (last) surface.style.cssText += "position: absolute; visibility: hidden;";
+  host.append(surface);
+  return {
+    surface, input,
+    show() {
+      last?.remove();
+      surface.style.position = surface.style.visibility = "";
+    },
+    /** The connection is lost: what it showed stays as a picture; one that never showed anything goes. */
+    freeze() {
+      if (surface.style.visibility === "hidden") { surface.remove(); return; }
+      surface.toggleAttribute("inert", true);
+      surface.setAttribute("aria-hidden", "true");
+    },
+  };
 }
 
 export function startDesktopSession({
   host, serverId, touch, isVisible, keyboard: keyboardOptions, viewport: viewportOptions,
-  setControls, setPhase, setReconnectAttempt, setError, setErrorDetail, setLatency, setTouchHint,
+  setControls, setPhase, setReconnectAttempt, setError, setErrorDetail, setLatency, setTouchHint, onAccountRefused,
 }: SessionOptions) {
   const abort = new AbortController();
   let disposed = false;
-  let release = () => {};
-  let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
-  let reconnects = 0;
+  /** Lets go of the connection. Without `goodbye` it was lost, not ended: the gateway then keeps the desktop. */
+  let release: (goodbye?: boolean) => void = () => {};
+  let probe = () => {};
+  let steadyTimer: ReturnType<typeof setTimeout> | undefined;
+  let steady = false;
   let everConnected = false;
   let dropped = false;
   let userStopped = false;
@@ -127,9 +153,9 @@ export function startDesktopSession({
     if (disposed) return;
     disposed = true;
     clearTimeout(startTimer);
-    clearTimeout(reconnectTimer);
+    reconnect.stop();
     abort.abort();
-    release();
+    release(true);
     host.replaceChildren();
   };
   const stop = () => {
@@ -138,13 +164,14 @@ export function startDesktopSession({
     setPhase("disconnected");
   };
 
-  const retry = () => {
-    if (disposed || !everConnected || userStopped || finalError || reconnects >= MAX_RECONNECT_ATTEMPTS) return false;
-    reconnects += 1;
-    setReconnectAttempt(reconnects);
-    setPhase("reconnecting");
-    reconnectTimer = setTimeout(() => { dropped = false; void connect(); }, Math.min(3_000 * 2 ** (reconnects - 1), 60_000));
-    return true;
+  const reconnect = createReconnect({
+    connect: () => { dropped = false; void connect(); },
+    onTry: attempt => { setReconnectAttempt(attempt); setPhase("reconnecting"); },
+  });
+  const retry = () => !disposed && everConnected && !userStopped && !finalError && reconnect.later();
+  const wake = () => {
+    if (disposed || userStopped || finalError) return;
+    if (reconnect.now()) { setError(null); setErrorDetail(null); } else probe();
   };
 
   const connect = async () => {
@@ -172,7 +199,7 @@ export function startDesktopSession({
       const tunnel = createRdpTunnel(G, rdpWebSocketUrl(window.location, startArea), ms => { if (!disposed) setLatency(ms); }, isVisible);
       const client = new G.Client(tunnel);
       const display = client.getDisplay();
-      const { surface, input } = createSurface(host, display.getElement());
+      const { surface, input, show, freeze } = createSurface(host, display.getElement());
       const keyboard = attachDesktopKeyboard({
         G, client, surface, input, touch,
         isActive: () => !disposed && isVisible(),
@@ -181,14 +208,19 @@ export function startDesktopSession({
       }, keyboardOptions);
       const viewport = attachDesktopViewport({ G, client, display, host, surface, touch, keyboard }, viewportOptions);
       setControls({ keyboard, viewport, showFrames: () => tunnel.releaseSync() });
-      release = () => {
+      probe = () => tunnel.probe();
+      release = (goodbye = false) => {
         release = () => {};
+        probe = () => {};
+        clearTimeout(steadyTimer);
         keyboard.reset();
         viewport.dispose();
         keyboard.dispose();
         client.onerror = client.onstatechange = null;
         tunnel.onerror = tunnel.onstatechange = null;
         setControls(null);
+        // The client says "disconnect" on a tunnel that is still open, which ends the desktop itself.
+        if (!goodbye) tunnel.disconnect();
         client.disconnect();
       };
 
@@ -196,10 +228,11 @@ export function startDesktopSession({
         if (disposed || dropped) return;
         dropped = true;
         release();
-        host.replaceChildren();
+        freeze();
         // Only an established session auto-reconnects — a failed first
         // connect must leave its error message on screen, not loop.
         if (retry()) return;
+        host.replaceChildren();
         setPhase("disconnected");
         if (!userStopped && everConnected) setError(previous => previous ?? "rdp.error.connection");
       };
@@ -213,12 +246,14 @@ export function startDesktopSession({
           // Windows answered (the session is "ready" first): say why, do not retry.
           finalError = true;
           setError(final);
+          if (final === ACCOUNT_REFUSED) onAccountRefused();
         } else if (described) {
           // Kept while reconnecting: if the attempts run out, this is what the page says.
           setError(described);
         }
         setErrorDetail(null);
-        if (everConnected) drop();
+        // A first connection that never became a desktop says why it failed, instead of trying on and on.
+        if (everConnected && (steady || !described)) drop();
         else { setError(final ?? described ?? "rdp.error.connection"); setPhase("disconnected"); cleanup(); }
       };
       client.onerror = failed;
@@ -233,7 +268,10 @@ export function startDesktopSession({
       client.onstatechange = state => {
         if (disposed) return;
         if (state === 3) {
-          setPhase("connected"); setError(null); setErrorDetail(null); reconnects = 0; setReconnectAttempt(0);
+          show();
+          setPhase("connected"); setError(null); setErrorDetail(null);
+          clearTimeout(steadyTimer);
+          steadyTimer = setTimeout(() => { steady = true; reconnect.countAnew(); }, STEADY_MS);
           viewport.resize();
           viewport.confirmSize();
           if (touch) {
@@ -251,6 +289,7 @@ export function startDesktopSession({
       client.connect(ticket.token);
     } catch {
       if (transientTicketFailure && retry()) return;
+      if (!disposed && reconnect.gaveUp()) { host.replaceChildren(); setError(previous => previous ?? "rdp.error.connection"); setPhase("disconnected"); return; }
       if (!disposed) {
         setError(previous => previous ?? "rdp.error.connection");
         setPhase("disconnected"); cleanup();
@@ -261,5 +300,10 @@ export function startDesktopSession({
   // One tick later: a mount undone at once (React's development double
   // mount) must not fetch a ticket and open a session of its own.
   const startTimer = setTimeout(() => void connect(), 0);
-  return { stop, dispose: cleanup };
+  return {
+    stop,
+    dispose: cleanup,
+    /** Somebody looks at the page again, or the network is back: no waiting for the next try. */
+    wake,
+  };
 }
