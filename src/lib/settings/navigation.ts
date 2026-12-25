@@ -27,8 +27,8 @@ export const OPTIONAL_NAV_PAGES: ReadonlyMap<string, string> = new Map([
 ]);
 
 /** A removed page is forgotten on read. A fixed order makes undoing a choice restore the saved value. */
-export function hiddenNavigationPages(value: string): string[] {
-  const hidden = new Set(value.split(",").map((page) => page.trim()));
+export function hiddenNavigationPages(value: string | readonly string[]): string[] {
+  const hidden = new Set(typeof value === "string" ? value.split(",").map((page) => page.trim()) : value);
   return [...OPTIONAL_NAV_PAGES.keys()].filter((href) => hidden.has(href));
 }
 

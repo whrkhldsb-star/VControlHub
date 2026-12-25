@@ -146,6 +146,17 @@ describe("UnifiedSettingsPageClient", () => {
     expect(screen.queryByRole("tab", { name: /团队与权限/ })).not.toBeInTheDocument();
   });
 
+  it("opens the navigation card on the platform tab and keeps its draft across tabs", async () => {
+    window.history.replaceState(null, "", "#navigation");
+    render(<UnifiedSettingsPageClient settings={{}} canManage isPlatformAdmin />);
+    await act(vi.dynamicImportSettled);
+    expect(screen.getByRole("tab", { name: /平台与外观/ })).toHaveAttribute("aria-selected", "true");
+    fireEvent.click(await screen.findByRole("checkbox", { name: "显示媒体库" }));
+    fireEvent.click(screen.getByRole("tab", { name: /个人偏好/ }));
+    fireEvent.click(screen.getByRole("tab", { name: /平台与外观/ }));
+    expect(screen.getByRole("checkbox", { name: "显示媒体库" })).not.toBeChecked();
+  });
+
   it("preserves unsaved platform fields and router history across tab changes", async () => {
     window.history.replaceState({ marker: "router" }, "", "#platform");
     render(<UnifiedSettingsPageClient settings={{ "platform.name": "Original", ...runtimeDefaults }} canManage />);

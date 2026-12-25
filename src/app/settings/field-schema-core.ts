@@ -21,7 +21,7 @@ import type { Tone } from "@/lib/ui/classes";
  * order [0] platform / [1] password / [2] runtime / [3] smtp.
  */
 
-export type FieldType = "text" | "number" | "password" | "select" | "switch" | "textarea";
+export type FieldType = "text" | "number" | "password" | "select" | "switch" | "textarea" | "navigation";
 
 export type SelectOption = {
   value: string;

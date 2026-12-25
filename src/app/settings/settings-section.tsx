@@ -13,6 +13,7 @@ import { formatDateTime } from "@/lib/datetime/format";
 import type { RuntimeSettingSummaryDto as RuntimeSettingSummary } from "@/lib/settings/runtime-dto";
 import type { SettingUpdateMetadata } from "@/lib/settings/service";
 import { Card } from "@/components/page-shell";
+import { ActionButton } from "@/components/action-button";
 import { StatusBadge } from "@/components/status-badge";
 import { FormGrid, Notice, Switch } from "@/components/ui-primitives";
 import { APP_TIME_ZONE } from "@/lib/datetime/time-zone";
@@ -121,6 +122,10 @@ export function SchemaDrivenSection({
       description={t(descriptionKey)}
       actions={switchField ? (
         <Switch label={t(switchField.labelKey)} checked={on} onCheckedChange={(next) => updateField(switchField.key, next ? "true" : "false")} />
+      ) : section.id === "navigation" && settings["navigation.hiddenPages"] ? (
+        <ActionButton size="sm" variant="outline" onClick={() => updateField("navigation.hiddenPages", "")}>
+          {t("settingsClient.navigation.showAll")}
+        </ActionButton>
       ) : undefined}
       footer={showFooter ? (
         <SaveButtonWithDiff

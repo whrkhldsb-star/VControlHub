@@ -46,7 +46,7 @@ const isPlatformTab = (tab: SettingsTab): tab is PlatformTab => tab !== "persona
 const SELF_SERVICE_TABS: SettingsTab[] = ["personal"];
 
 const TAB_SECTION_IDS: Record<PlatformTab, string[]> = {
-  platform: ["platform", "dashboard"],
+  platform: ["platform", "dashboard", "navigation"],
   security: ["password", "securityPolicy"],
   notifications: ["smtp", "telegram", "wechat", "qq", "alerts"],
   operations: ["runtime", "jobs"],

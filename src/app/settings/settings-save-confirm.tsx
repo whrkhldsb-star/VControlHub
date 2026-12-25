@@ -16,6 +16,7 @@
 import { useState, type ReactNode } from "react";
 
 import { useI18n } from "@/lib/i18n/use-locale";
+import { hiddenPageNames } from "@/lib/settings/navigation";
 import type { FieldType, SectionDef, SelectOption } from "./field-schema";
 import { FieldRiskBadge } from "./settings-field-risk";
 import { ActionButton } from "@/components/action-button";
@@ -75,6 +76,7 @@ export function renderDiffValue(
   options?: SelectOption[],
 ): string {
   if (fieldType === "password") return value === "" ? t("settingsClient.emptyValue") : t("settingsClient.maskedSecret");
+  if (fieldType === "navigation") return hiddenPageNames(value, t);
   // A switch and a select are said in the page's words: "true", "high_risk" and "full_auto" are stored values.
   if (fieldType === "switch") {
     if (value === "true") return t("settingsClient.diffValue.on");
@@ -171,7 +173,7 @@ export function SaveButtonWithDiff({
           aria-label={t("settingsPage.unsavedChangesAria")}
           className="overflow-x-auto"
         >
-          <table className="w-full text-xs">
+          <table className="w-full text-xs max-sm:[&_:is(th,td)]:px-1.5 max-sm:[&_td]:wrap-anywhere">
             <thead className="border-b border-[var(--border)] bg-[var(--surface-elevated)] text-left text-xs text-[var(--text-muted)] light:bg-[var(--surface)]/70">
               <tr>
                 <th className="px-3 py-2 font-medium">{t("settingsClient.diffTableField")}</th>

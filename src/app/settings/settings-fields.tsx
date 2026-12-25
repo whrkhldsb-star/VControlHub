@@ -16,6 +16,7 @@ import type { RuntimeSettingSummaryDto as RuntimeSettingSummary } from "@/lib/se
 import { runtimeSummaryLabels } from "@/lib/settings/runtime-labels";
 import type { FieldDef } from "./field-schema";
 import { FieldRiskBadge, FieldRollbackButton } from "./settings-field-risk";
+import { NavigationField } from "./navigation-field";
 
 export type FieldRendererProps = {
   field: FieldDef;
@@ -81,6 +82,7 @@ function FieldBlock({ field, controlId, value, helperText, runtimeSummary, showH
 const warningIdOf = (controlId: string, shown: boolean) => (shown ? `${controlId}-warning` : undefined);
 
 export function FieldRenderer(props: FieldRendererProps) {
+  if (props.field.type === "navigation") return <NavigationField value={props.value} onChange={props.onChange} />;
   if (props.field.type === "switch") return <SwitchField {...props} />;
   if (props.field.type === "select") return <SelectField {...props} />;
   if (props.field.type === "textarea") return <TextAreaField {...props} />;

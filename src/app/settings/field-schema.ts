@@ -19,6 +19,13 @@ export const SETTINGS_SCHEMA: SectionDef[] = [
   ...NOTIFICATION_SETTINGS_SECTIONS,
   ...PUSH_SETTINGS_SECTIONS,
   ...DASHBOARD_SETTINGS_SECTIONS,
+  {
+    id: "navigation",
+    titleKey: "settingsClient.schema.section.navigation.title",
+    descriptionKey: "settingsClient.schema.section.navigation.description",
+    saveMessageKey: "settingsClient.schema.section.navigation.saveMessage",
+    fields: [{ key: "navigation.hiddenPages", labelKey: "settingsClient.field.navigation.hiddenPages.label", type: "navigation" }],
+  },
   ...OFFSITE_SETTINGS_SECTIONS,
   ...AI_OPS_SETTINGS_SECTIONS,
   ...SECURITY_POLICY_SETTINGS_SECTIONS,
