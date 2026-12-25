@@ -4,6 +4,9 @@
  * `src/lib/i18n/stored-sentences.ts` recognises the stored forms; what is stored is unchanged.
  */
 export const zh: Record<string, string> = {
+  "backend.stored.itsmMissing": "找不到要发送的事件。",
+  "backend.stored.itsmNoAnswer": "未收到回执，请向接收方确认。",
+  "backend.stored.itsmFailed": "发送失败 {failed} 个，已送达 {sent} 个。",
   "backend.stored.offsiteFailure": "异地上传失败：{detail}",
   "backend.stored.localPruneFailed": "清理本地备份失败：{message}",
   "backend.stored.offsiteMailSubject": "VControlHub 异地备份失败：{backup}",
@@ -136,6 +139,9 @@ export const zh: Record<string, string> = {
 };
 
 export const en: Record<string, string> = {
+  "backend.stored.itsmMissing": "The delivery task has no event to send.",
+  "backend.stored.itsmNoAnswer": "No reply received. Check with the recipient.",
+  "backend.stored.itsmFailed": "{failed} deliveries failed, {sent} succeeded.",
   "backend.stored.offsiteFailure": "Offsite upload failed: {detail}",
   "backend.stored.localPruneFailed": "Could not remove the local backup: {message}",
   "backend.stored.offsiteMailSubject": "VControlHub offsite backup failed: {backup}",

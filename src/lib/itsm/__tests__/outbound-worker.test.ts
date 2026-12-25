@@ -1,3 +1,4 @@
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { jobMocks, deliveryMock } = vi.hoisted(() => ({
@@ -52,7 +53,7 @@ describe("ITSM outbound worker", () => {
     expect(jobMocks.failJob).toHaveBeenCalledWith(
       "job-1",
       expect.stringContaining(":itsm-outbound:"),
-      "1 ITSM connection(s) failed; 1 delivered",
+      encodeStructuredMessage({ code: "backend.stored.itsmFailed", params: { failed: 1, sent: 1 } }),
       { attempts: 2, retryAfterMs: 60_000 },
     );
     expect(jobMocks.completeJob).not.toHaveBeenCalled();
@@ -62,7 +63,7 @@ describe("ITSM outbound worker", () => {
     deliveryMock.mockResolvedValue({ sent: 0, failed: 1, unanswered: true });
     await expect(runItsmOutboundWorkerOnce()).resolves.toBe(true);
     expect(jobMocks.failJob).not.toHaveBeenCalled();
-    expect(jobMocks.failJobTerminal.mock.calls[0]?.[2]).toContain("no answer");
+    expect(jobMocks.failJobTerminal.mock.calls[0]?.[2]).toBe(encodeStructuredMessage({ code: "backend.stored.itsmNoAnswer" }));
   });
 
   it("ends a job that names no outbox event at once instead of retrying it", async () => {
@@ -74,7 +75,7 @@ describe("ITSM outbound worker", () => {
     expect(deliveryMock).not.toHaveBeenCalled();
     expect(jobMocks.failJob).not.toHaveBeenCalled();
     expect(jobMocks.failJobTerminal.mock.calls[0]?.slice(0, 3)).toEqual([
-      "job-2", expect.stringContaining(":itsm-outbound:"), "ITSM delivery job names no outbox event",
+      "job-2", expect.stringContaining(":itsm-outbound:"), encodeStructuredMessage({ code: "backend.stored.itsmMissing" }),
     ]);
   });
 
