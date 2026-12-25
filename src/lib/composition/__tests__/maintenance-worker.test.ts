@@ -1,3 +1,4 @@
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { KNOWN_JOB_TYPES } from "../maintenance-job-types";
 
@@ -129,7 +130,7 @@ describe("abandonOrphanPendingJobs", () => {
         where: expect.objectContaining({ id: "j1", status: "PENDING", attempts: 0, updatedAt: expect.any(Date), OR: expect.any(Array) }),
         data: expect.objectContaining({
           status: "CANCELLED",
-          errorMessage: expect.stringContaining("no consumer"),
+          errorMessage: encodeStructuredMessage({ code: "backend.stored.jobTypeWithoutWorker", params: { type: "playbook.command" } }),
         }),
       }),
     );

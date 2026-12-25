@@ -2,7 +2,6 @@ import { JobStatus, Prisma, type Job } from "@prisma/client";
 import { getRuntimeSettingNumberStrict } from "@/lib/settings/runtime";
 
 import { prisma } from "@/lib/db";
-import { t } from "@/lib/i18n/service-translations";
 import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import {
   futureFrom,
@@ -11,9 +10,8 @@ import {
   type PruneTerminalJobsOptions,
 } from "./service-internals";
 
-// Persist stable English machine/audit strings while sourcing them from i18n.
-const REQUEUED_ERROR = t("backend.job.executorHeartbeatExpiredRequeued", "en");
-const EXHAUSTED_ERROR = t("backend.job.executorHeartbeatExpiredAttemptsExhausted", "en");
+const REQUEUED_ERROR = encodeStructuredMessage({ code: "backend.job.executorHeartbeatExpiredRequeued" });
+const EXHAUSTED_ERROR = encodeStructuredMessage({ code: "backend.job.executorHeartbeatExpiredAttemptsExhausted" });
 
 const REQUEUED_EVENT = encodeStructuredMessage({ code: "jobEventsDialog.message.recovered" });
 const EXHAUSTED_EVENT = encodeStructuredMessage({ code: "jobEventsDialog.message.heartbeatExhausted" });

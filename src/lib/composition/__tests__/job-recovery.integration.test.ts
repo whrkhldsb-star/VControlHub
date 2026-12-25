@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { decodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
@@ -61,6 +62,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("expired job
     // The relay update checks for any active job on a separate connection.
     const relay = await prisma.downloadTask.findUniqueOrThrow({ where: { id } });
     expect(relay.status).toBe("FAILED");
-    expect(relay.errorMessage).toBe("Backend executor heartbeat expired after exhausting attempts");
+    expect(decodeStructuredMessage(relay.errorMessage!)).toEqual({ code: "backend.job.executorHeartbeatExpiredAttemptsExhausted" });
   });
 });

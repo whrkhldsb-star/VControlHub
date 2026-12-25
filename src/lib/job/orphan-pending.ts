@@ -1,3 +1,4 @@
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { JobStatus } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
@@ -43,8 +44,8 @@ export async function cancelOrphanPendingJobs(policy: OrphanJobPolicy, options?:
         status: JobStatus.CANCELLED,
         cancelledAt: new Date(), completedAt: new Date(),
         errorMessage: policy.knownTypes.has(job.type)
-          ? "Stale PENDING job abandoned after 7d without claim"
-          : `Orphan job type cancelled (no consumer): ${job.type}`,
+          ? encodeStructuredMessage({ code: "backend.stored.jobPendingTooLong" })
+          : encodeStructuredMessage({ code: "backend.stored.jobTypeWithoutWorker", params: { type: job.type } }),
         workerId: null,
         workerHeartbeatAt: null,
         leaseExpiresAt: null,

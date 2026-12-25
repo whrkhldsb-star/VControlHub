@@ -215,7 +215,7 @@ describe("durable job service", () => {
     }));
     expect(mockPrisma.job.updateManyAndReturn).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ status: "RUNNING", leaseExpiresAt: { lt: new Date("2026-06-08T08:55:00Z") } }),
-      data: expect.objectContaining({ status: "PENDING", errorMessage: "Backend executor heartbeat expired, re-queued" }),
+      data: expect.objectContaining({ status: "PENDING", errorMessage: encodeStructuredMessage({ code: "backend.job.executorHeartbeatExpiredRequeued" }) }),
     }));
     expect(recovered).toEqual({ count: 2, completed: [], recovered: ["stale-1", "stale-2"], failed: [] });
   });
@@ -274,9 +274,8 @@ describe("durable job service", () => {
           leaseExpiresAt: { lt: new Date("2026-06-08T08:55:00Z") },
         }),
         data: expect.objectContaining({
-          status: "FAILED",
-          errorMessage: "Backend executor heartbeat expired after exhausting attempts",
-          completedAt: now,
+          status: "FAILED", completedAt: now,
+          errorMessage: encodeStructuredMessage({ code: "backend.job.executorHeartbeatExpiredAttemptsExhausted" }),
         }),
       }),
     );
