@@ -18,6 +18,7 @@ import { Prisma } from "@prisma/client";
 import { rawServerScope } from "@/lib/auth/team-scope";
 import type { Permission, RoleKey } from "@/lib/auth/rbac";
 import { prisma } from "@/lib/db";
+import { getServerLocale } from "@/lib/i18n/server-locale-cookie";
 import { maskSecretsOnly } from "./output-masker";
 import { localizePlatformNotices } from "./platform-notices";
 
@@ -179,10 +180,11 @@ export async function fetchTargetOutputTails(
           AND (${rawServerScope(session, "canRead")})
       `,
     );
+    const locale = await getServerLocale();
     for (const row of rows) {
       tails.set(row.id, {
         stdout: maskedTailFromWindow(row.stdout, row.stdout_cut === true, row.stdout_inside_key === true, maxChars),
-        stderr: localizePlatformNotices(maskedTailFromWindow(row.stderr, row.stderr_cut === true, row.stderr_inside_key === true, maxChars)),
+        stderr: localizePlatformNotices(maskedTailFromWindow(row.stderr, row.stderr_cut === true, row.stderr_inside_key === true, maxChars), locale),
         // Cut in SQL, or an uncut window that still holds more than the tail.
         stdoutTruncated: row.stdout_cut === true || (row.stdout?.length ?? 0) > maxChars,
         stderrTruncated: row.stderr_cut === true || (row.stderr?.length ?? 0) > maxChars,

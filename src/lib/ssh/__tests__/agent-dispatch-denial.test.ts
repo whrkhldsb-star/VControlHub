@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { agentDispatchDenialText, readAgentDispatchDenial } from "../agent-dispatch-denial";
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
+import { agentDispatchDenialText, localizeDispatchDenial, readAgentDispatchDenial } from "../agent-dispatch-denial";
 
 const refused = (stderr: string | null, overrides: Partial<{ status: string; claimedAt: Date | null }> = {}) =>
   ({ status: "FAILED", claimedAt: null, stderr, ...overrides });
@@ -17,6 +18,17 @@ describe("Agent dispatch denial", () => {
     expect(readAgentDispatchDenial(refused("Command dispatch denied: missing command:execute"))).toEqual({
       code: "AUTHORIZATION_REVOKED", reason: "missing command:execute",
     });
+  });
+
+  it("is stored whole in English and told whole in the reader's language", () => {
+    const stderr = agentDispatchDenialText(encodeStructuredMessage({ code: "backend.stored.requester.targetUnavailable" }));
+    expect(stderr).toBe("Command dispatch denied: the target server is disabled or no longer accessible to the creator");
+    expect(localizeDispatchDenial(stderr, "zh")).toBe("命令没有发出：目标服务器已停用，或创建者已无法访问它");
+    expect(localizeDispatchDenial(stderr, "en")).toBe("The command was not sent: the target server is disabled or no longer accessible to the creator");
+    // What earlier hubs wrote, and a reason nobody knows any more.
+    expect(localizeDispatchDenial("Command dispatch denied: command requester is disabled or no longer valid", "zh")).toBe("命令没有发出：创建者已停用或不再有效");
+    expect(localizeDispatchDenial("Command dispatch denied: missing command:execute", "zh")).toBe("命令没有发出：missing command:execute");
+    expect(localizeDispatchDenial("Permission denied (publickey)", "zh")).toBeNull();
   });
 
   it.each([

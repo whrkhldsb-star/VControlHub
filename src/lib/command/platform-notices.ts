@@ -1,6 +1,6 @@
 import type { Locale } from "@/lib/i18n/core";
-import { currentCopyLocale } from "@/lib/i18n/api-copy";
 import { t } from "@/lib/i18n/service-translations";
+import { localizeDispatchDenial } from "@/lib/ssh/agent-dispatch-denial";
 
 /**
  * What the platform itself adds to a command's error output. The executors run without a reader and store these
@@ -36,10 +36,11 @@ function localizeLine(line: string, locale: Locale): string {
   const timeout = /^Command execution exceeded (\d+)ms, terminated\.$/.exec(line.trim());
   if (timeout) return t("backend.command.notice.timedOut", locale, { seconds: String(Math.round(Number(timeout[1]) / 1000)) });
   const agent = /^Agent unavailable on (.+); Windows nodes have no SSH fallback channel\.$/.exec(line.trim());
-  return agent ? t("backend.command.notice.noAgent", locale, { name: agent[1]! }) : line;
+  if (agent) return t("backend.command.notice.noAgent", locale, { name: agent[1]! });
+  return localizeDispatchDenial(line.trim(), locale) ?? line;
 }
 
 /** A command's error output with the platform's own sentences in the reader's language. */
-export function localizePlatformNotices(text: string | null, locale: Locale = currentCopyLocale() ?? "zh"): string | null {
+export function localizePlatformNotices(text: string | null, locale: Locale): string | null {
   return text === null ? null : text.split("\n").map((line) => localizeLine(line, locale)).join("\n");
 }

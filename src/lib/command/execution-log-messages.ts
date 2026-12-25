@@ -2,6 +2,7 @@ import { interpolate, type Locale } from "@/lib/i18n/core";
 import * as requests from "@/lib/i18n/dictionaries/requests-page";
 import { serviceTranslations } from "@/lib/i18n/service-translations";
 import { decodeStructuredMessage, encodeStructuredMessage, type StructuredMessage } from "@/lib/i18n/structured-message";
+import { localizePlatformNotices } from "./platform-notices";
 
 type LogCode = `requestsPage.log.${string}`;
 
@@ -24,7 +25,8 @@ export function localizeCommandLog(summary: string, locale: Locale): string {
     if (summary === serviceTranslations.zh[key] || summary === serviceTranslations.en[key]) return serviceTranslations[locale][key]!;
   }
   const event = decodeStructuredMessage(summary);
-  if (!event?.code.startsWith("requestsPage.log.")) return summary;
+  // Why a target was given up is its error output as well.
+  if (!event?.code.startsWith("requestsPage.log.")) return localizePlatformNotices(summary, locale) ?? summary;
   const catalog = requests[locale];
   const template = catalog[event.code];
   if (!template) return summary;

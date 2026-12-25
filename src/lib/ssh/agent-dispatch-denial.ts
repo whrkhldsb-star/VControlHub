@@ -1,3 +1,5 @@
+import type { Locale } from "@/lib/i18n/core";
+import { serviceTranslations, t } from "@/lib/i18n/service-translations";
 import { localizeStoredSentence } from "@/lib/i18n/stored-sentences";
 
 /**
@@ -9,10 +11,20 @@ import { localizeStoredSentence } from "@/lib/i18n/stored-sentences";
 export type AgentDispatchDenial = { code: "AUTHORIZATION_REVOKED"; reason: string };
 
 const DENIED = "Command dispatch denied:";
+/** Why assertRequesterMayExecuteCommand refuses somebody. */
+const REASONS = Object.keys(serviceTranslations.en).filter((key) => key.startsWith("backend.stored.requester."));
 
-/** The stderr recorded on a job (and on its command target) the hub refused to dispatch. */
+/** The stderr recorded on a job (and on its command target) the hub refused to dispatch, in English like the platform's other notices. */
 export function agentDispatchDenialText(reason: string) {
-  return `${DENIED} ${localizeStoredSentence(reason)}`;
+  return `${DENIED} ${localizeStoredSentence(reason, "en")}`;
+}
+
+/** Such a line for its reader; null when it is something else. */
+export function localizeDispatchDenial(line: string, locale: Locale): string | null {
+  if (!line.startsWith(DENIED)) return null;
+  const stored = line.slice(DENIED.length).trim();
+  const known = REASONS.find((key) => t(key, "en") === stored);
+  return t("backend.command.notice.dispatchDenied", locale, { reason: known ? t(known, locale) : localizeStoredSentence(stored, locale) });
 }
 
 /**

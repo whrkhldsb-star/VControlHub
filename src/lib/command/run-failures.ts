@@ -1,7 +1,9 @@
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { rawServerScope, type TeamSession } from "@/lib/auth/team-scope";
 import { maskSecretsOnly } from "./output-masker";
+import { localizePlatformNotices } from "./platform-notices";
 import { prisma } from "@/lib/db";
+import { getServerLocale } from "@/lib/i18n/server-locale-cookie";
 
 type Failure = {
   commandRequestId: string;
@@ -28,8 +30,9 @@ export async function firstRunFailures(ids: string[], session: TeamSession) {
       AND (${canApprove} OR r."requesterId" = ${session.userId})
     ORDER BY t."commandRequestId", t."dispatchOrder", t.id
   `;
+  const locale = await getServerLocale();
   for (const row of rows) {
-    const line = maskSecretsOnly(row.stderr)?.trim().split(/[\r\n]/, 1)[0];
+    const line = localizePlatformNotices(maskSecretsOnly(row.stderr)?.trim().split(/[\r\n]/, 1)[0] ?? null, locale);
     const chars = Array.from(line ?? "");
     const stderr = chars.length > 160 ? chars.slice(0, 160).join("") + "…" : line || null;
     failures.set(row.commandRequestId, { ...row, stderr });
