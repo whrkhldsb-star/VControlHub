@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ConflictError } from "@/lib/errors";
 import { enqueueCommandExecutionJob } from "../execution-queue";
-import { registerCommandOutcomeHooks } from "../outcome-hooks";
+import { registerCommandOutcomeHandler } from "../outcome-hooks";
 import { enqueueApprovedCommandExecution } from "../service-execution";
 import { createCommandRequest, reviewCommandRequest } from "../service-requests";
 import { commandContentSha256, CommandContentChangedError } from "../reviewed-content";
@@ -133,7 +133,7 @@ describe("durable reviewed content", () => {
 
   it("settles a deterministic refusal only while the request is still approved", async () => {
     const project = vi.fn().mockResolvedValue(true);
-    registerCommandOutcomeHooks({ project, recover: vi.fn() });
+    registerCommandOutcomeHandler("ai", { project });
     locked({ command: "date" });
     db.commandRequest.findUnique.mockResolvedValue({ ...request, targets: [{ status: "FAILED" }] });
     db.commandRequest.findUniqueOrThrow.mockResolvedValue({ ...request, status: "FAILED" });

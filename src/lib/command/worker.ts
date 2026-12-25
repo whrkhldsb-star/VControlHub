@@ -51,9 +51,8 @@ async function reconcileStaleCommandsOnce(reason: string, canClaim: () => boolea
     }
 
     if (!canClaim()) return;
-    const actions = await recoverCommandOutcomes();
-    if (actions && actions.recovered > 0) {
-      logger.warn("Settled AI actions interrupted mid-execution", { reason, recovered: actions.recovered });
+    for (const { submitter, recovered } of await recoverCommandOutcomes()) {
+      if (recovered > 0) logger.warn("Recorded command outcomes their submitter had missed", { reason, submitter, recovered });
     }
   } catch (error) {
     logger.error("Command reconciliation failed", {

@@ -76,7 +76,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("deployment 
     expect(Object.fromEntries(running.rollbackAttempts.map(row => [row.id.slice(id.length + 1), [row.status, row.completedAt]]))).toEqual({
       "f-rollback-running": ["RUNNING", null], "g-rollback-completed": ["COMPLETED", failedAt],
     });
-    // The list settles a run whose command has finished, with the time it learns of that.
+    // The list shows a run whose command has finished as finished.
     expect(listed.find(row => row.id === `${id}-c-command-finished`)).toMatchObject({ status: "COMPLETED" });
   });
 });

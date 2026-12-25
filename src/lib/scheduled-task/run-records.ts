@@ -84,6 +84,61 @@ async function recordDispatch(tx: Prisma.TransactionClient, id: string, commandR
 
 const TERMINAL_COMMAND_STATUSES = new Set(["COMPLETED", "FAILED", "REJECTED", "CANCELLED"]);
 
+const WITH_REQUEST_STATUS = { commandRequest: { select: { status: true } } } as const;
+type DispatchedRun = Prisma.ScheduledTaskRunGetPayload<{ include: typeof WITH_REQUEST_STATUS }>;
+
+/** The run takes its request's end, and the task its summary; only the first of several calls writes. */
+async function recordRunOutcome(run: DispatchedRun): Promise<boolean> {
+	const status = run.commandRequest.status;
+	if (!TERMINAL_COMMAND_STATUSES.has(status)) return false;
+	const result = status === "COMPLETED"
+		? `Completed command request ${run.commandRequestId}`
+		: `Execution failed: command request ${run.commandRequestId} ended as ${status}`;
+	const completedAt = new Date();
+	// The run's outcome and the task's summary commit together: written
+	// one after the other, a failed summary left the run finished and out
+	// of the DISPATCHED scan for good, the task saying "awaiting result".
+	let recorded: TroubledTask | null;
+	try {
+		recorded = await prisma.$transaction(async (tx) => {
+			const won = await tx.scheduledTaskRun.updateMany({
+				where: { id: run.id, status: "DISPATCHED" },
+				data: { status, result, completedAt },
+			});
+			if (won.count === 0) return null;
+			await tx.scheduledTask.updateMany({
+				where: {
+					id: run.scheduledTaskId,
+					OR: [{ lastRunAt: null }, { lastRunAt: { lte: run.dispatchedAt } }],
+				},
+				data: { lastResult: result },
+			});
+			// Refused or called off by a person: neither a failure nor a success of the task.
+			return tx.scheduledTask.update({
+				where: { id: run.scheduledTaskId },
+				data: status === "FAILED" ? { consecutiveFailures: { increment: 1 } } : status === "COMPLETED" ? { consecutiveFailures: 0 } : {},
+				select: TROUBLED_TASK,
+			});
+		});
+	} catch (error) {
+		// Rolled back: the run stays DISPATCHED and the next pass retries it.
+		taskLogger.warn("scheduled run outcome could not be recorded; retrying next pass", {
+			runId: run.id,
+			error: error instanceof Error ? error.message : String(error),
+		});
+		return false;
+	}
+	if (!recorded) return false;
+	if (status === "FAILED") tellOfFailure(recorded, result);
+	return true;
+}
+
+/** When its request ends. The reconcile pass of the scheduler's tick catches up on a run a stopped process missed. */
+export async function recordScheduledRunOutcome(commandRequestId: string) {
+	const run = await prisma.scheduledTaskRun.findFirst({ where: { commandRequestId, status: "DISPATCHED" }, include: WITH_REQUEST_STATUS });
+	if (run) await recordRunOutcome(run);
+}
+
 export async function reconcileScheduledTaskRuns(limit = 500, signal?: AbortSignal) {
 	// Only runs whose request has finished: reading the oldest DISPATCHED
 	// first let 500 requests waiting for approval hide every finished one.
@@ -91,55 +146,12 @@ export async function reconcileScheduledTaskRuns(limit = 500, signal?: AbortSign
 		where: { status: "DISPATCHED", commandRequest: { status: { in: [...TERMINAL_COMMAND_STATUSES] as CommandRequestStatus[] } } },
 		orderBy: { dispatchedAt: "asc" },
 		take: limit,
-		include: {
-			commandRequest: { select: { status: true } },
-		},
+		include: WITH_REQUEST_STATUS,
 	});
 	let reconciled = 0;
 	for (const run of pendingRuns) {
 		signal?.throwIfAborted();
-		const status = run.commandRequest.status;
-		if (!TERMINAL_COMMAND_STATUSES.has(status)) continue;
-		const result = status === "COMPLETED"
-			? `Completed command request ${run.commandRequestId}`
-			: `Execution failed: command request ${run.commandRequestId} ended as ${status}`;
-		const completedAt = new Date();
-		// The run's outcome and the task's summary commit together: written
-		// one after the other, a failed summary left the run finished and out
-		// of this DISPATCHED scan for good, the task saying "awaiting result".
-		let recorded: TroubledTask | null;
-		try {
-			recorded = await prisma.$transaction(async (tx) => {
-				const won = await tx.scheduledTaskRun.updateMany({
-					where: { id: run.id, status: "DISPATCHED" },
-					data: { status, result, completedAt },
-				});
-				if (won.count === 0) return null;
-				await tx.scheduledTask.updateMany({
-					where: {
-						id: run.scheduledTaskId,
-						OR: [{ lastRunAt: null }, { lastRunAt: { lte: run.dispatchedAt } }],
-					},
-					data: { lastResult: result },
-				});
-				// Refused or called off by a person: neither a failure nor a success of the task.
-				return tx.scheduledTask.update({
-					where: { id: run.scheduledTaskId },
-					data: status === "FAILED" ? { consecutiveFailures: { increment: 1 } } : status === "COMPLETED" ? { consecutiveFailures: 0 } : {},
-					select: TROUBLED_TASK,
-				});
-			});
-		} catch (error) {
-			// Rolled back: the run stays DISPATCHED and the next pass retries it.
-			taskLogger.warn("scheduled run outcome could not be recorded; retrying next pass", {
-				runId: run.id,
-				error: error instanceof Error ? error.message : String(error),
-			});
-			continue;
-		}
-		if (!recorded) continue;
-		if (status === "FAILED") tellOfFailure(recorded, result);
-		reconciled += 1;
+		if (await recordRunOutcome(run)) reconciled += 1;
 	}
 	return { inspected: pendingRuns.length, reconciled };
 }

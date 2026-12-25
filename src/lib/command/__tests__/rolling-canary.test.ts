@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
-import { registerCommandOutcomeHooks } from "../outcome-hooks";
+import { registerCommandOutcomeHandler } from "../outcome-hooks";
 import { executeTargets } from "../service-execution";
 import { recoverStaleRunningCommandRequests } from "../service-recovery";
 import { commandContentSha256, CommandContentChangedError } from "../reviewed-content";
@@ -160,7 +160,7 @@ it("checks live authorization again at the next wave and halts despite stopOnFai
 
 it("honors pre-upgrade SSH evidence without a new dispatch marker and fences the stale epoch", async () => {
 	const project = vi.fn().mockResolvedValue(true);
-	registerCommandOutcomeHooks({ project, recover: vi.fn() });
+	registerCommandOutcomeHandler("ai", { project });
 	const f = fixture(2); Object.assign(f.targets[0]!, { status: "RUNNING", executionChannel: "SSH", outcomeUnknown: true, sshDispatchedAt: null });
 	expect(await recoverStaleRunningCommandRequests()).toEqual({ recovered: 1 });
 	expect(project).toHaveBeenCalledExactlyOnceWith("req");

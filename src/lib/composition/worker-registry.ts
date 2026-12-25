@@ -1,4 +1,6 @@
 /** Bind the shared fleet definitions to implementations in the worker process. */
+// Both processes load the registry, also one that starts no worker: each must tell submitters that a command ended.
+import "./command-outcomes";
 import { getWorkerDefinitions, type WorkerDefinition, type WorkerId } from "@/lib/workers/definitions";
 import { startAlertEvaluationWorker, stopAlertEvaluationWorkerForTests } from "@/lib/health/alert-worker";
 import { startHealthSamplingWorker, stopHealthSamplingWorkerForTests } from "@/lib/health/sampling-worker";

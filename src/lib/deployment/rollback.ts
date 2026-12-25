@@ -6,7 +6,7 @@ import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { rollbackCommandKey } from "./command-keys";
 import { resolveDeploymentSelfApproval, submitDeploymentCommand, type DeploymentApprovalOptions } from "./command-submission";
-import { recoverUnlinkedRollback, refreshDeploymentRollbackStatuses, resolveRollbackRunStatus } from "./run-reconciliation";
+import { recoverUnlinkedRollback, resolveRollbackRunStatus } from "./run-reconciliation";
 import { getDeploymentRunForSession, loadDeploymentServersInScope, withVisibleDeploymentTargets, type SessionScope } from "./run-scope";
 
 const ACTIVE_ROLLBACK_STATUSES = new Set(["PENDING", "APPROVED", "RUNNING"]);
@@ -77,13 +77,10 @@ export async function createDeploymentRollbackRun(
         sourceRunId: sourceRun.id,
         status: { in: [...ACTIVE_ROLLBACK_STATUSES] },
       },
-      select: { id: true, createdBy: true, rollbackCommand: true, serverIds: true, status: true, errorMessage: true, completedAt: true, commandRequestId: true, commandRequest: { select: { status: true } } },
+      select: { id: true, createdBy: true, rollbackCommand: true, serverIds: true, status: true, errorMessage: true, commandRequestId: true, commandRequest: { select: { status: true } } },
       orderBy: { createdAt: "desc" },
     });
-    // A rollback's own status only catches up with its command when the list
-    // is read: a rollback whose command had finished still blocked a new one
-    // until someone reloaded the page. Settle it from the command first.
-    await refreshDeploymentRollbackStatuses(activeRollbacks.filter((active) => active.commandRequestId));
+    // A rollback whose command has ended blocks nothing, also in the moment before it records that end.
     for (const active of activeRollbacks) {
       // We hold the per-run lock, so no request is still creating this
       // rollback's command: an unlinked one was interrupted. Resolve it from

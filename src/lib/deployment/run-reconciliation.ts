@@ -1,3 +1,4 @@
+import type { CommandRequestStatus, Prisma } from "@prisma/client";
 import { deploymentRunTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { ConflictError } from "@/lib/errors";
@@ -170,19 +171,37 @@ export async function listDeploymentRuns(session: SessionScope,
   // Runs whose command was created but never linked (or never created) are
   // settled here instead of showing "pending" forever.
   if (await healUnlinkedDeploymentRuns(runs)) runs = await page();
-  await refreshDeploymentRollbackStatuses(runs.flatMap((run) => run.rollbackAttempts ?? []));
-  const resolved = await Promise.all(
-    runs.map((run) =>
-      persistResolvedDeploymentRunStatus({
-        ...run,
-        rollbackAttempts: (run.rollbackAttempts ?? []).map((rollback) => ({
-          ...rollback,
-          ...resolveRollbackRunStatus(rollback),
-        })),
-      }),
-    ),
-  );
+  // A run records its command's end when the command ends (settleDeploymentRunsOfCommand). The list shows what the
+  // command says, also in the moment before.
+  const resolved = runs.map((run) => ({
+    ...run,
+    ...resolveDeploymentRunStatus(run),
+    rollbackAttempts: (run.rollbackAttempts ?? []).map((rollback) => ({ ...rollback, ...resolveRollbackRunStatus(rollback) })),
+  }));
   return withVisibleDeploymentTargets(resolved, session);
+}
+
+const ENDED_COMMAND = { status: { in: ["COMPLETED", "FAILED", "REJECTED", "CANCELLED"] as CommandRequestStatus[] } };
+
+/** The deployment and rollback runs of a request take its end, when it ends. A run already settled is left as it is. */
+export async function settleDeploymentRunsOfCommand(commandRequestId: string) {
+  await settleRuns({ commandRequestId }, { commandRequestId });
+}
+
+/** What a process that stopped between a command's end and its handler left out. */
+export async function settleDeploymentRunsOfEndedCommands() {
+  const where = { status: { notIn: [...TERMINAL_DEPLOYMENT_STATUSES] }, commandRequest: ENDED_COMMAND };
+  return { recovered: await settleRuns(where, where, 100) };
+}
+
+async function settleRuns(runs: Prisma.DeploymentRunWhereInput, rollbacks: Prisma.DeploymentRollbackRunWhereInput, take?: number) {
+  const [ended, endedRollbacks] = await Promise.all([
+    prisma.deploymentRun.findMany({ where: runs, include: DEPLOYMENT_RUN_INCLUDE, take }),
+    prisma.deploymentRollbackRun.findMany({ where: rollbacks, include: { commandRequest: { select: { status: true } } }, take }),
+  ]);
+  await Promise.all(ended.map(persistResolvedDeploymentRunStatus));
+  await refreshDeploymentRollbackStatuses(endedRollbacks);
+  return ended.length + endedRollbacks.length;
 }
 
 export async function getVisibleDeploymentRun(id: string, session: SessionScope) {
@@ -216,7 +235,7 @@ export function resolveRollbackRunStatus(run: RollbackRunWithCommand) {
   return { status: run.status, errorMessage: run.errorMessage ?? null };
 }
 
-export async function refreshDeploymentRollbackStatuses(runs: RollbackRunWithCommand[]) {
+async function refreshDeploymentRollbackStatuses(runs: RollbackRunWithCommand[]) {
   await Promise.all(runs.map(async (run) => {
     const resolved = resolveRollbackRunStatus(run);
     const shouldPersist =

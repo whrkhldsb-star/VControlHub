@@ -40,6 +40,7 @@ import {
 
 export {
 	reconcileScheduledTaskRuns,
+	recordScheduledRunOutcome,
 	recordTaskDispatch,
 	recordTaskRun,
 	type ScheduledTaskClaim,

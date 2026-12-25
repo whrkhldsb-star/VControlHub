@@ -1,9 +1,8 @@
-import { registerCommandOutcomeHooks } from "@/lib/command";
+import type { CommandOutcomeHandler } from "@/lib/command";
 import { createLogger } from "@/lib/logging";
 
-// Both Next instrumentation and the standalone worker load the AI worker module.
-// Bind on import so web-only processes also project rejections and cancellations.
-registerCommandOutcomeHooks({
+/** A card learns how its request ended; the catch-up also settles actions an ended process left running. */
+export const aiCommandOutcomes: CommandOutcomeHandler = {
   async project(commandRequestId) {
     const { projectCommandOutcomeToHostedAction } = await import("./hosted-outcome");
     return projectCommandOutcomeToHostedAction(commandRequestId);
@@ -13,4 +12,4 @@ registerCommandOutcomeHooks({
     await announceWaitingCards().catch((error) => createLogger("ai-waiting-cards").warn("could not announce waiting cards", { error: String(error) }));
     return recoverInterruptedHostedActions();
   },
-});
+};

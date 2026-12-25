@@ -26,7 +26,7 @@ import { renderDeploymentCommand } from "./variables";
 
 export { canSelfApproveDeployments, type DeploymentApprovalOptions } from "./command-submission";
 export { canRollbackSourceCommand, createDeploymentRollbackRun } from "./rollback";
-export { getVisibleDeploymentRun, listDeploymentRuns } from "./run-reconciliation";
+export { getVisibleDeploymentRun, listDeploymentRuns, settleDeploymentRunsOfCommand, settleDeploymentRunsOfEndedCommands } from "./run-reconciliation";
 export type { SessionScope } from "./run-scope";
 export { getDeploymentTemplate, listDeploymentTemplatePage, listDeploymentTemplates } from "./template-picker";
 

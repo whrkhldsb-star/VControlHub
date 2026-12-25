@@ -36,7 +36,7 @@ vi.mock("@/lib/auth/team-scope", async importOriginal => ({
 const commandService = await import("@/lib/command/service");
 const commandTemplateService = await import("@/lib/command-template/service");
 
-const { createDeploymentRunFromTemplate, createDeploymentRollbackRun, listDeploymentRuns, listDeploymentTemplates } = await import("../service");
+const { createDeploymentRunFromTemplate, createDeploymentRollbackRun, listDeploymentRuns, listDeploymentTemplates, settleDeploymentRunsOfCommand, settleDeploymentRunsOfEndedCommands } = await import("../service");
 
 const teamSession: SessionScope = {
   userId: "u1",
@@ -483,9 +483,8 @@ describe("deployment service", () => {
     expect(commandService.createCommandRequest).not.toHaveBeenCalled();
   });
 
-  it.each(["COMPLETED", "FAILED", "REJECTED"])("allows a new rollback once the previous one's command is %s, without a list read first", async (commandStatus) => {
-    // The previous rollback stayed PENDING until listDeploymentRuns synced it,
-    // so retrying right after it ended answered 409 until a page reload.
+  it.each(["COMPLETED", "FAILED", "REJECTED"])("allows a new rollback once the previous one's command is %s, before that rollback has recorded it", async (commandStatus) => {
+    // A retry right after the previous rollback ended answered 409 until a page reload.
     mockPrisma.deploymentRun.findFirst.mockResolvedValue({
       commandRequest: { status: "COMPLETED" }, status: "COMPLETED",
       id: "dep1",
@@ -500,10 +499,6 @@ describe("deployment service", () => {
     await createDeploymentRollbackRun({ sourceRunId: "dep1", requesterId: "u1" }, PLATFORM).catch(() => undefined);
 
     expect(mockPrisma.deploymentRollbackRun.create).toHaveBeenCalled();
-    expect(mockPrisma.deploymentRollbackRun.update).toHaveBeenCalledWith(expect.objectContaining({
-      where: { id: "rb_old" },
-      data: expect.objectContaining({ status: commandStatus }),
-    }));
   });
 
   describe("rollback crash and bookkeeping windows (stateful store)", () => {
@@ -785,7 +780,7 @@ describe("deployment service", () => {
     }));
   });
 
-  it("persists terminal deployment status derived from the linked command request", async () => {
+  it("records the end of its command on the deployment run when the command ends", async () => {
     const createdAt = new Date("2026-05-25T00:00:00Z");
     const updatedAt = new Date("2026-05-25T00:01:00Z");
     mockPrisma.deploymentRun.findMany.mockResolvedValue([
@@ -824,8 +819,11 @@ describe("deployment service", () => {
       ...data,
     }));
 
-    const runs = await listDeploymentRuns(PLATFORM);
+    mockPrisma.deploymentRollbackRun.findMany.mockResolvedValueOnce([]);
 
+    await settleDeploymentRunsOfCommand("cmd_failed");
+
+    expect(mockPrisma.deploymentRun.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { commandRequestId: "cmd_failed" } }));
     expect(mockPrisma.deploymentRun.update).toHaveBeenCalledWith({
       where: { id: "dep_failed" },
       data: {
@@ -839,15 +837,24 @@ describe("deployment service", () => {
         commandRequest: { select: { status: true } },
       }),
     });
-    expect(runs[0]).toMatchObject({
-      id: "dep_failed",
-      status: "FAILED",
-      errorMessage: "Associated command request has failed.",
-    });
-    expect(runs[0]!.completedAt).toBeInstanceOf(Date);
   });
 
-  it("returns a resolved rollback status on the same list refresh that persists it", async () => {
+  it("catches up on the runs whose command ended while no process recorded it", async () => {
+    mockPrisma.deploymentRun.findMany.mockResolvedValueOnce([
+      { id: "dep_missed", status: "RUNNING", errorMessage: null, completedAt: null, teamId: null, createdBy: null, commandRequest: { status: "COMPLETED" } },
+    ]);
+    mockPrisma.deploymentRollbackRun.findMany.mockResolvedValueOnce([]);
+
+    await expect(settleDeploymentRunsOfEndedCommands()).resolves.toEqual({ recovered: 1 });
+
+    expect(mockPrisma.deploymentRun.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { status: { notIn: expect.arrayContaining(["COMPLETED", "FAILED", "CANCELLED", "REJECTED"]) }, commandRequest: { status: { in: ["COMPLETED", "FAILED", "REJECTED", "CANCELLED"] } } },
+      take: 100,
+    }));
+    expect(mockPrisma.deploymentRun.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "dep_missed" }, data: expect.objectContaining({ status: "COMPLETED" }) }));
+  });
+
+  it("shows a rollback's status from its ended command without writing it, and records it when the command ends", async () => {
     const rollback = {
       id: "rollback_completed",
       status: "PENDING",
@@ -873,6 +880,17 @@ describe("deployment service", () => {
 
     const runs = await listDeploymentRuns(PLATFORM);
 
+    expect(runs[0]?.rollbackAttempts[0]).toMatchObject({
+      id: "rollback_completed",
+      status: "COMPLETED",
+    });
+    expect(mockPrisma.deploymentRollbackRun.update).not.toHaveBeenCalled();
+    expect(mockPrisma.deploymentRun.update).not.toHaveBeenCalled();
+
+    mockPrisma.deploymentRun.findMany.mockResolvedValueOnce([]);
+    mockPrisma.deploymentRollbackRun.findMany.mockResolvedValueOnce([rollback]);
+    await settleDeploymentRunsOfCommand("cmd_rollback");
+
     expect(mockPrisma.deploymentRollbackRun.update).toHaveBeenCalledWith({
       where: { id: "rollback_completed" },
       data: {
@@ -880,10 +898,6 @@ describe("deployment service", () => {
         errorMessage: null,
         completedAt: expect.any(Date),
       },
-    });
-    expect(runs[0]?.rollbackAttempts[0]).toMatchObject({
-      id: "rollback_completed",
-      status: "COMPLETED",
     });
   });
 
