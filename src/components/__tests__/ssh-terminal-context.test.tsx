@@ -2,8 +2,8 @@
  * Opening a terminal or a remote desktop while the workbench is folded to its pill did nothing
  * visible: the "minimized" flag lived inside the manager, which an open request never reached.
  */
-import { act, fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/components/ssh-terminal-manager", () => ({
 	SshTerminalManager: (props: {
@@ -45,6 +45,14 @@ function Opener() {
 
 const workbench = () => screen.getByTestId("workbench");
 const click = (name: string) => act(() => { fireEvent.click(screen.getByRole("button", { name })); });
+
+// The workbench is fetched when it is first opened. Fetched here, it stands at once in every test, whichever comes first.
+beforeAll(async () => {
+	render(<SshTerminalProvider><Opener /></SshTerminalProvider>);
+	click("open-alpha");
+	await screen.findByTestId("workbench");
+	cleanup();
+});
 
 describe("terminalReducer", () => {
 	const open = (server: typeof alpha, kind: "ssh" | "rdp" = "ssh") => ({ type: "open" as const, kind, server });

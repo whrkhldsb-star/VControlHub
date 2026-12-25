@@ -318,6 +318,8 @@ describe("command execution durable job worker", () => {
       finish();
       await Promise.all([job, drain]);
       expect(closed).toBe(true);
+      // A drained worker takes no job until it is started again, and the next test may be any of the others.
+      await startCommandExecutionWorker();
     });
 
     it("starts once (idempotent) and logs the workerId", async () => {
