@@ -1,5 +1,5 @@
 import type { Prisma } from "@prisma/client";
-import type { TeamSession } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { t } from "@/lib/i18n/service-translations";
 import type { CommandRiskLevel } from "./risk-level";
 
@@ -51,9 +51,10 @@ export async function expireSupersededScheduledRequest(
   tx: Prisma.TransactionClient,
   commandRequestId: string,
   now: Date = new Date(),
+  session?: TeamSession | null,
 ): Promise<boolean> {
   const claimed = await tx.commandRequest.updateMany({
-    where: { id: commandRequestId, status: "PENDING_APPROVAL" },
+    where: { id: commandRequestId, status: "PENDING_APPROVAL", ...(session && activeCustomerTeamWhere(session)) },
     data: { status: "CANCELLED", workerId: null, workerHeartbeatAt: null },
   });
   if (claimed.count === 0) return false;

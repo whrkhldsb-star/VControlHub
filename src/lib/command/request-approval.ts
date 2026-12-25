@@ -1,4 +1,4 @@
-import { teamWhere, serverTeamWhere } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere, serverTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { BusinessError, ConflictError, ForbiddenError, NotFoundError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
@@ -33,7 +33,7 @@ export async function reviewCommandRequest(
       id: payload.commandRequestId,
       // Quarantine null-team requests: a team user must not approve/reject
       // another team's (or unassigned legacy) request.
-      ...(session ? teamWhere(session) : {}),
+      ...(session ? activeCustomerTeamWhere(session) : {}),
     },
   });
 
@@ -55,7 +55,7 @@ export async function reviewCommandRequest(
     const standing = await scheduledRequestStanding(prisma, request.id);
     if (standing.state === "superseded") {
       if (standing.expire) {
-        const expired = await prisma.$transaction((tx) => expireSupersededScheduledRequest(tx, request.id));
+        const expired = await prisma.$transaction((tx) => expireSupersededScheduledRequest(tx, request.id, new Date(), session));
         if (expired) publishOperationTasksUpdated({ source: "command", teamId: request.teamId, ownerUserId: request.requesterId });
       }
       throw new ConflictError(t("backend.command.scheduledRequestSuperseded"));
@@ -118,7 +118,7 @@ export async function reviewCommandRequest(
         id: payload.commandRequestId,
         status: "PENDING_APPROVAL",
         ...(reviewTargetScope ? { targets: { every: reviewTargetScope } } : {}),
-        ...(session ? teamWhere(session) : {}),
+        ...(session ? activeCustomerTeamWhere(session) : {}),
       },
       data: payload.approved
         ? { status: nextStatus, decisionSource: reviewDecisionSource }
@@ -236,7 +236,7 @@ export async function listRequestsRequiringIndividualReview(
   const flagged = new Set<string>();
   if (ids.length === 0) return flagged;
   const rows = await prisma.commandRequest.findMany({
-    where: { id: { in: ids }, ...(session ? teamWhere(session) : {}) },
+    where: { id: { in: ids }, ...(session ? activeCustomerTeamWhere(session) : {}) },
     select: {
       id: true, teamId: true, idempotencyKey: true, riskLevel: true, command: true,
       targets: { select: { server: { select: { operatingSystem: true } } } },

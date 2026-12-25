@@ -159,6 +159,7 @@ export async function getAuditEvidenceChain(
     prisma.auditLog.findMany({
       where: {
         AND: [
+          // Audit entries retain the history of archived customers.
           teamWhere(session),
           { detail: { path: ["commandRequestId"], equals: request.id } },
         ],
@@ -172,7 +173,7 @@ export async function getAuditEvidenceChain(
     canReadDeploys
       ? prisma.deploymentRun.findMany({
           where: {
-            AND: [teamWhere(session), { commandRequestId: request.id }],
+            AND: [activeCustomerTeamWhere(session), { commandRequestId: request.id }],
           },
           orderBy: { createdAt: "asc" },
           take: 20,
@@ -189,7 +190,7 @@ export async function getAuditEvidenceChain(
       ? prisma.deploymentRollbackRun.findMany({
           where: {
             AND: [
-              { sourceRun: teamWhere(session) },
+              { sourceRun: activeCustomerTeamWhere(session) },
               { commandRequestId: request.id },
             ],
           },
@@ -204,7 +205,7 @@ export async function getAuditEvidenceChain(
     canReadTickets
       ? prisma.ticket.findMany({
           where: {
-            AND: [teamWhere(session), ticketParticipantWhere(session), { relatedCommandId: request.id }],
+            AND: [activeCustomerTeamWhere(session), ticketParticipantWhere(session), { relatedCommandId: request.id }],
           },
           orderBy: { createdAt: "asc" },
           take: 20,

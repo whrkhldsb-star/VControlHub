@@ -1,6 +1,6 @@
 import type { CommandCancellationSource } from "@prisma/client";
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import { teamWhere } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { BusinessError, NotFoundError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
@@ -37,7 +37,7 @@ export async function cancelCommandRequest(input: CancelCommandInput) {
       id: commandRequestId,
       // Quarantine null-team requests: a team user must not cancel another
       // team's (or unassigned legacy) request. Only global managers see all.
-      ...(input.session ? teamWhere(input.session) : {}),
+      ...(input.session ? activeCustomerTeamWhere(input.session) : {}),
     },
     include: { targets: { select: { id: true, status: true } } },
   });
@@ -84,7 +84,7 @@ export async function cancelCommandRequest(input: CancelCommandInput) {
       where: {
         id: commandRequestId,
         status: request.status,
-        ...(input.session ? teamWhere(input.session) : {}),
+        ...(input.session ? activeCustomerTeamWhere(input.session) : {}),
       },
       data: request.status === "RUNNING"
         ? { status: "CANCELLING", cancellationSource: source }

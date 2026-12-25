@@ -3,7 +3,7 @@ import type { CommandOrigin, Prisma } from "@prisma/client";
 import { verifiedBearerToken } from "@/lib/auth/bearer-token";
 import { loadJobOwnerSession } from "@/lib/auth/owner-session";
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import { teamWhere, serverTeamWhere } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere, serverTeamWhere } from "@/lib/auth/team-scope";
 import { prisma, isUniqueViolation } from "@/lib/db";
 import { BusinessError, ConflictError, ForbiddenError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
@@ -68,7 +68,7 @@ export async function createCommandRequest(
 
   async function replay(idempotencyKey: string) {
     const existing = await prisma.commandRequest.findFirst({
-      where: { idempotencyKey, teamId, requesterId: payload.requesterId, ...(session ? { AND: teamWhere(session) } : {}) },
+      where: { idempotencyKey, teamId, requesterId: payload.requesterId, ...(session ? { AND: activeCustomerTeamWhere(session) } : {}) },
       include: {
         targets: {
           select: { serverId: true, dispatchOrder: true },
@@ -125,7 +125,7 @@ export async function createCommandRequest(
     if (existing) return existing;
   }
 
-  // Scope servers by session teamWhere, or by stamped teamId on system paths
+  // Scope servers by serverTeamWhere, or by stamped teamId on system paths
   // (playbook executor never has a session but always passes teamId).
   const targetServers = await assertCommandTargetServersInScope(payload.serverIds, session, teamId);
   const refusal = commandRefusal(payload.command, targetServers);

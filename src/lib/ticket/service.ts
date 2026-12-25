@@ -7,7 +7,7 @@ import { sessionHasPermission } from "@/lib/auth/authorization";
 import { lockTicket, withTicketTransaction } from "./transaction";
 import { enqueueTicketEvent } from "./outbox";
 import type { Prisma } from "@prisma/client";
-import { serverTeamWhere, teamCreateData, teamWhere, type TeamSession } from "@/lib/auth/team-scope";
+import { serverTeamWhere, teamCreateData, activeCustomerTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { ticketCustomerSelection, ticketListWhere, ticketTeamFilter, type TicketListInput } from "./list-scope";
 import { computeSlaDueAt, ticketSlaUpdate } from "./sla-policy";
 import { t } from "@/lib/i18n/service-translations";
@@ -51,7 +51,7 @@ async function assertRelatedResourcesInTeamScope(
   session?: Pick<TeamSession, "userId" | "roles" | "currentTeamId" | "permissions"> | null,
 ) {
   if (!session) return;
-  const scope = teamWhere(session);
+  const scope = activeCustomerTeamWhere(session);
   if (input.relatedServerId) {
     if (!sessionHasPermission(session, "server:read")) {
       throw new ForbiddenError(apiCopy("apiCopy.missing.permission.db2e4ec2", { v0: "server:read" }));
@@ -175,7 +175,7 @@ export async function countTickets(input?: TicketListInput) {
 
 /**
  * Load a ticket by id. When `session` is provided, the query is team-scoped
- * via teamWhere so a non-admin cannot read another team's ticket by id
+ * via activeCustomerTeamWhere so a non-admin cannot read another team's ticket by id
  * (including managers who only have ticket:manage on their own team).
  * System/internal callers may omit session for unscoped lookup.
  */
@@ -216,7 +216,7 @@ export async function getTicketById(id: string, session?: TeamSession | null, cu
 
 /**
  * Participant check (creator/assignee). When session is provided, the ticket
- * must also satisfy teamWhere — prevents cross-team IDOR via shared userIds
+ * must also satisfy activeCustomerTeamWhere — prevents cross-team IDOR via shared userIds
  * or guessing ids on foreign-team tickets.
  */
 export async function canViewTicket(id: string, userId: string, session?: TeamSession | null) {
