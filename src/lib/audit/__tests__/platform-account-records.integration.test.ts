@@ -8,10 +8,11 @@ import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 import { listAuditLogs, prepareAuditExport, type AuditSessionScope } from "../service";
 
 /**
- * A platform administrator's sign-ins, a failed sign-in and a password change carry no customer. The administrator
- * usually has one customer selected: those records must still reach them there, and nobody else.
+ * A platform administrator's sign-ins, a failed sign-in and a password change carry no customer, and neither does the
+ * record that some are missing. The administrator usually has one customer selected: those records must still reach them
+ * there, and nobody else.
  */
-describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("account-security records of no customer in a customer's view", () => {
+describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("records of no customer in a customer's view", () => {
   const prefix = `w6b-audit-${randomUUID()}`;
   const [teamA, teamB] = [`${prefix}-a`, `${prefix}-b`];
   // A window of its own, so rows other tests leave in the database do not count.
@@ -23,13 +24,14 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("account-sec
     { id: `${prefix}-password`, action: "auth.password_change", teamId: null, minute: 2 },
     { id: `${prefix}-2fa`, action: "auth.2fa.enable", teamId: null, minute: 3 },
     { id: `${prefix}-token`, action: "api_token.create", teamId: null, minute: 4 },
+    { id: `${prefix}-lost`, action: "audit.records_lost", teamId: null, minute: 5 },
     // Platform work that is no account security stays out of a customer's view.
     { id: `${prefix}-export`, action: "system.export.full", teamId: null, minute: 5 },
     { id: `${prefix}-a`, action: "server.update", teamId: teamA, minute: 6 },
     { id: `${prefix}-b`, action: "server.update", teamId: teamB, minute: 7 },
     { id: `${prefix}-b-login`, action: "auth.login_password_ok", teamId: teamB, minute: 8 },
   ];
-  const accountSecurity = [`${prefix}-failed`, `${prefix}-password`, `${prefix}-2fa`, `${prefix}-token`];
+  const newsEverywhere = [`${prefix}-failed`, `${prefix}-password`, `${prefix}-2fa`, `${prefix}-token`, `${prefix}-lost`];
 
   const admin = (currentTeamId: string | null): AuditSessionScope => ({ userId: `${prefix}-admin`, roles: ["admin"], currentTeamId });
   const customerAuditor: AuditSessionScope = { userId: `${prefix}-auditor`, roles: [], currentTeamId: teamA, permissions: ["audit:read", "server:read"] };
@@ -55,11 +57,11 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("account-sec
     })) });
   });
 
-  it("[F9] shows a platform administrator with one customer selected that customer's records and the platform's account-security records", async () => {
+  it("[F9] shows a platform administrator with one customer selected that customer's records and the platform's that concern every view", async () => {
     const { ids, logs } = await visible(admin(teamA));
-    expect(ids).toEqual([...accountSecurity, `${prefix}-a`].sort());
+    expect(ids).toEqual([...newsEverywhere, `${prefix}-a`].sort());
     // Each platform record is recognisable as one: it names no customer.
-    expect(logs.filter((entry) => entry.teamId === null).map((entry) => entry.id).sort()).toEqual([...accountSecurity].sort());
+    expect(logs.filter((entry) => entry.teamId === null).map((entry) => entry.id).sort()).toEqual([...newsEverywhere].sort());
   });
 
   it("[F9] shows nobody else more than before", async () => {

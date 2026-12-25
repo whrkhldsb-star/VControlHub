@@ -106,11 +106,12 @@ function reachesServer(hidden: (id: Prisma.Sql) => Prisma.Sql): Prisma.Sql {
 }
 
 /**
- * Account-security records that belong to no customer: a platform administrator's sign-ins, failed codes, password,
- * two-factor and token changes are filed under no customer (accountSecurityAuditTeam), so that the customer they last
- * selected does not read their addresses and times; a failed sign-in and a password change never name one.
+ * Records of no customer that concern every view: that the log itself lacks some, and account security. A platform
+ * administrator's sign-ins, failed codes, password, two-factor and token changes are filed under no customer
+ * (accountSecurityAuditTeam), so that the customer they last selected does not read their addresses and times; a failed
+ * sign-in and a password change never name one.
  */
-const PLATFORM_ACCOUNT_SECURITY = Prisma.sql`(l."teamId" IS NULL AND (starts_with(l.action, 'auth.') OR starts_with(l.action, 'api_token.')))`;
+const NEWS_EVERYWHERE = Prisma.sql`(l."teamId" IS NULL AND (starts_with(l.action, 'auth.') OR starts_with(l.action, 'api_token.') OR l.action = 'audit.records_lost'))`;
 
 /**
  * Hide a row that reaches a live server the account cannot read. A deleted server's history stays visible to
@@ -122,9 +123,9 @@ export function auditScope(session?: SessionScope | null): Prisma.Sql {
   if (!session) return Prisma.sql`TRUE`;
   // Ownership history includes actions taken before a customer was archived.
   const customer = rawTeamScope(session, Prisma.sql`l."teamId"`);
-  // A platform administrator looking at one customer still sees the platform's account-security records: someone
-  // guessing a password is news wherever they look. Nobody else sees a row of no customer.
-  if (isGlobalTeamManager(session)) return session.currentTeamId ? Prisma.sql`(${customer} OR ${PLATFORM_ACCOUNT_SECURITY})` : customer;
+  // Someone guessing a password is news for a platform administrator whichever customer they look at, and the health
+  // page links to the missing records from there. Nobody else sees a row of no customer.
+  if (isGlobalTeamManager(session)) return session.currentTeamId ? Prisma.sql`(${customer} OR ${NEWS_EVERYWHERE})` : customer;
   // Left as an expression (IS TRUE), the set of hidden servers is hashed once per query instead of being looked
   // up in the servers index for every row of the customer's history.
   const hidden = sessionHasPermission(session, "server:read")
