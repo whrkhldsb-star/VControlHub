@@ -144,8 +144,9 @@ export function useQuickServiceCatalog(t: TFn, canManageHubHost = true, requeste
   const hasInstallingService = [...catalog, ...remoteCatalog].some(
     (service) => service.status === "installing",
   );
+  // A read that takes longer than the interval goes on: asked again, it would start over each time and never land.
   useVisibilityInterval(() => {
-    void fetchCatalog();
+    if (!reading) void fetchCatalog();
   }, hasInstallingService ? 3000 : null);
 
   // Local templates ship English text; show them in the viewer's language.

@@ -41,6 +41,16 @@ describe("useApiResource", () => {
     expect(result.current.data).toBe("other");
   });
 
+  it("tells whoever waits for a key that is gone at once, however long the next key takes", async () => {
+    const fetcher = vi.fn().mockReturnValue(new Promise<string>(() => {}));
+    const { result, rerender } = renderResource<string>({ key: "a", fetcher, initialData: "old" });
+    let request!: Promise<string | undefined>;
+    act(() => { request = result.current.reloadWithResult(); });
+    rerender({ key: "b", fetcher });
+    await act(async () => { await expect(request).resolves.toBeUndefined(); });
+    expect(result.current.loading).toBe(true);
+  });
+
   it("settles a refresh requested by an action after the reader unmounted", async () => {
     const fetcher = vi.fn().mockResolvedValue("unused");
     const { result, unmount } = renderResource({ key: "a", fetcher, initialData: "old" });

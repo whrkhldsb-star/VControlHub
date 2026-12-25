@@ -196,19 +196,21 @@ describe("QuickServicesClient", () => {
   ])("stops polling an installing catalog after HTTP $status and recovers on explicit retry or target change", async ({ status, changeTarget }) => {
     const target = { id: "node-b", name: "Second node", host: "node-b.invalid" };
     const installing = { ...catalogResponse, servers: [target], catalog: catalogResponse.catalog.map(row => ({ ...row, status: "installing" })), remoteCatalog: [] };
-    let resolveOld!: (data: typeof installing) => void;
+    let answerSlowly!: (data: typeof installing) => void;
     const reads = vi.fn().mockResolvedValueOnce(installing)
-      .mockImplementationOnce(() => new Promise(resolve => { resolveOld = resolve; }))
+      .mockImplementationOnce(() => new Promise(resolve => { answerSlowly = resolve; }))
       .mockRejectedValueOnce(new ApiError(status, { message: "Catalog access changed" }))
       .mockResolvedValueOnce(installing).mockResolvedValue({ ...availableCatalogResponse, servers: [target] });
     vi.mocked(api.get).mockImplementation(async url => String(url).includes("app-sources") ? sourcesResponse : reads(String(url)));
     vi.useFakeTimers();
     await act(async () => { render(<QuickServicesClient canManage canManageHubHost />); });
     const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
-    await tick(3_000); // One request is still in flight when the next one is denied.
+    await tick(3_000);
+    await tick(9_000);
+    expect(reads).toHaveBeenCalledTimes(2); // A read that takes longer than the interval is waited for, not started over.
+    await act(async () => { answerSlowly(installing); });
     await tick(3_000);
     expect(screen.getByText("Catalog access changed")).toBeInTheDocument();
-    await act(async () => { resolveOld(installing); });
     fireEvent(document, new Event("visibilitychange"));
     await tick(12_000);
     expect(reads).toHaveBeenCalledTimes(3);

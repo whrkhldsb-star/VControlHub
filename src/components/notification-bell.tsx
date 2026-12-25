@@ -130,7 +130,7 @@ export function NotificationBell() {
       ? `count:${wsConnected}:${refreshIntervalSeconds}`
       : null,
   );
-  const { reload } = useApiResource({
+  const { loading: reading, reload } = useApiResource({
     key: isOpen ? "list" : countKey,
     fetcher: async (signal) => {
       supersededByWrite.current = false;
@@ -158,7 +158,7 @@ export function NotificationBell() {
     },
   });
   useVisibilityInterval(
-    () => { void reload(); },
+    () => { if (!reading) void reload(); },
     !wsReady && refreshIntervalSeconds > 0 && (isOpen || countKey !== null) ? refreshIntervalSeconds * 1000 : null,
   );
 

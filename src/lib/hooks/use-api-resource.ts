@@ -82,6 +82,7 @@ export function useApiResource<T>(options: ApiResourceOptions<T>): ApiResource<T
   const mounted = useRef(true);
   const waiters = useRef<Waiter<T>[]>([]);
   const lastKey = useRef<string | null | undefined>(undefined);
+  const askedRound = useRef(0);
   const latest = useRef({ options, t, epoch });
   useEffect(() => {
     latest.current = { options, t, epoch };
@@ -100,6 +101,9 @@ export function useApiResource<T>(options: ApiResourceOptions<T>): ApiResource<T
   useEffect(() => {
     const keyChanged = lastKey.current !== undefined && lastKey.current !== key;
     lastKey.current = key;
+    // Whoever waits for a key that is gone hears so at once, not when its successor has answered.
+    if (keyChanged) release(askedRound.current);
+    askedRound.current = round;
     if (key === null) {
       release(Number.POSITIVE_INFINITY);
       return;

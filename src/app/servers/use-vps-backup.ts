@@ -49,11 +49,11 @@ export function useVpsBackup(serverId: string) {
   // Backups run asynchronously in the worker (up to ~10 min). Without polling
   // the user stares at a PENDING/RUNNING row and never sees it flip to
   // COMPLETED/FAILED (nor the error message) unless they manually refresh.
-  // Poll every 5s while any record is in flight, and stop once all settle.
+  // Poll every 5s while any record is in flight, and stop once all settle. A slower read is waited for, not started over.
   const hasInFlight = records.some(
     (r) => r.status === "PENDING" || r.status === "RUNNING",
   );
-  useVisibilityInterval(() => { void fetchAll(); }, hasInFlight ? 5000 : null);
+  useVisibilityInterval(() => { if (!state.loading) void fetchAll(); }, hasInFlight ? 5000 : null);
 
   const [showCreate, setShowCreate] = useState(false);
   const [manualPaths, setManualPaths] = useState("");
