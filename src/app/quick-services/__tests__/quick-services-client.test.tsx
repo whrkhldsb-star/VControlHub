@@ -102,12 +102,11 @@ describe("QuickServicesClient", () => {
   });
 
   it("keeps the target node selectable when the chosen node cannot be loaded", async () => {
-    // A Windows machine, or one that is offline: the whole page used to be replaced by the error, and "retry" asked the
-    // same node again, so only a reload (back to the hub host) got out.
-    vi.mocked(api.get)
-      .mockResolvedValueOnce({ ...availableCatalogResponse, servers: [{ id: "srv_win", name: "win-box", host: "10.0.0.9" }] })
-      .mockResolvedValueOnce(sourcesResponse)
-      .mockRejectedValueOnce(new Error("Quick services need a Linux node"));
+    vi.mocked(api.get).mockImplementation(async (url) => {
+      if (String(url).startsWith("/api/app-sources")) return sourcesResponse;
+      if (String(url).includes("serverId=srv_win")) throw new Error("Quick services need a Linux node");
+      return { ...availableCatalogResponse, servers: [{ id: "srv_win", name: "win-box", host: "10.0.0.9" }] };
+    });
 
     render(<QuickServicesClient canManage canManageHubHost />);
     const user = userEvent.setup();
@@ -116,7 +115,7 @@ describe("QuickServicesClient", () => {
     expect(await screen.findByText("Quick services need a Linux node")).toBeInTheDocument();
     const select = screen.getByLabelText("部署服务器");
     await user.selectOptions(select, "");
-    await waitFor(() => expect(select).toHaveValue(""));
+    await waitFor(() => expect(screen.getByLabelText("部署服务器")).toHaveValue(""));
   });
 
   it("says why an install failed when its failure notice leads here, with the task", async () => {
@@ -567,10 +566,7 @@ describe("QuickServicesClient", () => {
     };
 
     it("hides the hub host from a tenant operator and selects their first server", async () => {
-      vi.mocked(api.get)
-        .mockResolvedValueOnce(withServers)
-        .mockResolvedValueOnce(sourcesResponse)
-        .mockResolvedValue(withServers);
+      vi.mocked(api.get).mockResolvedValue(withServers);
 
       render(<QuickServicesClient canManage canManageHubHost={false} />);
 
@@ -600,8 +596,8 @@ describe("QuickServicesClient", () => {
 
     render(<QuickServicesClient canManage canManageHubHost={false} />);
 
-    await waitFor(() => expect(api.get).toHaveBeenCalledWith("/api/quick-services?serverId=server-remote"));
-    expect(api.get).not.toHaveBeenCalledWith("/api/app-sources?includeApps=false");
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith("/api/quick-services?serverId=server-remote", { signal: expect.any(AbortSignal) }));
+    expect(vi.mocked(api.get).mock.calls.map(([url]) => url)).not.toContain("/api/app-sources?includeApps=false");
     expect(screen.getByRole("combobox", { name: /部署服务器|Target server/ })).toHaveValue("server-remote");
     expect(screen.queryByText(/应用源|App sources/)).not.toBeInTheDocument();
   });

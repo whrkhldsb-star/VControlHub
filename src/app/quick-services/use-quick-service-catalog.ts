@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useUrlQueryState } from "@/lib/hooks/use-url-query-state";
+import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { api } from "@/lib/http/api-client";
 
 import {
@@ -37,7 +38,6 @@ type TFn = (key: string, vars?: Record<string, string | number>) => string;
 export function useQuickServiceCatalog(t: TFn, canManageHubHost = true, requestedServer = "") {
   const [catalog, setCatalog] = useState<CatalogItem[]>([]);
   const [remoteCatalog, setRemoteCatalog] = useState<CatalogItem[]>([]);
-  const [sources, setSources] = useState<AppSource[]>([]);
   const [usedPorts, setUsedPorts] = useState<number[]>([]);
   const [dockerStatus, setDockerStatus] = useState<DockerEnvironmentStatus | null>(null);
   const [servers, setServers] = useState<QuickServiceServerOption[]>([]);
@@ -45,9 +45,7 @@ export function useQuickServiceCatalog(t: TFn, canManageHubHost = true, requeste
   const { state: target, setField } = useUrlQueryState({ server: "" }, { server: requestedServer });
   const selectedServerId = target.server;
   const setSelectedServerId = useCallback((value: string) => setField("server", value), [setField]);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [sourcesError, setSourcesError] = useState<string | null>(null);
   const [hostName, setHostName] = useState("");
   const [quickServicePublicHost, setQuickServicePublicHost] = useState(QUICK_SERVICE_PUBLIC_HOST);
 
@@ -57,17 +55,12 @@ export function useQuickServiceCatalog(t: TFn, canManageHubHost = true, requeste
     catalogAccess.current = { serverId: selectedServerId, denied: false };
   }, [selectedServerId]);
 
-  const fetchCatalog = useCallback(async ({ retry = false } = {}) => {
-    const serverAtFetch = selectedServerId;
-    const access = catalogAccess.current;
-    if (access.serverId !== serverAtFetch || (access.denied && !retry)) return;
-    try {
-      const qs = serverAtFetch
-        ? `?serverId=${encodeURIComponent(serverAtFetch)}`
-        : "";
-      const data = await api.get<CatalogResponse>(`/api/quick-services${qs}`);
-      if (catalogAccess.current !== access) return;
-      setLoading(false);
+  const query = selectedServerId ? `?serverId=${encodeURIComponent(selectedServerId)}` : "";
+  const { loading: reading, data, reloadWithResult } = useApiResource({
+    key: JSON.stringify([selectedServerId, canManageHubHost]),
+    fetcher: (signal) => api.get<CatalogResponse>(`/api/quick-services${query}`, { signal }),
+    onSuccess: (data) => {
+      const serverAtFetch = selectedServerId;
       if (serverAtFetch && !data.servers?.some((s) => s.id === serverAtFetch)) {
         setServers(data.servers ?? []);
         setError(t("qsPage.invalidTarget"));
@@ -82,7 +75,7 @@ export function useQuickServiceCatalog(t: TFn, canManageHubHost = true, requeste
         else setError(t("qsPage.noInstallTargets"));
         return;
       }
-      access.denied = false;
+      catalogAccess.current.denied = false;
       setError(null);
       setCatalog(data.catalog ?? []);
       setRemoteCatalog(data.remoteCatalog ?? []);
@@ -104,57 +97,50 @@ export function useQuickServiceCatalog(t: TFn, canManageHubHost = true, requeste
         }
       }
       if (typeof data.publicHost === "string") setQuickServicePublicHost(data.publicHost);
-      return (data.remoteCatalog ?? []).map((item) => localizeCatalogItem(item, t));
-    } catch (err) {
-      if (catalogAccess.current !== access) return;
-      setLoading(false);
+    },
+    onError: (err) => {
       if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
         // An older in-flight success must not restore these rows and restart the interval after a denial.
-        catalogAccess.current = { serverId: serverAtFetch, denied: true };
+        catalogAccess.current.denied = true;
         setCatalog([]);
         setRemoteCatalog([]);
         setUsedPorts([]);
         setDockerStatus(null);
       }
       setError(getErrorMessage(err, t("qsPage.loadFailedFallback")));
-    }
-  }, [selectedServerId, t, canManageHubHost, setSelectedServerId]);
+    },
+  });
+  const loading = reading && data === null;
+  const fetchCatalog = useCallback(async ({ retry = false } = {}) => {
+    const access = catalogAccess.current;
+    if (access.serverId !== selectedServerId || (access.denied && !retry)) return;
+    // The install dialog needs the updated configuration only if it still belongs to this target.
+    const fresh = await reloadWithResult().catch(() => undefined);
+    if (!fresh || fresh.hubHostDenied || (selectedServerId && !fresh.servers?.some(s => s.id === selectedServerId))) return;
+    return (fresh.remoteCatalog ?? []).map((item) => localizeCatalogItem(item, t));
+  }, [selectedServerId, reloadWithResult, t]);
 
-  const fetchSources = useCallback(async () => {
-    // App sources are platform-level catalog feeds (user:manage); a customer
-    // account would only collect a refusal here.
-    if (!canManageHubHost) return;
-    try {
+  const { data: sources, error: sourcesError, reload: fetchSources } = useApiResource({
+    key: canManageHubHost ? selectedServerId : null,
+    keepPreviousData: canManageHubHost,
+    errorFallback: t("qsPage.sourcesLoadFailed"),
+    fetcher: async (signal) => {
       const all: AppSource[] = [];
       let cursor: string | null = null;
       do {
         const url: string = "/api/app-sources?includeApps=false" + (cursor ? "&cursor=" + encodeURIComponent(cursor) : "");
-        const data = await api.get<{ sources: AppSource[]; nextCursor?: string }>(url);
+        const data = await api.get<{ sources: AppSource[]; nextCursor?: string }>(url, { signal });
         all.push(...(data.sources ?? []));
         cursor = data.nextCursor ?? null;
-      } while (cursor);
-      setSources(all);
-      setSourcesError(null);
-    } catch (err) {
-      setSourcesError(getErrorMessage(err, t("qsPage.sourcesLoadFailed")));
-    }
-  }, [t, canManageHubHost]);
-
-  /* eslint-disable react-hooks/set-state-in-effect -- catalog bootstrap + hostName browser capability read. */
-  useEffect(() => {
-    if (!catalogAccess.current.denied) {
-      setLoading(true);
-      void fetchCatalog();
-    }
-    void fetchSources();
-  }, [fetchCatalog, fetchSources]);
+      } while (cursor && !signal.aborted);
+      return all;
+    },
+  });
 
   useEffect(() => {
-    if (typeof window !== "undefined") {
-      setHostName(window.location.hostname);
-    }
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the host is only known in the browser
+    setHostName(window.location.hostname);
   }, []);
-  /* eslint-enable react-hooks/set-state-in-effect */
   const hasInstallingService = [...catalog, ...remoteCatalog].some(
     (service) => service.status === "installing",
   );
@@ -169,7 +155,7 @@ export function useQuickServiceCatalog(t: TFn, canManageHubHost = true, requeste
   return {
     catalog: localizedCatalog,
     remoteCatalog: localizedRemoteCatalog,
-    sources,
+    sources: sources ?? [],
     usedPorts,
     dockerStatus,
     servers,
