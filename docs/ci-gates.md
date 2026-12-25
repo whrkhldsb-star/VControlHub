@@ -464,7 +464,7 @@ text or in the three-segment format (`scripts/seal-stored-secrets.ts`: it needs
   does not list under `environment` never reaches the container, whatever
   `.env` says. Both switches were in that state until they were added to the
   compose file; add `VCH_MIGRATION_LOCK_TIMEOUT_MS` there before relying on
-  it. `deploy.sh`, `deploy/install.sh`, `deploy/upgrade.sh` and the Windows
+  it. `deploy/install.sh`, `deploy/upgrade.sh` and the Windows
   `publish-release.ps1` run the same release migration with
   `--pre-migrate-backup`, so they honour the same two variables. The keep count
   covers `pre-migrate-*.sql.gz` and the `pre-upgrade-*.sql.gz` dumps earlier

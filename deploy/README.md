@@ -226,7 +226,7 @@ sudo APP_NAME=my-console APP_SLUG=my-console APP_DIR=/opt/my-console DOMAIN=your
 
 ### 统一发布迁移（`scripts/release-migrate.mjs`）
 
-Docker 入口脚本、`deploy/install.sh`、`deploy/upgrade.sh`、`deploy.sh`、Windows 的 `deploy/windows/publish-release.ps1`、便携部署包的 `deploy.sh` 和恢复脚本 `scripts/restore.mjs` 都通过 `node scripts/release-migrate.mjs` 处理数据库，容器、Linux 与 Windows 部署升级后的数据状态一致。命令依次执行：
+Docker 入口脚本、`deploy/install.sh`、`deploy/upgrade.sh`、Windows 的 `deploy/windows/publish-release.ps1`、便携部署包的 `deploy.sh` 和恢复脚本 `scripts/restore.mjs` 都通过 `node scripts/release-migrate.mjs` 处理数据库，容器、Linux 与 Windows 部署升级后的数据状态一致。命令依次执行：
 
 1. 获取 PostgreSQL 会话级咨询锁 `pg_try_advisory_lock(45056, 0)`，最多等待 `VCH_MIGRATION_LOCK_TIMEOUT_MS` 毫秒（默认 30000，可设置为 1 至 3600000）。超时即失败退出，不会无限期排队；
 2. 在锁内重新运行迁移预检 `deploy/check-upgrade-migrations.mjs`；
@@ -405,7 +405,7 @@ Cron 示例：
 - `${SERVICE_PREFIX:-vcontrolhub}-next.service`：Next.js 应用，默认监听 `127.0.0.1:3000`
 - `${SERVICE_PREFIX:-vcontrolhub}-worker.service`：独立后台任务进程，通过数据库心跳向 Web 端报告健康状态
 - `${SERVICE_PREFIX:-vcontrolhub}-ssh-ws.service`：SSH WebSocket 辅助服务，默认监听 `127.0.0.1:3001`
-- `${SERVICE_PREFIX:-vcontrolhub}-aria2.service`：磁力/BT 中继下载守护进程（`deploy/aria2-daemon.sh` 拉起 `aria2c`，只监听 `127.0.0.1:6800`）。该 unit 用 `IPAddressDeny` 禁止访问私有网段、CGNAT、链路本地与云元数据地址，只放行回环供应用 RPC 调用；安装器与 `deploy.sh` 会写入 `ARIA2_MANAGED_EXTERNALLY=1`，应用因此不再自行拉起无限制的 aria2。没有 systemd 或未安装 `aria2c` 的主机保持旧的自拉起行为。该守护进程的 BitTorrent 监听（peer 与 DHT）固定在 `6881–6889/tcp+udp`，可在防火墙中按需放行或封锁；LAN 对等发现（LPD）已关闭。Docker Compose 拓扑不带 `aria2c`，磁力/BT 中继在该拓扑下不可用（http/https 下载不受影响，由目标 VPS 自行下载）。
+- `${SERVICE_PREFIX:-vcontrolhub}-aria2.service`：磁力/BT 中继下载守护进程（`deploy/aria2-daemon.sh` 拉起 `aria2c`，只监听 `127.0.0.1:6800`）。该 unit 用 `IPAddressDeny` 禁止访问私有网段、CGNAT、链路本地与云元数据地址，只放行回环供应用 RPC 调用；安装器会写入 `ARIA2_MANAGED_EXTERNALLY=1`，应用因此不再自行拉起无限制的 aria2。没有 systemd 或未安装 `aria2c` 的主机保持旧的自拉起行为。该守护进程的 BitTorrent 监听（peer 与 DHT）固定在 `6881–6889/tcp+udp`，可在防火墙中按需放行或封锁；LAN 对等发现（LPD）已关闭。Docker Compose 拓扑不带 `aria2c`，磁力/BT 中继在该拓扑下不可用（http/https 下载不受影响，由目标 VPS 自行下载）。
 - `caddy`：公网 HTTPS 反向代理
 - PostgreSQL 14 及以上：通过 `DATABASE_URL` 连接，可以是本机或外部数据库（公开看板的历史图表用到 PostgreSQL 14 的 `date_bin`；Debian 11 自带的 13、Ubuntu 20.04 自带的 12 都不够，需要改装官方源的新版本）
 
