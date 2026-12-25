@@ -19,8 +19,8 @@ vi.mock("@/lib/playbook/run-queue", () => ({ queuePlaybookRunWithClient: vi.fn()
 const { createAlertRule, lockAlertPlaybookBindings } = await import("../service");
 const { queueIncidentRemediation } = await import("../remediation");
 
-// "Aa" and "BB" hash to the same lock key, so they must share one lock and still both be kept.
-const ids = ["pb-2", "Aa", "pb-1", "BB", "pb-2"];
+// "pb-53628" and "pb-102152" have the same lock key, so they must share one lock and still both be kept.
+const ids = ["pb-2", "pb-53628", "pb-1", "pb-102152", "pb-2"];
 const lifecycle = getLockKeys("playbook-lifecycle", "").k1;
 const playbookLocks = () => locks.filter(([k1]) => k1 === lifecycle).map(([, k2]) => k2);
 const fireInput = (playbookIds: string[]) => ({
@@ -37,7 +37,7 @@ describe("alert playbook binding locks", () => {
   it("are taken once per lock key in ascending key order, and every distinct id is kept", async () => {
     const ordered = await lockAlertPlaybookBindings(prismaMock as never, ids);
 
-    expect(new Set(ordered)).toEqual(new Set(["pb-1", "pb-2", "Aa", "BB"]));
+    expect(new Set(ordered)).toEqual(new Set(["pb-1", "pb-2", "pb-53628", "pb-102152"]));
     expect(ordered).toHaveLength(4);
     const keys = playbookLocks();
     expect(keys).toEqual([...new Set(ordered.map((id) => getLockKeys("playbook-lifecycle", id).k2))]);
@@ -54,7 +54,7 @@ describe("alert playbook binding locks", () => {
     const ruleWrite = playbookLocks();
 
     locks.length = 0;
-    prismaMock.alertRule.findFirst.mockResolvedValue({ playbookIds: ["Aa", "BB"] });
+    prismaMock.alertRule.findFirst.mockResolvedValue({ playbookIds: ["pb-53628", "pb-102152"] });
     prismaMock.server.findFirst.mockResolvedValue({ teamId: "team1" });
     prismaMock.playbook.findMany.mockResolvedValue([]);
     await queueIncidentRemediation(prismaMock as never, fireInput([...ids].reverse()), "inc1", new Date());
@@ -63,7 +63,7 @@ describe("alert playbook binding locks", () => {
     expect(ruleWrite).toHaveLength(3);
     // Both playbooks behind the shared key are still looked up and queued.
     expect(prismaMock.playbook.findMany).toHaveBeenLastCalledWith(expect.objectContaining({
-      where: expect.objectContaining({ id: { in: expect.arrayContaining(["Aa", "BB"]) } }),
+      where: expect.objectContaining({ id: { in: expect.arrayContaining(["pb-53628", "pb-102152"]) } }),
     }));
   });
 });
