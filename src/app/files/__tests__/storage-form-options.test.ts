@@ -9,10 +9,10 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/auth/require-session", () => ({ requireSession: mocks.requireSession }));
 vi.mock("@/lib/server/service", () => ({ listServerProfiles: mocks.listServerProfiles }));
-vi.mock("@/lib/storage/service", () => ({ listStorageNodes: mocks.listStorageNodes }));
+vi.mock("@/lib/storage", () => ({ listStorageNodes: mocks.listStorageNodes }));
 vi.mock("server-only", () => ({}));
 
-import { getStorageFormOptions } from "../actions-form-options";
+import { getStorageFormOptions } from "../storage-form-options";
 
 function setPermissions(permissions: Permission[]) {
   mocks.requireSession.mockResolvedValue({

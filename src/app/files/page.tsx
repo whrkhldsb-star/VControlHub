@@ -4,7 +4,7 @@ import { sessionHasPermission } from "@/lib/auth/authorization";
 import { NotFoundError } from "@/lib/errors";
 import { getFilesListing } from "@/lib/files/listing-service";
 import { readListFilesAddress } from "@/lib/files/schema";
-import { getStorageFormOptions } from "@/app/storage/actions-form-options";
+import { getStorageFormOptions } from "@/app/files/storage-form-options";
 import { scheduleStorageNodeHealthProbe } from "@/lib/storage/health";
 import { getServerLocale, t } from "@/lib/i18n/translations";
 import { FilesBrowserSpa } from "./files-browser-spa";

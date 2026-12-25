@@ -6,7 +6,7 @@ import { ForbiddenError } from "@/lib/errors";
 import { apiCopy, withApiCopyLocale } from "@/lib/i18n/api-copy";
 import { getServerLocale } from "@/lib/i18n/server-locale-cookie";
 import { listServerProfiles } from "@/lib/server/service";
-import { listStorageNodes } from "@/lib/storage/service";
+import { listStorageNodes } from "@/lib/storage";
 
 export async function getStorageFormOptions() {
   return withApiCopyLocale(await getServerLocale(), async () => {

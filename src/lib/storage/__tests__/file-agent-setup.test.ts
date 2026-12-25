@@ -64,7 +64,7 @@ describe("S3-P2-11: the file Agent", () => {
   });
 
   it("walks through the setup on the pairing card", () => {
-    const card = source("src/app/storage/file-agent-pairing.tsx");
+    const card = source("src/components/storage/file-agent-pairing.tsx");
     expect(card).toContain("buildFileAgentCommands(setup)");
     expect(card).toContain('copy("commands", buildFileAgentCommands(setup))');
     expect(card).toContain('copy("config", buildFileAgentConfig(setup))');
