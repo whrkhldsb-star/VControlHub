@@ -1,12 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { ActionButton } from "@/components/action-button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Badge, FormField, Notice, ProgressBar } from "@/components/ui-primitives";
 import { RowActions } from "@/components/row-actions-menu";
 import { Plus } from "@/components/icons";
 import { NumberInput } from "@/components/ui/number-input";
+import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { api } from "@/lib/http/api-client";
 import { useSessionGate } from "@/lib/auth/session-context";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -119,21 +120,31 @@ export function CostBudgetPanel({
   useEffect(() => {
     if (selectedBudget) document.getElementById("budget-" + selectedBudget)?.focus();
   }, [selectedBudget]);
-  const reload = useCallback(async () => {
-    const data = await api.get<{ budgets?: CostBudgetRecord[] }>(period ? `/api/cost/budgets?periodStart=${period}` : "/api/cost/budgets");
-    if (Array.isArray(data.budgets)) setBudgets(data.budgets);
-    setReloadError(null);
-  }, [period]);
+  const path = period ? `/api/cost/budgets?periodStart=${period}` : "/api/cost/budgets";
+  const key = JSON.stringify([path, refreshToken]);
+  const writeRefresh = useRef<string | null>(null);
+  const resource = useApiResource({
+    key,
+    initialData: refreshToken === 0 ? { budgets: initialBudgets } : undefined,
+    fetcher: (signal) => api.get<{ budgets?: CostBudgetRecord[] }>(path, { signal }),
+    onSuccess: (data) => {
+      if (Array.isArray(data.budgets)) setBudgets(data.budgets);
+      setReloadError(null);
+    },
+    onError: (err) => {
+      // A write reports its own failure in the form or toast. A page refresh has only this notice.
+      if (writeRefresh.current !== key) setReloadError(getErrorMessage(err, t("costPage.budget.reloadFailed")));
+    },
+  });
 
-  // A cost added, edited or synced elsewhere on the page changes what the
-  // budgets have used; surface refresh failures so stale usage is never silent.
-  useEffect(() => {
-    if (refreshToken === 0) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- refetch from the server when the page's costs change
-    reload().catch((err) => {
-      setReloadError(getErrorMessage(err, t("costPage.budget.reloadFailed")));
-    });
-  }, [refreshToken, reload, t]);
+  async function reload() {
+    writeRefresh.current = key;
+    try {
+      await resource.reloadWithResult();
+    } finally {
+      if (writeRefresh.current === key) writeRefresh.current = null;
+    }
+  }
 
   const startEdit = (budget: CostBudgetRecord) => {
     persistBudgetDraft(userId, draft, true);
@@ -328,9 +339,7 @@ export function CostBudgetPanel({
           className="mt-4"
           action={{
             label: t("common.retry"),
-            onClick: () => {
-              void reload().catch((err) => setReloadError(getErrorMessage(err, t("costPage.budget.reloadFailed"))));
-            },
+            onClick: () => void resource.reload(),
           }}
         >
           {reloadError}

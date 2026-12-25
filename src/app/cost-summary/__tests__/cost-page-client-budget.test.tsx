@@ -15,7 +15,7 @@ vi.mock("next/navigation", async (importOriginal) => ({
 }));
 
 import { CostPageClient } from "../cost-page-client";
-import { changedBudgetFields } from "../cost-budget-panel";
+import { changedBudgetFields, CostBudgetPanel } from "../cost-budget-panel";
 import { ApiError } from "@/lib/http/api-client-error";
 import { SessionGateProvider } from "@/lib/auth/session-context";
 import { gateFromRoles } from "@/lib/auth/session-gate";
@@ -155,6 +155,20 @@ describe("CostPageClient budget changes", () => {
     vi.clearAllMocks();
     window.sessionStorage.clear();
     api.get.mockResolvedValue({ budgets: [budget] });
+  });
+
+  it("shows a failed page refresh even when it superseded the read after an alert check", async () => {
+    api.post.mockResolvedValueOnce({ result: { notificationsSent: 0 } });
+    api.get.mockReturnValueOnce(new Promise(() => {})).mockRejectedValueOnce(new Error("Usage unavailable"));
+    const panel = (refreshToken: number) => (
+      <CostBudgetPanel initialBudgets={[budget]} canManage currencies={["CNY"]} refreshToken={refreshToken} />
+    );
+    const view = render(panel(0));
+    await userEvent.click(screen.getByRole("button", { name: "costPage.budget.check" }));
+    await waitFor(() => expect(api.get).toHaveBeenCalledTimes(1));
+    view.rerender(panel(1));
+    expect(await screen.findByText("Usage unavailable")).toBeInTheDocument();
+    expect(screen.getByText("Production VPS")).toBeInTheDocument();
   });
 
   it("sends only what changed", () => {
