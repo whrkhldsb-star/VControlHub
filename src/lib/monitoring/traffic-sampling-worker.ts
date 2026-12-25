@@ -15,6 +15,8 @@
  * - Persist one row per primary interface sample into traffic_snapshots.
  * - Prune completed traffic.sample jobs after each successful tick.
  */
+import { localizeStoredSentence } from "@/lib/i18n/stored-sentences";
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { getRuntimeSettingNumberStrict } from "@/lib/settings/runtime";
 import { startOfMonthInAppTimeZone } from "@/lib/datetime/time-zone";
 import { config } from "@/lib/config/env";
@@ -106,7 +108,7 @@ const worker = defineJob({
   leaseMs: TRAFFIC_SAMPLE_LEASE_MS,
   retryAfterMs: 60_000,
   keepLatest: TRAFFIC_SAMPLE_JOB_KEEP_LATEST,
-  progress: "Sampling local and remote traffic counters",
+  progress: encodeStructuredMessage({ code: "backend.stored.progress.trafficAll" }),
   beforePoll: enqueueTrafficSampleIfIdle,
   async run({ claim, signal }) {
     const sample = { jobId: claim.id, workerId: claim.workerId, attempts: claim.attempts, signal };
@@ -117,7 +119,7 @@ const worker = defineJob({
     return { result: { localSampled: local.sampled, localIface: local.iface, prunedSnapshots: pruned.count } };
   },
   afterFailure(job, error, reason) {
-    logger.error("Traffic sample failed", { reason, jobId: job.id, error });
+    logger.error("Traffic sample failed", { reason, jobId: job.id, error: localizeStoredSentence(error, "en") });
   },
   onBusy(reason) {
     logger.warn("Skipping traffic sample tick because a previous tick is still running", { reason });
