@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { extractVariables, previewCommand } from "@/lib/command-template/render";
 import { riskReasonKey } from "@/lib/command/risk-level";
 import { useIdempotencyKey } from "@/lib/hooks/use-idempotency-key";
+import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { api } from "@/lib/http/api-client";
 import { UNSUCCESSFUL_DEPLOYMENT_STATUSES } from "@/lib/deployment/status";
 import type { DeploymentPreview } from "@/lib/deployment/service";
@@ -54,6 +55,9 @@ export function DeploymentLaunchForm({ templates: initialTemplates, nextCursor: 
   const router = useRouter();
   const { addToast } = useToast();
   const [more, setMore] = useState<{ initial: DeploymentTemplateOption[]; templates: DeploymentTemplateOption[]; nextCursor: string | null } | null>(null);
+  // Two server renders can carry the same cursor but different permissions.
+  const [page, setPage] = useState({ initial: initialTemplates, revision: 0 });
+  if (page.initial !== initialTemplates) setPage({ initial: initialTemplates, revision: page.revision + 1 });
   const [verified, setVerified] = useState<{ initial: DeploymentTemplateOption[]; template: DeploymentTemplateOption } | null>(null);
   const [loadingTemplates, setLoadingTemplates] = useState(false);
   // A fresh server page (including a scope or permission change) supersedes all its old continuations.
@@ -98,28 +102,27 @@ export function DeploymentLaunchForm({ templates: initialTemplates, nextCursor: 
   // A rename does not change what was reviewed. An edit or newly redacted body requires a fresh preview.
   if (review && selectedTemplate && review.templateCommand !== selectedTemplate.command) setReview(null);
   const variables = uniqueVariables(selectedTemplate);
-  useEffect(() => {
-    if (!templateId || selectedTemplate) return;
-    const controller = new AbortController();
-    const clearSelection = (message: string) => {
-      setTemplateId("");
-      setValues({});
-      setReview(null);
-      setError(message);
-    };
-    // A complete first page already answers the lookup. Otherwise verify just this ID in the current scope.
-    const lookup = initialCursor ? api.get<{ template: DeploymentTemplateOption | null }>(
-      `/api/deployments?view=template&id=${encodeURIComponent(templateId)}`, { signal: controller.signal },
-    ) : Promise.resolve({ template: null });
-    void lookup.then(({ template }) => {
-      if (controller.signal.aborted) return;
+  function clearSelection(message: string) {
+    setTemplateId("");
+    setValues({});
+    setReview(null);
+    setError(message);
+  }
+
+  useApiResource({
+    key: templateId && !selectedTemplate ? JSON.stringify([page.revision, initialCursor, templateId]) : null,
+    // A complete first page already answers the lookup.
+    fetcher: async (signal) => initialCursor
+      ? api.get<{ template: DeploymentTemplateOption | null }>(
+        `/api/deployments?view=template&id=${encodeURIComponent(templateId)}`, { signal },
+      )
+      : { template: null },
+    onSuccess: ({ template }) => {
       if (template?.id === templateId && !template.bodyHidden) setVerified({ initial: initialTemplates, template });
       else clearSelection(t("deploymentsPage.launch.noTemplate"));
-    }, err => {
-      if (!controller.signal.aborted) clearSelection(getErrorMessage(err, t("deploymentsPage.launch.loadTemplatesFailed")));
-    });
-    return () => controller.abort();
-  }, [initialTemplates, initialCursor, templateId, selectedTemplate, t]);
+    },
+    onError: (err) => clearSelection(getErrorMessage(err, t("deploymentsPage.launch.loadTemplatesFailed"))),
+  });
 
   if (templates.length === 0 && !nextCursor) {
     return (
