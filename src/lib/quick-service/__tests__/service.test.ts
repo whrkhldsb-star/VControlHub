@@ -696,7 +696,7 @@ describe("quick service docker lifecycle", () => {
     await expect(updateService("demo")).rejects.toThrow("更新失败：manifest unknown");
     expect(prismaMock.quickService.update).toHaveBeenCalledWith({
       where: { instanceKey_slug: { instanceKey: "hub-host", slug: "demo" } },
-      data: { status: "error", error: "Update failed: manifest unknown" },
+      data: { status: "error", error: "更新失败：manifest unknown" },
     });
     expect(writeAuditLogMock).toHaveBeenCalledWith(expect.objectContaining({
       action: "quick_service.update.failed",

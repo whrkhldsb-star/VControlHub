@@ -236,20 +236,19 @@ export async function updateService(slug: string, instanceKey: string = HUB_HOST
       // Lost the job: record nothing; the next owner (or the stuck-install sweep) reads Docker.
       rethrowIfQuickServiceLeaseLost(err, lease);
       const msg = dockerErrorMessage(err);
-      await saveServiceState(lease, serviceWhere(slug, instanceKey, target), { status: "error", error: `Update failed: ${msg}` });
+      const failure = t("backend.quick-service.updateFailedWithMessage", { message: msg });
+      await saveServiceState(lease, serviceWhere(slug, instanceKey, target), { status: "error", error: failure });
       await writeQuickServiceAudit({
         target,
         action: "update",
         slug: svc.slug,
         status: "failed",
         detail: { image: svc.image, error: msg.slice(0, 500) },
-        diff: { before, after: { status: "error", image: oldImage, error: `Update failed: ${msg}` } },
+        diff: { before, after: { status: "error", image: oldImage, error: failure } },
         lease,
       });
       if (err instanceof ConflictError) throw err;
-      throw new BusinessError(
-        t("backend.quick-service.updateFailedWithMessage", { message: msg }),
-      );
+      throw new BusinessError(failure);
     }
   });
 }
@@ -293,11 +292,12 @@ export async function resetServiceCredentials(slug: string, instanceKey: string 
       if (err instanceof ReplacementPendingError) throw err;
       rethrowIfQuickServiceLeaseLost(err, lease);
       const msg = dockerErrorMessage(err);
+      const failure = t("backend.quickService.credentialResetFailed", { message: msg });
       // The previous container is back in place, and with it the previous settings.
-      await saveServiceState(lease, where, { status: "error", error: `Credential reset failed: ${msg}`, envJson: svc.envJson });
+      await saveServiceState(lease, where, { status: "error", error: failure, envJson: svc.envJson });
       await writeQuickServiceAudit({ target, userId, action: "update", slug: svc.slug, status: "failed", detail: { image: svc.image, credentialsReset: true, error: msg.slice(0, 500) }, lease });
       if (err instanceof ConflictError) throw err;
-      throw new BusinessError(t("backend.quickService.credentialResetFailed", { message: msg }));
+      throw new BusinessError(failure);
     }
   });
 }

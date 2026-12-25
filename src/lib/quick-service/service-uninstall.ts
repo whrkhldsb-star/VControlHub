@@ -76,22 +76,19 @@ export async function uninstallService(
     } catch (err) {
       rethrowIfQuickServiceLeaseLost(err, lease);
       const msg = dockerErrorMessage(err);
-      await saveServiceState(lease, serviceWhere(slug, instanceKey, target), { status: "error", error: `Uninstall failed: ${msg}` });
+      const failure = t("backend.quick-service.uninstallFailedWithMessage", { message: msg });
+      await saveServiceState(lease, serviceWhere(slug, instanceKey, target), { status: "error", error: failure });
       await writeQuickServiceAudit({
         target,
         action: "uninstall",
         slug: svc.slug,
         status: "failed",
         detail: { error: msg.slice(0, 500) },
-        diff: { before, after: { status: "error", error: `Uninstall failed: ${msg}` } },
+        diff: { before, after: { status: "error", error: failure } },
         lease,
       });
       if (err instanceof ConflictError) throw err;
-      throw new BusinessError(
-        t("backend.quick-service.uninstallFailedWithMessage", {
-          message: msg,
-        }),
-      );
+      throw new BusinessError(failure);
     }
 
     // Only directories planHubHostVolumeDeletion proved to be the daemon's.
