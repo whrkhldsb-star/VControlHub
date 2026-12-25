@@ -1,3 +1,4 @@
+import { localizeStoredSentence } from "@/lib/i18n/stored-sentences";
 import { createHash } from "node:crypto";
 
 import { executionRefusal } from "@/lib/auth/execution-actor";
@@ -157,7 +158,7 @@ function checkMirrorConsent(plan: ReturnType<typeof mirrorDeletionPlan>, consent
 export async function authorizeLeg(current: RunJob, session: SessionPayload | null, reverse: boolean, signal: AbortSignal, inspect = false) {
   const refusal = await executionRefusal({ actor: session, createdBy: current.createdBy, teamId: current.teamId,
     permission: "storage:write", serverIds: [current.sourceServerId, current.targetServerId] });
-  if (refusal) throw new ForbiddenError(refusal);
+  if (refusal) throw new ForbiddenError(localizeStoredSentence(refusal));
   assertDisjointSyncEndpoints(current);
   const deletes = effectiveDeleteOrphans(current.syncType, current.deleteOrphans);
   const access = syncEndpointAccess(current.syncType, current.deleteOrphans, reverse);

@@ -1,3 +1,4 @@
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionPayload } from "@/lib/auth/session";
 
@@ -12,7 +13,6 @@ vi.mock("@/lib/auth/owner-session", () => ({ loadJobOwnerSession: mocks.loadApiT
 vi.mock("@/lib/auth/authorization", () => ({ sessionHasPermission: mocks.sessionHasPermission }));
 vi.mock("@/lib/auth/team-scope", () => ({ serverTeamWhere: (session: { currentTeamId: string | null }) => ({ teamId: session.currentTeamId }) }));
 vi.mock("@/lib/db", () => ({ prisma: { server: { count: mocks.serverCount } } }));
-vi.mock("@/lib/i18n/service-translations", () => ({ t: (key: string) => key }));
 
 const { executionRefusal } = await import("../execution-actor");
 
@@ -36,18 +36,18 @@ describe("executionRefusal", () => {
 
   it("refuses once the creator is disabled, removed from the customer or must change the password", async () => {
     mocks.loadApiTokenOwnerSession.mockResolvedValue(null);
-    await expect(executionRefusal(job)).resolves.toBe("backend.execution.ownerInactive");
-    await expect(executionRefusal({ ...job, createdBy: null })).resolves.toBe("backend.execution.ownerInactive");
+    await expect(executionRefusal(job)).resolves.toBe(encodeStructuredMessage({ code: "backend.execution.ownerInactive" }));
+    await expect(executionRefusal({ ...job, createdBy: null })).resolves.toBe(encodeStructuredMessage({ code: "backend.execution.ownerInactive" }));
   });
 
   it("refuses when the permission was revoked", async () => {
     mocks.sessionHasPermission.mockReturnValue(false);
-    await expect(executionRefusal(job)).resolves.toBe("backend.execution.permissionRevoked");
+    await expect(executionRefusal(job)).resolves.toBe(encodeStructuredMessage({ code: "backend.execution.permissionRevoked" }));
   });
 
   it("refuses when a server was disabled or left the creator's reach", async () => {
     mocks.serverCount.mockResolvedValue(1);
-    await expect(executionRefusal(job)).resolves.toBe("backend.execution.serverUnavailable");
+    await expect(executionRefusal(job)).resolves.toBe(encodeStructuredMessage({ code: "backend.execution.serverUnavailable" }));
   });
 
   it("counts a server named twice (source = target) once", async () => {
@@ -58,14 +58,14 @@ describe("executionRefusal", () => {
   it("refuses a write the creator's path grants no longer allow", async () => {
     mocks.assertStorageAccess.mockResolvedValue({ allowed: false, reason: "path" });
     const writesTo = { storageNodeId: "node-1", relativePath: "downloads" };
-    await expect(executionRefusal({ ...job, writesTo }, mocks.assertStorageAccess)).resolves.toBe("backend.execution.storageRevoked");
+    await expect(executionRefusal({ ...job, writesTo }, mocks.assertStorageAccess)).resolves.toBe(encodeStructuredMessage({ code: "backend.execution.storageRevoked" }));
     expect(mocks.assertStorageAccess).toHaveBeenCalledWith({ session: creator, ...writesTo, operation: "write" });
   });
 
   it("requires a live check for a storage target", async () => {
     const input = { ...job, writesTo: { storageNodeId: "node-1", relativePath: "downloads" } };
     // @ts-expect-error A storage write requires a checker, and untyped callers must still fail closed.
-    await expect(executionRefusal(input)).resolves.toBe("backend.execution.storageRevoked");
+    await expect(executionRefusal(input)).resolves.toBe(encodeStructuredMessage({ code: "backend.execution.storageRevoked" }));
     await expect(executionRefusal(input, mocks.assertStorageAccess)).resolves.toBeNull();
   });
 
@@ -73,6 +73,6 @@ describe("executionRefusal", () => {
     const runner = { ...creator, userId: "u-2", username: "runner", roles: ["admin"] } satisfies SessionPayload;
     await expect(executionRefusal({ ...job, actor: runner })).resolves.toBeNull();
     expect(mocks.loadApiTokenOwnerSession).not.toHaveBeenCalled();
-    await expect(executionRefusal({ ...job, actor: null })).resolves.toBe("backend.execution.ownerInactive");
+    await expect(executionRefusal({ ...job, actor: null })).resolves.toBe(encodeStructuredMessage({ code: "backend.execution.ownerInactive" }));
   });
 });
