@@ -46,6 +46,15 @@ describe("/api/settings audit coverage", () => {
     mocks.setManySettings.mockResolvedValue(undefined);
   });
 
+  it("records the previous and saved lists of hidden pages in the platform log", async () => {
+    const key = "navigation.hiddenPages";
+    mocks.getSetting.mockResolvedValueOnce("/media");
+    const response = await route.PATCH(new Request("http://local/api/settings", { method: "PATCH", body: JSON.stringify({ [key]: "/ai,/docker" }) }));
+    expect(response.status).toBe(200);
+    const changes = { [key]: { before: "/media", after: "/docker,/ai" } };
+    expect(mocks.auditUserAction).toHaveBeenCalledWith("u1", "settings.update", { keys: [key], count: 1, changes }, undefined, null);
+  });
+
   it("restricts, validates and audits the platform Full Auto duration ceiling", async () => {
     const key = "ai.maxFullAutoTtlMinutes";
     const patch = (value: string) => route.PATCH(new Request("http://local/api/settings", { method: "PATCH", body: JSON.stringify({ [key]: value }) }));

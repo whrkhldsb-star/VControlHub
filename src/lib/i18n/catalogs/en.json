@@ -2875,6 +2875,7 @@
   "settingsClient.validate.offsite.bucket.invalid": "A bucket name has 3–63 letters, digits, dots or hyphens, starts and ends with a letter or digit, and is not an IP address",
   "settingsClient.validate.offsite.pathPrefix.required": "Enter a path prefix such as vcontrolhub/ while offsite backup is on: without one, cleaning up old backups would act on the whole bucket",
   "settingsClient.field.navigation.hiddenPages.label": "Hidden navigation features",
+  "settingsClient.navigation.noneHidden": "All shown",
   "fileDetailPanel.size": "Size",
   "fileDetailPanel.modified": "Modified",
   "fileDetailPanel.close": "Close",

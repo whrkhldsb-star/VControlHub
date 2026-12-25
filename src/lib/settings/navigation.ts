@@ -31,3 +31,10 @@ export function hiddenNavigationPages(value: string): string[] {
   const hidden = new Set(value.split(",").map((page) => page.trim()));
   return [...OPTIONAL_NAV_PAGES.keys()].filter((href) => hidden.has(href));
 }
+
+export function hiddenPageNames(value: string, t: (key: string) => string): string {
+  const pages = hiddenNavigationPages(value);
+  return pages.length
+    ? pages.map((href) => t(OPTIONAL_NAV_PAGES.get(href)!)).join(t("common.listSeparator"))
+    : t("settingsClient.navigation.noneHidden");
+}

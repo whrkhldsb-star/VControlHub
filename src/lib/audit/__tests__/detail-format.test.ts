@@ -180,4 +180,13 @@ describe("change lists in the viewer's language", () => {
       .toBe("serverId=srv_1; name=billing; operation=Recheck the setup; changes=RDP password: replaced");
     expect(formatAuditDetail(detail, "; ")).toContain('changes={"rdpPassword":{"credential":"replaced"}}');
   });
+
+  it("names the hidden features in the audit list, details and CSV in the reader's language", () => {
+    const key = "navigation.hiddenPages";
+    const detail = { keys: [key], changes: { [key]: { before: "", after: "/shares,/ai" } } };
+    expect(summarizeAuditDetail(detail, reader("zh", "settings.update"))).toBe("导航中隐藏的功能：全部显示 → 分享链接、AI 助手");
+    const csv = formatAuditDetail(detail, "; ", reader("en", "settings.update"));
+    expect(csv).toContain("Hidden navigation features: All shown → Shares, AI assistant");
+    expect(csv).not.toContain(key);
+  });
 });

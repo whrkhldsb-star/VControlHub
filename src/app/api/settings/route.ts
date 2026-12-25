@@ -153,7 +153,7 @@ export async function PATCH(request: Request) {
 
     const auditedChanges: Record<string, { before: string; after: string }> = {};
     for (const entry of entries) {
-      if (isApprovalPolicySettingKey(entry.key) || entry.key === "ai.maxFullAutoTtlMinutes") {
+      if (isApprovalPolicySettingKey(entry.key) || entry.key === "ai.maxFullAutoTtlMinutes" || entry.key === "navigation.hiddenPages") {
         const before = await getSetting(entry.key).catch(() => "");
         if (before !== entry.value) {
           auditedChanges[entry.key] = { before, after: entry.value };

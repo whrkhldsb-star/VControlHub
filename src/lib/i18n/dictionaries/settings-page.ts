@@ -10,6 +10,7 @@ export const zh: Record<string, string> = {
   ...runtimeZh,
   ...offsiteZh,
   "settingsClient.field.navigation.hiddenPages.label": "导航中隐藏的功能",
+  "settingsClient.navigation.noneHidden": "全部显示",
 };
 
 export const en: Record<string, string> = {
@@ -18,4 +19,5 @@ export const en: Record<string, string> = {
   ...runtimeEn,
   ...offsiteEn,
   "settingsClient.field.navigation.hiddenPages.label": "Hidden navigation features",
+  "settingsClient.navigation.noneHidden": "All shown",
 };

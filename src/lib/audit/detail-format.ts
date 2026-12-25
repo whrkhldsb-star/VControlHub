@@ -12,6 +12,8 @@ import { formatBytes } from "@/lib/format/bytes";
 import { knownLabel, labelOr, type TFn } from "@/lib/i18n/core";
 import { getBackupTypeLabel, getDomainStatusLabel } from "@/lib/i18n/domain-labels";
 import { localizeRequestTitle } from "@/lib/i18n/request-title";
+import { hiddenPageNames } from "@/lib/settings/navigation";
+import { settingLabel } from "@/lib/settings/setting-label";
 import { isRecord } from "@/lib/type-guards";
 
 /** Who reads a record: the viewer's translator and the record's action. Without one, values read as stored. */
@@ -51,7 +53,8 @@ export function formatAuditDetail(
 }
 
 /** A detail field's name as people read it ("IP address", not "ip"), or its key when it has none. */
-export const auditFieldLabel = (field: string, t: TFn) => labelOr(t, `audit.detailKey.${field}`, field);
+export const auditFieldLabel = (field: string, t: TFn) =>
+  field === "navigation.hiddenPages" ? settingLabel(field, t) : labelOr(t, `audit.detailKey.${field}`, field);
 
 type CredentialChange = { credential: "replaced" | "cleared" };
 type SettingChange = { before: unknown; after: unknown };
@@ -66,6 +69,7 @@ const isSettingChange = (change: unknown): change is SettingChange =>
   isRecord(change) && "before" in change && "after" in change;
 
 function describeValue(field: string, value: unknown, t: TFn): string {
+  if (field === "navigation.hiddenPages" && typeof value === "string") return hiddenPageNames(value, t);
   if (value === null || value === undefined || value === "" || (Array.isArray(value) && value.length === 0)) {
     return t("audit.change.empty");
   }
@@ -175,6 +179,9 @@ export function describeAuditDetailValue(reader: AuditDetailReader, key: string,
   if (key === "changes") {
     const lines = describeAuditChanges(value, t);
     if (lines) return lines.length ? lines.join(t("common.sentenceSeparator")) : t("audit.change.none");
+  }
+  if (action === "settings.update" && key === "keys" && Array.isArray(value)) {
+    return value.map((field) => auditFieldLabel(String(field), t)).join(t("common.listSeparator"));
   }
   // Profile saves used to record every field the form sent, changed or not.
   if (key === "fields" && action === "server.update" && Array.isArray(value)) {

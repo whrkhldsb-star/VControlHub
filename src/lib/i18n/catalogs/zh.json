@@ -2875,6 +2875,7 @@
   "settingsClient.validate.offsite.bucket.invalid": "存储桶名称为 3–63 个字母、数字、点或连字符，首尾是字母或数字，不能是 IP 地址",
   "settingsClient.validate.offsite.pathPrefix.required": "启用异地备份时请填写路径前缀，例如 vcontrolhub/：没有前缀，清理旧备份会作用于整个存储桶",
   "settingsClient.field.navigation.hiddenPages.label": "导航中隐藏的功能",
+  "settingsClient.navigation.noneHidden": "全部显示",
   "fileDetailPanel.size": "大小",
   "fileDetailPanel.modified": "修改时间",
   "fileDetailPanel.close": "关闭",
