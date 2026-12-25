@@ -24,7 +24,8 @@ vi.mock("../browser-translations", async (importOriginal) => {
   type Locale = Parameters<typeof actual.loadBrowserCatalog>[0];
   return {
     ...actual,
-    loadedBrowserCatalog: (locale: Locale) => catalogGate.loaded ? actual.loadedBrowserCatalog(locale) : undefined,
+    catalogArea: () => undefined,
+    loadedBrowserCatalog: (locale: Locale, part?: string) => part === "shell" && catalogGate.loaded ? actual.loadedBrowserCatalog(locale) : undefined,
     // One cached promise per load, like the real loader, which records the catalog before it settles.
     loadBrowserCatalog: (locale: Locale) => catalogGate.pending ??= catalogGate.mode === "microtask"
       ? Promise.resolve().then(() => {

@@ -7,8 +7,8 @@ import { clearDeploymentEnv } from "./deployment-env";
 import { takeOwnDatabase } from "./own-database";
 import { loadBrowserCatalog } from "@/lib/i18n/browser-translations";
 
-// Standalone component and formatter tests have no root layout to await these resources.
-await Promise.all([loadBrowserCatalog("en"), loadBrowserCatalog("zh")]);
+// Standalone tests render any area without a router. Catalog tests start with a fresh module cache.
+await Promise.all([loadBrowserCatalog("en", "whole"), loadBrowserCatalog("zh", "whole")]);
 
 // The shell's deployment variables (a secret, the proxy hops, a time zone) changed what the code under test
 // did, so a run from a shell with them exported failed where CI passed. Cleared before the test file loads.

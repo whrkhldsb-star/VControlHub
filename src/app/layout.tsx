@@ -1,4 +1,4 @@
-import { cloneElement, type CSSProperties } from "react";
+import { cloneElement, type CSSProperties, Suspense } from "react";
 import brandStyles from "./settings/platform-brand.module.css";
 import type { Metadata, Viewport } from "next";
 import { getPlatformDefaults } from "@/lib/settings/platform-defaults";
@@ -24,7 +24,8 @@ import { SkipLink } from "@/components/skip-link";
 import { navItems } from "@/components/nav-items";
 import { PwaRegister } from "@/components/pwa-register";
 import { SentryProvider } from "@/components/sentry-provider";
-import { I18nProvider } from "@/lib/i18n/provider";
+import { I18nProvider, PageCatalog } from "@/lib/i18n/provider";
+import { RouteLoading } from "@/components/skeleton";
 import { ThemeProvider } from "@/lib/theme/provider";
 import { SshTerminalProvider } from "@/components/ssh-terminal-context";
 import { getAppMetadataTitle, getAppDescription } from "@/lib/branding";
@@ -104,6 +105,11 @@ export default async function RootLayout({
   const declaredPermissionsByHref = shouldRenderAuthenticatedChrome
     ? loadSidebarDeclaredPermissions(navItems.map((item) => item.href))
     : {};
+  const page = session ? (
+    <Suspense fallback={<RouteLoading />}>
+      <PageCatalog>{children}</PageCatalog>
+    </Suspense>
+  ) : children;
 
   return (
     <html
@@ -127,7 +133,7 @@ export default async function RootLayout({
       </head>
       <body className={`min-h-full ${brandStyle ? brandStyles.customLogo : ""}`} style={brandStyle}>
         <ThemeProvider initialTheme={initialTheme}>
-          <I18nProvider initialLocale={initialLocale} scope={session ? "whole" : "public"}>
+          <I18nProvider initialLocale={initialLocale} scope={session ? "shell" : "public"}>
             {session?.mustChangePassword ? (
               <div className="mx-auto max-w-2xl">
                 <header className="flex items-center gap-1 px-4 py-3 sm:px-6 lg:px-8">
@@ -137,7 +143,7 @@ export default async function RootLayout({
                   <ThemeToggle />
                   <div className="shrink-0 [&>button]:min-h-11"><SignOutButton /></div>
                 </header>
-                <main id="main-content" tabIndex={-1}>{children}</main>
+                <main id="main-content" tabIndex={-1}>{page}</main>
               </div>
             ) : <>
             <PreferenceCacheSession userId={session?.userId ?? null} />
@@ -161,7 +167,7 @@ export default async function RootLayout({
                   >
                     {shouldRenderAuthenticatedChrome && session ? <UrgentAnnouncements key={session.userId} userId={session.userId} /> : null}
                     <StorageUploadStatus />
-                    {children}
+                    {page}
                   </main>
                 </div>
               </div>

@@ -71,7 +71,8 @@ vi.mock("@/lib/auth/declared-permissions", () => ({
 
 
 vi.mock("@/lib/i18n/provider", () => ({
-  I18nProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  I18nProvider: ({ children, scope }: { children: React.ReactNode; scope: string }) => <div data-testid="locale" data-scope={scope}>{children}</div>,
+  PageCatalog: ({ children }: { children: React.ReactNode }) => <div data-testid="page-catalog">{children}</div>,
 }));
 
 
@@ -103,6 +104,8 @@ describe("RootLayout", () => {
 
     await renderLayoutBody(<div>登录</div>);
 
+    expect(screen.getByTestId("locale")).toHaveAttribute("data-scope", "public");
+    expect(screen.queryByTestId("page-catalog")).not.toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "移动端底部导航" })).not.toBeInTheDocument();
     expect(screen.queryByTestId("global-search")).not.toBeInTheDocument();
   });
@@ -124,6 +127,7 @@ describe("RootLayout", () => {
     await renderLayoutBody(<div>修改密码</div>);
 
     expect(screen.getByRole("main")).toHaveTextContent("修改密码");
+    expect(screen.getByTestId("page-catalog")).toHaveTextContent("修改密码");
     expect(screen.getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual([
       "languageToggle.switchLabel", "theme.toggleToLight", "auth.logout",
     ]);
@@ -138,6 +142,9 @@ describe("RootLayout", () => {
 
     await renderLayoutBody(<div>仪表盘</div>);
 
+    expect(screen.getByTestId("locale")).toHaveAttribute("data-scope", "shell");
+    expect(screen.getByTestId("page-catalog")).toHaveTextContent("仪表盘");
+    expect(screen.getByTestId("page-catalog")).not.toContainElement(screen.getByTestId("app-topbar"));
     expect(screen.getByTestId("sidebar-loader")).toBeInTheDocument();
     expect(screen.getByTestId("app-topbar")).toBeInTheDocument();
     expect(screen.getByTestId("keyboard-shortcuts")).toBeInTheDocument();

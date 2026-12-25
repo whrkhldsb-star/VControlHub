@@ -17,7 +17,7 @@ describe("the dictionary of a page without a sign-in", () => {
     provider = await import("../provider");
     ({ useI18n } = await import("../use-locale"));
   });
-  const page = async (key: string, scope: "public" | "whole") => {
+  const page = async (key: string, scope: "public" | "shell") => {
     const Say = () => <p>{useI18n().t(key)}</p>;
     await entries.loadBrowserCatalog("en", scope);
     render(<provider.I18nProvider initialLocale="en" scope={scope}><Say /></provider.I18nProvider>);
@@ -30,8 +30,9 @@ describe("the dictionary of a page without a sign-in", () => {
     expect(JSON.stringify(entries.loadedBrowserCatalog("en", "public")).length).toBeLessThan(JSON.stringify(browserTranslations.en).length / 20);
   });
 
-  it("is followed by the whole one when the page says something it does not have", async () => {
-    await page("serversPage.command.title", "public");
+  it.each(["public", "shell"] as const)("fills in missing %s copy without displaying a key", async (scope) => {
+    await page("serversPage.command.title", scope);
+    expect(screen.queryByText("serversPage.command.title")).not.toBeInTheDocument();
     expect(await screen.findByText(browserTranslations.en["serversPage.command.title"]!)).toBeInTheDocument();
   });
 
