@@ -6,11 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import { localizeStoredSentence, localizeStoredText } from "../stored-sentences";
 
-/**
- * Background processes store what they did as text, in English literals or in the language of the moment.
- * A Chinese page showed "Stale PENDING job abandoned after 7d without claim" and an English page
- * "已派发命令请求 …，等待最终结果". The page now says them in its own language; the data is unchanged.
- */
+/** Historical rows remain readable until all retained sentences have been converted. */
 describe("stored sentences", () => {
   it("says the platform's English literals in either language", () => {
     expect(localizeStoredSentence("Stale PENDING job abandoned after 7d without claim", "zh")).toBe("等待 7 天仍没有执行器领取，已取消");
@@ -77,18 +73,10 @@ function sources(dir: string, out: string[] = []): string[] {
   return out;
 }
 
-/** A new job progress written as a plain English literal must be added to the stored forms. */
-describe("job progress the workers write", () => {
-  const literals = sources(LIB).flatMap((file) =>
-    [...readFileSync(file, "utf8").matchAll(/(?:\bprogress:\s*|\breportProgress\(\s*)"([^"]*[A-Za-z][^"]*)"/g)].map((match) => ({ file: relative(process.cwd(), file), text: match[1]! })),
+it("keeps new worker progress and failures out of the legacy sentence tables", () => {
+  const literal = /(?:\b(?:progress|runningProgress|terminalError|retryError|expiredMessage):\s*|\b(?:reportProgress|progress)\(\s*)["'`][A-Za-z][^"'`\n]*/g;
+  const writers = sources(LIB).flatMap(file =>
+    [...readFileSync(file, "utf8").matchAll(literal)].map(match => `${relative(process.cwd(), file)}: ${match[0]}`),
   );
-
-  it("is found where the test expects it", () => {
-    expect(literals.length).toBeGreaterThanOrEqual(15);
-  });
-
-  it("is said in the reader's language", () => {
-    const unknown = literals.filter(({ text }) => localizeStoredSentence(text, "zh") === text).map(({ file, text }) => `${file}: ${text}`);
-    expect(unknown).toEqual([]);
-  });
+  expect(writers).toEqual([]);
 });

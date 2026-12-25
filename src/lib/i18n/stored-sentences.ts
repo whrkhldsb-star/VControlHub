@@ -1,13 +1,4 @@
-/**
- * Sentences that background processes store as text, said in the reader's language when they are shown: what
- * a job is doing or why it failed, a scheduled task's last result, why a backup was given up.
- *
- * A worker has no reader. It wrote English literals ("Stale PENDING job abandoned after 7d without claim"), or
- * a dictionary sentence in the language of the moment (the platform's default in the worker, the requester's
- * in a request), so a Chinese page showed English and an English page Chinese. What is stored is unchanged:
- * a sentence recognised here is said again in the reader's language, and anything else (a command's own
- * output, an error from a remote system) is shown as stored.
- */
+/** Render a stored message for its reader. Unknown text can be remote output and must pass through intact. */
 import { interpolate, type Locale } from "./core";
 import * as requests from "./dictionaries/requests-page";
 import { currentCopyLocale } from "./api-copy";
@@ -30,7 +21,8 @@ const commandRun = (code: string, params: (match: RegExpMatchArray) => Record<st
     return interpolate(catalog[`requestsPage.log.${code}`] ?? match[0], values);
   };
 
-/** The English sentences the platform writes as literals, by their stored form. Order matters: specific first. */
+// compat(remove by 2027-06-30): backfill surviving jobs, schedule results, backups and audit rows before retiring both tables.
+// Long retention and the latest result of an idle schedule can outlive normal job cleanup. Match specific forms first.
 const ENGLISH_FORMS: Array<[RegExp, Render]> = [
   // Scheduled tasks (src/lib/scheduled-task) and backup schedules (src/lib/backup/schedule-*).
   [/^Completed command request (\S+)$/, say("backend.stored.commandRequestCompleted", (m) => ({ id: m[1]! }))],
@@ -76,8 +68,7 @@ const ENGLISH_FORMS: Array<[RegExp, Render]> = [
   [/^Missing recordId in job payload$/, say("backend.stored.vpsBackupRecordMissing")],
   [/^Download task (\S+) does not exist$/, say("backend.stored.downloadMissing", (m) => ({ id: m[1]! }))],
   [/^Download task (\S+) is missing a VPS node$/, say("backend.stored.downloadWithoutServer", (m) => ({ id: m[1]! }))],
-  // What a running job is doing (the `progress` of heartbeatJob). A node's name has no colon: "Syncing failed:
-  // …" is someone else's sentence and stays as it is.
+  // The colon in a diagnostic such as "Syncing failed: …" keeps it distinct from an old progress line.
   [/^Collecting system health signals$/, say("backend.stored.progress.healthSignals")],
   [/^Running AI operations scan$/, say("backend.stored.progress.aiOpsScan")],
   [/^Cleaning up old backups$/, say("backend.stored.progress.backupCleanup")],
@@ -89,7 +80,6 @@ const ENGLISH_FORMS: Array<[RegExp, Render]> = [
   [/^Running VPS backup$/, say("backend.stored.progress.vpsBackup")],
   [/^Dispatching command request (\S+)$/, say("backend.stored.progress.commandDispatch", (m) => ({ id: m[1]! }))],
   [/^Executing command request (\S+)$/, say("backend.stored.progress.commandExecute", (m) => ({ id: m[1]! }))],
-  // compat(remove by 2027-03-31): the events of daily cost runs from before it stopped writing a daily total.
   [/^Syncing server monthly fees and checking budgets$|^Syncing VPS monthly fees and aggregating daily cost$/, say("backend.stored.progress.costSync")],
   [/^Ensuring default alert rules$/, say("backend.stored.progress.defaultAlertRules")],
   [/^Evaluating alert rules$/, say("backend.stored.progress.alertEvaluation")],

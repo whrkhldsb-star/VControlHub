@@ -1,8 +1,4 @@
-/**
- * i18n dictionary: sentences background processes store as text (a job's progress or failure, a scheduled
- * task's last result, why a backup was given up), said in the page's language when they are shown.
- * `src/lib/i18n/stored-sentences.ts` recognises the stored forms; what is stored is unchanged.
- */
+/** Worker progress, results and failure reasons, rendered when a reader opens the record. */
 export const zh: Record<string, string> = {
   "backend.stored.media.indexing": "正在索引媒体文件",
   "backend.stored.media.scanning": "正在扫描媒体库",
