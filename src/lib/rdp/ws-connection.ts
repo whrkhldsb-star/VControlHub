@@ -53,8 +53,6 @@ export type RdpGateway = {
   connections: Set<RdpConnection>;
   /** How many connections came so far. */
   opened: number;
-  /** The process goes down: no desktop is kept any more. */
-  stopping: boolean;
   /** Authenticates a connection's first frame (the ticket) and opens its desktop (see ./ws-session). */
   authenticate: (connection: RdpConnection, token: string) => Promise<void>;
 };
@@ -263,6 +261,14 @@ export class RdpConnection {
     if (this.keptSince !== undefined) this.finish();
   }
 
+  /** The gateway goes down. A browser that is there finds its connection lost, and comes back by itself. */
+  abandon(reason: string) {
+    if (this.keptSince !== undefined) { this.close(reason); return; }
+    this.endedBy ??= `gateway: ${reason}`;
+    this.finish();
+    this.ws.terminate();
+  }
+
   /**
    * The browser's session has started: the handshake timer no longer applies.
    * A desktop it goes on with stays as old, and as long untouched, as it was:
@@ -329,7 +335,7 @@ export class RdpConnection {
     this.endedBy ??= `browser: ${code}`;
     clearTimeout(this.handshakeTimeout); clearTimeout(this.preAuthTimer);
     this.feed.stop();
-    if (this.joinable() && !this.gateway.stopping) { this.keptSince = Date.now(); this.letGoOfInput(); return; }
+    if (this.joinable()) { this.keptSince = Date.now(); this.letGoOfInput(); return; }
     this.finish();
   }
 

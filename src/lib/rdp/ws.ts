@@ -22,7 +22,6 @@ export function setupRdpWebSocket(server: HttpServer) {
     liveSessions: new Map(),
     connections: new Set(),
     opened: 0,
-    stopping: false,
     authenticate: authenticateRdpConnection,
   };
   // Signing a cookie out on its device (or signout-all for the account) ends the desktops immediately.
@@ -60,9 +59,7 @@ export function setupRdpWebSocket(server: HttpServer) {
   });
   return () => {
     detachSignout();
-    gateway.stopping = true;
-    for (const connection of [...gateway.connections]) if (connection.keptSince !== undefined) connection.close("the gateway stopped");
-    for (const ws of wss.clients) ws.terminate();
+    for (const connection of [...gateway.connections]) connection.abandon("the gateway stopped");
     wss.close();
   };
 }

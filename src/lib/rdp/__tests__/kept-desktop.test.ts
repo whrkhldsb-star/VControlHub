@@ -179,12 +179,22 @@ describe("a desktop whose browser connection dropped", () => {
     expect(closedAudits()[0]!.reason).toContain("RDP session authorization expired");
   });
 
-  it("ends when the gateway goes down, so Windows is not left with it", async () => {
-    const { ws, tunnel } = await desktop();
-    drop(ws);
+  it("ends when the gateway goes down, so Windows is not left with it, and so does one that is shown", async () => {
+    const kept = await desktop("a"), shown = await desktop("b");
+    drop(kept.ws);
+    await vi.advanceTimersByTimeAsync(5_000);
+    // A socket tells of its end later than it is cut.
+    shown.ws.terminate.mockImplementation(() => undefined);
     stop!();
     stop = undefined;
-    expect(tunnel.end).toHaveBeenCalledWith(instruction("disconnect"));
+    for (const { tunnel } of [kept, shown]) expect(tunnel.end).toHaveBeenCalledWith(instruction("disconnect"));
+    expect(closedAudits()).toEqual([
+      { serverId: "a", reason: "browser: 1006; kept 5 s: the gateway stopped", seconds: "0" },
+      { serverId: "b", reason: "gateway: the gateway stopped", seconds: "5" },
+    ]);
+    // Told nothing, the page takes it for a lost connection and comes back by itself.
+    expect(shown.ws.terminate).toHaveBeenCalled();
+    expect(sent(shown.ws)).not.toContain("error");
   });
 
   it("is opened anew after the server's address or account has changed", async () => {
