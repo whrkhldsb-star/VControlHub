@@ -22,6 +22,8 @@ type Write = (record: AuditRecord) => Promise<void>;
 type Backlog = {
   waiting: AuditRecord[];
   missing: Gap | null;
+  /** A gap is taken out of missing while the database is being told about it. */
+  reporting?: Gap;
   retryMs: number;
   timer?: ReturnType<typeof setTimeout>;
   /** How the records that wait are written, and the attempt to do it while it runs. */
@@ -58,13 +60,17 @@ export async function trackAuditWrite(write: Promise<void>): Promise<void> {
  */
 export async function settleAuditRecords(withinMs = 3_000): Promise<void> {
   const settled = (async () => {
-    while (backlog.writing.size) await Promise.allSettled(backlog.writing);
-    if (backlog.write && (backlog.waiting.length || backlog.missing)) await writeWaiting(backlog.write);
+    for (;;) {
+      while (backlog.writing.size) await Promise.allSettled(backlog.writing);
+      // A scheduled retry may have taken the last gap out of the queue while we waited.
+      if (!backlog.write || (!backlog.pass && !backlog.waiting.length && !backlog.missing)) return;
+      if (!await writeWaiting(backlog.write)) return;
+    }
   })();
   let limit: ReturnType<typeof setTimeout> | undefined;
   await Promise.race([settled, new Promise<void>((resolve) => { limit = setTimeout(resolve, withinMs); })]);
   clearTimeout(limit);
-  const count = backlog.writing.size + backlog.waiting.length + (backlog.missing?.count ?? 0);
+  const count = backlog.writing.size + backlog.waiting.length + (backlog.missing?.count ?? 0) + (backlog.reporting?.count ?? 0);
   if (count) logger.error("the process ends with audit records the database did not take", undefined, { count });
 }
 
@@ -111,8 +117,10 @@ async function writeInOrder(write: Write): Promise<boolean> {
   if (!backlog.missing) return true;
   // What gets lost while this is written is a gap of its own.
   const { count, from, to } = backlog.missing;
+  backlog.reporting = backlog.missing;
   backlog.missing = null;
   const told = await attempt({ actorType: "SYSTEM", action: "audit.records_lost", severity: "CRITICAL", detail: { count, from: from.toISOString(), to: to.toISOString() } }, write);
+  backlog.reporting = undefined;
   if (told === "written") return true;
   countMissing(from, to, count);
   return false;

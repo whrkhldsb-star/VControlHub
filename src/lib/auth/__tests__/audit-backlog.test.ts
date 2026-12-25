@@ -128,6 +128,55 @@ describe("an audit record the database does not take", () => {
     expect(log.error).toHaveBeenCalledExactlyOnceWith(expect.any(String), undefined, { count: 2 });
   });
 
+  it("waits for a gap report already on its way and drains records queued behind it", async () => {
+    const { settleAuditRecords } = await import("../audit-backlog");
+    const gap = Promise.withResolvers<void>();
+    db.create.mockImplementation(async ({ data }: { data: Row }) => {
+      if (data.action === "invalid") throw refusal("P2000");
+      if (data.action === "audit.records_lost") await gap.promise;
+      written.push(data);
+    });
+    await audit.auditSystemAction("invalid", {});
+    await seconds(5);
+    expect(db.create).toHaveBeenLastCalledWith({ data: expect.objectContaining({ action: "audit.records_lost" }) });
+    const ended = vi.fn();
+    const shutdown = settleAuditRecords().then(ended);
+    await seconds(0);
+    expect(ended).not.toHaveBeenCalled();
+    db.create.mockRejectedValueOnce(new Error("offline"));
+    await audit.auditSystemAction("later", {});
+    gap.resolve();
+    await shutdown;
+    expect(written.map(row => row.action)).toEqual(["audit.records_lost", "later"]);
+  });
+
+  it("counts a gap still being reported at the deadline, even if its retry began during shutdown", async () => {
+    const { settleAuditRecords } = await import("../audit-backlog");
+    const writing = Promise.withResolvers<void>();
+    const gap = Promise.withResolvers<void>();
+    db.create.mockImplementation(async ({ data }: { data: Row }) => {
+      if (data.action === "invalid") throw refusal("P2000");
+      if (data.action === "audit.records_lost") return gap.promise;
+      return writing.promise;
+    });
+    await audit.auditSystemAction("invalid", {});
+    await seconds(4);
+    const outstanding = audit.auditSystemAction("still.writing", {});
+    const ended = vi.fn();
+    const shutdown = settleAuditRecords().then(ended);
+    await seconds(1);
+    expect(db.create).toHaveBeenLastCalledWith({ data: expect.objectContaining({ action: "audit.records_lost" }) });
+    log.error.mockClear();
+    writing.resolve();
+    await outstanding;
+    await seconds(1);
+    expect(ended).not.toHaveBeenCalled();
+    await seconds(1);
+    await shutdown;
+    expect(log.error).toHaveBeenCalledExactlyOnceWith(expect.any(String), undefined, { count: 1 });
+    gap.resolve();
+  });
+
   it("tells what is lost while an earlier gap is being told, too", async () => {
     available = () => new Error("Can't reach database server");
     const lose = (rows: number) => Promise.all(Array.from({ length: rows }, (_, index) => audit.auditSystemAction("job.sweep", { index })));
