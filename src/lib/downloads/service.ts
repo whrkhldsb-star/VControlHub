@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { SessionPayload } from "@/lib/auth/session";
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import { isGlobalTeamManager, serverTeamWhere, teamWhere } from "@/lib/auth/team-scope";
+import { isGlobalTeamManager, serverTeamWhere, activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import { ensureAria2Daemon, getGlobalStat } from "@/lib/aria2/service";
 import { prisma } from "@/lib/db";
 import { t, type Locale } from "@/lib/i18n/service-translations";
@@ -22,7 +22,7 @@ export async function listRecentDownloads(session: SessionPayload) {
   const page = (cursor?: string) => prisma.downloadTask.findMany({
     where: {
       status: "COMPLETED",
-      ...teamWhere(session),
+      ...activeCustomerTeamWhere(session),
       server: serverTeamWhere(session),
       OR: [{ server: { storageNode: { isNot: null } } }, { agentStorageNodeId: { not: null } }],
     },
@@ -91,11 +91,11 @@ export async function listDownloadTasks(session: SessionPayload, filters: z.infe
     category === "__uncategorized"
       ? {
           AND: [
-            teamWhere(session),
+            activeCustomerTeamWhere(session),
             { OR: [{ category: null }, { category: "" }] },
           ],
         }
-      : { ...teamWhere(session) };
+      : { ...activeCustomerTeamWhere(session) };
   where.server = serverTeamWhere(session);
   if (serverId) where.serverId = serverId;
   if (category && category !== "__uncategorized") where.category = category;

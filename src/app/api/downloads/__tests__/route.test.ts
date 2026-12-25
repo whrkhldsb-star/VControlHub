@@ -668,7 +668,7 @@ describe("/api/downloads", () => {
     expect(response.status).toBe(200);
     // The selected customer scopes both the task and its server.
     expect(prismaMock.downloadTask.findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { teamId: "team_1", server: { teamId: "team_1", team: { deletedAt: null } } },
+      where: { teamId: "team_1", team: { deletedAt: null }, server: { teamId: "team_1", team: { deletedAt: null } } },
       orderBy: [ { createdAt: "desc" }, { id: "desc" }],
       take: 101,
     }));
@@ -685,7 +685,7 @@ describe("/api/downloads", () => {
     assertStorageAccessMock.mockResolvedValue({ allowed: true });
   });
 
-  it("prefilters download list with teamWhere for non-admin sessions", async () => {
+  it("prefilters download list by active customer for non-admin sessions", async () => {
     session.roles = ["viewer"];
     sessionHasPermissionMock.mockImplementation((_sess, permission) => permission !== "team:manage");
     prismaMock.downloadTask.findMany.mockResolvedValueOnce([]);
@@ -694,7 +694,7 @@ describe("/api/downloads", () => {
     expect(response.status).toBe(200);
     expect(prismaMock.downloadTask.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: {
-        teamId: "team_1",
+        teamId: "team_1", team: { deletedAt: null },
         server: expect.objectContaining({ AND: expect.any(Array) }),
         serverId: "srv_1",
         category: "iso",
@@ -776,7 +776,7 @@ describe("/api/downloads", () => {
       where: {
         id: "other_team_task",
         server: expect.objectContaining({ AND: expect.any(Array) }),
-        teamId: "team_1",
+        teamId: "team_1", team: { deletedAt: null },
       },
     }));
   });

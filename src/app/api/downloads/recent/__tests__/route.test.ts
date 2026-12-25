@@ -47,7 +47,7 @@ describe("GET /api/downloads/recent", () => {
     expect(prismaMock.downloadTask.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: {
         status: "COMPLETED",
-        teamId: "team_1",
+        teamId: "team_1", team: { deletedAt: null },
         server: expect.objectContaining({ AND: expect.any(Array) }),
         OR: [{ server: { storageNode: { isNot: null } } }, { agentStorageNodeId: { not: null } }],
       },
