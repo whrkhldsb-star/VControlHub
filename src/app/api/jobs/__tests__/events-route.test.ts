@@ -45,6 +45,15 @@ describe("GET /api/jobs/[id]/events", () => {
     expect(body.events[0].message).toContain("1");
   });
 
+  it("renders the service result while leaving unrelated output alone", async () => {
+    const logPreview = encodeStructuredMessage({ code: "backend.stored.qsStarted", params: { slug: "test-service" } });
+    mocks.jobFindFirst.mockResolvedValueOnce({ id: "job_1", type: "quick_service.lifecycle" });
+    mocks.listJobEvents.mockResolvedValueOnce([{ type: "completed", message: "Task completed", payload: { logPreview, status: "running" } }]);
+    const body = await (await get("http://local/api/jobs/job_1/events")).json();
+    expect(body.events[0].payload).toMatchObject({ logPreview: expect.stringContaining("test-service"), status: "running" });
+    expect(JSON.stringify(body)).not.toContain("vch:msg:");
+  });
+
   it("a customer only sees events of jobs they created inside their tenant", async () => {
     const res = await get("http://local/api/jobs/job_1/events?limit=10");
     expect(res.status).toBe(200);

@@ -1,3 +1,5 @@
+import { localizeStoredSentence } from "@/lib/i18n/stored-sentences";
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { withServerInUse } from "@/lib/ssh/lifecycle-lock";
 import { t } from "@/lib/i18n/service-translations";
 import { apiCopy } from "@/lib/i18n/api-copy";
@@ -12,7 +14,7 @@ import { quickServiceJobServerId, QUICK_SERVICE_JOB_TYPE, HUB_HOST_INSTANCE_KEY 
 import { defineJob, type JobContext } from "@/lib/job/runner";
 import { enqueueJob } from "@/lib/job/service";
 import { createLogger } from "@/lib/logging";
-import { ConflictError } from "@/lib/errors";
+import { ConflictError, ValidationError } from "@/lib/errors";
 import { type QuickServiceCredential } from "@/lib/quick-service/install-notice";
 import type { ServiceTemplate } from "@/lib/quick-service/types";
 import { ReviewChangedError } from "./template-revision";
@@ -131,7 +133,7 @@ export function parseQuickServiceJobPayload(payload: Prisma.JsonValue): QuickSer
   if (operation.action !== "install") return operation;
   // compat(remove by 2027-03-31): installs already queued at upgrade carry these fields directly.
   const install = payload.secrets === undefined ? payload
-    : decryptJsonCredentials<Record<string, unknown>>(parseString(payload.secrets, "secrets"), t("backend.crypto.storedSecretUnreadable"));
+    : decryptJsonCredentials<Record<string, unknown>>(parseString(payload.secrets, "secrets"), encodeStructuredMessage({ code: "backend.crypto.storedSecretUnreadable" }));
   return {
     ...operation,
     template: parseTemplate(install.template),
@@ -232,24 +234,33 @@ export async function enqueueQuickServiceJob(input: {
   }
 }
 
-function quickServiceLogPreview(lines: Array<string | null | undefined>) {
-  return lines.filter((line): line is string => typeof line === "string" && line.trim().length > 0).join("\n");
+function readQueuedOperation(job: JobContext["job"]) {
+  try {
+    return parseQuickServiceJobPayload(job.payload);
+  } catch (error) {
+    logger.error("QuickService job input cannot be read", error, { jobId: job.id });
+    // That the installation's key has changed is a reason of its own; the name of a missing field helps nobody.
+    if (error instanceof ValidationError) throw error;
+    throw new Error(encodeStructuredMessage({ code: "backend.stored.qsInvalid" }));
+  }
 }
 
 async function executeAuthorizedQuickServiceJob({ job, claim, signal, reportProgress: progress }: JobContext): Promise<Prisma.InputJsonValue> {
-  const payload = parseQuickServiceJobPayload(job.payload);
+  const payload = readQueuedOperation(job);
   signal.throwIfAborted();
-  const target = await assertQuickServiceExecutionAuthorized(job, payload);
-  await progress(`Preparing to execute QuickService ${payload.action}: ${payload.slug}`);
   // This attempt's hold on the job. The lifecycle verbs check it before every step
   // that stops, removes or replaces a container and write the service's state and
   // audit entries under it: once lost, the job can fail and a new operation start
   // on the same service elsewhere.
   const lease: QuickServiceLease = { jobId: claim.id, workerId: claim.workerId, attempts: claim.attempts, signal };
 
+  const target = await assertQuickServiceExecutionAuthorized({ ...job, lease }, payload);
+  const { slug } = payload;
+  await progress(encodeStructuredMessage({ code: `backend.stored.progress.qsPrepare.${payload.action}`, params: { slug } }));
+
   if (payload.action === "install") {
     const instanceKey = payload.instanceKey ?? HUB_HOST_INSTANCE_KEY;
-    await progress(`Installing ${payload.slug} on ${instanceKey}: pulling image and creating container`);
+    await progress(encodeStructuredMessage({ code: "backend.stored.progress.qsInstall", params: { slug, instance: instanceKey } }));
     const service = await installService({
       template: payload.template,
       // Who asked for it: the service's creator and the one told when
@@ -267,50 +278,50 @@ async function executeAuthorizedQuickServiceJob({ job, claim, signal, reportProg
       serviceId: service.id,
       containerId: service.containerId,
       status: service.status,
-      logPreview: quickServiceLogPreview([
-        `Installation complete: ${payload.slug}`,
-        `Host port: ${service.port ?? payload.customPort ?? payload.template.defaultPort}`,
-        service.containerId ? `Container: ${service.containerId}` : null,
-      ]),
+      logPreview: encodeStructuredMessage({
+        code: "backend.stored.qsInstalled",
+        params: { slug, port: service.port ?? payload.customPort ?? payload.template.defaultPort,
+          container: service.containerId ? encodeStructuredMessage({ code: "backend.stored.qsContainer", params: { id: service.containerId } }) : "" },
+      }),
     };
   }
 
   const requester = { ...job, expectedEndpoint: target.kind === "remote" ? target.endpoint : undefined, lease };
   if (payload.action === "start") {
-    await progress(`Starting ${payload.slug}: starting or recreating container`);
+    await progress(encodeStructuredMessage({ code: "backend.stored.progress.qsStart", params: { slug } }));
     await startService(payload.slug, payload.instanceKey ?? HUB_HOST_INSTANCE_KEY, requester);
     return {
       action: payload.action,
       slug: payload.slug,
       status: "running",
-      logPreview: quickServiceLogPreview([`Start complete: ${payload.slug}`, "Status: running"]),
+      logPreview: encodeStructuredMessage({ code: "backend.stored.qsStarted", params: { slug } }),
     };
   }
 
   if (payload.action === "stop") {
-    await progress(`Stopping ${payload.slug}: stopping Docker container`);
+    await progress(encodeStructuredMessage({ code: "backend.stored.progress.qsStop", params: { slug } }));
     await stopService(payload.slug, payload.instanceKey ?? HUB_HOST_INSTANCE_KEY, requester);
     return {
       action: payload.action,
       slug: payload.slug,
       status: "stopped",
-      logPreview: quickServiceLogPreview([`Stop complete: ${payload.slug}`, "Status: stopped"]),
+      logPreview: encodeStructuredMessage({ code: "backend.stored.qsStopped", params: { slug } }),
     };
   }
 
   if (payload.action === "sync") {
-    await progress(`Refreshing ${payload.slug}: reading Docker container status`);
+    await progress(encodeStructuredMessage({ code: "backend.stored.progress.qsRefresh", params: { slug } }));
     const status = await syncServiceStatus(payload.slug, payload.instanceKey ?? HUB_HOST_INSTANCE_KEY, requester);
     return {
       action: payload.action,
       slug: payload.slug,
       status,
-      logPreview: quickServiceLogPreview([`Status refresh complete: ${payload.slug}`, `Status: ${status}`]),
+      logPreview: encodeStructuredMessage({ code: "backend.stored.qsRefreshed", params: { slug, status } }),
     };
   }
 
   if (payload.action === "update") {
-    await progress(`Updating ${payload.slug}: pulling image and recreating container`);
+    await progress(encodeStructuredMessage({ code: "backend.stored.progress.qsUpdate", params: { slug } }));
     const result = await updateService(payload.slug, payload.instanceKey ?? HUB_HOST_INSTANCE_KEY, requester);
     return {
       action: payload.action,
@@ -319,27 +330,29 @@ async function executeAuthorizedQuickServiceJob({ job, claim, signal, reportProg
       // Keep them out of both the durable job result and its completion event.
       status: result.status,
       health: result.health,
-      logPreview: quickServiceLogPreview([
-        `Update complete: ${payload.slug}`,
-        result.health ? `Health status: ${result.health}` : null,
-      ]),
+      logPreview: encodeStructuredMessage({
+        code: "backend.stored.qsUpdated",
+        params: { slug, health: result.health ? encodeStructuredMessage({ code: "backend.stored.qsHealth", params: { health: result.health } }) : "" },
+      }),
     };
   }
 
   if (payload.action === "reset_credentials") {
-    await progress(`Resetting credentials of ${payload.slug}: recreating container with fresh secrets`);
+    await progress(encodeStructuredMessage({ code: "backend.stored.progress.qsReset", params: { slug } }));
     const result = await resetServiceCredentials(payload.slug, payload.instanceKey ?? HUB_HOST_INSTANCE_KEY, requester);
     return {
       action: payload.action,
       slug: payload.slug,
       status: result.status,
       // The new sign-in details go to the requester's reveal link only, never into the durable job result.
-      logPreview: quickServiceLogPreview([`Credential reset complete: ${payload.slug}`, "New sign-in details: open the notification"]),
+      logPreview: encodeStructuredMessage({ code: "backend.stored.qsResetDone", params: { slug } }),
     };
   }
 
   const options: UninstallServiceOptions = { deleteVolumes: payload.deleteVolumes === true };
-  await progress(options.deleteVolumes ? `Uninstalling ${payload.slug}: removing container and cleaning data directory` : `Uninstalling ${payload.slug}: removing container and keeping data directory`);
+  await progress(encodeStructuredMessage({
+    code: options.deleteVolumes ? "backend.stored.progress.qsUninstallClean" : "backend.stored.progress.qsUninstallKeep", params: { slug },
+  }));
   const outcome = await uninstallService(payload.slug, { ...options, instanceKey: payload.instanceKey ?? HUB_HOST_INSTANCE_KEY, requester });
   // Report what was actually deleted: uninstallService refuses a deletion it cannot
   // carry out, and a directory the Docker host never had was not "cleaned".
@@ -349,12 +362,10 @@ async function executeAuthorizedQuickServiceJob({ job, claim, signal, reportProg
     slug: payload.slug,
     deleteVolumes: options.deleteVolumes === true,
     removedVolumes: removed,
-    logPreview: quickServiceLogPreview([
-      `Uninstall complete: ${payload.slug}`,
-      !options.deleteVolumes ? "Kept data directory"
-        : removed.length > 0 ? `Removed data directories: ${removed.join(", ")}`
-        : "No data directory to remove on the Docker host",
-    ]),
+    logPreview: encodeStructuredMessage({
+      code: !options.deleteVolumes ? "backend.stored.qsKept" : removed.length ? "backend.stored.qsRemoved" : "backend.stored.qsAbsent",
+      params: { slug, paths: removed.join(", ") },
+    }),
   };
 }
 
@@ -429,7 +440,7 @@ const quickServiceWorker = defineJob<Prisma.InputJsonValue>({
     });
   },
   afterFailure(job, error, reason) {
-    logger.error("QuickService job failed", { reason, jobId: job.id, error });
+    logger.error("QuickService job failed", { reason, jobId: job.id, error: localizeStoredSentence(error, "en") });
   },
   onBusy(reason) {
     logger.warn("Skipping QuickService job tick because a previous tick is still running", { reason });

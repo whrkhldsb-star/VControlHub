@@ -4,6 +4,20 @@
  * `src/lib/i18n/stored-sentences.ts` recognises the stored forms; what is stored is unchanged.
  */
 export const zh: Record<string, string> = {
+  "backend.stored.progress.qsPrepare.reset_credentials": "正在准备重置 {slug} 的登录凭据",
+  "backend.stored.progress.qsReset": "正在使用新的登录凭据重新创建 {slug} 容器",
+  "backend.stored.qsInstalled": "已安装 {slug}\n主机端口：{port}{container}",
+  "backend.stored.qsContainer": "\n容器：{id}",
+  "backend.stored.qsStarted": "{slug} 已启动，正在运行。",
+  "backend.stored.qsStopped": "{slug} 已停止。",
+  "backend.stored.qsRefreshed": "已刷新 {slug} 的状态：{status}",
+  "backend.stored.qsUpdated": "已更新 {slug}{health}",
+  "backend.stored.qsHealth": "\n健康状态：{health}",
+  "backend.stored.qsResetDone": "已重置 {slug} 的登录凭据，请打开通知查看。",
+  "backend.stored.qsKept": "已卸载 {slug}，保留了数据目录。",
+  "backend.stored.qsRemoved": "已卸载 {slug}，已删除数据目录：{paths}",
+  "backend.stored.qsAbsent": "已卸载 {slug}，Docker 主机上没有需要删除的数据目录。",
+  "backend.stored.qsInvalid": "快捷服务任务信息不完整或无效。",
   "backend.stored.syncMore": "{reasons}；另有 {omitted} 条错误",
   "backend.stored.syncPartial": "SFTP 同步部分失败（已同步 {synced}，新增 {created}，更新 {updated}，删除 {deleted}，错误 {errors}）：{detail}",
   "backend.stored.syncFailed": "SFTP 同步失败（已同步 {synced}，新增 {created}，更新 {updated}，删除 {deleted}，错误 {errors}）：{detail}",
@@ -149,6 +163,20 @@ export const zh: Record<string, string> = {
 };
 
 export const en: Record<string, string> = {
+  "backend.stored.progress.qsPrepare.reset_credentials": "Preparing to reset sign-in details for {slug}",
+  "backend.stored.progress.qsReset": "Recreating the {slug} container with new sign-in details",
+  "backend.stored.qsInstalled": "Installed {slug}\nHost port: {port}{container}",
+  "backend.stored.qsContainer": "\nContainer: {id}",
+  "backend.stored.qsStarted": "{slug} started and is running.",
+  "backend.stored.qsStopped": "{slug} stopped.",
+  "backend.stored.qsRefreshed": "Refreshed {slug}. Status: {status}",
+  "backend.stored.qsUpdated": "Updated {slug}{health}",
+  "backend.stored.qsHealth": "\nHealth: {health}",
+  "backend.stored.qsResetDone": "Sign-in details for {slug} were reset. Open the notification to see them.",
+  "backend.stored.qsKept": "Uninstalled {slug} and kept the data directory.",
+  "backend.stored.qsRemoved": "Uninstalled {slug} and removed these data directories: {paths}",
+  "backend.stored.qsAbsent": "Uninstalled {slug}. No data directory to remove on the Docker host.",
+  "backend.stored.qsInvalid": "The service task is incomplete or invalid.",
   "backend.stored.syncMore": "{reasons}; … {omitted} more",
   "backend.stored.syncPartial": "SFTP sync partially failed (synced {synced}, created {created}, updated {updated}, deleted {deleted}, {errors} {errors|error|errors}): {detail}",
   "backend.stored.syncFailed": "SFTP sync failed (synced {synced}, created {created}, updated {updated}, deleted {deleted}, {errors} {errors|error|errors}): {detail}",

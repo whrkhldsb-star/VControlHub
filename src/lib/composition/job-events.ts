@@ -13,6 +13,12 @@ export async function listVisibleJobEvents(
   const raw = await listJobEvents({ jobId: job.id, ...options });
   const events = job.type === FILE_OPERATION_JOB_TYPE ? await projectFileOperationEvents(raw, session) : raw;
   const locale = currentCopyLocale() ?? "zh";
+  const resultField = job.type === "playbook.run" ? "summary" : job.type === "quick_service.lifecycle" ? "logPreview" : null;
+  function visiblePayload(payload: unknown) {
+    if (!resultField || !isRecord(payload)) return payload;
+    const value = payload[resultField];
+    return typeof value === "string" ? { ...payload, [resultField]: localizeStoredSentence(value, locale) } : payload;
+  }
   return {
     jobId: job.id,
     events: events.map((event) => ({
@@ -22,9 +28,7 @@ export async function listVisibleJobEvents(
       level: event.level,
       message: localizeStructuredText(event.message, locale) ?? localizeStoredSentence(localizeJobEventMessage(event, locale), locale),
       workerId: event.workerId,
-      payload: job.type === "playbook.run" && isRecord(event.payload) && typeof event.payload.summary === "string"
-        ? { ...event.payload, summary: localizeStoredSentence(event.payload.summary, locale) }
-        : event.payload,
+      payload: visiblePayload(event.payload),
       createdAt: event.createdAt instanceof Date ? event.createdAt.toISOString() : event.createdAt,
     })),
   };

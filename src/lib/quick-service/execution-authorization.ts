@@ -1,3 +1,4 @@
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { loadApiTokenOwnerSession, loadJobOwnerSession } from "@/lib/auth/owner-session";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { isGlobalTeamManager, serverTeamWhere } from "@/lib/auth/team-scope";
@@ -17,35 +18,39 @@ export type QuickServiceRequester = {
   lease?: QuickServiceLease;
 };
 
+function denied(code: string, requester?: QuickServiceRequester) {
+  return new ForbiddenError(requester?.lease ? encodeStructuredMessage({ code }) : t(code));
+}
+
 /** Queue payloads cannot preserve a permission that the operator has lost. */
 export async function assertQuickServiceExecutionAuthorized(job: QuickServiceRequester, identity: { instanceKey?: string; serverId?: string | null; action: keyof typeof quickServiceCapability; endpointFingerprint?: string }) {
   const target = await assertTargetAuthorized(job, targetFromService(identity), identity.action);
-  if (target.kind === "remote" && !identity.endpointFingerprint) throw new ForbiddenError(t("backend.command.connectionChanged"));
+  if (target.kind === "remote" && !identity.endpointFingerprint) throw denied("backend.command.connectionChanged", job);
   if (identity.endpointFingerprint && (target.kind !== "remote" || !target.endpoint || quickServiceEndpointFingerprint(target.endpoint) !== identity.endpointFingerprint)) {
-    throw new ForbiddenError(t("backend.command.connectionChanged"));
+    throw denied("backend.command.connectionChanged", job);
   }
   return target;
 }
 
 async function assertTargetAuthorized(job: QuickServiceRequester, target: QuickServiceTarget, action: keyof typeof quickServiceCapability): Promise<QuickServiceTarget> {
-  if (!job.createdBy) throw new ForbiddenError(t("backend.quickService.requesterMissing"));
+  if (!job.createdBy) throw denied("backend.quickService.requesterMissing", job);
   const account = await loadApiTokenOwnerSession(job.createdBy);
-  if (!account) throw new ForbiddenError(t("backend.quickService.requesterDisabled"));
+  if (!account) throw denied("backend.quickService.requesterDisabled", job);
   const global = isGlobalTeamManager(account);
   // The job's customer, not the one an administrator has selected now.
   const session = global || job.teamId ? await loadJobOwnerSession(job.createdBy, job.teamId) : null;
   if (!session || !sessionHasPermission(session, "docker:manage")) {
-    throw new ForbiddenError(t("backend.quickService.permissionRevoked"));
+    throw denied("backend.quickService.permissionRevoked", job);
   }
   if (target.kind === "local") {
-    if (!global) throw new ForbiddenError(t("backend.quickService.platformRequired"));
+    if (!global) throw denied("backend.quickService.platformRequired", job);
     return target;
   }
   const server = await prisma.server.findFirst({
     where: { AND: [{ id: target.serverId, enabled: true, teamId: job.teamId ?? null, ...job.expectedEndpoint }, serverTeamWhere(session, quickServiceCapability[action])] },
     select: { teamId: true, ...SSH_ENDPOINT_IDENTITY_SELECT },
   });
-  if (!server) throw new ForbiddenError(t("backend.quickService.targetInaccessible"));
+  if (!server) throw denied("backend.quickService.targetInaccessible", job);
   const { teamId, ...endpoint } = server;
   return { ...target, expectedTeamId: teamId, endpoint };
 }
@@ -59,7 +64,7 @@ export async function resolveQuickServiceExecutionTarget(
 ) {
   const target = targetFromService(service);
   const instanceKey = instanceKeyForTarget(target);
-  if (instanceKey !== requestedInstanceKey) throw new ForbiddenError(t("backend.quickService.targetMismatch"));
+  if (instanceKey !== requestedInstanceKey) throw denied("backend.quickService.targetMismatch", requester);
   if (requester) return assertTargetAuthorized(requester, target, action);
   if (target.kind === "local") return target;
   // The platform reconciliation sweep has no requester. Bind its remote
@@ -67,6 +72,6 @@ export async function resolveQuickServiceExecutionTarget(
   const server = await prisma.server.findUnique({
     where: { id: target.serverId, enabled: true }, select: { id: true, teamId: true, ...SSH_ENDPOINT_IDENTITY_SELECT },
   });
-  if (!server) throw new ForbiddenError(t("backend.quickService.targetInaccessible"));
+  if (!server) throw denied("backend.quickService.targetInaccessible", requester);
   return quickServiceRemoteTarget(server);
 }

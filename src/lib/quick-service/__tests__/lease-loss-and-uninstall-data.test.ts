@@ -226,7 +226,7 @@ describe("P2: hub-host uninstall deletes data only where it can, and says what i
     await runQuickServiceJobWorkerOnce({ running: false } as never, "test");
     expect(h.completeJob).toHaveBeenCalledWith("job-u", expect.any(String), expect.objectContaining({
       removedVolumes: [],
-      logPreview: expect.stringContaining("No data directory to remove on the Docker host"),
+      logPreview: expect.stringContaining("backend.stored.qsAbsent"),
     }), 1);
     expect(JSON.stringify(h.completeJob.mock.calls[0])).not.toContain("Cleaned safely deletable data directories");
   });

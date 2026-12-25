@@ -1,3 +1,4 @@
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 
@@ -203,7 +204,7 @@ describe("QuickService lifecycle job worker observability", () => {
     mocks.heartbeatJob.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 });
     await runQuickServiceJobWorkerOnce(undefined, "test");
     expect(mocks.heartbeatJob).toHaveBeenLastCalledWith("job_uninstall", expect.any(String), expect.objectContaining({
-      attempts: 2, progress: expect.stringContaining("Uninstalling alist"),
+      attempts: 2, progress: encodeStructuredMessage({ code: "backend.stored.progress.qsUninstallClean", params: { slug: "alist" } }),
     }));
     expect(quickService.uninstallService).not.toHaveBeenCalled();
     expect(mocks.completeJob).not.toHaveBeenCalled();
