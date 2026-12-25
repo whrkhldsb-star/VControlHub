@@ -13,6 +13,11 @@ export function watchHistorySteps(): void {
 	window.addEventListener("popstate", (event) => land?.(event), true);
 }
 
+/** An entry is on its way off the history: when the step lands, it still sets the address. */
+export function historyStepUnderway(): boolean {
+	return leaving !== null;
+}
+
 function currentEntry() {
 	const { href, pathname } = window.location;
 	return { href, pathname, state: (window.history.state ?? {}) as Record<string, unknown> };

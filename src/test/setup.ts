@@ -21,9 +21,16 @@ await takeOwnDatabase(expect.getState().testPath);
 const WAIT_MS = 15_000;
 const waitFor = vi.waitFor;
 vi.waitFor = (callback, options) => waitFor(callback, typeof options === "number" ? options : { timeout: WAIT_MS, ...options });
+let leavePage = async () => {};
 if (typeof document !== "undefined") {
-  const { configure } = await import("@testing-library/react");
+  const [{ cleanup, configure }, { historyStepUnderway }] = await Promise.all([import("@testing-library/react"), import("@/lib/browser-history")]);
   configure({ asyncUtilTimeout: WAIT_MS });
+  // What a test rendered goes before its address is reset. A form with unsaved text takes its step in the history back
+  // as it goes, and a step that landed in the next test brought back the address of this one.
+  leavePage = async () => {
+    cleanup();
+    await waitFor(() => { if (historyStepUnderway()) throw new Error("A step in the history has not landed"); }, { interval: 1, timeout: WAIT_MS });
+  };
 }
 
 // File-version blobs default to the host's real data root
@@ -44,8 +51,9 @@ if (!process.env.FILE_VERSION_DIR) {
 // unrelated file the worker picks up next, which shows up as a failure in a file
 // that passes in isolation — order-dependent and painful to trace. 13 test files
 // stub a global; restoring centrally is more reliable than remembering in each.
-afterEach(() => {
+afterEach(async () => {
   vi.useRealTimers();
+  await leavePage();
   vi.unstubAllGlobals();
   // Nor does the next test start with this one's address, stored preferences or cookies: a filter one test had put
   // into the address was still set in the test after it.
