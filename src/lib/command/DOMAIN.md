@@ -73,7 +73,7 @@ Running shell commands on managed servers under change control. A `CommandReques
    - A terminal target with an unknown outcome latches `OUTCOME_UNKNOWN` on the request.
    - Never treat it as a clean failure and never retry it automatically. Playbooks map it to the non-retryable `CommandOutcomeUnknownError` / `SideEffectAlreadyDispatchedError`.
 10. **Recovery never re-dispatches uncertain work.**
-    - It skips requests whose current-epoch job is live, and it loses to a renewed heartbeat. Then it locks the request `FOR UPDATE` and bumps `executionEpoch`.
+    - It skips requests whose current-epoch job is live, and it loses to a renewed heartbeat. `recoverWithFreshEpoch` locks the request `FOR UPDATE` before claiming it and raising `executionEpoch`. Archiving a settled request or failing a stale one claims it with a conditional update.
     - Targets with SSH evidence become `FAILED` with `outcomeUnknown`.
     - Only targets provably never dispatched go back to `APPROVED`, with a fresh-epoch job queued in the same transaction.
 11. **Customer scope.**
@@ -105,6 +105,5 @@ Running shell commands on managed servers under change control. A `CommandReques
 
 ## Known debt (do not copy)
 
-- **Files over 500 lines** are capped by `size.oversizedFiles` in `scripts/arch-check-baseline.json` (`npm run arch:check -- --verbose` lists them). `__tests__/service.test.ts` holds over 2,000 lines of tests in one file.
-- **Mutual imports** with `ai`, `audit`, `notification`, `scheduled-task`, `server` and `workers`. Command imports `ai/config-write-policy` statically, and `ai/hosted-outcome` / `ai/hosted-service` dynamically, to project results onto AI cards. The target is a registered outcome callback.
-- **Locks skipped for mocks.** `lockDispatchParent` and the recovery lock skip silently when `tx.$queryRaw` is missing, to suit test mocks.
+- **Production files over 500 lines** are capped by `size.oversizedFiles` in `scripts/arch-check-baseline.json` (`npm run arch:check -- --verbose` lists them).
+- `__tests__/service.test.ts` holds over 2,000 lines of tests in one file.

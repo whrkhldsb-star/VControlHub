@@ -22,6 +22,7 @@ The chat assistant: provider configuration and requests, the streamed chat turn 
 | `hosted-config-change.ts`, `config-write-policy.ts` | `modify_config` / `patch_config` preview, masked diff, secret-line change detection, explicit-ack rule |
 | `hosted-endpoint.ts`, `hosted-command-review.ts` | Frozen endpoint fingerprints, command content, edits and transactional hand-off |
 | `hosted-outcome.ts`, `hosted-command-outcome.ts` | Copies a `CommandRequest` result onto the card and its tool message; `persistHostedToolOutcome` writes a card's outcome reply |
+| `command-outcomes.ts` | Projects completed commands onto cards and catches up after an interruption. `../composition/command-outcomes.ts` registers the handler with the command domain. |
 | `hosted-disclosure.ts` | Who may see an action's output; the source record of each reply |
 | `execution-mode.ts`, `execution-mode-rules.ts`, `execution-mode-limits.ts`, `turn-budget.ts`, `hosted-policy.ts` | Automation modes and ceilings (the rules and limits in two browser-safe modules the page imports too), the auto-run decision, per-turn budgets, per-customer/tag policy |
 | `service-runtime.ts`, `provider-http.ts`, `chat-stream.ts`, `chat-generation.ts`, `chat-messages.ts` | Provider requests, SSE parsing, the generation lease and the writes that claim it (a question, a continuation) |
@@ -76,6 +77,5 @@ Provider rules live in `service-runtime.ts` (o-series and GPT-5 take `max_comple
 
 ## Known debt (do not copy)
 
-- **Files over 500 lines** are capped by `size.oversizedFiles` in `scripts/arch-check-baseline.json` (`npm run arch:check -- --verbose` lists them).
-- `ai` and `command` import each other: command imports `hosted-outcome` and `hosted-service`, statically and dynamically. `ai` also has mutual imports with `playbook`, `scheduled-task`, `audit` and `workers`. Do not add more. The way out is a registered callback.
-- One function in `service-runtime.ts` branches on provider type and model-name regexes.
+- **Production files over 500 lines** are capped by `size.oversizedFiles` in `scripts/arch-check-baseline.json` (`npm run arch:check -- --verbose` lists them).
+- `service-runtime.ts` infers capabilities and sampling options from model names in `detectModelCapabilities` and `anthropicSamplingParams`. `sendChatRequestToProvider` also checks the provider and model name when choosing request fields.
