@@ -188,6 +188,7 @@ function openGuacdTunnel(conn: RdpConnection, target: RdpTarget, address: string
 function claimSessionSlot(conn: RdpConnection, userId: string, target: RdpTarget): { refused?: "tooMany" | "gatewayFull"; joins?: RdpConnection } {
   const { gateway } = conn;
   const key = `${userId}:${target.id}`;
+  if (conn.outrun(key)) return {};
   let joins = gateway.liveSessions.get(key);
   if (joins && !joins.joinable(conn.endpointHash)) { joins.supersede(); joins = undefined; }
   const taken = joins ? 1 : 0;
@@ -246,6 +247,7 @@ export async function authenticateRdpConnection(conn: RdpConnection, token: stri
     const { refused, joins } = claimSessionSlot(conn, session.userId, target);
     if (refused === "tooMany") { tooMany = true; throw new Error("Too many sessions"); }
     if (refused === "gatewayFull") { gatewayFull = true; throw new Error("Gateway full"); }
+    if (conn.stopped) return;
     openGuacdTunnel(conn, target, connectAddress, joins);
   } catch (error) {
     // The browser tells the user why and does not retry the cap.

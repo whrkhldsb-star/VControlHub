@@ -266,6 +266,24 @@ describe("a desktop whose browser connection dropped", () => {
     expect(sent(third.ws)).toContain(instruction("", "$c"));
   });
 
+  it("stays with the window opened last when the earlier one is slower to sign in", async () => {
+    const slow = Promise.withResolvers<void>();
+    mocks.policy.mockImplementationOnce(async () => { await slow.promise; return { idleTimeoutMs: 0, maxSessionMs: 0 }; });
+    const signingIn = browser();
+    const later = await browser();
+    slow.resolve();
+    const earlier = await signingIn;
+    expect(sent(earlier.ws)).toContain(instruction("error", "RDP session taken over by a new connection", "521"));
+    expect(earlier.ws.close).toHaveBeenCalledWith(1000);
+    expect(later.ws.close).not.toHaveBeenCalled();
+    await answers(later.tunnel, "$a");
+    expect(sent(later.ws)).toContain(instruction("", "$a"));
+    // The place of the one that lost was never taken: two more fit beside it.
+    await desktop("b");
+    const third = await desktop("c");
+    expect(sent(third.ws)).toContain(instruction("", "$c"));
+  });
+
   it("gives its place to a desktop on another server before one that is in use", async () => {
     const left = await desktop("a");
     const shown = await desktop("b");

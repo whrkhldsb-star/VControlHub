@@ -202,16 +202,23 @@ export class RdpConnection {
   }
 
   /**
-   * From here on the user's desktop on this server is this connection's, and
-   * whichever had it leaves. False when a newer one has it already: of two
-   * that come for a desktop at once the later is the one somebody looks at,
-   * whichever guacd lets in first. This one is over then.
+   * Whether a connection that came later has the user's desktop on this server
+   * already: of two that come for it at once the later is the one somebody
+   * looks at, whichever signed in or was let in by guacd first. This one is
+   * over then.
    */
+  outrun(key: string): boolean {
+    const current = this.gateway.liveSessions.get(key);
+    if (!current || current.number <= this.number) return false;
+    this.close("RDP session taken over by a new connection", 1000, RDP_STATUS_TAKEN_OVER);
+    return true;
+  }
+
+  /** From here on the user's desktop on this server is this connection's, and whichever had it leaves. False when a later one has it. */
   takeOver(): boolean {
     const { gateway } = this, key = this.slotKey!;
-    const current = gateway.liveSessions.get(key);
-    if (current && current.number > this.number) { this.close("RDP session taken over by a new connection", 1000, RDP_STATUS_TAKEN_OVER); return false; }
-    current?.supersede();
+    if (this.outrun(key)) return false;
+    gateway.liveSessions.get(key)?.supersede();
     gateway.liveSessions.set(key, this);
     return true;
   }
