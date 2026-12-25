@@ -58,7 +58,9 @@ describe("signed-in browser catalogs", () => {
     const { start, release } = delayServers("en");
     await act(async () => { render(page("/servers/42/services", "serverServices.title")); });
     expect(start).toHaveBeenCalledOnce();
-    fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+    const save = await screen.findByRole("button", { name: "Save" });
+    // The page beside the button is suspended: React drops what it still owes it when a click is not awaited.
+    await act(async () => { fireEvent.click(save); });
     expect(screen.getByRole("button")).toHaveTextContent("Close");
     expect(screen.getByRole("status")).toBeInTheDocument();
     expect(screen.queryByText("serverServices.title")).not.toBeInTheDocument();
