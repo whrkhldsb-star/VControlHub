@@ -3,6 +3,7 @@
  * Extracted from route.ts for maintainability.
  */
 
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { prisma } from "@/lib/db";
 import type { Prisma } from "@prisma/client";
 import { type Aria2Status, computeProgress } from "@/lib/aria2/service";
@@ -123,39 +124,40 @@ export function buildProgressText(st: Aria2Status): string {
   const name =
     st.bittorrent?.info?.name ||
     (st.files?.[0]?.path ? path.basename(st.files[0].path) : "");
+  const filename = name ? ` · ${name}` : "";
   if (st.status === "active") {
-    return `${pct}% · ${speed} · ${completed}/${total}${name ? ` · ${name}` : ""}`;
+    return encodeStructuredMessage({ code: "backend.stored.downloadActive", params: { pct, speed, completed, total, filename } });
   }
   if (st.status === "complete") {
-    return `${t("backend.downloads.progress.completed")} · ${total}${name ? ` · ${name}` : ""}`;
+    return encodeStructuredMessage({ code: "backend.stored.downloadDone", params: { total, filename } });
   }
   if (st.status === "error") {
-    return `${t("backend.downloads.progress.failed")} · ${completed}/${total}`;
+    return encodeStructuredMessage({ code: "backend.stored.downloadError", params: { completed, total } });
   }
-  if (st.status === "paused") {
-    return `${t("backend.downloads.progress.paused")} · ${pct}% · ${completed}/${total}`;
-  }
-  return `${pct}% · ${completed}/${total}`;
+  return encodeStructuredMessage({
+    code: st.status === "paused" ? "backend.stored.downloadPaused" : "backend.stored.downloadBytes",
+    params: { pct, completed, total },
+  });
 }
 
 /* ── Error message sanitization ────────────────────────── */
 
 export function getPublicDownloadError(error: unknown, checkingTarget = false): string {
   if (isSshAuthenticationFailure(error)) {
-    return t("backend.downloads.error.noCredentials");
+    return encodeStructuredMessage({ code: "backend.downloads.error.noCredentials" });
   }
   // A timeout while resolving the source URL says nothing about the target.
   if (checkingTarget && isRecord(error)) {
-    if (isHostKeyRejection(error)) return t("backend.downloads.error.targetHostKey");
+    if (isHostKeyRejection(error)) return encodeStructuredMessage({ code: "backend.downloads.error.targetHostKey" });
     if (error.code === "ETIMEDOUT" || error.level === "client-timeout") {
-      return t("backend.downloads.error.targetTimeout");
+      return encodeStructuredMessage({ code: "backend.downloads.error.targetTimeout" });
     }
     if (error.level === "client-socket" ||
       ["ECONNREFUSED", "EHOSTUNREACH", "ENETUNREACH", "ECONNRESET", "ENOTFOUND", "EAI_AGAIN"].includes(String(error.code))) {
-      return t("backend.downloads.error.targetUnreachable");
+      return encodeStructuredMessage({ code: "backend.downloads.error.targetUnreachable" });
     }
   }
-  return t("backend.downloads.error.executionFailed");
+  return encodeStructuredMessage({ code: "backend.downloads.error.executionFailed" });
 }
 
 /* ── Misc helpers ──────────────────────────────────────── */

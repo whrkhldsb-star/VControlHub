@@ -1,4 +1,4 @@
-import { limitStoredMessage } from "@/lib/i18n/structured-message";
+import { encodeStructuredMessage, limitStoredMessage } from "@/lib/i18n/structured-message";
 import { directEndpointChanged, directLaunchReceipt } from "./direct-identity";
 import { completeDirectDownload } from "./direct-publication";
 import { DB_UTC_NOW } from "@/lib/db/utc-now";
@@ -28,7 +28,6 @@ import { execRemoteCommand, buildSshParamsFromServer } from "@/lib/ssh/client";
 import { directExitFile, directStagePath, openLaunchDirectory, safeTaskFileStem } from "@/lib/downloads/remote-command";
 import { shellQuote } from "@/lib/shell-quote";
 import { ensureAria2Daemon, removeDownload } from "@/lib/aria2/service";
-import { t } from "@/lib/i18n/service-translations";
 import { rm } from "node:fs/promises";
 import { relayTempDir } from "@/lib/runtime/platform-paths";
 import { deriveDownloadFileNameFromUrl } from "@/lib/downloads/helpers";
@@ -196,7 +195,7 @@ export async function reconcileDirectTask(
     // Remote unreachable — only give up after a generous window so a transient
     // SSH blip never fails an in-flight download.
     if (Date.now() - task.updatedAt.getTime() > UNREACHABLE_FAIL_MS) {
-      return failSnapshot(t("backend.downloads.reconcile.serverUnreachable"));
+      return failSnapshot(encodeStructuredMessage({ code: "backend.downloads.reconcile.serverUnreachable" }));
     }
     return "skipped";
   }
@@ -209,16 +208,16 @@ export async function reconcileDirectTask(
     return "running";
   }
   if (probe.state === "FAILED") {
-    return failSnapshot(t("backend.downloads.reconcile.remoteProcessFailed"));
+    return failSnapshot(encodeStructuredMessage({ code: "backend.downloads.reconcile.remoteProcessFailed" }));
   }
   if (probe.state === "UNVERIFIED") {
     await prisma.downloadTask.updateMany({ where: { id: task.id, status: "RUNNING", updatedAt: task.updatedAt },
-      data: { progress: t("backend.operationTask.worker.unknown") } });
+      data: { progress: encodeStructuredMessage({ code: "backend.operationTask.worker.unknown" }) } });
     return "skipped";
   }
   if (probe.state === "UNKNOWN") {
     if (Date.now() - task.updatedAt.getTime() > UNREACHABLE_FAIL_MS) {
-      return failSnapshot(t("backend.downloads.reconcile.indeterminate"));
+      return failSnapshot(encodeStructuredMessage({ code: "backend.downloads.reconcile.indeterminate" }));
     }
     return "skipped";
   }
@@ -250,18 +249,18 @@ async function reconcileRelayTask(
     logError("[DownloadReconcile] relay tellStatus failed:", err);
     // aria2 no longer knows this gid (daemon restarted) — the download is gone.
     if (Date.now() - task.updatedAt.getTime() > UNREACHABLE_FAIL_MS) {
-      return (await failRelayTask(task, t("backend.downloads.reconcile.relayLost"))) ? "failed" : "skipped";
+      return (await failRelayTask(task, encodeStructuredMessage({ code: "backend.downloads.reconcile.relayLost" }))) ? "failed" : "skipped";
     }
     return "skipped";
   }
   if (status === "error" || status === "removed") {
-    return (await failRelayTask(task, t("backend.downloads.reconcile.relayFailed", { status }))) ? "failed" : "skipped";
+    return (await failRelayTask(task, encodeStructuredMessage({ code: "backend.downloads.reconcile.relayFailed", params: { status } }))) ? "failed" : "skipped";
   }
   if (status === "complete") {
     // aria2 finished but the worker died before/during the target-VPS transfer;
     // the transfer cannot be confirmed, so fail for a clean retry rather than
     // reporting a completion that never landed on the target.
-    return (await failRelayTask(task, t("backend.downloads.reconcile.relayInterrupted"))) ? "failed" : "skipped";
+    return (await failRelayTask(task, encodeStructuredMessage({ code: "backend.downloads.reconcile.relayInterrupted" }))) ? "failed" : "skipped";
   }
   // The terminal sweep checks the persisted launch deadline independently of polling activity.
   return "running";
@@ -299,7 +298,7 @@ async function failOrphanedPendingTasks(): Promise<number> {
         ORDER BY d."updatedAt", d.id LIMIT 50 FOR NO KEY UPDATE OF d SKIP LOCKED
       )
       UPDATE download_tasks d SET status = 'FAILED', "updatedAt" = ${new Date()},
-        "errorMessage" = ${t("backend.downloads.reconcile.queuedWithoutJob")}
+        "errorMessage" = ${encodeStructuredMessage({ code: "backend.downloads.reconcile.queuedWithoutJob" })}
       FROM orphans WHERE d.id = orphans.id
     `;
   } catch (err) {
@@ -350,13 +349,13 @@ export async function reconcileStaleRunningDownloadTasks(input?: {
     try {
       if (!task.server) {
         if (Date.now() - task.updatedAt.getTime() > UNREACHABLE_FAIL_MS) {
-          if (await failStaleTask(task, t("backend.downloads.reconcile.serverMissing"))) { failed++; ids.push(task.id); }
+          if (await failStaleTask(task, encodeStructuredMessage({ code: "backend.downloads.reconcile.serverMissing" }))) { failed++; ids.push(task.id); }
         }
         continue;
       }
       if (task.directStorageNodeId && task.server.storageNode?.id !== task.directStorageNodeId) {
         if (directLaunchReceipt(task.transferManifest)) continue;
-        if (await failStaleTask(task, t("backend.downloads.taskStorageMissing"))) { failed++; ids.push(task.id); }
+        if (await failStaleTask(task, encodeStructuredMessage({ code: "backend.downloads.taskStorageMissing" }))) { failed++; ids.push(task.id); }
         continue;
       }
       let outcome: "completed" | "failed" | "running" | "skipped";
@@ -372,7 +371,7 @@ export async function reconcileStaleRunningDownloadTasks(input?: {
         // A relay without a durable gid cannot be assumed never to have started.
         // Direct tasks always inspect remote markers, including a missing DB pid.
         outcome = Date.now() - task.updatedAt.getTime() > UNREACHABLE_FAIL_MS
-          ? ((await failRelayTask(task, t("backend.downloads.reconcile.neverStarted"))) ? "failed" : "skipped")
+          ? ((await failRelayTask(task, encodeStructuredMessage({ code: "backend.downloads.reconcile.neverStarted" }))) ? "failed" : "skipped")
           : "skipped";
       }
       if (outcome === "completed") { completed++; ids.push(task.id); }

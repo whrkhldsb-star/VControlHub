@@ -1,3 +1,4 @@
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { localizeStoredText } from "@/lib/i18n/stored-sentences";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
@@ -95,8 +96,9 @@ export async function controlDownloadTask(session: SessionPayload, body: z.infer
   const currentOutcome = async (conflict = false) => {
     const row = await prisma.downloadTask.findUnique({ where: { id: taskId }, select: { status: true, progress: true } });
     if (!row) throw new NotFoundError(t("apiDownloads.taskNotFound", locale));
-    if (conflict) throw new DownloadOutcomeError("CONFLICT", t("apiDownloads.taskNoLongerActive", locale), row);
-    return { ...row, progress: localizeStoredText(row.progress, locale) };
+    const outcome = { ...row, progress: localizeStoredText(row.progress, locale) };
+    if (conflict) throw new DownloadOutcomeError("CONFLICT", t("apiDownloads.taskNoLongerActive", locale), outcome);
+    return outcome;
   };
   const relaySnapshot = {
     id: taskId, status: task.status, aria2Gid: task.aria2Gid,
@@ -119,7 +121,7 @@ export async function controlDownloadTask(session: SessionPayload, body: z.infer
       data: { status: "PENDING", aria2Gid: contentGid, transferManifest: {
         ...relayPauseReceipt(previous, pausedUntil),
         ...(contentGid !== task.aria2Gid ? { metadataGid: relayMetadataGid(previous) ?? task.aria2Gid! } : {}),
-      }, progress: t("apiDownloads.paused", locale) },
+      }, progress: encodeStructuredMessage({ code: "apiDownloads.paused" }) },
     });
     let changed = await pause(task.transferManifest, task.aria2Gid);
     if (!changed.count && contentGid !== task.aria2Gid) {
@@ -148,7 +150,7 @@ export async function controlDownloadTask(session: SessionPayload, body: z.infer
     const resumed = await prisma.$transaction(async tx => {
       const changed = await tx.downloadTask.updateMany({
         where: { ...relaySnapshot, ...attempt.where },
-        data: { status: "RUNNING", ...(task.status === "PENDING" ? { transferManifest: { ...receipt, deadline: Date.now() + 7200_000 } } : {}), progress: t("apiDownloads.resuming", locale) },
+        data: { status: "RUNNING", ...(task.status === "PENDING" ? { transferManifest: { ...receipt, deadline: Date.now() + 7200_000 } } : {}), progress: encodeStructuredMessage({ code: "apiDownloads.resuming" }) },
       });
       if (!changed.count) return false;
       const executor = await findRunnableDownloadJob(tx, attempt.detail);
@@ -178,7 +180,7 @@ export async function controlDownloadTask(session: SessionPayload, body: z.infer
       await ensureAria2Daemon();
       const { status: st } = await relayContentStatus(task.aria2Gid);
       const progress = st.status === "complete"
-        ? t("apiDownloads.transferPending", locale)
+        ? encodeStructuredMessage({ code: "apiDownloads.transferPending" })
         : buildProgressText(st);
       const newStatus = mapAria2RelayStatus(st.status);
       const status = task.status === "PENDING" && newStatus !== "FAILED" ? task.status : newStatus;
@@ -208,7 +210,7 @@ export async function controlDownloadTask(session: SessionPayload, body: z.infer
       });
       return {
         status,
-        progress,
+        progress: localizeStoredText(progress, locale),
         completedBytes: st.completedLength,
         totalBytes: st.totalLength,
         downloadSpeed: st.downloadSpeed,
@@ -241,7 +243,7 @@ export async function controlDownloadTask(session: SessionPayload, body: z.infer
         if (probe.state === "COMPLETED" || probe.state === "READY") {
           const size = probe.size;
           const resolvedFileName = probe.resolvedFileName;
-          const progress = t("apiDownloads.completed", locale);
+          const progress = encodeStructuredMessage({ code: "apiDownloads.completed" });
           // The probe took a while: a task cancelled meanwhile keeps its
           // outcome (and gets no file index), like the aria2 branch above.
           if (await completeDirectDownload(task, probe, sshParams, progress) !== "completed") return currentOutcome();
@@ -255,7 +257,7 @@ export async function controlDownloadTask(session: SessionPayload, body: z.infer
           });
           return {
             status: "COMPLETED",
-            progress,
+            progress: localizeStoredText(progress, locale),
             ...(resolvedFileName ? { fileName: resolvedFileName } : {}),
             ...(size
               ? { fileSize: size, totalBytes: size, completedBytes: size }
@@ -271,21 +273,21 @@ export async function controlDownloadTask(session: SessionPayload, body: z.infer
           return stored.count ? { status: "RUNNING", ...progress } : currentOutcome();
         }
         if (probe.state === "UNVERIFIED") {
-          const progress = t("apiDownloads.statusUnconfirmed", locale);
+          const progress = encodeStructuredMessage({ code: "apiDownloads.statusUnconfirmed" });
           const stored = await prisma.downloadTask.updateMany({
             where: { id: taskId, status: "RUNNING", updatedAt: task.updatedAt }, data: { progress },
           });
-          return stored.count ? { status: "RUNNING", progress } : currentOutcome();
+          return stored.count ? { status: "RUNNING", progress: localizeStoredText(progress, locale) } : currentOutcome();
         }
         if (probe.state === "FAILED") {
           const data = {
             status: "FAILED" as const,
-            progress: t("apiDownloads.failed", locale),
-            errorMessage: t("apiDownloads.remoteProcessFailed", locale),
+            progress: encodeStructuredMessage({ code: "apiDownloads.failed" }),
+            errorMessage: encodeStructuredMessage({ code: "apiDownloads.remoteProcessFailed" }),
           };
           const won = await prisma.downloadTask.updateMany({ where: whileActive, data });
           if (won.count === 0) return currentOutcome();
-          return { status: data.status, progress: data.progress };
+          return { status: data.status, progress: localizeStoredText(data.progress, locale) };
         }
       } catch (err) {
         logError("[DownloadAPI] direct download refresh failed:", err);

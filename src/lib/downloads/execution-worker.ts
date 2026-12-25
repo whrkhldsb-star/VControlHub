@@ -1,3 +1,4 @@
+import { localizeStoredSentence, localizeStoredText } from "@/lib/i18n/stored-sentences";
 import { directLaunchReceipt } from "./direct-identity";
 import { resolveTaskDrive } from "@/lib/downloads/destination";
 import { JobStatus, Prisma } from "@prisma/client";
@@ -14,7 +15,7 @@ import { executionRefusal, loadExecutionActor } from "@/lib/auth/execution-actor
 import { downloadNotificationSource, deriveDownloadFileNameFromUrl, isMagnetLink } from "./helpers";
 import { downloadWriteCapacity } from "./write-capacity";
 import { attachDownloadJob, DOWNLOAD_EXECUTION_JOB_TYPE } from "./job-link";
-import { t } from "@/lib/i18n/service-translations";
+import { encodeStructuredMessage, limitStoredMessage } from "@/lib/i18n/structured-message";
 import { createLogger } from "@/lib/logging";
 import { prisma } from "@/lib/db";
 import type { StorageSshCredentialNode } from "@/lib/ssh/sftp-credentials";
@@ -172,7 +173,7 @@ function buildServerForExec(
   agentDrive: boolean,
 ): DownloadServer {
   if (!agentDrive && findStorageDriverCapabilities(node.driver)?.serverBinding !== "ssh") {
-    throw new BusinessError(t("backend.downloads.taskStorageMissing"));
+    throw new BusinessError(encodeStructuredMessage({ code: "backend.downloads.taskStorageMissing" }));
   }
   const credentials = agentDrive ? null : resolveBoundDownloadEndpoint({ ...node, server });
   return {
@@ -212,27 +213,27 @@ async function handleClaimedJob({ job, claim, signal, reportProgress }: JobConte
   } catch (parseError) {
     const message = parseError instanceof Error ? parseError.message : "download.execute task payload parsing failed";
     logger.error("Download execution job payload invalid", { jobId: job.id, error: message });
-    return { terminalError: message.slice(0, 2000) };
+    return { terminalError: encodeStructuredMessage({ code: "backend.stored.downloadInvalid" }) };
   }
 
   const { taskId, mode } = payload;
-  const transfer = mode === "aria2_relay" ? "aria2 relay" : "direct";
+  const transfer = encodeStructuredMessage({ code: `backend.stored.transfer.${mode}` });
   try {
-    await reportProgress(`Preparing ${transfer} download ${taskId}`);
+    await reportProgress(encodeStructuredMessage({ code: "backend.stored.downloadPrepare", params: { transfer, id: taskId } }));
     const task = await loadTaskRow(payload.taskId);
     signal.throwIfAborted();
-    if (!task) return { terminalError: `Download task ${payload.taskId} does not exist` };
+    if (!task) return { terminalError: encodeStructuredMessage({ code: "backend.stored.downloadMissing", params: { id: taskId } }) };
     if (!ownsJobDetail(job, task)) {
-      return { terminalError: "Download executor no longer owns this task" };
+      return { terminalError: encodeStructuredMessage({ code: "backend.stored.downloadReassigned" }) };
     }
     // Reconciliation only visits running tasks. Fail a task that cannot start here.
     if (!task.server) {
-      await failTaskBeforeStart(taskId, job.id, t("backend.downloads.taskServerMissing"));
-      return { terminalError: `Download task ${payload.taskId} is missing a VPS node` };
+      await failTaskBeforeStart(taskId, job.id, encodeStructuredMessage({ code: "backend.downloads.taskServerMissing" }));
+      return { terminalError: encodeStructuredMessage({ code: "backend.stored.downloadWithoutServer", params: { id: taskId } }) };
     }
     if (!task.server.storageNode) {
-      await failTaskBeforeStart(taskId, job.id, t("backend.downloads.taskStorageMissing"));
-      return { terminalError: `The VPS for download task ${payload.taskId} is not bound to a storage node` };
+      await failTaskBeforeStart(taskId, job.id, encodeStructuredMessage({ code: "backend.downloads.taskStorageMissing" }));
+      return { terminalError: encodeStructuredMessage({ code: "backend.stored.downloadWithoutStorage", params: { id: taskId } }) };
     }
 
     // A retry can find that the executor already persisted a terminal outcome.
@@ -243,9 +244,9 @@ async function handleClaimedJob({ job, claim, signal, reportProgress }: JobConte
     }
     if (task.status === "FAILED" || task.status === "CANCELLED") {
       logger.info(`Download execution job found the task already ${task.status}; failing job without retrying`,
-        { jobId: job.id, taskId, errorMessage: task.errorMessage });
-      const fallback = task.status === "FAILED" ? "Download task failed" : "Download task cancelled";
-      return { terminalError: (task.errorMessage ?? fallback).slice(0, 2000) };
+        { jobId: job.id, taskId, errorMessage: localizeStoredText(task.errorMessage, "en") });
+      const fallback = encodeStructuredMessage({ code: `backend.stored.download.${task.status}` });
+      return { terminalError: task.errorMessage ?? fallback };
     }
 
     // Queued work runs with the rights its creator has now: a disabled
@@ -260,7 +261,7 @@ async function handleClaimedJob({ job, claim, signal, reportProgress }: JobConte
     }
     const actor = await loadExecutionActor(task.createdBy ?? payload.userId, task.teamId);
     const refusal = targetRelativePath === null
-      ? t("backend.execution.storageRevoked")
+      ? encodeStructuredMessage({ code: "backend.execution.storageRevoked" })
       : await executionRefusal({
           actor,
           createdBy: task.createdBy ?? payload.userId,
@@ -273,9 +274,9 @@ async function handleClaimedJob({ job, claim, signal, reportProgress }: JobConte
       const { prisma } = await import("@/lib/db");
       await prisma.downloadTask.updateMany({
         where: { id: task.id, jobId: job.id, status: { in: ["PENDING", "RUNNING"] } },
-        data: { status: "FAILED", errorMessage: refusal.slice(0, 2000) },
+        data: { status: "FAILED", errorMessage: limitStoredMessage(refusal) },
       });
-      return { terminalError: refusal.slice(0, 2000) };
+      return { terminalError: limitStoredMessage(refusal) };
     }
 
     // A remote download's size is only known as it runs: carry the creator's
@@ -287,7 +288,7 @@ async function handleClaimedJob({ job, claim, signal, reportProgress }: JobConte
 
     if (task.agentStorageNodeId && (!task.agentRootIdentity || task.server.managementMode !== "AGENT" || payload.mode !== "aria2_relay" ||
         findStorageDriverCapabilities(task.server.storageNode.driver)?.serverBinding !== "file-share")) {
-      const message = t("backend.downloads.taskStorageMissing");
+      const message = encodeStructuredMessage({ code: "backend.downloads.taskStorageMissing" });
       await failTaskBeforeStart(taskId, job.id, message);
       return { terminalError: message };
     }
@@ -299,13 +300,13 @@ async function handleClaimedJob({ job, claim, signal, reportProgress }: JobConte
       const switched = await prisma.downloadTask.updateMany({
         where: { id: task.id, jobId: job.id, status: "PENDING" }, data: { relayMode: true },
       });
-      if (!switched.count) throw new Error("Download changed before relay selection");
+      if (!switched.count) throw new Error(encodeStructuredMessage({ code: "backend.stored.downloadChanged" }));
     }
     let serverForExec: DownloadServer;
     try {
       serverForExec = buildServerForExec(task.server, task.server.storageNode, Boolean(task.agentStorageNodeId));
     } catch (error) {
-      const message = error instanceof BusinessError ? error.message : t("backend.downloads.taskStorageMissing");
+      const message = error instanceof BusinessError ? error.message : encodeStructuredMessage({ code: "backend.downloads.taskStorageMissing" });
       await failTaskBeforeStart(taskId, job.id, message);
       return { terminalError: message };
     }
@@ -314,7 +315,7 @@ async function handleClaimedJob({ job, claim, signal, reportProgress }: JobConte
       serverForExec.agentRootIdentity = task.agentRootIdentity!;
     }
 
-    await reportProgress(`Running ${transfer} download ${taskId}`);
+    await reportProgress(encodeStructuredMessage({ code: "backend.stored.downloadRun", params: { transfer, id: taskId } }));
     if (payload.mode === "aria2_relay" || stagedHttp) {
       await executeAria2RelayDownload({
         taskId: payload.taskId, server: serverForExec, urls: [task.url], targetPath: task.targetPath, fileName: task.fileName,
@@ -331,10 +332,13 @@ async function handleClaimedJob({ job, claim, signal, reportProgress }: JobConte
     signal.throwIfAborted();
     const outcome = await loadTaskRow(payload.taskId);
     if (!outcome || outcome.status === "FAILED" || outcome.status === "CANCELLED") {
-      return { terminalError: (outcome?.errorMessage ?? `Download task ${outcome?.status ?? "no longer exists"}`).slice(0, 2000) };
+      const fallback = outcome
+        ? encodeStructuredMessage({ code: `backend.stored.download.${outcome.status}` })
+        : encodeStructuredMessage({ code: "backend.stored.downloadMissing", params: { id: taskId } });
+      return { terminalError: outcome?.errorMessage ?? fallback };
     }
     if (outcome.status === "RUNNING" && !outcome.relayMode && !outcome.pid && !directLaunchReceipt(outcome.transferManifest)?.dispatched) {
-      throw new Error("Remote download launch has not been acknowledged");
+      throw new Error(encodeStructuredMessage({ code: "backend.stored.downloadUnconfirmed" }));
     }
     return { result: { taskId, mode, status: outcome.status === "COMPLETED" ? "completed" : "dispatched" } };
   } catch (error) {
@@ -342,19 +346,19 @@ async function handleClaimedJob({ job, claim, signal, reportProgress }: JobConte
     const message = error instanceof Error ? error.message : String(error);
     // A dispatch exception can arrive after the executor recorded a final business outcome.
     const postTask = await loadTaskRow(taskId);
-    if (postTask && !ownsJobDetail(job, postTask)) return { terminalError: "Download executor no longer owns this task" };
+    if (postTask && !ownsJobDetail(job, postTask)) return { terminalError: encodeStructuredMessage({ code: "backend.stored.downloadReassigned" }) };
     if (postTask && (postTask.status === "FAILED" || postTask.status === "CANCELLED" || postTask.status === "COMPLETED")) {
       logger.info("Download execution job threw but the business row already reached a terminal state; not retrying",
         { jobId: job.id, taskId, mode, businessStatus: postTask.status });
       if (postTask.status === "COMPLETED") return { result: { taskId, mode, status: "already_completed_after_error" } };
-      return { terminalError: (postTask.errorMessage ?? message).slice(0, 2000) };
+      return { terminalError: postTask.errorMessage ?? message };
     }
     return {
-      retryError: message.slice(0, 2000),
+      retryError: message,
       async afterFailure() {
-        logger.error("Download execution job failed", { jobId: job.id, taskId, mode, error: message });
+        logger.error("Download execution job failed", { jobId: job.id, taskId, mode, error: localizeStoredSentence(message, "en") });
         if (!postTask || (!postTask.relayMode && mode !== "aria2_relay") || job.attempts < job.maxAttempts) return;
-        const reason = t("backend.downloads.error.executionFailed");
+        const reason = encodeStructuredMessage({ code: "backend.downloads.error.executionFailed" });
         const changed = await failRelayTask(postTask, reason, true);
         const userId = postTask.createdBy ?? payload.userId;
         if (changed && userId) {

@@ -1,3 +1,5 @@
+import { localizeStoredSentence } from "@/lib/i18n/stored-sentences";
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { directEndpointIdentity, directLaunchReceipt } from "./direct-identity";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
@@ -23,7 +25,6 @@ import { assertRemotePathContained } from "@/lib/storage/remote-containment";
 import { resolveDownloadTargetPath } from "./target-path";
 import { assertNotRecycled } from "@/lib/storage/archive-access";
 import { BusinessError } from "@/lib/errors";
-import { t } from "@/lib/i18n/service-translations";
 import { largestAllowedWrite, type StorageWriteCapacity } from "@/lib/storage/access-control";
 import type { DownloadSourceResolution } from "@/lib/downloads/source-url";
 import { resolveDownloadRedirects } from "@/lib/downloads/redirect-chain";
@@ -75,7 +76,7 @@ export async function executeDirectDownload(input: {
     // exclusive to the winner.
     const claimed = await prisma.downloadTask.updateMany({
       where: { id: taskId, status: "PENDING" },
-      data: { status: "RUNNING", transferManifest: reserved, progress: t("backend.downloads.progress.directStarting") },
+      data: { status: "RUNNING", transferManifest: reserved, progress: encodeStructuredMessage({ code: "backend.downloads.progress.directStarting" }) },
     });
     if (claimed.count === 0) {
       const current = await prisma.downloadTask.findUnique({ where: { id: taskId }, select: { pid: true, status: true, transferManifest: true } });
@@ -107,14 +108,14 @@ export async function executeDirectDownload(input: {
     if (!resolved.ok) throw new DownloadSourceRejectedError(resolved.reason);
     // A redirect may lead where the link itself was refused for when the task was made.
     if (await linkReachesServerItself(resolved.url, resolved.resolution, server.host)) {
-      throw new DownloadSourceRejectedError(t("apiDownloads.source.serverOwnAddress", { server: server.name ?? server.host }));
+      throw new DownloadSourceRejectedError(encodeStructuredMessage({ code: "apiDownloads.source.serverOwnAddress", params: { server: server.name ?? server.host } }));
     }
 
     const finalName = fileName || deriveDownloadFileNameFromUrl(url) || "download";
     const node = server.storageNode;
-    if (!node) throw new BusinessError(t("backend.downloads.taskStorageMissing"));
+    if (!node) throw new BusinessError(encodeStructuredMessage({ code: "backend.downloads.taskStorageMissing" }));
     const relative = relativePathFromDownloadTarget(node.basePath, targetPath, finalName);
-    if (!relative) throw new BusinessError(t("backend.downloads.taskStorageMissing"));
+    if (!relative) throw new BusinessError(encodeStructuredMessage({ code: "backend.downloads.taskStorageMissing" }));
     // A file of that name in the recycle bin steps aside at publication; a recycled folder above refuses now.
     await assertNotRecycled(node.id, path.posix.dirname(relative).replace(/^\.$/, ""), "write");
     checkingTarget = true;
@@ -149,7 +150,7 @@ export async function executeDirectDownload(input: {
       // Record the pid on the row we already claimed to RUNNING above.
       const recorded = await prisma.downloadTask.updateMany({
         where: { id: taskId, status: "RUNNING" },
-        data: { pid, transferManifest: { ...reserved, phase: "dispatched" }, fileName: finalName, progress: t("backend.downloads.progress.downloading") },
+        data: { pid, transferManifest: { ...reserved, phase: "dispatched" }, fileName: finalName, progress: encodeStructuredMessage({ code: "backend.downloads.progress.downloading" }) },
       });
       if (recorded.count === 0) {
         // Cancelled while the remote process was being started: the cancel could
@@ -161,14 +162,14 @@ export async function executeDirectDownload(input: {
     } else {
       const { stdout: logContent } = await execRemoteCommand({ ...sshParams, signal, command: getDirectDownloadLogCommand(taskId), timeout: 8000 });
       // 127 is the launcher's own "no bash on this host" (remote-command.ts); the log is empty then.
-      const errMsg = exitCode === 127 && !logContent.trim() ? t("backend.downloads.remoteBashMissing") : (logContent.trim() || t("backend.downloads.startFailed"));
+      const errMsg = exitCode === 127 && !logContent.trim() ? encodeStructuredMessage({ code: "backend.downloads.remoteBashMissing" }) : (logContent.trim() || encodeStructuredMessage({ code: "backend.downloads.startFailed" }));
       if (exitCode === 127 || exitCode === 65) spawnAttempted = false;
       throw new DownloadSourceRejectedError(errMsg);
     }
   } catch (error) {
     if (signal?.aborted) throw signal.reason;
     if (recoveringReservation || awaitingLaunchReceipt) throw error;
-    logError("[DownloadAPI] Direct download execution failed:", error);
+    logError("[DownloadAPI] Direct download execution failed:", error instanceof Error ? localizeStoredSentence(error.message, "en") : error);
     // The remote process is detached by design. If a local indexing or database
     // step fails after launch, terminate this task's download processes and
     // task-owned marker files; otherwise a failed row leaves a live
@@ -176,7 +177,7 @@ export async function executeDirectDownload(input: {
     if (sshParams && spawnAttempted && !await stopRemoteDirectDownload(sshParams, taskId, targetPath, fileName || deriveDownloadFileNameFromUrl(url) || "download")) {
       await prisma.downloadTask.updateMany({
         where: { id: taskId, status: "RUNNING" },
-        data: { ...(remotePid ? { pid: remotePid } : {}), progress: t("apiDownloads.remoteProcessCancelFailed") },
+        data: { ...(remotePid ? { pid: remotePid } : {}), progress: encodeStructuredMessage({ code: "apiDownloads.remoteProcessCancelFailed" }) },
       });
       return;
     }

@@ -1,3 +1,4 @@
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { StorageAccessDecision } from "@/lib/storage/access-control";
 import { relayTempDir } from "@/lib/runtime/platform-paths";
@@ -965,10 +966,8 @@ describe("/api/downloads", () => {
       where: { id: "task_direct", status: "RUNNING" },
       data: expect.objectContaining({
         status: "COMPLETED",
-        progress: "下载完成",
-        fileSize: "2048",
-        totalBytes: "2048",
-        completedBytes: "2048",
+        progress: encodeStructuredMessage({ code: "apiDownloads.completed" }),
+        fileSize: "2048", totalBytes: "2048", completedBytes: "2048",
       }),
     }));
   });
@@ -1315,12 +1314,12 @@ describe("/api/downloads", () => {
     prismaMock.downloadTask.findFirst.mockResolvedValueOnce({ id: "racing", createdBy: "u_1", server: serverFixture(),
       targetPath: "/srv/cloud/downloads", status: action === "resume" ? "PENDING" : "RUNNING", updatedAt: new Date(), aria2Gid: "gid",
       transferManifest: action === "resume" ? { pausedUntil: Date.now() + 60_000 } : null });
-    prismaMock.downloadTask.findUnique.mockResolvedValueOnce({ status: "CANCELLED", progress: null });
+    prismaMock.downloadTask.findUnique.mockResolvedValueOnce({ status: "CANCELLED", progress: encodeStructuredMessage({ code: "apiDownloads.userCancelled" }) });
     if (action === "refresh") tellStatusMock.mockResolvedValueOnce({ status: "active", completedLength: "10", totalLength: "25", downloadSpeed: "0" });
     prismaMock.downloadTask.updateMany.mockResolvedValueOnce({ count: 0 });
     const response = await PATCH(new Request("https://example.com/api/downloads", { method: "PATCH", body: JSON.stringify({ taskId: "racing", action }) }));
     expect(response.status).toBe(action === "refresh" ? 200 : 409);
-    expect(await response.json()).toMatchObject({ status: "CANCELLED" });
+    expect(await response.json()).toEqual({ status: "CANCELLED", progress: "用户取消" });
     expect(enqueueDownloadExecutionJobMock).not.toHaveBeenCalled();
   });
 

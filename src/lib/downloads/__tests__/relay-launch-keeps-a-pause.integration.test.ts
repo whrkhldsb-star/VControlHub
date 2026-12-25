@@ -27,7 +27,7 @@ vi.mock("@/lib/downloads/relay-poll", async original => ({
 
 import type { SessionPayload } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
-import { t } from "@/lib/i18n/service-translations";
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 import { controlDownloadTask } from "../control";
 import { executeAria2RelayDownload } from "../execution";
@@ -65,7 +65,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("recording a
   it("marks the transfer dispatched and in progress", async () => {
     io.duringLaunch = async () => {};
     const task = await launch("running");
-    expect(task).toMatchObject({ status: "RUNNING", progress: t("backend.downloads.progress.relayInProgress"),
+    expect(task).toMatchObject({ status: "RUNNING", progress: encodeStructuredMessage({ code: "backend.downloads.progress.relayInProgress" }),
       transferManifest: { phase: "dispatched", deadline: expect.any(Number) } });
     expect(relayPausedUntil(task.transferManifest)).toBeUndefined();
   });
@@ -79,7 +79,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("recording a
     };
     const task = await launch("paused");
     expect(pausedUntil).toBeGreaterThan(Date.now());
-    expect(task).toMatchObject({ status: "PENDING", aria2Gid: expect.stringMatching(/^[a-f0-9]{16}$/), progress: "Paused",
+    expect(task).toMatchObject({ status: "PENDING", aria2Gid: expect.stringMatching(/^[a-f0-9]{16}$/), progress: encodeStructuredMessage({ code: "apiDownloads.paused" }),
       transferManifest: { phase: "dispatched", deadline: expect.any(Number), pausedUntil } });
   });
 });

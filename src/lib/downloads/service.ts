@@ -1,3 +1,4 @@
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { localizeStoredText } from "@/lib/i18n/stored-sentences";
 import { z } from "zod";
 import type { SessionPayload } from "@/lib/auth/session";
@@ -5,7 +6,7 @@ import { sessionHasPermission } from "@/lib/auth/authorization";
 import { isGlobalTeamManager, serverTeamWhere, activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import { ensureAria2Daemon, getGlobalStat } from "@/lib/aria2/service";
 import { prisma } from "@/lib/db";
-import { t, type Locale } from "@/lib/i18n/service-translations";
+import type { Locale } from "@/lib/i18n/service-translations";
 import { logError } from "@/lib/logging";
 import { resolveTaskDrive, downloadDriveSelect } from "./destination";
 import { publicDownloadFields, storedByteCount } from "./dto";
@@ -155,14 +156,14 @@ export async function listDownloadTasks(session: SessionPayload, filters: z.infe
         updates.push(
           relayContentStatus(gid).then(({ status: a }) => {
             const terminalUpdate: Aria2LiveFields = {
-              progress: a.status === "complete" ? t("apiDownloads.transferPending", locale) : buildProgressText(a),
+              progress: a.status === "complete" ? encodeStructuredMessage({ code: "apiDownloads.transferPending" }) : buildProgressText(a),
               completedBytes: storedByteCount(a.completedLength),
               totalBytes: storedByteCount(a.totalLength),
               downloadSpeed: storedByteCount(a.downloadSpeed),
             };
             if (a.status === "error" || a.status === "removed") {
               terminalUpdate.status = "FAILED";
-              terminalUpdate.errorMessage = t("apiDownloads.aria2ErrorWithStatus", locale, { status: a.status });
+              terminalUpdate.errorMessage = encodeStructuredMessage({ code: "apiDownloads.aria2ErrorWithStatus", params: { status: a.status } });
             }
             return prisma.downloadTask
               .updateMany({ where: { id: taskId, status: task.status, aria2Gid: gid, updatedAt: task.updatedAt }, data: terminalUpdate })

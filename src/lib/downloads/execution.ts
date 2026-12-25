@@ -2,6 +2,8 @@
  * Download execution strategies — aria2 relay and direct download.
  */
 
+import { localizeStoredSentence } from "@/lib/i18n/stored-sentences";
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { lockDownloadClaim, updateClaimedDownload, type DownloadClaim } from "./claim";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { prepareTrackerEgress } from "./tracker-egress";
@@ -12,14 +14,12 @@ import { logError } from "@/lib/logging";
 import {
   Aria2GidNotFoundError,
   ensureAria2Daemon, addUri, changeOption, tellStatus, removeDownload,
-  getPublicAria2Error,
+  publicAria2ErrorCode,
 } from "@/lib/aria2/service";
 import { toJsonDto } from "@/lib/format/bigint-json";
 import fs from "fs/promises";
 import path from "path";
 import { normalizeDownloadFileName, isMagnetLink } from "@/lib/downloads/helpers";
-import { apiCopy } from "@/lib/i18n/api-copy";
-import { t } from "@/lib/i18n/service-translations";
 import type { StorageWriteCapacity } from "@/lib/storage/access-control";
 import { relayTempDir } from "@/lib/runtime/platform-paths";
 import { randomBytes } from "node:crypto";
@@ -116,7 +116,7 @@ async function recordRelayLaunch(run: RelayRun, reservedGid: string, deadline: n
     const launched = { phase: "dispatched", deadline };
     await tx.downloadTask.update({ where: { id: run.taskId }, data: row.status === "PENDING"
         ? { transferManifest: { ...relayState(row.transferManifest), ...launched, pausedUntil: relayPausedUntil(row.transferManifest) } }
-        : { transferManifest: launched, progress: t("backend.downloads.progress.relayInProgress") } });
+        : { transferManifest: launched, progress: encodeStructuredMessage({ code: "backend.downloads.progress.relayInProgress" }) } });
     return true;
   });
 }
@@ -178,7 +178,7 @@ async function claimRelayDownload(run: RelayRun): Promise<boolean> {
   run.signal?.throwIfAborted();
   const claimed = await run.update({
     where: { id: run.taskId, status: "PENDING", aria2Gid: null },
-    data: { status: "RUNNING", aria2Gid: reservedGid, transferManifest: { phase: "reserved", deadline: Date.now() + 7200_000 }, progress: t("backend.downloads.progress.relayStarting") },
+    data: { status: "RUNNING", aria2Gid: reservedGid, transferManifest: { phase: "reserved", deadline: Date.now() + 7200_000 }, progress: encodeStructuredMessage({ code: "backend.downloads.progress.relayStarting" }) },
   });
 
   const current = claimed.count ? null : await prisma.downloadTask.findUnique({
@@ -201,14 +201,14 @@ async function claimRelayDownload(run: RelayRun): Promise<boolean> {
 /** Hash what arrived, journal the manifest and publish it to the target. */
 async function publishCompletedRelay(run: RelayRun, torrentFiles: Map<string, string> | undefined) {
   const { taskId, tempDir, signal, limits } = run;
-  await run.update({ where: { id: taskId, status: "RUNNING" }, data: { progress: t("backend.downloads.progress.transferring") } });
+  await run.update({ where: { id: taskId, status: "RUNNING" }, data: { progress: encodeStructuredMessage({ code: "backend.downloads.progress.transferring" }) } });
 
   const listed = await listRelayFiles(tempDir, "", torrentFiles);
   const filesToTransfer = torrentFiles ? listed.filter(name => torrentFiles.has(path.resolve(tempDir, name))) : listed;
   if (torrentFiles && filesToTransfer.length !== torrentFiles.size) throw new Error("Missing torrent content");
 
   if (filesToTransfer.length === 0) {
-    const failed = await run.update({ where: { id: taskId, status: "RUNNING" }, data: { status: "FAILED", errorMessage: apiCopy("apiCopy.download.completed.but.file.not.found.191e1079") } });
+    const failed = await run.update({ where: { id: taskId, status: "RUNNING" }, data: { status: "FAILED", errorMessage: encodeStructuredMessage({ code: "apiCopy.download.completed.but.file.not.found.191e1079" }) } });
     if (!failed.count) return;
     notifyRelayResult(run, "failed", { key: "notification.reason.downloadFileMissing" });
     await cleanupTemp(tempDir);
@@ -216,7 +216,7 @@ async function publishCompletedRelay(run: RelayRun, torrentFiles: Map<string, st
   }
 
   const customName = normalizeDownloadFileName(run.fileName);
-  if (customName && filesToTransfer.length !== 1) throw new DownloadSourceRejectedError(t("backend.downloads.multiFileName"));
+  if (customName && filesToTransfer.length !== 1) throw new DownloadSourceRejectedError(encodeStructuredMessage({ code: "backend.downloads.multiFileName" }));
   const files: TransferManifest["files"] = [];
   for (const f of filesToTransfer) {
     signal?.throwIfAborted();
@@ -228,7 +228,7 @@ async function publishCompletedRelay(run: RelayRun, torrentFiles: Map<string, st
   // Sizes are known now, before anything reaches the VPS: hold them to the
   // creator's per-file limit and what the quota has left.
   if (limits && relayExceedsLimits(files, limits)) {
-    throw new DownloadSourceRejectedError(t("backend.downloads.storageLimitExceeded"));
+    throw new DownloadSourceRejectedError(encodeStructuredMessage({ code: "backend.downloads.storageLimitExceeded" }));
   }
   const manifest = parseTransferManifest({ version: 1, files, metadataGid: run.metadataGid, agentRootIdentity: run.server.agentRootIdentity })!;
   const journaled = await run.update({
@@ -245,7 +245,7 @@ async function publishCompletedRelay(run: RelayRun, torrentFiles: Map<string, st
 
 /** A relay that threw: fail the task unless another owner may still finish it. */
 async function failRelay(run: RelayRun, error: unknown) {
-  logError("[DownloadAPI] Relay download execution failed:", error);
+  logError("[DownloadAPI] Relay download execution failed:", error instanceof Error ? localizeStoredSentence(error.message, "en") : error);
   // Preserve the durable manifest and local files for a replacement worker.
   // A lost lease must never publish, delete data or mark another owner's task failed.
   if (run.signal?.aborted || error instanceof LeaseLostError || error instanceof RelayLaunchUnconfirmed) throw error;
@@ -254,7 +254,7 @@ async function failRelay(run: RelayRun, error: unknown) {
   // gid-persist updateMany failing right after addUri) can't orphan a live
   // aria2 job. Best-effort; never masks the original error.
   try {
-    const publicError = error instanceof DownloadSourceRejectedError ? error.message : getPublicAria2Error(error);
+    const publicError = error instanceof DownloadSourceRejectedError ? error.message : encodeStructuredMessage({ code: publicAria2ErrorCode(error) });
     const failed = await run.update({ where: { id: run.taskId, status: { in: ["PENDING", "RUNNING"] } }, data: { status: "FAILED", errorMessage: publicError } });
     if (!failed.count) return;
     if (run.ownedGid) await removeDownload(run.ownedGid, true).catch(() => {});

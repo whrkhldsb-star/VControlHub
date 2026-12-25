@@ -4,11 +4,10 @@
  * the two-hour budget runs out. `executeAria2RelayDownload` (./execution)
  * dispatches the job before and publishes the files after.
  */
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import path from "path";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
-import { apiCopy } from "@/lib/i18n/api-copy";
-import { t } from "@/lib/i18n/service-translations";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { logError } from "@/lib/logging";
 import { notifyDownloadResult } from "@/lib/notification/service";
@@ -74,7 +73,7 @@ type PollStep = "next" | "stop" | RelayCompletion;
 /** Paused by the user (the row went back to PENDING): give up on a task left paused too long. */
 async function checkPausedRelay(run: RelayRun, current: { transferManifest: unknown; updatedAt: Date }): Promise<"next" | "stop"> {
   if (!relayPauseOver(current.transferManifest)) return "next";
-  const expired = await run.update({ where: { id: run.taskId, status: "PENDING", updatedAt: current.updatedAt }, data: { status: "FAILED", errorMessage: t("backend.downloads.relayPausedTooLong") } });
+  const expired = await run.update({ where: { id: run.taskId, status: "PENDING", updatedAt: current.updatedAt }, data: { status: "FAILED", errorMessage: encodeStructuredMessage({ code: "backend.downloads.relayPausedTooLong" }) } });
   if (!expired.count) return "next";
   await removeRelayGid(run.gid);
   await cleanupTemp(run.tempDir);
@@ -155,12 +154,13 @@ async function pollRelayOnce(run: RelayRun, budget: { elapsed: number }): Promis
     // "removed" is also what a user cancel looks like from here: the row is
     // already CANCELLED then, and the miss below keeps the failure notice
     // from being sent on top of the cancellation.
+    const errorMessage = encodeStructuredMessage({ code: "apiCopy.aria2.download.failed.3098e047", params: { v0: st.status } });
     const failed = await run.update({
       where: { id: taskId, status: "RUNNING" },
-      data: { status: "FAILED", errorMessage: apiCopy("apiCopy.aria2.download.failed.3098e047", { v0: String(st.status) }) },
+      data: { status: "FAILED", errorMessage },
     });
     if (!failed.count) return "stop";
-    notifyRelayResult(run, "failed", `aria2 download failed: ${st.status}`);
+    notifyRelayResult(run, "failed", errorMessage);
     await cleanupTemp(run.tempDir);
     return "stop";
   }
@@ -173,10 +173,10 @@ async function failUnverifiedRelay(run: RelayRun, err: unknown) {
   logError("[DownloadAPI] aria2 status poll failed:", err);
   const failed = await run.update({
     where: { id: run.taskId, status: "RUNNING" },
-    data: { status: "FAILED", errorMessage: t("backend.downloads.relayStatusVerificationFailed") },
+    data: { status: "FAILED", errorMessage: encodeStructuredMessage({ code: "backend.downloads.relayStatusVerificationFailed" }) },
   });
   if (!failed.count) return;
-  notifyRelayResult(run, "failed", t("backend.downloads.relayStatusVerificationFailed"));
+  notifyRelayResult(run, "failed", encodeStructuredMessage({ code: "backend.downloads.relayStatusVerificationFailed" }));
   try { await removeDownload(run.gid, true); } catch { /* best effort */ }
   await cleanupTemp(run.tempDir);
 }
@@ -213,7 +213,7 @@ export async function pollRelayUntilComplete(run: RelayRun): Promise<RelayComple
     if (step !== "next") return step;
   }
 
-  const failed = await run.update({ where: { id: run.taskId, status: { in: ["PENDING", "RUNNING"] } }, data: { status: "FAILED", errorMessage: apiCopy("apiCopy.download.timed.out.2.hour.limit.1edecc2e") } });
+  const failed = await run.update({ where: { id: run.taskId, status: { in: ["PENDING", "RUNNING"] } }, data: { status: "FAILED", errorMessage: encodeStructuredMessage({ code: "apiCopy.download.timed.out.2.hour.limit.1edecc2e" }) } });
   if (!failed.count) return null;
   await removeRelayGid(run.gid);
   notifyRelayResult(run, "failed", { key: "notification.reason.downloadTimedOut" });

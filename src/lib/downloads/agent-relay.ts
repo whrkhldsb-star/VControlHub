@@ -1,3 +1,4 @@
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { createHash } from "node:crypto";
 import { assertOriginalGeneration, journalPublication } from "./publication-journal";
 import { link, mkdir, mkdtemp, open, rm, statfs } from "node:fs/promises";
@@ -7,7 +8,6 @@ import { request } from "undici";
 import { loadExecutionActor, executionRefusal } from "@/lib/auth/execution-actor";
 import { prisma } from "@/lib/db";
 import { BusinessError, ConflictError } from "@/lib/errors";
-import { t } from "@/lib/i18n/service-translations";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { notifyDownloadResult } from "@/lib/notification/service";
 import { relayTempDir } from "@/lib/runtime/platform-paths";
@@ -33,7 +33,7 @@ export async function publishAgentDownloadFile(input: Destination & { localPath:
   const relativePath = getDownloadTargetRelativePath("/", path.posix.join(input.targetPath, file.name));
   const where = { id: taskId, agentStorageNodeId: nodeId, serverId: input.serverId, status: "RUNNING" as const };
   const task = await prisma.downloadTask.findFirstOrThrow({ where, select: { createdBy: true, teamId: true, agentRootIdentity: true } });
-  if (!task.agentRootIdentity) throw new BusinessError(t("backend.fileAgent.unavailable"));
+  if (!task.agentRootIdentity) throw new BusinessError(encodeStructuredMessage({ code: "backend.fileAgent.unavailable" }));
   const actor = await loadExecutionActor(task.createdBy, task.teamId);
   const verify = async () => {
     signal?.throwIfAborted();
@@ -42,14 +42,14 @@ export async function publishAgentDownloadFile(input: Destination & { localPath:
     const refusal = await executionRefusal({ actor: live, createdBy: task.createdBy, teamId: task.teamId,
       permission: "storage:write", serverIds: [input.serverId], writesTo: { storageNodeId: nodeId, relativePath } }, assertStorageAccess);
     if (refusal) throw new BusinessError(refusal);
-    if (!live) throw new BusinessError(t("backend.execution.ownerInactive"));
+    if (!live) throw new BusinessError(encodeStructuredMessage({ code: "backend.execution.ownerInactive" }));
     const capacity = await downloadWriteCapacity({ session: live, storageNodeId: nodeId, relativePath: path.posix.dirname(relativePath) }, path.posix.basename(relativePath));
-    if (capacity.denied) throw new BusinessError(t("backend.execution.storageRevoked"));
+    if (capacity.denied) throw new BusinessError(encodeStructuredMessage({ code: "backend.execution.storageRevoked" }));
     const limit = largestAllowedWrite(capacity);
-    if (limit !== null && BigInt(file.size) > limit) throw new BusinessError(t("backend.downloads.storageLimitExceeded"));
+    if (limit !== null && BigInt(file.size) > limit) throw new BusinessError(encodeStructuredMessage({ code: "backend.downloads.storageLimitExceeded" }));
     await assertNotRecycled(nodeId, relativePath);
   };
-  if (!actor) throw new BusinessError(t("backend.execution.ownerInactive"));
+  if (!actor) throw new BusinessError(encodeStructuredMessage({ code: "backend.execution.ownerInactive" }));
   const lock = await lockStorageWrite(nodeId, relativePath);
   const verifyWithLock = async () => {
     lock.assertHeld();
@@ -59,12 +59,12 @@ export async function publishAgentDownloadFile(input: Destination & { localPath:
     await verifyWithLock();
     const client = createAgentFileClient(nodeId, input.serverId, task.agentRootIdentity);
     const existing = await client.stat(relativePath);
-    if (existing?.isDirectory) throw new BusinessError(t("backend.storage.targetIsDirectory"));
+    if (existing?.isDirectory) throw new BusinessError(encodeStructuredMessage({ code: "backend.storage.targetIsDirectory" }));
     const occupant = await prisma.fileEntry.findUnique({ where: { storageNodeId_relativePath: { storageNodeId: nodeId, relativePath } } });
-    if (occupant?.entryType === "DIRECTORY") throw new BusinessError(t("backend.storage.targetIsDirectory"));
+    if (occupant?.entryType === "DIRECTORY") throw new BusinessError(encodeStructuredMessage({ code: "backend.storage.targetIsDirectory" }));
     const original = existing?.etag ?? "absent";
     if (existing && await client.matches(relativePath, file.size, file.sha256, existing)) {
-      if (file.publication?.staged && file.publication.staged !== original) throw new ConflictError(t("backend.storage.editableFileChangedOnDisk"));
+      if (file.publication?.staged && file.publication.staged !== original) throw new ConflictError(encodeStructuredMessage({ code: "backend.storage.editableFileChangedOnDisk" }));
       await journalPublication(taskId, input.claim, file, file.publication?.original ?? original, original);
     } else {
       assertOriginalGeneration(file, original);
@@ -83,7 +83,7 @@ export async function publishAgentDownloadFile(input: Destination & { localPath:
       const binding = await tx.$queryRaw<{ id: string }[]>`
         SELECT id FROM agent_file_shares WHERE "storageNodeId" = ${nodeId}
           AND "serverId" = ${input.serverId} AND "rootIdentity" = ${task.agentRootIdentity} FOR SHARE`;
-      if (!binding.length) throw new BusinessError(t("backend.fileAgent.unavailable"));
+      if (!binding.length) throw new BusinessError(encodeStructuredMessage({ code: "backend.fileAgent.unavailable" }));
       await indexDownloadedFileEntry({ storageNode: { id: nodeId, basePath: "/" },
       targetPath: path.posix.dirname("/" + relativePath), fileName: path.posix.basename(relativePath), size: file.size }, tx);
     });
@@ -119,8 +119,8 @@ async function fetchToDisk(input: HttpDownload, name: string, localPath: string,
     try {
       for await (const bytes of response.body) {
         size += bytes.length;
-        if (size > room) throw new BusinessError(t("backend.downloads.relayDiskInsufficient"));
-        if (limit !== null && BigInt(size) > limit) throw new BusinessError(t("backend.downloads.storageLimitExceeded"));
+        if (size > room) throw new BusinessError(encodeStructuredMessage({ code: "backend.downloads.relayDiskInsufficient" }));
+        if (limit !== null && BigInt(size) > limit) throw new BusinessError(encodeStructuredMessage({ code: "backend.downloads.storageLimitExceeded" }));
         await dest.writeFile(bytes);
         hash.update(bytes);
         if (Date.now() - lastReport >= 1500) {
@@ -144,7 +144,7 @@ export async function receiveAgentHttpDownload(input: HttpDownload) {
   const { taskId, signal } = input;
   const where = { id: taskId, agentStorageNodeId: input.publishSftp ? null : input.nodeId, serverId: input.serverId, status: "RUNNING" as const };
   const claimed = await updateClaimedDownload(input.claim, signal, { where: { ...where, status: { in: ["RUNNING", "PENDING"] } },
-    data: { status: "RUNNING", progress: t("backend.downloads.progress.downloading") } });
+    data: { status: "RUNNING", progress: encodeStructuredMessage({ code: "backend.downloads.progress.downloading" }) } });
   if (!claimed.count) return;
   const task = await prisma.downloadTask.findUniqueOrThrow({ where: { id: taskId }, select: { createdBy: true, teamId: true, transferManifest: true, agentRootIdentity: true } });
   const root = relayTempDir(taskId);
@@ -155,7 +155,7 @@ export async function receiveAgentHttpDownload(input: HttpDownload) {
   try {
     const previous = parseTransferManifest(task.transferManifest);
     if (!input.publishSftp && (!task.agentRootIdentity || (previous && previous.agentRootIdentity !== task.agentRootIdentity))) {
-      throw new BusinessError(t("backend.fileAgent.unavailable"));
+      throw new BusinessError(encodeStructuredMessage({ code: "backend.fileAgent.unavailable" }));
     }
     const name = normalizeDownloadFileName(input.fileName ?? deriveDownloadFileNameFromUrl(input.url) ?? "download");
     if (!name) throw new Error("Missing download filename");
@@ -186,7 +186,7 @@ export async function receiveAgentHttpDownload(input: HttpDownload) {
         version: 1, files: [file], ...(task.agentRootIdentity ? { agentRootIdentity: task.agentRootIdentity } : {}),
       });
       const journalUpdate = await updateClaimedDownload(input.claim, active, {
-        where, data: { transferManifest, progress: t("backend.downloads.progress.transferring") },
+        where, data: { transferManifest, progress: encodeStructuredMessage({ code: "backend.downloads.progress.transferring" }) },
       });
       if (!journalUpdate.count) throw new Error("Inactive download");
       journaled = true;
@@ -194,7 +194,7 @@ export async function receiveAgentHttpDownload(input: HttpDownload) {
     if (input.publishSftp) await input.publishSftp(localPath, file, active);
     else await publishAgentDownloadFile({ ...input, localPath, signal: active, file });
     const done = await updateClaimedDownload(input.claim, active, { where, data: { status: "COMPLETED", fileName: file.name,
-      ...completedDownloadBytes([file]), progress: t("backend.downloads.progress.completedAndTransferred") } });
+      ...completedDownloadBytes([file]), progress: encodeStructuredMessage({ code: "backend.downloads.progress.completedAndTransferred" }) } });
     completed = done.count > 0;
     if (completed && task.createdBy) await notifyDownloadResult(task.createdBy, downloadNotificationSource(input.url), "completed", undefined, task.teamId).catch(() => {});
   } catch (error) {

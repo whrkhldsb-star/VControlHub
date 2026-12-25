@@ -1,3 +1,4 @@
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { prisma } from "@/lib/db";
 import { ConflictError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
@@ -15,7 +16,7 @@ export async function completeDirectDownload(
   task: { id: string; targetPath: string; transferManifest?: unknown; server: Parameters<typeof lockDirectResultBinding>[1] },
   probe: { state: "READY" | "COMPLETED"; resolvedFileName: string; size: string },
   ssh: Awaited<ReturnType<typeof buildSshParamsFromServer>>,
-  progress = t("backend.downloads.progress.completed"),
+  progress = encodeStructuredMessage({ code: "backend.downloads.progress.completed" }),
 ): Promise<"completed" | "skipped" | "failed"> {
   const node = task.server.storageNode;
   const { resolvedFileName: fileName, size } = probe;

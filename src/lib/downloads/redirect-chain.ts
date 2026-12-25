@@ -14,7 +14,7 @@
 import { isIP } from "node:net";
 import { Agent, request } from "undici";
 
-import { t } from "@/lib/i18n/service-translations";
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 
 import { assertDownloadSourceUrlSafe, type DownloadSourceResolution } from "./source-url";
 
@@ -33,8 +33,8 @@ export async function resolveDownloadRedirects(
   const maxRedirects = options.maxRedirects ?? MAX_DOWNLOAD_REDIRECTS;
   let current = rawUrl;
   for (let hop = 0; ; hop++) {
-    const safe = await assertDownloadSourceUrlSafe(current);
-    if (!safe.ok) return { ok: false, reason: hop === 0 ? safe.reason : t("apiDownloads.source.redirectRefused", { reason: safe.reason }) };
+    const safe = await assertDownloadSourceUrlSafe(current, { reason: (code, params) => encodeStructuredMessage({ code, params }) });
+    if (!safe.ok) return { ok: false, reason: hop === 0 ? safe.reason : encodeStructuredMessage({ code: "apiDownloads.source.redirectRefused", params: { reason: safe.reason } }) };
     // Magnet links have no HTTP redirect chain.
     if (!safe.resolution) return { ok: true, url: current };
     const resolution = safe.resolution;
@@ -47,11 +47,11 @@ export async function resolveDownloadRedirects(
       return { ok: true, url: current, resolution };
     }
     if (!location) return { ok: true, url: current, resolution };
-    if (hop >= maxRedirects) return { ok: false, reason: t("apiDownloads.source.tooManyRedirects") };
+    if (hop >= maxRedirects) return { ok: false, reason: encodeStructuredMessage({ code: "apiDownloads.source.tooManyRedirects" }) };
     try {
       current = new URL(location, current).toString();
     } catch {
-      return { ok: false, reason: t("apiDownloads.source.redirectInvalid") };
+      return { ok: false, reason: encodeStructuredMessage({ code: "apiDownloads.source.redirectInvalid" }) };
     }
   }
 }

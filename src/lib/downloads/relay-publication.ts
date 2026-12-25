@@ -1,3 +1,4 @@
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { lockDownloadClaim, updateClaimedDownload, type DownloadClaim } from "./claim";
 import { assertOriginalGeneration, journalPublication } from "./publication-journal";
 import { type CommitPinned, publishPinnedFile, type PublicationRoot } from "./pinned-publication";
@@ -26,7 +27,6 @@ import { resolveDownloadTargetPath } from "./target-path";
 import { assertNotRecycled } from "@/lib/storage/archive-access";
 import { sshBoundDrivers } from "@/lib/storage/drivers/capabilities";
 import { BusinessError } from "@/lib/errors";
-import { t } from "@/lib/i18n/service-translations";
 import {
   assertStorageAccess,
   largestAllowedWrite,
@@ -68,12 +68,12 @@ export async function relayCapacityProblem(
     const overQuota = remainingBytes !== null && BigInt(totalBytes) > remainingBytes;
     const oversizedFile = maxFileBytes !== null && files.some(file =>
       file.selected === "true" && BigInt(file.length) > maxFileBytes);
-    if (overQuota || oversizedFile) return t("backend.downloads.storageLimitExceeded");
+    if (overQuota || oversizedFile) return encodeStructuredMessage({ code: "backend.downloads.storageLimitExceeded" });
   }
   const stats = await fs.statfs(dir).catch(() => null);
   if (stats) {
     const free = Number(stats.bavail) * Number(stats.bsize);
-    if (totalBytes - completedBytes > free - RELAY_DISK_RESERVE_BYTES) return t("backend.downloads.relayDiskInsufficient");
+    if (totalBytes - completedBytes > free - RELAY_DISK_RESERVE_BYTES) return encodeStructuredMessage({ code: "backend.downloads.relayDiskInsufficient" });
   }
   return null;
 }
@@ -91,7 +91,7 @@ export function resolveBoundDownloadEndpoint(node: StorageSshCredentialNode) {
   const server = node.server;
   if (!server || endpoint.host.toLowerCase() !== server.host.toLowerCase() || endpoint.port !== server.port
     || endpoint.username !== server.username || endpoint.hostKeySha256 !== server.hostKeySha256) {
-    throw new BusinessError(t("backend.downloads.storageEndpointMismatch"));
+    throw new BusinessError(encodeStructuredMessage({ code: "backend.downloads.storageEndpointMismatch" }));
   }
   return endpoint;
 }
@@ -106,13 +106,13 @@ async function verifyRelayDestination(db: Pick<Prisma.TransactionClient, "storag
   });
   if (!current?.server || current.basePath !== node.basePath
     || current.server.operatingSystem !== server.operatingSystem || current.server.managementMode !== server.managementMode) {
-    throw new BusinessError(t("backend.downloads.taskStorageMissing"));
+    throw new BusinessError(encodeStructuredMessage({ code: "backend.downloads.taskStorageMissing" }));
   }
   const endpoint = resolveBoundDownloadEndpoint(current);
   if (endpoint.host.toLowerCase() !== server.host.toLowerCase() || endpoint.port !== server.port
     || endpoint.username !== server.username || endpoint.hostKeySha256 !== server.hostKeySha256
     || endpoint.connectionType !== server.connectionType) {
-    throw new BusinessError(t("backend.downloads.storageEndpointMismatch"));
+    throw new BusinessError(encodeStructuredMessage({ code: "backend.downloads.storageEndpointMismatch" }));
   }
 }
 
@@ -120,13 +120,13 @@ async function verifyRelayDestination(db: Pick<Prisma.TransactionClient, "storag
 export async function publishSftpDownloadFile(taskId: string, server: DownloadServer, targetPath: string,
   localPath: string, file: TransferManifest["files"][number], signal?: AbortSignal, claim?: DownloadClaim) {
   const node = server.storageNode;
-  if (!node) throw new BusinessError(t("backend.downloads.taskStorageMissing"));
+  if (!node) throw new BusinessError(encodeStructuredMessage({ code: "backend.downloads.taskStorageMissing" }));
   const relative = relativePathFromDownloadTarget(node.basePath, targetPath, file.name);
-  if (!relative) throw new BusinessError(t("backend.downloads.taskStorageMissing"));
+  if (!relative) throw new BusinessError(encodeStructuredMessage({ code: "backend.downloads.taskStorageMissing" }));
   const task = await prisma.downloadTask.findFirstOrThrow({ where: { id: taskId, serverId: server.id, status: "RUNNING",
       server: { enabled: true, storageNode: { id: node.id } } }, select: { createdBy: true, teamId: true } });
   const actor = await loadExecutionActor(task.createdBy, task.teamId);
-  if (!actor) throw new BusinessError(t("backend.execution.ownerInactive"));
+  if (!actor) throw new BusinessError(encodeStructuredMessage({ code: "backend.execution.ownerInactive" }));
   const refusal = await executionRefusal({ actor, createdBy: task.createdBy, teamId: task.teamId,
     permission: "storage:write", serverIds: [server.id], writesTo: { storageNodeId: node.id, relativePath: relative } }, assertStorageAccess);
   if (refusal) throw new BusinessError(refusal);
@@ -152,18 +152,18 @@ export async function publishSftpDownloadFile(taskId: string, server: DownloadSe
      JOIN download_tasks d ON d."serverId" = s.id JOIN "User" u ON u.id = d."createdBy"
      WHERE n.id = ${node.id} AND s.id = ${server.id} AND d.id = ${taskId}
        AND d.status = 'RUNNING' AND d."createdBy" = ${task.createdBy} FOR SHARE OF u, n, s, d`;
-        if (!binding.length) throw new BusinessError(t("backend.downloads.taskStorageMissing"));
+        if (!binding.length) throw new BusinessError(encodeStructuredMessage({ code: "backend.downloads.taskStorageMissing" }));
         await verifyRelayDestination(tx, server, node);
         const actor = task.createdBy && await loadJobOwnerSession(task.createdBy, task.teamId, tx);
-        if (!actor || !sessionHasPermission(actor, "storage:write")) throw new BusinessError(t("backend.execution.permissionRevoked"));
+        if (!actor || !sessionHasPermission(actor, "storage:write")) throw new BusinessError(encodeStructuredMessage({ code: "backend.execution.permissionRevoked" }));
         const accessible = await tx.server.findFirst({ where: { id: server.id, enabled: true, ...serverTeamWhere(actor, "connect"),
             storageNode: { is: { id: node.id, ...activeCustomerTeamWhere(actor) } } }, select: { id: true } });
-        if (!accessible) throw new BusinessError(t("backend.execution.serverUnavailable"));
+        if (!accessible) throw new BusinessError(encodeStructuredMessage({ code: "backend.execution.serverUnavailable" }));
         const capacity = await downloadWriteCapacity({ session: actor, storageNodeId: node.id,
           relativePath: path.posix.dirname(relative) }, path.posix.basename(relative), tx);
-        if (capacity.denied) throw new BusinessError(t("backend.execution.storageRevoked"));
+        if (capacity.denied) throw new BusinessError(encodeStructuredMessage({ code: "backend.execution.storageRevoked" }));
         const limit = largestAllowedWrite(capacity);
-        if (limit !== null && BigInt(file.size) > limit) throw new BusinessError(t("backend.downloads.storageLimitExceeded"));
+        if (limit !== null && BigInt(file.size) > limit) throw new BusinessError(encodeStructuredMessage({ code: "backend.downloads.storageLimitExceeded" }));
         signal?.throwIfAborted();
         lock.assertHeld();
         await lockDownloadClaim(tx, claim);
@@ -178,7 +178,7 @@ export async function publishSftpDownloadFile(taskId: string, server: DownloadSe
 export async function publishRelayFiles(taskId: string, server: DownloadServer, tempDir: string,
   targetPath: string, manifest: TransferManifest, signal?: AbortSignal, claim?: DownloadClaim) {
   if (server.agentStorageNodeId && (!server.agentRootIdentity || manifest.agentRootIdentity !== server.agentRootIdentity)) {
-    throw new BusinessError(t("backend.fileAgent.unavailable"));
+    throw new BusinessError(encodeStructuredMessage({ code: "backend.fileAgent.unavailable" }));
   }
   for (const file of manifest.files) {
     signal?.throwIfAborted();
@@ -194,7 +194,7 @@ export async function publishRelayFiles(taskId: string, server: DownloadServer, 
   signal?.throwIfAborted();
   const completed = await updateClaimedDownload(claim, signal, { where: { id: taskId, status: "RUNNING" },
     data: { status: "COMPLETED", fileName: manifest.files.length === 1 && !manifest.files[0]!.name.includes("/") ? manifest.files[0]!.name : null,
-      progress: t("backend.downloads.progress.completedAndTransferred"), ...completedDownloadBytes(manifest.files) } });
+      progress: encodeStructuredMessage({ code: "backend.downloads.progress.completedAndTransferred" }), ...completedDownloadBytes(manifest.files) } });
   if (!completed.count) throw new Error("Relay task changed before finalization");
 }
 
@@ -227,7 +227,7 @@ export async function transferFileViaSsh2(
   root: PublicationRoot,
 ): Promise<void> {
   if (!server.hostKeySha256?.trim()) {
-    throw new BusinessError(t("backend.downloads.hostKeyFingerprintRequiredForRelay"));
+    throw new BusinessError(encodeStructuredMessage({ code: "backend.downloads.hostKeyFingerprintRequiredForRelay" }));
   }
   signal?.throwIfAborted();
   if (!/^[a-f0-9]{64}$/.test(expectedSha256)) throw new Error("Invalid relay file digest");

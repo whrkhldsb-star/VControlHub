@@ -19,6 +19,7 @@ const DEFAULT_BLOCKED_HOSTNAME_SUFFIXES = [
 
 type ValidateDownloadSourceUrlOptions = {
   blockedHostnameSuffixes?: string[];
+  reason?: (code: string, params?: Record<string, string>) => string;
 };
 
 export type DownloadSourceUrlValidationResult =
@@ -134,34 +135,35 @@ function validateDownloadSourceUrlSyntax(
   rawUrl: string,
   options: ValidateDownloadSourceUrlOptions = {},
 ): DownloadSourceUrlSyntaxResult {
+  const describe = options.reason ?? t;
   const value = (rawUrl ?? "").trim();
-  if (!value) return { ok: false, reason: t("apiDownloads.source.empty") };
-  if (value.length > 4096) return { ok: false, reason: t("apiDownloads.source.tooLong") };
+  if (!value) return { ok: false, reason: describe("apiDownloads.source.empty") };
+  if (value.length > 4096) return { ok: false, reason: describe("apiDownloads.source.tooLong") };
   if (isMagnetLink(value)) return { ok: true, url: new URL("http://magnet.invalid"), magnet: true };
 
   let parsed: URL;
   try {
     parsed = new URL(value);
   } catch {
-    return { ok: false, reason: t("apiDownloads.source.invalid") };
+    return { ok: false, reason: describe("apiDownloads.source.invalid") };
   }
 
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    return { ok: false, reason: t("apiDownloads.source.unsupportedScheme") };
+    return { ok: false, reason: describe("apiDownloads.source.unsupportedScheme") };
   }
 
   if (parsed.username || parsed.password) {
-    return { ok: false, reason: t("apiDownloads.source.noCredentials") };
+    return { ok: false, reason: describe("apiDownloads.source.noCredentials") };
   }
 
   // Private and reserved addresses are refused by address below and the resolved one is pinned; a port only has to be
   // one an ordinary web server listens on, not another protocol's.
   if (parsed.port && isBadDownloadPort(Number(parsed.port))) {
-    return { ok: false, reason: t("apiDownloads.source.badPort", { port: parsed.port }) };
+    return { ok: false, reason: describe("apiDownloads.source.badPort", { port: parsed.port }) };
   }
 
   const hostname = parsed.hostname.toLowerCase();
-  if (!hostname) return { ok: false, reason: t("apiDownloads.source.noHost") };
+  if (!hostname) return { ok: false, reason: describe("apiDownloads.source.noHost") };
   // URL.hostname keeps the brackets on an IPv6 literal ("[::1]"), and isIP()
   // returns 0 for a bracketed form — strip them so every IP literal (incl.
   // IPv4-mapped/compatible forms) is vetted by the shared isBlockedIpAddress.
@@ -169,11 +171,11 @@ function validateDownloadSourceUrlSyntax(
 
   const blockedSuffixes = options.blockedHostnameSuffixes ?? DEFAULT_BLOCKED_HOSTNAME_SUFFIXES;
   if (hostnameMatchesBlockedSuffix(hostname, blockedSuffixes)) {
-    return { ok: false, reason: t("apiDownloads.source.internalDomain") };
+    return { ok: false, reason: describe("apiDownloads.source.internalDomain") };
   }
 
   if (isIP(ipLiteral) && isBlockedIpAddress(ipLiteral)) {
-    return { ok: false, reason: t("apiDownloads.source.privateAddress") };
+    return { ok: false, reason: describe("apiDownloads.source.privateAddress") };
   }
 
   return { ok: true, url: parsed, magnet: false };
@@ -184,6 +186,7 @@ export async function assertDownloadSourceUrlSafe(
   options: ValidateDownloadSourceUrlOptions = {},
 ): Promise<DownloadSourceUrlValidationResult> {
   const syntax = validateDownloadSourceUrlSyntax(rawUrl, options);
+  const describe = options.reason ?? t;
   if (!syntax.ok) return { ok: false, reason: syntax.reason };
   if (syntax.magnet) return { ok: true, url: sanitizeMagnetLink(rawUrl.trim(), options).url };
 
@@ -191,11 +194,11 @@ export async function assertDownloadSourceUrlSafe(
   try {
     const addresses = isIP(hostname) ? [{ address: hostname }] : await lookup(hostname, { all: true, verbatim: true });
     if (addresses.length === 0 || addresses.some((entry) => isBlockedIpAddress(entry.address))) {
-      return { ok: false, reason: t("apiDownloads.source.dnsPrivate") };
+      return { ok: false, reason: describe("apiDownloads.source.dnsPrivate") };
     }
     // A connection from this host to its own public address never passes the firewall that hides its other services.
     if (syntax.url.port && addresses.some((entry) => isOwnAddress(entry.address))) {
-      return { ok: false, reason: t("apiDownloads.source.ownAddress") };
+      return { ok: false, reason: describe("apiDownloads.source.ownAddress") };
     }
     const selected = addresses[0]!;
     return {
@@ -207,6 +210,6 @@ export async function assertDownloadSourceUrlSafe(
       },
     };
   } catch {
-    return { ok: false, reason: t("apiDownloads.source.dnsFailed") };
+    return { ok: false, reason: describe("apiDownloads.source.dnsFailed") };
   }
 }

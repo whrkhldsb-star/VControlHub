@@ -1,3 +1,5 @@
+import { localizeStoredSentence } from "@/lib/i18n/stored-sentences";
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import path from "node:path/posix";
 import { DB_UTC_NOW } from "@/lib/db/utc-now";
 import { Prisma } from "@prisma/client";
@@ -17,7 +19,6 @@ import { shellQuote } from "@/lib/shell-quote";
 import { resolveTaskDrive } from "./destination";
 import { getDownloadTargetRelativePath, resolveDownloadTargetPath } from "./target-path";
 import { parseTransferManifest, relayCleanupConfirmed, relayMetadataGid } from "./transfer-manifest";
-import { t } from "@/lib/i18n/service-translations";
 
 /** Terminal rows are the durable cleanup queue. The receipt is committed last, after all side effects. */
 export async function reconcileTerminalRelay(id: string) {
@@ -139,12 +140,12 @@ let cleanupCursor = "";
 export async function sweepTerminalRelays() {
   const now = Date.now();
   await prisma.$executeRaw`
-    UPDATE download_tasks SET status = 'FAILED', "updatedAt" = ${DB_UTC_NOW}, "errorMessage" = ${t("backend.downloads.relayPausedTooLong")}
+    UPDATE download_tasks SET status = 'FAILED', "updatedAt" = ${DB_UTC_NOW}, "errorMessage" = ${encodeStructuredMessage({ code: "backend.downloads.relayPausedTooLong" })}
     WHERE status = 'PENDING' AND "aria2Gid" IS NOT NULL AND
       CASE WHEN jsonb_typeof("transferManifest"->'pausedUntil') = 'number'
         THEN ("transferManifest"->>'pausedUntil')::numeric <= ${now} ELSE true END`;
   await prisma.$executeRaw`
-    UPDATE download_tasks d SET status = 'FAILED', "updatedAt" = ${DB_UTC_NOW}, "errorMessage" = ${t("backend.downloads.reconcile.relayInterrupted")}
+    UPDATE download_tasks d SET status = 'FAILED', "updatedAt" = ${DB_UTC_NOW}, "errorMessage" = ${encodeStructuredMessage({ code: "backend.downloads.reconcile.relayInterrupted" })}
     WHERE status = 'RUNNING' AND (d."relayMode" OR d."aria2Gid" IS NOT NULL)
       AND (CASE WHEN jsonb_typeof(d."transferManifest"->'deadline') = 'number'
         THEN (d."transferManifest"->>'deadline')::numeric <= ${now}
@@ -159,6 +160,6 @@ export async function sweepTerminalRelays() {
   cleanupCursor = rows.length === 20 ? rows.at(-1)!.id : "";
   for (const row of rows) {
     try { await reconcileTerminalRelay(row.id); }
-    catch (error) { logError("[DownloadReconcile] terminal relay cleanup pending", error); }
+    catch (error) { logError("[DownloadReconcile] terminal relay cleanup pending", error instanceof Error ? localizeStoredSentence(error.message, "en") : error); }
   }
 }

@@ -1,3 +1,4 @@
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { Prisma } from "@prisma/client";
 import { removeDownload } from "@/lib/aria2/service";
 import { auditUserAction } from "@/lib/auth/audit-log";
@@ -45,7 +46,7 @@ export async function cancelDownloadTask(session: SessionPayload, taskId: string
     throw new DownloadOutcomeError("CONFLICT", t("apiDownloads.taskNoLongerActive", locale));
   }
 
-  const reason = t("apiDownloads.userCancelled", locale);
+  const reason = encodeStructuredMessage({ code: "apiDownloads.userCancelled" });
   const finishCancel = async () => {
     await auditUserAction(session.userId, "download.cancel", {
       taskId,

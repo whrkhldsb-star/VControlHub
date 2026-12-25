@@ -1,3 +1,4 @@
+import { localizeStoredSentence } from "@/lib/i18n/stored-sentences";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -28,7 +29,7 @@ const aria2 = {
   addUri: vi.fn(async (_urls: string[], options: Record<string, string>) => options.gid),
   removeDownload: vi.fn(async () => undefined),
   tellStatus: vi.fn(async () => ({ status: "complete", completedLength: "0", totalLength: "0", downloadSpeed: "0" })),
-  getPublicAria2Error: vi.fn(() => "aria2 error"),
+  publicAria2ErrorCode: vi.fn(() => "backend.aria2.startFailed"),
 };
 vi.mock("@/lib/downloads/redirect-chain", () => ({
   resolveDownloadRedirects: vi.fn(async (url: string) => ({ ok: true, url })),
@@ -220,9 +221,9 @@ describe("executeDirectDownload claim ordering", () => {
     await executeDirectDownload({ taskId: "offline", server, url: "https://fixture.invalid/file", targetPath: "/data/target", fileName: "file", sourceResolution: { hostname: "fixture.invalid", address: "192.0.2.1", port: 443 } });
     const { data } = prismaMock.downloadTask.updateMany.mock.calls.at(-1)![0];
     expect(data.status).toBe("FAILED");
-    expect(data.errorMessage).toMatch(/目标服务器.*SSH.*端口.*防火墙/);
-    if (code === "ETIMEDOUT") expect(data.errorMessage).toContain("超时");
-    expect(data.errorMessage).not.toMatch(/internal\.example|服务器日志/);
+    expect(localizeStoredSentence(data.errorMessage, "zh")).toMatch(/目标服务器.*SSH.*端口.*防火墙/);
+    if (code === "ETIMEDOUT") expect(localizeStoredSentence(data.errorMessage, "zh")).toContain("超时");
+    expect(localizeStoredSentence(data.errorMessage, "zh")).not.toMatch(/internal\.example|服务器日志/);
     expect(ssh.execRemoteCommand).not.toHaveBeenCalled();
   });
 
@@ -231,7 +232,7 @@ describe("executeDirectDownload claim ordering", () => {
     await executeDirectDownload({ taskId: "source", server, url: "https://fixture.invalid/file", targetPath: "/data/target", fileName: "file", sourceResolution: { hostname: "fixture.invalid", address: "192.0.2.1", port: 443 } });
     const { data } = prismaMock.downloadTask.updateMany.mock.calls.at(-1)![0];
     expect(data.status).toBe("FAILED");
-    expect(data.errorMessage).not.toMatch(/private source|SSH/);
+    expect(localizeStoredSentence(data.errorMessage, "zh")).not.toMatch(/private source|SSH/);
   });
 
   it.each(["", "1234"])("recovers a reserved direct launch from the original start receipt %j", async receipt => {

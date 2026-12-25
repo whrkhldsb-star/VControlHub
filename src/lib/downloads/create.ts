@@ -1,3 +1,4 @@
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { z } from "zod";
 import { auditUserAction } from "@/lib/auth/audit-log";
 import { sessionHasPermission } from "@/lib/auth/authorization";
@@ -167,7 +168,7 @@ export async function createDownloadTasks(
             targetPath: resolvedTargetPath,
             fileName: taskFileName,
             status: "PENDING",
-            progress: relayMode ? t("apiDownloads.progressRelay", locale) : t("apiDownloads.progressDirect", locale),
+            progress: relayMode ? encodeStructuredMessage({ code: "apiDownloads.progressRelay" }) : encodeStructuredMessage({ code: "apiDownloads.progressDirect" }),
             relayMode,
             createdBy: session.userId,
             category: category || null,

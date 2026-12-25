@@ -327,7 +327,7 @@ describe("download execution durable job worker", () => {
       expect(executeDirectDownloadMock).not.toHaveBeenCalled();
       expect(executeAria2RelayDownloadMock).not.toHaveBeenCalled();
       expect(prisma.downloadTask.updateMany).toHaveBeenCalledWith(expect.objectContaining({
-        data: { status: "FAILED", errorMessage: expect.stringMatching(/SSH/) },
+        data: { status: "FAILED", errorMessage: expect.stringContaining("backend.downloads.storageEndpointMismatch") },
       }));
     });
 
@@ -448,7 +448,7 @@ describe("download execution durable job worker", () => {
       expect(failJobTerminalMock).toHaveBeenCalledWith(
         "job-dl-1",
         expect.stringContaining(":download-execution:"),
-        expect.stringContaining("taskId"),
+        expect.stringContaining("backend.stored.downloadInvalid"),
         { attempts: 1 },
       );
       expect(executeDirectDownloadMock).not.toHaveBeenCalled();
@@ -615,7 +615,7 @@ describe("download execution durable job worker", () => {
       expect(await runDownloadExecutionJobWorkerOnce()).toBe(true);
       expect(executeDirectDownloadMock).not.toHaveBeenCalled();
       expect(failJobTerminalMock).toHaveBeenCalledWith(
-        "job-dl-1", expect.any(String), "Download executor no longer owns this task", expect.anything(),
+        "job-dl-1", expect.any(String), expect.stringContaining("backend.stored.downloadReassigned"), expect.anything(),
       );
     });
 
@@ -691,11 +691,6 @@ describe("download execution durable job worker", () => {
 
     it("fails the job terminally when the dispatch path throws but the business row already terminal", async () => {
       claimNextJobMock.mockResolvedValueOnce(makeJob());
-      // First findUnique: load before dispatch. Returns a PENDING row so
-      // the worker passes the idempotency guard and enters the dispatch
-      // path. Second findUnique: load after the throw. Returns FAILED —
-      // the execute* helper must have caught the error and recorded it
-      // before throwing.
       prismaDownloadTaskFindUniqueMock
         .mockResolvedValueOnce(makeTaskRow())
         .mockResolvedValueOnce({

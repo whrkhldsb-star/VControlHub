@@ -95,14 +95,18 @@ export function buildAria2SpawnArgs(confPath: string): string[] {
 }
 
 
-export function getPublicAria2Error(error: unknown, locale: Locale = "zh"): string {
-  if (error instanceof Error && "code" in error && error.code === "ENOENT") return t("backend.aria2.missingBinary", locale);
+export function publicAria2ErrorCode(error: unknown) {
+  if (error instanceof Error && "code" in error && error.code === "ENOENT") return "backend.aria2.missingBinary";
   if (error instanceof Aria2DaemonError) {
     return error.code === "ARIA2_RPC_SECRET"
-      ? t("backend.aria2.rpcSecretMissing", locale)
-      : t("backend.aria2.managedDaemonUnreachable", locale);
+      ? "backend.aria2.rpcSecretMissing"
+      : "backend.aria2.managedDaemonUnreachable";
   }
-  return t("backend.aria2.startFailed", locale);
+  return "backend.aria2.startFailed";
+}
+
+export function getPublicAria2Error(error: unknown, locale: Locale = "zh"): string {
+  return t(publicAria2ErrorCode(error), locale);
 }
 
 /* ── Aria2 RPC Types ──────────────────────────────────────── */
