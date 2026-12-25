@@ -6,7 +6,7 @@
  */
 
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import { teamWhere } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { BusinessError, NotFoundError } from "@/lib/errors";
 import { createdBeforeCursor } from "@/lib/http/page-cursor";
@@ -66,9 +66,7 @@ export function parseToolCall(tc: AiToolCall): ParsedToolCall | null {
 
 export async function rejectHostedAction(actionId: string, actor: HostedActionSession, reason?: string) {
   const canApprove = sessionHasPermission(actor, "ai:action:approve");
-  const approvalScope = actor.currentTeamId
-    ? { teamId: actor.currentTeamId }
-    : teamWhere(sessionForTeamScope(actor)!);
+  const approvalScope = activeCustomerTeamWhere(sessionForTeamScope(actor)!);
   // Scope approvers to the selected customer; requesters may only cancel self.
   const where = canApprove
     ? { id: actionId, status: "PENDING_APPROVAL" as const, ...approvalScope }
@@ -95,7 +93,7 @@ export async function rejectHostedAction(actionId: string, actor: HostedActionSe
       const action = await tx.aiHostedAction.findFirst({
         where: canApprove
           ? { id: actionId, ...approvalScope }
-          : { id: actionId, requesterId: actor.userId },
+          : { id: actionId, requesterId: actor.userId, ...approvalScope },
       });
       if (!action) {
         if (canApprove) throw new NotFoundError(t("backend.ai.actionNotFoundOrNotAuthorizedToApprove"));
@@ -104,7 +102,7 @@ export async function rejectHostedAction(actionId: string, actor: HostedActionSe
       throw new BusinessError(canApprove ? t("backend.ai.actionIsNotPendingApproval") : t("backend.ai.actionIsNotPendingConfirmation"));
     }
     const action = await tx.aiHostedAction.findUniqueOrThrow({
-      where: { id: actionId },
+      where: { id: actionId, ...approvalScope },
     });
     await persistHostedToolOutcome(action, {
       success: false,
@@ -119,7 +117,7 @@ export async function rejectHostedAction(actionId: string, actor: HostedActionSe
 
 function pendingActionScope(session: HostedActionSession) {
   return { status: "PENDING_APPROVAL" as const, requesterId: session.userId,
-    conversation: { teamId: session.currentTeamId ?? null }, ...teamWhere(sessionForTeamScope(session)!) };
+    conversation: { teamId: session.currentTeamId ?? null }, ...activeCustomerTeamWhere(sessionForTeamScope(session)!) };
 }
 
 export async function getPendingActions(session: HostedActionSession, page?: { after?: string; take: number }) {

@@ -109,7 +109,7 @@ describe("AI hosted action approvals", () => {
     await approveHostedAction("action_1", approver);
 
     expect(prismaMock.aiHostedAction.findFirst).toHaveBeenCalledWith({
-      where: { id: "action_1", teamId: "team_a" },
+      where: { id: "action_1", teamId: "team_a", team: { deletedAt: null } },
     });
     expect(prismaMock.aiHostedAction.updateMany).toHaveBeenCalledWith({
       where: expect.objectContaining({ id: "action_1", status: "PENDING_APPROVAL", teamId: "team_a", params: action.params }),
@@ -235,7 +235,7 @@ describe("AI hosted action approvals", () => {
     ).rejects.toThrow(/not found|不存在|authorized|无权/i);
 
     expect(prismaMock.aiHostedAction.findFirst).toHaveBeenCalledWith({
-      where: { id: "foreign_action", teamId: "team_a" },
+      where: { id: "foreign_action", teamId: "team_a", team: { deletedAt: null } },
     });
     expect(prismaMock.aiHostedAction.updateMany).not.toHaveBeenCalled();
     expect(commandServiceMock.createCommandRequest).not.toHaveBeenCalled();
@@ -253,7 +253,7 @@ describe("AI hosted action approvals", () => {
     );
 
     expect(prismaMock.aiHostedAction.updateMany).toHaveBeenCalledWith({
-      where: { id: "action_1", status: "PENDING_APPROVAL", teamId: "team_a" },
+      where: { id: "action_1", status: "PENDING_APPROVAL", teamId: "team_a", team: { deletedAt: null } },
       data: expect.objectContaining({ status: "REJECTED", approverId: "approver_a" }),
     });
   });
@@ -764,7 +764,7 @@ describe("AI hosted action approvals", () => {
       where: { id: "action_1", status: "PENDING_APPROVAL", requesterId: "user_1", teamId: { in: [] }, AND: { teamId: { in: [] } } },
       data: expect.objectContaining({ status: "REJECTED", approverId: "user_1", errorMessage: "User rejected" }),
     });
-    expect(prismaMock.aiHostedAction.findUniqueOrThrow).toHaveBeenCalledWith({ where: { id: "action_1" } });
+    expect(prismaMock.aiHostedAction.findUniqueOrThrow).toHaveBeenCalledWith({ where: { id: "action_1", teamId: { in: [] }, AND: { teamId: { in: [] } } } });
   });
 
   it("executes list_backups without requiring a bound server", async () => {
@@ -875,7 +875,7 @@ describe("AI hosted action approvals", () => {
     });
 
     expect(prismaMock.aiHostedAction.updateMany).toHaveBeenCalledWith({
-      where: { id: "action_cron", status: "PENDING_APPROVAL", teamId: "team_a", createdAt: { gte: expect.any(Date) } },
+      where: { id: "action_cron", status: "PENDING_APPROVAL", teamId: "team_a", team: { deletedAt: null }, createdAt: { gte: expect.any(Date) } },
       data: expect.objectContaining({
         status: "EXECUTING",
         approverId: "operator_1",
@@ -1175,7 +1175,7 @@ describe("AI hosted action approvals", () => {
     prismaMock.aiHostedAction.findMany.mockResolvedValue([]);
     await getPendingActions({ userId: "user_1", roles: ["admin"], currentTeamId: "team_a" });
     expect(prismaMock.aiHostedAction.findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { status: "PENDING_APPROVAL", requesterId: "user_1", teamId: "team_a", conversation: { teamId: "team_a" } },
+      where: { status: "PENDING_APPROVAL", requesterId: "user_1", teamId: "team_a", team: { deletedAt: null }, conversation: { teamId: "team_a" } },
     }));
   });
 

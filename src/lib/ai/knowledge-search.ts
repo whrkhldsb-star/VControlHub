@@ -1,7 +1,7 @@
 import { getRuntimeSettingNumber } from "@/lib/settings/runtime";
 import { Prisma } from "@prisma/client";
 import type { SessionPayload } from "@/lib/auth/session";
-import { rawTeamScope, teamWhere } from "@/lib/auth/team-scope";
+import { rawActiveCustomerScope, activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import {
@@ -53,8 +53,7 @@ async function rankKnowledgeCandidateIds(scope: Prisma.Sql, query: string, token
     FROM knowledge_chunks c
     JOIN knowledge_documents d ON d.id = c."documentId"
     JOIN knowledge_bases b ON b.id = c."knowledgeBaseId" AND b.id = d."knowledgeBaseId"
-    JOIN teams owner ON owner.id = b."teamId" AND owner."deletedAt" IS NULL
-    WHERE b."isActive" AND ${scope}
+    WHERE b."isActive" AND b."teamId" IS NOT NULL AND ${scope}
       AND d.status = 'READY'
       AND (${anyTerm})
     ORDER BY (${score}) DESC, c."createdAt" DESC, c.id ASC
@@ -84,16 +83,16 @@ export async function searchKnowledge(input: {
   const tokens = tokenizeQuery(query);
   if (tokens.length === 0 && query.length < 2) return [];
 
-  const team = teamWhere(input.session);
-  const filters = [rawTeamScope(input.session, Prisma.sql`b."teamId"`)];
+  const team = { teamId: { not: null }, ...activeCustomerTeamWhere(input.session) };
+  const filters = [rawActiveCustomerScope(input.session, Prisma.sql`b."teamId"`)];
   if (input.knowledgeBaseId) filters.push(Prisma.sql`b.id = ${input.knowledgeBaseId}`);
   const candidateIds = await rankKnowledgeCandidateIds(Prisma.join(filters, " AND "), query, tokens);
   if (candidateIds.length === 0) return [];
   const candidates = await prisma.knowledgeChunk.findMany({
     where: {
       id: { in: candidateIds },
-      knowledgeBase: { isActive: true, team: { deletedAt: null }, ...team, ...(input.knowledgeBaseId ? { id: input.knowledgeBaseId } : {}) },
-      document: { status: "READY", knowledgeBase: { isActive: true, team: { deletedAt: null }, ...team } },
+      knowledgeBase: { isActive: true, ...team, ...(input.knowledgeBaseId ? { id: input.knowledgeBaseId } : {}) },
+      document: { status: "READY", knowledgeBase: { isActive: true, ...team } },
     },
     include: {
       knowledgeBase: { select: { name: true } },

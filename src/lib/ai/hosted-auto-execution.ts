@@ -2,7 +2,7 @@ import type { AiAutomationMode } from "@prisma/client";
 import { auditAssistantAction } from "@/lib/auth/audit-log";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { verifiedBearerTokenId } from "@/lib/auth/bearer-token";
-import { teamWhere } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import type { CommandRiskLevel } from "@/lib/command/risk-classifier";
 import { createCommandRequest } from "@/lib/command/service";
 import { BusinessError } from "@/lib/errors";
@@ -57,9 +57,7 @@ export async function executeAutoHostedCommandAction(input: {
   const prepared = await prepareHostedCommand(action, params, session.userId, session.currentTeamId);
   const { payload: commandRequestPayload, reviewedCommand } = prepared;
 
-  const actionScope = session.currentTeamId
-    ? { teamId: session.currentTeamId }
-    : teamWhere(sessionForTeamScope(session)!);
+  const actionScope = activeCustomerTeamWhere(sessionForTeamScope(session)!);
   const claimed = await claimPendingHostedAction(action, session, { ...prepared.where, ...actionScope }, "EXECUTING", {
     effectiveRisk: input.effectiveRisk,
     riskReasons: input.riskReasons,

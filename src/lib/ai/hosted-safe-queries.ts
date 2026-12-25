@@ -8,7 +8,7 @@ import { Prisma, type CommandTemplate } from "@prisma/client";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import type { KnowledgeBudget } from "./knowledge";
 import type { SessionPayload } from "@/lib/auth/session";
-import { activeCustomerTeamWhere, rawTeamScope, seesAllCustomers, serverTeamWhere } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere, rawActiveCustomerScope, seesAllCustomers, serverTeamWhere } from "@/lib/auth/team-scope";
 import { redactTemplateBody } from "@/lib/command-template/visibility";
 import { prisma } from "@/lib/db";
 import { t, type Locale } from "@/lib/i18n/service-translations";
@@ -226,12 +226,12 @@ export async function executeServerlessQuery(
     await seedBuiltinTemplates();
     const query = typeof action.params.query === "string" ? action.params.query.trim() : "";
     const pattern = `%${escapeLikeLiteral(query)}%`;
-    const tenant = rawTeamScope(scope, Prisma.sql`c."teamId"`);
+    const tenant = rawActiveCustomerScope(scope, Prisma.sql`c."teamId"`);
     const match = query ? Prisma.sql`AND (c.name ILIKE ${pattern} OR c.description ILIKE ${pattern}
       OR EXISTS (SELECT 1 FROM unnest(c.tags) AS tag WHERE tag ILIKE ${pattern}))` : Prisma.empty;
     const filtered = await prisma.$queryRaw<CommandTemplate[]>`
-      SELECT c.* FROM command_templates c LEFT JOIN teams owner ON owner.id = c."teamId"
-      WHERE (c."isBuiltin" OR (owner.id IS NOT NULL AND owner."deletedAt" IS NULL AND ${tenant})) ${match}
+      SELECT c.* FROM command_templates c
+      WHERE (c."isBuiltin" OR (c."teamId" IS NOT NULL AND ${tenant})) ${match}
       ORDER BY c."isBuiltin" DESC, c.name, c.id LIMIT 100`;
     return {
       success: true,

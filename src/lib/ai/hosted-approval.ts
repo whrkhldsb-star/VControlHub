@@ -1,6 +1,6 @@
 import { auditUserAction } from "@/lib/auth/audit-log";
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import { teamWhere } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import type { CommandDecisionSource } from "@/lib/command/approval-policy";
 import { inlineCommandDecision } from "@/lib/command/inline-approval";
 import { aiCommandCapabilities, mayReviewCommandRequest } from "@/lib/command/review-scope";
@@ -69,10 +69,7 @@ export async function approveHostedAction(
 
   // An approver acts inside the selected customer. Platform administrators with
   // no selected customer retain the explicit global recovery path for legacy rows.
-  const approvalScope = approver.currentTeamId
-    ? { teamId: approver.currentTeamId }
-    : teamWhere(sessionForTeamScope(approver)!);
-  const actionScope = approvalScope;
+  const actionScope = activeCustomerTeamWhere(sessionForTeamScope(approver)!);
   const action = await prisma.aiHostedAction.findFirst({
     where: { id: actionId, ...actionScope },
   });
@@ -206,9 +203,7 @@ export async function confirmHostedAction(
   requester: HostedActionSession,
   options?: ConfirmHostedActionOptions,
 ): Promise<HostedCommandDecisionResult | void> {
-  const actionScope = requester.currentTeamId
-    ? { teamId: requester.currentTeamId }
-    : teamWhere(sessionForTeamScope(requester)!);
+  const actionScope = activeCustomerTeamWhere(sessionForTeamScope(requester)!);
   const action = await prisma.aiHostedAction.findFirst({
     where: { id: actionId, requesterId: requester.userId, ...actionScope },
   });

@@ -10,7 +10,7 @@
 
 import { apiCopy } from "@/lib/i18n/api-copy";
 import type { SessionPayload } from "@/lib/auth/session";
-import { seesAllCustomers, teamCreateData, teamWhere } from "@/lib/auth/team-scope";
+import { seesAllCustomers, teamCreateData, activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { BusinessError, NotFoundError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
@@ -48,7 +48,7 @@ export async function listKnowledgeBases(session: KnowledgeSession) {
   const PAGE = 100;
   // Disabled bases are listed too (the page marks them and offers to enable them again): filtered out, a base
   // that was switched off could never be switched back on. Retrieval and ingestion still require an active one.
-  const where = { team: { deletedAt: null }, ...teamWhere(session) };
+  const where = { teamId: { not: null }, ...activeCustomerTeamWhere(session) };
   const bases = [];
   let cursor: { id: string } | undefined;
   do {
@@ -112,7 +112,7 @@ export async function getKnowledgeBase(
   return prisma.knowledgeBase.findFirst({
     where: {
       id,
-      team: { deletedAt: null }, ...teamWhere(session),
+      teamId: { not: null }, ...activeCustomerTeamWhere(session),
     },
     include: {
       documents: {
@@ -140,7 +140,7 @@ export async function deleteKnowledgeBase(id: string, session: KnowledgeSession)
   const existing = await getKnowledgeBase(id, session);
   if (!existing) throw new NotFoundError(t("backend.ai.knowledgeBaseNotFound"));
   const deleted = await prisma.knowledgeBase.deleteMany({
-    where: { id, team: { deletedAt: null }, ...teamWhere(session) },
+    where: { id, teamId: { not: null }, ...activeCustomerTeamWhere(session) },
   });
   if (deleted.count === 0) throw new NotFoundError(t("backend.ai.knowledgeBaseNotFound"));
   return { id };
@@ -210,7 +210,7 @@ export async function updateKnowledgeBase(
   }
   if (input.description !== undefined) data.description = input.description?.trim() || null;
   if (input.isActive !== undefined) data.isActive = input.isActive;
-  const where = { id, team: { deletedAt: null }, ...teamWhere(session) };
+  const where = { id, teamId: { not: null }, ...activeCustomerTeamWhere(session) };
   if (Object.keys(data).length > 0) {
     const updated = await prisma.knowledgeBase.updateMany({ where, data });
     if (!updated.count) throw new NotFoundError(t("backend.ai.knowledgeBaseNotFound"));
@@ -223,7 +223,7 @@ export async function updateKnowledgeBase(
 /** One document with its content, for viewing and editing (the list carries no content). */
 export async function getKnowledgeDocument(documentId: string, session: KnowledgeSession) {
   const document = await prisma.knowledgeDocument.findFirst({
-    where: { id: documentId, knowledgeBase: { team: { deletedAt: null }, ...teamWhere(session) } },
+    where: { id: documentId, knowledgeBase: { teamId: { not: null }, ...activeCustomerTeamWhere(session) } },
     select: {
       id: true, knowledgeBaseId: true, title: true, sourceType: true, content: true, contentHash: true, status: true,
       chunkCount: true, createdAt: true, updatedAt: true,
@@ -294,7 +294,7 @@ export async function updateKnowledgeDocument(
 
 export async function deleteKnowledgeDocument(documentId: string, session: KnowledgeSession) {
   const deleted = await prisma.knowledgeDocument.deleteMany({
-    where: { id: documentId, knowledgeBase: { team: { deletedAt: null }, ...teamWhere(session) } },
+    where: { id: documentId, knowledgeBase: { teamId: { not: null }, ...activeCustomerTeamWhere(session) } },
   });
   if (!deleted.count) throw new NotFoundError(t("backend.ai.documentNotFound"));
   return { id: documentId };

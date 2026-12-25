@@ -15,7 +15,7 @@
  */
 import type { Prisma } from "@prisma/client";
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import { serverTeamWhere, teamWhere, type TeamSession } from "@/lib/auth/team-scope";
+import { serverTeamWhere, activeCustomerTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { canReadTemplateBody } from "@/lib/command-template/visibility";
 import { prisma } from "@/lib/db";
 import { projectScheduledTask } from "@/lib/scheduled-task/visibility";
@@ -385,7 +385,7 @@ export async function loadVisibleKnowledgeBases(
   if (wanted.length === 0) return new Set();
   if (!sessionHasPermission(session, "ai:chat")) return new Set();
   const rows = await db.knowledgeBase.findMany({
-    where: { id: { in: wanted }, team: { deletedAt: null }, ...teamWhere(teamScope(session)) },
+    where: { id: { in: wanted }, teamId: { not: null }, ...activeCustomerTeamWhere(teamScope(session)) },
     select: { id: true },
   });
   return new Set(rows.map((row) => row.id));

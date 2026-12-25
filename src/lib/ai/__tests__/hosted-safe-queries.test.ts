@@ -295,7 +295,7 @@ describe("executeServerlessQuery", () => {
         { id: "c2", name: "disk usage", description: null, command: "df -h", rollbackCommand: null, variables: [], tags: [], isBuiltin: true },
       ]);
       await call("list_command_templates");
-      expect(mocks.queryTemplates.mock.calls[0]?.[0].join("")).toContain('owner."deletedAt" IS NULL');
+      expect(mocks.queryTemplates.mock.calls[0]?.[1].text).toContain('owner."deletedAt" IS NOT NULL');
       mocks.queryTemplates.mockResolvedValue([{ id: "c1" }]);
       const res = (await call("list_command_templates", { query: "NGINX" })) as { data: { count: number } };
       expect(res.data.count).toBe(1);

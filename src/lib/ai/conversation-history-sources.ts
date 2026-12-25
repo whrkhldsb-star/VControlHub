@@ -1,5 +1,5 @@
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import { teamWhere, type TeamSession } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { MESSAGE_TAKE, type loadOwnedConversation } from "./conversation-access";
 import { collectHostedActionServerIds } from "./hosted-snapshot";
@@ -210,7 +210,7 @@ export async function historyDisclosure(
     const customerBases = { ...(conv.teamId ? { teamId: conv.teamId } : {}), team: { deletedAt: null } };
     const [total, readable] = await Promise.all([
       prisma.knowledgeBase.count({ where: customerBases }),
-      prisma.knowledgeBase.count({ where: { AND: [customerBases, teamWhere(session)] } }),
+      prisma.knowledgeBase.count({ where: { AND: [customerBases, activeCustomerTeamWhere(session)] } }),
     ]).catch(() => [1, 0]);
     legacyKnowledgeReadable = total === readable;
   }

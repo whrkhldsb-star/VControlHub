@@ -20,7 +20,7 @@ import type { AiHostedAction } from "@prisma/client";
 
 import { auditUserAction } from "@/lib/auth/audit-log";
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import { serverTeamWhere, teamWhere } from "@/lib/auth/team-scope";
+import { serverTeamWhere, activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import { lockForTransaction } from "@/lib/concurrency/advisory-lock";
 import { createCommandSchema } from "@/lib/command/schema";
 import { classifyCommandRisk, maxRiskLevel } from "@/lib/command/risk-classifier";
@@ -69,7 +69,7 @@ export async function requestConfigRollback(
   const missing = missingHostedPermission(session, "rollback_config");
   if (missing) throw new ForbiddenError(t("backend.ai.permissionDenied.required", { permission: missing }));
   const scope = sessionForTeamScope(session)!;
-  const actionScope = session.currentTeamId ? { teamId: session.currentTeamId } : teamWhere(scope);
+  const actionScope = activeCustomerTeamWhere(scope);
 
   // The requester's own change, or (for a platform administrator or an approver who may manage servers) anyone's
   // in the selected customer.
@@ -149,12 +149,13 @@ export async function requestConfigRollback(
       // One rollback of a change at a time: concurrent clicks wait here, then find the open one.
       await lockForTransaction(tx, CONFIG_ROLLBACK_LOCK_NAMESPACE, source.id);
       const live = await tx.aiHostedAction.findFirst({
-        where: { id: source.id, status: "COMPLETED", ...requesterScope },
+        where: { id: source.id, status: "COMPLETED", ...requesterScope, ...actionScope },
         select: { id: true },
       });
       if (!live) throw new BusinessError(t("backend.ai.rollbackSourceNotApplied"));
       const open = await tx.aiHostedAction.findFirst({
         where: {
+          ...actionScope,
           conversationId: source.conversationId,
           actionType: "rollback_config",
           status: { in: [...OPEN_STATUSES] },

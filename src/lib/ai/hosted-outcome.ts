@@ -1,6 +1,6 @@
 import type { CommandRequestStatus } from "@prisma/client";
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import { serverTeamWhere, teamWhere } from "@/lib/auth/team-scope";
+import { serverTeamWhere, activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import { isOutcomeUnknown } from "@/lib/command/dispatch-evidence";
 import { maskCommandOutput } from "@/lib/command/output-masker";
 import { COMMAND_DETAIL_OUTPUT_TAIL_CHARS, fetchTargetOutputTails } from "@/lib/command/target-output";
@@ -43,9 +43,7 @@ export {
 export async function getHostedActionLiveStatus(actionId: string, session: HostedActionSession) {
   const teamScope = sessionForTeamScope(session);
   if (!teamScope) return null;
-  const actionScope = session.currentTeamId
-    ? { teamId: session.currentTeamId }
-    : teamWhere(teamScope);
+  const actionScope = activeCustomerTeamWhere(teamScope);
   const action = await prisma.aiHostedAction.findFirst({
     where: {
       id: actionId,
@@ -101,6 +99,7 @@ export async function getHostedActionLiveStatus(actionId: string, session: Hoste
     const cmdRow = await prisma.commandRequest.findFirst({
       where: {
         id: linkedCommandId,
+        AND: actionScope,
         teamId: action.teamId,
         requesterId: session.userId,
       },
@@ -184,7 +183,7 @@ export async function getHostedActionLiveStatus(actionId: string, session: Hoste
   // Reload the action if projection just transitioned it to terminal.
   const latest =
     linkedCommandId && !disclosure.sourceHidden && NON_TERMINAL_ACTION_STATUSES.includes(action.status)
-      ? (await prisma.aiHostedAction.findUnique({ where: { id: action.id } })) ?? action
+      ? (await prisma.aiHostedAction.findUnique({ where: { id: action.id, ...actionScope } })) ?? action
       : action;
 
   const effectiveVisibleIds = canReadServers ? visibleServerIds : new Set<string>();
