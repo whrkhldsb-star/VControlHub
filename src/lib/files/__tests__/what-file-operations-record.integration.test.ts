@@ -10,6 +10,7 @@ import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 import { createStorageFolder } from "../create-folder";
 import { executeDeleteFile } from "../delete-operation";
+import { cancelFileOperation, enqueueFileOperation, listFileOperations } from "../operation-requests";
 import { permanentlyDeleteEntry, restoreRecycledEntry } from "../recycle-operations";
 import { renameFileEntry } from "../rename-operation";
 
@@ -61,6 +62,25 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("what file o
     ]));
     expect(records.every(record => record.teamId === id)).toBe(true);
   }, 120_000);
+
+  it("queues a job under the customer whose files it touches, so that it leaves with that customer", async () => {
+    const entry = await prisma.fileEntry.create({ data: { storageNodeId: nodeId, name: "queued.txt", relativePath: "queued.txt", entryType: "FILE", size: BigInt(6) } });
+    const request = { requestId: randomUUID(), action: "delete" as const, fileEntryIds: [entry.id], targetDir: ".", policy: "rename" as const };
+    const job = await enqueueFileOperation(session, request, "en");
+    expect(await enqueueFileOperation(session, request, "en")).toEqual(job);
+    expect((await prisma.job.findUniqueOrThrow({ where: { id: job.id } })).teamId).toBe(id);
+    const listed = async () => (await listFileOperations(session)).jobs.map(row => row.id);
+    expect(await listed()).toContain(job.id);
+    await prisma.team.update({ where: { id }, data: { deletedAt: new Date() } });
+    try {
+      expect(await listed()).not.toContain(job.id);
+      await expect(cancelFileOperation(session, job.id)).rejects.toMatchObject({ status: 404 });
+    } finally {
+      await prisma.team.update({ where: { id }, data: { deletedAt: null } });
+    }
+    expect(await cancelFileOperation(session, job.id)).toEqual({ requested: true });
+    await prisma.job.delete({ where: { id: job.id } });
+  }, 60_000);
 
   it("gives a renamed file the type of its new name, as a listing would", async () => {
     await writeFile(join(root, "clip.dat"), "clip");

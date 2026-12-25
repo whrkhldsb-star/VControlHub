@@ -1,7 +1,7 @@
 import { localizeStoredSentence, localizeStoredText } from "@/lib/i18n/stored-sentences";
 import { isUniqueViolation, prisma } from "@/lib/db";
 import type { Prisma } from "@prisma/client";
-import { activeCustomerTeamWhere, liveCustomerRowsWhere } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere, liveCustomerRowsWhere, lockLiveCustomer } from "@/lib/auth/team-scope";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { assertStorageAccess, indexedAncestors, isCaseInsensitiveStorageNode, normalizeStorageTargetDirectory, storageAccessDeniedCopy } from "@/lib/storage";
 import { isStorageDriverName } from "@/lib/storage/client";
@@ -29,7 +29,7 @@ export async function enqueueFileOperation(session: SessionPayload, body: FileOp
     const requestedIds = saved.requestedFileEntryIds ?? saved.fileEntryIds;
     return (
       job.createdBy === session.userId &&
-      job.teamId === (session.currentTeamId ?? null) &&
+      (!session.currentTeamId || job.teamId === session.currentTeamId) &&
       job.type === FILE_OPERATION_JOB_TYPE &&
       saved.action === body.action &&
       saved.targetDir === body.targetDir &&
@@ -56,7 +56,7 @@ export async function enqueueFileOperation(session: SessionPayload, body: FileOp
     select: {
       id: true,
       storageNodeId: true,
-      storageNode: { select: { driver: true, basePath: true, server: { select: { operatingSystem: true } } } },
+      storageNode: { select: { teamId: true, driver: true, basePath: true, server: { select: { operatingSystem: true } } } },
       relativePath: true,
       entryType: true,
     },
@@ -65,7 +65,8 @@ export async function enqueueFileOperation(session: SessionPayload, body: FileOp
     throw new NotFoundError(apiCopy("apiCopy.files.op.unavailable"));
   const crossing = body.action !== "delete" && body.targetNodeId
     ? entries.filter(entry => entry.storageNodeId !== body.targetNodeId) : [];
-  if (crossing.length && body.targetNodeId) await assertTransferTarget(session, { ...body, targetNodeId: body.targetNodeId }, crossing);
+  const targetTeams = crossing.length && body.targetNodeId
+    ? [await assertTransferTarget(session, { ...body, targetNodeId: body.targetNodeId }, crossing)] : [];
   for (let offset = 0; offset < entries.length; offset += 20) {
     const slice = entries.slice(offset, offset + 20);
     const ops: Array<"read" | "write" | "delete"> =
@@ -108,6 +109,10 @@ export async function enqueueFileOperation(session: SessionPayload, body: FileOp
       return !paths || !indexedAncestors(keyOf(entry)).slice(0, -1).some(parent => paths.has(parent));
     })
     .map((entry) => entry.id);
+  // The customer whose files these are, also in the view of all customers: the job goes with the customer when that one
+  // is archived. Files of several customers belong to none.
+  const owners = new Set([...entries.map((entry) => entry.storageNode.teamId), ...targetTeams]);
+  const teamId = owners.size === 1 ? [...owners][0]! : session.currentTeamId;
   const payload = {
     ...body,
     locale,
@@ -118,6 +123,7 @@ export async function enqueueFileOperation(session: SessionPayload, body: FileOp
     ),
   };
   const job = await prisma.$transaction(async (tx) => {
+    if (teamId) await lockLiveCustomer(tx, teamId);
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(45087, ${hashToInt32(body.requestId)})`;
     const existing = await tx.job.findUnique({ where: request });
     if (existing) {
@@ -143,7 +149,7 @@ export async function enqueueFileOperation(session: SessionPayload, body: FileOp
         title: `${body.action} ${ids.length}`,
         payload,
         createdBy: session.userId,
-        teamId: session.currentTeamId,
+        teamId,
         // A copy to another node survives a worker restart: the next attempt goes on where it stopped.
         maxAttempts: crossing.length ? 3 : 1,
         targetStorageNodeId: crossing.length ? body.targetNodeId : entries[0]?.storageNodeId,
@@ -160,23 +166,25 @@ export async function enqueueFileOperation(session: SessionPayload, body: FileOp
 /**
  * Before a copy or move to another node is queued: the target is a node of this customer the person may write to at
  * the destination, both nodes have a driver that can stream and publish, and a move may also delete its sources.
+ * Returns the customer of the target.
  */
 async function assertTransferTarget(
   session: SessionPayload,
   body: FileOperationInput & { targetNodeId: string },
   crossing: Array<{ storageNodeId: string; relativePath: string; storageNode: { driver: string } }>,
 ) {
-  const target = await prisma.storageNode.findFirst({ where: { id: body.targetNodeId, ...activeCustomerTeamWhere(session) }, select: { id: true, name: true, driver: true } });
+  const target = await prisma.storageNode.findFirst({ where: { id: body.targetNodeId, ...activeCustomerTeamWhere(session) }, select: { id: true, name: true, driver: true, teamId: true } });
   if (!target) throw new NotFoundError(apiCopy("apiCopy.files.transfer.targetMissing"));
   const unsupported = [target.driver, ...crossing.map(entry => entry.storageNode.driver)].find(driver => !isStorageDriverName(driver));
   if (unsupported) throw new ValidationError(apiCopy("apiCopy.files.transfer.unsupported", { v0: unsupported }));
   const write = await assertStorageAccess({ session, storageNodeId: target.id, relativePath: body.targetDir, operation: "write" });
   if (!write.allowed) throw new ForbiddenError(storageAccessDeniedCopy(write.reason));
-  if (body.action !== "move") return;
+  if (body.action !== "move") return target.teamId;
   for (const entry of crossing) {
     const access = await assertStorageAccess({ session, storageNodeId: entry.storageNodeId, relativePath: entry.relativePath, operation: "delete" });
     if (!access.allowed) throw new ForbiddenError(storageAccessDeniedCopy(access.reason));
   }
+  return target.teamId;
 }
 
 function firstName(payload: unknown, id: string | undefined): string | null {
