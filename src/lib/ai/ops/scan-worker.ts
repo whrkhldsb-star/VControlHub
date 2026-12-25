@@ -43,9 +43,7 @@ export async function startAiOpsScanWorker() {
   if (state.started) return state;
   state.started = true;
 
-  // A restart must not re-bill a provider call for a scan that just ran (the
-  // worker used to fire a real scan on every boot). Skip when a scan already
-  // completed within the guard window; the next scheduled slot still runs.
+  // A restart makes up for the daily slot it slept through; a scan since then is not billed a second time.
   void maybeRunStartupScan();
   scheduleNextAiOpsScan();
 
@@ -57,23 +55,24 @@ export async function startAiOpsScanWorker() {
   return state;
 }
 
-/** How recently a successful scan may have completed for the startup run to skip. */
-const AI_OPS_STARTUP_SKIP_WITHIN_MS = 6 * 60 * 60 * 1000;
+/** The daily slot that came last. */
+function lastDailySlot(now = new Date()): Date {
+  return new Date(now.getTime() + millisecondsUntilNextLocalHour(AI_OPS_DEFAULT_SCHEDULE_HOUR, now) - 24 * 60 * 60 * 1000);
+}
 
 async function maybeRunStartupScan() {
   try {
     const recent = await prisma.aiOpsLog.findFirst({
       where: {
         ...acknowledgeableScan,
-        completedAt: { gte: new Date(Date.now() - AI_OPS_STARTUP_SKIP_WITHIN_MS) },
+        completedAt: { gte: lastDailySlot() },
       },
       select: { id: true, completedAt: true },
       orderBy: { completedAt: "desc" },
     });
     if (recent) {
-      logger.info("AI ops startup scan skipped; a scan completed recently", {
+      logger.info("AI ops startup scan skipped; one completed since the daily slot", {
         lastCompletedAt: recent.completedAt?.toISOString() ?? null,
-        withinMs: AI_OPS_STARTUP_SKIP_WITHIN_MS,
       });
       return;
     }

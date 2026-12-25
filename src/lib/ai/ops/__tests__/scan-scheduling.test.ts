@@ -134,12 +134,14 @@ describe("startAiOpsScanWorker / stopAiOpsScanWorkerForTests", () => {
     stopAiOpsScanWorkerForTests();
   });
 
-  it("skips the startup scan when a scan completed within the guard window", async () => {
+  it("skips the startup scan when one completed since the last daily slot", async () => {
+    // 13:17 in Shanghai, eleven hours after the daily scan: an upgrade used to run another one.
+    vi.useFakeTimers({ now: new Date("2026-12-24T05:17:00Z"), toFake: ["Date"] });
     const aiOpsLogFindFirst = prisma.aiOpsLog.findFirst as ReturnType<typeof vi.fn>;
     aiOpsLogFindFirst.mockReset();
     aiOpsLogFindFirst.mockResolvedValueOnce({
       id: "log_recent",
-      completedAt: new Date(Date.now() - 60 * 60 * 1000),
+      completedAt: new Date("2026-12-23T18:00:20Z"),
     });
     jobMocks.enqueueJob.mockClear();
 
@@ -148,12 +150,14 @@ describe("startAiOpsScanWorker / stopAiOpsScanWorkerForTests", () => {
     // so the assertions observe the settled outcome.
     await new Promise((resolve) => setTimeout(resolve, 0));
     stopAiOpsScanWorkerForTests();
+    vi.useRealTimers();
 
     expect(aiOpsLogFindFirst).toHaveBeenCalledTimes(1);
     expect(aiOpsLogFindFirst).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
           status: { in: ["ok", "warning"] },
+          completedAt: { gte: new Date("2026-12-23T18:00:00Z") },
         }),
         orderBy: { completedAt: "desc" },
       }),
@@ -162,7 +166,7 @@ describe("startAiOpsScanWorker / stopAiOpsScanWorkerForTests", () => {
     expect(jobMocks.enqueueJob).not.toHaveBeenCalled();
   });
 
-  it("runs the startup scan when the last successful scan is older than the guard window", async () => {
+  it("runs the startup scan when none has succeeded since the last daily slot", async () => {
     const aiOpsLogFindFirst = prisma.aiOpsLog.findFirst as ReturnType<typeof vi.fn>;
     aiOpsLogFindFirst.mockReset();
     aiOpsLogFindFirst.mockResolvedValueOnce(null);
