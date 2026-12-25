@@ -192,6 +192,15 @@ export const probeModelsSchema = z.object({
  */
 export const CHAT_REQUEST_MAX_BODY_BYTES = 32 * 1024 * 1024;
 
+/** A retry extracts text files by their offsets in the question. Local binary files need selecting again. */
+export const chatAttachmentsSchema = z.object({
+  version: z.literal(1),
+  textLength: z.int().nonnegative(),
+  ranges: z.array(z.object({ name: z.string(), start: z.int().nonnegative(), end: z.int().nonnegative() })),
+  localFiles: z.int().nonnegative(),
+});
+export type ChatAttachments = z.infer<typeof chatAttachmentsSchema>;
+
 // POST /api/ai/chat body. The text comes as `content` (the page) or `message`; the route requires one of them and
 // `conversationId`, with its own sentence.
 export const chatRequestSchema = z

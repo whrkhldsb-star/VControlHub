@@ -2037,6 +2037,9 @@ model AiMessage {
   role             String // "user" | "assistant" | "system" | "tool"
   content          String
   reasoningContent String?
+  generationLease  String?
+  attachments      Json?
+  disclosure       String?
   imageUrls        String           @default("[]")
   toolCalls        String           @default("[]") // JSON: [{id, type, function: {name, arguments}}]
   toolCallId       String? // 用于 role=tool 时关联的 tool_call id
@@ -2311,12 +2314,7 @@ model CloudBillingSyncRun {
   @@map("cloud_billing_sync_runs")
 }
 
-// Smart AI ops (recommendation + autonomous modes).
-//
-// AiOpsLog records the outcome of every scan / recommendation / autonomous
-// action. Source of truth for the /ai-ops UI page and the audit trail.
-// Recommendations are stored inline as JSON to avoid an extra table for
-// v1; the schema is permissive enough to evolve.
+// The AI Ops page and its audit trail read each scan, its recommendations and any actions from this record.
 model AiOpsLog {
   id             String    @id @default(cuid())
   jobId          String?

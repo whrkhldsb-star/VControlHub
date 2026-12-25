@@ -1,5 +1,6 @@
 /** AI service — the DTOs of providers and conversations the routes send (their queries are in `./service-crud`). */
 import { isChatImageUrl } from "./chat-message-payload";
+import { chatAttachmentsSchema } from "./schema";
 import type { createProvider, getConversationById, listConversations } from "./service-crud";
 
 /* ── Serialization ──────────────────────────────────────────── */
@@ -33,12 +34,14 @@ export function serializeConversation(c: Awaited<ReturnType<typeof getConversati
     createdAt: c.createdAt.toISOString(),
     updatedAt: c.updatedAt.toISOString(),
     messages: c.messages.map((m) => {
-      const { replayActionType: _type, ...message } = m;
+      const { replayActionType: _type, generationLease: _lease, disclosure: _sources, ...message } = m;
       const { imageUrls, removed } = storedImages(m.imageUrls);
+      const attachments = m.role === "user" && m.attachments != null ? chatAttachmentsSchema.safeParse(m.attachments) : null;
       return {
         ...message,
         imageUrls,
-        ...(m.role === "user" && removed && { requiresLocalFiles: true }),
+        attachments: attachments?.data ?? null,
+        ...(m.role === "user" && (removed || attachments?.success === false) && { requiresLocalFiles: true }),
         createdAt: m.createdAt.toISOString(),
         hostedActions: m.hostedActions.map((action) => ({
           ...action,

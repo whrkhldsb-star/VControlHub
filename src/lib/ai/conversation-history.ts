@@ -125,7 +125,8 @@ function toolFailureOf(messages: readonly StoredMessage[], index: number): { act
   while (messages[callIndex]?.role === "tool") callIndex -= 1;
   let calls: unknown = [];
   try {
-    calls = JSON.parse(messages[callIndex]?.toolCalls || "[]");
+    const parent = messages[callIndex];
+    if (parent?.role === "assistant") calls = JSON.parse(parent.toolCalls || "[]");
   } catch {
     // The reason still says what went wrong; the action stays unnamed.
   }
@@ -153,7 +154,7 @@ export async function getConversationById(id: string, session: TeamSession, befo
       const boundAction = message.role === "tool" && !hideTool ? bindings.get(message.id) : undefined;
       // A call whose action or reply is withheld keeps its id (history pairing) but not its arguments:
       // its action is bound by this assistant message and the call id, never by the call id alone.
-      let toolCalls = message.toolCalls;
+      let toolCalls = "[]";
       if (message.role === "assistant" && !hideAssistant) {
         const replies = new Map<string, string>();
         for (let j = index + 1; chronological[j]?.role === "tool"; j += 1) {
@@ -170,14 +171,15 @@ export async function getConversationById(id: string, session: TeamSession, befo
       const toolFailure = safeErrors.has(message.id) ? toolFailureOf(chronological, index) : null;
       return {
         ...message,
+        toolCalls,
+        toolCallId: message.role === "tool" ? message.toolCallId : null,
+        imageUrls: message.role === "user" ? message.imageUrls : "[]",
         replayActionType: boundAction?.actionType,
         ...(hideTool ? { content: JSON.stringify({ redacted: true, data: null }) } : {}),
         ...(toolFailure ? { toolFailure } : {}),
         ...(boundAction ? { content: reprojectStoredQueryResult(boundAction.actionType, message.content, session) ?? message.content } : {}),
         // A withheld reply says that it is withheld, and why: an empty bubble with a Copy button explained nothing.
-        ...(hideAssistant
-          ? { content: "", reasoningContent: null, toolCalls: "[]", withheld: true as const, withheldReason: hiddenAssistants.get(message.id) ?? "access_changed" }
-          : { toolCalls }),
+        ...(hideAssistant && { content: "", reasoningContent: null, withheld: true as const, withheldReason: hiddenAssistants.get(message.id) ?? "access_changed" }),
         // The marker of an aborted stream: the page continues from the turn before it.
         ...(isInterruptedMarkerMessage(message) ? { interrupted: true as const } : {}),
         hostedActions: hideAssistant ? [] : message.hostedActions.map((action) => projectCardForDisclosure(action, visibility(action), session)),

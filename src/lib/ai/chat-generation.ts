@@ -6,14 +6,13 @@ import { t } from "@/lib/i18n/service-translations";
 import { UNTITLED_CONVERSATION_TITLES } from "./conversation-title";
 
 /**
- * The question being answered holds its conversation: `ai:generating:<epoch ms>:<uuid>` on the user's message. Each answer
- * has a token of its own, so that a late one cannot release the next. Clearing the history deletes it.
+ * Each answer has its own timestamped lease on the question, so a late answer cannot release the next.
+ * Clearing the history deletes the lease with the question.
  */
-const ACTIVE_GENERATION = "ai:generating";
 const GENERATION_EXPIRY_MS = 90 * 60_000;
 
 function generationStartedAt(marker: string | null, fallbackCreatedAt: Date): number {
-  const started = Number(marker?.split(":")[2]);
+  const started = Number(marker?.split(":", 1)[0]);
   return Number.isFinite(started) && started > 0 ? started : fallbackCreatedAt.getTime();
 }
 
@@ -21,16 +20,16 @@ function generationStartedAt(marker: string | null, fallbackCreatedAt: Date): nu
 export async function claimGenerationLease(tx: Prisma.TransactionClient, conversationId: string): Promise<string> {
   const now = Date.now();
   const active = await tx.aiMessage.findMany({
-    where: { conversationId, role: "user", toolCallId: { startsWith: ACTIVE_GENERATION } },
-    select: { id: true, toolCallId: true, createdAt: true },
+    where: { conversationId, role: "user", generationLease: { not: null } },
+    select: { id: true, generationLease: true, createdAt: true },
   });
-  if (active.some((row) => now - generationStartedAt(row.toolCallId, row.createdAt) < GENERATION_EXPIRY_MS)) {
+  if (active.some((row) => now - generationStartedAt(row.generationLease, row.createdAt) < GENERATION_EXPIRY_MS)) {
     throw new ConflictError(t("backend.concurrency.lockBusy"));
   }
   if (active.length > 0) {
-    await tx.aiMessage.updateMany({ where: { id: { in: active.map(({ id }) => id) } }, data: { toolCallId: null } });
+    await tx.aiMessage.updateMany({ where: { id: { in: active.map(({ id }) => id) } }, data: { generationLease: null } });
   }
-  return `${ACTIVE_GENERATION}:${now}:${randomUUID()}`;
+  return `${now}:${randomUUID()}`;
 }
 
 /**
@@ -39,7 +38,7 @@ export async function claimGenerationLease(tx: Prisma.TransactionClient, convers
  */
 export async function releaseAbandonedGenerations(): Promise<number> {
   const { count } = await prisma.aiMessage.updateMany({
-    where: { role: "user", toolCallId: { startsWith: ACTIVE_GENERATION } }, data: { toolCallId: null },
+    where: { role: "user", generationLease: { not: null } }, data: { generationLease: null },
   });
   return count;
 }
@@ -55,7 +54,7 @@ export async function assertChatGeneration(
       id: userMessageId,
       conversationId,
       role: "user",
-      toolCallId: leaseToken ? leaseToken : { startsWith: ACTIVE_GENERATION },
+      generationLease: leaseToken ?? { not: null },
     },
     select: { id: true },
   });
@@ -88,9 +87,9 @@ export function finishChatGeneration(
         id: userMessageId,
         conversationId,
         role: "user",
-        toolCallId: leaseToken ? leaseToken : { startsWith: ACTIVE_GENERATION },
+        generationLease: leaseToken ?? { not: null },
       },
-      data: { toolCallId: null },
+      data: { generationLease: null },
     });
     if (released.count) {
       const chars = Array.from((firstQuestion ?? "").trim().replace(/\n/g, " "));

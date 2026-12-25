@@ -22,7 +22,7 @@ const action = {
   id: "action", messageId: "proposal", toolCallId: "call", actionType: "execute_command", teamId: "team",
   params: JSON.stringify({ command: "whoami" }), result: null, serverId: null, targetServerIds: [],
   conversationId: "chat", conversation: { id: "chat", title: "Check", createdBy: "owner", teamId: "team" },
-  message: { imageUrls: sources([]), content: "", reasoningContent: null, toolCalls: "[]" },
+  message: { disclosure: sources([]), content: "", reasoningContent: null, toolCalls: "[]" },
   actionName: "Execute command", riskLevel: "low", effectiveRisk: "low", status: "COMPLETED",
   decisionSource: "AI_MODE_AUTO", modeAtDecision: "AUTO",
   createdAt: now, approvedAt: null, executedAt: now, completedAt: now,
@@ -67,9 +67,9 @@ describe("audit evidence for a conversation command", () => {
       db.aiHostedAction.findMany.mockResolvedValue([{
         id: "listing", conversationId: "chat", messageId: "first-call", toolCallId: "call-list", actionType: "list_servers",
         teamId: "team", serverId: null, targetServerIds: [], params: "{}", result: listing.content,
-        message: { imageUrls: sources([]), content: "", reasoningContent: null, toolCalls: "[]" },
+        message: { disclosure: sources([]), content: "", reasoningContent: null, toolCalls: "[]" },
       }]);
-      return { ...action, serverId: "srv-backup", createdAt: later(3), message: { ...action.message, imageUrls: sources(["listing"]) } };
+      return { ...action, serverId: "srv-backup", createdAt: later(3), message: { ...action.message, disclosure: sources(["listing"]) } };
     }
 
     it("shows the proposal and its receipt when the viewer may still see the listing", async () => {

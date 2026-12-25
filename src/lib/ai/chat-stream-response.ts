@@ -149,7 +149,7 @@ export function createStreamingResponse(input: ChatStreamInput): Response {
               reasoningContent: clampedReasoning || undefined,
               toolCalls: JSON.stringify(result.readError ? [] : sanitizeToolCallsForProvider(result.toolCalls)),
               // The sources this reply was generated from, re-checked on every later read and replay.
-              imageUrls: replyDisclosure(),
+              disclosure: replyDisclosure(),
               model: input.model,
               inputTokens: result.inputTokens,
               outputTokens: result.outputTokens,
@@ -248,7 +248,7 @@ async function persistInterruptedAssistant(input: {
         role: "assistant",
         content: t("apiAiChat.streamInterrupted", input.locale),
         // Only the marker is stored. Its grants also gate the same page's in-memory preview on refresh.
-        imageUrls: disclosure,
+        disclosure,
         model: input.model,
       },
     }), input.leaseToken);
@@ -268,7 +268,7 @@ export async function removeOrphanUserMessage(
 ) {
   try {
     await prisma.aiMessage.deleteMany({
-      where: { id: messageId, conversationId, role: "user", ...(leaseToken ? { toolCallId: leaseToken } : {}) },
+      where: { id: messageId, conversationId, role: "user", generationLease: leaseToken },
     });
   } catch (error) {
     chatLogger.error("Failed to remove orphan AI user message", error, {

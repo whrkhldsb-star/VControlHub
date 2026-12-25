@@ -54,7 +54,7 @@ describe("one-click config rollback (R20 Item 5)", () => {
     prismaMock.aiHostedAction.create.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({ id: "act_rb", createdAt: new Date("2026-11-28T00:00:00Z"), ...data }));
     prismaMock.aiHostedAction.updateMany.mockResolvedValue({ count: 1 });
     prismaMock.aiMessage.updateMany.mockResolvedValue({ count: 1 });
-    prismaMock.aiMessage.findFirst.mockResolvedValue({ imageUrls: JSON.stringify({ disclosure: { v: 1, a: [], s: [], k: [] } }) });
+    prismaMock.aiMessage.findFirst.mockResolvedValue({ disclosure: JSON.stringify({ disclosure: { v: 1, a: [], s: [], k: [] } }) });
     authzMock.assertRequesterMayExecuteCommand.mockResolvedValue({ ok: true });
   });
 

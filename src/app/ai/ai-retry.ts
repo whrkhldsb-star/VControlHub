@@ -6,10 +6,10 @@ export function recoverChatDraft(message: Message): { args: SendArgs; needsFiles
   try {
     const urls: unknown = JSON.parse(message.imageUrls);
     if (Array.isArray(urls)) args.imageUrls = urls.filter((url) => typeof url === "string" && /^https?:\/\//i.test(url));
-    const metadata = JSON.parse(message.toolCalls || "[]");
+    const metadata = message.attachments;
     if (metadata?.version === 1) {
       args.content = message.content.slice(0, metadata.textLength);
-      args.fileAttachments = metadata.ranges.map((file: { name: string; start: number; end: number }) => ({
+      args.fileAttachments = metadata.ranges.map((file) => ({
         name: file.name, content: message.content.slice(file.start, file.end),
       }));
       return { args, needsFiles: !!message.requiresLocalFiles || metadata.localFiles > 0 };

@@ -141,11 +141,11 @@ function sse(content: string): Response {
 
 type StoredMessage = {
   id: string; role: string; content: string; reasoningContent: string | null; toolCalls: string; toolCallId: string | null;
-  imageUrls: string; createdAt: Date; hostedActions: Row[];
+  disclosure: string | null; createdAt: Date; hostedActions: Row[];
 };
 
 function message(id: string, role: string, content: string, extra: Partial<StoredMessage> = {}): StoredMessage {
-  return { id, role, content, reasoningContent: null, toolCalls: "[]", toolCallId: null, imageUrls: "[]", createdAt: now, hostedActions: [], ...extra };
+  return { id, role, content, reasoningContent: null, toolCalls: "[]", toolCallId: null, disclosure: null, createdAt: now, hostedActions: [], ...extra };
 }
 
 function action(id: string, overrides: Row = {}): Row {
@@ -184,6 +184,7 @@ beforeEach(() => {
   mocks.prisma.knowledgeBase.findMany.mockResolvedValue([]);
   mocks.prisma.server.findMany.mockResolvedValue([]);
   mocks.prisma.server.count.mockResolvedValue(1);
+  mocks.createMessage.mockResolvedValue({ id: "u-new", generationLease: "lease" });
   mocks.buildKnowledgeContextForPrompt.mockResolvedValue({ context: "", hits: [] });
   mocks.assertPlaybookCommandStepsInScope.mockResolvedValue(undefined);
 });
@@ -233,10 +234,9 @@ describe("P1-6 replayed history and knowledge are re-authorized before release",
       message("u0", "user", "read it"),
       message("a0", "assistant", "", { toolCalls: JSON.stringify([{ id: "call-0", type: "function", function: { name: "read_file", arguments: "{}" } }]), hostedActions: [run] }),
       message("act-0", "tool", JSON.stringify({ success: true, data: { stdout: "token=s3cr3t" } }), { toolCallId: "call-0" }),
-      message("a0b", "assistant", "It contains a token.", { imageUrls: encodeAssistantDisclosure({ actions: ["act-0"], servers: [], knowledgeBases: [] }) }),
+      message("a0b", "assistant", "It contains a token.", { disclosure: encodeAssistantDisclosure({ actions: ["act-0"], servers: [], knowledgeBases: [] }) }),
     ]);
     mockGrants(["srv-1"]);
-    mocks.createMessage.mockResolvedValue({ id: "u-new", toolCallId: "lease" });
     mocks.prisma.aiMessage.create.mockImplementation(async ({ data }: { data: Row }) => ({ id: "assistant-new", ...data }));
   }
 
@@ -255,7 +255,6 @@ describe("P1-6 replayed history and knowledge are re-authorized before release",
 
   it("refuses to submit knowledge excerpts the viewer may no longer read", async () => {
     mockConversation([]);
-    mocks.createMessage.mockResolvedValue({ id: "u-new", toolCallId: "lease" });
     mocks.buildKnowledgeContextForPrompt.mockResolvedValue({ context: "[KB1] runbook", hits: [{ knowledgeBaseId: "kb-1" }] });
     mocks.prisma.knowledgeBase.findMany.mockResolvedValue([]);
     await expect(createAiChatResponse({ session, reloadSession: async () => session, body: { conversationId: "conv-1", content: "how?" }, locale: "en" }))
@@ -265,13 +264,13 @@ describe("P1-6 replayed history and knowledge are re-authorized before release",
 
   it("streams unprotected replies as before and records an empty source set", async () => {
     mockConversation([]);
-    mocks.createMessage.mockResolvedValue({ id: "u-new", toolCallId: "lease" });
     mocks.prisma.aiMessage.create.mockImplementation(async ({ data }: { data: Row }) => ({ id: "assistant-new", ...data }));
     mocks.sendChatRequest.mockResolvedValueOnce({ response: sse("hello"), providerType: "OPENAI", startTime: Date.now() });
     const body = await (await createAiChatResponse({ session, reloadSession: async () => session, body: { conversationId: "conv-1", content: "hi" }, locale: "en" })).text();
     expect(body).toContain('"content":"hello"');
     const stored = mocks.prisma.aiMessage.create.mock.calls.map((call) => call[0].data).find((data: Row) => data.role === "assistant")!;
-    expect(decodeAssistantDisclosure(String(stored.imageUrls))).toEqual({ actions: [], servers: [], knowledgeBases: [] });
+    expect(decodeAssistantDisclosure(String(stored.disclosure))).toEqual({ actions: [], servers: [], knowledgeBases: [] });
+    expect(stored).not.toHaveProperty("imageUrls");
   });
 });
 
@@ -280,13 +279,13 @@ describe("P1-7 a later turn cannot re-expose a withheld result", () => {
   const call = JSON.stringify([{ id: "call-1", type: "function", function: { name: "read_file", arguments: JSON.stringify({ serverId: "srv-2", filePath: "/srv/app/env.txt" }) } }]);
   const thread = (laterEnvelope: string) => [
     message("u1", "user", "read the env"),
-    message("a1", "assistant", "", { toolCalls: call, hostedActions: [run], imageUrls: encodeAssistantDisclosure({ actions: [], servers: [], knowledgeBases: [] }) }),
+    message("a1", "assistant", "", { toolCalls: call, hostedActions: [run], disclosure: encodeAssistantDisclosure({ actions: [], servers: [], knowledgeBases: [] }) }),
     message("act-1", "tool", JSON.stringify({ success: true, data: { stdout: "API_TOKEN=abc" } }), { toolCallId: "call-1" }),
-    message("a2", "assistant", "The token is abc.", { imageUrls: encodeAssistantDisclosure({ actions: ["act-1"], servers: [], knowledgeBases: [] }) }),
+    message("a2", "assistant", "The token is abc.", { disclosure: encodeAssistantDisclosure({ actions: ["act-1"], servers: [], knowledgeBases: [] }) }),
     message("u2", "user", "say it again"),
-    message("a3", "assistant", "Again: abc.", { imageUrls: laterEnvelope }),
+    message("a3", "assistant", "Again: abc.", { disclosure: laterEnvelope }),
     message("u3", "user", "unrelated"),
-    message("a4", "assistant", "Unrelated answer.", { imageUrls: encodeAssistantDisclosure({ actions: [], servers: [], knowledgeBases: [] }) }),
+    message("a4", "assistant", "Unrelated answer.", { disclosure: encodeAssistantDisclosure({ actions: [], servers: [], knowledgeBases: [] }) }),
   ];
 
   it("re-checks every recorded source across turns", async () => {
@@ -326,13 +325,12 @@ describe("P1-7 a later turn cannot re-expose a withheld result", () => {
       message("act-0", "tool", JSON.stringify({ success: true, data: { servers: [{ id: "srv-1" }] } }), { toolCallId: "call-0" }),
     ]);
     mockGrants(["srv-1"]);
-    mocks.createMessage.mockResolvedValue({ id: "u-new", toolCallId: "lease" });
     mocks.prisma.aiMessage.create.mockImplementation(async ({ data }: { data: Row }) => ({ id: "assistant-new", ...data }));
     mocks.sendChatRequest.mockResolvedValueOnce({ response: sse("One server."), providerType: "OPENAI", startTime: Date.now() });
     const body = await (await createAiChatResponse({ session, reloadSession: async () => session, body: { conversationId: "conv-1", content: "again" }, locale: "en" })).text();
     expect(body).toContain("One server.");
     const stored = mocks.prisma.aiMessage.create.mock.calls.map((entry) => entry[0].data).find((data: Row) => data.role === "assistant")!;
-    expect(decodeAssistantDisclosure(String(stored.imageUrls))).toMatchObject({ actions: ["act-0"] });
+    expect(decodeAssistantDisclosure(String(stored.disclosure))).toMatchObject({ actions: ["act-0"] });
   });
 });
 
@@ -407,7 +405,7 @@ describe("P2-2 a withheld action or reply withholds its call's arguments", () =>
     const args = JSON.stringify({ serverId: "srv-hidden", filePath: "/srv/secret-app/credentials.txt" });
     mockConversation([
       message("u1", "user", "read"),
-      message("a1", "assistant", "Reading it.", { toolCalls: JSON.stringify([{ id: "call-1", type: "function", function: { name: "read_file", arguments: args } }]), hostedActions: [run], imageUrls: encodeAssistantDisclosure({ actions: [], servers: [], knowledgeBases: [] }) }),
+      message("a1", "assistant", "Reading it.", { toolCalls: JSON.stringify([{ id: "call-1", type: "function", function: { name: "read_file", arguments: args } }]), hostedActions: [run], disclosure: encodeAssistantDisclosure({ actions: [], servers: [], knowledgeBases: [] }) }),
       message("act-1", "tool", JSON.stringify({ success: true, data: { stdout: "x" } }), { toolCallId: "call-1" }),
     ]);
     const conversation = await getConversationById("conv-1", session);
@@ -491,7 +489,6 @@ describe("P2-9 pins are disclosed only while readable", () => {
     expect(conversation.pinnedServerIds).toEqual(["srv-visible", "srv-hidden"]);
     expect(serializeConversation(conversation).pinnedServerIds).toEqual(["srv-visible"]);
     expect(serializeConversation(conversation)).not.toHaveProperty("disclosedPinnedServerIds");
-    mocks.createMessage.mockResolvedValue({ id: "u-new", toolCallId: "lease" });
     mocks.prisma.aiMessage.create.mockImplementation(async ({ data }: { data: Row }) => ({ id: "assistant-new", ...data }));
     mocks.sendChatRequest.mockResolvedValueOnce({ response: sse("ok"), providerType: "OPENAI", startTime: Date.now() });
     await (await createAiChatResponse({ session, reloadSession: async () => session, body: { conversationId: "conv-1", content: "hi" }, locale: "en" })).text();

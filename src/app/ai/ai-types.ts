@@ -1,5 +1,6 @@
 /* ── AI Chat Types ──────────────────────────────────────────── */
 
+import type { ChatAttachments } from "@/lib/ai/schema";
 import type { AutomationMode } from "./ai-automation-mode";
 
 export type { AutomationMode } from "./ai-automation-mode";
@@ -58,6 +59,7 @@ export interface Message {
   content: string;
   reasoningContent: string | null;
   imageUrls: string;
+  attachments?: ChatAttachments | null;
   requiresLocalFiles?: boolean;
   toolCalls?: string;
   toolCallId?: string | null;

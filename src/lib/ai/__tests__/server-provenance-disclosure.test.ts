@@ -104,9 +104,9 @@ describe("what a reply or a card says about servers", () => {
       updatedAt: now,
       messages: [
         { id: "m-user", role: "user", content: "check nginx on web", reasoningContent: null, toolCalls: "[]", toolCallId: null, imageUrls: "[]", createdAt: now, hostedActions: [] },
-        { id: "m-asst-1", role: "assistant", content: "checking", reasoningContent: null, toolCalls: JSON.stringify([{ id: "call-1", type: "function", function: { name: "check_service_status", arguments: '{"serverQuery":"web"}' } }]), toolCallId: null, imageUrls: independentDisclosure, createdAt: now, hostedActions: [] },
+        { id: "m-asst-1", role: "assistant", content: "checking", reasoningContent: null, toolCalls: JSON.stringify([{ id: "call-1", type: "function", function: { name: "check_service_status", arguments: '{"serverQuery":"web"}' } }]), toolCallId: null, disclosure: independentDisclosure, createdAt: now, hostedActions: [] },
         { id: "m-tool-err", role: "tool", content: toolContent, reasoningContent: null, toolCalls: "[]", toolCallId: "call-1", imageUrls: "[]", createdAt: now, hostedActions: [] },
-        { id: "m-asst-2", role: "assistant", content: followUp, reasoningContent: null, toolCalls: JSON.stringify([{ id: "call-2", type: "function", function: { name: "execute_command", arguments: approvalCard.params } }]), toolCallId: null, imageUrls: followUpDisclosure, createdAt: now, hostedActions: [approvalCard] },
+        { id: "m-asst-2", role: "assistant", content: followUp, reasoningContent: null, toolCalls: JSON.stringify([{ id: "call-2", type: "function", function: { name: "execute_command", arguments: approvalCard.params } }]), toolCallId: null, disclosure: followUpDisclosure, createdAt: now, hostedActions: [approvalCard] },
       ].reverse(),
     });
     const disclosedEnvelope = JSON.stringify({
@@ -222,7 +222,7 @@ describe("what a reply or a card says about servers", () => {
     };
 
     const parent = { id: legacyPlaybookAction.messageId, conversationId: legacyPlaybookAction.conversationId, role: "assistant", content: "Ready to run",
-      reasoningContent: null, toolCalls: "[]", toolCallId: null, imageUrls: independentDisclosure, createdAt: now };
+      reasoningContent: null, toolCalls: "[]", toolCallId: null, disclosure: independentDisclosure, createdAt: now };
     const actionWithParent = { ...legacyPlaybookAction, message: parent };
     db.aiHostedAction.findMany.mockResolvedValueOnce([actionWithParent]);
     grantServers({ id: "srv-t1", teamId: "team-1" });

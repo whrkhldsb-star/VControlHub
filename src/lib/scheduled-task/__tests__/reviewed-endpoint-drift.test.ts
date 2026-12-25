@@ -51,7 +51,7 @@ beforeEach(() => {
   db.$queryRaw.mockResolvedValue([{ hostingEnabled: true, automationMode: "ASSISTED" }]);
   db.server.findMany.mockResolvedValue([]); db.server.count.mockResolvedValue(1);
   db.knowledgeBase.findMany.mockResolvedValue([]); db.aiHostedAction.findMany.mockResolvedValue([]);
-  db.aiMessage.findMany.mockResolvedValue([]); db.aiMessage.findFirst.mockResolvedValue({ imageUrls: envelope() });
+  db.aiMessage.findMany.mockResolvedValue([]); db.aiMessage.findFirst.mockResolvedValue({ disclosure: envelope() });
   db.aiMessage.create.mockResolvedValue({ id: "assistant" }); db.aiMessage.deleteMany.mockResolvedValue({ count: 1 });
   db.aiHostedAction.create.mockImplementation(({ data }) => ({ id: "action", ...data }));
   db.aiHostedAction.updateMany.mockResolvedValue({ count: 1 }); db.playbookRun.updateMany.mockResolvedValue({ count: 1 });

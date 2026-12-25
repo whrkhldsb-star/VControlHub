@@ -17,7 +17,7 @@ const session: SessionPayload = {
 };
 const noSources = encodeAssistantDisclosure(emptyDisclosureDependencies());
 const row = (id: string, role: string, fields: Record<string, unknown> = {}) => ({
-  id, role, content: "", reasoningContent: null, toolCalls: "[]", toolCallId: null, imageUrls: role === "assistant" ? noSources : "[]",
+  id, role, content: "", reasoningContent: null, toolCalls: "[]", toolCallId: null, disclosure: role === "assistant" ? noSources : null,
   createdAt: now, hostedActions: [], ...fields,
 });
 const call = (id: string, name: string) => JSON.stringify([{ id, type: "function", function: { name, arguments: JSON.stringify({ serverQuery: "nowhere", command: "uptime" }) } }]);

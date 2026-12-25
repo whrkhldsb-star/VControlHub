@@ -85,7 +85,7 @@ async function bindHistorySources(id: string, conv: Conversation, before: boolea
   const envelopes = new Map<string, DisclosureDependencies | null>();
   for (const message of conv.messages) {
     if (message.role !== "assistant") continue;
-    const deps = decodeAssistantDisclosure(message.imageUrls);
+    const deps = decodeAssistantDisclosure(message.disclosure);
     envelopes.set(message.id, deps);
     for (const actionId of deps?.actions ?? []) if (!bindings.has(actionId)) missing.add(actionId);
   }

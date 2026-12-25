@@ -35,7 +35,7 @@ function msg(role: string, id: string, content: string, hostedActions: Card[] = 
     imageUrls: "[]", createdAt: now, hostedActions };
 }
 function assistant(id: string, content: string, sources: Partial<DisclosureDependencies> = {}, hostedActions: Card[] = []) {
-  return { ...msg("assistant", id, content, hostedActions), imageUrls: encodeAssistantDisclosure({ ...emptyDisclosureDependencies(), ...sources }) };
+  return { ...msg("assistant", id, content, hostedActions), disclosure: encodeAssistantDisclosure({ ...emptyDisclosureDependencies(), ...sources }) };
 }
 function history(messages: ReturnType<typeof msg>[]) {
   db.aiConversation.findFirst.mockImplementation(async () => ({ id: "c", teamId: session.currentTeamId, createdAt: now, updatedAt: now, messages: [...messages].reverse() }));

@@ -67,11 +67,11 @@ describe("S1-P1-7 withheld replies explain themselves, legacy replies are shown 
   /** A deleted server: the action's foreign key is nulled, its params still name the server. */
   const thread = (run: Row) => [
     stored("u1", "user", "check the disk"),
-    stored("a1", "assistant", "", { toolCalls: call, hostedActions: [run], imageUrls: none }),
+    stored("a1", "assistant", "", { toolCalls: call, hostedActions: [run], disclosure: none }),
     stored(String(run.id), "tool", JSON.stringify({ success: true, data: { stdout: "SECRET-OUT" } }), { toolCallId: "call-1" }),
-    stored("a2", "assistant", "The disk is at SECRET-OUT.", { imageUrls: from(String(run.id)) }),
+    stored("a2", "assistant", "The disk is at SECRET-OUT.", { disclosure: from(String(run.id)) }),
     stored("u2", "user", "what is a cron expression?"),
-    stored("a3", "assistant", "Five fields: minute, hour, day, month, weekday.", { imageUrls: from(String(run.id)) }),
+    stored("a3", "assistant", "Five fields: minute, hour, day, month, weekday.", { disclosure: from(String(run.id)) }),
   ];
   const read = async () => {
     const conv = await getConversationById("conv-1", operator);
@@ -147,7 +147,7 @@ describe("S1-P1-7 withheld replies explain themselves, legacy replies are shown 
   it("still withholds a pre-upgrade reply that follows a result the viewer may not read", async () => {
     conversation([
       stored("u1", "user", "check the disk"),
-      stored("a1", "assistant", "", { toolCalls: call, hostedActions: [action("act-1")], imageUrls: none }),
+      stored("a1", "assistant", "", { toolCalls: call, hostedActions: [action("act-1")], disclosure: none }),
       stored("act-1", "tool", JSON.stringify({ success: true, data: { stdout: "SECRET-OUT" } }), { toolCallId: "call-1" }),
       stored("u2", "user", "and?"),
       stored("old", "assistant", "As seen: SECRET-OUT."),
@@ -158,7 +158,7 @@ describe("S1-P1-7 withheld replies explain themselves, legacy replies are shown 
   });
 
   it("flags the marker of an aborted stream so the page continues from the turn before it", async () => {
-    conversation([stored("u1", "user", "go"), stored("x", "assistant", "（生成已中止）", { imageUrls: none })]);
+    conversation([stored("u1", "user", "go"), stored("x", "assistant", "（生成已中止）", { disclosure: none })]);
     servers([]);
     expect((await read())("x")).toMatchObject({ interrupted: true, content: "（生成已中止）" });
   });

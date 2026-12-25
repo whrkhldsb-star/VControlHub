@@ -208,7 +208,7 @@ describe("Round 7 Opus max convergence fixes", () => {
       reasoningContent: string | null;
       toolCalls: string;
       toolCallId: string | null;
-      imageUrls: string;
+      disclosure: string | null;
       createdAt: Date;
       hostedActions: Array<Record<string, unknown>>;
     }> = [];
@@ -242,11 +242,11 @@ describe("Round 7 Opus max convergence fixes", () => {
         reasoningContent: null,
         toolCalls: "[]",
         toolCallId: null,
-        imageUrls: "[]",
+        disclosure: null,
         createdAt: now,
         hostedActions: [],
       });
-      return { id, leaseToken: "lease-1" };
+      return { id, generationLease: "lease-1" };
     });
 
     mocks.prisma.aiMessage.create.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => {
@@ -258,7 +258,7 @@ describe("Round 7 Opus max convergence fixes", () => {
         reasoningContent: (data.reasoningContent as string | null | undefined) ?? null,
         toolCalls: String(data.toolCalls ?? "[]"),
         toolCallId: (data.toolCallId as string | null | undefined) ?? null,
-        imageUrls: String(data.imageUrls ?? "[]"),
+        disclosure: typeof data.disclosure === "string" ? data.disclosure : null,
         createdAt: now,
         hostedActions: [],
       });
@@ -387,7 +387,7 @@ describe("Round 7 Opus max convergence fixes", () => {
       reasoningContent: string | null;
       toolCalls: string;
       toolCallId: string | null;
-      imageUrls: string;
+      disclosure: string | null;
       createdAt: Date;
       hostedActions: Array<Record<string, unknown>>;
     }> = [];
@@ -421,11 +421,11 @@ describe("Round 7 Opus max convergence fixes", () => {
         reasoningContent: null,
         toolCalls: "[]",
         toolCallId: null,
-        imageUrls: "[]",
+        disclosure: null,
         createdAt: now,
         hostedActions: [],
       });
-      return { id, leaseToken: "lease-1" };
+      return { id, generationLease: "lease-1" };
     });
     mocks.prisma.aiMessage.create.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => {
       const id = typeof data.id === "string" ? data.id : `m-${++msgSeq}`;
@@ -436,7 +436,7 @@ describe("Round 7 Opus max convergence fixes", () => {
         reasoningContent: (data.reasoningContent as string | null | undefined) ?? null,
         toolCalls: String(data.toolCalls ?? "[]"),
         toolCallId: (data.toolCallId as string | null | undefined) ?? null,
-        imageUrls: String(data.imageUrls ?? "[]"),
+        disclosure: typeof data.disclosure === "string" ? data.disclosure : null,
         createdAt: now,
         hostedActions: [],
       });

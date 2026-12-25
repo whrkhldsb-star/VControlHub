@@ -35,7 +35,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("tool replie
     await prisma.aiProvider.create({ data: { id: prefix, name: prefix, apiKey: "", createdBy: prefix } });
   });
 
-  const message = (id: string, second: number, data: { role: string; content?: string; toolCallId?: string; imageUrls?: string; toolCalls?: string }) =>
+  const message = (id: string, second: number, data: { role: string; content?: string; toolCallId?: string; disclosure?: string; toolCalls?: string }) =>
     prisma.aiMessage.create({ data: { id: prefix + id, conversationId, createdAt: at(second), content: "", ...data } });
   const card = (id: string, messageId: string, toolCallId: string, extra: { actionType?: string; serverId?: string | null } = {}) =>
     prisma.aiHostedAction.create({ data: {
@@ -57,7 +57,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("tool replie
     // Turn 1: one reply per card (re-keyed), a card on another customer's server (re-keyed, still withheld), a knowledge
     // search, a card that no longer exists and a reply under another call id (all three stay unbound).
     await message("-u1", 0, { role: "user", content: "check" });
-    await message("-a1", 1, { role: "assistant", imageUrls: sources, toolCalls: calls("call_x", "call_h", "call_k") });
+    await message("-a1", 1, { role: "assistant", disclosure: sources, toolCalls: calls("call_x", "call_h", "call_k") });
     await card("-x", "-a1", "call_x");
     await card("-h", "-a1", "call_h", { serverId: prefix + "-s2" });
     await card("-k", "-a1", "call_k", { actionType: "search_knowledge", serverId: null });
@@ -68,20 +68,20 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("tool replie
     await message("-elsewhere", 6, { role: "tool", toolCallId: "call_other", content: envelope("-x") });
     // Turn 2: two identical copies of one reply in one turn become one, at the first one's place.
     await message("-u2", 10, { role: "user", content: "again" });
-    await message("-a2", 11, { role: "assistant", imageUrls: sources, toolCalls: calls("call_y") });
+    await message("-a2", 11, { role: "assistant", disclosure: sources, toolCalls: calls("call_y") });
     await card("-y", "-a2", "call_y");
     await message("-ry1", 12, { role: "tool", toolCallId: "call_y", content: envelope("-y") });
     await message("-ry2", 13, { role: "tool", toolCallId: "call_y", content: envelope("-y") });
     // Turns 3 and 4: a copy in a later turn (a provider that reused the call id) and a card that already has its reply.
     await message("-u3", 20, { role: "user", content: "more" });
-    await message("-a3", 21, { role: "assistant", imageUrls: sources, toolCalls: calls("call_w", "call_v") });
+    await message("-a3", 21, { role: "assistant", disclosure: sources, toolCalls: calls("call_w", "call_v") });
     await card("-w", "-a3", "call_w");
     await card("-v", "-a3", "call_v");
     await message("-rw1", 22, { role: "tool", toolCallId: "call_w", content: envelope("-w") });
     await message("-v", 23, { role: "tool", toolCallId: "call_v", content: envelope("-v") });
     await message("-rv", 24, { role: "tool", toolCallId: "call_v", content: envelope("-v", "PENDING_APPROVAL") });
     await message("-u4", 30, { role: "user", content: "last" });
-    await message("-a4", 31, { role: "assistant", imageUrls: sources, content: "done" });
+    await message("-a4", 31, { role: "assistant", disclosure: sources, content: "done" });
     await message("-rw2", 32, { role: "tool", toolCallId: "call_w", content: envelope("-w") });
     const before = await stored();
     // Bound by id alone, an envelope reply is withheld even from a viewer who may see its card.

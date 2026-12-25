@@ -134,7 +134,7 @@ describe("R20 post-merge deep audit regressions", () => {
           id: "msg-1",
           role: "assistant",
           content: "",
-          imageUrls: JSON.stringify({ disclosure: { v: 1, a: [], s: [], k: [] } }),
+          disclosure: JSON.stringify({ disclosure: { v: 1, a: [], s: [], k: [] } }),
           hostedActions: [
             {
               id: "act-1",

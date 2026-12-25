@@ -16,12 +16,19 @@ describe("retrying a saved turn", () => {
     const payload = buildAiChatMessagePayload({ body: { content: question, imageUrls: ["https://fixture.test/a.png"],
       imageBase64: [{ mimeType: "application/pdf", data: "YWJj" }], fileAttachments: textFiles },
       conv: { messages: [] } as never, locale: "en", isVisionCapable: true });
-    const stored = { content: payload.persistedText, toolCalls: payload.attachmentMetadata, imageUrls: JSON.stringify(payload.allImageUrls) } as Message;
+    const stored = { content: payload.persistedText, attachments: payload.attachments, imageUrls: JSON.stringify(payload.allImageUrls), toolCalls: "[]" } as Message;
     const { args, needsFiles } = recoverChatDraft(stored);
     expect(needsFiles).toBe(true);
     expect(args).toEqual({ content: question, fileAttachments: textFiles, imageUrls: ["https://fixture.test/a.png"], imageBase64: [] });
     expect(chatRequestSchema.safeParse(args).success).toBe(true);
     expect(JSON.stringify(stored)).not.toContain("YWJj");
+  });
+
+  it("ignores attachment offsets in the rollback copy of a question", () => {
+    const toolCalls = JSON.stringify({ version: 1, textLength: 1, ranges: [], localFiles: 1 });
+    const retry = recoverChatDraft({ content: question, attachments: null, imageUrls: "[]", toolCalls } as Message);
+    expect(retry.args.content).toBe(question);
+    expect(retry.needsFiles).toBe(false);
   });
 
   it("suppresses inline images in old history and carries their re-selection hint", () => {

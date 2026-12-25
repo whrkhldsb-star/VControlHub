@@ -1,4 +1,5 @@
 import type { getConversationById } from "./service";
+import type { ChatAttachments } from "./schema";
 import { t, type Locale } from "@/lib/i18n/service-translations";
 
 export type HistoryMessage = {
@@ -165,7 +166,7 @@ export function buildAiChatMessagePayload(input: {
   replayedMessages: StoredConversationMessage[];
   userText: string;
   persistedText: string;
-  attachmentMetadata?: string;
+  attachments?: ChatAttachments;
 } {
   const { body, conv, isVisionCapable, locale } = input;
   const historyMessages: HistoryMessage[] = [];
@@ -254,7 +255,6 @@ export function buildAiChatMessagePayload(input: {
       replayedMessages: replayedOf(fitted),
       userText: "",
       persistedText: "",
-      attachmentMetadata: undefined,
     };
   }
 
@@ -273,8 +273,8 @@ export function buildAiChatMessagePayload(input: {
     fullText += `\n--- End of ${file.name} ---`;
     return { name: file.name, start, end };
   });
-  const attachmentMetadata = files.length || imageBase64.length
-    ? JSON.stringify({ version: 1, textLength: userText.length, ranges, localFiles: imageBase64.length })
+  const attachments: ChatAttachments | undefined = files.length || imageBase64.length
+    ? { version: 1, textLength: userText.length, ranges, localFiles: imageBase64.length }
     : undefined;
 
   if (hasImages) {
@@ -297,5 +297,5 @@ export function buildAiChatMessagePayload(input: {
   // Text attachments are: `persistedText` is what the model saw this turn, so
   // the next turn (rebuilt from the database) can still refer to the file.
   const fitted = fitHistoryToBudget(historyMessages);
-  return { allImageUrls: [...imageUrls], historyMessages: fitted, replayedMessages: replayedOf(fitted), userText, persistedText: fullText, attachmentMetadata };
+  return { allImageUrls: [...imageUrls], historyMessages: fitted, replayedMessages: replayedOf(fitted), userText, persistedText: fullText, attachments };
 }

@@ -236,11 +236,6 @@ export function mergeDisclosureDependencies(...list: Array<DisclosureDependencie
   return unbounded ? { ...merged, unbounded: true } : merged;
 }
 
-/**
- * Assistant rows never carry images, so their `imageUrls` column holds the disclosure envelope of the reply: a
- * JSON object (never an array, so every image reader — the history builder, the serializer, the page — sees no
- * images). Legacy assistant rows hold "[]" and have no recorded dependencies.
- */
 const ENVELOPE_KEY = "disclosure";
 
 export function encodeAssistantDisclosure(deps: DisclosureDependencies): string {
@@ -296,7 +291,7 @@ export function decodeAssistantDisclosure(raw: string | null | undefined): Discl
   return { actions, servers, knowledgeBases, ...(projected.length && { projectedListings: projected }), ...(bodies.length && { listingBodies: bodies as ListingBody[] }) };
 }
 
-export const ASSISTANT_ORIGIN_SELECT = { imageUrls: true, content: true, reasoningContent: true, toolCalls: true } as const;
+export const ASSISTANT_ORIGIN_SELECT = { disclosure: true, content: true, reasoningContent: true, toolCalls: true } as const;
 type AssistantOrigin = Partial<Record<keyof typeof ASSISTANT_ORIGIN_SELECT, string | null>>;
 
 /** compat(remove by 2027-06-30): replies saved before their sources were recorded. Even without a hosted search, automatic retrieval could have supplied free-form prose, reasoning or arguments. */
@@ -359,7 +354,7 @@ export function knowledgeBasesOfAction(action: { actionType: string; result?: st
 /** The parent FK binds even pre-upgrade cards to the reply that supplied their arguments. Never expose its envelope. */
 export function cardSourceDependencies(action: DisclosableAction): DisclosureDependencies {
   const bases = knowledgeBasesOfAction(action);
-  const origin = decodeAssistantDisclosure(action.message?.imageUrls);
+  const origin = decodeAssistantDisclosure(action.message?.disclosure);
   return mergeDisclosureDependencies(origin, { ...emptyDisclosureDependencies(), knowledgeBases: bases ?? [],
     ...(bases === null || (action.message && !origin && legacyAssistantCouldQuote(action.message)) ? { unbounded: true } : {}) });
 }

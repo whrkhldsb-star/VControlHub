@@ -360,7 +360,7 @@
         "src/components/ssh-terminal-panel.tsx": 554,
         "src/components/ui-primitives.tsx": 582,
         "src/lib/ai/hosted-config-change.ts": 629,
-        "src/lib/ai/hosted-disclosure.ts": 550,
+        "src/lib/ai/hosted-disclosure.ts": 545,
         "src/lib/alert/service.ts": 592,
         "src/lib/backup/service-runtime.ts": 535,
         "src/lib/command/approval-policy-overrides-service.ts": 573,

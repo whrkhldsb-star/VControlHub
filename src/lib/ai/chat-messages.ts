@@ -7,12 +7,13 @@ import { ConflictError, NotFoundError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { claimGenerationLease } from "./chat-generation";
 import { isInterruptedMarkerMessage } from "./chat-message-payload";
+import type { ChatAttachments } from "./schema";
 
 export async function createMessage(input: {
   conversationId: string;
   role: string;
   expectedUpdatedAt?: Date;
-  attachmentMetadata?: string;
+  attachments?: ChatAttachments;
   content: string;
   reasoningContent?: string;
   imageUrls?: string[];
@@ -37,8 +38,8 @@ export async function createMessage(input: {
     await tx.aiConversation.update({ where: { id: input.conversationId }, data: { updatedAt: new Date(Math.max(Date.now(), parent.updatedAt.getTime() + 1)) } });
     return tx.aiMessage.create({ data: {
       conversationId: input.conversationId, role: input.role, content: input.content,
-      toolCallId: leaseToken,
-      toolCalls: input.attachmentMetadata,
+      generationLease: leaseToken,
+      attachments: input.attachments,
       reasoningContent: input.reasoningContent || null,
       imageUrls: JSON.stringify(input.imageUrls ?? []), model: input.model || null,
       inputTokens: input.inputTokens ?? null, outputTokens: input.outputTokens ?? null, latencyMs: input.latencyMs ?? null,
@@ -124,7 +125,7 @@ export async function claimContinuationGeneration(input: {
     });
     await tx.aiMessage.update({
       where: { id: latestUser.id },
-      data: { toolCallId: leaseToken },
+      data: { generationLease: leaseToken },
     });
     return { id: latestUser.id, leaseToken };
   });

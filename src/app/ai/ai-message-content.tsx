@@ -39,7 +39,7 @@ export function AiMessageBody({
   const label = useLabel();
   let imageUrls: string[];
   try {
-    imageUrls = JSON.parse(msg.imageUrls || "[]");
+    imageUrls = msg.role === "user" ? JSON.parse(msg.imageUrls || "[]") : [];
   } catch {
     imageUrls = [];
   }

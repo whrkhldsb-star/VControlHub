@@ -141,11 +141,11 @@ function toolCallSse(toolCalls: Array<{ id: string; name: string; args: Row }>, 
 
 type StoredMessage = {
   id: string; role: string; content: string; reasoningContent: string | null; toolCalls: string; toolCallId: string | null;
-  imageUrls: string; createdAt: Date; hostedActions: Row[];
+  disclosure: string | null; createdAt: Date; hostedActions: Row[];
 };
 
 function message(id: string, role: string, content: string, extra: Partial<StoredMessage> = {}): StoredMessage {
-  return { id, role, content, reasoningContent: null, toolCalls: "[]", toolCallId: null, imageUrls: "[]", createdAt: now, hostedActions: [], ...extra };
+  return { id, role, content, reasoningContent: null, toolCalls: "[]", toolCallId: null, disclosure: null, createdAt: now, hostedActions: [], ...extra };
 }
 
 function action(id: string, overrides: Row = {}): Row {
@@ -210,13 +210,13 @@ describe("R9-1 run_playbook local refusals are non-disclosing", () => {
     mocks.createMessage.mockImplementation(async (input: { role: string; content: string }) => {
       const id = `m-user-${++seq}`;
       recorded.push(message(id, input.role, input.content));
-      return { id, leaseToken: "lease-1" };
+      return { id, generationLease: "lease-1" };
     });
     mocks.prisma.aiMessage.create.mockImplementation(async ({ data }: { data: Row }) => {
       const id = typeof data.id === "string" ? data.id : `m-${++seq}`;
       recorded.push(message(id, String(data.role), String(data.content ?? ""), {
         toolCalls: String(data.toolCalls ?? "[]"), toolCallId: (data.toolCallId as string | null) ?? null,
-        imageUrls: String(data.imageUrls ?? "[]"),
+        disclosure: typeof data.disclosure === "string" ? data.disclosure : null,
       }));
       return { id };
     });
@@ -288,11 +288,11 @@ describe("P2-3 pre-card errors are bound to what they disclose", () => {
     let seq = 0;
     mocks.createMessage.mockImplementation(async (input: { role: string; content: string }) => {
       recorded.push(message(`u-${++seq}`, input.role, input.content));
-      return { id: `u-${seq}`, leaseToken: "lease" };
+      return { id: `u-${seq}`, generationLease: "lease" };
     });
     mocks.prisma.aiMessage.create.mockImplementation(async ({ data }: { data: Row }) => {
       const id = typeof data.id === "string" ? data.id : `m-${++seq}`;
-      recorded.push(message(id, String(data.role), String(data.content ?? ""), { toolCalls: String(data.toolCalls ?? "[]"), toolCallId: (data.toolCallId as string) ?? null, imageUrls: String(data.imageUrls ?? "[]") }));
+      recorded.push(message(id, String(data.role), String(data.content ?? ""), { toolCalls: String(data.toolCalls ?? "[]"), toolCallId: (data.toolCallId as string) ?? null, disclosure: typeof data.disclosure === "string" ? data.disclosure : null }));
       return { id };
     });
     mocks.prisma.aiConversation.findFirst.mockImplementation(async () => ({

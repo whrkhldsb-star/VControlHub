@@ -149,7 +149,7 @@ export async function createAiChatResponse(input: HostedStreamIdentity & {
     role: "user",
     expectedUpdatedAt: conversation.updatedAt,
     content: payload.persistedText,
-    attachmentMetadata: payload.attachmentMetadata,
+    attachments: payload.attachments,
     imageUrls: payload.allImageUrls,
   });
   try {
@@ -181,10 +181,10 @@ export async function createAiChatResponse(input: HostedStreamIdentity & {
     return await startChatStream(input, conversation, turn, historyActions, {
       firstQuestion: conversation.messages.length === 0 ? payload.userText : undefined,
       userMessageId: userMessage.id,
-      leaseToken: typeof userMessage.toolCallId === "string" ? userMessage.toolCallId : undefined,
+      leaseToken: userMessage.generationLease ?? undefined,
     });
   } catch (error) {
-    await removeOrphanUserMessage(userMessage.id, conversation.id, userMessage.toolCallId ?? undefined);
+    await removeOrphanUserMessage(userMessage.id, conversation.id, userMessage.generationLease ?? undefined);
     throw chatRequestError(error, input.locale);
   }
 }

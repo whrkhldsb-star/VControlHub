@@ -151,7 +151,7 @@ export function historyDisclosureDependencies(conversation: ConversationForChat,
       continue;
     }
     if (message.role !== "assistant") continue;
-    const recorded = decodeAssistantDisclosure(message.imageUrls);
+    const recorded = decodeAssistantDisclosure(message.disclosure);
     if (recorded) {
       parts.push(recorded);
       continue;

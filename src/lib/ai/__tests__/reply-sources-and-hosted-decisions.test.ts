@@ -52,7 +52,7 @@ function card(actionType: string, params: Row = {}, extra: Row = {}) {
     status: "COMPLETED", riskLevel: "low", result: null, errorMessage: null, createdAt: now, completedAt: now, ...extra };
 }
 function msg(id: string, role: string, content: string, extra: Row = {}) {
-  return { id, role, content, hostedActions: [], imageUrls: envelope(), reasoningContent: null, toolCalls: "[]", toolCallId: null, createdAt: now, ...extra };
+  return { id, role, content, hostedActions: [], disclosure: role === "assistant" ? envelope() : null, reasoningContent: null, toolCalls: "[]", toolCallId: null, createdAt: now, ...extra };
 }
 function conversation(messages: Row[] = [], extra: Row = {}) {
   db.aiConversation.findFirst.mockResolvedValue({ id: "conv", provider: { id: "provider" }, model: "test", hostingEnabled: true, automationMode: "ASSISTED",
@@ -74,7 +74,7 @@ beforeEach(() => {
   db.$queryRaw.mockResolvedValue([{ hostingEnabled: true, automationMode: "ASSISTED" }]);
   db.server.findMany.mockResolvedValue([]); db.server.count.mockResolvedValue(1);
   db.knowledgeBase.findMany.mockResolvedValue([]); db.aiHostedAction.findMany.mockResolvedValue([]);
-  db.aiMessage.findMany.mockResolvedValue([]); db.aiMessage.findFirst.mockResolvedValue({ imageUrls: envelope() });
+  db.aiMessage.findMany.mockResolvedValue([]); db.aiMessage.findFirst.mockResolvedValue({ disclosure: envelope() });
   db.aiMessage.create.mockResolvedValue({ id: "assistant" }); db.aiMessage.deleteMany.mockResolvedValue({ count: 1 });
   db.aiHostedAction.create.mockImplementation(({ data }) => ({ id: "action", ...data }));
   db.aiHostedAction.updateMany.mockResolvedValue({ count: 1 }); db.playbookRun.updateMany.mockResolvedValue({ count: 1 });
@@ -92,7 +92,7 @@ describe("sources of assistant replies and cards", () => {
     const action = card(kind, {}, { result: JSON.stringify(list) });
     conversation([msg("user", "user", "list"), msg("parent", "assistant", "", { toolCalls: JSON.stringify([toolCall(kind)]), hostedActions: [action] }),
       msg("action", "tool", JSON.stringify({ success: true, data: list }), { toolCallId: "call" }),
-      msg("quote", "assistant", "private-quotation", { reasoningContent: "private-reasoning", imageUrls: envelope({ actions: ["action"] }) })]);
+      msg("quote", "assistant", "private-quotation", { reasoningContent: "private-reasoning", disclosure: envelope({ actions: ["action"] }) })]);
     expect(JSON.stringify(await getConversationById("conv", approver))).toContain("private-quotation");
     const wire = serializeConversation(await getConversationById("conv", viewer));
     expect(JSON.stringify(wire)).not.toContain("private-");
@@ -100,7 +100,7 @@ describe("sources of assistant replies and cards", () => {
     await (await chat()).text();
     const sent = JSON.stringify(provider.mock.lastCall![0].messages);
     expect(sent).toContain("Visible name"); expect(sent).toContain("retained-detail"); expect(sent).not.toContain("private-");
-    const dependencies = decodeAssistantDisclosure(storedData().at(-1)!.imageUrls)!;
+    const dependencies = decodeAssistantDisclosure(storedData().at(-1)!.disclosure)!;
     expect(dependencies.projectedListings).toEqual(["action"]);
     expect(dependencies.listingBodies).toEqual([[kind === "list_command_templates" ? "template" : "task", viewer.userId]]);
     const original = new Map([[action.id, action]]);
@@ -109,7 +109,7 @@ describe("sources of assistant replies and cards", () => {
   });
 
   it("S2-P1-4: parent receipts protect out-of-page tool rows, pending/decision/poll cards and their linked command", async () => {
-    const parent = msg("parent", "assistant", "parent detail", { imageUrls: envelope({ knowledgeBases: ["origin-kb"] }) });
+    const parent = msg("parent", "assistant", "parent detail", { disclosure: envelope({ knowledgeBases: ["origin-kb"] }) });
     const action = { ...card("execute_command", { command: "parent-derived" }, { serverId: "node", commandRequestId: "request", errorMessage: "parent-error" }), message: parent };
     db.server.findMany.mockResolvedValue([endpoint("node")]); db.aiHostedAction.findFirst.mockResolvedValue(action);
     db.aiHostedAction.findMany.mockResolvedValue([action]); db.aiMessage.findFirst.mockResolvedValue(parent);
@@ -143,7 +143,7 @@ describe("sources of assistant replies and cards", () => {
     await expect(chat()).rejects.toThrow(ForbiddenError); expect(provider).not.toHaveBeenCalled();
     visible = true; replay({ redacted: true, data: null }); provider.mockResolvedValueOnce(upstream({ content: "no details" }));
     expect(await (await chat()).text()).toContain("no details");
-    expect(decodeAssistantDisclosure(storedData().at(-1)!.imageUrls)?.actions).toEqual([]);
+    expect(decodeAssistantDisclosure(storedData().at(-1)!.disclosure)?.actions).toEqual([]);
   });
 
   it.each(["revoked", "missing", "malformed"])("S2-P1-6: requester polling and its error/result withhold %s knowledge hits", async state => {
@@ -173,7 +173,7 @@ describe("sources of assistant replies and cards", () => {
     expect(provider).toHaveBeenCalledTimes(checks >= 3 ? 2 : 1);
     expect(stored.includes("knowledge-quotation")).toBe(boundary === "authorized");
     expect(wire.includes("knowledge-quotation")).toBe(boundary === "authorized");
-    if (boundary === "authorized") expect(decodeAssistantDisclosure(storedData().at(-1)!.imageUrls)?.knowledgeBases).toEqual(["kb"]);
+    if (boundary === "authorized") expect(decodeAssistantDisclosure(storedData().at(-1)!.disclosure)?.knowledgeBases).toEqual(["kb"]);
   });
 
   it("S2-P1-7: continuation revalidates the actual knowledge hits before submission and before releasing an answer", async () => {
@@ -196,8 +196,8 @@ describe("sources of assistant replies and cards", () => {
   });
 
   it("S2-P1-8: legacy retrieval without a hosted search or citation withholds prose, reasoning and tool-only arguments across pages", async () => {
-    conversation([msg("u", "user", "how?"), msg("quote", "assistant", "legacy-phrase", { imageUrls: "[]", reasoningContent: "legacy-thought" }),
-      msg("tool-only", "assistant", "", { imageUrls: "[]", toolCalls: JSON.stringify([toolCall("search_knowledge", { query: "legacy-argument" })]) }),
+    conversation([msg("u", "user", "how?"), msg("quote", "assistant", "legacy-phrase", { disclosure: null, reasoningContent: "legacy-thought" }),
+      msg("tool-only", "assistant", "", { disclosure: null, toolCalls: JSON.stringify([toolCall("search_knowledge", { query: "legacy-argument" })]) }),
       msg("current", "assistant", "modern reply")]);
     // One of the customer's two knowledge bases is not this viewer's to read.
     db.knowledgeBase.count.mockImplementation(async (args: { where: object }) => JSON.stringify(args).includes("AND") ? 1 : 2);
@@ -217,7 +217,7 @@ describe("sources of assistant replies and cards", () => {
     expect(await evaluateDisclosureDependencies(viewer, [deps], db as never)).toEqual([false]);
     const stored = encodeAssistantDisclosure(deps); expect(stored.length).toBeLessThan(100);
     expect(await evaluateDisclosureDependencies(viewer, [decodeAssistantDisclosure(stored)!], db as never)).toEqual([false]);
-    conversation([msg("u", "user", "recap"), msg("a", "assistant", "overflow-quotation", { imageUrls: stored })]);
+    conversation([msg("u", "user", "recap"), msg("a", "assistant", "overflow-quotation", { disclosure: stored })]);
     expect((await getConversationById("conv", viewer)).messages.at(-1)?.content).toBe("");
   });
 
@@ -235,7 +235,7 @@ describe("sources of assistant replies and cards", () => {
     const prompt = JSON.stringify(provider.mock.lastCall![0].messages); expect(prompt).toContain("readable"); expect(prompt).not.toContain("hidden");
     expect(wire).not.toContain("formerly-readable-pin"); expect(JSON.stringify(storedData())).not.toContain("formerly-readable-pin");
     visible = true; provider.mockResolvedValueOnce(upstream({ content: "ok" })); await (await run()).text();
-    expect(decodeAssistantDisclosure(storedData().at(-1)!.imageUrls)?.servers).toEqual([{ id: "readable", teamId: "team", capability: "read" }]);
+    expect(decodeAssistantDisclosure(storedData().at(-1)!.disclosure)?.servers).toEqual([{ id: "readable", teamId: "team", capability: "read" }]);
   });
 });
 

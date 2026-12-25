@@ -145,10 +145,10 @@ describe("createAiChatResponse", () => {
   });
 
   it("does not delete another attempt's user turn on late provider failure", async () => {
-    mocks.createMessage.mockResolvedValueOnce({ id: "turn", toolCallId: "original-lease" });
+    mocks.createMessage.mockResolvedValueOnce({ id: "turn", generationLease: "original-lease" });
     mocks.sendChatRequest.mockRejectedValueOnce(new Error("provider offline"));
     await expect(createAiChatResponse({ body: { conversationId: conversation.id, content: "go" }, session, reloadSession, locale: "en" })).rejects.toThrow();
-    expect(mocks.prisma.aiMessage.deleteMany).toHaveBeenCalledWith({ where: { id: "turn", conversationId: conversation.id, role: "user", toolCallId: "original-lease" } });
+    expect(mocks.prisma.aiMessage.deleteMany).toHaveBeenCalledWith({ where: { id: "turn", conversationId: conversation.id, role: "user", generationLease: "original-lease" } });
   });
 
   // Manual (ASSISTED) answers take at most maxToolRoundsForMode("ASSISTED") = 6 tool rounds.
@@ -585,14 +585,13 @@ describe("createAiChatResponse", () => {
     await reader.cancel();
 
     await vi.waitFor(() => expect(upstreamCancelled).toBe(true));
-    // The user message is already persisted; an interrupted marker is written
-    // so the conversation does not end on a permanent orphan user message.
     expect(mocks.prisma.aiMessage.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           conversationId: conversation.id,
           role: "assistant",
           content: "(generation interrupted)",
+          disclosure: expect.any(String),
           model: conversation.model,
         }),
       }),
