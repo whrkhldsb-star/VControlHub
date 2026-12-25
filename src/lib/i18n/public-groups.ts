@@ -8,5 +8,5 @@ export const PUBLIC_GROUPS = ["publicStatus", "login", "common", "theme", "langu
 const isPublicKey = (key: string) => (PUBLIC_GROUPS as readonly string[]).includes(key.slice(0, key.indexOf(".")));
 
 export function publicEntries(catalog: Readonly<Record<string, string>>): Record<string, string> {
-	return Object.fromEntries(Object.entries(catalog).filter(([key]) => isPublicKey(key)));
+  return Object.fromEntries(Object.entries(catalog).filter(([key]) => isPublicKey(key)));
 }

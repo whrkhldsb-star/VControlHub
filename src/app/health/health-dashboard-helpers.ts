@@ -6,51 +6,51 @@ import type { SystemHealthReport, SystemHealthStatus } from "./health-types";
 export type { SystemHealthStatus };
 
 export type RepairSuggestion = {
-	id: string;
-	label: string;
-	description: string;
-	descriptionCritical?: string;
-	descriptionWarning?: string;
-	action: string;
-	status: SystemHealthStatus;
-	href?: string;
+  id: string;
+  label: string;
+  description: string;
+  descriptionCritical?: string;
+  descriptionWarning?: string;
+  action: string;
+  status: SystemHealthStatus;
+  href?: string;
 };
 
 type AdviceDefinition = {
-	id: string;
-	/** Translation key of the problem description shown when the advice applies. */
-	issueKey: string;
-	href?: string;
-	covers: (checkId: string) => boolean;
+  id: string;
+  /** Translation key of the problem description shown when the advice applies. */
+  issueKey: string;
+  href?: string;
+  covers: (checkId: string) => boolean;
 };
 
 /** Each piece of advice answers specific self-checks, never the global totals. */
 const ADVICE: AdviceDefinition[] = [
-	{ id: "db", issueKey: "descriptionCritical", covers: (id) => id === "database" || id === "env-database-url" },
-	{ id: "services", issueKey: "descriptionCritical", covers: (id) => id.endsWith("-service") },
-	{ id: "directories", issueKey: "description", covers: (id) => id === "data-directories" },
-	{ id: "inventory", issueKey: "description", href: "/servers", covers: (id) => id === "server-inventory" || id === "storage-inventory" },
-	{ id: "notifications", issueKey: "description", href: "/settings#notifications", covers: (id) => id === "notification-settings" },
+  { id: "db", issueKey: "descriptionCritical", covers: (id) => id === "database" || id === "env-database-url" },
+  { id: "services", issueKey: "descriptionCritical", covers: (id) => id.endsWith("-service") },
+  { id: "directories", issueKey: "description", covers: (id) => id === "data-directories" },
+  { id: "inventory", issueKey: "description", href: "/servers", covers: (id) => id === "server-inventory" || id === "storage-inventory" },
+  { id: "notifications", issueKey: "description", href: "/settings#notifications", covers: (id) => id === "notification-settings" },
 ];
 
 /** Advice for the checks that are not healthy, worst first; empty when all pass. */
 export const repairSuggestions = (
-	report: SystemHealthReport | null | undefined,
-	t: TFn,
+  report: SystemHealthReport | null | undefined,
+  t: TFn,
 ): RepairSuggestion[] => {
-	if (!report) return [];
-	const suggestions = ADVICE.flatMap((advice): RepairSuggestion[] => {
-		const failing = report.checks.filter((check) => check.status !== "healthy" && advice.covers(check.id));
-		if (failing.length === 0) return [];
-		return [{
-			id: advice.id,
-			label: t(`healthPage.repair.${advice.id}.label`),
-			description: t(`healthPage.repair.${advice.id}.${advice.issueKey}`),
-			// The units as this install names them (they follow APP_SLUG), the directories and the service's account.
-			action: t(`healthPage.repair.${advice.id}.action`, { ...failing[0]!.params, units: failing.map((check) => check.params?.unit).filter(Boolean).join(" / ") }),
-			status: failing.some((check) => check.status === "critical") ? "critical" : "warning",
-			href: advice.href,
-		}];
-	});
-	return suggestions.sort((a, b) => Number(b.status === "critical") - Number(a.status === "critical"));
+  if (!report) return [];
+  const suggestions = ADVICE.flatMap((advice): RepairSuggestion[] => {
+    const failing = report.checks.filter((check) => check.status !== "healthy" && advice.covers(check.id));
+    if (failing.length === 0) return [];
+    return [{
+      id: advice.id,
+      label: t(`healthPage.repair.${advice.id}.label`),
+      description: t(`healthPage.repair.${advice.id}.${advice.issueKey}`),
+      // The units as this install names them (they follow APP_SLUG), the directories and the service's account.
+      action: t(`healthPage.repair.${advice.id}.action`, { ...failing[0]!.params, units: failing.map((check) => check.params?.unit).filter(Boolean).join(" / ") }),
+      status: failing.some((check) => check.status === "critical") ? "critical" : "warning",
+      href: advice.href,
+    }];
+  });
+  return suggestions.sort((a, b) => Number(b.status === "critical") - Number(a.status === "critical"));
 };

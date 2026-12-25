@@ -4,12 +4,12 @@ export type ModifierKey = "⌘" | "Ctrl";
 
 /** Apple keyboards carry ⌘; everything else — Windows, Linux, ChromeOS — has Ctrl in that role. */
 export function modifierKeyOf(platform: string): ModifierKey {
-	return /mac|iphone|ipad|ipod/i.test(platform) ? "⌘" : "Ctrl";
+  return /mac|iphone|ipad|ipod/i.test(platform) ? "⌘" : "Ctrl";
 }
 
 function read(): ModifierKey {
-	const nav = navigator as Navigator & { userAgentData?: { platform?: string } };
-	return modifierKeyOf(nav.userAgentData?.platform || nav.platform || nav.userAgent || "");
+  const nav = navigator as Navigator & { userAgentData?: { platform?: string } };
+  return modifierKeyOf(nav.userAgentData?.platform || nav.platform || nav.userAgent || "");
 }
 
 const subscribe = () => () => undefined;
@@ -22,5 +22,5 @@ const subscribe = () => () => undefined;
  * alive (useSyncExternalStore keeps that from being a hydration mismatch).
  */
 export function useModifierKey(): ModifierKey {
-	return useSyncExternalStore(subscribe, read, () => "Ctrl");
+  return useSyncExternalStore(subscribe, read, () => "Ctrl");
 }

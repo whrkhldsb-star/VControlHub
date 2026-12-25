@@ -2,19 +2,19 @@
  * i18n dictionary: `apiServersReload.*` — POST /api/servers/[id]/reload.
  */
 export const zh: Record<string, string> = {
-	"apiServersReload.errorMessage": "服务重载失败",
-	"apiServersReload.serverNotFound": "服务器不存在",
-	"apiServersReload.remoteExecutionFailed": "远端执行失败",
-	"apiServersReload.reloadFailedWithMessage": "重载失败：{message}",
-	"apiServersReload.unitNamePatternError": "unit 名称只允许字母数字 . _ - @",
-	"apiServersReload.projectDirPatternError": "projectDir 必须是绝对路径且不含 shell 元字符",
+  "apiServersReload.errorMessage": "服务重载失败",
+  "apiServersReload.serverNotFound": "服务器不存在",
+  "apiServersReload.remoteExecutionFailed": "远端执行失败",
+  "apiServersReload.reloadFailedWithMessage": "重载失败：{message}",
+  "apiServersReload.unitNamePatternError": "unit 名称只允许字母数字 . _ - @",
+  "apiServersReload.projectDirPatternError": "projectDir 必须是绝对路径且不含 shell 元字符",
 };
 
 export const en: Record<string, string> = {
-	"apiServersReload.errorMessage": "Service reload failed",
-	"apiServersReload.serverNotFound": "Server not found",
-	"apiServersReload.remoteExecutionFailed": "Remote execution failed",
-	"apiServersReload.reloadFailedWithMessage": "Reload failed: {message}",
-	"apiServersReload.unitNamePatternError": "unit name may only contain letters, digits, . _ - @",
-	"apiServersReload.projectDirPatternError": "projectDir must be an absolute path with no shell metacharacters",
+  "apiServersReload.errorMessage": "Service reload failed",
+  "apiServersReload.serverNotFound": "Server not found",
+  "apiServersReload.remoteExecutionFailed": "Remote execution failed",
+  "apiServersReload.reloadFailedWithMessage": "Reload failed: {message}",
+  "apiServersReload.unitNamePatternError": "unit name may only contain letters, digits, . _ - @",
+  "apiServersReload.projectDirPatternError": "projectDir must be an absolute path with no shell metacharacters",
 };

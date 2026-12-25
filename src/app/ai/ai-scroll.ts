@@ -15,39 +15,39 @@ type ScrollMetrics = { scrollHeight: number; scrollTop: number; clientHeight: nu
 
 /** How far the viewport's bottom edge is from the end of its content. */
 export function distanceFromBottom(el: ScrollMetrics): number {
-	return Math.max(0, el.scrollHeight - el.scrollTop - el.clientHeight);
+  return Math.max(0, el.scrollHeight - el.scrollTop - el.clientHeight);
 }
 
 /** Show the end of the container's content (smoothly for a click, at once while content streams in). */
 export function scrollContainerToBottom(el: HTMLElement | null, smooth = false): void {
-	if (!el) return;
-	if (smooth && typeof el.scrollTo === "function") {
-		el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
-		return;
-	}
-	el.scrollTop = el.scrollHeight;
+  if (!el) return;
+  if (smooth && typeof el.scrollTo === "function") {
+    el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    return;
+  }
+  el.scrollTop = el.scrollHeight;
 }
 
 /** The nearest ancestor of `el` that scrolls vertically, or null when there is none (or nothing to scroll). */
 export function scrollParentOf(el: HTMLElement | null): HTMLElement | null {
-	if (typeof window === "undefined") return null;
-	let node = el?.parentElement ?? null;
-	while (node && node !== document.body && node !== document.documentElement) {
-		const { overflowY } = window.getComputedStyle(node);
-		if (/(auto|scroll|overlay)/.test(overflowY) && node.scrollHeight > node.clientHeight) return node;
-		node = node.parentElement;
-	}
-	return null;
+  if (typeof window === "undefined") return null;
+  let node = el?.parentElement ?? null;
+  while (node && node !== document.body && node !== document.documentElement) {
+    const { overflowY } = window.getComputedStyle(node);
+    if (/(auto|scroll|overlay)/.test(overflowY) && node.scrollHeight > node.clientHeight) return node;
+    node = node.parentElement;
+  }
+  return null;
 }
 
 /** Bring `el` to the middle of its own scroll container, without moving the page or any other ancestor. */
 export function scrollIntoContainer(el: HTMLElement | null, smooth = true): void {
-	if (!el) return;
-	const parent = scrollParentOf(el);
-	if (!parent) return;
-	const box = el.getBoundingClientRect();
-	const frame = parent.getBoundingClientRect();
-	const top = Math.max(0, box.top - frame.top + parent.scrollTop - (parent.clientHeight - box.height) / 2);
-	if (smooth && typeof parent.scrollTo === "function") parent.scrollTo({ top, behavior: "smooth" });
-	else parent.scrollTop = top;
+  if (!el) return;
+  const parent = scrollParentOf(el);
+  if (!parent) return;
+  const box = el.getBoundingClientRect();
+  const frame = parent.getBoundingClientRect();
+  const top = Math.max(0, box.top - frame.top + parent.scrollTop - (parent.clientHeight - box.height) / 2);
+  if (smooth && typeof parent.scrollTo === "function") parent.scrollTo({ top, behavior: "smooth" });
+  else parent.scrollTop = top;
 }

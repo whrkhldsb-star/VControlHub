@@ -14,21 +14,21 @@ import { createCommandSchema } from "./schema";
 import { commandSubmissionDetail } from "./submission-record";
 
 export type PersonCommandInput = Omit<z.input<typeof createCommandSchema>, "requesterId" | "submissionMode"> & {
-	submissionMode?: "user" | "assistant";
+  submissionMode?: "user" | "assistant";
 };
 
 export async function submitPersonCommand(session: SessionPayload, input: PersonCommandInput) {
-	const parsed = createCommandSchema.parse({ ...input, requesterId: session.userId, submissionMode: input.submissionMode ?? "user" });
-	const executesWithoutApproval =
-		parsed.approvalRequired === false ||
-		(parsed.approvalRequired === undefined && parsed.submissionMode === "user");
-	if (executesWithoutApproval && !sessionHasPermission(session, "command:execute")) {
-		throw new ForbiddenError(
-			apiCopy("apiCopy.command.execute.permission.is.required.for.submissions.that.bypa.123f619f"),
-		);
-	}
-	const command = await createCommandRequest(parsed, session, "api");
-	await auditUserAction(session.userId, "command.submit", await commandSubmissionDetail(command, parsed.serverIds, parsed.submissionMode),
-		commandRecordSeverity(command.riskLevel), command.teamId ?? session.currentTeamId);
-	return command;
+  const parsed = createCommandSchema.parse({ ...input, requesterId: session.userId, submissionMode: input.submissionMode ?? "user" });
+  const executesWithoutApproval =
+    parsed.approvalRequired === false ||
+    (parsed.approvalRequired === undefined && parsed.submissionMode === "user");
+  if (executesWithoutApproval && !sessionHasPermission(session, "command:execute")) {
+    throw new ForbiddenError(
+      apiCopy("apiCopy.command.execute.permission.is.required.for.submissions.that.bypa.123f619f"),
+    );
+  }
+  const command = await createCommandRequest(parsed, session, "api");
+  await auditUserAction(session.userId, "command.submit", await commandSubmissionDetail(command, parsed.serverIds, parsed.submissionMode),
+    commandRecordSeverity(command.riskLevel), command.teamId ?? session.currentTeamId);
+  return command;
 }

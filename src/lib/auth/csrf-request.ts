@@ -17,7 +17,7 @@ export const CSRF_FAILURE_MESSAGE = "CSRF token validation failed";
 
 /** True when the JS-readable cookie and the header the page copied it into are both present and equal. */
 export function csrfTokensMatch(cookieToken: string | null | undefined, headerToken: string | null | undefined): boolean {
-	return Boolean(cookieToken && headerToken && timingSafeEqualString(cookieToken, headerToken));
+  return Boolean(cookieToken && headerToken && timingSafeEqualString(cookieToken, headerToken));
 }
 
 /**
@@ -26,6 +26,6 @@ export function csrfTokensMatch(cookieToken: string | null | undefined, headerTo
  * carries no cookie at all (an API token) has no ambient authority to abuse.
  */
 export function requestPassesCsrfCheck(request: Request): boolean {
-	const cookieToken = readCookie(request, HOST_CSRF_COOKIE_NAME) ?? readCookie(request, CSRF_COOKIE_NAME);
-	return csrfTokensMatch(cookieToken, request.headers.get(CSRF_HEADER_NAME));
+  const cookieToken = readCookie(request, HOST_CSRF_COOKIE_NAME) ?? readCookie(request, CSRF_COOKIE_NAME);
+  return csrfTokensMatch(cookieToken, request.headers.get(CSRF_HEADER_NAME));
 }

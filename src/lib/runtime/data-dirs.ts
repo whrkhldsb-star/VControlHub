@@ -7,10 +7,10 @@ import { defaultDataRoot } from "./platform-paths";
 
 /** The bodies of the file history (`FILE_VERSION_DIR`). */
 export function fileVersionDir(): string {
-	return config.fileVersion.dir || path.join(defaultDataRoot(), "file-versions");
+  return config.fileVersion.dir || path.join(defaultDataRoot(), "file-versions");
 }
 
 /** Backups and migration packages (`BACKUP_DIR`). */
 export function backupDir(projectRoot: string): string {
-	return config.storage.backupDir || path.join(projectRoot, "backups");
+  return config.storage.backupDir || path.join(projectRoot, "backups");
 }

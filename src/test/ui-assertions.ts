@@ -12,19 +12,19 @@ import { expect } from "vitest";
  *   - bottom-sheet dialogs carry `data-motion="sheet"` on the panel.
  */
 export function isTouchTarget(element: Element): boolean {
-	if (element.hasAttribute("data-action-button")) return element.getAttribute("data-size") !== "xs";
-	if (element.hasAttribute("data-chip")) return true;
-	const className = element.getAttribute("class") ?? "";
-	return /(^|\s)ui-control(\s|$)/.test(className)
-		|| /(^|\s)min-h-\[var\(--control-height(-sm)?\)\](\s|$)/.test(className)
-		|| /(^|\s)!?min-h-(11|12|14)(\s|$)/.test(className)
-		|| /(^|\s)!?h-(11|12|14)(\s|$)/.test(className);
+  if (element.hasAttribute("data-action-button")) return element.getAttribute("data-size") !== "xs";
+  if (element.hasAttribute("data-chip")) return true;
+  const className = element.getAttribute("class") ?? "";
+  return /(^|\s)ui-control(\s|$)/.test(className)
+    || /(^|\s)min-h-\[var\(--control-height(-sm)?\)\](\s|$)/.test(className)
+    || /(^|\s)!?min-h-(11|12|14)(\s|$)/.test(className)
+    || /(^|\s)!?h-(11|12|14)(\s|$)/.test(className);
 }
 
 export function expectTouchTarget(element: Element) {
-	expect(isTouchTarget(element), `${element.outerHTML.slice(0, 160)} is not a 44px touch target`).toBe(true);
+  expect(isTouchTarget(element), `${element.outerHTML.slice(0, 160)} is not a 44px touch target`).toBe(true);
 }
 
 export function expectBottomSheet(panel: Element) {
-	expect(panel.closest("[data-modal-panel]") ?? panel).toHaveAttribute("data-motion", "sheet");
+  expect(panel.closest("[data-modal-panel]") ?? panel).toHaveAttribute("data-motion", "sheet");
 }

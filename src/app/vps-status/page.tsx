@@ -9,21 +9,21 @@ import { VpsStatusClient } from "./vps-status-client";
 export const dynamic = "force-dynamic";
 
 export default async function VpsStatusPage() {
-	const locale = await getServerLocale();
-	const session = await requirePagePermission("health:read", { redirectTo: "/vps-status" });
+  const locale = await getServerLocale();
+  const session = await requirePagePermission("health:read", { redirectTo: "/vps-status" });
 
-	const serverCount = await countServerProfiles(session);
-	const canReadServers = sessionHasPermission(session, "server:read");
+  const serverCount = await countServerProfiles(session);
+  const canReadServers = sessionHasPermission(session, "server:read");
 
-	return (
-		<PageShell>
-			<PageHeader
-				eyebrow={t("vpsStatusPage.eyebrow", locale)}
-				title={t("vpsStatusPage.title", locale)}
-				description={`${t("vpsStatusPage.description", locale)} ${t("vpsStatusPage.serverCount", locale, { count: serverCount })}`}
-				className="mb-6"
-			/>
-			<VpsStatusClient serverCount={serverCount} isPlatformAdmin={isGlobalTeamManager(session)} canReadServers={canReadServers} />
-		</PageShell>
-	);
+  return (
+    <PageShell>
+      <PageHeader
+        eyebrow={t("vpsStatusPage.eyebrow", locale)}
+        title={t("vpsStatusPage.title", locale)}
+        description={`${t("vpsStatusPage.description", locale)} ${t("vpsStatusPage.serverCount", locale, { count: serverCount })}`}
+        className="mb-6"
+      />
+      <VpsStatusClient serverCount={serverCount} isPlatformAdmin={isGlobalTeamManager(session)} canReadServers={canReadServers} />
+    </PageShell>
+  );
 }

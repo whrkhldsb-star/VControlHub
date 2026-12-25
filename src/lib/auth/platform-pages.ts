@@ -18,5 +18,5 @@ export const PLATFORM_ONLY_PAGES: ReadonlySet<string> = new Set(["/health", "/mo
 export const PLATFORM_PAGE_PERMISSIONS: readonly Permission[] = ["team:manage"];
 
 export function isPlatformOnlyPage(href: string): boolean {
-	return PLATFORM_ONLY_PAGES.has(href);
+  return PLATFORM_ONLY_PAGES.has(href);
 }

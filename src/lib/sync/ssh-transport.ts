@@ -6,54 +6,54 @@ import { t } from "@/lib/i18n/service-translations";
 /* ── Types ────────────────────────────────────────────────── */
 
 export type MirrorProof = {
-	sourceManifest?: string;
-	targetRoster?: string;
-	displacedRoster?: string;
+  sourceManifest?: string;
+  targetRoster?: string;
+  displacedRoster?: string;
 };
 
 type SyncTransportBase = MirrorProof & {
-	sourceRoster?: string;
-	receiverLease?: string;
-	sourceIdentity?: string;
-	targetIdentity?: string;
-	/** Operate relative to the already authorized physical directories. */
-	confined?: boolean;
-	targetUser: string;
-	targetHost: string;
-	targetPort: number;
-	hostKeySha256?: string | null; // SSH host key pin for rsync/tar sync
-	jobId?: string; // For generating temp known_hosts path
+  sourceRoster?: string;
+  receiverLease?: string;
+  sourceIdentity?: string;
+  targetIdentity?: string;
+  /** Operate relative to the already authorized physical directories. */
+  confined?: boolean;
+  targetUser: string;
+  targetHost: string;
+  targetPort: number;
+  hostKeySha256?: string | null; // SSH host key pin for rsync/tar sync
+  jobId?: string; // For generating temp known_hosts path
 };
 
 /** The run's one-time key (`./one-time-key`); the target's own credential stays on the hub. */
 export type OneTimeKeyTransport = SyncTransportBase & {
-	auth: "one-time-key";
-	keyPath?: string;
+  auth: "one-time-key";
+  keyPath?: string;
 };
 
 /** The original way: the target's own credential, written to the source for the run. */
 type CredentialTransport = SyncTransportBase & {
-	auth: "credential";
-	/** The target's own private key, written to the source host. */
-	keyPath?: string;
-	/**
-	 * A 0600 file on the source host holding `SSHPASS='…'` (written by the
-	 * runtime). The script sources it instead of carrying the password
-	 * in its own text, which `ps` showed to every local user for the whole run.
-	 */
-	passwordEnvPath?: string;
+  auth: "credential";
+  /** The target's own private key, written to the source host. */
+  keyPath?: string;
+  /**
+   * A 0600 file on the source host holding `SSHPASS='…'` (written by the
+   * runtime). The script sources it instead of carrying the password
+   * in its own text, which `ps` showed to every local user for the whole run.
+   */
+  passwordEnvPath?: string;
 };
 
 export type SyncTransportInput = OneTimeKeyTransport | CredentialTransport;
 
 export type RsyncCommandInput = { sourcePath: string; flags: string[] } & (
-	| OneTimeKeyTransport
-	| (CredentialTransport & { targetPath: string })
+  | OneTimeKeyTransport
+  | (CredentialTransport & { targetPath: string })
 );
 
 export type TarSyncCommandInput = { sourcePath: string } & (
-	| OneTimeKeyTransport
-	| (CredentialTransport & { targetPath: string; deleteOrphans: boolean })
+  | OneTimeKeyTransport
+  | (CredentialTransport & { targetPath: string; deleteOrphans: boolean })
 );
 
 /* ── Patterns ─────────────────────────────────────────────── */
@@ -66,45 +66,45 @@ const RSYNC_HOST_PATTERN = /^[A-Za-z0-9.:[\]@_-]+$/;
 /* ── Sanitisation helpers ─────────────────────────────────── */
 
 function assertSafeSshUsername(username: string): void {
-	if (!SSH_USERNAME_PATTERN.test(username) || username.startsWith("-")) {
-		throw new ValidationError(t("backend.sync.unsafeSshUsername"));
-	}
+  if (!SSH_USERNAME_PATTERN.test(username) || username.startsWith("-")) {
+    throw new ValidationError(t("backend.sync.unsafeSshUsername"));
+  }
 }
 
 function assertSafeHost(host: string): void {
-	if ((!HOSTNAME_PATTERN.test(host) && !IPV6_BRACKETED_PATTERN.test(host)) || host.startsWith("-")) {
-		throw new ValidationError(t("backend.sync.unsafeSshHost"));
-	}
+  if ((!HOSTNAME_PATTERN.test(host) && !IPV6_BRACKETED_PATTERN.test(host)) || host.startsWith("-")) {
+    throw new ValidationError(t("backend.sync.unsafeSshHost"));
+  }
 }
 
 function formatRsyncHost(host: string): string {
-	assertSafeHost(host);
-	return host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
+  assertSafeHost(host);
+  return host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
 }
 
 function formatSshHost(host: string): string {
-	assertSafeHost(host);
-	return host.startsWith("[") && host.endsWith("]") ? host.slice(1, -1) : host;
+  assertSafeHost(host);
+  return host.startsWith("[") && host.endsWith("]") ? host.slice(1, -1) : host;
 }
 
 export function buildRsyncTargetAddress(targetUser: string, targetHost: string): string {
-	assertSafeSshUsername(targetUser);
-	const address = `${targetUser}@${formatRsyncHost(targetHost)}`;
-	if (!RSYNC_HOST_PATTERN.test(address)) {
-		throw new ValidationError(t("backend.sync.unsafeRsyncTargetAddress"));
-	}
-	return address;
+  assertSafeSshUsername(targetUser);
+  const address = `${targetUser}@${formatRsyncHost(targetHost)}`;
+  if (!RSYNC_HOST_PATTERN.test(address)) {
+    throw new ValidationError(t("backend.sync.unsafeRsyncTargetAddress"));
+  }
+  return address;
 }
 
 export function buildSshTargetAddress(targetUser: string, targetHost: string): string {
-	assertSafeSshUsername(targetUser);
-	return `${targetUser}@${formatSshHost(targetHost)}`;
+  assertSafeSshUsername(targetUser);
+  return `${targetUser}@${formatSshHost(targetHost)}`;
 }
 
 function assertSafeSshPort(targetPort: number): void {
-	if (!isValidTcpPort(targetPort)) {
-		throw new ValidationError(t("backend.sync.unsafeSshPort"));
-	}
+  if (!isValidTcpPort(targetPort)) {
+    throw new ValidationError(t("backend.sync.unsafeSshPort"));
+  }
 }
 
 /**
@@ -116,33 +116,33 @@ function assertSafeSshPort(targetPort: number): void {
 const REMOTE_NULL_DEVICE = "/dev/null";
 
 function buildSshOptions(targetPort: number, hostKeySha256: string | null | undefined, knownHostsPath: string | undefined, quote: TransportQuote, batchMode: boolean): string {
-	assertSafeSshPort(targetPort);
-	const pinned = Boolean(hostKeySha256?.trim());
-	if (pinned && !knownHostsPath) throw new ValidationError(t("backend.sync.pinnedSshSyncRequiresAKnownHostsPath"));
-	return [
-		`-o StrictHostKeyChecking=${pinned ? "yes" : "accept-new"}`,
-		`-o UserKnownHostsFile=${quote(pinned ? knownHostsPath! : REMOTE_NULL_DEVICE)}`,
-		// Nobody can answer a prompt on the source host. (Not in credential mode:
-		// sshpass answers the password prompt, which BatchMode would suppress.)
-		...(batchMode ? ["-o BatchMode=yes"] : []),
-		`-p ${targetPort}`,
-	].join(" ");
+  assertSafeSshPort(targetPort);
+  const pinned = Boolean(hostKeySha256?.trim());
+  if (pinned && !knownHostsPath) throw new ValidationError(t("backend.sync.pinnedSshSyncRequiresAKnownHostsPath"));
+  return [
+    `-o StrictHostKeyChecking=${pinned ? "yes" : "accept-new"}`,
+    `-o UserKnownHostsFile=${quote(pinned ? knownHostsPath! : REMOTE_NULL_DEVICE)}`,
+    // Nobody can answer a prompt on the source host. (Not in credential mode:
+    // sshpass answers the password prompt, which BatchMode would suppress.)
+    ...(batchMode ? ["-o BatchMode=yes"] : []),
+    `-p ${targetPort}`,
+  ].join(" ");
 }
 
 /* ── Temp-key path ────────────────────────────────────────── */
 
 export function safeFileStem(value: string): string {
-	return value.replace(/[^A-Za-z0-9_-]/g, "_");
+  return value.replace(/[^A-Za-z0-9_-]/g, "_");
 }
 
 export function getSyncTempKeyPath(jobId: string, purpose: "rsync" | "tar" | "known_hosts" | "env"): string {
-	return `/tmp/app-sync-${purpose}-${safeFileStem(jobId)}`;
+  return `/tmp/app-sync-${purpose}-${safeFileStem(jobId)}`;
 }
 
 /* ── Command builders ─────────────────────────────────────── */
 
 export function shellDoubleQuote(value: string): string {
-	return `"${value.replace(/(["\\$`])/g, "\\$1")}"`;
+  return `"${value.replace(/(["\\$`])/g, "\\$1")}"`;
 }
 
 /**
@@ -165,10 +165,10 @@ type TransportQuote = (value: string) => string;
  * to ssh with the quotes attached.
  */
 export function assertUnquotedTransportPath(value: string): string {
-	if (!/^[A-Za-z0-9._/-]+$/.test(value)) {
-		throw new ValidationError(t("backend.sync.unsafeSshTransportPath"));
-	}
-	return value;
+  if (!/^[A-Za-z0-9._/-]+$/.test(value)) {
+    throw new ValidationError(t("backend.sync.unsafeSshTransportPath"));
+  }
+  return value;
 }
 
 /**
@@ -177,39 +177,39 @@ export function assertUnquotedTransportPath(value: string): string {
  * of the transport itself.
  */
 export function buildSshTransport(
-	input: SyncTransportInput,
-	quote: TransportQuote,
+  input: SyncTransportInput,
+  quote: TransportQuote,
 ): { transport: string; envSetup: string } {
-	const knownHostsPath = input.hostKeySha256?.trim()
-		? getSyncTempKeyPath(input.jobId ?? "sync", "known_hosts")
-		: undefined;
-	const oneTimeKey = input.auth === "one-time-key";
-	const sshCommand = ["ssh", buildSshOptions(input.targetPort, input.hostKeySha256, knownHostsPath, quote, oneTimeKey)];
-	if (oneTimeKey) {
-		// Offer only the one-time key. Otherwise ssh also tries the source user's
-		// own keys and agent, and one the target accepts without the gate would
-		// carry the transfer past it.
-		if (input.keyPath) sshCommand.push("-o IdentitiesOnly=yes", "-i", quote(input.keyPath));
-		return { transport: sshCommand.join(" "), envSetup: "" };
-	}
-	if (input.keyPath) sshCommand.push("-i", quote(input.keyPath));
-	const base = sshCommand.join(" ");
-	if (input.passwordEnvPath) {
-		// SSHPASS keeps the password out of /proc/cmdline. It has to ride on the
-		// outer command: rsync would exec a program literally named `SSHPASS=…`
-		// ("Failed to exec"), so only the caller's shell can honour it. The value
-		// comes from the env file, never from this script's text.
-		return { transport: `sshpass -e ${base}`, envSetup: `. ${shellQuote(input.passwordEnvPath)} && export SSHPASS` };
-	}
-	return { transport: base, envSetup: "" };
+  const knownHostsPath = input.hostKeySha256?.trim()
+    ? getSyncTempKeyPath(input.jobId ?? "sync", "known_hosts")
+    : undefined;
+  const oneTimeKey = input.auth === "one-time-key";
+  const sshCommand = ["ssh", buildSshOptions(input.targetPort, input.hostKeySha256, knownHostsPath, quote, oneTimeKey)];
+  if (oneTimeKey) {
+    // Offer only the one-time key. Otherwise ssh also tries the source user's
+    // own keys and agent, and one the target accepts without the gate would
+    // carry the transfer past it.
+    if (input.keyPath) sshCommand.push("-o IdentitiesOnly=yes", "-i", quote(input.keyPath));
+    return { transport: sshCommand.join(" "), envSetup: "" };
+  }
+  if (input.keyPath) sshCommand.push("-i", quote(input.keyPath));
+  const base = sshCommand.join(" ");
+  if (input.passwordEnvPath) {
+    // SSHPASS keeps the password out of /proc/cmdline. It has to ride on the
+    // outer command: rsync would exec a program literally named `SSHPASS=…`
+    // ("Failed to exec"), so only the caller's shell can honour it. The value
+    // comes from the env file, never from this script's text.
+    return { transport: `sshpass -e ${base}`, envSetup: `. ${shellQuote(input.passwordEnvPath)} && export SSHPASS` };
+  }
+  return { transport: base, envSetup: "" };
 }
 
 export function withCredentialCleanup(command: string, input: SyncTransportInput): string {
-	const paths = [
-		input.keyPath,
-		input.auth === "credential" ? input.passwordEnvPath : undefined,
-		input.hostKeySha256?.trim() ? getSyncTempKeyPath(input.jobId ?? "sync", "known_hosts") : undefined,
-	].filter((value): value is string => Boolean(value));
-	if (paths.length === 0) return command;
-	return `trap 'rm -f -- ${paths.map(shellQuote).join(" ")}' EXIT\n${command}`;
+  const paths = [
+    input.keyPath,
+    input.auth === "credential" ? input.passwordEnvPath : undefined,
+    input.hostKeySha256?.trim() ? getSyncTempKeyPath(input.jobId ?? "sync", "known_hosts") : undefined,
+  ].filter((value): value is string => Boolean(value));
+  if (paths.length === 0) return command;
+  return `trap 'rm -f -- ${paths.map(shellQuote).join(" ")}' EXIT\n${command}`;
 }

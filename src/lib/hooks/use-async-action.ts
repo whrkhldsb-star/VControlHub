@@ -24,55 +24,55 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { getErrorMessage } from "@/lib/http/error-message";
 
 export type AsyncActionOptions = {
-	/** 错误消息兜底文案(必传,保证不出现空白提示)。 */
-	fallback: string;
-	/** 自定义错误出口(如 addToast);缺省写入 hook 的 error state。 */
-	onError?: (message: string) => void;
-	/** 成功回调(可选,便于串 toast/刷新)。 */
-	onSuccess?: () => void;
+  /** 错误消息兜底文案(必传,保证不出现空白提示)。 */
+  fallback: string;
+  /** 自定义错误出口(如 addToast);缺省写入 hook 的 error state。 */
+  onError?: (message: string) => void;
+  /** 成功回调(可选,便于串 toast/刷新)。 */
+  onSuccess?: () => void;
 };
 
 export function useAsyncAction() {
-	const [busyKey, setBusyKey] = useState<string | null>(null);
-	const [error, setError] = useState<string | null>(null);
-	// Prevents setState after the component unmounts.
-	const aliveRef = useRef(true);
-	// Mirrors busyKey for synchronous re-entry checks (state is async).
-	const busyKeyRef = useRef<string | null>(null);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  // Prevents setState after the component unmounts.
+  const aliveRef = useRef(true);
+  // Mirrors busyKey for synchronous re-entry checks (state is async).
+  const busyKeyRef = useRef<string | null>(null);
 
-	useEffect(() => {
-		aliveRef.current = true;
-		return () => {
-			aliveRef.current = false;
-		};
-	}, []);
+  useEffect(() => {
+    aliveRef.current = true;
+    return () => {
+      aliveRef.current = false;
+    };
+  }, []);
 
-	const run = useCallback(
-		async <T>(key: string, action: () => Promise<T>, opts: AsyncActionOptions): Promise<T | undefined> => {
-			// Single busy slot: reject a second run while one is in flight so a
-			// finishing run can never clear a newer run's busy state early.
-			if (busyKeyRef.current !== null) return undefined;
-			busyKeyRef.current = key;
-			setBusyKey(key);
-			setError(null);
-			try {
-				const result = await action();
-				opts.onSuccess?.();
-				return result;
-			} catch (cause) {
-				const message = getErrorMessage(cause, opts.fallback);
-				if (opts.onError) opts.onError(message);
-				else if (aliveRef.current) setError(message);
-				return undefined;
-			} finally {
-				busyKeyRef.current = null;
-				if (aliveRef.current) setBusyKey(null);
-			}
-		},
-		[],
-	);
+  const run = useCallback(
+    async <T>(key: string, action: () => Promise<T>, opts: AsyncActionOptions): Promise<T | undefined> => {
+      // Single busy slot: reject a second run while one is in flight so a
+      // finishing run can never clear a newer run's busy state early.
+      if (busyKeyRef.current !== null) return undefined;
+      busyKeyRef.current = key;
+      setBusyKey(key);
+      setError(null);
+      try {
+        const result = await action();
+        opts.onSuccess?.();
+        return result;
+      } catch (cause) {
+        const message = getErrorMessage(cause, opts.fallback);
+        if (opts.onError) opts.onError(message);
+        else if (aliveRef.current) setError(message);
+        return undefined;
+      } finally {
+        busyKeyRef.current = null;
+        if (aliveRef.current) setBusyKey(null);
+      }
+    },
+    [],
+  );
 
-	const clearError = useCallback(() => setError(null), []);
+  const clearError = useCallback(() => setError(null), []);
 
-	return { run, busyKey, error, setError, clearError };
+  return { run, busyKey, error, setError, clearError };
 }

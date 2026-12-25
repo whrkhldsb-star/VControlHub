@@ -16,18 +16,18 @@ import { readPrefixedCookieFromStore } from "./cookie-prefix";
 import { currentRequestSeenFrom } from "./request-device";
 
 import {
-	getSessionCookieName,
-	verifySessionToken,
-	type SessionPayload,
+  getSessionCookieName,
+  verifySessionToken,
+  type SessionPayload,
 } from "./session";
 
 export const getCurrentSession = cache(async (): Promise<SessionPayload | null> => {
-	const token = readPrefixedCookieFromStore(await cookies(), getSessionCookieName());
-	if (!token) return null;
-	try {
-		return await verifySessionToken(token, await currentRequestSeenFrom());
-	} catch (error) {
-		if (!(error instanceof AuthError)) throw error;
-		return null;
-	}
+  const token = readPrefixedCookieFromStore(await cookies(), getSessionCookieName());
+  if (!token) return null;
+  try {
+    return await verifySessionToken(token, await currentRequestSeenFrom());
+  } catch (error) {
+    if (!(error instanceof AuthError)) throw error;
+    return null;
+  }
 });

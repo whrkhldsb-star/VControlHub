@@ -19,27 +19,27 @@ import { jsonResponse } from "@/lib/http/json-response";
 export const dynamic = "force-dynamic";
 
 export async function POST(
-	request: Request,
-	{ params }: { params: Promise<{ id: string; recordId: string }> },
+  request: Request,
+  { params }: { params: Promise<{ id: string; recordId: string }> },
 ) {
-	const { id: serverId, recordId } = await params;
-	return withApiRoute(
-		request,
-		{ permission: "server:write", rateLimit: GENERAL_WRITE_LIMIT },
-		async ({ session }) => withServerInUse(serverId, async () => {
-			const teamAccess = await assertServerTeamAccess(session, serverId, "manage");
-			if (!teamAccess.ok) return teamAccess.response;
+  const { id: serverId, recordId } = await params;
+  return withApiRoute(
+    request,
+    { permission: "server:write", rateLimit: GENERAL_WRITE_LIMIT },
+    async ({ session }) => withServerInUse(serverId, async () => {
+      const teamAccess = await assertServerTeamAccess(session, serverId, "manage");
+      if (!teamAccess.ok) return teamAccess.response;
 
-			const { recordId: newRecordId, backupType } = await retryVpsBackup(serverId, recordId, session);
-			await auditUserAction(
-				session.userId,
-				"vps-backup.record.retry",
-				{ serverId, originalRecordId: recordId, newRecordId, backupType },
-				undefined,
-				session.currentTeamId,
-			);
+      const { recordId: newRecordId, backupType } = await retryVpsBackup(serverId, recordId, session);
+      await auditUserAction(
+        session.userId,
+        "vps-backup.record.retry",
+        { serverId, originalRecordId: recordId, newRecordId, backupType },
+        undefined,
+        session.currentTeamId,
+      );
 
-			return jsonResponse({ recordId: newRecordId, status: "PENDING" }, { status: 202 });
-		}),
-	);
+      return jsonResponse({ recordId: newRecordId, status: "PENDING" }, { status: 202 });
+    }),
+  );
 }

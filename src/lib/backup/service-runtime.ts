@@ -34,13 +34,13 @@ import { isBackupType, resolveBackupPath } from "./service-types";
 import { backupArguments, buildBackupRestoreCommand, buildPortableBackupCommand, restoreArguments } from "./service-commands";
 import { IS_WINDOWS } from "@/lib/runtime/platform-paths";
 import {
-	type BackupJobClaim,
-	backupArtifactKey,
-	canCreatePlatformBackup,
-	hasBackupArtifactReference,
-	createBackupRecord,
-	getBackupRecord,
-	updateBackupRecordStatus,
+  type BackupJobClaim,
+  backupArtifactKey,
+  canCreatePlatformBackup,
+  hasBackupArtifactReference,
+  createBackupRecord,
+  getBackupRecord,
+  updateBackupRecordStatus,
 } from "./service-crud";
 import { loadRetentionPlan } from "./retention-plan";
 import { DEFAULT_KEEP_LATEST_PER_TYPE, DEFAULT_RETENTION_DAYS } from "./service-policy";
@@ -50,9 +50,9 @@ import { t } from "@/lib/i18n/service-translations";
 const offsiteUploadLogger = createLogger("backup-offsite-uploader");
 
 async function calculateFileSha256(filePath: string, signal?: AbortSignal): Promise<string> {
-	const hash = createHash("sha256");
-	for await (const chunk of createReadStream(filePath, { signal })) hash.update(chunk);
-	return hash.digest("hex");
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(filePath, { signal })) hash.update(chunk);
+  return hash.digest("hex");
 }
 
 /**
@@ -61,186 +61,186 @@ async function calculateFileSha256(filePath: string, signal?: AbortSignal): Prom
  * failed" in the page, with the reason only in the server log.
  */
 async function statBackupArtifact(backupPath: string) {
-	try {
-		return await stat(backupPath);
-	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === "ENOENT") throw new BusinessError(t("backend.backup.artifactMissing"));
-		throw error;
-	}
+  try {
+    return await stat(backupPath);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") throw new BusinessError(t("backend.backup.artifactMissing"));
+    throw error;
+  }
 }
 
 export async function runBackupRecord(input: { type: "DATABASE" | "FILES" | "FULL"; createdBy?: string | null; note?: string; projectRoot?: string; teamId?: string | null }) {
-	const record = await createBackupRecord(input);
-	return runExistingBackupRecord({ id: record.id, projectRoot: input.projectRoot, requestedBy: input.createdBy ?? undefined });
+  const record = await createBackupRecord(input);
+  return runExistingBackupRecord({ id: record.id, projectRoot: input.projectRoot, requestedBy: input.createdBy ?? undefined });
 }
 
 export async function runExistingBackupRecord(input: { id: string; claim?: BackupJobClaim; signal?: AbortSignal; projectRoot?: string; requestedBy?: string | null; session?: Pick<import("@/lib/auth/session").SessionPayload, "userId" | "roles" | "currentTeamId"> }) {
-	const projectRoot = input.projectRoot || config.app.appDir || process.cwd();
-	const record = await getBackupRecord(input.id, input.session);
-	if (!record) throw new NotFoundError(t("backend.backup.recordNotFound"));
-	if (!isBackupType(record.type)) throw new ValidationError(t("backend.backup.invalidType"));
-	if (input.claim && record.jobId !== input.claim.id) throw new LeaseLostError(input.claim.id);
-	const attempt = { jobId: record.jobId };
-	// A queued create always needs its submitting user, including a retry by a different admin.
-	input.signal?.throwIfAborted();
-	const ownerId = input.requestedBy === undefined ? record.createdBy : input.requestedBy;
-	const authorized = ownerId ? await canCreatePlatformBackup(ownerId) : input.requestedBy === undefined && !record.scheduleId;
-	if (!authorized) {
-		const reason = t("backend.execution.ownerInactive");
-		await prisma.backupRecord.updateMany({
-			where: { id: record.id, ...attempt, status: "PENDING", updatedAt: record.updatedAt },
-			data: { status: "FAILED", errorMessage: reason, completedAt: new Date() },
-		});
-		throw new ForbiddenError(reason);
-	}
-	// CAS claim: only one worker can move PENDING → RUNNING.
-	const claimed = await prisma.backupRecord.updateMany({
-		where: { id: record.id, ...attempt, status: "PENDING", filePath: record.filePath, updatedAt: record.updatedAt },
-		data: { status: "RUNNING", errorMessage: null },
-	});
-	if (claimed.count === 0) {
-		const latest = await getBackupRecord(record.id);
-		if (latest?.status === "RUNNING") {
-			throw new ConflictError(t("backend.backup.backupIsAlreadyRunning"));
-		}
-		if (latest?.status === "COMPLETED") {
-			if (!latest.offsiteKey) await logOffsiteUploadResult(record.id, projectRoot, input.signal);
-			return latest;
-		}
-		throw new ConflictError(apiCopy("apiCopy.backup.cannot.start.from.status.366dbbfc", { v0: String(latest?.status ?? "unknown") }));
-	}
+  const projectRoot = input.projectRoot || config.app.appDir || process.cwd();
+  const record = await getBackupRecord(input.id, input.session);
+  if (!record) throw new NotFoundError(t("backend.backup.recordNotFound"));
+  if (!isBackupType(record.type)) throw new ValidationError(t("backend.backup.invalidType"));
+  if (input.claim && record.jobId !== input.claim.id) throw new LeaseLostError(input.claim.id);
+  const attempt = { jobId: record.jobId };
+  // A queued create always needs its submitting user, including a retry by a different admin.
+  input.signal?.throwIfAborted();
+  const ownerId = input.requestedBy === undefined ? record.createdBy : input.requestedBy;
+  const authorized = ownerId ? await canCreatePlatformBackup(ownerId) : input.requestedBy === undefined && !record.scheduleId;
+  if (!authorized) {
+    const reason = t("backend.execution.ownerInactive");
+    await prisma.backupRecord.updateMany({
+      where: { id: record.id, ...attempt, status: "PENDING", updatedAt: record.updatedAt },
+      data: { status: "FAILED", errorMessage: reason, completedAt: new Date() },
+    });
+    throw new ForbiddenError(reason);
+  }
+  // CAS claim: only one worker can move PENDING → RUNNING.
+  const claimed = await prisma.backupRecord.updateMany({
+    where: { id: record.id, ...attempt, status: "PENDING", filePath: record.filePath, updatedAt: record.updatedAt },
+    data: { status: "RUNNING", errorMessage: null },
+  });
+  if (claimed.count === 0) {
+    const latest = await getBackupRecord(record.id);
+    if (latest?.status === "RUNNING") {
+      throw new ConflictError(t("backend.backup.backupIsAlreadyRunning"));
+    }
+    if (latest?.status === "COMPLETED") {
+      if (!latest.offsiteKey) await logOffsiteUploadResult(record.id, projectRoot, input.signal);
+      return latest;
+    }
+    throw new ConflictError(apiCopy("apiCopy.backup.cannot.start.from.status.366dbbfc", { v0: String(latest?.status ?? "unknown") }));
+  }
 
-	try {
-		const outputPath = resolveBackupPath(projectRoot, record.filePath);
-		await runBackupCommand(backupArguments({ type: record.type, outputPath }), {
-			cwd: projectRoot, signal: input.signal,
-			env: { ...process.env, APP_DIR: projectRoot, ...(record.type === "FULL" ? { BACKUP_REQUIRE_COVERAGE: "1" } : {}) },
-		});
-		const fileInfo = await stat(outputPath);
-		if (!hasBackupContent(fileInfo.size)) {
-			throw new BusinessError(
-				apiCopy("apiCopy.backup.artifact.is.empty.or.too.small.bytes.treating.as.failed.f5213af8", { v0: String(fileInfo.size) }),
-			);
-		}
-		const checksumSha256 = await calculateFileSha256(outputPath, input.signal);
-		input.signal?.throwIfAborted();
-		const updated = await updateBackupRecordStatus(record.id, {
-			status: "COMPLETED",
-			fileSize: fileInfo.size,
-			completedAt: new Date(),
-			errorMessage: null,
-			checksumSha256,
-		}, { filePath: record.filePath, claim: input.claim });
-		// Keep the durable backup job alive until optional offsite delivery reaches
-		// a terminal result. Local completion remains valid when offsite is disabled
-		// or fails, and a reclaimed completed job retries records without offsiteKey.
-		await logOffsiteUploadResult(record.id, projectRoot, input.signal);
-		return updated;
-	} catch (error) {
-		if (error instanceof LeaseLostError) throw error;
-		input.signal?.throwIfAborted();
-		return updateBackupRecordStatus(record.id, { status: "FAILED", errorMessage: (error instanceof Error ? error.message : String(error)).slice(0, 2000) }, { filePath: record.filePath, claim: input.claim });
-	}
+  try {
+    const outputPath = resolveBackupPath(projectRoot, record.filePath);
+    await runBackupCommand(backupArguments({ type: record.type, outputPath }), {
+      cwd: projectRoot, signal: input.signal,
+      env: { ...process.env, APP_DIR: projectRoot, ...(record.type === "FULL" ? { BACKUP_REQUIRE_COVERAGE: "1" } : {}) },
+    });
+    const fileInfo = await stat(outputPath);
+    if (!hasBackupContent(fileInfo.size)) {
+      throw new BusinessError(
+        apiCopy("apiCopy.backup.artifact.is.empty.or.too.small.bytes.treating.as.failed.f5213af8", { v0: String(fileInfo.size) }),
+      );
+    }
+    const checksumSha256 = await calculateFileSha256(outputPath, input.signal);
+    input.signal?.throwIfAborted();
+    const updated = await updateBackupRecordStatus(record.id, {
+      status: "COMPLETED",
+      fileSize: fileInfo.size,
+      completedAt: new Date(),
+      errorMessage: null,
+      checksumSha256,
+    }, { filePath: record.filePath, claim: input.claim });
+    // Keep the durable backup job alive until optional offsite delivery reaches
+    // a terminal result. Local completion remains valid when offsite is disabled
+    // or fails, and a reclaimed completed job retries records without offsiteKey.
+    await logOffsiteUploadResult(record.id, projectRoot, input.signal);
+    return updated;
+  } catch (error) {
+    if (error instanceof LeaseLostError) throw error;
+    input.signal?.throwIfAborted();
+    return updateBackupRecordStatus(record.id, { status: "FAILED", errorMessage: (error instanceof Error ? error.message : String(error)).slice(0, 2000) }, { filePath: record.filePath, claim: input.claim });
+  }
 }
 
 async function logOffsiteUploadResult(backupId: string, projectRoot: string, signal?: AbortSignal) {
-	signal?.throwIfAborted();
-	try {
-		const result = await uploadBackupToOffsite({ backupId, projectRoot, signal });
-		if (result.ok === false) {
-			offsiteUploadLogger.warn("offsite upload did not succeed (non-fatal)", {
-				backupId,
-				code: result.code,
-				error: result.error,
-			});
-		} else if (result.skipped) {
-			offsiteUploadLogger.info("offsite upload skipped", { backupId, reason: result.reason });
-		} else {
-			offsiteUploadLogger.info("offsite upload completed", {
-				backupId,
-				key: result.key,
-				originalSize: result.originalSize,
-				compressedSize: result.compressedSize,
-				ratio: result.ratio,
-			});
-		}
-	} catch (error) {
-		offsiteUploadLogger.error("offsite upload threw (non-fatal)", {
-			backupId,
-			error: error instanceof Error ? error.message : String(error),
-		});
-	}
+  signal?.throwIfAborted();
+  try {
+    const result = await uploadBackupToOffsite({ backupId, projectRoot, signal });
+    if (result.ok === false) {
+      offsiteUploadLogger.warn("offsite upload did not succeed (non-fatal)", {
+        backupId,
+        code: result.code,
+        error: result.error,
+      });
+    } else if (result.skipped) {
+      offsiteUploadLogger.info("offsite upload skipped", { backupId, reason: result.reason });
+    } else {
+      offsiteUploadLogger.info("offsite upload completed", {
+        backupId,
+        key: result.key,
+        originalSize: result.originalSize,
+        compressedSize: result.compressedSize,
+        ratio: result.ratio,
+      });
+    }
+  } catch (error) {
+    offsiteUploadLogger.error("offsite upload threw (non-fatal)", {
+      backupId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
 }
 
 /** A host may lack the backup units: an upgrade adds them only where both are missing, and does not require them.
  * Stop the timer before the oneshot it triggers; restore scheduling via the timer, not a new backup run. */
 export function offlineServiceCommands(prefix: string) {
-	const { services, timer, backup } = restoreServiceUnits(prefix);
-	const ifInstalled = (unit: string, action: string) =>
-		`{ [ "$(systemctl show -p LoadState --value ${unit})" = not-found ] || sudo systemctl ${action} ${unit}; }`;
-	// Keep the timer's previous runtime state in the operator's shell. A
-	// disabled timer may be active; never change enablement during recovery.
-	const stopTimer = `if systemctl is-active --quiet ${timer}; then vch_timer_was_active=1 && sudo systemctl stop ${timer}; else vch_timer_was_active=0; fi`;
-	const resumeTimer = `{ [ "\${vch_timer_was_active:?run the stop and start steps in the same shell}" = 0 ] || sudo systemctl start ${timer}; }`;
-	return {
-		stopServices: [stopTimer, ifInstalled(backup, "stop"), `sudo systemctl stop ${services.join(" ")}`].join(" && "),
-		startServices: `sudo systemctl start ${services.reverse().join(" ")} && ${resumeTimer}`,
-	};
+  const { services, timer, backup } = restoreServiceUnits(prefix);
+  const ifInstalled = (unit: string, action: string) =>
+    `{ [ "$(systemctl show -p LoadState --value ${unit})" = not-found ] || sudo systemctl ${action} ${unit}; }`;
+  // Keep the timer's previous runtime state in the operator's shell. A
+  // disabled timer may be active; never change enablement during recovery.
+  const stopTimer = `if systemctl is-active --quiet ${timer}; then vch_timer_was_active=1 && sudo systemctl stop ${timer}; else vch_timer_was_active=0; fi`;
+  const resumeTimer = `{ [ "\${vch_timer_was_active:?run the stop and start steps in the same shell}" = 0 ] || sudo systemctl start ${timer}; }`;
+  return {
+    stopServices: [stopTimer, ifInstalled(backup, "stop"), `sudo systemctl stop ${services.join(" ")}`].join(" && "),
+    startServices: `sudo systemctl start ${services.reverse().join(" ")} && ${resumeTimer}`,
+  };
 }
 
 function restoreWithInstallationIdentity(command: string) {
-	const { SERVICE_PREFIX, APP_USER, ENV_FILE } = process.env;
-	if (IS_WINDOWS) {
-		const parts = [
-			APP_USER && `$env:APP_USER='${APP_USER.replaceAll("'", "''")}'`,
-			ENV_FILE && `$env:ENV_FILE='${ENV_FILE.replaceAll("'", "''")}'`,
-		].filter(Boolean);
-		return parts.length ? `${parts.join("; ")}; ${command}` : command;
-	}
-	const settings = [
-		SERVICE_PREFIX && `SERVICE_PREFIX=${shellQuote(SERVICE_PREFIX)}`,
-		APP_USER && `APP_USER=${shellQuote(APP_USER)}`,
-		ENV_FILE && `ENV_FILE=${shellQuote(ENV_FILE)}`,
-	].filter(Boolean);
-	return settings.length ? `(export ${settings.join(" ")} && ${command})` : command;
+  const { SERVICE_PREFIX, APP_USER, ENV_FILE } = process.env;
+  if (IS_WINDOWS) {
+    const parts = [
+      APP_USER && `$env:APP_USER='${APP_USER.replaceAll("'", "''")}'`,
+      ENV_FILE && `$env:ENV_FILE='${ENV_FILE.replaceAll("'", "''")}'`,
+    ].filter(Boolean);
+    return parts.length ? `${parts.join("; ")}; ${command}` : command;
+  }
+  const settings = [
+    SERVICE_PREFIX && `SERVICE_PREFIX=${shellQuote(SERVICE_PREFIX)}`,
+    APP_USER && `APP_USER=${shellQuote(APP_USER)}`,
+    ENV_FILE && `ENV_FILE=${shellQuote(ENV_FILE)}`,
+  ].filter(Boolean);
+  return settings.length ? `(export ${settings.join(" ")} && ${command})` : command;
 }
 
 function buildComposeOfflineCommands(input: {
-	type: "DATABASE" | "FILES" | "FULL";
-	component: "database" | "files" | "all";
-	backupPath: string;
-	snapshotPath: string;
-	snapshotType: "DATABASE" | "FILES" | "FULL";
-	restoreSnapshot: boolean;
+  type: "DATABASE" | "FILES" | "FULL";
+  component: "database" | "files" | "all";
+  backupPath: string;
+  snapshotPath: string;
+  snapshotType: "DATABASE" | "FILES" | "FULL";
+  restoreSnapshot: boolean;
 }) {
-	const composeRun = "docker compose run --rm --no-deps -e RUN_MIGRATIONS_ON_START=false -e SEED_ON_START=false";
-	const node = (args: string[]) => ["node", ...args].map(shellQuote).join(" ");
-	const snapshotArgs = node(backupArguments({ type: input.snapshotType, restoreSnapshot: input.restoreSnapshot, outputPath: `/app/backups/${input.snapshotPath}` }));
-	const restoreArgs = node(restoreArguments({ type: input.type, component: input.component, backupPath: input.backupPath, appDir: "/app" }));
-	return {
-		stopServices: "docker compose stop app",
-		safetySnapshot: `${composeRun} app ${snapshotArgs}`,
-		restore: `${composeRun} -e CONFIRM_RESTORE=1 -e VCONTROLHUB_SERVICE_UNITS=none app ${restoreArgs}`,
-		startServices: input.type === "FULL" && input.component !== "files"
-			? "docker compose up -d --force-recreate app"
-			: "docker compose up -d app",
-	};
+  const composeRun = "docker compose run --rm --no-deps -e RUN_MIGRATIONS_ON_START=false -e SEED_ON_START=false";
+  const node = (args: string[]) => ["node", ...args].map(shellQuote).join(" ");
+  const snapshotArgs = node(backupArguments({ type: input.snapshotType, restoreSnapshot: input.restoreSnapshot, outputPath: `/app/backups/${input.snapshotPath}` }));
+  const restoreArgs = node(restoreArguments({ type: input.type, component: input.component, backupPath: input.backupPath, appDir: "/app" }));
+  return {
+    stopServices: "docker compose stop app",
+    safetySnapshot: `${composeRun} app ${snapshotArgs}`,
+    restore: `${composeRun} -e CONFIRM_RESTORE=1 -e VCONTROLHUB_SERVICE_UNITS=none app ${restoreArgs}`,
+    startServices: input.type === "FULL" && input.component !== "files"
+      ? "docker compose up -d --force-recreate app"
+      : "docker compose up -d app",
+  };
 }
 
 export type OfflineRestorePlan = {
-	id: string;
-	type: string;
-	component: "database" | "files" | "all";
-	filePath: string;
-	checksumSha256: string;
-	checksumVerifiedAt: string;
-	commands: {
-		/** null where the platform does not run under systemd (Windows). */
-		stopServices: string | null;
-		safetySnapshot: string;
-		restore: string;
-		startServices: string | null;
-	};
+  id: string;
+  type: string;
+  component: "database" | "files" | "all";
+  filePath: string;
+  checksumSha256: string;
+  checksumVerifiedAt: string;
+  commands: {
+    /** null where the platform does not run under systemd (Windows). */
+    stopServices: string | null;
+    safetySnapshot: string;
+    restore: string;
+    startServices: string | null;
+  };
 };
 
 /**
@@ -257,130 +257,130 @@ export type OfflineRestorePlan = {
  * every instance stopped until the restore finished.
  */
 export async function prepareOfflineRestore(input: {
-	id: string;
-	projectRoot?: string;
-	component?: "database" | "files" | "all";
-	session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">;
+  id: string;
+  projectRoot?: string;
+  component?: "database" | "files" | "all";
+  session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">;
 }): Promise<OfflineRestorePlan & { teamId: string | null }> {
-	const record = await getBackupRecord(input.id, input.session);
-	if (!record) {
-		throw new NotFoundError(t("backend.backup.recordNotFound"));
-	}
-	if (record.status !== "COMPLETED") {
-		throw new BusinessError(t("backend.backup.onlyCompletedCanRestore"));
-	}
-	if (!isBackupType(record.type)) throw new ValidationError(t("backend.backup.invalidType"));
-	const projectRoot = input.projectRoot || config.app.appDir || process.cwd();
-	const type = record.type;
-	const component = type === "FULL" ? (input.component ?? "all") : type === "FILES" ? "files" : "database";
-	const backupPath = resolveBackupPath(projectRoot, record.filePath);
-	await statBackupArtifact(backupPath);
-	if (!record.checksumSha256) {
-		throw new BusinessError(t("backend.backup.checksumMissing"));
-	}
-	const actualChecksum = await calculateFileSha256(backupPath);
-	if (actualChecksum !== record.checksumSha256) {
-		throw new BusinessError(t("backend.backup.checksumMismatch"));
-	}
-	const snapshotType = type === "FULL" ? (component === "database" ? "DATABASE" : component === "files" ? "FILES" : "FULL") : type;
-	// Relative to the backup root; buildPortableBackupCommand makes it absolute.
-	const snapshotPath = `pre-restore-${record.id}-${Date.now()}.${platformArtifactExtension(snapshotType)}`;
-	const isCompose = process.env.VCONTROLHUB_DEPLOY_MODE?.trim().toLowerCase() === "compose";
-	if (isCompose) {
-		return {
-			teamId: record.teamId,
-			id: record.id,
-			type,
-			component,
-			filePath: record.filePath,
-			checksumSha256: actualChecksum,
-			checksumVerifiedAt: new Date().toISOString(),
-			commands: buildComposeOfflineCommands({
-				type,
-				component,
-				backupPath,
-				snapshotPath,
-				snapshotType,
-				restoreSnapshot: type === "FULL" && component !== "database",
-			}),
-		};
-	}
-	const prefix = process.env.SERVICE_PREFIX || config.app.appSlug;
-	const serviceCommands = IS_WINDOWS ? { stopServices: null, startServices: null } : offlineServiceCommands(prefix);
-	const restore = buildBackupRestoreCommand({ projectRoot, backupPath: record.filePath, resolvedBackupPath: backupPath, type, component, confirm: true });
-	const safetySnapshot = buildPortableBackupCommand({ projectRoot, outputPath: snapshotPath, type: snapshotType, restoreSnapshot: type === "FULL" && component !== "database" });
-	return {
-		id: record.id,
-		teamId: record.teamId,
-		type,
-		component,
-		filePath: record.filePath,
-		checksumSha256: actualChecksum,
-		checksumVerifiedAt: new Date().toISOString(),
-		commands: {
-			...serviceCommands,
-			safetySnapshot: process.env.ENV_FILE ? restoreWithInstallationIdentity(safetySnapshot) : safetySnapshot,
-			// The file just verified: records hold a path relative to the backup
-			// storage root (BACKUP_DIR), not to the app directory the command
-			// runs in, so the relative path pointed at a file that is not there.
-			// The operator's shell need not have the running service's identity settings.
-			restore: restoreWithInstallationIdentity(restore),
-		},
-	};
+  const record = await getBackupRecord(input.id, input.session);
+  if (!record) {
+    throw new NotFoundError(t("backend.backup.recordNotFound"));
+  }
+  if (record.status !== "COMPLETED") {
+    throw new BusinessError(t("backend.backup.onlyCompletedCanRestore"));
+  }
+  if (!isBackupType(record.type)) throw new ValidationError(t("backend.backup.invalidType"));
+  const projectRoot = input.projectRoot || config.app.appDir || process.cwd();
+  const type = record.type;
+  const component = type === "FULL" ? (input.component ?? "all") : type === "FILES" ? "files" : "database";
+  const backupPath = resolveBackupPath(projectRoot, record.filePath);
+  await statBackupArtifact(backupPath);
+  if (!record.checksumSha256) {
+    throw new BusinessError(t("backend.backup.checksumMissing"));
+  }
+  const actualChecksum = await calculateFileSha256(backupPath);
+  if (actualChecksum !== record.checksumSha256) {
+    throw new BusinessError(t("backend.backup.checksumMismatch"));
+  }
+  const snapshotType = type === "FULL" ? (component === "database" ? "DATABASE" : component === "files" ? "FILES" : "FULL") : type;
+  // Relative to the backup root; buildPortableBackupCommand makes it absolute.
+  const snapshotPath = `pre-restore-${record.id}-${Date.now()}.${platformArtifactExtension(snapshotType)}`;
+  const isCompose = process.env.VCONTROLHUB_DEPLOY_MODE?.trim().toLowerCase() === "compose";
+  if (isCompose) {
+    return {
+      teamId: record.teamId,
+      id: record.id,
+      type,
+      component,
+      filePath: record.filePath,
+      checksumSha256: actualChecksum,
+      checksumVerifiedAt: new Date().toISOString(),
+      commands: buildComposeOfflineCommands({
+        type,
+        component,
+        backupPath,
+        snapshotPath,
+        snapshotType,
+        restoreSnapshot: type === "FULL" && component !== "database",
+      }),
+    };
+  }
+  const prefix = process.env.SERVICE_PREFIX || config.app.appSlug;
+  const serviceCommands = IS_WINDOWS ? { stopServices: null, startServices: null } : offlineServiceCommands(prefix);
+  const restore = buildBackupRestoreCommand({ projectRoot, backupPath: record.filePath, resolvedBackupPath: backupPath, type, component, confirm: true });
+  const safetySnapshot = buildPortableBackupCommand({ projectRoot, outputPath: snapshotPath, type: snapshotType, restoreSnapshot: type === "FULL" && component !== "database" });
+  return {
+    id: record.id,
+    teamId: record.teamId,
+    type,
+    component,
+    filePath: record.filePath,
+    checksumSha256: actualChecksum,
+    checksumVerifiedAt: new Date().toISOString(),
+    commands: {
+      ...serviceCommands,
+      safetySnapshot: process.env.ENV_FILE ? restoreWithInstallationIdentity(safetySnapshot) : safetySnapshot,
+      // The file just verified: records hold a path relative to the backup
+      // storage root (BACKUP_DIR), not to the app directory the command
+      // runs in, so the relative path pointed at a file that is not there.
+      // The operator's shell need not have the running service's identity settings.
+      restore: restoreWithInstallationIdentity(restore),
+    },
+  };
 }
 
 export type BackupDrillReport = {
-	id: string;
-	type: string;
-	filePath: string;
-	fileSize: number;
-	checksum: { expected: string; actual: string; matched: boolean };
-	checks: Array<{ name: string; status: "passed" | "failed"; detail: string }>;
-	startedAt: string;
-	completedAt: string;
-	durationMs: number;
-	safe: true;
+  id: string;
+  type: string;
+  filePath: string;
+  fileSize: number;
+  checksum: { expected: string; actual: string; matched: boolean };
+  checks: Array<{ name: string; status: "passed" | "failed"; detail: string }>;
+  startedAt: string;
+  completedAt: string;
+  durationMs: number;
+  safe: true;
 };
 
 /** Non-destructive restore drill: validates the restore artifact without changing data. */
 type DrillInput = { id: string; projectRoot?: string; session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">; signal?: AbortSignal };
 export async function drillBackupRecord(input: DrillInput): Promise<BackupDrillReport> {
-	input.signal?.throwIfAborted();
-	const release = await lockBackupArtifactReader(input.id);
-	try {
-		input.signal?.throwIfAborted();
-		return await verifyDrill(input);
-	} finally { await release(); }
+  input.signal?.throwIfAborted();
+  const release = await lockBackupArtifactReader(input.id);
+  try {
+    input.signal?.throwIfAborted();
+    return await verifyDrill(input);
+  } finally { await release(); }
 }
 
 async function verifyDrill(input: DrillInput): Promise<BackupDrillReport> {
-	const started = new Date();
-	const record = await getBackupRecord(input.id, input.session);
-	if (!record) throw new NotFoundError(t("backend.backup.recordNotFound"));
-	if (record.status !== "COMPLETED") throw new BusinessError(t("backend.backup.onlyCompletedCanDrill"));
-	if (!record.checksumSha256) throw new BusinessError(t("backend.backup.checksumMissingDrill"));
-	if (!isBackupType(record.type)) throw new ValidationError(t("backend.backup.invalidType"));
-	const projectRoot = input.projectRoot || config.app.appDir || process.cwd();
-	const backupPath = resolveBackupPath(projectRoot, record.filePath);
-	const info = await statBackupArtifact(backupPath);
-	if (!info.isFile() || info.size <= 0) throw new BusinessError(t("backend.backup.artifactEmpty"));
-	const actualChecksum = await calculateFileSha256(backupPath, input.signal);
-	if (actualChecksum !== record.checksumSha256) throw new BusinessError(t("backend.backup.checksumMismatch"));
-	const checks: BackupDrillReport["checks"] = [
-		{ name: "artifact", status: "passed", detail: `Readable regular file (${info.size} bytes)` },
-		{ name: "sha256", status: "passed", detail: actualChecksum },
-	];
-	input.signal?.throwIfAborted();
-	await verifyBackupPayload(record.type, backupPath, { signal: input.signal, appDir: projectRoot });
-	input.signal?.throwIfAborted();
-	checks.push({ name: "gzip", status: "passed", detail: "Compressed stream integrity verified" });
-	if (record.type !== "DATABASE") checks.push({ name: "archive-index", status: "passed", detail: "All member paths and types verified" });
-	if (record.type !== "FILES") checks.push({
-		name: record.type === "FULL" ? "full-database" : "database-format", status: "passed",
-		detail: "Complete PostgreSQL dump whose every statement the restore accepts",
-	});
-	const completed = new Date();
-	return { id: record.id, type: record.type, filePath: record.filePath, fileSize: info.size, checksum: { expected: record.checksumSha256, actual: actualChecksum, matched: true }, checks, startedAt: started.toISOString(), completedAt: completed.toISOString(), durationMs: completed.getTime() - started.getTime(), safe: true };
+  const started = new Date();
+  const record = await getBackupRecord(input.id, input.session);
+  if (!record) throw new NotFoundError(t("backend.backup.recordNotFound"));
+  if (record.status !== "COMPLETED") throw new BusinessError(t("backend.backup.onlyCompletedCanDrill"));
+  if (!record.checksumSha256) throw new BusinessError(t("backend.backup.checksumMissingDrill"));
+  if (!isBackupType(record.type)) throw new ValidationError(t("backend.backup.invalidType"));
+  const projectRoot = input.projectRoot || config.app.appDir || process.cwd();
+  const backupPath = resolveBackupPath(projectRoot, record.filePath);
+  const info = await statBackupArtifact(backupPath);
+  if (!info.isFile() || info.size <= 0) throw new BusinessError(t("backend.backup.artifactEmpty"));
+  const actualChecksum = await calculateFileSha256(backupPath, input.signal);
+  if (actualChecksum !== record.checksumSha256) throw new BusinessError(t("backend.backup.checksumMismatch"));
+  const checks: BackupDrillReport["checks"] = [
+    { name: "artifact", status: "passed", detail: `Readable regular file (${info.size} bytes)` },
+    { name: "sha256", status: "passed", detail: actualChecksum },
+  ];
+  input.signal?.throwIfAborted();
+  await verifyBackupPayload(record.type, backupPath, { signal: input.signal, appDir: projectRoot });
+  input.signal?.throwIfAborted();
+  checks.push({ name: "gzip", status: "passed", detail: "Compressed stream integrity verified" });
+  if (record.type !== "DATABASE") checks.push({ name: "archive-index", status: "passed", detail: "All member paths and types verified" });
+  if (record.type !== "FILES") checks.push({
+    name: record.type === "FULL" ? "full-database" : "database-format", status: "passed",
+    detail: "Complete PostgreSQL dump whose every statement the restore accepts",
+  });
+  const completed = new Date();
+  return { id: record.id, type: record.type, filePath: record.filePath, fileSize: info.size, checksum: { expected: record.checksumSha256, actual: actualChecksum, matched: true }, checks, startedAt: started.toISOString(), completedAt: completed.toISOString(), durationMs: completed.getTime() - started.getTime(), safe: true };
 }
 
 export { getBackupPolicySummary } from "./policy-summary";
@@ -388,15 +388,15 @@ export { getBackupPolicySummary } from "./policy-summary";
 const retentionLogger = createLogger("backup-retention");
 
 export type PruneOldBackupRecordsResult = {
-	deletedRecords: number;
-	filesDeleted: number;
-	filesSkipped: number;
-	fileErrors: string[];
-	cutoff: Date;
-	olderThanDays: number;
-	keepLatestPerType: number;
-	candidateIds: string[];
-	oldestKeptByType: Record<string, Date | null>;
+  deletedRecords: number;
+  filesDeleted: number;
+  filesSkipped: number;
+  fileErrors: string[];
+  cutoff: Date;
+  olderThanDays: number;
+  keepLatestPerType: number;
+  candidateIds: string[];
+  oldestKeptByType: Record<string, Date | null>;
 };
 
 /**
@@ -416,120 +416,120 @@ export type PruneOldBackupRecordsResult = {
  * payload and the UI toast.
  */
 export async function pruneOldBackupRecordsNow(input: {
-	olderThanDays?: number;
-	keepLatestPerType?: number;
-	projectRoot?: string;
-	teamId?: string | null;
-	/**
-	 * Only the backups of this schedule (null: only manual backups). Left out,
-	 * every backup of the customer counts — the explicit cleanup action.
-	 */
-	scheduleId?: string | null;
-	/**
-	 * The platform's own backups: those no customer owns (made in the all-customers view). Only for a caller
-	 * that acts for the platform; without a customer the call otherwise refuses, so it can never reach
-	 * every customer's backups.
-	 */
-	platformScope?: boolean;
-	/** Optional lease-abort signal from a durable retention worker. */
-	signal?: AbortSignal;
+  olderThanDays?: number;
+  keepLatestPerType?: number;
+  projectRoot?: string;
+  teamId?: string | null;
+  /**
+   * Only the backups of this schedule (null: only manual backups). Left out,
+   * every backup of the customer counts — the explicit cleanup action.
+   */
+  scheduleId?: string | null;
+  /**
+   * The platform's own backups: those no customer owns (made in the all-customers view). Only for a caller
+   * that acts for the platform; without a customer the call otherwise refuses, so it can never reach
+   * every customer's backups.
+   */
+  platformScope?: boolean;
+  /** Optional lease-abort signal from a durable retention worker. */
+  signal?: AbortSignal;
 } = {}): Promise<PruneOldBackupRecordsResult> {
-	input.signal?.throwIfAborted();
-	const projectRoot = input.projectRoot || config.app.appDir || process.cwd();
-	// Fail closed: without an explicit teamId, never list/delete all tenants'
-	// backups (listBackupRecords() with no session uses where:{}).
-	const teamId = typeof input.teamId === "string" && input.teamId.trim() ? input.teamId.trim() : null;
-	// One schedule's own backups are a boundary of their own. A platform
-	// schedule made in the all-customers view has no customer: its retention
-	// was refused here on every run and its backups piled up until the disk
-	// filled.
-	const scheduleOnly = typeof input.scheduleId === "string" && input.scheduleId.trim() !== "";
-	if (!teamId && !scheduleOnly && !input.platformScope) {
-		retentionLogger.warn("backup retention skipped: teamId required to avoid cross-tenant prune", {
-			hasTeamId: Boolean(input.teamId),
-		});
-		const olderThanDays = input.olderThanDays ?? DEFAULT_RETENTION_DAYS;
-		const keepLatestPerType = input.keepLatestPerType ?? DEFAULT_KEEP_LATEST_PER_TYPE;
-		return {
-			deletedRecords: 0,
-			filesDeleted: 0,
-			filesSkipped: 0,
-			fileErrors: ["teamId required for backup retention"],
-			cutoff: new Date(Date.now() - olderThanDays * 24 * 60 * 60 * 1000),
-			olderThanDays,
-			keepLatestPerType,
-			candidateIds: [],
-			oldestKeptByType: {},
-		};
-	}
-	const { plan, observed } = await loadRetentionPlan({
-		...(teamId ? { teamId } : input.platformScope ? { teamId: null } : {}),
-		...(input.scheduleId !== undefined ? { scheduleId: input.scheduleId } : {}),
-	}, { olderThanDays: input.olderThanDays, keepLatestPerType: input.keepLatestPerType });
+  input.signal?.throwIfAborted();
+  const projectRoot = input.projectRoot || config.app.appDir || process.cwd();
+  // Fail closed: without an explicit teamId, never list/delete all tenants'
+  // backups (listBackupRecords() with no session uses where:{}).
+  const teamId = typeof input.teamId === "string" && input.teamId.trim() ? input.teamId.trim() : null;
+  // One schedule's own backups are a boundary of their own. A platform
+  // schedule made in the all-customers view has no customer: its retention
+  // was refused here on every run and its backups piled up until the disk
+  // filled.
+  const scheduleOnly = typeof input.scheduleId === "string" && input.scheduleId.trim() !== "";
+  if (!teamId && !scheduleOnly && !input.platformScope) {
+    retentionLogger.warn("backup retention skipped: teamId required to avoid cross-tenant prune", {
+      hasTeamId: Boolean(input.teamId),
+    });
+    const olderThanDays = input.olderThanDays ?? DEFAULT_RETENTION_DAYS;
+    const keepLatestPerType = input.keepLatestPerType ?? DEFAULT_KEEP_LATEST_PER_TYPE;
+    return {
+      deletedRecords: 0,
+      filesDeleted: 0,
+      filesSkipped: 0,
+      fileErrors: ["teamId required for backup retention"],
+      cutoff: new Date(Date.now() - olderThanDays * 24 * 60 * 60 * 1000),
+      olderThanDays,
+      keepLatestPerType,
+      candidateIds: [],
+      oldestKeptByType: {},
+    };
+  }
+  const { plan, observed } = await loadRetentionPlan({
+    ...(teamId ? { teamId } : input.platformScope ? { teamId: null } : {}),
+    ...(input.scheduleId !== undefined ? { scheduleId: input.scheduleId } : {}),
+  }, { olderThanDays: input.olderThanDays, keepLatestPerType: input.keepLatestPerType });
 
-	let filesDeleted = 0;
-	let filesSkipped = 0;
-	const fileErrors: string[] = [];
-	const deletedIds: string[] = [];
+  let filesDeleted = 0;
+  let filesSkipped = 0;
+  const fileErrors: string[] = [];
+  const deletedIds: string[] = [];
 
-	for (const candidate of plan.candidates) {
-		input.signal?.throwIfAborted();
-		const record = observed.get(candidate.id)!;
-		// Commit the claim before touching the filesystem. A worker crash, even
-		// after unlink but before DB commit, leaves a resumable, non-retryable row.
-		if (!await claimIdleBackupForPruning(record, input.signal)) continue;
+  for (const candidate of plan.candidates) {
+    input.signal?.throwIfAborted();
+    const record = observed.get(candidate.id)!;
+    // Commit the claim before touching the filesystem. A worker crash, even
+    // after unlink but before DB commit, leaves a resumable, non-retryable row.
+    if (!await claimIdleBackupForPruning(record, input.signal)) continue;
 
-		try {
-			const artifactKey = backupArtifactKey(record.filePath);
-			const outcome = await prisma.$transaction(async (tx) => {
-				// Two historical records can share a filename. Serialize their
-				// reference checks so the last committed removal unlinks the file.
-				await lockForTransaction(tx, "backup-retention-path", artifactKey);
-				input.signal?.throwIfAborted();
-				const removed = await tx.backupRecord.deleteMany({ where: { id: record.id, status: "PRUNING" } });
-				if (!removed.count) return "already-removed";
-				const shared = await hasBackupArtifactReference(tx, artifactKey);
-				input.signal?.throwIfAborted();
-				if (shared) return "shared";
-				const fullPath = resolveBackupPath(projectRoot, record.filePath);
-				try {
-					input.signal?.throwIfAborted();
-					await rm(fullPath);
-					return "deleted";
-				} catch (error) {
-					if ((error as NodeJS.ErrnoException).code === "ENOENT") return "missing";
-					throw error;
-				}
-			});
-			if (outcome === "already-removed") continue;
-			deletedIds.push(record.id);
-			if (outcome === "deleted") filesDeleted++;
-			else filesSkipped++;
-		} catch (error) {
-			input.signal?.throwIfAborted();
-			const message = error instanceof Error ? error.message : String(error);
-			fileErrors.push(`${candidate.id}: ${message.slice(0, 200)}`);
-			retentionLogger.warn("backup retention: cleanup failed", { backupId: record.id, error: message });
-		}
-	}
+    try {
+      const artifactKey = backupArtifactKey(record.filePath);
+      const outcome = await prisma.$transaction(async (tx) => {
+        // Two historical records can share a filename. Serialize their
+        // reference checks so the last committed removal unlinks the file.
+        await lockForTransaction(tx, "backup-retention-path", artifactKey);
+        input.signal?.throwIfAborted();
+        const removed = await tx.backupRecord.deleteMany({ where: { id: record.id, status: "PRUNING" } });
+        if (!removed.count) return "already-removed";
+        const shared = await hasBackupArtifactReference(tx, artifactKey);
+        input.signal?.throwIfAborted();
+        if (shared) return "shared";
+        const fullPath = resolveBackupPath(projectRoot, record.filePath);
+        try {
+          input.signal?.throwIfAborted();
+          await rm(fullPath);
+          return "deleted";
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === "ENOENT") return "missing";
+          throw error;
+        }
+      });
+      if (outcome === "already-removed") continue;
+      deletedIds.push(record.id);
+      if (outcome === "deleted") filesDeleted++;
+      else filesSkipped++;
+    } catch (error) {
+      input.signal?.throwIfAborted();
+      const message = error instanceof Error ? error.message : String(error);
+      fileErrors.push(`${candidate.id}: ${message.slice(0, 200)}`);
+      retentionLogger.warn("backup retention: cleanup failed", { backupId: record.id, error: message });
+    }
+  }
 
-	const result: PruneOldBackupRecordsResult = {
-		deletedRecords: deletedIds.length,
-		filesDeleted,
-		filesSkipped,
-		fileErrors,
-		cutoff: plan.cutoff,
-		olderThanDays: plan.olderThanDays,
-		keepLatestPerType: plan.keepLatestPerType,
-		candidateIds: deletedIds,
-		oldestKeptByType: plan.oldestKeptByType,
-	};
-	retentionLogger.info("backup retention: plan executed", {
-		deletedRecords: result.deletedRecords,
-		filesDeleted: result.filesDeleted,
-		filesSkipped: result.filesSkipped,
-		fileErrors: result.fileErrors.length,
-		cutoff: result.cutoff.toISOString(),
-	});
-	return result;
+  const result: PruneOldBackupRecordsResult = {
+    deletedRecords: deletedIds.length,
+    filesDeleted,
+    filesSkipped,
+    fileErrors,
+    cutoff: plan.cutoff,
+    olderThanDays: plan.olderThanDays,
+    keepLatestPerType: plan.keepLatestPerType,
+    candidateIds: deletedIds,
+    oldestKeptByType: plan.oldestKeptByType,
+  };
+  retentionLogger.info("backup retention: plan executed", {
+    deletedRecords: result.deletedRecords,
+    filesDeleted: result.filesDeleted,
+    filesSkipped: result.filesSkipped,
+    fileErrors: result.fileErrors.length,
+    cutoff: result.cutoff.toISOString(),
+  });
+  return result;
 }

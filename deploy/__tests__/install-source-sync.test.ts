@@ -10,101 +10,101 @@ import { describe, expect, it } from "vitest";
 const run = promisify(execFile);
 
 it.each(["bootstrap", "install"])("%s restores the dirty catalog of an older checkout before pulling", async installer => {
-	const app = await mkdtemp(path.join(os.tmpdir(), "vch-catalog-"));
-	try {
-		await run("git", ["-C", app, "init", "-q"]);
-		await mkdir(path.join(app, "docs"));
-		const catalog = path.join(app, "docs/route-catalog.json");
-		await writeFile(catalog, "original");
-		await run("git", ["-C", app, "update-index", "--add", "docs/route-catalog.json"]);
-		await writeFile(catalog, "regenerated");
-		const script = await readFile(`deploy/${installer}.sh`, "utf8");
-		const restore = script.match(/for catalog_path in [^\n]+; do[\s\S]+?\n\s*done(?=\s+git -C "\$\{APP_DIR\}" (?:fetch|pull))/);
-		expect(restore).toBeTruthy();
-		await run("bash", ["-ec", restore![0]], { cwd: app, env: { ...process.env, APP_DIR: "." } });
-		expect(await readFile(catalog, "utf8")).toBe("original");
-	} finally {
-		await rm(app, { recursive: true, force: true });
-	}
+  const app = await mkdtemp(path.join(os.tmpdir(), "vch-catalog-"));
+  try {
+    await run("git", ["-C", app, "init", "-q"]);
+    await mkdir(path.join(app, "docs"));
+    const catalog = path.join(app, "docs/route-catalog.json");
+    await writeFile(catalog, "original");
+    await run("git", ["-C", app, "update-index", "--add", "docs/route-catalog.json"]);
+    await writeFile(catalog, "regenerated");
+    const script = await readFile(`deploy/${installer}.sh`, "utf8");
+    const restore = script.match(/for catalog_path in [^\n]+; do[\s\S]+?\n\s*done(?=\s+git -C "\$\{APP_DIR\}" (?:fetch|pull))/);
+    expect(restore).toBeTruthy();
+    await run("bash", ["-ec", restore![0]], { cwd: app, env: { ...process.env, APP_DIR: "." } });
+    expect(await readFile(catalog, "utf8")).toBe("original");
+  } finally {
+    await rm(app, { recursive: true, force: true });
+  }
 });
 
 describe.skipIf(process.platform !== "linux")("installer destination ownership", () => {
-	it.each(["clone", "archive", "wrong origin", "nested checkout"])("refuses a nonempty %s destination before host setup", async mode => {
-		const root = await mkdtemp(path.join(os.tmpdir(), "vch-install-target-"));
-		const app = path.join(root, "app");
-		const requestedRemote = path.join(root, "unreachable-origin");
-		try {
-			await mkdir(app);
-			await writeFile(path.join(app, ".local-backup"), "retained");
-			if (mode === "wrong origin" || mode === "nested checkout") {
-				const repo = mode === "wrong origin" ? app : root;
-				await run("git", ["-C", repo, "init", "-q"]);
-				await run("git", ["-C", repo, "remote", "add", "origin", mode === "wrong origin" ? "unrelated" : requestedRemote]);
-				if (mode === "wrong origin") {
-					// A second, matching URL does not change where git actually fetches.
-					await run("git", ["-C", repo, "config", "--add", "remote.origin.url", requestedRemote]);
-				}
-			}
-			await expect(run("bash", ["deploy/install.sh"], {
-				env: {
-					...process.env, APP_DIR: app, SOURCE_DIR: process.cwd(), REPO_URL: mode === "archive" ? "" : requestedRemote,
-					DESTDIR: path.join(root, "fakeroot"), INSTALL_SYSTEMD_UNITS: "1", SKIP_RESTART: "1", SKIP_PACKAGES: "1",
-				},
-			})).rejects.toMatchObject({
-				stderr: expect.stringContaining("Refusing nonempty APP_DIR"),
-				stdout: expect.not.stringContaining("Syncing application"),
-			});
-			expect(await readFile(path.join(app, ".local-backup"), "utf8")).toBe("retained");
-			expect(existsSync(path.join(root, "fakeroot"))).toBe(false);
-		} finally {
-			await rm(root, { recursive: true, force: true });
-		}
-	});
+  it.each(["clone", "archive", "wrong origin", "nested checkout"])("refuses a nonempty %s destination before host setup", async mode => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "vch-install-target-"));
+    const app = path.join(root, "app");
+    const requestedRemote = path.join(root, "unreachable-origin");
+    try {
+      await mkdir(app);
+      await writeFile(path.join(app, ".local-backup"), "retained");
+      if (mode === "wrong origin" || mode === "nested checkout") {
+        const repo = mode === "wrong origin" ? app : root;
+        await run("git", ["-C", repo, "init", "-q"]);
+        await run("git", ["-C", repo, "remote", "add", "origin", mode === "wrong origin" ? "unrelated" : requestedRemote]);
+        if (mode === "wrong origin") {
+          // A second, matching URL does not change where git actually fetches.
+          await run("git", ["-C", repo, "config", "--add", "remote.origin.url", requestedRemote]);
+        }
+      }
+      await expect(run("bash", ["deploy/install.sh"], {
+        env: {
+          ...process.env, APP_DIR: app, SOURCE_DIR: process.cwd(), REPO_URL: mode === "archive" ? "" : requestedRemote,
+          DESTDIR: path.join(root, "fakeroot"), INSTALL_SYSTEMD_UNITS: "1", SKIP_RESTART: "1", SKIP_PACKAGES: "1",
+        },
+      })).rejects.toMatchObject({
+        stderr: expect.stringContaining("Refusing nonempty APP_DIR"),
+        stdout: expect.not.stringContaining("Syncing application"),
+      });
+      expect(await readFile(path.join(app, ".local-backup"), "utf8")).toBe("retained");
+      expect(existsSync(path.join(root, "fakeroot"))).toBe(false);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
 
-	it("clones into an empty directory and updates the matching checkout", async () => {
-		const root = await mkdtemp(path.join(os.tmpdir(), "vch-install-clone-"));
-		const origin = path.join(root, "origin");
-		const app = path.join(root, "app");
-		const git = (...args: string[]) => run("git", ["-C", origin, "-c", "user.name=t", "-c", "user.email=t@t", ...args]);
-		try {
-			await mkdir(origin);
-			await mkdir(app);
-			await git("init", "-q");
-			await writeFile(path.join(origin, "version"), "one");
-			await mkdir(path.join(origin, "uploads"));
-			await writeFile(path.join(origin, "uploads/.gitkeep"), "");
-			await git("add", "version", "uploads/.gitkeep");
-			await git("commit", "-qm", "one");
-			const installer = await readFile("deploy/install.sh", "utf8");
-			const directoryFunctions = installer.slice(installer.indexOf("record_created_data_dir()"), installer.indexOf("prepare_quick_service_storage()"));
-			const sync = installer.slice(installer.indexOf("is_app_source_tree()"), installer.indexOf("write_env_if_missing()"));
-			const runSync = () => run("bash", ["-c", [
-				"set -euo pipefail", "log() { :; }", "warn() { :; }", "fail() { echo \"$*\" >&2; exit 1; }",
-				"chown() { :; }", directoryFunctions, sync, "sync_source",
-			].join("\n")], { env: { ...process.env, APP_USER: "app", INSTANCE_STATE_DIR: root, APP_DIR: app, REPO_URL: origin, SOURCE_DIR: process.cwd() } });
-			await runSync();
-			expect(await readFile(path.join(app, "version"), "utf8")).toBe("one");
-			const inventory = await readFile(path.join(root, "directories"), "utf8");
-			expect(inventory.split("\n").filter(row => row.startsWith("tree\t")).map(row => row.split("\t")[2])).toContain(path.join(app, "uploads"));
-			await writeFile(path.join(app, ".env.local"), "retained");
-			await writeFile(path.join(origin, "version"), "two");
-			await git("commit", "-qam", "two");
-			await runSync();
-			expect(await readFile(path.join(app, "version"), "utf8")).toBe("two");
-			expect(await readFile(path.join(app, ".env.local"), "utf8")).toBe("retained");
-		} finally {
-			await rm(root, { recursive: true, force: true });
-		}
-	});
+  it("clones into an empty directory and updates the matching checkout", async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "vch-install-clone-"));
+    const origin = path.join(root, "origin");
+    const app = path.join(root, "app");
+    const git = (...args: string[]) => run("git", ["-C", origin, "-c", "user.name=t", "-c", "user.email=t@t", ...args]);
+    try {
+      await mkdir(origin);
+      await mkdir(app);
+      await git("init", "-q");
+      await writeFile(path.join(origin, "version"), "one");
+      await mkdir(path.join(origin, "uploads"));
+      await writeFile(path.join(origin, "uploads/.gitkeep"), "");
+      await git("add", "version", "uploads/.gitkeep");
+      await git("commit", "-qm", "one");
+      const installer = await readFile("deploy/install.sh", "utf8");
+      const directoryFunctions = installer.slice(installer.indexOf("record_created_data_dir()"), installer.indexOf("prepare_quick_service_storage()"));
+      const sync = installer.slice(installer.indexOf("is_app_source_tree()"), installer.indexOf("write_env_if_missing()"));
+      const runSync = () => run("bash", ["-c", [
+        "set -euo pipefail", "log() { :; }", "warn() { :; }", "fail() { echo \"$*\" >&2; exit 1; }",
+        "chown() { :; }", directoryFunctions, sync, "sync_source",
+      ].join("\n")], { env: { ...process.env, APP_USER: "app", INSTANCE_STATE_DIR: root, APP_DIR: app, REPO_URL: origin, SOURCE_DIR: process.cwd() } });
+      await runSync();
+      expect(await readFile(path.join(app, "version"), "utf8")).toBe("one");
+      const inventory = await readFile(path.join(root, "directories"), "utf8");
+      expect(inventory.split("\n").filter(row => row.startsWith("tree\t")).map(row => row.split("\t")[2])).toContain(path.join(app, "uploads"));
+      await writeFile(path.join(app, ".env.local"), "retained");
+      await writeFile(path.join(origin, "version"), "two");
+      await git("commit", "-qam", "two");
+      await runSync();
+      expect(await readFile(path.join(app, "version"), "utf8")).toBe("two");
+      expect(await readFile(path.join(app, ".env.local"), "utf8")).toBe("retained");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
 });
 
 function hasRsync() {
-	try {
-		execFileSync("rsync", ["--version"], { stdio: "ignore" });
-		return true;
-	} catch {
-		return false;
-	}
+  try {
+    execFileSync("rsync", ["--version"], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -115,83 +115,83 @@ function hasRsync() {
  * old copies of those directories beside the new code. The other tests replace rsync with a stub.
  */
 describe.skipIf(process.platform !== "linux")("installer source sync", () => {
-	it.each(hasRsync() ? ["rsync", "tar"] : ["tar"])("copies release files and preserves installed environments and data via %s", async tool => {
-		const root = await mkdtemp(path.join(os.tmpdir(), "vch-install-sync-"));
-		const source = path.join(root, "source");
-		const target = path.join(root, "app");
-		const put = async (base: string, file: string, content = "x") => {
-			await mkdir(path.dirname(path.join(base, file)), { recursive: true });
-			await writeFile(path.join(base, file), content);
-		};
-		try {
-			const sourceFiles = [
-				"src/lib/downloads/service.ts",
-				"src/app/downloads/page.tsx",
-				"src/app/api/downloads/route.ts",
-				"src/app/backups/page.tsx",
-				"src/app/api/backups/route.ts",
-				"src/app/api/ai/ops/logs/route.ts",
-				"src/lib/storage/service.ts",
-				"src/app/uploads/page.tsx",
-				"src/lib/tmp/helper.ts",
-				"src/lib/distance.ts", ".env.example", "src/fixtures/.env.local",
-				"package.json",
-			];
-			for (const file of sourceFiles) await put(source, file, "new");
-			// What a working checkout carries and an install must not take.
-			const sourceOnly = [
-				".git/config", "node_modules/pkg/index.js", ".next/BUILD_ID", "dist/server.js", ".env", ".env.local", ".env.runtime", ".env.production.local", ".env.custom", ".env.archive-only",
-				"storage/file.bin", "backups/dump.sql", "downloads/movie.mkv", "uploads/a.png", "logs/app.log", "tmp/work", "coverage/index.html",
-			];
-			for (const file of sourceOnly) await put(source, file, "from-source");
-			// What the install already holds: its own runtime data, and a source file the new version dropped.
-			const runtime = [".env.local", ".env.runtime", ".env.production.local", ".env.custom", ".env.only-on-host", "storage/kept.bin", "backups/kept.sql", "downloads/kept.mkv", "uploads/kept.png", "logs/kept.log", "tmp/kept"];
-			for (const file of runtime) await put(target, file, "kept");
-			await put(target, "customer-data/nested/kept", "tenant data");
-			await put(target, "customer-images/kept", "image");
-			await put(target, "backup-cache/storage/vps-backups/kept", "backup");
-			const settings = 'IMAGE_UPLOAD_DIR=./customer-images\nVCH_STORAGE_ROOT=./backup-cache\nexport STORAGE_ROOT = "$APP_DIR/customer-data/nested" # installed path\n';
-			await put(target, ".env.local", settings);
-			await put(target, "src/lib/downloads/removed-in-this-version.ts", "old");
+  it.each(hasRsync() ? ["rsync", "tar"] : ["tar"])("copies release files and preserves installed environments and data via %s", async tool => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "vch-install-sync-"));
+    const source = path.join(root, "source");
+    const target = path.join(root, "app");
+    const put = async (base: string, file: string, content = "x") => {
+      await mkdir(path.dirname(path.join(base, file)), { recursive: true });
+      await writeFile(path.join(base, file), content);
+    };
+    try {
+      const sourceFiles = [
+        "src/lib/downloads/service.ts",
+        "src/app/downloads/page.tsx",
+        "src/app/api/downloads/route.ts",
+        "src/app/backups/page.tsx",
+        "src/app/api/backups/route.ts",
+        "src/app/api/ai/ops/logs/route.ts",
+        "src/lib/storage/service.ts",
+        "src/app/uploads/page.tsx",
+        "src/lib/tmp/helper.ts",
+        "src/lib/distance.ts", ".env.example", "src/fixtures/.env.local",
+        "package.json",
+      ];
+      for (const file of sourceFiles) await put(source, file, "new");
+      // What a working checkout carries and an install must not take.
+      const sourceOnly = [
+        ".git/config", "node_modules/pkg/index.js", ".next/BUILD_ID", "dist/server.js", ".env", ".env.local", ".env.runtime", ".env.production.local", ".env.custom", ".env.archive-only",
+        "storage/file.bin", "backups/dump.sql", "downloads/movie.mkv", "uploads/a.png", "logs/app.log", "tmp/work", "coverage/index.html",
+      ];
+      for (const file of sourceOnly) await put(source, file, "from-source");
+      // What the install already holds: its own runtime data, and a source file the new version dropped.
+      const runtime = [".env.local", ".env.runtime", ".env.production.local", ".env.custom", ".env.only-on-host", "storage/kept.bin", "backups/kept.sql", "downloads/kept.mkv", "uploads/kept.png", "logs/kept.log", "tmp/kept"];
+      for (const file of runtime) await put(target, file, "kept");
+      await put(target, "customer-data/nested/kept", "tenant data");
+      await put(target, "customer-images/kept", "image");
+      await put(target, "backup-cache/storage/vps-backups/kept", "backup");
+      const settings = 'IMAGE_UPLOAD_DIR=./customer-images\nVCH_STORAGE_ROOT=./backup-cache\nexport STORAGE_ROOT = "$APP_DIR/customer-data/nested" # installed path\n';
+      await put(target, ".env.local", settings);
+      await put(target, "src/lib/downloads/removed-in-this-version.ts", "old");
 
-			const script = await readFile("deploy/install.sh", "utf8");
-			const sync = script.slice(script.indexOf("sync_source()"), script.indexOf("write_env_if_missing()"));
-			const runSync = () => run("bash", ["-c", [
-				"set -euo pipefail", 'source deploy/lib/release-paths.sh', 'source deploy/lib/listen-address.sh', "validate_source_target() { :; }",
-				'fail() { echo "$*" >&2; exit 1; }', "log() { :; }", "warn() { :; }", "chown() { :; }", "create_data_dir() { :; }",
-				'have_cmd() { [[ "$1" == "$COPY_TOOL" ]]; }', sync, "sync_source",
-			].join("\n")], { env: { ...process.env, COPY_TOOL: tool, APP_USER: "fixture", APP_DIR: target, SOURCE_DIR: source, REPO_URL: "" } });
-			await runSync();
-			expect(await readFile(path.join(target, ".env.example"), "utf8")).toBe("new");
+      const script = await readFile("deploy/install.sh", "utf8");
+      const sync = script.slice(script.indexOf("sync_source()"), script.indexOf("write_env_if_missing()"));
+      const runSync = () => run("bash", ["-c", [
+        "set -euo pipefail", 'source deploy/lib/release-paths.sh', 'source deploy/lib/listen-address.sh', "validate_source_target() { :; }",
+        'fail() { echo "$*" >&2; exit 1; }', "log() { :; }", "warn() { :; }", "chown() { :; }", "create_data_dir() { :; }",
+        'have_cmd() { [[ "$1" == "$COPY_TOOL" ]]; }', sync, "sync_source",
+      ].join("\n")], { env: { ...process.env, COPY_TOOL: tool, APP_USER: "fixture", APP_DIR: target, SOURCE_DIR: source, REPO_URL: "" } });
+      await runSync();
+      expect(await readFile(path.join(target, ".env.example"), "utf8")).toBe("new");
 
-			for (const file of sourceFiles) expect(existsSync(path.join(target, file)), file).toBe(true);
-			for (const file of sourceOnly) expect(existsSync(path.join(target, file)) && (await readFile(path.join(target, file), "utf8")) === "from-source", file).toBe(false);
-			for (const file of runtime) expect(await readFile(path.join(target, file), "utf8"), file).toBe(file === ".env.local" ? settings : "kept");
-			expect(await readFile(path.join(target, "customer-data/nested/kept"), "utf8")).toBe("tenant data");
-			expect(await readFile(path.join(target, "customer-images/kept"), "utf8")).toBe("image");
-			expect(await readFile(path.join(target, "backup-cache/storage/vps-backups/kept"), "utf8")).toBe("backup");
-			if (tool === "rsync") {
-				const docs = await readFile("deploy/README.md", "utf8");
-				const command = docs.match(/rsync -a --delete [\s\S]*?(?=  \/opt\/VControlHub\/ root@new-server:)/)?.[0];
-				expect(command).toBeDefined();
-				// Replay the documented filters with local endpoints and without ownership changes.
-				const stage = path.join(root, "first-hop");
-				await run("bash", ["-c", command!.replace("--chown=root:root --chmod=go-w", "") + ' "$1/" "$2/"', "--", source, stage]);
-				for (const file of [".env", ".env.local", ".env.runtime", ".env.production.local", ".env.custom", ".env.archive-only"]) {
-					expect(existsSync(path.join(stage, file)), file).toBe(false);
-				}
-				for (const file of [".env.example", "src/fixtures/.env.local"]) {
-					expect(await readFile(path.join(stage, file))).toEqual(await readFile(path.join(target, file)));
-				}
-			}
-			if (tool === "rsync") expect(existsSync(path.join(target, "src/lib/downloads/removed-in-this-version.ts"))).toBe(false);
-			// A configured data subtree under release source cannot be separated safely.
-			await put(target, ".env.local", 'STORAGE_ROOT="${APP_DIR}/src/lib/storage"\n');
-			await put(target, "obsolete-marker", "before copy");
-			await expect(runSync()).rejects.toMatchObject({ stderr: expect.stringContaining("overlaps release source") });
-			expect(await readFile(path.join(target, "obsolete-marker"), "utf8")).toBe("before copy");
-		} finally {
-			await rm(root, { recursive: true, force: true });
-		}
-	});
+      for (const file of sourceFiles) expect(existsSync(path.join(target, file)), file).toBe(true);
+      for (const file of sourceOnly) expect(existsSync(path.join(target, file)) && (await readFile(path.join(target, file), "utf8")) === "from-source", file).toBe(false);
+      for (const file of runtime) expect(await readFile(path.join(target, file), "utf8"), file).toBe(file === ".env.local" ? settings : "kept");
+      expect(await readFile(path.join(target, "customer-data/nested/kept"), "utf8")).toBe("tenant data");
+      expect(await readFile(path.join(target, "customer-images/kept"), "utf8")).toBe("image");
+      expect(await readFile(path.join(target, "backup-cache/storage/vps-backups/kept"), "utf8")).toBe("backup");
+      if (tool === "rsync") {
+        const docs = await readFile("deploy/README.md", "utf8");
+        const command = docs.match(/rsync -a --delete [\s\S]*?(?=  \/opt\/VControlHub\/ root@new-server:)/)?.[0];
+        expect(command).toBeDefined();
+        // Replay the documented filters with local endpoints and without ownership changes.
+        const stage = path.join(root, "first-hop");
+        await run("bash", ["-c", command!.replace("--chown=root:root --chmod=go-w", "") + ' "$1/" "$2/"', "--", source, stage]);
+        for (const file of [".env", ".env.local", ".env.runtime", ".env.production.local", ".env.custom", ".env.archive-only"]) {
+          expect(existsSync(path.join(stage, file)), file).toBe(false);
+        }
+        for (const file of [".env.example", "src/fixtures/.env.local"]) {
+          expect(await readFile(path.join(stage, file))).toEqual(await readFile(path.join(target, file)));
+        }
+      }
+      if (tool === "rsync") expect(existsSync(path.join(target, "src/lib/downloads/removed-in-this-version.ts"))).toBe(false);
+      // A configured data subtree under release source cannot be separated safely.
+      await put(target, ".env.local", 'STORAGE_ROOT="${APP_DIR}/src/lib/storage"\n');
+      await put(target, "obsolete-marker", "before copy");
+      await expect(runSync()).rejects.toMatchObject({ stderr: expect.stringContaining("overlaps release source") });
+      expect(await readFile(path.join(target, "obsolete-marker"), "utf8")).toBe("before copy");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
 });

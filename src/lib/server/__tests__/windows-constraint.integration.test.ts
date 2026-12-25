@@ -13,29 +13,29 @@ import { assertDisposableTestDatabase } from "@/test/assert-test-db";
  * db push` does not have them.
  */
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("Windows server constraint in PostgreSQL", () => {
-	const prefix = `win-check-${randomUUID()}`;
-	let migrated = false;
-	beforeAll(async () => {
-		assertDisposableTestDatabase();
-		const constraint = await prisma.$queryRaw<unknown[]>`SELECT 1 FROM pg_constraint WHERE conname = 'servers_windows_isolation_check'`;
-		migrated = constraint.length > 0;
-		await prisma.sshKey.create({ data: { id: prefix, name: prefix, fingerprint: prefix, publicKey: "unused" } });
-	});
+  const prefix = `win-check-${randomUUID()}`;
+  let migrated = false;
+  beforeAll(async () => {
+    assertDisposableTestDatabase();
+    const constraint = await prisma.$queryRaw<unknown[]>`SELECT 1 FROM pg_constraint WHERE conname = 'servers_windows_isolation_check'`;
+    migrated = constraint.length > 0;
+    await prisma.sshKey.create({ data: { id: prefix, name: prefix, fingerprint: prefix, publicKey: "unused" } });
+  });
 
-	const windows = (suffix: string, data: Record<string, unknown>) => prisma.server.create({
-		data: { id: `${prefix}-${suffix}`, name: `${prefix}-${suffix}`, host: `${suffix}.${prefix}.test`, port: 3389, username: "Administrator", operatingSystem: "WINDOWS", connectionType: "PASSWORD", ...data },
-	});
+  const windows = (suffix: string, data: Record<string, unknown>) => prisma.server.create({
+    data: { id: `${prefix}-${suffix}`, name: `${prefix}-${suffix}`, host: `${suffix}.${prefix}.test`, port: 3389, username: "Administrator", operatingSystem: "WINDOWS", connectionType: "PASSWORD", ...data },
+  });
 
-	it("stores a Windows node under Agent mode with its token", async () => {
-		await expect(windows("agent", { managementMode: "AGENT", agentTokenHash: "hash" })).resolves.toMatchObject({ managementMode: "AGENT" });
-	});
+  it("stores a Windows node under Agent mode with its token", async () => {
+    await expect(windows("agent", { managementMode: "AGENT", agentTokenHash: "hash" })).resolves.toMatchObject({ managementMode: "AGENT" });
+  });
 
-	it("stores the optional SFTP binding's password", async () => {
-		await expect(windows("sftp", { password: "enc:v1:sftp" })).resolves.toMatchObject({ password: "enc:v1:sftp" });
-	});
+  it("stores the optional SFTP binding's password", async () => {
+    await expect(windows("sftp", { password: "enc:v1:sftp" })).resolves.toMatchObject({ password: "enc:v1:sftp" });
+  });
 
-	it("still refuses an SSH key on a Windows node", async (context) => {
-		if (!migrated) context.skip();
-		await expect(windows("key", { sshKeyId: prefix })).rejects.toThrow(/servers_windows_isolation_check|constraint/i);
-	});
+  it("still refuses an SSH key on a Windows node", async (context) => {
+    if (!migrated) context.skip();
+    await expect(windows("key", { sshKeyId: prefix })).rejects.toThrow(/servers_windows_isolation_check|constraint/i);
+  });
 });

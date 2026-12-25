@@ -14,15 +14,15 @@ type ProbedServer = { host: string; port: number; origin: string; managementMode
  * `isUnmanageable` judges. A fresh Agent report stands in for the probe: `probeStatus` is then absent.
  */
 export async function probeBeforeSample(server: ProbedServer): Promise<TcpProbeResult & { probeStatus?: "ok" | "failed" }> {
-	if (server.managementMode === "AGENT" && server.agentLastSeenAt && Date.now() - server.agentLastSeenAt.getTime() < AGENT_FRESH_MS) {
-		return { ok: true };
-	}
-	let probe: TcpProbeResult;
-	try {
-		const host = server.origin === "CUSTOMER" ? await resolvePinnedCustomerSshHost(server.host) : server.host;
-		probe = await tcpProbe(host, server.port, SAMPLE_PROBE_TIMEOUT_MS);
-	} catch (error) {
-		probe = { ok: false, error: error instanceof Error ? error.message : String(error) };
-	}
-	return { ...probe, probeStatus: probe.ok ? "ok" : "failed" };
+  if (server.managementMode === "AGENT" && server.agentLastSeenAt && Date.now() - server.agentLastSeenAt.getTime() < AGENT_FRESH_MS) {
+    return { ok: true };
+  }
+  let probe: TcpProbeResult;
+  try {
+    const host = server.origin === "CUSTOMER" ? await resolvePinnedCustomerSshHost(server.host) : server.host;
+    probe = await tcpProbe(host, server.port, SAMPLE_PROBE_TIMEOUT_MS);
+  } catch (error) {
+    probe = { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+  return { ...probe, probeStatus: probe.ok ? "ok" : "failed" };
 }

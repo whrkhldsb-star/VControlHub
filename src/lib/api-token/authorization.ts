@@ -5,14 +5,14 @@ import type { SessionPayload } from "@/lib/auth/session";
 const PERMISSION_SET = new Set<string>(PERMISSIONS);
 
 export function apiTokenScopeAllowedForSession(
-	scope: string,
-	session: SessionPayload,
+  scope: string,
+  session: SessionPayload,
 ): boolean {
-	if (scope === "read") {
-		return true;
-	}
-	if (!PERMISSION_SET.has(scope)) {
-		return false;
-	}
-	return sessionHasPermission(session, scope as Permission);
+  if (scope === "read") {
+    return true;
+  }
+  if (!PERMISSION_SET.has(scope)) {
+    return false;
+  }
+  return sessionHasPermission(session, scope as Permission);
 }

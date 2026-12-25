@@ -17,39 +17,39 @@ type VisualViewportLike = Pick<VisualViewport, "height" | "offsetTop" | "scale">
  * viewport, but hides nothing, so the layout height stands then.
  */
 export function measureVisualViewport(viewport: VisualViewportLike, layoutHeight: number): ViewportBox {
-	if (viewport.scale > 1.01) return { height: layoutHeight, offsetTop: 0 };
-	return { height: Math.round(viewport.height), offsetTop: Math.round(viewport.offsetTop) };
+  if (viewport.scale > 1.01) return { height: layoutHeight, offsetTop: 0 };
+  return { height: Math.round(viewport.height), offsetTop: Math.round(viewport.offsetTop) };
 }
 
 function subscribe(onChange: () => void): () => void {
-	const viewport = window.visualViewport;
-	window.addEventListener("resize", onChange);
-	viewport?.addEventListener("resize", onChange);
-	viewport?.addEventListener("scroll", onChange);
-	return () => {
-		window.removeEventListener("resize", onChange);
-		viewport?.removeEventListener("resize", onChange);
-		viewport?.removeEventListener("scroll", onChange);
-	};
+  const viewport = window.visualViewport;
+  window.addEventListener("resize", onChange);
+  viewport?.addEventListener("resize", onChange);
+  viewport?.addEventListener("scroll", onChange);
+  return () => {
+    window.removeEventListener("resize", onChange);
+    viewport?.removeEventListener("resize", onChange);
+    viewport?.removeEventListener("scroll", onChange);
+  };
 }
 
 function getSnapshot(): string {
-	const viewport = window.visualViewport;
-	if (!viewport) return "";
-	const box = measureVisualViewport(viewport, window.innerHeight);
-	return `${box.height}:${box.offsetTop}`;
+  const viewport = window.visualViewport;
+  if (!viewport) return "";
+  const box = measureVisualViewport(viewport, window.innerHeight);
+  return `${box.height}:${box.offsetTop}`;
 }
 
 function getServerSnapshot(): string {
-	return "";
+  return "";
 }
 
 /** Null before hydration and in browsers without the Visual Viewport API. */
 export function useVisualViewportBox(): ViewportBox | null {
-	const snapshot = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
-	return useMemo(() => {
-		if (!snapshot) return null;
-		const [height, offsetTop] = snapshot.split(":").map(Number);
-		return { height: height ?? 0, offsetTop: offsetTop ?? 0 };
-	}, [snapshot]);
+  const snapshot = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+  return useMemo(() => {
+    if (!snapshot) return null;
+    const [height, offsetTop] = snapshot.split(":").map(Number);
+    return { height: height ?? 0, offsetTop: offsetTop ?? 0 };
+  }, [snapshot]);
 }

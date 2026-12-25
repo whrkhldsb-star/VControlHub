@@ -3,40 +3,40 @@ import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-	warn: vi.fn(),
-	backlog: vi.fn(),
-	prisma: {
-		itsmConnection: { findMany: vi.fn(async () => []) },
-		$queryRaw: vi.fn(),
-	},
+  warn: vi.fn(),
+  backlog: vi.fn(),
+  prisma: {
+    itsmConnection: { findMany: vi.fn(async () => []) },
+    $queryRaw: vi.fn(),
+  },
 }));
 // The database is real when the integration run asks for it, a stand-in otherwise.
 vi.mock("@/lib/db", async (load) => process.env.RUN_DATABASE_INTEGRATION_TESTS === "1" ? load() : { prisma: mocks.prisma });
 vi.mock("@/lib/logging", async (load) => {
-	const actual = await load<typeof import("@/lib/logging")>();
-	return {
-		...actual,
-		createLogger: (scope: string) => ({
-			...actual.createLogger(scope),
-			warn: (message: string, ...rest: unknown[]) => { mocks.warn(scope, message, ...rest); },
-		}),
-	};
+  const actual = await load<typeof import("@/lib/logging")>();
+  return {
+    ...actual,
+    createLogger: (scope: string) => ({
+      ...actual.createLogger(scope),
+      warn: (message: string, ...rest: unknown[]) => { mocks.warn(scope, message, ...rest); },
+    }),
+  };
 });
 vi.mock("@/lib/itsm/outbox", async (load) => ({ ...await load<typeof import("@/lib/itsm/outbox")>(), listOutboundBacklog: mocks.backlog }));
 
 beforeEach(() => {
-	mocks.warn.mockClear();
+  mocks.warn.mockClear();
 });
 
 describe("FR2 minor: the ITSM connection list without its backlog", () => {
-	it("logs the failed backlog read instead of swallowing it, and still answers the list", async () => {
-		const failure = new Error("relation \"itsm_events\" is locked");
-		mocks.backlog.mockRejectedValueOnce(failure);
-		const { listItsmConnections } = await import("@/lib/itsm/service-connections");
-		// No session narrows nothing in the stand-in; on PostgreSQL an unknown customer has no connections.
-		const session = { userId: "fc2-nobody", roles: ["operator" as const], currentTeamId: `fc2-none-${randomUUID()}` };
-		await expect(listItsmConnections(session)).resolves.toEqual([]);
-		expect(mocks.backlog).toHaveBeenCalledTimes(1);
-		expect(mocks.warn).toHaveBeenCalledWith("itsm", expect.stringContaining("backlog could not be read"), failure, { connections: 0 });
-	});
+  it("logs the failed backlog read instead of swallowing it, and still answers the list", async () => {
+    const failure = new Error("relation \"itsm_events\" is locked");
+    mocks.backlog.mockRejectedValueOnce(failure);
+    const { listItsmConnections } = await import("@/lib/itsm/service-connections");
+    // No session narrows nothing in the stand-in; on PostgreSQL an unknown customer has no connections.
+    const session = { userId: "fc2-nobody", roles: ["operator" as const], currentTeamId: `fc2-none-${randomUUID()}` };
+    await expect(listItsmConnections(session)).resolves.toEqual([]);
+    expect(mocks.backlog).toHaveBeenCalledTimes(1);
+    expect(mocks.warn).toHaveBeenCalledWith("itsm", expect.stringContaining("backlog could not be read"), failure, { connections: 0 });
+  });
 });

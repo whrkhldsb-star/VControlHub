@@ -10,21 +10,21 @@ type CatalogEntry = { slug: string; name: string; description?: string | null; c
  * or the image; when it is not, the name or its first word is.
  */
 function catalogSearchTerm(item: CatalogEntry): string {
-	const shown = [quickServicesZh, quickServicesEn].map((dictionary) => [
-		dictionary[`qsCatalog.${item.slug}.name`] ?? item.name,
-		dictionary[`qsCatalog.${item.slug}.description`] ?? item.description,
-		item.category,
-		item.image,
-	].map((value) => String(value ?? "").toLowerCase()));
-	const candidates = [item.slug, item.name, item.name.split(/\s+/)[0] ?? item.name];
-	return candidates.find((term) => shown.every((fields) => fields.some((field) => field.includes(term.toLowerCase())))) ?? item.name;
+  const shown = [quickServicesZh, quickServicesEn].map((dictionary) => [
+    dictionary[`qsCatalog.${item.slug}.name`] ?? item.name,
+    dictionary[`qsCatalog.${item.slug}.description`] ?? item.description,
+    item.category,
+    item.image,
+  ].map((value) => String(value ?? "").toLowerCase()));
+  const candidates = [item.slug, item.name, item.name.split(/\s+/)[0] ?? item.name];
+  return candidates.find((term) => shown.every((fields) => fields.some((field) => field.includes(term.toLowerCase())))) ?? item.name;
 }
 
 /** Worked out once, on the first search that finds a built-in app (not when the route module loads). */
 let catalogTerms: Map<string, string> | null = null;
 function catalogTerm(slug: string): string | undefined {
-	catalogTerms ??= new Map((SERVICE_CATALOG as CatalogEntry[]).map((item) => [item.slug, catalogSearchTerm(item)]));
-	return catalogTerms.get(slug);
+  catalogTerms ??= new Map((SERVICE_CATALOG as CatalogEntry[]).map((item) => [item.slug, catalogSearchTerm(item)]));
+  return catalogTerms.get(slug);
 }
 
 /**
@@ -32,9 +32,9 @@ function catalogTerm(slug: string): string | undefined {
  * own address state). A hit used to open the store's first page whatever it was.
  */
 export function quickServiceSearchHref(input: { tab: "store" | "community" | "installed"; slug: string; name: string; serverId?: string | null }): string {
-	const params = new URLSearchParams();
-	if (input.tab !== "store") params.set("tab", input.tab);
-	params.set("q", catalogTerm(input.slug) ?? input.name);
-	if (input.serverId) params.set("server", input.serverId);
-	return `/quick-services?${params.toString()}`;
+  const params = new URLSearchParams();
+  if (input.tab !== "store") params.set("tab", input.tab);
+  params.set("q", catalogTerm(input.slug) ?? input.name);
+  if (input.serverId) params.set("server", input.serverId);
+  return `/quick-services?${params.toString()}`;
 }

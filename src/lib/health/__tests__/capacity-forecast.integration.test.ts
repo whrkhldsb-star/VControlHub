@@ -13,51 +13,51 @@ import { assertDisposableTestDatabase } from "@/test/assert-test-db";
  * fleet used to keep only the newest 50,000 samples).
  */
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("capacity forecast over a large fleet (PostgreSQL)", () => {
-	const prefix = `cap-${randomUUID().slice(0, 8)}`;
-	const session = { userId: prefix, username: prefix, roles: ["admin"] as const, mustChangePassword: false, currentTeamId: prefix };
-	const nowMs = Date.now();
-	const HOURS = 7;
-	const SERVERS = 201;
+  const prefix = `cap-${randomUUID().slice(0, 8)}`;
+  const session = { userId: prefix, username: prefix, roles: ["admin"] as const, mustChangePassword: false, currentTeamId: prefix };
+  const nowMs = Date.now();
+  const HOURS = 7;
+  const SERVERS = 201;
 
-	beforeAll(async () => {
-		assertDisposableTestDatabase();
-		await prisma.team.create({ data: { id: prefix, slug: prefix, name: prefix } });
-		// The full disk sorts last by name: a first page of 200 never saw it.
-		const ids = Array.from({ length: SERVERS }, (_, i) => `${prefix}-${String(i).padStart(3, "0")}`);
-		await prisma.server.createMany({ data: ids.map((id) => ({ id, name: id, host: `${id}.test`, username: "root", tags: [], teamId: prefix })) });
-		// One sample a minute for 7 hours: 201 × 421 = 84,621 rows, well past 50,000.
-		const rows = ids.flatMap((serverId, index) => Array.from({ length: HOURS * 60 + 1 }, (_, minute) => ({
-			serverId,
-			cpuUsage: 20,
-			memUsage: 30,
-			diskUsage: index === SERVERS - 1 ? 96 : 40,
-			intervalSeconds: 60,
-			createdAt: new Date(nowMs - (HOURS * 60 - minute) * 60_000),
-		})));
-		for (let i = 0; i < rows.length; i += 10_000) await prisma.metricSnapshot.createMany({ data: rows.slice(i, i + 10_000) });
-	}, 120_000);
+  beforeAll(async () => {
+    assertDisposableTestDatabase();
+    await prisma.team.create({ data: { id: prefix, slug: prefix, name: prefix } });
+    // The full disk sorts last by name: a first page of 200 never saw it.
+    const ids = Array.from({ length: SERVERS }, (_, i) => `${prefix}-${String(i).padStart(3, "0")}`);
+    await prisma.server.createMany({ data: ids.map((id) => ({ id, name: id, host: `${id}.test`, username: "root", tags: [], teamId: prefix })) });
+    // One sample a minute for 7 hours: 201 × 421 = 84,621 rows, well past 50,000.
+    const rows = ids.flatMap((serverId, index) => Array.from({ length: HOURS * 60 + 1 }, (_, minute) => ({
+      serverId,
+      cpuUsage: 20,
+      memUsage: 30,
+      diskUsage: index === SERVERS - 1 ? 96 : 40,
+      intervalSeconds: 60,
+      createdAt: new Date(nowMs - (HOURS * 60 - minute) * 60_000),
+    })));
+    for (let i = 0; i < rows.length; i += 10_000) await prisma.metricSnapshot.createMany({ data: rows.slice(i, i + 10_000) });
+  }, 120_000);
 
-	it("forecasts every server with its whole window of history", async () => {
-		const result = await getCapacityForecast({ session: session as never, windowHours: 24, horizonDays: 30, nowMs });
+  it("forecasts every server with its whole window of history", async () => {
+    const result = await getCapacityForecast({ session: session as never, windowHours: 24, horizonDays: 30, nowMs });
 
-		expect(result.summary.serverCount).toBe(SERVERS);
-		expect(result.summary.insufficientData).toBe(0);
-		const full = result.servers.find((server) => server.serverId === `${prefix}-200`)!;
-		expect(full.overallRisk).toBe("critical");
-		expect(full.metrics.find((metric) => metric.metric === "disk")!.dataSpanHours).toBeGreaterThan(6.5);
-		expect(result.summary.byRisk.critical).toBe(1);
-	}, 60_000);
+    expect(result.summary.serverCount).toBe(SERVERS);
+    expect(result.summary.insufficientData).toBe(0);
+    const full = result.servers.find((server) => server.serverId === `${prefix}-200`)!;
+    expect(full.overallRisk).toBe("critical");
+    expect(full.metrics.find((metric) => metric.metric === "disk")!.dataSpanHours).toBeGreaterThan(6.5);
+    expect(result.summary.byRisk.critical).toBe(1);
+  }, 60_000);
 
-	it("leaves disabled servers out of the background forecast that capacity alerts use", async () => {
-		const disabled = `${prefix}-200`;
-		await prisma.server.update({ where: { id: disabled }, data: { enabled: false } });
-		try {
-			const background = await getCapacityForecast({ windowHours: 24, horizonDays: 30, nowMs, serverId: disabled });
-			expect(background.servers).toEqual([]);
-			const page = await getCapacityForecast({ session: session as never, windowHours: 24, horizonDays: 30, nowMs, serverId: disabled });
-			expect(page.servers.map((server) => server.serverId)).toEqual([disabled]);
-		} finally {
-			await prisma.server.update({ where: { id: disabled }, data: { enabled: true } });
-		}
-	}, 60_000);
+  it("leaves disabled servers out of the background forecast that capacity alerts use", async () => {
+    const disabled = `${prefix}-200`;
+    await prisma.server.update({ where: { id: disabled }, data: { enabled: false } });
+    try {
+      const background = await getCapacityForecast({ windowHours: 24, horizonDays: 30, nowMs, serverId: disabled });
+      expect(background.servers).toEqual([]);
+      const page = await getCapacityForecast({ session: session as never, windowHours: 24, horizonDays: 30, nowMs, serverId: disabled });
+      expect(page.servers.map((server) => server.serverId)).toEqual([disabled]);
+    } finally {
+      await prisma.server.update({ where: { id: disabled }, data: { enabled: true } });
+    }
+  }, 60_000);
 });

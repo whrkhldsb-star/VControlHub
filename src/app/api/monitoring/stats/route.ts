@@ -8,12 +8,12 @@ import { jsonResponse } from "@/lib/http/json-response";
 
 /** Hub host resources: platform administrators only. */
 export async function GET(request: Request) {
-	return withApiRoute(
-		request,
-		{ permission: "health:read", rateLimit: GENERAL_READ_LIMIT, errorMessage: apiCopy("apiCopy.failed.to.fetch.monitoring.data.5627c156") },
-		async ({ session }) => {
-			assertPlatformAdmin(session);
-			return jsonResponse(await collectMonitoringStats());
-		},
-	);
+  return withApiRoute(
+    request,
+    { permission: "health:read", rateLimit: GENERAL_READ_LIMIT, errorMessage: apiCopy("apiCopy.failed.to.fetch.monitoring.data.5627c156") },
+    async ({ session }) => {
+      assertPlatformAdmin(session);
+      return jsonResponse(await collectMonitoringStats());
+    },
+  );
 }

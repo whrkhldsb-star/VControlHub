@@ -5,14 +5,14 @@
 export type RuleTargets = { serverIds: readonly string[]; excludedServerIds: readonly string[] };
 
 export function ruleWatches(rule: RuleTargets, serverId: string): boolean {
-	return (rule.serverIds.length === 0 || rule.serverIds.includes(serverId)) && !rule.excludedServerIds.includes(serverId);
+  return (rule.serverIds.length === 0 || rule.serverIds.includes(serverId)) && !rule.excludedServerIds.includes(serverId);
 }
 
 /** Every server the rule may watch, as a query's condition on `servers.id`; undefined when it watches all. */
 export function ruleServerIdFilter(rule: RuleTargets): { in?: string[]; notIn?: string[] } | undefined {
-	if (rule.serverIds.length === 0 && rule.excludedServerIds.length === 0) return undefined;
-	return {
-		...(rule.serverIds.length ? { in: [...rule.serverIds] } : {}),
-		...(rule.excludedServerIds.length ? { notIn: [...rule.excludedServerIds] } : {}),
-	};
+  if (rule.serverIds.length === 0 && rule.excludedServerIds.length === 0) return undefined;
+  return {
+    ...(rule.serverIds.length ? { in: [...rule.serverIds] } : {}),
+    ...(rule.excludedServerIds.length ? { notIn: [...rule.excludedServerIds] } : {}),
+  };
 }

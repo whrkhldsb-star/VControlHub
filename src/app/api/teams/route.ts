@@ -10,15 +10,15 @@ export const dynamic = "force-dynamic";
 
 /** Administrators: all customers; customer accounts: their own customer. */
 export async function GET(request: Request) {
-	return withApiRoute(request, { permission: "team:read" }, async ({ session }) => {
-		return jsonResponse(await listTeamsForSession(session));
-	});
+  return withApiRoute(request, { permission: "team:read" }, async ({ session }) => {
+    return jsonResponse(await listTeamsForSession(session));
+  });
 }
 
 export async function POST(request: Request) {
-	return withApiRoute(
-		request,
-		{ permission: "team:manage", rateLimit: GENERAL_WRITE_LIMIT, bodySchema: createTeamSchema, errorMessage: apiCopy("apiCopy.failed.to.create.team.workspace.cbc63c23") },
-		async ({ session, body }) => jsonResponse({ success: true, team: await createTeam(body, session) }),
-	);
+  return withApiRoute(
+    request,
+    { permission: "team:manage", rateLimit: GENERAL_WRITE_LIMIT, bodySchema: createTeamSchema, errorMessage: apiCopy("apiCopy.failed.to.create.team.workspace.cbc63c23") },
+    async ({ session, body }) => jsonResponse({ success: true, team: await createTeam(body, session) }),
+  );
 }

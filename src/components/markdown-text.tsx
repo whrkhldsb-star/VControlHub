@@ -8,5 +8,5 @@ import { cn } from "@/lib/ui/cn";
  * server and in the browser without a DOM sanitizer.
  */
 export function MarkdownText({ source, className }: { source: string; className?: string }) {
-	return <div data-markdown className={cn(MARKDOWN_COMPACT_CLASS, className)} dangerouslySetInnerHTML={{ __html: renderMarkdown(source) }} />;
+  return <div data-markdown className={cn(MARKDOWN_COMPACT_CLASS, className)} dangerouslySetInnerHTML={{ __html: renderMarkdown(source) }} />;
 }

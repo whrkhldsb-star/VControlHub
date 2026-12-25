@@ -8,6 +8,6 @@ import { sshFailureKind } from "./host-key-error";
  * keeps its own words.
  */
 export function describeSshFailure(detail: string, locale?: Locale): string {
-	const kind = sshFailureKind(detail);
-	return kind ? t(`backend.ssh.failure.${kind}`, locale) : detail;
+  const kind = sshFailureKind(detail);
+  return kind ? t(`backend.ssh.failure.${kind}`, locale) : detail;
 }

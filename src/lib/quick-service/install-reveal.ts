@@ -31,13 +31,13 @@ const liveSince = () => new Date(Date.now() - INSTALL_REVEAL_TTL_MS);
 const unavailable = () => new NotFoundError(browserT("qsPage.reveal.unavailable", currentCopyLocale()));
 
 export async function issueInstallReveal(binding: Binding, containerId: string, notice: QuickServiceInstallNotice) {
-	const ref = randomUUID();
-	await prisma.setting.create({ data: { key: keyFor(ref, binding), value: encrypt(JSON.stringify({ containerId, notice })) } });
-	return ref;
+  const ref = randomUUID();
+  await prisma.setting.create({ data: { key: keyFor(ref, binding), value: encrypt(JSON.stringify({ containerId, notice })) } });
+  return ref;
 }
 
 export function pruneInstallReveals() {
-	return prisma.setting.deleteMany({ where: { key: { startsWith: PREFIX }, updatedAt: { lte: liveSince() } } });
+  return prisma.setting.deleteMany({ where: { key: { startsWith: PREFIX }, updatedAt: { lte: liveSince() } } });
 }
 
 /**
@@ -46,20 +46,20 @@ export function pruneInstallReveals() {
  * still the container the details were generated for.
  */
 async function loadReveal(tx: Prisma.TransactionClient, ref: string, binding: Binding, session: SessionPayload) {
-	const live = await loadJobOwnerSession(session.userId, binding.teamId, tx);
-	if (!live || live.userId !== binding.userId || !sessionHasPermission(live, "docker:manage") || !sessionHasPermission(session, "docker:manage")) throw unavailable();
-	const serverId = binding.serverId;
-	if (!serverId && !live.roles.includes("admin")) throw unavailable();
-	const service = await tx.quickService.findFirst({ where: { slug: binding.slug, serverId, instanceKey: serverId ?? HUB_HOST_INSTANCE_KEY,
-		...(serverId && { server: { AND: [serverTeamWhere(live, "manage"), serverTeamWhere(session, "manage"), { teamId: binding.teamId }] } }),
-	}, select: { containerId: true } });
-	if (!service?.containerId) throw unavailable();
-	const key = keyFor(ref, binding);
-	const row = await tx.setting.findUnique({ where: { key }, select: { value: true, updatedAt: true } });
-	if (!row || row.updatedAt.getTime() <= liveSince().getTime()) throw unavailable();
-	const saved = JSON.parse(decrypt(row.value)) as StoredReveal;
-	if (saved.containerId !== service.containerId) throw unavailable();
-	return { key, saved, expiresAt: new Date(row.updatedAt.getTime() + INSTALL_REVEAL_TTL_MS) };
+  const live = await loadJobOwnerSession(session.userId, binding.teamId, tx);
+  if (!live || live.userId !== binding.userId || !sessionHasPermission(live, "docker:manage") || !sessionHasPermission(session, "docker:manage")) throw unavailable();
+  const serverId = binding.serverId;
+  if (!serverId && !live.roles.includes("admin")) throw unavailable();
+  const service = await tx.quickService.findFirst({ where: { slug: binding.slug, serverId, instanceKey: serverId ?? HUB_HOST_INSTANCE_KEY,
+    ...(serverId && { server: { AND: [serverTeamWhere(live, "manage"), serverTeamWhere(session, "manage"), { teamId: binding.teamId }] } }),
+  }, select: { containerId: true } });
+  if (!service?.containerId) throw unavailable();
+  const key = keyFor(ref, binding);
+  const row = await tx.setting.findUnique({ where: { key }, select: { value: true, updatedAt: true } });
+  if (!row || row.updatedAt.getTime() <= liveSince().getTime()) throw unavailable();
+  const saved = JSON.parse(decrypt(row.value)) as StoredReveal;
+  if (saved.containerId !== service.containerId) throw unavailable();
+  return { key, saved, expiresAt: new Date(row.updatedAt.getTime() + INSTALL_REVEAL_TTL_MS) };
 }
 
 /**
@@ -67,28 +67,28 @@ async function loadReveal(tx: Prisma.TransactionClient, ref: string, binding: Bi
  * whose answer never reached the browser can simply be repeated.
  */
 export function readInstallReveal(ref: string, binding: Binding, session: SessionPayload): Promise<InstallRevealView> {
-	return prisma.$transaction(async tx => {
-		const { saved, expiresAt } = await loadReveal(tx, ref, binding, session);
-		return { notice: saved.notice, expiresAt };
-	}, { isolationLevel: "RepeatableRead" });
+  return prisma.$transaction(async tx => {
+    const { saved, expiresAt } = await loadReveal(tx, ref, binding, session);
+    return { notice: saved.notice, expiresAt };
+  }, { isolationLevel: "RepeatableRead" });
 }
 
 /** The operator confirmed having saved the details: they are deleted and cannot be shown again. */
 export function acknowledgeInstallReveal(ref: string, binding: Binding, session: SessionPayload): Promise<void> {
-	return prisma.$transaction(async tx => {
-		const { key } = await loadReveal(tx, ref, binding, session);
-		const removed = await tx.setting.deleteMany({ where: { key, updatedAt: { gt: liveSince() } } });
-		if (removed.count === 0) throw unavailable();
-	}, { isolationLevel: "RepeatableRead" });
+  return prisma.$transaction(async tx => {
+    const { key } = await loadReveal(tx, ref, binding, session);
+    const removed = await tx.setting.deleteMany({ where: { key, updatedAt: { gt: liveSince() } } });
+    if (removed.count === 0) throw unavailable();
+  }, { isolationLevel: "RepeatableRead" });
 }
 
 /** Read and delete in one step, for callers that want the details exactly once. */
 export function consumeInstallReveal(ref: string, binding: Binding, session: SessionPayload): Promise<QuickServiceInstallNotice> {
-	return prisma.$transaction(async tx => {
-		const { key, saved } = await loadReveal(tx, ref, binding, session);
-		// Two concurrent consumers: only the one whose delete removed the row gets the details.
-		const removed = await tx.setting.deleteMany({ where: { key, updatedAt: { gt: liveSince() } } });
-		if (removed.count === 0) throw unavailable();
-		return saved.notice;
-	}, { isolationLevel: "RepeatableRead" });
+  return prisma.$transaction(async tx => {
+    const { key, saved } = await loadReveal(tx, ref, binding, session);
+    // Two concurrent consumers: only the one whose delete removed the row gets the details.
+    const removed = await tx.setting.deleteMany({ where: { key, updatedAt: { gt: liveSince() } } });
+    if (removed.count === 0) throw unavailable();
+    return saved.notice;
+  }, { isolationLevel: "RepeatableRead" });
 }

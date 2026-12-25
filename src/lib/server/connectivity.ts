@@ -10,9 +10,9 @@ import net from "node:net";
  *                  user-facing string suitable for status messages.
  */
 export type TcpProbeResult = {
-	ok: boolean;
-	latencyMs?: number;
-	error?: string;
+  ok: boolean;
+  latencyMs?: number;
+  error?: string;
 };
 
 /**
@@ -27,46 +27,46 @@ export type TcpProbeResult = {
  * never throws. Callers can fire many in parallel without backpressure.
  */
 export function tcpProbe(
-	host: string,
-	port: number,
-	timeoutMs = 2_000,
+  host: string,
+  port: number,
+  timeoutMs = 2_000,
 ): Promise<TcpProbeResult> {
-	return new Promise<TcpProbeResult>((resolve) => {
-		const start = Date.now();
-		const socket = new net.Socket();
-		let settled = false;
+  return new Promise<TcpProbeResult>((resolve) => {
+    const start = Date.now();
+    const socket = new net.Socket();
+    let settled = false;
 
-		const finish = (result: TcpProbeResult) => {
-			if (settled) return;
-			settled = true;
-			socket.removeAllListeners();
-			socket.destroy();
-			resolve(result);
-		};
+    const finish = (result: TcpProbeResult) => {
+      if (settled) return;
+      settled = true;
+      socket.removeAllListeners();
+      socket.destroy();
+      resolve(result);
+    };
 
-		socket.setTimeout(timeoutMs);
-		socket.once("connect", () =>
-			finish({ ok: true, latencyMs: Date.now() - start }),
-		);
-		socket.once("timeout", () =>
-			finish({ ok: false, error: `Connection timeout (${timeoutMs}ms)` }),
-		);
-		socket.once("error", (err: NodeJS.ErrnoException) => {
-			// err.code is the kernel errno / DNS code; that's what we want
-			// surface (ECONNREFUSED, EHOSTUNREACH, ENOTFOUND, ...). Fall back
-			// to err.message for unknown / non-Node exceptions.
-			finish({ ok: false, error: err.code ?? err.message });
-		});
+    socket.setTimeout(timeoutMs);
+    socket.once("connect", () =>
+      finish({ ok: true, latencyMs: Date.now() - start }),
+    );
+    socket.once("timeout", () =>
+      finish({ ok: false, error: `Connection timeout (${timeoutMs}ms)` }),
+    );
+    socket.once("error", (err: NodeJS.ErrnoException) => {
+      // err.code is the kernel errno / DNS code; that's what we want
+      // surface (ECONNREFUSED, EHOSTUNREACH, ENOTFOUND, ...). Fall back
+      // to err.message for unknown / non-Node exceptions.
+      finish({ ok: false, error: err.code ?? err.message });
+    });
 
-		try {
-			socket.connect(port, host);
-		} catch (err) {
-			// Synchronous connect() errors are rare (mostly bad arguments);
-			// we still want to settle the promise rather than crash callers.
-			finish({
-				ok: false,
-				error: err instanceof Error ? err.message : String(err),
-			});
-		}
-	});
+    try {
+      socket.connect(port, host);
+    } catch (err) {
+      // Synchronous connect() errors are rare (mostly bad arguments);
+      // we still want to settle the promise rather than crash callers.
+      finish({
+        ok: false,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  });
 }

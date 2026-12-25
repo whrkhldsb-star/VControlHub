@@ -12,23 +12,23 @@ import { assertDisposableTestDatabase } from "@/test/assert-test-db";
  * slug clash ("updated 0, skipped 1"); nothing told the user beforehand.
  */
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("customer import preview slug clash (PostgreSQL)", () => {
-	const prefix = `ips-${randomUUID().slice(0, 8)}`;
+  const prefix = `ips-${randomUUID().slice(0, 8)}`;
 
-	beforeAll(async () => {
-		assertDisposableTestDatabase();
-		await prisma.team.createMany({
-			data: [
-				{ id: `${prefix}-a`, slug: `${prefix}-a-renamed`, name: "A" },
-				{ id: `${prefix}-b`, slug: `${prefix}-a`, name: "B" },
-			],
-		});
-	});
+  beforeAll(async () => {
+    assertDisposableTestDatabase();
+    await prisma.team.createMany({
+      data: [
+        { id: `${prefix}-a`, slug: `${prefix}-a-renamed`, name: "A" },
+        { id: `${prefix}-b`, slug: `${prefix}-a`, name: "B" },
+      ],
+    });
+  });
 
-	it("counts a customer whose slug another one holds as skipped", async () => {
-		const tables = { teams: [{ id: `${prefix}-a`, slug: `${prefix}-a`, name: "A", description: null }] } as never;
-		await expect(previewTeams(tables, { overwriteExisting: true } as never)).resolves.toEqual({ create: 0, update: 0, skip: 1 });
-		// A new customer with a taken slug is skipped too; a free one is created.
-		const fresh = { teams: [{ id: `${prefix}-c`, slug: `${prefix}-a`, name: "C", description: null }, { id: `${prefix}-d`, slug: `${prefix}-d`, name: "D", description: null }] } as never;
-		await expect(previewTeams(fresh, { overwriteExisting: true } as never)).resolves.toEqual({ create: 1, update: 0, skip: 1 });
-	});
+  it("counts a customer whose slug another one holds as skipped", async () => {
+    const tables = { teams: [{ id: `${prefix}-a`, slug: `${prefix}-a`, name: "A", description: null }] } as never;
+    await expect(previewTeams(tables, { overwriteExisting: true } as never)).resolves.toEqual({ create: 0, update: 0, skip: 1 });
+    // A new customer with a taken slug is skipped too; a free one is created.
+    const fresh = { teams: [{ id: `${prefix}-c`, slug: `${prefix}-a`, name: "C", description: null }, { id: `${prefix}-d`, slug: `${prefix}-d`, name: "D", description: null }] } as never;
+    await expect(previewTeams(fresh, { overwriteExisting: true } as never)).resolves.toEqual({ create: 1, update: 0, skip: 1 });
+  });
 });

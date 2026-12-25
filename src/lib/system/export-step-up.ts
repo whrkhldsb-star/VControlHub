@@ -14,8 +14,8 @@ import { t } from "@/lib/i18n/service-translations";
 /** Whether `currentPassword` is the password of the signed-in account; refused outright for a stale session. */
 export async function verifyExportStepUp(session: SessionPayload, currentPassword: string): Promise<boolean> {
   const user = await prisma.user.findUnique({
-  	where: { id: session.userId },
-  	select: { passwordHash: true, sessionEpoch: true, status: true },
+    where: { id: session.userId },
+    select: { passwordHash: true, sessionEpoch: true, status: true },
   });
   if (!user || user.status === "DISABLED") throw new AuthError(t("backend.auth.sessionCredentialsChanged"));
   // A session from before a password change or a sign-out everywhere does not get to prove anything.

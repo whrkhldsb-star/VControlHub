@@ -20,7 +20,7 @@ type RunOutcome = { commandRequestId: string; awaitsApproval: boolean };
  * be undone: a run that waits for approval asks its approver, and ordinary work does not stop to ask.
  */
 export function runNowAsks(task: Pick<Task, "approvalRequired" | "riskLevel">) {
-	return task.approvalRequired === false && task.riskLevel !== null && isHighOrCriticalRisk(task.riskLevel);
+  return task.approvalRequired === false && task.riskLevel !== null && isHighOrCriticalRisk(task.riskLevel);
 }
 
 /** The busy key of a task's run, apart from its other row actions. */
@@ -35,59 +35,59 @@ type RunAction = (key: string, work: () => Promise<void>, options: { fallback: s
  * run it started if the first answer only got lost.
  */
 export function useRunNow({ runAction, onRan }: { runAction: RunAction; onRan: () => void }) {
-	const { t } = useI18n();
-	const { addToast } = useToast();
-	const [pending, setPending] = useState<{ task: Task; operation: string } | null>(null);
+  const { t } = useI18n();
+  const { addToast } = useToast();
+  const [pending, setPending] = useState<{ task: Task; operation: string } | null>(null);
 
-	const send = useCallback(async (task: Task, operation: string) => {
-		const { run } = await api.patch<{ run?: RunOutcome }>("/api/scheduled-tasks", { retryId: task.id, idempotencyKey: operation });
-		setPending(null);
-		const waits = run ? run.awaitsApproval : task.approvalRequired !== false;
-		const link = run && task.canReadBody ? {
-			action: {
-				label: t(waits ? "scheduledTasksPage.runs.openRequest" : "operationTasksPage.task.inspectOutput"),
-				href: commandRequestHref(run.commandRequestId),
-			},
-		} : undefined;
-		addToast("success", t(waits ? "scheduledTasksPage.runNow.submitted" : "scheduledTasksPage.runNow.started", {
-			name: task.name, count: task.serverIds.length,
-		}), link);
-		onRan();
-	}, [addToast, onRan, t]);
+  const send = useCallback(async (task: Task, operation: string) => {
+    const { run } = await api.patch<{ run?: RunOutcome }>("/api/scheduled-tasks", { retryId: task.id, idempotencyKey: operation });
+    setPending(null);
+    const waits = run ? run.awaitsApproval : task.approvalRequired !== false;
+    const link = run && task.canReadBody ? {
+      action: {
+        label: t(waits ? "scheduledTasksPage.runs.openRequest" : "operationTasksPage.task.inspectOutput"),
+        href: commandRequestHref(run.commandRequestId),
+      },
+    } : undefined;
+    addToast("success", t(waits ? "scheduledTasksPage.runNow.submitted" : "scheduledTasksPage.runNow.started", {
+      name: task.name, count: task.serverIds.length,
+    }), link);
+    onRan();
+  }, [addToast, onRan, t]);
 
-	const runNow = useCallback((task: Task) => {
-		const operation = `scheduled-task-ui:${randomId()}`;
-		if (runNowAsks(task)) {
-			setPending({ task, operation });
-			return;
-		}
-		void runAction(runNowKey(task), () => send(task, operation), {
-			fallback: t("scheduledTasks.retryFailed"),
-			onError: (message) => addToast("error", message),
-		});
-	}, [addToast, runAction, send, t]);
+  const runNow = useCallback((task: Task) => {
+    const operation = `scheduled-task-ui:${randomId()}`;
+    if (runNowAsks(task)) {
+      setPending({ task, operation });
+      return;
+    }
+    void runAction(runNowKey(task), () => send(task, operation), {
+      fallback: t("scheduledTasks.retryFailed"),
+      onError: (message) => addToast("error", message),
+    });
+  }, [addToast, runAction, send, t]);
 
-	const task = pending?.task ?? null;
-	const dialog = (
-		<ConfirmDialog
-			open={task !== null}
-			title={t("scheduledTasksPage.runNow.confirmTitle", { name: task?.name ?? "" })}
-			description={task ? (
-				<SevereCommand
-					lead={t(task.riskLevel === "critical" ? "scheduledTasksPage.runNow.confirmCritical" : "scheduledTasksPage.runNow.confirmHigh", { count: task.serverIds.length })}
-					riskReasons={task.riskReasons}
-					where={<TargetSummary targets={task.targets} />}
-					command={task.command}
-				/>
-			) : undefined}
-			cancelLabel={t("scheduledTasksPage.cancel")}
-			confirmLabel={t("scheduledTasksPage.retry")}
-			confirmVariant="danger-solid"
-			onCancel={() => setPending(null)}
-			onConfirm={() => pending && send(pending.task, pending.operation)}
-			errorFallback={t("scheduledTasks.retryFailed")}
-			closeOnBackdrop={false}
-		/>
-	);
-	return { runNow, dialog };
+  const task = pending?.task ?? null;
+  const dialog = (
+    <ConfirmDialog
+      open={task !== null}
+      title={t("scheduledTasksPage.runNow.confirmTitle", { name: task?.name ?? "" })}
+      description={task ? (
+        <SevereCommand
+          lead={t(task.riskLevel === "critical" ? "scheduledTasksPage.runNow.confirmCritical" : "scheduledTasksPage.runNow.confirmHigh", { count: task.serverIds.length })}
+          riskReasons={task.riskReasons}
+          where={<TargetSummary targets={task.targets} />}
+          command={task.command}
+        />
+      ) : undefined}
+      cancelLabel={t("scheduledTasksPage.cancel")}
+      confirmLabel={t("scheduledTasksPage.retry")}
+      confirmVariant="danger-solid"
+      onCancel={() => setPending(null)}
+      onConfirm={() => pending && send(pending.task, pending.operation)}
+      errorFallback={t("scheduledTasks.retryFailed")}
+      closeOnBackdrop={false}
+    />
+  );
+  return { runNow, dialog };
 }

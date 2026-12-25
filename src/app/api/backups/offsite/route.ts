@@ -25,49 +25,49 @@ export const dynamic = "force-dynamic";
  * 旧端点也经过清理，避免将 URL 中的凭据返回给客户端。
  */
 function maskConfig<T extends { endpoint: string; accessKeyId?: string; secretAccessKey?: string }>(config: T): T {
-	return {
-		...config,
-		endpoint: config.endpoint ? publicOffsiteEndpoint(config.endpoint) : "",
-		accessKeyId: config.accessKeyId ? MASKED_VALUE : "",
-		secretAccessKey: config.secretAccessKey ? MASKED_VALUE : "",
-	};
+  return {
+    ...config,
+    endpoint: config.endpoint ? publicOffsiteEndpoint(config.endpoint) : "",
+    accessKeyId: config.accessKeyId ? MASKED_VALUE : "",
+    secretAccessKey: config.secretAccessKey ? MASKED_VALUE : "",
+  };
 }
 
 export async function GET(request: Request) {
-	return withApiRoute(request, { permission: "backup:read" }, async ({ session }) => {
-		assertPlatformAdmin(session);
-		const config = await loadOffsiteConfig();
-		return jsonResponse({ config: maskConfig(config) });
-	});
+  return withApiRoute(request, { permission: "backup:read" }, async ({ session }) => {
+    assertPlatformAdmin(session);
+    const config = await loadOffsiteConfig();
+    return jsonResponse({ config: maskConfig(config) });
+  });
 }
 
 export async function POST(request: Request) {
-	return withApiRoute(
-		request,
-		{
-			permission: "backup:create",
-			rateLimit: GENERAL_WRITE_LIMIT,
-			errorStatus: 500,
-			errorMessage: apiCopy("apiCopy.failed.to.save.offsite.backup.configuration.f958b795"),
-			bodySchema: offsiteConfigUpdateApiSchema,
-		},
-		async ({ session, body }) => {
-			assertPlatformAdmin(session);
-			const next = await saveOffsiteConfig(body, session.userId);
-			await auditUserAction(session.userId, "backup.offsite.update", {
-				enabled: next.enabled,
-				provider: next.provider,
-				bucket: next.bucket,
-				endpoint: publicOffsiteEndpoint(next.endpoint),
-				region: next.region,
-				pathPrefix: next.pathPrefix,
-				dailyWindowHour: next.dailyWindowHour,
-				retentionDays: next.retentionDays,
-				// never log secretAccessKey / accessKeyId values
-				hasAccessKeyId: Boolean(next.accessKeyId),
-				hasSecretAccessKey: Boolean(next.secretAccessKey),
-			}, undefined, null);
-			return jsonResponse({ config: maskConfig(next) });
-		},
-	);
+  return withApiRoute(
+    request,
+    {
+      permission: "backup:create",
+      rateLimit: GENERAL_WRITE_LIMIT,
+      errorStatus: 500,
+      errorMessage: apiCopy("apiCopy.failed.to.save.offsite.backup.configuration.f958b795"),
+      bodySchema: offsiteConfigUpdateApiSchema,
+    },
+    async ({ session, body }) => {
+      assertPlatformAdmin(session);
+      const next = await saveOffsiteConfig(body, session.userId);
+      await auditUserAction(session.userId, "backup.offsite.update", {
+        enabled: next.enabled,
+        provider: next.provider,
+        bucket: next.bucket,
+        endpoint: publicOffsiteEndpoint(next.endpoint),
+        region: next.region,
+        pathPrefix: next.pathPrefix,
+        dailyWindowHour: next.dailyWindowHour,
+        retentionDays: next.retentionDays,
+        // never log secretAccessKey / accessKeyId values
+        hasAccessKeyId: Boolean(next.accessKeyId),
+        hasSecretAccessKey: Boolean(next.secretAccessKey),
+      }, undefined, null);
+      return jsonResponse({ config: maskConfig(next) });
+    },
+  );
 }

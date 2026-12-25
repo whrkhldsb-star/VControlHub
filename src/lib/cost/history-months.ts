@@ -11,7 +11,7 @@ const nameOf = (month: number) => `${Math.floor(month / 12)}-${String((month % 1
  * while one month after another is opened; an earlier month stands in the twelve before those, and so on.
  */
 export function historyMonths(month: string, today = appTimeZoneDateKey().slice(0, 7)): string[] {
-	const behind = numberOf(today) - numberOf(month);
-	const last = numberOf(today) - Math.floor(behind / HISTORY_MONTHS) * HISTORY_MONTHS;
-	return Array.from({ length: HISTORY_MONTHS }, (_, index) => nameOf(last - HISTORY_MONTHS + 1 + index));
+  const behind = numberOf(today) - numberOf(month);
+  const last = numberOf(today) - Math.floor(behind / HISTORY_MONTHS) * HISTORY_MONTHS;
+  return Array.from({ length: HISTORY_MONTHS }, (_, index) => nameOf(last - HISTORY_MONTHS + 1 + index));
 }

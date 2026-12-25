@@ -19,46 +19,46 @@ const DEFAULT_INTERVAL_MS = 3 * 60_000;
 const logger = createLogger("service-watch-worker");
 
 const worker = defineJob({
-	type: SERVICE_WATCH_JOB_TYPE,
-	workerId: WORKER_ID,
-	globalKey: "__vcontrolhubServiceWatchWorker",
-	intervalMs: () => serviceWatchIntervalMs().catch(() => DEFAULT_INTERVAL_MS),
-	leaseMs: computeLeaseMs("service-watch"),
-	retryAfterMs: 60_000,
-	progress: "Checking watched services",
-	keepLatest: 50,
-	beforePoll: (reason) => enqueueTickIfIdle({
-		type: SERVICE_WATCH_JOB_TYPE,
-		title: "Check watched services",
-		lockNamespace: "service-watch-enqueue",
-		waitForLock: true,
-		priority: -10,
-		// The next tick is the retry: a failed one is not repeated within the interval.
-		maxAttempts: 1,
-	}, reason),
-	async run({ signal }) {
-		try {
-			// Why a server could not be read is kept for whoever opens its page.
-			return { result: await withPlatformCopyLocale(() => checkWatchedServices(signal)) };
-		} catch (error) {
-			if (error instanceof LeaseLostError || signal.aborted) throw error;
-			return { terminalError: (error instanceof Error ? error.message : String(error)).slice(0, 2000) };
-		}
-	},
-	afterFailure(job, error) {
-		logger.error("watched services check failed", { jobId: job.id, error });
-	},
-	onStarted(intervalMs) {
-		logger.info("watched services worker started", { workerId: WORKER_ID, intervalMs });
-	},
+  type: SERVICE_WATCH_JOB_TYPE,
+  workerId: WORKER_ID,
+  globalKey: "__vcontrolhubServiceWatchWorker",
+  intervalMs: () => serviceWatchIntervalMs().catch(() => DEFAULT_INTERVAL_MS),
+  leaseMs: computeLeaseMs("service-watch"),
+  retryAfterMs: 60_000,
+  progress: "Checking watched services",
+  keepLatest: 50,
+  beforePoll: (reason) => enqueueTickIfIdle({
+    type: SERVICE_WATCH_JOB_TYPE,
+    title: "Check watched services",
+    lockNamespace: "service-watch-enqueue",
+    waitForLock: true,
+    priority: -10,
+    // The next tick is the retry: a failed one is not repeated within the interval.
+    maxAttempts: 1,
+  }, reason),
+  async run({ signal }) {
+    try {
+      // Why a server could not be read is kept for whoever opens its page.
+      return { result: await withPlatformCopyLocale(() => checkWatchedServices(signal)) };
+    } catch (error) {
+      if (error instanceof LeaseLostError || signal.aborted) throw error;
+      return { terminalError: (error instanceof Error ? error.message : String(error)).slice(0, 2000) };
+    }
+  },
+  afterFailure(job, error) {
+    logger.error("watched services check failed", { jobId: job.id, error });
+  },
+  onStarted(intervalMs) {
+    logger.info("watched services worker started", { workerId: WORKER_ID, intervalMs });
+  },
 });
 
 export function runServiceWatchOnce(reason = "manual"): Promise<boolean> {
-	return worker.runNext(reason);
+  return worker.runNext(reason);
 }
 
 export async function startServiceWatchWorker() {
-	return (await worker.startWorker()).state;
+  return (await worker.startWorker()).state;
 }
 
 export const stopServiceWatchWorkerForTests = worker.stop;

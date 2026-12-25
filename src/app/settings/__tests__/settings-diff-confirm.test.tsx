@@ -21,175 +21,175 @@ import { ToastProvider } from "@/components/toast-provider";
 vi.mock("@/lib/http/api-client", () => ({ api: { patch: vi.fn() } }));
 
 vi.mock("next/navigation", () => ({
-	useRouter: () => ({ refresh: vi.fn() }),
+  useRouter: () => ({ refresh: vi.fn() }),
 }));
 
 const baseRuntimeSettings = {
-	"platform.name": "VPS 统一管控平台",
-	"runtime.commandExecutionTimeoutMs": "300000",
-	"runtime.commandOutputLimitBytes": "262144",
-	"runtime.commandStaleRunningAfterMs": "600000",
-	"runtime.commandExecutionHeartbeatMs": "60000",
-	"runtime.commandReconcileIntervalMs": "60000",
-	"runtime.sftpSyncDirectoryTimeoutMs": "60000",
-	"runtime.sshWsHeartbeatIntervalMs": "25000",
-	"runtime.sshIdleTimeoutSec": "600",
-	"runtime.operationTaskListLimit": "100",
-	"runtime.aiProviderListLimit": "100",
-	"runtime.aiConversationListLimit": "200",
+  "platform.name": "VPS 统一管控平台",
+  "runtime.commandExecutionTimeoutMs": "300000",
+  "runtime.commandOutputLimitBytes": "262144",
+  "runtime.commandStaleRunningAfterMs": "600000",
+  "runtime.commandExecutionHeartbeatMs": "60000",
+  "runtime.commandReconcileIntervalMs": "60000",
+  "runtime.sftpSyncDirectoryTimeoutMs": "60000",
+  "runtime.sshWsHeartbeatIntervalMs": "25000",
+  "runtime.sshIdleTimeoutSec": "600",
+  "runtime.operationTaskListLimit": "100",
+  "runtime.aiProviderListLimit": "100",
+  "runtime.aiConversationListLimit": "200",
 };
 
 // Match the operations tab the user edits, including its neighbouring jobs section.
 const renderOperations = () => render(
-	<I18nProvider initialLocale="zh"><ToastProvider>
-		<SettingsClient visibleSectionIds={["runtime", "jobs"]} settings={baseRuntimeSettings} />
-	</ToastProvider></I18nProvider>,
+  <I18nProvider initialLocale="zh"><ToastProvider>
+    <SettingsClient visibleSectionIds={["runtime", "jobs"]} settings={baseRuntimeSettings} />
+  </ToastProvider></I18nProvider>,
 );
 
 describe("SaveButtonWithDiff (TR-014 M01b)", () => {
-	beforeEach(() => {
-		vi.mocked(api.patch).mockReset();
-	});
+  beforeEach(() => {
+    vi.mocked(api.patch).mockReset();
+  });
 
-	it("hides the pending badge when no fields are modified", () => {
-		renderOperations();
-		// No field is modified; no "项已修改" badge anywhere
-		expect(screen.queryByText(/项已修改/)).toBeNull();
-	});
+  it("hides the pending badge when no fields are modified", () => {
+    renderOperations();
+    // No field is modified; no "项已修改" badge anywhere
+    expect(screen.queryByText(/项已修改/)).toBeNull();
+  });
 
-	it("shows a pending badge with count when a field is modified", async () => {
-		const user = userEvent.setup();
-		renderOperations();
-		// commandOutputLimitBytes is medium risk — change it to trigger badge (without opening confirm modal)
-		await user.clear(screen.getByLabelText("命令输出保留上限（字节）"));
-		await user.type(screen.getByLabelText("命令输出保留上限（字节）"), "100000");
-		const badge = await screen.findByText(/1 项已修改/);
-		expect(badge).toBeInTheDocument();
-		expect(badge.closest("button")).toHaveAttribute("data-pending-count", "1");
-	});
+  it("shows a pending badge with count when a field is modified", async () => {
+    const user = userEvent.setup();
+    renderOperations();
+    // commandOutputLimitBytes is medium risk — change it to trigger badge (without opening confirm modal)
+    await user.clear(screen.getByLabelText("命令输出保留上限（字节）"));
+    await user.type(screen.getByLabelText("命令输出保留上限（字节）"), "100000");
+    const badge = await screen.findByText(/1 项已修改/);
+    expect(badge).toBeInTheDocument();
+    expect(badge.closest("button")).toHaveAttribute("data-pending-count", "1");
+  });
 
-	it("expands an inline diff table when the badge is clicked", async () => {
-		const user = userEvent.setup();
-		renderOperations();
-		await user.clear(screen.getByLabelText("命令输出保留上限（字节）"));
-		await user.type(screen.getByLabelText("命令输出保留上限（字节）"), "100000");
+  it("expands an inline diff table when the badge is clicked", async () => {
+    const user = userEvent.setup();
+    renderOperations();
+    await user.clear(screen.getByLabelText("命令输出保留上限（字节）"));
+    await user.type(screen.getByLabelText("命令输出保留上限（字节）"), "100000");
 
-		const badge = await screen.findByText(/1 项已修改/);
-		await user.click(badge);
-		const table = await screen.findByRole("region", { name: "未保存的更改" });
-		expect(table).toBeInTheDocument();
-		expect(table.querySelector('[data-pending-key="runtime.commandOutputLimitBytes"]')).not.toBeNull();
-	});
+    const badge = await screen.findByText(/1 项已修改/);
+    await user.click(badge);
+    const table = await screen.findByRole("region", { name: "未保存的更改" });
+    expect(table).toBeInTheDocument();
+    expect(table.querySelector('[data-pending-key="runtime.commandOutputLimitBytes"]')).not.toBeNull();
+  });
 
-	it("uses danger tone for high-risk pending changes (badge + save button)", async () => {
-		const user = userEvent.setup();
-		renderOperations();
-		// commandExecutionTimeoutMs is high risk
-		await user.clear(screen.getByLabelText("命令执行超时（毫秒）"));
-		await user.type(screen.getByLabelText("命令执行超时（毫秒）"), "120000");
-		const badge = await screen.findByText(/1 项已修改 · 1 高风险/);
-		expect(badge.closest("button")).toHaveAttribute("data-variant", "danger");
-	});
+  it("uses danger tone for high-risk pending changes (badge + save button)", async () => {
+    const user = userEvent.setup();
+    renderOperations();
+    // commandExecutionTimeoutMs is high risk
+    await user.clear(screen.getByLabelText("命令执行超时（毫秒）"));
+    await user.type(screen.getByLabelText("命令执行超时（毫秒）"), "120000");
+    const badge = await screen.findByText(/1 项已修改 · 1 高风险/);
+    expect(badge.closest("button")).toHaveAttribute("data-variant", "danger");
+  });
 });
 
 describe("HighRiskConfirmModal (TR-014 M01b)", () => {
-	beforeEach(() => {
-		vi.mocked(api.patch).mockReset();
-	});
+  beforeEach(() => {
+    vi.mocked(api.patch).mockReset();
+  });
 
-	it("opens the modal when saving with a high-risk change", async () => {
-		const user = userEvent.setup();
-		vi.mocked(api.patch).mockResolvedValueOnce({ success: true });
-		renderOperations();
+  it("opens the modal when saving with a high-risk change", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.patch).mockResolvedValueOnce({ success: true });
+    renderOperations();
 
-		await user.clear(screen.getByLabelText("命令执行超时（毫秒）"));
-		await user.type(screen.getByLabelText("命令执行超时（毫秒）"), "120000");
-		// The runtime section's Save button: scope to the runtime <section> so we don't grab the platform one
-		const runtimeSection = screen.getByRole("heading", { name: /运行参数/ }).closest("section")!;
-		const saveBtn = within(runtimeSection).getByRole("button", { name: "保存" });
-		await user.click(saveBtn);
+    await user.clear(screen.getByLabelText("命令执行超时（毫秒）"));
+    await user.type(screen.getByLabelText("命令执行超时（毫秒）"), "120000");
+    // The runtime section's Save button: scope to the runtime <section> so we don't grab the platform one
+    const runtimeSection = screen.getByRole("heading", { name: /运行参数/ }).closest("section")!;
+    const saveBtn = within(runtimeSection).getByRole("button", { name: "保存" });
+    await user.click(saveBtn);
 
-		// The dialog should now be open with high-risk content
-		const dialog = await screen.findByTestId("high-risk-confirm-modal");
-		expect(dialog).toBeInTheDocument();
-		expect(within(dialog).getByText(/命令执行超时/)).toBeInTheDocument();
-		// API not yet called
-		expect(api.patch).not.toHaveBeenCalled();
-	});
+    // The dialog should now be open with high-risk content
+    const dialog = await screen.findByTestId("high-risk-confirm-modal");
+    expect(dialog).toBeInTheDocument();
+    expect(within(dialog).getByText(/命令执行超时/)).toBeInTheDocument();
+    // API not yet called
+    expect(api.patch).not.toHaveBeenCalled();
+  });
 
-	it("does NOT call the API when cancel is clicked", async () => {
-		const user = userEvent.setup();
-		vi.mocked(api.patch).mockResolvedValueOnce({ success: true });
-		renderOperations();
+  it("does NOT call the API when cancel is clicked", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.patch).mockResolvedValueOnce({ success: true });
+    renderOperations();
 
-		await user.clear(screen.getByLabelText("命令执行超时（毫秒）"));
-		await user.type(screen.getByLabelText("命令执行超时（毫秒）"), "120000");
-		const runtimeSection = screen.getByRole("heading", { name: /运行参数/ }).closest("section")!;
-		await user.click(within(runtimeSection).getByRole("button", { name: "保存" }));
-		await screen.findByTestId("high-risk-confirm-modal");
+    await user.clear(screen.getByLabelText("命令执行超时（毫秒）"));
+    await user.type(screen.getByLabelText("命令执行超时（毫秒）"), "120000");
+    const runtimeSection = screen.getByRole("heading", { name: /运行参数/ }).closest("section")!;
+    await user.click(within(runtimeSection).getByRole("button", { name: "保存" }));
+    await screen.findByTestId("high-risk-confirm-modal");
 
-		await user.click(screen.getByRole("button", { name: "取消" }));
-		await waitFor(() => {
-			expect(api.patch).not.toHaveBeenCalled();
-		});
-	});
+    await user.click(screen.getByRole("button", { name: "取消" }));
+    await waitFor(() => {
+      expect(api.patch).not.toHaveBeenCalled();
+    });
+  });
 
-	it("calls the API only after 确认保存 is clicked", async () => {
-		const user = userEvent.setup();
-		vi.mocked(api.patch).mockResolvedValueOnce({ success: true });
-		renderOperations();
+  it("calls the API only after 确认保存 is clicked", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.patch).mockResolvedValueOnce({ success: true });
+    renderOperations();
 
-		await user.clear(screen.getByLabelText("命令执行超时（毫秒）"));
-		await user.type(screen.getByLabelText("命令执行超时（毫秒）"), "120000");
-		const runtimeSection = screen.getByRole("heading", { name: /运行参数/ }).closest("section")!;
-		await user.click(within(runtimeSection).getByRole("button", { name: "保存" }));
-		await screen.findByTestId("high-risk-confirm-modal");
+    await user.clear(screen.getByLabelText("命令执行超时（毫秒）"));
+    await user.type(screen.getByLabelText("命令执行超时（毫秒）"), "120000");
+    const runtimeSection = screen.getByRole("heading", { name: /运行参数/ }).closest("section")!;
+    await user.click(within(runtimeSection).getByRole("button", { name: "保存" }));
+    await screen.findByTestId("high-risk-confirm-modal");
 
-		await user.click(screen.getByRole("button", { name: "确认保存" }));
+    await user.click(screen.getByRole("button", { name: "确认保存" }));
 
-		await waitFor(() => {
-			expect(api.patch).toHaveBeenCalledWith(
-				"/api/settings",
-				expect.objectContaining({ "runtime.commandExecutionTimeoutMs": "120000" }),
-			);
-		});
-	});
+    await waitFor(() => {
+      expect(api.patch).toHaveBeenCalledWith(
+        "/api/settings",
+        expect.objectContaining({ "runtime.commandExecutionTimeoutMs": "120000" }),
+      );
+    });
+  });
 
-	it("does NOT open the modal when only medium/low fields are modified", async () => {
-		const user = userEvent.setup();
-		vi.mocked(api.patch).mockResolvedValueOnce({ success: true });
-		renderOperations();
+  it("does NOT open the modal when only medium/low fields are modified", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.patch).mockResolvedValueOnce({ success: true });
+    renderOperations();
 
-		// commandOutputLimitBytes is medium — change only this, no high
-		await user.clear(screen.getByLabelText("命令输出保留上限（字节）"));
-		await user.type(screen.getByLabelText("命令输出保留上限（字节）"), "100000");
-		const runtimeSection = screen.getByRole("heading", { name: /运行参数/ }).closest("section")!;
-		await user.click(within(runtimeSection).getByRole("button", { name: "保存" }));
+    // commandOutputLimitBytes is medium — change only this, no high
+    await user.clear(screen.getByLabelText("命令输出保留上限（字节）"));
+    await user.type(screen.getByLabelText("命令输出保留上限（字节）"), "100000");
+    const runtimeSection = screen.getByRole("heading", { name: /运行参数/ }).closest("section")!;
+    await user.click(within(runtimeSection).getByRole("button", { name: "保存" }));
 
-		// Modal must NOT appear; API should be called directly
-		expect(screen.queryByTestId("high-risk-confirm-modal")).toBeNull();
-		await waitFor(() => {
-			expect(api.patch).toHaveBeenCalledTimes(1);
-		});
-	});
+    // Modal must NOT appear; API should be called directly
+    expect(screen.queryByTestId("high-risk-confirm-modal")).toBeNull();
+    await waitFor(() => {
+      expect(api.patch).toHaveBeenCalledTimes(1);
+    });
+  });
 
-	it("clears the pending-change badge after a successful save", async () => {
-		const user = userEvent.setup();
-		vi.mocked(api.patch).mockResolvedValueOnce({ success: true });
-		renderOperations();
+  it("clears the pending-change badge after a successful save", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.patch).mockResolvedValueOnce({ success: true });
+    renderOperations();
 
-		await user.clear(screen.getByLabelText("命令输出保留上限（字节）"));
-		await user.type(screen.getByLabelText("命令输出保留上限（字节）"), "100000");
-		expect(await screen.findByText(/1 项已修改/)).toBeInTheDocument();
+    await user.clear(screen.getByLabelText("命令输出保留上限（字节）"));
+    await user.type(screen.getByLabelText("命令输出保留上限（字节）"), "100000");
+    expect(await screen.findByText(/1 项已修改/)).toBeInTheDocument();
 
-		const runtimeSection = screen.getByRole("heading", { name: /运行参数/ }).closest("section")!;
-		await user.click(within(runtimeSection).getByRole("button", { name: "保存" }));
+    const runtimeSection = screen.getByRole("heading", { name: /运行参数/ }).closest("section")!;
+    await user.click(within(runtimeSection).getByRole("button", { name: "保存" }));
 
-		await waitFor(() => {
-			expect(api.patch).toHaveBeenCalledTimes(1);
-		});
-		await waitFor(() => {
-			expect(screen.queryByText(/项已修改/)).toBeNull();
-		});
-	});
+    await waitFor(() => {
+      expect(api.patch).toHaveBeenCalledTimes(1);
+    });
+    await waitFor(() => {
+      expect(screen.queryByText(/项已修改/)).toBeNull();
+    });
+  });
 });

@@ -11,13 +11,13 @@
 
 import { DEFAULT_FULL_AUTO_TTL_MINUTES, isAutomaticMode, MAX_FULL_AUTO_TTL_MINUTES } from "@/lib/ai/execution-mode-limits";
 import {
-	AUTOMATION_MODES,
-	ceilingModeOf,
-	effectiveModeOf,
-	MODE_RANK,
-	userCeilingFrom,
-	type AutomationMode,
-	type ModeDowngradeReason,
+  AUTOMATION_MODES,
+  ceilingModeOf,
+  effectiveModeOf,
+  MODE_RANK,
+  userCeilingFrom,
+  type AutomationMode,
+  type ModeDowngradeReason,
 } from "@/lib/ai/execution-mode-rules";
 import { FULL_AUTO_TTL_MINUTES } from "@/lib/settings/field-predicates";
 import type { CommandRiskAssessment } from "@/lib/command/risk-classifier";
@@ -34,59 +34,59 @@ export const AUTOMATION_TIERS: readonly AutomationMode[] = ["ASSISTED", "AUTO", 
 
 /** The tier a mode is shown under: a legacy PLAN_ONLY conversation is a (read-only) Manual one. */
 export function tierOf(mode: AutomationMode): AutomationMode {
-	return mode === "PLAN_ONLY" ? "ASSISTED" : mode;
+  return mode === "PLAN_ONLY" ? "ASSISTED" : mode;
 }
 
 /** What the signed-in account may do with the assistant, resolved on the server (page.tsx). */
 export type AiCapabilities = {
-	/** `ai:action:auto` */
-	canAuto: boolean;
-	/** `ai:action:full-auto` */
-	canFullAuto: boolean;
-	/** `command:execute`: without it every mode above Manual falls back to Manual. */
-	canExecute: boolean;
-	/** `command:approve`: with the `approvers` self-review policy, the account reviews its own requests. */
-	canApprove: boolean;
-	/** `server:read`: the pinned-server picker lists servers only with it. */
-	canReadServers: boolean;
-	/** `server:ssh`: the account may use the server tools, so a new conversation starts with them on (Manual mode). */
-	canUseServerTools?: boolean;
-	/** The platform ceiling (`ai.maxAutomationMode`). */
-	aiMaxAutomationMode: MaxAutomationSetting;
-	selfReviewPolicy: SelfReviewPolicy;
-	/** Manages every customer (`team:manage`): may always review its own command requests. */
-	isPlatformAdmin: boolean;
-	/** The approval policy that applies to AI chat commands (`inherit` already resolved). */
-	aiCommandPolicy: AiCommandPolicy;
-	/** Whether Full auto may run commands classified as critical. */
-	fullAutoAllowCritical: boolean;
-	/** Null when the grant limit could not be read; this does not revoke an existing window. */
-	maxFullAutoTtlMinutes: number | null;
-	defaultFullAutoTtlMinutes: number;
+  /** `ai:action:auto` */
+  canAuto: boolean;
+  /** `ai:action:full-auto` */
+  canFullAuto: boolean;
+  /** `command:execute`: without it every mode above Manual falls back to Manual. */
+  canExecute: boolean;
+  /** `command:approve`: with the `approvers` self-review policy, the account reviews its own requests. */
+  canApprove: boolean;
+  /** `server:read`: the pinned-server picker lists servers only with it. */
+  canReadServers: boolean;
+  /** `server:ssh`: the account may use the server tools, so a new conversation starts with them on (Manual mode). */
+  canUseServerTools?: boolean;
+  /** The platform ceiling (`ai.maxAutomationMode`). */
+  aiMaxAutomationMode: MaxAutomationSetting;
+  selfReviewPolicy: SelfReviewPolicy;
+  /** Manages every customer (`team:manage`): may always review its own command requests. */
+  isPlatformAdmin: boolean;
+  /** The approval policy that applies to AI chat commands (`inherit` already resolved). */
+  aiCommandPolicy: AiCommandPolicy;
+  /** Whether Full auto may run commands classified as critical. */
+  fullAutoAllowCritical: boolean;
+  /** Null when the grant limit could not be read; this does not revoke an existing window. */
+  maxFullAutoTtlMinutes: number | null;
+  defaultFullAutoTtlMinutes: number;
 };
 
 /** Conservative defaults for call sites (and tests) that pass no capabilities: Manual only. */
 export const DEFAULT_AI_CAPABILITIES: AiCapabilities = {
-	canAuto: false,
-	canFullAuto: false,
-	canExecute: false,
-	canApprove: false,
-	canReadServers: false,
-	aiMaxAutomationMode: "confirm",
-	selfReviewPolicy: "platform_admins",
-	isPlatformAdmin: false,
-	aiCommandPolicy: "always",
-	fullAutoAllowCritical: false,
-	maxFullAutoTtlMinutes: FULL_AUTO_TTL_MINUTES.defaultValue,
-	defaultFullAutoTtlMinutes: DEFAULT_FULL_AUTO_TTL_MINUTES,
+  canAuto: false,
+  canFullAuto: false,
+  canExecute: false,
+  canApprove: false,
+  canReadServers: false,
+  aiMaxAutomationMode: "confirm",
+  selfReviewPolicy: "platform_admins",
+  isPlatformAdmin: false,
+  aiCommandPolicy: "always",
+  fullAutoAllowCritical: false,
+  maxFullAutoTtlMinutes: FULL_AUTO_TTL_MINUTES.defaultValue,
+  defaultFullAutoTtlMinutes: DEFAULT_FULL_AUTO_TTL_MINUTES,
 };
 
 export function modeRank(mode: AutomationMode): number {
-	return MODE_RANK[mode] ?? MODE_RANK.ASSISTED;
+  return MODE_RANK[mode] ?? MODE_RANK.ASSISTED;
 }
 
 export function isAutomationMode(value: unknown): value is AutomationMode {
-	return typeof value === "string" && (AUTOMATION_MODES as readonly string[]).includes(value);
+  return typeof value === "string" && (AUTOMATION_MODES as readonly string[]).includes(value);
 }
 
 export type ModeLockReason = "platform_ceiling" | "missing_permission";
@@ -97,17 +97,17 @@ export type ModeLockReason = "platform_ceiling" | "missing_permission";
  * the conversation read-only (the badge says so).
  */
 export function modeLockReason(mode: AutomationMode, caps: AiCapabilities): ModeLockReason | "grant_unavailable" | null {
-	const rank = modeRank(mode);
-	if (rank <= MODE_RANK.ASSISTED) return null;
-	if (rank > modeRank(ceilingModeOf(caps.aiMaxAutomationMode))) return "platform_ceiling";
-	if (rank > modeRank(userCeilingFrom(caps))) return "missing_permission";
-	if (mode === "FULL_AUTO" && caps.maxFullAutoTtlMinutes === null) return "grant_unavailable";
-	return null;
+  const rank = modeRank(mode);
+  if (rank <= MODE_RANK.ASSISTED) return null;
+  if (rank > modeRank(ceilingModeOf(caps.aiMaxAutomationMode))) return "platform_ceiling";
+  if (rank > modeRank(userCeilingFrom(caps))) return "missing_permission";
+  if (mode === "FULL_AUTO" && caps.maxFullAutoTtlMinutes === null) return "grant_unavailable";
+  return null;
 }
 
 /** The tiers this account may choose, in order (Manual always). */
 export function permittedModes(caps: AiCapabilities): AutomationMode[] {
-	return AUTOMATION_TIERS.filter((mode) => modeLockReason(mode, caps) === null);
+  return AUTOMATION_TIERS.filter((mode) => modeLockReason(mode, caps) === null);
 }
 
 /**
@@ -115,73 +115,73 @@ export function permittedModes(caps: AiCapabilities): AutomationMode[] {
  * works, not about one chat. Full auto asks for a duration each time, so Auto takes its place.
  */
 export function startingTier(
-	caps: AiCapabilities,
-	last: { automationMode?: AutomationMode | null; hostingEnabled?: boolean } | undefined,
+  caps: AiCapabilities,
+  last: { automationMode?: AutomationMode | null; hostingEnabled?: boolean } | undefined,
 ): "ASSISTED" | "AUTO" {
-	return last?.hostingEnabled && isAutomaticMode(last.automationMode) && modeLockReason("AUTO", caps) === null ? "AUTO" : "ASSISTED";
+  return last?.hostingEnabled && isAutomaticMode(last.automationMode) && modeLockReason("AUTO", caps) === null ? "AUTO" : "ASSISTED";
 }
 
 export type EffectiveModeReason = Exclude<ModeDowngradeReason, "api_token_cap" | "stream_start_cap">;
 
 export type EffectiveMode = {
-	requested: AutomationMode;
-	effective: AutomationMode;
-	downgraded: boolean;
-	reasons: EffectiveModeReason[];
-	/** Epoch ms at which a Full auto window ends, when one is set. */
-	expiresAt: number | null;
-	/** Time left in an active Full auto window. */
-	remainingMs: number | null;
+  requested: AutomationMode;
+  effective: AutomationMode;
+  downgraded: boolean;
+  reasons: EffectiveModeReason[];
+  /** Epoch ms at which a Full auto window ends, when one is set. */
+  expiresAt: number | null;
+  /** Time left in an active Full auto window. */
+  remainingMs: number | null;
 };
 
 function parseTime(value: string | null | undefined): number | null {
-	if (!value) return null;
-	const time = Date.parse(value);
-	return Number.isNaN(time) ? null : time;
+  if (!value) return null;
+  const time = Date.parse(value);
+  return Number.isNaN(time) ? null : time;
 }
 
 /** The mode in effect, by the rules the server applies (`effectiveModeOf`), with what is left of a Full auto window. */
 export function resolveEffectiveMode(input: {
-	requested: AutomationMode | null | undefined;
-	expiresAt?: string | null;
-	caps: AiCapabilities;
-	now: number;
-	/** The ceiling of the pinned servers' policy (`ConvItem.automationCeiling`), when one applies. */
-	targetCeiling?: AutomationMode | null;
+  requested: AutomationMode | null | undefined;
+  expiresAt?: string | null;
+  caps: AiCapabilities;
+  now: number;
+  /** The ceiling of the pinned servers' policy (`ConvItem.automationCeiling`), when one applies. */
+  targetCeiling?: AutomationMode | null;
 }): EffectiveMode {
-	const requested = isAutomationMode(input.requested) ? input.requested : "ASSISTED";
-	const expiresAt = requested === "FULL_AUTO" ? parseTime(input.expiresAt) : null;
-	const { effective, reasons } = effectiveModeOf({
-		requested,
-		expiresAtMs: expiresAt,
-		now: input.now,
-		platformCeiling: ceilingModeOf(input.caps.aiMaxAutomationMode),
-		userCeiling: userCeilingFrom(input.caps),
-		// A customer or tag policy of the pinned servers: applied by the server to every action on them, and shown
-		// here so "Auto" never silently behaves like Confirm.
-		targetCeiling: isAutomationMode(input.targetCeiling) ? input.targetCeiling : null,
-	});
-	const active = effective === "FULL_AUTO" && expiresAt !== null && expiresAt > input.now;
-	return {
-		requested,
-		effective,
-		downgraded: effective !== requested,
-		// The page passes neither an API token nor the mode an answer started in: those two reasons are the server's.
-		reasons: reasons as EffectiveModeReason[],
-		expiresAt,
-		remainingMs: active ? expiresAt - input.now : null,
-	};
+  const requested = isAutomationMode(input.requested) ? input.requested : "ASSISTED";
+  const expiresAt = requested === "FULL_AUTO" ? parseTime(input.expiresAt) : null;
+  const { effective, reasons } = effectiveModeOf({
+    requested,
+    expiresAtMs: expiresAt,
+    now: input.now,
+    platformCeiling: ceilingModeOf(input.caps.aiMaxAutomationMode),
+    userCeiling: userCeilingFrom(input.caps),
+    // A customer or tag policy of the pinned servers: applied by the server to every action on them, and shown
+    // here so "Auto" never silently behaves like Confirm.
+    targetCeiling: isAutomationMode(input.targetCeiling) ? input.targetCeiling : null,
+  });
+  const active = effective === "FULL_AUTO" && expiresAt !== null && expiresAt > input.now;
+  return {
+    requested,
+    effective,
+    downgraded: effective !== requested,
+    // The page passes neither an API token nor the mode an answer started in: those two reasons are the server's.
+    reasons: reasons as EffectiveModeReason[],
+    expiresAt,
+    remainingMs: active ? expiresAt - input.now : null,
+  };
 }
 
 /** Why Auto / Full auto is held back right now, as the switcher's banner says it (the end of a window is the header's). */
 export type ModeCapReason = "policy_always" | "platform_ceiling" | "missing_permission" | "target_policy_ceiling";
 
 export type ModeCapNotice = {
-	reason: ModeCapReason;
-	/** The tier the conversation asked for. */
-	mode: AutomationMode;
-	/** The mode in effect instead. */
-	effective: AutomationMode;
+  reason: ModeCapReason;
+  /** The tier the conversation asked for. */
+  mode: AutomationMode;
+  /** The mode in effect instead. */
+  effective: AutomationMode;
 };
 
 /**
@@ -191,19 +191,19 @@ export type ModeCapNotice = {
  * or only the Full auto window ended (the header offers to renew it).
  */
 export function modeCapNotice(input: {
-	requested: AutomationMode;
-	effective: EffectiveMode;
-	caps: AiCapabilities;
-	hostingEnabled: boolean;
+  requested: AutomationMode;
+  effective: EffectiveMode;
+  caps: AiCapabilities;
+  hostingEnabled: boolean;
 }): ModeCapNotice | null {
-	if (!input.hostingEnabled) return null;
-	const mode = tierOf(input.requested);
-	if (mode !== "AUTO" && mode !== "FULL_AUTO") return null;
-	if (input.effective.reasons.includes("expired")) return null;
-	const capped = input.effective.reasons.find((reason): reason is Exclude<EffectiveModeReason, "expired"> => reason !== "expired");
-	if (input.effective.downgraded && capped) return { reason: capped, mode, effective: input.effective.effective };
-	if (input.caps.aiCommandPolicy === "always") return { reason: "policy_always", mode, effective: input.effective.effective };
-	return null;
+  if (!input.hostingEnabled) return null;
+  const mode = tierOf(input.requested);
+  if (mode !== "AUTO" && mode !== "FULL_AUTO") return null;
+  if (input.effective.reasons.includes("expired")) return null;
+  const capped = input.effective.reasons.find((reason): reason is Exclude<EffectiveModeReason, "expired"> => reason !== "expired");
+  if (input.effective.downgraded && capped) return { reason: capped, mode, effective: input.effective.effective };
+  if (input.caps.aiCommandPolicy === "always") return { reason: "policy_always", mode, effective: input.effective.effective };
+  return null;
 }
 
 /**
@@ -211,11 +211,11 @@ export function modeCapNotice(input: {
  * Null when there is nothing to cycle between.
  */
 export function nextCycleMode(current: AutomationMode, caps: AiCapabilities): AutomationMode | null {
-	const modes = permittedModes(caps);
-	if (modes.length < 2) return null;
-	const index = modes.indexOf(tierOf(current));
-	if (index === -1) return modes[0] ?? null;
-	return modes[(index + 1) % modes.length] ?? null;
+  const modes = permittedModes(caps);
+  if (modes.length < 2) return null;
+  const index = modes.indexOf(tierOf(current));
+  if (index === -1) return modes[0] ?? null;
+  return modes[(index + 1) % modes.length] ?? null;
 }
 
 /**
@@ -226,9 +226,9 @@ export const FULL_AUTO_TTL_CHOICES = [DEFAULT_FULL_AUTO_TTL_MINUTES, 120, 240, 4
 
 /** The Full auto windows offered, capped by the platform's maximum. */
 export function fullAutoTtlOptions(maxMinutes: number): number[] {
-	const max = Number.isFinite(maxMinutes) && maxMinutes > 0 ? Math.floor(maxMinutes) : 60;
-	const options = FULL_AUTO_TTL_CHOICES.filter((minutes) => minutes <= max);
-	return options.length > 0 ? [...options] : [Math.max(5, max)];
+  const max = Number.isFinite(maxMinutes) && maxMinutes > 0 ? Math.floor(maxMinutes) : 60;
+  const options = FULL_AUTO_TTL_CHOICES.filter((minutes) => minutes <= max);
+  return options.length > 0 ? [...options] : [Math.max(5, max)];
 }
 
 /**
@@ -236,25 +236,25 @@ export function fullAutoTtlOptions(maxMinutes: number): number[] {
  * does not exceed it, else the shortest offered.
  */
 export function defaultFullAutoTtl(caps: { defaultFullAutoTtlMinutes: number; maxFullAutoTtlMinutes: number }): number {
-	const options = fullAutoTtlOptions(caps.maxFullAutoTtlMinutes);
-	if (options.includes(caps.defaultFullAutoTtlMinutes)) return caps.defaultFullAutoTtlMinutes;
-	const shorter = options.filter((minutes) => minutes <= caps.defaultFullAutoTtlMinutes);
-	return shorter[shorter.length - 1] ?? options[0] ?? 30;
+  const options = fullAutoTtlOptions(caps.maxFullAutoTtlMinutes);
+  if (options.includes(caps.defaultFullAutoTtlMinutes)) return caps.defaultFullAutoTtlMinutes;
+  const shorter = options.filter((minutes) => minutes <= caps.defaultFullAutoTtlMinutes);
+  return shorter[shorter.length - 1] ?? options[0] ?? 30;
 }
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
 /** A window length in words: "30 分钟" / "2 hours" / "7 天", or "1 day 2 hours" when it is not a whole unit. */
 export function formatTtlDuration(minutes: number, t: Translate): string {
-	const total = Math.max(0, Math.round(minutes));
-	if (total < 60) return t("aiPage.duration.minutes", { minutes: total });
-	if (total % 1_440 === 0) return t("aiPage.duration.days", { days: total / 1_440 });
-	if (total % 60 === 0 && total < 1_440) return t("aiPage.duration.hours", { hours: total / 60 });
-	const days = Math.floor(total / 1_440);
-	const hours = Math.floor((total % 1_440) / 60);
-	const rest = total % 60;
-	if (days > 0) return t("aiPage.duration.daysHours", { days, hours });
-	return t("aiPage.duration.hoursMinutes", { hours, minutes: rest });
+  const total = Math.max(0, Math.round(minutes));
+  if (total < 60) return t("aiPage.duration.minutes", { minutes: total });
+  if (total % 1_440 === 0) return t("aiPage.duration.days", { days: total / 1_440 });
+  if (total % 60 === 0 && total < 1_440) return t("aiPage.duration.hours", { hours: total / 60 });
+  const days = Math.floor(total / 1_440);
+  const hours = Math.floor((total % 1_440) / 60);
+  const rest = total % 60;
+  if (days > 0) return t("aiPage.duration.daysHours", { days, hours });
+  return t("aiPage.duration.hoursMinutes", { hours, minutes: rest });
 }
 
 /**
@@ -262,22 +262,22 @@ export function formatTtlDuration(minutes: number, t: Translate): string {
  * ("6 天 23 小时" / "6d 23h"), where seconds no longer matter.
  */
 export function formatCountdown(ms: number, t?: Translate): string {
-	const total = Math.max(0, Math.ceil(ms / 1000));
-	const days = Math.floor(total / 86_400);
-	const hours = Math.floor((total % 86_400) / 3600);
-	const minutes = Math.floor((total % 3600) / 60);
-	const seconds = total % 60;
-	const pad = (value: number) => String(value).padStart(2, "0");
-	if (days > 0) return t ? t("aiPage.duration.countdownDays", { days, hours }) : `${days}d ${hours}h`;
-	const allHours = Math.floor(total / 3600);
-	return allHours > 0 ? `${allHours}:${pad(minutes)}:${pad(seconds)}` : `${pad(minutes)}:${pad(seconds)}`;
+  const total = Math.max(0, Math.ceil(ms / 1000));
+  const days = Math.floor(total / 86_400);
+  const hours = Math.floor((total % 86_400) / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = total % 60;
+  const pad = (value: number) => String(value).padStart(2, "0");
+  if (days > 0) return t ? t("aiPage.duration.countdownDays", { days, hours }) : `${days}d ${hours}h`;
+  const allHours = Math.floor(total / 3600);
+  return allHours > 0 ? `${allHours}:${pad(minutes)}:${pad(seconds)}` : `${pad(minutes)}:${pad(seconds)}`;
 }
 
 const COMMAND_ACTION_TYPES = new Set(["execute_command", "restart_service", "modify_config", "deploy_docker", "rollback_config"]);
 
 /** Whether a hosted action becomes a CommandRequest on confirmation (and so can run inline or go to review). */
 export function isCommandActionType(actionType: string): boolean {
-	return COMMAND_ACTION_TYPES.has(actionType);
+  return COMMAND_ACTION_TYPES.has(actionType);
 }
 
 /** The higher level automatic execution uses for a command card, and the sentence that says why. */
@@ -285,32 +285,32 @@ type RiskFloor = { level: string; note: "aiPage.approvalCard.toolFloor" | "aiPag
 
 /** The card stores the tool's own minimum as `riskLevel`. A level above what it and the command explain is a protected file's. */
 function riskFloor(risk: string, effective: string, toolMinimum: string): RiskFloor | null {
-	if (effective === risk) return null;
-	const byTool = maxRiskLevel(toolMinimum as CommandRiskLevel, risk as CommandRiskLevel) === effective;
-	return { level: effective, note: byTool ? "aiPage.approvalCard.toolFloor" : "aiPage.approvalCard.protectedFloor" };
+  if (effective === risk) return null;
+  const byTool = maxRiskLevel(toolMinimum as CommandRiskLevel, risk as CommandRiskLevel) === effective;
+  return { level: effective, note: byTool ? "aiPage.approvalCard.toolFloor" : "aiPage.approvalCard.protectedFloor" };
 }
 
 /** Keep the command request's classification distinct from the floor used to authorize the assistant. */
 export function approvalRiskDisplay(approval: {
-	actionType: string;
-	params: Record<string, unknown> | string;
-	riskLevel: string;
-	effectiveRisk: string;
+  actionType: string;
+  params: Record<string, unknown> | string;
+  riskLevel: string;
+  effectiveRisk: string;
 }, draftAssessment: CommandRiskAssessment | null): { risk: string; floor: RiskFloor | null } {
-	const effective = approval.effectiveRisk;
-	if (!isCommandActionType(approval.actionType)) return { risk: effective, floor: null };
-	if (draftAssessment) {
-		// Only execute_command is editable. A draft replaces the original command, including its risk.
-		const level = draftAssessment.level;
-		return { risk: level, floor: riskFloor(level, maxRiskLevel(approval.riskLevel as CommandRiskLevel, level), approval.riskLevel) };
-	}
-	const params = typeof approval.params === "string" ? parseParams(approval.params) : approval.params;
-	const risk = params.commandRisk;
-	if (risk === "low" || risk === "medium" || risk === "high" || risk === "critical") {
-		return { risk, floor: riskFloor(risk, effective, approval.riskLevel) };
-	}
-	// A card that does not record the command's own level shows the level that governed it, as the server reads it.
-	return { risk: effective, floor: null };
+  const effective = approval.effectiveRisk;
+  if (!isCommandActionType(approval.actionType)) return { risk: effective, floor: null };
+  if (draftAssessment) {
+    // Only execute_command is editable. A draft replaces the original command, including its risk.
+    const level = draftAssessment.level;
+    return { risk: level, floor: riskFloor(level, maxRiskLevel(approval.riskLevel as CommandRiskLevel, level), approval.riskLevel) };
+  }
+  const params = typeof approval.params === "string" ? parseParams(approval.params) : approval.params;
+  const risk = params.commandRisk;
+  if (risk === "low" || risk === "medium" || risk === "high" || risk === "critical") {
+    return { risk, floor: riskFloor(risk, effective, approval.riskLevel) };
+  }
+  // A card that does not record the command's own level shows the level that governed it, as the server reads it.
+  return { risk: effective, floor: null };
 }
 
 /**
@@ -319,17 +319,17 @@ export function approvalRiskDisplay(approval: {
  * maySelfReviewCommands; the confirmation's answer is what the page reports afterwards.
  */
 export function predictInlineExecution(input: {
-	caps: AiCapabilities;
-	riskLevel: string;
-	denylisted?: boolean;
+  caps: AiCapabilities;
+  riskLevel: string;
+  denylisted?: boolean;
 }): boolean {
-	const { caps } = input;
-	if (!caps.canExecute) return false;
-	const risk = input.riskLevel.toLowerCase();
-	const highOrCritical = risk === "high" || risk === "critical";
-	const requiresApproval = caps.aiCommandPolicy === "always"
-		|| (Boolean(input.denylisted) && caps.aiCommandPolicy !== "never")
-		|| (caps.aiCommandPolicy === "high_risk" && highOrCritical);
-	if (!requiresApproval) return true;
-	return caps.isPlatformAdmin || (caps.selfReviewPolicy === "approvers" && caps.canApprove);
+  const { caps } = input;
+  if (!caps.canExecute) return false;
+  const risk = input.riskLevel.toLowerCase();
+  const highOrCritical = risk === "high" || risk === "critical";
+  const requiresApproval = caps.aiCommandPolicy === "always"
+    || (Boolean(input.denylisted) && caps.aiCommandPolicy !== "never")
+    || (caps.aiCommandPolicy === "high_risk" && highOrCritical);
+  if (!requiresApproval) return true;
+  return caps.isPlatformAdmin || (caps.selfReviewPolicy === "approvers" && caps.canApprove);
 }

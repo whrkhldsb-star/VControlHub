@@ -23,44 +23,44 @@ const TOUCH_HINT_MS = 6000;
 const NO_MODIFIERS: ModifierStates = { ctrl: "off", alt: "off", shift: "off", win: "off" };
 
 function storedResolution(serverId: string): RemoteDesktopResolution {
-	try {
-		const value = window.localStorage.getItem(`${RESOLUTION_KEY}.${serverId}`) ?? "";
-		return (REMOTE_DESKTOP_RESOLUTIONS as readonly string[]).includes(value) ? (value as RemoteDesktopResolution) : "auto";
-	} catch {
-		return "auto";
-	}
+  try {
+    const value = window.localStorage.getItem(`${RESOLUTION_KEY}.${serverId}`) ?? "";
+    return (REMOTE_DESKTOP_RESOLUTIONS as readonly string[]).includes(value) ? (value as RemoteDesktopResolution) : "auto";
+  } catch {
+    return "auto";
+  }
 }
 
 function formatElapsed(seconds: number) {
-	const h = Math.floor(seconds / 3600), m = Math.floor((seconds % 3600) / 60), s = seconds % 60;
-	const pad = (n: number) => String(n).padStart(2, "0");
-	return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+  const h = Math.floor(seconds / 3600), m = Math.floor((seconds % 3600) / 60), s = seconds % 60;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
 }
 
 function storedInputMethod(): RemoteDesktopInputMethod {
-	try {
-		return window.localStorage.getItem(INPUT_METHOD_KEY) === "local" ? "local" : "remote";
-	} catch {
-		return "remote";
-	}
+  try {
+    return window.localStorage.getItem(INPUT_METHOD_KEY) === "local" ? "local" : "remote";
+  } catch {
+    return "remote";
+  }
 }
 
 export type RemoteDesktopPanelHandle = {
-	/** The user closed this tab: end the RDP session. */
-	endSession(): void;
+  /** The user closed this tab: end the RDP session. */
+  endSession(): void;
 };
 
 export type RemoteDesktopPanelProps = {
-	ref?: Ref<RemoteDesktopPanelHandle>;
-	serverId: string;
-	serverName: string;
-	host: string;
-	/** When false, the panel is hidden via CSS but keeps its session alive. */
-	visible: boolean;
-	onClose: () => void;
-	onStatusChange?: (status: TerminalStatus) => void;
-	fullscreen?: boolean;
-	onToggleFullscreen?: () => void;
+  ref?: Ref<RemoteDesktopPanelHandle>;
+  serverId: string;
+  serverName: string;
+  host: string;
+  /** When false, the panel is hidden via CSS but keeps its session alive. */
+  visible: boolean;
+  onClose: () => void;
+  onStatusChange?: (status: TerminalStatus) => void;
+  fullscreen?: boolean;
+  onToggleFullscreen?: () => void;
 };
 
 /**
@@ -84,269 +84,269 @@ export type RemoteDesktopPanelProps = {
  * the finished text.
  */
 export function RemoteDesktopPanel({
-	ref,
-	serverId,
-	serverName,
-	host,
-	visible,
-	onClose,
-	onStatusChange,
-	fullscreen = false,
-	onToggleFullscreen,
+  ref,
+  serverId,
+  serverName,
+  host,
+  visible,
+  onClose,
+  onStatusChange,
+  fullscreen = false,
+  onToggleFullscreen,
 }: RemoteDesktopPanelProps) {
-	const { t } = useI18n();
-	const container = useRef<HTMLDivElement>(null);
-	const stop = useRef<() => void>(() => {});
-	const desktop = useRef<DesktopControls | null>(null);
-	// An SSH tab connects when it opens; so does this one.
-	const [attempt, setAttempt] = useState(1);
-	const [phase, setPhase] = useState<Phase>("connecting");
-	const [reconnectAttempt, setReconnectAttempt] = useState(0);
-	const [error, setError] = useState<string | null>(null);
-	// The ticket API's own sentence for a refusal, already in the page's language; shown instead of the key's.
-	const [errorDetail, setErrorDetail] = useState<string | null>(null);
-	const [clipboardError, setClipboardError] = useState<string | null>(null);
-	const [resolution, setResolution] = useState<RemoteDesktopResolution>(() => storedResolution(serverId));
-	const resolutionRef = useRef<RemoteDesktopResolution>(resolution);
-	const [touch] = useState(isTouchScreen);
-	const [touchMode, setTouchMode] = useState<RemoteDesktopTouchMode>("touchpad");
-	const touchModeRef = useRef<RemoteDesktopTouchMode>(touchMode);
-	const [touchHint, setTouchHint] = useState(false);
-	// The on-screen keyboard, raised and lowered by its button only, and the sticky Ctrl/Alt/Shift/Win above it.
-	const [keyboardOpen, setKeyboardOpen] = useState(false);
-	const [modifierStates, setModifierStates] = useState<ModifierStates>(NO_MODIFIERS);
-	// The picture is zoomed in (pinch) or part of it is covered by the keyboard: the pan control appears.
-	const [canPan, setCanPan] = useState(false);
-	// A long press registered: a ring grows where the finger is.
-	const [holdRing, setHoldRing] = useState<{ x: number; y: number; id: number } | null>(null);
-	// A touch screen has only the local input method: its on-screen keyboard.
-	const [inputMethod, setInputMethod] = useState<RemoteDesktopInputMethod>(() => (touch ? "local" : storedInputMethod()));
-	const inputMethodRef = useRef<RemoteDesktopInputMethod>(inputMethod);
-	const [connectedFor, setConnectedFor] = useState(0);
-	// Browser-to-hub round trip, from the tunnel's own keep-alive pings.
-	const [latency, setLatency] = useState<number | null>(null);
-	const visibleRef = useRef(visible);
-	const clipboardGeneration = useRef(0);
-	useLayoutEffect(() => {
-		visibleRef.current = visible;
-		const invalidate = () => { clipboardGeneration.current++; };
-		window.addEventListener("blur", invalidate);
-		document.addEventListener("visibilitychange", invalidate);
-		return () => {
-			invalidate();
-			window.removeEventListener("blur", invalidate);
-			document.removeEventListener("visibilitychange", invalidate);
-		};
-	}, [visible]);
-	const connected = phase === "connected";
+  const { t } = useI18n();
+  const container = useRef<HTMLDivElement>(null);
+  const stop = useRef<() => void>(() => {});
+  const desktop = useRef<DesktopControls | null>(null);
+  // An SSH tab connects when it opens; so does this one.
+  const [attempt, setAttempt] = useState(1);
+  const [phase, setPhase] = useState<Phase>("connecting");
+  const [reconnectAttempt, setReconnectAttempt] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  // The ticket API's own sentence for a refusal, already in the page's language; shown instead of the key's.
+  const [errorDetail, setErrorDetail] = useState<string | null>(null);
+  const [clipboardError, setClipboardError] = useState<string | null>(null);
+  const [resolution, setResolution] = useState<RemoteDesktopResolution>(() => storedResolution(serverId));
+  const resolutionRef = useRef<RemoteDesktopResolution>(resolution);
+  const [touch] = useState(isTouchScreen);
+  const [touchMode, setTouchMode] = useState<RemoteDesktopTouchMode>("touchpad");
+  const touchModeRef = useRef<RemoteDesktopTouchMode>(touchMode);
+  const [touchHint, setTouchHint] = useState(false);
+  // The on-screen keyboard, raised and lowered by its button only, and the sticky Ctrl/Alt/Shift/Win above it.
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+  const [modifierStates, setModifierStates] = useState<ModifierStates>(NO_MODIFIERS);
+  // The picture is zoomed in (pinch) or part of it is covered by the keyboard: the pan control appears.
+  const [canPan, setCanPan] = useState(false);
+  // A long press registered: a ring grows where the finger is.
+  const [holdRing, setHoldRing] = useState<{ x: number; y: number; id: number } | null>(null);
+  // A touch screen has only the local input method: its on-screen keyboard.
+  const [inputMethod, setInputMethod] = useState<RemoteDesktopInputMethod>(() => (touch ? "local" : storedInputMethod()));
+  const inputMethodRef = useRef<RemoteDesktopInputMethod>(inputMethod);
+  const [connectedFor, setConnectedFor] = useState(0);
+  // Browser-to-hub round trip, from the tunnel's own keep-alive pings.
+  const [latency, setLatency] = useState<number | null>(null);
+  const visibleRef = useRef(visible);
+  const clipboardGeneration = useRef(0);
+  useLayoutEffect(() => {
+    visibleRef.current = visible;
+    const invalidate = () => { clipboardGeneration.current++; };
+    window.addEventListener("blur", invalidate);
+    document.addEventListener("visibilitychange", invalidate);
+    return () => {
+      invalidate();
+      window.removeEventListener("blur", invalidate);
+      document.removeEventListener("visibilitychange", invalidate);
+    };
+  }, [visible]);
+  const connected = phase === "connected";
 
-	const status: TerminalStatus = connected
-		? "connected"
-		: phase === "connecting" || phase === "reconnecting"
-			? "connecting"
-			: error ? "error" : "closed";
-	useEffect(() => {
-		onStatusChange?.(status);
-	}, [status, onStatusChange]);
+  const status: TerminalStatus = connected
+    ? "connected"
+    : phase === "connecting" || phase === "reconnecting"
+      ? "connecting"
+      : error ? "error" : "closed";
+  useEffect(() => {
+    onStatusChange?.(status);
+  }, [status, onStatusChange]);
 
-	useImperativeHandle(ref, () => ({ endSession: () => stop.current() }), []);
+  useImperativeHandle(ref, () => ({ endSession: () => stop.current() }), []);
 
-	useEffect(() => {
-		if (!attempt || !container.current) return;
-		const session = startDesktopSession({
-			host: container.current,
-			serverId,
-			touch,
-			isVisible: () => visibleRef.current,
-			setControls: controls => { desktop.current = controls; },
-			setPhase, setReconnectAttempt, setError, setErrorDetail, setLatency, setTouchHint,
-			keyboard: {
-				localInput: () => touch || inputMethodRef.current === "local",
-				clipboardGeneration: () => clipboardGeneration.current,
-				setKeyboardOpen, setModifierStates, setClipboardError,
-			},
-			viewport: {
-				getResolution: () => resolutionRef.current,
-				getTouchMode: () => touchModeRef.current,
-				setCanPan,
-				onHold: (x, y) => setHoldRing(ring => ({ x, y, id: (ring?.id ?? 0) + 1 })),
-			},
-		});
-		stop.current = session.stop;
-		return session.dispose;
-	}, [attempt, serverId, touch]);
+  useEffect(() => {
+    if (!attempt || !container.current) return;
+    const session = startDesktopSession({
+      host: container.current,
+      serverId,
+      touch,
+      isVisible: () => visibleRef.current,
+      setControls: controls => { desktop.current = controls; },
+      setPhase, setReconnectAttempt, setError, setErrorDetail, setLatency, setTouchHint,
+      keyboard: {
+        localInput: () => touch || inputMethodRef.current === "local",
+        clipboardGeneration: () => clipboardGeneration.current,
+        setKeyboardOpen, setModifierStates, setClipboardError,
+      },
+      viewport: {
+        getResolution: () => resolutionRef.current,
+        getTouchMode: () => touchModeRef.current,
+        setCanPan,
+        onHold: (x, y) => setHoldRing(ring => ({ x, y, id: (ring?.id ?? 0) + 1 })),
+      },
+    });
+    stop.current = session.stop;
+    return session.dispose;
+  }, [attempt, serverId, touch]);
 
-	// A resolution change never reconnects: the live desktop is resized and fitted.
-	useEffect(() => {
-		resolutionRef.current = resolution;
-		desktop.current?.viewport.applyResolution();
-	}, [resolution]);
+  // A resolution change never reconnects: the live desktop is resized and fitted.
+  useEffect(() => {
+    resolutionRef.current = resolution;
+    desktop.current?.viewport.applyResolution();
+  }, [resolution]);
 
-	useEffect(() => {
-		touchModeRef.current = touchMode;
-		desktop.current?.viewport.applyTouchMode();
-		// A drag begun in the other mode must not go on in this one.
-		desktop.current?.viewport.cancelTouch();
-	}, [touchMode]);
+  useEffect(() => {
+    touchModeRef.current = touchMode;
+    desktop.current?.viewport.applyTouchMode();
+    // A drag begun in the other mode must not go on in this one.
+    desktop.current?.viewport.cancelTouch();
+  }, [touchMode]);
 
-	useEffect(() => {
-		inputMethodRef.current = inputMethod;
-		desktop.current?.keyboard.applyInputMethod();
-	}, [inputMethod]);
+  useEffect(() => {
+    inputMethodRef.current = inputMethod;
+    desktop.current?.keyboard.applyInputMethod();
+  }, [inputMethod]);
 
-	const changeResolution = (next: RemoteDesktopResolution) => {
-		setResolution(next);
-		try {
-			window.localStorage.setItem(`${RESOLUTION_KEY}.${serverId}`, next);
-		} catch {
-			// Not remembered (private window or blocked storage); this tab still switches.
-		}
-	};
+  const changeResolution = (next: RemoteDesktopResolution) => {
+    setResolution(next);
+    try {
+      window.localStorage.setItem(`${RESOLUTION_KEY}.${serverId}`, next);
+    } catch {
+      // Not remembered (private window or blocked storage); this tab still switches.
+    }
+  };
 
-	const toggleInputMethod = () => {
-		const next: RemoteDesktopInputMethod = inputMethod === "remote" ? "local" : "remote";
-		setInputMethod(next);
-		try {
-			window.localStorage.setItem(INPUT_METHOD_KEY, next);
-		} catch {
-			// Not remembered (private window or blocked storage); this tab still switches.
-		}
-	};
+  const toggleInputMethod = () => {
+    const next: RemoteDesktopInputMethod = inputMethod === "remote" ? "local" : "remote";
+    setInputMethod(next);
+    try {
+      window.localStorage.setItem(INPUT_METHOD_KEY, next);
+    } catch {
+      // Not remembered (private window or blocked storage); this tab still switches.
+    }
+  };
 
-	// A tab shown again (or the window resized while it was hidden) is fitted now.
-	useEffect(() => {
-		// A hidden tab lets go of what it holds: a modifier held while switching tabs stayed down on the remote side.
-		if (!visible) { desktop.current?.keyboard.reset(); return; }
-		desktop.current?.viewport.resize();
-		desktop.current?.showFrames();
-	}, [visible, fullscreen]);
+  // A tab shown again (or the window resized while it was hidden) is fitted now.
+  useEffect(() => {
+    // A hidden tab lets go of what it holds: a modifier held while switching tabs stayed down on the remote side.
+    if (!visible) { desktop.current?.keyboard.reset(); return; }
+    desktop.current?.viewport.resize();
+    desktop.current?.showFrames();
+  }, [visible, fullscreen]);
 
-	useEffect(() => {
-		if (!holdRing) return;
-		const timer = setTimeout(() => setHoldRing(null), HOLD_RING_MS);
-		return () => clearTimeout(timer);
-	}, [holdRing]);
+  useEffect(() => {
+    if (!holdRing) return;
+    const timer = setTimeout(() => setHoldRing(null), HOLD_RING_MS);
+    return () => clearTimeout(timer);
+  }, [holdRing]);
 
-	useEffect(() => {
-		if (!touchHint) return;
-		const timer = setTimeout(() => setTouchHint(false), TOUCH_HINT_MS);
-		return () => clearTimeout(timer);
-	}, [touchHint, touchMode]);
+  useEffect(() => {
+    if (!touchHint) return;
+    const timer = setTimeout(() => setTouchHint(false), TOUCH_HINT_MS);
+    return () => clearTimeout(timer);
+  }, [touchHint, touchMode]);
 
-	useEffect(() => {
-		if (!connected) return;
-		const openedAt = Date.now();
-		const timer = setInterval(() => setConnectedFor(Math.floor((Date.now() - openedAt) / 1000)), 1000);
-		return () => { clearInterval(timer); setConnectedFor(0); };
-	}, [connected]);
+  useEffect(() => {
+    if (!connected) return;
+    const openedAt = Date.now();
+    const timer = setInterval(() => setConnectedFor(Math.floor((Date.now() - openedAt) / 1000)), 1000);
+    return () => { clearInterval(timer); setConnectedFor(0); };
+  }, [connected]);
 
-	const reconnect = () => {
-		stop.current();
-		setError(null);
-		setErrorDetail(null);
-		setClipboardError(null);
-		setPhase("connecting");
-		setAttempt(value => value + 1);
-	};
+  const reconnect = () => {
+    stop.current();
+    setError(null);
+    setErrorDetail(null);
+    setClipboardError(null);
+    setPhase("connecting");
+    setAttempt(value => value + 1);
+  };
 
-	const overlay = phase === "connected"
-		? null
-		: phase === "reconnecting"
-			? t("rdp.status.reconnecting", { attempt: reconnectAttempt })
-			: phase === "connecting"
-				? t("rdp.status.connecting")
-				: error ? (errorDetail ?? t(error)) : t("rdp.status.disconnected");
+  const overlay = phase === "connected"
+    ? null
+    : phase === "reconnecting"
+      ? t("rdp.status.reconnecting", { attempt: reconnectAttempt })
+      : phase === "connecting"
+        ? t("rdp.status.connecting")
+        : error ? (errorDetail ?? t(error)) : t("rdp.status.disconnected");
 
-	return (
-		<div
-			className="flex min-h-0 flex-1 flex-col"
-			style={{ display: visible ? "flex" : "none" }}
-			data-testid={`rdp-panel-${serverId}`}
-			data-rdp-panel=""
-		>
-			<RemoteDesktopToolbar
-				serverName={serverName}
-				host={host}
-				status={status}
-				t={t}
-				fullscreen={fullscreen}
-				touch={touch}
-				touchMode={touchMode}
-				keyboardOpen={keyboardOpen}
-				inputMethod={inputMethod}
-				resolution={resolution}
-				elapsed={connected ? formatElapsed(connectedFor) : null}
-				latency={connected ? latency : null}
-				onToggleTouchMode={() => { setTouchMode(mode => mode === "touchpad" ? "touch" : "touchpad"); setTouchHint(true); }}
-				onKeyboard={() => desktop.current?.keyboard.softKeyboard?.toggle()}
-				onToggleInputMethod={toggleInputMethod}
-				onResolutionChange={changeResolution}
-				onCtrlAltDel={() => { desktop.current?.keyboard.sendCtrlAltDel(); desktop.current?.keyboard.focus(); }}
-				onToggleFullscreen={onToggleFullscreen}
-				onReconnect={reconnect}
-				onClose={onClose}
-			/>
-			<div className={cn("flex min-h-0 flex-1 flex-col", fullscreen ? "p-1" : "p-3")}>
-				<div
-					className={cn(
-						"relative flex min-h-0 min-w-0 flex-1 overflow-hidden bg-black focus-within:ring-[var(--accent)]",
-						fullscreen ? "rounded-lg focus-within:ring-1" : "rounded-xl border border-[var(--border-subtle)] light:border-[var(--border)] focus-within:ring-2",
-					)}
-				>
-					<div
-						ref={container}
-						role="group"
-						data-input-label={t("rdp.input")}
-						aria-label={t("rdp.display")}
-						className="flex min-h-0 min-w-0 flex-1 overflow-hidden"
-						style={{ touchAction: "none" }}
-					/>
-					{overlay ? (
-						<p
-							role={error ? "alert" : "status"}
-							className={cn(
-								"pointer-events-none absolute inset-x-4 top-1/2 -translate-y-1/2 text-center text-sm",
-								error && phase === "disconnected" ? "text-[var(--danger)]" : "text-[var(--text-secondary)]",
-							)}
-							data-testid="rdp-overlay"
-						>
-							{overlay}
-						</p>
-					) : null}
-					{canPan && connected ? <RdpPanControl label={t("rdp.pan.label")} onPan={(dx, dy) => desktop.current?.viewport.panView(dx, dy)} /> : null}
-					{holdRing ? (
-						<span
-							key={holdRing.id}
-							aria-hidden="true"
-							data-testid="rdp-hold-ring"
-							className="pointer-events-none absolute h-14 w-14 -translate-x-1/2 -translate-y-1/2 animate-ping rounded-full border-2 border-[var(--accent)]"
-							style={{ left: holdRing.x, top: holdRing.y }}
-						/>
-					) : null}
-					{/* Floating notes: a bar above the desktop would resize the remote session. */}
-					{clipboardError ? (
-						<p role="alert" data-popover className="pointer-events-none absolute bottom-3 left-3 max-w-[calc(100%-1.5rem)] px-3 py-2 text-xs text-[var(--warning)] sm:max-w-sm">
-							{t(clipboardError)}
-						</p>
-					) : touchHint && connected ? (
-						<p role="status" data-popover className="pointer-events-none absolute bottom-3 left-3 max-w-[calc(100%-6rem)] px-3 py-2 text-xs text-[var(--text-secondary)] sm:max-w-sm" data-testid="rdp-touch-hint">
-							{t(touchMode === "touchpad" ? "rdp.pointer.touchpadHint" : "rdp.pointer.touchHint")}
-						</p>
-					) : null}
-				</div>
-			</div>
-			{touch && keyboardOpen && connected ? (
-				<RdpExtraKeys
-					t={t}
-					modifiers={modifierStates}
-					onModifier={modifier => desktop.current?.keyboard.extraKeys.modifier(modifier)}
-					onKeyDown={keysym => desktop.current?.keyboard.extraKeys.down(keysym)}
-					onKeyRepeat={keysym => desktop.current?.keyboard.extraKeys.repeat(keysym)}
-					onKeyUp={keysym => desktop.current?.keyboard.extraKeys.up(keysym)}
-					onStart={() => desktop.current?.keyboard.extraKeys.start()}
-					onHideKeyboard={() => desktop.current?.keyboard.softKeyboard?.close()}
-				/>
-			) : null}
-		</div>
-	);
+  return (
+    <div
+      className="flex min-h-0 flex-1 flex-col"
+      style={{ display: visible ? "flex" : "none" }}
+      data-testid={`rdp-panel-${serverId}`}
+      data-rdp-panel=""
+    >
+      <RemoteDesktopToolbar
+        serverName={serverName}
+        host={host}
+        status={status}
+        t={t}
+        fullscreen={fullscreen}
+        touch={touch}
+        touchMode={touchMode}
+        keyboardOpen={keyboardOpen}
+        inputMethod={inputMethod}
+        resolution={resolution}
+        elapsed={connected ? formatElapsed(connectedFor) : null}
+        latency={connected ? latency : null}
+        onToggleTouchMode={() => { setTouchMode(mode => mode === "touchpad" ? "touch" : "touchpad"); setTouchHint(true); }}
+        onKeyboard={() => desktop.current?.keyboard.softKeyboard?.toggle()}
+        onToggleInputMethod={toggleInputMethod}
+        onResolutionChange={changeResolution}
+        onCtrlAltDel={() => { desktop.current?.keyboard.sendCtrlAltDel(); desktop.current?.keyboard.focus(); }}
+        onToggleFullscreen={onToggleFullscreen}
+        onReconnect={reconnect}
+        onClose={onClose}
+      />
+      <div className={cn("flex min-h-0 flex-1 flex-col", fullscreen ? "p-1" : "p-3")}>
+        <div
+          className={cn(
+            "relative flex min-h-0 min-w-0 flex-1 overflow-hidden bg-black focus-within:ring-[var(--accent)]",
+            fullscreen ? "rounded-lg focus-within:ring-1" : "rounded-xl border border-[var(--border-subtle)] light:border-[var(--border)] focus-within:ring-2",
+          )}
+        >
+          <div
+            ref={container}
+            role="group"
+            data-input-label={t("rdp.input")}
+            aria-label={t("rdp.display")}
+            className="flex min-h-0 min-w-0 flex-1 overflow-hidden"
+            style={{ touchAction: "none" }}
+          />
+          {overlay ? (
+            <p
+              role={error ? "alert" : "status"}
+              className={cn(
+                "pointer-events-none absolute inset-x-4 top-1/2 -translate-y-1/2 text-center text-sm",
+                error && phase === "disconnected" ? "text-[var(--danger)]" : "text-[var(--text-secondary)]",
+              )}
+              data-testid="rdp-overlay"
+            >
+              {overlay}
+            </p>
+          ) : null}
+          {canPan && connected ? <RdpPanControl label={t("rdp.pan.label")} onPan={(dx, dy) => desktop.current?.viewport.panView(dx, dy)} /> : null}
+          {holdRing ? (
+            <span
+              key={holdRing.id}
+              aria-hidden="true"
+              data-testid="rdp-hold-ring"
+              className="pointer-events-none absolute h-14 w-14 -translate-x-1/2 -translate-y-1/2 animate-ping rounded-full border-2 border-[var(--accent)]"
+              style={{ left: holdRing.x, top: holdRing.y }}
+            />
+          ) : null}
+          {/* Floating notes: a bar above the desktop would resize the remote session. */}
+          {clipboardError ? (
+            <p role="alert" data-popover className="pointer-events-none absolute bottom-3 left-3 max-w-[calc(100%-1.5rem)] px-3 py-2 text-xs text-[var(--warning)] sm:max-w-sm">
+              {t(clipboardError)}
+            </p>
+          ) : touchHint && connected ? (
+            <p role="status" data-popover className="pointer-events-none absolute bottom-3 left-3 max-w-[calc(100%-6rem)] px-3 py-2 text-xs text-[var(--text-secondary)] sm:max-w-sm" data-testid="rdp-touch-hint">
+              {t(touchMode === "touchpad" ? "rdp.pointer.touchpadHint" : "rdp.pointer.touchHint")}
+            </p>
+          ) : null}
+        </div>
+      </div>
+      {touch && keyboardOpen && connected ? (
+        <RdpExtraKeys
+          t={t}
+          modifiers={modifierStates}
+          onModifier={modifier => desktop.current?.keyboard.extraKeys.modifier(modifier)}
+          onKeyDown={keysym => desktop.current?.keyboard.extraKeys.down(keysym)}
+          onKeyRepeat={keysym => desktop.current?.keyboard.extraKeys.repeat(keysym)}
+          onKeyUp={keysym => desktop.current?.keyboard.extraKeys.up(keysym)}
+          onStart={() => desktop.current?.keyboard.extraKeys.start()}
+          onHideKeyboard={() => desktop.current?.keyboard.softKeyboard?.close()}
+        />
+      ) : null}
+    </div>
+  );
 }

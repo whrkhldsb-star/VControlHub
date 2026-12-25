@@ -24,12 +24,12 @@ import { restServiceWatch } from "./watch-store";
 type ServiceChange = { action: ServiceAction; name: string };
 
 async function changedServer(session: SessionPayload, serverId: string): Promise<ServiceHost & { id: string }> {
-	const server = await prisma.server.findFirst({
-		where: { AND: [{ id: serverId }, serverTeamWhere(session, "connect")] },
-		select: { id: true, operatingSystem: true, osDialect: true, username: true },
-	});
-	if (!server) throw new NotFoundError(apiCopy("apiCopy.server.not.found.d7783f94"));
-	return server;
+  const server = await prisma.server.findFirst({
+    where: { AND: [{ id: serverId }, serverTeamWhere(session, "connect")] },
+    select: { id: true, operatingSystem: true, osDialect: true, username: true },
+  });
+  if (!server) throw new NotFoundError(apiCopy("apiCopy.server.not.found.d7783f94"));
+  return server;
 }
 
 /**
@@ -37,42 +37,42 @@ async function changedServer(session: SessionPayload, serverId: string): Promise
  * One that waits for an approver has stopped nothing yet, so until it is approved the service is watched as before.
  */
 async function afterFiled(serverId: string, change: ServiceChange, filed: { id: string; status: string }) {
-	if (change.action === "stop") await restServiceWatch(serverId, change.name, { id: filed.id, waits: filed.status === "PENDING_APPROVAL" });
+  if (change.action === "stop") await restServiceWatch(serverId, change.name, { id: filed.id, waits: filed.status === "PENDING_APPROVAL" });
 }
 
 /** The server's list, or null where it cannot be read now. */
 async function readList(session: SessionPayload, serverId: string): Promise<ManagedService[] | null> {
-	try {
-		return (await listServerServices(session, serverId)).services;
-	} catch (error) {
-		if (error instanceof AppError) return null;
-		throw error;
-	}
+  try {
+    return (await listServerServices(session, serverId)).services;
+  } catch (error) {
+    if (error instanceof AppError) return null;
+    throw error;
+  }
 }
 
 function refusePlatformOwn(service: ManagedService | undefined) {
-	if (service?.platformOwn) throw new ValidationError(apiCopy("apiCopy.services.platform.own"));
+  if (service?.platformOwn) throw new ValidationError(apiCopy("apiCopy.services.platform.own"));
 }
 
 export async function fileServiceAction(
-	session: SessionPayload,
-	serverId: string,
-	input: ServiceChange & { acknowledgeRisk?: boolean },
+  session: SessionPayload,
+  serverId: string,
+  input: ServiceChange & { acknowledgeRisk?: boolean },
 ): Promise<ServiceActionFiled> {
-	const server = await changedServer(session, serverId);
-	const { command, title } = buildServiceCommand(server, input.action, input.name);
-	// The page offers nothing on the platform's own units; an installation may have named them with a prefix of its own.
-	if (mayBePlatformOwn(input.name)) refusePlatformOwn((await readList(session, server.id))?.find((service) => service.name === input.name));
-	const review = sessionHasPermission(session, "command:execute") ? {} : { approvalRequired: true };
-	if (!input.acknowledgeRisk) {
-		const { requiresApproval, denylisted, riskLevel, riskReasons } = await previewCommandSubmission({ command, serverIds: [server.id], ...review }, session);
-		if (!requiresApproval && (denylisted || isHighOrCriticalRisk(riskLevel))) {
-			throw new ConflictError(apiCopy("apiCopy.services.action.severe"), { requiresConfirmation: true, riskLevel, riskReasons });
-		}
-	}
-	const filed = await submitPersonCommand(session, { title, command, serverIds: [server.id], ...review });
-	await afterFiled(server.id, input, filed);
-	return { commandId: filed.id, status: filed.status, requiresApproval: Boolean(filed.requiresApproval), riskLevel: String(filed.riskLevel ?? "") };
+  const server = await changedServer(session, serverId);
+  const { command, title } = buildServiceCommand(server, input.action, input.name);
+  // The page offers nothing on the platform's own units; an installation may have named them with a prefix of its own.
+  if (mayBePlatformOwn(input.name)) refusePlatformOwn((await readList(session, server.id))?.find((service) => service.name === input.name));
+  const review = sessionHasPermission(session, "command:execute") ? {} : { approvalRequired: true };
+  if (!input.acknowledgeRisk) {
+    const { requiresApproval, denylisted, riskLevel, riskReasons } = await previewCommandSubmission({ command, serverIds: [server.id], ...review }, session);
+    if (!requiresApproval && (denylisted || isHighOrCriticalRisk(riskLevel))) {
+      throw new ConflictError(apiCopy("apiCopy.services.action.severe"), { requiresConfirmation: true, riskLevel, riskReasons });
+    }
+  }
+  const filed = await submitPersonCommand(session, { title, command, serverIds: [server.id], ...review });
+  await afterFiled(server.id, input, filed);
+  return { commandId: filed.id, status: filed.status, requiresApproval: Boolean(filed.requiresApproval), riskLevel: String(filed.riskLevel ?? "") };
 }
 
 /**
@@ -83,16 +83,16 @@ export async function fileServiceAction(
  * take something down is looked up. A list that cannot be read leaves to a person what it would have told apart.
  */
 async function lookUpForAgent(session: SessionPayload, server: ServiceHost & { id: string }, change: ServiceChange): Promise<{ name: string; mustWait: boolean }> {
-	const takesDown = change.action === "stop" || change.action === "disable";
-	if (!takesDown && !mayBePlatformOwn(change.name)) return { name: change.name, mustWait: false };
-	const services = await readList(session, server.id);
-	if (!services) return { name: change.name, mustWait: mayBePlatformOwn(change.name) || (takesDown && mayBePlatformNeed(change.name)) };
-	const windows = serviceSystemOf(server) === "windows";
-	const service = services.find(({ name }) => name === change.name)
-		?? (windows ? services.find(({ name }) => name.toLowerCase() === change.name.toLowerCase()) : undefined);
-	if (!service) throw new NotFoundError(apiCopy("apiCopy.services.not.listed", { v0: change.name.slice(0, 80) }));
-	refusePlatformOwn(service);
-	return { name: service.name, mustWait: takesDown && service.platformNeeds === true };
+  const takesDown = change.action === "stop" || change.action === "disable";
+  if (!takesDown && !mayBePlatformOwn(change.name)) return { name: change.name, mustWait: false };
+  const services = await readList(session, server.id);
+  if (!services) return { name: change.name, mustWait: mayBePlatformOwn(change.name) || (takesDown && mayBePlatformNeed(change.name)) };
+  const windows = serviceSystemOf(server) === "windows";
+  const service = services.find(({ name }) => name === change.name)
+    ?? (windows ? services.find(({ name }) => name.toLowerCase() === change.name.toLowerCase()) : undefined);
+  if (!service) throw new NotFoundError(apiCopy("apiCopy.services.not.listed", { v0: change.name.slice(0, 80) }));
+  refusePlatformOwn(service);
+  return { name: service.name, mustWait: takesDown && service.platformNeeds === true };
 }
 
 /**
@@ -100,17 +100,17 @@ async function lookUpForAgent(session: SessionPayload, server: ServiceHost & { i
  * audit entry and "high or critical risk waits for a person"); `mustWait` asks it to file the change for a person.
  */
 export async function fileAgentServiceAction<Filed extends { id: string; status: string }>(
-	session: SessionPayload,
-	serverId: string,
-	change: ServiceChange,
-	file: (built: { serverId: string; command: string; title: string; mustWait: boolean }) => Promise<Filed>,
+  session: SessionPayload,
+  serverId: string,
+  change: ServiceChange,
+  file: (built: { serverId: string; command: string; title: string; mustWait: boolean }) => Promise<Filed>,
 ): Promise<Filed> {
-	const server = await changedServer(session, serverId);
-	// A name no command may carry is refused before anything is read.
-	buildServiceCommand(server, change.action, change.name);
-	const { name, mustWait } = await lookUpForAgent(session, server, change);
-	const { command, title } = buildServiceCommand(server, change.action, name);
-	const filed = await file({ serverId: server.id, command, title, mustWait });
-	await afterFiled(server.id, { action: change.action, name }, filed);
-	return filed;
+  const server = await changedServer(session, serverId);
+  // A name no command may carry is refused before anything is read.
+  buildServiceCommand(server, change.action, change.name);
+  const { name, mustWait } = await lookUpForAgent(session, server, change);
+  const { command, title } = buildServiceCommand(server, change.action, name);
+  const filed = await file({ serverId: server.id, command, title, mustWait });
+  await afterFiled(server.id, { action: change.action, name }, filed);
+  return filed;
 }

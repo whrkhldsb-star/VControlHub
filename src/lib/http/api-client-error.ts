@@ -14,33 +14,33 @@ import { type ApiErrorCode } from "@/lib/errors/api-error-codes";
  * for ergonomic dispatch in the front-end.
  */
 export class ApiError extends Error {
-	readonly status: number;
-	readonly code: ApiErrorCode;
-	readonly category: ApiErrorCategory;
-	readonly body: Record<string, unknown>;
-	readonly details?: unknown;
+  readonly status: number;
+  readonly code: ApiErrorCode;
+  readonly category: ApiErrorCategory;
+  readonly body: Record<string, unknown>;
+  readonly details?: unknown;
 
-	constructor(status: number, body: Record<string, unknown>) {
-		// Prefer the canonical `message` field (API error envelope), fall back to
-		// the legacy `error` mirror, fall back to statusText.
-		const rawMessage =
-			(typeof body.message === "string" && body.message) ||
-			(typeof body.error === "string" && body.error) ||
-			`API Error ${status}`;
-		super(rawMessage);
-		this.name = "ApiError";
-		this.status = status;
-		this.body = body;
-		this.code = isApiErrorCode(body.code) ? body.code : toApiErrorCode(body.code);
-		this.category = categoryForCode(this.code);
-		// Pass `details` through when present; otherwise drop it to avoid
-		// leaking server-internal noise into the UI.
-		this.details = process.env.NODE_ENV === "production"
-			? undefined
-			: body.details !== undefined
-				? body.details
-				: undefined;
-	}
+  constructor(status: number, body: Record<string, unknown>) {
+    // Prefer the canonical `message` field (API error envelope), fall back to
+    // the legacy `error` mirror, fall back to statusText.
+    const rawMessage =
+      (typeof body.message === "string" && body.message) ||
+      (typeof body.error === "string" && body.error) ||
+      `API Error ${status}`;
+    super(rawMessage);
+    this.name = "ApiError";
+    this.status = status;
+    this.body = body;
+    this.code = isApiErrorCode(body.code) ? body.code : toApiErrorCode(body.code);
+    this.category = categoryForCode(this.code);
+    // Pass `details` through when present; otherwise drop it to avoid
+    // leaking server-internal noise into the UI.
+    this.details = process.env.NODE_ENV === "production"
+      ? undefined
+      : body.details !== undefined
+        ? body.details
+        : undefined;
+  }
 }
 
 /**
@@ -49,8 +49,8 @@ export class ApiError extends Error {
  * language (see apiRequest); what the browser itself said is kept as `cause`.
  */
 export class NetworkError extends Error {
-	constructor(message: string, options?: { cause?: unknown }) {
-		super(message, options);
-		this.name = "NetworkError";
-	}
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = "NetworkError";
+  }
 }

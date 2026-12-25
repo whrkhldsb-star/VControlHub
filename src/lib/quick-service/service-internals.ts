@@ -12,24 +12,24 @@ import { t } from "@/lib/i18n/service-translations";
 import { assertTcpPort } from "./service-template";
 
 export {
-	safeContainerName,
-	assertTcpPort,
-	assertImage,
-	getRemovableHostVolumes,
-	assertExclusiveHostVolumes,
-	type HostVolumeDeletionPlan,
-	planHubHostVolumeDeletion,
-	removeExclusiveHostVolumes,
-	validateTemplate,
-	parseCommandArgs,
+  safeContainerName,
+  assertTcpPort,
+  assertImage,
+  getRemovableHostVolumes,
+  assertExclusiveHostVolumes,
+  type HostVolumeDeletionPlan,
+  planHubHostVolumeDeletion,
+  removeExclusiveHostVolumes,
+  validateTemplate,
+  parseCommandArgs,
 } from "./service-template";
 export {
-	type QuickServiceDiff,
-	type QuickServiceSnapshot,
-	redactSnapshotForAudit,
-	writeQuickServiceAudit,
-	readQuickServiceSnapshot,
-	captureQuickServiceSnapshot,
+  type QuickServiceDiff,
+  type QuickServiceSnapshot,
+  redactSnapshotForAudit,
+  writeQuickServiceAudit,
+  readQuickServiceSnapshot,
+  captureQuickServiceSnapshot,
 } from "./service-audit";
 
 const runFile = promisify(execFile);
@@ -45,30 +45,30 @@ const serviceOperationLocks = new Set<string>();
  * surface a friendly error instead of silently queuing.
  */
 export async function withServiceOperationLock<T>(slug: string, fn: () => Promise<T>): Promise<T> {
-	const normalizedSlug = slug.trim();
-	if (serviceOperationLocks.has(normalizedSlug)) {
-		throw new ConflictError(apiCopy("apiCopy.service.is.busy.with.another.operation.please.retry.shortly.e2a3583e", { v0: String(normalizedSlug) }));
-	}
-	serviceOperationLocks.add(normalizedSlug);
-	try {
-		return await fn();
-	} finally {
-		serviceOperationLocks.delete(normalizedSlug);
-	}
+  const normalizedSlug = slug.trim();
+  if (serviceOperationLocks.has(normalizedSlug)) {
+    throw new ConflictError(apiCopy("apiCopy.service.is.busy.with.another.operation.please.retry.shortly.e2a3583e", { v0: String(normalizedSlug) }));
+  }
+  serviceOperationLocks.add(normalizedSlug);
+  try {
+    return await fn();
+  } finally {
+    serviceOperationLocks.delete(normalizedSlug);
+  }
 }
 
 /** Test helper: drop any leftover per-process locks/reservations between cases. */
 export function resetQuickServiceProcessStateForTests() {
-	serviceOperationLocks.clear();
-	// reservedPorts / portAllocChains are declared later in this module; call at runtime only.
-	resetPortAllocationStateForTests();
+  serviceOperationLocks.clear();
+  // reservedPorts / portAllocChains are declared later in this module; call at runtime only.
+  resetPortAllocationStateForTests();
 }
 
 /** Throws if the service is mid-install (the only state that should block other ops). */
 export function assertServiceNotBusy(svc: { slug: string; status?: string | null }, operation: string) {
-	if (svc.status === "installing") {
-		throw new ConflictError(apiCopy("apiCopy.service.is.installing.cannot.please.retry.shortly.21843751", { v0: String(svc.slug), v1: String(operation) }));
-	}
+  if (svc.status === "installing") {
+    throw new ConflictError(apiCopy("apiCopy.service.is.installing.cannot.please.retry.shortly.21843751", { v0: String(svc.slug), v1: String(operation) }));
+  }
 }
 
 /* -- Port allocation & detection --------------------------------------- */
@@ -86,17 +86,17 @@ const probeOwner = Symbol("port probe");
 const reservedPorts = new Map<number, symbol>();
 
 export function releasePortReservation(port: number, owner = probeOwner): void {
-	if (reservedPorts.get(port) === owner) reservedPorts.delete(port);
+  if (reservedPorts.get(port) === owner) reservedPorts.delete(port);
 }
 
 export function releasePortReservations(ports: Iterable<number>, owner = probeOwner): void {
-	for (const port of ports) releasePortReservation(port, owner);
+  for (const port of ports) releasePortReservation(port, owner);
 }
 
 export function templateReservedPorts(template: ServiceTemplate, hostPort: number): number[] {
-	const ports = [hostPort, ...(template.extraPorts ?? []).map(ep => ep.host)];
-	if (new Set(ports).size !== ports.length) throw new ConflictError(t("backend.quick-service.portInUseOnTarget", { port: ports.find((p, i) => ports.indexOf(p) !== i)! }));
-	return ports;
+  const ports = [hostPort, ...(template.extraPorts ?? []).map(ep => ep.host)];
+  if (new Set(ports).size !== ports.length) throw new ConflictError(t("backend.quick-service.portInUseOnTarget", { port: ports.find((p, i) => ports.indexOf(p) !== i)! }));
+  return ports;
 }
 
 /**
@@ -107,40 +107,40 @@ export function templateReservedPorts(template: ServiceTemplate, hostPort: numbe
  * false — same swallow semantics as the child probe.
  */
 export async function isPortAvailable(port: number): Promise<boolean> {
-	assertTcpPort(port);
-	if (reservedPorts.has(port)) return false;
-	return await new Promise<boolean>((resolve) => {
-		const server = net.createServer();
-		server.once("error", () => resolve(false));
-		server.listen(port, "0.0.0.0", () => {
-			server.close(() => resolve(true));
-		});
-	});
+  assertTcpPort(port);
+  if (reservedPorts.has(port)) return false;
+  return await new Promise<boolean>((resolve) => {
+    const server = net.createServer();
+    server.once("error", () => resolve(false));
+    server.listen(port, "0.0.0.0", () => {
+      server.close(() => resolve(true));
+    });
+  });
 }
 
 /** Probe free + mark reserved until releasePortReservation. */
 export async function reservePort(port: number, owner = probeOwner): Promise<boolean> {
-	assertTcpPort(port);
-	if (reservedPorts.has(port)) return false;
-	if (!(await isPortAvailable(port))) return false;
-	if (reservedPorts.has(port)) return false;
-	reservedPorts.set(port, owner);
-	return true;
+  assertTcpPort(port);
+  if (reservedPorts.has(port)) return false;
+  if (!(await isPortAvailable(port))) return false;
+  if (reservedPorts.has(port)) return false;
+  reservedPorts.set(port, owner);
+  return true;
 }
 
 export async function allocatePort(preferredPort?: number, owner = probeOwner): Promise<number> {
-	if (preferredPort) {
-		assertTcpPort(preferredPort);
-		if (await reservePort(preferredPort, owner)) return preferredPort;
-	}
-	const tried = new Set<number>();
-	for (let i = 0; i < PORT_MAX_ATTEMPTS; i++) {
-		const port = PORT_RANGE_MIN + Math.floor(Math.random() * (PORT_RANGE_MAX - PORT_RANGE_MIN + 1));
-		if (tried.has(port)) continue;
-		tried.add(port);
-		if (await reservePort(port, owner)) return port;
-	}
-	throw new BusinessError(t("backend.quick-service.unableToAllocateAnAvailablePortPleaseSpecify"));
+  if (preferredPort) {
+    assertTcpPort(preferredPort);
+    if (await reservePort(preferredPort, owner)) return preferredPort;
+  }
+  const tried = new Set<number>();
+  for (let i = 0; i < PORT_MAX_ATTEMPTS; i++) {
+    const port = PORT_RANGE_MIN + Math.floor(Math.random() * (PORT_RANGE_MAX - PORT_RANGE_MIN + 1));
+    if (tried.has(port)) continue;
+    tried.add(port);
+    if (await reservePort(port, owner)) return port;
+  }
+  throw new BusinessError(t("backend.quick-service.unableToAllocateAnAvailablePortPleaseSpecify"));
 }
 
 /**
@@ -151,48 +151,48 @@ export async function allocatePort(preferredPort?: number, owner = probeOwner): 
 let warnedNonLinuxPortInventory = false;
 
 export async function getUsedPorts(): Promise<number[]> {
-	try {
-		const out = await readListeningSockets();
-		return Array.from(parseListeningPorts(out)).sort((a, b) => a - b);
-	} catch {
-		if (process.platform !== "linux" && !warnedNonLinuxPortInventory) {
-			warnedNonLinuxPortInventory = true;
-			logger.warn(
-				"`ss` listening-port inventory is unavailable on this platform; hub-host used-port list returns empty",
-				{ platform: process.platform },
-			);
-		}
-		return [];
-	}
+  try {
+    const out = await readListeningSockets();
+    return Array.from(parseListeningPorts(out)).sort((a, b) => a - b);
+  } catch {
+    if (process.platform !== "linux" && !warnedNonLinuxPortInventory) {
+      warnedNonLinuxPortInventory = true;
+      logger.warn(
+        "`ss` listening-port inventory is unavailable on this platform; hub-host used-port list returns empty",
+        { platform: process.platform },
+      );
+    }
+    return [];
+  }
 }
 
 export async function readListeningSockets(): Promise<string> {
-	try {
-		const { stdout } = await runFile("ss", ["-tlnpH"], { timeout: 5000, encoding: "utf8" });
-		return String(stdout);
-	} catch {
-		const { stdout } = await runFile("ss", ["-tlnp"], { timeout: 5000, encoding: "utf8" });
-		return String(stdout);
-	}
+  try {
+    const { stdout } = await runFile("ss", ["-tlnpH"], { timeout: 5000, encoding: "utf8" });
+    return String(stdout);
+  } catch {
+    const { stdout } = await runFile("ss", ["-tlnp"], { timeout: 5000, encoding: "utf8" });
+    return String(stdout);
+  }
 }
 
 export function findPortLine(output: string, port: number): string | null {
-	for (const line of output.split("\n")) {
-		const ports = parseListeningPorts(line);
-		if (ports.has(port)) return line;
-	}
-	return null;
+  for (const line of output.split("\n")) {
+    const ports = parseListeningPorts(line);
+    if (ports.has(port)) return line;
+  }
+  return null;
 }
 
 export function parseListeningPorts(output: string): Set<number> {
-	const ports = new Set<number>();
-	for (const line of output.split("\n")) {
-		const match = line.match(/(?:^|\s)(?:\[.*?\]|[^\s:]+):(\d+)\b/);
-		if (!match) continue;
-		const port = Number(match[1]);
-		if (isValidTcpPort(port)) ports.add(port);
-	}
-	return ports;
+  const ports = new Set<number>();
+  for (const line of output.split("\n")) {
+    const match = line.match(/(?:^|\s)(?:\[.*?\]|[^\s:]+):(\d+)\b/);
+    if (!match) continue;
+    const port = Number(match[1]);
+    if (isValidTcpPort(port)) ports.add(port);
+  }
+  return ports;
 }
 
 /**
@@ -200,43 +200,43 @@ export function parseListeningPorts(output: string): Set<number> {
  * Callers for remote targets must skip this and probe the VPS instead.
  */
 export async function assertTemplatePortsAvailable(template: ServiceTemplate, hostPort: number, owner: symbol) {
-	const ports = templateReservedPorts(template, hostPort);
-	try {
-		for (const port of ports) {
-			if (reservedPorts.get(port) === owner) continue;
-			if (!(await reservePort(port, owner))) {
-				const key = port === hostPort ? "apiCopy.port.is.already.in.use.please.use.a.different.port.and.retry.fd0f30e2"
-					: "apiCopy.extra.port.is.already.in.use.please.use.a.different.port.and.ret.73defe8c";
-				throw new ConflictError(apiCopy(key, { v0: String(port) }));
-			}
-		}
-	} catch (err) {
-		releasePortReservations(ports, owner);
-		throw err;
-	}
+  const ports = templateReservedPorts(template, hostPort);
+  try {
+    for (const port of ports) {
+      if (reservedPorts.get(port) === owner) continue;
+      if (!(await reservePort(port, owner))) {
+        const key = port === hostPort ? "apiCopy.port.is.already.in.use.please.use.a.different.port.and.retry.fd0f30e2"
+          : "apiCopy.extra.port.is.already.in.use.please.use.a.different.port.and.ret.73defe8c";
+        throw new ConflictError(apiCopy(key, { v0: String(port) }));
+      }
+    }
+  } catch (err) {
+    releasePortReservations(ports, owner);
+    throw err;
+  }
 }
 
 /** Serialize local port allocation across concurrent install calls in-process. */
 const portAllocChains = new Map<string, Promise<unknown>>();
 
 export async function withPortAllocationLock<T>(scope: string, fn: () => Promise<T>): Promise<T> {
-	const prev = portAllocChains.get(scope) ?? Promise.resolve();
-	let release!: () => void;
-	const gate = new Promise<void>((resolve) => {
-		release = resolve;
-	});
-	const chained = prev.catch(() => undefined).then(() => gate);
-	portAllocChains.set(scope, chained);
-	await prev.catch(() => undefined);
-	try {
-		return await fn();
-	} finally {
-		release();
-		if (portAllocChains.get(scope) === chained) portAllocChains.delete(scope);
-	}
+  const prev = portAllocChains.get(scope) ?? Promise.resolve();
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const chained = prev.catch(() => undefined).then(() => gate);
+  portAllocChains.set(scope, chained);
+  await prev.catch(() => undefined);
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (portAllocChains.get(scope) === chained) portAllocChains.delete(scope);
+  }
 }
 
 function resetPortAllocationStateForTests() {
-	reservedPorts.clear();
-	portAllocChains.clear();
+  reservedPorts.clear();
+  portAllocChains.clear();
 }

@@ -11,11 +11,11 @@ import { t } from "@/lib/i18n/service-translations";
 
 /** Seal a freshly verified TOTP seed before persisting to User.twoFactorSecret. */
 export function sealTwoFactorSecret(plaintext: string): string {
-	return encrypt(plaintext);
+  return encrypt(plaintext);
 }
 
 /** Open a stored TOTP seed for verification. */
 export function openTwoFactorSecret(stored: string): string {
-	if (!stored) return stored;
-	return decrypt(stored, (problem) => new StoredSecretError(problem, t("backend.auth.twoFactorSeedUnreadable")));
+  if (!stored) return stored;
+  return decrypt(stored, (problem) => new StoredSecretError(problem, t("backend.auth.twoFactorSeedUnreadable")));
 }

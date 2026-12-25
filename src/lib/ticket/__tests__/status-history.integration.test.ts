@@ -13,20 +13,20 @@ import { assertDisposableTestDatabase } from "@/test/assert-test-db";
  * nothing but "created".
  */
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("ticket status history (PostgreSQL)", () => {
-	const id = `tkhist-${randomUUID().slice(0, 8)}`;
+  const id = `tkhist-${randomUUID().slice(0, 8)}`;
 
-	beforeAll(async () => {
-		assertDisposableTestDatabase();
-		await prisma.user.create({ data: { id, username: id, passwordHash: "x" } });
-		await prisma.ticket.create({ data: { id, title: "Disk full", description: "d", createdBy: id, status: "OPEN", priority: "NORMAL" } });
-	});
+  beforeAll(async () => {
+    assertDisposableTestDatabase();
+    await prisma.user.create({ data: { id, username: id, passwordHash: "x" } });
+    await prisma.ticket.create({ data: { id, title: "Disk full", description: "d", createdBy: id, status: "OPEN", priority: "NORMAL" } });
+  });
 
-	it("keeps every transition, through close and reopen", async () => {
-		for (const status of ["IN_PROGRESS", "RESOLVED", "CLOSED", "OPEN"]) {
-			await updateTicketStatus({ id, status, skipItsmFanOut: true });
-		}
-		const timeline = await getTicketTimeline(id);
-		const steps = timeline.events.filter((event) => event.type === "ticket.status").map((event) => event.title);
-		expect(steps).toEqual(["Status OPEN → IN_PROGRESS", "Status IN_PROGRESS → RESOLVED", "Status RESOLVED → CLOSED", "Status CLOSED → OPEN"]);
-	});
+  it("keeps every transition, through close and reopen", async () => {
+    for (const status of ["IN_PROGRESS", "RESOLVED", "CLOSED", "OPEN"]) {
+      await updateTicketStatus({ id, status, skipItsmFanOut: true });
+    }
+    const timeline = await getTicketTimeline(id);
+    const steps = timeline.events.filter((event) => event.type === "ticket.status").map((event) => event.title);
+    expect(steps).toEqual(["Status OPEN → IN_PROGRESS", "Status IN_PROGRESS → RESOLVED", "Status RESOLVED → CLOSED", "Status CLOSED → OPEN"]);
+  });
 });

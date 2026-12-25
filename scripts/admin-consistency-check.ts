@@ -8,20 +8,20 @@
 import { verifyAdminPasswordConsistency } from "../src/lib/auth/bootstrap";
 
 const main = async () => {
-	const result = await verifyAdminPasswordConsistency();
-	if (result.ok) {
-		console.log(
-			`✅ admin credential state OK (user=${result.username}, mode=${result.mode})`,
-		);
-		process.exit(0);
-	}
-	console.error(`❌ admin password consistency FAILED`);
-	console.error(`   reason: ${result.reason}`);
-	console.error(`   ${result.message}`);
-	process.exit(1);
+  const result = await verifyAdminPasswordConsistency();
+  if (result.ok) {
+    console.log(
+      `✅ admin credential state OK (user=${result.username}, mode=${result.mode})`,
+    );
+    process.exit(0);
+  }
+  console.error(`❌ admin password consistency FAILED`);
+  console.error(`   reason: ${result.reason}`);
+  console.error(`   ${result.message}`);
+  process.exit(1);
 };
 
 main().catch((err) => {
-	console.error("admin-consistency-check crashed:", err);
-	process.exit(2);
+  console.error("admin-consistency-check crashed:", err);
+  process.exit(2);
 });

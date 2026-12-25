@@ -13,7 +13,7 @@ import { actionsFor, isPlatformOwnService } from "./availability";
 const WINDOWS_SERVICE_NAME = /^[\p{L}\p{N}_.$()#@+,!{}~&;=%^-](?:[\p{L}\p{N} _.$()#@+,!{}~&;=%^-]{0,254}[\p{L}\p{N}_.$()#@+,!{}~&;=%^-])?$/u;
 
 export function isWindowsServiceName(name: string): boolean {
-	return WINDOWS_SERVICE_NAME.test(name);
+  return WINDOWS_SERVICE_NAME.test(name);
 }
 
 const literal = (name: string) => `'${name}'`;
@@ -25,19 +25,19 @@ const literal = (name: string) => `'${name}'`;
  * instead of taking the others down unasked.
  */
 export function windowsServiceLine(action: ServiceAction, name: string): string {
-	const n = literal(name);
-	switch (action) {
-		case "restart":
-			return `$running = @(Get-Service -Name ${n} -DependentServices | Where-Object Status -eq 'Running'); Restart-Service -Name ${n} -Force; $running | Start-Service`;
-		case "start":
-			return `Start-Service -Name ${n}`;
-		case "stop":
-			return `Stop-Service -Name ${n}`;
-		case "enable":
-			return `Set-Service -Name ${n} -StartupType Automatic`;
-		case "disable":
-			return `Set-Service -Name ${n} -StartupType Manual`;
-	}
+  const n = literal(name);
+  switch (action) {
+    case "restart":
+      return `$running = @(Get-Service -Name ${n} -DependentServices | Where-Object Status -eq 'Running'); Restart-Service -Name ${n} -Force; $running | Start-Service`;
+    case "start":
+      return `Start-Service -Name ${n}`;
+    case "stop":
+      return `Stop-Service -Name ${n}`;
+    case "enable":
+      return `Set-Service -Name ${n} -StartupType Automatic`;
+    case "disable":
+      return `Set-Service -Name ${n} -StartupType Manual`;
+  }
 }
 
 /**
@@ -66,7 +66,7 @@ $json = ConvertTo-Json -InputObject $rows -Compress -Depth 2
  * 8,191 characters: what the program is about is said here, not in it.
  */
 export function windowsLogScript(name: string): string {
-	return String.raw`$ErrorActionPreference = 'Stop'
+  return String.raw`$ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
 $name = ${literal(name)}
@@ -108,8 +108,8 @@ Show @($own | Sort-Object TimeCreated -Descending | Select-Object -First 50)`;
 type Row = { Name?: unknown; DisplayName?: unknown; State?: unknown; StartMode?: unknown; Delayed?: unknown; ExitCode?: unknown; SpecificExitCode?: unknown; Since?: unknown };
 
 const STATES: Record<string, ServiceState> = {
-	Running: "running", Stopped: "stopped", Paused: "paused",
-	"Start Pending": "starting", "Continue Pending": "starting", "Stop Pending": "stopping", "Pause Pending": "stopping",
+  Running: "running", Stopped: "stopped", Paused: "paused",
+  "Start Pending": "starting", "Continue Pending": "starting", "Stop Pending": "stopping", "Pause Pending": "stopping",
 };
 
 const STARTUP: Record<string, ServiceStartup> = { Auto: "boot", Manual: "manual", Disabled: "disabled" };
@@ -121,47 +121,47 @@ const text = (value: unknown) => (typeof value === "string" ? value : "");
 const integer = (value: unknown) => (typeof value === "number" && Number.isInteger(value) ? value : null);
 
 function serviceOf(row: Row): ManagedService | null {
-	const name = text(row.Name);
-	if (!name) return null;
-	const startMode = text(row.StartMode);
-	const startup = STARTUP[startMode] ?? "other";
-	const exitCode = integer(row.ExitCode);
-	let state = STATES[text(row.State)] ?? "stopped";
-	// Automatic but stopped alone is no fault: many services start on a trigger and stop themselves when done.
-	const failed = startMode === "Auto" && state === "stopped" && exitCode !== null && !CLEAN_EXIT_CODES.has(exitCode);
-	if (failed) state = "failed";
-	const platformOwn = isPlatformOwnService(name);
-	const specific = integer(row.SpecificExitCode);
-	return {
-		name,
-		description: text(row.DisplayName),
-		state,
-		startup,
-		delayed: startup === "boot" && row.Delayed === true,
-		since: state === "running" && typeof row.Since === "string" && !Number.isNaN(Date.parse(row.Since)) ? new Date(row.Since).toISOString() : null,
-		attention: failed ? "exit_code" : null,
-		exitCode: failed ? exitCode : null,
-		result: failed && specific ? `service-specific:${specific}` : null,
-		platformOwn,
-		actions: actionsFor({
-			state, platformOwn,
-			startable: startup !== "disabled",
-			toggle: startMode === "Auto" ? "disable" : startMode === "Manual" || startMode === "Disabled" ? "enable" : null,
-		}),
-	};
+  const name = text(row.Name);
+  if (!name) return null;
+  const startMode = text(row.StartMode);
+  const startup = STARTUP[startMode] ?? "other";
+  const exitCode = integer(row.ExitCode);
+  let state = STATES[text(row.State)] ?? "stopped";
+  // Automatic but stopped alone is no fault: many services start on a trigger and stop themselves when done.
+  const failed = startMode === "Auto" && state === "stopped" && exitCode !== null && !CLEAN_EXIT_CODES.has(exitCode);
+  if (failed) state = "failed";
+  const platformOwn = isPlatformOwnService(name);
+  const specific = integer(row.SpecificExitCode);
+  return {
+    name,
+    description: text(row.DisplayName),
+    state,
+    startup,
+    delayed: startup === "boot" && row.Delayed === true,
+    since: state === "running" && typeof row.Since === "string" && !Number.isNaN(Date.parse(row.Since)) ? new Date(row.Since).toISOString() : null,
+    attention: failed ? "exit_code" : null,
+    exitCode: failed ? exitCode : null,
+    result: failed && specific ? `service-specific:${specific}` : null,
+    platformOwn,
+    actions: actionsFor({
+      state, platformOwn,
+      startable: startup !== "disabled",
+      toggle: startMode === "Auto" ? "disable" : startMode === "Manual" || startMode === "Disabled" ? "enable" : null,
+    }),
+  };
 }
 
 /** The list program's JSON: an array, or one object when PowerShell had a single service to write. */
 export function parseWindowsServices(output: string): ManagedService[] | null {
-	const start = output.search(/[[{]/);
-	if (start < 0) return null;
-	let parsed: unknown;
-	try {
-		parsed = JSON.parse(output.slice(start));
-	} catch {
-		return null;
-	}
-	const rows = Array.isArray(parsed) ? parsed : parsed && typeof parsed === "object" ? [parsed] : null;
-	if (!rows) return null;
-	return rows.flatMap((row) => (row && typeof row === "object" ? [serviceOf(row as Row)].filter((service): service is ManagedService => service !== null) : []));
+  const start = output.search(/[[{]/);
+  if (start < 0) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(output.slice(start));
+  } catch {
+    return null;
+  }
+  const rows = Array.isArray(parsed) ? parsed : parsed && typeof parsed === "object" ? [parsed] : null;
+  if (!rows) return null;
+  return rows.flatMap((row) => (row && typeof row === "object" ? [serviceOf(row as Row)].filter((service): service is ManagedService => service !== null) : []));
 }

@@ -35,25 +35,25 @@ import { isGlobalTeamManager } from "./team-scope";
  * role may open them, whatever permissions an identity template grants.
  */
 export async function requirePlatformAdminPage(options?: { redirectTo?: string }): Promise<SessionPayload> {
-	const session = await requireSession(options?.redirectTo);
-	if (!isGlobalTeamManager(session)) {
-		const permission = PLATFORM_PAGE_PERMISSIONS[0]!;
-		throw new ForbiddenError(apiCopy("apiCopy.missing.permission.db2e4ec2", { v0: String(permission) }), {
-			permission,
-		});
-	}
-	return session;
+  const session = await requireSession(options?.redirectTo);
+  if (!isGlobalTeamManager(session)) {
+    const permission = PLATFORM_PAGE_PERMISSIONS[0]!;
+    throw new ForbiddenError(apiCopy("apiCopy.missing.permission.db2e4ec2", { v0: String(permission) }), {
+      permission,
+    });
+  }
+  return session;
 }
 
 export async function requirePagePermission(
-	permission: Permission,
-	options?: { redirectTo?: string },
+  permission: Permission,
+  options?: { redirectTo?: string },
 ): Promise<SessionPayload> {
-	const session = await requireSession(options?.redirectTo);
-	if (!sessionHasPermission(session, permission)) {
-		throw new ForbiddenError(apiCopy("apiCopy.missing.permission.db2e4ec2", { v0: String(permission) }), {
-			permission,
-		});
-	}
-	return session;
+  const session = await requireSession(options?.redirectTo);
+  if (!sessionHasPermission(session, permission)) {
+    throw new ForbiddenError(apiCopy("apiCopy.missing.permission.db2e4ec2", { v0: String(permission) }), {
+      permission,
+    });
+  }
+  return session;
 }

@@ -20,34 +20,34 @@ type MenuTerminal = Pick<Terminal, "element" | "textarea" | "modes" | "hasSelect
  * panel explain how to select instead.
  */
 export function installSshTerminalContextMenuCopy(
-	term: MenuTerminal,
-	surface: HTMLElement,
-	onSelectHint: () => void,
+  term: MenuTerminal,
+  surface: HTMLElement,
+  onSelectHint: () => void,
 ): () => void {
-	const reporting = () => term.modes.mouseTrackingMode !== "none";
+  const reporting = () => term.modes.mouseTrackingMode !== "none";
 
-	const onMouseDown = (event: MouseEvent) => {
-		if (event.button !== 2 || !reporting()) return;
-		if (!term.hasSelection()) {
-			onSelectHint();
-			return;
-		}
-		event.stopPropagation();
-		event.preventDefault();
-		offerSelectionToMenu(term, event);
-	};
-	const onMouseMove = (event: MouseEvent) => {
-		// Only hover: a held button is a drag xterm still has to see.
-		if (event.buttons === 0 && reporting() && term.hasSelection()) event.stopPropagation();
-	};
+  const onMouseDown = (event: MouseEvent) => {
+    if (event.button !== 2 || !reporting()) return;
+    if (!term.hasSelection()) {
+      onSelectHint();
+      return;
+    }
+    event.stopPropagation();
+    event.preventDefault();
+    offerSelectionToMenu(term, event);
+  };
+  const onMouseMove = (event: MouseEvent) => {
+    // Only hover: a held button is a drag xterm still has to see.
+    if (event.buttons === 0 && reporting() && term.hasSelection()) event.stopPropagation();
+  };
 
-	// Capture phase on the host, so this runs before xterm's own listeners.
-	surface.addEventListener("mousedown", onMouseDown, true);
-	surface.addEventListener("mousemove", onMouseMove, true);
-	return () => {
-		surface.removeEventListener("mousedown", onMouseDown, true);
-		surface.removeEventListener("mousemove", onMouseMove, true);
-	};
+  // Capture phase on the host, so this runs before xterm's own listeners.
+  surface.addEventListener("mousedown", onMouseDown, true);
+  surface.addEventListener("mousemove", onMouseMove, true);
+  return () => {
+    surface.removeEventListener("mousedown", onMouseDown, true);
+    surface.removeEventListener("mousemove", onMouseMove, true);
+  };
 }
 
 /**
@@ -56,16 +56,16 @@ export function installSshTerminalContextMenuCopy(
  * Safari repeat it from xterm's own contextmenu listener, harmlessly.
  */
 function offerSelectionToMenu(term: MenuTerminal, event: MouseEvent) {
-	const textarea = term.textarea;
-	const screen = term.element?.querySelector<HTMLElement>(".xterm-screen");
-	if (!textarea || !screen) return;
-	const box = screen.getBoundingClientRect();
-	textarea.style.width = "20px";
-	textarea.style.height = "20px";
-	textarea.style.left = `${event.clientX - box.left - 10}px`;
-	textarea.style.top = `${event.clientY - box.top - 10}px`;
-	textarea.style.zIndex = "1000";
-	textarea.focus();
-	textarea.value = term.getSelection();
-	textarea.select();
+  const textarea = term.textarea;
+  const screen = term.element?.querySelector<HTMLElement>(".xterm-screen");
+  if (!textarea || !screen) return;
+  const box = screen.getBoundingClientRect();
+  textarea.style.width = "20px";
+  textarea.style.height = "20px";
+  textarea.style.left = `${event.clientX - box.left - 10}px`;
+  textarea.style.top = `${event.clientY - box.top - 10}px`;
+  textarea.style.zIndex = "1000";
+  textarea.focus();
+  textarea.value = term.getSelection();
+  textarea.select();
 }

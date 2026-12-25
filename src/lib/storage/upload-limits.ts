@@ -10,8 +10,8 @@ import { getRuntimeSettingFallback } from "@/lib/settings/runtime-values";
  * fails the upload rather than falling back to a larger env/default limit.
  */
 export async function readStorageUploadMaxBytes(): Promise<number> {
-	const persisted = await readPersistedRuntimeSettingNumberStrict("storage.uploadMaxBytes");
-	return persisted ?? getRuntimeSettingFallback("storage.uploadMaxBytes");
+  const persisted = await readPersistedRuntimeSettingNumberStrict("storage.uploadMaxBytes");
+  return persisted ?? getRuntimeSettingFallback("storage.uploadMaxBytes");
 }
 
 /** Kept free on the upload temp volume after admitting an upload. */
@@ -23,15 +23,15 @@ export const UPLOAD_DISK_RESERVE_BYTES = 512 * 1024 * 1024;
  * an upload cannot fill the disk the database and logs share.
  */
 export function requiredUploadHeadroom(totalSize: number): number {
-	return totalSize * 2 + UPLOAD_DISK_RESERVE_BYTES;
+  return totalSize * 2 + UPLOAD_DISK_RESERVE_BYTES;
 }
 
 /** Returns the free bytes on `dir`'s volume, or null when it cannot be read. */
 export async function freeBytesOn(dir: string): Promise<number | null> {
-	try {
-		const stats = await statfs(dir);
-		return Number(stats.bavail) * Number(stats.bsize);
-	} catch {
-		return null;
-	}
+  try {
+    const stats = await statfs(dir);
+    return Number(stats.bavail) * Number(stats.bsize);
+  } catch {
+    return null;
+  }
 }

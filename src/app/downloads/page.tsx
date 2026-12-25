@@ -10,22 +10,22 @@ import { getServerLocale, t } from "@/lib/i18n/translations";
 export const dynamic = "force-dynamic";
 
 export default async function DownloadsPage() {
-	const session = await requirePagePermission("storage:read", { redirectTo: "/downloads" });
-	const locale = await getServerLocale();
-	const canManage = sessionHasPermission(session, "storage:write");
-	// The global aria2 limit is platform-wide; PATCH requires a platform-level manager.
-	const canManageNode = isGlobalTeamManager(session) && sessionHasPermission(session, "storage:manage-node");
+  const session = await requirePagePermission("storage:read", { redirectTo: "/downloads" });
+  const locale = await getServerLocale();
+  const canManage = sessionHasPermission(session, "storage:write");
+  // The global aria2 limit is platform-wide; PATCH requires a platform-level manager.
+  const canManageNode = isGlobalTeamManager(session) && sessionHasPermission(session, "storage:manage-node");
 
-	const serverList = await listDownloadDestinations(session, await readableBoundDriveIds(session), locale);
+  const serverList = await listDownloadDestinations(session, await readableBoundDriveIds(session), locale);
 
-	return (
-		<PageShell>
-			<PageHeader
-				eyebrow={t("downloadsPage.header.eyebrow", locale)}
-				title={t("downloadsPage.header.title", locale)}
-				description={t(canManage ? "downloadsPage.header.description" : "downloadsPage.header.descriptionReadOnly", locale)}
-			/>
-			<DownloadsClient servers={serverList} canManage={canManage} canManageNode={canManageNode} />
-		</PageShell>
-	);
+  return (
+    <PageShell>
+      <PageHeader
+        eyebrow={t("downloadsPage.header.eyebrow", locale)}
+        title={t("downloadsPage.header.title", locale)}
+        description={t(canManage ? "downloadsPage.header.description" : "downloadsPage.header.descriptionReadOnly", locale)}
+      />
+      <DownloadsClient servers={serverList} canManage={canManage} canManageNode={canManageNode} />
+    </PageShell>
+  );
 }

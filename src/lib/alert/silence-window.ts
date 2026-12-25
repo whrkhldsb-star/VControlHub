@@ -10,20 +10,20 @@ const SILENCE_WINDOW_PATTERN = /^([01]\d|2[0-3]):([0-5]\d)-([01]\d|2[0-3]):([0-5
  * used to silence 08:00-16:00 Beijing time. `start === end` means "all day".
  */
 export function isNowInAlertSilenceWindow(windows: readonly string[], now: Date = new Date()): boolean {
-	if (windows.length === 0) return false;
-	const wall = wallClockInAppTimeZone(now);
-	const currentMinutes = wall.hour * 60 + wall.minute;
-	for (const window of windows) {
-		const match = SILENCE_WINDOW_PATTERN.exec(window);
-		if (!match) continue;
-		const start = Number(match[1]) * 60 + Number(match[2]);
-		const end = Number(match[3]) * 60 + Number(match[4]);
-		if (start === end) return true;
-		if (start < end) {
-			if (currentMinutes >= start && currentMinutes < end) return true;
-		} else if (currentMinutes >= start || currentMinutes < end) {
-			return true;
-		}
-	}
-	return false;
+  if (windows.length === 0) return false;
+  const wall = wallClockInAppTimeZone(now);
+  const currentMinutes = wall.hour * 60 + wall.minute;
+  for (const window of windows) {
+    const match = SILENCE_WINDOW_PATTERN.exec(window);
+    if (!match) continue;
+    const start = Number(match[1]) * 60 + Number(match[2]);
+    const end = Number(match[3]) * 60 + Number(match[4]);
+    if (start === end) return true;
+    if (start < end) {
+      if (currentMinutes >= start && currentMinutes < end) return true;
+    } else if (currentMinutes >= start || currentMinutes < end) {
+      return true;
+    }
+  }
+  return false;
 }

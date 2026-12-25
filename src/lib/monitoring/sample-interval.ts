@@ -14,6 +14,6 @@ const MIN_FRESHNESS_MS = 180_000;
  * (an out-of-range value is kept as null) counts as the sampler's default cadence.
  */
 export function freshnessWindowMs(intervalSeconds: number | null | undefined): number {
-	const interval = intervalSeconds && intervalSeconds > 0 ? intervalSeconds : HEALTH_SAMPLE_INTERVAL_MINUTES * 60;
-	return Math.max(MIN_FRESHNESS_MS, interval * FRESHNESS_INTERVALS * 1000);
+  const interval = intervalSeconds && intervalSeconds > 0 ? intervalSeconds : HEALTH_SAMPLE_INTERVAL_MINUTES * 60;
+  return Math.max(MIN_FRESHNESS_MS, interval * FRESHNESS_INTERVALS * 1000);
 }

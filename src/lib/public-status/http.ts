@@ -18,15 +18,15 @@ import { canPreviewClosedBoard } from "./access";
 export const PUBLIC_STATUS_RATE_LIMIT: RateLimitConfig = { maxRequests: 240, windowMs: 60_000, bucketKey: "public-status" };
 
 export function publicJson(body: unknown): NextResponse {
-	const response = NextResponse.json(body);
-	response.headers.set("Cache-Control", "no-store");
-	return response;
+  const response = NextResponse.json(body);
+  response.headers.set("Cache-Control", "no-store");
+  return response;
 }
 
 export function publicNotFound(): NextResponse {
-	const response = apiError({ code: "NOT_FOUND", message: apiCopy("apiCopy.publicStatus.notFound"), status: 404 });
-	response.headers.set("Cache-Control", "no-store");
-	return response;
+  const response = apiError({ code: "NOT_FOUND", message: apiCopy("apiCopy.publicStatus.notFound"), status: 404 });
+  response.headers.set("Cache-Control", "no-store");
+  return response;
 }
 
 /**
@@ -34,13 +34,13 @@ export function publicNotFound(): NextResponse {
  * very same projection. For anyone else the parameter is ignored.
  */
 export async function previewAllowed(request: Request): Promise<boolean> {
-	let wanted = false;
-	try {
-		wanted = new URL(request.url).searchParams.get("preview") === "1";
-	} catch {
-		wanted = false;
-	}
-	if (!wanted) return false;
-	const session = await getApiSession();
-	return canPreviewClosedBoard(session);
+  let wanted = false;
+  try {
+    wanted = new URL(request.url).searchParams.get("preview") === "1";
+  } catch {
+    wanted = false;
+  }
+  if (!wanted) return false;
+  const session = await getApiSession();
+  return canPreviewClosedBoard(session);
 }

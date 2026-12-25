@@ -19,23 +19,23 @@ import { jsonResponse } from "@/lib/http/json-response";
 export const dynamic = "force-dynamic";
 
 const summaryQuerySchema = z.object({
-	month: costMonthSchema,
-	currency: costCurrencySchema.optional(),
+  month: costMonthSchema,
+  currency: costCurrencySchema.optional(),
 });
 
 export async function GET(request: Request) {
-	return withApiRoute(
-		request,
-		{
-			permission: "cost:read",
-			rateLimit: GENERAL_READ_LIMIT,
-			querySchema: summaryQuerySchema,
-			errorStatus: 500,
-			errorMessage: apiCopy("apiCopy.failed.to.load.cost.summary.bb53fb4d"),
-		},
-		async ({ session, query }) => {
-			const summary = await summarizeMonth(query.month, query.currency, session);
-			return jsonResponse({ summary });
-		},
-	);
+  return withApiRoute(
+    request,
+    {
+      permission: "cost:read",
+      rateLimit: GENERAL_READ_LIMIT,
+      querySchema: summaryQuerySchema,
+      errorStatus: 500,
+      errorMessage: apiCopy("apiCopy.failed.to.load.cost.summary.bb53fb4d"),
+    },
+    async ({ session, query }) => {
+      const summary = await summarizeMonth(query.month, query.currency, session);
+      return jsonResponse({ summary });
+    },
+  );
 }

@@ -20,35 +20,35 @@ import { PLATFORM_PAGE_PERMISSIONS, isPlatformOnlyPage } from "./platform-pages"
 import type { Permission } from "./rbac";
 
 interface RouteCatalogPage {
-	path: string;
-	declaredPermissions: string[];
-	navigationPermissions?: string[];
+  path: string;
+  declaredPermissions: string[];
+  navigationPermissions?: string[];
 }
 
 interface RouteCatalogShape {
-	pages: RouteCatalogPage[];
+  pages: RouteCatalogPage[];
 }
 
 let cache: Record<string, readonly Permission[]> | null = null;
 
 function loadRouteCatalog(): RouteCatalogShape {
-	const catalogPath = join(process.cwd(), "src", "generated", "route-catalog.json");
-	const raw = readFileSync(catalogPath, "utf8");
-	return JSON.parse(raw) as RouteCatalogShape;
+  const catalogPath = join(process.cwd(), "src", "generated", "route-catalog.json");
+  const raw = readFileSync(catalogPath, "utf8");
+  return JSON.parse(raw) as RouteCatalogShape;
 }
 
 function getAllDeclaredPermissions(): Record<string, readonly Permission[]> {
-	if (!cache) {
-		const catalog = loadRouteCatalog();
-		const map: Record<string, readonly Permission[]> = {};
-		for (const page of catalog.pages) {
-			map[page.path] = isPlatformOnlyPage(page.path)
-				? PLATFORM_PAGE_PERMISSIONS
-				: ((page.navigationPermissions ?? page.declaredPermissions) as readonly Permission[]);
-		}
-		cache = map;
-	}
-	return cache;
+  if (!cache) {
+    const catalog = loadRouteCatalog();
+    const map: Record<string, readonly Permission[]> = {};
+    for (const page of catalog.pages) {
+      map[page.path] = isPlatformOnlyPage(page.path)
+        ? PLATFORM_PAGE_PERMISSIONS
+        : ((page.navigationPermissions ?? page.declaredPermissions) as readonly Permission[]);
+    }
+    cache = map;
+  }
+  return cache;
 }
 
 /**
@@ -58,19 +58,19 @@ function getAllDeclaredPermissions(): Record<string, readonly Permission[]> {
  * component as a prop.
  */
 export function loadSidebarDeclaredPermissions(
-	sidebarHrefs: readonly string[],
+  sidebarHrefs: readonly string[],
 ): Record<string, readonly Permission[]> {
-	const all = getAllDeclaredPermissions();
-	const result: Record<string, readonly Permission[]> = {};
-	for (const href of sidebarHrefs) {
-		result[href] = all[href] ?? [];
-	}
-	return result;
+  const all = getAllDeclaredPermissions();
+  const result: Record<string, readonly Permission[]> = {};
+  for (const href of sidebarHrefs) {
+    result[href] = all[href] ?? [];
+  }
+  return result;
 }
 
 /**
  * Visible-for-testing helper to clear the in-memory cache between unit tests.
  */
 export function resetDeclaredPermissionsCache(): void {
-	cache = null;
+  cache = null;
 }

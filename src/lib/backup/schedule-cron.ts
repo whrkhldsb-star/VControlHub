@@ -8,12 +8,12 @@ import { APP_TIME_ZONE } from "@/lib/datetime/time-zone";
 export type CronExpressionProblem = "invalid" | "neverDue";
 
 function parses(expression: string): boolean {
-	try {
-		CronExpressionParser.parse(expression, { currentDate: new Date(), tz: APP_TIME_ZONE });
-		return true;
-	} catch {
-		return false;
-	}
+  try {
+    CronExpressionParser.parse(expression, { currentDate: new Date(), tz: APP_TIME_ZONE });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -21,16 +21,16 @@ function parses(expression: string): boolean {
  * and the form's preview, so the preview never describes an expression the save will refuse. Browser-safe.
  */
 export function cronExpressionProblem(expression: string): CronExpressionProblem | null {
-	const trimmed = expression.trim();
-	if (!trimmed) return "invalid";
-	if (parses(trimmed)) return null;
-	// The day of the month and the month each read on their own, so it is the date they make together that is refused.
-	const fields = trimmed.split(/\s+/);
-	if (fields.length !== 5) return "invalid";
-	const withAny = (index: number) => fields.map((field, at) => (at === index ? "*" : field)).join(" ");
-	return parses(withAny(2)) && parses(withAny(3)) ? "neverDue" : "invalid";
+  const trimmed = expression.trim();
+  if (!trimmed) return "invalid";
+  if (parses(trimmed)) return null;
+  // The day of the month and the month each read on their own, so it is the date they make together that is refused.
+  const fields = trimmed.split(/\s+/);
+  if (fields.length !== 5) return "invalid";
+  const withAny = (index: number) => fields.map((field, at) => (at === index ? "*" : field)).join(" ");
+  return parses(withAny(2)) && parses(withAny(3)) ? "neverDue" : "invalid";
 }
 
 export function isRunnableCronExpression(expression: string): boolean {
-	return cronExpressionProblem(expression) === null;
+  return cronExpressionProblem(expression) === null;
 }

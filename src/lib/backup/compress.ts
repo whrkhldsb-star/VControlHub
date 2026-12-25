@@ -18,57 +18,57 @@ import { pipeline } from "node:stream/promises";
 import { stat } from "node:fs/promises";
 
 export type CompressResult = {
-	data: Buffer;
-	originalSize: number;
-	compressedSize: number;
-	ratio: number; // 0-1, 越小越省; 0.4 = 压缩到 40% (节省 60%)
+  data: Buffer;
+  originalSize: number;
+  compressedSize: number;
+  ratio: number; // 0-1, 越小越省; 0.4 = 压缩到 40% (节省 60%)
 };
 
 export type FileCompressResult = {
-	checksumSha256: string;
-	originalSize: number;
-	compressedSize: number;
-	ratio: number;
+  checksumSha256: string;
+  originalSize: number;
+  compressedSize: number;
+  ratio: number;
 };
 
 /** 同步压缩一个 Buffer (适合 < 50MB 的小备份或测试场景)。 */
 export function compressBuffer(input: Buffer): CompressResult {
-	const compressed = gzipSync(input, { level: 6 });
-	return buildResult(input, compressed);
+  const compressed = gzipSync(input, { level: 6 });
+  return buildResult(input, compressed);
 }
 
 /** 流式把 sourcePath 压缩成 targetPath (适合大备份文件)。 */
 export async function compressFileToGz(sourcePath: string, targetPath: string): Promise<FileCompressResult> {
-	// 先 stat 探一下, 避免 read stream 报 unhandled error event (pipeline 内部 attach 之前就 emit)
-	const sourceStat = await stat(sourcePath);
-	if (!sourceStat.isFile()) {
-		throw new Error(`compressFileToGz: source is not a regular file: ${sourcePath}`);
-	}
-	const gzip: Gzip = createGzip({ level: 6 });
-	const source = createReadStream(sourcePath);
-	source.on("error", () => {}); // swallow — pipeline 仍会 reject, 防止 unhandled
-	const target = createWriteStream(targetPath);
-	const originalSize = sourceStat.size;
-	const hash = createHash("sha256");
-	source.on("data", (chunk) => hash.update(chunk));
-	await pipeline(source, gzip, target);
-	const targetStat = await stat(targetPath);
-	const compressedSize = targetStat.size;
-	return {
-		checksumSha256: hash.digest("hex"),
-		originalSize,
-		compressedSize,
-		ratio: originalSize === 0 ? 0 : compressedSize / originalSize,
-	};
+  // 先 stat 探一下, 避免 read stream 报 unhandled error event (pipeline 内部 attach 之前就 emit)
+  const sourceStat = await stat(sourcePath);
+  if (!sourceStat.isFile()) {
+    throw new Error(`compressFileToGz: source is not a regular file: ${sourcePath}`);
+  }
+  const gzip: Gzip = createGzip({ level: 6 });
+  const source = createReadStream(sourcePath);
+  source.on("error", () => {}); // swallow — pipeline 仍会 reject, 防止 unhandled
+  const target = createWriteStream(targetPath);
+  const originalSize = sourceStat.size;
+  const hash = createHash("sha256");
+  source.on("data", (chunk) => hash.update(chunk));
+  await pipeline(source, gzip, target);
+  const targetStat = await stat(targetPath);
+  const compressedSize = targetStat.size;
+  return {
+    checksumSha256: hash.digest("hex"),
+    originalSize,
+    compressedSize,
+    ratio: originalSize === 0 ? 0 : compressedSize / originalSize,
+  };
 }
 
 function buildResult(original: Buffer, compressed: Buffer): CompressResult {
-	const originalSize = original.length;
-	const compressedSize = compressed.length;
-	return {
-		data: compressed,
-		originalSize,
-		compressedSize,
-		ratio: originalSize === 0 ? 0 : compressedSize / originalSize,
-	};
+  const originalSize = original.length;
+  const compressedSize = compressed.length;
+  return {
+    data: compressed,
+    originalSize,
+    compressedSize,
+    ratio: originalSize === 0 ? 0 : compressedSize / originalSize,
+  };
 }

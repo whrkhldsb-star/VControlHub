@@ -8,12 +8,12 @@ import type { CloudBillingAccountRecord } from "./types";
  * inputs of whoever manages the account. A reader of the cost pages gets the account without them.
  */
 export function redactCloudBillingAccountForReader(
-	account: CloudBillingAccountRecord,
-	session: { roles: RoleKey[]; permissions?: Permission[] },
+  account: CloudBillingAccountRecord,
+  session: { roles: RoleKey[]; permissions?: Permission[] },
 ): CloudBillingAccountRecord {
-	if (sessionHasPermission(session, "cost:manage")) return account;
-	const { sampleCsv: _sample, billingCsvUrl: _url, ...config } = account.config;
-	const issues = account.lastSyncIssues ?? [];
-	const summary = issues.map(({ row, reason }) => `CSV #${row} (${reason})`).join(", ");
-	return { ...account, config, lastSyncError: account.lastSyncError ? summary || account.lastSyncStatus : null };
+  if (sessionHasPermission(session, "cost:manage")) return account;
+  const { sampleCsv: _sample, billingCsvUrl: _url, ...config } = account.config;
+  const issues = account.lastSyncIssues ?? [];
+  const summary = issues.map(({ row, reason }) => `CSV #${row} (${reason})`).join(", ");
+  return { ...account, config, lastSyncError: account.lastSyncError ? summary || account.lastSyncStatus : null };
 }

@@ -19,17 +19,17 @@ import { EMPTY_GATE, type SessionGate } from "./session-gate";
 const SessionGateContext = createContext<SessionGate>(EMPTY_GATE);
 
 export function SessionGateProvider({
-	value,
-	children,
+  value,
+  children,
 }: {
-	value: SessionGate;
-	children: ReactNode;
+  value: SessionGate;
+  children: ReactNode;
 }) {
-	return (
-		<SessionGateContext.Provider value={value}>
-			{children}
-		</SessionGateContext.Provider>
-	);
+  return (
+    <SessionGateContext.Provider value={value}>
+      {children}
+    </SessionGateContext.Provider>
+  );
 }
 
 /**
@@ -38,5 +38,5 @@ export function SessionGateProvider({
  * use the returned values for conditional rendering without try/catch.
  */
 export function useSessionGate(): SessionGate {
-	return useContext(SessionGateContext) ?? EMPTY_GATE;
+  return useContext(SessionGateContext) ?? EMPTY_GATE;
 }

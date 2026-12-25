@@ -13,17 +13,17 @@ const AUTH_TAG_LENGTH = 16;
 const SALT_LENGTH = 16;
 
 function getPassphrase(): string {
-	// 优先走 config 模块（生产强制 ENCRYPTION_KEY 必填）；开发环境兜底生成。
-	if (config.isProduction) {
-		return config.crypto.encryptionKey; // 缺失会 throw "Missing required env var: ENCRYPTION_KEY"
-	}
-	const existing = config.crypto.encryptionKeyOptional;
-	if (existing) return existing;
-	// Auto-generate for development
-	const generated = randomBytes(32).toString("hex");
-	process.env.ENCRYPTION_KEY = generated;
-	logger.warn("ENCRYPTION_KEY not set, auto-generated for development. Set it in .env for persistence.");
-	return generated;
+  // 优先走 config 模块（生产强制 ENCRYPTION_KEY 必填）；开发环境兜底生成。
+  if (config.isProduction) {
+    return config.crypto.encryptionKey; // 缺失会 throw "Missing required env var: ENCRYPTION_KEY"
+  }
+  const existing = config.crypto.encryptionKeyOptional;
+  if (existing) return existing;
+  // Auto-generate for development
+  const generated = randomBytes(32).toString("hex");
+  process.env.ENCRYPTION_KEY = generated;
+  logger.warn("ENCRYPTION_KEY not set, auto-generated for development. Set it in .env for persistence.");
+  return generated;
 }
 
 /**
@@ -43,29 +43,29 @@ const DERIVED_KEY_CACHE_MAX = 256;
 const derivedKeyCache = new Map<string, Buffer>();
 
 function derivedKeyCacheKey(passphrase: string, salt: Buffer | string): string {
-	// Hash the passphrase so the raw secret is not retained as a Map key.
-	const passphraseDigest = createHash("sha256").update(passphrase).digest("base64");
-	const saltDigest = typeof salt === "string" ? salt : salt.toString("base64");
-	return `${passphraseDigest}:${saltDigest}`;
+  // Hash the passphrase so the raw secret is not retained as a Map key.
+  const passphraseDigest = createHash("sha256").update(passphrase).digest("base64");
+  const saltDigest = typeof salt === "string" ? salt : salt.toString("base64");
+  return `${passphraseDigest}:${saltDigest}`;
 }
 
 function deriveKey(passphrase: string, salt: Buffer | string): Buffer {
-	const cacheKey = derivedKeyCacheKey(passphrase, salt);
-	const cached = derivedKeyCache.get(cacheKey);
-	if (cached) {
-		// Re-insert to mark the entry as most-recently used.
-		derivedKeyCache.delete(cacheKey);
-		derivedKeyCache.set(cacheKey, cached);
-		return cached;
-	}
-	const derived = scryptSync(passphrase, salt, 32);
-	derivedKeyCache.set(cacheKey, derived);
-	while (derivedKeyCache.size > DERIVED_KEY_CACHE_MAX) {
-		const oldest = derivedKeyCache.keys().next();
-		if (oldest.done) break;
-		derivedKeyCache.delete(oldest.value);
-	}
-	return derived;
+  const cacheKey = derivedKeyCacheKey(passphrase, salt);
+  const cached = derivedKeyCache.get(cacheKey);
+  if (cached) {
+    // Re-insert to mark the entry as most-recently used.
+    derivedKeyCache.delete(cacheKey);
+    derivedKeyCache.set(cacheKey, cached);
+    return cached;
+  }
+  const derived = scryptSync(passphrase, salt, 32);
+  derivedKeyCache.set(cacheKey, derived);
+  while (derivedKeyCache.size > DERIVED_KEY_CACHE_MAX) {
+    const oldest = derivedKeyCache.keys().next();
+    if (oldest.done) break;
+    derivedKeyCache.delete(oldest.value);
+  }
+  return derived;
 }
 
 /**
@@ -77,13 +77,13 @@ export type StoredSecretProblem = "not-sealed" | "unreadable";
 
 /** A stored secret that is refused instead of being handed on as the secret. */
 export class StoredSecretError extends BusinessError {
-	readonly problem: StoredSecretProblem;
+  readonly problem: StoredSecretProblem;
 
-	constructor(problem: StoredSecretProblem, message = t("backend.crypto.storedSecretUnreadable")) {
-		super(message);
-		this.name = "StoredSecretError";
-		this.problem = problem;
-	}
+  constructor(problem: StoredSecretProblem, message = t("backend.crypto.storedSecretUnreadable")) {
+    super(message);
+    this.name = "StoredSecretError";
+    this.problem = problem;
+  }
 }
 
 /**
@@ -92,42 +92,42 @@ export class StoredSecretError extends BusinessError {
  * unique random salt so identical passphrases no longer collapse to one key.
  */
 export function encrypt(plaintext: string): string {
-	const passphrase = getPassphrase();
-	const salt = randomBytes(SALT_LENGTH);
-	const key = deriveKey(passphrase, salt);
-	const iv = randomBytes(IV_LENGTH);
-	const cipher = createCipheriv(ALGORITHM, key, iv, { authTagLength: AUTH_TAG_LENGTH });
-	const encrypted = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
-	const authTag = cipher.getAuthTag();
-	return `${salt.toString("base64")}:${iv.toString("base64")}:${authTag.toString("base64")}:${encrypted.toString("base64")}`;
+  const passphrase = getPassphrase();
+  const salt = randomBytes(SALT_LENGTH);
+  const key = deriveKey(passphrase, salt);
+  const iv = randomBytes(IV_LENGTH);
+  const cipher = createCipheriv(ALGORITHM, key, iv, { authTagLength: AUTH_TAG_LENGTH });
+  const encrypted = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
+  const authTag = cipher.getAuthTag();
+  return `${salt.toString("base64")}:${iv.toString("base64")}:${authTag.toString("base64")}:${encrypted.toString("base64")}`;
 }
 
 type Envelope = { salt: Buffer | string; iv: Buffer; tag: Buffer; data: Buffer };
 
 /** One segment as encrypt() writes it: canonical base64, of `bytes` bytes when given (the ciphertext may be empty). */
 function segment(text: string | undefined, bytes?: number): Buffer | null {
-	if (text === undefined) return null;
-	const decoded = Buffer.from(text, "base64");
-	if (decoded.toString("base64") !== text) return null;
-	return bytes === undefined || decoded.length === bytes ? decoded : null;
+  if (text === undefined) return null;
+  const decoded = Buffer.from(text, "base64");
+  if (decoded.toString("base64") !== text) return null;
+  return bytes === undefined || decoded.length === bytes ? decoded : null;
 }
 
 function parseEnvelope(value: string): Envelope | null {
-	const parts = value.split(":");
-	if (parts.length !== 4) return null;
-	const [salt, iv, tag, data] = [segment(parts[0], SALT_LENGTH), segment(parts[1], IV_LENGTH), segment(parts[2], AUTH_TAG_LENGTH), segment(parts[3])];
-	return salt && iv && tag && data ? { salt, iv, tag, data } : null;
+  const parts = value.split(":");
+  if (parts.length !== 4) return null;
+  const [salt, iv, tag, data] = [segment(parts[0], SALT_LENGTH), segment(parts[1], IV_LENGTH), segment(parts[2], AUTH_TAG_LENGTH), segment(parts[3])];
+  return salt && iv && tag && data ? { salt, iv, tag, data } : null;
 }
 
 function openEnvelope(envelope: Envelope, passphrase: string): string {
-	const decipher = createDecipheriv(ALGORITHM, deriveKey(passphrase, envelope.salt), envelope.iv, { authTagLength: AUTH_TAG_LENGTH });
-	decipher.setAuthTag(envelope.tag);
-	return decipher.update(envelope.data, undefined, "utf8") + decipher.final("utf8");
+  const decipher = createDecipheriv(ALGORITHM, deriveKey(passphrase, envelope.salt), envelope.iv, { authTagLength: AUTH_TAG_LENGTH });
+  decipher.setAuthTag(envelope.tag);
+  return decipher.update(envelope.data, undefined, "utf8") + decipher.final("utf8");
 }
 
 /** True for a value in the envelope encrypt() writes, including the envelope of an empty string. */
 export function isEncrypted(value: string): boolean {
-	return parseEnvelope(value) !== null;
+  return parseEnvelope(value) !== null;
 }
 
 /**
@@ -136,14 +136,14 @@ export function isEncrypted(value: string): boolean {
  * ENCRYPTION_KEY in production is reported as such, not as a refused secret.
  */
 export function decrypt(ciphertext: string, refused?: (problem: StoredSecretProblem) => Error): string {
-	const passphrase = getPassphrase();
-	const envelope = parseEnvelope(ciphertext);
-	if (!envelope) throw refused?.("not-sealed") ?? new StoredSecretError("not-sealed");
-	try {
-		return openEnvelope(envelope, passphrase);
-	} catch {
-		throw refused?.("unreadable") ?? new StoredSecretError("unreadable");
-	}
+  const passphrase = getPassphrase();
+  const envelope = parseEnvelope(ciphertext);
+  if (!envelope) throw refused?.("not-sealed") ?? new StoredSecretError("not-sealed");
+  try {
+    return openEnvelope(envelope, passphrase);
+  } catch {
+    throw refused?.("unreadable") ?? new StoredSecretError("unreadable");
+  }
 }
 
 // compat(remove by 2027-06-30): ciphertext written before the salted envelope (2026-07-24): three segments, key derived with this fixed salt.
@@ -151,15 +151,15 @@ export function decrypt(ciphertext: string, refused?: (problem: StoredSecretProb
 const LEGACY_SALT = "salt-vps-platform";
 
 function parseLegacyEnvelope(value: string): Envelope | null {
-	const parts = value.split(":");
-	if (parts.length !== 3) return null;
-	const [iv, tag, data] = [segment(parts[0], IV_LENGTH), segment(parts[1], AUTH_TAG_LENGTH), segment(parts[2])];
-	return iv && tag && data ? { salt: LEGACY_SALT, iv, tag, data } : null;
+  const parts = value.split(":");
+  if (parts.length !== 3) return null;
+  const [iv, tag, data] = [segment(parts[0], IV_LENGTH), segment(parts[1], AUTH_TAG_LENGTH), segment(parts[2])];
+  return iv && tag && data ? { salt: LEGACY_SALT, iv, tag, data } : null;
 }
 
 /** True for three-segment ciphertext of a release before the salted envelope. */
 export function isLegacyEnvelope(value: string): boolean {
-	return parseLegacyEnvelope(value) !== null;
+  return parseLegacyEnvelope(value) !== null;
 }
 
 /**
@@ -169,15 +169,15 @@ export function isLegacyEnvelope(value: string): boolean {
  * An envelope with no ciphertext is an empty string whatever key sealed it (GCM keeps the length).
  */
 export function openIncomingSecret(value: string, refused?: (problem: StoredSecretProblem) => Error): string {
-	const envelope = parseEnvelope(value) ?? parseLegacyEnvelope(value);
-	if (!envelope) return value;
-	if (envelope.data.length === 0) return "";
-	const passphrase = getPassphrase();
-	try {
-		return openEnvelope(envelope, passphrase);
-	} catch {
-		throw refused?.("unreadable") ?? new StoredSecretError("unreadable");
-	}
+  const envelope = parseEnvelope(value) ?? parseLegacyEnvelope(value);
+  if (!envelope) return value;
+  if (envelope.data.length === 0) return "";
+  const passphrase = getPassphrase();
+  try {
+    return openEnvelope(envelope, passphrase);
+  } catch {
+    throw refused?.("unreadable") ?? new StoredSecretError("unreadable");
+  }
 }
 
 /**
@@ -185,5 +185,5 @@ export function openIncomingSecret(value: string, refused?: (problem: StoredSecr
  * is installed), three-segment ciphertext is opened with this installation's key and sealed again, plain text is sealed.
  */
 export function sealIncomingSecret(value: string): string {
-	return isEncrypted(value) ? value : encrypt(openIncomingSecret(value));
+  return isEncrypted(value) ? value : encrypt(openIncomingSecret(value));
 }

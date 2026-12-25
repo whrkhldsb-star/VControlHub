@@ -21,25 +21,25 @@ export const REMEMBERED_OPENINGS = 64;
 
 /** The openings of the last 24 hours with this one last, at most {@link REMEMBERED_OPENINGS}. */
 export function rememberOpening(previous: readonly Date[], now: Date): Date[] {
-	return [...previous.filter((at) => at.getTime() > now.getTime() - DAY_MS), now].slice(-REMEMBERED_OPENINGS);
+  return [...previous.filter((at) => at.getTime() > now.getTime() - DAY_MS), now].slice(-REMEMBERED_OPENINGS);
 }
 
 /** How often the incident opened within the 24 hours before `now`. */
 export function openingsWithinDay(openings: readonly Date[], now: Date): number {
-	return openings.filter((at) => at.getTime() > now.getTime() - DAY_MS && at.getTime() <= now.getTime()).length;
+  return openings.filter((at) => at.getTime() > now.getTime() - DAY_MS && at.getTime() <= now.getTime()).length;
 }
 
 /** For the n-th opening within 24 hours: whether it pushes nothing outside the site, and whether it is the last that does. */
 export function openingPushes(count: number, limit: number): { held: boolean; last: boolean } {
-	if (!(limit > 0)) return { held: false, last: false };
-	return { held: count > limit, last: count === limit };
+  if (!(limit > 0)) return { held: false, last: false };
+  return { held: count > limit, last: count === limit };
 }
 
 /** The channels an opening or its recovery is sent to: a held one keeps the in-app notice and the webhook. */
 export function channelsOfOpening(channels: string[], held: boolean): string[] {
-	return held ? channels.filter((channel) => !isPlatformChannel(channel)) : channels;
+  return held ? channels.filter((channel) => !isPlatformChannel(channel)) : channels;
 }
 
 export function repeatPushLimit(): Promise<number> {
-	return getRuntimeSettingNumber("alerts.repeatPushLimit");
+  return getRuntimeSettingNumber("alerts.repeatPushLimit");
 }

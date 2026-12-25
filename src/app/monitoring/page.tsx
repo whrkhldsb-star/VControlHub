@@ -5,6 +5,6 @@ export const dynamic = "force-dynamic";
 
 /** Resources of the machine running VControlHub: platform administrators only. */
 export default async function MonitoringPage() {
-	await requirePlatformAdminPage({ redirectTo: "/monitoring" });
-	return <MonitoringPageClient />;
+  await requirePlatformAdminPage({ redirectTo: "/monitoring" });
+  return <MonitoringPageClient />;
 }

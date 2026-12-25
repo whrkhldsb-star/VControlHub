@@ -33,55 +33,55 @@ import { currentCopyLocale } from "./api-copy";
 import { makeT } from "./make-t";
 
 const fileActionCopy = (files: Record<string, string>, storage: Record<string, string>, shares: Record<string, string>) => Object.fromEntries([
-	...Object.entries(files).filter(([key]) => key.startsWith("filesPage.move.") ||
-		key === "filesPage.syncJobs.previewChanged" || key === "filesPage.syncJobs.lossStopped"),
-	...Object.entries(storage).filter(([key]) => key.startsWith("storagePage.action.")),
-	...Object.entries(shares).filter(([key]) => key === "sharesPage.purge.changed"),
+  ...Object.entries(files).filter(([key]) => key.startsWith("filesPage.move.") ||
+    key === "filesPage.syncJobs.previewChanged" || key === "filesPage.syncJobs.lossStopped"),
+  ...Object.entries(storage).filter(([key]) => key.startsWith("storagePage.action.")),
+  ...Object.entries(shares).filter(([key]) => key === "sharesPage.purge.changed"),
 ]);
 // The task centre's failure summary names a job by its type, as the page's badges do, and its search knows a task by the words on the page.
 const taskCopy = (operationTasks: Record<string, string>, common: Record<string, string>) => Object.fromEntries([
-	...Object.entries(operationTasks).filter(([key]) => /^operationTasks\.job(Type|Title)\./.test(key)),
-	...Object.entries(common).filter(([key]) => /^common\.(requestTitle\.|(database|file|full)Backup$)/.test(key)),
+  ...Object.entries(operationTasks).filter(([key]) => /^operationTasks\.job(Type|Title)\./.test(key)),
+  ...Object.entries(common).filter(([key]) => /^common\.(requestTitle\.|(database|file|full)Backup$)/.test(key)),
 ]);
 // A refused setting is named as the settings page labels it, and an offsite field's problem as the form says it.
 const settingsFieldCopy = (settings: Record<string, string>) => Object.fromEntries(
-	Object.entries(settings).filter(([key]) => /^settingsClient\.(field\..+\.label|schema\.section\..+\.title)$/.test(key) || key.startsWith("settingsClient.validate.offsite.")),
+  Object.entries(settings).filter(([key]) => /^settingsClient\.(field\..+\.label|schema\.section\..+\.title)$/.test(key) || key.startsWith("settingsClient.validate.offsite.")),
 );
 const auditChainTargetCopy = (audit: Record<string, string>) => Object.fromEntries(
-	Object.entries(audit).filter(([key]) => key.startsWith("audit.chain.target.")),
+  Object.entries(audit).filter(([key]) => key.startsWith("audit.chain.target.")),
 );
 // An alert message writes a value with its unit as the rule's card does, and why a host does not answer as the node status page does.
 const alertMessageCopy = (alertRules: Record<string, string>, vpsStatus: Record<string, string>) => Object.fromEntries([
-	...Object.entries(alertRules).filter(([key]) => key.startsWith("alertRulesPage.value.")),
-	...Object.entries(vpsStatus).filter(([key]) => key.startsWith("vpsStatusPage.error.reason.") || key === "vpsStatusPage.error.unknownReason"),
+  ...Object.entries(alertRules).filter(([key]) => key.startsWith("alertRulesPage.value.")),
+  ...Object.entries(vpsStatus).filter(([key]) => key.startsWith("vpsStatusPage.error.reason.") || key === "vpsStatusPage.error.unknownReason"),
 ]);
 
 const zh: Record<string, string> = {
-	...fileActionCopy(filesZh, storageZh, sharesZh),
-	...taskCopy(operationTasksZh, commonZh),
-	...auditChainTargetCopy(auditZh),
-	...alertMessageCopy(alertRulesPageZh, vpsStatusPageZh),
-	...settingsFieldCopy(settingsPageZh),
-	...aiChatApiZh, ...apiCommonZh, ...backendServicesZh, ...downloadsApiZh,
-	...downloadsPageZh, ...openApiSpecZh, ...serversDetectOsApiZh,
-	...serversFileProxyApiZh, ...serversReloadApiZh, ...shareTokenApiZh,
-	...vpsBackupApiZh,
-	...storageHardeningZh, ...sshHardeningZh, ...opsHardeningZh, ...publicStatusApiZh, ...storedSentencesZh,
-	...mcpApiZh, ...apiCopyZh,
+  ...fileActionCopy(filesZh, storageZh, sharesZh),
+  ...taskCopy(operationTasksZh, commonZh),
+  ...auditChainTargetCopy(auditZh),
+  ...alertMessageCopy(alertRulesPageZh, vpsStatusPageZh),
+  ...settingsFieldCopy(settingsPageZh),
+  ...aiChatApiZh, ...apiCommonZh, ...backendServicesZh, ...downloadsApiZh,
+  ...downloadsPageZh, ...openApiSpecZh, ...serversDetectOsApiZh,
+  ...serversFileProxyApiZh, ...serversReloadApiZh, ...shareTokenApiZh,
+  ...vpsBackupApiZh,
+  ...storageHardeningZh, ...sshHardeningZh, ...opsHardeningZh, ...publicStatusApiZh, ...storedSentencesZh,
+  ...mcpApiZh, ...apiCopyZh,
 };
 
 const en: Record<string, string> = {
-	...fileActionCopy(filesEn, storageEn, sharesEn),
-	...taskCopy(operationTasksEn, commonEn),
-	...auditChainTargetCopy(auditEn),
-	...alertMessageCopy(alertRulesPageEn, vpsStatusPageEn),
-	...settingsFieldCopy(settingsPageEn),
-	...aiChatApiEn, ...apiCommonEn, ...backendServicesEn, ...downloadsApiEn,
-	...downloadsPageEn, ...openApiSpecEn, ...serversDetectOsApiEn,
-	...serversFileProxyApiEn, ...serversReloadApiEn, ...shareTokenApiEn,
-	...vpsBackupApiEn,
-	...storageHardeningEn, ...sshHardeningEn, ...opsHardeningEn, ...publicStatusApiEn, ...storedSentencesEn,
-	...mcpApiEn, ...apiCopyEn,
+  ...fileActionCopy(filesEn, storageEn, sharesEn),
+  ...taskCopy(operationTasksEn, commonEn),
+  ...auditChainTargetCopy(auditEn),
+  ...alertMessageCopy(alertRulesPageEn, vpsStatusPageEn),
+  ...settingsFieldCopy(settingsPageEn),
+  ...aiChatApiEn, ...apiCommonEn, ...backendServicesEn, ...downloadsApiEn,
+  ...downloadsPageEn, ...openApiSpecEn, ...serversDetectOsApiEn,
+  ...serversFileProxyApiEn, ...serversReloadApiEn, ...shareTokenApiEn,
+  ...vpsBackupApiEn,
+  ...storageHardeningEn, ...sshHardeningEn, ...opsHardeningEn, ...publicStatusApiEn, ...storedSentencesEn,
+  ...mcpApiEn, ...apiCopyEn,
 };
 
 export const serviceTranslations: Record<Locale, Record<string, string>> = { zh, en };
@@ -99,8 +99,8 @@ const translate = makeT(serviceTranslations);
  * until that is known. An explicit locale argument always wins.
  */
 export const t: typeof translate = (key, localeOrVars, maybeVars) =>
-	typeof localeOrVars === "string"
-		? translate(key, localeOrVars, maybeVars)
-		: translate(key, currentCopyLocale() ?? "zh", localeOrVars ?? maybeVars);
+  typeof localeOrVars === "string"
+    ? translate(key, localeOrVars, maybeVars)
+    : translate(key, currentCopyLocale() ?? "zh", localeOrVars ?? maybeVars);
 
 export type { Locale } from "./core";

@@ -24,11 +24,11 @@ export type TerminalBufferType = "normal" | "alternate";
 
 /** The bytes that return a terminal to the modes a new shell expects. */
 export function terminalModeResetSequence(activeBuffer: TerminalBufferType): string {
-	return (activeBuffer === "alternate" ? LEAVE_ALTERNATE_SCREEN : "") + MOUSE_TRACKING_OFF + SOFT_RESET;
+  return (activeBuffer === "alternate" ? LEAVE_ALTERNATE_SCREEN : "") + MOUSE_TRACKING_OFF + SOFT_RESET;
 }
 
 type ResettableTerminal = Pick<Terminal, "write"> & {
-	readonly buffer: { readonly active: { readonly type: TerminalBufferType } };
+  readonly buffer: { readonly active: { readonly type: TerminalBufferType } };
 };
 
 /**
@@ -37,7 +37,7 @@ type ResettableTerminal = Pick<Terminal, "write"> & {
  * normal screen and its scrollback as they were before the program started.
  */
 export function resetTerminalModes(term: ResettableTerminal) {
-	term.write(terminalModeResetSequence(term.buffer.active.type));
+  term.write(terminalModeResetSequence(term.buffer.active.type));
 }
 
 const SGR_MOUSE_REPORT = /\x1b\[<(\d{1,4};\d{1,4};\d{1,4}[Mm])/g;
@@ -54,34 +54,34 @@ const MAX_REMEMBERED_REPORTS = 32;
  * and tracking can be switched off before the wheel floods the prompt.
  */
 export function createMouseEchoGuard(now: () => number = Date.now) {
-	const sent: Array<{ tail: string; at: number }> = [];
-	let recentOutput = "";
-	const forgetOld = () => {
-		const cutoff = now() - REPORT_MEMORY_MS;
-		while (sent.length > 0 && (sent[0]!.at < cutoff || sent.length > MAX_REMEMBERED_REPORTS)) sent.shift();
-	};
-	return {
-		/** Note the mouse reports in input about to be sent. */
-		input(data: string) {
-			if (!data.includes("\x1b[<")) return;
-			for (const match of data.matchAll(SGR_MOUSE_REPORT)) sent.push({ tail: match[1]!, at: now() });
-			forgetOld();
-		},
-		/** True when this output echoes a report sent moments ago as plain text. */
-		echoed(output: Uint8Array): boolean {
-			forgetOld();
-			if (sent.length === 0) {
-				recentOutput = "";
-				return false;
-			}
-			// Reports are ASCII; a byte-wise view is enough and survives split characters.
-			let text = "";
-			for (let index = 0; index < output.length; index += 1) text += String.fromCharCode(output[index]!);
-			recentOutput = (recentOutput + text).replace(ESCAPE_SEQUENCE, "").slice(-256);
-			if (!sent.some((report) => recentOutput.includes(report.tail))) return false;
-			sent.length = 0;
-			recentOutput = "";
-			return true;
-		},
-	};
+  const sent: Array<{ tail: string; at: number }> = [];
+  let recentOutput = "";
+  const forgetOld = () => {
+    const cutoff = now() - REPORT_MEMORY_MS;
+    while (sent.length > 0 && (sent[0]!.at < cutoff || sent.length > MAX_REMEMBERED_REPORTS)) sent.shift();
+  };
+  return {
+    /** Note the mouse reports in input about to be sent. */
+    input(data: string) {
+      if (!data.includes("\x1b[<")) return;
+      for (const match of data.matchAll(SGR_MOUSE_REPORT)) sent.push({ tail: match[1]!, at: now() });
+      forgetOld();
+    },
+    /** True when this output echoes a report sent moments ago as plain text. */
+    echoed(output: Uint8Array): boolean {
+      forgetOld();
+      if (sent.length === 0) {
+        recentOutput = "";
+        return false;
+      }
+      // Reports are ASCII; a byte-wise view is enough and survives split characters.
+      let text = "";
+      for (let index = 0; index < output.length; index += 1) text += String.fromCharCode(output[index]!);
+      recentOutput = (recentOutput + text).replace(ESCAPE_SEQUENCE, "").slice(-256);
+      if (!sent.some((report) => recentOutput.includes(report.tail))) return false;
+      sent.length = 0;
+      recentOutput = "";
+      return true;
+    },
+  };
 }

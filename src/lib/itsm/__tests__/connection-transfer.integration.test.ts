@@ -12,21 +12,21 @@ import { assertDisposableTestDatabase } from "@/test/assert-test-db";
  * "ITSM connection not found" (and the route skipped its audit).
  */
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("ITSM connection transfer (PostgreSQL)", () => {
-	const prefix = `itsm-move-${randomUUID().slice(0, 8)}`;
-	let connectionId: string;
+  const prefix = `itsm-move-${randomUUID().slice(0, 8)}`;
+  let connectionId: string;
 
-	beforeAll(async () => {
-		assertDisposableTestDatabase();
-		await prisma.team.createMany({ data: [{ id: `${prefix}-a`, name: `${prefix}-a`, slug: `${prefix}-a` }, { id: `${prefix}-b`, name: `${prefix}-b`, slug: `${prefix}-b` }] });
-		const connection = await prisma.itsmConnection.create({
-			data: { name: prefix, provider: "webhook", direction: "inbound", enabled: true, credentialsEnc: JSON.stringify({ webhookSecret: "s" }), config: {}, teamId: `${prefix}-a` },
-		});
-		connectionId = connection.id;
-	});
+  beforeAll(async () => {
+    assertDisposableTestDatabase();
+    await prisma.team.createMany({ data: [{ id: `${prefix}-a`, name: `${prefix}-a`, slug: `${prefix}-a` }, { id: `${prefix}-b`, name: `${prefix}-b`, slug: `${prefix}-b` }] });
+    const connection = await prisma.itsmConnection.create({
+      data: { name: prefix, provider: "webhook", direction: "inbound", enabled: true, credentialsEnc: JSON.stringify({ webhookSecret: "s" }), config: {}, teamId: `${prefix}-a` },
+    });
+    connectionId = connection.id;
+  });
 
-	it("keeps the original connection and secret with their customer", async () => {
-		const admin = { userId: "admin", roles: ["admin" as const], currentTeamId: `${prefix}-a` };
-		await expect(updateItsmConnection(connectionId, { teamId: `${prefix}-b` }, admin)).rejects.toThrow();
-		expect((await prisma.itsmConnection.findUniqueOrThrow({ where: { id: connectionId } })).teamId).toBe(`${prefix}-a`);
-	});
+  it("keeps the original connection and secret with their customer", async () => {
+    const admin = { userId: "admin", roles: ["admin" as const], currentTeamId: `${prefix}-a` };
+    await expect(updateItsmConnection(connectionId, { teamId: `${prefix}-b` }, admin)).rejects.toThrow();
+    expect((await prisma.itsmConnection.findUniqueOrThrow({ where: { id: connectionId } })).teamId).toBe(`${prefix}-a`);
+  });
 });

@@ -32,16 +32,16 @@ type Column = { table: string; column: string; id: string; shape: Shape };
 
 /** Every column whose secrets a release before this one may have stored in another form. */
 const COLUMNS: readonly Column[] = [
-	{ table: "servers", column: "password", id: "id", shape: "server-password" },
-	{ table: "servers", column: "rdpPassword", id: "id", shape: "envelope" },
-	{ table: "SshKey", column: "privateKey", id: "id", shape: "envelope" },
-	{ table: "SshKey", column: "passphrase", id: "id", shape: "envelope" },
-	{ table: "User", column: "twoFactorSecret", id: "id", shape: "envelope" },
-	{ table: "ai_providers", column: "apiKey", id: "id", shape: "envelope" },
-	{ table: "cloud_billing_accounts", column: "credentialsEnc", id: "id", shape: "envelope" },
-	{ table: "itsm_connections", column: "credentialsEnc", id: "id", shape: "envelope" },
-	// Only the rows isSensitiveKey names: the keys toStoredValue seals.
-	{ table: "settings", column: "value", id: "key", shape: "setting" },
+  { table: "servers", column: "password", id: "id", shape: "server-password" },
+  { table: "servers", column: "rdpPassword", id: "id", shape: "envelope" },
+  { table: "SshKey", column: "privateKey", id: "id", shape: "envelope" },
+  { table: "SshKey", column: "passphrase", id: "id", shape: "envelope" },
+  { table: "User", column: "twoFactorSecret", id: "id", shape: "envelope" },
+  { table: "ai_providers", column: "apiKey", id: "id", shape: "envelope" },
+  { table: "cloud_billing_accounts", column: "credentialsEnc", id: "id", shape: "envelope" },
+  { table: "itsm_connections", column: "credentialsEnc", id: "id", shape: "envelope" },
+  // Only the rows isSensitiveKey names: the keys toStoredValue seals.
+  { table: "settings", column: "value", id: "key", shape: "setting" },
 ];
 const ITSM_CONFIG = "itsm_connections.config";
 
@@ -54,10 +54,10 @@ const envelopeOf = (column: Column, value: string) => column.shape === "server-p
 
 /** The value this release stores for one that needs work; it throws when older ciphertext does not open. */
 function sealed(column: Column, value: string): string {
-	if (column.shape === "server-password") return sealIncomingServerPassword(value);
-	if (column.shape === "envelope") return sealIncomingSecret(value);
-	const plain = openIncomingSecret(value);
-	return plain === "" ? "" : encrypt(plain);
+  if (column.shape === "server-password") return sealIncomingServerPassword(value);
+  if (column.shape === "envelope") return sealIncomingSecret(value);
+  const plain = openIncomingSecret(value);
+  return plain === "" ? "" : encrypt(plain);
 }
 
 type Found = { column: Column; id: string; value: string };
@@ -69,42 +69,42 @@ const quote = (name: string) => `"${name}"`;
 const label = (column: Column) => `${column.table}.${column.column}`;
 
 async function* scanRows<Row extends { id: string }>(db: SqlClient, select: (after: string) => [string, unknown[]]) {
-	let after = "";
-	for (;;) {
-		const [text, values] = select(after);
-		const { rows } = await db.query<Row>(text, values);
-		yield* rows;
-		if (rows.length < PAGE) return;
-		after = rows.at(-1)!.id;
-	}
+  let after = "";
+  for (;;) {
+    const [text, values] = select(after);
+    const { rows } = await db.query<Row>(text, values);
+    yield* rows;
+    if (rows.length < PAGE) return;
+    after = rows.at(-1)!.id;
+  }
 }
 
 async function scan(db: SqlClient): Promise<Plan> {
-	const plan: Plan = { verify: [], work: [], moves: [] };
-	for await (const row of scanRows<{ id: string; config: Prisma.JsonValue; credentials: string }>(db, after => [
-		`SELECT id, config, "credentialsEnc" AS credentials FROM itsm_connections WHERE id > $1 ORDER BY id LIMIT ${PAGE}`, [after],
-	])) {
-		if (moveConfigSecretsIntoCredentials(row.config, {})) plan.moves.push(row);
-	}
-	// A connection whose config moves gets its credentials opened and sealed with the move.
-	const moving = new Set(plan.moves.map(move => move.id));
-	for (const column of COLUMNS) {
-		const { table, id } = column;
-		for await (const row of scanRows<{ id: string; value: string }>(db, after => [
-			`SELECT ${quote(id)} AS id, ${quote(column.column)} AS value FROM ${quote(table)}
-			 WHERE ${quote(column.column)} <> '' AND ${quote(id)} > $1 ORDER BY ${quote(id)} LIMIT ${PAGE}`, [after],
-		])) {
-			if (column.shape === "setting" && !isSensitiveKey(row.id)) continue;
-			if (table === "itsm_connections" && moving.has(row.id)) continue;
-			const found = { column, ...row };
-			const envelope = envelopeOf(column, row.value);
-			// GCM keeps the length: an envelope without ciphertext is an empty string, whatever key sealed it.
-			if (!isEncrypted(envelope)) plan.work.push(found);
-			else if (!envelope.endsWith(":")) plan.verify.push(found);
-			else if (column.shape === "setting") plan.work.push(found);
-		}
-	}
-	return plan;
+  const plan: Plan = { verify: [], work: [], moves: [] };
+  for await (const row of scanRows<{ id: string; config: Prisma.JsonValue; credentials: string }>(db, after => [
+    `SELECT id, config, "credentialsEnc" AS credentials FROM itsm_connections WHERE id > $1 ORDER BY id LIMIT ${PAGE}`, [after],
+  ])) {
+    if (moveConfigSecretsIntoCredentials(row.config, {})) plan.moves.push(row);
+  }
+  // A connection whose config moves gets its credentials opened and sealed with the move.
+  const moving = new Set(plan.moves.map(move => move.id));
+  for (const column of COLUMNS) {
+    const { table, id } = column;
+    for await (const row of scanRows<{ id: string; value: string }>(db, after => [
+      `SELECT ${quote(id)} AS id, ${quote(column.column)} AS value FROM ${quote(table)}
+       WHERE ${quote(column.column)} <> '' AND ${quote(id)} > $1 ORDER BY ${quote(id)} LIMIT ${PAGE}`, [after],
+    ])) {
+      if (column.shape === "setting" && !isSensitiveKey(row.id)) continue;
+      if (table === "itsm_connections" && moving.has(row.id)) continue;
+      const found = { column, ...row };
+      const envelope = envelopeOf(column, row.value);
+      // GCM keeps the length: an envelope without ciphertext is an empty string, whatever key sealed it.
+      if (!isEncrypted(envelope)) plan.work.push(found);
+      else if (!envelope.endsWith(":")) plan.verify.push(found);
+      else if (column.shape === "setting") plan.work.push(found);
+    }
+  }
+  return plan;
 }
 
 type Rewrite = { column: Column; id: string; prev: string; next: string; legacy: boolean };
@@ -112,110 +112,110 @@ type MoveRewrite = { id: string; prev: string; next: string; prevConfig: string;
 
 /** Open what has to open and compute every new value; nothing is written when anything fails. */
 function prepare(plan: Plan, firstRound: boolean): { rewrites: Rewrite[]; moves: MoveRewrite[] } {
-	const failures: Failure[] = [];
-	for (const { column, id, value } of plan.verify) {
-		try {
-			decrypt(envelopeOf(column, value));
-		} catch {
-			failures.push({ at: label(column), id, reason: "sealed under another key, or damaged" });
-		}
-	}
-	const rewrites: Rewrite[] = [];
-	for (const { column, id, value } of plan.work) {
-		const legacy = isLegacyEnvelope(envelopeOf(column, value));
-		try {
-			rewrites.push({ column, id, prev: value, next: sealed(column, value), legacy });
-		} catch {
-			failures.push({ at: label(column), id, reason: "three-segment ciphertext (written before 2026-07-24) under another key, or damaged" });
-		}
-	}
-	const moves: MoveRewrite[] = [];
-	for (const { id, config, credentials } of plan.moves) {
-		let open: Record<string, unknown> = {};
-		if (credentials) {
-			try {
-				const parsed: unknown = JSON.parse(openIncomingSecret(credentials));
-				if (!isRecord(parsed)) throw new TypeError("not a credentials object");
-				open = parsed;
-			} catch {
-				failures.push({ at: "itsm_connections.credentialsEnc", id, reason: "does not open as a credentials object" });
-				continue;
-			}
-		}
-		const moved = moveConfigSecretsIntoCredentials(config, open)!;
-		moves.push({ id, prev: credentials, next: encryptJsonCredentials(moved.credentials), prevConfig: JSON.stringify(config), nextConfig: JSON.stringify(moved.config) });
-	}
-	if (failures.length) throw new Error(refusal(failures, firstRound));
-	return { rewrites, moves };
+  const failures: Failure[] = [];
+  for (const { column, id, value } of plan.verify) {
+    try {
+      decrypt(envelopeOf(column, value));
+    } catch {
+      failures.push({ at: label(column), id, reason: "sealed under another key, or damaged" });
+    }
+  }
+  const rewrites: Rewrite[] = [];
+  for (const { column, id, value } of plan.work) {
+    const legacy = isLegacyEnvelope(envelopeOf(column, value));
+    try {
+      rewrites.push({ column, id, prev: value, next: sealed(column, value), legacy });
+    } catch {
+      failures.push({ at: label(column), id, reason: "three-segment ciphertext (written before 2026-07-24) under another key, or damaged" });
+    }
+  }
+  const moves: MoveRewrite[] = [];
+  for (const { id, config, credentials } of plan.moves) {
+    let open: Record<string, unknown> = {};
+    if (credentials) {
+      try {
+        const parsed: unknown = JSON.parse(openIncomingSecret(credentials));
+        if (!isRecord(parsed)) throw new TypeError("not a credentials object");
+        open = parsed;
+      } catch {
+        failures.push({ at: "itsm_connections.credentialsEnc", id, reason: "does not open as a credentials object" });
+        continue;
+      }
+    }
+    const moved = moveConfigSecretsIntoCredentials(config, open)!;
+    moves.push({ id, prev: credentials, next: encryptJsonCredentials(moved.credentials), prevConfig: JSON.stringify(config), nextConfig: JSON.stringify(moved.config) });
+  }
+  if (failures.length) throw new Error(refusal(failures, firstRound));
+  return { rewrites, moves };
 }
 
 function refusal(failures: Failure[], firstRound: boolean) {
-	const listed = failures.slice(0, LISTED_FAILURES).map(failure => `  ${failure.at} id=${failure.id}: ${failure.reason}`);
-	if (failures.length > LISTED_FAILURES) listed.push(`  … and ${failures.length - LISTED_FAILURES} more`);
-	return [
-		`${failures.length} stored secret(s) do not open with this installation's ENCRYPTION_KEY, so ${firstRound ? "no" : "no further"} stored secret was changed:`,
-		...listed,
-		"Left as they are they would stay unreadable for good: this release does not open three-segment ciphertext, and sealing the",
-		"other values now could seal them under a key the services do not use. Set ENCRYPTION_KEY to the key that sealed them, or enter",
-		"these credentials again (or delete them) in the release that is still installed, then run the release migration again.",
-	].join("\n");
+  const listed = failures.slice(0, LISTED_FAILURES).map(failure => `  ${failure.at} id=${failure.id}: ${failure.reason}`);
+  if (failures.length > LISTED_FAILURES) listed.push(`  … and ${failures.length - LISTED_FAILURES} more`);
+  return [
+    `${failures.length} stored secret(s) do not open with this installation's ENCRYPTION_KEY, so ${firstRound ? "no" : "no further"} stored secret was changed:`,
+    ...listed,
+    "Left as they are they would stay unreadable for good: this release does not open three-segment ciphertext, and sealing the",
+    "other values now could seal them under a key the services do not use. Set ENCRYPTION_KEY to the key that sealed them, or enter",
+    "these credentials again (or delete them) in the release that is still installed, then run the release migration again.",
+  ].join("\n");
 }
 
 type Tally = { sealed: number; resealed: number; cleared: number; moved: number };
 
 function tally(tallies: Map<string, Tally>, at: string): Tally {
-	let entry = tallies.get(at);
-	if (!entry) tallies.set(at, entry = { sealed: 0, resealed: 0, cleared: 0, moved: 0 });
-	return entry;
+  let entry = tallies.get(at);
+  if (!entry) tallies.set(at, entry = { sealed: 0, resealed: 0, cleared: 0, moved: 0 });
+  return entry;
 }
 
 function chunks<T>(items: T[]): T[][] {
-	return Array.from({ length: Math.ceil(items.length / BATCH) }, (_, index) => items.slice(index * BATCH, (index + 1) * BATCH));
+  return Array.from({ length: Math.ceil(items.length / BATCH) }, (_, index) => items.slice(index * BATCH, (index + 1) * BATCH));
 }
 
 /** Rewrite in batches; a row whose value changed since it was read is left alone and counted as missed. */
 async function write(db: SqlClient, prepared: ReturnType<typeof prepare>, tallies: Map<string, Tally>): Promise<number> {
-	let missed = 0;
-	for (const batch of chunks(prepared.moves)) {
-		const { rows } = await db.query<{ id: string }>(
-			`UPDATE itsm_connections AS t SET config = u.next_config::jsonb, "credentialsEnc" = u.next
-			 FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[]) AS u(id, prev, next, prev_config, next_config)
-			 WHERE t.id = u.id AND t."credentialsEnc" = u.prev AND t.config = u.prev_config::jsonb RETURNING t.id`,
-			[batch.map(move => move.id), batch.map(move => move.prev), batch.map(move => move.next), batch.map(move => move.prevConfig), batch.map(move => move.nextConfig)],
-		);
-		tally(tallies, ITSM_CONFIG).moved += rows.length;
-		missed += batch.length - rows.length;
-	}
-	for (const column of COLUMNS) {
-		for (const batch of chunks(prepared.rewrites.filter(rewrite => rewrite.column === column))) {
-			const { rows } = await db.query<{ id: string }>(
-				`UPDATE ${quote(column.table)} AS t SET ${quote(column.column)} = u.next
-				 FROM unnest($1::text[], $2::text[], $3::text[]) AS u(id, prev, next)
-				 WHERE t.${quote(column.id)} = u.id AND t.${quote(column.column)} = u.prev RETURNING t.${quote(column.id)} AS id`,
-				[batch.map(rewrite => rewrite.id), batch.map(rewrite => rewrite.prev), batch.map(rewrite => rewrite.next)],
-			);
-			const done = new Set(rows.map(row => row.id));
-			for (const rewrite of batch) {
-				if (!done.has(rewrite.id)) continue;
-				const entry = tally(tallies, label(column));
-				if (rewrite.next === "") entry.cleared += 1;
-				else if (rewrite.legacy) entry.resealed += 1;
-				else entry.sealed += 1;
-			}
-			missed += batch.length - rows.length;
-		}
-	}
-	return missed;
+  let missed = 0;
+  for (const batch of chunks(prepared.moves)) {
+    const { rows } = await db.query<{ id: string }>(
+      `UPDATE itsm_connections AS t SET config = u.next_config::jsonb, "credentialsEnc" = u.next
+       FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[]) AS u(id, prev, next, prev_config, next_config)
+       WHERE t.id = u.id AND t."credentialsEnc" = u.prev AND t.config = u.prev_config::jsonb RETURNING t.id`,
+      [batch.map(move => move.id), batch.map(move => move.prev), batch.map(move => move.next), batch.map(move => move.prevConfig), batch.map(move => move.nextConfig)],
+    );
+    tally(tallies, ITSM_CONFIG).moved += rows.length;
+    missed += batch.length - rows.length;
+  }
+  for (const column of COLUMNS) {
+    for (const batch of chunks(prepared.rewrites.filter(rewrite => rewrite.column === column))) {
+      const { rows } = await db.query<{ id: string }>(
+        `UPDATE ${quote(column.table)} AS t SET ${quote(column.column)} = u.next
+         FROM unnest($1::text[], $2::text[], $3::text[]) AS u(id, prev, next)
+         WHERE t.${quote(column.id)} = u.id AND t.${quote(column.column)} = u.prev RETURNING t.${quote(column.id)} AS id`,
+        [batch.map(rewrite => rewrite.id), batch.map(rewrite => rewrite.prev), batch.map(rewrite => rewrite.next)],
+      );
+      const done = new Set(rows.map(row => row.id));
+      for (const rewrite of batch) {
+        if (!done.has(rewrite.id)) continue;
+        const entry = tally(tallies, label(column));
+        if (rewrite.next === "") entry.cleared += 1;
+        else if (rewrite.legacy) entry.resealed += 1;
+        else entry.sealed += 1;
+      }
+      missed += batch.length - rows.length;
+    }
+  }
+  return missed;
 }
 
 function describe(at: string, entry: Tally) {
-	const parts = [
-		entry.sealed && `${entry.sealed} sealed from plain text`,
-		entry.resealed && `${entry.resealed} sealed again from three-segment ciphertext`,
-		entry.cleared && `${entry.cleared} empty secret(s) cleared`,
-		entry.moved && `${entry.moved} webhook URL or private header set(s) moved into the sealed credentials`,
-	].filter(Boolean);
-	return `${at}: ${parts.join(", ")}`;
+  const parts = [
+    entry.sealed && `${entry.sealed} sealed from plain text`,
+    entry.resealed && `${entry.resealed} sealed again from three-segment ciphertext`,
+    entry.cleared && `${entry.cleared} empty secret(s) cleared`,
+    entry.moved && `${entry.moved} webhook URL or private header set(s) moved into the sealed credentials`,
+  ].filter(Boolean);
+  return `${at}: ${parts.join(", ")}`;
 }
 
 export type SealSummary = Record<string, Tally>;
@@ -225,8 +225,8 @@ export type SealSummary = Record<string, Tally>;
  * snapshots the database first when there are any, also when it has no migration to apply.
  */
 export async function pendingStoredSecrets(db: SqlClient): Promise<number> {
-	const plan = await scan(db);
-	return plan.work.length + plan.moves.length;
+  const plan = await scan(db);
+  return plan.work.length + plan.moves.length;
 }
 
 /**
@@ -234,24 +234,24 @@ export async function pendingStoredSecrets(db: SqlClient): Promise<number> {
  * `env` holds ENCRYPTION_KEY: when there is anything to seal it must be set, never generated for this run.
  */
 export async function sealStoredSecrets(
-	db: SqlClient, log: (line: string) => void = () => {}, env: Readonly<Record<string, string | undefined>> = process.env,
+  db: SqlClient, log: (line: string) => void = () => {}, env: Readonly<Record<string, string | undefined>> = process.env,
 ): Promise<SealSummary> {
-	const tallies = new Map<string, Tally>();
-	for (let round = 1; round <= ROUNDS; round += 1) {
-		const plan = await scan(db);
-		const pending = plan.work.length + plan.moves.length;
-		if (pending === 0) break;
-		if (!env.ENCRYPTION_KEY?.trim()) {
-			throw new Error(`ENCRYPTION_KEY is not set, and ${pending} stored secret(s) need sealing with it. Set ENCRYPTION_KEY to the key this installation's services use, then run the release migration again.`);
-		}
-		const missed = await write(db, prepare(plan, round === 1), tallies);
-		if (missed === 0) break;
-		if (round === ROUNDS) {
-			throw new Error(`${missed} stored secret(s) kept changing while they were sealed. Stop the services that write them, then run the release migration again.`);
-		}
-		log(`${missed} row(s) changed while they were sealed; reading them again`);
-	}
-	for (const [at, entry] of tallies) log(describe(at, entry));
-	if (tallies.size === 0) log("every stored secret is already sealed");
-	return Object.fromEntries(tallies);
+  const tallies = new Map<string, Tally>();
+  for (let round = 1; round <= ROUNDS; round += 1) {
+    const plan = await scan(db);
+    const pending = plan.work.length + plan.moves.length;
+    if (pending === 0) break;
+    if (!env.ENCRYPTION_KEY?.trim()) {
+      throw new Error(`ENCRYPTION_KEY is not set, and ${pending} stored secret(s) need sealing with it. Set ENCRYPTION_KEY to the key this installation's services use, then run the release migration again.`);
+    }
+    const missed = await write(db, prepare(plan, round === 1), tallies);
+    if (missed === 0) break;
+    if (round === ROUNDS) {
+      throw new Error(`${missed} stored secret(s) kept changing while they were sealed. Stop the services that write them, then run the release migration again.`);
+    }
+    log(`${missed} row(s) changed while they were sealed; reading them again`);
+  }
+  for (const [at, entry] of tallies) log(describe(at, entry));
+  if (tallies.size === 0) log("every stored secret is already sealed");
+  return Object.fromEntries(tallies);
 }

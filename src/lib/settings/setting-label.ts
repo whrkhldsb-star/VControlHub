@@ -8,9 +8,9 @@ type Translate = (key: string, vars?: Record<string, string>) => string;
 const SHARED_LABELS = new Set(["smtp", "telegram", "wechat", "qq", "offsite"]);
 
 export function settingLabel(key: string, t: Translate): string {
-	const labelKey = `settingsClient.field.${key}.label`;
-	const label = t(labelKey);
-	if (label === labelKey) return t("backend.settings.thisSetting");
-	const section = key.split(".")[0]!;
-	return SHARED_LABELS.has(section) ? `${t(`settingsClient.schema.section.${section}.title`)} · ${label}` : label;
+  const labelKey = `settingsClient.field.${key}.label`;
+  const label = t(labelKey);
+  if (label === labelKey) return t("backend.settings.thisSetting");
+  const section = key.split(".")[0]!;
+  return SHARED_LABELS.has(section) ? `${t(`settingsClient.schema.section.${section}.title`)} · ${label}` : label;
 }

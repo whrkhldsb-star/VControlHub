@@ -7,21 +7,21 @@
  * success and written COMPLETED/IDLE (false success).
  */
 export function assertSyncRemoteSucceeded(
-	result: { stdout: string; stderr: string; exitCode: number },
-	label: string,
+  result: { stdout: string; stderr: string; exitCode: number },
+  label: string,
 ): void {
-	if (result.exitCode === 0) return;
-	// rsync/tar builders often merge stderr into stdout via `2>&1`
-	const detail = remoteDetail(result);
-	throw new Error(
-		detail
-			? `${label} failed (exit ${result.exitCode}): ${detail}`
-			: `${label} failed (exit ${result.exitCode})`,
-	);
+  if (result.exitCode === 0) return;
+  // rsync/tar builders often merge stderr into stdout via `2>&1`
+  const detail = remoteDetail(result);
+  throw new Error(
+    detail
+      ? `${label} failed (exit ${result.exitCode}): ${detail}`
+      : `${label} failed (exit ${result.exitCode})`,
+  );
 }
 
 export function remoteDetail(result: { stdout: string; stderr: string }): string {
-	return (result.stderr || result.stdout || "").trim().slice(0, 500);
+  return (result.stderr || result.stdout || "").trim().slice(0, 500);
 }
 
 /* ── rsync output parsing ─────────────────────────────────── */
@@ -33,21 +33,21 @@ export function remoteDetail(result: { stdout: string; stderr: string }): string
  * size", not the size of everything at the source ("Total file size").
  */
 export function parseRsyncOutput(output: string) {
-	const stat = (label: string): number | null => {
-		const match = new RegExp(`${label}:\\s*([\\d,.]+)`).exec(output);
-		if (!match) return null;
-		const value = Number.parseInt(match[1]!.replace(/[,.]/g, ""), 10);
-		return Number.isFinite(value) ? value : null;
-	};
-	const totalFiles = stat("Number of files") ?? 0;
-	let transferredFiles = stat("Number of regular files transferred");
-	const totalSize = stat("Total transferred file size") ?? 0;
+  const stat = (label: string): number | null => {
+    const match = new RegExp(`${label}:\\s*([\\d,.]+)`).exec(output);
+    if (!match) return null;
+    const value = Number.parseInt(match[1]!.replace(/[,.]/g, ""), 10);
+    return Number.isFinite(value) ? value : null;
+  };
+  const totalFiles = stat("Number of files") ?? 0;
+  let transferredFiles = stat("Number of regular files transferred");
+  const totalSize = stat("Total transferred file size") ?? 0;
 
-	// No --stats block at all (tar fallback): count lines that look like files.
-	if (transferredFiles === null) {
-		const lines = output.split("\n").filter((l) => l && !l.startsWith("sent ") && !l.startsWith("total ") && !l.startsWith("Number") && !l.startsWith("Total") && !l.startsWith("speedup"));
-		transferredFiles = lines.length;
-	}
+  // No --stats block at all (tar fallback): count lines that look like files.
+  if (transferredFiles === null) {
+    const lines = output.split("\n").filter((l) => l && !l.startsWith("sent ") && !l.startsWith("total ") && !l.startsWith("Number") && !l.startsWith("Total") && !l.startsWith("speedup"));
+    transferredFiles = lines.length;
+  }
 
-	return { totalFiles, transferredFiles, totalSize };
+  return { totalFiles, transferredFiles, totalSize };
 }

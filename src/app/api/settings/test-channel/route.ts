@@ -11,9 +11,9 @@ export const dynamic = "force-dynamic";
 const CHANNEL_TEST_LIMIT = { maxRequests: 6, windowMs: 60_000 };
 
 const testChannelSchema = z.object({
-	channel: z.enum(Object.keys(NOTIFICATION_TEST_KEYS) as NotificationTestChannel[]),
-	/** The section's fields as they stand on the page, saved or not ("***" keeps a stored secret). */
-	values: z.record(z.string(), z.string().max(4096)).default({}),
+  channel: z.enum(Object.keys(NOTIFICATION_TEST_KEYS) as NotificationTestChannel[]),
+  /** The section's fields as they stand on the page, saved or not ("***" keeps a stored secret). */
+  values: z.record(z.string(), z.string().max(4096)).default({}),
 }).strict();
 
 /**
@@ -22,13 +22,13 @@ const testChannelSchema = z.object({
  * the message and why anyone did not.
  */
 export async function POST(request: Request) {
-	return withApiRoute(
-		request,
-		{ permission: "user:manage", rateLimit: CHANNEL_TEST_LIMIT, bodySchema: testChannelSchema },
-		async ({ session, body }) => {
-			const allowed = new Set<string>(NOTIFICATION_TEST_KEYS[body.channel]);
-			const values = Object.fromEntries(Object.entries(body.values).filter(([key]) => allowed.has(key)));
-			return jsonResponse(await testNotificationChannel(body.channel, values, { username: session.username }));
-		},
-	);
+  return withApiRoute(
+    request,
+    { permission: "user:manage", rateLimit: CHANNEL_TEST_LIMIT, bodySchema: testChannelSchema },
+    async ({ session, body }) => {
+      const allowed = new Set<string>(NOTIFICATION_TEST_KEYS[body.channel]);
+      const values = Object.fromEntries(Object.entries(body.values).filter(([key]) => allowed.has(key)));
+      return jsonResponse(await testNotificationChannel(body.channel, values, { username: session.username }));
+    },
+  );
 }

@@ -13,7 +13,7 @@ const EXECUTE_SCOPE = "command:execute";
 const AGENT_SCOPES = new Set(["command:read", "command:create", EXECUTE_SCOPE, "task:read"]);
 
 export function isAgentToken(scopes: readonly string[]): boolean {
-	return scopes.some((scope) => AGENT_SCOPES.has(scope));
+  return scopes.some((scope) => AGENT_SCOPES.has(scope));
 }
 
 /**
@@ -21,47 +21,47 @@ export function isAgentToken(scopes: readonly string[]): boolean {
  * waiting for a person. Offered only when the account may grant every one of them.
  */
 export function McpScopeChoice({ allowedScopes, selectedScopes, onChange }: {
-	allowedScopes: readonly string[];
-	selectedScopes: string[];
-	onChange: (scopes: string[]) => void;
+  allowedScopes: readonly string[];
+  selectedScopes: string[];
+  onChange: (scopes: string[]) => void;
 }) {
-	const { t } = useI18n();
-	if (!MCP_SCOPES.every((scope) => allowedScopes.includes(scope))) return null;
-	const chosen = MCP_SCOPES.every((scope) => selectedScopes.includes(scope));
-	const executes = selectedScopes.includes(EXECUTE_SCOPE);
-	const toggleChoice = () => onChange(chosen
-		? selectedScopes.filter((scope) => !MCP_SCOPES.includes(scope) && scope !== EXECUTE_SCOPE)
-		// `read` covers every read scope and cannot be combined with one: the choice names its own.
-		: [...new Set([...selectedScopes.filter((scope) => scope !== "read"), ...MCP_SCOPES])]);
-	const toggleExecute = () => onChange(executes ? selectedScopes.filter((scope) => scope !== EXECUTE_SCOPE) : [...selectedScopes, EXECUTE_SCOPE]);
-	return (
-		<div className="space-y-2">
-			<CheckboxField variant="tile" checked={chosen} onChange={toggleChoice} label={t("apiTokensPage.mcp.choice")} hint={t("apiTokensPage.mcp.choiceHint")} />
-			{chosen && allowedScopes.includes(EXECUTE_SCOPE) ? (
-				<CheckboxField variant="tile" className="sm:ml-7" checked={executes} onChange={toggleExecute}
-					label={t("apiTokensPage.mcp.execute")} hint={t("apiTokensPage.mcp.executeHint")} />
-			) : null}
-		</div>
-	);
+  const { t } = useI18n();
+  if (!MCP_SCOPES.every((scope) => allowedScopes.includes(scope))) return null;
+  const chosen = MCP_SCOPES.every((scope) => selectedScopes.includes(scope));
+  const executes = selectedScopes.includes(EXECUTE_SCOPE);
+  const toggleChoice = () => onChange(chosen
+    ? selectedScopes.filter((scope) => !MCP_SCOPES.includes(scope) && scope !== EXECUTE_SCOPE)
+    // `read` covers every read scope and cannot be combined with one: the choice names its own.
+    : [...new Set([...selectedScopes.filter((scope) => scope !== "read"), ...MCP_SCOPES])]);
+  const toggleExecute = () => onChange(executes ? selectedScopes.filter((scope) => scope !== EXECUTE_SCOPE) : [...selectedScopes, EXECUTE_SCOPE]);
+  return (
+    <div className="space-y-2">
+      <CheckboxField variant="tile" checked={chosen} onChange={toggleChoice} label={t("apiTokensPage.mcp.choice")} hint={t("apiTokensPage.mcp.choiceHint")} />
+      {chosen && allowedScopes.includes(EXECUTE_SCOPE) ? (
+        <CheckboxField variant="tile" className="sm:ml-7" checked={executes} onChange={toggleExecute}
+          label={t("apiTokensPage.mcp.execute")} hint={t("apiTokensPage.mcp.executeHint")} />
+      ) : null}
+    </div>
+  );
 }
 
 function CopyBlock({ label, copyLabel, text }: { label: string; copyLabel: string; text: string }) {
-	const { t } = useI18n();
-	const [outcome, setOutcome] = useState<"copied" | "failed" | null>(null);
-	return (
-		<div className="space-y-2">
-			<div className="text-xs font-medium text-[var(--text-primary)]">{label}</div>
-			<pre data-inset="" className="overflow-x-auto p-3 font-mono text-xs text-[var(--text-primary)]"><code>{text}</code></pre>
-			<div className="flex flex-wrap items-center gap-2">
-				<ActionButton size="sm" variant="secondary" onClick={async () => setOutcome((await copyText(text)) ? "copied" : "failed")}>{copyLabel}</ActionButton>
-				{outcome ? (
-					<span role="status" className={`text-xs ${outcome === "copied" ? "text-[var(--success)]" : "text-[var(--danger)]"}`}>
-						{t(outcome === "copied" ? "apiTokensPage.plaintext.copied" : "apiTokensPage.example.copyFailed")}
-					</span>
-				) : null}
-			</div>
-		</div>
-	);
+  const { t } = useI18n();
+  const [outcome, setOutcome] = useState<"copied" | "failed" | null>(null);
+  return (
+    <div className="space-y-2">
+      <div className="text-xs font-medium text-[var(--text-primary)]">{label}</div>
+      <pre data-inset="" className="overflow-x-auto p-3 font-mono text-xs text-[var(--text-primary)]"><code>{text}</code></pre>
+      <div className="flex flex-wrap items-center gap-2">
+        <ActionButton size="sm" variant="secondary" onClick={async () => setOutcome((await copyText(text)) ? "copied" : "failed")}>{copyLabel}</ActionButton>
+        {outcome ? (
+          <span role="status" className={`text-xs ${outcome === "copied" ? "text-[var(--success)]" : "text-[var(--danger)]"}`}>
+            {t(outcome === "copied" ? "apiTokensPage.plaintext.copied" : "apiTokensPage.example.copyFailed")}
+          </span>
+        ) : null}
+      </div>
+    </div>
+  );
 }
 
 const subscribeToNothing = () => () => undefined;
@@ -72,23 +72,23 @@ const subscribeToNothing = () => () => undefined;
  * puts the secret anywhere it was not meant to go.
  */
 export function McpSetup({ origin, originSource }: { origin: string; originSource: "configured" | "request" }) {
-	const { t } = useI18n();
-	// Without a configured public URL, the address this page was opened at is the one known to work.
-	const browserOrigin = useSyncExternalStore(subscribeToNothing, () => window.location.origin, () => origin);
-	const endpoint = `${originSource === "configured" ? origin : browserOrigin || origin}/api/mcp`;
-	const claude = `claude mcp add --transport http vcontrolhub ${endpoint} --header "Authorization: Bearer <TOKEN>"`;
-	const json = JSON.stringify({ mcpServers: { vcontrolhub: { type: "http", url: endpoint, headers: { Authorization: "Bearer <TOKEN>" } } } }, null, 2);
-	return (
-		<section aria-labelledby="mcp-setup-title" className="mt-5 space-y-4 border-t border-[var(--border-subtle)] pt-4">
-			<div>
-				<h3 id="mcp-setup-title" className="ui-title-group">{t("apiTokensPage.mcp.setupTitle")}</h3>
-				<p className="mt-1 text-sm text-[var(--text-secondary)]">{t("apiTokensPage.mcp.setupHint")}</p>
-			</div>
-			{endpoint.startsWith("http://") ? <Notice tone="warning" compact>{t("apiTokensPage.mcp.insecure")}</Notice> : null}
-			<CopyBlock label={t("apiTokensPage.mcp.endpoint")} copyLabel={t("apiTokensPage.mcp.copyEndpoint")} text={endpoint} />
-			<CopyBlock label={t("apiTokensPage.mcp.claude", { client: "Claude Code" })} copyLabel={t("apiTokensPage.mcp.copyClaude")} text={claude} />
-			<CopyBlock label={t("apiTokensPage.mcp.json")} copyLabel={t("apiTokensPage.mcp.copyJson")} text={json} />
-			<p className="text-xs text-[var(--text-muted)]">{t("apiTokensPage.mcp.revokeHint")}</p>
-		</section>
-	);
+  const { t } = useI18n();
+  // Without a configured public URL, the address this page was opened at is the one known to work.
+  const browserOrigin = useSyncExternalStore(subscribeToNothing, () => window.location.origin, () => origin);
+  const endpoint = `${originSource === "configured" ? origin : browserOrigin || origin}/api/mcp`;
+  const claude = `claude mcp add --transport http vcontrolhub ${endpoint} --header "Authorization: Bearer <TOKEN>"`;
+  const json = JSON.stringify({ mcpServers: { vcontrolhub: { type: "http", url: endpoint, headers: { Authorization: "Bearer <TOKEN>" } } } }, null, 2);
+  return (
+    <section aria-labelledby="mcp-setup-title" className="mt-5 space-y-4 border-t border-[var(--border-subtle)] pt-4">
+      <div>
+        <h3 id="mcp-setup-title" className="ui-title-group">{t("apiTokensPage.mcp.setupTitle")}</h3>
+        <p className="mt-1 text-sm text-[var(--text-secondary)]">{t("apiTokensPage.mcp.setupHint")}</p>
+      </div>
+      {endpoint.startsWith("http://") ? <Notice tone="warning" compact>{t("apiTokensPage.mcp.insecure")}</Notice> : null}
+      <CopyBlock label={t("apiTokensPage.mcp.endpoint")} copyLabel={t("apiTokensPage.mcp.copyEndpoint")} text={endpoint} />
+      <CopyBlock label={t("apiTokensPage.mcp.claude", { client: "Claude Code" })} copyLabel={t("apiTokensPage.mcp.copyClaude")} text={claude} />
+      <CopyBlock label={t("apiTokensPage.mcp.json")} copyLabel={t("apiTokensPage.mcp.copyJson")} text={json} />
+      <p className="text-xs text-[var(--text-muted)]">{t("apiTokensPage.mcp.revokeHint")}</p>
+    </section>
+  );
 }

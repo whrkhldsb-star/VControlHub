@@ -13,9 +13,9 @@ const manifestPath = "bundle/prebuilt-manifest.json";
 let root: string;
 
 async function put(file: string, value = "candidate") {
-	const target = path.join(root, file);
-	await mkdir(path.dirname(target), { recursive: true });
-	await writeFile(target, value);
+  const target = path.join(root, file);
+  await mkdir(path.dirname(target), { recursive: true });
+  await writeFile(target, value);
 }
 
 const read = (file: string) => readFile(path.join(root, file), "utf8");
@@ -59,15 +59,15 @@ mktemp() {
 `;
 
 function run(script: string, env: Record<string, string> = {}) {
-	const result = spawnSync(bash, ["-c", host + script], {
-		cwd: root, encoding: "utf8", timeout: 60_000,
-		env: {
-			...process.env, APP_SLUG: "vcontrolhub", SERVICE_PREFIX: "vcontrolhub", SKIP_BUILD: "0", SKIP_DB_SETUP: "0",
-			SKIP_SEED: "0", SKIP_RESTART: "0", FAIL_HEALTH: "0", FAIL_MIGRATE: "0", ...env,
-		},
-	});
-	if (result.error) throw result.error;
-	return { code: result.status, output: result.stdout + result.stderr };
+  const result = spawnSync(bash, ["-c", host + script], {
+    cwd: root, encoding: "utf8", timeout: 60_000,
+    env: {
+      ...process.env, APP_SLUG: "vcontrolhub", SERVICE_PREFIX: "vcontrolhub", SKIP_BUILD: "0", SKIP_DB_SETUP: "0",
+      SKIP_SEED: "0", SKIP_RESTART: "0", FAIL_HEALTH: "0", FAIL_MIGRATE: "0", ...env,
+    },
+  });
+  if (result.error) throw result.error;
+  return { code: result.status, output: result.stdout + result.stderr };
 }
 
 const builder = `
@@ -96,34 +96,34 @@ main`;
 const upgrade = "source bundle/deploy/upgrade.sh\n" + builder + "main";
 
 beforeEach(async () => {
-	root = await mkdtemp(path.join(tmpdir(), "vch-prebuilt-"));
-	await put("calls", "");
-	// Git Bash can exercise these paths on Windows with a Linux host report.
-	await put("platform.cjs", `
+  root = await mkdtemp(path.join(tmpdir(), "vch-prebuilt-"));
+  await put("calls", "");
+  // Git Bash can exercise these paths on Windows with a Linux host report.
+  await put("platform.cjs", `
 if (process.platform !== "linux") {
   Object.defineProperty(process, "platform", { value: "linux" });
   process.report.getReport = () => ({ header: { glibcVersionRuntime: "2.35" } });
 }
 `);
-	for (const file of ["install.sh", "upgrade.sh", "package.sh", "check-node-version.mjs", "lib/release-directories.txt",
-		"lib/release-paths.sh", "lib/listen-address.sh", "lib/quick-service-paths.sh", "lib/common.sh", "lib/render-host.sh", "lib/runtime-secrets.sh"]) {
-		const source = (await readFile(path.join("deploy", file), "utf8")).replaceAll("\r\n", "\n");
-		await put("bundle/deploy/" + file, source.replace(/^main "\$@"$/m, ""));
-	}
-	for (const file of [".next/BUILD_ID", ".next/server/app/page.js", ".next/static/main.js", "dist/server.js", "dist/worker.js",
-		"dist/ssh-ws-proxy.js", "dist/seed.js", "dist/seal-stored-secrets.js", "node_modules/.prisma/client/index.js",
-		"node_modules/.bin/prisma", "node_modules/@prisma/client/package.json", "node_modules/next/package.json",
-		"prisma/schema.prisma", "prisma/migrations/001/migration.sql", "prisma.config.ts", "next.config.ts", "package-lock.json",
-		"public/file", "src/generated/route-catalog.json", "scripts/release-migrate.mjs", "deploy/check-upgrade-migrations.mjs",
-		"deploy/systemd/vcontrolhub-next.service.example"]) {
-		await put("bundle/" + file);
-	}
-	await put("bundle/package.json", JSON.stringify({ name: "vcontrolhub", version: "1.2.3" }));
-	await put("bundle/deploy/env.production.example", database);
-	const result = run("source bundle/deploy/package.sh\nprebuilt_manifest write bundle", {
-		NEXT_PUBLIC_APP_TIME_ZONE: "UTC", AUTH_SESSION_SECRET: "private-test-value",
-	});
-	expect(result.code, result.output).toBe(0);
+  for (const file of ["install.sh", "upgrade.sh", "package.sh", "check-node-version.mjs", "lib/release-directories.txt",
+    "lib/release-paths.sh", "lib/listen-address.sh", "lib/quick-service-paths.sh", "lib/common.sh", "lib/render-host.sh", "lib/runtime-secrets.sh"]) {
+    const source = (await readFile(path.join("deploy", file), "utf8")).replaceAll("\r\n", "\n");
+    await put("bundle/deploy/" + file, source.replace(/^main "\$@"$/m, ""));
+  }
+  for (const file of [".next/BUILD_ID", ".next/server/app/page.js", ".next/static/main.js", "dist/server.js", "dist/worker.js",
+    "dist/ssh-ws-proxy.js", "dist/seed.js", "dist/seal-stored-secrets.js", "node_modules/.prisma/client/index.js",
+    "node_modules/.bin/prisma", "node_modules/@prisma/client/package.json", "node_modules/next/package.json",
+    "prisma/schema.prisma", "prisma/migrations/001/migration.sql", "prisma.config.ts", "next.config.ts", "package-lock.json",
+    "public/file", "src/generated/route-catalog.json", "scripts/release-migrate.mjs", "deploy/check-upgrade-migrations.mjs",
+    "deploy/systemd/vcontrolhub-next.service.example"]) {
+    await put("bundle/" + file);
+  }
+  await put("bundle/package.json", JSON.stringify({ name: "vcontrolhub", version: "1.2.3" }));
+  await put("bundle/deploy/env.production.example", database);
+  const result = run("source bundle/deploy/package.sh\nprebuilt_manifest write bundle", {
+    NEXT_PUBLIC_APP_TIME_ZONE: "UTC", AUTH_SESSION_SECRET: "private-test-value",
+  });
+  expect(result.code, result.output).toBe(0);
 });
 
 afterEach(async () => { await rm(root, { recursive: true, force: true, maxRetries: 3 }); });
@@ -132,9 +132,9 @@ afterEach(async () => { await rm(root, { recursive: true, force: true, maxRetrie
 const migrate = "scripts/release-migrate.mjs --pre-migrate-backup --seed --backup-dir $APP_DIR/backups";
 
 it("packages a versioned Linux tarball with production dependencies and regenerates Prisma after pruning", async () => {
-	await put("bundle/node_modules/@prisma/client/package.json", '{"main":"index.js"}');
-	await put("bundle/node_modules/@prisma/client/index.js", "exports.PrismaClient = class {};");
-	const result = run(`
+  await put("bundle/node_modules/@prisma/client/package.json", '{"main":"index.js"}');
+  await put("bundle/node_modules/@prisma/client/index.js", "exports.PrismaClient = class {};");
+  const result = run(`
 export OUTPUT_DIR="$FIXTURE/output" APP_VERSION=1.2.3
 git() {
   [[ "$*" == "archive --format=tar HEAD" ]] || exit 24
@@ -154,115 +154,115 @@ npm() {
 export -f git npm node
 bash bundle/deploy/package.sh --prebuilt
 `);
-	expect(result.code, result.output).toBe(0);
-	const name = "vcontrolhub-v1.2.3-linux-" + process.arch + "-glibc-node" + process.versions.node.split(".")[0];
-	expect(await readdir(path.join(root, "output"))).toEqual([name + ".tar.gz"]);
-	const check = run(`
+  expect(result.code, result.output).toBe(0);
+  const name = "vcontrolhub-v1.2.3-linux-" + process.arch + "-glibc-node" + process.versions.node.split(".")[0];
+  expect(await readdir(path.join(root, "output"))).toEqual([name + ".tar.gz"]);
+  const check = run(`
 tar -xzf "output/$NAME.tar.gz"
 source bundle/deploy/package.sh
 prebuilt_manifest verify "$NAME"
 [[ ! -e "$NAME/.next/cache" && ! -e "$NAME/node_modules/dev-only" ]]
 `, { NAME: name });
-	expect(check.code, check.output).toBe(0);
-	expect((await read(name + "/node_modules/.prisma/client/index.js")).trim()).toBe("generated");
-	expect((await read(name + "/dist/server.js")).trim()).toBe("rebuilt");
+  expect(check.code, check.output).toBe(0);
+  expect((await read(name + "/node_modules/.prisma/client/index.js")).trim()).toBe("generated");
+  expect((await read(name + "/dist/server.js")).trim()).toBe("rebuilt");
 }, 60_000);
 
 it("ships versioned public assumptions and hashes the generated client, runtime and migrations", async () => {
-	const raw = await read(manifestPath);
-	const manifest = JSON.parse(raw);
-	expect(manifest).toMatchObject({
-		platform: "linux", arch: process.arch, libc: "glibc", version: "1.2.3",
-		nodeMajor: Number(process.versions.node.split(".")[0]), nodeAbi: process.versions.modules,
-		publicBuildEnv: { NEXT_PUBLIC_APP_TIME_ZONE: "UTC" },
-	});
-	expect(raw).not.toContain("private-test-value");
-	for (const file of ["dist/server.js", "node_modules/.prisma/client/index.js", ".next/BUILD_ID", "prisma/migrations/001/migration.sql"]) {
-		expect(manifest.sha256[file]).toMatch(/^[a-f0-9]{64}$/);
-	}
+  const raw = await read(manifestPath);
+  const manifest = JSON.parse(raw);
+  expect(manifest).toMatchObject({
+    platform: "linux", arch: process.arch, libc: "glibc", version: "1.2.3",
+    nodeMajor: Number(process.versions.node.split(".")[0]), nodeAbi: process.versions.modules,
+    publicBuildEnv: { NEXT_PUBLIC_APP_TIME_ZONE: "UTC" },
+  });
+  expect(raw).not.toContain("private-test-value");
+  for (const file of ["dist/server.js", "node_modules/.prisma/client/index.js", ".next/BUILD_ID", "prisma/migrations/001/migration.sql"]) {
+    expect(manifest.sha256[file]).toMatch(/^[a-f0-9]{64}$/);
+  }
 });
 
 it("copies all prebuilt trees and runs the release migration from the staged release on fresh SKIP_BUILD=1", async () => {
-	const result = run(install, { SKIP_BUILD: "1" });
-	expect(result.code, result.output).toBe(0);
-	expect((await read("calls")).trim().split("\n")).toEqual([migrate]);
-	for (const file of ["dist/server.js", ".next/BUILD_ID", "node_modules/.prisma/client/index.js", "prisma/migrations/001/migration.sql"]) {
-		expect(await read("app/" + file)).toBe("candidate");
-	}
-	expect(await read("app/.env.local")).toBe(database);
+  const result = run(install, { SKIP_BUILD: "1" });
+  expect(result.code, result.output).toBe(0);
+  expect((await read("calls")).trim().split("\n")).toEqual([migrate]);
+  for (const file of ["dist/server.js", ".next/BUILD_ID", "node_modules/.prisma/client/index.js", "prisma/migrations/001/migration.sql"]) {
+    expect(await read("app/" + file)).toBe("candidate");
+  }
+  expect(await read("app/.env.local")).toBe(database);
 }, 30_000);
 
 it("honors SKIP_SEED independently of --prebuilt", async () => {
-	const result = run(install + " --prebuilt", { SKIP_SEED: "1" });
-	expect(result.code, result.output).toBe(0);
-	expect((await read("calls")).trim().split("\n")).toEqual(["scripts/release-migrate.mjs --pre-migrate-backup --backup-dir $APP_DIR/backups"]);
+  const result = run(install + " --prebuilt", { SKIP_SEED: "1" });
+  expect(result.code, result.output).toBe(0);
+  expect((await read("calls")).trim().split("\n")).toEqual(["scripts/release-migrate.mjs --pre-migrate-backup --backup-dir $APP_DIR/backups"]);
 }, 30_000);
 
 async function installed() {
-	await put("app/.env.local", installedEnv);
-	await put("app/storage/tenant", "preserved");
-	for (const file of [".next/BUILD_ID", "dist/server.js", "node_modules/.prisma/client/index.js"]) await put("app/" + file, "previous");
+  await put("app/.env.local", installedEnv);
+  await put("app/storage/tenant", "preserved");
+  for (const file of [".next/BUILD_ID", "dist/server.js", "node_modules/.prisma/client/index.js"]) await put("app/" + file, "previous");
 }
 
 it.each([false, true])("auto-detects an extracted upgrade and preserves state across health failure=%s", async failed => {
-	await installed();
-	const result = run(upgrade, { FAIL_HEALTH: failed ? "1" : "0" });
-	expect(result.code, result.output).toBe(failed ? 1 : 0);
-	const calls = (await read("calls")).trim().split("\n");
-	// The preflight runs again before any unit stops; the release migration applies after they stopped.
-	expect(calls.filter(call => !call.startsWith("systemctl"))).toEqual(["deploy/check-upgrade-migrations.mjs", migrate]);
-	expect(calls[1]).toBe("systemctl stop vcontrolhub-next.service");
-	expect(await read("app/storage/tenant")).toBe("preserved");
-	expect(await read("app/.env.local")).toBe(installedEnv);
-	for (const file of [".next/BUILD_ID", "dist/server.js", "node_modules/.prisma/client/index.js"]) {
-		expect(await read("app/" + file)).toBe(failed ? "previous" : "candidate");
-	}
-	if (failed) {
-		expect(calls.at(-1)).toBe("systemctl start vcontrolhub-next.service");
-	} else {
-		const [archive] = await readdir(path.join(root, "app/dist.releases"));
-		expect(await read("app/dist.releases/" + archive + "/dist/server.js")).toBe("previous");
-	}
+  await installed();
+  const result = run(upgrade, { FAIL_HEALTH: failed ? "1" : "0" });
+  expect(result.code, result.output).toBe(failed ? 1 : 0);
+  const calls = (await read("calls")).trim().split("\n");
+  // The preflight runs again before any unit stops; the release migration applies after they stopped.
+  expect(calls.filter(call => !call.startsWith("systemctl"))).toEqual(["deploy/check-upgrade-migrations.mjs", migrate]);
+  expect(calls[1]).toBe("systemctl stop vcontrolhub-next.service");
+  expect(await read("app/storage/tenant")).toBe("preserved");
+  expect(await read("app/.env.local")).toBe(installedEnv);
+  for (const file of [".next/BUILD_ID", "dist/server.js", "node_modules/.prisma/client/index.js"]) {
+    expect(await read("app/" + file)).toBe(failed ? "previous" : "candidate");
+  }
+  if (failed) {
+    expect(calls.at(-1)).toBe("systemctl start vcontrolhub-next.service");
+  } else {
+    const [archive] = await readdir(path.join(root, "app/dist.releases"));
+    expect(await read("app/dist.releases/" + archive + "/dist/server.js")).toBe("previous");
+  }
 }, 30_000);
 
 it("restores the previous service when the release migration fails", async () => {
-	await installed();
-	const result = run(upgrade, { FAIL_MIGRATE: "1" });
-	expect(result.code, result.output).not.toBe(0);
-	expect((await read("calls")).trim().split("\n").slice(-2)).toEqual([migrate, "systemctl start vcontrolhub-next.service"]);
-	expect(await read("app/dist/server.js")).toBe("previous");
+  await installed();
+  const result = run(upgrade, { FAIL_MIGRATE: "1" });
+  expect(result.code, result.output).not.toBe(0);
+  expect((await read("calls")).trim().split("\n").slice(-2)).toEqual([migrate, "systemctl start vcontrolhub-next.service"]);
+  expect(await read("app/dist/server.js")).toBe("previous");
 }, 30_000);
 
 it.each(["arch", "libc", "nodeMajor", "nodeAbi"])("rejects incompatible %s before install or upgrade cutover", async key => {
-	const manifest = JSON.parse(await read(manifestPath));
-	manifest[key] = "incompatible";
-	await put(manifestPath, JSON.stringify(manifest));
-	if (key !== "arch") await installed();
-	const result = run(key === "arch" ? install : upgrade + " --prebuilt");
-	expect(result.code).not.toBe(0);
-	expect(result.output).toContain(key + " mismatch");
-	if (key !== "arch") expect(await read("app/dist/server.js")).toBe("previous");
-	expect(await read("calls")).toBe("");
+  const manifest = JSON.parse(await read(manifestPath));
+  manifest[key] = "incompatible";
+  await put(manifestPath, JSON.stringify(manifest));
+  if (key !== "arch") await installed();
+  const result = run(key === "arch" ? install : upgrade + " --prebuilt");
+  expect(result.code).not.toBe(0);
+  expect(result.output).toContain(key + " mismatch");
+  if (key !== "arch") expect(await read("app/dist/server.js")).toBe("previous");
+  expect(await read("calls")).toBe("");
 });
 
 it("rejects changed migration SQL before stopping services", async () => {
-	await installed();
-	await put("bundle/prisma/migrations/001/migration.sql", "changed");
-	const result = run(upgrade);
-	expect(result.code).not.toBe(0);
-	expect(result.output).toContain("SHA-256 mismatch: prisma/migrations/001/migration.sql");
-	expect(await read("calls")).toBe("");
+  await installed();
+  await put("bundle/prisma/migrations/001/migration.sql", "changed");
+  const result = run(upgrade);
+  expect(result.code).not.toBe(0);
+  expect(result.output).toContain("SHA-256 mismatch: prisma/migrations/001/migration.sql");
+  expect(await read("calls")).toBe("");
 });
 
 it("warns when available RAM is below the source build heap", () => {
-	const result = run(`
+  const result = run(`
 source bundle/deploy/package.sh
 warn() { echo "$*"; }
 node() { echo 1024; }
 unset NODE_OPTIONS VCONTROLHUB_BUILD_HEAP_MB
 check_build_memory
 `);
-	expect(result.code, result.output).toBe(0);
-	expect(result.output).toContain("1024 MiB RAM available for next build (heap 4096 MiB)");
-	expect(result.output).toContain("--prebuilt");
+  expect(result.code, result.output).toBe(0);
+  expect(result.output).toContain("1024 MiB RAM available for next build (heap 4096 MiB)");
+  expect(result.output).toContain("--prebuilt");
 });

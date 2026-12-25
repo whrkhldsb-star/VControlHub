@@ -20,12 +20,12 @@
 import type { ApiErrorCode } from "./api-error-codes";
 
 export type AppErrorOptions = {
-	code: ApiErrorCode;
-	message: string;
-	status: number;
-	details?: unknown;
-	/** Optional underlying cause (preserved for logging) */
-	cause?: unknown;
+  code: ApiErrorCode;
+  message: string;
+  status: number;
+  details?: unknown;
+  /** Optional underlying cause (preserved for logging) */
+  cause?: unknown;
 };
 
 /**
@@ -33,84 +33,84 @@ export type AppErrorOptions = {
  * and optional `details` payload (validation field errors, etc.).
  */
 export class AppError extends Error {
-	readonly code: ApiErrorCode;
-	readonly status: number;
-	readonly details?: unknown;
-	readonly cause?: unknown;
+  readonly code: ApiErrorCode;
+  readonly status: number;
+  readonly details?: unknown;
+  readonly cause?: unknown;
 
-	constructor(options: AppErrorOptions) {
-		super(options.message);
-		this.name = "AppError";
-		this.code = options.code;
-		this.status = options.status;
-		this.details = options.details;
-		this.cause = options.cause;
-	}
+  constructor(options: AppErrorOptions) {
+    super(options.message);
+    this.name = "AppError";
+    this.code = options.code;
+    this.status = options.status;
+    this.details = options.details;
+    this.cause = options.cause;
+  }
 }
 
 /** 401 — caller is not authenticated. */
 export class AuthError extends AppError {
-	constructor(message = "Authentication required", details?: unknown) {
-		super({ code: "AUTH_REQUIRED", message, status: 401, details });
-		this.name = "AuthError";
-	}
+  constructor(message = "Authentication required", details?: unknown) {
+    super({ code: "AUTH_REQUIRED", message, status: 401, details });
+    this.name = "AuthError";
+  }
 }
 
 /** 403 — authenticated but lacking permission. */
 export class ForbiddenError extends AppError {
-	/**
-	 * Survives the server-to-client boundary of a page render. A production
-	 * build hands the client error boundary a redacted copy of an error
-	 * thrown while rendering (name and message replaced, only `digest`
-	 * kept), so `error.name` cannot tell a permission refusal from a crash
-	 * there; this digest can. Next keeps a digest the error already carries.
-	 */
-	readonly digest = FORBIDDEN_ERROR_DIGEST;
+  /**
+   * Survives the server-to-client boundary of a page render. A production
+   * build hands the client error boundary a redacted copy of an error
+   * thrown while rendering (name and message replaced, only `digest`
+   * kept), so `error.name` cannot tell a permission refusal from a crash
+   * there; this digest can. Next keeps a digest the error already carries.
+   */
+  readonly digest = FORBIDDEN_ERROR_DIGEST;
 
-	constructor(message = "Access forbidden", details?: unknown) {
-		super({ code: "FORBIDDEN", message, status: 403, details });
-		this.name = "ForbiddenError";
-	}
+  constructor(message = "Access forbidden", details?: unknown) {
+    super({ code: "FORBIDDEN", message, status: 403, details });
+    this.name = "ForbiddenError";
+  }
 }
 
 /** `error.digest` of a ForbiddenError as the client error boundary sees it. */
 export const FORBIDDEN_ERROR_DIGEST = "FORBIDDEN";
 
 export function isForbiddenErrorLike(error: { name?: string; digest?: string }): boolean {
-	// eslint-disable-next-line no-restricted-syntax -- behind the client boundary the class is gone
-	return error.name === "ForbiddenError" || error.digest === FORBIDDEN_ERROR_DIGEST;
+  // eslint-disable-next-line no-restricted-syntax -- behind the client boundary the class is gone
+  return error.name === "ForbiddenError" || error.digest === FORBIDDEN_ERROR_DIGEST;
 }
 
 /** 404 — resource not found. */
 export class NotFoundError extends AppError {
-	constructor(message = "Resource not found", details?: unknown) {
-		super({ code: "NOT_FOUND", message, status: 404, details });
-		this.name = "NotFoundError";
-	}
+  constructor(message = "Resource not found", details?: unknown) {
+    super({ code: "NOT_FOUND", message, status: 404, details });
+    this.name = "NotFoundError";
+  }
 }
 
 /** 400 — input did not pass validation. `details` typically carries field errors. */
 export class ValidationError extends AppError {
-	constructor(message = "Validation failed", details?: unknown) {
-		super({ code: "VALIDATION_FAILED", message, status: 400, details });
-		this.name = "ValidationError";
-	}
+  constructor(message = "Validation failed", details?: unknown) {
+    super({ code: "VALIDATION_FAILED", message, status: 400, details });
+    this.name = "ValidationError";
+  }
 }
 
 /** 409 — request conflicts with current state (duplicate slug, version race, etc.). */
 export class ConflictError extends AppError {
-	constructor(message = "Conflict", details?: unknown, code: "CONFLICT" | "FILE_AGENT_LOST_WRITES" = "CONFLICT") {
-		super({ code, message, status: 409, details });
-		this.name = "ConflictError";
-	}
+  constructor(message = "Conflict", details?: unknown, code: "CONFLICT" | "FILE_AGENT_LOST_WRITES" = "CONFLICT") {
+    super({ code, message, status: 409, details });
+    this.name = "ConflictError";
+  }
 }
 
 /** 429 — caller exceeded rate limit. */
 export class RateLimitError extends AppError {
-	constructor(message = "Rate limit exceeded", details?: unknown) {
-		super({ code: "RATE_LIMITED", message, status: 429, details });
-		this.name = "RateLimitError";
-	}
+  constructor(message = "Rate limit exceeded", details?: unknown) {
+    super({ code: "RATE_LIMITED", message, status: 429, details });
+    this.name = "RateLimitError";
+  }
 }
 
 /**
@@ -121,29 +121,29 @@ export class RateLimitError extends AppError {
  * 409 (concurrent state mismatch).
  */
 export class BusinessError extends AppError {
-	constructor(message: string, details?: unknown, status = 422) {
-		super({ code: "BUSINESS_RULE_FAILED", message, status, details });
-		this.name = "BusinessError";
-	}
+  constructor(message: string, details?: unknown, status = 422) {
+    super({ code: "BUSINESS_RULE_FAILED", message, status, details });
+    this.name = "BusinessError";
+  }
 }
 
 /** Type guard. */
 export function isAppError(value: unknown): value is AppError {
-	return value instanceof AppError;
+  return value instanceof AppError;
 }
 
 /** The finalizer is occupied. Only this conflict permits a timed retry. */
 export class UploadFinalizationBusyError extends AppError {
-	constructor(message: string) {
-		super({ code: "UPLOAD_FINALIZATION_BUSY", message, status: 409 });
-		this.name = "UploadFinalizationBusyError";
-	}
+  constructor(message: string) {
+    super({ code: "UPLOAD_FINALIZATION_BUSY", message, status: 409 });
+    this.name = "UploadFinalizationBusyError";
+  }
 }
 
 /** A storage write may have succeeded: clients must not automatically replay it. */
 export class UploadOutcomeUnknownError extends AppError {
-	constructor(message: string) {
-		super({ code: "UPLOAD_OUTCOME_UNKNOWN", message, status: 409 });
-		this.name = "UploadOutcomeUnknownError";
-	}
+  constructor(message: string) {
+    super({ code: "UPLOAD_OUTCOME_UNKNOWN", message, status: 409 });
+    this.name = "UploadOutcomeUnknownError";
+  }
 }

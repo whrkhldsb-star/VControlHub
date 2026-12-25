@@ -2,12 +2,12 @@
 import type { HealthStatus, ServerHealth, ServerMetrics } from "@/lib/monitoring";
 
 export type HealthOverview = {
-	total: number;
-	online: number;
-	warning: number;
-	critical: number;
-	offline: number;
-	servers: ServerHealth[];
+  total: number;
+  online: number;
+  warning: number;
+  critical: number;
+  offline: number;
+  servers: ServerHealth[];
 };
 
 /* ── Thresholds ───────────────────────────────────────────── */
@@ -20,13 +20,13 @@ export const WARN_DISK = 85;
 export const CRIT_DISK = 95;
 
 export function evaluateHealth(metrics: ServerMetrics): HealthStatus {
-	const cpu = metrics.cpu.usagePercent;
-	const mem = metrics.memory.usagePercent;
-	const diskMax = Math.max(...metrics.disk.map((d) => d.usagePercent), 0);
+  const cpu = metrics.cpu.usagePercent;
+  const mem = metrics.memory.usagePercent;
+  const diskMax = Math.max(...metrics.disk.map((d) => d.usagePercent), 0);
 
-	if ((cpu !== null && cpu >= CRIT_CPU) || mem >= CRIT_MEM || diskMax >= CRIT_DISK)
-		return "critical";
-	if ((cpu !== null && cpu >= WARN_CPU) || mem >= WARN_MEM || diskMax >= WARN_DISK)
-		return "warning";
-	return cpu === null ? "unknown" : "healthy";
+  if ((cpu !== null && cpu >= CRIT_CPU) || mem >= CRIT_MEM || diskMax >= CRIT_DISK)
+    return "critical";
+  if ((cpu !== null && cpu >= WARN_CPU) || mem >= WARN_MEM || diskMax >= WARN_DISK)
+    return "warning";
+  return cpu === null ? "unknown" : "healthy";
 }

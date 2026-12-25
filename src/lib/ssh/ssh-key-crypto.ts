@@ -22,21 +22,21 @@ export const SSH_KEY_CREDENTIAL_SELECT = { teamId: true, privateKey: true, passp
 export type StoredSshKey = { teamId?: string | null; privateKey?: string | null; passphrase?: string | null };
 
 export function assertSshKeyTeam(key: StoredSshKey, serverTeamId: string | null | undefined) {
-	if (serverTeamId === undefined || key.teamId !== serverTeamId) {
-		throw new Error("SSH key does not belong to the server's customer");
-	}
+  if (serverTeamId === undefined || key.teamId !== serverTeamId) {
+    throw new Error("SSH key does not belong to the server's customer");
+  }
 }
 
 const SERVER_PASSWORD_PREFIX = "enc:v1:";
 
 /** The envelope of a stored server password: the value behind the "enc:v1:" prefix, or the whole value without it. */
 export function serverPasswordEnvelope(value: string): string {
-	return value.startsWith(SERVER_PASSWORD_PREFIX) ? value.slice(SERVER_PASSWORD_PREFIX.length) : value;
+  return value.startsWith(SERVER_PASSWORD_PREFIX) ? value.slice(SERVER_PASSWORD_PREFIX.length) : value;
 }
 
 /** Encrypt a server login password before database storage. */
 export function encryptServerPassword(plainPassword: string): string {
-	return `${SERVER_PASSWORD_PREFIX}${encrypt(plainPassword)}`;
+  return `${SERVER_PASSWORD_PREFIX}${encrypt(plainPassword)}`;
 }
 
 const passwordRefused = (problem: StoredSecretProblem) => new StoredSecretError(problem, t("backend.server.storedPasswordUnreadable"));
@@ -44,7 +44,7 @@ const keyRefused = (problem: StoredSecretProblem) => new StoredSecretError(probl
 
 /** Decrypt a server login password retrieved from the database (refused unless sealed, see the module comment). */
 export function decryptServerPassword(storedPassword: string): string {
-	return decrypt(serverPasswordEnvelope(storedPassword), passwordRefused);
+  return decrypt(serverPasswordEnvelope(storedPassword), passwordRefused);
 }
 
 /**
@@ -52,36 +52,36 @@ export function decryptServerPassword(storedPassword: string): string {
  * as it is (with or without the prefix), three-segment ciphertext is sealed again, plain text is sealed.
  */
 export function sealIncomingServerPassword(value: string): string {
-	const payload = serverPasswordEnvelope(value);
-	if (isEncrypted(payload)) return value;
-	return encryptServerPassword(isLegacyEnvelope(payload) ? openIncomingSecret(payload, passwordRefused) : value);
+  const payload = serverPasswordEnvelope(value);
+  if (isEncrypted(payload)) return value;
+  return encryptServerPassword(isLegacyEnvelope(payload) ? openIncomingSecret(payload, passwordRefused) : value);
 }
 
 /** Encrypt a private key before database storage. */
 export function encryptSshPrivateKey(plainKey: string): string {
-	return encrypt(plainKey);
+  return encrypt(plainKey);
 }
 
 /** Decrypt a private key retrieved from the database (refused unless sealed). */
 export function decryptSshPrivateKey(storedKey: string): string {
-	return decrypt(storedKey, keyRefused);
+  return decrypt(storedKey, keyRefused);
 }
 
 /** Decrypt an SSH key passphrase retrieved from the database: undefined when none is stored, refused unless sealed. */
 export function decryptSshKeyPassphrase(stored: string | null | undefined): string | undefined {
-	return stored ? decrypt(stored, keyRefused) : undefined;
+  return stored ? decrypt(stored, keyRefused) : undefined;
 }
 
 const UNLOCKED_KEY_CACHE_LIMIT = 64;
 const unlockedKeys = new Map<string, string>();
 
 function unlockPrivateKey(privateKey: string, passphrase: string): string {
-	let content = privateKey.trim();
-	if (content.startsWith("-----BEGIN ") && !content.startsWith("-----BEGIN OPENSSH ")) {
-		// Encrypted PKCS#8 and legacy PEM ciphers are OpenSSL formats.
-		content = createPrivateKey({ key: content, passphrase }).export({ format: "pem", type: "pkcs8" }).toString();
-	}
-	return parsePrivateKey(content, "auto", { passphrase }).toString("openssh");
+  let content = privateKey.trim();
+  if (content.startsWith("-----BEGIN ") && !content.startsWith("-----BEGIN OPENSSH ")) {
+    // Encrypted PKCS#8 and legacy PEM ciphers are OpenSSL formats.
+    content = createPrivateKey({ key: content, passphrase }).export({ format: "pem", type: "pkcs8" }).toString();
+  }
+  return parsePrivateKey(content, "auto", { passphrase }).toString("openssh");
 }
 
 /**
@@ -93,26 +93,26 @@ function unlockPrivateKey(privateKey: string, passphrase: string): string {
  * cannot be unlocked here, the passphrase is returned for ssh2 to try.
  */
 export function decryptStoredSshKey(key: StoredSshKey | null | undefined, serverTeamId: string | null | undefined): { privateKey: string; passphrase?: string } | null {
-	if (!key?.privateKey) return null;
-	assertSshKeyTeam(key, serverTeamId);
-	const privateKey = decryptSshPrivateKey(key.privateKey);
-	const passphrase = decryptSshKeyPassphrase(key.passphrase);
-	if (!passphrase) return { privateKey };
+  if (!key?.privateKey) return null;
+  assertSshKeyTeam(key, serverTeamId);
+  const privateKey = decryptSshPrivateKey(key.privateKey);
+  const passphrase = decryptSshKeyPassphrase(key.passphrase);
+  if (!passphrase) return { privateKey };
 
-	const cacheKey = createHash("sha256").update(key.privateKey).update("\0").update(key.passphrase ?? "").digest("hex");
-	const cached = unlockedKeys.get(cacheKey);
-	if (cached) return { privateKey: cached };
-	try {
-		const unlocked = unlockPrivateKey(privateKey, passphrase);
-		if (unlockedKeys.size >= UNLOCKED_KEY_CACHE_LIMIT) unlockedKeys.delete(unlockedKeys.keys().next().value!);
-		unlockedKeys.set(cacheKey, unlocked);
-		return { privateKey: unlocked };
-	} catch {
-		return { privateKey, passphrase };
-	}
+  const cacheKey = createHash("sha256").update(key.privateKey).update("\0").update(key.passphrase ?? "").digest("hex");
+  const cached = unlockedKeys.get(cacheKey);
+  if (cached) return { privateKey: cached };
+  try {
+    const unlocked = unlockPrivateKey(privateKey, passphrase);
+    if (unlockedKeys.size >= UNLOCKED_KEY_CACHE_LIMIT) unlockedKeys.delete(unlockedKeys.keys().next().value!);
+    unlockedKeys.set(cacheKey, unlocked);
+    return { privateKey: unlocked };
+  } catch {
+    return { privateKey, passphrase };
+  }
 }
 
 /** Test-only: forget unlocked keys. */
 export function clearUnlockedSshKeyCacheForTests() {
-	unlockedKeys.clear();
+  unlockedKeys.clear();
 }

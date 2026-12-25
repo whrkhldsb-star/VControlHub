@@ -10,5 +10,5 @@ const never = () => () => undefined;
  * during render instead gives the server one text and the browser another, and the page is rendered twice.
  */
 export function useBrowserOrigin(): string {
-	return useSyncExternalStore(never, () => window.location.origin, () => "");
+  return useSyncExternalStore(never, () => window.location.origin, () => "");
 }

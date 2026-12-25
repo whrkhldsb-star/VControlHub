@@ -12,65 +12,65 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
  */
 const target = vi.hoisted(() => ({ port: 0 }));
 vi.mock("../source-url", () => ({
-	assertDownloadSourceUrlSafe: async (url: string) => ({
-		ok: true,
-		resolution: { hostname: new URL(url).hostname, address: "127.0.0.1", port: target.port },
-	}),
+  assertDownloadSourceUrlSafe: async (url: string) => ({
+    ok: true,
+    resolution: { hostname: new URL(url).hostname, address: "127.0.0.1", port: target.port },
+  }),
 }));
 
 import { resolveDownloadRedirects } from "../redirect-chain";
 
 describe("redirect probe over HTTP", () => {
-	let server: Server;
-	let uncaught: unknown[] = [];
-	const onUncaught = (error: unknown) => uncaught.push(error);
+  let server: Server;
+  let uncaught: unknown[] = [];
+  const onUncaught = (error: unknown) => uncaught.push(error);
 
-	beforeAll(async () => {
-		server = createServer((request, response) => {
-			const path = request.url ?? "/";
-			if (path === "/hop") {
-				response.writeHead(302, { location: `http://localhost:${target.port}/file.iso` });
-				response.end();
-				return;
-			}
-			if (path === "/head-refused" && request.method === "HEAD") {
-				response.writeHead(405);
-				response.end();
-				return;
-			}
-			if (path === "/head-refused") {
-				// One byte asked for; a larger body still in flight when dropped.
-				response.writeHead(302, { location: `http://localhost:${target.port}/file.iso`, "content-length": "65536" });
-				response.end(Buffer.alloc(65536));
-				return;
-			}
-			response.writeHead(200, { "content-type": "application/octet-stream", "content-length": String(8 * 1024 * 1024) });
-			if (request.method === "HEAD") response.end();
-			else response.end(Buffer.alloc(8 * 1024 * 1024));
-		});
-		await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-		target.port = (server.address() as AddressInfo).port;
-		process.on("uncaughtException", onUncaught);
-	});
-	afterAll(async () => {
-		process.off("uncaughtException", onUncaught);
-		await new Promise<void>((resolve) => server.close(() => resolve()));
-	});
+  beforeAll(async () => {
+    server = createServer((request, response) => {
+      const path = request.url ?? "/";
+      if (path === "/hop") {
+        response.writeHead(302, { location: `http://localhost:${target.port}/file.iso` });
+        response.end();
+        return;
+      }
+      if (path === "/head-refused" && request.method === "HEAD") {
+        response.writeHead(405);
+        response.end();
+        return;
+      }
+      if (path === "/head-refused") {
+        // One byte asked for; a larger body still in flight when dropped.
+        response.writeHead(302, { location: `http://localhost:${target.port}/file.iso`, "content-length": "65536" });
+        response.end(Buffer.alloc(65536));
+        return;
+      }
+      response.writeHead(200, { "content-type": "application/octet-stream", "content-length": String(8 * 1024 * 1024) });
+      if (request.method === "HEAD") response.end();
+      else response.end(Buffer.alloc(8 * 1024 * 1024));
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    target.port = (server.address() as AddressInfo).port;
+    process.on("uncaughtException", onUncaught);
+  });
+  afterAll(async () => {
+    process.off("uncaughtException", onUncaught);
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
 
-	async function settled() {
-		// The body's error, if any, is emitted on a later turn.
-		await new Promise((resolve) => setTimeout(resolve, 50));
-	}
+  async function settled() {
+    // The body's error, if any, is emitted on a later turn.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
 
-	it.each([
-		["a file served directly", "/file.iso", "/file.iso"],
-		["a redirect", "/hop", "/file.iso"],
-		["a server refusing HEAD, answered by a one-byte GET", "/head-refused", "/file.iso"],
-	])("follows %s without an uncaught error", async (_label, start, end) => {
-		uncaught = [];
-		const result = await resolveDownloadRedirects(`http://localhost:${target.port}${start}`);
-		await settled();
-		expect(result).toMatchObject({ ok: true, url: `http://localhost:${target.port}${end}` });
-		expect(uncaught).toEqual([]);
-	});
+  it.each([
+    ["a file served directly", "/file.iso", "/file.iso"],
+    ["a redirect", "/hop", "/file.iso"],
+    ["a server refusing HEAD, answered by a one-byte GET", "/head-refused", "/file.iso"],
+  ])("follows %s without an uncaught error", async (_label, start, end) => {
+    uncaught = [];
+    const result = await resolveDownloadRedirects(`http://localhost:${target.port}${start}`);
+    await settled();
+    expect(result).toMatchObject({ ok: true, url: `http://localhost:${target.port}${end}` });
+    expect(uncaught).toEqual([]);
+  });
 });

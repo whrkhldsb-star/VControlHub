@@ -14,116 +14,116 @@ const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 
 vi.mock("@/lib/http/api-client", () => ({ api: { get: mocks.get, post: mocks.post } }));
 const i18n = {
-	t: (key: string, vars?: Record<string, string | number>) =>
-		vars ? `${key}:${Object.values(vars).join(",")}` : key,
-	locale: "zh" as const,
-	setLocale: () => {},
+  t: (key: string, vars?: Record<string, string | number>) =>
+    vars ? `${key}:${Object.values(vars).join(",")}` : key,
+  locale: "zh" as const,
+  setLocale: () => {},
 };
 vi.mock("@/lib/i18n/use-locale", () => ({ useI18n: () => i18n }));
 
 import { ArchivePreviewClient } from "../archive-preview-client";
 
 const props = {
-	name: "bundle.tar.gz",
-	nodeId: "node_1",
-	relativePath: "backups/bundle.tar.gz",
-	driver: "LOCAL", mayExtract: true,
+  name: "bundle.tar.gz",
+  nodeId: "node_1",
+  relativePath: "backups/bundle.tar.gz",
+  driver: "LOCAL", mayExtract: true,
 };
 
 function renderPanel() {
-	return render(<ArchivePreviewClient {...props} />);
+  return render(<ArchivePreviewClient {...props} />);
 }
 
 /** The listing loads on open; the refresh button reloads it. */
 function clickList() {
-	fireEvent.click(screen.getByRole("button", { name: /archivePreview\.(refreshList|loading)/ }));
+  fireEvent.click(screen.getByRole("button", { name: /archivePreview\.(refreshList|loading)/ }));
 }
 
 async function clickExtract() {
-	const button = await screen.findByRole("button", { name: /archivePreview\.(extract|extracting)/ });
-	await act(async () => { fireEvent.click(button); });
+  const button = await screen.findByRole("button", { name: /archivePreview\.(extract|extracting)/ });
+  await act(async () => { fireEvent.click(button); });
 }
 
 describe("ArchivePreviewClient", () => {
-	beforeEach(() => {
-		vi.clearAllMocks();
-		mocks.get.mockReset();
-		mocks.post.mockReset();
-		mocks.get.mockResolvedValue({ entries: [{ name: "a.txt", size: 12 }] });
-	});
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.get.mockReset();
+    mocks.post.mockReset();
+    mocks.get.mockResolvedValue({ entries: [{ name: "a.txt", size: 12 }] });
+  });
 
-	it("passes the node, path and driver it was given when listing", async () => {
-		renderPanel();
-		clickList();
-		await waitFor(() => {
-			const list = mocks.get.mock.calls.find((c) => String(c[0]).includes("/api/files/archive-list"));
-			expect(list).toBeTruthy();
-			const url = new URL(String(list![0]), "https://a.test");
-			expect(url.searchParams.get("nodeId")).toBe("node_1");
-			expect(url.searchParams.get("relativePath")).toBe("backups/bundle.tar.gz");
-			expect(url.searchParams.get("driver")).toBe("LOCAL");
-		});
-	});
+  it("passes the node, path and driver it was given when listing", async () => {
+    renderPanel();
+    clickList();
+    await waitFor(() => {
+      const list = mocks.get.mock.calls.find((c) => String(c[0]).includes("/api/files/archive-list"));
+      expect(list).toBeTruthy();
+      const url = new URL(String(list![0]), "https://a.test");
+      expect(url.searchParams.get("nodeId")).toBe("node_1");
+      expect(url.searchParams.get("relativePath")).toBe("backups/bundle.tar.gz");
+      expect(url.searchParams.get("driver")).toBe("LOCAL");
+    });
+  });
 
-	it("encodes a path with spaces and slashes through URLSearchParams", async () => {
-		render(<ArchivePreviewClient {...props} relativePath="my backups/a&b.tar.gz" />);
-		clickList();
-		await waitFor(() => {
-			const list = mocks.get.mock.calls.find((c) => String(c[0]).includes("/api/files/archive-list"));
-			const url = new URL(String(list![0]), "https://a.test");
-			// The `&` must stay part of the value rather than starting a new param.
-			expect(url.searchParams.get("relativePath")).toBe("my backups/a&b.tar.gz");
-		});
-	});
+  it("encodes a path with spaces and slashes through URLSearchParams", async () => {
+    render(<ArchivePreviewClient {...props} relativePath="my backups/a&b.tar.gz" />);
+    clickList();
+    await waitFor(() => {
+      const list = mocks.get.mock.calls.find((c) => String(c[0]).includes("/api/files/archive-list"));
+      const url = new URL(String(list![0]), "https://a.test");
+      // The `&` must stay part of the value rather than starting a new param.
+      expect(url.searchParams.get("relativePath")).toBe("my backups/a&b.tar.gz");
+    });
+  });
 
-	it("surfaces a listing failure instead of rendering an empty archive", async () => {
-		mocks.get.mockRejectedValue(new Error("not a valid gzip stream"));
-		renderPanel();
-		clickList();
-		await waitFor(() =>
-			expect(screen.getByText(/not a valid gzip stream/)).toBeInTheDocument(),
-		);
-	});
+  it("surfaces a listing failure instead of rendering an empty archive", async () => {
+    mocks.get.mockRejectedValue(new Error("not a valid gzip stream"));
+    renderPanel();
+    clickList();
+    await waitFor(() =>
+      expect(screen.getByText(/not a valid gzip stream/)).toBeInTheDocument(),
+    );
+  });
 
-	it("lists the archive as soon as it opens", async () => {
-		mocks.get.mockResolvedValue({ entries: [{ name: "docs/readme.md", size: 12, isDirectory: false }] });
-		renderPanel();
-		expect(await screen.findByText("docs/readme.md")).toBeInTheDocument();
-		expect(mocks.get).toHaveBeenCalledTimes(1);
-	});
+  it("lists the archive as soon as it opens", async () => {
+    mocks.get.mockResolvedValue({ entries: [{ name: "docs/readme.md", size: 12, isDirectory: false }] });
+    renderPanel();
+    expect(await screen.findByText("docs/readme.md")).toBeInTheDocument();
+    expect(mocks.get).toHaveBeenCalledTimes(1);
+  });
 
-	it("links to the folder the archive was extracted into", async () => {
-		mocks.post.mockResolvedValue({ message: "done", folder: "backups/bundle" });
-		renderPanel();
-		await clickExtract();
-		expect(await screen.findByRole("link", { name: "archivePreview.openFolder" })).toHaveAttribute("href", "/files?path=backups%2Fbundle&nodeId=node_1");
-	});
+  it("links to the folder the archive was extracted into", async () => {
+    mocks.post.mockResolvedValue({ message: "done", folder: "backups/bundle" });
+    renderPanel();
+    await clickExtract();
+    expect(await screen.findByRole("link", { name: "archivePreview.openFolder" })).toHaveAttribute("href", "/files?path=backups%2Fbundle&nodeId=node_1");
+  });
 
-	it("lets read-only viewers list entries without offering extraction", async () => {
-		render(<ArchivePreviewClient {...props} mayExtract={false} />);
-		await screen.findByText("a.txt");
-		expect(screen.queryByRole("button", { name: /archivePreview\.extract/ })).not.toBeInTheDocument();
-	});
+  it("lets read-only viewers list entries without offering extraction", async () => {
+    render(<ArchivePreviewClient {...props} mayExtract={false} />);
+    await screen.findByText("a.txt");
+    expect(screen.queryByRole("button", { name: /archivePreview\.extract/ })).not.toBeInTheDocument();
+  });
 
-	it("offers extraction only for formats the server can unpack", async () => {
-		render(<ArchivePreviewClient {...props} name="bundle.7z" relativePath="bundle.7z" />);
-		await screen.findByText("a.txt");
-		expect(screen.queryByRole("button", { name: /archivePreview\.extract/ })).not.toBeInTheDocument();
-	});
+  it("offers extraction only for formats the server can unpack", async () => {
+    render(<ArchivePreviewClient {...props} name="bundle.7z" relativePath="bundle.7z" />);
+    await screen.findByText("a.txt");
+    expect(screen.queryByRole("button", { name: /archivePreview\.extract/ })).not.toBeInTheDocument();
+  });
 
-	it("sends the same node/path/driver on extract as on list", async () => {
-		mocks.post.mockResolvedValue({ message: "done" });
-		renderPanel();
-		clickList();
-		await waitFor(() => expect(mocks.get).toHaveBeenCalled());
-		await clickExtract();
-		await waitFor(() => {
-			expect(mocks.post).toHaveBeenCalledWith("/api/files/extract", {
-				nodeId: "node_1",
-				relativePath: "backups/bundle.tar.gz",
-				driver: "LOCAL",
-				name: "bundle.tar.gz",
-			});
-		});
-	});
+  it("sends the same node/path/driver on extract as on list", async () => {
+    mocks.post.mockResolvedValue({ message: "done" });
+    renderPanel();
+    clickList();
+    await waitFor(() => expect(mocks.get).toHaveBeenCalled());
+    await clickExtract();
+    await waitFor(() => {
+      expect(mocks.post).toHaveBeenCalledWith("/api/files/extract", {
+        nodeId: "node_1",
+        relativePath: "backups/bundle.tar.gz",
+        driver: "LOCAL",
+        name: "bundle.tar.gz",
+      });
+    });
+  });
 });

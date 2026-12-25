@@ -9,6 +9,6 @@ export const MORE_ACTIONS = / 的更多操作$|^More actions for /;
  * `scope` (the page's only row when no scope is given) and returns the item named `name`.
  */
 export async function openRowMenuItem(actor: UserEvent, name: string | RegExp, scope: HTMLElement = document.body) {
-	await actor.click(within(scope).getByRole("button", { name: MORE_ACTIONS }));
-	return screen.findByRole("menuitem", { name });
+  await actor.click(within(scope).getByRole("button", { name: MORE_ACTIONS }));
+  return screen.findByRole("menuitem", { name });
 }

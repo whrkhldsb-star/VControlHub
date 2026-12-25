@@ -9,72 +9,72 @@ import { testAlertRule } from "@/lib/alert/service";
 import { openIncidentSummary } from "@/lib/dashboard/attention-queries";
 
 const { db, outbox, guard, audit } = vi.hoisted(() => {
-	const fn = () => vi.fn();
-	return {
-		db: {
-			$queryRaw: fn(), $executeRaw: fn(), $transaction: fn(),
-			alertRule: { findFirst: fn(), findUnique: fn() },
-			alertIncident: { findMany: fn() },
-			itsmEvent: { findFirst: fn(), findMany: fn(), findUnique: fn(), update: fn() },
-			team: { findFirst: fn(), findMany: fn() },
-			user: { findMany: fn() },
-			server: { findMany: fn() },
-			userServerAccess: { findFirst: fn() },
-		},
-		outbox: {
-			scheduleDelivery: vi.fn(), lockOutboundStream: vi.fn(), readTicketSnapshot: vi.fn(),
-			enqueueTicketEvent: vi.fn(), listOutboundBacklog: vi.fn(), eventsWithQueuedDelivery: vi.fn(),
-		},
-		guard: { session: null as unknown },
-		audit: vi.fn(),
-	};
+  const fn = () => vi.fn();
+  return {
+    db: {
+      $queryRaw: fn(), $executeRaw: fn(), $transaction: fn(),
+      alertRule: { findFirst: fn(), findUnique: fn() },
+      alertIncident: { findMany: fn() },
+      itsmEvent: { findFirst: fn(), findMany: fn(), findUnique: fn(), update: fn() },
+      team: { findFirst: fn(), findMany: fn() },
+      user: { findMany: fn() },
+      server: { findMany: fn() },
+      userServerAccess: { findFirst: fn() },
+    },
+    outbox: {
+      scheduleDelivery: vi.fn(), lockOutboundStream: vi.fn(), readTicketSnapshot: vi.fn(),
+      enqueueTicketEvent: vi.fn(), listOutboundBacklog: vi.fn(), eventsWithQueuedDelivery: vi.fn(),
+    },
+    guard: { session: null as unknown },
+    audit: vi.fn(),
+  };
 });
 
 vi.mock("@/lib/db", () => ({ prisma: db, isUniqueViolation: () => false }));
 vi.mock("@/lib/concurrency/advisory-lock", () => ({
-	acquireAdvisoryLock: vi.fn(async () => async () => undefined),
-	lockForTransaction: vi.fn(async () => undefined),
+  acquireAdvisoryLock: vi.fn(async () => async () => undefined),
+  lockForTransaction: vi.fn(async () => undefined),
 }));
 vi.mock("@/lib/notification/service", () => ({
-	createNotification: vi.fn(async () => ({})),
-	createNotificationOnce: vi.fn(async () => undefined),
-	announceStoredNotifications: vi.fn(async () => undefined),
-	notificationContentData: vi.fn(() => ({})),
-	STORED_NOTIFICATION_SELECT: {},
+  createNotification: vi.fn(async () => ({})),
+  createNotificationOnce: vi.fn(async () => undefined),
+  announceStoredNotifications: vi.fn(async () => undefined),
+  notificationContentData: vi.fn(() => ({})),
+  STORED_NOTIFICATION_SELECT: {},
 }));
 vi.mock("@/lib/notification/email", () => ({ sendAlertEmail: vi.fn() }));
 vi.mock("@/lib/notification/telegram", () => ({ sendAlertTelegram: vi.fn() }));
 vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: audit }));
 // The real guard authenticates; here it only hands the handler the session under test.
 vi.mock("@/lib/auth/api-guard", () => ({
-	withApiRoute: vi.fn(async (request: Request, options: { bodySchema?: { safeParse: (raw: unknown) => { success: boolean; data?: unknown } } }, handler: (context: unknown) => Promise<Response>) => {
-		let body: unknown;
-		if (options.bodySchema) {
-			const parsed = options.bodySchema.safeParse(await request.clone().json().catch(() => undefined));
-			if (!parsed.success) return Response.json({ error: "VALIDATION_FAILED" }, { status: 400 });
-			body = parsed.data;
-		}
-		try {
-			return await handler({ session: guard.session, body });
-		} catch (error) {
-			return Response.json({ error: (error as Error).message }, { status: (error as { status?: number }).status ?? 500 });
-		}
-	}),
+  withApiRoute: vi.fn(async (request: Request, options: { bodySchema?: { safeParse: (raw: unknown) => { success: boolean; data?: unknown } } }, handler: (context: unknown) => Promise<Response>) => {
+    let body: unknown;
+    if (options.bodySchema) {
+      const parsed = options.bodySchema.safeParse(await request.clone().json().catch(() => undefined));
+      if (!parsed.success) return Response.json({ error: "VALIDATION_FAILED" }, { status: 400 });
+      body = parsed.data;
+    }
+    try {
+      return await handler({ session: guard.session, body });
+    } catch (error) {
+      return Response.json({ error: (error as Error).message }, { status: (error as { status?: number }).status ?? 500 });
+    }
+  }),
 }));
 
 const incidentsRoute = await import("@/app/api/alert-incidents/route");
 
 /** The text of a `$queryRaw` tagged-template call, nested fragments included; values as `<value>`. */
 function sqlText(call: unknown[]): string {
-	const render = (value: unknown): string => {
-		if (value && typeof value === "object" && "strings" in value && "values" in value) {
-			const fragment = value as Prisma.Sql;
-			return fragment.strings.map((part, index) => part + (index < fragment.values.length ? render(fragment.values[index]) : "")).join("");
-		}
-		return `<${String(value)}>`;
-	};
-	const [strings, ...values] = call as [ReadonlyArray<string>, ...unknown[]];
-	return strings.map((part, index) => part + (index < values.length ? render(values[index]) : "")).join("").replace(/\s+/g, " ");
+  const render = (value: unknown): string => {
+    if (value && typeof value === "object" && "strings" in value && "values" in value) {
+      const fragment = value as Prisma.Sql;
+      return fragment.strings.map((part, index) => part + (index < fragment.values.length ? render(fragment.values[index]) : "")).join("");
+    }
+    return `<${String(value)}>`;
+  };
+  const [strings, ...values] = call as [ReadonlyArray<string>, ...unknown[]];
+  return strings.map((part, index) => part + (index < values.length ? render(values[index]) : "")).join("").replace(/\s+/g, " ");
 }
 
 const root = path.resolve(__dirname, "../../../..");
@@ -86,167 +86,167 @@ const onCall = { userId: "u_call", username: "call", roles: [] as never[], permi
 const platformAdmin = { userId: "u_admin", username: "admin", roles: ["admin" as const], mustChangePassword: false, currentTeamId: null };
 
 beforeEach(() => {
-	vi.clearAllMocks();
-	for (const group of Object.values(db)) {
-		if (typeof group === "function") (group as ReturnType<typeof vi.fn>).mockReset();
-		else for (const method of Object.values(group)) method.mockReset();
-	}
-	db.$transaction.mockImplementation(async (work: (tx: unknown) => unknown) => work(db));
-	db.$queryRaw.mockResolvedValue([]);
-	outbox.eventsWithQueuedDelivery.mockResolvedValue(new Set());
-	outbox.listOutboundBacklog.mockResolvedValue(new Map());
-	guard.session = operator;
+  vi.clearAllMocks();
+  for (const group of Object.values(db)) {
+    if (typeof group === "function") (group as ReturnType<typeof vi.fn>).mockReset();
+    else for (const method of Object.values(group)) method.mockReset();
+  }
+  db.$transaction.mockImplementation(async (work: (tx: unknown) => unknown) => work(db));
+  db.$queryRaw.mockResolvedValue([]);
+  outbox.eventsWithQueuedDelivery.mockResolvedValue(new Set());
+  outbox.listOutboundBacklog.mockResolvedValue(new Map());
+  guard.session = operator;
 });
 
 describe("S4-P1-2: an account that is paged can open and acknowledge the incident", () => {
-	const incident = {
-		id: "inc_1", fingerprint: "fp", ruleId: "rule_1", serverId: "srv_1", serverName: "web-01", metric: "cpu_usage",
-		operator: "gte", threshold: 90, value: 97, status: "OPEN", level: 1, title: "CPU", message: "m",
-		acknowledgedAt: null, acknowledgedBy: null, escalatedAt: null, lastNotifiedAt: null, resolvedAt: null,
-		pendingNotifyChannels: [], nextNotifyAt: null, lastNotifyError: null, recentOpenings: [], pushesHeld: false, createdAt: new Date("2026-11-01T00:00:00Z"),
-		rule: { id: "rule_1", name: "cpu guard", escalationMinutes: 15, onCallUserIds: ["u_call"], teamId: "team_a" },
-	};
-	const get = () => incidentsRoute.GET(new Request("https://hub.test/api/alert-incidents"));
-	const ack = () => incidentsRoute.POST(new Request("https://hub.test/api/alert-incidents", {
-		method: "POST", headers: { "content-type": "application/json" },
-		body: JSON.stringify({ incidentId: "inc_1", openedAt: incident.createdAt.toISOString() }),
-	}));
+  const incident = {
+    id: "inc_1", fingerprint: "fp", ruleId: "rule_1", serverId: "srv_1", serverName: "web-01", metric: "cpu_usage",
+    operator: "gte", threshold: 90, value: 97, status: "OPEN", level: 1, title: "CPU", message: "m",
+    acknowledgedAt: null, acknowledgedBy: null, escalatedAt: null, lastNotifiedAt: null, resolvedAt: null,
+    pendingNotifyChannels: [], nextNotifyAt: null, lastNotifyError: null, recentOpenings: [], pushesHeld: false, createdAt: new Date("2026-11-01T00:00:00Z"),
+    rule: { id: "rule_1", name: "cpu guard", escalationMinutes: 15, onCallUserIds: ["u_call"], teamId: "team_a" },
+  };
+  const get = () => incidentsRoute.GET(new Request("https://hub.test/api/alert-incidents"));
+  const ack = () => incidentsRoute.POST(new Request("https://hub.test/api/alert-incidents", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ incidentId: "inc_1", openedAt: incident.createdAt.toISOString() }),
+  }));
 
-	it("knows on-call duty from the rules of the account's own customer", async () => {
-		db.alertRule.findFirst.mockResolvedValueOnce({ id: "rule_1" }).mockResolvedValueOnce(null);
-		await expect(hasAlertOnCallDuty(onCall)).resolves.toBe(true);
-		expect(db.alertRule.findFirst).toHaveBeenCalledWith({ where: { teamId: "team_a", onCallUserIds: { has: "u_call" } }, select: { id: true } });
-		await expect(hasAlertOnCallDuty(onCall)).resolves.toBe(false);
-		// No customer selected: there is no rule it could be on call for.
-		await expect(hasAlertOnCallDuty({ ...onCall, currentTeamId: null })).resolves.toBe(false);
-	});
+  it("knows on-call duty from the rules of the account's own customer", async () => {
+    db.alertRule.findFirst.mockResolvedValueOnce({ id: "rule_1" }).mockResolvedValueOnce(null);
+    await expect(hasAlertOnCallDuty(onCall)).resolves.toBe(true);
+    expect(db.alertRule.findFirst).toHaveBeenCalledWith({ where: { teamId: "team_a", onCallUserIds: { has: "u_call" } }, select: { id: true } });
+    await expect(hasAlertOnCallDuty(onCall)).resolves.toBe(false);
+    // No customer selected: there is no rule it could be on call for.
+    await expect(hasAlertOnCallDuty({ ...onCall, currentTeamId: null })).resolves.toBe(false);
+  });
 
-	it("lists only the incidents of the rules that name the account on call", async () => {
-		guard.session = onCall;
-		db.alertRule.findFirst.mockResolvedValue({ id: "rule_1" });
-		db.$queryRaw.mockResolvedValue([{ id: "inc_1" }]);
-		db.alertIncident.findMany.mockResolvedValue([incident]);
+  it("lists only the incidents of the rules that name the account on call", async () => {
+    guard.session = onCall;
+    db.alertRule.findFirst.mockResolvedValue({ id: "rule_1" });
+    db.$queryRaw.mockResolvedValue([{ id: "inc_1" }]);
+    db.alertIncident.findMany.mockResolvedValue([incident]);
 
-		const res = await get();
-		expect(res.status).toBe(200);
-		const { incidents } = await res.json() as { incidents: Array<Record<string, unknown>> };
-		expect(incidents).toEqual([expect.objectContaining({ id: "inc_1", canAcknowledge: true, ownedByPlatform: false })]);
+    const res = await get();
+    expect(res.status).toBe(200);
+    const { incidents } = await res.json() as { incidents: Array<Record<string, unknown>> };
+    expect(incidents).toEqual([expect.objectContaining({ id: "inc_1", canAcknowledge: true, ownedByPlatform: false })]);
 
-		// The list is read first; whether its servers still send data is asked about the rows it found.
-		const listed = db.$queryRaw.mock.calls.map((call: unknown[]) => sqlText(call));
-		expect(listed.join("\n")).toContain(`r."teamId" = <team_a> AND <u_call> = ANY(r."onCallUserIds")`);
-	});
+    // The list is read first; whether its servers still send data is asked about the rows it found.
+    const listed = db.$queryRaw.mock.calls.map((call: unknown[]) => sqlText(call));
+    expect(listed.join("\n")).toContain(`r."teamId" = <team_a> AND <u_call> = ANY(r."onCallUserIds")`);
+  });
 
-	it("leaves an alert manager's list unnarrowed", async () => {
-		db.$queryRaw.mockResolvedValue([{ id: "inc_1" }]);
-		db.alertIncident.findMany.mockResolvedValue([incident]);
-		expect((await get()).status).toBe(200);
-		expect(db.alertRule.findFirst).not.toHaveBeenCalled();
-		expect(sqlText(db.$queryRaw.mock.calls.at(-1)!)).not.toContain("onCallUserIds");
-	});
+  it("leaves an alert manager's list unnarrowed", async () => {
+    db.$queryRaw.mockResolvedValue([{ id: "inc_1" }]);
+    db.alertIncident.findMany.mockResolvedValue([incident]);
+    expect((await get()).status).toBe(200);
+    expect(db.alertRule.findFirst).not.toHaveBeenCalled();
+    expect(sqlText(db.$queryRaw.mock.calls.at(-1)!)).not.toContain("onCallUserIds");
+  });
 
-	it("refuses an account that neither manages alerts nor is on call", async () => {
-		guard.session = onCall;
-		db.alertRule.findFirst.mockResolvedValue(null);
-		expect((await get()).status).toBe(403);
-		expect(db.alertIncident.findMany).not.toHaveBeenCalled();
-	});
+  it("refuses an account that neither manages alerts nor is on call", async () => {
+    guard.session = onCall;
+    db.alertRule.findFirst.mockResolvedValue(null);
+    expect((await get()).status).toBe(403);
+    expect(db.alertIncident.findMany).not.toHaveBeenCalled();
+  });
 
-	it("acknowledges within the on-call rules only, and answers “not found” for anything else", async () => {
-		guard.session = onCall;
-		const row = { id: "inc_1", status: "OPEN", createdAt: incident.createdAt, teamId: "team_a" };
-		db.$queryRaw.mockResolvedValueOnce([row]).mockResolvedValueOnce([{ ...row, status: "ACKNOWLEDGED" }]);
+  it("acknowledges within the on-call rules only, and answers “not found” for anything else", async () => {
+    guard.session = onCall;
+    const row = { id: "inc_1", status: "OPEN", createdAt: incident.createdAt, teamId: "team_a" };
+    db.$queryRaw.mockResolvedValueOnce([row]).mockResolvedValueOnce([{ ...row, status: "ACKNOWLEDGED" }]);
 
-		const res = await ack();
-		expect(res.status).toBe(200);
-		// Both the read and the write carry the duty: an id outside it is simply not there. What follows settles its notices.
-		expect(db.$queryRaw.mock.calls.slice(2).map((call) => sqlText(call).slice(0, 20))).toEqual(["UPDATE notifications"]);
-		for (const call of db.$queryRaw.mock.calls.slice(0, 2)) {
-			expect(sqlText(call)).toContain(`<u_call> = ANY(r."onCallUserIds")`);
-		}
-		expect(audit).toHaveBeenCalledWith("u_call", "alert_incident.acknowledge", { incidentId: "inc_1", status: "ACKNOWLEDGED" }, undefined, "team_a");
+    const res = await ack();
+    expect(res.status).toBe(200);
+    // Both the read and the write carry the duty: an id outside it is simply not there. What follows settles its notices.
+    expect(db.$queryRaw.mock.calls.slice(2).map((call) => sqlText(call).slice(0, 20))).toEqual(["UPDATE notifications"]);
+    for (const call of db.$queryRaw.mock.calls.slice(0, 2)) {
+      expect(sqlText(call)).toContain(`<u_call> = ANY(r."onCallUserIds")`);
+    }
+    expect(audit).toHaveBeenCalledWith("u_call", "alert_incident.acknowledge", { incidentId: "inc_1", status: "ACKNOWLEDGED" }, undefined, "team_a");
 
-		db.$queryRaw.mockReset().mockResolvedValue([]);
-		expect((await ack()).status).toBe(404);
-	});
+    db.$queryRaw.mockReset().mockResolvedValue([]);
+    expect((await ack()).status).toBe(404);
+  });
 
-	it("keeps rule administration behind notification:manage", () => {
-		const rules = text("src/app/api/alert-rules/route.ts");
-		expect(rules.match(/permission: "notification:manage"/g)).toHaveLength(5);
-		expect(rules).not.toContain("requireAuth");
-		// The page still names the permission that manages it (navigation is derived from this call).
-		expect(text("src/app/alert-rules/page.tsx")).toContain('requirePagePermission("notification:manage"');
-	});
+  it("keeps rule administration behind notification:manage", () => {
+    const rules = text("src/app/api/alert-rules/route.ts");
+    expect(rules.match(/permission: "notification:manage"/g)).toHaveLength(5);
+    expect(rules).not.toContain("requireAuth");
+    // The page still names the permission that manages it (navigation is derived from this call).
+    expect(text("src/app/alert-rules/page.tsx")).toContain('requirePagePermission("notification:manage"');
+  });
 });
 
 describe("S4-P2-1: a customer is not offered an acknowledgement it can never give", () => {
-	it("tells the page who may acknowledge and whose rule it is", () => {
-		const customer = { roles: ["operator" as const], currentTeamId: "team_a" };
-		expect(incidentOwnership(customer, { teamId: "team_a" })).toEqual({ canAcknowledge: true, ownedByPlatform: false });
-		// A platform rule's incident on the customer's server: visible, not theirs to silence.
-		expect(incidentOwnership(customer, { teamId: null })).toEqual({ canAcknowledge: false, ownedByPlatform: true });
-		expect(incidentOwnership(customer, { teamId: "team_b" })).toEqual({ canAcknowledge: false, ownedByPlatform: false });
-		expect(incidentOwnership({ roles: ["admin" as const], currentTeamId: "team_a" }, { teamId: null })).toEqual({ canAcknowledge: true, ownedByPlatform: true });
-	});
+  it("tells the page who may acknowledge and whose rule it is", () => {
+    const customer = { roles: ["operator" as const], currentTeamId: "team_a" };
+    expect(incidentOwnership(customer, { teamId: "team_a" })).toEqual({ canAcknowledge: true, ownedByPlatform: false });
+    // A platform rule's incident on the customer's server: visible, not theirs to silence.
+    expect(incidentOwnership(customer, { teamId: null })).toEqual({ canAcknowledge: false, ownedByPlatform: true });
+    expect(incidentOwnership(customer, { teamId: "team_b" })).toEqual({ canAcknowledge: false, ownedByPlatform: false });
+    expect(incidentOwnership({ roles: ["admin" as const], currentTeamId: "team_a" }, { teamId: null })).toEqual({ canAcknowledge: true, ownedByPlatform: true });
+  });
 
-	it("refuses a customer's acknowledgement of a platform rule and takes a platform administrator's", async () => {
-		const row = { id: "inc_1", status: "OPEN", createdAt: new Date("2026-11-01T00:00:00Z"), teamId: null };
-		db.$queryRaw.mockResolvedValue([row]);
-		await acknowledgeAlertIncident({ incidentId: "inc_1", userId: "u_ops", session: operator });
-		expect(sqlText(db.$queryRaw.mock.calls[0]!)).not.toContain(`OR r."teamId" IS NULL`);
+  it("refuses a customer's acknowledgement of a platform rule and takes a platform administrator's", async () => {
+    const row = { id: "inc_1", status: "OPEN", createdAt: new Date("2026-11-01T00:00:00Z"), teamId: null };
+    db.$queryRaw.mockResolvedValue([row]);
+    await acknowledgeAlertIncident({ incidentId: "inc_1", userId: "u_ops", session: operator });
+    expect(sqlText(db.$queryRaw.mock.calls[0]!)).not.toContain(`OR r."teamId" IS NULL`);
 
-		db.$queryRaw.mockClear();
-		// An administrator working inside one customer still owns the platform's rules.
-		await acknowledgeAlertIncident({ incidentId: "inc_1", userId: "u_admin", session: { ...platformAdmin, currentTeamId: "team_a" } });
-		expect(sqlText(db.$queryRaw.mock.calls[0]!)).toContain(`(r."teamId" = <team_a> OR r."teamId" IS NULL) AND EXISTS`);
-	});
+    db.$queryRaw.mockClear();
+    // An administrator working inside one customer still owns the platform's rules.
+    await acknowledgeAlertIncident({ incidentId: "inc_1", userId: "u_admin", session: { ...platformAdmin, currentTeamId: "team_a" } });
+    expect(sqlText(db.$queryRaw.mock.calls[0]!)).toContain(`(r."teamId" = <team_a> OR r."teamId" IS NULL) AND EXISTS`);
+  });
 
-	it("counts on the dashboard only what the account can clear", async () => {
-		db.$queryRaw.mockResolvedValue([{ count: 2, title: "CPU", metric: "cpu_usage", serverName: "web-01" }]);
+  it("counts on the dashboard only what the account can clear", async () => {
+    db.$queryRaw.mockResolvedValue([{ count: 2, title: "CPU", metric: "cpu_usage", serverName: "web-01" }]);
 
-		await openIncidentSummary(operator);
-		const customer = sqlText(db.$queryRaw.mock.calls[0]!);
-		expect(customer).toContain(`(r."teamId" = <team_a>) AND EXISTS`);
-		expect(customer).not.toContain(`OR r."teamId" IS NULL`);
+    await openIncidentSummary(operator);
+    const customer = sqlText(db.$queryRaw.mock.calls[0]!);
+    expect(customer).toContain(`(r."teamId" = <team_a>) AND EXISTS`);
+    expect(customer).not.toContain(`OR r."teamId" IS NULL`);
 
-		db.$queryRaw.mockClear();
-		await openIncidentSummary({ ...platformAdmin, currentTeamId: "team_a" });
-		expect(sqlText(db.$queryRaw.mock.calls[0]!)).toContain(`(r."teamId" = <team_a> OR r."teamId" IS NULL) AND EXISTS`);
-	});
+    db.$queryRaw.mockClear();
+    await openIncidentSummary({ ...platformAdmin, currentTeamId: "team_a" });
+    expect(sqlText(db.$queryRaw.mock.calls[0]!)).toContain(`(r."teamId" = <team_a> OR r."teamId" IS NULL) AND EXISTS`);
+  });
 });
 
 describe("S4-P2-2: the link in an alert notification leads to that incident", () => {
-	it("reads ?incident= on the page and hands it to the incident list", () => {
-		const page = text("src/app/alert-rules/page.tsx");
-		expect(page).toContain("firstSearchParam((await searchParams)?.incident)");
-		expect(page).toContain("focusIncidentId={focusIncidentId}");
-		// The notices are written with exactly this address.
-		expect(text("src/lib/alert/incident-delivery.ts").match(/actionUrl: incidentUrl\(/g)).toHaveLength(3);
-		expect(text("src/lib/notification/settled.ts")).toContain("=> `/alert-rules?incident=${incidentId}`");
-	});
+  it("reads ?incident= on the page and hands it to the incident list", () => {
+    const page = text("src/app/alert-rules/page.tsx");
+    expect(page).toContain("firstSearchParam((await searchParams)?.incident)");
+    expect(page).toContain("focusIncidentId={focusIncidentId}");
+    // The notices are written with exactly this address.
+    expect(text("src/lib/alert/incident-delivery.ts").match(/actionUrl: incidentUrl\(/g)).toHaveLength(3);
+    expect(text("src/lib/notification/settled.ts")).toContain("=> `/alert-rules?incident=${incidentId}`");
+  });
 });
 
 describe("Shard 4 polish", () => {
-	it("reports an in-app test with nobody to receive it as skipped, not as sent to 0 administrators", async () => {
-		db.alertRule.findUnique.mockResolvedValue({ id: "rule_1", teamId: "team_a", name: "cpu", metric: "cpu_usage", threshold: 90, notifyChannels: ["in_app"], webhookUrl: null, serverIds: [], excludedServerIds: [], enabled: true });
-		db.user.findMany.mockResolvedValue([]);
-		const result = await testAlertRule("rule_1");
-		expect(result.deliveries).toEqual([{ channel: "in_app", status: "skipped", message: expect.any(String) }]);
-		expect(result.outcome).toBe("skipped");
-	});
+  it("reports an in-app test with nobody to receive it as skipped, not as sent to 0 administrators", async () => {
+    db.alertRule.findUnique.mockResolvedValue({ id: "rule_1", teamId: "team_a", name: "cpu", metric: "cpu_usage", threshold: 90, notifyChannels: ["in_app"], webhookUrl: null, serverIds: [], excludedServerIds: [], enabled: true });
+    db.user.findMany.mockResolvedValue([]);
+    const result = await testAlertRule("rule_1");
+    expect(result.deliveries).toEqual([{ channel: "in_app", status: "skipped", message: expect.any(String) }]);
+    expect(result.outcome).toBe("skipped");
+  });
 
-	it("stops waiting for unsent channels once a person has acknowledged", async () => {
-		const row = { id: "inc_1", status: "OPEN", createdAt: new Date("2026-11-01T00:00:00Z"), teamId: "team_a" };
-		db.$queryRaw.mockResolvedValueOnce([row]).mockResolvedValueOnce([{ ...row, status: "ACKNOWLEDGED" }]);
-		await acknowledgeAlertIncident({ incidentId: "inc_1", userId: "u_ops", session: operator });
-		const update = sqlText(db.$queryRaw.mock.calls[1]!);
-		expect(update).toContain(`"nextNotifyAt" = NULL, "pendingNotifyChannels" = ARRAY[]::text[]`);
-	});
+  it("stops waiting for unsent channels once a person has acknowledged", async () => {
+    const row = { id: "inc_1", status: "OPEN", createdAt: new Date("2026-11-01T00:00:00Z"), teamId: "team_a" };
+    db.$queryRaw.mockResolvedValueOnce([row]).mockResolvedValueOnce([{ ...row, status: "ACKNOWLEDGED" }]);
+    await acknowledgeAlertIncident({ incidentId: "inc_1", userId: "u_ops", session: operator });
+    const update = sqlText(db.$queryRaw.mock.calls[1]!);
+    expect(update).toContain(`"nextNotifyAt" = NULL, "pendingNotifyChannels" = ARRAY[]::text[]`);
+  });
 
-	it("re-reads rules and incidents after “check now”, and forgets the last error when acknowledging", () => {
-		const actions = text("src/app/alert-rules/use-alert-rule-actions.ts");
-		expect(actions).toContain("await Promise.all([refresh(), loadIncidents()]);");
-		const ackStart = actions.indexOf("const ackIncident = useCallback(");
-		expect(actions.slice(ackStart, actions.indexOf("await csrfFetch(", ackStart))).toContain("setActionError(null);");
-	});
+  it("re-reads rules and incidents after “check now”, and forgets the last error when acknowledging", () => {
+    const actions = text("src/app/alert-rules/use-alert-rule-actions.ts");
+    expect(actions).toContain("await Promise.all([refresh(), loadIncidents()]);");
+    const ackStart = actions.indexOf("const ackIncident = useCallback(");
+    expect(actions.slice(ackStart, actions.indexOf("await csrfFetch(", ackStart))).toContain("setActionError(null);");
+  });
 });

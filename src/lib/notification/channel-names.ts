@@ -6,5 +6,5 @@ export const PLATFORM_CHANNELS = ["email", "telegram", "wechat", "qq"] as const;
 export type PlatformChannel = (typeof PLATFORM_CHANNELS)[number];
 
 export function isPlatformChannel(channel: string): channel is PlatformChannel {
-	return (PLATFORM_CHANNELS as readonly string[]).includes(channel);
+  return (PLATFORM_CHANNELS as readonly string[]).includes(channel);
 }

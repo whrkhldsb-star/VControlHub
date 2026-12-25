@@ -17,7 +17,7 @@ import { decrypt, encrypt } from "./service";
 
 /** Encrypt a credentials object to its at-rest string form. */
 export function encryptJsonCredentials<T>(creds: T | null | undefined): string {
-	return encrypt(JSON.stringify(creds ?? {}));
+  return encrypt(JSON.stringify(creds ?? {}));
 }
 
 /**
@@ -26,12 +26,12 @@ export function encryptJsonCredentials<T>(creds: T | null | undefined): string {
  * an older release included), does not open, or is not a JSON object.
  */
 export function decryptJsonCredentials<T>(enc: string, corruptMessage: string): T {
-	const plain = decrypt(enc, () => new ValidationError(corruptMessage));
-	try {
-		const parsed = JSON.parse(plain) as T;
-		if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
-	} catch {
-		// Malformed JSON and non-object values share the caller's error.
-	}
-	throw new ValidationError(corruptMessage);
+  const plain = decrypt(enc, () => new ValidationError(corruptMessage));
+  try {
+    const parsed = JSON.parse(plain) as T;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
+  } catch {
+    // Malformed JSON and non-object values share the caller's error.
+  }
+  throw new ValidationError(corruptMessage);
 }

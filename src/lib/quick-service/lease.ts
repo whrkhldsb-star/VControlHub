@@ -10,17 +10,17 @@ import { LeaseLostError } from "@/lib/job/heartbeat-runner";
  * container, nor write the service's state or an audit entry about it.
  */
 export type QuickServiceLease = {
-	jobId: string;
-	workerId: string;
-	/** Attempt number the job was claimed with (falls back to the worker's bound claim). */
-	attempts?: number;
-	/** Aborted the moment the lease can no longer be renewed. */
-	signal: AbortSignal;
+  jobId: string;
+  workerId: string;
+  /** Attempt number the job was claimed with (falls back to the worker's bound claim). */
+  attempts?: number;
+  /** Aborted the moment the lease can no longer be renewed. */
+  signal: AbortSignal;
 };
 
 /** Throw the lease's own error if it is already known to be lost. */
 export function throwIfQuickServiceLeaseLost(lease: QuickServiceLease | undefined) {
-	if (lease?.signal.aborted) throw lease.signal.reason ?? new LeaseLostError(lease.jobId);
+  if (lease?.signal.aborted) throw lease.signal.reason ?? new LeaseLostError(lease.jobId);
 }
 
 /**
@@ -28,8 +28,8 @@ export function throwIfQuickServiceLeaseLost(lease: QuickServiceLease | undefine
  * restoring anything. Another operation may own the service by now; the stuck-install sweep reconciles the row.
  */
 export function rethrowIfQuickServiceLeaseLost(error: unknown, lease: QuickServiceLease | undefined) {
-	throwIfQuickServiceLeaseLost(lease);
-	if (error instanceof LeaseLostError) throw error;
+  throwIfQuickServiceLeaseLost(lease);
+  if (error instanceof LeaseLostError) throw error;
 }
 
 /**
@@ -37,30 +37,30 @@ export function rethrowIfQuickServiceLeaseLost(error: unknown, lease: QuickServi
  * claim by another worker waits for this transaction, so whatever is written under the lock is written by the owner.
  */
 export async function lockQuickServiceLease(tx: Prisma.TransactionClient, lease: QuickServiceLease) {
-	throwIfQuickServiceLeaseLost(lease);
-	const claim = activeJobClaim(lease.jobId, lease.workerId, lease.attempts);
-	const owned = await tx.$queryRaw<{ id: string }[]>`
-		SELECT id FROM jobs WHERE id = ${claim.id} AND "workerId" = ${claim.workerId}
-			AND attempts = ${claim.attempts} AND status = 'RUNNING' AND "leaseExpiresAt" > ${DB_UTC_CLOCK_NOW} FOR UPDATE`;
-	if (!owned.length) throw new LeaseLostError(lease.jobId);
-	throwIfQuickServiceLeaseLost(lease);
+  throwIfQuickServiceLeaseLost(lease);
+  const claim = activeJobClaim(lease.jobId, lease.workerId, lease.attempts);
+  const owned = await tx.$queryRaw<{ id: string }[]>`
+    SELECT id FROM jobs WHERE id = ${claim.id} AND "workerId" = ${claim.workerId}
+      AND attempts = ${claim.attempts} AND status = 'RUNNING' AND "leaseExpiresAt" > ${DB_UTC_CLOCK_NOW} FOR UPDATE`;
+  if (!owned.length) throw new LeaseLostError(lease.jobId);
+  throwIfQuickServiceLeaseLost(lease);
 }
 
 /** Before a destructive Docker step (stop, remove, rename, create): still the owner, or stop here. */
 export async function assertQuickServiceLease(lease: QuickServiceLease | undefined) {
-	if (!lease) return;
-	throwIfQuickServiceLeaseLost(lease);
-	await prisma.$transaction((tx) => lockQuickServiceLease(tx, lease));
+  if (!lease) return;
+  throwIfQuickServiceLeaseLost(lease);
+  await prisma.$transaction((tx) => lockQuickServiceLease(tx, lease));
 }
 
 /** Write service state (or an audit entry) only while the attempt holds its job; the job row stays locked to commit. */
 export async function withQuickServiceLease<T>(
-	lease: QuickServiceLease | undefined,
-	write: (db: Prisma.TransactionClient) => Promise<T>,
+  lease: QuickServiceLease | undefined,
+  write: (db: Prisma.TransactionClient) => Promise<T>,
 ): Promise<T> {
-	if (!lease) return write(prisma);
-	return prisma.$transaction(async (tx) => {
-		await lockQuickServiceLease(tx, lease);
-		return write(tx);
-	});
+  if (!lease) return write(prisma);
+  return prisma.$transaction(async (tx) => {
+    await lockQuickServiceLease(tx, lease);
+    return write(tx);
+  });
 }

@@ -8,11 +8,11 @@ import { randomId } from "@/lib/ui/random-id";
  * (called when the server accepted it).
  */
 export function useIdempotencyKey(prefix = "") {
-	const last = useRef<{ body: string; key: string } | null>(null);
-	const keyFor = useCallback((body: string) => {
-		if (last.current?.body !== body) last.current = { body, key: `${prefix}${randomId()}` };
-		return last.current.key;
-	}, [prefix]);
-	const settle = useCallback(() => { last.current = null; }, []);
-	return { keyFor, settle };
+  const last = useRef<{ body: string; key: string } | null>(null);
+  const keyFor = useCallback((body: string) => {
+    if (last.current?.body !== body) last.current = { body, key: `${prefix}${randomId()}` };
+    return last.current.key;
+  }, [prefix]);
+  const settle = useCallback(() => { last.current = null; }, []);
+  return { keyFor, settle };
 }

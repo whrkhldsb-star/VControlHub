@@ -8,43 +8,43 @@ const read = (file: string) => readFile(path.join(repoRoot, file), "utf8");
 
 /** WebSocket paths the SSH WebSocket service accepts, read from its upgrade handler. */
 async function gatewayWebSocketPaths() {
-	const source = await read("src/ssh-ws-proxy/gateway.ts");
-	const start = source.indexOf('server.on("upgrade"');
-	expect(start, "upgrade handler in src/ssh-ws-proxy/gateway.ts").toBeGreaterThan(-1);
-	const handler = source.slice(start, source.indexOf("});", start));
-	return [...new Set([...handler.matchAll(/path [!=]== "(\/[a-z]+)"/g)].map((match) => match[1]!))];
+  const source = await read("src/ssh-ws-proxy/gateway.ts");
+  const start = source.indexOf('server.on("upgrade"');
+  expect(start, "upgrade handler in src/ssh-ws-proxy/gateway.ts").toBeGreaterThan(-1);
+  const handler = source.slice(start, source.indexOf("});", start));
+  return [...new Set([...handler.matchAll(/path [!=]== "(\/[a-z]+)"/g)].map((match) => match[1]!))];
 }
 
 describe("reverse-proxy templates", () => {
-	it("reads the gateway paths from the upgrade handler", async () => {
-		expect(await gatewayWebSocketPaths()).toEqual(expect.arrayContaining(["/ssh", "/rdp"]));
-	});
+  it("reads the gateway paths from the upgrade handler", async () => {
+    expect(await gatewayWebSocketPaths()).toEqual(expect.arrayContaining(["/ssh", "/rdp"]));
+  });
 
-	// install.sh renders the whole Caddyfile, so a route missing here is dropped
-	// from every installation it renders.
-	it("routes every gateway WebSocket path in the Caddy template, over HTTP and HTTPS", async () => {
-		const caddy = await read("deploy/Caddyfile.example");
-		const routes = caddy.slice(caddy.indexOf("(vcontrolhub_routes) {"), caddy.indexOf("\n}\n", caddy.indexOf("(vcontrolhub_routes) {")));
-		// 127.0.0.1:3001 is the placeholder install.sh rewrites to SSH_WS_HOST:SSH_WS_PORT.
-		for (const route of await gatewayWebSocketPaths()) {
-			expect(routes).toMatch(new RegExp(`^\\treverse_proxy ${route} 127\\.0\\.0\\.1:3001$`, "m"));
-		}
-		expect(caddy.match(/^\timport vcontrolhub_routes$/gm)).toHaveLength(2);
-	});
+  // install.sh renders the whole Caddyfile, so a route missing here is dropped
+  // from every installation it renders.
+  it("routes every gateway WebSocket path in the Caddy template, over HTTP and HTTPS", async () => {
+    const caddy = await read("deploy/Caddyfile.example");
+    const routes = caddy.slice(caddy.indexOf("(vcontrolhub_routes) {"), caddy.indexOf("\n}\n", caddy.indexOf("(vcontrolhub_routes) {")));
+    // 127.0.0.1:3001 is the placeholder install.sh rewrites to SSH_WS_HOST:SSH_WS_PORT.
+    for (const route of await gatewayWebSocketPaths()) {
+      expect(routes).toMatch(new RegExp(`^\\treverse_proxy ${route} 127\\.0\\.0\\.1:3001$`, "m"));
+    }
+    expect(caddy.match(/^\timport vcontrolhub_routes$/gm)).toHaveLength(2);
+  });
 
-	it("routes the direct gateway, and bounds how long a reload waits for open connections", async () => {
-		const caddy = (await read("deploy/Caddyfile.example")).replace(/\r\n/g, "\n");
-		for (const line of ["reverse_proxy /direct 127.0.0.1:31888", "reverse_proxy /direct/* 127.0.0.1:31888"]) {
-			expect(caddy).toContain(`\t${line}\n`);
-		}
-		// Without grace_period a WebSocket whose browser stopped reading held `systemctl reload caddy` forever.
-		expect(caddy).toMatch(/^\{\n\tauto_https disable_redirects\n(?:\t#.*\n)*\tgrace_period 10s\n\}/m);
-	});
+  it("routes the direct gateway, and bounds how long a reload waits for open connections", async () => {
+    const caddy = (await read("deploy/Caddyfile.example")).replace(/\r\n/g, "\n");
+    for (const line of ["reverse_proxy /direct 127.0.0.1:31888", "reverse_proxy /direct/* 127.0.0.1:31888"]) {
+      expect(caddy).toContain(`\t${line}\n`);
+    }
+    // Without grace_period a WebSocket whose browser stopped reading held `systemctl reload caddy` forever.
+    expect(caddy).toMatch(/^\{\n\tauto_https disable_redirects\n(?:\t#.*\n)*\tgrace_period 10s\n\}/m);
+  });
 
-	it("upgrades every gateway WebSocket path in the Apache template", async () => {
-		const apache = await read("deploy/apache-next-proxy.example.conf");
-		for (const route of await gatewayWebSocketPaths()) {
-			expect(apache).toContain(`RewriteRule ^${route}(.*)$ ws://{{SSH_WS_HOST}}:{{SSH_WS_PORT}}${route}$1 [P,L]`);
-		}
-	});
+  it("upgrades every gateway WebSocket path in the Apache template", async () => {
+    const apache = await read("deploy/apache-next-proxy.example.conf");
+    for (const route of await gatewayWebSocketPaths()) {
+      expect(apache).toContain(`RewriteRule ^${route}(.*)$ ws://{{SSH_WS_HOST}}:{{SSH_WS_PORT}}${route}$1 [P,L]`);
+    }
+  });
 });

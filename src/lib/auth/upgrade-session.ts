@@ -7,5 +7,5 @@ import { getSessionCookieName } from "./session";
  * notification sockets read it here; none takes a session from the query string, which logs and history keep.
  */
 export function sessionTokenFromUpgrade(request: { headers: { cookie?: string } }): string | null {
-	return readPrefixedCookie((name) => readCookieFromHeader(request.headers.cookie, name), getSessionCookieName())?.trim() || null;
+  return readPrefixedCookie((name) => readCookieFromHeader(request.headers.cookie, name), getSessionCookieName())?.trim() || null;
 }

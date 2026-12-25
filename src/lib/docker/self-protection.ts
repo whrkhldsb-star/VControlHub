@@ -29,95 +29,95 @@ import { t } from "@/lib/i18n/service-translations";
 export type ControlPlaneRole = "self" | "member";
 
 export type SelfProtectionContainer = {
-	Id?: string;
-	Names?: string[];
-	Labels?: Record<string, string> | null;
+  Id?: string;
+  Names?: string[];
+  Labels?: Record<string, string> | null;
 };
 
 export type HubSelfIdentity = {
-	/** Hostname of this process: inside a container, Docker sets it to the container id's first 12 characters. */
-	hostname: string | null;
-	/** Compose project the control plane runs as, when the deployment names it explicitly. */
-	composeProject: string | null;
-	/** Host part of DATABASE_URL: inside Compose that is the database container's name or service. */
-	databaseHost: string | null;
+  /** Hostname of this process: inside a container, Docker sets it to the container id's first 12 characters. */
+  hostname: string | null;
+  /** Compose project the control plane runs as, when the deployment names it explicitly. */
+  composeProject: string | null;
+  /** Host part of DATABASE_URL: inside Compose that is the database container's name or service. */
+  databaseHost: string | null;
 };
 
 function databaseHostFrom(url: string | undefined): string | null {
-	if (!url) return null;
-	try {
-		const host = new URL(url).hostname.toLowerCase();
-		// A loopback or socket address names no container.
-		return host && host !== "localhost" && host !== "127.0.0.1" && host !== "::1" && host !== "[::1]" ? host : null;
-	} catch {
-		return null;
-	}
+  if (!url) return null;
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    // A loopback or socket address names no container.
+    return host && host !== "localhost" && host !== "127.0.0.1" && host !== "::1" && host !== "[::1]" ? host : null;
+  } catch {
+    return null;
+  }
 }
 
 export function hubSelfIdentity(env: NodeJS.ProcessEnv = process.env): HubSelfIdentity {
-	const hostname = (env.HOSTNAME || os.hostname() || "").trim().toLowerCase() || null;
-	return {
-		hostname,
-		composeProject: env.VCONTROLHUB_COMPOSE_PROJECT?.trim() || null,
-		databaseHost: databaseHostFrom(env.DATABASE_URL),
-	};
+  const hostname = (env.HOSTNAME || os.hostname() || "").trim().toLowerCase() || null;
+  return {
+    hostname,
+    composeProject: env.VCONTROLHUB_COMPOSE_PROJECT?.trim() || null,
+    databaseHost: databaseHostFrom(env.DATABASE_URL),
+  };
 }
 
 const names = (container: SelfProtectionContainer) => (container.Names ?? []).map((name) => name.replace(/^\//, "").toLowerCase());
 
 function isSelf(container: SelfProtectionContainer, identity: HubSelfIdentity): boolean {
-	const { hostname } = identity;
-	if (!hostname) return false;
-	const id = (container.Id ?? "").toLowerCase();
-	if (/^[a-f0-9]{12,64}$/.test(hostname) && id.startsWith(hostname)) return true;
-	return names(container).includes(hostname);
+  const { hostname } = identity;
+  if (!hostname) return false;
+  const id = (container.Id ?? "").toLowerCase();
+  if (/^[a-f0-9]{12,64}$/.test(hostname) && id.startsWith(hostname)) return true;
+  return names(container).includes(hostname);
 }
 
 /** Which of `containers` belong to VControlHub's own control plane, by container id. */
 export function classifyControlPlane(
-	containers: SelfProtectionContainer[],
-	identity: HubSelfIdentity = hubSelfIdentity(),
+  containers: SelfProtectionContainer[],
+  identity: HubSelfIdentity = hubSelfIdentity(),
 ): Map<string, ControlPlaneRole> {
-	const roles = new Map<string, ControlPlaneRole>();
-	const self = containers.find((container) => isSelf(container, identity));
-	const project = identity.composeProject ?? self?.Labels?.[COMPOSE_PROJECT_LABEL] ?? null;
-	for (const container of containers) {
-		if (!container.Id) continue;
-		if (container === self) {
-			roles.set(container.Id, "self");
-		} else if (
-			(project && container.Labels?.[COMPOSE_PROJECT_LABEL] === project)
-			|| (identity.databaseHost && names(container).includes(identity.databaseHost))
-		) {
-			roles.set(container.Id, "member");
-		}
-	}
-	return roles;
+  const roles = new Map<string, ControlPlaneRole>();
+  const self = containers.find((container) => isSelf(container, identity));
+  const project = identity.composeProject ?? self?.Labels?.[COMPOSE_PROJECT_LABEL] ?? null;
+  for (const container of containers) {
+    if (!container.Id) continue;
+    if (container === self) {
+      roles.set(container.Id, "self");
+    } else if (
+      (project && container.Labels?.[COMPOSE_PROJECT_LABEL] === project)
+      || (identity.databaseHost && names(container).includes(identity.databaseHost))
+    ) {
+      roles.set(container.Id, "member");
+    }
+  }
+  return roles;
 }
 
 /** Add `VchControlPlane` to the hub host's container list, for the page's badge. */
 export function annotateControlPlane<T extends SelfProtectionContainer>(
-	containers: T[],
-	identity: HubSelfIdentity = hubSelfIdentity(),
+  containers: T[],
+  identity: HubSelfIdentity = hubSelfIdentity(),
 ): Array<T & { VchControlPlane?: ControlPlaneRole }> {
-	const roles = classifyControlPlane(containers, identity);
-	return containers.map((container) => {
-		const role = container.Id ? roles.get(container.Id) : undefined;
-		return role ? { ...container, VchControlPlane: role } : container;
-	});
+  const roles = classifyControlPlane(containers, identity);
+  return containers.map((container) => {
+    const role = container.Id ? roles.get(container.Id) : undefined;
+    return role ? { ...container, VchControlPlane: role } : container;
+  });
 }
 
 export type DisruptiveAction = "stop" | "restart" | "remove" | "down" | "up";
 
 /** Refused action on VControlHub's own containers; `details` tells the page whether a typed confirmation unlocks it. */
 export class ControlPlaneTargetError extends ConflictError {
-	readonly requiresConfirmation: boolean;
+  readonly requiresConfirmation: boolean;
 
-	constructor(message: string, detail: { requiresConfirmation: boolean; containers: string[]; action: DisruptiveAction }) {
-		super(message, { selfTarget: true, ...detail });
-		this.name = "ControlPlaneTargetError";
-		this.requiresConfirmation = detail.requiresConfirmation;
-	}
+  constructor(message: string, detail: { requiresConfirmation: boolean; containers: string[]; action: DisruptiveAction }) {
+    super(message, { selfTarget: true, ...detail });
+    this.name = "ControlPlaneTargetError";
+    this.requiresConfirmation = detail.requiresConfirmation;
+  }
 }
 
 const displayName = (container: SelfProtectionContainer) => names(container)[0] || (container.Id ?? "").slice(0, 12);
@@ -133,30 +133,30 @@ const displayName = (container: SelfProtectionContainer) => names(container)[0] 
  *    control-plane container.
  */
 export function assertControlPlaneActionAllowed(input: {
-	containers: SelfProtectionContainer[];
-	targets: SelfProtectionContainer[];
-	action: DisruptiveAction;
-	confirmSelfTarget?: boolean;
-	identity?: HubSelfIdentity;
+  containers: SelfProtectionContainer[];
+  targets: SelfProtectionContainer[];
+  action: DisruptiveAction;
+  confirmSelfTarget?: boolean;
+  identity?: HubSelfIdentity;
 }): void {
-	const roles = classifyControlPlane(input.containers, input.identity ?? hubSelfIdentity());
-	const hit = input.targets.filter((container) => container.Id && roles.has(container.Id));
-	if (hit.length === 0) return;
-	const hitNames = hit.map(displayName);
-	const detail = { containers: hitNames, action: input.action };
-	const includesSelf = hit.some((container) => roles.get(container.Id!) === "self");
-	if (includesSelf && (input.action === "stop" || input.action === "remove" || input.action === "down")) {
-		throw new ControlPlaneTargetError(
-			t("backend.docker.selfTargetBlocked", { name: hitNames.join(", ") }),
-			{ ...detail, requiresConfirmation: false },
-		);
-	}
-	if (!input.confirmSelfTarget) {
-		throw new ControlPlaneTargetError(
-			t("backend.docker.selfTargetConfirmRequired", { name: hitNames.join(", ") }),
-			{ ...detail, requiresConfirmation: true },
-		);
-	}
+  const roles = classifyControlPlane(input.containers, input.identity ?? hubSelfIdentity());
+  const hit = input.targets.filter((container) => container.Id && roles.has(container.Id));
+  if (hit.length === 0) return;
+  const hitNames = hit.map(displayName);
+  const detail = { containers: hitNames, action: input.action };
+  const includesSelf = hit.some((container) => roles.get(container.Id!) === "self");
+  if (includesSelf && (input.action === "stop" || input.action === "remove" || input.action === "down")) {
+    throw new ControlPlaneTargetError(
+      t("backend.docker.selfTargetBlocked", { name: hitNames.join(", ") }),
+      { ...detail, requiresConfirmation: false },
+    );
+  }
+  if (!input.confirmSelfTarget) {
+    throw new ControlPlaneTargetError(
+      t("backend.docker.selfTargetConfirmRequired", { name: hitNames.join(", ") }),
+      { ...detail, requiresConfirmation: true },
+    );
+  }
 }
 
 /**
@@ -166,13 +166,13 @@ export function assertControlPlaneActionAllowed(input: {
  * resolveHubHostTarget).
  */
 export function findAddressedContainer<T extends SelfProtectionContainer>(containers: T[], idOrName: string): T | undefined {
-	const wanted = idOrName.replace(/^\//, "").toLowerCase();
-	const exact = containers.find((container) => (container.Id ?? "").toLowerCase() === wanted)
-		?? containers.find((container) => names(container).includes(wanted));
-	if (exact) return exact;
-	if (wanted.length < 4 || !/^[a-f0-9]+$/.test(wanted)) return undefined;
-	const byPrefix = containers.filter((container) => (container.Id ?? "").toLowerCase().startsWith(wanted));
-	return byPrefix.length === 1 ? byPrefix[0] : undefined;
+  const wanted = idOrName.replace(/^\//, "").toLowerCase();
+  const exact = containers.find((container) => (container.Id ?? "").toLowerCase() === wanted)
+    ?? containers.find((container) => names(container).includes(wanted));
+  if (exact) return exact;
+  if (wanted.length < 4 || !/^[a-f0-9]+$/.test(wanted)) return undefined;
+  const byPrefix = containers.filter((container) => (container.Id ?? "").toLowerCase().startsWith(wanted));
+  return byPrefix.length === 1 ? byPrefix[0] : undefined;
 }
 
 /**
@@ -184,15 +184,15 @@ export function findAddressedContainer<T extends SelfProtectionContainer>(contai
  * here, so the container that was checked is the container the daemon is asked about.
  */
 export function resolveHubHostTarget<T extends SelfProtectionContainer>(containers: T[], idOrName: string): T & { Id: string } {
-	const addressed = findAddressedContainer(containers, idOrName);
-	if (!addressed?.Id) throw new NotFoundError(t("backend.docker.hubTargetNotFound", { id: idOrName.slice(0, 64) }));
-	return addressed as T & { Id: string };
+  const addressed = findAddressedContainer(containers, idOrName);
+  if (!addressed?.Id) throw new NotFoundError(t("backend.docker.hubTargetNotFound", { id: idOrName.slice(0, 64) }));
+  return addressed as T & { Id: string };
 }
 
 /** The hub host's container list could not be read: nothing says whether the target is VControlHub itself. */
 export class HubTargetUnverifiedError extends BusinessError {
-	constructor() {
-		super(t("backend.docker.hubTargetUnverified"), undefined, 503);
-		this.name = "HubTargetUnverifiedError";
-	}
+  constructor() {
+    super(t("backend.docker.hubTargetUnverified"), undefined, 503);
+    this.name = "HubTargetUnverifiedError";
+  }
 }

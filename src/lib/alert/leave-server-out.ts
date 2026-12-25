@@ -14,19 +14,19 @@ import { updateAlertRule, type CreateAlertRuleInput } from "./service";
  * such a rule from there as well.
  */
 export async function leaveServerOut(ruleId: string, serverId: string, session: TeamSession): Promise<{ rule: AlertRule; paused: boolean }> {
-	const administrator = isGlobalTeamManager(session);
-	const rule = await prisma.alertRule.findFirst({ where: { id: ruleId, ...(administrator ? { OR: [teamWhere(session), { teamId: null }] } : teamWhere(session)) } });
-	if (!rule) throw new NotFoundError(t("backend.alert.ruleNotFound"));
-	const scope = administrator && rule.teamId === null ? { ...session, currentTeamId: null } : session;
-	const change = ruleWatches(rule, serverId) ? withoutServer(rule, serverId) : null;
-	const changed = change ? await updateAlertRule(ruleId, change, scope) : rule;
-	await resolveOrphanedAlertIncidents({ ruleTeamWhere: { id: ruleId }, session: scope });
-	return { rule: changed, paused: change?.enabled === false };
+  const administrator = isGlobalTeamManager(session);
+  const rule = await prisma.alertRule.findFirst({ where: { id: ruleId, ...(administrator ? { OR: [teamWhere(session), { teamId: null }] } : teamWhere(session)) } });
+  if (!rule) throw new NotFoundError(t("backend.alert.ruleNotFound"));
+  const scope = administrator && rule.teamId === null ? { ...session, currentTeamId: null } : session;
+  const change = ruleWatches(rule, serverId) ? withoutServer(rule, serverId) : null;
+  const changed = change ? await updateAlertRule(ruleId, change, scope) : rule;
+  await resolveOrphanedAlertIncidents({ ruleTeamWhere: { id: ruleId }, session: scope });
+  return { rule: changed, paused: change?.enabled === false };
 }
 
 /** A rule for this server alone is paused: with no server named it would watch every one. */
 function withoutServer(rule: RuleTargets, serverId: string): Pick<CreateAlertRuleInput, "serverIds" | "excludedServerIds" | "enabled"> {
-	if (rule.serverIds.length === 0) return { excludedServerIds: [...rule.excludedServerIds, serverId] };
-	const others = rule.serverIds.filter((id) => id !== serverId);
-	return others.length ? { serverIds: others } : { enabled: false };
+  if (rule.serverIds.length === 0) return { excludedServerIds: [...rule.excludedServerIds, serverId] };
+  const others = rule.serverIds.filter((id) => id !== serverId);
+  return others.length ? { serverIds: others } : { enabled: false };
 }

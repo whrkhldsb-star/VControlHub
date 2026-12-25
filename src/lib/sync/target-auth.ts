@@ -21,12 +21,12 @@ export const SYNC_TARGET_AUTH_SETTING = "sync.targetAuthDefault";
 export const SERVER_SYNC_TARGET_AUTH_VALUES = ["inherit", "credential", "one-time-key"] as const;
 
 export function isSyncTargetAuth(value: unknown): value is SyncTargetAuth {
-	return value === "credential" || value === "one-time-key";
+  return value === "credential" || value === "one-time-key";
 }
 
 /** A stored per-server value; anything unknown (or absent) follows the platform setting. */
 export function parseServerSyncTargetAuth(value: unknown): ServerSyncTargetAuth {
-	return isSyncTargetAuth(value) ? value : "inherit";
+  return isSyncTargetAuth(value) ? value : "inherit";
 }
 
 /**
@@ -35,14 +35,14 @@ export function parseServerSyncTargetAuth(value: unknown): ServerSyncTargetAuth 
  * than a quiet fallback, since the fallback would be the less safe mode.
  */
 export async function resolveSyncTargetAuth(
-	server: { syncTargetAuth?: string | null },
-	readDefault: () => Promise<string>,
+  server: { syncTargetAuth?: string | null },
+  readDefault: () => Promise<string>,
 ): Promise<SyncTargetAuth> {
-	const own = parseServerSyncTargetAuth(server.syncTargetAuth);
-	if (own !== "inherit") return own;
-	const platform = (await readDefault()).trim() || "credential";
-	if (!isSyncTargetAuth(platform)) {
-		throw new Error(`The setting ${SYNC_TARGET_AUTH_SETTING} holds "${platform}"; it must be credential or one-time-key.`);
-	}
-	return platform;
+  const own = parseServerSyncTargetAuth(server.syncTargetAuth);
+  if (own !== "inherit") return own;
+  const platform = (await readDefault()).trim() || "credential";
+  if (!isSyncTargetAuth(platform)) {
+    throw new Error(`The setting ${SYNC_TARGET_AUTH_SETTING} holds "${platform}"; it must be credential or one-time-key.`);
+  }
+  return platform;
 }

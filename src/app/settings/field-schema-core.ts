@@ -25,93 +25,93 @@ import type { Tone } from "@/lib/ui/classes";
 export type FieldType = "text" | "number" | "password" | "select" | "switch" | "textarea";
 
 export type SelectOption = {
-	value: string;
-	labelKey: string;
-	/** Kept for backward compatibility: only shown when the setting currently holds this value. */
-	legacy?: boolean;
+  value: string;
+  labelKey: string;
+  /** Kept for backward compatibility: only shown when the setting currently holds this value. */
+  legacy?: boolean;
 };
 
 export type FieldRiskLevel = "low" | "medium" | "high";
 
 export type FieldValidationError = {
-	key: string;
-	params?: Record<string, string | number>;
+  key: string;
+  params?: Record<string, string | number>;
 };
 
 export type FieldDef = {
-	key: string;
-	labelKey: string;
-	type: FieldType;
-	placeholderKey?: string;
-	defaultValue?: string;
-	autoComplete?: string;
-	options?: SelectOption[];
-	helperTextKey?: string | ((settings: Record<string, string>) => string | undefined);
-	min?: number;
-	max?: number;
-	validate?: (value: string, settings: Record<string, string>) => FieldValidationError | null;
-	disabled?: (settings: Record<string, string>) => boolean;
-	runtimeSummaryKey?: string;
-	riskLevel?: FieldRiskLevel;
-	rollbackable?: boolean;
+  key: string;
+  labelKey: string;
+  type: FieldType;
+  placeholderKey?: string;
+  defaultValue?: string;
+  autoComplete?: string;
+  options?: SelectOption[];
+  helperTextKey?: string | ((settings: Record<string, string>) => string | undefined);
+  min?: number;
+  max?: number;
+  validate?: (value: string, settings: Record<string, string>) => FieldValidationError | null;
+  disabled?: (settings: Record<string, string>) => boolean;
+  runtimeSummaryKey?: string;
+  riskLevel?: FieldRiskLevel;
+  rollbackable?: boolean;
 };
 
 
 export type SectionLayout = "stack" | "grid-2";
 
 export type SectionDef = {
-	id: string;
-	/** An outline glyph from nav-icons (it was an emoji, drawn differently on every system and deaf to the theme). */
-	icon: NavGlyph;
-	titleKey: string;
-	descriptionKey: string | ((settings: Record<string, string>) => string);
-	badgeKey?: string | ((settings: Record<string, string>) => string);
-	badgeTone?: Tone | ((settings: Record<string, string>) => Tone);
-	defaultOpen: boolean;
-	asForm?: boolean;
-	layout?: SectionLayout;
-	noticeBannerKey?: string;
-	saveMessageKey: string;
-	fields: FieldDef[];
-	headerSwitchKey?: string;
-	/** The section can send a test message with the values on the page. */
-	testChannel?: NotificationTestChannel;
+  id: string;
+  /** An outline glyph from nav-icons (it was an emoji, drawn differently on every system and deaf to the theme). */
+  icon: NavGlyph;
+  titleKey: string;
+  descriptionKey: string | ((settings: Record<string, string>) => string);
+  badgeKey?: string | ((settings: Record<string, string>) => string);
+  badgeTone?: Tone | ((settings: Record<string, string>) => Tone);
+  defaultOpen: boolean;
+  asForm?: boolean;
+  layout?: SectionLayout;
+  noticeBannerKey?: string;
+  saveMessageKey: string;
+  fields: FieldDef[];
+  headerSwitchKey?: string;
+  /** The section can send a test message with the values on the page. */
+  testChannel?: NotificationTestChannel;
 };
 
 /* ── Validate helpers ────────────────────────────────────── */
 
 export function parseInteger(value: string, min: number, max: number): FieldValidationError | null {
-	const parsed = Number(value);
-	if (!Number.isFinite(parsed)) return { key: "settingsClient.validate.parseInteger.notNumber" };
-	const integer = Math.trunc(parsed);
-	if (integer < min || integer > max) return { key: "settingsClient.validate.parseInteger.outOfRange", params: { min, max } };
-	return null;
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) return { key: "settingsClient.validate.parseInteger.notNumber" };
+  const integer = Math.trunc(parsed);
+  if (integer < min || integer > max) return { key: "settingsClient.validate.parseInteger.outOfRange", params: { min, max } };
+  return null;
 }
 
 export { isSettingsEmail as isValidEmail } from "@/lib/settings/field-predicates";
 
 export const validateLogoUrl = (value: string): FieldValidationError | null =>
-	isPlatformLogoUrl(value.trim()) ? null : { key: "settingsClient.validate.logoUrl.invalid" };
+  isPlatformLogoUrl(value.trim()) ? null : { key: "settingsClient.validate.logoUrl.invalid" };
 
 /* ── Factory ─────────────────────────────────────────────── */
 
 export function numberField(key: string, { defaultValue, min, max }: { defaultValue: number; min: number; max: number }, riskLevel: FieldRiskLevel): FieldDef {
-	return {
-		key,
-		labelKey: `settingsClient.field.${key}.label`,
-		helperTextKey: `settingsClient.field.${key}.helper`,
-		type: "number",
-		defaultValue: String(defaultValue),
-		min,
-		max,
-		validate: (value) => parseInteger(value, min, max),
-		riskLevel,
-	};
+  return {
+    key,
+    labelKey: `settingsClient.field.${key}.label`,
+    helperTextKey: `settingsClient.field.${key}.helper`,
+    type: "number",
+    defaultValue: String(defaultValue),
+    min,
+    max,
+    validate: (value) => parseInteger(value, min, max),
+    riskLevel,
+  };
 }
 
 /** A number of the runtime registry, which holds its default and limits. */
 export function runtimeNumber(key: RuntimeSettingKey, riskLevel: FieldRiskLevel = "medium"): FieldDef {
-	return numberField(key, RUNTIME_SETTING_DEFINITIONS[key], riskLevel);
+  return numberField(key, RUNTIME_SETTING_DEFINITIONS[key], riskLevel);
 }
 
 /* ── Schema ──────────────────────────────────────────────── */

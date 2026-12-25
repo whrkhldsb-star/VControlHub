@@ -20,19 +20,19 @@ import { jsonResponse } from "@/lib/http/json-response";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
-	return withApiRoute(
-		request,
-		{
-			permission: "ai:ops:read",
-			rateLimit: GENERAL_READ_LIMIT,
-			errorStatus: 500,
-			errorMessage: apiCopy("apiCopy.failed.to.load.ai.ops.summary.c2b577b3"),
-		},
-		async ({ session }) => {
-			assertAiOpsPlatformReader(session);
-			const summary = await summariseAiOps();
-			const jobId = new URL(request.url).searchParams.get("jobId");
-			return jsonResponse({ summary, ...(jobId && await readScanJobStatus(jobId)) });
-		},
-	);
+  return withApiRoute(
+    request,
+    {
+      permission: "ai:ops:read",
+      rateLimit: GENERAL_READ_LIMIT,
+      errorStatus: 500,
+      errorMessage: apiCopy("apiCopy.failed.to.load.ai.ops.summary.c2b577b3"),
+    },
+    async ({ session }) => {
+      assertAiOpsPlatformReader(session);
+      const summary = await summariseAiOps();
+      const jobId = new URL(request.url).searchParams.get("jobId");
+      return jsonResponse({ summary, ...(jobId && await readScanJobStatus(jobId)) });
+    },
+  );
 }

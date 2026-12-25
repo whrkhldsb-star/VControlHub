@@ -12,397 +12,397 @@ afterEach(removeRoots);
 const describeLinux = process.platform === "linux" ? describe : describe.skip;
 
 describe("release migration on install and upgrade", () => {
-	it("migrates and seeds through the shared release migration on install and upgrade", async () => {
-		const trimmed = (file: string) => readFile(path.resolve("deploy", file), "utf8").then(text => text.split("\n").map(line => line.trim()).join("\n"));
-		const [upgrade, install, packaging] = await Promise.all([trimmed("upgrade.sh"), trimmed("install.sh"), trimmed("package.sh")]);
-		for (const script of [upgrade, install]) {
-			expect(script).toContain('if [[ ${SKIP_DB_SETUP');
-			expect(script).toContain('apply_release_migrations "${stage_dir}"\nfi');
-		}
-		const start = packaging.indexOf("apply_release_migrations() (");
-		const migrations = packaging.slice(start, packaging.indexOf("\n)\n", start));
-		expect(migrations).toContain('with_install_env as_release_builder node scripts/release-migrate.mjs "${args[@]}"');
-		// A reinstall over a live installation is snapshotted like an upgrade; the ledger backfill is a migration.
-		expect(migrations).toContain("local args=(--pre-migrate-backup)");
-		expect(migrations).not.toContain("--cost-ledger");
-		expect(migrations).not.toMatch(/prisma:deploy|db:seed|dist\/seed\.js/);
-	});
+  it("migrates and seeds through the shared release migration on install and upgrade", async () => {
+    const trimmed = (file: string) => readFile(path.resolve("deploy", file), "utf8").then(text => text.split("\n").map(line => line.trim()).join("\n"));
+    const [upgrade, install, packaging] = await Promise.all([trimmed("upgrade.sh"), trimmed("install.sh"), trimmed("package.sh")]);
+    for (const script of [upgrade, install]) {
+      expect(script).toContain('if [[ ${SKIP_DB_SETUP');
+      expect(script).toContain('apply_release_migrations "${stage_dir}"\nfi');
+    }
+    const start = packaging.indexOf("apply_release_migrations() (");
+    const migrations = packaging.slice(start, packaging.indexOf("\n)\n", start));
+    expect(migrations).toContain('with_install_env as_release_builder node scripts/release-migrate.mjs "${args[@]}"');
+    // A reinstall over a live installation is snapshotted like an upgrade; the ledger backfill is a migration.
+    expect(migrations).toContain("local args=(--pre-migrate-backup)");
+    expect(migrations).not.toContain("--cost-ledger");
+    expect(migrations).not.toMatch(/prisma:deploy|db:seed|dist\/seed\.js/);
+  });
 });
 
 describeLinux("deploy/upgrade.sh domain recovery", () => {
-	it.skipIf(process.getuid?.() !== 0)("refuses a group-writable settings file before importing privileged process settings", async () => {
-		const root = await mkdtemp(path.join(tmpdir(), "vch-upgrade-settings-"));
-		roots.push(root);
-		const settings = path.join(root, ".env.local");
-		await writeFile(settings, "PORT=4891\n");
-		await chmod(settings, 0o660);
-		const proc = spawnSync("bash", ["-c", 'source deploy/lib/listen-address.sh; load_install_settings "$1"', "--", settings], { encoding: "utf8" });
-		expect(proc.status).toBe(1);
-		expect(proc.stderr).toContain("root-controlled path");
-	});
-	it("recovers the public domain from the first configured origin when DOMAIN was never persisted", async () => {
-		const result = await runUpgrade('SSH_WS_ALLOWED_ORIGINS="https://console.example.com,http://127.0.0.1:3000"\n');
-		expect(result.code).toBe(0);
-		expect(result.seen).toContain("DOMAIN=console.example.com");
-		expect(result.seen).toContain("CHECK=https://console.example.com");
-	});
+  it.skipIf(process.getuid?.() !== 0)("refuses a group-writable settings file before importing privileged process settings", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "vch-upgrade-settings-"));
+    roots.push(root);
+    const settings = path.join(root, ".env.local");
+    await writeFile(settings, "PORT=4891\n");
+    await chmod(settings, 0o660);
+    const proc = spawnSync("bash", ["-c", 'source deploy/lib/listen-address.sh; load_install_settings "$1"', "--", settings], { encoding: "utf8" });
+    expect(proc.status).toBe(1);
+    expect(proc.stderr).toContain("root-controlled path");
+  });
+  it("recovers the public domain from the first configured origin when DOMAIN was never persisted", async () => {
+    const result = await runUpgrade('SSH_WS_ALLOWED_ORIGINS="https://console.example.com,http://127.0.0.1:3000"\n');
+    expect(result.code).toBe(0);
+    expect(result.seen).toContain("DOMAIN=console.example.com");
+    expect(result.seen).toContain("CHECK=https://console.example.com");
+  });
 
-	it("recovers the domain from an installer-managed Caddyfile when the env only has loopback origins", async () => {
-		const root = await mkdtemp(path.join(tmpdir(), "vch-upgrade-caddy-"));
-		roots.push(root);
-		const caddyfile = path.join(root, "Caddyfile");
-		await writeFile(caddyfile, "# Managed by VControlHub installer: keep\nhttps://panel.example.org {\n\treverse_proxy 127.0.0.1:3000\n}\n");
-		const result = await runUpgrade('SSH_WS_ALLOWED_ORIGINS="http://localhost:3000"\n', { CADDY_FILE: caddyfile });
-		expect(result.code).toBe(0);
-		expect(result.seen).toContain("DOMAIN=panel.example.org");
-	});
+  it("recovers the domain from an installer-managed Caddyfile when the env only has loopback origins", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "vch-upgrade-caddy-"));
+    roots.push(root);
+    const caddyfile = path.join(root, "Caddyfile");
+    await writeFile(caddyfile, "# Managed by VControlHub installer: keep\nhttps://panel.example.org {\n\treverse_proxy 127.0.0.1:3000\n}\n");
+    const result = await runUpgrade('SSH_WS_ALLOWED_ORIGINS="http://localhost:3000"\n', { CADDY_FILE: caddyfile });
+    expect(result.code).toBe(0);
+    expect(result.seen).toContain("DOMAIN=panel.example.org");
+  });
 
-	it("keeps an IP-only (Apache) installation domainless instead of inventing DOMAIN=localhost", async () => {
-		// This is what install.sh writes for an install without DOMAIN: loopback origins only.
-		const result = await runUpgrade('DOMAIN=""\nSSH_WS_ALLOWED_ORIGINS="http://localhost:3000,http://127.0.0.1:3000,http://192.0.2.10"\n');
-		expect(result.code).toBe(0);
-		expect(result.seen).toContain("DOMAIN=\n");
-		expect(result.text).not.toContain("Recovered installed domain");
-	});
+  it("keeps an IP-only (Apache) installation domainless instead of inventing DOMAIN=localhost", async () => {
+    // This is what install.sh writes for an install without DOMAIN: loopback origins only.
+    const result = await runUpgrade('DOMAIN=""\nSSH_WS_ALLOWED_ORIGINS="http://localhost:3000,http://127.0.0.1:3000,http://192.0.2.10"\n');
+    expect(result.code).toBe(0);
+    expect(result.seen).toContain("DOMAIN=\n");
+    expect(result.text).not.toContain("Recovered installed domain");
+  });
 
-	it.skipIf(process.getuid?.() !== 0)("refuses a writable maintenance directory before starting setup", async () => {
-		const root = await mkdtemp(path.join(tmpdir(), "vch-upgrade-ownership-"));
-		roots.push(root);
-		const app = path.join(root, "app");
-		await mkdir(path.join(app, "deploy"), { recursive: true });
-		await chmod(path.join(app, "deploy"), 0o777);
-		const result = await invoke(app, await fixtureCommands(root));
-		expect(result.code).not.toBe(0);
-		expect(result.text).toContain("protected administrator-owned checkout");
-	});
+  it.skipIf(process.getuid?.() !== 0)("refuses a writable maintenance directory before starting setup", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "vch-upgrade-ownership-"));
+    roots.push(root);
+    const app = path.join(root, "app");
+    await mkdir(path.join(app, "deploy"), { recursive: true });
+    await chmod(path.join(app, "deploy"), 0o777);
+    const result = await invoke(app, await fixtureCommands(root));
+    expect(result.code).not.toBe(0);
+    expect(result.text).toContain("protected administrator-owned checkout");
+  });
 
 describeLinux("deploy/upgrade.sh pulling a one-click install", () => {
-	const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "init.defaultBranch=main", ...args], { cwd, encoding: "utf8" }).trim();
+  const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "init.defaultBranch=main", ...args], { cwd, encoding: "utf8" }).trim();
 
-	/** An origin, an installed clone of it, and a newer commit on the origin. */
-	async function installedClone() {
-		const root = await mkdtemp(path.join(tmpdir(), "vch-upgrade-pull-"));
-		roots.push(root);
-		const origin = path.join(root, "origin");
-		await mkdir(path.join(origin, "src/generated"), { recursive: true });
-		await programFiles(origin);
-		git(origin, "init", "-q");
-		await writeFile(path.join(origin, "src/generated/route-catalog.json"), '{"generatedAt":"2026-10-21T00:00:00Z"}\n');
-		await writeFile(path.join(origin, "README.md"), "v1\n");
-		git(origin, "add", "-A");
-		git(origin, "commit", "-q", "-m", "v1");
-		const app = path.join(root, "app");
-		git(root, "clone", "-q", origin, app);
-		await writeFile(path.join(origin, "README.md"), "v2\n");
-		await writeFile(path.join(origin, "src/generated/route-catalog.json"), '{"generatedAt":"2026-10-26T00:00:00Z","new":true}\n');
-		git(origin, "commit", "-q", "-am", "v2");
-		await writeFile(path.join(app, ".env.local"), 'SSH_WS_ALLOWED_ORIGINS="https://console.example.com"\n', { mode: 0o600 });
-		await writeFile(path.join(app, ".git/info/exclude"), ".env.local\n");
-		return { root, app, head: git(origin, "rev-parse", "HEAD") };
-	}
+  /** An origin, an installed clone of it, and a newer commit on the origin. */
+  async function installedClone() {
+    const root = await mkdtemp(path.join(tmpdir(), "vch-upgrade-pull-"));
+    roots.push(root);
+    const origin = path.join(root, "origin");
+    await mkdir(path.join(origin, "src/generated"), { recursive: true });
+    await programFiles(origin);
+    git(origin, "init", "-q");
+    await writeFile(path.join(origin, "src/generated/route-catalog.json"), '{"generatedAt":"2026-10-21T00:00:00Z"}\n');
+    await writeFile(path.join(origin, "README.md"), "v1\n");
+    git(origin, "add", "-A");
+    git(origin, "commit", "-q", "-m", "v1");
+    const app = path.join(root, "app");
+    git(root, "clone", "-q", origin, app);
+    await writeFile(path.join(origin, "README.md"), "v2\n");
+    await writeFile(path.join(origin, "src/generated/route-catalog.json"), '{"generatedAt":"2026-10-26T00:00:00Z","new":true}\n');
+    git(origin, "commit", "-q", "-am", "v2");
+    await writeFile(path.join(app, ".env.local"), 'SSH_WS_ALLOWED_ORIGINS="https://console.example.com"\n', { mode: 0o600 });
+    await writeFile(path.join(app, ".git/info/exclude"), ".env.local\n");
+    return { root, app, head: git(origin, "rev-parse", "HEAD") };
+  }
 
-	async function upgrade(root: string, app: string) {
-		return invoke(app, { ...await fixtureCommands(root), UPGRADE_REF: "main", SKIP_POST_CHECK: "1" });
-	}
+  async function upgrade(root: string, app: string) {
+    return invoke(app, { ...await fixtureCommands(root), UPGRADE_REF: "main", SKIP_POST_CHECK: "1" });
+  }
 
-	it("updates a checkout whose route catalog the installer's build rewrote", async () => {
-		// A previous build may have regenerated src/generated/route-catalog.json; every update of a
-		// one-click install stopped at "Working tree has local changes".
-		const { root, app, head } = await installedClone();
-		await writeFile(path.join(app, "src/generated/route-catalog.json"), '{"generatedAt":"2026-10-26T09:15:12Z"}\n');
-		const result = await upgrade(root, app);
-		expect(result.text).not.toContain("Working tree has local changes");
-		expect(result.code).toBe(0);
-		expect(git(app, "rev-parse", "HEAD")).toBe(head);
-	});
+  it("updates a checkout whose route catalog the installer's build rewrote", async () => {
+    // A previous build may have regenerated src/generated/route-catalog.json; every update of a
+    // one-click install stopped at "Working tree has local changes".
+    const { root, app, head } = await installedClone();
+    await writeFile(path.join(app, "src/generated/route-catalog.json"), '{"generatedAt":"2026-10-26T09:15:12Z"}\n');
+    const result = await upgrade(root, app);
+    expect(result.text).not.toContain("Working tree has local changes");
+    expect(result.code).toBe(0);
+    expect(git(app, "rev-parse", "HEAD")).toBe(head);
+  });
 
-	it("builds only the pinned local commit using installed env and keeps repository authentication for the next fetch", async () => {
-		const { root, app, head } = await installedClone();
-		const origin = path.join(root, "origin");
-		const remote = "private-vch:test";
-		git(app, "remote", "set-url", "origin", remote);
-		git(app, "config", `url.${origin}.insteadOf`, remote);
-		git(app, "config", "core.sshCommand", "ssh -i /private/deploy-key");
-		await writeFile(path.join(origin, ".env.production.local"), "NEXT_PUBLIC_APP_TIME_ZONE=release-zone\n");
-		await writeFile(path.join(origin, ".env.preview"), "RELEASE_ONLY=1\n");
-		git(origin, "add", "-f", ".env.production.local", ".env.preview");
-		git(origin, "commit", "-qm", "release env");
-		git(app, "fetch", "origin", "main");
-		const pinned = git(app, "rev-parse", "FETCH_HEAD");
-		expect(pinned).not.toBe(head);
-		await writeFile(path.join(origin, "README.md"), "branch moved\n");
-		git(origin, "commit", "-qam", "advance branch");
-		await writeFile(path.join(app, ".env.production.local"), "NEXT_PUBLIC_APP_TIME_ZONE=Europe/Berlin\nTOOL_ENV=selected-production-local\n", { mode: 0o600 });
-		const env = await fixtureCommands(root);
-		const seen = path.join(root, "build-env");
-		const result = await invoke(app, { ...env, UPGRADE_COMMIT: pinned, OBSERVE_ENV: seen, SKIP_POST_CHECK: "1",
-			ENV_FILE: path.join(app, ".env.production.local"), EXPECT_TOOL_ENV: "selected-production-local" });
-		expect(result.code, result.text).toBe(0);
-		expect(await readFile(seen, "utf8")).toBe("Europe/Berlin");
-		expect(git(app, "rev-parse", "HEAD")).toBe(pinned);
-		expect(git(app, "config", "--get", "core.sshCommand")).toBe("ssh -i /private/deploy-key");
-		expect(git(app, "config", "--get", "remote.origin.url")).toBe(remote);
-		git(app, "fetch", "origin", "main");
-		expect(git(app, "rev-parse", "FETCH_HEAD")).toBe(git(origin, "rev-parse", "HEAD"));
-		await expect(stat(path.join(app, ".env.preview"))).rejects.toMatchObject({ code: "ENOENT" });
-	});
+  it("builds only the pinned local commit using installed env and keeps repository authentication for the next fetch", async () => {
+    const { root, app, head } = await installedClone();
+    const origin = path.join(root, "origin");
+    const remote = "private-vch:test";
+    git(app, "remote", "set-url", "origin", remote);
+    git(app, "config", `url.${origin}.insteadOf`, remote);
+    git(app, "config", "core.sshCommand", "ssh -i /private/deploy-key");
+    await writeFile(path.join(origin, ".env.production.local"), "NEXT_PUBLIC_APP_TIME_ZONE=release-zone\n");
+    await writeFile(path.join(origin, ".env.preview"), "RELEASE_ONLY=1\n");
+    git(origin, "add", "-f", ".env.production.local", ".env.preview");
+    git(origin, "commit", "-qm", "release env");
+    git(app, "fetch", "origin", "main");
+    const pinned = git(app, "rev-parse", "FETCH_HEAD");
+    expect(pinned).not.toBe(head);
+    await writeFile(path.join(origin, "README.md"), "branch moved\n");
+    git(origin, "commit", "-qam", "advance branch");
+    await writeFile(path.join(app, ".env.production.local"), "NEXT_PUBLIC_APP_TIME_ZONE=Europe/Berlin\nTOOL_ENV=selected-production-local\n", { mode: 0o600 });
+    const env = await fixtureCommands(root);
+    const seen = path.join(root, "build-env");
+    const result = await invoke(app, { ...env, UPGRADE_COMMIT: pinned, OBSERVE_ENV: seen, SKIP_POST_CHECK: "1",
+      ENV_FILE: path.join(app, ".env.production.local"), EXPECT_TOOL_ENV: "selected-production-local" });
+    expect(result.code, result.text).toBe(0);
+    expect(await readFile(seen, "utf8")).toBe("Europe/Berlin");
+    expect(git(app, "rev-parse", "HEAD")).toBe(pinned);
+    expect(git(app, "config", "--get", "core.sshCommand")).toBe("ssh -i /private/deploy-key");
+    expect(git(app, "config", "--get", "remote.origin.url")).toBe(remote);
+    git(app, "fetch", "origin", "main");
+    expect(git(app, "rev-parse", "FETCH_HEAD")).toBe(git(origin, "rev-parse", "HEAD"));
+    await expect(stat(path.join(app, ".env.preview"))).rejects.toMatchObject({ code: "ENOENT" });
+  });
 
-	it("restores a single-file driver from a previous bootstrap using the already fetched tree", async () => {
-		const { root, app } = await installedClone();
-		const origin = path.join(root, "origin");
-		await mkdir(path.join(origin, "deploy/lib"), { recursive: true });
-		for (const file of ["upgrade.sh", "package.sh", "lib/listen-address.sh", "lib/release-paths.sh", "lib/release-directories.txt", "lib/quick-service-paths.sh", "lib/render-host.sh", "lib/runtime-secrets.sh"]) {
-			await writeFile(path.join(origin, "deploy", file), await readFile(path.join("deploy", file)));
-		}
-		git(origin, "add", "deploy");
-		git(origin, "commit", "-qm", "staged driver");
-		git(app, "fetch", "origin", "main");
-		const pinned = git(app, "rev-parse", "FETCH_HEAD");
-		const standalone = path.join(root, "upgrade.sh");
-		await writeFile(standalone, execFileSync("git", ["-C", app, "show", "FETCH_HEAD:deploy/upgrade.sh"]));
-		await writeFile(path.join(origin, "README.md"), "new branch tip\n");
-		git(origin, "commit", "-qam", "advance after bootstrap");
-		const env = { ...await fixtureCommands(root), UPGRADE_REF: "main", SKIP_POST_CHECK: "1" };
-		const result = await invoke(app, env, standalone);
-		expect(result.code, result.text).toBe(0);
-		expect(git(app, "rev-parse", "HEAD")).toBe(pinned);
-	});
+  it("restores a single-file driver from a previous bootstrap using the already fetched tree", async () => {
+    const { root, app } = await installedClone();
+    const origin = path.join(root, "origin");
+    await mkdir(path.join(origin, "deploy/lib"), { recursive: true });
+    for (const file of ["upgrade.sh", "package.sh", "lib/listen-address.sh", "lib/release-paths.sh", "lib/release-directories.txt", "lib/quick-service-paths.sh", "lib/render-host.sh", "lib/runtime-secrets.sh"]) {
+      await writeFile(path.join(origin, "deploy", file), await readFile(path.join("deploy", file)));
+    }
+    git(origin, "add", "deploy");
+    git(origin, "commit", "-qm", "staged driver");
+    git(app, "fetch", "origin", "main");
+    const pinned = git(app, "rev-parse", "FETCH_HEAD");
+    const standalone = path.join(root, "upgrade.sh");
+    await writeFile(standalone, execFileSync("git", ["-C", app, "show", "FETCH_HEAD:deploy/upgrade.sh"]));
+    await writeFile(path.join(origin, "README.md"), "new branch tip\n");
+    git(origin, "commit", "-qam", "advance after bootstrap");
+    const env = { ...await fixtureCommands(root), UPGRADE_REF: "main", SKIP_POST_CHECK: "1" };
+    const result = await invoke(app, env, standalone);
+    expect(result.code, result.text).toBe(0);
+    expect(git(app, "rev-parse", "HEAD")).toBe(pinned);
+  });
 
-	it("still refuses to update over a change someone made", async () => {
-		const { root, app } = await installedClone();
-		await writeFile(path.join(app, "README.md"), "edited on the server\n");
-		const result = await upgrade(root, app);
-		expect(result.code).not.toBe(0);
-		expect(result.text).toContain("Working tree has local changes");
-	});
+  it("still refuses to update over a change someone made", async () => {
+    const { root, app } = await installedClone();
+    await writeFile(path.join(app, "README.md"), "edited on the server\n");
+    const result = await upgrade(root, app);
+    expect(result.code).not.toBe(0);
+    expect(result.text).toContain("Working tree has local changes");
+  });
 });
 });
 
 describeLinux("archive upgrade environment files", () => {
-	it.each(["installed tree", "separate archive"])("preserves the installed environment when staging from the %s", async source => {
-		const root = await mkdtemp(path.join(tmpdir(), "vch-upgrade-env-"));
-		roots.push(root);
-		const app = path.join(root, "app");
-		await mkdir(app);
-		const custom = path.join(app, ".env.custom");
-		await writeFile(custom, "installed settings\n", { mode: 0o600 });
-		const original = await stat(custom);
-		await writeFile(path.join(app, ".env.local"), 'DOMAIN=""\nNEXT_PUBLIC_APP_TIME_ZONE=Asia/Shanghai\n');
-		await writeFile(path.join(app, ".env.production.local"), "NEXT_PUBLIC_APP_TIME_ZONE=Europe/Berlin\n", { mode: 0o600 });
-		await writeFile(path.join(app, ".env.example"), "installed template\n");
+  it.each(["installed tree", "separate archive"])("preserves the installed environment when staging from the %s", async source => {
+    const root = await mkdtemp(path.join(tmpdir(), "vch-upgrade-env-"));
+    roots.push(root);
+    const app = path.join(root, "app");
+    await mkdir(app);
+    const custom = path.join(app, ".env.custom");
+    await writeFile(custom, "installed settings\n", { mode: 0o600 });
+    const original = await stat(custom);
+    await writeFile(path.join(app, ".env.local"), 'DOMAIN=""\nNEXT_PUBLIC_APP_TIME_ZONE=Asia/Shanghai\n');
+    await writeFile(path.join(app, ".env.production.local"), "NEXT_PUBLIC_APP_TIME_ZONE=Europe/Berlin\n", { mode: 0o600 });
+    await writeFile(path.join(app, ".env.example"), "installed template\n");
 
-		const env = await fixtureCommands(root);
-		const separate = source === "separate archive";
-		const sourceDir = separate ? path.join(root, "release") : app;
-		if (separate) {
-			await mkdir(sourceDir);
-			await writeFile(path.join(sourceDir, ".env.custom"), "archive settings\n");
-			await writeFile(path.join(sourceDir, ".env.preview"), "archive-only settings\n");
-			await writeFile(path.join(sourceDir, ".env.example"), "release template\n");
-		}
+    const env = await fixtureCommands(root);
+    const separate = source === "separate archive";
+    const sourceDir = separate ? path.join(root, "release") : app;
+    if (separate) {
+      await mkdir(sourceDir);
+      await writeFile(path.join(sourceDir, ".env.custom"), "archive settings\n");
+      await writeFile(path.join(sourceDir, ".env.preview"), "archive-only settings\n");
+      await writeFile(path.join(sourceDir, ".env.example"), "release template\n");
+    }
 
-		await programFiles(sourceDir);
-		const state = "tenant custom state";
-		await mkdir(path.join(app, state));
-		await writeFile(path.join(app, state, "data"), "initial\n");
-		const stateInode = (await stat(path.join(app, state))).ino;
-		const seen = path.join(root, "build-env");
-		const result = await invoke(app, { ...env, OBSERVE_ENV: seen, STATE_DIR: state, SOURCE_DIR: sourceDir, SKIP_PULL: "1", SKIP_POST_CHECK: "1" });
-		expect(result.code, result.text).toBe(0);
-		expect(await readFile(seen, "utf8")).toBe("Europe/Berlin");
-		expect(await readFile(path.join(app, state, "data"), "utf8")).toBe("initial\nlate-write\n");
-		expect((await stat(path.join(app, state))).ino).toBe(stateInode);
-		expect(await readFile(custom, "utf8")).toBe("installed settings\n");
-		expect(await stat(custom)).toMatchObject({ ino: original.ino, mode: original.mode });
-		expect(await readFile(path.join(app, ".env.example"), "utf8")).toBe(separate ? "release template\n" : "installed template\n");
-		await expect(stat(path.join(app, ".env.preview"))).rejects.toMatchObject({ code: "ENOENT" });
-	});
+    await programFiles(sourceDir);
+    const state = "tenant custom state";
+    await mkdir(path.join(app, state));
+    await writeFile(path.join(app, state, "data"), "initial\n");
+    const stateInode = (await stat(path.join(app, state))).ino;
+    const seen = path.join(root, "build-env");
+    const result = await invoke(app, { ...env, OBSERVE_ENV: seen, STATE_DIR: state, SOURCE_DIR: sourceDir, SKIP_PULL: "1", SKIP_POST_CHECK: "1" });
+    expect(result.code, result.text).toBe(0);
+    expect(await readFile(seen, "utf8")).toBe("Europe/Berlin");
+    expect(await readFile(path.join(app, state, "data"), "utf8")).toBe("initial\nlate-write\n");
+    expect((await stat(path.join(app, state))).ino).toBe(stateInode);
+    expect(await readFile(custom, "utf8")).toBe("installed settings\n");
+    expect(await stat(custom)).toMatchObject({ ino: original.ino, mode: original.mode });
+    expect(await readFile(path.join(app, ".env.example"), "utf8")).toBe(separate ? "release template\n" : "installed template\n");
+    await expect(stat(path.join(app, ".env.preview"))).rejects.toMatchObject({ code: "ENOENT" });
+  });
 });
 
 describeLinux("staged release recovery", () => {
-	it.each(["build", "start", "health"])("recovers from %s failure", async fail => {
-		const installed = 'DOMAIN=""\nSTORAGE_DIRECT_ACCESS_SECRET="fixture-direct-access"\n';
-		const result = await runUpgrade(installed, { FAIL: fail });
-		expect(result.code, result.text).not.toBe(0);
-		expect(await readFile(path.join(result.app, "dist/server.js"), "utf8")).toBe("old");
-		expect(await readFile(path.join(result.app, "storage/customer-file"), "utf8")).toBe("retained");
-		expect(await readFile(path.join(result.app, ".env.local"), "utf8")).toBe(installed);
-		if (fail === "build") expect(result.log).not.toContain("systemctl stop");
-		else {
-			expect(result.log.indexOf("npm run build:runtime")).toBeLessThan(result.log.indexOf("systemctl stop"));
-			expect(result.log.trim().split("\n").at(-1)).toBe("systemctl start vcontrolhub-next.service vcontrolhub-ssh-ws.service");
-		}
-	});
+  it.each(["build", "start", "health"])("recovers from %s failure", async fail => {
+    const installed = 'DOMAIN=""\nSTORAGE_DIRECT_ACCESS_SECRET="fixture-direct-access"\n';
+    const result = await runUpgrade(installed, { FAIL: fail });
+    expect(result.code, result.text).not.toBe(0);
+    expect(await readFile(path.join(result.app, "dist/server.js"), "utf8")).toBe("old");
+    expect(await readFile(path.join(result.app, "storage/customer-file"), "utf8")).toBe("retained");
+    expect(await readFile(path.join(result.app, ".env.local"), "utf8")).toBe(installed);
+    if (fail === "build") expect(result.log).not.toContain("systemctl stop");
+    else {
+      expect(result.log.indexOf("npm run build:runtime")).toBeLessThan(result.log.indexOf("systemctl stop"));
+      expect(result.log.trim().split("\n").at(-1)).toBe("systemctl start vcontrolhub-next.service vcontrolhub-ssh-ws.service");
+    }
+  });
 
-	it("gives an environment file from before the direct-access secret the secret this release needs", async () => {
-		const result = await runUpgrade('DOMAIN=""\n');
-		expect(result.code, result.text).toBe(0);
-		expect(await readFile(path.join(result.app, ".env.local"), "utf8")).toMatch(/^DOMAIN=""\nSTORAGE_DIRECT_ACCESS_SECRET="[0-9a-f]{48}"\n$/);
-	});
+  it("gives an environment file from before the direct-access secret the secret this release needs", async () => {
+    const result = await runUpgrade('DOMAIN=""\n');
+    expect(result.code, result.text).toBe(0);
+    expect(await readFile(path.join(result.app, ".env.local"), "utf8")).toMatch(/^DOMAIN=""\nSTORAGE_DIRECT_ACCESS_SECRET="[0-9a-f]{48}"\n$/);
+  });
 
-	it("waits, with 75 and nothing changed, while another deployment holds the lock", async () => {
-		const root = await mkdtemp(path.join(tmpdir(), "vch-upgrade-lock-"));
-		roots.push(root);
-		const lock = path.join(root, "deploy.lock");
-		const holder = spawn("flock", [lock, "-c", "echo held; read line"], { stdio: ["pipe", "pipe", "inherit"] });
-		await new Promise((resolve, reject) => { holder.stdout.once("data", resolve); holder.once("error", reject); });
-		try {
-			const result = await runUpgrade('DOMAIN=""\n', { DEPLOY_LOCK: lock });
-			expect(result.code).toBe(75);
-			expect(result.text).toContain("Another deployment is running");
-			expect(result.log).toBe("");
-		} finally { holder.stdin.end(); }
-	});
+  it("waits, with 75 and nothing changed, while another deployment holds the lock", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "vch-upgrade-lock-"));
+    roots.push(root);
+    const lock = path.join(root, "deploy.lock");
+    const holder = spawn("flock", [lock, "-c", "echo held; read line"], { stdio: ["pipe", "pipe", "inherit"] });
+    await new Promise((resolve, reject) => { holder.stdout.once("data", resolve); holder.once("error", reject); });
+    try {
+      const result = await runUpgrade('DOMAIN=""\n', { DEPLOY_LOCK: lock });
+      expect(result.code).toBe(75);
+      expect(result.text).toContain("Another deployment is running");
+      expect(result.log).toBe("");
+    } finally { holder.stdin.end(); }
+  });
 });
 
 describe("ALTER TABLE migration classification", () => {
-	const migrationSql = (name: string) => readFile(path.resolve("prisma/migrations", name, "migration.sql"), "utf8");
-	const reviewOf = (name: string) => reviewedDigest(path.resolve("prisma/migrations", name));
+  const migrationSql = (name: string) => readFile(path.resolve("prisma/migrations", name, "migration.sql"), "utf8");
+  const reviewOf = (name: string) => reviewedDigest(path.resolve("prisma/migrations", name));
 
-	it.each(["20261212090000_wave7_indexes_and_backup_kind", "20261212090500_job_detail_columns"])(
-		"automatically accepts additive migration %s", async name => {
-			const sql = await migrationSql(name);
-			expect(isAutomaticMigration(sql)).toBe(true);
-			expect(isApprovedPendingMigration(sql, await reviewOf(name))).toBe(true);
-		},
-	);
+  it.each(["20261212090000_wave7_indexes_and_backup_kind", "20261212090500_job_detail_columns"])(
+    "automatically accepts additive migration %s", async name => {
+      const sql = await migrationSql(name);
+      expect(isAutomaticMigration(sql)).toBe(true);
+      expect(isApprovedPendingMigration(sql, await reviewOf(name))).toBe(true);
+    },
+  );
 
-	it.each(["20261212091000_job_detail_constraints", "20261214010000_vps_backup_job_link_and_retention_intent"])("pins %s to the bytes that were reviewed, with either line ending", async name => {
-		const sql = (await migrationSql(name)).replaceAll("\r\n", "\n");
-		expect(isAutomaticMigration(sql)).toBe(false);
-		const reviewed = await reviewOf(name);
-		expect(isApprovedPendingMigration(sql, reviewed)).toBe(true);
-		expect(isApprovedPendingMigration(sql.replaceAll("\n", "\r\n"), reviewed)).toBe(true);
-		expect(isApprovedPendingMigration(sql, null)).toBe(false);
-		expect(isApprovedPendingMigration(sql.replace("_key", "_kex"), reviewed)).toBe(false);
-		expect(isApprovedPendingMigration(sql + " ", reviewed)).toBe(false);
-	});
+  it.each(["20261212091000_job_detail_constraints", "20261214010000_vps_backup_job_link_and_retention_intent"])("pins %s to the bytes that were reviewed, with either line ending", async name => {
+    const sql = (await migrationSql(name)).replaceAll("\r\n", "\n");
+    expect(isAutomaticMigration(sql)).toBe(false);
+    const reviewed = await reviewOf(name);
+    expect(isApprovedPendingMigration(sql, reviewed)).toBe(true);
+    expect(isApprovedPendingMigration(sql.replaceAll("\n", "\r\n"), reviewed)).toBe(true);
+    expect(isApprovedPendingMigration(sql, null)).toBe(false);
+    expect(isApprovedPendingMigration(sql.replace("_key", "_kex"), reviewed)).toBe(false);
+    expect(isApprovedPendingMigration(sql + " ", reviewed)).toBe(false);
+  });
 
-	it("allows unique indexes only on tables definitely created by the same migration", () => {
-		expect(isAutomaticMigration('CREATE TABLE "New" (id int); CREATE UNIQUE INDEX u ON "New"(id)')).toBe(true);
-		expect(isAutomaticMigration('CREATE TABLE "New" (id int); CREATE UNIQUE INDEX u ON new(id)')).toBe(false);
-		expect(isAutomaticMigration("CREATE TABLE IF NOT EXISTS t (id int); CREATE UNIQUE INDEX u ON t(id)")).toBe(false);
-	});
-	it("accepts multiple explicit additions with nested or quoted commas", () => {
-		expect(isAutomaticMigration(`
-			ALTER TABLE IF EXISTS ONLY public."t,1"
-				ADD COLUMN IF NOT EXISTS "a,b" numeric(12, 2),
-				ADD COLUMN label text DEFAULT 'x,y';
-		`)).toBe(true);
-	});
+  it("allows unique indexes only on tables definitely created by the same migration", () => {
+    expect(isAutomaticMigration('CREATE TABLE "New" (id int); CREATE UNIQUE INDEX u ON "New"(id)')).toBe(true);
+    expect(isAutomaticMigration('CREATE TABLE "New" (id int); CREATE UNIQUE INDEX u ON new(id)')).toBe(false);
+    expect(isAutomaticMigration("CREATE TABLE IF NOT EXISTS t (id int); CREATE UNIQUE INDEX u ON t(id)")).toBe(false);
+  });
+  it("accepts multiple explicit additions with nested or quoted commas", () => {
+    expect(isAutomaticMigration(`
+      ALTER TABLE IF EXISTS ONLY public."t,1"
+        ADD COLUMN IF NOT EXISTS "a,b" numeric(12, 2),
+        ADD COLUMN label text DEFAULT 'x,y';
+    `)).toBe(true);
+  });
 
-	it.each([
-		"ADD COLUMN a text NOT NULL DEFAULT 'value'",
-		"ADD COLUMN a integer DEFAULT 0 NOT /* required */ NULL",
-		'ADD COLUMN "NOT NULL" text',
-	])("accepts %s", actions => {
-		expect(isAutomaticMigration(`ALTER TABLE t ${actions};`)).toBe(true);
-	});
+  it.each([
+    "ADD COLUMN a text NOT NULL DEFAULT 'value'",
+    "ADD COLUMN a integer DEFAULT 0 NOT /* required */ NULL",
+    'ADD COLUMN "NOT NULL" text',
+  ])("accepts %s", actions => {
+    expect(isAutomaticMigration(`ALTER TABLE t ${actions};`)).toBe(true);
+  });
 
-	it.each([
-		'ADD CONSTRAINT "fk" FOREIGN KEY (a, b) REFERENCES public.t2(x, y) ON DELETE SET DEFAULT NOT VALID',
-		"ADD COLUMN a int, DISABLE TRIGGER ALL",
-		"ENABLE ROW LEVEL SECURITY, ADD COLUMN a int",
-		"ADD COLUMN a numeric(10, 2), OWNER TO new_owner, ADD COLUMN b int",
-		"ADD COLUMN a int, ADD unknown_action",
-		"ADD COLUMN a text NOT NULL",
-		'ADD COLUMN "DEFAULT" text NOT NULL /* DEFAULT placeholder */',
-		"ADD COLUMN a integer NOT NULL DEFAULT (NULL)",
-		"ADD COLUMN a text DEFAULT 'DEFAULT', ADD COLUMN b text NOT NULL",
-		"ADD COLUMN a int NOT NULL REFERENCES parents(id) ON DELETE SET DEFAULT",
-		"ADD COLUMN a int DEFAULT 1 UNIQUE",
-		"ADD COLUMN a int CHECK (a IS NULL)",
-		"ADD CONSTRAINT positive CHECK (a IN (1, 2))",
-		"ADD CONSTRAINT positive CHECK (a IN (1, 2)) NOT VALID",
-		"ADD CONSTRAINT distinct_pair UNIQUE (a, b)",
-		"ADD CONSTRAINT pk PRIMARY KEY (a)",
-		"ADD CONSTRAINT required NOT NULL a",
-		"ADD CONSTRAINT fk FOREIGN KEY (a) REFERENCES t2(b) /* NOT VALID */",
-		'ADD CONSTRAINT fk FOREIGN KEY (a) REFERENCES "NOT VALID"(b)',
-	])("requires review for %s", actions => {
-		expect(isAutomaticMigration(`ALTER TABLE t ${actions};`)).toBe(false);
-	});
+  it.each([
+    'ADD CONSTRAINT "fk" FOREIGN KEY (a, b) REFERENCES public.t2(x, y) ON DELETE SET DEFAULT NOT VALID',
+    "ADD COLUMN a int, DISABLE TRIGGER ALL",
+    "ENABLE ROW LEVEL SECURITY, ADD COLUMN a int",
+    "ADD COLUMN a numeric(10, 2), OWNER TO new_owner, ADD COLUMN b int",
+    "ADD COLUMN a int, ADD unknown_action",
+    "ADD COLUMN a text NOT NULL",
+    'ADD COLUMN "DEFAULT" text NOT NULL /* DEFAULT placeholder */',
+    "ADD COLUMN a integer NOT NULL DEFAULT (NULL)",
+    "ADD COLUMN a text DEFAULT 'DEFAULT', ADD COLUMN b text NOT NULL",
+    "ADD COLUMN a int NOT NULL REFERENCES parents(id) ON DELETE SET DEFAULT",
+    "ADD COLUMN a int DEFAULT 1 UNIQUE",
+    "ADD COLUMN a int CHECK (a IS NULL)",
+    "ADD CONSTRAINT positive CHECK (a IN (1, 2))",
+    "ADD CONSTRAINT positive CHECK (a IN (1, 2)) NOT VALID",
+    "ADD CONSTRAINT distinct_pair UNIQUE (a, b)",
+    "ADD CONSTRAINT pk PRIMARY KEY (a)",
+    "ADD CONSTRAINT required NOT NULL a",
+    "ADD CONSTRAINT fk FOREIGN KEY (a) REFERENCES t2(b) /* NOT VALID */",
+    'ADD CONSTRAINT fk FOREIGN KEY (a) REFERENCES "NOT VALID"(b)',
+  ])("requires review for %s", actions => {
+    expect(isAutomaticMigration(`ALTER TABLE t ${actions};`)).toBe(false);
+  });
 });
 
 describeLinux("automatic migration preflight", () => {
-	it("checks only pending SQL and refuses destructive or unrecognised changes", async () => {
-		const root = await mkdtemp(path.join(tmpdir(), "vch-upgrade-ledger-"));
-		roots.push(root);
-		const bin = path.join(root, "psql");
-		await writeFile(bin, '#!/bin/sh\ncase "$*" in *reltuples*) echo "[]";; *pg_namespace*) echo ledger;; *) echo "$LEDGER";; esac\n', { mode: 0o755 });
-		const sql = "DROP TABLE legacy;";
-		const { createHash } = await import("node:crypto");
-		const ledger = [{ name: "001", done: true, checksum: createHash("sha256").update(sql).digest("hex") }];
-		const dirs = ["001", "002"].map(id => path.join(root, "prisma/migrations", id));
-		for (const dir of dirs) await mkdir(dir, { recursive: true });
-		await writeFile(path.join(dirs[0]!, "migration.sql"), sql);
-		const run = () => execFileSync(process.execPath, [path.resolve("deploy/check-upgrade-migrations.mjs")], {
-			cwd: root, stdio: "pipe", env: { ...process.env, PATH: root, DATABASE_URL: "postgres://unused/test", LEDGER: JSON.stringify(ledger) },
-		});
-		for (const pending of ["CREATE TABLE t (id integer);", 'ALTER TABLE "t" ADD COLUMN x integer;']) {
-			await writeFile(path.join(dirs[1]!, "migration.sql"), pending);
-			expect(run).not.toThrow();
-		}
-		for (const pending of [
-			"CREATE UNIQUE INDEX u ON t(id)", "DROP TABLE t", "ALTER TABLE t ADD x int, DROP /* comment */ COLUMN y", "UPDATE t SET x = NULL",
-			"TRUNCATE t", "DELETE FROM t", "DO $$ BEGIN EXECUTE q; END $$",
-			"ALTER TABLE t ADD COLUMN required integer NOT NULL", "ALTER TABLE t ADD CONSTRAINT uq UNIQUE (id)",
-		]) {
-			await writeFile(path.join(dirs[1]!, "migration.sql"), pending);
-			expect(run).toThrow(/Manual migration review.*002/);
-		}
-	});
+  it("checks only pending SQL and refuses destructive or unrecognised changes", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "vch-upgrade-ledger-"));
+    roots.push(root);
+    const bin = path.join(root, "psql");
+    await writeFile(bin, '#!/bin/sh\ncase "$*" in *reltuples*) echo "[]";; *pg_namespace*) echo ledger;; *) echo "$LEDGER";; esac\n', { mode: 0o755 });
+    const sql = "DROP TABLE legacy;";
+    const { createHash } = await import("node:crypto");
+    const ledger = [{ name: "001", done: true, checksum: createHash("sha256").update(sql).digest("hex") }];
+    const dirs = ["001", "002"].map(id => path.join(root, "prisma/migrations", id));
+    for (const dir of dirs) await mkdir(dir, { recursive: true });
+    await writeFile(path.join(dirs[0]!, "migration.sql"), sql);
+    const run = () => execFileSync(process.execPath, [path.resolve("deploy/check-upgrade-migrations.mjs")], {
+      cwd: root, stdio: "pipe", env: { ...process.env, PATH: root, DATABASE_URL: "postgres://unused/test", LEDGER: JSON.stringify(ledger) },
+    });
+    for (const pending of ["CREATE TABLE t (id integer);", 'ALTER TABLE "t" ADD COLUMN x integer;']) {
+      await writeFile(path.join(dirs[1]!, "migration.sql"), pending);
+      expect(run).not.toThrow();
+    }
+    for (const pending of [
+      "CREATE UNIQUE INDEX u ON t(id)", "DROP TABLE t", "ALTER TABLE t ADD x int, DROP /* comment */ COLUMN y", "UPDATE t SET x = NULL",
+      "TRUNCATE t", "DELETE FROM t", "DO $$ BEGIN EXECUTE q; END $$",
+      "ALTER TABLE t ADD COLUMN required integer NOT NULL", "ALTER TABLE t ADD CONSTRAINT uq UNIQUE (id)",
+    ]) {
+      await writeFile(path.join(dirs[1]!, "migration.sql"), pending);
+      expect(run).toThrow(/Manual migration review.*002/);
+    }
+  });
 });
 
 it.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("requires an empty database or a reviewed migration ledger, including on a new host", async () => {
-	const db = new URL(process.env.DATABASE_URL!);
-	if (!["localhost", "127.0.0.1", "[::1]"].includes(db.hostname) || !/test|audit|_ci/.test(db.pathname)) throw new Error("Requires a loopback test database");
-	db.searchParams.delete("schema");
-	const name = "r408_" + randomUUID().replaceAll("-", "") + "_test";
-	const sql = (database: URL, query: string) => execFileSync("psql", [database.href, "-Xq", "-v", "ON_ERROR_STOP=1", "-c", query], { stdio: "pipe" });
-	const root = await mkdtemp(path.join(tmpdir(), "vch-target-schema-"));
-	roots.push(root);
-	const scratch = new URL(db);
-	scratch.pathname = "/" + name;
-	const target = new URL(scratch);
-	target.searchParams.set("schema", "billing");
-	const check = () => spawnSync(process.execPath, [path.resolve("deploy/check-upgrade-migrations.mjs")], {
-		cwd: root, env: { ...process.env, DATABASE_URL: target.href }, encoding: "utf8",
-	});
-	sql(db, "CREATE DATABASE " + name);
-	try {
-		sql(scratch, "CREATE SCHEMA billing");
-		const migration = path.join(root, "prisma/migrations/001_existing");
-		await mkdir(migration, { recursive: true });
-		await writeFile(path.join(migration, "migration.sql"), "CREATE UNIQUE INDEX u ON entries(id);");
-		expect(check().status).toBe(0);
-		sql(scratch, "CREATE TABLE public.entries(id int)");
-		const unrelated = check();
-		expect(unrelated.status, unrelated.stderr).toBe(0);
-		sql(scratch, "CREATE TABLE billing.entries(id int)");
-		const untracked = check();
-		expect(untracked.status).toBe(1);
-		expect(untracked.stderr).toContain("not empty");
-		sql(scratch, "CREATE TABLE billing._prisma_migrations(migration_name text, checksum text, finished_at timestamp, rolled_back_at timestamp)");
-		const pending = check();
-		expect(pending.status).not.toBe(0);
-		expect(pending.stderr).toContain("Pending migration 001_existing contains destructive or unrecognised SQL");
-		await writeFile(path.join(migration, "migration.sql"), "CREATE INDEX i ON billing.entries(id);");
-		const additive = check();
-		expect(additive.status, additive.stderr).toBe(0);
-	} finally { sql(db, "DROP DATABASE " + name); }
+  const db = new URL(process.env.DATABASE_URL!);
+  if (!["localhost", "127.0.0.1", "[::1]"].includes(db.hostname) || !/test|audit|_ci/.test(db.pathname)) throw new Error("Requires a loopback test database");
+  db.searchParams.delete("schema");
+  const name = "r408_" + randomUUID().replaceAll("-", "") + "_test";
+  const sql = (database: URL, query: string) => execFileSync("psql", [database.href, "-Xq", "-v", "ON_ERROR_STOP=1", "-c", query], { stdio: "pipe" });
+  const root = await mkdtemp(path.join(tmpdir(), "vch-target-schema-"));
+  roots.push(root);
+  const scratch = new URL(db);
+  scratch.pathname = "/" + name;
+  const target = new URL(scratch);
+  target.searchParams.set("schema", "billing");
+  const check = () => spawnSync(process.execPath, [path.resolve("deploy/check-upgrade-migrations.mjs")], {
+    cwd: root, env: { ...process.env, DATABASE_URL: target.href }, encoding: "utf8",
+  });
+  sql(db, "CREATE DATABASE " + name);
+  try {
+    sql(scratch, "CREATE SCHEMA billing");
+    const migration = path.join(root, "prisma/migrations/001_existing");
+    await mkdir(migration, { recursive: true });
+    await writeFile(path.join(migration, "migration.sql"), "CREATE UNIQUE INDEX u ON entries(id);");
+    expect(check().status).toBe(0);
+    sql(scratch, "CREATE TABLE public.entries(id int)");
+    const unrelated = check();
+    expect(unrelated.status, unrelated.stderr).toBe(0);
+    sql(scratch, "CREATE TABLE billing.entries(id int)");
+    const untracked = check();
+    expect(untracked.status).toBe(1);
+    expect(untracked.stderr).toContain("not empty");
+    sql(scratch, "CREATE TABLE billing._prisma_migrations(migration_name text, checksum text, finished_at timestamp, rolled_back_at timestamp)");
+    const pending = check();
+    expect(pending.status).not.toBe(0);
+    expect(pending.stderr).toContain("Pending migration 001_existing contains destructive or unrecognised SQL");
+    await writeFile(path.join(migration, "migration.sql"), "CREATE INDEX i ON billing.entries(id);");
+    const additive = check();
+    expect(additive.status, additive.stderr).toBe(0);
+  } finally { sql(db, "DROP DATABASE " + name); }
 });
 
 it("approves every shipped migration after the oldest supported upgrade baseline", async () => {
-	const dir = path.resolve("prisma/migrations");
-	const entries = (await readdir(dir, { withFileTypes: true }))
-		.filter((entry) => entry.isDirectory() && entry.name > "20261210120000_add_cost_budget_alert_deliveries")
-		.sort((a, b) => a.name.localeCompare(b.name));
-	expect(entries.length).toBeGreaterThan(0);
-	const unapproved: string[] = [];
-	for (const entry of entries) {
-		const sql = await readFile(path.join(dir, entry.name, "migration.sql"), "utf8");
-		if (!isApprovedPendingMigration(sql, await reviewedDigest(path.join(dir, entry.name)))) unapproved.push(entry.name);
-	}
-	expect(unapproved).toEqual([]);
+  const dir = path.resolve("prisma/migrations");
+  const entries = (await readdir(dir, { withFileTypes: true }))
+    .filter((entry) => entry.isDirectory() && entry.name > "20261210120000_add_cost_budget_alert_deliveries")
+    .sort((a, b) => a.name.localeCompare(b.name));
+  expect(entries.length).toBeGreaterThan(0);
+  const unapproved: string[] = [];
+  for (const entry of entries) {
+    const sql = await readFile(path.join(dir, entry.name, "migration.sql"), "utf8");
+    if (!isApprovedPendingMigration(sql, await reviewedDigest(path.join(dir, entry.name)))) unapproved.push(entry.name);
+  }
+  expect(unapproved).toEqual([]);
 });

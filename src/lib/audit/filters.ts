@@ -6,13 +6,13 @@ import { z } from "zod";
  * application wall time converted to UTC) and `actorId` keeps one account's actions.
  */
 export const auditFilterQuerySchema = z.object({
-	action: z.string().trim().min(1).optional(),
-	severity: z.enum(["INFO", "WARNING", "CRITICAL", "ELEVATED"]).optional(),
-	search: z.string().trim().min(1).optional(),
-	actorId: z.string().trim().min(1).max(64).optional(),
-	actorType: z.enum(["USER", "SYSTEM", "ASSISTANT"]).optional(),
-	from: z.coerce.date().optional(),
-	to: z.coerce.date().optional(),
+  action: z.string().trim().min(1).optional(),
+  severity: z.enum(["INFO", "WARNING", "CRITICAL", "ELEVATED"]).optional(),
+  search: z.string().trim().min(1).optional(),
+  actorId: z.string().trim().min(1).max(64).optional(),
+  actorType: z.enum(["USER", "SYSTEM", "ASSISTANT"]).optional(),
+  from: z.coerce.date().optional(),
+  to: z.coerce.date().optional(),
 });
 
 /** The severity filter for "warning and critical": the high-risk count counts a submitted command of these only. */

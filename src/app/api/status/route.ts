@@ -19,13 +19,13 @@ export const dynamic = "force-dynamic";
 const ANONYMOUS_STATUS_CACHE = { maxAge: 15, staleWhileRevalidate: 30, visibility: "public" as const };
 
 export async function GET(request: Request) {
-	return withApiRoute(request, { rateLimit: GENERAL_READ_LIMIT, errorMessage: apiCopy("apiCopy.failed.to.fetch.status.6d03908a") }, async () => {
-		const session = await getApiSession();
-		// 公开端点（未登录）只返 overall；详细 checks 仅登录用户可见。
-		// The detail counts every customer's servers and storage nodes: for the platform's administrators only.
-		const payload = session && !session.mustChangePassword && isGlobalTeamManager(session) ? await getPublicStatus() : await getPublicStatusSummary();
-		const response = withCacheHeaders(jsonResponse(payload), session ? CachePresets.noStore : ANONYMOUS_STATUS_CACHE);
-		response.headers.set("Vary", "Cookie");
-		return response;
-	});
+  return withApiRoute(request, { rateLimit: GENERAL_READ_LIMIT, errorMessage: apiCopy("apiCopy.failed.to.fetch.status.6d03908a") }, async () => {
+    const session = await getApiSession();
+    // 公开端点（未登录）只返 overall；详细 checks 仅登录用户可见。
+    // The detail counts every customer's servers and storage nodes: for the platform's administrators only.
+    const payload = session && !session.mustChangePassword && isGlobalTeamManager(session) ? await getPublicStatus() : await getPublicStatusSummary();
+    const response = withCacheHeaders(jsonResponse(payload), session ? CachePresets.noStore : ANONYMOUS_STATUS_CACHE);
+    response.headers.set("Vary", "Cookie");
+    return response;
+  });
 }

@@ -51,19 +51,19 @@ export type SessionSignoutMessage = { type: typeof SESSION_SIGNOUT_MESSAGE_TYPE;
  * shares it; anything else (never a session) falls back to the raw value.
  */
 export function sessionTokenHash(token: string): string {
-	const signIn = verifiedSessionRevocationKey(token);
-	return signIn ? signInDigest(signIn) : createHash("sha256").update(`vch-session-signout:${token}`).digest("hex");
+  const signIn = verifiedSessionRevocationKey(token);
+  return signIn ? signInDigest(signIn) : createHash("sha256").update(`vch-session-signout:${token}`).digest("hex");
 }
 
 /** The digest of one sign-in, named by its revocation key: what {@link sessionTokenHash} gives every cookie of it. */
 function signInDigest(sid: string): string {
-	return createHash("sha256").update(`vch-session-signout:sid:${sid}`).digest("hex");
+  return createHash("sha256").update(`vch-session-signout:sid:${sid}`).digest("hex");
 }
 
 /** Tell every process that this session cookie's sign-in was signed out. */
 export function publishSessionSignout(userId: string, token: string): void {
-	const message: SessionSignoutMessage = { type: SESSION_SIGNOUT_MESSAGE_TYPE, tokenHash: sessionTokenHash(token) };
-	getNotificationBus().publish(userId, message);
+  const message: SessionSignoutMessage = { type: SESSION_SIGNOUT_MESSAGE_TYPE, tokenHash: sessionTokenHash(token) };
+  getNotificationBus().publish(userId, message);
 }
 
 /**
@@ -71,24 +71,24 @@ export function publishSessionSignout(userId: string, token: string): void {
  * another one (its list of signed-in devices). What that device opened closes as if it had signed out itself.
  */
 export function publishSignInSignout(userId: string, sid: string): void {
-	const message: SessionSignoutMessage = { type: SESSION_SIGNOUT_MESSAGE_TYPE, tokenHash: signInDigest(sid) };
-	getNotificationBus().publish(userId, message);
+  const message: SessionSignoutMessage = { type: SESSION_SIGNOUT_MESSAGE_TYPE, tokenHash: signInDigest(sid) };
+  getNotificationBus().publish(userId, message);
 }
 
 /** Tell every process that ALL sessions of `userId` were revoked (e.g. signout-all). */
 export function publishUserSignoutAll(userId: string): void {
-	const message: SessionSignoutMessage = { type: SESSION_SIGNOUT_MESSAGE_TYPE, tokenHash: ALL_SESSIONS_TOKEN_HASH };
-	getNotificationBus().publish(userId, message);
+  const message: SessionSignoutMessage = { type: SESSION_SIGNOUT_MESSAGE_TYPE, tokenHash: ALL_SESSIONS_TOKEN_HASH };
+  getNotificationBus().publish(userId, message);
 }
 
 /** The digest a sign-out message carries (`"*"` for all sessions of the user); null for anything else. */
 export function readSessionSignout(message: unknown): string | null {
-	if (!message || typeof message !== "object") return null;
-	const { type, tokenHash } = message as { type?: unknown; tokenHash?: unknown };
-	return type === SESSION_SIGNOUT_MESSAGE_TYPE && typeof tokenHash === "string"
-		&& (tokenHash === ALL_SESSIONS_TOKEN_HASH || /^[a-f0-9]{64}$/.test(tokenHash))
-		? tokenHash
-		: null;
+  if (!message || typeof message !== "object") return null;
+  const { type, tokenHash } = message as { type?: unknown; tokenHash?: unknown };
+  return type === SESSION_SIGNOUT_MESSAGE_TYPE && typeof tokenHash === "string"
+    && (tokenHash === ALL_SESSIONS_TOKEN_HASH || /^[a-f0-9]{64}$/.test(tokenHash))
+    ? tokenHash
+    : null;
 }
 
 type SignoutHandler = (userId: string, tokenHash: string) => void;
@@ -96,10 +96,10 @@ const handlers = new Set<SignoutHandler>();
 
 /** Close what this process holds for a signed-out cookie. Returns the unsubscribe function. */
 export function onSessionSignout(handler: SignoutHandler): () => void {
-	handlers.add(handler);
-	return () => {
-		handlers.delete(handler);
-	};
+  handlers.add(handler);
+  return () => {
+    handlers.delete(handler);
+  };
 }
 
 /**
@@ -107,14 +107,14 @@ export function onSessionSignout(handler: SignoutHandler): () => void {
  * message was a sign-out (and so is not a notification to broadcast).
  */
 export function deliverSessionSignout(userId: string, message: unknown): boolean {
-	const tokenHash = readSessionSignout(message);
-	if (!tokenHash) return false;
-	for (const handler of [...handlers]) {
-		try {
-			handler(userId, tokenHash);
-		} catch (error) {
-			logger.warn("session sign-out handler failed", { error: error instanceof Error ? error.message : String(error) });
-		}
-	}
-	return true;
+  const tokenHash = readSessionSignout(message);
+  if (!tokenHash) return false;
+  for (const handler of [...handlers]) {
+    try {
+      handler(userId, tokenHash);
+    } catch (error) {
+      logger.warn("session sign-out handler failed", { error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+  return true;
 }

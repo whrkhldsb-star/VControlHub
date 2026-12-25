@@ -102,9 +102,9 @@ function placeholderResponse(
       : { bg: "#1e293b", fg: "#64748b", icon: "📄", label: t("backend.thumbnail.noPreview") };
   const svg = `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 320" width="320" height="320">
-	<rect width="320" height="320" fill="${palette.bg}"/>
-	<text x="160" y="160" font-size="64" text-anchor="middle" dominant-baseline="central">${palette.icon}</text>
-	<text x="160" y="230" font-size="20" fill="${palette.fg}" text-anchor="middle" font-family="sans-serif">${palette.label}</text>
+  <rect width="320" height="320" fill="${palette.bg}"/>
+  <text x="160" y="160" font-size="64" text-anchor="middle" dominant-baseline="central">${palette.icon}</text>
+  <text x="160" y="230" font-size="20" fill="${palette.fg}" text-anchor="middle" font-family="sans-serif">${palette.label}</text>
 </svg>`;
   return new NextResponse(svg, {
     status: 200,

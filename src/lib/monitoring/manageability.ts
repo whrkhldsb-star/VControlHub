@@ -6,13 +6,13 @@
  * manageable"); a host that does not answer at all is offline.
  */
 type HealthSample = {
-	enabled?: boolean;
-	/** "network": the host did not answer; "ssh" / "collection": it answered and management failed. */
-	errorKind?: string | null;
-	/** The TCP probe before the sample; undefined when a fresh Agent report stood in for it. */
-	probeStatus?: string | null;
+  enabled?: boolean;
+  /** "network": the host did not answer; "ssh" / "collection": it answered and management failed. */
+  errorKind?: string | null;
+  /** The TCP probe before the sample; undefined when a fresh Agent report stood in for it. */
+  probeStatus?: string | null;
 };
 
 export function isUnmanageable(sample: HealthSample): boolean {
-	return sample.enabled !== false && sample.probeStatus !== "failed" && (sample.errorKind === "ssh" || sample.errorKind === "collection");
+  return sample.enabled !== false && sample.probeStatus !== "failed" && (sample.errorKind === "ssh" || sample.errorKind === "collection");
 }

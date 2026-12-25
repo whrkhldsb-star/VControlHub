@@ -12,9 +12,9 @@ export const dynamic = "force-dynamic";
  * nodes. Reads stored samples only; never probes hosts.
  */
 export async function GET(request: Request) {
-	return withApiRoute(request, { rateLimit: PUBLIC_STATUS_RATE_LIMIT, errorMessage: apiCopy("apiCopy.publicStatus.loadFailed") }, async () => {
-		const query = parseBoardQuery(new URL(request.url).searchParams);
-		const board = await readPublicBoard(query, { preview: await previewAllowed(request) });
-		return board ? publicJson(board) : publicNotFound();
-	});
+  return withApiRoute(request, { rateLimit: PUBLIC_STATUS_RATE_LIMIT, errorMessage: apiCopy("apiCopy.publicStatus.loadFailed") }, async () => {
+    const query = parseBoardQuery(new URL(request.url).searchParams);
+    const board = await readPublicBoard(query, { preview: await previewAllowed(request) });
+    return board ? publicJson(board) : publicNotFound();
+  });
 }

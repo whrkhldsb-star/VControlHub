@@ -5,11 +5,11 @@
  */
 
 export const zh: Record<string, string> = {
-	"theme.toggleToLight": "切换到浅色模式",
-	"theme.toggleToDark": "切换到深色模式",
+  "theme.toggleToLight": "切换到浅色模式",
+  "theme.toggleToDark": "切换到深色模式",
 };
 
 export const en: Record<string, string> = {
-	"theme.toggleToLight": "Switch to light mode",
-	"theme.toggleToDark": "Switch to dark mode",
+  "theme.toggleToLight": "Switch to light mode",
+  "theme.toggleToDark": "Switch to dark mode",
 };

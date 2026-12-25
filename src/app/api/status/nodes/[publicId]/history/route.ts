@@ -9,10 +9,10 @@ export const dynamic = "force-dynamic";
 
 /** Bucketed history (1h/6h/24h/7d, at most 360 points per series) of a published node. */
 export async function GET(request: Request, { params }: { params: Promise<{ publicId: string }> }) {
-	return withApiRoute(request, { rateLimit: PUBLIC_STATUS_RATE_LIMIT, errorMessage: apiCopy("apiCopy.publicStatus.loadFailed") }, async () => {
-		const { publicId } = await params;
-		const range = parseHistoryRange(new URL(request.url).searchParams.get("range"));
-		const history = await readPublicHistory(publicId, range, { preview: await previewAllowed(request) });
-		return history ? publicJson(history) : publicNotFound();
-	});
+  return withApiRoute(request, { rateLimit: PUBLIC_STATUS_RATE_LIMIT, errorMessage: apiCopy("apiCopy.publicStatus.loadFailed") }, async () => {
+    const { publicId } = await params;
+    const range = parseHistoryRange(new URL(request.url).searchParams.get("range"));
+    const history = await readPublicHistory(publicId, range, { preview: await previewAllowed(request) });
+    return history ? publicJson(history) : publicNotFound();
+  });
 }

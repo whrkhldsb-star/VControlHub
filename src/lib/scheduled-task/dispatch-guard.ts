@@ -10,16 +10,16 @@ type ScheduleEndpoints = { serverIds: string[]; source?: string; approvalRequire
  * This stays as a rule, not a fallback: nothing can freeze endpoints that nobody reviewed.
  */
 export function reviewedScheduleEndpoints(task: ScheduleEndpoints): string[] | null {
-	if (task.expectedEndpointFingerprints == null && !(task.source === "AI" && task.approvalRequired === false)) return null;
-	const frozen = parseEndpointFingerprints(task.expectedEndpointFingerprints);
-	if (!frozen || !task.serverIds.length || new Set(task.serverIds).size !== task.serverIds.length || frozen.length !== task.serverIds.length) throw hostedEndpointChangedError();
-	return frozen;
+  if (task.expectedEndpointFingerprints == null && !(task.source === "AI" && task.approvalRequired === false)) return null;
+  const frozen = parseEndpointFingerprints(task.expectedEndpointFingerprints);
+  if (!frozen || !task.serverIds.length || new Set(task.serverIds).size !== task.serverIds.length || frozen.length !== task.serverIds.length) throw hostedEndpointChangedError();
+  return frozen;
 }
 
 export async function lockScheduledEndpoints(tx: Prisma.TransactionClient, task: ScheduleEndpoints) {
-	const frozen = reviewedScheduleEndpoints(task);
-	if (frozen) await assertReviewedEndpoints(tx, task.serverIds, frozen);
-	return Boolean(frozen);
+  const frozen = reviewedScheduleEndpoints(task);
+  if (frozen) await assertReviewedEndpoints(tx, task.serverIds, frozen);
+  return Boolean(frozen);
 }
 
 /**
@@ -27,34 +27,34 @@ export async function lockScheduledEndpoints(tx: Prisma.TransactionClient, task:
  * `revision` as the task's `updatedAt`, so any save after the claim moves it.
  */
 export type ScheduledDispatchExpectation = {
-	taskId: string;
-	occurrence: Date | null;
-	lease: Date;
-	revision: Date;
-	definitionVersion?: number;
-	command: string;
-	serverIds: string[];
-	approvalRequired: boolean;
-	createdById: string | null;
-	teamId: string | null;
-	expectedOperatingSystem: string | null;
-	expectedEndpointFingerprints?: unknown;
+  taskId: string;
+  occurrence: Date | null;
+  lease: Date;
+  revision: Date;
+  definitionVersion?: number;
+  command: string;
+  serverIds: string[];
+  approvalRequired: boolean;
+  createdById: string | null;
+  teamId: string | null;
+  expectedOperatingSystem: string | null;
+  expectedEndpointFingerprints?: unknown;
 };
 
 /** The task was deleted, paused, edited or claimed again after this worker claimed the occurrence. */
 export class ScheduledTaskDispatchChangedError extends Error {
-	constructor(readonly taskId: string, readonly reason: string) {
-		super(`Scheduled task ${taskId} changed before its occurrence was dispatched (${reason})`);
-		this.name = "ScheduledTaskDispatchChangedError";
-	}
+  constructor(readonly taskId: string, readonly reason: string) {
+    super(`Scheduled task ${taskId} changed before its occurrence was dispatched (${reason})`);
+    this.name = "ScheduledTaskDispatchChangedError";
+  }
 }
 
 function sameInstant(a: Date | null, b: Date | null) {
-	return (a?.getTime() ?? null) === (b?.getTime() ?? null);
+  return (a?.getTime() ?? null) === (b?.getTime() ?? null);
 }
 
 function sameServerIds(a: readonly string[], b: readonly string[]) {
-	return a.length === b.length && a.every((id, index) => id === b[index]);
+  return a.length === b.length && a.every((id, index) => id === b[index]);
 }
 
 /**
@@ -68,31 +68,31 @@ function sameServerIds(a: readonly string[], b: readonly string[]) {
  * read before claiming.
  */
 export async function lockScheduledTaskForDispatch(tx: Prisma.TransactionClient, expected: ScheduledDispatchExpectation) {
-	await tx.$queryRaw`SELECT id FROM scheduled_tasks WHERE id = ${expected.taskId} FOR UPDATE`;
-	const live = await tx.scheduledTask.findUnique({
-		where: { id: expected.taskId },
-		select: {
-			definitionVersion: true, status: true, nextRunAt: true, claimedOccurrenceAt: true, updatedAt: true, command: true, serverIds: true,
-			approvalRequired: true, createdById: true, teamId: true, expectedOperatingSystem: true, source: true, expectedEndpointFingerprints: true,
-		},
-	});
-	const changed = (reason: string) => new ScheduledTaskDispatchChangedError(expected.taskId, reason);
-	if (!live) throw changed("deleted");
-	if (live.status !== "ACTIVE") throw changed(`status ${live.status}`);
-	if (!sameInstant(live.nextRunAt, expected.lease) || !sameInstant(live.claimedOccurrenceAt, expected.occurrence)) throw changed("claim");
-	if (live.updatedAt.getTime() !== expected.revision.getTime()) throw changed("revision");
-	if (expected.definitionVersion !== undefined && live.definitionVersion !== expected.definitionVersion) throw changed("definition");
-	if (live.approvalRequired !== expected.approvalRequired) throw changed("approval");
-	if (
-		live.command !== expected.command ||
-		live.createdById !== expected.createdById ||
-		live.teamId !== expected.teamId ||
-		(live.expectedOperatingSystem ?? null) !== (expected.expectedOperatingSystem ?? null) ||
-		JSON.stringify(live.expectedEndpointFingerprints ?? null) !== JSON.stringify(expected.expectedEndpointFingerprints ?? null) ||
-		!sameServerIds(live.serverIds, expected.serverIds)
-	) {
-		throw changed("definition");
-	}
-	const reviewed = await lockScheduledEndpoints(tx, live);
-	return { approvalRequired: live.approvalRequired, ...(live.source === "AI" && { aiSchedule: true }), ...(reviewed && { recordEndpointReceipts: true }) };
+  await tx.$queryRaw`SELECT id FROM scheduled_tasks WHERE id = ${expected.taskId} FOR UPDATE`;
+  const live = await tx.scheduledTask.findUnique({
+    where: { id: expected.taskId },
+    select: {
+      definitionVersion: true, status: true, nextRunAt: true, claimedOccurrenceAt: true, updatedAt: true, command: true, serverIds: true,
+      approvalRequired: true, createdById: true, teamId: true, expectedOperatingSystem: true, source: true, expectedEndpointFingerprints: true,
+    },
+  });
+  const changed = (reason: string) => new ScheduledTaskDispatchChangedError(expected.taskId, reason);
+  if (!live) throw changed("deleted");
+  if (live.status !== "ACTIVE") throw changed(`status ${live.status}`);
+  if (!sameInstant(live.nextRunAt, expected.lease) || !sameInstant(live.claimedOccurrenceAt, expected.occurrence)) throw changed("claim");
+  if (live.updatedAt.getTime() !== expected.revision.getTime()) throw changed("revision");
+  if (expected.definitionVersion !== undefined && live.definitionVersion !== expected.definitionVersion) throw changed("definition");
+  if (live.approvalRequired !== expected.approvalRequired) throw changed("approval");
+  if (
+    live.command !== expected.command ||
+    live.createdById !== expected.createdById ||
+    live.teamId !== expected.teamId ||
+    (live.expectedOperatingSystem ?? null) !== (expected.expectedOperatingSystem ?? null) ||
+    JSON.stringify(live.expectedEndpointFingerprints ?? null) !== JSON.stringify(expected.expectedEndpointFingerprints ?? null) ||
+    !sameServerIds(live.serverIds, expected.serverIds)
+  ) {
+    throw changed("definition");
+  }
+  const reviewed = await lockScheduledEndpoints(tx, live);
+  return { approvalRequired: live.approvalRequired, ...(live.source === "AI" && { aiSchedule: true }), ...(reviewed && { recordEndpointReceipts: true }) };
 }

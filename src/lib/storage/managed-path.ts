@@ -10,13 +10,13 @@
  */
 import { ValidationError } from "@/lib/errors";
 import {
-	normalizeStorageRelativePath,
-	resolveStoragePathWithinBase,
+  normalizeStorageRelativePath,
+  resolveStoragePathWithinBase,
 } from "./path-utils";
 
 export type ManagedLocalPath = {
-	normalizedRelativePath: string;
-	absolutePath: string;
+  normalizedRelativePath: string;
+  absolutePath: string;
 };
 
 /**
@@ -25,15 +25,15 @@ export type ManagedLocalPath = {
  * sit behind the API guard which maps AppError subclasses to 4xx responses.
  */
 export function resolveManagedLocalPath(
-	basePath: string,
-	relativePath: string,
+  basePath: string,
+  relativePath: string,
 ): ManagedLocalPath {
-	const normalized = normalizeStorageRelativePath(relativePath);
-	if (!normalized.ok) throw new ValidationError(normalized.reason);
-	const resolved = resolveStoragePathWithinBase(basePath, normalized.path);
-	if (!resolved.ok) throw new ValidationError(resolved.reason);
-	return {
-		normalizedRelativePath: normalized.path,
-		absolutePath: resolved.path,
-	};
+  const normalized = normalizeStorageRelativePath(relativePath);
+  if (!normalized.ok) throw new ValidationError(normalized.reason);
+  const resolved = resolveStoragePathWithinBase(basePath, normalized.path);
+  if (!resolved.ok) throw new ValidationError(resolved.reason);
+  return {
+    normalizedRelativePath: normalized.path,
+    absolutePath: resolved.path,
+  };
 }

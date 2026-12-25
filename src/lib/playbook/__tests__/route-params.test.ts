@@ -12,21 +12,21 @@ import { describe, expect, it } from "vitest";
 import { requirePlaybookId } from "../route-params";
 
 describe("requirePlaybookId", () => {
-	it("returns the id from the awaited params", async () => {
-		await expect(requirePlaybookId(Promise.resolve({ id: "pb_1" }))).resolves.toBe("pb_1");
-	});
+  it("returns the id from the awaited params", async () => {
+    await expect(requirePlaybookId(Promise.resolve({ id: "pb_1" }))).resolves.toBe("pb_1");
+  });
 
-	it("trims surrounding whitespace", async () => {
-		await expect(requirePlaybookId(Promise.resolve({ id: "  pb_1  " }))).resolves.toBe("pb_1");
-	});
+  it("trims surrounding whitespace", async () => {
+    await expect(requirePlaybookId(Promise.resolve({ id: "  pb_1  " }))).resolves.toBe("pb_1");
+  });
 
-	it.each([undefined, "", "   ", "\t\n"])("rejects the id %s with a 400-mapping error", async (id) => {
-		await expect(
-			requirePlaybookId(Promise.resolve({ id } as { id?: string })),
-		).rejects.toMatchObject({ status: 400 });
-	});
+  it.each([undefined, "", "   ", "\t\n"])("rejects the id %s with a 400-mapping error", async (id) => {
+    await expect(
+      requirePlaybookId(Promise.resolve({ id } as { id?: string })),
+    ).rejects.toMatchObject({ status: 400 });
+  });
 
-	it("names the missing field in the message", async () => {
-		await expect(requirePlaybookId(Promise.resolve({}))).rejects.toThrow(/playbook id/i);
-	});
+  it("names the missing field in the message", async () => {
+    await expect(requirePlaybookId(Promise.resolve({}))).rejects.toThrow(/playbook id/i);
+  });
 });

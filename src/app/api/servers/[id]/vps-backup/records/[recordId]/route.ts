@@ -15,20 +15,20 @@ import { jsonResponse } from "@/lib/http/json-response";
 export const dynamic = "force-dynamic";
 
 export async function DELETE(
-	request: Request,
-	{ params }: { params: Promise<{ id: string; recordId: string }> },
+  request: Request,
+  { params }: { params: Promise<{ id: string; recordId: string }> },
 ) {
-	const { id: serverId, recordId } = await params;
-	return withApiRoute(
-		request,
-		{ permission: "server:write", rateLimit: GENERAL_WRITE_LIMIT },
-		async ({ session }) => withServerInUse(serverId, async () => {
-			const teamAccess = await assertServerTeamAccess(session, serverId, "manage");
-			if (!teamAccess.ok) return teamAccess.response;
+  const { id: serverId, recordId } = await params;
+  return withApiRoute(
+    request,
+    { permission: "server:write", rateLimit: GENERAL_WRITE_LIMIT },
+    async ({ session }) => withServerInUse(serverId, async () => {
+      const teamAccess = await assertServerTeamAccess(session, serverId, "manage");
+      if (!teamAccess.ok) return teamAccess.response;
 
-			await removeServerBackup(serverId, recordId);
-			await auditUserAction(session.userId, "vps-backup.record.delete", { serverId, recordId }, undefined, session.currentTeamId);
-			return jsonResponse({ success: true });
-		}),
-	);
+      await removeServerBackup(serverId, recordId);
+      await auditUserAction(session.userId, "vps-backup.record.delete", { serverId, recordId }, undefined, session.currentTeamId);
+      return jsonResponse({ success: true });
+    }),
+  );
 }

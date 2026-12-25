@@ -9,18 +9,18 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 
 import {
-	aiOpsRecommendedActionSchema,
-	aiOpsExecutedActionSchema,
-	aiOpsFindingSchema,
+  aiOpsRecommendedActionSchema,
+  aiOpsExecutedActionSchema,
+  aiOpsFindingSchema,
 } from "./schema";
 import type {
-	AiOpsExecutedAction,
-	AiOpsFinding,
-	AiOpsLogRecord,
-	AiOpsMode,
-	AiOpsRecommendedAction,
-	AiOpsStatus,
-	AiOpsTriggerType,
+  AiOpsExecutedAction,
+  AiOpsFinding,
+  AiOpsLogRecord,
+  AiOpsMode,
+  AiOpsRecommendedAction,
+  AiOpsStatus,
+  AiOpsTriggerType,
 } from "./types";
 import { AI_OPS_ACTION_LEASE_MS } from "./types";
 import { executeAiOpsAction } from "./action-executor";
@@ -35,132 +35,132 @@ const ACTION_RESULT_WRITE_ATTEMPTS = 5;
 const nextVersion = (current: Date) => new Date(Math.max(Date.now(), current.getTime() + 1));
 
 function toRecord(row: {
-	id: string;
-	triggerType: string;
-	mode: string;
-	status: string;
-	findings: Prisma.JsonValue;
-	actions: Prisma.JsonValue;
-	notes: string | null;
-	errorMessage: string | null;
-	providerId: string | null;
-	providerHealth?: Prisma.JsonValue;
-	startedAt: Date | null;
-	completedAt: Date | null;
-	durationMs: number | null;
-	triggeredById: string | null;
-	createdAt: Date;
-	updatedAt: Date;
+  id: string;
+  triggerType: string;
+  mode: string;
+  status: string;
+  findings: Prisma.JsonValue;
+  actions: Prisma.JsonValue;
+  notes: string | null;
+  errorMessage: string | null;
+  providerId: string | null;
+  providerHealth?: Prisma.JsonValue;
+  startedAt: Date | null;
+  completedAt: Date | null;
+  durationMs: number | null;
+  triggeredById: string | null;
+  createdAt: Date;
+  updatedAt: Date;
 }): AiOpsLogRecord {
-	const findings = parseFindings(row.findings);
-	const providerHealth = parseProviderHealth(row.providerHealth);
-	const actions = parseActions(row.actions, row.mode as AiOpsMode);
-	return {
-		id: row.id,
-		triggerType: row.triggerType as AiOpsTriggerType,
-		mode: row.mode as AiOpsMode,
-		status: row.status as AiOpsStatus,
-		findings,
-		actions,
-		notes: row.notes,
-		errorMessage: row.errorMessage,
-		providerId: row.providerId,
-		providerHealth,
-		providerAnalysis: readScanAnalysis({ notes: row.notes, providerHealth }),
-		startedAt: row.startedAt ? row.startedAt.toISOString() : null,
-		completedAt: row.completedAt ? row.completedAt.toISOString() : null,
-		durationMs: row.durationMs,
-		triggeredById: row.triggeredById,
-		createdAt: row.createdAt.toISOString(),
-		updatedAt: row.updatedAt.toISOString(),
-	};
+  const findings = parseFindings(row.findings);
+  const providerHealth = parseProviderHealth(row.providerHealth);
+  const actions = parseActions(row.actions, row.mode as AiOpsMode);
+  return {
+    id: row.id,
+    triggerType: row.triggerType as AiOpsTriggerType,
+    mode: row.mode as AiOpsMode,
+    status: row.status as AiOpsStatus,
+    findings,
+    actions,
+    notes: row.notes,
+    errorMessage: row.errorMessage,
+    providerId: row.providerId,
+    providerHealth,
+    providerAnalysis: readScanAnalysis({ notes: row.notes, providerHealth }),
+    startedAt: row.startedAt ? row.startedAt.toISOString() : null,
+    completedAt: row.completedAt ? row.completedAt.toISOString() : null,
+    durationMs: row.durationMs,
+    triggeredById: row.triggeredById,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
 }
 
 function parseFindings(value: Prisma.JsonValue): AiOpsFinding[] {
-	if (!Array.isArray(value)) return [];
-	const out: AiOpsFinding[] = [];
-	for (const raw of value) {
-		const parsed = aiOpsFindingSchema.safeParse(raw);
-		if (parsed.success) out.push(parsed.data);
-	}
-	return out;
+  if (!Array.isArray(value)) return [];
+  const out: AiOpsFinding[] = [];
+  for (const raw of value) {
+    const parsed = aiOpsFindingSchema.safeParse(raw);
+    if (parsed.success) out.push(parsed.data);
+  }
+  return out;
 }
 
 function parseActions(
-	value: Prisma.JsonValue,
-	mode: AiOpsMode,
+  value: Prisma.JsonValue,
+  mode: AiOpsMode,
 ): AiOpsRecommendedAction[] | AiOpsExecutedAction[] {
-	if (!Array.isArray(value)) return [];
-	if (mode === "autonomous") {
-		const out: AiOpsExecutedAction[] = [];
-		for (const raw of value) {
-			const parsed = aiOpsExecutedActionSchema.safeParse(raw);
-			if (parsed.success) out.push(parsed.data);
-		}
-		return out;
-	}
-	const out: AiOpsRecommendedAction[] = [];
-	for (const raw of value) {
-		const parsed = aiOpsRecommendedActionSchema.safeParse(raw);
-		if (parsed.success) out.push(parsed.data);
-	}
-	return out;
+  if (!Array.isArray(value)) return [];
+  if (mode === "autonomous") {
+    const out: AiOpsExecutedAction[] = [];
+    for (const raw of value) {
+      const parsed = aiOpsExecutedActionSchema.safeParse(raw);
+      if (parsed.success) out.push(parsed.data);
+    }
+    return out;
+  }
+  const out: AiOpsRecommendedAction[] = [];
+  for (const raw of value) {
+    const parsed = aiOpsRecommendedActionSchema.safeParse(raw);
+    if (parsed.success) out.push(parsed.data);
+  }
+  return out;
 }
 
 async function hydrateScanRecords(records: AiOpsLogRecord[], session?: SessionPayload) {
-	await Promise.all([restoreScanProviders(records), restrictScanSamples(records, session)]);
-	await resolveActionReceipts(records);
+  await Promise.all([restoreScanProviders(records), restrictScanSamples(records, session)]);
+  await resolveActionReceipts(records);
 }
 
 export interface ListAiOpsLogsInput {
-	mode?: AiOpsMode;
-	status?: AiOpsStatus;
-	triggerType?: AiOpsTriggerType;
-	limit?: number;
-	offset?: number;
+  mode?: AiOpsMode;
+  status?: AiOpsStatus;
+  triggerType?: AiOpsTriggerType;
+  limit?: number;
+  offset?: number;
 }
 
 type AiOpsLogFilters = Pick<ListAiOpsLogsInput, "mode" | "status" | "triggerType">;
 
 function toAiOpsLogWhere(input: AiOpsLogFilters) {
-	return {
-		mode: input.mode,
-		status: input.status,
-		triggerType: input.triggerType,
-	};
+  return {
+    mode: input.mode,
+    status: input.status,
+    triggerType: input.triggerType,
+  };
 }
 
 export async function listAiOpsLogs(
-	input: ListAiOpsLogsInput = {}, session?: SessionPayload,
+  input: ListAiOpsLogsInput = {}, session?: SessionPayload,
 ): Promise<AiOpsLogRecord[]> {
-	const limit = Math.min(
-		Math.max(input.limit ?? DEFAULT_LIST_LIMIT, 1),
-		MAX_LIST_LIMIT,
-	);
-	const rows = await prisma.aiOpsLog.findMany({
-		where: toAiOpsLogWhere(input),
-		// The id breaks createdAt ties, so offset pages neither repeat nor skip.
-		orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-		take: limit,
-		skip: Math.max(input.offset ?? 0, 0),
-	});
-	const records = rows.map(toRecord);
-	await hydrateScanRecords(records, session);
-	return records;
+  const limit = Math.min(
+    Math.max(input.limit ?? DEFAULT_LIST_LIMIT, 1),
+    MAX_LIST_LIMIT,
+  );
+  const rows = await prisma.aiOpsLog.findMany({
+    where: toAiOpsLogWhere(input),
+    // The id breaks createdAt ties, so offset pages neither repeat nor skip.
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: limit,
+    skip: Math.max(input.offset ?? 0, 0),
+  });
+  const records = rows.map(toRecord);
+  await hydrateScanRecords(records, session);
+  return records;
 }
 
 export async function countAiOpsLogs(
-	input: AiOpsLogFilters = {},
+  input: AiOpsLogFilters = {},
 ): Promise<number> {
-	return prisma.aiOpsLog.count({ where: toAiOpsLogWhere(input) });
+  return prisma.aiOpsLog.count({ where: toAiOpsLogWhere(input) });
 }
 
 export async function getAiOpsLog(id: string, session?: SessionPayload): Promise<AiOpsLogRecord | null> {
-	const row = await prisma.aiOpsLog.findUnique({ where: { id } });
-	if (!row) return null;
-	const record = toRecord(row);
-	await hydrateScanRecords([record], session);
-	return record;
+  const row = await prisma.aiOpsLog.findUnique({ where: { id } });
+  if (!row) return null;
+  const record = toRecord(row);
+  await hydrateScanRecords([record], session);
+  return record;
 }
 
 export const SCAN_LEASE_LOST = "The scan lost its job lease";
@@ -168,259 +168,259 @@ export const SCAN_LEASE_LOST = "The scan lost its job lease";
 export const acknowledgeableScan = { status: { in: ["ok", "warning"] } };
 
 export async function findCompletedScanForJob(jobId: string) {
-	const row = await prisma.aiOpsLog.findFirst({
-		where: { jobId, completedAt: { not: null }, ...acknowledgeableScan },
-		orderBy: { completedAt: "desc" },
-	});
-	return row ? toRecord(row) : null;
+  const row = await prisma.aiOpsLog.findFirst({
+    where: { jobId, completedAt: { not: null }, ...acknowledgeableScan },
+    orderBy: { completedAt: "desc" },
+  });
+  return row ? toRecord(row) : null;
 }
 
 export interface CreateAiOpsLogInput {
-	jobId?: string;
-	attempt?: number;
-	triggerType: AiOpsTriggerType;
-	mode: AiOpsMode;
-	triggeredById?: string | null;
-	providerId?: string | null;
-	notes?: string | null;
+  jobId?: string;
+  attempt?: number;
+  triggerType: AiOpsTriggerType;
+  mode: AiOpsMode;
+  triggeredById?: string | null;
+  providerId?: string | null;
+  notes?: string | null;
 }
 
 export async function createAiOpsLog(
-	input: CreateAiOpsLogInput,
-	db: Pick<Prisma.TransactionClient, "aiOpsLog"> = prisma,
+  input: CreateAiOpsLogInput,
+  db: Pick<Prisma.TransactionClient, "aiOpsLog"> = prisma,
 ): Promise<AiOpsLogRecord> {
-	const row = await db.aiOpsLog.create({
-		data: {
-			...(input.jobId && input.attempt !== undefined && { id: `${input.jobId}:attempt:${input.attempt}` }),
-			jobId: input.jobId,
-			triggerType: input.triggerType,
-			mode: input.mode,
-			status: "running",
-			findings: toJsonValue([]),
-			actions: toJsonValue([]),
-			notes: input.notes ?? null,
-			providerId: input.providerId ?? null,
-			startedAt: new Date(),
-			triggeredById: input.triggeredById ?? null,
-		},
-	});
-	return toRecord(row);
+  const row = await db.aiOpsLog.create({
+    data: {
+      ...(input.jobId && input.attempt !== undefined && { id: `${input.jobId}:attempt:${input.attempt}` }),
+      jobId: input.jobId,
+      triggerType: input.triggerType,
+      mode: input.mode,
+      status: "running",
+      findings: toJsonValue([]),
+      actions: toJsonValue([]),
+      notes: input.notes ?? null,
+      providerId: input.providerId ?? null,
+      startedAt: new Date(),
+      triggeredById: input.triggeredById ?? null,
+    },
+  });
+  return toRecord(row);
 }
 
 export interface CompleteScanInput {
-	logId: string;
-	status: AiOpsStatus;
-	findings: AiOpsFinding[];
-	actions: AiOpsRecommendedAction[] | AiOpsExecutedAction[];
-	notes?: string | null;
-	errorMessage?: string | null;
-	providerHealth?: AiOpsProviderHealth | null;
+  logId: string;
+  status: AiOpsStatus;
+  findings: AiOpsFinding[];
+  actions: AiOpsRecommendedAction[] | AiOpsExecutedAction[];
+  notes?: string | null;
+  errorMessage?: string | null;
+  providerHealth?: AiOpsProviderHealth | null;
 }
 
 export async function completeScan(
-	input: CompleteScanInput,
-	db: Pick<Prisma.TransactionClient, "aiOpsLog"> = prisma,
+  input: CompleteScanInput,
+  db: Pick<Prisma.TransactionClient, "aiOpsLog"> = prisma,
 ): Promise<AiOpsLogRecord> {
-	const startedRow = await db.aiOpsLog.findUnique({
-		where: { id: input.logId },
-		select: { startedAt: true },
-	});
-	const completedAt = new Date();
-	const durationMs = startedRow?.startedAt
-		? Math.max(0, completedAt.getTime() - startedRow.startedAt.getTime())
-		: null;
+  const startedRow = await db.aiOpsLog.findUnique({
+    where: { id: input.logId },
+    select: { startedAt: true },
+  });
+  const completedAt = new Date();
+  const durationMs = startedRow?.startedAt
+    ? Math.max(0, completedAt.getTime() - startedRow.startedAt.getTime())
+    : null;
 
-	const row = await db.aiOpsLog.update({
-		where: { id: input.logId, status: "running", completedAt: null },
-		data: {
-			status: input.status,
-			findings: toJsonValue(input.findings),
-			actions: toJsonValue(input.actions),
-			notes: input.notes ?? null,
-			errorMessage: input.errorMessage ?? null,
-			...(input.providerHealth ? { providerHealth: toJsonValue(input.providerHealth) } : {}),
-			completedAt,
-			durationMs,
-		},
-	});
-	return toRecord(row);
+  const row = await db.aiOpsLog.update({
+    where: { id: input.logId, status: "running", completedAt: null },
+    data: {
+      status: input.status,
+      findings: toJsonValue(input.findings),
+      actions: toJsonValue(input.actions),
+      notes: input.notes ?? null,
+      errorMessage: input.errorMessage ?? null,
+      ...(input.providerHealth ? { providerHealth: toJsonValue(input.providerHealth) } : {}),
+      completedAt,
+      durationMs,
+    },
+  });
+  return toRecord(row);
 }
 
 export interface ExecuteRecommendationInput {
-	logId: string;
-	actionId: string;
+  logId: string;
+  actionId: string;
 }
 
 export interface ExecuteRecommendationResult {
-	ok: boolean;
-	executed: boolean;
-	errorMessage?: string;
-	action?: AiOpsExecutedAction;
+  ok: boolean;
+  executed: boolean;
+  errorMessage?: string;
+  action?: AiOpsExecutedAction;
 }
 
 export async function executeRecommendation(
-	input: ExecuteRecommendationInput,
+  input: ExecuteRecommendationInput,
 ): Promise<ExecuteRecommendationResult> {
-	const log = await prisma.aiOpsLog.findUnique({ where: { id: input.logId } });
-	if (!log) {
-		return { ok: false, executed: false, errorMessage: apiCopy("apiCopy.log.not.found.5f8bc7f1") };
-	}
-	const actions = parseActions(log.actions, log.mode as AiOpsMode);
-	const match = actions.find(
-		(a) => (a as { id: string }).id === input.actionId,
-	) as AiOpsRecommendedAction | undefined;
-	if (!match) {
-		return { ok: false, executed: false, errorMessage: apiCopy("apiCopy.recommendation.not.found.40263f52") };
-	}
-	if (match.result === "needs_manual_review") {
-		return { ok: false, executed: false, errorMessage: t("backend.ai.actionInterrupted") };
-	}
-	if ("executedAt" in match && match.executedAt) {
-		const inProgress =
-			("result" in match && match.result === "in_progress") ||
-			("executed" in match && match.executed === false && !match.errorMessage);
-		const leaseStartedAt = Date.parse(match.executedAt);
-		const leaseExpired =
-			inProgress &&
-			Number.isFinite(leaseStartedAt) &&
-			Date.now() - leaseStartedAt >= AI_OPS_ACTION_LEASE_MS;
-		if (!leaseExpired) {
-			return {
-				ok: true,
-				executed: false,
-				errorMessage: t(inProgress ? "backend.ai.recommendationInProgress" : "backend.ai.recommendationAlreadyExecuted"),
-			};
-		}
-	}
+  const log = await prisma.aiOpsLog.findUnique({ where: { id: input.logId } });
+  if (!log) {
+    return { ok: false, executed: false, errorMessage: apiCopy("apiCopy.log.not.found.5f8bc7f1") };
+  }
+  const actions = parseActions(log.actions, log.mode as AiOpsMode);
+  const match = actions.find(
+    (a) => (a as { id: string }).id === input.actionId,
+  ) as AiOpsRecommendedAction | undefined;
+  if (!match) {
+    return { ok: false, executed: false, errorMessage: apiCopy("apiCopy.recommendation.not.found.40263f52") };
+  }
+  if (match.result === "needs_manual_review") {
+    return { ok: false, executed: false, errorMessage: t("backend.ai.actionInterrupted") };
+  }
+  if ("executedAt" in match && match.executedAt) {
+    const inProgress =
+      ("result" in match && match.result === "in_progress") ||
+      ("executed" in match && match.executed === false && !match.errorMessage);
+    const leaseStartedAt = Date.parse(match.executedAt);
+    const leaseExpired =
+      inProgress &&
+      Number.isFinite(leaseStartedAt) &&
+      Date.now() - leaseStartedAt >= AI_OPS_ACTION_LEASE_MS;
+    if (!leaseExpired) {
+      return {
+        ok: true,
+        executed: false,
+        errorMessage: t(inProgress ? "backend.ai.recommendationInProgress" : "backend.ai.recommendationAlreadyExecuted"),
+      };
+    }
+  }
 
-	const claimedAt = new Date();
-	const claimedAtIso = claimedAt.toISOString();
-	const leaseId = randomUUID();
-	let claimVersion = log.updatedAt;
-	let actionsAtClaim = actions;
-	let actionClaimed = false;
-	for (let attempt = 0; attempt < ACTION_RESULT_WRITE_ATTEMPTS; attempt += 1) {
-		const claimedActions = actionsAtClaim.map((action) => {
-			if (action.id !== match.id) return action;
-			const inProgressLease: AiOpsExecutedAction = {
-				...action,
-				leaseId,
-				executed: false,
-				executedAt: claimedAtIso,
-				result: "in_progress",
-				errorMessage: undefined,
-			};
-			return inProgressLease;
-		});
-		const claim = await prisma.aiOpsLog.updateMany({
-			where: { id: log.id, updatedAt: claimVersion },
-			data: {
-				updatedAt: nextVersion(claimVersion),
-				actions: toJsonValue(claimedActions),
-			},
-		});
-		if (claim.count === 1) {
-			actionClaimed = true;
-			break;
-		}
+  const claimedAt = new Date();
+  const claimedAtIso = claimedAt.toISOString();
+  const leaseId = randomUUID();
+  let claimVersion = log.updatedAt;
+  let actionsAtClaim = actions;
+  let actionClaimed = false;
+  for (let attempt = 0; attempt < ACTION_RESULT_WRITE_ATTEMPTS; attempt += 1) {
+    const claimedActions = actionsAtClaim.map((action) => {
+      if (action.id !== match.id) return action;
+      const inProgressLease: AiOpsExecutedAction = {
+        ...action,
+        leaseId,
+        executed: false,
+        executedAt: claimedAtIso,
+        result: "in_progress",
+        errorMessage: undefined,
+      };
+      return inProgressLease;
+    });
+    const claim = await prisma.aiOpsLog.updateMany({
+      where: { id: log.id, updatedAt: claimVersion },
+      data: {
+        updatedAt: nextVersion(claimVersion),
+        actions: toJsonValue(claimedActions),
+      },
+    });
+    if (claim.count === 1) {
+      actionClaimed = true;
+      break;
+    }
 
-		const latest = await prisma.aiOpsLog.findUnique({ where: { id: log.id } });
-		if (!latest) break;
-		actionsAtClaim = parseActions(latest.actions, latest.mode as AiOpsMode);
-		const current = actionsAtClaim.find((action) => action.id === match.id);
-		if (!current) break;
-		if (current.executedAt) {
-			const leaseStartedAt = Date.parse(current.executedAt);
-			const inProgress =
-				current.result === "in_progress" ||
-				(current.executed === false && !current.errorMessage);
-			const expired =
-				inProgress &&
-				Number.isFinite(leaseStartedAt) &&
-				Date.now() - leaseStartedAt >= AI_OPS_ACTION_LEASE_MS;
-			if (!expired) {
-				return {
-					ok: true,
-					executed: false,
-					errorMessage: t(inProgress ? "backend.ai.recommendationInProgress" : "backend.ai.recommendationAlreadyExecuted"),
-				};
-			}
-		}
-		claimVersion = latest.updatedAt;
-	}
-	if (!actionClaimed) {
-		return {
-			ok: false,
-			executed: false,
-			errorMessage: t("backend.ai.recommendationChangedConcurrently"),
-		};
-	}
+    const latest = await prisma.aiOpsLog.findUnique({ where: { id: log.id } });
+    if (!latest) break;
+    actionsAtClaim = parseActions(latest.actions, latest.mode as AiOpsMode);
+    const current = actionsAtClaim.find((action) => action.id === match.id);
+    if (!current) break;
+    if (current.executedAt) {
+      const leaseStartedAt = Date.parse(current.executedAt);
+      const inProgress =
+        current.result === "in_progress" ||
+        (current.executed === false && !current.errorMessage);
+      const expired =
+        inProgress &&
+        Number.isFinite(leaseStartedAt) &&
+        Date.now() - leaseStartedAt >= AI_OPS_ACTION_LEASE_MS;
+      if (!expired) {
+        return {
+          ok: true,
+          executed: false,
+          errorMessage: t(inProgress ? "backend.ai.recommendationInProgress" : "backend.ai.recommendationAlreadyExecuted"),
+        };
+      }
+    }
+    claimVersion = latest.updatedAt;
+  }
+  if (!actionClaimed) {
+    return {
+      ok: false,
+      executed: false,
+      errorMessage: t("backend.ai.recommendationChangedConcurrently"),
+    };
+  }
 
-	// A short transaction locks the claimed log, dispatches the durable alert job or deletes the
-	// frozen set, and saves its receipt. A crash can commit both or neither.
-	return prisma.$transaction(async (tx) => {
-		await tx.$queryRaw`SELECT id FROM ai_ops_logs WHERE id = ${log.id} FOR UPDATE`;
-		const latest = await tx.aiOpsLog.findUniqueOrThrow({ where: { id: log.id } });
-		const latestActions = parseActions(latest.actions, latest.mode as AiOpsMode);
-		const leased = latestActions.find((action) => action.id === match.id);
-		if (leased?.leaseId !== leaseId || leased.result !== "in_progress" || Date.now() - claimedAt.getTime() >= AI_OPS_ACTION_LEASE_MS) {
-			return { ok: false, executed: false, errorMessage: t("backend.ai.recommendationChangedConcurrently") };
-		}
-		const executed = await executeAiOpsAction(leased, tx, async () => {
-			if (Date.now() - claimedAt.getTime() >= AI_OPS_ACTION_LEASE_MS) throw new Error(t("backend.ai.recommendationChangedConcurrently"));
-		});
-		const merged = latestActions.map((action) => action.id === leased.id ? { ...leased, ...executed, result: executed.result } : action);
-		await tx.aiOpsLog.update({ where: { id: log.id }, data: { updatedAt: nextVersion(latest.updatedAt), actions: toJsonValue(merged) } });
-		return { ok: executed.executed, executed: executed.executed, action: executed, errorMessage: executed.errorMessage };
-	});
+  // A short transaction locks the claimed log, dispatches the durable alert job or deletes the
+  // frozen set, and saves its receipt. A crash can commit both or neither.
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM ai_ops_logs WHERE id = ${log.id} FOR UPDATE`;
+    const latest = await tx.aiOpsLog.findUniqueOrThrow({ where: { id: log.id } });
+    const latestActions = parseActions(latest.actions, latest.mode as AiOpsMode);
+    const leased = latestActions.find((action) => action.id === match.id);
+    if (leased?.leaseId !== leaseId || leased.result !== "in_progress" || Date.now() - claimedAt.getTime() >= AI_OPS_ACTION_LEASE_MS) {
+      return { ok: false, executed: false, errorMessage: t("backend.ai.recommendationChangedConcurrently") };
+    }
+    const executed = await executeAiOpsAction(leased, tx, async () => {
+      if (Date.now() - claimedAt.getTime() >= AI_OPS_ACTION_LEASE_MS) throw new Error(t("backend.ai.recommendationChangedConcurrently"));
+    });
+    const merged = latestActions.map((action) => action.id === leased.id ? { ...leased, ...executed, result: executed.result } : action);
+    await tx.aiOpsLog.update({ where: { id: log.id }, data: { updatedAt: nextVersion(latest.updatedAt), actions: toJsonValue(merged) } });
+    return { ok: executed.executed, executed: executed.executed, action: executed, errorMessage: executed.errorMessage };
+  });
 }
 
 export interface AiOpsSummary {
-	total: number;
-	byStatus: Record<AiOpsStatus, number>;
-	byMode: Record<AiOpsMode, number>;
-	lastScanAt: string | null;
-	lastErrorAt: string | null;
-	provider?: { attempts: number; successes: number; failures: number; cooldowns: number; successRate: number | null; lastSuccessAt: string | null; lastFailureKind: string | null; retryAt: string | null };
+  total: number;
+  byStatus: Record<AiOpsStatus, number>;
+  byMode: Record<AiOpsMode, number>;
+  lastScanAt: string | null;
+  lastErrorAt: string | null;
+  provider?: { attempts: number; successes: number; failures: number; cooldowns: number; successRate: number | null; lastSuccessAt: string | null; lastFailureKind: string | null; retryAt: string | null };
 }
 
 export async function summariseAiOps(): Promise<AiOpsSummary> {
-	const rows = await prisma.aiOpsLog.findMany({
-		select: { status: true, mode: true, createdAt: true, errorMessage: true, providerHealth: true, completedAt: true },
-		orderBy: { createdAt: "desc" },
-		take: 200,
-	});
-	const byStatus: Record<AiOpsStatus, number> = {
-		ok: 0,
-		warning: 0,
-		error: 0,
-		skipped: 0,
-		running: 0,
-	};
-	const byMode: Record<AiOpsMode, number> = {
-		recommendation: 0,
-		autonomous: 0,
-	};
-	let lastScanAt: string | null = null;
-	let lastErrorAt: string | null = null;
-	const provider: NonNullable<AiOpsSummary["provider"]> = { attempts: 0, successes: 0, failures: 0, cooldowns: 0, successRate: null, lastSuccessAt: null, lastFailureKind: null, retryAt: null };
-	let latestProviderSeen = false;
-	for (const r of rows) {
-		byStatus[r.status as AiOpsStatus] = (byStatus[r.status as AiOpsStatus] ?? 0) + 1;
-		byMode[r.mode as AiOpsMode] = (byMode[r.mode as AiOpsMode] ?? 0) + 1;
-		if (!lastScanAt) lastScanAt = r.createdAt.toISOString();
-		if (!lastErrorAt && (r.status === "error" || r.errorMessage)) lastErrorAt = r.createdAt.toISOString();
-		const health = parseProviderHealth(r.providerHealth);
-		if (!health) continue;
-		if (!latestProviderSeen) { provider.retryAt = health.retryAt; latestProviderSeen = true; }
-		if (health.state === "success") {
-			provider.successes++;
-			if (!provider.lastSuccessAt) provider.lastSuccessAt = (r.completedAt ?? r.createdAt).toISOString();
-		} else if (health.state === "failed") provider.failures++;
-		else if (health.state === "cooldown") provider.cooldowns++;
-		if (!provider.lastFailureKind && health.failureKind) provider.lastFailureKind = health.failureKind;
-	}
-	provider.attempts = provider.successes + provider.failures;
-	provider.successRate = provider.attempts ? provider.successes / provider.attempts : null;
-	return { total: rows.length, byStatus, byMode, lastScanAt, lastErrorAt, provider };
+  const rows = await prisma.aiOpsLog.findMany({
+    select: { status: true, mode: true, createdAt: true, errorMessage: true, providerHealth: true, completedAt: true },
+    orderBy: { createdAt: "desc" },
+    take: 200,
+  });
+  const byStatus: Record<AiOpsStatus, number> = {
+    ok: 0,
+    warning: 0,
+    error: 0,
+    skipped: 0,
+    running: 0,
+  };
+  const byMode: Record<AiOpsMode, number> = {
+    recommendation: 0,
+    autonomous: 0,
+  };
+  let lastScanAt: string | null = null;
+  let lastErrorAt: string | null = null;
+  const provider: NonNullable<AiOpsSummary["provider"]> = { attempts: 0, successes: 0, failures: 0, cooldowns: 0, successRate: null, lastSuccessAt: null, lastFailureKind: null, retryAt: null };
+  let latestProviderSeen = false;
+  for (const r of rows) {
+    byStatus[r.status as AiOpsStatus] = (byStatus[r.status as AiOpsStatus] ?? 0) + 1;
+    byMode[r.mode as AiOpsMode] = (byMode[r.mode as AiOpsMode] ?? 0) + 1;
+    if (!lastScanAt) lastScanAt = r.createdAt.toISOString();
+    if (!lastErrorAt && (r.status === "error" || r.errorMessage)) lastErrorAt = r.createdAt.toISOString();
+    const health = parseProviderHealth(r.providerHealth);
+    if (!health) continue;
+    if (!latestProviderSeen) { provider.retryAt = health.retryAt; latestProviderSeen = true; }
+    if (health.state === "success") {
+      provider.successes++;
+      if (!provider.lastSuccessAt) provider.lastSuccessAt = (r.completedAt ?? r.createdAt).toISOString();
+    } else if (health.state === "failed") provider.failures++;
+    else if (health.state === "cooldown") provider.cooldowns++;
+    if (!provider.lastFailureKind && health.failureKind) provider.lastFailureKind = health.failureKind;
+  }
+  provider.attempts = provider.successes + provider.failures;
+  provider.successRate = provider.attempts ? provider.successes / provider.attempts : null;
+  return { total: rows.length, byStatus, byMode, lastScanAt, lastErrorAt, provider };
 }

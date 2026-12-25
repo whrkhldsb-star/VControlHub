@@ -10,5 +10,5 @@
  * callers can pass ports/ids directly.
  */
 export function shellQuote(value: string | number): string {
-	return `'${String(value).replace(/'/g, `'\\''`)}'`;
+  return `'${String(value).replace(/'/g, `'\\''`)}'`;
 }

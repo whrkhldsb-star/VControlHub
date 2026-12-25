@@ -39,13 +39,13 @@ export const DELETABLE_BACKUP_STATUSES = ["COMPLETED", "FAILED", "VOIDED", "PRUN
 export { JOBS_READING_A_BACKUP } from "./artifact-reader-claim";
 
 async function loadActionableBackup(id: string, session: BackupSession) {
-	const record = await getBackupRecord(id, session);
-	if (!record) throw new NotFoundError(t("backend.backup.recordNotFound"));
-	// A platform backup holds every customer: it is the platform's to hand out or to delete.
-	if (record.teamId === null && !(await canCreatePlatformBackup(session.userId))) {
-		throw new ForbiddenError(apiCopy("apiCopy.backup.platformOnly"));
-	}
-	return record;
+  const record = await getBackupRecord(id, session);
+  if (!record) throw new NotFoundError(t("backend.backup.recordNotFound"));
+  // A platform backup holds every customer: it is the platform's to hand out or to delete.
+  if (record.teamId === null && !(await canCreatePlatformBackup(session.userId))) {
+    throw new ForbiddenError(apiCopy("apiCopy.backup.platformOnly"));
+  }
+  return record;
 }
 
 /**
@@ -53,29 +53,29 @@ async function loadActionableBackup(id: string, session: BackupSession) {
  * when there is no file.
  */
 async function containedArtifact(projectRoot: string, filePath: string) {
-	const fullPath = resolveBackupPath(projectRoot, filePath);
-	let stat;
-	try {
-		stat = await lstat(fullPath);
-	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-		throw error;
-	}
-	if (!stat.isFile()) throw new ValidationError(t("backend.backup.pathNotPortable"));
-	const [root, actual] = await Promise.all([realpath(backupDir(projectRoot)), realpath(fullPath)]);
-	const relative = path.relative(root, actual);
-	if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) throw new ValidationError(t("backend.backup.pathNotPortable"));
-	return { fullPath: actual, size: stat.size };
+  const fullPath = resolveBackupPath(projectRoot, filePath);
+  let stat;
+  try {
+    stat = await lstat(fullPath);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+  if (!stat.isFile()) throw new ValidationError(t("backend.backup.pathNotPortable"));
+  const [root, actual] = await Promise.all([realpath(backupDir(projectRoot)), realpath(fullPath)]);
+  const relative = path.relative(root, actual);
+  if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) throw new ValidationError(t("backend.backup.pathNotPortable"));
+  return { fullPath: actual, size: stat.size };
 }
 
 /** The artifact of a completed backup, ready to stream. */
 export async function openBackupArtifact(input: { id: string; session: BackupSession; projectRoot?: string }) {
-	const projectRoot = input.projectRoot || config.app.appDir || process.cwd();
-	const record = await loadActionableBackup(input.id, input.session);
-	if (record.status !== "COMPLETED") throw new ValidationError(apiCopy("apiCopy.backup.notCompleted"));
-	const artifact = await containedArtifact(projectRoot, record.filePath);
-	if (!artifact) throw new BusinessError(t("backend.backup.artifactMissing"));
-	return { record, ...artifact, fileName: path.basename(record.filePath) };
+  const projectRoot = input.projectRoot || config.app.appDir || process.cwd();
+  const record = await loadActionableBackup(input.id, input.session);
+  if (record.status !== "COMPLETED") throw new ValidationError(apiCopy("apiCopy.backup.notCompleted"));
+  const artifact = await containedArtifact(projectRoot, record.filePath);
+  if (!artifact) throw new BusinessError(t("backend.backup.artifactMissing"));
+  return { record, ...artifact, fileName: path.basename(record.filePath) };
 }
 
 /**
@@ -84,28 +84,28 @@ export async function openBackupArtifact(input: { id: string; session: BackupSes
  * transaction that removes the record, so a crash leaves a row to retry, never a row without its file.
  */
 export async function deleteBackupRecord(input: { id: string; session: BackupSession; projectRoot?: string }) {
-	const projectRoot = input.projectRoot || config.app.appDir || process.cwd();
-	const record = await loadActionableBackup(input.id, input.session);
-	if (!(DELETABLE_BACKUP_STATUSES as readonly string[]).includes(record.status)) {
-		throw new ValidationError(apiCopy("apiCopy.backup.deleteActive"));
-	}
-	if (!await claimIdleBackupForPruning(record)) throw new ConflictError(apiCopy("apiCopy.backup.busy"));
+  const projectRoot = input.projectRoot || config.app.appDir || process.cwd();
+  const record = await loadActionableBackup(input.id, input.session);
+  if (!(DELETABLE_BACKUP_STATUSES as readonly string[]).includes(record.status)) {
+    throw new ValidationError(apiCopy("apiCopy.backup.deleteActive"));
+  }
+  if (!await claimIdleBackupForPruning(record)) throw new ConflictError(apiCopy("apiCopy.backup.busy"));
 
-	const artifactKey = backupArtifactKey(record.filePath);
-	// Should this fail, the record stays PRUNING: the file may already be gone, so it is never shown as a
-	// usable backup again, and deleting it again (or the retention clean-up) finishes the job.
-	const outcome = await prisma.$transaction(async (tx) => {
-		// Two records can name one file: their removals take turns, and the last one removes the file.
-		await lockForTransaction(tx, "backup-retention-path", artifactKey);
-		const removed = await tx.backupRecord.deleteMany({ where: { id: record.id, status: "PRUNING" } });
-		if (!removed.count) return "already-removed" as const;
-		if (await hasBackupArtifactReference(tx, artifactKey)) return "shared" as const;
-		// No file (a failed or voided backup may have none): the record goes all the same.
-		const artifact = await containedArtifact(projectRoot, record.filePath);
-		if (!artifact) return "missing" as const;
-		await rm(artifact.fullPath);
-		return "deleted" as const;
-	});
-	publishOperationTasksUpdated({ source: "backup", teamId: record.teamId ?? null, ownerUserId: record.createdBy ?? null });
-	return { id: record.id, teamId: record.teamId, type: record.type, status: record.status, filePath: record.filePath, outcome };
+  const artifactKey = backupArtifactKey(record.filePath);
+  // Should this fail, the record stays PRUNING: the file may already be gone, so it is never shown as a
+  // usable backup again, and deleting it again (or the retention clean-up) finishes the job.
+  const outcome = await prisma.$transaction(async (tx) => {
+    // Two records can name one file: their removals take turns, and the last one removes the file.
+    await lockForTransaction(tx, "backup-retention-path", artifactKey);
+    const removed = await tx.backupRecord.deleteMany({ where: { id: record.id, status: "PRUNING" } });
+    if (!removed.count) return "already-removed" as const;
+    if (await hasBackupArtifactReference(tx, artifactKey)) return "shared" as const;
+    // No file (a failed or voided backup may have none): the record goes all the same.
+    const artifact = await containedArtifact(projectRoot, record.filePath);
+    if (!artifact) return "missing" as const;
+    await rm(artifact.fullPath);
+    return "deleted" as const;
+  });
+  publishOperationTasksUpdated({ source: "backup", teamId: record.teamId ?? null, ownerUserId: record.createdBy ?? null });
+  return { id: record.id, teamId: record.teamId, type: record.type, status: record.status, filePath: record.filePath, outcome };
 }

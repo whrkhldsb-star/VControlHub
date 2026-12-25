@@ -13,24 +13,24 @@ import { assertDisposableTestDatabase } from "@/test/assert-test-db";
  * anywhere new (missing customer, rolled back). It now travels as deleted.
  */
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("global export of a deleted customer (PostgreSQL)", () => {
-	const teamId = `expdel-${randomUUID().slice(0, 8)}`;
+  const teamId = `expdel-${randomUUID().slice(0, 8)}`;
 
-	beforeAll(async () => {
-		assertDisposableTestDatabase();
-		await prisma.team.create({ data: { id: teamId, slug: teamId, name: teamId, deletedAt: new Date("2026-10-01T00:00:00Z") } });
-		await prisma.server.create({ data: { id: `${teamId}-srv`, name: `${teamId}-srv`, host: "203.0.113.30", username: "root", tags: [], teamId } });
-	});
+  beforeAll(async () => {
+    assertDisposableTestDatabase();
+    await prisma.team.create({ data: { id: teamId, slug: teamId, name: teamId, deletedAt: new Date("2026-10-01T00:00:00Z") } });
+    await prisma.server.create({ data: { id: `${teamId}-srv`, name: `${teamId}-srv`, host: "203.0.113.30", username: "root", tags: [], teamId } });
+  });
 
-	it("exports the owner of every exported server, and imports it still deleted", async () => {
-		const teams = await exportTeams("global", null);
-		const servers = await exportServers("standard", "global", null);
-		expect(servers.some((server) => server.teamId === teamId)).toBe(true);
-		const owner = teams.find((team) => team.id === teamId);
-		expect(owner?.deletedAt).toBe("2026-10-01T00:00:00.000Z");
+  it("exports the owner of every exported server, and imports it still deleted", async () => {
+    const teams = await exportTeams("global", null);
+    const servers = await exportServers("standard", "global", null);
+    expect(servers.some((server) => server.teamId === teamId)).toBe(true);
+    const owner = teams.find((team) => team.id === teamId);
+    expect(owner?.deletedAt).toBe("2026-10-01T00:00:00.000Z");
 
-		await prisma.server.deleteMany({ where: { teamId } });
-		await prisma.team.deleteMany({ where: { id: teamId } });
-		await importTeams(prisma as never, { teams: [owner!] } as never, { overwriteExisting: false } as never, { created: 0, updated: 0, skipped: 0 });
-		expect((await prisma.team.findUniqueOrThrow({ where: { id: teamId } })).deletedAt?.toISOString()).toBe("2026-10-01T00:00:00.000Z");
-	});
+    await prisma.server.deleteMany({ where: { teamId } });
+    await prisma.team.deleteMany({ where: { id: teamId } });
+    await importTeams(prisma as never, { teams: [owner!] } as never, { overwriteExisting: false } as never, { created: 0, updated: 0, skipped: 0 });
+    expect((await prisma.team.findUniqueOrThrow({ where: { id: teamId } })).deletedAt?.toISOString()).toBe("2026-10-01T00:00:00.000Z");
+  });
 });

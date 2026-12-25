@@ -8,97 +8,97 @@
 
 /** Preset identifier — also stored as VpsBackupRecord.backupType */
 export type VpsBackupPresetType =
-	| "nginx-config"
-	| "mysql"
-	| "postgres"
-	| "docker-volumes"
-	| "website-files"
-	| "custom";
+  | "nginx-config"
+  | "mysql"
+  | "postgres"
+  | "docker-volumes"
+  | "website-files"
+  | "custom";
 
 /** All valid preset types for validation */
 export const VALID_PRESET_TYPES: readonly VpsBackupPresetType[] = [
-	"nginx-config",
-	"mysql",
-	"postgres",
-	"docker-volumes",
-	"website-files",
-	"custom",
+  "nginx-config",
+  "mysql",
+  "postgres",
+  "docker-volumes",
+  "website-files",
+  "custom",
 ] as const;
 
 export function isVpsBackupPresetType(value: string): value is VpsBackupPresetType {
-	return (VALID_PRESET_TYPES as readonly string[]).includes(value);
+  return (VALID_PRESET_TYPES as readonly string[]).includes(value);
 }
 
 export interface BackupPreset {
-	/** Human-readable label (i18n key prefix: `vpsBackup.preset.<type>`) */
-	type: VpsBackupPresetType;
-	/** Whether this preset requires custom paths */
-	requiresPaths: boolean;
-	/**
-	 * Build the remote shell command that creates a backup archive.
-	 *
-	 * @param remoteFilePath  Absolute path where the .tar.gz should be written
-	 * @param customPaths     User-specified paths (for "custom" type)
-	 * @returns               Shell command string
-	 */
-	buildCommand: (remoteFilePath: string, customPaths?: string[]) => string;
-	/** Description of what this preset backs up */
-	description: string;
+  /** Human-readable label (i18n key prefix: `vpsBackup.preset.<type>`) */
+  type: VpsBackupPresetType;
+  /** Whether this preset requires custom paths */
+  requiresPaths: boolean;
+  /**
+   * Build the remote shell command that creates a backup archive.
+   *
+   * @param remoteFilePath  Absolute path where the .tar.gz should be written
+   * @param customPaths     User-specified paths (for "custom" type)
+   * @returns               Shell command string
+   */
+  buildCommand: (remoteFilePath: string, customPaths?: string[]) => string;
+  /** Description of what this preset backs up */
+  description: string;
 }
 
 /* ── Preset definitions ──────────────────────────────────── */
 
 const NGINX_CONFIG_PRESET: BackupPreset = {
-	type: "nginx-config",
-	requiresPaths: false,
-	description: "Backs up /etc/nginx/ configuration directory",
-	// Fail if /etc/nginx is missing or tar produces an empty archive.
-	// Previous `|| true` marked empty tar.gz as COMPLETED (false success).
-	buildCommand: (remoteFilePath) =>
-		`set -euo pipefail; test -d /etc/nginx; tar czf '${remoteFilePath}' -C / etc/nginx; test -s '${remoteFilePath}'`,
+  type: "nginx-config",
+  requiresPaths: false,
+  description: "Backs up /etc/nginx/ configuration directory",
+  // Fail if /etc/nginx is missing or tar produces an empty archive.
+  // Previous `|| true` marked empty tar.gz as COMPLETED (false success).
+  buildCommand: (remoteFilePath) =>
+    `set -euo pipefail; test -d /etc/nginx; tar czf '${remoteFilePath}' -C / etc/nginx; test -s '${remoteFilePath}'`,
 };
 
 const MYSQL_PRESET: BackupPreset = {
-	type: "mysql",
-	requiresPaths: false,
-	description: "Dumps all MySQL databases via mysqldump",
-	// pipefail + test -s: without these, a missing mysqldump still yields gzip
-	// exit 0 and an empty-ish archive that can look COMPLETED (false success).
-	buildCommand: (remoteFilePath) =>
-		`set -euo pipefail; mysqldump --all-databases --single-transaction --routines --triggers | gzip > '${remoteFilePath}'; test -s '${remoteFilePath}'`,
+  type: "mysql",
+  requiresPaths: false,
+  description: "Dumps all MySQL databases via mysqldump",
+  // pipefail + test -s: without these, a missing mysqldump still yields gzip
+  // exit 0 and an empty-ish archive that can look COMPLETED (false success).
+  buildCommand: (remoteFilePath) =>
+    `set -euo pipefail; mysqldump --all-databases --single-transaction --routines --triggers | gzip > '${remoteFilePath}'; test -s '${remoteFilePath}'`,
 };
 
 const POSTGRES_PRESET: BackupPreset = {
-	type: "postgres",
-	requiresPaths: false,
-	description: "Dumps all PostgreSQL databases via pg_dumpall",
-	// The login user dumps first (a role of its own, PGUSER, ~/.pgpass). A
-	// stock PostgreSQL lets only the "postgres" system user in over the local
-	// socket, so for root (what most servers are managed as) that attempt ends
-	// in `role "root" does not exist` and the preset never produced a backup;
-	// root then dumps as that user. Any other login keeps its own error.
-	buildCommand: (remoteFilePath) => {
-		const compress = `gzip > '${remoteFilePath}'`;
-		const asPostgres = [
-			"if command -v runuser >/dev/null 2>&1;",
-			`then (cd / && runuser -u postgres -- pg_dumpall) | ${compress};`,
-			`else (cd / && su -s /bin/sh postgres -c pg_dumpall) | ${compress}; fi`,
-		].join(" ");
-		return [
-			"set -euo pipefail;",
-			`if ! first_error=$( { pg_dumpall | ${compress}; } 2>&1 ); then`,
-			`if [ "$(id -u)" = 0 ] && id -u postgres >/dev/null 2>&1; then ${asPostgres};`,
-			`else printf '%s\\n' "$first_error" >&2; exit 1; fi;`,
-			`fi; test -s '${remoteFilePath}'`,
-		].join(" ");
-	},
+  type: "postgres",
+  requiresPaths: false,
+  description: "Dumps all PostgreSQL databases via pg_dumpall",
+  // The login user dumps first (a role of its own, PGUSER, ~/.pgpass). A
+  // stock PostgreSQL lets only the "postgres" system user in over the local
+  // socket, so for root (what most servers are managed as) that attempt ends
+  // in `role "root" does not exist` and the preset never produced a backup;
+  // root then dumps as that user. Any other login keeps its own error.
+  buildCommand: (remoteFilePath) => {
+    const compress = `gzip > '${remoteFilePath}'`;
+    const asPostgres = [
+      "if command -v runuser >/dev/null 2>&1;",
+      `then (cd / && runuser -u postgres -- pg_dumpall) | ${compress};`,
+      `else (cd / && su -s /bin/sh postgres -c pg_dumpall) | ${compress}; fi`,
+    ].join(" ");
+    return [
+      "set -euo pipefail;",
+      `if ! first_error=$( { pg_dumpall | ${compress}; } 2>&1 ); then`,
+      `if [ "$(id -u)" = 0 ] && id -u postgres >/dev/null 2>&1; then ${asPostgres};`,
+      `else printf '%s\\n' "$first_error" >&2; exit 1; fi;`,
+      `fi; test -s '${remoteFilePath}'`,
+    ].join(" ");
+  },
 };
 
 const DOCKER_VOLUMES_PRESET: BackupPreset = {
-	type: "docker-volumes",
-	requiresPaths: false,
-	description: "Backs up the Docker daemon's named volumes, with one tar member per volume",
-	buildCommand: (remoteFilePath) => `set -euo pipefail
+  type: "docker-volumes",
+  requiresPaths: false,
+  description: "Backs up the Docker daemon's named volumes, with one tar member per volume",
+  buildCommand: (remoteFilePath) => `set -euo pipefail
 out=${shellQuote(remoteFilePath)}
 work=$(mktemp -d); trap 'rm -rf -- "$work"' EXIT
 cd "$work"; mkdir volumes
@@ -127,36 +127,36 @@ printf 'VCH_VOLUME_ARCHIVE_SHA256 '; sha256sum "$out" | cut -d' ' -f1`,
 };
 
 const WEBSITE_FILES_PRESET: BackupPreset = {
-	type: "website-files",
-	requiresPaths: false,
-	description: "Backs up /var/www/ directory (common web root)",
-	// Same false-success guard as nginx-config: do not swallow missing roots.
-	buildCommand: (remoteFilePath) =>
-		`set -euo pipefail; test -d /var/www; tar czf '${remoteFilePath}' -C / var/www; test -s '${remoteFilePath}'`,
+  type: "website-files",
+  requiresPaths: false,
+  description: "Backs up /var/www/ directory (common web root)",
+  // Same false-success guard as nginx-config: do not swallow missing roots.
+  buildCommand: (remoteFilePath) =>
+    `set -euo pipefail; test -d /var/www; tar czf '${remoteFilePath}' -C / var/www; test -s '${remoteFilePath}'`,
 };
 
 const CUSTOM_PRESET: BackupPreset = {
-	type: "custom",
-	requiresPaths: true,
-	description: "Backs up user-specified directories/files",
-	buildCommand: (remoteFilePath, customPaths) => {
-		const paths = (customPaths ?? []).map((p) => p.trim()).filter(Boolean);
-		if (paths.length === 0) {
-			throw new Error("Custom backup requires at least one path");
-		}
-		// Paths are quoted, not filtered: dropping the ones with shell
-		// metacharacters (and stripping quotes from the rest) backed up fewer
-		// paths than asked, or other ones, and still reported success.
-		const invalid = invalidCustomBackupPaths(paths);
-		if (invalid.length > 0) {
-			throw new Error(`Custom backup paths are invalid: ${invalid.join(", ")}`);
-		}
+  type: "custom",
+  requiresPaths: true,
+  description: "Backs up user-specified directories/files",
+  buildCommand: (remoteFilePath, customPaths) => {
+    const paths = (customPaths ?? []).map((p) => p.trim()).filter(Boolean);
+    if (paths.length === 0) {
+      throw new Error("Custom backup requires at least one path");
+    }
+    // Paths are quoted, not filtered: dropping the ones with shell
+    // metacharacters (and stripping quotes from the rest) backed up fewer
+    // paths than asked, or other ones, and still reported success.
+    const invalid = invalidCustomBackupPaths(paths);
+    if (invalid.length > 0) {
+      throw new Error(`Custom backup paths are invalid: ${invalid.join(", ")}`);
+    }
 
-		// tar with explicit path list — each path is relative to /; "--" keeps
-		// a member that starts with "-" from being read as an option.
-		const pathArgs = paths.map((p) => shellQuote(p.replace(/^\/+/, ""))).join(" ");
-		return `set -euo pipefail; tar czf '${remoteFilePath}' -C / -- ${pathArgs}; test -s '${remoteFilePath}'`;
-	},
+    // tar with explicit path list — each path is relative to /; "--" keeps
+    // a member that starts with "-" from being read as an option.
+    const pathArgs = paths.map((p) => shellQuote(p.replace(/^\/+/, ""))).join(" ");
+    return `set -euo pipefail; tar czf '${remoteFilePath}' -C / -- ${pathArgs}; test -s '${remoteFilePath}'`;
+  },
 };
 
 /**
@@ -165,12 +165,12 @@ const CUSTOM_PRESET: BackupPreset = {
  * (paths are relative to /) are removed. Anything else is quoted as is.
  */
 export function invalidCustomBackupPaths(paths: string[]): string[] {
-	return paths.filter((path) => {
-		const trimmed = path.trim();
-		if (!trimmed.replace(/^\/+/, "")) return true;
-		if ([...trimmed].some((ch) => ch.charCodeAt(0) < 0x20 || ch.charCodeAt(0) === 0x7f)) return true;
-		return trimmed.split("/").includes("..");
-	});
+  return paths.filter((path) => {
+    const trimmed = path.trim();
+    if (!trimmed.replace(/^\/+/, "")) return true;
+    if ([...trimmed].some((ch) => ch.charCodeAt(0) < 0x20 || ch.charCodeAt(0) === 0x7f)) return true;
+    return trimmed.split("/").includes("..");
+  });
 }
 
 /**
@@ -179,18 +179,18 @@ export function invalidCustomBackupPaths(paths: string[]): string[] {
  * `<type>-<id>.tar.gz`, and `tar xzf` on a database backup failed.
  */
 export function vpsBackupArtifactExtension(backupType: string): "sql.gz" | "tar.gz" {
-	return backupType === "mysql" || backupType === "postgres" ? "sql.gz" : "tar.gz";
+  return backupType === "mysql" || backupType === "postgres" ? "sql.gz" : "tar.gz";
 }
 
 /* ── Registry ────────────────────────────────────────────── */
 
 export const BACKUP_PRESETS: Record<VpsBackupPresetType, BackupPreset> = {
-	"nginx-config": NGINX_CONFIG_PRESET,
-	mysql: MYSQL_PRESET,
-	postgres: POSTGRES_PRESET,
-	"docker-volumes": DOCKER_VOLUMES_PRESET,
-	"website-files": WEBSITE_FILES_PRESET,
-	custom: CUSTOM_PRESET,
+  "nginx-config": NGINX_CONFIG_PRESET,
+  mysql: MYSQL_PRESET,
+  postgres: POSTGRES_PRESET,
+  "docker-volumes": DOCKER_VOLUMES_PRESET,
+  "website-files": WEBSITE_FILES_PRESET,
+  custom: CUSTOM_PRESET,
 };
 
 /**
@@ -198,8 +198,8 @@ export const BACKUP_PRESETS: Record<VpsBackupPresetType, BackupPreset> = {
  * Returns undefined for invalid types.
  */
 export function getPreset(type: string): BackupPreset | undefined {
-	if (!isVpsBackupPresetType(type)) return undefined;
-	return BACKUP_PRESETS[type];
+  if (!isVpsBackupPresetType(type)) return undefined;
+  return BACKUP_PRESETS[type];
 }
 
 /**
@@ -212,20 +212,20 @@ export function getPreset(type: string): BackupPreset | undefined {
  * @throws             If preset is invalid or custom paths are empty
  */
 export function buildRemoteBackupCommand(
-	type: string,
-	remoteFilePath: string,
-	customPaths?: string[],
+  type: string,
+  remoteFilePath: string,
+  customPaths?: string[],
 ): string {
-	const preset = getPreset(type);
-	if (!preset) {
-		throw new Error(`Unknown backup preset type: ${type}`);
-	}
-	// The archive (a whole database dump, say) waits in /tmp until it is
-	// downloaded: created under the usual umask 022 it was readable by every
-	// local user of the VPS. It is created private first; tar and the dump
-	// redirections keep the mode of the file they truncate, also when the
-	// docker-volumes container writes it.
-	return `umask 077; : > '${remoteFilePath}'; ${preset.buildCommand(remoteFilePath, customPaths)}`;
+  const preset = getPreset(type);
+  if (!preset) {
+    throw new Error(`Unknown backup preset type: ${type}`);
+  }
+  // The archive (a whole database dump, say) waits in /tmp until it is
+  // downloaded: created under the usual umask 022 it was readable by every
+  // local user of the VPS. It is created private first; tar and the dump
+  // redirections keep the mode of the file they truncate, also when the
+  // docker-volumes container writes it.
+  return `umask 077; : > '${remoteFilePath}'; ${preset.buildCommand(remoteFilePath, customPaths)}`;
 }
 
 /**
@@ -233,18 +233,18 @@ export function buildRemoteBackupCommand(
  * Format: /tmp/vch-backup-{timestamp}-{random}.tar.gz
  */
 export function generateRemoteBackupPath(): string {
-	const ts = Date.now();
-	const rand = randomUUID().replace(/-/g, "").slice(0, 12);
-	return `/tmp/vch-backup-${ts}-${rand}.tar.gz`;
+  const ts = Date.now();
+  const rand = randomUUID().replace(/-/g, "").slice(0, 12);
+  return `/tmp/vch-backup-${ts}-${rand}.tar.gz`;
 }
 
 /**
  * Build the cleanup command to remove the remote temp file.
  */
 export function buildRemoteCleanupCommand(remoteFilePath: string): string {
-	// Sanitize: only allow /tmp/ prefix + alphanumeric/dash/dot/slash
-	const sanitized = remoteFilePath.replace(/[^a-zA-Z0-9/._-]/g, "");
-	return `rm -f '${sanitized}' 2>/dev/null; true`;
+  // Sanitize: only allow /tmp/ prefix + alphanumeric/dash/dot/slash
+  const sanitized = remoteFilePath.replace(/[^a-zA-Z0-9/._-]/g, "");
+  return `rm -f '${sanitized}' 2>/dev/null; true`;
 }
 import { randomUUID } from "node:crypto";
 

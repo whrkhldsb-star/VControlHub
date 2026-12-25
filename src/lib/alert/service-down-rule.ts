@@ -33,62 +33,62 @@ const RULE_SELECT = { id: true, name: true, enabled: true, teamId: true, serverI
 
 /** The starter rules' id for a customer and a metric: the button and a mark make the same rule. */
 export function starterRuleId(teamId: string | null, metric: string): string {
-	return "starter-" + createHash("sha256").update(JSON.stringify([teamId, metric])).digest("hex");
+  return "starter-" + createHash("sha256").update(JSON.stringify([teamId, metric])).digest("hex");
 }
 
 /** What decides for this server: an enabled rule that watches it, else the customer's (or platform's) that is off or leaves it out. */
 export async function serviceDownRuleFor(server: { id: string; teamId: string | null }, db: Db = prisma): Promise<ServiceDownRule | null> {
-	const rules = await db.alertRule.findMany({
-		where: { metric: SERVICE_DOWN_METRIC, OR: [{ teamId: null }, ...(server.teamId ? [{ teamId: server.teamId }] : [])] },
-		select: RULE_SELECT,
-		orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-	});
-	const on = rules.find((rule) => rule.enabled && ruleWatches(rule, server.id));
-	if (on) return { id: on.id, name: on.name, state: "on" };
-	const other = rules.find((rule) => rule.teamId === server.teamId) ?? rules[0];
-	return other ? { id: other.id, name: other.name, state: other.enabled ? "excluded" : "off" } : null;
+  const rules = await db.alertRule.findMany({
+    where: { metric: SERVICE_DOWN_METRIC, OR: [{ teamId: null }, ...(server.teamId ? [{ teamId: server.teamId }] : [])] },
+    select: RULE_SELECT,
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+  });
+  const on = rules.find((rule) => rule.enabled && ruleWatches(rule, server.id));
+  if (on) return { id: on.id, name: on.name, state: "on" };
+  const other = rules.find((rule) => rule.teamId === server.teamId) ?? rules[0];
+  return other ? { id: other.id, name: other.name, state: other.enabled ? "excluded" : "off" } : null;
 }
 
 const createdMarker = (teamId: string | null) => `alerts.serviceDownRuleCreated:${teamId ?? "platform"}`;
 
 async function offlineRuleRouting(teamId: string | null) {
-	const where = { metric: "server_offline", enabled: true };
-	const own = await prisma.alertRule.findFirst({ where: { ...where, teamId }, orderBy: { createdAt: "asc" } });
-	return own ?? (teamId ? prisma.alertRule.findFirst({ where: { ...where, teamId: null }, orderBy: { createdAt: "asc" } }) : null);
+  const where = { metric: "server_offline", enabled: true };
+  const own = await prisma.alertRule.findFirst({ where: { ...where, teamId }, orderBy: { createdAt: "asc" } });
+  return own ?? (teamId ? prisma.alertRule.findFirst({ where: { ...where, teamId: null }, orderBy: { createdAt: "asc" } }) : null);
 }
 
 /** The rule for a server a person has just marked a service on, and whether this mark created it. */
 export async function ensureServiceDownRule(session: TeamSession, server: { id: string; teamId: string | null }): Promise<{ rule: ServiceDownRule | null; created: "on" | "off" | null }> {
-	const existing = await serviceDownRuleFor(server);
-	if (existing) return { rule: existing, created: null };
-	const teamId = server.teamId;
-	const offline = await offlineRuleRouting(teamId);
-	const platformChannels = !teamId || isGlobalTeamManager(session);
-	// A customer's rule may be renamed and kept by its people: the platform's own webhook is not handed to them.
-	const ownWebhook = platformChannels || offline?.teamId === teamId;
-	const webhookUrl = ownWebhook && offline?.notifyChannels.includes("webhook") ? offline.webhookUrl : null;
-	const routed = (offline?.notifyChannels ?? []).filter((channel) => (platformChannels || !isPlatformChannel(channel)) && (channel !== "webhook" || webhookUrl));
-	// Whoever marked the service reads it on the site in any case.
-	const notifyChannels = [...new Set(["in_app", ...routed])];
-	const enabled = sessionHasPermission(session, "notification:manage");
-	const escalationMinutes = await defaultAlertEscalationMinutes();
-	return prisma.$transaction(async (tx) => {
-		await lockForTransaction(tx, "alert-rule-quota", JSON.stringify(teamId));
-		const covering = await serviceDownRuleFor(server, tx);
-		if (covering) return { rule: covering, created: null };
-		if (await tx.setting.findUnique({ where: { key: createdMarker(teamId) }, select: { key: true } })) return { rule: null, created: null };
-		// The starter id is taken by a rule since changed to watch something else: this one gets its own.
-		const id = starterRuleId(teamId, SERVICE_DOWN_METRIC);
-		const taken = await tx.alertRule.findUnique({ where: { id }, select: { id: true } });
-		const rule = await tx.alertRule.create({
-			data: {
-				...(taken ? {} : { id }), name: t("backend.alert.starter.serviceDown"), metric: SERVICE_DOWN_METRIC,
-				operator: "gte", threshold: 1, durationSeconds: 0, notifyChannels, webhookUrl: webhookUrl ?? null,
-				cooldownMinutes: SERVICE_DOWN_COOLDOWN_MINUTES, escalationMinutes, enabled, teamId,
-			},
-		});
-		if (teamId && notifyChannels.some(isPlatformChannel)) await recordChannelGrant(tx, rule, session.userId);
-		await tx.setting.create({ data: { key: createdMarker(teamId), value: rule.id } });
-		return { rule: { id: rule.id, name: rule.name, state: enabled ? "on" as const : "off" as const }, created: enabled ? "on" as const : "off" as const };
-	});
+  const existing = await serviceDownRuleFor(server);
+  if (existing) return { rule: existing, created: null };
+  const teamId = server.teamId;
+  const offline = await offlineRuleRouting(teamId);
+  const platformChannels = !teamId || isGlobalTeamManager(session);
+  // A customer's rule may be renamed and kept by its people: the platform's own webhook is not handed to them.
+  const ownWebhook = platformChannels || offline?.teamId === teamId;
+  const webhookUrl = ownWebhook && offline?.notifyChannels.includes("webhook") ? offline.webhookUrl : null;
+  const routed = (offline?.notifyChannels ?? []).filter((channel) => (platformChannels || !isPlatformChannel(channel)) && (channel !== "webhook" || webhookUrl));
+  // Whoever marked the service reads it on the site in any case.
+  const notifyChannels = [...new Set(["in_app", ...routed])];
+  const enabled = sessionHasPermission(session, "notification:manage");
+  const escalationMinutes = await defaultAlertEscalationMinutes();
+  return prisma.$transaction(async (tx) => {
+    await lockForTransaction(tx, "alert-rule-quota", JSON.stringify(teamId));
+    const covering = await serviceDownRuleFor(server, tx);
+    if (covering) return { rule: covering, created: null };
+    if (await tx.setting.findUnique({ where: { key: createdMarker(teamId) }, select: { key: true } })) return { rule: null, created: null };
+    // The starter id is taken by a rule since changed to watch something else: this one gets its own.
+    const id = starterRuleId(teamId, SERVICE_DOWN_METRIC);
+    const taken = await tx.alertRule.findUnique({ where: { id }, select: { id: true } });
+    const rule = await tx.alertRule.create({
+      data: {
+        ...(taken ? {} : { id }), name: t("backend.alert.starter.serviceDown"), metric: SERVICE_DOWN_METRIC,
+        operator: "gte", threshold: 1, durationSeconds: 0, notifyChannels, webhookUrl: webhookUrl ?? null,
+        cooldownMinutes: SERVICE_DOWN_COOLDOWN_MINUTES, escalationMinutes, enabled, teamId,
+      },
+    });
+    if (teamId && notifyChannels.some(isPlatformChannel)) await recordChannelGrant(tx, rule, session.userId);
+    await tx.setting.create({ data: { key: createdMarker(teamId), value: rule.id } });
+    return { rule: { id: rule.id, name: rule.name, state: enabled ? "on" as const : "off" as const }, created: enabled ? "on" as const : "off" as const };
+  });
 }

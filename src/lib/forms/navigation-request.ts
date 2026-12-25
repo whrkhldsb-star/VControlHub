@@ -9,8 +9,8 @@ export type NavigationRequestDetail = { href: string };
 
 /** Navigate unless a guarded form takes over (it then navigates itself once the user agrees). */
 export function requestNavigation(href: string, navigate: (href: string) => void) {
-	const allowed = window.dispatchEvent(
-		new CustomEvent<NavigationRequestDetail>(NAVIGATION_REQUEST_EVENT, { cancelable: true, detail: { href } }),
-	);
-	if (allowed) navigate(href);
+  const allowed = window.dispatchEvent(
+    new CustomEvent<NavigationRequestDetail>(NAVIGATION_REQUEST_EVENT, { cancelable: true, detail: { href } }),
+  );
+  if (allowed) navigate(href);
 }

@@ -6,10 +6,10 @@ export const dynamic = "force-dynamic";
 
 /** Platform administrators manage customers, their accounts and identity templates. */
 export default async function CustomersPage() {
-	await requirePagePermission("team:manage", { redirectTo: "/customers" });
-	return (
-		<PageShell>
-			<CustomersClient />
-		</PageShell>
-	);
+  await requirePagePermission("team:manage", { redirectTo: "/customers" });
+  return (
+    <PageShell>
+      <CustomersClient />
+    </PageShell>
+  );
 }

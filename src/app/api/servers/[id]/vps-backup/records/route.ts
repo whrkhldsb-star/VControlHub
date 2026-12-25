@@ -23,59 +23,59 @@ import { parseSearchParams } from "@/lib/http/parse-search-params";
 export const dynamic = "force-dynamic";
 
 const triggerSchema = z.object({
-	backupType: z.enum(VALID_PRESET_TYPES as [string, ...string[]]),
-	// Manual custom backups need paths; presets ignore this field.
-	paths: z.array(z.string().min(1).max(500)).max(20).optional(),
+  backupType: z.enum(VALID_PRESET_TYPES as [string, ...string[]]),
+  // Manual custom backups need paths; presets ignore this field.
+  paths: z.array(z.string().min(1).max(500)).max(20).optional(),
 });
 
 export async function GET(
-	request: Request,
-	{ params }: { params: Promise<{ id: string }> },
+  request: Request,
+  { params }: { params: Promise<{ id: string }> },
 ) {
-	const { id: serverId } = await params;
-	return withApiRoute(
-		request,
-		{ permission: "server:read", optionalTokenPermissions: ["server:ssh", "server:sftp:unrestricted"], rateLimit: GENERAL_READ_LIMIT },
-		async ({ session }) => {
-			const teamAccess = await assertServerTeamAccess(session, serverId, "read");
-			if (!teamAccess.ok) return teamAccess.response;
+  const { id: serverId } = await params;
+  return withApiRoute(
+    request,
+    { permission: "server:read", optionalTokenPermissions: ["server:ssh", "server:sftp:unrestricted"], rateLimit: GENERAL_READ_LIMIT },
+    async ({ session }) => {
+      const teamAccess = await assertServerTeamAccess(session, serverId, "read");
+      if (!teamAccess.ok) return teamAccess.response;
 
-			const canDownload = sessionHasPermission(session, "server:ssh")
-				&& sessionHasPermission(session, "server:sftp:unrestricted")
-				&& (await assertServerTeamAccess(session, serverId, "fileRead")).ok;
-			const { page } = parseSearchParams(request, z.object({ page: z.coerce.number().int().min(1).max(1_000_000).default(1) }));
-			const pageSize = 50;
-			const records = await listVpsBackupRecords(serverId, session, pageSize + 1, (page - 1) * pageSize);
-			// Why a run failed is often a sentence the worker stored; it is said in the reader's language.
-			return jsonResponse({
-				canDownload,
-				hasMore: records.length > pageSize,
-				records: records.slice(0, pageSize).map((record) => ({ ...record, errorMessage: localizeStoredText(record.errorMessage) })),
-			});
-		},
-	);
+      const canDownload = sessionHasPermission(session, "server:ssh")
+        && sessionHasPermission(session, "server:sftp:unrestricted")
+        && (await assertServerTeamAccess(session, serverId, "fileRead")).ok;
+      const { page } = parseSearchParams(request, z.object({ page: z.coerce.number().int().min(1).max(1_000_000).default(1) }));
+      const pageSize = 50;
+      const records = await listVpsBackupRecords(serverId, session, pageSize + 1, (page - 1) * pageSize);
+      // Why a run failed is often a sentence the worker stored; it is said in the reader's language.
+      return jsonResponse({
+        canDownload,
+        hasMore: records.length > pageSize,
+        records: records.slice(0, pageSize).map((record) => ({ ...record, errorMessage: localizeStoredText(record.errorMessage) })),
+      });
+    },
+  );
 }
 
 export async function POST(
-	request: Request,
-	{ params }: { params: Promise<{ id: string }> },
+  request: Request,
+  { params }: { params: Promise<{ id: string }> },
 ) {
-	const { id: serverId } = await params;
-	return withApiRoute(
-		request,
-		{ permission: "server:write", rateLimit: GENERAL_WRITE_LIMIT, bodySchema: triggerSchema },
-		async ({ session, body }) => withServerInUse(serverId, async () => {
-			const teamAccess = await assertServerTeamAccess(session, serverId, "manage");
-			if (!teamAccess.ok) return teamAccess.response;
+  const { id: serverId } = await params;
+  return withApiRoute(
+    request,
+    { permission: "server:write", rateLimit: GENERAL_WRITE_LIMIT, bodySchema: triggerSchema },
+    async ({ session, body }) => withServerInUse(serverId, async () => {
+      const teamAccess = await assertServerTeamAccess(session, serverId, "manage");
+      if (!teamAccess.ok) return teamAccess.response;
 
-			const recordId = await triggerVpsBackup(serverId, body, session);
-			await auditUserAction(
-				session.userId,
-				"vps-backup.record.trigger",
-				{ serverId, recordId, backupType: body.backupType },
-				undefined, session.currentTeamId);
+      const recordId = await triggerVpsBackup(serverId, body, session);
+      await auditUserAction(
+        session.userId,
+        "vps-backup.record.trigger",
+        { serverId, recordId, backupType: body.backupType },
+        undefined, session.currentTeamId);
 
-			return jsonResponse({ recordId, status: "PENDING" }, { status: 202 });
-		}),
-	);
+      return jsonResponse({ recordId, status: "PENDING" }, { status: 202 });
+    }),
+  );
 }

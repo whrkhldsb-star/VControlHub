@@ -25,14 +25,14 @@ import { useBrowserStorageSnapshot } from "@/lib/hooks/use-browser-storage-snaps
  * @returns the current refresh interval in seconds; 0 means "manual only"
  */
 export function useRefreshInterval(fallback: number = DEFAULT_REFRESH_INTERVAL_SECONDS): number {
-	const read = useCallback(
-		(storage: Storage) => getRefreshIntervalFromStorage(storage, fallback),
-		[fallback],
-	);
-	return useBrowserStorageSnapshot(
-		preferencesStorageKey(),
-		read,
-		fallback,
-		PREFERENCES_EVENT,
-	);
+  const read = useCallback(
+    (storage: Storage) => getRefreshIntervalFromStorage(storage, fallback),
+    [fallback],
+  );
+  return useBrowserStorageSnapshot(
+    preferencesStorageKey(),
+    read,
+    fallback,
+    PREFERENCES_EVENT,
+  );
 }

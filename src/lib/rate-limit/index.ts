@@ -16,35 +16,35 @@ import { getRateLimitStore } from "./store";
 import { expandIpv6Address } from "@/lib/security/ip-blocklist";
 
 type RateLimitConfig = {
-	/** Max requests allowed within the window */
-	maxRequests: number;
-	/** Window duration in milliseconds */
-	windowMs: number;
+  /** Max requests allowed within the window */
+  maxRequests: number;
+  /** Window duration in milliseconds */
+  windowMs: number;
 };
 
 const DEFAULT_CONFIG: RateLimitConfig = {
-	maxRequests: 10,
-	windowMs: 60 * 1000, // 1 minute
+  maxRequests: 10,
+  windowMs: 60 * 1000, // 1 minute
 };
 
 export async function checkRateLimitAsync(
-	identifier: string,
-	config: RateLimitConfig = DEFAULT_CONFIG,
+  identifier: string,
+  config: RateLimitConfig = DEFAULT_CONFIG,
 ): Promise<{ allowed: boolean; retryAfterMs: number; remaining: number }> {
-	const now = Date.now();
-	// maxRequests + 1 newest timestamps decide the verdict and the retry delay below; attempts older than those
-	// (a client hammering a limit it already hit) need not be kept, counted or fetched again on every check.
-	const timestamps = await getRateLimitStore().addAndGetWindow(identifier, now, config.windowMs, config.maxRequests + 1);
+  const now = Date.now();
+  // maxRequests + 1 newest timestamps decide the verdict and the retry delay below; attempts older than those
+  // (a client hammering a limit it already hit) need not be kept, counted or fetched again on every check.
+  const timestamps = await getRateLimitStore().addAndGetWindow(identifier, now, config.windowMs, config.maxRequests + 1);
 
-	if (timestamps.length > config.maxRequests) {
-		// Rejected attempts also occupy the shared window. Leave room for the
-		// next request itself, not just for the oldest timestamp to expire.
-		const expiresForNextRequest = timestamps[timestamps.length - config.maxRequests] ?? now;
-		const retryAfterMs = expiresForNextRequest + config.windowMs - now;
-		return { allowed: false, retryAfterMs: Math.max(retryAfterMs, 0), remaining: 0 };
-	}
+  if (timestamps.length > config.maxRequests) {
+    // Rejected attempts also occupy the shared window. Leave room for the
+    // next request itself, not just for the oldest timestamp to expire.
+    const expiresForNextRequest = timestamps[timestamps.length - config.maxRequests] ?? now;
+    const retryAfterMs = expiresForNextRequest + config.windowMs - now;
+    return { allowed: false, retryAfterMs: Math.max(retryAfterMs, 0), remaining: 0 };
+  }
 
-	return { allowed: true, retryAfterMs: 0, remaining: Math.max(config.maxRequests - timestamps.length, 0) };
+  return { allowed: true, retryAfterMs: 0, remaining: Math.max(config.maxRequests - timestamps.length, 0) };
 }
 
 /**
@@ -69,24 +69,24 @@ export async function checkRateLimitAsync(
  * that as a shared bucket, which is safe (conservative), unlike a spoofed one.
  */
 export function getClientIp(request: Pick<Request, "headers">): string {
-	const hops = config.http.trustedProxyHops;
-	if (hops <= 0) {
-		if (!peerAddressIsStamped()) return "unknown";
-		return normalizeClientIp(request.headers.get(PEER_ADDRESS_HEADER) ?? "") ?? "unknown";
-	}
+  const hops = config.http.trustedProxyHops;
+  if (hops <= 0) {
+    if (!peerAddressIsStamped()) return "unknown";
+    return normalizeClientIp(request.headers.get(PEER_ADDRESS_HEADER) ?? "") ?? "unknown";
+  }
 
-	if (config.http.trustCloudflareHeader) {
-		const cfIp = normalizeClientIp(request.headers.get("cf-connecting-ip") ?? "");
-		if (cfIp) return cfIp;
-	}
+  if (config.http.trustCloudflareHeader) {
+    const cfIp = normalizeClientIp(request.headers.get("cf-connecting-ip") ?? "");
+    if (cfIp) return cfIp;
+  }
 
-	const forwardedFor = request.headers.get("x-forwarded-for");
-	if (forwardedFor) {
-		// Select the trusted position before parsing: malformed hops still occupy a slot.
-		const entries = forwardedFor.split(",");
-		return normalizeClientIp(entries[entries.length - hops] ?? "") ?? "unknown";
-	}
-	return "unknown";
+  const forwardedFor = request.headers.get("x-forwarded-for");
+  if (forwardedFor) {
+    // Select the trusted position before parsing: malformed hops still occupy a slot.
+    const entries = forwardedFor.split(",");
+    return normalizeClientIp(entries[entries.length - hops] ?? "") ?? "unknown";
+  }
+  return "unknown";
 }
 
 /**
@@ -95,25 +95,25 @@ export function getClientIp(request: Pick<Request, "headers">): string {
  * be able to inject unbounded or multi-line data.
  */
 function normalizeClientIp(raw: string): string | null {
-	const candidate = raw.trim();
-	if (!candidate || candidate.length > 64 || /[\s%]/.test(candidate)) return null;
-	if (isIP(candidate)) return candidate;
-	const bracketed = /^\[([^\]]+)\](?::(\d{1,5}))?$/.exec(candidate);
-	const withPort = bracketed ?? /^([\d.]+):(\d{1,5})$/.exec(candidate);
-	if (!withPort || Number(withPort[2] ?? 0) > 65535) return null;
-	return isIP(withPort[1]!) === (bracketed ? 6 : 4) ? withPort[1]! : null;
+  const candidate = raw.trim();
+  if (!candidate || candidate.length > 64 || /[\s%]/.test(candidate)) return null;
+  if (isIP(candidate)) return candidate;
+  const bracketed = /^\[([^\]]+)\](?::(\d{1,5}))?$/.exec(candidate);
+  const withPort = bracketed ?? /^([\d.]+):(\d{1,5})$/.exec(candidate);
+  if (!withPort || Number(withPort[2] ?? 0) > 65535) return null;
+  return isIP(withPort[1]!) === (bracketed ? 6 : 4) ? withPort[1]! : null;
 }
 
 /** Login-specific rate limit: 5 attempts per minute per IP */
 export const LOGIN_RATE_LIMIT: RateLimitConfig = {
-	maxRequests: 5,
-	windowMs: 60 * 1000,
+  maxRequests: 5,
+  windowMs: 60 * 1000,
 };
 
 /** Login-specific rate limit: 20 attempts per 15 minutes per IP (slower brute force) */
 export const LOGIN_SLOW_RATE_LIMIT: RateLimitConfig = {
-	maxRequests: 20,
-	windowMs: 15 * 60 * 1000,
+  maxRequests: 20,
+  windowMs: 15 * 60 * 1000,
 };
 
 // ── Account lockout (per-username) ─────────────────────────────────
@@ -134,7 +134,7 @@ const ACCOUNT_FAILURE_RETENTION_MS = 15 * 60 * 1000;
 export type LockoutScope = "client" | "account";
 
 function lockoutKey(username: string) {
-	return `login:account:${username.trim().slice(0, 64)}`;
+  return `login:account:${username.trim().slice(0, 64)}`;
 }
 
 /**
@@ -146,33 +146,33 @@ function lockoutKey(username: string) {
  * Full raw addresses from `getClientIp` remain untouched for audit logging.
  */
 export function rateLimitIpKey(clientIp: string | null | undefined): string {
-	const raw = (clientIp?.trim() || "unknown").toLowerCase();
-	if (raw === "unknown" || !raw.includes(":")) return raw;
-	const parts = expandIpv6Address(raw);
-	if (!parts) return raw;
-	// IPv4-mapped IPv6 (::ffff:a.b.c.d) → canonical IPv4 dotted quad.
-	if (parts.slice(0, 5).every((word) => word === 0) && parts[5] === 0xffff) {
-		const high = parts[6]!;
-		const low = parts[7]!;
-		return `${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`;
-	}
-	// Preserve loopback (::1) distinctly rather than collapsing to 0:0:0:0::/64.
-	if (parts.slice(0, 7).every((word) => word === 0) && parts[7] === 1) return "::1";
-	return `${parts.slice(0, 4).map((word) => word.toString(16)).join(":")}::/64`;
+  const raw = (clientIp?.trim() || "unknown").toLowerCase();
+  if (raw === "unknown" || !raw.includes(":")) return raw;
+  const parts = expandIpv6Address(raw);
+  if (!parts) return raw;
+  // IPv4-mapped IPv6 (::ffff:a.b.c.d) → canonical IPv4 dotted quad.
+  if (parts.slice(0, 5).every((word) => word === 0) && parts[5] === 0xffff) {
+    const high = parts[6]!;
+    const low = parts[7]!;
+    return `${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`;
+  }
+  // Preserve loopback (::1) distinctly rather than collapsing to 0:0:0:0::/64.
+  if (parts.slice(0, 7).every((word) => word === 0) && parts[7] === 1) return "::1";
+  return `${parts.slice(0, 4).map((word) => word.toString(16)).join(":")}::/64`;
 }
 
 function clientLockoutKey(username: string, clientIp: string | null | undefined) {
-	return `login:client:${JSON.stringify([username.trim().slice(0, 64), rateLimitIpKey(clientIp)])}`;
+  return `login:client:${JSON.stringify([username.trim().slice(0, 64), rateLimitIpKey(clientIp)])}`;
 }
 
 async function readLock(key: string) {
-	const lockedUntil = (await getRateLimitStore().getLockout(key))?.lockedUntil ?? null;
-	return { locked: lockedUntil !== null, lockedUntil };
+  const lockedUntil = (await getRateLimitStore().getLockout(key))?.lockedUntil ?? null;
+  return { locked: lockedUntil !== null, lockedUntil };
 }
 
 /** When an administrator last lifted the account's sign-in lockouts. */
 function unlockMarkerKey(username: string) {
-	return `login:unlocked:${username.trim().slice(0, 64)}`;
+  return `login:unlocked:${username.trim().slice(0, 64)}`;
 }
 
 /**
@@ -180,14 +180,14 @@ function unlockMarkerKey(username: string) {
  * account's per-address counters, so an unlock leaves a mark and each counter is lifted when it is next read.
  */
 async function liftLockoutsBeforeUnlock(username: string, clientIp: string | null | undefined): Promise<void> {
-	const store = getRateLimitStore();
-	const unlocked = await store.getLockout(unlockMarkerKey(username));
-	if (!unlocked) return;
-	const clientKey = clientLockoutKey(username, clientIp);
-	const client = await store.getLockout(clientKey);
-	if (client && client.lastFailureAt <= unlocked.lastFailureAt) {
-		await store.deleteLockouts([clientKey, attemptLockoutKey(clientKey)]);
-	}
+  const store = getRateLimitStore();
+  const unlocked = await store.getLockout(unlockMarkerKey(username));
+  if (!unlocked) return;
+  const clientKey = clientLockoutKey(username, clientIp);
+  const client = await store.getLockout(clientKey);
+  if (client && client.lastFailureAt <= unlocked.lastFailureAt) {
+    await store.deleteLockouts([clientKey, attemptLockoutKey(clientKey)]);
+  }
 }
 
 /**
@@ -197,21 +197,21 @@ async function liftLockoutsBeforeUnlock(username: string, clientIp: string | nul
  * are lifted as they are next read (liftLockoutsBeforeUnlock), including the owner's own after a reset.
  */
 export async function clearAccountLoginLockouts(username: string, policy: LoginLockoutPolicy): Promise<void> {
-	const store = getRateLimitStore();
-	const accountKey = lockoutKey(username);
-	const unknownClientKey = clientLockoutKey(username, null);
-	await store.deleteLockouts([accountKey, attemptLockoutKey(accountKey), unknownClientKey, attemptLockoutKey(unknownClientKey)]);
-	await store.setLockout(
-		unlockMarkerKey(username),
-		{ failCount: 0, lockedUntil: null, lastFailureAt: Date.now() },
-		policy.lockoutMs + ACCOUNT_FAILURE_RETENTION_MS,
-	);
+  const store = getRateLimitStore();
+  const accountKey = lockoutKey(username);
+  const unknownClientKey = clientLockoutKey(username, null);
+  await store.deleteLockouts([accountKey, attemptLockoutKey(accountKey), unknownClientKey, attemptLockoutKey(unknownClientKey)]);
+  await store.setLockout(
+    unlockMarkerKey(username),
+    { failCount: 0, lockedUntil: null, lastFailureAt: Date.now() },
+    policy.lockoutMs + ACCOUNT_FAILURE_RETENTION_MS,
+  );
 }
 
 /** Until when the account is locked for every address; null when it is not (the users page shows it). */
 export async function accountWideLockedUntilAsync(username: string): Promise<number | null> {
-	const lockedUntil = (await readLock(lockoutKey(username))).lockedUntil;
-	return lockedUntil !== null && lockedUntil > Date.now() ? lockedUntil : null;
+  const lockedUntil = (await readLock(lockoutKey(username))).lockedUntil;
+  return lockedUntil !== null && lockedUntil > Date.now() ? lockedUntil : null;
 }
 
 /**
@@ -219,17 +219,17 @@ export async function accountWideLockedUntilAsync(username: string): Promise<num
  * client's counter or the account-wide counter has tripped.
  */
 export async function isAccountLockedAsync(
-	username: string,
-	clientIp?: string | null,
+  username: string,
+  clientIp?: string | null,
 ): Promise<{ locked: boolean; lockedUntil: number | null; scope: LockoutScope | null }> {
-	await liftLockoutsBeforeUnlock(username, clientIp);
-	const [account, client] = await Promise.all([
-		readLock(lockoutKey(username)),
-		readLock(clientLockoutKey(username, clientIp)),
-	]);
-	if (account.locked) return { ...account, scope: "account" };
-	if (client.locked) return { ...client, scope: "client" };
-	return { locked: false, lockedUntil: null, scope: null };
+  await liftLockoutsBeforeUnlock(username, clientIp);
+  const [account, client] = await Promise.all([
+    readLock(lockoutKey(username)),
+    readLock(clientLockoutKey(username, clientIp)),
+  ]);
+  if (account.locked) return { ...account, scope: "account" };
+  if (client.locked) return { ...client, scope: "client" };
+  return { locked: false, lockedUntil: null, scope: null };
 }
 
 /**
@@ -243,25 +243,25 @@ const UNKNOWN_CREDENTIAL_MAX_FAILURES = 60;
 const UNKNOWN_CREDENTIAL_LOCK_MS = 5 * 60 * 1000;
 
 function credentialClientKey(scope: string, clientIp: string): string | null {
-	const address = rateLimitIpKey(clientIp);
-	// This prefix is distinct from every login counter, regardless of submitted names.
-	return address && address !== "unknown" ? `credential:${scope}@${address}` : null;
+  const address = rateLimitIpKey(clientIp);
+  // This prefix is distinct from every login counter, regardless of submitted names.
+  return address && address !== "unknown" ? `credential:${scope}@${address}` : null;
 }
 
 /** Whether a client is refused for having presented too many unknown credentials. */
 export async function isCredentialClientBlockedAsync(scope: string, clientIp: string): Promise<{ blocked: boolean; retryAfterMs: number }> {
-	const key = credentialClientKey(scope, clientIp);
-	if (!key) return { blocked: false, retryAfterMs: 0 };
-	const lock = await readLock(key);
-	return { blocked: lock.locked, retryAfterMs: lock.lockedUntil ? Math.max(0, lock.lockedUntil - Date.now()) : 0 };
+  const key = credentialClientKey(scope, clientIp);
+  if (!key) return { blocked: false, retryAfterMs: 0 };
+  const lock = await readLock(key);
+  return { blocked: lock.locked, retryAfterMs: lock.lockedUntil ? Math.max(0, lock.lockedUntil - Date.now()) : 0 };
 }
 
 /** Count a credential that does not exist (not one that exists but may not do what was asked). */
 export async function recordUnknownCredentialAsync(scope: string, clientIp: string): Promise<void> {
-	const key = credentialClientKey(scope, clientIp);
-	if (key) await getRateLimitStore().recordFailures(
-		[{ key, maxFailures: UNKNOWN_CREDENTIAL_MAX_FAILURES }], UNKNOWN_CREDENTIAL_LOCK_MS, ACCOUNT_FAILURE_RETENTION_MS,
-	);
+  const key = credentialClientKey(scope, clientIp);
+  if (key) await getRateLimitStore().recordFailures(
+    [{ key, maxFailures: UNKNOWN_CREDENTIAL_MAX_FAILURES }], UNKNOWN_CREDENTIAL_LOCK_MS, ACCOUNT_FAILURE_RETENTION_MS,
+  );
 }
 
 /**
@@ -270,39 +270,39 @@ export async function recordUnknownCredentialAsync(scope: string, clientIp: stri
  * the user sees), `accountFailCount` the total across addresses.
  */
 export async function recordLoginFailure(
-	username: string,
-	clientIp: string | null | undefined,
-	policy: LoginLockoutPolicy,
+  username: string,
+  clientIp: string | null | undefined,
+  policy: LoginLockoutPolicy,
 ): Promise<{ locked: boolean; lockedUntil: number | null; scope: LockoutScope | null; failCount: number; accountFailCount: number }> {
-	const states = await getRateLimitStore().recordFailures([
-		{ key: clientLockoutKey(username, clientIp), maxFailures: policy.clientFailures },
-		{ key: lockoutKey(username), maxFailures: policy.accountFailures },
-	], policy.lockoutMs, ACCOUNT_FAILURE_RETENTION_MS);
-	const client = states[0]!;
-	const account = states[1]!;
-	const scope: LockoutScope | null = account.lockedUntil ? "account" : client.lockedUntil ? "client" : null;
-	return {
-		locked: scope !== null,
-		lockedUntil: account.lockedUntil ?? client.lockedUntil,
-		scope,
-		failCount: client.failCount,
-		accountFailCount: account.failCount,
-	};
+  const states = await getRateLimitStore().recordFailures([
+    { key: clientLockoutKey(username, clientIp), maxFailures: policy.clientFailures },
+    { key: lockoutKey(username), maxFailures: policy.accountFailures },
+  ], policy.lockoutMs, ACCOUNT_FAILURE_RETENTION_MS);
+  const client = states[0]!;
+  const account = states[1]!;
+  const scope: LockoutScope | null = account.lockedUntil ? "account" : client.lockedUntil ? "client" : null;
+  return {
+    locked: scope !== null,
+    lockedUntil: account.lockedUntil ?? client.lockedUntil,
+    scope,
+    failCount: client.failCount,
+    accountFailCount: account.failCount,
+  };
 }
 
 function attemptLockoutKey(key: string) {
-	// Separate from `recordFailures` lockout keys so settling a reserved
-	// challenge never double-increments `recordLoginFailure`'s failCount.
-	return `login:reservation:${key}`;
+  // Separate from `recordFailures` lockout keys so settling a reserved
+  // challenge never double-increments `recordLoginFailure`'s failCount.
+  return `login:reservation:${key}`;
 }
 
 export type LoginAttemptReservation = {
-	ticket: string;
-	clientKey: string;
-	accountKey: string;
-	clientFailures: number;
-	accountFailures: number;
-	lockoutMs: number;
+  ticket: string;
+  clientKey: string;
+  accountKey: string;
+  clientFailures: number;
+  accountFailures: number;
+  lockoutMs: number;
 };
 
 /**
@@ -311,68 +311,68 @@ export type LoginAttemptReservation = {
  * Prevents concurrent bursts from slipping past check-then-record lockouts.
  */
 export async function reserveLoginAttempt(
-	username: string,
-	clientIp: string | null | undefined,
-	policy: LoginLockoutPolicy,
+  username: string,
+  clientIp: string | null | undefined,
+  policy: LoginLockoutPolicy,
 ): Promise<
-	| { reserved: true; reservation: LoginAttemptReservation }
-	| { reserved: false; locked: true; lockedUntil: number; scope: LockoutScope }
+  | { reserved: true; reservation: LoginAttemptReservation }
+  | { reserved: false; locked: true; lockedUntil: number; scope: LockoutScope }
 > {
-	const store = getRateLimitStore();
-	const ticket = globalThis.crypto.randomUUID();
-	const rawClientKey = clientLockoutKey(username, clientIp);
-	const rawAccountKey = lockoutKey(username);
-	const clientKey = attemptLockoutKey(rawClientKey);
-	const accountKey = attemptLockoutKey(rawAccountKey);
+  const store = getRateLimitStore();
+  const ticket = globalThis.crypto.randomUUID();
+  const rawClientKey = clientLockoutKey(username, clientIp);
+  const rawAccountKey = lockoutKey(username);
+  const clientKey = attemptLockoutKey(rawClientKey);
+  const accountKey = attemptLockoutKey(rawAccountKey);
 
-	const accountReserved = await store.reserveChallenge(accountKey, ticket, policy.lockoutMs, policy.accountFailures);
-	if (!accountReserved) {
-		const lock = (await readLock(rawAccountKey)).lockedUntil ?? (await readLock(accountKey)).lockedUntil;
-		return {
-			reserved: false,
-			locked: true,
-			lockedUntil: lock ?? Date.now() + policy.lockoutMs,
-			scope: "account",
-		};
-	}
+  const accountReserved = await store.reserveChallenge(accountKey, ticket, policy.lockoutMs, policy.accountFailures);
+  if (!accountReserved) {
+    const lock = (await readLock(rawAccountKey)).lockedUntil ?? (await readLock(accountKey)).lockedUntil;
+    return {
+      reserved: false,
+      locked: true,
+      lockedUntil: lock ?? Date.now() + policy.lockoutMs,
+      scope: "account",
+    };
+  }
 
-	let clientReserved = false;
-	try {
-		clientReserved = await store.reserveChallenge(clientKey, ticket, policy.lockoutMs, policy.clientFailures);
-	} catch (error) {
-		try {
-			await store.settleChallenge(accountKey, ticket, false, policy.lockoutMs, policy.accountFailures);
-		} catch {
-			// Reservation expires automatically.
-		}
-		throw error;
-	}
-	if (!clientReserved) {
-		try {
-			await store.settleChallenge(accountKey, ticket, false, policy.lockoutMs, policy.accountFailures);
-		} catch {
-			// Reservation expires automatically.
-		}
-		const lock = (await readLock(rawClientKey)).lockedUntil ?? (await readLock(clientKey)).lockedUntil;
-		return {
-			reserved: false,
-			locked: true,
-			lockedUntil: lock ?? Date.now() + policy.lockoutMs,
-			scope: "client",
-		};
-	}
+  let clientReserved = false;
+  try {
+    clientReserved = await store.reserveChallenge(clientKey, ticket, policy.lockoutMs, policy.clientFailures);
+  } catch (error) {
+    try {
+      await store.settleChallenge(accountKey, ticket, false, policy.lockoutMs, policy.accountFailures);
+    } catch {
+      // Reservation expires automatically.
+    }
+    throw error;
+  }
+  if (!clientReserved) {
+    try {
+      await store.settleChallenge(accountKey, ticket, false, policy.lockoutMs, policy.accountFailures);
+    } catch {
+      // Reservation expires automatically.
+    }
+    const lock = (await readLock(rawClientKey)).lockedUntil ?? (await readLock(clientKey)).lockedUntil;
+    return {
+      reserved: false,
+      locked: true,
+      lockedUntil: lock ?? Date.now() + policy.lockoutMs,
+      scope: "client",
+    };
+  }
 
-	return {
-		reserved: true,
-		reservation: {
-			ticket,
-			clientKey,
-			accountKey,
-			clientFailures: policy.clientFailures,
-			accountFailures: policy.accountFailures,
-			lockoutMs: policy.lockoutMs,
-		},
-	};
+  return {
+    reserved: true,
+    reservation: {
+      ticket,
+      clientKey,
+      accountKey,
+      clientFailures: policy.clientFailures,
+      accountFailures: policy.accountFailures,
+      lockoutMs: policy.lockoutMs,
+    },
+  };
 }
 
 /**
@@ -381,33 +381,33 @@ export async function reserveLoginAttempt(
  * (`failed = true`).
  */
 export async function settleLoginAttemptAsync(
-	reservation: LoginAttemptReservation,
-	failed: boolean,
+  reservation: LoginAttemptReservation,
+  failed: boolean,
 ): Promise<void> {
-	const store = getRateLimitStore();
-	const settle = async (key: string, limit: number) => {
-		try {
-			await store.settleChallenge(key, reservation.ticket, failed, reservation.lockoutMs, limit);
-		} catch {
-			// Best-effort cleanup; reservation expires on its own.
-		}
-	};
-	await Promise.all([
-		settle(reservation.clientKey, reservation.clientFailures),
-		settle(reservation.accountKey, reservation.accountFailures),
-	]);
+  const store = getRateLimitStore();
+  const settle = async (key: string, limit: number) => {
+    try {
+      await store.settleChallenge(key, reservation.ticket, failed, reservation.lockoutMs, limit);
+    } catch {
+      // Best-effort cleanup; reservation expires on its own.
+    }
+  };
+  await Promise.all([
+    settle(reservation.clientKey, reservation.clientFailures),
+    settle(reservation.accountKey, reservation.accountFailures),
+  ]);
 }
 
 /**
  * Clear lockout on the shared store after a successful login.
  */
 export async function clearLoginFailureAsync(username: string, clientIp?: string | null): Promise<void> {
-	const accountKey = lockoutKey(username);
-	const clientKey = clientLockoutKey(username, clientIp);
-	await getRateLimitStore().deleteLockouts([
-		accountKey,
-		clientKey,
-		attemptLockoutKey(accountKey),
-		attemptLockoutKey(clientKey),
-	]);
+  const accountKey = lockoutKey(username);
+  const clientKey = clientLockoutKey(username, clientIp);
+  await getRateLimitStore().deleteLockouts([
+    accountKey,
+    clientKey,
+    attemptLockoutKey(accountKey),
+    attemptLockoutKey(clientKey),
+  ]);
 }

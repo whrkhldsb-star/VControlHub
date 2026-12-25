@@ -9,15 +9,15 @@ import { describe, expect, it } from "vitest";
  * systemd refuses would stop every upgrade.
  */
 const hasSystemdAnalyze =
-	process.platform === "linux" && spawnSync("systemd-analyze", ["--version"], { stdio: "ignore" }).status === 0;
+  process.platform === "linux" && spawnSync("systemd-analyze", ["--version"], { stdio: "ignore" }).status === 0;
 
 describe.skipIf(!hasSystemdAnalyze)("deployment assets", () => {
-	it("pass the deployment asset check", () => {
-		const result = spawnSync("bash", [path.join(process.cwd(), "deploy", "verify-assets.sh")], {
-			encoding: "utf8",
-			timeout: 120_000,
-		});
-		expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
-		expect(result.stdout).toContain("deploy-assets-ok");
-	}, 130_000);
+  it("pass the deployment asset check", () => {
+    const result = spawnSync("bash", [path.join(process.cwd(), "deploy", "verify-assets.sh")], {
+      encoding: "utf8",
+      timeout: 120_000,
+    });
+    expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+    expect(result.stdout).toContain("deploy-assets-ok");
+  }, 130_000);
 });

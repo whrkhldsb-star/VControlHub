@@ -14,17 +14,17 @@ const FAILED = /^Failed: ([\s\S]+)$/;
  * failure, which comes from rsync or SSH — is shown as stored.
  */
 export function syncResultLabel(raw: string, t: Translate): string {
-	const text = raw.trim();
-	if (text === SYNC_CANCELLED_RESULT) return t("filesPage.syncJobs.result.cancelled");
-	const twoWay = TWO_WAY.exec(text);
-	if (twoWay) return t("filesPage.syncJobs.result.twoWay", { forward: twoWay[1]!, reverse: twoWay[2]!, total: twoWay[3]!, seconds: twoWay[4]! });
-	const oneWay = ONE_WAY.exec(text);
-	if (oneWay) return t("filesPage.syncJobs.result.oneWay", { files: oneWay[1]!, size: oneWay[2]!, seconds: oneWay[3]! });
-	const partial = PARTIAL.exec(text);
-	if (partial) return t("filesPage.syncJobs.result.partial", { files: partial[1]!, size: partial[2]!, seconds: partial[3]!, reason: partial[4]! });
-	const reclaimed = RECLAIMED.exec(text);
-	if (reclaimed) return t("filesPage.syncJobs.result.reclaimed", { minutes: reclaimed[1]! });
-	const failed = FAILED.exec(text);
-	if (failed) return t("filesPage.syncJobs.result.failed", { reason: failed[1]! });
-	return raw;
+  const text = raw.trim();
+  if (text === SYNC_CANCELLED_RESULT) return t("filesPage.syncJobs.result.cancelled");
+  const twoWay = TWO_WAY.exec(text);
+  if (twoWay) return t("filesPage.syncJobs.result.twoWay", { forward: twoWay[1]!, reverse: twoWay[2]!, total: twoWay[3]!, seconds: twoWay[4]! });
+  const oneWay = ONE_WAY.exec(text);
+  if (oneWay) return t("filesPage.syncJobs.result.oneWay", { files: oneWay[1]!, size: oneWay[2]!, seconds: oneWay[3]! });
+  const partial = PARTIAL.exec(text);
+  if (partial) return t("filesPage.syncJobs.result.partial", { files: partial[1]!, size: partial[2]!, seconds: partial[3]!, reason: partial[4]! });
+  const reclaimed = RECLAIMED.exec(text);
+  if (reclaimed) return t("filesPage.syncJobs.result.reclaimed", { minutes: reclaimed[1]! });
+  const failed = FAILED.exec(text);
+  if (failed) return t("filesPage.syncJobs.result.failed", { reason: failed[1]! });
+  return raw;
 }

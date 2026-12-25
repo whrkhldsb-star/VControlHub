@@ -13,40 +13,40 @@ import { assertDisposableTestDatabase } from "@/test/assert-test-db";
  * missing one.
  */
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("playbook import and its schedule (PostgreSQL)", () => {
-	const id = `pbimport-${randomUUID().slice(0, 8)}`;
-	const yearly = new Date(Date.now() + 200 * 86_400_000);
-	const steps = [{ id: "notify", name: "Notify", type: "send_notification", config: { recipientUserId: id, subject: "Schedule", body: "Due" } }];
+  const id = `pbimport-${randomUUID().slice(0, 8)}`;
+  const yearly = new Date(Date.now() + 200 * 86_400_000);
+  const steps = [{ id: "notify", name: "Notify", type: "send_notification", config: { recipientUserId: id, subject: "Schedule", body: "Due" } }];
 
-	beforeAll(async () => {
-		assertDisposableTestDatabase();
-		await prisma.user.create({ data: {
-			id, username: id, passwordHash: "fixture",
-			teamMembership: { create: {
-				team: { create: { id, slug: id, name: id } },
-				identityTemplate: { create: { id, name: id, permissions: [] } },
-			} },
-		} });
-		await prisma.playbook.create({
-			data: { id, name: id, teamId: id, triggerType: "cron", triggerConfig: { expression: "0 0 1 1 *" }, steps, enabled: true, nextRunAt: yearly, metricMatchState: { matched: true } },
-		});
-	});
+  beforeAll(async () => {
+    assertDisposableTestDatabase();
+    await prisma.user.create({ data: {
+      id, username: id, passwordHash: "fixture",
+      teamMembership: { create: {
+        team: { create: { id, slug: id, name: id } },
+        identityTemplate: { create: { id, name: id, permissions: [] } },
+      } },
+    } });
+    await prisma.playbook.create({
+      data: { id, name: id, teamId: id, triggerType: "cron", triggerConfig: { expression: "0 0 1 1 *" }, steps, enabled: true, nextRunAt: yearly, metricMatchState: { matched: true } },
+    });
+  });
 
-	const row = (expression: string, enabled = true) => ({
-		id, name: id, description: null, triggerType: "cron", triggerConfig: { expression }, steps, chainRetry: 0, enabled, createdById: null, teamId: id, createdAt: new Date().toISOString(),
-	});
+  const row = (expression: string, enabled = true) => ({
+    id, name: id, description: null, triggerType: "cron", triggerConfig: { expression }, steps, chainRetry: 0, enabled, createdById: null, teamId: id, createdAt: new Date().toISOString(),
+  });
 
-	it("schedules an overwritten cron by its new expression", async () => {
-		const counts = { created: 0, updated: 0, skipped: 0 };
-		await importPlaybooks(prisma as never, { playbooks: [row("* * * * *")] } as never, { overwriteExisting: true } as never, counts);
+  it("schedules an overwritten cron by its new expression", async () => {
+    const counts = { created: 0, updated: 0, skipped: 0 };
+    await importPlaybooks(prisma as never, { playbooks: [row("* * * * *")] } as never, { overwriteExisting: true } as never, counts);
 
-		const after = await prisma.playbook.findUniqueOrThrow({ where: { id } });
-		expect(counts.updated).toBe(1);
-		expect(after.nextRunAt!.getTime()).toBeLessThanOrEqual(Date.now() + 61_000);
-		expect(after.metricMatchState).toBeNull();
-	});
+    const after = await prisma.playbook.findUniqueOrThrow({ where: { id } });
+    expect(counts.updated).toBe(1);
+    expect(after.nextRunAt!.getTime()).toBeLessThanOrEqual(Date.now() + 61_000);
+    expect(after.metricMatchState).toBeNull();
+  });
 
-	it("clears the schedule of a playbook imported as disabled", async () => {
-		await importPlaybooks(prisma as never, { playbooks: [row("* * * * *", false)] } as never, { overwriteExisting: true } as never, { created: 0, updated: 0, skipped: 0 });
-		expect((await prisma.playbook.findUniqueOrThrow({ where: { id } })).nextRunAt).toBeNull();
-	});
+  it("clears the schedule of a playbook imported as disabled", async () => {
+    await importPlaybooks(prisma as never, { playbooks: [row("* * * * *", false)] } as never, { overwriteExisting: true } as never, { created: 0, updated: 0, skipped: 0 });
+    expect((await prisma.playbook.findUniqueOrThrow({ where: { id } })).nextRunAt).toBeNull();
+  });
 });

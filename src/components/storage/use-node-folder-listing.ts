@@ -12,7 +12,7 @@ export type NodeFolderPage = { folders: ListedFolder[]; files: ListedFile[]; pag
 
 /** Where a listed folder leads: its path below the node's root. */
 export function listedFolderPath(folder: ListedFolder): string {
-	return (folder.relativePath || folder.path || folder.name).replace(/^\/+|\/+$/g, "");
+  return (folder.relativePath || folder.path || folder.name).replace(/^\/+|\/+$/g, "");
 }
 
 /**
@@ -23,27 +23,27 @@ export function listedFolderPath(folder: ListedFolder): string {
  * on screen; what was listed for another node is never shown as this one's.
  */
 export function useNodeFolderListing({ nodeId, path, page, errorFallback }: { nodeId: string; path: string; page: number; errorFallback: string }) {
-	const syncNext = useRef(false);
-	const read = useApiResource<{ nodeId: string; listing: NodeFolderPage }>({
-		key: nodeId ? JSON.stringify([nodeId, path, page]) : null,
-		fetcher: async (signal) => {
-			const params = new URLSearchParams({ nodeId, page: String(page) });
-			if (path) params.set("path", path);
-			if (page > 1 && !syncNext.current) params.set("sync", "0");
-			syncNext.current = false;
-			return { nodeId, listing: await api.get<NodeFolderPage>(`/api/files/list?${params}`, { signal }) };
-		},
-		keepPreviousData: true,
-		errorFallback,
-	});
-	return {
-		listing: read.data?.nodeId === nodeId ? read.data.listing : null,
-		loading: read.loading,
-		error: read.error,
-		reload: read.reload,
-		refresh: () => {
-			syncNext.current = true;
-			return read.reload();
-		},
-	};
+  const syncNext = useRef(false);
+  const read = useApiResource<{ nodeId: string; listing: NodeFolderPage }>({
+    key: nodeId ? JSON.stringify([nodeId, path, page]) : null,
+    fetcher: async (signal) => {
+      const params = new URLSearchParams({ nodeId, page: String(page) });
+      if (path) params.set("path", path);
+      if (page > 1 && !syncNext.current) params.set("sync", "0");
+      syncNext.current = false;
+      return { nodeId, listing: await api.get<NodeFolderPage>(`/api/files/list?${params}`, { signal }) };
+    },
+    keepPreviousData: true,
+    errorFallback,
+  });
+  return {
+    listing: read.data?.nodeId === nodeId ? read.data.listing : null,
+    loading: read.loading,
+    error: read.error,
+    reload: read.reload,
+    refresh: () => {
+      syncNext.current = true;
+      return read.reload();
+    },
+  };
 }

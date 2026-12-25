@@ -21,20 +21,20 @@ const ALSO_CONFIGURATION = ["AUTH_SECRET", "DOMAIN", "NEXT_PUBLIC_APP_URL", "ARI
 export const KEPT_ENV_KEYS: ReadonlySet<string> = new Set(["DATABASE_URL", "NODE_ENV", "VITEST"]);
 
 export function deploymentEnvKeys(root = process.cwd()): Set<string> {
-	const keys = new Set<string>(ALSO_CONFIGURATION);
-	for (const match of readFileSync(join(root, ".env.example"), "utf8").matchAll(/^#?\s*([A-Z][A-Z0-9_]+)=/gm)) keys.add(match[1]!);
-	for (const match of readFileSync(join(root, "src", "lib", "config", "env.ts"), "utf8").matchAll(READERS)) keys.add(match[1]!);
-	for (const key of KEPT_ENV_KEYS) keys.delete(key);
-	return keys;
+  const keys = new Set<string>(ALSO_CONFIGURATION);
+  for (const match of readFileSync(join(root, ".env.example"), "utf8").matchAll(/^#?\s*([A-Z][A-Z0-9_]+)=/gm)) keys.add(match[1]!);
+  for (const match of readFileSync(join(root, "src", "lib", "config", "env.ts"), "utf8").matchAll(READERS)) keys.add(match[1]!);
+  for (const key of KEPT_ENV_KEYS) keys.delete(key);
+  return keys;
 }
 
 /** Remove the deployment's configuration from `env`; returns the names that were set. */
 export function clearDeploymentEnv(env: NodeJS.ProcessEnv = process.env, keys: Iterable<string> = deploymentEnvKeys()): string[] {
-	const cleared: string[] = [];
-	for (const key of keys) {
-		if (env[key] === undefined) continue;
-		delete env[key];
-		cleared.push(key);
-	}
-	return cleared;
+  const cleared: string[] = [];
+  for (const key of keys) {
+    if (env[key] === undefined) continue;
+    delete env[key];
+    cleared.push(key);
+  }
+  return cleared;
 }

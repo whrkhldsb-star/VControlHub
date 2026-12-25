@@ -12,33 +12,33 @@ import { assertDisposableTestDatabase } from "@/test/assert-test-db";
  * leaving none at all.
  */
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("default storage node under concurrency (PostgreSQL)", () => {
-	const teamId = `sdef-${randomUUID().slice(0, 8)}`;
-	const session = { userId: teamId, username: teamId, roles: ["admin"], mustChangePassword: false, currentTeamId: teamId } as never;
-	const node = (name: string, isDefault: boolean) => ({ name, driver: "LOCAL" as const, basePath: `/srv/vch-test/${teamId}/${name}`, isDefault });
+  const teamId = `sdef-${randomUUID().slice(0, 8)}`;
+  const session = { userId: teamId, username: teamId, roles: ["admin"], mustChangePassword: false, currentTeamId: teamId } as never;
+  const node = (name: string, isDefault: boolean) => ({ name, driver: "LOCAL" as const, basePath: `/srv/vch-test/${teamId}/${name}`, isDefault });
 
-	beforeAll(async () => {
-		assertDisposableTestDatabase();
-		await prisma.team.create({ data: { id: teamId, slug: teamId, name: teamId } });
-		await prisma.storageNode.create({ data: { ...node("original", true), teamId } });
-	});
+  beforeAll(async () => {
+    assertDisposableTestDatabase();
+    await prisma.team.create({ data: { id: teamId, slug: teamId, name: teamId } });
+    await prisma.storageNode.create({ data: { ...node("original", true), teamId } });
+  });
 
-	const defaults = async () => prisma.storageNode.count({ where: { teamId, isDefault: true } });
+  const defaults = async () => prisma.storageNode.count({ where: { teamId, isDefault: true } });
 
-	it("keeps one default when two default nodes are created at once", async () => {
-		for (let round = 0; round < 4; round++) {
-			await Promise.all([
-				createStorageNode(node(`a${round}`, true) as never, session),
-				createStorageNode(node(`b${round}`, true) as never, session),
-			]);
-			expect(await defaults()).toBe(1);
-		}
-	});
+  it("keeps one default when two default nodes are created at once", async () => {
+    for (let round = 0; round < 4; round++) {
+      await Promise.all([
+        createStorageNode(node(`a${round}`, true) as never, session),
+        createStorageNode(node(`b${round}`, true) as never, session),
+      ]);
+      expect(await defaults()).toBe(1);
+    }
+  });
 
-	it("keeps one default when two nodes are made the default at once", async () => {
-		const rows = await prisma.storageNode.findMany({ where: { teamId, isDefault: false }, select: { id: true }, take: 2 });
-		for (let round = 0; round < 4; round++) {
-			await Promise.all(rows.map((row) => updateStorageNode({ storageNodeId: row.id, isDefault: true } as never, session)));
-			expect(await defaults()).toBe(1);
-		}
-	});
+  it("keeps one default when two nodes are made the default at once", async () => {
+    const rows = await prisma.storageNode.findMany({ where: { teamId, isDefault: false }, select: { id: true }, take: 2 });
+    for (let round = 0; round < 4; round++) {
+      await Promise.all(rows.map((row) => updateStorageNode({ storageNodeId: row.id, isDefault: true } as never, session)));
+      expect(await defaults()).toBe(1);
+    }
+  });
 });

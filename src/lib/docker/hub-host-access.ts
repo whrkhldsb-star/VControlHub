@@ -10,10 +10,10 @@ import { ForbiddenError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 
 export function mayUseHubHostDocker(session: SessionPayload | null): boolean {
-	return Boolean(session && isGlobalTeamManager(session));
+  return Boolean(session && isGlobalTeamManager(session));
 }
 
 /** 403 rather than 404: the hub host is no record whose existence could leak, and the caller should pick a server. */
 export function assertHubHostDockerAccess(session: SessionPayload | null): void {
-	if (!mayUseHubHostDocker(session)) throw new ForbiddenError(t("backend.docker.hubHostRequiresPlatformManager"));
+  if (!mayUseHubHostDocker(session)) throw new ForbiddenError(t("backend.docker.hubHostRequiresPlatformManager"));
 }

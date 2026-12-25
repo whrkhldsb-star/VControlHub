@@ -13,25 +13,25 @@ type Translate = (key: string, vars?: Record<string, string | number>) => string
  * module: the dashboard names the newest open incident the same way on the server.
  */
 export function incidentTitle(incident: Pick<AlertIncident, "title" | "serverName" | "metric">, t: Translate): string {
-	const metric = knownLabel(t, `alertRulesPage.createForm.metric.${incident.metric}`);
-	return metric === null ? incident.title : t("alertRulesPage.incidents.itemTitle", { server: incident.serverName, metric });
+  const metric = knownLabel(t, `alertRulesPage.createForm.metric.${incident.metric}`);
+  return metric === null ? incident.title : t("alertRulesPage.incidents.itemTitle", { server: incident.serverName, metric });
 }
 
 export function incidentDetail(
-	incident: Pick<AlertIncident, "message" | "metric" | "ruleName" | "operator" | "threshold" | "value">,
-	t: Translate,
+  incident: Pick<AlertIncident, "message" | "metric" | "ruleName" | "operator" | "threshold" | "value">,
+  t: Translate,
 ): string {
-	if (incident.metric === "server_offline") return t("alertRulesPage.incidents.detailOffline", { rule: incident.ruleName ?? "" });
-	// Which services and what is wrong with each: the sentence the rule stored, not a count beside its threshold.
-	if (incident.metric === "service_down") return incident.message;
-	if (knownLabel(t, `alertRulesPage.createForm.metric.${incident.metric}`) === null) {
-		const { message: notification, ruleName } = incident;
-		return ruleName && !notification.includes(ruleName) ? `${ruleName} · ${notification}` : notification;
-	}
-	return t("alertRulesPage.incidents.detail", {
-		rule: incident.ruleName ?? "",
-		operator: alertOperatorSign(incident.operator),
-		threshold: alertValueText(incident.metric, incident.threshold, t),
-		value: alertValueText(incident.metric, incident.value, t),
-	});
+  if (incident.metric === "server_offline") return t("alertRulesPage.incidents.detailOffline", { rule: incident.ruleName ?? "" });
+  // Which services and what is wrong with each: the sentence the rule stored, not a count beside its threshold.
+  if (incident.metric === "service_down") return incident.message;
+  if (knownLabel(t, `alertRulesPage.createForm.metric.${incident.metric}`) === null) {
+    const { message: notification, ruleName } = incident;
+    return ruleName && !notification.includes(ruleName) ? `${ruleName} · ${notification}` : notification;
+  }
+  return t("alertRulesPage.incidents.detail", {
+    rule: incident.ruleName ?? "",
+    operator: alertOperatorSign(incident.operator),
+    threshold: alertValueText(incident.metric, incident.threshold, t),
+    value: alertValueText(incident.metric, incident.value, t),
+  });
 }

@@ -23,15 +23,15 @@ const REFRESH_MS = 60_000;
  * has (the built-in defaults before the first successful read).
  */
 export async function syncBackgroundCopyLocale(): Promise<void> {
-	try {
-		const row = await prisma.setting.findUnique({ where: { key: "platform.defaultLocale" }, select: { value: true } });
-		// As the pages read it: anything but "en" is the built-in default.
-		setBackgroundCopyLocale(row?.value === "en" ? "en" : "zh");
-	} catch (error) {
-		logger.warn("platform default language could not be read; keeping the current one", {
-			error: error instanceof Error ? error.message : String(error),
-		});
-	}
+  try {
+    const row = await prisma.setting.findUnique({ where: { key: "platform.defaultLocale" }, select: { value: true } });
+    // As the pages read it: anything but "en" is the built-in default.
+    setBackgroundCopyLocale(row?.value === "en" ? "en" : "zh");
+  } catch (error) {
+    logger.warn("platform default language could not be read; keeping the current one", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
 }
 
 /**
@@ -39,10 +39,10 @@ export async function syncBackgroundCopyLocale(): Promise<void> {
  * process without a restart. Returns the function that stops it.
  */
 export async function startBackgroundCopyLocaleSync(): Promise<() => void> {
-	await syncBackgroundCopyLocale();
-	const timer = setInterval(() => void syncBackgroundCopyLocale(), REFRESH_MS);
-	timer.unref?.();
-	return () => clearInterval(timer);
+  await syncBackgroundCopyLocale();
+  const timer = setInterval(() => void syncBackgroundCopyLocale(), REFRESH_MS);
+  timer.unref?.();
+  return () => clearInterval(timer);
 }
 
 /**
@@ -53,6 +53,6 @@ export async function startBackgroundCopyLocaleSync(): Promise<() => void> {
  * worker's does; they were worded in the language of whoever clicked.
  */
 export async function withPlatformCopyLocale<T>(action: () => Promise<T>): Promise<T> {
-	const { locale } = await getPlatformDefaults();
-	return withApiCopyLocale(locale, action);
+  const { locale } = await getPlatformDefaults();
+  return withApiCopyLocale(locale, action);
 }

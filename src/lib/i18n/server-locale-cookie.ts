@@ -4,11 +4,11 @@ import { isLocale, LOCALE_COOKIE_NAME, type Locale } from "./core";
 // Next can bundle instrumentation and page handlers separately. Share only
 // the reader across bundles; a request's own language stays request-local.
 const server = globalThis as typeof globalThis & {
-	__vcontrolhubDefaultLocale?: () => Promise<Locale>;
+  __vcontrolhubDefaultLocale?: () => Promise<Locale>;
 };
 
 export function registerDefaultLocaleReader(read: () => Promise<Locale>): void {
-	server.__vcontrolhubDefaultLocale = read;
+  server.__vcontrolhubDefaultLocale = read;
 }
 
 /**
@@ -26,15 +26,15 @@ export function registerDefaultLocaleReader(read: () => Promise<Locale>): void {
  * Otherwise (a page): the locale cookie, then the platform default.
  */
 export async function getServerLocale(): Promise<Locale> {
-	const settled = currentCopyLocale();
-	if (settled) return settled;
-	try {
-		const { cookies } = await import("next/headers");
-		const store = await cookies();
-		const cookie = store.get(LOCALE_COOKIE_NAME)?.value;
-		if (isLocale(cookie)) return cookie;
-		return await server.__vcontrolhubDefaultLocale?.() ?? "zh";
-	} catch {
-		return "zh";
-	}
+  const settled = currentCopyLocale();
+  if (settled) return settled;
+  try {
+    const { cookies } = await import("next/headers");
+    const store = await cookies();
+    const cookie = store.get(LOCALE_COOKIE_NAME)?.value;
+    if (isLocale(cookie)) return cookie;
+    return await server.__vcontrolhubDefaultLocale?.() ?? "zh";
+  } catch {
+    return "zh";
+  }
 }

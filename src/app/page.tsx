@@ -7,11 +7,11 @@ import { DashboardContent } from "./dashboard-content";
 export const dynamic = "force-dynamic";
 
 export default async function Home() {
-	// Visitors land on the public status board when an administrator opened
-	// it; otherwise (and on any read failure) on the sign-in page as before.
-	if (!(await getCurrentSession())) {
-		const site = await loadPublicSite().catch(() => null);
-		redirect(site?.enabled ? "/status" : "/login?next=%2F");
-	}
-	return DashboardContent({ sessionPath: "/" });
+  // Visitors land on the public status board when an administrator opened
+  // it; otherwise (and on any read failure) on the sign-in page as before.
+  if (!(await getCurrentSession())) {
+    const site = await loadPublicSite().catch(() => null);
+    redirect(site?.enabled ? "/status" : "/login?next=%2F");
+  }
+  return DashboardContent({ sessionPath: "/" });
 }

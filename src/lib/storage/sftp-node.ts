@@ -8,17 +8,17 @@ import { t } from "@/lib/i18n/service-translations";
 import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
 
 const SFTP_NODE_SELECT = {
-	id: true,
-	name: true,
-	driver: true,
-	basePath: true,
-	host: true,
-	port: true,
-	username: true,
-	teamId: true,
-	hostKeySha256: true,
-	serverId: true,
-	server: { select: SSH_CONNECTION_SERVER_SELECT },
+  id: true,
+  name: true,
+  driver: true,
+  basePath: true,
+  host: true,
+  port: true,
+  username: true,
+  teamId: true,
+  hostKeySha256: true,
+  serverId: true,
+  server: { select: SSH_CONNECTION_SERVER_SELECT },
 } as const;
 
 type TeamSession = Pick<SessionPayload, "userId" | "roles" | "currentTeamId">;
@@ -32,21 +32,21 @@ type TeamSession = Pick<SessionPayload, "userId" | "roles" | "currentTeamId">;
  * the node id is known to be pre-scoped.
  */
 export async function getSftpNodeConnection(
-	nodeId: string,
-	session?: TeamSession | null,
+  nodeId: string,
+  session?: TeamSession | null,
 ) {
-	const node = await prisma.storageNode.findFirst({
-		where: {
-			id: nodeId,
-			...(session ? teamWhere(session) : {}),
-		},
-		select: SFTP_NODE_SELECT,
-	});
-	if (!node) throw new NotFoundError(t("backend.storage.nodeNotFoundShort"));
-	if (findStorageDriverCapabilities(node.driver)?.serverBinding !== "ssh") throw new ValidationError(t("backend.storage.notSftpNode"));
-	try {
-		return { node, credentials: resolveStorageSshCredentials(node) };
-	} catch (error) {
-		throw new ValidationError(error instanceof Error ? error.message : "Missing remote host address or connection credentials, cannot connect");
-	}
+  const node = await prisma.storageNode.findFirst({
+    where: {
+      id: nodeId,
+      ...(session ? teamWhere(session) : {}),
+    },
+    select: SFTP_NODE_SELECT,
+  });
+  if (!node) throw new NotFoundError(t("backend.storage.nodeNotFoundShort"));
+  if (findStorageDriverCapabilities(node.driver)?.serverBinding !== "ssh") throw new ValidationError(t("backend.storage.notSftpNode"));
+  try {
+    return { node, credentials: resolveStorageSshCredentials(node) };
+  } catch (error) {
+    throw new ValidationError(error instanceof Error ? error.message : "Missing remote host address or connection credentials, cannot connect");
+  }
 }

@@ -14,24 +14,24 @@ const transferServerSchema = z.object({ teamId: z.string().trim().min(1).max(64)
  * opens, so the blockers are listed with where to resolve them before anything is confirmed.
  */
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
-	return withApiRoute(
-		request,
-		{ permission: "team:manage", rateLimit: GENERAL_READ_LIMIT },
-		async ({ session }) => {
-			const { id } = await params;
-			return jsonResponse(await previewServerTransfer(id, session));
-		},
-	);
+  return withApiRoute(
+    request,
+    { permission: "team:manage", rateLimit: GENERAL_READ_LIMIT },
+    async ({ session }) => {
+      const { id } = await params;
+      return jsonResponse(await previewServerTransfer(id, session));
+    },
+  );
 }
 
 /** Move a server, with its storage and history, to another customer. */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
-	return withApiRoute(
-		request,
-		{ permission: "team:manage", rateLimit: GENERAL_WRITE_LIMIT, bodySchema: transferServerSchema },
-		async ({ session, body }) => {
-			const { id } = await params;
-			return jsonResponse({ success: true, ...(await transferServerToCustomer(id, body.teamId, session, body)) });
-		},
-	);
+  return withApiRoute(
+    request,
+    { permission: "team:manage", rateLimit: GENERAL_WRITE_LIMIT, bodySchema: transferServerSchema },
+    async ({ session, body }) => {
+      const { id } = await params;
+      return jsonResponse({ success: true, ...(await transferServerToCustomer(id, body.teamId, session, body)) });
+    },
+  );
 }

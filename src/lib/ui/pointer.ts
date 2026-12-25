@@ -3,5 +3,5 @@
  * change its main pointer while a page is open). False on the server and in browsers without `matchMedia`.
  */
 export function isTouchScreen(): boolean {
-	return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
+  return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
 }

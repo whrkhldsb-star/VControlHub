@@ -35,31 +35,31 @@ const SESSION_ID = /^c[a-z0-9]{20,40}$/;
 const REMOVABLE_STATUSES = new Set(["COMPLETED", "CANCELLED"]);
 
 export async function sweepOrphanedUploadStaging(now = Date.now()): Promise<{ directories: number; files: number }> {
-	const root = uploadTmpDir();
-	const entries = await readdir(root, { withFileTypes: true }).catch(() => []);
-	const oldSessionDirectories: string[] = [];
-	let files = 0;
-	for (const entry of entries) {
-		const target = path.join(root, entry.name);
-		const age = await stat(target).then((info) => now - info.mtimeMs, () => null);
-		if (age === null) continue;
-		if (entry.isDirectory()) {
-			if (SESSION_ID.test(entry.name) && age >= ORPHAN_DIRECTORY_GRACE_MS) oldSessionDirectories.push(entry.name);
-		} else if (entry.isFile() && isStagedFile(entry.name) && age >= STALE_FILE_MS) {
-			if (await rm(target, { force: true }).then(() => true, () => false)) files += 1;
-		}
-	}
+  const root = uploadTmpDir();
+  const entries = await readdir(root, { withFileTypes: true }).catch(() => []);
+  const oldSessionDirectories: string[] = [];
+  let files = 0;
+  for (const entry of entries) {
+    const target = path.join(root, entry.name);
+    const age = await stat(target).then((info) => now - info.mtimeMs, () => null);
+    if (age === null) continue;
+    if (entry.isDirectory()) {
+      if (SESSION_ID.test(entry.name) && age >= ORPHAN_DIRECTORY_GRACE_MS) oldSessionDirectories.push(entry.name);
+    } else if (entry.isFile() && isStagedFile(entry.name) && age >= STALE_FILE_MS) {
+      if (await rm(target, { force: true }).then(() => true, () => false)) files += 1;
+    }
+  }
 
-	let directories = 0;
-	for (let start = 0; start < oldSessionDirectories.length; start += SESSION_LOOKUP_BATCH) {
-		const ids = oldSessionDirectories.slice(start, start + SESSION_LOOKUP_BATCH);
-		const rows = await prisma.mediaUploadSession.findMany({ where: { id: { in: ids } }, select: { id: true, status: true } });
-		const statusOf = new Map(rows.map((row) => [row.id, row.status as string]));
-		for (const id of ids) {
-			const status = statusOf.get(id);
-			if (status !== undefined && !REMOVABLE_STATUSES.has(status)) continue;
-			if (await rm(path.join(root, id), { recursive: true, force: true }).then(() => true, () => false)) directories += 1;
-		}
-	}
-	return { directories, files };
+  let directories = 0;
+  for (let start = 0; start < oldSessionDirectories.length; start += SESSION_LOOKUP_BATCH) {
+    const ids = oldSessionDirectories.slice(start, start + SESSION_LOOKUP_BATCH);
+    const rows = await prisma.mediaUploadSession.findMany({ where: { id: { in: ids } }, select: { id: true, status: true } });
+    const statusOf = new Map(rows.map((row) => [row.id, row.status as string]));
+    for (const id of ids) {
+      const status = statusOf.get(id);
+      if (status !== undefined && !REMOVABLE_STATUSES.has(status)) continue;
+      if (await rm(path.join(root, id), { recursive: true, force: true }).then(() => true, () => false)) directories += 1;
+    }
+  }
+  return { directories, files };
 }

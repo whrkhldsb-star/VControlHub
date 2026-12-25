@@ -12,9 +12,9 @@
  *     spreadsheets render as literal text and never evaluate.
  */
 export function csvCell(value: unknown): string {
-	const text = value == null ? "" : String(value);
-	const guarded = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
-	return /[",\r\n]/.test(guarded)
-		? `"${guarded.replaceAll('"', '""')}"`
-		: guarded;
+  const text = value == null ? "" : String(value);
+  const guarded = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+  return /[",\r\n]/.test(guarded)
+    ? `"${guarded.replaceAll('"', '""')}"`
+    : guarded;
 }

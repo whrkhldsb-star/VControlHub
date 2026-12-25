@@ -7,11 +7,11 @@ import { useI18n } from "@/lib/i18n/use-locale";
 
 /** The browser and the system of a device in the reader's language: "Chrome · Windows"; an unknown one says so. */
 export function useDeviceName() {
-	const { t } = useI18n();
-	return useCallback((device: DeviceLabel) => t("accountSecurity.devices.name", {
-		browser: t(`accountSecurity.devices.browser.${device.browser ?? "unknown"}`),
-		system: t(`accountSecurity.devices.system.${device.system ?? "unknown"}`),
-	}), [t]);
+  const { t } = useI18n();
+  return useCallback((device: DeviceLabel) => t("accountSecurity.devices.name", {
+    browser: t(`accountSecurity.devices.browser.${device.browser ?? "unknown"}`),
+    system: t(`accountSecurity.devices.system.${device.system ?? "unknown"}`),
+  }), [t]);
 }
 
 /**
@@ -19,10 +19,10 @@ export function useDeviceName() {
  * of what it calls itself, which says more than two unknowns.
  */
 export function useClientName() {
-	const deviceName = useDeviceName();
-	return useCallback((userAgent: string | null) => {
-		if (!userAgent) return null;
-		const device = describeUserAgent(userAgent);
-		return device.browser || device.system ? deviceName(device) : userAgent.trim().split(/\s/, 1)[0] || null;
-	}, [deviceName]);
+  const deviceName = useDeviceName();
+  return useCallback((userAgent: string | null) => {
+    if (!userAgent) return null;
+    const device = describeUserAgent(userAgent);
+    return device.browser || device.system ? deviceName(device) : userAgent.trim().split(/\s/, 1)[0] || null;
+  }, [deviceName]);
 }

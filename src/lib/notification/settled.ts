@@ -26,34 +26,34 @@ const INCIDENT_LINK = incidentUrl("");
 const REQUEST_ID = Prisma.sql`COALESCE(n."messageParams"->>'requestId', substring(n."actionUrl" FROM 'requestId=([^&#]+)'))`;
 
 const ALERT_SETTLED = Prisma.sql`(n.type = 'server_alert' AND starts_with(COALESCE(n."actionUrl", ''), ${INCIDENT_LINK})
-	AND (NOT EXISTS (SELECT 1 FROM alert_incidents i WHERE i.id = substr(n."actionUrl", ${INCIDENT_LINK.length + 1}::int) AND i.status = 'OPEN')
-		OR EXISTS (SELECT 1 FROM notifications later WHERE later."userId" = n."userId" AND later.type = 'server_alert'
-			AND later."actionUrl" = n."actionUrl" AND later."createdAt" > n."createdAt")))`;
+  AND (NOT EXISTS (SELECT 1 FROM alert_incidents i WHERE i.id = substr(n."actionUrl", ${INCIDENT_LINK.length + 1}::int) AND i.status = 'OPEN')
+    OR EXISTS (SELECT 1 FROM notifications later WHERE later."userId" = n."userId" AND later.type = 'server_alert'
+      AND later."actionUrl" = n."actionUrl" AND later."createdAt" > n."createdAt")))`;
 const REQUEST_SETTLED = Prisma.sql`(${REQUEST_ID} IS NOT NULL AND ((n.type = 'command_pending' AND NOT EXISTS (SELECT 1 FROM command_requests c WHERE c.id = ${REQUEST_ID} AND c.status = 'PENDING_APPROVAL'))
-	OR (n.type = 'command_approved' AND NOT EXISTS (SELECT 1 FROM command_requests c WHERE c.id = ${REQUEST_ID} AND c.status IN ('PENDING_APPROVAL', 'APPROVED', 'RUNNING', 'CANCELLING')))))`;
+  OR (n.type = 'command_approved' AND NOT EXISTS (SELECT 1 FROM command_requests c WHERE c.id = ${REQUEST_ID} AND c.status IN ('PENDING_APPROVAL', 'APPROVED', 'RUNNING', 'CANCELLING')))))`;
 
 const NAMELESS_REQUEST_DAYS = 30;
 const namelessRequestSettled = () => Prisma.sql`(n.type IN ('command_pending', 'command_approved') AND ${REQUEST_ID} IS NULL
-	AND n."createdAt" < ${new Date(Date.now() - NAMELESS_REQUEST_DAYS * 86_400_000)})`;
+  AND n."createdAt" < ${new Date(Date.now() - NAMELESS_REQUEST_DAYS * 86_400_000)})`;
 
 async function markSettled(settled: Prisma.Sql): Promise<number> {
-	const rows = await prisma.$queryRaw<{ userId: string }[]>`UPDATE notifications n SET "isRead" = true WHERE NOT n."isRead" AND ${settled} RETURNING n."userId"`;
-	for (const userId of new Set(rows.map((row) => row.userId))) pushUnreadCount(userId);
-	return rows.length;
+  const rows = await prisma.$queryRaw<{ userId: string }[]>`UPDATE notifications n SET "isRead" = true WHERE NOT n."isRead" AND ${settled} RETURNING n."userId"`;
+  for (const userId of new Set(rows.map((row) => row.userId))) pushUnreadCount(userId);
+  return rows.length;
 }
 
 /** Right after an incident closed, escalated or was taken over, or a request was decided or ended. A failure here holds nothing up. */
 export async function settleNotices(about: { incidentId: string } | { commandRequestId: string }): Promise<void> {
-	try {
-		await markSettled("incidentId" in about
-			? Prisma.sql`n."actionUrl" = ${incidentUrl(about.incidentId)} AND ${ALERT_SETTLED}`
-			: Prisma.sql`n.type IN ('command_pending', 'command_approved') AND ${REQUEST_ID} = ${about.commandRequestId} AND ${REQUEST_SETTLED}`);
-	} catch (error) {
-		logger.warn("could not settle the notices of a closed matter; the maintenance does", { ...about, error: error instanceof Error ? error.message : String(error) });
-	}
+  try {
+    await markSettled("incidentId" in about
+      ? Prisma.sql`n."actionUrl" = ${incidentUrl(about.incidentId)} AND ${ALERT_SETTLED}`
+      : Prisma.sql`n.type IN ('command_pending', 'command_approved') AND ${REQUEST_ID} = ${about.commandRequestId} AND ${REQUEST_SETTLED}`);
+  } catch (error) {
+    logger.warn("could not settle the notices of a closed matter; the maintenance does", { ...about, error: error instanceof Error ? error.message : String(error) });
+  }
 }
 
 /** Whatever was settled without passing by here (a deleted rule, a process that ended), and rows of earlier releases. */
 export function settleAllNotices(): Promise<number> {
-	return markSettled(Prisma.sql`(n.type IN (${Prisma.join([...GOOD_NEWS])}) OR ${ALERT_SETTLED} OR ${REQUEST_SETTLED} OR ${namelessRequestSettled()})`);
+  return markSettled(Prisma.sql`(n.type IN (${Prisma.join([...GOOD_NEWS])}) OR ${ALERT_SETTLED} OR ${REQUEST_SETTLED} OR ${namelessRequestSettled()})`);
 }

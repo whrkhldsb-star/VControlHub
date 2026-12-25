@@ -22,14 +22,14 @@ const fail = (message) => { console.error(`\nship: ${message}`); process.exit(1)
 
 /** GitHub does not answer every question at once: ten minutes of waiting are not lost to one that failed. */
 async function gh(...args) {
-	for (let attempt = 1; ; attempt++) {
-		try {
-			return execFileSync("gh", args, { encoding: "utf8", maxBuffer: 1 << 28, stdio: ["ignore", "pipe", "pipe"] });
-		} catch (error) {
-			if (attempt === 5) throw error;
-			await delay(attempt * 5_000);
-		}
-	}
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return execFileSync("gh", args, { encoding: "utf8", maxBuffer: 1 << 28, stdio: ["ignore", "pipe", "pipe"] });
+    } catch (error) {
+      if (attempt === 5) throw error;
+      await delay(attempt * 5_000);
+    }
+  }
 }
 const ask = async (path) => JSON.parse(await gh("api", path));
 
@@ -38,8 +38,8 @@ const PATIENCE_MS = 100_000;
 
 /** Ends a shell command with everything it started. */
 function stop(child) {
-	if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
-	else process.kill(-child.pid, "SIGTERM");
+  if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
+  else process.kill(-child.pid, "SIGTERM");
 }
 
 /**
@@ -47,22 +47,22 @@ function stop(child) {
  * output that the machine failed, not the change.
  */
 function here(title, command, blameless = () => false) {
-	const from = Date.now();
-	return new Promise((resolve) => {
-		const child = spawn(command, { shell: true, detached: process.platform !== "win32" });
-		let output = "", left = false;
-		const patience = hereOnly ? undefined : setTimeout(() => { left = true; stop(child); }, PATIENCE_MS);
-		for (const stream of [child.stdout, child.stderr]) stream.on("data", (chunk) => { output += chunk; });
-		child.on("close", (code) => {
-			clearTimeout(patience);
-			left ||= code !== 0 && !hereOnly && blameless(output);
-			const passed = left || code === 0;
-			console.log(`  ${left ? "left  " : passed ? "ok    " : "FAILED"} ${title} (${Math.round((Date.now() - from) / 1000)} s${left ? ", GitHub checks it" : ""})`);
-			if (!passed) console.log(output.trim().split(/\r?\n/).slice(-60).join("\n"));
-			else for (const line of output.split("\n")) if (line.trimStart().startsWith("warning: ")) console.log(`         ${line.trim()}`);
-			resolve(passed);
-		});
-	});
+  const from = Date.now();
+  return new Promise((resolve) => {
+    const child = spawn(command, { shell: true, detached: process.platform !== "win32" });
+    let output = "", left = false;
+    const patience = hereOnly ? undefined : setTimeout(() => { left = true; stop(child); }, PATIENCE_MS);
+    for (const stream of [child.stdout, child.stderr]) stream.on("data", (chunk) => { output += chunk; });
+    child.on("close", (code) => {
+      clearTimeout(patience);
+      left ||= code !== 0 && !hereOnly && blameless(output);
+      const passed = left || code === 0;
+      console.log(`  ${left ? "left  " : passed ? "ok    " : "FAILED"} ${title} (${Math.round((Date.now() - from) / 1000)} s${left ? ", GitHub checks it" : ""})`);
+      if (!passed) console.log(output.trim().split(/\r?\n/).slice(-60).join("\n"));
+      else for (const line of output.split("\n")) if (line.trimStart().startsWith("warning: ")) console.log(`         ${line.trim()}`);
+      resolve(passed);
+    });
+  });
 }
 
 /** Vitest gives a worker one minute to start, and no setting changes that. */
@@ -70,8 +70,8 @@ const workerNeverStarted = (output) => /Timeout (waiting for worker|starting)/.t
 
 /** The tests that were changed and those that stand beside a changed file, in its folder or in `__tests__` there. */
 export function testsBeside(changed, tests) {
-	const folders = new Set(changed.map((file) => dirname(file)));
-	return tests.filter((file) => changed.includes(file) || folders.has(dirname(file).replace(/\/__tests__$/, "")));
+  const folders = new Set(changed.map((file) => dirname(file)));
+  return tests.filter((file) => changed.includes(file) || folders.has(dirname(file).replace(/\/__tests__$/, "")));
 }
 
 /**
@@ -79,21 +79,21 @@ export function testsBeside(changed, tests) {
  * first, which alone takes longer.)
  */
 async function nearbyTests(changed) {
-	const files = testsBeside(changed, git("ls-files", "*.test.ts", "*.test.tsx").split("\n").filter((file) => existsSync(file)));
-	if (files.length === 0) return true;
-	if (files.length > 150) {
-		console.log(`  ${files.length} test files stand beside what changed: they run on GitHub`);
-		return true;
-	}
-	return here(`${files.length} test files beside what changed`, `npx vitest run ${files.map((file) => `"${file}"`).join(" ")} --maxWorkers=75%`, workerNeverStarted);
+  const files = testsBeside(changed, git("ls-files", "*.test.ts", "*.test.tsx").split("\n").filter((file) => existsSync(file)));
+  if (files.length === 0) return true;
+  if (files.length > 150) {
+    console.log(`  ${files.length} test files stand beside what changed: they run on GitHub`);
+    return true;
+  }
+  return here(`${files.length} test files beside what changed`, `npx vitest run ${files.map((file) => `"${file}"`).join(" ")} --maxWorkers=75%`, workerNeverStarted);
 }
 
 /** The lines of a job's log that say why it failed. */
 async function reasons(jobId, repository) {
-	const log = (await gh("api", "--allow-escape-sequences", `repos/${repository}/actions/jobs/${jobId}/logs`))
-		.split(/\r?\n/).map((line) => line.replace(/^\S+Z /, "").replace(/\u001b\[[0-9;]*m/g, ""));
-	const told = log.filter((line) => /^\s*FAIL\s|##\[error\]|heap out of memory|^\s*\d+\) \[(chromium|firefox|webkit)\]|error TS\d+/.test(line));
-	return [...new Set((told.length ? told : log.slice(-15)).map((line) => `    ${line.trim().slice(0, 240)}`))].slice(0, 25);
+  const log = (await gh("api", "--allow-escape-sequences", `repos/${repository}/actions/jobs/${jobId}/logs`))
+    .split(/\r?\n/).map((line) => line.replace(/^\S+Z /, "").replace(/\u001b\[[0-9;]*m/g, ""));
+  const told = log.filter((line) => /^\s*FAIL\s|##\[error\]|heap out of memory|^\s*\d+\) \[(chromium|firefox|webkit)\]|error TS\d+/.test(line));
+  return [...new Set((told.length ? told : log.slice(-15)).map((line) => `    ${line.trim().slice(0, 240)}`))].slice(0, 25);
 }
 
 const runsOf = async (repository, commit) => (await ask(`repos/${repository}/actions/workflows/ci.yml/runs?head_sha=${commit}&event=push`)).workflow_runs;
@@ -106,80 +106,80 @@ export const endedBadly = (runs) => new Set(runs.filter((run) => run.status === 
 export const runToFollow = (runs, old) => runs.find((run) => !old.has(run.id));
 
 async function findRun(repository, commit, old) {
-	for (let attempt = 0; attempt < 60; attempt++) {
-		const run = runToFollow(await runsOf(repository, commit), old);
-		if (run) return run;
-		await delay(3_000);
-	}
-	return fail("GitHub started no CI run for this commit within three minutes.");
+  for (let attempt = 0; attempt < 60; attempt++) {
+    const run = runToFollow(await runsOf(repository, commit), old);
+    if (run) return run;
+    await delay(3_000);
+  }
+  return fail("GitHub started no CI run for this commit within three minutes.");
 }
 
 async function follow(repository, run) {
-	console.log(`ship: on GitHub, ${run.html_url}`);
-	const told = new Set();
-	for (;;) {
-		const { jobs } = await ask(`repos/${repository}/actions/runs/${run.id}/jobs?per_page=100`);
-		for (const job of jobs.filter((one) => one.status === "completed" && !told.has(one.id))) {
-			told.add(job.id);
-			if (job.conclusion === "skipped") continue;
-			console.log(`  ${job.conclusion === "success" ? "ok    " : "FAILED"} ${job.name} (${Math.round((Date.parse(job.completed_at) - Date.parse(job.started_at)) / 1000)} s)`);
-			if (job.conclusion !== "success") for (const line of await reasons(job.id, repository)) console.log(line);
-		}
-		const { status, conclusion } = await ask(`repos/${repository}/actions/runs/${run.id}`);
-		if (status === "completed") return conclusion;
-		await delay(10_000);
-	}
+  console.log(`ship: on GitHub, ${run.html_url}`);
+  const told = new Set();
+  for (;;) {
+    const { jobs } = await ask(`repos/${repository}/actions/runs/${run.id}/jobs?per_page=100`);
+    for (const job of jobs.filter((one) => one.status === "completed" && !told.has(one.id))) {
+      told.add(job.id);
+      if (job.conclusion === "skipped") continue;
+      console.log(`  ${job.conclusion === "success" ? "ok    " : "FAILED"} ${job.name} (${Math.round((Date.parse(job.completed_at) - Date.parse(job.started_at)) / 1000)} s)`);
+      if (job.conclusion !== "success") for (const line of await reasons(job.id, repository)) console.log(line);
+    }
+    const { status, conclusion } = await ask(`repos/${repository}/actions/runs/${run.id}`);
+    if (status === "completed") return conclusion;
+    await delay(10_000);
+  }
 }
 
 /** Tests that needed a second try do not stop a change, but each is a lead: they are listed at the end. */
 async function secondTries(repository, commit) {
-	const { check_runs: checks } = await ask(`repos/${repository}/commits/${commit}/check-runs?per_page=100`);
-	const notes = [];
-	for (const check of checks.filter((one) => one.output.annotations_count > 0)) notes.push(...await ask(`repos/${repository}/check-runs/${check.id}/annotations`));
-	return notes.map((note) => note.message).filter((message) => message.startsWith("Passed only on the second try"));
+  const { check_runs: checks } = await ask(`repos/${repository}/commits/${commit}/check-runs?per_page=100`);
+  const notes = [];
+  for (const check of checks.filter((one) => one.output.annotations_count > 0)) notes.push(...await ask(`repos/${repository}/check-runs/${check.id}/annotations`));
+  return notes.map((note) => note.message).filter((message) => message.startsWith("Passed only on the second try"));
 }
 
 async function main() {
-	if (git("status", "--porcelain")) fail("commit or remove your changes first.");
-	git("fetch", "--quiet", "origin", "main");
-	const commit = git("rev-parse", "HEAD"), base = git("rev-parse", "origin/main");
-	if (commit === base) fail("main is at this commit already.");
-	if (git("merge-base", "HEAD", "origin/main") !== base) fail("main has moved on: rebase onto origin/main first.");
+  if (git("status", "--porcelain")) fail("commit or remove your changes first.");
+  git("fetch", "--quiet", "origin", "main");
+  const commit = git("rev-parse", "HEAD"), base = git("rev-parse", "origin/main");
+  if (commit === base) fail("main is at this commit already.");
+  if (git("merge-base", "HEAD", "origin/main") !== base) fail("main has moved on: rebase onto origin/main first.");
 
-	const changed = git("diff", "--name-only", "--no-renames", "origin/main...HEAD").split("\n").filter(Boolean);
-	console.log("ship: on this machine");
-	const results = await Promise.all([
-		here("rules and generated files", "npm run -s check:static"),
-		...(changed.every((file) => DOCUMENT.test(file)) ? [] : [
-			here("types", "npm run -s typecheck -- --incremental --tsBuildInfoFile .cache/ship.tsbuildinfo"),
-			here("lint", "npx eslint --max-warnings=0 --cache --cache-strategy content --cache-location .cache/eslint/"),
-			nearbyTests(changed),
-		]),
-	]);
-	if (!results.every(Boolean)) fail("nothing was pushed.");
-	if (hereOnly) process.exit(0);
+  const changed = git("diff", "--name-only", "--no-renames", "origin/main...HEAD").split("\n").filter(Boolean);
+  console.log("ship: on this machine");
+  const results = await Promise.all([
+    here("rules and generated files", "npm run -s check:static"),
+    ...(changed.every((file) => DOCUMENT.test(file)) ? [] : [
+      here("types", "npm run -s typecheck -- --incremental --tsBuildInfoFile .cache/ship.tsbuildinfo"),
+      here("lint", "npx eslint --max-warnings=0 --cache --cache-strategy content --cache-location .cache/eslint/"),
+      nearbyTests(changed),
+    ]),
+  ]);
+  if (!results.every(Boolean)) fail("nothing was pushed.");
+  if (hereOnly) process.exit(0);
 
-	const repository = JSON.parse(await gh("repo", "view", "--json", "nameWithOwner")).nameWithOwner;
-	const branch = `gate/${commit.slice(0, 12)}`;
-	const old = endedBadly(await runsOf(repository, commit));
-	git("push", "--quiet", "--force", "origin", `${commit}:refs/heads/${branch}`);
-	const conclusion = await follow(repository, await findRun(repository, commit, old));
-	if (conclusion !== "success") {
-		git("push", "--quiet", "origin", "--delete", branch);
-		fail(`CI ended with "${conclusion}". main is unchanged; fix it, commit and ship again.`);
-	}
-	try {
-		git("push", "--quiet", "origin", `${commit}:refs/heads/main`);
-	} catch {
-		git("fetch", "--quiet", "origin", "main");
-		if (git("merge-base", commit, "origin/main") === commit) fail("main has this commit already, together with a later one.");
-		fail(`GitHub did not move main, although CI is green. If somebody was faster, rebase onto origin/main and ship again. The commit is on ${branch}.`);
-	}
-	git("push", "--quiet", "origin", "--delete", branch);
-	console.log(`\nship: main is at ${commit.slice(0, 12)}.`);
-	for (const message of await secondTries(repository, commit)) console.log(`  look at this: ${message}`);
+  const repository = JSON.parse(await gh("repo", "view", "--json", "nameWithOwner")).nameWithOwner;
+  const branch = `gate/${commit.slice(0, 12)}`;
+  const old = endedBadly(await runsOf(repository, commit));
+  git("push", "--quiet", "--force", "origin", `${commit}:refs/heads/${branch}`);
+  const conclusion = await follow(repository, await findRun(repository, commit, old));
+  if (conclusion !== "success") {
+    git("push", "--quiet", "origin", "--delete", branch);
+    fail(`CI ended with "${conclusion}". main is unchanged; fix it, commit and ship again.`);
+  }
+  try {
+    git("push", "--quiet", "origin", `${commit}:refs/heads/main`);
+  } catch {
+    git("fetch", "--quiet", "origin", "main");
+    if (git("merge-base", commit, "origin/main") === commit) fail("main has this commit already, together with a later one.");
+    fail(`GitHub did not move main, although CI is green. If somebody was faster, rebase onto origin/main and ship again. The commit is on ${branch}.`);
+  }
+  git("push", "--quiet", "origin", "--delete", branch);
+  console.log(`\nship: main is at ${commit.slice(0, 12)}.`);
+  for (const message of await secondTries(repository, commit)) console.log(`  look at this: ${message}`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-	await main().catch((error) => fail(`${String(error.stderr || error.message).trim().split("\n")[0]}\nIf GitHub or the network was away, run it again: it goes on with the same CI run.`));
+  await main().catch((error) => fail(`${String(error.stderr || error.message).trim().split("\n")[0]}\nIf GitHub or the network was away, run it again: it goes on with the same CI run.`));
 }

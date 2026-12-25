@@ -24,69 +24,69 @@ export const dynamic = "force-dynamic";
 
 /** Application time, as budgets and the monthly fee sync read it. */
 function currentMonth(): string {
-	return appTimeZoneDateKey().slice(0, 7);
+  return appTimeZoneDateKey().slice(0, 7);
 }
 
 export default async function CostSummaryPage({ searchParams }: { searchParams?: Promise<{ budget?: string; periodStart?: string }> }) {
-	// Admission is cost:read alone, so the sidebar and the dashboard's page map offer the page only to cost readers;
-	// reading servers only adds the link to them below.
-	const session = await requirePagePermission("cost:read", { redirectTo: "/cost-summary" });
-	const canManage = sessionHasPermission(session, "cost:manage");
-	const canReadServers = sessionHasPermission(session, "server:read");
-	const locale = await getServerLocale();
+  // Admission is cost:read alone, so the sidebar and the dashboard's page map offer the page only to cost readers;
+  // reading servers only adds the link to them below.
+  const session = await requirePagePermission("cost:read", { redirectTo: "/cost-summary" });
+  const canManage = sessionHasPermission(session, "cost:manage");
+  const canReadServers = sessionHasPermission(session, "server:read");
+  const locale = await getServerLocale();
 
-	const params = await searchParams;
-	const period = costDateSchema.safeParse(params?.periodStart);
-	const linkedDate = typeof params?.budget === "string" && period.success && period.data.endsWith("-01")
-		&& period.data <= appTimeZoneDateKey() ? zonedDateTimeToDate(period.data + "T12:00") : null;
-	const historical = linkedDate ? await listCostBudgets(linkedDate, session) : [];
-	const selected = historical.find(row => row.id === params?.budget && row.periodStart === params?.periodStart);
-	const month = selected?.periodStart.slice(0, 7) ?? currentMonth();
-	const defaultCurrency: CostCurrency = selected?.currency ?? "CNY";
+  const params = await searchParams;
+  const period = costDateSchema.safeParse(params?.periodStart);
+  const linkedDate = typeof params?.budget === "string" && period.success && period.data.endsWith("-01")
+    && period.data <= appTimeZoneDateKey() ? zonedDateTimeToDate(period.data + "T12:00") : null;
+  const historical = linkedDate ? await listCostBudgets(linkedDate, session) : [];
+  const selected = historical.find(row => row.id === params?.budget && row.periodStart === params?.periodStart);
+  const month = selected?.periodStart.slice(0, 7) ?? currentMonth();
+  const defaultCurrency: CostCurrency = selected?.currency ?? "CNY";
 
-	// Always pass session into team-scoped cost services so SSR matches API
-	// teamWhere (cost:read alone must not hydrate fleet-wide entries/budgets).
-	// The reads are independent — run them concurrently so page TTFB is
-	// the slowest query, not the sum of all of them.
-	const [summary, entries, budgets, billingAccounts] = await Promise.all([
-		summarizeMonth(month, defaultCurrency, session),
-		listCostEntryPage({ limit: 200, month, session }),
-		selected ? historical : listCostBudgets(new Date(), session),
-		listCloudBillingAccounts(session),
-	]);
+  // Always pass session into team-scoped cost services so SSR matches API
+  // teamWhere (cost:read alone must not hydrate fleet-wide entries/budgets).
+  // The reads are independent — run them concurrently so page TTFB is
+  // the slowest query, not the sum of all of them.
+  const [summary, entries, budgets, billingAccounts] = await Promise.all([
+    summarizeMonth(month, defaultCurrency, session),
+    listCostEntryPage({ limit: 200, month, session }),
+    selected ? historical : listCostBudgets(new Date(), session),
+    listCloudBillingAccounts(session),
+  ]);
 
-	return (
-		<PageShell>
-			<PageHeader
-				eyebrow={t("costPage.eyebrow", locale)}
-				title={t("costPage.title", locale)}
-				description={t("costPage.desc", locale)}
-			/>
-			<PageGuide
-				title={t("costPage.guide.title", locale)}
-				summary={t("costPage.guide.summary", locale)}
-				steps={[
-					t("costPage.guide.step1", locale),
-					t("costPage.guide.step2", locale),
-					t("costPage.guide.step3", locale),
-				]}
-				links={canReadServers ? [{ label: t("costPage.guide.openServers", locale), href: "/servers" }] : undefined}
-				className="mb-6"
-			/>
-			<CostPageClient
-				key={JSON.stringify([session.userId, session.currentTeamId ?? null, selected?.id, selected?.periodStart ?? month])}
-				userId={session.userId}
-				initialMonth={month}
-				initialCurrency={defaultCurrency}
-				initialSummary={summary}
-				initialEntries={entries.entries}
-				initialTotal={entries.total}
-				selectedBudget={selected?.id}
-				initialBudgets={budgets}
-				initialBillingAccounts={billingAccounts.map((account) => redactCloudBillingAccountForReader(account, session))}
-				canManage={canManage}
-				availableCurrencies={[...COST_CURRENCY_VALUES]}
-			/>
-		</PageShell>
-	);
+  return (
+    <PageShell>
+      <PageHeader
+        eyebrow={t("costPage.eyebrow", locale)}
+        title={t("costPage.title", locale)}
+        description={t("costPage.desc", locale)}
+      />
+      <PageGuide
+        title={t("costPage.guide.title", locale)}
+        summary={t("costPage.guide.summary", locale)}
+        steps={[
+          t("costPage.guide.step1", locale),
+          t("costPage.guide.step2", locale),
+          t("costPage.guide.step3", locale),
+        ]}
+        links={canReadServers ? [{ label: t("costPage.guide.openServers", locale), href: "/servers" }] : undefined}
+        className="mb-6"
+      />
+      <CostPageClient
+        key={JSON.stringify([session.userId, session.currentTeamId ?? null, selected?.id, selected?.periodStart ?? month])}
+        userId={session.userId}
+        initialMonth={month}
+        initialCurrency={defaultCurrency}
+        initialSummary={summary}
+        initialEntries={entries.entries}
+        initialTotal={entries.total}
+        selectedBudget={selected?.id}
+        initialBudgets={budgets}
+        initialBillingAccounts={billingAccounts.map((account) => redactCloudBillingAccountForReader(account, session))}
+        canManage={canManage}
+        availableCurrencies={[...COST_CURRENCY_VALUES]}
+      />
+    </PageShell>
+  );
 }

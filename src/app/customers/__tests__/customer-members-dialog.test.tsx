@@ -18,78 +18,78 @@ const member = { joinedAt: "2026-01-01T00:00:00.000Z", identityTemplate: templat
 const customer = { id: "team_a", name: "Acme" } as never;
 
 function backend(remove: () => Promise<void> = async () => undefined) {
-	vi.mocked(api.delete).mockImplementation(remove);
-	vi.mocked(api.get).mockImplementation((url) => {
-		if (url.endsWith("/members")) return Promise.resolve({ members: [member] });
-		if (url.startsWith("/api/identity-templates")) return Promise.resolve({ templates: [
-			template,
-			{ id: "custom", name: "Support", isBuiltin: false, permissions: ["ticket:manage", "role:manage"] },
-		] });
-		return Promise.resolve({ users: [], totalPages: 1 });
-	});
+  vi.mocked(api.delete).mockImplementation(remove);
+  vi.mocked(api.get).mockImplementation((url) => {
+    if (url.endsWith("/members")) return Promise.resolve({ members: [member] });
+    if (url.startsWith("/api/identity-templates")) return Promise.resolve({ templates: [
+      template,
+      { id: "custom", name: "Support", isBuiltin: false, permissions: ["ticket:manage", "role:manage"] },
+    ] });
+    return Promise.resolve({ users: [], totalPages: 1 });
+  });
 }
 
 async function open(onChanged = vi.fn()) {
-	renderWithI18n(<CustomerMembersDialog customer={customer} onClose={vi.fn()} onChanged={onChanged} />, { locale: "en" });
-	await screen.findByText("Alice Chen");
-	return onChanged;
+  renderWithI18n(<CustomerMembersDialog customer={customer} onClose={vi.fn()} onChanged={onChanged} />, { locale: "en" });
+  await screen.findByText("Alice Chen");
+  return onChanged;
 }
 
 beforeEach(() => vi.clearAllMocks());
 
 it("shows the selected template's customer grants and base access before applying it", async () => {
-	backend();
-	await open();
-	const picker = screen.getByLabelText("Identity template");
-	fireEvent.change(picker, { target: { value: "custom" } });
-	expect(screen.getByText(/Handle all tickets for this customer and manage external/)).toBeVisible();
-	expect(screen.getByText("View users")).toBeVisible();
-	expect(screen.getByText("View customer")).toBeVisible();
-	expect(screen.queryByText("Manage roles")).not.toBeInTheDocument();
-	fireEvent.change(picker, { target: { value: template.id } });
-	expect(screen.queryByText(/Handle all tickets/)).not.toBeInTheDocument();
+  backend();
+  await open();
+  const picker = screen.getByLabelText("Identity template");
+  fireEvent.change(picker, { target: { value: "custom" } });
+  expect(screen.getByText(/Handle all tickets for this customer and manage external/)).toBeVisible();
+  expect(screen.getByText("View users")).toBeVisible();
+  expect(screen.getByText("View customer")).toBeVisible();
+  expect(screen.queryByText("Manage roles")).not.toBeInTheDocument();
+  fireEvent.change(picker, { target: { value: template.id } });
+  expect(screen.queryByText(/Handle all tickets/)).not.toBeInTheDocument();
 });
 
 describe("CustomerMembersDialog · remove member", () => {
-	it("asks before removing, naming the member and what is lost for good", async () => {
-		backend();
-		await open();
-		fireEvent.click(screen.getByRole("button", { name: "Remove" }));
-		// Nothing was sent by the click itself.
-		expect(api.delete).not.toHaveBeenCalled();
-		const confirm = within(screen.getByRole("dialog", { name: /Remove “Alice Chen” from this customer\?/ }));
-		expect(confirm.getByText(/@alice will be removed from “Acme”/)).toBeInTheDocument();
-		expect(confirm.getByText(/server and storage grants in this customer are deleted/)).toBeInTheDocument();
-		expect(confirm.getByText(/share links they created are revoked, permanently/)).toBeInTheDocument();
-	});
+  it("asks before removing, naming the member and what is lost for good", async () => {
+    backend();
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    // Nothing was sent by the click itself.
+    expect(api.delete).not.toHaveBeenCalled();
+    const confirm = within(screen.getByRole("dialog", { name: /Remove “Alice Chen” from this customer\?/ }));
+    expect(confirm.getByText(/@alice will be removed from “Acme”/)).toBeInTheDocument();
+    expect(confirm.getByText(/server and storage grants in this customer are deleted/)).toBeInTheDocument();
+    expect(confirm.getByText(/share links they created are revoked, permanently/)).toBeInTheDocument();
+  });
 
-	it("removes nothing when the confirmation is cancelled", async () => {
-		backend();
-		const onChanged = await open();
-		fireEvent.click(screen.getByRole("button", { name: "Remove" }));
-		fireEvent.click(within(screen.getByRole("dialog", { name: /Remove “Alice Chen”/ })).getByRole("button", { name: "Cancel" }));
-		expect(screen.queryByRole("dialog", { name: /Remove “Alice Chen”/ })).not.toBeInTheDocument();
-		expect(api.delete).not.toHaveBeenCalled();
-		expect(onChanged).not.toHaveBeenCalled();
-	});
+  it("removes nothing when the confirmation is cancelled", async () => {
+    backend();
+    const onChanged = await open();
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: /Remove “Alice Chen”/ })).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog", { name: /Remove “Alice Chen”/ })).not.toBeInTheDocument();
+    expect(api.delete).not.toHaveBeenCalled();
+    expect(onChanged).not.toHaveBeenCalled();
+  });
 
-	it("removes the member once confirmed", async () => {
-		backend();
-		const onChanged = await open();
-		fireEvent.click(screen.getByRole("button", { name: "Remove" }));
-		await act(async () => { fireEvent.click(within(screen.getByRole("dialog", { name: /Remove “Alice Chen”/ })).getByRole("button", { name: "Remove" })); });
-		expect(api.delete).toHaveBeenCalledOnce();
-		expect(api.delete).toHaveBeenCalledWith("/api/teams/team_a/members/u_alice");
-		await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
-		expect(screen.queryByRole("dialog", { name: /Remove “Alice Chen”/ })).not.toBeInTheDocument();
-	});
+  it("removes the member once confirmed", async () => {
+    backend();
+    const onChanged = await open();
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    await act(async () => { fireEvent.click(within(screen.getByRole("dialog", { name: /Remove “Alice Chen”/ })).getByRole("button", { name: "Remove" })); });
+    expect(api.delete).toHaveBeenCalledOnce();
+    expect(api.delete).toHaveBeenCalledWith("/api/teams/team_a/members/u_alice");
+    await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
+    expect(screen.queryByRole("dialog", { name: /Remove “Alice Chen”/ })).not.toBeInTheDocument();
+  });
 
-	it("keeps the confirmation open with the reason when the removal is refused", async () => {
-		backend(() => Promise.reject(new ApiError(409, { message: "This account still owns running jobs" })));
-		const onChanged = await open();
-		fireEvent.click(screen.getByRole("button", { name: "Remove" }));
-		await act(async () => { fireEvent.click(within(screen.getByRole("dialog", { name: /Remove “Alice Chen”/ })).getByRole("button", { name: "Remove" })); });
-		expect(within(screen.getByRole("dialog", { name: /Remove “Alice Chen”/ })).getByText("This account still owns running jobs")).toBeInTheDocument();
-		expect(onChanged).not.toHaveBeenCalled();
-	});
+  it("keeps the confirmation open with the reason when the removal is refused", async () => {
+    backend(() => Promise.reject(new ApiError(409, { message: "This account still owns running jobs" })));
+    const onChanged = await open();
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    await act(async () => { fireEvent.click(within(screen.getByRole("dialog", { name: /Remove “Alice Chen”/ })).getByRole("button", { name: "Remove" })); });
+    expect(within(screen.getByRole("dialog", { name: /Remove “Alice Chen”/ })).getByText("This account still owns running jobs")).toBeInTheDocument();
+    expect(onChanged).not.toHaveBeenCalled();
+  });
 });

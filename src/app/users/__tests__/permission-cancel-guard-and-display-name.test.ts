@@ -4,35 +4,35 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-	push: vi.fn(),
-	refresh: vi.fn(),
-	requireApiPermission: vi.fn(),
-	requireApiSession: vi.fn(),
-	requirePagePermission: vi.fn(),
-	writeAuditLog: vi.fn(),
-	auditUserAction: vi.fn(),
-	auditSystemAction: vi.fn(),
-	assertUserInActorScope: vi.fn(),
-	assertServerTeamAccess: vi.fn(),
-	dockerRequest: vi.fn(),
-	runFile: vi.fn(),
-	recentRuns: vi.fn(),
-	prisma: {
-		$transaction: vi.fn(),
-		$queryRaw: vi.fn(),
-		user: { findUnique: vi.fn(), update: vi.fn() },
-		playbook: { findMany: vi.fn(), findFirst: vi.fn() },
-		commandTemplate: { count: vi.fn(), findMany: vi.fn(), createMany: vi.fn() },
-		server: { findMany: vi.fn() },
-		quickService: { findMany: vi.fn() },
-	},
+  push: vi.fn(),
+  refresh: vi.fn(),
+  requireApiPermission: vi.fn(),
+  requireApiSession: vi.fn(),
+  requirePagePermission: vi.fn(),
+  writeAuditLog: vi.fn(),
+  auditUserAction: vi.fn(),
+  auditSystemAction: vi.fn(),
+  assertUserInActorScope: vi.fn(),
+  assertServerTeamAccess: vi.fn(),
+  dockerRequest: vi.fn(),
+  runFile: vi.fn(),
+  recentRuns: vi.fn(),
+  prisma: {
+    $transaction: vi.fn(),
+    $queryRaw: vi.fn(),
+    user: { findUnique: vi.fn(), update: vi.fn() },
+    playbook: { findMany: vi.fn(), findFirst: vi.fn() },
+    commandTemplate: { count: vi.fn(), findMany: vi.fn(), createMany: vi.fn() },
+    server: { findMany: vi.fn() },
+    quickService: { findMany: vi.fn() },
+  },
 }));
 const api = vi.hoisted(() => ({ get: vi.fn(), patch: vi.fn() }));
 vi.mock("@/lib/http/api-client", () => ({ api }));
 vi.mock("next/navigation", async (importOriginal) => ({
-	...(await importOriginal<typeof import("next/navigation")>()),
-	useRouter: () => ({ push: mocks.push, replace: vi.fn(), refresh: mocks.refresh }),
-	usePathname: () => "/users",
+  ...(await importOriginal<typeof import("next/navigation")>()),
+  useRouter: () => ({ push: mocks.push, replace: vi.fn(), refresh: mocks.refresh }),
+  usePathname: () => "/users",
 }));
 import { interpolate } from "@/lib/i18n/core";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -47,118 +47,118 @@ import { USER_DISPLAY_NAME_MAX } from "@/lib/user/limits";
 import { openRowMenuItem } from "@/test/row-actions";
 
 const t = (dictionary: Record<string, string>, key: string, vars?: Record<string, string | number>) => {
-	const text = dictionary[key];
-	if (text === undefined) throw new Error(`missing dictionary key ${key}`);
-	return vars ? interpolate(text, vars) : text;
+  const text = dictionary[key];
+  if (text === undefined) throw new Error(`missing dictionary key ${key}`);
+  return vars ? interpolate(text, vars) : text;
 };
 
 const admin = { userId: "admin1", username: "root", roles: ["admin"], mustChangePassword: false, currentTeamId: null, user: { id: "admin1" } };
 
 beforeEach(() => {
-	vi.clearAllMocks();
-	mocks.prisma.$transaction.mockImplementation(async (run: (db: typeof mocks.prisma) => unknown) => run(mocks.prisma));
-	mocks.requireApiPermission.mockResolvedValue({ session: admin });
-	mocks.requireApiSession.mockResolvedValue(admin);
-	mocks.assertUserInActorScope.mockResolvedValue(undefined);
-	mocks.recentRuns.mockResolvedValue({});
+  vi.clearAllMocks();
+  mocks.prisma.$transaction.mockImplementation(async (run: (db: typeof mocks.prisma) => unknown) => run(mocks.prisma));
+  mocks.requireApiPermission.mockResolvedValue({ session: admin });
+  mocks.requireApiSession.mockResolvedValue(admin);
+  mocks.assertUserInActorScope.mockResolvedValue(undefined);
+  mocks.recentRuns.mockResolvedValue({});
 });
 
 afterEach(() => {
-	window.history.replaceState(null, "", "/");
+  window.history.replaceState(null, "", "/");
 });
 
 describe("S2-8: the permission editor asks before Cancel drops a destination that is only half chosen", () => {
-	const payload = () => ({
-		version: "v1",
-		servers: [], storageNodes: [],
-		identityTemplates: [{ id: "identity:viewer", name: "viewer", isBuiltin: true, permissions: ["server:read"] }],
-		nextCursor: { servers: null, storageNodes: null, identityTemplates: null },
-		user: {
-			id: "user_9", username: "carol", displayName: null, accountType: "admin", inactiveMembership: null, teamId: null,
-			identityTemplateId: null, effectivePermissions: [], storageAccess: [], serverAccess: [],
-		},
-		customers: [{ id: "team_1", name: "Acme" }],
-	});
+  const payload = () => ({
+    version: "v1",
+    servers: [], storageNodes: [],
+    identityTemplates: [{ id: "identity:viewer", name: "viewer", isBuiltin: true, permissions: ["server:read"] }],
+    nextCursor: { servers: null, storageNodes: null, identityTemplates: null },
+    user: {
+      id: "user_9", username: "carol", displayName: null, accountType: "admin", inactiveMembership: null, teamId: null,
+      identityTemplateId: null, effectivePermissions: [], storageAccess: [], serverAccess: [],
+    },
+    customers: [{ id: "team_1", name: "Acme" }],
+  });
 
-	it("treats an administrator switched to a customer account, with nothing picked yet, as input to keep", async () => {
-		const user = userEvent.setup();
-		api.get.mockImplementation(async (url: string) => (String(url).startsWith("/api/users/permissions") ? payload() : {}));
-		const onClose = vi.fn();
-		render(createElement(UserPermissionPanel, { userId: "user_9", username: "carol", onClose, onSaved: vi.fn() }), { locale: "en" });
-		await user.click(await screen.findByRole("button", { name: usersPermEn["usersPerm.account.type.customer"] }));
-		await user.click(screen.getByRole("button", { name: usersPermEn["usersPerm.action.cancel"] }));
-		expect(await screen.findByRole("dialog", { name: commonEn["common.unsaved.title"] })).toBeInTheDocument();
-		expect(onClose).not.toHaveBeenCalled();
-	});
+  it("treats an administrator switched to a customer account, with nothing picked yet, as input to keep", async () => {
+    const user = userEvent.setup();
+    api.get.mockImplementation(async (url: string) => (String(url).startsWith("/api/users/permissions") ? payload() : {}));
+    const onClose = vi.fn();
+    render(createElement(UserPermissionPanel, { userId: "user_9", username: "carol", onClose, onSaved: vi.fn() }), { locale: "en" });
+    await user.click(await screen.findByRole("button", { name: usersPermEn["usersPerm.account.type.customer"] }));
+    await user.click(screen.getByRole("button", { name: usersPermEn["usersPerm.action.cancel"] }));
+    expect(await screen.findByRole("dialog", { name: commonEn["common.unsaved.title"] })).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+  });
 
-	it("closes at once when nothing was changed", async () => {
-		const user = userEvent.setup();
-		api.get.mockImplementation(async (url: string) => (String(url).startsWith("/api/users/permissions") ? payload() : {}));
-		const onClose = vi.fn();
-		render(createElement(UserPermissionPanel, { userId: "user_9", username: "carol", onClose, onSaved: vi.fn() }), { locale: "en" });
-		await screen.findByRole("button", { name: usersPermEn["usersPerm.account.type.customer"] });
-		await user.click(screen.getByRole("button", { name: usersPermEn["usersPerm.action.cancel"] }));
-		expect(onClose).toHaveBeenCalledTimes(1);
-	});
+  it("closes at once when nothing was changed", async () => {
+    const user = userEvent.setup();
+    api.get.mockImplementation(async (url: string) => (String(url).startsWith("/api/users/permissions") ? payload() : {}));
+    const onClose = vi.fn();
+    render(createElement(UserPermissionPanel, { userId: "user_9", username: "carol", onClose, onSaved: vi.fn() }), { locale: "en" });
+    await screen.findByRole("button", { name: usersPermEn["usersPerm.account.type.customer"] });
+    await user.click(screen.getByRole("button", { name: usersPermEn["usersPerm.action.cancel"] }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("S2-9: editing a user's display name", () => {
-	function DisplayNameDialog(props: Omit<ComponentProps<typeof UsersDisplayNameDialog>, "t">) {
-		const { t: translate } = useI18n();
-		return createElement(UsersDisplayNameDialog, { ...props, t: translate });
-	}
+  function DisplayNameDialog(props: Omit<ComponentProps<typeof UsersDisplayNameDialog>, "t">) {
+    const { t: translate } = useI18n();
+    return createElement(UsersDisplayNameDialog, { ...props, t: translate });
+  }
 
-	it("saves a changed name, closes without a request when nothing changed, and asks before Cancel drops a typed one", async () => {
-		const user = userEvent.setup();
-		const onSave = vi.fn();
-		const onCancel = vi.fn();
-		const view = render(createElement(DisplayNameDialog, { username: "bob", displayName: "Bobby", saving: false, onSave, onCancel }), { locale: "en" });
-		const field = screen.getByLabelText(usersEn["usersPage.form.displayName"]!);
-		expect(field).toHaveValue("Bobby");
-		expect(field).toHaveAttribute("maxLength", String(USER_DISPLAY_NAME_MAX));
-		await user.click(screen.getByRole("button", { name: commonEn["common.saveChanges"] }));
-		expect(onSave).not.toHaveBeenCalled();
-		expect(onCancel).toHaveBeenCalledTimes(1);
+  it("saves a changed name, closes without a request when nothing changed, and asks before Cancel drops a typed one", async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn();
+    const onCancel = vi.fn();
+    const view = render(createElement(DisplayNameDialog, { username: "bob", displayName: "Bobby", saving: false, onSave, onCancel }), { locale: "en" });
+    const field = screen.getByLabelText(usersEn["usersPage.form.displayName"]!);
+    expect(field).toHaveValue("Bobby");
+    expect(field).toHaveAttribute("maxLength", String(USER_DISPLAY_NAME_MAX));
+    await user.click(screen.getByRole("button", { name: commonEn["common.saveChanges"] }));
+    expect(onSave).not.toHaveBeenCalled();
+    expect(onCancel).toHaveBeenCalledTimes(1);
 
-		await user.clear(field);
-		await user.type(field, " Robert ");
-		await user.click(screen.getByRole("button", { name: usersEn["usersPage.action.cancel"] }));
-		expect(await screen.findByRole("dialog", { name: commonEn["common.unsaved.title"] })).toBeInTheDocument();
-		await user.click(screen.getByRole("button", { name: commonEn["common.unsaved.stay"] }));
-		await user.click(screen.getByRole("button", { name: commonEn["common.saveChanges"] }));
-		expect(onSave).toHaveBeenCalledWith("Robert");
-		view.unmount();
-	});
+    await user.clear(field);
+    await user.type(field, " Robert ");
+    await user.click(screen.getByRole("button", { name: usersEn["usersPage.action.cancel"] }));
+    expect(await screen.findByRole("dialog", { name: commonEn["common.unsaved.title"] })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: commonEn["common.unsaved.stay"] }));
+    await user.click(screen.getByRole("button", { name: commonEn["common.saveChanges"] }));
+    expect(onSave).toHaveBeenCalledWith("Robert");
+    view.unmount();
+  });
 
-	it("offers the rename on every row the administrator may manage, and refreshes the list after it", async () => {
-		const user = userEvent.setup();
-		const row = {
-			id: "u2", username: "bob", displayName: "Bobby", status: "ACTIVE", mustChangePassword: false, createdAt: "2026-01-01T00:00:00.000Z",
-			accountType: "customer", customer: { id: "team-a", name: "Acme", deleted: false }, identityTemplate: null,
-		};
-		api.patch.mockResolvedValue({ success: true });
-		api.get.mockImplementation(async (url: string) => {
-			if (String(url).startsWith("/api/users")) return { users: [row], total: 1 };
-			if (url === "/api/teams") return { teams: [] };
-			if (url === "/api/identity-templates") return { templates: [] };
-			return {};
-		});
-		render(createElement(UserManagementClient, { canManage: true, currentUserId: "admin1" }), { locale: "en" });
-		await screen.findByText("@bob");
-		const rename = await openRowMenuItem(user, usersEn["usersPage.action.rename"]!);
-		// The menu it is in says whose row it is; the item is announced by the words it shows.
-		expect(screen.getByRole("menu")).toHaveAccessibleName("More actions for Bobby");
-		await user.click(rename);
-		const dialog = await screen.findByRole("dialog", { name: t(usersEn, "usersPage.rename.title", { name: "bob" }) });
-		const field = within(dialog).getByLabelText(usersEn["usersPage.form.displayName"]!);
-		await user.clear(field);
-		await user.type(field, "Robert");
-		const reads = api.get.mock.calls.filter(([url]) => String(url).startsWith("/api/users?")).length;
-		await user.click(within(dialog).getByRole("button", { name: commonEn["common.saveChanges"] }));
-		await waitFor(() => expect(api.patch).toHaveBeenCalledWith("/api/users", {
-			userId: "u2", action: "update_display_name", displayName: "Robert",
-		}));
-		await waitFor(() => expect(screen.queryByRole("dialog", { name: t(usersEn, "usersPage.rename.title", { name: "bob" }) })).not.toBeInTheDocument());
-		expect(api.get.mock.calls.filter(([url]) => String(url).startsWith("/api/users?")).length).toBeGreaterThan(reads);
-	});
+  it("offers the rename on every row the administrator may manage, and refreshes the list after it", async () => {
+    const user = userEvent.setup();
+    const row = {
+      id: "u2", username: "bob", displayName: "Bobby", status: "ACTIVE", mustChangePassword: false, createdAt: "2026-01-01T00:00:00.000Z",
+      accountType: "customer", customer: { id: "team-a", name: "Acme", deleted: false }, identityTemplate: null,
+    };
+    api.patch.mockResolvedValue({ success: true });
+    api.get.mockImplementation(async (url: string) => {
+      if (String(url).startsWith("/api/users")) return { users: [row], total: 1 };
+      if (url === "/api/teams") return { teams: [] };
+      if (url === "/api/identity-templates") return { templates: [] };
+      return {};
+    });
+    render(createElement(UserManagementClient, { canManage: true, currentUserId: "admin1" }), { locale: "en" });
+    await screen.findByText("@bob");
+    const rename = await openRowMenuItem(user, usersEn["usersPage.action.rename"]!);
+    // The menu it is in says whose row it is; the item is announced by the words it shows.
+    expect(screen.getByRole("menu")).toHaveAccessibleName("More actions for Bobby");
+    await user.click(rename);
+    const dialog = await screen.findByRole("dialog", { name: t(usersEn, "usersPage.rename.title", { name: "bob" }) });
+    const field = within(dialog).getByLabelText(usersEn["usersPage.form.displayName"]!);
+    await user.clear(field);
+    await user.type(field, "Robert");
+    const reads = api.get.mock.calls.filter(([url]) => String(url).startsWith("/api/users?")).length;
+    await user.click(within(dialog).getByRole("button", { name: commonEn["common.saveChanges"] }));
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith("/api/users", {
+      userId: "u2", action: "update_display_name", displayName: "Robert",
+    }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: t(usersEn, "usersPage.rename.title", { name: "bob" }) })).not.toBeInTheDocument());
+    expect(api.get.mock.calls.filter(([url]) => String(url).startsWith("/api/users?")).length).toBeGreaterThan(reads);
+  });
 });

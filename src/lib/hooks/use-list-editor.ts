@@ -12,28 +12,28 @@ export const entryControlId = (id: string) => `list-entry-${id}`;
  * have been drawn anew meanwhile, and a menu's item is gone.
  */
 export function useListEditor<T extends { id: string }>() {
-	const [{ open, editing }, setState] = useState<{ open: boolean; editing: T | null }>({ open: false, editing: null });
-	const panelRef = useRef<HTMLDivElement>(null);
-	const openedBy = useRef<string | null>(null);
+  const [{ open, editing }, setState] = useState<{ open: boolean; editing: T | null }>({ open: false, editing: null });
+  const panelRef = useRef<HTMLDivElement>(null);
+  const openedBy = useRef<string | null>(null);
 
-	useEffect(() => {
-		if (open) {
-			panelRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
-			return;
-		}
-		if (openedBy.current === null) return;
-		(document.getElementById(openedBy.current) ?? document.getElementById(NEW_ENTRY_BUTTON))?.focus();
-		openedBy.current = null;
-	}, [open, editing]);
+  useEffect(() => {
+    if (open) {
+      panelRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+      return;
+    }
+    if (openedBy.current === null) return;
+    (document.getElementById(openedBy.current) ?? document.getElementById(NEW_ENTRY_BUTTON))?.focus();
+    openedBy.current = null;
+  }, [open, editing]);
 
-	const openNew = useCallback(() => {
-		openedBy.current = NEW_ENTRY_BUTTON;
-		setState({ open: true, editing: null });
-	}, []);
-	const openEdit = useCallback((entry: T) => {
-		openedBy.current = entryControlId(entry.id);
-		setState({ open: true, editing: entry });
-	}, []);
-	const close = useCallback(() => setState({ open: false, editing: null }), []);
-	return { open, editing, panelRef, openNew, openEdit, close };
+  const openNew = useCallback(() => {
+    openedBy.current = NEW_ENTRY_BUTTON;
+    setState({ open: true, editing: null });
+  }, []);
+  const openEdit = useCallback((entry: T) => {
+    openedBy.current = entryControlId(entry.id);
+    setState({ open: true, editing: entry });
+  }, []);
+  const close = useCallback(() => setState({ open: false, editing: null }), []);
+  return { open, editing, panelRef, openNew, openEdit, close };
 }

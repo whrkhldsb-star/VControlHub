@@ -8,13 +8,13 @@ import { labelOr, type TFn } from "@/lib/i18n/core";
 export type AnnouncementLevelTone = "info" | "warning" | "danger";
 
 const ANNOUNCEMENT_LEVEL_TONES: Record<string, AnnouncementLevelTone> = {
-	info: "info",
-	warning: "warning",
-	urgent: "danger",
+  info: "info",
+  warning: "warning",
+  urgent: "danger",
 };
 
 export function announcementLevelTone(level: string): AnnouncementLevelTone {
-	return ANNOUNCEMENT_LEVEL_TONES[level] ?? "info";
+  return ANNOUNCEMENT_LEVEL_TONES[level] ?? "info";
 }
 
 /** Built-in levels are translated; an unknown level shows as stored. */

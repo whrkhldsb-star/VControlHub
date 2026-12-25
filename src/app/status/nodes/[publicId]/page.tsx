@@ -18,26 +18,26 @@ export const metadata: Metadata = { robots: { index: false } };
  * a closed board, are a plain 404 (an administrator may preview with ?preview=1).
  */
 export default async function PublicNodePage({
-	params,
-	searchParams,
+  params,
+  searchParams,
 }: {
-	params: Promise<{ publicId: string }>;
-	searchParams: Promise<Record<string, string | string[] | undefined>>;
+  params: Promise<{ publicId: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-	const [{ publicId }, query, rawSession] = await Promise.all([params, searchParams, getCurrentSession()]);
-	const session = rawSession?.mustChangePassword ? null : rawSession;
-	const preview = query.preview === "1" && canPreviewClosedBoard(session);
-	const detail = await readPublicNode(publicId, { preview });
-	if (!detail) notFound();
-	return (
-		<PageShell navigation={Boolean(session)}>
-			<PublicNodeClient
-				initial={detail}
-				boardQuery={parseBoardQuery(query)}
-				initialRange={parseHistoryRange(typeof query.range === "string" ? query.range : null)}
-				preview={preview}
-				signedIn={Boolean(session)}
-			/>
-		</PageShell>
-	);
+  const [{ publicId }, query, rawSession] = await Promise.all([params, searchParams, getCurrentSession()]);
+  const session = rawSession?.mustChangePassword ? null : rawSession;
+  const preview = query.preview === "1" && canPreviewClosedBoard(session);
+  const detail = await readPublicNode(publicId, { preview });
+  if (!detail) notFound();
+  return (
+    <PageShell navigation={Boolean(session)}>
+      <PublicNodeClient
+        initial={detail}
+        boardQuery={parseBoardQuery(query)}
+        initialRange={parseHistoryRange(typeof query.range === "string" ? query.range : null)}
+        preview={preview}
+        signedIn={Boolean(session)}
+      />
+    </PageShell>
+  );
 }

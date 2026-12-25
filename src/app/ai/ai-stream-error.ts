@@ -11,21 +11,21 @@ import { randomId } from "@/lib/ui/random-id";
 const STREAM_ERROR_ID_PREFIX = "stream-error-";
 
 export function streamErrorMessage({ conversationId, text, model }: { conversationId: string; text: string; model: string | null }): Message {
-	return {
-		id: `${STREAM_ERROR_ID_PREFIX}${randomId()}`,
-		conversationId,
-		role: "assistant",
-		content: text,
-		reasoningContent: null,
-		imageUrls: "[]",
-		model,
-		inputTokens: null,
-		outputTokens: null,
-		latencyMs: null,
-		createdAt: new Date().toISOString(),
-	};
+  return {
+    id: `${STREAM_ERROR_ID_PREFIX}${randomId()}`,
+    conversationId,
+    role: "assistant",
+    content: text,
+    reasoningContent: null,
+    imageUrls: "[]",
+    model,
+    inputTokens: null,
+    outputTokens: null,
+    latencyMs: null,
+    createdAt: new Date().toISOString(),
+  };
 }
 
 export function isStreamErrorMessage(message: Pick<Message, "id" | "role">): boolean {
-	return message.role === "assistant" && message.id.startsWith(STREAM_ERROR_ID_PREFIX);
+  return message.role === "assistant" && message.id.startsWith(STREAM_ERROR_ID_PREFIX);
 }

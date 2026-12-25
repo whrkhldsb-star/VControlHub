@@ -8,9 +8,9 @@ export const dynamic = "force-dynamic";
 
 /** One published node with availability; 404 for hidden, unpublished or unknown ids. */
 export async function GET(request: Request, { params }: { params: Promise<{ publicId: string }> }) {
-	return withApiRoute(request, { rateLimit: PUBLIC_STATUS_RATE_LIMIT, errorMessage: apiCopy("apiCopy.publicStatus.loadFailed") }, async () => {
-		const { publicId } = await params;
-		const detail = await readPublicNode(publicId, { preview: await previewAllowed(request) });
-		return detail ? publicJson(detail) : publicNotFound();
-	});
+  return withApiRoute(request, { rateLimit: PUBLIC_STATUS_RATE_LIMIT, errorMessage: apiCopy("apiCopy.publicStatus.loadFailed") }, async () => {
+    const { publicId } = await params;
+    const detail = await readPublicNode(publicId, { preview: await previewAllowed(request) });
+    return detail ? publicJson(detail) : publicNotFound();
+  });
 }

@@ -23,51 +23,51 @@ export type PublicNodeStatus = "online" | "offline" | "unknown" | "stale" | "mai
 export const AGENT_HEARTBEAT_FRESH_MS = 90_000;
 
 export type StatusInput = {
-	maintenance: boolean;
-	managementMode: "DIRECT" | "AGENT";
-	agentLastSeenAt: Date | null;
-	latest: {
-		checkedAt: Date;
-		online: boolean;
-		offlineReason: string | null;
-		metricsAt: Date | null;
-		intervalSeconds: number | null;
-	} | null;
-	now: Date;
+  maintenance: boolean;
+  managementMode: "DIRECT" | "AGENT";
+  agentLastSeenAt: Date | null;
+  latest: {
+    checkedAt: Date;
+    online: boolean;
+    offlineReason: string | null;
+    metricsAt: Date | null;
+    intervalSeconds: number | null;
+  } | null;
+  now: Date;
 };
 
 export type StatusResult = {
-	status: PublicNodeStatus;
-	/** Why the node is offline, when known. */
-	offlineReason: "unreachable" | "collect_failed" | null;
-	/** True when metrics exist but are older than their freshness window. */
-	metricsStale: boolean;
-	/** True when an Agent heartbeat is current (independent of metrics). */
-	heartbeatFresh: boolean;
+  status: PublicNodeStatus;
+  /** Why the node is offline, when known. */
+  offlineReason: "unreachable" | "collect_failed" | null;
+  /** True when metrics exist but are older than their freshness window. */
+  metricsStale: boolean;
+  /** True when an Agent heartbeat is current (independent of metrics). */
+  heartbeatFresh: boolean;
 };
 
 export function classifyPublicNode(input: StatusInput): StatusResult {
-	const nowMs = input.now.getTime();
-	const heartbeatFresh =
-		input.managementMode === "AGENT" &&
-		input.agentLastSeenAt !== null &&
-		nowMs - input.agentLastSeenAt.getTime() < AGENT_HEARTBEAT_FRESH_MS;
-	const latest = input.latest;
-	const window = freshnessWindowMs(latest?.intervalSeconds);
-	const metricsStale = Boolean(latest?.metricsAt && nowMs - latest.metricsAt.getTime() > window);
-	const verdictFresh = Boolean(latest && nowMs - latest.checkedAt.getTime() <= window);
-	const reason =
-		latest && !latest.online && (latest.offlineReason === "unreachable" || latest.offlineReason === "collect_failed")
-			? latest.offlineReason
-			: null;
+  const nowMs = input.now.getTime();
+  const heartbeatFresh =
+    input.managementMode === "AGENT" &&
+    input.agentLastSeenAt !== null &&
+    nowMs - input.agentLastSeenAt.getTime() < AGENT_HEARTBEAT_FRESH_MS;
+  const latest = input.latest;
+  const window = freshnessWindowMs(latest?.intervalSeconds);
+  const metricsStale = Boolean(latest?.metricsAt && nowMs - latest.metricsAt.getTime() > window);
+  const verdictFresh = Boolean(latest && nowMs - latest.checkedAt.getTime() <= window);
+  const reason =
+    latest && !latest.online && (latest.offlineReason === "unreachable" || latest.offlineReason === "collect_failed")
+      ? latest.offlineReason
+      : null;
 
-	if (input.maintenance) return { status: "maintenance", offlineReason: null, metricsStale, heartbeatFresh };
-	if (heartbeatFresh) return { status: "online", offlineReason: null, metricsStale: latest?.metricsAt ? metricsStale : false, heartbeatFresh };
-	if (latest && verdictFresh) {
-		return latest.online
-			? { status: "online", offlineReason: null, metricsStale, heartbeatFresh }
-			: { status: "offline", offlineReason: reason ?? "unreachable", metricsStale, heartbeatFresh };
-	}
-	if (latest || input.agentLastSeenAt) return { status: "stale", offlineReason: null, metricsStale: Boolean(latest?.metricsAt), heartbeatFresh };
-	return { status: "unknown", offlineReason: null, metricsStale: false, heartbeatFresh };
+  if (input.maintenance) return { status: "maintenance", offlineReason: null, metricsStale, heartbeatFresh };
+  if (heartbeatFresh) return { status: "online", offlineReason: null, metricsStale: latest?.metricsAt ? metricsStale : false, heartbeatFresh };
+  if (latest && verdictFresh) {
+    return latest.online
+      ? { status: "online", offlineReason: null, metricsStale, heartbeatFresh }
+      : { status: "offline", offlineReason: reason ?? "unreachable", metricsStale, heartbeatFresh };
+  }
+  if (latest || input.agentLastSeenAt) return { status: "stale", offlineReason: null, metricsStale: Boolean(latest?.metricsAt), heartbeatFresh };
+  return { status: "unknown", offlineReason: null, metricsStale: false, heartbeatFresh };
 }

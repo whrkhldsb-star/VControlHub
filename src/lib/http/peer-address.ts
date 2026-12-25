@@ -12,15 +12,15 @@ import { PEER_ADDRESS_HEADER } from "@/lib/rate-limit/peer-address";
 
 /** Replace whatever the client sent under {@link PEER_ADDRESS_HEADER} with the socket's address. */
 export function stampPeerAddress(req: IncomingMessage): void {
-	const raw = req.rawHeaders;
-	for (let index = raw.length - 2; index >= 0; index -= 2) {
-		if (raw[index]!.toLowerCase() === PEER_ADDRESS_HEADER) raw.splice(index, 2);
-	}
-	const address = req.socket?.remoteAddress;
-	if (address) {
-		req.headers[PEER_ADDRESS_HEADER] = address;
-		raw.push(PEER_ADDRESS_HEADER, address);
-	} else {
-		delete req.headers[PEER_ADDRESS_HEADER];
-	}
+  const raw = req.rawHeaders;
+  for (let index = raw.length - 2; index >= 0; index -= 2) {
+    if (raw[index]!.toLowerCase() === PEER_ADDRESS_HEADER) raw.splice(index, 2);
+  }
+  const address = req.socket?.remoteAddress;
+  if (address) {
+    req.headers[PEER_ADDRESS_HEADER] = address;
+    raw.push(PEER_ADDRESS_HEADER, address);
+  } else {
+    delete req.headers[PEER_ADDRESS_HEADER];
+  }
 }

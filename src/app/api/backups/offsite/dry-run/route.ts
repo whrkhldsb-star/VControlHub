@@ -20,41 +20,41 @@ import { jsonResponse } from "@/lib/http/json-response";
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
-	return withApiRoute(
-		request,
-		{
-			permission: "backup:create",
-			rateLimit: GENERAL_WRITE_LIMIT,
-			errorStatus: 500,
-			errorMessage: apiCopy("apiCopy.dry.run.failed.870d0fd5"),
-		},
-		async ({ session }) => {
-			let target: string | undefined;
-			try {
-				const result = await runOffsiteDryRun(config => { target = offsiteTestTarget(config); });
-				if (result.ok === false) {
-					if (target && result.reason === "config_invalid") await recordOffsiteTest(session.userId, target, { kind: "config_invalid" });
-					return jsonResponse(result, { status: 422 });
-				}
-				if (target) await recordOffsiteTest(session.userId, target, { kind: "ok", latencyMs: result.latencyMs });
-				return jsonResponse(result);
-			} catch (err) {
-				if (err instanceof S3Error) {
-					if (target) await recordOffsiteTest(session.userId, target, {
-						kind: "s3_error", problem: offsiteProblem(`${err.code} ${err.message}`, err.status),
-					});
-					return jsonResponse(
-						{
-							error: "s3_error",
-							code: err.code,
-							message: err.message,
-							status: err.status,
-						},
-						{ status: 502 },
-					);
-				}
-				throw err;
-			}
-		},
-	);
+  return withApiRoute(
+    request,
+    {
+      permission: "backup:create",
+      rateLimit: GENERAL_WRITE_LIMIT,
+      errorStatus: 500,
+      errorMessage: apiCopy("apiCopy.dry.run.failed.870d0fd5"),
+    },
+    async ({ session }) => {
+      let target: string | undefined;
+      try {
+        const result = await runOffsiteDryRun(config => { target = offsiteTestTarget(config); });
+        if (result.ok === false) {
+          if (target && result.reason === "config_invalid") await recordOffsiteTest(session.userId, target, { kind: "config_invalid" });
+          return jsonResponse(result, { status: 422 });
+        }
+        if (target) await recordOffsiteTest(session.userId, target, { kind: "ok", latencyMs: result.latencyMs });
+        return jsonResponse(result);
+      } catch (err) {
+        if (err instanceof S3Error) {
+          if (target) await recordOffsiteTest(session.userId, target, {
+            kind: "s3_error", problem: offsiteProblem(`${err.code} ${err.message}`, err.status),
+          });
+          return jsonResponse(
+            {
+              error: "s3_error",
+              code: err.code,
+              message: err.message,
+              status: err.status,
+            },
+            { status: 502 },
+          );
+        }
+        throw err;
+      }
+    },
+  );
 }

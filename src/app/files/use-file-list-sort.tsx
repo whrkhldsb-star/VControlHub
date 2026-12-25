@@ -7,8 +7,8 @@ import { useCallback, useState } from "react";
 import type { FileListSortDir, FileListSortKey } from "./file-list-model";
 
 export type SortState = {
-	readonly key: FileListSortKey;
-	readonly dir: FileListSortDir;
+  readonly key: FileListSortKey;
+  readonly dir: FileListSortDir;
 };
 
 /**
@@ -20,11 +20,11 @@ export type SortState = {
  * updater, which React runs twice in development, so the direction flipped twice and stayed put there.
  */
 export function useFileListSort(initial: SortState = { key: "name", dir: "asc" }) {
-	const [sort, setSort] = useState<SortState>(initial);
+  const [sort, setSort] = useState<SortState>(initial);
 
-	const toggleSort = useCallback((key: FileListSortKey) => {
-		setSort((prev) => (prev.key === key ? { key, dir: prev.dir === "asc" ? "desc" : "asc" } : { key, dir: "asc" }));
-	}, []);
+  const toggleSort = useCallback((key: FileListSortKey) => {
+    setSort((prev) => (prev.key === key ? { key, dir: prev.dir === "asc" ? "desc" : "asc" } : { key, dir: "asc" }));
+  }, []);
 
-	return { sortKey: sort.key, sortDir: sort.dir, toggleSort } as const;
+  return { sortKey: sort.key, sortDir: sort.dir, toggleSort } as const;
 }

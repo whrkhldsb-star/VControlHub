@@ -25,98 +25,98 @@ const verifyLoginSchema = z.object({ code: z.string().min(1) });
 const MAX_VERIFY_LOGIN_BODY_BYTES = 4 * 1024;
 
 export async function POST(request: Request) {
-	// Not behind withApiRoute, so its messages had no language and were English for everyone: they get the
-	// sign-in page's (the locale cookie, then the platform default), as an API route's do.
-	return withApiCopyLocale(await requestLocale(request), () => verifyLogin(request));
+  // Not behind withApiRoute, so its messages had no language and were English for everyone: they get the
+  // sign-in page's (the locale cookie, then the platform default), as an API route's do.
+  return withApiCopyLocale(await requestLocale(request), () => verifyLogin(request));
 }
 
 async function verifyLogin(request: Request) {
-	try {
-		// Defence in depth for the login-CSRF window this route shares with
-		// /api/login (both skip the double-submit CSRF check pre-session).
-		if (isCrossSiteFormPost(request)) {
-			return apiError({
-				code: "GENERIC_ERROR",
-				message: apiCopy("apiCopy.invalid.input.parameter.d64ebcd8"),
-				status: 400,
-			});
-		}
+  try {
+    // Defence in depth for the login-CSRF window this route shares with
+    // /api/login (both skip the double-submit CSRF check pre-session).
+    if (isCrossSiteFormPost(request)) {
+      return apiError({
+        code: "GENERIC_ERROR",
+        message: apiCopy("apiCopy.invalid.input.parameter.d64ebcd8"),
+        status: 400,
+      });
+    }
 
-		// Rate limit 2FA attempts. A bucket of its own: keyed by the bare IP it
-		// shared one with the AI chat, so five chat messages from the same
-		// address locked every second-factor check behind it out (429).
-		const clientIp = getClientIp(request);
-		const rateCheck = await checkRateLimitAsync(`login:2fa:${rateLimitIpKey(clientIp)}`, LOGIN_RATE_LIMIT);
-		if (!rateCheck.allowed) {
-			return apiError({
-				code: "RATE_LIMITED",
-				message: apiCopy("apiCopy.too.many.verification.attempts.please.try.again.later.a8754aa7"),
-				status: 429,
-			});
-		}
+    // Rate limit 2FA attempts. A bucket of its own: keyed by the bare IP it
+    // shared one with the AI chat, so five chat messages from the same
+    // address locked every second-factor check behind it out (429).
+    const clientIp = getClientIp(request);
+    const rateCheck = await checkRateLimitAsync(`login:2fa:${rateLimitIpKey(clientIp)}`, LOGIN_RATE_LIMIT);
+    if (!rateCheck.allowed) {
+      return apiError({
+        code: "RATE_LIMITED",
+        message: apiCopy("apiCopy.too.many.verification.attempts.please.try.again.later.a8754aa7"),
+        status: 429,
+      });
+    }
 
-		// request.json() buffers without any byte cap; read bounded instead so a
-		// chunked body cannot turn this pre-session endpoint into a memory sink.
-		let rawBody: unknown;
-		try {
-			rawBody = JSON.parse((await readRequestBodyBuffer(request, MAX_VERIFY_LOGIN_BODY_BYTES)).toString("utf8"));
-		} catch {
-			return apiError({
-				code: "VALIDATION_FAILED",
-				message: apiCopy("apiCopy.invalid.input.parameter.d64ebcd8"),
-				status: 400,
-			});
-		}
-		const parsed = verifyLoginSchema.safeParse(rawBody);
-		if (!parsed.success) {
-			return apiError({
-				code: "VALIDATION_FAILED",
-				message: apiCopy("apiCopy.invalid.input.parameter.d64ebcd8"),
-				status: 400,
-				details: parsed.error.flatten().fieldErrors,
-			});
-		}
-		const { code } = parsed.data;
-		if (!isAcceptableTwoFactorCodeShape(code)) {
-			return apiError({
-				code: "VALIDATION_FAILED",
-				message: apiCopy("apiCopy.please.enter.a.valid.verification.or.recovery.code.a10445f6"),
-				status: 400,
-				details: { fieldErrors: { code: ["format must be a 6-digit authenticator code or recovery code"] } },
-			});
-		}
+    // request.json() buffers without any byte cap; read bounded instead so a
+    // chunked body cannot turn this pre-session endpoint into a memory sink.
+    let rawBody: unknown;
+    try {
+      rawBody = JSON.parse((await readRequestBodyBuffer(request, MAX_VERIFY_LOGIN_BODY_BYTES)).toString("utf8"));
+    } catch {
+      return apiError({
+        code: "VALIDATION_FAILED",
+        message: apiCopy("apiCopy.invalid.input.parameter.d64ebcd8"),
+        status: 400,
+      });
+    }
+    const parsed = verifyLoginSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return apiError({
+        code: "VALIDATION_FAILED",
+        message: apiCopy("apiCopy.invalid.input.parameter.d64ebcd8"),
+        status: 400,
+        details: parsed.error.flatten().fieldErrors,
+      });
+    }
+    const { code } = parsed.data;
+    if (!isAcceptableTwoFactorCodeShape(code)) {
+      return apiError({
+        code: "VALIDATION_FAILED",
+        message: apiCopy("apiCopy.please.enter.a.valid.verification.or.recovery.code.a10445f6"),
+        status: 400,
+        details: { fieldErrors: { code: ["format must be a 6-digit authenticator code or recovery code"] } },
+      });
+    }
 
-		const cookieStore = await cookies();
-		const basePendingName = getPending2faCookieName();
-		const pendingToken = readPrefixedCookieFromStore(cookieStore, basePendingName);
-		if (!pendingToken) {
-			return apiError({
-				code: "PENDING_2FA_EXPIRED",
-				message: apiCopy("apiCopy.session.expired.please.log.in.again.dd2b79a4"),
-				status: 401,
-			});
-		}
+    const cookieStore = await cookies();
+    const basePendingName = getPending2faCookieName();
+    const pendingToken = readPrefixedCookieFromStore(cookieStore, basePendingName);
+    if (!pendingToken) {
+      return apiError({
+        code: "PENDING_2FA_EXPIRED",
+        message: apiCopy("apiCopy.session.expired.please.log.in.again.dd2b79a4"),
+        status: 401,
+      });
+    }
 
-		const login = await completeTwoFactorLogin(pendingToken, code, clientIp);
-		if (!login.ok) {
-			// A mistyped code can be retried against the same pending challenge.
-			if (login.code !== "TWO_FACTOR_INVALID_CODE") expireCookieInStore(cookieStore, basePendingName, { httpOnly: true });
-			const errors = {
-				PENDING_2FA_EXPIRED: { status: 401, key: "apiCopy.session.expired.please.log.in.again.dd2b79a4" },
-				TWO_FACTOR_DISABLED: { status: 400, key: "apiCopy.two.factor.verification.is.not.enabled.268de26d" },
-				ACCOUNT_LOCKED: { status: 429, key: "apiCopy.too.many.verification.attempts.please.try.again.later.a8754aa7" },
-				TWO_FACTOR_INVALID_CODE: { status: 400, key: "apiCopy.verifycodeerror.11ef6ba1" },
-			} as const;
-			const { status, key } = errors[login.code];
-			return apiError({ code: login.code, status, message: apiCopy(key) });
-		}
+    const login = await completeTwoFactorLogin(pendingToken, code, clientIp);
+    if (!login.ok) {
+      // A mistyped code can be retried against the same pending challenge.
+      if (login.code !== "TWO_FACTOR_INVALID_CODE") expireCookieInStore(cookieStore, basePendingName, { httpOnly: true });
+      const errors = {
+        PENDING_2FA_EXPIRED: { status: 401, key: "apiCopy.session.expired.please.log.in.again.dd2b79a4" },
+        TWO_FACTOR_DISABLED: { status: 400, key: "apiCopy.two.factor.verification.is.not.enabled.268de26d" },
+        ACCOUNT_LOCKED: { status: 429, key: "apiCopy.too.many.verification.attempts.please.try.again.later.a8754aa7" },
+        TWO_FACTOR_INVALID_CODE: { status: 400, key: "apiCopy.verifycodeerror.11ef6ba1" },
+      } as const;
+      const { status, key } = errors[login.code];
+      return apiError({ code: login.code, status, message: apiCopy(key) });
+    }
 
-		const { token, lastRecoveryCode, sessionMaxAge } = login;
-		const response = NextResponse.json({ success: true, ...(lastRecoveryCode ? { recoveryGrace: true } : {}) });
-		setSignInCookies(response, token, isRequestHttps(request), sessionMaxAge);
-		return response;
-	} catch (error) {
-		// apiCatch with 500 fallback logs the error and returns INTERNAL_ERROR
-		return apiCatch(error, 500, "Verification failed, please retry");
-	}
+    const { token, lastRecoveryCode, sessionMaxAge } = login;
+    const response = NextResponse.json({ success: true, ...(lastRecoveryCode ? { recoveryGrace: true } : {}) });
+    setSignInCookies(response, token, isRequestHttps(request), sessionMaxAge);
+    return response;
+  } catch (error) {
+    // apiCatch with 500 fallback logs the error and returns INTERNAL_ERROR
+    return apiCatch(error, 500, "Verification failed, please retry");
+  }
 }

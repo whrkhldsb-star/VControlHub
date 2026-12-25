@@ -19,23 +19,23 @@ import { jsonResponse } from "@/lib/http/json-response";
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
-	return withApiRoute(
-		req,
-		{ permission: "storage:read", rateLimit: GENERAL_READ_LIMIT, errorMessage: apiCopy("apiCopy.content.search.failed.c08d0718") },
-		async ({ session }) => {
-			const { q, nodeId, path: searchPath } = parseSearchParams(
-				req,
-				searchFileContentQuerySchema,
-			);
+  return withApiRoute(
+    req,
+    { permission: "storage:read", rateLimit: GENERAL_READ_LIMIT, errorMessage: apiCopy("apiCopy.content.search.failed.c08d0718") },
+    async ({ session }) => {
+      const { q, nodeId, path: searchPath } = parseSearchParams(
+        req,
+        searchFileContentQuerySchema,
+      );
 
-			const response = await searchFileContents({
-				query: q,
-				nodeId,
-				searchPath,
-				session,
-			});
+      const response = await searchFileContents({
+        query: q,
+        nodeId,
+        searchPath,
+        session,
+      });
 
-			return jsonResponse(response);
-		},
-	);
+      return jsonResponse(response);
+    },
+  );
 }

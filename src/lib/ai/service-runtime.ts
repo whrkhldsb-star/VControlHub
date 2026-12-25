@@ -17,168 +17,168 @@ import { assertImageOnlyAttachments, toAnthropicMessages } from "./anthropic-mes
 /* ── Model discovery ─────────────────────────────────────────── */
 
 export interface AiModelInfo {
-	id: string;
-	name: string;
-	owned_by?: string;
-	/** Whether this model supports vision/image input */
-	vision?: boolean;
-	/** Max context tokens if reported */
-	context_length?: number;
-	/** Detailed capabilities of the model */
-	capabilities?: ModelCapabilities;
+  id: string;
+  name: string;
+  owned_by?: string;
+  /** Whether this model supports vision/image input */
+  vision?: boolean;
+  /** Max context tokens if reported */
+  context_length?: number;
+  /** Detailed capabilities of the model */
+  capabilities?: ModelCapabilities;
 }
 
 export interface ModelCapabilities {
-	/** Can accept image inputs */
-	vision: boolean;
-	/** Can accept PDF/document files */
-	document: boolean;
-	/** Can accept video inputs */
-	video: boolean;
-	/** Can accept audio inputs */
-	audio: boolean;
+  /** Can accept image inputs */
+  vision: boolean;
+  /** Can accept PDF/document files */
+  document: boolean;
+  /** Can accept video inputs */
+  video: boolean;
+  /** Can accept audio inputs */
+  audio: boolean;
 }
 
 export async function fetchModelsFromCredentials(input: {
-	apiKey: string;
-	baseUrl?: string;
-	defaultModel?: string;
-	type?: string;
+  apiKey: string;
+  baseUrl?: string;
+  defaultModel?: string;
+  type?: string;
 }): Promise<AiModelInfo[]> {
-	const baseUrl = trimProviderBaseUrl(input.baseUrl, resolveDefaultProviderBaseUrl(input.type));
+  const baseUrl = trimProviderBaseUrl(input.baseUrl, resolveDefaultProviderBaseUrl(input.type));
 
-	const rawModels = await fetchProviderModels({ apiKey: input.apiKey, baseUrl, type: input.type });
-	const models = rawModels
-		.map((m) => {
-			const caps = detectModelCapabilities(m.id);
-			return {
-				id: m.id,
-				name: m.name || m.id,
-				owned_by: m.owned_by,
-				vision: caps.vision,
-				context_length: m.context_length,
-				capabilities: caps,
-			};
-		})
-		.sort((a, b) => a.id.localeCompare(b.id));
+  const rawModels = await fetchProviderModels({ apiKey: input.apiKey, baseUrl, type: input.type });
+  const models = rawModels
+    .map((m) => {
+      const caps = detectModelCapabilities(m.id);
+      return {
+        id: m.id,
+        name: m.name || m.id,
+        owned_by: m.owned_by,
+        vision: caps.vision,
+        context_length: m.context_length,
+        capabilities: caps,
+      };
+    })
+    .sort((a, b) => a.id.localeCompare(b.id));
 
-	return models;
+  return models;
 }
 
 /** A model known only by its id: capabilities read from the name. */
 function namedModel(id: string): AiModelInfo {
-	const caps = detectModelCapabilities(id);
-	return { id, name: id, vision: caps.vision, capabilities: caps };
+  const caps = detectModelCapabilities(id);
+  return { id, name: id, vision: caps.vision, capabilities: caps };
 }
 
 export type ProviderModelList = {
-	models: AiModelInfo[];
-	/** Set when the provider did not give its list: why, and `models` is then the list saved earlier. */
-	fallbackReason?: string;
+  models: AiModelInfo[];
+  /** Set when the provider did not give its list: why, and `models` is then the list saved earlier. */
+  fallbackReason?: string;
 };
 
 export async function fetchModelsFromProvider(providerId: string, userId: string): Promise<ProviderModelList> {
-	const provider = await prisma.aiProvider.findFirst({
-		where: { id: providerId, createdBy: userId, enabled: true },
-	});
-	if (!provider) throw new NotFoundError(t("backend.ai.providerNotFoundOrDisabled"));
+  const provider = await prisma.aiProvider.findFirst({
+    where: { id: providerId, createdBy: userId, enabled: true },
+  });
+  if (!provider) throw new NotFoundError(t("backend.ai.providerNotFoundOrDisabled"));
 
-	let models: AiModelInfo[];
-	try {
-		models = await fetchModelsFromCredentials({ apiKey: safeDecryptApiKey(provider.apiKey), baseUrl: provider.baseUrl, type: provider.type });
-	} catch (error) {
-		// The saved list stays usable, but never passes for the provider's answer: a revoked key looked valid.
-		const saved = providerModelListSchema.parse(JSON.parse(provider.availableModels));
-		const reason = modelListRefusalMessage(error) ?? (error instanceof AppError ? error.message : apiCopy("apiCopy.failed.to.fetch.model.list.d5934edd"));
-		return { models: (saved.length > 0 ? saved : [provider.defaultModel]).map(namedModel), fallbackReason: reason };
-	}
+  let models: AiModelInfo[];
+  try {
+    models = await fetchModelsFromCredentials({ apiKey: safeDecryptApiKey(provider.apiKey), baseUrl: provider.baseUrl, type: provider.type });
+  } catch (error) {
+    // The saved list stays usable, but never passes for the provider's answer: a revoked key looked valid.
+    const saved = providerModelListSchema.parse(JSON.parse(provider.availableModels));
+    const reason = modelListRefusalMessage(error) ?? (error instanceof AppError ? error.message : apiCopy("apiCopy.failed.to.fetch.model.list.d5934edd"));
+    return { models: (saved.length > 0 ? saved : [provider.defaultModel]).map(namedModel), fallbackReason: reason };
+  }
 
-	// Cache the model list back to provider — only over the configuration it
-	// came from: a list fetched from the old endpoint, arriving after the
-	// provider was saved with a new one, overwrote the new list.
-	if (models.length > 0) {
-		await prisma.aiProvider.updateMany({
-			where: { id: providerId, updatedAt: provider.updatedAt },
-			data: { availableModels: JSON.stringify(models.map((m) => m.id)) },
-		});
-	}
-	return { models: models.length > 0 ? models : [namedModel(provider.defaultModel)] };
+  // Cache the model list back to provider — only over the configuration it
+  // came from: a list fetched from the old endpoint, arriving after the
+  // provider was saved with a new one, overwrote the new list.
+  if (models.length > 0) {
+    await prisma.aiProvider.updateMany({
+      where: { id: providerId, updatedAt: provider.updatedAt },
+      data: { availableModels: JSON.stringify(models.map((m) => m.id)) },
+    });
+  }
+  return { models: models.length > 0 ? models : [namedModel(provider.defaultModel)] };
 }
 
 /** Detect detailed capabilities of a model from its ID */
 export function detectModelCapabilities(modelId: string): ModelCapabilities {
-	const v = modelId.toLowerCase();
+  const v = modelId.toLowerCase();
 
-	// o1/o3/o4 vision: only specific variants support images
-	const isO1Vision = v.includes("o1") && !v.includes("o1-mini") && !v.includes("o1-preview") && v.includes("o1-");
-	const isO3Vision = v.includes("o3") && !v.includes("o3-mini");
-	const isO4Vision = v.includes("o4");
+  // o1/o3/o4 vision: only specific variants support images
+  const isO1Vision = v.includes("o1") && !v.includes("o1-mini") && !v.includes("o1-preview") && v.includes("o1-");
+  const isO3Vision = v.includes("o3") && !v.includes("o3-mini");
+  const isO4Vision = v.includes("o4");
 
-	// Every Claude since Claude 3 reads images and PDFs, under either naming
-	// scheme ("claude-3-5-sonnet", "claude-sonnet-4-5", "claude-opus-5-5"): the
-	// list below only knew "claude-3"/"claude-4", so current models showed no
-	// image support and attachments were refused.
-	const modernClaude = /claude-(?:3|opus|sonnet|haiku|fable|mythos)/.test(v);
+  // Every Claude since Claude 3 reads images and PDFs, under either naming
+  // scheme ("claude-3-5-sonnet", "claude-sonnet-4-5", "claude-opus-5-5"): the
+  // list below only knew "claude-3"/"claude-4", so current models showed no
+  // image support and attachments were refused.
+  const modernClaude = /claude-(?:3|opus|sonnet|haiku|fable|mythos)/.test(v);
 
-	// Vision: models that can accept images
-	const vision =
-		modernClaude ||
-		v.includes("vision") ||
-		v.includes("gpt-4o") ||
-		v.includes("gpt-4-turbo") ||
-		v.includes("gpt4-turbo") ||
-		v.includes("gpt-4e") ||
-		v.includes("claude-3") ||
-		v.includes("claude-3.5") ||
-		v.includes("claude-4") ||
-		v.includes("gemini") ||
-		v.includes("qwen-vl") ||
-		v.includes("qwen2-vl") ||
-		v.includes("qwen2.5-vl") ||
-		v.includes("glm-4v") ||
-		v.includes("llava") ||
-		v.includes("internvl") ||
-		v.includes("cogvlm") ||
-		v.includes("minicpm-v") ||
-		v.includes("pixtral") ||
-		isO1Vision ||
-		isO3Vision ||
-		isO4Vision ||
-		v.includes("deepseek-vl") ||
-		v.includes("yi-vision");
+  // Vision: models that can accept images
+  const vision =
+    modernClaude ||
+    v.includes("vision") ||
+    v.includes("gpt-4o") ||
+    v.includes("gpt-4-turbo") ||
+    v.includes("gpt4-turbo") ||
+    v.includes("gpt-4e") ||
+    v.includes("claude-3") ||
+    v.includes("claude-3.5") ||
+    v.includes("claude-4") ||
+    v.includes("gemini") ||
+    v.includes("qwen-vl") ||
+    v.includes("qwen2-vl") ||
+    v.includes("qwen2.5-vl") ||
+    v.includes("glm-4v") ||
+    v.includes("llava") ||
+    v.includes("internvl") ||
+    v.includes("cogvlm") ||
+    v.includes("minicpm-v") ||
+    v.includes("pixtral") ||
+    isO1Vision ||
+    isO3Vision ||
+    isO4Vision ||
+    v.includes("deepseek-vl") ||
+    v.includes("yi-vision");
 
-	// Document: models that can parse PDF/docs natively
-	const document =
-		(modernClaude && !/claude-3-(?:opus|sonnet|haiku)/.test(v)) ||
-		v.includes("gemini-1.5") ||
-		v.includes("gemini-2") ||
-		v.includes("gemini-pro") ||
-		v.includes("claude-3.5-sonnet") ||
-		v.includes("claude-3.5-haiku") ||
-		v.includes("claude-4") ||
-		v.includes("gpt-4o") ||
-		isO1Vision ||
-		isO3Vision ||
-		isO4Vision;
+  // Document: models that can parse PDF/docs natively
+  const document =
+    (modernClaude && !/claude-3-(?:opus|sonnet|haiku)/.test(v)) ||
+    v.includes("gemini-1.5") ||
+    v.includes("gemini-2") ||
+    v.includes("gemini-pro") ||
+    v.includes("claude-3.5-sonnet") ||
+    v.includes("claude-3.5-haiku") ||
+    v.includes("claude-4") ||
+    v.includes("gpt-4o") ||
+    isO1Vision ||
+    isO3Vision ||
+    isO4Vision;
 
-	// Video: models that can process video frames
-	const video =
-		v.includes("gemini-1.5") ||
-		v.includes("gemini-2") ||
-		v.includes("gemini-pro") ||
-		v.includes("qwen2-vl") ||
-		v.includes("qwen2.5-vl") ||
-		v.includes("gpt-4o") ||
-		v.includes("claude-4");
+  // Video: models that can process video frames
+  const video =
+    v.includes("gemini-1.5") ||
+    v.includes("gemini-2") ||
+    v.includes("gemini-pro") ||
+    v.includes("qwen2-vl") ||
+    v.includes("qwen2.5-vl") ||
+    v.includes("gpt-4o") ||
+    v.includes("claude-4");
 
-	// Audio: models that can accept audio/speech input
-	const audio =
-		v.includes("gemini-2") ||
-		v.includes("gpt-4o-audio") ||
-		v.includes("gpt-4o-realtime") ||
-		isO4Vision;
+  // Audio: models that can accept audio/speech input
+  const audio =
+    v.includes("gemini-2") ||
+    v.includes("gpt-4o-audio") ||
+    v.includes("gpt-4o-realtime") ||
+    isO4Vision;
 
-	return { vision, document, video, audio };
+  return { vision, document, video, audio };
 }
 
 /* ── Chat Proxy ─────────────────────────────────────────────── */
@@ -192,133 +192,133 @@ export function detectModelCapabilities(modelId: string): ModelCapabilities {
  * vendor) keeps them as before.
  */
 export function anthropicSamplingParams(model: string, temperature: number, topP: number): { temperature?: number; top_p?: number } {
-	const id = model.toLowerCase();
-	if (!id.includes("claude")) return { temperature, top_p: topP };
-	if (/claude-3/.test(id)) return { temperature, top_p: topP };
-	const named = /claude-(?:opus|sonnet|haiku)-(\d+)(?:-(\d{1,2})(?!\d))?/.exec(id);
-	if (named && Number(named[1]) === 4) {
-		const minor = Number(named[2] ?? 0);
-		if (minor === 0) return { temperature, top_p: topP };
-		if (minor <= 6) return { temperature };
-	}
-	return {};
+  const id = model.toLowerCase();
+  if (!id.includes("claude")) return { temperature, top_p: topP };
+  if (/claude-3/.test(id)) return { temperature, top_p: topP };
+  const named = /claude-(?:opus|sonnet|haiku)-(\d+)(?:-(\d{1,2})(?!\d))?/.exec(id);
+  if (named && Number(named[1]) === 4) {
+    const minor = Number(named[2] ?? 0);
+    if (minor === 0) return { temperature, top_p: topP };
+    if (minor <= 6) return { temperature };
+  }
+  return {};
 }
 
 export interface ChatCompletionRequest {
-	providerId: string;
-	model: string;
-	messages: Array<{
-		role: "user" | "assistant" | "system" | "tool";
-		content: string | Array<{ type: "text" | "image_url"; text?: string; image_url?: { url: string } }>;
-		tool_call_id?: string; // for role=tool
-		tool_calls?: Array<{ id: string; type: "function"; function: { name: string; arguments: string } }>; // for role=assistant
-	}>;
-	temperature?: number;
-	max_tokens?: number;
-	top_p?: number;
-	frequency_penalty?: number;
-	presence_penalty?: number;
-	stream?: boolean;
-	tools?: Array<{ type: "function"; function: { name: string; description: string; parameters: Record<string, unknown> } }>;
-	/** Extra provider-specific body fields (e.g. Anthropic "max_tokens") */
+  providerId: string;
+  model: string;
+  messages: Array<{
+    role: "user" | "assistant" | "system" | "tool";
+    content: string | Array<{ type: "text" | "image_url"; text?: string; image_url?: { url: string } }>;
+    tool_call_id?: string; // for role=tool
+    tool_calls?: Array<{ id: string; type: "function"; function: { name: string; arguments: string } }>; // for role=assistant
+  }>;
+  temperature?: number;
+  max_tokens?: number;
+  top_p?: number;
+  frequency_penalty?: number;
+  presence_penalty?: number;
+  stream?: boolean;
+  tools?: Array<{ type: "function"; function: { name: string; description: string; parameters: Record<string, unknown> } }>;
+  /** Extra provider-specific body fields (e.g. Anthropic "max_tokens") */
 }
 
 export async function sendChatRequest(req: ChatCompletionRequest, userId: string, signal?: AbortSignal) {
-	signal?.throwIfAborted();
-	const provider = await prisma.aiProvider.findFirst({
-		where: { id: req.providerId, createdBy: userId, enabled: true },
-	});
-	if (!provider) throw new NotFoundError(t("backend.ai.providerNotFoundOrDisabled"));
+  signal?.throwIfAborted();
+  const provider = await prisma.aiProvider.findFirst({
+    where: { id: req.providerId, createdBy: userId, enabled: true },
+  });
+  if (!provider) throw new NotFoundError(t("backend.ai.providerNotFoundOrDisabled"));
 
-	return sendChatRequestToProvider(req, provider, signal);
+  return sendChatRequestToProvider(req, provider, signal);
 }
 
 export async function sendChatRequestToProvider(
-	req: ChatCompletionRequest,
-	provider: Pick<AiProvider, "apiKey" | "type" | "baseUrl">,
-	signal?: AbortSignal,
+  req: ChatCompletionRequest,
+  provider: Pick<AiProvider, "apiKey" | "type" | "baseUrl">,
+  signal?: AbortSignal,
 ) {
-	signal?.throwIfAborted();
-	const rawApiKey = safeDecryptApiKey(provider.apiKey);
-	const baseUrl = providerApiRoot(provider.baseUrl, provider.type);
-	if (!rawApiKey && !allowsKeylessProvider(baseUrl, provider.type)) throw new ValidationError(t("backend.ai.apiKeyIsRequired"));
-	const headers: Record<string, string> = { "Content-Type": "application/json" };
-	let url: string;
-	let body: Record<string, unknown>;
+  signal?.throwIfAborted();
+  const rawApiKey = safeDecryptApiKey(provider.apiKey);
+  const baseUrl = providerApiRoot(provider.baseUrl, provider.type);
+  if (!rawApiKey && !allowsKeylessProvider(baseUrl, provider.type)) throw new ValidationError(t("backend.ai.apiKeyIsRequired"));
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  let url: string;
+  let body: Record<string, unknown>;
 
-	if (provider.type === "ANTHROPIC") {
-		// ── Anthropic Messages API ──
-		// https://docs.anthropic.com/en/api/messages
-		url = `${baseUrl}/messages`;
-		headers["x-api-key"] = rawApiKey;
-		headers["anthropic-version"] = "2023-06-01";
+  if (provider.type === "ANTHROPIC") {
+    // ── Anthropic Messages API ──
+    // https://docs.anthropic.com/en/api/messages
+    url = `${baseUrl}/messages`;
+    headers["x-api-key"] = rawApiKey;
+    headers["anthropic-version"] = "2023-06-01";
 
-		// Anthropic takes the system prompt as one field. Join every system
-		// message in order: taking the first dropped the conversation's own
-		// prompt whenever plan mode put its instructions ahead of it.
-		const systemText = req.messages
-			.filter((m) => m.role === "system" && typeof m.content === "string" && m.content.trim())
-			.map((m) => m.content as string)
-			.join("\n\n");
-		const chatMessages = req.messages.filter((m) => m.role !== "system");
+    // Anthropic takes the system prompt as one field. Join every system
+    // message in order: taking the first dropped the conversation's own
+    // prompt whenever plan mode put its instructions ahead of it.
+    const systemText = req.messages
+      .filter((m) => m.role === "system" && typeof m.content === "string" && m.content.trim())
+      .map((m) => m.content as string)
+      .join("\n\n");
+    const chatMessages = req.messages.filter((m) => m.role !== "system");
 
-		// Tool calls, tool results and PDFs in the Messages API's own shape.
-		const anthropicMessages = toAnthropicMessages(chatMessages, { nativeTools: Boolean(req.tools && req.tools.length > 0) });
+    // Tool calls, tool results and PDFs in the Messages API's own shape.
+    const anthropicMessages = toAnthropicMessages(chatMessages, { nativeTools: Boolean(req.tools && req.tools.length > 0) });
 
-		body = {
-			model: req.model,
-			messages: anthropicMessages,
-			...(systemText && { system: systemText }),
-			max_tokens: req.max_tokens ?? 4096,
-			...anthropicSamplingParams(req.model, req.temperature ?? 0.7, req.top_p ?? 1.0),
-			stream: req.stream ?? true,
-			...(req.tools && req.tools.length > 0 && {
-				tools: req.tools.map((t) => ({
-					name: t.function.name,
-					description: t.function.description,
-					input_schema: t.function.parameters,
-				})),
-			}),
-		};
-	} else {
-		// ── OpenAI / OpenAI-compatible, and Gemini through its OpenAI-compatible endpoint ──
-		url = `${baseUrl}/chat/completions`;
-		if (rawApiKey) headers["Authorization"] = `Bearer ${rawApiKey}`;
-		assertImageOnlyAttachments(req.messages);
-		const streaming = req.stream ?? true;
-		// OpenAI's own endpoint: the o-series and GPT-5 refuse `max_tokens` (they take `max_completion_tokens`) and the
-		// sampling parameters (the o-series only accepts the default temperature), so every chat with the recommended
-		// o3-mini was an HTTP 400; and a streamed reply carries no `usage` unless asked for, which recorded 0 tokens.
-		const officialReasoningModel = provider.type === "OPENAI" && /^(o\d|gpt-5)/i.test(req.model);
-		body = {
-			model: req.model,
-			messages: req.messages,
-			...(officialReasoningModel
-				? { max_completion_tokens: req.max_tokens ?? 4096 }
-				: {
-						temperature: req.temperature ?? 0.7,
-						max_tokens: req.max_tokens ?? 4096,
-						top_p: req.top_p ?? 1.0,
-						// Gemini's endpoint takes no penalties.
-						...(provider.type !== "GOOGLE" && {
-							frequency_penalty: req.frequency_penalty ?? 0.0,
-							presence_penalty: req.presence_penalty ?? 0.0,
-						}),
-					}),
-			stream: streaming,
-			...(streaming && provider.type === "OPENAI" ? { stream_options: { include_usage: true } } : {}),
-			// Function tools as they are: without them hosting could never call one through Gemini.
-			...(req.tools && req.tools.length > 0 && { tools: req.tools }),
-		};
-	}
+    body = {
+      model: req.model,
+      messages: anthropicMessages,
+      ...(systemText && { system: systemText }),
+      max_tokens: req.max_tokens ?? 4096,
+      ...anthropicSamplingParams(req.model, req.temperature ?? 0.7, req.top_p ?? 1.0),
+      stream: req.stream ?? true,
+      ...(req.tools && req.tools.length > 0 && {
+        tools: req.tools.map((t) => ({
+          name: t.function.name,
+          description: t.function.description,
+          input_schema: t.function.parameters,
+        })),
+      }),
+    };
+  } else {
+    // ── OpenAI / OpenAI-compatible, and Gemini through its OpenAI-compatible endpoint ──
+    url = `${baseUrl}/chat/completions`;
+    if (rawApiKey) headers["Authorization"] = `Bearer ${rawApiKey}`;
+    assertImageOnlyAttachments(req.messages);
+    const streaming = req.stream ?? true;
+    // OpenAI's own endpoint: the o-series and GPT-5 refuse `max_tokens` (they take `max_completion_tokens`) and the
+    // sampling parameters (the o-series only accepts the default temperature), so every chat with the recommended
+    // o3-mini was an HTTP 400; and a streamed reply carries no `usage` unless asked for, which recorded 0 tokens.
+    const officialReasoningModel = provider.type === "OPENAI" && /^(o\d|gpt-5)/i.test(req.model);
+    body = {
+      model: req.model,
+      messages: req.messages,
+      ...(officialReasoningModel
+        ? { max_completion_tokens: req.max_tokens ?? 4096 }
+        : {
+            temperature: req.temperature ?? 0.7,
+            max_tokens: req.max_tokens ?? 4096,
+            top_p: req.top_p ?? 1.0,
+            // Gemini's endpoint takes no penalties.
+            ...(provider.type !== "GOOGLE" && {
+              frequency_penalty: req.frequency_penalty ?? 0.0,
+              presence_penalty: req.presence_penalty ?? 0.0,
+            }),
+          }),
+      stream: streaming,
+      ...(streaming && provider.type === "OPENAI" ? { stream_options: { include_usage: true } } : {}),
+      // Function tools as they are: without them hosting could never call one through Gemini.
+      ...(req.tools && req.tools.length > 0 && { tools: req.tools }),
+    };
+  }
 
-	const startTime = Date.now();
-	const response = await postProviderChat({
-		url,
-		body,
-		headers,
-		signal,
-	});
+  const startTime = Date.now();
+  const response = await postProviderChat({
+    url,
+    body,
+    headers,
+    signal,
+  });
 
-	return { response, startTime, providerType: provider.type };
+  return { response, startTime, providerType: provider.type };
 }

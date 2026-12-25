@@ -26,27 +26,27 @@ export type DailyAuditActivity = { date: string; total: number; actions: Record<
  * metrics channel (online, no values), pulled the fleet's averages down.
  */
 export async function hourlyServerUsage(since: Date, session: TeamSession): Promise<HourlyServerUsage[]> {
-	const rows = await prisma.$queryRaw<Array<{ hour: Date; cpu: number; memory: number; disk: number }>>(Prisma.sql`
-		SELECT date_trunc('hour', "createdAt") AS hour,
-		       avg("cpuUsage")::float8 AS cpu,
-		       avg("memUsage")::float8 AS memory,
-		       avg("diskUsage")::float8 AS disk
-		FROM metric_snapshots
-		WHERE "createdAt" >= ${since}
-		  AND "isOnline" = true
-		  AND "cpuUsage" IS NOT NULL AND "memUsage" IS NOT NULL AND "diskUsage" IS NOT NULL
-		  AND ${rawTeamScope(session, Prisma.sql`metric_snapshots."teamId"`)}
-		  AND EXISTS (SELECT 1 FROM servers s
-		              WHERE s.id = metric_snapshots."serverId" AND ${rawServerScope(session, "canRead")})
-		GROUP BY 1
-		ORDER BY 1
-	`);
-	return rows.map((row) => ({
-		time: row.hour.toISOString(),
-		cpu: Math.round(row.cpu),
-		memory: Math.round(row.memory),
-		disk: Math.round(row.disk),
-	}));
+  const rows = await prisma.$queryRaw<Array<{ hour: Date; cpu: number; memory: number; disk: number }>>(Prisma.sql`
+    SELECT date_trunc('hour', "createdAt") AS hour,
+           avg("cpuUsage")::float8 AS cpu,
+           avg("memUsage")::float8 AS memory,
+           avg("diskUsage")::float8 AS disk
+    FROM metric_snapshots
+    WHERE "createdAt" >= ${since}
+      AND "isOnline" = true
+      AND "cpuUsage" IS NOT NULL AND "memUsage" IS NOT NULL AND "diskUsage" IS NOT NULL
+      AND ${rawTeamScope(session, Prisma.sql`metric_snapshots."teamId"`)}
+      AND EXISTS (SELECT 1 FROM servers s
+                  WHERE s.id = metric_snapshots."serverId" AND ${rawServerScope(session, "canRead")})
+    GROUP BY 1
+    ORDER BY 1
+  `);
+  return rows.map((row) => ({
+    time: row.hour.toISOString(),
+    cpu: Math.round(row.cpu),
+    memory: Math.round(row.memory),
+    disk: Math.round(row.disk),
+  }));
 }
 
 /**
@@ -57,32 +57,32 @@ export async function hourlyServerUsage(since: Date, session: TeamSession): Prom
  * then needs no time zone name, which it may not know as the runtime does.
  */
 export async function dailyAuditActivity(since: Date, session: AuditSessionScope, now = new Date()): Promise<DailyAuditActivity[]> {
-	// Start of every day the window touches, and of the day after it: a row belongs to the last start it is not before.
-	const dayStarts: Date[] = [];
-	const end = shiftAppTimeZoneDay(now, 1);
-	for (let start = startOfDayInAppTimeZone(since); start <= end; start = shiftAppTimeZoneDay(start, 1)) dayStarts.push(start);
-	const boundaries = dayStarts.map((start) => start.getTime());
-	const rows = await prisma.$queryRaw<Array<{ day: number; action: string; count: number }>>(Prisma.sql`
-		SELECT width_bucket((extract(epoch from l."createdAt") * 1000)::float8, ${boundaries}::float8[]) AS day,
-		       l.action,
-		       count(*)::int AS count
-		FROM audit_logs l
-		WHERE l."createdAt" >= ${since}
-		  AND ${auditScope(session)}
-		GROUP BY 1, 2
-		ORDER BY 1, 2
-	`);
-	const days = new Map<number, DailyAuditActivity>();
-	for (const row of rows) {
-		// Bucket n holds what is at or after boundary n (1-based); the window starts inside bucket 1.
-		const start = dayStarts[Math.max(Number(row.day), 1) - 1] ?? dayStarts[dayStarts.length - 1]!;
-		let day = days.get(row.day);
-		if (!day) {
-			day = { date: appTimeZoneDateKey(start), total: 0, actions: {} };
-			days.set(row.day, day);
-		}
-		day.total += row.count;
-		day.actions[row.action] = (day.actions[row.action] ?? 0) + row.count;
-	}
-	return [...days.values()];
+  // Start of every day the window touches, and of the day after it: a row belongs to the last start it is not before.
+  const dayStarts: Date[] = [];
+  const end = shiftAppTimeZoneDay(now, 1);
+  for (let start = startOfDayInAppTimeZone(since); start <= end; start = shiftAppTimeZoneDay(start, 1)) dayStarts.push(start);
+  const boundaries = dayStarts.map((start) => start.getTime());
+  const rows = await prisma.$queryRaw<Array<{ day: number; action: string; count: number }>>(Prisma.sql`
+    SELECT width_bucket((extract(epoch from l."createdAt") * 1000)::float8, ${boundaries}::float8[]) AS day,
+           l.action,
+           count(*)::int AS count
+    FROM audit_logs l
+    WHERE l."createdAt" >= ${since}
+      AND ${auditScope(session)}
+    GROUP BY 1, 2
+    ORDER BY 1, 2
+  `);
+  const days = new Map<number, DailyAuditActivity>();
+  for (const row of rows) {
+    // Bucket n holds what is at or after boundary n (1-based); the window starts inside bucket 1.
+    const start = dayStarts[Math.max(Number(row.day), 1) - 1] ?? dayStarts[dayStarts.length - 1]!;
+    let day = days.get(row.day);
+    if (!day) {
+      day = { date: appTimeZoneDateKey(start), total: 0, actions: {} };
+      days.set(row.day, day);
+    }
+    day.total += row.count;
+    day.actions[row.action] = (day.actions[row.action] ?? 0) + row.count;
+  }
+  return [...days.values()];
 }

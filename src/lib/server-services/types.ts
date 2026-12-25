@@ -19,50 +19,50 @@ export type ServiceStartup = "boot" | "manual" | "disabled" | "other";
 export type ServiceAttention = "failed" | "restart_loop" | "exit_code";
 
 export type ManagedService = {
-	/** The unit (`nginx.service`) or service name (`MSSQL$SQLEXPRESS`): what a command names. */
-	name: string;
-	/** The unit's description; on Windows the display name. */
-	description: string;
-	state: ServiceState;
-	startup: ServiceStartup;
-	/** Windows "Automatic (Delayed Start)". */
-	delayed: boolean;
-	/** When it entered its running state (ISO 8601), when known. */
-	since: string | null;
-	attention: ServiceAttention | null;
-	/** The exit code Windows recorded, or systemd's result of the last run ("exit-code", "timeout"…). */
-	exitCode: number | null;
-	result: string | null;
-	/** One of this platform's own services on the server (its Agent, or the platform itself): shown, never changed from the page. */
-	platformOwn: boolean;
-	/** On the host the platform runs on, what it stands on (its database, its web server): stopping it asks first. */
-	platformNeeds?: true;
-	/** What the page offers for it, the primary action first. */
-	actions: ServiceAction[];
+  /** The unit (`nginx.service`) or service name (`MSSQL$SQLEXPRESS`): what a command names. */
+  name: string;
+  /** The unit's description; on Windows the display name. */
+  description: string;
+  state: ServiceState;
+  startup: ServiceStartup;
+  /** Windows "Automatic (Delayed Start)". */
+  delayed: boolean;
+  /** When it entered its running state (ISO 8601), when known. */
+  since: string | null;
+  attention: ServiceAttention | null;
+  /** The exit code Windows recorded, or systemd's result of the last run ("exit-code", "timeout"…). */
+  exitCode: number | null;
+  result: string | null;
+  /** One of this platform's own services on the server (its Agent, or the platform itself): shown, never changed from the page. */
+  platformOwn: boolean;
+  /** On the host the platform runs on, what it stands on (its database, its web server): stopping it asks first. */
+  platformNeeds?: true;
+  /** What the page offers for it, the primary action first. */
+  actions: ServiceAction[];
 };
 
 export type ServiceListDto = {
-	system: ServiceSystem;
-	services: ManagedService[];
-	/** How the list was read: the Agent, or SSH where the Agent is not running. */
-	transport: "agent" | "ssh";
-	readAt: string;
+  system: ServiceSystem;
+  services: ManagedService[];
+  /** How the list was read: the Agent, or SSH where the Agent is not running. */
+  transport: "agent" | "ssh";
+  readAt: string;
 };
 
 export type ServiceLogDto = {
-	name: string;
-	/** journalctl ends with the newest line; the Windows log lists each of its two parts newest first. */
-	system: ServiceSystem;
-	/** Masked like every command output. */
-	text: string;
-	truncated: boolean;
-	readAt: string;
+  name: string;
+  /** journalctl ends with the newest line; the Windows log lists each of its two parts newest first. */
+  system: ServiceSystem;
+  /** Masked like every command output. */
+  text: string;
+  truncated: boolean;
+  readAt: string;
 };
 
 /** The command filed for an action, as the page follows it. */
 export type ServiceActionFiled = {
-	commandId: string;
-	status: string;
-	requiresApproval: boolean;
-	riskLevel: string;
+  commandId: string;
+  status: string;
+  requiresApproval: boolean;
+  riskLevel: string;
 };

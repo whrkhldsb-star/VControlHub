@@ -16,123 +16,123 @@ import { useDownloadCreation, useDownloadActions, type DownloadActions } from ".
 export type { ServerOption } from "./downloads-shared";
 
 export function DownloadsClient({ servers, canManage, canManageNode }: { servers: ServerOption[]; canManage: boolean; canManageNode: boolean }) {
-	const { t } = useI18n();
-	const list = useDownloadList();
-	const { tasks, globalStat } = list;
-	const creation = useDownloadCreation(servers, list.refresh);
-	const { form, showForm, setShowForm, submitting, batchModeError, formError, handleServerChange, handleSubmit } = creation;
-	const actions = useDownloadActions(list);
-	const runningCount = tasks.filter((t) => t.status === "RUNNING").length;
-	const pendingCount = tasks.filter((t) => t.status === "PENDING").length;
+  const { t } = useI18n();
+  const list = useDownloadList();
+  const { tasks, globalStat } = list;
+  const creation = useDownloadCreation(servers, list.refresh);
+  const { form, showForm, setShowForm, submitting, batchModeError, formError, handleServerChange, handleSubmit } = creation;
+  const actions = useDownloadActions(list);
+  const runningCount = tasks.filter((t) => t.status === "RUNNING").length;
+  const pendingCount = tasks.filter((t) => t.status === "PENDING").length;
 
-	return (
-		<div>
+  return (
+    <div>
 
-			{/* Quick Stats */}
-			{!globalStat && (runningCount > 0 || pendingCount > 0) && (
-				<div className="mb-4 flex gap-3 text-xs text-[var(--text-muted)]">
-					{runningCount > 0 && <span className="text-[var(--accent)]">{t("downloadsPage.stats.runningCount", { count: runningCount })}</span>}
-					{pendingCount > 0 && <span className="text-[var(--warning)]">{t("downloadsPage.stats.pendingCount", { count: pendingCount })}</span>}
-				</div>
-			)}
+      {/* Quick Stats */}
+      {!globalStat && (runningCount > 0 || pendingCount > 0) && (
+        <div className="mb-4 flex gap-3 text-xs text-[var(--text-muted)]">
+          {runningCount > 0 && <span className="text-[var(--accent)]">{t("downloadsPage.stats.runningCount", { count: runningCount })}</span>}
+          {pendingCount > 0 && <span className="text-[var(--warning)]">{t("downloadsPage.stats.pendingCount", { count: pendingCount })}</span>}
+        </div>
+      )}
 
-			<DownloadToolbar
-				filters={list.filters}
-				canManage={canManage}
-				hasTargets={servers.length > 0}
-				showForm={showForm}
-				setShowForm={setShowForm}
-			/>
-			{showForm && canManage ? <CreateDownloadForm
-				form={form}
-				submitting={submitting}
-				batchModeError={batchModeError}
-				error={formError}
-				servers={servers}
-				selectedServerId={form.serverId}
-				onFormChange={creation.onFormChange}
-				onServerChange={handleServerChange}
-				onSubmit={handleSubmit}
-			/> : null}
-			{(globalStat || canManageNode) && (
-				<DownloadStatistics
-					globalStat={globalStat}
-					canManageNode={canManageNode}
-					handleGlobalSpeedLimit={actions.handleGlobalSpeedLimit}
-				/>
-			)}
-			<DownloadTaskList list={list} actions={actions} canManage={canManage} />
-		</div>
-	);
+      <DownloadToolbar
+        filters={list.filters}
+        canManage={canManage}
+        hasTargets={servers.length > 0}
+        showForm={showForm}
+        setShowForm={setShowForm}
+      />
+      {showForm && canManage ? <CreateDownloadForm
+        form={form}
+        submitting={submitting}
+        batchModeError={batchModeError}
+        error={formError}
+        servers={servers}
+        selectedServerId={form.serverId}
+        onFormChange={creation.onFormChange}
+        onServerChange={handleServerChange}
+        onSubmit={handleSubmit}
+      /> : null}
+      {(globalStat || canManageNode) && (
+        <DownloadStatistics
+          globalStat={globalStat}
+          canManageNode={canManageNode}
+          handleGlobalSpeedLimit={actions.handleGlobalSpeedLimit}
+        />
+      )}
+      <DownloadTaskList list={list} actions={actions} canManage={canManage} />
+    </div>
+  );
 }
 
 function DownloadTaskList({ list, actions, canManage }: {
-	list: DownloadList;
-	actions: DownloadActions;
-	canManage: boolean;
+  list: DownloadList;
+  actions: DownloadActions;
+  canManage: boolean;
 }) {
-	const { t, locale } = useI18n();
-	const { filteredTasks, filters: { filter }, loadFailed, loading, loadingMore, nextCursor } = list;
-	const { busyActions, downloadingIds, onRowAction, handleDownloadClick, setPendingPurgeTaskId,
-		pendingPurgeTaskId, pendingPurgeName } = actions;
-	return (
-		<>
-			{loadFailed && <Notice tone="danger" action={{ label: t("common.retry"), onClick: () => void list.refresh() }}>{loadFailed}</Notice>}
-			<ListPanel
-				title={t("downloadsPage.list.title")}
-				count={loading ? "…" : filteredTasks.length}
-				empty={
-					loading ? (
-						<InlineLoading label={t("downloadsPage.loading")} />
-					) : filteredTasks.length === 0 && !loadFailed ? (
-						<EmptyState icon={<Download size={24} className="text-[var(--text-muted)]" />}>
-							{filter === "ALL"
-								? t(canManage ? "downloadsPage.empty" : "downloadsPage.emptyReadOnly")
-								: t("downloadsPage.emptyFilter", { status: getStatusLabel(t)[filter] ?? "" })}
-						</EmptyState>
-					) : undefined
-				}
-				bodyClassName="!divide-y-0 space-y-0 bg-transparent p-2.5"
-			>
-				{!loading && filteredTasks.map((task) => (
-					<div key={task.id} className="mb-2.5 last:mb-0">
-						<DownloadTaskRow
-							task={task}
-							t={t}
-							locale={locale}
-							canManage={canManage}
-							busyActions={busyActions}
-							downloadingIds={downloadingIds}
-							onAction={onRowAction}
-							onDownloadClick={handleDownloadClick}
-							onPendingPurge={setPendingPurgeTaskId}
-						/>
-					</div>
-				))}
-				{!loading && nextCursor ? (
-					<div className="flex justify-center border-t border-[var(--border)] px-4 py-3">
-						<ActionButton
-							type="button"
-							variant="secondary"
-							disabled={loadingMore}
-							onClick={() => void list.loadMore()}>
-							{loadingMore
-								? t("downloadsPage.loadingMore")
-								: t("downloadsPage.loadMore")}
-						</ActionButton>
-					</div>
-				) : null}
-			</ListPanel>
-			<ConfirmDialog
-				open={pendingPurgeTaskId !== null}
-				title={t("downloadsPage.confirm.purgeTitle")}
-				description={t("downloadsPage.confirm.purge", { name: pendingPurgeName })}
-				cancelLabel={t("common.cancel")}
-				confirmLabel={t("common.confirmDelete")}
-				busy={pendingPurgeTaskId ? Boolean(busyActions[`${pendingPurgeTaskId}:purge`]) : false}
-				onCancel={() => setPendingPurgeTaskId(null)}
-				onConfirm={() => { if (pendingPurgeTaskId) onRowAction(pendingPurgeTaskId, "purge"); }}
-			/>
-		</>
-	);
+  const { t, locale } = useI18n();
+  const { filteredTasks, filters: { filter }, loadFailed, loading, loadingMore, nextCursor } = list;
+  const { busyActions, downloadingIds, onRowAction, handleDownloadClick, setPendingPurgeTaskId,
+    pendingPurgeTaskId, pendingPurgeName } = actions;
+  return (
+    <>
+      {loadFailed && <Notice tone="danger" action={{ label: t("common.retry"), onClick: () => void list.refresh() }}>{loadFailed}</Notice>}
+      <ListPanel
+        title={t("downloadsPage.list.title")}
+        count={loading ? "…" : filteredTasks.length}
+        empty={
+          loading ? (
+            <InlineLoading label={t("downloadsPage.loading")} />
+          ) : filteredTasks.length === 0 && !loadFailed ? (
+            <EmptyState icon={<Download size={24} className="text-[var(--text-muted)]" />}>
+              {filter === "ALL"
+                ? t(canManage ? "downloadsPage.empty" : "downloadsPage.emptyReadOnly")
+                : t("downloadsPage.emptyFilter", { status: getStatusLabel(t)[filter] ?? "" })}
+            </EmptyState>
+          ) : undefined
+        }
+        bodyClassName="!divide-y-0 space-y-0 bg-transparent p-2.5"
+      >
+        {!loading && filteredTasks.map((task) => (
+          <div key={task.id} className="mb-2.5 last:mb-0">
+            <DownloadTaskRow
+              task={task}
+              t={t}
+              locale={locale}
+              canManage={canManage}
+              busyActions={busyActions}
+              downloadingIds={downloadingIds}
+              onAction={onRowAction}
+              onDownloadClick={handleDownloadClick}
+              onPendingPurge={setPendingPurgeTaskId}
+            />
+          </div>
+        ))}
+        {!loading && nextCursor ? (
+          <div className="flex justify-center border-t border-[var(--border)] px-4 py-3">
+            <ActionButton
+              type="button"
+              variant="secondary"
+              disabled={loadingMore}
+              onClick={() => void list.loadMore()}>
+              {loadingMore
+                ? t("downloadsPage.loadingMore")
+                : t("downloadsPage.loadMore")}
+            </ActionButton>
+          </div>
+        ) : null}
+      </ListPanel>
+      <ConfirmDialog
+        open={pendingPurgeTaskId !== null}
+        title={t("downloadsPage.confirm.purgeTitle")}
+        description={t("downloadsPage.confirm.purge", { name: pendingPurgeName })}
+        cancelLabel={t("common.cancel")}
+        confirmLabel={t("common.confirmDelete")}
+        busy={pendingPurgeTaskId ? Boolean(busyActions[`${pendingPurgeTaskId}:purge`]) : false}
+        onCancel={() => setPendingPurgeTaskId(null)}
+        onConfirm={() => { if (pendingPurgeTaskId) onRowAction(pendingPurgeTaskId, "purge"); }}
+      />
+    </>
+  );
 }

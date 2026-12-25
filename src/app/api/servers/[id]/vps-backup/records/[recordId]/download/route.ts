@@ -17,28 +17,28 @@ import { assertServerTeamAccess } from "@/lib/server/team-access";
 
 export const dynamic = "force-dynamic";
 export async function GET(
-	request: Request,
-	{ params }: { params: Promise<{ id: string; recordId: string }> },
+  request: Request,
+  { params }: { params: Promise<{ id: string; recordId: string }> },
 ) {
-	const { id: serverId, recordId } = await params;
-	return withApiRoute(
-		request,
-		{ permission: "server:ssh", optionalTokenPermissions: ["server:sftp:unrestricted"], rateLimit: GENERAL_WRITE_LIMIT },
-		async ({ session }) => withServerInUse(serverId, async () => {
-			if (!sessionHasPermission(session, "server:sftp:unrestricted")) throw new ForbiddenError();
-			const teamAccess = await assertServerTeamAccess(session, serverId, "fileRead");
-			if (!teamAccess.ok) return teamAccess.response;
+  const { id: serverId, recordId } = await params;
+  return withApiRoute(
+    request,
+    { permission: "server:ssh", optionalTokenPermissions: ["server:sftp:unrestricted"], rateLimit: GENERAL_WRITE_LIMIT },
+    async ({ session }) => withServerInUse(serverId, async () => {
+      if (!sessionHasPermission(session, "server:sftp:unrestricted")) throw new ForbiddenError();
+      const teamAccess = await assertServerTeamAccess(session, serverId, "fileRead");
+      if (!teamAccess.ok) return teamAccess.response;
 
-			const { body, filename, size, offsite } = await openVpsBackupDownload(serverId, recordId);
-			return new Response(body, {
-				headers: {
-					"Content-Type": "application/gzip",
-					"Content-Disposition": buildContentDisposition("attachment", filename),
-					"Cache-Control": "no-store",
-					...(size !== undefined && { "Content-Length": String(size) }),
-					...(offsite && { "X-VCH-Backup-Source": "offsite" }),
-				},
-			});
-		}),
-	);
+      const { body, filename, size, offsite } = await openVpsBackupDownload(serverId, recordId);
+      return new Response(body, {
+        headers: {
+          "Content-Type": "application/gzip",
+          "Content-Disposition": buildContentDisposition("attachment", filename),
+          "Cache-Control": "no-store",
+          ...(size !== undefined && { "Content-Length": String(size) }),
+          ...(offsite && { "X-VCH-Backup-Source": "offsite" }),
+        },
+      });
+    }),
+  );
 }

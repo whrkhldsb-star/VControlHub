@@ -8,8 +8,8 @@ import { findNavLocation } from "./nav-items";
 
 /** Account pages live in the account menu rather than the navigation. */
 const ACCOUNT_ICONS: Array<[prefix: string, icon: ReactNode]> = [
-	["/account/password", <IconKey key="password" />],
-	["/account", <IconShield key="account" />],
+  ["/account/password", <IconKey key="password" />],
+  ["/account", <IconShield key="account" />],
 ];
 
 /**
@@ -18,13 +18,13 @@ const ACCOUNT_ICONS: Array<[prefix: string, icon: ReactNode]> = [
  * public pages) get none.
  */
 export function PageHeaderIcon() {
-	const pathname = usePathname();
-	if (!pathname) return null;
-	const icon = findNavLocation(pathname)?.item.icon ?? ACCOUNT_ICONS.find(([prefix]) => pathname === prefix || pathname.startsWith(`${prefix}/`))?.[1];
-	if (!icon) return null;
-	return (
-		<span data-page-icon aria-hidden="true">
-			{icon}
-		</span>
-	);
+  const pathname = usePathname();
+  if (!pathname) return null;
+  const icon = findNavLocation(pathname)?.item.icon ?? ACCOUNT_ICONS.find(([prefix]) => pathname === prefix || pathname.startsWith(`${prefix}/`))?.[1];
+  if (!icon) return null;
+  return (
+    <span data-page-icon aria-hidden="true">
+      {icon}
+    </span>
+  );
 }

@@ -5,15 +5,15 @@ import type { FullConfig, Reporter, Suite } from "@playwright/test/reporter";
  * and the first try's trace shows it. It does not stop the change it happened to run for: `npm run ship` lists it.
  */
 export default class SecondTryReporter implements Reporter {
-	private root: Suite | null = null;
+  private root: Suite | null = null;
 
-	printsToStdio() { return false; }
+  printsToStdio() { return false; }
 
-	onBegin(_config: FullConfig, suite: Suite) { this.root = suite; }
+  onBegin(_config: FullConfig, suite: Suite) { this.root = suite; }
 
-	onEnd() {
-		for (const test of this.root?.allTests() ?? []) {
-			if (test.outcome() === "flaky") console.log(`::warning::Passed only on the second try: ${test.titlePath().filter(Boolean).join(" › ")}`);
-		}
-	}
+  onEnd() {
+    for (const test of this.root?.allTests() ?? []) {
+      if (test.outcome() === "flaky") console.log(`::warning::Passed only on the second try: ${test.titlePath().filter(Boolean).join(" › ")}`);
+    }
+  }
 }

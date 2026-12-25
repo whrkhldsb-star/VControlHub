@@ -13,16 +13,16 @@ import { cn } from "@/lib/ui/cn";
 
 /** The image types publish-from-storage takes: the image extensions, without SVG (it can carry script). */
 export function isPublishableImageName(name: string) {
-	const dot = name.lastIndexOf(".");
-	if (dot < 0) return false;
-	const extension = name.slice(dot).toLowerCase();
-	return IMAGE_EXTENSIONS.has(extension) && extension !== ".svg" && extension !== ".svgz";
+  const dot = name.lastIndexOf(".");
+  if (dot < 0) return false;
+  const extension = name.slice(dot).toLowerCase();
+  return IMAGE_EXTENSIONS.has(extension) && extension !== ".svg" && extension !== ".svgz";
 }
 
 /** "a/b/c" → ["a", "a/b", "a/b/c"]: the crumbs of a folder path. */
 export function folderCrumbs(path: string) {
-	const parts = path.split("/").filter(Boolean);
-	return parts.map((name, index) => ({ name, path: parts.slice(0, index + 1).join("/") }));
+  const parts = path.split("/").filter(Boolean);
+  return parts.map((name, index) => ({ name, path: parts.slice(0, index + 1).join("/") }));
 }
 
 /**
@@ -31,97 +31,97 @@ export function folderCrumbs(path: string) {
  * read on the node, of its customer; the typed path stays for whoever has one at hand.
  */
 export function StorageImagePicker({
-	nodeId,
-	selectedPath,
-	onPick,
+  nodeId,
+  selectedPath,
+  onPick,
 }: {
-	nodeId: string;
-	selectedPath: string;
-	onPick: (relativePath: string, name: string) => void;
+  nodeId: string;
+  selectedPath: string;
+  onPick: (relativePath: string, name: string) => void;
 }) {
-	const { t } = useI18n();
-	const [folder, setFolder] = useState("");
-	const [page, setPage] = useState(1);
+  const { t } = useI18n();
+  const [folder, setFolder] = useState("");
+  const [page, setPage] = useState(1);
 
-	// Another node starts at its root.
-	const [shownNode, setShownNode] = useState(nodeId);
-	if (shownNode !== nodeId) {
-		setShownNode(nodeId);
-		setFolder("");
-		setPage(1);
-	}
+  // Another node starts at its root.
+  const [shownNode, setShownNode] = useState(nodeId);
+  if (shownNode !== nodeId) {
+    setShownNode(nodeId);
+    setFolder("");
+    setPage(1);
+  }
 
-	const { listing, loading, error, reload } = useNodeFolderListing({ nodeId, path: folder, page, errorFallback: t("imageBedPage.picker.loadFailed") });
+  const { listing, loading, error, reload } = useNodeFolderListing({ nodeId, path: folder, page, errorFallback: t("imageBedPage.picker.loadFailed") });
 
-	if (!nodeId) {
-		return <p className="text-xs text-[var(--text-muted)]">{t("imageBedPage.picker.chooseNode")}</p>;
-	}
+  if (!nodeId) {
+    return <p className="text-xs text-[var(--text-muted)]">{t("imageBedPage.picker.chooseNode")}</p>;
+  }
 
-	const open = (path: string) => {
-		setFolder(path);
-		setPage(1);
-	};
-	const folders = listing?.folders ?? [];
-	const images = (listing?.files ?? []).filter((file) => file.entryType !== "DIRECTORY" && isPublishableImageName(file.name));
-	const pagination = listing?.pagination;
+  const open = (path: string) => {
+    setFolder(path);
+    setPage(1);
+  };
+  const folders = listing?.folders ?? [];
+  const images = (listing?.files ?? []).filter((file) => file.entryType !== "DIRECTORY" && isPublishableImageName(file.name));
+  const pagination = listing?.pagination;
 
-	return (
-		<div data-inset className="space-y-2 p-2">
-			<nav aria-label={t("imageBedPage.picker.location")} className="flex flex-wrap items-center gap-1 text-xs">
-				<button type="button" className="rounded px-1.5 py-0.5 font-medium text-[var(--accent)] hover:underline" onClick={() => open("")}>
-					{t("imageBedPage.picker.root")}
-				</button>
-				{folderCrumbs(folder).map((crumb) => (
-					<span key={crumb.path} className="flex items-center gap-1">
-						<ChevronRight size={12} aria-hidden className="text-[var(--text-muted)]" />
-						<button type="button" className="rounded px-1.5 py-0.5 text-[var(--accent)] hover:underline" onClick={() => open(crumb.path)}>
-							{crumb.name}
-						</button>
-					</span>
-				))}
-				{loading ? <Spinner size="sm" label={t("imageBedPage.picker.loading")} /> : null}
-			</nav>
-			{error ? (
-				<Notice tone="danger" compact action={{ label: t("imageBedPage.picker.retry"), onClick: () => void reload() }}>
-					{error}
-				</Notice>
-			) : null}
-			<ul className="max-h-60 divide-y divide-[var(--border-subtle)] overflow-y-auto" aria-label={t("imageBedPage.picker.listLabel")}>
-				{folders.map((entry) => {
-					const path = listedFolderPath(entry);
-					return (
-						<li key={`folder:${path}`}>
-							<button type="button" onClick={() => open(path)} className="flex w-full items-center gap-2 px-2 py-1.5 text-left text-sm hover:bg-[var(--surface-hover)]">
-								<Folder size={15} aria-hidden className="shrink-0 text-[var(--text-muted)]" />
-								<span className="min-w-0 truncate">{entry.displayName ?? entry.name}</span>
-							</button>
-						</li>
-					);
-				})}
-				{images.map((file) => {
-					const selected = file.relativePath === selectedPath;
-					return (
-						<li key={file.id}>
-							<button
-								type="button"
-								aria-pressed={selected}
-								onClick={() => onPick(file.relativePath, file.name)}
-								className={cn("flex w-full items-center gap-2 px-2 py-1.5 text-left text-sm hover:bg-[var(--surface-hover)]", selected && "bg-[var(--accent-bg)] text-[var(--accent)]")}
-							>
-								<ImageIcon size={15} aria-hidden className="shrink-0" />
-								<span className="min-w-0 flex-1 truncate">{file.name}</span>
-								{file.sizeLabel ? <span className="shrink-0 text-xs text-[var(--text-muted)]">{file.sizeLabel}</span> : null}
-							</button>
-						</li>
-					);
-				})}
-			</ul>
-			{listing && !loading && folders.length === 0 && images.length === 0 ? (
-				<EmptyState text={t("imageBedPage.picker.empty")} />
-			) : null}
-			{pagination ? (
-				<Pagination page={pagination.page} pageSize={pagination.pageSize} totalItems={pagination.totalItems} loading={loading} onPageChange={setPage} />
-			) : null}
-		</div>
-	);
+  return (
+    <div data-inset className="space-y-2 p-2">
+      <nav aria-label={t("imageBedPage.picker.location")} className="flex flex-wrap items-center gap-1 text-xs">
+        <button type="button" className="rounded px-1.5 py-0.5 font-medium text-[var(--accent)] hover:underline" onClick={() => open("")}>
+          {t("imageBedPage.picker.root")}
+        </button>
+        {folderCrumbs(folder).map((crumb) => (
+          <span key={crumb.path} className="flex items-center gap-1">
+            <ChevronRight size={12} aria-hidden className="text-[var(--text-muted)]" />
+            <button type="button" className="rounded px-1.5 py-0.5 text-[var(--accent)] hover:underline" onClick={() => open(crumb.path)}>
+              {crumb.name}
+            </button>
+          </span>
+        ))}
+        {loading ? <Spinner size="sm" label={t("imageBedPage.picker.loading")} /> : null}
+      </nav>
+      {error ? (
+        <Notice tone="danger" compact action={{ label: t("imageBedPage.picker.retry"), onClick: () => void reload() }}>
+          {error}
+        </Notice>
+      ) : null}
+      <ul className="max-h-60 divide-y divide-[var(--border-subtle)] overflow-y-auto" aria-label={t("imageBedPage.picker.listLabel")}>
+        {folders.map((entry) => {
+          const path = listedFolderPath(entry);
+          return (
+            <li key={`folder:${path}`}>
+              <button type="button" onClick={() => open(path)} className="flex w-full items-center gap-2 px-2 py-1.5 text-left text-sm hover:bg-[var(--surface-hover)]">
+                <Folder size={15} aria-hidden className="shrink-0 text-[var(--text-muted)]" />
+                <span className="min-w-0 truncate">{entry.displayName ?? entry.name}</span>
+              </button>
+            </li>
+          );
+        })}
+        {images.map((file) => {
+          const selected = file.relativePath === selectedPath;
+          return (
+            <li key={file.id}>
+              <button
+                type="button"
+                aria-pressed={selected}
+                onClick={() => onPick(file.relativePath, file.name)}
+                className={cn("flex w-full items-center gap-2 px-2 py-1.5 text-left text-sm hover:bg-[var(--surface-hover)]", selected && "bg-[var(--accent-bg)] text-[var(--accent)]")}
+              >
+                <ImageIcon size={15} aria-hidden className="shrink-0" />
+                <span className="min-w-0 flex-1 truncate">{file.name}</span>
+                {file.sizeLabel ? <span className="shrink-0 text-xs text-[var(--text-muted)]">{file.sizeLabel}</span> : null}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      {listing && !loading && folders.length === 0 && images.length === 0 ? (
+        <EmptyState text={t("imageBedPage.picker.empty")} />
+      ) : null}
+      {pagination ? (
+        <Pagination page={pagination.page} pageSize={pagination.pageSize} totalItems={pagination.totalItems} loading={loading} onPageChange={setPage} />
+      ) : null}
+    </div>
+  );
 }

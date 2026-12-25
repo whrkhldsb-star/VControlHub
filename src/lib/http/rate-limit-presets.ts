@@ -16,10 +16,10 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 import { checkRateLimitAsync, getClientIp, rateLimitIpKey } from "@/lib/rate-limit";
 
 export type RateLimitConfig = {
-	maxRequests: number;
-	windowMs: number;
-	/** Optional stable bucket name. By default each API pathname has its own bucket. */
-	bucketKey?: string;
+  maxRequests: number;
+  windowMs: number;
+  /** Optional stable bucket name. By default each API pathname has its own bucket. */
+  bucketKey?: string;
 };
 
 /** A limit counted per account: it has no request path to fall back on, so the bucket is always named. */
@@ -116,20 +116,20 @@ export const WEBDAV_LIMIT: RateLimitConfig = { maxRequests: 1_200, windowMs: 60_
  * what a longer one was counting.
  */
 export async function withRateLimit(
-	request: Request,
-	config: RateLimitConfig,
+  request: Request,
+  config: RateLimitConfig,
 ): Promise<{ allowed: boolean; retryAfterMs: number; remaining: number }> {
-	const ip = rateLimitIpKey(getClientIp(request));
-	let bucket = config.bucketKey?.trim();
-	if (!bucket) {
-		try {
-			bucket = new URL(request.url).pathname;
-		} catch {
-			bucket = "unknown";
-		}
-	}
-	// The bucket name stays first: the store caps its keys per namespace, taken from how a key starts.
-	return checkRateLimitAsync(`${bucket}:${config.maxRequests}/${config.windowMs}:${ip}`, config);
+  const ip = rateLimitIpKey(getClientIp(request));
+  let bucket = config.bucketKey?.trim();
+  if (!bucket) {
+    try {
+      bucket = new URL(request.url).pathname;
+    } catch {
+      bucket = "unknown";
+    }
+  }
+  // The bucket name stays first: the store caps its keys per namespace, taken from how a key starts.
+  return checkRateLimitAsync(`${bucket}:${config.maxRequests}/${config.windowMs}:${ip}`, config);
 }
 
 /**
@@ -138,19 +138,19 @@ export async function withRateLimit(
  * by changing address.
  */
 export async function withUserRateLimit(
-	userId: string,
-	config: UserRateLimitConfig,
+  userId: string,
+  config: UserRateLimitConfig,
 ): Promise<{ allowed: boolean; retryAfterMs: number; remaining: number }> {
-	// The bucket name stays first: the store caps its keys per namespace, taken from how a key starts.
-	return checkRateLimitAsync(`${config.bucketKey.trim()}:${config.maxRequests}/${config.windowMs}:user:${userId}`, config);
+  // The bucket name stays first: the store caps its keys per namespace, taken from how a key starts.
+  return checkRateLimitAsync(`${config.bucketKey.trim()}:${config.maxRequests}/${config.windowMs}:user:${userId}`, config);
 }
 
 /** "Try again in 40 seconds": one who is told to wait is told how long. */
 function waitSentence(retryAfterMs: number): string {
-	const seconds = Math.max(1, Math.ceil(retryAfterMs / 1000));
-	return seconds < 120
-		? apiCopy("apiCopy.request.tooManyRequestsSeconds", { v0: seconds })
-		: apiCopy("apiCopy.request.tooManyRequestsMinutes", { v0: Math.ceil(seconds / 60) });
+  const seconds = Math.max(1, Math.ceil(retryAfterMs / 1000));
+  return seconds < 120
+    ? apiCopy("apiCopy.request.tooManyRequestsSeconds", { v0: seconds })
+    : apiCopy("apiCopy.request.tooManyRequestsMinutes", { v0: Math.ceil(seconds / 60) });
 }
 
 /**
@@ -159,21 +159,21 @@ function waitSentence(retryAfterMs: number): string {
  * English sentence on every page, and a page shows it as it comes.
  */
 export function rateLimitResponse(retryAfterMs: number, message = waitSentence(retryAfterMs)): Response {
-	return new Response(
-		JSON.stringify({
-			code: "RATE_LIMITED",
-			message,
-			// Legacy mirror for clients still reading body.error
-			error: message,
-			// The Retry-After header, for a client that only sees the parsed body of a failed request.
-			retryAfterMs: Math.max(0, Math.ceil(retryAfterMs)),
-		}),
-		{
-			status: 429,
-			headers: {
-				"Content-Type": "application/json",
-				"Retry-After": String(Math.ceil(retryAfterMs / 1000)),
-			},
-		},
-	);
+  return new Response(
+    JSON.stringify({
+      code: "RATE_LIMITED",
+      message,
+      // Legacy mirror for clients still reading body.error
+      error: message,
+      // The Retry-After header, for a client that only sees the parsed body of a failed request.
+      retryAfterMs: Math.max(0, Math.ceil(retryAfterMs)),
+    }),
+    {
+      status: 429,
+      headers: {
+        "Content-Type": "application/json",
+        "Retry-After": String(Math.ceil(retryAfterMs / 1000)),
+      },
+    },
+  );
 }

@@ -8,8 +8,8 @@ export { isWindowsServiceName } from "./windows";
 export { SERVICE_ACTIONS, type ManagedService, type ServiceAction, type ServiceActionFiled, type ServiceListDto, type ServiceLogDto } from "./types";
 export { downServicesSentence, type DownService, type WatchStatus } from "./watch-state";
 export {
-	downWatchedServicesOf, listServiceWatches, markServiceWatch, serviceWatchIntervalMs, unmarkServiceWatch, watchedServicesOf, watchedServiceStatus,
+  downWatchedServicesOf, listServiceWatches, markServiceWatch, serviceWatchIntervalMs, unmarkServiceWatch, watchedServicesOf, watchedServiceStatus,
 } from "./watch-store";
 export {
-	MAX_WATCHES_PER_SERVER, type ServiceWatchDto, type ServiceWatchListDto, type ServiceWatchMarkedDto, type ServiceWatchRuleDto, type WatchedState,
+  MAX_WATCHES_PER_SERVER, type ServiceWatchDto, type ServiceWatchListDto, type ServiceWatchMarkedDto, type ServiceWatchRuleDto, type WatchedState,
 } from "./watch-types";

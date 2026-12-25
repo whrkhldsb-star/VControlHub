@@ -8,42 +8,42 @@ import { afterEach, describe, expect, it } from "vitest";
 const bash = process.platform === "win32" ? path.join(process.env.ProgramFiles ?? "C:/Program Files", "Git/bin/bash.exe") : "/bin/bash";
 const roots: string[] = [];
 function fixture() {
-	const dir = mkdtempSync(path.join(tmpdir(), "vch-r3b-"));
-	roots.push(dir);
-	return dir;
+  const dir = mkdtempSync(path.join(tmpdir(), "vch-r3b-"));
+  roots.push(dir);
+  return dir;
 }
 afterEach(() => { for (const dir of roots.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 
 function copyScript(source: string, target: string) {
-	mkdirSync(path.dirname(target), { recursive: true });
-	writeFileSync(target, readFileSync(source, "utf8").replaceAll("\r\n", "\n"));
+  mkdirSync(path.dirname(target), { recursive: true });
+  writeFileSync(target, readFileSync(source, "utf8").replaceAll("\r\n", "\n"));
 }
 
 describe.skipIf(!existsSync(bash))("Round 3B deploy probes", () => {
-	it.each([
-		["2001:db8::10", "[2001:db8::10]", "[2001:db8::10]", true],
-		["::", "[::]", "[::1]", true],
-		["0.0.0.0", "0.0.0.0", "127.0.0.1", true],
-		["::1", "[::1]", "[::1]", false],
-	] as const)("probes configured %s and separately detects public listeners", (host, bound, client, exposed) => {
-		const dir = fixture();
-		copyScript("deploy/smoke-test.sh", path.join(dir, "smoke-test.sh"));
-		copyScript("deploy/lib/listen-address.sh", path.join(dir, "lib/listen-address.sh"));
-		copyScript("deploy/lib/common.sh", path.join(dir, "lib/common.sh"));
-		mkdirSync(path.join(dir, "scripts"));
-		writeFileSync(path.join(dir, "scripts/check-ssh-gateway.mjs"), "");
-		writeFileSync(path.join(dir, ".env.runtime"), "SSH_WS_SECRET=fixture\nSSH_WS_ALLOWED_ORIGINS=https://example.test\nNEXT_PORT=4800\n");
-		writeFileSync(path.join(dir, ".env.local"), `NEXT_HOST='${host}'\nNEXT_PORT=9999\nSSH_WS_HOST=127.0.0.42\nSSH_WS_PORT=4801\n`);
-		const result = spawnSync(bash, ["-c", `
-			systemctl() { return 0; }; curl() { echo "\${!#}" >> urls; printf 200; }
-			ss() { printf '%s\\n' 'LISTEN 0 128 ${bound}:4800 0.0.0.0:*' 'LISTEN 0 128 127.0.0.42:4801 0.0.0.0:*'; }
-			export APP_DIR="$PWD" ENV_FILE="$PWD/.env.runtime" APP_USER=root SMOKE_SCOPE=systemd
-			unset NEXT_HOST SSH_WS_HOST SSH_WS_PORT NEXT_PORT
-			source ./smoke-test.sh example.test
-		`], { cwd: dir, encoding: "utf8" });
-		expect(result.status, result.stdout + result.stderr).toBe(exposed ? 1 : 0);
-		expect(result.stdout).toContain(`${exposed ? "❌" : "✅"} No direct public Next.js access`);
-		expect(result.stdout).toContain("✅ SSH-WS on 127.0.0.42:4801");
-		expect(readFileSync(path.join(dir, "urls"), "utf8").trim().split(/\r?\n/)).toEqual(Array(2).fill(`http://${client}:4800/login`));
-	});
+  it.each([
+    ["2001:db8::10", "[2001:db8::10]", "[2001:db8::10]", true],
+    ["::", "[::]", "[::1]", true],
+    ["0.0.0.0", "0.0.0.0", "127.0.0.1", true],
+    ["::1", "[::1]", "[::1]", false],
+  ] as const)("probes configured %s and separately detects public listeners", (host, bound, client, exposed) => {
+    const dir = fixture();
+    copyScript("deploy/smoke-test.sh", path.join(dir, "smoke-test.sh"));
+    copyScript("deploy/lib/listen-address.sh", path.join(dir, "lib/listen-address.sh"));
+    copyScript("deploy/lib/common.sh", path.join(dir, "lib/common.sh"));
+    mkdirSync(path.join(dir, "scripts"));
+    writeFileSync(path.join(dir, "scripts/check-ssh-gateway.mjs"), "");
+    writeFileSync(path.join(dir, ".env.runtime"), "SSH_WS_SECRET=fixture\nSSH_WS_ALLOWED_ORIGINS=https://example.test\nNEXT_PORT=4800\n");
+    writeFileSync(path.join(dir, ".env.local"), `NEXT_HOST='${host}'\nNEXT_PORT=9999\nSSH_WS_HOST=127.0.0.42\nSSH_WS_PORT=4801\n`);
+    const result = spawnSync(bash, ["-c", `
+      systemctl() { return 0; }; curl() { echo "\${!#}" >> urls; printf 200; }
+      ss() { printf '%s\\n' 'LISTEN 0 128 ${bound}:4800 0.0.0.0:*' 'LISTEN 0 128 127.0.0.42:4801 0.0.0.0:*'; }
+      export APP_DIR="$PWD" ENV_FILE="$PWD/.env.runtime" APP_USER=root SMOKE_SCOPE=systemd
+      unset NEXT_HOST SSH_WS_HOST SSH_WS_PORT NEXT_PORT
+      source ./smoke-test.sh example.test
+    `], { cwd: dir, encoding: "utf8" });
+    expect(result.status, result.stdout + result.stderr).toBe(exposed ? 1 : 0);
+    expect(result.stdout).toContain(`${exposed ? "❌" : "✅"} No direct public Next.js access`);
+    expect(result.stdout).toContain("✅ SSH-WS on 127.0.0.42:4801");
+    expect(readFileSync(path.join(dir, "urls"), "utf8").trim().split(/\r?\n/)).toEqual(Array(2).fill(`http://${client}:4800/login`));
+  });
 });

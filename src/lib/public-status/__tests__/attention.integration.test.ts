@@ -12,29 +12,29 @@ import { assertDisposableTestDatabase } from "@/test/assert-test-db";
  * memory and report none when the flagged one sorted after them.
  */
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("public-status attention filter (PostgreSQL)", () => {
-	const prefix = `att${randomUUID().slice(0, 6)}`;
-	const COUNT = 5001;
+  const prefix = `att${randomUUID().slice(0, 6)}`;
+  const COUNT = 5001;
 
-	beforeAll(async () => {
-		assertDisposableTestDatabase();
-		const id = (i: number) => `${prefix}-${String(i).padStart(4, "0")}`;
-		await prisma.server.createMany({
-			data: Array.from({ length: COUNT }, (_, i) => ({ id: id(i), name: id(i), host: `${id(i)}.test`, username: "root", tags: [], enabled: i !== COUNT - 1 })),
-		});
-		await prisma.publicStatusNode.createMany({
-			data: Array.from({ length: COUNT }, (_, i) => ({ serverId: id(i), publicId: `${prefix.slice(3)}${String(i).padStart(6, "0")}`, displayName: `Node ${i}`, published: true })),
-		});
-	}, 120_000);
+  beforeAll(async () => {
+    assertDisposableTestDatabase();
+    const id = (i: number) => `${prefix}-${String(i).padStart(4, "0")}`;
+    await prisma.server.createMany({
+      data: Array.from({ length: COUNT }, (_, i) => ({ id: id(i), name: id(i), host: `${id(i)}.test`, username: "root", tags: [], enabled: i !== COUNT - 1 })),
+    });
+    await prisma.publicStatusNode.createMany({
+      data: Array.from({ length: COUNT }, (_, i) => ({ serverId: id(i), publicId: `${prefix.slice(3)}${String(i).padStart(6, "0")}`, displayName: `Node ${i}`, published: true })),
+    });
+  }, 120_000);
 
-	it("finds a hidden publication behind 5000 visible ones, with its reason", async () => {
-		const result = await listAdminNodes({ q: prefix, filter: "attention", page: 1, pageSize: 25 });
-		expect(result.total).toBe(1);
-		expect(result.rows).toHaveLength(1);
-		expect(result.rows[0]).toMatchObject({ serverId: `${prefix}-5000`, publication: { hiddenReason: "server_disabled" } });
-	});
+  it("finds a hidden publication behind 5000 visible ones, with its reason", async () => {
+    const result = await listAdminNodes({ q: prefix, filter: "attention", page: 1, pageSize: 25 });
+    expect(result.total).toBe(1);
+    expect(result.rows).toHaveLength(1);
+    expect(result.rows[0]).toMatchObject({ serverId: `${prefix}-5000`, publication: { hiddenReason: "server_disabled" } });
+  });
 
-	it("treats LIKE wildcards in the search literally", async () => {
-		const result = await listAdminNodes({ q: `${prefix}_%`, filter: "attention", page: 1, pageSize: 25 });
-		expect(result.total).toBe(0);
-	});
+  it("treats LIKE wildcards in the search literally", async () => {
+    const result = await listAdminNodes({ q: `${prefix}_%`, filter: "attention", page: 1, pageSize: 25 });
+    expect(result.total).toBe(0);
+  });
 });

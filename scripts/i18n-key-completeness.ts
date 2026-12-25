@@ -173,24 +173,24 @@ const unfilled = calls.flatMap(({ key, at, passed }) => {
 }).sort();
 
 if (process.argv.includes("--prune") && orphanInDict.length > 0) {
-	const orphanSet = new Set(orphanInDict);
-	let removed = 0;
-	for (const { file, source, entries } of dictionaries) {
-		const edits = entries.filter(({ key }) => orphanSet.has(key)).map(({ node }) => {
-			let end = node.end;
-			while (end < source.length && (source[end] === " " || source[end] === "\t")) end++;
-			if (source[end] === ",") end++;
-			return { start: node.getFullStart(), end };
-		});
-		removed += edits.length;
-		let next = source;
-		for (const edit of edits.sort((a, b) => b.start - a.start)) {
-			next = next.slice(0, edit.start) + next.slice(edit.end);
-		}
-		if (edits.length > 0) writeFileSync(file, next, "utf8");
-	}
-	console.log(`[PRUNE] removed ${removed} locale entries for ${orphanInDict.length} orphan keys`);
-	process.exit(0);
+  const orphanSet = new Set(orphanInDict);
+  let removed = 0;
+  for (const { file, source, entries } of dictionaries) {
+    const edits = entries.filter(({ key }) => orphanSet.has(key)).map(({ node }) => {
+      let end = node.end;
+      while (end < source.length && (source[end] === " " || source[end] === "\t")) end++;
+      if (source[end] === ",") end++;
+      return { start: node.getFullStart(), end };
+    });
+    removed += edits.length;
+    let next = source;
+    for (const edit of edits.sort((a, b) => b.start - a.start)) {
+      next = next.slice(0, edit.start) + next.slice(edit.end);
+    }
+    if (edits.length > 0) writeFileSync(file, next, "utf8");
+  }
+  console.log(`[PRUNE] removed ${removed} locale entries for ${orphanInDict.length} orphan keys`);
+  process.exit(0);
 }
 
 console.log(`\n[ i18n-key-completeness ]`);

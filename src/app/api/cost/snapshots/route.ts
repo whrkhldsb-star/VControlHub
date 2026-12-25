@@ -20,61 +20,61 @@ import { jsonResponse } from "@/lib/http/json-response";
 export const dynamic = "force-dynamic";
 
 const querySchema = z.object({
-	limit: z.coerce.number().int().min(1).max(365).optional(),
-	currency: costCurrencySchema.optional(),
-	month: costMonthSchema.optional(),
+  limit: z.coerce.number().int().min(1).max(365).optional(),
+  currency: costCurrencySchema.optional(),
+  month: costMonthSchema.optional(),
 });
 
 const syncSchema = z.object({
-	month: costMonthSchema.optional(),
+  month: costMonthSchema.optional(),
 });
 
 export async function GET(request: Request) {
-	return withApiRoute(
-		request,
-		{
-			permission: "cost:read",
-			rateLimit: GENERAL_READ_LIMIT,
-			querySchema,
-			errorStatus: 500,
-			errorMessage: apiCopy("apiCopy.failed.to.load.historical.snapshots.75008ea0"),
-		},
-		async ({ query, session }) => {
-			const snapshots = await listRecentSnapshots(
-				query.limit ?? 30,
-				session,
-				query.currency,
-				query.month,
-			);
-			return jsonResponse({ snapshots });
-		},
-	);
+  return withApiRoute(
+    request,
+    {
+      permission: "cost:read",
+      rateLimit: GENERAL_READ_LIMIT,
+      querySchema,
+      errorStatus: 500,
+      errorMessage: apiCopy("apiCopy.failed.to.load.historical.snapshots.75008ea0"),
+    },
+    async ({ query, session }) => {
+      const snapshots = await listRecentSnapshots(
+        query.limit ?? 30,
+        session,
+        query.currency,
+        query.month,
+      );
+      return jsonResponse({ snapshots });
+    },
+  );
 }
 
 export async function POST(request: Request) {
-	return withApiRoute(
-		request,
-		{
-			permission: "cost:manage",
-			rateLimit: GENERAL_WRITE_LIMIT,
-			bodySchema: syncSchema,
-			errorStatus: 500,
-			errorMessage: apiCopy("apiCopy.failed.to.sync.vps.monthly.cost.87e48a9e"),
-		},
-		async ({ body, session }) => {
-			const result = await syncServerMonthlyCosts(body.month, session);
-			await auditUserAction(
-				session.userId,
-				"cost.sync_server_monthly",
-				{
-					month: result.month,
-					synced: result.synced,
-					skipped: result.skipped,
-				},
-				undefined,
-				session.currentTeamId,
-			);
-			return jsonResponse({ result });
-		},
-	);
+  return withApiRoute(
+    request,
+    {
+      permission: "cost:manage",
+      rateLimit: GENERAL_WRITE_LIMIT,
+      bodySchema: syncSchema,
+      errorStatus: 500,
+      errorMessage: apiCopy("apiCopy.failed.to.sync.vps.monthly.cost.87e48a9e"),
+    },
+    async ({ body, session }) => {
+      const result = await syncServerMonthlyCosts(body.month, session);
+      await auditUserAction(
+        session.userId,
+        "cost.sync_server_monthly",
+        {
+          month: result.month,
+          synced: result.synced,
+          skipped: result.skipped,
+        },
+        undefined,
+        session.currentTeamId,
+      );
+      return jsonResponse({ result });
+    },
+  );
 }

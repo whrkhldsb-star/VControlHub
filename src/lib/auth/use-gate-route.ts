@@ -10,22 +10,22 @@ import { useSessionGate } from "./session-context";
  * Sets so multiple calls inside one render do not re-iterate role permissions.
  */
 export interface GateRouteResult {
-	/** True when the session has the given permission. */
-	can: (permission: Permission) => boolean;
-	/** True when the session has at least one of the given permissions. */
-	canAny: (permissions: readonly Permission[]) => boolean;
-	/** True when the session has every one of the given permissions. */
-	canAll: (permissions: readonly Permission[]) => boolean;
-	/** True when the session carries the given role directly. */
-	hasRole: (role: RoleKey) => boolean;
-	/** True when the session carries at least one of the given roles. */
-	hasAnyRole: (roles: readonly RoleKey[]) => boolean;
-	/** True when no session is mounted (provider missing or empty). */
-	isUnauthenticated: boolean;
-	/** Raw permissions resolved from roles (denormalized). */
-	permissions: readonly Permission[];
-	/** Raw roles directly from the session. */
-	roles: readonly RoleKey[];
+  /** True when the session has the given permission. */
+  can: (permission: Permission) => boolean;
+  /** True when the session has at least one of the given permissions. */
+  canAny: (permissions: readonly Permission[]) => boolean;
+  /** True when the session has every one of the given permissions. */
+  canAll: (permissions: readonly Permission[]) => boolean;
+  /** True when the session carries the given role directly. */
+  hasRole: (role: RoleKey) => boolean;
+  /** True when the session carries at least one of the given roles. */
+  hasAnyRole: (roles: readonly RoleKey[]) => boolean;
+  /** True when no session is mounted (provider missing or empty). */
+  isUnauthenticated: boolean;
+  /** Raw permissions resolved from roles (denormalized). */
+  permissions: readonly Permission[];
+  /** Raw roles directly from the session. */
+  roles: readonly RoleKey[];
 }
 
 /**
@@ -43,19 +43,19 @@ export interface GateRouteResult {
  * forgetting to mount the provider should not silently grant access.
  */
 export function useGateRoute(): GateRouteResult {
-	const gate = useSessionGate();
-	return useMemo(() => {
-		const permissionSet = new Set<Permission>(gate.permissions);
-		const roleSet = new Set<RoleKey>(gate.roles);
-		return {
-			can: (permission) => permissionSet.has(permission),
-			canAny: (permissions) => permissions.some((p) => permissionSet.has(p)),
-			canAll: (permissions) => permissions.every((p) => permissionSet.has(p)),
-			hasRole: (role) => roleSet.has(role),
-			hasAnyRole: (roles) => roles.some((r) => roleSet.has(r)),
-			isUnauthenticated: !gate.authenticated,
-			permissions: gate.permissions,
-			roles: gate.roles,
-		};
-	}, [gate.permissions, gate.roles, gate.authenticated]);
+  const gate = useSessionGate();
+  return useMemo(() => {
+    const permissionSet = new Set<Permission>(gate.permissions);
+    const roleSet = new Set<RoleKey>(gate.roles);
+    return {
+      can: (permission) => permissionSet.has(permission),
+      canAny: (permissions) => permissions.some((p) => permissionSet.has(p)),
+      canAll: (permissions) => permissions.every((p) => permissionSet.has(p)),
+      hasRole: (role) => roleSet.has(role),
+      hasAnyRole: (roles) => roles.some((r) => roleSet.has(r)),
+      isUnauthenticated: !gate.authenticated,
+      permissions: gate.permissions,
+      roles: gate.roles,
+    };
+  }, [gate.permissions, gate.roles, gate.authenticated]);
 }

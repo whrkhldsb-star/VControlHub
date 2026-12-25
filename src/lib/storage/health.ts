@@ -48,64 +48,64 @@ let scheduledOrRunning = false;
  * maintenance work that must never throw out of a status handler.
  */
 export function scheduleStorageNodeHealthProbe(): void {
-	if (scheduledOrRunning) return;
-	scheduledOrRunning = true;
-	setImmediate(() => {
-		void probeAllStaleStorageNodes().catch((err: unknown) => {
-			const message = err instanceof Error ? err.message : String(err);
-			log.error("storage lazy probe unhandled error", {
-				error: message.slice(0, 200),
-			});
-		}).finally(() => {
-			scheduledOrRunning = false;
-		});
-	});
+  if (scheduledOrRunning) return;
+  scheduledOrRunning = true;
+  setImmediate(() => {
+    void probeAllStaleStorageNodes().catch((err: unknown) => {
+      const message = err instanceof Error ? err.message : String(err);
+      log.error("storage lazy probe unhandled error", {
+        error: message.slice(0, 200),
+      });
+    }).finally(() => {
+      scheduledOrRunning = false;
+    });
+  });
 }
 
 export async function probeAllStaleStorageNodes(): Promise<{
-	scanned: number;
-	probed: number;
+  scanned: number;
+  probed: number;
 }> {
-	const cutoff = new Date(Date.now() - STORAGE_PROBE_STALE_MS);
-	const candidates = await prisma.storageNode.findMany({
-		select: { id: true },
-		where: {
-			AND: [
-				// Deleted customers retain data but no longer have live storage.
-				liveCustomerRowsWhere(),
-				// Every driver has a probe now (WebDAV: a PROPFIND of the root).
-				{ driver: { in: storageDriverNames } },
-				{ OR: [{ lastHealthCheckAt: null }, { lastHealthCheckAt: { lt: cutoff } }] },
-			],
-		},
-		// Never checked first, then the longest unchecked.
-		orderBy: [{ lastHealthCheckAt: { sort: "asc", nulls: "first" } }, { id: "asc" }],
-		take: PROBE_BATCH_LIMIT,
-	});
-	if (candidates.length === 0) {
-		return { scanned: 0, probed: 0 };
-	}
-	log.info("storage lazy probe start", { count: candidates.length });
-	// Fan out — `checkStorageNodeHealth` is already self-contained (it
-	// looks up the node, runs the driver-specific check, and writes
-	// healthStatus/lastHealthCheckAt/lastHealthError back to Prisma).
-	// We don't want to `await` every one: a slow SFTP host shouldn't
-	// hold up the others, and we don't want to block the test runner on
-	// a long-running probe when the test only cares that the schedule
-	// function kicked the work off.
-	// Bounded like collectAllHealth: fifty SSH handshakes at once from one
-	// page load is a burst the hub and the nodes both feel.
-	const limit = createLimiter(5);
-	await Promise.allSettled(
-		candidates.map((node) =>
-			limit(() => checkStorageNodeHealth(node.id)).catch((err: unknown) => {
-				const message = err instanceof Error ? err.message : String(err);
-				log.warn("storage node probe failed", {
-					id: node.id,
-					error: message.slice(0, 200),
-				});
-			}),
-		),
-	);
-	return { scanned: candidates.length, probed: candidates.length };
+  const cutoff = new Date(Date.now() - STORAGE_PROBE_STALE_MS);
+  const candidates = await prisma.storageNode.findMany({
+    select: { id: true },
+    where: {
+      AND: [
+        // Deleted customers retain data but no longer have live storage.
+        liveCustomerRowsWhere(),
+        // Every driver has a probe now (WebDAV: a PROPFIND of the root).
+        { driver: { in: storageDriverNames } },
+        { OR: [{ lastHealthCheckAt: null }, { lastHealthCheckAt: { lt: cutoff } }] },
+      ],
+    },
+    // Never checked first, then the longest unchecked.
+    orderBy: [{ lastHealthCheckAt: { sort: "asc", nulls: "first" } }, { id: "asc" }],
+    take: PROBE_BATCH_LIMIT,
+  });
+  if (candidates.length === 0) {
+    return { scanned: 0, probed: 0 };
+  }
+  log.info("storage lazy probe start", { count: candidates.length });
+  // Fan out — `checkStorageNodeHealth` is already self-contained (it
+  // looks up the node, runs the driver-specific check, and writes
+  // healthStatus/lastHealthCheckAt/lastHealthError back to Prisma).
+  // We don't want to `await` every one: a slow SFTP host shouldn't
+  // hold up the others, and we don't want to block the test runner on
+  // a long-running probe when the test only cares that the schedule
+  // function kicked the work off.
+  // Bounded like collectAllHealth: fifty SSH handshakes at once from one
+  // page load is a burst the hub and the nodes both feel.
+  const limit = createLimiter(5);
+  await Promise.allSettled(
+    candidates.map((node) =>
+      limit(() => checkStorageNodeHealth(node.id)).catch((err: unknown) => {
+        const message = err instanceof Error ? err.message : String(err);
+        log.warn("storage node probe failed", {
+          id: node.id,
+          error: message.slice(0, 200),
+        });
+      }),
+    ),
+  );
+  return { scanned: candidates.length, probed: candidates.length };
 }

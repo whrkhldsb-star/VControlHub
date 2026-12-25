@@ -17,50 +17,50 @@ export const TAB_INDENT = "\t";
 
 /** A textarea exposes LF even when the file has CRLF or bare CR. */
 export function editorText(content: string): string {
-	return content.replace(/\r\n?/g, "\n");
+  return content.replace(/\r\n?/g, "\n");
 }
 
 export function withFileLineEndings(draft: string, original: string): string {
-	if (!original.includes("\r")) return draft;
-	const breaks = original.match(/\r\n?|\n/g) ?? [];
-	const first = breaks[0] ?? "\n";
-	if (breaks.every(value => value === first)) return draft.replaceAll("\n", first);
+  if (!original.includes("\r")) return draft;
+  const breaks = original.match(/\r\n?|\n/g) ?? [];
+  const first = breaks[0] ?? "\n";
+  if (breaks.every(value => value === first)) return draft.replaceAll("\n", first);
 
-	// Mixed endings: keep a moved suffix's own breaks after an insertion
-	// or deletion. New lines inherit the first separator in the file.
-	const previous = editorText(original).split("\n");
-	const next = draft.split("\n");
-	let oldEnd = previous.length;
-	let newEnd = next.length;
-	while (oldEnd > 0 && newEnd > 0 && previous[oldEnd - 1] === next[newEnd - 1]) {
-		oldEnd--;
-		newEnd--;
-	}
-	let line = 0;
-	return draft.replaceAll("\n", () => {
-		const index = line++;
-		if (index >= newEnd) return breaks[index - newEnd + oldEnd] ?? first;
-		return index < oldEnd ? breaks[index] ?? first : first;
-	});
+  // Mixed endings: keep a moved suffix's own breaks after an insertion
+  // or deletion. New lines inherit the first separator in the file.
+  const previous = editorText(original).split("\n");
+  const next = draft.split("\n");
+  let oldEnd = previous.length;
+  let newEnd = next.length;
+  while (oldEnd > 0 && newEnd > 0 && previous[oldEnd - 1] === next[newEnd - 1]) {
+    oldEnd--;
+    newEnd--;
+  }
+  let line = 0;
+  return draft.replaceAll("\n", () => {
+    const index = line++;
+    if (index >= newEnd) return breaks[index - newEnd + oldEnd] ?? first;
+    return index < oldEnd ? breaks[index] ?? first : first;
+  });
 }
 
 /** Count non-overlapping occurrences of `query` in `text` (case-sensitive). */
 export function countMatches(text: string, query: string): number {
-	if (!query) return 0;
-	let count = 0;
-	let idx = text.indexOf(query);
-	while (idx !== -1) {
-		count += 1;
-		idx = text.indexOf(query, idx + query.length);
-	}
-	return count;
+  if (!query) return 0;
+  let count = 0;
+  let idx = text.indexOf(query);
+  while (idx !== -1) {
+    count += 1;
+    idx = text.indexOf(query, idx + query.length);
+  }
+  return count;
 }
 
 const LANG_LABELS: Record<string, string> = {
-	javascript: "JavaScript", typescript: "TypeScript", python: "Python", json: "JSON",
-	yaml: "YAML", toml: "TOML/INI", shell: "Shell", html: "HTML", xml: "XML",
-	css: "CSS", sql: "SQL", go: "Go", rust: "Rust", ruby: "Ruby", php: "PHP",
-	c: "C", cpp: "C++", java: "Java", kotlin: "Kotlin", lua: "Lua",
+  javascript: "JavaScript", typescript: "TypeScript", python: "Python", json: "JSON",
+  yaml: "YAML", toml: "TOML/INI", shell: "Shell", html: "HTML", xml: "XML",
+  css: "CSS", sql: "SQL", go: "Go", rust: "Rust", ruby: "Ruby", php: "PHP",
+  c: "C", cpp: "C++", java: "Java", kotlin: "Kotlin", lua: "Lua",
 };
 
 /**
@@ -69,5 +69,5 @@ const LANG_LABELS: Record<string, string> = {
  * static `LANG_LABELS` map, then the raw language id.
  */
 export function langLabel(t: TFn, lang: string): string {
-	return labelOr(t, `textPreview.type.${lang}`, LANG_LABELS[lang] ?? lang);
+  return labelOr(t, `textPreview.type.${lang}`, LANG_LABELS[lang] ?? lang);
 }

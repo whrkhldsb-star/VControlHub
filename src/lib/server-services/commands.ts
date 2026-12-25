@@ -17,20 +17,20 @@ export type ServiceHost = { operatingSystem: string; osDialect: string | null; u
 
 /** Which service manager the page can work with on this server; null for one it does not know (OpenRC, SysV init). */
 export function serviceSystemOf(server: ServiceHost): ServiceSystem | null {
-	if (server.operatingSystem === "WINDOWS") return "windows";
-	return deserializeDialect(server.osDialect).serviceManager === "systemd" ? "systemd" : null;
+  if (server.operatingSystem === "WINDOWS") return "windows";
+  return deserializeDialect(server.osDialect).serviceManager === "systemd" ? "systemd" : null;
 }
 
 /** A unit of another type would let `start` reach targets such as `reboot.target`: only services are named. */
 export function checkedServiceName(system: ServiceSystem, name: string): string {
-	const valid = system === "windows" ? isWindowsServiceName(name) : isServiceUnitName(name) && name.endsWith(".service");
-	if (!valid) throw new ValidationError(apiCopy("apiCopy.services.name.refused", { v0: name.slice(0, 80) }));
-	return name;
+  const valid = system === "windows" ? isWindowsServiceName(name) : isServiceUnitName(name) && name.endsWith(".service");
+  if (!valid) throw new ValidationError(apiCopy("apiCopy.services.name.refused", { v0: name.slice(0, 80) }));
+  return name;
 }
 
 const TITLES: Record<ServiceAction, string> = {
-	restart: "Restart service", start: "Start service", stop: "Stop service",
-	enable: "Start service with the system", disable: "Do not start service with the system",
+  restart: "Restart service", start: "Start service", stop: "Stop service",
+  enable: "Start service with the system", disable: "Do not start service with the system",
 };
 
 /**
@@ -38,14 +38,14 @@ const TITLES: Record<ServiceAction, string> = {
  * (`windowsPowerShellCommand`): reviewers, the task center and the classifier read the line itself.
  */
 export function buildServiceCommand(server: ServiceHost, action: ServiceAction, name: string): { command: string; title: string } {
-	const system = serviceSystemOf(server);
-	if (!system) throw new ValidationError(apiCopy("apiCopy.services.system.unsupported"));
-	const service = checkedServiceName(system, name);
-	if (isPlatformOwnService(service)) throw new ValidationError(apiCopy("apiCopy.services.platform.own"));
-	const command = system === "windows"
-		? windowsPowerShellCommand(windowsServiceLine(action, service))
-		: serviceCommand("systemd", action, service, sudoFor(server));
-	return { command, title: `${TITLES[action]}: ${service}` };
+  const system = serviceSystemOf(server);
+  if (!system) throw new ValidationError(apiCopy("apiCopy.services.system.unsupported"));
+  const service = checkedServiceName(system, name);
+  if (isPlatformOwnService(service)) throw new ValidationError(apiCopy("apiCopy.services.platform.own"));
+  const command = system === "windows"
+    ? windowsPowerShellCommand(windowsServiceLine(action, service))
+    : serviceCommand("systemd", action, service, sudoFor(server));
+  return { command, title: `${TITLES[action]}: ${service}` };
 }
 
 const UNIT_TYPE = /\.(?:service|socket|target|timer|path|slice|scope|mount|automount|swap|device)$/;
@@ -55,16 +55,16 @@ const UNIT_TYPE = /\.(?:service|socket|target|timer|path|slice|scope|mount|autom
  * unit of another type is refused as above, because the restart would be the machine's for `reboot.target`.
  */
 export function reloadServiceCommand(server: ServiceHost, name: string): string {
-	const { serviceManager } = deserializeDialect(server.osDialect);
-	if (serviceManager !== "systemd") return serviceCommand(serviceManager, "restart", name, sudoFor(server));
-	return serviceCommand("systemd", "reload", checkedServiceName("systemd", UNIT_TYPE.test(name) ? name : `${name}.service`), sudoFor(server));
+  const { serviceManager } = deserializeDialect(server.osDialect);
+  if (serviceManager !== "systemd") return serviceCommand(serviceManager, "restart", name, sudoFor(server));
+  return serviceCommand("systemd", "reload", checkedServiceName("systemd", UNIT_TYPE.test(name) ? name : `${name}.service`), sudoFor(server));
 }
 
 /** The read program of a service's log on Linux; on Windows the caller runs `windowsLogScript`. */
 export function systemdLogCommand(server: ServiceHost, name: string): string {
-	return systemdLogProgram(shellQuote(checkedServiceName("systemd", name)), sudoFor(server));
+  return systemdLogProgram(shellQuote(checkedServiceName("systemd", name)), sudoFor(server));
 }
 
 export function checkedWindowsServiceName(name: string): string {
-	return checkedServiceName("windows", name);
+  return checkedServiceName("windows", name);
 }

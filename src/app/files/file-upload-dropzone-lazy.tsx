@@ -24,25 +24,25 @@ import dynamic from "next/dynamic";
 import type { ComponentProps, ComponentType } from "react";
 
 type FileUploadDropzoneProps = ComponentProps<
-	typeof import("@/components/storage/file-upload-dropzone").FileUploadDropzone
+  typeof import("@/components/storage/file-upload-dropzone").FileUploadDropzone
 >;
 
 function FileUploadDropzoneStub() {
-	return (
-		<div data-inset=""
-			aria-hidden
-			className="mt-2 h-48 w-full animate-pulse border-[var(--color-action-border)]/15"
-		/>
-	);
+  return (
+    <div data-inset=""
+      aria-hidden
+      className="mt-2 h-48 w-full animate-pulse border-[var(--color-action-border)]/15"
+    />
+  );
 }
 
 export const FileUploadDropzoneLazy: ComponentType<FileUploadDropzoneProps> =
-	dynamic(
-		() =>
-			import("@/components/storage/file-upload-dropzone").then(
-				(m) => m.FileUploadDropzone,
-			),
-		{ ssr: false, loading: () => <FileUploadDropzoneStub /> },
-	);
+  dynamic(
+    () =>
+      import("@/components/storage/file-upload-dropzone").then(
+        (m) => m.FileUploadDropzone,
+      ),
+    { ssr: false, loading: () => <FileUploadDropzoneStub /> },
+  );
 
 export type { FileUploadDropzoneProps };

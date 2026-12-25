@@ -7,17 +7,17 @@
  * does for the files page and in `URLSearchParams.get`.
  */
 export function firstSearchParam(value: string | string[] | undefined): string | undefined {
-	return Array.isArray(value) ? value[0] : value;
+  return Array.isArray(value) ? value[0] : value;
 }
 
 /** The same for all of a page's parameters at once; absent ones are left out. */
 export function firstSearchParams<Key extends string>(
-	params: Partial<Record<Key, string | string[]>> | undefined,
+  params: Partial<Record<Key, string | string[]>> | undefined,
 ): Partial<Record<Key, string>> {
-	const first: Partial<Record<Key, string>> = {};
-	for (const [key, value] of Object.entries(params ?? {}) as [Key, string | string[] | undefined][]) {
-		const one = firstSearchParam(value);
-		if (one !== undefined) first[key] = one;
-	}
-	return first;
+  const first: Partial<Record<Key, string>> = {};
+  for (const [key, value] of Object.entries(params ?? {}) as [Key, string | string[] | undefined][]) {
+    const one = firstSearchParam(value);
+    if (one !== undefined) first[key] = one;
+  }
+  return first;
 }

@@ -12,24 +12,24 @@ import { assertDisposableTestDatabase } from "@/test/assert-test-db";
  * later fire tried, and failed, to start it.
  */
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("deleting a playbook (PostgreSQL)", () => {
-	const prefix = `pbd${randomUUID().slice(0, 8)}`;
-	const kept = `${prefix}-kept`;
-	const gone = `${prefix}-gone`;
-	const ruleId = `${prefix}-rule`;
+  const prefix = `pbd${randomUUID().slice(0, 8)}`;
+  const kept = `${prefix}-kept`;
+  const gone = `${prefix}-gone`;
+  const ruleId = `${prefix}-rule`;
 
-	beforeAll(async () => {
-		assertDisposableTestDatabase();
-		for (const id of [kept, gone]) {
-			await prisma.playbook.create({ data: { id, name: id, triggerType: "manual", triggerConfig: {}, steps: [] } });
-		}
-		await prisma.alertRule.create({ data: { id: ruleId, name: ruleId, metric: "cpu_usage", operator: "gt", threshold: 90, playbookIds: [gone, kept] } });
-	});
+  beforeAll(async () => {
+    assertDisposableTestDatabase();
+    for (const id of [kept, gone]) {
+      await prisma.playbook.create({ data: { id, name: id, triggerType: "manual", triggerConfig: {}, steps: [] } });
+    }
+    await prisma.alertRule.create({ data: { id: ruleId, name: ruleId, metric: "cpu_usage", operator: "gt", threshold: 90, playbookIds: [gone, kept] } });
+  });
 
-	it("removes the playbook from the alert rules that ran it", async () => {
-		await deletePlaybook(gone, "system");
+  it("removes the playbook from the alert rules that ran it", async () => {
+    await deletePlaybook(gone, "system");
 
-		expect(await prisma.playbook.count({ where: { id: gone } })).toBe(0);
-		await expect(prisma.alertRule.findUnique({ where: { id: ruleId }, select: { playbookIds: true } }))
-			.resolves.toEqual({ playbookIds: [kept] });
-	});
+    expect(await prisma.playbook.count({ where: { id: gone } })).toBe(0);
+    await expect(prisma.alertRule.findUnique({ where: { id: ruleId }, select: { playbookIds: true } }))
+      .resolves.toEqual({ playbookIds: [kept] });
+  });
 });

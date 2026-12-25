@@ -12,15 +12,15 @@ export const PLATFORM_ADMIN_WHERE = { roles: { some: { role: { key: "admin" } } 
 
 /** Customer accounts of `teamId` whose identity template grants `permission`. */
 export function customerPermissionHoldersWhere(permission: Permission, teamId: string): Prisma.UserWhereInput {
-	return {
-		teamMembership: {
-			is: { teamId, team: { deletedAt: null }, identityTemplate: { permissions: { has: permission } } },
-		},
-	};
+  return {
+    teamMembership: {
+      is: { teamId, team: { deletedAt: null }, identityTemplate: { permissions: { has: permission } } },
+    },
+  };
 }
 
 /** Platform administrators plus, when `teamId` is set, that customer's holders. */
 export function permissionHoldersWhere(permission: Permission, teamId: string | null | undefined): Prisma.UserWhereInput {
-	if (!teamId) return PLATFORM_ADMIN_WHERE;
-	return { OR: [PLATFORM_ADMIN_WHERE, customerPermissionHoldersWhere(permission, teamId)] };
+  if (!teamId) return PLATFORM_ADMIN_WHERE;
+  return { OR: [PLATFORM_ADMIN_WHERE, customerPermissionHoldersWhere(permission, teamId)] };
 }

@@ -8,32 +8,32 @@ import { verifyPassword } from "./password";
 const logger = createLogger("auth:bootstrap");
 
 export const ADMIN_BOOTSTRAP = {
-	username: "admin",
-	displayName: "Platform Admin",
-	status: "PENDING_PASSWORD_RESET",
-	mustChangePassword: true,
+  username: "admin",
+  displayName: "Platform Admin",
+  status: "PENDING_PASSWORD_RESET",
+  mustChangePassword: true,
 } as const;
 
 /** Get initial admin password from env or fallback (only for seeding new DBs) */
 export function getInitialAdminPassword(): string {
-	const envPassword = config.auth.adminInitialPassword;
-	if (!envPassword) {
-		if (config.isProduction) {
-			throw new Error("ADMIN_INITIAL_PASSWORD must be set in production for initial admin seeding.");
-		}
-		logger.warn("using default development admin password; set ADMIN_INITIAL_PASSWORD for production");
-		return "changeme";
-	}
-	if (!loginSchema.shape.password.safeParse(envPassword).success) {
-		throw new Error("ADMIN_INITIAL_PASSWORD must be 8-128 characters.");
-	}
-	return envPassword;
+  const envPassword = config.auth.adminInitialPassword;
+  if (!envPassword) {
+    if (config.isProduction) {
+      throw new Error("ADMIN_INITIAL_PASSWORD must be set in production for initial admin seeding.");
+    }
+    logger.warn("using default development admin password; set ADMIN_INITIAL_PASSWORD for production");
+    return "changeme";
+  }
+  if (!loginSchema.shape.password.safeParse(envPassword).success) {
+    throw new Error("ADMIN_INITIAL_PASSWORD must be 8-128 characters.");
+  }
+  return envPassword;
 }
 
 
 export type AdminConsistencyResult =
-	| { ok: true; username: string; mode: "bootstrap_match" | "rotated" }
-	| { ok: false; reason: "no_admin" | "no_env_password" | "invalid_env_password" | "hash_mismatch"; message: string };
+  | { ok: true; username: string; mode: "bootstrap_match" | "rotated" }
+  | { ok: false; reason: "no_admin" | "no_env_password" | "invalid_env_password" | "hash_mismatch"; message: string };
 
 /**
  * Bootstrap / ops check for the platform admin credential.
@@ -51,50 +51,50 @@ export type AdminConsistencyResult =
  * Read-only; never mutates DB.
  */
 export async function verifyAdminPasswordConsistency(): Promise<AdminConsistencyResult> {
-	const admin = await prisma.user.findUnique({
-		where: { username: ADMIN_BOOTSTRAP.username },
-		select: {
-			passwordHash: true,
-			mustChangePassword: true,
-			status: true,
-		},
-	});
-	if (!admin) {
-		return {
-			ok: false,
-			reason: "no_admin",
-			message: `User ${ADMIN_BOOTSTRAP.username} does not exist in DB`,
-		};
-	}
+  const admin = await prisma.user.findUnique({
+    where: { username: ADMIN_BOOTSTRAP.username },
+    select: {
+      passwordHash: true,
+      mustChangePassword: true,
+      status: true,
+    },
+  });
+  if (!admin) {
+    return {
+      ok: false,
+      reason: "no_admin",
+      message: `User ${ADMIN_BOOTSTRAP.username} does not exist in DB`,
+    };
+  }
 
-	// Password already rotated via UI / ops — env is no longer the source of truth.
-	if (!isInitialAdminPasswordState(admin)) {
-		return { ok: true, username: ADMIN_BOOTSTRAP.username, mode: "rotated" };
-	}
+  // Password already rotated via UI / ops — env is no longer the source of truth.
+  if (!isInitialAdminPasswordState(admin)) {
+    return { ok: true, username: ADMIN_BOOTSTRAP.username, mode: "rotated" };
+  }
 
-	const envPassword = config.auth.adminInitialPassword;
-	if (!envPassword) {
-		return {
-			ok: false,
-			reason: "no_env_password",
-			message:
-				"ADMIN_INITIAL_PASSWORD is not set while admin still requires initial password rotation",
-		};
-	}
+  const envPassword = config.auth.adminInitialPassword;
+  if (!envPassword) {
+    return {
+      ok: false,
+      reason: "no_env_password",
+      message:
+        "ADMIN_INITIAL_PASSWORD is not set while admin still requires initial password rotation",
+    };
+  }
 
-	if (!loginSchema.shape.password.safeParse(envPassword).success) {
-		return { ok: false, reason: "invalid_env_password", message: "ADMIN_INITIAL_PASSWORD must be 8-128 characters." };
-	}
-	const matches = await verifyPassword(envPassword, admin.passwordHash);
-	if (!matches) {
-		return {
-			ok: false,
-			reason: "hash_mismatch",
-			message:
-				`ADMIN_INITIAL_PASSWORD does not match ${ADMIN_BOOTSTRAP.username}.passwordHash while mustChangePassword=true ` +
-				`(bootstrap seed drift). Fix: set ADMIN_INITIAL_PASSWORD to the current admin password, or reset admin via seed/ops.`,
-		};
-	}
+  if (!loginSchema.shape.password.safeParse(envPassword).success) {
+    return { ok: false, reason: "invalid_env_password", message: "ADMIN_INITIAL_PASSWORD must be 8-128 characters." };
+  }
+  const matches = await verifyPassword(envPassword, admin.passwordHash);
+  if (!matches) {
+    return {
+      ok: false,
+      reason: "hash_mismatch",
+      message:
+        `ADMIN_INITIAL_PASSWORD does not match ${ADMIN_BOOTSTRAP.username}.passwordHash while mustChangePassword=true ` +
+        `(bootstrap seed drift). Fix: set ADMIN_INITIAL_PASSWORD to the current admin password, or reset admin via seed/ops.`,
+    };
+  }
 
-	return { ok: true, username: ADMIN_BOOTSTRAP.username, mode: "bootstrap_match" };
+  return { ok: true, username: ADMIN_BOOTSTRAP.username, mode: "bootstrap_match" };
 }

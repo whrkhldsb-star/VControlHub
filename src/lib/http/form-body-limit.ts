@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 
 import {
-	requestContentLengthExceeds,
-	requestContentLengthMissing,
+  requestContentLengthExceeds,
+  requestContentLengthMissing,
 } from "@/lib/http/request-body";
 
 /**
@@ -20,29 +20,29 @@ import {
  * (via `apiError`) keep their exact body shape.
  */
 export type FormBodyLimitOptions = {
-	/** 413 copy — used when the declared Content-Length exceeds `maxBytes`. */
-	tooLargeMessage: string;
-	/**
-	 * 411 copy — used when the request declares no usable Content-Length.
-	 * Defaults to `tooLargeMessage` (most routes reuse the same copy).
-	 */
-	lengthRequiredMessage?: string;
-	/** Extra JSON fields merged into both rejection bodies (e.g. `maxUploadBytes`). */
-	fields?: Record<string, unknown>;
-	/**
-	 * Custom response builder for routes whose 413/411 bodies are not the
-	 * plain `{ error }` shape (e.g. sftp upload's `apiError` envelope).
-	 */
-	build?: (status: 413 | 411, message: string) => Response;
+  /** 413 copy — used when the declared Content-Length exceeds `maxBytes`. */
+  tooLargeMessage: string;
+  /**
+   * 411 copy — used when the request declares no usable Content-Length.
+   * Defaults to `tooLargeMessage` (most routes reuse the same copy).
+   */
+  lengthRequiredMessage?: string;
+  /** Extra JSON fields merged into both rejection bodies (e.g. `maxUploadBytes`). */
+  fields?: Record<string, unknown>;
+  /**
+   * Custom response builder for routes whose 413/411 bodies are not the
+   * plain `{ error }` shape (e.g. sftp upload's `apiError` envelope).
+   */
+  build?: (status: 413 | 411, message: string) => Response;
 };
 
 function formBodyLimitResponse(
-	status: 413 | 411,
-	message: string,
-	options: FormBodyLimitOptions,
+  status: 413 | 411,
+  message: string,
+  options: FormBodyLimitOptions,
 ): Response {
-	if (options.build) return options.build(status, message);
-	return NextResponse.json({ error: message, ...options.fields }, { status });
+  if (options.build) return options.build(status, message);
+  return NextResponse.json({ error: message, ...options.fields }, { status });
 }
 
 /**
@@ -60,19 +60,19 @@ function formBodyLimitResponse(
  * first, then 411 (no declared length).
  */
 export function rejectOversizedFormBody(
-	request: Request,
-	maxBytes: number,
-	options: FormBodyLimitOptions,
+  request: Request,
+  maxBytes: number,
+  options: FormBodyLimitOptions,
 ): Response | null {
-	if (requestContentLengthExceeds(request, maxBytes)) {
-		return formBodyLimitResponse(413, options.tooLargeMessage, options);
-	}
-	if (requestContentLengthMissing(request)) {
-		return formBodyLimitResponse(
-			411,
-			options.lengthRequiredMessage ?? options.tooLargeMessage,
-			options,
-		);
-	}
-	return null;
+  if (requestContentLengthExceeds(request, maxBytes)) {
+    return formBodyLimitResponse(413, options.tooLargeMessage, options);
+  }
+  if (requestContentLengthMissing(request)) {
+    return formBodyLimitResponse(
+      411,
+      options.lengthRequiredMessage ?? options.tooLargeMessage,
+      options,
+    );
+  }
+  return null;
 }

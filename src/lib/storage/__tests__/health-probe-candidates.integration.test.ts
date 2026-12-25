@@ -4,9 +4,9 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 
 const { probed } = vi.hoisted(() => ({ probed: [] as string[] }));
 vi.mock("../service-nodes", () => ({
-	checkStorageNodeHealth: vi.fn(async (id: string) => {
-		probed.push(id);
-	}),
+  checkStorageNodeHealth: vi.fn(async (id: string) => {
+    probed.push(id);
+  }),
 }));
 
 import { prisma } from "@/lib/db";
@@ -19,22 +19,22 @@ import { assertDisposableTestDatabase } from "@/test/assert-test-db";
  * them were never checked.
  */
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("storage probe candidates (PostgreSQL)", () => {
-	const prefix = `probe-${randomUUID().slice(0, 8)}`;
+  const prefix = `probe-${randomUUID().slice(0, 8)}`;
 
-	beforeAll(async () => {
-		assertDisposableTestDatabase();
-		await prisma.storageNode.createMany({
-			data: Array.from({ length: 60 }, (_, i) => ({ name: `${prefix}-dav-${i}`, driver: "WEBDAV" as const, basePath: "/", healthStatus: "UNKNOWN" as const, lastHealthCheckAt: new Date() })),
-		});
-		await prisma.storageNode.create({ data: { name: `${prefix}-local`, driver: "LOCAL", basePath: "/tmp", lastHealthCheckAt: new Date(Date.now() - 24 * 3_600_000) } });
-	});
+  beforeAll(async () => {
+    assertDisposableTestDatabase();
+    await prisma.storageNode.createMany({
+      data: Array.from({ length: 60 }, (_, i) => ({ name: `${prefix}-dav-${i}`, driver: "WEBDAV" as const, basePath: "/", healthStatus: "UNKNOWN" as const, lastHealthCheckAt: new Date() })),
+    });
+    await prisma.storageNode.create({ data: { name: `${prefix}-local`, driver: "LOCAL", basePath: "/tmp", lastHealthCheckAt: new Date(Date.now() - 24 * 3_600_000) } });
+  });
 
-	it("probes a stale LOCAL node and never a WebDAV one", async () => {
-		await probeAllStaleStorageNodes();
-		const nodes = await prisma.storageNode.findMany({ where: { name: { startsWith: prefix } }, select: { id: true, driver: true } });
-		const local = nodes.find((node) => node.driver === "LOCAL")!;
-		expect(probed).toContain(local.id);
-		const webdav = new Set(nodes.filter((node) => node.driver === "WEBDAV").map((node) => node.id));
-		expect(probed.filter((id) => webdav.has(id))).toEqual([]);
-	});
+  it("probes a stale LOCAL node and never a WebDAV one", async () => {
+    await probeAllStaleStorageNodes();
+    const nodes = await prisma.storageNode.findMany({ where: { name: { startsWith: prefix } }, select: { id: true, driver: true } });
+    const local = nodes.find((node) => node.driver === "LOCAL")!;
+    expect(probed).toContain(local.id);
+    const webdav = new Set(nodes.filter((node) => node.driver === "WEBDAV").map((node) => node.id));
+    expect(probed.filter((id) => webdav.has(id))).toEqual([]);
+  });
 });

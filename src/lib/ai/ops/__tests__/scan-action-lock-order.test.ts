@@ -1,107 +1,107 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { prismaMock, lockForTransactionMock, tryAcquireAdvisoryLockMock } = vi.hoisted(() => ({
-	prismaMock: {
-		$transaction: vi.fn(),
-		$queryRaw: vi.fn(),
-		$executeRaw: vi.fn(),
-		job: {
-			findUnique: vi.fn(),
-			findUniqueOrThrow: vi.fn(),
-			findFirst: vi.fn(),
-			findMany: vi.fn(),
-			update: vi.fn(),
-			updateMany: vi.fn(),
-			updateManyAndReturn: vi.fn(),
-		},
-		jobEvent: {
-			create: vi.fn(),
-			createMany: vi.fn(),
-		},
-		setting: {
-			findMany: vi.fn(),
-			upsert: vi.fn(),
-		},
-		backupSchedule: {
-			findMany: vi.fn(),
-		},
-	},
-	lockForTransactionMock: vi.fn(),
-	tryAcquireAdvisoryLockMock: vi.fn(),
+  prismaMock: {
+    $transaction: vi.fn(),
+    $queryRaw: vi.fn(),
+    $executeRaw: vi.fn(),
+    job: {
+      findUnique: vi.fn(),
+      findUniqueOrThrow: vi.fn(),
+      findFirst: vi.fn(),
+      findMany: vi.fn(),
+      update: vi.fn(),
+      updateMany: vi.fn(),
+      updateManyAndReturn: vi.fn(),
+    },
+    jobEvent: {
+      create: vi.fn(),
+      createMany: vi.fn(),
+    },
+    setting: {
+      findMany: vi.fn(),
+      upsert: vi.fn(),
+    },
+    backupSchedule: {
+      findMany: vi.fn(),
+    },
+  },
+  lockForTransactionMock: vi.fn(),
+  tryAcquireAdvisoryLockMock: vi.fn(),
 }));
 
 vi.mock("@/lib/db", () => ({
-	prisma: prismaMock,
+  prisma: prismaMock,
 }));
 
 vi.mock("@/lib/concurrency/advisory-lock", async () => {
-	const actual = await vi.importActual<typeof import("@/lib/concurrency/advisory-lock")>("@/lib/concurrency/advisory-lock");
-	return {
-		...actual,
-		lockForTransaction: lockForTransactionMock,
-		tryAcquireAdvisoryLock: tryAcquireAdvisoryLockMock,
-	};
+  const actual = await vi.importActual<typeof import("@/lib/concurrency/advisory-lock")>("@/lib/concurrency/advisory-lock");
+  return {
+    ...actual,
+    lockForTransaction: lockForTransactionMock,
+    tryAcquireAdvisoryLock: tryAcquireAdvisoryLockMock,
+  };
 });
 import { executeScanAction } from "@/lib/ai/ops/action-executor";
 
 describe("a scan action", () => {
-	beforeEach(() => {
-		vi.clearAllMocks();
-		prismaMock.jobEvent.create.mockResolvedValue({ id: "evt-1" });
-		prismaMock.jobEvent.createMany.mockResolvedValue({ count: 0 });
-		lockForTransactionMock.mockResolvedValue(undefined);
-		tryAcquireAdvisoryLockMock.mockResolvedValue(async () => undefined);
-	});
+  beforeEach(() => {
+    vi.clearAllMocks();
+    prismaMock.jobEvent.create.mockResolvedValue({ id: "evt-1" });
+    prismaMock.jobEvent.createMany.mockResolvedValue({ count: 0 });
+    lockForTransactionMock.mockResolvedValue(undefined);
+    tryAcquireAdvisoryLockMock.mockResolvedValue(async () => undefined);
+  });
 
-	describe("takes its locks in one order", () => {
-		it("acquires ai-ops-settings advisory lock BEFORE job FOR UPDATE and never locks the settings table", async () => {
-			const order: string[] = [];
-			lockForTransactionMock.mockImplementation(async (_tx: unknown, ns: string, key: string) => {
-				order.push(`advisory:${ns}:${key}`);
-			});
-			const tx = {
-				$queryRaw: vi.fn().mockImplementation(async (strings: TemplateStringsArray) => {
-					const sql = strings.join(" ");
-					if (sql.includes("FROM jobs")) {
-						order.push("lock:jobs");
-						return [{ id: "job-1" }];
-					}
-					if (sql.includes("FROM ai_providers")) {
-						order.push("lock:ai_providers");
-						return [{ id: "prov-1" }];
-					}
-					return [];
-				}),
-				$executeRaw: vi.fn().mockImplementation(async () => {
-					order.push("executeRaw");
-					return 0;
-				}),
-				job: {
-					findUniqueOrThrow: vi.fn().mockResolvedValue({ payload: {} }),
-					update: vi.fn().mockResolvedValue({ id: "job-1" }),
-				},
-				setting: {
-					findMany: vi.fn().mockResolvedValue([
-						{ key: "ai.ops.mode", value: "recommendation" },
-					]),
-				},
-			};
-			prismaMock.$transaction.mockImplementation(async (cb: (client: typeof tx) => Promise<unknown>) => cb(tx));
+  describe("takes its locks in one order", () => {
+    it("acquires ai-ops-settings advisory lock BEFORE job FOR UPDATE and never locks the settings table", async () => {
+      const order: string[] = [];
+      lockForTransactionMock.mockImplementation(async (_tx: unknown, ns: string, key: string) => {
+        order.push(`advisory:${ns}:${key}`);
+      });
+      const tx = {
+        $queryRaw: vi.fn().mockImplementation(async (strings: TemplateStringsArray) => {
+          const sql = strings.join(" ");
+          if (sql.includes("FROM jobs")) {
+            order.push("lock:jobs");
+            return [{ id: "job-1" }];
+          }
+          if (sql.includes("FROM ai_providers")) {
+            order.push("lock:ai_providers");
+            return [{ id: "prov-1" }];
+          }
+          return [];
+        }),
+        $executeRaw: vi.fn().mockImplementation(async () => {
+          order.push("executeRaw");
+          return 0;
+        }),
+        job: {
+          findUniqueOrThrow: vi.fn().mockResolvedValue({ payload: {} }),
+          update: vi.fn().mockResolvedValue({ id: "job-1" }),
+        },
+        setting: {
+          findMany: vi.fn().mockResolvedValue([
+            { key: "ai.ops.mode", value: "recommendation" },
+          ]),
+        },
+      };
+      prismaMock.$transaction.mockImplementation(async (cb: (client: typeof tx) => Promise<unknown>) => cb(tx));
 
-			const ac = new AbortController();
-			const res = await executeScanAction(
-				"job-1",
-				"worker-1",
-				1,
-				{ id: "act-1", action: "alert.evaluate", risk: "low" },
-				ac.signal,
-				{ providerId: "", binding: "" },
-			);
+      const ac = new AbortController();
+      const res = await executeScanAction(
+        "job-1",
+        "worker-1",
+        1,
+        { id: "act-1", action: "alert.evaluate", risk: "low" },
+        ac.signal,
+        { providerId: "", binding: "" },
+      );
 
-			expect(res.executed).toBe(false);
-			expect(order[0]).toBe("advisory:ai-ops-settings:global");
-			expect(order[1]).toBe("lock:jobs");
-			expect(tx.$executeRaw).not.toHaveBeenCalled();
-		});
-	});
+      expect(res.executed).toBe(false);
+      expect(order[0]).toBe("advisory:ai-ops-settings:global");
+      expect(order[1]).toBe("lock:jobs");
+      expect(tx.$executeRaw).not.toHaveBeenCalled();
+    });
+  });
 });

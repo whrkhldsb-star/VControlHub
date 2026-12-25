@@ -19,20 +19,20 @@ const logger = createLogger("sftp-access-control");
  * name is compared as NTFS opens it (trailing dots and spaces dropped), and a short `~` name may alias a dot entry.
  */
 export function isProtectedHomePath(candidate: string, root: string, windows: boolean, mutation: boolean): boolean {
-	const norm = (value: string) => {
-		const trimmed = value.replace(/\/+$/, "") || "/";
-		return windows ? trimmed.toLowerCase() : trimmed;
-	};
-	const c = norm(candidate);
-	const r = norm(root);
-	if (c === r) return mutation;
-	const prefix = r === "/" ? "/" : `${r}/`;
-	if (!c.startsWith(prefix)) return false;
-	const first = c.slice(prefix.length).split("/").find(Boolean) ?? "";
-	const entry = windows ? first.replace(/[. ]+$/, "") : first;
-	if (!entry) return mutation;
-	if (entry.startsWith(".") || (windows && entry.includes("~"))) return true;
-	return mutation && entry === "bin";
+  const norm = (value: string) => {
+    const trimmed = value.replace(/\/+$/, "") || "/";
+    return windows ? trimmed.toLowerCase() : trimmed;
+  };
+  const c = norm(candidate);
+  const r = norm(root);
+  if (c === r) return mutation;
+  const prefix = r === "/" ? "/" : `${r}/`;
+  if (!c.startsWith(prefix)) return false;
+  const first = c.slice(prefix.length).split("/").find(Boolean) ?? "";
+  const entry = windows ? first.replace(/[. ]+$/, "") : first;
+  if (!entry) return mutation;
+  if (entry.startsWith(".") || (windows && entry.includes("~"))) return true;
+  return mutation && entry === "bin";
 }
 
 /**
@@ -40,54 +40,54 @@ export function isProtectedHomePath(candidate: string, root: string, windows: bo
  * operators are constrained to the Linux account home or Windows SFTP root.
  */
 export async function assertSftpPathAccess(input: {
-	session: SessionPayload;
-	serverId: string;
-	paths: string[];
-	/** A change: restricted operators also may not write the home itself or `bin/` (isProtectedHomePath). */
-	mutation?: boolean;
-	signal?: AbortSignal;
-	target?: Awaited<ReturnType<typeof loadEnabledServerForSftp>>;
+  session: SessionPayload;
+  serverId: string;
+  paths: string[];
+  /** A change: restricted operators also may not write the home itself or `bin/` (isProtectedHomePath). */
+  mutation?: boolean;
+  signal?: AbortSignal;
+  target?: Awaited<ReturnType<typeof loadEnabledServerForSftp>>;
 }) {
-	if (sessionHasPermission(input.session, "server:sftp:unrestricted")) return;
+  if (sessionHasPermission(input.session, "server:sftp:unrestricted")) return;
 
-	const { server, ssh: params, rootPath: homeRoot, homeVerified } = input.target ?? await loadEnabledServerForSftp(input.serverId);
-	if (homeVerified === false) throw new ForbiddenError(t("backend.sftp.homeVerifyFailed", { homeRoot: params.username }));
-	const windows = server.operatingSystem === "WINDOWS";
-	const safePaths = input.paths.map((rawPath) => sanitizeRemotePath(windows ? rawPath.replace(/\\/g, "/") : rawPath));
-	for (const safePath of safePaths) {
-		if (!isInsideRoot(safePath, homeRoot, windows)) {
-			throw new ForbiddenError(apiCopy("apiCopy.sftp.path.is.outside.the.allowed.home.directory.c83fded2", { v0: String(homeRoot) }));
-		}
-		if (isProtectedHomePath(safePath, homeRoot, windows, input.mutation === true)) {
-			throw new ForbiddenError(t("backend.sftp.protectedHomeEntryDenied", { path: safePath }));
-		}
-	}
+  const { server, ssh: params, rootPath: homeRoot, homeVerified } = input.target ?? await loadEnabledServerForSftp(input.serverId);
+  if (homeVerified === false) throw new ForbiddenError(t("backend.sftp.homeVerifyFailed", { homeRoot: params.username }));
+  const windows = server.operatingSystem === "WINDOWS";
+  const safePaths = input.paths.map((rawPath) => sanitizeRemotePath(windows ? rawPath.replace(/\\/g, "/") : rawPath));
+  for (const safePath of safePaths) {
+    if (!isInsideRoot(safePath, homeRoot, windows)) {
+      throw new ForbiddenError(apiCopy("apiCopy.sftp.path.is.outside.the.allowed.home.directory.c83fded2", { v0: String(homeRoot) }));
+    }
+    if (isProtectedHomePath(safePath, homeRoot, windows, input.mutation === true)) {
+      throw new ForbiddenError(t("backend.sftp.protectedHomeEntryDenied", { path: safePath }));
+    }
+  }
 
-	async function canonicalPath(remotePath: string) {
-		try {
-			return await resolveRemoteRealPath({ ...params, remotePath, signal: input.signal });
-		} catch (error) {
-			logger.warn("sftp realpath resolution failed; denying restricted access", error, {
-				serverId: input.serverId,
-				path: remotePath,
-			});
-			throw new ForbiddenError(t("backend.sftp.homeVerifyFailed", { homeRoot }));
-		}
-	}
+  async function canonicalPath(remotePath: string) {
+    try {
+      return await resolveRemoteRealPath({ ...params, remotePath, signal: input.signal });
+    } catch (error) {
+      logger.warn("sftp realpath resolution failed; denying restricted access", error, {
+        serverId: input.serverId,
+        path: remotePath,
+      });
+      throw new ForbiddenError(t("backend.sftp.homeVerifyFailed", { homeRoot }));
+    }
+  }
 
-	// Compare both canonical paths so a legitimate symlinked home/root works,
-	// while a link inside it pointing outside the root remains disallowed.
-	const realRoot = await canonicalPath(homeRoot);
-	const canonical: string[] = [];
-	for (const safePath of safePaths) {
-		const realPath = await canonicalPath(safePath);
-		canonical.push(realPath);
-		if (!isInsideRoot(realPath, realRoot, windows)) {
-			throw new ForbiddenError(t("backend.sftp.outsideHome", { homeRoot }));
-		}
-		if (isProtectedHomePath(realPath, realRoot, windows, input.mutation === true)) {
-			throw new ForbiddenError(t("backend.sftp.protectedHomeEntryDenied", { path: safePath }));
-		}
-	}
-	return { path: realRoot, windows, canonical };
+  // Compare both canonical paths so a legitimate symlinked home/root works,
+  // while a link inside it pointing outside the root remains disallowed.
+  const realRoot = await canonicalPath(homeRoot);
+  const canonical: string[] = [];
+  for (const safePath of safePaths) {
+    const realPath = await canonicalPath(safePath);
+    canonical.push(realPath);
+    if (!isInsideRoot(realPath, realRoot, windows)) {
+      throw new ForbiddenError(t("backend.sftp.outsideHome", { homeRoot }));
+    }
+    if (isProtectedHomePath(realPath, realRoot, windows, input.mutation === true)) {
+      throw new ForbiddenError(t("backend.sftp.protectedHomeEntryDenied", { path: safePath }));
+    }
+  }
+  return { path: realRoot, windows, canonical };
 }

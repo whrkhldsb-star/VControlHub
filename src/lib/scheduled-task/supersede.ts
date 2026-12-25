@@ -22,40 +22,40 @@ const IN_FLIGHT_COMMAND_STATUSES: CommandRequestStatus[] = ["APPROVED", "RUNNING
  * occurrences. Manual "run now" requests are someone's explicit ask and are left alone. Returns the expired ids.
  */
 export async function supersedePendingScheduledRequests(
-	tx: Prisma.TransactionClient,
-	scheduledTaskId: string,
-	keepCommandRequestId: string,
-	now: Date = new Date(),
+  tx: Prisma.TransactionClient,
+  scheduledTaskId: string,
+  keepCommandRequestId: string,
+  now: Date = new Date(),
 ): Promise<string[]> {
-	const stale = await tx.scheduledTaskRun.findMany({
-		where: {
-			scheduledTaskId,
-			manual: false,
-			status: "DISPATCHED",
-			commandRequestId: { not: keepCommandRequestId },
-			commandRequest: { status: "PENDING_APPROVAL" },
-		},
-		select: { commandRequestId: true },
-		orderBy: { dispatchedAt: "asc" },
-		take: 100,
-	});
-	const expired: string[] = [];
-	for (const run of stale) {
-		if (await expireSupersededScheduledRequest(tx, run.commandRequestId, now)) expired.push(run.commandRequestId);
-	}
-	return expired;
+  const stale = await tx.scheduledTaskRun.findMany({
+    where: {
+      scheduledTaskId,
+      manual: false,
+      status: "DISPATCHED",
+      commandRequestId: { not: keepCommandRequestId },
+      commandRequest: { status: "PENDING_APPROVAL" },
+    },
+    select: { commandRequestId: true },
+    orderBy: { dispatchedAt: "asc" },
+    take: 100,
+  });
+  const expired: string[] = [];
+  for (const run of stale) {
+    if (await expireSupersededScheduledRequest(tx, run.commandRequestId, now)) expired.push(run.commandRequestId);
+  }
+  return expired;
 }
 
 /** The schedule's own run that is approved or executing right now, if any (its next occurrence waits for it). */
 export async function findInFlightScheduledRun(scheduledTaskId: string): Promise<{ commandRequestId: string } | null> {
-	return prisma.scheduledTaskRun.findFirst({
-		where: {
-			scheduledTaskId,
-			manual: false,
-			status: "DISPATCHED",
-			commandRequest: { status: { in: IN_FLIGHT_COMMAND_STATUSES } },
-		},
-		select: { commandRequestId: true },
-		orderBy: { dispatchedAt: "desc" },
-	});
+  return prisma.scheduledTaskRun.findFirst({
+    where: {
+      scheduledTaskId,
+      manual: false,
+      status: "DISPATCHED",
+      commandRequest: { status: { in: IN_FLIGHT_COMMAND_STATUSES } },
+    },
+    select: { commandRequestId: true },
+    orderBy: { dispatchedAt: "desc" },
+  });
 }

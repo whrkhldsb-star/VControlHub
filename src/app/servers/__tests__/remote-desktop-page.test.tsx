@@ -13,16 +13,16 @@ const params = Promise.resolve({ id: "requested" });
 beforeEach(() => mocks.scope.mockReturnValue({ teamId: "in-scope" }));
 
 it("uses a single connect-scoped lookup and returns 404 when it has no match", async () => {
-	mocks.find.mockResolvedValue(null);
-	await expect(RemoteDesktopPage({ params })).rejects.toThrow("404");
-	expect(mocks.scope).toHaveBeenCalledWith({ userId: "viewer" }, "connect");
-	expect(mocks.find).toHaveBeenCalledWith(expect.objectContaining({ where: { AND: [{ id: "requested" }, { teamId: "in-scope" }] } }));
+  mocks.find.mockResolvedValue(null);
+  await expect(RemoteDesktopPage({ params })).rejects.toThrow("404");
+  expect(mocks.scope).toHaveBeenCalledWith({ userId: "viewer" }, "connect");
+  expect(mocks.find).toHaveBeenCalledWith(expect.objectContaining({ where: { AND: [{ id: "requested" }, { teamId: "in-scope" }] } }));
 });
 
 it.each([[false, "WINDOWS", "rdp.disabledServer"], [true, "LINUX", "rdp.windowsOnly"]])("explains an in-scope unavailable desktop", async (enabled, operatingSystem, reason) => {
-	mocks.find.mockResolvedValue({ enabled, operatingSystem });
-	render(await RemoteDesktopPage({ params }));
-	expect(screen.getByText(String(reason))).toBeVisible();
-	expect(screen.getByRole("link")).toHaveAttribute("href", "/servers");
-	expect(screen.queryByText("desktop")).toBeNull();
+  mocks.find.mockResolvedValue({ enabled, operatingSystem });
+  render(await RemoteDesktopPage({ params }));
+  expect(screen.getByText(String(reason))).toBeVisible();
+  expect(screen.getByRole("link")).toHaveAttribute("href", "/servers");
+  expect(screen.queryByText("desktop")).toBeNull();
 });

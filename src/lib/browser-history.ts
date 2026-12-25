@@ -8,19 +8,19 @@ let watching = false;
  * they were added, asked for the capture phase or not, so only the first one can keep a step from the others.
  */
 export function watchHistorySteps(): void {
-	if (watching) return;
-	watching = true;
-	window.addEventListener("popstate", (event) => land?.(event), true);
+  if (watching) return;
+  watching = true;
+  window.addEventListener("popstate", (event) => land?.(event), true);
 }
 
 /** An entry is on its way off the history: when the step lands, it still sets the address. */
 export function historyStepUnderway(): boolean {
-	return leaving !== null;
+  return leaving !== null;
 }
 
 function currentEntry() {
-	const { href, pathname } = window.location;
-	return { href, pathname, state: (window.history.state ?? {}) as Record<string, unknown> };
+  const { href, pathname } = window.location;
+  return { href, pathname, state: (window.history.state ?? {}) as Record<string, unknown> };
 }
 
 /**
@@ -37,9 +37,9 @@ function currentEntry() {
  * then loads the document again or keeps the old one on screen.
  */
 export function replaceBrowserUrl(url: string): void {
-	const { __NA: _na, _N: _n, ...state } = currentEntry().state;
-	window.history.replaceState(state, "", url);
-	if (leaving) leaving = currentEntry();
+  const { __NA: _na, _N: _n, ...state } = currentEntry().state;
+  window.history.replaceState(state, "", url);
+  if (leaving) leaving = currentEntry();
 }
 
 /**
@@ -49,23 +49,23 @@ export function replaceBrowserUrl(url: string): void {
  * kept in the address would go back to what they were.
  */
 export function dropHistoryEntry(marker: string, onSettled: () => void): void {
-	watchHistorySteps();
-	const settle = () => {
-		clearTimeout(giveUp);
-		leaving = null;
-		land = null;
-		onSettled();
-	};
-	land = (event) => {
-		const { href, pathname, state: { [marker]: _marker, ...state } } = leaving!;
-		// Anything but the entry right below is a navigation that came first; it is answered as usual.
-		if (!window.history.state?.[marker] && window.location.pathname === pathname) {
-			event.stopImmediatePropagation();
-			window.history.replaceState(state, "", href);
-		}
-		settle();
-	};
-	leaving = currentEntry();
-	const giveUp = setTimeout(settle, 2_000);
-	window.history.back();
+  watchHistorySteps();
+  const settle = () => {
+    clearTimeout(giveUp);
+    leaving = null;
+    land = null;
+    onSettled();
+  };
+  land = (event) => {
+    const { href, pathname, state: { [marker]: _marker, ...state } } = leaving!;
+    // Anything but the entry right below is a navigation that came first; it is answered as usual.
+    if (!window.history.state?.[marker] && window.location.pathname === pathname) {
+      event.stopImmediatePropagation();
+      window.history.replaceState(state, "", href);
+    }
+    settle();
+  };
+  leaving = currentEntry();
+  const giveUp = setTimeout(settle, 2_000);
+  window.history.back();
 }

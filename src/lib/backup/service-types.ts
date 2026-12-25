@@ -19,77 +19,77 @@ export const VPS_BACKUP_CREATE_JOB_TYPE = "vps-backup.create";
 
 /** S3 object identity follows the endpoint and bucket, independently of the signing region. */
 export function platformOffsiteDestination(config: { endpoint: string; bucket: string }) {
-	return JSON.stringify([normalizeEndpoint(config.endpoint), config.bucket]);
+  return JSON.stringify([normalizeEndpoint(config.endpoint), config.bucket]);
 }
 
 export type BackupRecordForSummary = {
-	id: string;
-	type: string;
-	status: string;
-	filePath?: string | null;
-	fileSize?: string | number | bigint | null;
-	errorMessage?: string | null;
-	note?: string | null;
-	createdAt: Date;
-	completedAt?: Date | null;
+  id: string;
+  type: string;
+  status: string;
+  filePath?: string | null;
+  fileSize?: string | number | bigint | null;
+  errorMessage?: string | null;
+  note?: string | null;
+  createdAt: Date;
+  completedAt?: Date | null;
 };
 
 type BackupFailureCategory =
-	| "offsite"
-	| "path"
-	| "permission"
-	| "timeout"
-	| "script"
-	| "missing"
-	| "storage"
-	| "unknown";
+  | "offsite"
+  | "path"
+  | "permission"
+  | "timeout"
+  | "script"
+  | "missing"
+  | "storage"
+  | "unknown";
 
 export type BackupFailureSummaryItem = {
-	category: BackupFailureCategory;
-	count: number;
-	latestMessage: string | null;
-	latestRecordPath: string | null;
+  category: BackupFailureCategory;
+  count: number;
+  latestMessage: string | null;
+  latestRecordPath: string | null;
 };
 
 export type BackupPolicySummary = {
-	totalRecords: number;
-	completedRecords: number;
-	failedRecords: number;
-	runningRecords: number;
-	totalCompletedSizeBytes: number | string;
-	latestCompletedAt: Date | null;
-	oldestCompletedAt: Date | null;
-	recordsOlderThan30Days: number;
-	byType: Record<BackupType, { count: number; sizeBytes: number | string }>;
-	failureSummary: BackupFailureSummaryItem[];
-	largestCompleted: { type: string; filePath?: string | null; sizeBytes: number | string } | null;
+  totalRecords: number;
+  completedRecords: number;
+  failedRecords: number;
+  runningRecords: number;
+  totalCompletedSizeBytes: number | string;
+  latestCompletedAt: Date | null;
+  oldestCompletedAt: Date | null;
+  recordsOlderThan30Days: number;
+  byType: Record<BackupType, { count: number; sizeBytes: number | string }>;
+  failureSummary: BackupFailureSummaryItem[];
+  largestCompleted: { type: string; filePath?: string | null; sizeBytes: number | string } | null;
 };
 
 export function isBackupType(value: string): value is BackupType {
-	return value === "DATABASE" || value === "FILES" || value === "FULL";
+  return value === "DATABASE" || value === "FILES" || value === "FULL";
 }
 
 export function backupKind(value: string): BackupType | null {
-	return isBackupType(value) ? value : null;
+  return isBackupType(value) ? value : null;
 }
 
 export function buildBackupFilePath(type: BackupType, now = new Date()) {
-	return `backups/${type.toLowerCase()}-${backupArtifactId(now)}.${platformArtifactExtension(type)}`;
+  return `backups/${type.toLowerCase()}-${backupArtifactId(now)}.${platformArtifactExtension(type)}`;
 }
 
 export function assertPortableBackupPath(filePath: string) {
-	const value = filePath.trim();
-	if (!isPortableArtifactPath(value)) {
-		throw new ValidationError(t("backend.backup.pathNotPortable"));
-	}
-	const normalized = normalize(value);
-	if (normalized.startsWith("..") || normalized.includes(`${sep}..${sep}`) || normalized === "..") {
-		throw new ValidationError(t("backend.backup.pathNotPortable"));
-	}
-	return value;
+  const value = filePath.trim();
+  if (!isPortableArtifactPath(value)) {
+    throw new ValidationError(t("backend.backup.pathNotPortable"));
+  }
+  const normalized = normalize(value);
+  if (normalized.startsWith("..") || normalized.includes(`${sep}..${sep}`) || normalized === "..") {
+    throw new ValidationError(t("backend.backup.pathNotPortable"));
+  }
+  return value;
 }
 
 export function resolveBackupPath(projectRoot: string, filePath: string) {
-	const portablePath = assertPortableBackupPath(filePath);
-	return join(backupDir(projectRoot), portablePath);
+  const portablePath = assertPortableBackupPath(filePath);
+  return join(backupDir(projectRoot), portablePath);
 }

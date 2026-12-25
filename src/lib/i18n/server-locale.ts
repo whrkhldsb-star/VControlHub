@@ -16,8 +16,8 @@ import { getServerLocale } from "./server-locale-cookie";
  * Use inside a server action: `const t = await serverT(); return { success: t("storagePage.action.success") }`.
  */
 export async function serverT(): Promise<TFn> {
-	const locale = await getServerLocale();
-	return (key: string, vars?: Record<string, string | number>) => translate(key, locale, vars);
+  const locale = await getServerLocale();
+  return (key: string, vars?: Record<string, string | number>) => translate(key, locale, vars);
 }
 
 /**
@@ -32,5 +32,5 @@ export async function serverT(): Promise<TFn> {
  *   }
  */
 export async function withServerActionLocale<T>(action: () => Promise<T>): Promise<T> {
-	return withApiCopyLocale(await getServerLocale(), action);
+  return withApiCopyLocale(await getServerLocale(), action);
 }

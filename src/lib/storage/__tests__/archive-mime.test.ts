@@ -9,10 +9,10 @@ import { isPreviewableFile } from "../mime-constants";
  * indexed, so the file list offers its preview. .tgz and .jar had none.
  */
 describe("archive types the viewer reads", () => {
-	it.each(["bundle.zip", "app.jar", "site.tar", "site.tar.gz", "site.tgz"])("indexes %s as a previewable archive", (name) => {
-		expect(archiveKindOf(name)).not.toBeNull();
-		const mimeType = guessMimeType(name);
-		expect(mimeType).not.toBeNull();
-		expect(isPreviewableFile({ mimeType, name })).toBe(true);
-	});
+  it.each(["bundle.zip", "app.jar", "site.tar", "site.tar.gz", "site.tgz"])("indexes %s as a previewable archive", (name) => {
+    expect(archiveKindOf(name)).not.toBeNull();
+    const mimeType = guessMimeType(name);
+    expect(mimeType).not.toBeNull();
+    expect(isPreviewableFile({ mimeType, name })).toBe(true);
+  });
 });

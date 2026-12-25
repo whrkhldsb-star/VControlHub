@@ -14,45 +14,45 @@ import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 const { webhookMock } = vi.hoisted(() => ({ webhookMock: vi.fn() }));
 vi.mock("@/lib/security/webhook-url", async (importOriginal) => ({
-	...await importOriginal<typeof import("@/lib/security/webhook-url")>(),
-	fetchWebhookSafely: webhookMock,
+  ...await importOriginal<typeof import("@/lib/security/webhook-url")>(),
+  fetchWebhookSafely: webhookMock,
 }));
 
 const { buildAlertFingerprint, openOrRefreshAlertIncident } = await import("../incidents");
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("a late first notice after the incident opened again (PostgreSQL)", () => {
-	const ruleId = `late-${randomUUID().slice(0, 8)}`;
-	const fingerprint = buildAlertFingerprint(ruleId, null, "cpu_usage");
-	const fire = () => openOrRefreshAlertIncident({
-		ruleId, ruleName: "Late rule", serverId: null, serverName: "vps-late", metric: "cpu_usage", operator: "gte", threshold: 90, value: 97,
-		notifyChannels: ["webhook"], webhookUrl: "https://hooks.example.test/alert", title: "CPU high", message: "cpu high",
-	});
+  const ruleId = `late-${randomUUID().slice(0, 8)}`;
+  const fingerprint = buildAlertFingerprint(ruleId, null, "cpu_usage");
+  const fire = () => openOrRefreshAlertIncident({
+    ruleId, ruleName: "Late rule", serverId: null, serverName: "vps-late", metric: "cpu_usage", operator: "gte", threshold: 90, value: 97,
+    notifyChannels: ["webhook"], webhookUrl: "https://hooks.example.test/alert", title: "CPU high", message: "cpu high",
+  });
 
-	beforeAll(async () => {
-		assertDisposableTestDatabase();
-		await prisma.alertRule.create({
-			data: { id: ruleId, name: "Late rule", metric: "cpu_usage", operator: "gte", threshold: 90, serverIds: [], notifyChannels: ["webhook"], webhookUrl: "https://hooks.example.test/alert" },
-		});
-	});
+  beforeAll(async () => {
+    assertDisposableTestDatabase();
+    await prisma.alertRule.create({
+      data: { id: ruleId, name: "Late rule", metric: "cpu_usage", operator: "gte", threshold: 90, serverIds: [], notifyChannels: ["webhook"], webhookUrl: "https://hooks.example.test/alert" },
+    });
+  });
 
-	it("keeps the new round's pending retry", async () => {
-		let releaseFirst!: () => void;
-		webhookMock.mockImplementationOnce(() => new Promise((resolve) => { releaseFirst = () => resolve({ ok: true, response: { ok: true, status: 200 } }); }));
-		const first = fire();
-		await vi.waitFor(() => expect(webhookMock).toHaveBeenCalledTimes(1));
+  it("keeps the new round's pending retry", async () => {
+    let releaseFirst!: () => void;
+    webhookMock.mockImplementationOnce(() => new Promise((resolve) => { releaseFirst = () => resolve({ ok: true, response: { ok: true, status: 200 } }); }));
+    const first = fire();
+    await vi.waitFor(() => expect(webhookMock).toHaveBeenCalledTimes(1));
 
-		// Recovered, then over the threshold again; this round's webhook fails.
-		await prisma.alertIncident.update({ where: { fingerprint }, data: { status: "RESOLVED", resolvedAt: new Date(), lastNotifiedAt: new Date(Date.now() - 3_600_000) } });
-		webhookMock.mockResolvedValueOnce({ ok: true, response: { ok: false, status: 503 } });
-		await fire();
-		const pending = await prisma.alertIncident.findUniqueOrThrow({ where: { fingerprint } });
-		expect(pending.pendingNotifyChannels).toEqual(["webhook"]);
+    // Recovered, then over the threshold again; this round's webhook fails.
+    await prisma.alertIncident.update({ where: { fingerprint }, data: { status: "RESOLVED", resolvedAt: new Date(), lastNotifiedAt: new Date(Date.now() - 3_600_000) } });
+    webhookMock.mockResolvedValueOnce({ ok: true, response: { ok: false, status: 503 } });
+    await fire();
+    const pending = await prisma.alertIncident.findUniqueOrThrow({ where: { fingerprint } });
+    expect(pending.pendingNotifyChannels).toEqual(["webhook"]);
 
-		releaseFirst();
-		await first;
-		const after = await prisma.alertIncident.findUniqueOrThrow({ where: { fingerprint } });
-		expect(after.pendingNotifyChannels).toEqual(["webhook"]);
-		expect(after.nextNotifyAt).not.toBeNull();
-		expect(after.lastNotifyError).not.toBeNull();
-	});
+    releaseFirst();
+    await first;
+    const after = await prisma.alertIncident.findUniqueOrThrow({ where: { fingerprint } });
+    expect(after.pendingNotifyChannels).toEqual(["webhook"]);
+    expect(after.nextNotifyAt).not.toBeNull();
+    expect(after.lastNotifyError).not.toBeNull();
+  });
 });

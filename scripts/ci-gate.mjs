@@ -11,18 +11,18 @@ import { pathToFileURL } from "node:url";
  * @returns {string[]} the jobs that did not pass
  */
 export function notPassed(needs) {
-	const run = needs.scope.outputs?.run;
-	const must = run === "true" ? ["scope", "checks", "unit-tests"] : ["scope"];
-	const failed = Object.entries(needs).filter(([job, { result }]) => result !== "success" && (must.includes(job) || result !== "skipped")).map(([job]) => job);
-	return run === "true" || run === "false" ? failed : ["scope, which did not say what this commit needs", ...failed];
+  const run = needs.scope.outputs?.run;
+  const must = run === "true" ? ["scope", "checks", "unit-tests"] : ["scope"];
+  const failed = Object.entries(needs).filter(([job, { result }]) => result !== "success" && (must.includes(job) || result !== "skipped")).map(([job]) => job);
+  return run === "true" || run === "false" ? failed : ["scope, which did not say what this commit needs", ...failed];
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-	const needs = JSON.parse(process.env.RESULTS);
-	for (const [job, { result }] of Object.entries(needs)) console.log(result.padEnd(10), job);
-	const failed = notPassed(needs);
-	if (failed.length) {
-		console.log(`::error::Not passed: ${failed.join(", ")}`);
-		process.exit(1);
-	}
+  const needs = JSON.parse(process.env.RESULTS);
+  for (const [job, { result }] of Object.entries(needs)) console.log(result.padEnd(10), job);
+  const failed = notPassed(needs);
+  if (failed.length) {
+    console.log(`::error::Not passed: ${failed.join(", ")}`);
+    process.exit(1);
+  }
 }

@@ -11,37 +11,37 @@ import { interpolate, isLocale, LOCALE_COOKIE_NAME, type Locale, type TFn } from
 const COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
 
 interface I18nContextValue {
-	locale: Locale;
-	setLocale: (locale: Locale) => Promise<boolean> | void;
-	t: TFn;
+  locale: Locale;
+  setLocale: (locale: Locale) => Promise<boolean> | void;
+  t: TFn;
 }
 
 const I18nContext = createContext<I18nContextValue>({
-	locale: "zh",
-	setLocale: () => {},
-	// Without a provider (a component rendered on its own): the key itself, placeholders filled in.
-	t: (key, vars) => interpolate(key, vars),
+  locale: "zh",
+  setLocale: () => {},
+  // Without a provider (a component rendered on its own): the key itself, placeholders filled in.
+  t: (key, vars) => interpolate(key, vars),
 });
 
 export function useI18n() {
-	return useContext(I18nContext);
+  return useContext(I18nContext);
 }
 
 export { I18nContext };
 
 function applyLocale(locale: Locale) {
-	document.documentElement.lang = toHtmlLang(locale);
-	document.documentElement.dataset.locale = locale;
+  document.documentElement.lang = toHtmlLang(locale);
+  document.documentElement.dataset.locale = locale;
 }
 
 function persistLocale(locale: Locale) {
-	try {
-		window.localStorage.setItem(LOCALE_COOKIE_NAME, locale);
-	} catch {
-		// Ignore storage failures.
-	}
-	// `secure` on https like the theme and sidebar cookies.
-	document.cookie = `${LOCALE_COOKIE_NAME}=${locale}; path=/; max-age=${COOKIE_MAX_AGE}; samesite=lax${window.location.protocol === "https:" ? "; secure" : ""}`;
+  try {
+    window.localStorage.setItem(LOCALE_COOKIE_NAME, locale);
+  } catch {
+    // Ignore storage failures.
+  }
+  // `secure` on https like the theme and sidebar cookies.
+  document.cookie = `${LOCALE_COOKIE_NAME}=${locale}; path=/; max-age=${COOKIE_MAX_AGE}; samesite=lax${window.location.protocol === "https:" ? "; secure" : ""}`;
 }
 
 /**
@@ -49,43 +49,43 @@ function persistLocale(locale: Locale) {
  * Components should use useI18n() instead.
  */
 export function useLocale(initialLocale: Locale = "zh", scope: CatalogScope = "whole") {
-	const [locale, setLocaleState] = useState<Locale>(initialLocale);
-	const generation = useRef(0);
-	const cancelSwitch = useCallback(() => { ++generation.current; }, []);
-	const setLocale = useCallback(async (nextLocale: Locale) => {
-		const intent = ++generation.current;
-		try { if (!loadedBrowserCatalog(nextLocale, scope)) await loadBrowserCatalog(nextLocale, scope); }
-		catch { return false; } // Keep the current language/cookie on an offline or failed switch.
-		if (intent !== generation.current) return false;
-		setLocaleState(nextLocale);
-		applyLocale(nextLocale);
-		persistLocale(nextLocale);
-		return true;
-	}, [scope]);
+  const [locale, setLocaleState] = useState<Locale>(initialLocale);
+  const generation = useRef(0);
+  const cancelSwitch = useCallback(() => { ++generation.current; }, []);
+  const setLocale = useCallback(async (nextLocale: Locale) => {
+    const intent = ++generation.current;
+    try { if (!loadedBrowserCatalog(nextLocale, scope)) await loadBrowserCatalog(nextLocale, scope); }
+    catch { return false; } // Keep the current language/cookie on an offline or failed switch.
+    if (intent !== generation.current) return false;
+    setLocaleState(nextLocale);
+    applyLocale(nextLocale);
+    persistLocale(nextLocale);
+    return true;
+  }, [scope]);
 
-	useEffect(() => {
-		let nextLocale: Locale = initialLocale;
-		try {
-			const saved = window.localStorage.getItem(LOCALE_COOKIE_NAME);
-			if (isLocale(saved)) {
-				nextLocale = saved;
-			}
-		} catch {
-			// Keep initial locale from the server/cookie.
-		}
-		// The server rendered `initialLocale` from the cookie (or from its default when the cookie is gone: it
-		// lasts a year, and cookies get cleared while localStorage stays). The page then followed the stored
-		// language while the server went on rendering, and wording its API answers, in the other one. Writing
-		// the cookie again brings the server back to the language the person chose from the next request on.
-		if (nextLocale !== initialLocale) void setLocale(nextLocale).catch(() => {});
-		// eslint-disable-next-line react-hooks/set-state-in-effect -- the stored language is known in the browser only
-		else { setLocaleState(initialLocale); applyLocale(initialLocale); }
-		return cancelSwitch;
-	}, [initialLocale, setLocale, cancelSwitch]);
+  useEffect(() => {
+    let nextLocale: Locale = initialLocale;
+    try {
+      const saved = window.localStorage.getItem(LOCALE_COOKIE_NAME);
+      if (isLocale(saved)) {
+        nextLocale = saved;
+      }
+    } catch {
+      // Keep initial locale from the server/cookie.
+    }
+    // The server rendered `initialLocale` from the cookie (or from its default when the cookie is gone: it
+    // lasts a year, and cookies get cleared while localStorage stays). The page then followed the stored
+    // language while the server went on rendering, and wording its API answers, in the other one. Writing
+    // the cookie again brings the server back to the language the person chose from the next request on.
+    if (nextLocale !== initialLocale) void setLocale(nextLocale).catch(() => {});
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the stored language is known in the browser only
+    else { setLocaleState(initialLocale); applyLocale(initialLocale); }
+    return cancelSwitch;
+  }, [initialLocale, setLocale, cancelSwitch]);
 
-	useEffect(() => {
-		applyLocale(locale);
-	}, [locale]);
+  useEffect(() => {
+    applyLocale(locale);
+  }, [locale]);
 
-	return { locale, setLocale };
+  return { locale, setLocale };
 }

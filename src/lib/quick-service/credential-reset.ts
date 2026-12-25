@@ -11,5 +11,5 @@
 export const CREDENTIAL_RESET_SLUGS: readonly string[] = ["alist", "minio", "code-server", "n8n", "pihole"];
 
 export function supportsCredentialReset(slug: string): boolean {
-	return CREDENTIAL_RESET_SLUGS.includes(slug);
+  return CREDENTIAL_RESET_SLUGS.includes(slug);
 }

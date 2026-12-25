@@ -12,32 +12,32 @@ export const PROVIDER_ERROR_DETAIL_MAX_CHARS = 300;
  * bounded. An HTML page (a proxy's error page) or an empty body gives nothing.
  */
 export function sanitizeProviderErrorDetail(body: string | null | undefined): string | null {
-	const raw = (body ?? "").trim();
-	if (!raw) return null;
-	let text: string | null = null;
-	try {
-		const parsed: unknown = JSON.parse(raw);
-		const record = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : null;
-		const nested = record?.error && typeof record.error === "object" && !Array.isArray(record.error)
-			? record.error as Record<string, unknown>
-			: null;
-		for (const candidate of [nested?.message, record?.error, record?.message, record?.detail, nested?.type, nested?.code]) {
-			if (typeof candidate === "string" && candidate.trim()) {
-				text = candidate;
-				break;
-			}
-		}
-	} catch {
-		// Not JSON: a short plain sentence is still a reason; a page of markup is not.
-		if (!/^\s*</.test(raw) && !/<html|<!doctype|<body/i.test(raw) && raw.length <= 2_000) text = raw;
-	}
-	if (!text) return null;
-	const oneLine = text.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim();
-	if (!oneLine) return null;
-	const masked = (maskSecretsOnly(oneLine) ?? "")
-		// Anything that still looks like a credential (a long unbroken run) is not part of a reason.
-		.replace(/[A-Za-z0-9_\-+/=]{32,}/g, "[REDACTED]");
-	return masked.length > PROVIDER_ERROR_DETAIL_MAX_CHARS ? `${masked.slice(0, PROVIDER_ERROR_DETAIL_MAX_CHARS)}…` : masked;
+  const raw = (body ?? "").trim();
+  if (!raw) return null;
+  let text: string | null = null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    const record = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : null;
+    const nested = record?.error && typeof record.error === "object" && !Array.isArray(record.error)
+      ? record.error as Record<string, unknown>
+      : null;
+    for (const candidate of [nested?.message, record?.error, record?.message, record?.detail, nested?.type, nested?.code]) {
+      if (typeof candidate === "string" && candidate.trim()) {
+        text = candidate;
+        break;
+      }
+    }
+  } catch {
+    // Not JSON: a short plain sentence is still a reason; a page of markup is not.
+    if (!/^\s*</.test(raw) && !/<html|<!doctype|<body/i.test(raw) && raw.length <= 2_000) text = raw;
+  }
+  if (!text) return null;
+  const oneLine = text.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim();
+  if (!oneLine) return null;
+  const masked = (maskSecretsOnly(oneLine) ?? "")
+    // Anything that still looks like a credential (a long unbroken run) is not part of a reason.
+    .replace(/[A-Za-z0-9_\-+/=]{32,}/g, "[REDACTED]");
+  return masked.length > PROVIDER_ERROR_DETAIL_MAX_CHARS ? `${masked.slice(0, PROVIDER_ERROR_DETAIL_MAX_CHARS)}…` : masked;
 }
 
 /**
@@ -60,17 +60,17 @@ const INVALID_KEY = /invalid[_\s-]?api[_\s-]?key|incorrect api key|invalid x-api
  * Null when it is none of them, or the failure is of another kind.
  */
 export function providerRequestReason(
-	failureKind: ProviderFailureKind,
-	status: number,
-	body: string,
+  failureKind: ProviderFailureKind,
+  status: number,
+  body: string,
 ): ProviderRequestReason | null {
-	const text = (body ?? "").slice(0, REASON_SCAN_CHARS);
-	if (failureKind === "access") return INVALID_KEY.test(text) ? "invalid_key" : null;
-	if (failureKind !== "request") return null;
-	if (status === 413 || CONTEXT_LENGTH.test(text)) return "context_length";
-	if (MODEL_NOT_FOUND.test(text) || (status === 404 && /\bmodel\b/i.test(text))) return "model_not_found";
-	if (status === 404 || status === 405) return "endpoint_not_found";
-	return null;
+  const text = (body ?? "").slice(0, REASON_SCAN_CHARS);
+  if (failureKind === "access") return INVALID_KEY.test(text) ? "invalid_key" : null;
+  if (failureKind !== "request") return null;
+  if (status === 413 || CONTEXT_LENGTH.test(text)) return "context_length";
+  if (MODEL_NOT_FOUND.test(text) || (status === 404 && /\bmodel\b/i.test(text))) return "model_not_found";
+  if (status === 404 || status === 405) return "endpoint_not_found";
+  return null;
 }
 
 /**
@@ -78,31 +78,31 @@ export function providerRequestReason(
  * refusal it is (`requestReason`), and a sanitized, bounded reason (`detail`) to show the person who made the request.
  */
 export class AiProviderHttpError extends Error {
-	/** The route and HTTP adapter can be loaded in different server bundles. */
-	static isFailure(error: unknown): error is Pick<AiProviderHttpError, "status" | "failureKind"> {
-		return isRecord(error) && typeof error.status === "number" && failureKinds.some(kind => kind === error.failureKind);
-	}
+  /** The route and HTTP adapter can be loaded in different server bundles. */
+  static isFailure(error: unknown): error is Pick<AiProviderHttpError, "status" | "failureKind"> {
+    return isRecord(error) && typeof error.status === "number" && failureKinds.some(kind => kind === error.failureKind);
+  }
 
-	readonly failureKind: ProviderFailureKind;
-	/** A model the provider does not know, an oversized conversation or a rejected key; null otherwise. */
-	readonly requestReason: ProviderRequestReason | null;
-	readonly retryAfterMs: number | null;
-	/** The provider's reason for refusing the request itself (4xx), sanitized; null when it gave none or the failure is of another kind. */
-	readonly detail: string | null;
-	constructor(message: string, readonly status: number, body: string, retryAfter: string | null) {
-		super(message);
-		this.name = "AiProviderHttpError";
-		this.failureKind = /insufficient[_\s-]*(quota|balance)|billing|payment.required|credit.*exhaust/i.test(body)
-			? "quota" : status === 401 || status === 403 ? "access" : status === 429 ? "rate_limit" : status >= 500 ? "upstream" : "request";
-		this.requestReason = providerRequestReason(this.failureKind, status, body);
-		// Only a request the provider refused as such (400, 404, 413, 422: an unknown model, an oversized context, a
-		// bad parameter) carries its reason on: the person can act on it. An access, quota, rate-limit or upstream
-		// failure is described by its kind alone, and whatever diagnostics came with it stay out of the response.
-		this.detail = this.failureKind === "request" ? sanitizeProviderErrorDetail(body) : null;
-		const seconds = retryAfter?.trim() ? Number(retryAfter) : NaN;
-		const duration = Number.isFinite(seconds) ? seconds * 1000 : retryAfter ? Date.parse(retryAfter) - Date.now() : NaN;
-		this.retryAfterMs = Number.isFinite(duration) && duration > 0 ? Math.min(duration, 24 * 60 * 60 * 1000) : null;
-	}
+  readonly failureKind: ProviderFailureKind;
+  /** A model the provider does not know, an oversized conversation or a rejected key; null otherwise. */
+  readonly requestReason: ProviderRequestReason | null;
+  readonly retryAfterMs: number | null;
+  /** The provider's reason for refusing the request itself (4xx), sanitized; null when it gave none or the failure is of another kind. */
+  readonly detail: string | null;
+  constructor(message: string, readonly status: number, body: string, retryAfter: string | null) {
+    super(message);
+    this.name = "AiProviderHttpError";
+    this.failureKind = /insufficient[_\s-]*(quota|balance)|billing|payment.required|credit.*exhaust/i.test(body)
+      ? "quota" : status === 401 || status === 403 ? "access" : status === 429 ? "rate_limit" : status >= 500 ? "upstream" : "request";
+    this.requestReason = providerRequestReason(this.failureKind, status, body);
+    // Only a request the provider refused as such (400, 404, 413, 422: an unknown model, an oversized context, a
+    // bad parameter) carries its reason on: the person can act on it. An access, quota, rate-limit or upstream
+    // failure is described by its kind alone, and whatever diagnostics came with it stay out of the response.
+    this.detail = this.failureKind === "request" ? sanitizeProviderErrorDetail(body) : null;
+    const seconds = retryAfter?.trim() ? Number(retryAfter) : NaN;
+    const duration = Number.isFinite(seconds) ? seconds * 1000 : retryAfter ? Date.parse(retryAfter) - Date.now() : NaN;
+    this.retryAfterMs = Number.isFinite(duration) && duration > 0 ? Math.min(duration, 24 * 60 * 60 * 1000) : null;
+  }
 }
 
 /**
@@ -110,9 +110,9 @@ export class AiProviderHttpError extends Error {
  * or the kind of failure it reported. Null for a failure that is not the provider's answer.
  */
 export function modelListRefusalMessage(error: unknown): string | null {
-	if (!AiProviderHttpError.isFailure(error)) return null;
-	const { failureKind, status } = error;
-	if (failureKind === "access") return apiCopy("apiCopy.ai.models.access", { status });
-	if (failureKind === "request") return apiCopy("apiCopy.ai.models.endpoint", { status });
-	return t(`apiAiChat.providerError.${failureKind}`, { status });
+  if (!AiProviderHttpError.isFailure(error)) return null;
+  const { failureKind, status } = error;
+  if (failureKind === "access") return apiCopy("apiCopy.ai.models.access", { status });
+  if (failureKind === "request") return apiCopy("apiCopy.ai.models.endpoint", { status });
+  return t(`apiAiChat.providerError.${failureKind}`, { status });
 }

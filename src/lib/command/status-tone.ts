@@ -3,15 +3,15 @@
  * A value this list does not know is neutral.
  */
 const STATUS = {
-	PENDING: "warning",
-	PENDING_APPROVAL: "warning",
-	APPROVED: "accent",
-	RUNNING: "accent",
-	CANCELLING: "warning",
-	COMPLETED: "success",
-	FAILED: "danger",
-	REJECTED: "danger",
-	CANCELLED: "neutral",
+  PENDING: "warning",
+  PENDING_APPROVAL: "warning",
+  APPROVED: "accent",
+  RUNNING: "accent",
+  CANCELLING: "warning",
+  COMPLETED: "success",
+  FAILED: "danger",
+  REJECTED: "danger",
+  CANCELLED: "neutral",
 } as const;
 
 /** `medium` is ordinary work (`risk-level.ts`): it informs and does not warn. */

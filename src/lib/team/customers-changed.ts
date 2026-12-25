@@ -6,5 +6,5 @@
 export const CUSTOMERS_CHANGED_EVENT = "vch:customers-changed";
 
 export function notifyCustomersChanged() {
-	window.dispatchEvent(new Event(CUSTOMERS_CHANGED_EVENT));
+  window.dispatchEvent(new Event(CUSTOMERS_CHANGED_EVENT));
 }

@@ -17,9 +17,9 @@ const VALID: ReadonlySet<ViewMode> = new Set(["list", "grid"]);
 const DEFAULT_VIEW_MODE: ViewMode = "list";
 
 function readPersistedViewMode(storage: Storage): ViewMode {
-	const saved = storage.getItem(VIEW_MODE_KEY) as ViewMode | null;
-	if (saved && VALID.has(saved)) return saved;
-	return DEFAULT_VIEW_MODE;
+  const saved = storage.getItem(VIEW_MODE_KEY) as ViewMode | null;
+  if (saved && VALID.has(saved)) return saved;
+  return DEFAULT_VIEW_MODE;
 }
 
 /**
@@ -29,9 +29,9 @@ function readPersistedViewMode(storage: Storage): ViewMode {
  * memoized children without invalidating their dependency array.
  */
 export function useViewMode(): [ViewMode, (mode: ViewMode) => void] {
-	const viewMode = useBrowserStorageSnapshot(VIEW_MODE_KEY, readPersistedViewMode, DEFAULT_VIEW_MODE);
-	const set = useCallback((mode: ViewMode) => {
-		writeLocalStorageValue(VIEW_MODE_KEY, mode);
-	}, []);
-	return [viewMode, set];
+  const viewMode = useBrowserStorageSnapshot(VIEW_MODE_KEY, readPersistedViewMode, DEFAULT_VIEW_MODE);
+  const set = useCallback((mode: ViewMode) => {
+    writeLocalStorageValue(VIEW_MODE_KEY, mode);
+  }, []);
+  return [viewMode, set];
 }

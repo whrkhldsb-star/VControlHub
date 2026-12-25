@@ -31,11 +31,11 @@ export type Tone = "accent" | "info" | "success" | "warning" | "danger" | "neutr
 
 /** Border, background and text of a tinted pill or box (StatusBadge) in each tone. */
 export const TONE_CLASS: Record<Tone, string> = {
-	success: "border-[var(--success-border)] bg-[var(--success-bg)] text-[var(--success)]",
-	warning: "border-[var(--warning-border)] bg-[var(--warning-bg)] text-[var(--warning)]",
-	danger: "border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger)]",
-	info: "border-[var(--info-border)] bg-[var(--info-bg)] text-[var(--info)]",
-	accent: "border-[var(--accent-border)] bg-[var(--accent-bg)] text-[var(--accent)]",
-	neutral: "border-[var(--border)] bg-[var(--surface-elevated)] text-[var(--text-muted)]",
+  success: "border-[var(--success-border)] bg-[var(--success-bg)] text-[var(--success)]",
+  warning: "border-[var(--warning-border)] bg-[var(--warning-bg)] text-[var(--warning)]",
+  danger: "border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger)]",
+  info: "border-[var(--info-border)] bg-[var(--info-bg)] text-[var(--info)]",
+  accent: "border-[var(--accent-border)] bg-[var(--accent-bg)] text-[var(--accent)]",
+  neutral: "border-[var(--border)] bg-[var(--surface-elevated)] text-[var(--text-muted)]",
 };
 

@@ -25,52 +25,52 @@ import { dialogOverlayClass, dialogPanelClass } from "@/components/modal-shell";
 /* ── Stubs ──────────────────────────────────────────────────────── */
 
 function DialogStub({ label }: { label: string }) {
-	if (typeof document === "undefined") return null;
-	return createPortal(
-		<div
-			aria-hidden
-			data-modal-overlay
-			data-testid={`quick-service-${label}-loading`}
-			className={dialogOverlayClass()}
-		>
-			<div className={`${dialogPanelClass()} h-48 animate-pulse`} />
-		</div>,
-		document.body,
-	);
+  if (typeof document === "undefined") return null;
+  return createPortal(
+    <div
+      aria-hidden
+      data-modal-overlay
+      data-testid={`quick-service-${label}-loading`}
+      className={dialogOverlayClass()}
+    >
+      <div className={`${dialogPanelClass()} h-48 animate-pulse`} />
+    </div>,
+    document.body,
+  );
 }
 
 /* ── Uninstall confirmation ─────────────────────────────────────── */
 
 type PendingUninstallDialogProps = ComponentProps<
-	typeof import("./pending-uninstall-dialog").PendingUninstallDialog
+  typeof import("./pending-uninstall-dialog").PendingUninstallDialog
 >;
 export const PendingUninstallDialogLazy: ComponentType<PendingUninstallDialogProps> =
-	dynamic(
-		() =>
-			import("./pending-uninstall-dialog").then(
-				(m) => m.PendingUninstallDialog,
-			),
-		{
-			ssr: false,
-			loading: () => <DialogStub label="uninstall" />,
-		},
-	);
+  dynamic(
+    () =>
+      import("./pending-uninstall-dialog").then(
+        (m) => m.PendingUninstallDialog,
+      ),
+    {
+      ssr: false,
+      loading: () => <DialogStub label="uninstall" />,
+    },
+  );
 export type { PendingUninstallDialogProps };
 
 /* ── Install / update config preview confirmation ─── */
 
 type ConfigPreviewDialogProps = ComponentProps<
-	typeof import("./config-preview-dialog").ConfigPreviewDialog
+  typeof import("./config-preview-dialog").ConfigPreviewDialog
 >;
 export const ConfigPreviewDialogLazy: ComponentType<ConfigPreviewDialogProps> =
-	dynamic(
-		() =>
-			import("./config-preview-dialog").then(
-				(m) => m.ConfigPreviewDialog,
-			),
-		{
-			ssr: false,
-			loading: () => <DialogStub label="config-preview" />,
-		},
-	);
+  dynamic(
+    () =>
+      import("./config-preview-dialog").then(
+        (m) => m.ConfigPreviewDialog,
+      ),
+    {
+      ssr: false,
+      loading: () => <DialogStub label="config-preview" />,
+    },
+  );
 export type { ConfigPreviewDialogProps };

@@ -12,27 +12,27 @@ import { useUrlQueryState } from "../use-url-query-state";
  * browser's first render share; the address bar is only the fallback.
  */
 describe("useUrlQueryState first render", () => {
-	afterEach(() => {
-		navigation.params = null;
-		window.history.replaceState({}, "", "/");
-	});
+  afterEach(() => {
+    navigation.params = null;
+    window.history.replaceState({}, "", "/");
+  });
 
-	it("starts from the request's search params", () => {
-		window.history.replaceState({}, "", "/audit");
-		navigation.params = new URLSearchParams("severity=WARNING&page=3&other=1");
-		const { result } = renderHook(() => useUrlQueryState({ severity: "", page: "1" }));
-		expect(result.current.state).toEqual({ severity: "WARNING", page: "3" });
-	});
+  it("starts from the request's search params", () => {
+    window.history.replaceState({}, "", "/audit");
+    navigation.params = new URLSearchParams("severity=WARNING&page=3&other=1");
+    const { result } = renderHook(() => useUrlQueryState({ severity: "", page: "1" }));
+    expect(result.current.state).toEqual({ severity: "WARNING", page: "3" });
+  });
 
-	it("prefers a query the page normalised on the server", () => {
-		navigation.params = new URLSearchParams("page=99");
-		const { result } = renderHook(() => useUrlQueryState({ page: "1" }, { page: "6" }));
-		expect(result.current.state).toEqual({ page: "6" });
-	});
+  it("prefers a query the page normalised on the server", () => {
+    navigation.params = new URLSearchParams("page=99");
+    const { result } = renderHook(() => useUrlQueryState({ page: "1" }, { page: "6" }));
+    expect(result.current.state).toEqual({ page: "6" });
+  });
 
-	it("falls back to the address bar outside the App Router", () => {
-		window.history.replaceState({}, "", "/users?page=2");
-		const { result } = renderHook(() => useUrlQueryState({ page: "1" }));
-		expect(result.current.state).toEqual({ page: "2" });
-	});
+  it("falls back to the address bar outside the App Router", () => {
+    window.history.replaceState({}, "", "/users?page=2");
+    const { result } = renderHook(() => useUrlQueryState({ page: "1" }));
+    expect(result.current.state).toEqual({ page: "2" });
+  });
 });

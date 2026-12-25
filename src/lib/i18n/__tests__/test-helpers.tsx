@@ -17,33 +17,33 @@ import { ToastProvider } from "@/components/toast-provider";
 import type { Locale } from "@/lib/i18n/translations";
 
 interface I18nRenderOptions extends Omit<RenderOptions, "wrapper"> {
-	locale?: Locale;
+  locale?: Locale;
 }
 
 export function renderWithI18n(
-	ui: ReactElement,
-	{ locale = "zh", ...options }: I18nRenderOptions = {},
+  ui: ReactElement,
+  { locale = "zh", ...options }: I18nRenderOptions = {},
 ) {
-	return render(ui, {
-		wrapper: ({ children }) => (
-			<I18nProvider initialLocale={locale}><ToastProvider>{children}</ToastProvider></I18nProvider>
-		),
-		...options,
-	});
+  return render(ui, {
+    wrapper: ({ children }) => (
+      <I18nProvider initialLocale={locale}><ToastProvider>{children}</ToastProvider></I18nProvider>
+    ),
+    ...options,
+  });
 }
 
 type I18nRenderHookOptions<P> = Omit<RenderHookOptions<P>, "wrapper"> & {
-	locale?: Locale;
+  locale?: Locale;
 };
 
 export function renderHookWithI18n<Result, Props>(
-	callback: (initialProps: Props) => Result,
-	{ locale = "zh", ...options }: I18nRenderHookOptions<Props> = {} as I18nRenderHookOptions<Props>,
+  callback: (initialProps: Props) => Result,
+  { locale = "zh", ...options }: I18nRenderHookOptions<Props> = {} as I18nRenderHookOptions<Props>,
 ) {
-	return renderHook(callback, {
-		wrapper: ({ children }) => (
-			<I18nProvider initialLocale={locale}><ToastProvider>{children}</ToastProvider></I18nProvider>
-		),
-		...options,
-	});
+  return renderHook(callback, {
+    wrapper: ({ children }) => (
+      <I18nProvider initialLocale={locale}><ToastProvider>{children}</ToastProvider></I18nProvider>
+    ),
+    ...options,
+  });
 }

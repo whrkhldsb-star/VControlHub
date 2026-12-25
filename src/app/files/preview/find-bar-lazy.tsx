@@ -25,26 +25,26 @@ import type { ComponentProps, ComponentType } from "react";
 type FindBarProps = ComponentProps<typeof import("./find-bar").FindBar>;
 
 function FindBarStub() {
-	return (
-		<div
-			aria-hidden
-			className="flex items-end gap-2"
-		>
-			<div className="flex flex-col gap-1">
-				<div className="h-3 w-12 animate-pulse rounded bg-[var(--surface-elevated)]" />
-				<div className="h-7 w-36 animate-pulse rounded-lg bg-[var(--surface-elevated)]" />
-			</div>
-			<div className="flex flex-col gap-1">
-				<div className="h-3 w-12 animate-pulse rounded bg-[var(--surface-elevated)]" />
-				<div className="h-7 w-24 animate-pulse rounded-lg bg-[var(--surface-elevated)]" />
-			</div>
-		</div>
-	);
+  return (
+    <div
+      aria-hidden
+      className="flex items-end gap-2"
+    >
+      <div className="flex flex-col gap-1">
+        <div className="h-3 w-12 animate-pulse rounded bg-[var(--surface-elevated)]" />
+        <div className="h-7 w-36 animate-pulse rounded-lg bg-[var(--surface-elevated)]" />
+      </div>
+      <div className="flex flex-col gap-1">
+        <div className="h-3 w-12 animate-pulse rounded bg-[var(--surface-elevated)]" />
+        <div className="h-7 w-24 animate-pulse rounded-lg bg-[var(--surface-elevated)]" />
+      </div>
+    </div>
+  );
 }
 
 export const FindBarLazy: ComponentType<FindBarProps> = dynamic(
-	() => import("./find-bar").then((m) => m.FindBar),
-	{ ssr: false, loading: () => <FindBarStub /> },
+  () => import("./find-bar").then((m) => m.FindBar),
+  { ssr: false, loading: () => <FindBarStub /> },
 );
 
 export type { FindBarProps };

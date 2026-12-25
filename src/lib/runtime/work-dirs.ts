@@ -36,39 +36,39 @@ const decided = new Map<string, string>();
  * and without a setting the application's own default sits in the same place.
  */
 function dataRoot(): string | null {
-	const fileVersions = fileVersionDir();
-	return path.isAbsolute(fileVersions) ? path.dirname(fileVersions) : null;
+  const fileVersions = fileVersionDir();
+  return path.isAbsolute(fileVersions) ? path.dirname(fileVersions) : null;
 }
 
 function usable(directory: string): boolean {
-	try {
-		mkdirSync(directory, { recursive: true, mode: 0o700 });
-		accessSync(directory, constants.R_OK | constants.W_OK | constants.X_OK);
-		return true;
-	} catch {
-		return false;
-	}
+  try {
+    mkdirSync(directory, { recursive: true, mode: 0o700 });
+    accessSync(directory, constants.R_OK | constants.W_OK | constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Decided once per process: the answer must not change under an upload in progress. */
 function workDir(name: string, configured: string | undefined, fallback: string): string {
-	if (configured) return configured;
-	let directory = decided.get(name);
-	if (!directory) {
-		const root = dataRoot();
-		const preferred = root ? path.join(root, name) : null;
-		directory = preferred && usable(preferred) ? preferred : fallback;
-		decided.set(name, directory);
-	}
-	return directory;
+  if (configured) return configured;
+  let directory = decided.get(name);
+  if (!directory) {
+    const root = dataRoot();
+    const preferred = root ? path.join(root, name) : null;
+    directory = preferred && usable(preferred) ? preferred : fallback;
+    decided.set(name, directory);
+  }
+  return directory;
 }
 
 /** Chunks and assembled copies of uploads between their first byte and their finalization (`MEDIA_UPLOAD_TMP_DIR`). */
 export function uploadTmpDir(): string {
-	return workDir("upload-tmp", config.media.uploadTmpDir, path.join(runtimeTempRoot(), "vcontrolhub-media-uploads"));
+  return workDir("upload-tmp", config.media.uploadTmpDir, path.join(runtimeTempRoot(), "vcontrolhub-media-uploads"));
 }
 
 /** Generated thumbnails; disposable, a miss regenerates (`MEDIA_THUMB_CACHE_DIR`). */
 export function thumbnailCacheDir(): string {
-	return workDir("thumbnails", config.media.thumbCacheDir, path.join(runtimeTempRoot(), "vcontrolhub-thumbnails"));
+  return workDir("thumbnails", config.media.thumbCacheDir, path.join(runtimeTempRoot(), "vcontrolhub-thumbnails"));
 }

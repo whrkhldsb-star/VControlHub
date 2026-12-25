@@ -15,83 +15,83 @@ import type { NextConfig } from "next";
 const PROXY_CLIENT_MAX_BODY_BYTES = 34 * 1024 * 1024;
 
 const nextConfig: NextConfig = {
-	experimental: {
-		proxyClientMaxBodySize: PROXY_CLIENT_MAX_BODY_BYTES,
-		// Compile the server, the proxy and the browser one after the other in processes of their own, as Next does
-		// by itself as long as there is no `webpack` setting.
-		webpackBuildWorker: true,
-	},
-	// Every build starts afresh. With webpack's cache of the last build on disk the next one needed twice the memory
-	// (4.2 GB instead of 1.9 GB, more than a build is given), took no less time, and left two gigabytes more behind.
-	webpack: (config, { dev }) => {
-		if (!dev) config.cache = false;
-		return config;
-	},
-	// Next asks for it beside a `webpack` setting: `next dev` and `build:turbopack` do without that one.
-	turbopack: {},
-	// The build checks the application, not its tests (see the file).
-	typescript: { tsconfigPath: "tsconfig.build.json" },
-	// Do not announce the framework in every response ("X-Powered-By: Next.js").
-	poweredByHeader: false,
-	// Disable streaming metadata for this SSR-heavy admin console
-	htmlLimitedBots: /.*/,
-	// Keep native SSH-related packages outside Next's server bundles.
-	serverExternalPackages: ["bcrypt", "ssh2", "ppk-to-openssh"],
-	// The dev server binds the loopback interface, but browsers may address it
-	// as 127.0.0.1 or ::1 (e.g. DATABASE_URL-style URLs, bookmarked hosts).
-	// Without this allowlist Next 16 blocks the HMR websocket as a "cross-origin
-	// dev resource" request, which stalls client hydration: pages render their
-	// SSR HTML but never become interactive and client-side fetches never fire.
-	allowedDevOrigins: ["127.0.0.1", "localhost", "::1"],
-	// Per-package tree-shake hints (lucide-react removed — project uses inline SVG icons now).
-	// Image optimization configuration
-	images: {
-		// Restrict remote image optimization to same-origin only.
-		// Allowing arbitrary hostnames ("**") creates an SSRF vector via
-		// /_next/image?url=https://internal-service/...
-		remotePatterns: [],
-		// Application routes can serve revocable images (including signed shares).
-		// The optimizer's independent public cache cannot recheck their visibility.
-		localPatterns: [{ pathname: "/_next/static/media/**", search: "" }],
-		minimumCacheTTL: 3600,
-	},
-	// Performance: enable gzip/brotli compression
-	compress: true,
-	// Custom production server (src/server.ts) attaches WebSocket handlers and
-	// command-maintenance workers directly. It intentionally runs against the
-	// full Next.js app output instead of .next/standalone/server.js, so do not
-	// enable output: "standalone" here; Next.js warns at runtime when custom
-	// servers call next({ dev: false }) with standalone output enabled.
-	// Add cache headers that differ from Next.js defaults. Hashed files under
-	// /_next/static already receive immutable caching from Next.js itself.
-	// API responses are per user and per customer: the browser's HTTP cache is keyed on the URL
-	// alone, so a "private, max-age" copy outlives a customer switch or a sign-in as someone else
-	// (a platform administrator switching customer kept seeing the previous customer's tickets and
-	// notifications for up to 30 s). They get no max-age here; routes set their own headers.
-	async headers() {
-		return [
-			{
-				// Service worker must be served with the correct
-				// Content-Type and Cache-Control so the browser can pick it up
-				// and the user always receives the latest version on next visit.
-				source: "/sw.js",
-				headers: [
-					{ key: "Content-Type", value: "application/javascript; charset=utf-8" },
-					{ key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },
-					{ key: "Service-Worker-Allowed", value: "/" },
-				],
-			},
-			{
-				// PWA web manifest — must be served as webmanifest
-				// so browsers can read it without a 404 or wrong-type fallback.
-				source: "/manifest.webmanifest",
-				headers: [
-					{ key: "Content-Type", value: "application/manifest+json; charset=utf-8" },
-					{ key: "Cache-Control", value: "public, max-age=3600" },
-				],
-			},
-		];
-	},
+  experimental: {
+    proxyClientMaxBodySize: PROXY_CLIENT_MAX_BODY_BYTES,
+    // Compile the server, the proxy and the browser one after the other in processes of their own, as Next does
+    // by itself as long as there is no `webpack` setting.
+    webpackBuildWorker: true,
+  },
+  // Every build starts afresh. With webpack's cache of the last build on disk the next one needed twice the memory
+  // (4.2 GB instead of 1.9 GB, more than a build is given), took no less time, and left two gigabytes more behind.
+  webpack: (config, { dev }) => {
+    if (!dev) config.cache = false;
+    return config;
+  },
+  // Next asks for it beside a `webpack` setting: `next dev` and `build:turbopack` do without that one.
+  turbopack: {},
+  // The build checks the application, not its tests (see the file).
+  typescript: { tsconfigPath: "tsconfig.build.json" },
+  // Do not announce the framework in every response ("X-Powered-By: Next.js").
+  poweredByHeader: false,
+  // Disable streaming metadata for this SSR-heavy admin console
+  htmlLimitedBots: /.*/,
+  // Keep native SSH-related packages outside Next's server bundles.
+  serverExternalPackages: ["bcrypt", "ssh2", "ppk-to-openssh"],
+  // The dev server binds the loopback interface, but browsers may address it
+  // as 127.0.0.1 or ::1 (e.g. DATABASE_URL-style URLs, bookmarked hosts).
+  // Without this allowlist Next 16 blocks the HMR websocket as a "cross-origin
+  // dev resource" request, which stalls client hydration: pages render their
+  // SSR HTML but never become interactive and client-side fetches never fire.
+  allowedDevOrigins: ["127.0.0.1", "localhost", "::1"],
+  // Per-package tree-shake hints (lucide-react removed — project uses inline SVG icons now).
+  // Image optimization configuration
+  images: {
+    // Restrict remote image optimization to same-origin only.
+    // Allowing arbitrary hostnames ("**") creates an SSRF vector via
+    // /_next/image?url=https://internal-service/...
+    remotePatterns: [],
+    // Application routes can serve revocable images (including signed shares).
+    // The optimizer's independent public cache cannot recheck their visibility.
+    localPatterns: [{ pathname: "/_next/static/media/**", search: "" }],
+    minimumCacheTTL: 3600,
+  },
+  // Performance: enable gzip/brotli compression
+  compress: true,
+  // Custom production server (src/server.ts) attaches WebSocket handlers and
+  // command-maintenance workers directly. It intentionally runs against the
+  // full Next.js app output instead of .next/standalone/server.js, so do not
+  // enable output: "standalone" here; Next.js warns at runtime when custom
+  // servers call next({ dev: false }) with standalone output enabled.
+  // Add cache headers that differ from Next.js defaults. Hashed files under
+  // /_next/static already receive immutable caching from Next.js itself.
+  // API responses are per user and per customer: the browser's HTTP cache is keyed on the URL
+  // alone, so a "private, max-age" copy outlives a customer switch or a sign-in as someone else
+  // (a platform administrator switching customer kept seeing the previous customer's tickets and
+  // notifications for up to 30 s). They get no max-age here; routes set their own headers.
+  async headers() {
+    return [
+      {
+        // Service worker must be served with the correct
+        // Content-Type and Cache-Control so the browser can pick it up
+        // and the user always receives the latest version on next visit.
+        source: "/sw.js",
+        headers: [
+          { key: "Content-Type", value: "application/javascript; charset=utf-8" },
+          { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },
+          { key: "Service-Worker-Allowed", value: "/" },
+        ],
+      },
+      {
+        // PWA web manifest — must be served as webmanifest
+        // so browsers can read it without a 404 or wrong-type fallback.
+        source: "/manifest.webmanifest",
+        headers: [
+          { key: "Content-Type", value: "application/manifest+json; charset=utf-8" },
+          { key: "Cache-Control", value: "public, max-age=3600" },
+        ],
+      },
+    ];
+  },
 };
 
 export default nextConfig;

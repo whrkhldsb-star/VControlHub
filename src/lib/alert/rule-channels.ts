@@ -23,34 +23,34 @@ import { recordChannelGrant } from "./channel-grants";
 export type ChannelUse = { channel: PlatformChannel; rules: number; using: number };
 
 async function rulesTellingAdministrators(db: Prisma.TransactionClient) {
-	const rules = await db.alertRule.findMany({ where: liveCustomerRowsWhere(), select: { id: true, teamId: true, enabled: true, notifyChannels: true } });
-	const managed = new Set<string>();
-	for (const teamId of new Set(rules.flatMap((rule) => rule.teamId ?? []))) {
-		if (await db.user.count({ where: { status: { not: "DISABLED" }, ...customerPermissionHoldersWhere("notification:manage", teamId) } })) managed.add(teamId);
-	}
-	return rules.filter((rule) => !rule.teamId || !managed.has(rule.teamId));
+  const rules = await db.alertRule.findMany({ where: liveCustomerRowsWhere(), select: { id: true, teamId: true, enabled: true, notifyChannels: true } });
+  const managed = new Set<string>();
+  for (const teamId of new Set(rules.flatMap((rule) => rule.teamId ?? []))) {
+    if (await db.user.count({ where: { status: { not: "DISABLED" }, ...customerPermissionHoldersWhere("notification:manage", teamId) } })) managed.add(teamId);
+  }
+  return rules.filter((rule) => !rule.teamId || !managed.has(rule.teamId));
 }
 
 /** Nothing for an account that may not route a rule to the platform's channels. */
 export async function platformRuleChannels(session: TeamSession): Promise<ChannelUse[]> {
-	if (!isGlobalTeamManager(session)) return [];
-	const [channels, all] = await Promise.all([configuredPlatformChannels(), rulesTellingAdministrators(prisma)]);
-	const rules = all.filter((rule) => rule.enabled);
-	return channels.map((channel) => ({ channel, rules: rules.length, using: rules.filter((rule) => rule.notifyChannels.includes(channel)).length }));
+  if (!isGlobalTeamManager(session)) return [];
+  const [channels, all] = await Promise.all([configuredPlatformChannels(), rulesTellingAdministrators(prisma)]);
+  const rules = all.filter((rule) => rule.enabled);
+  return channels.map((channel) => ({ channel, rules: rules.length, using: rules.filter((rule) => rule.notifyChannels.includes(channel)).length }));
 }
 
 /** Adds the channel to each of those rules that lacks it, the paused ones too: resumed later, they should reach the phone as well. */
 export async function addChannelToPlatformRules(channel: PlatformChannel, session: TeamSession) {
-	if (!isGlobalTeamManager(session)) throw new ForbiddenError(t("backend.alert.platformChannelsAdminOnly"));
-	if (!(await configuredPlatformChannels()).includes(channel)) throw new ValidationError(apiCopy("apiCopy.alert.channel.not.set.up"));
-	return prisma.$transaction(async (tx) => {
-		const lacking = (await rulesTellingAdministrators(tx)).filter((rule) => !rule.notifyChannels.includes(channel));
-		const changed = await tx.alertRule.updateManyAndReturn({
-			where: { id: { in: lacking.map((rule) => rule.id) }, NOT: { notifyChannels: { has: channel } } },
-			data: { notifyChannels: { push: channel } },
-		});
-		// On a customer's rule a channel of the platform delivers only as an administrator approved it.
-		for (const rule of changed) await recordChannelGrant(tx, rule, session.userId);
-		return changed;
-	});
+  if (!isGlobalTeamManager(session)) throw new ForbiddenError(t("backend.alert.platformChannelsAdminOnly"));
+  if (!(await configuredPlatformChannels()).includes(channel)) throw new ValidationError(apiCopy("apiCopy.alert.channel.not.set.up"));
+  return prisma.$transaction(async (tx) => {
+    const lacking = (await rulesTellingAdministrators(tx)).filter((rule) => !rule.notifyChannels.includes(channel));
+    const changed = await tx.alertRule.updateManyAndReturn({
+      where: { id: { in: lacking.map((rule) => rule.id) }, NOT: { notifyChannels: { has: channel } } },
+      data: { notifyChannels: { push: channel } },
+    });
+    // On a customer's rule a channel of the platform delivers only as an administrator approved it.
+    for (const rule of changed) await recordChannelGrant(tx, rule, session.userId);
+    return changed;
+  });
 }

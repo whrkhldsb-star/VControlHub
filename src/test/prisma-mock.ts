@@ -9,17 +9,17 @@
  */
 
 type Mockable = {
-	mockImplementation: (fn: (...args: never[]) => unknown) => unknown;
+  mockImplementation: (fn: (...args: never[]) => unknown) => unknown;
 };
 
 /**
  * Assign a mock implementation that is typecheck-safe against PrismaPromise.
  */
 export function mockPrismaMethod(
-	method: Mockable,
-	impl: (...args: never[]) => unknown,
+  method: Mockable,
+  impl: (...args: never[]) => unknown,
 ): void {
-	method.mockImplementation(impl);
+  method.mockImplementation(impl);
 }
 
 /**
@@ -28,13 +28,13 @@ export function mockPrismaMethod(
  * collision probe with `{ not: id }`" pattern.
  */
 export function mockPrismaFindFirstById(
-	method: Mockable,
-	hit: unknown,
-	miss: unknown = null,
+  method: Mockable,
+  hit: unknown,
+  miss: unknown = null,
 ): void {
-	method.mockImplementation(((args?: { where?: { id?: unknown } }) => {
-		const id = args?.where?.id;
-		if (typeof id === "string") return Promise.resolve(hit);
-		return Promise.resolve(miss);
-	}) as (...args: never[]) => unknown);
+  method.mockImplementation(((args?: { where?: { id?: unknown } }) => {
+    const id = args?.where?.id;
+    if (typeof id === "string") return Promise.resolve(hit);
+    return Promise.resolve(miss);
+  }) as (...args: never[]) => unknown);
 }

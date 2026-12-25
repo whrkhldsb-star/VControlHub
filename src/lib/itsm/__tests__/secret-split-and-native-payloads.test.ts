@@ -8,90 +8,90 @@ const db = vi.hoisted(() => ({ alertRule: { findMany: vi.fn() }, server: { findM
 vi.mock("@/lib/db", () => ({ prisma: db }));
 
 describe("W5 — Shard 5 remaining findings (Backups, Alerts, ITSM, Jobs, Cost)", () => {
-	it("S5 P2-11: ITSM splits webhook URL and sensitive headers into encrypted secrets and redacts API responses", () => {
-		expect(isSensitiveHeaderName("Authorization")).toBe(true);
-		expect(isSensitiveHeaderName("X-API-Key")).toBe(true);
-		expect(isSensitiveHeaderName("X-Custom-Label")).toBe(false);
+  it("S5 P2-11: ITSM splits webhook URL and sensitive headers into encrypted secrets and redacts API responses", () => {
+    expect(isSensitiveHeaderName("Authorization")).toBe(true);
+    expect(isSensitiveHeaderName("X-API-Key")).toBe(true);
+    expect(isSensitiveHeaderName("X-Custom-Label")).toBe(false);
 
-		const split = splitConfigSecrets({
-			webhookUrl: "https://hooks.slack.com/services/T000/B000/SECRETTOKEN",
-			headers: { Authorization: "Bearer super-secret", "X-Team": "ops" },
-			createOnInbound: true,
-		});
-		expect(split.webhookUrl).toBe("https://hooks.slack.com/services/T000/B000/SECRETTOKEN");
-		expect(split.secretHeaders).toEqual({ Authorization: "Bearer super-secret" });
-		expect(split.publicConfig).toEqual({
-			createOnInbound: true,
-			webhookConfigured: true,
-			webhookHost: "hooks.slack.com",
-			headers: { "X-Team": "ops" },
-			secretHeaderNames: ["Authorization"],
-		});
+    const split = splitConfigSecrets({
+      webhookUrl: "https://hooks.slack.com/services/T000/B000/SECRETTOKEN",
+      headers: { Authorization: "Bearer super-secret", "X-Team": "ops" },
+      createOnInbound: true,
+    });
+    expect(split.webhookUrl).toBe("https://hooks.slack.com/services/T000/B000/SECRETTOKEN");
+    expect(split.secretHeaders).toEqual({ Authorization: "Bearer super-secret" });
+    expect(split.publicConfig).toEqual({
+      createOnInbound: true,
+      webhookConfigured: true,
+      webhookHost: "hooks.slack.com",
+      headers: { "X-Team": "ops" },
+      secretHeaderNames: ["Authorization"],
+    });
 
-		const runtime = resolveRuntimeConfig(split.publicConfig, {
-			webhookUrl: split.webhookUrl,
-			secretHeaders: split.secretHeaders,
-		});
-		expect(runtime.webhookUrl).toBe("https://hooks.slack.com/services/T000/B000/SECRETTOKEN");
-		expect(runtime.headers).toEqual({ "X-Team": "ops", Authorization: "Bearer super-secret" });
+    const runtime = resolveRuntimeConfig(split.publicConfig, {
+      webhookUrl: split.webhookUrl,
+      secretHeaders: split.secretHeaders,
+    });
+    expect(runtime.webhookUrl).toBe("https://hooks.slack.com/services/T000/B000/SECRETTOKEN");
+    expect(runtime.headers).toEqual({ "X-Team": "ops", Authorization: "Bearer super-secret" });
 
-		// Even a legacy row storing plaintext webhookUrl & Authorization header in config is redacted by toConnectionRecord
-		const record = toConnectionRecord({
-			id: "conn1",
-			name: "Legacy",
-			provider: "generic_webhook",
-			direction: "outbound",
-			enabled: true,
-			credentialsEnc: "",
-			config: {
-				webhookUrl: "https://hooks.example.test/secret-token-123",
-				headers: { Authorization: "Bearer leaked-token", "X-Safe": "1" },
-			},
-			teamId: "t1",
-			lastOutboundAt: null,
-			lastInboundAt: null,
-			lastError: null,
-			createdById: "u1",
-			createdAt: new Date("2026-01-01T00:00:00Z"),
-			updatedAt: new Date("2026-01-01T00:00:00Z"),
-		});
-		expect(record.config.webhookUrl).toBeUndefined();
-		expect(record.config.webhookConfigured).toBe(true);
-		expect(record.config.webhookHost).toBe("hooks.example.test");
-		expect(record.config.headers).toEqual({ "X-Safe": "1" });
-		expect(record.config.secretHeaderNames).toEqual(["Authorization"]);
-	});
+    // Even a legacy row storing plaintext webhookUrl & Authorization header in config is redacted by toConnectionRecord
+    const record = toConnectionRecord({
+      id: "conn1",
+      name: "Legacy",
+      provider: "generic_webhook",
+      direction: "outbound",
+      enabled: true,
+      credentialsEnc: "",
+      config: {
+        webhookUrl: "https://hooks.example.test/secret-token-123",
+        headers: { Authorization: "Bearer leaked-token", "X-Safe": "1" },
+      },
+      teamId: "t1",
+      lastOutboundAt: null,
+      lastInboundAt: null,
+      lastError: null,
+      createdById: "u1",
+      createdAt: new Date("2026-01-01T00:00:00Z"),
+      updatedAt: new Date("2026-01-01T00:00:00Z"),
+    });
+    expect(record.config.webhookUrl).toBeUndefined();
+    expect(record.config.webhookConfigured).toBe(true);
+    expect(record.config.webhookHost).toBe("hooks.example.test");
+    expect(record.config.headers).toEqual({ "X-Safe": "1" });
+    expect(record.config.secretHeaderNames).toEqual(["Authorization"]);
+  });
 
-	it("S5 P2-12: DingTalk and Feishu native inbound payloads and encrypted Feishu envelopes normalize cleanly", () => {
-		const dt = normalizeInboundTicket(
-			{ msgId: "dt-msg-42", msgtype: "text", text: { content: "Disk full on web-01" } },
-			"dingtalk",
-		);
-		expect(dt.externalId).toBe("dt-msg-42");
-		expect(dt.title).toBe("Disk full on web-01");
-		expect(dt.description).toBe("Disk full on web-01");
+  it("S5 P2-12: DingTalk and Feishu native inbound payloads and encrypted Feishu envelopes normalize cleanly", () => {
+    const dt = normalizeInboundTicket(
+      { msgId: "dt-msg-42", msgtype: "text", text: { content: "Disk full on web-01" } },
+      "dingtalk",
+    );
+    expect(dt.externalId).toBe("dt-msg-42");
+    expect(dt.title).toBe("Disk full on web-01");
+    expect(dt.description).toBe("Disk full on web-01");
 
-		const fsEvent = normalizeInboundTicket(
-			{
-				header: { event_id: "evt-99", event_type: "im.message.receive_v1" },
-				event: { message: { message_id: "om_12345", content: JSON.stringify({ text: "Nginx 502 on edge-02" }) } },
-			},
-			"feishu",
-		);
-		expect(fsEvent.externalId).toBe("om_12345");
-		expect(fsEvent.title).toBe("Nginx 502 on edge-02");
-		expect(fsEvent.eventType).toBe("im.message.receive_v1");
+    const fsEvent = normalizeInboundTicket(
+      {
+        header: { event_id: "evt-99", event_type: "im.message.receive_v1" },
+        event: { message: { message_id: "om_12345", content: JSON.stringify({ text: "Nginx 502 on edge-02" }) } },
+      },
+      "feishu",
+    );
+    expect(fsEvent.externalId).toBe("om_12345");
+    expect(fsEvent.title).toBe("Nginx 502 on edge-02");
+    expect(fsEvent.eventType).toBe("im.message.receive_v1");
 
-		// Round-trip AES-256-CBC Feishu encrypted payload decryption
-		const encryptKey = "feishu-test-encrypt-key";
-		const key = createHash("sha256").update(encryptKey).digest();
-		const iv = Buffer.alloc(16, 7);
-		const cipher = createCipheriv("aes-256-cbc", key, iv);
-		const plain = JSON.stringify({ type: "url_verification", challenge: "chal-abc" });
-		const enc = Buffer.concat([iv, cipher.update(plain, "utf8"), cipher.final()]).toString("base64");
-		expect(decryptFeishuEventPayload(enc, encryptKey)).toEqual({
-			type: "url_verification",
-			challenge: "chal-abc",
-		});
-	});
+    // Round-trip AES-256-CBC Feishu encrypted payload decryption
+    const encryptKey = "feishu-test-encrypt-key";
+    const key = createHash("sha256").update(encryptKey).digest();
+    const iv = Buffer.alloc(16, 7);
+    const cipher = createCipheriv("aes-256-cbc", key, iv);
+    const plain = JSON.stringify({ type: "url_verification", challenge: "chal-abc" });
+    const enc = Buffer.concat([iv, cipher.update(plain, "utf8"), cipher.final()]).toString("base64");
+    expect(decryptFeishuEventPayload(enc, encryptKey)).toEqual({
+      type: "url_verification",
+      challenge: "chal-abc",
+    });
+  });
 });

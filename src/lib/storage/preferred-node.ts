@@ -5,17 +5,17 @@
  * upload or a share there only produces a timeout. Client-safe.
  */
 export type PreferredNodeCandidate = {
-	id: string;
-	isDefault?: boolean | null;
-	healthStatus?: string | null;
+  id: string;
+  isDefault?: boolean | null;
+  healthStatus?: string | null;
 };
 
 export function isUsableStorageNode(node: Pick<PreferredNodeCandidate, "healthStatus">): boolean {
-	return node.healthStatus !== "UNHEALTHY";
+  return node.healthStatus !== "UNHEALTHY";
 }
 
 export function pickPreferredStorageNode<T extends PreferredNodeCandidate>(nodes: readonly T[]): T | undefined {
-	return nodes.find((node) => node.isDefault && isUsableStorageNode(node))
-		?? nodes.find(isUsableStorageNode)
-		?? nodes[0];
+  return nodes.find((node) => node.isDefault && isUsableStorageNode(node))
+    ?? nodes.find(isUsableStorageNode)
+    ?? nodes[0];
 }

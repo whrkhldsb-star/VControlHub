@@ -12,24 +12,24 @@ import { useI18n } from "@/lib/i18n/use-locale";
  * integration stops working.
  */
 export function AccountTwoFactorSettings({
-	enabled,
-	recoveryGraceUntil,
-	activeApiTokens,
+  enabled,
+  recoveryGraceUntil,
+  activeApiTokens,
 }: {
-	enabled: boolean;
-	recoveryGraceUntil?: number;
-	/** API tokens of this account that work right now. */
-	activeApiTokens: number;
+  enabled: boolean;
+  recoveryGraceUntil?: number;
+  /** API tokens of this account that work right now. */
+  activeApiTokens: number;
 }) {
-	const { t } = useI18n();
-	return (
-		<>
-			<TwoFactorSettings enabled={enabled} recoveryGraceUntil={recoveryGraceUntil} />
-			{activeApiTokens > 0 ? (
-				<Notice tone="warning" compact className="mt-3" data-testid="two-factor-api-token-impact">
-					{t(enabled ? "accountSecurity.twoFactorDisableRevokesTokens" : "accountSecurity.twoFactorEnableRevokesTokens", { count: activeApiTokens })}
-				</Notice>
-			) : null}
-		</>
-	);
+  const { t } = useI18n();
+  return (
+    <>
+      <TwoFactorSettings enabled={enabled} recoveryGraceUntil={recoveryGraceUntil} />
+      {activeApiTokens > 0 ? (
+        <Notice tone="warning" compact className="mt-3" data-testid="two-factor-api-token-impact">
+          {t(enabled ? "accountSecurity.twoFactorDisableRevokesTokens" : "accountSecurity.twoFactorEnableRevokesTokens", { count: activeApiTokens })}
+        </Notice>
+      ) : null}
+    </>
+  );
 }

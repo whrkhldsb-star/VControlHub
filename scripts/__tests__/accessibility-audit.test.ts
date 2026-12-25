@@ -125,13 +125,13 @@ describe("scanFile — negative / flag cases", () => {
 });
 
 describe("scanFile — skip rules", () => {
-	it("skips field-like markup inside comments", () => {
-		expect(scanFile("comment.tsx", `// previously rendered <select>\n/* <input /> */`)).toHaveLength(0);
-	});
+  it("skips field-like markup inside comments", () => {
+    expect(scanFile("comment.tsx", `// previously rendered <select>\n/* <input /> */`)).toHaveLength(0);
+  });
 
-	it("skips reusable primitives that forward their accessibility props", () => {
-		expect(scanFile("input.tsx", `<input className={className} {...rest} />`)).toHaveLength(0);
-	});
+  it("skips reusable primitives that forward their accessibility props", () => {
+    expect(scanFile("input.tsx", `<input className={className} {...rest} />`)).toHaveLength(0);
+  });
 
   it("skips type=hidden inputs entirely", () => {
     const text = `

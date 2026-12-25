@@ -5,16 +5,16 @@ type CopyCapableTerminal = Pick<Terminal, "textarea" | "hasSelection" | "getSele
 
 /** Copy only explicitly selected text. Keep selection, focus and terminal input unchanged. */
 async function copySelection(term: CopyCapableTerminal, text: string): Promise<boolean> {
-	// xterm's selection is virtual. Let the browser copy a real selection:
-	// overriding the copy event with setData can write empty text on Windows WebKit.
-	if (copyBySelection(text, term.textarea)) return true;
-	try {
-		if (!navigator.clipboard?.writeText) return false;
-		await navigator.clipboard.writeText(text);
-		return true;
-	} catch {
-		return false;
-	}
+  // xterm's selection is virtual. Let the browser copy a real selection:
+  // overriding the copy event with setData can write empty text on Windows WebKit.
+  if (copyBySelection(text, term.textarea)) return true;
+  try {
+    if (!navigator.clipboard?.writeText) return false;
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -27,25 +27,25 @@ async function copySelection(term: CopyCapableTerminal, text: string): Promise<b
  * Never combine an async readText/term.input with that native paste event.
  */
 export function chainSshTerminalCopyPaste(
-	term: CopyCapableTerminal,
-	next: (event: KeyboardEvent) => boolean,
-	onCopyResult?: (copied: boolean) => void,
+  term: CopyCapableTerminal,
+  next: (event: KeyboardEvent) => boolean,
+  onCopyResult?: (copied: boolean) => void,
 ): (event: KeyboardEvent) => boolean {
-	return (event) => {
-		if (event.isComposing || event.keyCode === 229 || event.altKey || event.ctrlKey === event.metaKey) return next(event);
-		const key = event.key.toLowerCase();
-		if (key === "v") return false; // Let the trusted browser paste event do all work.
-		if (key !== "c") return next(event);
+  return (event) => {
+    if (event.isComposing || event.keyCode === 229 || event.altKey || event.ctrlKey === event.metaKey) return next(event);
+    const key = event.key.toLowerCase();
+    if (key === "v") return false; // Let the trusted browser paste event do all work.
+    if (key !== "c") return next(event);
 
-		// Bare Ctrl+C without a selection remains the shell's interrupt.
-		// Ctrl+Shift+C / Cmd+C must never accidentally become an interrupt.
-		if (!term.hasSelection() && !event.shiftKey && !event.metaKey) return next(event);
-		event.preventDefault();
-		event.stopPropagation();
-		if (event.type === "keydown" && !event.repeat && term.hasSelection()) {
-			const text = term.getSelection();
-			if (text) void copySelection(term, text).then((copied) => onCopyResult?.(copied));
-		}
-		return false;
-	};
+    // Bare Ctrl+C without a selection remains the shell's interrupt.
+    // Ctrl+Shift+C / Cmd+C must never accidentally become an interrupt.
+    if (!term.hasSelection() && !event.shiftKey && !event.metaKey) return next(event);
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.type === "keydown" && !event.repeat && term.hasSelection()) {
+      const text = term.getSelection();
+      if (text) void copySelection(term, text).then((copied) => onCopyResult?.(copied));
+    }
+    return false;
+  };
 }

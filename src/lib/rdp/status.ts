@@ -40,5 +40,5 @@ export const GUAC_UPSTREAM_UNAVAILABLE = 0x0208;
  * certificate that does not match the node's pin, or one nothing trusts. Read in English, as guacd writes it.
  */
 export function isCertificateFailureMessage(message: string): boolean {
-	return /certificate|fingerprint|\btls\b|x509|ssl/i.test(message);
+  return /certificate|fingerprint|\btls\b|x509|ssl/i.test(message);
 }

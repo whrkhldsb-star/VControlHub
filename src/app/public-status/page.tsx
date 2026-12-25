@@ -8,17 +8,17 @@ export const dynamic = "force-dynamic";
 
 /** Status board management: platform administrators only. */
 export default async function PublicStatusAdminPage() {
-	const locale = await getServerLocale();
-	await requirePlatformAdminPage({ redirectTo: "/public-status" });
-	const site = await loadPublicSite();
-	return (
-		<PageShell>
-			<PageHeader
-				eyebrow={t("publicStatusAdmin.eyebrow", locale)}
-				title={t("publicStatusAdmin.title", locale)}
-				description={t("publicStatusAdmin.description", locale)}
-			/>
-			<PublicStatusAdminClient initialSite={site} />
-		</PageShell>
-	);
+  const locale = await getServerLocale();
+  await requirePlatformAdminPage({ redirectTo: "/public-status" });
+  const site = await loadPublicSite();
+  return (
+    <PageShell>
+      <PageHeader
+        eyebrow={t("publicStatusAdmin.eyebrow", locale)}
+        title={t("publicStatusAdmin.title", locale)}
+        description={t("publicStatusAdmin.description", locale)}
+      />
+      <PublicStatusAdminClient initialSite={site} />
+    </PageShell>
+  );
 }

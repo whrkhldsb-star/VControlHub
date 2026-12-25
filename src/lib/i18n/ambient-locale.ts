@@ -11,16 +11,16 @@ import { isLocale, type Locale } from "./core";
 let serverCopyLocale: (() => Locale | undefined) | undefined;
 
 export function registerServerCopyLocale(read: () => Locale | undefined): void {
-	serverCopyLocale = read;
+  serverCopyLocale = read;
 }
 
 /** What the language switch last applied, else what the root layout rendered; undefined without a document. */
 export function documentLocale(): Locale | undefined {
-	if (typeof document === "undefined") return undefined;
-	const root = document.documentElement;
-	const applied = root.dataset.locale;
-	if (isLocale(applied)) return applied;
-	return root.lang.toLowerCase().startsWith("en") ? "en" : "zh";
+  if (typeof document === "undefined") return undefined;
+  const root = document.documentElement;
+  const applied = root.dataset.locale;
+  if (isLocale(applied)) return applied;
+  return root.lang.toLowerCase().startsWith("en") ? "en" : "zh";
 }
 
 /**
@@ -29,7 +29,7 @@ export function documentLocale(): Locale | undefined {
  * the reader.)
  */
 export function ambientCopyLocale(): Locale | undefined {
-	return serverCopyLocale ? serverCopyLocale() : documentLocale();
+  return serverCopyLocale ? serverCopyLocale() : documentLocale();
 }
 
 /**
@@ -40,10 +40,10 @@ export function ambientCopyLocale(): Locale | undefined {
 let schemaSentence: ((message: string, locale: Locale) => string) | undefined;
 
 export function registerSchemaSentences(localize: (message: string, locale: Locale) => string): void {
-	schemaSentence = localize;
+  schemaSentence = localize;
 }
 
 /** A sentence a schema's author wrote, in `locale`; the message itself when it is not one or no catalog is loaded. */
 export function ambientSchemaSentence(message: string, locale: Locale): string {
-	return schemaSentence ? schemaSentence(message, locale) : message;
+  return schemaSentence ? schemaSentence(message, locale) : message;
 }

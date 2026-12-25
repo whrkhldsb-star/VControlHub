@@ -25,28 +25,28 @@ import { createPortal } from "react-dom";
 import { dialogOverlayClass, dialogPanelClass } from "@/components/modal-shell";
 
 type ImagePreviewModalProps = ComponentProps<
-	typeof import("./image-preview-modal").ImagePreviewModal
+  typeof import("./image-preview-modal").ImagePreviewModal
 >;
 
 function ImagePreviewModalStub() {
-	if (typeof document === "undefined") return null;
-	return createPortal(
-		<div
-			aria-hidden
-			data-modal-overlay
-			className={dialogOverlayClass("center", "strong")}
-		>
-			<div className={`${dialogPanelClass({ size: "full" })} h-[min(44rem,calc(100dvh-2rem))] animate-pulse`} />
-		</div>,
-		document.body,
-	);
+  if (typeof document === "undefined") return null;
+  return createPortal(
+    <div
+      aria-hidden
+      data-modal-overlay
+      className={dialogOverlayClass("center", "strong")}
+    >
+      <div className={`${dialogPanelClass({ size: "full" })} h-[min(44rem,calc(100dvh-2rem))] animate-pulse`} />
+    </div>,
+    document.body,
+  );
 }
 
 export const ImagePreviewModalLazy: ComponentType<ImagePreviewModalProps> =
-	dynamic(
-		() =>
-			import("./image-preview-modal").then((m) => m.ImagePreviewModal),
-		{ ssr: false, loading: () => <ImagePreviewModalStub /> },
-	);
+  dynamic(
+    () =>
+      import("./image-preview-modal").then((m) => m.ImagePreviewModal),
+    { ssr: false, loading: () => <ImagePreviewModalStub /> },
+  );
 
 export type { ImagePreviewModalProps };

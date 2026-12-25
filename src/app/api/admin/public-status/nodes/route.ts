@@ -17,39 +17,39 @@ import { jsonResponse } from "@/lib/http/json-response";
 export const dynamic = "force-dynamic";
 
 const listQuerySchema = z.object({
-	q: z.string().max(100).optional().default(""),
-	filter: z.enum(["all", "published", "unpublished", "attention"]).optional().default("all"),
-	page: z.coerce.number().int().min(1).max(10_000).optional().default(1),
-	pageSize: z.coerce.number().int().min(1).max(100).optional().default(25),
+  q: z.string().max(100).optional().default(""),
+  filter: z.enum(["all", "published", "unpublished", "attention"]).optional().default("all"),
+  page: z.coerce.number().int().min(1).max(10_000).optional().default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).optional().default(25),
 });
 
 export async function GET(request: Request) {
-	return withApiRoute(
-		request,
-		{ permission: "team:manage", rateLimit: GENERAL_READ_LIMIT, querySchema: listQuerySchema, errorMessage: apiCopy("apiCopy.publicStatus.loadFailed") },
-		async ({ session, query }) => {
-			assertPlatformAdmin(session);
-			const result = await listAdminNodes(query);
-			return jsonResponse({ ...result, page: query.page, pageSize: query.pageSize });
-		},
-	);
+  return withApiRoute(
+    request,
+    { permission: "team:manage", rateLimit: GENERAL_READ_LIMIT, querySchema: listQuerySchema, errorMessage: apiCopy("apiCopy.publicStatus.loadFailed") },
+    async ({ session, query }) => {
+      assertPlatformAdmin(session);
+      const result = await listAdminNodes(query);
+      return jsonResponse({ ...result, page: query.page, pageSize: query.pageSize });
+    },
+  );
 }
 
 export async function POST(request: Request) {
-	return withApiRoute(
-		request,
-		{ permission: "team:manage", rateLimit: GENERAL_WRITE_LIMIT, bodySchema: nodeBatchSchema, errorMessage: apiCopy("apiCopy.publicStatus.saveFailed") },
-		async ({ session, body }) => {
-			assertPlatformAdmin(session);
-			const result = await applyNodeBatch(body, session.userId);
-			invalidatePublicStatusCache();
-			clearPublicHistoryCache();
-			await auditUserAction(session.userId, `public_status.nodes.${body.action}`, {
-				serverIds: body.serverIds.slice(0, 200),
-				changed: result.changed,
-				skipped: result.skipped.slice(0, 200),
-			}, body.action === "publish" || body.action === "publish_named" ? "WARNING" : "INFO");
-			return jsonResponse(result);
-		},
-	);
+  return withApiRoute(
+    request,
+    { permission: "team:manage", rateLimit: GENERAL_WRITE_LIMIT, bodySchema: nodeBatchSchema, errorMessage: apiCopy("apiCopy.publicStatus.saveFailed") },
+    async ({ session, body }) => {
+      assertPlatformAdmin(session);
+      const result = await applyNodeBatch(body, session.userId);
+      invalidatePublicStatusCache();
+      clearPublicHistoryCache();
+      await auditUserAction(session.userId, `public_status.nodes.${body.action}`, {
+        serverIds: body.serverIds.slice(0, 200),
+        changed: result.changed,
+        skipped: result.skipped.slice(0, 200),
+      }, body.action === "publish" || body.action === "publish_named" ? "WARNING" : "INFO");
+      return jsonResponse(result);
+    },
+  );
 }

@@ -8,7 +8,7 @@ type Translate = (key: string, vars?: Record<string, string | number>) => string
  * unreachable: ECONNREFUSED"); a reason it does not know (`errorDetail`) is the system's own text and stays as it is.
  */
 export function nodeErrorText(server: Pick<ServerHealth, "error" | "errorKind" | "errorDetail" | "latencyMs">, t: Translate): string | null {
-	if (!server.error) return null;
-	if (!server.errorKind) return server.error;
-	return t(`vpsStatusPage.error.${server.errorKind}`, { detail: sampleErrorReason(server.errorDetail, t), rtt: server.latencyMs ?? "?" });
+  if (!server.error) return null;
+  if (!server.errorKind) return server.error;
+  return t(`vpsStatusPage.error.${server.errorKind}`, { detail: sampleErrorReason(server.errorDetail, t), rtt: server.latencyMs ?? "?" });
 }

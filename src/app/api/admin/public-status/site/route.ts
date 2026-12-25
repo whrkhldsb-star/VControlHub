@@ -17,22 +17,22 @@ import { jsonResponse } from "@/lib/http/json-response";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
-	return withApiRoute(request, { permission: "team:manage", rateLimit: GENERAL_READ_LIMIT, errorMessage: apiCopy("apiCopy.publicStatus.loadFailed") }, async ({ session }) => {
-		assertPlatformAdmin(session);
-		return jsonResponse({ site: await loadPublicSite() });
-	});
+  return withApiRoute(request, { permission: "team:manage", rateLimit: GENERAL_READ_LIMIT, errorMessage: apiCopy("apiCopy.publicStatus.loadFailed") }, async ({ session }) => {
+    assertPlatformAdmin(session);
+    return jsonResponse({ site: await loadPublicSite() });
+  });
 }
 
 export async function PUT(request: Request) {
-	return withApiRoute(
-		request,
-		{ permission: "team:manage", rateLimit: GENERAL_WRITE_LIMIT, bodySchema: publicSiteUpdateSchema, errorMessage: apiCopy("apiCopy.publicStatus.saveFailed") },
-		async ({ session, body }) => {
-			assertPlatformAdmin(session);
-			const site = await saveAuditedSite(body, session.userId);
-			invalidatePublicStatusCache();
-			clearPublicHistoryCache();
-			return jsonResponse({ site });
-		},
-	);
+  return withApiRoute(
+    request,
+    { permission: "team:manage", rateLimit: GENERAL_WRITE_LIMIT, bodySchema: publicSiteUpdateSchema, errorMessage: apiCopy("apiCopy.publicStatus.saveFailed") },
+    async ({ session, body }) => {
+      assertPlatformAdmin(session);
+      const site = await saveAuditedSite(body, session.userId);
+      invalidatePublicStatusCache();
+      clearPublicHistoryCache();
+      return jsonResponse({ site });
+    },
+  );
 }

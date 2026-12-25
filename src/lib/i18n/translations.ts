@@ -5,14 +5,14 @@ import { makeT } from "./make-t";
 import type { Locale } from "./core";
 
 export const translations: Record<Locale, Record<string, string>> = {
-	zh: {
-		...browserTranslations.zh,
-		...serviceTranslations.zh,
-	},
-	en: {
-		...browserTranslations.en,
-		...serviceTranslations.en,
-	},
+  zh: {
+    ...browserTranslations.zh,
+    ...serviceTranslations.zh,
+  },
+  en: {
+    ...browserTranslations.en,
+    ...serviceTranslations.en,
+  },
 };
 
 export const t = makeT(translations);

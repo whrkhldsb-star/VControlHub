@@ -6,5 +6,5 @@ import { getRuntimeSettingNumberCached } from "@/lib/settings/runtime-cache";
  * per-process cached value, refreshed within a minute of a change.
  */
 export function getStorageUploadMaxBytes(): number {
-	return getRuntimeSettingNumberCached("storage.uploadMaxBytes");
+  return getRuntimeSettingNumberCached("storage.uploadMaxBytes");
 }

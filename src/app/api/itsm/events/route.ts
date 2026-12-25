@@ -25,54 +25,54 @@ export const dynamic = "force-dynamic";
  * Both are now the same 400 every other list route returns.
  */
 const eventsQuerySchema = z.object({
-	connectionId: z.string().trim().min(1).optional(),
-	ticketId: z.string().trim().min(1).optional(),
-	limit: z.preprocess(
-		(value) => (value === "" || value == null ? undefined : value),
-		z.coerce.number().int().min(1).max(200).default(50),
-	),
-	after: z.string().trim().min(1).max(256).optional(),
-	afterTime: z.iso.datetime().optional(),
-	attention: z.enum(["1", "true"]).optional(),
+  connectionId: z.string().trim().min(1).optional(),
+  ticketId: z.string().trim().min(1).optional(),
+  limit: z.preprocess(
+    (value) => (value === "" || value == null ? undefined : value),
+    z.coerce.number().int().min(1).max(200).default(50),
+  ),
+  after: z.string().trim().min(1).max(256).optional(),
+  afterTime: z.iso.datetime().optional(),
+  attention: z.enum(["1", "true"]).optional(),
 }).refine(({ after, afterTime, attention }) => after === undefined && afterTime === undefined || Boolean(attention && after && afterTime));
 
 export async function GET(request: Request) {
-	return withApiRoute(
-		request,
-		{
-			permission: "ticket:manage",
-			rateLimit: GENERAL_READ_LIMIT,
-			errorStatus: 500,
-			errorMessage: apiCopy("apiCopy.failed.to.list.itsm.events.18cabf07"),
-		},
-		async ({ session }) => {
-			const { connectionId, ticketId, limit, attention, after, afterTime } = parseSearchParams(
-				request,
-				eventsQuerySchema,
-			);
-			const events = await listItsmEvents({
-				connectionId,
-				ticketId,
-				limit: attention ? limit + 1 : limit,
-				after: after && afterTime ? { id: after, createdAt: new Date(afterTime) } : undefined,
-				needsAttention: attention !== undefined,
-				session,
-			});
-			return jsonResponse(attention ? { events: events.slice(0, limit), hasMore: events.length > limit } : { events });
-		},
-	);
+  return withApiRoute(
+    request,
+    {
+      permission: "ticket:manage",
+      rateLimit: GENERAL_READ_LIMIT,
+      errorStatus: 500,
+      errorMessage: apiCopy("apiCopy.failed.to.list.itsm.events.18cabf07"),
+    },
+    async ({ session }) => {
+      const { connectionId, ticketId, limit, attention, after, afterTime } = parseSearchParams(
+        request,
+        eventsQuerySchema,
+      );
+      const events = await listItsmEvents({
+        connectionId,
+        ticketId,
+        limit: attention ? limit + 1 : limit,
+        after: after && afterTime ? { id: after, createdAt: new Date(afterTime) } : undefined,
+        needsAttention: attention !== undefined,
+        session,
+      });
+      return jsonResponse(attention ? { events: events.slice(0, limit), hasMore: events.length > limit } : { events });
+    },
+  );
 }
 
 const reconciliation = z.object({ eventId: z.string().min(1).max(256), received: z.boolean() }).strict();
 
 export async function POST(request: Request) {
-	return withApiRoute(request, { permission: "ticket:manage", rateLimit: GENERAL_WRITE_LIMIT, bodySchema: reconciliation }, async ({ session, body }) => {
-		const result = await reconcileDelivery(session, body.eventId, body.received);
-		await auditUserAction(session.userId, "itsm.connection.update", {
-			eventId: result.id,
-			reconciled: body.received ? "received" : "resend",
-			status: result.status,
-		}, undefined, session.currentTeamId);
-		return jsonResponse(result);
-	});
+  return withApiRoute(request, { permission: "ticket:manage", rateLimit: GENERAL_WRITE_LIMIT, bodySchema: reconciliation }, async ({ session, body }) => {
+    const result = await reconcileDelivery(session, body.eventId, body.received);
+    await auditUserAction(session.userId, "itsm.connection.update", {
+      eventId: result.id,
+      reconciled: body.received ? "received" : "resend",
+      status: result.status,
+    }, undefined, session.currentTeamId);
+    return jsonResponse(result);
+  });
 }

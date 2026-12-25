@@ -5,15 +5,15 @@ import { zh as runtimeZh, en as runtimeEn } from "./settings-page-runtime";
 import { zh as offsiteZh, en as offsiteEn } from "./offsite-settings";
 
 export const zh: Record<string, string> = {
-	...zhEntries,
-	...pushZh,
-	...runtimeZh,
-	...offsiteZh,
+  ...zhEntries,
+  ...pushZh,
+  ...runtimeZh,
+  ...offsiteZh,
 };
 
 export const en: Record<string, string> = {
-	...enEntries,
-	...pushEn,
-	...runtimeEn,
-	...offsiteEn,
+  ...enEntries,
+  ...pushEn,
+  ...runtimeEn,
+  ...offsiteEn,
 };

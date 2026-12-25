@@ -14,7 +14,7 @@ const REFRESH_INTERVAL_MS = 5_000;
  * state it was left in, and the timer goes away with the last active record.
  */
 export function BackupsAutoRefresh({ active, intervalMs = REFRESH_INTERVAL_MS }: { active: boolean; intervalMs?: number }) {
-	const router = useRouter();
-	useVisibilityInterval(() => router.refresh(), active ? intervalMs : null);
-	return null;
+  const router = useRouter();
+  useVisibilityInterval(() => router.refresh(), active ? intervalMs : null);
+  return null;
 }

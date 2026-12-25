@@ -15,12 +15,12 @@
 export const KEY_OWNER_SELECTOR = ".xterm, .cm-editor, .monaco-editor, [data-rdp-panel], [data-shortcuts-ignore]";
 
 export function isInsideKeyOwner(target: EventTarget | null): boolean {
-	return typeof Element !== "undefined" && target instanceof Element && target.closest(KEY_OWNER_SELECTOR) !== null;
+  return typeof Element !== "undefined" && target instanceof Element && target.closest(KEY_OWNER_SELECTOR) !== null;
 }
 
 export function isImeComposition(event: {
-	nativeEvent?: { isComposing?: boolean };
-	keyCode?: number;
+  nativeEvent?: { isComposing?: boolean };
+  keyCode?: number;
 }): boolean {
-	return event.nativeEvent?.isComposing === true || event.keyCode === 229;
+  return event.nativeEvent?.isComposing === true || event.keyCode === 229;
 }

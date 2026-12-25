@@ -13,18 +13,18 @@ export const dockerStatusCache: ProbeCache<Awaited<ReturnType<typeof getDockerEn
 
 /** Test hook: forget cached probes between cases. */
 export function resetQuickServiceRouteCachesForTests() {
-	usedPortsCache.clear();
-	dockerStatusCache.clear();
+  usedPortsCache.clear();
+  dockerStatusCache.clear();
 }
 
 export function cachedProbe<T>(cache: ProbeCache<T>, key: string, ttlMs: number, load: () => Promise<T>): Promise<T> {
-	const now = Date.now();
-	const hit = cache.get(key);
-	if (hit && now - hit.at < ttlMs) return hit.value;
-	// Promise.resolve().then: a synchronous loader (test mocks) must not break the cache.
-	const value = Promise.resolve().then(load);
-	cache.set(key, { at: now, value });
-	value.catch(() => cache.delete(key));
-	if (cache.size > 200) cache.delete(cache.keys().next().value!);
-	return value;
+  const now = Date.now();
+  const hit = cache.get(key);
+  if (hit && now - hit.at < ttlMs) return hit.value;
+  // Promise.resolve().then: a synchronous loader (test mocks) must not break the cache.
+  const value = Promise.resolve().then(load);
+  cache.set(key, { at: now, value });
+  value.catch(() => cache.delete(key));
+  if (cache.size > 200) cache.delete(cache.keys().next().value!);
+  return value;
 }

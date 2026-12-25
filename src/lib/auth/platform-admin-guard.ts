@@ -10,5 +10,5 @@ import type { TeamSession } from "./team-scope";
 import { isGlobalTeamManager } from "./team-scope";
 
 export function assertPlatformAdmin(session: TeamSession): void {
-	if (!isGlobalTeamManager(session)) throw new ForbiddenError(t("backend.customer.platformOnly"));
+  if (!isGlobalTeamManager(session)) throw new ForbiddenError(t("backend.customer.platformOnly"));
 }

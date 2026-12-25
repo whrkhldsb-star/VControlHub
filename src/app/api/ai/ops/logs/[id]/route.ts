@@ -16,25 +16,25 @@ import { jsonResponse } from "@/lib/http/json-response";
 export const dynamic = "force-dynamic";
 
 export async function GET(
-	request: Request,
-	{ params }: { params: Promise<{ id: string }> },
+  request: Request,
+  { params }: { params: Promise<{ id: string }> },
 ) {
-	const { id } = await params;
-	return withApiRoute(
-		request,
-		{
-			permission: "ai:ops:read",
-			rateLimit: GENERAL_READ_LIMIT,
-			errorStatus: 500,
-			errorMessage: apiCopy("apiCopy.failed.to.load.ai.ops.records.cf32bf1b"),
-		},
-		async ({ session }) => {
-			assertAiOpsPlatformReader(session);
-			const log = await getAiOpsLog(id, session);
-			if (!log) {
-				throw new NotFoundError(apiCopy("apiCopy.ai.ops.record.not.found.70e83060", { v0: String(id) }));
-			}
-			return jsonResponse({ log });
-		},
-	);
+  const { id } = await params;
+  return withApiRoute(
+    request,
+    {
+      permission: "ai:ops:read",
+      rateLimit: GENERAL_READ_LIMIT,
+      errorStatus: 500,
+      errorMessage: apiCopy("apiCopy.failed.to.load.ai.ops.records.cf32bf1b"),
+    },
+    async ({ session }) => {
+      assertAiOpsPlatformReader(session);
+      const log = await getAiOpsLog(id, session);
+      if (!log) {
+        throw new NotFoundError(apiCopy("apiCopy.ai.ops.record.not.found.70e83060", { v0: String(id) }));
+      }
+      return jsonResponse({ log });
+    },
+  );
 }
