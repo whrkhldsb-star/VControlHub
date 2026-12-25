@@ -1,6 +1,6 @@
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { SessionPayload } from "@/lib/auth/session";
-import { teamWhere, serverTeamWhere } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere, serverTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { ValidationError } from "@/lib/errors";
 import { apiCopy } from "@/lib/i18n/api-copy";
@@ -10,17 +10,10 @@ import type { DeploymentShell } from "./variables";
 
 export type SessionScope = Pick<SessionPayload, "userId" | "roles" | "currentTeamId"> & Partial<Pick<SessionPayload, "permissions">>;
 
-/**
- * Scope for `DeploymentRun` queries. Strict, not the loose `teamWhere`: a run
- * holds the rendered command, its rollback snapshot and the target server ids,
- * and `createDeploymentRollbackRun` replays that snapshot as a real command
- * request. A `teamId: null` row is quarantined legacy data, so it stays
- * invisible to every tenant instead of being readable (and roll-back-able) by
- * all of them.
- */
+/** A run contains the rendered command and a snapshot that can be replayed on its targets. */
 export async function getDeploymentRunForSession(id: string, session: SessionScope) {
   return prisma.deploymentRun.findFirst({
-    where: { id, ...teamWhere(session) },
+    where: { id, ...activeCustomerTeamWhere(session) },
     include: { snapshot: true, template: true, commandRequest: { select: { status: true } } },
   });
 }

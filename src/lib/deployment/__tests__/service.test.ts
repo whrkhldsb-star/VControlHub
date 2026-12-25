@@ -27,7 +27,7 @@ vi.mock("@/lib/command-template/service", async () => {
 });
 vi.mock("@/lib/auth/team-scope", async importOriginal => ({
   ...await importOriginal<typeof import("@/lib/auth/team-scope")>(),
-  teamWhere: mockTeamWhere,
+  activeCustomerTeamWhere: mockTeamWhere,
   teamCreateDataForServers: mockTeamCreateData,
   isGlobalTeamManager: (session: { roles?: string[] }) => session.roles?.includes("admin") ?? false,
 }));
