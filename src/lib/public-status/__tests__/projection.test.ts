@@ -162,6 +162,12 @@ describe("toPublicNode whitelist", () => {
     expect(node.metrics).toEqual({});
   });
 
+  it("shows no load for a host that has no load average", () => {
+    const node = toPublicNode(row({ load1: null, load5: null, load15: null }), ALL, now);
+    expect(node.metrics).not.toHaveProperty("load");
+    expect(node.metrics.cpu).toEqual({ usage: 12.3, cores: 2 });
+  });
+
   it("drops current rates when metrics are stale or the node is offline", () => {
     const stale = toPublicNode(row({ checkedAt: new Date(now.getTime() - 7_200_000), metricsAt: new Date(now.getTime() - 7_200_000) }), ALL, now);
     expect(stale.status).toBe("stale");

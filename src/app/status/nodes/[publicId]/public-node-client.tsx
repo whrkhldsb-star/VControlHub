@@ -219,6 +219,8 @@ function LiveNode({ initial, initialRange, boardQuery = DEFAULT_BOARD_QUERY, pre
   const m = node.metrics;
   const metrics = detail.site.metrics;
   const history = historyPoll.data?.range === range ? historyPoll.data : null;
+  // Older samples of a host without a load average hold zeros.
+  const hasLoad = Boolean(m.load);
 
   const formatHistoryTick = useCallback(
     (time: number) => {
@@ -236,13 +238,12 @@ function LiveNode({ initial, initialRange, boardQuery = DEFAULT_BOARD_QUERY, pre
     if (!history) return null;
     const points = history.resources ?? [];
     const series = (key: "cpu" | "memory" | "disk" | "load" | "processes" | "tcp" | "udp") => points.map((p) => ({ t: Date.parse(p.t), v: p[key] ?? null }));
-    const has = (key: "load" | "processes" | "tcp" | "udp") =>
-      metrics.includes(key === "load" ? "load" : "connections") && points.some(p => p[key] != null);
+    const has = (key: "processes" | "tcp" | "udp") => metrics.includes("connections") && points.some((p) => p[key] != null);
     const resources: ChartSeries[] = [];
     if (history.resources && metrics.includes("cpu")) resources.push({ key: "cpu", label: t("publicStatus.metric.cpu"), color: "var(--board-accent)", points: series("cpu") });
     if (history.resources && metrics.includes("memory")) resources.push({ key: "memory", label: t("publicStatus.metric.memory"), color: "var(--success)", points: series("memory") });
     if (history.resources && metrics.includes("disk")) resources.push({ key: "disk", label: t("publicStatus.metric.disk"), color: "var(--purple)", points: series("disk") });
-    const load: ChartSeries[] = has("load") ? [{ key: "load", label: t("publicStatus.metric.load"), color: "var(--chart-4)", points: series("load") }] : [];
+    const load: ChartSeries[] = hasLoad && points.some((p) => p.load != null) ? [{ key: "load", label: t("publicStatus.metric.load"), color: "var(--chart-4)", points: series("load") }] : [];
     const connections: ChartSeries[] = has("tcp") || has("udp")
       ? [
           { key: "tcp", label: "TCP", color: "var(--chart-1)", points: series("tcp") },
@@ -263,7 +264,7 @@ function LiveNode({ initial, initialRange, boardQuery = DEFAULT_BOARD_QUERY, pre
       ? history.latency.points.filter((p) => p.failed > 0).map((p) => ({ t: Date.parse(p.t), label: t("publicStatus.latency.failedCount", { count: p.failed }) }))
       : [];
     return { resources, load, connections, processes, network, latencySeries, failures, from: Date.parse(history.from), to: Date.parse(history.to) };
-  }, [history, metrics, t]);
+  }, [hasLoad, history, metrics, t]);
 
   const backHref = `/status${boardLinkSuffix(boardQuery, preview)}`;
   const quota = m.traffic?.quota ?? null;

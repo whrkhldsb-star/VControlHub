@@ -76,6 +76,12 @@ describe("parseMonitorScriptOutput", () => {
     expect(result.network).toEqual([{ iface: "eth0", rxBytes: 1234, txBytes: 5678 }]);
   });
 
+  it("tells a host without a load average from one that is idle", () => {
+    const loadAvg = (line: string) => parseMonitorScriptOutput(["===CPU===", "2", line, "10 20"].join("\n")).cpu.loadAvg;
+    expect(loadAvg("0 0 0")).toBeNull();
+    expect(loadAvg("0.00 0.00 0.00 1/123 4567")).toEqual([0, 0, 0]);
+  });
+
   it("omits swapUsagePercent when host has no swap", () => {
     const output = [
       "===CPU===",
@@ -238,7 +244,7 @@ describe("collectServerMetrics", () => {
     const result = await collectServerMetrics("server_win_agent");
 
     expect(result).toMatchObject({
-      cpu: { usagePercent: 62.5, cores: 8, loadAvg: [0, 0, 0] },
+      cpu: { usagePercent: 62.5, cores: 8, loadAvg: null },
       memory: { totalMb: 32695, usedMb: 20123, availableMb: 12572, usagePercent: 61.5 },
       disk: [{ mount: "C:", totalGb: "100G", usedGb: "50G", usagePercent: 50 }],
       network: [{ iface: "Ethernet", rxBytes: 3212, txBytes: 1123 }],

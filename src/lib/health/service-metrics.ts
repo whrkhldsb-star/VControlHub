@@ -100,7 +100,7 @@ export async function snapshotHealthOverview(
       }
       return [];
     }
-    const load1 = server.loadAvg1m ?? server.metrics?.cpu.loadAvg[0];
+    const load1 = server.loadAvg1m ?? server.metrics?.cpu.loadAvg?.[0];
     return [{
       serverId: server.serverId,
       cpuUsage: server.cpu ?? null,

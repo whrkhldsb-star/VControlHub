@@ -14,7 +14,8 @@ export type HostFacts = {
 };
 
 export type ServerMetrics = {
-  cpu: { usagePercent: number | null; cores: number; loadAvg: [number, number, number] };
+  /** `loadAvg` is null where the host has none (Windows). */
+  cpu: { usagePercent: number | null; cores: number; loadAvg: [number, number, number] | null };
   memory: { totalMb: number; usedMb: number; availableMb: number; usagePercent: number };
   /** Swap usage percent when SwapTotal > 0; undefined when host has no swap. */
   swapUsagePercent?: number;

@@ -156,9 +156,9 @@ export function normalizeServerMetrics(metrics: ServerMetrics): NormalizedMetric
   return {
     cpuUsage: percentOrNull(metrics.cpu.usagePercent),
     cpuCores: metrics.cpu.cores > 0 ? pgNonnegativeInt(metrics.cpu.cores) : null,
-    load1: finiteOrNull(metrics.cpu.loadAvg[0]),
-    load5: finiteOrNull(metrics.cpu.loadAvg[1]),
-    load15: finiteOrNull(metrics.cpu.loadAvg[2]),
+    load1: finiteOrNull(metrics.cpu.loadAvg?.[0]),
+    load5: finiteOrNull(metrics.cpu.loadAvg?.[1]),
+    load15: finiteOrNull(metrics.cpu.loadAvg?.[2]),
     memUsage: memTotal === null ? null : percentOrNull(metrics.memory.usagePercent),
     memUsedMb: memTotal === null ? null : pgNonnegativeInt(Math.round(metrics.memory.usedMb)),
     memTotalMb: memTotal,

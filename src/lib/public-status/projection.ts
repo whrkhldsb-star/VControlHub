@@ -232,7 +232,7 @@ export function toPublicNode(row: VisibleNodeRow, allowed: ReadonlySet<PublicMet
   const hasMetrics = row.metricsAt !== null;
   const metrics: PublicNodeMetrics = {};
   if (hasMetrics && allowed.has("cpu")) metrics.cpu = { usage: round(row.cpuUsage), cores: row.cpuCores };
-  if (hasMetrics && allowed.has("load")) metrics.load = { load1: round(row.load1, 2), load5: round(row.load5, 2), load15: round(row.load15, 2) };
+  if (hasMetrics && allowed.has("load") && row.load1 !== null) metrics.load = { load1: round(row.load1, 2), load5: round(row.load5, 2), load15: round(row.load15, 2) };
   if (hasMetrics && allowed.has("memory")) {
     metrics.memory = {
       usage: round(row.memUsage),

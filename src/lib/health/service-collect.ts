@@ -264,7 +264,7 @@ export async function collectAllHealth(
         diskMax: labelDisk?.usagePercent,
         diskUsedLabel: labelDisk?.usedGb,
         diskTotalLabel: labelDisk?.totalGb,
-        loadAvg1m: metrics.cpu.loadAvg[0],
+        loadAvg1m: metrics.cpu.loadAvg?.[0],
         networkInKbps: rates.inKbps,
         networkOutKbps: rates.outKbps,
         networkRxBytes: metrics.network.length ? counterDto(totalNetRx) : undefined,

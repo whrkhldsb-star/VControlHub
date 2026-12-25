@@ -65,12 +65,10 @@ function parseFloatOr(val: string, fallback: number): number {
  */
 function parseCpuSection(lines: string[]): ServerMetrics["cpu"] {
   const cores = parseInt(lines[0] || "1", 10) || 1;
-  const loadParts = (lines[1] || "0 0 0").trim().split(/\s+/);
-  const loadAvg: [number, number, number] = [
-    parseFloatOr(loadParts[0]!, 0),
-    parseFloatOr(loadParts[1]!, 0),
-    parseFloatOr(loadParts[2]!, 0),
-  ];
+  // A host that has no load average (Windows) sends "0 0 0"; an idle Linux host "0.00 0.00 0.00".
+  const load = lines[1]?.trim() || "0 0 0";
+  const [one, five, fifteen] = load.split(/\s+/).map((value) => parseFloatOr(value, 0));
+  const loadAvg: ServerMetrics["cpu"]["loadAvg"] = load === "0 0 0" ? null : [one ?? 0, five ?? 0, fifteen ?? 0];
   const values = lines[2]?.trim().split(/\s+/).map(Number) ?? [];
   const [idle, total] = values;
   const usage = values.length === 2 && values.every(Number.isFinite) && total! > 0 && idle! >= 0 && idle! <= total!
