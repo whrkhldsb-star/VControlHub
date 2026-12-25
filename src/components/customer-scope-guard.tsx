@@ -23,7 +23,6 @@ export function CustomerScopeGuard({ userId, teamId }: { userId: string; teamId:
   const { t } = useI18n();
   const reloadRef = useRef<HTMLButtonElement | null>(null);
   const [latest, setLatest] = useState<CustomerScopeMessage | null>(null);
-  const [reloading, setReloading] = useState(false);
 
   useEffect(() => {
     const accept = (raw: unknown) => {
@@ -84,11 +83,7 @@ export function CustomerScopeGuard({ userId, teamId }: { userId: string; teamId:
         <ActionButton
           ref={reloadRef}
           variant="primary"
-          loading={reloading}
-          onClick={() => {
-            setReloading(true);
-            window.location.reload();
-          }}
+          onClick={() => window.location.reload()}
         >
           {t("shell.customerScope.reload")}
         </ActionButton>

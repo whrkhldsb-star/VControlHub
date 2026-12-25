@@ -95,6 +95,9 @@ describe("CustomerScopeGuard", () => {
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Reload page" }));
     expect(reload).toHaveBeenCalledOnce();
+    // A beforeunload prompt can leave this same page mounted when the user chooses to stay.
+    fireEvent.click(screen.getByRole("button", { name: "Reload page" }));
+    expect(reload).toHaveBeenCalledTimes(2);
   });
 
   it("also hears the switch through localStorage where BroadcastChannel is missing", async () => {
