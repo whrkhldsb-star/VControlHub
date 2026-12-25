@@ -22,7 +22,7 @@ import { idQuerySchema, parseSearchParams } from "@/lib/http/parse-search-params
 import { validateWebhookUrlSyntax } from "@/lib/security/webhook-url";
 
 import { ValidationError } from "@/lib/errors";
-import { teamWhere } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import { withPlatformCopyLocale } from "@/lib/settings/background-locale";
 import { t } from "@/lib/i18n/service-translations";
 import { jsonResponse } from "@/lib/http/json-response";
@@ -305,13 +305,8 @@ export async function PUT(request: Request) {
     async ({ session }) => {
       // Same contract as DELETE: worker/DB failures are 5xx, not validation
       // errors — see the DELETE note.
-      // Scope the manual "evaluate now" to the caller's team. Left unscoped,
-      // any notification:manage operator could drive every tenant's alert
-      // lifecycle — opening/escalating incidents, paging their on-call, and
-      // running their playbooks. teamWhere({}) for a global manager keeps the
-      // fleet-wide behaviour; the background worker still calls it with no arg.
-      // Worded for the people it notifies, not for whoever started it.
-      await withPlatformCopyLocale(() => evaluateAlerts({ ruleWhere: teamWhere(session), session }));
+      // A manual evaluation can page people and run playbooks, so limit it to the caller's live rules.
+      await withPlatformCopyLocale(() => evaluateAlerts({ ruleWhere: activeCustomerTeamWhere(session), session }));
       await auditUserAction(session.userId, "alert_rule.evaluate", {
         manual: true,
       }, undefined, session.currentTeamId);

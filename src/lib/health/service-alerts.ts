@@ -86,7 +86,7 @@ function teamServerIds(claim?: SamplingClaim) {
  *
  * Called two ways:
  *  - background worker / AI ops with no argument → fleet-wide (every tenant).
- *  - a manual "evaluate now" trigger passes `ruleWhere` (a `teamWhere(session)`
+ *  - a manual "evaluate now" trigger passes `ruleWhere` (a `activeCustomerTeamWhere(session)`
  *    fragment) so a team operator only evaluates their own rules and never
  *    opens/escalates/notifies — or runs playbooks against — other tenants' hosts.
  */

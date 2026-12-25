@@ -1,5 +1,5 @@
 import type { AlertRule } from "@prisma/client";
-import { isGlobalTeamManager, teamWhere, type TeamSession } from "@/lib/auth/team-scope";
+import { isGlobalTeamManager, activeCustomerTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { NotFoundError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
@@ -15,7 +15,8 @@ import { updateAlertRule, type CreateAlertRuleInput } from "./service";
  */
 export async function leaveServerOut(ruleId: string, serverId: string, session: TeamSession): Promise<{ rule: AlertRule; paused: boolean }> {
   const administrator = isGlobalTeamManager(session);
-  const rule = await prisma.alertRule.findFirst({ where: { id: ruleId, ...(administrator ? { OR: [teamWhere(session), { teamId: null }] } : teamWhere(session)) } });
+  const customer = activeCustomerTeamWhere(session);
+  const rule = await prisma.alertRule.findFirst({ where: { id: ruleId, ...(administrator && session.currentTeamId ? { OR: [customer, { teamId: null }] } : customer) } });
   if (!rule) throw new NotFoundError(t("backend.alert.ruleNotFound"));
   const scope = administrator && rule.teamId === null ? { ...session, currentTeamId: null } : session;
   const change = ruleWatches(rule, serverId) ? withoutServer(rule, serverId) : null;

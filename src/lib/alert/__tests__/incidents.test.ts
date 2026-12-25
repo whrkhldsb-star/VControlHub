@@ -641,7 +641,6 @@ describe("alert incidents", () => {
   });
 
   it("limits incidents of a transferred host to its new customer's and platform rules", async () => {
-    prismaMock.server.findMany.mockResolvedValue([{ id: "transferred" }]);
     prismaMock.alertIncident.findMany.mockResolvedValue([]);
     prismaMock.$transaction.mockImplementation(async (action) => action(prismaMock));
     prismaMock.$queryRaw.mockResolvedValueOnce([{ id: "eligible" }]);
@@ -649,9 +648,9 @@ describe("alert incidents", () => {
 
     expect(prismaMock.$transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: "RepeatableRead" });
     expect(prismaMock.server.findMany).not.toHaveBeenCalled();
-    const [parts, ...values] = prismaMock.$queryRaw.mock.lastCall!;
-    expect(parts.join("?")).toMatch(/i\."serverId" IN \(\s*SELECT s\.id FROM servers s WHERE/);
-    expect(values).toContain("team-b");
+    const scope = prismaMock.$queryRaw.mock.lastCall![1];
+    expect(scope.text).toContain('s.id = i."serverId"');
+    expect(scope.values).toContain("team-b");
     expect(prismaMock.alertIncident.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: { in: ["eligible"] } } }));
   });
 
@@ -663,10 +662,11 @@ describe("alert incidents", () => {
     expect(prismaMock.$queryRaw.mock.calls[0]?.at(-1).text).toContain('s."teamId"');
   });
 
-  it("preserves the platform administrator's all-customers incident history", async () => {
+  it("keeps archived rules and servers out of the administrator's incident history", async () => {
     prismaMock.alertIncident.findMany.mockResolvedValue([]);
+    prismaMock.$queryRaw.mockResolvedValueOnce([{ id: "live" }]);
     await listAlertIncidents({ status: "OPEN", session: { userId: "admin", roles: ["admin"], currentTeamId: null } });
-    expect(prismaMock.server.findMany).not.toHaveBeenCalled();
-    expect(prismaMock.alertIncident.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { status: "OPEN" } }));
+    expect(prismaMock.$queryRaw.mock.lastCall![1].text).toMatch(/owner.id = r."teamId"[^]*t.id = s."teamId"/);
+    expect(prismaMock.alertIncident.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { status: "OPEN", id: { in: ["live"] } } }));
   });
 });

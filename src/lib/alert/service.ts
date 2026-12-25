@@ -9,7 +9,7 @@ import { sessionHasPermission } from "@/lib/auth/authorization";
 import { assertPlaybookCommandStepsInScope } from "@/lib/playbook/service";
 import type { PlaybookStep } from "@/lib/playbook/types";
 import { PLAYBOOK_RUN_PERMISSION } from "@/lib/playbook/permissions";
-import { isGlobalTeamManager, activeCustomerTeamWhere, serverTeamWhere, teamCreateData, teamWhere, type TeamSession } from "@/lib/auth/team-scope";
+import { isGlobalTeamManager, activeCustomerTeamWhere, serverTeamWhere, teamCreateData, type TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { defaultAlertEscalationMinutes } from "./rule-defaults";
@@ -279,7 +279,7 @@ async function updateScopedAlertRule(
       throw new ForbiddenError(t("backend.alert.bindingPlaybooksRequiresRun"));
     }
   }
-  const where = { id, ...(session ? teamWhere(session) : {}) };
+  const where = { id, ...(session ? activeCustomerTeamWhere(session) : {}) };
   const touchesPlatform = [...current.notifyChannels, ...(input.notifyChannels ?? [])]
     .some(isPlatformChannel);
   const [row] = await prisma.$transaction(async (tx) => {
@@ -325,7 +325,7 @@ export async function updateAlertRule(
   const select = { teamId: true, updatedAt: true, metric: true, operator: true, threshold: true, webhookUrl: true, enabled: true, playbookIds: true, serverIds: true, excludedServerIds: true, notifyChannels: true } as const;
   let existing: Pick<AlertRule, keyof typeof select> | null = null;
   if (session) {
-    existing = await prisma.alertRule.findFirst({ where: { id, ...teamWhere(session) }, select });
+    existing = await prisma.alertRule.findFirst({ where: { id, ...activeCustomerTeamWhere(session) }, select });
     if (!existing) throw new NotFoundError(t("backend.alert.ruleNotFound"));
     // Against what the rule already has: a customer keeps an administrator's grant, never adds one.
     assertChannelsAllowed(input.notifyChannels, session, existing.notifyChannels);
@@ -345,7 +345,7 @@ export async function updateAlertRule(
 }
 
 export async function deleteAlertRule(id: string, session?: TeamSession | null) {
-  const scope = session ? teamWhere(session) : {};
+  const scope = session ? activeCustomerTeamWhere(session) : {};
   return prisma.$transaction(async (tx) => {
     const row = await tx.alertRule.findFirst({ where: { id, ...scope }, select: { id: true, teamId: true, serverIds: true, enabled: true } });
     if (!row) throw new NotFoundError(t("backend.alert.ruleNotFound"));
@@ -364,7 +364,7 @@ export async function deleteAlertRule(id: string, session?: TeamSession | null) 
 export async function toggleAlertRule(id: string, session?: TeamSession | null) {
   const select = { teamId: true, updatedAt: true, enabled: true, playbookIds: true, serverIds: true, excludedServerIds: true, notifyChannels: true } as const;
   const current = session
-    ? await prisma.alertRule.findFirst({ where: { id, ...teamWhere(session) }, select })
+    ? await prisma.alertRule.findFirst({ where: { id, ...activeCustomerTeamWhere(session) }, select })
     : await prisma.alertRule.findUnique({ where: { id }, select });
   if (!current) throw new NotFoundError(t("backend.alert.ruleNotFound"));
   const change = { enabled: !current.enabled };
@@ -533,7 +533,7 @@ export async function ensureDefaultAlertRules(session?: TeamSession | null, clai
     await checkSamplingClaim(tx, claim);
     if (mode === "automatic" && (await tx.setting.findUnique({ where: { key: markerKey } }))?.value === "true") return { created: 0, skipped: true as const };
     const created = [];
-    if (!await tx.alertRule.count({ where: session ? teamWhere(session) : {} })) {
+    if (!await tx.alertRule.count({ where: session ? activeCustomerTeamWhere(session) : {} })) {
       for (const input of defaults) {
         const id = starterRuleId(teamId, input.metric);
         const rule = await tx.alertRule.create({ data: { id, ...ruleData(input, teamId) } });

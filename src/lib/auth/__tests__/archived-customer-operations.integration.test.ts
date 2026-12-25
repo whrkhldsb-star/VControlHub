@@ -129,6 +129,38 @@ const cases: Scenario[] = [
       };
     },
   },
+  {
+    table: "alert rules",
+    async prepare(id, session) {
+      const { deleteAlertRule, listAlertRules, toggleAlertRule, updateAlertRule } = await import("@/lib/alert/service");
+      const { acknowledgeAlertIncident, listAlertIncidents, resolveAlertIncidentManually } = await import("@/lib/alert/incident-access");
+      const { dashboardStats } = await import("@/lib/monitoring/dashboard");
+      const { openIncidentSummary } = await import("@/lib/dashboard/attention-queries");
+      const rules = (await dashboardStats(session)).enabledAlertRuleCount;
+      const incidents = (await openIncidentSummary(session)).count;
+      const condition = { metric: "cpu_usage", operator: "gt", threshold: 80 };
+      await prisma.alertRule.create({ data: { id, teamId: id, name: id, ...condition } });
+      await prisma.alertIncident.create({ data: {
+        id, ruleId: id, fingerprint: id, serverName: id, title: id, message: id, value: 99, ...condition,
+      } });
+      const action = { incidentId: id, userId: session.userId, session };
+      return {
+        async read(visible) {
+          expect((await listAlertRules(session)).some(rule => rule.id === id)).toBe(visible);
+          expect((await dashboardStats(session)).enabledAlertRuleCount).toBe(Number(rules) + Number(visible));
+          expect((await openIncidentSummary(session)).count).toBe(incidents + Number(visible));
+          expect((await listAlertIncidents({ session, incidentId: id })).map(row => row.id)).toEqual(visible ? [id] : []);
+          if (!visible) {
+            await expect(deleteAlertRule(id, session)).rejects.toMatchObject({ status: 404 });
+            await expect(updateAlertRule(id, { threshold: 90 }, session)).rejects.toMatchObject({ status: 404 });
+            await expect(acknowledgeAlertIncident(action)).rejects.toMatchObject({ status: 404 });
+            await expect(resolveAlertIncidentManually(action)).rejects.toMatchObject({ status: 404 });
+          }
+        },
+        write: () => toggleAlertRule(id, session),
+      };
+    },
+  },
 ];
 
 async function customer(prepare: Scenario["prepare"]) {

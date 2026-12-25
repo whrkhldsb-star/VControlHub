@@ -528,7 +528,7 @@ describe("binding playbooks to a rule", () => {
     prismaMock.alertRule.updateManyAndReturn.mockResolvedValueOnce([]);
     await expect(updateAlertRule("rule1", { threshold: 50 }, notifier)).rejects.toMatchObject({ name: "ConflictError", status: 409 });
     expect(prismaMock.alertRule.updateManyAndReturn).toHaveBeenCalledWith({
-      where: { id: "rule1", teamId: "team_1", updatedAt: rule.updatedAt }, data: { threshold: 50, matchState: {} },
+      where: { id: "rule1", teamId: "team_1", team: { deletedAt: null }, updatedAt: rule.updatedAt }, data: { threshold: 50, matchState: {} },
     });
   });
 

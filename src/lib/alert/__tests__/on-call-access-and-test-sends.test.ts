@@ -115,7 +115,7 @@ describe("S4-P1-2: an account that is paged can open and acknowledge the inciden
   it("knows on-call duty from the rules of the account's own customer", async () => {
     db.alertRule.findFirst.mockResolvedValueOnce({ id: "rule_1" }).mockResolvedValueOnce(null);
     await expect(hasAlertOnCallDuty(onCall)).resolves.toBe(true);
-    expect(db.alertRule.findFirst).toHaveBeenCalledWith({ where: { teamId: "team_a", onCallUserIds: { has: "u_call" } }, select: { id: true } });
+    expect(db.alertRule.findFirst).toHaveBeenCalledWith({ where: { teamId: "team_a", team: { deletedAt: null }, onCallUserIds: { has: "u_call" } }, select: { id: true } });
     await expect(hasAlertOnCallDuty(onCall)).resolves.toBe(false);
     // No customer selected: there is no rule it could be on call for.
     await expect(hasAlertOnCallDuty({ ...onCall, currentTeamId: null })).resolves.toBe(false);

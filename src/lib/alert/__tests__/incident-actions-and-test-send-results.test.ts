@@ -128,6 +128,7 @@ describe("S4-4: an acknowledged incident is not waiting for its channels", () =>
       acknowledgedAt: null, acknowledgedBy: null, escalatedAt: null, lastNotifiedAt: null, pendingNotifyChannels: ["email"],
       nextNotifyAt: null, lastNotifyError: "smtp down", resolvedAt: null, recentOpenings: [], pushesHeld: false, createdAt: new Date("2026-12-01T00:00:00Z"),
     });
+    db.$queryRaw.mockResolvedValueOnce([{ id: "i_OPEN" }, { id: "i_ACKNOWLEDGED" }]);
     db.alertIncident.findMany.mockResolvedValueOnce([row("OPEN"), row("ACKNOWLEDGED")]);
     const response = await incidentsRoute.GET(new Request("https://hub.test/api/alert-incidents"));
     const body = await response.json() as { incidents: Array<{ status: string; pendingNotifyChannels: string[] }>; nextCursor: string | null };

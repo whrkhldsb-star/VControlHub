@@ -1,6 +1,6 @@
 import { Prisma, type AlertIncidentStatus } from "@prisma/client";
 import type { SessionPayload } from "@/lib/auth/session";
-import { isGlobalTeamManager, rawServerScope, seesAllCustomers } from "@/lib/auth/team-scope";
+import { isGlobalTeamManager, rawActiveCustomerScope, rawServerScope, seesAllCustomers, type TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
@@ -14,24 +14,27 @@ import { settleNotices } from "@/lib/notification/settled";
 export async function hasAlertOnCallDuty(session: Pick<SessionPayload, "userId" | "currentTeamId">): Promise<boolean> {
   if (!session.currentTeamId) return false;
   const rule = await prisma.alertRule.findFirst({
-    where: { teamId: session.currentTeamId, onCallUserIds: { has: session.userId } },
+    where: { teamId: session.currentTeamId, team: { deletedAt: null }, onCallUserIds: { has: session.userId } },
     select: { id: true },
   });
   return Boolean(rule);
 }
 
 /**
- * Which incidents a person may act on (acknowledge, resolve): their customer's, on servers they may read, and
- * for an account without notification:manage only those of the rules that name it on call. Platform-owned
- * rules (teamId IS NULL) stay out of a tenant's reach: silencing them would end platform paging.
+ * A customer can see a platform rule on its server, but only an administrator can silence it.
+ * In the global history a deleted server leaves its incidents behind. An archived one hides them.
  */
-function incidentActionScope(session: Pick<SessionPayload, "userId" | "roles" | "currentTeamId"> | undefined, onCallOnly?: boolean) {
-  const platformRule = session && isGlobalTeamManager(session) ? Prisma.sql` OR r."teamId" IS NULL` : Prisma.empty;
-  const teamScope = !session || seesAllCustomers(session) ? Prisma.sql`TRUE` : Prisma.sql`
-    ((r."teamId" = ${session.currentTeamId} AND i."serverId" IS NULL)
+function incidentScope(session: TeamSession | undefined, operation: "read" | "act", onCallOnly?: boolean) {
+  if (!session) return Prisma.sql`TRUE`;
+  const owner = rawActiveCustomerScope(session, Prisma.sql`r."teamId"`);
+  const host = rawServerScope(session, "canRead");
+  const platformRule = operation === "read" || isGlobalTeamManager(session) ? Prisma.sql` OR r."teamId" IS NULL` : Prisma.empty;
+  const teamScope = seesAllCustomers(session)
+    ? Prisma.sql`(${owner}) AND NOT EXISTS (SELECT 1 FROM servers s WHERE s.id = i."serverId" AND NOT (${host}))`
+    : Prisma.sql`(((${owner}) AND i."serverId" IS NULL)
       OR ((r."teamId" = ${session.currentTeamId}${platformRule}) AND EXISTS
-        (SELECT 1 FROM servers s WHERE s.id = i."serverId" AND ${rawServerScope(session, "canRead")})))`;
-  return session && onCallOnly
+        (SELECT 1 FROM servers s WHERE s.id = i."serverId" AND ${host})))`;
+  return onCallOnly
     ? Prisma.sql`(${teamScope} AND r."teamId" = ${session.currentTeamId} AND ${session.userId} = ANY(r."onCallUserIds"))`
     : teamScope;
 }
@@ -50,7 +53,7 @@ export async function acknowledgeAlertIncident(input: {
   // Platform-owned alert rules (teamId IS NULL) must not be silenced by a tenant ack,
   // which clears nextNotifyAt and would suppress platform on-call paging / escalation.
   // A platform administrator working inside one customer still owns them.
-  const scope = incidentActionScope(input.session, input.onCallOnly);
+  const scope = incidentScope(input.session, "act", input.onCallOnly);
   type Row = { id: string; status: AlertIncidentStatus; createdAt: Date; teamId: string | null };
   const read = () => prisma.$queryRaw<Row[]>`SELECT i.id, i.status, i."createdAt", r."teamId" FROM alert_incidents i
     JOIN alert_rules r ON r.id = i."ruleId" WHERE i.id = ${input.incidentId} AND ${scope}`;
@@ -93,7 +96,7 @@ export async function resolveAlertIncidentManually(input: {
   session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">;
   onCallOnly?: boolean;
 }) {
-  const scope = incidentActionScope(input.session, input.onCallOnly);
+  const scope = incidentScope(input.session, "act", input.onCallOnly);
   type Row = { id: string; status: AlertIncidentStatus; createdAt: Date; teamId: string | null };
   const read = () => prisma.$queryRaw<Row[]>`SELECT i.id, i.status, i."createdAt", r."teamId" FROM alert_incidents i
     JOIN alert_rules r ON r.id = i."ruleId" WHERE i.id = ${input.incidentId} AND ${scope}`;
@@ -192,29 +195,17 @@ export async function listAlertIncidents(options?: {
     },
   });
   const session = options?.session;
-  const onCallOnly = Boolean(session && options?.onCallOnly);
-  if (!session || seesAllCustomers(session)) {
-    return readIncidents(prisma, onCallOnly && session ? { rule: { onCallUserIds: { has: session.userId } } } : {});
-  }
-  const teamId = session.currentTeamId;
-  if (!teamId) return [];
-  // On call covers the customer's own rules only: a platform rule pages the platform's administrators.
-  const duty = onCallOnly
-    ? Prisma.sql`AND r."teamId" = ${teamId} AND ${session.userId} = ANY(r."onCallUserIds")`
-    : Prisma.empty;
+  if (!session) return readIncidents(prisma);
+  if (!session.currentTeamId && !seesAllCustomers(session)) return [];
 
   // AlertIncident has no server relation. Read both sides on one snapshot so
   // a transfer during listing cannot mix the old fleet with newer incidents.
   return prisma.$transaction(async (tx) => {
     const ids = await tx.$queryRaw<Array<{ id: string }>>`
       SELECT i.id FROM alert_incidents i JOIN alert_rules r ON r.id = i."ruleId"
-      WHERE TRUE
+      WHERE ${incidentScope(session, "read", options?.onCallOnly)}
         ${statuses ? Prisma.sql`AND i.status = ANY(${statuses}::"AlertIncidentStatus"[])` : Prisma.empty}
         ${options?.incidentId ? Prisma.sql`AND i.id = ${options.incidentId}` : Prisma.empty}
-        AND ((r."teamId" = ${teamId} AND i."serverId" IS NULL)
-          OR ((r."teamId" IS NULL OR r."teamId" = ${teamId}) AND i."serverId" IN (
-            SELECT s.id FROM servers s WHERE ${rawServerScope(session, "canRead")}
-          ))) ${duty}
         ${cursor ? Prisma.sql`AND (i.status > ${cursor.status}::"AlertIncidentStatus"
           OR (i.status = ${cursor.status}::"AlertIncidentStatus" AND (i.level < ${cursor.level}
             OR (i.level = ${cursor.level} AND (i."createdAt" < ${cursor.createdAt}
