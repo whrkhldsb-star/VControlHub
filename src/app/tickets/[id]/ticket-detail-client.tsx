@@ -4,10 +4,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import Link from "next/link";
 
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
+import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { formatDateTime } from "@/lib/datetime/format";
-import { getErrorMessage } from "@/lib/http/error-message";
 import { ActionButton, ButtonLink } from "@/components/action-button";
 import { useToast } from "@/components/toast-provider";
 import { FormField, Notice } from "@/components/ui-primitives";
@@ -122,53 +122,46 @@ export function TicketDetailClient({ initial, canManage, users = [], userSearch 
   // these shared sat between the status buttons and the comments, two cards below the assignee it spoke of.
   const reportFailure = useCallback((message: string) => addToast("error", message), [addToast]);
   // Why the related objects and the timeline, which come from one request, could not be read.
-  const [timelineError, setTimelineError] = useState<string | null>(null);
   const [timeline, setTimeline] = useState<TimelineResponse | null>(null);
-  const [timelineLoading, setTimelineLoading] = useState(true);
+  const [cursor, setCursor] = useState<string | null>("");
   const [commandIdInput, setCommandIdInput] = useState(initial.relatedCommandId ?? "");
   const [serverIdInput, setServerIdInput] = useState(initial.relatedServerId ?? "");
   // What was picked in the search below each box; the typed text is sent as an id when nothing is.
   const [commandPick, setCommandPick] = useState<TicketLinkCandidate | null>(null);
   const [serverPick, setServerPick] = useState<TicketLinkCandidate | null>(null);
 
-  // Bumped by every timeline the page shows: a read that started before a
-  // newer one (or before a saved link) must not put the older state back.
-  const timelineVersion = useRef(0);
-
-  const loadTimeline = useCallback(async (opts?: { isStale?: () => boolean; cursor?: string }) => {
-    const version = ++timelineVersion.current;
-    const stale = () => Boolean(opts?.isStale?.()) || version !== timelineVersion.current;
-    setTimelineLoading(true);
-    setTimelineError(null);
-    try {
-      const data = await api.get<TimelineResponse>(`/api/tickets/${ticket.id}/timeline${opts?.cursor ? `?cursor=${encodeURIComponent(opts.cursor)}` : ""}`);
-      if (stale()) return;
-      setTimeline(prev => opts?.cursor && prev ? { ...data, events: [...data.events, ...prev.events].sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id)) } : data);
+  const linkRevision = useRef(0);
+  const timelineUrl = `/api/tickets/${ticket.id}/timeline${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`;
+  const { loading: timelineLoading, error: timelineError, reload } = useApiResource({
+    key: cursor === null ? null : timelineUrl,
+    fetcher: async (signal) => {
+      const revision = linkRevision.current;
+      const data = await api.get<TimelineResponse>(timelineUrl, { signal });
+      return { revision, data };
+    },
+    errorFallback: t("ticketsDetail.error.timelineFailed"),
+    onSuccess: ({ revision, data }) => {
+      if (revision !== linkRevision.current) return;
+      setTimeline(prev => cursor && prev ? {
+        ...data,
+        events: [...data.events, ...prev.events].sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id)),
+      } : data);
       // The linked objects by name, as the pickers show them; the link keeps their ids.
-      if (data.related.command) {
+      if (data.related.command && (commandPick?.id ?? commandIdInput) === (ticket.relatedCommandId ?? "")) {
         setCommandIdInput(data.related.command.title || data.related.command.id);
         setCommandPick({ id: data.related.command.id, label: data.related.command.title, detail: data.related.command.status });
       }
-      if (data.related.server) {
+      if (data.related.server && (serverPick?.id ?? serverIdInput) === (ticket.relatedServerId ?? "")) {
         setServerIdInput(data.related.server.name);
         setServerPick({ id: data.related.server.id, label: data.related.server.name, detail: data.related.server.host });
       }
-    } catch (e: unknown) {
-      if (stale()) return;
-      setTimelineError(getErrorMessage(e, t("ticketsDetail.error.timelineFailed")));
-    } finally {
-      if (!stale()) setTimelineLoading(false);
-    }
-  }, [ticket.id, t]);
+    },
+  });
 
-  useEffect(() => {
-    let cancelled = false;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- loads the timeline from the server
-    void loadTimeline({ isStale: () => cancelled });
-    return () => {
-      cancelled = true;
-    };
-  }, [loadTimeline]);
+  function loadTimeline(opts?: { cursor: string }) {
+    setCursor(opts?.cursor ?? "");
+    return reload();
+  }
 
   const updateAssignee = async (newAssigneeId: string) => {
     await run("assignee", async () => {
@@ -200,10 +193,10 @@ export function TicketDetailClient({ initial, canManage, users = [], userSearch 
   const runLink = async (body: Record<string, unknown>) => {
     await run("link", async () => {
       const data = await api.post<TimelineResponse>(`/api/tickets/${ticket.id}/timeline`, body);
-      timelineVersion.current += 1;
+      // The saved link carries its own timeline and supersedes every unfinished page.
+      linkRevision.current++;
+      setCursor(null);
       setTimeline(data);
-      setTimelineLoading(false);
-      setTimelineError(null);
       setTicket((prev) => ({
         ...prev,
         relatedCommandId: data.related.command?.id ?? null,
