@@ -26,9 +26,7 @@ import { tryAcquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { getSetting } from "@/lib/settings/service";
 import { sendEmail } from "@/lib/notification/email";
 
-import { S3Client, S3Error, type S3ClientConfig } from "@/lib/storage/offsite/s3-client";
-import { readUploadedObject, receiptVersionId } from "@/lib/storage/offsite/destination";
-import { validateOffsiteConfigForUse } from "@/lib/storage/offsite/schema";
+import { readUploadedObject, receiptVersionId, S3Client, type S3ClientConfig, S3Error, validateOffsiteConfigForUse } from "@/lib/offsite";
 import { loadOffsiteConfig } from "@/lib/settings/offsite";
 
 import { compressBuffer, compressFileToGz } from "./compress";

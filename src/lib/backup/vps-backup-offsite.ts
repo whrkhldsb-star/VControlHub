@@ -1,5 +1,5 @@
 import { statSync } from "node:fs";
-import { offsiteDestination, readUploadedObject, receiptVersionId } from "@/lib/storage/offsite/destination";
+import { offsiteDestination, readUploadedObject, receiptVersionId } from "@/lib/offsite";
 import { tryAcquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
@@ -67,7 +67,7 @@ async function uploadCompletedVpsBackup(recordId: string, options: { alert?: boo
   let alertRecipient: string | null = null;
   try {
     const [{ loadOffsiteConfig }, { validateOffsiteConfigForUse }] =
-      await Promise.all([import("@/lib/settings/offsite"), import("@/lib/storage/offsite/schema")]);
+      await Promise.all([import("@/lib/settings/offsite"), import("@/lib/offsite")]);
     const offsiteConfig = await loadOffsiteConfig();
     alertRecipient = offsiteConfig.failureAlertRecipient;
     if (!offsiteConfig.enabled) {
@@ -83,7 +83,7 @@ async function uploadCompletedVpsBackup(recordId: string, options: { alert?: boo
     if (!localStat.isFile())
       throw new Error("Local VPS backup artifact is missing");
 
-    const { S3Client } = await import("@/lib/storage/offsite/s3-client");
+    const { S3Client } = await import("@/lib/offsite");
     const prefix = (offsiteConfig.pathPrefix || "vps-backups").replace(
       /\/+$/,
       "",

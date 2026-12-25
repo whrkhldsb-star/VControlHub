@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { validateOffsiteConfigForUse } from "../offsite/schema";
+import { validateOffsiteConfigForUse } from "../schema";
 import { OffsiteConfigSchema, parseConfigFromMap } from "@/lib/settings/offsite-schema";
 import { offsiteProviderSchema } from "@/lib/settings/schema";
 

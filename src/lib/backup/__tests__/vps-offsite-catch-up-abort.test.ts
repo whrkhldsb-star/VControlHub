@@ -25,9 +25,9 @@ vi.mock("@/lib/concurrency/advisory-lock", () => ({ tryAcquireAdvisoryLock: vi.f
 vi.mock("@/lib/settings/offsite", () => ({
   loadOffsiteConfig: async () => ({ enabled: true, failureAlertRecipient: "ops@example.test", pathPrefix: "vps-backups" }),
 }));
-vi.mock("@/lib/storage/offsite/schema", () => ({ validateOffsiteConfigForUse: () => [] }));
-vi.mock("@/lib/storage/offsite/s3-client", () => ({ S3Client: class { putFile = mocks.putFile; } }));
-vi.mock("@/lib/storage/offsite/destination", () => ({
+vi.mock("@/lib/offsite/schema", () => ({ validateOffsiteConfigForUse: () => [] }));
+vi.mock("@/lib/offsite/s3-client", () => ({ S3Client: class { putFile = mocks.putFile; } }));
+vi.mock("@/lib/offsite/destination", () => ({
   offsiteDestination: () => "s3://bucket", readUploadedObject: vi.fn(async () => null), receiptVersionId: () => null,
 }));
 vi.mock("../vps-backup-artifacts", () => ({

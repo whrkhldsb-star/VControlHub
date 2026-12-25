@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
 
-import { isUploadedObject, readUploadedObject } from "@/lib/storage/offsite/destination";
+import { isUploadedObject, readUploadedObject } from "@/lib/offsite/destination";
 import { matchesUnversionedReceipt } from "../vps-offsite-receipt";
 
 /**

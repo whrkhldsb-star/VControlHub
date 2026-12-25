@@ -21,9 +21,9 @@ vi.mock("@/lib/http/rate-limit-presets", () => ({
 }));
 
 const mocks = vi.hoisted(() => ({ runOffsiteDryRun: vi.fn() }));
-vi.mock("@/lib/storage/offsite/dry-run", () => ({ runOffsiteDryRun: mocks.runOffsiteDryRun }));
+vi.mock("@/lib/offsite/dry-run", () => ({ runOffsiteDryRun: mocks.runOffsiteDryRun }));
 
-const { S3Error } = await import("@/lib/storage/offsite/s3-client");
+const { S3Error } = await import("@/lib/offsite/s3-client");
 const route = await import("../dry-run/route");
 const post = () => route.POST(new Request("http://local/x", { method: "POST" }));
 

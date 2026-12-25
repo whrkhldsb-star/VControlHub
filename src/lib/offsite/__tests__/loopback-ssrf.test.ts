@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isBlockedIpAddress } from "@/lib/security/ip-blocklist";
-import { S3Client } from "@/lib/storage/offsite/s3-client";
+import { S3Client } from "@/lib/offsite/s3-client";
 
 afterEach(() => {
   vi.unstubAllEnvs();

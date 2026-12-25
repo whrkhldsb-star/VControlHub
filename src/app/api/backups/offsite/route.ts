@@ -15,7 +15,7 @@ import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { loadOffsiteConfig, saveOffsiteConfig } from "@/lib/settings/offsite";
 import { publicOffsiteEndpoint } from "@/lib/settings/bindings";
 import { MASKED_VALUE } from "@/lib/settings/schema";
-import { offsiteConfigUpdateApiSchema } from "@/lib/storage/offsite/schema";
+import { offsiteConfigUpdateApiSchema } from "@/lib/offsite";
 import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";

@@ -4,7 +4,9 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { S3Client, S3Error, randomProbeKey, uriEncodeKey, xmlText } from "../offsite/s3-client";
+import { S3Client, S3Error, randomProbeKey } from "../s3-client";
+import { xmlText } from "../s3-listing";
+import { uriEncodeKey } from "../s3-signature";
 
 function makeFetchMock(handler: (req: { method: string; url: string; body: Buffer | null; headers: Record<string, string> }) => Response | Promise<Response>) {
   const calls: Array<{ method: string; url: string; body: Buffer | null; headers: Record<string, string> }> = [];

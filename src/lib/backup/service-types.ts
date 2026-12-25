@@ -8,7 +8,7 @@ import { join, normalize, sep } from "node:path";
 import { ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { backupDir } from "@/lib/runtime/data-dirs";
-import { normalizeEndpoint } from "@/lib/storage/offsite/s3-client";
+import { normalizeEndpoint } from "@/lib/offsite";
 import { backupArtifactId, isPortableArtifactPath, platformArtifactExtension } from "./artifact";
 
 export type BackupType = "DATABASE" | "FILES" | "FULL";

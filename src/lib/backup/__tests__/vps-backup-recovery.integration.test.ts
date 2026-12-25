@@ -28,9 +28,9 @@ vi.mock("@/lib/settings/offsite", () => ({
     enabled: true, endpoint: "https://s3.example.test", bucket: "archives", region: "us-east-1", pathPrefix: "test/",
   }),
 }));
-vi.mock("@/lib/storage/offsite/schema", () => ({ validateOffsiteConfigForUse: () => [] }));
-vi.mock("@/lib/storage/offsite/s3-client", async original => ({
-  ...await original<typeof import("@/lib/storage/offsite/s3-client")>(),
+vi.mock("@/lib/offsite/schema", () => ({ validateOffsiteConfigForUse: () => [] }));
+vi.mock("@/lib/offsite/s3-client", async original => ({
+  ...await original<typeof import("@/lib/offsite/s3-client")>(),
   S3Client: class { putFile = remote.put; },
 }));
 

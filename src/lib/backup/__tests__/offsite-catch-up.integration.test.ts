@@ -13,7 +13,7 @@ const remote = vi.hoisted(() => ({
   remove: vi.fn(async (_key: string, _version?: string) => "deleted"),
 }));
 
-vi.mock("@/lib/storage/offsite/schema", () => ({
+vi.mock("@/lib/offsite/schema", () => ({
   validateOffsiteConfigForUse: () => [],
 }));
 vi.mock("@/lib/settings/offsite", () => ({
@@ -31,8 +31,8 @@ vi.mock("@/lib/settings/offsite", () => ({
     failureAlertRecipient: null,
   }),
 }));
-vi.mock("@/lib/storage/offsite/s3-client", async (original) => ({
-  ...await original<typeof import("@/lib/storage/offsite/s3-client")>(),
+vi.mock("@/lib/offsite/s3-client", async (original) => ({
+  ...await original<typeof import("@/lib/offsite/s3-client")>(),
   S3Error: class S3Error extends Error {},
   S3Client: class {
     listObjects = remote.list;

@@ -43,7 +43,7 @@ const { loadConfigMock, validateForUseMock } = vi.hoisted(() => {
   };
 });
 
-vi.mock("@/lib/storage/offsite/schema", () => ({
+vi.mock("@/lib/offsite/schema", () => ({
   validateOffsiteConfigForUse: (validateForUseMock as unknown as (...args: unknown[]) => unknown),
 }));
 vi.mock("@/lib/settings/offsite", () => ({ loadOffsiteConfig: (loadConfigMock as unknown as (...args: unknown[]) => unknown) }));
@@ -73,8 +73,8 @@ const { putObjectMock, putFileMock, headObjectMock, deleteObjectMock, listObject
   return { putObjectMock, putFileMock, headObjectMock, deleteObjectMock, listObjectsMock, MockS3Client, S3ErrorClass };
 });
 
-vi.mock("@/lib/storage/offsite/s3-client", async (original) => ({
-  ...await original<typeof import("@/lib/storage/offsite/s3-client")>(),
+vi.mock("@/lib/offsite/s3-client", async (original) => ({
+  ...await original<typeof import("@/lib/offsite/s3-client")>(),
   S3Client: MockS3Client,
   S3Error: S3ErrorClass,
 }));
@@ -280,7 +280,7 @@ describe("uploadBackupToOffsite", () => {
       ...baseRecord,
       filePath: "test.sql",
     });
-    const S3ErrorMock = (await import("@/lib/storage/offsite/s3-client")).S3Error;
+    const S3ErrorMock = (await import("@/lib/offsite/s3-client")).S3Error;
     putObjectMock.mockRejectedValue(new (S3ErrorMock as any)("bucket not found", 404, "NoSuchBucket"));
     const { mkdtemp, writeFile, rm, mkdir } = await import("node:fs/promises");
     const { join } = await import("node:path");

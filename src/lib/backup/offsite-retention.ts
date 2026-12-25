@@ -3,12 +3,10 @@
  */
 import { createHash } from "node:crypto";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
-import { isUploadedObject, offsiteDestination } from "@/lib/storage/offsite/destination";
+import { assertDeletableObjectKey, isUploadedObject, offsiteDestination, S3Client, type S3Object, validateOffsiteConfigForUse } from "@/lib/offsite";
 import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
-import { validateOffsiteConfigForUse } from "@/lib/storage/offsite/schema";
 import { loadOffsiteConfig } from "@/lib/settings/offsite";
-import { assertDeletableObjectKey, S3Client, type S3Object } from "@/lib/storage/offsite/s3-client";
 
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";

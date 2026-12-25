@@ -25,11 +25,11 @@ vi.mock("@/lib/db", () => {
     },
   } };
 });
-vi.mock("@/lib/storage/offsite/schema", () => ({ validateOffsiteConfigForUse: () => [] }));
+vi.mock("@/lib/offsite/schema", () => ({ validateOffsiteConfigForUse: () => [] }));
 vi.mock("@/lib/settings/offsite", () => ({
   loadOffsiteConfig: () => ({ enabled: true, retentionDays: 30, pathPrefix: "backup/", provider: "s3", endpoint: "https://s3.test", region: "us-east-1", bucket: "b" }),
 }));
-vi.mock("@/lib/storage/offsite/s3-client", async load => ({ ...await load<typeof import("@/lib/storage/offsite/s3-client")>(), S3Client: class { headObject = mocks.head; listObjects = mocks.list; deleteObject = mocks.del; } }));
+vi.mock("@/lib/offsite/s3-client", async load => ({ ...await load<typeof import("@/lib/offsite/s3-client")>(), S3Client: class { headObject = mocks.head; listObjects = mocks.list; deleteObject = mocks.del; } }));
 
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 const target = sha(JSON.stringify(["s3", "https://s3.test", "us-east-1", "b"]));

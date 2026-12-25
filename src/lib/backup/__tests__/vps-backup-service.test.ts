@@ -61,12 +61,12 @@ vi.mock("@/lib/concurrency/advisory-lock", () => {
   } };
 });
 
-vi.mock("@/lib/storage/offsite/schema", () => ({
+vi.mock("@/lib/offsite/schema", () => ({
   validateOffsiteConfigForUse: () => [],
 }));
 vi.mock("@/lib/settings/offsite", () => ({ loadOffsiteConfig: offsiteMocks.loadConfig }));
 
-vi.mock("@/lib/storage/offsite/s3-client", () => ({
+vi.mock("@/lib/offsite/s3-client", () => ({
   S3Client: class {
     constructor(clientConfig: Record<string, unknown>) {
       offsiteMocks.constructedWith.push(clientConfig);
@@ -410,7 +410,7 @@ describe("deleteVpsBackupRecord", () => {
 
   it("checks the recorded size and time of an unversioned copy and uses If-Match", async () => {
     const offsiteVersionId = null;
-    const { offsiteDestination } = await import("@/lib/storage/offsite/destination");
+    const { offsiteDestination } = await import("@/lib/offsite/destination");
     const record = {
       localPath: null, status: "COMPLETED", offsiteKey: "archive", offsiteDestination: offsiteDestination(ENABLE_OFFSITE_CONFIG),
       offsiteVersionId, offsiteSize: "42", offsiteUploadedAt: new Date("2026-01-01T00:00:01Z"),
@@ -434,7 +434,7 @@ describe("deleteVpsBackupRecord", () => {
   });
 
   it("preserves the record after local cleanup fails and resumes after the remote deletion", async () => {
-    const { offsiteDestination } = await import("@/lib/storage/offsite/destination");
+    const { offsiteDestination } = await import("@/lib/offsite/destination");
     const localPath = "storage/vps-backups/srv_1/cleanup-fixture-" + process.pid + ".tar.gz";
     const absolute = resolvePath(config.storage.root || process.cwd(), localPath);
     // A directory has a real filesystem error on unlink, including when tests run as root.

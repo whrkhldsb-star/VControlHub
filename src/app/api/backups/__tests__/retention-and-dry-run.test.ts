@@ -28,7 +28,7 @@ vi.mock("@/lib/job/service", () => ({ enqueueJob: mocks.enqueueJob }));
 const tx = vi.hoisted(() => ({ $executeRaw: vi.fn(), job: { findFirst: vi.fn(async () => null as { id: string } | null) } }));
 vi.mock("@/lib/db", () => ({ prisma: { $transaction: (work: (db: unknown) => unknown) => work(tx) } }));
 vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
-vi.mock("@/lib/storage/offsite/dry-run", () => ({ runOffsiteDryRun: mocks.runOffsiteDryRun }));
+vi.mock("@/lib/offsite/dry-run", () => ({ runOffsiteDryRun: mocks.runOffsiteDryRun }));
 
 let currentSession: Record<string, unknown> | null = null;
 
@@ -237,7 +237,7 @@ describe("backup retention + offsite dry-run routes", () => {
     });
 
     it("maps an S3 failure to 502 with the remote code preserved", async () => {
-      const { S3Error } = await import("@/lib/storage/offsite/s3-client");
+      const { S3Error } = await import("@/lib/offsite/s3-client");
       mocks.runOffsiteDryRun.mockRejectedValue(
         new S3Error("signature mismatch", 403, "SignatureDoesNotMatch"),
       );

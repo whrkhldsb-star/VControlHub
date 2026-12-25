@@ -63,11 +63,11 @@ vi.mock("@/lib/backup/vps-backup-service", () => ({
   VPS_BACKUP_CREATE_JOB_TYPE: "vps-backup:create",
 }));
 vi.mock("@/lib/backup/vps-backup-schedule-service", () => mocks.schedule);
-vi.mock("@/lib/storage/offsite/schema", () => ({
+vi.mock("@/lib/offsite/schema", () => ({
   validateOffsiteConfigForUse: mocks.offsite.validateOffsiteConfigForUse,
 }));
 vi.mock("@/lib/settings/offsite", () => ({ loadOffsiteConfig: mocks.offsite.loadOffsiteConfig }));
-vi.mock("@/lib/storage/offsite/s3-client", () => ({
+vi.mock("@/lib/offsite/s3-client", () => ({
   S3Client: class {
     getObject = mocks.offsite.getObject;
   },

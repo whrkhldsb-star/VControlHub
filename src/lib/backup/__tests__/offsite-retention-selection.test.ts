@@ -22,12 +22,12 @@ vi.mock("@/lib/db", () => {
     $transaction: async (work: (client: typeof tx) => Promise<unknown>) => work(tx),
   } };
 });
-vi.mock("@/lib/storage/offsite/schema", () => ({ validateOffsiteConfigForUse: () => [] }));
+vi.mock("@/lib/offsite/schema", () => ({ validateOffsiteConfigForUse: () => [] }));
 vi.mock("@/lib/settings/offsite", () => ({
   loadOffsiteConfig: () => ({ enabled: true, retentionDays: 7, pathPrefix: "vch/", provider: "s3", endpoint: "https://s3.test", region: "r", bucket: "b" }),
 }));
-vi.mock("@/lib/storage/offsite/s3-client", async load => ({
-  ...await load<typeof import("@/lib/storage/offsite/s3-client")>(),
+vi.mock("@/lib/offsite/s3-client", async load => ({
+  ...await load<typeof import("@/lib/offsite/s3-client")>(),
   S3Client: class { listObjects = mocks.list; deleteObject = mocks.del; headObject = vi.fn(); },
 }));
 

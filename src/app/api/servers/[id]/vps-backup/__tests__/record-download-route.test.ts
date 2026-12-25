@@ -33,7 +33,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/server/team-access", () => ({ assertServerTeamAccess: mocks.assertServerTeamAccess }));
 vi.mock("@/lib/db", () => ({ prisma: { vpsBackupRecord: { findFirst: mocks.recordFindFirst } } }));
 vi.mock("@/lib/backup/vps-backup-service", () => ({ resolveVpsBackupFilePath: mocks.resolveVpsBackupFilePath }));
-vi.mock("@/lib/storage/offsite/schema", () => ({ validateOffsiteConfigForUse: vi.fn(() => []) }));
+vi.mock("@/lib/offsite/schema", () => ({ validateOffsiteConfigForUse: vi.fn(() => []) }));
 vi.mock("@/lib/settings/offsite", () => ({ loadOffsiteConfig: mocks.loadOffsiteConfig }));
 
 const route = await import("../records/[recordId]/download/route");

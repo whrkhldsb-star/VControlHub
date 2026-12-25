@@ -1,8 +1,7 @@
 import type { VpsBackupRecord } from "@prisma/client";
 import { ConflictError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
-import { isUploadedObject, offsiteDestination, receiptVersionId } from "@/lib/storage/offsite/destination";
-import type { S3Object } from "@/lib/storage/offsite/s3-client";
+import { isUploadedObject, offsiteDestination, receiptVersionId, type S3Object } from "@/lib/offsite";
 
 export type VpsOffsiteReceipt = Pick<VpsBackupRecord,
   "offsiteDestination" | "offsiteVersionId" | "offsiteSize" | "offsiteUploadedAt" | "offsiteEtag" | "offsiteModifiedAt">;
@@ -10,11 +9,11 @@ export type VpsOffsiteReceipt = Pick<VpsBackupRecord,
 /** Read and delete only in the namespace the backup was uploaded to. */
 export async function openVpsOffsiteReceipt(record: VpsOffsiteReceipt) {
   const [{ loadOffsiteConfig }, { validateOffsiteConfigForUse }] = await Promise.all([
-    import("@/lib/settings/offsite"), import("@/lib/storage/offsite/schema"),
+    import("@/lib/settings/offsite"), import("@/lib/offsite"),
   ]);
   const config = await loadOffsiteConfig();
   if (!config.enabled || validateOffsiteConfigForUse(config).length || record.offsiteDestination !== offsiteDestination(config)) return null;
-  const { S3Client } = await import("@/lib/storage/offsite/s3-client");
+  const { S3Client } = await import("@/lib/offsite");
   return { client: new S3Client(config), versionId: record.offsiteVersionId };
 }
 

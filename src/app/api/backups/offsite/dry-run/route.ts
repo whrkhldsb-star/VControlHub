@@ -13,8 +13,7 @@ import { withApiRoute } from "@/lib/auth/api-guard";
 import { offsiteTestTarget, recordOffsiteTest } from "@/lib/backup/service";
 import { offsiteProblem } from "@/lib/backup/offsite-status";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
-import { runOffsiteDryRun } from "@/lib/storage/offsite/dry-run";
-import { S3Error } from "@/lib/storage/offsite/s3-client";
+import { runOffsiteDryRun, S3Error } from "@/lib/offsite";
 import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";

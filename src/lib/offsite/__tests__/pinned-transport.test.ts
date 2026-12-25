@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { S3Client } from "@/lib/storage/offsite/s3-client";
+import { S3Client } from "@/lib/offsite/s3-client";
 
 const mocks = vi.hoisted(() => ({ dir: vi.fn(), stream: vi.fn(), pinned: vi.fn() }));
 vi.mock("@/lib/security/pinned-fetch", () => ({ fetchWithPinnedDns: mocks.pinned }));
