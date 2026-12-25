@@ -164,7 +164,8 @@ export const config = {
     /**
      * How long a terminal whose browser connection dropped keeps its remote
      * shell for a reconnect (0 disables detached sessions). The browser opts
-     * in per terminal; see ssh-ws-proxy.ts.
+     * in per terminal; see ssh-ws-proxy.ts. A remote desktop is kept as long;
+     * see lib/rdp/ws-connection.ts.
      */
     get wsDetachTtlMs(): number { return readInt("SSH_WS_DETACH_TTL_MS", 10 * 60_000); },
     /**

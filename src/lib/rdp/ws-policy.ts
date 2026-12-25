@@ -22,7 +22,8 @@ export const DEAD_TRANSPORT_MS = 10 * 60_000;
  * close — a network or proxy switch behind Cloudflare, which keeps the origin
  * connection open — the session stays counted until the 10 minute floor
  * above; a browser silent this long (no pong, nothing sent) gives its slot up
- * to a new desktop once the user's cap is reached (see `liveSessions`).
+ * to a new desktop once the user's cap is reached (see `liveSessions`), after
+ * those kept for a browser that is known to be gone.
  *
  * Silence alone does not end a session: a browser that stops reading for a
  * while looks the same from here. Chrome freezes a background tab that keeps
@@ -61,8 +62,8 @@ export const RDP_FRAME_LAG_RESUME_MS = 500;
 /** A frame unanswered this long is not waited for any more. */
 export const RDP_FRAME_ANSWER_GIVE_UP_MS = 30_000;
 /**
- * Concurrent RDP sessions per user (a reconnect to the same server replaces
- * its old one). Three, so an operator can keep three Windows desktops open.
+ * Concurrent RDP sessions per user, one per server: a reconnect goes on with
+ * it. Three, so an operator can keep three Windows desktops open.
  */
 export const MAX_RDP_SESSIONS_PER_USER = 3;
 /** Guacamole status for "too many sessions for this user" (CLIENT_TOO_MANY). */
@@ -133,6 +134,8 @@ export const RDP_STATUS_FORBIDDEN = "771";
  * whoever has it now — who would take it back again.
  */
 export const RDP_SESSION_ENDED = new Set(["0", "521", "522", "523"]);
+/** How long guacd gets to let a returning browser into its desktop before a new one is opened instead. */
+export const JOIN_LIMIT_MS = 8_000;
 /** How long guacd gets to close its side after the disconnect instruction. */
 export const TUNNEL_CLOSE_GRACE_MS = 2_000;
 /**

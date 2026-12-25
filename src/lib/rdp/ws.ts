@@ -20,15 +20,16 @@ export function setupRdpWebSocket(server: HttpServer) {
     preAuthSockets: new PreAuthLimiter(MAX_PRE_AUTH_SOCKETS, MAX_PRE_AUTH_PER_ADDRESS),
     authedSessions: 0,
     liveSessions: new Map(),
-    connections: new Map(),
+    connections: new Set(),
+    stopping: false,
     authenticate: authenticateRdpConnection,
   };
   // Signing a cookie out on its device (or signout-all for the account) ends the desktops immediately.
   const detachSignout = onSessionSignout((signedOutUserId, tokenHash) => {
-    for (const connection of [...gateway.connections.values()]) {
+    for (const connection of [...gateway.connections]) {
       if (
         connection.tokenHash === tokenHash ||
-        (tokenHash === ALL_SESSIONS_TOKEN_HASH && connection.getUserId() === signedOutUserId)
+        (tokenHash === ALL_SESSIONS_TOKEN_HASH && connection.userId === signedOutUserId)
       ) {
         connection.signOut();
       }
@@ -56,5 +57,11 @@ export function setupRdpWebSocket(server: HttpServer) {
     ws.once("close", releasePreAuth);
     new RdpConnection(gateway, ws, req, sessionCookie, sessionTokenHash(sessionCookie), releasePreAuth);
   });
-  return () => { detachSignout(); for (const ws of wss.clients) ws.terminate(); wss.close(); };
+  return () => {
+    detachSignout();
+    gateway.stopping = true;
+    for (const connection of [...gateway.connections]) if (connection.keptSince !== undefined) connection.close("the gateway stopped");
+    for (const ws of wss.clients) ws.terminate();
+    wss.close();
+  };
 }

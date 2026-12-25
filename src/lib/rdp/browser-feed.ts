@@ -26,6 +26,7 @@ export class BrowserFeed {
   private outboxBytes = 0;
   private paused = false;
   private resumePoll: ReturnType<typeof setInterval> | undefined;
+  private openUntil = 0;
 
   constructor(private readonly ws: WebSocket, private readonly tunnel: () => Socket | undefined) {}
 
@@ -61,8 +62,16 @@ export class BrowserFeed {
     }
   }
 
+  /** For this long guacd is not held back, however far behind the browser is. */
+  release(ms: number) {
+    this.openUntil = Date.now() + ms;
+    this.resumeIfCaughtUp();
+  }
+
+  /** The browser is gone or told to go: nothing waits for it any more. */
   stop() {
     clearInterval(this.resumePoll);
+    this.resumeIfCaughtUp();
   }
 
   private frameLagMs() {
@@ -72,7 +81,7 @@ export class BrowserFeed {
   }
 
   private holdBack(paused: boolean) {
-    return this.ws.readyState === WebSocket.OPEN &&
+    return this.ws.readyState === WebSocket.OPEN && Date.now() >= this.openUntil &&
       (this.ws.bufferedAmount > (paused ? RDP_RESUME_BYTES : RDP_PAUSE_BYTES) || this.frameLagMs() > (paused ? RDP_FRAME_LAG_RESUME_MS : RDP_FRAME_LAG_PAUSE_MS));
   }
 

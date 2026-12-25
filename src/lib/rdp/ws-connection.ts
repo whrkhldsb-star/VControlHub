@@ -3,21 +3,32 @@
  * housekeeping timers and the client instructions it forwards to guacd. What
  * guacd draws reaches the browser through ./browser-feed. Authentication of
  * the first frame and the guacd tunnel live in ./ws-session.
+ *
+ * A browser connection drops far more often than the desktop behind it has any
+ * reason to end: a phone locks its screen, the network changes, the page is
+ * loaded again, Cloudflare restarts one of its servers. The connection then
+ * keeps the desktop at guacd for SSH_WS_DETACH_TTL_MS, as the terminals keep
+ * their shells, and a returning browser joins it there. Without that every
+ * drop was a new sign-in to Windows, which is slow and which Windows refuses
+ * while the account is locked, for whatever reason.
  */
 import type { IncomingMessage } from "node:http";
 import type { createConnection } from "node:net";
 import { WebSocket } from "ws";
 import { auditUserAction } from "@/lib/auth/audit-log";
+import { config } from "@/lib/config/env";
 import { createLogger } from "@/lib/logging";
 import { closeSocket } from "@/lib/ws/close-socket";
 import type { PreAuthLimiter } from "@/lib/ws/pre-auth-limiter";
 import { BrowserFeed } from "./browser-feed";
+import { HeldInput } from "./held-input";
+import { leaveGuacd } from "./leave-guacd";
 import { GuacParser, instruction, validateClientInstruction } from "./protocol";
 import { GUAC_UPSTREAM_TIMEOUT, RDP_STATUS_IDLE_LIMIT, RDP_STATUS_TIME_LIMIT } from "./status";
 import {
   AUTHORIZATION_TIMEOUT_MS, DEAD_TRANSPORT_MS, MAX_CLIPBOARD_BLOBS, MAX_CLIPBOARD_STREAMS, MAX_DROPPED_PER_MINUTE,
   MAX_PING_ECHOES_PER_SECOND, PING_INTERVAL_MS, PRE_AUTH_TICKET_WINDOW_MS, PRE_AUTH_WINDOW_MS, RDP_STATUS_SIGNED_OUT,
-  RDP_STATUS_TAKEN_OVER, REVALIDATE_INTERVAL_MS, TUNNEL_CLOSE_GRACE_MS, describeInstruction, initialDesktopSize, normalizeMouse,
+  RDP_STATUS_TAKEN_OVER, REVALIDATE_INTERVAL_MS, describeInstruction, initialDesktopSize, normalizeMouse,
 } from "./ws-policy";
 
 const logger = createLogger("rdp-ws");
@@ -29,17 +40,19 @@ export type RdpGateway = {
   preAuthSockets: PreAuthLimiter;
   authedSessions: number;
   /**
-   * The live session of each user on each server. A new connection of the
-   * same user to the same server replaces it: that is a reconnect after the
-   * old browser connection died unseen (the workbench opens one desktop per
-   * server), or a second window — which Windows would take the account's
-   * session over for anyway. A desktop on another server, once the user's cap
-   * is reached, takes the place of the session whose browser has been silent
-   * longest, if one has been silent past PONG_TOLERANCE_MS.
+   * The desktop of each user on each server, shown by a browser or kept for
+   * its return. A new connection of the same user to the same server goes on
+   * with it and replaces its old connection: that is a reconnect, also after
+   * the old browser connection died unseen (the workbench opens one desktop
+   * per server), or a second window. A desktop on another server, once the
+   * user's cap is reached, takes the place of the one nobody has shown for
+   * longest, or whose browser has been silent past PONG_TOLERANCE_MS.
    */
-  liveSessions: Map<string, { userId: string; silentMs: () => number; supersede: (reason?: string) => void }>;
-  /** Every connection with the digest of the sign-in its session cookie belongs to (see lib/ws/session-signout). */
-  connections: Map<WebSocket, { tokenHash: string; getUserId: () => string | undefined; signOut: () => void }>;
+  liveSessions: Map<string, RdpConnection>;
+  /** Every connection until it and its desktop are over: a sign-out ends those of its sign-in (see lib/ws/session-signout). */
+  connections: Set<RdpConnection>;
+  /** The process goes down: no desktop is kept any more. */
+  stopping: boolean;
   /** Authenticates a connection's first frame (the ticket) and opens its desktop (see ./ws-session). */
   authenticate: (connection: RdpConnection, token: string) => Promise<void>;
 };
@@ -49,6 +62,15 @@ export class RdpConnection {
   readonly desktop: { width: number; height: number };
   /** What guacd draws, on its way to this browser. */
   readonly feed: BrowserFeed;
+  /** guacd's name for this desktop once it runs, which another connection can join it by. */
+  guacdId: string | undefined;
+  /** What the desktop was opened with: after a change of the server's address or account it is opened anew. */
+  endpointHash = "";
+  /** Since when the browser is gone and the desktop is kept for its return. */
+  keptSince: number | undefined;
+  /** The newest frame nobody saw. */
+  private unseenFrame: string | undefined;
+  private readonly held = new HeldInput();
   lastPongAt = Date.now();
   lastPingAt = Date.now();
   /** Set while this connection holds one of the user's session slots. */
@@ -74,6 +96,8 @@ export class RdpConnection {
   echoWindowStart = 0;
   echoes = 0;
   readonly openedAt = Date.now();
+  /** When the desktop was opened, by this connection or the one it was taken over from: what the longest session time counts from. */
+  private desktopSince = this.openedAt;
   // Session policy (runtime.sshIdleTimeoutSec-style settings, 0 = unlimited)
   // plus channel feature flags, resolved per connection at authentication.
   idleTimeoutMs = 0;
@@ -95,6 +119,7 @@ export class RdpConnection {
   endedBy: string | undefined;
   releaseRegistration: (() => void) | undefined;
   tunnelEnding = false;
+  private finished = false;
   private dropped = 0;
   private droppedSince = 0;
   private droppedTotal = 0;
@@ -120,9 +145,10 @@ export class RdpConnection {
     // remainder of PRE_AUTH_WINDOW_MS (the housekeeping tick enforces that as well).
     this.preAuthTimer = setTimeout(this.expirePreAuth, PRE_AUTH_TICKET_WINDOW_MS);
     this.preAuthTimer.unref?.();
-    gateway.connections.set(ws, { tokenHash, getUserId: () => this.userId, signOut: () => this.close("RDP session signed out", 1008, RDP_STATUS_SIGNED_OUT) });
+    gateway.connections.add(this);
     this.timer = setInterval(() => this.tick(), 5000);
-    ws.on("error", () => { this.endTunnel(); });
+    // A "close" follows every error, and decides what becomes of the desktop.
+    ws.on("error", () => undefined);
     ws.on("close", (code: number) => this.onClose(code));
     this.input = new GuacParser((parsed) => this.onClientInstruction(parsed), 16_384);
     ws.on("message", (raw, binary) => this.onMessage(raw, binary));
@@ -140,7 +166,7 @@ export class RdpConnection {
   releaseSlot() {
     const { gateway } = this;
     if (!this.userId || !this.authenticated || this.slotKey === undefined) return;
-    if (gateway.liveSessions.get(this.slotKey)?.supersede === this.supersede) gateway.liveSessions.delete(this.slotKey);
+    if (gateway.liveSessions.get(this.slotKey) === this) gateway.liveSessions.delete(this.slotKey);
     this.slotKey = undefined;
     gateway.authedSessions--;
     const count = (gateway.users.get(this.userId) ?? 1) - 1;
@@ -155,39 +181,84 @@ export class RdpConnection {
     this.close(reason, 1000, RDP_STATUS_TAKEN_OVER);
   };
 
-  /** Since the browser last answered a ping or sent anything. */
-  silentMs = () => Date.now() - Math.max(this.lastPongAt, this.lastInput);
+  signOut() {
+    this.close("RDP session signed out", 1008, RDP_STATUS_SIGNED_OUT);
+  }
+
+  /** Since the browser last answered a ping or sent anything; one that is gone comes before every one that may be there. */
+  silentMs() {
+    return this.keptSince === undefined ? Date.now() - Math.max(this.lastPongAt, this.lastInput) : Number.MAX_SAFE_INTEGER - this.keptSince;
+  }
+
+  /** Whether another connection, opened with the same address and account, can go on with this desktop. */
+  joinable(endpointHash = this.endpointHash) {
+    return this.started && !this.stopped && !this.tunnelEnding && this.guacdId !== undefined && this.tunnel?.destroyed === false
+      && this.endpointHash === endpointHash && config.ssh.wsDetachTtlMs > 0;
+  }
 
   /**
-   * guacd sits behind the rootless Docker port proxy, which does not always
-   * pass a closed socket on: guacd then kept the RDP connection logged in to
-   * Windows until its own 15 s input timeout. A reconnect inside that window
-   * had to take the session over from the leftover connection: the sign-in
-   * screen showed "Other user", and the leftover was kicked off ("Disconnected
-   * by other connection"). Tell guacd the user is leaving, then close.
+   * From here on the user's desktop on this server is this connection's; the
+   * one that had it leaves. False when a third connection took it meanwhile,
+   * which ends this one.
    */
+  takeOver(previous?: RdpConnection): boolean {
+    const { gateway } = this, key = this.slotKey!;
+    const current = gateway.liveSessions.get(key);
+    if (current && current !== previous) { this.close("RDP session taken over by a new connection", 1000, RDP_STATUS_TAKEN_OVER); return false; }
+    previous?.supersede();
+    gateway.liveSessions.set(key, this);
+    return true;
+  }
+
   endTunnel() {
     const socket = this.tunnel;
     if (!socket || socket.destroyed) { this.releaseRegistration?.(); return; }
     if (this.tunnelEnding) return;
     this.tunnelEnding = true;
-    if (socket.connecting || !socket.writable) { socket.destroy(); return; }
-    socket.end(instruction("disconnect"));
-    setTimeout(() => socket.destroy(), TUNNEL_CLOSE_GRACE_MS).unref?.();
+    this.letGoOfInput();
+    leaveGuacd(socket);
+  }
+
+  /** guacd closed its side: the desktop is over. */
+  tunnelClosed() {
+    this.releaseRegistration?.();
+    if (this.keptSince !== undefined) { this.close("guacd closed the connection"); return; }
+    this.endedBy ??= "guacd closed the connection";
+    if (this.ws.readyState === WebSocket.OPEN) closeSocket(this.ws, 1000);
+  }
+
+  private letGoOfInput() {
+    const released = this.held.letGo();
+    if (released) this.tunnel?.write(released);
+  }
+
+  /** guacd goes on drawing while nobody looks. It is answered on the housekeeping tick only, so it draws as rarely as it can. */
+  unseen(row: string[]) {
+    if (row[0] === "sync") this.unseenFrame = row[1];
   }
 
   close(reason: string, code = 1011, status = "512") {
+    if (this.finished) return;
     this.stopped = true;
-    this.endedBy ??= `gateway: ${reason}`;
+    if (this.keptSince === undefined) this.endedBy ??= `gateway: ${reason}`;
+    else this.endedBy = `${this.endedBy}; kept ${Math.round((Date.now() - this.keptSince) / 1000)} s: ${reason}`;
     this.feed.flush();
     this.feed.stop();
     if (this.ws.readyState === WebSocket.OPEN) { this.ws.send(instruction("error", reason, status)); closeSocket(this.ws, code); }
     this.endTunnel();
+    // No browser is left whose "close" would end it.
+    if (this.keptSince !== undefined) this.finish();
   }
 
-  /** The browser's session has started: the handshake timer no longer applies. */
-  markStarted() {
-    this.started = true; this.lastUserInput = Date.now(); clearTimeout(this.handshakeTimeout);
+  /**
+   * The browser's session has started: the handshake timer no longer applies.
+   * A desktop it goes on with stays as old, and as long untouched, as it was:
+   * dropping the connection is no way around the session limits.
+   */
+  markStarted(from?: RdpConnection) {
+    this.started = true; clearTimeout(this.handshakeTimeout);
+    this.lastUserInput = from?.lastUserInput ?? Date.now();
+    if (from) this.desktopSince = from.desktopSince;
   }
 
   /** Authenticated: the pre-authentication place and its timer are given back. */
@@ -223,9 +294,11 @@ export class RdpConnection {
     // A limit of the policy ends the desktop with its own status: sent as a
     // plain error it read as a dropped connection, and the page reconnected
     // three seconds later.
-    if (Date.now() - this.lastInput > DEAD_TRANSPORT_MS) { this.close("RDP browser stopped responding", 1000); return; }
+    if (this.keptSince !== undefined) {
+      if (Date.now() - this.keptSince > config.ssh.wsDetachTtlMs) { this.close("the browser did not come back"); return; }
+    } else if (Date.now() - this.lastInput > DEAD_TRANSPORT_MS) { this.close("RDP browser stopped responding", 1000); return; }
     if (this.started && this.idleTimeoutMs > 0 && Date.now() - this.lastUserInput > this.idleTimeoutMs) { this.close("RDP idle limit reached", 1000, String(RDP_STATUS_IDLE_LIMIT)); return; }
-    if (this.maxSessionMs > 0 && Date.now() - this.openedAt > this.maxSessionMs) { this.close("RDP session time limit reached", 1000, String(RDP_STATUS_TIME_LIMIT)); return; }
+    if (this.maxSessionMs > 0 && Date.now() - this.desktopSince > this.maxSessionMs) { this.close("RDP session time limit reached", 1000, String(RDP_STATUS_TIME_LIMIT)); return; }
     if (Date.now() - this.lastPingAt >= PING_INTERVAL_MS && ws.readyState === WebSocket.OPEN) { this.lastPingAt = Date.now(); ws.ping(); }
     if (this.started) {
       // guacd drops clients that stay silent for ~20s, and background tabs get
@@ -233,18 +306,29 @@ export class RdpConnection {
       // protocol alive alone: nop to guacd on its behalf, and ping the browser
       // so a live but idle desktop never trips its receive timeout.
       this.tunnel?.write(instruction("nop"));
+      if (this.unseenFrame !== undefined) { this.tunnel?.write(instruction("sync", this.unseenFrame)); this.unseenFrame = undefined; }
       if (ws.readyState === WebSocket.OPEN) ws.send(instruction("", "ping", String(Date.now())));
     }
     if (ws.bufferedAmount > 64_000_000) this.close("RDP backpressure limit reached");
   }
 
   private onClose(code: number) {
-    this.stopped = true;
     this.endedBy ??= `browser: ${code}`;
-    clearTimeout(this.handshakeTimeout); clearTimeout(this.preAuthTimer); clearInterval(this.timer); this.feed.stop(); this.endTunnel();
-    this.gateway.connections.delete(this.ws);
+    clearTimeout(this.handshakeTimeout); clearTimeout(this.preAuthTimer);
+    this.feed.stop();
+    if (this.joinable() && !this.gateway.stopping) { this.keptSince = Date.now(); this.letGoOfInput(); return; }
+    this.finish();
+  }
+
+  /** The browser connection and the desktop are both over. */
+  private finish() {
+    if (this.finished) return;
+    this.finished = true; this.stopped = true;
+    clearInterval(this.timer);
+    this.endTunnel();
+    this.gateway.connections.delete(this);
     this.releaseSlot();
-    if (this.started) this.audit("server.rdp.closed", { reason: this.endedBy.slice(0, 120), seconds: String(Math.round((Date.now() - this.openedAt) / 1000)) });
+    if (this.started) this.audit("server.rdp.closed", { reason: (this.endedBy ?? "").slice(0, 160), seconds: String(Math.round(((this.keptSince ?? Date.now()) - this.openedAt) / 1000)) });
     else if (!this.failureAudited) this.audit("server.rdp.failed");
   }
 
@@ -306,7 +390,7 @@ export class RdpConnection {
     // the browser is still there. Only the keyboard and the mouse say that
     // somebody is using the desktop.
     this.lastInput = Date.now();
-    if (row[0] === "key" || row[0] === "mouse") this.lastUserInput = this.lastInput;
+    if (row[0] === "key" || row[0] === "mouse") { this.lastUserInput = this.lastInput; this.held.track(row); }
     if (row[0] === "sync") this.feed.frameDrawn(Number(row[1]));
     if (row[0] === "") {
       // Each echo is tiny, but a client that never reads would queue them without limit.
@@ -316,7 +400,7 @@ export class RdpConnection {
       if (ws.readyState === WebSocket.OPEN) ws.send(instruction(...row));
       return;
     }
-    if (row[0] === "disconnect") { this.endedBy ??= "browser: disconnect"; closeSocket(ws, 1000); this.endTunnel(); return; }
+    if (row[0] === "disconnect") { this.endedBy ??= "browser: disconnect"; this.endTunnel(); closeSocket(ws, 1000); return; }
     if (this.clipboardAllowed && (row[0] === "clipboard" || row[0] === "blob" || row[0] === "end") && !this.trackClipboardStream(row)) return;
     if ((this.tunnel?.writableLength ?? 0) > 16_000_000) { this.close("RDP backpressure limit reached"); return; }
     // nop MUST reach guacd: swallowing it is what made guacd log "User is not
