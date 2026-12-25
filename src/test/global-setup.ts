@@ -13,10 +13,26 @@
  *
  * Holding the addon here for the whole run keeps it registered.
  */
+import { mkdtemp, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { guardSourceDatabase } from "./own-database";
 
-export default function setup(): Promise<() => Promise<void>> {
+/** The run's own temporary folder: what the tests leave in it goes when the run ends. */
+async function takeOwnTemporaryFolder(): Promise<() => Promise<void>> {
+  const folder = await mkdtemp(join(tmpdir(), "vitest-"));
+  for (const name of ["TMPDIR", "TEMP", "TMP"]) process.env[name] = folder;
+  // Windows keeps a file that a program still holds. That is no failure of the tests.
+  return () => rm(folder, { recursive: true, force: true, maxRetries: 5 }).catch(() => undefined);
+}
+
+export default async function setup(): Promise<() => Promise<void>> {
   createRequire(import.meta.url)("bcrypt");
-  return guardSourceDatabase();
+  const removeFolder = await takeOwnTemporaryFolder();
+  const reportWrites = await guardSourceDatabase();
+  return async () => {
+    await removeFolder();
+    await reportWrites();
+  };
 }

@@ -53,20 +53,20 @@ describe("where upload staging and the thumbnail cache live", () => {
     expect(thumbnailCacheDir()).toBe("/srv/elsewhere/thumbs");
   });
 
-  it.runIf(process.platform !== "win32" && process.getuid?.() !== 0)("stays under /tmp where the data directory cannot be written", async () => {
+  it.runIf(process.platform !== "win32" && process.getuid?.() !== 0)("stays in the temporary folder where the data directory cannot be written", async () => {
     await chmod(dataRoot, 0o500);
     const { thumbnailCacheDir, uploadTmpDir } = await load();
 
-    expect(uploadTmpDir()).toBe("/tmp/vcontrolhub-media-uploads");
+    expect(uploadTmpDir()).toBe(path.join(os.tmpdir(), "vcontrolhub-media-uploads"));
     expect(thumbnailCacheDir()).toBe(path.join(os.tmpdir(), "vcontrolhub-thumbnails"));
   });
 
-  it.runIf(process.platform !== "win32")("stays under /tmp where the data directory is not a directory at all", async () => {
+  it.runIf(process.platform !== "win32")("stays in the temporary folder where the data directory is not a directory at all", async () => {
     // As root (containers, this suite's CI) permissions refuse nothing: a file in the way does.
     configMock.fileVersion.dir = path.join("/dev/null", "data", "file-versions");
     const { thumbnailCacheDir, uploadTmpDir } = await load();
 
-    expect(uploadTmpDir()).toBe("/tmp/vcontrolhub-media-uploads");
+    expect(uploadTmpDir()).toBe(path.join(os.tmpdir(), "vcontrolhub-media-uploads"));
     expect(thumbnailCacheDir()).toBe(path.join(os.tmpdir(), "vcontrolhub-thumbnails"));
   });
 
@@ -74,7 +74,7 @@ describe("where upload staging and the thumbnail cache live", () => {
     configMock.fileVersion.dir = "file-versions";
     const { uploadTmpDir } = await load();
 
-    expect(uploadTmpDir()).toBe("/tmp/vcontrolhub-media-uploads");
+    expect(uploadTmpDir()).toBe(path.join(os.tmpdir(), "vcontrolhub-media-uploads"));
   });
 
   it("keeps its answer for the life of the process", async () => {

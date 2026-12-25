@@ -77,7 +77,7 @@ const NODES = [
 describe("image-bed storage linking only offers and admits LOCAL/SFTP nodes", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.uploadDir = mkdtempSync(path.join(os.tmpdir(), "vch-shard-2b-"));
+    mocks.uploadDir = mkdtempSync(path.join(os.tmpdir(), "vch-uploads-"));
     mocks.assertStorageAccess.mockResolvedValue({ allowed: true });
     mocks.sessionCreate.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({
       id: "sess_1",
