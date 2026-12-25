@@ -97,12 +97,13 @@ for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) {
   process.on(signal, () => cleanupOnSignal(signal));
 }
 
-async function publishBackup(outputPath, write) {
+async function publishBackup(outputPath, write, verifyKey) {
   await fs.mkdir(path.dirname(outputPath), { recursive: true });
   const temporary = `${outputPath}.partial-${randomUUID()}`;
   activeTempPaths.add(temporary);
   try {
     await write(temporary);
+    await verifyKey?.();
     // Temp files are created mode 0600 under process.umask(0o077) (and wx on pg_dump);
     // avoid path-based chmod() which could follow a symlink swap in app-owned BACKUP_DIR.
     // Linking publishes a complete file atomically and refuses existing names.
@@ -128,7 +129,7 @@ function resolveOutputPath(arg, mode) {
   return path.isAbsolute(arg) ? arg : path.join(APP_DIR, arg);
 }
 
-async function dumpDatabase(outputPath, env, embedded = false) {
+async function dumpDatabase(outputPath, env, verifyKey, embedded = false) {
   const pgDump = await findBinary("pg_dump");
   if (!pgDump) fail("pg_dump not found. Install PostgreSQL client tools or set PG_INSTALL_DIR.");
   const { connArgs, childEnv } = pgConnection(env);
@@ -163,7 +164,7 @@ async function dumpDatabase(outputPath, env, embedded = false) {
     }
     // The restore reads the dump through these checks: one it would refuse is no backup, and the previous one stays.
     await verifyDatabaseDump(temporary, { appDir: APP_DIR, env }).catch((error) => { throw new Error(`The restore would refuse this backup, so it was not kept. ${error.message}`); });
-  });
+  }, verifyKey);
   const size = (await fs.stat(outputPath)).size;
   log(`Backup completed: ${outputPath} (${size} bytes)`);
 }
@@ -444,6 +445,15 @@ async function main() {
   for (const [key, value] of Object.entries(envFile)) {
     if (key.startsWith("DATABASE_") || key.startsWith("PG")) env[key] = value;
   }
+  // A dump spanning rotation could need two keys, but a recovery archive identifies just one.
+  const verifyKey = async () => {
+    const installed = await loadEnvFile();
+    if (env.ENCRYPTION_KEY_PREVIOUS || envFile.ENCRYPTION_KEY_PREVIOUS || installed.ENCRYPTION_KEY_PREVIOUS ||
+        installed.ENCRYPTION_KEY !== envFile.ENCRYPTION_KEY) {
+      throw new Error("Finish encryption key rotation before backing up the database, then run the backup again.");
+    }
+  };
+  if (mode !== "files") await verifyKey();
 
   if (mode === "database") {
     // Mode, not extension: resolveOutputPath branches on "database" to emit
@@ -451,7 +461,7 @@ async function main() {
     // the archive branch and produced a misnamed .tar.gz that the retention
     // pruner never matches — so default DB backups accumulated forever.
     const output = resolveOutputPath(positional, "database");
-    await dumpDatabase(output, env);
+    await dumpDatabase(output, env, verifyKey);
     await pruneOldBackups(output);
     return;
   }
@@ -470,9 +480,9 @@ async function main() {
   activeTempPaths.add(staging);
   try {
     const full = mode === "full";
-    if (full) await dumpDatabase(path.join(staging, "database.sql.gz"), env, true);
+    if (full) await dumpDatabase(path.join(staging, "database.sql.gz"), env, verifyKey, true);
     await publishBackup(output, (temporary) => archivePaths(temporary,
-      full ? FULL_MODE_PATHS : FILES_MODE_PATHS, staging, env, { full, restoreSnapshot }));
+      full ? FULL_MODE_PATHS : FILES_MODE_PATHS, staging, env, { full, restoreSnapshot }), full ? verifyKey : undefined);
     await pruneOldBackups(output);
   } finally {
     activeTempPaths.delete(staging);

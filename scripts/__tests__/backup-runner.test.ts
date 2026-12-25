@@ -26,6 +26,22 @@ function storageDump(rows = "", versions = "") {
   ].join("\n");
 }
 
+it.each(["--database", "--full"])("refuses a %s snapshot that would need both installation keys", async mode => {
+  const app = await mkdtemp(path.join(os.tmpdir(), "backup-rotation-"));
+  try {
+    const file = path.join(app, ".env.local");
+    await writeFile(file, mode === "--database" ? "ENCRYPTION_KEY_PREVIOUS=older-key\n" : "");
+    const env = { ...process.env, APP_DIR: app, ENV_FILE: file, BACKUP_DIR: app,
+      ENCRYPTION_KEY: "newer-key", ENCRYPTION_KEY_PREVIOUS: mode === "--full" ? "older-key" : "" };
+    const error = await runFile(process.execPath, [runner, mode], { env }).then(() => "", e => String(e.stderr));
+    expect(error).toContain("Finish encryption key rotation");
+    expect(error).not.toMatch(/older-key|newer-key/);
+    expect(await readdir(app)).toEqual([".env.local"]);
+  } finally {
+    await rm(app, { recursive: true, force: true });
+  }
+});
+
 describe.skipIf(process.platform === "win32")("backup runner recovery guarantees", () => {
   let tmp: string;
   let app: string;
@@ -60,6 +76,14 @@ describe.skipIf(process.platform === "win32")("backup runner recovery guarantees
     await writeFile(file, `#!${process.execPath}\n${code}\n`);
     await chmod(file, 0o755);
   }
+
+  it("does not publish a dump if a rotation started and finished while pg_dump ran", async () => {
+    await fakeDump(`require("node:fs").appendFileSync(process.env.ENV_FILE, "ENCRYPTION_KEY=new-key\\n");
+process.stdout.write(${JSON.stringify(storageDump())});`);
+    await expect(runFile(process.execPath, [runner], { env }))
+      .rejects.toMatchObject({ stderr: expect.stringContaining("Finish encryption key rotation") });
+    expect(await readdir(backups)).toEqual([]);
+  });
 
   it("keeps a file backup when tar only warns that a file changed while it was read, and fails on a real error", async () => {
     // Anything written under storage/, downloads/ or logs/ during the minutes a backup takes (a download, an upload,

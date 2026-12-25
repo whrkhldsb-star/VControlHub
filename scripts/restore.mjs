@@ -409,9 +409,7 @@ async function restoreDatabase(backupFile, { psql, connArgs, childEnv, schema, a
   log("Restore completed");
 }
 
-// The archive's deployment settings belong to its source host. Render only
-// the data-encryption key into the target's own environment text. Defer this
-// preparation until the archive has been validated, before any database write.
+// Verify the backup key before any database write. Only that key belongs in the target's own environment.
 export async function prepareRecoveryEnvironment(staging, appDir, installKey, { encryptionKeyCheck, databaseOnly } = {}) {
   let key;
   const sourceMembers = new Set();
@@ -448,7 +446,7 @@ export async function prepareRecoveryEnvironment(staging, appDir, installKey, { 
   if (installKey && isComposeRestore()) {
     const runtime = process.env.ENCRYPTION_KEY;
     if (!runtime || !check || !matchesBackupKey(runtime, check)) {
-      fail("Cannot verify the archived ENCRYPTION_KEY against the recovery container. Set ENCRYPTION_KEY in the host Compose .env (or its overriding shell environment) to the original backup key, then retry before starting app.");
+      fail("Cannot verify ENCRYPTION_KEY. Set it in the host Compose .env (or its overriding shell environment) to the key used when this backup was made, including the old key for backups made before rotation. Retry before starting app.");
     }
     return; // Compose injects the verified host key; container env files are not authoritative.
   }
@@ -458,7 +456,7 @@ export async function prepareRecoveryEnvironment(staging, appDir, installKey, { 
     const local = (await loadEnvFile(appDir)).ENCRYPTION_KEY ?? process.env.ENCRYPTION_KEY;
     const runtime = (await readEnvFile(runtimeEnvPath(appDir)))?.ENCRYPTION_KEY ?? local;
     if (!local || !runtime || !matchesBackupKey(local, check) || (runtime !== local && !matchesBackupKey(runtime, check))) {
-      fail("Set ENCRYPTION_KEY in the target environment to the original backup key before restore");
+      fail("Set ENCRYPTION_KEY in the installation and runtime files to the key used when this backup was made. Backups made before rotation need the old key.");
     }
     return;
   }

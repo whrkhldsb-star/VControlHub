@@ -118,6 +118,7 @@ describe("AW6 restore and retention boundaries", () => {
       await writeFile(path.join(dir, ".env.local"), "ENCRYPTION_KEY=source-private");
       const err = await prepareRecoveryEnvironment(dir, dir, true).then(() => "", (e: Error) => e.message);
       expect(err).toContain("host Compose .env"); expect(err).not.toMatch(/source-private|runtime-private/);
+      expect(err).toContain("old key for backups made before rotation");
       await expect(prepareRecoveryEnvironment(dir, dir, true)).rejects.toThrow("ENCRYPTION_KEY");
       const encryptionKeyCheck = createBackupKeyCheck("runtime-private");
       const fresh = createBackupKeyCheck("runtime-private");
@@ -142,7 +143,7 @@ describe("AW6 restore and retention boundaries", () => {
     try {
       await writeFile(path.join(target, ".env.local"), "ENCRYPTION_KEY=original");
       await writeFile(path.join(target, name), "ENCRYPTION_KEY=different");
-      await expect(check()).rejects.toThrow("ENCRYPTION_KEY");
+      await expect(check()).rejects.toThrow("Backups made before rotation need the old key");
       await writeFile(path.join(target, name), "ENCRYPTION_KEY=original");
       await expect(check()).resolves.toBeUndefined();
     } finally {
