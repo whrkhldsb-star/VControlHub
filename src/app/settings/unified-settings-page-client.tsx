@@ -11,7 +11,7 @@ import type { RuntimeSettingSummaryDto as RuntimeSettingSummary } from "@/lib/se
 import type { SettingUpdateMetadata } from "@/lib/settings/service";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { replaceBrowserUrl } from "@/lib/browser-history";
-import { PreferencesSettingsContent, PREFERENCES_CATEGORY_SUMMARIES } from "../preferences/preferences-page-client";
+import { PreferencesSettingsContent, PREFERENCES_CATEGORY_SUMMARIES } from "@/components/preferences/preferences-page-client";
 import dynamic from "next/dynamic";
 import { PanelLoading } from "@/components/lazy-panel";
 import { PublicStatusSettingsLink } from "./public-status-settings-link";
