@@ -762,7 +762,7 @@ describe("/api/downloads", () => {
     }
   });
 
-  it("returns 404 for cross-team task control (teamAccessFilter)", async () => {
+  it("returns 404 for cross-team task control", async () => {
     session.roles = ["viewer"];
     sessionHasPermissionMock.mockImplementation((_sess, permission) => permission !== "team:manage");
     prismaMock.downloadTask.findFirst.mockResolvedValueOnce(null);

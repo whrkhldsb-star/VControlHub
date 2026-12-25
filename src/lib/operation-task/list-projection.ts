@@ -1,7 +1,7 @@
 import { taskTargetRelativePath } from "@/lib/downloads/route-helpers";
 import type { Prisma } from "@prisma/client";
 
-import { playbookTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { mayCancelCommandRequest } from "@/lib/command/review-scope";
 import { isCommandDerivedTitle, resolveCommandBodyOwners } from "@/lib/audit/command-title";
@@ -183,7 +183,7 @@ async function projectJobs({ jobs }: Sources, session: TeamSession): Promise<Ope
   const playbookRunByJobId = new Map<string, { id: string; playbookId: string }>();
   if (activePlaybookJobIds.length > 0) {
     const runs = await prisma.playbookRun.findMany({
-      where: { jobId: { in: activePlaybookJobIds }, status: { in: ["queued", "running"] }, ...playbookTeamWhere(session) },
+      where: { jobId: { in: activePlaybookJobIds }, status: { in: ["queued", "running"] }, ...activeCustomerTeamWhere(session) },
       select: { id: true, playbookId: true, jobId: true },
     });
     for (const run of runs) {

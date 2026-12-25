@@ -1,5 +1,5 @@
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import { commandRequestTeamWhere, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
+import { teamWhere, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 
 type Links = { relatedServerId: string | null; relatedCommandId: string | null };
@@ -11,7 +11,7 @@ export async function projectTicketLinks<T extends Links>(rows: T[], session: Te
     servers.length && sessionHasPermission(session, "server:read")
       ? prisma.server.findMany({ where: { id: { in: servers }, ...serverTeamWhere(session) }, select: { id: true } }) : [],
     commands.length && sessionHasPermission(session, "command:read")
-      ? prisma.commandRequest.findMany({ where: { id: { in: commands }, ...commandRequestTeamWhere(session) }, select: { id: true } }) : [],
+      ? prisma.commandRequest.findMany({ where: { id: { in: commands }, ...teamWhere(session) }, select: { id: true } }) : [],
   ]);
   const serverIds = new Set(visibleServers.map(row => row.id));
   const commandIds = new Set(visibleCommands.map(row => row.id));

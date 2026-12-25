@@ -11,7 +11,7 @@ import { apiCopy } from "@/lib/i18n/api-copy";
  *
  * This module centralises the check: given a session and a serverId,
  * it verifies that the server's `teamId` is visible to the caller
- * according to the same rules as `teamWhere` / `teamAccessFilter`.
+ * according to the same rules as `teamWhere`.
  *
  * Returns `null` when access is granted, or a `Response` (404) when
  * the server does not exist or is outside the caller's team scope.

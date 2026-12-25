@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { Prisma } from "@prisma/client";
-import { deploymentRunTeamWhere, teamCreateDataForServers } from "@/lib/auth/team-scope";
+import { teamWhere, teamCreateDataForServers } from "@/lib/auth/team-scope";
 import type { ApprovalDecisionReason } from "@/lib/command/approval-policy";
 import type { ApprovalPolicyMode } from "@/lib/settings/command-policy";
 import { clampRolloutConcurrency, commandRequestTitle } from "@/lib/command/schema";
@@ -193,7 +193,7 @@ async function createDeploymentRunFromTemplateUnlocked(
   const teamId = (await teamCreateDataForServers(session, normalized.serverIds)).teamId ?? null;
   const idempotencyKey = input.idempotencyKey?.trim() || null;
   const existing = idempotencyKey ? await prisma.deploymentRun.findFirst({
-    where: { idempotencyKey, teamId, ...deploymentRunTeamWhere(session) },
+    where: { idempotencyKey, teamId, ...teamWhere(session) },
     include: { commandRequest: { select: { status: true } } },
   }) : null;
   if (existing) {
@@ -239,12 +239,12 @@ async function createDeploymentRunFromTemplateUnlocked(
     }, input.approval);
     if (!linkedInTransaction) {
       const recovered = await prisma.deploymentRun.updateMany({
-        where: { id: existing.id, teamId: existing.teamId, commandRequestId: null, status: "PENDING", AND: deploymentRunTeamWhere(session) },
+        where: { id: existing.id, teamId: existing.teamId, commandRequestId: null, status: "PENDING", AND: teamWhere(session) },
         data: { commandRequestId: command.id, status: command.status === "PENDING_APPROVAL" ? "PENDING" : "RUNNING", completedAt: null, errorMessage: null },
       });
       if (!recovered.count) throw new NotFoundError(t("backend.deployment.deploymentRunNotFound"));
     }
-    const recoveredRun = await prisma.deploymentRun.findFirst({ where: { id: existing.id, ...deploymentRunTeamWhere(session) } });
+    const recoveredRun = await prisma.deploymentRun.findFirst({ where: { id: existing.id, ...teamWhere(session) } });
     if (!recoveredRun) throw new NotFoundError(t("backend.deployment.deploymentRunNotFound"));
     return recoveredRun;
   }

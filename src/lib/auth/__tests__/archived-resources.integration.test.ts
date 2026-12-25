@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { expect, it } from "vitest";
 import { prisma } from "@/lib/db";
-import { imageTeamWhere, playbookTeamWhere, rawActiveCustomerScope, type TeamSession } from "../team-scope";
+import { activeCustomerTeamWhere, imageTeamWhere, rawActiveCustomerScope, type TeamSession } from "../team-scope";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 it.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("hides archived tickets and billing data until the customer is restored", async () => {
@@ -57,7 +57,7 @@ it.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("excludes archived
     for (const [session, visible] of [[global, [live, legacy]], [{ ...global, currentTeamId: archived }, []], [{ ...global, currentTeamId: live }, [live]]] as const) {
       const expected = [...visible].sort();
       const images = await tx.imageUpload.findMany({ where: { id: { in: ids }, ...imageTeamWhere(session) }, select: { id: true } });
-      const playbooks = await tx.playbook.findMany({ where: { id: { in: ids }, ...playbookTeamWhere(session) }, select: { id: true } });
+      const playbooks = await tx.playbook.findMany({ where: { id: { in: ids }, ...activeCustomerTeamWhere(session) }, select: { id: true } });
       const raw = await tx.$queryRaw<Array<{ id: string }>>`SELECT i.id FROM image_uploads i
         WHERE i."userId" = ${userId} AND ${rawActiveCustomerScope(session, Prisma.sql`i."teamId"`)}`;
       for (const rows of [images, playbooks, raw]) expect(rows.map(row => row.id).sort()).toEqual(expected);

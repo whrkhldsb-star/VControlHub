@@ -1,7 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { firstRunFailures } from "@/lib/command";
 import { auditUserAction } from "@/lib/auth/audit-log";
-import { liveCustomerRowsWhere, playbookTeamWhere, rawActiveCustomerScope, type TeamSession } from "@/lib/auth/team-scope";
+import { liveCustomerRowsWhere, activeCustomerTeamWhere, rawActiveCustomerScope, type TeamSession } from "@/lib/auth/team-scope";
 import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
 import { toJsonValue } from "@/lib/db/json";
@@ -84,7 +84,7 @@ async function projectRuns(rows: RawPlaybookRun[], session?: TeamSession): Promi
 }
 
 export async function getPlaybookRun(id: string, session: TeamSession): Promise<PlaybookRunRecord | null> {
-  const scope = playbookTeamWhere(session);
+  const scope = activeCustomerTeamWhere(session);
   const row = await prisma.playbookRun.findFirst({ where: { AND: [{ id }, scope, { playbook: scope }] } });
   if (!row) return null;
   const [run] = await projectRuns([row], session);
@@ -101,7 +101,7 @@ export async function listPlaybookRuns(
     if (!playbook) throw new NotFoundError(t("backend.playbook.notFound"));
   }
   const rows = await prisma.playbookRun.findMany({
-    where: { playbookId, ...(session ? playbookTeamWhere(session) : liveCustomerRowsWhere()), playbook: session ? playbookTeamWhere(session) : liveCustomerRowsWhere() },
+    where: { playbookId, ...(session ? activeCustomerTeamWhere(session) : liveCustomerRowsWhere()), playbook: session ? activeCustomerTeamWhere(session) : liveCustomerRowsWhere() },
     orderBy: { createdAt: "desc" },
     take: 50,
   });
@@ -132,7 +132,7 @@ export async function listRecentPlaybookRunsForPlaybooks(
   const rows = await prisma.playbookRun.findMany({
     where: {
       id: { in: ranked.map((row) => row.id) },
-      ...(session ? playbookTeamWhere(session) : liveCustomerRowsWhere()),
+      ...(session ? activeCustomerTeamWhere(session) : liveCustomerRowsWhere()),
     },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
   });
@@ -165,7 +165,7 @@ export async function runPlaybook(input: {
   // caller's current one (a platform administrator can queue across customers).
   let auditTeamId: string | null = null;
   try {
-    const scope = input.session ? playbookTeamWhere(input.session) : liveCustomerRowsWhere();
+    const scope = input.session ? activeCustomerTeamWhere(input.session) : liveCustomerRowsWhere();
     const playbook = await prisma.playbook.findFirst({
       where: { id: input.playbookId, ...scope },
     });
@@ -244,7 +244,7 @@ export async function cancelPlaybookRun(input: {
   runId: string;
   session: TeamSession;
 }): Promise<PlaybookRunRecord> {
-  const scope = playbookTeamWhere(input.session);
+  const scope = activeCustomerTeamWhere(input.session);
   const where = { AND: [{ id: input.runId, playbookId: input.playbookId }, scope, { playbook: scope }] };
   const row = await prisma.playbookRun.findFirst({ where });
   if (!row) throw new NotFoundError(t("backend.playbook.runNotFound"));

@@ -29,10 +29,9 @@ import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { SessionPayload } from "@/lib/auth/session";
 import {
   activeCustomerTeamWhere,
-  deploymentRunTeamWhere,
+  teamWhere,
   isGlobalTeamManager,
   serverTeamWhere,
-  teamWhere,
 } from "@/lib/auth/team-scope";
 import { isOutcomeUnknown } from "@/lib/command/dispatch-evidence";
 import { maskCommandOutput } from "@/lib/command/output-masker";
@@ -173,7 +172,7 @@ export async function getAuditEvidenceChain(
     canReadDeploys
       ? prisma.deploymentRun.findMany({
           where: {
-            AND: [deploymentRunTeamWhere(session), { commandRequestId: request.id }],
+            AND: [teamWhere(session), { commandRequestId: request.id }],
           },
           orderBy: { createdAt: "asc" },
           take: 20,
@@ -190,7 +189,7 @@ export async function getAuditEvidenceChain(
       ? prisma.deploymentRollbackRun.findMany({
           where: {
             AND: [
-              { sourceRun: deploymentRunTeamWhere(session) },
+              { sourceRun: teamWhere(session) },
               { commandRequestId: request.id },
             ],
           },

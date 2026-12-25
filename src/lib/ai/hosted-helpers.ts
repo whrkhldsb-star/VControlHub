@@ -5,7 +5,7 @@ import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { KnowledgeBudget } from "./knowledge";
 import type { Permission } from "@/lib/auth/rbac";
 import type { SessionPayload } from "@/lib/auth/session";
-import { playbookTeamWhere, seesAllCustomers, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere, seesAllCustomers, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { BusinessError } from "@/lib/errors";
@@ -210,7 +210,7 @@ export async function resolveServerId(args: Record<string, unknown>, session: Ho
 export async function resolvePlaybookId(args: Record<string, unknown>, session: HostedActionSession) {
   // Strict: the assistant resolves a playbook in order to run it, and a
   // `teamId: null` playbook replays frozen server ids the caller may not own.
-  const teamFilter = playbookTeamWhere(sessionForTeamScope(session)!);
+  const teamFilter = activeCustomerTeamWhere(sessionForTeamScope(session)!);
   const explicitId = typeof args.playbookId === "string" ? args.playbookId.trim() : "";
   if (explicitId) {
     return prisma.playbook.findFirst({ where: { id: explicitId, ...teamFilter }, select: { id: true, name: true, steps: true, enabled: true, teamId: true, chainRetry: true } });

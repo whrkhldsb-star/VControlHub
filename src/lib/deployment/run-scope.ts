@@ -1,6 +1,6 @@
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { SessionPayload } from "@/lib/auth/session";
-import { deploymentRunTeamWhere, serverTeamWhere } from "@/lib/auth/team-scope";
+import { teamWhere, serverTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { ValidationError } from "@/lib/errors";
 import { apiCopy } from "@/lib/i18n/api-copy";
@@ -20,7 +20,7 @@ export type SessionScope = Pick<SessionPayload, "userId" | "roles" | "currentTea
  */
 export async function getDeploymentRunForSession(id: string, session: SessionScope) {
   return prisma.deploymentRun.findFirst({
-    where: { id, ...deploymentRunTeamWhere(session) },
+    where: { id, ...teamWhere(session) },
     include: { snapshot: true, template: true, commandRequest: { select: { status: true } } },
   });
 }

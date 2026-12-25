@@ -1,4 +1,4 @@
-import { commandRequestTeamWhere, serverTeamWhere } from "@/lib/auth/team-scope";
+import { teamWhere, serverTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { BusinessError, ConflictError, ForbiddenError, NotFoundError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
@@ -33,7 +33,7 @@ export async function reviewCommandRequest(
       id: payload.commandRequestId,
       // Quarantine null-team requests: a team user must not approve/reject
       // another team's (or unassigned legacy) request.
-      ...(session ? commandRequestTeamWhere(session) : {}),
+      ...(session ? teamWhere(session) : {}),
     },
   });
 
@@ -118,7 +118,7 @@ export async function reviewCommandRequest(
         id: payload.commandRequestId,
         status: "PENDING_APPROVAL",
         ...(reviewTargetScope ? { targets: { every: reviewTargetScope } } : {}),
-        ...(session ? commandRequestTeamWhere(session) : {}),
+        ...(session ? teamWhere(session) : {}),
       },
       data: payload.approved
         ? { status: nextStatus, decisionSource: reviewDecisionSource }
@@ -236,7 +236,7 @@ export async function listRequestsRequiringIndividualReview(
   const flagged = new Set<string>();
   if (ids.length === 0) return flagged;
   const rows = await prisma.commandRequest.findMany({
-    where: { id: { in: ids }, ...(session ? commandRequestTeamWhere(session) : {}) },
+    where: { id: { in: ids }, ...(session ? teamWhere(session) : {}) },
     select: {
       id: true, teamId: true, idempotencyKey: true, riskLevel: true, command: true,
       targets: { select: { server: { select: { operatingSystem: true } } } },

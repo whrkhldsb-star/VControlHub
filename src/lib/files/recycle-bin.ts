@@ -2,7 +2,7 @@ import { serializeBigInt } from "@/lib/format/bigint-json";
 import { pageCount } from "@/lib/http/pagination";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
-import { rawTeamScope, storageNodeTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
+import { rawTeamScope, teamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { getReadableStorageScope, readableStorageScopeSql, readableStorageScopeWhere, recycledDisplayPaths, type ReadableStorageScope } from "@/lib/storage";
 
@@ -54,7 +54,7 @@ function recycleBinRootsSql(session: TeamSession, scope: ReadableStorageScope | 
 function recycleBinWhere(session: TeamSession, scope: ReadableStorageScope | null, nodeId?: string) {
   return {
     isDeleted: true,
-    storageNode: storageNodeTeamWhere(session),
+    storageNode: teamWhere(session),
     ...(nodeId ? { storageNodeId: nodeId } : {}),
     ...(scope === null ? {} : readableStorageScopeWhere(scope)),
   };

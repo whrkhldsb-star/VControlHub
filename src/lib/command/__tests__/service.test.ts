@@ -1506,7 +1506,7 @@ describe("command service execution flow", () => {
       ),
     ).rejects.toThrow(/Idempotency|幂等/);
 
-    // commandRequestTeamWhere quarantines null-team rows: an operator scoped to
+    // teamWhere quarantines null-team rows: an operator scoped to
     // team_a replays only team_a's requests, never shared/null-team ones.
     expect(mockPrisma.commandRequest.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -1607,7 +1607,7 @@ describe("command service execution flow", () => {
     expect(mockPrisma.commandApproval.create).not.toHaveBeenCalled();
   });
 
-  it("quarantines cancel/review loads with commandRequestTeamWhere when session is provided", async () => {
+  it("quarantines cancel/review loads with teamWhere when session is provided", async () => {
     mockPrisma.commandRequest.findFirst.mockReset();
     mockPrisma.commandRequest.findFirst.mockResolvedValue(null);
 

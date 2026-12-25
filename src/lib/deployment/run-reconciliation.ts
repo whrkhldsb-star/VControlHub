@@ -1,5 +1,5 @@
 import type { CommandRequestStatus, Prisma } from "@prisma/client";
-import { deploymentRunTeamWhere } from "@/lib/auth/team-scope";
+import { teamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { ConflictError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
@@ -161,7 +161,7 @@ async function persistResolvedDeploymentRunStatus<
 export async function listDeploymentRuns(session: SessionScope,
   pagination?: { skip?: number; take?: number; id?: string }) {
   const page = () => prisma.deploymentRun.findMany({
-    where: { ...deploymentRunTeamWhere(session), ...(pagination?.id !== undefined && { id: pagination.id }) },
+    where: { ...teamWhere(session), ...(pagination?.id !== undefined && { id: pagination.id }) },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     ...(pagination?.skip ? { skip: pagination.skip } : {}),
     take: pagination?.take ?? 100,

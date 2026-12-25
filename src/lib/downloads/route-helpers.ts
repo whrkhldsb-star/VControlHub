@@ -1,5 +1,5 @@
 import type { SessionPayload } from "@/lib/auth/session";
-import { serverTeamWhere, teamAccessFilter } from "@/lib/auth/team-scope";
+import { serverTeamWhere, teamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { ForbiddenError, NotFoundError } from "@/lib/errors";
 import { t, type Locale } from "@/lib/i18n/service-translations";
@@ -141,7 +141,7 @@ export async function canAccessDownloadTask(input: {
 /** Both control and cancellation require connect access to the server and a grant on the selected drive. */
 export async function requireDownloadTask(session: SessionPayload, taskId: string, operation: "write" | "delete", locale: Locale) {
   const row = await prisma.downloadTask.findFirst({
-    where: { id: taskId, ...(teamAccessFilter(session) ?? {}), server: serverTeamWhere(session, "connect") },
+    where: { id: taskId, ...teamWhere(session), server: serverTeamWhere(session, "connect") },
     include: { server: { include: { sshKey: true, storageNode: true, agentFileShares: { select: { node: true } } } } },
   });
   if (!row) throw new NotFoundError(t("apiDownloads.taskNotFound", locale));

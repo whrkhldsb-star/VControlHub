@@ -1,5 +1,5 @@
 import type { Prisma } from "@prisma/client";
-import { isGlobalTeamManager, playbookTeamWhere, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
+import { isGlobalTeamManager, activeCustomerTeamWhere, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { prisma } from "@/lib/db";
 import { SERVICE_CATALOG } from "@/lib/quick-service/catalog";
@@ -54,7 +54,7 @@ export async function searchGlobal(session: TeamSession, { q, limit: take }: { q
 				AND: [
 					// Strict, matching the playbook service: search must not hand a
 					// `teamId: null` playbook id to a tenant that cannot run it.
-					playbookTeamWhere(session),
+					activeCustomerTeamWhere(session),
 					{
 						OR: [
 							{ name: contains },

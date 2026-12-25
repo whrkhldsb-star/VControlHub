@@ -2,7 +2,7 @@ import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { createHash } from "node:crypto";
 
 import type { SessionPayload } from "@/lib/auth/session";
-import { storageNodeTeamWhere } from "@/lib/auth/team-scope";
+import { teamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import {
   BusinessError,
@@ -97,7 +97,7 @@ export async function loadNode(
   // is a security root, so WebDAV mounting must not reach another tenant's
   // legacy node by id even before requireAccess runs.
   const node = await prisma.storageNode.findFirst({
-    where: { id: storageNodeId, ...storageNodeTeamWhere(session) },
+    where: { id: storageNodeId, ...teamWhere(session) },
     select: { ...storageFileNodeSelect, name: true },
   });
   if (!node) {

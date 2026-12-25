@@ -695,7 +695,7 @@ describe("playbook service", () => {
   });
 
   it("quarantines a null-team playbook instead of exposing it to every tenant", async () => {
-    // `playbookTeamWhere` is strict: a `teamId: null` playbook replays frozen
+    // `activeCustomerTeamWhere` is strict: a `teamId: null` playbook replays frozen
     // server ids that the caller may not own, and `runPlaybook` does not
     // re-check the steps, so it must not be readable/runnable by an arbitrary
     // tenant the way the loose `teamWhere` (`OR: [team, null]`) allowed.

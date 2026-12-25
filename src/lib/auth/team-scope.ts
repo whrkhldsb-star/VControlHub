@@ -140,28 +140,6 @@ export function serverOriginData(session: Partial<Pick<TeamSession, "userId" | "
 	return { origin: byCustomer ? "CUSTOMER" : "PLATFORM", addedById: session.userId ?? null } as const;
 }
 
-/** Command requests carry the command text and target-server refs — a security
- * root like the servers they run against. A null teamId is quarantined legacy
- * data (only global managers may read/cancel/approve it), never a shared request
- * every tenant can see. Mirrors {@link serverTeamWhere}. */
-export const commandRequestTeamWhere = teamWhere;
-
-/** A sync job binds two servers plus paths and can be executed on demand
- * (rsync, optionally with --delete). Reading one hydrates both servers together
- * with their SSH keys. A null teamId is quarantined legacy data, never a job
- * every tenant may read or run. Mirrors {@link serverTeamWhere}. */
-export const syncJobTeamWhere = teamWhere;
-
-/** A deployment run carries the rendered command text, its rollback snapshot and
- * the ids of the VPS it targets — and `createDeploymentRollbackRun` turns one back
- * into an executable command request. A null teamId is quarantined legacy data,
- * not a run every tenant may read or roll back. Mirrors {@link serverTeamWhere}. */
-export const deploymentRunTeamWhere = teamWhere;
-
-/** A playbook contains executable server references. Null-team legacy
- * playbooks stay quarantined to platform administrators. */
-export const playbookTeamWhere = activeCustomerTeamWhere;
-
 /** Image uploads are private by default. A null teamId is legacy data owned by
  * its uploader, not a shared image library visible to every tenant manager. */
 export function imageTeamWhere(session: TeamSession): Prisma.ImageUploadWhereInput {
@@ -175,19 +153,6 @@ export function rawActiveCustomerScope(session: TeamSession, teamColumn: Prisma.
 	return Prisma.sql`(${rawTeamScope(session, teamColumn)}) AND NOT EXISTS
 		(SELECT 1 FROM teams owner WHERE owner.id = ${teamColumn} AND owner."deletedAt" IS NOT NULL)`;
 }
-
-/** A storage node is a file-data security root: it carries the SFTP/WebDAV
- * backing credentials and every byte the hub can read or write on it. A null
- * teamId is quarantined legacy data that only a platform administrator viewing
- * all customers may open, upload to or share. Mirrors {@link serverTeamWhere}
- * and the share-link service's node filter. */
-export const storageNodeTeamWhere = teamWhere;
-
-/** A share link publishes a storage path on a node (and its access logs expose
- * downloader IPs/UAs). A null teamId is quarantined legacy data: no customer
- * may list, read access analytics for, or revoke an unassigned link. Mirrors
- * {@link serverTeamWhere}. */
-export const shareLinkTeamWhere = teamWhere;
 
 /**
  * Prisma `where` for listing users in the directory UI/API.
@@ -266,15 +231,4 @@ export async function teamCreateDataForServers(session: TeamSession, serverIds: 
 		if (owners.length === 1 && owners[0]!.teamId) return { teamId: owners[0]!.teamId };
 	}
 	return teamCreateData(session);
-}
-
-/**
- * Quarantine check: if a user tries to access a specific record by id,
- * this returns an additional `where` fragment to ensure the record
- * belongs to their team. Returns `undefined` if no team filter applies.
- */
-export function teamAccessFilter(
-	session: TeamSession,
-): Record<string, unknown> | undefined {
-	return seesAllCustomers(session) ? undefined : teamWhere(session);
 }

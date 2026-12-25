@@ -14,7 +14,7 @@ vi.mock("@/lib/auth/authorization", () => ({
 }));
 vi.mock("@/lib/auth/team-scope", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/auth/team-scope")>()),
-  commandRequestTeamWhere: () => ({}),
+  teamWhere: () => ({}),
 }));
 
 const { cancelCommandRequest } = await import("../service-requests");

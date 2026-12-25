@@ -21,17 +21,13 @@ vi.mock("@/lib/db", () => ({
 vi.mock("@/lib/i18n/service-translations", () => ({ t: (key: string) => key }));
 
 const {
+  activeCustomerTeamWhere,
   assertUserInActorScope,
-  commandRequestTeamWhere,
-  deploymentRunTeamWhere,
   imageTeamWhere,
   isGlobalTeamManager,
-  playbookTeamWhere,
   serverOriginData,
   serverProfileTeamWhere,
   serverTeamWhere,
-  syncJobTeamWhere,
-  teamAccessFilter,
   teamCreateData,
   teamCreateDataForServers,
   teamWhere,
@@ -46,10 +42,8 @@ const TEAMLESS: TeamSession = { userId: "u_free", roles: ["operator"], currentTe
 
 const STRICT_HELPERS = [
   ["serverTeamWhere", serverTeamWhere],
-  ["commandRequestTeamWhere", commandRequestTeamWhere],
-  ["syncJobTeamWhere", syncJobTeamWhere],
-  ["deploymentRunTeamWhere", deploymentRunTeamWhere],
-  ["playbookTeamWhere", playbookTeamWhere],
+  ["teamWhere", teamWhere],
+  ["activeCustomerTeamWhere", activeCustomerTeamWhere],
   ["imageTeamWhere", imageTeamWhere],
 ] as const;
 
@@ -91,7 +85,7 @@ describe("security-root helpers (strict: null teamId is quarantined)", () => {
   for (const [name, helper] of STRICT_HELPERS) {
     describe(name, () => {
       it("applies no filter for an administrator viewing all customers", () => {
-        expect(helper(ADMIN)).toEqual(["serverTeamWhere", "playbookTeamWhere", "imageTeamWhere"].includes(name) ? { team: { isNot: { deletedAt: { not: null } } } } : {});
+        expect(helper(ADMIN)).toEqual(["serverTeamWhere", "activeCustomerTeamWhere", "imageTeamWhere"].includes(name) ? { team: { isNot: { deletedAt: { not: null } } } } : {});
       });
 
       it("scopes an administrator to the selected customer without per-user narrowing", () => {
@@ -104,7 +98,7 @@ describe("security-root helpers (strict: null teamId is quarantined)", () => {
             { userAccess: { none: { userId: MEMBER.userId } } },
             { userAccess: { some: { userId: MEMBER.userId, canRead: true } } },
           ] }] });
-        } else if (name === "playbookTeamWhere" || name === "imageTeamWhere") {
+        } else if (name === "activeCustomerTeamWhere" || name === "imageTeamWhere") {
           expect(helper(MEMBER)).toEqual({ teamId: "team_a", team: { deletedAt: null } });
         } else {
           expect(helper(MEMBER)).toEqual({ teamId: "team_a" });
@@ -253,18 +247,5 @@ describe("teamCreateDataForServers", () => {
     customer("team_b");
     await expect(teamCreateDataForServers({ ...MEMBER, currentTeamId: null }, ["s1"])).rejects.toThrow("backend.team.activeTeamRequired");
     expect(mocks.serverFindMany).not.toHaveBeenCalled();
-  });
-});
-
-describe("teamAccessFilter", () => {
-  it("returns undefined — not {} — for a global manager", () => {
-    // Callers spread this conditionally; {} and undefined are not interchangeable
-    // at every call site, so the distinction is load-bearing.
-    expect(teamAccessFilter(ADMIN)).toBeUndefined();
-  });
-
-  it("mirrors teamWhere for everyone else", () => {
-    expect(teamAccessFilter(MEMBER)).toEqual(teamWhere(MEMBER));
-    expect(teamAccessFilter(TEAMLESS)).toEqual(teamWhere(TEAMLESS));
   });
 });

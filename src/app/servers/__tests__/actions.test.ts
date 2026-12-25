@@ -56,7 +56,6 @@ vi.mock("@/lib/auth/team-scope", () => ({
   serverProfileTeamWhere: (session: unknown) => serverTeamWhereMock(session, "manage"),
   isGlobalTeamManager: vi.fn(() => true),
   teamCreateData: vi.fn(() => ({})),
-  teamAccessFilter: vi.fn(() => undefined),
 }));
 
 vi.mock("@/lib/server/service", () => ({

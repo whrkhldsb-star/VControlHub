@@ -1,6 +1,6 @@
 import type { CommandOrigin, CommandRequestStatus, Prisma } from "@prisma/client";
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import { commandRequestTeamWhere, isGlobalTeamManager, serverTeamWhere } from "@/lib/auth/team-scope";
+import { teamWhere, isGlobalTeamManager, serverTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { createdBeforeCursor } from "@/lib/http/page-cursor";
@@ -42,8 +42,8 @@ export async function listCommandRequestPage(
   options?: CommandRequestListOptions,
 ) {
   // Quarantine null-team requests from team-user lists (command text + targets
-  // are a security root); global managers still see all via commandRequestTeamWhere.
-  const baseTeamWhere: Prisma.CommandRequestWhereInput = session ? { ...commandRequestTeamWhere(session) } : {};
+  // are a security root); global managers still see all via teamWhere.
+  const baseTeamWhere: Prisma.CommandRequestWhereInput = session ? { ...teamWhere(session) } : {};
   const extraClauses: Prisma.CommandRequestWhereInput[] = [];
   if (options?.origin) {
     extraClauses.push({ origin: options.origin });
@@ -153,7 +153,7 @@ export async function getCommandRequestForViewer(session: CommandSessionScope, i
   const row = await prisma.commandRequest.findFirst({
     where: {
       id: trimmed,
-      ...commandRequestTeamWhere(session),
+      ...teamWhere(session),
     },
     include,
   });
@@ -196,7 +196,7 @@ function streamTail(text: string | null | undefined, truncated: boolean | undefi
 
 /**
  * Safe API serializer for GET /api/commands/[id] and /commands?fromRequestId=:
- * - Enforces commandRequestTeamWhere + canReadCommandBody against the text's owner (resolveCommandBodyOwners: the
+ * - Enforces teamWhere + canReadCommandBody against the text's owner (resolveCommandBodyOwners: the
  *   deployment author for a rollback someone else started), not merely the requester.
  * - Masks `command: ""` + `commandHidden: true` and omits logs/outputs for non-owner, non-approver viewers.
  * - Enriches authorized viewers with bounded, secret-masked per-target stdout/stderr + exitCode, saying when the

@@ -1,6 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import { playbookTeamWhere, serverTeamWhere } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere, serverTeamWhere } from "@/lib/auth/team-scope";
 import { classifyCommandRiskForTargets, maxRiskLevel, type CommandRiskLevel } from "@/lib/command/risk-classifier";
 import { lockForTransaction } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
@@ -149,7 +149,7 @@ async function queueReviewedPlaybook(card: ReviewedPlaybookCard, actor: HostedAc
     await lockForTransaction(tx, "playbook-lifecycle", playbookId);
     await tx.$queryRaw`SELECT id FROM playbooks WHERE id = ${playbookId} FOR SHARE`;
     const playbook = await tx.playbook.findFirst({
-      where: { id: playbookId, enabled: true, ...playbookTeamWhere(session) },
+      where: { id: playbookId, enabled: true, ...activeCustomerTeamWhere(session) },
       select: { id: true, name: true, steps: true, chainRetry: true, createdById: true, teamId: true },
     });
     if (!playbook || !Array.isArray(playbook.steps)) throw new BusinessError(t("backend.ai.automationProposalChanged"));

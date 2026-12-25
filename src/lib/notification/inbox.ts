@@ -1,5 +1,5 @@
 import { Prisma } from "@prisma/client";
-import { commandRequestTeamWhere, isGlobalTeamManager, rawServerScope, type TeamSession } from "@/lib/auth/team-scope";
+import { teamWhere, isGlobalTeamManager, rawServerScope, type TeamSession } from "@/lib/auth/team-scope";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { loadApiTokenOwnerSession } from "@/lib/auth/owner-session";
 import { isCommandDerivedTitle, canViewerReadCommandBody, resolveCommandBodyOwners } from "@/lib/audit/command-title";
@@ -148,7 +148,7 @@ export async function projectInboxRows<R extends StoredNotification>(rows: R[], 
 	const ids = [...new Set(rows.flatMap(r => requestId(r) ?? []))];
 	const live = ids.length ? await loadApiTokenOwnerSession(session.userId, undefined, db) : null;
 	const commands = live && sessionHasPermission(live, "command:read") && sessionHasPermission(session, "command:read") ? await db.commandRequest.findMany({
-		where: { id: { in: ids }, AND: [commandRequestTeamWhere(session), commandRequestTeamWhere(live)] },
+		where: { id: { in: ids }, AND: [teamWhere(session), teamWhere(live)] },
 		select: { id: true, title: true, command: true, requesterId: true, teamId: true, origin: true, idempotencyKey: true },
 	}) : [];
 	const byId = new Map(commands.map(row => [row.id, row]));

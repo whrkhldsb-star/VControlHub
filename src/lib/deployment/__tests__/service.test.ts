@@ -4,7 +4,7 @@ import { renderDeploymentCommand } from "../variables";
 import type { RoleKey } from "@/lib/auth/rbac";
 import type { SessionScope } from "../service";
 
-const { mockPrisma, mockTeamWhere, mockDeploymentRunTeamWhere, mockTeamCreateData } = vi.hoisted(() => ({
+const { mockPrisma, mockTeamWhere, mockTeamCreateData } = vi.hoisted(() => ({
   mockPrisma: {
     commandTemplate: { findUnique: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), count: vi.fn(), create: vi.fn(), createMany: vi.fn() },
     deploymentRun: { create: vi.fn(), update: vi.fn(), updateMany: vi.fn(), findMany: vi.fn(), findUnique: vi.fn(), findFirst: vi.fn() },
@@ -16,7 +16,6 @@ const { mockPrisma, mockTeamWhere, mockDeploymentRunTeamWhere, mockTeamCreateDat
     $transaction: vi.fn(),
   },
   mockTeamWhere: vi.fn(),
-  mockDeploymentRunTeamWhere: vi.fn(),
   mockTeamCreateData: vi.fn(),
 }));
 
@@ -29,7 +28,6 @@ vi.mock("@/lib/command-template/service", async () => {
 vi.mock("@/lib/auth/team-scope", async importOriginal => ({
   ...await importOriginal<typeof import("@/lib/auth/team-scope")>(),
   teamWhere: mockTeamWhere,
-  deploymentRunTeamWhere: mockDeploymentRunTeamWhere,
   teamCreateDataForServers: mockTeamCreateData,
   isGlobalTeamManager: (session: { roles?: string[] }) => session.roles?.includes("admin") ?? false,
 }));
@@ -49,8 +47,7 @@ const PLATFORM: SessionScope = { userId: "u1", roles: ["admin"] as RoleKey[], cu
 describe("deployment service", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockTeamWhere.mockReturnValue({ teamId: "team_a" });
-    mockDeploymentRunTeamWhere.mockImplementation((session: SessionScope) => (session.currentTeamId ? { teamId: session.currentTeamId } : {}));
+    mockTeamWhere.mockImplementation((session: SessionScope) => (session.currentTeamId ? { teamId: session.currentTeamId } : {}));
     mockTeamCreateData.mockImplementation((session: SessionScope) => (session.currentTeamId ? { teamId: session.currentTeamId } : {}));
     mockPrisma.$transaction.mockImplementation(async (callback: (tx: typeof mockPrisma) => unknown) => callback(mockPrisma));
     mockPrisma.server.findMany.mockImplementation(async ({ where }: { where: { id: { in: string[] } } }) =>
@@ -622,7 +619,7 @@ describe("deployment service", () => {
       createDeploymentRollbackRun({ sourceRunId: "foreign_dep", requesterId: "u1" }, teamSession),
     ).rejects.toMatchObject({ name: "NotFoundError" });
 
-    expect(mockDeploymentRunTeamWhere).toHaveBeenCalledWith(teamSession);
+    expect(mockTeamWhere).toHaveBeenCalledWith(teamSession);
     expect(mockPrisma.deploymentRun.findFirst).toHaveBeenCalledWith({
       where: { id: "foreign_dep", teamId: "team_a" },
       include: { snapshot: true, template: true, commandRequest: { select: { status: true } } },
@@ -714,7 +711,7 @@ describe("deployment service", () => {
 
     await listDeploymentRuns(teamSession);
 
-    expect(mockDeploymentRunTeamWhere).toHaveBeenCalledWith(teamSession);
+    expect(mockTeamWhere).toHaveBeenCalledWith(teamSession);
     expect(mockPrisma.deploymentRun.findMany).toHaveBeenCalledWith({
       where: { teamId: "team_a" },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
