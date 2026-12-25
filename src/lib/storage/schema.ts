@@ -1,3 +1,4 @@
+import { completeWebdavConfigSchema, webdavConfigSchema } from "./webdav-config";
 import { z } from "zod";
 import { firstSchemaSentence } from "@/lib/i18n/schema-copy";
 import { ValidationError } from "@/lib/errors";
@@ -24,30 +25,6 @@ const publicBaseUrlSchema = z
       ctx.addIssue({ code: "custom", message: result.error });
     }
   });
-
-export const webdavConfigSchema = z.object({
-  url: z.string().trim().max(2048).refine((value) => {
-    try {
-      const url = new URL(value);
-      return /^https:\/\//i.test(value) && url.protocol === "https:" && Boolean(url.hostname)
-        && !url.username && !url.password && !url.search && !url.hash
-        && !/[\\\s\u0000-\u001f\u007f]/.test(value);
-    } catch { return false; }
-  }, "WebDAV requires an HTTPS URL without embedded credentials, query or fragment"),
-  authType: z.enum(["basic", "bearer"]),
-  username: z.string().trim().max(255).optional(),
-  password: z.string().max(4096).optional(),
-  token: z.string().max(8192).refine((value) => !/[\r\n]/.test(value), "Invalid bearer token").optional(),
-}).strict();
-
-export const completeWebdavConfigSchema = webdavConfigSchema.superRefine((value, ctx) => {
-  if (value.authType === "basic" && (!value.username || !value.password)) {
-    ctx.addIssue({ code: "custom", message: "WebDAV basic authentication requires username and password" });
-  }
-  if (value.authType === "bearer" && !value.token?.trim()) {
-    ctx.addIssue({ code: "custom", message: "WebDAV bearer authentication requires a token" });
-  }
-});
 
 function validateWebdavBoundary(value: { driver?: StorageDriverName; serverId?: string | null; directAccessMode?: string; publicBaseUrl?: string; webdavConfig?: unknown }, ctx: z.RefinementCtx) {
   if (!value.driver) return;

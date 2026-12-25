@@ -1,7 +1,8 @@
 import { decrypt, encrypt } from "@/lib/crypto/service";
 import { ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
-import { completeWebdavConfigSchema, webdavConfigSchema, type UpdateStorageNodeInput } from "./schema";
+import { completeWebdavConfigSchema, parseSavedWebdavConfig } from "./webdav-config";
+import type { UpdateStorageNodeInput } from "./schema";
 
 export const STORAGE_NODE_SERVER_INCLUDE = {
   agentFileShare: { select: { serverId: true, seenAt: true, writable: true } },
@@ -19,8 +20,11 @@ export const STORAGE_NODE_SERVER_INCLUDE = {
 
 function readWebdavConfig(ciphertext?: string | null) {
   if (!ciphertext) return undefined;
-  try { return webdavConfigSchema.parse(JSON.parse(decrypt(ciphertext))); }
-  catch { throw new ValidationError(t("backend.webdav.configurationInvalid")); }
+  try {
+    const saved = parseSavedWebdavConfig(JSON.parse(decrypt(ciphertext)));
+    if (saved.success) return saved.data;
+  } catch { /* A damaged encrypted value has the same public error as an invalid configuration. */ }
+  throw new ValidationError(t("backend.webdav.configurationInvalid"));
 }
 
 export function publicWebdavConfig(ciphertext?: string | null) {

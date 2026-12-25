@@ -12,6 +12,7 @@ Outside this domain, import server operations from `@/lib/storage` and browser-s
 |---|---|
 | `path-utils.ts`, `managed-path.ts`, `open-local-file.ts` | LOCAL path validation and containment; opening a file and checking what was opened |
 | `remote-containment.ts`, `remote-path.ts`, `sftp-node.ts` | SFTP containment, credentials and host-key pin (resolved by `src/lib/ssh/sftp-credentials.ts`), team-scoped node loading |
+| `webdav-config.ts` | Shared WebDAV settings for node edits and the driver. New settings use `url`. Only the same endpoint, authentication method and account can reuse a saved secret. |
 | `agent-file-client.ts`, `agent-file-queue.ts`, `webdav-client.ts` | AGENT and WebDAV clients (`createRemoteStorageClient`) |
 | `drivers/capabilities.ts`, `drivers/index.ts` | Browser-safe driver metadata and the server registry for node-bound `StorageDriver` implementations |
 | `fs-backend.ts`, `file-content.ts` | Backing-object and content entry points, including node loading and download routes |
@@ -101,6 +102,5 @@ Outside this domain, import server operations from `@/lib/storage` and browser-s
 
 ## Known debt (do not copy)
 
-- **Duplicates.** The WebDAV config schemas use `url` in `schema.ts` and `endpoint` in `webdav-credentials.ts`.
 - **Misleading name.** `src/app/api/storage/local/route.ts` serves all four drivers.
 - **Files over 500 lines** are capped by `size.oversizedFiles` in `scripts/arch-check-baseline.json`.
