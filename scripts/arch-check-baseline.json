@@ -46,7 +46,7 @@
     "layers.privateDomainImports": {
       "title": "imports bypassing declared domain entry points (per caller and target)",
       "gate": "capped",
-      "value": 262,
+      "value": 261,
       "items": {
         "src/app/api/agent/v1/files/route.ts -> src/lib/storage/agent-file-queue.ts": 1,
         "src/app/api/backups/offsite/dry-run/route.ts -> src/lib/storage/offsite/dry-run.ts": 1,
@@ -170,7 +170,6 @@
         "src/lib/downloads/execution-worker.ts -> src/lib/storage/access-control.ts": 1,
         "src/lib/downloads/execution-worker.ts -> src/lib/storage/drivers/capabilities.ts": 1,
         "src/lib/downloads/execution.ts -> src/lib/storage/access-control.ts": 1,
-        "src/lib/downloads/publication-lock.ts -> src/lib/storage/file-overwrite-lock.ts": 1,
         "src/lib/downloads/relay-cleanup.ts -> src/lib/storage/agent-file-client.ts": 1,
         "src/lib/downloads/relay-cleanup.ts -> src/lib/storage/drivers/capabilities.ts": 1,
         "src/lib/downloads/relay-cleanup.ts -> src/lib/storage/file-overwrite-lock.ts": 1,

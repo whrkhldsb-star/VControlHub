@@ -37,7 +37,7 @@ const helpers = {
   relativePathFromDownloadTarget: () => "dl/derived.bin",
 };
 vi.mock("@/lib/storage/archive-access", () => ({ assertNotRecycled: vi.fn() }));
-vi.mock("@/lib/downloads/publication-lock", () => ({ lockDownloadPublication: vi.fn(async () => Object.assign(vi.fn(), { assertHeld: vi.fn(), signal: new AbortController().signal })) }));
+vi.mock("@/lib/storage/mutation-lock", () => ({ lockStorageWrite: vi.fn(async () => ({ release: vi.fn(), assertHeld: vi.fn(), signal: new AbortController().signal })) }));
 vi.mock("@/lib/downloads/helpers", () => helpers);
 vi.mock("@/lib/logging", async original => ({
   ...await original<typeof import("@/lib/logging")>(),

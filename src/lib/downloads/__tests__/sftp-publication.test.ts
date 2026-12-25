@@ -28,7 +28,7 @@ vi.mock("@/lib/auth/execution-actor", () => ({
 }));
 vi.mock("@/lib/auth/owner-session", () => ({ loadJobOwnerSession: mocks.owner }));
 vi.mock("../write-capacity", () => ({ downloadWriteCapacity: mocks.capacity }));
-vi.mock("../publication-lock", () => ({ lockDownloadPublication: vi.fn(async () => () => {}) }));
+vi.mock("@/lib/storage/mutation-lock", () => ({ lockStorageWrite: vi.fn(async () => ({ release: async () => {}, assertHeld: () => {} })) }));
 vi.mock("../pinned-publication", () => ({ publishPinnedFile: mocks.open }));
 vi.mock("@/lib/storage/archive-access", () => ({ assertNotRecycled: vi.fn() }));
 vi.mock("@/lib/storage/file-overwrite-lock", () => ({ lockStorageFileOverwrite: vi.fn(async () => () => {}) }));

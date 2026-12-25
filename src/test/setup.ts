@@ -67,8 +67,8 @@ afterEach(async () => {
 
 // The rows a file wrote go with its own database (own-database.ts); only the connections are left to close.
 afterAll(async () => {
-  const opened = globalThis as { __appPrisma__?: { $disconnect(): Promise<void> }; __vcontrolhubAdvisoryLockPool?: { end(): Promise<void> } };
-  await opened.__vcontrolhubAdvisoryLockPool?.end();
-  delete opened.__vcontrolhubAdvisoryLockPool;
+  const opened = globalThis as { __appPrisma__?: { $disconnect(): Promise<void> }; __vcontrolhubLockPools?: Record<string, { end(): Promise<void> }> };
+  await Promise.all(Object.values(opened.__vcontrolhubLockPools ?? {}).map((pool) => pool.end()));
+  delete opened.__vcontrolhubLockPools;
   await opened.__appPrisma__?.$disconnect();
 });

@@ -1,22 +1,11 @@
-import { Pool, type PoolClient } from "pg";
-import { config } from "@/lib/config/env";
+import type { PoolClient } from "pg";
 import { AdvisoryLockBusyError, getLockKeys } from "@/lib/concurrency/advisory-lock";
+import { lockPool } from "@/lib/db/lock-pools";
 import { ConflictError } from "@/lib/errors";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { createLogger } from "@/lib/logging";
 import { storagePathLockIds } from "./file-overwrite-lock";
 import { STORAGE_OPERATION_WAIT_MS, storageOperationLockIds } from "./operation-lock";
-
-let pool: Pool | undefined;
-function storageMutationPool() {
-  if (pool) return pool;
-  const url = new URL(config.db.url);
-  for (const option of ["pool_max", "pool_idle_timeout", "connection_limit"]) url.searchParams.delete(option);
-  pool = new Pool({ connectionString: url.href, max: Math.max(1, Math.min(10, config.db.poolSize)),
-    connectionTimeoutMillis: 10_000, idleTimeoutMillis: config.db.poolIdleTimeoutMs, allowExitOnIdle: true });
-  pool.on("error", error => createLogger("storage:mutation").warn("Storage lock connection lost", { error }));
-  return pool;
-}
 
 export type StorageMutationLockOptions = {
   /** Take the node-wide `storage-quota` lock (only needed when the caller has quota-bearing grants). */
@@ -52,7 +41,7 @@ async function lockStorageMutation(
   const withOperationLock = options.withOperationLock ?? (moveSource !== undefined);
   let client: PoolClient;
   try {
-    client = await storageMutationPool().connect();
+    client = await lockPool("storage").connect();
   } catch (error) {
     throw new AdvisoryLockBusyError("storage-editable", "pool", error);
   }

@@ -21,7 +21,7 @@ vi.mock("@/lib/storage/remote-containment", () => ({ assertRemotePathContained: 
 import { prisma } from "@/lib/db";
 import { receiveAgentHttpDownload } from "../agent-relay";
 import { countServerDownloadDependencies, reconcileTerminalRelay, sweepTerminalRelays } from "../relay-cleanup";
-import { lockDownloadPublication } from "../publication-lock";
+import { lockStorageWrite } from "@/lib/storage";
 import { tryAcquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { downloadHistoryRemovable } from "../transfer-manifest";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
@@ -94,14 +94,14 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("terminal re
 
   it("holds both publication lock namespaces on one backend per node", async () => {
     const nodes = [id + "-one", id + "-two"];
-    const release = await Promise.all(nodes.map(node => lockDownloadPublication(node, "dir/file")));
+    const locks = await Promise.all(nodes.map(node => lockStorageWrite(node, "dir/file")));
     try {
       for (const node of nodes) {
         expect(await tryAcquireAdvisoryLock("storage-quota", node)).toBeNull();
         expect(await tryAcquireAdvisoryLock("storage-editable", node + ":dir")).toBeNull();
         expect(await tryAcquireAdvisoryLock("storage-editable", node + ":dir/file")).toBeNull();
       }
-    } finally { await Promise.all(release.map(unlock => unlock())); }
+    } finally { await Promise.all(locks.map(lock => lock.release())); }
     const lock = await tryAcquireAdvisoryLock("storage-editable", nodes[0] + ":dir/file");
     expect(lock).toBeTypeOf("function");
     await lock?.();

@@ -7,6 +7,7 @@ import { serverTeamWhere, teamWhere, type TeamSession } from "@/lib/auth/team-sc
 import { processAccount } from "@/lib/runtime/platform-paths";
 import { runHealthCheckCommand } from "./command-runner";
 import { unwritableDataDirectories } from "./data-directories";
+import { databaseConnectionRoom } from "./database-connections";
 import { deploymentServiceChecks } from "./deployment-services";
 
 export type SystemHealthStatus = "healthy" | "warning" | "critical";
@@ -80,6 +81,18 @@ async function checkDataDirectories(projectRoot: string): Promise<SystemHealthCh
   };
 }
 
+async function checkDatabaseConnections(): Promise<SystemHealthCheck[]> {
+  // A database that does not answer is the first check's to report.
+  const params = await databaseConnectionRoom().catch(() => null);
+  if (!params) return [];
+  const enough = params.needed <= params.room;
+  return [{
+    id: "database-connections", label: "Database connection limit", status: enough ? "healthy" : "warning",
+    message: `The platform opens up to ${params.needed} connections; PostgreSQL has room for ${params.room}`,
+    params, messageCode: enough ? "healthy" : "warning",
+  }];
+}
+
 export async function collectSystemHealthChecks(options: { projectRoot?: string; session?: TeamSession; platform?: NodeJS.Platform } = {}): Promise<SystemHealthReport> {
   const projectRoot = options.projectRoot ?? process.cwd();
   const checks: SystemHealthCheck[] = [];
@@ -90,6 +103,8 @@ export async function collectSystemHealthChecks(options: { projectRoot?: string;
   } catch (error) {
     checks.push({ id: "database", label: "Database connection", status: "critical", message: "Database is unavailable", detail: sanitizeDetail(error instanceof Error ? error.message : String(error)), messageCode: "critical" });
   }
+
+  checks.push(...await checkDatabaseConnections());
 
   // An administrator who looks at one customer counts that customer's.
   const serverScope = options.session ? serverTeamWhere(options.session) : {};

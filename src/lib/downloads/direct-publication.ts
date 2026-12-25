@@ -3,10 +3,10 @@ import { ConflictError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { logError } from "@/lib/logging";
 import { execRemoteCommand, type buildSshParamsFromServer } from "@/lib/ssh/client";
+import { lockStorageWrite } from "@/lib/storage";
 import { assertNotRecycled } from "@/lib/storage/archive-access";
 import { lockDirectResultBinding } from "./direct-identity";
 import { indexDownloadedFileEntry, relativePathFromDownloadTarget } from "./helpers";
-import { lockDownloadPublication } from "./publication-lock";
 import { buildDirectDownloadStopCommand, publishDirectDownloadCommand } from "./remote-command";
 
 /** READY is only a transfer receipt. Reconciliation and refresh take the same deletion-compatible
@@ -21,10 +21,10 @@ export async function completeDirectDownload(
   const { resolvedFileName: fileName, size } = probe;
   const relative = node && relativePathFromDownloadTarget(node.basePath, task.targetPath, fileName);
   if (!node || !relative) return "skipped";
-  const release = await lockDownloadPublication(node.id, relative);
+  const lock = await lockStorageWrite(node.id, relative);
   try {
     // A staged download is published below, so a file of that name in the recycle bin steps aside for it now.
-    try { await assertNotRecycled(node.id, relative, probe.state === "READY" ? "create" : "write", undefined, undefined, release.assertHeld); }
+    try { await assertNotRecycled(node.id, relative, probe.state === "READY" ? "create" : "write", undefined, undefined, lock.assertHeld); }
     catch (error) {
       if (!(error instanceof ConflictError)) throw error;
       // Terminal refusal: a later restore must not allow a retry to overwrite the saved file.
@@ -41,15 +41,15 @@ export async function completeDirectDownload(
         status: "COMPLETED", fileName, fileSize: size, totalBytes: size, completedBytes: size, progress,
       } });
       if (!won.count) return "skipped";
-      release.assertHeld();
+      lock.assertHeld();
       // Also verify an already-published receipt again under the lock: the first probe
       // may precede a rename, cancellation, or another writer of this destination.
       const command = publishDirectDownloadCommand(task.id, task.targetPath, fileName);
-      const result = await execRemoteCommand({ ...ssh, command, timeout: 10000, signal: release.signal });
+      const result = await execRemoteCommand({ ...ssh, command, timeout: 10000, signal: lock.signal });
       if (result.exitCode !== 0 || result.stdout.trim() !== "PUBLISHED") throw new Error(t("audit.chain.target.outcomeUnknown"));
-      release.assertHeld();
+      lock.assertHeld();
       await indexDownloadedFileEntry({ storageNode: node, targetPath: task.targetPath, fileName, size: BigInt(size), preserveRecycled: true }, tx);
       return "completed";
     }, { timeout: 30_000 });
-  } finally { await release(); }
+  } finally { await lock.release(); }
 }

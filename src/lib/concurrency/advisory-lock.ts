@@ -5,9 +5,9 @@
  * Prisma's pooled $executeRaw calls do not guarantee that property, so each
  * lock holds a PoolClient until its release callback completes.
  */
-import { Pool, type PoolClient } from "pg";
+import type { PoolClient } from "pg";
 
-import { config } from "@/lib/config/env";
+import { lockPool } from "@/lib/db/lock-pools";
 import { isPgPoolTimeout, postgresErrorCode } from "@/lib/errors/adapters";
 import { AppError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
@@ -39,10 +39,6 @@ export class AdvisoryLockBusyError extends AppError {
 
 /** SQLSTATE lock_not_available: the statement was cancelled by `lock_timeout`. */
 const PG_LOCK_NOT_AVAILABLE = "55P03";
-
-type AdvisoryLockGlobal = typeof globalThis & {
-  __vcontrolhubAdvisoryLockPool?: Pool;
-};
 
 export function hashToInt32(s: string): number {
   let h = 0;
@@ -113,43 +109,6 @@ const NAMESPACE_KEYS: Record<string, number> = {
   "server-file-proxy": 45092,
 };
 
-function connectionStringForPg() {
-  const url = new URL(config.db.url);
-  // Prisma adapter-only tuning parameters are not PostgreSQL startup options.
-  url.searchParams.delete("pool_max");
-  url.searchParams.delete("pool_idle_timeout");
-  url.searchParams.delete("connection_limit");
-  return url.toString();
-}
-
-function getLockPool() {
-  const globalState = globalThis as AdvisoryLockGlobal;
-  globalState.__vcontrolhubAdvisoryLockPool ??= createLockPool();
-  return globalState.__vcontrolhubAdvisoryLockPool;
-}
-
-function createLockPool() {
-  const pool = new Pool({
-    connectionString: connectionStringForPg(),
-    max: Math.max(4, Math.min(config.db.poolSize, 12)),
-    idleTimeoutMillis: config.db.poolIdleTimeoutMs,
-    // The pg default is to wait forever for a pool slot. Each advisory lock
-    // pins a dedicated client for its whole critical section, so >max
-    // concurrent lock holders must fail fast instead of queueing without
-    // bound (request pile-up under a burst).
-    connectionTimeoutMillis: 10_000,
-    allowExitOnIdle: true,
-  });
-  // When the backend of an idle client goes away (a PostgreSQL restart sends
-  // 57P01 to every session; unattended upgrades do that), the pool drops the
-  // client and re-emits the error. An 'error' event without a listener is
-  // thrown, which took the worker process down on 2026-10-09 and 2026-10-15.
-  pool.on("error", (error) => {
-    logger.warn("advisory lock pool dropped an idle connection", { error: error.message });
-  });
-  return pool;
-}
-
 /**
  * Check out a dedicated client. The pool only listens for errors while a
  * client is idle, so a checked-out one needs its own listener: a connection
@@ -158,7 +117,7 @@ function createLockPool() {
  * with the session, so the holder is no longer exclusive; say so.
  */
 async function connectLockClient(namespace: string, resourceId: string) {
-  const client = await getLockPool().connect().catch((error: unknown) => {
+  const client = await lockPool("advisory").connect().catch((error: unknown) => {
     if (!isPgPoolTimeout(error)) throw error;
     logger.warn("advisory lock pool exhausted", { namespace, resourceId });
     throw new AdvisoryLockBusyError(namespace, "pool", error);
@@ -385,11 +344,4 @@ export async function tryLockForTransactionShared(tx: RawQueryExecutor, namespac
   const { k1, k2 } = getLockKeys(namespace, resourceId);
   const rows = await tx.$queryRaw<Array<{ acquired: boolean }>>`SELECT pg_try_advisory_xact_lock_shared(${k1}::int, ${k2}::int) AS acquired`;
   return rows[0]?.acquired === true;
-}
-
-export async function closeAdvisoryLockPoolForTests() {
-  const globalState = globalThis as AdvisoryLockGlobal;
-  const pool = globalState.__vcontrolhubAdvisoryLockPool;
-  delete globalState.__vcontrolhubAdvisoryLockPool;
-  if (pool) await pool.end();
 }

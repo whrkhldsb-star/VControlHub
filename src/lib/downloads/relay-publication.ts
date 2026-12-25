@@ -7,7 +7,6 @@ import { prisma } from "@/lib/db";
 import { logError } from "@/lib/logging";
 import type { Aria2Status } from "@/lib/aria2/service";
 import { buildSshParamsFromServer } from "@/lib/ssh/client";
-import { lockDownloadPublication } from "./publication-lock";
 import { completedDownloadBytes } from "./dto";
 import { downloadWriteCapacity } from "./write-capacity";
 import fs from "fs/promises";
@@ -19,6 +18,7 @@ import { loadJobOwnerSession } from "@/lib/auth/owner-session";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { serverTeamWhere, teamWhere } from "@/lib/auth/team-scope";
 import { executionRefusal, loadExecutionActor } from "@/lib/auth/execution-actor";
+import { lockStorageWrite } from "@/lib/storage";
 import { resolveRemoteContainment } from "@/lib/storage/remote-containment";
 import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
 import { resolveStorageSshCredentials, type StorageSshCredentialNode } from "@/lib/ssh/sftp-credentials";
@@ -138,7 +138,7 @@ export async function publishSftpDownloadFile(taskId: string, server: DownloadSe
   const target = toRemoteChildPath(targetPath, file.name);
   const remote = await resolveRemoteContainment(params, base, target);
   await transferFileViaSsh2(server, localPath, remote.target, taskId, signal, file.sha256, async (rename, state) => {
-    const unlock = await lockDownloadPublication(node.id, relative);
+    const lock = await lockStorageWrite(node.id, relative);
     try {
       await assertNotRecycled(node.id, relative, "write");
       if (state && !(state.matches && file.publication?.staged === state.staged)) {
@@ -165,13 +165,13 @@ export async function publishSftpDownloadFile(taskId: string, server: DownloadSe
         const limit = largestAllowedWrite(capacity);
         if (limit !== null && BigInt(file.size) > limit) throw new BusinessError(t("backend.downloads.storageLimitExceeded"));
         signal?.throwIfAborted();
-        unlock.assertHeld?.();
+        lock.assertHeld();
         await lockDownloadClaim(tx, claim);
         await rename();
         await indexDownloadedFileEntry({ storageNode: node, targetPath: path.posix.dirname(target),
           fileName: path.posix.basename(file.name), size: file.size }, tx);
       }, { timeout: 30000 });
-    } finally { await unlock(); }
+    } finally { await lock.release(); }
   }, { lexical: base, physical: remote.root });
 }
 

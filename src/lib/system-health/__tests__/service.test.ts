@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { afterEach, describe, expect, it, vi, beforeEach } from "vitest";
 
 const { mockPrisma, mockExecFile } = vi.hoisted(() => ({
   mockPrisma: {
@@ -24,7 +24,8 @@ describe("system health service", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     resetSystemHealthCachesForTests();
-    mockPrisma.$queryRaw.mockResolvedValue([{ ok: 1 }]);
+    vi.stubEnv("DATABASE_URL", "postgresql://user@127.0.0.1:5432/hub");
+    mockPrisma.$queryRaw.mockResolvedValue([{ room: 90 }]);
     mockPrisma.server.count.mockResolvedValue(2);
     mockPrisma.storageNode.count.mockResolvedValue(1);
     mockPrisma.setting.findMany.mockResolvedValue([]);
@@ -35,6 +36,8 @@ describe("system health service", () => {
     });
   });
 
+  afterEach(() => { vi.unstubAllEnvs(); });
+
   it("collects portable deployment and runtime checks without exposing secrets", async () => {
     const result = await collectSystemHealthChecks({ projectRoot: process.cwd() });
 
@@ -43,6 +46,21 @@ describe("system health service", () => {
     expect(result.checks.some((check) => check.id === "data-directories")).toBe(true);
     expect(result.checks.some((check) => check.id === "installed-version")).toBe(true);
     expect(JSON.stringify(result)).not.toMatch(/postgres:\/\/[^\s]+:[^\s]+@/i);
+  });
+
+  it.each([[90, "healthy"], [20, "warning"]])("says whether PostgreSQL's room for %i connections is enough", async (room, status) => {
+    mockPrisma.$queryRaw.mockResolvedValue([{ room }]);
+    const { checks } = await collectSystemHealthChecks({ projectRoot: process.cwd() });
+    const check = checks.find((entry) => entry.id === "database-connections");
+    expect(check).toMatchObject({ status, messageCode: status, params: { room } });
+    expect(Number(check!.params!.needed)).toBeGreaterThan(20);
+  });
+
+  it("leaves a database that does not answer to its own check", async () => {
+    mockPrisma.$queryRaw.mockRejectedValue(new Error("connect ECONNREFUSED"));
+    const { checks } = await collectSystemHealthChecks({ projectRoot: process.cwd() });
+    expect(checks.find((entry) => entry.id === "database")).toMatchObject({ status: "critical" });
+    expect(checks.some((entry) => entry.id === "database-connections")).toBe(false);
   });
 
   it("accepts the same enabled values as the notification transports", async () => {

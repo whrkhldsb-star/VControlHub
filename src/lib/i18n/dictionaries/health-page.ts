@@ -102,6 +102,11 @@ export const zh: Record<string, string> = {
   "healthPage.repair.directories.description": "目录属于别的系统账号，常见于早期用 root 运行过的安装。在控制台所在的主机上执行下面的命令即可，不需要重启。",
   "healthPage.repair.directories.action": "sudo chown -R {user}: {paths}",
 
+  // Repair: database connections
+  "healthPage.repair.connections.label": "给数据库留够连接数",
+  "healthPage.repair.connections.description": "连接不够时，任务一多，页面和备份都会报“too many clients already”。把 postgresql.conf 里的 max_connections 调大并重启 PostgreSQL；或者在环境文件里调小 DB_POOL_SIZE，再重启平台。",
+  "healthPage.repair.connections.action": "ALTER SYSTEM SET max_connections = 200;",
+
   // Repair: services
   "healthPage.repair.services.label": "核对核心服务",
   "healthPage.repair.services.descriptionCritical": "优先确认 Next.js、SSH WebSocket 与 Caddy 是否都在运行。",
@@ -119,6 +124,7 @@ export const zh: Record<string, string> = {
 
   // System health check labels (rendered via healthPage.check.{id}.label)
   "healthPage.check.database.label": "数据库连接",
+  "healthPage.check.database-connections.label": "数据库连接数",
   "healthPage.check.server-inventory.label": "服务器资产",
   "healthPage.check.storage-inventory.label": "云盘存储节点",
   "healthPage.check.data-directories.label": "数据目录",
@@ -133,6 +139,8 @@ export const zh: Record<string, string> = {
   // System health check messages (rendered via healthPage.check.{id}.message.{messageCode})
   "healthPage.check.database.message.healthy": "数据库可查询",
   "healthPage.check.database.message.critical": "数据库不可用",
+  "healthPage.check.database-connections.message.healthy": "平台最多用 {needed} 个连接，PostgreSQL 还能给 {room} 个",
+  "healthPage.check.database-connections.message.warning": "平台最忙时要用 {needed} 个连接，PostgreSQL 只能给 {room} 个",
   "healthPage.check.server-inventory.message.healthy": "已纳管 {count} 台服务器",
   "healthPage.check.server-inventory.message.warning": "无法读取服务器",
   "healthPage.check.storage-inventory.message.healthy": "已配置 {count} 个存储节点",
@@ -261,6 +269,11 @@ export const en: Record<string, string> = {
   "healthPage.repair.directories.description": "They belong to another system account, often because an early installation ran as root. Run the command below on the console's own host; nothing needs a restart.",
   "healthPage.repair.directories.action": "sudo chown -R {user}: {paths}",
 
+  // Repair: database connections
+  "healthPage.repair.connections.label": "Leave the database enough connections",
+  "healthPage.repair.connections.description": "Without enough, pages and backups answer “too many clients already” as soon as there is much to do. Raise max_connections in postgresql.conf and restart PostgreSQL, or lower DB_POOL_SIZE in the environment file and restart the platform.",
+  "healthPage.repair.connections.action": "ALTER SYSTEM SET max_connections = 200;",
+
   // Repair: services
   "healthPage.repair.services.label": "Verify core services",
   "healthPage.repair.services.descriptionCritical": "First confirm Next.js, SSH WebSocket, and Caddy are all running.",
@@ -279,6 +292,7 @@ export const en: Record<string, string> = {
 
   // System health check labels
   "healthPage.check.database.label": "Database connection",
+  "healthPage.check.database-connections.label": "Database connections",
   "healthPage.check.server-inventory.label": "Server inventory",
   "healthPage.check.storage-inventory.label": "Cloud storage nodes",
   "healthPage.check.data-directories.label": "Data directories",
@@ -293,6 +307,8 @@ export const en: Record<string, string> = {
   // System health check messages
   "healthPage.check.database.message.healthy": "Database is queryable",
   "healthPage.check.database.message.critical": "Database is unavailable",
+  "healthPage.check.database-connections.message.healthy": "The platform opens at most {needed} connections; PostgreSQL has room for {room}",
+  "healthPage.check.database-connections.message.warning": "At its busiest the platform needs {needed} connections; PostgreSQL has room for only {room}",
   "healthPage.check.server-inventory.message.healthy": "Managed {count} {count|server|servers}",
   "healthPage.check.server-inventory.message.warning": "Unable to read servers",
   "healthPage.check.storage-inventory.message.healthy": "Configured {count} storage {count|node|nodes}",

@@ -6,13 +6,14 @@ vi.mock("pg", () => ({
 }));
 vi.mock("@/lib/config/env", () => ({ config: { db: { url: "postgresql://user:pass@127.0.0.1:5432/db?pool_max=10&connection_limit=10", poolSize: 10, poolIdleTimeoutMs: 30000 } } }));
 
+import { closeLockPools } from "@/lib/db/lock-pools";
 import { ConflictError } from "@/lib/errors";
 import { withApiCopyLocale } from "@/lib/i18n/api-copy";
-import { AdvisoryLockBusyError, acquireAdvisoryLock, closeAdvisoryLockPoolForTests, getLockKeys, hashToInt32, tryAcquireAdvisoryLock } from "../advisory-lock";
+import { AdvisoryLockBusyError, acquireAdvisoryLock, getLockKeys, hashToInt32, tryAcquireAdvisoryLock } from "../advisory-lock";
 
 describe("advisory-lock service", () => {
   beforeEach(async () => {
-    await closeAdvisoryLockPoolForTests();
+    await closeLockPools();
     vi.clearAllMocks();
     mocks.connect.mockResolvedValue({ query: mocks.query, release: mocks.release, on: mocks.clientOn, removeListener: mocks.clientOff });
     mocks.end.mockResolvedValue(undefined);

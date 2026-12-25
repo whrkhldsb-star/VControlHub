@@ -56,6 +56,7 @@ export function requireSshWsSecret(env: Partial<NodeJS.ProcessEnv> = process.env
 
 // Read environment-backed settings only after the gateway environment is loaded.
 loadSshWsRuntimeEnv();
+process.env.DB_POOL_SIZE = String(config.db.gatewayPoolSize);
 export const { host: HOST, port: PORT } = resolveSshWsListenConfig();
 export const SSH_WS_SECRET = requireSshWsSecret();
 export const SSH_DETACH_TTL_MS = Math.max(0, config.ssh.wsDetachTtlMs);

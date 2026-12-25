@@ -18,7 +18,7 @@ const db = vi.hoisted(() => ({
 const m = vi.hoisted(() => ({
   actor: null as SessionPayload | null, token: vi.fn(), tokenOwner: vi.fn(), node: vi.fn(), lock: vi.fn(),
   free: vi.fn(), shaRead: vi.fn(), stat: vi.fn(), remoteStat: vi.fn(), rename: vi.fn(), unlink: vi.fn(),
-  index: vi.fn(), publication: vi.fn(), remote: vi.fn(), agent: vi.fn(), recycle: vi.fn(),
+  index: vi.fn(), remote: vi.fn(), agent: vi.fn(), recycle: vi.fn(),
   readable: vi.fn(), after: vi.fn(), release: vi.fn(),
 }));
 vi.mock("@/lib/db", () => ({ prisma: db }));
@@ -32,7 +32,6 @@ vi.mock("@/lib/storage/archive-access", async original => ({ ...await original<t
 vi.mock("@/lib/storage/agent-file-queue", () => ({ getFileChannel: () => ({ id: "share" }), callFileAgent: m.agent }));
 vi.mock("@/lib/ssh/client", async original => ({ ...await original<typeof import("@/lib/ssh/client")>(), execRemoteCommand: m.remote, statRemoteEntry: m.remoteStat }));
 vi.mock("@/lib/downloads/helpers", async original => ({ ...await original<typeof import("@/lib/downloads/helpers")>(), indexDownloadedFileEntry: m.index }));
-vi.mock("@/lib/downloads/publication-lock", () => ({ lockDownloadPublication: m.publication }));
 vi.mock("@/lib/server/inventory", () => ({ readableBoundDriveIds: m.readable }));
 vi.mock("@/lib/i18n/translations", async original => ({ ...await original<typeof import("@/lib/i18n/translations")>(), getServerLocale: async () => "en" }));
 vi.mock("@/lib/crypto/service", async original => ({ ...await original<typeof import("@/lib/crypto/service")>(), encrypt: () => "encrypted-cleanup" }));
@@ -59,9 +58,8 @@ beforeEach(() => {
   db.fileEntry.updateMany.mockResolvedValue({ count: 1 });
   db.shareLink.findMany.mockResolvedValue([]);
   m.node.mockResolvedValue({ node, credentials: {} });
-  m.lock.mockResolvedValue({ nodeId: node.id, hasQuotaLock: true, release: m.release });
+  m.lock.mockResolvedValue({ nodeId: node.id, hasQuotaLock: true, release: m.release, assertHeld: vi.fn(), signal: new AbortController().signal });
   m.remoteStat.mockResolvedValue({ type: "file", size: 3 });
-  m.publication.mockResolvedValue(Object.assign(m.release, { assertHeld: vi.fn(), signal: new AbortController().signal }));
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
@@ -72,8 +70,8 @@ describe("AW2 · transfers, sharing, media, and sync", () => {
     m.recycle.mockRejectedValueOnce(new ConflictError("recycled")); db.downloadTask.updateMany.mockResolvedValue({ count: 1 });
     m.remote.mockResolvedValueOnce({ stdout: "NOT_RUNNING", exitCode: 0 });
     expect(await completeDirectDownload(task, ready, server)).toBe("failed");
-    expect(m.publication).toHaveBeenCalledWith(node.id, "docs/out");
-    expect(m.publication.mock.invocationCallOrder[0]).toBeLessThan(m.recycle.mock.invocationCallOrder[0]!);
+    expect(m.lock).toHaveBeenCalledWith(node.id, "docs/out");
+    expect(m.lock.mock.invocationCallOrder[0]).toBeLessThan(m.recycle.mock.invocationCallOrder[0]!);
     expect(m.remote.mock.calls[0]![0].command).not.toContain("mv -fT -- /proc/self/fd/8/body");
     expect(m.index).not.toHaveBeenCalled(); expect(m.release).toHaveBeenCalledOnce();
     m.remote.mockResolvedValue({ stdout: "PUBLISHED", exitCode: 0 });

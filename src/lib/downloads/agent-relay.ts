@@ -11,12 +11,12 @@ import { t } from "@/lib/i18n/service-translations";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { notifyDownloadResult } from "@/lib/notification/service";
 import { relayTempDir } from "@/lib/runtime/platform-paths";
+import { lockStorageWrite } from "@/lib/storage";
 import { assertStorageAccess, largestAllowedWrite, type StorageWriteCapacity } from "@/lib/storage/access-control";
 import { createAgentFileClient } from "@/lib/storage/agent-file-client";
 import { assertNotRecycled } from "@/lib/storage/archive-access";
 import { lockDownloadClaim, updateClaimedDownload, type DownloadClaim } from "./claim";
 import { agentPublishGuard } from "@/lib/storage/agent-file-queue";
-import { lockDownloadPublication } from "./publication-lock";
 import { completedDownloadBytes } from "./dto";
 import { toJsonDto } from "@/lib/format/bigint-json";
 import { downloadWriteCapacity } from "./write-capacity";
@@ -50,9 +50,9 @@ export async function publishAgentDownloadFile(input: Destination & { localPath:
     await assertNotRecycled(nodeId, relativePath);
   };
   if (!actor) throw new BusinessError(t("backend.execution.ownerInactive"));
-  const unlock = await lockDownloadPublication(nodeId, relativePath);
+  const lock = await lockStorageWrite(nodeId, relativePath);
   const verifyWithLock = async () => {
-    unlock.assertHeld?.();
+    lock.assertHeld();
     await verify();
   };
   try {
@@ -71,14 +71,14 @@ export async function publishAgentDownloadFile(input: Destination & { localPath:
       await journalPublication(taskId, input.claim, file, original);
       if (occupant) await snapshotFileVersionBeforeOverwrite({ fileEntryId: occupant.id, userId: actor.userId, reason: "UPLOAD" });
       const published = await agentPublishGuard.run(async tx => {
-        unlock.assertHeld?.();
+        lock.assertHeld();
         await lockDownloadClaim(tx, input.claim);
       }, () =>
         client.writeLocal(relativePath, input.localPath, file.sha256, verifyWithLock, existing?.etag ?? null));
       if (published) await journalPublication(taskId, input.claim, file, original, published);
     }
     await prisma.$transaction(async tx => {
-      unlock.assertHeld?.();
+      lock.assertHeld();
       await lockDownloadClaim(tx, input.claim);
       const binding = await tx.$queryRaw<{ id: string }[]>`
         SELECT id FROM agent_file_shares WHERE "storageNodeId" = ${nodeId}
@@ -87,7 +87,7 @@ export async function publishAgentDownloadFile(input: Destination & { localPath:
       await indexDownloadedFileEntry({ storageNode: { id: nodeId, basePath: "/" },
       targetPath: path.posix.dirname("/" + relativePath), fileName: path.posix.basename(relativePath), size: file.size }, tx);
     });
-  } finally { await unlock(); }
+  } finally { await lock.release(); }
 }
 
 type HttpDownload = Destination & {

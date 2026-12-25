@@ -42,7 +42,7 @@ Outside this domain, import server operations from `@/lib/storage` and browser-s
    The first LOCAL probe may create a missing default customer root only at the exact generated path, before any successful check and with no indexed or recycled entries. Opening that root waits for the probe before scanning. Missing custom or previously used roots remain health failures.
 6. **Locks.**
    - Path locks are advisory locks on the lower-cased `<nodeId>:<path>`, held exclusive, with every ancestor up to `<nodeId>:` held shared (`storagePathLockIds`).
-   - `lockStorageMutation` takes them all in one transaction on a dedicated connection (namespaces `storage-file-operation`, `storage-quota`, `storage-editable`), in sorted order, and releases them by rollback.
+   - `lockStorageMutation` takes them all in one transaction on a dedicated connection, for a published download too (namespaces `storage-file-operation`, `storage-quota`, `storage-editable`), in sorted order, and releases them by rollback.
    - An unexpected PostgreSQL connection error or end aborts the lock's `signal`. A successful `lockStorageWriteAccess` exposes that same signal and `assertHeld()`, including for users without quotas. Check ownership after staging, immediately before publishing bytes or handing off an Agent call, and inside the transaction that writes the index. Release the guard in `finally`.
    - Overwrites take the path lock. Delete, move, copy, new folder and permanent delete take `lockStorageOperation`.
    - Re-rooting a node takes `<nodeId>:` exclusively, which blocks every path lock on that node.

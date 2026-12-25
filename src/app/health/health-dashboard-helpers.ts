@@ -27,6 +27,7 @@ type AdviceDefinition = {
 /** Each piece of advice answers specific self-checks, never the global totals. */
 const ADVICE: AdviceDefinition[] = [
   { id: "db", issueKey: "descriptionCritical", covers: (id) => id === "database" || id === "env-database-url" },
+  { id: "connections", issueKey: "description", covers: (id) => id === "database-connections" },
   { id: "services", issueKey: "descriptionCritical", covers: (id) => id.endsWith("-service") },
   { id: "directories", issueKey: "description", covers: (id) => id === "data-directories" },
   { id: "inventory", issueKey: "description", href: "/servers", covers: (id) => id === "server-inventory" || id === "storage-inventory" },

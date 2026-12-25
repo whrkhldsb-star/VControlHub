@@ -100,6 +100,8 @@ export const config = {
       return resolved;
     },
     get poolSize(): number { return readInt("DB_POOL_SIZE", 10); },
+    /** The terminal and desktop gateway asks the database when a connection opens, not for every request. */
+    get gatewayPoolSize(): number { return readInt("DB_POOL_SIZE", 5); },
     get poolIdleTimeoutMs(): number { return readInt("DB_POOL_IDLE_TIMEOUT_MS", 30_000); },
     /** Upper bound on the pg pool size, including legacy connection_limit URL overrides. */
     get connectionLimit(): number { return readInt("DB_CONNECTION_LIMIT", 10); },
