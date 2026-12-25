@@ -12,7 +12,19 @@ All notable changes to VControlHub are documented here. Versions follow Semantic
 - **A Windows server shows no load average any more.** Windows has none, and the pages said 0.00.
 - **The public board shows no latency measured days ago.** A server that reports through its Agent is not probed; its page showed the last probe as current, beside an empty chart that said there had been none.
 - **The public status board does not count the places of servers that have none.** Its summary said "Regions 0".
-- **For those who change the code.** Every source file indents with two spaces; `npm run gen` keeps it so.
+- **The site opens sooner after signing in.** Every page waited for the whole dictionary, about 180 KB; it brings the texts of its own area now, about a quarter of that, and shows its frame at once.
+- **Background work is told in the reader's language.** Downloads, backups, syncs, scheduled runs, playbooks, quick services and file jobs stored their progress and their failures as finished sentences, often in English whatever the page's language. They store what happened now, and each page says it in its own language; the task centre finds it by the words on the page. What a command or another system answered stays as it was.
+- **An installation can leave features out of its navigation.** Settings → Platform & appearance lists the pages it can do without. An unticked one is gone from the sidebar, the phone's drawer, the search, the shortcuts and the dashboard's map for everybody; its address and all permissions stay as they are.
+- **The installation's encryption key can be replaced.** `deploy/rotate-encryption-key.sh` seals every stored secret anew under a fresh key, with two short restarts of the services, and goes on where it was interrupted; the deployment guide has the steps for Compose. Keep the old key for as long as you keep backups made with it.
+- **What is typed for a quick service does not lie readable in the task queue.** The job keeps it encrypted, and the database removes it as soon as the job ends, however it ends.
+- **An archived customer is out of the way everywhere.** An administrator looking at all customers still found its files, downloads, alerts, tasks, approvals and usage in lists, charts and choices, and some actions still reached them. Only the audit log keeps showing it.
+- **The assistant's cards offer what the server will accept.** The page and the server decided separately whether a command may run at once; it is one rule now.
+- **The connections to PostgreSQL have an upper limit**, 73 at default settings. Ten requests at the same moment could use up the 97 a new PostgreSQL grants, and whoever came next was turned away. The health page compares the limit with the room the database has.
+- **The audit log survives an outage of the database.** A record that could not be written was lost. It waits now and is written, with its own time, when the database answers; what is lost all the same is counted in the log and on the health page.
+- **An upgrade without a version installs the newest release**, not the latest state of the `main` branch, and does nothing where that release or a later version runs already.
+- **A path with `..` in it is refused on every kind of storage node** before anything is looked up; SFTP nodes and WebDAV destinations used to resolve it.
+- **An alert that has been over for half a year is deleted**, like the other histories.
+- **For those who change the code.** Every source file indents with two spaces; `npm run gen` keeps it so. What a message of the assistant carries besides its text (the lease of a running answer, attachments, sources) has columns of its own. No page imports from another page's folder and no effect loads data by hand any more; `useApiResource` and `useResourcePolling` do it. Each domain names its public modules, the offsite copy is a module of its own, and the type check leaves out data folders.
 
 ## [0.2.12] - 2026-12-25
 
