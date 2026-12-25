@@ -36,15 +36,6 @@ const { mockPrisma, configState } = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/db", () => ({ prisma: mockPrisma }));
-vi.mock("@/lib/auth/team-scope", () => ({
-  teamWhere: (session: { roles?: string[]; currentTeamId?: string | null }) => {
-    if (session.roles?.includes("admin")) return {};
-    if (session.currentTeamId) {
-      return { teamId: session.currentTeamId };
-    }
-    return { teamId: null };
-  },
-}));
 vi.mock("@/lib/config/env", () => ({
   config: {
     get job() {
@@ -200,6 +191,7 @@ describe("durable job service", () => {
         id: "job1",
         status: { in: ["PENDING", "RUNNING"] },
         teamId: "team-1",
+        team: { deletedAt: null },
       },
       data: expect.objectContaining({
         status: "CANCELLED",

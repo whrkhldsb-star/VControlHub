@@ -19,11 +19,7 @@ export type JobBacklogMetrics = {
   byType: Array<{ type: string; pending: number; running: number; failed: number }>;
 };
 
-/**
- * Aggregate job backlog counters. When `session` is provided, applies
- * {@link teamWhere} so non-global callers only see their team (+ legacy null).
- * Omitting session keeps the previous global view (workers / internal use).
- */
+/** Workers count every live customer. Signed-in readers also follow the current selection. */
 export async function getJobBacklogMetrics(
   session?: TeamSession | null,
 ): Promise<JobBacklogMetrics> {

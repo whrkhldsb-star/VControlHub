@@ -4,7 +4,7 @@ import { activeJobClaim } from "./claim-context";
 import { prisma } from "@/lib/db";
 import { toJsonDto } from "@/lib/format/bigint-json";
 import type { SessionPayload } from "@/lib/auth/session";
-import { teamWhere } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { publishOperationTasksUpdated } from "@/lib/notification/operation-task-events";
 import {
@@ -173,7 +173,7 @@ export async function cancelJobInTx(
   expected?: Prisma.JobWhereInput,
 ) {
   const now = new Date();
-  const scope = "detailTeamId" in owner ? { teamId: owner.detailTeamId } : teamWhere(owner);
+  const scope = "detailTeamId" in owner ? { teamId: owner.detailTeamId } : activeCustomerTeamWhere(owner);
   const { count } = await tx.job.updateMany({
     where: {
       id: jobId,

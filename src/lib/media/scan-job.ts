@@ -60,7 +60,7 @@ async function targetFor(session: TeamSession, id: string, readable: Awaited<Ret
 function owned(session: TeamSession): Prisma.JobWhereInput {
   // Check the immutable binding too: deleting a customer can SET NULL the Job's FK.
   const teamId = session.currentTeamId ?? null;
-  return { type: TYPE, createdBy: session.userId, teamId, payload: teamId === null
+  return { ...activeCustomerTeamWhere(session), type: TYPE, createdBy: session.userId, teamId, payload: teamId === null
     ? { path: ["teamId"], equals: Prisma.JsonNull } : { path: ["teamId"], equals: teamId } };
 }
 

@@ -34,6 +34,7 @@ vi.mock("@/lib/auth/api-guard", () => ({
 }));
 vi.mock("@/lib/settings/request-locale", () => ({ requestLocale: () => "en" }));
 vi.mock("@/lib/auth/team-scope", () => ({
+  liveCustomerRowsWhere: () => ({}),
   activeCustomerTeamWhere: () => ({ teamId: "team" }),
 }));
 vi.mock("@/lib/auth/authorization", () => ({
@@ -64,7 +65,7 @@ describe("file operation task listing", () => {
     const late = await PATCH(new Request("http://local/api/files/operations", { method: "PATCH" }));
     expect(await late.json()).toEqual({ requested: false });
     mocks.count.mockResolvedValue(0);
-    await expect(PATCH(new Request("http://local/api/files/operations", { method: "PATCH" }))).rejects.toThrow();
+    await expect(PATCH(new Request("http://local/api/files/operations", { method: "PATCH" }))).rejects.toMatchObject({ status: 404 });
     expect(mocks.requestCancel).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ id: payload.requestId, createdBy: "user", teamId: "team" }),
       data: { payload: { ...payload, cancelRequested: true } },

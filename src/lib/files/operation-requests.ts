@@ -1,6 +1,6 @@
-import { prisma } from "@/lib/db";
+import { isUniqueViolation, prisma } from "@/lib/db";
 import type { Prisma } from "@prisma/client";
-import { activeCustomerTeamWhere } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere, liveCustomerRowsWhere } from "@/lib/auth/team-scope";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { assertStorageAccess, indexedAncestors, isCaseInsensitiveStorageNode, normalizeStorageTargetDirectory, storageAccessDeniedCopy } from "@/lib/storage";
 import { isStorageDriverName } from "@/lib/storage/client";
@@ -39,9 +39,8 @@ export async function enqueueFileOperation(session: SessionPayload, body: FileOp
         JSON.stringify([...body.fileEntryIds].sort())
     );
   };
-  const previous = await prisma.job.findUnique({
-    where: { id: body.requestId },
-  });
+  const request = { id: body.requestId, ...activeCustomerTeamWhere(session) };
+  const previous = await prisma.job.findUnique({ where: request });
   if (previous) {
     if (!matchesRequest(previous))
       throw new ValidationError(apiCopy("apiCopy.files.op.requestUsed"));
@@ -119,9 +118,7 @@ export async function enqueueFileOperation(session: SessionPayload, body: FileOp
   };
   const job = await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(45087, ${hashToInt32(body.requestId)})`;
-    const existing = await tx.job.findUnique({
-      where: { id: body.requestId },
-    });
+    const existing = await tx.job.findUnique({ where: request });
     if (existing) {
       if (!matchesRequest(existing))
         throw new ValidationError(apiCopy("apiCopy.files.op.requestUsed"));
@@ -130,6 +127,7 @@ export async function enqueueFileOperation(session: SessionPayload, body: FileOp
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(45088, ${hashToInt32(session.userId)})`;
     const pending = await tx.job.count({
       where: {
+        ...liveCustomerRowsWhere(),
         type: FILE_OPERATION_JOB_TYPE,
         createdBy: session.userId,
         status: { in: ["PENDING", "RUNNING"] },
@@ -150,6 +148,10 @@ export async function enqueueFileOperation(session: SessionPayload, body: FileOp
         targetStorageNodeId: crossing.length ? body.targetNodeId : entries[0]?.storageNodeId,
       },
     });
+  }).catch((error: unknown) => {
+    // Request ids are unique even across customers the caller cannot see.
+    if (isUniqueViolation(error)) throw new ValidationError(apiCopy("apiCopy.files.op.requestUsed"));
+    throw error;
   });
   return { id: job.id };
 }
@@ -268,7 +270,7 @@ export async function cancelFileOperation(session: SessionPayload, id: string) {
   const where: Prisma.JobWhereInput = { ...own, status: { in: ["PENDING", "RUNNING"] } };
   // It ended between the last look at the list and the press: nothing is left to stop, which is no failure.
   const ended = async () => {
-    if (await prisma.job.count({ where: own }) === 0) throw new ValidationError(apiCopy("apiCopy.files.op.taskUnavailable"));
+    if (await prisma.job.count({ where: own }) === 0) throw new NotFoundError(apiCopy("apiCopy.files.op.taskUnavailable"));
     return { requested: false };
   };
   const job = await prisma.job.findFirst({ where, select: { payload: true } });

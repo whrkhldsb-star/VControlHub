@@ -161,6 +161,34 @@ const cases: Scenario[] = [
       };
     },
   },
+  {
+    table: "jobs",
+    async prepare(id, session) {
+      const { cancelJob } = await import("@/lib/job/service-lifecycle");
+      const { getJobBacklogMetrics } = await import("@/lib/job/metrics");
+      const { requireJobForEvents } = await import("@/lib/job/event-access");
+      const { cancelFileOperation, listFileOperations } = await import("@/lib/files/operation-requests");
+      const { FILE_OPERATION_JOB_TYPE } = await import("@/lib/files/operation-schema");
+      const initial = (await getJobBacklogMetrics(session)).pending;
+      await prisma.job.create({ data: {
+        id, teamId: id, createdBy: session.userId, type: FILE_OPERATION_JOB_TYPE, title: id,
+        payload: { action: "delete", fileEntryIds: [id] },
+      } });
+      return {
+        async read(visible) {
+          expect((await getJobBacklogMetrics(session)).pending).toBe(initial + Number(visible));
+          expect((await listFileOperations(session)).jobs.map(row => row.id)).toEqual(visible ? [id] : []);
+          if (visible) {
+            expect((await requireJobForEvents(id, session)).id).toBe(id);
+          } else {
+            await expect(requireJobForEvents(id, session)).rejects.toMatchObject({ status: 404 });
+            expect(await cancelJob(id, session)).toEqual({ count: 0 });
+          }
+        },
+        write: () => cancelFileOperation(session, id),
+      };
+    },
+  },
 ];
 
 async function customer(prepare: Scenario["prepare"]) {

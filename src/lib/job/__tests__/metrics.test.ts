@@ -56,7 +56,7 @@ describe("getJobBacklogMetrics", () => {
     expect(metrics.byType).toEqual([]);
   });
 
-  it("applies teamWhere scope when session is provided", async () => {
+  it("applies the active customer scope when session is provided", async () => {
     mockPrisma.job.count.mockReset();
     mockPrisma.job.findFirst.mockReset();
     mockPrisma.job.groupBy.mockReset();
