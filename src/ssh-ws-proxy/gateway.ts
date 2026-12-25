@@ -3,6 +3,7 @@ import { WebSocketServer, type WebSocket } from "ws";
 import { wsOriginAllowed } from "@/lib/auth/ws-origin";
 import { config } from "@/lib/config/env";
 import { prisma } from "@/lib/db";
+import { closeLockPools } from "@/lib/db/lock-pools";
 import { rateLimitIpKey } from "@/lib/rate-limit";
 import { setupRdpWebSocket } from "@/lib/rdp/ws";
 import { closeTerminalRegistry } from "@/lib/server/terminal-handover";
@@ -148,7 +149,7 @@ export function startGateway(stopHeartbeat: () => void) {
     const forceExit = setTimeout(() => process.exit(0), 15_000);
     forceExit.unref?.();
     void shellsEnded
-      .finally(() => Promise.allSettled([closeTerminalRegistry(), getNotificationBus().stop(), prisma.$disconnect()]))
+      .finally(() => Promise.allSettled([closeTerminalRegistry(), getNotificationBus().stop(), prisma.$disconnect(), closeLockPools()]))
       .finally(() => process.exit(0));
   }
 

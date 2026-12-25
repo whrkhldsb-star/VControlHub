@@ -5,7 +5,7 @@ import { once } from "node:events";
 import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const deps = vi.hoisted(() => ({ handler: vi.fn(), wsClose: vi.fn(), disconnect: vi.fn(), flush: vi.fn(async () => true) }));
+const deps = vi.hoisted(() => ({ handler: vi.fn(), wsClose: vi.fn(), disconnect: vi.fn(), closeLocks: vi.fn(async () => {}), flush: vi.fn(async () => true) }));
 vi.mock("next", () => ({ default: () => ({ prepare: async () => {}, getRequestHandler: () => deps.handler, getUpgradeHandler: vi.fn }) }));
 vi.mock("@/lib/ws/notification-ws", () => ({
   setupWebSocketServer: (httpServer: http.Server, options: { onForeignUpgrade: (request: http.IncomingMessage, socket: net.Socket, head: Buffer) => void }) =>
@@ -13,6 +13,7 @@ vi.mock("@/lib/ws/notification-ws", () => ({
   closeWebSocketServer: deps.wsClose,
 }));
 vi.mock("@/lib/db", () => ({ disconnectInitializedPrisma: deps.disconnect }));
+vi.mock("@/lib/db/lock-pools", () => ({ closeLockPools: deps.closeLocks }));
 vi.mock("@sentry/node", () => ({ getClient: () => ({}), flush: deps.flush }));
 
 const events = ["uncaughtException", "unhandledRejection", "SIGINT", "SIGTERM"] as const;
@@ -65,7 +66,7 @@ describe("custom web server shutdown", () => {
     expect(await stream.text()).toBe(": open\n\n");
     await vi.waitFor(() => expect(exit).toHaveBeenCalledExactlyOnceWith(0), { timeout: 1_900 });
     expect(performance.now() - start).toBeLessThan(2_000);
-    expect(deps.wsClose).toHaveBeenCalledOnce(); expect(deps.disconnect).toHaveBeenCalledOnce();
+    expect(deps.wsClose).toHaveBeenCalledOnce(); expect(deps.disconnect).toHaveBeenCalledOnce(); expect(deps.closeLocks).toHaveBeenCalledOnce();
     expect(deps.flush).toHaveBeenCalledExactlyOnceWith(1_000);
     expect(removed).not.toHaveBeenCalled(); expect(route.getWebDrainSignal().aborted).toBe(true);
     const late = vi.fn(); route.onWebDrain(late); expect(late).toHaveBeenCalledOnce();

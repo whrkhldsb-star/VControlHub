@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { closeLockPools } from "@/lib/db/lock-pools";
 import { startBackgroundCopyLocaleSync } from "@/lib/settings/background-locale";
 import { createLogger } from "@/lib/logging";
 import { primeSettingCaches } from "@/lib/settings/prime";
@@ -58,8 +59,8 @@ async function main() {
     await closeSshPool().catch((error: unknown) => {
       logger.error("SSH pool teardown failed", error);
     });
-    await prisma.$disconnect().catch((error: unknown) => {
-      logger.error("prisma disconnect failed", error);
+    await Promise.all([prisma.$disconnect(), closeLockPools()]).catch((error: unknown) => {
+      logger.error("closing the database connections failed", error);
     });
     clearTimeout(forceExit);
     if (shutdown.signal.aborted) {

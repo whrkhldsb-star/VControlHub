@@ -3,13 +3,14 @@ import { expect, it, vi } from "vitest";
 
 const io = vi.hoisted(() => ({
   prime: vi.fn(), startLocale: vi.fn(), start: vi.fn(), stop: vi.fn(async () => {}),
-  close: vi.fn(async () => {}), disconnect: vi.fn(async () => {}),
+  close: vi.fn(async () => {}), disconnect: vi.fn(async () => {}), closeLocks: vi.fn(async () => {}),
 }));
 vi.mock("@/lib/settings/prime", () => ({ primeSettingCaches: io.prime }));
 vi.mock("@/lib/settings/background-locale", () => ({ startBackgroundCopyLocaleSync: io.startLocale }));
 vi.mock("@/lib/composition/worker-startup", () => ({ startWorkerLifecycle: io.start, stopWorkerLifecycle: io.stop }));
 vi.mock("@/lib/ssh/client", () => ({ closeSshPool: io.close }));
 vi.mock("@/lib/db", () => ({ prisma: { $disconnect: io.disconnect } }));
+vi.mock("@/lib/db/lock-pools", () => ({ closeLockPools: io.closeLocks }));
 vi.mock("@/lib/logging", () => ({ createLogger: () => ({ info: vi.fn(), error: vi.fn() }) }));
 
 it("honors the first SIGTERM during startup cache priming and finishes teardown", async () => {
@@ -31,6 +32,7 @@ it("honors the first SIGTERM during startup cache priming and finishes teardown"
     expect(io.stop).toHaveBeenCalledOnce();
     expect(io.close).toHaveBeenCalledOnce();
     expect(io.disconnect).toHaveBeenCalledOnce();
+    expect(io.closeLocks).toHaveBeenCalledOnce();
   } finally {
     for (const event of events) {
       for (const listener of process.listeners(event)) {

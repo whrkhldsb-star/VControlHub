@@ -16,6 +16,8 @@ The URL parameters in `DATABASE_URL` override their respective Prisma inputs ind
 
 All pools are process globals, however many bundles load their modules. A single lock call can cover several paths or ancestors on one client: take them together. A holder that asks the storage pool for a second client can find every slot with holders that wait like itself. Transaction helpers such as `lockForTransaction(tx, …)` use the caller's connection. Metadata and authorization queries during a lock can still require `P` at the same time.
 
+A process that ends closes its pools ([server.ts](../../server.ts), [worker.ts](../../worker.ts), [gateway.ts](../../ssh-ws-proxy/gateway.ts)): idle connections at once, held ones as soon as they are returned, at most two seconds later.
+
 ## Dedicated clients outside the pools
 
 - **Notification bus.** With a database URL and no `REDIS_URL`, each subscribing process opens one client for `LISTEN vch_notifications`. The web socket server and the proxy subscribe, including the proxy's sign-out handler. The worker publishes through Prisma. Redis or local mode costs zero PostgreSQL listeners. [Bus](../notification/bus.ts) · [Web subscription](../ws/notification-ws.ts) · [Proxy subscription](../../ssh-ws-proxy.ts)

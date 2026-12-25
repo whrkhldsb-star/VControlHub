@@ -29,6 +29,7 @@ import { createLogger, sanitizedRequestPath } from "@/lib/logging";
 import { parseTcpPort } from "@/lib/runtime/listen-port";
 import { beginWebDrain, getWebDrainSignal } from "@/lib/runtime/web-drain";
 import { disconnectInitializedPrisma } from "@/lib/db";
+import { closeLockPools } from "@/lib/db/lock-pools";
 
 const logger = createLogger("server");
 
@@ -152,7 +153,7 @@ async function main() {
       let exitCode = 0;
       try {
         if (error) throw error;
-        await Promise.all([disconnectInitializedPrisma(), (async () => {
+        await Promise.all([disconnectInitializedPrisma(), closeLockPools(), (async () => {
           if (!process.env.SENTRY_DSN) return;
           const sentry = await import("@sentry/node");
           if (sentry.getClient() && !await sentry.flush(1_000)) logger.warn("Telemetry flush timed out");
