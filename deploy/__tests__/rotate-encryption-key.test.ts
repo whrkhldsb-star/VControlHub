@@ -57,8 +57,11 @@ function run(fault = "", relay = false) {
             *) return 1 ;;
           esac ;;
         is-active) [[ $3 != custom-aria2.service || $RELAY == 1 ]] ;;
+        reset-failed) rm -f burst ;;
         restart)
           echo "$*" >> starts
+          echo "$*" >> burst
+          (( $(wc -l < burst) <= 3 )) || return 1
           if [[ "$*" == *custom-aria2.service* ]]; then RELAY=1; fi
           [[ $FAULT != last-restart || $(<.env.key-rotation) != restart* ]] ;;
         *) return 1 ;;
@@ -140,6 +143,13 @@ it("requires a successful command and an explicit zero before removing the old k
   expect(result.status, result.output).toBe(0);
   expect(await read("starts")).not.toContain("aria2");
   expect(await backups()).toHaveLength(2);
+}, 180_000);
+
+it("starts the services again however often it is resumed within a minute", async () => {
+  for (let interrupted = 0; interrupted < 3; interrupted += 1) expect(run("left").status).toBe(1);
+  const result = run();
+  expect(result.status, result.output).toBe(0);
+  expect((await read("starts")).trim().split("\n")).toHaveLength(5);
 }, 180_000);
 
 it("refuses other maintenance or conflicting installed keys before touching either file", async () => {

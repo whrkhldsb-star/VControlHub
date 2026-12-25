@@ -68,6 +68,8 @@ replace_keys() {
 
 restart_units() {
   local unit
+  # The units allow three starts a minute. A rotation that goes on after an interruption needs more.
+  systemctl reset-failed "${units[@]}" 2>/dev/null || true
   systemctl restart "${units[@]}"
   for unit in "${units[@]}"; do
     systemctl is-active --quiet "${unit}" || fail "Service did not start: ${unit}"
