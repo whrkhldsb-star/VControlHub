@@ -29,7 +29,7 @@ describe("what filed a command, after its requester's name", () => {
     ["AI_CHAT", "AI 助手", "AI assistant"],
     ["AI_AUTOMATION", "AI 自动化", "AI automation"],
     ["SCHEDULED_TASK", "定时任务", "Scheduled task"],
-    ["PLAYBOOK", "运维剧本", "Playbook"],
+    ["PLAYBOOK", "Playbook", "Playbook"],
     ["DEPLOYMENT", "部署", "Deployment"],
     ["DEPLOYMENT_ROLLBACK", "部署回滚", "Deployment rollback"],
   ])("[B4] says %s in the approval centre's words", (origin, zh, en) => {

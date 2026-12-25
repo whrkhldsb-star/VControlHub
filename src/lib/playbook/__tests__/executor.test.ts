@@ -130,7 +130,7 @@ describe("executePlaybookChain", () => {
     { count: 33, retry: 0, chainRetry: 0, error: /32 steps/ },
     { count: 2, retry: 6, chainRetry: 0, error: /retry/i },
     { count: 2, retry: 0.5, chainRetry: 0, error: /retry/i },
-    { count: 2, retry: 0, chainRetry: 6, error: /chainRetry/ },
+    { count: 2, retry: 0, chainRetry: 6, error: /playbook retries/ },
   ])("rejects a stored budget of $count steps, retry $retry, chainRetry $chainRetry before dispatch", async ({ count, retry, chainRetry, error }) => {
     const steps = Array.from({ length: count }, (_, index) => ({
       id: `s${index}`,

@@ -571,7 +571,7 @@ export const zh: Record<string, string> = {
   "serverCardActions.transfer.blocker.imageUploads": "图床图片：{count} 张",
   "serverCardActions.transfer.blocker.scheduledTasks": "定时任务：{count} 个",
   "serverCardActions.transfer.blocker.alertRules": "告警规则：{count} 条",
-  "serverCardActions.transfer.blocker.playbooks": "剧本：{count} 个",
+  "serverCardActions.transfer.blocker.playbooks": "Playbook：{count} 个",
   "serverCardActions.transfer.blocker.syncJobs": "同步任务：{count} 个",
   "serverCardActions.transfer.blocker.unfinishedCommands": "未完成的命令：{count} 条",
   "serverCardActions.transfer.blocker.unfinishedAgentJobs": "未完成的管理 Agent 作业：{count} 个",

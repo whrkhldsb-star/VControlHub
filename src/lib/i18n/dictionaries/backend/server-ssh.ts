@@ -126,7 +126,7 @@ export const zh: Record<string, string> = {
   "backend.server.transfer.blocker.imageUploads": "图床图片",
   "backend.server.transfer.blocker.scheduledTasks": "定时任务",
   "backend.server.transfer.blocker.alertRules": "告警规则",
-  "backend.server.transfer.blocker.playbooks": "剧本",
+  "backend.server.transfer.blocker.playbooks": "Playbook",
   "backend.server.transfer.blocker.syncJobs": "同步任务",
   "backend.server.transfer.blocker.unfinishedCommands": "未完成的命令",
   "backend.server.transfer.blocker.unfinishedDownloads": "未完成的下载",

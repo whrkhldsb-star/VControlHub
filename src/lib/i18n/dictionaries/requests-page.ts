@@ -88,7 +88,7 @@ export const zh: Record<string, string> = {
   "requestsPage.originFilter.DEPLOYMENT": "部署",
   "requestsPage.originFilter.DEPLOYMENT_ROLLBACK": "回滚",
   "requestsPage.originFilter.SCHEDULED_TASK": "定时任务",
-  "requestsPage.originFilter.PLAYBOOK": "运维剧本",
+  "requestsPage.originFilter.PLAYBOOK": "Playbook",
   "requestsPage.originFilter.API": "API",
   "requestsPage.origin.USER_UI": "手动",
   "requestsPage.origin.API": "API",
@@ -97,7 +97,7 @@ export const zh: Record<string, string> = {
   "requestsPage.origin.DEPLOYMENT": "部署",
   "requestsPage.origin.DEPLOYMENT_ROLLBACK": "部署回滚",
   "requestsPage.origin.SCHEDULED_TASK": "定时任务",
-  "requestsPage.origin.PLAYBOOK": "运维剧本",
+  "requestsPage.origin.PLAYBOOK": "Playbook",
 
   // Risk and decision of each request
   "requestsPage.risk.low": "低",
@@ -114,7 +114,7 @@ export const zh: Record<string, string> = {
   "requestsPage.decisionSource.REVIEWER": "同行审批",
   "requestsPage.decisionSource.SELF_REVIEW": "自行审批",
   "requestsPage.decisionSource.STANDING_APPROVAL": "长期授权",
-  "requestsPage.decisionSource.PLAYBOOK_EXEMPT": "剧本豁免",
+  "requestsPage.decisionSource.PLAYBOOK_EXEMPT": "Playbook 豁免",
 
   // Unconfirmed AI chat proposals live in the AI assistant, not here
   "requestsPage.aiBanner.title": "有待确认的 AI 提议",

@@ -235,7 +235,7 @@ describe("RequestsPage", () => {
     expect(within(tabs).getByRole("link", { name: "全部进行中" })).toHaveAttribute("aria-current", "page");
     expect(within(tabs).getByRole("link", { name: "历史记录" })).toHaveAttribute("href", "/requests?tab=history&origin=DEPLOYMENT&requestId=cmd_1");
     const origins = screen.getByRole("navigation", { name: "按来源筛选" });
-    expect(within(origins).getAllByRole("link").map((link) => link.textContent)).toEqual(["全部来源", "手动", "AI", "AI 自动化", "部署", "回滚", "定时任务", "运维剧本", "API"]);
+    expect(within(origins).getAllByRole("link").map((link) => link.textContent)).toEqual(["全部来源", "手动", "AI", "AI 自动化", "部署", "回滚", "定时任务", "Playbook", "API"]);
     expect(within(origins).getByRole("link", { name: "部署" })).toHaveAttribute("aria-current", "true");
     expect(within(origins).getByRole("link", { name: "AI" })).toHaveAttribute("href", "/requests?tab=open&origin=AI_CHAT&requestId=cmd_1");
     expect(within(origins).getByRole("link", { name: "全部来源" })).toHaveAttribute("href", "/requests?tab=open&requestId=cmd_1");
