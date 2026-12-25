@@ -6,6 +6,7 @@ import { prisma } from "@/lib/db";
 import { SERVICE_CATALOG } from "@/lib/quick-service/catalog";
 import { enqueueQuickServiceJob, parseQuickServiceJobPayload } from "@/lib/quick-service/job-worker";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
+import { applyMigrationSql } from "@/test/helpers/migration-sql";
 import { isRecord } from "@/lib/type-guards";
 import { cancelJob, enqueueJob, failJob, recoverStaleRunningJobs } from "../service";
 
@@ -68,5 +69,19 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("one sealed 
     expect(parseQuickServiceJobPayload(job.payload)).toMatchObject(install);
     await cancelJob(job.id, owner);
     expect((await prisma.job.findUniqueOrThrow({ where: { id: job.id } })).payload).toEqual({ action: "install", slug });
+  });
+
+  it("forgets with the upgrade what an install had kept that ended before it", async () => {
+    let id = "";
+    await prisma.$executeRaw`ALTER TABLE jobs DISABLE TRIGGER forget_job_secrets`;
+    try {
+      ({ id } = await prisma.job.create({ data: { title: slug, type: "quick_service.lifecycle", status: "COMPLETED", payload: install } }));
+    } finally {
+      await prisma.$executeRaw`ALTER TABLE jobs ENABLE TRIGGER forget_job_secrets`;
+    }
+    const payload = async () => (await prisma.job.findUniqueOrThrow({ where: { id } })).payload;
+    expect(await payload()).toMatchObject({ template: { envJson: { ARBITRARY: "private-env" } } });
+    await applyMigrationSql("20261225160000_forget_secrets_of_ended_installs", { jobs: `"title" = '${slug}'` });
+    expect(await payload()).toEqual({ action: "install", slug });
   });
 });
