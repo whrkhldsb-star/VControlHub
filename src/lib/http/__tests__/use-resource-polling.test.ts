@@ -315,6 +315,20 @@ describe("useResourcePolling — interval polling", () => {
     expect(result.current).toMatchObject({ data: "second page", refreshing: false });
   });
 
+  it("releases the deadline and the refresh when a cancelled transport never answers", async () => {
+    vi.useFakeTimers();
+    const fetcher = () => new Promise<string>(() => {});
+    const { result, unmount } = renderHook(() => useResourcePolling({
+      key: "k", fetcher, intervalSeconds: 0, enabled: false, timeoutMs: 20_000,
+    }));
+    let pending!: Promise<void>;
+    act(() => { pending = result.current.refresh(); });
+    expect(vi.getTimerCount()).toBe(1);
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
+    await pending;
+  });
+
   it("gives up on a request that does not answer in time and asks again later", async () => {
     vi.useFakeTimers();
     const signals: AbortSignal[] = [];

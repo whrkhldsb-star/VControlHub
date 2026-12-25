@@ -56,22 +56,31 @@ type Poller = {
   schedule: () => void;
 };
 
-/** Fails a request that has not answered in time, and aborts the fetcher's signal with the same error. */
+export class ResourceTimeoutError extends NetworkError {}
+
+/** A transport that ignores cancellation must not hold a timer or the caller's refresh open. */
 function withTimeout<T>(fetcher: (signal: AbortSignal) => Promise<T>, signal: AbortSignal, ms: number | undefined, message: string) {
   if (!ms) return fetcher(signal);
   const controller = new AbortController();
-  const forward = () => controller.abort(signal.reason);
-  signal.addEventListener("abort", forward, { once: true });
   return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => {
-      const timeout = new NetworkError(message);
-      controller.abort(timeout);
-      reject(timeout);
-    }, ms);
-    fetcher(controller.signal).then(resolve, reject).finally(() => {
+    const timer = setTimeout(() => abort(new ResourceTimeoutError(message)), ms);
+    const forward = () => abort(signal.reason);
+    function cleanup() {
       clearTimeout(timer);
       signal.removeEventListener("abort", forward);
-    });
+    }
+    function abort(reason: unknown) {
+      cleanup();
+      controller.abort(reason);
+      reject(reason);
+    }
+    signal.addEventListener("abort", forward, { once: true });
+    try {
+      fetcher(controller.signal).then(resolve, reject).finally(cleanup);
+    } catch (cause) {
+      cleanup();
+      reject(cause);
+    }
   });
 }
 
