@@ -15,6 +15,8 @@ describe("PATCH /api/files/[id] move", () => {
   const originalBinding = {
     id: baseEntry.id, storageNodeId: baseEntry.storageNodeId, relativePath: baseEntry.relativePath,
     isDeleted: false, updatedAt: baseEntry.updatedAt,
+    // The drive still belongs to a live customer at the write that decides.
+    storageNode: { teamId: "team-1", team: { deletedAt: null } },
   };
   it("loads WebDAV credentials, pinned host keys and Agent routing for the backing move", async () => {
     mockEntryLookup({ ...baseEntry, storageNode: { ...baseEntry.storageNode, driver: "WEBDAV", webdavConfigEncrypted: "encrypted" } });

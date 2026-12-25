@@ -18,6 +18,9 @@ import {
   emptyBin,
 } from "./file-route-fixtures";
 
+// The drive still belongs to a live customer at the write that decides.
+const storageNode = { teamId: "team-1", team: { deletedAt: null } };
+
 describe("File deletion and recovery routes", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -27,6 +30,7 @@ describe("File deletion and recovery routes", () => {
       userId: "user-1",
       username: "alice",
       roles: ["operator"],
+      currentTeamId: "team-1",
       mustChangePassword: false,
     });
     // clearAllMocks wipes the default; restore so permanent-delete's version-blob
@@ -113,7 +117,7 @@ describe("File deletion and recovery routes", () => {
     expect(result.failures).toHaveLength(1);
     expect(result.failures[0]).toMatch(/^held.txt: /);
     expect(purgeRootsMock).toHaveBeenCalledWith(expect.objectContaining({ userId: "user-1" }), { nodeId: "node-sftp", after: null, take: 41 });
-    expect(prismaMock.fileEntry.delete).toHaveBeenCalledWith({ where: { id: "entry-1", isDeleted: true, deleteBatchId: "batch" } });
+    expect(prismaMock.fileEntry.delete).toHaveBeenCalledWith({ where: { id: "entry-1", isDeleted: true, deleteBatchId: "batch", storageNode } });
     // Each purge takes the lock of its own subtree, not of the node.
     expect(operationLockMock).toHaveBeenCalledTimes(1);
   });
@@ -164,7 +168,7 @@ describe("File deletion and recovery routes", () => {
       }),
     );
     expect(prismaMock.fileEntry.delete).toHaveBeenCalledWith({
-      where: { id: "entry-1", isDeleted: true, deleteBatchId: "batch" },
+      where: { id: "entry-1", isDeleted: true, deleteBatchId: "batch", storageNode },
     });
   });
 
@@ -179,7 +183,7 @@ describe("File deletion and recovery routes", () => {
     deleteRemoteFileMock.mockRejectedValueOnce(Object.assign(new Error("missing"), { code: 2 }));
     expect((await purgeEntry(form)).success).toBeTruthy();
     expect(prismaMock.fileEntry.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining(identity) }));
-    expect(prismaMock.fileEntry.delete).toHaveBeenCalledWith({ where: identity });
+    expect(prismaMock.fileEntry.delete).toHaveBeenCalledWith({ where: { ...identity, storageNode } });
   });
 
   it("permanent SFTP delete tolerates an already-missing remote file and still removes the recycle-bin row", async () => {
@@ -201,7 +205,7 @@ describe("File deletion and recovery routes", () => {
       }),
     );
     expect(prismaMock.fileEntry.delete).toHaveBeenCalledWith({
-      where: { id: "entry-1", isDeleted: true, deleteBatchId: "batch" },
+      where: { id: "entry-1", isDeleted: true, deleteBatchId: "batch", storageNode },
     });
   });
 

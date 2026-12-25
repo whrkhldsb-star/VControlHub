@@ -63,7 +63,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("audit remed
     await expect(restoreRecycledEntry(state.session!,form,(k)=>k)).rejects.toMatchObject({status:422});
     await prisma.userStorageAccess.delete({where:{id:innerGrant.id}});
     const stale={fileEntryId:root.id,deleteBatchId:"previous-batch"};
-    expect(await restoreRecycledEntry(state.session!,stale,(k)=>k)).toHaveProperty("error");
+    await expect(restoreRecycledEntry(state.session!,stale,(k)=>k)).rejects.toMatchObject({status:404});
     expect(await prisma.fileEntry.count({where:{storageNodeId:id,deleteBatchId:"folder-batch",isDeleted:true}})).toBe(3);
     expect(await restoreRecycledEntry(state.session!,form,(k)=>k)).toHaveProperty("success");
     expect(await prisma.fileEntry.count({where:{storageNodeId:id,isDeleted:false}})).toBe(4);

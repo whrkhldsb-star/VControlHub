@@ -151,7 +151,9 @@ describe("S1-P1-9: one open approval per schedule", () => {
     db.scheduledTaskRun.findFirst.mockResolvedValue({ id: "newer" });
     db.commandRequest.updateMany.mockResolvedValue({ count: 1 });
     await expect(reviewCommandRequest({ commandRequestId: "old", approverId: "approver", approved: true }, approver)).rejects.toBeInstanceOf(ConflictError);
-    expect(db.commandRequest.updateMany).toHaveBeenCalledWith({ where: { id: "old", status: "PENDING_APPROVAL" }, data: expect.objectContaining({ status: "CANCELLED" }) });
+    expect(db.commandRequest.updateMany).toHaveBeenCalledWith({
+      where: { id: "old", status: "PENDING_APPROVAL", teamId: "team", team: { deletedAt: null } }, data: expect.objectContaining({ status: "CANCELLED" }),
+    });
     expect(db.commandApproval.create).not.toHaveBeenCalled();
 
     // Already expired by the worker: the reviewer is told why, not just "not pending".
