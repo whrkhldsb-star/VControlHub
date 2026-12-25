@@ -256,7 +256,7 @@ describe("/api/storage/archive-download", () => {
     expect(spawnMock).not.toHaveBeenCalled();
   });
 
-  it("team-scopes directory entry lookup via storageNode teamWhere", async () => {
+  it("team-scopes directory entry lookup via storageNode activeCustomerTeamWhere", async () => {
     prismaMock.fileEntry.findFirst.mockResolvedValueOnce(null);
 
     const response = await GET(

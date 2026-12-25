@@ -75,7 +75,7 @@ describe("getSftpNodeConnection team scope", () => {
     );
   });
 
-  it("applies teamWhere for non-admin sessions when loading by id", async () => {
+  it("applies activeCustomerTeamWhere for non-admin sessions when loading by id", async () => {
     prismaMock.storageNode.findFirst.mockResolvedValueOnce(sftpNode);
 
     await getSftpNodeConnection("node_other_team", {
@@ -94,7 +94,7 @@ describe("getSftpNodeConnection team scope", () => {
     );
   });
 
-  it("does not team-filter administrators viewing all customers", async () => {
+  it("excludes archived nodes for administrators viewing all customers", async () => {
     prismaMock.storageNode.findFirst.mockResolvedValueOnce(sftpNode);
 
     await getSftpNodeConnection("node_other_team", {
@@ -105,7 +105,7 @@ describe("getSftpNodeConnection team scope", () => {
 
     expect(prismaMock.storageNode.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: "node_other_team" },
+        where: { id: "node_other_team", team: { isNot: { deletedAt: { not: null } } } },
       }),
     );
   });

@@ -7,7 +7,7 @@ import { prisma } from "@/lib/db";
 import { BusinessError, ConflictError, ForbiddenError, UploadOutcomeUnknownError } from "@/lib/errors";
 import { FileSystemError } from "@/lib/errors/adapters";
 import { t } from "@/lib/i18n/service-translations";
-import { teamWhere, serverTeamWhere } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere, serverTeamWhere } from "@/lib/auth/team-scope";
 import type { SessionPayload } from "@/lib/auth/session";
 import { dropFileWriteFence, readOperations, recordFileWriteFence, recoverShareWrites, releaseFileWriteFence } from "./agent-file-recovery";
 import { fileShareDrivers } from "./drivers/capabilities";
@@ -39,7 +39,7 @@ export async function pairFileShare(
     const share = await tx.agentFileShare.findFirst({
       where: {
         id: binding.id, serverId: binding.serverId, storageNodeId: nodeId,
-        node: { is: { driver: { in: fileShareDrivers }, ...teamWhere(session) } },
+        node: { is: { driver: { in: fileShareDrivers }, ...activeCustomerTeamWhere(session) } },
         server: { is: { enabled: true, managementMode: "AGENT", ...serverTeamWhere(session, "connect") } },
       },
       select: {

@@ -258,7 +258,7 @@ describe("sync job CRUD scoping", () => {
     it("lets a storage manager sync paths inside both servers' storage roots", async () => {
       await createSyncJob({ ...baseInput, sourcePath: "/srv/storage/photos", targetPath: "/srv/storage/", session: storageManager });
       expect(mocks.prisma.storageNode.findMany).toHaveBeenCalledWith({
-        where: { driver: { in: ["SFTP"] }, serverId: { in: ["srv_a", "srv_b"] }, teamId: "team_1" },
+        where: { driver: { in: ["SFTP"] }, serverId: { in: ["srv_a", "srv_b"] }, teamId: "team_1", team: { deletedAt: null } },
         select: expect.objectContaining({ driver: true, server: expect.any(Object), host: true, port: true, basePath: true }),
       });
       expect(mocks.prisma.syncJob.create).toHaveBeenCalled();

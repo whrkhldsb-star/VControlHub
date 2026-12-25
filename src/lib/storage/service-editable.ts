@@ -3,6 +3,7 @@ import { rename, rm, stat, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 
+import { activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import type { SessionPayload } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
 import {
@@ -40,7 +41,7 @@ async function resolveLocalEditableFileEntry(input: {
 }) {
   const t = await serviceT();
   const entry = await prisma.fileEntry.findUnique({
-    where: { id: input.fileEntryId },
+    where: { id: input.fileEntryId, storageNode: activeCustomerTeamWhere(input.session) },
     include: {
       storageNode: {
         select: {
@@ -181,7 +182,7 @@ export async function saveLocalEditableFileDraft(input: {
     // Compare against what is current now, under the single-connection write+path lock:
     // two saves that both read the same version before locking must not both pass.
     const current = await prisma.fileEntry.findUnique({
-        where: { id: entry.id, storageNodeId: entry.storageNode.id, relativePath: entry.relativePath },
+        where: { id: entry.id, storageNodeId: entry.storageNode.id, relativePath: entry.relativePath, storageNode: activeCustomerTeamWhere(input.session) },
         select: { updatedAt: true, isDeleted: true, mimeType: true },
       });
       if (!current || current.isDeleted) {
@@ -232,7 +233,7 @@ export async function saveLocalEditableFileDraft(input: {
         const updated = await prisma.$transaction(async tx => {
           assertHeld();
           const row = await tx.fileEntry.update({
-            where: { ...identity, updatedAt: current.updatedAt },
+            where: { ...identity, updatedAt: current.updatedAt, storageNode: activeCustomerTeamWhere(input.session) },
             data: { size: BigInt(byteSize), checksumSha256: null, updatedAt: new Date() },
           });
           assertHeld();

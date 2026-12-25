@@ -1,7 +1,7 @@
 import type { Prisma } from "@prisma/client";
 
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import { activeCustomerTeamWhere, isGlobalTeamManager, seesAllCustomers, teamCreateDataForServers, teamWhere } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere, isGlobalTeamManager, teamCreateDataForServers } from "@/lib/auth/team-scope";
 import { lockForTransaction } from "@/lib/concurrency/advisory-lock";
 import { isUniqueViolation, prisma } from "@/lib/db";
 import { BusinessError, NotFoundError, ValidationError } from "@/lib/errors";
@@ -157,8 +157,9 @@ export async function deleteStorageNode(
     // upload or default promotion must either finish before this check or
     // observe the completed deletion.
     await tx.$queryRaw`SELECT id FROM "StorageNode" WHERE id = ${storageNodeId} FOR UPDATE`;
+    const where = { id: storageNodeId, ...(session ? activeCustomerTeamWhere(session) : {}) };
     const node = await tx.storageNode.findFirst({
-      where: { id: storageNodeId, ...(session ? teamWhere(session) : {}) },
+      where,
       select: { id: true, isDefault: true, serverId: true, agentFileShare: { select: { serverId: true } } },
     });
     if (!node) throw new NotFoundError(t("backend.storage.nodeNotFound"));
@@ -182,7 +183,7 @@ export async function deleteStorageNode(
     // node is gone, and a restore that wins a recycled row is simply dropped with the rest.
     const entries = await tx.fileEntry.deleteMany({ where: { storageNodeId } });
     await tx.mediaItem.deleteMany({ where: { storageNodeId } });
-    const deleted = await tx.storageNode.deleteMany({ where: { id: storageNodeId, isDefault: false } });
+    const deleted = await tx.storageNode.deleteMany({ where: { ...where, isDefault: false } });
     if (!deleted.count) throw new BusinessError(t("backend.storage.defaultCannotDelete"));
     return entries.count;
   });
@@ -196,12 +197,7 @@ function storageListWhere(session: TeamSession, operation: "read" | "write"): Pr
   const grant = { userId: session.userId };
   const capability = operation === "read" ? "canRead" : "canWrite";
   return {
-    ...teamWhere(session),
-    // An administrator's all-customers view lists no archived customer's
-    // storage (its files are not readable until it is restored). A selected
-    // customer is live by construction: verifySessionToken drops an
-    // archived selection or membership.
-    ...(seesAllCustomers(session) ? activeCustomerTeamWhere(session) : {}),
+    ...activeCustomerTeamWhere(session),
     ...(manage ? {} : { OR: [
       { accessGrants: { none: grant } },
       { accessGrants: { some: { ...grant, [capability]: true } } },
@@ -213,7 +209,7 @@ type CompactPage = { compact: true; id?: string; after?: string; take?: number; 
 
 function compactNodes(session: TeamSession, operation: "read" | "write", page: CompactPage) {
   return prisma.storageNode.findMany({
-    where: { AND: [storageListWhere(session, operation), activeCustomerTeamWhere(session),
+    where: { AND: [storageListWhere(session, operation),
       ...(page.id ? [{ id: page.id }] : []), ...(page.after ? [{ id: { gt: page.after } }] : []),
       ...(page.driver ? [{ driver: page.driver }] : []), ...(page.picker ? [{ OR: [
         { driver: { notIn: sshBoundDrivers } }, { serverId: { not: null } }, { host: { not: null } },

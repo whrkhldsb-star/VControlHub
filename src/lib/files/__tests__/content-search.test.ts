@@ -29,7 +29,7 @@ vi.mock("@/lib/db", () => ({
     fileEntry: { findMany: entryFindManyMock },
   },
 }));
-vi.mock("@/lib/auth/team-scope", () => ({ teamWhere: teamWhereMock }));
+vi.mock("@/lib/auth/team-scope", () => ({ activeCustomerTeamWhere: teamWhereMock }));
 vi.mock("@/lib/logging", () => ({
   createLogger: () => ({
     debug: vi.fn(),
@@ -350,7 +350,7 @@ describe("searchFileContents", () => {
     }));
   });
 
-  it("applies teamWhere when session is provided", async () => {
+  it("applies activeCustomerTeamWhere when session is provided", async () => {
     teamWhereMock.mockReturnValue({
       teamId: "team-a",
     });

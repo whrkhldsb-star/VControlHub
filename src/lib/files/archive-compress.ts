@@ -28,7 +28,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { teamWhere } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { NotFoundError, ValidationError } from "@/lib/errors";
@@ -182,7 +182,7 @@ export async function compressFiles(
   const outputRelativePath = path.posix.join(targetRelativeDir, outputName);
 
   const node = await prisma.storageNode.findFirst({
-    where: { id: storageNodeId, ...teamWhere(session) },
+    where: { id: storageNodeId, ...activeCustomerTeamWhere(session) },
     select: { id: true, driver: true, basePath: true, teamId: true },
   });
   if (!node) throw new NotFoundError(apiCopy("apiCopy.storage.node.not.found.3b3ec488"));

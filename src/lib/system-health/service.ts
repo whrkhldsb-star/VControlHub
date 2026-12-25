@@ -4,7 +4,7 @@ import { missingAuditRecords } from "@/lib/audit/service";
 import { prisma } from "@/lib/db";
 import { config } from "@/lib/config/env";
 import { configuredPlatformChannels } from "@/lib/notification/platform-channels";
-import { serverTeamWhere, teamWhere, type TeamSession } from "@/lib/auth/team-scope";
+import { serverTeamWhere, activeCustomerTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { processAccount } from "@/lib/runtime/platform-paths";
 import { runHealthCheckCommand } from "./command-runner";
 import { unwritableDataDirectories } from "./data-directories";
@@ -119,7 +119,7 @@ export async function collectSystemHealthChecks(options: { projectRoot?: string;
 
   // An administrator who looks at one customer counts that customer's.
   const serverScope = options.session ? serverTeamWhere(options.session) : {};
-  const storageScope = options.session ? teamWhere(options.session) : {};
+  const storageScope = options.session ? activeCustomerTeamWhere(options.session) : {};
   const [serverCount, storageNodeCount] = await Promise.all([
     prisma.server.count({ where: serverScope }).catch(() => -1),
     prisma.storageNode.count({ where: storageScope }).catch(() => -1),

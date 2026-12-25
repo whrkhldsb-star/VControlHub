@@ -126,7 +126,7 @@ describe("/api/storage/nodes", () => {
     prismaMock.storageNode.findMany.mockResolvedValueOnce([]);
     await listStorageNodes({ userId: "user_1", roles: ["viewer"], currentTeamId: "team_1" });
     expect(prismaMock.storageNode.findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { teamId: "team_1", OR: [
+      where: { teamId: "team_1", team: { deletedAt: null }, OR: [
         { accessGrants: { none: { userId: "user_1" } } },
         { accessGrants: { some: { userId: "user_1", canRead: true } } },
       ] },

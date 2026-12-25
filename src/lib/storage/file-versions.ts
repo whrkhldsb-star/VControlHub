@@ -16,7 +16,7 @@ import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import type { FileVersionReason } from "@prisma/client";
-
+import { activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import type { SessionPayload } from "@/lib/auth/session";
 import { prisma, isUniqueViolation } from "@/lib/db";
 import {
@@ -31,11 +31,7 @@ import { logError } from "@/lib/logging";
 import { assertStorageAccess, lockStorageWriteAccess, releaseStorageQuotaGuard } from "@/lib/storage/access-control";
 import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
 import { statBackingObject } from "@/lib/storage/fs-backend";
-import {
-  readStorageFileBuffer,
-  writeStorageFileBuffer,
-  type StorageFileNode,
-} from "@/lib/storage/file-content";
+import { readStorageFileBuffer, writeStorageFileBuffer, type StorageFileNode } from "@/lib/storage/file-content";
 import { fileVersionDir } from "@/lib/runtime/data-dirs";
 import { t } from "@/lib/i18n/service-translations";
 import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
@@ -121,7 +117,7 @@ async function resolveAccessibleFileEntry(input: {
   assertHeld?: () => void;
 }) {
   const entry = await prisma.fileEntry.findUnique({
-    where: { id: input.fileEntryId },
+    where: { id: input.fileEntryId, storageNode: activeCustomerTeamWhere(input.session) },
     include: { storageNode: { select: { ...versionNodeSelect, name: true } } },
   });
   if (!entry || entry.isDeleted) {
@@ -458,7 +454,10 @@ export async function restoreFileVersion(input: {
     try {
       quota.assertHeld();
       await prisma.fileEntry.update({
-        where: { id: entry.id, storageNodeId: entry.storageNodeId, relativePath: entry.relativePath, isDeleted: false, updatedAt: entry.updatedAt },
+        where: {
+          id: entry.id, storageNodeId: entry.storageNodeId, relativePath: entry.relativePath,
+          isDeleted: false, updatedAt: entry.updatedAt, storageNode: activeCustomerTeamWhere(input.session),
+        },
         data: {
           size: BigInt(buffer.byteLength),
           mimeType: version.mimeType ?? entry.mimeType,

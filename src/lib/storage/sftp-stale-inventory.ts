@@ -20,7 +20,7 @@ import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { Prisma } from "@prisma/client";
 
 import type { SessionPayload } from "@/lib/auth/session";
-import { liveCustomerRowsWhere, teamWhere } from "@/lib/auth/team-scope";
+import { liveCustomerRowsWhere, activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
 import { listRemoteDirectory, type SftpListEntry } from "@/lib/ssh/client";
@@ -269,7 +269,7 @@ export async function detectAndPruneSftpStaleInventory(input: {
  * 列出 SFTP 节点（给 worker 周期调用 + API 手动触发）。
  *
  * - 无 session：系统 worker / 已信任边界，跨租户全量（仅 driver 过滤）。
- * - 有 session：叠加 teamWhere，避免 storage_manager 触发跨团队扫描/凭据使用。
+ * - 有 session：叠加 activeCustomerTeamWhere，避免 storage_manager 触发跨团队扫描/凭据使用。
  *
  * 注：healthStatus=UNHEALTHY 的过滤在 job scanOneNode 里做，这里仍返回全量候选。
  */
@@ -284,8 +284,7 @@ export async function listSftpNodesForStaleInventory(
   const where = {
     driver: { in: sshBoundDrivers },
     ...(nodeIds ? { id: { in: nodeIds } } : {}),
-    ...liveCustomerRowsWhere(),
-    ...(session ? teamWhere(session) : {}),
+    ...(session ? activeCustomerTeamWhere(session) : liveCustomerRowsWhere()),
   };
   const nodes = [];
   let cursor: { id: string } | undefined;
@@ -304,7 +303,7 @@ export async function listSftpNodesForStaleInventory(
 }
 
 /**
- * 按 id 取单个 SFTP 节点。提供 session 时走 teamWhere，用于用户触发 API 的存在性/可见性检查。
+ * 按 id 取单个 SFTP 节点。提供 session 时走 activeCustomerTeamWhere，用于用户触发 API 的存在性/可见性检查。
  */
 export async function findSftpNodeForStaleInventory(
   nodeId: string,
@@ -314,8 +313,7 @@ export async function findSftpNodeForStaleInventory(
     where: {
       id: nodeId,
       driver: { in: sshBoundDrivers },
-      ...liveCustomerRowsWhere(),
-      ...(session ? teamWhere(session) : {}),
+      ...(session ? activeCustomerTeamWhere(session) : liveCustomerRowsWhere()),
     },
     select: SFTP_STALE_INVENTORY_NODE_SELECT,
   });

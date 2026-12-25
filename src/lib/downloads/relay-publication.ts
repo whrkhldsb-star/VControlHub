@@ -16,7 +16,7 @@ import { shellQuote } from "@/lib/shell-quote";
 import { relativePathFromDownloadTarget, indexDownloadedFileEntry } from "@/lib/downloads/helpers";
 import { loadJobOwnerSession } from "@/lib/auth/owner-session";
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import { serverTeamWhere, teamWhere } from "@/lib/auth/team-scope";
+import { serverTeamWhere, activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import { executionRefusal, loadExecutionActor } from "@/lib/auth/execution-actor";
 import { lockStorageWrite } from "@/lib/storage";
 import { resolveRemoteContainment } from "@/lib/storage/remote-containment";
@@ -157,7 +157,7 @@ export async function publishSftpDownloadFile(taskId: string, server: DownloadSe
         const actor = task.createdBy && await loadJobOwnerSession(task.createdBy, task.teamId, tx);
         if (!actor || !sessionHasPermission(actor, "storage:write")) throw new BusinessError(t("backend.execution.permissionRevoked"));
         const accessible = await tx.server.findFirst({ where: { id: server.id, enabled: true, ...serverTeamWhere(actor, "connect"),
-            storageNode: { is: { id: node.id, ...teamWhere(actor) } } }, select: { id: true } });
+            storageNode: { is: { id: node.id, ...activeCustomerTeamWhere(actor) } } }, select: { id: true } });
         if (!accessible) throw new BusinessError(t("backend.execution.serverUnavailable"));
         const capacity = await downloadWriteCapacity({ session: actor, storageNodeId: node.id,
           relativePath: path.posix.dirname(relative) }, path.posix.basename(relative), tx);

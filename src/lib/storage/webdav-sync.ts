@@ -1,7 +1,7 @@
 import { assertNotRecycled } from "./archive-access";
 import { lockStorageFileOverwrite } from "./file-overwrite-lock";
 import type { SessionPayload } from "@/lib/auth/session";
-import { teamWhere } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { guessMimeType } from "@/lib/storage/mime-inference";
 import { BusinessError } from "@/lib/errors";
@@ -28,7 +28,7 @@ type IndexedEntry = {
 
 export async function getWebDavSyncNode(nodeId: string, session: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">) {
   return prisma.storageNode.findFirst({
-    where: { id: nodeId, ...teamWhere(session) },
+    where: { id: nodeId, ...activeCustomerTeamWhere(session) },
     select: { id: true, driver: true, basePath: true, webdavConfigEncrypted: true },
   });
 }

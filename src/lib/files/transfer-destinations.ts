@@ -1,5 +1,5 @@
 import type { SessionPayload } from "@/lib/auth/session";
-import { teamWhere } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { expandStorageBasePath, freeBytesOn, getStorageWriteCapacity, UPLOAD_DISK_RESERVE_BYTES } from "@/lib/storage";
 import { storageDriverCapabilities } from "@/lib/storage/client";
@@ -11,7 +11,7 @@ import { storageDriverCapabilities } from "@/lib/storage/client";
  */
 export async function listTransferDestinations(session: SessionPayload) {
   const nodes = await prisma.storageNode.findMany({
-    where: teamWhere(session), select: { id: true, driver: true, basePath: true }, orderBy: { name: "asc" }, take: 200,
+    where: activeCustomerTeamWhere(session), select: { id: true, driver: true, basePath: true }, orderBy: { name: "asc" }, take: 200,
   });
   return {
     nodes: await Promise.all(nodes.map(async ({ id, driver, basePath }) => {

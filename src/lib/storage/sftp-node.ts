@@ -1,5 +1,5 @@
 import type { SessionPayload } from "@/lib/auth/session";
-import { teamWhere } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { NotFoundError, ValidationError } from "@/lib/errors";
 import { resolveStorageSshCredentials } from "@/lib/ssh/sftp-credentials";
@@ -26,7 +26,7 @@ type TeamSession = Pick<SessionPayload, "userId" | "roles" | "currentTeamId">;
 /**
  * Resolve an SFTP storage node (and decrypted SSH credentials) for remote ops.
  *
- * When `session` is provided, the node is loaded with `teamWhere` so a
+ * When `session` is provided, the node is loaded with `activeCustomerTeamWhere` so a
  * team-scoped caller cannot open another team's StorageNode by id (IDOR).
  * Callers that already enforce a stronger boundary may omit session only when
  * the node id is known to be pre-scoped.
@@ -38,7 +38,7 @@ export async function getSftpNodeConnection(
   const node = await prisma.storageNode.findFirst({
     where: {
       id: nodeId,
-      ...(session ? teamWhere(session) : {}),
+      ...(session ? activeCustomerTeamWhere(session) : {}),
     },
     select: SFTP_NODE_SELECT,
   });

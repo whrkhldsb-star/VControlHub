@@ -20,7 +20,7 @@ const mocks = vi.hoisted(() => ({
   fileEntryFindFirst: vi.fn(),
   recycledOnPath: vi.fn(),
   queryRaw: vi.fn(),
-  teamWhere: vi.fn(),
+  activeCustomerTeamWhere: vi.fn(),
   assertStorageAccess: vi.fn(),
   createManagedFolder: vi.fn(),
   deleteBackingObject: vi.fn(),
@@ -43,7 +43,7 @@ vi.mock("@/lib/db", () => ({
   },
 }));
 vi.mock("@/lib/auth/team-scope", () => ({
-  teamWhere: mocks.teamWhere,
+  activeCustomerTeamWhere: mocks.activeCustomerTeamWhere,
 }));
 vi.mock("@/lib/i18n/service-translations", () => ({
   t: (key: string) => key,
@@ -155,7 +155,7 @@ describe("weakEtag", () => {
 describe("loadNode", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.teamWhere.mockReturnValue({ teamId: "team_a" });
+    mocks.activeCustomerTeamWhere.mockReturnValue({ teamId: "team_a" });
   });
 
   it("scopes the lookup to the customer so another team's node is invisible", async () => {
@@ -163,7 +163,7 @@ describe("loadNode", () => {
 
     await loadNode("n1", session);
 
-    expect(mocks.teamWhere).toHaveBeenCalledWith(session);
+    expect(mocks.activeCustomerTeamWhere).toHaveBeenCalledWith(session);
     expect(mocks.storageNodeFindFirst.mock.calls[0]?.[0]?.where).toMatchObject({
       id: "n1",
       teamId: "team_a",
@@ -174,7 +174,7 @@ describe("loadNode", () => {
   });
 
   it("quarantines unassigned nodes instead of matching the null-team arm", async () => {
-    mocks.teamWhere.mockReturnValueOnce({
+    mocks.activeCustomerTeamWhere.mockReturnValueOnce({
       AND: { id: { in: [] } },
     });
     mocks.storageNodeFindFirst.mockResolvedValue(null);

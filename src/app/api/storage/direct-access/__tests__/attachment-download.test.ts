@@ -131,7 +131,7 @@ describe("downloading through /api/storage/direct-access", () => {
 
     const scopes = prismaMock.storageNode.findFirst.mock.calls.map(([query]) => query.where);
     expect(scopes).toHaveLength(2);
-    for (const where of scopes) expect(where).toEqual({ id: "node_1", teamId: "team_b" });
+    for (const where of scopes) expect(where).toEqual({ id: "node_1", teamId: "team_b", team: { deletedAt: null } });
   });
 
   it.each<readonly [string, () => void]>([

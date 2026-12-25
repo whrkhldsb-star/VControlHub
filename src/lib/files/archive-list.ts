@@ -19,7 +19,7 @@ import {
 import { findStorageDriverCapabilities } from "@/lib/storage/client";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import path from "node:path";
-import { teamWhere } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import type { archiveListQuerySchema } from "@/lib/files/schema";
 import { AppError, NotFoundError, ValidationError } from "@/lib/errors";
@@ -48,7 +48,7 @@ export async function listFileArchive(
   const relativePath = normalized.path;
 
   const node = await prisma.storageNode.findFirst({
-    where: { id: nodeId, ...teamWhere(session) },
+    where: { id: nodeId, ...activeCustomerTeamWhere(session) },
     select: { id: true, name: true, driver: true, basePath: true },
   });
   if (!node) {

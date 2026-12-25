@@ -5,7 +5,7 @@
  */
 import { auditUserAction } from "@/lib/auth/audit-log";
 import type { SessionPayload } from "@/lib/auth/session";
-import { teamWhere } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { AdvisoryLockBusyError } from "@/lib/concurrency/advisory-lock";
 import { AppError, BusinessError, ForbiddenError } from "@/lib/errors";
@@ -86,7 +86,7 @@ async function plannedBytes(plan: CopyPlan, items: Array<{ path: string; directo
 }
 
 async function planTransfer(input: TransferInput) {
-  const scope = { ...teamWhere(input.session) };
+  const scope = activeCustomerTeamWhere(input.session);
   const entry = await prisma.fileEntry.findFirst({
     where: { id: input.fileEntryId, isDeleted: false, storageNode: scope },
     include: { storageNode: { select: storageFileNodeSelect } },
@@ -224,7 +224,7 @@ async function transferUnderLocks(input: TransferInput, plans: Awaited<ReturnTyp
 async function finishedMove(input: TransferInput): Promise<TransferOutcome | null> {
   if (!input.move || !input.resume?.arrived) return null;
   const recycled = await prisma.fileEntry.findFirst({
-    where: { id: input.fileEntryId, isDeleted: true, storageNode: { ...teamWhere(input.session) } },
+    where: { id: input.fileEntryId, isDeleted: true, storageNode: activeCustomerTeamWhere(input.session) },
     select: { storageNodeId: true, relativePath: true, storageNode: { select: { teamId: true } } },
   });
   if (!recycled) return null;

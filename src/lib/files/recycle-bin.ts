@@ -2,7 +2,7 @@ import { serializeBigInt } from "@/lib/format/bigint-json";
 import { pageCount } from "@/lib/http/pagination";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
-import { rawTeamScope, teamWhere, type TeamSession } from "@/lib/auth/team-scope";
+import { rawActiveCustomerScope, activeCustomerTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { getReadableStorageScope, readableStorageScopeSql, readableStorageScopeWhere, recycledDisplayPaths, type ReadableStorageScope } from "@/lib/storage";
 
@@ -44,7 +44,7 @@ function nestedInDeletedFolderSql(scope: ReadableStorageScope | null) {
 /** The recycle-bin rows a session may see, one per deleted item (`e` is the row). */
 function recycleBinRootsSql(session: TeamSession, scope: ReadableStorageScope | null, nodeId?: string, entryId?: string) {
   return Prisma.sql`e."isDeleted"
-    AND e."storageNodeId" IN (SELECT n.id FROM "StorageNode" n WHERE ${rawTeamScope(session, Prisma.sql`n."teamId"`)})
+    AND e."storageNodeId" IN (SELECT n.id FROM "StorageNode" n WHERE ${rawActiveCustomerScope(session, Prisma.sql`n."teamId"`)})
     AND ${readableStorageScopeSql(scope)}
     ${nodeId ? Prisma.sql`AND e."storageNodeId" = ${nodeId}` : Prisma.empty}
     ${entryId ? Prisma.sql`AND e.id = ${entryId}` : Prisma.empty}
@@ -54,7 +54,7 @@ function recycleBinRootsSql(session: TeamSession, scope: ReadableStorageScope | 
 function recycleBinWhere(session: TeamSession, scope: ReadableStorageScope | null, nodeId?: string) {
   return {
     isDeleted: true,
-    storageNode: teamWhere(session),
+    storageNode: activeCustomerTeamWhere(session),
     ...(nodeId ? { storageNodeId: nodeId } : {}),
     ...(scope === null ? {} : readableStorageScopeWhere(scope)),
   };

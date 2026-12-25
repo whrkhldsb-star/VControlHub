@@ -7,7 +7,7 @@ import path from "node:path";
 import { NextResponse } from "next/server";
 import type { Client } from "ssh2";
 import type { SessionPayload } from "@/lib/auth/session";
-import { teamWhere } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
 import { assertStorageAccess } from "@/lib/storage/access-control";
@@ -46,7 +46,7 @@ async function findDirectoryEntry(
       relativePath,
       isDeleted: false,
       storageNode: {
-        ...teamWhere(session),
+        ...activeCustomerTeamWhere(session),
       },
     },
     include: {

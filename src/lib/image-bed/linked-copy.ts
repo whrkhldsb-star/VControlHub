@@ -7,7 +7,7 @@ import path from "node:path";
 import { Readable } from "node:stream";
 
 import type { SessionPayload } from "@/lib/auth/session";
-import { teamWhere } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { logError } from "@/lib/logging";
 import { assertStorageAccess } from "@/lib/storage/access-control";
@@ -215,5 +215,5 @@ export async function removeOwnedLinkedCopies(
 }
 
 function loadNode(id: string, session: SessionPayload) {
-  return prisma.storageNode.findFirst({ where: { id, ...teamWhere(session) }, select: storageFileNodeSelect });
+  return prisma.storageNode.findFirst({ where: { id, ...activeCustomerTeamWhere(session) }, select: storageFileNodeSelect });
 }

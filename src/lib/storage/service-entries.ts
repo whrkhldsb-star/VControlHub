@@ -15,7 +15,7 @@ import { Prisma } from "@prisma/client";
 import type { SessionPayload } from "@/lib/auth/session";
 import { getStorageAccessCapabilities, getStorageAccessCapabilityKey, lockStorageWriteAccess, releaseStorageQuotaGuard, STORAGE_ACCESS_DENIED_REASONS } from "./access-control";
 import { storageAccessDeniedCopy } from "./access-denied";
-import { seesAllCustomers, teamWhere } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere, rawActiveCustomerScope } from "@/lib/auth/team-scope";
 import { prisma, isUniqueViolation } from "@/lib/db";
 import { BusinessError, ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import { serviceT } from "@/lib/i18n/service-locale";
@@ -45,7 +45,7 @@ type TeamSession = Pick<SessionPayload, "userId" | "roles" | "currentTeamId"> & 
 
 function storageNodeTeamFilter(session?: TeamSession | null): Record<string, unknown> {
   if (!session) return {};
-  return { storageNode: teamWhere(session) };
+  return { storageNode: activeCustomerTeamWhere(session) };
 }
 
 export function resolveLocalAbsolutePath(basePath: string, relativePath: string) {
@@ -352,7 +352,7 @@ export async function restoreFileEntry(
   const current = await prisma.fileEntry.findFirst({
     where: {
       id: payload.fileEntryId, ...seen,
-      storageNode: teamWhere(session),
+      storageNode: activeCustomerTeamWhere(session),
     },
     include: { storageNode: { select: restoreNodeSelect } },
   });
@@ -410,7 +410,7 @@ export async function restoreFileEntry(
     const restoreWhere = {
       storageNodeId: current.storageNodeId,
       storageNode: {
-        teamId: current.storageNode.teamId ?? null,
+        ...activeCustomerTeamWhere(session), teamId: current.storageNode.teamId ?? null,
         ...(rootIdentity === "device-inode" && { driver: current.storageNode.driver, basePath: current.storageNode.basePath }),
         ...(rootIdentity === "paired-root" && current.deletedAgentRoot ? { agentFileShare: { is: { rootIdentity: current.deletedAgentRoot } } } : {}),
       },
@@ -446,8 +446,6 @@ type FileEntryPageOptions = { take?: number; skip?: number; cursor?: string; ids
 async function visibleFilePageIds(storageNodeId: string | undefined, options: FileEntryPageOptions, session?: TeamSession | null, readable?: Awaited<ReturnType<typeof getReadableStorageScope>>) {
   const { take, skip, cursor } = buildPaginationArgs(options);
   if (options.ids?.length === 0 || take === 0) return [];
-  const teamId = session?.currentTeamId;
-  if (session && !teamId && !seesAllCustomers(session)) return [];
   const direction = take < 0 ? Prisma.sql`DESC` : Prisma.sql`ASC`;
   const cursorFilter = cursor
     ? Prisma.sql`AND (e."entryType", e."relativePath", e.id) ${take < 0 ? Prisma.sql`<=` : Prisma.sql`>=`}
@@ -457,7 +455,7 @@ async function visibleFilePageIds(storageNodeId: string | undefined, options: Fi
     SELECT e.id FROM file_entries e
     WHERE e."isDeleted" = false AND ${readableStorageScopeSql(readable)} AND ${noRecycledAncestorSql} AND e."relativePath" !~ ${storageStagingPathRegex}
       ${storageNodeId ? Prisma.sql`AND e."storageNodeId" = ${storageNodeId}` : Prisma.empty}
-      ${teamId ? Prisma.sql`AND e."storageNodeId" IN (SELECT id FROM "StorageNode" WHERE "teamId" = ${teamId})` : Prisma.empty}
+      ${session ? Prisma.sql`AND e."storageNodeId" IN (SELECT n.id FROM "StorageNode" n WHERE ${rawActiveCustomerScope(session, Prisma.sql`n."teamId"`)})` : Prisma.empty}
       ${options.ids ? Prisma.sql`AND e.id IN (${Prisma.join(options.ids)})` : Prisma.empty}
       ${cursorFilter}
     ORDER BY e."entryType" ${direction}, e."relativePath" ${direction}, e.id ${direction}

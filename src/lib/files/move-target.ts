@@ -11,8 +11,9 @@ import {
 import type { SessionPayload } from "@/lib/auth/session";
 import type { Claim } from "@/lib/job/claim-context";
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { teamWhere } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
+import { NotFoundError } from "@/lib/errors";
 import type { TFn } from "@/lib/i18n/core";
 import { copyCandidateName } from "./copy-operation";
 import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
@@ -27,9 +28,7 @@ function findMoveSource(session: SessionPayload, fileEntryId: string) {
     where: {
       id: fileEntryId,
       isDeleted: false,
-      storageNode: {
-        ...teamWhere(session),
-      },
+      storageNode: activeCustomerTeamWhere(session),
     },
     select: {
       id: true,
@@ -74,8 +73,7 @@ export async function resolveMoveTarget(session: SessionPayload, input: { fileEn
   const normalizedTargetDir = targetDirResult.path;
 
   const entry = await findMoveSource(session, fileEntryId);
-  if (!entry)
-    return { error: tr("filesPage.move.errorFileNotFound") } satisfies MoveFileActionState;
+  if (!entry) throw new NotFoundError(tr("filesPage.move.errorFileNotFound"));
 
   const joinedPath = joinStoragePath(normalizedTargetDir, entry.name);
   if (!joinedPath.ok) {

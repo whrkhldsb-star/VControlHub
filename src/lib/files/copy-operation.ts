@@ -16,7 +16,7 @@ import { LocalExistenceIndex } from "./local-existence-index";
 import { auditUserAction } from "@/lib/auth/audit-log";
 import path from "node:path";
 import { prisma } from "@/lib/db";
-import { teamWhere } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import type { SessionPayload } from "@/lib/auth/session";
 import { FileOperationBusyError } from "./operation-schema";
 import { copyItems, type ConflictPolicy, type CopyContext, type CopyDestination } from "./copy-items";
@@ -57,7 +57,7 @@ async function planCopy(input: CopyInput): Promise<CopyPlan> {
     where: {
       id: input.fileEntryId,
       isDeleted: false,
-      storageNode: teamWhere(input.session),
+      storageNode: activeCustomerTeamWhere(input.session),
     },
     include: { storageNode: { select: storageFileNodeSelect } },
   });
@@ -121,7 +121,7 @@ export async function assertEntryUnchanged(plan: CopyPlan) {
     where: {
       id: entry.id,
       isDeleted: false,
-      storageNode: teamWhere(plan.session),
+      storageNode: activeCustomerTeamWhere(plan.session),
     },
     select: { relativePath: true, storageNodeId: true, entryType: true },
   });

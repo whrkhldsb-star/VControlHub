@@ -66,7 +66,7 @@ vi.mock("@/lib/db", () => ({
   },
 }));
 vi.mock("@/lib/auth/team-scope", () => ({
-  teamWhere: () => ({ teamId: "team" }),
+  activeCustomerTeamWhere: () => ({ teamId: "team" }),
 }));
 vi.mock("@/lib/storage", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/storage")>(),

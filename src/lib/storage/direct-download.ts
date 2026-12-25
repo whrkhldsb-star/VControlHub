@@ -3,7 +3,7 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 import crypto from "node:crypto";
 import posixPath from "node:path/posix";
 import type { SessionPayload } from "@/lib/auth/session";
-import { isGlobalTeamManager, teamWhere } from "@/lib/auth/team-scope";
+import { isGlobalTeamManager, activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import { config } from "@/lib/config/env";
 import { prisma } from "@/lib/db";
 import { assertStorageAccess } from "@/lib/storage/access-control";
@@ -22,7 +22,7 @@ import { findStorageDriverCapabilities, storageDriverCapabilities } from "@/lib/
 
 function findDirectAccessNode(nodeId: string, session: SessionPayload) {
   return prisma.storageNode.findFirst({
-    where: { id: nodeId, ...teamWhere(session) },
+    where: { id: nodeId, ...activeCustomerTeamWhere(session) },
     select: {
       basePath: true,
       driver: true,

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionPayload } from "@/lib/auth/session";
 const mocks = vi.hoisted(() => ({ find: vi.fn(), list: vi.fn(), upsert: vi.fn(), access: vi.fn(), capabilities: vi.fn() }));
 vi.mock("@/lib/db", () => ({ prisma: { fileEntry: { findFirst: mocks.find }, filePreference: { findMany: mocks.list, upsert: mocks.upsert } } }));
-vi.mock("@/lib/auth/team-scope", () => ({ teamWhere: (session: SessionPayload) => ({ teamId: session.currentTeamId }) }));
+vi.mock("@/lib/auth/team-scope", () => ({ activeCustomerTeamWhere: (session: SessionPayload) => ({ teamId: session.currentTeamId }) }));
 vi.mock("@/lib/storage", () => ({
   assertStorageAccess: mocks.access,
   getStorageAccessCapabilities: mocks.capabilities,

@@ -7,7 +7,7 @@ import { indexLinkedStorageImage } from "@/lib/image-bed/linked-storage";
 import { publishLinkedCopy } from "@/lib/image-bed/linked-copy";
 import { logError } from "@/lib/logging";
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import { seesAllCustomers, teamWhere } from "@/lib/auth/team-scope";
+import { seesAllCustomers, activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { assembleMediaUploadChunks } from "@/lib/upload/service";
 import { completeMediaUploadSession } from "@/lib/storage/upload-session";
@@ -108,7 +108,7 @@ export async function completeImageUpload(session: SessionPayload, sessionId: st
         throw error;
       }
       if (!storageAccess.allowed) throw new ForbiddenError(storageAccessDeniedCopy(storageAccess.reason));
-      const node = await prisma.storageNode.findFirst({ where: { id: existing.storageNodeId, ...teamWhere(session), teamId: existing.teamId }, select: storageFileNodeSelect });
+      const node = await prisma.storageNode.findFirst({ where: { id: existing.storageNodeId, ...activeCustomerTeamWhere(session), teamId: existing.teamId }, select: storageFileNodeSelect });
       if (!node || !supportsLinkedStorageCopy(node.driver)) throw new ValidationError(apiCopy("apiCopy.storage.node.does.not.support.media.uploads.0d4e9d55"));
       await assertNotRecycled(node.id, target.path, "write", node.driver);
       linkedStorageNode = node;

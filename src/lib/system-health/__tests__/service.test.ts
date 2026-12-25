@@ -113,22 +113,20 @@ describe("system health service", () => {
       session: { userId: "u1", roles: ["viewer"], currentTeamId: "team-x" },
     });
 
-    // A team viewer must not see the platform-wide totals — serverTeamWhere
-    // pins servers to their team, teamWhere lets storage include shared (null).
     expect(mockPrisma.server.count).toHaveBeenCalledWith({ where: expect.objectContaining({ AND: expect.arrayContaining([{ teamId: "team-x" }]) }) });
     expect(mockPrisma.storageNode.count).toHaveBeenCalledWith({
-      where: { teamId: "team-x" },
+      where: { teamId: "team-x", team: { deletedAt: null } },
     });
   });
 
-  it("counts the full fleet for global managers", async () => {
+  it("counts the live fleet for global managers", async () => {
     await collectSystemHealthChecks({
       projectRoot: process.cwd(),
       session: { userId: "admin", roles: ["admin"], currentTeamId: null },
     });
 
     expect(mockPrisma.server.count).toHaveBeenCalledWith({ where: { team: { isNot: { deletedAt: { not: null } } } } });
-    expect(mockPrisma.storageNode.count).toHaveBeenCalledWith({ where: {} });
+    expect(mockPrisma.storageNode.count).toHaveBeenCalledWith({ where: { team: { isNot: { deletedAt: { not: null } } } } });
   });
 
   it("checks the platform's own services, configuration and version", async () => {

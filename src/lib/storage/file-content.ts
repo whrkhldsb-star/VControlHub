@@ -1,5 +1,5 @@
 import type { SessionPayload } from "@/lib/auth/session";
-import { teamWhere } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
@@ -91,7 +91,7 @@ type TeamSession = Pick<SessionPayload, "userId" | "roles" | "currentTeamId">;
 
 /**
  * Load a storage node for file I/O. When `session` is provided, applies
- * `teamWhere` so callers cannot open another team's node by id (IDOR).
+ * `activeCustomerTeamWhere` so callers cannot open another team's node by id (IDOR).
  */
 export async function getStorageFileNode(
   storageNodeId: string,
@@ -100,7 +100,7 @@ export async function getStorageFileNode(
   return prisma.storageNode.findFirst({
     where: {
       id: storageNodeId,
-      ...(session ? teamWhere(session) : {}),
+      ...(session ? activeCustomerTeamWhere(session) : {}),
     },
     select: storageFileNodeSelect,
   });

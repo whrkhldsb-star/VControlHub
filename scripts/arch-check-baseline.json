@@ -373,8 +373,8 @@
         "src/lib/quick-service/service-lifecycle-install.ts": 606,
         "src/lib/server/direct-gateway.ts": 632,
         "src/lib/ssh/sftp-service.ts": 503,
-        "src/lib/storage/file-versions.ts": 507,
-        "src/lib/storage/service-entries.ts": 579,
+        "src/lib/storage/file-versions.ts": 506,
+        "src/lib/storage/service-entries.ts": 577,
         "src/lib/system/config-schema.ts": 526,
         "src/lib/system/export-collectors.ts": 728
       }

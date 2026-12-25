@@ -14,6 +14,7 @@ import {
 } from "@/lib/storage";
 import { guessMimeType, storageDriverCapabilities } from "@/lib/storage/client";
 import { assertSubtreeFits, rewriteIndexedSubtree } from "./indexed-subtree";
+import { activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import type { SessionPayload } from "@/lib/auth/session";
 import { auditUserAction } from "@/lib/auth/audit-log";
 import { apiCopy } from "@/lib/i18n/api-copy";
@@ -81,7 +82,7 @@ function sourceBinding({ entry }: MoveTarget) {
   };
 }
 
-async function updateMoveIndex({ target, signal, claim }: LockedMove) {
+async function updateMoveIndex(session: SessionPayload, { target, signal, claim }: LockedMove) {
   const { entry, newRelativePath, caseInsensitive } = target;
   await prisma.$transaction(async (tx) => {
     if (claim) await lockJobAttempt(tx, claim);
@@ -94,7 +95,7 @@ async function updateMoveIndex({ target, signal, claim }: LockedMove) {
     const oldName = entry.relativePath.split("/").pop() ?? entry.relativePath;
     const extensionChanged = entry.entryType === "FILE" && fileExtension(oldName) !== fileExtension(newName);
     await tx.fileEntry.update({
-      where: sourceBinding(target),
+      where: { ...sourceBinding(target), storageNode: activeCustomerTeamWhere(session) },
       data: { relativePath: newRelativePath, name: newName, ...(extensionChanged ? { mimeType: guessMimeType(newName) } : {}) },
     });
 
@@ -140,7 +141,7 @@ async function moveAndRecord(session: SessionPayload, move: LockedMove, tr: TFn)
   }
 
   try {
-    await updateMoveIndex(move);
+    await updateMoveIndex(session, move);
   } catch (databaseError) {
     // The backing move already succeeded. Compensate it if the atomic DB
     // update fails so storage and metadata do not remain permanently split.
@@ -198,7 +199,7 @@ async function moveOnce(
     const signal = options.signal ? AbortSignal.any([options.signal, moveLock.signal]) : moveLock.signal;
     signal.throwIfAborted();
     const current = await prisma.fileEntry.findFirst({
-      where: sourceBinding(target),
+      where: { ...sourceBinding(target), storageNode: activeCustomerTeamWhere(session) },
       select: { relativePath: true },
     });
     if (!current || current.relativePath !== entry.relativePath) throw new Error(apiCopy("apiCopy.files.op.changed"));

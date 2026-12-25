@@ -43,7 +43,7 @@ describe("S3-7: a health probe and an edit of the node do not collide", () => {
     const root = { basePath: "/srv", driver: "LOCAL", host: null, port: null, username: null, serverId: null, webdavConfigEncrypted: null } as const;
     expect(storageRootMatch({ ...root, name: "renamed", updatedAt: new Date() } as never)).toEqual(root);
     const service = text("src/lib/storage/node-health.ts");
-    expect(service).toContain("where: { id: storageNodeId, ...storageRootMatch(node), ...(session ? teamWhere(session) : {}) },");
+    expect(service).toContain("where: { id: storageNodeId, ...storageRootMatch(node), ...(session ? activeCustomerTeamWhere(session) : {}) },");
     expect(service).not.toContain("where: { id: storageNodeId, updatedAt: node.updatedAt");
   });
 });

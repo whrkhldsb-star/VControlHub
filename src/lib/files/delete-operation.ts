@@ -15,8 +15,8 @@ import { auditUserAction } from "@/lib/auth/audit-log";
 import crypto from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import type { SessionPayload } from "@/lib/auth/session";
-import { teamWhere } from "@/lib/auth/team-scope";
-import { AppError, BusinessError, ForbiddenError } from "@/lib/errors";
+import { activeCustomerTeamWhere } from "@/lib/auth/team-scope";
+import { AppError, BusinessError, ForbiddenError, NotFoundError } from "@/lib/errors";
 import { prisma } from "@/lib/db";
 import { serviceT } from "@/lib/i18n/service-locale";
 import type { Locale } from "@/lib/i18n/core";
@@ -69,9 +69,7 @@ export async function executeDeleteFile(
       where: {
         id: fileEntryId,
         isDeleted: false,
-        storageNode: {
-          ...teamWhere(session),
-        },
+        storageNode: activeCustomerTeamWhere(session),
       },
       select: {
         id: true,
@@ -93,7 +91,7 @@ export async function executeDeleteFile(
     });
 
     if (!entry) {
-      return { error: t("storagePage.action.fileEntryNotFound") } satisfies DeleteFileResult;
+      throw new NotFoundError(t("storagePage.action.fileEntryNotFound"));
     }
     const { replacement, attempt } = options;
     const signal = replacement?.signal ?? attempt?.signal;
@@ -112,7 +110,7 @@ export async function executeDeleteFile(
       unlockPath = await lockStorageFileOverwrite(entry.storageNodeId, entry.relativePath);
     }
     const current = await prisma.fileEntry.findFirst({
-      where: { id: fileEntryId, isDeleted: false, storageNode: teamWhere(session) },
+      where: { id: fileEntryId, isDeleted: false, storageNode: activeCustomerTeamWhere(session) },
       select: { relativePath: true, storageNodeId: true, entryType: true, updatedAt: true },
     });
     if (!current || current.relativePath !== entry.relativePath ||
@@ -195,7 +193,7 @@ export async function executeDeleteFile(
       return [
         ...children,
         db.fileEntry.update({
-          where: { id: fileEntryId, storageNodeId, relativePath: entry.relativePath, isDeleted: false, updatedAt: current.updatedAt },
+          where: { id: fileEntryId, storageNodeId, storageNode: activeCustomerTeamWhere(session), relativePath: entry.relativePath, isDeleted: false, updatedAt: current.updatedAt },
           data: { ...deleted, storageVersion: versions.get(fileEntryId) },
         }),
         db.shareLink.updateMany({

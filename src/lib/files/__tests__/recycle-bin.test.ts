@@ -20,8 +20,8 @@ vi.mock("@/lib/auth/team-scope", async () => {
   const { Prisma: sql } = await import("@prisma/client");
   return {
     isGlobalTeamManager: () => false,
-    teamWhere: () => ({ teamId: "team-a" }),
-    rawTeamScope: (_session: unknown, column: Prisma.Sql) => sql.sql`${column} = ${"team-a"}`,
+    activeCustomerTeamWhere: () => ({ teamId: "team-a" }),
+    rawActiveCustomerScope: (_session: unknown, column: Prisma.Sql) => sql.sql`${column} = ${"team-a"}`,
   };
 });
 vi.mock("@/lib/auth/authorization", () => ({ sessionHasPermission: mocks.hasPermission }));

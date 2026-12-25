@@ -1,6 +1,6 @@
 import type { Prisma } from "@prisma/client";
 
-import { isGlobalTeamManager, teamWhere } from "@/lib/auth/team-scope";
+import { isGlobalTeamManager, activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import { lockForTransaction } from "@/lib/concurrency/advisory-lock";
 import { isUniqueViolation, prisma } from "@/lib/db";
 import { BusinessError, NotFoundError, ValidationError } from "@/lib/errors";
@@ -123,7 +123,7 @@ export async function updateStorageNode(
   const payload = updateStorageNodeSchema.parse(input);
   const current = session
     ? await prisma.storageNode.findFirst({
-        where: { id: payload.storageNodeId, ...teamWhere(session) },
+        where: { id: payload.storageNodeId, ...activeCustomerTeamWhere(session) },
         include: STORAGE_NODE_SERVER_INCLUDE,
       })
     : await prisma.storageNode.findUnique({
@@ -150,7 +150,7 @@ export async function updateStorageNode(
       const nextServer = nextServerId && ssh ? await lockStorageServer(tx, nextServerId, current.teamId) : null;
       const resetGateway = rootChanged && (current.server?.operatingSystem === "WINDOWS" || nextServer?.operatingSystem === "WINDOWS");
       const claimed = await tx.storageNode.updateMany({
-        where: { ...(session ? teamWhere(session) : {}), id: payload.storageNodeId, teamId: current.teamId,
+        where: { ...(session ? activeCustomerTeamWhere(session) : {}), id: payload.storageNodeId, teamId: current.teamId,
           basePath: current.basePath, driver: current.driver, host: current.host, port: current.port,
           username: current.username, serverId: current.serverId, webdavConfigEncrypted: current.webdavConfigEncrypted,
           ...(driverChanged || payload.isDefault === false ? { isDefault: false } : {}) },
@@ -183,7 +183,7 @@ export async function updateStorageNode(
         await tx.agentFileShare.create({ data: { storageNodeId: current.id, serverId: server.id, teamId: current.teamId } });
       }
       const row = await tx.storageNode.findFirst({
-        where: { id: payload.storageNodeId, ...(session ? teamWhere(session) : {}) },
+        where: { id: payload.storageNodeId, ...(session ? activeCustomerTeamWhere(session) : {}) },
         include: {
           ...STORAGE_NODE_SERVER_INCLUDE,
           _count: rootChanged && { select: { shareLinks: { where: { revokedAt: null } } } },

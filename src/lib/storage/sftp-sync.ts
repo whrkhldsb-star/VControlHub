@@ -7,7 +7,7 @@ import { lockStorageFileOverwrite } from "./file-overwrite-lock";
 import { Prisma } from "@prisma/client";
 
 import type { SessionPayload } from "@/lib/auth/session";
-import { liveCustomerRowsWhere, teamWhere } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { guessMimeType } from "@/lib/storage/mime-inference";
 import { listRemoteDirectory, type SftpListEntry } from "@/lib/ssh/client";
@@ -474,7 +474,7 @@ export async function getSftpSyncNode(
   return prisma.storageNode.findFirst({
     where: {
       id: nodeId,
-      ...(session ? { ...teamWhere(session), ...liveCustomerRowsWhere() } : {}),
+      ...(session ? activeCustomerTeamWhere(session) : {}),
     },
     select: SFTP_SYNC_NODE_SELECT,
   });

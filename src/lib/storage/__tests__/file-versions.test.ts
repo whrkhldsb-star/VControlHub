@@ -278,11 +278,11 @@ describe("file-versions service", () => {
     readBufferMock.mockImplementation(async () => { fileLockEvents.push("snapshot read"); return Buffer.from("current body"); });
     writeBufferMock.mockImplementation(async () => { fileLockEvents.push("write"); });
     const updatedAt = store.entries.get("fe_1").updatedAt;
-    await mod.restoreFileVersion({ fileEntryId: "fe_1", versionId: snap!.id, session: { userId: "u1" } as never });
+    await mod.restoreFileVersion({ fileEntryId: "fe_1", versionId: snap!.id, session: { userId: "u1", username: "u1", roles: ["admin"], currentTeamId: null, mustChangePassword: false } });
     const entry = store.entries.get("fe_1");
     const { prisma } = await import("@/lib/db");
     expect(prisma.fileEntry.update).toHaveBeenCalledWith(expect.objectContaining({
-      where: { id: "fe_1", storageNodeId: entry.storageNodeId, relativePath: entry.relativePath, isDeleted: false, updatedAt },
+      where: { id: "fe_1", storageNodeId: entry.storageNodeId, relativePath: entry.relativePath, isDeleted: false, updatedAt, storageNode: { team: { isNot: { deletedAt: { not: null } } } } },
     }));
     expect(fileLockEvents).toEqual([`lock ${entry.storageNodeId}:${entry.relativePath}`, "snapshot read", "write", "unlock"]);
   });

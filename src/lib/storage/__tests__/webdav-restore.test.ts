@@ -10,7 +10,7 @@ vi.mock("@/lib/db", () => ({ prisma: { $transaction: mocks.transaction, fileEntr
 vi.mock("@/lib/storage/agent-file-queue", () => ({ getFileChannel: vi.fn(), callFileAgent: mocks.agent }));
 vi.mock("@/lib/storage/webdav-client", () => ({ createWebDavClient: () => ({ stat: mocks.stat }) }));
 vi.mock("@/lib/ssh/client", () => ({ listRemoteDirectory: mocks.ssh }));
-vi.mock("@/lib/auth/team-scope", () => ({ teamWhere: () => ({ teamId: "team-a" }) }));
+vi.mock("@/lib/auth/team-scope", () => ({ activeCustomerTeamWhere: () => ({ teamId: "team-a" }) }));
 import { restoreFileEntry } from "../service-entries";
 const session: Parameters<typeof restoreFileEntry>[1] = { userId: "viewer", roles: ["operator"], currentTeamId: "team-a" };
 const row = { id: "deleted-file", isDeleted: true, entryType: "FILE", relativePath: "docs/report.txt",

@@ -43,7 +43,7 @@ vi.mock("@/lib/auth/team-scope", async (original) => ({
   ...await original<typeof import("@/lib/auth/team-scope")>(),
   isGlobalTeamManager: () => false,
   seesAllCustomers: () => false,
-  teamWhere: () => ({ teamId: "team_1" }),
+  activeCustomerTeamWhere: () => ({ teamId: "team_1" }),
 }));
 const { accessMock, lockMock, readEntryMock, streamMock } = vi.hoisted(() => ({
   accessMock: vi.fn<(...args: any[]) => any>(async () => ({ allowed: true })),

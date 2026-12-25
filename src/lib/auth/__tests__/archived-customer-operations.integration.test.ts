@@ -1,6 +1,9 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { expect, it } from "vitest";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, it, onTestFinished } from "vitest";
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 import type { SessionPayload } from "../session";
@@ -12,6 +15,12 @@ type Scenario = {
     write(): Promise<unknown>;
   }>;
 };
+
+async function createNode(id: string) {
+  const basePath = await mkdtemp(join(tmpdir(), "customer-files-"));
+  onTestFinished(() => rm(basePath, { recursive: true, force: true }));
+  return prisma.storageNode.create({ data: { id, name: id, teamId: id, driver: "LOCAL", basePath } });
+}
 
 const cases: Scenario[] = [
   {
@@ -38,6 +47,85 @@ const cases: Scenario[] = [
           }
         },
         write: () => reviewCommandRequest(decision, session),
+      };
+    },
+  },
+  {
+    table: "storage nodes",
+    async prepare(id, session) {
+      const { getStorageOverview } = await import("@/lib/storage/service-overview");
+      const { deleteStorageNode, listStorageNodes, updateStorageNode } = await import("@/lib/storage/service-nodes");
+      const { getStorageFileNode } = await import("@/lib/storage/file-content");
+      const { createStorageFolder } = await import("@/lib/files/create-folder");
+      const { uploadStorageFile } = await import("@/lib/storage/single-upload");
+      const { initMediaUploadSession } = await import("@/lib/storage/upload-session");
+      const initial = (await getStorageOverview(session)).stats.totalNodes;
+      await createNode(id);
+      await updateStorageNode({ storageNodeId: id, name: "Drive" }, session);
+      return {
+        async read(visible) {
+          const overview = await getStorageOverview(session);
+          expect(overview.stats.totalNodes).toBe(initial + Number(visible));
+          expect(overview.nodes.find(row => row.id === id)?.name).toBe(visible ? "Drive" : undefined);
+          const picker = await listStorageNodes(session, "read", { compact: true, id, picker: true });
+          expect(picker.map(row => row.id)).toEqual(visible ? [id] : []);
+          expect((await getStorageFileNode(id, session))?.id).toBe(visible ? id : undefined);
+          if (!visible) {
+            await expect(deleteStorageNode(id, session)).rejects.toMatchObject({ status: 404 });
+            await expect(createStorageFolder(session, { storageNodeId: id, folderName: "new" }, key => key)).rejects.toMatchObject({ status: 404 });
+            const form = new FormData();
+            form.set("storageNodeId", id);
+            form.set("relativePath", "new.txt");
+            form.set("file", new Blob(["file"]));
+            await expect(uploadStorageFile(form, session, "en", 1024)).rejects.toMatchObject({ status: 404 });
+            await expect(initMediaUploadSession({
+              userId: session.userId, session, filename: "new.txt", storageNodeId: id, mimeType: "text/plain", totalSize: 4,
+            })).rejects.toMatchObject({ status: 404 });
+          }
+        },
+        write: () => updateStorageNode({ storageNodeId: id, name: "Renamed" }, session),
+      };
+    },
+  },
+  {
+    table: "file entries",
+    async prepare(id, session) {
+      const { listFileEntries, listDeletedFileEntries, restoreFileEntry } = await import("@/lib/storage/service-entries");
+      const { localPathVersion, localRootIdentity } = await import("@/lib/storage/local-identity");
+      const { getRecycleBinPage } = await import("@/lib/files/recycle-bin");
+      const { updateFilePreference } = await import("@/lib/files/preferences");
+      const { executeDeleteFile } = await import("@/lib/files/delete-operation");
+      const { executeMoveFile } = await import("@/lib/files/move-operation");
+      const { renameFileEntry } = await import("@/lib/files/rename-operation");
+      const { restoreRecycledEntry, permanentlyDeleteEntry } = await import("@/lib/files/recycle-operations");
+      const { basePath } = await createNode(id);
+      await writeFile(join(basePath, "deleted.txt"), "still here");
+      const entry = { storageNodeId: id, entryType: "FILE" as const };
+      await prisma.fileEntry.createMany({ data: [
+        { ...entry, id, name: "live.txt", relativePath: "live.txt" },
+        { ...entry, id: id + "-deleted", name: "deleted.txt", relativePath: "deleted.txt", isDeleted: true, deleteBatchId: id,
+          deletedAgentRoot: await localRootIdentity(basePath), storageVersion: await localPathVersion(basePath, "deleted.txt") },
+      ] });
+      return {
+        async read(visible) {
+          const bin = await getRecycleBinPage(session, { nodeId: id, page: 1, pageSize: 10 });
+          expect(bin.pagination.totalItems).toBe(Number(visible));
+          expect(bin.nodes.some(row => row.id === id)).toBe(visible);
+          expect(bin.entries.map(row => row.id)).toEqual(visible ? [id + "-deleted"] : []);
+          expect((await listDeletedFileEntries(id, {}, session)).length).toBe(Number(visible));
+          expect((await listFileEntries(id, {}, session)).map(row => row.id)).toEqual(visible ? [id] : []);
+          if (!visible) {
+            const recycled = { fileEntryId: id + "-deleted", deleteBatchId: id };
+            const missing = { status: 404 };
+            await expect(updateFilePreference(session, { fileEntryId: id, favorite: true })).rejects.toMatchObject(missing);
+            await expect(executeDeleteFile(session, { fileEntryId: id }, "en")).rejects.toMatchObject(missing);
+            await expect(executeMoveFile(session, { fileEntryId: id, targetDir: "new" }, "en")).rejects.toMatchObject(missing);
+            await expect(renameFileEntry(session, { fileEntryId: id, newName: "new" }, key => key)).rejects.toMatchObject(missing);
+            await expect(restoreRecycledEntry(session, recycled, key => key)).rejects.toMatchObject(missing);
+            await expect(permanentlyDeleteEntry(session, recycled, key => key)).rejects.toMatchObject(missing);
+          }
+        },
+        write: () => restoreFileEntry({ fileEntryId: id + "-deleted" }, session),
       };
     },
   },

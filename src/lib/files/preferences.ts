@@ -1,7 +1,7 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { teamWhere } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import type { SessionPayload } from "@/lib/auth/session";
 import { assertStorageAccess, getStorageAccessCapabilities, getStorageAccessCapabilityKey } from "@/lib/storage";
 import { ForbiddenError, NotFoundError } from "@/lib/errors";
@@ -32,7 +32,7 @@ export async function updateFilePreference(
     where: {
       id: input.fileEntryId,
       isDeleted: false,
-      storageNode: teamWhere(session),
+      storageNode: activeCustomerTeamWhere(session),
     },
     select: { storageNodeId: true, relativePath: true },
   });
@@ -73,7 +73,7 @@ export async function listFilePreferences(
   const rows = await prisma.filePreference.findMany({
     where: {
       userId: session.userId,
-      fileEntry: { isDeleted: false, storageNode: teamWhere(session) },
+      fileEntry: { isDeleted: false, storageNode: activeCustomerTeamWhere(session) },
       ...(input.mode === "favorites" ? { favorite: true } : {}),
       ...(input.mode === "recent" ? { lastOpenedAt: { not: null } } : {}),
       ...(input.mode === "tags"

@@ -4,7 +4,7 @@ import { loadJobOwnerSession } from "@/lib/auth/owner-session";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { PERMISSIONS } from "@/lib/auth/rbac";
 import type { SessionPayload } from "@/lib/auth/session";
-import { lockLiveCustomer, teamWhere } from "@/lib/auth/team-scope";
+import { lockLiveCustomer, activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { serviceT } from "@/lib/i18n/service-locale";
@@ -182,7 +182,7 @@ type CreateShareInput = SharePolicy & {
 
 export async function createShareLink(input: CreateShareInput) {
   const node = await prisma.storageNode.findUnique({
-    where: { id: input.storageNodeId, AND: teamWhere(input.session) },
+    where: { id: input.storageNodeId, AND: activeCustomerTeamWhere(input.session) },
     select: shareNodeSelect,
   });
   return createShareForNode(input, node);
@@ -251,7 +251,7 @@ export async function createShareLinksFromFileEntries(input: SharePolicy & {
 
   // As for a single file: the node filter keeps another customer's entry from being shared by its id.
   const entries = await prisma.fileEntry.findMany({
-    where: { id: { in: ids }, isDeleted: false, storageNode: teamWhere(input.session) },
+    where: { id: { in: ids }, isDeleted: false, storageNode: activeCustomerTeamWhere(input.session) },
     select: { id: true, name: true, updatedAt: true, relativePath: true, entryType: true, storageNodeId: true, storageNode: { select: shareNodeSelect } },
   });
   const byId = new Map(entries.map((entry) => [entry.id, entry]));
@@ -301,7 +301,7 @@ export async function createShareLinkFromFileEntry(input: {
     where: {
       id: input.fileEntryId,
       isDeleted: false,
-      storageNode: teamWhere(input.session),
+      storageNode: activeCustomerTeamWhere(input.session),
     },
     include: { storageNode: { select: shareNodeSelect } },
   });

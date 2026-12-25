@@ -5,7 +5,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { mkdir, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { SessionPayload } from "@/lib/auth/session";
-import { teamWhere } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { lockStorageWriteAccess, releaseStorageQuotaGuard } from "@/lib/storage/access-control";
 import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
@@ -25,7 +25,7 @@ import {
 import { resolveStorageSshCredentials } from "@/lib/ssh/sftp-credentials";
 import { normalizeRemoteTargetPath } from "@/lib/storage/remote-path";
 import { assertRemotePathContained } from "@/lib/storage/remote-containment";
-import { ConflictError, isAppError, ValidationError } from "@/lib/errors";
+import { ConflictError, isAppError, NotFoundError, ValidationError } from "@/lib/errors";
 import { describeFailure, getErrorMessage } from "@/lib/http/error-message";
 import { t, type Locale } from "@/lib/i18n/service-translations";
 import { writeStorageFileBuffer } from "@/lib/storage/file-content";
@@ -91,7 +91,7 @@ export async function uploadStorageFile(
   }
 
   const storageNode = await prisma.storageNode.findFirst({
-    where: { id: storageNodeId, ...teamWhere(session) },
+    where: { id: storageNodeId, ...activeCustomerTeamWhere(session) },
     select: {
       id: true,
       name: true,
@@ -107,8 +107,9 @@ export async function uploadStorageFile(
     },
   });
 
-  const transport = findStorageDriverCapabilities(storageNode?.driver)?.transport;
-  if (!storageNode || !transport) {
+  if (!storageNode) throw new NotFoundError(t("backend.storage.nodeNotFound", locale));
+  const transport = findStorageDriverCapabilities(storageNode.driver)?.transport;
+  if (!transport) {
     return storageResult({ error: t("api.storage.unsupportedUploadNode", locale) }, 400);
   }
 

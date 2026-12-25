@@ -752,7 +752,7 @@ describe("storage service", () => {
     );
   });
 
-  it("scopes listStorageNodes with teamWhere for non-admin sessions", async () => {
+  it("scopes listStorageNodes with activeCustomerTeamWhere for non-admin sessions", async () => {
     vi.clearAllMocks();
     vi.mocked(prisma.storageNode.findMany).mockResolvedValueOnce([]);
 
@@ -1080,7 +1080,7 @@ describe("storage service", () => {
         "new content",
       );
       expect(prisma.fileEntry.update).toHaveBeenCalledWith({
-        where: { id: "file_save", storageNodeId: "node_1", relativePath, isDeleted: false, updatedAt: editableEntrySave.updatedAt },
+        where: { id: "file_save", storageNodeId: "node_1", relativePath, isDeleted: false, updatedAt: editableEntrySave.updatedAt, storageNode: { team: { isNot: { deletedAt: { not: null } } } } },
         data: expect.objectContaining({
           size: BigInt(11),
           checksumSha256: null,
@@ -1452,14 +1452,14 @@ describe("storage service", () => {
         expect.objectContaining({
           where: {
             id: "file_restore_local",
-            storageNode: { teamId: "team-1" },
+            storageNode: { teamId: "team-1", team: { deletedAt: null } },
           },
         }),
       );
       expect(prisma.fileEntry.update).toHaveBeenCalledWith({
         where: expect.objectContaining({
           id: "file_restore_local",
-          storageNode: { teamId: "team-1", driver: "LOCAL", basePath: tempRoot },
+          storageNode: { teamId: "team-1", team: { deletedAt: null }, driver: "LOCAL", basePath: tempRoot },
         }),
         data: { isDeleted: false, deleteBatchId: null, deletedAgentRoot: null, size: BigInt(10) },
       });
@@ -1562,7 +1562,7 @@ describe("storage service", () => {
     expect(prisma.fileEntry.update).toHaveBeenCalledWith({
       where: expect.objectContaining({
         id: "file_restore_sftp",
-        storageNode: { teamId: "team-1" },
+        storageNode: { teamId: "team-1", team: { deletedAt: null } },
       }),
       data: { isDeleted: false, deleteBatchId: null, deletedAgentRoot: null, size: BigInt(456), checksumSha256: null, storageVersion: null },
     });

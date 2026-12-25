@@ -34,7 +34,7 @@ vi.mock("@/lib/auth/api-guard", () => ({
 }));
 vi.mock("@/lib/settings/request-locale", () => ({ requestLocale: () => "en" }));
 vi.mock("@/lib/auth/team-scope", () => ({
-  teamWhere: () => ({ teamId: "team" }),
+  activeCustomerTeamWhere: () => ({ teamId: "team" }),
 }));
 vi.mock("@/lib/auth/authorization", () => ({
   sessionHasPermission: () => true,

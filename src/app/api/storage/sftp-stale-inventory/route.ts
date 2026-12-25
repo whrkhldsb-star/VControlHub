@@ -15,7 +15,7 @@ import { apiCopy } from "@/lib/i18n/api-copy";
  * - wait=1 query: 同步执行, 返 200 + 结果 (debug / 手动验证用)
  *
  * 权限: storage:manage-node (跟节点管理一致)
- * 租户边界: 所有用户触发路径均经 teamWhere 约束；
+ * 租户边界: 所有用户触发路径均经 activeCustomerTeamWhere 约束；
  * 系统 worker 周期任务仍可走无 session 全量列表。
  */
 import { NextRequest } from "next/server";

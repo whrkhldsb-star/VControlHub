@@ -1,4 +1,4 @@
-import { teamWhere } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { NotFoundError } from "@/lib/errors";
 import { serviceT } from "@/lib/i18n/service-locale";
@@ -42,7 +42,7 @@ export async function checkStorageNodeHealth(
 ) {
   const node = session
     ? await prisma.storageNode.findFirst({
-        where: { id: storageNodeId, ...teamWhere(session) },
+        where: { id: storageNodeId, ...activeCustomerTeamWhere(session) },
         include: {
           server: { select: SSH_CONNECTION_SERVER_SELECT },
         },
@@ -91,11 +91,11 @@ export async function checkStorageNodeHealth(
   // keeps the root keeps the result, and a re-rooted node simply keeps the state it has (the next probe
   // checks the new root); only a node that is really gone is "not found".
   await prisma.storageNode.updateMany({
-    where: { id: storageNodeId, ...storageRootMatch(node), ...(session ? teamWhere(session) : {}) },
+    where: { id: storageNodeId, ...storageRootMatch(node), ...(session ? activeCustomerTeamWhere(session) : {}) },
     data: healthData,
   });
   const updated = await prisma.storageNode.findFirst({
-    where: { id: storageNodeId, ...(session ? teamWhere(session) : {}) },
+    where: { id: storageNodeId, ...(session ? activeCustomerTeamWhere(session) : {}) },
   });
   if (!updated) {
     throw new NotFoundError(t("backend.storage.nodeNotFound"));

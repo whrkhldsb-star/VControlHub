@@ -1,6 +1,6 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { NextResponse } from "next/server";
-import { teamWhere } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import {
   assertNotRecycled,
@@ -32,7 +32,7 @@ const THUMBNAIL_NODE_SELECT = {
 export async function getFileThumbnail(session: SessionPayload, id: string, signal?: AbortSignal) {
   const locale = await getServerLocale();
   const entry = await prisma.fileEntry.findFirst({
-    where: { id, isDeleted: false, entryType: "FILE", storageNode: teamWhere(session) },
+    where: { id, isDeleted: false, entryType: "FILE", storageNode: activeCustomerTeamWhere(session) },
     select: {
       id: true,
       mimeType: true,

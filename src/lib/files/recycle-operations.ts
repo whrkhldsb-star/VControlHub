@@ -14,9 +14,9 @@ import {
 } from "@/lib/storage";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { auditUserAction } from "@/lib/auth/audit-log";
-import { teamWhere } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
-import { AppError, ForbiddenError } from "@/lib/errors";
+import { AppError, ForbiddenError, NotFoundError } from "@/lib/errors";
 import { listRecycleBinRootsForPurge } from "@/lib/files/recycle-bin";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { getErrorMessage } from "@/lib/http/error-message";
@@ -42,9 +42,7 @@ export async function restoreRecycledEntry(session: SessionPayload, input: Recyc
     const found = await prisma.fileEntry.findFirst({
       where: {
         id: fileEntryId, isDeleted: true, ...seen,
-        storageNode: {
-          ...teamWhere(session),
-        },
+        storageNode: activeCustomerTeamWhere(session),
       },
       select: {
         id: true,
@@ -57,7 +55,7 @@ export async function restoreRecycledEntry(session: SessionPayload, input: Recyc
     });
 
     if (!found) {
-      return { error: t("storagePage.action.fileEntryNotFound") };
+      throw new NotFoundError(t("storagePage.action.fileEntryNotFound"));
     }
     // Where the person saw it in the bin, also for an object that stepped aside for a new one of its name.
     const [shownPath] = await recycledDisplayPaths([found]);
@@ -139,9 +137,9 @@ async function purgeRecycledEntry(
   try {
     if (!deleteBatchId && !Number.isFinite(deletedAt.getTime())) return { error: apiCopy("apiCopy.files.op.changed") };
     const identity = { id: fileEntryId, isDeleted: true, deleteBatchId, ...(!deleteBatchId && { updatedAt: deletedAt }) };
-    const where = { ...identity, storageNode: teamWhere(session) };
+    const where = { ...identity, storageNode: activeCustomerTeamWhere(session) };
     const target = await prisma.fileEntry.findFirst({ where, select: { storageNodeId: true, relativePath: true } });
-    if (!target) return { error: apiCopy("apiCopy.files.op.changed") };
+    if (!target) throw new NotFoundError(t("storagePage.action.fileEntryNotFound"));
     // Serialize against move/copy/delete/rename/restore of the same subtree:
     // permanent delete removes backing bytes AND index rows; interleaving
     // with a tree rewrite would corrupt the other operation's assumptions.
@@ -182,7 +180,7 @@ async function purgeRecycledEntry(
       });
 
       if (!entry) {
-        return { error: t("storagePage.action.fileEntryNotFound") };
+        throw new NotFoundError(t("storagePage.action.fileEntryNotFound"));
       }
       // Stepped aside for a new object, or brought back, while the locks were being taken: they hold the old path.
       if (entry.relativePath !== target.relativePath) return { error: apiCopy("apiCopy.files.op.changed") };
@@ -223,7 +221,7 @@ async function purgeRecycledEntry(
         prisma.fileEntry.deleteMany({
           where: { id: { in: children.map(row => row.id) }, storageNodeId: entry.storageNodeId, isDeleted: true, deleteBatchId },
         }),
-        prisma.fileEntry.delete({ where: identity }),
+        prisma.fileEntry.delete({ where }),
         prisma.shareLink.updateMany({ where: { id: { in: affectedShareIds }, revokedAt: null }, data: { revokedAt: new Date() } }),
       ]);
       await purgeFileEntryVersionDirectories(entry.storageNodeId, [entry.id, ...children.map(row => row.id)]);

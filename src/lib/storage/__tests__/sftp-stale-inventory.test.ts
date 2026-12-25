@@ -304,7 +304,7 @@ describe("listSftpNodesForStaleInventory", () => {
     }
   });
 
-  it("applies teamWhere when session is provided", async () => {
+  it("applies activeCustomerTeamWhere when session is provided", async () => {
     const prismaStorageNodeMock = {
       findMany: vi.fn(async () => [{ id: "n1", name: "alpha", driver: "SFTP" }]),
     };

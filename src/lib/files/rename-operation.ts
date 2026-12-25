@@ -15,10 +15,10 @@ import {
 import { assertSubtreeFits, rewriteIndexedSubtree } from "./indexed-subtree";
 import { guessMimeType } from "@/lib/storage/client";
 import { auditUserAction } from "@/lib/auth/audit-log";
-import { teamWhere } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { AdvisoryLockBusyError } from "@/lib/concurrency/advisory-lock";
-import { AppError, ConflictError, ForbiddenError } from "@/lib/errors";
+import { AppError, ConflictError, ForbiddenError, NotFoundError } from "@/lib/errors";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
@@ -46,9 +46,7 @@ export async function renameFileEntry(session: SessionPayload, input: { fileEntr
       where: {
         id: fileEntryId,
         isDeleted: false,
-        storageNode: {
-          ...teamWhere(session),
-        },
+        storageNode: activeCustomerTeamWhere(session),
       },
       select: {
         id: true,
@@ -77,7 +75,7 @@ export async function renameFileEntry(session: SessionPayload, input: { fileEntr
     });
 
     if (!entry) {
-      return { error: t("storagePage.action.fileEntryNotFound") };
+      throw new NotFoundError(t("storagePage.action.fileEntryNotFound"));
     }
 
     const lastSlashIndex = entry.relativePath.lastIndexOf("/");
@@ -86,7 +84,7 @@ export async function renameFileEntry(session: SessionPayload, input: { fileEntr
         ? entry.relativePath.substring(0, lastSlashIndex + 1) + normalizedNewName
         : normalizedNewName;
 
-    // Grant-level path ACL (teamWhere alone is insufficient for restricted prefixes).
+    // Grant-level path ACL (activeCustomerTeamWhere alone is insufficient for restricted prefixes).
     // Require write on BOTH source and destination — same model as moveFileAction /
     // sftp-ops rename — so a grant on one prefix cannot rename out of another.
     const sourceRead = await assertStorageAccess({ session, storageNodeId: entry.storageNodeId, relativePath: entry.relativePath, operation: "read" });
@@ -194,7 +192,7 @@ export async function renameFileEntry(session: SessionPayload, input: { fileEntr
           const extensionOf = (name: string) => { const i = name.lastIndexOf("."); return i > 0 ? name.slice(i + 1).toLowerCase() : ""; };
           const retype = entry.entryType === "FILE" && extensionOf(entry.name) !== extensionOf(normalizedNewName);
           await tx.fileEntry.update({
-            where: sourceIdentity,
+            where: { ...sourceIdentity, storageNode: activeCustomerTeamWhere(session) },
             data: { name: normalizedNewName, relativePath: newRelativePath, ...(retype ? { mimeType: guessMimeType(normalizedNewName) } : {}) },
           });
           // Shares follow the renamed entry, as they follow a move.

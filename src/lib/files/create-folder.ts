@@ -10,9 +10,9 @@ import {
   storageAccessDeniedCopy,
 } from "@/lib/storage";
 import { auditUserAction } from "@/lib/auth/audit-log";
-import { teamWhere } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
-import { AppError, ForbiddenError } from "@/lib/errors";
+import { AppError, ForbiddenError, NotFoundError } from "@/lib/errors";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
@@ -51,7 +51,7 @@ export async function createStorageFolder(session: SessionPayload, input: { stor
     const relativePath = pathResult.path;
 
     const storageNode = await prisma.storageNode.findFirst({
-      where: { id: storageNodeId, ...teamWhere(session) },
+      where: { id: storageNodeId, ...activeCustomerTeamWhere(session) },
       select: {
         id: true,
         name: true,
@@ -69,10 +69,10 @@ export async function createStorageFolder(session: SessionPayload, input: { stor
     });
 
     if (!storageNode) {
-      return { error: t("storagePage.action.nodeNotFound") };
+      throw new NotFoundError(t("storagePage.action.nodeNotFound"));
     }
 
-    // Grant-level path ACL (teamWhere alone is insufficient for restricted prefixes).
+    // Grant-level path ACL (activeCustomerTeamWhere alone is insufficient for restricted prefixes).
     // Same model as renameFileEntryAction / sftp-ops: storage:write + path-prefix grant.
     const folderAccess = await assertStorageAccess({
       session,

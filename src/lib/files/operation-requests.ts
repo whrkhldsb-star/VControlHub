@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/db";
 import type { Prisma } from "@prisma/client";
-import { teamWhere } from "@/lib/auth/team-scope";
-import { ForbiddenError, ValidationError } from "@/lib/errors";
+import { activeCustomerTeamWhere } from "@/lib/auth/team-scope";
+import { ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { assertStorageAccess, indexedAncestors, isCaseInsensitiveStorageNode, normalizeStorageTargetDirectory, storageAccessDeniedCopy } from "@/lib/storage";
 import { isStorageDriverName } from "@/lib/storage/client";
 import {
@@ -51,7 +51,7 @@ export async function enqueueFileOperation(session: SessionPayload, body: FileOp
     where: {
       id: { in: body.fileEntryIds },
       isDeleted: false,
-      storageNode: teamWhere(session),
+      storageNode: activeCustomerTeamWhere(session),
     },
     select: {
       id: true,
@@ -62,7 +62,7 @@ export async function enqueueFileOperation(session: SessionPayload, body: FileOp
     },
   });
   if (entries.length !== body.fileEntryIds.length)
-    throw new ValidationError(apiCopy("apiCopy.files.op.unavailable"));
+    throw new NotFoundError(apiCopy("apiCopy.files.op.unavailable"));
   const crossing = body.action !== "delete" && body.targetNodeId
     ? entries.filter(entry => entry.storageNodeId !== body.targetNodeId) : [];
   if (crossing.length && body.targetNodeId) await assertTransferTarget(session, { ...body, targetNodeId: body.targetNodeId }, crossing);
@@ -163,8 +163,8 @@ async function assertTransferTarget(
   body: FileOperationInput & { targetNodeId: string },
   crossing: Array<{ storageNodeId: string; relativePath: string; storageNode: { driver: string } }>,
 ) {
-  const target = await prisma.storageNode.findFirst({ where: { id: body.targetNodeId, ...teamWhere(session) }, select: { id: true, name: true, driver: true } });
-  if (!target) throw new ValidationError(apiCopy("apiCopy.files.transfer.targetMissing"));
+  const target = await prisma.storageNode.findFirst({ where: { id: body.targetNodeId, ...activeCustomerTeamWhere(session) }, select: { id: true, name: true, driver: true } });
+  if (!target) throw new NotFoundError(apiCopy("apiCopy.files.transfer.targetMissing"));
   const unsupported = [target.driver, ...crossing.map(entry => entry.storageNode.driver)].find(driver => !isStorageDriverName(driver));
   if (unsupported) throw new ValidationError(apiCopy("apiCopy.files.transfer.unsupported", { v0: unsupported }));
   const write = await assertStorageAccess({ session, storageNodeId: target.id, relativePath: body.targetDir, operation: "write" });
@@ -186,7 +186,7 @@ export async function listFileOperations(session: SessionPayload) {
   const scope = {
     type: FILE_OPERATION_JOB_TYPE,
     createdBy: session.userId,
-    ...teamWhere(session),
+    ...activeCustomerTeamWhere(session),
   };
   const select = {
     id: true,
@@ -217,7 +217,7 @@ export async function listFileOperations(session: SessionPayload) {
   ];
   const targets = jobs.flatMap((job) => (job.payload as { targetNodeId?: unknown } | null)?.targetNodeId ?? []).filter((id): id is string => typeof id === "string");
   const nodes = targets.length
-    ? await prisma.storageNode.findMany({ where: { id: { in: [...new Set(targets)] }, ...teamWhere(session) }, select: { id: true, name: true } }) : [];
+    ? await prisma.storageNode.findMany({ where: { id: { in: [...new Set(targets)] }, ...activeCustomerTeamWhere(session) }, select: { id: true, name: true } }) : [];
   const nodeNames = new Map(nodes.map((node) => [node.id, node.name]));
   return {
     jobs: jobs.map(({ payload, ...job }) => {
@@ -264,7 +264,7 @@ export async function listFileOperations(session: SessionPayload) {
 }
 
 export async function cancelFileOperation(session: SessionPayload, id: string) {
-  const own: Prisma.JobWhereInput = { id, createdBy: session.userId, type: FILE_OPERATION_JOB_TYPE, ...teamWhere(session) };
+  const own: Prisma.JobWhereInput = { id, createdBy: session.userId, type: FILE_OPERATION_JOB_TYPE, ...activeCustomerTeamWhere(session) };
   const where: Prisma.JobWhereInput = { ...own, status: { in: ["PENDING", "RUNNING"] } };
   // It ended between the last look at the list and the press: nothing is left to stop, which is no failure.
   const ended = async () => {

@@ -12,7 +12,7 @@ import path from "node:path";
 import { createLogger } from "@/lib/logging";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { RoleKey } from "@/lib/auth/rbac";
-import { teamWhere } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import type { SessionPayload } from "@/lib/auth/session";
 
@@ -456,7 +456,7 @@ export async function searchFileContents(params: {
   }
 
   // Fetch storage nodes — always apply team scope when session is present.
-  const teamFilter = session ? teamWhere(session) : {};
+  const teamFilter = session ? activeCustomerTeamWhere(session) : {};
   const nodes = await prisma.storageNode.findMany({
     where: {
       ...(nodeId ? { id: nodeId } : {}),
@@ -483,7 +483,7 @@ export async function searchFileContents(params: {
       const remoteShell = capabilities.serverBinding === "ssh";
       const relativePath = remoteShell ? normalizeRemoteRelativePath(searchPath) : searchPath ?? "";
       if (isStorageStagingPath(pathKey(node.id, relativePath).replace(/\\/g, "/"))) continue;
-      // Path-level ACL: teamWhere only scopes nodes; grants may restrict prefixes.
+      // Path-level ACL: activeCustomerTeamWhere only scopes nodes; grants may restrict prefixes.
       if (session) {
         const access = await assertStorageAccess({
           session: session as SessionPayload,

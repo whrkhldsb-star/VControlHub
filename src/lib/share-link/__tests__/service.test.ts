@@ -286,7 +286,7 @@ describe("share link service", () => {
     expect(mockPrisma.shareLink.create).not.toHaveBeenCalled();
   });
 
-  it("revokes only shares matching ownership and teamWhere when session provided", async () => {
+  it("revokes only shares matching ownership and activeCustomerTeamWhere when session provided", async () => {
     mockPrisma.shareLink.findFirst.mockResolvedValueOnce({ id: "share1" });
     mockPrisma.shareLink.update.mockResolvedValueOnce({ id: "share1", revokedAt: new Date() });
     const session = { userId: "u1", roles: ["operator"] as const, currentTeamId: "team_a" };

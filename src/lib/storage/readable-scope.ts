@@ -1,6 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import { isGlobalTeamManager, teamWhere, type TeamSession } from "@/lib/auth/team-scope";
+import { isGlobalTeamManager, activeCustomerTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { isCaseInsensitiveStorageNode, normalizeStorageTargetDirectory } from "@/lib/storage/path-utils";
@@ -24,7 +24,7 @@ export async function getReadableStorageScope(
     return null;
   }
 
-  const nodeScope = teamWhere(session);
+  const nodeScope = activeCustomerTeamWhere(session);
   const nodes = await prisma.storageNode.findMany({
     where: nodeScope,
     select: { id: true, driver: true, basePath: true, server: { select: { operatingSystem: true } } },

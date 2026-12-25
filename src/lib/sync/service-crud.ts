@@ -13,7 +13,7 @@ import posixPath from "node:path/posix";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { prisma } from "@/lib/db";
 import { getPermissionsFromRoles, type Permission } from "@/lib/auth/rbac";
-import { serverTeamWhere, teamWhere, teamCreateDataForServers } from "@/lib/auth/team-scope";
+import { serverTeamWhere, activeCustomerTeamWhere, teamCreateDataForServers } from "@/lib/auth/team-scope";
 import type { SessionPayload } from "@/lib/auth/session";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { assertNotRecycled } from "@/lib/storage/archive-access";
@@ -54,7 +54,7 @@ export function assertDisjointSyncEndpoints(input: Pick<SyncJobInput, "sourceSer
 }
 
 /**
- * Ensure source/target servers are visible under the caller's teamWhere.
+ * Ensure source/target servers are visible under the caller's activeCustomerTeamWhere.
  * Prevents storage:write users from stamping foreign VPS into a SyncJob
  * (and later rsyncing their files) after Server list/CRUD became team-scoped.
  */
@@ -135,7 +135,7 @@ export async function assertSyncEndpointsWithinReach(
   const confined = !permissions.includes("server:ssh");
   if (options.authorizeOnly && !confined) return;
   const nodes = await prisma.storageNode.findMany({
-    where: { driver: { in: sshBoundDrivers }, serverId: { in: Array.from(new Set(endpoints.map((endpoint) => endpoint.serverId))) }, ...teamWhere(session) },
+    where: { driver: { in: sshBoundDrivers }, serverId: { in: Array.from(new Set(endpoints.map((endpoint) => endpoint.serverId))) }, ...activeCustomerTeamWhere(session) },
     select: { id: true, driver: true, serverId: true, basePath: true, teamId: true, host: true, port: true, username: true, hostKeySha256: true,
       server: { select: { ...SSH_CONNECTION_SERVER_SELECT, name: true } } },
   });
@@ -245,7 +245,7 @@ export async function createSyncJob(input: SyncJobInput) {
 export function syncVisibility(session?: SyncSessionScope, write = false) {
   if (!session) return {};
   const server = serverTeamWhere(session, write ? "connect" : "read");
-  return { ...teamWhere(session), sourceServer: { is: server }, targetServer: { is: server } };
+  return { ...activeCustomerTeamWhere(session), sourceServer: { is: server }, targetServer: { is: server } };
 }
 
 type SyncPaths = Pick<SyncJobInput, "sourceServerId" | "targetServerId" | "sourcePath" | "targetPath">
@@ -258,7 +258,7 @@ export async function visibleSyncPaths(jobs: SyncPaths[], session?: SyncSessionS
   if (!session || jobs.length === 0 || permissions.includes("server:ssh")) return () => true;
   const userId = session.userId;
   const nodes = await db.storageNode.findMany({
-    where: { serverId: { in: [...new Set(jobs.flatMap(job => [job.sourceServerId, job.targetServerId]))] }, ...teamWhere(session) },
+    where: { serverId: { in: [...new Set(jobs.flatMap(job => [job.sourceServerId, job.targetServerId]))] }, ...activeCustomerTeamWhere(session) },
     select: { serverId: true, basePath: true, accessGrants: { where: { userId }, select: { pathPrefix: true, canRead: true, canWrite: true, canDelete: true } } },
   });
   const byServer = new Map(nodes.map(node => [node.serverId, node]));

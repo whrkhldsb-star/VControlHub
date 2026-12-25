@@ -3,6 +3,7 @@ import { mkdir } from "node:fs/promises";
 import type { Prisma } from "@prisma/client";
 
 import { activeCustomerTeamWhere } from "@/lib/auth/team-scope";
+import { NotFoundError } from "@/lib/errors";
 import { prisma } from "@/lib/db";
 import { serializeBigInt } from "@/lib/format/bigint-json";
 import { t } from "@/lib/i18n/service-translations";
@@ -117,9 +118,7 @@ export async function initMediaUploadSession(
       where: { id: input.storageNodeId, ...activeCustomerTeamWhere(input.session) },
       select: { id: true, teamId: true, driver: true },
     });
-    if (!linkedNode) {
-      throw new MediaUploadError("storage_access_denied", storageAccessDeniedCopy("no_access"));
-    }
+    if (!linkedNode) throw new NotFoundError(t("backend.storage.nodeNotFound"));
     // The image completion route keeps its storage copy on LOCAL/SFTP only. Refused there, the whole file
     // had already been sent in chunks; refuse before the first one.
     if (input.imageDestination && !supportsLinkedStorageCopy(linkedNode.driver)) {
@@ -145,7 +144,7 @@ export async function initMediaUploadSession(
     }
     if (input.relativePath && !input.imageDestination) {
       const node = await getStorageFileNode(input.storageNodeId, input.session);
-      if (!node) throw new MediaUploadError("storage_access_denied", storageAccessDeniedCopy("no_access"));
+      if (!node) throw new NotFoundError(t("backend.storage.nodeNotFound"));
       storageTarget = await captureUploadTarget(node, input.relativePath, true);
       // A file of that name in the recycle bin steps aside when the upload completes: the upload creates the file.
       if (storageTarget.version !== null && await prisma.fileEntry.findFirst({

@@ -35,7 +35,7 @@ import path from "node:path";
 import fs from "node:fs/promises";
 import { pipeline } from "node:stream/promises";
 import { createGunzip } from "node:zlib";
-import { teamWhere } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { ForbiddenError, NotFoundError, ValidationError, isAppError } from "@/lib/errors";
 import { getErrorMessage } from "@/lib/http/error-message";
@@ -61,7 +61,7 @@ export async function extractFiles(
   }
 
   const node = await prisma.storageNode.findFirst({
-    where: { id: nodeId, ...teamWhere(session) },
+    where: { id: nodeId, ...activeCustomerTeamWhere(session) },
     select: { id: true, name: true, driver: true, basePath: true, teamId: true },
   });
   if (!node) {

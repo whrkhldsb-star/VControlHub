@@ -294,8 +294,8 @@ describe("/api/images/batch", () => {
       ["node_other_team", "x/3333.png"],
     ]);
     expect(lockStorageFileOverwriteMock.mock.invocationCallOrder[0]).toBeLessThan(nodeFindFirstMock.mock.invocationCallOrder[0]!);
-    expect(nodeFindFirstMock).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "node_1", teamId: "team_1" } }));
-    expect(nodeFindFirstMock).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "node_other_team", teamId: "team_1" } }));
+    expect(nodeFindFirstMock).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "node_1", teamId: "team_1", team: { deletedAt: null } } }));
+    expect(nodeFindFirstMock).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "node_other_team", teamId: "team_1", team: { deletedAt: null } } }));
     expect(deleteBackingObjectMock).toHaveBeenCalledTimes(1);
     expect(deleteBackingObjectMock).toHaveBeenCalledWith({ storageNode: node, relativePath: expect.stringMatching(/^photos\/\.vch-backup-/), isDirectory: false, tolerateMissing: true });
     expect(fileEntryDeleteManyMock).toHaveBeenCalledWith({ where: expect.objectContaining({ storageNodeId: "node_1", relativePath: "photos/1111.png", id: "uploaded", isDeleted: false, updatedAt: imageGeneration.createdAt }) });

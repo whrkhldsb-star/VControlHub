@@ -9,7 +9,7 @@ import path from "node:path";
 import { Prisma } from "@prisma/client";
 
 import type { SessionPayload } from "@/lib/auth/session";
-import { teamWhere } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { readDirectoryIndex, type DirectoryIndexEntry } from "./directory-index";
 import { indexRowChange, keptIndexOfEmptyRoot, REVIVED_TOMBSTONE_DATA, removeEmptyTombstones, removeMissingIndexRows, reviveTombstoneWhere, shouldReviveTombstone } from "./sync-reconcile";
@@ -306,7 +306,7 @@ export async function getLocalSyncNode(
   session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId"> | null,
 ) {
   return prisma.storageNode.findFirst({
-    where: { id: nodeId, ...(session ? teamWhere(session) : {}) },
+    where: { id: nodeId, ...(session ? activeCustomerTeamWhere(session) : {}) },
     select: {
       id: true,
       name: true,

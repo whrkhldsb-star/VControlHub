@@ -127,7 +127,7 @@ describe("/api/storage/direct-access", () => {
     expect(response.status).toBe(404);
     expect(prismaMock.storageNode.findUnique).not.toHaveBeenCalled();
     expect(prismaMock.storageNode.findFirst).toHaveBeenCalledWith({
-      where: { id: "missing_node" },
+      where: { id: "missing_node", team: { isNot: { deletedAt: { not: null } } } },
       select: {
         basePath: true,
         driver: true,

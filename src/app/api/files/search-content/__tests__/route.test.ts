@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * GET /api/files/search-content
  *
  * The route is a thin shell over `searchFileContents`, which applies
- * `teamWhere(session)` to the storage-node query — so the one thing that must
+ * `activeCustomerTeamWhere(session)` to the storage-node query — so the one thing that must
  * never regress here is that the session reaches the service. A call that
  * dropped it would silently search every tenant's nodes, because the service
  * treats a missing session as "no team filter". The grep/snippet behaviour is
