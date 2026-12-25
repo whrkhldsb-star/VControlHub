@@ -260,9 +260,24 @@ Docker 入口脚本、`deploy/install.sh`、`deploy/upgrade.sh`、Windows 的 `d
 | `--backup-dir <目录>` | 快照写入的目录；默认 `BACKUP_DIR`，未设置时为发布目录下的 `backups` |
 | `--snapshot-record <文件>` | 把本次快照的路径写入该文件，供安装器回滚时提示 |
 | `--skip-migrate` | 只在锁内运行 seed，需与 `--seed` 同时使用 |
+| `--rotate-encryption-key` | 单独使用。在发布锁内检查并重新加密所有已存凭据，最后报告仍需旧密钥的值数 |
 | `--allow-unreviewed` | 运维人员已人工审阅待执行 SQL 时，放行预检拒绝的未审阅迁移 |
 
 预检拒绝的迁移不会自动执行，也没有环境变量可以绕过。审阅 SQL 并确认数据影响和备份后，在新版本目录用迁移账户执行一次 `node scripts/release-migrate.mjs --allow-unreviewed`，再重新运行升级。Docker 部署执行 `docker compose run --rm app node scripts/release-migrate.mjs --allow-unreviewed` 后重新启动。完整性错误不受该参数影响，包括已应用的迁移被修改、存在未完成的迁移，以及数据库包含本版本缺失的迁移。
+
+#### 轮换安装密钥
+
+怀疑 `ENCRYPTION_KEY` 泄露或按计划换钥时，先完成版本升级和一次完整备份。选用空闲时段，等 WebDAV 上传和长任务结束。数百到上千个密文通常需几分钟，取决于 CPU 和数量。两次重启会短暂中断连接。密码登录的服务器和 WebDAV 节点会重新积累健康记录，投递结果未知的 ITSM Webhook 需与接收方核对。
+
+**单机 systemd** 在安装主机执行 `sudo /opt/VControlHub/deploy/rotate-encryption-key.sh`。自定义安装请换成实际路径，按需传入 `ENV_FILE`、`RUNTIME_ENV_FILE`、`SERVICE_PREFIX`。脚本在原文件旁保留权限为 600 的 `*.before-rotation.*` 副本，逐份原子更新安装和运行配置，重启服务让它们只用新密钥写入、同时能读两把密钥。它逐项验证后分批重加密，复查剩余为 0 才移除旧密钥并再次重启。中断后保留现场，重跑同一命令。若列出表、列和行号，先核对密钥或修复对应凭据。
+
+**Docker Compose** 在项目目录操作。共用数据库的所有实例须同步更换，先确认外部环境变量没有覆盖 `.env`。
+
+1. 安全保存原 `.env`（权限 600）。把原密钥移到 `ENCRYPTION_KEY_PREVIOUS`，用密码管理器生成 32 个随机字节的十六进制字符串作为新 `ENCRYPTION_KEY`。
+2. 执行 `docker compose up -d --no-deps --force-recreate app`，等所有实例都用上这对密钥，再执行 `docker compose exec -T app node scripts/release-migrate.mjs --rotate-encryption-key`。
+3. 命令成功且报告 `0 stored value(s) still require ENCRYPTION_KEY_PREVIOUS` 后，移除 `ENCRYPTION_KEY_PREVIOUS`，重复上面的重建命令。失败或中断时保留同一对密钥，修复后重跑轮换命令。
+
+轮换期间数据库备份和完整备份会被拒绝，完成后补做备份。将每一代密钥与对应备份和完整配置导出的日期一起安全留存。旧数据仍需当时的密钥，单独的 SQL 转储没有密钥校验。恢复前先核对版本和密钥，恢复后可再轮换。会话与旧版恢复码使用的 `AUTH_SESSION_SECRET` 单独保管。
 
 ### Docker 入多副本启动的迁移互斥（D-02）
 
@@ -297,7 +312,7 @@ Docker 入口脚本、`deploy/install.sh`、`deploy/upgrade.sh`、Windows 的 `d
 
 ### 预检拒绝的密钥编码问题（A-06）
 
-`deploy/preflight.sh` 还会检查 `.env*` 中 `SSH_WS_SECRET`、`AUTH_SESSION_SECRET`、`ENCRYPTION_KEY` 的值编码：值内嵌回车符（通常是 Windows 编辑器保存的 CRLF 行尾被引号包裹残留）或首尾空白（复制粘贴带入的空格/制表符）都会导致实际派生的密钥与预期不一致（`\r` 成为 HMAC 密钥的一部分、尾部空格破坏比较）。预检按变量名报错，不打印值。修复方式：用 LF 行尾重存文件，或删去值两端的空白后重跑预检。
+`deploy/preflight.sh` 检查 `.env*` 中 `SSH_WS_SECRET`、`AUTH_SESSION_SECRET`、`ENCRYPTION_KEY` 和可选的 `ENCRYPTION_KEY_PREVIOUS`。值中的回车符和首尾空白会改变密钥。预检只报告变量名。用 LF 行尾重存文件，删去值两端多余的空白后重跑预检。
 
 ### `TRUSTED_PROXY_HOPS` 与 `X-Forwarded-*` 契约（A-07）
 
