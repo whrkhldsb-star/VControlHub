@@ -1,5 +1,5 @@
 import { Prisma } from "@prisma/client";
-import { teamWhere } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { BusinessError, NotFoundError, ValidationError } from "@/lib/errors";
 import { requireApprovedSshHostKey } from "@/lib/ssh/host-key";
@@ -51,7 +51,7 @@ export type PreflightSshKey = {
 export async function findSshKeyForServer(sshKeyId: string, session: ProfileSession | null | undefined, t: TFn): Promise<PreflightSshKey> {
   const scope = sessionForTeamWhere(session);
   const key = scope
-    ? await prisma.sshKey.findFirst({ where: { id: sshKeyId, ...teamWhere(scope) }, select: SSH_KEY_PREFLIGHT_SELECT })
+    ? await prisma.sshKey.findFirst({ where: { id: sshKeyId, ...activeCustomerTeamWhere(scope) }, select: SSH_KEY_PREFLIGHT_SELECT })
     : await prisma.sshKey.findUnique({ where: { id: sshKeyId }, select: SSH_KEY_PREFLIGHT_SELECT });
   if (!key) throw new NotFoundError(t("backend.server.sshKeyNotFound"));
   return key;

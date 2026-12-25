@@ -27,7 +27,7 @@ const cases = [
 it("keeps older customer keys selectable past 500 newer entries with tied timestamps", async () => {
   const rows = Array.from({ length: 501 }, (_, i) => ({ id: String(501 - i), name: "prod", fingerprint: String(i) }));
   findKeys.mockImplementation(({ take, cursor, skip, where, orderBy }) => {
-    expect(where).toEqual({ teamId: "customer" });
+    expect(where).toEqual({ teamId: "customer", team: { deletedAt: null } });
     expect(orderBy).toEqual([{ createdAt: "desc" }, { id: "desc" }]);
     const start = cursor ? rows.findIndex(row => row.id === cursor.id) + skip : 0;
     return rows.slice(start, start + take);

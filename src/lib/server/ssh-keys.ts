@@ -4,7 +4,7 @@ import { parseFromString } from "ppk-to-openssh";
 import { parsePrivateKey } from "sshpk";
 import { utils } from "ssh2";
 import type { RoleKey } from "@/lib/auth/rbac";
-import { teamCreateData, teamWhere } from "@/lib/auth/team-scope";
+import { teamCreateData, activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import { isUniqueViolation, prisma } from "@/lib/db";
 import { RateLimitError, ValidationError } from "@/lib/errors";
 import { encryptSshPrivateKey } from "@/lib/ssh/ssh-key-crypto";
@@ -21,7 +21,7 @@ type ImportedKey = {
 
 export async function listSshKeys(session?: TeamSession | null) {
   return collectOptionPages(page => prisma.sshKey.findMany({
-    where: session ? teamWhere(session) : {},
+    where: session ? activeCustomerTeamWhere(session) : {},
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     select: { id: true, name: true, fingerprint: true, description: true, teamId: true },
     ...page,
