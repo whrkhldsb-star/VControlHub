@@ -34,7 +34,7 @@ Outside this domain, import server operations from `@/lib/storage` and browser-s
 ## Invariants
 
 1. **LOCAL paths stay inside the node.** Every LOCAL disk access resolves its path with `resolveStoragePathWithinBase` (directly or through `resolveManagedLocalPath` / `resolveManagedLocalEntryPath`). It refuses `.` and `..` segments and any symlink hop below the node root. Reads use `openManagedLocalFile` to verify the opened handle's real path. Windows batch reads can also use `pinLocalArchiveDirectory` and its `openChild` for a single name at a time. This holds the parent chain against replacement and checks the opened file's identity against a non-following lookup before reading.
-2. **Remote paths stay inside the node.** SFTP calls use the path returned by `resolveStorageRemotePath`, which refuses a target whose real path leaves the node root. That check and the operation after it are separate SFTP requests; the race is documented in `remote-containment.ts`. WebDAV refuses `.` and `..` segments. AGENT refuses `.vch-*` names.
+2. **Remote paths stay inside the node.** Refuse `..` before normalization, including encoded parent segments in a WebDAV `Destination`. SFTP calls use the path returned by `resolveStorageRemotePath`, which refuses a target whose real path leaves the node root. That check and the operation after it are separate SFTP requests; the race is documented in `remote-containment.ts`. WebDAV refuses `.` and `..` segments. AGENT refuses `.vch-*` names.
 3. **One authorization gate.** Every read, write or delete goes through `assertStorageAccess`, or `lockStorageWriteAccess` for writes. It checks, in order: the role permission (`storage:read`, `storage:write` or `storage:delete`); that the session's active customer can see the node (`activeCustomerTeamWhere`); then path grants. Node loaders filter by customer only when given a session. That stops id guessing but is not authorization.
 4. **Path grants narrow access; they never widen it.** Global managers and `storage:manage-node` skip grants. A user with no grant rows on a node gets their role's permissions on the whole node. Every listing query (page, count and facets) applies the readable scope from `readable-scope.ts`.
    **What is allowed on a folder is allowed on everything below it**, unless the path below is refused on its own (`normalizeAccessPath`: a padded name, a path longer than `MAX_STORAGE_PATH_BYTES`) or, for a write, a quota further down is full: the grants enclosing a path include every grant enclosing its folder, and any one that allows the operation allows it. So an operation on a folder checks the folder, and a path below it only for its length (`assertSubtreeFits` for a rename or move, `assertCopyFits` for a copy). `__tests__/access-below-a-folder.test.ts` holds the rule for every kind of grant.
@@ -101,7 +101,6 @@ Outside this domain, import server operations from `@/lib/storage` and browser-s
 
 ## Known debt (do not copy)
 
-- **Path rules differ.** LOCAL refuses `..`, but `normalizeRemoteRelativePath` collapses `a/../b` to `b`.
 - **Duplicates.** The WebDAV config schemas use `url` in `schema.ts` and `endpoint` in `webdav-credentials.ts`.
 - **Misleading name.** `src/app/api/storage/local/route.ts` serves all four drivers.
 - **Files over 500 lines** are capped by `size.oversizedFiles` in `scripts/arch-check-baseline.json`.

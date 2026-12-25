@@ -10,7 +10,7 @@ import { SFTP_SYNC_JOB_TYPE } from "@/lib/storage/sftp-sync-job";
 
 import { assertStorageAccess } from "@/lib/storage/access-control";
 import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
-import { NotFoundError } from "@/lib/errors";
+import { NotFoundError, ValidationError } from "@/lib/errors";
 import { auditUserAction } from "@/lib/auth/audit-log";
 import {
   getSftpSyncNode,
@@ -66,10 +66,10 @@ export async function POST(request: Request) {
       try {
         normalizeRemotePath(node.basePath, remotePath);
         normalizedRelativePath = normalizeRemoteRelativePath(remotePath);
-      } catch {
+      } catch (error) {
         return jsonResponse(
           toClientStorageError(
-            apiCopy("apiCopy.requested.path.exceeds.storage.node.root.directory.d786fee2"),
+            error instanceof ValidationError ? error.message : apiCopy("apiCopy.requested.path.exceeds.storage.node.root.directory.d786fee2"),
           ),
           { status: 400 },
         );

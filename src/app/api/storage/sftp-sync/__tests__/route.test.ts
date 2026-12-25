@@ -64,6 +64,14 @@ describe("/api/storage/sftp-sync", () => {
     enqueueJobMock.mockResolvedValue({ id: "job_1", status: "PENDING" });
   });
 
+  it("refuses a parent segment before checking grants or queuing a sync", async () => {
+    const response = await POST(syncRequest({ nodeId: "node_1", remotePath: "one/../two" }));
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toMatchObject({ error: expect.stringContaining("..") });
+    expect(assertStorageAccessMock).not.toHaveBeenCalled();
+    expect(enqueueJobMock).not.toHaveBeenCalled();
+  });
+
   it("queues SFTP sync as a durable background job by default", async () => {
     const response = await POST(syncRequest({ nodeId: "node_1", remotePath: "/", recursive: true, maxDepth: 5 }));
 

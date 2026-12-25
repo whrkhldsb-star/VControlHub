@@ -97,6 +97,14 @@ describe("normalizeWebDavRelativePath", () => {
     expect(() => normalizeWebDavRelativePath(["a%2F..%2Fetc"])).toThrow();
   });
 
+  it.each(["..", "%2e%2E", ".%2e", "%2E."])("refuses %s before resolving a Destination URL", async segment => {
+    const { destinationRelativePath } = await import("../mutation-paths");
+    const origin = new URL("https://dav.example.com");
+    for (const prefix of ["", origin.origin]) {
+      expect(() => destinationRelativePath("node", `${prefix}/api/webdav/node/a/${segment}/b`, origin)).toThrow("backend.storagePath.dotSegments");
+    }
+  });
+
   it("rejects traversal in plain and encoded form", () => {
     expect(() => normalizeWebDavRelativePath(["..", "etc", "passwd"])).toThrow();
     expect(() => normalizeWebDavRelativePath(["%2E%2E", "etc"])).toThrow();

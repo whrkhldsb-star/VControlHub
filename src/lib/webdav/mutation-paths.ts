@@ -12,6 +12,11 @@ export function destinationRelativePath(
 ): string {
   if (!destinationHeader)
     throw new ValidationError(t("backend.webdav.destinationHeaderRequired"));
+  // URL removes parent segments, including encoded dots, before exposing pathname.
+  const rawPath = destinationHeader.trim().split(/[?#]/, 1)[0]!.replace(/[\t\r\n]/g, "");
+  if (/(?:^|[\\/])(?:\.|%2e){2}(?=[\\/]|$)/i.test(rawPath)) {
+    throw new ValidationError(t("backend.storagePath.dotSegments"));
+  }
   let destUrl: URL;
   try {
     destUrl = new URL(destinationHeader, requestUrl.origin);

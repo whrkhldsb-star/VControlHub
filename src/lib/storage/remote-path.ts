@@ -55,13 +55,12 @@ export function normalizeRemoteRelativePath(requestedPath?: string | null): stri
     return "";
   }
 
+  if (requested.split("/").includes("..")) throw new ValidationError(t("backend.storagePath.dotSegments"));
   const relativeRequest = requested.replace(/^\/+/, "");
   const normalizedRelative = path.posix.normalize(relativeRequest).replace(/\/+$/, "");
 
   if (
     normalizedRelative === "." ||
-    normalizedRelative === ".." ||
-    normalizedRelative.startsWith("../") ||
     path.posix.isAbsolute(normalizedRelative)
   ) {
     throw new ValidationError(t("backend.storage.pathExceedsNodeRoot"));

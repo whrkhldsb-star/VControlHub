@@ -39,7 +39,8 @@ describe("remote path normalization", () => {
   });
 
   it("returns the canonical relative path used for authorization", () => {
-    expect(normalizeRemoteRelativePath("/team-a//nested/../file.txt")).toBe("team-a/file.txt");
+    expect(() => normalizeRemoteRelativePath("/team-a//nested/../file.txt")).toThrow(/\.\./);
+    expect(normalizeRemoteRelativePath("/team-a//..notes/file.txt")).toBe("team-a/..notes/file.txt");
     expect(normalizeRemoteRelativePath("/")).toBe("");
     expect(() => normalizeRemoteRelativePath("team-a/../../secret.txt")).toThrow();
   });
