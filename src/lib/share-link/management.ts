@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { writeAuditLog } from "@/lib/auth/audit-log";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { SessionPayload } from "@/lib/auth/session";
-import { activeCustomerTeamWhere, seesAllCustomers, teamWhere, type TeamSession } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere, seesAllCustomers, type TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
@@ -135,12 +135,13 @@ export async function revokeShareLink(
   session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId"> | null,
 ) {
   // Team managers (share:manage) may revoke any share inside their team scope.
-  // Non-managers must own the link (createdBy). teamWhere quarantines
+  // Non-managers must own the link (createdBy). The scope quarantines
   // null-team links to global managers so one tenant cannot revoke another
-  // tenant's unassigned link (availability attack).
+  // tenant's unassigned link (availability attack), and leaves an archived
+  // customer's links as they are, as the list and the batch change do.
   const where: Record<string, unknown> = { id };
   if (session) {
-    Object.assign(where, teamWhere(session));
+    Object.assign(where, activeCustomerTeamWhere(session));
     const canManageTeam = sessionHasPermission(session, "share:manage");
     if (!canManageTeam) {
       where.createdBy = userId ?? session.userId;

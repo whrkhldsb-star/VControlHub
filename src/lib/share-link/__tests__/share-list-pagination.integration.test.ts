@@ -190,4 +190,13 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("share list 
     }
   });
 
+  it("leaves an archived customer's share as it is, also when an administrator revokes it alone", async () => {
+    const archived = `${prefix}-archived`;
+    await prisma.team.create({ data: { id: archived, slug: archived, name: archived, deletedAt: new Date() } });
+    await prisma.storageNode.create({ data: { id: archived, name: archived, driver: "LOCAL", basePath: "/nonexistent-share-fixture", teamId: archived } });
+    const share = await prisma.shareLink.create({ data: { storageNodeId: archived, path: "kept.txt", createdBy: prefix, teamId: archived, tokenHash: `${archived}-token` } });
+    const allCustomers = { userId: prefix, roles: ["admin" as const], currentTeamId: null };
+    await expect(revokeShareLink(share.id, prefix, allCustomers)).rejects.toMatchObject({ status: 404 });
+    expect(await prisma.shareLink.findUniqueOrThrow({ where: { id: share.id } })).toMatchObject({ revokedAt: null });
+  });
 });
