@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // node scripts/release-migrate.mjs [--seed] [--pre-migrate-backup [--backup-dir <dir>] [--snapshot-record <file>]]
 //   [--allow-unreviewed] [--skip-migrate]
+// node scripts/release-migrate.mjs --rotate-encryption-key
 //
 // The one release migration that the Docker entrypoint, deploy/install.sh,
 // deploy/upgrade.sh, deploy/windows/publish-release.ps1, the
@@ -37,6 +38,7 @@ const log = message => console.log(`[release-migrate] ${message}`);
 const warn = message => console.warn(`[release-migrate] ${message}`);
 
 const flags = {
+  "rotate-encryption-key": "rotateEncryptionKey",
   seed: "seed",
   "pre-migrate-backup": "preMigrateBackup",
   "skip-migrate": "skipMigrate",
@@ -59,6 +61,7 @@ export function parseOptions(argv) {
     },
   });
   const options = Object.fromEntries([...Object.entries(flags), ...Object.entries(snapshotPaths)].map(([flag, name]) => [name, values[flag]]));
+  if (options.rotateEncryptionKey && argv.length !== 1) throw new Error("--rotate-encryption-key must be used alone");
   if ((options.backupDir !== undefined || options.snapshotRecord !== undefined) && !options.preMigrateBackup) {
     throw new Error("--backup-dir and --snapshot-record describe the --pre-migrate-backup snapshot; add --pre-migrate-backup");
   }
@@ -250,6 +253,10 @@ export async function releaseMigrate(options, deps) {
     await acquireMigrationLock(client, timeoutMs, clock);
     lock.signal.throwIfAborted();
     log("acquired the release migration lock");
+    if (options.rotateEncryptionKey) {
+      await step("rotate stored secrets", [...sealStep(root, exists), "--rotate"]);
+      return;
+    }
     if (!options.skipMigrate) {
       await review({ allowUnreviewed: options.allowUnreviewed });
       await verifyLock();

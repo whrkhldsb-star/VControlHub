@@ -3,6 +3,7 @@
  * settings, never exported and never imported (see `portable-keys.ts`).
  */
 export const PLATFORM_RECEIPT_PREFIX = "backup.offsiteReceipt.";
+export const INSTALL_REVEAL_PREFIX = "quick-service.reveal.";
 
 export const INTERNAL_SETTING_KEYS = ["ai.ops.providerBinding", "ai.ops.lastScheduledDay"] as const;
 export const INTERNAL_SETTING_PREFIXES = [
@@ -13,7 +14,7 @@ export const INTERNAL_SETTING_PREFIXES = [
   "alerts.defaultRulesSeeded",
   "alerts.serviceDownRuleCreated:",
   "alerts.scan.",
-  "quick-service.reveal.",
+  INSTALL_REVEAL_PREFIX,
   "cost.snapshot.dirty.",
 ] as const;
 

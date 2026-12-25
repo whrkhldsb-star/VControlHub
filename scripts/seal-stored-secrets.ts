@@ -12,7 +12,7 @@ import { Client } from "pg";
 import { resolveDatabaseConnectionString } from "@/lib/config/connection-string";
 import { parseDatabaseSchema } from "@/lib/db/pg-adapter";
 
-import { pendingStoredSecrets, sealStoredSecrets } from "./lib/stored-secrets";
+import { pendingStoredSecrets, rotateStoredSecrets, sealStoredSecrets } from "./lib/stored-secrets";
 
 /** SEAL_PENDING_EXIT_CODE in scripts/release-migrate.mjs, which reads it. */
 const PENDING_EXIT_CODE = 3;
@@ -21,7 +21,7 @@ const log = (line: string) => console.log(`[seal-stored-secrets] ${line}`);
 
 async function main() {
   const args = process.argv.slice(2);
-  if (args.length > 1 || (args.length === 1 && args[0] !== "--pending")) throw new Error(`unknown arguments: ${args.join(" ")}`);
+  if (args.length > 1 || (args.length === 1 && args[0] !== "--pending" && args[0] !== "--rotate")) throw new Error(`unknown arguments: ${args.join(" ")}`);
   const connectionString = resolveDatabaseConnectionString(process.env.DATABASE_URL);
   if (!connectionString) throw new Error("DATABASE_URL is required");
   const schema = parseDatabaseSchema(connectionString);
@@ -35,7 +35,8 @@ async function main() {
       if (pending) process.exitCode = PENDING_EXIT_CODE;
       return;
     }
-    await sealStoredSecrets(client, log);
+    if (args[0] === "--rotate") await rotateStoredSecrets(client, log);
+    else await sealStoredSecrets(client, log);
   } finally {
     await client.end().catch(() => undefined);
   }

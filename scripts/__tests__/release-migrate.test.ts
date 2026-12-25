@@ -82,6 +82,12 @@ const prisma = `prisma migrate deploy: ${path.join("node_modules", "prisma", "bu
 const seal = `seal stored secrets: ${path.join("dist", "seal-stored-secrets.js")}`;
 
 describe("release-migrate orchestration", () => {
+  it("rotates only stored secrets under the release lock", async () => {
+    await releaseMigrate(options(["--rotate-encryption-key"]), deps(database()));
+    expect(calls).toEqual(["lock", `rotate stored secrets: ${path.join("dist", "seal-stored-secrets.js")} --rotate`, "unlock"]);
+    expect(() => options(["--rotate-encryption-key", "--seed"])).toThrow(/used alone/);
+  });
+
   it("reviews, migrates, seals stored secrets and seeds under one lock and runs nothing after releasing it", async () => {
     const client = database();
     await releaseMigrate(options(["--seed"]), deps(client));

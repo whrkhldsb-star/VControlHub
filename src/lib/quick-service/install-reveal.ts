@@ -11,8 +11,8 @@ import { serverUiT as browserT } from "@/lib/i18n/ui-catalogs.server";
 import { currentCopyLocale } from "@/lib/i18n/api-copy";
 import type { QuickServiceInstallNotice } from "./install-notice";
 import { HUB_HOST_INSTANCE_KEY } from "@/lib/job/quick-service-target";
+import { INSTALL_REVEAL_PREFIX as PREFIX } from "@/lib/settings/internal-keys";
 
-const PREFIX = "quick-service.reveal.";
 /**
  * How long the initial sign-in details of an install stay retrievable. They
  * were ten minutes and a single view: an operator who opened the link while
