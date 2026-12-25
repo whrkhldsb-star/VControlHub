@@ -4,6 +4,11 @@
  * `src/lib/i18n/stored-sentences.ts` recognises the stored forms; what is stored is unchanged.
  */
 export const zh: Record<string, string> = {
+  "backend.stored.syncMore": "{reasons}；另有 {omitted} 条错误",
+  "backend.stored.syncPartial": "SFTP 同步部分失败（已同步 {synced}，新增 {created}，更新 {updated}，删除 {deleted}，错误 {errors}）：{detail}",
+  "backend.stored.syncFailed": "SFTP 同步失败（已同步 {synced}，新增 {created}，更新 {updated}，删除 {deleted}，错误 {errors}）：{detail}",
+  "backend.stored.scanScoped": "正在扫描所选的 {count} 个 SFTP 存储节点",
+  "backend.stored.scanAll": "正在扫描全部 SFTP 存储节点",
   "backend.stored.commandStopped": "执行器在确认命令结果前已停止。",
   "backend.stored.commandInvalid": "命令任务信息不完整，无法执行。",
   "backend.stored.scanFailed": "AI 运维扫描失败。",
@@ -144,6 +149,11 @@ export const zh: Record<string, string> = {
 };
 
 export const en: Record<string, string> = {
+  "backend.stored.syncMore": "{reasons}; … {omitted} more",
+  "backend.stored.syncPartial": "SFTP sync partially failed (synced {synced}, created {created}, updated {updated}, deleted {deleted}, {errors} {errors|error|errors}): {detail}",
+  "backend.stored.syncFailed": "SFTP sync failed (synced {synced}, created {created}, updated {updated}, deleted {deleted}, {errors} {errors|error|errors}): {detail}",
+  "backend.stored.scanScoped": "Scanning {count} selected SFTP storage {count|node|nodes}",
+  "backend.stored.scanAll": "Scanning all SFTP storage nodes",
   "backend.stored.commandStopped": "The worker stopped before it could confirm the command result.",
   "backend.stored.commandInvalid": "The command task is missing required information.",
   "backend.stored.scanFailed": "The AI operations scan failed.",

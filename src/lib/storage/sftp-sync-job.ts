@@ -1,3 +1,4 @@
+import { localizeStoredSentence } from "@/lib/i18n/stored-sentences";
 import { Prisma } from "@prisma/client";
 
 import { config } from "@/lib/config/env";
@@ -10,8 +11,7 @@ import { assertSftpJobTargets, readSftpJobScope, requireSftpJobActor, type SftpJ
 import { normalizeRemoteRelativePath } from "./remote-path";
 import { createLogger } from "@/lib/logging";
 import { getSftpSyncNode, syncSftpDirectoryEntries, type SftpSyncResult } from "./sftp-sync";
-import { serviceT } from "@/lib/i18n/service-locale";
-import { t } from "@/lib/i18n/service-translations";
+import { encodeStructuredMessage, limitStoredMessage } from "@/lib/i18n/structured-message";
 import { toJsonValue } from "@/lib/db/json";
 import { isRecord } from "@/lib/type-guards";
 
@@ -38,7 +38,7 @@ export function parseSftpSyncJobPayload(
     typeof payload.nodeId !== "string" ||
     payload.nodeId.trim().length === 0
   ) {
-    throw new Error(t("backend.storage.syncJobMissingNode"));
+    throw new Error(encodeStructuredMessage({ code: "backend.storage.syncJobMissingNode" }));
   }
   return {
     nodeId: payload.nodeId,
@@ -70,31 +70,31 @@ export function formatSftpSyncFailure(result: SftpSyncResult): string {
     result.deleted > 0;
   const shown = result.errors.slice(0, MAX_REPORTED_SYNC_ERRORS);
   const omitted = result.errors.length - shown.length;
-  const summary =
-    `${wrote ? "SFTP sync partially failed" : "SFTP sync failed"} ` +
-    `(synced ${result.synced}, created ${result.created}, updated ${result.updated}, ` +
-    `deleted ${result.deleted}, ${result.errors.length} error(s))`;
-  const detail = shown.join("; ") + (omitted > 0 ? `; … ${omitted} more` : "");
-  return `${summary}: ${detail}`.slice(0, 2000);
+  const reasons = shown.join("; ");
+  const detail = omitted ? encodeStructuredMessage({ code: "backend.stored.syncMore", params: { reasons, omitted } }) : reasons;
+  const { synced, created, updated, deleted } = result;
+  return limitStoredMessage(encodeStructuredMessage({
+    code: wrote ? "backend.stored.syncPartial" : "backend.stored.syncFailed",
+    params: { synced, created, updated, deleted, errors: result.errors.length, detail },
+  }));
 }
 
 /** The runner renews the lease while the directory sync runs. */
 async function executeSftpSyncJob(job: SftpJob, reportProgress: JobContext["reportProgress"], signal: AbortSignal) {
   const payload = parseSftpSyncJobPayload(job.payload);
-  await reportProgress("Loading SFTP nodes");
+  await reportProgress(encodeStructuredMessage({ code: "backend.stored.progress.sftpNodes" }));
 
   const scope = readSftpJobScope(job, [payload.nodeId], "storage:write");
   const actor = await requireSftpJobActor(scope);
   const node = await getSftpSyncNode(payload.nodeId, actor);
-  const t = await serviceT();
-  if (!node) throw new ForbiddenError(t("backend.storage.sftpJobTargetChanged"));
+  if (!node) throw new ForbiddenError(encodeStructuredMessage({ code: "backend.storage.sftpJobTargetChanged" }));
   assertSftpJobTargets(scope.targetTeams, [node]);
-  if (storageDirectoryListing(node.driver) !== "sftp") throw new Error(t("backend.storage.notSftpNode"));
+  if (storageDirectoryListing(node.driver) !== "sftp") throw new Error(encodeStructuredMessage({ code: "backend.storage.notSftpNode" }));
 
   const remotePath = normalizeRemoteRelativePath(payload.remotePath);
   const access = await assertStorageAccess({ session: actor, storageNodeId: node.id, relativePath: remotePath, operation: "write" });
-  if (!access.allowed) throw new ForbiddenError(t("backend.execution.storageRevoked"));
-  await reportProgress(`Syncing ${node.name}`);
+  if (!access.allowed) throw new ForbiddenError(encodeStructuredMessage({ code: "backend.execution.storageRevoked" }));
+  await reportProgress(encodeStructuredMessage({ code: "backend.stored.progress.syncNode", params: { node: node.name } }));
   const result = await syncSftpDirectoryEntries({
     node,
     remotePath,
@@ -122,12 +122,12 @@ const worker = defineJob({
     } catch (error) {
       // A revoked actor or a node that changed hands will not come back on a retry.
       if (!(error instanceof ForbiddenError)) throw error;
-      logger.error("SFTP sync job failed", { reason, jobId: job.id, error: error.message });
+      logger.error("SFTP sync job failed", { reason, jobId: job.id, error: localizeStoredSentence(error.message, "en") });
       return { terminalError: error.message };
     }
   },
   afterFailure(job, error, reason) {
-    logger.error("SFTP sync job failed", { reason, jobId: job.id, error });
+    logger.error("SFTP sync job failed", { reason, jobId: job.id, error: localizeStoredSentence(error, "en") });
   },
   onBusy(reason) {
     logger.warn("Skipping SFTP sync job tick because a previous tick is still running", { reason });

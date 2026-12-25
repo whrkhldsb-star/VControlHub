@@ -67,7 +67,7 @@ vi.mock("../sftp-stale-inventory", () => ({
   findSftpNodeForStaleInventory: findSftpNodeForStaleInventoryMock,
 }));
 
-import { t } from "@/lib/i18n/service-translations";
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import {
   enqueueSftpStaleInventorySweepIfIdle,
   parseSftpStaleInventoryJobPayload,
@@ -303,11 +303,10 @@ describe("SFTP stale inventory durable job worker", () => {
 
     it("fails a customer job queued without its requester scope and asks for it to be submitted again", async () => {
       claimNextJobMock.mockResolvedValueOnce({
-        id: "unscoped", createdBy: actor.userId, teamId: "team_a",
-        payload: { teamId: "team_a", nodeIds: ["n1"], reason: "api" },
+        id: "unscoped", createdBy: actor.userId, teamId: "team_a", payload: { teamId: "team_a", nodeIds: ["n1"], reason: "api" },
       });
       await runSftpStaleInventoryJobWorkerOnce();
-      failedTerminallyWith("unscoped", expect.any(String), t("backend.storage.sftpJobScopeInvalid"));
+      failedTerminallyWith("unscoped", expect.any(String), encodeStructuredMessage({ code: "backend.storage.sftpJobScopeInvalid" }));
       expect(loadJobOwnerSessionMock).not.toHaveBeenCalled();
       expect(listSftpNodesForStaleInventoryMock).not.toHaveBeenCalled();
       expect(detectAndPruneSftpStaleInventoryMock).not.toHaveBeenCalled();

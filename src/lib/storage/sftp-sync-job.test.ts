@@ -1,3 +1,4 @@
+import { localizeStoredSentence } from "@/lib/i18n/stored-sentences";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
@@ -108,7 +109,7 @@ describe("SFTP sync durable job worker", () => {
       maxDepth: 3,
     });
     expect(() => parseSftpSyncJobPayload({ remotePath: "/logs" })).toThrow(
-      /SFTP sync job is missing its storage node|SFTP 同步任务缺少存储节点/,
+      /backend\.storage\.syncJobMissingNode/,
     );
   });
 
@@ -192,10 +193,11 @@ describe("SFTP sync durable job worker", () => {
     await runSftpSyncJobWorkerOnce("test");
 
     expect(completeJobMock).not.toHaveBeenCalled();
+    expect(localizeStoredSentence(failJobMock.mock.calls[0]![2], "en")).toBe("SFTP sync failed (synced 0, created 0, updated 0, deleted 0, 1 error): 连接超时");
     expect(failJobMock).toHaveBeenCalledWith(
       "job_1",
       expect.stringContaining(":sftp-sync:"),
-      "SFTP sync failed (synced 0, created 0, updated 0, deleted 0, 1 error(s)): 连接超时",
+      expect.stringContaining("backend.stored.sync"),
       { retryAfterMs: 60_000 },
     );
   });
@@ -214,10 +216,11 @@ describe("SFTP sync durable job worker", () => {
     expect(completeJobMock).not.toHaveBeenCalled();
     // The rows that did land must survive into the error, otherwise a partial
     // scan is indistinguishable from one that synced nothing at all.
+    expect(localizeStoredSentence(failJobMock.mock.calls[0]![2], "en")).toBe("SFTP sync partially failed (synced 3, created 2, updated 1, deleted 0, 1 error): /logs/private: permission denied");
     expect(failJobMock).toHaveBeenCalledWith(
       "job_1",
       expect.stringContaining(":sftp-sync:"),
-      "SFTP sync partially failed (synced 3, created 2, updated 1, deleted 0, 1 error(s)): /logs/private: permission denied",
+      expect.stringContaining("backend.stored.sync"),
       { retryAfterMs: 60_000 },
     );
   });
@@ -233,8 +236,10 @@ describe("SFTP sync durable job worker", () => {
 
     await runSftpSyncJobWorkerOnce("test");
 
-    const message = failJobMock.mock.calls[0]?.[2] as string;
-    expect(message).toContain("400 error(s)");
+    const stored = failJobMock.mock.calls[0]?.[2] as string;
+    expect(stored.length).toBeLessThanOrEqual(2000);
+    const message = localizeStoredSentence(stored, "en");
+    expect(message).toContain("400 errors");
     expect(message).toContain("; … 390 more");
     expect(message).not.toContain("/logs/f10:");
     expect(message.length).toBeLessThanOrEqual(2000);

@@ -8,7 +8,7 @@ import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { SessionPayload } from "@/lib/auth/session";
 import { seesAllCustomers } from "@/lib/auth/team-scope";
 import { ForbiddenError } from "@/lib/errors";
-import { t } from "@/lib/i18n/service-translations";
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 
 export type SftpJob = Pick<Job, "id" | "payload" | "createdBy" | "teamId">;
 type SftpPermission = "storage:write" | "storage:manage-node";
@@ -32,7 +32,7 @@ export function sftpJobScope(session: SessionPayload, nodes: Target[]) {
 }
 
 function invalidScope(): never {
-  throw new ForbiddenError(t("backend.storage.sftpJobScopeInvalid"));
+  throw new ForbiddenError(encodeStructuredMessage({ code: "backend.storage.sftpJobScopeInvalid" }));
 }
 
 export function readSftpJobScope(job: SftpJob, nodeIds: string[] | undefined, permission: SftpPermission) {
@@ -60,11 +60,11 @@ export async function requireSftpJobActor(scope: ReturnType<typeof readSftpJobSc
   const { permission } = scope;
   const actor = await loadJobOwnerSession(scope.userId, scope.teamId);
   if (!actor || actor.currentTeamId !== scope.teamId || (scope.teamId === null && !seesAllCustomers(actor))) {
-    throw new ForbiddenError(t("backend.execution.ownerInactive"));
+    throw new ForbiddenError(encodeStructuredMessage({ code: "backend.execution.ownerInactive" }));
   }
-  if (!sessionHasPermission(actor, permission)) throw new ForbiddenError(t("backend.execution.permissionRevoked"));
+  if (!sessionHasPermission(actor, permission)) throw new ForbiddenError(encodeStructuredMessage({ code: "backend.execution.permissionRevoked" }));
   if (!scope.apiTokenId) return actor;
-  if (!scope.teamId) throw new ForbiddenError(t("api.auth.invalidToken"));
+  if (!scope.teamId) throw new ForbiddenError(encodeStructuredMessage({ code: "api.auth.invalidToken" }));
   const token = await prisma.apiToken.findFirst({
     where: {
       id: scope.apiTokenId, createdBy: scope.userId, teamId: scope.teamId, revokedAt: null,
@@ -73,7 +73,7 @@ export async function requireSftpJobActor(scope: ReturnType<typeof readSftpJobSc
     },
     select: { id: true },
   });
-  if (!token) throw new ForbiddenError(t("api.auth.invalidToken"));
+  if (!token) throw new ForbiddenError(encodeStructuredMessage({ code: "api.auth.invalidToken" }));
   // The bearer guard limits the request to its declared permission; keep
   // the owner's admin or node-manager role from bypassing path grants here.
   return { ...actor, roles: [], permissions: [permission] };
@@ -81,6 +81,6 @@ export async function requireSftpJobActor(scope: ReturnType<typeof readSftpJobSc
 
 export function assertSftpJobTargets(targetTeams: Record<string, string | null>, nodes: Target[]) {
   if (nodes.length !== Object.keys(targetTeams).length || nodes.some(node => targetTeams[node.id] !== node.teamId)) {
-    throw new ForbiddenError(t("backend.storage.sftpJobTargetChanged"));
+    throw new ForbiddenError(encodeStructuredMessage({ code: "backend.storage.sftpJobTargetChanged" }));
   }
 }

@@ -12,6 +12,7 @@
  * 范式跟 `sftp-sync-job.ts` 一致: `defineJob` 负责领取、续租、完成与重试,
  * 本模块只提供每个 job 的扫描逻辑。
  */
+import { localizeStoredSentence } from "@/lib/i18n/stored-sentences";
 import { JobStatus, Prisma } from "@prisma/client";
 
 import { config } from "@/lib/config/env";
@@ -21,7 +22,7 @@ import { computeLeaseMs } from "@/lib/job/lease";
 import { defineJob, type JobContext } from "@/lib/job/runner";
 import { enqueueJob } from "@/lib/job/service";
 import { ForbiddenError } from "@/lib/errors";
-import { t } from "@/lib/i18n/service-translations";
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { assertSftpJobTargets, readSftpJobScope, requireSftpJobActor, type SftpJob } from "./sftp-job-scope";
 import { createLogger } from "@/lib/logging";
 
@@ -124,11 +125,11 @@ async function executeStaleInventoryJob(job: SftpJob & { title: string }, report
   const maxDepth = payload.maxDepth ?? DEFAULT_MAX_DEPTH;
   const dryRun = payload.dryRun ?? false;
 
-  await reportProgress(payload.nodeId
-    ? `Scanning node ${payload.nodeId}`
+  await reportProgress(encodeStructuredMessage(payload.nodeId
+    ? { code: "backend.stored.progress.scanNode", params: { node: payload.nodeId } }
     : payload.nodeIds
-      ? `Scanning scoped SFTP nodes (${payload.nodeIds.length})`
-      : "Scanning all SFTP nodes");
+      ? { code: "backend.stored.scanScoped", params: { count: payload.nodeIds.length } }
+      : { code: "backend.stored.scanAll" }));
 
   // Early API jobs also stored just a reason. Their titles differ from the
   // periodic producer's even after account deletion clears the creator FK.
@@ -160,11 +161,13 @@ async function executeStaleInventoryJob(job: SftpJob & { title: string }, report
     if (scope && results.length > 0) {
       const currentActor = await requireSftpJobActor(scope);
       const currentNode = await findSftpNodeForStaleInventory(node.id, currentActor);
-      if (!currentNode || currentNode.teamId !== node.teamId) throw new ForbiddenError(t("backend.storage.sftpJobTargetChanged"));
+      if (!currentNode || currentNode.teamId !== node.teamId) throw new ForbiddenError(encodeStructuredMessage({ code: "backend.storage.sftpJobTargetChanged" }));
       node = currentNode;
     }
     lastSweepAt.set(node.id, Date.now());
-    await reportProgress(`Scanning ${node.name} (${results.length + 1}/${nodes.length})`);
+    await reportProgress(encodeStructuredMessage({
+      code: "backend.stored.progress.scanNodeOf", params: { node: node.name, index: results.length + 1, total: nodes.length },
+    }));
     results.push(await scanOneNode({ node, maxDepth, dryRun, signal }));
   }
 
@@ -283,12 +286,12 @@ const worker = defineJob({
     } catch (error) {
       // A revoked actor or a node that changed hands will not come back on a retry.
       if (!(error instanceof ForbiddenError)) throw error;
-      logger.error("SFTP stale inventory job failed", { reason, jobId: job.id, error: error.message });
+      logger.error("SFTP stale inventory job failed", { reason, jobId: job.id, error: localizeStoredSentence(error.message, "en") });
       return { terminalError: error.message };
     }
   },
   afterFailure(job, error, reason) {
-    logger.error("SFTP stale inventory job failed", { reason, jobId: job.id, error });
+    logger.error("SFTP stale inventory job failed", { reason, jobId: job.id, error: localizeStoredSentence(error, "en") });
   },
   onBusy(reason) {
     logger.warn("Skipping SFTP stale inventory tick because a previous tick is still running", { reason });
