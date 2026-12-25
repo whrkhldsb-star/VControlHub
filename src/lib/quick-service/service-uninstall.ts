@@ -2,7 +2,7 @@ import { ownedContainer } from "./container-ownership";
 import { prisma } from "@/lib/db";
 import { ConflictError, BusinessError, NotFoundError } from "@/lib/errors";
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { t } from "@/lib/i18n/service-translations";
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { dockerErrorMessage, dockerExec } from "./docker-cli";
 import { HUB_HOST_INSTANCE_KEY } from "@/lib/job/quick-service-target";
 import {
@@ -39,9 +39,9 @@ export async function uninstallService(
   const lease = options.requester?.lease;
   return withServiceOperationLock(`${instanceKey}:${slug}`, async () => {
     const svc = await prisma.quickService.findUnique({ where: serviceWhere(slug, instanceKey) });
-    if (!svc) throw new NotFoundError(t("backend.quick-service.serviceNotFound"));
+    if (!svc) throw new NotFoundError(encodeStructuredMessage({ code: "backend.quick-service.serviceNotFound" }));
     const target = await resolveQuickServiceExecutionTarget(svc, instanceKey, "uninstall", options.requester);
-    assertServiceNotBusy(svc, "uninstall");
+    assertServiceNotBusy(svc);
     const hostPaths = options.deleteVolumes ? getRemovableHostVolumes(svc.volumesJson) : [];
     // Host paths in volumesJson live on the Docker host. A remote host's paths
     // cannot be bounded from here: the request refuses that deletion, and so does
@@ -76,14 +76,14 @@ export async function uninstallService(
     } catch (err) {
       rethrowIfQuickServiceLeaseLost(err, lease);
       const msg = dockerErrorMessage(err);
-      const failure = t("backend.quick-service.uninstallFailedWithMessage", { message: msg });
+      const failure = encodeStructuredMessage({ code: "backend.quick-service.uninstallFailedWithMessage", params: { message: msg } });
       await saveServiceState(lease, serviceWhere(slug, instanceKey, target), { status: "error", error: failure });
       await writeQuickServiceAudit({
         target,
         action: "uninstall",
         slug: svc.slug,
         status: "failed",
-        detail: { error: msg.slice(0, 500) },
+        detail: { error: msg },
         diff: { before, after: { status: "error", error: failure } },
         lease,
       });
@@ -104,19 +104,18 @@ export async function uninstallService(
       // delete cleanly. The diff captures the "should have been
       // deleted" intent for the audit reader.
       const msg = err instanceof Error ? err.message.slice(0, 500) : String(err);
-      await saveServiceState(lease, serviceWhere(slug, instanceKey, target), { status: "stopped", error: `Uninstall rollback: DB delete failed ${msg}` }).catch((err) => { qsLogger.warn("quickService status update failed", { error: err instanceof Error ? err.message : String(err) }); });
+      const failure = encodeStructuredMessage({ code: "backend.quick-service.uninstallRollbackFailed", params: { message: msg } });
+      await saveServiceState(lease, serviceWhere(slug, instanceKey, target), { status: "stopped", error: failure }).catch((err) => { qsLogger.warn("quickService status update failed", { error: err instanceof Error ? err.message : String(err) }); });
       await writeQuickServiceAudit({
         target,
         action: "uninstall",
         slug: svc.slug,
         status: "failed",
         detail: { error: msg, phase: "db-delete" },
-        diff: { before, after: { status: "stopped", error: `Uninstall rollback: DB delete failed ${msg}` } },
+        diff: { before, after: { status: "stopped", error: failure } },
         lease,
       });
-      throw new BusinessError(
-        t("backend.quick-service.uninstallRollbackFailed", { message: msg }),
-      );
+      throw new BusinessError(failure);
     }
     await writeQuickServiceAudit({
       target,

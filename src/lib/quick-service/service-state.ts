@@ -1,11 +1,13 @@
-import { ownedContainer } from "./container-ownership";
+import { notThisService, ownedContainer } from "./container-ownership";
 import { collectOptionPages } from "@/lib/db/collect-option-pages";
 import { open } from "node:fs/promises";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
-import { ConflictError, BusinessError, NotFoundError } from "@/lib/errors";
+import { BusinessError, NotFoundError } from "@/lib/errors";
 import { isValidTcpPort } from "@/lib/runtime/listen-port";
-import { t } from "@/lib/i18n/service-translations";
+import { getServerLocale } from "@/lib/i18n/server-locale-cookie";
+import { localizeStoredText } from "@/lib/i18n/stored-sentences";
+import { encodeStructuredMessage, limitStoredMessage } from "@/lib/i18n/structured-message";
 import { dockerErrorMessage, dockerExec, isDockerNoSuchContainerError, assertContainerStarted, type QuickServiceTarget } from "./docker-cli";
 import { HUB_HOST_INSTANCE_KEY } from "@/lib/job/quick-service-target";
 import {
@@ -55,7 +57,7 @@ const QUICK_SERVICE_LIST_SELECT = {
 } as const;
 
 export async function listQuickServices(instanceKey: string = HUB_HOST_INSTANCE_KEY, teamId?: string | null) {
-  return collectOptionPages(page => prisma.quickService.findMany({
+  const [locale, rows] = await Promise.all([getServerLocale(), collectOptionPages(page => prisma.quickService.findMany({
     where: {
       instanceKey, serverId: instanceKey === HUB_HOST_INSTANCE_KEY ? null : instanceKey,
       ...(instanceKey !== HUB_HOST_INSTANCE_KEY && teamId !== undefined ? { server: { teamId } } : {}),
@@ -63,7 +65,8 @@ export async function listQuickServices(instanceKey: string = HUB_HOST_INSTANCE_
     orderBy: [{ category: "asc" }, { name: "asc" }, { id: "asc" }],
     ...page,
     select: QUICK_SERVICE_LIST_SELECT,
-  }));
+  }))]);
+  return rows.map((row) => ({ ...row, error: localizeStoredText(row.error, locale) }));
 }
 
 export function serviceWhere(slug: string, instanceKey: string, target?: QuickServiceTarget) {
@@ -80,7 +83,7 @@ export async function syncServiceStatus(slug: string, instanceKey: string = HUB_
 async function syncServiceStatusUnlocked(slug: string, instanceKey: string, requester?: QuickServiceRequester) {
   const lease = requester?.lease;
   const svc = await prisma.quickService.findUnique({ where: serviceWhere(slug, instanceKey) });
-  if (!svc) throw new NotFoundError(t("backend.quick-service.serviceNotFound"));
+  if (!svc) throw new NotFoundError(encodeStructuredMessage({ code: "backend.quick-service.serviceNotFound" }));
   const target = await resolveQuickServiceExecutionTarget(svc, instanceKey, "sync", requester);
   const before = await captureQuickServiceSnapshot(slug, instanceKey, target);
   await writeQuickServiceAudit({
@@ -101,11 +104,11 @@ async function syncServiceStatusUnlocked(slug: string, instanceKey: string, requ
     const current = await ownedContainer(target, containerName, svc.id, { storedId: journal.previousId, reconcile: true });
     const backupName = `${containerName}__prev_${journal.installId}`;
     if (current && current !== original) {
-      if (await ownedContainer(target, containerName, svc.id, { storedId: current, installId: journal.installId }) !== current) throw new ConflictError(t("backend.quickService.targetMismatch"));
+      if (await ownedContainer(target, containerName, svc.id, { storedId: current, installId: journal.installId }) !== current) throw notThisService();
     }
     if (original && current !== original) {
       const backup = await ownedContainer(target, backupName, svc.id, { storedId: journal.previousId });
-      if (backup !== original) throw new ConflictError(t("backend.quickService.targetMismatch"));
+      if (backup !== original) throw notThisService();
       if (current && journal.phase === "accepted") {
         await assertContainerStarted(target, current, lease?.signal);
         await assertQuickServiceLease(lease);
@@ -123,7 +126,7 @@ async function syncServiceStatusUnlocked(slug: string, instanceKey: string, requ
     } else if (original || (current && journal.phase === "accepted")) {
       reconciledId = original ?? current;
     } else {
-      throw new ConflictError(t("backend.quickService.targetMismatch"));
+      throw notThisService();
     }
     // Also covers interruption after rename and before start, with the original already canonical.
     if (original && reconciledId === original && journal.previousState === "running") await restoreOriginalRunningState(target, original, lease);
@@ -145,18 +148,18 @@ async function syncServiceStatusUnlocked(slug: string, instanceKey: string, requ
     // The container that exists now, with its id: an install whose final
     // save failed left the row "installing" with the replaced container's id.
     let id = await ownedContainer(target, containerName, svc.id, { storedId: svc.containerId, reconcile: svc.status === "installing" });
-    if (journal && id !== reconciledId) throw new ConflictError(t("backend.quickService.targetMismatch"));
+    if (journal && id !== reconciledId) throw notThisService();
     if (!id && svc.containerId) {
       // The recorded container may still run under another name: renamed on its host, or by a replacement interrupted
       // before replacements were journaled. Recording the service as stopped would drop the only id that finds it.
       id = await ownedContainer(target, svc.containerId, svc.id, { storedId: svc.containerId });
-      if (id) throw new ConflictError(t("backend.quickService.targetMismatch"));
+      if (id) throw notThisService();
     }
     if (!id) return missing();
     const [state = "", containerId = ""] = (await dockerExec(target, ["inspect", "--format={{.State.Status}}|{{.Id}}", id], 10_000)).trim().split("|");
-    if (containerId !== id || !state) throw new ConflictError(t("backend.quickService.targetMismatch"));
+    if (containerId !== id || !state) throw notThisService();
     const status = state === "running" ? "running" : "stopped";
-    if (id === journal?.previousId && journal.previousState === "running" && status !== "running") throw new ConflictError(t("backend.quickService.targetMismatch"));
+    if (id === journal?.previousId && journal.previousState === "running" && status !== "running") throw notThisService();
     await saveServiceState(lease, serviceWhere(slug, instanceKey, target), { status, error: null, containerId: id });
     await writeQuickServiceAudit({
       target,
@@ -176,17 +179,17 @@ async function syncServiceStatusUnlocked(slug: string, instanceKey: string, requ
     // keep the recorded status, record why, and let the refresh fail.
     const message = dockerErrorMessage(error);
     if (!isDockerNoSuchContainerError(error)) {
-      await saveServiceState(lease, serviceWhere(slug, instanceKey, target), { error: message.slice(0, 1000) });
+      await saveServiceState(lease, serviceWhere(slug, instanceKey, target), { error: limitStoredMessage(message, 1000) });
       await writeQuickServiceAudit({
         target,
         action: "sync",
         slug: svc.slug,
         status: "failed",
-        detail: { error: message.slice(0, 500) },
+        detail: { error: message },
         diff: { before, after: null },
         lease,
       });
-      throw new BusinessError(message.slice(0, 500));
+      throw new BusinessError(limitStoredMessage(message, 500));
     }
     return missing();
   }

@@ -13,6 +13,7 @@ import { BusinessError, ForbiddenError } from "@/lib/errors";
 import { createLogger } from "@/lib/logging";
 import { dockerGuidance, dockerProbeIssue, type DockerIssue } from "@/lib/docker/diagnostics";
 import { t } from "@/lib/i18n/service-translations";
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { shellQuote } from "@/lib/shell-quote";
 import { isValidTcpPort } from "@/lib/runtime/listen-port";
 import { loadEnabledServerForSsh } from "@/lib/ssh/server-target";
@@ -312,13 +313,13 @@ export async function assertContainerStarted(target: QuickServiceTarget, contain
     signal?.throwIfAborted();
     const state = await inspectContainerRuntimeState(target, containerName);
     if (state.status !== "running") {
-      throw new BusinessError(t("backend.quick-service.containerNotRunningAfterStart", { name: containerName, status: state.status || "unknown" }));
+      throw new BusinessError(encodeStructuredMessage({ code: "backend.quick-service.containerNotRunningAfterStart", params: { name: containerName, status: state.status || "unknown" } }));
     }
     if (state.restarts > 0) {
-      throw new BusinessError(t("backend.quick-service.containerRestartedAfterStart", { name: containerName, count: state.restarts }));
+      throw new BusinessError(encodeStructuredMessage({ code: "backend.quick-service.containerRestartedAfterStart", params: { name: containerName, count: state.restarts } }));
     }
     if (state.health === "unhealthy") {
-      throw new BusinessError(t("backend.quick-service.containerUnhealthy", { name: containerName }));
+      throw new BusinessError(encodeStructuredMessage({ code: "backend.quick-service.containerUnhealthy", params: { name: containerName } }));
     }
     if (state.health === "healthy") return "healthy";
     if (!state.health) {
@@ -329,7 +330,7 @@ export async function assertContainerStarted(target: QuickServiceTarget, contain
       signal?.throwIfAborted();
       const again = await inspectContainerRuntimeState(target, containerName);
       if (again.status !== "running" || again.restarts > 0) {
-        throw new BusinessError(t("backend.quick-service.containerStoppedAfterStart", { name: containerName, status: again.status || "unknown", count: again.restarts }));
+        throw new BusinessError(encodeStructuredMessage({ code: "backend.quick-service.containerStoppedAfterStart", params: { name: containerName, status: again.status || "unknown", count: again.restarts } }));
       }
       return "running";
     }

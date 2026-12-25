@@ -403,7 +403,7 @@ export async function reconcileStuckQuickServiceInstalls(now = new Date()): Prom
         logger.warn("Stuck quick-service install could not be re-read", {
           slug: row.slug,
           instanceKey: row.instanceKey,
-          error: error instanceof Error ? error.message : String(error),
+          error: localizeStoredSentence(error instanceof Error ? error.message : String(error), "en"),
         });
       }
     }

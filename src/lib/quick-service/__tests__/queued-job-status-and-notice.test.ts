@@ -59,6 +59,7 @@ vi.mock("@/lib/notification/email", async (original) => ({
 vi.mock("@/lib/settings/telegram-transport", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/settings/telegram-transport")>(), sendTelegramMessage: mocks.sendTelegram }));
 import { t as serviceT } from "@/lib/i18n/service-translations";
 import { readQuickServiceJobStates } from "@/lib/quick-service/job-status-query";
+import { asRead } from "@/test/helpers/as-read";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -132,8 +133,8 @@ describe("S2-P2-1 · a queued quick-service job is followed to its end", () => {
     db.quickService.findUnique.mockResolvedValue(null);
 
     // No Docker on the node.
-    mocks.dockerStatus.mockResolvedValueOnce({ available: false, running: false, version: null, message: "docker: command not found", installHint: "Install Docker" });
-    await expect(installService({ template, userId: "u_1", lease: lease() })).rejects.toThrow("docker: command not found");
+    mocks.dockerStatus.mockResolvedValueOnce({ available: false, dockerIssue: "client" });
+    await expect(asRead(installService({ template, userId: "u_1", lease: lease() }), "en")).rejects.toThrow("Docker client not found. ");
     expect(mocks.notify).toHaveBeenLastCalledWith(expect.objectContaining({
       userId: "u_1",
       notice: expect.objectContaining({ code: "quickServiceInstallFailed" }),
@@ -144,7 +145,7 @@ describe("S2-P2-1 · a queued quick-service job is followed to its end", () => {
     mocks.notify.mockClear();
     mocks.dockerStatus.mockResolvedValueOnce({ available: true, running: true, version: "27", message: null, installHint: null });
     db.quickService.findMany.mockResolvedValueOnce([{ port: 12345, extraPortsJson: "[]" }]);
-    await expect(installService({ template, userId: "u_1", customPort: 12345 })).rejects.toThrow(serviceT("backend.quick-service.portInUseOnTarget", { port: 12345 }));
+    await expect(asRead(installService({ template, userId: "u_1", customPort: 12345 }))).rejects.toThrow(serviceT("backend.quick-service.portInUseOnTarget", { port: 12345 }));
     expect(mocks.notify).toHaveBeenCalledTimes(1);
     expect(mocks.notify).toHaveBeenCalledWith(expect.objectContaining({ actionUrl: "/quick-services?failed=demo" }));
 
@@ -152,7 +153,7 @@ describe("S2-P2-1 · a queued quick-service job is followed to its end", () => {
     mocks.notify.mockClear();
     const lost = new AbortController();
     lost.abort(new Error("lease lost"));
-    mocks.dockerStatus.mockResolvedValueOnce({ available: false, running: false, version: null, message: "docker: command not found", installHint: "Install Docker" });
+    mocks.dockerStatus.mockResolvedValueOnce({ available: false, dockerIssue: "client" });
     await expect(installService({ template, userId: "u_1", lease: lease(lost.signal) })).rejects.toThrow("lease lost");
     expect(mocks.notify).not.toHaveBeenCalled();
   });

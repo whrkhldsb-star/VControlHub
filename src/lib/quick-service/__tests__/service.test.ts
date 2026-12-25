@@ -108,6 +108,8 @@ import { checkPort, listQuickServices, installService, resetQuickServiceProcessS
 import { containerHealthGate, getDockerEnvironmentStatus } from "../docker-cli";
 import { ForbiddenError } from "@/lib/errors";
 import { hubHostDockerSocketMount } from "@/lib/runtime/platform-paths";
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
+import { asRead } from "@/test/helpers/as-read";
 import type { ServiceTemplate } from "../types";
 
 const template: ServiceTemplate = {
@@ -322,12 +324,10 @@ describe("quick service docker lifecycle", () => {
     // The in-process net probe reports this port as already bound.
     busyPorts.add(19090);
 
-    await expect(
-      installService({
-        template: { ...template, extraPorts: [{ host: 19090, container: 9090 }] },
-        customPort: 12345,
-      }),
-    ).rejects.toThrow("Extra port 19090 is already in use");
+    await expect(asRead(installService({
+      template: { ...template, extraPorts: [{ host: 19090, container: 9090 }] },
+      customPort: 12345,
+    }), "en")).rejects.toThrow("Extra port 19090 is already in use");
     expect(prismaMock.quickService.create).not.toHaveBeenCalled();
   });
 
@@ -379,7 +379,7 @@ describe("quick service docker lifecycle", () => {
       run: (cb) => cb(Object.assign(new Error("docker run failed"), { stderr: "image pull denied" })),
     });
 
-    await expect(installService({ template, userId: "user-1", customPort: 12345 })).rejects.toThrow("安装失败：image pull denied");
+    await expect(asRead(installService({ template, userId: "user-1", customPort: 12345 }))).rejects.toThrow("安装失败：image pull denied");
 
     expect(execFileSyncMock).toHaveBeenCalledWith("docker", ["rm", "-f", newId], expect.objectContaining({ timeout: 15_000, encoding: "utf8" }));
     expect(prismaMock.quickService.delete).toHaveBeenCalledWith({ where: { ...hubIdentity, id: "svc-failed-install", slug: "demo" } });
@@ -438,7 +438,7 @@ describe("quick service docker lifecycle", () => {
     });
     prismaMock.quickService.update.mockResolvedValueOnce({});
 
-    await expect(installService({ template, userId: "user-1", customPort: 12345 })).rejects.toThrow("安装失败");
+    await expect(asRead(installService({ template, userId: "user-1", customPort: 12345 }))).rejects.toThrow("安装失败");
 
     expect(prismaMock.quickService.update).toHaveBeenCalledWith({
       where: { ...hubIdentity, id: "svc-existing", slug: "demo" },
@@ -476,7 +476,7 @@ describe("quick service docker lifecycle", () => {
     });
     prismaMock.quickService.update.mockResolvedValueOnce({});
 
-    await expect(uninstallService("demo")).rejects.toThrow("卸载失败");
+    await expect(asRead(uninstallService("demo"))).rejects.toThrow("卸载失败");
     expect(prismaMock.quickService.delete).not.toHaveBeenCalled();
     expect(prismaMock.quickService.update).toHaveBeenCalledWith({
       where: { instanceKey_slug: { instanceKey: "hub-host", slug: "demo" } },
@@ -544,7 +544,7 @@ describe("quick service docker lifecycle", () => {
     });
     prismaMock.quickService.update.mockResolvedValue({});
 
-    await expect(startService("demo")).rejects.toThrow("启动失败");
+    await expect(asRead(startService("demo"))).rejects.toThrow("启动失败");
     expect(prismaMock.quickService.update).toHaveBeenCalledWith({
       where: { instanceKey_slug: { instanceKey: "hub-host", slug: "demo" } },
       data: { status: "error", error: expect.stringContaining("docker daemon unavailable") },
@@ -582,7 +582,7 @@ describe("quick service docker lifecycle", () => {
     });
     prismaMock.quickService.update.mockResolvedValueOnce({});
 
-    await expect(uninstallService("demo")).rejects.toThrow("卸载失败：permission denied");
+    await expect(asRead(uninstallService("demo"))).rejects.toThrow("卸载失败：permission denied");
 
     expect(writeAuditLogMock).toHaveBeenCalledWith(expect.objectContaining({ action: "quick_service.uninstall.started" }));
     expect(writeAuditLogMock).toHaveBeenCalledWith(expect.objectContaining({
@@ -615,7 +615,7 @@ describe("quick service docker lifecycle", () => {
       await new Promise((r) => setTimeout(r, 0));
     }
     expect(typeof releaseInstall).toBe("function");
-    await expect(startService("demo")).rejects.toThrow("busy with another operation");
+    await expect(asRead(startService("demo"), "en")).rejects.toThrow("Service demo is busy with another operation");
     // startService must not have read the row because the lock was
     // already held by the install in flight (only install's snapshot findUnique).
     expect(prismaMock.quickService.findUnique).toHaveBeenCalledTimes(1);
@@ -693,10 +693,10 @@ describe("quick service docker lifecycle", () => {
     });
     prismaMock.quickService.update.mockResolvedValue({});
 
-    await expect(updateService("demo")).rejects.toThrow("更新失败：manifest unknown");
+    await expect(asRead(updateService("demo"))).rejects.toThrow("更新失败：manifest unknown");
     expect(prismaMock.quickService.update).toHaveBeenCalledWith({
       where: { instanceKey_slug: { instanceKey: "hub-host", slug: "demo" } },
-      data: { status: "error", error: "更新失败：manifest unknown" },
+      data: { status: "error", error: encodeStructuredMessage({ code: "backend.quick-service.updateFailedWithMessage", params: { message: "manifest unknown" } }) },
     });
     expect(writeAuditLogMock).toHaveBeenCalledWith(expect.objectContaining({
       action: "quick_service.update.failed",
@@ -711,7 +711,7 @@ describe("quick service docker lifecycle", () => {
     // installing-state row must be readable from the fixture.
     prismaMock.quickService.findUnique.mockResolvedValue({ ...hubIdentity, id: "svc-installing", slug: "demo", status: "installing", port: 12345, containerId: null, image: "example/demo:latest" });
 
-    await expect(uninstallService("demo")).rejects.toThrow("is installing");
+    await expect(asRead(uninstallService("demo"), "en")).rejects.toThrow("Service demo is still being installed");
     expect(execFileSyncMock).not.toHaveBeenCalledWith("docker", expect.arrayContaining(["rm", "-f", oldId]), expect.anything());
     expect(prismaMock.quickService.delete).not.toHaveBeenCalled();
   });
@@ -912,7 +912,7 @@ describe("quick service docker lifecycle", () => {
     prismaMock.quickService.delete.mockRejectedValueOnce(Object.assign(new Error("db connection lost"), { code: "P1001" }));
     prismaMock.quickService.update.mockResolvedValue({});
 
-    await expect(uninstallService("demo")).rejects.toThrow("容器已删除，但数据库记录保留");
+    await expect(asRead(uninstallService("demo"))).rejects.toThrow("容器已删除，但数据库记录保留");
 
     expect(prismaMock.quickService.update).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -940,7 +940,7 @@ describe("quick service docker lifecycle", () => {
     prismaMock.quickService.findUnique.mockResolvedValueOnce({ ...hubIdentity, id: "svc-upsert-fail", slug: "demo", status: "error", port: 12345, containerId: null, image: "example/demo:latest", error: "stale row" });
     prismaMock.quickService.update.mockRejectedValueOnce(new Error("connection refused"));
 
-    await expect(installService({ template, userId: "user-1", customPort: 12345 })).rejects.toThrow("安装失败：connection refused");
+    await expect(asRead(installService({ template, userId: "user-1", customPort: 12345 }))).rejects.toThrow("安装失败：connection refused");
 
     expect(writeAuditLogMock).toHaveBeenCalledWith(expect.objectContaining({
       action: "quick_service.install.failed",

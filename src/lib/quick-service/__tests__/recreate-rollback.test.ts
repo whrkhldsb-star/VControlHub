@@ -105,6 +105,7 @@ vi.mock("child_process", () => {
 
 import { resetQuickServiceProcessStateForTests, startService, syncServiceStatus, updateService } from "../service";
 import { containerHealthGate } from "../docker-cli";
+import { asRead } from "@/test/helpers/as-read";
 
 const serviceRow = {
   containerId: "a".repeat(64),
@@ -224,19 +225,19 @@ describe("quick-service update keeps the previous container on failure", () => {
 
   it("rolls back when the new container exits right after start", async () => {
     faults.newContainer = { state: "exited", health: "", restarts: 0 };
-    await expect(updateService("demo")).rejects.toThrow(/启动后状态为 exited/);
+    await expect(asRead(updateService("demo"))).rejects.toThrow(/启动后状态为 exited/);
     oldContainerIsBackAndRunning();
   });
 
   it("rolls back when the new container's healthcheck is unhealthy", async () => {
     faults.newContainer = { state: "running", health: "unhealthy", restarts: 0 };
-    await expect(updateService("demo")).rejects.toThrow(/unhealthy/);
+    await expect(asRead(updateService("demo"))).rejects.toThrow(/unhealthy/);
     oldContainerIsBackAndRunning();
   });
 
   it("rolls back when the new container is crash-looping", async () => {
     faults.newContainer = { state: "running", health: "", restarts: 2 };
-    await expect(updateService("demo")).rejects.toThrow(/启动后立即重启了 2 次/);
+    await expect(asRead(updateService("demo"))).rejects.toThrow(/启动后立即重启了 2 次/);
     oldContainerIsBackAndRunning();
   });
 
@@ -248,7 +249,7 @@ describe("quick-service update keeps the previous container on failure", () => {
 
   it("does not delete the current container when it cannot be renamed aside", async () => {
     faults.renameError = "Error response from daemon: Error when allocating new name: permission denied";
-    await expect(updateService("demo")).rejects.toThrow(/无法保留当前容器用于回滚/);
+    await expect(asRead(updateService("demo"))).rejects.toThrow(/无法保留当前容器用于回滚/);
     oldContainerIsBackAndRunning();
   });
 });

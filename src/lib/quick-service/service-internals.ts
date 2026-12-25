@@ -1,6 +1,5 @@
 /** Shared quick-service operation locks and port reservations. */
 
-import { apiCopy } from "@/lib/i18n/api-copy";
 import { execFile } from "child_process";
 import net from "node:net";
 import { promisify } from "node:util";
@@ -9,6 +8,7 @@ import { createLogger } from "@/lib/logging";
 import { isValidTcpPort } from "@/lib/runtime/listen-port";
 import type { ServiceTemplate } from "./types";
 import { t } from "@/lib/i18n/service-translations";
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { assertTcpPort } from "./service-template";
 
 export {
@@ -47,7 +47,9 @@ const serviceOperationLocks = new Set<string>();
 export async function withServiceOperationLock<T>(slug: string, fn: () => Promise<T>): Promise<T> {
   const normalizedSlug = slug.trim();
   if (serviceOperationLocks.has(normalizedSlug)) {
-    throw new ConflictError(apiCopy("apiCopy.service.is.busy.with.another.operation.please.retry.shortly.e2a3583e", { v0: String(normalizedSlug) }));
+    // The lock is held per place and service ("hub-host:gitea"); the sentence names the service.
+    const name = normalizedSlug.slice(normalizedSlug.lastIndexOf(":") + 1);
+    throw new ConflictError(encodeStructuredMessage({ code: "backend.quick-service.busy", params: { name } }));
   }
   serviceOperationLocks.add(normalizedSlug);
   try {
@@ -65,9 +67,9 @@ export function resetQuickServiceProcessStateForTests() {
 }
 
 /** Throws if the service is mid-install (the only state that should block other ops). */
-export function assertServiceNotBusy(svc: { slug: string; status?: string | null }, operation: string) {
+export function assertServiceNotBusy(svc: { slug: string; status?: string | null }) {
   if (svc.status === "installing") {
-    throw new ConflictError(apiCopy("apiCopy.service.is.installing.cannot.please.retry.shortly.21843751", { v0: String(svc.slug), v1: String(operation) }));
+    throw new ConflictError(encodeStructuredMessage({ code: "backend.quick-service.stillInstalling", params: { name: svc.slug } }));
   }
 }
 
@@ -93,9 +95,13 @@ export function releasePortReservations(ports: Iterable<number>, owner = probeOw
   for (const port of ports) releasePortReservation(port, owner);
 }
 
+const portInUse = (port: number, hostPort: number) => new ConflictError(encodeStructuredMessage({
+  code: port === hostPort ? "backend.quick-service.portInUseOnTarget" : "backend.quick-service.extraPortInUseOnTarget", params: { port },
+}));
+
 export function templateReservedPorts(template: ServiceTemplate, hostPort: number): number[] {
   const ports = [hostPort, ...(template.extraPorts ?? []).map(ep => ep.host)];
-  if (new Set(ports).size !== ports.length) throw new ConflictError(t("backend.quick-service.portInUseOnTarget", { port: ports.find((p, i) => ports.indexOf(p) !== i)! }));
+  if (new Set(ports).size !== ports.length) throw portInUse(ports.find((p, i) => ports.indexOf(p) !== i)!, hostPort);
   return ports;
 }
 
@@ -205,9 +211,7 @@ export async function assertTemplatePortsAvailable(template: ServiceTemplate, ho
     for (const port of ports) {
       if (reservedPorts.get(port) === owner) continue;
       if (!(await reservePort(port, owner))) {
-        const key = port === hostPort ? "apiCopy.port.is.already.in.use.please.use.a.different.port.and.retry.fd0f30e2"
-          : "apiCopy.extra.port.is.already.in.use.please.use.a.different.port.and.ret.73defe8c";
-        throw new ConflictError(apiCopy(key, { v0: String(port) }));
+        throw portInUse(port, hostPort);
       }
     }
   } catch (err) {

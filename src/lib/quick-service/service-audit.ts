@@ -6,6 +6,7 @@ import { writeAuditLog } from "@/lib/auth/audit-log";
 import { prisma } from "@/lib/db";
 import { ForbiddenError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
+import { localizeStoredSentence } from "@/lib/i18n/stored-sentences";
 
 /* -- Audit writer ------------------------------------------------------- */
 
@@ -32,6 +33,11 @@ export function redactSnapshotForAudit(snapshot: Record<string, unknown> | null 
   return { ...snapshot, envJson: JSON.stringify(Object.fromEntries(names.map((name) => [name, "***"]))) };
 }
 
+/** The service and its job keep a failure by code. The audit log keeps words, in the platform's language, and not all of a long output. */
+function inWords<T extends Record<string, unknown> | null | undefined>(entry: T): T {
+  return entry && typeof entry.error === "string" ? { ...entry, error: localizeStoredSentence(entry.error).slice(0, 500) } : entry;
+}
+
 export async function writeQuickServiceAudit(input: {
   /** Where the service runs: an entry about a customer's server belongs to that customer, one about the hub host to the platform. */
   target?: QuickServiceTarget;
@@ -48,10 +54,10 @@ export async function writeQuickServiceAudit(input: {
     type PrismaJsonValue = string | number | boolean | null | { [key: string]: PrismaJsonValue } | PrismaJsonValue[];
     const detail: Record<string, PrismaJsonValue> = {
       slug: input.slug,
-      ...input.detail,
+      ...inWords(input.detail),
     };
     if (input.diff && (input.diff.before || input.diff.after)) {
-      detail.diff = { before: redactSnapshotForAudit(input.diff.before), after: redactSnapshotForAudit(input.diff.after) } as unknown as PrismaJsonValue;
+      detail.diff = { before: inWords(redactSnapshotForAudit(input.diff.before)), after: inWords(redactSnapshotForAudit(input.diff.after)) } as unknown as PrismaJsonValue;
     }
     // The customer's own audit page lists entries by team; these used to carry none, so only the platform saw them.
     const teamId = input.target?.kind === "remote" ? input.target.expectedTeamId : undefined;

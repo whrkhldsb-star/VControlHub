@@ -351,7 +351,7 @@
         "src/lib/itsm/adapters.ts": 514,
         "src/lib/playbook/executor.ts": 516,
         "src/lib/playbook/trigger-service.ts": 587,
-        "src/lib/quick-service/service-lifecycle-install.ts": 606,
+        "src/lib/quick-service/service-lifecycle-install.ts": 604,
         "src/lib/server/direct-gateway.ts": 632,
         "src/lib/ssh/sftp-service.ts": 503,
         "src/lib/storage/file-versions.ts": 506,

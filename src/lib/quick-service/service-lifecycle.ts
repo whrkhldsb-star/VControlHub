@@ -7,7 +7,7 @@
 import { ownedContainer } from "./container-ownership";
 import { prisma } from "@/lib/db";
 import { ConflictError, BusinessError, NotFoundError, ValidationError } from "@/lib/errors";
-import { t } from "@/lib/i18n/service-translations";
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { dockerErrorMessage, dockerExec, getContainerHealthFor, getContainerLogTailFor, isDockerNoSuchContainerError, assertContainerStarted } from "./docker-cli";
 import { HUB_HOST_INSTANCE_KEY } from "@/lib/job/quick-service-target";
 import {
@@ -39,9 +39,9 @@ export async function startService(slug: string, instanceKey: string = HUB_HOST_
   const lease = requester?.lease;
   return withServiceOperationLock(`${instanceKey}:${slug}`, async () => {
     const svc = await prisma.quickService.findUnique({ where: serviceWhere(slug, instanceKey) });
-    if (!svc) throw new NotFoundError(t("backend.quick-service.serviceNotFound"));
+    if (!svc) throw new NotFoundError(encodeStructuredMessage({ code: "backend.quick-service.serviceNotFound" }));
     const target = await resolveQuickServiceExecutionTarget(svc, instanceKey, "start", requester);
-    assertServiceNotBusy(svc, "start");
+    assertServiceNotBusy(svc);
     const before = await captureQuickServiceSnapshot(slug, instanceKey, target);
     await writeQuickServiceAudit({
       target,
@@ -79,7 +79,7 @@ export async function startService(slug: string, instanceKey: string = HUB_HOST_
           action: "start",
           slug: svc.slug,
           status: "failed",
-          detail: { mode: "existing-container", error: msg.slice(0, 500) },
+          detail: { mode: "existing-container", error: msg },
           diff: { before, after: { status: "error", mode: "existing-container" } },
           lease,
         });
@@ -110,11 +110,11 @@ export async function startService(slug: string, instanceKey: string = HUB_HOST_
         action: "start",
         slug: svc.slug,
         status: "failed",
-        detail: { error: msg.slice(0, 500), mode: "existing-container" },
-        diff: { before, after: { status: "error", error: msg.slice(0, 500) } },
+        detail: { error: msg, mode: "existing-container" },
+        diff: { before, after: { status: "error", error: msg } },
         lease,
       });
-      throw new BusinessError(t("backend.quick-service.startFailedWithMessage", { message: msg }));
+      throw new BusinessError(encodeStructuredMessage({ code: "backend.quick-service.startFailedWithMessage", params: { message: msg } }));
     }
     {
       // The container is gone — re-create it from the stored template.
@@ -141,13 +141,11 @@ export async function startService(slug: string, instanceKey: string = HUB_HOST_
           action: "start",
           slug: svc.slug,
           status: "failed",
-          detail: { error: msg.slice(0, 500) },
-          diff: { before, after: { status: "error", error: msg.slice(0, 500) } },
+          detail: { error: msg },
+          diff: { before, after: { status: "error", error: msg } },
           lease,
         });
-        throw new BusinessError(
-          t("backend.quick-service.startFailedWithMessage", { message: msg }),
-        );
+        throw new BusinessError(encodeStructuredMessage({ code: "backend.quick-service.startFailedWithMessage", params: { message: msg } }));
       }
     }
   });
@@ -191,9 +189,9 @@ export async function updateService(slug: string, instanceKey: string = HUB_HOST
   const lease = requester?.lease;
   return withServiceOperationLock(`${instanceKey}:${slug}`, async () => {
     const svc = await prisma.quickService.findUnique({ where: serviceWhere(slug, instanceKey) });
-    if (!svc) throw new NotFoundError(t("backend.quick-service.serviceNotFound"));
+    if (!svc) throw new NotFoundError(encodeStructuredMessage({ code: "backend.quick-service.serviceNotFound" }));
     const target = await resolveQuickServiceExecutionTarget(svc, instanceKey, "update", requester);
-    assertServiceNotBusy(svc, "update");
+    assertServiceNotBusy(svc);
     const containerName = safeContainerName(svc.slug);
     const before = await captureQuickServiceSnapshot(slug, instanceKey, target);
     const oldImage = svc.image;
@@ -236,14 +234,14 @@ export async function updateService(slug: string, instanceKey: string = HUB_HOST
       // Lost the job: record nothing; the next owner (or the stuck-install sweep) reads Docker.
       rethrowIfQuickServiceLeaseLost(err, lease);
       const msg = dockerErrorMessage(err);
-      const failure = t("backend.quick-service.updateFailedWithMessage", { message: msg });
+      const failure = encodeStructuredMessage({ code: "backend.quick-service.updateFailedWithMessage", params: { message: msg } });
       await saveServiceState(lease, serviceWhere(slug, instanceKey, target), { status: "error", error: failure });
       await writeQuickServiceAudit({
         target,
         action: "update",
         slug: svc.slug,
         status: "failed",
-        detail: { image: svc.image, error: msg.slice(0, 500) },
+        detail: { image: svc.image, error: msg },
         diff: { before, after: { status: "error", image: oldImage, error: failure } },
         lease,
       });
@@ -265,11 +263,11 @@ export async function resetServiceCredentials(slug: string, instanceKey: string 
   const lease = requester?.lease;
   return withServiceOperationLock(`${instanceKey}:${slug}`, async () => {
     const svc = await prisma.quickService.findUnique({ where: serviceWhere(slug, instanceKey) });
-    if (!svc) throw new NotFoundError(t("backend.quick-service.serviceNotFound"));
+    if (!svc) throw new NotFoundError(encodeStructuredMessage({ code: "backend.quick-service.serviceNotFound" }));
     const target = await resolveQuickServiceExecutionTarget(svc, instanceKey, "reset_credentials", requester);
-    assertServiceNotBusy(svc, "update");
+    assertServiceNotBusy(svc);
     const fresh = regenerateInstallSecrets(templateFromStoredService(svc));
-    if (!fresh) throw new ValidationError(t("backend.quickService.credentialResetUnsupported"));
+    if (!fresh) throw new ValidationError(encodeStructuredMessage({ code: "backend.quickService.credentialResetUnsupported" }));
     const where = serviceWhere(slug, instanceKey, target);
     const userId = requester?.createdBy ?? undefined;
     const notify = (containerId: string | null | undefined) => containerId && !lease?.signal.aborted
@@ -292,10 +290,10 @@ export async function resetServiceCredentials(slug: string, instanceKey: string 
       if (err instanceof ReplacementPendingError) throw err;
       rethrowIfQuickServiceLeaseLost(err, lease);
       const msg = dockerErrorMessage(err);
-      const failure = t("backend.quickService.credentialResetFailed", { message: msg });
+      const failure = encodeStructuredMessage({ code: "backend.quickService.credentialResetFailed", params: { message: msg } });
       // The previous container is back in place, and with it the previous settings.
       await saveServiceState(lease, where, { status: "error", error: failure, envJson: svc.envJson });
-      await writeQuickServiceAudit({ target, userId, action: "update", slug: svc.slug, status: "failed", detail: { image: svc.image, credentialsReset: true, error: msg.slice(0, 500) }, lease });
+      await writeQuickServiceAudit({ target, userId, action: "update", slug: svc.slug, status: "failed", detail: { image: svc.image, credentialsReset: true, error: msg }, lease });
       if (err instanceof ConflictError) throw err;
       throw new BusinessError(failure);
     }
@@ -306,9 +304,9 @@ export async function stopService(slug: string, instanceKey: string = HUB_HOST_I
   const lease = requester?.lease;
   return withServiceOperationLock(`${instanceKey}:${slug}`, async () => {
     const svc = await prisma.quickService.findUnique({ where: serviceWhere(slug, instanceKey) });
-    if (!svc) throw new NotFoundError(t("backend.quick-service.serviceNotFound"));
+    if (!svc) throw new NotFoundError(encodeStructuredMessage({ code: "backend.quick-service.serviceNotFound" }));
     const target = await resolveQuickServiceExecutionTarget(svc, instanceKey, "stop", requester);
-    assertServiceNotBusy(svc, "stop");
+    assertServiceNotBusy(svc);
     const before = await captureQuickServiceSnapshot(slug, instanceKey, target);
     await writeQuickServiceAudit({
       target,
@@ -344,13 +342,11 @@ export async function stopService(slug: string, instanceKey: string = HUB_HOST_I
         action: "stop",
         slug: svc.slug,
         status: "failed",
-        detail: { error: msg.slice(0, 500) },
-        diff: { before, after: { status: "error", error: msg.slice(0, 500) } },
+        detail: { error: msg },
+        diff: { before, after: { status: "error", error: msg } },
         lease,
       });
-      throw new BusinessError(
-        t("backend.quick-service.stopFailedWithMessage", { message: msg }),
-      );
+      throw new BusinessError(encodeStructuredMessage({ code: "backend.quick-service.stopFailedWithMessage", params: { message: msg } }));
     }
   });
 }

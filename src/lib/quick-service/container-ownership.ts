@@ -1,9 +1,12 @@
 import { ConflictError } from "@/lib/errors";
-import { t } from "@/lib/i18n/service-translations";
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { dockerExec, isDockerNoSuchContainerError, type QuickServiceTarget } from "./docker-cli";
 
 export const INSTANCE_LABEL = "com.vcontrolhub.quick-service.instance";
 export const INSTALL_LABEL = "com.vcontrolhub.quick-service.install";
+
+/** A container that is not the one the hub made for this service is never touched. */
+export const notThisService = () => new ConflictError(encodeStructuredMessage({ code: "backend.quickService.targetMismatch" }));
 
 type OwnershipCheck = { storedId?: string | null; installId?: string; reconcile?: boolean };
 
@@ -24,7 +27,7 @@ export async function ownedContainer(target: QuickServiceTarget, name: string, s
   const unexpectedId = check.storedId && check.storedId !== id && !check.reconcile;
   if (!id || !/^[a-f0-9]{64}$/.test(id) || managed !== "true" || (instance !== serviceId && !legacy) ||
     unexpectedId || (check.installId && install !== check.installId)) {
-    throw new ConflictError(t("backend.quickService.targetMismatch"));
+    throw notThisService();
   }
   return id;
 }
