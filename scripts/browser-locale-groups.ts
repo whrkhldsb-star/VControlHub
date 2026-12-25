@@ -26,6 +26,21 @@ function inspectModule(path: string, text: string, files: ReadonlySet<string>, k
   return { client, imports, groups };
 }
 
+// The bell translates *Key parameters sent with a notification (notification/message.ts). Their literals
+// and template heads live with the senders, outside the bell's imports.
+function notificationGroups(files: ReadonlySet<string>, read: (path: string) => string, known: ReadonlySet<string>) {
+  const groups = new Set<string>();
+  for (const path of files) {
+    if (!path.startsWith("src/lib/")) continue;
+    const text = read(path);
+    if (!path.startsWith("src/lib/notification/") && !text.includes("/notification/")) continue;
+    for (const [, group] of text.matchAll(/\b\w+Key\s*[:=]\s*["'`](\w+)\./g)) {
+      if (group && known.has(group)) groups.add(group);
+    }
+  }
+  return groups;
+}
+
 /** A server entry can reach a client component through other server components. Only the client subtree needs copy. */
 export function browserLocaleGroups(files: ReadonlySet<string>, read: (path: string) => string, known: ReadonlySet<string>) {
   const modules = new Map<string, ReturnType<typeof inspectModule>>();
@@ -41,7 +56,7 @@ export function browserLocaleGroups(files: ReadonlySet<string>, read: (path: str
 
   const parts = new Map<string, Set<string>>();
   for (const [part, entries] of roots) {
-    const groups = new Set<string>();
+    const groups = part === "shell" ? notificationGroups(files, read, known) : new Set<string>();
     const server = new Set<string>();
     const client = new Set<string>();
     function walk(path: string, inClient: boolean) {

@@ -31,3 +31,16 @@ it("follows client imports from layouts and nested pages, including lazy panels 
     ["files", new Set(["files", "dialog", "detail"])],
   ]));
 });
+
+it("includes the labels of notification parameters in the shell without pulling in the sender's other copy", () => {
+  const files = new Map([
+    ["src/lib/alerts/send.ts", `import { createNotification } from "@/lib/notification/service";
+      const metricKey = \`metrics.\${metric}\`;
+      createNotification({ params: { metricKey, errorKey: "problem.detail" } });
+      t("other.serverText");`],
+    ["src/lib/unrelated.ts", 'const nameKey = "other.label";'],
+  ]);
+  const known = new Set(["metrics", "problem", "other"]);
+  const parts = browserLocaleGroups(new Set(files.keys()), path => files.get(path)!, known);
+  expect(parts.get("shell")).toEqual(new Set(["metrics", "problem"]));
+});
