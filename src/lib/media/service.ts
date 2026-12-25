@@ -2,7 +2,7 @@ import { serializeEntrySize } from "@/lib/storage/serialize-bigint";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { visibleMediaQuery, type MediaListFilters } from "./library-query";
-import { activeCustomerTeamWhere, rawActiveCustomerScope, seesAllCustomers, teamWhere, type TeamSession } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere, rawActiveCustomerScope, type TeamSession } from "@/lib/auth/team-scope";
 import { getReadableStorageScope, readableStoragePath, readableStorageScopeSql, type ReadableStorageScope } from "@/lib/storage/readable-scope";
 import { isStorageStagingPath } from "@/lib/storage/staging-paths";
 import { NotFoundError } from "@/lib/errors";
@@ -125,14 +125,14 @@ export async function getMediaItem(
   session?: TeamSession | null,
   options?: { includeCredentials?: boolean },
 ) {
-  const nodeScope = session ? (seesAllCustomers(session) ? activeCustomerTeamWhere(session) : teamWhere(session)) : undefined;
+  const scope = session ? { storageNode: activeCustomerTeamWhere(session) } : {};
   const item = await prisma.mediaItem.findFirst({
-    where: { id, ...(nodeScope && { storageNode: nodeScope }) },
+    where: { id, ...scope },
     select: options?.includeCredentials
       ? mediaStreamItemSelect
       : mediaItemSelect,
   });
-  const resolved = item && await resolveAgainstFileEntry(item, options?.includeCredentials === true);
+  const resolved = item && await resolveAgainstFileEntry(item, options?.includeCredentials === true, session);
   if (!resolved?.storageNode) return null;
   const path = normalizeStorageRelativePath(resolved.relativePath);
   if (!path.ok) return null;
@@ -153,12 +153,23 @@ export async function getMediaItem(
  * now follows its file entry: none (deleted for good) drops the row, a
  * recycled one is hidden, and a new name or path is used and stored.
  */
-async function resolveAgainstFileEntry<T extends { id: string; fileEntryId: string | null; name: string; relativePath: string; storageNode: { id: string } | null }>(item: T, includeRevision: boolean): Promise<(T & { fileRevision?: string }) | null> {
+async function resolveAgainstFileEntry<T extends { id: string; fileEntryId: string | null; name: string; relativePath: string; storageNode: { id: string } | null }>(
+  item: T, includeRevision: boolean, session?: TeamSession | null,
+): Promise<(T & { fileRevision?: string }) | null> {
   const select = { name: true, relativePath: true, size: true, mimeType: true, storageNodeId: true, isDeleted: true, updatedAt: true, checksumSha256: true, storageVersion: true } as const;
   if (!item.storageNode || !item.fileEntryId) return null;
-  const entry = await prisma.fileEntry.findUnique({ where: { id: item.fileEntryId }, select });
+  const scope = session ? { storageNode: activeCustomerTeamWhere(session) } : {};
+  const entry = await prisma.fileEntry.findUnique({ where: { id: item.fileEntryId, ...scope }, select });
   if (!entry) {
-    await prisma.mediaItem.deleteMany({ where: { id: item.id } }).catch(() => undefined);
+    // A hidden file is still present. Only discard an index row whose source is gone.
+    if (session) {
+      await prisma.$executeRaw`DELETE FROM media_items m USING "StorageNode" n
+        WHERE m.id = ${item.id} AND m."storageNodeId" = n.id AND m."fileEntryId" = ${item.fileEntryId}
+          AND ${rawActiveCustomerScope(session, Prisma.sql`n."teamId"`)}
+          AND NOT EXISTS (SELECT 1 FROM file_entries e WHERE e.id = m."fileEntryId")`.catch(() => undefined);
+    } else {
+      await prisma.mediaItem.deleteMany({ where: { id: item.id } }).catch(() => undefined);
+    }
     return null;
   }
   if (entry.isDeleted || entry.storageNodeId !== item.storageNode?.id) return null;
@@ -166,7 +177,7 @@ async function resolveAgainstFileEntry<T extends { id: string; fileEntryId: stri
   const revision = includeRevision ? { fileRevision: [entry.updatedAt.toISOString(), entry.checksumSha256, entry.storageVersion].join(":") } : {};
   if (entry.relativePath === item.relativePath && entry.name === item.name) return { ...item, ...fields, ...revision };
   await prisma.mediaItem.updateMany({
-    where: { id: item.id },
+    where: { id: item.id, ...scope },
     data: { relativePath: entry.relativePath, name: entry.name },
   }).catch(() => undefined);
   return { ...item, ...fields, relativePath: entry.relativePath, name: entry.name, ...revision };
@@ -341,7 +352,7 @@ export async function scanMediaPage(input: {
     });
     if (media.length === 0) return;
     const existing = await db.mediaItem.findMany({
-      where: { fileEntryId: { in: media.map((item) => item.fileEntryId) } },
+      where: { ...scopedNode, fileEntryId: { in: media.map((item) => item.fileEntryId) } },
       select: { id: true, fileEntryId: true, name: true, relativePath: true, mimeType: true, mediaType: true, size: true, storageNodeId: true },
     });
     const byEntry = new Map(existing.map((row) => [row.fileEntryId, row]));
@@ -381,7 +392,7 @@ export async function scanMediaPage(input: {
     }
     for (let start = 0; start < changes.length; start += MEDIA_UPDATE_BATCH) {
       const batch = changes.slice(start, start + MEDIA_UPDATE_BATCH);
-      const writes = batch.map(change => db.mediaItem.updateMany({ where: { id: change.id }, data: change.fields }));
+      const writes = batch.map(change => db.mediaItem.updateMany({ where: { id: change.id, ...scopedNode }, data: change.fields }));
       const results = tx ? await Promise.all(writes) : await prisma.$transaction(writes);
       results.forEach(({ count }, i) => {
         result.updated += count;

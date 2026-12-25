@@ -269,7 +269,7 @@ describe("media service", () => {
       expect.objectContaining({
         where: {
           id: "m1",
-          storageNode: { teamId: "team_a" },
+          storageNode: { teamId: "team_a", team: { deletedAt: null } },
         },
       }),
     );

@@ -189,6 +189,28 @@ const cases: Scenario[] = [
       };
     },
   },
+  {
+    table: "media items",
+    async prepare(id, session) {
+      const { getMediaItem, updateMediaTags } = await import("@/lib/media/service");
+      const { listMediaPage, listMediaTypeCounts } = await import("@/lib/media/library-query");
+      await createNode(id);
+      const file = { id, storageNodeId: id, name: id + ".png", relativePath: id + ".png", mimeType: "image/png" };
+      await prisma.fileEntry.create({ data: { ...file, entryType: "FILE" } });
+      await prisma.mediaItem.create({ data: { ...file, fileEntryId: id, mediaType: "image", tags: [] } });
+      return {
+        async read(visible) {
+          const filters = { q: id, session };
+          const page = await listMediaPage(filters);
+          expect(page.media.map(row => row.id)).toEqual(visible ? [id] : []);
+          expect(page.total).toBe(Number(visible));
+          expect((await listMediaTypeCounts(filters)).image).toBe(Number(visible));
+          expect((await getMediaItem(id, session))?.favorite).toBe(visible ? false : undefined);
+        },
+        write: () => updateMediaTags({ id, session, favorite: true }),
+      };
+    },
+  },
 ];
 
 async function customer(prepare: Scenario["prepare"]) {
