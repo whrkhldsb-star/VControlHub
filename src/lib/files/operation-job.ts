@@ -1,3 +1,5 @@
+import { localizeStoredSentence } from "@/lib/i18n/stored-sentences";
+import { encodeStructuredMessage, limitStoredMessage } from "@/lib/i18n/structured-message";
 import { apiCopy, withApiCopyLocale } from "@/lib/i18n/api-copy";
 import { prisma } from "@/lib/db";
 import { cancelJob } from "@/lib/job/service";
@@ -127,7 +129,7 @@ const worker = defineJob({
         if (Date.now() - polled < 1000) return;
         polled = Date.now();
         void cancellationRequested().then(cancelled => {
-          if (cancelled) stop.abort(new Error(apiCopy("apiCopy.files.transfer.stopped")));
+          if (cancelled) stop.abort(new Error(encodeStructuredMessage({ code: "apiCopy.files.transfer.stopped" })));
           return reportProgress(withBytes(`${results.length - 1}/${input.fileEntryIds.length}${itemProgress}`), null);
         }).catch(() => undefined);
       };
@@ -139,7 +141,7 @@ const worker = defineJob({
         if (session && sessionHasPermission(session, input.action === "delete" ? "storage:delete" : "storage:write")) {
           return session;
         }
-        const message = apiCopy("apiCopy.files.op.revoked");
+        const message = encodeStructuredMessage({ code: "apiCopy.files.op.revoked" });
         if (waiting) {
           // The busy attempt made no changes, so this item can safely be retried later.
           waiting.state = "error";
@@ -241,12 +243,12 @@ const worker = defineJob({
               continue;
             }
             result.state = "error";
-            result.error = error.message.slice(0, 1000);
+            result.error = limitStoredMessage(error.message, 1000);
             await saveProgress();
             return cancel(session);
           }
           result.state = error instanceof FileOperationUncertainError ? "running" : "error";
-          result.error = (error instanceof Error ? error.message : String(error)).slice(0, 1000);
+          result.error = limitStoredMessage(error instanceof Error ? error.message : String(error), 1000);
           break;
         }
         progress = withBytes(`${results.length}/${input.fileEntryIds.length}`);
@@ -254,14 +256,14 @@ const worker = defineJob({
         if (stop.signal.aborted) return cancel(session);
       }
       const unsettled = results.filter((item) => item.state === "error" || item.state === "running").length;
-      const failed = apiCopy("apiCopy.files.op.failedCount", { v0: unsettled });
+      const failed = encodeStructuredMessage({ code: "apiCopy.files.op.failedCount", params: { v0: unsettled } });
       // A copy to another node may be taken over after a crash, never repeated because an entry failed.
       if (unsettled) return input.targetNodeId ? { terminalError: failed, result: { items: results } } : { retryError: failed };
       return { result: { items: results } };
     },
   ),
   afterFailure(job, error) {
-    logger.error("File operation job failed", { jobId: job.id, error });
+    logger.error("File operation job failed", { jobId: job.id, error: localizeStoredSentence(error, "en") });
   },
 });
 

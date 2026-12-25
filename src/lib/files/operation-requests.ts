@@ -1,4 +1,4 @@
-import { localizeStoredText } from "@/lib/i18n/stored-sentences";
+import { localizeStoredSentence, localizeStoredText } from "@/lib/i18n/stored-sentences";
 import { isUniqueViolation, prisma } from "@/lib/db";
 import type { Prisma } from "@prisma/client";
 import { activeCustomerTeamWhere, liveCustomerRowsWhere } from "@/lib/auth/team-scope";
@@ -228,9 +228,10 @@ export async function listFileOperations(session: SessionPayload) {
       const results =
         (
           job.result as {
-            items?: Array<{ id: string; state: string }>;
+            items?: Array<{ id: string; state: string; error?: string }>;
           } | null
         )?.items ?? [];
+      for (const item of results) if (typeof item.error === "string") item.error = localizeStoredSentence(item.error);
       const retryIds = parsed.success
         ? parsed.data.fileEntryIds.filter(
             (id) =>

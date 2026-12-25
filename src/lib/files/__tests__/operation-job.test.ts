@@ -1,3 +1,4 @@
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   claim: vi.fn(),
@@ -148,7 +149,7 @@ describe("durable file operation worker", () => {
     settledWith(mocks.fail)(
       "job",
       expect.any(String),
-      "1 item failed",
+      encodeStructuredMessage({ code: "apiCopy.files.op.failedCount", params: { v0: 1 } }),
     );
     expect(mocks.complete).not.toHaveBeenCalled();
   });
