@@ -396,6 +396,21 @@ describe("NotificationBell", () => {
     expect(api.patch).not.toHaveBeenCalled();
   });
 
+  it("keeps a live notification when the list requested before it arrives last", async () => {
+    ws.state = { ...ws.state, connected: true, hasInitialCount: true };
+    const list = Promise.withResolvers<unknown>();
+    vi.mocked(api.get).mockReturnValueOnce(list.promise);
+    const view = render(<NotificationBell />, { locale: "en" });
+    fireEvent.click(screen.getByRole("button", { name: "Notifications" }));
+    const notice = { id: "new", title: "New incident", message: "down", createdAt: new Date().toISOString() };
+    ws.state = { ...ws.state, lastNotification: notice, unreadCount: 1 };
+    view.rerender(<NotificationBell />);
+    expect(screen.getByText("New incident")).toBeInTheDocument();
+    await act(async () => { list.resolve({ notifications: [], unreadCount: 0 }); });
+    expect(screen.queryByText("New incident")).toBeInTheDocument();
+    expect(screen.queryByText("No notifications")).not.toBeInTheDocument();
+  });
+
   it("renders the dropdown as an accessible popover and closes it with Escape", async () => {
     const user = userEvent.setup();
     vi.mocked(api.get)

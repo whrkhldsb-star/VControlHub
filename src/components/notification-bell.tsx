@@ -139,15 +139,24 @@ export function NotificationBell() {
         setFeedback(null);
       }
       const url = isOpen ? "/api/notifications?unreadFirst=1" : "/api/notifications?countOnly=1";
+      const listed = isOpen ? new Set(notifications.map(row => row.id)) : null;
       const data = await api.get<{ notifications?: typeof notifications; unreadCount?: number }>(url, { signal });
-      return { data, epoch: countEpoch };
+      return { data, epoch: countEpoch, listed };
     },
-    onSuccess: ({ data, epoch }) => {
+    onSuccess: ({ data, epoch, listed }) => {
       if (supersededByWrite.current) return;
-      if (isOpen) {
+      if (isOpen && listed) {
         hasLoaded.current = true;
         setListState("ready");
-        setNotifications(data.notifications ?? []);
+        // Only pushes made during this read may be newer than its snapshot. Prefer the server's
+        // copy when both contain the same id: that row also names the customer.
+        const rows = data.notifications ?? [];
+        const received = new Set(rows.map(row => row.id));
+        setNotifications(current => {
+          const pushed = current.filter(row => !listed.has(row.id) && !received.has(row.id));
+          if (!pushed.length) return rows;
+          return [...pushed, ...rows].sort((a, b) => Number(a.isRead) - Number(b.isRead)).slice(0, 50);
+        });
       }
       if (!wsReady && epoch === countEpoch) setFallback({ epoch, count: data.unreadCount ?? 0 });
     },
