@@ -1,312 +1,146 @@
 /** @vitest-environment node */
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { computeLeaseMs } from "@/lib/job/lease";
-import type { WorkerId } from "@/lib/workers/definitions";
-import { startMediaScanWorker, stopMediaScanWorker } from "@/lib/media/scan-job";
-vi.mock("@/lib/media/scan-job", () => ({ startMediaScanWorker: vi.fn(), stopMediaScanWorker: vi.fn() }));
-vi.mock("@/lib/files/operation-job", () => ({ startFileOperationWorker: vi.fn(async () => undefined), stopFileOperationWorker: vi.fn() }));
-vi.mock("@/lib/server-services/watch-worker", () => ({ startServiceWatchWorker: vi.fn(async () => undefined), stopServiceWatchWorkerForTests: vi.fn() }));
-
 /**
- * These tests verify the surface contract (start/stop/status)
- * without spinning up real prisma / next — the per-worker
- * `startXxxWorker()` functions are mocked in beforeEach so we can
- * assert registry bookkeeping in isolation.
+ * What the registry does with its workers: order, start, stop, a stop in the middle of a start. The workers themselves
+ * are stand-ins. One that is missing from the lists below is refused by the type of `workers`, or by `toHaveBeenCalled…`
+ * when only its `vi.mock` is missing: started for real, it would write into whatever database the tests run on.
  */
-const {
-  startAiOpsScanWorkerMock,
-  stopAiOpsScanWorkerForTestsMock,
-  startAlertEvaluationWorkerMock,
-  stopAlertEvaluationWorkerForTestsMock,
-  startBackupJobWorkerMock,
-  stopBackupJobWorkerForTestsMock,
-  startBackupScheduleWorkerMock,
-  stopBackupScheduleWorkerForTestsMock,
-  startCommandExecutionWorkerMock,
-  stopCommandExecutionWorkerForTestsMock,
-  startCommandMaintenanceWorkerMock,
-  stopCommandMaintenanceWorkerForTestsMock,
-  startDownloadJobWorkerMock,
-  stopDownloadJobWorkerForTestsMock,
-  startHealthSamplingWorkerMock,
-  stopHealthSamplingWorkerForTestsMock,
-  startQuickServiceJobWorkerMock,
-  stopQuickServiceJobWorkerForTestsMock,
-  startScheduledTaskWorkerMock,
-  stopScheduledTaskWorkerForTestsMock,
-  startPlaybookRunWorkerMock,
-  stopPlaybookRunWorkerForTestsMock,
-  startPlaybookTriggerWorkerMock,
-  stopPlaybookTriggerWorkerForTestsMock,
-  startSftpSyncJobWorkerMock,
-  stopSftpSyncJobWorkerForTestsMock,
-  startSftpStaleInventoryWorkerMock,
-  stopSftpStaleInventoryWorkerForTestsMock,
-  startVpsBackupJobWorkerMock,
-  stopVpsBackupForTestsMock,
-  startVpsBackupScheduleWorkerMock,
-  stopVpsBackupScheduleForTestsMock,
-  startTicketSlaWorkerMock,
-  stopTicketSlaWorkerForTestsMock,
-  startTrafficSamplingWorkerMock,
-  stopTrafficSamplingWorkerForTestsMock,
-  startJobMaintenanceWorkerMock,
-  stopJobMaintenanceWorkerForTestsMock,
-  startItsmOutboundWorkerMock,
-  stopItsmOutboundWorkerForTestsMock,
-} = vi.hoisted(() => ({
-  startAiOpsScanWorkerMock: vi.fn(async () => undefined),
-  stopAiOpsScanWorkerForTestsMock: vi.fn(),
-  startAlertEvaluationWorkerMock: vi.fn(async () => undefined),
-  stopAlertEvaluationWorkerForTestsMock: vi.fn(),
-  startBackupJobWorkerMock: vi.fn(() => undefined),
-  stopBackupJobWorkerForTestsMock: vi.fn(),
-  startBackupScheduleWorkerMock: vi.fn(async () => undefined),
-  stopBackupScheduleWorkerForTestsMock: vi.fn(),
-  startCommandExecutionWorkerMock: vi.fn(async () => undefined),
-  stopCommandExecutionWorkerForTestsMock: vi.fn(),
-  startCommandMaintenanceWorkerMock: vi.fn(async () => undefined),
-  stopCommandMaintenanceWorkerForTestsMock: vi.fn(),
-  startDownloadJobWorkerMock: vi.fn(async () => undefined),
-  stopDownloadJobWorkerForTestsMock: vi.fn(),
-  startHealthSamplingWorkerMock: vi.fn(async () => undefined),
-  stopHealthSamplingWorkerForTestsMock: vi.fn(),
-  startQuickServiceJobWorkerMock: vi.fn(async () => undefined),
-  stopQuickServiceJobWorkerForTestsMock: vi.fn(),
-  startScheduledTaskWorkerMock: vi.fn(async () => undefined),
-  stopScheduledTaskWorkerForTestsMock: vi.fn(),
-  startPlaybookRunWorkerMock: vi.fn(async () => undefined),
-  stopPlaybookRunWorkerForTestsMock: vi.fn(),
-  startPlaybookTriggerWorkerMock: vi.fn(async () => undefined),
-  stopPlaybookTriggerWorkerForTestsMock: vi.fn(),
-  startSftpSyncJobWorkerMock: vi.fn(async () => undefined),
-  stopSftpSyncJobWorkerForTestsMock: vi.fn(),
-  startSftpStaleInventoryWorkerMock: vi.fn(async () => undefined),
-  stopSftpStaleInventoryWorkerForTestsMock: vi.fn(),
-  startVpsBackupJobWorkerMock: vi.fn(async () => undefined),
-  stopVpsBackupForTestsMock: vi.fn(),
-  startVpsBackupScheduleWorkerMock: vi.fn(async () => undefined),
-  stopVpsBackupScheduleForTestsMock: vi.fn(),
-  startTicketSlaWorkerMock: vi.fn(async () => undefined),
-  stopTicketSlaWorkerForTestsMock: vi.fn(),
-  startTrafficSamplingWorkerMock: vi.fn(async () => undefined),
-  stopTrafficSamplingWorkerForTestsMock: vi.fn(),
-  startJobMaintenanceWorkerMock: vi.fn(async () => undefined),
-  stopJobMaintenanceWorkerForTestsMock: vi.fn(),
-  startItsmOutboundWorkerMock: vi.fn(async () => undefined),
-  stopItsmOutboundWorkerForTestsMock: vi.fn(),
-}));
-
-vi.mock("@/lib/ai/ops/scan-worker", () => ({
-  startAiOpsScanWorker: startAiOpsScanWorkerMock,
-  stopAiOpsScanWorkerForTests: stopAiOpsScanWorkerForTestsMock,
-}));
-vi.mock("@/lib/health/alert-worker", () => ({
-  startAlertEvaluationWorker: startAlertEvaluationWorkerMock,
-  stopAlertEvaluationWorkerForTests: stopAlertEvaluationWorkerForTestsMock,
-}));
-vi.mock("@/lib/backup/job-worker", () => ({
-  startBackupJobWorker: startBackupJobWorkerMock,
-  stopBackupJobWorkerForTests: stopBackupJobWorkerForTestsMock,
-}));
-vi.mock("@/lib/backup/schedule-worker", () => ({
-  startBackupScheduleWorker: startBackupScheduleWorkerMock,
-  stopBackupScheduleWorkerForTests: stopBackupScheduleWorkerForTestsMock,
-}));
-vi.mock("@/lib/command/execution-worker", () => ({
-  startCommandExecutionWorker: startCommandExecutionWorkerMock,
-  stopCommandExecutionWorkerForTests: stopCommandExecutionWorkerForTestsMock,
-}));
-vi.mock("@/lib/command/worker", () => ({
-  startCommandMaintenanceWorker: startCommandMaintenanceWorkerMock,
-  stopCommandMaintenanceWorkerForTests: stopCommandMaintenanceWorkerForTestsMock,
-}));
-vi.mock("@/lib/health/sampling-worker", () => ({
-  startHealthSamplingWorker: startHealthSamplingWorkerMock,
-  stopHealthSamplingWorkerForTests: stopHealthSamplingWorkerForTestsMock,
-}));
-vi.mock("@/lib/downloads/execution-worker", () => ({
-  startDownloadJobWorker: startDownloadJobWorkerMock,
-  stopDownloadJobWorkerForTests: stopDownloadJobWorkerForTestsMock,
-}));
-vi.mock("@/lib/quick-service/job-worker", () => ({
-  startQuickServiceJobWorker: startQuickServiceJobWorkerMock,
-  stopQuickServiceJobWorkerForTests: stopQuickServiceJobWorkerForTestsMock,
-}));
-vi.mock("@/lib/scheduled-task/worker", () => ({
-  startScheduledTaskWorker: startScheduledTaskWorkerMock,
-  stopScheduledTaskWorkerForTests: stopScheduledTaskWorkerForTestsMock,
-}));
-vi.mock("@/lib/playbook/worker", () => ({
-  startPlaybookRunWorker: startPlaybookRunWorkerMock,
-  stopPlaybookRunWorkerForTests: stopPlaybookRunWorkerForTestsMock,
-}));
-vi.mock("@/lib/playbook/trigger-worker", () => ({
-  startPlaybookTriggerWorker: startPlaybookTriggerWorkerMock,
-  stopPlaybookTriggerWorkerForTests: stopPlaybookTriggerWorkerForTestsMock,
-}));
-vi.mock("@/lib/sync/sync-schedule-worker", () => ({
-  startSyncScheduleWorker: vi.fn(async () => undefined),
-  stopSyncScheduleWorkerForTests: vi.fn(),
-}));
-vi.mock("@/lib/storage/sftp-sync-job", () => ({
-  startSftpSyncJobWorker: startSftpSyncJobWorkerMock,
-  stopSftpSyncJobWorkerForTests: stopSftpSyncJobWorkerForTestsMock,
-}));
-vi.mock("@/lib/storage/sftp-stale-inventory-job", () => ({
-  startSftpStaleInventoryWorker: startSftpStaleInventoryWorkerMock,
-  stopSftpStaleInventoryWorkerForTests: stopSftpStaleInventoryWorkerForTestsMock,
-}));
-vi.mock("@/lib/backup/vps-backup-job-worker", () => ({
-  startVpsBackupJobWorker: startVpsBackupJobWorkerMock,
-  stopVpsBackupForTests: stopVpsBackupForTestsMock,
-}));
-vi.mock("@/lib/backup/vps-backup-schedule-worker", () => ({
-  startVpsBackupScheduleWorker: startVpsBackupScheduleWorkerMock,
-  stopVpsBackupScheduleForTests: stopVpsBackupScheduleForTestsMock,
-}));
-vi.mock("@/lib/ticket/sla-worker", () => ({
-  startTicketSlaWorker: startTicketSlaWorkerMock,
-  stopTicketSlaWorkerForTests: stopTicketSlaWorkerForTestsMock,
-}));
-vi.mock("@/lib/monitoring/traffic-sampling-worker", () => ({
-  startTrafficSamplingWorker: startTrafficSamplingWorkerMock,
-  stopTrafficSamplingWorkerForTests: stopTrafficSamplingWorkerForTestsMock,
-}));
-vi.mock("../maintenance-worker", () => ({
-  startJobMaintenanceWorker: startJobMaintenanceWorkerMock,
-  stopJobMaintenanceWorkerForTests: stopJobMaintenanceWorkerForTestsMock,
-}));
-vi.mock("@/lib/itsm/outbound-worker", () => ({
-  startItsmOutboundWorker: startItsmOutboundWorkerMock,
-  stopItsmOutboundWorkerForTests: stopItsmOutboundWorkerForTestsMock,
-}));
-
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import { startAiOpsScanWorker, stopAiOpsScanWorkerForTests } from "@/lib/ai/ops/scan-worker";
+import { startBackupJobWorker, stopBackupJobWorkerForTests } from "@/lib/backup/job-worker";
+import { startBackupScheduleWorker, stopBackupScheduleWorkerForTests } from "@/lib/backup/schedule-worker";
+import { startVpsBackupJobWorker, stopVpsBackupForTests } from "@/lib/backup/vps-backup-job-worker";
+import { startVpsBackupScheduleWorker, stopVpsBackupScheduleForTests } from "@/lib/backup/vps-backup-schedule-worker";
+import { startCommandExecutionWorker, stopCommandExecutionWorkerForTests } from "@/lib/command/execution-worker";
+import { startCommandMaintenanceWorker, stopCommandMaintenanceWorkerForTests } from "@/lib/command/worker";
+import { startCostSnapshotWorker, stopCostSnapshotWorkerForTests } from "@/lib/cost/snapshot-worker";
+import { startDownloadJobWorker, stopDownloadJobWorkerForTests } from "@/lib/downloads/execution-worker";
+import { startFileOperationWorker, stopFileOperationWorker } from "@/lib/files/operation-job";
+import { startAlertEvaluationWorker, stopAlertEvaluationWorkerForTests } from "@/lib/health/alert-worker";
+import { startHealthSamplingWorker, stopHealthSamplingWorkerForTests } from "@/lib/health/sampling-worker";
+import { startItsmOutboundWorker, stopItsmOutboundWorkerForTests } from "@/lib/itsm/outbound-worker";
+import { startMediaScanWorker, stopMediaScanWorker } from "@/lib/media/scan-job";
+import { startTrafficSamplingWorker, stopTrafficSamplingWorkerForTests } from "@/lib/monitoring/traffic-sampling-worker";
+import { startOperationTaskRetentionWorker, stopOperationTaskRetentionWorkerForTests } from "@/lib/operation-task/retention-worker";
+import { startPlaybookTriggerWorker, stopPlaybookTriggerWorkerForTests } from "@/lib/playbook/trigger-worker";
+import { startPlaybookRunWorker, stopPlaybookRunWorkerForTests } from "@/lib/playbook/worker";
+import { startQuickServiceJobWorker, stopQuickServiceJobWorkerForTests } from "@/lib/quick-service/job-worker";
+import { startScheduledTaskWorker, stopScheduledTaskWorkerForTests } from "@/lib/scheduled-task/worker";
+import { startServiceWatchWorker, stopServiceWatchWorkerForTests } from "@/lib/server-services/watch-worker";
+import { startSftpStaleInventoryWorker, stopSftpStaleInventoryWorkerForTests } from "@/lib/storage/sftp-stale-inventory-job";
+import { startSftpSyncJobWorker, stopSftpSyncJobWorkerForTests } from "@/lib/storage/sftp-sync-job";
+import { startSyncScheduleWorker, stopSyncScheduleWorkerForTests } from "@/lib/sync/sync-schedule-worker";
+import { startTicketSlaWorker, stopTicketSlaWorkerForTests } from "@/lib/ticket/sla-worker";
+import type { WorkerId } from "@/lib/workers/definitions";
+import { startJobMaintenanceWorker, stopJobMaintenanceWorkerForTests } from "../maintenance-worker";
 import {
-  WORKER_REGISTRY,
-  _resetWorkerRegistryForTests,
-  getWorkerStatuses,
-  startAllWorkers,
-  startWorker,
-  stopAllWorkers,
-  stopWorker,
+  WORKER_REGISTRY, _resetWorkerRegistryForTests, getWorkerStatuses, startAllWorkers, startWorker, stopAllWorkers, stopWorker,
 } from "../worker-registry";
 
-function resetAllMocks() {
-  for (const m of [
-    startAiOpsScanWorkerMock,
-    startAlertEvaluationWorkerMock,
-    startBackupJobWorkerMock,
-    startBackupScheduleWorkerMock,
-    startCommandExecutionWorkerMock,
-    startCommandMaintenanceWorkerMock,
-    startDownloadJobWorkerMock,
-    startHealthSamplingWorkerMock,
-    startQuickServiceJobWorkerMock,
-    startScheduledTaskWorkerMock,
-    startPlaybookTriggerWorkerMock,
-    startPlaybookRunWorkerMock,
-    startSftpSyncJobWorkerMock,
-    startSftpStaleInventoryWorkerMock,
-    startVpsBackupJobWorkerMock,
-    startVpsBackupScheduleWorkerMock,
-    startTicketSlaWorkerMock,
-    startTrafficSamplingWorkerMock,
-    startJobMaintenanceWorkerMock,
-  ]) {
-    m.mockReset();
-    m.mockResolvedValue(undefined);
-  }
-  for (const m of [
-    stopAiOpsScanWorkerForTestsMock,
-    stopAlertEvaluationWorkerForTestsMock,
-    stopBackupJobWorkerForTestsMock,
-    stopCommandExecutionWorkerForTestsMock,
-    stopCommandMaintenanceWorkerForTestsMock,
-    stopDownloadJobWorkerForTestsMock,
-    stopHealthSamplingWorkerForTestsMock,
-    stopQuickServiceJobWorkerForTestsMock,
-    stopScheduledTaskWorkerForTestsMock,
-    stopPlaybookTriggerWorkerForTestsMock,
-    stopPlaybookRunWorkerForTestsMock,
-    stopSftpSyncJobWorkerForTestsMock,
-    stopSftpStaleInventoryWorkerForTestsMock,
-    stopVpsBackupForTestsMock,
-    stopVpsBackupScheduleForTestsMock,
-    stopTicketSlaWorkerForTestsMock,
-    stopTrafficSamplingWorkerForTestsMock,
-    stopJobMaintenanceWorkerForTestsMock,
-    startItsmOutboundWorkerMock,
-    stopItsmOutboundWorkerForTestsMock,
-  ]) {
-    m.mockReset();
-  }
-}
+vi.mock("@/lib/ai/ops/scan-worker");
+vi.mock("@/lib/backup/job-worker");
+vi.mock("@/lib/backup/schedule-worker");
+vi.mock("@/lib/backup/vps-backup-job-worker");
+vi.mock("@/lib/backup/vps-backup-schedule-worker");
+vi.mock("@/lib/command/execution-worker");
+vi.mock("@/lib/command/worker");
+vi.mock("@/lib/cost/snapshot-worker");
+vi.mock("@/lib/downloads/execution-worker");
+vi.mock("@/lib/files/operation-job");
+vi.mock("@/lib/health/alert-worker");
+vi.mock("@/lib/health/sampling-worker");
+vi.mock("@/lib/itsm/outbound-worker");
+vi.mock("@/lib/media/scan-job");
+vi.mock("@/lib/monitoring/traffic-sampling-worker");
+vi.mock("@/lib/operation-task/retention-worker");
+vi.mock("@/lib/playbook/trigger-worker");
+vi.mock("@/lib/playbook/worker");
+vi.mock("@/lib/quick-service/job-worker");
+vi.mock("@/lib/scheduled-task/worker");
+vi.mock("@/lib/server-services/watch-worker");
+vi.mock("@/lib/storage/sftp-stale-inventory-job");
+vi.mock("@/lib/storage/sftp-sync-job");
+vi.mock("@/lib/sync/sync-schedule-worker");
+vi.mock("@/lib/ticket/sla-worker");
+vi.mock("../maintenance-worker");
 
-const EXPECTED_WORKER_IDS: WorkerId[] = [
-  "ai-ops-scan",
-  "alert-evaluation",
-  "backup",
-  "backup-schedule",
-  "command-execution",
-  "command-maintenance",
-  "cost-snapshot",
-  "health-sampling",
-  "traffic-sampling",
-  "service-watch",
-  "download-execution",
-  "job-maintenance",
-  "media-scan",
-  "itsm-outbound",
-  "quick-service",
-  "scheduled-task",
-  "sftp-sync",
-  "file-operations",
-  "sftp-stale-inventory",
-  "sync-schedule",
-  "operation-task-retention",
-  "playbook-trigger",
-  "playbook-run",
-  "ticket-sla",
-  "vps-backup",
-  "vps-backup-schedule",
-];
+/** The start and the stop the registry binds each worker to, in the order of the fleet. */
+const workers = {
+  "ai-ops-scan": [startAiOpsScanWorker, stopAiOpsScanWorkerForTests],
+  "alert-evaluation": [startAlertEvaluationWorker, stopAlertEvaluationWorkerForTests],
+  backup: [startBackupJobWorker, stopBackupJobWorkerForTests],
+  "backup-schedule": [startBackupScheduleWorker, stopBackupScheduleWorkerForTests],
+  "command-execution": [startCommandExecutionWorker, stopCommandExecutionWorkerForTests],
+  "command-maintenance": [startCommandMaintenanceWorker, stopCommandMaintenanceWorkerForTests],
+  "cost-snapshot": [startCostSnapshotWorker, stopCostSnapshotWorkerForTests],
+  "health-sampling": [startHealthSamplingWorker, stopHealthSamplingWorkerForTests],
+  "traffic-sampling": [startTrafficSamplingWorker, stopTrafficSamplingWorkerForTests],
+  "service-watch": [startServiceWatchWorker, stopServiceWatchWorkerForTests],
+  "download-execution": [startDownloadJobWorker, stopDownloadJobWorkerForTests],
+  "job-maintenance": [startJobMaintenanceWorker, stopJobMaintenanceWorkerForTests],
+  "media-scan": [startMediaScanWorker, stopMediaScanWorker],
+  "itsm-outbound": [startItsmOutboundWorker, stopItsmOutboundWorkerForTests],
+  "quick-service": [startQuickServiceJobWorker, stopQuickServiceJobWorkerForTests],
+  "scheduled-task": [startScheduledTaskWorker, stopScheduledTaskWorkerForTests],
+  "sftp-sync": [startSftpSyncJobWorker, stopSftpSyncJobWorkerForTests],
+  "file-operations": [startFileOperationWorker, stopFileOperationWorker],
+  "sftp-stale-inventory": [startSftpStaleInventoryWorker, stopSftpStaleInventoryWorkerForTests],
+  "sync-schedule": [startSyncScheduleWorker, stopSyncScheduleWorkerForTests],
+  "operation-task-retention": [startOperationTaskRetentionWorker, stopOperationTaskRetentionWorkerForTests],
+  "playbook-trigger": [startPlaybookTriggerWorker, stopPlaybookTriggerWorkerForTests],
+  "playbook-run": [startPlaybookRunWorker, stopPlaybookRunWorkerForTests],
+  "ticket-sla": [startTicketSlaWorker, stopTicketSlaWorkerForTests],
+  "vps-backup": [startVpsBackupJobWorker, stopVpsBackupForTests],
+  "vps-backup-schedule": [startVpsBackupScheduleWorker, stopVpsBackupScheduleForTests],
+} satisfies Record<WorkerId, readonly unknown[]>;
+const FLEET = Object.keys(workers) as WorkerId[];
+const start = (id: WorkerId) => workers[id][0] as unknown as Mock<() => unknown>;
+const stop = (id: WorkerId) => workers[id][1] as unknown as Mock<() => unknown>;
+const isStarted = (id: WorkerId) => getWorkerStatuses().find((status) => status.id === id)?.started;
 
 describe("worker registry", () => {
-  beforeEach(() => {
-    _resetWorkerRegistryForTests();
-    resetAllMocks();
+  beforeEach(_resetWorkerRegistryForTests);
+  afterEach(_resetWorkerRegistryForTests);
+
+  it("describes all workers in the canonical order, none of them started", () => {
+    expect(WORKER_REGISTRY.map((worker) => worker.id)).toEqual(FLEET);
+    for (const worker of WORKER_REGISTRY) expect([worker.label, worker.jobType].every(Boolean)).toBe(true);
+    expect(getWorkerStatuses().map((status) => status.started)).toEqual(FLEET.map(() => false));
   });
 
-  afterEach(() => {
-    _resetWorkerRegistryForTests();
+  it("starts every worker once and stops every worker once", async () => {
+    const result = await startAllWorkers();
+    expect(result).toEqual({ started: FLEET, failed: [] });
+    for (const id of FLEET) expect(start(id), id).toHaveBeenCalledOnce();
+    stopAllWorkers();
+    for (const id of FLEET) expect(stop(id), id).toHaveBeenCalledOnce();
+    expect(FLEET.some(isStarted)).toBe(false);
   });
 
-  it("describes all workers in the canonical order", () => {
-    expect(WORKER_REGISTRY.map((w) => w.id)).toEqual(EXPECTED_WORKER_IDS);
-    for (const w of WORKER_REGISTRY) {
-      expect(w.label).toBeTruthy();
-      expect(w.jobType).toBeTruthy();
-      expect(typeof w.start).toBe("function");
-      expect(typeof w.stop).toBe("function");
-    }
+  it("starts a worker once, however often it is asked to, and again after a stop", async () => {
+    await startWorker("alert-evaluation");
+    await startWorker("alert-evaluation");
+    expect(start("alert-evaluation")).toHaveBeenCalledOnce();
+    expect(getWorkerStatuses().find((status) => status.id === "alert-evaluation")).toEqual({
+      id: "alert-evaluation", label: "Alert rule evaluation", jobType: "alert.evaluate", started: true,
+    });
+    stopWorker("alert-evaluation");
+    expect(stop("alert-evaluation")).toHaveBeenCalledOnce();
+    expect(isStarted("alert-evaluation")).toBe(false);
+    await startWorker("alert-evaluation");
+    expect(start("alert-evaluation")).toHaveBeenCalledTimes(2);
   });
 
-  it("starts and stops the leased media.scan consumer", async () => {
-    vi.mocked(startMediaScanWorker).mockClear(); vi.mocked(stopMediaScanWorker).mockClear();
-    expect(WORKER_REGISTRY.find(w => w.id === "media-scan")?.jobType).toBe("media.scan");
-    expect(computeLeaseMs("media-scan")).toBe(300_000);
-    await startWorker("media-scan"); await startWorker("media-scan");
-    expect(startMediaScanWorker).toHaveBeenCalledOnce();
-    stopWorker("media-scan");
-    expect(stopMediaScanWorker).toHaveBeenCalledOnce();
-    expect(getWorkerStatuses().find(w => w.id === "media-scan")?.started).toBe(false);
+  it("reports a worker that fails to start and starts the others", async () => {
+    start("backup").mockImplementation(() => { throw new Error("disk full"); });
+    const result = await startAllWorkers();
+    expect(result.failed).toEqual([{ id: "backup", error: "disk full" }]);
+    expect(result.started).toEqual(FLEET.filter((id) => id !== "backup"));
+    expect(FLEET.filter(isStarted)).toEqual(result.started);
   });
 
-  it("getWorkerStatuses reports every worker as not started initially", () => {
-    const statuses = getWorkerStatuses();
-    expect(statuses).toHaveLength(EXPECTED_WORKER_IDS.length);
-    expect(statuses.every((s) => s.started === false)).toBe(true);
+  it("refuses a worker nobody knows", async () => {
+    await expect(startWorker("not-a-real-worker" as WorkerId)).rejects.toThrow(/Unknown worker/);
+    expect(() => stopWorker("not-a-real-worker" as WorkerId)).toThrow(/Unknown worker/);
   });
 
   it("stops starting workers after a shutdown during staggered startup", async () => {
@@ -319,122 +153,44 @@ describe("worker registry", () => {
   it("leaves a worker the next fleet started running when an aborted fleet's start of it finishes late", async () => {
     // A restart in the same process: the first fleet is still waiting on this worker's start when it is stopped.
     const lookup = Promise.withResolvers<undefined>();
-    startAiOpsScanWorkerMock.mockImplementationOnce(() => lookup.promise);
+    start("ai-ops-scan").mockImplementationOnce(() => lookup.promise);
     const restart = new AbortController();
     const first = startAllWorkers({ signal: restart.signal });
     restart.abort();
     stopAllWorkers();
-    await startAllWorkers({});
-    expect(getWorkerStatuses().find((s) => s.id === "ai-ops-scan")?.started).toBe(true);
-    stopAiOpsScanWorkerForTestsMock.mockClear();
+    await startAllWorkers();
+    expect(isStarted("ai-ops-scan")).toBe(true);
+    stop("ai-ops-scan").mockClear();
 
     lookup.resolve(undefined);
     await first;
 
-    expect(stopAiOpsScanWorkerForTestsMock).not.toHaveBeenCalled();
-    expect(getWorkerStatuses().find((s) => s.id === "ai-ops-scan")?.started).toBe(true);
+    expect(stop("ai-ops-scan")).not.toHaveBeenCalled();
+    expect(isStarted("ai-ops-scan")).toBe(true);
   });
 
   it("an aborted fleet takes back a start that finished after the stop when no later fleet has the worker", async () => {
     const lookup = Promise.withResolvers<undefined>();
-    startAiOpsScanWorkerMock.mockImplementationOnce(() => lookup.promise);
+    start("ai-ops-scan").mockImplementationOnce(() => lookup.promise);
     const shutdown = new AbortController();
     const first = startAllWorkers({ signal: shutdown.signal });
     shutdown.abort();
     stopAllWorkers();
-    stopAiOpsScanWorkerForTestsMock.mockClear();
+    stop("ai-ops-scan").mockClear();
 
     lookup.resolve(undefined);
     await first;
 
-    expect(stopAiOpsScanWorkerForTestsMock).toHaveBeenCalledOnce();
-    expect(getWorkerStatuses().find((s) => s.id === "ai-ops-scan")?.started).toBe(false);
+    expect(stop("ai-ops-scan")).toHaveBeenCalledOnce();
+    expect(isStarted("ai-ops-scan")).toBe(false);
   });
 
   it("an aborted fleet still stops what it started itself", async () => {
     const shutdown = new AbortController();
-    startAiOpsScanWorkerMock.mockImplementationOnce(async () => { shutdown.abort(); return undefined; });
+    start("ai-ops-scan").mockImplementationOnce(async () => { shutdown.abort(); });
     const result = await startAllWorkers({ signal: shutdown.signal });
     expect(result.started).toEqual([]);
-    expect(stopAiOpsScanWorkerForTestsMock).toHaveBeenCalledOnce();
-    expect(getWorkerStatuses().find((s) => s.id === "ai-ops-scan")?.started).toBe(false);
-  });
-
-  it("startWorker marks the worker as started and is idempotent", async () => {
-    await startWorker("alert-evaluation");
-    expect(startAlertEvaluationWorkerMock).toHaveBeenCalledTimes(1);
-    expect(getWorkerStatuses().find((s) => s.id === "alert-evaluation")?.started).toBe(true);
-
-    // Second call should be a no-op.
-    await startWorker("alert-evaluation");
-    expect(startAlertEvaluationWorkerMock).toHaveBeenCalledTimes(1);
-  });
-
-  it("startWorker propagates failures but other workers stay healthy", async () => {
-    startBackupJobWorkerMock.mockImplementation(() => {
-      throw new Error("disk full");
-    });
-
-    const result = await startAllWorkers({ logger: () => {} });
-    expect(result.failed.map((f) => f.id)).toEqual(["backup"]);
-    expect(result.started).toEqual(EXPECTED_WORKER_IDS.filter(id => id !== "backup"));
-    // Every worker except the injected failure should be reported started.
-    const startedCount = getWorkerStatuses().filter((s) => s.started).length;
-    expect(startedCount).toBe(EXPECTED_WORKER_IDS.length - 1);
-  });
-
-  it("startAllWorkers starts every worker once", async () => {
-    const result = await startAllWorkers({ logger: () => {} });
-    expect(result.failed).toEqual([]);
-    expect(result.started).toEqual(EXPECTED_WORKER_IDS);
-    expect(startAlertEvaluationWorkerMock).toHaveBeenCalledTimes(1);
-    expect(startBackupJobWorkerMock).toHaveBeenCalledTimes(1);
-    expect(startBackupScheduleWorkerMock).toHaveBeenCalledTimes(1);
-    expect(startDownloadJobWorkerMock).toHaveBeenCalledTimes(1);
-  });
-
-  it("stopWorker clears the started flag and invokes the worker's stop fn", () => {
-    // start first
-    return startWorker("scheduled-task").then(() => {
-      stopWorker("scheduled-task");
-      expect(stopScheduledTaskWorkerForTestsMock).toHaveBeenCalledTimes(1);
-      expect(getWorkerStatuses().find((s) => s.id === "scheduled-task")?.started).toBe(false);
-    });
-  });
-
-  it("stopAllWorkers invokes every worker's stop fn", async () => {
-    await startAllWorkers({ logger: () => {} });
-    stopAllWorkers();
-    expect(stopAlertEvaluationWorkerForTestsMock).toHaveBeenCalledTimes(1);
-    expect(stopBackupJobWorkerForTestsMock).toHaveBeenCalledTimes(1);
-    expect(stopCommandExecutionWorkerForTestsMock).toHaveBeenCalledTimes(1);
-    expect(stopCommandMaintenanceWorkerForTestsMock).toHaveBeenCalledTimes(1);
-    expect(stopDownloadJobWorkerForTestsMock).toHaveBeenCalledTimes(1);
-    expect(stopHealthSamplingWorkerForTestsMock).toHaveBeenCalledTimes(1);
-    expect(stopTrafficSamplingWorkerForTestsMock).toHaveBeenCalledTimes(1);
-    expect(stopQuickServiceJobWorkerForTestsMock).toHaveBeenCalledTimes(1);
-    expect(stopScheduledTaskWorkerForTestsMock).toHaveBeenCalledTimes(1);
-    expect(stopPlaybookTriggerWorkerForTestsMock).toHaveBeenCalledTimes(1);
-    expect(stopPlaybookRunWorkerForTestsMock).toHaveBeenCalledTimes(1);
-    expect(stopSftpSyncJobWorkerForTestsMock).toHaveBeenCalledTimes(1);
-  });
-
-  it("startWorker throws on unknown worker id", async () => {
-    await expect(startWorker("not-a-real-worker" as WorkerId)).rejects.toThrow(/Unknown worker/);
-  });
-
-  it("stopWorker throws on unknown worker id", () => {
-    expect(() => stopWorker("not-a-real-worker" as WorkerId)).toThrow(/Unknown worker/);
-  });
-
-  it("getWorkerStatuses returns frozen-shape entries with all required fields", async () => {
-    await startWorker("download-execution");
-    const dl = getWorkerStatuses().find((s) => s.id === "download-execution");
-    expect(dl).toEqual({
-      id: "download-execution",
-      label: "Download execution",
-      jobType: "download.execute",
-      started: true,
-    });
+    expect(stop("ai-ops-scan")).toHaveBeenCalledOnce();
+    expect(isStarted("ai-ops-scan")).toBe(false);
   });
 });
