@@ -4,6 +4,8 @@ All notable changes to VControlHub are documented here. Versions follow Semantic
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-25
+
 - **A remote desktop is still there after the connection dropped.** A locked phone, another network, a page loaded again or a proxy that restarted ended the desktop, and coming back was a new sign-in to Windows, which Windows refuses while the account is locked. The hub now keeps the desktop for ten minutes, as it keeps the terminals' shells (`SSH_WS_DETACH_TTL_MS`), and a returning browser is in it again within a second, without a sign-in. The last picture stays, dimmed, meanwhile; keys that were down are let go of. Waking the phone or getting the network back reconnects at once.
 - **"Windows refused this account" says why, and can be put right there.** With the Agent on the server the page tells a locked account from a disabled or expired one, when the lock ends and which program or address the wrong passwords came from. It connects by itself once the lock is over; "Unlock and connect" lifts it at once, as a command under the usual approval rules.
 - **Settings look like the other pages.** Every group of settings is a card like those of the other pages, under the tabs and over the whole width; the second navigation at the left, the folding and the box around every single field are gone. A channel that is switched off is one line with its switch, and shows its fields once it is on. The last change stands at the foot of the card, beside Save.
@@ -20,7 +22,7 @@ All notable changes to VControlHub are documented here. Versions follow Semantic
 - **An archived customer is out of the way everywhere.** An administrator looking at all customers still found its files, downloads, alerts, tasks, approvals and usage in lists, charts and choices, and some actions still reached them. Only the audit log keeps showing it.
 - **The assistant's cards offer what the server will accept.** The page and the server decided separately whether a command may run at once; it is one rule now.
 - **The connections to PostgreSQL have an upper limit**, 73 at default settings. Ten requests at the same moment could use up the 97 a new PostgreSQL grants, and whoever came next was turned away. The health page compares the limit with the room the database has.
-- **The audit log survives an outage of the database.** A record that could not be written was lost. It waits now and is written, with its own time, when the database answers; what is lost all the same is counted in the log and on the health page.
+- **The audit log survives an outage of the database.** A record that could not be written was lost. It waits now and is written, with its own time, when the database answers, at the latest before the process ends; what is lost all the same is counted in the log and on the health page.
 - **An upgrade without a version installs the newest release**, not the latest state of the `main` branch, and does nothing where that release or a later version runs already.
 - **A path with `..` in it is refused on every kind of storage node** before anything is looked up; SFTP nodes and WebDAV destinations used to resolve it.
 - **An alert that has been over for half a year is deleted**, like the other histories.
