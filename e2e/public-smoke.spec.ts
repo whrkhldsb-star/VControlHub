@@ -1,6 +1,10 @@
 import { getAppSlug } from "@/lib/settings/app-identity";
 import { expect, test } from "./helpers/test";
 
+// A page is closed here as soon as it is drawn. With its service worker still being installed, Chromium has crashed more
+// than once before the next test began.
+test.use({ serviceWorkers: "block" });
+
 test.describe("public smoke routes", () => {
   test("an invalid session returns to login without a server-rendering error", async ({ page, context, baseURL }) => {
     await context.addCookies([{
