@@ -64,13 +64,12 @@ function matchRank(entry: PaletteEntry, query: string) {
   return Infinity;
 }
 
-export function GlobalSearch({
-  externalOpenSignal = 0,
-  declaredPermissionsByHref = {},
-}: {
+type SearchProps = {
   externalOpenSignal?: number;
   declaredPermissionsByHref?: Record<string, readonly Permission[]>;
-}) {
+};
+
+function useGlobalSearch({ externalOpenSignal = 0, declaredPermissionsByHref = {} }: SearchProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -132,7 +131,7 @@ export function GlobalSearch({
     [router],
   );
 
-  const sections = useMemo<PaletteSection[]>(() => {
+  const groups = useMemo<PaletteSection[]>(() => {
     const normalized = query.trim().toLowerCase();
     const toLink = (item: SearchItem, prefix: string): PaletteEntry => ({
       kind: "link",
@@ -178,7 +177,15 @@ export function GlobalSearch({
     ].filter((section) => section.entries.length > 0);
   }, [query, searchItems, recentHrefs, remoteItems, shown, t, theme, toggleTheme, setLocale, locale, drawerLayout]);
 
-  const flat = useMemo(() => sections.flatMap((section) => section.entries), [sections]);
+  const { sections, flat } = useMemo(() => {
+    const flat: PaletteEntry[] = [];
+    const sections: Array<PaletteSection & { offset: number }> = [];
+    for (const group of groups) {
+      sections.push({ ...group, offset: flat.length });
+      flat.push(...group.entries);
+    }
+    return { sections, flat };
+  }, [groups]);
 
   const activate = useCallback((entry: PaletteEntry | undefined) => {
     if (!entry) return;
@@ -252,7 +259,17 @@ export function GlobalSearch({
     }
   };
 
-  let optionIndex = -1;
+  return {
+    open, query, setQuery, selectedIndex, setSelectedIndex, inputRef, t, searchError, closeSearch,
+    sections, flat, activate, handleKeyDown,
+  };
+}
+
+export function GlobalSearch(props: SearchProps) {
+  const {
+    open, query, setQuery, selectedIndex, setSelectedIndex, inputRef, t, searchError, closeSearch,
+    sections, flat, activate, handleKeyDown,
+  } = useGlobalSearch(props);
 
   return (
     <ModalShell
@@ -313,9 +330,8 @@ export function GlobalSearch({
               {section.title}
             </div>
             <ul role="presentation">
-              {section.entries.map((entry) => {
-                optionIndex += 1;
-                const index = optionIndex;
+              {section.entries.map((entry, position) => {
+                const index = section.offset + position;
                 const selected = index === selectedIndex;
                 return (
                   <li key={entry.key} role="presentation">

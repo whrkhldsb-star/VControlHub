@@ -115,18 +115,15 @@ function NavLink({
 const DESKTOP_OPEN_GROUPS = new Set(["overview", "servers", "files"]);
 const NAV_GROUP_IDS = navGroups.map((group) => group.id);
 
-export function AppSidebar({
-  username,
-  quickServices = [],
-  declaredPermissionsByHref = {},
-  appName,
-}: {
+type SidebarProps = {
   username?: string;
   quickServices?: QuickServiceLink[];
   declaredPermissionsByHref?: Record<string, readonly Permission[]>;
   /** Server-resolved branding (env-backed) — see SidebarLoader; avoids a client/server hydration mismatch. */
   appName?: string;
-}) {
+};
+
+function useSidebarNavigation({ declaredPermissionsByHref = {}, quickServices = [], appName }: SidebarProps) {
   const pathname = usePathname() ?? "/";
   useNavigationRefresh(pathname);
   const { t } = useI18n();
@@ -181,151 +178,170 @@ export function AppSidebar({
     [pins, visibleItems],
   );
 
-  if (!username) return null;
-
   const activeGroupId = visibleGroups.find((group) => group.items.some((item) => isActiveHref(pathname, item.href)))?.id;
   // The phone drawer opens only the current page's group, so its first screen lists the groups by name.
   const isGroupOpen = (group: AppNavGroup, mode: "desktop" | "mobile") =>
     storedGroups[group.id] ?? (group.id === activeGroupId || (mode === "desktop" && DESKTOP_OPEN_GROUPS.has(group.id)));
 
-  const renderNav = (mode: "desktop" | "mobile") => {
-    const compact = mode === "desktop" && collapsed;
-    const close = () => setMobileOpen(false);
-    const link = (item: AppNavItem, inPinned = false) => {
-      const label = navLabel(t, item);
-      const description = t(item.descKey);
-      const pinned = pins.includes(item.href);
-      return (
-        <NavLink
-          key={`${inPinned ? "pin:" : ""}${item.href}`}
-          item={item}
-          label={label}
-          description={description === item.descKey ? undefined : description}
-          active={isActiveHref(pathname, item.href)}
-          collapsed={compact}
-          pinned={pinned}
-          onNavigate={close}
-          onTogglePin={() => togglePin(item.href)}
-          pinLabel={t(pinned ? "shell.nav.unpin" : "shell.nav.pin", { page: label })}
-        />
-      );
-    };
-    const section = (key: string, title: ReactNode, body: ReactNode, toggle?: { open: boolean; onToggle: () => void }) => (
-      // The drawer's rows are 44px touch targets already; no padding between groups keeps all their names on a phone's first screen.
-      <div key={key} className={compact ? "border-t border-[var(--sidebar-border)] py-1.5 first:border-t-0" : "py-1 max-lg:py-0"}>
-        {compact ? null : toggle ? (
-          <button
-            type="button"
-            onClick={toggle.onToggle}
-            aria-expanded={toggle.open}
-            aria-controls={`nav-group-${mode}-${key}`}
-            className="group/heading flex min-h-7 w-full items-center gap-1 rounded-md px-2.5 text-left text-xs font-medium text-[var(--text-muted)] transition hover:text-[var(--text-secondary)] max-lg:min-h-11 any-pointer-coarse:min-h-11"
-          >
-            <span className="min-w-0 flex-1 truncate">{title}</span>
-            <IconChevronRight size={13} className={cn("shrink-0 transition-transform duration-150", toggle.open && "rotate-90")} />
-          </button>
-        ) : (
-          <div className="flex h-7 items-center px-2.5 text-xs font-medium text-[var(--text-muted)]">{title}</div>
-        )}
-        {!toggle || toggle.open || compact ? (
-          <div id={`nav-group-${mode}-${key}`} className={cn("space-y-px", compact && "flex flex-col items-center gap-0.5")}>
-            {body}
-          </div>
-        ) : null}
-      </div>
-    );
+  return {
+    pathname, t, collapsed, pins, togglePin, setGroupOpen, mobileOpen, setMobileOpen,
+    mobileDialogRef, desktopRef, visibleGroups, visibleItems, pinnedItems, isGroupOpen,
+    quickServices, appName,
+  };
+}
+
+function SidebarNav({ navigation, username, mode }: {
+  navigation: ReturnType<typeof useSidebarNavigation>;
+  username: string;
+  mode: "desktop" | "mobile";
+}) {
+  const {
+    pathname, t, collapsed, pins, togglePin, setGroupOpen, setMobileOpen, visibleGroups,
+    visibleItems, pinnedItems, isGroupOpen, quickServices, appName,
+  } = navigation;
+  const compact = mode === "desktop" && collapsed;
+  const close = () => setMobileOpen(false);
+  const link = (item: AppNavItem, inPinned = false) => {
+    const label = navLabel(t, item);
+    const description = t(item.descKey);
+    const pinned = pins.includes(item.href);
     return (
-      <nav className="flex h-full w-full flex-col" data-i18n-skip aria-label={t("shell.sidebar.navigation")}>
-        <div className={cn("flex h-[var(--topbar-height)] shrink-0 items-center gap-2.5", compact ? "justify-center px-2" : "px-4")}>
-          <Link
-            href="/dashboard"
-            onClick={close}
-            aria-label={t("shell.nav.home")}
-            className="flex min-w-0 items-center gap-2.5 rounded-md outline-offset-4"
-          >
-            <BrandTile size={28} />
-            {compact ? null : <span className="truncate text-[15px] font-semibold tracking-tight text-[var(--text-primary)]">{appName ?? getAppName()}</span>}
-          </Link>
-          {mode === "mobile" ? (
-            <IconButton label={t("common.close")} onClick={close} className="ml-auto shrink-0">
-              <X size={18} aria-hidden />
-            </IconButton>
-          ) : null}
-        </div>
-
-        <CustomerSwitcher compact={compact} />
-
-        <div data-nav-scroll className={cn("min-h-0 flex-1 overflow-y-auto overflow-x-hidden pb-3", compact ? "px-1.5" : "px-2.5")}>
-          {pinnedItems.length > 0
-            ? section("pinned", t("shell.nav.pinned"), pinnedItems.map((item) => link(item, true)))
-            : null}
-          {visibleGroups.map((group) => {
-            const open = isGroupOpen(group, mode);
-            return section(group.id, navLabel(t, group), group.items.map((item) => link(item)), {
-              open,
-              onToggle: () => {
-                setGroupOpen(group.id, !open);
-                if (open) return;
-                // Wait for the links to mount in the navigation that was opened.
-                requestAnimationFrame(() => {
-                  const panel = document.getElementById(`nav-group-${mode}-${group.id}`);
-                  panel?.firstElementChild?.scrollIntoView?.({ block: "nearest" });
-                });
-              },
-            });
-          })}
-          {quickServices.length > 0 && visibleItems.some((item) => item.href === "/quick-services")
-            ? section(
-              "quick",
-              t("nav.quickservice"),
-              quickServices.map((service) => {
-                const name = labelOr(t, `qsCatalog.${service.slug}.name`, service.name);
-                // The collapsed rail keeps the running services, as icons named on hover: they used to
-                // vanish with the labels, the only way to reach them from the sidebar.
-                if (compact) {
-                  const label = t("shell.nav.quickServiceLink", { name });
-                  return (
-                    <a
-                      key={service.slug}
-                      href={service.path}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      onClick={close}
-                      aria-label={label}
-                      title={label}
-                      className="mx-auto flex h-9 w-9 items-center justify-center rounded-md text-[15px] leading-none text-[var(--text-secondary)] transition-colors hover:bg-[var(--sidebar-hover)] hover:text-[var(--text-primary)]"
-                    >
-                      <span aria-hidden="true">{service.icon}</span>
-                    </a>
-                  );
-                }
-                return (
-                <a
-                  key={service.slug}
-                  href={service.path}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={close}
-                  className="flex min-h-8 items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[13.5px] text-[var(--text-secondary)] transition-colors hover:bg-[var(--sidebar-hover)] hover:text-[var(--text-primary)] max-lg:min-h-11 any-pointer-coarse:min-h-11"
-                >
-                  <span className="w-[17px] shrink-0 text-center text-[15px] leading-none" aria-hidden="true">{service.icon}</span>
-                  <span className="min-w-0 flex-1 truncate" title={name}>
-                    {name}
-                  </span>
-                  <IconExternalLink size={12} className="shrink-0 text-[var(--text-muted)]" />
-                </a>
-                );
-              }),
-            )
-            : null}
-        </div>
-
-        <div className={cn("shrink-0 border-t border-[var(--sidebar-border)] py-2", compact ? "px-1.5" : "px-2.5")}>
-          <UserMenu username={username} compact={compact} onNavigate={close} />
-        </div>
-      </nav>
+      <NavLink
+        key={`${inPinned ? "pin:" : ""}${item.href}`}
+        item={item}
+        label={label}
+        description={description === item.descKey ? undefined : description}
+        active={isActiveHref(pathname, item.href)}
+        collapsed={compact}
+        pinned={pinned}
+        onNavigate={close}
+        onTogglePin={() => togglePin(item.href)}
+        pinLabel={t(pinned ? "shell.nav.unpin" : "shell.nav.pin", { page: label })}
+      />
     );
   };
+  const section = (key: string, title: ReactNode, body: ReactNode, toggle?: { open: boolean; onToggle: () => void }) => (
+    // The drawer's rows are 44px touch targets already; no padding between groups keeps all their names on a phone's first screen.
+    <div key={key} className={compact ? "border-t border-[var(--sidebar-border)] py-1.5 first:border-t-0" : "py-1 max-lg:py-0"}>
+      {compact ? null : toggle ? (
+        <button
+          type="button"
+          onClick={toggle.onToggle}
+          aria-expanded={toggle.open}
+          aria-controls={`nav-group-${mode}-${key}`}
+          className="group/heading flex min-h-7 w-full items-center gap-1 rounded-md px-2.5 text-left text-xs font-medium text-[var(--text-muted)] transition hover:text-[var(--text-secondary)] max-lg:min-h-11 any-pointer-coarse:min-h-11"
+        >
+          <span className="min-w-0 flex-1 truncate">{title}</span>
+          <IconChevronRight size={13} className={cn("shrink-0 transition-transform duration-150", toggle.open && "rotate-90")} />
+        </button>
+      ) : (
+        <div className="flex h-7 items-center px-2.5 text-xs font-medium text-[var(--text-muted)]">{title}</div>
+      )}
+      {!toggle || toggle.open || compact ? (
+        <div id={`nav-group-${mode}-${key}`} className={cn("space-y-px", compact && "flex flex-col items-center gap-0.5")}>
+          {body}
+        </div>
+      ) : null}
+    </div>
+  );
+  return (
+    <nav className="flex h-full w-full flex-col" data-i18n-skip aria-label={t("shell.sidebar.navigation")}>
+      <div className={cn("flex h-[var(--topbar-height)] shrink-0 items-center gap-2.5", compact ? "justify-center px-2" : "px-4")}>
+        <Link
+          href="/dashboard"
+          onClick={close}
+          aria-label={t("shell.nav.home")}
+          className="flex min-w-0 items-center gap-2.5 rounded-md outline-offset-4"
+        >
+          <BrandTile size={28} />
+          {compact ? null : <span className="truncate text-[15px] font-semibold tracking-tight text-[var(--text-primary)]">{appName ?? getAppName()}</span>}
+        </Link>
+        {mode === "mobile" ? (
+          <IconButton label={t("common.close")} onClick={close} className="ml-auto shrink-0">
+            <X size={18} aria-hidden />
+          </IconButton>
+        ) : null}
+      </div>
+
+      <CustomerSwitcher compact={compact} />
+
+      <div data-nav-scroll className={cn("min-h-0 flex-1 overflow-y-auto overflow-x-hidden pb-3", compact ? "px-1.5" : "px-2.5")}>
+        {pinnedItems.length > 0
+          ? section("pinned", t("shell.nav.pinned"), pinnedItems.map((item) => link(item, true)))
+          : null}
+        {visibleGroups.map((group) => {
+          const open = isGroupOpen(group, mode);
+          return section(group.id, navLabel(t, group), group.items.map((item) => link(item)), {
+            open,
+            onToggle: () => {
+              setGroupOpen(group.id, !open);
+              if (open) return;
+              // Wait for the links to mount in the navigation that was opened.
+              requestAnimationFrame(() => {
+                const panel = document.getElementById(`nav-group-${mode}-${group.id}`);
+                panel?.firstElementChild?.scrollIntoView?.({ block: "nearest" });
+              });
+            },
+          });
+        })}
+        {quickServices.length > 0 && visibleItems.some((item) => item.href === "/quick-services")
+          ? section(
+            "quick",
+            t("nav.quickservice"),
+            quickServices.map((service) => {
+              const name = labelOr(t, `qsCatalog.${service.slug}.name`, service.name);
+              // The collapsed rail keeps the running services, as icons named on hover: they used to
+              // vanish with the labels, the only way to reach them from the sidebar.
+              if (compact) {
+                const label = t("shell.nav.quickServiceLink", { name });
+                return (
+                  <a
+                    key={service.slug}
+                    href={service.path}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={close}
+                    aria-label={label}
+                    title={label}
+                    className="mx-auto flex h-9 w-9 items-center justify-center rounded-md text-[15px] leading-none text-[var(--text-secondary)] transition-colors hover:bg-[var(--sidebar-hover)] hover:text-[var(--text-primary)]"
+                  >
+                    <span aria-hidden="true">{service.icon}</span>
+                  </a>
+                );
+              }
+              return (
+              <a
+                key={service.slug}
+                href={service.path}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={close}
+                className="flex min-h-8 items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[13.5px] text-[var(--text-secondary)] transition-colors hover:bg-[var(--sidebar-hover)] hover:text-[var(--text-primary)] max-lg:min-h-11 any-pointer-coarse:min-h-11"
+              >
+                <span className="w-[17px] shrink-0 text-center text-[15px] leading-none" aria-hidden="true">{service.icon}</span>
+                <span className="min-w-0 flex-1 truncate" title={name}>
+                  {name}
+                </span>
+                <IconExternalLink size={12} className="shrink-0 text-[var(--text-muted)]" />
+              </a>
+              );
+            }),
+          )
+          : null}
+      </div>
+
+      <div className={cn("shrink-0 border-t border-[var(--sidebar-border)] py-2", compact ? "px-1.5" : "px-2.5")}>
+        <UserMenu username={username} compact={compact} onNavigate={close} />
+      </div>
+    </nav>
+  );
+}
+
+export function AppSidebar(props: SidebarProps) {
+  const { username } = props;
+  const navigation = useSidebarNavigation(props);
+  const { t, collapsed, mobileOpen, setMobileOpen, mobileDialogRef, desktopRef } = navigation;
+  if (!username) return null;
 
   return (
     <>
@@ -350,7 +366,7 @@ export function AppSidebar({
           mobileOpen ? "translate-x-0" : "-translate-x-full",
         )}
       >
-        {renderNav("mobile")}
+        <SidebarNav navigation={navigation} username={username} mode="mobile" />
       </aside>
 
       {/* Desktop spacer + fixed rail; width follows html[data-sidebar]. */}
@@ -361,7 +377,7 @@ export function AppSidebar({
         data-collapsed={collapsed || undefined}
         className="hidden h-dvh w-[var(--sidebar-current)] shrink-0 border-r border-[var(--sidebar-border)] bg-[var(--sidebar-bg)] transition-[width] duration-200 lg:fixed lg:inset-y-0 lg:left-0 lg:z-40 lg:flex"
       >
-        {renderNav("desktop")}
+        <SidebarNav navigation={navigation} username={username} mode="desktop" />
       </aside>
     </>
   );
