@@ -22,7 +22,7 @@ import { createLogger } from "@/lib/logging";
 import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { localizeStoredSentence } from "@/lib/i18n/stored-sentences";
 import { canCreatePlatformBackup } from "./service-crud";
-import { backupRecordDto } from "./record-dto";
+import { platformBackupJobResult } from "./record-dto";
 import { BACKUP_CREATE_JOB_TYPE } from "./service-types";
 
 const logger = createLogger("backup-job-worker");
@@ -175,7 +175,7 @@ async function createBackup({ job, claim, signal, reportProgress }: JobContext) 
     return { terminalError: message };
   }
   return {
-    result: backupRecordDto({ backupId: backup.id, status: backup.status, filePath: backup.filePath, fileSize: backup.fileSize ?? null }),
+    result: platformBackupJobResult(backup),
     async afterComplete() {
       if (!payload.scheduleId) return;
       const teamId = payload.teamId ?? job.teamId ?? backup.teamId ?? null;

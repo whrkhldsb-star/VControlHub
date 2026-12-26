@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
-import { VPS_BACKUP_CREATE_JOB_TYPE } from "@/lib/backup/service-types";
+import { platformBackupJobResult } from "@/lib/backup/record-dto";
+import { BACKUP_CREATE_JOB_TYPE, VPS_BACKUP_CREATE_JOB_TYPE } from "@/lib/backup/service-types";
 import { prisma } from "@/lib/db";
 import { failRelayTask } from "@/lib/downloads/reconcile";
 import type { StaleJobHandlers } from "@/lib/job/service-maintenance";
@@ -24,6 +25,14 @@ async function recoverVpsBackup(
 
 export const staleJobHandlers: StaleJobHandlers = {
   async onExhausted(job, tx) {
+    if (job.type === BACKUP_CREATE_JOB_TYPE && isRecord(job.payload) && typeof job.payload.backupId === "string") {
+      // Local success commits before optional offsite delivery. A later retry may already own this record.
+      const record = await tx.backupRecord.findUnique({
+        where: { id: job.payload.backupId.trim(), status: "COMPLETED", jobId: job.id, teamId: job.teamId },
+        select: { id: true, status: true, filePath: true, fileSize: true, completedAt: true },
+      });
+      if (record) return { result: platformBackupJobResult(record), completedAt: record.completedAt };
+    }
     if (job.type === VPS_BACKUP_CREATE_JOB_TYPE && isRecord(job.payload) && typeof job.payload.recordId === "string") {
       return recoverVpsBackup(job, job.payload.recordId, tx);
     }
