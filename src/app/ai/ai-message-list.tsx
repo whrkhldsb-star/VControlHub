@@ -89,32 +89,9 @@ type Props = {
   highlightActionId?: string | null;
 };
 
-export function AiMessageList({
-  messages,
-  unsent,
-  streaming,
-  streamContent,
-  streamReasoning,
-  streamSteps = [],
-  streamWriting = false,
-  pendingApprovals,
-  approvalBusyById,
-  onApproval,
-  currentModelCaps,
-  conversationKey = null,
-  onDrop,
-  onDragOver,
-  onRegenerate,
-  onRetry,
-  loadError,
-  onRetryLoad,
-  capabilities = DEFAULT_AI_CAPABILITIES,
-  trackedActions = EMPTY_ACTIONS,
-  onCancelAction,
-  onRollbackAction,
-  rollbackById = EMPTY_ACTIONS,
-  continuation,
-  highlightActionId = null,
+function useMessageHistory({
+  messages, streaming, unsent, onRegenerate, onRetry, capabilities = DEFAULT_AI_CAPABILITIES,
+  trackedActions = EMPTY_ACTIONS, onCancelAction, onRollbackAction, rollbackById = EMPTY_ACTIONS,
 }: Props) {
   const { t } = useI18n();
   // Cancelling needs command:execute (a submitter without it may only withdraw a request still under review).
@@ -135,76 +112,6 @@ export function AiMessageList({
     copiedLabel: t("aiPage.copyOrCopied"),
     failedLabel: t("aiPage.copyFailed"),
   }), [t]);
-
-  /* ── The transcript's own viewport: follow the end while the reader is there ── */
-  const scrollRef = useRef<HTMLDivElement | null>(null);
-  const contentRef = useRef<HTMLDivElement | null>(null);
-  // At (or near) the bottom: new content keeps it there. Reading further up: it stays put.
-  const stickRef = useRef(true);
-  // The latest message the user sent: a new one brings the reader to the end.
-  const latestUserMessageId = useMemo(() => {
-    for (let index = visibleMsgs.length - 1; index >= 0; index -= 1) {
-      if (visibleMsgs[index]!.role === "user") return visibleMsgs[index]!.id;
-    }
-    return null;
-  }, [visibleMsgs]);
-  // Where the reader scrolled up, if they did: the button belongs to that conversation and that last message, so
-  // opening another conversation or sending a message (both go to the end) takes it away without another render.
-  const [scrolledUp, setScrolledUp] = useState<{ conversation: string | null; message: string | null } | null>(null);
-  const showJump = scrolledUp !== null && scrolledUp.conversation === conversationKey && scrolledUp.message === latestUserMessageId;
-  const followIfStuck = useCallback(() => {
-    if (stickRef.current) scrollContainerToBottom(scrollRef.current);
-  }, []);
-  const onScroll = useCallback(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    const distance = distanceFromBottom(el);
-    stickRef.current = distance <= STICK_TO_BOTTOM_PX;
-    // Scroll events come in bursts: the state changes (and the list renders again) only when the button should
-    // appear or go, never on every event.
-    setScrolledUp((current) => {
-      if (distance <= JUMP_BUTTON_PX) return null;
-      if (current && current.conversation === conversationKey && current.message === latestUserMessageId) return current;
-      return { conversation: conversationKey, message: latestUserMessageId };
-    });
-  }, [conversationKey, latestUserMessageId]);
-  const jumpToLatest = useCallback(() => {
-    stickRef.current = true;
-    setScrolledUp(null);
-    scrollContainerToBottom(scrollRef.current, true);
-  }, []);
-  // Another conversation opens at its end; a message the user just sent is shown with the answer that follows,
-  // wherever they were reading.
-  useLayoutEffect(() => {
-    stickRef.current = true;
-    scrollContainerToBottom(scrollRef.current);
-  }, [conversationKey, latestUserMessageId]);
-  // New or longer content: followed while stuck to the bottom.
-  useLayoutEffect(followIfStuck, [followIfStuck, messages, streamContent, streamReasoning, streamSteps, streamWriting, continuation?.state]);
-  // Content that grows by itself (an image that loads, a details block that opens, a code block that renders).
-  useEffect(() => {
-    const content = contentRef.current;
-    if (!content || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => followIfStuck());
-    observer.observe(content);
-    return () => observer.disconnect();
-  }, [followIfStuck]);
-
-  const sheet = useApprovalSheet();
-  const [folded, setFolded] = useState<string[]>([]);
-  const trayCollapsed = pendingApprovals.every((approval) => folded.includes(approval.actionId));
-  const collapse = () => setFolded(pendingApprovals.map((item) => item.actionId));
-  const renderCard = (approval: ToolApprovalNeeded) => (
-    <AiToolApprovalCard
-      key={approval.actionId}
-      approval={approval}
-      sheet={sheet}
-      busy={Boolean(approvalBusyById[approval.actionId])}
-      capabilities={capabilities}
-      highlighted={approval.actionId === highlightActionId}
-      onDecide={onApproval}
-    />
-  );
 
   const hasUnsent = Boolean(unsent);
   // A token in the streaming tail changes none of the historical rows. Card, access and locale updates still do.
@@ -279,6 +186,95 @@ export function AiMessageList({
       </div>
     );
   }), [visibleMsgs, failuresByMessage, lastIdx, hasUnsent, streaming, onRegenerate, onRetry, copyLabels, trackedActions, canReviewOwn, canCancel, cancel, onRollbackAction, rollbackById, t]);
+  return { historyRows, visibleMsgs, copyLabels, canReviewOwn, canCancel, cancel };
+}
+
+function useTranscriptScroll(visibleMsgs: Message[], {
+  conversationKey = null, messages, streamContent, streamReasoning, streamSteps, streamWriting, continuation,
+}: Props) {
+  /* ── The transcript's own viewport: follow the end while the reader is there ── */
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  // At (or near) the bottom: new content keeps it there. Reading further up: it stays put.
+  const stickRef = useRef(true);
+  // The latest message the user sent: a new one brings the reader to the end.
+  const latestUserMessageId = useMemo(() => {
+    for (let index = visibleMsgs.length - 1; index >= 0; index -= 1) {
+      if (visibleMsgs[index]!.role === "user") return visibleMsgs[index]!.id;
+    }
+    return null;
+  }, [visibleMsgs]);
+  // Where the reader scrolled up, if they did: the button belongs to that conversation and that last message, so
+  // opening another conversation or sending a message (both go to the end) takes it away without another render.
+  const [scrolledUp, setScrolledUp] = useState<{ conversation: string | null; message: string | null } | null>(null);
+  const showJump = scrolledUp !== null && scrolledUp.conversation === conversationKey && scrolledUp.message === latestUserMessageId;
+  const followIfStuck = useCallback(() => {
+    if (stickRef.current) scrollContainerToBottom(scrollRef.current);
+  }, []);
+  const onScroll = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const distance = distanceFromBottom(el);
+    stickRef.current = distance <= STICK_TO_BOTTOM_PX;
+    // Scroll events come in bursts: the state changes (and the list renders again) only when the button should
+    // appear or go, never on every event.
+    setScrolledUp((current) => {
+      if (distance <= JUMP_BUTTON_PX) return null;
+      if (current && current.conversation === conversationKey && current.message === latestUserMessageId) return current;
+      return { conversation: conversationKey, message: latestUserMessageId };
+    });
+  }, [conversationKey, latestUserMessageId]);
+  const jumpToLatest = useCallback(() => {
+    stickRef.current = true;
+    setScrolledUp(null);
+    scrollContainerToBottom(scrollRef.current, true);
+  }, []);
+  // Another conversation opens at its end; a message the user just sent is shown with the answer that follows,
+  // wherever they were reading.
+  useLayoutEffect(() => {
+    stickRef.current = true;
+    scrollContainerToBottom(scrollRef.current);
+  }, [conversationKey, latestUserMessageId]);
+  // New or longer content: followed while stuck to the bottom.
+  useLayoutEffect(followIfStuck, [followIfStuck, messages, streamContent, streamReasoning, streamSteps, streamWriting, continuation?.state]);
+  // Content that grows by itself (an image that loads, a details block that opens, a code block that renders).
+  useEffect(() => {
+    const content = contentRef.current;
+    if (!content || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => followIfStuck());
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, [followIfStuck]);
+
+  return { scrollRef, contentRef, showJump, onScroll, jumpToLatest };
+}
+
+export function AiMessageList(props: Props) {
+  const {
+    messages, unsent, streaming, streamContent, streamReasoning, streamSteps = [], streamWriting = false,
+    pendingApprovals, approvalBusyById, onApproval, currentModelCaps, onDrop, onDragOver, loadError,
+    onRetryLoad, capabilities = DEFAULT_AI_CAPABILITIES, trackedActions = EMPTY_ACTIONS,
+    continuation, highlightActionId = null,
+  } = props;
+  const { t } = useI18n();
+  const { historyRows, visibleMsgs, copyLabels, canReviewOwn, canCancel, cancel } = useMessageHistory(props);
+  const { scrollRef, contentRef, showJump, onScroll, jumpToLatest } = useTranscriptScroll(visibleMsgs, props);
+
+  const sheet = useApprovalSheet();
+  const [folded, setFolded] = useState<string[]>([]);
+  const trayCollapsed = pendingApprovals.every((approval) => folded.includes(approval.actionId));
+  const collapse = () => setFolded(pendingApprovals.map((item) => item.actionId));
+  const renderCard = (approval: ToolApprovalNeeded) => (
+    <AiToolApprovalCard
+      key={approval.actionId}
+      approval={approval}
+      sheet={sheet}
+      busy={Boolean(approvalBusyById[approval.actionId])}
+      capabilities={capabilities}
+      highlighted={approval.actionId === highlightActionId}
+      onDecide={onApproval}
+    />
+  );
 
   return (
     <div data-ai-transcript="" className="flex min-h-0 flex-1 flex-col">

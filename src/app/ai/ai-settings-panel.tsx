@@ -15,6 +15,36 @@ import { ActionButton } from "@/components/action-button";
 import { X } from "@/components/icons";
 import { IconButton } from "@/components/ui-primitives";
 
+function SettingsSlider({ id, label, min, max, value, onChange }: {
+  id: string;
+  label: string;
+  min: number;
+  max: number;
+  value: number;
+  onChange: (value: number) => void;
+}) {
+  return (
+    <div>
+      <label htmlFor={id} className="ui-label">
+        {label}{" "}
+        <span className="text-[var(--color-action-text)]/70">{value.toFixed(2)}</span>
+      </label>
+      <div className="mt-1 flex items-center gap-2">
+        <input
+          id={id}
+          type="range"
+          min={min}
+          max={max}
+          step={0.01}
+          value={value}
+          onChange={(event) => onChange(parseFloat(event.target.value))}
+          className="flex-1 h-1.5 bg-[var(--surface-elevated)] rounded-full appearance-none cursor-pointer accent-[var(--color-action)] [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-[var(--color-action-bg)]"
+        />
+      </div>
+    </div>
+  );
+}
+
 export function AiSettingsPanel({
   settingsForm,
   setSettingsForm,
@@ -68,35 +98,14 @@ export function AiSettingsPanel({
           onRefreshModels={onRefreshModels}
         />
 
-        {/* Temperature slider */}
-        <div>
-          <label
-            htmlFor="ai-setting-temperature"
-            className="ui-label"
-          >
-            {t("aiPage.temperature")}{" "}
-            <span className="text-[var(--color-action-text)]/70">
-              {settingsForm.temperature.toFixed(2)}
-            </span>
-          </label>
-          <div className="mt-1 flex items-center gap-2">
-            <input
-              id="ai-setting-temperature"
-              type="range"
-              min={0}
-              max={2}
-              step={0.01}
-              value={settingsForm.temperature}
-              onChange={(e) =>
-                setSettingsForm((f) => ({
-                  ...f,
-                  temperature: parseFloat(e.target.value),
-                }))
-              }
-              className="flex-1 h-1.5 bg-[var(--surface-elevated)] rounded-full appearance-none cursor-pointer accent-[var(--color-action)] [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-[var(--color-action-bg)]"
-            />
-          </div>
-        </div>
+        <SettingsSlider
+          id="ai-setting-temperature"
+          label={t("aiPage.temperature")}
+          min={0}
+          max={2}
+          value={settingsForm.temperature}
+          onChange={(temperature) => setSettingsForm((form) => ({ ...form, temperature }))}
+        />
 
         {/* Max Tokens */}
         <div>
@@ -127,95 +136,32 @@ export function AiSettingsPanel({
           </select>
         </div>
 
-        {/* Top P slider */}
-        <div>
-          <label
-            htmlFor="ai-setting-top-p"
-            className="ui-label"
-          >
-            {t("aiPage.topP")}{" "}
-            <span className="text-[var(--color-action-text)]/70">
-              {settingsForm.topP.toFixed(2)}
-            </span>
-          </label>
-          <div className="mt-1 flex items-center gap-2">
-            <input
-              id="ai-setting-top-p"
-              type="range"
-              min={0}
-              max={1}
-              step={0.01}
-              value={settingsForm.topP}
-              onChange={(e) =>
-                setSettingsForm((f) => ({
-                  ...f,
-                  topP: parseFloat(e.target.value),
-                }))
-              }
-              className="flex-1 h-1.5 bg-[var(--surface-elevated)] rounded-full appearance-none cursor-pointer accent-[var(--color-action)] [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-[var(--color-action-bg)]"
-            />
-          </div>
-        </div>
+        <SettingsSlider
+          id="ai-setting-top-p"
+          label={t("aiPage.topP")}
+          min={0}
+          max={1}
+          value={settingsForm.topP}
+          onChange={(topP) => setSettingsForm((form) => ({ ...form, topP }))}
+        />
 
-        {/* Frequency Penalty slider */}
-        <div>
-          <label
-            htmlFor="ai-setting-freq-pen"
-            className="ui-label"
-          >
-            {t("aiPage.frequencyPenalty")}{" "}
-            <span className="text-[var(--color-action-text)]/70">
-              {settingsForm.frequencyPenalty.toFixed(2)}
-            </span>
-          </label>
-          <div className="mt-1 flex items-center gap-2">
-            <input
-              id="ai-setting-freq-pen"
-              type="range"
-              min={-2}
-              max={2}
-              step={0.01}
-              value={settingsForm.frequencyPenalty}
-              onChange={(e) =>
-                setSettingsForm((f) => ({
-                  ...f,
-                  frequencyPenalty: parseFloat(e.target.value),
-                }))
-              }
-              className="flex-1 h-1.5 bg-[var(--surface-elevated)] rounded-full appearance-none cursor-pointer accent-[var(--color-action)] [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-[var(--color-action-bg)]"
-            />
-          </div>
-        </div>
+        <SettingsSlider
+          id="ai-setting-freq-pen"
+          label={t("aiPage.frequencyPenalty")}
+          min={-2}
+          max={2}
+          value={settingsForm.frequencyPenalty}
+          onChange={(frequencyPenalty) => setSettingsForm((form) => ({ ...form, frequencyPenalty }))}
+        />
 
-        {/* Presence Penalty slider */}
-        <div>
-          <label
-            htmlFor="ai-setting-pres-pen"
-            className="ui-label"
-          >
-            {t("aiPage.presencePenalty")}{" "}
-            <span className="text-[var(--color-action-text)]/70">
-              {settingsForm.presencePenalty.toFixed(2)}
-            </span>
-          </label>
-          <div className="mt-1 flex items-center gap-2">
-            <input
-              id="ai-setting-pres-pen"
-              type="range"
-              min={-2}
-              max={2}
-              step={0.01}
-              value={settingsForm.presencePenalty}
-              onChange={(e) =>
-                setSettingsForm((f) => ({
-                  ...f,
-                  presencePenalty: parseFloat(e.target.value),
-                }))
-              }
-              className="flex-1 h-1.5 bg-[var(--surface-elevated)] rounded-full appearance-none cursor-pointer accent-[var(--color-action)] [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-[var(--color-action-bg)]"
-            />
-          </div>
-        </div>
+        <SettingsSlider
+          id="ai-setting-pres-pen"
+          label={t("aiPage.presencePenalty")}
+          min={-2}
+          max={2}
+          value={settingsForm.presencePenalty}
+          onChange={(presencePenalty) => setSettingsForm((form) => ({ ...form, presencePenalty }))}
+        />
 
         {/* Vision toggle */}
         <div className="flex items-end gap-2">

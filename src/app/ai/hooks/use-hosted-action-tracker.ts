@@ -102,28 +102,13 @@ export function pollIntervalFor(input: { phase: TrackedPhase; failures: number; 
   return interval;
 }
 
-export function useHostedActionTracker({
-  activeConvId,
-  messages,
-  addToast,
-  onSettled,
-  onRollbackRequested,
-}: {
-  activeConvId: string | null;
-  messages: Message[];
-  addToast: ToastFn;
-  /** Once per action that a poll found final. */
-  onSettled?: (action: TrackedAction) => void;
-  /** A rollback card was proposed (or an open one found): the transcript should be read again to show it. */
-  onRollbackRequested?: (input: { sourceActionId: string; rollbackActionId: string | null }) => void;
-}) {
-  const { t } = useI18n();
-  const [registrations, setRegistrations] = useState<Record<string, Registration>>({});
-  const [liveById, setLiveById] = useState<Record<string, LiveEntry>>({});
-  const [cancelById, setCancelById] = useState<Record<string, TrackedAction["cancel"]>>({});
-  const [rawRollbackById, setRollbackById] = useState<Record<string, RollbackState>>({});
-  const [rollbackActionBySource, setRollbackActionBySource] = useState<Record<string, string>>({});
-
+function useTrackedActions(
+  messages: Message[],
+  activeConvId: string | null,
+  registrations: Record<string, Registration>,
+  liveById: Record<string, LiveEntry>,
+  cancelById: Record<string, TrackedAction["cancel"]>,
+) {
   // What the transcript says about the open conversation's actions.
   const transcript = useMemo(() => {
     const byId = new Map<string, { status: HostedActionStatus; commandRequestId: string | null }>();
@@ -189,6 +174,35 @@ export function useHostedActionTracker({
     .filter((action) => action.phase === "settled" && action.live !== null && !isTerminalActionStatus(action.live.action.status)
       && !liveById[action.actionId]?.gone)
     .map((action) => action.actionId)), [tracked, liveById]);
+
+  return { tracked, rereadIds, transcript };
+}
+
+export function useHostedActionTracker({
+  activeConvId,
+  messages,
+  addToast,
+  onSettled,
+  onRollbackRequested,
+}: {
+  activeConvId: string | null;
+  messages: Message[];
+  addToast: ToastFn;
+  /** Once per action that a poll found final. */
+  onSettled?: (action: TrackedAction) => void;
+  /** A rollback card was proposed (or an open one found): the transcript should be read again to show it. */
+  onRollbackRequested?: (input: { sourceActionId: string; rollbackActionId: string | null }) => void;
+}) {
+  const { t } = useI18n();
+  const [registrations, setRegistrations] = useState<Record<string, Registration>>({});
+  const [liveById, setLiveById] = useState<Record<string, LiveEntry>>({});
+  const [cancelById, setCancelById] = useState<Record<string, TrackedAction["cancel"]>>({});
+  const [rawRollbackById, setRollbackById] = useState<Record<string, RollbackState>>({});
+  const [rollbackActionBySource, setRollbackActionBySource] = useState<Record<string, string>>({});
+
+  const { tracked, rereadIds, transcript } = useTrackedActions(
+    messages, activeConvId, registrations, liveById, cancelById,
+  );
 
   const trackedRef = useRef(tracked);
   const onSettledRef = useRef(onSettled);

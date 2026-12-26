@@ -64,20 +64,19 @@ export type SendArgs = {
   fileAttachments: { name: string; content: string }[];
 };
 
-/**
- * A new turn and a continuation share a stream runner. A continuation picks up
- * after the previous actions settle without adding another user message.
- */
-export function useAiChatStream({
-  activeConv,
-  activeConvId,
-  setMessages,
-  refreshConversations,
-  addToast,
-  onToolExecution,
-  onStreamEnd,
+type StreamInput = {
+  kind: "chat" | "continue";
+  convIdAtSend: string;
+  request: (signal: AbortSignal) => Promise<Response>;
+  args?: SendArgs;
+  onAccepted?: (messageId: string | null) => void;
+  onUnsent?: (reason: string) => void;
+};
+
+function useStreamSession({
+  activeConv, activeConvId, setMessages, addToast, onToolExecution, onStreamEnd,
 }: Args) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const activeConvIdRef = useRef(activeConvId);
   const [streaming, setStreaming] = useState(false);
   const [streamContent, setStreamContent] = useState("");
@@ -178,26 +177,62 @@ export function useAiChatStream({
     });
   }, [activeConvId, activeConv?.model, addToast, resetStream, setMessages, streamContent, streamReasoning, t]);
 
+  const beginStream = useCallback(({ kind, convIdAtSend, args, onAccepted }: StreamInput) => {
+    const version = ++generation.current;
+    const current = () => generation.current === version && activeConvIdRef.current === convIdAtSend;
+    const abortController = new AbortController();
+    interruptionIdRef.current = null;
+    abortControllerRef.current = abortController;
+    resetBubble(true);
+    return {
+      abortController,
+      current,
+      accept(response: Response) {
+        interruptionIdRef.current = response.headers?.get("X-AI-Interruption-Id") ?? null;
+        failedRequest.current = null;
+        if (kind === "chat" && args) {
+          const messageId = response.headers?.get("X-AI-User-Message-Id") ?? null;
+          lastRequest.current = { conversationId: convIdAtSend, messageId, args };
+          onAccepted?.(messageId);
+        }
+      },
+      close() {
+        resetBubble(false);
+        abortControllerRef.current = null;
+      },
+      fail(errorMessageId: string, accepted: boolean) {
+        failedRequest.current = kind === "chat"
+          ? { kind, conversationId: convIdAtSend, errorMessageId, args, onAccepted: accepted ? undefined : onAccepted }
+          : { kind, conversationId: convIdAtSend, errorMessageId };
+      },
+    };
+  }, [resetBubble]);
+
+  return {
+    streaming, streamContent, streamReasoning, streamSteps, streamWriting,
+    pendingApprovals, setPendingApprovals, approvalBusyById, decidedActionIds, unconfirmableIds,
+    clearConversationStream, stopGeneration, decideApproval, refreshActiveMessages,
+    generation, activeConvIdRef, abortControllerRef, failedRequest, lastRequest, callbacksRef,
+    beginStream, setStreamContent, setStreamReasoning, setStreamWriting, setStreamSteps,
+  };
+}
+
+function useStreamRunner(args: Args) {
+  const { activeConv, setMessages, refreshConversations, addToast } = args;
+  const session = useStreamSession(args);
+  const { t } = useI18n();
+  const {
+    beginStream, activeConvIdRef, lastRequest, callbacksRef,
+    setStreamContent, setStreamReasoning, setStreamWriting, setStreamSteps, setPendingApprovals,
+  } = session;
   /**
    * Reads one SSE response into the stream bubble, then into the transcript. Shared by a new turn and by a
    * continuation: the frames are the same, and so are the failure rules (always visible, never in another chat).
    */
   const runStream = useCallback(
-    async (input: {
-      kind: "chat" | "continue";
-      convIdAtSend: string;
-      request: (signal: AbortSignal) => Promise<Response>;
-      args?: SendArgs;
-      onAccepted?: (messageId: string | null) => void;
-      onUnsent?: (reason: string) => void;
-    }) => {
-      const { kind, convIdAtSend, args, onAccepted } = input;
-      const version = ++generation.current;
-      const current = () => generation.current === version && activeConvIdRef.current === convIdAtSend;
-      const abortController = new AbortController();
-      interruptionIdRef.current = null;
-      abortControllerRef.current = abortController;
-      resetBubble(true);
+    async (input: StreamInput) => {
+      const { kind, convIdAtSend } = input;
+      const { current, abortController, accept, close, fail } = beginStream(input);
       // Preserve failures in the transcript before finally clears the stream bubble.
       let terminalError: string | null = null;
       // A continuation refused because an action is still open: said once, not written into the transcript.
@@ -226,13 +261,7 @@ export function useAiChatStream({
         }
         if (!current()) return;
         accepted = true;
-        interruptionIdRef.current = response.headers?.get("X-AI-Interruption-Id") ?? null;
-        failedRequest.current = null;
-        if (kind === "chat" && args) {
-          const messageId = response.headers?.get("X-AI-User-Message-Id") ?? null;
-          lastRequest.current = { conversationId: convIdAtSend, messageId, args };
-          onAccepted?.(messageId);
-        }
+        accept(response);
         const reader = response.body?.getReader();
         if (!reader) {
           terminalError = t("aiPage.requestFailed");
@@ -268,17 +297,14 @@ export function useAiChatStream({
         }
       } finally {
         if (current()) {
-          resetBubble(false);
-          abortControllerRef.current = null;
+          close();
           // Drop all transcript writes if the user switched conversations mid-stream.
           if (busyNotice) {
             addToast("info", t("aiPage.continue.busy"));
           } else if (terminalError) {
             const partial = partialStreamMessage(convIdAtSend, activeConv?.model || null, incomplete);
             const errorMsg = streamErrorMessage({ conversationId: convIdAtSend, text: terminalError, model: activeConv?.model || null });
-            failedRequest.current = kind === "chat"
-              ? { kind, conversationId: convIdAtSend, errorMessageId: errorMsg.id, args, onAccepted: accepted ? undefined : onAccepted }
-              : { kind, conversationId: convIdAtSend, errorMessageId: errorMsg.id };
+            fail(errorMsg.id, accepted);
             // The server may have saved steps of this turn before it failed (tool calls, their results, a first
             // reply): read the transcript again so they stay on screen, then the error under them. Only a
             // request the server accepted can have saved anything.
@@ -319,8 +345,29 @@ export function useAiChatStream({
         }
       }
     },
-    [activeConv?.model, addToast, refreshConversations, resetBubble, setMessages, setPendingApprovals, t],
+    [
+      activeConv?.model, addToast, refreshConversations, beginStream, setMessages, setPendingApprovals, t,
+      activeConvIdRef, lastRequest, callbacksRef,
+      setStreamContent, setStreamReasoning, setStreamWriting, setStreamSteps,
+    ],
   );
+  return { session, runStream };
+}
+
+/**
+ * A new turn and a continuation share a stream runner. A continuation picks up
+ * after the previous actions settle without adding another user message.
+ */
+export function useAiChatStream(args: Args) {
+  const { activeConvId, addToast } = args;
+  const { t, locale } = useI18n();
+  const { session, runStream } = useStreamRunner(args);
+  const {
+    streaming, streamContent, streamReasoning, streamSteps, streamWriting,
+    pendingApprovals, setPendingApprovals, approvalBusyById, decidedActionIds, unconfirmableIds,
+    clearConversationStream, stopGeneration, decideApproval, refreshActiveMessages,
+    generation, activeConvIdRef, abortControllerRef, failedRequest, lastRequest,
+  } = session;
 
   const sendMessage = useCallback(
     async (args: SendArgs, onAccepted?: (messageId: string | null) => void, onUnsent?: (reason: string) => void) => {
@@ -358,7 +405,7 @@ export function useAiChatStream({
         }),
       });
     },
-    [activeConvId, addToast, runStream, streaming, locale, t],
+    [activeConvId, addToast, runStream, streaming, locale, t, abortControllerRef],
   );
 
   /**
@@ -380,7 +427,7 @@ export function useAiChatStream({
       }),
     });
     return true;
-  }, [activeConvId, runStream, streaming]);
+  }, [activeConvId, runStream, streaming, abortControllerRef]);
 
   const recheckApproval = useCallback(async (approval: ToolApprovalNeeded) => {
     if (!activeConvId || streaming || abortControllerRef.current) {
@@ -403,14 +450,14 @@ export function useAiChatStream({
       }),
       requireManualApproval: true, imageUrls: [], imageBase64: [], fileAttachments: [],
     });
-  }, [activeConvId, addToast, decideApproval, sendMessage, streaming, t]);
+  }, [activeConvId, addToast, decideApproval, sendMessage, streaming, t, generation, activeConvIdRef, abortControllerRef]);
 
   const retryFailedMessage = useCallback((id: string) => {
     const failed = failedRequest.current;
     if (failed?.conversationId !== activeConvId || failed.errorMessageId !== id) return;
     if (failed.kind === "continue") return continueConversation().then(() => undefined);
     if (failed.args) return sendMessage(failed.args, failed.onAccepted);
-  }, [activeConvId, continueConversation, sendMessage]);
+  }, [activeConvId, continueConversation, sendMessage, failedRequest]);
 
   return {
     retryFailedMessage,

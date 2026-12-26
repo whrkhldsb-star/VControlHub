@@ -52,31 +52,12 @@ interface ProviderPanelProps {
   creatingProvider?: boolean;
 }
 
-export function AiProviderPanel({
-  show,
-  providers,
-  provForm,
-  onClose,
-  onCreateProvider,
-  onStartConversation,
-  onDeleteProvider,
-  onRefreshProviders,
-  setProvForm,
-  creatingProvider = false,
-}: ProviderPanelProps) {
+function useProviderEditor(onRefreshProviders: () => void, onStartEdit: () => void) {
   const { t } = useI18n();
   const { addToast } = useToast();
-  const [fetchedModels, setFetchedModels] = useState<ModelInfo[]>([]);
-  const [modelsLoading, setModelsLoading] = useState(false);
   const [original, setOriginal] = useState<Provider | null>(null);
   const [editForm, setEditForm] = useState<ProviderFormState | null>(null);
   const [saving, setSaving] = useState(false);
-  // The provider just made, named where its form stood, because on a phone a toast stands far from the button that
-  // was pressed. It stays until another provider is to be added or the panel closes.
-  const [added, setAdded] = useState<CreatedProvider | null>(null);
-  const startRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => { if (added) startRef.current?.focus(); }, [added]);
-  const close = () => { setAdded(null); onClose(); };
   // Models read for the provider being edited (its stored key, or the key and endpoint typed into the form).
   const [editModels, setEditModels] = useState<string[]>([]);
   // Why `editModels` is the list saved earlier: the provider did not give its own (a revoked key, an outage).
@@ -90,55 +71,6 @@ export function AiProviderPanel({
     setEditModelsLoading(false);
   };
   const mutationRef = useRef(false);
-  const probeRef = useRef<AbortController | null>(null);
-  const busy = creatingProvider || saving;
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- Probe results belong to the current credentials and open panel.
-    setFetchedModels([]);
-    setModelsLoading(false);
-    return () => {
-      probeRef.current?.abort();
-      probeRef.current = null;
-    };
-  }, [show, provForm.type, provForm.apiKey, provForm.baseUrl]);
-  const modelOptions = useMemo(() => {
-    const fromFetch = fetchedModels.map((m) => m.id).filter(Boolean);
-    const fromForm = provForm.availableModels.split(",").map((m) => m.trim()).filter(Boolean);
-    return Array.from(new Set([...fromFetch, ...fromForm]));
-  }, [fetchedModels, provForm.availableModels]);
-
-  const fetchProviderModels = async () => {
-    if (probeRef.current) return;
-    const baseUrl = provForm.baseUrl.trim();
-    if (!provForm.apiKey.trim() && !isLocalOllamaEndpoint(provForm.baseUrl, provForm.type)) {
-      addToast("error", t("aiPage.apiKeyRequiredHint"));
-      return;
-    }
-    setModelsLoading(true);
-    const probe = new AbortController();
-    probeRef.current = probe;
-    try {
-      const data = await api.post<{ models?: ModelInfo[] }>("/api/ai/models/probe", {
-        type: provForm.type,
-        apiKey: provForm.apiKey,
-        ...(baseUrl ? { baseUrl } : {}),
-      }, { signal: probe.signal });
-      if (probe.signal.aborted || probeRef.current !== probe) return;
-      const models = Array.isArray(data.models) ? data.models : [];
-      setFetchedModels(models);
-      const ids = models.map((m) => m.id).filter(Boolean);
-      setProvForm((form) => withFetchedModels(form, ids));
-      addToast("success", ids.length > 0 ? t("aiPage.modelsFetched", { count: ids.length }) : t("aiPage.modelsFetchedEmpty"));
-    } catch (e: unknown) {
-      if (probe.signal.aborted || probeRef.current !== probe) return;
-      addToast("error", getErrorMessage(e, t("aiPage.modelsFetchFailed")));
-    } finally {
-      if (probeRef.current === probe) {
-        probeRef.current = null;
-        setModelsLoading(false);
-      }
-    }
-  };
 
   /**
    * "Fetch models" while editing. With the endpoint unchanged and no new key typed, the stored key is used
@@ -199,11 +131,8 @@ export function AiProviderPanel({
   };
 
   const startEditing = (provider: Provider) => {
-    probeRef.current?.abort();
-    probeRef.current = null;
-    setModelsLoading(false);
+    onStartEdit();
     forgetEditModels();
-    setAdded(null);
     setOriginal(provider);
     setEditForm({
       name: provider.name,
@@ -248,6 +177,93 @@ export function AiProviderPanel({
     } finally {
       mutationRef.current = false;
       setSaving(false);
+    }
+  };
+
+  return {
+    original, editForm, setEditForm, saving, editModels, editModelsLoading, editFallback,
+    forgetEditModels, fetchEditModels, changeProvider, startEditing, cancelEditing, saveEditing,
+  };
+}
+
+export function AiProviderPanel({
+  show,
+  providers,
+  provForm,
+  onClose,
+  onCreateProvider,
+  onStartConversation,
+  onDeleteProvider,
+  onRefreshProviders,
+  setProvForm,
+  creatingProvider = false,
+}: ProviderPanelProps) {
+  const { t } = useI18n();
+  const { addToast } = useToast();
+  const [fetchedModels, setFetchedModels] = useState<ModelInfo[]>([]);
+  const [modelsLoading, setModelsLoading] = useState(false);
+  // The provider just made, named where its form stood, because on a phone a toast stands far from the button that
+  // was pressed. It stays until another provider is to be added or the panel closes.
+  const [added, setAdded] = useState<CreatedProvider | null>(null);
+  const startRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (added) startRef.current?.focus(); }, [added]);
+  const close = () => { setAdded(null); onClose(); };
+  const probeRef = useRef<AbortController | null>(null);
+  const {
+    original, editForm, setEditForm, saving, editModels, editModelsLoading, editFallback,
+    forgetEditModels, fetchEditModels, changeProvider, startEditing, cancelEditing, saveEditing,
+  } = useProviderEditor(onRefreshProviders, () => {
+    probeRef.current?.abort();
+    probeRef.current = null;
+    setModelsLoading(false);
+    setAdded(null);
+  });
+  const busy = creatingProvider || saving;
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Probe results belong to the current credentials and open panel.
+    setFetchedModels([]);
+    setModelsLoading(false);
+    return () => {
+      probeRef.current?.abort();
+      probeRef.current = null;
+    };
+  }, [show, provForm.type, provForm.apiKey, provForm.baseUrl]);
+  const modelOptions = useMemo(() => {
+    const fromFetch = fetchedModels.map((m) => m.id).filter(Boolean);
+    const fromForm = provForm.availableModels.split(",").map((m) => m.trim()).filter(Boolean);
+    return Array.from(new Set([...fromFetch, ...fromForm]));
+  }, [fetchedModels, provForm.availableModels]);
+
+  const fetchProviderModels = async () => {
+    if (probeRef.current) return;
+    const baseUrl = provForm.baseUrl.trim();
+    if (!provForm.apiKey.trim() && !isLocalOllamaEndpoint(provForm.baseUrl, provForm.type)) {
+      addToast("error", t("aiPage.apiKeyRequiredHint"));
+      return;
+    }
+    setModelsLoading(true);
+    const probe = new AbortController();
+    probeRef.current = probe;
+    try {
+      const data = await api.post<{ models?: ModelInfo[] }>("/api/ai/models/probe", {
+        type: provForm.type,
+        apiKey: provForm.apiKey,
+        ...(baseUrl ? { baseUrl } : {}),
+      }, { signal: probe.signal });
+      if (probe.signal.aborted || probeRef.current !== probe) return;
+      const models = Array.isArray(data.models) ? data.models : [];
+      setFetchedModels(models);
+      const ids = models.map((m) => m.id).filter(Boolean);
+      setProvForm((form) => withFetchedModels(form, ids));
+      addToast("success", ids.length > 0 ? t("aiPage.modelsFetched", { count: ids.length }) : t("aiPage.modelsFetchedEmpty"));
+    } catch (e: unknown) {
+      if (probe.signal.aborted || probeRef.current !== probe) return;
+      addToast("error", getErrorMessage(e, t("aiPage.modelsFetchFailed")));
+    } finally {
+      if (probeRef.current === probe) {
+        probeRef.current = null;
+        setModelsLoading(false);
+      }
     }
   };
 

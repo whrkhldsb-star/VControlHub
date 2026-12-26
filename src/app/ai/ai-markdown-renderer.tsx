@@ -106,8 +106,7 @@ export const renderInline = (text: string): React.ReactNode[] => {
 /* ── Render Message Content (full markdown: headings, lists, links, code, tables) ─ */
 const COPY_LABELS: AiCopyLabels = { label: "Copy", copiedLabel: "Copied", failedLabel: "Could not copy" };
 
-export const renderContent = (content: string, options?: { copy?: AiCopyLabels }) => {
-  const copy = options?.copy ?? COPY_LABELS;
+function extractCodeBlocks(content: string) {
   // 1. Extract fenced code blocks first (they must not be processed). A placeholder is only recognised alone on a
   // line, so it is put on one: a fence indented under a list item ("1. Install:\n   ```bash ... ```") or following
   // text on its line used to leave "CODE0" in the page and the code out of it. The indent the fence has is taken off
@@ -122,6 +121,12 @@ export const renderContent = (content: string, options?: { copy?: AiCopyLabels }
     codeBlocks.push(indent ? m.split("\n").map((codeLine, n) => (n > 0 && codeLine.startsWith(indent) ? codeLine.slice(indent.length) : codeLine)).join("\n") : m);
     return `\n\x00CODE${codeBlocks.length - 1}\x00\n`;
   });
+  return { withoutCode, codeBlocks };
+}
+
+export const renderContent = (content: string, options?: { copy?: AiCopyLabels }) => {
+  const copy = options?.copy ?? COPY_LABELS;
+  const { withoutCode, codeBlocks } = extractCodeBlocks(content);
 
   // 2. Split into lines for block-level processing
   const lines = withoutCode.split("\n");

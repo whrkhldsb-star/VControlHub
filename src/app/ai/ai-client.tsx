@@ -31,17 +31,7 @@ import { usePinnedServers } from "./hooks/use-pinned-servers";
 
 const NO_SERVERS: AiServerOption[] = [];
 
-/** The chat workspace owns navigation guards and coordinates streaming, approvals and continuation. */
-export function AiClient({
-  initialProviders,
-  initialConversations,
-  initialDraft = "",
-  canManageProviders = false,
-  capabilities = DEFAULT_AI_CAPABILITIES,
-  servers = NO_SERVERS,
-  initialPinnedServerId = null,
-  pinnedServerRejected = false,
-}: {
+type AiClientProps = {
   initialProviders: Provider[];
   initialConversations: ConvItem[];
   /** Prefilled composer text (e.g. ?q= "Ask AI" deep links from ops pages). */
@@ -55,7 +45,37 @@ export function AiClient({
   initialPinnedServerId?: string | null;
   /** `?server=` named a server this account cannot reach: say it was not pinned. */
   pinnedServerRejected?: boolean;
-}) {
+};
+
+function useConversationLeaveGuard(working: boolean) {
+  const [pendingLeave, setPendingLeave] = useState<{ run: () => void } | null>(null);
+  const leaveGuarded = useCallback((run: () => void) => {
+    if (working) setPendingLeave({ run });
+    else run();
+  }, [working]);
+  useEffect(() => {
+    if (!working || typeof window === "undefined") return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      // Chromium only shows its prompt when a return value is set.
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [working]);
+  return { pendingLeave, setPendingLeave, leaveGuarded };
+}
+
+/** The chat workspace owns navigation guards and coordinates streaming, approvals and continuation. */
+function useChatWorkspace({
+  initialProviders,
+  initialConversations,
+  initialDraft = "",
+  canManageProviders = false,
+  capabilities = DEFAULT_AI_CAPABILITIES,
+  initialPinnedServerId = null,
+  pinnedServerRejected = false,
+}: AiClientProps) {
   const { t } = useI18n();
   const { addToast } = useToast();
   const [showProviders, setShowProviders] = useState(false);
@@ -79,11 +99,11 @@ export function AiClient({
   };
   const {
     conversations, activeConvId, setActiveConvId, activeConv, messages, messagesLoaded,
-    setMessages, messagesError, retryMessages, refreshConversations, upsertConversation,
+    setMessages, refreshConversations, upsertConversation,
   } = workspace;
   const tier = startingTier(capabilities, conversations[0]);
   const provider = useAiProviders(initialProviders, workspace, addToast);
-  const { providers, activeProvider, currentModelCaps, loadProviderModels, refreshProviders } = provider;
+  const { providers, currentModelCaps, loadProviderModels, refreshProviders } = provider;
   const { stream, tracker, pendingApprovals } = useAiTrackedChat(workspace, addToast);
   const { track } = tracker;
   const { streaming, continueConversation, clearConversationStream, decideApproval } = stream;
@@ -193,21 +213,8 @@ export function AiClient({
   // and the browser asks before the page itself is closed or reloaded.
   const followedRun = Object.values(tracker.tracked).some((action) => action.phase !== "settled" && action.autoContinue === true);
   const working = streaming || followedRun;
-  const [pendingLeave, setPendingLeave] = useState<{ run: () => void } | null>(null);
-  const leaveGuarded = useCallback((run: () => void) => {
-    if (working) setPendingLeave({ run });
-    else run();
-  }, [working]);
-  useEffect(() => {
-    if (!working || typeof window === "undefined") return;
-    const warn = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      // Chromium only shows its prompt when a return value is set.
-      event.returnValue = "";
-    };
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [working]);
+  const guard = useConversationLeaveGuard(working);
+
   // A message from the user is a fresh start for auto-continue's budget.
   const handleSend = useCallback(() => {
     resetAutoBudget();
@@ -227,10 +234,36 @@ export function AiClient({
     addToast,
   });
   const settings = useAiConversationSettings(workspace, composerDirty, addToast);
-  const { showSettings, setShowSettings, settingsDirty, requestSettingsAction, closeSettings } = settings;
+  const { showSettings } = settings;
   // Nothing was asked in the open conversation yet: it already is the new one.
   const unused = !working && !showSettings && messagesLoaded && messages.length === 0
     && activeConv?.untitled === true && !activeConv.pinnedServerIds?.length;
+
+  return {
+    workspace, highlightActionId, tier, provider, stream, tracker, pendingApprovals, composer,
+    confirm, rename, automation, pins, continuation, guard, settings, unused,
+    handleApproval, handleSend, handleQuickStart,
+    showProviders, setShowProviders, providersOpened, showSidebar, setShowSidebar,
+    dismissedCapNotice, setDismissedCapNotice,
+  };
+}
+
+export function AiClient(props: AiClientProps) {
+  const { canManageProviders = false, capabilities = DEFAULT_AI_CAPABILITIES, servers = NO_SERVERS } = props;
+  const { t } = useI18n();
+  const {
+    workspace, highlightActionId, tier, provider, stream, tracker, pendingApprovals, composer,
+    confirm, rename, automation, pins, continuation, guard, settings, unused,
+    handleApproval, handleSend, handleQuickStart,
+    showProviders, setShowProviders, providersOpened, showSidebar, setShowSidebar,
+    dismissedCapNotice, setDismissedCapNotice,
+  } = useChatWorkspace(props);
+  const { conversations, activeConvId, setActiveConvId, activeConv, messages, messagesError, retryMessages } = workspace;
+  const { providers, activeProvider, currentModelCaps } = provider;
+  const { composerDirty, handleNewConv } = composer;
+  const { streaming } = stream;
+  const { pendingLeave, setPendingLeave, leaveGuarded } = guard;
+  const { showSettings, setShowSettings, settingsDirty, requestSettingsAction, closeSettings } = settings;
 
   return (
     <div
