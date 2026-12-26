@@ -55,7 +55,7 @@ function entryKey(input: { storageNodeId: string; path: string; entryType: strin
   return `${input.entryType}:${input.storageNodeId}:${normalizePath(input.path)}`;
 }
 
-export function ShareFilePicker({ nodes }: { nodes: StorageNode[] }) {
+function useSharePicker(nodes: StorageNode[]) {
   const router = useRouter();
   const { t } = useI18n();
   const [nodeId, setNodeId] = useState(pickPreferredStorageNode(nodes)?.id ?? "");
@@ -196,6 +196,20 @@ export function ShareFilePicker({ nodes }: { nodes: StorageNode[] }) {
       setError(t("sharesPage.picker.copyError"));
     }
   };
+
+  return {
+    t, nodeId, setNodeId, setPath, setPage, selected, setSelected, creating, error, results,
+    setResults, policy, setPolicy, copiedKey, selectedItems, breadcrumb, copyText, listing, loading,
+    loadFailed, data, refreshListing, toggleSelection, openFolder, jumpToCrumb, createShares, copy,
+  };
+}
+
+export function ShareFilePicker({ nodes }: { nodes: StorageNode[] }) {
+  const {
+    t, nodeId, setNodeId, setPath, setPage, selected, setSelected, creating, error, results,
+    setResults, policy, setPolicy, copiedKey, selectedItems, breadcrumb, copyText, listing, loading,
+    loadFailed, data, refreshListing, toggleSelection, openFolder, jumpToCrumb, createShares, copy,
+  } = useSharePicker(nodes);
 
   return (
     <section data-i18n-skip className="min-w-0 border-t border-[var(--border)] py-5">
