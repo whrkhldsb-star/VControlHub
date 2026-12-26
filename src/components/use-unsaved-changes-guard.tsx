@@ -157,7 +157,7 @@ export function useUnsavedChangesGuard(input: {
   useEffect(() => {
     if (!dirty) return;
     const interceptRequest = (event: Event) => {
-      if (leaving.current) return;
+      if (event.defaultPrevented || leaving.current) return;
       event.preventDefault();
       setPending({ kind: "navigate", href: (event as CustomEvent<NavigationRequestDetail>).detail.href });
     };

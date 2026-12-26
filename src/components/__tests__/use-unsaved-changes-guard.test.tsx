@@ -139,6 +139,24 @@ describe("useUnsavedChangesGuard", () => {
     expect(push).toHaveBeenCalledWith("/files");
   });
 
+  it("asks only once for a shortcut when several forms are dirty", async () => {
+    const user = userEvent.setup();
+    const navigate = vi.fn();
+    push.mockClear();
+    render(<><Harness dirty /><Harness dirty /></>);
+
+    act(() => requestNavigation("/files", navigate));
+    expect(navigate).not.toHaveBeenCalled();
+    expect(screen.getAllByRole("dialog", { hidden: true })).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "继续编辑" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(push).not.toHaveBeenCalled();
+
+    act(() => requestNavigation("/files", navigate));
+    await user.click(screen.getByRole("button", { name: "放弃并离开" }));
+    expect(push).toHaveBeenCalledExactlyOnceWith("/files");
+  });
+
   it("lets programmatic navigation through when nothing is unsaved", () => {
     const navigate = vi.fn();
     render(<Harness dirty={false} />);
