@@ -30,9 +30,8 @@ function channelLabels(row: AdminNodeRow, t: T): string[] {
   return [t("serversPage.management.direct")];
 }
 
-export function NodePublication({ metrics, t }: { metrics: string[]; t: T }) {
+function usePublishedNodes(t: T) {
   const { locale } = useI18n();
-  const { addToast } = useToast();
   const fieldId = useId();
   const [q, setQ] = useState("");
   const query = useDebouncedValue(q.trim(), 300);
@@ -47,10 +46,7 @@ export function NodePublication({ metrics, t }: { metrics: string[]; t: T }) {
   // The rows, not only their ids: the selection outlives the page it was made on, and the confirmation of
   // "publish with server names" has to name every server it will make public.
   const [selected, setSelected] = useState<Map<string, AdminNodeRow>>(new Map());
-  const [editing, setEditing] = useState<EditState | null>(null);
-  const [busy, setBusy] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const [confirmation, setConfirmation] = useState<AdminNodeRow[] | null>(null);
 
   // Loading is "what is asked for has not been answered yet": paging, filtering and searching show it like a
   // reload does, and it cannot stay on (it was a flag only the reload set).
@@ -91,6 +87,22 @@ export function NodePublication({ metrics, t }: { metrics: string[]; t: T }) {
     if (!next.delete(row.serverId)) next.set(row.serverId, row);
     return next;
   });
+
+  return {
+    fieldId, q, setQ, query, filter, setFilter, page, setPage, selected, setSelected, data, loading,
+    error, reload, rows, totalPages, allSelected, exceedsLimit, lastSample, toggle,
+  };
+}
+
+export function NodePublication({ metrics, t }: { metrics: string[]; t: T }) {
+  const { addToast } = useToast();
+  const {
+    fieldId, q, setQ, query, filter, setFilter, page, setPage, selected, setSelected, data, loading,
+    error, reload, rows, totalPages, allSelected, exceedsLimit, lastSample, toggle,
+  } = usePublishedNodes(t);
+  const [editing, setEditing] = useState<EditState | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [confirmation, setConfirmation] = useState<AdminNodeRow[] | null>(null);
 
   const batch = async (action: "publish" | "publish_named" | "unpublish" | "maintenance_on" | "maintenance_off") => {
     const targets = action === "publish_named" ? confirmation : [...selected.values()];
