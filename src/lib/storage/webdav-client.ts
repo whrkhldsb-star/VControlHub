@@ -112,6 +112,132 @@ async function limited(response: Response, maxBytes: number): Promise<Buffer> {
 const array = (value: unknown): unknown[] => value === undefined ? [] : Array.isArray(value) ? value : [value];
 const object = (value: unknown): Record<string, unknown> => value !== null && typeof value === "object" ? value as Record<string, unknown> : {};
 
+function parsePropfind(
+  xml: string,
+  requestedUrl: URL,
+  rootPath: string,
+  path: string,
+  depth: "0" | "1",
+  requireResourceType: boolean,
+): WebDavEntry[] {
+  // Pre-count response elements before building a full DOM tree so a hostile
+  // WebDAV endpoint cannot materialize hundreds of thousands of objects in V8.
+  const responseTagMatches = xml.match(/<(?:[a-z0-9_-]+:)?response(?=[\s>/])/gi);
+  if (responseTagMatches && responseTagMatches.length > MAX_PROPFIND_ROWS) {
+    throw new BusinessError(t("backend.webdav.directoryTooLarge", { max: MAX_PROPFIND_ROWS }));
+  }
+  if (/<!DOCTYPE|<!ENTITY/i.test(xml) || XMLValidator.validate(xml) !== true) throw new BusinessError(apiCopy("apiCopy.invalid.webdav.xml.response.d22c80c4"));
+  const parsed = object(new XMLParser({ removeNSPrefix: true, parseTagValue: false, processEntities: true }).parse(xml));
+  if (!parsed.multistatus) throw new BusinessError(apiCopy("apiCopy.invalid.webdav.multistatus.response.d057cca7"));
+  const rows = array(object(parsed.multistatus).response);
+  if (rows.length > MAX_PROPFIND_ROWS) throw new BusinessError(t("backend.webdav.directoryTooLarge", { max: MAX_PROPFIND_ROWS }));
+  const entries: WebDavEntry[] = [];
+  for (const raw of rows) {
+    const row = object(raw);
+    const href = row.href;
+    if (typeof href !== "string") throw new BusinessError(apiCopy("apiCopy.invalid.webdav.response.path.9dd501dc"));
+    let decoded: string;
+    try {
+      const url = new URL(href, requestedUrl);
+      if (url.origin !== requestedUrl.origin || url.username || url.password || url.hash || url.search) throw new Error();
+      decoded = decodeURIComponent(url.pathname).replace(/\/+$/, "");
+      const decodedRoot = decodeURIComponent(rootPath);
+      if (decoded !== decodedRoot && !decoded.startsWith(decodedRoot + "/")) throw new Error();
+      decoded = segments(decoded.slice(decodedRoot.length)).join("/");
+    } catch { throw new BusinessError(apiCopy("apiCopy.webdav.response.path.exceeds.root.9350471c")); }
+    const requested = segments(path).join("/");
+    if (decoded !== requested && !(depth === "1" && decoded.startsWith(requested ? requested + "/" : "") && !decoded.slice(requested ? requested.length + 1 : 0).includes("/"))) throw new BusinessError(apiCopy("apiCopy.webdav.response.path.exceeds.requested.directory.c8322bb0"));
+    const props: Record<string, unknown> = {};
+    for (const item of array(row.propstat)) {
+      const block = object(item);
+      if (/^HTTP\/\S+ 2\d\d(?:\s|$)/.test(String(block.status))) Object.assign(props, object(block.prop));
+    }
+    if (!Object.keys(props).length) {
+      // A missing property is not a missing resource. Destructive callers
+      // may infer absence only from an explicit resource-level 404.
+      const reported = row.status ?? (requireResourceType ? undefined : object(array(row.propstat)[0]).status);
+      const status = Number(String(reported).match(/\s(\d{3})(?:\s|$)/)?.[1]);
+      throw new WebDavHttpError(Number.isInteger(status) && status >= 400 ? status : 502);
+    }
+    if (requireResourceType && !Object.hasOwn(props, "resourcetype")) throw new WebDavHttpError(502);
+    const rawLength = props.getcontentlength;
+    const size = rawLength == null || rawLength === "" ? null : Number(rawLength);
+    if (size !== null && (!/^\d+$/.test(String(rawLength)) || !Number.isSafeInteger(size))) {
+      throw new BusinessError(apiCopy("apiCopy.invalid.webdav.file.size.088f4b9f"));
+    }
+    // Only a single strong, quoted validator can identify a version for If-Match.
+    const etag = typeof props.getetag === "string" && /^"[!#-~]*"$/.test(props.getetag) ? props.getetag : undefined;
+    entries.push({ ...(etag ? { etag } : {}), relativePath: decoded, name: decoded.split("/").at(-1) ?? "", isDirectory: Object.hasOwn(object(props.resourcetype), "collection"), size, lastModifiedMs: Date.parse(String(props.getlastmodified)) || 0 });
+  }
+  return entries;
+}
+
+async function readWebDavStream(
+  response: Response,
+  range: { start: number; end: number } | undefined,
+  expectedSize: number | undefined,
+  etag: string | undefined,
+): Promise<ReadableStream<Uint8Array>> {
+  const reject = async () => { await response.body?.cancel().catch(() => undefined); throw new BusinessError(t("backend.webdav.rangeInvalid")); };
+  const receivedEtag = response.headers.get("etag");
+  if (etag && receivedEtag !== null && receivedEtag !== etag) return reject();
+  const encoding = response.headers.get("content-encoding");
+  if ((encoding && encoding.toLowerCase() !== "identity") || ![200, 206].includes(response.status)) return reject();
+  let skip = range?.start ?? 0;
+  let length = range ? range.end - range.start + 1 : expectedSize;
+  if (response.status === 206) {
+    const match = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(response.headers.get("content-range") ?? "");
+    if (!range || !match) return reject();
+    const [start, end, total] = match.slice(1).map(Number) as [number, number, number];
+    if (![start, end, total].every(Number.isSafeInteger) || start !== range.start || end !== range.end || total <= end || (expectedSize !== undefined && total !== expectedSize)) return reject();
+    skip = 0;
+  } else if (response.headers.has("content-range")) return reject();
+  const contentLength = response.headers.get("content-length");
+  const fullLength = response.status === 206 ? length : expectedSize;
+  if (contentLength !== null && (!/^\d+$/.test(contentLength) || !Number.isSafeInteger(Number(contentLength)) || (fullLength !== undefined && Number(contentLength) !== fullLength))) return reject();
+  if (length === undefined && contentLength !== null) length = Number(contentLength);
+  const reader = response.body?.getReader();
+  let stopped = false;
+  const finish = async (cancel = false) => {
+    if (stopped) return;
+    stopped = true;
+    try {
+      if (cancel) await reader?.cancel().catch(() => undefined);
+    } finally { reader?.releaseLock(); }
+  };
+  // 200 fallback skips locally with bounded memory and cancels as soon as
+  // the selection is complete. 206 must match both its headers and body.
+  const fallback = response.status === 200 && !!range;
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      if (stopped) return;
+      if (!reader) { if (length) controller.error(new BusinessError(t("backend.webdav.rangeTruncated"))); else controller.close(); return; }
+      try {
+        for (;;) {
+          const next = await reader.read();
+          if (stopped) return;
+          if (next.done) {
+            if (skip || (length !== undefined && length !== 0)) throw new BusinessError(t("backend.webdav.rangeTruncated"));
+            controller.close(); await finish(); return;
+          }
+          const discarded = Math.min(skip, next.value.length); skip -= discarded;
+          const bytes = next.value.subarray(discarded);
+          if (!fallback && length !== undefined && bytes.length > length) throw new BusinessError(t("backend.webdav.rangeOversized"));
+          const selected = length === undefined ? bytes : bytes.subarray(0, length);
+          if (length !== undefined) length -= selected.length;
+          if (selected.length) controller.enqueue(selected);
+          if (fallback && length === 0) { controller.close(); await finish(true); return; }
+          if (selected.length) return;
+        }
+      } catch (error) {
+        if (!stopped) controller.error(error instanceof BusinessError ? error : new BusinessError(apiCopy("apiCopy.webdav.stream.failed.53b785d4")));
+        await finish(true);
+      }
+    },
+    cancel() { return finish(true); },
+  });
+}
+
 export function createWebDavClient(node: WebDavStorageNode, dependencies: { transport?: WebDavTransport } = {}) {
   const config = resolveStorageWebDavCredentials(node);
   const endpoint = new URL(config.endpoint);
@@ -149,56 +275,7 @@ export function createWebDavClient(node: WebDavStorageNode, dependencies: { tran
     // Depth 0 stats a single entry; cap it at 256 KiB instead of buffering 32 MiB.
     const byteLimit = depth === "0" ? Math.min(XML_LIMIT, 256 * 1024) : XML_LIMIT;
     const xml = (await limited(response, byteLimit)).toString("utf8");
-    // Pre-count response elements before building a full DOM tree so a hostile
-    // WebDAV endpoint cannot materialize hundreds of thousands of objects in V8.
-    const responseTagMatches = xml.match(/<(?:[a-z0-9_-]+:)?response(?=[\s>/])/gi);
-    if (responseTagMatches && responseTagMatches.length > MAX_PROPFIND_ROWS) {
-      throw new BusinessError(t("backend.webdav.directoryTooLarge", { max: MAX_PROPFIND_ROWS }));
-    }
-    if (/<!DOCTYPE|<!ENTITY/i.test(xml) || XMLValidator.validate(xml) !== true) throw new BusinessError(apiCopy("apiCopy.invalid.webdav.xml.response.d22c80c4"));
-    const parsed = object(new XMLParser({ removeNSPrefix: true, parseTagValue: false, processEntities: true }).parse(xml));
-    if (!parsed.multistatus) throw new BusinessError(apiCopy("apiCopy.invalid.webdav.multistatus.response.d057cca7"));
-    const rows = array(object(parsed.multistatus).response);
-    if (rows.length > MAX_PROPFIND_ROWS) throw new BusinessError(t("backend.webdav.directoryTooLarge", { max: MAX_PROPFIND_ROWS }));
-    const entries: WebDavEntry[] = [];
-    for (const raw of rows) {
-      const row = object(raw);
-      const href = row.href;
-      if (typeof href !== "string") throw new BusinessError(apiCopy("apiCopy.invalid.webdav.response.path.9dd501dc"));
-      let decoded: string;
-      try {
-        const url = new URL(href, target(path));
-        if (url.origin !== endpoint.origin || url.username || url.password || url.hash || url.search) throw new Error();
-        decoded = decodeURIComponent(url.pathname).replace(/\/+$/, "");
-        const decodedRoot = decodeURIComponent(rootPath);
-        if (decoded !== decodedRoot && !decoded.startsWith(decodedRoot + "/")) throw new Error();
-        decoded = segments(decoded.slice(decodedRoot.length)).join("/");
-      } catch { throw new BusinessError(apiCopy("apiCopy.webdav.response.path.exceeds.root.9350471c")); }
-      const requested = segments(path).join("/");
-      if (decoded !== requested && !(depth === "1" && decoded.startsWith(requested ? requested + "/" : "") && !decoded.slice(requested ? requested.length + 1 : 0).includes("/"))) throw new BusinessError(apiCopy("apiCopy.webdav.response.path.exceeds.requested.directory.c8322bb0"));
-      const props: Record<string, unknown> = {};
-      for (const item of array(row.propstat)) {
-        const block = object(item);
-        if (/^HTTP\/\S+ 2\d\d(?:\s|$)/.test(String(block.status))) Object.assign(props, object(block.prop));
-      }
-      if (!Object.keys(props).length) {
-        // A missing property is not a missing resource. Destructive callers
-        // may infer absence only from an explicit resource-level 404.
-        const reported = row.status ?? (requireResourceType ? undefined : object(array(row.propstat)[0]).status);
-        const status = Number(String(reported).match(/\s(\d{3})(?:\s|$)/)?.[1]);
-        throw new WebDavHttpError(Number.isInteger(status) && status >= 400 ? status : 502);
-      }
-      if (requireResourceType && !Object.hasOwn(props, "resourcetype")) throw new WebDavHttpError(502);
-      const rawLength = props.getcontentlength;
-      const size = rawLength == null || rawLength === "" ? null : Number(rawLength);
-      if (size !== null && (!/^\d+$/.test(String(rawLength)) || !Number.isSafeInteger(size))) {
-        throw new BusinessError(apiCopy("apiCopy.invalid.webdav.file.size.088f4b9f"));
-      }
-      // Only a single strong, quoted validator can identify a version for If-Match.
-      const etag = typeof props.getetag === "string" && /^"[!#-~]*"$/.test(props.getetag) ? props.getetag : undefined;
-      entries.push({ ...(etag ? { etag } : {}), relativePath: decoded, name: decoded.split("/").at(-1) ?? "", isDirectory: Object.hasOwn(object(props.resourcetype), "collection"), size, lastModifiedMs: Date.parse(String(props.getlastmodified)) || 0 });
-    }
-    return entries;
+    return parsePropfind(xml, target(path), rootPath, path, depth, requireResourceType);
   }
   async function mutate(method: string, path: string, headers?: Record<string, string>, body?: Buffer | string | ReadableStream<Uint8Array>) {
     if (!segments(path).length) throw new ValidationError(apiCopy("apiCopy.cannot.mutate.webdav.root.path.88a93cad"));
@@ -243,64 +320,7 @@ export function createWebDavClient(node: WebDavStorageNode, dependencies: { tran
       if (range && (!Number.isSafeInteger(range.start) || !Number.isSafeInteger(range.end) || range.start < 0 || range.end < range.start || !Number.isSafeInteger(range.end + 1))) throw new ValidationError(t("backend.webdav.rangeInvalid"));
       if (expectedSize !== undefined && (!Number.isSafeInteger(expectedSize) || expectedSize < 0 || (range && range.end >= expectedSize))) throw new ValidationError(t("backend.webdav.rangeInvalid"));
       const response = await request("GET", path, { "Accept-Encoding": "identity", ...(etag ? { "If-Match": etag } : {}), ...(range ? { Range: `bytes=${range.start}-${range.end}` } : {}) });
-      const reject = async () => { await response.body?.cancel().catch(() => undefined); throw new BusinessError(t("backend.webdav.rangeInvalid")); };
-      const receivedEtag = response.headers.get("etag");
-      if (etag && receivedEtag !== null && receivedEtag !== etag) return reject();
-      const encoding = response.headers.get("content-encoding");
-      if ((encoding && encoding.toLowerCase() !== "identity") || ![200, 206].includes(response.status)) return reject();
-      let skip = range?.start ?? 0;
-      let length = range ? range.end - range.start + 1 : expectedSize;
-      if (response.status === 206) {
-        const match = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(response.headers.get("content-range") ?? "");
-        if (!range || !match) return reject();
-        const [start, end, total] = match.slice(1).map(Number) as [number, number, number];
-        if (![start, end, total].every(Number.isSafeInteger) || start !== range.start || end !== range.end || total <= end || (expectedSize !== undefined && total !== expectedSize)) return reject();
-        skip = 0;
-      } else if (response.headers.has("content-range")) return reject();
-      const contentLength = response.headers.get("content-length");
-      const fullLength = response.status === 206 ? length : expectedSize;
-      if (contentLength !== null && (!/^\d+$/.test(contentLength) || !Number.isSafeInteger(Number(contentLength)) || (fullLength !== undefined && Number(contentLength) !== fullLength))) return reject();
-      if (length === undefined && contentLength !== null) length = Number(contentLength);
-      const reader = response.body?.getReader();
-      let stopped = false;
-      const finish = async (cancel = false) => {
-        if (stopped) return;
-        stopped = true;
-        try {
-          if (cancel) await reader?.cancel().catch(() => undefined);
-        } finally { reader?.releaseLock(); }
-      };
-      // 200 fallback skips locally with bounded memory and cancels as soon as
-      // the selection is complete. 206 must match both its headers and body.
-      const fallback = response.status === 200 && !!range;
-      return new ReadableStream<Uint8Array>({
-        async pull(controller) {
-          if (stopped) return;
-          if (!reader) { if (length) controller.error(new BusinessError(t("backend.webdav.rangeTruncated"))); else controller.close(); return; }
-          try {
-            for (;;) {
-              const next = await reader.read();
-              if (stopped) return;
-              if (next.done) {
-                if (skip || (length !== undefined && length !== 0)) throw new BusinessError(t("backend.webdav.rangeTruncated"));
-                controller.close(); await finish(); return;
-              }
-              const discarded = Math.min(skip, next.value.length); skip -= discarded;
-              const bytes = next.value.subarray(discarded);
-              if (!fallback && length !== undefined && bytes.length > length) throw new BusinessError(t("backend.webdav.rangeOversized"));
-              const selected = length === undefined ? bytes : bytes.subarray(0, length);
-              if (length !== undefined) length -= selected.length;
-              if (selected.length) controller.enqueue(selected);
-              if (fallback && length === 0) { controller.close(); await finish(true); return; }
-              if (selected.length) return;
-            }
-          } catch (error) {
-            if (!stopped) controller.error(error instanceof BusinessError ? error : new BusinessError(apiCopy("apiCopy.webdav.stream.failed.53b785d4")));
-            await finish(true);
-          }
-        },
-        cancel() { return finish(true); },
-      });
+      return readWebDavStream(response, range, expectedSize, etag);
     },
     async write(path: string, content: string | Buffer): Promise<{ byteSize: number }> { const body = Buffer.isBuffer(content) ? content : Buffer.from(content); await mutate("PUT", path, { "Content-Type": "application/octet-stream" }, body); return { byteSize: body.length }; },
     async writeStream(path: string, content: ReadableStream<Uint8Array>, size: number): Promise<void> {
