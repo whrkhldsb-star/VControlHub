@@ -9,7 +9,9 @@ NODE_BIN="$(command -v node)"
 
 [ -x "${NODE_BIN}" ] || { echo "node executable not found" >&2; exit 1; }
 
-bash -n "${ROOT}"/deploy/*.sh "${ROOT}"/deploy/lib/*.sh "${ROOT}"/scripts/*.sh "${ROOT}/docker-entrypoint.sh"
+for script in "${ROOT}"/*.sh "${ROOT}"/deploy/*.sh "${ROOT}"/deploy/lib/*.sh "${ROOT}"/scripts/*.sh; do
+  bash -n "${script}"
+done
 
 # Every unit as the installer and the upgrade render it for an installation with the usual values: an upgrade stops
 # before it changes anything when systemd refuses one of them.
