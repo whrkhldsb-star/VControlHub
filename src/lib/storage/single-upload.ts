@@ -47,7 +47,7 @@ function isUploadLike(value: unknown): value is UploadLike {
   );
 }
 
-export async function uploadStorageFile(
+async function prepareStorageUpload(
   formData: FormData,
   session: SessionPayload,
   locale: Locale,
@@ -59,7 +59,6 @@ export async function uploadStorageFile(
   // "fail": the caller believes the name is free. A file that is there after all is not replaced without
   // being asked about; the caller sends the upload again without it once the person chose to replace.
   const refuseExisting = String(formData.get("ifExists") ?? "") === "fail";
-  const targetExists = () => storageResult({ error: t("backend.storageHardening.upload.targetExists", { path: `/${normalizedUploadPath.ok ? normalizedUploadPath.path : relativePath}` }), code: "CONFLICT", targetExists: true }, 409);
 
   if (!storageNodeId) {
     return storageResult({ error: t("api.storage.missingStorageNodeId", locale) }, 400);
@@ -144,6 +143,21 @@ export async function uploadStorageFile(
       size: fileBuffer.byteLength,
     }, 413);
   }
+  return { storageNodeId, storageNode, transport, normalizedRelativePath, absolutePath, remotePath, fileBuffer, file, refuseExisting };
+}
+
+export async function uploadStorageFile(
+  formData: FormData,
+  session: SessionPayload,
+  locale: Locale,
+  maxUploadBytes: number,
+) {
+  const prepared = await prepareStorageUpload(formData, session, locale, maxUploadBytes);
+  if ("status" in prepared) return prepared;
+  const { storageNodeId, storageNode, transport, normalizedRelativePath, absolutePath, fileBuffer, file, refuseExisting } = prepared;
+  let { remotePath } = prepared;
+  const targetExists = () => storageResult({ error: t("backend.storageHardening.upload.targetExists", { path: `/${normalizedRelativePath}` }), code: "CONFLICT", targetExists: true }, 409);
+
   // Always charge quota against the real body length — never trust client-declared size.
   // Acquire quota admission and path overwrite lock on ONE connection.
   const byteSize = fileBuffer.byteLength;

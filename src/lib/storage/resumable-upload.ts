@@ -109,13 +109,7 @@ function isRefusedLocalWrite(error: unknown): boolean {
   return typeof code === "string" && REFUSED_LOCAL_WRITE_CODES.has(code);
 }
 
-export async function completeStorageFileUpload(params: {
-  sessionId: string;
-  session: SessionPayload;
-}): Promise<CompleteStorageUploadResult> {
-  const { sessionId, session } = params;
-
-  let lease: FinalizationLease | undefined;
+async function prepareStorageFinalization(sessionId: string, session: SessionPayload) {
   const where = {
     id: sessionId,
     userId: session.userId,
@@ -182,12 +176,7 @@ export async function completeStorageFileUpload(params: {
     throw new ForbiddenError(storageAccessDeniedCopy(permitted.reason));
   }
 
-  let access: Awaited<ReturnType<typeof lockStorageWriteAccess>> | null = null;
-  let releaseFinalization: (() => void) | undefined;
-  let assembledPath: string | undefined;
-  let agentStaging = false;
-  try {
-  let storageNode = await getStorageFileNode(existing.storageNodeId, session);
+  const storageNode = await getStorageFileNode(existing.storageNodeId, session);
   if (!storageNode || !isStorageDriverName(storageNode.driver)) {
     throw new ValidationError(t("backend.storage.uploadNotSupported"));
   }
@@ -199,149 +188,163 @@ export async function completeStorageFileUpload(params: {
     }
     throw error;
   });
+  return { where, existing, storageNodeId: existing.storageNodeId, byteSize, normalizedRelativePath };
+}
 
-  releaseFinalization = acquireFinalizationSlot(session.userId, existing.storageNodeId);
+export async function completeStorageFileUpload(params: {
+  sessionId: string;
+  session: SessionPayload;
+}): Promise<CompleteStorageUploadResult> {
+  const { sessionId, session } = params;
+  const { where, existing, storageNodeId, byteSize, normalizedRelativePath } = await prepareStorageFinalization(sessionId, session);
+
+  let lease: FinalizationLease | undefined;
+  let access: Awaited<ReturnType<typeof lockStorageWriteAccess>> | null = null;
+  let releaseFinalization: (() => void) | undefined;
+  let assembledPath: string | undefined;
+  let agentStaging = false;
   try {
-    lease = await beginUploadFinalization(sessionId, session.userId, existing.teamId ?? null);
-  } catch (error) {
-    // Another process can claim the same session between our read and the fenced update.
-    if (error instanceof ConflictError) {
-      const latest = await prisma.mediaUploadSession.findFirst({
-        where, select: { status: true, finalizationLeaseUntil: true, recoveryRequired: true },
-      });
-      if (latest) checkFinalizationStatus(latest);
+    releaseFinalization = acquireFinalizationSlot(session.userId, storageNodeId);
+    try {
+      lease = await beginUploadFinalization(sessionId, session.userId, existing.teamId ?? null);
+    } catch (error) {
+      // Another process can claim the same session between our read and the fenced update.
+      if (error instanceof ConflictError) {
+        const latest = await prisma.mediaUploadSession.findFirst({
+          where, select: { status: true, finalizationLeaseUntil: true, recoveryRequired: true },
+        });
+        if (latest) checkFinalizationStatus(latest);
+      }
+      throw error;
     }
-    throw error;
-  }
-  const assembled = await assembleMediaUploadToFile(sessionId, session.userId);
-  assembledPath = assembled.path;
+    const assembled = await assembleMediaUploadToFile(sessionId, session.userId);
+    assembledPath = assembled.path;
 
-  // One connection serializes quota admission and publication of this path.
-  access = await lockStorageWriteAccess({
-    session,
-    storageNodeId: existing.storageNodeId,
-    relativePath: normalizedRelativePath,
-    operation: "write",
-    writeBytes: byteSize,
-  });
-  if (!access.allowed) {
-    throw new ForbiddenError(storageAccessDeniedCopy(access.reason));
-  }
-  const guard = access;
-  // The root edit holds the exclusive ancestor lock. Re-read the node after acquisition.
-  storageNode = await getStorageFileNode(existing.storageNodeId, session);
-  if (!storageNode || !isStorageDriverName(storageNode.driver)) throw new ConflictError(t("backend.storage.editableFileChangedOnDisk"));
-  const capabilities = storageDriverCapabilities[storageNode.driver];
-  const targetNode = { ...storageNode, expectedRoot: storageNode.agentFileShare?.rootIdentity ?? undefined };
-  const journal = existing.recoveryMetadata;
-  const binding = isRecord(journal) && journal.storageTarget;
-  const refuseExisting = isRecord(journal) && journal.refuseExisting === true;
-  const caseInsensitive = isCaseInsensitiveStorageNode(storageNode);
-  let current = await captureUploadTarget(storageNode, normalizedRelativePath);
-  // Init bound the target without a file of that name in the recycle bin: that one steps aside now. Anything
-  // else that appeared there since still fails the comparison below.
-  if (isRecord(binding) && binding.version === null && current.version !== null) {
-    await assertNotRecycled(existing.storageNodeId, normalizedRelativePath, "create", storageNode.driver, caseInsensitive, guard.assertHeld);
-    current = await captureUploadTarget(storageNode, normalizedRelativePath);
-  }
-  if (refuseExisting && current.version !== null) throw targetExists(normalizedRelativePath);
-  if (!isRecord(binding) || binding.root !== current.root || binding.version !== current.version) {
-    throw new ConflictError(t("backend.storage.editableFileChangedOnDisk"));
-  }
-  // Snapshot existing body before overwrite when index already exists.
-  const targetNodeId = existing.storageNodeId;
-  const findIndexedEntry = () => prisma.fileEntry.findFirst({
-    where: {
-      storageNodeId: targetNodeId,
-      relativePath: pathEquals(normalizedRelativePath, caseInsensitive),
-    },
-    select: { id: true, entryType: true, isDeleted: true, updatedAt: true },
-  });
-  const existingEntry = await findIndexedEntry();
-  guard.assertHeld();
-  if (refuseExisting && existingEntry) throw targetExists(normalizedRelativePath);
-  // A recycled folder above the target refuses it; a stale row an old directory sync left is let go.
-  await assertNotRecycled(existing.storageNodeId, normalizedRelativePath, "create", storageNode.driver, caseInsensitive, guard.assertHeld);
-  await assertCanonicalWritePath(existing.storageNodeId, normalizedRelativePath, storageNode.driver, caseInsensitive);
-  // The upload would replace a folder, and for WebDAV (MOVE with Overwrite) that deletes everything in it.
-  // Refused before anything is written, so the session stays a plain failure the user can fix and retry.
-  // The weak-stat version probe already checks the kind on the canonical remote path.
-  if (existingEntry?.entryType === "DIRECTORY" || (capabilities.versionStrength !== "weak-stat" &&
-      (await statBackingObject({ storageNode: targetNode, relativePath: normalizedRelativePath }))?.isDirectory)) {
-    throw new ConflictError(t("backend.storage.targetIsDirectory"));
-  }
-  if (existingEntry && existingEntry.updatedAt >= existing.createdAt) {
-    throw new ConflictError(t("backend.storage.pathAlreadyExists", { path: normalizedRelativePath }));
-  }
-  if (existingEntry) {
-    guard.assertHeld();
-    await snapshotFileVersionBeforeOverwrite({
-      assertHeld: guard.assertHeld,
-      fileEntryId: existingEntry.id,
-      userId: session.userId,
-      reason: "UPLOAD",
-      note: "Before resumable upload overwrite",
+    // One connection serializes quota admission and publication of this path.
+    access = await lockStorageWriteAccess({
+      session,
+      storageNodeId,
+      relativePath: normalizedRelativePath,
+      operation: "write",
+      writeBytes: byteSize,
     });
-  }
+    if (!access.allowed) {
+      throw new ForbiddenError(storageAccessDeniedCopy(access.reason));
+    }
+    const guard = access;
+    // The root edit holds the exclusive ancestor lock. Re-read the node after acquisition.
+    const storageNode = await getStorageFileNode(storageNodeId, session);
+    if (!storageNode || !isStorageDriverName(storageNode.driver)) throw new ConflictError(t("backend.storage.editableFileChangedOnDisk"));
+    const capabilities = storageDriverCapabilities[storageNode.driver];
+    const targetNode = { ...storageNode, expectedRoot: storageNode.agentFileShare?.rootIdentity ?? undefined };
+    const journal = existing.recoveryMetadata;
+    const binding = isRecord(journal) && journal.storageTarget;
+    const refuseExisting = isRecord(journal) && journal.refuseExisting === true;
+    const caseInsensitive = isCaseInsensitiveStorageNode(storageNode);
+    let current = await captureUploadTarget(storageNode, normalizedRelativePath);
+    // Init bound the target without a file of that name in the recycle bin: that one steps aside now. Anything
+    // else that appeared there since still fails the comparison below.
+    if (isRecord(binding) && binding.version === null && current.version !== null) {
+      await assertNotRecycled(storageNodeId, normalizedRelativePath, "create", storageNode.driver, caseInsensitive, guard.assertHeld);
+      current = await captureUploadTarget(storageNode, normalizedRelativePath);
+    }
+    if (refuseExisting && current.version !== null) throw targetExists(normalizedRelativePath);
+    if (!isRecord(binding) || binding.root !== current.root || binding.version !== current.version) {
+      throw new ConflictError(t("backend.storage.editableFileChangedOnDisk"));
+    }
+    // Snapshot existing body before overwrite when index already exists.
+    const findIndexedEntry = () => prisma.fileEntry.findFirst({
+      where: {
+        storageNodeId,
+        relativePath: pathEquals(normalizedRelativePath, caseInsensitive),
+      },
+      select: { id: true, entryType: true, isDeleted: true, updatedAt: true },
+    });
+    const existingEntry = await findIndexedEntry();
+    guard.assertHeld();
+    if (refuseExisting && existingEntry) throw targetExists(normalizedRelativePath);
+    // A recycled folder above the target refuses it; a stale row an old directory sync left is let go.
+    await assertNotRecycled(storageNodeId, normalizedRelativePath, "create", storageNode.driver, caseInsensitive, guard.assertHeld);
+    await assertCanonicalWritePath(storageNodeId, normalizedRelativePath, storageNode.driver, caseInsensitive);
+    // The upload would replace a folder, and for WebDAV (MOVE with Overwrite) that deletes everything in it.
+    // Refused before anything is written, so the session stays a plain failure the user can fix and retry.
+    // The weak-stat version probe already checks the kind on the canonical remote path.
+    if (existingEntry?.entryType === "DIRECTORY" || (capabilities.versionStrength !== "weak-stat" &&
+        (await statBackingObject({ storageNode: targetNode, relativePath: normalizedRelativePath }))?.isDirectory)) {
+      throw new ConflictError(t("backend.storage.targetIsDirectory"));
+    }
+    if (existingEntry && existingEntry.updatedAt >= existing.createdAt) {
+      throw new ConflictError(t("backend.storage.pathAlreadyExists", { path: normalizedRelativePath }));
+    }
+    if (existingEntry) {
+      guard.assertHeld();
+      await snapshotFileVersionBeforeOverwrite({
+        assertHeld: guard.assertHeld,
+        fileEntryId: existingEntry.id,
+        userId: session.userId,
+        reason: "UPLOAD",
+        note: "Before resumable upload overwrite",
+      });
+    }
 
-  if (assembled.size !== byteSize) throw new ValidationError(t("backend.storage.assembledSizeChanged"));
-  let storageVersion: string | null = null;
-  const activeLease = lease;
-  let published = false;
-  const beforePublish = async () => {
+    if (assembled.size !== byteSize) throw new ValidationError(t("backend.storage.assembledSizeChanged"));
+    let storageVersion: string | null = null;
+    const activeLease = lease;
+    let published = false;
+    const beforePublish = async () => {
+      guard.assertHeld();
+      if (refuseExisting && await findIndexedEntry()) throw targetExists(normalizedRelativePath);
+      guard.assertHeld();
+      // Keep the original binding if ownership is lost while journalling and
+      // the same session returns to UPLOADING.
+      await activeLease.beforeWrite({
+        kind: "storage", storageNodeId, relativePath: normalizedRelativePath,
+        checksum: assembled.checksum, size: assembled.size, storageTarget: current, refuseExisting,
+      });
+      guard.assertHeld();
+    };
     guard.assertHeld();
-    if (refuseExisting && await findIndexedEntry()) throw targetExists(normalizedRelativePath);
-    guard.assertHeld();
-    // Keep the original binding if ownership is lost while journalling and
-    // the same session returns to UPLOADING.
-    await activeLease.beforeWrite({
-      kind: "storage", storageNodeId: targetNodeId, relativePath: normalizedRelativePath,
-      checksum: assembled.checksum, size: assembled.size, storageTarget: current, refuseExisting,
-    });
-    guard.assertHeld();
-  };
-  guard.assertHeld();
-  try {
-    await writeStorageFileFromLocalPath(targetNode, normalizedRelativePath, assembled.path, {
-      guard,
-      onPublished: () => { published = true; },
-      expectedVersion: current.version,
-      checksum: assembled.checksum, beforePublish, onVersion: version => { storageVersion = version; },
-    });
-  } catch (error) {
-    agentStaging = capabilities.recovery === "resume-chunks";
-    // Only a synchronous publication gate can throw the lock's exact reason.
-    // A transport error after handoff may conceal a successful remote write.
-    const refusedByGuard = guard.signal.aborted && error === guard.signal.reason;
-    const localConflict = error instanceof ConflictError && !(isRecord(error.details) && error.details.recoveryRequired);
-    const refusedLocally = capabilities.transport === "filesystem" && (isRefusedLocalWrite(error) || localConflict);
-    if (!published && (refusedByGuard || refusedLocally)) activeLease.writeRefused();
-    throw error;
-  }
+    try {
+      await writeStorageFileFromLocalPath(targetNode, normalizedRelativePath, assembled.path, {
+        guard,
+        onPublished: () => { published = true; },
+        expectedVersion: current.version,
+        checksum: assembled.checksum, beforePublish, onVersion: version => { storageVersion = version; },
+      });
+    } catch (error) {
+      agentStaging = capabilities.recovery === "resume-chunks";
+      // Only a synchronous publication gate can throw the lock's exact reason.
+      // A transport error after handoff may conceal a successful remote write.
+      const refusedByGuard = guard.signal.aborted && error === guard.signal.reason;
+      const localConflict = error instanceof ConflictError && !(isRecord(error.details) && error.details.recoveryRequired);
+      const refusedLocally = capabilities.transport === "filesystem" && (isRefusedLocalWrite(error) || localConflict);
+      if (!published && (refusedByGuard || refusedLocally)) activeLease.writeRefused();
+      throw error;
+    }
 
-  guard.assertHeld();
-  await activeLease.assertActive();
-  const finalizationToken = activeLease.token;
-  const view = await prisma.$transaction(async (tx) => {
-    const target = { storageNodeId: existing.storageNodeId!, relativePath: normalizedRelativePath };
     guard.assertHeld();
-    await indexPublishedFile(tx, {
-      ...target, occupant: existingEntry ? { id: existingEntry.id, updatedAt: existingEntry.updatedAt } : undefined,
-      size: byteSize, mimeType: existing.mimeType || null, content: { checksum: assembled.checksum, version: storageVersion },
+    await activeLease.assertActive();
+    const finalizationToken = activeLease.token;
+    const view = await prisma.$transaction(async (tx) => {
+      const target = { storageNodeId, relativePath: normalizedRelativePath };
+      guard.assertHeld();
+      await indexPublishedFile(tx, {
+        ...target, occupant: existingEntry ? { id: existingEntry.id, updatedAt: existingEntry.updatedAt } : undefined,
+        size: byteSize, mimeType: existing.mimeType || null, content: { checksum: assembled.checksum, version: storageVersion },
+      });
+      guard.assertHeld();
+      const completed = await completeMediaUploadSession({ sessionId, userId: session.userId, checksum: assembled.checksum, allowedStatuses: ["FINALIZING"], finalizationToken, transaction: tx });
+      guard.assertHeld();
+      return completed;
     });
-    guard.assertHeld();
-    const completed = await completeMediaUploadSession({ sessionId, userId: session.userId, checksum: assembled.checksum, allowedStatuses: ["FINALIZING"], finalizationToken, transaction: tx });
-    guard.assertHeld();
-    return completed;
-  });
-  await cleanupMediaUploadTempDir(sessionId).catch((error) => logError("storage-upload:cleanup-failed", error));
+    await cleanupMediaUploadTempDir(sessionId).catch((error) => logError("storage-upload:cleanup-failed", error));
 
-  return {
-    session: view,
-    relativePath: normalizedRelativePath,
-    size: byteSize,
-    storageNodeId: existing.storageNodeId,
-  };
+    return {
+      session: view,
+      relativePath: normalizedRelativePath,
+      size: byteSize,
+      storageNodeId,
+    };
   } catch (error) {
     const lost = access?.allowed && access.signal.aborted;
     if (lease && assembledPath && (!access || lost || agentStaging) && await lease.resumeBeforePublication()) {
