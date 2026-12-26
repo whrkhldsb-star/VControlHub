@@ -333,14 +333,13 @@
     "size.oversizedFiles": {
       "title": "production src/ files over 500 lines (splits must reduce oversized LOC)",
       "gate": "capped",
-      "value": 20,
+      "value": 19,
       "items": {
         "src/app/ai/ai-hosted-action-utils.ts": 504,
         "src/components/ssh-terminal-panel.tsx": 554,
         "src/components/ui-primitives.tsx": 582,
         "src/lib/ai/hosted-config-change.ts": 629,
         "src/lib/ai/hosted-disclosure.ts": 545,
-        "src/lib/alert/service.ts": 592,
         "src/lib/backup/service-runtime.ts": 534,
         "src/lib/command/approval-policy-overrides-service.ts": 573,
         "src/lib/command/approval-policy.ts": 561,
