@@ -19,21 +19,7 @@ import { findStorageDriverCapabilities, isStorageDriverName } from "@/lib/storag
 import { UploadQueueItems, useStorageUploads } from "./storage-upload-provider";
 import { readDroppedFiles } from "./storage-drop-files";
 
-export function FileUploadDropzone({
-  nodes,
-  initialNodeId,
-  uploadDir,
-  initialRelativeDir = "",
-  title,
-  description,
-  submitLabel,
-  pathLabel,
-  allowNodeSelection = true,
-  embedded = false,
-  pendingFiles,
-  onPendingFilesUsed,
-  onUploadComplete,
-}: {
+type DropzoneProps = {
   nodes: StorageUploadNode[];
   initialNodeId?: string;
   uploadDir?: string;
@@ -55,7 +41,9 @@ export function FileUploadDropzone({
     relativePath?: string;
     size?: number;
   }) => void;
-}) {
+};
+
+function useDropzoneUploads({ initialNodeId, nodes, uploadDir, initialRelativeDir = "", onUploadComplete }: DropzoneProps) {
   const router = useRouter();
   const { t } = useI18n();
   const queue = useStorageUploads();
@@ -178,6 +166,25 @@ export function FileUploadDropzone({
       });
     }
   }
+
+  return {
+    t, queue, inputRef, directoryInputRef, selectedNodeId, setSelectedNodeId, setRelativeDir,
+    dragActive, setDragActive, message, setMessage, ids, effectiveRelativeDir, uploadEnabled,
+    uploadFiles,
+  };
+}
+
+export function FileUploadDropzone(props: DropzoneProps) {
+  const {
+    title, description, submitLabel, pathLabel, allowNodeSelection = true, embedded = false,
+    pendingFiles, onPendingFilesUsed, nodes, uploadDir,
+  } = props;
+  const {
+    t, queue, inputRef, directoryInputRef, selectedNodeId, setSelectedNodeId, setRelativeDir,
+    dragActive, setDragActive, message, setMessage, ids, effectiveRelativeDir, uploadEnabled,
+    uploadFiles,
+  } = useDropzoneUploads(props);
+
   return (
     <section className={embedded ? "" : "border-t border-[var(--border)] py-6"}>
       {!embedded ? (

@@ -18,7 +18,7 @@ import { SyncJobEditFields, SyncJobForm, useSyncJobDraft } from "./bidirectional
 import { SyncJobList } from "./bidirectional-sync/sync-job-list";
 import { SyncPreviewDialog } from "./bidirectional-sync/sync-preview-dialog";
 
-export function BidirectionalSyncPanel({ servers, canManage }: { canManage: boolean; servers: ServerOption[] }) {
+function useSyncJobManager(servers: ServerOption[]) {
   const { t, endpoint } = useSyncJobLabels();
   // One job action at a time; its refusal is said above the list (an edit's, in the edit dialog).
   const { run, busyKey: busyId, error: actionError, setError: setActionError } = useAsyncAction();
@@ -55,6 +55,7 @@ export function BidirectionalSyncPanel({ servers, canManage }: { canManage: bool
     && reportJob.lastSyncAt === report.job.lastSyncAt && reportJob.lastSyncResult === report.job.lastSyncResult
     && reportJob.sourcePath === report.job.sourcePath && reportJob.targetPath === report.job.targetPath
     && reportJob.syncType === report.job.syncType;
+  const currentReport = reportCurrent ? report.data : null;
   const error = actionError ?? loadError;
 
   const createJob = async (confirmedDelete = false) => {
@@ -122,15 +123,6 @@ export function BidirectionalSyncPanel({ servers, canManage }: { canManage: bool
     void runJob(job.id);
   };
 
-  /** What a run would copy and delete, read from both servers; nothing is written on either. */
-  const openPreview = async (job: SyncJobRow) => {
-    await run(`pre-${job.id}`, async () => {
-      const data = await api.post<SyncPreview>(`/api/sync-jobs/${job.id}/run?preview=1&rehearse=1`);
-      setPreview({ job, data });
-    }, { fallback: t("filesPage.syncJobs.previewFailed") });
-  };
-
-  /** Ask the run to stop. The runner ends the transfer and cleans up; the list shows it a few seconds later. */
   const cancelJob = async (id: string) => {
     await run(`cancel-${id}`, async () => {
       await api.patch(`/api/sync-jobs/${id}`, { action: "cancel" });
@@ -198,6 +190,33 @@ export function BidirectionalSyncPanel({ servers, canManage }: { canManage: bool
     setPendingDestructive(null);
   };
 
+  return {
+    t, endpoint, run, busyId, pendingDelete, setPendingDelete, pendingDestructive,
+    setPendingDestructive, pendingCancel, setPendingCancel, editing, setEditing, editError, draft,
+    sameEndpoint, targetPath, report, setReport, preview, setPreview, pages, setPages, cursor, data,
+    loading, load, jobs, currentReport, error, createJob, runJob, requestRun, cancelJob, openEdit,
+    editMirror, editDeletes, editTarget, editSameEndpoint, saveEdit,
+  };
+}
+
+export function BidirectionalSyncPanel({ servers, canManage }: { canManage: boolean; servers: ServerOption[] }) {
+  const {
+    t, endpoint, run, busyId, pendingDelete, setPendingDelete, pendingDestructive,
+    setPendingDestructive, pendingCancel, setPendingCancel, editing, setEditing, editError, draft,
+    sameEndpoint, targetPath, report, setReport, preview, setPreview, pages, setPages, cursor, data,
+    loading, load, jobs, currentReport, error, createJob, runJob, requestRun, cancelJob, openEdit,
+    editMirror, editDeletes, editTarget, editSameEndpoint, saveEdit,
+  } = useSyncJobManager(servers);
+
+  /** What a run would copy and delete, read from both servers; nothing is written on either. */
+  const openPreview = async (job: SyncJobRow) => {
+    await run(`pre-${job.id}`, async () => {
+      const data = await api.post<SyncPreview>(`/api/sync-jobs/${job.id}/run?preview=1&rehearse=1`);
+      setPreview({ job, data });
+    }, { fallback: t("filesPage.syncJobs.previewFailed") });
+  };
+
+  /** Ask the run to stop. The runner ends the transfer and cleans up; the list shows it a few seconds later. */
   const patchSchedule = async (id: string, next: string) => {
     await run(`sch-${id}`, async () => {
       await api.patch(`/api/sync-jobs/${id}`, { schedule: next === "manual" ? null : next });
@@ -249,7 +268,7 @@ export function BidirectionalSyncPanel({ servers, canManage }: { canManage: bool
         busyId={busyId}
         canManage={canManage}
         reportJobId={report?.job.id ?? null}
-        report={reportCurrent ? report.data : null}
+        report={currentReport}
         patchSchedule={patchSchedule}
         openReport={openReport}
         requestRun={requestRun}
