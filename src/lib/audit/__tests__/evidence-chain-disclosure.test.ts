@@ -46,6 +46,7 @@ const h = vi.hoisted(() => {
   };
 });
 
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/lib/db", () => ({ prisma: h.db, isUniqueViolation: () => false }));
 vi.mock("@/lib/notification/bus", () => ({ getNotificationBus: () => ({ publish: h.publish }) }));
 vi.mock("@/lib/auth/api-session", () => ({ getApiSession: h.getApiSession }));

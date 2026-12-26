@@ -6,6 +6,7 @@ import { ServerTargetPicker, type ServerTarget } from "@/components/command/serv
 import { DirectCommandComposer } from "@/components/command/direct-command-composer";
 
 const load = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/components/command/inventory-actions", () => ({ loadServerOperationTargets: load }));
 vi.mock("@/lib/http/api-client", () => ({ api: { post: vi.fn(async () => ({ preview: { riskLevel: "low", riskReasons: [], denylisted: false, requiresApproval: false } })) } }));
 

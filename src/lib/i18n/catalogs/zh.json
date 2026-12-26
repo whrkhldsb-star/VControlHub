@@ -3439,6 +3439,7 @@
   "commandsPage.unavailableTargets": "{count} 台暂不可用",
   "commandsPage.receipt": "命令提交回执",
   "commandsPage.new": "编写另一条命令",
+  "commandsPage.revise": "基于此命令修改",
   "commandsPage.openRequest": "查看请求详情",
   "commandsPage.openTasks": "查看运维任务",
   "commandsPage.templateSaved": "模板已保存。",

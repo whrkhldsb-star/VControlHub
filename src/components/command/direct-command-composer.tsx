@@ -7,6 +7,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { EmptyState } from "@/components/page-shell";
 import { EditorSnippetPicker, homogeneousTargetOs } from "@/components/snippet-picker";
 import { Badge, Notice } from "@/components/ui-primitives";
+import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { WindowsCommandHint } from "@/components/windows-command-hint";
 import { riskReasonKey } from "@/lib/command/risk-level";
 import { commandStatusTone } from "@/lib/command/status-tone";
@@ -66,34 +67,57 @@ type Receipt = { id: string; status: string; riskLevel: string; targets: unknown
   results?: CommandTargetDetail[] };
 type Template = { name: string; description?: string; command: string };
 
-function ReceiptFollowing({ receiptId, setReceipt }: {
-  receiptId: string;
-  setReceipt: Dispatch<SetStateAction<Receipt | null>>;
+function ReceiptStatus({ initial, canReadRequests, canReadTasks }: {
+  initial: Receipt;
+  canReadRequests?: boolean;
+  canReadTasks?: boolean;
 }) {
   const { t } = useI18n();
+  const [receipt, setReceipt] = useState(initial);
+  const { id, status, riskLevel } = receipt;
+  const following = canReadRequests && !receipt.followingEnded && RECEIPT_IN_FLIGHT.has(status);
   const polls = useRef(0);
   useResourcePolling({
-    key: receiptId,
+    key: following ? id : null,
     // The dispatch response already gave the first status.
     initialData: null,
     intervalSeconds: 3,
     fetcher: (signal) => {
       if (++polls.current > RECEIPT_POLL_LIMIT) return Promise.resolve(null);
       return api.get<{ command: { status: string; commandHidden?: boolean; targets?: CommandTargetDetail[] } }>(
-        `/api/commands/${encodeURIComponent(receiptId)}`, { signal },
+        `/api/commands/${encodeURIComponent(id)}`, { signal },
       );
     },
     onSuccess: (answer) => {
       const latest = answer?.command;
       if (answer && !latest?.status) return;
       setReceipt((current) => {
-        if (current?.id !== receiptId) return current;
         if (!latest) return { ...current, followingEnded: true };
         return { ...current, status: latest.status, results: latest.commandHidden ? undefined : latest.targets };
       });
     },
   });
-  return <p className="text-xs text-[var(--text-muted)]">{t("commandsPage.receiptFollowing")}</p>;
+  const awaitingRun = status === "PENDING_APPROVAL" || status === "REJECTED";
+  const results = !awaitingRun && receipt.results?.length ? receipt.results : null;
+  return (
+    <>
+      <h2 className="ui-title-section">{t("commandsPage.receipt")}</h2>
+      {status === "PENDING_APPROVAL" && <p>{t("serversPage.command.approvalSuccess")}</p>}
+      {["APPROVED", "RUNNING"].includes(status) && <p>{t("serversPage.command.success")}</p>}
+      <p className="flex flex-wrap items-center gap-2">
+        <StatusBadge data-receipt-status={status} tone={commandStatusTone(status)}>{getDomainStatusLabel(t, status)}</StatusBadge>
+        {riskLevel && <Badge>{t("requestsPage.card.risk", { risk: t(`aiPage.risk.${riskLevel.toLowerCase()}`) })}</Badge>}
+        {!results && <span className="text-sm">{t("commandsPage.targetCount", { count: receipt.targets.length })}</span>}
+      </p>
+      {results && <CommandTargetResults targets={results} />}
+      {following && <p className="text-xs text-[var(--text-muted)]">{t("commandsPage.receiptFollowing")}</p>}
+      <div className="flex flex-wrap gap-2">
+        {canReadRequests && !results && !awaitingRun && <CommandOutputButton commandRequestId={id} canCreateCommands size="md" />}
+        {canReadRequests && <ButtonLink href={commandRequestHref(id)}>{t("commandsPage.openRequest")}</ButtonLink>}
+        {canReadTasks && <ButtonLink variant="secondary" href="/operation-tasks">{t("commandsPage.openTasks")}</ButtonLink>}
+      </div>
+    </>
+  );
 }
 
 function LocalCommandTargets({ servers, selected, preselected = [], setSelected, canAddServers }: {
@@ -156,6 +180,7 @@ export function DirectCommandComposer({ servers, allowDirectExecution, remoteTar
   const [command, setCommand] = useState(initial?.command ?? "");
   const [title, setTitle] = useState(initial?.title ?? "");
   const [reason, setReason] = useState(initial?.reason ?? "");
+  const [originalText, setOriginalText] = useState(() => ({ command, title, reason }));
   const [variables, setVariables] = useState<Record<string, string>>({});
   const names = initial?.fromSnippet ? extractSnippetVariables(command).filter(n => !n.startsWith(".")) : [];
   const complete = names.every(n => Object.hasOwn(variables, n) && variables[n]?.trim());
@@ -196,6 +221,12 @@ export function DirectCommandComposer({ servers, allowDirectExecution, remoteTar
   const [error, setError] = useState("");
   const [confirm, setConfirm] = useState(false);
   const { keyFor, settle } = useIdempotencyKey("command-ui:");
+  const { discardDialog } = useUnsavedChangesGuard({
+    dirty: !receipt && (
+      command !== originalText.command || title !== originalText.title || reason !== originalText.reason ||
+      Object.values(variables).some(Boolean) || templateName !== "" || description !== ""
+    ),
+  });
   const previewPayload = { command: body, serverIds: selected, ...(staged ? rollout : DEFAULT_ROLLOUT), ...(!allowDirectExecution || peer ? { approvalRequired: true } : {}) };
   const validBody = !!body && complete && body.length <= MAX_COMMAND_BODY_LENGTH;
   const withinTargetLimit = selected.length <= 500;
@@ -205,11 +236,8 @@ export function DirectCommandComposer({ servers, allowDirectExecution, remoteTar
     debounceMs: 300,
     fetcher: async (signal) => (await api.post<{ preview: Preview }>("/api/commands/preview", previewPayload, { signal })).preview,
   });
-  // The receipt follows its request: "pending approval" becomes "running" and then the result without a reload.
-  const receiptInFlight = Boolean(receipt && RECEIPT_IN_FLIGHT.has(receipt.status));
-  // While it only waits for a person there is nothing to show per server.
-  const results = receipt && receipt.status !== "PENDING_APPROVAL" && receipt.status !== "REJECTED" && receipt.results?.length ? receipt.results : null;
-  const preview = previewKey === null ? null : assessment.data;
+  // Returning to the same body can leave the previous assessment cached until the new check lands.
+  const preview = previewKey && !assessment.loading && !assessment.error ? assessment.data : null;
   const requiresReview = !allowDirectExecution || peer || preview?.requiresApproval;
   const elevated = preview && (preview.denylisted || ["high", "critical"].includes(preview.riskLevel));
   // Why this will wait for a reviewer. What the composer itself decided comes first (the caller asked, or may not
@@ -236,20 +264,39 @@ export function DirectCommandComposer({ servers, allowDirectExecution, remoteTar
     } catch (cause) { setError(getErrorMessage(cause, t("serversPage.command.failed"))); }
     finally { setSubmitting(false); }
   }
-  if (receipt) return <section data-card className="space-y-3 p-5" aria-live="polite">
-    <h2 className="ui-title-section">{t("commandsPage.receipt")}</h2>
-    {receipt.status === "PENDING_APPROVAL" && <p>{t("serversPage.command.approvalSuccess")}</p>}
-    {["APPROVED", "RUNNING"].includes(receipt.status) && <p>{t("serversPage.command.success")}</p>}
-    <p className="flex flex-wrap items-center gap-2"><StatusBadge data-receipt-status={receipt.status} tone={commandStatusTone(receipt.status)}>{getDomainStatusLabel(t, receipt.status)}</StatusBadge>{receipt.riskLevel && <Badge>{t("requestsPage.card.risk", { risk: riskLabel(receipt.riskLevel) })}</Badge>}{results ? null : <span className="text-sm">{t("commandsPage.targetCount", { count: receipt.targets.length })}</span>}</p>
-    {results && <CommandTargetResults targets={results} />}
-    {receiptInFlight && !receipt.followingEnded && canReadRequests && <ReceiptFollowing key={receipt.id} receiptId={receipt.id} setReceipt={setReceipt} />}
-    <div className="flex flex-wrap gap-2">{canReadRequests && !results && receipt.status !== "PENDING_APPROVAL" && receipt.status !== "REJECTED" && <CommandOutputButton commandRequestId={receipt.id} canCreateCommands size="md" />}
-      {canReadRequests && <ButtonLink href={commandRequestHref(receipt.id)}>{t("commandsPage.openRequest")}</ButtonLink>}
-      {canReadTasks && <ButtonLink variant="secondary" href="/operation-tasks">{t("commandsPage.openTasks")}</ButtonLink>}</div>
-    {saving && <p>{t("common.loading")}</p>}{templateSaved && <Notice tone="success">{t("commandsPage.templateSaved")}</Notice>}
-    {templateFailed && <Notice tone="warning" action={{ label: t("commandsPage.retryTemplate"), onClick: () => void persistTemplate(templateFailed) }}>{t("commandsPage.templateFailed")}</Notice>}
-    <ActionButton disabled={saving} variant="secondary" onClick={() => { settle(); setReceipt(null); setTemplateSaved(false); setTemplateFailed(null); setSave(false); setCommand(""); setTitle(""); setReason(""); setTemplateName(""); setDescription(""); setVariables({}); }}>{t("commandsPage.new")}</ActionButton>
-  </section>;
+  function resumeEditing(mode: "copy" | "blank") {
+    settle();
+    setReceipt(null);
+    setTemplateSaved(false);
+    setTemplateFailed(null);
+    setSave(false);
+    setTemplateName("");
+    setDescription("");
+    if (mode === "blank") {
+      setCommand("");
+      setTitle("");
+      setReason("");
+      setVariables({});
+    }
+    setOriginalText(mode === "copy" ? { command, title, reason } : { command: "", title: "", reason: "" });
+  }
+
+  if (receipt) return (
+    <section data-card className="space-y-3 p-5" aria-live="polite">
+      <ReceiptStatus key={receipt.id} initial={receipt} canReadRequests={canReadRequests} canReadTasks={canReadTasks} />
+      {saving && <p>{t("common.loading")}</p>}
+      {templateSaved && <Notice tone="success">{t("commandsPage.templateSaved")}</Notice>}
+      {templateFailed && (
+        <Notice tone="warning" action={{ label: t("commandsPage.retryTemplate"), onClick: () => void persistTemplate(templateFailed) }}>
+          {t("commandsPage.templateFailed")}
+        </Notice>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <ActionButton disabled={saving} variant="secondary" onClick={() => resumeEditing("copy")}>{t("commandsPage.revise")}</ActionButton>
+        <ActionButton disabled={saving} variant="secondary" onClick={() => resumeEditing("blank")}>{t("commandsPage.new")}</ActionButton>
+      </div>
+    </section>
+  );
   return <><form aria-label={t("serversPage.command.title")} className="space-y-4" onSubmit={e => { e.preventDefault(); if (!ready) return; if (elevated) { setError(""); setConfirm(true); } else void dispatch(); }}>
     <fieldset disabled={submitting} className="space-y-4">
     <section data-card className="space-y-3 p-4"><h2 className="ui-title-section">{t("commandsPage.targets")}</h2>
@@ -299,7 +346,9 @@ export function DirectCommandComposer({ servers, allowDirectExecution, remoteTar
     </section></fieldset>
     {error && !confirm && <Notice tone="danger">{error}</Notice>}
     <ActionButton type="submit" disabled={!ready}>{t(submitting ? "serversPage.command.submitting" : requiresReview ? "serversPage.command.submitApproval" : "serversPage.command.submitDirect")}</ActionButton>
-  </form><ConfirmDialog open={confirm} title={t(requiresReview ? "commandsPage.confirmReview" : "serversPage.command.directConfirmTitle")} busy={submitting} closeOnBackdrop={false} error={error}
+  </form>
+  {discardDialog}
+  <ConfirmDialog open={confirm} title={t(requiresReview ? "commandsPage.confirmReview" : "serversPage.command.directConfirmTitle")} busy={submitting} closeOnBackdrop={false} error={error}
     description={<div className="space-y-2">{elevated && <Notice tone="danger">{t("commandsPage.elevated")}</Notice>}<p>{t("commandsPage.targetCount", { count: selected.length })}: {targets.map(s => s.name).join(t("common.listSeparator"))}</p><p>{reason}</p><pre className="max-h-52 overflow-auto whitespace-pre-wrap">{body}</pre></div>}
     onCancel={() => { if (!submitting) setConfirm(false); }} onConfirm={dispatch} cancelLabel={t("common.cancel")} confirmLabel={t(requiresReview ? "serversPage.command.submitApproval" : "serversPage.command.directConfirmAction")} /></>;
 }

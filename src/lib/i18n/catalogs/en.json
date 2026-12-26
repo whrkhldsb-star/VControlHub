@@ -3439,6 +3439,7 @@
   "commandsPage.unavailableTargets": "{count} {count|server|servers} unavailable for now",
   "commandsPage.receipt": "Command receipt",
   "commandsPage.new": "Compose another command",
+  "commandsPage.revise": "Edit a copy of this command",
   "commandsPage.openRequest": "View request details",
   "commandsPage.openTasks": "View operation tasks",
   "commandsPage.templateSaved": "Template saved.",

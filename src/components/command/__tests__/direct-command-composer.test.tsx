@@ -1,10 +1,12 @@
 import { fireEvent, screen, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
+import { getActiveWorkSnapshot } from "@/lib/forms/active-work-guard";
 import { api } from "@/lib/http/api-client";
 import { DirectCommandComposer, type ComposerProps } from "@/components/command/direct-command-composer";
 
 vi.mock("@/lib/http/api-client", () => ({ api: { post: vi.fn() } }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 const servers = [{ id: "a", name: "Alpha", host: "a.local" }, { id: "b", name: "Beta", host: "b.local" }, { id: "c", name: "Offline", host: "c.local", available: false }];
 const command = vi.fn();
 const template = vi.fn();
@@ -20,6 +22,24 @@ beforeEach(() => {
     if (url !== "/api/commands/preview") throw Error(url);
     return { preview: { riskLevel: "low", riskReasons: ["low.readonly_inspect"], denylisted: false, requiresApproval: !!(body as { approvalRequired?: boolean }).approvalRequired } };
   });
+});
+
+it("protects edits until submission, leaving a prefilled command and a fresh form clean", async () => {
+  mount();
+  const mayLeave = () => window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+  expect(mayLeave()).toBe(true);
+  const editor = screen.getByLabelText("Command");
+  fireEvent.change(editor, { target: { value: "uptime -p" } });
+  expect(mayLeave()).toBe(false);
+  expect(getActiveWorkSnapshot().dirtyForms).toBe(1);
+  await screen.findByText("Inspects system state without changing it.");
+  fireEvent.click(screen.getByRole("button", { name: "Confirm and run now" }));
+  await screen.findByText("Command receipt");
+  expect(mayLeave()).toBe(true);
+  expect(getActiveWorkSnapshot().dirtyForms).toBe(0);
+  fireEvent.click(screen.getByRole("button", { name: "Compose another command" }));
+  expect(screen.getByLabelText("Command")).toHaveValue("");
+  expect(mayLeave()).toBe(true);
 });
 
 it("keeps the search available when a populated inventory has no matches", () => {
@@ -86,6 +106,29 @@ it("saves a template independently and never redispatches when retrying", async 
   fireEvent.click(await screen.findByRole("button", { name: "Retry save template" }));
   await screen.findByText("Template saved."); expect(command).toHaveBeenCalledTimes(1); expect(template).toHaveBeenCalledTimes(2);
   expect(template.mock.calls[0]).toEqual(template.mock.calls[1]);
+});
+
+it("rechecks a copied command before a fresh submission and leaves its saved template alone", async () => {
+  mount({ initial: { command: "uptime", reason: "check health", serverIds: ["a", "b"] } });
+  fireEvent.click(screen.getByLabelText("Save as template"));
+  fireEvent.change(screen.getByLabelText("Template name"), { target: { value: "Inspect uptime" } });
+  await screen.findByText("Low");
+  const submit = () => screen.getByRole("button", { name: "Confirm and run now" });
+  fireEvent.click(submit());
+  await screen.findByText("Template saved.");
+  fireEvent.click(screen.getByRole("button", { name: "Edit a copy of this command" }));
+  expect(screen.getByLabelText("Command")).toHaveValue("uptime");
+  expect(screen.getByLabelText(/Beta/)).toBeChecked();
+  expect(screen.getByLabelText("Save as template")).not.toBeChecked();
+  expect(submit()).toBeDisabled();
+  await screen.findByText("Low");
+  expect(command).toHaveBeenCalledTimes(1);
+  fireEvent.click(submit());
+  await screen.findByText("Command receipt");
+  expect(command).toHaveBeenCalledTimes(2);
+  expect(command.mock.calls[1]![0]).toMatchObject({ reason: "check health", serverIds: ["a", "b"] });
+  expect(command.mock.calls[1]![0].idempotencyKey).not.toBe(command.mock.calls[0]![0].idempotencyKey);
+  expect(template).toHaveBeenCalledOnce();
 });
 
 it("does not dispatch against an old preview after the command changes", async () => {
