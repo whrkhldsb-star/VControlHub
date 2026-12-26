@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, Plus } from "@/components/icons";
 import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
-import { copyText } from "@/lib/ui/clipboard";
+import { useCopyFeedback } from "@/lib/hooks/use-copy-feedback";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { ActionButton } from "@/components/action-button";
 import { DEFAULT_SHARE_POLICY, SharePolicyFields, sharePolicyPayload } from "./share-policy-fields";
@@ -30,43 +30,16 @@ export function CreateShareForm({ nodes }: { nodes: StorageNode[] }) {
   const [name, setName] = useState("");
   const [policy, setPolicy] = useState(DEFAULT_SHARE_POLICY);
   const [saving, setSaving] = useState(false);
-  const [result, setResult] = useState<{ token: string; indexPartial?: boolean } | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [result, setResult] = useState<{ url: string; path: string; indexPartial: boolean } | null>(null);
+  const copying = useCopyFeedback(2000);
+  const copied = copying.feedback?.outcome === "copied";
   const [error, setError] = useState("");
 
   const savingRef = useRef(false);
-  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(
-    () => () => {
-      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
-    },
-    [],
-  );
-
-  const shareUrl = result
-    ? `${typeof window !== "undefined" ? window.location.origin : ""}/share/${result.token}`
-    : "";
-
-  const handleCopy = async () => {
-    if (!shareUrl) return;
-    try {
-      if (!(await copyText(shareUrl))) return;
-      setCopied(true);
-      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
-      copiedTimerRef.current = setTimeout(() => {
-        copiedTimerRef.current = null;
-        setCopied(false);
-      }, 2000);
-    } catch {
-      /* Not copied; the URL remains visible for manual copy. */
-    }
-  };
 
   const handleCreate = async () => {
     if (savingRef.current) return;
     setError("");
-    setResult(null);
     const checked = sharePolicyPayload(policy);
     if (!checked.ok) { setError(t(checked.errorKey)); return; }
     savingRef.current = true;
@@ -74,7 +47,9 @@ export function CreateShareForm({ nodes }: { nodes: StorageNode[] }) {
     try {
       const body = { storageNodeId: nodeId, path, entryType, permissionLevel, ...(name.trim() ? { name: name.trim() } : {}), ...checked.payload };
       const data = await api.post<{ token: string; indexing?: { partial?: boolean } }>("/api/share-links", body);
-      setResult({ token: data.token, indexPartial: Boolean(data.indexing?.partial) });
+      // Only a successful creation can replace the previous one-time link.
+      copying.clear();
+      setResult({ url: `${window.location.origin}/share/${data.token}`, path, indexPartial: Boolean(data.indexing?.partial) });
       clearIfUnchanged(setPath, path, "");
       clearIfUnchanged(setName, name, "");
       clearIfUnchanged(setPolicy, policy, DEFAULT_SHARE_POLICY);
@@ -102,7 +77,7 @@ export function CreateShareForm({ nodes }: { nodes: StorageNode[] }) {
               <h3 className="ui-title-group">{t("sharesPage.create.advancedTitle")}</h3>
               <p className="mt-1 text-xs text-[var(--text-muted)]">{t("sharesPage.create.desc")}</p>
             </div>
-            <ActionButton size="sm" variant="ghost" type="button" onClick={() => { setOpen(false); setResult(null); setError(""); }} className="text-xs text-[var(--text-muted)] hover:text-[var(--text-secondary)]">{t("common.collapse")}</ActionButton>
+            <ActionButton size="sm" variant="ghost" type="button" onClick={() => { setOpen(false); setResult(null); copying.clear(); setError(""); }} className="text-xs text-[var(--text-muted)] hover:text-[var(--text-secondary)]">{t("common.collapse")}</ActionButton>
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">
@@ -152,19 +127,23 @@ export function CreateShareForm({ nodes }: { nodes: StorageNode[] }) {
 
           {result && (
             <Notice tone="success" className="mt-3" title={t("sharesPage.create.success")}>
+              <p className="break-all">{result.path}</p>
               <p className="font-medium">{t("shares.copyNow")}</p>
               <div className="mt-1 flex items-center gap-2">
-                <code className="ui-mono block flex-1 break-all text-xs text-[var(--text-primary)]">{shareUrl || `/share/${result.token}`}</code>
+                <code className="ui-mono block flex-1 break-all text-xs text-[var(--text-primary)]">{result.url}</code>
                 <ActionButton
                   size="sm"
                   variant="secondary"
-                  type="button" onClick={handleCopy}
+                  type="button" onClick={() => void copying.copy(result.url)}
                   icon={copied ? <Check aria-hidden="true" className="h-4 w-4" /> : undefined}
                   className="shrink-0"
                 >
                   {copied ? t("sharesPage.create.copied") : t("sharesPage.create.copy")}
                 </ActionButton>
               </div>
+              {copying.feedback?.outcome === "failed" && (
+                <Notice tone="danger" compact>{t("sharesPage.picker.copyError")}</Notice>
+              )}
               <p className="mt-1 text-xs text-[var(--text-muted)]">{t("sharesPage.create.tokenWarning")}</p>
               {result.indexPartial ? (
                 <p className="mt-1 text-xs text-[var(--warning)]">{t("sharesPage.picker.indexPartial")}</p>

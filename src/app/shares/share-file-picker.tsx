@@ -1,17 +1,17 @@
 "use client";
 
 import { pickPreferredStorageNode } from "@/lib/storage/client";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronRight, Copy, File, Folder, RefreshCw, Share2 } from "@/components/icons";
-import { InlineLoading, Spinner } from "@/components/ui-primitives";
-import { listedFolderPath, useNodeFolderListing, type ListedFolder } from "@/components/storage/use-node-folder-listing";
+import { InlineLoading, Notice, Spinner } from "@/components/ui-primitives";
+import { listedFolderPath, useNodeFolderListing } from "@/components/storage/use-node-folder-listing";
 
 import { api } from "@/lib/http/api-client";
 import { EmptyState } from "@/components/page-shell";
 import { Pagination } from "@/components/pagination";
 import { useI18n } from "@/lib/i18n/use-locale";
-import { copyText as copyToClipboard } from "@/lib/ui/clipboard";
+import { useCopyFeedback } from "@/lib/hooks/use-copy-feedback";
 import { getStorageDriverLabel } from "@/lib/i18n/domain-labels";
 
 import { ActionButton } from "@/components/action-button";
@@ -19,7 +19,7 @@ import { getErrorMessage } from "@/lib/http/error-message";
 import { KnownErrorNotice } from "@/components/known-error-notice";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
-import { DEFAULT_SHARE_POLICY, SharePolicyFields, sharePolicyPayload, type SharePolicyDraft, type SharePolicyPayload } from "./share-policy-fields";
+import { DEFAULT_SHARE_POLICY, SharePolicyFields, sharePolicyPayload, type SharePolicyDraft } from "./share-policy-fields";
 interface StorageNode {
   id: string;
   name: string;
@@ -41,8 +41,9 @@ type CreatedShare = {
   key: string;
   name: string;
   url: string;
-  /** The policy the link was created with, shown next to it so nobody has to guess. */
-  policy: SharePolicyPayload;
+  expiresInHours?: number;
+  maxDownloads?: number;
+  hasPassword: boolean;
   /** A folder share whose subfolders could not all be indexed: its file list may be partial. */
   indexPartial?: boolean;
 };
@@ -67,9 +68,8 @@ function useSharePicker(nodes: StorageNode[]) {
   const [results, setResults] = useState<CreatedShare[]>([]);
   // Expiry, password and download limit for the links about to be made: 24 hours unless chosen otherwise.
   const [policy, setPolicy] = useState<SharePolicyDraft>(DEFAULT_SHARE_POLICY);
-  const [copiedKey, setCopiedKey] = useState("");
+  const copying = useCopyFeedback(1600);
   const creatingRef = useRef(false);
-  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const selectedItems = useMemo(() => Object.values(selected), [selected]);
   const breadcrumb = useMemo(() => path.split("/").filter(Boolean), [path]);
@@ -109,10 +109,6 @@ function useSharePicker(nodes: StorageNode[]) {
   // The refresh button reads the folder from the node again; paging alone does not.
   const refreshListing = () => void listing.refresh();
 
-  useEffect(() => () => {
-    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
-  }, []);
-
   const toggleSelection = (entry: SelectedEntry) => {
     setSelected((current) => {
       const next = { ...current };
@@ -125,16 +121,19 @@ function useSharePicker(nodes: StorageNode[]) {
     });
   };
 
-  const openFolder = (folder: ListedFolder) => {
+  // Selections and one-time links belong to the node, even while browsing its other folders.
+  const openFolder = (nextPath: string) => {
     setPage(1);
-    setPath(listedFolderPath(folder));
-    setResults([]);
+    setPath(nextPath);
   };
 
-  const jumpToCrumb = (index: number) => {
-    setPage(1);
-    setPath(breadcrumb.slice(0, index + 1).join("/"));
+  const changeNode = (id: string) => {
+    setNodeId(id);
+    openFolder("");
+    setSelected({});
     setResults([]);
+    setError("");
+    copying.clear();
   };
 
   const createShares = async () => {
@@ -162,10 +161,13 @@ function useSharePicker(nodes: StorageNode[]) {
           key: item.key,
           name: item.name,
           url: `${window.location.origin}/share/${result.token}`,
-          policy: linkPolicy,
+          expiresInHours: linkPolicy.expiresInHours,
+          maxDownloads: linkPolicy.maxDownloads,
+          hasPassword: Boolean(linkPolicy.password),
           indexPartial: Boolean(result.indexing?.partial),
         };
         // Keep completed links visible and retry only the unfinished items.
+        copying.clear(item.key);
         setResults((current) => [...current.filter((entry) => entry.key !== item.key), created]);
         setSelected((current) => {
           const next = { ...current };
@@ -174,41 +176,29 @@ function useSharePicker(nodes: StorageNode[]) {
         });
         createdCount += 1;
       }
+      // A retry of the unfinished items must still use the password selected for this batch.
+      setPolicy((current) => ({ ...current, password: "" }));
     } catch (err) {
       setError(getErrorMessage(err, copyText.createError));
     } finally {
       if (createdCount > 0) router.refresh();
-      // A password is for the links just made, not for whatever is shared next.
-      if (createdCount > 0) setPolicy((current) => ({ ...current, password: "" }));
       creatingRef.current = false;
       setCreating(false);
     }
   };
 
-  const copy = async (item: CreatedShare) => {
-    try {
-      if (!(await copyToClipboard(item.url))) throw new Error("copy");
-      setCopiedKey(item.key);
-      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
-      copyTimerRef.current = setTimeout(() => setCopiedKey(""), 1600);
-    } catch {
-      setCopiedKey("");
-      setError(t("sharesPage.picker.copyError"));
-    }
-  };
-
   return {
-    t, nodeId, setNodeId, setPath, setPage, selected, setSelected, creating, error, results,
-    setResults, policy, setPolicy, copiedKey, selectedItems, breadcrumb, copyText, listing, loading,
-    loadFailed, data, refreshListing, toggleSelection, openFolder, jumpToCrumb, createShares, copy,
+    t, nodeId, changeNode, setPage, selected, setSelected, creating, error, results,
+    policy, setPolicy, selectedItems, breadcrumb, copyText, listing, loading,
+    loadFailed, data, refreshListing, toggleSelection, openFolder, createShares, copying,
   };
 }
 
 export function ShareFilePicker({ nodes }: { nodes: StorageNode[] }) {
   const {
-    t, nodeId, setNodeId, setPath, setPage, selected, setSelected, creating, error, results,
-    setResults, policy, setPolicy, copiedKey, selectedItems, breadcrumb, copyText, listing, loading,
-    loadFailed, data, refreshListing, toggleSelection, openFolder, jumpToCrumb, createShares, copy,
+    t, nodeId, changeNode, setPage, selected, setSelected, creating, error, results,
+    policy, setPolicy, selectedItems, breadcrumb, copyText, listing, loading,
+    loadFailed, data, refreshListing, toggleSelection, openFolder, createShares, copying,
   } = useSharePicker(nodes);
 
   return (
@@ -227,13 +217,7 @@ export function ShareFilePicker({ nodes }: { nodes: StorageNode[] }) {
             id="shareFilePickerNode"
             value={nodeId}
             disabled={creating}
-            onChange={(event) => {
-              setNodeId(event.target.value);
-              setPage(1);
-              setPath("");
-              setSelected({});
-              setResults([]);
-            }}
+            onChange={(event) => changeNode(event.target.value)}
             className={cn(UI_INPUT, "min-w-0 max-w-full text-sm")}
           >
             {nodes.map((node) => (
@@ -251,11 +235,11 @@ export function ShareFilePicker({ nodes }: { nodes: StorageNode[] }) {
       </div>
 
       <div className="mt-4 flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
-        <ActionButton size="sm" variant="ghost" disabled={creating} onClick={() => { setPath("");setPage(1); }}>{copyText.root}</ActionButton>
+        <ActionButton size="sm" variant="ghost" disabled={creating} onClick={() => openFolder("")}>{copyText.root}</ActionButton>
         {breadcrumb.map((segment, index) => (
           <span key={`${segment}-${index}`} className="inline-flex items-center gap-2">
             <ChevronRight size={12} />
-            <ActionButton size="sm" variant="ghost" disabled={creating} onClick={() => jumpToCrumb(index)}>{segment}</ActionButton>
+            <ActionButton size="sm" variant="ghost" disabled={creating} onClick={() => openFolder(breadcrumb.slice(0, index + 1).join("/"))}>{segment}</ActionButton>
           </span>
         ))}
       </div>
@@ -288,7 +272,7 @@ export function ShareFilePicker({ nodes }: { nodes: StorageNode[] }) {
                   // file's name takes that height too (the list alternated tall and short rows).
                   <div key={item.key} className="grid grid-cols-[2rem_minmax(0,1fr)_4.5rem] items-center gap-2 px-3 py-1 text-sm hover:bg-[var(--surface)] light:hover:bg-[var(--surface)] sm:grid-cols-[2rem_minmax(0,1fr)_5rem_6rem]">
                     <input type="checkbox" disabled={creating} checked={Boolean(selected[item.key])} aria-label={`${copyText.selectFolder} ${folder.name}`} onChange={() => toggleSelection(item)} className="h-4 w-4 accent-[var(--color-action)]" />
-                    <ActionButton variant="ghost" disabled={creating} onClick={() => openFolder(folder)} className="!min-h-11 !flex !min-w-0 !items-center !gap-2 !justify-start !px-2 !text-left !text-sm">
+                    <ActionButton variant="ghost" disabled={creating} onClick={() => openFolder(item.path)} className="!min-h-11 !flex !min-w-0 !items-center !gap-2 !justify-start !px-2 !text-left !text-sm">
                       <Folder size={17} className="shrink-0 text-[var(--color-action-text)]" />
                       <span className="truncate">{folder.name}</span>
                     </ActionButton>
@@ -360,15 +344,20 @@ export function ShareFilePicker({ nodes }: { nodes: StorageNode[] }) {
                   <div className="truncate font-medium text-[var(--text-primary)]">{item.name}</div>
                   <div className="mt-1 flex items-center gap-2">
                     <code className="ui-mono min-w-0 flex-1 truncate text-[var(--text-muted)]">{item.url}</code>
-                    <ActionButton size="sm" variant="secondary" onClick={() => void copy(item)} icon={<Copy size={14} aria-hidden />}>{copiedKey === item.key ? copyText.copied : copyText.copy}</ActionButton>
+                    <ActionButton size="sm" variant="secondary" onClick={() => void copying.copy(item.url, item.key)} icon={<Copy size={14} aria-hidden />}>
+                      {copying.feedback?.key === item.key && copying.feedback.outcome === "copied" ? copyText.copied : copyText.copy}
+                    </ActionButton>
                   </div>
+                  {copying.feedback?.key === item.key && copying.feedback.outcome === "failed" && (
+                    <Notice tone="danger" compact>{t("sharesPage.picker.copyError")}</Notice>
+                  )}
                   <p className="mt-1 text-[var(--text-muted)]">
                     {[
-                      item.policy.expiresInHours
-                        ? t("sharesPage.picker.resultExpires", { hours: item.policy.expiresInHours })
+                      item.expiresInHours
+                        ? t("sharesPage.picker.resultExpires", { hours: item.expiresInHours })
                         : t("sharesPage.picker.resultNever"),
-                      item.policy.password ? t("sharesPage.picker.resultPassword") : t("sharesPage.picker.resultNoPassword"),
-                      ...(item.policy.maxDownloads ? [t("sharesPage.picker.resultMaxDownloads", { count: item.policy.maxDownloads })] : []),
+                      item.hasPassword ? t("sharesPage.picker.resultPassword") : t("sharesPage.picker.resultNoPassword"),
+                      ...(item.maxDownloads ? [t("sharesPage.picker.resultMaxDownloads", { count: item.maxDownloads })] : []),
                     ].join(" · ")}
                   </p>
                   {item.indexPartial ? (

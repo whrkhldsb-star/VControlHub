@@ -1,10 +1,11 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ShareFilePicker } from "../share-file-picker";
 import { api } from "@/lib/http/api-client";
-import { isTouchTarget } from "@/test/ui-assertions";
+import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
+import { expectTouchTarget } from "@/test/ui-assertions";
 
 const refresh = vi.fn();
 
@@ -14,30 +15,8 @@ vi.mock("next/navigation", () => ({
 
 vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn(), post: vi.fn() } }));
 
-vi.mock("@/lib/i18n/use-locale", async (importOriginal) => {
-  const mod = await importOriginal<typeof import("@/lib/i18n/use-locale")>();
-  const translations = await import("@/lib/i18n/translations");
-  let currentLocale: "zh" | "en" = "zh";
-  const buildT = () => (key: string, vars?: Record<string, string | number>) => translations.t(key, currentLocale, vars);
-  const useI18nMock = vi.fn(() => ({
-    locale: currentLocale,
-    t: buildT(),
-    setLocale: vi.fn(),
-  }));
-  (globalThis as { __setI18nLocale?: (l: "zh" | "en") => void }).__setI18nLocale = (l) => {
-    currentLocale = l;
-  };
-  return {
-    ...mod,
-    useI18n: useI18nMock,
-  };
-});
-
 const getMock = vi.mocked(api.get);
 const postMock = vi.mocked(api.post);
-const setI18nLocale = (locale: "zh" | "en") => {
-  (globalThis as { __setI18nLocale?: (l: "zh" | "en") => void }).__setI18nLocale?.(locale);
-};
 
 const EMPTY = "当前目录没有可分享条目";
 
@@ -47,8 +26,6 @@ describe("ShareFilePicker", () => {
     getMock.mockReset();
     postMock.mockReset();
     refresh.mockReset();
-    // Reset i18n to default Chinese after a test that flipped to English
-    setI18nLocale("zh");
   });
   it("does not call a folder empty when its listing could not be loaded", async () => {
     const user = userEvent.setup();
@@ -77,7 +54,7 @@ describe("ShareFilePicker", () => {
     expect(getMock.mock.calls[1]?.[0]).toBe("/api/files/list?nodeId=node_1&page=2&sync=0");
   });
 
-  it("browses files in share center and creates links for selected folders and files", async () => {
+  it("creates selected folder and file links and lets the last copy write and report its own result", async () => {
     const user = userEvent.setup();
     getMock
       .mockResolvedValueOnce({
@@ -106,10 +83,19 @@ describe("ShareFilePicker", () => {
     expect(refresh).toHaveBeenCalled();
 
     const results = await screen.findByText("已创建，可直接复制：");
-    const panel = results.closest("div");
-    expect(panel).not.toBeNull();
-    expect(within(panel as HTMLElement).getByText(/folder-token/)).toBeInTheDocument();
-    expect(within(panel as HTMLElement).getByText(/file-token/)).toBeInTheDocument();
+    const panel = within(results.closest("div")!);
+    const folder = within(panel.getByText(/folder-token/).closest<HTMLElement>("[data-inset]")!);
+    const file = within(panel.getByText(/file-token/).closest<HTMLElement>("[data-inset]")!);
+    const first = Promise.withResolvers<void>();
+    const write = vi.spyOn(navigator.clipboard, "writeText").mockReturnValueOnce(first.promise);
+    await user.click(folder.getByRole("button", { name: "复制" }));
+    await user.click(file.getByRole("button", { name: "复制" }));
+    expect(write).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("/share/folder-token"));
+    await act(async () => first.reject(new Error("denied")));
+    expect(write).toHaveBeenLastCalledWith(expect.stringContaining("/share/file-token"));
+    expect(file.getByRole("button", { name: "已复制" })).toBeVisible();
+    expect(folder.getByRole("button", { name: "复制" })).toBeVisible();
+    expect(screen.queryByText("复制失败，请选择并复制链接")).not.toBeInTheDocument();
   });
 
   // The picker sent no policy at all, so every link it made never expired and had no password.
@@ -222,7 +208,6 @@ describe("ShareFilePicker", () => {
   });
 
   it("renders English copy without mutating storage node names", async () => {
-    setI18nLocale("en");
     getMock.mockResolvedValueOnce({
       currentPath: "",
       nodeIdFilter: "node_1",
@@ -231,7 +216,7 @@ describe("ShareFilePicker", () => {
       nodes: [{ id: "node_1", name: "本机默认存储", driver: "LOCAL" }],
     });
 
-    render(<ShareFilePicker nodes={[{ id: "node_1", name: "本机默认存储", driver: "LOCAL" }]} />);
+    render(<ShareFilePicker nodes={[{ id: "node_1", name: "本机默认存储", driver: "LOCAL" }]} />, { locale: "en" });
 
     expect(await screen.findByRole("heading", { name: "Choose files in Shares" })).toBeInTheDocument();
     expect(screen.getByText("本机默认存储 · Local storage")).toBeInTheDocument();
@@ -251,18 +236,72 @@ describe("ShareFilePicker", () => {
     render(<ShareFilePicker nodes={[{ id: "node_1", name: "Storage" }]} />);
     await user.click(await screen.findByLabelText("选择文件 first"));
     await user.click(screen.getByLabelText("选择文件 second"));
+    const password = screen.getByLabelText("访问密码（可选）");
+    await user.type(password, "batch-password");
+    await user.selectOptions(screen.getByLabelText("有效期"), "168");
+    await user.type(screen.getByLabelText("最大下载次数（空=不限）"), "3");
     await user.click(screen.getByRole("button", { name: "创建分享链接" }));
     expect(await screen.findByText("second failed")).toBeInTheDocument();
     expect(screen.getByText(/\/share\/first-link/)).toBeInTheDocument();
     expect(screen.getByLabelText("选择文件 first")).not.toBeChecked();
     expect(screen.getByLabelText("选择文件 second")).toBeChecked();
+    expect(password).toHaveValue("batch-password");
     expect(refresh).toHaveBeenCalledTimes(1);
     await user.click(screen.getByRole("button", { name: "创建分享链接" }));
     expect(await screen.findByText(/\/share\/second-link/)).toBeInTheDocument();
     expect(screen.getByText(/\/share\/first-link/)).toBeInTheDocument();
     expect(getMock).toHaveBeenCalledOnce();
     expect(postMock).toHaveBeenCalledTimes(3);
-    expect(postMock.mock.calls[2]?.[1]).toMatchObject({ path: "second" });
+    expect(postMock.mock.calls[2]?.[1]).toMatchObject({ path: "second", password: "batch-password", expiresInHours: 168, maxDownloads: 3 });
+    expect(password).toHaveValue("");
+    expect(screen.getAllByText("168 小时后过期 · 需要密码 · 最多下载 3 次")).toHaveLength(2);
+    expect(screen.queryByText("batch-password")).not.toBeInTheDocument();
+  });
+
+  it("never labels a replacement link as copied when the old copy finishes late", async () => {
+    const user = userEvent.setup();
+    const writing = Promise.withResolvers<void>();
+    const write = vi.spyOn(navigator.clipboard, "writeText").mockReturnValueOnce(writing.promise);
+    oneFile();
+    postMock.mockResolvedValueOnce({ token: "old-link" }).mockResolvedValueOnce({ token: "new-link" });
+    render(<ShareFilePicker nodes={[{ id: "node_1", name: "Storage" }]} />);
+    const file = await screen.findByLabelText("选择文件 readme.txt");
+    const create = screen.getByRole("button", { name: "创建分享链接" });
+    await user.click(file);
+    await user.click(create);
+    await user.click(await screen.findByRole("button", { name: "复制" }));
+    expect(write).toHaveBeenCalledWith(expect.stringContaining("/share/old-link"));
+    await user.click(file);
+    await user.click(create);
+    await screen.findByText(/\/share\/new-link/);
+    await act(async () => writing.resolve());
+    expect(screen.queryByRole("button", { name: "已复制" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "复制" }));
+    expect(write).toHaveBeenLastCalledWith(expect.stringContaining("/share/new-link"));
+    expect(await screen.findByRole("button", { name: "已复制" })).toBeInTheDocument();
+  });
+
+  it("keeps created links while browsing folders and discards old copy errors when changing nodes", async () => {
+    const user = userEvent.setup();
+    const writing = Promise.withResolvers<void>();
+    vi.spyOn(navigator.clipboard, "writeText").mockReturnValueOnce(writing.promise);
+    const folder = { name: "photos", relativePath: "photos", storageNodeId: "node_1" };
+    const empty = { currentPath: "", nodeIdFilter: "node_1", folders: [], files: [], nodes: [] };
+    getMock.mockResolvedValueOnce({ ...empty, folders: [folder] })
+      .mockResolvedValueOnce({ ...empty, currentPath: "photos" })
+      .mockResolvedValueOnce({ ...empty, nodeIdFilter: "node_2" });
+    postMock.mockResolvedValueOnce({ token: "folder-link" });
+    render(<ShareFilePicker nodes={[{ id: "node_1", name: "First" }, { id: "node_2", name: "Second" }]} />);
+    await user.click(await screen.findByLabelText("选择文件夹 photos"));
+    await user.click(screen.getByRole("button", { name: "创建分享链接" }));
+    await user.click(screen.getByRole("button", { name: "photos" }));
+    await screen.findByText(EMPTY);
+    expect(screen.getByText(/\/share\/folder-link/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "复制" }));
+    await user.selectOptions(screen.getByLabelText("存储节点"), "node_2");
+    await act(async () => writing.reject(new Error("denied")));
+    expect(screen.queryByText(/\/share\/folder-link/)).not.toBeInTheDocument();
+    expect(screen.queryByText("复制失败，请选择并复制链接")).not.toBeInTheDocument();
   });
 
   it("cancels manual refresh when the node changes and ignores its late response", async () => {
@@ -304,97 +343,10 @@ describe("ShareFilePicker", () => {
     expect(screen.queryByRole("button", { name: "已复制" })).not.toBeInTheDocument();
     expect(screen.getByText(/\/share\/copy-link/)).toBeInTheDocument();
   });
-
-  describe("touch targets (TR-022 R19.B mobile)", () => {
-    function mockHeightsBySelector(measurements: Record<string, number>) {
-      // jsdom reports getBoundingClientRect as 0x0. Control heights come from
-      // design tokens (--control-height is 44px on touch screens), so report the
-      // requested height for elements that are touch targets by construction.
-      const height = Math.max(...Object.values(measurements));
-      const original = Element.prototype.getBoundingClientRect;
-      Element.prototype.getBoundingClientRect = function () {
-        if (isTouchTarget(this)) {
-          return { x: 0, y: 0, top: 0, left: 0, right: height, bottom: height, width: height, height, toJSON: () => ({}) } as DOMRect;
-        }
-        return original.call(this);
-      };
-      return () => {
-        Element.prototype.getBoundingClientRect = original;
-      };
-    }
-
-    it("renders the refresh current folder button with at least 44px height", async () => {
-      const restore = mockHeightsBySelector({ "min-h-11": 44 });
-      try {
-        getMock.mockResolvedValueOnce({
-          currentPath: "",
-          nodeIdFilter: "node_1",
-          folders: [],
-          files: [],
-          nodes: [{ id: "node_1", name: "主存储", driver: "LOCAL" }],
-        });
-        render(<ShareFilePicker nodes={[{ id: "node_1", name: "主存储", driver: "LOCAL" }]} />);
-        const btn = await screen.findByRole("button", { name: "刷新当前目录" });
-        expect(btn.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
-      } finally {
-        restore();
-      }
-    });
-
-    it("renders the create share links primary button with at least 44px height", async () => {
-      const restore = mockHeightsBySelector({ "min-h-11": 44 });
-      try {
-        getMock.mockResolvedValueOnce({
-          currentPath: "",
-          nodeIdFilter: "node_1",
-          folders: [],
-          files: [],
-          nodes: [{ id: "node_1", name: "主存储", driver: "LOCAL" }],
-        });
-        render(<ShareFilePicker nodes={[{ id: "node_1", name: "主存储", driver: "LOCAL" }]} />);
-        const btn = await screen.findByRole("button", { name: "创建分享链接" });
-        expect(btn.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
-      } finally {
-        restore();
-      }
-    });
-
-    it("renders the clear text-only button with at least 44px height/width", async () => {
-      const restore = mockHeightsBySelector({ "min-h-11": 44 });
-      try {
-        getMock.mockResolvedValueOnce({
-          currentPath: "",
-          nodeIdFilter: "node_1",
-          folders: [],
-          files: [],
-          nodes: [{ id: "node_1", name: "主存储", driver: "LOCAL" }],
-        });
-        render(<ShareFilePicker nodes={[{ id: "node_1", name: "主存储", driver: "LOCAL" }]} />);
-        const btn = await screen.findByRole("button", { name: "清空" });
-        expect(btn.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
-        expect(btn.getBoundingClientRect().width).toBeGreaterThanOrEqual(44);
-      } finally {
-        restore();
-      }
-    });
-
-    it("renders the root breadcrumb text-only button with at least 44px height/width", async () => {
-      const restore = mockHeightsBySelector({ "min-h-11": 44 });
-      try {
-        getMock.mockResolvedValueOnce({
-          currentPath: "",
-          nodeIdFilter: "node_1",
-          folders: [],
-          files: [],
-          nodes: [{ id: "node_1", name: "主存储", driver: "LOCAL" }],
-        });
-        render(<ShareFilePicker nodes={[{ id: "node_1", name: "主存储", driver: "LOCAL" }]} />);
-        const btn = await screen.findByRole("button", { name: "根目录" });
-        expect(btn.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
-        expect(btn.getBoundingClientRect().width).toBeGreaterThanOrEqual(44);
-      } finally {
-        restore();
-      }
-    });
+  it.each(["刷新当前目录", "创建分享链接", "清空", "根目录"])("offers a touch target for %s", async (name) => {
+    oneFile();
+    render(<ShareFilePicker nodes={[{ id: "node_1", name: "主存储", driver: "LOCAL" }]} />);
+    await screen.findByLabelText("选择文件 readme.txt");
+    expectTouchTarget(screen.getByRole("button", { name }));
   });
 });

@@ -1,5 +1,5 @@
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiTokenManagerClient, type SafeApiToken } from "../api-token-manager-client";
@@ -263,6 +263,28 @@ describe("ApiTokenManagerClient", () => {
 
       expect(await screen.findByText("Copied to the clipboard")).toBeInTheDocument();
       expect(writeText).toHaveBeenCalledWith("whr_plain_once");
+    });
+
+    it("ignores a late clipboard response after creating a different token", async () => {
+      await createToken();
+      await screen.findByRole("heading", { name: "mobile" });
+      const first = Promise.withResolvers<void>();
+      const writeText = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValue(undefined);
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+      fireEvent.click(screen.getByRole("button", { name: "Copy token" }));
+      expect(writeText).toHaveBeenCalledWith("whr_plain_once");
+      const second = { ...token, id: "tok_3", name: "desktop" };
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(json({ token: "whr_second", apiToken: second }, 201))
+        .mockResolvedValueOnce(json(page([second, token]))));
+      fireEvent.click(screen.getByRole("button", { name: "Create API token" }));
+      fireEvent.change(screen.getByLabelText("Token name"), { target: { value: "desktop" } });
+      fireEvent.click(screen.getByRole("button", { name: "Create token" }));
+      await screen.findByText("whr_second");
+      await act(async () => first.resolve());
+      expect(screen.queryByText("Copied to the clipboard")).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Copy token" }));
+      expect(await screen.findByText("Copied to the clipboard")).toBeInTheDocument();
+      expect(writeText).toHaveBeenLastCalledWith("whr_second");
     });
 
     it("copies without the Clipboard API", async () => {

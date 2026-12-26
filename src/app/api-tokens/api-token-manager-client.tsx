@@ -7,6 +7,7 @@ import type { TokenStatus } from "@/lib/api-token/service";
 import { replaceBrowserUrl } from "@/lib/browser-history";
 import { api } from "@/lib/http/api-client";
 import { useApiResource } from "@/lib/hooks/use-api-resource";
+import { useCopyFeedback } from "@/lib/hooks/use-copy-feedback";
 import { labelOr } from "@/lib/i18n/core";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { formatDateTime } from "@/lib/datetime/format";
@@ -211,14 +212,17 @@ function useTokenCreation(refresh: () => void) {
   const [createdPlaintext, setCreatedPlaintext] = useState<string | null>(null);
   const [createdScopes, setCreatedScopes] = useState<string[]>([]);
   // The plaintext is shown once: whether the copy worked has to be said.
-  const [copyOutcome, setCopyOutcome] = useState<"copied" | "failed" | null>(null);
+  const { copy, clear, feedback } = useCopyFeedback();
+  const dismissToken = () => {
+    setCreatedPlaintext(null);
+    clear();
+  };
 
   const closeForm = useCallback(() => setCreating(false), []);
   const openForm = !creating ? () => {
     setCreating(true);
     // A new token replaces the plaintext of the previous one.
-    setCreatedPlaintext(null);
-    setCopyOutcome(null);
+    dismissToken();
   } : undefined;
 
   useEffect(() => {
@@ -242,12 +246,12 @@ function useTokenCreation(refresh: () => void) {
     refresh();
     setCreatedScopes(scopes);
     setCreatedPlaintext(plaintext);
-    setCopyOutcome(null);
+    clear();
     if (close) setCreating(false);
-  }, [refresh]);
+  }, [refresh, clear]);
 
-  return { creating, panelRef, createdPlaintext, setCreatedPlaintext, createdScopes, copyOutcome,
-    setCopyOutcome, closeForm, openForm, handleCreated,
+  return { creating, panelRef, createdPlaintext, dismissToken, createdScopes,
+    copyToken: copy, copyOutcome: feedback?.outcome, closeForm, openForm, handleCreated,
   };
 }
 
@@ -277,8 +281,8 @@ export function ApiTokenManagerClient({ header, initialPage, pageSize, allowedSc
     else void reload();
   }, [cursors.length, status, reload]);
 
-  const { creating, panelRef, createdPlaintext, setCreatedPlaintext, createdScopes, copyOutcome,
-    setCopyOutcome, closeForm, openForm, handleCreated,
+  const { creating, panelRef, createdPlaintext, dismissToken, createdScopes,
+    copyToken, copyOutcome, closeForm, openForm, handleCreated,
   } = useTokenCreation(refresh);
   const [revokingId, setRevokingId] = useState<string | null>(null);
   // A refused revoke is explained in its dialog: on the page it was covered by the dialog.
@@ -347,10 +351,10 @@ export function ApiTokenManagerClient({ header, initialPage, pageSize, allowedSc
               <Notice tone="warning" compact className="mt-2">{t("apiTokensPage.plaintext.copyHint")}</Notice>
             </div>
             <div className="flex flex-wrap gap-2">
-              <ActionButton variant="outline" onClick={async () => setCopyOutcome((await copyText(createdPlaintext)) ? "copied" : "failed")}>
+              <ActionButton variant="outline" onClick={() => void copyToken(createdPlaintext)}>
                 {t("apiTokensPage.plaintext.copy")}
               </ActionButton>
-              <ActionButton variant="secondary" onClick={() => setCreatedPlaintext(null)}>
+              <ActionButton variant="secondary" onClick={dismissToken}>
                 {t("apiTokensPage.plaintext.dismiss")}
               </ActionButton>
             </div>

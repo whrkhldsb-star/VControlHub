@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -20,8 +20,78 @@ const postMock = vi.mocked(api.post);
 
 describe("CreateShareForm", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
-    postMock.mockResolvedValue({ token: "public-token" });
+    vi.restoreAllMocks();
+    refresh.mockReset();
+    postMock.mockReset().mockResolvedValue({ token: "public-token" });
+  });
+
+  async function createFirstShare() {
+    const user = userEvent.setup();
+    render(<CreateShareForm nodes={[{ id: "node_1", name: "Local" }]} />);
+    await user.click(screen.getByRole("button", { name: "高级创建分享链接" }));
+    const path = screen.getByLabelText("访问路径");
+    const create = screen.getByRole("button", { name: "创建" });
+    await user.type(path, "first.pdf");
+    await user.click(create);
+    await screen.findByText(/\/share\/public-token/);
+    return { user, path, create };
+  }
+
+  it("keeps the previous one-time link available when validation or the next request fails", async () => {
+    const { user, path, create } = await createFirstShare();
+    await user.type(path, "second.pdf");
+    const limit = screen.getByLabelText("最大下载次数（空=不限）");
+    await user.type(limit, "0");
+    await user.click(create);
+    expect(postMock).toHaveBeenCalledOnce();
+    expect(screen.getByText(/\/share\/public-token/)).toBeInTheDocument();
+    await user.clear(limit);
+    postMock.mockRejectedValueOnce(new Error("second failed"));
+    await user.click(create);
+    expect(await screen.findByText("second failed")).toBeInTheDocument();
+    expect(screen.getByText("first.pdf")).toBeInTheDocument();
+    const write = vi.spyOn(navigator.clipboard, "writeText");
+    await user.click(screen.getByRole("button", { name: "复制链接" }));
+    expect(write).toHaveBeenCalledWith(expect.stringContaining("/share/public-token"));
+    expect(path).toHaveValue("second.pdf");
+  });
+
+  it("does not report the previous link's late copy as a success for its replacement", async () => {
+    const { user, path, create } = await createFirstShare();
+    const writing = Promise.withResolvers<void>();
+    vi.spyOn(navigator.clipboard, "writeText").mockReturnValueOnce(writing.promise);
+    await user.click(screen.getByRole("button", { name: "复制链接" }));
+    postMock.mockResolvedValueOnce({ token: "second-token" });
+    await user.type(path, "second.pdf");
+    await user.click(create);
+    await screen.findByText(/\/share\/second-token/);
+    await act(async () => writing.resolve());
+    expect(screen.getByRole("button", { name: "复制链接" })).toBeInTheDocument();
+    expect(screen.queryByText(/\/share\/public-token/)).not.toBeInTheDocument();
+  });
+
+  it("starts a fresh feedback timer for each created link", async () => {
+    const { path, create } = await createFirstShare();
+    vi.useFakeTimers();
+    try {
+      const copy = async () => {
+        await act(async () => { fireEvent.click(screen.getByRole("button", { name: "复制链接" })); });
+        expect(screen.getByRole("button", { name: "已复制" })).toBeInTheDocument();
+      };
+      await copy();
+      act(() => { vi.advanceTimersByTime(1000); });
+      postMock.mockResolvedValueOnce({ token: "second-token" });
+      fireEvent.change(path, { target: { value: "second.pdf" } });
+      await act(async () => { fireEvent.click(create); });
+      expect(screen.getByText(/\/share\/second-token/)).toBeInTheDocument();
+      await copy();
+      act(() => { vi.advanceTimersByTime(1000); });
+      expect(screen.getByRole("button", { name: "已复制" })).toBeInTheDocument();
+      act(() => { vi.advanceTimersByTime(1000); });
+      expect(screen.getByRole("button", { name: "复制链接" })).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("submits the maximum download count for downloadable shares", async () => {
