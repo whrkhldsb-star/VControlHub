@@ -1,28 +1,12 @@
-import { randomUUID } from "node:crypto";
-import { INSTANCE_LABEL, INSTALL_LABEL, notThisService, ownedContainer } from "./container-ownership";
-import { verifyDockerMounts } from "./mount-check";
+/** Reserve ports and install a quick service, rolling the service row back if its replacement fails. */
 import { storedDockerGuidance } from "@/lib/docker/diagnostics";
-/**
- * Install/start-container helpers for quick services.
- *
- * Split out from `service-lifecycle.ts` so the public lifecycle facade can
- * stay small while the install rollback/audit/notification path remains
- * isolated and testable.
- */
-import { prisma } from "@/lib/db";
 import { persistedPortOwners } from "./port-inventory";
 import { ConflictError, BusinessError } from "@/lib/errors";
 import { createNotification } from "@/lib/notification/service";
-import { t } from "@/lib/i18n/service-translations";
-import { localizeStoredSentence } from "@/lib/i18n/stored-sentences";
 import { encodeStructuredMessage, limitStoredMessage } from "@/lib/i18n/structured-message";
-import { buildInstallNotice, type QuickServiceCredential } from "./install-notice";
-import { issueInstallReveal } from "./install-reveal";
+import type { QuickServiceCredential } from "./install-notice";
 import {
   dockerErrorMessage,
-  dockerExec,
-  dockerRun,
-  assertContainerStarted,
   getDockerEnvironmentStatusFor,
   instanceKeyForTarget,
   isRemotePortAvailable,
@@ -32,9 +16,7 @@ import {
   allocatePort,
   assertTemplatePortsAvailable,
   readQuickServiceSnapshot,
-  parseCommandArgs,
   releasePortReservations,
-  safeContainerName,
   templateReservedPorts,
   validateTemplate,
   withPortAllocationLock,
@@ -42,46 +24,22 @@ import {
   writeQuickServiceAudit,
   type QuickServiceSnapshot,
 } from "./service-internals";
-import { DOCKER_SOCKET, normalizeVolumeEndpoint, splitContainerPathAndOptions, TRUSTED_HOST_MOUNTS } from "./service-template";
 import type { ServiceTemplate } from "./types";
-import { hubHostDockerSocketMount } from "@/lib/runtime/platform-paths";
+import { rethrowIfQuickServiceLeaseLost, withQuickServiceLease, type QuickServiceLease } from "./lease";
 import {
-  assertQuickServiceLease,
-  rethrowIfQuickServiceLeaseLost,
-  withQuickServiceLease,
-  type QuickServiceLease,
-} from "./lease";
+  ContainerCommittedError,
+  ReplacementPendingError,
+  recreateDockerContainer,
+} from "./container-replacement";
 
-/** The container started and passed acceptance, but its final database write failed. */
-export class ContainerCommittedError extends Error {
-  constructor(readonly containerId: string, readonly cause: unknown) {
-    super("Quick service container is running but its final state could not be saved");
-    this.name = "ContainerCommittedError";
-  }
-}
-
-export class ReplacementPendingError extends BusinessError {}
-
-export function replacementJournal(error: string | null) {
-  const match = /^replacement:v2:(preserving|replacing|accepted):([0-9a-f-]{36}):([0-9a-f]{64}):(running|stopped)$/.exec(error ?? "");
-  if (!match) return null;
-  return { phase: match[1]!, installId: match[2]!, previousId: match[3]!, previousState: match[4]! };
-}
-
-/** Inspect the original by immutable ID before the journal authorizes any rename or stop. */
-async function originalContainerState(target: QuickServiceTarget, id: string) {
-  const raw = (await dockerExec(target, ["inspect", "--format={{.State.Status}}|{{.Id}}", id], 10_000)).trim();
-  if (raw === `running|${id}`) return "running";
-  if (raw === `exited|${id}` || raw === `created|${id}`) return "stopped";
-  throw notThisService();
-}
-
-export async function restoreOriginalRunningState(target: QuickServiceTarget, id: string, lease?: QuickServiceLease) {
-  if (await originalContainerState(target, id) === "running") return;
-  await assertQuickServiceLease(lease);
-  await dockerExec(target, ["start", id], 30_000);
-  if (await originalContainerState(target, id) !== "running") throw notThisService();
-}
+export {
+  ContainerCommittedError,
+  ReplacementPendingError,
+  replacementJournal,
+  restoreOriginalRunningState,
+  recreateDockerContainer,
+  notifyQuickServiceInstallSuccess,
+} from "./container-replacement";
 
 async function rollbackInstallToSnapshot(
   where: { id: string; instanceKey: string; slug: string; serverId: string | null },
@@ -317,259 +275,6 @@ async function installServiceUnlocked(opts: InstallOptions) {
     throw new BusinessError(encodeStructuredMessage({ code: "backend.quick-service.installFailedWithMessage", params: { message: msg } }));
   } finally {
     releasePortReservations(reservedPorts, owner);
-  }
-}
-
-/**
- * Package-internal recreate helper (rename/rm then create). Not re-exported from
- * the public quick-service barrel — use installService / startService / updateService.
- */
-export async function recreateDockerContainer(
-  serviceId: string,
-  tmpl: ServiceTemplate,
-  hostPort: number,
-  notice?: {
-    previousId?: string | null; userId?: string; credentials?: QuickServiceCredential[]; notes?: string[]; target?: QuickServiceTarget;
-    auditAction?: "install" | "start" | "update";
-    /**
-     * The queued job attempt running this. Ownership is checked before every step that changes containers
-     * (rename and stop the current one, create its replacement, remove the old one) and the final state is
-     * written under the job row's lock: an attempt that lost its job stops at the next step instead of
-     * replacing a container while another operation runs on the same service.
-     */
-    lease?: QuickServiceLease;
-  },
-) {
-  validateTemplate(tmpl);
-  const target: QuickServiceTarget = notice?.target ?? { kind: "local" };
-  const lease = notice?.lease;
-  const containerName = safeContainerName(tmpl.slug);
-  const internalPort = tmpl.internalPort ?? tmpl.defaultPort;
-  const installId = randomUUID();
-  const mounts: string[] = [];
-  const args = [
-    "run",
-    "-d",
-    "--name",
-    containerName,
-    "--label",
-    "com.vcontrolhub.quick-service=true",
-    "--label", `${INSTANCE_LABEL}=${serviceId}`,
-    "--label", `${INSTALL_LABEL}=${installId}`,
-    "--restart",
-    "unless-stopped",
-    "--add-host=host.docker.internal:host-gateway",
-    "-p",
-    `${hostPort}:${internalPort}`,
-  ];
-  for (const ep of tmpl.extraPorts ?? []) args.push("-p", `${ep.host}:${ep.container}`);
-  // Remote nodes only get non-socket volume mounts as-is; host mkdir is skipped for remote.
-  for (const vol of tmpl.volumesJson) {
-    const host = normalizeVolumeEndpoint(vol.host, "Host mount");
-    if (target.kind === "remote" && host === DOCKER_SOCKET) {
-      // Avoid binding control-plane docker socket semantics onto remote hosts by default.
-      continue;
-    }
-    if (target.kind === "local" && host === DOCKER_SOCKET) {
-      // Templates declare the POSIX socket literal; Docker Desktop on
-      // Windows needs the host side as the named pipe instead.
-      args.push("-v", `${hubHostDockerSocketMount()}:${splitContainerPathAndOptions(vol.container)}`);
-      continue;
-    }
-    if (!TRUSTED_HOST_MOUNTS.has(host)) mounts.push(host);
-    args.push("-v", `${host}:${splitContainerPathAndOptions(vol.container)}`);
-  }
-  for (const [key, value] of Object.entries(tmpl.envJson)) {
-    args.push("-e", `${key}=${value}`);
-  }
-  args.push(tmpl.image, ...parseCommandArgs(tmpl.command));
-
-  await assertQuickServiceLease(lease);
-  await verifyDockerMounts(target, mounts);
-  const backupName = `${containerName}__prev_${installId}`;
-  const previous = await ownedContainer(target, containerName, serviceId, { storedId: notice?.previousId });
-  const previousState = previous ? await originalContainerState(target, previous) : null;
-  const where = {
-    id: serviceId, slug: tmpl.slug, instanceKey: instanceKeyForTarget(target),
-    serverId: target.kind === "local" ? null : target.serverId,
-    ...(target.kind === "remote" && target.expectedTeamId !== undefined ? { server: { teamId: target.expectedTeamId, ...target.endpoint } } : {}),
-  };
-  const journal = (phase: "preserving" | "replacing" | "accepted") => withQuickServiceLease(lease, async db => {
-    const saved = await db.quickService.updateMany({ where, data: { status: "installing", containerId: previous, error: `replacement:v2:${phase}:${installId}:${previous}:${previousState}` } });
-    if (!saved.count) throw notThisService();
-  });
-  if (previous) {
-    await journal("preserving");
-    // About to take the running container out of service.
-    await assertQuickServiceLease(lease);
-    try {
-      await dockerExec(target, ["rename", previous, backupName], 15_000);
-    } catch (error) {
-      // Without the renamed copy there is nothing to roll back to. The
-      // current container is untouched; stop instead of deleting it.
-      throw new BusinessError(encodeStructuredMessage({ code: "backend.quick-service.renameForRollbackFailed", params: { message: dockerErrorMessage(error) } }));
-    }
-    await assertQuickServiceLease(lease);
-    if (previousState === "running") {
-      try {
-        // Renaming does not release published ports. Stop the preserved
-        // container before starting its replacement, then restart it only
-        // if the new container fails and rollback is required.
-        await dockerExec(target, ["stop", previous], 30_000);
-      } catch (error) {
-        try {
-          await assertQuickServiceLease(lease);
-          await dockerExec(target, ["rename", previous, containerName], 15_000);
-          await restoreOriginalRunningState(target, previous, lease);
-        } catch (restoreError) {
-          rethrowIfQuickServiceLeaseLost(restoreError, lease);
-          throw new ReplacementPendingError(encodeStructuredMessage({ code: "backend.quick-service.previousKeptAsBackup", params: { name: backupName, message: dockerErrorMessage(restoreError) } }));
-        }
-        throw error;
-      }
-    }
-  }
-
-  let containerId = "";
-  let health: string;
-  try {
-    if (previous) await journal("replacing");
-    await assertQuickServiceLease(lease);
-    const { stdout } = await dockerRun(target, args, 300_000);
-    containerId = stdout.trim();
-    if (!/^[a-f0-9]{64}$/.test(containerId)) throw new BusinessError(encodeStructuredMessage({ code: "backend.quickService.targetMismatch" }));
-    await assertQuickServiceLease(lease);
-    await applyPostInstallSetup(target, tmpl, containerId);
-    // `docker run -d` succeeds once the container exists. Accept the new
-    // container only if it is actually up (and healthy when it has a
-    // healthcheck); otherwise fall through to the rollback below while the
-    // previous container still exists.
-    health = await assertContainerStarted(target, containerId, lease?.signal);
-  } catch (err) {
-    // Lost the job: leave both containers as they are. Restoring or removing
-    // either one could undo what the operation that owns the service now does;
-    // the stuck-install sweep records whatever then runs under the name.
-    rethrowIfQuickServiceLeaseLost(err, lease);
-    const cleanupNotes: string[] = [];
-    try {
-      const partial = await ownedContainer(target, containerName, serviceId, { installId });
-      if (partial) {
-        await assertQuickServiceLease(lease);
-        await dockerExec(target, ["rm", "-f", partial], 15_000);
-      }
-    } catch (cleanupErr) {
-      rethrowIfQuickServiceLeaseLost(cleanupErr, lease);
-      cleanupNotes.push(t("backend.quick-service.cleanupLeftoverFailed", { message: localizeStoredSentence(dockerErrorMessage(cleanupErr)) }));
-    }
-    if (previous) {
-      try {
-        await assertQuickServiceLease(lease);
-        await dockerExec(target, ["rename", previous, containerName], 15_000);
-        try {
-          if (previousState === "running") await restoreOriginalRunningState(target, previous, lease);
-        } catch (startErr) {
-          rethrowIfQuickServiceLeaseLost(startErr, lease);
-          cleanupNotes.push(t("backend.quick-service.previousRestoredNotStarted", { message: localizeStoredSentence(dockerErrorMessage(startErr)) }));
-        }
-      } catch (restoreErr) {
-        rethrowIfQuickServiceLeaseLost(restoreErr, lease);
-        cleanupNotes.push(t("backend.quick-service.previousKeptAsBackup", { name: backupName, message: localizeStoredSentence(dockerErrorMessage(restoreErr)) }));
-      }
-    }
-    if (cleanupNotes.length === 0) throw err;
-    if (previous) throw new ReplacementPendingError(encodeStructuredMessage({ code: "backend.quick-service.failureWithCleanupNotes", params: { message: dockerErrorMessage(err), notes: cleanupNotes.join("; ") } }));
-    throw new BusinessError(encodeStructuredMessage({ code: "backend.quick-service.failureWithCleanupNotes", params: { message: dockerErrorMessage(err), notes: cleanupNotes.join("; ") } }));
-  }
-
-  if (previous) {
-    // The replacement runs; removing the preserved original is the last destructive step.
-    try { await journal("accepted"); } catch (error) {
-      rethrowIfQuickServiceLeaseLost(error, lease);
-      throw new ReplacementPendingError(encodeStructuredMessage({ code: "backend.quick-service.previousKeptAsBackup", params: { name: backupName, message: dockerErrorMessage(error) } }));
-    }
-    await assertQuickServiceLease(lease);
-    try {
-      await dockerExec(target, ["rm", "-f", previous], 15_000);
-    } catch (error) {
-      throw new ReplacementPendingError(encodeStructuredMessage({ code: "backend.quick-service.previousKeptAsBackup", params: { name: backupName, message: dockerErrorMessage(error) } }));
-    }
-  }
-
-  // The new container runs and the previous one is gone: from here a
-  // database failure must not be "undone" by restoring the old row (it
-  // would describe a container that no longer exists). Retry once, then
-  // tell the caller the container is committed.
-  const accept = () => withQuickServiceLease(lease, (db) => db.quickService.update({ where, data: { status: "running", containerId, error: null } }));
-  let saved;
-  try {
-    saved = await accept()
-      .catch(async (error: unknown) => {
-        // A lost job is not retried (and not "committed" by this attempt).
-        rethrowIfQuickServiceLeaseLost(error, lease);
-        await new Promise((resolve) => setTimeout(resolve, 500));
-        return accept();
-      });
-  } catch (error) {
-    rethrowIfQuickServiceLeaseLost(error, lease);
-    // The pre-recreate status already makes this row eligible for recovery
-    // if the database remains offline through this last write.
-    await withQuickServiceLease(lease, (db) => db.quickService.update({ where, data: { status: "installing", containerId } })).catch(() => undefined);
-    throw new ContainerCommittedError(containerId, error);
-  }
-  await writeQuickServiceAudit({
-    target,
-    userId: notice?.userId,
-    action: notice?.auditAction ?? "install",
-    slug: tmpl.slug,
-    status: "succeeded",
-    detail: { image: tmpl.image, port: hostPort, containerId, health },
-    diff: {
-      after: { status: "running", port: hostPort, containerId, image: tmpl.image },
-    },
-    lease,
-  });
-  // The state is saved; an attempt that has lost its job since sends no notice of it.
-  if (!lease?.signal.aborted && (!notice?.auditAction || notice.auditAction === "install")) {
-    await notifyQuickServiceInstallSuccess(notice?.userId, tmpl, hostPort, notice?.credentials ?? [], notice?.notes ?? [], target, containerId);
-  }
-  return saved;
-}
-
-async function applyPostInstallSetup(target: QuickServiceTarget, tmpl: ServiceTemplate, containerName: string) {
-  if (tmpl.slug === "alist" && tmpl.initialPassword) {
-    await dockerRun(
-      target,
-      ["exec", containerName, "/opt/alist/alist", "admin", "set", tmpl.initialPassword, "--data", "/opt/alist/data"],
-      30_000,
-    );
-  }
-}
-
-/**
- * Hand freshly generated sign-in details to the operator who asked for them: stored encrypted behind a
- * reveal link in their notifications, never in the job result or the task history.
- */
-export async function notifyQuickServiceInstallSuccess(userId: string | undefined, tmpl: ServiceTemplate, hostPort: number, credentials: QuickServiceCredential[], notes: string[], target: QuickServiceTarget, containerId: string) {
-  if (!userId) return;
-  try {
-    const remoteHost = target.kind === "remote"
-      ? (await prisma.server.findUnique({ where: { id: target.serverId, teamId: target.expectedTeamId, ...target.endpoint }, select: { host: true } }))?.host
-      : null;
-    if (target.kind === "remote" && !remoteHost) return;
-    const notice = buildInstallNotice(tmpl, hostPort, credentials, notes, remoteHost ? { host: remoteHost, protocol: "http:" } : undefined);
-    const serverId = target.kind === "remote" ? target.serverId : null;
-    const teamId = target.kind === "remote" ? target.expectedTeamId ?? null : null;
-    const ref = await issueInstallReveal({ userId, teamId, serverId, slug: tmpl.slug }, containerId, notice);
-    const query = new URLSearchParams({ reveal: ref, service: tmpl.slug, ...(serverId && { server: serverId }) });
-    await createNotification({
-      userId,
-      teamId: target.kind === "remote" ? target.expectedTeamId : null,
-      type: "system",
-      notice: { code: "quickServiceInstalled", params: { name: tmpl.name } },
-      actionUrl: `/quick-services?${query}`,
-    });
-  } catch {
-    // Notification delivery should never flip a successfully started container into a failed install.
   }
 }
 
