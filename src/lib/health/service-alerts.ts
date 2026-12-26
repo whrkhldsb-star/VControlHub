@@ -127,6 +127,7 @@ export async function evaluateAlerts(options?: { ruleWhere?: Record<string, unkn
     return { ...(rule.teamId ? { teamId: rule.teamId } : {}), ...(id ? { id } : {}) };
   });
   const health = await collectAllHealth(options?.session, {
+    includeMonthlyTraffic: false,
     claim: options?.claim, serverWhere: { enabled: true, ...(targets.some((scope) => !Object.keys(scope).length) ? {} : { OR: targets }) },
   });
   // Incidents still open for these rules. Recovery used to be read from the

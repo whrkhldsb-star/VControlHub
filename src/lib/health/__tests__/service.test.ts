@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { prismaMock, collectServerMetricsMock, tcpProbeMock, createNotificationMock, fetchWebhookSafelyMock, sendAlertEmailMock, sendAlertTelegramMock, runPlaybookMock } = vi.hoisted(() => ({
   prismaMock: {
     $executeRaw: vi.fn(async () => 1),
+    $queryRaw: vi.fn(async () => []),
     auditLog: { create: vi.fn() },
     $transaction<T>(callback: (tx: unknown) => Promise<T>) { return callback(this); },
     setting: { findUnique: vi.fn(), findMany: vi.fn(async () => []) },
@@ -141,6 +142,7 @@ describe("evaluateAlerts", () => {
       expect.objectContaining({ AND: expect.arrayContaining([{ teamId: "own" }]) }),
     ]);
     expect(tcpProbeMock).toHaveBeenCalledOnce();
+    expect(prismaMock.$queryRaw).not.toHaveBeenCalledWith(expect.objectContaining({ sql: expect.stringContaining("traffic_snapshots") }));
   });
 
   it("retries a due OPEN delivery one minute into a one-hour duration, even with a legacy reset stamp", async () => {

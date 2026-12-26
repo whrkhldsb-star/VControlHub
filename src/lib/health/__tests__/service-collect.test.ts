@@ -346,8 +346,9 @@ describe("collectAllHealth — TR-050 TCP probe integration", () => {
 
     // The transaction confirms the reachable server still has the sampled endpoint.
     prismaMock.$queryRaw.mockResolvedValueOnce([{ id: "s1" }]);
-    // Sampling-worker shape: opt in to durable persistence.
-    await collectAllHealth(undefined, { persistTraffic: true });
+    // The sampler writes the new reading without querying the month's history.
+    await collectAllHealth(undefined, { persistTraffic: true, includeMonthlyTraffic: false });
+    expect(prismaMock.$queryRaw).toHaveBeenCalledOnce();
 
     // Only the reachable server with metrics gets a row; the unreachable one
     // never reaches the persist call.

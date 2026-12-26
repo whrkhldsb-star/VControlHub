@@ -101,6 +101,9 @@ describe("fleet health background sampling", () => {
 
   it("collects, batches snapshots, prunes retention, rolls up uptime and completes the durable job", async () => {
     expect(await runHealthSamplingWorkerOnce("test")).toBe(true);
+    expect(mocks.collectAllHealth).toHaveBeenCalledWith(undefined, expect.objectContaining({
+      persistTraffic: true, includeMonthlyTraffic: false,
+    }));
     // Each sample row records the cadence it was taken at (default 5 minutes).
     expect(mocks.snapshotHealthOverview).toHaveBeenCalledWith(
       expect.objectContaining({ total: 2 }),

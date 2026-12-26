@@ -63,7 +63,7 @@ async function processSample(claim: SamplingClaim) {
   // This is the one caller on the intended 5-min cadence, so it is the only
   // path that persists durable per-server TrafficSnapshot rows (dashboard
   // polls and alert evals call collectAllHealth without persistTraffic).
-  const overview = await collectAllHealth(undefined, { persistTraffic: true, claim });
+  const overview = await collectAllHealth(undefined, { persistTraffic: true, includeMonthlyTraffic: false, claim });
   signal.throwIfAborted();
   const sampled = await snapshotHealthOverview(overview, { intervalSeconds: Math.round(activeIntervalMs / 1000), claim });
   // Metric-trigger Playbooks consume exactly the fresh health reading that

@@ -97,7 +97,13 @@ export async function sumTrafficSince(serverIds: string[], since: Date): Promise
   return new Map(rows.map((row) => [row.serverId, { rx: counterDto(BigInt(row.rx)), tx: counterDto(BigInt(row.tx)), firstSampleAt: row.first_sample_at }]));
 }
 
-type CollectionOptions = { persistTraffic?: boolean; claim?: SamplingClaim; serverWhere?: Prisma.ServerWhereInput };
+type CollectionOptions = {
+  persistTraffic?: boolean;
+  /** The fleet page shows month-to-date totals. Sampling and alert rules use the current reading only. */
+  includeMonthlyTraffic?: boolean;
+  claim?: SamplingClaim;
+  serverWhere?: Prisma.ServerWhereInput;
+};
 type HealthServer = HealthEndpoint & {
   id: string;
   origin: string;
@@ -311,10 +317,9 @@ export async function collectAllHealth(
   options.claim?.signal.throwIfAborted();
   // Best-effort monthly traffic from durable samples (if worker has been running).
   try {
-    const monthStart = startOfMonthInAppTimeZone();
-    const ids = results.map((r) => r.serverId);
-    if (ids.length > 0) {
-      const monthly = await sumTrafficSince(ids, monthStart);
+    if (options.includeMonthlyTraffic !== false && results.length > 0) {
+      const monthStart = startOfMonthInAppTimeZone();
+      const monthly = await sumTrafficSince(results.map((r) => r.serverId), monthStart);
       for (const r of results) {
         const row = monthly.get(r.serverId);
         if (!row) continue;
