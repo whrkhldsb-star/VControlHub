@@ -24,26 +24,10 @@ import { IconPanelLeft } from "@/components/nav-icons";
 import { describeKnownError } from "@/lib/ui/known-error-copy";
 import { readDroppedFiles } from "@/components/storage/storage-drop-files";
 
-export function FilesBrowserSpa({
-  initialData,
-  children,
-  manageDrives,
-}: {
-  initialData: FilesApiResponse;
-  manageDrives?: ReactNode;
-  children?: ReactNode;
-}) {
+function useDriveBrowser(initialData: FilesApiResponse) {
   const { t } = useI18n();
-  const {
-    data,
-    loading,
-    listError,
-    retryListing,
-    selectionEpoch,
-    searchInput,
-    setSearchInput,
-    fetchFiles,
-  } = useFileBrowserListing({ initialData });
+  const listing = useFileBrowserListing({ initialData });
+  const { data, listError, searchInput, setSearchInput, fetchFiles } = listing;
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [tasks, setTasks] = useState<FileOperationState>({ active: 0, percent: null });
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -103,8 +87,7 @@ export function FilesBrowserSpa({
     setMobileSidebarOpen(false);
   }, [navigateToFolder]);
 
-  const { dropError, setDropError, uploadConflict, setUploadConflict, conflictApplyAll, setConflictApplyAll, decideUploadConflict, startUpload } =
-    useDriveUploads({ data, canEdit, directUpload, setUploadOpen, setPendingUploadFiles });
+  const uploads = useDriveUploads({ data, canEdit, directUpload, setUploadOpen, setPendingUploadFiles });
 
   const submitSearch = () => {
     const query = searchInput.trim();
@@ -135,6 +118,198 @@ export function FilesBrowserSpa({
     void fetchFiles(data.currentPath, data.searchQuery, data.searchScope, data.nodeIdFilter, { sort, direction, page: 1, resetSelection: true });
   };
   const contentActive = searchMode === "content" && (contentSearch.state.loading || Boolean(contentSearch.state.lastQuery));
+
+  return {
+    listing, uploads, mobileSidebarOpen, setMobileSidebarOpen, tasks, setTasks, treeExpansion, toggleTreePath,
+    selectNode, treeNavigate, navigateToFolder, refreshCurrentListing, emptyRoot, unavailable, reason,
+    searchMode, setSearchMode, contentSearch, contentActive, submitSearch, clearSearch, searchInputRef,
+    showSource, viewMode, sortKey, sortDirection, changeSort, refreshLabel, canEdit, fileInputRef, folderInputRef,
+    directUpload, uploadNodes, preferredUploadNode, location, currentPathDisplay, uploadOpen, setUploadOpen,
+    pendingUploadFiles, setPendingUploadFiles, newFolderOpen, setNewFolderOpen, collection, setCollection,
+    dragDepth, setDragDepth, isFileDrag,
+  };
+}
+
+type DriveBrowser = ReturnType<typeof useDriveBrowser>;
+
+function DriveBrowserHeader({ browser }: { browser: DriveBrowser }) {
+  const { t } = useI18n();
+  const {
+    mobileSidebarOpen, setMobileSidebarOpen, navigateToFolder, selectNode, contentActive, unavailable, tasks,
+    viewMode, sortKey, sortDirection, changeSort, showSource, refreshLabel, refreshCurrentListing, searchMode,
+    setSearchMode, contentSearch, submitSearch, searchInputRef, canEdit, uploadNodes, setNewFolderOpen,
+    directUpload, fileInputRef, setUploadOpen, folderInputRef,
+  } = browser;
+  const { data, loading, searchInput, setSearchInput } = browser.listing;
+  return (
+    <header data-list-panel-header className="flex flex-col gap-3 border-b border-[var(--border-subtle)] px-4 py-3 sm:px-5">
+      {/* Wraps on phones: the location keeps the first line, the view controls move below it. */}
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-2">
+        <div className="flex min-w-0 flex-1 basis-[13rem] items-center gap-2">
+          <ActionButton
+            variant="ghost"
+            size="sm"
+            square
+            onClick={() => setMobileSidebarOpen((value) => !value)}
+            aria-expanded={mobileSidebarOpen}
+            aria-controls="files-browser-sidebar"
+            aria-label={mobileSidebarOpen ? t("filesBrowserSpa.collapseDirectoryTree") : t("filesBrowserSpa.expandDirectoryTree")}
+            title={mobileSidebarOpen ? t("filesBrowserSpa.collapseDirectoryTree") : t("filesBrowserSpa.expandDirectoryTree")}
+            className="-ml-1.5 lg:hidden"
+          >
+            <IconPanelLeft aria-hidden />
+          </ActionButton>
+          <DriveBreadcrumbs
+            t={t}
+            path={data.currentPath}
+            nodes={data.nodes}
+            nodeIdFilter={data.nodeIdFilter}
+            onNavigate={navigateToFolder}
+            onRoot={() => selectNode("")}
+          />
+          {!contentActive && !unavailable && data.pagination ? (
+            <span className="inline-flex min-w-6 shrink-0 items-center justify-center rounded-full bg-[var(--surface-elevated)] px-2 py-0.5 text-xs font-medium tabular-nums text-[var(--text-secondary)]">
+              {data.pagination.totalItems}
+            </span>
+          ) : null}
+          {loading ? <Spinner size="sm" label={t("filesBrowserSpa.loading")} /> : null}
+        </div>
+        <div className="ml-auto flex shrink-0 items-center gap-1.5">
+          {/* The panel with the file tasks is folded away on a phone and a tablet: while one runs it is said here. */}
+          {tasks.active > 0 ? (
+            <ActionButton variant="secondary" size="sm" className="lg:hidden" onClick={openFileOperations}>
+              {tasks.percent === null ? t("fileOperations.tasks") : t("fileOperations.tasksPercent", { percent: tasks.percent })}
+            </ActionButton>
+          ) : null}
+          {viewMode === "grid" ? <SortMenu sortKey={sortKey} sortDir={sortDirection} onChange={changeSort} showSource={showSource} /> : null}
+          <ViewToggle />
+          <IconButton
+            label={loading ? t("filesBrowserSpa.refreshing") : refreshLabel}
+            onClick={() => void refreshCurrentListing()}
+            disabled={loading}
+            className="shrink-0 disabled:opacity-60"
+          >
+            <RefreshCw size={17} className={loading ? "animate-spin" : undefined} aria-hidden />
+          </IconButton>
+        </div>
+      </div>
+      <div data-toolbar className="flex flex-wrap items-center gap-2">
+        <DriveSearchBar
+          value={searchInput}
+          onChange={setSearchInput}
+          mode={searchMode}
+          onModeChange={(mode) => {
+            setSearchMode(mode);
+            contentSearch.reset();
+          }}
+          onSubmit={submitSearch}
+          inputRef={searchInputRef}
+          busy={contentSearch.state.loading}
+        />
+        {unavailable ? null : !canEdit ? (
+          // Two greyed-out buttons did not say why, and on a phone nothing could.
+          <p className="text-xs text-[var(--text-muted)] sm:ml-auto">{t("filesBrowserSpa.readOnlyHere")}</p>
+        ) : <div className="flex shrink-0 items-center gap-2 sm:ml-auto">
+          <ActionButton
+            variant="secondary"
+            icon={<FolderPlus aria-hidden />}
+            disabled={loading}
+            blockedReason={uploadNodes.length === 0 ? t("filesBrowserSpa.cannotCreateFolderNoNode") : undefined}
+            onClick={() => setNewFolderOpen(true)}
+          >
+            {t("common.newFolder")}
+          </ActionButton>
+          <UploadMenu
+            disabled={uploadNodes.length === 0 || loading}
+            onUploadFiles={() => {
+              if (directUpload) fileInputRef.current?.click();
+              else setUploadOpen(true);
+            }}
+            onUploadFolder={() => {
+              if (directUpload) folderInputRef.current?.click();
+              else setUploadOpen(true);
+            }}
+          />
+        </div>}
+      </div>
+    </header>
+  );
+}
+
+function DriveBrowserDialogs({ browser }: { browser: DriveBrowser }) {
+  const {
+    canEdit, uploadOpen, setUploadOpen, setPendingUploadFiles, uploadNodes, location, preferredUploadNode,
+    currentPathDisplay, pendingUploadFiles, newFolderOpen, setNewFolderOpen, refreshCurrentListing,
+    collection, setCollection,
+  } = browser;
+  const {
+    uploadConflict, conflictApplyAll, setUploadConflict, setConflictApplyAll, decideUploadConflict,
+  } = browser.uploads;
+  return (
+    <>
+      {canEdit ? (
+        <DriveUploadDialog
+          open={uploadOpen}
+          onClose={() => {
+            setUploadOpen(false);
+            setPendingUploadFiles([]);
+          }}
+          nodes={uploadNodes}
+          nodeId={location.nodeId && uploadNodes.some((node) => node.id === location.nodeId) ? location.nodeId : preferredUploadNode}
+          relativeDir={location.nodeId ? location.relativePath : undefined}
+          uploadPathLabel={currentPathDisplay.uploadPathLabel}
+          pendingFiles={pendingUploadFiles}
+          onPendingFilesUsed={() => setPendingUploadFiles([])}
+        />
+      ) : null}
+
+      {uploadConflict ? (
+        <UploadConflictDialog
+          uploadConflict={uploadConflict}
+          conflictApplyAll={conflictApplyAll}
+          setUploadConflict={setUploadConflict}
+          setConflictApplyAll={setConflictApplyAll}
+          decideUploadConflict={decideUploadConflict}
+        />
+      ) : null}
+
+      {newFolderOpen && canEdit ? (
+        <NewFolderDialog
+          onClose={() => setNewFolderOpen(false)}
+          nodes={uploadNodes}
+          nodeId={location.nodeId}
+          currentPath={location.relativePath}
+          onCreated={() => void refreshCurrentListing()}
+        />
+      ) : null}
+
+      {collection ? (
+        <FileCollectionsDialog key={collection.key} open initialMode={collection.mode} onClose={() => setCollection(null)} />
+      ) : null}
+    </>
+  );
+}
+
+export function FilesBrowserSpa({
+  initialData,
+  children,
+  manageDrives,
+}: {
+  initialData: FilesApiResponse;
+  manageDrives?: ReactNode;
+  children?: ReactNode;
+}) {
+  const { t } = useI18n();
+  const browser = useDriveBrowser(initialData);
+  const {
+    fileInputRef, folderInputRef, isFileDrag, canEdit, dragDepth, setDragDepth, mobileSidebarOpen,
+    treeExpansion, toggleTreePath, selectNode, treeNavigate, setCollection, setTasks, unavailable,
+    contentActive, contentSearch, clearSearch, reason, setSearchMode, emptyRoot, uploadNodes, location,
+    setUploadOpen, sortKey, sortDirection, changeSort, showSource, navigateToFolder, refreshCurrentListing,
+    directUpload, currentPathDisplay,
+  } = browser;
+  const { data, loading, listError, retryListing, fetchFiles, selectionEpoch } = browser.listing;
+  const { startUpload, dropError, setDropError } = browser.uploads;
 
   return (
     <>
@@ -188,97 +363,7 @@ export function FilesBrowserSpa({
         />
 
         <section data-list-panel aria-busy={loading} aria-label={t("filesPage.drive.listAria")} className="flex min-w-0 flex-col">
-          <header data-list-panel-header className="flex flex-col gap-3 border-b border-[var(--border-subtle)] px-4 py-3 sm:px-5">
-            {/* Wraps on phones: the location keeps the first line, the view controls move below it. */}
-            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-2">
-              <div className="flex min-w-0 flex-1 basis-[13rem] items-center gap-2">
-                <ActionButton
-                  variant="ghost"
-                  size="sm"
-                  square
-                  onClick={() => setMobileSidebarOpen((value) => !value)}
-                  aria-expanded={mobileSidebarOpen}
-                  aria-controls="files-browser-sidebar"
-                  aria-label={mobileSidebarOpen ? t("filesBrowserSpa.collapseDirectoryTree") : t("filesBrowserSpa.expandDirectoryTree")}
-                  title={mobileSidebarOpen ? t("filesBrowserSpa.collapseDirectoryTree") : t("filesBrowserSpa.expandDirectoryTree")}
-                  className="-ml-1.5 lg:hidden"
-                >
-                  <IconPanelLeft aria-hidden />
-                </ActionButton>
-                <DriveBreadcrumbs
-                  t={t}
-                  path={data.currentPath}
-                  nodes={data.nodes}
-                  nodeIdFilter={data.nodeIdFilter}
-                  onNavigate={navigateToFolder}
-                  onRoot={() => selectNode("")}
-                />
-                {!contentActive && !unavailable && data.pagination ? (
-                  <span className="inline-flex min-w-6 shrink-0 items-center justify-center rounded-full bg-[var(--surface-elevated)] px-2 py-0.5 text-xs font-medium tabular-nums text-[var(--text-secondary)]">
-                    {data.pagination.totalItems}
-                  </span>
-                ) : null}
-                {loading ? <Spinner size="sm" label={t("filesBrowserSpa.loading")} /> : null}
-              </div>
-              <div className="ml-auto flex shrink-0 items-center gap-1.5">
-                {/* The panel with the file tasks is folded away on a phone and a tablet: while one runs it is said here. */}
-                {tasks.active > 0 ? (
-                  <ActionButton variant="secondary" size="sm" className="lg:hidden" onClick={openFileOperations}>
-                    {tasks.percent === null ? t("fileOperations.tasks") : t("fileOperations.tasksPercent", { percent: tasks.percent })}
-                  </ActionButton>
-                ) : null}
-                {viewMode === "grid" ? <SortMenu sortKey={sortKey} sortDir={sortDirection} onChange={changeSort} showSource={showSource} /> : null}
-                <ViewToggle />
-                <IconButton
-                  label={loading ? t("filesBrowserSpa.refreshing") : refreshLabel}
-                  onClick={() => void refreshCurrentListing()}
-                  disabled={loading}
-                  className="shrink-0 disabled:opacity-60"
-                >
-                  <RefreshCw size={17} className={loading ? "animate-spin" : undefined} aria-hidden />
-                </IconButton>
-              </div>
-            </div>
-            <div data-toolbar className="flex flex-wrap items-center gap-2">
-              <DriveSearchBar
-                value={searchInput}
-                onChange={setSearchInput}
-                mode={searchMode}
-                onModeChange={(mode) => {
-                  setSearchMode(mode);
-                  contentSearch.reset();
-                }}
-                onSubmit={submitSearch}
-                inputRef={searchInputRef}
-                busy={contentSearch.state.loading}
-              />
-              {unavailable ? null : !canEdit ? (
-                // Two greyed-out buttons did not say why, and on a phone nothing could.
-                <p className="text-xs text-[var(--text-muted)] sm:ml-auto">{t("filesBrowserSpa.readOnlyHere")}</p>
-              ) : <div className="flex shrink-0 items-center gap-2 sm:ml-auto">
-                <ActionButton
-                  variant="secondary"
-                  icon={<FolderPlus aria-hidden />}
-                  disabled={loading}
-                  blockedReason={uploadNodes.length === 0 ? t("filesBrowserSpa.cannotCreateFolderNoNode") : undefined}
-                  onClick={() => setNewFolderOpen(true)}
-                >
-                  {t("common.newFolder")}
-                </ActionButton>
-                <UploadMenu
-                  disabled={uploadNodes.length === 0 || loading}
-                  onUploadFiles={() => {
-                    if (directUpload) fileInputRef.current?.click();
-                    else setUploadOpen(true);
-                  }}
-                  onUploadFolder={() => {
-                    if (directUpload) folderInputRef.current?.click();
-                    else setUploadOpen(true);
-                  }}
-                />
-              </div>}
-            </div>
-          </header>
+          <DriveBrowserHeader browser={browser} />
 
           {(data.searchQuery && !unavailable) || contentActive ? (
             <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-4 py-2 text-xs text-[var(--text-secondary)] sm:px-5">
@@ -368,45 +453,7 @@ export function FilesBrowserSpa({
 
       {children}
 
-      {canEdit ? (
-        <DriveUploadDialog
-          open={uploadOpen}
-          onClose={() => {
-            setUploadOpen(false);
-            setPendingUploadFiles([]);
-          }}
-          nodes={uploadNodes}
-          nodeId={location.nodeId && uploadNodes.some((node) => node.id === location.nodeId) ? location.nodeId : preferredUploadNode}
-          relativeDir={location.nodeId ? location.relativePath : undefined}
-          uploadPathLabel={currentPathDisplay.uploadPathLabel}
-          pendingFiles={pendingUploadFiles}
-          onPendingFilesUsed={() => setPendingUploadFiles([])}
-        />
-      ) : null}
-
-      {uploadConflict ? (
-        <UploadConflictDialog
-          uploadConflict={uploadConflict}
-          conflictApplyAll={conflictApplyAll}
-          setUploadConflict={setUploadConflict}
-          setConflictApplyAll={setConflictApplyAll}
-          decideUploadConflict={decideUploadConflict}
-        />
-      ) : null}
-
-      {newFolderOpen && canEdit ? (
-        <NewFolderDialog
-          onClose={() => setNewFolderOpen(false)}
-          nodes={uploadNodes}
-          nodeId={location.nodeId}
-          currentPath={location.relativePath}
-          onCreated={() => void refreshCurrentListing()}
-        />
-      ) : null}
-
-      {collection ? (
-        <FileCollectionsDialog key={collection.key} open initialMode={collection.mode} onClose={() => setCollection(null)} />
-      ) : null}
+      <DriveBrowserDialogs browser={browser} />
     </>
   );
 }
