@@ -59,16 +59,7 @@ type ServerOverviewCardProps = {
   downServices?: readonly string[];
 };
 
-export function ServerOverviewCard({
-  server,
-  openDetails = false,
-  onCloseDetails,
-  canManageServers,
-  canUseSshTerminal,
-  canLaunchCommands = false,
-  downServices,
-}: ServerOverviewCardProps) {
-  const { t } = useI18n();
+function useServerDetailsDialog({ server, openDetails = false, onCloseDetails }: ServerOverviewCardProps) {
   const [expanded, setExpanded] = useState(openDetails);
   // A save can be the first server render that sees the locally opened detail URL.
   // Follow a change of deep link without remounting the editor and losing its result.
@@ -96,6 +87,15 @@ export function ServerOverviewCard({
     if (closeGuard.current) closeGuard.current(closeDialog);
     else closeDialog();
   }, [closeDialog]);
+
+  return { expanded, closeGuard, closeDialog, openDialog, requestClose };
+}
+
+export function ServerOverviewCard(props: ServerOverviewCardProps) {
+  const { server, canManageServers, canUseSshTerminal, canLaunchCommands = false, downServices } = props;
+  const { t } = useI18n();
+  const { expanded, closeGuard, closeDialog, openDialog, requestClose } = useServerDetailsDialog(props);
+
   // Probe transport per node type: Linux uses SSH metrics, Windows+AGENT uses
   // agent metrics (both via /monitor), and direct-mode Windows falls back to
   // the RDP reachability check — no SSH channel exists there, but the RDP

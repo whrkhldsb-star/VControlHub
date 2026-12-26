@@ -23,16 +23,14 @@ import { CreateTargetCustomerField, rememberCustomer, useTargetCustomerChoice, t
 /** What came of the last submit, while no other is on its way: "connecting…" stood beside the error of the attempt before. */
 const LastAnswer = ({ children }: { children: ReactNode }) => (useFormStatus().pending ? null : <Notice tone="danger">{children}</Notice>);
 
-export function ServerCreateForm({
-  sshKeys,
-  targetCustomer,
-  canLaunchCommands = false,
-}: {
+type ServerCreateFormProps = {
   canLaunchCommands?: boolean;
   /** The customer this tab was rendered for; the new server is created under it. */
   targetCustomer?: CreateTargetCustomer;
   sshKeys: SshKeyOption[];
-}) {
+};
+
+function useServerCreateForm({ sshKeys, targetCustomer }: ServerCreateFormProps) {
   const { t } = useI18n();
 
   const [operatingSystem, setOperatingSystem] = useState("LINUX");
@@ -94,116 +92,24 @@ export function ServerCreateForm({
     setImportingKey(false);
     requestAnimationFrame(() => formRef.current?.querySelector<HTMLSelectElement>("#sshKeyId")?.focus());
   }
+
+  return {
+    t, operatingSystem, setOperatingSystem, windows, choosesCustomer, targetTeamId, setTargetTeamId,
+    importingKey, setImportingKey, newKey, offeredSshKeys, state, formAction, clearFeedback,
+    hostError, observedHostKeySha256, setObservedHostKeySha256, hostKeyConfirmed,
+    setHostKeyConfirmed, enableDirectGateway, setEnableDirectGateway, setDirty, discardDialog,
+    formRef, captureBeforeSubmit, returnToServer, targetCustomer,
+  };
+}
+
+function CreateConnectionFields({ form }: { form: ReturnType<typeof useServerCreateForm> }) {
+  const {
+    t, windows, choosesCustomer, targetTeamId, setImportingKey, newKey, offeredSshKeys,
+    clearFeedback, observedHostKeySha256, setObservedHostKeySha256, hostKeyConfirmed,
+    setHostKeyConfirmed, enableDirectGateway, setEnableDirectGateway, formRef,
+  } = form;
   return (
     <>
-    {importingKey && <SshKeyCreateForm targetCustomer={targetCustomer} selectedTeamId={targetTeamId}
-      onCreated={returnToServer} onBack={() => returnToServer()} />}
-    <form
-      ref={formRef}
-      hidden={importingKey}
-      action={formAction}
-      onSubmit={captureBeforeSubmit}
-      data-card
-      className="grid gap-4"
-      onChange={(event) => {
-        setDirty(true);
-        if (state.success) clearFeedback();
-        const field = event.target;
-        if (!(field instanceof HTMLInputElement || field instanceof HTMLSelectElement)) return;
-        if (hostError && ["host", "port", "operatingSystem"].includes(field.name)) clearFeedback();
-        if (["host", "port", "username", "connectionType", "sshKeyId", "password", "windowsSftpPort", "windowsSftpUsername", "windowsSftpPassword"].includes(field.name)) {
-          setObservedHostKeySha256("");
-          setHostKeyConfirmed(false);
-        }
-      }}
-    >
-      <div>
-        <h2 className="ui-title-section">
-          {t("serversPage.create.title")}
-        </h2>
-        <p className="mt-1 text-xs text-[var(--text-muted)]">
-          {t(windows ? "serversPage.windows.hint" : "serversPage.create.desc")}
-        </p>
-      </div>
-      <CreateTargetCustomerField target={targetCustomer} idPrefix="server-create" selectedTeamId={targetTeamId} onSelectTeam={setTargetTeamId} />
-      <div className="space-y-1.5">
-        <label htmlFor="serverOperatingSystem" className="ui-label">{t("serversPage.windows.os")}</label>
-        <select id="serverOperatingSystem" name="operatingSystem" className={UI_INPUT} value={operatingSystem} onChange={(event) => { setOperatingSystem(event.target.value); setObservedHostKeySha256(""); setHostKeyConfirmed(false); }}>
-          <option value="LINUX">Linux</option><option value="WINDOWS">Windows</option>
-        </select>
-      </div>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div className="space-y-1.5">
-          <label
-            className="ui-label"
-            htmlFor="serverName"
-          >
-            {t("serversPage.create.name")}
-          </label>
-          <input
-            id="serverName"
-            name="name"
-            type="text"
-            required
-            placeholder={t("serversPage.create.namePlaceholder")}
-            className={UI_INPUT}
-          />
-        </div>
-        <div className="space-y-1.5">
-          <label
-            className="ui-label"
-            htmlFor="serverDesc"
-          >
-            {t("serversPage.create.description")}
-          </label>
-          <input
-            id="serverDesc"
-            name="description"
-            type="text"
-            placeholder={t("serversPage.create.descriptionPlaceholder")}
-            className={UI_INPUT}
-          />
-        </div>
-      </div>
-      <div className="grid gap-3 sm:grid-cols-[1fr_120px]">
-        <div className="space-y-1.5">
-          <label
-            className="ui-label"
-            htmlFor="serverHost"
-          >
-            {t("serversPage.create.host")}
-          </label>
-          <input
-            id="serverHost"
-            name="host"
-            aria-invalid={hostError ? true : undefined}
-            aria-describedby={hostError ? "serverHostError" : undefined}
-            type="text"
-            required
-            placeholder="1.2.3.4"
-            className={UI_INPUT}
-          />
-          {hostError && <p id="serverHostError" role="alert" className="break-words text-sm text-[var(--danger)]">{hostError}</p>}
-        </div>
-        <div className="space-y-1.5">
-          <label
-            className="ui-label"
-            htmlFor="serverPort"
-          >
-            {t(windows ? "serversPage.windows.port" : "serversPage.create.port")}
-          </label>
-          <input
-            id="serverPort"
-            name="port"
-            type="number"
-            key={operatingSystem}
-            defaultValue={windows ? 3389 : 22}
-            min={1}
-            max={65535}
-            className={UI_INPUT}
-          />
-        </div>
-      </div>
       {windows ? <>
       <ServerManagementModeFields platform="WINDOWS" />
       <RdpCredentialFields idPrefix="create-rdp" />
@@ -369,6 +275,131 @@ export function ServerCreateForm({
         </span>
       </label>
       </>}
+    </>
+  );
+}
+
+export function ServerCreateForm(props: ServerCreateFormProps) {
+  const { canLaunchCommands = false } = props;
+  const form = useServerCreateForm(props);
+  const {
+    t, operatingSystem, setOperatingSystem, windows, targetTeamId, setTargetTeamId, importingKey,
+    state, formAction, clearFeedback, hostError, observedHostKeySha256, setObservedHostKeySha256,
+    setHostKeyConfirmed, setDirty, discardDialog, formRef, captureBeforeSubmit, returnToServer,
+    targetCustomer,
+  } = form;
+
+  return (
+    <>
+    {importingKey && <SshKeyCreateForm targetCustomer={targetCustomer} selectedTeamId={targetTeamId}
+      onCreated={returnToServer} onBack={() => returnToServer()} />}
+    <form
+      ref={formRef}
+      hidden={importingKey}
+      action={formAction}
+      onSubmit={captureBeforeSubmit}
+      data-card
+      className="grid gap-4"
+      onChange={(event) => {
+        setDirty(true);
+        if (state.success) clearFeedback();
+        const field = event.target;
+        if (!(field instanceof HTMLInputElement || field instanceof HTMLSelectElement)) return;
+        if (hostError && ["host", "port", "operatingSystem"].includes(field.name)) clearFeedback();
+        if (["host", "port", "username", "connectionType", "sshKeyId", "password", "windowsSftpPort", "windowsSftpUsername", "windowsSftpPassword"].includes(field.name)) {
+          setObservedHostKeySha256("");
+          setHostKeyConfirmed(false);
+        }
+      }}
+    >
+      <div>
+        <h2 className="ui-title-section">
+          {t("serversPage.create.title")}
+        </h2>
+        <p className="mt-1 text-xs text-[var(--text-muted)]">
+          {t(windows ? "serversPage.windows.hint" : "serversPage.create.desc")}
+        </p>
+      </div>
+      <CreateTargetCustomerField target={targetCustomer} idPrefix="server-create" selectedTeamId={targetTeamId} onSelectTeam={setTargetTeamId} />
+      <div className="space-y-1.5">
+        <label htmlFor="serverOperatingSystem" className="ui-label">{t("serversPage.windows.os")}</label>
+        <select id="serverOperatingSystem" name="operatingSystem" className={UI_INPUT} value={operatingSystem} onChange={(event) => { setOperatingSystem(event.target.value); setObservedHostKeySha256(""); setHostKeyConfirmed(false); }}>
+          <option value="LINUX">Linux</option><option value="WINDOWS">Windows</option>
+        </select>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="space-y-1.5">
+          <label
+            className="ui-label"
+            htmlFor="serverName"
+          >
+            {t("serversPage.create.name")}
+          </label>
+          <input
+            id="serverName"
+            name="name"
+            type="text"
+            required
+            placeholder={t("serversPage.create.namePlaceholder")}
+            className={UI_INPUT}
+          />
+        </div>
+        <div className="space-y-1.5">
+          <label
+            className="ui-label"
+            htmlFor="serverDesc"
+          >
+            {t("serversPage.create.description")}
+          </label>
+          <input
+            id="serverDesc"
+            name="description"
+            type="text"
+            placeholder={t("serversPage.create.descriptionPlaceholder")}
+            className={UI_INPUT}
+          />
+        </div>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-[1fr_120px]">
+        <div className="space-y-1.5">
+          <label
+            className="ui-label"
+            htmlFor="serverHost"
+          >
+            {t("serversPage.create.host")}
+          </label>
+          <input
+            id="serverHost"
+            name="host"
+            aria-invalid={hostError ? true : undefined}
+            aria-describedby={hostError ? "serverHostError" : undefined}
+            type="text"
+            required
+            placeholder="1.2.3.4"
+            className={UI_INPUT}
+          />
+          {hostError && <p id="serverHostError" role="alert" className="break-words text-sm text-[var(--danger)]">{hostError}</p>}
+        </div>
+        <div className="space-y-1.5">
+          <label
+            className="ui-label"
+            htmlFor="serverPort"
+          >
+            {t(windows ? "serversPage.windows.port" : "serversPage.create.port")}
+          </label>
+          <input
+            id="serverPort"
+            name="port"
+            type="number"
+            key={operatingSystem}
+            defaultValue={windows ? 3389 : 22}
+            min={1}
+            max={65535}
+            className={UI_INPUT}
+          />
+        </div>
+      </div>
+      <CreateConnectionFields form={form} />
       {/* After what it takes to reach the server: it stood between the address and the login. */}
       <details data-tile className="p-4">
         <summary className="cursor-pointer text-sm font-medium text-[var(--text-primary)]">{t("serversPage.create.costAdvancedTitle")}</summary>

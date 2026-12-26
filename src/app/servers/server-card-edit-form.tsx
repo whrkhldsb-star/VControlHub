@@ -24,7 +24,7 @@ type Props = {
   editState: ServerActionState;
 };
 
-export function ServerCardEditForm({ server, onDirty, editAction, editState }: Props) {
+function useServerEditForm({ server, editState, onDirty }: Props) {
   const { id: serverId, username, rdpDomain, connectionType, managementMode, sshKeyId, storageNode } = server;
   const hasSshCredential = server.hasSshCredential !== false;
   const { t } = useI18n();
@@ -63,93 +63,24 @@ export function ServerCardEditForm({ server, onDirty, editAction, editState }: P
     }
   }, [editState.error, editState.hostKeySha256, editState.success]);
 
+  return {
+    serverId, username, rdpDomain, connectionType, sshKeyId, storageNode, hasSshCredential, t,
+    windows, observedHostKeySha256, setObservedHostKeySha256, hostKeyConfirmed, setHostKeyConfirmed,
+    previousHostKeySha256, selectedManagementMode, setSelectedManagementMode,
+    selectedConnectionType, setSelectedConnectionType, rdpAccountChanged, setRdpAccountChanged,
+    sshKeys, switchingMode, credentialRequired, formRef, captureBeforeSubmit, server, onDirty,
+  };
+}
+
+function EditConnectionFields({ form }: { form: ReturnType<typeof useServerEditForm> }) {
+  const {
+    serverId, rdpDomain, connectionType, sshKeyId, storageNode, t, windows, observedHostKeySha256,
+    setObservedHostKeySha256, hostKeyConfirmed, setHostKeyConfirmed, previousHostKeySha256,
+    selectedManagementMode, selectedConnectionType, setSelectedConnectionType, rdpAccountChanged,
+    sshKeys, switchingMode, credentialRequired, server, onDirty,
+  } = form;
   return (
-    <form
-      // After a saved change React puts every field back to its first value, and a mounted <select> does not follow a
-      // new default: what was saved last would be sent back by the next save. The form starts anew with it instead.
-      key={JSON.stringify([sshKeyId, server.costCurrency, server.syncTargetAuth, server.billing])}
-      ref={formRef}
-      action={editAction}
-      onSubmit={captureBeforeSubmit}
-      aria-label={t("serverCardActions.edit.formAria")}
-      data-tile className="space-y-3 p-3"
-      onChange={(event) => {
-        onDirty?.();
-        const field = event.target;
-        if (!(field instanceof HTMLInputElement || field instanceof HTMLSelectElement)) return;
-        if (windows && (field.name === "username" || field.name === "rdpDomain")) {
-          const value = (name: string) => ((field.form?.elements.namedItem(name) as HTMLInputElement | null)?.value ?? "").trim();
-          setRdpAccountChanged(value("username").toLowerCase() !== username.trim().toLowerCase() || value("rdpDomain").toLowerCase() !== (rdpDomain ?? "").trim().toLowerCase());
-        }
-        if (["host", "port", "username", "password", "sshKeyId", "windowsSftpPort", "windowsSftpUsername", "windowsSftpPassword"].includes(field.name)) {
-          setObservedHostKeySha256("");
-          setHostKeyConfirmed(false);
-        }
-      }}
-    >
-      <input type="hidden" name="serverId" value={serverId} />
-      <input type="hidden" name="operatingSystem" value={windows ? "WINDOWS" : "LINUX"} />
-      <p className="text-xs text-[var(--text-muted)]">{t("serversPage.windows.os")}{t("common.colon")}{windows ? "Windows" : "Linux"}</p>
-      <input type="hidden" name="connectionType" value={windows ? connectionType : selectedConnectionType} />
-      <ServerManagementModeFields
-        selectedValue={selectedManagementMode}
-        onChange={(mode) => {
-          onDirty?.();
-          setSelectedManagementMode(mode);
-          setObservedHostKeySha256("");
-          setHostKeyConfirmed(false);
-        }}
-        platform={windows ? "WINDOWS" : "LINUX"}
-      />
-      {switchingMode ? <Notice compact>{t(windows ? "serversPage.management.switchWindows" : "serversPage.management.switchLinux")}</Notice> : null}
-      {!windows && !switchingMode && selectedManagementMode === "AGENT" && hasSshCredential ? (
-        <label data-inset="" className="flex items-start gap-2 border-[var(--warning-border)] p-3 text-xs text-[var(--text-secondary)]">
-          <input name="removeSshCredential" type="checkbox" className="mt-0.5 h-4 w-4" />
-          <span><span className="block font-medium text-[var(--text-primary)]">{t("serversPage.management.removeCredential")}</span><span className="mt-1 block text-[var(--text-muted)]">{t("serversPage.management.removeCredentialHint")}</span></span>
-        </label>
-      ) : null}
-      <label className="ui-label block" htmlFor={`edit-name-${serverId}`}>
-        {t("serverCardActions.edit.name")}
-      </label>
-      <input
-        id={`edit-name-${serverId}`}
-        name="name"
-        type="text"
-        defaultValue={server.name}
-        className={UI_INPUT}
-      />
-      <label className="ui-label block" htmlFor={`edit-host-${serverId}`}>
-        {t("serverCardActions.edit.host")}
-      </label>
-      <input
-        id={`edit-host-${serverId}`}
-        name="host"
-        type="text"
-        defaultValue={server.host}
-        className={UI_INPUT}
-      />
-      <label className="ui-label block" htmlFor={`edit-port-${serverId}`}>
-        {t(windows ? "serversPage.windows.port" : "serverCardActions.edit.port")}
-      </label>
-      <input
-        id={`edit-port-${serverId}`}
-        name="port"
-        type="number"
-        min={1}
-        max={65535}
-        defaultValue={server.port}
-        className={UI_INPUT}
-      />
-      <label className="ui-label block" htmlFor={`edit-username-${serverId}`}>
-        {t(windows ? "serversPage.windows.username" : "serverCardActions.edit.username")}
-      </label>
-      <input
-        id={`edit-username-${serverId}`}
-        name="username"
-        type="text"
-        defaultValue={username}
-        className={UI_INPUT}
-      />
+    <>
       {windows ? <><RdpCredentialFields idPrefix={`edit-rdp-${serverId}`} editing passwordRequired={rdpAccountChanged || (switchingMode && selectedManagementMode === "DIRECT")} certificateSha256={server.rdpCertificateSha256} domain={rdpDomain} ignoreCertificate={server.rdpIgnoreCertificate} />
       <WindowsSftpFields editing configured={Boolean(storageNode?.username && storageNode.basePath)} port={storageNode?.port ?? 22} username={storageNode?.username ?? ""} basePath={storageNode?.basePath || "/C:/VControlHub/Files"} />
       {observedHostKeySha256 ? <Notice tone="warning" role="group" compact>
@@ -244,6 +175,108 @@ export function ServerCardEditForm({ server, onDirty, editAction, editState }: P
         </>
       )}
       </>}
+    </>
+  );
+}
+
+export function ServerCardEditForm(props: Props) {
+  const { editAction, editState } = props;
+  const form = useServerEditForm(props);
+  const {
+    serverId, username, rdpDomain, connectionType, sshKeyId, storageNode, hasSshCredential, t,
+    windows, observedHostKeySha256, setObservedHostKeySha256, setHostKeyConfirmed,
+    selectedManagementMode, setSelectedManagementMode, selectedConnectionType, setRdpAccountChanged,
+    switchingMode, formRef, captureBeforeSubmit, server, onDirty,
+  } = form;
+
+  return (
+    <form
+      // After a saved change React puts every field back to its first value, and a mounted <select> does not follow a
+      // new default: what was saved last would be sent back by the next save. The form starts anew with it instead.
+      key={JSON.stringify([sshKeyId, server.costCurrency, server.syncTargetAuth, server.billing])}
+      ref={formRef}
+      action={editAction}
+      onSubmit={captureBeforeSubmit}
+      aria-label={t("serverCardActions.edit.formAria")}
+      data-tile className="space-y-3 p-3"
+      onChange={(event) => {
+        onDirty?.();
+        const field = event.target;
+        if (!(field instanceof HTMLInputElement || field instanceof HTMLSelectElement)) return;
+        if (windows && (field.name === "username" || field.name === "rdpDomain")) {
+          const value = (name: string) => ((field.form?.elements.namedItem(name) as HTMLInputElement | null)?.value ?? "").trim();
+          setRdpAccountChanged(value("username").toLowerCase() !== username.trim().toLowerCase() || value("rdpDomain").toLowerCase() !== (rdpDomain ?? "").trim().toLowerCase());
+        }
+        if (["host", "port", "username", "password", "sshKeyId", "windowsSftpPort", "windowsSftpUsername", "windowsSftpPassword"].includes(field.name)) {
+          setObservedHostKeySha256("");
+          setHostKeyConfirmed(false);
+        }
+      }}
+    >
+      <input type="hidden" name="serverId" value={serverId} />
+      <input type="hidden" name="operatingSystem" value={windows ? "WINDOWS" : "LINUX"} />
+      <p className="text-xs text-[var(--text-muted)]">{t("serversPage.windows.os")}{t("common.colon")}{windows ? "Windows" : "Linux"}</p>
+      <input type="hidden" name="connectionType" value={windows ? connectionType : selectedConnectionType} />
+      <ServerManagementModeFields
+        selectedValue={selectedManagementMode}
+        onChange={(mode) => {
+          onDirty?.();
+          setSelectedManagementMode(mode);
+          setObservedHostKeySha256("");
+          setHostKeyConfirmed(false);
+        }}
+        platform={windows ? "WINDOWS" : "LINUX"}
+      />
+      {switchingMode ? <Notice compact>{t(windows ? "serversPage.management.switchWindows" : "serversPage.management.switchLinux")}</Notice> : null}
+      {!windows && !switchingMode && selectedManagementMode === "AGENT" && hasSshCredential ? (
+        <label data-inset="" className="flex items-start gap-2 border-[var(--warning-border)] p-3 text-xs text-[var(--text-secondary)]">
+          <input name="removeSshCredential" type="checkbox" className="mt-0.5 h-4 w-4" />
+          <span><span className="block font-medium text-[var(--text-primary)]">{t("serversPage.management.removeCredential")}</span><span className="mt-1 block text-[var(--text-muted)]">{t("serversPage.management.removeCredentialHint")}</span></span>
+        </label>
+      ) : null}
+      <label className="ui-label block" htmlFor={`edit-name-${serverId}`}>
+        {t("serverCardActions.edit.name")}
+      </label>
+      <input
+        id={`edit-name-${serverId}`}
+        name="name"
+        type="text"
+        defaultValue={server.name}
+        className={UI_INPUT}
+      />
+      <label className="ui-label block" htmlFor={`edit-host-${serverId}`}>
+        {t("serverCardActions.edit.host")}
+      </label>
+      <input
+        id={`edit-host-${serverId}`}
+        name="host"
+        type="text"
+        defaultValue={server.host}
+        className={UI_INPUT}
+      />
+      <label className="ui-label block" htmlFor={`edit-port-${serverId}`}>
+        {t(windows ? "serversPage.windows.port" : "serverCardActions.edit.port")}
+      </label>
+      <input
+        id={`edit-port-${serverId}`}
+        name="port"
+        type="number"
+        min={1}
+        max={65535}
+        defaultValue={server.port}
+        className={UI_INPUT}
+      />
+      <label className="ui-label block" htmlFor={`edit-username-${serverId}`}>
+        {t(windows ? "serversPage.windows.username" : "serverCardActions.edit.username")}
+      </label>
+      <input
+        id={`edit-username-${serverId}`}
+        name="username"
+        type="text"
+        defaultValue={username}
+        className={UI_INPUT}
+      />
+      <EditConnectionFields form={form} />
       <label className="ui-label block" htmlFor={`edit-description-${serverId}`}>
         {t("serverCardActions.edit.description")}
       </label>
