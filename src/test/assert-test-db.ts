@@ -48,8 +48,14 @@ export function assertDisposableTestDatabase(databaseUrl = process.env.DATABASE_
     throw new Error("Database integration tests need DATABASE_URL to name a disposable loopback *_test database");
   }
   const { host, database } = client;
-  if (!isLocalHost(host) || !database || !/^[A-Za-z0-9_]+_test$/.test(database)) {
+  // PostgreSQL truncates identifiers after 63 bytes. The disposable suffix must survive.
+  if (!isLocalHost(host) || !database || !/^[A-Za-z0-9_]{1,58}_test$/.test(database)) {
     throw new Error(`Database integration tests refuse ${host}/${database}: use a disposable loopback database whose name ends in _test`);
+  }
+  // Put the resolved PGHOST back into hostless URLs with credentials before a fixture reuses them.
+  if (url.hostname === "___DUMMY___") {
+    url.hostname = "localhost";
+    url.searchParams.set("host", host);
   }
   return url;
 }

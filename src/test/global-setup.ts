@@ -17,7 +17,14 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { guardSourceDatabase } from "./own-database";
+import type { TestProject } from "vitest/node";
+import { guardSourceDatabase, type DatabaseRun } from "./own-database";
+
+declare module "vitest" {
+  interface ProvidedContext {
+    databaseRun: DatabaseRun | undefined;
+  }
+}
 
 /** The run's own temporary folder: what the tests leave in it goes when the run ends. */
 async function takeOwnTemporaryFolder(): Promise<() => Promise<void>> {
@@ -27,12 +34,13 @@ async function takeOwnTemporaryFolder(): Promise<() => Promise<void>> {
   return () => rm(folder, { recursive: true, force: true, maxRetries: 5 }).catch(() => undefined);
 }
 
-export default async function setup(): Promise<() => Promise<void>> {
+export default async function setup(project: TestProject): Promise<() => Promise<void>> {
   createRequire(import.meta.url)("bcrypt");
   const removeFolder = await takeOwnTemporaryFolder();
-  const reportWrites = await guardSourceDatabase();
+  const database = await guardSourceDatabase();
+  project.provide("databaseRun", database?.run);
   return async () => {
     await removeFolder();
-    await reportWrites();
+    await database?.finish();
   };
 }

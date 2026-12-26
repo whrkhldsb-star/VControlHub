@@ -1,7 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, afterEach, expect, vi } from "vitest";
+import { afterAll, afterEach, expect, inject, vi } from "vitest";
 
 import { clearDeploymentEnv } from "./deployment-env";
 import { takeOwnDatabase } from "./own-database";
@@ -14,7 +14,7 @@ await Promise.all([loadBrowserCatalog("en", "whole"), loadBrowserCatalog("zh", "
 // did, so a run from a shell with them exported failed where CI passed. Cleared before the test file loads.
 clearDeploymentEnv();
 
-await takeOwnDatabase(expect.getState().testPath);
+await takeOwnDatabase(expect.getState().testPath, inject("databaseRun"));
 
 // A condition is waited for as long as a slow machine may need: one second, the default of both libraries, is shorter
 // than the pauses of a busy runner. Waiting longer costs nothing once the condition holds.

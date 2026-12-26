@@ -18,6 +18,7 @@ describe("disposable test database guard", () => {
     "postgresql://localhost/fixture_test?application_name=unit test&host=/var/run/postgresql",
     "postgresql://localhost/fixture_test?host=%2Fvar%2Frun%2Fpostgresql",
     "socket:/var/run/postgresql?db=vcontrolhub_test",
+    `postgresql://localhost/${"x".repeat(58)}_test`,
   ])("accepts %s", (url) => {
     expect(assertDisposableTestDatabase(url).href).toBe(new URL(url).href);
   });
@@ -27,6 +28,7 @@ describe("disposable test database guard", () => {
     ["a private address", "postgresql://postgres:postgres@10.0.0.5:5432/vcontrolhub_test"],
     ["a database not named *_test", "postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub"],
     ["a name that only contains test", "postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_test_copy"],
+    ["a suffix PostgreSQL would truncate", `postgresql://localhost/${"x".repeat(59)}_test`],
     ["the CI placeholder", "postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_ci_placeholder"],
     // node-postgres connects to the host parameter, not to the loopback host in the URL.
     ["a host parameter that overrides a loopback host", "postgresql://postgres@127.0.0.1:5432/vcontrolhub_test?host=db.example.com"],
@@ -51,7 +53,7 @@ describe("disposable test database guard", () => {
     // Credentials with the host left out: node-postgres reads it too, and connects to PGHOST.
     expect(() => assertDisposableTestDatabase("postgresql://postgres@/vcontrolhub_test")).toThrow(/db\.example\.com/);
     vi.stubEnv("PGHOST", "/run/postgresql");
-    expect(() => assertDisposableTestDatabase("postgresql://postgres@/vcontrolhub_test")).not.toThrow();
+    expect(assertDisposableTestDatabase("postgresql://postgres@/vcontrolhub_test").searchParams.get("host")).toBe("/run/postgresql");
     const nameless = "postgresql://postgres@127.0.0.1:5432";
     expect(() => assertDisposableTestDatabase(nameless)).toThrow(/postgres/);
     vi.stubEnv("PGUSER", "live");
