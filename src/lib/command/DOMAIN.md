@@ -99,11 +99,7 @@ Running shell commands on managed servers under change control. A `CommandReques
 
 - `src/lib/command/__tests__/`:
   - integration: `dispatch-transactions`, `execution-authorization`, `recovery-heartbeat`, `cross-process-cancellation`, `cancellation-winner` (two connections racing to cancel, a failure between the commit and the journal line, the migration's conversion);
-  - unit: `reviewed-content`, `rolling-canary`, `service-execution`, `service` (customer IDOR, idempotency, approval target scope, self-review), `cancellation`, `approval-policy*`, `risk-classifier`.
+  - unit: `reviewed-content`, `rolling-canary`, `service-execution`, `cancellation`, `approval-policy*`, `risk-classifier`.
+  - Service tests share the database, queue and SSH mocks in `service-fixture.ts`. Request and review rules live in `service-request-scope`, `service-idempotency` and `service-approval`. Worker behaviour lives in `service-dispatch`, `service-ssh-execution`, `service-cancellation` and `service-recovery`.
 - `src/lib/command/execution-worker.test.ts`, `src/app/api/commands/review/__tests__/route.test.ts` (single and batch review), `src/lib/playbook/__tests__/executor-cancel-barrier.test.ts`, `src/lib/playbook/__tests__/command-step-timeout-retry.integration.test.ts` (which cancellations let a playbook step issue its command again).
 - The acknowledgement rule: `src/lib/command/__tests__/critical-approval-acknowledgement.test.ts`; receipt forms: `execution-authorization.integration.test.ts`.
-
-## Known debt (do not copy)
-
-- **Production files over 500 lines** are capped by `size.oversizedFiles` in `scripts/arch-check-baseline.json` (`npm run arch:check -- --verbose` lists them).
-- `__tests__/service.test.ts` holds over 2,000 lines of tests in one file.
