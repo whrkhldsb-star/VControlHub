@@ -46,7 +46,7 @@
     "layers.privateDomainImports": {
       "title": "imports bypassing declared domain entry points (per caller and target)",
       "gate": "capped",
-      "value": 239,
+      "value": 238,
       "items": {
         "src/app/api/agent/v1/files/route.ts -> src/lib/storage/agent-file-queue.ts": 1,
         "src/app/api/files/[id]/route.ts -> src/lib/storage/operation-result.ts": 1,
@@ -274,7 +274,6 @@
         "src/lib/sync/service-crud.ts -> src/lib/storage/remote-containment.ts": 1,
         "src/lib/system/customer-storage-root.ts -> src/lib/storage/drivers/capabilities.ts": 1,
         "src/lib/system/customer-storage-root.ts -> src/lib/storage/path-utils.ts": 1,
-        "src/lib/system/export-collectors.ts -> src/lib/storage/drivers/capabilities.ts": 1,
         "src/lib/system/import-executors-infrastructure.ts -> src/lib/storage/drivers/capabilities.ts": 1,
         "src/lib/system/import-executors-infrastructure.ts -> src/lib/storage/path-utils.ts": 1,
         "src/lib/system/import-storage-servers.ts -> src/lib/storage/drivers/capabilities.ts": 1,
@@ -334,7 +333,7 @@
     "size.oversizedFiles": {
       "title": "production src/ files over 500 lines (splits must reduce oversized LOC)",
       "gate": "capped",
-      "value": 21,
+      "value": 20,
       "items": {
         "src/app/ai/ai-hosted-action-utils.ts": 504,
         "src/components/ssh-terminal-panel.tsx": 554,
@@ -355,8 +354,7 @@
         "src/lib/ssh/sftp-service.ts": 503,
         "src/lib/storage/file-versions.ts": 506,
         "src/lib/storage/service-entries.ts": 577,
-        "src/lib/system/config-schema.ts": 526,
-        "src/lib/system/export-collectors.ts": 725
+        "src/lib/system/config-schema.ts": 526
       }
     },
     "size.oversizedFunctions": {
