@@ -70,10 +70,121 @@ type ViewportContext = {
   keyboard: ReturnType<typeof attachDesktopKeyboard>;
 };
 
+function desktopSizing(
+  { host, client, display, keyboard }: ViewportContext,
+  getResolution: DesktopViewportOptions["getResolution"],
+  applyView: () => void,
+  revealPointer: () => void,
+) {
+  const { softKeyboard } = keyboard;
+  let resizeTimer: ReturnType<typeof setTimeout> | undefined;
+  let confirmTimers: ReturnType<typeof setTimeout>[] = [];
+  // Asks for the desktop to match the panel, or the chosen fixed size.
+  // guacd only resizes when the size differs, so asking again costs nothing.
+  const sendArea = () => {
+    // The keyboard covers part of the panel: the desktop keeps the size it had and is asked again once it is gone.
+    if (softKeyboard?.isOpen()) return;
+    const fixed = fixedDesktop(getResolution());
+    const area = fixed ?? desktopArea(host);
+    if (!area) return;
+    if (!fixed) lastDesktopArea = area;
+    client.sendSize(area.width, area.height);
+  };
+  const applyScaleNow = () => {
+    const width = display.getWidth(), height = display.getHeight();
+    // A hidden tab measures 0 × 0: keep its scale rather than shrink it to nothing.
+    if (!width || !height || !host.clientWidth || !host.clientHeight) return;
+    if (softKeyboard?.isOpen()) { applyView(); return; }
+    // Fitted both ways: capped at 1, a desktop smaller than the panel (on
+    // entering full screen, until Windows takes the new size) stayed in
+    // the top-left corner at its own size.
+    const scale = Math.min(host.clientWidth / width, host.clientHeight / height);
+    // Following the panel, the desktop is the panel's size once Windows has
+    // resized it: a few pixels' difference stays pixel for pixel, unblurred.
+    display.scale(!fixedDesktop(getResolution()) && scale > 1 && scale < 1.05 ? 1 : scale);
+    applyView();
+  };
+  const resize = () => {
+    // A hidden tab measures 0 × 0; it is fitted again when shown.
+    if (!host.clientWidth || !host.clientHeight) return;
+    applyScaleNow();
+    if (softKeyboard?.isOpen()) {
+      // What is left of the panel shows the part of the desktop the pointer is in.
+      revealPointer();
+      return;
+    }
+    clearTimeout(resizeTimer);
+    // Each resize Windows performs is a moment guacd can lose the session
+    // (see the bridge), so wait for the layout to settle.
+    resizeTimer = setTimeout(sendArea, RESIZE_SETTLE_MS);
+  };
+  const applyResolution = () => { applyScaleNow(); sendArea(); };
+
+  return {
+    resize, applyScaleNow, applyResolution,
+    confirmSize() {
+      confirmTimers.forEach(clearTimeout);
+      confirmTimers = RESIZE_CONFIRM_MS.map(delay => setTimeout(sendArea, delay));
+    },
+    dispose() {
+      clearTimeout(resizeTimer);
+      confirmTimers.forEach(clearTimeout);
+    },
+  };
+}
+
+function attachTouchGestures(
+  { host, touch }: ViewportContext,
+  getTouchMode: DesktopViewportOptions["getTouchMode"],
+  gestureOutput: GestureOutput,
+) {
+  const gestures = createTouchGestures(gestureOutput, () => (getTouchMode() === "touch" ? "direct" : "pointer"));
+  // Only fingers that came down on the desktop are its gestures; the keyboard buttons and the pan control are theirs.
+  const fingers = (list: TouchList) => {
+    const points: TouchPoint[] = [];
+    for (let i = 0; i < list.length; i += 1) {
+      const finger = list[i]!;
+      if (finger.target instanceof Node && host.contains(finger.target)) points.push({ id: finger.identifier, x: finger.clientX, y: finger.clientY });
+    }
+    return points;
+  };
+  // Every touch on the desktop is ours: no scrolling, page zoom, long-press menu, focus change (which would
+  // lower the keyboard) or emulated mouse events under a finger.
+  const touchStep = (step: (points: TouchPoint[]) => void) => (event: TouchEvent) => {
+    if (event.cancelable) event.preventDefault();
+    step(fingers(event.touches));
+  };
+  const onTouchStart = touchStep(points => gestures.start(points));
+  const onTouchMove = touchStep(points => gestures.move(points));
+  const onTouchEnd = touchStep(points => gestures.end(points));
+  const onTouchCancel = () => gestures.cancel();
+  const noDefault = (event: Event) => event.preventDefault();
+  host.addEventListener("touchstart", onTouchStart, { passive: false });
+  host.addEventListener("touchmove", onTouchMove, { passive: false });
+  host.addEventListener("touchend", onTouchEnd, { passive: false });
+  host.addEventListener("touchcancel", onTouchCancel);
+  host.addEventListener("gesturestart", noDefault);
+  if (touch) host.addEventListener("contextmenu", noDefault);
+
+  return {
+    cancel: onTouchCancel,
+    dispose() {
+      host.removeEventListener("touchstart", onTouchStart);
+      host.removeEventListener("touchmove", onTouchMove);
+      host.removeEventListener("touchend", onTouchEnd);
+      host.removeEventListener("touchcancel", onTouchCancel);
+      host.removeEventListener("gesturestart", noDefault);
+      host.removeEventListener("contextmenu", noDefault);
+      gestures.dispose();
+    },
+  };
+}
+
 export function attachDesktopViewport(
-  { G, client, display, host, surface, touch, keyboard }: ViewportContext,
+  context: ViewportContext,
   { getResolution, getTouchMode, setCanPan, onHold }: DesktopViewportOptions,
 ) {
+  const { G, client, display, host, surface, touch, keyboard } = context;
   const displayElement = display.getElement();
   const mouse = new G.Mouse(displayElement);
   const { flushShift, mods, applyActions, softKeyboard } = keyboard;
@@ -152,49 +263,6 @@ export function attachDesktopViewport(
   const applyTouchMode = () => display.showCursor(touch && getTouchMode() === "touchpad");
   applyTouchMode();
 
-  let resizeTimer: ReturnType<typeof setTimeout> | undefined;
-  let confirmTimers: ReturnType<typeof setTimeout>[] = [];
-  // Asks for the desktop to match the panel, or the chosen fixed size.
-  // guacd only resizes when the size differs, so asking again costs nothing.
-  const sendArea = () => {
-    // The keyboard covers part of the panel: the desktop keeps the size it had and is asked again once it is gone.
-    if (softKeyboard?.isOpen()) return;
-    const fixed = fixedDesktop(getResolution());
-    const area = fixed ?? desktopArea(host);
-    if (!area) return;
-    if (!fixed) lastDesktopArea = area;
-    client.sendSize(area.width, area.height);
-  };
-  const applyScaleNow = () => {
-    const width = display.getWidth(), height = display.getHeight();
-    // A hidden tab measures 0 × 0: keep its scale rather than shrink it to nothing.
-    if (!width || !height || !host.clientWidth || !host.clientHeight) return;
-    if (softKeyboard?.isOpen()) { applyView(); return; }
-    // Fitted both ways: capped at 1, a desktop smaller than the panel (on
-    // entering full screen, until Windows takes the new size) stayed in
-    // the top-left corner at its own size.
-    const scale = Math.min(host.clientWidth / width, host.clientHeight / height);
-    // Following the panel, the desktop is the panel's size once Windows has
-    // resized it: a few pixels' difference stays pixel for pixel, unblurred.
-    display.scale(!fixedDesktop(getResolution()) && scale > 1 && scale < 1.05 ? 1 : scale);
-    applyView();
-  };
-  const resize = () => {
-    // A hidden tab measures 0 × 0; it is fitted again when shown.
-    if (!host.clientWidth || !host.clientHeight) return;
-    applyScaleNow();
-    if (softKeyboard?.isOpen()) {
-      // What is left of the panel shows the part of the desktop the pointer is in.
-      revealPointer();
-      return;
-    }
-    clearTimeout(resizeTimer);
-    // Each resize Windows performs is a moment guacd can lose the session
-    // (see the bridge), so wait for the layout to settle.
-    resizeTimer = setTimeout(sendArea, RESIZE_SETTLE_MS);
-  };
-  const applyResolution = () => { applyScaleNow(); sendArea(); };
-
   // A finger drives the remote mouse as Microsoft's Remote Desktop app does (see lib/rdp/touch-gestures).
   const revealPointer = () => {
     if (!panning) return;
@@ -202,6 +270,7 @@ export function attachDesktopViewport(
     const next = revealPoint(view, pointer.x * scale, pointer.y * scale, POINTER_MARGIN, pictureSize(), hostSize());
     if (next !== view) { view = next; applyView(); }
   };
+  const sizing = desktopSizing(context, getResolution, applyView, revealPointer);
   const movePointer = (x: number, y: number, reveal: boolean) => {
     const width = display.getWidth(), height = display.getHeight();
     if (!width || !height) return;
@@ -260,33 +329,7 @@ export function attachDesktopViewport(
       navigator.vibrate?.(12);
     },
   };
-  const gestures = createTouchGestures(gestureOutput, () => (getTouchMode() === "touch" ? "direct" : "pointer"));
-  // Only fingers that came down on the desktop are its gestures; the keyboard buttons and the pan control are theirs.
-  const fingers = (list: TouchList) => {
-    const points: TouchPoint[] = [];
-    for (let i = 0; i < list.length; i += 1) {
-      const finger = list[i]!;
-      if (finger.target instanceof Node && host.contains(finger.target)) points.push({ id: finger.identifier, x: finger.clientX, y: finger.clientY });
-    }
-    return points;
-  };
-  // Every touch on the desktop is ours: no scrolling, page zoom, long-press menu, focus change (which would
-  // lower the keyboard) or emulated mouse events under a finger.
-  const touchStep = (step: (points: TouchPoint[]) => void) => (event: TouchEvent) => {
-    if (event.cancelable) event.preventDefault();
-    step(fingers(event.touches));
-  };
-  const onTouchStart = touchStep(points => gestures.start(points));
-  const onTouchMove = touchStep(points => gestures.move(points));
-  const onTouchEnd = touchStep(points => gestures.end(points));
-  const onTouchCancel = () => gestures.cancel();
-  const noDefault = (event: Event) => event.preventDefault();
-  host.addEventListener("touchstart", onTouchStart, { passive: false });
-  host.addEventListener("touchmove", onTouchMove, { passive: false });
-  host.addEventListener("touchend", onTouchEnd, { passive: false });
-  host.addEventListener("touchcancel", onTouchCancel);
-  host.addEventListener("gesturestart", noDefault);
-  if (touch) host.addEventListener("contextmenu", noDefault);
+  const gestures = attachTouchGestures(context, getTouchMode, gestureOutput);
 
   // The pointer starts in the middle of the desktop, where a thumb finds it — once the desktop has
   // a size (it arrives just after the session opens).
@@ -298,10 +341,10 @@ export function attachDesktopViewport(
     pointer.y = display.getHeight() / 2;
     if (getTouchMode() === "touchpad") sendPointer();
   };
-  const observer = new ResizeObserver(resize);
+  const observer = new ResizeObserver(sizing.resize);
   observer.observe(host);
   display.onresize = () => {
-    applyScaleNow();
+    sizing.applyScaleNow();
     centerPointer();
     // The desktop may have become smaller than where the pointer was.
     pointer.x = Math.min(pointer.x, Math.max(0, display.getWidth() - 1));
@@ -309,30 +352,20 @@ export function attachDesktopViewport(
   };
 
   return {
-    applyResolution, applyTouchMode, resize, centerPointer,
+    applyResolution: sizing.applyResolution, applyTouchMode, resize: sizing.resize, centerPointer,
     panView: gestureOutput.panBy,
-    cancelTouch: onTouchCancel,
+    cancelTouch: gestures.cancel,
     reset() {
       mouse.reset();
       gestures.cancel();
     },
-    confirmSize() {
-      confirmTimers.forEach(clearTimeout);
-      confirmTimers = RESIZE_CONFIRM_MS.map(delay => setTimeout(sendArea, delay));
-    },
+    confirmSize: sizing.confirmSize,
     dispose() {
       mouse.offEach(mouseEvents, sendMouse);
       for (const type of mouseEvents) document.removeEventListener(type, recordMouse as EventListener, true);
       observer.disconnect();
-      clearTimeout(resizeTimer);
-      confirmTimers.forEach(clearTimeout);
+      sizing.dispose();
       display.onresize = null;
-      host.removeEventListener("touchstart", onTouchStart);
-      host.removeEventListener("touchmove", onTouchMove);
-      host.removeEventListener("touchend", onTouchEnd);
-      host.removeEventListener("touchcancel", onTouchCancel);
-      host.removeEventListener("gesturestart", noDefault);
-      host.removeEventListener("contextmenu", noDefault);
       gestures.dispose();
       setCanPan(false);
     },

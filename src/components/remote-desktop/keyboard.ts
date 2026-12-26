@@ -42,10 +42,67 @@ type KeyboardContext = {
   resize(): void;
 };
 
-export function attachDesktopKeyboard(
-  { G, client, surface, input, touch, isActive, resetPointer, resize }: KeyboardContext,
-  { localInput, clipboardGeneration, setKeyboardOpen, setModifierStates, setClipboardError }: DesktopKeyboardOptions,
+function attachDesktopClipboard(
+  { client, surface, G, isActive }: KeyboardContext,
+  { clipboardGeneration, setClipboardError }: DesktopKeyboardOptions,
+  pasteShortcut: () => void,
 ) {
+  client.onclipboard = (stream, mimetype) => {
+    const generation = clipboardGeneration();
+    const active = () => isActive() && generation === clipboardGeneration() && document.visibilityState !== "hidden" && document.hasFocus();
+    if (!active()) { stream.sendAck("Inactive", G.Status.Code.UNSUPPORTED); return; }
+    if (mimetype.split(";")[0] !== "text/plain") { stream.sendAck("Text only", G.Status.Code.UNSUPPORTED); return; }
+    const reader = new G.StringReader(stream);
+    let text: string | null = "";
+    reader.ontext = chunk => {
+      if (text === null) return;
+      if (!active()) { text = null; stream.sendAck("Inactive", G.Status.Code.UNSUPPORTED); return; }
+      if (text.length + chunk.length > MAX_CLIPBOARD_CHARS) {
+        text = null;
+        setClipboardError("rdp.error.clipboardSize");
+        stream.sendAck("Clipboard too large", G.Status.Code.CLIENT_OVERRUN);
+        return;
+      }
+      text += chunk;
+      // guacd waits for each blob ACK before sending the next clipboard chunk.
+      stream.sendAck("OK", G.Status.Code.SUCCESS);
+    };
+    reader.onend = () => {
+      if (text === null || !active()) return;
+      if (!navigator.clipboard) { setClipboardError("rdp.error.clipboardWrite"); return; }
+      void navigator.clipboard.writeText(text).then(
+        () => setClipboardError(null),
+        () => setClipboardError("rdp.error.clipboardWrite"),
+      );
+    };
+  };
+  const paste = (event: ClipboardEvent) => {
+    event.preventDefault();
+    // WebKit can provide plain text while reporting an empty types list.
+    const text = event.clipboardData?.getData("text/plain");
+    if (!text) return;
+    if (text.length > MAX_CLIPBOARD_CHARS) { setClipboardError("rdp.error.clipboardSize"); return; }
+    setClipboardError(null);
+    const stream = client.createClipboardStream("text/plain");
+    const bytes = new TextEncoder().encode(text);
+    for (let i = 0; i < bytes.length; i += CLIPBOARD_CHUNK) {
+      let binary = "";
+      for (const byte of bytes.subarray(i, i + CLIPBOARD_CHUNK)) binary += String.fromCharCode(byte);
+      stream.sendBlob(btoa(binary));
+    }
+    stream.sendEnd();
+    pasteShortcut();
+  };
+  surface.addEventListener("paste", paste);
+  return () => {
+    surface.removeEventListener("paste", paste);
+    client.onclipboard = null;
+  };
+}
+
+export function attachDesktopKeyboard(context: KeyboardContext, options: DesktopKeyboardOptions) {
+  const { G, client, surface, input, touch, resetPointer, resize } = context;
+  const { localInput, setKeyboardOpen, setModifierStates } = options;
   const keyboard = new G.Keyboard(surface);
   const pasteKeys = new Set<number>();
   // The Ctrl/Alt/Shift/Win buttons above the on-screen keyboard are sticky: armed, they wrap the next key.
@@ -140,50 +197,7 @@ export function attachDesktopKeyboard(
     clearInput();
   });
 
-  client.onclipboard = (stream, mimetype) => {
-    const generation = clipboardGeneration();
-    const active = () => isActive() && generation === clipboardGeneration() && document.visibilityState !== "hidden" && document.hasFocus();
-    if (!active()) { stream.sendAck("Inactive", G.Status.Code.UNSUPPORTED); return; }
-    if (mimetype.split(";")[0] !== "text/plain") { stream.sendAck("Text only", G.Status.Code.UNSUPPORTED); return; }
-    const reader = new G.StringReader(stream);
-    let text: string | null = "";
-    reader.ontext = chunk => {
-      if (text === null) return;
-      if (!active()) { text = null; stream.sendAck("Inactive", G.Status.Code.UNSUPPORTED); return; }
-      if (text.length + chunk.length > MAX_CLIPBOARD_CHARS) {
-        text = null;
-        setClipboardError("rdp.error.clipboardSize");
-        stream.sendAck("Clipboard too large", G.Status.Code.CLIENT_OVERRUN);
-        return;
-      }
-      text += chunk;
-      // guacd waits for each blob ACK before sending the next clipboard chunk.
-      stream.sendAck("OK", G.Status.Code.SUCCESS);
-    };
-    reader.onend = () => {
-      if (text === null || !active()) return;
-      if (!navigator.clipboard) { setClipboardError("rdp.error.clipboardWrite"); return; }
-      void navigator.clipboard.writeText(text).then(
-        () => setClipboardError(null),
-        () => setClipboardError("rdp.error.clipboardWrite"),
-      );
-    };
-  };
-  const paste = (event: ClipboardEvent) => {
-    event.preventDefault();
-    // WebKit can provide plain text while reporting an empty types list.
-    const text = event.clipboardData?.getData("text/plain");
-    if (!text) return;
-    if (text.length > MAX_CLIPBOARD_CHARS) { setClipboardError("rdp.error.clipboardSize"); return; }
-    setClipboardError(null);
-    const stream = client.createClipboardStream("text/plain");
-    const bytes = new TextEncoder().encode(text);
-    for (let i = 0; i < bytes.length; i += CLIPBOARD_CHUNK) {
-      let binary = "";
-      for (const byte of bytes.subarray(i, i + CLIPBOARD_CHUNK)) binary += String.fromCharCode(byte);
-      stream.sendBlob(btoa(binary));
-    }
-    stream.sendEnd();
+  const detachClipboard = attachDesktopClipboard(context, options, () => {
     // Clipboard data must precede the remote paste shortcut. Temporarily
     // release physical modifiers, then restore them until their real keyup.
     // A Shift press still held back is not down on the remote side.
@@ -195,8 +209,7 @@ export function attachDesktopKeyboard(
     client.sendKeyEvent(0, KEYSYM_CTRL);
     for (const key of modifiers) client.sendKeyEvent(1, remoteKeysym(key));
     returnFocus();
-  };
-  surface.addEventListener("paste", paste);
+  });
 
   const sendCtrlAltDel = () => {
     client.sendKeyEvent(1, KEYSYM_CTRL);
@@ -256,7 +269,7 @@ export function attachDesktopKeyboard(
     flushShift, mods, applyActions,
     dispose() {
       keyboard.onkeydown = keyboard.onkeyup = null;
-      surface.removeEventListener("paste", paste);
+      detachClipboard();
       surface.removeEventListener("pointerdown", pointerFocus);
       surface.removeEventListener("focus", surfaceFocus);
       input.removeEventListener("blur", leave);
@@ -264,7 +277,6 @@ export function attachDesktopKeyboard(
       window.removeEventListener("blur", reset);
       clearTimeout(clearTimer);
       document.removeEventListener("visibilitychange", visibility);
-      client.onclipboard = null;
       softKeyboard?.dispose();
       mods.reset();
       setKeyboardOpen(false);

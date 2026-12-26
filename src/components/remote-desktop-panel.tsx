@@ -59,37 +59,7 @@ export type RemoteDesktopPanelProps = {
   onToggleFullscreen?: () => void;
 };
 
-/**
- * A Windows remote desktop as a tab of the session workbench, beside SSH
- * terminals: same window, same bar, same full screen. It connects as soon
- * as the tab opens.
- *
- * Touch screens never send mouse moves — a finger drag scrolls the page —
- * so a phone could click but never move the pointer. As in Microsoft's
- * Remote Desktop app, touch input is a touchpad by default (drag moves a
- * visible pointer, tap clicks, two-finger tap right-clicks, two-finger drag
- * scrolls), or direct touch (the pointer goes where the finger is).
- *
- * Chinese and other composed text is typed with exactly one input method.
- * With both active, letters went partly to the local one and partly to the
- * remote one. By default the keys go to Windows as they are and its own
- * input method composes, like Microsoft's client: the desktop keeps the
- * focus on a non-editable element, where the browser turns the local input
- * method off. The local mode (always on touch screens, whose on-screen
- * keyboard needs a text field) lets the local input method compose and sends
- * the finished text.
- */
-export function RemoteDesktopPanel({
-  ref,
-  serverId,
-  serverName,
-  host,
-  visible,
-  onClose,
-  onStatusChange,
-  fullscreen = false,
-  onToggleFullscreen,
-}: RemoteDesktopPanelProps) {
+function useRemoteDesktopSession({ ref, serverId, visible, onStatusChange, fullscreen = false }: RemoteDesktopPanelProps) {
   const { t } = useI18n();
   const container = useRef<HTMLDivElement>(null);
   const stop = useRef<() => void>(() => {});
@@ -261,6 +231,43 @@ export function RemoteDesktopPanel({
     setPhase("connecting");
     setAttempt(value => value + 1);
   }, []);
+
+  return {
+    t, container, desktop, phase, reconnectAttempt, error, errorDetail, refusal, clipboardError,
+    resolution, touch, touchMode, setTouchMode, touchHint, setTouchHint, keyboardOpen,
+    modifierStates, canPan, holdRing, inputMethod, connectedFor, latency, connected, status,
+    changeResolution, toggleInputMethod, reconnect, serverId, visible, fullscreen,
+  };
+}
+
+/**
+ * A Windows remote desktop as a tab of the session workbench, beside SSH
+ * terminals: same window, same bar, same full screen. It connects as soon
+ * as the tab opens.
+ *
+ * Touch screens never send mouse moves — a finger drag scrolls the page —
+ * so a phone could click but never move the pointer. As in Microsoft's
+ * Remote Desktop app, touch input is a touchpad by default (drag moves a
+ * visible pointer, tap clicks, two-finger tap right-clicks, two-finger drag
+ * scrolls), or direct touch (the pointer goes where the finger is).
+ *
+ * Chinese and other composed text is typed with exactly one input method.
+ * With both active, letters went partly to the local one and partly to the
+ * remote one. By default the keys go to Windows as they are and its own
+ * input method composes, like Microsoft's client: the desktop keeps the
+ * focus on a non-editable element, where the browser turns the local input
+ * method off. The local mode (always on touch screens, whose on-screen
+ * keyboard needs a text field) lets the local input method compose and sends
+ * the finished text.
+ */
+export function RemoteDesktopPanel(props: RemoteDesktopPanelProps) {
+  const { serverName, host, onClose, onToggleFullscreen } = props;
+  const {
+    t, container, desktop, phase, reconnectAttempt, error, errorDetail, refusal, clipboardError,
+    resolution, touch, touchMode, setTouchMode, touchHint, setTouchHint, keyboardOpen,
+    modifierStates, canPan, holdRing, inputMethod, connectedFor, latency, connected, status,
+    changeResolution, toggleInputMethod, reconnect, serverId, visible, fullscreen,
+  } = useRemoteDesktopSession(props);
 
   const overlay = phase === "connected"
     ? null
