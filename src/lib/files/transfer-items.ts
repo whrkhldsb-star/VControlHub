@@ -36,7 +36,7 @@ import {
   type StorageDriver,
   type StorageFileNode,
 } from "@/lib/storage";
-import { assertOverwriteType, indexCopy, type ConflictPolicy, type CopyContext, type CopyFileWriter } from "./copy-items";
+import { assertOverwriteType, indexCopy, type ConflictPolicy, type CopyContext, type CopyFileWriter, type Occupant } from "./copy-items";
 import { transferMatches, transferStaging } from "./transfer-plan";
 
 /** Bytes moved so far; `add` runs for every chunk and must not wait. */
@@ -131,13 +131,16 @@ async function readSource(
   return { size, checksum: hash.digest("hex"), reported: opened.size };
 }
 
-/** Whether this job already put this very file there: indexed since it started, with the source's bytes. */
-async function arrivedBefore(input: WriterInput, occupantId: string, node: StorageFileNode, relativePath: string, size: number, signal: AbortSignal) {
+/** A takeover may skip an indexed file only if both nodes still hold the same bytes. */
+async function arrivedBefore(input: WriterInput, occupant: Occupant, target: StorageFileNode, sourcePath: string, size: number, signal: AbortSignal) {
   if (!input.resume) return false;
-  const row = await prisma.fileEntry.findUnique({ where: { id: occupantId }, select: { size: true, checksumSha256: true, updatedAt: true, isDeleted: true } });
-  if (!row || row.isDeleted || !row.checksumSha256 || row.updatedAt < input.resume.since || Number(row.size) !== size) return false;
-  const read = await readSource(node, relativePath, signal, null, () => undefined);
-  return read.size === size && read.checksum === row.checksumSha256;
+  const row = await prisma.fileEntry.findUnique({ where: { id: occupant.id }, select: { size: true, checksumSha256: true, updatedAt: true, isDeleted: true } });
+  if (!row || row.isDeleted || row.updatedAt < input.resume.since || Number(row.size) !== size) return false;
+  const source = await readSource(input.source.context.node, sourcePath, signal, null, () => undefined);
+  if (!transferMatches({ size, checksum: row.checksumSha256 }, source)) return false;
+  // A program outside the hub can replace the target without updating the index, even with a file of the same size.
+  const actual = await readSource(target, occupant.relativePath, signal, null, () => undefined);
+  return transferMatches(source, actual);
 }
 
 /** The file writer `copyItems` calls for each file when the copy goes to another node. */
@@ -148,11 +151,12 @@ export function transferFileWriter(input: WriterInput): CopyFileWriter {
     const sourceStat = await statBackingObject({ storageNode: sourceNode, relativePath: item.path });
     if (!sourceStat || sourceStat.isDirectory) throw new Error(apiCopy("apiCopy.files.op.sourceMissing", { v0: item.path }));
     const jobSignal = context.signal ?? new AbortController().signal;
-    if (occupant && physical && await arrivedBefore(input, occupant.id, sourceNode, item.path, sourceStat.size, jobSignal)) {
+    if (occupant && physical && await arrivedBefore(input, occupant, target, item.path, sourceStat.size, jobSignal)) {
       input.bytes.add(sourceStat.size);
       return;
     }
-    if ((occupant || physical) && input.policy !== "overwrite" && !input.resume) {
+    // Only an unindexed file can still be adopted below, after comparing its bytes.
+    if (input.policy !== "overwrite" && (occupant || (physical && !input.resume))) {
       throw new Error(apiCopy("apiCopy.files.op.exists", { v0: destination }));
     }
     const request = {

@@ -276,6 +276,45 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("copy and mo
     expect(await liveSource()).toBe(4);
   });
 
+  it.each(["skip", "rename"] as const)("keeps a later indexed file and the source on a resumed %s move", async policy => {
+    await mkdir(join(roots.target, "docs"));
+    await writeFile(join(roots.target, "docs/a.txt"), "mine!");
+    await syncLocalDirectoryEntries({ node: { id: target, driver: "LOCAL", basePath: roots.target }, relativePath: "docs" });
+    expect((await targetRows()).some(row => row.relativePath === "docs/a.txt")).toBe(true);
+    await expect(transfer({ policy, move: true, resume: { root: "docs", since: new Date(0) } })).rejects.toThrow(/docs\/a\.txt/);
+    expect(await readFile(join(roots.target, "docs/a.txt"), "utf8")).toBe("mine!");
+    expect(await liveSource()).toBe(4);
+  });
+
+  it("checks the actual destination bytes before a takeover can recycle a moved source", async () => {
+    await transfer();
+    // An outside writer replaced the destination with a file of the same size between attempts.
+    await writeFile(join(roots.target, "docs/a.txt"), "mine!");
+    await expect(transfer({ move: true, resume: { root: "docs", since: new Date(0) } })).rejects.toThrow(/docs\/a\.txt/);
+    expect(await readFile(join(roots.target, "docs/a.txt"), "utf8")).toBe("mine!");
+    expect(await liveSource()).toBe(4);
+  });
+
+  it("continues after a predecessor adopted a matching file without a versioned checksum", async () => {
+    await mkdir(join(roots.target, "docs"));
+    await writeFile(join(roots.target, "docs/a.txt"), "alpha");
+    const resume = { root: "docs", since: new Date(0) };
+    await transfer({ resume });
+    const adopted = (await targetRows()).find(row => row.relativePath === "docs/a.txt")!;
+    expect(adopted.checksumSha256).toBeNull();
+    await expect(transfer({ move: true, resume })).resolves.toMatchObject({ copied: 4 });
+    expect((await targetRows()).find(row => row.id === adopted.id)?.updatedAt).toEqual(adopted.updatedAt);
+    expect(await liveSource()).toBe(0);
+  });
+
+  it("still publishes a replacement on takeover when overwrite was requested", async () => {
+    await transfer();
+    await writeFile(join(roots.target, "docs/a.txt"), "mine!");
+    await transfer({ policy: "overwrite", move: true, resume: { root: "docs", since: new Date(0) } });
+    expect(await readFile(join(roots.target, "docs/a.txt"), "utf8")).toBe("alpha");
+    expect(await liveSource()).toBe(0);
+  });
+
   it("clears what a crashed worker left half-written before it writes that file again", async () => {
     const requestId = randomUUID();
     await mkdir(join(roots.target, "docs"));
