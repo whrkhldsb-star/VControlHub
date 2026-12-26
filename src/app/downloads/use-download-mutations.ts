@@ -104,7 +104,7 @@ export function useDownloadCreation(servers: ServerOption[], refresh: DownloadLi
   };
 }
 
-export function useDownloadActions({ tasks, refresh, applyManualRefresh, removeTask }: DownloadList) {
+export function useDownloadActions({ tasks, refresh, updateTask }: DownloadList) {
   const { t } = useI18n();
   const { addToast } = useToast();
   const [busyActions, setBusyActions] = useState<Record<string, string>>({});
@@ -124,10 +124,9 @@ export function useDownloadActions({ tasks, refresh, applyManualRefresh, removeT
         void refresh();
       } else if (action === "purge") {
         await api.delete(`/api/downloads?taskId=${taskId}&purge=1`);
-        removeTask(taskId);
+        updateTask(taskId, null);
         setPendingPurgeTaskId(null);
         addToast("success", t("downloadsPage.success.deleted") );
-        void refresh();
       } else if (action === "retry") {
         const task = tasks.find((t) => t.id === taskId);
         if (!task) {
@@ -148,13 +147,12 @@ export function useDownloadActions({ tasks, refresh, applyManualRefresh, removeT
       } else if (action.startsWith("limit:")) {
         const maxSpeedKb = Number(action.slice(6));
         await api.patch("/api/downloads", { taskId, maxSpeedKb });
-        applyManualRefresh(taskId, { maxSpeedKb });
+        updateTask(taskId, { maxSpeedKb });
         addToast("success", t("downloadsPage.success.speedSet", { kb: maxSpeedKb }));
-        void refresh();
       } else {
         const result = await api.patch<Partial<DownloadTask>>("/api/downloads", { taskId, action });
         if (action === "refresh" && result?.status) {
-          applyManualRefresh(taskId, result);
+          updateTask(taskId, result, { reload: false });
         } else {
           void refresh();
         }

@@ -91,6 +91,29 @@ describe("DownloadsClient", () => {
     expect(api.get).toHaveBeenNthCalledWith(5, ...listCall("/api/downloads?cursor=cursor_2"));
   });
 
+  it("retries a failed next page from the cursor of the latest background refresh", async () => {
+    const actor = userEvent.setup();
+    const next = { ...runningTask, id: "dl_2", url: "https://example.com/b.iso" };
+    vi.mocked(api.get)
+      .mockResolvedValueOnce({ tasks: [runningTask], nextCursor: "old" })
+      .mockRejectedValueOnce(new Error("下一页加载失败"))
+      .mockResolvedValueOnce({ tasks: [runningTask], nextCursor: "new" })
+      .mockResolvedValueOnce({ tasks: [next], nextCursor: null });
+
+    render(<DownloadsClient servers={servers} canManage canManageNode />);
+    await actor.click(await screen.findByRole("button", { name: "加载更多" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("下一页加载失败");
+    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+    await actor.click(within(screen.getByRole("alert")).getByRole("button", { name: "重试" }));
+
+    expect(vi.mocked(api.get).mock.calls.map(([url]) => url)).toEqual([
+      "/api/downloads", "/api/downloads?cursor=old", "/api/downloads", "/api/downloads?cursor=new",
+    ]);
+    expect(await screen.findByText(next.url)).toBeInTheDocument();
+    expect(screen.getByText(runningTask.url)).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("surfaces download action failures and keeps the task visible", async () => {
     const actor = userEvent.setup();
     vi.mocked(api.get).mockResolvedValueOnce({ tasks: [runningTask], globalStat: null });

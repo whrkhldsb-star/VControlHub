@@ -77,7 +77,7 @@ function DownloadTaskList({ list, actions, canManage }: {
     pendingPurgeTaskId, pendingPurgeName } = actions;
   return (
     <>
-      {loadFailed && <Notice tone="danger" action={{ label: t("common.retry"), onClick: () => void list.refresh() }}>{loadFailed}</Notice>}
+      {loadFailed && <Notice tone="danger" action={{ label: t("common.retry"), onClick: () => void list.retry() }}>{loadFailed}</Notice>}
       <ListPanel
         title={t("downloadsPage.list.title")}
         count={loading ? "…" : filteredTasks.length}
