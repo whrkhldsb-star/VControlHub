@@ -178,6 +178,30 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("WebDAV MOVE
   });
 
   it.each([["MOVE", handleWebDavMove], ["COPY", handleWebDavCopy]] as const)(
+    "%s preserves a directory that has replaced an indexed destination file", async (verb, handler) => {
+      await file("a.txt", "source");
+      await file("b.txt", "old");
+      rmSync(join(root, "b.txt"));
+      mkdirSync(join(root, "b.txt"));
+      writeFileSync(join(root, "b.txt", "keep"), "unindexed child");
+      expect(await status(handler(ctx("a.txt"), request(verb, "b.txt", "F")))).toBe(412);
+      expect(await status(handler(ctx("a.txt"), request(verb, "b.txt")))).toBe(409);
+      expect(read("b.txt/keep")).toBe("unindexed child");
+      expect(read("a.txt")).toBe("source");
+    },
+  );
+
+  it("MOVE preserves a directory that has replaced an indexed source file", async () => {
+    await file("a.txt", "old");
+    rmSync(join(root, "a.txt"));
+    mkdirSync(join(root, "a.txt"));
+    writeFileSync(join(root, "a.txt", "keep"), "unindexed child");
+    expect(await status(handleWebDavMove(ctx("a.txt"), request("MOVE", "b.txt")))).toBe(409);
+    expect(read("a.txt/keep")).toBe("unindexed child");
+    expect(existsSync(join(root, "b.txt"))).toBe(false);
+  });
+
+  it.each([["MOVE", handleWebDavMove], ["COPY", handleWebDavCopy]] as const)(
     "%s with Overwrite:F preserves an unindexed destination and its source", async (verb, handler) => {
       const source = await file("a.txt", "source");
       writeFileSync(join(root, "b.txt"), "outside the index");

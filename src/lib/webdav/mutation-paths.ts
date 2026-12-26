@@ -1,6 +1,7 @@
 import { config } from "@/lib/config/env";
 import { prisma } from "@/lib/db";
 import { BusinessError, ConflictError, ValidationError } from "@/lib/errors";
+import { apiCopy } from "@/lib/i18n/api-copy";
 import { t } from "@/lib/i18n/service-translations";
 import { pathEquals, pathStartsWith, statBackingObject } from "@/lib/storage";
 import { findEntry, normalizeWebDavRelativePath, type loadNode, type WebDavContext } from "./handler-internals";
@@ -66,6 +67,18 @@ export function destinationRelativePath(
   return normalizeWebDavRelativePath(rest);
 }
 
+/** A stale file row must not let an overwrite move a whole directory as a single file. */
+export async function assertIndexedKind(
+  node: Awaited<ReturnType<typeof loadNode>>,
+  relativePath: string,
+  entryType: string,
+) {
+  const physical = await statBackingObject({ storageNode: node, relativePath });
+  if (physical && physical.isDirectory !== (entryType === "DIRECTORY")) {
+    throw new ConflictError(apiCopy("apiCopy.files.op.changed"));
+  }
+}
+
 /** MOVE and COPY must also respect Overwrite: F when only the backing object exists. */
 export async function inspectDestination(
   ctx: WebDavContext,
@@ -87,6 +100,7 @@ export async function inspectDestination(
       412,
     );
   }
+  if (existingDest) await assertIndexedKind(node, destPath, existingDest.entryType);
   return { existingDest, unindexed, overwrite };
 }
 

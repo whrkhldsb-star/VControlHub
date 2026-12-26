@@ -25,6 +25,7 @@ import {
 import { assertSubtreeFits, rewriteIndexedSubtree } from "@/lib/files/indexed-subtree";
 import { buildWebDavHref, entryName, findEntry, loadNode, normalizeWebDavRelativePath, parentRelativePath, requireAccess, type WebDavContext } from "./handler-internals";
 import {
+  assertIndexedKind,
   assertRecycledBytesSafe,
   destinationRelativePath,
   dropRowsAt,
@@ -105,6 +106,7 @@ export async function handleWebDavMove(
       await assertSubtreeFits({ storageNodeId: ctx.storageNodeId, oldPath: entry.relativePath, newPath: destPath, caseInsensitive });
     }
     const { existingDest, unindexed, overwrite } = await inspectDestination(ctx, request, node, destPath, caseInsensitive);
+    await assertIndexedKind(node, ctx.relativePath, entry.entryType);
 
     // Refuse before any byte moves if a recycled file still lives at (or under)
     // the destination; recycle-bin rows without bytes are dropped below.

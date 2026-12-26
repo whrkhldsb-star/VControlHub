@@ -189,6 +189,7 @@ function accessCalls() {
 describe("webdav handlers", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.statBackingObject.mockResolvedValue(null);
     mocks.openRepresentation.mockImplementation(async () => ({
       size: 5, etag: '"revision"', close: vi.fn(async () => {}), stream: async () => (await mocks.streamStorageFile()).stream,
     }));
@@ -1263,12 +1264,12 @@ describe("webdav handlers", () => {
         id: where.relativePath, entryType: "FILE", relativePath: where.relativePath,
       }));
       mocks.renameBackingObject.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("connection lost"));
-      mocks.statBackingObject.mockResolvedValueOnce({ size: 2, lastModifiedMs: 1 });
+      mocks.statBackingObject.mockResolvedValue({ size: 2, lastModifiedMs: 1, isDirectory: false });
       const ctx = context("src.txt");
       await expect(handleWebDavMove(ctx, new Request(ctx.requestUrl, {
         headers: { destination: "/api/webdav/n1/dst.txt" },
       }))).rejects.toThrow("connection lost");
-      expect(mocks.statBackingObject).toHaveBeenCalledWith(expect.objectContaining({ relativePath: "dst.txt" }));
+      expect(mocks.statBackingObject).toHaveBeenLastCalledWith(expect.objectContaining({ relativePath: "dst.txt" }));
       expect(mocks.renameBackingObject).toHaveBeenCalledTimes(2);
       expect(mocks.moveBackingObject).not.toHaveBeenCalled();
       expect(mocks.logError).toHaveBeenCalledWith("WebDAV MOVE rollback failed", expect.objectContaining({
@@ -1299,14 +1300,14 @@ describe("webdav handlers", () => {
         id: args.where.relativePath, entryType: "FILE", relativePath: args.where.relativePath,
       }));
       mocks.transaction.mockRejectedValue(new Error("index unavailable"));
-      mocks.statBackingObject.mockResolvedValueOnce({ size: 10, lastModifiedMs: 1 });
+      mocks.statBackingObject.mockResolvedValue({ size: 10, lastModifiedMs: 1, isDirectory: false });
 
       const ctx = context("src.txt");
       await expect(handleWebDavMove(ctx, new Request(ctx.requestUrl, {
         headers: { destination: "/api/webdav/n1/dst.txt" },
       }))).rejects.toThrow("index unavailable");
 
-      expect(mocks.statBackingObject).toHaveBeenCalledWith(expect.objectContaining({ relativePath: "src.txt" }));
+      expect(mocks.statBackingObject).toHaveBeenLastCalledWith(expect.objectContaining({ relativePath: "src.txt" }));
       expect(mocks.renameBackingObject).toHaveBeenCalledTimes(2);
       expect(mocks.moveBackingObject).not.toHaveBeenCalled();
       expect(mocks.deleteBackingObject).not.toHaveBeenCalled();

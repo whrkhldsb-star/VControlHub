@@ -31,6 +31,7 @@ Outside this domain, import server operations from `@/lib/storage` and browser-s
 - Use `publish` for a staged local source. An omitted `expectedVersion` selects normal backend behaviour, null requires an absent destination, and a string pins the recorded version. LOCAL verifies the moved object's identity. SFTP checks weak metadata before rename and can restore a backup when POSIX rename is unavailable. WebDAV uses destination ETags for replacement. The file Agent checks a version at publish time. A raw backing write provides none of these caller-supplied conditions.
 - Preserve `guard.signal` through streaming and `guard.assertHeld` through the publication handoff. Await `beforePublish` immediately before the first public mutation and recheck ownership afterwards. `onPublished` reports a confirmed create or replacement. `onVersion` can describe the stage and never proves publication. A same-filesystem LOCAL publish can consume the supplied source.
 - WebDAV DELETE is the file manager's delete (`executeDeleteFile`): it goes to the recycle bin, and an `If-Match` or `If-None-Match` is checked in its `beforeDelete`, under the delete's path locks.
+- Under their write locks, WebDAV MOVE and COPY refuse an indexed destination whose physical kind has changed. MOVE also checks the source before staging a replacement. A file and a directory require different permissions and index updates.
 
 ## Invariants
 
