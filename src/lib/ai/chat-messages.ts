@@ -28,17 +28,17 @@ export async function createMessage(input: {
   return prisma.$transaction(async (tx) => {
     const [parent] = await tx.$queryRaw<Array<{ updatedAt: Date }>>`SELECT "updatedAt" FROM ai_conversations WHERE id = ${input.conversationId} FOR UPDATE`;
     if (!parent) throw new NotFoundError(t("backend.ai.conversationNotFound"));
-    let leaseToken: string | null = null;
+    let lease;
     if (input.expectedUpdatedAt) {
       if (parent.updatedAt.getTime() !== input.expectedUpdatedAt.getTime()) {
         throw new ConflictError(t("backend.concurrency.lockBusy"));
       }
-      leaseToken = await claimGenerationLease(tx, input.conversationId);
+      lease = await claimGenerationLease(tx, input.conversationId);
     }
     await tx.aiConversation.update({ where: { id: input.conversationId }, data: { updatedAt: new Date(Math.max(Date.now(), parent.updatedAt.getTime() + 1)) } });
     return tx.aiMessage.create({ data: {
       conversationId: input.conversationId, role: input.role, content: input.content,
-      generationLease: leaseToken,
+      ...lease,
       attachments: input.attachments,
       reasoningContent: input.reasoningContent || null,
       imageUrls: JSON.stringify(input.imageUrls ?? []), model: input.model || null,
@@ -68,7 +68,7 @@ export async function claimContinuationGeneration(input: {
     if (parent.updatedAt.getTime() !== input.expectedUpdatedAt.getTime()) {
       throw new ConflictError(t("backend.concurrency.lockBusy"));
     }
-    const leaseToken = await claimGenerationLease(tx, input.conversationId);
+    const lease = await claimGenerationLease(tx, input.conversationId);
     if (input.expectedAssistantMessageId) {
       // The markers an aborted stream left after the turn ("generation interrupted", written when the user
       // switched conversation or closed the page) are not an answer: the turn before them is still the latest.
@@ -125,8 +125,8 @@ export async function claimContinuationGeneration(input: {
     });
     await tx.aiMessage.update({
       where: { id: latestUser.id },
-      data: { generationLease: leaseToken },
+      data: lease,
     });
-    return { id: latestUser.id, leaseToken };
+    return { id: latestUser.id, leaseToken: lease.generationLease };
   });
 }

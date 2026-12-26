@@ -34,7 +34,7 @@ export function serializeConversation(c: Awaited<ReturnType<typeof getConversati
     createdAt: c.createdAt.toISOString(),
     updatedAt: c.updatedAt.toISOString(),
     messages: c.messages.map((m) => {
-      const { replayActionType: _type, generationLease: _lease, disclosure: _sources, ...message } = m;
+      const { replayActionType: _type, generationLease: _lease, generationExpiresAt: _expiry, disclosure: _sources, ...message } = m;
       const { imageUrls, removed } = storedImages(m.imageUrls);
       const attachments = m.role === "user" && m.attachments != null ? chatAttachmentsSchema.safeParse(m.attachments) : null;
       return {

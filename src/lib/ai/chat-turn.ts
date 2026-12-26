@@ -60,6 +60,7 @@ type ChatTurn = HostedStreamIdentity & {
 
 export type ChatStreamInput = ChatTurn & {
   signal?: AbortSignal;
+  onStreamEnd?: () => void;
   firstQuestion?: string;
   upstream: Response;
   providerType: string;

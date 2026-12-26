@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { getErrorMessage } from "@/lib/http/error-message";
+import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { t, type Locale } from "@/lib/i18n/service-translations";
 import { createStreamDisclosure, HostedStreamAccessError } from "./chat-disclosure";
 import { finishChatGeneration, withChatGeneration } from "./chat-generation";
@@ -45,19 +46,13 @@ export function createStreamingResponse(input: ChatStreamInput): Response {
     if (keepaliveTimer) clearInterval(keepaliveTimer);
     keepaliveTimer = null;
   };
-  const onRequestAbort = () => {
-    cancelled = true;
-    abortController.abort(input.signal?.reason);
-  };
-  if (input.signal?.aborted) onRequestAbort();
-  else input.signal?.addEventListener("abort", onRequestAbort, { once: true });
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       let lastSentAt = Date.now();
-      const send = (payload: unknown) => {
+      const enqueue = (bytes: Uint8Array) => {
         if (cancelled) return;
         try {
-          controller.enqueue(encodeSse(payload));
+          controller.enqueue(bytes);
           lastSentAt = Date.now();
         } catch {
           cancelled = true;
@@ -65,17 +60,16 @@ export function createStreamingResponse(input: ChatStreamInput): Response {
           abortController.abort();
         }
       };
-      const sendComment = (comment: string) => {
-        if (cancelled) return;
-        try {
-          controller.enqueue(encoder.encode(`: ${comment}\n\n`));
-          lastSentAt = Date.now();
-        } catch {
-          cancelled = true;
-          consumerCancelled = true;
-          abortController.abort();
-        }
+      const send = (payload: unknown) => enqueue(encodeSse(payload));
+      const sendComment = (comment: string) => enqueue(encoder.encode(`: ${comment}\n\n`));
+      const lostLease = () => input.signal?.reason instanceof LeaseLostError;
+      const onRequestAbort = () => {
+        if (lostLease()) send({ type: "error", error: t("apiAiChat.streamInterrupted", input.locale) });
+        cancelled = true;
+        abortController.abort(input.signal?.reason);
       };
+      if (input.signal?.aborted) onRequestAbort();
+      else input.signal?.addEventListener("abort", onRequestAbort, { once: true });
       // The response is never silent for long, whatever it is waiting for (the provider's first token after a
       // tool round, a tool, a lock): reverse proxies drop a stream that says nothing for their idle timeout
       // (60 s by default), which cut long follow-up answers off with no error on either side.
@@ -87,9 +81,14 @@ export function createStreamingResponse(input: ChatStreamInput): Response {
       const { protectedInputs, revalidateResults, releaseEvent, replyDisclosure } = disclosure;
       const tools = createChatToolLoop(input, disclosure, { signal: abortController.signal, send, sendComment });
       const cleanupOrphanUser = async () => {
-        if (!input.continuation) {
+        if (!input.continuation && !lostLease()) {
           await removeOrphanUserMessage(input.userMessageId, input.conversationId, input.leaseToken);
         }
+      };
+      const recordInterruption = async () => {
+        if (lostLease()) return;
+        const persisted = await persistInterruptedAssistant(input, interruptionId, replyDisclosure());
+        if (!persisted) await cleanupOrphanUser();
       };
       const close = () => {
         if (!consumerCancelled) {
@@ -121,10 +120,7 @@ export function createStreamingResponse(input: ChatStreamInput): Response {
         });
         disclosure.assertNotRevoked();
         if (cancelled) {
-          const persisted = await persistInterruptedAssistant(input, interruptionId, replyDisclosure());
-          if (!persisted) {
-            await cleanupOrphanUser();
-          }
+          await recordInterruption();
           return;
         }
         const streamError = result.readError
@@ -179,10 +175,7 @@ export function createStreamingResponse(input: ChatStreamInput): Response {
         });
       } catch (error) {
         if (cancelled) {
-          const persisted = await persistInterruptedAssistant(input, interruptionId, replyDisclosure());
-          if (!persisted) {
-            await cleanupOrphanUser();
-          }
+          await recordInterruption();
           return;
         }
         if (isConversationDeletedDuringStream(error)) {
@@ -211,7 +204,12 @@ export function createStreamingResponse(input: ChatStreamInput): Response {
       } finally {
         stopKeepalive();
         input.signal?.removeEventListener("abort", onRequestAbort);
-        try { await finishChatGeneration(input.conversationId, input.userMessageId, finishedAnswer ? input.firstQuestion : undefined, input.leaseToken); } finally { close(); }
+        input.onStreamEnd?.();
+        try {
+          if (!lostLease()) await finishChatGeneration(input.conversationId, input.userMessageId, finishedAnswer ? input.firstQuestion : undefined, input.leaseToken);
+        } finally {
+          close();
+        }
       }
     },
     cancel() {

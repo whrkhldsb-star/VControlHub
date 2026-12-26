@@ -3,7 +3,8 @@ import { randomUUID } from "node:crypto";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
-import { finishChatGeneration, releaseAbandonedGenerations } from "../chat-generation";
+import { finishChatGeneration, releaseAbandonedGenerations, withChatGeneration } from "../chat-generation";
+import { renewChatGeneration } from "../chat-lease";
 import { claimContinuationGeneration, createMessage } from "../chat-messages";
 import { removeOrphanUserMessage } from "../chat-stream-response";
 
@@ -42,15 +43,49 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("a conversat
     const resumed = await claimContinuationGeneration({ conversationId: id, expectedUpdatedAt: updatedAt });
     await finishChatGeneration(id, question.id, undefined, question.generationLease!);
     await removeOrphanUserMessage(question.id, id, question.generationLease!);
+    expect(await renewChatGeneration(question.id, question.generationLease!)).toEqual({ count: 0 });
     expect(await prisma.aiMessage.findUniqueOrThrow({ where: { id: question.id } }))
       .toMatchObject({ generationLease: resumed.leaseToken, toolCallId: null });
     await expect(ask()).rejects.toMatchObject({ status: 409 });
   });
 
-  it("takes questions again after a restart that cut the answer off", async () => {
-    await ask();
+  it("keeps a live answer on another replica at startup and renews only its owner's claim", async () => {
+    const question = await ask();
+    const token = question.generationLease!;
+    const deadline = new Date(Date.now() + 45_000);
+    await prisma.aiMessage.update({ where: { id: question.id }, data: { generationExpiresAt: deadline } });
+    expect(await releaseAbandonedGenerations()).toBe(0);
+    expect(await renewChatGeneration(question.id, "another-owner")).toEqual({ count: 0 });
+    expect(await renewChatGeneration(question.id, token)).toEqual({ count: 1 });
+    const renewed = await prisma.aiMessage.findUniqueOrThrow({ where: { id: question.id } });
+    expect(renewed.generationExpiresAt!.getTime()).toBeGreaterThan(deadline.getTime());
+    await withChatGeneration(id, question.id, async () => undefined, token);
     await expect(ask()).rejects.toMatchObject({ status: 409 });
-    expect(await releaseAbandonedGenerations()).toBeGreaterThan(0);
+  });
+
+  it.each([true, false])("fences an expired owner and allows a takeover (startup sweep %s)", async sweep => {
+    const question = await ask();
+    const token = question.generationLease!;
+    await prisma.aiMessage.update({ where: { id: question.id }, data: { generationExpiresAt: new Date(0) } });
+    expect(await renewChatGeneration(question.id, token)).toEqual({ count: 0 });
+    await expect(withChatGeneration(id, question.id, async () => undefined, token)).rejects.toMatchObject({ status: 409 });
+    await finishChatGeneration(id, question.id, "late answer", token);
+    expect((await prisma.aiMessage.findUniqueOrThrow({ where: { id: question.id } })).generationLease).toBe(token);
+    if (sweep) expect(await releaseAbandonedGenerations()).toBe(1);
+    await expect(ask()).resolves.toMatchObject({ content: "?" });
+    await finishChatGeneration(id, question.id, undefined, token);
+    await expect(ask()).rejects.toMatchObject({ status: 409 });
+  });
+
+  it("allows old writers their original lifetime during a rolling upgrade", async () => {
+    const question = await ask();
+    const changeToken = (started: number) => prisma.aiMessage.update({
+      where: { id: question.id }, data: { generationLease: `${started}:${randomUUID()}`, generationExpiresAt: null },
+    });
+    await changeToken(Date.now());
+    await releaseAbandonedGenerations();
+    await expect(ask()).rejects.toMatchObject({ status: 409 });
+    await changeToken(Date.now() - 91 * 60_000);
     await expect(ask()).resolves.toMatchObject({ content: "?" });
   });
 });

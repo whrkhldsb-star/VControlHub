@@ -4,6 +4,7 @@ import { insertKnowledgeContext, prepareChatContext } from "./chat-context";
 import { assertDependenciesVisible, currentHostedSession } from "./chat-disclosure";
 import { providerHttpErrorMessage } from "./chat-failure-text";
 import { finishChatGeneration } from "./chat-generation";
+import { serveChatGeneration } from "./chat-lease";
 import { buildAiChatMessagePayload, isInterruptedMarkerMessage } from "./chat-message-payload";
 import { createStreamingResponse, removeOrphanUserMessage } from "./chat-stream-response";
 import { chatLogger, type ChatStreamInput, type ConversationForChat, type HostedStreamIdentity } from "./chat-turn";
@@ -53,7 +54,7 @@ async function startChatStream(
   conversation: ConversationForChat,
   context: Awaited<ReturnType<typeof prepareChatContext>>,
   historyActions: ReadonlyMap<string, DisclosureActionRow>,
-  generation: Pick<ChatStreamInput, "userMessageId" | "leaseToken" | "firstQuestion" | "continuation">,
+  generation: Pick<ChatStreamInput, "userMessageId" | "leaseToken" | "firstQuestion" | "continuation" | "onStreamEnd">,
 ) {
   const { effectiveMode, historyDependencies, messages, pinnedServerIds, policies, inlineWaitSeconds, knowledgeBudget } = context;
   input.signal?.throwIfAborted();
@@ -62,6 +63,7 @@ async function startChatStream(
   if (hasDisclosureDependencies(historyDependencies)) {
     await assertDependenciesVisible(await currentHostedSession({ ...input, locale: input.locale }), historyDependencies, input.locale, undefined, historyActions);
   }
+  input.signal?.throwIfAborted();
   const chat = await sendChatRequest(
     {
       providerId: conversation.provider.id,
@@ -152,7 +154,25 @@ export async function createAiChatResponse(input: HostedStreamIdentity & {
     attachments: payload.attachments,
     imageUrls: payload.allImageUrls,
   });
+  const leaseToken = userMessage.generationLease ?? undefined;
   try {
+    return await serveChatGeneration(userMessage.id, leaseToken, input.signal, async ({ signal, onStreamEnd }) => {
+      await addKnowledge().catch((error: unknown) => {
+        chatLogger.warn("Knowledge retrieval failed; continuing without context", error, { conversationId: conversation.id });
+      });
+      return startChatStream({ ...input, signal }, conversation, turn, historyActions, {
+        firstQuestion: conversation.messages.length === 0 ? payload.userText : undefined,
+        userMessageId: userMessage.id,
+        leaseToken,
+        onStreamEnd,
+      });
+    });
+  } catch (error) {
+    await removeOrphanUserMessage(userMessage.id, conversation.id, leaseToken);
+    throw chatRequestError(error, input.locale);
+  }
+
+  async function addKnowledge() {
     const { context, hits } = await buildKnowledgeContextForPrompt({
       query: payload.userText,
       budget: turn.knowledgeBudget,
@@ -167,25 +187,6 @@ export async function createAiChatResponse(input: HostedStreamIdentity & {
         knowledgeBases: (hits ?? []).map((hit) => hit.knowledgeBaseId),
       });
     }
-  } catch (error) {
-    chatLogger.warn(
-      "Knowledge retrieval failed; continuing without context",
-      error,
-      {
-        conversationId: conversation.id,
-      },
-    );
-  }
-
-  try {
-    return await startChatStream(input, conversation, turn, historyActions, {
-      firstQuestion: conversation.messages.length === 0 ? payload.userText : undefined,
-      userMessageId: userMessage.id,
-      leaseToken: userMessage.generationLease ?? undefined,
-    });
-  } catch (error) {
-    await removeOrphanUserMessage(userMessage.id, conversation.id, userMessage.generationLease ?? undefined);
-    throw chatRequestError(error, input.locale);
   }
 }
 
@@ -260,11 +261,13 @@ export async function createAiContinueResponse(input: HostedStreamIdentity & {
     expectedAssistantMessageId: targetAssistantId,
   });
   try {
-    return await startChatStream(input, conversation, turn, historyActions, {
-      continuation: true,
-      userMessageId: userMessage.id,
-      leaseToken: userMessage.leaseToken,
-    });
+    return await serveChatGeneration(userMessage.id, userMessage.leaseToken, input.signal, ({ signal, onStreamEnd }) =>
+      startChatStream({ ...input, signal }, conversation, turn, historyActions, {
+        continuation: true,
+        userMessageId: userMessage.id,
+        leaseToken: userMessage.leaseToken,
+        onStreamEnd,
+      }));
   } catch (error) {
     await finishChatGeneration(conversation.id, userMessage.id, undefined, userMessage.leaseToken).catch(() => undefined);
     throw chatRequestError(error, input.locale);

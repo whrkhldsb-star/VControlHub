@@ -2032,24 +2032,25 @@ model AiConversation {
 }
 
 model AiMessage {
-  id               String           @id @default(cuid())
-  conversationId   String
-  role             String // "user" | "assistant" | "system" | "tool"
-  content          String
-  reasoningContent String?
-  generationLease  String?
-  attachments      Json?
-  disclosure       String?
-  imageUrls        String           @default("[]")
-  toolCalls        String           @default("[]") // JSON: [{id, type, function: {name, arguments}}]
-  toolCallId       String? // 用于 role=tool 时关联的 tool_call id
-  model            String?
-  inputTokens      Int?
-  outputTokens     Int?
-  latencyMs        Int?
-  createdAt        DateTime         @default(now())
-  conversation     AiConversation   @relation(fields: [conversationId], references: [id], onDelete: Cascade)
-  hostedActions    AiHostedAction[]
+  id                  String           @id @default(cuid())
+  conversationId      String
+  role                String // "user" | "assistant" | "system" | "tool"
+  content             String
+  reasoningContent    String?
+  generationLease     String?
+  generationExpiresAt DateTime?
+  attachments         Json?
+  disclosure          String?
+  imageUrls           String           @default("[]")
+  toolCalls           String           @default("[]") // JSON: [{id, type, function: {name, arguments}}]
+  toolCallId          String? // 用于 role=tool 时关联的 tool_call id
+  model               String?
+  inputTokens         Int?
+  outputTokens        Int?
+  latencyMs           Int?
+  createdAt           DateTime         @default(now())
+  conversation        AiConversation   @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  hostedActions       AiHostedAction[]
 
   @@index([conversationId, createdAt])
   @@index([toolCallId])

@@ -1,5 +1,6 @@
 import type { SessionPayload } from "@/lib/auth/session";
 import { resolveScopedApprovalPolicies } from "@/lib/command/approval-policy";
+import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { DEFAULT_APPROVAL_POLICIES } from "@/lib/settings/command-policy";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -451,6 +452,24 @@ describe("createAiChatResponse", () => {
     expect(body.locked).toBe(false);
     expect(mocks.sendChatRequest.mock.calls[0]?.[2]).toBe(controller.signal);
     expect(mocks.createHostedAction).not.toHaveBeenCalled();
+  });
+
+  it("tells a connected reader when the lease is lost without writing into the next owner's turn", async () => {
+    const controller = new AbortController();
+    const cancel = vi.fn();
+    const body = new ReadableStream<Uint8Array>({ cancel });
+    mocks.sendChatRequest.mockResolvedValueOnce({ response: new Response(body), providerType: "OPENAI", startTime: Date.now() });
+    const response = await createAiChatResponse({
+      body: { conversationId: conversation.id, content: "question" },
+      session, reloadSession, locale: "en", signal: controller.signal,
+    });
+    controller.abort(new LeaseLostError("user-message-1"));
+    const text = await response.text();
+    expect(text).toContain('"type":"error"');
+    expect(text).not.toContain('"type":"done"');
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(mocks.generationWrite).not.toHaveBeenCalled();
+    expect(mocks.prisma.aiMessage.deleteMany).not.toHaveBeenCalled();
   });
 
   it("emits an error and closes the stream when final persistence fails", async () => {

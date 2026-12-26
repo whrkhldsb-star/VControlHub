@@ -48,6 +48,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("stored ques
       const row = page.messages.find(message => message.id === id)!;
       expect(row).toMatchObject({ attachments, toolCallId: null, toolCalls: "[]" });
       expect(row).not.toHaveProperty("generationLease");
+      expect(row).not.toHaveProperty("generationExpiresAt");
     }
     expect(page.messages.find(message => message.id === old.id)?.imageUrls).toBe(imageUrls);
   });

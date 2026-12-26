@@ -38,6 +38,8 @@ The chat assistant: provider configuration and requests, the streamed chat turn 
 
 ## Invariants
 
+Each answer owns a unique, instance-stamped token on its question. The web process renews the 90-second lease every 30 seconds through provider setup, streaming and tool execution. PostgreSQL supplies the clock. A new replica clears only expired leases and the next claim can recover one even if there was no restart. An old heartbeat, write or completion cannot take over a later continuation. Tokens and deadlines stay out of the page DTO.
+
 1. **What runs is what was reviewed.**
    - *Endpoints:* the proposal freezes one fingerprint per ordered target (host, port, login, connection type, key, management mode, Agent token, OS, customer, pinned host key). Every path that turns a card into a command request calls `assertFrozenHostedEndpoints(tx, …)` inside `createCommandRequest`'s transaction. It re-reads the `servers` rows `FOR SHARE` and refuses on any change. Cards without fingerprints are refused (fail closed).
    - *Playbooks:* a `run_playbook` card carries `definitionSha256` and `riskInputsSha256`. Execution takes the `playbook-lifecycle` advisory lock and the playbook row `FOR SHARE`. `queuePlaybookRunWithClient` (`src/lib/playbook/run-queue.ts`) then recomputes the digest and throws `ConflictError` on a mismatch, and `lockReviewedPlaybookRisk` re-checks the risk inputs.
