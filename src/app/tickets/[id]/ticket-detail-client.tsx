@@ -85,7 +85,7 @@ const TRANSITIONS: Record<string, string[]> = {
   CLOSED: ["OPEN"],
 };
 
-export function TicketDetailClient({ initial, canManage, users = [], userSearch = "", userPage = 1, moreUsers = false }: TicketDetailClientProps) {
+function useTicketDetail({ initial, userSearch = "", users = [] }: TicketDetailClientProps) {
   const { t, locale } = useI18n();
   const [ticket, setTicket] = useState(initial);
   const [assigneeFilter, setAssigneeFilter] = useState(userSearch);
@@ -204,6 +204,25 @@ export function TicketDetailClient({ initial, canManage, users = [], userSearch 
       }));
     }, { fallback: t("ticketsDetail.error.linkFailed"), onError: reportFailure });
   };
+
+  return {
+    t, locale, ticket, setTicket, assigneeFilter, setAssigneeFilter, run, saving, filteredUsers,
+    slaBadge, reportFailure, timeline, commandIdInput, setCommandIdInput, serverIdInput,
+    setServerIdInput, commandPick, setCommandPick, serverPick, setServerPick, timelineLoading,
+    timelineError, loadTimeline, updateAssignee, updatePriority, updateStatus, runLink, users,
+    userSearch,
+  };
+}
+
+export function TicketDetailClient(props: TicketDetailClientProps) {
+  const { canManage, userPage = 1, moreUsers = false } = props;
+  const {
+    t, locale, ticket, setTicket, assigneeFilter, setAssigneeFilter, run, saving, filteredUsers,
+    slaBadge, reportFailure, timeline, commandIdInput, setCommandIdInput, serverIdInput,
+    setServerIdInput, commandPick, setCommandPick, serverPick, setServerPick, timelineLoading,
+    timelineError, loadTimeline, updateAssignee, updatePriority, updateStatus, runLink, users,
+    userSearch,
+  } = useTicketDetail(props);
 
   return (
     <div className="space-y-5">

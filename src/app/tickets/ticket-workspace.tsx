@@ -112,8 +112,7 @@ function subscribeBoardWidth(notify: () => void) {
 /** Typing in the search box waits this long before asking the server. */
 const FETCH_DELAY_MS = 250;
 
-export function TicketWorkspace({ initialPage, initialBoard, canManage, allCustomers, now, onCreate }: Props) {
-  const { t } = useI18n();
+function useTicketWorkspace({ initialPage, initialBoard, now }: Props) {
   const { state: urlState, setField: setUrlField, patch: patchUrl } = useUrlQueryState({
     view: "list",
     column: "",
@@ -205,6 +204,25 @@ export function TicketWorkspace({ initialPage, initialBoard, canManage, allCusto
   const total = view === "board"
     ? STATUSES.reduce((sum, columnStatus) => sum + (board?.[columnStatus]?.total ?? 0), 0)
     : (listPage?.total ?? 0);
+
+  return {
+    setUrlField, patchUrl, view, setView, status, wide, column, setStatus, priority, setPriority,
+    category, setCategory, slaStatus, setSlaStatus, search, setSearch, page, setPage, nowMs,
+    loading, loadError, reload, listPage, board, loadFailed, clearFilters, filtersActive,
+    listTickets, total,
+  };
+}
+
+export function TicketWorkspace(props: Props) {
+  const { canManage, allCustomers, onCreate } = props;
+  const { t } = useI18n();
+  const {
+    setUrlField, patchUrl, view, setView, status, wide, column, setStatus, priority, setPriority,
+    category, setCategory, slaStatus, setSlaStatus, search, setSearch, page, setPage, nowMs,
+    loading, loadError, reload, listPage, board, loadFailed, clearFilters, filtersActive,
+    listTickets, total,
+  } = useTicketWorkspace(props);
+
   // No ticket at all (rather than none that match): the empty list offers to write the first one.
   const emptyState = (busy: boolean) =>
     busy ? (
