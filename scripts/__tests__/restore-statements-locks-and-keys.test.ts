@@ -109,8 +109,20 @@ describe("AW6 restore and retention boundaries", () => {
   });
   it.skipIf(process.platform !== "linux")("S6-P1-2: independent open descriptions contend until release", async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "aw6-lock-")); vi.stubEnv("VCH_RESTORE_LOCK_DIR", dir);
-    try { const release = await acquireComposeLock(); try { await expect(acquireComposeLock()).rejects.toThrow(/lock/); } finally { await release(); }
-      await (await acquireComposeLock())(); } finally { await rm(dir, { recursive: true, force: true }); }
+    try {
+      const release = await acquireComposeLock();
+      try {
+        await expect(acquireComposeLock()).rejects.toThrow(/lock/);
+        await expect(acquireComposeLock({ shared: true })).rejects.toThrow(/lock/);
+      } finally { await release(); }
+
+      const reader = await acquireComposeLock({ shared: true });
+      try {
+        await (await acquireComposeLock({ shared: true }))();
+        await expect(acquireComposeLock()).rejects.toThrow(/lock/);
+      } finally { await reader(); }
+      await (await acquireComposeLock())();
+    } finally { await rm(dir, { recursive: true, force: true }); }
   });
   it("S6-P1-3: mismatched or missing archived keys refuse Compose FULL before import without logging keys", async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "aw6-key-"));

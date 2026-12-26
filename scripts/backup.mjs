@@ -46,7 +46,8 @@ import {
   fileVersionDir,
 } from "./lib/backup-common.mjs";
 import { verifyDatabaseDump } from "./lib/backup-verify.mjs";
-import { hasLiveRestoreLock } from "./lib/restore-lock.mjs";
+import { assertBackupAllowed, runBackupWithRestoreLock } from "./lib/restore-lock.mjs";
+import { restoreFilePatterns } from "./lib/restore-file-names.mjs";
 
 import { expectedArchiveFiles, verifyArchiveFiles } from "./lib/backup-file-integrity.mjs";
 import { createBackupKeyCheck } from "./lib/backup-key.mjs";
@@ -54,6 +55,7 @@ import { createBackupKeyCheck } from "./lib/backup-key.mjs";
 const { log, fail } = makeLogger("backup");
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const APP_DIR = process.env.APP_DIR?.trim() || path.resolve(SCRIPT_DIR, "..");
+const INSTALL_ROOT = stableInstallRoot(APP_DIR);
 const ENV_FILE = process.env.ENV_FILE?.trim() || path.join(APP_DIR, ".env.local");
 const APP_NAME = process.env.APP_NAME?.trim() || process.env.APP_SLUG?.trim() || "vcontrolhub";
 const BACKUP_DIR = process.env.BACKUP_DIR?.trim() || path.join(APP_DIR, "backups");
@@ -104,6 +106,7 @@ async function publishBackup(outputPath, write, verifyKey) {
   try {
     await write(temporary);
     await verifyKey?.();
+    await assertBackupAllowed(APP_DIR, INSTALL_ROOT);
     // Temp files are created mode 0600 under process.umask(0o077) (and wx on pg_dump);
     // avoid path-based chmod() which could follow a symlink swap in app-owned BACKUP_DIR.
     // Linking publishes a complete file atomically and refuses existing names.
@@ -290,7 +293,8 @@ async function archivePaths(outputPath, members, extraDir, env, { full = false, 
     catch (error) { if (error.code !== "ENOENT") throw error; }
   }
   if (!extraDir && existing.length === 0) throw new Error(`No files found for backup under ${APP_DIR}`);
-  const args = [...(gnuTar ? ["--hard-dereference"] : []), "-czf", outputPath, "-C", APP_DIR, ...existing];
+  const exclude = restoreFilePatterns.map(pattern => "--exclude=" + pattern);
+  const args = [...(gnuTar ? ["--hard-dereference"] : []), ...exclude, "-czf", outputPath, "-C", APP_DIR, ...existing];
   const roots = existing.map((member) => ({ member, directory: path.resolve(APP_DIR, member) }));
   if (extraDir) {
     if (full) args.push("-C", extraDir, "database.sql.gz");
@@ -420,17 +424,7 @@ async function main() {
     else if (arg) positional = arg;
   }
 
-  // Do not race a live offline restore (e.g. nightly timer firing mid-restore),
-  // while ignoring a stale lock left behind by a dead local PID. On Windows
-  // versioned installs, restore.mjs locks stableInstallRoot(APP_DIR).
-  const lockRoot = stableInstallRoot(APP_DIR);
-  if (
-    !restoreSnapshot &&
-    ((await hasLiveRestoreLock(APP_DIR)) ||
-      (lockRoot !== path.resolve(APP_DIR) && (await hasLiveRestoreLock(lockRoot))))
-  ) {
-    fail("An installation restore is in progress (.restore.lock exists); refusing to run backup");
-  }
+  await assertBackupAllowed(APP_DIR, INSTALL_ROOT);
 
   const targetOutput = resolveOutputPath(positional, mode);
   const targetDir = path.dirname(targetOutput);
@@ -490,4 +484,4 @@ async function main() {
   }
 }
 
-main().catch((error) => fail(error instanceof Error ? error.message : String(error)));
+runBackupWithRestoreLock(main).catch((error) => fail(error instanceof Error ? error.message : String(error)));

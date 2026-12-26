@@ -3,8 +3,11 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { ENV_MEMBERS, RESTORE_DATA_ROOTS } from "./backup-archive.mjs";
+import { restoreFileNames } from "./restore-file-names.mjs";
 
 export const journalPath = directory => path.join(directory, ".restore-files.jsonl");
+const cleanupName = ".restore-cleanup.jsonl";
+export const cleanupPath = directory => path.join(directory, cleanupName);
 
 export async function existing(target) {
   return fs.lstat(target, { bigint: true }).catch(error => {
@@ -21,8 +24,9 @@ export function identity(info) {
 }
 
 export function temporaryNames(target, token) {
-  const prefix = path.join(path.dirname(target), ".vch-restore-" + token);
-  return { staged: prefix + ".new", saved: prefix + ".old" };
+  const directory = path.dirname(target);
+  const { staged, saved } = restoreFileNames(token);
+  return { staged: path.join(directory, staged), saved: path.join(directory, saved) };
 }
 
 // A privileged retry takes its roots from the installation again. A receipt can name only a member
@@ -95,8 +99,10 @@ async function readJournal(file) {
     const text = await handle.readFile("utf8");
     // An interrupted append has no newline. Its corresponding rename has not been issued yet.
     const records = text.split("\n").slice(0, -1).map(line => JSON.parse(line));
-    const committed = records.at(-1)?.commit === true;
-    if (committed) records.pop();
+    // Older journals marked commit with a final record instead of renaming the journal.
+    const legacyCommit = records.at(-1)?.commit === true;
+    if (legacyCommit) records.pop();
+    const committed = legacyCommit || path.basename(file) === cleanupName;
     const changes = [];
     for (const record of records) {
       if (record.after) {

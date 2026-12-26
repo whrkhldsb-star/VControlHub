@@ -3,29 +3,44 @@ import { randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { runtimeOs } from "./backup-common.mjs";
+import { isComposeRestore, restoreControlDirectory, runtimeOs } from "./backup-common.mjs";
+import { existing, journalPath } from "./restore-file-journal.mjs";
 
 // flock operates on the inherited open file description. The parent retains
 // the descriptor until the restore ends; SIGKILL/container exit releases it.
 // Never unlink the inode: every recovery container must lock the same file.
-export async function acquireComposeLock() {
+export async function acquireComposeLock({ shared = false } = {}) {
   const dir = process.env.VCH_RESTORE_LOCK_DIR;
   if (!dir || !path.isAbsolute(dir)) throw new Error("Configure VCH_RESTORE_LOCK_DIR on the shared Compose backup volume");
   const fd = await fs.open(path.join(dir, ".restore.flock"), "a", 0o600);
-  const result = spawnSync("flock", ["-n", "3"], { stdio: ["ignore", "ignore", "inherit", fd.fd] });
+  const result = spawnSync("flock", [shared ? "-sn" : "-xn", "3"], { stdio: ["ignore", "ignore", "inherit", fd.fd] });
   if (result.error || result.status !== 0) {
     await fd.close();
-    throw new Error("Cannot acquire shared Compose restore lock; check flock is installed and no other restore is running");
+    throw new Error("Cannot acquire the Compose restore lock. Check flock is installed and conflicting services or restores have stopped.");
   }
   return () => fd.close();
 }
 
+/** A dead owner can leave files half published. Only an offline retry can undo that journal. */
+export async function assertBackupAllowed(appDir, lockRoot) {
+  if (await hasLiveRestoreLock(appDir) || (lockRoot !== path.resolve(appDir) && await hasLiveRestoreLock(lockRoot))) {
+    throw new Error("An installation restore is in progress (.restore.lock exists); refusing to run backup");
+  }
+  const file = journalPath(restoreControlDirectory(appDir));
+  if (await existing(file)) throw new Error("Finish the interrupted offline restore before backing up: " + file);
+}
+
+export async function runBackupWithRestoreLock(backup) {
+  // The Compose service and recovery containers have independent PID namespaces.
+  if (!isComposeRestore() || !process.env.VCH_RESTORE_LOCK_DIR) return backup();
+  const release = await acquireComposeLock({ shared: true });
+  try { return await backup(); }
+  finally { await release(); }
+}
+
 /**
- * Host-level restore lock shared by every restore entrypoint (the app's
- * restore job, `npm run restore`). Two restores of
- * different backups would otherwise overwrite the same database and file tree
- * concurrently. The in-app path additionally holds a PostgreSQL advisory lock
- * so app instances on other hosts are excluded too.
+ * The offline runner locks the target installation. Two concurrent restores
+ * would otherwise overwrite the same database and file tree.
  *
  * The lock lives in the target installation's real directory and is removed
  * on exit. mkdir is atomic on every platform. The owner file lets a
@@ -42,11 +57,10 @@ export function restoreLockPath(appDir) {
  */
 export async function hasLiveRestoreLock(appDir) {
   const lockDir = restoreLockPath(appDir);
-  const stat = await fs.lstat(lockDir).catch(() => null);
+  const stat = await existing(lockDir);
   if (!stat) return false;
   const owner = await lockOwner(lockDir);
-  if (staleOwner(owner)) return false;
-  return true;
+  return !staleOwner(owner);
 }
 
 function readLockOwner(content) {

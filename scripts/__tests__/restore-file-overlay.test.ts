@@ -6,6 +6,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { applyStagedFiles, recoverFileOverlays } from "../lib/restore-file-overlay.mjs";
+import { resolveLocalTarBinary } from "../../src/lib/runtime/tar-binary";
 
 let root: string;
 let staging: string;
@@ -61,6 +62,28 @@ const afterPublish = [
   'fs.rename = async (from, to) => { await rename(from, to); if (to === target) process.exit(72); };',
 ].join("\n");
 
+function fileBackup(...flags: string[]) {
+  const output = path.join(root, "archive.tar.gz");
+  const result = spawnSync(process.execPath, ["scripts/backup.mjs", "--files", ...flags, output], {
+    env: { ...process.env, APP_DIR: app, ENV_FILE: path.join(app, ".env.local"), BACKUP_DIR: root,
+      FILE_VERSION_DIR: path.join(root, "history"), VCONTROLHUB_DEPLOY_MODE: "native" },
+    encoding: "utf8",
+  });
+  return { ...result, output };
+}
+
+it.each([false, true])("refuses to archive an unfinished publication after its owner exits (safety snapshot: %s)", async (snapshot) => {
+  journalDir = app;
+  const child = runWithFault(afterPublish);
+  expect(child.status, child.stderr).toBe(72);
+  const backup = snapshot ? fileBackup("--restore-snapshot") : fileBackup();
+  expect(backup.status).toBe(1);
+  expect(backup.stderr).toContain(".restore-files.jsonl");
+  await expect(fs.stat(backup.output)).rejects.toMatchObject({ code: "ENOENT" });
+  await recoverFileOverlays(app);
+  expect(await contents()).toBe("original");
+});
+
 it("reverts a killed publication and can restore the same archive again", async () => {
   const child = runWithFault(afterPublish);
   expect(child.status, child.stderr).toBe(72);
@@ -73,6 +96,15 @@ it("reverts a killed publication and can restore the same archive again", async 
   expect(await contents()).toBe("original");
   await expectClean();
   await applyStagedFiles(staging, app, journalDir);
+  expect(await contents()).toBe("restored");
+  await expectClean();
+});
+
+it("keeps publications committed by an older runner with a final journal record", async () => {
+  const child = runWithFault(afterPublish);
+  expect(child.status, child.stderr).toBe(72);
+  await fs.appendFile(path.join(journalDir, ".restore-files.jsonl"), '{"commit":true}\n');
+  await recoverFileOverlays(app, { journalDir });
   expect(await contents()).toBe("restored");
   await expectClean();
 });
@@ -120,6 +152,7 @@ it("retains both a post-crash edit and the rollback receipt for manual resolutio
 });
 
 it("keeps a committed restore successful when old bytes cannot be cleaned up, then retries cleanup", async () => {
+  journalDir = app;
   const child = runWithFault([
     'const unlink = fs.unlink;',
     'fs.unlink = async name => { if (name.includes(".vch-restore-") && name.endsWith(".old")) throw Error("busy"); return unlink(name); };',
@@ -127,10 +160,17 @@ it("keeps a committed restore successful when old bytes cannot be cleaned up, th
   expect(child.status, child.stderr).toBe(0);
   expect(child.stderr).toContain("busy");
   expect(await contents()).toBe("restored");
-  expect(await fs.readdir(journalDir)).toHaveLength(1);
+  const notes = ".vch-restore-notes.old";
+  await fs.writeFile(path.join(app, "storage", notes), "keep");
+  const backup = fileBackup();
+  expect(backup.status, backup.stderr).toBe(0);
+  const listing = spawnSync(resolveLocalTarBinary(), ["-tzf", backup.output], { encoding: "utf8" });
+  expect(listing.status, listing.stderr).toBe(0);
+  expect(listing.stdout.trim().split(/\r?\n/).sort()).toEqual(["storage/", "storage/" + notes, "storage/photo.jpg"]);
   await recoverFileOverlays(app, { journalDir });
   expect(await contents()).toBe("restored");
-  await expectClean();
+  expect(await fs.readdir(app)).toEqual(["storage"]);
+  expect((await fs.readdir(path.dirname(target))).sort()).toEqual([notes, "photo.jpg"]);
 });
 
 it("reverts files and new directories across roots if a later overlay cannot be applied", async () => {

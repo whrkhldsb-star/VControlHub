@@ -258,6 +258,12 @@ export function stableInstallRoot(appDir) {
   return resolved;
 }
 
+/** The shared backup volume persists across Compose recovery containers. */
+export function restoreControlDirectory(appDir) {
+  if (isComposeRestore() && process.env.VCH_RESTORE_LOCK_DIR) return process.env.VCH_RESTORE_LOCK_DIR;
+  return stableInstallRoot(appDir);
+}
+
 /**
  * Resolve PostgreSQL connection argv from the merged environment:
  * DATABASE_URL wins; otherwise discrete host/port/user/name (+PGPASSWORD).

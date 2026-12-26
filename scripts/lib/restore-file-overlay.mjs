@@ -4,8 +4,8 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { ENV_MEMBERS } from "./backup-archive.mjs";
-import { fileVersionDir, isComposeRestore, makeLogger, readEnvFile, stableInstallRoot } from "./backup-common.mjs";
-import { existing, finishJournal, identity, journalPath, temporaryNames } from "./restore-file-journal.mjs";
+import { fileVersionDir, makeLogger, readEnvFile, restoreControlDirectory, stableInstallRoot } from "./backup-common.mjs";
+import { cleanupPath, existing, finishJournal, identity, journalPath, temporaryNames } from "./restore-file-journal.mjs";
 
 const { log } = makeLogger("restore");
 
@@ -15,10 +15,6 @@ export function targetEnvPath(appDir) {
 
 export async function pathExists(target) {
   try { await fs.access(target); return true; } catch { return false; }
-}
-
-function controlDirectory(appDir) {
-  return isComposeRestore() ? process.env.VCH_RESTORE_LOCK_DIR : stableInstallRoot(appDir);
 }
 
 async function destinations(appDir) {
@@ -34,14 +30,15 @@ async function destinations(appDir) {
  * @param {string} appDir
  * @param {{ journalDir?: string, verifyOffline?: () => Promise<void> }} options
  */
-export async function recoverFileOverlays(appDir, { journalDir = controlDirectory(appDir), verifyOffline } = {}) {
-  const file = journalPath(journalDir);
-  const journal = await existing(file);
-  if (!journal) return;
-  if (!journal.isFile()) throw new Error("Unsafe restore journal: " + file);
-  await verifyOffline?.();
-  await finishJournal(file, await destinations(appDir));
-  log("Recovered a previous file overlay");
+export async function recoverFileOverlays(appDir, { journalDir = restoreControlDirectory(appDir), verifyOffline } = {}) {
+  for (const file of [journalPath(journalDir), cleanupPath(journalDir)]) {
+    const journal = await existing(file);
+    if (!journal) continue;
+    if (!journal.isFile()) throw new Error("Unsafe restore journal: " + file);
+    await verifyOffline?.();
+    await finishJournal(file, await destinations(appDir));
+    log("Recovered a previous file overlay");
+  }
 }
 
 // Preserve the ownership of this installation. The archive never chooses a user or group.
@@ -111,12 +108,14 @@ async function copyDirectory(source, root, area, name, record) {
 }
 
 /** Merge files into the installation, leaving unrelated files alone. */
-export async function applyStagedFiles(staging, appDir, journalDir = controlDirectory(appDir)) {
+export async function applyStagedFiles(staging, appDir, journalDir = restoreControlDirectory(appDir)) {
   const roots = await destinations(appDir);
   const versions = staging + "-file-versions";
   const rootEnvDir = staging + "-install-root-env";
   const restoreHistory = await existing(versions);
   const file = journalPath(journalDir);
+  const cleanup = cleanupPath(journalDir);
+  if (await existing(cleanup)) throw new Error("Previous restore cleanup pending: " + cleanup);
   const journal = await fs.open(file, "wx", 0o600);
   const record = change => journal.writeFile(JSON.stringify(change) + "\n");
   try {
@@ -125,7 +124,9 @@ export async function applyStagedFiles(staging, appDir, journalDir = controlDire
       await copyDirectory(rootEnvDir, roots.install, "install", "", record);
     }
     if (restoreHistory) await copyDirectory(versions, roots.history, "history", "", record);
-    await record({ commit: true });
+    // The name is the commit point. Other installers can check it without reading private receipts.
+    await journal.close();
+    await fs.rename(file, cleanup);
   } catch (error) {
     await journal.close();
     try {
@@ -137,8 +138,7 @@ export async function applyStagedFiles(staging, appDir, journalDir = controlDire
   }
   // Publication is committed. Cleanup can be retried without skipping the database upgrade.
   try {
-    await journal.close();
-    await finishJournal(file, roots);
+    await finishJournal(cleanup, roots);
   } catch (error) {
     console.warn("[restore] Files committed. Cleanup pending: " + error.message);
   }

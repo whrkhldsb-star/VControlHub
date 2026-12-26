@@ -1,3 +1,5 @@
+import { restoreFilePatterns, uuidGlob } from "../../../scripts/lib/restore-file-names.mjs";
+
 /** Basename patterns used by storage writers for in-progress bytes and rollback copies. */
 export const WEBDAV_STAGE_PREFIX = ".vcontrolhub-webdav-";
 /**
@@ -7,8 +9,6 @@ export const WEBDAV_STAGE_PREFIX = ".vcontrolhub-webdav-";
 export const RECYCLED_PARKING_PREFIX = ".vcontrolhub-recycled-";
 /** A file on its way to another storage node, until it is complete and compared. */
 export const TRANSFER_STAGING_PREFIX = ".vch-transfers-";
-const uploadHex = "[0-9a-f]";
-const uploadUuid = [8, 4, 4, 4, 12].map(length => uploadHex.repeat(length)).join("-");
 /** Bytes on their way to a name. Once their writer is gone they hold nothing that is not somewhere else too. */
 const writeStagePatterns = [
   ".vch-upload-*.tmp", ".vch-edit-*.tmp", ".vch-write-*.tmp", ".vch-copy-*", ".vch-extract-*.tmp", ".vch-compress-*",
@@ -18,9 +18,9 @@ export const storageStagingPatterns = [
   ...writeStagePatterns,
   // What a replacement set aside (perhaps the only copy of the old bytes), recycled objects, the file Agent's stages.
   `${WEBDAV_STAGE_PREFIX}*.staged`, `${RECYCLED_PARKING_PREFIX}*`, ".vch-backup-*", ".vch-publish-*",
-  ".vch-upload-" + uploadUuid, ".vch-upload-" + "[a-z0-9_]".repeat(8),
+  ".vch-upload-" + uuidGlob, ".vch-upload-" + "[a-z0-9_]".repeat(8),
   // Only the offline restore journal can decide which copy to keep after a crash.
-  ".vch-restore-" + uploadUuid + ".old", ".vch-restore-" + uploadUuid + ".new",
+  ...restoreFilePatterns,
 ];
 
 // Keep bracket classes intact when making bsdtar's case-sensitive patterns match Windows names.
