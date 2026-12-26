@@ -72,40 +72,16 @@ function changedFields(before: CustomerFields, after: CustomerFields): { name?: 
   return changes;
 }
 
-export function CustomersClient() {
-  const { t, locale } = useI18n();
+function useCustomerChanges(afterChange: () => Promise<void>) {
+  const { t } = useI18n();
   const { addToast } = useToast();
-  const router = useRouter();
-  const { can } = useGateRoute();
   const { currentTeamId } = useSessionGate();
-  // The next step after a new customer is an account for it, made on the users page by those who may.
-  const canManageUsers = can("user:manage");
-  // A failed load is not an empty list: the last directory stays on screen with a retry.
-  const directory = useApiResource({
-    key: "teams",
-    fetcher: (signal) => api.get<{ teams: Customer[]; deletedTeams: Customer[] }>("/api/teams", { signal }),
-    errorFallback: t("customersPage.error.load"),
-  });
-  const customers = directory.data?.teams ?? null;
-  const deletedCustomers = directory.data?.deletedTeams ?? [];
-  const loadError = directory.error;
-  const load = directory.reload;
-  const [search, setSearch] = useState("");
-  const [membershipRevision, setMembershipRevision] = useState(0);
-  const [page, setPage] = useState(1);
-  const [deletedPage, setDeletedPage] = useState(1);
-  const matches = (customer: Customer) => [customer.name, customer.slug].some(text => text.toLowerCase().includes(search.trim().toLowerCase()));
-  const matching = (customers ?? []).filter(matches), matchingDeleted = deletedCustomers.filter(matches);
-  const size = 16;
-  const clamp = (n: number, length: number) => Math.min(n, Math.max(1, Math.ceil(length / size)));
-  const current = clamp(page, matching.length), currentDeleted = clamp(deletedPage, matchingDeleted.length);
   const formAction = useAsyncAction();
   const saving = formAction.busyKey !== null;
   const [form, setForm] = useState<FormState | null>(null);
   const [fields, setFields] = useState<CustomerFields>(EMPTY_FIELDS);
   // Why the last create or edit was refused; said in the form that asked.
   const [formError, setFormError] = useState<string | null>(null);
-  const [membersOf, setMembersOf] = useState<Customer | null>(null);
   const [deleting, setDeleting] = useState<Customer | null>(null);
   const [deleteConfirmName, setDeleteConfirmName] = useState("");
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -134,12 +110,6 @@ export function CustomersClient() {
     setForm({ mode: "edit", customer });
     setFields(fieldsOf(customer));
     setFormError(null);
-  }
-
-  async function afterChange() {
-    await load();
-    notifyCustomersChanged();
-    router.refresh();
   }
 
   async function createCustomer() {
@@ -234,6 +204,98 @@ export function CustomersClient() {
 
   const editing = form?.mode === "edit" ? form.customer : null;
   const deletingCurrent = deleting !== null && deleting.id === currentTeamId;
+
+  return {
+    editor: {
+      form, editing, fields, setFields, formError, saving, openCreate, openEdit, submitForm,
+      requestDiscard, discardDialog, justCreated, setJustCreated,
+    },
+    deletion: {
+      deleting, deletingCurrent, deleteConfirmName, setDeleteConfirmName, deleteError, setDeleteError,
+      activeWork, busy, openDelete, closeDelete, deleteCustomer, restoreCustomer,
+    },
+  };
+}
+
+function CustomerDeleteDialog({ deletion }: { deletion: ReturnType<typeof useCustomerChanges>["deletion"] }) {
+  const { t } = useI18n();
+  const {
+    deleting, deletingCurrent, deleteConfirmName, setDeleteConfirmName, deleteError, setDeleteError,
+    activeWork, busy, closeDelete, deleteCustomer,
+  } = deletion;
+  if (!deleting) return null;
+  return (
+    <Dialog
+      open
+      onClose={closeDelete}
+      busy={busy}
+      title={t("customersPage.deleteTitle", { name: deleting.name })}
+      closeLabel={t("common.close")}
+      footer={<>
+        <ActionButton type="button" variant="secondary" onClick={closeDelete} disabled={busy}>{t("common.cancel")}</ActionButton>
+        <ActionButton type="submit" form={DELETE_FORM_ID} variant="danger-solid" loading={busy} disabled={deleteConfirmName.trim() !== deleting.name}>
+          {t("customersPage.action.delete")}
+        </ActionButton>
+      </>}
+    >
+      <form id={DELETE_FORM_ID} onSubmit={deleteCustomer} className="space-y-3 text-sm text-[var(--text-secondary)]">
+        <p>{t("customersPage.deleteImpact", { members: deleting._count.members, servers: deleting._count.servers, storage: deleting._count.storageNodes })}</p>
+        <p>{t("customersPage.deleteRestorable")}</p>
+        {deletingCurrent && activeWork.hasAny ? (
+          <Notice tone="warning" title={t("customersPage.deleteCurrent.title")}>
+            {t("customersPage.deleteCurrent.activeWork", { items: formatActiveWorkSummary(activeWork, t) })}
+          </Notice>
+        ) : null}
+        <FormField label={<span className="whitespace-pre-wrap break-words">{t("customersPage.deleteTypeName", { name: deleting.name })}</span>} htmlFor="customer-delete-confirm">
+          <input id="customer-delete-confirm" value={deleteConfirmName} onChange={(e) => { setDeleteConfirmName(e.target.value); setDeleteError(null); }} className={UI_INPUT} autoComplete="off" disabled={busy} />
+        </FormField>
+        {deleteError ? <Notice tone="danger" compact>{deleteError}</Notice> : null}
+      </form>
+    </Dialog>
+  );
+}
+
+export function CustomersClient() {
+  const { t, locale } = useI18n();
+  const router = useRouter();
+  const { can } = useGateRoute();
+  // The next step after a new customer is an account for it, made on the users page by those who may.
+  const canManageUsers = can("user:manage");
+  // A failed load is not an empty list: the last directory stays on screen with a retry.
+  const directory = useApiResource({
+    key: "teams",
+    fetcher: (signal) => api.get<{ teams: Customer[]; deletedTeams: Customer[] }>("/api/teams", { signal }),
+    errorFallback: t("customersPage.error.load"),
+  });
+  const customers = directory.data?.teams ?? null;
+  const deletedCustomers = directory.data?.deletedTeams ?? [];
+  const loadError = directory.error;
+  const load = directory.reload;
+  const [search, setSearch] = useState("");
+  const [membershipRevision, setMembershipRevision] = useState(0);
+  const [page, setPage] = useState(1);
+  const [deletedPage, setDeletedPage] = useState(1);
+  const matches = (customer: Customer) => [customer.name, customer.slug].some(text => text.toLowerCase().includes(search.trim().toLowerCase()));
+  const matching = (customers ?? []).filter(matches), matchingDeleted = deletedCustomers.filter(matches);
+  const size = 16;
+  const clamp = (n: number, length: number) => Math.min(n, Math.max(1, Math.ceil(length / size)));
+  const current = clamp(page, matching.length), currentDeleted = clamp(deletedPage, matchingDeleted.length);
+  const [membersOf, setMembersOf] = useState<Customer | null>(null);
+
+  async function afterChange() {
+    await load();
+    notifyCustomersChanged();
+    router.refresh();
+  }
+
+  const {
+    editor: {
+      form, editing, fields, setFields, formError, saving, openCreate, openEdit, submitForm,
+      requestDiscard, discardDialog, justCreated, setJustCreated,
+    },
+    deletion,
+  } = useCustomerChanges(afterChange);
+  const { busy, openDelete, restoreCustomer } = deletion;
 
   return (
     <div className="space-y-6">
@@ -373,35 +435,7 @@ export function CustomersClient() {
         void load();
       }} />}
 
-      {deleting && (
-        <Dialog
-          open
-          onClose={closeDelete}
-          busy={busy}
-          title={t("customersPage.deleteTitle", { name: deleting.name })}
-          closeLabel={t("common.close")}
-          footer={<>
-            <ActionButton type="button" variant="secondary" onClick={closeDelete} disabled={busy}>{t("common.cancel")}</ActionButton>
-            <ActionButton type="submit" form={DELETE_FORM_ID} variant="danger-solid" loading={busy} disabled={deleteConfirmName.trim() !== deleting.name}>
-              {t("customersPage.action.delete")}
-            </ActionButton>
-          </>}
-        >
-          <form id={DELETE_FORM_ID} onSubmit={deleteCustomer} className="space-y-3 text-sm text-[var(--text-secondary)]">
-            <p>{t("customersPage.deleteImpact", { members: deleting._count.members, servers: deleting._count.servers, storage: deleting._count.storageNodes })}</p>
-            <p>{t("customersPage.deleteRestorable")}</p>
-            {deletingCurrent && activeWork.hasAny ? (
-              <Notice tone="warning" title={t("customersPage.deleteCurrent.title")}>
-                {t("customersPage.deleteCurrent.activeWork", { items: formatActiveWorkSummary(activeWork, t) })}
-              </Notice>
-            ) : null}
-            <FormField label={<span className="whitespace-pre-wrap break-words">{t("customersPage.deleteTypeName", { name: deleting.name })}</span>} htmlFor="customer-delete-confirm">
-              <input id="customer-delete-confirm" value={deleteConfirmName} onChange={(e) => { setDeleteConfirmName(e.target.value); setDeleteError(null); }} className={UI_INPUT} autoComplete="off" disabled={busy} />
-            </FormField>
-            {deleteError ? <Notice tone="danger" compact>{deleteError}</Notice> : null}
-          </form>
-        </Dialog>
-      )}
+      <CustomerDeleteDialog deletion={deletion} />
     </div>
   );
 }

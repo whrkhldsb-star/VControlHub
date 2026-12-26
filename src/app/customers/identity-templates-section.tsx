@@ -52,7 +52,7 @@ export function toggleGroupPermissions(current: string[], group: readonly string
     : [...current, ...group.filter((permission) => !current.includes(permission))];
 }
 
-export function IdentityTemplatesSection({ membershipRevision = 0 }: { membershipRevision?: number }) {
+function useIdentityTemplates(membershipRevision: number) {
   const { t } = useI18n();
   const [draft, setDraft] = useState<Draft | null>(null);
   // What the dialog opened with: unsaved input is measured against it.
@@ -142,6 +142,21 @@ export function IdentityTemplatesSection({ membershipRevision = 0 }: { membershi
   });
 
   const builtins = (templates ?? []).filter((template) => template.isBuiltin);
+
+  return {
+    templates, listing, builtins, error, setError, busy, pendingDelete, setPendingDelete, remove,
+    draft, setDraft, open, toggle, requestClose, requestSave, affectedMembers,
+    confirmingSave, setConfirmingSave, save, discardDialog,
+  };
+}
+
+export function IdentityTemplatesSection({ membershipRevision = 0 }: { membershipRevision?: number }) {
+  const { t } = useI18n();
+  const {
+    templates, listing, builtins, error, setError, busy, pendingDelete, setPendingDelete, remove,
+    draft, setDraft, open, toggle, requestClose, requestSave, affectedMembers,
+    confirmingSave, setConfirmingSave, save, discardDialog,
+  } = useIdentityTemplates(membershipRevision);
 
   return (
     <>
