@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { RedisClientType } from "redis";
 
 const clients = vi.hoisted(() => new Set<RedisClientType>());
@@ -40,13 +40,13 @@ describe.skipIf(!process.env.TEST_REDIS_URL)("login lockout across Redis clients
     expect(clients.size).toBe(2);
   });
 
-  afterAll(async () => {
-    try {
-      await [...clients].find(client => client.isOpen)?.del(keys);
-    } finally {
-      for (const client of clients) if (client.isOpen) client.destroy();
-      vi.unstubAllEnvs();
-    }
+  afterEach(async () => {
+    await [...clients].find(client => client.isOpen)?.del(keys);
+  });
+
+  afterAll(() => {
+    for (const client of clients) if (client.isOpen) client.destroy();
+    vi.unstubAllEnvs();
   });
 
   it("counts each concurrent failure exactly once and keeps the first lock deadline at each threshold", async () => {
