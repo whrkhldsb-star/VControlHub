@@ -70,6 +70,13 @@ export function ServerOverviewCard({
 }: ServerOverviewCardProps) {
   const { t } = useI18n();
   const [expanded, setExpanded] = useState(openDetails);
+  // A save can be the first server render that sees the locally opened detail URL.
+  // Follow a change of deep link without remounting the editor and losing its result.
+  const [linked, setLinked] = useState(openDetails);
+  if (linked !== openDetails) {
+    setLinked(openDetails);
+    setExpanded(openDetails);
+  }
   const closeGuard = useRef<((close: () => void) => void) | null>(null);
   const closeDialog = useCallback(() => {
     setExpanded(false);

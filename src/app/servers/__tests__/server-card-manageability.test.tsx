@@ -11,11 +11,39 @@ vi.mock("next/dynamic", () => ({ default: () => () => null }));
 vi.mock("../use-server-diagnostics", () => ({ useServerDiagnostics: () => ({ diagnosticRun: run.current, runRealtimeDiagnostics: vi.fn() }) }));
 
 import { ServerOverviewCard } from "../server-overview-card";
+import { ServerInventory } from "../server-inventory";
+import type { ServerInventoryData } from "@/lib/server/inventory";
 import { detailsServer } from "./server-fixture";
 
 const server = detailsServer({ id: "s1", name: "web-1", host: "192.0.2.9" });
 
 describe("server details location", () => {
+  it("keeps the open dialog mounted when a save refreshes the inventory with its new serverId", () => {
+    const previous = window.location.href;
+    const state = window.history.state;
+    const inventory = {
+      servers: [server], stats: { total: 1, matching: 1 }, pageSize: 12,
+      query: { query: "", status: "all", mode: "all", operatingSystem: "all", page: 1 },
+    } as ServerInventoryData;
+    const list = (serverId: string) => (
+      <ServerInventory inventory={{ ...inventory, serverId }} canManageServers canUseSshTerminal />
+    );
+    try {
+      window.history.replaceState({}, "", "/servers");
+      const view = renderWithI18n(list(""));
+      fireEvent.click(screen.getByRole("button", { name: "查看详情" }));
+      const dialog = screen.getByRole("dialog", { name: "web-1" });
+      view.rerender(list("s1"));
+      expect(screen.getByRole("dialog", { name: "web-1" })).toBe(dialog);
+      view.rerender(list(""));
+      expect(screen.queryByRole("dialog")).toBeNull();
+      view.rerender(list("s1"));
+      expect(screen.getByRole("dialog", { name: "web-1" })).toBeVisible();
+    } finally {
+      window.history.replaceState(state, "", previous);
+    }
+  });
+
   it.each([false, true])("restores the filter, page and tab when closing (deep link: %s)", deepLink => {
     const previous = window.location.href;
     const state = window.history.state;

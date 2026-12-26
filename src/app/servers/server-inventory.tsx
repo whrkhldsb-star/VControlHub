@@ -75,7 +75,7 @@ export function ServerInventory({ inventory, downServices = {}, canManageServers
       </div>
     </Toolbar>}
     <section aria-label={t("serversPage.overview.aria")} className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-      {servers.map((server) => <ServerOverviewCard key={inventory.serverId === server.id ? `details-${server.id}` : server.id} server={server} downServices={downServices[server.id]} openDetails={inventory.serverId === server.id}
+      {servers.map((server) => <ServerOverviewCard key={server.id} server={server} downServices={downServices[server.id]} openDetails={inventory.serverId === server.id}
         onCloseDetails={inventory.serverId === server.id ? () => router.refresh() : undefined}
         canManageServers={canManageServers} canUseSshTerminal={canUseSshTerminal} canLaunchCommands={canLaunchCommands} />)}
       {servers.length === 0 && <div className="col-span-full"><EmptyState title={filtered ? t("serversPage.inventory.noResults") : undefined} action={filtered && <ActionButton variant="secondary" onClick={clear}>{t("serversPage.inventory.clear")}</ActionButton>} text={filtered ? undefined : t(stats.total ? "serversPage.inventory.noResults" : canManageServers ? "serversPage.overview.empty" : "serversPage.readEmpty")} /></div>}
