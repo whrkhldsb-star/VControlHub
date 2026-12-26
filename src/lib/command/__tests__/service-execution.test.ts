@@ -1,5 +1,6 @@
 import { approvalReceiptId } from "../approval-identity";
 import { decodeStructuredMessage } from "@/lib/i18n/structured-message";
+import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { CommandCancellationUnconfirmedError } from "../cancellation-error";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -122,6 +123,48 @@ describe("executeAndFinalizeCommand", () => {
     await executeAndFinalizeCommand("req-1");
 
     expect(mocks.notifyCommandResult).toHaveBeenLastCalledWith("user-1", "Check uptime", "completed", "team-1", "req-1", automatic);
+  });
+
+  it.each(["failed", "lost at settlement"] as const)("skips settlement when the request heartbeat is %s", async (failure) => {
+    vi.useFakeTimers();
+    const request = { id: "req-1", status: "RUNNING", targets: [{ status: "COMPLETED" }] };
+    const reservation = Promise.withResolvers<typeof request>();
+    const renewal = Promise.withResolvers<{ count: number }>();
+    mocks.prisma.commandRequest.findUnique.mockResolvedValue(request).mockResolvedValueOnce(request).mockReturnValueOnce(reservation.promise);
+    mocks.prisma.commandRequest.findUniqueOrThrow.mockResolvedValue({ ...request, status: "COMPLETED" });
+    mocks.prisma.commandRequest.updateMany.mockResolvedValueOnce({ count: 1 }).mockReturnValueOnce(renewal.promise);
+
+    const finished = executeAndFinalizeCommand(request.id).catch(error => error);
+    await vi.advanceTimersByTimeAsync(RUNTIME.executionHeartbeatMs);
+    expect(mocks.prisma.commandRequest.updateMany).toHaveBeenCalledTimes(2);
+    if (failure === "failed") {
+      renewal.reject(new Error("database unavailable"));
+      await vi.advanceTimersByTimeAsync(0);
+      reservation.resolve(request);
+    } else {
+      // Work finishes while the database is still deciding whether this worker owns the request.
+      reservation.resolve(request);
+      await vi.advanceTimersByTimeAsync(0);
+      renewal.resolve({ count: 0 });
+    }
+
+    await expect(finished).resolves.toBeInstanceOf(LeaseLostError);
+    expect(mocks.prisma.commandRequest.updateMany).toHaveBeenCalledTimes(2);
+    expect(mocks.notifyCommandResult).not.toHaveBeenCalled();
+  });
+
+  it("does not start a rollout after the first heartbeat has already expired", async () => {
+    vi.useFakeTimers();
+    const initial = Promise.withResolvers<{ count: number }>();
+    mocks.prisma.commandRequest.findUnique.mockResolvedValue({ status: "RUNNING", targets: [{ status: "COMPLETED" }] });
+    mocks.prisma.commandRequest.updateMany.mockReturnValueOnce(initial.promise);
+
+    const finished = executeAndFinalizeCommand("req-1").catch(error => error);
+    await vi.advanceTimersByTimeAsync(RUNTIME.staleRunningAfterMs);
+    initial.resolve({ count: 1 });
+
+    await expect(finished).resolves.toBeInstanceOf(LeaseLostError);
+    expect(mocks.prisma.$transaction).not.toHaveBeenCalled();
   });
 
   it("stops the request heartbeat before the terminal status, so a slow post-settlement log is not a lost lease", async ({ onTestFinished }) => {
