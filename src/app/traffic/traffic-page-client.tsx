@@ -120,7 +120,7 @@ export function groupHistory(points: TrafficHistoryPoint[], scope: "24h" | "7d")
   return grouped;
 }
 
-export default function TrafficPage({ showHubTraffic = true }: { showHubTraffic?: boolean } = {}) {
+function useTrafficData(showHubTraffic: boolean) {
   const { t, locale } = useI18n();
   const { state: urlState, setField: setUrlField } = useUrlQueryState({
     range: "live",
@@ -232,6 +232,20 @@ export default function TrafficPage({ showHubTraffic = true }: { showHubTraffic?
     }
     void serversPoll.refresh();
   };
+
+  return {
+    t, locale, historyScope, setHistoryScope, selectedIface, setSelectedIface, setAutoRefresh,
+    refreshIntervalSeconds, autoRefreshing, liveSamples, summary, loading, error, historyPoll,
+    persistedHistory, historyLoading, historyError, serversPoll, refreshAll,
+  };
+}
+
+export default function TrafficPage({ showHubTraffic = true }: { showHubTraffic?: boolean } = {}) {
+  const {
+    t, locale, historyScope, setHistoryScope, selectedIface, setSelectedIface, setAutoRefresh,
+    refreshIntervalSeconds, autoRefreshing, liveSamples, summary, loading, error, historyPoll,
+    persistedHistory, historyLoading, historyError, serversPoll, refreshAll,
+  } = useTrafficData(showHubTraffic);
 
   const primary = summary?.currentServer.primaryInterface ?? null;
   const refreshLabel = getRefreshIntervalLabel(refreshIntervalSeconds, t);
