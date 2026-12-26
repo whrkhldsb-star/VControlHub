@@ -243,10 +243,4 @@ describe("Shard 4 polish", () => {
     expect(update).toContain(`"nextNotifyAt" = NULL, "pendingNotifyChannels" = ARRAY[]::text[]`);
   });
 
-  it("re-reads rules and incidents after “check now”, and forgets the last error when acknowledging", () => {
-    const actions = text("src/app/alert-rules/use-alert-rule-actions.ts");
-    expect(actions).toContain("await Promise.all([refresh(), loadIncidents()]);");
-    const ackStart = actions.indexOf("const ackIncident = useCallback(");
-    expect(actions.slice(ackStart, actions.indexOf("await csrfFetch(", ackStart))).toContain("setActionError(null);");
-  });
 });

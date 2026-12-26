@@ -1,24 +1,6 @@
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-/**
- * Tests for `useAlertRuleActions`.
- *
- * Two properties matter here.
- *
- * 1. **One action at a time.** `beginBusy` is a *ref* check, so it holds within a
- *    single tick — unlike a state-based guard. Every mutating verb goes through
- *    it, which is what stops a double-clicked Delete from firing twice or a
- *    "trigger now" from overlapping a toggle. The keys are per-item
- *    (`toggle:<id>`), so the UI can show a spinner on the right row.
- *
- * 2. **A failed refresh is visible.** `refresh` re-reads the rule list, and the
- *    create-form's close handler calls it as a bare `void refresh()` — a
- *    rejection there used to be swallowed entirely, so a rule the user had just
- *    created looked like it had not been created at all. It now sets
- *    `actionError` itself while still rethrowing, so the wrapped callers keep
- *    attributing failures to their own action.
- */
 const mocks = vi.hoisted(() => ({ addToast: vi.fn() }));
 
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn(), put: vi.fn(), delete: vi.fn() }));
@@ -88,12 +70,10 @@ describe("useAlertRuleActions", () => {
       api.delete.mockReturnValue(gate.promise);
       const { result } = setup();
       await settled(result);
-      await act(async () => {
-        const first = result.current.deleteRule("rule_1");
-        const second = result.current.deleteRule("rule_1");
-        gate.resolve({});
-        await Promise.all([first, second]);
-      });
+      const first = result.current.deleteRule("rule_1");
+      const second = result.current.deleteRule("rule_1");
+      gate.resolve({});
+      await Promise.all([first, second]);
       expect(api.delete).toHaveBeenCalledOnce();
     });
 
@@ -104,12 +84,10 @@ describe("useAlertRuleActions", () => {
       api.patch.mockReturnValue(gate.promise);
       const { result } = setup();
       await settled(result);
-      await act(async () => {
-        const first = result.current.toggleRule("rule_1", false);
-        const second = result.current.triggerNow();
-        gate.resolve({});
-        await Promise.all([first, second]);
-      });
+      const first = result.current.toggleRule("rule_1", false);
+      const second = result.current.triggerNow();
+      gate.resolve({});
+      await Promise.all([first, second]);
       expect(api.put).not.toHaveBeenCalled();
     });
 
@@ -117,7 +95,7 @@ describe("useAlertRuleActions", () => {
       const { result } = setup();
       await settled(result);
       await result.current.toggleRule("rule_1", false);
-      expect(result.current.busyAction).toBeNull();
+      await waitFor(() => expect(result.current.busyAction).toBeNull());
       await result.current.triggerNow();
       expect(api.put).toHaveBeenCalledOnce();
     });
@@ -144,35 +122,46 @@ describe("useAlertRuleActions", () => {
         await Promise.resolve();
       });
       expect(result.current.busyAction).toBe("toggle:rule_1");
-      await act(async () => { gate.resolve({}); await pending; });
+      gate.resolve({});
+      await pending;
     });
   });
 
   describe("refresh failure visibility", () => {
-    it("surfaces its own error so a bare void refresh() is not silent", async () => {
-      // The create-form close handler calls `void refresh()`; before this the
-      // rejection vanished and the new rule appeared to be missing.
-      //
-      // The mount-time incident load must be allowed to SUCCEED here, or its
-      // own failure sets `actionError` and the assertion passes even when
-      // `refresh` swallows everything.
+    it("reports a stale list separately when the write worked but the refresh failed", async () => {
       const { result } = setup();
       await settled(result);
+      api.patch.mockResolvedValueOnce({});
+      api.get.mockRejectedValueOnce(new Error("gateway timeout"));
+      await result.current.toggleRule("rule_1", false);
+      await waitFor(() => expect(result.current.refreshError).toBe("gateway timeout"));
       expect(result.current.actionError).toBeNull();
-      api.get.mockRejectedValue(new Error("gateway timeout"));
-      await result.current.refresh().catch(() => {});
-      // `getErrorMessage` prefers the thrown message over the fallback copy, so
-      // the user sees the real cause rather than a generic "refresh failed".
-      await waitFor(() => expect(result.current.actionError).toBe("gateway timeout"));
+      expect(result.current.rules).toEqual([rule]);
+      await result.current.refresh();
+      await waitFor(() => expect(result.current.refreshError).toBeNull());
     });
 
-    it("still rethrows so wrapped callers report their own action's failure", async () => {
+    it("handles a failed fire-and-forget refresh without an unhandled rejection", async () => {
       const { result } = setup();
       await settled(result);
-      api.get.mockRejectedValue(new Error("gateway timeout"));
-      await expect(
-        act(async () => { await result.current.refresh(); }),
-      ).rejects.toThrow("gateway timeout");
+      api.get.mockRejectedValueOnce(new Error("unavailable"));
+      await expect(result.current.refresh()).resolves.toBeUndefined();
+      await waitFor(() => expect(result.current.refreshError).toBe("unavailable"));
+    });
+
+    it("keeps a newer list even if an earlier page finishes late", async () => {
+      const { result } = setup();
+      await settled(result);
+      const gate = deferred();
+      api.get.mockClear().mockReturnValueOnce(gate.promise).mockResolvedValueOnce({ rules: [{ id: "latest" }] });
+      const first = result.current.refresh();
+      await waitFor(() => expect(api.get).toHaveBeenCalledOnce());
+      await result.current.refresh();
+      expect(api.get.mock.calls[0]![1].signal.aborted).toBe(true);
+      gate.resolve({ rules: [rule], nextCursor: "obsolete" });
+      await first;
+      await waitFor(() => expect(result.current.rules).toEqual([{ id: "latest" }]));
+      expect(api.get).toHaveBeenCalledTimes(2);
     });
 
     it("replaces the rule list on a successful refresh", async () => {
@@ -196,6 +185,25 @@ describe("useAlertRuleActions", () => {
   });
 
   describe("actions", () => {
+    it("refreshes rules and incidents after evaluating them", async () => {
+      const { result } = setup();
+      await settled(result);
+      api.get.mockClear();
+      await result.current.triggerNow();
+      expect(api.get).toHaveBeenCalledWith("/api/alert-rules", expect.anything());
+      expect(api.get).toHaveBeenCalledWith("/api/alert-incidents?status=ACTIVE", expect.anything());
+    });
+
+    it.each(["ackIncident", "resolveIncident"] as const)("clears the previous error on %s", async action => {
+      const { result } = setup();
+      await settled(result);
+      api.delete.mockRejectedValueOnce(new Error("in use"));
+      await result.current.deleteRule("rule_1");
+      await waitFor(() => expect(result.current.actionError).toBe("in use"));
+      await result.current[action]("inc_1", "2026-01-01T00:00:00.000Z");
+      await waitFor(() => expect(result.current.actionError).toBeNull());
+    });
+
     it("acknowledges an incident by id and reloads the list", async () => {
       const { result } = setup();
       await settled(result);
@@ -273,7 +281,7 @@ describe("useAlertRuleActions", () => {
       api.patch.mockResolvedValueOnce({ created: 0 });
       await result.current.ensureDefaults();
       expect(api.patch).toHaveBeenCalledWith("/api/alert-rules", { ensureDefaults: true });
-      expect(api.get).toHaveBeenCalledWith("/api/alert-rules");
+      expect(api.get).toHaveBeenCalledWith("/api/alert-rules", expect.anything());
     });
   });
 });

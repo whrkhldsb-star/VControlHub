@@ -99,15 +99,6 @@ beforeEach(() => {
   db.$transaction.mockImplementation(async (arg: unknown) => (typeof arg === "function" ? (arg as (tx: typeof db) => unknown)(db) : Promise.all(arg as unknown[])));
 });
 
-describe("S4-1 and S4-3: incidents follow \"check now\", and an action forgets an earlier error", () => {
-  it("reloads incidents after evaluating, and clears the error when acknowledging or resolving", () => {
-    const actions = text("src/app/alert-rules/use-alert-rule-actions.ts");
-    expect(actions).toContain("await Promise.all([refresh(), loadIncidents()]);");
-    const resolveStart = actions.indexOf("const resolveIncident = useCallback(");
-    expect(actions.slice(resolveStart, actions.indexOf("await csrfFetch(", resolveStart))).toContain("setActionError(null);");
-  });
-});
-
 describe("S4-2: a test send that reached nobody is not a success", () => {
   it("tells sent, partial, failed and skipped apart, in the API and on the page", () => {
     expect(summarizeTestDeliveries([{ status: "sent" }, { status: "skipped" }])).toBe("sent");

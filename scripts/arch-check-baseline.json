@@ -362,7 +362,7 @@
     "size.oversizedFunctions": {
       "title": "production src/ functions over 200 lines",
       "gate": "total",
-      "value": 112,
+      "value": 111,
       "items": {
         "src/app/ai-ops/ai-ops-page-client.tsx": 1,
         "src/app/ai/ai-client.tsx": 1,
@@ -374,7 +374,6 @@
         "src/app/ai/hooks/use-ai-chat-stream.ts": 1,
         "src/app/ai/hooks/use-hosted-action-tracker.ts": 1,
         "src/app/alert-rules/create-rule-form.tsx": 1,
-        "src/app/alert-rules/use-alert-rule-actions.ts": 1,
         "src/app/api-tokens/api-token-manager-client.tsx": 1,
         "src/app/api/media/[id]/stream/route.ts": 2,
         "src/app/audit/audit-client.tsx": 1,

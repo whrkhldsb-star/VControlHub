@@ -4,6 +4,7 @@ import { useCallback, useRef, useState } from "react";
 
 import { useToast } from "@/components/toast-provider";
 import { useApiResource } from "@/lib/hooks/use-api-resource";
+import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { getErrorMessage } from "@/lib/http/error-message";
@@ -12,6 +13,18 @@ import type { AlertIncident } from "@/lib/alert/incident-dto";
 import type { AlertRule, TestResult } from "./alert-rule-types";
 
 type IncidentPage = { incidents?: AlertIncident[]; nextCursor?: string | null };
+
+async function fetchRules(signal: AbortSignal) {
+  const rules: AlertRule[] = [];
+  let after: string | null = null;
+  do {
+    const url: string = after ? "/api/alert-rules?after=" + encodeURIComponent(after) : "/api/alert-rules";
+    const page = await api.get<{ rules?: AlertRule[]; nextCursor?: string | null }>(url, { signal });
+    rules.push(...(page?.rules ?? []));
+    after = page?.nextCursor ?? null;
+  } while (after && !signal.aborted);
+  return rules;
+}
 
 export function useAlertRuleActions({
   initialRules,
@@ -27,7 +40,19 @@ export function useAlertRuleActions({
 }) {
   const { t } = useI18n();
   const { addToast } = useToast();
-  const [rules, setRules] = useState(initialRules);
+  const { run, busyKey: busyAction, error: actionError, setError: setActionError } = useAsyncAction();
+  // Publish the defaults response through the same resource so it supersedes any pending GET.
+  const suppliedRules = useRef<AlertRule[] | null>(null);
+  const { data: rules, error: refreshError, reload: refresh } = useApiResource({
+    key: "alert-rules",
+    initialData: initialRules,
+    errorFallback: t("alertRulesPage.error.refresh"),
+    fetcher: async signal => {
+      const supplied = suppliedRules.current;
+      suppliedRules.current = null;
+      return supplied ?? fetchRules(signal);
+    },
+  });
   const [selectedStatus, setIncidentStatus] = useState<"ACTIVE" | "RESOLVED" | null>(null);
   const linkedId = selectedStatus ? null : focusIncidentId;
   const query = linkedId ? `focus=${encodeURIComponent(linkedId)}` : `status=${selectedStatus ?? "ACTIVE"}`;
@@ -38,11 +63,8 @@ export function useAlertRuleActions({
   });
   const incidents = page?.incidents ?? [];
   const incidentStatus = selectedStatus ?? (incidents[0]?.status === "RESOLVED" ? "RESOLVED" : "ACTIVE");
-  const [actionError, setActionError] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<TestResult | null>(null);
   const [incidentsLoadingMore, setIncidentsLoadingMore] = useState(false);
-  const [busyAction, setBusyAction] = useState<string | null>(null);
-  const busyActionRef = useRef<string | null>(null);
   const [rulePendingDelete, setPendingDelete] = useState<AlertRule | null>(null);
   /**
    * Opens the delete question for a rule, or closes it. A failure of the last attempt goes with it: it is
@@ -51,53 +73,7 @@ export function useAlertRuleActions({
   const setRulePendingDelete = useCallback((rule: AlertRule | null) => {
     setActionError(null);
     setPendingDelete(rule);
-  }, []);
-
-  const beginBusy = useCallback((key: string) => {
-    if (busyActionRef.current) return false;
-    busyActionRef.current = key;
-    setBusyAction(key);
-    return true;
-  }, []);
-
-  const endBusy = useCallback(() => {
-    busyActionRef.current = null;
-    setBusyAction(null);
-  }, []);
-
-  const errorText = useCallback(
-    (error: unknown, fallbackKey: string) =>
-      getErrorMessage(error, t(fallbackKey)),
-    [t],
-  );
-
-  /**
-   * Re-read the rule list.
-   *
-   * Reports its own failure rather than only rejecting. Every caller inside this
-   * hook wraps it in a try/catch, but the create-form's close handler calls it as
-   * a bare `void refresh()` (alert-rule-list-client.tsx) — there a rejection was
-   * swallowed entirely, so a rule the user had just created appeared to have not
-   * been created at all, with no indication that only the refresh had failed.
-   * Still rethrows so the wrapped callers keep attributing the error to their own
-   * action ("failed to toggle") instead of the generic reload message.
-   */
-  const refresh = useCallback(async () => {
-    try {
-      const rules: AlertRule[] = [];
-      let after: string | null = null;
-      do {
-        const url: string = after ? "/api/alert-rules?after=" + encodeURIComponent(after) : "/api/alert-rules";
-        const page = await api.get<{ rules?: AlertRule[]; nextCursor?: string | null }>(url);
-        rules.push(...(page?.rules ?? []));
-        after = page?.nextCursor ?? null;
-      } while (after);
-      setRules(rules);
-    } catch (error) {
-      setActionError(getErrorMessage(error, t("alertRulesPage.error.refresh")));
-      throw error;
-    }
-  }, [t]);
+  }, [setActionError]);
 
   const loadMoreIncidents = useCallback(async () => {
     if (!canViewIncidents || !page?.nextCursor || incidentsLoading || incidentsLoadingMore) return;
@@ -116,160 +92,80 @@ export function useAlertRuleActions({
     } finally {
       setIncidentsLoadingMore(false);
     }
-  }, [canViewIncidents, page, incidentsLoading, incidentsLoadingMore, incidentStatus, setData, t]);
+  }, [canViewIncidents, page, incidentsLoading, incidentsLoadingMore, incidentStatus, setData, setActionError, t]);
 
-  const ackIncident = useCallback(
-    async (incidentId: string, openedAt: string) => {
-      if (!beginBusy(`ack:${incidentId}`)) return;
-      // A failure of an earlier action is not news about this one.
-      setActionError(null);
-      try {
-        await api.post("/api/alert-incidents", { incidentId, openedAt });
-        addToast("success", t("alertRulesPage.incidents.acked"));
-        await loadIncidents();
-      } catch (error) {
-        setActionError(getErrorMessage(error, t("alertRulesPage.error.ack")));
-      } finally {
-        endBusy();
-      }
-    },
-    [addToast, beginBusy, endBusy, loadIncidents, t],
-  );
+  function updateIncident(action: "ack" | "resolve", incidentId: string, openedAt: string) {
+    const resolving = action === "resolve";
+    return run(`${action}:${incidentId}`, async () => {
+      await api.post("/api/alert-incidents", { incidentId, openedAt, ...(resolving ? { action } : {}) });
+      addToast("success", t(resolving ? "alertRulesPage.incidents.resolvedToast" : "alertRulesPage.incidents.acked"));
+      await loadIncidents();
+    }, { fallback: t(resolving ? "alertRulesPage.error.resolve" : "alertRulesPage.error.ack") });
+  }
 
-  /** Close an incident by hand; a later check that still matches opens it again. */
-  const resolveIncident = useCallback(
-    async (incidentId: string, openedAt: string) => {
-      if (!beginBusy(`resolve:${incidentId}`)) return;
-      // As for an acknowledgement: an earlier failure is not news about this action.
-      setActionError(null);
-      try {
-        await api.post("/api/alert-incidents", { incidentId, openedAt, action: "resolve" });
-        addToast("success", t("alertRulesPage.incidents.resolvedToast"));
-        await loadIncidents();
-      } catch (error) {
-        setActionError(getErrorMessage(error, t("alertRulesPage.error.resolve")));
-      } finally {
-        endBusy();
-      }
-    },
-    [addToast, beginBusy, endBusy, loadIncidents, t],
-  );
-
-  const toggleRule = useCallback(
-    async (id: string, enabled: boolean) => {
-      if (!beginBusy(`toggle:${id}`)) return;
-      setActionError(null);
+  function toggleRule(id: string, enabled: boolean) {
+    return run(`toggle:${id}`, async () => {
       setTestResult(null);
-      try {
-        await api.patch("/api/alert-rules", { id, enabled });
-        await refresh();
-      } catch (error) {
-        setActionError(errorText(error, "alertRulesPage.error.toggle"));
-      } finally {
-        endBusy();
-      }
-    },
-    [beginBusy, endBusy, refresh, errorText],
-  );
+      await api.patch("/api/alert-rules", { id, enabled });
+      await refresh();
+    }, { fallback: t("alertRulesPage.error.toggle") });
+  }
 
-  const deleteRule = useCallback(
-    async (id: string) => {
-      if (!beginBusy(`delete:${id}`)) return;
-      setActionError(null);
+  function deleteRule(id: string) {
+    return run(`delete:${id}`, async () => {
       setTestResult(null);
-      try {
-        await api.delete(`/api/alert-rules?id=${encodeURIComponent(id)}`);
-        setPendingDelete(null);
-        await refresh();
-      } catch (error) {
-        setActionError(errorText(error, "alertRulesPage.error.delete"));
-      } finally {
-        endBusy();
-      }
-    },
-    [beginBusy, endBusy, refresh, errorText],
-  );
+      await api.delete(`/api/alert-rules?id=${encodeURIComponent(id)}`);
+      setPendingDelete(null);
+      await refresh();
+    }, { fallback: t("alertRulesPage.error.delete") });
+  }
 
-  const triggerNow = useCallback(async () => {
-    if (!beginBusy("trigger")) return;
-    setActionError(null);
-    setTestResult(null);
-    try {
+  function triggerNow() {
+    return run("trigger", async () => {
+      setTestResult(null);
       await api.put("/api/alert-rules");
       addToast("success", t("alertRulesPage.toast.triggered"));
-      // The evaluation opens, escalates and resolves incidents: both lists are stale after it.
       await Promise.all([refresh(), loadIncidents()]);
-    } catch (error) {
-      setActionError(errorText(error, "alertRulesPage.error.trigger"));
-    } finally {
-      endBusy();
-    }
-  }, [addToast, beginBusy, endBusy, loadIncidents, refresh, t, errorText]);
+    }, { fallback: t("alertRulesPage.error.trigger") });
+  }
 
-  const ensureDefaults = useCallback(async () => {
-    if (!beginBusy("defaults")) return;
-    setActionError(null);
-    setTestResult(null);
-    try {
+  function ensureDefaults() {
+    return run("defaults", async () => {
+      setTestResult(null);
       const data = await api.patch<{ rules?: AlertRule[]; created?: number }>("/api/alert-rules", { ensureDefaults: true });
-      if (Array.isArray(data?.rules)) {
-        setRules(data.rules);
-      } else {
-        await refresh();
-      }
-      const created = Number(data?.created ?? 0);
+      suppliedRules.current = data.rules ?? null;
+      await refresh();
+      const created = Number(data.created ?? 0);
       if (!created && !data.rules?.length) {
         addToast("warning", t("alertRulesPage.toast.defaultsUnavailable"));
         return;
       }
-      addToast(
-        "success",
-        created > 0
-          ? t("alertRulesPage.toast.defaultsCreated", { count: created })
-          : t("alertRulesPage.toast.defaultsExists"),
-      );
-    } catch (error) {
-      setActionError(errorText(error, "alertRulesPage.error.defaults"));
-    } finally {
-      endBusy();
-    }
-  }, [addToast, beginBusy, endBusy, refresh, t, errorText]);
+      addToast("success", created > 0
+        ? t("alertRulesPage.toast.defaultsCreated", { count: created })
+        : t("alertRulesPage.toast.defaultsExists"));
+    }, { fallback: t("alertRulesPage.error.defaults") });
+  }
 
-  const testRule = useCallback(
-    async (rule: AlertRule) => {
-      if (!beginBusy(`test:${rule.id}`)) return;
-      setActionError(null);
+  function testRule(rule: AlertRule) {
+    return run(`test:${rule.id}`, async () => {
       setTestResult(null);
-      try {
-        const data = await api.patch<Omit<TestResult, "ruleName">>("/api/alert-rules", { testId: rule.id });
-        const deliveries = Array.isArray(data.deliveries) ? data.deliveries : [];
-        // The server says what the send amounted to; the page does not work it out again.
-        const { outcome } = data;
-        setTestResult({ ruleName: rule.name, deliveries, outcome });
-        // Green only when a channel took the message; every channel failing is an error, not "partly".
-        addToast(
-          outcome === "sent" ? "success" : outcome === "failed" ? "error" : "warning",
-          t(
-            outcome === "sent"
-              ? "alertRulesPage.toast.testSucceeded"
-              : outcome === "skipped"
-                ? "alertRulesPage.toast.testSkipped"
-                : outcome === "failed"
-                  ? "alertRulesPage.toast.testFailed"
-                  : "alertRulesPage.toast.testPartial",
-          ),
-        );
-      } catch (error) {
-        setActionError(errorText(error, "alertRulesPage.error.test"));
-      } finally {
-        endBusy();
-      }
-    },
-    [addToast, beginBusy, endBusy, t, errorText],
-  );
+      const data = await api.patch<Omit<TestResult, "ruleName">>("/api/alert-rules", { testId: rule.id });
+      const deliveries = Array.isArray(data.deliveries) ? data.deliveries : [];
+      const { outcome } = data;
+      setTestResult({ ruleName: rule.name, deliveries, outcome });
+      const message = {
+        sent: "alertRulesPage.toast.testSucceeded",
+        failed: "alertRulesPage.toast.testFailed",
+        skipped: "alertRulesPage.toast.testSkipped",
+        partial: "alertRulesPage.toast.testPartial",
+      };
+      addToast(outcome === "sent" ? "success" : outcome === "failed" ? "error" : "warning", t(message[outcome]));
+    }, { fallback: t("alertRulesPage.error.test") });
+  }
 
   return {
-    rules,
+    rules: rules ?? initialRules,
+    refreshError,
     incidents,
     incidentsLoading,
     incidentsLoaded: page !== null,
@@ -279,7 +175,7 @@ export function useAlertRuleActions({
     linkedId,
     incidentsLoadingMore,
     loadMoreIncidents,
-    resolveIncident,
+    resolveIncident: (id: string, openedAt: string) => updateIncident("resolve", id, openedAt),
     actionError: actionError ?? listError,
     testResult,
     busyAction,
@@ -287,7 +183,7 @@ export function useAlertRuleActions({
     setRulePendingDelete,
     refresh,
     loadIncidents,
-    ackIncident,
+    ackIncident: (id: string, openedAt: string) => updateIncident("ack", id, openedAt),
     toggleRule,
     deleteRule,
     triggerNow,

@@ -74,6 +74,7 @@ export function AlertRuleListClient({
     loadMoreIncidents,
     resolveIncident,
     actionError,
+    refreshError,
     testResult,
     busyAction,
     rulePendingDelete,
@@ -95,7 +96,7 @@ export function AlertRuleListClient({
     // Not beside an open form, whose save would undo it.
     rules: canManage && !formOpen ? [...rules, ...platformRules] : [], canUsePlatformChannels,
     // A failed refresh says so on the page itself.
-    onDone: () => void Promise.all([refresh(), loadIncidents()]).catch(() => undefined),
+    onDone: () => void Promise.all([refresh(), loadIncidents()]),
   });
 
   return (
@@ -131,6 +132,12 @@ export function AlertRuleListClient({
 
       {/* While the delete question is open its failure is shown there, not behind it. */}
       {actionError && !rulePendingDelete && <Notice tone="danger">{actionError}</Notice>}
+      {refreshError && (
+        <Notice tone="warning" action={{ label: t("common.retry"), onClick: () => void refresh() }}>
+          {t("alertRulesPage.error.refresh")}
+          {refreshError !== t("alertRulesPage.error.refresh") && <div>{refreshError}</div>}
+        </Notice>
+      )}
 
       <TestResultPanel testResult={testResult} />
 
