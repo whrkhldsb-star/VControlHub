@@ -1,8 +1,11 @@
+import { createRef } from "react";
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { formatDateTime } from "@/lib/datetime/format";
+import { getActiveWorkSnapshot } from "@/lib/forms/active-work-guard";
+import { ServerDetailsUnsavedProvider } from "../server-details-unsaved";
 import { VpsBackupSection } from "../vps-backup-section";
 
 function jsonResponse(body: unknown, ok = true) {
@@ -17,6 +20,15 @@ function mockInitialLoad(fetchMock: ReturnType<typeof vi.fn>, schedules: unknown
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
+const nightly = {
+  id: "sch-1", name: "Nightly", cronExpression: "0 3 * * *", backupType: "nginx-config", status: "ACTIVE",
+  paths: [], retentionDays: 7, lastRunAt: null, nextRunAt: null,
+};
+const olderRecord = {
+  id: "rec-old", backupType: "nginx-config", status: "COMPLETED", fileSize: "1024", localPath: "backup.tar",
+  createdAt: "2026-12-22T03:00:00Z", offsiteKey: null, errorMessage: null, durationMs: "1000",
+};
+
 describe("VpsBackupSection", () => {
   beforeEach(() => vi.restoreAllMocks());
 
@@ -24,6 +36,70 @@ describe("VpsBackupSection", () => {
     vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => new Response(JSON.stringify({ error: "Backup permission denied" }), { status: 403 })));
     render(<VpsBackupSection serverId="srv-1" serverName="Order DB" canManage />, { locale: "en" });
     expect(await screen.findByText("Backup permission denied")).toBeInTheDocument();
+  });
+
+  it("protects an edited schedule on cancel, scope switch and closing details, using its opening values across polls", async () => {
+    const fetchMock = vi.fn();
+    mockInitialLoad(fetchMock, [nightly], [{ ...olderRecord, status: "PENDING" }]);
+    mockInitialLoad(fetchMock, [{ ...nightly, retentionDays: 8 }], [olderRecord]);
+    vi.stubGlobal("fetch", fetchMock);
+    const closeGuard = createRef<(close: () => void) => void>();
+    const close = vi.fn();
+    render(<ServerDetailsUnsavedProvider closeGuard={closeGuard}>
+      <VpsBackupSection serverId="srv-1" serverName="Order DB" canManage />
+    </ServerDetailsUnsavedProvider>, { locale: "en" });
+    fireEvent.click(await screen.findByRole("button", { name: "Edit backup schedule Nightly" }));
+    expect(getActiveWorkSnapshot().dirtyForms).toBe(0);
+    fireEvent.change(screen.getByLabelText("Retention days"), { target: { value: "8" } });
+    fireEvent(document, new Event("visibilitychange"));
+    await screen.findByText("Completed");
+    expect(getActiveWorkSnapshot().dirtyForms).toBe(1);
+    act(() => closeGuard.current?.(close));
+    fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
+    expect(close).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Retention days")).toHaveValue(8);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Discard and leave" }));
+    expect(screen.queryByLabelText("Retention days")).toBeNull();
+    expect(getActiveWorkSnapshot().dirtyForms).toBe(0);
+    act(() => closeGuard.current?.(close));
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it("keeps an editor accessible when a poll no longer lists its schedule", async () => {
+    const fetchMock = vi.fn();
+    mockInitialLoad(fetchMock, [nightly], [{ ...olderRecord, status: "RUNNING" }]);
+    mockInitialLoad(fetchMock, [{ ...nightly, id: "other", name: "Other" }], [olderRecord]);
+    vi.stubGlobal("fetch", fetchMock);
+    render(<VpsBackupSection serverId="srv-1" serverName="Order DB" canManage />, { locale: "en" });
+    fireEvent.click(await screen.findByRole("button", { name: "Edit backup schedule Nightly" }));
+    fireEvent.change(screen.getByLabelText("Schedule name"), { target: { value: "Keep this draft" } });
+    fireEvent(document, new Event("visibilitychange"));
+    const other = await screen.findByRole("button", { name: "Edit backup schedule Other" });
+    expect(screen.getByLabelText("Schedule name")).toHaveValue("Keep this draft");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Discard and leave" }));
+    expect(other).toBeEnabled();
+    expect(screen.queryByText("Nightly")).toBeNull();
+  });
+
+  it("clears a recovered poll error without hiding an action failure", async () => {
+    const fetchMock = vi.fn();
+    mockInitialLoad(fetchMock, [nightly], [{ ...olderRecord, status: "PENDING" }]);
+    fetchMock.mockResolvedValueOnce(jsonResponse({ error: "Write refused" }, false));
+    fetchMock.mockResolvedValueOnce(jsonResponse({ schedules: [nightly] }));
+    fetchMock.mockResolvedValueOnce(jsonResponse({ error: "Read failed" }, false));
+    mockInitialLoad(fetchMock, [nightly], [olderRecord]);
+    vi.stubGlobal("fetch", fetchMock);
+    render(<VpsBackupSection serverId="srv-1" serverName="Order DB" canManage />, { locale: "en" });
+    fireEvent.click(await screen.findByRole("button", { name: "Pause" }));
+    await screen.findByText("Write refused");
+    fireEvent(document, new Event("visibilitychange"));
+    expect(await screen.findByText("Read failed")).toBeVisible();
+    fireEvent(document, new Event("visibilitychange"));
+    await screen.findByText("Completed");
+    expect(screen.queryByText("Read failed")).toBeNull();
+    expect(screen.getByText("Write refused")).toBeVisible();
   });
 
   it("renders schedule guidance and opens a labelled quick-create form", async () => {
@@ -87,6 +163,31 @@ describe("VpsBackupSection", () => {
       "/api/servers/srv-1/vps-backup/schedules/sch-1",
       expect.objectContaining({ method: "PATCH" }),
     ));
+  });
+
+  it("keeps a pending save from closing the next schedule's editor", async () => {
+    const schedules = ["First", "Second"].map(name => ({
+      id: name, name, cronExpression: "0 3 * * *", backupType: "nginx-config", status: "ACTIVE",
+      paths: [], retentionDays: 7, lastRunAt: null, nextRunAt: null,
+    }));
+    const fetchMock = vi.fn();
+    const save = Promise.withResolvers<Response>();
+    mockInitialLoad(fetchMock, schedules);
+    fetchMock.mockReturnValueOnce(save.promise);
+    mockInitialLoad(fetchMock, schedules);
+    vi.stubGlobal("fetch", fetchMock);
+    render(<VpsBackupSection serverId="srv-1" serverName="Order DB" canManage />, { locale: "en" });
+
+    fireEvent.click(await screen.findByRole("button", { name: "Edit backup schedule First" }));
+    fireEvent.change(screen.getByLabelText("Retention days"), { target: { value: "8" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save schedule" }));
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    const editSecond = screen.getByRole("button", { name: "Edit backup schedule Second" });
+    expect(editSecond).toBeDisabled();
+    save.resolve(Response.json({}));
+    await waitFor(() => expect(editSecond).toBeEnabled());
+    fireEvent.click(editSecond);
+    expect(screen.getByLabelText("Retention days")).toHaveValue(7);
   });
 
   it("opens an inline editor with the selected schedule values", async () => {
@@ -234,6 +335,28 @@ describe("VpsBackupSection schedules, like the platform's", () => {
     fireEvent.change(cron, { target: { value: "0 4 * * 1" } });
     expect(cron).not.toHaveAttribute("aria-invalid");
     expect(screen.getByRole("button", { name: "Create" })).toBeEnabled();
+  });
+
+  it.each([true, false])("opens an off-page last backup and returns to the same page (exists: %s)", async exists => {
+    const fetchMock = vi.fn();
+    const other = { ...olderRecord, id: "rec-current", status: "FAILED", errorMessage: "Current page" };
+    fetchMock.mockResolvedValueOnce(jsonResponse({ schedules: [{ ...nightly, lastBackup: olderRecord }] }));
+    fetchMock.mockResolvedValueOnce(jsonResponse({ records: [], hasMore: true, canDownload: true }));
+    fetchMock.mockResolvedValueOnce(jsonResponse({ records: [other], canDownload: true }));
+    fetchMock.mockResolvedValueOnce(jsonResponse({ records: exists ? [olderRecord] : [], canDownload: false }));
+    fetchMock.mockResolvedValueOnce(jsonResponse({ records: [other], canDownload: true }));
+    vi.stubGlobal("fetch", fetchMock);
+    const { container } = render(<VpsBackupSection serverId="srv-1" serverName="Order DB" canManage={false} />, { locale: "en" });
+    fireEvent.click(await screen.findByRole("button", { name: "Next" }));
+    await screen.findByText("Current page");
+    fireEvent.click(screen.getByRole("button", { name: "Open this backup" }));
+    expect(await screen.findByText(exists ? "Completed" : "This backup record no longer exists.")).toBeVisible();
+    expect(Boolean(container.querySelector("#vps-backup-record-rec-old"))).toBe(exists);
+    expect(screen.queryByRole("link", { name: "Download backup record" })).toBeNull();
+    expect(fetchMock.mock.calls[3]![0]).toBe("/api/servers/srv-1/vps-backup/records?recordId=rec-old");
+    fireEvent.click(screen.getByRole("button", { name: "Back to backup records" }));
+    expect(await screen.findByText("Current page")).toBeVisible();
+    expect(fetchMock.mock.calls[4]![0]).toBe("/api/servers/srv-1/vps-backup/records?page=2");
   });
 
   it("says how a schedule's last run ended and leads to its record", async () => {

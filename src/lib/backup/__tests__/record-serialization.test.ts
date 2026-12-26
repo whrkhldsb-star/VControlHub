@@ -52,6 +52,16 @@ describe("backup byte counts", () => {
     expect(summary.totalCompletedSizeBytes).toBe("9007199254740993");
   });
 
+  it("keeps the server and live customer scope when selecting a VPS record by id", async () => {
+    db.vpsBackupRecord.findMany.mockResolvedValueOnce([]);
+    await listVpsBackupRecords("server", { userId: "admin", roles: ["admin"], currentTeamId: "customer" }, 1, 0, "specific");
+    expect(db.vpsBackupRecord.findMany).toHaveBeenLastCalledWith(expect.objectContaining({
+      where: { id: "specific", serverId: "server", server: { teamId: "customer", team: { deletedAt: null } } },
+      skip: 0,
+      take: 1,
+    }));
+  });
+
   it("returns JSON-ready VPS sizes without adding unselected fields", async () => {
     db.vpsBackupRecord.findMany.mockResolvedValueOnce([
       { id: "a", fileSize: BigInt(0) },

@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
@@ -7,12 +7,37 @@ const run = vi.hoisted(() => ({ current: { status: "idle" } as Record<string, un
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn(), replace: vi.fn() }), usePathname: () => "/servers", useSearchParams: () => new URLSearchParams() }));
 vi.mock("../server-connection-action", () => ({ ServerConnectionAction: () => null }));
 vi.mock("../server-terminal-button", () => ({ ServerTerminalButton: () => null }));
+vi.mock("next/dynamic", () => ({ default: () => () => null }));
 vi.mock("../use-server-diagnostics", () => ({ useServerDiagnostics: () => ({ diagnosticRun: run.current, runRealtimeDiagnostics: vi.fn() }) }));
 
 import { ServerOverviewCard } from "../server-overview-card";
 import { detailsServer } from "./server-fixture";
 
 const server = detailsServer({ id: "s1", name: "web-1", host: "192.0.2.9" });
+
+describe("server details location", () => {
+  it.each([false, true])("restores the filter, page and tab when closing (deep link: %s)", deepLink => {
+    const previous = window.location.href;
+    const state = window.history.state;
+    const list = "/servers?query=prod&page=3#servers-nodes";
+    const details = "/servers?query=prod&page=3&serverId=s1#servers-nodes";
+    const reloadInventory = vi.fn();
+    try {
+      window.history.replaceState({ marker: "inventory" }, "", deepLink ? details : list);
+      renderWithI18n(<ServerOverviewCard server={server} canManageServers canUseSshTerminal
+        openDetails={deepLink} onCloseDetails={deepLink ? reloadInventory : undefined} />);
+      if (!deepLink) fireEvent.click(screen.getByRole("button", { name: "查看详情" }));
+      expect(window.location.href).toBe(new URL(details, previous).href);
+      const dialog = within(screen.getByRole("dialog", { name: "web-1" }));
+      fireEvent.click(dialog.getByRole("button", { name: "收起详情" }));
+      expect(window.location.href).toBe(new URL(list, previous).href);
+      expect(window.history.state.marker).toBe("inventory");
+      expect(reloadInventory).toHaveBeenCalledTimes(deepLink ? 1 : 0);
+    } finally {
+      window.history.replaceState(state, "", previous);
+    }
+  });
+});
 
 describe("a server card's live state", () => {
   it("[F-21] calls a server whose host answers while its login fails not manageable, with the reason", () => {

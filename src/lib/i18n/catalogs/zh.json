@@ -6940,6 +6940,8 @@
   "vpsBackup.quick.nginxName": "Nginx 配置每日备份",
   "vpsBackup.quick.websiteName": "网站文件每日备份",
   "vpsBackup.records": "备份记录",
+  "vpsBackup.backToRecords": "返回备份记录列表",
+  "vpsBackup.recordMissing": "这条备份记录已不存在。",
   "vpsBackup.noRecords": "暂无备份记录",
   "vpsBackup.error.unknown": "未知错误",
   "vpsBackup.error.trigger": "触发备份失败",

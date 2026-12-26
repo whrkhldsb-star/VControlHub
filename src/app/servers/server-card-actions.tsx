@@ -2,10 +2,10 @@
 
 import { useEffect, useImperativeHandle, useRef, useState } from "react";
 
-import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { SubmitButton } from "@/components/submit-button";
 import { useI18n } from "@/lib/i18n/use-locale";
 
+import { useDetailsUnsavedGuard } from "./server-details-unsaved";
 import { useProfileChanges } from "./use-profile-changes";
 import { useServerForm, type ServerActionState } from "./use-server-form";
 import { ServerCardTransferForm, type TransferFormHandle } from "./server-card-transfer-form";
@@ -37,12 +37,16 @@ type ServerCardActionsProps = {
 function useProfileEditor(editState: ServerActionState) {
   const [showEdit, setShowEdit] = useState(false);
   const [dirty, setDirty] = useState(false);
-  const guard = useUnsavedChangesGuard({ dirty, onDiscard: () => { setDirty(false); setShowEdit(false); } });
+  const { requestAction, confirmLocalDiscard, discardDialog } = useDetailsUnsavedGuard(dirty);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- a successful save establishes a clean profile
     if (editState.success) setDirty(false);
   }, [editState]);
-  return { showEdit, setShowEdit, setDirty, ...guard };
+  const requestDiscard = () => confirmLocalDiscard(dirty, () => {
+    setDirty(false);
+    setShowEdit(false);
+  });
+  return { showEdit, setShowEdit, setDirty, requestAction, requestDiscard, discardDialog };
 }
 
 /** What one does with the server from its details: open it, run a command on it, change it (behind "⋯"). */

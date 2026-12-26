@@ -1,7 +1,7 @@
 "use client";
 import { Download, Loader2, Pencil, Play, Plus, RefreshCw, Trash2, X } from "@/components/icons";
 
-import { useId } from "react";
+import { useEffect, useId } from "react";
 import { labelOr } from "@/lib/i18n/core";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { formatBytes } from "@/lib/format/bytes";
@@ -17,7 +17,7 @@ import { cn } from "@/lib/ui/cn";
 import { lastBackupState } from "@/components/backup/schedule-preview";
 import { getDomainStatusLabel } from "@/lib/i18n/domain-labels";
 import { useVpsBackup } from "./use-vps-backup";
-import { PRESET_OPTIONS, ScheduleFormFields, formatDuration, scheduleFormFrom, scheduleOwnerActive } from "./vps-backup-schedule-form";
+import { PRESET_OPTIONS, ScheduleFormFields, formatDuration, scheduleOwnerActive } from "./vps-backup-schedule-form";
 
 export function VpsBackupSection({
   serverId,
@@ -31,14 +31,21 @@ export function VpsBackupSection({
   const { t, locale } = useI18n();
   const manualId = useId();
   const {
-    schedules, records, canDownload, loading, error, setError, fetchAll,
+    schedules, records, canDownload, loading,
+    readError, fetchAll, writeError, clearWriteError,
     page, setPage, hasMore,
+    recordId, setRecordId, recordsLoading,
     triggering, retrying, creating, savingScheduleId,
-    showCreate, setShowCreate, manualPaths, setManualPaths, createForm, setCreateForm, requestDiscard, discardDialog,
-    editingScheduleId, setEditingScheduleId, editForm, setEditForm,
+    showCreate, setShowCreate, manualPaths, setManualPaths, createForm, setCreateForm, cancelCreate, discardDialog,
+    editingScheduleId, startEdit, editForm, setEditForm, cancelEdit,
     deleteTarget, setDeleteTarget, confirmDelete,
     handleTrigger, handleRetry, handleCreate, saveScheduleEdit, claimSchedule, toggleScheduleStatus,
   } = useVpsBackup(serverId);
+
+  const loadedRecordId = recordId && records[0]?.id === recordId ? recordId : null;
+  useEffect(() => {
+    if (loadedRecordId) document.getElementById(`vps-backup-record-${loadedRecordId}`)?.scrollIntoView?.({ block: "nearest" });
+  }, [loadedRecordId]);
 
   const presetLabel = (type: string) => labelOr(t, `vpsBackup.preset.${type}`, type);
 
@@ -61,7 +68,8 @@ export function VpsBackupSection({
 
   return (
     <div className="space-y-3">
-      {error ? <Notice tone="danger" compact action={{ label: t("common.retry"), onClick: () => { setError(null); void fetchAll(); } }} onDismiss={() => setError(null)} dismissLabel={t("common.close")}>{error}</Notice> : null}
+      {readError ? <Notice tone="danger" compact action={{ label: t("common.retry"), onClick: () => void fetchAll() }}>{readError}</Notice> : null}
+      {writeError ? <Notice tone="danger" compact onDismiss={clearWriteError} dismissLabel={t("common.close")}>{writeError}</Notice> : null}
 
       {/* A read-only user may inspect records and schedules, but must not be
           offered a trigger that the server will reject. */}
@@ -104,7 +112,7 @@ export function VpsBackupSection({
           {canManage ? (
             <ActionButton size="sm" variant="outline"
               disabled={creating}
-              onClick={() => showCreate ? requestDiscard() : setShowCreate(true)}
+              onClick={() => showCreate ? cancelCreate() : setShowCreate(true)}
               aria-label={showCreate ? t("common.close") : t("vpsBackup.addSchedule")}>
               {showCreate ? <X size={16} aria-hidden /> : <Plus size={16} aria-hidden />}
               {showCreate ? t("common.cancel") : t("vpsBackup.addSchedule")}
@@ -179,7 +187,7 @@ export function VpsBackupSection({
                     <div className="space-y-2">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-sm font-medium text-[var(--text-primary)]">{t("vpsBackup.editSchedule", { name: s.name })}</span>
-                        <ActionButton size="xs" variant="ghost" type="button" onClick={() => setEditingScheduleId(null)}>
+                        <ActionButton size="xs" variant="ghost" type="button" disabled={isSaving} onClick={cancelEdit}>
                           {t("common.cancel")}
                         </ActionButton>
                       </div>
@@ -206,7 +214,15 @@ export function VpsBackupSection({
                         {s.lastBackup ? (
                           <p className={cn("mt-1 text-xs", s.lastBackup.status === "FAILED" ? "text-[var(--danger)]" : "text-[var(--text-muted)]")}>
                             {t("backupsPage.schedule.lastBackup", { state: lastBackupState(t, s.lastBackup), time: formatDateTime(s.lastBackup.createdAt, locale) })}{" "}
-                            <a href={`#vps-backup-record-${s.lastBackup.id}`} className="underline">{t("backupsPage.schedule.openBackup")}</a>
+                            {records.some(record => record.id === s.lastBackup?.id) ? (
+                              <a href={`#vps-backup-record-${s.lastBackup.id}`} onClick={event => {
+                                // Keep the inventory's hash and the unsaved-changes history entry intact.
+                                event.preventDefault();
+                                document.getElementById(event.currentTarget.hash.slice(1))?.scrollIntoView?.({ block: "nearest" });
+                              }} className="underline">{t("backupsPage.schedule.openBackup")}</a>
+                            ) : (
+                              <button type="button" onClick={() => setRecordId(s.lastBackup!.id)} className="underline">{t("backupsPage.schedule.openBackup")}</button>
+                            )}
                           </p>
                         ) : s.lastResult ? (
                           <p className="mt-1 line-clamp-2 text-xs text-[var(--text-muted)]">{t("backupsPage.schedule.lastResult", { result: s.lastResult })}</p>
@@ -227,7 +243,7 @@ export function VpsBackupSection({
                           <IconButton
                             disabled={editingScheduleId !== null || isSaving}
                             label={t("vpsBackup.editSchedule", { name: s.name })}
-                            onClick={() => { setEditForm(scheduleFormFrom(s)); setEditingScheduleId(s.id); }}
+                            onClick={() => startEdit(s)}
                             className="h-8 w-8 text-xs"
                           ><Pencil size={14} aria-hidden /></IconButton>
                           <ActionButton size="sm"
@@ -254,10 +270,15 @@ export function VpsBackupSection({
         <div className="mb-2 flex items-center gap-2 text-sm font-medium text-[var(--text-secondary)]">
           <span>{t("vpsBackup.records")}</span>
           <CountBadge>{records.length}</CountBadge>
+          {recordId && (
+            <ActionButton size="sm" variant="ghost" onClick={() => setRecordId(null)}>{t("vpsBackup.backToRecords")}</ActionButton>
+          )}
         </div>
-        {records.length === 0 ? (
+        {recordsLoading ? (
+          <InlineLoading label={t("vpsBackup.loading")} />
+        ) : records.length === 0 ? (
           <div className="py-2 text-xs text-[var(--text-muted)]">
-            {t("vpsBackup.noRecords")}
+            {!readError && t(recordId ? "vpsBackup.recordMissing" : "vpsBackup.noRecords")}
           </div>
         ) : (
           <div className="max-h-64 space-y-1.5 overflow-y-auto">
@@ -318,7 +339,7 @@ export function VpsBackupSection({
             ))}
           </div>
         )}
-        {(page > 1 || hasMore) && (
+        {!recordId && (page > 1 || hasMore) && (
           <nav aria-label={t("common.pagination.label")} className="flex items-center justify-end gap-2">
             <ActionButton size="sm" variant="secondary" disabled={page === 1} onClick={() => setPage(page - 1)}>{t("common.pagination.previous")}</ActionButton>
             <span>{page}</span>

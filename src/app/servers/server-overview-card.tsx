@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useRef, useState } from "react";
 
+import { replaceBrowserUrl } from "@/lib/browser-history";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { useServerDiagnostics } from "./use-server-diagnostics";
 import { ActionButton } from "@/components/action-button";
@@ -48,6 +49,8 @@ const STATUS_DOT: Record<Tone, string> = {
 type ServerOverviewCardProps = {
   server: ServerOverviewDetailsServer;
   openDetails?: boolean;
+  /** A deep link loaded only this server. Closing it restores the full filtered inventory. */
+  onCloseDetails?: () => void;
   canManageServers: boolean;
   canUseSshTerminal: boolean;
   /** The viewer may start commands: the details offer "Run a command" on this server. */
@@ -59,6 +62,7 @@ type ServerOverviewCardProps = {
 export function ServerOverviewCard({
   server,
   openDetails = false,
+  onCloseDetails,
   canManageServers,
   canUseSshTerminal,
   canLaunchCommands = false,
@@ -69,10 +73,18 @@ export function ServerOverviewCard({
   const closeGuard = useRef<((close: () => void) => void) | null>(null);
   const closeDialog = useCallback(() => {
     setExpanded(false);
-  }, []);
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("serverId") !== server.id) return;
+    url.searchParams.delete("serverId");
+    replaceBrowserUrl(url.href);
+    onCloseDetails?.();
+  }, [onCloseDetails, server.id]);
   const openDialog = useCallback(() => {
     setExpanded(true);
-  }, []);
+    const url = new URL(window.location.href);
+    url.searchParams.set("serverId", server.id);
+    replaceBrowserUrl(url.href);
+  }, [server.id]);
   const requestClose = useCallback(() => {
     if (closeGuard.current) closeGuard.current(closeDialog);
     else closeDialog();

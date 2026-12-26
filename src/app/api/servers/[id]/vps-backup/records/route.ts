@@ -43,13 +43,21 @@ export async function GET(
       const canDownload = sessionHasPermission(session, "server:ssh")
         && sessionHasPermission(session, "server:sftp:unrestricted")
         && (await assertServerTeamAccess(session, serverId, "fileRead")).ok;
-      const { page } = parseSearchParams(request, z.object({ page: z.coerce.number().int().min(1).max(1_000_000).default(1) }));
+      const { page, recordId } = parseSearchParams(
+        request,
+        z.object({
+          page: z.coerce.number().int().min(1).max(1_000_000).default(1),
+          recordId: z.string().trim().min(1).max(128).optional(),
+        }),
+      );
       const pageSize = 50;
-      const records = await listVpsBackupRecords(serverId, session, pageSize + 1, (page - 1) * pageSize);
+      const records = recordId
+        ? await listVpsBackupRecords(serverId, session, 1, 0, recordId)
+        : await listVpsBackupRecords(serverId, session, pageSize + 1, (page - 1) * pageSize);
       // Why a run failed is often a sentence the worker stored; it is said in the reader's language.
       return jsonResponse({
         canDownload,
-        hasMore: records.length > pageSize,
+        hasMore: !recordId && records.length > pageSize,
         records: records.slice(0, pageSize).map((record) => ({ ...record, errorMessage: localizeStoredText(record.errorMessage) })),
       });
     },

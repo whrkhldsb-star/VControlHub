@@ -472,6 +472,8 @@ export const en: Record<string, string> = {
   "vpsBackup.quick.nginxName": "Daily Nginx config backup",
   "vpsBackup.quick.websiteName": "Daily website files backup",
   "vpsBackup.records": "Backup records",
+  "vpsBackup.backToRecords": "Back to backup records",
+  "vpsBackup.recordMissing": "This backup record no longer exists.",
   "vpsBackup.noRecords": "No backup records",
   "vpsBackup.error.unknown": "Unknown error",
   "vpsBackup.error.trigger": "Failed to trigger backup",

@@ -280,6 +280,14 @@ describe("VPS backup routes", () => {
       await expect(response.json()).resolves.toMatchObject({ canDownload: true });
     });
 
+    it("looks up one off-page record within this server and respects file-read access", async () => {
+      mocks.teamAccess.mockResolvedValueOnce({ ok: true }).mockResolvedValueOnce(denied());
+      mocks.backup.listVpsBackupRecords.mockResolvedValueOnce([]);
+      const response = await records.GET(json("https://a.test/r?recordId=rec_old", "GET"), serverParams);
+      expect(mocks.backup.listVpsBackupRecords).toHaveBeenCalledWith("srv_1", expect.objectContaining({ userId: "u_1" }), 1, 0, "rec_old");
+      await expect(response.json()).resolves.toMatchObject({ records: [], hasMore: false, canDownload: false });
+    });
+
     it("keeps the record list visible when the account lacks this server's file-read grant", async () => {
       mocks.teamAccess.mockResolvedValueOnce({ ok: true }).mockResolvedValueOnce(denied());
       mocks.backup.listVpsBackupRecords.mockResolvedValue([{ id: "rec_1" }]);
