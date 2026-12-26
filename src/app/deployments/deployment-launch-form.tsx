@@ -44,13 +44,15 @@ function uniqueVariables(template?: DeploymentTemplateOption) {
   return template ? [...new Set([...(template.variables ?? []), ...extractVariables(template.command)])] : [];
 }
 
-export function DeploymentLaunchForm({ templates: initialTemplates, nextCursor: initialCursor = null, canCreateCommand, canManagePolicy = false }: {
+type LaunchFormProps = {
   templates: DeploymentTemplateOption[];
   nextCursor?: string | null;
   canCreateCommand?: boolean;
   /** Platform administrator: the review names where the approval policy is set. */
   canManagePolicy?: boolean;
-}) {
+};
+
+function useDeploymentLaunch({ templates: initialTemplates, nextCursor: initialCursor = null }: LaunchFormProps) {
   const { t } = useI18n();
   const router = useRouter();
   const { addToast } = useToast();
@@ -124,24 +126,6 @@ export function DeploymentLaunchForm({ templates: initialTemplates, nextCursor: 
     onError: (err) => clearSelection(getErrorMessage(err, t("deploymentsPage.launch.loadTemplatesFailed"))),
   });
 
-  if (templates.length === 0 && !nextCursor) {
-    return (
-      <Notice tone="warning" className="mt-4">
-        {t("deploymentsPage.launch.noTemplateHint")}
-        <ButtonLink href="/templates" size="sm">{t("deploymentsPage.launch.templatesLink")}</ButtonLink>
-        {canCreateCommand && <ButtonLink href="/commands" size="sm">{t("deploymentsPage.oneOff")}</ButtonLink>}
-      </Notice>
-    );
-  }
-
-  if (enabledCount === 0) return (
-    <Notice tone="warning" title={t("deploymentsPage.launch.noVpsTitle")} className="mt-4">
-      <p>{t("deploymentsPage.launch.noVpsDesc")}</p>
-      <ButtonLink href="/servers" size="sm" variant="warning">{t("deploymentsPage.launch.addVps")}</ButtonLink>
-    </Notice>
-  );
-
-  /** Step one: ask the server what this launch would do, and show it. Nothing is deployed yet. */
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!selectedTemplate || pending || review) return;
@@ -233,6 +217,42 @@ export function DeploymentLaunchForm({ templates: initialTemplates, nextCursor: 
   const selfApproving = Boolean(preview?.requiresApproval && preview.canSelfApprove && autoApprove);
   const elevated = Boolean(preview && (preview.denylisted || preview.riskLevel === "high" || preview.riskLevel === "critical"));
 
+  return {
+    templates, nextCursor, loadingTemplates, loadMoreTemplates, templateId, setTemplateId, selectedTemplate,
+    variables, values, setValues, selected, setSelected, enabledCount, setEnabledCount, multiTarget, canary,
+    setCanaryId, rollout, setRollout, receipt, error, setError, pending, formRef, handleSubmit, launch,
+    review, setReview, preview, selfApproving, elevated, autoApprove, setAutoApprove, label,
+  };
+}
+
+export function DeploymentLaunchForm(props: LaunchFormProps) {
+  const { canCreateCommand, canManagePolicy = false } = props;
+  const { t } = useI18n();
+  const {
+    templates, nextCursor, loadingTemplates, loadMoreTemplates, templateId, setTemplateId, selectedTemplate,
+    variables, values, setValues, selected, setSelected, enabledCount, setEnabledCount, multiTarget, canary,
+    setCanaryId, rollout, setRollout, receipt, error, setError, pending, formRef, handleSubmit, launch,
+    review, setReview, preview, selfApproving, elevated, autoApprove, setAutoApprove, label,
+  } = useDeploymentLaunch(props);
+
+  if (templates.length === 0 && !nextCursor) {
+    return (
+      <Notice tone="warning" className="mt-4">
+        {t("deploymentsPage.launch.noTemplateHint")}
+        <ButtonLink href="/templates" size="sm">{t("deploymentsPage.launch.templatesLink")}</ButtonLink>
+        {canCreateCommand && <ButtonLink href="/commands" size="sm">{t("deploymentsPage.oneOff")}</ButtonLink>}
+      </Notice>
+    );
+  }
+
+  if (enabledCount === 0) return (
+    <Notice tone="warning" title={t("deploymentsPage.launch.noVpsTitle")} className="mt-4">
+      <p>{t("deploymentsPage.launch.noVpsDesc")}</p>
+      <ButtonLink href="/servers" size="sm" variant="warning">{t("deploymentsPage.launch.addVps")}</ButtonLink>
+    </Notice>
+  );
+
+  /** Step one: ask the server what this launch would do, and show it. Nothing is deployed yet. */
   return (
     <form ref={formRef} onSubmit={handleSubmit} className="mt-4 grid gap-4">
       <div className="grid gap-3 md:grid-cols-2">
