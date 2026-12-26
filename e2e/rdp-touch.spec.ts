@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { Client } from "pg";
-import { devices, type Browser, type BrowserContextOptions, type CDPSession, type Locator, type Page } from "@playwright/test";
+import { devices, type Browser, type BrowserContext, type BrowserContextOptions, type CDPSession, type Locator, type Page } from "@playwright/test";
 import { installDirectSession } from "./helpers/direct-session";
 import { GuacParser, instruction } from "../src/lib/rdp/protocol";
 import { expect, test } from "./helpers/test";
@@ -20,17 +20,18 @@ type Sent = string[];
 async function withRdpPhone(
   browser: Browser,
   baseURL: string | undefined,
-  run: (phone: { page: Page; desktop: Locator; cdp: CDPSession; sent: Sent[]; box: { x: number; y: number; width: number; height: number }; id: string }) => Promise<void>,
+  run: (phone: { page: Page; desktop: Locator; sent: Sent[]; box: Box }) => Promise<void>,
   contextOptions: BrowserContextOptions = {},
 ) {
   const db = new Client({ connectionString: process.env.DATABASE_URL });
   await db.connect();
   const id = `rdp-touch-${randomUUID()}`;
+  let context: BrowserContext | undefined;
   try {
     const account = await db.query('SELECT "currentTeamId" FROM "User" WHERE username = $1', [process.env.E2E_USER]);
     await db.query(`INSERT INTO servers (id,name,host,port,username,"rdpPassword",tags,enabled,"connectionType","operatingSystem","teamId","createdAt","updatedAt")
       VALUES ($1,$1,'192.0.2.1',3389,'fixture','unused',ARRAY[$1],true,'PASSWORD','WINDOWS',$2,NOW(),NOW())`, [id, account.rows[0].currentTeamId]);
-    const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, locale: "zh-CN", ...contextOptions });
+    context = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, locale: "zh-CN", ...contextOptions });
     await installDirectSession(context);
     const page = await context.newPage();
     const pageErrors: string[] = [];
@@ -53,14 +54,15 @@ async function withRdpPhone(
     const desktop = page.getByTestId(`rdp-panel-${id}`);
     await expect(desktop.getByRole("status").filter({ hasText: "已连接" })).toBeVisible({ timeout: 30_000 });
     const box = (await desktop.getByRole("application").boundingBox())!;
-    // WebKit has no DevTools protocol: the test that runs there taps through page.touchscreen instead.
-    const cdp = browser.browserType().name() === "chromium" ? await context.newCDPSession(page) : (undefined as unknown as CDPSession);
-    await run({ page, desktop, cdp, sent, box, id });
+    await run({ page, desktop, sent, box });
     expect(pageErrors).toEqual([]);
-    await context.close();
   } finally {
-    await db.query("DELETE FROM servers WHERE id=$1", [id]);
-    await db.end();
+    try {
+      await context?.close();
+      await db.query("DELETE FROM servers WHERE id=$1", [id]);
+    } finally {
+      await db.end();
+    }
   }
 }
 
@@ -90,7 +92,8 @@ const at = (box: Box, fx: number, fy: number): Point => [box.x + box.width * fx,
 test("fingers drive the remote mouse as the Remote Desktop app does", async ({ browser, browserName, baseURL }) => {
   test.skip(browserName !== "chromium", "touch input is driven through Chromium's DevTools protocol");
   test.setTimeout(120_000);
-  await withRdpPhone(browser, baseURL, async ({ page, desktop, cdp, sent, box }) => {
+  await withRdpPhone(browser, baseURL, async ({ page, desktop, sent, box }) => {
+    const cdp = await page.context().newCDPSession(page);
     await expect(desktop.getByTestId("rdp-pointer-mode")).toHaveAccessibleName("鼠标指针模式");
     const scrollBefore = await page.evaluate(() => window.scrollY);
 
@@ -162,7 +165,8 @@ test("fingers drive the remote mouse as the Remote Desktop app does", async ({ b
 test("the keyboard button raises and lowers the on-screen keyboard, with the extra keys above it", async ({ browser, browserName, baseURL }) => {
   test.skip(browserName !== "chromium", "touch input is driven through Chromium's DevTools protocol");
   test.setTimeout(120_000);
-  await withRdpPhone(browser, baseURL, async ({ page, desktop, cdp, sent, box }) => {
+  await withRdpPhone(browser, baseURL, async ({ page, desktop, sent, box }) => {
+    const cdp = await page.context().newCDPSession(page);
     const chip = desktop.getByTestId("rdp-keyboard");
     const field = desktop.getByRole("textbox", { name: "远程桌面键盘输入" });
     await expect(chip).toHaveAttribute("aria-pressed", "false");
@@ -177,8 +181,9 @@ test("the keyboard button raises and lowers the on-screen keyboard, with the ext
     await expect(field).toBeFocused();
     await expect(chip).toHaveAttribute("aria-pressed", "true");
     await expect(desktop.getByTestId("rdp-extra-keys")).toBeVisible();
-    await page.waitForTimeout(400);
+    sent.length = 0;
     await tap(cdp, [at(box, 0.3, 0.3)]);
+    await expect.poll(() => mice(sent).some(m => m.mask === 1)).toBe(true);
     await expect(field).toBeFocused();
     await chip.tap();
     await expect(field).not.toBeFocused();
@@ -220,12 +225,13 @@ test("the keyboard button raises and lowers the on-screen keyboard, with the ext
   });
 });
 
-test("the keyboard button and taps behave the same in the WebKit engine (iOS Safari)", async ({ playwright, browserName, baseURL }) => {
-  // It starts WebKit itself; run once, not once per project.
-  test.skip(browserName !== "chromium", "runs once, from the Chromium project");
-  test.skip(!existsSync(playwright.webkit.executablePath()), "nested WebKit requires the matching installed WebKit binary");
+test("the keyboard button and taps behave the same in the WebKit engine (iOS Safari)", async ({ browser, playwright, browserName, baseURL }, testInfo) => {
+  // CI installs just the engine under test. A local Chromium-only configuration can also exercise installed WebKit.
+  const localWebKit = browserName === "chromium" && !testInfo.config.projects.some(project => project.name === "webkit")
+    && existsSync(playwright.webkit.executablePath());
+  test.skip(browserName !== "webkit" && !localWebKit, "runs once in WebKit");
   test.setTimeout(150_000);
-  const webkit = await playwright.webkit.launch();
+  const webkit = localWebKit ? await playwright.webkit.launch() : browser;
   try {
     await withRdpPhone(webkit, baseURL, async ({ page, desktop, sent, box }) => {
       const chip = desktop.getByTestId("rdp-keyboard");
@@ -242,8 +248,9 @@ test("the keyboard button and taps behave the same in the WebKit engine (iOS Saf
       await expect(field).toBeFocused();
       await expect(chip).toHaveAttribute("aria-pressed", "true");
       await expect(desktop.getByTestId("rdp-extra-keys")).toBeVisible();
-      await page.waitForTimeout(500);
+      sent.length = 0;
       await page.touchscreen.tap(...at(box, 0.3, 0.3));
+      await expect.poll(() => mice(sent).some(m => m.mask === 1)).toBe(true);
       await expect(field).toBeFocused();
       await chip.tap();
       await expect(field).not.toBeFocused();
@@ -251,6 +258,6 @@ test("the keyboard button and taps behave the same in the WebKit engine (iOS Saf
       await expect(desktop.getByTestId("rdp-extra-keys")).toBeHidden();
     }, devices["iPhone 13"]);
   } finally {
-    await webkit.close();
+    if (localWebKit) await webkit.close();
   }
 });

@@ -310,7 +310,16 @@ jobs:
       - *setup-node
       - *npm-ci
       - name: Install the browser
-        run: for try in 1 2 3; do npx playwright install --with-deps ${{ matrix.browser }} && exit 0; sleep 15; done; exit 1
+        env:
+          BROWSER: ${{ matrix.browser }}
+        run: |
+          args=(--with-deps)
+          if [[ "$BROWSER" == chromium ]]; then args+=(--only-shell); fi
+          for try in 1 2 3; do
+            npx playwright install "${args[@]}" "$BROWSER" && exit 0
+            if [[ "$try" != 3 ]]; then sleep 15; fi
+          done
+          exit 1
       - *generate-prisma
       - &e2e-schema
         name: Apply database schema
