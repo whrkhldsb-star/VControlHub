@@ -159,3 +159,106 @@ describe("dashboard download indicator", () => {
     expect(screen.getAllByText("1 queued").length).toBeGreaterThan(0);
   });
 });
+
+describe("role-based dashboard section visibility", () => {
+  const sampleStorage = { serverTotal: 0, serverEnabled: 0, totalNodes: 0, totalEntries: 0 };
+  const sampleQueue = {
+    pendingApprovals: 0,
+    downloads: null,
+    unreadNotifications: 2,
+    activeScheduledTasks: 0,
+  };
+
+  it("filters stats metrics and links by permission and collapses to one column when only one group remains", () => {
+    const { container, rerender } = renderWithLocale(
+      <DashboardStatsSection
+        storage={{ serverTotal: 0, serverEnabled: 0, totalNodes: 3, totalEntries: 42 }}
+        queue={{ ...sampleQueue, downloads: { running: 1, completed: 2, failed: 0 } }}
+        visible={{ servers: false, storage: true, commands: false }}
+      />,
+      "en",
+    );
+
+    expect(screen.getByText("Core resources")).toBeInTheDocument();
+    expect(screen.getByText("Operations queue")).toBeInTheDocument();
+    expect(screen.queryByText("Servers")).not.toBeInTheDocument();
+    expect(screen.queryByText("Pending approvals")).not.toBeInTheDocument();
+    expect(screen.queryByText("Active schedules")).not.toBeInTheDocument();
+    const hrefs = [...container.querySelectorAll("a")].map((link) => link.getAttribute("href"));
+    expect(hrefs).toEqual(["/files", "/files", "/downloads", "/notifications"]);
+
+    // Command-only viewer: Core resources has zero permitted items and disappears; Operations queue takes full width.
+    rerender(
+      <I18nProvider initialLocale="en">
+        <DashboardStatsSection
+          storage={sampleStorage}
+          queue={{ ...sampleQueue, pendingApprovals: 3, activeScheduledTasks: 1 }}
+          visible={{ servers: false, storage: false, commands: true }}
+        />
+      </I18nProvider>,
+    );
+    expect(screen.queryByText("Core resources")).not.toBeInTheDocument();
+    expect(screen.getByText("Operations queue")).toBeInTheDocument();
+    expect(container.firstElementChild?.className).not.toContain("xl:grid-cols-");
+    const cmdHrefs = [...container.querySelectorAll("a")].map((link) => link.getAttribute("href"));
+    expect(cmdHrefs).toEqual(["/requests", "/notifications", "/scheduled-tasks"]);
+  });
+
+  it("adapts quick-link columns to the permitted link count", () => {
+    const { container, rerender } = renderWithLocale(
+      <DashboardQuickLinks {...sampleQueue} visible={{ servers: false, storage: false, commands: false }} />,
+      "en",
+    );
+    const section = container.querySelector('[data-dashboard-widget="quick-links"]')!;
+    expect(section.className).not.toContain("sm:grid-cols-2");
+    expect(section.className).not.toContain("lg:grid-cols-3");
+    expect([...section.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual(["/notifications"]);
+
+    rerender(
+      <I18nProvider initialLocale="en">
+        <DashboardQuickLinks {...sampleQueue} visible={{ servers: true, storage: false, commands: false }} />
+      </I18nProvider>,
+    );
+    const twoCol = container.querySelector('[data-dashboard-widget="quick-links"]')!;
+    expect(twoCol.className).toContain("sm:grid-cols-2");
+    expect(twoCol.className).not.toContain("lg:grid-cols-3");
+  });
+
+  it("shows only permitted recent activity panels, uses a single column for one panel, and hides when neither is permitted", () => {
+    const { container, rerender } = renderWithLocale(
+      <DashboardRecentActivity
+        recentRequests={[]}
+        recentAuditLogs={null}
+      />,
+      "en",
+    );
+
+    expect(screen.getByRole("heading", { name: "Recent approvals" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Recent operation logs" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "View all" })).not.toBeInTheDocument();
+    expect(container.querySelector('[data-dashboard-widget="audit-log"]')?.className).not.toContain("lg:grid-cols-2");
+
+    rerender(
+      <I18nProvider initialLocale="en">
+        <DashboardRecentActivity
+          recentRequests={null}
+          recentAuditLogs={[]}
+        />
+      </I18nProvider>,
+    );
+    expect(screen.queryByRole("heading", { name: "Recent approvals" })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Recent operation logs" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "View all" })).toHaveAttribute("href", "/audit");
+    expect(container.querySelector('[data-dashboard-widget="audit-log"]')?.className).not.toContain("lg:grid-cols-2");
+
+    rerender(
+      <I18nProvider initialLocale="en">
+        <DashboardRecentActivity
+          recentRequests={null}
+          recentAuditLogs={null}
+        />
+      </I18nProvider>,
+    );
+    expect(container).toBeEmptyDOMElement();
+  });
+});

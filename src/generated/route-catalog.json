@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-25T13:16:19.250Z",
+  "generatedAt": "2026-12-26T00:04:44.342Z",
   "summary": {
     "sidebarMain": 28,
     "sidebarSystem": 11,
@@ -2960,22 +2960,12 @@
       ],
       "guardMode": "withApiRoute",
       "declaredPermissions": [
-        "audit:read",
-        "health:read",
-        "image:read",
         "media:manage",
-        "server:read",
-        "storage:read",
         "team:manage"
       ],
       "methodPermissions": {
         "GET": [
-          "audit:read",
-          "health:read",
-          "image:read",
           "media:manage",
-          "server:read",
-          "storage:read",
           "team:manage"
         ]
       },

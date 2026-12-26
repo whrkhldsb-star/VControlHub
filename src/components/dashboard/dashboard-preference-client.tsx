@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useApiResource } from "@/lib/hooks/use-api-resource";
+import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { DASHBOARD_WIDGET_IDS, type DashboardWidgetId, type UserPreferences } from "@/lib/settings/user-preferences";
@@ -22,6 +23,70 @@ export type DashboardPreferences = Pick<UserPreferences, "dashboardWidgets">;
 const defaultDashboardPreferences: DashboardPreferences = {
   dashboardWidgets: [...DASHBOARD_WIDGET_IDS],
 };
+
+/** Replace only slots the active role can edit. Other roles still see their previous layout. */
+function mergeWidgetOrder(saved: DashboardWidgetId[], available: ReadonlySet<DashboardWidgetId>, visible: DashboardWidgetId[]) {
+  const ordered = [...visible];
+  const merged = saved.filter(id => !available.has(id) || visible.includes(id))
+    .map(id => available.has(id) ? ordered.shift()! : id);
+  return [...merged, ...ordered];
+}
+
+function moveWidget(order: DashboardWidgetId[] | null, id: DashboardWidgetId, destination: DashboardWidgetId | -1 | 1) {
+  if (!order) return null;
+  const from = order.indexOf(id);
+  const to = typeof destination === "number" ? from + destination : order.indexOf(destination);
+  if (from < 0 || to < 0 || to >= order.length || from === to) return order;
+  const next = [...order];
+  next.splice(from, 1);
+  next.splice(to, 0, id);
+  return next;
+}
+
+/** The same move as the toolbar buttons, by dragging a card onto another. */
+function useWidgetDrag(enabled: boolean, move: (id: DashboardWidgetId, target: DashboardWidgetId) => void) {
+  const gridRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const root = gridRef.current;
+    if (!enabled || !root) return;
+    let source: DashboardWidgetId | null = null;
+    const cleanups = Array.from(root.querySelectorAll<HTMLElement>("[data-dashboard-widget]"), widget => {
+      const id = widget.dataset.dashboardWidget as DashboardWidgetId;
+      const start = (event: DragEvent) => {
+        if (!event.dataTransfer) return;
+        source = id;
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData("text/plain", id);
+      };
+      const over = (event: DragEvent) => {
+        if (!source || !event.dataTransfer) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "move";
+      };
+      const drop = (event: DragEvent) => {
+        if (!source) return;
+        event.preventDefault();
+        move(source, id);
+        source = null;
+      };
+      const end = () => { source = null; };
+      widget.draggable = true;
+      widget.addEventListener("dragstart", start);
+      widget.addEventListener("dragover", over);
+      widget.addEventListener("drop", drop);
+      widget.addEventListener("dragend", end);
+      return () => {
+        widget.removeAttribute("draggable");
+        widget.removeEventListener("dragstart", start);
+        widget.removeEventListener("dragover", over);
+        widget.removeEventListener("drop", drop);
+        widget.removeEventListener("dragend", end);
+      };
+    });
+    return () => cleanups.forEach(cleanup => cleanup());
+  }, [enabled, move]);
+  return gridRef;
+}
 
 /**
  * Dashboard layout container.
@@ -46,21 +111,25 @@ export function DashboardPreferenceClient({
   // 系统设置里 admin 可关的拖拽重排总开关
   // 默认 true, 关闭后整个工具栏不再渲染 (用户看不到「编辑布局」入口)
   dragReorderEnabled = true,
+  availableWidgets = DASHBOARD_WIDGET_IDS,
+  approvalsOnly = false,
 }: {
   children: React.ReactNode;
   dragReorderEnabled?: boolean;
+  availableWidgets?: readonly DashboardWidgetId[];
+  approvalsOnly?: boolean;
 }) {
   const { t } = useI18n();
   const [preferences, setPreferences] = useState<DashboardPreferences>(defaultDashboardPreferences);
-  const [isEditing, setIsEditing] = useState(false);
   const [draftOrder, setDraftOrder] = useState<DashboardWidgetId[] | null>(null);
-  const [draftHidden, setDraftHidden] = useState<Set<DashboardWidgetId> | null>(null);
-  const [dragId, setDragId] = useState<DashboardWidgetId | null>(null);
+  const [draftHidden, setDraftHidden] = useState<Set<DashboardWidgetId>>(new Set());
+  const isEditing = draftOrder !== null;
   const [preferenceError, setPreferenceError] = useState<string | null>(null);
-  const gridRef = useRef<HTMLDivElement | null>(null);
+  const { run, busyKey } = useAsyncAction();
   // Set once a layout is saved here: the initial read, if it answers later,
   // holds the layout from before and must not put it back (or into the cache).
   const layoutChangedRef = useRef(false);
+  const availableSet = useMemo(() => new Set<DashboardWidgetId>(availableWidgets), [availableWidgets]);
 
   useEffect(() => {
     const onStorage = () => {
@@ -77,7 +146,7 @@ export function DashboardPreferenceClient({
   }, []);
 
   useApiResource({
-    key: "/api/preferences",
+    key: availableWidgets.length > 0 ? "/api/preferences" : null,
     fetcher: async (signal) => {
       const cached = readUserPreferencesCache();
       const data = await api.get<Partial<UserPreferences>>("/api/preferences", { signal });
@@ -93,206 +162,56 @@ export function DashboardPreferenceClient({
     },
   });
 
-  const effectiveHidden = useMemo(() => {
-    if (draftHidden) return draftHidden;
-    // All visible = none hidden. We model "hidden" as a separate set on top of order.
-    return new Set<DashboardWidgetId>();
-  }, [draftHidden]);
+  const visible = (draftOrder ?? preferences.dashboardWidgets)
+    .filter(id => availableSet.has(id) && !draftHidden.has(id));
+  const visibleStyle = availableWidgets.map(id => {
+    const index = visible.indexOf(id);
+    return `[data-dashboard-widget="${id}"]{${index < 0 ? "display:none" : "order:" + index}}`;
+  }).join("\n");
 
-  const hiddenWidgetIds = useMemo(() => {
-    const visible = new Set(preferences.dashboardWidgets);
-    return DASHBOARD_WIDGET_IDS.filter((id): id is DashboardWidgetId => !visible.has(id));
-  }, [preferences.dashboardWidgets]);
+  function handleEnterEdit() {
+    const hidden = availableWidgets.filter(id => !visible.includes(id));
+    setDraftOrder([...visible, ...hidden]);
+    setDraftHidden(new Set(hidden));
+  }
 
-  const visibleStyle = useMemo(() => {
-    // Two layers of CSS injection:
-    //   1. View mode: hide widgets missing from persisted dashboardWidgets
-    //   2. Edit mode: draft order + draftHidden is the sole source of truth
-    //      (must not also apply preference-hidden CSS, or previously-hidden
-    //      widgets can never be re-shown without a full reset)
-    const lines: string[] = [];
-    if (isEditing && draftOrder) {
-      const inDraft = new Set(draftOrder);
-      for (const id of DASHBOARD_WIDGET_IDS) {
-        if (effectiveHidden.has(id) || !inDraft.has(id)) {
-          lines.push(`[data-dashboard-widget="${id}"]{display:none}`);
-        }
-      }
-      draftOrder.forEach((id, idx) => {
-        if (!effectiveHidden.has(id)) {
-          lines.push(`[data-dashboard-widget="${id}"]{order:${idx}}`);
-        }
-      });
-    } else {
-      for (const id of hiddenWidgetIds) {
-        lines.push(`[data-dashboard-widget="${id}"]{display:none}`);
-      }
-      // Apply saved order outside edit mode (not only while isEditing).
-      preferences.dashboardWidgets.forEach((id, idx) => {
-        if ((DASHBOARD_WIDGET_IDS as readonly string[]).includes(id) && !hiddenWidgetIds.includes(id as DashboardWidgetId)) {
-          lines.push(`[data-dashboard-widget="${id}"]{order:${idx}}`);
-        }
-      });
-    }
-    return lines.join("\n");
-  }, [hiddenWidgetIds, isEditing, draftOrder, effectiveHidden, preferences.dashboardWidgets]);
-
-  // Persist preferences (order + visibility as a single array) to /api/preferences
-  // and localStorage. The server stores `dashboardWidgets` as the ordered list
-  // of *visible* widgets.
-  const persistPreferences = useCallback(
-    async (order: DashboardWidgetId[], hidden: Set<DashboardWidgetId>) => {
-      const visibleOrder = order.filter((id) => !hidden.has(id));
-      layoutChangedRef.current = true;
-      setPreferences({ dashboardWidgets: visibleOrder });
-      mergeUserPreferencesCache({ dashboardWidgets: visibleOrder });
-      try {
-        await api.put("/api/preferences", { dashboardWidgets: visibleOrder });
-        setPreferenceError(null);
-      } catch (error) {
-        setPreferenceError(getErrorMessage(error, t("dashboard.preferences-save-failed")));
-      }
-    },
-    [t],
-  );
-
-  const handleEnterEdit = useCallback(() => {
-    setIsEditing(true);
-    // Seed full order: current visible order first, then previously-hidden
-    // widgets so the toolbar can re-show them without requiring "reset all".
-    const visible = preferences.dashboardWidgets.filter((id): id is DashboardWidgetId =>
-      (DASHBOARD_WIDGET_IDS as readonly string[]).includes(id),
-    );
-    const visibleSet = new Set(visible);
-    const previouslyHidden = DASHBOARD_WIDGET_IDS.filter((id) => !visibleSet.has(id));
-    setDraftOrder([...visible, ...previouslyHidden]);
-    setDraftHidden(new Set(previouslyHidden));
-  }, [preferences.dashboardWidgets]);
-
-  const handleExitEdit = useCallback(async () => {
-    if (draftOrder) {
-      await persistPreferences(draftOrder, draftHidden ?? new Set());
-    }
-    setIsEditing(false);
+  async function handleExitEdit() {
+    if (!draftOrder) return;
+    const dashboardWidgets = mergeWidgetOrder(preferences.dashboardWidgets, availableSet, visible);
+    layoutChangedRef.current = true;
+    setPreferences({ dashboardWidgets });
+    mergeUserPreferencesCache({ dashboardWidgets });
     setDraftOrder(null);
-    setDraftHidden(null);
-    setDragId(null);
-  }, [draftOrder, draftHidden, persistPreferences]);
-
-  const handleReset = useCallback(() => {
-    setDraftOrder([...DASHBOARD_WIDGET_IDS]);
     setDraftHidden(new Set());
-  }, []);
+    setPreferenceError(null);
+    await run("layout", () => api.put("/api/preferences", { dashboardWidgets }), {
+      fallback: t("dashboard.preferences-save-failed"),
+      onError: setPreferenceError,
+    });
+  }
 
-  const handleMove = useCallback((id: DashboardWidgetId, by: -1 | 1) => {
-    setDraftOrder((prev) => {
-      const order = prev ?? [...DASHBOARD_WIDGET_IDS];
-      const from = order.indexOf(id);
-      const to = from + by;
-      if (from < 0 || to < 0 || to >= order.length) return order;
-      const next = [...order];
-      [next[from], next[to]] = [next[to]!, next[from]!];
+  function handleReset() {
+    setDraftOrder([...availableWidgets]);
+    setDraftHidden(new Set());
+  }
+
+  function handleToggleVisibility(id: DashboardWidgetId) {
+    setDraftHidden(previous => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
       return next;
     });
+  }
+
+  const handleMove = useCallback((id: DashboardWidgetId, target: DashboardWidgetId | -1 | 1) => {
+    setDraftOrder(order => moveWidget(order, id, target));
   }, []);
+  const gridRef = useWidgetDrag(isEditing && availableWidgets.length > 1, handleMove);
 
-  const handleToggleVisibility = useCallback((id: DashboardWidgetId) => {
-    // Keep draft order complete so un-hiding never drops a widget permanently.
-    setDraftOrder((prev) => {
-      const order = prev ?? [...DASHBOARD_WIDGET_IDS];
-      return order.includes(id) ? order : [...order, id];
-    });
-    setDraftHidden((prev) => {
-      const base = prev ?? new Set<DashboardWidgetId>();
-      const next = new Set(base);
-      if (next.has(id)) {
-        next.delete(id);
-      } else {
-        next.add(id);
-      }
-      return next;
-    });
-  }, []);
+  if (availableWidgets.length === 0) return null;
 
-  // HTML5 drag-and-drop wiring — only enabled in edit mode.
-  const handleDragStart = useCallback(
-    (id: DashboardWidgetId) => (e: React.DragEvent) => {
-      if (!isEditing) return;
-      setDragId(id);
-      e.dataTransfer.effectAllowed = "move";
-      e.dataTransfer.setData("text/plain", id);
-    },
-    [isEditing],
-  );
-
-  const handleDragOver = useCallback(
-    (e: React.DragEvent) => {
-      if (!isEditing) return;
-      e.preventDefault();
-      e.dataTransfer.dropEffect = "move";
-    },
-    [isEditing],
-  );
-
-  const handleDrop = useCallback(
-    (targetId: DashboardWidgetId) => (e: React.DragEvent) => {
-      if (!isEditing) return;
-      e.preventDefault();
-      const sourceId = (e.dataTransfer.getData("text/plain") as DashboardWidgetId) || dragId;
-      if (!sourceId || sourceId === targetId) return;
-      setDraftOrder((prev) => {
-        const order = prev ?? [...preferences.dashboardWidgets];
-        const srcIdx = order.indexOf(sourceId);
-        const dstIdx = order.indexOf(targetId);
-        if (srcIdx < 0 || dstIdx < 0) return order;
-        const next = [...order];
-        next.splice(srcIdx, 1);
-        next.splice(dstIdx, 0, sourceId);
-        return next;
-      });
-      setDragId(null);
-    },
-    [isEditing, dragId, preferences.dashboardWidgets],
-  );
-
-  const handleDragEnd = useCallback(() => {
-    setDragId(null);
-  }, []);
-
-  // Wire draggable + listeners on each widget via React useEffect (replaces inline <script>).
-  useEffect(() => {
-    if (!isEditing) return;
-    const root = gridRef.current;
-    if (!root) return;
-
-    const widgets = root.querySelectorAll<HTMLElement>("[data-dashboard-widget]");
-    const cleanups: (() => void)[] = [];
-    widgets.forEach((w) => {
-      w.setAttribute("draggable", "true");
-      const id = w.getAttribute("data-dashboard-widget") as DashboardWidgetId | null;
-      if (!id) return;
-      const onStart = handleDragStart(id) as unknown as EventListener;
-      const onOver = handleDragOver as unknown as EventListener;
-      const onDrop = handleDrop(id) as unknown as EventListener;
-      w.addEventListener("dragstart", onStart);
-      w.addEventListener("dragover", onOver);
-      w.addEventListener("drop", onDrop);
-      cleanups.push(() => {
-        w.removeEventListener("dragstart", onStart);
-        w.removeEventListener("dragover", onOver);
-        w.removeEventListener("drop", onDrop);
-        w.removeAttribute("draggable");
-      });
-    });
-
-    return () => cleanups.forEach((fn) => fn());
-  }, [isEditing, handleDragStart, handleDragOver, handleDrop]);
-
-
-  // Render a per-widget wrapper that exposes dnd + order attributes when editing.
-  // Done as a CSS-injection strategy (no React.Children.map re-ordering), so
-  // the existing dashboard sections stay mounted in the same order React rendered
-  // them — we just adjust `order` via inline CSS.
+  // CSS order keeps the cards mounted while the user rearranges them.
   return (
     <>
       <style>{visibleStyle}</style>
@@ -301,13 +220,15 @@ export function DashboardPreferenceClient({
       {dragReorderEnabled ? (
         <DashboardCustomizeToolbar
           isEditing={isEditing}
+          saving={busyKey !== null}
           onEnterEdit={handleEnterEdit}
           onExitEdit={() => {
             void handleExitEdit();
           }}
           onReset={handleReset}
-          order={draftOrder ?? DASHBOARD_WIDGET_IDS}
-          hiddenIds={effectiveHidden}
+          order={draftOrder ?? availableWidgets}
+          hiddenIds={draftHidden}
+          approvalsOnly={approvalsOnly}
           onMove={handleMove}
           onToggleVisibility={handleToggleVisibility}
         />
@@ -316,12 +237,6 @@ export function DashboardPreferenceClient({
         ref={gridRef}
         className="grid grid-cols-1 gap-4"
         data-dashboard-edit={isEditing ? "true" : "false"}
-        {...(isEditing
-          ? {
-              onDragOver: handleDragOver,
-              onDragEnd: handleDragEnd,
-            }
-          : {})}
       >
         {children}
       </div>

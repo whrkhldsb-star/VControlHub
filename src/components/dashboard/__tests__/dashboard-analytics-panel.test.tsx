@@ -71,6 +71,54 @@ describe("DashboardAnalyticsPanel", () => {
     expect(screen.queryByText("数据趋势")).not.toBeInTheDocument();
     expect(screen.queryByText("暂无服务器指标快照。")).not.toBeInTheDocument();
   });
+
+  it("renders only permitted analytics domains and uses a single-column layout when one card is visible", async () => {
+    getMock.mockResolvedValue({
+      servers: [],
+      downloads: [{ date: "2026-01-01", completed: 2, failed: 0, running: 0, pending: 0 }],
+      audit: [],
+      imageBed: [],
+    });
+
+    const { container } = render(
+      <I18nProvider initialLocale="en">
+        <DashboardAnalyticsPanel visible={{ servers: false, downloads: true, audit: false, imageBed: false }} />
+      </I18nProvider>,
+    );
+
+    expect(await screen.findByText("Download tasks, last 7 days")).toBeInTheDocument();
+    expect(screen.queryByText("Server resources, last 24 hours")).not.toBeInTheDocument();
+    expect(screen.queryByText("Audit activity, last 30 days")).not.toBeInTheDocument();
+    expect(screen.queryByText("Image-bed uploads, last 7 days")).not.toBeInTheDocument();
+    const grid = container.querySelector('[data-testid="download-analytics-chart"]')?.parentElement?.parentElement;
+    expect(grid?.className).not.toContain("xl:grid-cols-2");
+  });
+
+  it("refreshes the permitted series after the account's role changes", async () => {
+    getMock.mockResolvedValueOnce({ audit: [] }).mockResolvedValueOnce({ imageBed: [] });
+    const panel = (audit: boolean) => (
+      <I18nProvider initialLocale="en">
+        <DashboardAnalyticsPanel visible={{ servers: false, downloads: false, audit, imageBed: !audit }} />
+      </I18nProvider>
+    );
+    const { rerender } = render(panel(true));
+    expect(await screen.findByText("Audit activity, last 30 days")).toBeVisible();
+    rerender(panel(false));
+    expect(screen.queryByText("Audit activity, last 30 days")).toBeNull();
+    expect(await screen.findByText("Image-bed uploads, last 7 days")).toBeVisible();
+    expect(getMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("skips loading and renders nothing when no analytics domain is permitted", () => {
+    const { container } = render(
+      <I18nProvider initialLocale="en">
+        <DashboardAnalyticsPanel visible={{ servers: false, downloads: false, audit: false, imageBed: false }} />
+      </I18nProvider>,
+    );
+
+    expect(container).toBeEmptyDOMElement();
+    expect(getMock).not.toHaveBeenCalled();
+  });
 });
 
 describe("formatShortDate", () => {

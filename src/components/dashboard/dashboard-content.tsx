@@ -3,8 +3,10 @@ import { dashboardCommands, failedTaskSummary, openIncidentSummary } from "@/lib
 import { listActiveAnnouncements } from "@/lib/announcement/service";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { requireSession } from "@/lib/auth/require-session";
+import type { SessionPayload } from "@/lib/auth/session";
 import { isCommandDerivedTitle, resolveCommandBodyOwners } from "@/lib/audit/command-title";
 import { canReadCommandBody } from "@/lib/command/visibility";
+import { dashboardAnalyticsAccess } from "@/lib/dashboard/analytics-access";
 import { formatDateTime, formatShortTime } from "@/lib/datetime/format";
 import { buildAttentionChecks } from "@/lib/dashboard/attention";
 import { buildSetupChecklist, countPendingSetupItems, filterSetupChecklist } from "@/lib/dashboard/setup-checklist";
@@ -23,7 +25,8 @@ import { getSetting } from "@/lib/settings/service";
 import { getStorageOverview } from "@/lib/storage";
 
 import { incidentTitle } from "@/lib/alert/incident-labels";
-import { DashboardAnalyticsPanel } from "./dashboard-analytics-panel";
+import { DASHBOARD_WIDGET_IDS } from "@/lib/settings/user-preferences";
+import { DashboardAnalyticsPanel, type DashboardAnalyticsVisibility } from "./dashboard-analytics-panel";
 import { DashboardAttention } from "./dashboard-attention";
 import { DashboardFeatureMap } from "./dashboard-feature-map";
 import {
@@ -33,25 +36,73 @@ import {
   DashboardRecentActivity,
   DashboardServerHero,
   DashboardStatsSection,
+  type DashboardSectionVisibility,
 } from "./dashboard-localized-sections";
 import { DashboardPreferenceClient } from "./dashboard-preference-client";
 import { DashboardSetupChecklist } from "./dashboard-setup-checklist";
 
 const featureMapHrefs = navItems.map((item) => item.href);
 
+async function projectRecentRequests(
+  requests: Awaited<ReturnType<typeof dashboardCommands>>["requests"],
+  viewer: { userId: string; canApproveCommands: boolean; canReadServers: boolean },
+) {
+  if (!requests.length) return [];
+  const bodyOwners = await resolveCommandBodyOwners(requests);
+  return requests.map((request) => {
+    const showBody = canReadCommandBody(viewer.userId, bodyOwners.get(request.id) ?? null, viewer.canApproveCommands);
+    const titleHidden = !showBody && isCommandDerivedTitle(request.title, request.command);
+    return {
+      id: request.id,
+      title: titleHidden ? "" : request.title,
+      titleHidden,
+      command: showBody ? request.command : null,
+      status: request.status,
+      isAssistantInitiated: request.isAssistantInitiated,
+      requester: request.requester,
+      targetCount: viewer.canReadServers ? request.targetCount : null,
+    };
+  });
+}
+
+function visibleFeatureMapHrefs(session: SessionPayload) {
+  const declaredPermissions = loadSidebarDeclaredPermissions(featureMapHrefs);
+  return featureMapHrefs.filter((href) => {
+    const required = declaredPermissions[href] ?? [];
+    return required.length === 0 || required.some((permission) => sessionHasPermission(session, permission));
+  });
+}
+
+/** The metrics and links follow their target pages. Health readers may also see aggregate server trends. */
+function dashboardVisibility(session: SessionPayload) {
+  const access = dashboardAnalyticsAccess(session);
+  const visible: DashboardSectionVisibility = {
+    servers: sessionHasPermission(session, "server:read"),
+    storage: access.downloads,
+    commands: sessionHasPermission(session, "command:read"),
+  };
+  const analyticsVisible: DashboardAnalyticsVisibility = {
+    servers: access.servers,
+    downloads: access.downloads,
+    audit: access.audit,
+    imageBed: access["image-bed"],
+  };
+  const widgets = {
+    "server-status": visible.servers,
+    "quick-links": true, // Every signed-in account can open its notifications.
+    analytics: Object.values(analyticsVisible).some(Boolean),
+    "audit-log": visible.commands || analyticsVisible.audit,
+  };
+  return { visible, analyticsVisible, availableWidgets: DASHBOARD_WIDGET_IDS.filter(id => widgets[id]) };
+}
+
 export async function DashboardContent({ sessionPath }: { sessionPath: "/" | "/dashboard" }) {
   const session = await requireSession(sessionPath);
-  // The dashboard is available to every signed-in account, but its widgets
-  // still carry the same data-class permissions as their target pages. Keep a
-  // custom role without one of those permissions from receiving the underlying
-  // command text, audit records, server inventory, or storage metadata in the
-  // server component payload.
-  const canReadServers = sessionHasPermission(session, "server:read");
-  const canReadStorage = sessionHasPermission(session, "storage:read");
-  const canReadCommands = sessionHasPermission(session, "command:read");
+  const { visible, analyticsVisible, availableWidgets } = dashboardVisibility(session);
+  const { servers: canReadServers, storage: canReadStorage, commands: canReadCommands } = visible;
+  const canReadAudit = analyticsVisible.audit;
   const canManageNotifications = sessionHasPermission(session, "notification:manage");
   const canManageSettings = sessionHasPermission(session, "user:manage");
-  // The checks at the top follow the pages that deal with what they find.
   const canReadTasks = sessionHasPermission(session, "task:read");
   const canApproveCommands = canReadCommands && sessionHasPermission(session, "command:approve");
   const checkedAt = new Date();
@@ -115,26 +166,14 @@ export async function DashboardContent({ sessionPath }: { sessionPath: "/" | "/d
     activeScheduledTasks,
   };
   const locale = await getServerLocale();
-  const recentAudit = recentAuditLogs.map((log) => ({
+  const recentAudit = canReadAudit ? recentAuditLogs.map((log) => ({
     ...log,
     createdAt: log.createdAt.toISOString(),
     formattedCreatedAt: formatDateTime(log.createdAt, locale),
-  }));
-  const bodyOwners = await resolveCommandBodyOwners(requests);
-  const recentRequests = requests.map((request) => {
-    const showBody = canReadCommandBody(session.userId, bodyOwners.get(request.id) ?? null, canApproveCommands);
-    const titleHidden = !showBody && isCommandDerivedTitle(request.title, request.command);
-    return {
-      id: request.id,
-      title: titleHidden ? "" : request.title,
-      titleHidden,
-      command: showBody ? request.command : null,
-      status: request.status,
-      isAssistantInitiated: request.isAssistantInitiated,
-      requester: request.requester,
-      targetCount: request.targetCount,
-    };
-  });
+  })) : null;
+  const recentRequests = canReadCommands
+    ? await projectRecentRequests(requests, { userId: session.userId, canApproveCommands, canReadServers })
+    : null;
   // Each row links to the page that completes it; an account without that
   // permission would only reach "no permission", so it never sees the row.
   const setupItems = filterSetupChecklist(
@@ -178,11 +217,7 @@ export async function DashboardContent({ sessionPath }: { sessionPath: "/" | "/d
     : servers.length > 0 ? "disabled"
     : enabledAlertRuleCount === 0 ? "unconfigured" : "empty";
   // The feature map lists the pages the sidebar would show this account.
-  const declaredPermissions = loadSidebarDeclaredPermissions(featureMapHrefs);
-  const visibleHrefs = featureMapHrefs.filter((href) => {
-    const required = declaredPermissions[href] ?? [];
-    return required.length === 0 || required.some((permission) => sessionHasPermission(session, permission));
-  });
+  const visibleHrefs = visibleFeatureMapHrefs(session);
   const dashboardAnnouncements = announcements.slice(0, 3).map((item) => ({
     id: item.id,
     title: item.title,
@@ -212,21 +247,27 @@ export async function DashboardContent({ sessionPath }: { sessionPath: "/" | "/d
           totalEntries: storage.stats.totalEntries,
         }}
         queue={queue}
+        visible={visible}
       />
-      <DashboardPreferenceClient dragReorderEnabled={dragReorderEnabledRaw !== "false"}>
-        <DashboardServerHero
-          summary={{
-            total: servers.length,
-            enabled: enabledServers.length,
-            disabled: servers.length - enabledServers.length,
-            sshKey: servers.filter((server) => server.sshKey).length,
-            directGateway: servers.filter((server) => server.directGateway?.enabled).length,
-          }}
-        />
-        <DashboardQuickLinks {...queue} visible={{ servers: canReadServers, storage: canReadStorage, commands: canReadCommands }} />
-        <div data-dashboard-widget="analytics">
-          <DashboardAnalyticsPanel />
-        </div>
+      <DashboardPreferenceClient
+        key={availableWidgets.join(",")}
+        dragReorderEnabled={dragReorderEnabledRaw !== "false"}
+        approvalsOnly={canReadCommands && !canReadAudit}
+        availableWidgets={availableWidgets}
+      >
+        {canReadServers && (
+          <DashboardServerHero
+            summary={{
+              total: servers.length,
+              enabled: enabledServers.length,
+              disabled: servers.length - enabledServers.length,
+              sshKey: servers.filter((server) => server.sshKey).length,
+              directGateway: servers.filter((server) => server.directGateway?.enabled).length,
+            }}
+          />
+        )}
+        <DashboardQuickLinks {...queue} visible={visible} />
+        {availableWidgets.includes("analytics") && <DashboardAnalyticsPanel visible={analyticsVisible} />}
         <DashboardRecentActivity recentRequests={recentRequests} recentAuditLogs={recentAudit} />
       </DashboardPreferenceClient>
       <DashboardFeatureMap visibleHrefs={visibleHrefs} />

@@ -261,4 +261,76 @@ describe("DashboardPreferenceClient", () => {
       dashboardWidgets: ["server-status", "quick-links", "audit-log", "analytics"],
     }));
   });
+
+  it("restricts edit controls to availableWidgets while preserving unavailable widgets on save", async () => {
+    getMock.mockResolvedValue({
+      defaultPage: "/",
+      dashboardWidgets: ["server-status", "quick-links", "analytics", "audit-log"],
+      notificationsEnabled: true,
+      notificationSound: true,
+      autoRefreshInterval: 30,
+    });
+
+    render(
+      <DashboardPreferenceClient availableWidgets={["quick-links", "analytics"]}>
+        <section data-dashboard-widget="quick-links">快捷入口</section>
+        <section data-dashboard-widget="analytics">数据趋势</section>
+      </DashboardPreferenceClient>,
+    );
+    await waitFor(() => expect(getMock).toHaveBeenCalledWith("/api/preferences", { signal: expect.any(AbortSignal) }));
+
+    fireEvent.click(screen.getByRole("button", { name: "dashboard.customize-edit" }));
+    const rows = () => screen.getAllByRole("listitem").map((row) => row.getAttribute("data-widget-row"));
+    expect(rows()).toEqual(["quick-links", "analytics"]);
+    expect(screen.queryByTestId("toggle-widget-server-status")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("toggle-widget-audit-log")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("move-up-analytics"));
+    expect(rows()).toEqual(["analytics", "quick-links"]);
+    fireEvent.click(screen.getByTestId("customize-done"));
+
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith("/api/preferences", {
+      dashboardWidgets: ["server-status", "analytics", "quick-links", "audit-log"],
+    }));
+  });
+
+  it("drags within the visible subset and keeps an unavailable hidden widget hidden", async () => {
+    getMock.mockResolvedValueOnce({ dashboardWidgets: ["analytics", "server-status", "quick-links"] });
+    render(
+      <DashboardPreferenceClient availableWidgets={["quick-links", "analytics"]}>
+        <section data-dashboard-widget="quick-links">Links</section>
+        <section data-dashboard-widget="analytics">Analytics</section>
+      </DashboardPreferenceClient>,
+    );
+    await waitFor(() => expect(document.querySelector("style")?.textContent).toContain('[data-dashboard-widget="analytics"]{order:0}'));
+    fireEvent.click(screen.getByRole("button", { name: "dashboard.customize-edit" }));
+    const dataTransfer = { setData: vi.fn() };
+    fireEvent.dragStart(screen.getByText("Links"), { dataTransfer });
+    fireEvent.dragOver(screen.getByText("Analytics"), { dataTransfer });
+    fireEvent.drop(screen.getByText("Analytics"), { dataTransfer });
+    fireEvent.click(screen.getByTestId("customize-done"));
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith("/api/preferences", {
+      dashboardWidgets: ["quick-links", "server-status", "analytics"],
+    }));
+  });
+
+  it("disables move controls when only one widget is available and hides completely when none are available", async () => {
+    const { container, rerender } = render(
+      <DashboardPreferenceClient availableWidgets={["quick-links"]}>
+        <section data-dashboard-widget="quick-links">快捷入口</section>
+      </DashboardPreferenceClient>,
+    );
+    await waitFor(() => expect(getMock).toHaveBeenCalledWith("/api/preferences", { signal: expect.any(AbortSignal) }));
+
+    fireEvent.click(screen.getByRole("button", { name: "dashboard.customize-edit" }));
+    expect(screen.getAllByRole("listitem")).toHaveLength(1);
+    expect(screen.getByTestId("move-up-quick-links")).toBeDisabled();
+    expect(screen.getByTestId("move-down-quick-links")).toBeDisabled();
+    expect(screen.getByTestId("toggle-widget-quick-links")).toHaveAttribute("aria-checked", "true");
+
+    getMock.mockClear();
+    rerender(<DashboardPreferenceClient availableWidgets={[]}>{null}</DashboardPreferenceClient>);
+    expect(container).toBeEmptyDOMElement();
+    expect(getMock).not.toHaveBeenCalled();
+  });
 });

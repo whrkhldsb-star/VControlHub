@@ -23,6 +23,8 @@ import { IconButton, Switch } from "@/components/ui-primitives";
  */
 export function DashboardCustomizeToolbar({
   isEditing,
+  approvalsOnly = false,
+  saving = false,
   onEnterEdit,
   onExitEdit,
   onReset,
@@ -32,6 +34,8 @@ export function DashboardCustomizeToolbar({
   onToggleVisibility,
 }: {
   isEditing: boolean;
+  approvalsOnly?: boolean;
+  saving?: boolean;
   onEnterEdit: () => void;
   onExitEdit: () => void;
   onReset: () => void;
@@ -42,11 +46,12 @@ export function DashboardCustomizeToolbar({
   onToggleVisibility: (id: DashboardWidgetId) => void;
 }) {
   const { t } = useI18n();
+  if (order.length === 0) return null;
 
   if (!isEditing) {
     return (
       <div className="mb-3 flex items-center justify-end gap-2">
-        <ActionButton size="sm" variant="secondary" onClick={onEnterEdit}>
+        <ActionButton size="sm" variant="secondary" disabled={saving} onClick={onEnterEdit}>
           {t("dashboard.customize-edit")}
         </ActionButton>
       </div>
@@ -58,7 +63,7 @@ export function DashboardCustomizeToolbar({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 className="ui-title-group">{t("dashboard.customize")}</h2>
-          <p className="mt-1 text-xs leading-5 text-[var(--text-muted)]">{t("dashboard.customize-drag-tip")}</p>
+          {order.length > 1 && <p className="mt-1 text-xs leading-5 text-[var(--text-muted)]">{t("dashboard.customize-drag-tip")}</p>}
         </div>
         <div className="flex items-center gap-2">
           <ActionButton size="sm" variant="secondary" onClick={onReset}>
@@ -72,7 +77,7 @@ export function DashboardCustomizeToolbar({
       <ol data-inset className="divide-y divide-[var(--border-subtle)]">
         {order.map((id, index) => {
           const hidden = hiddenIds.has(id);
-          const name = t(DASHBOARD_WIDGET_LABELS[id]);
+          const name = t(id === "audit-log" && approvalsOnly ? "dashboard.recent-approvals" : DASHBOARD_WIDGET_LABELS[id]);
           return (
             <li key={id} data-widget-row={id} className="flex min-h-11 items-center gap-2 px-3 py-1">
               <span className={hidden ? "min-w-0 flex-1 truncate text-sm text-[var(--text-muted)]" : "min-w-0 flex-1 truncate text-sm text-[var(--text-primary)]"}>

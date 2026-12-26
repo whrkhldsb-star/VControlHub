@@ -44,6 +44,13 @@ type DashboardAnalytics = {
   imageBed?: ImageBedTrendPoint[];
 };
 
+export type DashboardAnalyticsVisibility = {
+  servers: boolean;
+  downloads: boolean;
+  audit: boolean;
+  imageBed: boolean;
+};
+
 /**
  * "M/D" of a day key. A "YYYY-MM-DD" is a calendar day already (the
  * application's): parsed as a Date it is UTC midnight, which a browser west
@@ -69,13 +76,15 @@ function clampPercent(value: number) {
   return Math.max(0, Math.min(100, Math.round(value)));
 }
 
-export function DashboardAnalyticsPanel() {
+const allTrends: DashboardAnalyticsVisibility = { servers: true, downloads: true, audit: true, imageBed: true };
+
+export function DashboardAnalyticsPanel({ visible = allTrends }: { visible?: DashboardAnalyticsVisibility }) {
   const { locale, t } = useI18n();
+  const anyAllowed = Object.values(visible).some(Boolean);
   // The series labels are worded in the request's language: a language switch reads them again.
   const analytics = useApiResource({
-    key: locale,
+    key: anyAllowed ? JSON.stringify([locale, visible]) : null,
     fetcher: (signal) => api.get<DashboardAnalytics>("/api/dashboard/analytics?type=all", { signal }),
-    keepPreviousData: true,
     errorFallback: t("dashboard.analytics.load-error"),
   });
   const { data, loading } = analytics;
@@ -94,12 +103,26 @@ export function DashboardAnalyticsPanel() {
     );
   }, [data?.downloads]);
 
+  if (!anyAllowed) return null;
+  const showServers = visible.servers && data?.servers !== undefined;
+  const showDownloads = visible.downloads && data?.downloads !== undefined;
+  const showAudit = visible.audit && data?.audit !== undefined;
+  const showImageBed = visible.imageBed && data?.imageBed !== undefined;
+  const visibleCardCount = [showServers, showDownloads, showAudit, showImageBed].filter(Boolean).length;
+  if (!loading && !error && data && visibleCardCount === 0) return null;
+
   return (
-    <section data-surface-panel data-card className="mt-6 space-y-4 p-4 sm:p-5" aria-labelledby="dashboard-analytics-title">
+    <section
+      data-dashboard-widget="analytics"
+      data-surface-panel
+      data-card
+      className="mt-6 space-y-4 p-4 sm:p-5"
+      aria-labelledby="dashboard-analytics-title"
+    >
       <div className="flex flex-col gap-2 border-b border-[var(--border-subtle)] pb-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 id="dashboard-analytics-title" className="ui-title-section">{t("dashboard.data-trends")}</h2>
-          <p className="mt-1 text-xs leading-5 text-[var(--text-muted)]">{t("dashboard.analytics.description")}</p>
+          {visibleCardCount === 4 && <p className="mt-1 text-xs leading-5 text-[var(--text-muted)]">{t("dashboard.analytics.description")}</p>}
         </div>
         {loading ? <span className="text-xs font-medium text-[var(--accent)]">{t("dashboard.analytics.loading")}</span> : null}
       </div>
@@ -109,79 +132,87 @@ export function DashboardAnalyticsPanel() {
       ) : null}
 
       {!loading && !error && data ? (
-        <div className="mt-4 grid gap-4 xl:grid-cols-2">
-          <div data-inset className="p-4">
-            <div className="flex items-center justify-between gap-3">
-              <h3 className="ui-title-group">{t("dashboard.analytics.server-trend")}</h3>
-              {latestServerMetric ? <span className="text-xs text-[var(--text-muted)]">{t("dashboard.analytics.recent")} {formatShortTime(latestServerMetric.time, locale)}</span> : null}
-            </div>
-            {data.servers?.length ? (
-              <div className="mt-4 space-y-3" data-testid="server-analytics-chart">
-                <MetricLine label="CPU" value={clampPercent(latestServerMetric?.cpu ?? 0)} color="emerald" />
-                <MetricLine label={t("monitoring.memory")} value={clampPercent(latestServerMetric?.memory ?? 0)} color="blue" />
-                <MetricLine label={t("monitoring.disk")} value={clampPercent(latestServerMetric?.disk ?? 0)} color="amber" />
-                {/* CPU is the metric that moves within a day; disk barely changes, so
-                    bars of max(cpu, memory, disk) were a flat row. Absolute 0–100 % scale. */}
-                <SparkBars
-                  points={data.servers.map((point) => ({ label: formatShortTime(point.time, locale), value: clampPercent(point.cpu) }))}
-                  color="cyan"
-                  scaleMax={100}
-                  unit="%"
-                  caption={t("dashboard.analytics.cpu-bars")}
-                />
+        <div className={visibleCardCount > 1 ? "mt-4 grid gap-4 xl:grid-cols-2" : "mt-4 grid gap-4"}>
+          {showServers ? (
+            <div data-inset className="p-4">
+              <div className="flex items-center justify-between gap-3">
+                <h3 className="ui-title-group">{t("dashboard.analytics.server-trend")}</h3>
+                {latestServerMetric ? <span className="text-xs text-[var(--text-muted)]">{t("dashboard.analytics.recent")} {formatShortTime(latestServerMetric.time, locale)}</span> : null}
               </div>
-            ) : (
-              <EmptyAnalyticsState text={t("dashboard.analytics.no-server-metrics")} />
-            )}
-          </div>
-
-          <div data-inset className="p-4">
-            <h3 className="ui-title-group">{t("dashboard.analytics.download-trend")}</h3>
-            {data.downloads?.length ? (
-              <div className="mt-4" data-testid="download-analytics-chart">
-                <div className="grid grid-cols-4 gap-2 text-xs">
-                  <MiniStat label={t("dashboard.completed")} value={downloadTotals.completed} color="emerald" />
-                  <MiniStat label={t("dashboard.failed")} value={downloadTotals.failed} color="rose" />
-                  <MiniStat label={t("dashboard.running")} value={downloadTotals.running} color="cyan" />
-                  <MiniStat label={t("dashboard.analytics.pending")} value={downloadTotals.pending} color="amber" />
+              {data.servers?.length ? (
+                <div className="mt-4 space-y-3" data-testid="server-analytics-chart">
+                  <MetricLine label="CPU" value={clampPercent(latestServerMetric?.cpu ?? 0)} color="emerald" />
+                  <MetricLine label={t("monitoring.memory")} value={clampPercent(latestServerMetric?.memory ?? 0)} color="blue" />
+                  <MetricLine label={t("monitoring.disk")} value={clampPercent(latestServerMetric?.disk ?? 0)} color="amber" />
+                  {/* CPU is the metric that moves within a day; disk barely changes, so
+                      bars of max(cpu, memory, disk) were a flat row. Absolute 0–100 % scale. */}
+                  <SparkBars
+                    points={data.servers.map((point) => ({ label: formatShortTime(point.time, locale), value: clampPercent(point.cpu) }))}
+                    color="cyan"
+                    scaleMax={100}
+                    unit="%"
+                    caption={t("dashboard.analytics.cpu-bars")}
+                  />
                 </div>
-                <StackedDownloadBars points={everyDay(data.downloads, 7, { completed: 0, failed: 0, running: 0, pending: 0 })} />
-              </div>
-            ) : (
-              <EmptyAnalyticsState text={t("dashboard.analytics.no-downloads")} />
-            )}
-          </div>
+              ) : (
+                <EmptyAnalyticsState text={t("dashboard.analytics.no-server-metrics")} />
+              )}
+            </div>
+          ) : null}
 
-          <div data-inset className="p-4">
-            <h3 className="ui-title-group">{t("dashboard.analytics.audit-activity")}</h3>
-            {data.audit?.length ? (
-              <SparkBars
-                points={everyDay(data.audit, 30, { total: 0 }).map((point) => ({ label: formatShortDate(point.date), value: point.total }))}
-                color="violet"
-                caption={t("dashboard.analytics.audit-total", { count: data.audit.reduce((sum, point) => sum + point.total, 0), max: Math.max(...data.audit.map((point) => point.total)) })}
-              />
-            ) : (
-              <EmptyAnalyticsState text={t("dashboard.analytics.no-audit")} />
-            )}
-          </div>
+          {showDownloads ? (
+            <div data-inset className="p-4">
+              <h3 className="ui-title-group">{t("dashboard.analytics.download-trend")}</h3>
+              {data.downloads?.length ? (
+                <div className="mt-4" data-testid="download-analytics-chart">
+                  <div className="grid grid-cols-4 gap-2 text-xs">
+                    <MiniStat label={t("dashboard.completed")} value={downloadTotals.completed} color="emerald" />
+                    <MiniStat label={t("dashboard.failed")} value={downloadTotals.failed} color="rose" />
+                    <MiniStat label={t("dashboard.running")} value={downloadTotals.running} color="cyan" />
+                    <MiniStat label={t("dashboard.analytics.pending")} value={downloadTotals.pending} color="amber" />
+                  </div>
+                  <StackedDownloadBars points={everyDay(data.downloads, 7, { completed: 0, failed: 0, running: 0, pending: 0 })} />
+                </div>
+              ) : (
+                <EmptyAnalyticsState text={t("dashboard.analytics.no-downloads")} />
+              )}
+            </div>
+          ) : null}
 
-          <div data-inset className="p-4">
-            <h3 className="ui-title-group">{t("dashboard.analytics.image-bed")}</h3>
-            {data.imageBed?.length ? (
-              <div className="mt-4">
+          {showAudit ? (
+            <div data-inset className="p-4">
+              <h3 className="ui-title-group">{t("dashboard.analytics.audit-activity")}</h3>
+              {data.audit?.length ? (
                 <SparkBars
-                  points={everyDay(data.imageBed, 7, { count: 0, size: 0 }).map((point) => ({ label: formatShortDate(point.date), value: point.count }))}
-                  color="pink"
-                  caption={t("dashboard.analytics.image-total", {
-                    count: data.imageBed.reduce((sum, point) => sum + point.count, 0),
-                    size: formatBytes(data.imageBed.reduce((sum, point) => sum + point.size, 0), { zero: "0 B", fallback: "0 B" }),
-                  })}
+                  points={everyDay(data.audit, 30, { total: 0 }).map((point) => ({ label: formatShortDate(point.date), value: point.total }))}
+                  color="violet"
+                  caption={t("dashboard.analytics.audit-total", { count: data.audit.reduce((sum, point) => sum + point.total, 0), max: Math.max(...data.audit.map((point) => point.total)) })}
                 />
-              </div>
-            ) : (
-              <EmptyAnalyticsState text={t("dashboard.analytics.no-image-bed")} />
-            )}
-          </div>
+              ) : (
+                <EmptyAnalyticsState text={t("dashboard.analytics.no-audit")} />
+              )}
+            </div>
+          ) : null}
+
+          {showImageBed ? (
+            <div data-inset className="p-4">
+              <h3 className="ui-title-group">{t("dashboard.analytics.image-bed")}</h3>
+              {data.imageBed?.length ? (
+                <div className="mt-4">
+                  <SparkBars
+                    points={everyDay(data.imageBed, 7, { count: 0, size: 0 }).map((point) => ({ label: formatShortDate(point.date), value: point.count }))}
+                    color="pink"
+                    caption={t("dashboard.analytics.image-total", {
+                      count: data.imageBed.reduce((sum, point) => sum + point.count, 0),
+                      size: formatBytes(data.imageBed.reduce((sum, point) => sum + point.size, 0), { zero: "0 B", fallback: "0 B" }),
+                    })}
+                  />
+                </div>
+              ) : (
+                <EmptyAnalyticsState text={t("dashboard.analytics.no-image-bed")} />
+              )}
+            </div>
+          ) : null}
         </div>
       ) : null}
     </section>

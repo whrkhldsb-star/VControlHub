@@ -17,39 +17,15 @@ import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { apiError } from "@/lib/http/api-error";
 import { CachePresets, withCacheHeaders } from "@/lib/cache";
 import { GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
-import type { SessionPayload } from "@/lib/auth/session";
+import { dashboardAnalyticsAccess } from "@/lib/dashboard/analytics-access";
 import { t } from "@/lib/i18n/service-translations";
 
 export const dynamic = "force-dynamic";
 
-const ANALYTICS_DOMAINS = ["servers", "downloads", "audit", "image-bed"] as const;
-type AnalyticsDomain = (typeof ANALYTICS_DOMAINS)[number];
-const ANALYTICS_DOMAIN_SET = new Set<string>(ANALYTICS_DOMAINS);
+type AnalyticsDomain = keyof ReturnType<typeof dashboardAnalyticsAccess>;
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
-
-function canReadAnalyticsDomain(session: SessionPayload, type: AnalyticsDomain) {
-  if (type === "servers") return sessionHasPermission(session, "server:read") || sessionHasPermission(session, "health:read");
-  if (type === "downloads") return sessionHasPermission(session, "storage:read");
-  if (type === "audit") return sessionHasPermission(session, "audit:read");
-  if (type === "image-bed") return sessionHasPermission(session, "image:read");
-  return false;
-}
-
-function isAnalyticsDomain(value: string): value is AnalyticsDomain {
-  return ANALYTICS_DOMAIN_SET.has(value);
-}
-
-function shouldIncludeAnalytics(session: SessionPayload, requested: string, type: AnalyticsDomain) {
-  return (requested === "all" || requested === type) && canReadAnalyticsDomain(session, type);
-}
-
-function requestedDomainForbidden(session: SessionPayload, requested: string) {
-  if (requested === "all") return false;
-  if (!isAnalyticsDomain(requested)) return false;
-  return !canReadAnalyticsDomain(session, requested);
-}
 
 export async function GET(request: Request) {
   return withApiRoute(request, {
@@ -66,25 +42,27 @@ export async function GET(request: Request) {
       }),
     );
 
-    if (requestedDomainForbidden(session, type)) {
+    const readable = dashboardAnalyticsAccess(session);
+    if (Object.hasOwn(readable, type) && !readable[type as AnalyticsDomain]) {
       return apiError({ code: "FORBIDDEN", message: t("backend.dashboard.analyticsPermissionDenied"), status: 403 });
     }
 
+    const include = (domain: AnalyticsDomain) => (type === "all" || type === domain) && readable[domain];
     const results: Record<string, unknown> = {};
 
-    if (shouldIncludeAnalytics(session, type, "servers")) {
+    if (include("servers")) {
       const twentyFourHoursAgo = new Date(Date.now() - 24 * HOUR_MS);
       results.servers = await hourlyServerUsage(twentyFourHoursAgo, session);
     }
 
     // Download task trend (last 7 days)
-    if (shouldIncludeAnalytics(session, type, "downloads")) {
+    if (include("downloads")) {
       const sevenDaysAgo = new Date(Date.now() - 7 * DAY_MS);
       results.downloads = (await downloadSummary(session, sevenDaysAgo)).days;
     }
 
     // Audit log activity (last 30 days, grouped by day)
-    if (shouldIncludeAnalytics(session, type, "audit")) {
+    if (include("audit")) {
       const thirtyDaysAgo = new Date(Date.now() - 30 * DAY_MS);
       const teamId = session.currentTeamId || null;
       results.audit = teamId || seesAllCustomers(session)
@@ -93,7 +71,7 @@ export async function GET(request: Request) {
     }
 
     // Image bed storage trend (last 7 days)
-    if (shouldIncludeAnalytics(session, type, "image-bed")) {
+    if (include("image-bed")) {
       const sevenDaysAgo = new Date(Date.now() - 7 * DAY_MS);
       const allOwners = sessionHasPermission(session, "team:manage") || sessionHasPermission(session, "media:manage");
       results.imageBed = await imageUploadTrend(session, sevenDaysAgo, allOwners);

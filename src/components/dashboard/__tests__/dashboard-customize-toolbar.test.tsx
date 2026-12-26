@@ -157,4 +157,20 @@ describe("DashboardCustomizeToolbar", () => {
     fireEvent.click(screen.getByTestId("customize-done"));
     expect(onExitEdit).toHaveBeenCalledTimes(1);
   });
+
+  it("renders nothing when no widgets are available to customize", () => {
+    const { container } = render(
+      <DashboardCustomizeToolbar
+        isEditing={false}
+        onEnterEdit={vi.fn()}
+        onExitEdit={vi.fn()}
+        onReset={vi.fn()}
+        order={[]}
+        onMove={vi.fn()}
+        hiddenIds={new Set()}
+        onToggleVisibility={vi.fn()}
+      />,
+    );
+    expect(container).toBeEmptyDOMElement();
+  });
 });

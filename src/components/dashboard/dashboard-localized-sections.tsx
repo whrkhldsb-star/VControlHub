@@ -2,16 +2,8 @@
 
 import Link from "next/link";
 
-import { PageHeader, EmptyState, ListPanel, ListRow, MetricPanel } from "@/components/page-shell";
-import {
-  IconBadgeCheck,
-  IconBell,
-  IconCalendarClock,
-  IconChevronRight,
-  IconDownload,
-  IconFolder,
-  IconServer,
-} from "@/components/nav-icons";
+import { PageHeader, EmptyState, ListPanel, ListRow, MetricPanel, type Metric } from "@/components/page-shell";
+import { IconBadgeCheck, IconBell, IconCalendarClock, IconChevronRight, IconDownload, IconFolder, IconServer } from "@/components/nav-icons";
 import { StatusBadge } from "@/components/status-badge";
 import { Badge } from "@/components/ui-primitives";
 import { announcementLevelLabel, announcementLevelTone } from "@/lib/announcement/level";
@@ -59,7 +51,26 @@ type DashboardQueueSummary = {
   activeScheduledTasks: number;
 };
 
-type DashboardQuickLinksProps = DashboardQueueSummary & { visible?: { servers: boolean; storage: boolean; commands: boolean } };
+export type DashboardSectionVisibility = {
+  servers: boolean;
+  storage: boolean;
+  commands: boolean;
+};
+
+const allSections: DashboardSectionVisibility = { servers: true, storage: true, commands: true };
+type DashboardQuickLinksProps = DashboardQueueSummary & { visible?: DashboardSectionVisibility };
+
+function DashboardMetrics({ title, metrics }: { title: string; metrics: Metric[] }) {
+  if (!metrics.length) return null;
+  return (
+    <MetricPanel
+      title={title}
+      columns={metrics.length === 4 ? 4 : metrics.length === 3 ? 3 : 2}
+      className={metrics.length === 1 ? "[&>div:last-child>*]:col-span-full" : undefined}
+      metrics={metrics}
+    />
+  );
+}
 
 type DashboardAnnouncement = {
   id: string;
@@ -136,39 +147,24 @@ export function DashboardLocalizedHeader({
 
 export function DashboardServerHero({ summary }: { summary: DashboardServerSummary }) {
   const { t } = useI18n();
-  const eyebrow = t("dashboard.server-overview");
-  const onlineLabel = t("dashboard.enabled-nodes");
-  const disabledLabel = t("dashboard.disabled-nodes");
-  const sshLabel = t("dashboard.ssh-key-bound");
-  const gatewayLabel = t("dashboard.direct-gateway");
 
   return (
     <MetricPanel
       data-dashboard-widget="server-status"
-      eyebrow={eyebrow}
+      eyebrow={t("dashboard.server-overview")}
       title={t("dashboard.server-hero.title", { count: summary.enabled })}
       description={t("dashboard.server-hero.description", { total: summary.total, sshKey: summary.sshKey, gateway: summary.directGateway })}
       metrics={[
-        { label: onlineLabel, value: String(summary.enabled), tone: summary.enabled > 0 ? "success" : undefined },
-        { label: disabledLabel, value: String(summary.disabled), tone: summary.disabled > 0 ? "warning" : undefined },
-        { label: sshLabel, value: `${summary.sshKey}/${summary.total}` },
-        { label: gatewayLabel, value: String(summary.directGateway) },
+        { label: t("dashboard.enabled-nodes"), value: String(summary.enabled), tone: summary.enabled > 0 ? "success" : undefined },
+        { label: t("dashboard.disabled-nodes"), value: String(summary.disabled), tone: summary.disabled > 0 ? "warning" : undefined },
+        { label: t("dashboard.ssh-key-bound"), value: `${summary.sshKey}/${summary.total}` },
+        { label: t("dashboard.direct-gateway"), value: String(summary.directGateway) },
       ]}
     />
   );
 }
 
-export function DashboardStatsSection({ storage, queue }: { storage: DashboardStorageSummary; queue: DashboardQueueSummary }) {
-  const { t } = useI18n();
-  const coreTitle = t("dashboard.core-resources");
-  const queueTitle = t("dashboard.ops-queue");
-  const vpsNodes = t("dashboard.vps-nodes");
-  const storageNodes = t("dashboard.storage-nodes");
-  const fileEntries = t("dashboard.file-entries");
-  const pending = t("dashboard.pending-approvals");
-  const downloads = t("dashboard.download-tasks");
-
-  const counts = queue.downloads;
+function downloadMetric(counts: DashboardQueueSummary["downloads"], t: TFn): Metric {
   const queued = counts?.pending ?? 0;
   const active = counts !== null && (counts.running > 0 || queued > 0);
   // A count and its word are one entry each ("1 running", "3 个运行中"): glued in code they could not agree.
@@ -186,56 +182,98 @@ export function DashboardStatsSection({ storage, queue }: { storage: DashboardSt
       ].filter(Boolean).join(" · ")
     : undefined;
 
+  return {
+    label: t("dashboard.download-tasks"),
+    value: downloadValue,
+    tone: active ? "accent" : undefined,
+    detail: counts ? [downloadDetail, t("dashboard.downloadHistoryWindow")].filter(Boolean).join(" · ") : undefined,
+    href: "/downloads",
+  };
+}
+
+export function DashboardStatsSection({ storage, queue, visible = allSections }: {
+  storage: DashboardStorageSummary;
+  queue: DashboardQueueSummary;
+  visible?: DashboardSectionVisibility;
+}) {
+  const { t } = useI18n();
+  const coreMetrics: Metric[] = [];
+  if (visible.servers) {
+    coreMetrics.push({
+      label: t("dashboard.vps-nodes"),
+      value: String(storage.serverTotal),
+      detail: t("dashboard.enabled-count", { count: storage.serverEnabled }),
+      href: "/servers",
+    });
+  }
+  if (visible.storage) {
+    coreMetrics.push(
+      { label: t("dashboard.storage-nodes"), value: String(storage.totalNodes), href: "/files" },
+      { label: t("dashboard.file-entries"), value: String(storage.totalEntries), href: "/files" },
+    );
+  }
+  const queueMetrics: Metric[] = [];
+  if (visible.commands) {
+    queueMetrics.push({
+      label: t("dashboard.pending-approvals"),
+      value: String(queue.pendingApprovals),
+      tone: queue.pendingApprovals > 0 ? "warning" : undefined,
+      href: "/requests",
+    });
+  }
+  if (visible.storage) queueMetrics.push(downloadMetric(queue.downloads, t));
+  queueMetrics.push({
+    label: t("dashboard.unread-notifications"),
+    value: String(queue.unreadNotifications),
+    tone: queue.unreadNotifications > 0 ? "warning" : undefined,
+    href: "/notifications",
+  });
+  if (visible.commands) queueMetrics.push({ label: t("dashboard.active-schedules"), value: String(queue.activeScheduledTasks), href: "/scheduled-tasks" });
+
   return (
-    <section className="mb-6 grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-      <MetricPanel
-        title={coreTitle}
-        columns={3}
-        metrics={[
-          { label: vpsNodes, value: String(storage.serverTotal), detail: t("dashboard.enabled-count", { count: storage.serverEnabled }), href: "/servers" },
-          { label: storageNodes, value: String(storage.totalNodes), href: "/files" },
-          { label: fileEntries, value: String(storage.totalEntries), href: "/files" },
-        ]}
-      />
-      <MetricPanel
-        title={queueTitle}
-        columns={4}
-        metrics={[
-          { label: pending, value: String(queue.pendingApprovals), tone: queue.pendingApprovals > 0 ? "warning" : undefined, href: "/requests" },
-          { label: downloads, value: downloadValue, tone: active ? "accent" : undefined, detail: counts ? [downloadDetail, t("dashboard.downloadHistoryWindow")].filter(Boolean).join(" · ") : undefined, href: "/downloads" },
-          { label: t("dashboard.unread-notifications"), value: String(queue.unreadNotifications), tone: queue.unreadNotifications > 0 ? "warning" : undefined, href: "/notifications" },
-          { label: t("dashboard.active-schedules"), value: String(queue.activeScheduledTasks), href: "/scheduled-tasks" },
-        ]}
-      />
+    <section className={coreMetrics.length ? "mb-6 grid gap-4 xl:grid-cols-2" : "mb-6 grid gap-4"}>
+      <DashboardMetrics title={t("dashboard.core-resources")} metrics={coreMetrics} />
+      <DashboardMetrics title={t("dashboard.ops-queue")} metrics={queueMetrics} />
     </section>
   );
 }
 
-export function DashboardQuickLinks({ pendingApprovals, downloads, unreadNotifications, activeScheduledTasks, visible }: DashboardQuickLinksProps) {
+export function DashboardQuickLinks({ pendingApprovals, downloads, unreadNotifications, activeScheduledTasks, visible = allSections }: DashboardQuickLinksProps) {
   const { t } = useI18n();
-  const labels = {
-    servers: t("dashboard.quick.servers"),
-    serversDesc: t("dashboard.quick.servers-desc"),
-    files: t("dashboard.quick.files"),
-    filesDesc: t("dashboard.quick.files-desc"),
-    downloads: t("dashboard.quick.downloads"),
-    downloadsDesc: t("dashboard.quick.downloads-desc"),
-    approvals: t("dashboard.quick.approvals"),
-    approvalsDesc: t("dashboard.quick.approvals-desc"),
-    scheduled: t("dashboard.quick.scheduled"),
-    scheduledDesc: t("dashboard.quick.scheduled-desc"),
-    notifications: t("dashboard.quick.notifications"),
-    notificationsDesc: t("dashboard.quick.notifications-desc"),
-  };
+  const items: QuickLinkProps[] = [];
+  if (visible.servers) items.push({ href: "/servers", title: t("dashboard.quick.servers"), desc: t("dashboard.quick.servers-desc"), icon: <IconServer /> });
+  if (visible.storage) {
+    items.push(
+      { href: "/files", title: t("dashboard.quick.files"), desc: t("dashboard.quick.files-desc"), icon: <IconFolder /> },
+      {
+        href: "/downloads", title: t("dashboard.quick.downloads"), desc: t("dashboard.quick.downloads-desc"), icon: <IconDownload />,
+        badge: downloads && downloads.running > 0 ? t("dashboard.count.running", { count: downloads.running }) : undefined,
+        badgeTone: "accent",
+      },
+    );
+  }
+  if (visible.commands) {
+    items.push(
+      {
+        href: "/requests", title: t("dashboard.quick.approvals"), desc: t("dashboard.quick.approvals-desc"), icon: <IconBadgeCheck />,
+        badge: pendingApprovals > 0 ? t("dashboard.count.pending", { count: pendingApprovals }) : undefined,
+      },
+      {
+        href: "/scheduled-tasks", title: t("dashboard.quick.scheduled"), desc: t("dashboard.quick.scheduled-desc"), icon: <IconCalendarClock />,
+        badge: activeScheduledTasks > 0 ? t("dashboard.count.active", { count: activeScheduledTasks }) : undefined,
+        badgeTone: "accent",
+      },
+    );
+  }
+  items.push({
+    href: "/notifications", title: t("dashboard.quick.notifications"), desc: t("dashboard.quick.notifications-desc"), icon: <IconBell />,
+    badge: unreadNotifications > 0 ? t("dashboard.count.unread", { count: unreadNotifications }) : undefined,
+  });
+  const gridCols = items.length === 1 ? "" : items.length === 2 ? " sm:grid-cols-2" : " sm:grid-cols-2 lg:grid-cols-3";
 
   return (
-    <section data-dashboard-widget="quick-links" className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-      {visible?.servers !== false && <QuickLink href="/servers" title={labels.servers} desc={labels.serversDesc} icon={<IconServer />} />}
-      {visible?.storage !== false && <QuickLink href="/files" title={labels.files} desc={labels.filesDesc} icon={<IconFolder />} />}
-      {visible?.storage !== false && <QuickLink href="/downloads" title={labels.downloads} desc={labels.downloadsDesc} icon={<IconDownload />} badge={downloads && downloads.running > 0 ? t("dashboard.count.running", { count: downloads.running }) : undefined} badgeTone="accent" />}
-      {visible?.commands !== false && <QuickLink href="/requests" title={labels.approvals} desc={labels.approvalsDesc} icon={<IconBadgeCheck />} badge={pendingApprovals > 0 ? t("dashboard.count.pending", { count: pendingApprovals }) : undefined} badgeTone="warning" />}
-      {visible?.commands !== false && <QuickLink href="/scheduled-tasks" title={labels.scheduled} desc={labels.scheduledDesc} icon={<IconCalendarClock />} badge={activeScheduledTasks > 0 ? t("dashboard.count.active", { count: activeScheduledTasks }) : undefined} badgeTone="accent" />}
-      <QuickLink href="/notifications" title={labels.notifications} desc={labels.notificationsDesc} icon={<IconBell />} badge={unreadNotifications > 0 ? t("dashboard.count.unread", { count: unreadNotifications }) : undefined} badgeTone="warning" />
+    <section data-dashboard-widget="quick-links" className={`mt-6 grid gap-3${gridCols}`}>
+      {items.map((item) => <QuickLink key={item.href} {...item} />)}
     </section>
   );
 }
@@ -258,69 +296,76 @@ type DashboardCommandRequest = {
   status: string;
   isAssistantInitiated: boolean;
   requester: { username: string; displayName: string | null };
-  targetCount: number;
+  targetCount: number | null;
 };
 
 /** Audit actions are machine keys (`auth.login_password_ok`); show the audit page's label when one exists. */
 const auditActionLabel = (t: TFn, action: string) => labelOr(t, `audit.action.${action}`, action);
 
-export function DashboardRecentActivity({ recentRequests, recentAuditLogs }: { recentRequests: DashboardCommandRequest[]; recentAuditLogs: DashboardAuditLog[] }) {
+/** Null means the account cannot read this panel. An empty array is a permitted panel with no activity. */
+export function DashboardRecentActivity({ recentRequests, recentAuditLogs }: {
+  recentRequests: DashboardCommandRequest[] | null;
+  recentAuditLogs: DashboardAuditLog[] | null;
+}) {
   const { t } = useI18n();
-  const approvalsTitle = t("dashboard.recent-approvals");
-  const auditTitle = t("dashboard.recent-audit");
-  const noRequests = t("dashboard.no-command-requests");
-  const noAudit = t("dashboard.no-audit-logs");
+  if (!recentRequests && !recentAuditLogs) return null;
   const assistant = t("dashboard.actor-assistant");
   const user = t("dashboard.actor-user");
-  const viewAll = t("dashboard.view-all");
+  const bothPanels = recentRequests && recentAuditLogs;
 
   return (
-    <section data-dashboard-widget="audit-log" className="mt-6 grid gap-4 lg:grid-cols-2">
-      <ListPanel
-        title={approvalsTitle}
-        count={recentRequests.length}
-        empty={recentRequests.length === 0 ? <EmptyState text={noRequests} /> : undefined}
-      >
-        {recentRequests.map((request) => (
-          <article key={request.id} className="px-4 py-3 transition-colors hover:bg-[var(--surface-hover)] sm:px-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="min-w-0 flex-1">
-                <h3 className="ui-title-group truncate">{request.titleHidden ? t("dashboard.command-hidden") : localizeRequestTitle(request.title, t)}</h3>
-                <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-                  {request.requester.displayName || request.requester.username}
-                  {request.isAssistantInitiated ? ` · ${assistant}` : ` · ${user}`}
-                </p>
+    <section data-dashboard-widget="audit-log" className={bothPanels ? "mt-6 grid gap-4 lg:grid-cols-2" : "mt-6 grid gap-4"}>
+      {recentRequests ? (
+        <ListPanel
+          title={t("dashboard.recent-approvals")}
+          count={recentRequests.length}
+          empty={recentRequests.length === 0 ? <EmptyState text={t("dashboard.no-command-requests")} /> : undefined}
+        >
+          {recentRequests.map((request) => (
+            <article key={request.id} className="px-4 py-3 transition-colors hover:bg-[var(--surface-hover)] sm:px-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <h3 className="ui-title-group truncate">{request.titleHidden ? t("dashboard.command-hidden") : localizeRequestTitle(request.title, t)}</h3>
+                  <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+                    {request.requester.displayName || request.requester.username}
+                    {request.isAssistantInitiated ? ` · ${assistant}` : ` · ${user}`}
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <StatusBadge tone={commandStatusTone(request.status)}>{getDomainStatusLabel(t, request.status)}</StatusBadge>
+                  {request.targetCount != null && <StatusBadge>{t("dashboard.targets", { count: request.targetCount })}</StatusBadge>}
+                </div>
               </div>
-              <div className="flex shrink-0 items-center gap-1.5">
-                <StatusBadge tone={commandStatusTone(request.status)}>{getDomainStatusLabel(t, request.status)}</StatusBadge>
-                <StatusBadge>{t("dashboard.targets", { count: request.targetCount })}</StatusBadge>
+              <p className="mt-2 truncate rounded-md bg-[var(--surface-subtle)] px-2.5 py-1.5 font-mono text-xs text-[var(--text-secondary)]">{request.command ?? t("dashboard.command-hidden")}</p>
+            </article>
+          ))}
+        </ListPanel>
+      ) : null}
+      {recentAuditLogs ? (
+        <ListPanel
+          title={t("dashboard.recent-audit")}
+          count={recentAuditLogs.length}
+          actions={<Link href="/audit" className="inline-flex items-center gap-0.5 text-[13px] font-medium text-[var(--accent)] transition hover:text-[var(--accent-hover)]">{t("dashboard.view-all")}<IconChevronRight size={14} /></Link>}
+          empty={recentAuditLogs.length === 0 ? <EmptyState text={t("dashboard.no-audit-logs")} /> : undefined}
+        >
+          {recentAuditLogs.map((log) => (
+            <ListRow key={log.id}>
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+                <StatusBadge tone={log.severity === "WARNING" ? "warning" : log.severity === "CRITICAL" ? "danger" : "neutral"}>{auditActionLabel(t, log.action)}</StatusBadge>
+                <span className="min-w-[6rem] flex-1 truncate text-[var(--text-muted)]">{log.actor?.displayName ?? log.actor?.username ?? t(AUDIT_ACTOR_LABEL_KEYS[log.actorType] ?? "dashboard.actor-user")}</span>
+                <time className="ml-auto shrink-0 whitespace-nowrap text-[var(--text-muted)]" dateTime={log.createdAt} suppressHydrationWarning>{log.formattedCreatedAt}</time>
               </div>
-            </div>
-            <p className="mt-2 truncate rounded-md bg-[var(--surface-subtle)] px-2.5 py-1.5 font-mono text-xs text-[var(--text-secondary)]">{request.command ?? t("dashboard.command-hidden")}</p>
-          </article>
-        ))}
-      </ListPanel>
-      <ListPanel
-        title={auditTitle}
-        count={recentAuditLogs.length}
-        actions={<Link href="/audit" className="inline-flex items-center gap-0.5 text-[13px] font-medium text-[var(--accent)] transition hover:text-[var(--accent-hover)]">{viewAll}<IconChevronRight size={14} /></Link>}
-        empty={recentAuditLogs.length === 0 ? <EmptyState text={noAudit} /> : undefined}
-      >
-        {recentAuditLogs.map((log) => (
-          <ListRow key={log.id}>
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-              <StatusBadge tone={log.severity === "WARNING" ? "warning" : log.severity === "CRITICAL" ? "danger" : "neutral"}>{auditActionLabel(t, log.action)}</StatusBadge>
-              <span className="min-w-[6rem] flex-1 truncate text-[var(--text-muted)]">{log.actor?.displayName ?? log.actor?.username ?? t(AUDIT_ACTOR_LABEL_KEYS[log.actorType] ?? "dashboard.actor-user")}</span>
-              <time className="ml-auto shrink-0 whitespace-nowrap text-[var(--text-muted)]" dateTime={log.createdAt} suppressHydrationWarning>{log.formattedCreatedAt}</time>
-            </div>
-          </ListRow>
-        ))}
-      </ListPanel>
+            </ListRow>
+          ))}
+        </ListPanel>
+      ) : null}
     </section>
   );
 }
 
-function QuickLink({ href, title, desc, icon, badge, badgeTone = "warning" }: { href: string; title: string; desc: string; icon: React.ReactNode; badge?: string; badgeTone?: "accent" | "warning" }) {
+type QuickLinkProps = { href: string; title: string; desc: string; icon: React.ReactNode; badge?: string; badgeTone?: "accent" | "warning" };
+
+function QuickLink({ href, title, desc, icon, badge, badgeTone = "warning" }: QuickLinkProps) {
   return (
     <Link
       data-card
