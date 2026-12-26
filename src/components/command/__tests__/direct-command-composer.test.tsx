@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 import { getActiveWorkSnapshot } from "@/lib/forms/active-work-guard";
@@ -35,8 +35,9 @@ it("protects edits until submission, leaving a prefilled command and a fresh for
   await screen.findByText("Inspects system state without changing it.");
   fireEvent.click(screen.getByRole("button", { name: "Confirm and run now" }));
   await screen.findByText("Command receipt");
+  // The receipt can render before the draft guard's effects have cleaned up.
+  await waitFor(() => expect(getActiveWorkSnapshot().dirtyForms).toBe(0));
   expect(mayLeave()).toBe(true);
-  expect(getActiveWorkSnapshot().dirtyForms).toBe(0);
   fireEvent.click(screen.getByRole("button", { name: "Compose another command" }));
   expect(screen.getByLabelText("Command")).toHaveValue("");
   expect(mayLeave()).toBe(true);
@@ -214,7 +215,7 @@ it("turns the text for a Windows server into a PowerShell script, and refuses on
   fireEvent.click(screen.getByRole("button", { name: "Write a PowerShell script" }));
   expect(screen.getByLabelText("Command")).toHaveValue("#!powershell\nGet-Date\nGet-Service");
   expect(screen.getByText(/the rest runs as a PowerShell script/)).toBeVisible();
-  await vi.waitFor(() => expect(submit).toBeEnabled());
+  await waitFor(() => expect(submit).toBeEnabled());
   fireEvent.click(submit);
   await screen.findByText("Command receipt");
   expect(command).toHaveBeenCalledWith(expect.objectContaining({ command: "#!powershell\nGet-Date\nGet-Service", serverIds: ["w"] }));

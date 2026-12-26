@@ -1,4 +1,4 @@
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 import { t } from "@/lib/i18n/translations";
@@ -8,6 +8,14 @@ const mocks = vi.hoisted(() => ({ perms: new Set<string>(), detail: vi.fn(), ser
 vi.mock("next/navigation", async original => ({
   ...await original<typeof import("next/navigation")>(),
   useRouter: () => ({ push: vi.fn() }),
+}));
+vi.mock("@/lib/http/api-client", () => ({
+  api: {
+    post: async (url: string) => {
+      if (url !== "/api/commands/preview") throw Error(url);
+      return { preview: { riskLevel: "low", riskReasons: [], denylisted: false, requiresApproval: false } };
+    },
+  },
 }));
 vi.mock("@/lib/auth/page-guard", () => ({ requirePagePermission: () => ({ userId: "me" }) }));
 vi.mock("@/lib/auth/authorization", () => ({ sessionHasPermission: (_: unknown, permission: string) => mocks.perms.has(permission) }));
@@ -90,6 +98,7 @@ it.each(["requested", "unknown"])("keeps review selected and shows the previous 
   renderWithI18n(await CommandsPage({ searchParams: Promise.resolve({ fromRequestId: "original" }) }), { locale: "en" });
   expect(screen.getByLabelText("Request peer review")).toBeChecked();
   expect(screen.getByText("Check the change window first.")).toBeVisible();
+  expect(await screen.findByText("Will queue for approval")).toBeVisible();
   expect(screen.getByRole("button", { name: "Request approval" })).toBeDisabled();
 });
 
@@ -103,6 +112,7 @@ it("takes over only the servers where the command failed when asked for them", a
   expect(screen.getByLabelText(/Alpha/)).not.toBeChecked();
   expect(screen.getByLabelText(/Beta/)).toBeChecked();
   expect(screen.queryByText(/previous canary is unavailable/)).toBeNull();
+  await waitFor(() => expect(screen.getByRole("button", { name: "Confirm and run now" })).toBeEnabled());
 });
 
 it("explains missing server:read before querying inventory or history", async () => {
