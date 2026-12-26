@@ -2,6 +2,7 @@ import { globSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { runtimeAssets } from "../../deploy/runtime-assets.mjs";
 import { scanSourceFile } from "../../scripts/arch/scan";
 
 const root = path.resolve(__dirname, "../..");
@@ -16,7 +17,7 @@ describe("Docker deployment configuration", () => {
     const runner = dockerfile.split(/\bAS runner\b/i)[1]!.replace(/\\\r?\n/g, " ");
     const copied = new Map<string, string>();
     for (const [, args] of runner.matchAll(/^COPY\s+(.+)$/gim)) {
-      const files = args!.trim().split(/\s+/);
+      const files = args!.trim().split(/\s+/).filter(file => !file.startsWith("--"));
       const destination = files.pop()!;
       for (const source of files.flatMap((file) => globSync(file.replace(/^\/app\//, ""), { cwd: root })).map((file) => file.replaceAll("\\", "/"))) {
         if (!source.endsWith(".mjs")) continue;
@@ -27,8 +28,15 @@ describe("Docker deployment configuration", () => {
       }
     }
 
-    const modules = new Set([...copied.keys()].filter(file => file.startsWith("scripts/")));
-    expect(modules).toContain("scripts/release-migrate.mjs");
+    const { scripts } = JSON.parse(await readRootFile("package.json"));
+    const modules = new Set(copied.keys());
+    expect(modules).toContain("deploy/runtime-assets.mjs");
+    for (const file of runtimeAssets(scripts)) {
+      if (file.endsWith(".mjs")) expect(modules).toContain(file);
+      if (file.startsWith("dist/")) {
+        expect(scripts["build:runtime"]).toContain("/" + path.basename(file, ".js") + ".ts ");
+      }
+    }
     for (const file of modules) {
       const source = await readRootFile(copied.get(file)!);
       for (const specifier of scanSourceFile(file, source).imports) {
@@ -45,7 +53,9 @@ describe("Docker deployment configuration", () => {
     const entrypoint = await readRootFile("docker-entrypoint.sh");
 
     expect(dockerfile).toContain("npm run build:runtime");
-    expect(dockerfile).toContain("COPY --from=builder /app/dist ./dist");
+    expect(dockerfile).toContain("COPY --from=builder --chown=node:node /app/dist ./dist");
+    expect(dockerfile).toContain("node deploy/runtime-assets.mjs");
+    expect(dockerfile).not.toContain("chown -R node:node /app");
     expect(dockerfile).toContain("USER node");
     expect(dockerfile).toContain('ENTRYPOINT ["./docker-entrypoint.sh"]');
     expect(dockerfile).not.toContain('CMD ["node", "server.js"]');

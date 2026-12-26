@@ -5,8 +5,11 @@ import { copyFile, lstat, mkdir, mkdtemp, readdir, readFile, rm, symlink, utimes
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { runtimeAssets } from "../runtime-assets.mjs";
 
 const pwsh = process.env.TEST_PWSH || "powershell.exe";
+const { scripts } = JSON.parse(await readFile("package.json", "utf8"));
+const builtFiles = [...runtimeAssets(scripts), "node_modules/version", ".next/server/page.js", ".next/static/main.js"];
 const roots: string[] = [];
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
 
@@ -14,10 +17,11 @@ async function fixture() {
   const app = realpathSync.native(await mkdtemp(path.join(tmpdir(), "vch-win-install-")));
   roots.push(app);
   for (const dir of ["deploy", "deploy/windows", "deploy/lib", "node_modules", ".next", "dist", "bin"]) await mkdir(path.join(app, dir));
-  for (const file of ["windows/install.ps1", "windows/publish-release.ps1", "windows/read-install-env.mjs", "lib/release-directories.txt", "check-aria2-secret.mjs", "check-node-version.mjs", "env.production.example"]) {
+  for (const file of ["windows/install.ps1", "windows/publish-release.ps1", "windows/read-install-env.mjs", "lib/release-directories.txt", "runtime-assets.mjs", "check-aria2-secret.mjs", "check-node-version.mjs", "env.production.example"]) {
     await copyFile(path.resolve("deploy", file), path.join(app, "deploy", file));
   }
   await writeFile(path.join(app, "deploy/windows/run.ps1"), "# versioned fixture runner");
+  await writeFile(path.join(app, "package.json"), JSON.stringify({ scripts }));
   await mkdir(path.join(app, "public"));
   await writeFile(path.join(app, "public/version"), "new");
   await writeFile(path.join(app, "deploy/check-upgrade-migrations.mjs"), "process.exit(0)");
@@ -93,7 +97,12 @@ function npm.cmd {
   if ($env:BREAK_AT -eq 'build' -and $args[1] -eq 'build') { $global:LASTEXITCODE=1 }
   if ($args[1] -eq 'build:runtime') {
     foreach ($dir in @('node_modules','.next','dist')) { New-Item -ItemType Directory $dir | Out-Null }
-    foreach ($f in @('node_modules/version','.next/BUILD_ID','dist/server.js','dist/worker.js','dist/ssh-ws-proxy.js')) { [IO.File]::WriteAllText((Join-Path $PWD $f), 'new') }
+    foreach ($f in @('${[...builtFiles, "prisma/migrations/001/migration.sql"].join("','")}')) {
+      if ((Test-Path -LiteralPath $f) -or ($f -eq 'dist/reset-2fa.js' -and $env:BREAK_AT -eq 'runtime')) { continue }
+      $target = Join-Path $PWD $f
+      [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target)) | Out-Null
+      [IO.File]::WriteAllText($target, 'new')
+    }
   }
 }
 try { & (Join-Path $app 'deploy/windows/publish-release.ps1') -AppDir $app -NodeExe $env:NODE_EXE -SkipSeed -PreviousRelease $env:PREVIOUS_RELEASE }
@@ -102,7 +111,7 @@ catch { $failure = $_.ToString() }
 `;
 
 describe.skipIf(process.platform !== "win32" && !process.env.TEST_PWSH)("Windows staged installer", () => {
-  it.each(["build", "migration", "register", "start", "health", "success", "fresh"])("handles %s and preserves the role definitions and runtime on failure", async phase => {
+  it.each(["build", "runtime", "migration", "register", "start", "health", "success", "fresh"])("handles %s and preserves the role definitions and runtime on failure", async phase => {
     const app = await fixture();
     if (phase === "fresh") {
       for (const dir of ["node_modules", ".next", "dist"]) await rm(path.join(app, dir), { recursive: true });
@@ -128,7 +137,7 @@ describe.skipIf(process.platform !== "win32" && !process.env.TEST_PWSH)("Windows
     }
     // Every phase after the build migrates through the release migration, into the installation's backups.
     const migrations = (await readFile(path.join(app, "migrations.log"), "utf8").catch(() => "")).trim().split("\n").filter(Boolean).map(line => JSON.parse(line));
-    expect(migrations).toEqual(phase === "build" ? [] : [{
+    expect(migrations).toEqual(["build", "runtime"].includes(phase) ? [] : [{
       args: ["--pre-migrate-backup", "--backup-dir", path.join(app, "backups"), "--snapshot-record", expect.stringMatching(/pre-migrate-snapshot\.txt$/)],
       cwd: expect.stringContaining(".vch-upgrade-"),
     }]);
@@ -136,7 +145,7 @@ describe.skipIf(process.platform !== "win32" && !process.env.TEST_PWSH)("Windows
       expect(result.failure).toBeNull();
       for (const role of roles) expect(result.tasks[role]).toMatchObject({ Xml: "new", State: "Running" });
     } else {
-      expect(result.failure).toMatch(({ build: /Next.js build failed/, migration: /Release migration failed/, register: /register failure/, start: /start failure/, health: /did not become ready/ })[phase]!);
+      expect(result.failure).toMatch(({ build: /Next.js build failed/, runtime: /Missing production runtime artifacts/, migration: /Release migration failed/, register: /register failure/, start: /start failure/, health: /did not become ready/ })[phase]!);
       expect(result.tasks[roles[0]!]).toMatchObject({ Xml: "old-web", State: "Running" });
       expect(result.tasks[roles[1]!]).toMatchObject({ Xml: "old-worker", State: "Ready" });
       expect(result.tasks[roles[2]!]).toBeUndefined();

@@ -53,6 +53,7 @@ try {
     await delay(1_000);
   }
   if (!ready) throw new Error("Container did not become ready after fresh migration and seed");
+  await docker("exec", app, "npm", "run", "admin:consistency-check");
   await docker("exec", app, "node", "-e", `
     const { Client } = require('pg');
     (async () => { const db = new Client({ connectionString: process.env.DATABASE_URL }); await db.connect();

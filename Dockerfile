@@ -13,7 +13,7 @@ ENV DATABASE_URL=postgresql://build:build@127.0.0.1:1/vcontrolhub_build
 ENV VCONTROLHUB_DEPLOY_BUILD=1
 RUN npx prisma generate && npm run build && npm run build:runtime \
     && npm prune --omit=dev --ignore-scripts --no-audit --no-fund \
-    && npm cache clean --force && rm -rf .next/cache
+    && npm run prisma:generate && npm cache clean --force && rm -rf .next/cache
 
 # ── Stage 3: Production ───────────────────────────────────────────
 FROM node:22-slim AS runner
@@ -54,30 +54,29 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends postgresql-client-16 \
     && rm -rf /var/lib/apt/lists/*
 
-COPY --from=builder /app/public ./public
-COPY --from=builder /app/.next ./.next
-COPY --from=builder /app/prisma/schema.prisma ./prisma/schema.prisma
-COPY --from=builder /app/prisma/migrations ./prisma/migrations
-COPY --from=builder /app/dist ./dist
-COPY --from=builder /app/node_modules ./node_modules
-COPY --from=builder /app/package.json ./package.json
-COPY --from=builder /app/prisma.config.ts ./prisma.config.ts
-COPY --from=builder /app/dist/next.config.mjs ./next.config.mjs
-COPY --from=builder /app/src/generated/route-catalog.json ./src/generated/route-catalog.json
-COPY --from=builder /app/docker-entrypoint.sh ./docker-entrypoint.sh
-COPY --from=builder /app/scripts/check-ssh-gateway.mjs /app/scripts/check-app-ready.mjs ./scripts/
+COPY --from=builder --chown=node:node /app/public ./public
+COPY --from=builder --chown=node:node /app/.next ./.next
+COPY --from=builder --chown=node:node /app/prisma/schema.prisma ./prisma/schema.prisma
+COPY --from=builder --chown=node:node /app/prisma/migrations ./prisma/migrations
+COPY --from=builder --chown=node:node /app/dist ./dist
+COPY --from=builder --chown=node:node /app/node_modules ./node_modules
+COPY --from=builder --chown=node:node /app/package.json ./package.json
+COPY --from=builder --chown=node:node /app/prisma.config.ts ./prisma.config.ts
+COPY --from=builder --chown=node:node /app/dist/next.config.mjs ./next.config.mjs
+COPY --from=builder --chown=node:node /app/src/generated/route-catalog.json ./src/generated/route-catalog.json
+COPY --from=builder --chown=node:node --chmod=755 /app/docker-entrypoint.sh ./docker-entrypoint.sh
+COPY --from=builder --chown=node:node /app/scripts/check-ssh-gateway.mjs /app/scripts/check-app-ready.mjs ./scripts/
 # Backup and restore of the platform (src/lib/backup/service-commands.ts).
-COPY --from=builder /app/scripts/backup.mjs /app/scripts/restore.mjs ./scripts/
-COPY --from=builder /app/scripts/lib/*.mjs ./scripts/lib/
+COPY --from=builder --chown=node:node /app/scripts/run-tool.mjs /app/scripts/backup.mjs /app/scripts/restore.mjs ./scripts/
+COPY --from=builder --chown=node:node /app/scripts/lib/*.mjs ./scripts/lib/
 # The release migration docker-entrypoint.sh runs at start, and the steps it runs.
-COPY --from=builder /app/scripts/release-migrate.mjs ./scripts/
-COPY --from=builder /app/deploy/check-upgrade-migrations.mjs ./deploy/check-upgrade-migrations.mjs
+COPY --from=builder --chown=node:node /app/scripts/release-migrate.mjs ./scripts/
+COPY --from=builder --chown=node:node /app/deploy/check-upgrade-migrations.mjs /app/deploy/runtime-assets.mjs ./deploy/
 
-RUN chmod +x ./docker-entrypoint.sh \
-    && mkdir -p storage tmp uploads downloads backups logs file-versions upload-tmp .next/cache \
-    && chown -R node:node /app
-
+RUN chown node:node /app
 USER node
+RUN mkdir -p storage tmp uploads downloads backups logs file-versions upload-tmp .next/cache \
+    && node deploy/runtime-assets.mjs
 
 EXPOSE 3000 3001
 

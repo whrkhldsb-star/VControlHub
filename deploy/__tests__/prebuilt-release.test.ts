@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
+import { runtimeAssets } from "../runtime-assets.mjs";
 
 const bash = process.platform === "win32" ? path.join(process.env.ProgramFiles ?? "C:/Program Files", "Git/bin/bash.exe") : "bash";
 const database = "DATABASE_URL=postgresql://fixture/installed\n";
@@ -105,20 +106,18 @@ if (process.platform !== "linux") {
   process.report.getReport = () => ({ header: { glibcVersionRuntime: "2.35" } });
 }
 `);
-  for (const file of ["install.sh", "upgrade.sh", "package.sh", "check-node-version.mjs", "lib/release-directories.txt",
+  for (const file of ["install.sh", "upgrade.sh", "package.sh", "runtime-assets.mjs", "check-node-version.mjs", "lib/release-directories.txt",
     "lib/release-paths.sh", "lib/listen-address.sh", "lib/quick-service-paths.sh", "lib/common.sh", "lib/render-host.sh", "lib/runtime-secrets.sh"]) {
     const source = (await readFile(path.join("deploy", file), "utf8")).replaceAll("\r\n", "\n");
     await put("bundle/deploy/" + file, source.replace(/^main "\$@"$/m, ""));
   }
-  for (const file of [".next/BUILD_ID", ".next/server/app/page.js", ".next/static/main.js", "dist/server.js", "dist/worker.js",
-    "dist/ssh-ws-proxy.js", "dist/seed.js", "dist/seal-stored-secrets.js", "node_modules/.prisma/client/index.js",
-    "node_modules/.bin/prisma", "node_modules/@prisma/client/package.json", "node_modules/next/package.json",
-    "prisma/schema.prisma", "prisma/migrations/001/migration.sql", "prisma.config.ts", "next.config.ts", "package-lock.json",
-    "public/file", "src/generated/route-catalog.json", "scripts/release-migrate.mjs", "deploy/check-upgrade-migrations.mjs",
+  const { scripts } = JSON.parse(await readFile("package.json", "utf8"));
+  for (const file of [...runtimeAssets(scripts), ".next/server/app/page.js", ".next/static/main.js", "node_modules/.bin/prisma",
+    "prisma/migrations/001/migration.sql", "next.config.ts", "package-lock.json", "public/file",
     "deploy/systemd/vcontrolhub-next.service.example"]) {
     await put("bundle/" + file);
   }
-  await put("bundle/package.json", JSON.stringify({ name: "vcontrolhub", version: "1.2.3" }));
+  await put("bundle/package.json", JSON.stringify({ name: "vcontrolhub", version: "1.2.3", scripts }));
   await put("bundle/deploy/env.production.example", database);
   const result = run("source bundle/deploy/package.sh\nprebuilt_manifest write bundle", {
     NEXT_PUBLIC_APP_TIME_ZONE: "UTC", AUTH_SESSION_SECRET: "private-test-value",
@@ -167,6 +166,13 @@ prebuilt_manifest verify "$NAME"
   expect((await read(name + "/node_modules/.prisma/client/index.js")).trim()).toBe("generated");
   expect((await read(name + "/dist/server.js")).trim()).toBe("rebuilt");
 }, 60_000);
+
+it.each(["scripts/run-tool.mjs", "dist/reset-2fa.js"])("refuses to package a release without %s", async file => {
+  await rm(path.join(root, "bundle", file));
+  const result = run("source bundle/deploy/package.sh\nprebuilt_manifest write bundle");
+  expect(result.code).not.toBe(0);
+  expect(result.output).toContain("Missing release artifact: " + file);
+});
 
 it("ships versioned public assumptions and hashes the generated client, runtime and migrations", async () => {
   const raw = await read(manifestPath);

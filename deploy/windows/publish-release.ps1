@@ -145,9 +145,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Next.js build failed' }
     & npm.cmd run build:runtime
     if ($LASTEXITCODE -ne 0) { throw 'Runtime build failed' }
-    foreach ($file in @('.next/BUILD_ID', 'dist/server.js', 'dist/worker.js', 'dist/ssh-ws-proxy.js')) {
-      if (!(Get-Item -LiteralPath $file).Length) { throw "Missing release artifact $file" }
-    }
+    & $nodeExe (Join-Path $PSScriptRoot '../runtime-assets.mjs')
+    if ($LASTEXITCODE -ne 0) { throw 'Missing production runtime artifacts' }
     & $nodeExe deploy/check-upgrade-migrations.mjs
     if ($LASTEXITCODE -ne 0) { throw 'Migration preflight failed' }
 

@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # Install and upgrade source the same release checks used to create the archive.
+runtime_assets_checker="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/runtime-assets.mjs"
+
 check_build_memory() {
   local heap="${VCONTROLHUB_BUILD_HEAP_MB:-4096}" available
   if [[ ${NODE_OPTIONS:-} =~ --max[-_]old[-_]space[-_]size[=\ ]([0-9]+) ]]; then heap="${BASH_REMATCH[1]}"; fi
@@ -16,10 +18,11 @@ check_build_memory() {
 # tree during verification so an unlisted file cannot shadow a checked module.
 prebuilt_manifest() (
   cd -- "$2"
-  "${3:-node}" --input-type=module - "$1" <<'NODE'
+  "${3:-node}" --input-type=module - "$1" "${runtime_assets_checker}" <<'NODE'
 import { createHash } from "node:crypto";
 import { closeSync, lstatSync, openSync, readFileSync, readlinkSync, readSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { isAbsolute, resolve, sep } from "node:path";
+import { pathToFileURL } from "node:url";
 
 function fail(message) {
   console.error("Prebuilt release: " + message);
@@ -88,18 +91,9 @@ function check(path) {
 for (const path of [".next", "dist", "node_modules", "prisma", "deploy", "scripts", "public", "src/generated/route-catalog.json",
   "package.json", "package-lock.json", "prisma.config.ts", "next.config.ts"]) check(path);
 if (!writing && Object.keys(manifest.sha256).length) fail("missing checksummed release files");
-for (const path of [".next/server", ".next/static"]) {
-  if (!readdirSync(path).length) fail("empty Next.js output: " + path);
-}
-for (const path of [".next/BUILD_ID", "dist/server.js", "dist/worker.js", "dist/ssh-ws-proxy.js", "dist/seed.js", "dist/seal-stored-secrets.js",
-  "node_modules/.prisma/client/index.js", "node_modules/.bin/prisma",
-  "node_modules/next/package.json", "node_modules/@prisma/client/package.json", "prisma/schema.prisma", "deploy/check-upgrade-migrations.mjs"]) {
-  const stat = statSync(path, { throwIfNoEntry: false });
-  if (!stat?.isFile() || !stat.size) fail("missing artifact: " + path);
-}
-if (!readdirSync("prisma/migrations").some(name => statSync("prisma/migrations/" + name + "/migration.sql", { throwIfNoEntry: false })?.size)) {
-  fail("missing Prisma migrations");
-}
+const { verifyRuntimeAssets } = await import(pathToFileURL(process.argv[3]));
+verifyRuntimeAssets(".");
+if (!statSync("node_modules/.bin/prisma", { throwIfNoEntry: false })?.size) fail("missing Prisma executable");
 if (writing) writeFileSync(file, JSON.stringify(manifest, null, 2) + "\n");
 NODE
 )
