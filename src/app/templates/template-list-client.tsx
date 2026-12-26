@@ -56,8 +56,7 @@ type Props = {
   header?: { eyebrow?: string; title: string; description?: string };
 };
 
-export function TemplateListClient({
-  header,
+function useTemplateList({
   templates: initialTemplates,
   canCreate,
   canDeploy = false,
@@ -67,7 +66,6 @@ export function TemplateListClient({
   listTotal: initialListTotal,
   canManageSnippets = false,
   canReadDeployments = false,
-  locale: _locale,
 }: Props) {
   const { t } = useI18n();
   const { addToast } = useToast();
@@ -164,92 +162,21 @@ export function TemplateListClient({
     [addToast, canReadDeployments, keyFor, runDeploy, settle, t],
   );
 
+  return {
+    t, addToast, templates, listShape, loadingMore, formOpen, editing, panelRef, openNew, openEdit,
+    closeForm, setFilter, filterTag, searchQuery, setFilterTag, deploying, templatePendingDelete,
+    setTemplatePendingDelete, closeDeleteDialog, needle, filtered, refresh, loadMore, handleDelete,
+    handleDeploy, canCreate, canDeploy, canReadServers, canManageSnippets, canReadDeployments,
+  };
+}
+
+function TemplateResults({ list }: { list: ReturnType<typeof useTemplateList> }) {
+  const {
+    t, templates, formOpen, openNew, openEdit, setFilter, filterTag, setFilterTag, deploying,
+    setTemplatePendingDelete, needle, filtered, handleDeploy, canCreate, canDeploy, canReadServers,
+  } = list;
   return (
-    <div className="space-y-6">
-      {header ? (
-        <PageHeader eyebrow={header.eyebrow} title={header.title} description={header.description} className="">
-          {canManageSnippets ? (
-            <ButtonLink href="/snippets" size="sm" variant="secondary">
-              {t("templatesPage.openSnippets")}
-            </ButtonLink>
-          ) : null}
-          {canCreate && !formOpen ? (
-            <ActionButton id={NEW_ENTRY_BUTTON} icon={<Plus size={16} aria-hidden />} type="button" onClick={openNew}>
-              {t("templatesPage.action.create")}
-            </ActionButton>
-          ) : null}
-        </PageHeader>
-      ) : null}
-      <PageGuide
-        title={t("templatesPage.guide.title")}
-        summary={t("templatesPage.guide.summary")}
-        steps={[
-          t("templatesPage.guide.step1"),
-          t("templatesPage.guide.step2"),
-          t("templatesPage.guide.step3"),
-        ]}
-        links={[
-          ...(canReadDeployments ? [{ label: t("templatesPage.toast.viewDeployments"), href: "/deployments" }] : []),
-          ...(canManageSnippets ? [{ label: t("templatesPage.openSnippets"), href: "/snippets" }] : []),
-        ]}
-      />
-      <ConfirmDialog
-        open={templatePendingDelete !== null}
-        title={t("templatesPage.delete.title")}
-        description={t("templatesPage.delete.confirm", { name: templatePendingDelete?.name ?? "" })}
-        cancelLabel={t("templatesPage.delete.cancel")}
-        confirmLabel={t("templatesPage.delete.confirm2")}
-        errorFallback={t("templatesPage.toast.deleteFailed")}
-        onCancel={closeDeleteDialog}
-        onConfirm={() => templatePendingDelete && handleDelete(templatePendingDelete.id)}
-        closeOnBackdrop={false}
-      />
-
-      {listShape.truncated ? (
-        // How many are shown of how many, and the way to the rest: search and tags only see what is listed.
-        <Notice
-          tone="warning"
-          compact
-          data-testid="templates-truncated"
-          action={{ label: t("templatesPage.loadMore"), onClick: () => void loadMore(), disabled: loadingMore }}
-        >
-          {t("templatesPage.truncated", { shown: templates.length, total: Math.max(listShape.total, templates.length) })}
-        </Notice>
-      ) : null}
-
-      {templates.length > 0 && (
-        <Toolbar className="flex-col items-stretch gap-3 sm:flex-row sm:flex-wrap sm:items-center">
-          <label htmlFor="templates-search" className="sr-only">{t("common.search")}</label>
-          <input
-            id="templates-search"
-            type="search"
-            value={searchQuery}
-            onChange={(e) => setFilter("q", e.target.value)}
-            placeholder={t("templatesPage.searchPlaceholder")}
-            className={cn(UI_INPUT, "w-full sm:w-64")}
-          />
-          <TemplateTagFilter templates={templates} selected={filterTag} onSelect={setFilterTag} />
-        </Toolbar>
-      )}
-
-      {formOpen && (
-        <div ref={panelRef} className="mb-1 scroll-mt-24">
-          <SurfacePanel title={editing ? t("templatesPage.edit.title", { name: editing.name }) : t("templatesPage.action.create")}>
-            {/* Keyed by what is edited: opening another template starts from its own values. */}
-            <TemplateForm
-              key={editing?.id ?? "new"}
-              template={editing ?? undefined}
-              onClose={(saved) => {
-                closeForm();
-                if (!saved) return;
-                addToast("success", editing ? t("templatesPage.toast.updated", { name: editing.name }) : t("templatesPage.toast.created"));
-                void refresh();
-              }}
-            />
-          </SurfacePanel>
-        </div>
-      )}
-
+    <>
       {filtered.length === 0 && (filterTag || needle) && templates.length > 0 ? (
         // Templates exist and none matches the active tag or search query.
         <EmptyState
@@ -380,6 +307,106 @@ export function TemplateListClient({
           ))}
         </div>
       )}
+    </>
+  );
+}
+
+export function TemplateListClient(props: Props) {
+  const { header } = props;
+  const list = useTemplateList(props);
+  const {
+    t, addToast, templates, listShape, loadingMore, formOpen, editing, panelRef, openNew, closeForm,
+    setFilter, filterTag, searchQuery, setFilterTag, templatePendingDelete, closeDeleteDialog,
+    refresh, loadMore, handleDelete, canCreate, canManageSnippets, canReadDeployments,
+  } = list;
+
+  return (
+    <div className="space-y-6">
+      {header ? (
+        <PageHeader eyebrow={header.eyebrow} title={header.title} description={header.description} className="">
+          {canManageSnippets ? (
+            <ButtonLink href="/snippets" size="sm" variant="secondary">
+              {t("templatesPage.openSnippets")}
+            </ButtonLink>
+          ) : null}
+          {canCreate && !formOpen ? (
+            <ActionButton id={NEW_ENTRY_BUTTON} icon={<Plus size={16} aria-hidden />} type="button" onClick={openNew}>
+              {t("templatesPage.action.create")}
+            </ActionButton>
+          ) : null}
+        </PageHeader>
+      ) : null}
+      <PageGuide
+        title={t("templatesPage.guide.title")}
+        summary={t("templatesPage.guide.summary")}
+        steps={[
+          t("templatesPage.guide.step1"),
+          t("templatesPage.guide.step2"),
+          t("templatesPage.guide.step3"),
+        ]}
+        links={[
+          ...(canReadDeployments ? [{ label: t("templatesPage.toast.viewDeployments"), href: "/deployments" }] : []),
+          ...(canManageSnippets ? [{ label: t("templatesPage.openSnippets"), href: "/snippets" }] : []),
+        ]}
+      />
+      <ConfirmDialog
+        open={templatePendingDelete !== null}
+        title={t("templatesPage.delete.title")}
+        description={t("templatesPage.delete.confirm", { name: templatePendingDelete?.name ?? "" })}
+        cancelLabel={t("templatesPage.delete.cancel")}
+        confirmLabel={t("templatesPage.delete.confirm2")}
+        errorFallback={t("templatesPage.toast.deleteFailed")}
+        onCancel={closeDeleteDialog}
+        onConfirm={() => templatePendingDelete && handleDelete(templatePendingDelete.id)}
+        closeOnBackdrop={false}
+      />
+
+      {listShape.truncated ? (
+        // How many are shown of how many, and the way to the rest: search and tags only see what is listed.
+        <Notice
+          tone="warning"
+          compact
+          data-testid="templates-truncated"
+          action={{ label: t("templatesPage.loadMore"), onClick: () => void loadMore(), disabled: loadingMore }}
+        >
+          {t("templatesPage.truncated", { shown: templates.length, total: Math.max(listShape.total, templates.length) })}
+        </Notice>
+      ) : null}
+
+      {templates.length > 0 && (
+        <Toolbar className="flex-col items-stretch gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+          <label htmlFor="templates-search" className="sr-only">{t("common.search")}</label>
+          <input
+            id="templates-search"
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setFilter("q", e.target.value)}
+            placeholder={t("templatesPage.searchPlaceholder")}
+            className={cn(UI_INPUT, "w-full sm:w-64")}
+          />
+          <TemplateTagFilter templates={templates} selected={filterTag} onSelect={setFilterTag} />
+        </Toolbar>
+      )}
+
+      {formOpen && (
+        <div ref={panelRef} className="mb-1 scroll-mt-24">
+          <SurfacePanel title={editing ? t("templatesPage.edit.title", { name: editing.name }) : t("templatesPage.action.create")}>
+            {/* Keyed by what is edited: opening another template starts from its own values. */}
+            <TemplateForm
+              key={editing?.id ?? "new"}
+              template={editing ?? undefined}
+              onClose={(saved) => {
+                closeForm();
+                if (!saved) return;
+                addToast("success", editing ? t("templatesPage.toast.updated", { name: editing.name }) : t("templatesPage.toast.created"));
+                void refresh();
+              }}
+            />
+          </SurfacePanel>
+        </div>
+      )}
+
+      <TemplateResults list={list} />
       {listShape.truncated ? (
         <div className="flex justify-center">
           <ActionButton variant="secondary" loading={loadingMore} onClick={() => void loadMore()} data-testid="templates-load-more">

@@ -89,14 +89,16 @@ const SnippetCard = memo(function SnippetCard({ snippet: s, t, onCopy, onEdit, o
   );
 });
 
-export function SnippetList({ snippets: initial, header, canReadTemplates = false, canManage = true, canRun = false, osDialect }: {
+type SnippetListProps = {
   osDialect?: SnippetOsDialectValue;
   canManage?: boolean; canRun?: boolean;
   snippets: Snippet[];
   /** Page header; rendered here so the create command sits in its actions. */
   header?: { eyebrow?: string; title: string; description?: string };
   canReadTemplates?: boolean;
-}) {
+};
+
+function useSnippetList({ snippets: initial, canManage = true, osDialect }: SnippetListProps) {
   const { t } = useI18n();
 
   const { addToast } = useToast();
@@ -199,6 +201,23 @@ export function SnippetList({ snippets: initial, header, canReadTemplates = fals
     setItems((prev) => prev.map((s) => (s.id === updated.id ? { ...s, ...updated } : s)));
     if (bodyQuery) void bodySearch.reload();
   };
+
+  return {
+    t, addToast, items, setItems, editing, setEditing, pendingDelete, setPendingDelete, creating,
+    setCreating, setFilter, search, langFilter, bodySearch, fullTextFailed, languages, filtered,
+    handleDelete, handleCopy, editRequestRef, handleEdit, handleDeleteClick, handleSaved, canManage,
+    osDialect,
+  };
+}
+
+export function SnippetList(props: SnippetListProps) {
+  const { header, canReadTemplates = false, canRun = false } = props;
+  const {
+    t, addToast, items, setItems, editing, setEditing, pendingDelete, setPendingDelete, creating,
+    setCreating, setFilter, search, langFilter, bodySearch, fullTextFailed, languages, filtered,
+    handleDelete, handleCopy, editRequestRef, handleEdit, handleDeleteClick, handleSaved, canManage,
+    osDialect,
+  } = useSnippetList(props);
 
   return (
     <>
