@@ -46,6 +46,262 @@ function actorLabel(actor: { username: string; displayName: string | null } | nu
   return actor.displayName ? `${actor.displayName} (${actor.username})` : actor.username;
 }
 
+type EvidenceProps = { chain: AuditEvidenceChainDTO; haltReasonLabel: (reason: string) => string };
+
+function CommandEvidence({ chain, haltReasonLabel }: EvidenceProps) {
+  const { t, locale } = useI18n();
+  return (
+    <section aria-label={t("audit.chain.section.command")} className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <StatusBadge tone={commandStatusTone(chain.commandRequest.status)}>
+          {getDomainStatusLabel(t, chain.commandRequest.status)}
+        </StatusBadge>
+        {chain.commandRequest.riskLevel ? (
+          <StatusBadge tone={riskTone(chain.commandRequest.riskLevel)}>
+            {chain.commandRequest.riskLevel}
+          </StatusBadge>
+        ) : null}
+        <Badge>{chain.commandRequest.origin}</Badge>
+        {chain.commandRequest.canaryFirst ? (
+          <Badge tone="accent">{t("audit.chain.rollout.canary")}</Badge>
+        ) : null}
+        {chain.commandRequest.stopOnFailure ? (
+          <Badge tone="warning">{t("audit.chain.rollout.stopOnFailure")}</Badge>
+        ) : null}
+        <Badge>{t("audit.chain.rollout.concurrency", { count: chain.commandRequest.maxConcurrency })}</Badge>
+      </div>
+
+      {chain.commandRequest.haltReason ? (
+        <Notice tone="warning" compact>
+          <strong>{t("audit.chain.rollout.halted")}</strong>{" "}
+          {haltReasonLabel(chain.commandRequest.haltReason)}
+          {chain.commandRequest.haltedAt
+            ? ` · ${formatDateTime(chain.commandRequest.haltedAt, locale)}`
+            : ""}
+        </Notice>
+      ) : null}
+
+      <KeyValueList
+        columns={2}
+        items={[
+          { label: t("audit.chain.field.requester"), value: [actorLabel(chain.commandRequest.requester), chain.commandRequest.apiToken && t("requestsPage.card.viaToken", { ...chain.commandRequest.apiToken })].filter(Boolean).join(" · ") },
+          { label: t("audit.chain.field.createdAt"), value: formatDateTime(chain.commandRequest.createdAt, locale) },
+          ...(chain.commandRequest.decisionSource
+            ? [{ label: t("audit.chain.field.decisionSource"), value: chain.commandRequest.decisionSource, mono: true }]
+            : []),
+          ...(chain.commandRequest.reason
+            ? [{ label: t("audit.chain.field.reason"), value: chain.commandRequest.reason, wide: true }]
+            : []),
+        ]}
+      />
+
+      {chain.commandRequest.policyEvidence?.overridden ? (
+        <div data-inset className="space-y-1.5 px-3 py-2.5 text-xs">
+          <div className="font-medium text-[var(--text-primary)]">
+            {t("audit.chain.policy.overridden", {
+              effective: chain.commandRequest.policyEvidence.effectivePolicy,
+            })}
+          </div>
+          <ul className="space-y-1 text-[var(--text-muted)]">
+            {chain.commandRequest.policyEvidence.rules.map((rule) => (
+              <li key={rule.id} className="font-mono">
+                {rule.scope}
+                {rule.serverTag ? ` · tag:${rule.serverTag}` : ""}
+                {` · v${rule.version}`}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      <div>
+        <div className="mb-1 text-xs font-medium text-[var(--text-muted)]">
+          {t("audit.chain.field.commandBody")}
+        </div>
+        {chain.commandRequest.commandHidden ? (
+          <Notice tone="info" compact>{t("audit.chain.commandHidden")}</Notice>
+        ) : (
+          <CommandText command={chain.commandRequest.command} label={t("audit.chain.field.commandBody")} />
+        )}
+      </div>
+    </section>
+  );
+}
+
+function AiOriginEvidence({ chain }: { chain: AuditEvidenceChainDTO }) {
+  const { t, locale } = useI18n();
+  if (!chain.aiOrigin) return null;
+  return (
+    <section aria-label={t("audit.chain.section.aiOrigin")} className="space-y-3 border-t border-[var(--border-subtle)] pt-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="ui-title-caption">{t("audit.chain.section.aiOrigin")}</h3>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Badge>{chain.aiOrigin.actionType}</Badge>
+          <StatusBadge tone={commandStatusTone(chain.aiOrigin.status)} size="sm">
+            {getDomainStatusLabel(t, chain.aiOrigin.status)}
+          </StatusBadge>
+        </div>
+      </div>
+      <KeyValueList
+        columns={2}
+        items={[
+          { label: t("audit.chain.ai.actionName"), value: chain.aiOrigin.actionName },
+          { label: t("audit.chain.ai.mode"), value: chain.aiOrigin.modeAtDecision ?? "—", mono: true },
+          ...(chain.aiOrigin.rollbackOf
+            ? [{ label: t("audit.chain.ai.rollbackOf"), value: chain.aiOrigin.rollbackOf, mono: true }]
+            : []),
+        ]}
+      />
+
+      {chain.aiOrigin.configChange ? (
+        <div data-inset className="space-y-1.5 px-3 py-2.5 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-medium text-[var(--text-primary)]">
+              {t("audit.chain.ai.configChange")}
+            </span>
+            {chain.aiOrigin.configChange.protected ? (
+              <StatusBadge tone="danger" size="sm">{t("audit.chain.ai.protectedFile")}</StatusBadge>
+            ) : null}
+          </div>
+          <KeyValueList
+            columns={1}
+            items={[
+              { label: t("audit.detailKey.path"), value: chain.aiOrigin.configChange.path, mono: true },
+              ...(chain.aiOrigin.configChange.backupId
+                ? [{ label: t("audit.chain.ai.backupId"), value: chain.aiOrigin.configChange.backupId, mono: true }]
+                : []),
+              ...(chain.aiOrigin.configChange.beforeSha256
+                ? [{ label: t("audit.chain.ai.beforeSha"), value: chain.aiOrigin.configChange.beforeSha256.slice(0, 16), mono: true }]
+                : []),
+              ...(chain.aiOrigin.configChange.afterSha256
+                ? [{ label: t("audit.chain.ai.afterSha"), value: chain.aiOrigin.configChange.afterSha256.slice(0, 16), mono: true }]
+                : []),
+            ]}
+          />
+        </div>
+      ) : null}
+
+      {chain.aiOrigin.rollback ? (
+        <div data-inset className="space-y-1.5 px-3 py-2.5 text-xs">
+          <div className="font-medium text-[var(--text-primary)]">
+            {t("audit.chain.ai.rollbackSummary")}
+          </div>
+          <KeyValueList
+            columns={1}
+            items={[
+              ...(chain.aiOrigin.rollback.sourceActionId
+                ? [{ label: t("audit.chain.ai.rollbackOf"), value: chain.aiOrigin.rollback.sourceActionId, mono: true }]
+                : []),
+              ...(chain.aiOrigin.rollback.backupId
+                ? [{ label: t("audit.chain.ai.backupId"), value: chain.aiOrigin.rollback.backupId, mono: true }]
+                : []),
+              ...(chain.aiOrigin.rollback.restoredSha256
+                ? [{ label: t("audit.chain.ai.restoredSha"), value: chain.aiOrigin.rollback.restoredSha256.slice(0, 16), mono: true }]
+                : []),
+            ]}
+          />
+        </div>
+      ) : null}
+
+      {!chain.aiOrigin.conversationVisible ? (
+        <Notice tone="info" compact>{t("audit.chain.ai.conversationPrivate")}</Notice>
+      ) : chain.aiOrigin.messages.length > 0 ? (
+        <div className="space-y-2">
+          <p className="text-xs text-[var(--text-muted)]">{t("audit.chain.ai.conversationContext")}</p>
+          <div className="space-y-2">
+            {chain.aiOrigin.messages.map((msg) => (
+              <div key={msg.id} data-inset className="px-3 py-2 text-xs">
+                <div className="mb-1 flex items-center justify-between text-[11px] text-[var(--text-muted)]">
+                  <span className="font-medium">{t(`audit.chain.ai.turn.${msg.role}`)}</span>
+                  <span>{formatDateTime(msg.createdAt, locale)}</span>
+                </div>
+                <p className="whitespace-pre-wrap [overflow-wrap:anywhere] text-[var(--text-secondary)]">
+                  {msg.content || (msg.role === "assistant" ? chain.aiOrigin?.actionName : "—")}
+                </p>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+function TargetEvidence({ chain, haltReasonLabel }: EvidenceProps) {
+  const { t } = useI18n();
+  return (
+    <section aria-label={t("audit.chain.section.targets")} className="space-y-2.5 border-t border-[var(--border-subtle)] pt-4">
+      <div className="flex items-center gap-2">
+        <h3 className="ui-title-caption">{t("audit.chain.section.targets")}</h3>
+        <Badge>{chain.targets.totalCount}</Badge>
+      </div>
+      {chain.targets.hiddenTargetCount > 0 ? (
+        <Notice tone="info" compact>
+          {t("audit.chain.hiddenTargets", { count: chain.targets.hiddenTargetCount })}
+        </Notice>
+      ) : null}
+      <div className="space-y-2.5">
+        {chain.targets.items.map((target) => {
+          const isCanary = chain.commandRequest.canaryFirst && target.dispatchOrder === 0;
+          const isSkipped = target.status === "CANCELLED" && Boolean(target.skipReason);
+          return (
+            <div key={target.id} data-inset className="space-y-2 px-3 py-2.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Badge>#{target.dispatchOrder + 1}</Badge>
+                  <span className="font-medium text-[var(--text-primary)]">
+                    {target.server.name}
+                  </span>
+                  <code className="text-[11px] text-[var(--text-muted)]">
+                    {target.server.host}:{target.server.port}
+                  </code>
+                  {isCanary ? (
+                    <Badge tone="accent">{t("audit.chain.rollout.canary")}</Badge>
+                  ) : null}
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {target.executionChannel ? <Badge>{target.executionChannel}</Badge> : null}
+                  {target.exitCode !== null ? (
+                    <Badge>{t("audit.chain.target.exitCode", { code: target.exitCode })}</Badge>
+                  ) : null}
+                  {isSkipped && target.skipReason ? (
+                    <StatusBadge tone="warning" size="sm">
+                      {t("audit.chain.target.skipped", { reason: haltReasonLabel(target.skipReason) })}
+                    </StatusBadge>
+                  ) : (
+                    <StatusBadge tone={commandStatusTone(target.status)} size="sm">
+                      {getDomainStatusLabel(t, target.status)}
+                    </StatusBadge>
+                  )}
+                  {target.outcomeUnknown ? (
+                    <StatusBadge tone="danger" size="sm">{t("audit.chain.target.outcomeUnknown")}</StatusBadge>
+                  ) : null}
+                </div>
+              </div>
+              {target.stdout ? (
+                <pre
+                  tabIndex={0}
+                  className="max-h-36 overflow-auto whitespace-pre-wrap break-words rounded border border-[var(--border-subtle)] bg-[var(--surface)] px-2.5 py-2 font-mono text-[11px] text-[var(--text-secondary)]"
+                >
+                  {target.stdout}
+                </pre>
+              ) : null}
+              {target.stderr ? (
+                <pre
+                  tabIndex={0}
+                  className="max-h-32 overflow-auto whitespace-pre-wrap break-words rounded border border-[var(--border-subtle)] bg-[var(--surface)] px-2.5 py-2 font-mono text-[11px] text-[var(--danger)]"
+                >
+                  {target.stderr}
+                </pre>
+              ) : null}
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
 export function AuditChainDrawer({
   commandRequestId,
   open,
@@ -113,177 +369,8 @@ export function AuditChainDrawer({
 
         {chain ? (
           <>
-            {/* 1. Command Request & Rollout / Policy Evidence */}
-            <section aria-label={t("audit.chain.section.command")} className="space-y-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <StatusBadge tone={commandStatusTone(chain.commandRequest.status)}>
-                  {getDomainStatusLabel(t, chain.commandRequest.status)}
-                </StatusBadge>
-                {chain.commandRequest.riskLevel ? (
-                  <StatusBadge tone={riskTone(chain.commandRequest.riskLevel)}>
-                    {chain.commandRequest.riskLevel}
-                  </StatusBadge>
-                ) : null}
-                <Badge>{chain.commandRequest.origin}</Badge>
-                {chain.commandRequest.canaryFirst ? (
-                  <Badge tone="accent">{t("audit.chain.rollout.canary")}</Badge>
-                ) : null}
-                {chain.commandRequest.stopOnFailure ? (
-                  <Badge tone="warning">{t("audit.chain.rollout.stopOnFailure")}</Badge>
-                ) : null}
-                <Badge>{t("audit.chain.rollout.concurrency", { count: chain.commandRequest.maxConcurrency })}</Badge>
-              </div>
-
-              {chain.commandRequest.haltReason ? (
-                <Notice tone="warning" compact>
-                  <strong>{t("audit.chain.rollout.halted")}</strong>{" "}
-                  {haltReasonLabel(chain.commandRequest.haltReason)}
-                  {chain.commandRequest.haltedAt
-                    ? ` · ${formatDateTime(chain.commandRequest.haltedAt, locale)}`
-                    : ""}
-                </Notice>
-              ) : null}
-
-              <KeyValueList
-                columns={2}
-                items={[
-                  { label: t("audit.chain.field.requester"), value: [actorLabel(chain.commandRequest.requester), chain.commandRequest.apiToken && t("requestsPage.card.viaToken", { ...chain.commandRequest.apiToken })].filter(Boolean).join(" · ") },
-                  { label: t("audit.chain.field.createdAt"), value: formatDateTime(chain.commandRequest.createdAt, locale) },
-                  ...(chain.commandRequest.decisionSource
-                    ? [{ label: t("audit.chain.field.decisionSource"), value: chain.commandRequest.decisionSource, mono: true }]
-                    : []),
-                  ...(chain.commandRequest.reason
-                    ? [{ label: t("audit.chain.field.reason"), value: chain.commandRequest.reason, wide: true }]
-                    : []),
-                ]}
-              />
-
-              {chain.commandRequest.policyEvidence?.overridden ? (
-                <div data-inset className="space-y-1.5 px-3 py-2.5 text-xs">
-                  <div className="font-medium text-[var(--text-primary)]">
-                    {t("audit.chain.policy.overridden", {
-                      effective: chain.commandRequest.policyEvidence.effectivePolicy,
-                    })}
-                  </div>
-                  <ul className="space-y-1 text-[var(--text-muted)]">
-                    {chain.commandRequest.policyEvidence.rules.map((rule) => (
-                      <li key={rule.id} className="font-mono">
-                        {rule.scope}
-                        {rule.serverTag ? ` · tag:${rule.serverTag}` : ""}
-                        {` · v${rule.version}`}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ) : null}
-
-              <div>
-                <div className="mb-1 text-xs font-medium text-[var(--text-muted)]">
-                  {t("audit.chain.field.commandBody")}
-                </div>
-                {chain.commandRequest.commandHidden ? (
-                  <Notice tone="info" compact>{t("audit.chain.commandHidden")}</Notice>
-                ) : (
-                  <CommandText command={chain.commandRequest.command} label={t("audit.chain.field.commandBody")} />
-                )}
-              </div>
-            </section>
-
-            {/* 2. AI Origin & Config Change / Rollback */}
-            {chain.aiOrigin ? (
-              <section aria-label={t("audit.chain.section.aiOrigin")} className="space-y-3 border-t border-[var(--border-subtle)] pt-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="ui-title-caption">{t("audit.chain.section.aiOrigin")}</h3>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <Badge>{chain.aiOrigin.actionType}</Badge>
-                    <StatusBadge tone={commandStatusTone(chain.aiOrigin.status)} size="sm">
-                      {getDomainStatusLabel(t, chain.aiOrigin.status)}
-                    </StatusBadge>
-                  </div>
-                </div>
-                <KeyValueList
-                  columns={2}
-                  items={[
-                    { label: t("audit.chain.ai.actionName"), value: chain.aiOrigin.actionName },
-                    { label: t("audit.chain.ai.mode"), value: chain.aiOrigin.modeAtDecision ?? "—", mono: true },
-                    ...(chain.aiOrigin.rollbackOf
-                      ? [{ label: t("audit.chain.ai.rollbackOf"), value: chain.aiOrigin.rollbackOf, mono: true }]
-                      : []),
-                  ]}
-                />
-
-                {chain.aiOrigin.configChange ? (
-                  <div data-inset className="space-y-1.5 px-3 py-2.5 text-xs">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-medium text-[var(--text-primary)]">
-                        {t("audit.chain.ai.configChange")}
-                      </span>
-                      {chain.aiOrigin.configChange.protected ? (
-                        <StatusBadge tone="danger" size="sm">{t("audit.chain.ai.protectedFile")}</StatusBadge>
-                      ) : null}
-                    </div>
-                    <KeyValueList
-                      columns={1}
-                      items={[
-                        { label: t("audit.detailKey.path"), value: chain.aiOrigin.configChange.path, mono: true },
-                        ...(chain.aiOrigin.configChange.backupId
-                          ? [{ label: t("audit.chain.ai.backupId"), value: chain.aiOrigin.configChange.backupId, mono: true }]
-                          : []),
-                        ...(chain.aiOrigin.configChange.beforeSha256
-                          ? [{ label: t("audit.chain.ai.beforeSha"), value: chain.aiOrigin.configChange.beforeSha256.slice(0, 16), mono: true }]
-                          : []),
-                        ...(chain.aiOrigin.configChange.afterSha256
-                          ? [{ label: t("audit.chain.ai.afterSha"), value: chain.aiOrigin.configChange.afterSha256.slice(0, 16), mono: true }]
-                          : []),
-                      ]}
-                    />
-                  </div>
-                ) : null}
-
-                {chain.aiOrigin.rollback ? (
-                  <div data-inset className="space-y-1.5 px-3 py-2.5 text-xs">
-                    <div className="font-medium text-[var(--text-primary)]">
-                      {t("audit.chain.ai.rollbackSummary")}
-                    </div>
-                    <KeyValueList
-                      columns={1}
-                      items={[
-                        ...(chain.aiOrigin.rollback.sourceActionId
-                          ? [{ label: t("audit.chain.ai.rollbackOf"), value: chain.aiOrigin.rollback.sourceActionId, mono: true }]
-                          : []),
-                        ...(chain.aiOrigin.rollback.backupId
-                          ? [{ label: t("audit.chain.ai.backupId"), value: chain.aiOrigin.rollback.backupId, mono: true }]
-                          : []),
-                        ...(chain.aiOrigin.rollback.restoredSha256
-                          ? [{ label: t("audit.chain.ai.restoredSha"), value: chain.aiOrigin.rollback.restoredSha256.slice(0, 16), mono: true }]
-                          : []),
-                      ]}
-                    />
-                  </div>
-                ) : null}
-
-                {!chain.aiOrigin.conversationVisible ? (
-                  <Notice tone="info" compact>{t("audit.chain.ai.conversationPrivate")}</Notice>
-                ) : chain.aiOrigin.messages.length > 0 ? (
-                  <div className="space-y-2">
-                    <p className="text-xs text-[var(--text-muted)]">{t("audit.chain.ai.conversationContext")}</p>
-                    <div className="space-y-2">
-                      {chain.aiOrigin.messages.map((msg) => (
-                        <div key={msg.id} data-inset className="px-3 py-2 text-xs">
-                          <div className="mb-1 flex items-center justify-between text-[11px] text-[var(--text-muted)]">
-                            <span className="font-medium">{t(`audit.chain.ai.turn.${msg.role}`)}</span>
-                            <span>{formatDateTime(msg.createdAt, locale)}</span>
-                          </div>
-                          <p className="whitespace-pre-wrap [overflow-wrap:anywhere] text-[var(--text-secondary)]">
-                            {msg.content || (msg.role === "assistant" ? chain.aiOrigin?.actionName : "—")}
-                          </p>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                ) : null}
-              </section>
-            ) : null}
+            <CommandEvidence chain={chain} haltReasonLabel={haltReasonLabel} />
+            <AiOriginEvidence chain={chain} />
 
             {/* 3. Approvals */}
             <section aria-label={t("audit.chain.section.approvals")} className="space-y-2 border-t border-[var(--border-subtle)] pt-4">
@@ -317,76 +404,7 @@ export function AuditChainDrawer({
               )}
             </section>
 
-            {/* 4. Targets & Masked Output Tails */}
-            <section aria-label={t("audit.chain.section.targets")} className="space-y-2.5 border-t border-[var(--border-subtle)] pt-4">
-              <div className="flex items-center gap-2">
-                <h3 className="ui-title-caption">{t("audit.chain.section.targets")}</h3>
-                <Badge>{chain.targets.totalCount}</Badge>
-              </div>
-              {chain.targets.hiddenTargetCount > 0 ? (
-                <Notice tone="info" compact>
-                  {t("audit.chain.hiddenTargets", { count: chain.targets.hiddenTargetCount })}
-                </Notice>
-              ) : null}
-              <div className="space-y-2.5">
-                {chain.targets.items.map((target) => {
-                  const isCanary = chain.commandRequest.canaryFirst && target.dispatchOrder === 0;
-                  const isSkipped = target.status === "CANCELLED" && Boolean(target.skipReason);
-                  return (
-                    <div key={target.id} data-inset className="space-y-2 px-3 py-2.5 text-xs">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <Badge>#{target.dispatchOrder + 1}</Badge>
-                          <span className="font-medium text-[var(--text-primary)]">
-                            {target.server.name}
-                          </span>
-                          <code className="text-[11px] text-[var(--text-muted)]">
-                            {target.server.host}:{target.server.port}
-                          </code>
-                          {isCanary ? (
-                            <Badge tone="accent">{t("audit.chain.rollout.canary")}</Badge>
-                          ) : null}
-                        </div>
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {target.executionChannel ? <Badge>{target.executionChannel}</Badge> : null}
-                          {target.exitCode !== null ? (
-                            <Badge>{t("audit.chain.target.exitCode", { code: target.exitCode })}</Badge>
-                          ) : null}
-                          {isSkipped && target.skipReason ? (
-                            <StatusBadge tone="warning" size="sm">
-                              {t("audit.chain.target.skipped", { reason: haltReasonLabel(target.skipReason) })}
-                            </StatusBadge>
-                          ) : (
-                            <StatusBadge tone={commandStatusTone(target.status)} size="sm">
-                              {getDomainStatusLabel(t, target.status)}
-                            </StatusBadge>
-                          )}
-                          {target.outcomeUnknown ? (
-                            <StatusBadge tone="danger" size="sm">{t("audit.chain.target.outcomeUnknown")}</StatusBadge>
-                          ) : null}
-                        </div>
-                      </div>
-                      {target.stdout ? (
-                        <pre
-                          tabIndex={0}
-                          className="max-h-36 overflow-auto whitespace-pre-wrap break-words rounded border border-[var(--border-subtle)] bg-[var(--surface)] px-2.5 py-2 font-mono text-[11px] text-[var(--text-secondary)]"
-                        >
-                          {target.stdout}
-                        </pre>
-                      ) : null}
-                      {target.stderr ? (
-                        <pre
-                          tabIndex={0}
-                          className="max-h-32 overflow-auto whitespace-pre-wrap break-words rounded border border-[var(--border-subtle)] bg-[var(--surface)] px-2.5 py-2 font-mono text-[11px] text-[var(--danger)]"
-                        >
-                          {target.stderr}
-                        </pre>
-                      ) : null}
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
+            <TargetEvidence chain={chain} haltReasonLabel={haltReasonLabel} />
 
             {/* 4b. Execution Logs */}
             {chain.executionLogs.length > 0 ? (
