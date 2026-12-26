@@ -40,7 +40,7 @@ async function settleFailedTarget(
   summary: string,
   epoch?: number,
   revoked = false,
-): Promise<boolean> {
+): Promise<false> {
   const masked = await maskOutputAtRestFor({ stdout: null, stderr: summary });
   const settle = async (db: Prisma.TransactionClient) => {
     if (revoked || epoch !== undefined) await lockDispatchParent(db, commandRequestId);
@@ -67,7 +67,7 @@ async function settleFailedTarget(
   return false;
 }
 
-export async function executeTarget(
+async function prepareTargetDispatch(
   commandRequestId: string,
   target: TargetExecutionRow,
   lease?: AbortSignal,
@@ -142,6 +142,76 @@ export async function executeTarget(
   if ((live.commandRequest.approvals.length || hasEndpointReceipt) && !await prisma.executionLog.findFirst({
     where: { commandRequestId, id: approvalReceiptId(target.id, target.server) }, select: { id: true },
   })) return failTarget(commandRequestId, target, t("backend.command.connectionChanged"));
+  return { fence, authorizeDispatch, failTarget };
+}
+
+async function settleTargetExecution(
+  commandRequestId: string,
+  target: TargetExecutionRow,
+  result: SshExecutionResult,
+  controller: AbortController,
+  expectedEpoch?: number,
+) {
+  const fence = reservationFence(target, expectedEpoch);
+  const stoppedUnverified = Boolean(result.cancelled) && controller.signal.reason instanceof CommandCancellationStateUnknownError;
+  const cancelled = Boolean(result.cancelled) && !stoppedUnverified;
+  const succeeded = !result.cancelled && !result.outcomeUnknown && result.exitCode === 0;
+  const nextTargetStatus = cancelled ? "CANCELLED" : succeeded ? "COMPLETED" : "FAILED";
+  const rawStderr = stoppedUnverified
+    ? [result.stderr.trim(), PLATFORM_NOTICE.stoppedUnverified].filter(Boolean).join("\n")
+    : result.stderr || null;
+  // Mask secrets at rest when `command.maskOutputAtRest` is true (default), without truncating.
+  const maskedOutput = await maskOutputAtRestFor({
+    stdout: result.stdout || null,
+    stderr: rawStderr,
+  });
+  const targetUpdate = await writeReservation(commandRequestId, expectedEpoch, {
+    where: {
+      id: target.id,
+      ...fence,
+      status: { in: ["RUNNING", "CANCELLING", "APPROVED", "PENDING_APPROVAL"] },
+    },
+    data: {
+      status: nextTargetStatus,
+      stdout: maskedOutput.stdout,
+      stderr: maskedOutput.stderr,
+      exitCode: cancelled ? 130 : stoppedUnverified ? 255 : result.exitCode,
+      finishedAt: new Date(),
+      outcomeUnknown: result.outcomeUnknown === true,
+    },
+  });
+
+  if (targetUpdate.count === 0) {
+    return false;
+  }
+
+  const endpoint = `${target.server.name} (${target.server.host}:${target.server.port})`;
+  const summary = stoppedUnverified
+    ? commandLog("requestsPage.log.stopped", { target: endpoint })
+    : cancelled
+      ? commandLog("requestsPage.log.cancelled", { target: endpoint })
+      : commandLog(succeeded ? "requestsPage.log.completed" : "requestsPage.log.failed", { target: endpoint, exitCode: result.exitCode });
+
+  await writeExecutionLog({
+    data: {
+      commandRequestId,
+      serverId: target.server.id,
+      summary,
+    },
+  });
+
+  return succeeded;
+}
+
+export async function executeTarget(
+  commandRequestId: string,
+  target: TargetExecutionRow,
+  lease?: AbortSignal,
+  expectedEpoch?: number,
+) {
+  const dispatch = await prepareTargetDispatch(commandRequestId, target, lease, expectedEpoch);
+  if (!dispatch) return false;
+  const { fence, authorizeDispatch, failTarget } = dispatch;
 
   const controller = new AbortController();
   const signal = lease ? AbortSignal.any([lease, controller.signal]) : controller.signal;
@@ -291,54 +361,7 @@ export async function executeTarget(
     lease?.throwIfAborted();
     if (lostReservation) throw new LeaseLostError(commandRequestId);
     if (usedSsh && !sshMarked) result = { ...result, exitCode: result.cancelled ? 130 : 255, outcomeUnknown: false };
-    const stoppedUnverified = Boolean(result.cancelled) && controller.signal.reason instanceof CommandCancellationStateUnknownError;
-    const cancelled = Boolean(result.cancelled) && !stoppedUnverified;
-    const succeeded = !result.cancelled && !result.outcomeUnknown && result.exitCode === 0;
-    const nextTargetStatus = cancelled ? "CANCELLED" : succeeded ? "COMPLETED" : "FAILED";
-    const rawStderr = stoppedUnverified
-      ? [result.stderr.trim(), PLATFORM_NOTICE.stoppedUnverified].filter(Boolean).join("\n")
-      : result.stderr || null;
-    // Mask secrets at rest when `command.maskOutputAtRest` is true (default), without truncating.
-    const maskedOutput = await maskOutputAtRestFor({
-      stdout: result.stdout || null,
-      stderr: rawStderr,
-    });
-    const targetUpdate = await writeReservation(commandRequestId, expectedEpoch, {
-      where: {
-        id: target.id,
-        ...fence,
-        status: { in: ["RUNNING", "CANCELLING", "APPROVED", "PENDING_APPROVAL"] },
-      },
-      data: {
-        status: nextTargetStatus,
-        stdout: maskedOutput.stdout,
-        stderr: maskedOutput.stderr,
-        exitCode: cancelled ? 130 : stoppedUnverified ? 255 : result.exitCode,
-        finishedAt: new Date(),
-        outcomeUnknown: result.outcomeUnknown === true,
-      },
-    });
-
-    if (targetUpdate.count === 0) {
-      return false;
-    }
-
-    const endpoint = `${target.server.name} (${target.server.host}:${target.server.port})`;
-    const summary = stoppedUnverified
-      ? commandLog("requestsPage.log.stopped", { target: endpoint })
-      : cancelled
-        ? commandLog("requestsPage.log.cancelled", { target: endpoint })
-        : commandLog(succeeded ? "requestsPage.log.completed" : "requestsPage.log.failed", { target: endpoint, exitCode: result.exitCode });
-
-    await writeExecutionLog({
-      data: {
-        commandRequestId,
-        serverId: target.server.id,
-        summary,
-      },
-    });
-
-    return succeeded;
+    return await settleTargetExecution(commandRequestId, target, result, controller, expectedEpoch);
   } finally {
     stopCancellationMonitor();
   }
