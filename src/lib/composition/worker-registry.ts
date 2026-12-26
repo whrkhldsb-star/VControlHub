@@ -16,7 +16,7 @@ import { startQuickServiceJobWorker, stopQuickServiceJobWorkerForTests } from "@
 import { startScheduledTaskWorker, stopScheduledTaskWorkerForTests } from "@/lib/scheduled-task/worker";
 import { startPlaybookRunWorker, stopPlaybookRunWorkerForTests } from "@/lib/playbook/worker";
 import { startPlaybookTriggerWorker, stopPlaybookTriggerWorkerForTests } from "@/lib/playbook/trigger-worker";
-import { sftpStaleInventoryWorker, sftpSyncWorker } from "@/lib/storage";
+import { sftpStaleInventoryWorker, sftpSyncWorker } from "@/lib/storage/sftp-workers";
 import { startFileOperationWorker, stopFileOperationWorker } from "@/lib/files/operation-job";
 import { startSyncScheduleWorker, stopSyncScheduleWorkerForTests } from "@/lib/sync/sync-schedule-worker";
 import { startOperationTaskRetentionWorker, stopOperationTaskRetentionWorkerForTests } from "@/lib/operation-task/retention-worker";

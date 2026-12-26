@@ -6,7 +6,7 @@ Read this before changing `src/lib/storage`, `src/lib/files`, `src/lib/webdav`, 
 
 Storage nodes (Prisma `StorageNode`, driver `LOCAL | SFTP | WEBDAV | AGENT`) and the file index over them (`FileEntry`): path safety, access and quota, locking, uploads, versions, the recycle bin and directory sync. The S3 client of offsite backups is a module of its own (`src/lib/offsite`).
 
-Outside this domain, import server operations from `@/lib/storage` and browser-safe metadata, helpers and types from `@/lib/storage/client`. Both entries name their exports explicitly. Within storage, import the owning module directly. The architecture gate rejects imports of private storage modules from other domains.
+Outside this domain, use `@/lib/storage/agent` for the file Agent protocol and write fences, `@/lib/storage/staging-paths` for reserved names, and `@/lib/storage/sftp-workers` to wire the two SFTP workers. These entries avoid loading the driver registry. Import other server operations from `@/lib/storage` and browser-safe metadata, helpers and types from `@/lib/storage/client`. Within storage, import the owning module directly. The architecture gate rejects imports of private storage modules from other domains.
 
 | File | Owns |
 |---|---|

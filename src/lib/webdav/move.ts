@@ -20,8 +20,8 @@ import {
   snapshotFileVersionBeforeOverwrite,
   statBackingObject,
   storageAccessDeniedCopy,
-  WEBDAV_STAGE_PREFIX,
 } from "@/lib/storage";
+import { WEBDAV_STAGE_PREFIX } from "@/lib/storage/staging-paths";
 import { assertSubtreeFits, rewriteIndexedSubtree } from "@/lib/files/indexed-subtree";
 import { buildWebDavHref, entryName, findEntry, loadNode, normalizeWebDavRelativePath, parentRelativePath, requireAccess, type WebDavContext } from "./handler-internals";
 import {

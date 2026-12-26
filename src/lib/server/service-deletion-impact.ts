@@ -1,5 +1,5 @@
 import { fileShareDrivers, findStorageDriverCapabilities } from "@/lib/storage/client";
-import { countLostFileWrites } from "@/lib/storage";
+import { countLostFileWrites } from "@/lib/storage/agent";
 import { countServerDownloadDependencies } from "@/lib/downloads/relay-cleanup";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";

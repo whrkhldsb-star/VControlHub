@@ -1,4 +1,5 @@
-import { isStorageStagingPath, normalizeRemotePath, normalizeRemoteRelativePath } from "@/lib/storage";
+import { normalizeRemotePath, normalizeRemoteRelativePath } from "@/lib/storage";
+import { isStorageStagingPath } from "@/lib/storage/staging-paths";
 import path from "node:path";
 import { prisma } from "@/lib/db";
 import { execRemoteCommand } from "@/lib/ssh/client";

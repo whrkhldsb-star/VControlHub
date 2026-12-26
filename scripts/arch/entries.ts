@@ -26,7 +26,7 @@ const SURFACES: Record<string, readonly string[]> = {
   search: ["service"],
   "server-services": ["index", "availability", "commands", "types", "watch-types", "watch-worker"],
   "share-link": ["service", "child-path", "download", "download-access", "download-accounting", "download-ticket", "policy", "preview"],
-  storage: ["index", "client"],
+  storage: ["index", "agent", "client", "sftp-workers", "staging-paths"],
   sync: [
     "bidirectional", "cancel", "endpoint-failure", "path-schema", "report", "schedule", "serialize-job", "service-crud", "service-runtime",
     "sync-schedule-worker", "target-auth",

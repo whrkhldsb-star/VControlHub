@@ -1,11 +1,11 @@
 import fs, { type FileHandle } from "node:fs/promises";
 import {
   expandStorageBasePath,
-  isStorageStagingPath,
   openManagedLocalFile,
   pinLocalArchiveDirectory,
   resolveLocalAbsolutePath,
 } from "@/lib/storage";
+import { isStorageStagingPath } from "@/lib/storage/staging-paths";
 import path from "node:path";
 import {
   type SearchNode,

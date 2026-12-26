@@ -5,7 +5,6 @@ import {
   createFileEntry,
   freeBytesOn,
   getStorageWriteCapacity,
-  isStorageStagingPath,
   largestAllowedWrite,
   lockStorageWriteAccess,
   normalizeIndexedPath,
@@ -19,6 +18,7 @@ import {
   storageResult,
   UPLOAD_DISK_RESERVE_BYTES,
 } from "@/lib/storage";
+import { isStorageStagingPath } from "@/lib/storage/staging-paths";
 import { findStorageDriverCapabilities } from "@/lib/storage/client";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { createGzip } from "node:zlib";

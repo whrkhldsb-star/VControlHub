@@ -8,7 +8,6 @@ import {
   getReadableStorageScope,
   getStorageAccessCapabilities,
   getStorageAccessCapabilityKey,
-  isStorageStagingPath,
   listFileEntries,
   listStorageNodes,
   queryListingCounts,
@@ -16,6 +15,7 @@ import {
   storageAccessDeniedCopy,
   summarizeStorageNodes,
 } from "@/lib/storage";
+import { isStorageStagingPath } from "@/lib/storage/staging-paths";
 import { storageDriverCapabilities } from "@/lib/storage/client";
 import { getServerLocale } from "@/lib/i18n/server-locale-cookie";
 import { t } from "@/lib/i18n/service-translations";

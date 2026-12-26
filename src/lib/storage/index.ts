@@ -76,17 +76,6 @@ export { findAffectedShareIds, moveSharePaths } from "./share-paths";
 // Callers authorize the node and path before accessing the backing store.
 export { getStorageDriver, getStorageDriverCapabilities, type StorageDriver, type StorageFileNode } from "./drivers";
 export { createAgentFileClient, createRemoteStorageClient } from "./agent-file-client";
-export {
-  agentPublishGuard,
-  countLostFileWrites,
-  hasRunningFileWrite,
-  pairFileShare,
-  parseFileCredential,
-  pollFileAgent,
-  resolveLostFileWrites,
-  resolveOrphanedFileWrites,
-  sweepExpiredFileAgentCalls,
-} from "./agent-file-queue";
 export { copyStorageFile, getStorageFileNode, readStorageFileBuffer, storageFileNodeSelect, streamStorageFile, writeStorageFileFromLocalPath } from "./file-content";
 export {
   createManagedFolder,
@@ -111,7 +100,6 @@ export { linkedSftpVersion } from "./linked-sftp-version";
 export { getSftpSyncNode, syncSftpDirectoryEntries } from "./sftp-sync";
 export { sftpJobScope, SFTP_SYNC_JOB_TYPE, SFTP_STALE_INVENTORY_JOB_TYPE } from "./sftp-job-scope";
 export { detectAndPruneSftpStaleInventory, findSftpNodeForStaleInventory, listSftpNodesForStaleInventory } from "./sftp-stale-inventory";
-export { sftpSyncWorker, sftpStaleInventoryWorker } from "./sftp-workers";
 export { respondWithStorageThumbnail } from "./thumbnail-response";
 export { WebDavHttpError } from "./webdav-client";
 
@@ -160,7 +148,6 @@ export {
 } from "./path-utils";
 export { assertRemotePathContained, openContainedSftpRead, resolveRemoteContainment, resolveStorageRemotePath } from "./remote-containment";
 export { normalizeRemotePath, normalizeRemoteRelativePath, normalizeRemoteTargetPath, toClientStorageError } from "./remote-path";
-export { isStorageStagingPath, storageStagingPathRegex, storageStagingPatterns, TRANSFER_STAGING_PREFIX, WEBDAV_STAGE_PREFIX } from "./staging-paths";
 
 export { archiveErrorCopy, externalArchiveErrorCopy } from "./archive-error-copy";
 export { ExternalArchiveError, listExternalArchive } from "./archive-external-list";

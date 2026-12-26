@@ -3,9 +3,9 @@ import {
   assertStorageAccess,
   hasCaseInsensitiveLocalPaths,
   indexedAncestors,
-  isStorageStagingPath,
   normalizeRemoteRelativePath,
 } from "@/lib/storage";
+import { isStorageStagingPath } from "@/lib/storage/staging-paths";
 import { storageDriverCapabilities } from "@/lib/storage/client";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { activeCustomerTeamWhere } from "@/lib/auth/team-scope";

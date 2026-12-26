@@ -1,4 +1,4 @@
-import { storageStagingPatterns } from "@/lib/storage";
+import { storageStagingPatterns } from "@/lib/storage/staging-paths";
 import type { StorageDriverName } from "@/lib/storage/client";
 import { getRuntimeSettingNumberCached } from "@/lib/settings/runtime-cache";
 import path from "node:path";

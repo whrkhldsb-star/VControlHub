@@ -20,9 +20,9 @@ import {
   normalizeStorageRelativePath,
   storageAccessDeniedCopy,
   storageFileNodeSelect,
-  storageStagingPathRegex,
   type StorageFileNode,
 } from "@/lib/storage";
+import { storageStagingPathRegex } from "@/lib/storage/staging-paths";
 import type { PropFindItem } from "./xml";
 
 export type WebDavContext = {

@@ -3,8 +3,8 @@ import {
   noRecycledAncestorSql,
   readableStorageScopeSql,
   serializeEntrySize,
-  storageStagingPathRegex,
 } from "@/lib/storage";
+import { storageStagingPathRegex } from "@/lib/storage/staging-paths";
 import { Prisma, type StorageDriver } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { rawActiveCustomerScope, type TeamSession } from "@/lib/auth/team-scope";

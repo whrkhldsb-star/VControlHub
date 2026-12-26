@@ -12,7 +12,6 @@ import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { notifyDownloadResult } from "@/lib/notification/service";
 import { relayTempDir } from "@/lib/runtime/platform-paths";
 import {
-  agentPublishGuard,
   assertNotRecycled,
   assertStorageAccess,
   createAgentFileClient,
@@ -21,6 +20,7 @@ import {
   snapshotFileVersionBeforeOverwrite,
   type StorageWriteCapacity,
 } from "@/lib/storage";
+import { agentPublishGuard } from "@/lib/storage/agent";
 import { lockDownloadClaim, updateClaimedDownload, type DownloadClaim } from "./claim";
 import { completedDownloadBytes } from "./dto";
 import { toJsonDto } from "@/lib/format/bigint-json";

@@ -30,12 +30,12 @@ import {
   statBackingObject,
   storageAccessDeniedCopy,
   streamStorageFile,
-  TRANSFER_STAGING_PREFIX,
   UPLOAD_DISK_RESERVE_BYTES,
   writeStorageFileFromLocalPath,
   type StorageDriver,
   type StorageFileNode,
 } from "@/lib/storage";
+import { TRANSFER_STAGING_PREFIX } from "@/lib/storage/staging-paths";
 import { assertOverwriteType, indexCopy, type ConflictPolicy, type CopyContext, type CopyFileWriter, type Occupant } from "./copy-items";
 import { transferMatches, transferStaging } from "./transfer-plan";
 

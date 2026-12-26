@@ -14,7 +14,6 @@ import {
   createRemoteStorageClient,
   getStorageAccessCapabilities,
   getStorageAccessCapabilityKey,
-  isStorageStagingPath,
   MAX_STORAGE_PATH_BYTES,
   normalizeStorageRelativePath,
   pathStartsWith,
@@ -24,6 +23,7 @@ import {
   storageAccessDeniedCopy,
   type StorageFileNode,
 } from "@/lib/storage";
+import { isStorageStagingPath } from "@/lib/storage/staging-paths";
 import { storageDirectoryListing } from "@/lib/storage/client";
 import { listRemoteDirectory } from "@/lib/ssh/client";
 import type { CopyContext, CopyItem } from "./copy-items";

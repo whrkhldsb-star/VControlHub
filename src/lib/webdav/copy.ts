@@ -23,8 +23,8 @@ import {
   statBackingObject,
   storageAccessDeniedCopy,
   validateStorageFileIndex,
-  WEBDAV_STAGE_PREFIX,
 } from "@/lib/storage";
+import { WEBDAV_STAGE_PREFIX } from "@/lib/storage/staging-paths";
 import {
   buildWebDavHref,
   ensureDirectoryIndexAndBacking,

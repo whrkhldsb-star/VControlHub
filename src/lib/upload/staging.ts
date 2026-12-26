@@ -19,7 +19,7 @@ import path from "node:path";
 
 import { prisma } from "@/lib/db";
 import { uploadTmpDir } from "@/lib/runtime/work-dirs";
-import { TRANSFER_STAGING_PREFIX } from "@/lib/storage";
+import { TRANSFER_STAGING_PREFIX } from "@/lib/storage/staging-paths";
 
 /** Name prefix of a WebDAV PUT body while it is being received (`<prefix><uuid>.tmp`). */
 export const WEBDAV_PUT_STAGING_PREFIX = "webdav-put-";

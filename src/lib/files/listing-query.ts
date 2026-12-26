@@ -1,9 +1,5 @@
-import {
-  noRecycledAncestorForNodes,
-  readableStorageScopeSql,
-  storageStagingPathRegex,
-  type ReadableStorageScope,
-} from "@/lib/storage";
+import { noRecycledAncestorForNodes, readableStorageScopeSql, type ReadableStorageScope } from "@/lib/storage";
+import { storageStagingPathRegex } from "@/lib/storage/staging-paths";
 import { serializeBigInt } from "@/lib/format/bigint-json";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";

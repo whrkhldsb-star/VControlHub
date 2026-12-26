@@ -2,7 +2,6 @@ import {
   assertNotRecycled,
   getReadableStorageScope,
   indexStorageNodes,
-  isStorageStagingPath,
   noRecycledAncestorSql,
   normalizeStorageRelativePath,
   readableStoragePath,
@@ -12,6 +11,7 @@ import {
   type RecursiveIndexLimits,
   type RecursiveIndexResult,
 } from "@/lib/storage";
+import { isStorageStagingPath } from "@/lib/storage/staging-paths";
 import { classifyMediaKind, guessMimeType } from "@/lib/storage/client";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";

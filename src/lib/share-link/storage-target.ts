@@ -6,15 +6,14 @@ import { readPageCursor } from "@/lib/http/page-cursor";
 import { t } from "@/lib/i18n/service-translations";
 import {
   hasCaseInsensitiveLocalPaths,
-  isStorageStagingPath,
   isWindowsStorageBasePath,
   noRecycledAncestorSql,
   normalizeStorageRelativePath,
-  storageStagingPathRegex,
   syncLocalDirectoryEntries,
   syncSftpDirectoryEntries,
   syncWebDavDirectoryEntries,
 } from "@/lib/storage";
+import { isStorageStagingPath, storageStagingPathRegex } from "@/lib/storage/staging-paths";
 import { findStorageDriverCapabilities, storageDirectoryListing } from "@/lib/storage/client";
 import { usesWindowsOpenSsh, type StorageSshCredentialNode } from "@/lib/ssh/sftp-credentials";
 
