@@ -121,45 +121,33 @@ export type TouchGestures = {
   dispose(): void;
 };
 
-export function createTouchGestures(
-  output: GestureOutput,
-  mode: () => TouchMode,
-  options: { clock?: GestureClock; tuning?: Partial<GestureTuning> } = {},
-): TouchGestures {
-  const clock = options.clock ?? systemClock;
-  const tune: GestureTuning = { ...DEFAULT_TUNING, ...options.tuning };
+type GestureContext = {
+  output: GestureOutput;
+  mode: () => TouchMode;
+  clock: GestureClock;
+  tune: GestureTuning;
+};
 
-  let phase: "idle" | "one" | "two" | "ignore" = "idle";
+const find = (touches: readonly TouchPoint[], id: number) => touches.find(point => point.id === id);
+
+function click(output: GestureOutput, which: "left" | "right") {
+  output.button(which, true);
+  output.button(which, false);
+}
+
+function oneFingerGestures({ output, mode, clock, tune }: GestureContext) {
   let one: One | null = null;
-  let two: Two | null = null;
   /** When the last tap of one finger was released (for double click and tap-and-drag). */
   let lastTapAt = -Infinity;
-  /** When the last tap of two fingers was released (for right drag). */
-  let lastTwoTapAt = -Infinity;
 
-  const find = (touches: readonly TouchPoint[], id: number) => touches.find(point => point.id === id);
-
-  const releaseOne = () => {
+  const release = () => {
     if (!one) return;
     clock.clearTimeout(one.holdTimer);
     if (one.leftDown) output.button("left", false);
     one = null;
   };
 
-  const releaseTwo = () => {
-    if (!two) return;
-    if (two.rightDown) output.button("right", false);
-    two = null;
-  };
-
-  const click = (which: "left" | "right") => {
-    output.button(which, true);
-    output.button(which, false);
-  };
-
-  // ── one finger ──────────────────────────────────────────────────────────
-
-  const beginOne = (point: TouchPoint) => {
+  const begin = (point: TouchPoint) => {
     const now = clock.now();
     const state: One = {
       id: point.id,
@@ -174,7 +162,6 @@ export function createTouchGestures(
       holdTimer: undefined,
     };
     one = state;
-    phase = "one";
     if (mode() === "direct") {
       // The finger is the pointer: it hovers where it lands.
       output.pointerMoveTo(point.x, point.y);
@@ -198,7 +185,7 @@ export function createTouchGestures(
     }, tune.holdMs);
   };
 
-  const moveOne = (touches: readonly TouchPoint[]) => {
+  const move = (touches: readonly TouchPoint[]) => {
     const state = one;
     if (!state) return;
     const point = find(touches, state.id);
@@ -227,7 +214,7 @@ export function createTouchGestures(
     state.lastY = point.y;
   };
 
-  const endOne = () => {
+  const end = () => {
     const state = one;
     if (!state) return;
     const duration = clock.now() - state.startedAt;
@@ -240,11 +227,11 @@ export function createTouchGestures(
     } else if (!state.moved && state.held && mode() === "direct") {
       // Tap and hold, then release: a right click where the finger is.
       output.pointerMoveTo(state.lastX, state.lastY);
-      click("right");
+      click(output, "right");
       lastTapAt = -Infinity;
     } else if (!state.moved && duration <= tune.tapMs) {
       if (mode() === "direct") output.pointerMoveTo(state.lastX, state.lastY);
-      click("left");
+      click(output, "left");
       lastTapAt = clock.now();
     } else {
       lastTapAt = -Infinity;
@@ -252,11 +239,27 @@ export function createTouchGestures(
     one = null;
   };
 
-  // ── two fingers ─────────────────────────────────────────────────────────
+  return {
+    begin, move, end, release,
+    current: () => one,
+    clearTap: () => { lastTapAt = -Infinity; },
+  };
+}
+
+function twoFingerGestures({ output, mode, clock, tune }: GestureContext) {
+  let two: Two | null = null;
+  /** When the last tap of two fingers was released (for right drag). */
+  let lastTwoTapAt = -Infinity;
+
+  const release = () => {
+    if (!two) return;
+    if (two.rightDown) output.button("right", false);
+    two = null;
+  };
 
   const centre = (a: TouchPoint, b: TouchPoint) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 
-  const beginTwo = (a: TouchPoint, b: TouchPoint, startedAt: number) => {
+  const begin = (a: TouchPoint, b: TouchPoint, startedAt: number) => {
     const c = centre(a, b);
     const dist = Math.hypot(a.x - b.x, a.y - b.y);
     two = {
@@ -274,7 +277,6 @@ export function createTouchGestures(
       wheelCarry: 0,
       rightDown: false,
     };
-    phase = "two";
     if (mode() === "pointer" && clock.now() - lastTwoTapAt <= tune.doubleTapMs) {
       // Two fingers again right after a two-finger tap: the right button goes down for a drag.
       two.mode = "rightDrag";
@@ -283,7 +285,7 @@ export function createTouchGestures(
     }
   };
 
-  const moveTwo = (touches: readonly TouchPoint[]) => {
+  const move = (touches: readonly TouchPoint[]) => {
     const state = two;
     if (!state) return;
     const a = find(touches, state.a), b = find(touches, state.b);
@@ -322,7 +324,7 @@ export function createTouchGestures(
   };
 
   /** A finger of the pair came up. */
-  const endTwo = () => {
+  const end = () => {
     const state = two;
     if (!state) return;
     const duration = clock.now() - state.startedAt;
@@ -333,22 +335,38 @@ export function createTouchGestures(
       lastTwoTapAt = state.moved ? -Infinity : clock.now();
     } else if (!state.moved && duration <= tune.twoFingerTapMs) {
       if (mode() === "direct") output.pointerMoveTo(state.lastCx, state.lastCy);
-      click("right");
+      click(output, "right");
       lastTwoTapAt = clock.now();
     } else {
       lastTwoTapAt = -Infinity;
     }
     two = null;
-    lastTapAt = -Infinity;
   };
 
-  // ── entry points ────────────────────────────────────────────────────────
+  return {
+    begin, move, end, release,
+    clearTap: () => { lastTwoTapAt = -Infinity; },
+  };
+}
+
+export function createTouchGestures(
+  output: GestureOutput,
+  mode: () => TouchMode,
+  options: { clock?: GestureClock; tuning?: Partial<GestureTuning> } = {},
+): TouchGestures {
+  const clock = options.clock ?? systemClock;
+  const tune: GestureTuning = { ...DEFAULT_TUNING, ...options.tuning };
+
+  let phase: "idle" | "one" | "two" | "ignore" = "idle";
+  const context = { mode, output, clock, tune };
+  const single = oneFingerGestures(context);
+  const pair = twoFingerGestures(context);
 
   const cancel = () => {
-    releaseOne();
-    releaseTwo();
-    lastTapAt = -Infinity;
-    lastTwoTapAt = -Infinity;
+    single.release();
+    pair.release();
+    single.clearTap();
+    pair.clearTap();
     phase = "idle";
   };
 
@@ -358,46 +376,52 @@ export function createTouchGestures(
       // A single finger down while a gesture is still open: its end was never seen.
       if (touches.length === 1 && phase !== "idle") cancel();
       if (phase === "idle" && touches.length === 1) {
-        beginOne(touches[0]!);
+        phase = "one";
+        single.begin(touches[0]!);
         return;
       }
+      const one = single.current();
       if (phase === "one" && touches.length === 2 && one) {
         // The second finger joined: a two-finger gesture, timed from the first one's touch.
         const startedAt = one.startedAt;
         const first = find(touches, one.id);
-        const other = touches.find(point => point.id !== one!.id);
+        const other = touches.find(point => point.id !== one.id);
         // A drag already under way (button down) ends: two fingers mean something else.
-        releaseOne();
-        if (first && other) beginTwo(first, other, startedAt);
-        else phase = "ignore";
+        single.release();
+        if (first && other) {
+          phase = "two";
+          pair.begin(first, other, startedAt);
+        } else phase = "ignore";
         return;
       }
       if (phase === "idle" && touches.length === 2) {
-        beginTwo(touches[0]!, touches[1]!, clock.now());
+        phase = "two";
+        pair.begin(touches[0]!, touches[1]!, clock.now());
         return;
       }
       // Three fingers or a stray start: wait for everything to lift.
-      releaseOne();
-      releaseTwo();
+      single.release();
+      pair.release();
       phase = "ignore";
     },
 
     move(touches) {
-      if (phase === "one") moveOne(touches);
-      else if (phase === "two") moveTwo(touches);
+      if (phase === "one") single.move(touches);
+      else if (phase === "two") pair.move(touches);
     },
 
     end(touches) {
       if (phase === "one") {
         if (touches.length === 0) {
-          endOne();
+          single.end();
           phase = "idle";
         }
         return;
       }
       if (phase === "two") {
         // The first finger up ends the gesture; the other must not turn into a drag.
-        endTwo();
+        pair.end();
+        single.clearTap();
         phase = touches.length === 0 ? "idle" : "ignore";
         return;
       }
