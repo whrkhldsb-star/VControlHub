@@ -1,6 +1,6 @@
 import { counterDto, trafficBytes, type CounterDto } from "@/lib/monitoring/counters";
-import { sampledEndpoint, type ServerMetrics } from "@/lib/monitoring";
-import { SSH_ENDPOINT_IDENTITY_SELECT, type SshEndpointIdentity } from "@/lib/ssh/server-connection-select";
+import { sampledEndpoint, type HealthEndpoint, type ServerMetrics } from "@/lib/monitoring";
+import { SSH_ENDPOINT_IDENTITY_SELECT } from "@/lib/ssh/server-connection-select";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import type { SamplingClaim } from "@/lib/monitoring/sampling-claim";
 /**
@@ -97,22 +97,182 @@ export async function sumTrafficSince(serverIds: string[], since: Date): Promise
   return new Map(rows.map((row) => [row.serverId, { rx: counterDto(BigInt(row.rx)), tx: counterDto(BigInt(row.tx)), firstSampleAt: row.first_sample_at }]));
 }
 
+type CollectionOptions = { persistTraffic?: boolean; claim?: SamplingClaim; serverWhere?: Prisma.ServerWhereInput };
+type HealthServer = HealthEndpoint & {
+  id: string;
+  origin: string;
+  name: string;
+  agentLastSeenAt: Date | null;
+  operatingSystem: string;
+};
+
+async function collectServerHealth(server: HealthServer, endpoint: HealthEndpoint, options: CollectionOptions) {
+  options.claim?.signal.throwIfAborted();
+  if (!server.enabled) {
+    return {
+      serverId: server.id,
+      serverName: server.name,
+      host: server.host,
+      enabled: false,
+      status: "offline" as const,
+      lastCheck: new Date().toISOString(),
+    };
+  }
+
+  // Lightweight TCP probe before the heavy SSH pull. A failed
+  // probe means the host is unreachable on the network — mark offline
+  // with a clear "网络不可达" reason instead of the generic SSH error.
+  const probe = await probeBeforeSample(server);
+  const { probeStatus } = probe;
+  if (!probe.ok) {
+    return {
+      serverId: server.id,
+      serverName: server.name,
+      host: server.host,
+      enabled: true,
+      status: "offline" as const,
+      lastCheck: new Date().toISOString(),
+      probeStatus,
+      error: `Network unreachable: ${probe.error ?? "unknown reason"}`,
+      errorKind: "network" as const,
+      errorDetail: probe.error ?? undefined,
+    };
+  }
+
+  // A Windows server without the agent has no metrics channel, so the
+  // probe is its whole check. It used to fall through to a collection that
+  // can only fail: a reachable server in daily use read as a warning here,
+  // offline on the status board and 0% uptime every day.
+  if (server.operatingSystem === "WINDOWS" && server.managementMode === "DIRECT") {
+    return {
+      serverId: server.id,
+      serverName: server.name,
+      host: server.host,
+      enabled: true,
+      status: "healthy" as const,
+      lastCheck: new Date().toISOString(),
+      latencyMs: probe.latencyMs,
+      probeStatus,
+      metricsUnavailable: true,
+    };
+  }
+
+  try {
+    const result = await collectServerMetrics(server.id, options.claim?.signal, endpoint);
+    options.claim?.signal.throwIfAborted();
+    if ("error" in result && result.connected) {
+      // The login works and the script ran: a reduced or foreign system without readings, not one out of reach.
+      return {
+        serverId: server.id,
+        serverName: server.name,
+        host: server.host,
+        enabled: true,
+        status: "warning" as const,
+        lastCheck: new Date().toISOString(),
+        latencyMs: probe.latencyMs,
+        probeStatus,
+        error: result.error,
+      };
+    }
+    if ("error" in result) {
+      // TCP succeeded but SSH failed — host is up, but the daemon
+      // is hung / misconfigured / refusing our key. Mark warning
+      // (not offline) so dashboards show a yellow chip rather than
+      // the red "host down" chip.
+      const rtt = probe.latencyMs;
+      return {
+        serverId: server.id,
+        serverName: server.name,
+        host: server.host,
+        enabled: true,
+        status: "warning" as const,
+        lastCheck: new Date().toISOString(),
+        latencyMs: rtt,
+        probeStatus,
+        error: `SSH unreachable (host online, RTT ${rtt ?? "?"}ms): ${result.error}`,
+        errorKind: "ssh" as const,
+        errorDetail: result.error,
+      };
+    }
+    const metrics = result as ServerMetrics;
+    // Durable per-server traffic snapshots are the periodic sampler's job:
+    // the traffic-sampling worker samples the local NIC and delegates remote
+    // counters to "the health collector ... per interval" (see its docstring).
+    // But collectAllHealth is *also* invoked on every /api/health dashboard
+    // poll and every alert evaluation — many times a minute. Writing a
+    // TrafficSnapshot row on each of those amplified the table far past the
+    // intended 5-min cadence, skewed the stored rxRateBps/txRateBps (computed
+    // over the few-second gap between two polls rather than the sample
+    // interval), and flooded the monthly rollup. Only the sampling worker
+    // opts in via persistTraffic.
+    if (options.persistTraffic) {
+      await persistServerTrafficFromMetrics(server.id, metrics, options.claim, endpoint).catch((error) => {
+        if (error instanceof LeaseLostError) throw error;
+      });
+      options.claim?.signal.throwIfAborted();
+    }
+    const health = evaluateHealth(metrics);
+    // Size labels from the same (fullest) partition as diskMax, never "/"
+    // sizes beside another mount's percentage.
+    const labelDisk = fullestDisk(metrics.disk);
+    const totalNetRx = metrics.network.reduce((sum, nic) => sum + trafficBytes(nic.rxBytes), BigInt(0));
+    const totalNetTx = metrics.network.reduce((sum, nic) => sum + trafficBytes(nic.txBytes), BigInt(0));
+    const sampledAtMs = Date.parse(metrics.timestamp);
+    const rates = metrics.network.length ? networkRatesKbps(JSON.stringify([server.id, endpoint]), totalNetRx, totalNetTx, Number.isFinite(sampledAtMs) ? sampledAtMs : Date.now()) : {};
+    return {
+      serverId: server.id,
+      serverName: server.name,
+      host: server.host,
+      enabled: true,
+      status: health,
+      cpu: metrics.cpu.usagePercent ?? undefined,
+      mem: metrics.memory.usagePercent,
+      memUsedMb: metrics.memory.usedMb,
+      memTotalMb: metrics.memory.totalMb,
+      diskMax: labelDisk?.usagePercent,
+      diskUsedLabel: labelDisk?.usedGb,
+      diskTotalLabel: labelDisk?.totalGb,
+      loadAvg1m: metrics.cpu.loadAvg?.[0],
+      networkInKbps: rates.inKbps,
+      networkOutKbps: rates.outKbps,
+      networkRxBytes: metrics.network.length ? counterDto(totalNetRx) : undefined,
+      networkTxBytes: metrics.network.length ? counterDto(totalNetTx) : undefined,
+      swapUsagePercent: metrics.swapUsagePercent,
+      uptime: metrics.uptime,
+      uptimeSeconds: parseUptimeSeconds(metrics.uptime) ?? undefined,
+      lastCheck: metrics.timestamp,
+      latencyMs: probe.latencyMs,
+      probeStatus,
+      metrics,
+    };
+  } catch (err) {
+    options.claim?.signal.throwIfAborted();
+    if (err instanceof LeaseLostError) throw err;
+    // The TCP probe succeeded but collectServerMetrics threw before
+    // returning — treat that as a host-up-but-collect-failed warning
+    // (same shape as the "error" branch above).
+    const rtt = probe.latencyMs;
+    return {
+      serverId: server.id,
+      serverName: server.name,
+      host: server.host,
+      enabled: true,
+      status: "warning" as const,
+      lastCheck: new Date().toISOString(),
+      latencyMs: rtt,
+      probeStatus,
+      error: `Collection failed (host online, RTT ${rtt ?? "?"}ms): ${err instanceof Error ? err.message : String(err)}`,
+      errorKind: "collection" as const,
+      errorDetail: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
 export async function collectAllHealth(
   session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">,
-  options: { persistTraffic?: boolean; claim?: SamplingClaim; serverWhere?: Prisma.ServerWhereInput } = {},
+  options: CollectionOptions = {},
 ): Promise<HealthOverview> {
-  const servers: Array<SshEndpointIdentity & {
-    id: string;
-    origin: string;
-    teamId: string | null;
-    name: string;
-    host: string;
-    port: number;
-    enabled: boolean;
-    managementMode: "DIRECT" | "AGENT";
-    agentLastSeenAt: Date | null;
-    operatingSystem: string;
-  }> = [];
+  const servers: HealthServer[] = [];
   let cursorId: string | undefined;
   for (;;) {
     options.claim?.signal.throwIfAborted();
@@ -137,168 +297,7 @@ export async function collectAllHealth(
     ({ teamId, enabled, host, port, username, hostKeySha256, managementMode, agentTokenHash }));
   // Health checks run in parallel up to a cap — SSH connections can take seconds each
   const limited = createLimiter(HEALTH_CHECK_CONCURRENCY);
-  const checks = servers.map((server, index) => limited(async () => {
-    options.claim?.signal.throwIfAborted();
-    if (!server.enabled) {
-      return {
-        serverId: server.id,
-        serverName: server.name,
-        host: server.host,
-        enabled: false,
-        status: "offline" as const,
-        lastCheck: new Date().toISOString(),
-      };
-    }
-
-    // Lightweight TCP probe before the heavy SSH pull. A failed
-    // probe means the host is unreachable on the network — mark offline
-    // with a clear "网络不可达" reason instead of the generic SSH error.
-    const probe = await probeBeforeSample(server);
-    const { probeStatus } = probe;
-    if (!probe.ok) {
-      return {
-        serverId: server.id,
-        serverName: server.name,
-        host: server.host,
-        enabled: true,
-        status: "offline" as const,
-        lastCheck: new Date().toISOString(),
-        probeStatus,
-        error: `Network unreachable: ${probe.error ?? "unknown reason"}`,
-        errorKind: "network" as const,
-        errorDetail: probe.error ?? undefined,
-      };
-    }
-
-    // A Windows server without the agent has no metrics channel, so the
-    // probe is its whole check. It used to fall through to a collection that
-    // can only fail: a reachable server in daily use read as a warning here,
-    // offline on the status board and 0% uptime every day.
-    if (server.operatingSystem === "WINDOWS" && server.managementMode === "DIRECT") {
-      return {
-        serverId: server.id,
-        serverName: server.name,
-        host: server.host,
-        enabled: true,
-        status: "healthy" as const,
-        lastCheck: new Date().toISOString(),
-        latencyMs: probe.latencyMs,
-        probeStatus,
-        metricsUnavailable: true,
-      };
-    }
-
-    try {
-      const endpoint = endpoints[index]!;
-      const result = await collectServerMetrics(server.id, options.claim?.signal, endpoint);
-      options.claim?.signal.throwIfAborted();
-      if ("error" in result && result.connected) {
-        // The login works and the script ran: a reduced or foreign system without readings, not one out of reach.
-        return {
-          serverId: server.id,
-          serverName: server.name,
-          host: server.host,
-          enabled: true,
-          status: "warning" as const,
-          lastCheck: new Date().toISOString(),
-          latencyMs: probe.latencyMs,
-          probeStatus,
-          error: result.error,
-        };
-      }
-      if ("error" in result) {
-        // TCP succeeded but SSH failed — host is up, but the daemon
-        // is hung / misconfigured / refusing our key. Mark warning
-        // (not offline) so dashboards show a yellow chip rather than
-        // the red "host down" chip.
-        const rtt = probe.latencyMs;
-        return {
-          serverId: server.id,
-          serverName: server.name,
-          host: server.host,
-          enabled: true,
-          status: "warning" as const,
-          lastCheck: new Date().toISOString(),
-          latencyMs: rtt,
-          probeStatus,
-          error: `SSH unreachable (host online, RTT ${rtt ?? "?"}ms): ${result.error}`,
-          errorKind: "ssh" as const,
-          errorDetail: result.error,
-        };
-      }
-      const metrics = result as ServerMetrics;
-      // Durable per-server traffic snapshots are the periodic sampler's job:
-      // the traffic-sampling worker samples the local NIC and delegates remote
-      // counters to "the health collector ... per interval" (see its docstring).
-      // But collectAllHealth is *also* invoked on every /api/health dashboard
-      // poll and every alert evaluation — many times a minute. Writing a
-      // TrafficSnapshot row on each of those amplified the table far past the
-      // intended 5-min cadence, skewed the stored rxRateBps/txRateBps (computed
-      // over the few-second gap between two polls rather than the sample
-      // interval), and flooded the monthly rollup. Only the sampling worker
-      // opts in via persistTraffic.
-      if (options.persistTraffic) {
-        await persistServerTrafficFromMetrics(server.id, metrics, options.claim, endpoint).catch((error) => {
-          if (error instanceof LeaseLostError) throw error;
-        });
-        options.claim?.signal.throwIfAborted();
-      }
-      const health = evaluateHealth(metrics);
-      // Size labels from the same (fullest) partition as diskMax, never "/"
-      // sizes beside another mount's percentage.
-      const labelDisk = fullestDisk(metrics.disk);
-      const totalNetRx = metrics.network.reduce((sum, nic) => sum + trafficBytes(nic.rxBytes), BigInt(0));
-      const totalNetTx = metrics.network.reduce((sum, nic) => sum + trafficBytes(nic.txBytes), BigInt(0));
-      const sampledAtMs = Date.parse(metrics.timestamp);
-      const rates = metrics.network.length ? networkRatesKbps(JSON.stringify([server.id, endpoint]), totalNetRx, totalNetTx, Number.isFinite(sampledAtMs) ? sampledAtMs : Date.now()) : {};
-      return {
-        serverId: server.id,
-        serverName: server.name,
-        host: server.host,
-        enabled: true,
-        status: health,
-        cpu: metrics.cpu.usagePercent ?? undefined,
-        mem: metrics.memory.usagePercent,
-        memUsedMb: metrics.memory.usedMb,
-        memTotalMb: metrics.memory.totalMb,
-        diskMax: labelDisk?.usagePercent,
-        diskUsedLabel: labelDisk?.usedGb,
-        diskTotalLabel: labelDisk?.totalGb,
-        loadAvg1m: metrics.cpu.loadAvg?.[0],
-        networkInKbps: rates.inKbps,
-        networkOutKbps: rates.outKbps,
-        networkRxBytes: metrics.network.length ? counterDto(totalNetRx) : undefined,
-        networkTxBytes: metrics.network.length ? counterDto(totalNetTx) : undefined,
-        swapUsagePercent: metrics.swapUsagePercent,
-        uptime: metrics.uptime,
-        uptimeSeconds: parseUptimeSeconds(metrics.uptime) ?? undefined,
-        lastCheck: metrics.timestamp,
-        latencyMs: probe.latencyMs,
-        probeStatus,
-        metrics,
-      };
-    } catch (err) {
-      options.claim?.signal.throwIfAborted();
-      if (err instanceof LeaseLostError) throw err;
-      // The TCP probe succeeded but collectServerMetrics threw before
-      // returning — treat that as a host-up-but-collect-failed warning
-      // (same shape as the "error" branch above).
-      const rtt = probe.latencyMs;
-      return {
-        serverId: server.id,
-        serverName: server.name,
-        host: server.host,
-        enabled: true,
-        status: "warning" as const,
-        lastCheck: new Date().toISOString(),
-        latencyMs: rtt,
-        probeStatus,
-        error: `Collection failed (host online, RTT ${rtt ?? "?"}ms): ${err instanceof Error ? err.message : String(err)}`,
-        errorKind: "collection" as const,
-        errorDetail: err instanceof Error ? err.message : String(err),
-      };
-    }
-  }));
+  const checks = servers.map((server, index) => limited(() => collectServerHealth(server, endpoints[index]!, options)));
   const settled = await Promise.allSettled(checks);
   for (const result of settled) {
     if (result.status === "rejected" && result.reason instanceof LeaseLostError) throw result.reason;
