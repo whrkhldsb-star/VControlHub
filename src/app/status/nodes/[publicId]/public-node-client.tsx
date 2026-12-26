@@ -31,17 +31,6 @@ import { TimeSeriesChart, type ChartSeries } from "@/components/charts/time-seri
 type T = (key: string, vars?: Record<string, string | number>) => string;
 type Locale = "zh" | "en";
 
-class GoneError extends Error {}
-
-async function getJson<R>(url: string, signal: AbortSignal): Promise<R> {
-  try {
-    return await api.get<R>(url, { signal, cache: "no-store" });
-  } catch (error) {
-    if (error instanceof ApiError && error.status === 404) throw new GoneError("gone");
-    throw error;
-  }
-}
-
 function Tile({ label, value, detail, children }: { label: string; value?: ReactNode; detail?: ReactNode; children?: ReactNode }) {
   return (
     <div data-tile className="flex min-w-0 flex-col p-3">
@@ -181,7 +170,9 @@ export function PublicNodeClient(props: NodeProps) {
   return withdrawn ? <p role="alert">{t("publicStatus.nodeGone")}</p> : <LiveNode {...props} withdraw={setWithdrawn} />;
 }
 
-function LiveNode({ initial, initialRange, boardQuery = DEFAULT_BOARD_QUERY, preview, signedIn, withdraw }: NodeProps & { withdraw: (gone: boolean) => void }) {
+type LiveNodeProps = NodeProps & { withdraw: (gone: boolean) => void };
+
+function usePublicNode({ initial, initialRange, preview, withdraw }: LiveNodeProps) {
   const { t, locale } = useI18n();
   const id = initial.node.id;
   const suffix = preview ? "preview=1" : "";
@@ -194,8 +185,10 @@ function LiveNode({ initial, initialRange, boardQuery = DEFAULT_BOARD_QUERY, pre
   }, []);
 
   const read = useCallback(async <R,>(url: string, signal: AbortSignal) => {
-    try { return await getJson<R>(url, signal); } catch (error) {
-      if (!signal.aborted && error instanceof GoneError) withdraw(true);
+    try {
+      return await api.get<R>(url, { signal, cache: "no-store" });
+    } catch (error) {
+      if (!signal.aborted && error instanceof ApiError && error.status === 404) withdraw(true);
       throw error;
     }
   }, [withdraw]);
@@ -220,6 +213,15 @@ function LiveNode({ initial, initialRange, boardQuery = DEFAULT_BOARD_QUERY, pre
   const m = node.metrics;
   const metrics = detail.site.metrics;
   const history = historyPoll.data?.range === range ? historyPoll.data : null;
+
+  return {
+    t, locale, setField, range, nowMs, detailPoll, detail, refreshedAt, historyPoll, node, m,
+    metrics, history,
+  };
+}
+
+function NodeHistory({ live }: { live: ReturnType<typeof usePublicNode> }) {
+  const { t, locale, setField, range, historyPoll, m, metrics, history } = live;
   // Older samples of a host without a load average hold zeros.
   const hasLoad = Boolean(m.load);
 
@@ -266,13 +268,108 @@ function LiveNode({ initial, initialRange, boardQuery = DEFAULT_BOARD_QUERY, pre
       : [];
     return { resources, load, connections, processes, network, latencySeries, failures, from: Date.parse(history.from), to: Date.parse(history.to) };
   }, [hasLoad, history, metrics, t]);
+  const chartProps = { emptyLabel: t("publicStatus.history.empty"), tableLabel: t("publicStatus.history.table"), timeLabel: t("publicStatus.history.time"), formatX: formatHistoryTick };
 
+  return (
+    <section aria-labelledby="history-title" className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id="history-title" className="ui-title-section">{t("publicStatus.history.title")}</h2>
+        <SegmentedControl
+          ariaLabel={t("publicStatus.history.range")}
+          value={range}
+          onChange={(value) => setField("range", value)}
+          size="sm"
+          options={HISTORY_RANGES.map((value) => ({ value, label: t(`publicStatus.range.${value}`) }))}
+        />
+      </div>
+      {history ? (
+        <>
+          <p className="text-xs text-[var(--text-muted)]">
+            {t("publicStatus.history.meta", {
+              bucket: Math.round(history.bucketSeconds / 60),
+              coverage: history.coveragePercent,
+              samples: history.samples,
+            })}
+            {history.sampleIntervalSeconds ? ` · ${t("publicStatus.history.interval", { minutes: Math.round(history.sampleIntervalSeconds / 6) / 10 })}` : ""}
+            {history.coveragePercent < MIN_SAMPLE_COVERAGE * 100 ? ` · ${t("publicStatus.availability.insufficient")}` : ""}
+          </p>
+          {/* A later refresh that failed: the charts below are the last
+              good ones, which must not pass for current. */}
+          {historyPoll.error ? (
+            <div role="alert" className="flex items-center gap-2 text-sm text-[var(--warning)]">
+              {t("publicStatus.history.refreshFailed")}
+              <ActionButton size="xs" variant="outline" onClick={historyPoll.refresh}>{t("publicStatus.retry")}</ActionButton>
+            </div>
+          ) : null}
+        </>
+      ) : historyPoll.error ? (
+        <div role="alert" className="flex items-center gap-2 text-sm text-[var(--warning)]">
+          {t("publicStatus.history.failed")}
+          <ActionButton size="xs" variant="outline" onClick={historyPoll.refresh}>{t("publicStatus.retry")}</ActionButton>
+        </div>
+      ) : (
+        <p className="text-xs text-[var(--text-muted)]" role="status">{t("publicStatus.history.loading")}</p>
+      )}
+      {charts ? (
+        <div className="grid gap-4 lg:grid-cols-2">
+          {charts.resources.length ? (
+            <ChartCard title={t("publicStatus.history.resources")}>
+              <TimeSeriesChart ariaLabel={t("publicStatus.history.resources")} from={charts.from} to={charts.to} series={charts.resources} yMax={100} formatY={(v) => `${Math.round(v)}%`} {...chartProps} />
+            </ChartCard>
+          ) : null}
+          {metrics.includes("network") && history?.network ? (
+            <ChartCard title={t("publicStatus.history.network")}>
+              <TimeSeriesChart ariaLabel={t("publicStatus.history.network")} from={charts.from} to={charts.to} series={charts.network} formatY={(v) => formatIecRate(v)} {...chartProps} />
+            </ChartCard>
+          ) : null}
+          {metrics.includes("latency") && history?.latency?.measured ? (
+            <ChartCard
+              title={t("publicStatus.history.latency")}
+              note={t("publicStatus.history.latencyStats", { probes: history.latency.probes, failed: history.latency.failed })}
+            >
+              <TimeSeriesChart
+                ariaLabel={t("publicStatus.history.latency")}
+                from={charts.from}
+                to={charts.to}
+                series={charts.latencySeries}
+                markers={charts.failures}
+                markerLabel={t("publicStatus.latency.failedMarker")}
+                formatY={(v) => formatLatency(v)}
+                {...chartProps}
+                height={150}
+              />
+            </ChartCard>
+          ) : null}
+          {charts.load.length ? (
+            <ChartCard title={t("publicStatus.history.load")}>
+              <TimeSeriesChart ariaLabel={t("publicStatus.history.load")} from={charts.from} to={charts.to} series={charts.load} formatY={(v) => v.toFixed(2)} height={150} {...chartProps} />
+            </ChartCard>
+          ) : null}
+          {charts.connections.length ? (
+            <ChartCard title={t("publicStatus.history.connections")}>
+              <TimeSeriesChart ariaLabel={t("publicStatus.history.connections")} from={charts.from} to={charts.to} series={charts.connections} formatY={(v) => String(Math.round(v))} height={150} {...chartProps} />
+            </ChartCard>
+          ) : null}
+          {charts.processes.length ? (
+            <ChartCard title={t("publicStatus.history.processes")}>
+              <TimeSeriesChart ariaLabel={t("publicStatus.history.processes")} from={charts.from} to={charts.to} series={charts.processes} formatY={(v) => String(Math.round(v))} height={150} {...chartProps} />
+            </ChartCard>
+          ) : null}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+function LiveNode(props: LiveNodeProps) {
+  const { boardQuery = DEFAULT_BOARD_QUERY, preview, signedIn } = props;
+  const live = usePublicNode(props);
+  const { t, locale, nowMs, detailPoll, detail, refreshedAt, node, m } = live;
   const backHref = `/status${boardLinkSuffix(boardQuery, preview)}`;
   const quota = m.traffic?.quota ?? null;
   const quotaPercent = nodeQuotaPercent(node);
   const system = systemLine(node, t);
   const price = node.billing?.monthlyPrice !== null && node.billing?.monthlyPrice !== undefined && node.billing.currency ? node.billing : null;
-  const chartProps = { emptyLabel: t("publicStatus.history.empty"), tableLabel: t("publicStatus.history.table"), timeLabel: t("publicStatus.history.time"), formatX: formatHistoryTick };
 
   return (
     <div style={accentStyle(detail.site.accent)} className="flex flex-col gap-5" data-public-node-detail={node.id}>
@@ -384,93 +481,7 @@ function LiveNode({ initial, initialRange, boardQuery = DEFAULT_BOARD_QUERY, pre
 
       <BasicInfo node={node} nowMs={nowMs} locale={locale} t={t} />
 
-      <section aria-labelledby="history-title" className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 id="history-title" className="ui-title-section">{t("publicStatus.history.title")}</h2>
-          <SegmentedControl
-            ariaLabel={t("publicStatus.history.range")}
-            value={range}
-            onChange={(value) => setField("range", value)}
-            size="sm"
-            options={HISTORY_RANGES.map((value) => ({ value, label: t(`publicStatus.range.${value}`) }))}
-          />
-        </div>
-        {history ? (
-          <>
-            <p className="text-xs text-[var(--text-muted)]">
-              {t("publicStatus.history.meta", {
-                bucket: Math.round(history.bucketSeconds / 60),
-                coverage: history.coveragePercent,
-                samples: history.samples,
-              })}
-              {history.sampleIntervalSeconds ? ` · ${t("publicStatus.history.interval", { minutes: Math.round(history.sampleIntervalSeconds / 6) / 10 })}` : ""}
-              {history.coveragePercent < MIN_SAMPLE_COVERAGE * 100 ? ` · ${t("publicStatus.availability.insufficient")}` : ""}
-            </p>
-            {/* A later refresh that failed: the charts below are the last
-                good ones, which must not pass for current. */}
-            {historyPoll.error ? (
-              <div role="alert" className="flex items-center gap-2 text-sm text-[var(--warning)]">
-                {t("publicStatus.history.refreshFailed")}
-                <ActionButton size="xs" variant="outline" onClick={historyPoll.refresh}>{t("publicStatus.retry")}</ActionButton>
-              </div>
-            ) : null}
-          </>
-        ) : historyPoll.error ? (
-          <div role="alert" className="flex items-center gap-2 text-sm text-[var(--warning)]">
-            {t("publicStatus.history.failed")}
-            <ActionButton size="xs" variant="outline" onClick={historyPoll.refresh}>{t("publicStatus.retry")}</ActionButton>
-          </div>
-        ) : (
-          <p className="text-xs text-[var(--text-muted)]" role="status">{t("publicStatus.history.loading")}</p>
-        )}
-        {charts ? (
-          <div className="grid gap-4 lg:grid-cols-2">
-            {charts.resources.length ? (
-              <ChartCard title={t("publicStatus.history.resources")}>
-                <TimeSeriesChart ariaLabel={t("publicStatus.history.resources")} from={charts.from} to={charts.to} series={charts.resources} yMax={100} formatY={(v) => `${Math.round(v)}%`} {...chartProps} />
-              </ChartCard>
-            ) : null}
-            {metrics.includes("network") && history?.network ? (
-              <ChartCard title={t("publicStatus.history.network")}>
-                <TimeSeriesChart ariaLabel={t("publicStatus.history.network")} from={charts.from} to={charts.to} series={charts.network} formatY={(v) => formatIecRate(v)} {...chartProps} />
-              </ChartCard>
-            ) : null}
-            {metrics.includes("latency") && history?.latency?.measured ? (
-              <ChartCard
-                title={t("publicStatus.history.latency")}
-                note={t("publicStatus.history.latencyStats", { probes: history.latency.probes, failed: history.latency.failed })}
-              >
-                <TimeSeriesChart
-                  ariaLabel={t("publicStatus.history.latency")}
-                  from={charts.from}
-                  to={charts.to}
-                  series={charts.latencySeries}
-                  markers={charts.failures}
-                  markerLabel={t("publicStatus.latency.failedMarker")}
-                  formatY={(v) => formatLatency(v)}
-                  {...chartProps}
-                  height={150}
-                />
-              </ChartCard>
-            ) : null}
-            {charts.load.length ? (
-              <ChartCard title={t("publicStatus.history.load")}>
-                <TimeSeriesChart ariaLabel={t("publicStatus.history.load")} from={charts.from} to={charts.to} series={charts.load} formatY={(v) => v.toFixed(2)} height={150} {...chartProps} />
-              </ChartCard>
-            ) : null}
-            {charts.connections.length ? (
-              <ChartCard title={t("publicStatus.history.connections")}>
-                <TimeSeriesChart ariaLabel={t("publicStatus.history.connections")} from={charts.from} to={charts.to} series={charts.connections} formatY={(v) => String(Math.round(v))} height={150} {...chartProps} />
-              </ChartCard>
-            ) : null}
-            {charts.processes.length ? (
-              <ChartCard title={t("publicStatus.history.processes")}>
-                <TimeSeriesChart ariaLabel={t("publicStatus.history.processes")} from={charts.from} to={charts.to} series={charts.processes} formatY={(v) => String(Math.round(v))} height={150} {...chartProps} />
-              </ChartCard>
-            ) : null}
-          </div>
-        ) : null}
-      </section>
+      <NodeHistory live={live} />
 
       {detail.uptimeDays ? (
         <section aria-labelledby="uptime-title" className="flex flex-col gap-2">

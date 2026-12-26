@@ -59,7 +59,9 @@ export function PublicBoardClient(props: BoardProps) {
     : <LiveBoard {...props} withdraw={setClosed} />;
 }
 
-function LiveBoard({ initial, preview, signedIn, canManageBoard = false, withdraw }: BoardProps & { withdraw: (closed: boolean) => void }) {
+type LiveBoardProps = BoardProps & { withdraw: (closed: boolean) => void };
+
+function usePublicBoard({ initial, preview, withdraw }: LiveBoardProps) {
   const { t, locale } = useI18n();
   const fieldId = useId();
   // Start from the query the server rendered: the first render matches its HTML.
@@ -134,6 +136,21 @@ function LiveBoard({ initial, preview, signedIn, canManageBoard = false, withdra
   const lastIndex = Math.min(board.filteredTotal, board.query.page * board.query.pageSize);
   const metricSortable = (key: string) => key === "default" || key === "name" || key === "status" || site.metrics.includes(key);
   const title = site.title || t("publicStatus.defaultTitle");
+
+  return {
+    t, locale, fieldId, patch, query, linkSuffix, searchText, setSearchText, hiddenTiles, searchRef,
+    nowMs, polling, board, refreshedAt, requestedPage, site, view, setView, setHiddenTiles,
+    filtersActive, clearFilters, firstIndex, lastIndex, metricSortable, title,
+  };
+}
+
+function LiveBoard(props: LiveBoardProps) {
+  const { initial, signedIn, canManageBoard = false, preview } = props;
+  const {
+    t, locale, fieldId, patch, query, linkSuffix, searchText, setSearchText, hiddenTiles, searchRef,
+    nowMs, polling, board, refreshedAt, requestedPage, site, view, setView, setHiddenTiles,
+    filtersActive, clearFilters, firstIndex, lastIndex, metricSortable, title,
+  } = usePublicBoard(props);
 
   return (
     <div style={accentStyle(site.accent)} className="flex flex-col gap-5" data-public-board>
