@@ -11,13 +11,14 @@ import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 const { buildAlertFingerprint } = await import("../incidents");
 const { leaveServerOut } = await import("../leave-server-out");
-const { updateAlertRule } = await import("../service");
+const { deleteAlertRule, listAlertRules, updateAlertRule } = await import("../service");
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("a server taken out of an alert rule (PostgreSQL)", () => {
   const prefix = `leave-${randomUUID().slice(0, 8)}`;
   const [team, other] = [`${prefix}-team`, `${prefix}-other`];
   const [busy, calm, foreign] = [`${prefix}-busy`, `${prefix}-calm`, `${prefix}-foreign`];
   const session = { userId: `${prefix}-admin`, roles: ["admin" as const], currentTeamId: team };
+  const all = { ...session, currentTeamId: null };
   const statusOf = async (ruleId: string, serverId: string) =>
     (await prisma.alertIncident.findUniqueOrThrow({ where: { fingerprint: buildAlertFingerprint(ruleId, serverId, "cpu_usage") } })).status;
 
@@ -38,6 +39,27 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("a server ta
     await prisma.server.createMany({ data: [[busy, team], [calm, team], [foreign, other]].map(([id, teamId]) => ({ id: id!, name: id!, teamId, host: "127.0.0.1", port: 1, username: "root", tags: [] })) });
   });
   beforeEach(() => prisma.alertRule.deleteMany({ where: { id: { startsWith: prefix } } }));
+
+  it.each(["serverIds", "excludedServerIds"])("keeps %s inside the rule's customer in the all-customers view", async (field) => {
+    const id = await openRule("scoped", [busy]);
+    await expect(updateAlertRule(id, { [field]: [foreign] }, all)).rejects.toMatchObject({ status: 400 });
+    expect(await listAlertRules(all)).toContainEqual(expect.objectContaining({ id, serverIds: [busy], excludedServerIds: [] }));
+    await expect(updateAlertRule(id, { [field]: [calm] }, all)).resolves.toMatchObject({ [field]: [calm] });
+    await prisma.alertRule.update({ where: { id }, data: { teamId: null } });
+    await expect(updateAlertRule(id, { [field]: [foreign] }, all)).resolves.toMatchObject({ [field]: [foreign] });
+  });
+
+  it("checks existing coverage on edit and delete but allows narrowing a disabled unbound rule", async () => {
+    const userId = prefix + "-operator";
+    const operator = { ...session, userId, roles: ["operator" as const] };
+    await prisma.user.create({ data: { id: userId, username: userId, passwordHash: "unused" } });
+    await prisma.userServerAccess.create({ data: { userId, serverId: busy, canRead: false } });
+    const id = await openRule("restricted", [busy]);
+    await expect(updateAlertRule(id, { serverIds: [calm] }, operator)).rejects.toMatchObject({ status: 400 });
+    await expect(deleteAlertRule(id, operator)).rejects.toMatchObject({ status: 400 });
+    await prisma.alertRule.update({ where: { id }, data: { serverIds: [], enabled: false } });
+    await expect(updateAlertRule(id, { serverIds: [calm] }, operator)).resolves.toMatchObject({ serverIds: [calm] });
+  });
 
   it("leaves it out of a rule for every server, closes its incident alone, and changes nothing the second time", async () => {
     const id = await openRule("every", []);

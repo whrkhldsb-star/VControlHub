@@ -9,7 +9,7 @@ import { sessionHasPermission } from "@/lib/auth/authorization";
 import { assertPlaybookCommandStepsInScope } from "@/lib/playbook/service";
 import type { PlaybookStep } from "@/lib/playbook/types";
 import { PLAYBOOK_RUN_PERMISSION } from "@/lib/playbook/permissions";
-import { isGlobalTeamManager, activeCustomerTeamWhere, serverTeamWhere, teamCreateData, type TeamSession } from "@/lib/auth/team-scope";
+import { isGlobalTeamManager, activeCustomerTeamWhere, seesAllCustomers, serverTeamWhere, teamCreateData, type TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { defaultAlertEscalationMinutes } from "./rule-defaults";
@@ -251,12 +251,14 @@ async function assertRuleChangeInScope(db: Prisma.TransactionClient, current: Ru
     const requiresRun = input.playbookIds !== undefined || (input.enabled ?? current.enabled);
     await assertPlaybookIdsInTeam(db, input.playbookIds ?? current.playbookIds, session, current.teamId, requiresRun);
   }
+  // All customers is the administrator's view. A customer-owned rule still only watches its own servers.
+  const targetScope = session && seesAllCustomers(session) && current.teamId ? { ...session, currentTeamId: current.teamId } : session;
   if (input.serverIds !== undefined) {
-    await assertServerIdsInTeam(input.serverIds, session, db);
+    await assertServerIdsInTeam(input.serverIds, targetScope, db);
   }
   // Only what is added: a server left out earlier may have moved to another customer or be gone since.
   const added = input.excludedServerIds?.filter((id) => !current.excludedServerIds.includes(id)) ?? [];
-  if (added.length) await assertServerIdsInTeam(added, session, db);
+  if (added.length) await assertServerIdsInTeam(added, targetScope, db);
 }
 
 async function updateScopedAlertRule(
