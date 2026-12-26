@@ -82,3 +82,8 @@ next_upstream() {
 web_health_url() {
   printf 'http://%s/login' "$(next_upstream "$1" "$2")"
 }
+
+# Even a listener that accepts connections without replying must release the deployment lock.
+wait_for_web() {
+  curl --retry 15 --retry-delay 2 --retry-connrefused --retry-max-time 30 --max-time 5 -fsS "$(web_health_url "$1" "$2")" >/dev/null
+}

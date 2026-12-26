@@ -14,12 +14,15 @@ function read(rel: string) {
 }
 
 describe("ownership / deploy lock hardening", () => {
-  it("an upgrade keeps the lock inode and hands no environment file to the build", () => {
-    const sh = read("deploy/upgrade.sh");
+  it("both deployment drivers keep the lock inode and hand no environment file to the build", () => {
+    for (const driver of ["install", "upgrade"]) {
+      expect(read(`deploy/${driver}.sh`)).toContain("begin_deployment ");
+    }
+    const sh = read("deploy/lib/release-paths.sh");
     expect(sh).toContain('exec 9>>"${lock}"');
     expect(sh).toContain(': > "${lock}"');
     expect(sh).not.toMatch(/\brm\b[^\n]*\$\{lock\}/);
-    expect(read("deploy/lib/release-paths.sh")).toContain('if is_shared_env_path "${file##*/}"; then continue; fi');
+    expect(sh).toContain('if is_shared_env_path "${file##*/}"; then continue; fi');
   });
 
   it("sandboxes the SSH WebSocket proxy without blocking outbound SSH", () => {

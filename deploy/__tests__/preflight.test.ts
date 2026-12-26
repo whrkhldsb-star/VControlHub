@@ -632,9 +632,14 @@ describeOrSkip("deploy/install.sh", () => {
     expect(script).toContain('"make:build-essential"');
     expect(script).not.toContain('"openssh-client:ssh"');
     expect(script).not.toContain('"build-essential:make"');
-    expect(script.match(/^\s*as_release_builder npm ci --include=dev\s*$/gm)).toHaveLength(1);
-    expect(script).not.toContain("npm ci --omit=dev");
-    expect(script).not.toContain("npm prune --omit=dev");
+    const release = await readFile(path.join(repoRoot, "deploy/lib/release-paths.sh"), "utf8");
+    const upgrade = await readFile(path.join(repoRoot, "deploy/upgrade.sh"), "utf8");
+    expect(release.match(/^\s*as_release_builder npm ci --include=dev\s*$/gm)).toHaveLength(1);
+    for (const driver of [script, upgrade]) {
+      expect(driver).toContain('build_release "${stage_dir}"');
+      expect(driver + release).not.toContain("npm ci --omit=dev");
+      expect(driver + release).not.toContain("npm prune --omit=dev");
+    }
     expect(script).not.toContain("PERSISTED_ENV_FILE");
     expect(script).toContain('source "${QUICK_SERVICE_PATHS_LIB}"');
     expect(script).toContain('/usr/bin/node /usr/local/bin/node /bin/node /opt/node/bin/node');
@@ -1154,13 +1159,14 @@ describeOrSkip("deploy/install.sh", () => {
     }
   });
 
-  it("restarts Caddy when the service is inactive before restarting app services", async () => {
+  it("waits for app readiness before switching the proxy and starts inactive Caddy", async () => {
     const script = await readFile(
       path.resolve(__dirname, "../install.sh"),
       "utf8",
     );
     expect(script).toContain("systemctl is-active --quiet caddy");
     expect(script).toContain("systemctl restart caddy");
+    expect(script).toMatch(/\n\s*restart_services\s+install_proxy\s/);
   });
 
   it("uses Apache instead of installing/restarting Caddy for IP-only installs", async () => {

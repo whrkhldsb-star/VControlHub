@@ -153,15 +153,16 @@ checkout_repo() {
   verify_installed_drivers
   mkdir -p "$(dirname "${APP_DIR}")"
   if [ -d "${APP_DIR}/.git" ]; then
-    log "Updating existing repository in ${APP_DIR}"
-    # The build regenerates the route catalog in place; it must not stop the pull.
-    local catalog_path
-    for catalog_path in src/generated/route-catalog.json docs/route-catalog.json; do
-      git -C "${APP_DIR}" checkout -q -- "${catalog_path}" 2>/dev/null || true
-    done
-    git -C "${APP_DIR}" fetch origin "${BRANCH}" --prune
-    git -C "${APP_DIR}" checkout "${BRANCH}"
-    git -C "${APP_DIR}" pull --ff-only origin "${BRANCH}"
+    # Run the fetched installer without switching the live branch. It prepares
+    # the checkout under its deployment lock, alongside the compiled program.
+    local repo=(git -C "${APP_DIR}") origin expected
+    origin="$("${repo[@]}" remote get-url origin)"
+    expected="$("${repo[@]}" ls-remote --get-url -- "${REPO_URL}")"
+    [[ ${origin} == "${expected}" || ${origin} -ef ${expected} ]] || fail "The installed origin does not match REPO_URL"
+    "${repo[@]}" fetch origin "${BRANCH}" --prune
+    install_commit="$("${repo[@]}" rev-parse --verify 'FETCH_HEAD^{commit}')"
+    fetched_dir="$(mktemp -d)"
+    "${repo[@]}" archive "${install_commit}" deploy | tar -xf - -C "${fetched_dir}"
   elif [ -e "${APP_DIR}" ] && [ "$(find "${APP_DIR}" -mindepth 1 -maxdepth 1 2>/dev/null | head -1)" ]; then
     fail "APP_DIR=${APP_DIR} exists and is not an empty git checkout. Set APP_DIR to an empty/new directory or run deploy/install.sh from an existing source tree."
   else
@@ -176,7 +177,9 @@ require_installed_script() {
   [ -x "${APP_DIR}/${relative_path}" ] || fail "VControlHub is not installed at ${APP_DIR}; missing ${relative_path}. Choose install first."
 }
 
-run_install() {
+run_install() (
+  local fetched_dir="" install_commit=""
+  trap 'if [[ -n ${fetched_dir} ]]; then rm -rf -- "${fetched_dir}"; fi' EXIT
   prompt_config
   ensure_git
   checkout_repo
@@ -190,8 +193,9 @@ run_install() {
   NEXT_PORT="${NEXT_PORT}" \
   SSH_WS_PORT="${SSH_WS_PORT}" \
   REPO_URL="${REPO_URL}" \
-  "${APP_DIR}/deploy/install.sh" "$@"
-}
+  SOURCE_DIR="${fetched_dir:-${APP_DIR}}" INSTALL_BRANCH="${BRANCH}" INSTALL_COMMIT="${install_commit}" \
+  bash "${fetched_dir:-${APP_DIR}}/deploy/install.sh" "$@"
+)
 
 # The subshell keeps the temporary path in scope for EXIT and owns its trap.
 run_update() (

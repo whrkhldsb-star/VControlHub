@@ -417,46 +417,7 @@ install_packages() {
     fi
   fi
 
-  # ── Phase 3: Caddy ───────────────────────────────────────────────
-  if [ "${SKIP_CADDY}" = "1" ]; then
-    log " ○ Caddy: skipped (SKIP_CADDY=1); Apache reverse proxy will be used"
-  elif [ -z "${DOMAIN}" ]; then
-    log " ○ Caddy: skipped (DOMAIN is empty); Apache IP/direct reverse proxy will be used"
-  elif have_cmd caddy; then
-    log " ✓ Caddy already installed: $(caddy version 2>/dev/null || echo 'present')"
-  else
-    # Caddy needs ports 80/443. Another server on port 80 may be serving other
-    # sites: stopping and disabling it silently was a surprise. Fail
-    # with the owner's name unless TAKE_OVER_PORT_80=1 says to take it over.
-    if ss -tlnp 2>/dev/null | grep -q ':80\b'; then
-      local port80_owner
-      port80_owner="$(ss -tlnp 2>/dev/null | grep ':80\b' | head -1 | grep -oP 'users=\(\("\K[^"]+' || true)"
-      if [ -n "${port80_owner}" ]; then
-        if [ "${TAKE_OVER_PORT_80:-0}" = "1" ]; then
-          log "Stopping ${port80_owner} on port 80 to make room for Caddy (TAKE_OVER_PORT_80=1)"
-          systemctl stop "${port80_owner}" 2>/dev/null || true
-          systemctl disable "${port80_owner}" 2>/dev/null || true
-        else
-          fail "Port 80 is used by ${port80_owner}. Stop it yourself, run with TAKE_OVER_PORT_80=1 to let the installer stop and disable it, or install without DOMAIN to use the IP reverse proxy."
-        fi
-      fi
-    fi
-    log " ✗ Caddy missing — installing"
-    apt-get update
-    # Debian 12+ and Ubuntu 23.04+ ship caddy; older releases (Ubuntu 22.04,
-    # Debian 11) need the upstream repository. --batch keeps re-runs from
-    # stopping at gpg's overwrite prompt.
-    if ! apt-cache policy caddy 2>/dev/null | grep -q 'Candidate: [0-9]'; then
-      log "   caddy is not in the distribution repositories — adding the upstream repository"
-      curl -fsSL 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | gpg --batch --yes --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
-      curl -fsSL 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' > /etc/apt/sources.list.d/caddy-stable.list
-      apt-get update
-    fi
-    apt-get install -y caddy
-    log " ✓ Caddy installed: $(caddy version 2>/dev/null || echo 'done')"
-  fi
-
-  # ── Phase 4: PostgreSQL ───────────────────────────────────────────
+  # ── Phase 3: PostgreSQL ───────────────────────────────────────────
   if [ "${SKIP_DB_SETUP}" = "1" ]; then
     log "  ○ PostgreSQL: skipped (SKIP_DB_SETUP=1)"
   elif have_cmd psql; then
@@ -524,58 +485,18 @@ validate_source_target() {
 
 sync_source() {
   log "Syncing application to ${APP_DIR}"
-  local source_real app_real catalog_path cloned=0
+  local source_real app_real target=${1:-${APP_DIR}} cloned=0 rsync_protect=() tar_protect=()
   source_real="$(realpath -m -- "${SOURCE_DIR}")"
   app_real="$(realpath -m -- "${APP_DIR}")"
   if [ -d "${APP_DIR}" ] && [ "${source_real}" = "${app_real}" ]; then
+    protect_installed_paths "${app_real}" "${source_real}"
     warn "SOURCE_DIR and APP_DIR are the same (${APP_DIR}); skipping source sync"
   elif [ -n "${REPO_URL}" ]; then
-    if [ -e "${APP_DIR}/.git" ]; then
-      # A previous build may have regenerated the route catalog in place.
-      for catalog_path in src/generated/route-catalog.json docs/route-catalog.json; do
-        git -C "${APP_DIR}" checkout -q -- "${catalog_path}" 2>/dev/null || true
-      done
-      git -C "${APP_DIR}" pull --ff-only origin
-    else
-      git clone -- "${REPO_URL}" "${APP_DIR}"
-      cloned=1
-    fi
+    if [[ ! ${target} -ef ${APP_DIR} ]]; then copy_git_checkout "${target}"; fi
+    sync_git_checkout "${target}"
+    if [[ ! ${target} -ef ${APP_DIR} ]]; then protect_installed_paths "${app_real}" "${target}"; fi
   else
-    local setting value top configured_file path
-    local -a protected=("${ENV_FILE:-${APP_DIR}/.env.local}" "${RUNTIME_ENV_FILE:-${APP_DIR}/.env.runtime}") rsync_protect=() tar_protect=()
-    for setting in STORAGE_ROOT DOWNLOAD_ROOT BACKUP_DIR ARIA2_RPC_DIR FILE_VERSION_DIR MEDIA_UPLOAD_TMP_DIR MEDIA_THUMB_CACHE_DIR IMAGE_UPLOAD_DIR VCH_STORAGE_ROOT; do
-      for configured_file in "" "${ENV_FILE:-${APP_DIR}/.env.local}" "${RUNTIME_ENV_FILE:-${APP_DIR}/.env.runtime}" \
-          "${APP_DIR}/.env.production.local" "${APP_DIR}/.env.production" "${APP_DIR}/.env"; do
-        value="${!setting:-}"
-        if [[ -n ${configured_file} ]]; then
-          [[ -f ${configured_file} ]] || continue
-          value="$(listen_setting "${configured_file}" "${setting}")"
-        fi
-        [[ -n ${value} ]] || continue
-        if [[ ${setting} == VCH_STORAGE_ROOT ]]; then value="${value%/}/storage/vps-backups"; fi
-        protected+=("${value}")
-      done
-    done
-    for value in "${protected[@]}"; do
-      case "${value}" in
-        *'$'*|*'`'*|*'\'*|'~'*) fail "Cannot resolve persistent path before copying release files" ;;
-      esac
-      [[ ${value} == /* ]] || value="${app_real}/${value}"
-      # Preserve both the configured path and a possible symlink destination.
-      for path in "$(realpath -ms -- "${value}")" "$(realpath -m -- "${value}")"; do
-        [[ ${path} != / && ${path} != "${app_real}" && ${app_real} != "${path}/"* ]] ||
-          fail "Persistent path overlaps the release root"
-        [[ ${path} == "${app_real}/"* ]] || continue
-        top="${path#"${app_real}/"}"; top="${top%%/*}"
-        if is_shared_env_path "${top}"; then continue; fi
-        case "${top}" in storage|tmp|uploads|downloads|backups|logs) continue ;; esac
-        [[ ${top} != *[\*\?\[\]\\]* && ! -e ${source_real}/${top} && ! -L ${source_real}/${top} ]] ||
-          fail "Persistent path overlaps release source: ${top}"
-        [[ ! -L ${app_real}/${top} ]] || fail "Symlinked persistent path requires review: ${top}"
-        rsync_protect+=("--exclude=/${top}")
-        tar_protect+=("--exclude=./${top}")
-      done
-    done
+    protect_installed_paths "${app_real}" "${source_real}"
     # Replace compiled trees together after stopping live services in build_app.
     if have_cmd rsync; then
       # Anchored filters retain runtime data while installing nested source
@@ -583,7 +504,7 @@ sync_source() {
       rsync -a --delete "${rsync_protect[@]}" --include="/${release_env_template}" --exclude="/${local_env_glob}" \
         --exclude /.git --exclude '/node_modules*' --exclude '/.next*' --exclude '/dist*' --exclude /backups --exclude /storage --exclude /tmp --exclude /uploads --exclude /downloads --exclude /logs \
         --exclude /.cache --exclude /.npm --exclude /coverage --exclude /.playwright-output --exclude /.dast-output --exclude /tsconfig.tsbuildinfo \
-        "${SOURCE_DIR}/" "${APP_DIR}/"
+        "${SOURCE_DIR}/" "${target}/"
     else
       warn "rsync not found; falling back to tar-based source sync"
       local env_excludes=()
@@ -591,12 +512,17 @@ sync_source() {
       (cd "${SOURCE_DIR}" && tar \
         --exclude ./.git --exclude './node_modules*' --exclude './.next*' --exclude './dist*' --exclude ./backups --exclude ./storage --exclude ./tmp --exclude ./uploads --exclude ./downloads --exclude ./logs \
         --exclude ./.cache --exclude ./.npm --exclude ./coverage --exclude ./.playwright-output --exclude ./.dast-output --exclude ./tsconfig.tsbuildinfo "${env_excludes[@]}" "${tar_protect[@]}" \
-        -cf - .) | (cd "${APP_DIR}" && tar -xf -)
+        -cf - .) | (cd "${target}" && tar -xf -)
     fi
   fi
   local data_dir
   for data_dir in storage tmp uploads downloads backups logs; do
     [[ ! -L ${app_real}/${data_dir} ]] || fail "Unexpected data directory symlink: ${data_dir}"
+    if [[ ! ${target} -ef ${APP_DIR} && -d ${target}/${data_dir} ]]; then
+      [[ ! -L ${target}/${data_dir} ]] || fail "Unexpected release data symlink: ${data_dir}"
+      rm -f -- "${target}/${data_dir}/.gitkeep"
+      rmdir -- "${target}/${data_dir}" || fail "Release collides with installed data: ${data_dir}"
+    fi
     if [[ ${cloned} == 1 && -d ${app_real}/${data_dir} ]]; then
       # git clone populated tracked placeholders in a previously empty destination.
       record_created_data_dir "${app_real}/${data_dir}" tree
@@ -607,9 +533,64 @@ sync_source() {
   done
 }
 
+protect_installed_paths() {
+  local top paths=()
+  collect_installed_paths "$1" "$2" paths
+  for top in "${paths[@]}"; do
+    rsync_protect+=("--exclude=/${top}")
+    tar_protect+=("--exclude=./${top}")
+  done
+}
+
+copy_git_checkout() {
+  local target=$1 name
+  [[ -d ${APP_DIR}/.git && ! -L ${APP_DIR}/.git ]] || fail "Expected an installed Git checkout"
+  cp -a -- "${APP_DIR}/.git" "${target}/"
+  [[ "$(git -C "${target}" rev-parse --show-toplevel)" -ef ${target} ]] ||
+    fail "The copied Git repository uses an external work tree"
+  # Copy local edits with their source directory, without snapshotting user data.
+  git -C "${APP_DIR}" ls-tree -z --name-only HEAD > "${work}/tracked"
+  while IFS= read -r -d '' name; do
+    case "${name}" in storage|uploads|downloads|backups|logs|tmp|.next|dist|node_modules) continue ;; esac
+    if is_shared_env_path "${name}"; then continue; fi
+    [[ ! -e ${APP_DIR}/${name} ]] || cp -a -- "${APP_DIR}/${name}" "${target}/"
+  done < "${work}/tracked"
+}
+
+sync_git_checkout() {
+  local APP_DIR=$1 catalog_path
+  if [[ -e ${APP_DIR}/.git ]]; then
+    # A previous build may have regenerated the route catalog in place.
+    for catalog_path in src/generated/route-catalog.json docs/route-catalog.json; do
+      git -C "${APP_DIR}" checkout -q -- "${catalog_path}" 2>/dev/null || true
+    done
+    if [[ -n ${INSTALL_COMMIT:-} ]]; then
+      [[ ${INSTALL_COMMIT} =~ ^([a-f0-9]{40}|[a-f0-9]{64})$ ]] || fail "Invalid installer commit"
+      # A single-branch shallow clone can fetch another branch into FETCH_HEAD
+      # without creating its remote-tracking ref. Set it up in the private copy.
+      if ! git -C "${APP_DIR}" rev-parse --verify --quiet "${INSTALL_BRANCH}^{commit}" >/dev/null &&
+         ! git -C "${APP_DIR}" show-ref --verify --quiet "refs/remotes/origin/${INSTALL_BRANCH}"; then
+        git -C "${APP_DIR}" remote set-branches --add origin "${INSTALL_BRANCH}"
+        git -C "${APP_DIR}" update-ref "refs/remotes/origin/${INSTALL_BRANCH}" "${INSTALL_COMMIT}"
+      fi
+      git -C "${APP_DIR}" checkout "${INSTALL_BRANCH}"
+      git -C "${APP_DIR}" merge --ff-only "${INSTALL_COMMIT}"
+      [[ "$(git -C "${APP_DIR}" rev-parse HEAD)" == "${INSTALL_COMMIT}" ]] || fail "Candidate commit mismatch"
+    else
+      git -C "${APP_DIR}" pull --ff-only origin
+    fi
+  else
+    git clone -- "${REPO_URL}" "${APP_DIR}"
+    cloned=1
+  fi
+}
+
 write_env_if_missing() {
   if [ ! -f "${ENV_FILE}" ]; then
-    [ -f "${ENV_TEMPLATE}" ] || ENV_TEMPLATE="${APP_DIR}/.env.example"
+    if [[ ${ENV_TEMPLATE} == "${APP_DIR}/deploy/env.production.example" ]]; then
+      ENV_TEMPLATE="${install_source}/deploy/env.production.example"
+    fi
+    [ -f "${ENV_TEMPLATE}" ] || ENV_TEMPLATE="${install_source}/.env.example"
     [ -f "${ENV_TEMPLATE}" ] || fail "No environment template found at ${ENV_TEMPLATE} or ${APP_DIR}/.env.example"
     log "Creating ${ENV_FILE} from ${ENV_TEMPLATE}"
     cp "${ENV_TEMPLATE}" "${ENV_FILE}"
@@ -981,8 +962,44 @@ setup_postgres() {
   DATABASE_URL="${generated_url}"
 }
 
+prepare_install_candidate() {
+  work="$(mktemp -d "${APP_DIR}/.vch-install.XXXXXXXX")"
+  candidate="${work}/new" old="${work}/old" publishing=() retiring=() runtime_written=0
+  mkdir -- "${candidate}"
+}
+
+save_install_settings() {
+  if [[ -z ${work} ]]; then prepare_install_candidate; fi
+  # Only a reinstall has previous settings to recover. Keep credentials that
+  # were generated for a new database on a fresh installation.
+  if [[ -f ${ENV_FILE} ]]; then
+    cp -a -- "${ENV_FILE}" "${work}/install.saved"
+    if [[ -f ${INSTANCE_STATE_DIR}/database ]]; then
+      cp -a -- "${INSTANCE_STATE_DIR}/database" "${work}/database.saved"
+    fi
+    restore_settings=1
+  fi
+}
+
+retire_replaced_files() {
+  local name
+  if [[ ${SKIP_BUILD} != 1 && -f ${APP_DIR}/prebuilt-manifest.json ]]; then
+    retiring+=(prebuilt-manifest.json)
+  fi
+  if [[ -f ${work}/tracked ]]; then
+    # A Git update may delete or rename a top-level file. Only retire files
+    # known to the previous commit; leave untracked files and user directories.
+    while IFS= read -r -d '' name; do
+      if is_shared_env_path "${name}" || [[ ${name} == prebuilt-manifest.json ]]; then continue; fi
+      if [[ -f ${APP_DIR}/${name} && ! -L ${APP_DIR}/${name} && ! -e ${candidate}/${name} && ! -L ${candidate}/${name} ]]; then
+        retiring+=("${name}")
+      fi
+    done < "${work}/tracked"
+  fi
+  for name in "${retiring[@]}"; do mv -T -- "${APP_DIR}/${name}" "${old}/${name}"; done
+}
+
 build_app() {
-  cd "${APP_DIR}"
   load_install_settings "${ENV_FILE}"
   if [[ ${SKIP_BUILD} != 1 ]]; then
     log "Installing dependencies and building application"
@@ -992,54 +1009,77 @@ build_app() {
       apt-get install -y build-essential python3
     fi
   fi
-  (
-    # The live program runs on while the new one is built (a prebuilt release brings its own). A run
-    # that fails before the new program replaces the old one starts what it stopped again.
-    local stage_dir="" stopped=() unit release=${APP_DIR}
-    [[ ${SKIP_BUILD} != 1 ]] || release=${SOURCE_DIR}
-    trap 'if (( ${#stopped[@]} )); then warn "Installation failed before the new program was in place; starting ${stopped[*]} again"; systemctl start "${stopped[@]}" || warn "Could not start ${stopped[*]}"; fi; cleanup_build_stage "${stage_dir}"' EXIT
-    if [[ ${SKIP_BUILD} != 1 || ${SKIP_DB_SETUP} != 1 ]]; then
-      stage_dir="$(mktemp -d /var/tmp/vch-build.XXXXXXXX)"
-      prepare_release_inputs "${release}" "${stage_dir}"
-      cd "${stage_dir}"
-      unset DATABASE_URL PG_DB_PASSWORD AUTH_SESSION_SECRET ADMIN_INITIAL_PASSWORD SSH_WS_SECRET STORAGE_DIRECT_ACCESS_SECRET ARIA2_RPC_SECRET ENCRYPTION_KEY ENCRYPTION_KEY_PREVIOUS
-    fi
-    if [[ ${SKIP_BUILD} != 1 ]]; then
-      as_release_builder npm ci --include=dev
-      DATABASE_URL="postgresql://build:build@127.0.0.1:5432/build" as_release_builder npm run prisma:generate
-      export VCONTROLHUB_DEPLOY_BUILD=1 VCONTROLHUB_ALLOW_BUILD=1 NEXT_TELEMETRY_DISABLED="${NEXT_TELEMETRY_DISABLED:-1}"
-      with_public_build_env "${APP_DIR}" "${ENV_FILE}" as_release_builder npm run build
-      as_release_builder npm run build:runtime
-      release=${stage_dir} # with the exact dependency tree that generated Prisma Client
-    fi
-    # Stop live consumers before the migration changes their database and the new program replaces theirs.
-    if [ -z "${DESTDIR}" ] && [ "${SKIP_SYSTEMD}" != "1" ] && have_cmd systemctl; then
-      for unit in "${SERVICE_PREFIX}-next.service" "${SERVICE_PREFIX}-worker.service"; do
-        if systemctl list-unit-files "${unit}" >/dev/null 2>&1 && systemctl is-active --quiet "${unit}" 2>/dev/null; then
-          log "Stopping ${unit} before release installation"
-          stopped+=("${unit}")
-          systemctl stop "${unit}" || warn "Could not stop ${unit}"
-        fi
-      done
-    fi
-    if [[ ${SKIP_DB_SETUP} != 1 ]]; then
-      apply_release_migrations "${stage_dir}"
-    fi
-    stopped=() # the old program goes from here on: restart_services starts the new one
-    [[ ${release} -ef ${APP_DIR} ]] || copy_build_artifacts "${release}" "${APP_DIR}"
-  )
-  rm -rf .next/cache
-  install -d -m 750 -o "${APP_USER}" -g "${APP_USER}" .next/cache
-  local file
-  for file in .next/BUILD_ID dist/server.js dist/worker.js dist/ssh-ws-proxy.js; do
-    [[ -s ${file} ]] || fail "Missing release artifact: ${file}"
-  done
+  local release=${install_source}
+  [[ ${SKIP_BUILD} != 1 ]] || release=${SOURCE_DIR}
+  if [[ ${SKIP_BUILD} != 1 || ${SKIP_DB_SETUP} != 1 ]]; then
+    stage_dir="$(mktemp -d /var/tmp/vch-build.XXXXXXXX)"
+    prepare_release_inputs "${release}" "${stage_dir}"
+  fi
+  if [[ ${SKIP_BUILD} != 1 ]]; then
+    VCONTROLHUB_DEPLOY_BUILD=1 build_release "${stage_dir}"
+    release=${stage_dir}
+  fi
 
-  # The SSH gateway runs as a separate DynamicUser. Keep credentials private,
-  # but make bundled runtime code traversable even when invoked with umask 077.
+  # Prepare the entire program before disturbing the running release. Keep the
+  # exact dependency tree that generated Prisma Client and no stale Next cache.
+  copy_build_artifacts "${release}" "${candidate}"
+  verify_build_artifacts "${install_source}" "${candidate}"
+  install -d -m 750 -o "${APP_USER}" -g "${APP_USER}" "${candidate}/.next/cache"
+  # The SSH gateway runs as a separate DynamicUser.
   chmod o+x "${APP_DIR}"
-  chmod -R o+rX "${APP_DIR}/dist" "${APP_DIR}/node_modules" "${APP_DIR}/scripts"
-  chmod o+r "${APP_DIR}/package.json"
+  chmod -R o+rX "${install_source}/scripts"
+  chmod o+r "${install_source}/package.json"
+  if [[ ${SKIP_DB_SETUP} != 1 ]]; then
+    (cd "${stage_dir}" && with_install_env as_release_builder node deploy/check-upgrade-migrations.mjs)
+  fi
+  if [[ -f ${RUNTIME_ENV_FILE} ]]; then cp -a -- "${RUNTIME_ENV_FILE}" "${work}/runtime.saved"; fi
+  if [[ -z ${DESTDIR} && ${SKIP_SYSTEMD} != 1 ]]; then
+    remember_units install
+    save_installed_units /etc/systemd/system
+    quiesce_units
+  else
+    cutover=1
+  fi
+  if [[ ${SKIP_DB_SETUP} != 1 ]]; then
+    apply_release_migrations "${stage_dir}"
+  fi
+
+  # Keep the installation root, mount points and environment files in place.
+  # Only the candidate's top-level entries participate in the switch.
+  local path name
+  mkdir -- "${old}"
+  retire_replaced_files
+  for path in "${candidate}"/* "${candidate}"/.[!.]* "${candidate}"/..?*; do
+    [[ -e ${path} || -L ${path} ]] || continue
+    name=${path##*/}
+    if is_shared_env_path "${name}"; then continue; fi
+    publishing+=("${name}")
+    publish_path "${APP_DIR}/${name}" "${path}" "${old}/${name}"
+  done
+}
+
+restore_release() {
+  local name
+  for name in "${publishing[@]}"; do
+    restore_path "${APP_DIR}/${name}" "${candidate}/${name}" "${old}/${name}" || return 1
+  done
+  for name in "${retiring[@]}"; do
+    if [[ -f ${old}/${name} ]]; then mv -T -- "${old}/${name}" "${APP_DIR}/${name}" || return 1; fi
+  done
+  if (( restore_settings )); then
+    cp -a -- "${work}/install.saved" "${ENV_FILE}" || return 1
+    if [[ -f ${work}/database.saved ]]; then
+      cp -a -- "${work}/database.saved" "${INSTANCE_STATE_DIR}/database" || return 1
+    fi
+  fi
+  if (( runtime_written )); then
+    if [[ -f ${work}/runtime.saved ]]; then
+      cp -a -- "${work}/runtime.saved" "${RUNTIME_ENV_FILE}" || return 1
+    else
+      rm -f -- "${RUNTIME_ENV_FILE}" || return 1
+    fi
+  fi
+  if [[ -d ${old} ]]; then rmdir -- "${old}" || return 1; fi
 }
 
 create_runtime_env_file() {
@@ -1096,6 +1136,46 @@ PY
   fi
 }
 
+install_caddy_package() {
+  if [ "${SKIP_CADDY}" = "1" ]; then
+    log " ○ Caddy: skipped (SKIP_CADDY=1); Apache reverse proxy will be used"
+  elif [ -z "${DOMAIN}" ]; then
+    log " ○ Caddy: skipped (DOMAIN is empty); Apache IP/direct reverse proxy will be used"
+  elif have_cmd caddy; then
+    log " ✓ Caddy already installed: $(caddy version 2>/dev/null || echo 'present')"
+  else
+    # Caddy needs ports 80/443. Another server on port 80 may be serving other
+    # sites: stopping and disabling it silently was a surprise. Fail
+    # with the owner's name unless TAKE_OVER_PORT_80=1 says to take it over.
+    if ss -tlnp 2>/dev/null | grep -q ':80\b'; then
+      local port80_owner
+      port80_owner="$(ss -tlnp 2>/dev/null | grep ':80\b' | head -1 | grep -oP 'users=\(\("\K[^"]+' || true)"
+      if [ -n "${port80_owner}" ]; then
+        if [ "${TAKE_OVER_PORT_80:-0}" = "1" ]; then
+          log "Stopping ${port80_owner} on port 80 to make room for Caddy (TAKE_OVER_PORT_80=1)"
+          stop_proxy_owner "${port80_owner}"
+        else
+          fail "Port 80 is used by ${port80_owner}. Stop it yourself, run with TAKE_OVER_PORT_80=1 to let the installer stop and disable it, or install without DOMAIN to use the IP reverse proxy."
+        fi
+      fi
+    fi
+    log " ✗ Caddy missing — installing"
+    apt-get update
+    # Debian 12+ and Ubuntu 23.04+ ship caddy; older releases (Ubuntu 22.04,
+    # Debian 11) need the upstream repository. --batch keeps re-runs from
+    # stopping at gpg's overwrite prompt.
+    if ! apt-cache policy caddy 2>/dev/null | grep -q 'Candidate: [0-9]'; then
+      log "   caddy is not in the distribution repositories — adding the upstream repository"
+      curl -fsSL 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | gpg --batch --yes --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+      curl -fsSL 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' > /etc/apt/sources.list.d/caddy-stable.list
+      apt-get update
+    fi
+    if [[ ! -e /etc/caddy/Caddyfile && ! -L /etc/caddy/Caddyfile ]]; then TAKE_OVER_CADDYFILE=1; fi
+    apt-get install -y caddy
+    log " ✓ Caddy installed: $(caddy version 2>/dev/null || echo 'done')"
+  fi
+}
+
 install_caddy() {
  [ "${SKIP_CADDY}" = "1" ] && { warn "Skipping Caddy setup"; return; }
  [ -n "${DOMAIN}" ] || { warn "DOMAIN is empty; using Apache IP/direct reverse proxy instead of Caddy"; return; }
@@ -1143,8 +1223,7 @@ install_caddy() {
  if systemctl is-active --quiet "${other_web}" 2>/dev/null; then
  if [ "${TAKE_OVER_PORT_80:-0}" = "1" ]; then
  log "Stopping ${other_web} (Caddy will handle ports 80/443; TAKE_OVER_PORT_80=1)"
- systemctl stop "${other_web}"
- systemctl disable "${other_web}"
+ stop_proxy_owner "${other_web}"
  else
  fail "${other_web} is running and would hold ports 80/443. Stop it yourself or re-run with TAKE_OVER_PORT_80=1."
  fi
@@ -1166,7 +1245,7 @@ install_apache() {
  fi
  log "Installing Apache reverse proxy config"
  if [ -z "${DESTDIR}" ]; then
-  a2enmod proxy proxy_http proxy_wstunnel rewrite headers 2>/dev/null || true
+  a2enmod proxy proxy_http proxy_wstunnel rewrite headers
  fi
 
  # Determine ServerName: use DOMAIN if set, otherwise auto-detect external IP
@@ -1204,9 +1283,9 @@ sed \
  if [ -n "${DESTDIR}" ]; then
   log "Rendered Apache config under ${DESTDIR}; skipping host apache enable/configtest"
  else
-  a2dissite 000-default 2>/dev/null || true
-  a2ensite next-proxy 2>/dev/null || true
-  apache2ctl configtest 2>/dev/null || warn "Apache config test had warnings"
+  if [[ -L /etc/apache2/sites-enabled/000-default.conf ]]; then a2dissite 000-default; fi
+  a2ensite next-proxy
+  apache2ctl configtest
   systemctl enable apache2
  fi
  log "Apache reverse proxy configured for ${server_name} → ${NEXT_HOST}:${NEXT_PORT} + SSH-WS ${SSH_WS_HOST}:${SSH_WS_PORT}"
@@ -1215,10 +1294,37 @@ sed \
 restart_services() {
  [ "${SKIP_RESTART}" = "1" ] && { warn "Skipping service restart"; return; }
  log "Restarting services"
+ started_new=1
+ managed_units=("${core_units[@]}")
  systemctl restart "${SERVICE_PREFIX}-next.service" "${SERVICE_PREFIX}-worker.service" "${SERVICE_PREFIX}-ssh-ws.service"
  if [ -f "/etc/systemd/system/${SERVICE_PREFIX}-aria2.service" ]; then
+  managed_units+=("${SERVICE_PREFIX}-aria2.service")
   systemctl restart "${SERVICE_PREFIX}-aria2.service" || warn "${SERVICE_PREFIX}-aria2.service did not start; magnet/BT relay downloads stay unavailable until it runs (journalctl -u ${SERVICE_PREFIX}-aria2.service)"
  fi
+ if wait_for_web "${APP_DIR}" "${RUNTIME_ENV_FILE}"; then
+ log " ✓ Next.js is responding on port ${NEXT_PORT}"
+ else
+ warn "Next.js did not respond on port ${NEXT_PORT} before the readiness deadline; check logs:"
+ journalctl --no-pager --lines=30 -u "${SERVICE_PREFIX}-next.service" || true
+ fail "Installation failed: Next.js service started but /login never became ready."
+ fi
+ # An active unit or listening TCP port cannot prove that browser SSH works.
+ # Run the dependency-importing probe as APP_USER rather than root.
+ run_ssh_gateway_probe "${APP_DIR}" "${APP_USER:-}" || fail "Installation failed: SSH gateway protocol check failed."
+ local unit
+ for unit in "${core_units[@]}"; do systemctl is-active --quiet "${unit}"; done
+ systemctl --no-pager --lines=20 status "${SERVICE_PREFIX}-next.service" "${SERVICE_PREFIX}-worker.service" "${SERVICE_PREFIX}-ssh-ws.service" || true
+}
+
+install_proxy() {
+  if [[ -z ${DESTDIR} ]]; then
+    save_proxy_state /etc
+    if [[ ${SKIP_PACKAGES} != 1 ]]; then install_caddy_package; fi
+  fi
+  install_caddy
+  install_apache
+  if [[ ${SKIP_RESTART} == 1 || -n ${DESTDIR} ]]; then return 0; fi
+  proxy_restarted=1
   # Restart Caddy with the newly rendered config. `systemctl reload caddy` fails
   # when Caddy is installed/enabled but not currently running (common after a
   # reboot or first install), so try reload only for an active service and fall
@@ -1231,27 +1337,8 @@ restart_services() {
     fi
   fi
   if [ "${SKIP_CADDY}" = "1" ] || [ -z "${DOMAIN}" ]; then
-    systemctl restart apache2 || warn "Apache reverse proxy did not restart cleanly; check: systemctl status apache2"
+    systemctl restart apache2
   fi
-  # Wait for Next.js to be ready (standalone server can take a few seconds)
- local retries=15
- while [ "${retries}" -gt 0 ]; do
- if curl -fsS "$(web_health_url "${APP_DIR}" "${RUNTIME_ENV_FILE}")" >/dev/null 2>&1; then
- log " ✓ Next.js is responding on port ${NEXT_PORT}"
- break
- fi
- retries=$((retries - 1))
- sleep 2
- done
- if [ "${retries}" -eq 0 ]; then
- warn "Next.js did not respond on port ${NEXT_PORT} within 30s; check logs:"
- journalctl --no-pager --lines=30 -u "${SERVICE_PREFIX}-next.service" || true
- fail "Installation failed: Next.js service started but /login never became ready."
- fi
- # An active unit or listening TCP port cannot prove that browser SSH works.
- # Run the dependency-importing probe as APP_USER rather than root.
- run_ssh_gateway_probe "${APP_DIR}" "${APP_USER:-}" || fail "Installation failed: SSH gateway protocol check failed."
- systemctl --no-pager --lines=20 status "${SERVICE_PREFIX}-next.service" "${SERVICE_PREFIX}-worker.service" "${SERVICE_PREFIX}-ssh-ws.service" || true
 }
 
 main() {
@@ -1296,6 +1383,7 @@ main() {
      SOURCE_DIR="$(realpath -- "${SOURCE_DIR}")"
    fi
  fi
+ if (( !render_only )); then begin_deployment "${SERVICE_PREFIX}"; fi
  init_instance_state
  install_packages
  if [[ ${SKIP_BUILD} == 1 && ${render_only} == 0 ]]; then
@@ -1305,23 +1393,36 @@ main() {
  prepare_app_user
  add_app_user_to_docker_group
  prepare_quick_service_storage
- sync_source
- write_env_if_missing
- sync_installer_env_overrides
- auto_generate_env_secrets
- setup_postgres
- validate_env
- if [ -x "${APP_DIR}/deploy/preflight.sh" ]; then
- APP_DIR="${APP_DIR}" ENV_FILE="${ENV_FILE}" NEXT_HOST="${NEXT_HOST}" NEXT_PORT="${NEXT_PORT}" SSH_WS_PORT="${SSH_WS_PORT}" "${APP_DIR}/deploy/preflight.sh"
- fi
+  install_source=${APP_DIR}
+  if (( !render_only )) && [[ ! ${SOURCE_DIR} -ef ${APP_DIR} && ( -e ${APP_DIR}/.git || -f ${APP_DIR}/package.json ) ]]; then
+    prepare_install_candidate
+    install_source=${candidate}
+  fi
+  sync_source "${install_source}"
+  if (( !render_only )); then save_install_settings; fi
+  write_env_if_missing
+  sync_installer_env_overrides
+  auto_generate_env_secrets
+  setup_postgres
+  validate_env
+  if [[ -x ${install_source}/deploy/preflight.sh ]]; then
+    APP_DIR="${APP_DIR}" ENV_FILE="${ENV_FILE}" NEXT_HOST="${NEXT_HOST}" NEXT_PORT="${NEXT_PORT}" SSH_WS_PORT="${SSH_WS_PORT}" "${install_source}/deploy/preflight.sh"
+  fi
   create_runtime_dirs
-  if (( !render_only )); then build_app; fi
+  if (( !render_only )); then
+    build_app
+    runtime_written=1
+  fi
   create_runtime_env_file
   install_systemd
- install_caddy
- install_apache
- restart_services
- log "Done. App directory: ${APP_DIR}"
+  restart_services
+  install_proxy
+  if (( !render_only )); then
+    if [[ -z ${DESTDIR} && ${SKIP_SYSTEMD} != 1 ]]; then enable_installed_units; fi
+    cutover=0 restore_settings=0
+    rm -rf -- "${old}"
+  fi
+  log "Done. App directory: ${APP_DIR}"
 }
 
 main "$@"

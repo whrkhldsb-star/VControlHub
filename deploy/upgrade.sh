@@ -187,7 +187,11 @@ prepare_source() {
   else
     discover_archive_state
     local excludes=(--exclude='./.next*' --exclude='./node_modules*' --exclude='./dist*')
-    if [[ ${SKIP_BUILD:-0} == 1 ]]; then excludes+=(--exclude='./.git'); fi
+    if [[ ${SKIP_BUILD:-0} == 1 ]]; then
+      excludes+=(--exclude='./.git')
+    else
+      excludes+=(--exclude='./prebuilt-manifest.json')
+    fi
     local name
     tar_env_excludes "${source_dir}" excludes
     for name in "${shared[@]}"; do excludes+=("--exclude=./${name}"); done
@@ -222,21 +226,10 @@ prepare_release() {
     prepare_release_inputs "${candidate}" "${stage_dir}"
   fi
   if [[ ${SKIP_BUILD:-0} != 1 ]]; then
-    (
-      cd "${stage_dir}"
-      unset DATABASE_URL PG_DB_PASSWORD AUTH_SESSION_SECRET ADMIN_INITIAL_PASSWORD SSH_WS_SECRET STORAGE_DIRECT_ACCESS_SECRET ARIA2_RPC_SECRET ENCRYPTION_KEY ENCRYPTION_KEY_PREVIOUS
-      as_release_builder npm ci --include=dev
-      DATABASE_URL="postgresql://build:build@127.0.0.1:5432/build" as_release_builder npm run prisma:generate
-      VCONTROLHUB_ALLOW_BUILD=1 NEXT_TELEMETRY_DISABLED=1 with_public_build_env "${APP_DIR}" "${ENV_FILE}" as_release_builder npm run build
-      as_release_builder npm run build:runtime
-      rm -rf -- .next/cache
-      copy_build_artifacts "${stage_dir}" "${candidate}"
-    )
+    NEXT_TELEMETRY_DISABLED=1 build_release "${stage_dir}"
+    copy_build_artifacts "${stage_dir}" "${candidate}"
   fi
-  local file
-  for file in .next/BUILD_ID dist/server.js dist/worker.js dist/ssh-ws-proxy.js; do
-    [[ -s ${candidate}/${file} ]] || fail "Missing release artifact: ${file}"
-  done
+  verify_build_artifacts "${candidate}"
   if [[ ${SKIP_DB_SETUP:-0} != 1 ]]; then
     (cd "${stage_dir}" && with_install_env as_release_builder node deploy/check-upgrade-migrations.mjs)
   fi
@@ -291,25 +284,6 @@ plan_shared_paths() {
   done
 }
 
-remember_units() {
-  local unit state load
-  for unit in "${prefix}-backup.timer" "${core_units[@]}" "${prefix}-aria2.service"; do
-    load="$(systemctl show "${unit}" -p LoadState --value)" || [[ ${load} == not-found ]] || fail "Cannot query ${unit}"
-    case "${load}" in
-      loaded) ;;
-      not-found) [[ ${unit} == "${prefix}-aria2.service" || ${unit} == "${prefix}-backup.timer" ]] && continue ;;
-    esac
-    [[ ${load} == loaded ]] || fail "Cannot determine installed unit: ${unit} (${load})"
-    state="$(systemctl show "${unit}" -p ActiveState --value)"
-    case "${state}" in
-      active) active_units+=("${unit}") ;;
-      inactive|failed) ;;
-      *) fail "Unit ${unit} is in a transitional state: ${state}" ;;
-    esac
-    managed_units+=("${unit}")
-  done
-}
-
 # compat(remove by 2027-06-30): until mid-October the services ran as root, and the file history they began stayed
 # root's: the service's account could not write there, so no history was kept. Only the application writes into it,
 # so what root still owns there goes to that account. Never STORAGE_ROOT or BACKUP_DIR: the owner's own files lie there.
@@ -338,38 +312,12 @@ give_back_file_history() {
 
 restore_release() {
   local name
-  if [[ -d ${old} ]]; then
-    if [[ ! -d ${candidate} ]]; then mv -T -- "${APP_DIR}" "${candidate}" || return 1; fi
-    mv -T -- "${old}" "${APP_DIR}" || return 1
-  fi
+  restore_path "${APP_DIR}" "${candidate}" "${old}" || return 1
   for name in "${persistent[@]}"; do
     if [[ ! -e ${APP_DIR}/${name} && ! -L ${APP_DIR}/${name} ]]; then
       mv -T -- "${candidate}/${name}" "${APP_DIR}/${name}" || return 1
     fi
   done
-}
-
-finish() {
-  local status=$?
-  trap - EXIT
-  trap '' INT TERM HUP
-  cleanup_build_stage "${stage_dir:-}"
-  if (( cutover )); then
-    warn "Upgrade failed. Restoring previous code and service state. Database migrations are retained." \
-      "If a snapshot was taken, use the location reported in the migration log."
-    if (( started_new )) && ! systemctl stop "${managed_units[@]}"; then
-      warn "Could not quiesce the candidate; recovery files retained in ${work}"
-      exit 1
-    fi
-    restore_units || { warn "Unit recovery incomplete; the replaced unit files are in ${work}/units.installed"; exit 1; }
-    restore_release || { warn "Directory recovery incomplete; releases retained in ${work}"; exit 1; }
-    if (( ${#active_units[@]} )); then
-      systemctl start "${active_units[@]}" || { warn "Old code restored; service recovery failed (${active_units[*]})"; exit 1; }
-    fi
-  fi
-  if [[ -n ${work} && ! -d ${old:-} ]]; then rm -rf -- "${work}"; fi
-  : > "${lock}"
-  exit "${status}"
 }
 
 main() {
@@ -380,10 +328,10 @@ main() {
   fi
   # Support both the installed driver with SOURCE_DIR and the unpacked driver
   # with APP_DIR. Never mix a Git fetch with another version's compiled output.
-  if [[ -z ${SOURCE_DIR:-} && -f ${SCRIPT_DIR}/../prebuilt-manifest.json ]]; then
+  if [[ -z ${SOURCE_DIR:-} && ! ${SCRIPT_DIR}/.. -ef ${APP_DIR} && -f ${SCRIPT_DIR}/../prebuilt-manifest.json ]]; then
     SOURCE_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
   fi
-  if [[ -n ${SOURCE_DIR:-} && -f ${SOURCE_DIR}/prebuilt-manifest.json ]]; then SKIP_BUILD=1; fi
+  if [[ -n ${SOURCE_DIR:-} && ! ${SOURCE_DIR} -ef ${APP_DIR} && -f ${SOURCE_DIR}/prebuilt-manifest.json ]]; then SKIP_BUILD=1; fi
   if [[ -z ${DESTDIR:-} ]]; then
     require_maintenance_path "${APP_DIR}"
     require_maintenance_path "${ENV_FILE}"
@@ -408,20 +356,9 @@ main() {
   fi
   prefix="${SERVICE_PREFIX:-${APP_SLUG:-${APP_NAME,,}}}"
   [[ ${prefix} =~ ^[a-zA-Z0-9][a-zA-Z0-9_.@-]*$ ]] || fail "Invalid service prefix"
-  lock="${DEPLOY_LOCK:-/run/lock/vcontrolhub-deploy.lock}"
-  mkdir -p -- "$(dirname "${lock}")"
-  exec 9>>"${lock}"
-  # 75 (try again later) is what callers of the deployment lock look for.
-  flock -n 9 || { warn "Another deployment is running (${lock})"; exit 75; }
-  printf '%s\n' "$$" > "${lock}"
-  work="" stage_dir="" cutover=0 started_new=0 units_written=0
-  core_units=("${prefix}-next.service" "${prefix}-worker.service" "${prefix}-ssh-ws.service")
-  managed_units=() active_units=() persistent=()
+  begin_deployment "${prefix}"
+  persistent=()
   shared=(storage uploads downloads backups logs tmp dist.releases .ssh .config .local .npm .cache)
-  trap finish EXIT
-  trap 'exit 130' INT
-  trap 'exit 143' TERM HUP
-  [[ ! -e ${APP_DIR}/.restore.lock ]] || { warn "An installation restore is in progress or stopped unfinished: ${APP_DIR}/.restore.lock"; exit 75; }
   ensure_runtime_secrets "${RUNTIME_ENV_FILE:-${APP_DIR}/.env.runtime}" "${ENV_FILE}"
   work="$(mktemp -d "$(dirname "${APP_DIR}")/.vch-upgrade.XXXXXXXX")"
   candidate="${work}/new" old="${work}/old"
@@ -429,34 +366,19 @@ main() {
   device="$(stat -c %d "${APP_DIR}")"
   [[ "${device}" == "$(stat -c %d "${work}")" ]] || fail "Release and installation must be on the same filesystem"
   [[ ! -L ${APP_DIR}/dist.releases ]] || fail "Release archive must be a local directory"
-  local setting configured relative top
-  for setting in STORAGE_ROOT DOWNLOAD_ROOT BACKUP_DIR ARIA2_RPC_DIR FILE_VERSION_DIR MEDIA_UPLOAD_TMP_DIR MEDIA_THUMB_CACHE_DIR IMAGE_UPLOAD_DIR VCH_STORAGE_ROOT ENV_FILE RUNTIME_ENV_FILE; do
-    configured="${!setting:-}"
-    [[ ${configured} == "${APP_DIR}/"* ]] || continue
-    relative="${configured#"${APP_DIR}/"}"
-    top="${relative%%/*}"
-    [[ -n ${top} && ${top} != . && ${top} != .. ]] || fail "Invalid installed path in ${setting}"
-    shared+=("${top}")
-  done
+  collect_installed_paths "${APP_DIR}" "${SOURCE_DIR:-${APP_DIR}}" shared
   prepare_release
   plan_shared_paths
-  remember_units
+  remember_units upgrade
   prepare_units
-  if [[ ${SKIP_RESTART:-0} == 1 && ${#active_units[@]} != 0 ]]; then fail "SKIP_RESTART requires stopped services"; fi
-  # Arm recovery before the first stop, which can itself partially succeed.
-  cutover=1
-  if (( ${#active_units[@]} )); then systemctl stop "${active_units[@]}"; fi
-  local backup_state
-  backup_state="$(systemctl show "${prefix}-backup.service" -p ActiveState --value)"
-  [[ ${backup_state} == inactive || ${backup_state} == failed ]] || fail "Backup service is busy"
+  quiesce_units
   give_back_file_history
   if [[ ${SKIP_DB_SETUP:-0} != 1 ]]; then
     apply_release_migrations "${stage_dir}"
   fi
   clear_candidate_env
   for name in "${persistent[@]}"; do mv -T -- "${APP_DIR}/${name}" "${candidate}/${name}"; done
-  mv -T -- "${APP_DIR}" "${old}"
-  mv -T -- "${candidate}" "${APP_DIR}"
+  publish_path "${APP_DIR}" "${candidate}" "${old}"
   install_units
   if [[ ${SKIP_RESTART:-0} != 1 ]]; then
     started_new=1
@@ -464,7 +386,7 @@ main() {
     for unit in "${active_units[@]}"; do
       [[ ${unit} != "${prefix}-aria2.service" ]] || systemctl start "${unit}"
     done
-    curl --retry 15 --retry-delay 2 --retry-connrefused --max-time 5 -fsS "$(web_health_url "${APP_DIR}" "${ENV_FILE}")" >/dev/null
+    wait_for_web "${APP_DIR}" "${ENV_FILE}"
     if [[ ${SKIP_POST_CHECK} != 1 ]]; then
       APP_DIR="${APP_DIR}" ENV_FILE="${ENV_FILE}" SERVICE_PREFIX="${prefix}" CHECK_PUBLIC_URL="${CHECK_PUBLIC_URL}" "${APP_DIR}/deploy/check.sh"
     fi

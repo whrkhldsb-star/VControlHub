@@ -5,11 +5,70 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
+import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const run = promisify(execFile);
+const bash = process.platform === "win32" ? path.join(process.env.ProgramFiles ?? "C:/Program Files", "Git/bin/bash.exe") : "bash";
 
-it.each(["bootstrap", "install"])("%s restores the dirty catalog of an older checkout before pulling", async installer => {
+it("checks out the bootstrap branch and commit in the candidate while the installed Git tree and data stay live", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "vch-bootstrap-install-"));
+  const app = path.join(root, "app");
+  const origin = path.join(root, "origin").replaceAll("\\", "/");
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync("git", ["-C", cwd, "-c", "user.name=fixture", "-c", "user.email=fixture@example.test", ...args], { encoding: "utf8" }).trim();
+  try {
+    await mkdir(path.join(origin, "deploy"), { recursive: true });
+    git(origin, "init", "-q", "-b", "main");
+    await writeFile(path.join(origin, ".gitattributes"), "* text eol=lf\n");
+    await writeFile(path.join(origin, "deploy/install.sh"), "exit 34\n");
+    await writeFile(path.join(origin, "version"), "installed");
+    git(origin, "add", ".");
+    git(origin, "commit", "-qm", "old");
+    const repo = pathToFileURL(origin).href;
+    git(root, "clone", "-q", "--branch", "main", "--depth", "1", repo, "app");
+    await mkdir(path.join(app, "tenant"));
+    await writeFile(path.join(app, "tenant/data"), "live");
+    await writeFile(path.join(app, ".env.local"), "STORAGE_ROOT=./tenant\n");
+    const installer = await readFile("deploy/install.sh", "utf8");
+    const sync = installer.slice(installer.indexOf("sync_source()"), installer.indexOf("write_env_if_missing()"));
+    git(origin, "checkout", "-qb", "next");
+    await writeFile(path.join(origin, "version"), "candidate");
+    await writeFile(path.join(origin, "deploy/install.sh"), [
+      "set -euo pipefail", "APP_USER=fixture", 'source "$LIB/release-paths.sh"', 'source "$LIB/listen-address.sh"',
+      'fail() { echo "$*" >&2; exit 1; }', "log() { :; }", "warn() { :; }", "create_data_dir() { :; }", "chown() { :; }",
+      sync, 'work="$PWD/stage"', 'mkdir -p "$work/new"', 'sync_source "$work/new"',
+      '[[ "$(git -C "$work/new" rev-parse HEAD)" == "$INSTALL_COMMIT" ]]',
+    ].join("\n").replaceAll("\r\n", "\n"));
+    git(origin, "commit", "-qam", "new");
+    const bootstrap = path.resolve("deploy/bootstrap.sh").replaceAll("\\", "/");
+    const harness = [
+      'id() { echo 0; }', 'export APP_DIR="$PWD/app"',
+      'unset ENV_FILE RUNTIME_ENV_FILE STORAGE_ROOT DOWNLOAD_ROOT BACKUP_DIR ARIA2_RPC_DIR FILE_VERSION_DIR',
+      'unset MEDIA_UPLOAD_TMP_DIR MEDIA_THUMB_CACHE_DIR IMAGE_UPLOAD_DIR VCH_STORAGE_ROOT',
+      'source "$1"',
+    ].join("\n");
+    const result = await run(bash, ["-c", harness, "--", bootstrap], {
+      cwd: root, env: {
+        ...process.env, REPO_URL: repo, BRANCH: "next", VCONTROLHUB_ACTION: "install",
+        LIB: path.resolve("deploy/lib").replaceAll("\\", "/"), VCONTROLHUB_ASSUME_DEFAULTS: "1",
+      },
+    });
+    const staged = path.join(root, "stage/new");
+    expect(git(staged, "branch", "--show-current"), result.stderr).toBe("next");
+    expect(git(staged, "rev-parse", "HEAD")).toBe(git(origin, "rev-parse", "HEAD"));
+    expect(await readFile(path.join(staged, "version"), "utf8")).toBe("candidate");
+    expect(existsSync(path.join(staged, "tenant"))).toBe(false);
+    expect(existsSync(path.join(staged, ".env.local"))).toBe(false);
+    expect(git(app, "branch", "--show-current")).toBe("main");
+    expect(await readFile(path.join(app, "version"), "utf8")).toBe("installed");
+    expect(await readFile(path.join(app, "tenant/data"), "utf8")).toBe("live");
+  } finally {
+    await rm(root, { recursive: true, force: true, maxRetries: 3 });
+  }
+}, 30_000);
+
+it("restores the dirty catalog of an older checkout before pulling", async () => {
   const app = await mkdtemp(path.join(os.tmpdir(), "vch-catalog-"));
   try {
     await run("git", ["-C", app, "init", "-q"]);
@@ -18,8 +77,8 @@ it.each(["bootstrap", "install"])("%s restores the dirty catalog of an older che
     await writeFile(catalog, "original");
     await run("git", ["-C", app, "update-index", "--add", "docs/route-catalog.json"]);
     await writeFile(catalog, "regenerated");
-    const script = await readFile(`deploy/${installer}.sh`, "utf8");
-    const restore = script.match(/for catalog_path in [^\n]+; do[\s\S]+?\n\s*done(?=\s+git -C "\$\{APP_DIR\}" (?:fetch|pull))/);
+    const script = await readFile("deploy/install.sh", "utf8");
+    const restore = script.match(/for catalog_path in [^\n]+; do[\s\S]+?\n\s*done/);
     expect(restore).toBeTruthy();
     await run("bash", ["-ec", restore![0]], { cwd: app, env: { ...process.env, APP_DIR: "." } });
     expect(await readFile(catalog, "utf8")).toBe("original");

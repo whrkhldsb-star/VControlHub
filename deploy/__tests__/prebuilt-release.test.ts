@@ -87,12 +87,12 @@ auto_generate_env_secrets() { :; }
 setup_postgres() { :; }
 validate_env() { :; }
 create_runtime_dirs() { :; }
-install() { mkdir -p .next/cache; }
+install() { mkdir -p "\${!#}"; }
 create_runtime_env_file() { :; }
 install_systemd() { :; }
 install_caddy() { :; }
 install_apache() { :; }
-restart_services() { :; }
+restart_services() { [[ "$FAIL_HEALTH" != 1 ]]; }
 main`;
 const upgrade = "source bundle/deploy/upgrade.sh\n" + builder + "main";
 
@@ -191,7 +191,7 @@ it("ships versioned public assumptions and hashes the generated client, runtime 
 it("copies all prebuilt trees and runs the release migration from the staged release on fresh SKIP_BUILD=1", async () => {
   const result = run(install, { SKIP_BUILD: "1" });
   expect(result.code, result.output).toBe(0);
-  expect((await read("calls")).trim().split("\n")).toEqual([migrate]);
+  expect((await read("calls")).trim().split("\n")).toEqual(["deploy/check-upgrade-migrations.mjs", migrate]);
   for (const file of ["dist/server.js", ".next/BUILD_ID", "node_modules/.prisma/client/index.js", "prisma/migrations/001/migration.sql"]) {
     expect(await read("app/" + file)).toBe("candidate");
   }
@@ -201,7 +201,37 @@ it("copies all prebuilt trees and runs the release migration from the staged rel
 it("honors SKIP_SEED independently of --prebuilt", async () => {
   const result = run(install + " --prebuilt", { SKIP_SEED: "1" });
   expect(result.code, result.output).toBe(0);
-  expect((await read("calls")).trim().split("\n")).toEqual(["scripts/release-migrate.mjs --pre-migrate-backup --backup-dir $APP_DIR/backups"]);
+  expect((await read("calls")).trim().split("\n")).toEqual(["deploy/check-upgrade-migrations.mjs", "scripts/release-migrate.mjs --pre-migrate-backup --backup-dir $APP_DIR/backups"]);
+}, 30_000);
+
+it("installs an archive in place without consuming its source trees", async () => {
+  const result = run(install.replace("source bundle/deploy/install.sh", [
+    'export APP_DIR="$PWD/bundle" ENV_FILE="$PWD/bundle/.env.local"', "source bundle/deploy/install.sh",
+  ].join("\n")));
+  expect(result.code, result.output).toBe(0);
+  for (const file of ["package.json", ".next/BUILD_ID", "dist/server.js", "scripts/run-tool.mjs", "node_modules/.prisma/client/index.js"]) {
+    expect(await read("bundle/" + file)).toBeTruthy();
+  }
+  expect(await read("bundle/.env.local")).toBe(database);
+}, 30_000);
+
+it("restores source, compiled code and installed data together after a failed reinstall", async () => {
+  await installed();
+  await put("app/package.json", '{"name":"vcontrolhub","version":"old"}');
+  await put("app/deploy/install.sh", "old installer");
+  await put("app/deploy/systemd/vcontrolhub-next.service.example", "old unit template");
+  await put("app/.git/HEAD", "installed checkout");
+  await put("app/scripts/run-tool.mjs", "old tool");
+  const result = run(install, { FAIL_HEALTH: "1" });
+  expect(result.code, result.output).toBe(1);
+  expect(await read("calls")).toContain(migrate);
+  expect(await read("app/deploy/install.sh")).toBe("old installer");
+  expect(await read("app/scripts/run-tool.mjs")).toBe("old tool");
+  expect(await read("app/dist/server.js")).toBe("previous");
+  expect(await read("app/storage/tenant")).toBe("preserved");
+  expect(await read("app/.git/HEAD")).toBe("installed checkout");
+  expect(await read("app/.env.local")).toBe(installedEnv);
+  expect(await readdir(path.join(root, "app"))).not.toContain("prebuilt-manifest.json");
 }, 30_000);
 
 async function installed() {
@@ -257,6 +287,18 @@ it("rejects changed migration SQL before stopping services", async () => {
   const result = run(upgrade);
   expect(result.code).not.toBe(0);
   expect(result.output).toContain("SHA-256 mismatch: prisma/migrations/001/migration.sql");
+  expect(await read("calls")).toBe("");
+});
+
+it("rejects release data colliding with an installed relative path before stopping services", async () => {
+  await installed();
+  await put("app/.env.local", installedEnv + "STORAGE_ROOT=./tenant\n");
+  await put("app/tenant/body", "preserved");
+  await put("bundle/tenant/body", "packaged");
+  const result = run(upgrade);
+  expect(result.code).not.toBe(0);
+  expect(result.output).toContain("Persistent path overlaps release source: tenant");
+  expect(await read("app/tenant/body")).toBe("preserved");
   expect(await read("calls")).toBe("");
 });
 

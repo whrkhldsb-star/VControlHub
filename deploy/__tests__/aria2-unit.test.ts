@@ -79,6 +79,6 @@ describeLinux("confined aria2 relay unit", () => {
     const render = await readFile(path.join(process.cwd(), "deploy/lib/render-host.sh"), "utf8");
     expect(render).toContain("for svc in next worker ssh-ws aria2; do");
     expect(install).toContain("set_env_var ARIA2_MANAGED_EXTERNALLY 1");
-    expect(render).toMatch(/enable_units\+=\("\$\{SERVICE_PREFIX\}-aria2\.service"\)/);
+    expect(render).toContain('enable_units+=("${prefix}-aria2.service")');
   });
 });

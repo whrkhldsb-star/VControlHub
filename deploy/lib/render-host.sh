@@ -141,6 +141,84 @@ render_units() {
   done
 }
 
+# Package installation may itself start the proxy. Take the snapshot before
+# apt or the installer can switch ports, site links or service enablement.
+save_proxy_state() {
+  proxy_root=$1 proxy_service=caddy proxy_restarted=0
+  proxy_stopped=() proxy_disabled=() proxy_files=(caddy/Caddyfile)
+  if [[ ${SKIP_CADDY} == 1 || -z ${DOMAIN} ]]; then
+    proxy_service=apache2
+    proxy_files=(apache2/sites-available/next-proxy.conf apache2/sites-enabled/{000-default,next-proxy}.conf)
+    local module
+    for module in proxy proxy_http proxy_wstunnel rewrite headers; do
+      proxy_files+=("apache2/mods-enabled/${module}.load" "apache2/mods-enabled/${module}.conf")
+    done
+  fi
+  proxy_active=0 proxy_enabled=0
+  if systemctl is-active --quiet "${proxy_service}"; then proxy_active=1; fi
+  if systemctl is-enabled --quiet "${proxy_service}"; then proxy_enabled=1; fi
+  local file
+  for file in "${proxy_files[@]}"; do
+    if [[ -e ${proxy_root}/${file} || -L ${proxy_root}/${file} ]]; then
+      mkdir -p -- "${work}/proxy/${file%/*}"
+      cp -a -- "${proxy_root}/${file}" "${work}/proxy/${file}"
+    fi
+  done
+  proxy_saved=1
+}
+
+stop_proxy_owner() {
+  proxy_stopped+=("$1")
+  systemctl stop "$1"
+  if systemctl is-enabled --quiet "$1"; then
+    proxy_disabled+=("$1")
+    systemctl disable "$1"
+  fi
+}
+
+restore_proxy() {
+  local file failed=0
+  if (( !proxy_active )) && systemctl is-active --quiet "${proxy_service}"; then
+    systemctl stop "${proxy_service}" || failed=1
+  fi
+  for file in "${proxy_files[@]}"; do
+    if [[ -e ${work}/proxy/${file} || -L ${work}/proxy/${file} ]]; then
+      cp -a --remove-destination -- "${work}/proxy/${file}" "${proxy_root}/${file}" || failed=1
+    else
+      rm -f -- "${proxy_root}/${file}" || failed=1
+    fi
+  done
+  if (( !proxy_enabled )) && systemctl is-enabled --quiet "${proxy_service}"; then
+    systemctl disable "${proxy_service}" || failed=1
+  fi
+  if (( proxy_active && proxy_restarted )); then systemctl reload-or-restart "${proxy_service}" || failed=1; fi
+  if (( ${#proxy_disabled[@]} )); then systemctl enable "${proxy_disabled[@]}" || failed=1; fi
+  if (( ${#proxy_stopped[@]} )); then systemctl start "${proxy_stopped[@]}" || failed=1; fi
+  return "${failed}"
+}
+
+# Keep the installer's previous unit files through the readiness checks. Reuse
+# the upgrader's recovery path for both replacements and newly added units.
+save_installed_units() {
+  units_dir=$1 units_added=() units_saved=() units_disabled=()
+  local name saved="${work}/units.installed" dropin="${prefix}-next.service.d/10-workers.conf"
+  mkdir -- "${saved}"
+  for name in "${core_units[@]}" "${prefix}-aria2.service" "${prefix}-backup.service" "${prefix}-backup.timer"; do
+    [[ ! -L ${units_dir}/${name} ]] || fail "Refusing to replace a symlinked unit: ${name}"
+    if [[ -f ${units_dir}/${name} ]]; then
+      cp -a -- "${units_dir}/${name}" "${saved}/"
+      units_saved+=("${name}")
+    else
+      units_added+=("${name}")
+    fi
+  done
+  if [[ -f ${units_dir}/${dropin} && ! -L ${units_dir}/${dropin} ]]; then
+    mkdir -- "${saved}/${dropin%/*}"
+    cp -a -- "${units_dir}/${dropin}" "${saved}/${dropin}"
+    units_saved+=("${dropin}")
+  fi
+}
+
 install_systemd() {
   if [ "${SKIP_SYSTEMD}" = "1" ]; then
     warn "Skipping systemd unit installation"
@@ -174,6 +252,7 @@ install_systemd() {
     done < <(app_data_dirs)
   fi
   mkdir -p "${unit_dir}"
+  if [[ -z ${DESTDIR} ]]; then units_written=1; fi
   for unit in next.service worker.service ssh-ws.service aria2.service backup.service backup.timer; do
     # Remove immutable flag if present (from hardening or previous deployment)
     chattr -i "${unit_dir}/${SERVICE_PREFIX}-${unit}" 2>/dev/null || true
@@ -206,10 +285,20 @@ install_systemd() {
     log "Rendered systemd units under ${DESTDIR}; skipping host systemctl daemon-reload/enable"
   else
     systemctl daemon-reload
-    local enable_units=("${SERVICE_PREFIX}-next.service" "${SERVICE_PREFIX}-worker.service" "${SERVICE_PREFIX}-ssh-ws.service")
-    [ ! -f "/etc/systemd/system/${SERVICE_PREFIX}-aria2.service" ] || enable_units+=("${SERVICE_PREFIX}-aria2.service")
-    systemctl enable "${enable_units[@]}"
-    [ ! -f "/etc/systemd/system/${SERVICE_PREFIX}-backup.timer" ] || systemctl enable --now "${SERVICE_PREFIX}-backup.timer" || warn "could not enable ${SERVICE_PREFIX}-backup.timer"
+  fi
+}
+
+enable_installed_units() {
+  local unit enable_units=("${core_units[@]}") now=(--now)
+  [[ ! -f ${units_dir}/${prefix}-aria2.service ]] || enable_units+=("${prefix}-aria2.service")
+  # One enable invocation can install some of the wants links before failing.
+  for unit in "${enable_units[@]}" "${prefix}-backup.timer"; do
+    if ! systemctl is-enabled --quiet "${unit}"; then units_disabled+=("${unit}"); fi
+  done
+  systemctl enable "${enable_units[@]}"
+  if [[ -f ${units_dir}/${prefix}-backup.timer ]]; then
+    if [[ ${SKIP_RESTART} == 1 ]]; then now=(); fi
+    systemctl enable "${now[@]}" "${prefix}-backup.timer" || warn "Could not enable ${prefix}-backup.timer"
   fi
 }
 
@@ -265,7 +354,7 @@ unexplained_lines() {
 # Before anything stops: renders the units of the new release into the work directory and has systemd check them.
 # A unit systemd refuses ends the upgrade here.
 prepare_units() {
-  units_dir="${SYSTEMD_UNIT_DIR:-/etc/systemd/system}" units_plan=() units_added=() units_saved=() units_note="" units_report=""
+  units_dir="${SYSTEMD_UNIT_DIR:-/etc/systemd/system}" units_plan=() units_added=() units_saved=() units_disabled=() units_note="" units_report=""
   local next="${units_dir}/${prefix}-next.service" runtime_env="${RUNTIME_ENV_FILE:-${APP_DIR}/.env.runtime}"
   local start node_bin installed_env user next_port ssh_ws_port site description systemd_path listed path skip_docker=1
   [[ -f ${next} && ! -L ${next} ]] || { keep_units "there is no unit file ${next}"; return 0; }
@@ -369,9 +458,15 @@ UNIT
 restore_units() {
   (( units_written )) || return 0
   local name
+  for name in "${units_disabled[@]}"; do
+    if systemctl is-enabled --quiet "${name}"; then systemctl disable "${name}" || return 1; fi
+  done
   for name in "${units_added[@]}"; do rm -f -- "${units_dir:?}/${name:?}" || return 1; done
   # File by file: a copy of the saved folder itself would give the unit directory its mode, owner and times.
-  for name in "${units_saved[@]}"; do cp -a -- "${work}/units.installed/${name}" "${units_dir}/${name}" || return 1; done
+  for name in "${units_saved[@]}"; do
+    if [[ ${name} == */* ]]; then mkdir -p -- "${units_dir}/${name%/*}" || return 1; fi
+    cp -a -- "${work}/units.installed/${name}" "${units_dir}/${name}" || return 1
+  done
   systemctl daemon-reload
 }
 

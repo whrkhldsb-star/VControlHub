@@ -69,8 +69,11 @@ describe("installer and container hardening", () => {
     expect(install).toContain('listener_host "${NEXT_HOST}"');
     expect(install).toContain('listener_host "${SSH_WS_HOST}"');
     expect(install).toContain("ProtectHome=true");
-    expect(install).toContain("IMAGE_UPLOAD_DIR");
-    expect(install).toContain("VCH_STORAGE_ROOT");
+    const paths = readText("deploy/lib/release-paths.sh");
+    expect(install).toContain("collect_installed_paths ");
+    expect(readText("deploy/upgrade.sh")).toContain("collect_installed_paths ");
+    expect(paths).toContain("IMAGE_UPLOAD_DIR");
+    expect(paths).toContain("VCH_STORAGE_ROOT");
 
     const backupsPage = readText("src/app/backups/page.tsx");
     expect(backupsPage).toContain("resolvedBackupPath,");
