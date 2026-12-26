@@ -5,7 +5,8 @@ import { useState } from "react";
 import { ActionButton } from "@/components/action-button";
 import { CheckboxField, Chip, FormField, Notice } from "@/components/ui-primitives";
 import { NumberInput } from "@/components/ui/number-input";
-import { useUserDirectory } from "@/lib/hooks/use-user-directory";
+import { parseUserIds } from "@/lib/hooks/use-user-directory";
+import { UserDirectoryField } from "@/components/user-directory-field";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -70,10 +71,6 @@ export function CreateRuleForm({
   const [onCallUserIdsText, setOnCallUserIdsText] = useState((initialRule?.onCallUserIds ?? []).join("\n"));
   const [silenceWindowsText, setSilenceWindowsText] = useState((initialRule?.silenceWindows ?? []).join("\n"));
   const [channels, setChannels] = useState<string[]>(initialRule?.notifyChannels ?? ["in_app"]);
-  // On-call people are picked from the directory instead of pasted as ids;
-  // a directory the viewer may not read keeps the text area.
-  const { users: directory, failed: directoryError, retry: retryDirectory } = useUserDirectory(true);
-  const onCallUserIds = onCallUserIdsText.split(/[\n,，]+/).map((s) => s.trim()).filter(Boolean);
   const [webhookUrl, setWebhookUrl] = useState("");
   const { run, busyKey, error, setError } = useAsyncAction();
   const submitting = busyKey !== null;
@@ -161,7 +158,7 @@ export function CreateRuleForm({
         notifyChannels: channels,
         cooldownMinutes: cooldown,
         escalationMinutes,
-        onCallUserIds: onCallUserIdsText.split(/[\n,，]+/).map((s) => s.trim()).filter(Boolean),
+        onCallUserIds: parseUserIds(onCallUserIdsText),
         silenceWindows,
         webhookUrl:
           channels.includes("webhook") && webhookUrl.trim()
@@ -175,10 +172,8 @@ export function CreateRuleForm({
     }, { fallback: t("alertRulesPage.createForm.error") });
   };
 
-  return (
-    <form onSubmit={handleSubmit}
-      onChangeCapture={() => setDirty(true)} className="space-y-4">
-
+  const fields = (
+    <fieldset disabled={submitting} className="min-w-0 space-y-4">
       <FormField label={t("alertRulesPage.createForm.name")} htmlFor="alertRuleName">
         <input
           id="alertRuleName"
@@ -359,6 +354,7 @@ export function CreateRuleForm({
           <input
             id="alertRuleWebhookUrl"
             type="url"
+            required={!initialRule?.webhookConfigured}
             inputMode="url"
             value={webhookUrl}
             onChange={(e) => setWebhookUrl(e.target.value)}
@@ -391,40 +387,14 @@ export function CreateRuleForm({
       </FormField>
 
       <FormField label={t("alertRulesPage.createForm.onCall")} htmlFor="alertRuleOnCall">
-        {directory && directory.length > 0 ? (
-          <select
-            id="alertRuleOnCall"
-            multiple
-            value={onCallUserIds}
-            onChange={(e) => setOnCallUserIdsText(Array.from(e.target.selectedOptions, (option) => option.value).join("\n"))}
-            className={`${UI_INPUT} min-h-28`}
-          >
-            {onCallUserIds.filter((id) => !directory.some((user) => user.id === id)).map((id) => <option key={id} value={id}>{id}</option>)}
-            {directory.map((user) => <option key={user.id} value={user.id}>{user.label}</option>)}
-          </select>
-        ) : (
-          <textarea
-            id="alertRuleOnCall"
-            value={onCallUserIdsText}
-            onChange={(e) => setOnCallUserIdsText(e.target.value)}
-            placeholder={t("alertRulesPage.createForm.onCallPlaceholder")}
-            rows={2}
-            className={UI_INPUT}
-          />
-        )}
-        {directoryError && (
-          <Notice
-            tone="warning"
-            compact
-            className="mt-1.5"
-            action={{
-              label: t("alertRulesPage.createForm.directoryRetry"),
-              onClick: retryDirectory,
-            }}
-          >
-            {t("alertRulesPage.createForm.directoryFailed")}
-          </Notice>
-        )}
+        <UserDirectoryField
+          id="alertRuleOnCall"
+          label={t("alertRulesPage.createForm.onCall")}
+          placeholder={t("alertRulesPage.createForm.onCallPlaceholder")}
+          value={onCallUserIdsText}
+          onChange={setOnCallUserIdsText}
+          maxSelected={50}
+        />
         <p className="mt-1 text-xs text-[var(--text-muted)]">{t("alertRulesPage.createForm.onCallHint")}</p>
       </FormField>
 
@@ -459,6 +429,12 @@ export function CreateRuleForm({
           {t("alertRulesPage.createForm.cancel")}
         </ActionButton>
       </div>
+    </fieldset>
+  );
+
+  return (
+    <form onSubmit={handleSubmit} onChange={() => setDirty(true)}>
+      {fields}
       {discardDialog}
     </form>
   );

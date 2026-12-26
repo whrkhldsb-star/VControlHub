@@ -29,6 +29,42 @@ describe("CreateRuleForm", () => {
     });
   });
 
+  it("keeps a pending save from closing a later draft or taking further edits", async () => {
+    const save = Promise.withResolvers<unknown>();
+    vi.mocked(api.post).mockReturnValueOnce(save.promise);
+    const onClose = vi.fn();
+    render(<CreateRuleForm defaultEscalationMinutes={30} servers={[]} playbooks={[]} onClose={onClose} />);
+    const name = screen.getByLabelText("规则名称");
+    fireEvent.change(name, { target: { value: "test" } });
+    await userEvent.click(screen.getByRole("button", { name: "创建规则" }));
+    expect(api.post).toHaveBeenCalledOnce();
+    expect(name).toBeDisabled();
+    expect(screen.getByRole("button", { name: "取消" })).toBeDisabled();
+    save.resolve({});
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  });
+
+  it("keeps the form editable with the same draft after a failed save", async () => {
+    vi.mocked(api.post).mockRejectedValueOnce(new Error("offline"));
+    const onClose = vi.fn();
+    render(<CreateRuleForm defaultEscalationMinutes={30} servers={[]} playbooks={[]} onClose={onClose} />);
+    const name = screen.getByLabelText("规则名称");
+    fireEvent.change(name, { target: { value: "test" } });
+    await userEvent.click(screen.getByRole("button", { name: "创建规则" }));
+    expect(await screen.findByText("offline")).toBeVisible();
+    expect(name).toBeEnabled();
+    expect(name).toHaveValue("test");
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])("requires the Webhook URL only without a stored one (configured: %s)", async (configured) => {
+    render(<CreateRuleForm defaultEscalationMinutes={30} servers={[]} playbooks={[]} onClose={vi.fn()}
+      initialRule={configured ? { ...rule, notifyChannels: ["webhook"], webhookConfigured: true } : undefined} />);
+    if (!configured) await userEvent.click(screen.getByRole("checkbox", { name: "Webhook" }));
+    const url = await screen.findByRole("textbox", { name: /Webhook/ });
+    expect(url.hasAttribute("required")).toBe(!configured);
+  });
+
   describe("S4-P2-4: capacity-forecast metrics", () => {
     it("switches to “at most 14 days” when a capacity metric is chosen, and back for a usage metric", async () => {
       render(<CreateRuleForm defaultEscalationMinutes={30} servers={[]} playbooks={[]} onClose={vi.fn()} />);

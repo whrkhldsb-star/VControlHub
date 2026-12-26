@@ -3,7 +3,7 @@
 import { useId, useRef } from "react";
 import { EditorSnippetPicker, homogeneousTargetOs } from "@/components/snippet-picker";
 import { WindowsCommandHint } from "@/components/windows-command-hint";
-import { useUserDirectory } from "@/lib/hooks/use-user-directory";
+import { UserDirectoryField } from "@/components/user-directory-field";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { fieldInputClass, monoFieldInputClass, parseStepVariables, parseWebhookHeaders } from "./playbook-types";
 import type { SerializedStep, ServerOption } from "./playbook-types";
@@ -21,9 +21,6 @@ export function StepConfigEditor({
   const fieldId = useId();
   const editor = useRef<HTMLTextAreaElement>(null);
   const cfg = step.config;
-  // Recipients are picked from the directory instead of typed as raw user ids.
-  // A directory the viewer may not read leaves the plain input.
-  const { users: recipients } = useUserDirectory(step.type === "send_notification");
   const webhookBodyInvalid = (() => {
     if (step.type !== "call_webhook" || cfg.method === "GET") return false;
     const raw = String(cfg.body ?? "").trim();
@@ -157,29 +154,13 @@ export function StepConfigEditor({
         <label htmlFor={`${fieldId}-recipient`} className="ui-label">
           {t("playbooksPage.step.recipient")}
         </label>
-        {recipients && recipients.length > 0 ? (
-          <select
-            id={`${fieldId}-recipient`}
-            value={String(cfg.recipientUserId ?? "")}
-            aria-label={t("playbooksPage.step.recipientAria")}
-            onChange={(e) => onConfigChange({ recipientUserId: e.target.value })}
-            className={fieldInputClass}
-          >
-            <option value="">{t("playbooksPage.step.recipientPlaceholder")}</option>
-            {Boolean(cfg.recipientUserId) && !recipients.some((user) => user.id === String(cfg.recipientUserId)) && (
-              <option value={String(cfg.recipientUserId)}>{String(cfg.recipientUserId)}</option>
-            )}
-            {recipients.map((user) => <option key={user.id} value={user.id}>{user.label}</option>)}
-          </select>
-        ) : (
-          <input
-            id={`${fieldId}-recipient`}
-            value={String(cfg.recipientUserId ?? "")}
-            aria-label={t("playbooksPage.step.recipientAria")}
-            onChange={(e) => onConfigChange({ recipientUserId: e.target.value })}
-            className={fieldInputClass}
-          />
-        )}
+        <UserDirectoryField
+          id={`${fieldId}-recipient`}
+          label={t("playbooksPage.step.recipientAria")}
+          placeholder={t("playbooksPage.step.recipientPlaceholder")}
+          value={String(cfg.recipientUserId ?? "")}
+          onChange={recipientUserId => onConfigChange({ recipientUserId })}
+        />
         <label htmlFor={`${fieldId}-subject`} className="ui-label">
           {t("playbooksPage.step.subject")}
         </label>
