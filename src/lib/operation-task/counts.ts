@@ -123,6 +123,67 @@ export function deploymentStatusWhere(statuses: ReadonlySet<OperationTaskStatus>
   return clauses.length ? { OR: clauses } : null;
 }
 
+const GROUP_PAGE_SIZE = 1_000;
+
+async function countVisibleDownloads(
+  session: OperationTaskSessionScope,
+  where: ReturnType<typeof visibleSourceWhere>["downloads"],
+  addBucket: (rawStatus: string, count: number) => void,
+) {
+  let skip = 0;
+  const serverById = new Map<
+    string,
+    {
+      id: string;
+      storageNode: { id: string; basePath: string } | null;
+      agentFileShares: Array<{ node: { id: string; basePath: string } }>;
+    }
+  >();
+  while (true) {
+    const groups = await prisma.downloadTask.groupBy({
+      by: ["serverId", "agentStorageNodeId", "directStorageNodeId", "targetPath", "status"],
+      where,
+      _count: { _all: true },
+      orderBy: [
+        { serverId: "asc" },
+        { agentStorageNodeId: "asc" },
+        { directStorageNodeId: "asc" },
+        { targetPath: "asc" },
+        { status: "asc" },
+      ],
+      skip,
+      take: GROUP_PAGE_SIZE,
+    });
+    if (groups.length === 0) break;
+    const missingServerIds = [...new Set(groups.map((g) => g.serverId).filter((id) => !serverById.has(id)))];
+    if (missingServerIds.length > 0) {
+      const servers = await prisma.server.findMany({
+        where: { id: { in: missingServerIds }, AND: serverTeamWhere(session) },
+        select: {
+          id: true,
+          storageNode: { select: { id: true, basePath: true } },
+          agentFileShares: { select: { node: { select: { id: true, basePath: true } } } },
+        },
+      });
+      for (const s of servers) serverById.set(s.id, s);
+    }
+    const resolvedItems = groups.map((group) => {
+      const server = serverById.get(group.serverId);
+      const drive = server
+        ? selectedDownloadDrive(server, group.agentStorageNodeId, group.directStorageNodeId)
+        : null;
+      return { targetPath: group.targetPath, storageNode: drive };
+    });
+    const readable = await evaluateDownloadTargetsReadable(resolvedItems, session);
+    for (let i = 0; i < groups.length; i++) {
+      if (!readable[i]) continue;
+      addBucket(groups[i]!.status, groups[i]!._count._all);
+    }
+    if (groups.length < GROUP_PAGE_SIZE) break;
+    skip += groups.length;
+  }
+}
+
 export async function computeUnfilteredOperationTaskCounts(
   session: OperationTaskSessionScope,
   scopedWhere: (ownerField: string) => Record<string, unknown>,
@@ -245,64 +306,6 @@ export async function computeUnfilteredOperationTaskCounts(
     counts.rejected += rejectedCount;
   };
 
-  const GROUP_PAGE_SIZE = 1_000;
-
-  const countDownloads = async () => {
-    if (origin || !permissions.canReadStorage) return;
-    let skip = 0;
-    const serverById = new Map<
-      string,
-      {
-        id: string;
-        storageNode: { id: string; basePath: string } | null;
-        agentFileShares: Array<{ node: { id: string; basePath: string } }>;
-      }
-    >();
-    while (true) {
-      const groups = await prisma.downloadTask.groupBy({
-        by: ["serverId", "agentStorageNodeId", "directStorageNodeId", "targetPath", "status"],
-        where: scopes.downloads,
-        _count: { _all: true },
-        orderBy: [
-          { serverId: "asc" },
-          { agentStorageNodeId: "asc" },
-          { directStorageNodeId: "asc" },
-          { targetPath: "asc" },
-          { status: "asc" },
-        ],
-        skip,
-        take: GROUP_PAGE_SIZE,
-      });
-      if (groups.length === 0) break;
-      const missingServerIds = [...new Set(groups.map((g) => g.serverId).filter((id) => !serverById.has(id)))];
-      if (missingServerIds.length > 0) {
-        const servers = await prisma.server.findMany({
-          where: { id: { in: missingServerIds }, AND: serverTeamWhere(session) },
-          select: {
-            id: true,
-            storageNode: { select: { id: true, basePath: true } },
-            agentFileShares: { select: { node: { select: { id: true, basePath: true } } } },
-          },
-        });
-        for (const s of servers) serverById.set(s.id, s);
-      }
-      const resolvedItems = groups.map((group) => {
-        const server = serverById.get(group.serverId);
-        const drive = server
-          ? selectedDownloadDrive(server, group.agentStorageNodeId, group.directStorageNodeId)
-          : null;
-        return { targetPath: group.targetPath, storageNode: drive };
-      });
-      const readable = await evaluateDownloadTargetsReadable(resolvedItems, session);
-      for (let i = 0; i < groups.length; i++) {
-        if (!readable[i]) continue;
-        addBucket(groups[i]!.status, groups[i]!._count._all);
-      }
-      if (groups.length < GROUP_PAGE_SIZE) break;
-      skip += groups.length;
-    }
-  };
-
   const countSyncs = async () => {
     if (origin || !permissions.canReadStorage) return;
     let skip = 0;
@@ -344,7 +347,7 @@ export async function computeUnfilteredOperationTaskCounts(
     countCommands(),
     countBackups(),
     countDeployments(),
-    countDownloads(),
+    !origin && permissions.canReadStorage ? countVisibleDownloads(session, scopes.downloads, addBucket) : undefined,
     countSyncs(),
   ]);
 

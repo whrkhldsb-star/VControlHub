@@ -69,6 +69,53 @@ export function normalizeTaskTypeFilter(taskType: string | undefined) {
   return value ? value : null;
 }
 
+function sourceSearch(options: OperationTaskListOptions, session: TeamSession, t: TFn) {
+  const canReadServers = !session || sessionHasPermission(session, "server:read");
+  const canApproveCommands = !session || sessionHasPermission(session, "command:approve");
+  const needle = options.q?.trim() || null;
+  const terms = needle ? searchTerms(needle, t) : null;
+  const ci = needle ? { contains: needle, mode: "insensitive" as const } : null;
+  const creatorCi = ci ? { OR: [{ username: ci }, { displayName: ci }] } : null;
+  const commandServerSearch = ci && canReadServers
+    ? (canApproveCommands
+      ? [{ targets: { some: { server: { AND: [serverTeamWhere(session), { name: ci }] } } } }]
+      : [{ AND: [{ requesterId: session.userId }, { targets: { some: { server: { AND: [serverTeamWhere(session), { name: ci }] } } } }] }])
+    : [];
+  const commandSearchWhere: WhereClause = !ci || terms?.names("command")
+    ? {}
+    : {
+      OR: [
+        { id: ci },
+        { title: ci },
+        ...(terms?.titlePrefixes ?? []).map((prefix) => ({ title: { startsWith: prefix } })),
+        { requester: creatorCi },
+        // The token it came through, as its row names it (readCommandApiToken).
+        { policyEvidence: { path: ["apiToken", "name"], string_contains: needle!, mode: "insensitive" as const } },
+        { scheduledTaskRuns: { some: { scheduledTask: { name: ci } } } },
+        ...(terms?.names("scheduled") ? [{ scheduledTaskRuns: { some: {} } }] : []),
+        ...commandServerSearch,
+      ],
+    };
+  const downloadSearchWhere: WhereClause = !ci || terms?.names("download")
+    ? {}
+    : { OR: [{ id: ci }, { fileName: ci }, { progress: ci }, { creator: creatorCi },
+        ...(terms?.messageCodes ?? []).map(code => ({ progress: { contains: JSON.stringify(code) } }))] };
+  const syncSearchWhere: WhereClause = !ci || terms?.names("sync")
+    ? {}
+    : { OR: [{ id: ci }, { name: ci }, { lastSyncResult: ci }, { creator: creatorCi }] };
+  const backupSearchWhere: WhereClause = !ci || terms?.names("backup")
+    ? {}
+    : { OR: [{ id: ci }, { type: ci }, { type: { in: terms?.backupTypes ?? [] } }, { creator: creatorCi }] };
+  const deploymentSearchWhere: WhereClause = !ci || terms?.names("deployment")
+    ? {}
+    : { OR: [{ id: ci }, { template: { name: ci } }, { creator: creatorCi }] };
+  const jobSearchWhere = options.awaitingApproval ? null : jobSearch(needle, terms);
+  return {
+    canReadServers, canApproveCommands, commandSearchWhere, downloadSearchWhere, syncSearchWhere,
+    backupSearchWhere, deploymentSearchWhere, jobSearchWhere,
+  };
+}
+
 export async function readOperationTaskSources(options: OperationTaskListOptions, session: TeamSession, limit: number, t: TFn) {
   const jobsWhere = jobVisibilityWhere(session);
   const scopedWhere = operationTaskOwnerWhere(session);
@@ -156,8 +203,10 @@ export async function readOperationTaskSources(options: OperationTaskListOptions
     } while (cursor && visible.size < limit);
     return [...visible.values()];
   }
-  const canReadServers = !session || sessionHasPermission(session, "server:read");
-  const canApproveCommands = !session || sessionHasPermission(session, "command:approve");
+  const {
+    canReadServers, canApproveCommands, commandSearchWhere, downloadSearchWhere, syncSearchWhere,
+    backupSearchWhere, deploymentSearchWhere, jobSearchWhere,
+  } = sourceSearch(options, session, t);
   const canReadCommands = !session || sessionHasPermission(session, "command:read");
   const mergeWhere = (base: WhereClause | null, extra: WhereClause | null): WhereClause | null => {
     if (base === null || extra === null) return null;
@@ -165,10 +214,6 @@ export async function readOperationTaskSources(options: OperationTaskListOptions
     if (parts.length === 0) return {};
     return parts.length === 1 ? parts[0]! : { AND: parts };
   };
-  const needle = options.q?.trim() || null;
-  const terms = needle ? searchTerms(needle, t) : null;
-  const ci = needle ? { contains: needle, mode: "insensitive" as const } : null;
-  const creatorCi = ci ? { OR: [{ username: ci }, { displayName: ci }] } : null;
   const awaitingApproval = Boolean(options.awaitingApproval);
 
   // The path ACL can still deny a linked outcome, so include the job's own
@@ -180,41 +225,8 @@ export async function readOperationTaskSources(options: OperationTaskListOptions
     if (own) clauses.unshift(own);
     return clauses.length ? { OR: clauses } : null;
   }
-  const commandServerSearch = ci && canReadServers
-    ? (canApproveCommands
-      ? [{ targets: { some: { server: { AND: [serverTeamWhere(session), { name: ci }] } } } }]
-      : [{ AND: [{ requesterId: session.userId }, { targets: { some: { server: { AND: [serverTeamWhere(session), { name: ci }] } } } }] }])
-    : [];
-  const commandSearchWhere: WhereClause = !ci || terms?.names("command")
-    ? {}
-    : {
-      OR: [
-        { id: ci },
-        { title: ci },
-        ...(terms?.titlePrefixes ?? []).map((prefix) => ({ title: { startsWith: prefix } })),
-        { requester: creatorCi },
-        // The token it came through, as its row names it (readCommandApiToken).
-        { policyEvidence: { path: ["apiToken", "name"], string_contains: needle!, mode: "insensitive" as const } },
-        { scheduledTaskRuns: { some: { scheduledTask: { name: ci } } } },
-        ...(terms?.names("scheduled") ? [{ scheduledTaskRuns: { some: {} } }] : []),
-        ...commandServerSearch,
-      ],
-    };
-  const downloadSearchWhere: WhereClause = !ci || terms?.names("download")
-    ? {}
-    : { OR: [{ id: ci }, { fileName: ci }, { progress: ci }, { creator: creatorCi },
-        ...(terms?.messageCodes ?? []).map(code => ({ progress: { contains: JSON.stringify(code) } }))] };
-  const syncSearchWhere: WhereClause = !ci || terms?.names("sync")
-    ? {}
-    : { OR: [{ id: ci }, { name: ci }, { lastSyncResult: ci }, { creator: creatorCi }] };
-  const backupSearchWhere: WhereClause = !ci || terms?.names("backup")
-    ? {}
-    : { OR: [{ id: ci }, { type: ci }, { type: { in: terms?.backupTypes ?? [] } }, { creator: creatorCi }] };
-  const deploymentSearchWhere: WhereClause = !ci || terms?.names("deployment")
-    ? {}
-    : { OR: [{ id: ci }, { template: { name: ci } }, { creator: creatorCi }] };
 
-  const readJobsWhere = awaitingApproval ? null : mergeWhere(mergeWhere(typedWhere, jobSearch(needle, terms)), originless);
+  const readJobsWhere = awaitingApproval ? null : mergeWhere(mergeWhere(typedWhere, jobSearchWhere), originless);
   // A visible executor represents its detail across all status passes. A detail-only
   // title, path or type search can still match the standalone detail.
   const details = detailVisibility(session, jobsWhere, readJobsWhere ?? { id: { in: [] } });
