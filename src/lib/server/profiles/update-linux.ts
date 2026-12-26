@@ -26,10 +26,7 @@ import { profileUpdateWhere, resolveAuthorizedPolicyTags, type ProfileUpdate } f
 import { applyStoragePathChange, onboardingState, recheckLinuxSetup, usesRemoteStorage } from "./provisioning";
 import { findSshKeyForServer, requireProfileHostKey, type PreflightSshKey } from "./ssh-preflight";
 
-export async function updateLinuxServerProfile({ current, input, session, billing, reconfigureAgent }: ProfileUpdate, t: TFn) {
-  const serverId = current.id;
-  const authorizedPolicyTags = resolveAuthorizedPolicyTags(input.policyTags, current.policyTags ?? [], session);
-
+function planStorageUpdate({ current, input, session }: ProfileUpdate, t: TFn) {
   const storagePath = storagePathSchema.parse(input.storagePath?.trim() || undefined);
   const priorNode = current.storageNode;
   const moveRoot = Boolean(priorNode && storagePath && storagePath !== priorNode.basePath);
@@ -42,7 +39,10 @@ export async function updateLinuxServerProfile({ current, input, session, billin
     && (!session.currentTeamId || !localBasePathBelongsToTenant(storagePath || priorNode.basePath, session.currentTeamId))) {
     throw new ForbiddenError(t("backend.server.localHostPlatformOnly"));
   }
+  return { storagePath, priorNode, moveRoot, touchStorage, recheckSetup };
+}
 
+async function prepareLinuxConnection({ current, input, session, reconfigureAgent }: ProfileUpdate, t: TFn) {
   const removeSshCredential = input.removeSshCredential === true;
   const requestedManagementMode = input.managementMode ?? current.managementMode;
   if (removeSshCredential) {
@@ -100,6 +100,15 @@ export async function updateLinuxServerProfile({ current, input, session, billin
       throw new ValidationError(t("backend.server.directRequiresCredential"));
     }
   }
+  return { normalized, updateSshKey, removeSshCredential };
+}
+
+export async function updateLinuxServerProfile(change: ProfileUpdate, t: TFn) {
+  const { current, input, session, billing, reconfigureAgent } = change;
+  const serverId = current.id;
+  const authorizedPolicyTags = resolveAuthorizedPolicyTags(input.policyTags, current.policyTags ?? [], session);
+  const { storagePath, priorNode, moveRoot, touchStorage, recheckSetup } = planStorageUpdate(change, t);
+  const { normalized, updateSshKey, removeSshCredential } = await prepareLinuxConnection(change, t);
 
   // Assigned under host lock before post-update onboarding uses it.
   let updated: Server;

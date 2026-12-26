@@ -3,6 +3,7 @@ import { mkdir } from "node:fs/promises";
 import type { TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { BusinessError, ConflictError, isAppError, NotFoundError, ValidationError } from "@/lib/errors";
+import type { TFn } from "@/lib/i18n/core";
 import { serviceT } from "@/lib/i18n/service-locale";
 import { buildSshParamsFromServer, createRemoteDirectory } from "@/lib/ssh/client";
 import { isHostKeyReplacement } from "@/lib/ssh/host-key";
@@ -16,7 +17,7 @@ import { auditHostKeyRetrust } from "../host-key-reverify";
 import { applyServerDirectGatewayState } from "../service-direct-gateway";
 import { isLocalHostLiteral } from "../host-address";
 import { enrichServerForSession, failureReason, verifyServerSshConnectivity } from "../service-internals";
-import { findServerProfileForSession, probeEndpointWhere, SERVER_PROFILE_INCLUDE } from "../service-profile-includes";
+import { findServerProfileForSession, probeEndpointWhere, SERVER_PROFILE_INCLUDE, type ServerProfileRecord } from "../service-profile-includes";
 import { onboardingState, tryInstallLinuxAgent, usesRemoteStorage } from "./provisioning";
 import { requireProfileHostKey } from "./ssh-preflight";
 
@@ -31,6 +32,72 @@ export async function toggleServerEnabled(
   enabled?: boolean,
 ) {
   return withServerExclusive(serverId, () => toggleServerEnabledUnderLock(serverId, session, approvedHostKeySha256, enabled));
+}
+
+async function prepareLinuxEnablement(current: ServerProfileRecord, t: TFn, approvedHostKeySha256?: string | null) {
+  const normalized = normalizeServerInput({
+    name: current.name,
+    host: current.host,
+    port: current.port,
+    username: current.username,
+    connectionType: current.connectionType,
+    sshKeyId: current.sshKeyId ?? undefined,
+    password: current.password ?? undefined,
+    tags: current.tags,
+    description: current.description,
+    costAutoSync: current.costAutoSync,
+    costMonthlyAmount: current.costMonthlyAmount?.toFixed(2),
+    costCurrency: current.costCurrency as "CNY" | "USD" | "EUR" | "JPY" | "HKD",
+    costProvider: current.costProvider,
+  });
+  const ssh = await buildSshParamsFromServer(current, current.sshKey ?? null, current.teamId);
+  let hostKeySha256: string | null;
+  try {
+    hostKeySha256 = await requireProfileHostKey({
+      ssh,
+      pinnedHostKeySha256: current.hostKeySha256,
+      approvedHostKeySha256,
+    }, t);
+  } catch (error) {
+    if (isAppError(error)) throw error;
+    throw new BusinessError(t("backend.server.enable.connectionFailedDetails", {
+      target: `${current.username}@${current.host}:${current.port}`,
+      error: failureReason(error),
+    }));
+  }
+  await verifyServerSshConnectivity(
+    normalized,
+    {
+      ...current,
+      hostKeySha256,
+    },
+    {
+      failureMessage: t("backend.server.enable.connectionFailed", {
+        target: `${current.username}@${current.host}:${current.port}`,
+      }),
+    },
+  );
+
+  if (current.storageNode) {
+    try {
+      if (usesRemoteStorage(current.storageNode.driver, current.host)) {
+        await createRemoteDirectory({
+          ...resolveStorageSshCredentials({ ...current.storageNode, server: { ...current, hostKeySha256 } }),
+          remotePath: current.storageNode.basePath,
+          recursive: true,
+        });
+      } else {
+        await mkdir(current.storageNode.basePath, { recursive: true });
+      }
+    } catch (error) {
+      throw new BusinessError(t("backend.server.enable.storagePrepareFailed", {
+        target: `${current.username}@${current.host}:${current.port}`,
+        path: current.storageNode.basePath,
+        error: failureReason(error),
+      }));
+    }
+  }
+  return { ssh, hostKeySha256 };
 }
 
 async function toggleServerEnabledUnderLock(
@@ -69,68 +136,7 @@ async function toggleServerEnabledUnderLock(
       }).catch(changedEndpoint);
       return { ...await enrichServerForSession(updated, session), onboardingWarnings: [] as string[] };
     }
-    const normalized = normalizeServerInput({
-      name: current.name,
-      host: current.host,
-      port: current.port,
-      username: current.username,
-      connectionType: current.connectionType,
-      sshKeyId: current.sshKeyId ?? undefined,
-      password: current.password ?? undefined,
-      tags: current.tags,
-      description: current.description,
-      costAutoSync: current.costAutoSync,
-      costMonthlyAmount: current.costMonthlyAmount?.toFixed(2),
-      costCurrency: current.costCurrency as "CNY" | "USD" | "EUR" | "JPY" | "HKD",
-      costProvider: current.costProvider,
-    });
-    const ssh = await buildSshParamsFromServer(current, current.sshKey ?? null, current.teamId);
-    let hostKeySha256: string | null;
-    try {
-      hostKeySha256 = await requireProfileHostKey({
-        ssh,
-        pinnedHostKeySha256: current.hostKeySha256,
-        approvedHostKeySha256,
-      }, t);
-    } catch (error) {
-      if (isAppError(error)) throw error;
-      throw new BusinessError(t("backend.server.enable.connectionFailedDetails", {
-        target: `${current.username}@${current.host}:${current.port}`,
-        error: failureReason(error),
-      }));
-    }
-    await verifyServerSshConnectivity(
-      normalized,
-      {
-        ...current,
-        hostKeySha256,
-      },
-      {
-        failureMessage: t("backend.server.enable.connectionFailed", {
-          target: `${current.username}@${current.host}:${current.port}`,
-        }),
-      },
-    );
-
-    if (current.storageNode) {
-      try {
-        if (usesRemoteStorage(current.storageNode.driver, current.host)) {
-          await createRemoteDirectory({
-            ...resolveStorageSshCredentials({ ...current.storageNode, server: { ...current, hostKeySha256 } }),
-            remotePath: current.storageNode.basePath,
-            recursive: true,
-          });
-        } else {
-          await mkdir(current.storageNode.basePath, { recursive: true });
-        }
-      } catch (error) {
-        throw new BusinessError(t("backend.server.enable.storagePrepareFailed", {
-          target: `${current.username}@${current.host}:${current.port}`,
-          path: current.storageNode.basePath,
-          error: failureReason(error),
-        }));
-      }
-    }
+    const { ssh, hostKeySha256 } = await prepareLinuxEnablement(current, t, approvedHostKeySha256);
 
     const updated = await prisma.$transaction(async (tx) => {
       const updated = await tx.server.update({
