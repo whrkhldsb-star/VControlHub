@@ -75,6 +75,19 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("what the un
     expect(await unread(colleague)).toEqual(["server_alert loud"]);
   });
 
+  it("keeps the first notice in inbox order when two escalations have the same millisecond", async () => {
+    await incident("same-time");
+    const createdAt = new Date("2026-12-20T00:00:00Z");
+    await prisma.notification.createMany({ data: ["a", "b"].map(suffix => ({
+      id: id + suffix, userId: id, teamId: id, createdAt, type: "server_alert",
+      title: "CPU", message: "CPU", actionUrl: `/alert-rules?incident=${id}-same-time`,
+    })) });
+    await settleNotices({ incidentId: `${id}-same-time` });
+    expect(await prisma.notification.findMany({ where: { userId: id, isRead: false }, select: { id: true } }))
+      .toEqual([{ id: id + "b" }]);
+    expect(await settleAllNotices()).toBe(0);
+  });
+
   it("drops what waited for a decision, and an approval once its command has ended", async () => {
     await request("run", "PENDING_APPROVAL");
     await request("other", "PENDING_APPROVAL");

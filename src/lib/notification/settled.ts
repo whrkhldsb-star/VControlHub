@@ -28,7 +28,7 @@ const REQUEST_ID = Prisma.sql`COALESCE(n."messageParams"->>'requestId', substrin
 const ALERT_SETTLED = Prisma.sql`(n.type = 'server_alert' AND starts_with(COALESCE(n."actionUrl", ''), ${INCIDENT_LINK})
   AND (NOT EXISTS (SELECT 1 FROM alert_incidents i WHERE i.id = substr(n."actionUrl", ${INCIDENT_LINK.length + 1}::int) AND i.status = 'OPEN')
     OR EXISTS (SELECT 1 FROM notifications later WHERE later."userId" = n."userId" AND later.type = 'server_alert'
-      AND later."actionUrl" = n."actionUrl" AND later."createdAt" > n."createdAt")))`;
+      AND later."actionUrl" = n."actionUrl" AND (later."createdAt", later.id) > (n."createdAt", n.id))))`;
 const REQUEST_SETTLED = Prisma.sql`(${REQUEST_ID} IS NOT NULL AND ((n.type = 'command_pending' AND NOT EXISTS (SELECT 1 FROM command_requests c WHERE c.id = ${REQUEST_ID} AND c.status = 'PENDING_APPROVAL'))
   OR (n.type = 'command_approved' AND NOT EXISTS (SELECT 1 FROM command_requests c WHERE c.id = ${REQUEST_ID} AND c.status IN ('PENDING_APPROVAL', 'APPROVED', 'RUNNING', 'CANCELLING')))))`;
 
