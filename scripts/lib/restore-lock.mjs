@@ -1,8 +1,24 @@
 /** The lock of an installation that only one offline restore may hold. */
 import { randomUUID } from "node:crypto";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { runtimeOs } from "./backup-common.mjs";
+
+// flock operates on the inherited open file description. The parent retains
+// the descriptor until the restore ends; SIGKILL/container exit releases it.
+// Never unlink the inode: every recovery container must lock the same file.
+export async function acquireComposeLock() {
+  const dir = process.env.VCH_RESTORE_LOCK_DIR;
+  if (!dir || !path.isAbsolute(dir)) throw new Error("Configure VCH_RESTORE_LOCK_DIR on the shared Compose backup volume");
+  const fd = await fs.open(path.join(dir, ".restore.flock"), "a", 0o600);
+  const result = spawnSync("flock", ["-n", "3"], { stdio: ["ignore", "ignore", "inherit", fd.fd] });
+  if (result.error || result.status !== 0) {
+    await fd.close();
+    throw new Error("Cannot acquire shared Compose restore lock; check flock is installed and no other restore is running");
+  }
+  return () => fd.close();
+}
 
 /**
  * Host-level restore lock shared by every restore entrypoint (the app's

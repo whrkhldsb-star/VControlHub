@@ -67,7 +67,7 @@ import {
 } from "./lib/backup-common.mjs";
 import { restoreDumpChecks, triggerFunctions } from "./lib/dump-filter.mjs";
 import { psqlSupportsRestrict } from "./lib/dump-lines.mjs";
-import { acquireRestoreLock } from "./lib/restore-lock.mjs";
+import { acquireComposeLock, acquireRestoreLock } from "./lib/restore-lock.mjs";
 
 import { applyStagedFiles, pathExists, recoverFileOverlays, targetEnvPath } from "./lib/restore-file-overlay.mjs";
 
@@ -570,21 +570,6 @@ async function upgradeRestoredDatabase({ childEnv, appDir, appUser }) {
   } catch (error) {
     fail(`DATABASE RESTORED, NOT UPGRADED: ${error instanceof Error ? error.message : String(error)}. The restored schema may be older than this installation: ${manual}.`);
   }
-}
-
-// flock operates on the inherited open file description. The parent retains
-// the descriptor until the restore ends; SIGKILL/container exit releases it.
-// Never unlink the inode: every recovery container must lock the same file.
-export async function acquireComposeLock() {
-  const dir = process.env.VCH_RESTORE_LOCK_DIR;
-  if (!dir || !path.isAbsolute(dir)) fail("Configure VCH_RESTORE_LOCK_DIR on the shared Compose backup volume");
-  const fd = await fs.open(path.join(dir, ".restore.flock"), "a", 0o600);
-  const result = spawnSync("flock", ["-n", "3"], { stdio: ["ignore", "ignore", "inherit", fd.fd] });
-  if (result.error || result.status !== 0) {
-    await fd.close();
-    fail("Cannot acquire shared Compose restore lock; check flock is installed and no other restore is running");
-  }
-  return () => fd.close();
 }
 
 async function main() {
