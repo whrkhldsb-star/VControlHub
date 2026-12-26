@@ -1,8 +1,8 @@
 import { Prisma } from "@prisma/client";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { findStorageDriverCapabilities } from "@/lib/storage/client";
+import { getReadableStorageScope } from "@/lib/storage";
 import { isWindowsOwnOpenSsh } from "@/lib/ssh/sftp-credentials";
-import { getReadableStorageScope } from "@/lib/storage/readable-scope";
 import { prisma } from "@/lib/db";
 import { config } from "@/lib/config/env";
 import { isGlobalTeamManager, rawServerProfileScope, rawServerScope, serverProfileTeamWhere, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";

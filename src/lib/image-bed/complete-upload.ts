@@ -1,6 +1,17 @@
-import { supportsLinkedStorageCopy } from "@/lib/storage/drivers/capabilities";
-import { joinStoragePath } from "@/lib/storage/path-utils";
-import { assertNotRecycled } from "@/lib/storage/archive-access";
+import { supportsLinkedStorageCopy } from "@/lib/storage/client";
+import {
+  assertNotRecycled,
+  beginUploadFinalization,
+  cleanupMediaUploadTempDir,
+  completeMediaUploadSession,
+  joinStoragePath,
+  lockStorageWriteAccess,
+  recordFinalizationFailure,
+  releaseStorageQuotaGuard,
+  storageAccessDeniedCopy,
+  storageFileNodeSelect,
+  type StorageFileNode,
+} from "@/lib/storage";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { bedPaths, decodeImage, writeBedFiles } from "@/lib/image-bed/ingest";
 import { indexLinkedStorageImage } from "@/lib/image-bed/linked-storage";
@@ -10,20 +21,11 @@ import { sessionHasPermission } from "@/lib/auth/authorization";
 import { seesAllCustomers, activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { assembleMediaUploadChunks } from "@/lib/upload/service";
-import { completeMediaUploadSession } from "@/lib/storage/upload-session";
-import { cleanupMediaUploadTempDir } from "@/lib/storage/upload-chunks";
 import { auditUserAction } from "@/lib/auth/audit-log";
-import { beginUploadFinalization, recordFinalizationFailure } from "@/lib/storage/upload-lease";
 import { UploadOutcomeUnknownError, ForbiddenError, ValidationError } from "@/lib/errors";
 import { formatBytes } from "@/lib/format/bytes";
 import { t } from "@/lib/i18n/service-translations";
 import { MAX_IMAGE_UPLOAD_BYTES } from "@/lib/upload/types";
-import { lockStorageWriteAccess, releaseStorageQuotaGuard } from "@/lib/storage/access-control";
-import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
-import {
-  storageFileNodeSelect,
-  type StorageFileNode,
-} from "@/lib/storage/file-content";
 import type { SessionPayload } from "@/lib/auth/session";
 import type { Locale } from "@/lib/i18n/core";
 

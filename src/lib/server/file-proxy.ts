@@ -10,7 +10,7 @@ import { t } from "@/lib/i18n/service-translations";
 import { createSshConfig, resolvePinnedCustomerSshHost } from "@/lib/ssh/client";
 import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
 import { decryptServerPassword, decryptStoredSshKey } from "@/lib/ssh/ssh-key-crypto";
-import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
+import { findStorageDriverCapabilities } from "@/lib/storage/client";
 import { buildFileProxyScript, fileProxyProcessCommand, startFileProxyCommand, sanitizeFileProxyOrigin } from "./file-proxy-script";
 import { withServerInUse } from "@/lib/ssh/lifecycle-lock";
 import { isServerStorageEndpoint } from "./storage-endpoint";

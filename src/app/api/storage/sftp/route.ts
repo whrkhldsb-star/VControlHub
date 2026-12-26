@@ -1,8 +1,7 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
-import { sftpListQuerySchema } from "@/lib/storage/schema";
-import { listSftpDirectory } from "@/lib/storage/sftp-list";
+import { listSftpDirectory, sftpListQuerySchema } from "@/lib/storage";
 import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";

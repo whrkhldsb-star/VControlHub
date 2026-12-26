@@ -1,30 +1,26 @@
-import { storageDirectoryListing } from "@/lib/storage/drivers/capabilities";
+import { storageDirectoryListing } from "@/lib/storage/client";
+import {
+  SFTP_SYNC_JOB_TYPE,
+  assertStorageAccess,
+  getSftpSyncNode,
+  normalizeRemotePath,
+  normalizeRemoteRelativePath,
+  sftpJobScope,
+  sftpSyncBodySchema,
+  sftpWaitQuerySchema,
+  storageAccessDeniedCopy,
+  syncSftpDirectoryEntries,
+  toClientStorageError,
+} from "@/lib/storage";
 
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { enqueueJob } from "@/lib/job/service";
-import { sftpJobScope } from "@/lib/storage/sftp-job-scope";
-import { SFTP_SYNC_JOB_TYPE } from "@/lib/storage/sftp-sync-job";
 
-import { assertStorageAccess } from "@/lib/storage/access-control";
-import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
 import { NotFoundError, ValidationError } from "@/lib/errors";
 import { auditUserAction } from "@/lib/auth/audit-log";
-import {
-  getSftpSyncNode,
-  syncSftpDirectoryEntries,
-} from "@/lib/storage/sftp-sync";
-import {
-  normalizeRemotePath,
-  normalizeRemoteRelativePath,
-  toClientStorageError,
-} from "@/lib/storage/remote-path";
-import {
-  sftpSyncBodySchema,
-  sftpWaitQuerySchema,
-} from "@/lib/storage/schema";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { getServerLocale, t } from "@/lib/i18n/translations";
 import { jsonResponse } from "@/lib/http/json-response";

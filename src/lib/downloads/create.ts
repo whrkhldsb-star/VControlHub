@@ -9,9 +9,13 @@ import { NotFoundError } from "@/lib/errors";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { t, type Locale } from "@/lib/i18n/service-translations";
 import { logError } from "@/lib/logging";
-import { STORAGE_ACCESS_DENIED_REASONS, assertStorageAccess, largestAllowedWrite } from "@/lib/storage/access-control";
-import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
-import { storageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
+import {
+  STORAGE_ACCESS_DENIED_REASONS,
+  assertStorageAccess,
+  largestAllowedWrite,
+  storageAccessDeniedCopy,
+} from "@/lib/storage";
+import { storageDriverCapabilities } from "@/lib/storage/client";
 import { enqueueDownloadExecutionJob } from "./execution-worker";
 import { DownloadOutcomeError } from "./outcome-error";
 import { deriveDownloadFileNameFromUrl, isMagnetLink, normalizeDownloadFileName } from "./helpers";

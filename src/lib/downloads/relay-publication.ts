@@ -19,19 +19,19 @@ import { loadJobOwnerSession } from "@/lib/auth/owner-session";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { serverTeamWhere, activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import { executionRefusal, loadExecutionActor } from "@/lib/auth/execution-actor";
-import { lockStorageWrite } from "@/lib/storage";
-import { resolveRemoteContainment } from "@/lib/storage/remote-containment";
+import {
+  assertNotRecycled,
+  assertStorageAccess,
+  largestAllowedWrite,
+  lockStorageWrite,
+  resolveRemoteContainment,
+  type StorageWriteCapacity,
+} from "@/lib/storage";
+import { sshBoundDrivers } from "@/lib/storage/client";
 import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
 import { resolveStorageSshCredentials, type StorageSshCredentialNode } from "@/lib/ssh/sftp-credentials";
 import { resolveDownloadTargetPath } from "./target-path";
-import { assertNotRecycled } from "@/lib/storage/archive-access";
-import { sshBoundDrivers } from "@/lib/storage/drivers/capabilities";
 import { BusinessError } from "@/lib/errors";
-import {
-  assertStorageAccess,
-  largestAllowedWrite,
-  type StorageWriteCapacity,
-} from "@/lib/storage/access-control";
 import { createHash } from "node:crypto";
 import type { TransferManifest } from "./transfer-manifest";
 import type { DownloadServer } from "./execution-context";

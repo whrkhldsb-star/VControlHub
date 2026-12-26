@@ -1,18 +1,21 @@
-import { storageDirectoryListing } from "@/lib/storage/drivers/capabilities";
+import { storageDirectoryListing } from "@/lib/storage/client";
+import {
+  assertNotRecycled,
+  assertStorageAccess,
+  buildStorageStreamHeaders,
+  contentDownloadQuerySchema,
+  createRemoteStorageClient,
+  getStorageFileNode,
+  normalizeStorageRelativePath,
+  parseStorageRange,
+  storageAccessDeniedCopy,
+} from "@/lib/storage";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import path from "node:path";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { guessContentType } from "@/lib/http/mime-types";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
-import { assertNotRecycled } from "@/lib/storage/archive-access";
-import { assertStorageAccess } from "@/lib/storage/access-control";
-import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
-import { contentDownloadQuerySchema } from "@/lib/storage/schema";
-import { getStorageFileNode } from "@/lib/storage/file-content";
-import { normalizeStorageRelativePath } from "@/lib/storage/path-utils";
-import { createRemoteStorageClient } from "@/lib/storage/agent-file-client";
-import { parseStorageRange, buildStorageStreamHeaders } from "@/lib/storage/streaming";
 
 export const dynamic = "force-dynamic";
 

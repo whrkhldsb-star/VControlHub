@@ -11,7 +11,7 @@ vi.mock("@/lib/share-link/service", () => ({
   SHARE_LINK_STATUS_FILTERS: ["active", "expired", "revoked"],
   listShareLinkPage: vi.fn(async () => ({ shares: [], total: 0, page: 1, pageSize: 20 })),
 }));
-vi.mock("@/lib/storage/service", () => ({ listStorageNodes: vi.fn(async () => []) }));
+vi.mock("@/lib/storage", () => ({ listStorageNodes: vi.fn(async () => []) }));
 vi.mock("../create-share-form", () => ({ CreateShareForm: () => null }));
 vi.mock("../share-access-report", () => ({ ShareAccessReport: () => null }));
 vi.mock("../share-file-picker", () => ({ ShareFilePicker: () => null }));

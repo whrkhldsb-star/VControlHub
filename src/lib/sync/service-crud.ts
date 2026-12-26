@@ -16,15 +16,19 @@ import { getPermissionsFromRoles, type Permission } from "@/lib/auth/rbac";
 import { serverTeamWhere, activeCustomerTeamWhere, teamCreateDataForServers } from "@/lib/auth/team-scope";
 import type { SessionPayload } from "@/lib/auth/session";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
-import { assertNotRecycled } from "@/lib/storage/archive-access";
-import { sshBoundDrivers } from "@/lib/storage/drivers/capabilities";
-import { resolveStorageRemotePath } from "@/lib/storage/remote-containment";
+import {
+  assertNotRecycled,
+  assertStorageAccess,
+  expandStorageBasePath,
+  isCaseInsensitiveStorageNode,
+  normalizeStorageTargetDirectory,
+  resolveStorageRemotePath,
+  storageAccessDeniedCopy,
+} from "@/lib/storage";
+import { sshBoundDrivers } from "@/lib/storage/client";
 import { atSyncEndpoint } from "./endpoint-failure";
 import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
 import { resolveStorageSshCredentials } from "@/lib/ssh/sftp-credentials";
-import { assertStorageAccess } from "@/lib/storage/access-control";
-import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
-import { expandStorageBasePath, isCaseInsensitiveStorageNode, normalizeStorageTargetDirectory } from "@/lib/storage/path-utils";
 import { syncEndpointAccess, effectiveDeleteOrphans, isBidirectionalSyncType, isProtectedDeleteTarget, syncEndpointsOverlap } from "./bidirectional";
 import { t } from "@/lib/i18n/service-translations";
 

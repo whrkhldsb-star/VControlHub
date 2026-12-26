@@ -1,11 +1,16 @@
 import type { Prisma } from "@prisma/client";
-import { quotaGrantPolicy } from "@/lib/storage/quota-policy";
-import { pathEquals, pathStartsWith } from "@/lib/storage/path-filter";
+import {
+  isCaseInsensitiveStorageNode,
+  normalizeStorageTargetDirectory,
+  pathEquals,
+  pathStartsWith,
+  quotaGrantPolicy,
+  type StorageWriteCapacity,
+  type getStorageWriteCapacity,
+} from "@/lib/storage";
 import { prisma } from "@/lib/db";
 import { isGlobalTeamManager } from "@/lib/auth/team-scope";
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import type { getStorageWriteCapacity, StorageWriteCapacity } from "@/lib/storage/access-control";
-import { isCaseInsensitiveStorageNode, normalizeStorageTargetDirectory } from "@/lib/storage/path-utils";
 
 function minimum(a: bigint | null, b: bigint | null) {
   return a === null ? b : b === null || a < b ? a : b;

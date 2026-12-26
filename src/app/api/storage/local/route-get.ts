@@ -1,8 +1,7 @@
 import type { SessionPayload } from "@/lib/auth/session";
 import type { Locale } from "@/lib/i18n/translations";
-import { contentDownloadQuerySchema } from "@/lib/storage/schema";
+import { contentDownloadQuerySchema, downloadLocalFile } from "@/lib/storage";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
-import { downloadLocalFile } from "@/lib/storage/local-download";
 
 export async function handleLocalStorageGet(
   request: Request,

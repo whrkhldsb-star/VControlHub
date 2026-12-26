@@ -13,7 +13,7 @@ import { logError } from "@/lib/logging";
 import { notifyDownloadResult } from "@/lib/notification/service";
 import { removeDownload } from "@/lib/aria2/service";
 import { buildProgressText, downloadNotificationSource, isMagnetLink } from "@/lib/downloads/helpers";
-import type { StorageWriteCapacity } from "@/lib/storage/access-control";
+import type { StorageWriteCapacity } from "@/lib/storage";
 import type { DownloadClaim } from "./claim";
 import { notifyLogger, type DownloadServer } from "./execution-context";
 import { relayCapacityProblem, cleanupTemp } from "./relay-publication";

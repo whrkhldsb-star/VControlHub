@@ -11,7 +11,12 @@ import { importKeyMaterial } from "./import-ssh-keys";
 import { ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { usesFileShareBinding, usesLocalStorageRoot } from "@/lib/storage/client";
-import { localBasePathBelongsToTenant, normalizeStorageEntryName, normalizeStorageTargetDirectory, tenantStorageBasePath } from "@/lib/storage/path-utils";
+import {
+  localBasePathBelongsToTenant,
+  normalizeStorageEntryName,
+  normalizeStorageTargetDirectory,
+  tenantStorageBasePath,
+} from "@/lib/storage";
 import { portableCustomerPath } from "./customer-storage-root";
 import { resetAgentForModeChange } from "@/lib/server/agent-service";
 import { normalizePolicyTags } from "@/lib/command/approval-policy";

@@ -18,7 +18,8 @@ vi.mock("@/lib/db", () => ({
 vi.mock("@/lib/auth/require-api-permission", () => ({
   requireApiPermission: requireApiPermissionMock,
 }));
-vi.mock("@/lib/storage/service", () => ({
+vi.mock("@/lib/storage", async (original) => ({
+  ...await original<typeof import("@/lib/storage")>(),
   listStorageNodes: async (...args: unknown[]) => (await getStorageOverviewMock(...args)).nodes,
 }));
 

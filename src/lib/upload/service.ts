@@ -5,14 +5,15 @@ import { access, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promise
 import { prisma } from "@/lib/db";
 import { logError } from "@/lib/logging";
 import {
+  MediaUploadError,
   assertUploadDiskReserve,
   chunkVersions,
   cleanupMediaUploadTempDir,
   sessionDir,
   storedChunkPath,
-} from "@/lib/storage/upload-chunks";
-import { toUploadSessionView } from "@/lib/storage/upload-session";
-import { MediaUploadError, type MediaUploadSessionView } from "@/lib/storage/upload-types";
+  toUploadSessionView,
+} from "@/lib/storage";
+import type { MediaUploadSessionView } from "@/lib/storage/client";
 import { MAX_IMAGE_UPLOAD_BYTES } from "./types";
 
 function assertSessionAcceptsChunks(row: { status: string; expiresAt: Date }): void {

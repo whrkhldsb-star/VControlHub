@@ -3,7 +3,7 @@ import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { t } from "@/lib/i18n/service-translations";
-import { checkStorageNodeHealth } from "@/lib/storage/service";
+import { checkStorageNodeHealth } from "@/lib/storage";
 import { nodeFailure, storageNodeId, type NodeContext } from "../../node-mutation";
 import { jsonResponse } from "@/lib/http/json-response";
 

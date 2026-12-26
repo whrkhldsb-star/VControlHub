@@ -1,6 +1,6 @@
-import { findStorageDriverCapabilities, sshBoundDrivers } from "@/lib/storage/drivers/capabilities";
+import { findStorageDriverCapabilities, sshBoundDrivers } from "@/lib/storage/client";
+import { resolveLostFileWrites } from "@/lib/storage";
 import { drainTerminalSessions } from "./terminal-handover";
-import { resolveLostFileWrites } from "@/lib/storage/agent-file-queue";
 /**
  * Moving a server to another customer (platform administrators only).
  *

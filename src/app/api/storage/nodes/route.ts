@@ -1,4 +1,5 @@
-import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
+import { findStorageDriverCapabilities } from "@/lib/storage/client";
+import { createStorageNode, createStorageNodeSchema, listStorageNodes } from "@/lib/storage";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { apiCopy } from "@/lib/i18n/api-copy";
 
@@ -9,8 +10,6 @@ import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { auditUserAction } from "@/lib/auth/audit-log";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { t } from "@/lib/i18n/service-translations";
-import { createStorageNodeSchema } from "@/lib/storage/schema";
-import { createStorageNode, listStorageNodes } from "@/lib/storage/service";
 import { nodeFailure, refreshStorage } from "./node-mutation";
 import { jsonResponse } from "@/lib/http/json-response";
 

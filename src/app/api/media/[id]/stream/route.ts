@@ -1,5 +1,18 @@
-import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
-import { openManagedLocalFile } from "@/lib/storage/open-local-file";
+import { findStorageDriverCapabilities } from "@/lib/storage/client";
+import {
+  assertRemotePathContained,
+  assertStorageAccess,
+  createRemoteStorageClient,
+  normalizeRemoteTargetPath,
+  normalizeStorageRelativePath,
+  openContainedSftpRead,
+  openManagedLocalFile,
+  openRemoteRead,
+  parseStorageRange,
+  storageAccessDeniedCopy,
+  storageStreamResponse,
+  toClientStorageError,
+} from "@/lib/storage";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { getServerLocale } from "@/lib/i18n/translations";
 import { Readable } from "node:stream";
@@ -10,20 +23,6 @@ import { connectSsh, readRemoteFile, usesAgentOnly } from "@/lib/ssh/client";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { createLogger } from "@/lib/logging";
 import { getMediaItem } from "@/lib/media/service";
-import { assertStorageAccess } from "@/lib/storage/access-control";
-import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
-import { normalizeStorageRelativePath } from "@/lib/storage/path-utils";
-import {
-  normalizeRemoteTargetPath,
-  toClientStorageError,
-} from "@/lib/storage/remote-path";
-import { assertRemotePathContained, openContainedSftpRead } from "@/lib/storage/remote-containment";
-import {
-  parseStorageRange,
-  storageStreamResponse,
-} from "@/lib/storage/streaming";
-import { openRemoteRead } from "@/lib/storage/remote-read";
-import { createRemoteStorageClient } from "@/lib/storage/agent-file-client";
 import { resolveStorageSshCredentials } from "@/lib/ssh/sftp-credentials";
 
 import { withApiRoute } from "@/lib/auth/api-guard";

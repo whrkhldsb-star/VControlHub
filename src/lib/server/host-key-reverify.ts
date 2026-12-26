@@ -1,4 +1,4 @@
-import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
+import { findStorageDriverCapabilities } from "@/lib/storage/client";
 import { Prisma } from "@prisma/client";
 
 import type { SessionPayload } from "@/lib/auth/session";

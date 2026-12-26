@@ -20,7 +20,7 @@ import { toJsonDto } from "@/lib/format/bigint-json";
 import fs from "fs/promises";
 import path from "path";
 import { normalizeDownloadFileName, isMagnetLink } from "@/lib/downloads/helpers";
-import type { StorageWriteCapacity } from "@/lib/storage/access-control";
+import type { StorageWriteCapacity } from "@/lib/storage";
 import { relayTempDir } from "@/lib/runtime/platform-paths";
 import { randomBytes } from "node:crypto";
 import {

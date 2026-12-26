@@ -4,14 +4,10 @@ import { NextResponse } from "next/server";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { UPLOAD_LIMIT } from "@/lib/http/rate-limit-presets";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
-import {
-  directAccessDownloadQuerySchema,
-  directAccessInputSchema,
-} from "@/lib/storage/schema";
+import { directAccessDownloadQuerySchema, directAccessInputSchema, resolveDirectAccessPayload } from "@/lib/storage";
 import { DIRECT_GATEWAY_LINUX_FILE_PROTOCOL } from "@/lib/server/direct-gateway";
 import { DIRECT_GATEWAY_KEY_PER_SERVER, DIRECT_GATEWAY_KEY_WINDOWS, directGatewaySigningKey } from "@/lib/server/direct-gateway-key";
 import { isServerStorageEndpoint } from "@/lib/server/storage-endpoint";
-import { resolveDirectAccessPayload } from "@/lib/storage/direct-download";
 import { jsonResponse } from "@/lib/http/json-response";
 import { isRequestHttps } from "@/lib/http/request-https";
 import { createLogger } from "@/lib/logging";

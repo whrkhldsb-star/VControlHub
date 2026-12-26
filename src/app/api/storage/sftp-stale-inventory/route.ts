@@ -26,14 +26,15 @@ import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { enqueueJob } from "@/lib/job/service";
 import { NotFoundError } from "@/lib/errors";
 import {
+  SFTP_STALE_INVENTORY_JOB_TYPE,
+  detectAndPruneSftpStaleInventory,
   findSftpNodeForStaleInventory,
   listSftpNodesForStaleInventory,
-  detectAndPruneSftpStaleInventory,
-} from "@/lib/storage/sftp-stale-inventory";
-import { SFTP_STALE_INVENTORY_JOB_TYPE } from "@/lib/storage/sftp-stale-inventory-job";
-import { sftpStaleInventoryBodySchema, sftpWaitQuerySchema } from "@/lib/storage/schema";
+  sftpJobScope,
+  sftpStaleInventoryBodySchema,
+  sftpWaitQuerySchema,
+} from "@/lib/storage";
 import { auditUserAction } from "@/lib/auth/audit-log";
-import { sftpJobScope } from "@/lib/storage/sftp-job-scope";
 import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";

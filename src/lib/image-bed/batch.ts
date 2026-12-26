@@ -7,7 +7,7 @@ import { deleteImageVariants } from "@/lib/image/service";
 import { UPLOAD_DIR } from "@/lib/image-bed/constants";
 import { isOwnedLinkedCopy, removeOwnedLinkedCopies } from "@/lib/image-bed/linked-copy";
 import type { SessionPayload } from "@/lib/auth/session";
-import { storageResult } from "@/lib/storage/operation-result";
+import { storageResult } from "@/lib/storage";
 import type { z } from "zod";
 import type { imageBatchSchema } from "@/lib/image-bed/schema";
 

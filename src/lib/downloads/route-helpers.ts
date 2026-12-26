@@ -3,9 +3,8 @@ import { serverTeamWhere, activeCustomerTeamWhere } from "@/lib/auth/team-scope"
 import { prisma } from "@/lib/db";
 import { ForbiddenError, NotFoundError } from "@/lib/errors";
 import { t, type Locale } from "@/lib/i18n/service-translations";
-import { assertStorageAccess } from "@/lib/storage/access-control";
-import { storageDriverCapabilities, type StorageDriverName } from "@/lib/storage/drivers/capabilities";
-import { buildDirectAccessStrategy } from "@/lib/storage/service";
+import { assertStorageAccess, buildDirectAccessStrategy } from "@/lib/storage";
+import { storageDriverCapabilities, type StorageDriverName } from "@/lib/storage/client";
 import { resolveTaskDrive } from "./destination";
 import { deriveDownloadFileNameFromUrl, isMagnetLink } from "./helpers";
 import { getDownloadTargetRelativePath } from "./target-path";

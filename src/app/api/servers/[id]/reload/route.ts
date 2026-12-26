@@ -37,10 +37,12 @@ import { getServerLocale, t, type Locale } from "@/lib/i18n/translations";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { assertServerTeamAccess } from "@/lib/server/team-access";
 import { getErrorMessage } from "@/lib/http/error-message";
-import { assertStorageAccess } from "@/lib/storage/access-control";
-import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
-import { getStorageFileNode } from "@/lib/storage/file-content";
-import { normalizeRemoteTargetPath } from "@/lib/storage/remote-path";
+import {
+  assertStorageAccess,
+  getStorageFileNode,
+  normalizeRemoteTargetPath,
+  storageAccessDeniedCopy,
+} from "@/lib/storage";
 import { matchesReloadEndpoint } from "@/lib/server/storage-endpoint";
 import { shellQuote } from "@/lib/shell-quote";
 import { jsonResponse } from "@/lib/http/json-response";

@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/db";
-import { UPLOAD_REVIEW_MESSAGE } from "@/lib/storage/upload-lease";
+import { UPLOAD_REVIEW_MESSAGE } from "@/lib/storage";
 
 /** Recover only fenced uploads. Never replay a remote write or remove its bytes. */
 export async function recoverInterruptedFinalizations(): Promise<number> {

@@ -4,7 +4,7 @@ import { config } from "@/lib/config/env";
 
 import { requirePagePermission } from "@/lib/auth/page-guard";
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import { listStorageNodes } from "@/lib/storage/service";
+import { listStorageNodes } from "@/lib/storage";
 import { getServerLocale, t } from "@/lib/i18n/translations";
 import { PageShell, PageHeader, SurfacePanel } from "@/components/page-shell";
 import { WebDavSetupPanel } from "@/components/storage/webdav-setup-panel";

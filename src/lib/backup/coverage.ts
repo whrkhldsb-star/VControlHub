@@ -10,7 +10,7 @@ import path from "node:path";
 
 import { config } from "@/lib/config/env";
 import { prisma } from "@/lib/db";
-import { expandStorageBasePath } from "@/lib/storage/path-utils";
+import { expandStorageBasePath } from "@/lib/storage";
 
 /** Directories of the application directory that a files or full backup archives (FILES_MODE_PATHS in scripts/backup.mjs). */
 export const ARCHIVED_APP_DIRECTORIES = ["storage", "uploads", "downloads", "logs"] as const;

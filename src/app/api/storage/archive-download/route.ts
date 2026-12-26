@@ -1,8 +1,7 @@
 import { getServerLocale } from "@/lib/i18n/translations";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
-import { storageFileQuerySchema } from "@/lib/storage/schema";
-import { downloadDirectoryArchive } from "@/lib/storage/archive-download";
+import { downloadDirectoryArchive, storageFileQuerySchema } from "@/lib/storage";
 
 export const dynamic = "force-dynamic";
 

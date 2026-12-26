@@ -15,7 +15,7 @@ import { withApiRoute } from "@/lib/auth/api-guard";
 import { IMAGE_UPLOAD_LIMIT } from "@/lib/http/rate-limit-presets";
 import { seesAllCustomers } from "@/lib/auth/team-scope";
 import { getMediaUploadSession } from "@/lib/upload/service";
-import { cancelMediaUploadSession } from "@/lib/storage/upload-session";
+import { cancelMediaUploadSession } from "@/lib/storage";
 import { auditUserAction } from "@/lib/auth/audit-log";
 import { NotFoundError } from "@/lib/errors";
 import { jsonResponse } from "@/lib/http/json-response";

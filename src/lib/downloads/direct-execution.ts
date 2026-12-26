@@ -21,11 +21,14 @@ import {
   relativePathFromDownloadTarget,
   getPublicDownloadError,
 } from "@/lib/downloads/helpers";
-import { assertRemotePathContained } from "@/lib/storage/remote-containment";
+import {
+  assertNotRecycled,
+  assertRemotePathContained,
+  largestAllowedWrite,
+  type StorageWriteCapacity,
+} from "@/lib/storage";
 import { resolveDownloadTargetPath } from "./target-path";
-import { assertNotRecycled } from "@/lib/storage/archive-access";
 import { BusinessError } from "@/lib/errors";
-import { largestAllowedWrite, type StorageWriteCapacity } from "@/lib/storage/access-control";
 import type { DownloadSourceResolution } from "@/lib/downloads/source-url";
 import { resolveDownloadRedirects } from "@/lib/downloads/redirect-chain";
 import { linkReachesServerItself } from "@/lib/downloads/source-url";

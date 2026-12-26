@@ -4,7 +4,7 @@ import { prisma } from "@/lib/db";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { serviceT } from "@/lib/i18n/service-locale";
 import { t } from "@/lib/i18n/service-translations";
-import { assertStorageAccess } from "@/lib/storage/access-control";
+import { assertStorageAccess } from "@/lib/storage";
 import { recordShareAccess } from "./access-logs";
 import { hashShareToken, verifySharePassword } from "./credentials";
 import { shareDownloadLimitReached, SharePasswordIncorrectError, SharePasswordRequiredError } from "./download-accounting";

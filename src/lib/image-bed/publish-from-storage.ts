@@ -1,4 +1,14 @@
-import { supportsLinkedStorageCopy } from "@/lib/storage/drivers/capabilities";
+import { IMAGE_EXTENSIONS, supportsLinkedStorageCopy } from "@/lib/storage/client";
+import {
+  assertNotRecycled,
+  assertStorageAccess,
+  normalizeStorageRelativePath,
+  readStorageFileBuffer,
+  statBackingObject,
+  storageAccessDeniedCopy,
+  storageFileNodeSelect,
+  storageResult,
+} from "@/lib/storage";
 import { bedPaths, decodeImage, writeBedFiles } from "@/lib/image-bed/ingest";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { rm } from "node:fs/promises";
@@ -7,19 +17,11 @@ import { activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
 import { logError } from "@/lib/logging";
-import { assertStorageAccess } from "@/lib/storage/access-control";
-import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
-import { assertNotRecycled } from "@/lib/storage/archive-access";
-import { statBackingObject } from "@/lib/storage/fs-backend";
-import { normalizeStorageRelativePath } from "@/lib/storage/path-utils";
-import { readStorageFileBuffer, storageFileNodeSelect } from "@/lib/storage/file-content";
-import { IMAGE_EXTENSIONS } from "@/lib/storage/mime-constants";
 import { ForbiddenError, ValidationError } from "@/lib/errors";
 import { MAX_IMAGE_UPLOAD_BYTES } from "@/lib/upload/types";
 import { t } from "@/lib/i18n/service-translations";
 import type { SessionPayload } from "@/lib/auth/session";
 import type { Locale } from "@/lib/i18n/core";
-import { storageResult } from "@/lib/storage/operation-result";
 import type { z } from "zod";
 import type { publishImageSchema } from "@/lib/image-bed/schema";
 

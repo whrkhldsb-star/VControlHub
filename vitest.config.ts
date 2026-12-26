@@ -78,7 +78,6 @@ export default defineConfig({
         "src/types/**",
         "src/lib/i18n/dictionaries/**",
         // Files that only pass names on.
-        "src/lib/storage/service.ts",
         "src/lib/sync/service.ts",
         "src/lib/health/service.ts",
         "src/lib/backup/service.ts",

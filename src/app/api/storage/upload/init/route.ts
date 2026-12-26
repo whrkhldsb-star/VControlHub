@@ -11,10 +11,9 @@ import { z } from "zod";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { initStorageUploadSchema } from "@/lib/upload/schema";
-import { initStorageFileUpload } from "@/lib/storage/resumable-upload";
+import { initStorageFileUpload, normalizeStorageRelativePath } from "@/lib/storage";
 import { auditUserAction } from "@/lib/auth/audit-log";
 import { ValidationError } from "@/lib/errors";
-import { normalizeStorageRelativePath } from "@/lib/storage/path-utils";
 import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";

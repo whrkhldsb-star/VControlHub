@@ -19,8 +19,8 @@ import { encodeStructuredMessage, limitStoredMessage } from "@/lib/i18n/structur
 import { createLogger } from "@/lib/logging";
 import { prisma } from "@/lib/db";
 import type { StorageSshCredentialNode } from "@/lib/ssh/sftp-credentials";
-import { assertStorageAccess } from "@/lib/storage/access-control";
-import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
+import { assertStorageAccess } from "@/lib/storage";
+import { findStorageDriverCapabilities } from "@/lib/storage/client";
 import { BusinessError } from "@/lib/errors";
 
 import {

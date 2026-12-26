@@ -10,7 +10,7 @@ import { removeOwnedLinkedCopies } from "@/lib/image-bed/linked-copy";
 import { deleteImageVariants } from "@/lib/image/service";
 import { ForbiddenError, NotFoundError } from "@/lib/errors";
 import { auditUserAction } from "@/lib/auth/audit-log";
-import { storageResult } from "@/lib/storage/operation-result";
+import { storageResult } from "@/lib/storage";
 
 function canDeleteImage(input: {
   ownerId: string;

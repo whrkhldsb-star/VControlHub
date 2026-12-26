@@ -18,8 +18,14 @@ import { computeLeaseMs } from "@/lib/job/lease";
 import { defineJob, executeClaimedJob } from "@/lib/job/runner";
 import { enqueueJob } from "@/lib/job/service";
 import { createLogger } from "@/lib/logging";
-import { getReadableStorageScope, readableStoragePath } from "@/lib/storage/readable-scope";
-import { createRecursiveIndexBudget, emptyRecursiveIndexResult, indexStorageTree, mergeRecursiveIndexResults } from "@/lib/storage/recursive-index";
+import {
+  createRecursiveIndexBudget,
+  emptyRecursiveIndexResult,
+  getReadableStorageScope,
+  indexStorageTree,
+  mergeRecursiveIndexResults,
+  readableStoragePath,
+} from "@/lib/storage";
 import { emptyMediaScanResult, MEDIA_SCAN_INDEX_LIMITS, scanMediaPage, type MediaScanCursor, type MediaScanIndexing, type MediaScanResult } from "./service";
 import { MEDIA_SCAN_JOB_TYPE as TYPE } from "./job-type";
 

@@ -1,4 +1,4 @@
-import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
+import { findStorageDriverCapabilities } from "@/lib/storage/client";
 
 type BoundEndpoint = { teamId: string | null; hostKeySha256: string | null };
 

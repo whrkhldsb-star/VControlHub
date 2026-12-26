@@ -10,22 +10,25 @@ import { t, type Locale } from "@/lib/i18n/service-translations";
 import { connectSsh, readRemoteFile, statRemoteEntry, usesAgentOnly } from "@/lib/ssh/client";
 import { openSftpRead } from "@/lib/ssh/sftp-transfer";
 import { SFTP_TRANSFER_IDLE_TIMEOUT_MS } from "@/lib/ssh/sftp-timeout";
-import { openManagedArchive } from "@/lib/storage/archive-access";
 import {
   archiveStreamResponse,
+  assertRemotePathContained,
   buildArchiveHeaders,
   closeSshClientOnStreamEnd,
+  createRemoteStorageClient,
+  normalizeRemoteTargetPath,
+  openManagedArchive,
+  openManagedLocalFile,
+  openRemoteRead,
+  pinLocalArchiveDirectory,
+  resolveStoragePathWithinBase,
   safeArchiveName,
   streamLocalTarGz,
   streamRemoteTarGz,
+  streamStorageFile,
   supportsRemoteTar,
-} from "@/lib/storage/archive-stream";
-import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
-import { openManagedLocalFile, pinLocalArchiveDirectory } from "@/lib/storage/open-local-file";
-import { resolveStoragePathWithinBase } from "@/lib/storage/path-utils";
-import { openRemoteRead } from "@/lib/storage/remote-read";
-import { assertRemotePathContained } from "@/lib/storage/remote-containment";
-import { normalizeRemoteTargetPath } from "@/lib/storage/remote-path";
+} from "@/lib/storage";
+import { findStorageDriverCapabilities } from "@/lib/storage/client";
 import { resolveStorageSshCredentials } from "@/lib/ssh/sftp-credentials";
 import { requestedShareRange, type ByteRange } from "./byte-range";
 import type { ResolvedShare } from "./download-access";
@@ -81,7 +84,6 @@ export async function openShareResponse(
       let range: ByteRange | null = null;
       let opened;
       if (head || request.headers.has("range")) {
-        const { createRemoteStorageClient } = await import("@/lib/storage/agent-file-client");
         const client = createRemoteStorageClient(remoteNode);
         const entry = await client.stat(targetPath, true);
         if (!entry || entry.isDirectory) throw new Error("Missing share target");
@@ -93,7 +95,6 @@ export async function openShareResponse(
         }
         opened = await openRemoteRead(client, targetPath, entry, range ?? undefined, request.signal);
       } else {
-        const { streamStorageFile } = await import("@/lib/storage/file-content");
         opened = await streamStorageFile(remoteNode, targetPath);
       }
       const stream = opened.stream as Readable;

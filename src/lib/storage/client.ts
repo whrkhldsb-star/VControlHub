@@ -1,8 +1,10 @@
 /** Browser-safe metadata and helpers, shared with server callers. */
 export {
   DIRECT_ACCESS_ROUTE,
+  fileShareDrivers,
   findStorageDriverCapabilities,
   isStorageDriverName,
+  sshBoundDrivers,
   storageDirectoryListing,
   storageDriverCapabilities,
   supportsLinkedStorageCopy,
@@ -15,11 +17,17 @@ export { pickPreferredStorageNode } from "./preferred-node";
 export { guessMimeType, previewMimeType } from "./mime-inference";
 export {
   ARCHIVE_MIME_SET,
+  ARCHIVE_MIME_TYPES,
+  classifyMediaKind,
   CSV_MIME_SET,
+  CSV_MIME_TYPES,
   EXTENDED_TEXT_MIME_SET,
+  EXTENDED_TEXT_MIME_TYPES,
   IMAGE_EXTENSIONS,
   MARKDOWN_MIME_SET,
+  MARKDOWN_MIME_TYPES,
   OFFICE_MIME_SET,
+  OFFICE_MIME_TYPES,
 } from "./mime-constants";
 export { readDelimitedPreview, tableDelimiter } from "./delimited-preview";
 export { DEFAULT_CHUNK_SIZE, type MediaUploadSessionView } from "./upload-types";

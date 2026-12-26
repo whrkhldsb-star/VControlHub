@@ -1,4 +1,5 @@
-import { findStorageDriverCapabilities, sshBoundDrivers } from "@/lib/storage/drivers/capabilities";
+import { findStorageDriverCapabilities, sshBoundDrivers } from "@/lib/storage/client";
+import { revokeInheritedSftpShares, revokeNodeShares } from "@/lib/storage";
 import { Prisma } from "@prisma/client";
 
 import { serverOriginData, teamCreateData } from "@/lib/auth/team-scope";
@@ -21,7 +22,6 @@ import { enrichServerForSession, safeRevalidatePath, sessionForTeamWhere, type P
 import { assertNoDuplicateServerHost, lockServerHost } from "./duplicate-host";
 import { profileUpdateWhere, resolveAuthorizedPolicyTags, type ProfileCreate, type ProfileUpdate } from "./service-profile-input";
 import { serverProfileChanges, windowsSftpChanges } from "./profile-audit";
-import { revokeInheritedSftpShares, revokeNodeShares } from "@/lib/storage/node-root";
 import { firstSchemaSentence } from "@/lib/i18n/schema-copy";
 
 /**

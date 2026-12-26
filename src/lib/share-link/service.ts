@@ -9,12 +9,18 @@ import { prisma } from "@/lib/db";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { serviceT } from "@/lib/i18n/service-locale";
 import { t } from "@/lib/i18n/service-translations";
-import { assertStorageAccess } from "@/lib/storage/access-control";
-import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
-import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
-import { sameStorageRoot, storageRootSelect, type StorageRoot } from "@/lib/storage/node-root";
-import { normalizeStorageRelativePath } from "@/lib/storage/path-utils";
-import { indexStorageTree, type RecursiveIndexLimits, type RecursiveIndexResult } from "@/lib/storage/recursive-index";
+import {
+  assertStorageAccess,
+  indexStorageTree,
+  normalizeStorageRelativePath,
+  sameStorageRoot,
+  storageAccessDeniedCopy,
+  storageRootSelect,
+  type RecursiveIndexLimits,
+  type RecursiveIndexResult,
+  type StorageRoot,
+} from "@/lib/storage";
+import { findStorageDriverCapabilities } from "@/lib/storage/client";
 import { withAccountTransaction } from "@/lib/user/admin-invariant";
 import { hashSharePassword, hashShareToken, withoutShareSecrets } from "./credentials";
 import { SHARE_BATCH_MAX } from "./policy";

@@ -7,7 +7,7 @@ import { PROXY_CLIENT_MAX_BODY_BYTES } from "@/lib/http/proxy-body-limit";
 import { requestContentLengthExceeds } from "@/lib/http/request-body";
 import { getServerLocale, t, type Locale } from "@/lib/i18n/translations";
 import { handleLocalStorageGet } from "./route-get";
-import { uploadStorageFile } from "@/lib/storage/single-upload";
+import { uploadStorageFile } from "@/lib/storage";
 import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";

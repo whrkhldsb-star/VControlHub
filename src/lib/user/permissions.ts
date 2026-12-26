@@ -9,7 +9,7 @@ import { listLiveCustomerOptions } from "./customer-membership";
 import { prisma } from "@/lib/db";
 import { NotFoundError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
-import { isCaseInsensitiveStorageNode, normalizeStorageTargetDirectory } from "@/lib/storage/path-utils";
+import { isCaseInsensitiveStorageNode, normalizeStorageTargetDirectory } from "@/lib/storage";
 import { withAccountPermissionChange } from "./account-type";
 import { afterOption, optionFilter, readOptionPage } from "@/lib/auth/permission-options";
 import { permissionAccountIdentity, permissionsChangedError, permissionVersion, prepareResourceNarrowing, readPermissionAccount, type PermissionPatch } from "./permission-grants";

@@ -36,7 +36,7 @@ vi.mock("@/lib/ssh/ssh-key-crypto", async () => (await import("@/test/ssh-key-cr
   decryptSshPrivateKey: vi.fn((value: string) => (value === "enc:v1:PRIVATE KEY" ? "PRIVATE KEY" : value)),
 }));
 
-import { checkStorageNodeHealth } from "../service";
+import { checkStorageNodeHealth } from "../node-health";
 
 describe("checkStorageNodeHealth", () => {
   beforeEach(() => {

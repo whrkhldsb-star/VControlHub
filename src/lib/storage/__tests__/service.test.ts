@@ -96,7 +96,7 @@ import {
   restoreFileEntry,
   saveLocalEditableFileDraft,
   updateStorageNode,
-} from "@/lib/storage/service";
+} from "@/lib/storage";
 import { prisma } from "@/lib/db";
 import { tenantStorageBasePath } from "@/lib/storage/path-utils";
 

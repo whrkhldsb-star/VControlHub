@@ -1,5 +1,5 @@
 import { usesLocalStorageRoot } from "@/lib/storage/client";
-import { expandStorageBasePath, tenantStorageBasePath } from "@/lib/storage/path-utils";
+import { expandStorageBasePath, tenantStorageBasePath } from "@/lib/storage";
 
 export function portableCustomerPath(value: string) {
   return expandStorageBasePath(value).replace(/\\/g, "/").replace(/^\.\//, "").replace(/\/+$/, "");

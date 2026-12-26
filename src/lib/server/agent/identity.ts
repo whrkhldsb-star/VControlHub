@@ -7,7 +7,7 @@ import { prisma } from "@/lib/db";
 import { BusinessError, ConflictError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { AGENT_FRESH_MS, delayAgentPoll } from "@/lib/ssh/agent-transport";
-import { hasRunningFileWrite } from "@/lib/storage/agent-file-queue";
+import { hasRunningFileWrite } from "@/lib/storage";
 import { isScriptAgentVersion } from "../agent-version";
 import { AGENT_DRAIN_BUDGET_MS } from "./constants";
 import { consumeInstallSlot, findInstallSlot, hasLiveInstallSlot, stageInstallSlot, type InstallSlotKind } from "./install-slots";

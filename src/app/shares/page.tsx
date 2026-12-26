@@ -3,7 +3,7 @@ import { firstSearchParams } from "@/lib/http/first-search-param";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { requirePagePermission } from "@/lib/auth/page-guard";
 import { listShareLinkPage, SHARE_LINK_STATUS_FILTERS, type ShareLinkStatusFilter } from "@/lib/share-link/service";
-import { listStorageNodes } from "@/lib/storage/service";
+import { listStorageNodes } from "@/lib/storage";
 import { PageShell, EmptyState, PageHeader, ListPanel, ListRow } from "@/components/page-shell";
 import { t as translate, type TFn } from "@/lib/i18n/translations";
 import { formatDateTime } from "@/lib/datetime/format";

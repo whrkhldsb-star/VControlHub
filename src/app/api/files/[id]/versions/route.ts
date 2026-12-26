@@ -7,10 +7,7 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { auditUserAction } from "@/lib/auth/audit-log";
-import {
-  createManualFileVersion,
-  listFileVersions,
-} from "@/lib/storage/file-versions";
+import { createManualFileVersion, listFileVersions } from "@/lib/storage";
 import { createFileVersionBodySchema } from "@/lib/files/schema";
 import { jsonResponse } from "@/lib/http/json-response";
 

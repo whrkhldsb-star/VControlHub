@@ -10,7 +10,7 @@ vi.mock("@/lib/auth/require-api-permission", () => ({
   requireApiPermission: requireApiPermissionMock,
 }));
 
-vi.mock("@/lib/storage/service", () => ({
+vi.mock("@/lib/storage/service-editable", () => ({
   getLocalEditableFileDraft: getDraftMock,
   saveLocalEditableFileDraft: saveDraftMock,
 }));

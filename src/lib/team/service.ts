@@ -19,7 +19,7 @@ import { assertPlatformAdmin } from "@/lib/auth/platform-admin-guard";
 import { isGlobalTeamManager, lockLiveCustomer } from "@/lib/auth/team-scope";
 import { auditUserAction, writeAuditLog } from "@/lib/auth/audit-log";
 import { t } from "@/lib/i18n/service-translations";
-import { tenantStorageBasePath } from "@/lib/storage/path-utils";
+import { tenantStorageBasePath } from "@/lib/storage";
 import {
   applyCustomerMembership,
   lockManagedAccount,

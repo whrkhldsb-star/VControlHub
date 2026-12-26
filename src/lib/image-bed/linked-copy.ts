@@ -1,4 +1,22 @@
-import { findStorageDriverCapabilities, supportsLinkedStorageCopy } from "@/lib/storage/drivers/capabilities";
+import { findStorageDriverCapabilities, supportsLinkedStorageCopy } from "@/lib/storage/client";
+import {
+  assertNotRecycled,
+  assertStorageAccess,
+  deleteBackingObject,
+  linkedSftpVersion,
+  localPathVersion,
+  lockStorageFileOverwrite,
+  matchTargetMode,
+  moveBackingObject,
+  removeLocalVersion,
+  renameBackingObject,
+  resolveManagedLocalEntryPath,
+  statBackingObject,
+  storageFileNodeSelect,
+  streamStorageFile,
+  writeStorageFileFromLocalPath,
+  type StorageFileNode,
+} from "@/lib/storage";
 import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { constants } from "node:fs";
@@ -10,15 +28,7 @@ import type { SessionPayload } from "@/lib/auth/session";
 import { activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { logError } from "@/lib/logging";
-import { assertStorageAccess } from "@/lib/storage/access-control";
-import { assertNotRecycled } from "@/lib/storage/archive-access";
-import { lockStorageFileOverwrite } from "@/lib/storage/file-overwrite-lock";
-import { storageFileNodeSelect, streamStorageFile, writeStorageFileFromLocalPath, type StorageFileNode } from "@/lib/storage/file-content";
-import { matchTargetMode } from "@/lib/storage/local-permissions";
-import { localPathVersion, removeLocalVersion } from "@/lib/storage/local-identity";
-import { linkedSftpVersion } from "@/lib/storage/linked-sftp-version";
 import { sftpDeadline } from "@/lib/ssh/sftp-operations";
-import { deleteBackingObject, moveBackingObject, renameBackingObject, resolveManagedLocalEntryPath, statBackingObject } from "@/lib/storage/fs-backend";
 
 type LinkedImage = { id: string; teamId: string | null; createdAt: Date; sizeBytes: number; checksum: string | null; storageKey: string; storageNodeId: string | null; relativePath: string | null };
 

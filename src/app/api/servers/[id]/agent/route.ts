@@ -47,7 +47,7 @@ export async function POST(request: Request, context: ServerContext) {
     }
 
     if (body.operation === "resolve-orphaned-file-fences") {
-      const { resolveOrphanedFileWrites } = await import("@/lib/storage/agent-file-queue");
+      const { resolveOrphanedFileWrites } = await import("@/lib/storage");
       const resolved = await resolveOrphanedFileWrites(serverId, session, body);
       return jsonResponse(resolved, { headers: { "Cache-Control": "private, no-store" } });
     }

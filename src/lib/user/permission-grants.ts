@@ -4,8 +4,7 @@ import type { Prisma } from "@prisma/client";
 import { ConflictError, ValidationError } from "@/lib/errors";
 import { currentCopyLocale } from "@/lib/i18n/api-copy";
 import { t } from "@/lib/i18n/service-translations";
-import { parseNullableBigIntInput } from "@/lib/storage/access-control";
-import { normalizeStorageTargetDirectory } from "@/lib/storage/path-utils";
+import { normalizeStorageTargetDirectory, parseNullableBigIntInput } from "@/lib/storage";
 
 /** `details.reason` of the conflict a save meets when the account changed after the editor read it. */
 export const PERMISSIONS_CHANGED = "PERMISSIONS_CHANGED";

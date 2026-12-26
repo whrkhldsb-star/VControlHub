@@ -4,7 +4,7 @@ import { withApiRoute } from "@/lib/auth/api-guard";
 import { jsonResponse } from "@/lib/http/json-response";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { pairFileShare } from "@/lib/storage/agent-file-queue";
+import { pairFileShare } from "@/lib/storage";
 import { storageNodeId, type NodeContext } from "../../node-mutation";
 
 export async function POST(request: Request, context: NodeContext) {

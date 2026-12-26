@@ -1,5 +1,5 @@
 import type { TFn } from "@/lib/i18n/core";
-import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
+import { findStorageDriverCapabilities } from "@/lib/storage/client";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { isServerStorageEndpoint } from "./storage-endpoint";
 import { config } from "@/lib/config/env";

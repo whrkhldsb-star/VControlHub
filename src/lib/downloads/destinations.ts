@@ -2,8 +2,8 @@ import { sessionHasPermission } from "@/lib/auth/authorization";
 import { serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { t, type Locale } from "@/lib/i18n/service-translations";
-import { storageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
-import { buildDirectAccessStrategy } from "@/lib/storage/service";
+import { storageDriverCapabilities } from "@/lib/storage/client";
+import { buildDirectAccessStrategy } from "@/lib/storage";
 import { downloadDriveSelect } from "./destination";
 
 export async function listDownloadDestinations(session: TeamSession, readable: ReadonlySet<string> | null, locale: Locale) {

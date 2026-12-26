@@ -29,7 +29,7 @@ import { settleAllNotices } from "@/lib/notification/settled";
 import { reconcileStaleRunningDownloadTasks } from "@/lib/downloads/reconcile";
 import { recoverInterruptedFinalizations } from "@/lib/upload/finalization-lease";
 import { sweepExpiredMediaUploadSessions } from "@/lib/upload/service";
-import { sweepExpiredFileAgentCalls } from "@/lib/storage/agent-file-queue";
+import { sweepExpiredFileAgentCalls } from "@/lib/storage";
 import { sweepOrphanedUploadStaging } from "@/lib/upload/staging";
 import { pruneThumbnailCache } from "@/lib/media/thumbnail-cache";
 import { KNOWN_JOB_TYPES, MAINTENANCE_PRUNE_COMPLETED_TYPES } from "./maintenance-job-types";

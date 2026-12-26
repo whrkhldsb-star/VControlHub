@@ -8,7 +8,7 @@ import { serviceT } from "@/lib/i18n/service-locale";
 import { buildSshParamsFromServer, createRemoteDirectory } from "@/lib/ssh/client";
 import { isHostKeyReplacement } from "@/lib/ssh/host-key";
 import { detectOsDialect, serializeDialect } from "@/lib/ssh/os-dialect";
-import { checkStorageNodeHealth } from "@/lib/storage/service-nodes";
+import { checkStorageNodeHealth } from "@/lib/storage";
 import { resolveStorageSshCredentials } from "@/lib/ssh/sftp-credentials";
 import { isNativeAgentVersion } from "../agent-version";
 import { withServerExclusive } from "@/lib/ssh/lifecycle-lock";

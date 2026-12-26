@@ -59,7 +59,7 @@ function mediaUploadPruner(days: number, recoveryRequired: boolean): Pruner {
     days,
     find: (before, take) => prisma.mediaUploadSession.findMany({ where: where(before), orderBy: { updatedAt: "asc" }, take, select: { id: true } }),
     remove: async (ids, before) => {
-      const { cleanupMediaUploadTempDir } = await import("@/lib/storage/upload-chunks");
+      const { cleanupMediaUploadTempDir } = await import("@/lib/storage");
       let count = 0;
       let error: string | undefined;
       for (const id of ids) {

@@ -18,7 +18,7 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { IMAGE_UPLOAD_LIMIT } from "@/lib/http/rate-limit-presets";
 import { initMediaUploadSchema } from "@/lib/upload/schema";
-import { initMediaUploadSession } from "@/lib/storage/upload-session";
+import { initMediaUploadSession } from "@/lib/storage";
 import { auditUserAction } from "@/lib/auth/audit-log";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { ForbiddenError } from "@/lib/errors";

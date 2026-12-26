@@ -1,6 +1,13 @@
-import { supportsLinkedStorageCopy } from "@/lib/storage/drivers/capabilities";
-import { joinStoragePath } from "@/lib/storage/path-utils";
-import { assertNotRecycled } from "@/lib/storage/archive-access";
+import { supportsLinkedStorageCopy } from "@/lib/storage/client";
+import {
+  assertNotRecycled,
+  joinStoragePath,
+  lockStorageWriteAccess,
+  releaseStorageQuotaGuard,
+  storageAccessDeniedCopy,
+  storageFileNodeSelect,
+  type StorageFileNode,
+} from "@/lib/storage";
 import { rm } from "node:fs/promises";
 import * as path from "node:path";
 import { activeCustomerTeamWhere } from "@/lib/auth/team-scope";
@@ -9,12 +16,6 @@ import { indexLinkedStorageImage } from "@/lib/image-bed/linked-storage";
 import { publishLinkedCopy, rollbackLinkedCopy } from "@/lib/image-bed/linked-copy";
 import { bedPaths, decodeImage, writeBedFiles } from "@/lib/image-bed/ingest";
 import { logError } from "@/lib/logging";
-import { lockStorageWriteAccess, releaseStorageQuotaGuard } from "@/lib/storage/access-control";
-import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
-import {
-  storageFileNodeSelect,
-  type StorageFileNode,
-} from "@/lib/storage/file-content";
 import type { SessionPayload } from "@/lib/auth/session";
 import { ForbiddenError, ValidationError } from "@/lib/errors";
 import { t, type Locale } from "@/lib/i18n/service-translations";

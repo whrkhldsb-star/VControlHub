@@ -2,7 +2,7 @@ import { z } from "zod";
 import { hasFileAgentCredential } from "@/lib/server/agent-file-access";
 import { withRateLimit, FILE_AGENT_POLL_LIMIT } from "@/lib/http/rate-limit-presets";
 import { readRequestBodyBuffer } from "@/lib/http/request-body";
-import { parseFileCredential, pollFileAgent } from "@/lib/storage/agent-file-queue";
+import { parseFileCredential, pollFileAgent } from "@/lib/storage";
 import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";

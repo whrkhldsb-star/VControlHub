@@ -4,8 +4,7 @@ import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { t } from "@/lib/i18n/service-translations";
-import { updateStorageNodeSchema } from "@/lib/storage/schema";
-import { deleteStorageNode, updateStorageNode } from "@/lib/storage/service";
+import { deleteStorageNode, updateStorageNode, updateStorageNodeSchema } from "@/lib/storage";
 import { nodeFailure, refreshStorage, storageNodeId, type NodeContext } from "../node-mutation";
 import { jsonResponse } from "@/lib/http/json-response";
 

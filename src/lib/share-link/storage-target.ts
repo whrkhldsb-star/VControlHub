@@ -4,13 +4,19 @@ import { prisma } from "@/lib/db";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { readPageCursor } from "@/lib/http/page-cursor";
 import { t } from "@/lib/i18n/service-translations";
-import { noRecycledAncestorSql } from "@/lib/storage/archive-access";
-import { findStorageDriverCapabilities, storageDirectoryListing } from "@/lib/storage/drivers/capabilities";
-import { syncLocalDirectoryEntries } from "@/lib/storage/local-sync";
-import { hasCaseInsensitiveLocalPaths, isWindowsStorageBasePath, normalizeStorageRelativePath } from "@/lib/storage/path-utils";
-import { syncSftpDirectoryEntries } from "@/lib/storage/sftp-sync";
+import {
+  hasCaseInsensitiveLocalPaths,
+  isStorageStagingPath,
+  isWindowsStorageBasePath,
+  noRecycledAncestorSql,
+  normalizeStorageRelativePath,
+  storageStagingPathRegex,
+  syncLocalDirectoryEntries,
+  syncSftpDirectoryEntries,
+  syncWebDavDirectoryEntries,
+} from "@/lib/storage";
+import { findStorageDriverCapabilities, storageDirectoryListing } from "@/lib/storage/client";
 import { usesWindowsOpenSsh, type StorageSshCredentialNode } from "@/lib/ssh/sftp-credentials";
-import { isStorageStagingPath, storageStagingPathRegex } from "@/lib/storage/staging-paths";
 
 export const SHARE_STORAGE_NODE_INCLUDE = {
   storageNode: {
@@ -112,7 +118,6 @@ async function refreshShareDirectoryIndex(share: DirectoryShareForList, relative
   if (currentListing === "sftp") {
     await syncSftpDirectoryEntries({ node, remotePath: relativePath, recursive: false, maxDepth: 1 });
   } else if (currentListing === "remote-client") {
-    const { syncWebDavDirectoryEntries } = await import("@/lib/storage/webdav-sync");
     const result = await syncWebDavDirectoryEntries({ node: { ...node, expectedRoot: share.agentRootIdentity ?? undefined }, relativePath });
     if (result.errors.length) throw new ValidationError(result.errors[0]);
   }

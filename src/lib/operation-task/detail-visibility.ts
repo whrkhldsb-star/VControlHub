@@ -3,7 +3,7 @@ import { sessionHasPermission } from "@/lib/auth/authorization";
 import { serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { selectedDownloadDrive } from "@/lib/downloads/destination";
 import { taskTargetRelativePath } from "@/lib/downloads/route-helpers";
-import { getStorageAccessCapabilities, getStorageAccessCapabilityKey } from "@/lib/storage/access-control";
+import { getStorageAccessCapabilities, getStorageAccessCapabilityKey } from "@/lib/storage";
 import type { searchTerms } from "./search-terms";
 
 // A null "from" accepts any executor status. A null "to" accepts the open-ended

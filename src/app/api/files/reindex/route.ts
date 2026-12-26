@@ -5,10 +5,15 @@ import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { tryAcquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { createLogger } from "@/lib/logging";
-import { normalizeStorageTargetDirectory } from "@/lib/storage/path-utils";
-import { getReadableStorageScope, readableStoragePath } from "@/lib/storage/readable-scope";
-import { indexStorageNodes, indexStorageTree, type RecursiveIndexLimits } from "@/lib/storage/recursive-index";
-import { listStorageNodes } from "@/lib/storage/service-nodes";
+import {
+  getReadableStorageScope,
+  indexStorageNodes,
+  indexStorageTree,
+  listStorageNodes,
+  normalizeStorageTargetDirectory,
+  readableStoragePath,
+  type RecursiveIndexLimits,
+} from "@/lib/storage";
 import { jsonResponse } from "@/lib/http/json-response";
 
 /**

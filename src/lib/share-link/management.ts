@@ -10,8 +10,7 @@ import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import { apiCopy, currentCopyLocale } from "@/lib/i18n/api-copy";
 import { serviceT } from "@/lib/i18n/service-locale";
 import { t } from "@/lib/i18n/service-translations";
-import { pathEquals, pathStartsWith } from "@/lib/storage/path-filter";
-import { getReadableStorageScope } from "@/lib/storage/readable-scope";
+import { getReadableStorageScope, pathEquals, pathStartsWith } from "@/lib/storage";
 import { hashSharePassword } from "./credentials";
 import type { InactiveShareScope } from "./policy";
 

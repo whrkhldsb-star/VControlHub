@@ -1,4 +1,4 @@
-import { sshBoundDrivers } from "@/lib/storage/drivers/capabilities";
+import { sshBoundDrivers } from "@/lib/storage/client";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import type { SessionPayload } from "@/lib/auth/session";

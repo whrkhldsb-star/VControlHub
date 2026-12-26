@@ -6,7 +6,7 @@ import { apiError } from "@/lib/http/api-error";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { isRequestHttps } from "@/lib/http/request-https";
 import { t, type Locale } from "@/lib/i18n/service-translations";
-import { lockStorageFileOverwrite } from "@/lib/storage/file-overwrite-lock";
+import { lockStorageFileOverwrite } from "@/lib/storage";
 import { isDocumentNavigation, resolveShareDownloadAccess, type ResolvedShare, type ShareDownloadRequest } from "./download-access";
 import { shareDownloadLimitReached } from "./download-accounting";
 import { openShareResponse } from "./download-stream";

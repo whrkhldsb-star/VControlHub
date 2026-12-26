@@ -27,7 +27,7 @@ const mocks = vi.hoisted(() => ({
   listFilePreferences: vi.fn(), updateFilePreference: vi.fn(), auditUserAction: vi.fn(),
 }));
 vi.mock("@/lib/storage/file-versions", async (original) => ({ ...((await original()) as Record<string, unknown>), listFileVersions: mocks.listFileVersions, createManualFileVersion: mocks.createManualFileVersion }));
-vi.mock("@/lib/storage/service", async (original) => ({ ...((await original()) as Record<string, unknown>), getLocalEditableFileDraft: mocks.getLocalEditableFileDraft, saveLocalEditableFileDraft: mocks.saveLocalEditableFileDraft }));
+vi.mock("@/lib/storage/service-editable", async (original) => ({ ...((await original()) as Record<string, unknown>), getLocalEditableFileDraft: mocks.getLocalEditableFileDraft, saveLocalEditableFileDraft: mocks.saveLocalEditableFileDraft }));
 vi.mock("@/lib/files/preferences", async (original) => ({ ...((await original()) as Record<string, unknown>), listFilePreferences: mocks.listFilePreferences, updateFilePreference: mocks.updateFilePreference }));
 vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
 

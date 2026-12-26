@@ -11,16 +11,20 @@ import { BusinessError, ConflictError } from "@/lib/errors";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { notifyDownloadResult } from "@/lib/notification/service";
 import { relayTempDir } from "@/lib/runtime/platform-paths";
-import { lockStorageWrite } from "@/lib/storage";
-import { assertStorageAccess, largestAllowedWrite, type StorageWriteCapacity } from "@/lib/storage/access-control";
-import { createAgentFileClient } from "@/lib/storage/agent-file-client";
-import { assertNotRecycled } from "@/lib/storage/archive-access";
+import {
+  agentPublishGuard,
+  assertNotRecycled,
+  assertStorageAccess,
+  createAgentFileClient,
+  largestAllowedWrite,
+  lockStorageWrite,
+  snapshotFileVersionBeforeOverwrite,
+  type StorageWriteCapacity,
+} from "@/lib/storage";
 import { lockDownloadClaim, updateClaimedDownload, type DownloadClaim } from "./claim";
-import { agentPublishGuard } from "@/lib/storage/agent-file-queue";
 import { completedDownloadBytes } from "./dto";
 import { toJsonDto } from "@/lib/format/bigint-json";
 import { downloadWriteCapacity } from "./write-capacity";
-import { snapshotFileVersionBeforeOverwrite } from "@/lib/storage/file-versions";
 import { downloadNotificationSource, deriveDownloadFileNameFromUrl, getPublicDownloadError, indexDownloadedFileEntry, normalizeDownloadFileName } from "./helpers";
 import { pinnedDownloadAgent, resolveDownloadRedirects } from "./redirect-chain";
 import { getDownloadTargetRelativePath } from "./target-path";

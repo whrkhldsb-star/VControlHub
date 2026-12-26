@@ -1,4 +1,4 @@
-import { serializeEntrySize } from "@/lib/storage/serialize-bigint";
+import { serializeEntrySize } from "@/lib/storage";
 import path from "node:path";
 import type { Prisma } from "@prisma/client";
 

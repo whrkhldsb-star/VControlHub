@@ -3,10 +3,7 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { saveEditableFileBodySchema } from "@/lib/files/schema";
-import {
-  getLocalEditableFileDraft,
-  saveLocalEditableFileDraft,
-} from "@/lib/storage/service";
+import { getLocalEditableFileDraft, saveLocalEditableFileDraft } from "@/lib/storage";
 import { auditUserAction } from "@/lib/auth/audit-log";
 import { jsonResponse } from "@/lib/http/json-response";
 

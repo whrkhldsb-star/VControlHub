@@ -1,18 +1,25 @@
-import { serializeEntrySize } from "@/lib/storage/serialize-bigint";
+import {
+  assertNotRecycled,
+  getReadableStorageScope,
+  indexStorageNodes,
+  isStorageStagingPath,
+  noRecycledAncestorSql,
+  normalizeStorageRelativePath,
+  readableStoragePath,
+  readableStorageScopeSql,
+  serializeEntrySize,
+  type ReadableStorageScope,
+  type RecursiveIndexLimits,
+  type RecursiveIndexResult,
+} from "@/lib/storage";
+import { classifyMediaKind, guessMimeType } from "@/lib/storage/client";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { visibleMediaQuery, type MediaListFilters } from "./library-query";
 import { activeCustomerTeamWhere, rawActiveCustomerScope, type TeamSession } from "@/lib/auth/team-scope";
-import { getReadableStorageScope, readableStoragePath, readableStorageScopeSql, type ReadableStorageScope } from "@/lib/storage/readable-scope";
-import { isStorageStagingPath } from "@/lib/storage/staging-paths";
 import { NotFoundError } from "@/lib/errors";
-import { classifyMediaKind } from "@/lib/storage/mime-constants";
-import { guessMimeType } from "@/lib/storage/client";
 import { t } from "@/lib/i18n/service-translations";
 import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
-import { assertNotRecycled, noRecycledAncestorSql } from "@/lib/storage/archive-access";
-import { normalizeStorageRelativePath } from "@/lib/storage/path-utils";
-import { indexStorageNodes, type RecursiveIndexLimits, type RecursiveIndexResult } from "@/lib/storage/recursive-index";
 
 export function classifyMedia(
   mimeType?: string | null,

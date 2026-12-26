@@ -8,10 +8,7 @@ import { z } from "zod";
 
 import { formatBytes } from "@/lib/format/bytes";
 import { apiCopy } from "@/lib/i18n/api-copy";
-import {
-  normalizeStorageRelativePath,
-  normalizeStorageTargetDirectory,
-} from "@/lib/storage/path-utils";
+import { normalizeStorageRelativePath, normalizeStorageTargetDirectory } from "@/lib/storage";
 
 import {
   ALLOWED_MIME_PREFIXES,

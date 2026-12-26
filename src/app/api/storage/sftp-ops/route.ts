@@ -1,8 +1,7 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { withApiRoute } from "@/lib/auth/api-guard";
-import { sftpOpsBodySchema } from "@/lib/storage/schema";
-import { runSftpOperation } from "@/lib/storage/sftp-operations";
+import { runSftpOperation, sftpOpsBodySchema } from "@/lib/storage";
 import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";

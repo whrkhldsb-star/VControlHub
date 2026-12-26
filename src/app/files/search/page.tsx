@@ -1,5 +1,5 @@
 import { requirePagePermission } from "@/lib/auth/page-guard";
-import { listStorageNodes } from "@/lib/storage/service";
+import { listStorageNodes } from "@/lib/storage";
 import { FilesSearchClient } from "./files-search-client";
 
 export const dynamic = "force-dynamic";
