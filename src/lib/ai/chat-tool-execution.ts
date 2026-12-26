@@ -3,7 +3,7 @@ import { t } from "@/lib/i18n/service-translations";
 import { canonicalJson } from "@/lib/playbook/execution-definition";
 import { assertToolDisclosure, currentHostedSession, HostedStreamAccessError } from "./chat-disclosure";
 import { withChatGeneration } from "./chat-generation";
-import { dispatchHostedChange } from "./chat-tool-approval";
+import { dispatchHostedChange, type HostedToolDispatch } from "./chat-tool-approval";
 import { chatLogger, type DisclosureScope, type HostedToolInput, type ToolResult } from "./chat-turn";
 import { knowledgeBasesOfAction, type DisclosureCapability } from "./hosted-disclosure";
 import {
@@ -15,6 +15,101 @@ import {
 import { createHostedAction, executeSafeAction, parseToolCall } from "./hosted-service";
 import { collectHostedActionServerIds } from "./hosted-snapshot";
 import { toolAvailableInMode } from "./hosted-tools";
+
+async function dispatchHostedRead(
+  input: HostedToolInput,
+  { action, tool, toolCallId, dispatchSession, params, scope, revalidate, markAnswered }: HostedToolDispatch,
+  args: Record<string, unknown>,
+): Promise<ToolResult> {
+  const execution = await executeSafeAction(
+    { actionType: tool.actionType, serverId: action.serverId, teamId: action.teamId, params },
+    { session: dispatchSession, locale: input.locale, revalidate, signal: input.signal, knowledgeBudget: input.knowledgeBudget },
+  );
+  scope.serverIds = collectHostedActionServerIds({ ...action, result: JSON.stringify(execution.data) });
+  if (tool.actionType === "list_command_templates" || tool.actionType === "list_scheduled_tasks") scope.listing = JSON.stringify(execution.data);
+  if (tool.actionType === "search_knowledge" && execution.success) {
+    scope.knowledgeBases = knowledgeBasesOfAction({ actionType: tool.actionType, result: JSON.stringify(execution.data) });
+  }
+  // Recheck live session AFTER acquiring the conversation/generation lock and BEFORE
+  // persisting remote tool output into conversation history. If permissions/team/session
+  // were revoked during execution or while waiting for the lock, still commit the audit
+  // outcome on aiHostedAction, but withhold execution.data from both the DB and SSE stream.
+  const postSessionError = await withChatGeneration(input.conversationId, input.userMessageId, async (tx) => {
+    let accessError: HostedStreamAccessError | null = null;
+    try {
+      await input.checkContext(tx);
+    } catch (err) {
+      if (err instanceof HostedStreamAccessError) {
+        accessError = err;
+      } else {
+        throw err;
+      }
+    }
+    if (accessError) {
+      const withheldMessage = accessError.message;
+      await tx.aiHostedAction.update({
+        where: { id: action.id },
+        data: {
+          status: execution.success ? "COMPLETED" : "FAILED",
+          result: null,
+          errorMessage: withheldMessage.slice(0, 2000),
+          executedAt: new Date(),
+          completedAt: new Date(),
+        },
+      });
+      await tx.aiMessage.create({
+        data: {
+          conversationId: input.conversationId,
+          id: action.id,
+          role: "tool",
+          content: JSON.stringify({ success: false, data: null, error: withheldMessage, redacted: true }),
+          toolCallId,
+        },
+      });
+      return accessError;
+    }
+    await tx.aiHostedAction.update({
+      where: { id: action.id },
+      data: {
+        status: execution.success ? "COMPLETED" : "FAILED",
+        result: JSON.stringify(execution.data ?? null),
+        errorMessage: execution.error,
+        executedAt: new Date(),
+        completedAt: new Date(),
+      },
+    });
+    await tx.aiMessage.create({
+      data: {
+        conversationId: input.conversationId,
+        id: action.id,
+        role: "tool",
+        content: JSON.stringify(execution),
+        toolCallId,
+      },
+    });
+    return null;
+  }, input.leaseToken);
+  markAnswered();
+  if (postSessionError) {
+    throw postSessionError;
+  }
+  // Final authorization check immediately before disclosing tool output over SSE.
+  await input.checkContext();
+  input.send({
+    type: "tool_result",
+    toolCallId,
+    success: execution.success,
+    data: execution.data,
+    actionId: action.id,
+  });
+  const readResult = { toolCallId, toolName: tool.name, result: execution, needsApproval: false, actionId: action.id };
+  // Only successful safe reads, after the final disclosure check. Neither call IDs nor audit timestamps
+  // describe progress; the resolved target, arguments and authorized answer do. Never publish the digest.
+  if (input.readDigests && execution.success) {
+    input.readDigests.set(readResult, createHash("sha256").update(canonicalJson([tool.name, action.teamId, action.serverId, args, execution])).digest("hex"));
+  }
+  return readResult;
+}
 
 export async function processHostedTools(input: HostedToolInput): Promise<ToolResult[]> {
   const parsedCalls = input.toolCalls.flatMap((toolCall) => {
@@ -129,103 +224,14 @@ export async function processHostedTools(input: HostedToolInput): Promise<ToolRe
           actionType: tool.actionType,
         },
       });
-      if (tool.kind !== "read") {
-        const result = await dispatchHostedChange(input, {
-          action, tool, toolCallId, dispatchSession, params, scope, revalidate,
-          markAnswered: () => { answered = true; },
-        });
-        results.push(result);
-        continue;
-      }
-
-      const execution = await executeSafeAction(
-        { actionType: tool.actionType, serverId: action.serverId, teamId: action.teamId, params },
-        { session: dispatchSession, locale: input.locale, revalidate, signal: input.signal, knowledgeBudget: input.knowledgeBudget },
-      );
-      scope.serverIds = collectHostedActionServerIds({ ...action, result: JSON.stringify(execution.data) });
-      if (tool.actionType === "list_command_templates" || tool.actionType === "list_scheduled_tasks") scope.listing = JSON.stringify(execution.data);
-      if (tool.actionType === "search_knowledge" && execution.success) {
-        scope.knowledgeBases = knowledgeBasesOfAction({ actionType: tool.actionType, result: JSON.stringify(execution.data) });
-      }
-      // Recheck live session AFTER acquiring the conversation/generation lock and BEFORE
-      // persisting remote tool output into conversation history. If permissions/team/session
-      // were revoked during execution or while waiting for the lock, still commit the audit
-      // outcome on aiHostedAction, but withhold execution.data from both the DB and SSE stream.
-      const postSessionError = await withChatGeneration(input.conversationId, input.userMessageId, async (tx) => {
-        let accessError: HostedStreamAccessError | null = null;
-        try {
-          await input.checkContext(tx);
-        } catch (err) {
-          if (err instanceof HostedStreamAccessError) {
-            accessError = err;
-          } else {
-            throw err;
-          }
-        }
-        if (accessError) {
-          const withheldMessage = accessError.message;
-          await tx.aiHostedAction.update({
-            where: { id: action.id },
-            data: {
-              status: execution.success ? "COMPLETED" : "FAILED",
-              result: null,
-              errorMessage: withheldMessage.slice(0, 2000),
-              executedAt: new Date(),
-              completedAt: new Date(),
-            },
-          });
-          await tx.aiMessage.create({
-            data: {
-              conversationId: input.conversationId,
-              id: action.id,
-              role: "tool",
-              content: JSON.stringify({ success: false, data: null, error: withheldMessage, redacted: true }),
-              toolCallId,
-            },
-          });
-          return accessError;
-        }
-        await tx.aiHostedAction.update({
-          where: { id: action.id },
-          data: {
-            status: execution.success ? "COMPLETED" : "FAILED",
-            result: JSON.stringify(execution.data ?? null),
-            errorMessage: execution.error,
-            executedAt: new Date(),
-            completedAt: new Date(),
-          },
-        });
-        await tx.aiMessage.create({
-          data: {
-            conversationId: input.conversationId,
-            id: action.id,
-            role: "tool",
-            content: JSON.stringify(execution),
-            toolCallId,
-          },
-        });
-        return null;
-      }, input.leaseToken);
-      answered = true;
-      if (postSessionError) {
-        throw postSessionError;
-      }
-      // Final authorization check immediately before disclosing tool output over SSE.
-      await input.checkContext();
-      input.send({
-        type: "tool_result",
-        toolCallId,
-        success: execution.success,
-        data: execution.data,
-        actionId: action.id,
-      });
-      const readResult = { toolCallId, toolName: tool.name, result: execution, needsApproval: false, actionId: action.id };
-      // Only successful safe reads, after the final disclosure check. Neither call IDs nor audit timestamps
-      // describe progress; the resolved target, arguments and authorized answer do. Never publish the digest.
-      if (input.readDigests && execution.success) {
-        input.readDigests.set(readResult, createHash("sha256").update(canonicalJson([tool.name, action.teamId, action.serverId, args, execution])).digest("hex"));
-      }
-      results.push(readResult);
+      const dispatch = {
+        action, tool, toolCallId, dispatchSession, params, scope, revalidate,
+        markAnswered: () => { answered = true; },
+      };
+      const result = tool.kind === "read"
+        ? await dispatchHostedRead(input, dispatch, args)
+        : await dispatchHostedChange(input, dispatch);
+      results.push(result);
     } catch (error) {
       chatLogger.warn("hosted tool call failed", {
         toolCallId,

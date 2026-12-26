@@ -49,6 +49,41 @@ function toolResultFallback(results: ToolResult[], failure: string | null, local
   return failure ? `${t("apiAiChat.noAnswerAfterTools", locale, { reason: failure })}\n\n${text}` : text;
 }
 
+async function persistFollowUp(
+  input: ChatStreamInput,
+  disclosure: StreamDisclosure,
+  followUpResult: ChatStreamState,
+  calls: AiToolCall[],
+  startedAt: number,
+) {
+  const { revalidateResults, replyDisclosure } = disclosure;
+  const rawContent = followUpResult.readError
+    ? [followUpResult.content, t("apiAiChat.streamInterrupted", input.locale)].filter(Boolean).join("\n\n")
+    : followUpResult.content || (calls.length > 0 ? "" : t("apiAiChat.emptyContent", input.locale));
+  const content = rawContent.slice(0, MAX_PERSISTED_ASSISTANT_CHARS);
+  const reasoningContent = followUpResult.reasoning.slice(0, MAX_PERSISTED_ASSISTANT_CHARS) || undefined;
+  const row = await withChatGeneration(input.conversationId, input.userMessageId, async (tx) => {
+    await revalidateResults(tx);
+    return tx.aiMessage.create({
+      data: {
+        conversationId: input.conversationId,
+        role: "assistant",
+        content,
+        reasoningContent,
+        toolCalls: JSON.stringify(sanitizeToolCallsForProvider(calls)),
+        disclosure: replyDisclosure(),
+        model: input.model,
+        inputTokens: followUpResult.inputTokens,
+        outputTokens: followUpResult.outputTokens,
+        latencyMs: Date.now() - startedAt,
+      },
+    });
+  }, input.leaseToken);
+  await revalidateResults();
+  disclosure.markPersisted();
+  return row;
+}
+
 /** One budget spans the initial tool calls and every provider follow-up in this answer. */
 export function createChatToolLoop(
   input: ChatStreamInput,
@@ -177,30 +212,7 @@ export function createChatToolLoop(
           const calls = lastRound || followUpResult.readError ? [] : takeCalls(followUpResult.toolCalls);
           interruptedFollowUp = Boolean(followUpResult.readError);
           if (interruptedFollowUp || followUpResult.content || followUpResult.reasoning || calls.length > 0) {
-            const rawContent = interruptedFollowUp
-              ? [followUpResult.content, t("apiAiChat.streamInterrupted", input.locale)].filter(Boolean).join("\n\n")
-              : followUpResult.content || (calls.length > 0 ? "" : t("apiAiChat.emptyContent", input.locale));
-            const content = rawContent.slice(0, MAX_PERSISTED_ASSISTANT_CHARS);
-            const reasoningContent = followUpResult.reasoning.slice(0, MAX_PERSISTED_ASSISTANT_CHARS) || undefined;
-            const row = await withChatGeneration(input.conversationId, input.userMessageId, async (tx) => {
-              await revalidateResults(tx);
-              return tx.aiMessage.create({
-                data: {
-                  conversationId: input.conversationId,
-                  role: "assistant",
-                  content,
-                  reasoningContent,
-                  toolCalls: JSON.stringify(sanitizeToolCallsForProvider(calls)),
-                  disclosure: replyDisclosure(),
-                  model: input.model,
-                  inputTokens: followUpResult.inputTokens,
-                  outputTokens: followUpResult.outputTokens,
-                  latencyMs: Date.now() - followUp.startTime,
-                },
-              });
-            }, input.leaseToken);
-            await revalidateResults();
-            disclosure.markPersisted();
+            const row = await persistFollowUp(input, disclosure, followUpResult, calls, followUp.startTime);
             followUpPersisted = Boolean(followUpResult.content || followUpResult.reasoning);
             if (calls.length > 0) {
               nextCalls = calls;

@@ -72,7 +72,7 @@ async function waitForInlineCommandTerminal(input: {
   return finalRow && TERMINAL_COMMAND_STATUSES.has(finalRow.status) ? finalRow.status : null;
 }
 
-type HostedChange = {
+export type HostedToolDispatch = {
   action: Awaited<ReturnType<typeof createHostedAction>>;
   tool: HostedTool;
   toolCallId: string;
@@ -83,8 +83,7 @@ type HostedChange = {
   markAnswered: () => void;
 };
 
-export async function dispatchHostedChange(input: HostedToolInput, change: HostedChange): Promise<ToolResult> {
-  const { action, tool, toolCallId, dispatchSession, params, scope, revalidate, markAnswered } = change;
+async function evaluateHostedChange(input: HostedToolInput, { action, tool, dispatchSession, params }: HostedToolDispatch) {
   // The layered policy (and target ceiling) of THIS action's servers, not the stream's defaults.
   const targetIds = hostedActionTargetIds({ serverId: action.serverId, targetServerIds: action.targetServerIds, params });
   const actionPolicies = targetIds.length > 0
@@ -111,6 +110,12 @@ export async function dispatchHostedChange(input: HostedToolInput, change: Hoste
     hasSelectedCustomer: Boolean(dispatchSession.currentTeamId),
     mutatingStepsThisTurn: spentThisTurn,
   });
+  return { autoDecision, spentThisTurn, capabilities };
+}
+
+export async function dispatchHostedChange(input: HostedToolInput, change: HostedToolDispatch): Promise<ToolResult> {
+  const { action, tool, toolCallId, dispatchSession, params, scope, revalidate, markAnswered } = change;
+  const { autoDecision, spentThisTurn, capabilities } = await evaluateHostedChange(input, change);
 
   if (autoDecision.autoRun) {
     const stepIndexBefore = spentThisTurn;
