@@ -38,30 +38,14 @@ import { cn } from "@/lib/ui/cn";
 import { isImeComposition } from "@/lib/ui/keyboard";
 export type { MediaItem } from "./media-item-helpers";
 
-export function MediaItemCard({
-  item,
-  canManage,
-  canPublish = false,
-  listHref,
-}: {
-  item: MediaItem;
-  canManage: boolean;
-  canPublish?: boolean;
-  /** URL of the list (filters and page) this card is shown in. */
-  listHref?: string;
-}) {
+function useMediaMetadata(item: MediaItem) {
   const { t } = useI18n();
   const [fav, setFav] = useState(item.favorite);
   const [tags, setTags] = useState(item.tags || []);
   const [showTagInput, setShowTagInput] = useState(false);
   const [editingTags, setEditingTags] = useState(false);
   const [newTag, setNewTag] = useState("");
-  const [imageBedUrl, setImageBedUrl] = useState<string | null>(null);
-  const [imageBedUrlCopied, setImageBedUrlCopied] = useState(false);
-  const [publishError, setPublishError] = useState<string | null>(null);
   const [mutationError, setMutationError] = useState<string | null>(null);
-  const [publishing, setPublishing] = useState(false);
-  const [confirmPublish, setConfirmPublish] = useState(false);
 
   // Saves of one card go out one after another, in click order: two PATCHes
   // in flight could land in either order and leave the older value saved
@@ -124,6 +108,20 @@ export function MediaItemCard({
     await persist({ tags: next });
   };
 
+  return {
+    fav, toggleFav, tags, mutationError, editingTags, setEditingTags,
+    showTagInput, setShowTagInput, newTag, setNewTag, addTag, removeTag,
+  };
+}
+
+function useImagePublishing(item: MediaItem) {
+  const { t } = useI18n();
+  const [imageBedUrl, setImageBedUrl] = useState<string | null>(null);
+  const [imageBedUrlCopied, setImageBedUrlCopied] = useState(false);
+  const [publishError, setPublishError] = useState<string | null>(null);
+  const [publishing, setPublishing] = useState(false);
+  const [confirmPublish, setConfirmPublish] = useState(false);
+
   const publishAsImageBed = async () => {
     if (!item.storageNode || item.mediaType !=="image") return;
     setPublishing(true);
@@ -152,6 +150,29 @@ export function MediaItemCard({
     }
   };
 
+  return { imageBedUrl, imageBedUrlCopied, publishError, publishing, confirmPublish, setConfirmPublish, publishAsImageBed };
+}
+
+export function MediaItemCard({
+  item,
+  canManage,
+  canPublish = false,
+  listHref,
+}: {
+  item: MediaItem;
+  canManage: boolean;
+  canPublish?: boolean;
+  /** URL of the list (filters and page) this card is shown in. */
+  listHref?: string;
+}) {
+  const { t } = useI18n();
+  const {
+    fav, toggleFav, tags, mutationError, editingTags, setEditingTags,
+    showTagInput, setShowTagInput, newTag, setNewTag, addTag, removeTag,
+  } = useMediaMetadata(item);
+  const {
+    imageBedUrl, imageBedUrlCopied, publishError, publishing, confirmPublish, setConfirmPublish, publishAsImageBed,
+  } = useImagePublishing(item);
   const { previewHref, downloadHref, sourceHref } = buildMediaLinks(item, listHref);
 
   return (

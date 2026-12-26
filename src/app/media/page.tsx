@@ -70,6 +70,87 @@ function typeLabel(locale: Locale, type:"image" |"video" |"audio"): string {
   if (type ==="video") return t("mediaPage.stat.video", locale);
   return t("mediaPage.stat.audio", locale);
 }
+
+function MediaTypeFilters({ locale, filters, typeCounts, imageAbility, canReadImages, matchingCount }: {
+  locale: Locale;
+  filters: MediaFilterState;
+  typeCounts: Awaited<ReturnType<typeof listMediaTypeCounts>>;
+  imageAbility: ImageAbility;
+  canReadImages: boolean;
+  matchingCount: number;
+}) {
+  const { type: mediaType, favorite, q, tag } = filters;
+  const totalCount = typeCounts.image + typeCounts.video + typeCounts.audio;
+  const tabs = [
+    { type: "image", label: t("mediaPage.filter.imageTab", locale), description: t(`mediaPage.filter.imageDesc.${imageAbility}`, locale) },
+    { type: "video", label: t("mediaPage.filter.videoTab", locale), description: t("mediaPage.filter.videoDesc", locale) },
+    { type: "audio", label: t("mediaPage.filter.audioTab", locale), description: t("mediaPage.filter.audioDesc", locale) },
+  ] as const;
+
+  return (
+    <section data-card className="mb-5 min-w-0 p-4 sm:p-5">
+      <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+        <div className="min-w-0">
+          <p className="ui-eyebrow">{t("mediaPage.workspace.label", locale)}</p>
+          <h2 className="ui-title-section mt-0.5">{modeTitle(locale, mediaType)}</h2>
+          <p className="mt-0.5 text-[13px] text-[var(--text-muted)]">{modeDescription(locale, mediaType, imageAbility)}</p>
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          {mediaType === "image" && canReadImages ? (
+            <ButtonLink href="/image-bed" size="sm" variant="secondary">
+              {t("mediaPage.linkHub.label", locale)}
+            </ButtonLink>
+          ) : null}
+          <Badge tone="accent">{t("mediaPage.viewCount", locale, { count: matchingCount })}</Badge>
+        </div>
+      </div>
+      <div
+        role="navigation"
+        aria-label={t("mediaPage.aria.mediaType", locale)}
+        className="mt-4 grid grid-cols-2 gap-2 text-sm lg:grid-cols-4"
+      >
+        <FilterLink
+          href={mediaHref({ favorite, q, tag })}
+          active={!mediaType}
+          activeClassName="border-[var(--color-action-border)] bg-[var(--color-action-bg)] text-[var(--text-primary)]"
+          inactiveClassName="border-[var(--border)] bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+          className="rounded-[calc(var(--radius-card)-2px)] border px-4 py-3 transition"
+        >
+          <span className="block font-medium">{t("mediaPage.filter.allTab", locale)}</span>
+          <span className="mt-1 block text-xs text-[var(--text-muted)]">
+            {t("mediaPage.filter.allCount", locale, { count: totalCount })}
+          </span>
+        </FilterLink>
+        {tabs.map(({ type, label, description }) => {
+          const active = mediaType === type;
+          return (
+            <FilterLink
+              key={type}
+              href={toggleTypeHref(filters, type)}
+              active={active}
+              activeClassName="border-[var(--color-action-border)] bg-[var(--color-action-bg)] text-[var(--text-primary)]"
+              inactiveClassName="border-[var(--border)] bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+              className="rounded-[calc(var(--radius-card)-2px)] border px-4 py-3 transition"
+              title={t(active ? "mediaPage.filter.titleToggleOffType" : "mediaPage.filter.titleOnlyType", locale, {
+                type: typeLabel(locale, type),
+              })}
+            >
+              <span className="flex items-center justify-between gap-2">
+                <span className="font-medium">{label}</span>
+                <span className="tabular-nums text-[var(--text-muted)]">{typeCounts[type]}</span>
+              </span>
+              <span className="mt-1 block text-xs text-[var(--text-muted)]">
+                {description}
+                {active ? t("mediaPage.filter.toggleOff", locale) : ""}
+              </span>
+            </FilterLink>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
 export default async function Page({
   searchParams,
 }: {
@@ -112,123 +193,20 @@ export default async function Page({
     if (!grouped.has(groupKey)) grouped.set(groupKey, []);
     grouped.get(groupKey)!.push(m);
   }
-  const imageCount = typeCounts.image;
-  const videoCount = typeCounts.video;
-  const audioCount = typeCounts.audio;
-  const totalCount = imageCount + videoCount + audioCount;
-  const modeTitleText = modeTitle(locale, mediaType);
-  const modeDescriptionText = modeDescription(locale, mediaType, imageAbility);
   const pagination = <Pagination page={page} pageSize={MEDIA_PAGE_SIZE} totalItems={matchingCount} pageHref={mediaHref(filters)} />;
   return (
     <PageShell>
       <PageHeader eyebrow={t("mediaPage.eyebrow", locale)} title={t("mediaPage.title", locale)} description={t(`mediaPage.description.${imageAbility}`, locale)}>
         {canManageMedia ? <MediaScanButton /> : null}
       </PageHeader>
-      {/* One card for "what am I looking at": the mode, its count and the type filters (which carry the totals). */}
-      <section data-card className="mb-5 min-w-0 p-4 sm:p-5">
-        <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
-          <div className="min-w-0">
-            <p className="ui-eyebrow">{t("mediaPage.workspace.label", locale)}</p>
-            <h2 className="ui-title-section mt-0.5">{modeTitleText}</h2>
-            <p className="mt-0.5 text-[13px] text-[var(--text-muted)]">{modeDescriptionText}</p>
-          </div>
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
-            {mediaType ==="image" && canReadImages ? (
-              <ButtonLink href="/image-bed" size="sm" variant="secondary">
-                {t("mediaPage.linkHub.label", locale)}
-              </ButtonLink>
-            ) : null}
-            <Badge tone="accent">{t("mediaPage.viewCount", locale, { count: matchingCount })}</Badge>
-          </div>
-        </div>
-        <div
-          role="navigation"
-          aria-label={t("mediaPage.aria.mediaType", locale)}
-          className="mt-4 grid grid-cols-2 gap-2 text-sm lg:grid-cols-4"
-        >
-          <FilterLink
-            href={mediaHref({ favorite, q, tag })}
-            active={!mediaType}
-            activeClassName="border-[var(--color-action-border)] bg-[var(--color-action-bg)] text-[var(--text-primary)]"
-            inactiveClassName="border-[var(--border)] bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
-            className="rounded-[calc(var(--radius-card)-2px)] border px-4 py-3 transition"
-          >
-            <span className="block font-medium">{t("mediaPage.filter.allTab", locale)}</span>
-            <span className="mt-1 block text-xs text-[var(--text-muted)]">
-              {t("mediaPage.filter.allCount", locale, { count: totalCount })}
-            </span>
-          </FilterLink>
-          <FilterLink
-            href={toggleTypeHref(filters,"image")}
-            active={mediaType ==="image"}
-            activeClassName="border-[var(--color-action-border)] bg-[var(--color-action-bg)] text-[var(--text-primary)]"
-            inactiveClassName="border-[var(--border)] bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
-            className="rounded-[calc(var(--radius-card)-2px)] border px-4 py-3 transition"
-            title={
-              mediaType ==="image"
-                ? t("mediaPage.filter.titleToggleOffType", locale, { type: typeLabel(locale,"image") })
-                : t("mediaPage.filter.titleOnlyType", locale, { type: typeLabel(locale,"image") })
-            }
-          >
-            <span className="flex items-center justify-between gap-2">
-              <span className="font-medium">{t("mediaPage.filter.imageTab", locale)}</span>
-              <span className="tabular-nums text-[var(--text-muted)]">{imageCount}</span>
-            </span>
-            <span className="mt-1 block text-xs text-[var(--text-muted)]">
-              {t(`mediaPage.filter.imageDesc.${imageAbility}`, locale)}
-              {mediaType ==="image"
-                ? t("mediaPage.filter.toggleOff", locale)
-                :""}
-            </span>
-          </FilterLink>
-          <FilterLink
-            href={toggleTypeHref(filters,"video")}
-            active={mediaType ==="video"}
-            activeClassName="border-[var(--color-action-border)] bg-[var(--color-action-bg)] text-[var(--text-primary)]"
-            inactiveClassName="border-[var(--border)] bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
-            className="rounded-[calc(var(--radius-card)-2px)] border px-4 py-3 transition"
-            title={
-              mediaType ==="video"
-                ? t("mediaPage.filter.titleToggleOffType", locale, { type: typeLabel(locale,"video") })
-                : t("mediaPage.filter.titleOnlyType", locale, { type: typeLabel(locale,"video") })
-            }
-          >
-            <span className="flex items-center justify-between gap-2">
-              <span className="font-medium">{t("mediaPage.filter.videoTab", locale)}</span>
-              <span className="tabular-nums text-[var(--text-muted)]">{videoCount}</span>
-            </span>
-            <span className="mt-1 block text-xs text-[var(--text-muted)]">
-              {t("mediaPage.filter.videoDesc", locale)}
-              {mediaType ==="video"
-                ? t("mediaPage.filter.toggleOff", locale)
-                :""}
-            </span>
-          </FilterLink>
-          <FilterLink
-            href={toggleTypeHref(filters,"audio")}
-            active={mediaType ==="audio"}
-            activeClassName="border-[var(--color-action-border)] bg-[var(--color-action-bg)] text-[var(--text-primary)]"
-            inactiveClassName="border-[var(--border)] bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
-            className="rounded-[calc(var(--radius-card)-2px)] border px-4 py-3 transition"
-            title={
-              mediaType ==="audio"
-                ? t("mediaPage.filter.titleToggleOffType", locale, { type: typeLabel(locale,"audio") })
-                : t("mediaPage.filter.titleOnlyType", locale, { type: typeLabel(locale,"audio") })
-            }
-          >
-            <span className="flex items-center justify-between gap-2">
-              <span className="font-medium">{t("mediaPage.filter.audioTab", locale)}</span>
-              <span className="tabular-nums text-[var(--text-muted)]">{audioCount}</span>
-            </span>
-            <span className="mt-1 block text-xs text-[var(--text-muted)]">
-              {t("mediaPage.filter.audioDesc", locale)}
-              {mediaType ==="audio"
-                ? t("mediaPage.filter.toggleOff", locale)
-                :""}
-            </span>
-          </FilterLink>
-        </div>
-      </section>
+      <MediaTypeFilters
+        locale={locale}
+        filters={filters}
+        typeCounts={typeCounts}
+        imageAbility={imageAbility}
+        canReadImages={canReadImages}
+        matchingCount={matchingCount}
+      />
       <form
         method="GET"
         action="/media"
