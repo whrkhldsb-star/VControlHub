@@ -49,24 +49,20 @@ type SearchParams = {
   origin?: string | string[];
 };
 
-export default async function RequestsPage({ searchParams }: { searchParams?: Promise<SearchParams> }) {
-  const params = await searchParams;
-  const rawRequestId = firstSearchParam(params?.requestId)?.trim();
-  const requestedId = rawRequestId && rawRequestId.length <= 64 ? rawRequestId : undefined;
-  const session = await requirePagePermission("command:read", {
-    redirectTo: requestedId ? `/requests?requestId=${encodeURIComponent(requestedId)}` : "/requests",
-  });
-  const canApprove = sessionHasPermission(session, "command:approve");
-  const canReadServers = sessionHasPermission(session, "server:read");
-  const canReadTemplates = sessionHasPermission(session, "command:read");
-  const canReadAudit = sessionHasPermission(session, "audit:read");
-  const canCreateCommands = sessionHasPermission(session, "command:create");
-  // Where the approval policy is set: named on a card that waits because of it, for those who can change it.
-  const canManagePolicy = isGlobalTeamManager(session);
-  const mayCancel = (request: { status: string; requester: { id: string } }) =>
-    mayCancelCommandRequest(session, { status: request.status, requesterId: request.requester.id });
-  const locale = await getServerLocale();
+// Sort: actionable statuses first (PENDING_APPROVAL → APPROVED/RUNNING → terminal),
+// then newest first within each bucket.
+const STATUS_RANK: Record<string, number> = {
+  PENDING_APPROVAL: 0,
+  APPROVED: 1,
+  RUNNING: 1,
+  CANCELLING: 1,
+  COMPLETED: 2,
+  FAILED: 2,
+  CANCELLED: 3,
+  REJECTED: 3,
+};
 
+function requestNavigation(params: SearchParams | undefined, requestedId: string | undefined, canApprove: boolean) {
   // Approvers land on what waits for them; everyone else on what they submitted. "Waiting on me" is never
   // empty-by-construction: it is offered only to approvers.
   const tabs = canApprove ? REQUEST_TABS : REQUEST_TABS.filter((tab) => tab !== "waiting_on_me");
@@ -88,6 +84,27 @@ export default async function RequestsPage({ searchParams }: { searchParams?: Pr
     if (nextRequest) query.set("requestId", nextRequest);
     return query.size ? `/requests?${query.toString()}` : "/requests";
   };
+  return { tabs, tab, origin, cursor, pageUrl };
+}
+
+export default async function RequestsPage({ searchParams }: { searchParams?: Promise<SearchParams> }) {
+  const params = await searchParams;
+  const rawRequestId = firstSearchParam(params?.requestId)?.trim();
+  const requestedId = rawRequestId && rawRequestId.length <= 64 ? rawRequestId : undefined;
+  const session = await requirePagePermission("command:read", {
+    redirectTo: requestedId ? `/requests?requestId=${encodeURIComponent(requestedId)}` : "/requests",
+  });
+  const canApprove = sessionHasPermission(session, "command:approve");
+  const canReadServers = sessionHasPermission(session, "server:read");
+  const canReadTemplates = sessionHasPermission(session, "command:read");
+  const canReadAudit = sessionHasPermission(session, "audit:read");
+  const canCreateCommands = sessionHasPermission(session, "command:create");
+  // Where the approval policy is set: named on a card that waits because of it, for those who can change it.
+  const canManagePolicy = isGlobalTeamManager(session);
+  const mayCancel = (request: { status: string; requester: { id: string } }) =>
+    mayCancelCommandRequest(session, { status: request.status, requesterId: request.requester.id });
+  const locale = await getServerLocale();
+  const { tabs, tab, origin, cursor, pageUrl } = requestNavigation(params, requestedId, canApprove);
 
   const canChatAi = sessionHasPermission(session, "ai:chat");
   const [{ requests, nextCursor, pendingCount }, aiPending, focusedRequest, policies] = await Promise.all([
@@ -103,18 +120,6 @@ export default async function RequestsPage({ searchParams }: { searchParams?: Pr
   const pendingHostedActionCount = aiPending?.total ?? 0;
   const latestProposal = aiPending?.actions[0] ?? null;
 
-  // Sort: actionable statuses first (PENDING_APPROVAL → APPROVED/RUNNING → terminal),
-  // then newest first within each bucket.
-  const STATUS_RANK: Record<string, number> = {
-    PENDING_APPROVAL: 0,
-    APPROVED: 1,
-    RUNNING: 1,
-    CANCELLING: 1,
-    COMPLETED: 2,
-    FAILED: 2,
-    CANCELLED: 3,
-    REJECTED: 3,
-  };
   const sortedRequests = [...requests].sort((a, b) => {
     const rankA = STATUS_RANK[a.status] ?? 99;
     const rankB = STATUS_RANK[b.status] ?? 99;
