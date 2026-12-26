@@ -51,60 +51,14 @@ function EntryNote({ text, title }: { text: string; title: string }) {
   return text.length <= 60 && !text.includes("\n") ? note : <Disclosure variant="inset" title={title}>{note}</Disclosure>;
 }
 
-export function CostPageClient({
-  userId,
-  initialMonth,
-  initialCurrency,
-  initialSummary,
-  initialEntries, initialTotal, selectedBudget,
-  initialBudgets,
-  initialBillingAccounts,
-  canManage,
-  availableCurrencies,
-}: Props) {
+function CostEntryList({ state, canManage }: {
+  state: ReturnType<typeof useCostPageState>;
+  canManage: boolean;
+}) {
   const { t, locale } = useI18n();
-  const { addToast } = useToast();
-  const state = useCostPageState({
-    initialMonth,
-    initialCurrency,
-    initialSummary,
-    initialEntries, initialTotal,
-    canManage,
-    t,
-    locale: locale as "zh" | "en",
-    addToast,
-  });
-
   const {
-    month,
-    currency,
-    summary,
-    entries,
-    showForm,
-    editingId,
-    form,
-    formError,
-    deleteError,
-    saving,
-    syncingSources,
-    deletingId,
-    confirmDelete,
-    localeTag,
-    setForm,
-    setShowForm,
-    setEditingId,
-    setConfirmDelete,
-    refreshAll,
-    syncServerCosts,
-    onChangeMonth,
-    onChangeCurrency,
-    openCreate,
-    openEdit,
-    submitForm,
-    onConfirmDelete,
-    requestDelete,
+    entries, localeTag, deletingId, syncingSources, refreshAll, syncServerCosts, openCreate, openEdit, requestDelete,
   } = state;
-
   /** What a billing source writes is corrected with an entry beside it. */
   const change = (entry: CostEntryRecord) => isSourceManagedCost(entry.sourceType)
     ? { label: costMessage("addAdjustment", locale), onSelect: () => openEdit(entry, true) }
@@ -112,78 +66,7 @@ export function CostPageClient({
   const entryName = (entry: CostEntryRecord) => `${entry.provider} · ${entry.effectiveDate} · ${formatAmount(entry.amount, entry.currency, localeTag)}`;
 
   return (
-    <div className="flex flex-col gap-6">
-      <section data-card className="p-5">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <h2 className="ui-title-section">{t("costPage.summary.title")}</h2>
-          <div className="flex flex-wrap gap-2">
-            <label className={`${labelClass} flex min-w-0 flex-col gap-1.5`}>
-              {t("costPage.actions.filterMonth")}
-              <input
-                type="month"
-                value={month}
-                onChange={(e) => void onChangeMonth(e.target.value)}
-                className={`${inputClass} w-40`}
-                aria-label={t("costPage.actions.filterMonth")}
-              />
-            </label>
-            <label className={`${labelClass} flex min-w-0 flex-col gap-1.5`}>
-              {t("costPage.summary.currency")}
-              <select
-                value={currency}
-                onChange={(e) => void onChangeCurrency(e.target.value as CostCurrency)}
-                className={`${inputClass} w-32`}
-                aria-label={t("costPage.summary.currency")}
-              >
-                {availableCurrencies.map((c) => (
-                  <option key={c} value={c}>{t(`costPage.currency.${c}`)}</option>
-                ))}
-              </select>
-            </label>
-          </div>
-        </div>
-        {summary ? (
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-            <div>
-              <div className="ui-title-caption">{t("costPage.summary.total")}</div>
-              <div className="mt-1 text-3xl font-semibold text-[var(--text-primary)]">{formatAmount(summary.totalAmount, summary.currency, localeTag)}</div>
-              <div className="mt-1 text-xs text-[var(--text-muted)]">
-                {t("costPage.summary.range", { start: summary.rangeStart, end: summary.rangeEnd })}
-              </div>
-              {summary.otherCurrencies.length > 0 ? (
-                <div className={`mt-2 rounded-lg border px-2 py-1.5 text-xs ${TONE_CLASS.warning}`}>
-                  {t("costPage.summary.otherCurrencies", {
-                    // Each amount says what its number in brackets counts; "、" read as a stray mark in English.
-                    detail: summary.otherCurrencies
-                      .map((bucket) => t("costPage.summary.otherCurrencyBucket", { amount: formatAmount(bucket.totalAmount, bucket.currency, localeTag), count: bucket.entryCount }))
-                      .join(t("common.listSeparator")),
-                  })}
-                </div>
-              ) : null}
-            </div>
-            <div>
-              <div className="ui-title-caption">{t("costPage.summary.entryCount")}</div>
-              <div className="mt-1 text-3xl font-semibold text-[var(--text-primary)]">{summary.entryCount}</div>
-            </div>
-            <div className="space-y-1">
-              <div className="ui-title-caption">{t("costPage.summary.byCategory")}</div>
-              {CATEGORIES.map((c) => (
-                <div key={c} className="flex justify-between text-sm text-[var(--text-primary)]">
-                  <span>{t(`costPage.category.${c}`)}</span>
-                  <span className="font-mono">{formatAmount(summary.byCategory[c] ?? "0.00", summary.currency, localeTag)}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        ) : (
-          <div className="text-sm text-[var(--text-muted)]">{t("costPage.summary.noData")}</div>
-        )}
-      </section>
-
-      {summary ? (
-        <CostMonthChart history={summary.history} month={summary.month} currency={summary.currency} localeTag={localeTag} onSelect={(next) => void onChangeMonth(next)} />
-      ) : null}
-
+    <>
       <ListPanel
         title={t("costPage.list.title")}
         count={state.total}
@@ -276,9 +159,135 @@ export function CostPageClient({
           page={state.entryPage}
           pageSize={200}
           totalItems={state.total}
-          onPageChange={(nextPage) => void state.fetchEntries(month, nextPage)}
+          onPageChange={(nextPage) => void state.fetchEntries(state.month, nextPage)}
         />
       ) : null}
+    </>
+  );
+}
+
+export function CostPageClient({
+  userId,
+  initialMonth,
+  initialCurrency,
+  initialSummary,
+  initialEntries, initialTotal, selectedBudget,
+  initialBudgets,
+  initialBillingAccounts,
+  canManage,
+  availableCurrencies,
+}: Props) {
+  const { t, locale } = useI18n();
+  const { addToast } = useToast();
+  const state = useCostPageState({
+    initialMonth,
+    initialCurrency,
+    initialSummary,
+    initialEntries, initialTotal,
+    canManage,
+    t,
+    locale: locale as "zh" | "en",
+    addToast,
+  });
+
+  const {
+    month,
+    currency,
+    summary,
+    showForm,
+    editingId,
+    form,
+    formError,
+    deleteError,
+    saving,
+    deletingId,
+    confirmDelete,
+    localeTag,
+    setForm,
+    setShowForm,
+    setEditingId,
+    setConfirmDelete,
+    refreshAll,
+    onChangeMonth,
+    onChangeCurrency,
+    submitForm,
+    onConfirmDelete,
+  } = state;
+
+  return (
+    <div className="flex flex-col gap-6">
+      <section data-card className="p-5">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <h2 className="ui-title-section">{t("costPage.summary.title")}</h2>
+          <div className="flex flex-wrap gap-2">
+            <label className={`${labelClass} flex min-w-0 flex-col gap-1.5`}>
+              {t("costPage.actions.filterMonth")}
+              <input
+                type="month"
+                value={month}
+                onChange={(e) => void onChangeMonth(e.target.value)}
+                className={`${inputClass} w-40`}
+                aria-label={t("costPage.actions.filterMonth")}
+              />
+            </label>
+            <label className={`${labelClass} flex min-w-0 flex-col gap-1.5`}>
+              {t("costPage.summary.currency")}
+              <select
+                value={currency}
+                onChange={(e) => void onChangeCurrency(e.target.value as CostCurrency)}
+                className={`${inputClass} w-32`}
+                aria-label={t("costPage.summary.currency")}
+              >
+                {availableCurrencies.map((c) => (
+                  <option key={c} value={c}>{t(`costPage.currency.${c}`)}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+        </div>
+        {summary ? (
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            <div>
+              <div className="ui-title-caption">{t("costPage.summary.total")}</div>
+              <div className="mt-1 text-3xl font-semibold text-[var(--text-primary)]">{formatAmount(summary.totalAmount, summary.currency, localeTag)}</div>
+              <div className="mt-1 text-xs text-[var(--text-muted)]">
+                {t("costPage.summary.range", { start: summary.rangeStart, end: summary.rangeEnd })}
+              </div>
+              {summary.otherCurrencies.length > 0 ? (
+                <div className={`mt-2 rounded-lg border px-2 py-1.5 text-xs ${TONE_CLASS.warning}`}>
+                  {t("costPage.summary.otherCurrencies", {
+                    // Each amount says what its number in brackets counts; "、" read as a stray mark in English.
+                    detail: summary.otherCurrencies
+                      .map((bucket) => t("costPage.summary.otherCurrencyBucket", { amount: formatAmount(bucket.totalAmount, bucket.currency, localeTag), count: bucket.entryCount }))
+                      .join(t("common.listSeparator")),
+                  })}
+                </div>
+              ) : null}
+            </div>
+            <div>
+              <div className="ui-title-caption">{t("costPage.summary.entryCount")}</div>
+              <div className="mt-1 text-3xl font-semibold text-[var(--text-primary)]">{summary.entryCount}</div>
+            </div>
+            <div className="space-y-1">
+              <div className="ui-title-caption">{t("costPage.summary.byCategory")}</div>
+              {CATEGORIES.map((c) => (
+                <div key={c} className="flex justify-between text-sm text-[var(--text-primary)]">
+                  <span>{t(`costPage.category.${c}`)}</span>
+                  <span className="font-mono">{formatAmount(summary.byCategory[c] ?? "0.00", summary.currency, localeTag)}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div className="text-sm text-[var(--text-muted)]">{t("costPage.summary.noData")}</div>
+        )}
+      </section>
+
+      {summary ? (
+        <CostMonthChart history={summary.history} month={summary.month} currency={summary.currency} localeTag={localeTag} onSelect={(next) => void onChangeMonth(next)} />
+      ) : null}
+
+      <CostEntryList state={state} canManage={canManage} />
       <CostBudgetPanel userId={userId} selectedBudget={selectedBudget} initialBudgets={initialBudgets} canManage={canManage} currencies={availableCurrencies} refreshToken={state.refreshCount} />
       <CostCloudBillingPanel
         initialAccounts={initialBillingAccounts}

@@ -57,14 +57,7 @@ export function changedBudgetFields(saved: BudgetFormValues, next: BudgetFormVal
   return changes;
 }
 
-export function CostBudgetPanel({
-  userId,
-  initialBudgets,
-  canManage,
-  currencies,
-  selectedBudget,
-  refreshToken = 0,
-}: {
+type BudgetPanelProps = {
   userId?: string;
   initialBudgets: CostBudgetRecord[];
   canManage: boolean;
@@ -72,10 +65,10 @@ export function CostBudgetPanel({
   /** Changes when the page reloads its cost data; budgets reload with it. */
   selectedBudget?: string;
   refreshToken?: number;
-}) {
-  const { t, locale } = useI18n();
-  // The same money format as the page's totals: "¥1,966.76", not "1966.76 CNY".
-  const localeTag = toDateLocale(locale);
+};
+
+function useBudgetRecords({ userId, initialBudgets, canManage, selectedBudget, refreshToken = 0 }: BudgetPanelProps) {
+  const { t } = useI18n();
   const { addToast } = useToast();
   const teamId = useSessionGate().currentTeamId ?? null;
   const [budgets, setBudgets] = useState(initialBudgets);
@@ -221,6 +214,22 @@ export function CostBudgetPanel({
       t("costPage.budget.checkDone", { count: data.result.notificationsSent }),
     );
   }, { fallback: t("costPage.error.load"), onError: reportFailure });
+
+  return {
+    budgets, teamId, reloadError, resource, checking, check, pendingDelete, setPendingDelete, remove, toggle, togglingId,
+    editor: { recordForm, editing, submitting, submit, fieldId, form, update, startEdit },
+  };
+}
+
+export function CostBudgetPanel(props: BudgetPanelProps) {
+  const { canManage, currencies } = props;
+  const { t, locale } = useI18n();
+  // The same money format as the page's totals: "¥1,966.76", not "1966.76 CNY".
+  const localeTag = toDateLocale(locale);
+  const {
+    budgets, teamId, reloadError, resource, checking, check, pendingDelete, setPendingDelete, remove, toggle, togglingId,
+    editor: { recordForm, editing, submitting, submit, fieldId, form, update, startEdit },
+  } = useBudgetRecords(props);
 
   return (
     <CostRecordPanel

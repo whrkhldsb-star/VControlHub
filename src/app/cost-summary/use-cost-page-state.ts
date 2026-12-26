@@ -19,7 +19,7 @@ import type { ToastFn } from "@/components/toast-provider";
 
 type TFn = (key: string, vars?: Record<string, string | number>) => string;
 
-export function useCostPageState(options: {
+type CostPageOptions = {
   initialMonth: string;
   initialCurrency: CostCurrency;
   initialSummary: CostSummary | null;
@@ -29,7 +29,9 @@ export function useCostPageState(options: {
   t: TFn;
   locale: "zh" | "en";
   addToast: ToastFn;
-}) {
+};
+
+function useCostQuery(options: CostPageOptions) {
   const {
     initialMonth,
     initialCurrency,
@@ -37,7 +39,6 @@ export function useCostPageState(options: {
     initialEntries,
     canManage,
     t,
-    locale,
     addToast,
   } = options;
 
@@ -53,37 +54,10 @@ export function useCostPageState(options: {
   const [entries, setEntries] = useState<CostEntryRecord[]>(initialEntries);
   const [entryPage, setEntryPage] = useState(1);
   const [total, setTotal] = useState(options.initialTotal ?? initialEntries.length);
-  const [showForm, setShowForm] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [adjustmentForId, setAdjustmentForId] = useState<string | null>(null);
-  const editingEntry = entries.find(entry => entry.id === editingId);
-  const [form, setFormState] = useState(emptyForm());
-  // Why the entry was not saved, and why it was not deleted: each is shown in the dialog that is open, where
-  // a toast would be gone before the dialog is.
-  const [formError, setFormError] = useState<string | null>(null);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
-  const setForm: typeof setFormState = (next) => {
-    setFormError(null);
-    setFormState(next);
-  };
-  const [saving, setSaving] = useState(false);
   const [syncingSources, setSyncingSources] = useState(false);
   // Bumped on every page refresh, so panels with their own data (budgets)
   // reload too: a new entry changes their usage.
   const [refreshCount, setRefreshCount] = useState(0);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [confirmDelete, setConfirmDeleteState] = useState<{
-    id: string;
-    provider: string;
-    amount: string;
-    fromSource: boolean;
-  } | null>(null);
-  const setConfirmDelete: typeof setConfirmDeleteState = (next) => {
-    setDeleteError(null);
-    setConfirmDeleteState(next);
-  };
-
-  const localeTag = toDateLocale(locale);
   const summaryReqSeq = useRef(0);
   const entriesReqSeq = useRef(0);
 
@@ -198,6 +172,44 @@ export function useCostPageState(options: {
     [fetchSummary],
   );
 
+  return {
+    month, currency, summary, entries, entryPage, total, fetchEntries, category, onChangeCategory,
+    refreshAll, refreshCount, syncingSources, syncServerCosts, onChangeMonth, onChangeCurrency,
+  };
+}
+
+export function useCostPageState(options: CostPageOptions) {
+  const { canManage, t, locale, addToast } = options;
+  const query = useCostQuery(options);
+  const { entries, refreshAll } = query;
+  const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [adjustmentForId, setAdjustmentForId] = useState<string | null>(null);
+  const editingEntry = entries.find(entry => entry.id === editingId);
+  const [form, setFormState] = useState(emptyForm());
+  // Why the entry was not saved, and why it was not deleted: each is shown in the dialog that is open, where
+  // a toast would be gone before the dialog is.
+  const [formError, setFormError] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const setForm: typeof setFormState = (next) => {
+    setFormError(null);
+    setFormState(next);
+  };
+  const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDeleteState] = useState<{
+    id: string;
+    provider: string;
+    amount: string;
+    fromSource: boolean;
+  } | null>(null);
+  const setConfirmDelete: typeof setConfirmDeleteState = (next) => {
+    setDeleteError(null);
+    setConfirmDeleteState(next);
+  };
+
+  const localeTag = toDateLocale(locale);
+
   const openCreate = () => {
     setAdjustmentForId(null);
     setEditingId(null);
@@ -285,11 +297,7 @@ export function useCostPageState(options: {
   };
 
   return {
-    month,
-    currency,
-    summary,
-    entries,
-    entryPage, total, fetchEntries, category, onChangeCategory,
+    ...query,
     showForm,
     editingId,
     adjustmentForId,
@@ -297,7 +305,6 @@ export function useCostPageState(options: {
     formError,
     deleteError,
     saving,
-    syncingSources,
     deletingId,
     confirmDelete,
     localeTag,
@@ -305,11 +312,6 @@ export function useCostPageState(options: {
     setShowForm,
     setEditingId,
     setConfirmDelete,
-    refreshAll,
-    refreshCount,
-    syncServerCosts,
-    onChangeMonth,
-    onChangeCurrency,
     openCreate,
     openEdit,
     submitForm,

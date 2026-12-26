@@ -90,14 +90,8 @@ type Props = {
   onImported?: () => void;
 };
 
-export function CostCloudBillingPanel({
-  initialAccounts,
-  canManage,
-  currencies,
-  month,
-  onImported,
-}: Props) {
-  const { t, locale } = useI18n();
+function useBillingAccounts({ initialAccounts, canManage, month, onImported }: Props) {
+  const { t } = useI18n();
   const { addToast } = useToast();
   const [accounts, setAccounts] = useState(initialAccounts);
   const [nextPage, setNextPage] = useState(initialAccounts.length === 200 ? 2 : null);
@@ -249,6 +243,20 @@ export function CostCloudBillingPanel({
       setSyncingId(null);
     }
   };
+
+  return {
+    accounts, nextPage, more, loadMore, syncingId, sync, pendingDelete, setPendingDelete, remove, toggle, togglingId,
+    editor: { recordForm, editing, submitting, submit, fieldId, form, update, startEdit },
+  };
+}
+
+export function CostCloudBillingPanel(props: Props) {
+  const { canManage, currencies, month } = props;
+  const { t, locale } = useI18n();
+  const {
+    accounts, nextPage, more, loadMore, syncingId, sync, pendingDelete, setPendingDelete, remove, toggle, togglingId,
+    editor: { recordForm, editing, submitting, submit, fieldId, form, update, startEdit },
+  } = useBillingAccounts(props);
 
   return (
     <CostRecordPanel
