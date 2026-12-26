@@ -26,7 +26,7 @@ import { useEditConflict, type DraftVersion } from "./use-edit-conflict";
 
 type TFn = (key: string, vars?: Record<string, string | number>) => string;
 
-export function useTextPreviewController(options: {
+type TextPreviewOptions = {
   href: string;
   name?: string;
   initialLine?: number;
@@ -39,19 +39,10 @@ export function useTextPreviewController(options: {
   reloadUnit?: string;
   reloadKind?: "systemd" | "compose";
   t: TFn;
-}) {
-  const {
-    href,
-    name,
-    fileEntryId,
-    editable = false,
-    nodeId,
-    relativePath,
-    serverId,
-    reloadUnit,
-    reloadKind,
-    t,
-  } = options;
+};
+
+function usePreviewDocument(options: TextPreviewOptions) {
+  const { href, name, fileEntryId, editable = false, nodeId, relativePath, t } = options;
   const sshBound = findStorageDriverCapabilities(options.driver)?.serverBinding === "ssh";
   const [state, setState] = useState<PreviewState>({ loading: true });
   const [sanitizeHighlight, setSanitizeHighlight] = useState<((html: string) => string) | null>(null);
@@ -194,6 +185,31 @@ export function useTextPreviewController(options: {
     };
   }, [href, fileEntryId, editRequested, sshBound, nodeId, relativePath, loadVersion, setDraft, setEditMode, setSaveStatus, setSaveMessage]);
 
+  return {
+    preview: {
+      state: replacing ? { loading: true as const } : state,
+      sanitizeHighlight, rendererFailed, searchQuery, setSearchQuery, jumpLine, setJumpLine, draft, setDraft,
+      editorFind, setEditorFind, editMode, showDiffReview, saveStatus, saveMessage, reloadMessage,
+      setEditMode, setShowDiffReview, setSaveStatus, setSaveMessage, lang, canEdit, editRefused, currentContent,
+      diffRows, diffSummary, containerRef,
+    },
+    initialLine: !state.loading && sanitizeHighlight ? options.initialLine : undefined,
+    setState, setReplacing, resetForLoad, loadVersionRef, draftVersion, setDraftVersion,
+    draftRevision, setReloadMessage, originalContent, sshBound,
+  };
+}
+
+export function useTextPreviewController(options: TextPreviewOptions) {
+  const { href, name, fileEntryId, nodeId, relativePath, serverId, reloadUnit, reloadKind, t } = options;
+  const {
+    preview, initialLine, setState, setReplacing, resetForLoad, loadVersionRef, draftVersion, setDraftVersion,
+    draftRevision, setReloadMessage, originalContent, sshBound,
+  } = usePreviewDocument(options);
+  const {
+    draft, setDraft, jumpLine, editorFind, setEditorFind, canEdit, currentContent, saveStatus,
+    editMode, setEditMode, setShowDiffReview, setSaveStatus, setSaveMessage,
+  } = preview;
+
   const {
     lineRef, editorRef, gutterRef, editorFindInputRef,
     handleJumpToLine, handleEditorScroll, handleEditorKeyDown, updateEditorFindQuery, moveEditorFind, closeEditorFind,
@@ -201,7 +217,7 @@ export function useTextPreviewController(options: {
     draft, setDraft, jumpLine, editorFind, setEditorFind,
     onPreviewSave: canEdit && draft !== currentContent && saveStatus !== "saving" && saveStatus !== "reloading"
       ? () => setShowDiffReview(true) : undefined,
-    initialLine: !state.loading && sanitizeHighlight ? options.initialLine : undefined,
+    initialLine,
   });
 
   const editConflict = useEditConflict({ href, fileEntryId, sshBound, nodeId, relativePath, name, draft, originalContent, t });
@@ -216,7 +232,7 @@ export function useTextPreviewController(options: {
     closeConflict();
     setReplacing(true);
     resetForLoad();
-  }, [closeConflict]);
+  }, [closeConflict, resetForLoad, setReplacing]);
   // Saves the draft over the version just compared with; one saved since is refused again, and asked about again.
   const theirs = editConflict.conflict?.theirs;
   const seenVersion = theirs?.status === "ready" ? theirs.version : null;
@@ -225,7 +241,6 @@ export function useTextPreviewController(options: {
     closeConflict();
     void saveAgainst(seenVersion);
   }, [closeConflict, saveAgainst, seenVersion]);
-
 
   const cancelEdit = useCallback(() => {
     setDraft(currentContent);
@@ -237,34 +252,8 @@ export function useTextPreviewController(options: {
   }, [currentContent, setEditMode, setReloadMessage, setSaveMessage, setSaveStatus, setShowDiffReview, setDraft]);
 
   return {
-    state: replacing ? { loading: true as const } : state,
-    sanitizeHighlight,
-    rendererFailed,
-    searchQuery,
-    setSearchQuery,
-    jumpLine,
-    setJumpLine,
-    draft,
-    setDraft,
-    editorFind,
-    setEditorFind,
-    editMode,
-    showDiffReview,
-    saveStatus,
-    saveMessage,
-    reloadMessage,
-    setEditMode,
-    setShowDiffReview,
-    setSaveStatus,
-    setSaveMessage,
-    lang,
-    canEdit,
-    editRefused,
-    currentContent,
-    diffRows,
-    diffSummary,
+    ...preview,
     lineRef,
-    containerRef,
     editorRef,
     gutterRef,
     editorFindInputRef,

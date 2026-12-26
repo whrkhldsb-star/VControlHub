@@ -38,13 +38,8 @@ type Props = {
   onRestored?: () => void;
 };
 
-export function FileVersionHistoryPanel({
-  fileEntryId,
-  canWrite,
-  onNotify,
-  onRestored,
-}: Props) {
-  const { t, locale } = useI18n();
+function useVersionHistory({ fileEntryId, onNotify, onRestored }: Props) {
+  const { t } = useI18n();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [pendingRestore, setPendingRestore] = useState<{
@@ -125,6 +120,20 @@ export function FileVersionHistoryPanel({
       setBusyId(null);
     }
   }
+
+  return {
+    pendingRestore, setPendingRestore, pendingUnsafeRestore, setPendingUnsafeRestore, requestRestore, confirmRestore,
+    busyId, load, note, setNote, createManual, loading, versions,
+  };
+}
+
+export function FileVersionHistoryPanel(props: Props) {
+  const { canWrite, fileEntryId } = props;
+  const { t, locale } = useI18n();
+  const {
+    pendingRestore, setPendingRestore, pendingUnsafeRestore, setPendingUnsafeRestore, requestRestore, confirmRestore,
+    busyId, load, note, setNote, createManual, loading, versions,
+  } = useVersionHistory(props);
 
   function reasonLabel(reason: VersionItem["reason"]) {
     return t(`fileVersionHistory.reason.${reason}`);
