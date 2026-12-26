@@ -1,4 +1,5 @@
 import { settleAuditRecords } from "@/lib/auth/audit-backlog";
+import "@/lib/composition/command-outcomes";
 import { prisma } from "@/lib/db";
 import { closeLockPools } from "@/lib/db/lock-pools";
 import { startBackgroundCopyLocaleSync } from "@/lib/settings/background-locale";

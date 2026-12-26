@@ -2,11 +2,15 @@
 import { expect, it, vi } from "vitest";
 
 const io = vi.hoisted(() => ({
-  prime: vi.fn(), startLocale: vi.fn(), start: vi.fn(), stop: vi.fn(async () => {}),
+  outcomes: vi.fn(), prime: vi.fn(), startLocale: vi.fn(), start: vi.fn(), stop: vi.fn(async () => {}),
   close: vi.fn(async () => {}), disconnect: vi.fn(async () => {}), closeLocks: vi.fn(async () => {}),
 }));
 vi.mock("@/lib/settings/prime", () => ({ primeSettingCaches: io.prime }));
 vi.mock("@/lib/settings/background-locale", () => ({ startBackgroundCopyLocaleSync: io.startLocale }));
+vi.mock("@/lib/composition/command-outcomes", () => {
+  io.outcomes();
+  return {};
+});
 vi.mock("@/lib/composition/worker-startup", () => ({ startWorkerLifecycle: io.start, stopWorkerLifecycle: io.stop }));
 vi.mock("@/lib/ssh/client", () => ({ closeSshPool: io.close }));
 vi.mock("@/lib/db", () => ({ prisma: { $disconnect: io.disconnect } }));
@@ -21,6 +25,7 @@ it("honors the first SIGTERM during startup cache priming and finishes teardown"
   const exit = vi.spyOn(process, "exit").mockImplementation(() => undefined as never);
   try {
     await import("../../../worker");
+    expect(io.outcomes).toHaveBeenCalledBefore(io.prime);
     expect(io.prime).toHaveBeenCalledOnce();
     const onTerm = process.listeners("SIGTERM").find(listener => !original.has(listener));
     expect(onTerm).toBeDefined();

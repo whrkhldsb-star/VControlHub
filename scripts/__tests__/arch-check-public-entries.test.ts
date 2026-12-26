@@ -12,6 +12,8 @@ function metricsFor(consumers: Record<string, string>) {
   const sources: Record<string, string> = {
     "src/lib/storage/index.ts": 'export { sync } from "./sftp-sync";',
     "src/lib/storage/client.ts": 'export type { Driver } from "./drivers/types";',
+    "src/lib/storage/agent.ts": 'export { pairFileShare } from "./agent-file-queue";',
+    "src/lib/storage/agent-file-queue.ts": "export function pairFileShare() {}",
     "src/lib/storage/drivers/types.ts": 'export type Driver = "LOCAL";',
     "src/lib/storage/sftp-sync.ts": "export function sync() {}",
     ...consumers,
@@ -20,11 +22,26 @@ function metricsFor(consumers: Record<string, string>) {
   return measure(files, allPaths);
 }
 
+async function startupInputs(...entryPoints: string[]) {
+  const { metafile } = await build({
+    entryPoints, platform: "node", packages: "external", bundle: true, outdir: "out", write: false, metafile: true,
+  });
+  // esbuild also resolves deferred imports. Walk only the modules evaluated on initial load.
+  const loaded = new Set(entryPoints);
+  for (const file of loaded) {
+    for (const dependency of metafile.inputs[file]!.imports) {
+      if (!dependency.external && dependency.kind !== "dynamic-import") loaded.add(dependency.path);
+    }
+  }
+  return loaded;
+}
+
 describe("domain public entries", () => {
-  it("allows both storage entries and recognises single-source public modules as stable APIs", () => {
+  it("allows storage entries and recognises single-source public modules as stable APIs", () => {
     const { metrics } = toBaseline(metricsFor({
       "src/lib/files/list.ts": 'import { sync } from "@/lib/storage";',
       "src/components/form.tsx": 'import type { Driver } from "@/lib/storage/client";',
+      "src/app/api/pair/route.ts": 'import { pairFileShare } from "@/lib/storage/agent";',
       "src/lib/webdav/read.ts": 'import "../storage/index.js";',
     }));
     expect(metrics["layers.privateDomainImports"]?.value).toBe(0);
@@ -84,5 +101,37 @@ describe("domain public entries", () => {
     const inputs = Object.keys(metafile.inputs);
     expect(inputs).not.toContain("src/lib/storage/index.ts");
     expect(inputs).not.toContain("src/lib/storage/drivers/index.ts");
+  });
+
+  it("keeps the driver registry out of file Agent and staging consumers", async () => {
+    const inputs = await startupInputs(
+      "src/app/api/storage/nodes/[id]/pair/route.ts", "src/app/api/agent/v1/files/route.ts",
+      "src/lib/server/agent/identity.ts", "src/lib/upload/staging.ts", "src/lib/files/content-search-rules.ts",
+    );
+    expect(inputs).toContain("src/lib/storage/agent.ts");
+    expect(inputs).toContain("src/lib/storage/staging-paths.ts");
+    expect(inputs).not.toContain("src/lib/storage/index.ts");
+    expect(inputs).not.toContain("src/lib/storage/drivers/index.ts");
+  });
+
+  it("loads approval policy for a command preview without dispatch, recovery or output processing", async () => {
+    const inputs = await startupInputs("src/app/api/commands/preview/route.ts");
+    expect(inputs).toContain("src/lib/command/preview.ts");
+    expect(inputs).toContain("src/lib/command/approval-policy-settings.ts");
+    for (const name of ["service", "service-execution", "service-recovery", "service-ssh", "output-masker-settings"]) {
+      expect(inputs).not.toContain(`src/lib/command/${name}.ts`);
+    }
+  });
+
+  it("can wire command outcomes for a web process without importing the worker fleet", async () => {
+    const inputs = await startupInputs("src/lib/composition/command-outcomes.ts");
+    expect(inputs).toContain("src/lib/ai/command-outcomes.ts");
+    expect(inputs).toContain("src/lib/command/outcome-hooks.ts");
+    for (const domain of ["ai", "command", "scheduled-task", "deployment"]) {
+      expect(inputs).not.toContain(`src/lib/${domain}/service.ts`);
+    }
+    expect(inputs).not.toContain("src/lib/command/index.ts");
+    expect(inputs).not.toContain("src/lib/composition/worker-startup.ts");
+    expect(inputs).not.toContain("src/lib/composition/worker-registry.ts");
   });
 });

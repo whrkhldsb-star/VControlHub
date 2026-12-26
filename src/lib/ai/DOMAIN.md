@@ -22,7 +22,7 @@ The chat assistant: provider configuration and requests, the streamed chat turn 
 | `hosted-config-change.ts`, `config-write-policy.ts` | `modify_config` / `patch_config` preview, masked diff, secret-line change detection, explicit-ack rule |
 | `hosted-endpoint.ts`, `hosted-command-review.ts` | Frozen endpoint fingerprints, command content, edits and transactional hand-off |
 | `hosted-outcome.ts`, `hosted-command-outcome.ts` | Copies a `CommandRequest` result onto the card and its tool message; `persistHostedToolOutcome` writes a card's outcome reply |
-| `command-outcomes.ts` | Projects completed commands onto cards and catches up after an interruption. `../composition/command-outcomes.ts` registers the handler with the command domain. |
+| `command-outcomes.ts` | Public handler for completed commands and catch-up after an interruption. `../composition/command-outcomes.ts` registers it at startup without loading the provider or chat services. |
 | `hosted-disclosure.ts` | Who may see an action's output; the source record of each reply |
 | `execution-mode.ts`, `execution-mode-rules.ts`, `execution-mode-limits.ts`, `turn-budget.ts`, `hosted-policy.ts` | Automation modes and ceilings (the rules and limits in two browser-safe modules the page imports too), the auto-run decision, per-turn budgets, per-customer/tag policy |
 | `service-runtime.ts`, `model-policy.ts`, `provider-http.ts`, `chat-stream.ts`, `chat-generation.ts`, `chat-messages.ts` | Provider requests, SSE parsing, the generation lease and the writes that claim it (a question, a continuation) |

@@ -23,7 +23,6 @@ export {
   type ScheduleTarget,
 } from "./scheduled-approval";
 export { assertRunsOnServers, refusalOnServers } from "./windows-command-line";
-export { registerCommandOutcomeHandler, type CommandOutcomeHandler } from "./outcome-hooks";
 export { localizeCommandLog } from "./execution-log-messages";
 export { readCommandReissue, type CommandReissue, type CommandReissueRefusal } from "./reissue";
 export { firstRunFailures } from "./run-failures";

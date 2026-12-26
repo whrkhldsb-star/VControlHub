@@ -313,6 +313,10 @@ export const config = {
     get downloadExecutionIntervalMs(): number { return readInt("DOWNLOAD_EXECUTION_INTERVAL_MS", 5_000); },
     get playbookRunIntervalMs(): number { return readInt("PLAYBOOK_RUN_INTERVAL_MS", 2_000); },
     get disabled(): boolean { return readBool("VCONTROLHUB_WORKERS_DISABLED", false); },
+    get startupSkipReason(): "disabled" | "test" | undefined {
+      if (this.disabled) return "disabled";
+      return config.test.isVitest || config.isTest ? "test" : undefined;
+    },
   },
 
   /** File version history (local revisions). */

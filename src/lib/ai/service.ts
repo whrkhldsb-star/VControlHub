@@ -1,6 +1,5 @@
 /** Public provider, conversation and runtime operations for server callers. */
 export { removeUnusedConversations } from "./conversation-retention";
-export { aiCommandOutcomes } from "./command-outcomes";
 export {
   clearConversationMessages,
   createConversation,

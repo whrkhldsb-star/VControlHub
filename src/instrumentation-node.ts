@@ -3,19 +3,16 @@
  *
  * Responsibilities (in order):
  *   1. Sentry server-side init (APM / error tracking).
- *   2. Prime settings used by synchronous callers; release conversations whose answer the last process did not finish.
- *   3. Start durable-job workers via the central lifecycle orchestrator.
- *      Production systemd disables this in the web process and runs
- *      `dist/worker.js`; development keeps the convenient in-process mode.
+ *   2. Prime settings used by synchronous callers and release expired conversation leases.
+ *   3. Register command outcomes, then start durable-job workers when enabled.
+ *      Tests and web processes with workers disabled skip loading the fleet.
+ *      Production systemd runs `dist/worker.js`; development can run workers in-process.
  *   4. Verify ADMIN_INITIAL_PASSWORD (env) matches the DB hash;
  *      log-only, never throws (don't lock out production on bootstrap).
  *   5. Fire-and-forget probe of the direct gateway public-port
  *      exposure; warns the operator if 31888 is reachable from the public IP.
- *
- * Test mode: VITEST / NODE_ENV=test is detected inside
- * `startWorkerLifecycle()` and short-circuits before any worker timers
- * are armed.
  */
+import { config } from "@/lib/config/env";
 import { registerServerSentry } from "@/lib/monitoring/sentry.server";
 import { createLogger } from "@/lib/logging";
 
@@ -34,19 +31,25 @@ export async function register() {
     logger.error("Setting cache prime failed", err);
   }
 
-  // Answers the last web process was writing ended with it.
+  // Another web process may still be writing an answer under a live lease.
   try {
     const { releaseAbandonedGenerations } = await import("./lib/ai/chat-generation");
     const released = await releaseAbandonedGenerations();
-    if (released > 0) logger.info("Released conversations whose answer was cut off by the restart", { released });
+    if (released > 0) logger.info("Released expired conversation leases", { released });
   } catch (err) {
-    logger.error("Releasing cut-off answers failed", err);
+    logger.error("Releasing expired conversation leases failed", err);
   }
 
-  // 3) Start all durable-job workers unless this process has the kill switch.
+  // 3) Web requests can settle commands even when a separate process runs the workers.
   try {
-    const { startWorkerLifecycle } = await import("./lib/composition/worker-startup");
-    await startWorkerLifecycle();
+    await import("./lib/composition/command-outcomes");
+    const reason = config.worker.startupSkipReason;
+    if (reason) {
+      logger.info("worker startup skipped", { reason });
+    } else {
+      const { startWorkerLifecycle } = await import("./lib/composition/worker-startup");
+      await startWorkerLifecycle();
+    }
   } catch (err) {
     logger.error("Worker lifecycle startup failed", err);
   }

@@ -57,8 +57,8 @@ async function startFleet(signal: AbortSignal) {
 export async function startWorkerLifecycle(signal?: AbortSignal): Promise<StartupResult> {
   const state = getLifecycleState();
   if (state.installed) return { ...state.fleet, skipped: true, reason: "already-started" };
-  if (config.test.isVitest || config.isTest || config.worker.disabled) {
-    const reason = config.worker.disabled ? "disabled" : "test";
+  const reason = config.worker.startupSkipReason;
+  if (reason) {
     logger.info("worker startup skipped", { reason });
     return { started: [], failed: [], skipped: true, reason };
   }

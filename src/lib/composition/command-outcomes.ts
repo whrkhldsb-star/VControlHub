@@ -4,11 +4,24 @@
  * submitter has one catch-up: the AI's and the deployments' run on every command maintenance tick, the scheduled
  * tasks' in the scheduler's own tick. A playbook that waits for its own command keeps asking for it.
  */
-import { aiCommandOutcomes } from "@/lib/ai/service";
-import { registerCommandOutcomeHandler } from "@/lib/command";
-import { settleDeploymentRunsOfCommand, settleDeploymentRunsOfEndedCommands } from "@/lib/deployment/service";
-import { recordScheduledRunOutcome } from "@/lib/scheduled-task/service";
+import { aiCommandOutcomes } from "@/lib/ai/command-outcomes";
+import { registerCommandOutcomeHandler } from "@/lib/command/outcome-hooks";
 
+// Register at boot, but only load the submitters' command execution dependencies when there is work to project.
 registerCommandOutcomeHandler("ai", aiCommandOutcomes);
-registerCommandOutcomeHandler("scheduled-task", { project: recordScheduledRunOutcome });
-registerCommandOutcomeHandler("deployment", { project: settleDeploymentRunsOfCommand, recover: settleDeploymentRunsOfEndedCommands });
+registerCommandOutcomeHandler("scheduled-task", {
+  async project(id) {
+    const { recordScheduledRunOutcome } = await import("@/lib/scheduled-task/service");
+    return recordScheduledRunOutcome(id);
+  },
+});
+registerCommandOutcomeHandler("deployment", {
+  async project(id) {
+    const { settleDeploymentRunsOfCommand } = await import("@/lib/deployment/service");
+    return settleDeploymentRunsOfCommand(id);
+  },
+  async recover() {
+    const { settleDeploymentRunsOfEndedCommands } = await import("@/lib/deployment/service");
+    return settleDeploymentRunsOfEndedCommands();
+  },
+});

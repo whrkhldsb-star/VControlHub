@@ -1,4 +1,4 @@
-import type { CommandOutcomeHandler } from "@/lib/command";
+import type { CommandOutcomeHandler } from "@/lib/command/outcome-hooks";
 import { createLogger } from "@/lib/logging";
 
 /** A card learns how its request ended; the catch-up also settles actions an ended process left running. */
