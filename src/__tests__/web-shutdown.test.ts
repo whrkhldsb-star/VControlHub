@@ -6,6 +6,16 @@ import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const deps = vi.hoisted(() => ({ handler: vi.fn(), wsClose: vi.fn(), disconnect: vi.fn(), closeLocks: vi.fn(async () => {}), flush: vi.fn(async () => true) }));
+const workers = vi.hoisted(() => ({ stopTimers: vi.fn(), stopHeartbeat: vi.fn(async () => {}) }));
+vi.mock("@/lib/composition/worker-registry", () => ({
+  startAllWorkers: async () => ({ started: ["command-execution"], failed: [] }),
+  stopAllWorkers: workers.stopTimers,
+}));
+vi.mock("@/lib/workers/runtime-heartbeat", () => ({
+  startWorkerRuntimeHeartbeat: async () => {},
+  stopWorkerRuntimeHeartbeat: workers.stopHeartbeat,
+}));
+vi.mock("@/lib/command/execution-worker", () => ({ drainCommandExecutionWorker: async () => {} }));
 vi.mock("next", () => ({ default: () => ({ prepare: async () => {}, getRequestHandler: () => deps.handler, getUpgradeHandler: vi.fn }) }));
 vi.mock("@/lib/ws/notification-ws", () => ({
   setupWebSocketServer: (httpServer: http.Server, options: { onForeignUpgrade: (request: http.IncomingMessage, socket: net.Socket, head: Buffer) => void }) =>
@@ -48,6 +58,39 @@ async function boot() {
 }
 
 describe("custom web server shutdown", () => {
+  it.each(["web", "worker"])("drains embedded jobs before database teardown when %s stops first", async first => {
+    const terminate = await boot();
+    vi.resetModules(); // Next instrumentation and the custom server load separate bundles.
+    vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("VITEST", "false");
+    vi.stubEnv("VCONTROLHUB_WORKERS_DISABLED", "false");
+    const lifecycle = await import("@/lib/composition/worker-startup");
+    const { beginJobWork } = await import("@/lib/job/drain");
+    const exit = vi.spyOn(process, "exit").mockImplementation(() => undefined as never);
+    await lifecycle.startWorkerLifecycle();
+    const job = beginJobWork();
+    try {
+      const closed = once(server, "close");
+      if (first === "worker") void lifecycle.stopWorkerLifecycle();
+      terminate();
+      await closed;
+      expect(workers.stopTimers).toHaveBeenCalledOnce();
+      expect(workers.stopHeartbeat).not.toHaveBeenCalled();
+      expect(deps.disconnect).not.toHaveBeenCalled();
+      expect(deps.closeLocks).not.toHaveBeenCalled();
+      expect(exit).not.toHaveBeenCalled();
+      job.finish();
+      await vi.waitFor(() => expect(exit).toHaveBeenCalledExactlyOnceWith(0));
+      expect(workers.stopHeartbeat).toHaveBeenCalledOnce();
+      expect(workers.stopHeartbeat).toHaveBeenCalledBefore(deps.disconnect);
+      expect(workers.stopHeartbeat).toHaveBeenCalledBefore(deps.closeLocks);
+    } finally {
+      job.finish();
+      await lifecycle.stopWorkerLifecycle();
+      lifecycle._resetWorkerLifecycleForTests();
+    }
+  });
+
   it("a separately loaded stream releases its slot before DB cleanup and bounded flush, once", async () => {
     const terminate = await boot();
     vi.resetModules(); // route bundle has a different copy of the registry module

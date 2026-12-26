@@ -148,11 +148,13 @@ async function main() {
     }, 15_000);
     forceTimer.unref();
     // Refuse new forwards and release long-lived streams and gateway tunnels before waiting for HTTP close.
-    beginWebDrain();
+    // HTTP and embedded workers drain concurrently. Both can still write audit records and use the database.
+    const drained = beginWebDrain().catch((error: unknown) => logger.error("Embedded worker shutdown failed", error));
     server.close(async (error) => {
       if (timedOut) return;
       let exitCode = 0;
       try {
+        await drained;
         if (error) throw error;
         await settleAuditRecords();
         await Promise.all([disconnectInitializedPrisma(), closeLockPools(), (async () => {

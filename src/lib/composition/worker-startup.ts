@@ -3,6 +3,7 @@ import { drainCommandExecutionWorker } from "@/lib/command/execution-worker";
 import { config } from "@/lib/config/env";
 import { drainJobWork, expireJobWork, resumeJobClaims, stopJobClaims } from "@/lib/job/drain";
 import { createLogger } from "@/lib/logging";
+import { getWebDrainSignal, registerWebWorkerDrain } from "@/lib/runtime/web-drain";
 import { startWorkerRuntimeHeartbeat, stopWorkerRuntimeHeartbeat } from "@/lib/workers/runtime-heartbeat";
 import { startAllWorkers, stopAllWorkers } from "./worker-registry";
 
@@ -35,6 +36,7 @@ function requestShutdown() {
 function installShutdownHandler(state: LifecycleState) {
   if (state.shutdownHandlerInstalled) return;
   state.shutdownHandlerInstalled = true;
+  registerWebWorkerDrain(stopWorkerLifecycle);
   process.once("SIGTERM", requestShutdown);
   process.once("SIGINT", requestShutdown);
 }
@@ -62,7 +64,7 @@ export async function startWorkerLifecycle(signal?: AbortSignal): Promise<Startu
     logger.info("worker startup skipped", { reason });
     return { started: [], failed: [], skipped: true, reason };
   }
-  if (signal?.aborted) return { started: [], failed: [], skipped: false };
+  if ((signal ?? getWebDrainSignal()).aborted) return { started: [], failed: [], skipped: false };
 
   state.installed = true;
   resumeJobClaims();
