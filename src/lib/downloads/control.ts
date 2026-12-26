@@ -29,6 +29,29 @@ export const patchDownloadSchema = z.object({
   globalMaxSpeedKb: z.number().int().min(0).max(10_000_000).optional(),
 });
 
+type DownloadTask = Awaited<ReturnType<typeof requireDownloadTask>>;
+
+const activeStatuses: DownloadTask["status"][] = ["PENDING", "RUNNING"];
+
+function whileActive(taskId: string) {
+  return { id: taskId, status: { in: activeStatuses } };
+}
+
+function relaySnapshot(task: DownloadTask) {
+  return {
+    id: task.id, status: task.status, aria2Gid: task.aria2Gid,
+    transferManifest: { equals: task.transferManifest ?? Prisma.DbNull },
+  };
+}
+
+async function currentOutcome(taskId: string, locale: Locale, conflict = false) {
+  const row = await prisma.downloadTask.findUnique({ where: { id: taskId }, select: { status: true, progress: true } });
+  if (!row) throw new NotFoundError(t("apiDownloads.taskNotFound", locale));
+  const outcome = { ...row, progress: localizeStoredText(row.progress, locale) };
+  if (conflict) throw new DownloadOutcomeError("CONFLICT", t("apiDownloads.taskNoLongerActive", locale), outcome);
+  return outcome;
+}
+
 export async function controlDownloadTask(session: SessionPayload, body: z.infer<typeof patchDownloadSchema>, locale: Locale) {
   const { taskId, action, maxSpeedKb, globalMaxSpeedKb } = body;
 
@@ -55,8 +78,7 @@ export async function controlDownloadTask(session: SessionPayload, body: z.infer
     throw new ValidationError(t("apiDownloads.missingTaskId", locale));
 
   const task = await requireDownloadTask(session, taskId, "write", locale);
-  const active = task.status === "PENDING" || task.status === "RUNNING";
-  const whileActive = { id: taskId, status: { in: ["PENDING", "RUNNING"] as Array<"PENDING" | "RUNNING"> } };
+  const active = activeStatuses.includes(task.status);
 
   // Per-task speed limit
   if (maxSpeedKb !== undefined && task.aria2Gid) {
@@ -72,7 +94,7 @@ export async function controlDownloadTask(session: SessionPayload, body: z.infer
         "max-download-limit": `${maxSpeedKb}K`,
       });
       const changed = await prisma.downloadTask.updateMany({
-        where: { ...whileActive, aria2Gid: task.aria2Gid },
+        where: { ...whileActive(taskId), aria2Gid: task.aria2Gid },
         data: { maxSpeedKb },
       });
       if (!changed.count) throw new DownloadOutcomeError("CONFLICT", t("apiDownloads.taskNotActive", locale));
@@ -93,20 +115,9 @@ export async function controlDownloadTask(session: SessionPayload, body: z.infer
     throw new DownloadOutcomeError("CONFLICT", t("apiDownloads.taskNotActive", locale));
   }
 
-  const currentOutcome = async (conflict = false) => {
-    const row = await prisma.downloadTask.findUnique({ where: { id: taskId }, select: { status: true, progress: true } });
-    if (!row) throw new NotFoundError(t("apiDownloads.taskNotFound", locale));
-    const outcome = { ...row, progress: localizeStoredText(row.progress, locale) };
-    if (conflict) throw new DownloadOutcomeError("CONFLICT", t("apiDownloads.taskNoLongerActive", locale), outcome);
-    return outcome;
-  };
-  const relaySnapshot = {
-    id: taskId, status: task.status, aria2Gid: task.aria2Gid,
-    transferManifest: { equals: task.transferManifest ?? Prisma.DbNull },
-  };
   if (action === "pause" && task.aria2Gid) {
     if (parseTransferManifest(task.transferManifest)) throw new DownloadOutcomeError("CONFLICT", t("apiDownloads.finishingTransfer", locale));
-    if (task.status === "PENDING") return currentOutcome();
+    if (task.status === "PENDING") return currentOutcome(taskId, locale);
     let contentGid = task.aria2Gid;
     try {
       if (task.url && isMagnetLink(task.url)) contentGid = (await relayContentStatus(task.aria2Gid)).gid;
@@ -129,12 +140,12 @@ export async function controlDownloadTask(session: SessionPayload, body: z.infer
       if (live?.status === "RUNNING" && live.aria2Gid === contentGid && relayMetadataGid(live.transferManifest) === task.aria2Gid
         && !parseTransferManifest(live.transferManifest)) changed = await pause(live.transferManifest, contentGid);
     }
-    if (!changed.count) return currentOutcome(true);
+    if (!changed.count) return currentOutcome(taskId, locale, true);
     return { success: true };
   }
 
   if (action === "resume" && task.aria2Gid) {
-    if (task.status === "PENDING" && relayPauseOver(task.transferManifest)) return currentOutcome(true);
+    if (task.status === "PENDING" && relayPauseOver(task.transferManifest)) return currentOutcome(taskId, locale, true);
     const attempt = await captureDownloadAttempt(task);
     try {
       await unpauseDownload(task.aria2Gid);
@@ -151,7 +162,7 @@ export async function controlDownloadTask(session: SessionPayload, body: z.infer
       // Archived while aria2 answered: a customer's row is held until its task runs again.
       if (task.teamId) await lockLiveCustomer(tx, task.teamId);
       const changed = await tx.downloadTask.updateMany({
-        where: { ...relaySnapshot, ...attempt.where },
+        where: { ...relaySnapshot(task), ...attempt.where },
         data: { status: "RUNNING", ...(task.status === "PENDING" ? { transferManifest: { ...receipt, deadline: Date.now() + 7200_000 } } : {}), progress: encodeStructuredMessage({ code: "apiDownloads.resuming" }) },
       });
       if (!changed.count) return false;
@@ -166,13 +177,26 @@ export async function controlDownloadTask(session: SessionPayload, body: z.infer
       if (error instanceof NotFoundError) await pauseDownload(task.aria2Gid!).catch((cause: unknown) => logError("[DownloadAPI] Failed to pause aria2 download:", cause));
       throw error;
     });
-    if (!resumed) return currentOutcome(true);
+    if (!resumed) return currentOutcome(taskId, locale, true);
     return { success: true };
   }
 
-  // Refresh: re-fetch aria2 status and return
-  const viewConnection = sessionHasPermission(session, "storage:manage-node");
-  if (action === "refresh" && task.aria2Gid && !active) {
+  if (action === "refresh") {
+    return refreshDownload(task, locale, sessionHasPermission(session, "storage:manage-node"));
+  }
+
+  if (action === "pause" || action === "resume") {
+    throw new ValidationError(
+      t("apiDownloads.pauseResumeRequiresAria2", locale),
+    );
+  }
+
+  throw new ValidationError(t("apiDownloads.unknownAction", locale));
+}
+
+async function refreshDownload(task: DownloadTask, locale: Locale, viewConnection: boolean) {
+  const taskId = task.id;
+  if (task.aria2Gid && !activeStatuses.includes(task.status)) {
     return {
       status: task.status,
       progress: localizeStoredText(task.progress, locale),
@@ -180,7 +204,7 @@ export async function controlDownloadTask(session: SessionPayload, body: z.infer
     };
   }
 
-  if (action === "refresh" && task.aria2Gid) {
+  if (task.aria2Gid) {
     try {
       await ensureAria2Daemon();
       const { status: st } = await relayContentStatus(task.aria2Gid);
@@ -194,7 +218,7 @@ export async function controlDownloadTask(session: SessionPayload, body: z.infer
         ? relayPauseReceipt(task.transferManifest, Date.now() + RELAY_PAUSE_MS)
         : undefined;
       const changed = await prisma.downloadTask.updateMany({
-        where: relaySnapshot,
+        where: relaySnapshot(task),
         data: {
           status,
           ...(pauseReceipt ? { transferManifest: pauseReceipt } : {}),
@@ -204,7 +228,7 @@ export async function controlDownloadTask(session: SessionPayload, body: z.infer
           downloadSpeed: st.downloadSpeed,
         },
       });
-      if (!changed.count) return currentOutcome();
+      if (!changed.count) return currentOutcome(taskId, locale);
       const downloadAccess = taskDownloadAccess({
         ...task,
         locale,
@@ -223,92 +247,82 @@ export async function controlDownloadTask(session: SessionPayload, body: z.infer
       };
     } catch (err) {
       logError("[DownloadAPI] aria2 refresh failed:", err);
-      return currentOutcome();
+      return currentOutcome(taskId, locale);
     }
   }
 
   // Non-aria2 refresh: inspect the real remote process/exit marker before reporting status.
-  if (action === "refresh") {
-    if (directEndpointChanged(task) || (task.directStorageNodeId && !task.server.storageNode)) return currentOutcome();
-    if (directLaunchReceipt(task.transferManifest) && task.status === "RUNNING") {
-      try {
-        const sshParams = await buildSshParamsFromServer(
-          task.server,
-          task.server.sshKey,
-          task.server.teamId,
-        );
-        const probe = await probeDirectDownloadRemote({
-          taskId: task.id,
-          pid: task.pid,
-          url: task.url,
-          fileName: task.fileName ?? null,
-          targetPath: task.targetPath,
-          sshParams,
+  if (directEndpointChanged(task) || (task.directStorageNodeId && !task.server.storageNode)) return currentOutcome(taskId, locale);
+  if (directLaunchReceipt(task.transferManifest) && task.status === "RUNNING") {
+    try {
+      const sshParams = await buildSshParamsFromServer(
+        task.server,
+        task.server.sshKey,
+        task.server.teamId,
+      );
+      const probe = await probeDirectDownloadRemote({
+        taskId: task.id,
+        pid: task.pid,
+        url: task.url,
+        fileName: task.fileName ?? null,
+        targetPath: task.targetPath,
+        sshParams,
+      });
+      if (probe.state === "COMPLETED" || probe.state === "READY") {
+        const size = probe.size;
+        const resolvedFileName = probe.resolvedFileName;
+        const progress = encodeStructuredMessage({ code: "apiDownloads.completed" });
+        // The probe took a while: a task cancelled meanwhile keeps its
+        // outcome (and gets no file index), like the aria2 branch above.
+        if (await completeDirectDownload(task, probe, sshParams, progress) !== "completed") return currentOutcome(taskId, locale);
+        const downloadAccess = taskDownloadAccess({
+          ...task,
+          locale,
+          viewConnection,
+          status: "COMPLETED",
+          fileName: resolvedFileName,
+          relayMode: task.relayMode ?? null,
         });
-        if (probe.state === "COMPLETED" || probe.state === "READY") {
-          const size = probe.size;
-          const resolvedFileName = probe.resolvedFileName;
-          const progress = encodeStructuredMessage({ code: "apiDownloads.completed" });
-          // The probe took a while: a task cancelled meanwhile keeps its
-          // outcome (and gets no file index), like the aria2 branch above.
-          if (await completeDirectDownload(task, probe, sshParams, progress) !== "completed") return currentOutcome();
-          const downloadAccess = taskDownloadAccess({
-            ...task,
-            locale,
-            viewConnection,
-            status: "COMPLETED",
-            fileName: resolvedFileName,
-            relayMode: task.relayMode ?? null,
-          });
-          return {
-            status: "COMPLETED",
-            progress: localizeStoredText(progress, locale),
-            ...(resolvedFileName ? { fileName: resolvedFileName } : {}),
-            ...(size
-              ? { fileSize: size, totalBytes: size, completedBytes: size }
-              : {}),
-            downloadAccess,
-          };
-        }
-        if (probe.state === "RUNNING") {
-          const progress = directProgress(probe, task);
-          const stored = await prisma.downloadTask.updateMany({
-            where: { id: taskId, status: "RUNNING", updatedAt: task.updatedAt }, data: progress,
-          });
-          return stored.count ? { status: "RUNNING", ...progress } : currentOutcome();
-        }
-        if (probe.state === "UNVERIFIED") {
-          const progress = encodeStructuredMessage({ code: "apiDownloads.statusUnconfirmed" });
-          const stored = await prisma.downloadTask.updateMany({
-            where: { id: taskId, status: "RUNNING", updatedAt: task.updatedAt }, data: { progress },
-          });
-          return stored.count ? { status: "RUNNING", progress: localizeStoredText(progress, locale) } : currentOutcome();
-        }
-        if (probe.state === "FAILED") {
-          const data = {
-            status: "FAILED" as const,
-            progress: encodeStructuredMessage({ code: "apiDownloads.failed" }),
-            errorMessage: encodeStructuredMessage({ code: "apiDownloads.remoteProcessFailed" }),
-          };
-          const won = await prisma.downloadTask.updateMany({ where: whileActive, data });
-          if (won.count === 0) return currentOutcome();
-          return { status: data.status, progress: localizeStoredText(data.progress, locale) };
-        }
-      } catch (err) {
-        logError("[DownloadAPI] direct download refresh failed:", err);
+        return {
+          status: "COMPLETED",
+          progress: localizeStoredText(progress, locale),
+          ...(resolvedFileName ? { fileName: resolvedFileName } : {}),
+          ...(size
+            ? { fileSize: size, totalBytes: size, completedBytes: size }
+            : {}),
+          downloadAccess,
+        };
       }
+      if (probe.state === "RUNNING") {
+        const progress = directProgress(probe, task);
+        const stored = await prisma.downloadTask.updateMany({
+          where: { id: taskId, status: "RUNNING", updatedAt: task.updatedAt }, data: progress,
+        });
+        return stored.count ? { status: "RUNNING", ...progress } : currentOutcome(taskId, locale);
+      }
+      if (probe.state === "UNVERIFIED") {
+        const progress = encodeStructuredMessage({ code: "apiDownloads.statusUnconfirmed" });
+        const stored = await prisma.downloadTask.updateMany({
+          where: { id: taskId, status: "RUNNING", updatedAt: task.updatedAt }, data: { progress },
+        });
+        return stored.count ? { status: "RUNNING", progress: localizeStoredText(progress, locale) } : currentOutcome(taskId, locale);
+      }
+      if (probe.state === "FAILED") {
+        const data = {
+          status: "FAILED" as const,
+          progress: encodeStructuredMessage({ code: "apiDownloads.failed" }),
+          errorMessage: encodeStructuredMessage({ code: "apiDownloads.remoteProcessFailed" }),
+        };
+        const won = await prisma.downloadTask.updateMany({ where: whileActive(taskId), data });
+        if (won.count === 0) return currentOutcome(taskId, locale);
+        return { status: data.status, progress: localizeStoredText(data.progress, locale) };
+      }
+    } catch (err) {
+      logError("[DownloadAPI] direct download refresh failed:", err);
     }
-    return {
-      status: task.status,
-      progress: localizeStoredText(task.progress, locale),
-    };
   }
-
-  if (action === "pause" || action === "resume") {
-    throw new ValidationError(
-      t("apiDownloads.pauseResumeRequiresAria2", locale),
-    );
-  }
-
-  throw new ValidationError(t("apiDownloads.unknownAction", locale));
+  return {
+    status: task.status,
+    progress: localizeStoredText(task.progress, locale),
+  };
 }
