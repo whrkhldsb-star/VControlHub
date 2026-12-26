@@ -40,6 +40,99 @@ export const dynamic = "force-dynamic";
 const projectRoot = config.app.appDir || process.cwd();
 const logger = createLogger("backups:page");
 
+function BackupRecords({ backups, totalRecords, canCreate, canRestore, drills, t, locale }: {
+  backups: Awaited<ReturnType<typeof listBackupRecords>>[number][];
+  totalRecords: number;
+  canCreate: boolean;
+  canRestore: boolean;
+  drills: Awaited<ReturnType<typeof latestBackupDrills>>;
+  t: TFn;
+  locale: Awaited<ReturnType<typeof getServerLocale>>;
+}) {
+  const unfinished = backups.some((b) => b.status !== "COMPLETED");
+  return (
+    <ListPanel
+      title={t("backupsPage.records.title")}
+      description={<>
+        <p>{t("backupsPage.records.count", { count: backups.length })}</p>
+        {/* Said once for the list, not under every record it concerns. */}
+        {unfinished && canCreate ? <p>{t("backupsPage.records.voidHint")}</p> : null}
+      </>}
+      count={totalRecords}
+      empty={backups.length === 0 ? <EmptyState title={t("backupsPage.records.empty")} text={t("backupsPage.records.emptyHint")} /> : undefined}
+    >
+        {backups.map((b) => (
+          <ListRow key={b.id}>
+            {/* A schedule's card leads here to the backup it queued. */}
+            <span id={`backup-${b.id}`} className="block scroll-mt-24" aria-hidden />
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0 [overflow-wrap:anywhere]">
+                <h3 className="ui-title-group">{t("backupsPage.records.typeStatus", { type: getBackupTypeLabel(t, b.type), status: hasOffsiteFailure(b) ? t("backupsPage.failure.offsite.label") : getDomainStatusLabel(t, b.status) })}</h3>
+                <p className="mt-1 text-xs text-[var(--text-muted)]">{t("backupsPage.records.pathTime", { path: b.filePath, time: formatDateTime(b.createdAt, locale) })}</p>
+              </div>
+              <Badge>{b.creator?.displayName || b.creator?.username || t("backupsPage.records.creatorSystem")}</Badge>
+            </div>
+            <div className="mt-2 flex flex-wrap gap-3 text-xs text-[var(--text-muted)]">
+              <span>{t("backupsPage.records.size", { size: formatBackupSize(b.fileSize) })}</span>
+              <span>{b.completedAt ? t("backupsPage.records.completedAt", { time: formatDateTime(b.completedAt, locale) }) : t("backupsPage.records.notCompleted")}</span>
+            </div>
+            {b.errorMessage && !hasOffsiteFailure(b) && <BackupFailure t={t} message={localizeStoredSentence(b.errorMessage, locale)} />}
+            {hasOffsiteFailure(b) && <OffsiteIssue t={t} diagnostic={b.errorMessage && localizeStoredSentence(b.errorMessage, locale)} />}
+            {b.note && <p className="mt-2 text-xs text-[var(--text-muted)]">{b.note}</p>}
+            {canRestore && <LatestDrill drill={drills.get(b.id)} locale={locale} t={t} />}
+            {canRestore || canCreate ? (
+              <div className="mt-3 flex flex-wrap items-start gap-2">
+                {canRestore && (
+                  <RestoreBackupButton
+                    backupId={b.id} backupType={b.type} createdAt={b.createdAt.toISOString()}
+                    filePath={b.filePath} note={b.note} disabled={b.status !== "COMPLETED"}
+                  />
+                )}
+                {canRestore ? <BackupDrillButton key={drills.get(b.id)?.id} backupId={b.id} disabled={b.status !== "COMPLETED" || isActiveBackupStatus(drills.get(b.id)?.status ?? "")} /> : null}
+                {canCreate && b.status === "FAILED" ? <RetryBackupRecordButton backupId={b.id} status={b.status} /> : null}
+                {canCreate && b.status !== "COMPLETED" ? <VoidBackupRecordButton backupId={b.id} status={b.status} /> : null}
+                {/* One backup at a time: its file, or the record with its file. */}
+                {canRestore && b.status === "COMPLETED" ? (
+                  <a href={`/api/backups?download=${encodeURIComponent(b.id)}`} download data-action-button="" data-size="sm" data-variant="secondary" className="inline-flex w-fit items-center gap-1.5">
+                    <Download aria-hidden />
+                    <span>{t("backupsPage.records.download")}</span>
+                  </a>
+                ) : null}
+                {canCreate && DELETABLE_BACKUP_STATUSES.some((status) => status === b.status) ? <DeleteBackupRecordButton backupId={b.id} filePath={b.filePath} /> : null}
+              </div>
+            ) : null}
+            {/* Why the greyed restore and rehearsal buttons cannot be pressed, beside them. */}
+            {canRestore && b.status !== "COMPLETED" ? (
+              <p className="mt-2 text-xs text-[var(--text-muted)]" data-restore-blocked>{t("backupsPage.records.restoreBlocked", { status: getDomainStatusLabel(t, b.status) })}</p>
+            ) : canRestore && isActiveBackupStatus(drills.get(b.id)?.status ?? "") ? (
+              <p className="mt-2 text-xs text-[var(--text-muted)]" data-restore-blocked>{t("backupsPage.drill.busy")}</p>
+            ) : null}
+            {b.status === "VOIDED" && (canRestore || canCreate) ? (
+              <p className="mt-2 text-xs text-[var(--text-muted)]">{t("backupsPage.records.voidedLabel")}</p>
+            ) : null}
+            {canRestore ? (() => {
+              const resolvedBackupPath = (() => {
+                try {
+                  return resolveBackupPath(projectRoot, b.filePath);
+                } catch {
+                  return undefined;
+                }
+              })();
+              return (
+                <Disclosure variant="inset" className="mt-3" title={t("backupsPage.records.showCommands")}>
+                  <div className="grid gap-2">
+                    <code className="ui-mono block overflow-auto rounded-md bg-[var(--surface-elevated)] p-3 text-xs text-[var(--text-secondary)]">{buildPortableBackupCommand({ projectRoot, outputPath: b.filePath, type: isBackupType(b.type) ? b.type : undefined })}</code>
+                    <code className="ui-mono block overflow-auto rounded-md bg-[var(--surface-elevated)] p-3 text-xs text-[var(--text-secondary)]">{buildBackupRestoreCommand({ projectRoot, backupPath: b.filePath, resolvedBackupPath, type: isBackupType(b.type) ? b.type : undefined })}</code>
+                  </div>
+                </Disclosure>
+              );
+            })() : null}
+          </ListRow>
+        ))}
+    </ListPanel>
+  );
+}
+
 export default async function BackupsPage({ searchParams }: { searchParams?: Promise<{ page?: string }> }) {
   const locale = await getServerLocale();
   const t: TFn = (key, vars) => translate(key, locale, vars);
@@ -74,7 +167,6 @@ export default async function BackupsPage({ searchParams }: { searchParams?: Pro
   const offsiteFailures = summary.failureSummary.find(item => item.category === "offsite")?.count ?? 0;
   const running = t("backupsPage.summary.inProgress", { count: summary.runningRecords });
   const backups = records.slice(0, pageSize);
-  const unfinished = backups.some((b) => b.status !== "COMPLETED");
   const drills = await latestBackupDrills(canRestore ? backups.map(b => b.id) : []);
   const drilling = Array.from(drills.values()).some(drill => isActiveBackupStatus(drill.status));
   return (
@@ -205,85 +297,15 @@ export default async function BackupsPage({ searchParams }: { searchParams?: Pro
         </div>
       )}
 
-      <ListPanel
-        title={t("backupsPage.records.title")}
-        description={<>
-          <p>{t("backupsPage.records.count", { count: backups.length })}</p>
-          {/* Said once for the list, not under every record it concerns. */}
-          {unfinished && canCreate ? <p>{t("backupsPage.records.voidHint")}</p> : null}
-        </>}
-        count={summary.totalRecords}
-        empty={backups.length === 0 ? <EmptyState title={t("backupsPage.records.empty")} text={t("backupsPage.records.emptyHint")} /> : undefined}
-      >
-          {backups.map((b) => (
-            <ListRow key={b.id}>
-              {/* A schedule's card leads here to the backup it queued. */}
-              <span id={`backup-${b.id}`} className="block scroll-mt-24" aria-hidden />
-              <div className="flex items-center justify-between gap-3">
-                <div className="min-w-0 [overflow-wrap:anywhere]">
-                  <h3 className="ui-title-group">{t("backupsPage.records.typeStatus", { type: getBackupTypeLabel(t, b.type), status: hasOffsiteFailure(b) ? t("backupsPage.failure.offsite.label") : getDomainStatusLabel(t, b.status) })}</h3>
-                  <p className="mt-1 text-xs text-[var(--text-muted)]">{t("backupsPage.records.pathTime", { path: b.filePath, time: formatDateTime(b.createdAt, locale) })}</p>
-                </div>
-                <Badge>{b.creator?.displayName || b.creator?.username || t("backupsPage.records.creatorSystem")}</Badge>
-              </div>
-              <div className="mt-2 flex flex-wrap gap-3 text-xs text-[var(--text-muted)]">
-                <span>{t("backupsPage.records.size", { size: formatBackupSize(b.fileSize) })}</span>
-                <span>{b.completedAt ? t("backupsPage.records.completedAt", { time: formatDateTime(b.completedAt, locale) }) : t("backupsPage.records.notCompleted")}</span>
-              </div>
-              {b.errorMessage && !hasOffsiteFailure(b) && <BackupFailure t={t} message={localizeStoredSentence(b.errorMessage, locale)} />}
-              {hasOffsiteFailure(b) && <OffsiteIssue t={t} diagnostic={b.errorMessage && localizeStoredSentence(b.errorMessage, locale)} />}
-              {b.note && <p className="mt-2 text-xs text-[var(--text-muted)]">{b.note}</p>}
-              {canRestore && <LatestDrill drill={drills.get(b.id)} locale={locale} t={t} />}
-              {canRestore || canCreate ? (
-                <div className="mt-3 flex flex-wrap items-start gap-2">
-                  {canRestore && (
-                    <RestoreBackupButton
-                      backupId={b.id} backupType={b.type} createdAt={b.createdAt.toISOString()}
-                      filePath={b.filePath} note={b.note} disabled={b.status !== "COMPLETED"}
-                    />
-                  )}
-                  {canRestore ? <BackupDrillButton key={drills.get(b.id)?.id} backupId={b.id} disabled={b.status !== "COMPLETED" || isActiveBackupStatus(drills.get(b.id)?.status ?? "")} /> : null}
-                  {canCreate && b.status === "FAILED" ? <RetryBackupRecordButton backupId={b.id} status={b.status} /> : null}
-                  {canCreate && b.status !== "COMPLETED" ? <VoidBackupRecordButton backupId={b.id} status={b.status} /> : null}
-                  {/* One backup at a time: its file, or the record with its file. */}
-                  {canRestore && b.status === "COMPLETED" ? (
-                    <a href={`/api/backups?download=${encodeURIComponent(b.id)}`} download data-action-button="" data-size="sm" data-variant="secondary" className="inline-flex w-fit items-center gap-1.5">
-                      <Download aria-hidden />
-                      <span>{t("backupsPage.records.download")}</span>
-                    </a>
-                  ) : null}
-                  {canCreate && DELETABLE_BACKUP_STATUSES.some((status) => status === b.status) ? <DeleteBackupRecordButton backupId={b.id} filePath={b.filePath} /> : null}
-                </div>
-              ) : null}
-              {/* Why the greyed restore and rehearsal buttons cannot be pressed, beside them. */}
-              {canRestore && b.status !== "COMPLETED" ? (
-                <p className="mt-2 text-xs text-[var(--text-muted)]" data-restore-blocked>{t("backupsPage.records.restoreBlocked", { status: getDomainStatusLabel(t, b.status) })}</p>
-              ) : canRestore && isActiveBackupStatus(drills.get(b.id)?.status ?? "") ? (
-                <p className="mt-2 text-xs text-[var(--text-muted)]" data-restore-blocked>{t("backupsPage.drill.busy")}</p>
-              ) : null}
-              {b.status === "VOIDED" && (canRestore || canCreate) ? (
-                <p className="mt-2 text-xs text-[var(--text-muted)]">{t("backupsPage.records.voidedLabel")}</p>
-              ) : null}
-              {canRestore ? (() => {
-                const resolvedBackupPath = (() => {
-                  try {
-                    return resolveBackupPath(projectRoot, b.filePath);
-                  } catch {
-                    return undefined;
-                  }
-                })();
-                return (
-                  <Disclosure variant="inset" className="mt-3" title={t("backupsPage.records.showCommands")}>
-                    <div className="grid gap-2">
-                      <code className="ui-mono block overflow-auto rounded-md bg-[var(--surface-elevated)] p-3 text-xs text-[var(--text-secondary)]">{buildPortableBackupCommand({ projectRoot, outputPath: b.filePath, type: isBackupType(b.type) ? b.type : undefined })}</code>
-                      <code className="ui-mono block overflow-auto rounded-md bg-[var(--surface-elevated)] p-3 text-xs text-[var(--text-secondary)]">{buildBackupRestoreCommand({ projectRoot, backupPath: b.filePath, resolvedBackupPath, type: isBackupType(b.type) ? b.type : undefined })}</code>
-                    </div>
-                  </Disclosure>
-                );
-              })() : null}
-            </ListRow>
-          ))}
-      </ListPanel>
+      <BackupRecords
+        backups={backups}
+        totalRecords={summary.totalRecords}
+        canCreate={canCreate}
+        canRestore={canRestore}
+        drills={drills}
+        t={t}
+        locale={locale}
+      />
       <div className="flex gap-2">
         {page > 1 && <ButtonLink href="/backups" size="sm">{t("common.pagination.firstPage")}</ButtonLink>}
         {page > 2 && <ButtonLink href={`/backups?page=${page - 1}`} size="sm">{t("common.pagination.previous")}</ButtonLink>}

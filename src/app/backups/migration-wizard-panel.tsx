@@ -16,7 +16,7 @@ type Props = {
   canCreate: boolean;
 };
 
-export function MigrationWizardPanel({ completedBackups: first, nextCursor, canCreate }: Props) {
+function useMigrationWizard({ completedBackups: first, nextCursor, canCreate }: Props) {
   const router = useRouter();
   const { t } = useI18n();
   type Page = { backups: Props["completedBackups"]; nextCursor: string | null };
@@ -136,7 +136,19 @@ export function MigrationWizardPanel({ completedBackups: first, nextCursor, canC
     }
   }
 
-  if (!canCreate) {
+  return {
+    backupId, setBackupId, completedBackups, after, loadMore, busy, note, setNote, run, lastExport,
+    packageRef, setPackageRef, packages, message, error,
+  };
+}
+
+export function MigrationWizardPanel(props: Props) {
+  const { t } = useI18n();
+  const {
+    backupId, setBackupId, completedBackups, after, loadMore, busy, note, setNote, run, lastExport,
+    packageRef, setPackageRef, packages, message, error,
+  } = useMigrationWizard(props);
+  if (!props.canCreate) {
     return (
       <p className="text-xs text-[var(--text-muted)]">{t("backupsPage.migration.noPermission")}</p>
     );
