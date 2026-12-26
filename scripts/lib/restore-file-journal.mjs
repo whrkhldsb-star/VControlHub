@@ -89,46 +89,77 @@ async function finishChange(roots, change, committed) {
   if (change.before) await removeIfPresent(saved);
 }
 
-async function readJournal(file) {
+// Read receipts backwards to undo children before directories and later writes before earlier ones.
+// Keep a split line as bytes until complete, even when a block ends in the middle of a UTF-8 character.
+async function* reverseChanges(handle, size) {
+  const buffer = Buffer.alloc(128 * 1024);
+  let fragment = Buffer.alloc(0);
+  let publication;
+  while (size > 0) {
+    const length = Math.min(size, buffer.length);
+    size -= length;
+    const { bytesRead } = await handle.read(buffer, 0, length, size);
+    if (bytesRead !== length) throw new Error("Restore journal changed during recovery");
+    const block = Buffer.concat([buffer.subarray(0, length), fragment]);
+    const start = size === 0 ? 0 : block.indexOf(10) + 1;
+    if (size && !start) {
+      fragment = block;
+      continue;
+    }
+    fragment = block.subarray(0, start);
+    const lines = block.toString("utf8", start).split("\n");
+    // The part after the final newline is empty or an incomplete append made before rename.
+    for (let i = lines.length - 2; i >= 0; i--) {
+      const change = JSON.parse(lines[i]);
+      if (change.after) {
+        if (publication || !change.token) throw new Error("Invalid restore publication receipt");
+        publication = change;
+        continue;
+      }
+      if (publication) {
+        if (publication.token !== change.token) throw new Error("Invalid restore publication receipt");
+        change.after = publication.after;
+        change.saved = publication.saved;
+        publication = undefined;
+      }
+      yield change;
+    }
+  }
+  if (publication) throw new Error("Invalid restore publication receipt");
+}
+
+export async function finishJournal(file, roots) {
   const handle = await fs.open(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0));
   try {
     const info = await handle.stat();
     if (!info.isFile() || info.nlink !== 1 || (process.getuid && (info.uid !== process.getuid() || (info.mode & 0o077)))) {
       throw new Error("Unsafe restore journal: " + file);
     }
-    const text = await handle.readFile("utf8");
-    // An interrupted append has no newline. Its corresponding rename has not been issued yet.
-    const records = text.split("\n").slice(0, -1).map(line => JSON.parse(line));
-    // Older journals marked commit with a final record instead of renaming the journal.
-    const legacyCommit = records.at(-1)?.commit === true;
-    if (legacyCommit) records.pop();
-    const committed = legacyCommit || path.basename(file) === cleanupName;
-    const changes = [];
-    for (const record of records) {
-      if (record.after) {
-        const change = changes.at(-1);
-        if (!change?.token || change.token !== record.token || change.after) throw new Error("Invalid restore publication receipt");
-        change.after = record.after;
-        change.saved = record.saved;
-      } else changes.push(record);
+    // Check the entire journal before touching files. Older runners appended a final commit record.
+    let committed = path.basename(file) === cleanupName;
+    let newest = true;
+    for await (const change of reverseChanges(handle, info.size)) {
+      if (change.commit === true) {
+        if (!newest) throw new Error("Misplaced restore commit record");
+        committed = true;
+      } else resolveTarget(roots, change);
+      newest = false;
     }
-    return { changes, committed };
+    let firstFailure;
+    let failures = 0;
+    for await (const change of reverseChanges(handle, info.size)) {
+      if (change.commit === true) continue;
+      try {
+        await finishChange(roots, change, committed);
+      } catch (error) {
+        firstFailure ??= error.message;
+        failures++;
+      }
+    }
+    if (failures) {
+      const action = committed ? "cleanup" : "rollback";
+      throw new Error("File " + action + " incomplete, retained " + file + " (" + failures + " failed): " + firstFailure);
+    }
   } finally { await handle.close(); }
-}
-
-export async function finishJournal(file, roots) {
-  const { changes, committed } = await readJournal(file);
-  const failures = [];
-  for (const change of changes.reverse()) {
-    try {
-      await finishChange(roots, change, committed);
-    } catch (error) {
-      failures.push(error.message);
-    }
-  }
-  if (failures.length) {
-    const action = committed ? "cleanup" : "rollback";
-    throw new Error("File " + action + " incomplete, retained " + file + ": " + failures.join(", "));
-  }
   await fs.unlink(file);
 }

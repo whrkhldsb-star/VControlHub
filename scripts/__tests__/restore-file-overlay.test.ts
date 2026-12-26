@@ -119,6 +119,33 @@ it("recovers when links are unavailable and the interrupted commit left a partia
   await expectClean();
 });
 
+it("replays split receipts for Unicode paths in reverse and drops only an unterminated tail", async () => {
+  const child = runWithFault(afterPublish);
+  expect(child.status, child.stderr).toBe(72);
+  const file = path.join(journalDir, ".restore-files.jsonl");
+  const [before, after] = (await fs.readFile(file, "utf8")).trimEnd().split("\n");
+  // An earlier runner may have included additional metadata on a publication record.
+  const published = { ...JSON.parse(after!), details: "档案📂".repeat(64_000) };
+  await fs.writeFile(file, before + "\n" + JSON.stringify(published) + '\n{"unfinished":');
+  await recoverFileOverlays(app, { journalDir });
+  expect(await contents()).toBe("original");
+  await expectClean();
+});
+
+it("validates older receipts before rolling back a newer publication", async () => {
+  const child = runWithFault(afterPublish);
+  expect(child.status, child.stderr).toBe(72);
+  const file = path.join(journalDir, ".restore-files.jsonl");
+  const receipts = await fs.readFile(file, "utf8");
+  await fs.writeFile(file, '{"token":"orphan","after":"missing"}\n' + receipts);
+  await expect(recoverFileOverlays(app, { journalDir })).rejects.toThrow(/publication receipt/);
+  expect(await contents()).toBe("restored");
+  await fs.writeFile(file, receipts);
+  await recoverFileOverlays(app, { journalDir });
+  expect(await contents()).toBe("original");
+  await expectClean();
+});
+
 it("refuses an unrelated installation and a replaced data directory on recovery", async () => {
   const child = runWithFault(afterPublish);
   expect(child.status, child.stderr).toBe(72);
