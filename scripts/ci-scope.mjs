@@ -11,6 +11,8 @@ import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 export const DOCUMENT = /^(docs\/|LICENSE$)|\.md$/;
+export const gateBranch = (sha) => `gate/${sha.slice(0, 12)}`;
+export const runsOnGate = (runs, sha) => runs.filter(run => run.head_branch === gateBranch(sha) && run.head_sha === sha && run.event === "push");
 const WORKFLOW = /^\.github\/workflows\//;
 const PIPELINE = /^(?:\.github\/workflows\/ci\.yml|scripts\/(?:ci-scope|ci-gate|run-browser-groups)\.mjs|e2e\/groups\.json)$/;
 const AGENT = /^agent-files\//;
@@ -82,7 +84,7 @@ async function main() {
   const { version } = JSON.parse(readFileSync("package.json", "utf8"));
   const verified = event === "push" && ref === "refs/heads/main" && await orElse(false, async () => {
     const { workflow_runs: runs } = await ask(`actions/workflows/ci.yml/runs?head_sha=${sha}&event=push&status=success`);
-    return runs.some((run) => String(run.id) !== runId && run.head_branch === `gate/${sha.slice(0, 12)}`);
+    return runsOnGate(runs, sha).some((run) => String(run.id) !== runId);
   });
   const released = await orElse(false, async () => (await ask(`git/ref/tags/v${version}`)) !== null);
   // A comparison lists at most 300 files.

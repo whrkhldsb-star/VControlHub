@@ -14,7 +14,7 @@ import { existsSync } from "node:fs";
 import { dirname } from "node:path/posix";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
-import { DOCUMENT } from "./ci-scope.mjs";
+import { DOCUMENT, gateBranch, runsOnGate } from "./ci-scope.mjs";
 
 const hereOnly = process.argv.includes("--here");
 const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
@@ -26,7 +26,7 @@ async function gh(...args) {
     try {
       return execFileSync("gh", args, { encoding: "utf8", maxBuffer: 1 << 28, stdio: ["ignore", "pipe", "pipe"] });
     } catch (error) {
-      if (attempt === 5) throw error;
+      if (attempt === 5 || (args.at(-1)?.endsWith("/logs") && String(error.stderr).includes("HTTP 404"))) throw error;
       await delay(attempt * 5_000);
     }
   }
@@ -96,7 +96,10 @@ async function reasons(jobId, repository) {
   return [...new Set((told.length ? told : log.slice(-15)).map((line) => `    ${line.trim().slice(0, 240)}`))].slice(0, 25);
 }
 
-const runsOf = async (repository, commit) => (await ask(`repos/${repository}/actions/workflows/ci.yml/runs?head_sha=${commit}&event=push`)).workflow_runs;
+async function runsOf(repository, commit) {
+  const { workflow_runs: runs } = await ask(`repos/${repository}/actions/workflows/ci.yml/runs?head_sha=${commit}&event=push`);
+  return runsOnGate(runs, commit);
+}
 
 /**
  * The runs of a commit that ended without success before it was pushed (again). GitHub lists a new run some seconds after
@@ -114,19 +117,41 @@ async function findRun(repository, commit, old) {
   return fail("GitHub started no CI run for this commit within three minutes.");
 }
 
+/** When no job has finished in a while, show where the longest-running step is spending its time. */
+export function waitingFor(jobs, now) {
+  const running = jobs.filter(job => job.status === "in_progress").map(job => {
+    const step = job.steps?.find(entry => entry.status === "in_progress");
+    const started = Date.parse(step?.started_at ?? job.started_at);
+    return { name: step ? `${job.name} — ${step.name}` : job.name, seconds: Math.floor((now - started) / 1000) };
+  });
+  const longest = running.sort((a, b) => b.seconds - a.seconds)[0];
+  if (!longest) return "waiting for GitHub to schedule or finish the run";
+  const elapsed = longest.seconds >= 0 ? ` (${longest.seconds} s)` : "";
+  return `${running.length} running, longest step: ${longest.name}${elapsed}`;
+}
+
 async function follow(repository, run) {
   console.log(`ship: on GitHub, ${run.html_url}`);
   const told = new Set();
+  let lastReport = Date.now();
   for (;;) {
     const { jobs } = await ask(`repos/${repository}/actions/runs/${run.id}/jobs?per_page=100`);
     for (const job of jobs.filter((one) => one.status === "completed" && !told.has(one.id))) {
       told.add(job.id);
       if (job.conclusion === "skipped") continue;
+      lastReport = Date.now();
       console.log(`  ${job.conclusion === "success" ? "ok    " : "FAILED"} ${job.name} (${Math.round((Date.parse(job.completed_at) - Date.parse(job.started_at)) / 1000)} s)`);
-      if (job.conclusion !== "success") for (const line of await reasons(job.id, repository)) console.log(line);
+      if (job.conclusion !== "success") {
+        const lines = await reasons(job.id, repository).catch(() => [`    Log unavailable. See ${job.html_url}`]);
+        for (const line of lines) console.log(line);
+      }
     }
     const { status, conclusion } = await ask(`repos/${repository}/actions/runs/${run.id}`);
     if (status === "completed") return conclusion;
+    if (Date.now() - lastReport >= 120_000) {
+      lastReport = Date.now();
+      console.log(`  still  ${waitingFor(jobs, lastReport)}`);
+    }
     await delay(10_000);
   }
 }
@@ -160,7 +185,7 @@ async function main() {
   if (hereOnly) process.exit(0);
 
   const repository = JSON.parse(await gh("repo", "view", "--json", "nameWithOwner")).nameWithOwner;
-  const branch = `gate/${commit.slice(0, 12)}`;
+  const branch = gateBranch(commit);
   const old = endedBadly(await runsOf(repository, commit));
   git("push", "--quiet", "--force", "origin", `${commit}:refs/heads/${branch}`);
   const conclusion = await follow(repository, await findRun(repository, commit, old));
