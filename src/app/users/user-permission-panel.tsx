@@ -127,7 +127,9 @@ export function UserPermissionPanel(props: Props) {
   return <PermissionEditor key={`${props.userId}:${revision}`} {...props} reload={() => setRevision(value => value + 1)} />;
 }
 
-function PermissionEditor({ userId, username, onClose, onSaved, reload }: Props & { reload: () => void }) {
+type PermissionEditorProps = Props & { reload: () => void };
+
+function usePermissionEditor({ userId, onClose, onSaved, reload }: PermissionEditorProps) {
   const { t } = useI18n();
   // Reach the translator from the load effect without putting `t` in its deps:
   // a locale switch must not refetch and overwrite unsaved admin edits.
@@ -277,6 +279,25 @@ function PermissionEditor({ userId, username, onClose, onSaved, reload }: Props 
       setSaving(false);
     }
   };
+
+  return {
+    t, payload, accountType, setAccountType, teamId, setTeamId, selectedTemplate,
+    setSelectedTemplate, identityTemplateId, grants, setGrants, setNewNodeId, setServerGrants,
+    message, bodyTopRef, loading, saving, templates, nodes, nodesById, newNode, servers,
+    serverGrantMap, incompleteDestination, narrowingEditable, discardDialog, requestClose, addGrant,
+    updateGrant, save, reload,
+  };
+}
+
+function PermissionEditor(props: PermissionEditorProps) {
+  const { username } = props;
+  const {
+    t, payload, accountType, setAccountType, teamId, setTeamId, selectedTemplate,
+    setSelectedTemplate, identityTemplateId, grants, setGrants, setNewNodeId, setServerGrants,
+    message, bodyTopRef, loading, saving, templates, nodes, nodesById, newNode, servers,
+    serverGrantMap, incompleteDestination, narrowingEditable, discardDialog, requestClose, addGrant,
+    updateGrant, save, reload,
+  } = usePermissionEditor(props);
 
   return (
     <Dialog

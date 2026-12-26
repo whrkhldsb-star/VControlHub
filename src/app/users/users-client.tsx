@@ -59,7 +59,7 @@ function withoutCreateLink(href: string): string {
   return `${url.pathname}${url.search}${url.hash}`;
 }
 
-export function UserManagementClient({ header, canManage = false, currentUserId = "", currentTeamId = null, passwordRules }: {
+type ManagementProps = {
   /** Page header; rendered here so the create command sits in its actions. */
   header?: { eyebrow?: string; title: string; description?: string };
   canManage?: boolean;
@@ -67,7 +67,9 @@ export function UserManagementClient({ header, canManage = false, currentUserId 
   currentTeamId?: string | null;
   /** The password policy in force, so that the fields can say what a password has to have. */
   passwordRules?: PasswordRules;
-}) {
+};
+
+function useUserManagement({ currentTeamId = null, canManage = false, passwordRules }: ManagementProps) {
   const { t } = useI18n();
   const { addToast } = useToast();
   const { state: urlState, setField: setUrlField, patch: patchUrl } = useUrlQueryState({ page: "1", q: "", status: "", customer: "" });
@@ -163,7 +165,7 @@ export function UserManagementClient({ header, canManage = false, currentUserId 
     setShowCreateForm(false);
     setCreateForm(fresh);
     setCreateBaseline(fresh);
-  }, [currentTeamId]);
+  }, [currentTeamId, setShowCreateForm, setCreateForm, setCreateBaseline]);
   const { requestDiscard, discardDialog } = useUnsavedChangesGuard({ dirty: createDirty, onDiscard: closeCreateForm });
 
   // Something to search once the directory has shown an account, and for as long as a search is typed.
@@ -185,6 +187,25 @@ export function UserManagementClient({ header, canManage = false, currentUserId 
       void fetchUsers();
     }, { fallback: t("usersPage.error.createFailed"), onError: (message) => addToast("error", message) });
   };
+
+  return {
+    t, patchUrl, page, statusFilter, customerFilter, filtered, setPage, searchQuery, setSearchQuery,
+    debouncedSearch, setDebouncedSearch, search, showCreateForm, setShowCreateForm, createForm,
+    setCreateForm, creating, loading, fetchUsers, loadFailed, users, total, customers, templates,
+    optionsError, optionsLoaded, requestDiscard, discardDialog, showSearch, rowActions, dialogs,
+    handleCreate, canManage, passwordRules,
+  };
+}
+
+export function UserManagementClient(props: ManagementProps) {
+  const { header, currentUserId = "" } = props;
+  const {
+    t, patchUrl, page, statusFilter, customerFilter, filtered, setPage, searchQuery, setSearchQuery,
+    debouncedSearch, setDebouncedSearch, search, showCreateForm, setShowCreateForm, createForm,
+    setCreateForm, creating, loading, fetchUsers, loadFailed, users, total, customers, templates,
+    optionsError, optionsLoaded, requestDiscard, discardDialog, showSearch, rowActions, dialogs,
+    handleCreate, canManage, passwordRules,
+  } = useUserManagement(props);
 
   return (
     <div>
