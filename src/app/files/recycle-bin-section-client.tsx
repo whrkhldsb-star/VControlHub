@@ -48,7 +48,7 @@ export type RecycleBinNode = { id: string; name: string };
 
 type BulkState = { action: "restore" | "delete"; done: number; total: number } | null;
 
-export function RecycleBinSectionClient({ deletedEntries, canDelete, onRefresh, pagination, nodes = [], nodeId = null, entryId = null }: {
+type RecycleBinProps = {
   deletedEntries: DeletedEntryProp[];
   canDelete: boolean;
   onRefresh?: () => void;
@@ -59,8 +59,10 @@ export function RecycleBinSectionClient({ deletedEntries, canDelete, onRefresh, 
   nodeId?: string | null;
   /** The one entry the bin is narrowed to (opened from the upload panel). */
   entryId?: string | null;
-}) {
-  const { t, locale } = useI18n();
+};
+
+function useRecycleBin({ deletedEntries, onRefresh, pagination, nodes = [], nodeId = null }: RecycleBinProps) {
+  const { t } = useI18n();
   const router = useRouter();
   const { currentTeamId } = useSessionGate();
   const { addToast } = useToast();
@@ -223,6 +225,19 @@ export function RecycleBinSectionClient({ deletedEntries, canDelete, onRefresh, 
     }
   }
 
+  return {
+    handleEntryCompleted, selected, toggle, remaining, filterByNode, activeNode, selectedEntries,
+    setSelected, runBulk, totalItems, errors, setErrors, visibleEntries, allSelected, navigate, emptyBin,
+    bulk, emptying, loading, confirmDelete, setConfirmDelete, confirmEmpty, setConfirmEmpty,
+    working: bulk !== null || emptying !== null,
+  };
+}
+
+function RecycleBinRows({ bin, canDelete }: { bin: ReturnType<typeof useRecycleBin>; canDelete: boolean }) {
+  const { t, locale } = useI18n();
+  const {
+    handleEntryCompleted, selected, toggle, allSelected, selectedEntries, setSelected, visibleEntries, working,
+  } = bin;
   const actions = (entry: DeletedEntryProp) => canDelete ? (
     <div className="flex flex-wrap items-start gap-2">
       <RestoreButton deletedAt={entry.deletedAt} deleteBatchId={entry.deleteBatchId} fileEntryId={entry.id} onRefresh={() => handleEntryCompleted(entry)} />
@@ -236,7 +251,6 @@ export function RecycleBinSectionClient({ deletedEntries, canDelete, onRefresh, 
   const contents = (entry: DeletedEntryProp) => entry.entryType === "DIRECTORY" && entry.childCount
     ? <p className="text-xs text-[var(--text-secondary)]">{t("recycleBinSection.contains", { count: entry.childCount })}</p>
     : null;
-  const working = bulk !== null || emptying !== null;
   const checkbox = (entry: DeletedEntryProp) => canDelete ? (
     <input
       type="checkbox"
@@ -247,6 +261,90 @@ export function RecycleBinSectionClient({ deletedEntries, canDelete, onRefresh, 
       className="h-4 w-4 cursor-pointer accent-[var(--color-action)]"
     />
   ) : null;
+
+  return (
+    <>
+      <div className="hidden overflow-x-auto md:block">
+        <table className="w-full min-w-[820px] table-fixed text-left text-sm">
+          <thead className="border-y border-[var(--border)] bg-[var(--surface-subtle)] text-xs text-[var(--text-muted)]">
+            <tr>
+              <th scope="col" className="w-10 px-3 py-3">
+                {canDelete ? (
+                  <input
+                    type="checkbox"
+                    checked={allSelected}
+                    ref={(element) => {
+                      if (element) element.indeterminate = selectedEntries.length > 0 && !allSelected;
+                    }}
+                    onChange={() => setSelected(allSelected ? new Set() : new Set(visibleEntries.map((entry) => entry.id)))}
+                    disabled={working}
+                    aria-label={t("recycleBinSection.bulk.selectAll")}
+                    className="h-4 w-4 cursor-pointer accent-[var(--color-action)]"
+                  />
+                ) : null}
+              </th>
+              <th scope="col" className="w-[34%] px-3 py-3 font-medium">{t("recycleBinSection.table.name")}</th>
+              <th scope="col" className="w-[16%] px-3 py-3 font-medium">{t("recycleBinSection.table.deletedAt")}</th>
+              <th scope="col" className="w-[10%] px-3 py-3 font-medium">{t("recycleBinSection.table.size")}</th>
+              <th scope="col" className="w-[40%] px-3 py-3 font-medium">{t("recycleBinSection.table.actions")}</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[var(--border)]">
+            {visibleEntries.map((entry) => (
+              <tr key={entry.id} className={selected.has(entry.id) ? "bg-[var(--accent-bg)]" : "hover:bg-[var(--surface-hover)]"}>
+                <td className="px-3 py-3 align-middle">{checkbox(entry)}</td>
+                <td className="px-3 py-3">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <FileTypeIcon entry={{ entryType: entry.entryType, mimeType: entry.mimeType, name: entry.name }} size={24} className="shrink-0" />
+                    <div className="min-w-0">
+                      <p className="truncate font-medium text-[var(--text-primary)]" title={entry.name}>{entry.name}</p>
+                      <p className="truncate text-xs text-[var(--text-muted)]" title={location(entry)}>{location(entry)}</p>
+                      {contents(entry)}
+                    </div>
+                  </div>
+                </td>
+                <td className="px-3 py-3 text-xs tabular-nums text-[var(--text-secondary)]">{deletedLabel(entry)}</td>
+                <td className="px-3 py-3 text-xs tabular-nums text-[var(--text-secondary)]">{sizeLabel(entry)}</td>
+                <td className="px-3 py-2.5">{actions(entry)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <ul className="divide-y divide-[var(--border)] border-t border-[var(--border)] md:hidden">
+        {visibleEntries.map((entry) => (
+          <li key={entry.id} className="flex min-w-0 gap-3 py-4">
+            <div className="pt-1">{checkbox(entry)}</div>
+            <div className="min-w-0 flex-1">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <FileTypeIcon entry={{ entryType: entry.entryType, mimeType: entry.mimeType, name: entry.name }} size={22} className="shrink-0" />
+                <p className="min-w-0 break-words font-medium text-[var(--text-primary)]">{entry.name}</p>
+              </div>
+              <p className="mt-1 break-all text-xs text-[var(--text-muted)]">{location(entry)}</p>
+              {contents(entry)}
+              <p className="my-3 flex flex-wrap gap-x-3 gap-y-1 text-xs text-[var(--text-secondary)]">
+                <span>{typeLabel(entry)}</span>
+                <span>{sizeLabel(entry)}</span>
+                <span>{deletedLabel(entry)}</span>
+              </p>
+              {actions(entry)}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+export function RecycleBinSectionClient(props: RecycleBinProps) {
+  const { canDelete, pagination, nodes = [], nodeId = null, entryId = null } = props;
+  const { t } = useI18n();
+  const bin = useRecycleBin(props);
+  const {
+    loading, working, remaining, filterByNode, activeNode, emptying, setConfirmEmpty, selectedEntries,
+    setSelected, bulk, runBulk, setConfirmDelete, totalItems, errors, setErrors, visibleEntries,
+    navigate, confirmDelete, confirmEmpty, emptyBin,
+  } = bin;
 
   return (
     <section aria-label={t("recycleBinSection.title")} aria-busy={loading || working} className="mt-6 flex min-w-0 flex-col gap-4">
@@ -316,76 +414,7 @@ export function RecycleBinSectionClient({ deletedEntries, canDelete, onRefresh, 
           <InlineLoading label={t("common.loading")} className="border-y border-[var(--border)] py-8" />
         )
       ) : (
-        <>
-          <div className="hidden overflow-x-auto md:block">
-            <table className="w-full min-w-[820px] table-fixed text-left text-sm">
-              <thead className="border-y border-[var(--border)] bg-[var(--surface-subtle)] text-xs text-[var(--text-muted)]">
-                <tr>
-                  <th scope="col" className="w-10 px-3 py-3">
-                    {canDelete ? (
-                      <input
-                        type="checkbox"
-                        checked={allSelected}
-                        ref={(element) => {
-                          if (element) element.indeterminate = selectedEntries.length > 0 && !allSelected;
-                        }}
-                        onChange={() => setSelected(allSelected ? new Set() : new Set(visibleEntries.map((entry) => entry.id)))}
-                        disabled={working}
-                        aria-label={t("recycleBinSection.bulk.selectAll")}
-                        className="h-4 w-4 cursor-pointer accent-[var(--color-action)]"
-                      />
-                    ) : null}
-                  </th>
-                  <th scope="col" className="w-[34%] px-3 py-3 font-medium">{t("recycleBinSection.table.name")}</th>
-                  <th scope="col" className="w-[16%] px-3 py-3 font-medium">{t("recycleBinSection.table.deletedAt")}</th>
-                  <th scope="col" className="w-[10%] px-3 py-3 font-medium">{t("recycleBinSection.table.size")}</th>
-                  <th scope="col" className="w-[40%] px-3 py-3 font-medium">{t("recycleBinSection.table.actions")}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border)]">
-                {visibleEntries.map((entry) => (
-                  <tr key={entry.id} className={selected.has(entry.id) ? "bg-[var(--accent-bg)]" : "hover:bg-[var(--surface-hover)]"}>
-                    <td className="px-3 py-3 align-middle">{checkbox(entry)}</td>
-                    <td className="px-3 py-3">
-                      <div className="flex min-w-0 items-center gap-3">
-                        <FileTypeIcon entry={{ entryType: entry.entryType, mimeType: entry.mimeType, name: entry.name }} size={24} className="shrink-0" />
-                        <div className="min-w-0">
-                          <p className="truncate font-medium text-[var(--text-primary)]" title={entry.name}>{entry.name}</p>
-                          <p className="truncate text-xs text-[var(--text-muted)]" title={location(entry)}>{location(entry)}</p>
-                          {contents(entry)}
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-3 py-3 text-xs tabular-nums text-[var(--text-secondary)]">{deletedLabel(entry)}</td>
-                    <td className="px-3 py-3 text-xs tabular-nums text-[var(--text-secondary)]">{sizeLabel(entry)}</td>
-                    <td className="px-3 py-2.5">{actions(entry)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <ul className="divide-y divide-[var(--border)] border-t border-[var(--border)] md:hidden">
-            {visibleEntries.map((entry) => (
-              <li key={entry.id} className="flex min-w-0 gap-3 py-4">
-                <div className="pt-1">{checkbox(entry)}</div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex min-w-0 items-center gap-2.5">
-                    <FileTypeIcon entry={{ entryType: entry.entryType, mimeType: entry.mimeType, name: entry.name }} size={22} className="shrink-0" />
-                    <p className="min-w-0 break-words font-medium text-[var(--text-primary)]">{entry.name}</p>
-                  </div>
-                  <p className="mt-1 break-all text-xs text-[var(--text-muted)]">{location(entry)}</p>
-                  {contents(entry)}
-                  <p className="my-3 flex flex-wrap gap-x-3 gap-y-1 text-xs text-[var(--text-secondary)]">
-                    <span>{typeLabel(entry)}</span>
-                    <span>{sizeLabel(entry)}</span>
-                    <span>{deletedLabel(entry)}</span>
-                  </p>
-                  {actions(entry)}
-                </div>
-              </li>
-            ))}
-          </ul>
-        </>
+        <RecycleBinRows bin={bin} canDelete={canDelete} />
       )}
       {pagination ? <Pagination {...pagination} loading={loading} onPageChange={navigate} onPageSizeChange={(size) => navigate(1, size)} /> : null}
       <ConfirmDialog
