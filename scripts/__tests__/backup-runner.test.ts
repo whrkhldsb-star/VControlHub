@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
-import { chmod, chown, mkdtemp, mkdir, readFile, readdir, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
+import { chmod, chown, mkdtemp, mkdir, readFile, readdir, realpath, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -356,6 +356,24 @@ it("hands pg_dump and psql only parameters libpq knows, dropping the pool settin
   expect([...connection.searchParams.keys()].sort()).toEqual(["application_name", "sslmode"]);
   expect(connection.searchParams.get("sslmode")).toBe("require");
   expect(result.childEnv.PGPASSWORD).toBe("secret");
+});
+
+it.skipIf(process.platform !== "win32")("matches a Windows history root to the native path tar was given", async () => {
+  const { expectedArchiveFiles } = await import("../lib/backup-file-integrity.mjs");
+  const dir = await mkdtemp(path.join(os.tmpdir(), "vch-history-path-"));
+  try {
+    const dump = path.join(dir, "db.sql.gz");
+    const history = path.join(dir, "history");
+    await mkdir(history);
+    await writeFile(dump, gzipSync(storageDump("", "v1.blob\t13\t\\N")));
+    const { expected } = await expectedArchiveFiles(
+      dump, {}, dir, [{ directory: await realpath(history), member: "file-versions" }],
+      path.toNamespacedPath(history), (value: string) => path.resolve(dir, value),
+    );
+    expect([...expected.keys()]).toEqual(["file-versions/v1.blob"]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 it("keeps a split schema marker intact and passes a literal pg_dump pattern through native Windows argv", async () => {

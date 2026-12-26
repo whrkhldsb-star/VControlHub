@@ -108,7 +108,8 @@ export async function expectedArchiveFiles(dump, env, appDir, roots, versionRoot
     const resolved = path.resolve(dir);
     if (realCache.has(resolved)) return realCache.get(resolved);
     let real = resolved;
-    try { real = realpathSync(resolved); } catch { /* absent root stays lexical */ }
+    // Match fs.promises.realpath in the tar planner, including Windows short and extended-length paths.
+    try { real = realpathSync.native(resolved); } catch { /* absent root stays lexical */ }
     realCache.set(resolved, real);
     return real;
   };
