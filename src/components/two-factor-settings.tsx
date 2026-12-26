@@ -37,7 +37,7 @@ export function normalizeSecondFactorInput(value: string): string {
   return /^\d{1,6}$/.test(compact) ? compact : value;
 }
 
-export function TwoFactorSettings({ enabled, recoveryGraceUntil }: { enabled: boolean; recoveryGraceUntil?: number }) {
+function useTwoFactorSettings(enabled: boolean, recoveryGraceUntil?: number) {
   const { t } = useI18n();
   const router = useRouter();
   const [enabledOverride, setEnabledOverride] = useState<boolean | null>(null);
@@ -168,58 +168,22 @@ export function TwoFactorSettings({ enabled, recoveryGraceUntil }: { enabled: bo
     }, { fallback: t("auth.2fa-error-request-failed") });
   };
 
+  return {
+    t, isEnabled, step, setStep, secret, setSecret, setEnrollmentToken, qrDataUrl, setQrDataUrl,
+    code, setCode, currentPassword, setCurrentPassword, recoveryGrace, recoveryCodes,
+    setRecoveryCodes, error, setError, loading, setupCode, copyOutcome, setCopyOutcome, codesSaved,
+    setCodesSaved, leaveCodesDialog, secondFactorOk, handleSetup, handleVerify,
+    handleRegenerateRecoveryCodes, handleDisable,
+  };
+}
+
+function TwoFactorEnrollment({ settings }: { settings: ReturnType<typeof useTwoFactorSettings> }) {
+  const {
+    t, step, setStep, secret, setSecret, setEnrollmentToken, qrDataUrl, setQrDataUrl, code, setCode,
+    error, setError, loading, setupCode, handleVerify,
+  } = settings;
   return (
-    <div id="2fa" data-inset className="p-5">
-      <div className="flex items-center justify-between mb-4">
-        <h3 className="ui-title-group">{t("auth.2fa-section-title")}</h3>
-        <StatusBadge tone={isEnabled ? "success" : "neutral"} size="sm">
-          {isEnabled ? t("auth.2fa-enabled") : t("auth.2fa-disabled")}
-        </StatusBadge>
-      </div>
-
-      {error && step !== "setup" && (
-        <Notice tone="danger" compact>{error}</Notice>
-      )}
-      {isEnabled && recoveryGrace && <Notice tone="warning" compact>{t("auth.2fa-recovery-grace")}</Notice>}
-
-      {step === "idle" && !isEnabled && (
-        <form onSubmit={(event) => { event.preventDefault(); void handleSetup(); }}>
-          <p className="text-xs text-[var(--text-secondary)] mb-3">
-            {t("auth.2fa-setup-description")}
-          </p>
-          <label htmlFor="two-factor-current-password" className="ui-label block">
-            {t("auth.2fa-current-password-label")}
-          </label>
-          <div className="mb-3 flex flex-wrap items-center gap-2">
-            <input
-              id="two-factor-current-password"
-              type="password"
-              autoComplete="current-password"
-              value={currentPassword}
-              onChange={(event) => setCurrentPassword(event.target.value)}
-              className={cn(UI_INPUT, "max-w-xs")}
-            />
-            <ActionButton size="sm" type="submit" variant="primary" loading={loading} disabled={!currentPassword}>
-              {loading ? t("auth.2fa-generating") : t("auth.2fa-enable")}
-            </ActionButton>
-          </div>
-        </form>
-      )}
-
-      {step === "idle" && isEnabled && (
-        <div>
-          {!recoveryGrace && <p className="text-xs text-[var(--text-secondary)] mb-3">{t("auth.2fa-disable-description")}</p>}
-          <div className="flex flex-wrap gap-2">
-            <ActionButton size="sm" type="button" variant="secondary" onClick={() => { setStep("regenerate"); setCode(""); setError(null); }}>
-              {t("auth.2fa-regenerate-recovery-codes")}
-            </ActionButton>
-            <ActionButton size="sm" type="button" variant="danger" onClick={() => { setStep("disable"); setCode(""); setError(null); }}>
-              {t("auth.2fa-disable")}
-            </ActionButton>
-          </div>
-        </div>
-      )}
-
+    <>
       {step === "setup" && (
         <div className="space-y-4">
           <p className="text-xs text-[var(--text-secondary)]">
@@ -279,6 +243,72 @@ export function TwoFactorSettings({ enabled, recoveryGraceUntil }: { enabled: bo
           </button>
         </div>
       )}
+    </>
+  );
+}
+
+export function TwoFactorSettings({ enabled, recoveryGraceUntil }: { enabled: boolean; recoveryGraceUntil?: number }) {
+  const settings = useTwoFactorSettings(enabled, recoveryGraceUntil);
+  const {
+    t, isEnabled, step, setStep, code, setCode, currentPassword, setCurrentPassword, recoveryGrace,
+    recoveryCodes, setRecoveryCodes, error, setError, loading, copyOutcome, setCopyOutcome,
+    codesSaved, setCodesSaved, leaveCodesDialog, secondFactorOk, handleSetup,
+    handleRegenerateRecoveryCodes, handleDisable,
+  } = settings;
+
+  return (
+    <div id="2fa" data-inset className="p-5">
+      <div className="flex items-center justify-between mb-4">
+        <h3 className="ui-title-group">{t("auth.2fa-section-title")}</h3>
+        <StatusBadge tone={isEnabled ? "success" : "neutral"} size="sm">
+          {isEnabled ? t("auth.2fa-enabled") : t("auth.2fa-disabled")}
+        </StatusBadge>
+      </div>
+
+      {error && step !== "setup" && (
+        <Notice tone="danger" compact>{error}</Notice>
+      )}
+      {isEnabled && recoveryGrace && <Notice tone="warning" compact>{t("auth.2fa-recovery-grace")}</Notice>}
+
+      {step === "idle" && !isEnabled && (
+        <form onSubmit={(event) => { event.preventDefault(); void handleSetup(); }}>
+          <p className="text-xs text-[var(--text-secondary)] mb-3">
+            {t("auth.2fa-setup-description")}
+          </p>
+          <label htmlFor="two-factor-current-password" className="ui-label block">
+            {t("auth.2fa-current-password-label")}
+          </label>
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <input
+              id="two-factor-current-password"
+              type="password"
+              autoComplete="current-password"
+              value={currentPassword}
+              onChange={(event) => setCurrentPassword(event.target.value)}
+              className={cn(UI_INPUT, "max-w-xs")}
+            />
+            <ActionButton size="sm" type="submit" variant="primary" loading={loading} disabled={!currentPassword}>
+              {loading ? t("auth.2fa-generating") : t("auth.2fa-enable")}
+            </ActionButton>
+          </div>
+        </form>
+      )}
+
+      {step === "idle" && isEnabled && (
+        <div>
+          {!recoveryGrace && <p className="text-xs text-[var(--text-secondary)] mb-3">{t("auth.2fa-disable-description")}</p>}
+          <div className="flex flex-wrap gap-2">
+            <ActionButton size="sm" type="button" variant="secondary" onClick={() => { setStep("regenerate"); setCode(""); setError(null); }}>
+              {t("auth.2fa-regenerate-recovery-codes")}
+            </ActionButton>
+            <ActionButton size="sm" type="button" variant="danger" onClick={() => { setStep("disable"); setCode(""); setError(null); }}>
+              {t("auth.2fa-disable")}
+            </ActionButton>
+          </div>
+        </div>
+      )}
+
+      <TwoFactorEnrollment settings={settings} />
 
       {step === "disable" && (
         <div className="space-y-4">
