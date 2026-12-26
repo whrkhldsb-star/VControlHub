@@ -29,17 +29,7 @@ export const dynamic = "force-dynamic";
  */
 const SHARE_PAGE_RENDER_LIMIT = { maxRequests: 30, windowMs: 60_000 };
 
-export default async function SharePage({
-  params,
-  searchParams,
-}: {
-  params: Promise<{ token: string }>;
-  searchParams?: Promise<Record<string, string | string[] | undefined>>;
-}) {
-  const { token } = await params;
-  // A download or "Open file" sent the visitor back here: the unlock had run out.
-  const query = await searchParams;
-  const relock = query?.relock === "1";
+async function readSharePage(token: string, query: Record<string, string | string[] | undefined> | undefined) {
   let folder = "";
   let after: string | undefined;
   const locale = await getServerLocale();
@@ -99,6 +89,22 @@ export default async function SharePage({
       errorMessage = getErrorMessage(err, t("sharePage.invalidToken", locale));
     }
   }
+
+  return { locale, share, files, folder, after, canDownloadRoot, errorMessage };
+}
+
+export default async function SharePage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ token: string }>;
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const { token } = await params;
+  // A download or "Open file" sent the visitor back here: the unlock had run out.
+  const query = await searchParams;
+  const relock = query?.relock === "1";
+  const { locale, share, files, folder, after, canDownloadRoot, errorMessage } = await readSharePage(token, query);
 
   const isPreviewOnly = share?.permissionLevel === "preview";
   // What a preview-only file link can show: it used to show nothing but "downloads are disabled".
