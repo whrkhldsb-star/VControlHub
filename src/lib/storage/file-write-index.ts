@@ -15,6 +15,7 @@ type PreviousFileIndex = Prisma.FileEntryGetPayload<{ select: typeof previousFil
 export async function writeFileIndex(
   index: ReturnType<typeof validateStorageFileIndex>,
   previous: PreviousFileIndex | null,
+  options: { refuseExisting?: boolean; assertHeld?: () => void } = {},
 ) {
   const target = { storageNodeId: index.storageNodeId, relativePath: index.relativePath };
   const data = {
@@ -24,19 +25,21 @@ export async function writeFileIndex(
   const select = { id: true, updatedAt: true } as const;
   if (!previous) {
     try {
+      options.assertHeld?.();
       const written = await prisma.fileEntry.create({ data: { ...target, ...data }, select });
       return () => prisma.fileEntry.deleteMany({ where: { ...written, ...target, isDeleted: false } });
     } catch (error) {
-      if (!isUniqueViolation(error)) throw error;
+      if (!isUniqueViolation(error) || options.refuseExisting) throw error;
       previous = await prisma.fileEntry.findFirst({ where: target, select: previousFileIndexFields });
       if (!previous) throw error;
     }
   }
   const { id, updatedAt, isDeleted, entryType, name, size, mimeType, checksumSha256 } = previous;
-  if (isDeleted || entryType === "DIRECTORY") {
+  if (options.refuseExisting || isDeleted || entryType === "DIRECTORY") {
     throw new ConflictError(t("backend.storage.editableFileUpdatedByOther"));
   }
   const identity = { id, ...target, isDeleted: false, entryType: "FILE" as const };
+  options.assertHeld?.();
   const written = await prisma.fileEntry.update({ where: { ...identity, updatedAt }, data, select });
   return () => prisma.fileEntry.updateMany({
     where: { ...identity, updatedAt: written.updatedAt },

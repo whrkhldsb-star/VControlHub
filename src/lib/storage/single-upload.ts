@@ -1,15 +1,19 @@
 import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
 import { matchTargetMode } from "@/lib/storage/local-permissions";
 import { assertCanonicalWritePath, assertNotRecycled } from "@/lib/storage/archive-access";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdir, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import type { SessionPayload } from "@/lib/auth/session";
-import { activeCustomerTeamWhere } from "@/lib/auth/team-scope";
-import { prisma } from "@/lib/db";
+import { isUniqueViolation, prisma } from "@/lib/db";
 import { lockStorageWriteAccess, releaseStorageQuotaGuard } from "@/lib/storage/access-control";
 import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
 import { logError } from "@/lib/logging";
+import { uploadTmpDir } from "@/lib/runtime/work-dirs";
+import { TRANSFER_STAGING_PREFIX } from "./staging-paths";
+import { reserveUploadAssembly } from "./upload-chunks";
+import { publishLocalFile } from "./publish-local-file";
 import { managedSftpWriteRoot, readBackingObject, statBackingObject } from "@/lib/storage/fs-backend";
 import { validateStorageFileIndex } from "@/lib/storage/schema";
 import { previousFileIndexFields, writeFileIndex } from "@/lib/storage/file-write-index";
@@ -28,8 +32,7 @@ import { assertRemotePathContained } from "@/lib/storage/remote-containment";
 import { ConflictError, isAppError, NotFoundError, ValidationError } from "@/lib/errors";
 import { describeFailure, getErrorMessage } from "@/lib/http/error-message";
 import { t, type Locale } from "@/lib/i18n/service-translations";
-import { writeStorageFileBuffer } from "@/lib/storage/file-content";
-import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
+import { getStorageFileNode, writeStorageFileBuffer, writeStorageFileFromLocalPath } from "@/lib/storage/file-content";
 import { FileOperationUncertainError, storageResult } from "@/lib/storage/operation-result";
 
 type UploadLike = {
@@ -45,6 +48,24 @@ function isUploadLike(value: unknown): value is UploadLike {
     typeof value === "object" &&
     typeof (value as UploadLike).arrayBuffer === "function"
   );
+}
+
+/** Stage beside a local target, or in the upload volume for a conditional remote publication. */
+async function stageUpload(content: Buffer, absolutePath: string | null) {
+  const parent = absolutePath ? path.dirname(absolutePath) : uploadTmpDir();
+  await mkdir(parent, absolutePath ? { recursive: true } : { recursive: true, mode: 0o700 });
+  const name = absolutePath ? `.vch-upload-${randomBytes(6).toString("hex")}.tmp` : TRANSFER_STAGING_PREFIX + randomUUID();
+  const stage = path.join(parent, name);
+  const release = absolutePath ? undefined : await reserveUploadAssembly(content.byteLength);
+  try {
+    await writeFile(stage, content, { flag: "wx", mode: 0o600 });
+    return stage;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") await unlink(stage).catch(() => undefined);
+    throw error;
+  } finally {
+    release?.();
+  }
 }
 
 async function prepareStorageUpload(
@@ -89,22 +110,7 @@ async function prepareStorageUpload(
     }, 413);
   }
 
-  const storageNode = await prisma.storageNode.findFirst({
-    where: { id: storageNodeId, ...activeCustomerTeamWhere(session) },
-    select: {
-      id: true,
-      name: true,
-      driver: true,
-      basePath: true,
-      webdavConfigEncrypted: true,
-      host: true,
-      port: true,
-      username: true,
-      teamId: true,
-      hostKeySha256: true,
-      server: { select: SSH_CONNECTION_SERVER_SELECT },
-    },
-  });
+  const storageNode = await getStorageFileNode(storageNodeId, session);
 
   if (!storageNode) throw new NotFoundError(t("backend.storage.nodeNotFound", locale));
   const transport = findStorageDriverCapabilities(storageNode.driver)?.transport;
@@ -154,7 +160,7 @@ export async function uploadStorageFile(
 ) {
   const prepared = await prepareStorageUpload(formData, session, locale, maxUploadBytes);
   if ("status" in prepared) return prepared;
-  const { storageNodeId, storageNode, transport, normalizedRelativePath, absolutePath, fileBuffer, file, refuseExisting } = prepared;
+  const { storageNodeId, transport, normalizedRelativePath, absolutePath, fileBuffer, file, refuseExisting } = prepared;
   let { remotePath } = prepared;
   const targetExists = () => storageResult({ error: t("backend.storageHardening.upload.targetExists", { path: `/${normalizedRelativePath}` }), code: "CONFLICT", targetExists: true }, 409);
 
@@ -172,6 +178,13 @@ export async function uploadStorageFile(
     return storageResult({ error: storageAccessDeniedCopy(accessDecision.reason, locale) }, 403);
   }
   try {
+    // The node may have been rebound while we read the body or waited for the path lock.
+    const current = await getStorageFileNode(storageNodeId, session);
+    accessDecision.assertHeld();
+    if (!current || !isDeepStrictEqual(current, prepared.storageNode)) {
+      throw new ConflictError(t("backend.storage.editableFileChangedOnDisk"));
+    }
+    const storageNode = { ...current, expectedRoot: current.agentFileShare?.rootIdentity ?? undefined };
     const index = validateStorageFileIndex({
       storageNodeId, relativePath: normalizedRelativePath, mimeType: file.type, size: byteSize,
     });
@@ -201,6 +214,7 @@ export async function uploadStorageFile(
     await assertCanonicalWritePath(storageNodeId, normalizedRelativePath, storageNode.driver, caseInsensitive);
     const originalVersion = existingEntryForVersion
       ? await snapshotFileVersionBeforeOverwrite({
+        assertHeld: accessDecision.assertHeld,
         fileEntryId: existingEntryForVersion.id,
         userId: session.userId,
         reason: "UPLOAD",
@@ -236,18 +250,17 @@ export async function uploadStorageFile(
       originalChecksum = createHash("sha256").update(previous).digest("hex");
     }
     try {
-      if (absolutePath) {
-        const parent = path.dirname(absolutePath);
-        await mkdir(parent, { recursive: true });
-        stagedLocalPath = path.join(parent, `.vch-upload-${randomBytes(6).toString("hex")}.tmp`);
-        await writeFile(stagedLocalPath, fileBuffer, { flag: "wx", mode: 0o600 });
-        await matchTargetMode(stagedLocalPath, absolutePath);
+      accessDecision.assertHeld();
+      if (absolutePath || refuseExisting) {
+        stagedLocalPath = await stageUpload(fileBuffer, absolutePath);
+        if (absolutePath) await matchTargetMode(stagedLocalPath, absolutePath);
       }
 
       let rollback: Awaited<ReturnType<typeof writeFileIndex>>;
       try {
-        rollback = await writeFileIndex(index, existingEntryForVersion);
+        rollback = await writeFileIndex(index, existingEntryForVersion, { refuseExisting, assertHeld: accessDecision.assertHeld });
       } catch (error) {
+        if (refuseExisting && isUniqueViolation(error)) return targetExists();
         if (error instanceof ConflictError) throw error;
         if ((error as NodeJS.ErrnoException)?.code === "P2025") {
           throw new ConflictError(t("backend.storage.editableFileUpdatedByOther"));
@@ -257,25 +270,46 @@ export async function uploadStorageFile(
       }
       let remoteWriteAttempted = false;
       try {
+        accessDecision.assertHeld();
         if (absolutePath && stagedLocalPath) {
-          await rename(stagedLocalPath, absolutePath);
-          stagedLocalPath = undefined;
+          if (refuseExisting) {
+            await publishLocalFile(stagedLocalPath, absolutePath, normalizedRelativePath);
+          } else {
+            await rename(stagedLocalPath, absolutePath);
+            stagedLocalPath = undefined;
+          }
+        } else if (stagedLocalPath) {
+          await writeStorageFileFromLocalPath(storageNode, normalizedRelativePath, stagedLocalPath, {
+            guard: accessDecision,
+            expectedVersion: null,
+            beforePublish: async () => {
+              accessDecision.assertHeld();
+              remoteWriteAttempted = true;
+            },
+          });
         } else if (remotePath && sftpCredentials) {
           await createRemoteDirectory({ ...sftpCredentials, remotePath: path.posix.dirname(remotePath), recursive: true });
           const checked = await assertRemotePathContained(sftpCredentials, storageNode.basePath, normalizeRemoteTargetPath(storageNode.basePath, normalizedRelativePath));
           if (checked !== remotePath) throw new ConflictError(t("backend.storage.editableFileChangedOnDisk"));
+          accessDecision.assertHeld();
           remoteWriteAttempted = true;
           await writeRemoteFile({ ...sftpCredentials, remotePath, content: fileBuffer,
             root: managedSftpWriteRoot(remotePath, normalizedRelativePath, sftpCredentials.windowsOpenSsh) });
         } else {
           remoteWriteAttempted = true;
-          await writeStorageFileBuffer(storageNode, normalizedRelativePath, fileBuffer);
+          await writeStorageFileBuffer(storageNode, normalizedRelativePath, fileBuffer, accessDecision.assertHeld);
         }
       } catch (error) {
         const refusedByServer = (failure: unknown) =>
           storageResult({ error: describeFailure(t("api.storage.remoteUploadFailed", locale), failure) }, 502);
-        if (!remoteWriteAttempted) {
+        const exists = (error as NodeJS.ErrnoException)?.code === "EEXIST" || (error as { status?: number })?.status === 412;
+        const refused = refuseExisting && !accessDecision.signal.aborted && (error instanceof ConflictError || exists);
+        if (!remoteWriteAttempted || refused) {
           await rollback();
+          // A remote conflict can also mean the node is draining. Only ask to replace an occupied name.
+          if (refused && (absolutePath || exists || await statBackingObject({ storageNode, relativePath: normalizedRelativePath }).catch(() => null))) {
+            return targetExists();
+          }
           // The server did not take the folder: said with its reason, not as a failure of this site.
           if (transport === "ssh" && !isAppError(error)) return refusedByServer(error);
           throw error;
@@ -294,6 +328,10 @@ export async function uploadStorageFile(
       if (stagedLocalPath) await unlink(stagedLocalPath).catch(() => undefined);
     }
 
+    if (accessDecision.signal.aborted) {
+      // The bytes may already be visible. Never compensate a confirmed publication after losing ownership.
+      return storageResult({ error: t("backend.storage.uploadOutcomeUnknown"), code: "FILE_OPERATION_UNCERTAIN" }, 500);
+    }
     return storageResult({
       ok: true,
       storageNodeId,

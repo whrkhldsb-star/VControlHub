@@ -19,7 +19,7 @@ const {
   deleteRemoteFileMock,
 } = vi.hoisted(() => ({
   requireApiPermissionMock: vi.fn(),
-  assertStorageAccessMock: vi.fn(() => Promise.resolve({ allowed: true })),
+  assertStorageAccessMock: vi.fn(async () => ({ allowed: true, assertHeld: vi.fn(), signal: new AbortController().signal })),
   prismaMock: {
     storageNode: {
       findUnique: vi.fn(),
@@ -159,6 +159,7 @@ function uploadRequest(relativePath: string, file?: File) {
 describe("/api/storage/local", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    prismaMock.storageNode.findFirst.mockReset();
     requireApiPermissionMock.mockResolvedValue({ session });
     statRemoteEntryMock.mockRejectedValue(Object.assign(new Error("No such file"), { code: 2 }));
     statMock.mockResolvedValue({ isFile: () => true, isDirectory: () => false, size: 11 });
@@ -261,13 +262,7 @@ describe("/api/storage/local", () => {
     );
   });
   it("normalizes safe Windows-style upload paths and creates a file entry", async () => {
-    prismaMock.storageNode.findUnique.mockResolvedValueOnce({
-      id: "node_1",
-      name: "主控本机",
-      driver: "LOCAL",
-      basePath: "/tmp/storage",
-    });
-    prismaMock.storageNode.findFirst.mockResolvedValueOnce({
+    prismaMock.storageNode.findFirst.mockResolvedValue({
       id: "node_1",
       name: "主控本机",
       driver: "LOCAL",
@@ -308,8 +303,7 @@ describe("/api/storage/local", () => {
       teamId: null, id: "node_1", name: "远端媒体库", driver: "SFTP", basePath: "/data/storage", host: null, port: null, username: null,
       server: { teamId: null, host: "203.0.113.20", port: 2222, username: "deploy", connectionType: "PASSWORD", password: "secret", sshKey: null },
     };
-    prismaMock.storageNode.findUnique.mockResolvedValueOnce(node);
-    prismaMock.storageNode.findFirst.mockResolvedValueOnce(node);
+    prismaMock.storageNode.findFirst.mockResolvedValue(node);
     prismaMock.fileEntry.findFirst.mockResolvedValueOnce(null);
     prismaMock.fileEntry.create.mockResolvedValueOnce({ id: "file_1" });
     createRemoteDirectoryMock.mockRejectedValueOnce(new Error("Permission denied"));
@@ -323,26 +317,7 @@ describe("/api/storage/local", () => {
   });
 
   it("uploads files to SFTP nodes through the same endpoint", async () => {
-    prismaMock.storageNode.findUnique.mockResolvedValueOnce({
-      teamId: null,
-      id: "node_1",
-      name: "远端媒体库",
-      driver: "SFTP",
-      basePath: "/data/storage",
-      host: null,
-      port: null,
-      username: null,
-      server: {
-        teamId: null,
-        host: "203.0.113.20",
-        port: 2222,
-        username: "deploy",
-        connectionType: "PASSWORD",
-        password: "secret",
-        sshKey: null,
-      },
-    });
-    prismaMock.storageNode.findFirst.mockResolvedValueOnce({
+    prismaMock.storageNode.findFirst.mockResolvedValue({
       teamId: null,
       id: "node_1",
       name: "远端媒体库",
@@ -477,26 +452,7 @@ describe("/api/storage/local", () => {
   it.each([false, true])("never publishes an SFTP upload after failed indexing, regardless of prior occupancy (%s)", async (existed) => {
     if (existed) statRemoteEntryMock.mockResolvedValueOnce({ size: 13, modifyTime: 1000 });
     // i18n: error message now in English ("Failed to write upload index: ...")
-    prismaMock.storageNode.findUnique.mockResolvedValueOnce({
-      teamId: null,
-      id: "node_1",
-      name: "远端媒体库",
-      driver: "SFTP",
-      basePath: "/data/storage",
-      host: null,
-      port: null,
-      username: null,
-      server: {
-        teamId: null,
-        host: "203.0.113.20",
-        port: 2222,
-        username: "deploy",
-        connectionType: "PASSWORD",
-        password: "secret",
-        sshKey: null,
-      },
-    });
-    prismaMock.storageNode.findFirst.mockResolvedValueOnce({
+    prismaMock.storageNode.findFirst.mockResolvedValue({
       teamId: null,
       id: "node_1",
       name: "远端媒体库",
@@ -529,13 +485,7 @@ describe("/api/storage/local", () => {
   });
 
   it("cleans up LOCAL uploads when DB indexing fails after the disk write", async () => {
-    prismaMock.storageNode.findUnique.mockResolvedValueOnce({
-      id: "node_1",
-      name: "主控本机",
-      driver: "LOCAL",
-      basePath: "/tmp/storage",
-    });
-    prismaMock.storageNode.findFirst.mockResolvedValueOnce({
+    prismaMock.storageNode.findFirst.mockResolvedValue({
       id: "node_1",
       name: "主控本机",
       driver: "LOCAL",
@@ -557,7 +507,7 @@ describe("/api/storage/local", () => {
   it("stages a LOCAL upload when an unindexed file occupies the path", async () => {
     const target = path.resolve("/tmp/storage/docs/notes.txt");
     const node = { id: "node_1", name: "local", driver: "LOCAL", basePath: "/tmp/storage" };
-    prismaMock.storageNode.findFirst.mockResolvedValueOnce(node);
+    prismaMock.storageNode.findFirst.mockResolvedValue(node);
     prismaMock.fileEntry.findFirst.mockResolvedValueOnce(null);
     prismaMock.fileEntry.create.mockRejectedValueOnce(new Error("db down"));
 
@@ -575,7 +525,7 @@ describe("/api/storage/local", () => {
 
   it("compensates the new index when publishing over an unindexed LOCAL file fails", async () => {
     const target = path.resolve("/tmp/storage/docs/notes.txt");
-    prismaMock.storageNode.findFirst.mockResolvedValueOnce({ id: "node_1", driver: "LOCAL", basePath: "/tmp/storage" });
+    prismaMock.storageNode.findFirst.mockResolvedValue({ id: "node_1", driver: "LOCAL", basePath: "/tmp/storage" });
     prismaMock.fileEntry.findFirst.mockResolvedValueOnce(null);
     const writtenIndex = { id: "fe_1", updatedAt: new Date() };
     prismaMock.fileEntry.create.mockResolvedValueOnce(writtenIndex);
@@ -590,8 +540,7 @@ describe("/api/storage/local", () => {
     // The new body was written over the file, then "cleaned up" by deleting
     // the path: the user's previous file was gone as well.
     const node = { id: "node_1", name: "主控本机", driver: "LOCAL", basePath: "/tmp/storage" };
-    prismaMock.storageNode.findUnique.mockResolvedValueOnce(node);
-    prismaMock.storageNode.findFirst.mockResolvedValueOnce(node);
+    prismaMock.storageNode.findFirst.mockResolvedValue(node);
     prismaMock.fileEntry.findFirst.mockResolvedValueOnce({ id: "file_existing" });
     prismaMock.fileEntry.update.mockRejectedValueOnce(new Error("db down"));
 
@@ -610,8 +559,7 @@ describe("/api/storage/local", () => {
   it("refuses a file whose name is a folder's, before writing or touching its row", async () => {
     // The row of the folder used to be rewritten as a file's and the move into place failed on the real folder.
     const node = { id: "node_1", name: "主控本机", driver: "LOCAL", basePath: "/tmp/storage" };
-    prismaMock.storageNode.findUnique.mockResolvedValueOnce(node);
-    prismaMock.storageNode.findFirst.mockResolvedValueOnce(node);
+    prismaMock.storageNode.findFirst.mockResolvedValue(node);
     prismaMock.fileEntry.findFirst.mockResolvedValueOnce({ id: "folder_1", entryType: "DIRECTORY" });
 
     const response = await POST(uploadRequest("photos"));
@@ -623,7 +571,7 @@ describe("/api/storage/local", () => {
   });
 
   it("keeps the previous LOCAL bytes if the row was recycled while the upload was staged", async () => {
-    prismaMock.storageNode.findFirst.mockResolvedValueOnce({ id: "node_1", driver: "LOCAL", basePath: "/tmp/storage" });
+    prismaMock.storageNode.findFirst.mockResolvedValue({ id: "node_1", driver: "LOCAL", basePath: "/tmp/storage" });
     prismaMock.fileEntry.findFirst.mockResolvedValueOnce({ id: "fe_1", entryType: "FILE", isDeleted: false });
     prismaMock.fileEntry.update.mockImplementationOnce(async ({ where }) => {
       if (where.isDeleted === false) throw Object.assign(new Error("no longer live"), { code: "P2025" });
@@ -636,8 +584,7 @@ describe("/api/storage/local", () => {
 
   it("removes the staged file when the move into place fails", async () => {
     const node = { id: "node_1", name: "主控本机", driver: "LOCAL", basePath: "/tmp/storage" };
-    prismaMock.storageNode.findUnique.mockResolvedValueOnce(node);
-    prismaMock.storageNode.findFirst.mockResolvedValueOnce(node);
+    prismaMock.storageNode.findFirst.mockResolvedValue(node);
     const previous = { name: "notes.txt", entryType: "FILE", size: BigInt(42), mimeType: "text/plain", checksumSha256: "prior" };
     const indexedAt = new Date();
     prismaMock.fileEntry.findFirst.mockResolvedValueOnce({ id: "file_existing", isDeleted: false, ...previous });
@@ -655,8 +602,7 @@ describe("/api/storage/local", () => {
 
   it("names the staged file independently of the target, so a long name still fits", async () => {
     const node = { id: "node_1", name: "主控本机", driver: "LOCAL", basePath: "/tmp/storage" };
-    prismaMock.storageNode.findUnique.mockResolvedValueOnce(node);
-    prismaMock.storageNode.findFirst.mockResolvedValueOnce(node);
+    prismaMock.storageNode.findFirst.mockResolvedValue(node);
     prismaMock.fileEntry.findFirst.mockResolvedValueOnce({ id: "file_existing", entryType: "FILE" });
     prismaMock.fileEntry.update.mockResolvedValueOnce({ id: "file_existing" });
     const longName = `${"长".repeat(80)}.pdf`;
@@ -668,8 +614,7 @@ describe("/api/storage/local", () => {
 
   it("moves a LOCAL overwrite into place once it is indexed", async () => {
     const node = { id: "node_1", name: "主控本机", driver: "LOCAL", basePath: "/tmp/storage" };
-    prismaMock.storageNode.findUnique.mockResolvedValueOnce(node);
-    prismaMock.storageNode.findFirst.mockResolvedValueOnce(node);
+    prismaMock.storageNode.findFirst.mockResolvedValue(node);
     prismaMock.fileEntry.findFirst.mockResolvedValueOnce({ id: "file_existing" });
     prismaMock.fileEntry.update.mockResolvedValueOnce({ id: "file_existing" });
 
@@ -682,13 +627,7 @@ describe("/api/storage/local", () => {
   });
 
   it("recovers concurrent first-time LOCAL upload index races without unlinking winner blob", async () => {
-    prismaMock.storageNode.findUnique.mockResolvedValueOnce({
-      id: "node_1",
-      name: "主控本机",
-      driver: "LOCAL",
-      basePath: "/tmp/storage",
-    });
-    prismaMock.storageNode.findFirst.mockResolvedValueOnce({
+    prismaMock.storageNode.findFirst.mockResolvedValue({
       id: "node_1",
       name: "主控本机",
       driver: "LOCAL",
@@ -720,7 +659,7 @@ describe("/api/storage/local", () => {
     { relativePath: Array(6).fill("a".repeat(180)).join("/"), mimeType: "text/plain" },
     { relativePath: "docs/notes.txt", mimeType: "text/" + "a".repeat(256) },
   ])("rejects invalid index metadata before touching the backing store", async ({ relativePath, mimeType }) => {
-    prismaMock.storageNode.findFirst.mockResolvedValueOnce({ id: "node_1", driver: "LOCAL", basePath: "/tmp/storage" });
+    prismaMock.storageNode.findFirst.mockResolvedValue({ id: "node_1", driver: "LOCAL", basePath: "/tmp/storage" });
 
     const response = await POST(uploadRequest(relativePath, new File(["payload"], "notes.txt", { type: mimeType })));
 
