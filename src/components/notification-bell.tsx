@@ -63,46 +63,17 @@ function resultOnThisPage(code: string | null | undefined, params: unknown): boo
 
 /* ── Notification bell with real-time WebSocket push ──────── */
 
-export function NotificationBell() {
+function useBellNotifications(isOpen: boolean) {
   const { t, locale } = useI18n();
   const onAiPage = /^\/ai(\/|$)/.test(usePathname() ?? "");
-  const [isOpen, setIsOpen] = useState(false);
-  const [nowMs, setNowMs] = useState(() => Date.now());
   const [notifications, setNotifications] = useState<Array<{
     id: string; type: string; title: string; message: string; messageCode?: string | null; messageParams?: unknown;
     isRead: boolean; actionUrl: string | null; createdAt: string;
     teamId?: string | null; team?: { name: string } | null;
   }>>([]);
-  const { showCustomer, wouldSwitch, onOpen, switchDialog } = useNotificationLink();
   const [feedback, setFeedback] = useState<{ type: "error" | "info"; message: string } | null>(null);
-  const panelRef = useRef<HTMLDivElement>(null);
-  const buttonRef = useRef<HTMLButtonElement>(null);
-  const popoverRef = useRef<HTMLDivElement>(null);
-  const headingRef = useRef<HTMLHeadingElement>(null);
   const [listState, setListState] = useState<"initial" | "loading" | "refreshing" | "ready" | "error">("initial");
   const hasLoaded = useRef(false);
-  const [popoverPos, setPopoverPos] = useState<{ left: number; top?: number; bottom?: number; maxHeight: number } | null>(null);
-
-  // Position the portal popover next to the bell, clamped to the viewport:
-  // below it when the bell sits in the top half (top bar), above otherwise.
-  const updatePopoverPosition = useCallback(() => {
-    const btn = buttonRef.current;
-    if (!btn) return;
-    const rect = btn.getBoundingClientRect();
-    const width = Math.min(352, window.innerWidth - 16);
-    const gap = 8;
-    const margin = 8;
-    let left = rect.right - width;
-    if (left + width + margin > window.innerWidth) left = window.innerWidth - width - margin;
-    if (left < margin) left = margin;
-    if (rect.top < window.innerHeight / 2) {
-      const top = rect.bottom + gap;
-      setPopoverPos({ left, top, maxHeight: Math.max(200, window.innerHeight - top - margin) });
-    } else {
-      const bottom = window.innerHeight - rect.top + gap;
-      setPopoverPos({ left, bottom, maxHeight: Math.max(160, rect.top - gap - margin) });
-    }
-  }, []);
 
   // WebSocket real-time updates
   const ws = useWsClientSnapshot();
@@ -213,6 +184,67 @@ export function NotificationBell() {
     }
   }, [lastNotification]);
 
+  const markRead = async (id?: string) => {
+    if (id && pendingSingleReads.current.has(id)) return;
+    if (id) pendingSingleReads.current.add(id);
+    setFeedback(null);
+    try {
+      const body = id ? { action: "markAsRead", notificationId: id } : { markAllAsRead: true };
+      await api.patch("/api/notifications", body, { keepalive: Boolean(id) });
+      // A pending list or count predates the successful write, even if it fails later.
+      supersededByWrite.current = true;
+      if (hasLoaded.current) setListState("ready");
+      else void reload();
+      if (!wsReady) setFallback(prev => ({ epoch: countEpoch, count: id ? Math.max(0, (prev?.epoch === countEpoch ? prev.count : unreadCount) - 1) : 0 }));
+      setNotifications(prev => prev.map(n => !id || n.id === id ? { ...n, isRead: true } : n));
+    } catch (err) {
+      setFeedback({ type: "error", message: getErrorMessage(err, t(id ? "notificationsPage.error.markOneFailed" : "notificationBell.error.markAll")) });
+    } finally {
+      if (id) pendingSingleReads.current.delete(id);
+    }
+  };
+
+  return {
+    t, locale, notifications, feedback, listState, wsConnected, refreshIntervalSeconds,
+    effectiveUnread, reload, markRead,
+  };
+}
+
+export function NotificationBell() {
+  const [isOpen, setIsOpen] = useState(false);
+  const {
+    t, locale, notifications, feedback, listState, wsConnected, refreshIntervalSeconds,
+    effectiveUnread, reload, markRead,
+  } = useBellNotifications(isOpen);
+
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const { showCustomer, wouldSwitch, onOpen, switchDialog } = useNotificationLink();
+  const panelRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const [popoverPos, setPopoverPos] = useState<{ left: number; top?: number; bottom?: number; maxHeight: number } | null>(null);
+
+  // Position the portal popover next to the bell, clamped to the viewport:
+  // below it when the bell sits in the top half (top bar), above otherwise.
+  const updatePopoverPosition = useCallback(() => {
+    const btn = buttonRef.current;
+    if (!btn) return;
+    const rect = btn.getBoundingClientRect();
+    const width = Math.min(352, window.innerWidth - 16);
+    const gap = 8;
+    const margin = 8;
+    let left = rect.right - width;
+    if (left + width + margin > window.innerWidth) left = window.innerWidth - width - margin;
+    if (left < margin) left = margin;
+    if (rect.top < window.innerHeight / 2) {
+      const top = rect.bottom + gap;
+      setPopoverPos({ left, top, maxHeight: Math.max(200, window.innerHeight - top - margin) });
+    } else {
+      const bottom = window.innerHeight - rect.top + gap;
+      setPopoverPos({ left, bottom, maxHeight: Math.max(160, rect.top - gap - margin) });
+    }
+  }, []);
 
   useDismiss({
     open: isOpen,
@@ -244,26 +276,6 @@ export function NotificationBell() {
   const togglePanel = () => {
     if (!isOpen) setNowMs(Date.now());
     setIsOpen(!isOpen);
-  };
-
-  const markRead = async (id?: string) => {
-    if (id && pendingSingleReads.current.has(id)) return;
-    if (id) pendingSingleReads.current.add(id);
-    setFeedback(null);
-    try {
-      const body = id ? { action: "markAsRead", notificationId: id } : { markAllAsRead: true };
-      await api.patch("/api/notifications", body, { keepalive: Boolean(id) });
-      // A pending list or count predates the successful write, even if it fails later.
-      supersededByWrite.current = true;
-      if (hasLoaded.current) setListState("ready");
-      else void reload();
-      if (!wsReady) setFallback(prev => ({ epoch: countEpoch, count: id ? Math.max(0, (prev?.epoch === countEpoch ? prev.count : unreadCount) - 1) : 0 }));
-      setNotifications(prev => prev.map(n => !id || n.id === id ? { ...n, isRead: true } : n));
-    } catch (err) {
-      setFeedback({ type: "error", message: getErrorMessage(err, t(id ? "notificationsPage.error.markOneFailed" : "notificationBell.error.markAll")) });
-    } finally {
-      if (id) pendingSingleReads.current.delete(id);
-    }
   };
 
   // On a phone the panel covers the page a notice leads to. A link opened in another tab leaves it as it is.

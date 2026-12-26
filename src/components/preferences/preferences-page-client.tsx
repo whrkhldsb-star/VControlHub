@@ -103,16 +103,7 @@ function IntervalSelect({ label, value, options, disabled, onChange }: {
   );
 }
 
-export function PreferencesSettingsContent({
-  showHeader = true,
-  wrapInShell = true,
-  defaultPageOptions = DEFAULT_PAGE_OPTIONS,
-}: {
-  showHeader?: boolean;
-  wrapInShell?: boolean;
-  /** Already filtered from the signed-in user's permissions by the server. */
-  defaultPageOptions?: readonly DefaultPageOption[];
-}) {
+function usePreferencesEditor(defaultPageOptions: readonly DefaultPageOption[]) {
   const { t } = useI18n();
   // Each choice saves at once and says so by toast: a notice at the top of the list was out of sight for
   // every section further down, and pushed the list down while it showed.
@@ -251,6 +242,23 @@ export function PreferencesSettingsContent({
       : [...current, widget];
     save({ dashboardWidgets: next });
   };
+
+  return { t, prefs, error, loading, allowedDefaultPageOptions, retry, save, toggleWidget };
+}
+
+export function PreferencesSettingsContent({
+  showHeader = true,
+  wrapInShell = true,
+  defaultPageOptions = DEFAULT_PAGE_OPTIONS,
+}: {
+  showHeader?: boolean;
+  wrapInShell?: boolean;
+  /** Already filtered from the signed-in user's permissions by the server. */
+  defaultPageOptions?: readonly DefaultPageOption[];
+}) {
+  const {
+    t, prefs, error, loading, allowedDefaultPageOptions, retry, save, toggleWidget,
+  } = usePreferencesEditor(defaultPageOptions);
 
   const content = (
     <>
