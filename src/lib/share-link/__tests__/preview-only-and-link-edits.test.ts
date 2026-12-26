@@ -92,7 +92,7 @@ describe("S3-4: a preview-only link shows its file in the browser", () => {
     expect(download).toContain("if (!head && response.ok && !previewOnly) {");
     const page = text("src/app/share/[token]/page.tsx");
     expect(page).toContain("<SharePreview");
-    expect(page).toContain("&inline=1");
+    expect(text("src/app/share/[token]/share-directory.tsx")).toContain("&inline=1");
   });
 });
 

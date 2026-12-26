@@ -6,7 +6,9 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { syncLocalDirectoryEntries } from "@/lib/storage/local-sync";
-import { listShareDirectoryFiles } from "../service";
+import { encodePageCursor } from "@/lib/http/page-cursor";
+import { extendShareViewPass, readShareViewPass } from "../download-ticket";
+import { listShareDirectoryFiles, SHARE_DIRECTORY_LIST_LIMIT } from "../service";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 /**
@@ -36,6 +38,52 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("directory s
   afterAll(async () => {
     if (ready) await prisma.storageNode.delete({ where: { id } });
     if (basePath) await rm(basePath, { recursive: true, force: true });
+  });
+
+  it("indexes a new subfolder on opening it, within the original root only", async () => {
+    await mkdir(path.join(basePath, "browse", "day 1"), { recursive: true });
+    await writeFile(path.join(basePath, "browse", "day 1", "photo.jpg"), "photo");
+    const share = { entryType: "DIRECTORY", path: "browse", storageNodeId: id, storageNode: { basePath, driver: "LOCAL" } };
+    const root = () => listShareDirectoryFiles(share, { folder: "" });
+    expect(await root()).toMatchObject([{ entryType: "DIRECTORY", name: "day 1" }]);
+    expect(await listShareDirectoryFiles(share, { folder: "day 1" })).toMatchObject([{ relativePath: "browse/day 1/photo.jpg" }]);
+    expect(await root()).toHaveLength(1);
+    for (const folder of ["../shared", "/shared", "day 1/../day 1", "day 1/photo.jpg", "missing"]) {
+      await expect(listShareDirectoryFiles(share, { folder })).rejects.toThrow();
+    }
+    await prisma.fileEntry.updateMany({ where: { storageNodeId: id, relativePath: "browse/day 1" }, data: { isDeleted: true } });
+    await expect(listShareDirectoryFiles(share, { folder: "day 1" })).rejects.toThrow();
+    expect(await root()).toEqual([]);
+  });
+
+  it("seeks past a full page and resumes only the signed file beyond the first thousand", async () => {
+    const share = { entryType: "DIRECTORY", path: "many", storageNodeId: id };
+    const names = Array.from({ length: SHARE_DIRECTORY_LIST_LIMIT + 2 }, (_, i) => String(i).padStart(4, "0") + ".txt");
+    await prisma.fileEntry.createMany({ data: names.map(name => ({
+      storageNodeId: id, relativePath: "many/" + name, name, entryType: "FILE" as const,
+    })) });
+    const first = await listShareDirectoryFiles(share, { folder: "" });
+    expect(first).toHaveLength(SHARE_DIRECTORY_LIST_LIMIT + 1);
+    const last = first[SHARE_DIRECTORY_LIST_LIMIT - 1]!;
+    const after = encodePageCursor({ name: last.name, id: last.id });
+    const next = await listShareDirectoryFiles(share, { folder: "", after });
+    expect(next.map(file => file.name)).toEqual(names.slice(SHARE_DIRECTORY_LIST_LIMIT));
+    const counted = next.at(-1)!;
+    const ticket = extendShareViewPass(null, { shareId: "share", tokenHash: "hash", path: counted.relativePath });
+    const pass = readShareViewPass(ticket.value, "hash")!;
+    expect(await listShareDirectoryFiles(share, { countedPaths: pass.paths })).toEqual([counted]);
+  });
+
+  it.runIf(process.platform === "win32")("uses the original grant spelling for a counted Windows path", async () => {
+    const share = { entryType: "DIRECTORY", path: "MixedRoot", storageNodeId: id, storageNode: { driver: "LOCAL" } };
+    await prisma.fileEntry.create({ data: {
+      storageNodeId: id, relativePath: "mixedroot/Photo.jpg", name: "Photo.jpg", entryType: "FILE",
+    } });
+    const input = { shareId: "share", tokenHash: "hash", path: "MixedRoot/Photo.jpg" };
+    const ticket = extendShareViewPass(null, input);
+    const pass = readShareViewPass(ticket.value, input.tokenHash)!;
+    const files = await listShareDirectoryFiles(share, { countedPaths: pass.paths });
+    expect(files.map(file => file.relativePath)).toEqual([input.path]);
   });
 
   it("indexes new files but leaves a recycle-bin file deleted", async () => {

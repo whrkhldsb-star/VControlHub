@@ -185,8 +185,7 @@ function SelectionBar({ model, canDelete, canShare, isPending, setArchiveName }:
           {t("filesPage.drive.copyToEllipsis")}
         </ActionButton>
       ) : null}
-      {/* One temporary link per file, as the row's own action makes; a folder is shared from Shares. */}
-      {canShare && selectionReadable && selectedTargets.every((target) => target.entryType === "FILE") ? (
+      {canShare && selectionReadable && (selectedTargets.length === 1 || selectedTargets.every(target => target.entryType === "FILE")) ? (
         <ActionButton size="sm" variant="ghost" icon={<LinkIcon aria-hidden />} disabled={batchBusy} onClick={() => actions.share(selectedTargets)}>
           {t("sharesPage.button.compact")}
         </ActionButton>

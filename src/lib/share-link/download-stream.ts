@@ -40,6 +40,18 @@ type ShareTarget = {
   preview: boolean;
 };
 
+/** The landing page can offer an archive only on transports that can actually stream it. */
+export function canArchiveShare(node: ResolvedShare["storageNode"]) {
+  const transport = findStorageDriverCapabilities(node.driver)?.transport;
+  if (transport === "filesystem") return true;
+  if (transport !== "ssh" || !supportsRemoteTar(node)) return false;
+  try {
+    return !usesAgentOnly(resolveStorageSshCredentials(node));
+  } catch {
+    return false;
+  }
+}
+
 export async function openShareResponse(
   share: ResolvedShare,
   request: Request,

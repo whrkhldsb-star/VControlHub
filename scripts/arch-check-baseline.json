@@ -46,7 +46,7 @@
     "layers.privateDomainImports": {
       "title": "imports bypassing declared domain entry points (per caller and target)",
       "gate": "capped",
-      "value": 240,
+      "value": 239,
       "items": {
         "src/app/api/agent/v1/files/route.ts -> src/lib/storage/agent-file-queue.ts": 1,
         "src/app/api/files/[id]/route.ts -> src/lib/storage/operation-result.ts": 1,
@@ -122,7 +122,6 @@
         "src/app/files/preview/page.tsx -> src/lib/storage/mime-constants.ts": 1,
         "src/app/files/search/page.tsx -> src/lib/storage/service.ts": 1,
         "src/app/files/webdav/page.tsx -> src/lib/storage/service.ts": 1,
-        "src/app/share/[token]/page.tsx -> src/lib/storage/drivers/capabilities.ts": 1,
         "src/app/shares/page.tsx -> src/lib/storage/service.ts": 1,
         "src/lib/ai/provider-crud.ts -> src/lib/storage/direct-access-url.ts": 1,
         "src/lib/ai/provider-http.ts -> src/lib/storage/direct-access-url.ts": 1,

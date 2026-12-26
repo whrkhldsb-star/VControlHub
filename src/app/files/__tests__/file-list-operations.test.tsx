@@ -198,7 +198,19 @@ describe("FileListClient", () => {
     expect(within(dialog).getByText("report.pdf")).toBeVisible();
   });
 
-  it("does not offer to share a selection without the permission, with a folder in it, or with an unreadable file", () => {
+  it("can share one readable indexed folder with its subfolders, even with read-only access", async () => {
+    mocks.post.mockResolvedValueOnce({ token: "folder-token", indexing: { partial: true } });
+    renderFileList({ files: [], folders: [{ ...folder, capabilities: { canRead: true, canWrite: false, canDelete: false } }], canShare: true });
+    fireEvent.click(checkbox("photos"));
+    fireEvent.click(within(screen.getByRole("region", { name: "文件批量操作" })).getByRole("button", { name: "分享" }));
+    const dialog = within(screen.getByRole("dialog", { name: "创建临时公开分享？" }));
+    expect(dialog.getByText(/子文件夹中的文件，包括之后新增的文件/)).toBeVisible();
+    fireEvent.click(dialog.getByRole("button", { name: "创建临时链接" }));
+    expect(await dialog.findByText(/子文件夹未能全部索引/)).toBeVisible();
+    expect(mocks.post).toHaveBeenCalledWith("/api/share-links", { fileEntryId: folder.entryId, quick: true });
+  });
+
+  it("hides sharing without permission, for a mixed selection or for an unreadable file", () => {
     const { unmount } = renderFileList({ files: [imageFile, docFile], folders: [folder], canShare: false });
     fireEvent.click(checkbox("cover.jpg"));
     expect(within(screen.getByRole("region", { name: "文件批量操作" })).queryByRole("button", { name: "分享" })).not.toBeInTheDocument();
@@ -207,7 +219,7 @@ describe("FileListClient", () => {
     const withFolder = renderFileList({ files: [imageFile], folders: [folder], canShare: true });
     fireEvent.click(checkbox("cover.jpg"));
     expect(within(screen.getByRole("region", { name: "文件批量操作" })).getByRole("button", { name: "分享" })).toBeInTheDocument();
-    // A folder is shared from Shares, as the row menu has it.
+    // A temporary folder link requires its own confirmation.
     fireEvent.click(checkbox("photos"));
     expect(within(screen.getByRole("region", { name: "文件批量操作" })).queryByRole("button", { name: "分享" })).not.toBeInTheDocument();
     withFolder.unmount();

@@ -10,6 +10,7 @@ import { lockStorageFileOverwrite } from "@/lib/storage/file-overwrite-lock";
 import { isDocumentNavigation, resolveShareDownloadAccess, type ResolvedShare, type ShareDownloadRequest } from "./download-access";
 import { shareDownloadLimitReached } from "./download-accounting";
 import { openShareResponse } from "./download-stream";
+export { canArchiveShare } from "./download-stream";
 import {
   createShareDownloadTicket,
   extendShareViewPass,

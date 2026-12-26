@@ -1,16 +1,30 @@
 // @vitest-environment node
 import { PassThrough } from "node:stream";
 import { afterEach, expect, it, vi } from "vitest";
-import { openShareResponse } from "../download-stream";
+import { canArchiveShare, openShareResponse } from "../download-stream";
 import type { ResolvedShare } from "../download-access";
 
 const mocks = vi.hoisted(() => ({ connect: vi.fn(), stat: vi.fn(), stream: vi.fn() }));
 vi.mock("@/lib/ssh/client", async () => ({ connectSsh: mocks.connect, usesAgentOnly: (await vi.importActual<typeof import("@/lib/ssh/client-connection")>("@/lib/ssh/client-connection")).usesAgentOnly }));
-vi.mock("@/lib/ssh/sftp-credentials", () => ({ resolveStorageSshCredentials: () => ({ password: "test" }) }));
+vi.mock("@/lib/ssh/sftp-credentials", () => ({ resolveStorageSshCredentials: vi.fn(() => ({ password: "test" })) }));
 vi.mock("@/lib/storage/remote-containment", () => ({ assertRemotePathContained: async () => "/base/file" }));
 vi.mock("@/lib/storage/agent-file-client", () => ({ createRemoteStorageClient: () => ({ stat: mocks.stat, stream: mocks.stream }) }));
 vi.mock("@/lib/storage/file-content", () => ({ streamStorageFile: mocks.stream }));
 vi.mock("../service", () => ({ assertShareTargetNotDeleted: async () => {} }));
+
+it("offers archives only for local storage and a matching direct Linux SSH endpoint", async () => {
+  const archive = (driver: string, operatingSystem = "LINUX", port = 22) => canArchiveShare({
+    driver, basePath: "/base", port, server: { operatingSystem, host: "example.org", port: 22 },
+  } as ResolvedShare["storageNode"]);
+  expect(archive("LOCAL")).toBe(true);
+  expect(archive("WEBDAV")).toBe(false);
+  expect(archive("SFTP", "WINDOWS")).toBe(false);
+  expect(archive("SFTP", "LINUX", 2222)).toBe(false);
+  expect(archive("SFTP")).toBe(true);
+  const { resolveStorageSshCredentials } = await import("@/lib/ssh/sftp-credentials");
+  vi.mocked(resolveStorageSshCredentials).mockReturnValueOnce({ agentServerId: "agent", host: "host", username: "user", port: 22, connectionType: "SSH_KEY" });
+  expect(archive("SFTP")).toBe(false);
+});
 
 function download(request: Request, driver = "SFTP", head = false) {
   const share = { storageNodeId: "id", storageNode: { id: "id", basePath: "/base", driver } } as ResolvedShare;

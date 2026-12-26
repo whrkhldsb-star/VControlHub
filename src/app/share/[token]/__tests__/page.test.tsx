@@ -20,6 +20,7 @@ vi.mock("@/lib/share-link/service", () => ({
   SHARE_DIRECTORY_LIST_LIMIT: 1000,
   hashShareToken: (token: string) => `hash:${token}`,
 }));
+vi.mock("@/lib/share-link/download", () => ({ canArchiveShare: (node: { driver: string }) => node.driver === "LOCAL" }));
 vi.mock("@/lib/share-link/download-ticket", () => ({
   getShareDownloadTicketCookieName: () => "share_ticket",
   getShareViewPassCookieName: () => "share_view",
@@ -107,11 +108,39 @@ describe("share page", () => {
     mocks.listShareDirectoryFiles.mockResolvedValueOnce(["a.jpg", "b.jpg"].map(name => ({
       id: name, name, relativePath: "team/photos/" + name, size: BigInt(10),
     })));
-    mocks.readShareViewPass.mockReturnValueOnce({ shareId: "share-1", covers: (_id: string, path: string) => path === "team/photos/a.jpg" });
+    mocks.readShareViewPass.mockReturnValueOnce({ shareId: "share-1", paths: ["a"], covers: (_id: string, path: string) => path === "team/photos/a.jpg" });
     render(await SharePage({ params: Promise.resolve({ token: "tok" }) }));
     expect(screen.getByText("a.jpg")).toBeInTheDocument();
     expect(screen.queryByText("b.jpg")).toBeNull();
     expect(document.querySelector('a[href*="archive=1"]')).toBeNull();
+  });
+
+  it("navigates by share-relative folder and offers no unsupported archive", async () => {
+    mocks.peekShareToken.mockResolvedValue({ ...directoryShare, locked: false, storageNode: { driver: "SFTP" } });
+    mocks.listShareDirectoryFiles.mockResolvedValueOnce([
+      { id: "dir", name: "day 1", entryType: "DIRECTORY", relativePath: "team/photos/day 1" },
+    ]);
+    const params = Promise.resolve({ token: "tok" });
+    const view = render(await SharePage({ params }));
+    expect(screen.getByRole("link", { name: "day 1" })).toHaveAttribute("href", "/share/tok?folder=day+1");
+    expect(screen.getByText("每页最多显示 1000 项")).toBeVisible();
+    expect(document.querySelector('a[href*="archive=1"]')).toBeNull();
+    view.unmount();
+    mocks.listShareDirectoryFiles.mockResolvedValueOnce([
+      { id: "photo", name: "pic.jpg", entryType: "FILE", relativePath: "team/photos/day 1/pic.jpg", size: BigInt(1) },
+    ]);
+    render(await SharePage({ params, searchParams: Promise.resolve({ folder: "day 1", after: "cursor" }) }));
+    expect(mocks.listShareDirectoryFiles).toHaveBeenLastCalledWith(expect.objectContaining({ path: "team/photos" }), { folder: "day 1", after: "cursor" });
+    expect(screen.getByRole("link", { name: "返回上级目录" })).toHaveAttribute("href", "/share/tok");
+    expect(screen.getByRole("link", { name: "回到首页" })).toHaveAttribute("href", "/share/tok?folder=day+1");
+    expect(document.querySelector('a[href="/api/share/tok/files?file=day%201%2Fpic.jpg"]')).not.toBeNull();
+  });
+
+  it("opens a preview-only child inline with no file or archive download", async () => {
+    mocks.peekShareToken.mockResolvedValue({ ...directoryShare, locked: false, permissionLevel: "preview" });
+    render(await SharePage({ params: Promise.resolve({ token: "tok" }) }));
+    expect(document.querySelector('a[href="/api/share/tok/files?file=a.jpg&inline=1"]')).not.toBeNull();
+    expect(document.querySelector('a[href="/api/share/tok/files?file=a.jpg"], a[href*="archive=1"]')).toBeNull();
   });
 
   it("opens a password-protected folder once the visitor holds a valid ticket", async () => {

@@ -67,7 +67,7 @@ describe("S3-P2-7: byte ranges on a shared file", () => {
   });
 });
 
-describe("Shard 3 polish", () => {
+describe("shared directory pagination", () => {
   it("names the real limit of a shared folder's file list", () => {
     // The page said "200" while it lists a thousand.
     for (const copy of [sharePageCopy.zh, sharePageCopy.en]) {
@@ -75,6 +75,5 @@ describe("Shard 3 polish", () => {
       expect(copy["sharePage.maxIndexed"]).not.toContain("200");
     }
     expect(SHARE_DIRECTORY_LIST_LIMIT).toBe(1000);
-    expect(source("src/app/share/[token]/page.tsx")).toContain('t("sharePage.maxIndexed", locale, { max: SHARE_DIRECTORY_LIST_LIMIT })');
   });
 });

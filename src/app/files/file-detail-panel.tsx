@@ -122,7 +122,7 @@ export function FileDetailPanel({
               <span>{t("fileDetailPanel.download")}</span>
             </a>
           ) : null}
-          {canShare && canRead && detailEntry.entryType === "FILE" ? (
+          {canShare && canRead ? (
             <ActionButton variant="secondary" icon={<LinkIcon aria-hidden />} onClick={run(() => actions.share([target]))}>
               {t("sharesPage.button.compact")}
             </ActionButton>

@@ -100,7 +100,7 @@ export function EntryMenuItems({ model }: { model: EntryMenuModel }) {
       </MenuItem>,
     );
   }
-  if (target && model.kind === "file" && canRead && model.canShare) {
+  if (target && canRead && model.canShare) {
     groups[0]!.push(
       <MenuItem key="share" icon={<LinkIcon aria-hidden />} onSelect={() => actions.share([target])}>
         {t("sharesPage.button.compact")}

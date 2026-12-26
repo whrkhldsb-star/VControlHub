@@ -62,7 +62,7 @@ export function getSelectableFiles(
 ) {
   return files.filter(
     (file) => entryCanWrite(file, fallbacks) || entryCanDelete(file, fallbacks)
-      || (fallbacks.canShare && file.entryType === "FILE" && entryCanRead(file)),
+      || (fallbacks.canShare && entryCanRead(file)),
   );
 }
 

@@ -16,7 +16,7 @@ import type { FileActionTarget } from "./file-actions";
 type CreatedShare = { name: string; url: string };
 
 /**
- * A temporary public link for one file, or one each for several selected
+ * A temporary public link for one entry, or one each for several selected
  * files: asked for in one request, so nothing is created when one of them
  * cannot be shared.
  */
@@ -25,6 +25,7 @@ export function ShareDialog({ targets, onClose }: { targets: FileActionTarget[];
   const { run, busyKey, error } = useAsyncAction();
   const busy = busyKey !== null;
   const [created, setCreated] = useState<CreatedShare[]>([]);
+  const [partialIndex, setPartialIndex] = useState(false);
   /** What the clipboard holds: "all", the URL of one link, or nothing. */
   const [copied, setCopied] = useState("");
   const single = targets.length === 1 ? targets[0]! : null;
@@ -44,7 +45,8 @@ export function ShareDialog({ targets, onClose }: { targets: FileActionTarget[];
     await run("create", async () => {
       const link = (token: string) => `${window.location.origin}/share/${token}`;
       if (single) {
-        const data = await api.post<{ token: string }>("/api/share-links", { fileEntryId: single.id, quick: true });
+        const data = await api.post<{ token: string; indexing?: { partial: boolean } }>("/api/share-links", { fileEntryId: single.id, quick: true });
+        setPartialIndex(Boolean(data.indexing?.partial));
         const share = { name: single.name, url: link(data.token) };
         setCreated([share]);
         await copy(share.url, "all");
@@ -97,6 +99,7 @@ export function ShareDialog({ targets, onClose }: { targets: FileActionTarget[];
               ? t(copied === "all" ? "sharesPage.button.generatedAndCopied" : "sharesPage.button.generated")
               : t(copied === "all" ? "sharesPage.button.generatedManyAndCopied" : "sharesPage.button.generatedMany", { count: created.length })}
           </p>
+          {partialIndex && <Notice tone="warning">{t("sharesPage.picker.indexPartial")}</Notice>}
           <ul className="flex max-h-[45vh] min-w-0 flex-col gap-2 overflow-y-auto">
             {created.map((share) => (
               <li key={share.url} className="flex min-w-0 flex-col gap-1">
@@ -128,7 +131,7 @@ export function ShareDialog({ targets, onClose }: { targets: FileActionTarget[];
           ) : (
             <p className="text-sm text-[var(--text-secondary)]">
               {single
-                ? t("sharesPage.button.quickConfirmDescription", { hours: QUICK_SHARE_DEFAULT_EXPIRY_HOURS })
+                ? t(single.entryType === "DIRECTORY" ? "sharesPage.button.quickConfirmFolder" : "sharesPage.button.quickConfirmDescription", { hours: QUICK_SHARE_DEFAULT_EXPIRY_HOURS })
                 : t("sharesPage.button.quickConfirmDescriptionMany", { hours: QUICK_SHARE_DEFAULT_EXPIRY_HOURS })}
             </p>
           )}

@@ -1,15 +1,13 @@
-import { storageDirectoryListing } from "@/lib/storage/drivers/capabilities";
+import { canArchiveShare } from "@/lib/share-link/download";
 import Link from "next/link";
-import { AlertTriangle, Download, Eye, File, Folder, LinkIcon } from "@/components/icons";
+import { AlertTriangle, Download, File, Folder, LinkIcon } from "@/components/icons";
 
-import { listShareDirectoryFiles, peekShareToken, SHARE_DIRECTORY_LIST_LIMIT } from "@/lib/share-link/service";
+import { hashShareToken, listShareDirectoryFiles, peekShareToken } from "@/lib/share-link/service";
 import { getServerLocale, t } from "@/lib/i18n/translations";
 import { formatDateTime } from "@/lib/datetime/format";
-import { formatBytes } from "@/lib/format/bytes";
 import { headers, cookies } from "next/headers";
 import { getShareDownloadTicketCookieName, getShareViewPassCookieName, readShareDownloadTicket, readShareViewPass } from "@/lib/share-link/download-ticket";
 import { shareDownloadLimitReached } from "@/lib/share-link/download-accounting";
-import { hashShareToken } from "@/lib/share-link/service";
 import { sharePreviewKind } from "@/lib/share-link/preview";
 import { SharePasswordGate } from "./share-password-gate";
 import { SharePreview } from "./share-preview";
@@ -17,7 +15,7 @@ import { ShareDownloadLink } from "./share-download-link";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { checkRateLimitAsync, getClientIp, rateLimitIpKey } from "@/lib/rate-limit";
 import { Notice } from "@/components/ui-primitives";
-import { EmptyState } from "@/components/page-shell";
+import { ShareDirectory } from "./share-directory";
 
 export const dynamic = "force-dynamic";
 
@@ -31,15 +29,6 @@ export const dynamic = "force-dynamic";
  */
 const SHARE_PAGE_RENDER_LIMIT = { maxRequests: 30, windowMs: 60_000 };
 
-function childRelativePath(root: string, path: string) {
-  return path.split("/").slice(root.split("/").filter(Boolean).length).join("/");
-}
-
-function childHref(token: string, root: string, path: string) {
-  const child = childRelativePath(root, path);
-  return `/api/share/${encodeURIComponent(token)}/files?file=${encodeURIComponent(child)}`;
-}
-
 export default async function SharePage({
   params,
   searchParams,
@@ -49,7 +38,10 @@ export default async function SharePage({
 }) {
   const { token } = await params;
   // A download or "Open file" sent the visitor back here: the unlock had run out.
-  const relock = (await searchParams)?.relock === "1";
+  const query = await searchParams;
+  const relock = query?.relock === "1";
+  let folder = "";
+  let after: string | undefined;
   const locale = await getServerLocale();
 
   // Extract client IP and user-agent for access logging.
@@ -93,10 +85,14 @@ export default async function SharePage({
       if (exhausted && (pass?.shareId !== shareId || (!share.locked && share.entryType === "FILE" && !canDownloadRoot))) {
         errorMessage = t("sharePage.exhausted", locale);
       } else if (!share.locked && share.entryType === "DIRECTORY" && share.storageNodeId) {
-        files = await listShareDirectoryFiles(share);
-        if (exhausted) {
+        if (exhausted && pass) {
+          files = await listShareDirectoryFiles(share, { countedPaths: pass.paths });
           files = files.filter(file => pass?.covers(shareId, file.relativePath));
           if (!canDownloadRoot && !files.length) errorMessage = t("sharePage.exhausted", locale);
+        } else {
+          folder = typeof query?.folder === "string" ? query.folder : "";
+          after = typeof query?.after === "string" ? query.after : undefined;
+          files = await listShareDirectoryFiles(share, { folder, after });
         }
       }
     } catch (err) {
@@ -113,7 +109,7 @@ export default async function SharePage({
   const shownHere = !isPreviewOnly && share && !share.locked && share.maxDownloads == null && (filePreviewKind === "image" || filePreviewKind === "video" || filePreviewKind === "audio");
   // `locked` is true until this visitor holds a valid ticket; `hasPassword`
   // stays true after the password was given, so it must not keep the gate up.
-  const isLocked = Boolean(share && (share as { locked?: boolean }).locked);
+  const isLocked = Boolean(share?.locked);
   const guarded = Boolean(share && (share.hasPassword || (!share.locked && share.maxDownloads != null)));
 
   return (
@@ -211,99 +207,40 @@ export default async function SharePage({
                   </Notice>
                 )
               ) : (
-   <div className="grid gap-2 sm:grid-cols-2">
-     {shownHere && filePreviewKind ? (
-       <SharePreview
-         className="sm:col-span-2"
-         href={`/api/share/${encodeURIComponent(token)}?inline=1`}
-         name={sharedFileName}
-         kind={filePreviewKind}
-         openLabel={t("sharePage.openPreview", locale)}
-       />
-     ) : null}
-     <a href={`/api/share/${encodeURIComponent(token)}?inline=1`} target="_blank" rel="noreferrer" data-action-button data-size="lg" data-variant="primary" className="flex items-center justify-center gap-2">
-       <LinkIcon aria-hidden="true" className="h-4 w-4" />
-       {t("sharePage.openFile", locale)}
-     </a>
-     <ShareDownloadLink href={`/api/share/${encodeURIComponent(token)}`} token={token} guarded={guarded} data-action-button="" data-size="lg" data-variant="secondary" className="flex items-center justify-center gap-2">
-       <Download aria-hidden="true" className="h-4 w-4" />
-       {t("sharePage.downloadFile", locale)}
-     </ShareDownloadLink>
-   </div>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {shownHere && filePreviewKind ? (
+                    <SharePreview
+                      className="sm:col-span-2"
+                      href={`/api/share/${encodeURIComponent(token)}?inline=1`}
+                      name={sharedFileName}
+                      kind={filePreviewKind}
+                      openLabel={t("sharePage.openPreview", locale)}
+                    />
+                  ) : null}
+                  <a href={`/api/share/${encodeURIComponent(token)}?inline=1`} target="_blank" rel="noreferrer" data-action-button data-size="lg" data-variant="primary" className="flex items-center justify-center gap-2">
+                    <LinkIcon aria-hidden="true" className="h-4 w-4" />
+                    {t("sharePage.openFile", locale)}
+                  </a>
+                  <ShareDownloadLink href={`/api/share/${encodeURIComponent(token)}`} token={token} guarded={guarded} data-action-button="" data-size="lg" data-variant="secondary" className="flex items-center justify-center gap-2">
+                    <Download aria-hidden="true" className="h-4 w-4" />
+                    {t("sharePage.downloadFile", locale)}
+                  </ShareDownloadLink>
+                </div>
               )
             )}
 
-            {share.entryType === "DIRECTORY" && !isLocked && (
-              <div data-card className="p-4">
-                <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                  <div>
-                    <h2 className="ui-title-section">{t(isPreviewOnly ? "sharePage.filesTitle" : "sharePage.downloadable", locale)}</h2>
-                    <span className="text-xs text-[var(--text-muted)]">{t("sharePage.maxIndexed", locale, { max: SHARE_DIRECTORY_LIST_LIMIT })}</span>
-                  </div>
-                  {!share.locked && !isPreviewOnly && canDownloadRoot && storageDirectoryListing(share.storageNode.driver) !== "remote-client" && (
-                    <ShareDownloadLink
-                      href={`/api/share/${encodeURIComponent(token)}?archive=1`}
-                      token={token}
-                      guarded={guarded}
-                      data-action-button=""
-                      data-variant="outline"
-                      data-size="sm"
-                      className="shrink-0"
-                    >
-                      <Download aria-hidden="true" />
-                      {t("sharePage.downloadDirectory", locale)}
-                    </ShareDownloadLink>
-                  )}
-                </div>
-                {isPreviewOnly && (
-                  <Notice tone="warning" compact className="mb-3 text-center">
-                    {t("sharePage.previewOnly", locale)}
-                  </Notice>
-                )}
-                {files.length > SHARE_DIRECTORY_LIST_LIMIT && (
-                  <Notice tone="warning" compact className="mb-3 text-center">
-                    {t("sharePage.listTruncated", locale, { max: SHARE_DIRECTORY_LIST_LIMIT })}
-                  </Notice>
-                )}
-                {files.length === 0 ? (
-                  <EmptyState text={t("sharePage.noFiles", locale)} />
-                ) : (
-                  <div className="divide-y divide-[var(--border)] light:divide-[var(--border)]">
-                    {files.slice(0, SHARE_DIRECTORY_LIST_LIMIT).map((file) => (
-                      <div key={file.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-                        <div className="min-w-0">
-                          <div className="break-all text-sm font-medium text-[var(--text-primary)]">{file.name}</div>
-                          <div className="break-all text-xs text-[var(--text-muted)]">
-                            {(() => {
-                              const rel = childRelativePath(share.path, file.relativePath);
-                              return rel && rel !== file.name ? `${rel} · ` : "";
-                            })()}{formatBytes(file.size, { fallback: t("sharePage.sizeUnknown", locale) })}
-                          </div>
-                        </div>
-                        {/* A preview-only folder link opens what the browser can show, inline, and nothing else. */}
-                        {!share.locked && isPreviewOnly && sharePreviewKind(file.name) ? (
-                          <a href={`${childHref(token, share.path, file.relativePath)}&inline=1`} target="_blank" rel="noreferrer" data-action-button data-size="sm" data-variant="secondary" className="inline-flex shrink-0 items-center gap-1.5">
-                            <Eye aria-hidden="true" className="h-3.5 w-3.5" />
-                            {t("sharePage.view", locale)}
-                          </a>
-                        ) : null}
-                        {!share.locked && !isPreviewOnly && (
-                          <div className="flex shrink-0 gap-2">
-                            <a href={`${childHref(token, share.path, file.relativePath)}&inline=1`} target="_blank" rel="noreferrer" data-action-button data-size="sm" data-variant="secondary" className="inline-flex items-center gap-1.5">
-                              <LinkIcon aria-hidden="true" className="h-3.5 w-3.5" />
-                              {t("sharePage.openFile", locale)}
-                            </a>
-                            <ShareDownloadLink href={childHref(token, share.path, file.relativePath)} token={token} guarded={guarded} data-action-button="" data-size="sm" data-variant="secondary" className="inline-flex items-center gap-1.5">
-                              <Download aria-hidden="true" className="h-3.5 w-3.5" />
-                              {t("sharePage.download", locale)}
-                            </ShareDownloadLink>
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
+            {share.entryType === "DIRECTORY" && !share.locked && (
+              <ShareDirectory
+                token={token}
+                locale={locale}
+                root={share.path}
+                folder={folder}
+                hasCursor={Boolean(after)}
+                files={files}
+                previewOnly={isPreviewOnly}
+                guarded={guarded}
+                canArchive={!isPreviewOnly && canDownloadRoot && !folder && canArchiveShare(share.storageNode)}
+              />
             )}
           </div>
         ) : null}
