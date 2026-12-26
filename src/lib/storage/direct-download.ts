@@ -8,7 +8,7 @@ import { config } from "@/lib/config/env";
 import { prisma } from "@/lib/db";
 import { assertStorageAccess } from "@/lib/storage/access-control";
 import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
-import { normalizePublicBaseUrl } from "@/lib/storage/direct-access-url";
+import { normalizePublicBaseUrl } from "@/lib/security/public-http-url";
 import { fetchWithPinnedDns } from "@/lib/security/pinned-fetch";
 import { ForbiddenError, NotFoundError } from "@/lib/errors";
 import {

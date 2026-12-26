@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { lookupMock } = vi.hoisted(() => ({ lookupMock: vi.fn() }));
 vi.mock("node:dns/promises", () => ({ lookup: lookupMock, default: { lookup: lookupMock } }));
 
-import { assertPublicBaseUrlResolvesPublic, isUnsafePublicHttpHost, normalizePublicBaseUrl } from "../direct-access-url";
+import { assertPublicBaseUrlResolvesPublic, isUnsafePublicHttpHost, normalizePublicBaseUrl } from "@/lib/security/public-http-url";
 
 describe("assertPublicBaseUrlResolvesPublic", () => {
   beforeEach(() => vi.clearAllMocks());

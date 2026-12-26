@@ -14,7 +14,7 @@ import type { GatewayOptions, GatewayServer } from "./direct-gateway-state";
 import { t } from "@/lib/i18n/service-translations";
 import { fetchWithPinnedDns } from "@/lib/security/pinned-fetch";
 import { readResponseTextLimited } from "@/lib/http/response-body";
-import { assertPublicBaseUrlResolvesPublic } from "@/lib/storage/direct-access-url";
+import { assertPublicBaseUrlResolvesPublic } from "@/lib/security/public-http-url";
 import { failureReason } from "./service-internals";
 
 const PUBLIC_HEALTH_TIMEOUT_MS = config.test.isVitest ? 400 : 8_000;

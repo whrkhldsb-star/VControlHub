@@ -6,7 +6,7 @@ import { currentCopyLocale } from "@/lib/i18n/api-copy";
 import { localizeSchemaMessage } from "@/lib/i18n/schema-copy";
 import { lockForTransaction } from "@/lib/concurrency/advisory-lock";
 import { getAiProviderListLimit } from "@/lib/settings/runtime";
-import { normalizePublicHttpUrl } from "@/lib/storage/direct-access-url";
+import { normalizePublicHttpUrl } from "@/lib/security/public-http-url";
 import { isLinkLocalAddress } from "@/lib/security/pinned-fetch";
 import { aiProviderTypeSchema, providerModelIdSchema, providerModelListSchema, type AiProviderType } from "./schema";
 import { checkProviderTransport, allowsKeylessProvider, resolveDefaultProviderBaseUrl, isListedPrivateProviderHost, providerApiRoot } from "./provider-http";

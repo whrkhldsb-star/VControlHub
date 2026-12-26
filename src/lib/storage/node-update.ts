@@ -6,7 +6,7 @@ import { isUniqueViolation, prisma } from "@/lib/db";
 import { BusinessError, NotFoundError, ValidationError } from "@/lib/errors";
 import type { TFn } from "@/lib/i18n/core";
 import { serviceT } from "@/lib/i18n/service-locale";
-import { normalizePublicBaseUrl } from "./direct-access-url";
+import { normalizePublicBaseUrl } from "@/lib/security/public-http-url";
 import { storageDriverCapabilities } from "./drivers/capabilities";
 import {
   assertCustomerSftpHostAllowed,

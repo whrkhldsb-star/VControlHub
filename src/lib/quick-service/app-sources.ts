@@ -4,7 +4,7 @@ import { isUniqueViolation, prisma } from "@/lib/db";
 import { BusinessError, ConflictError, NotFoundError } from "@/lib/errors";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { t } from "@/lib/i18n/service-translations";
-import { normalizePublicHttpUrl } from "@/lib/storage/direct-access-url";
+import { normalizePublicHttpUrl } from "@/lib/security/public-http-url";
 import { getRemoteApps, syncAllSources, syncSource } from "./app-source-sync";
 import { serviceCatalogView } from "./catalog-view";
 import { listQuickServices } from "./service";

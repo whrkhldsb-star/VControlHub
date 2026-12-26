@@ -16,7 +16,7 @@ import { isValidTcpPort } from "@/lib/runtime/listen-port";
 import {
   assertPublicBaseUrlResolvesPublic,
   normalizePublicHttpUrl,
-} from "@/lib/storage/direct-access-url";
+} from "@/lib/security/public-http-url";
 import { fetchWithPinnedDns } from "@/lib/security/pinned-fetch";
 import {
   readResponseTextLimited,

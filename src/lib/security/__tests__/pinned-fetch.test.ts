@@ -240,7 +240,7 @@ it("keeps outstanding DNS calls bounded when many callers cancel", async () => {
 });
 
 it("skips DNS for a bracketed public IPv6 direct-access URL", async () => {
-  const { assertPublicBaseUrlResolvesPublic } = await import("@/lib/storage/direct-access-url");
+  const { assertPublicBaseUrlResolvesPublic } = await import("@/lib/security/public-http-url");
   lookupMock.mockClear();
   const url = "https://[2606:4700:4700::1111]:8443";
   await expect(assertPublicBaseUrlResolvesPublic(url)).resolves.toBe(url);

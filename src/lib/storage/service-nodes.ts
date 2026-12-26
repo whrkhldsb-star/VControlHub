@@ -8,7 +8,7 @@ import { BusinessError, NotFoundError, ValidationError } from "@/lib/errors";
 import { collectOptionPages } from "@/lib/db/collect-option-pages";
 import { serviceT } from "@/lib/i18n/service-locale";
 import { t } from "@/lib/i18n/service-translations";
-import { normalizePublicBaseUrl } from "./direct-access-url";
+import { normalizePublicBaseUrl } from "@/lib/security/public-http-url";
 import { sshBoundDrivers, storageDriverCapabilities } from "./drivers/capabilities";
 import { purgeStorageNodeVersionBlobs } from "./file-versions";
 import {

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import * as directAccessUrl from "@/lib/storage/direct-access-url";
+import * as directAccessUrl from "@/lib/security/public-http-url";
 
 // These tests stub the global fetch; the real pinned dispatcher is covered
 // by src/lib/security/__tests__/pinned-fetch.test.ts.

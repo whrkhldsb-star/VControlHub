@@ -73,7 +73,7 @@ vi.mock("@/lib/quick-service/catalog", () => ({
     },
   ],
 }));
-vi.mock("@/lib/storage/direct-access-url", async () => {
+vi.mock("@/lib/security/public-http-url", async () => {
   const { ValidationError } = await import("@/lib/errors");
   return {
     normalizePublicHttpUrl: (url: string) => {

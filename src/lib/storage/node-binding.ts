@@ -7,7 +7,7 @@ import { ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { serviceT } from "@/lib/i18n/service-locale";
 import { t } from "@/lib/i18n/service-translations";
 import { resolveOutboundAddresses } from "@/lib/security/outbound-dns";
-import { isUnsafePublicHttpHost } from "./direct-access-url";
+import { isUnsafePublicHttpHost } from "@/lib/security/public-http-url";
 
 export type TeamSession = Pick<SessionPayload, "userId" | "roles" | "currentTeamId">;
 

@@ -3,7 +3,7 @@ import { parseSavedWebdavConfig } from "./webdav-config";
 import { decrypt, encrypt } from "@/lib/crypto/service";
 import { ValidationError } from "@/lib/errors";
 import { validateWebhookUrlSyntax } from "@/lib/security/webhook-url";
-import { isUnsafePublicHttpHost } from "./direct-access-url";
+import { isUnsafePublicHttpHost } from "@/lib/security/public-http-url";
 
 export type WebDavConfig = ReturnType<typeof validateWebDavConfig>;
 export type WebDavStorageNode = { basePath: string; webdavConfigEncrypted?: string | null };

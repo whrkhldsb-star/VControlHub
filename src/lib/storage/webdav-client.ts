@@ -6,7 +6,7 @@ import { Agent, fetch as undiciFetch } from "undici";
 import { XMLParser, XMLValidator } from "fast-xml-parser";
 import { BusinessError, ConflictError, ValidationError } from "@/lib/errors";
 import { validateWebhookUrlSyntax } from "@/lib/security/webhook-url";
-import { isUnsafePublicHttpHost } from "./direct-access-url";
+import { isUnsafePublicHttpHost } from "@/lib/security/public-http-url";
 import { resolveStorageWebDavCredentials, type WebDavStorageNode } from "./webdav-credentials";
 
 export type WebDavEntry = { name: string; relativePath: string; isDirectory: boolean; size: number | null; lastModifiedMs: number; etag?: string };

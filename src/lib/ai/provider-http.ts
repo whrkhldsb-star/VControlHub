@@ -10,7 +10,7 @@ import { MAX_PROVIDER_MODELS, providerModelIdSchema } from "./schema";
 import { BlockList, isIP } from "node:net";
 import { Agent, fetch as undiciFetch } from "undici";
 import { AppError, ValidationError } from "@/lib/errors";
-import { isUnsafePublicHttpHost } from "@/lib/storage/direct-access-url";
+import { isUnsafePublicHttpHost } from "@/lib/security/public-http-url";
 import { fetchWithPinnedDns, isLinkLocalAddress } from "@/lib/security/pinned-fetch";
 import { config } from "@/lib/config/env";
 import { t } from "@/lib/i18n/service-translations";

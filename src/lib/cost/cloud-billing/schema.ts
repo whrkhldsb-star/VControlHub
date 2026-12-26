@@ -3,7 +3,7 @@
  */
 import { z } from "zod";
 
-import { normalizePublicHttpUrl } from "@/lib/storage/direct-access-url";
+import { normalizePublicHttpUrl } from "@/lib/security/public-http-url";
 
 import { costCurrencySchema, costMonthSchema } from "../schema";
 import { CLOUD_BILLING_PROVIDER_VALUES } from "./types";

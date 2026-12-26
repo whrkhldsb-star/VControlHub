@@ -7,7 +7,7 @@ import { storageDriverCapabilities, storageDriverNames, type StorageDriverName }
 
 import { MAX_EDITABLE_FILE_SIZE_BYTES } from "@/lib/storage/mime-constants";
 import { t } from "@/lib/i18n/service-translations";
-import { safeNormalizePublicBaseUrl } from "./direct-access-url";
+import { safeNormalizePublicBaseUrl } from "@/lib/security/public-http-url";
 
 export const storageAccessModeSchema = z.enum(["PROXY", "DIRECT", "AUTO"]);
 const storageDriverSchema = z.enum(storageDriverNames);
