@@ -2,6 +2,7 @@ import { checkSamplingClaim, type SamplingClaim } from "@/lib/monitoring/samplin
 import { intentPrefix } from "./delivery-intent";
 import { getLockKeys, lockForTransaction } from "@/lib/concurrency/advisory-lock";
 import { recordChannelGrant } from "./channel-grants";
+import { alertAccountsWhere } from "./incident-channels";
 import { sendRuleTest } from "./rule-test-delivery";
 import type { AlertRule, Prisma } from "@prisma/client";
 import { apiCopy } from "@/lib/i18n/api-copy";
@@ -168,7 +169,6 @@ export async function createAlertRule(input: CreateAlertRuleInput, session?: Tea
   assertChannelsAllowed(input.notifyChannels, session);
   await assertServerIdsInTeam(serverIds, session);
   if (excludedServerIds.length) await assertServerIdsInTeam(excludedServerIds, session);
-  await assertOnCallUserIdsInTeam(input.onCallUserIds ?? [], session);
   const teamId = session ? teamCreateData(session).teamId : null;
   const data = ruleData({ ...input, escalationMinutes: input.escalationMinutes ?? await defaultAlertEscalationMinutes() }, teamId ?? null);
   const grant = teamId && session && input.notifyChannels?.some(isPlatformChannel);
@@ -181,6 +181,7 @@ export async function createAlertRule(input: CreateAlertRuleInput, session?: Tea
   return prisma.$transaction(async (tx) => {
     await lockForTransaction(tx, "alert-rule-quota", JSON.stringify(teamId ?? null));
     await lockAlertPlaybookBindings(tx, playbookIds);
+    await assertOnCallUserIdsInTeam(tx, session, teamId ?? null, input.onCallUserIds);
     await assertPlaybookIdsInTeam(tx, playbookIds, session, teamId ?? null);
     await assertRuleLimit(tx);
     const rule = await tx.alertRule.create({ data });
@@ -227,7 +228,11 @@ export async function lockAlertPlaybookBindings(tx: Prisma.TransactionClient, id
   return ordered;
 }
 
-type RuleTargets = Pick<AlertRule, "teamId" | "updatedAt" | "enabled" | "playbookIds" | "serverIds" | "excludedServerIds" | "notifyChannels">;
+const targetSelect = {
+  teamId: true, updatedAt: true, enabled: true, playbookIds: true, serverIds: true,
+  excludedServerIds: true, notifyChannels: true, onCallUserIds: true,
+} as const;
+type RuleTargets = Pick<AlertRule, keyof typeof targetSelect>;
 
 async function assertRuleChangeInScope(db: Prisma.TransactionClient, current: RuleTargets, input: Partial<CreateAlertRuleInput>, session?: TeamSession | null) {
   // Authorize the rule's existing server coverage before allowing edits, retargeting, or disabling.
@@ -251,6 +256,7 @@ async function assertRuleChangeInScope(db: Prisma.TransactionClient, current: Ru
   // Only what is added: a server left out earlier may have moved to another customer or be gone since.
   const added = input.excludedServerIds?.filter((id) => !current.excludedServerIds.includes(id)) ?? [];
   if (added.length) await assertServerIdsInTeam(added, targetScope, db);
+  await assertOnCallUserIdsInTeam(db, session, current.teamId, input.onCallUserIds, current.onCallUserIds);
 }
 
 async function updateScopedAlertRule(
@@ -280,6 +286,7 @@ async function updateScopedAlertRule(
     const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM alert_rules WHERE id = ${id}
       AND "teamId" IS NOT DISTINCT FROM ${current.teamId} AND "updatedAt" = ${current.updatedAt} AND enabled = ${current.enabled}
       AND "serverIds" = ${current.serverIds}::text[] AND "playbookIds" = ${current.playbookIds}::text[]
+      AND "onCallUserIds" = ${current.onCallUserIds}::text[] AND "excludedServerIds" = ${current.excludedServerIds}::text[]
       AND "notifyChannels" = ${current.notifyChannels}::text[] FOR UPDATE`;
     if (!locked.length) return [];
     await assertRuleChangeInScope(tx, current, input, session);
@@ -314,7 +321,7 @@ export async function updateAlertRule(
   session?: TeamSession | null,
 ) {
   if (input.playbookIds) input = { ...input, playbookIds: [...new Set(input.playbookIds)] };
-  const select = { teamId: true, updatedAt: true, metric: true, operator: true, threshold: true, webhookUrl: true, enabled: true, playbookIds: true, serverIds: true, excludedServerIds: true, notifyChannels: true } as const;
+  const select = { ...targetSelect, metric: true, operator: true, threshold: true, webhookUrl: true } as const;
   let existing: Pick<AlertRule, keyof typeof select> | null = null;
   if (session) {
     existing = await prisma.alertRule.findFirst({ where: { id, ...activeCustomerTeamWhere(session) }, select });
@@ -329,7 +336,6 @@ export async function updateAlertRule(
   if (input.notifyChannels?.includes("webhook") && !(input.webhookUrl ?? existing?.webhookUrl)) {
     throw new ValidationError(t("backend.alert.webhookUrlRequired"));
   }
-  if (input.onCallUserIds !== undefined) await assertOnCallUserIdsInTeam(input.onCallUserIds, session);
   const data: Record<string, unknown> = Object.fromEntries(EDITABLE_FIELDS.filter((field) => input[field] !== undefined).map((field) => [field, input[field]]));
   if (existing && alertConditionChanged(existing, input)) data.matchState = {};
   if (existing && (session || input.playbookIds !== undefined || (input.enabled && existing.playbookIds.length))) return updateScopedAlertRule(id, session, existing, input, data);
@@ -354,10 +360,9 @@ export async function deleteAlertRule(id: string, session?: TeamSession | null) 
 }
 
 export async function toggleAlertRule(id: string, session?: TeamSession | null) {
-  const select = { teamId: true, updatedAt: true, enabled: true, playbookIds: true, serverIds: true, excludedServerIds: true, notifyChannels: true } as const;
   const current = session
-    ? await prisma.alertRule.findFirst({ where: { id, ...activeCustomerTeamWhere(session) }, select })
-    : await prisma.alertRule.findUnique({ where: { id }, select });
+    ? await prisma.alertRule.findFirst({ where: { id, ...activeCustomerTeamWhere(session) }, select: targetSelect })
+    : await prisma.alertRule.findUnique({ where: { id }, select: targetSelect });
   if (!current) throw new NotFoundError(t("backend.alert.ruleNotFound"));
   const change = { enabled: !current.enabled };
   if (session || (change.enabled && current.playbookIds.length)) {
@@ -439,22 +444,23 @@ export async function listPlatformRulesBehind(session: TeamSession): Promise<Ale
   return isGlobalTeamManager(session) && session.currentTeamId ? prisma.alertRule.findMany({ where: { teamId: null, enabled: true } }) : [];
 }
 
-async function assertOnCallUserIdsInTeam(userIds: string[], session?: TeamSession | null) {
-  if (!session || userIds.length === 0) return;
-  if (sessionHasPermission(session, "team:manage")) return;
-  const teamId = session.currentTeamId;
-  if (!teamId) {
+async function assertOnCallUserIdsInTeam(
+  db: Prisma.TransactionClient, session: TeamSession | null | undefined, teamId: string | null,
+  userIds: string[] = [], existing: string[] = [],
+) {
+  if (!session || !userIds.length) return;
+  // A customer may keep a platform administrator already on call, but cannot appoint one.
+  const added = [...new Set(userIds)].filter(id => !existing.includes(id));
+  if (!added.length) return;
+  const admin = isGlobalTeamManager(session);
+  if (!admin && !teamId) {
     throw new ValidationError(apiCopy("apiCopy.oncalluserids.require.a.team.context.895b2a56"));
   }
-  const members = await prisma.teamMember.findMany({
-    where: { teamId, userId: { in: userIds } },
-    select: { userId: true },
-  });
-  if (members.length !== new Set(userIds).size) {
-    throw new ValidationError(apiCopy("apiCopy.oncalluserids.must.be.members.of.the.current.team.28c63b6c"));
+  const allowed = admin ? alertAccountsWhere(teamId) : { teamMembership: { is: { teamId: teamId! } } };
+  if (await db.user.count({ where: { id: { in: added }, ...allowed } }) !== added.length) {
+    throw new ValidationError(admin ? apiCopy("apiCopy.alertRule.invalidOnCall") : apiCopy("apiCopy.oncalluserids.must.be.members.of.the.current.team.28c63b6c"));
   }
 }
-
 
 async function resolveDefaultNotifyChannels(session?: TeamSession | null): Promise<string[]> {
   // A customer's starter rules stay off the platform's own mailbox and bots.

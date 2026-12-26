@@ -29,6 +29,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("alert trans
   const ruleId = prefix + "-rule";
   const owner = prefix + "-owner";
   const admin = { userId: owner, roles: ["admin" as const], currentTeamId: teamId };
+  const all = { ...admin, currentTeamId: null };
   const customer = { ...admin, userId: prefix + "-operator", roles: ["operator" as const] };
   const marker = "alerts.defaultRulesSeeded:" + defaultsTeam;
   const collision = "starter-" + createHash("sha256").update(JSON.stringify([defaultsTeam, "mem_usage"])).digest("hex");
@@ -48,6 +49,25 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("alert trans
       steps: [{ id: "notify", name: "notify", type: "send_notification", config: { recipientUserId: owner, subject: "alert", body: "alert" } }],
     } });
     await prisma.alertRule.create({ data: { ...config, id: ruleId, teamId, playbookIds: [playbookId, playbookId] } });
+  });
+
+  it("accepts only eligible on-call accounts when creating or editing a customer rule", async () => {
+    const wrongCustomer = [prefix + "-manager"];
+    const local = prefix + "-local";
+    await prisma.user.create({ data: { id: local, username: local, passwordHash: "unused",
+      teamMembership: { create: { teamId, identityTemplateId: prefix } } } });
+    const role = await prisma.role.upsert({ where: { key: "admin" }, create: { key: "admin", name: "Administrator" }, update: {} });
+    const officer = prefix + "-platform";
+    await prisma.user.create({ data: { id: officer, username: officer, passwordHash: "unused", roles: { create: { roleId: role.id } } } });
+    await expect(createAlertRule({ ...config, onCallUserIds: wrongCustomer }, admin)).rejects.toMatchObject({ status: 400 });
+    const platform = await prisma.alertRule.create({ data: config });
+    await expect(updateAlertRule(platform.id, { onCallUserIds: [local] }, all)).rejects.toMatchObject({ status: 400 });
+    const rule = await createAlertRule({ ...config, onCallUserIds: [officer] }, admin);
+    await expect(updateAlertRule(rule.id, { onCallUserIds: wrongCustomer }, all)).rejects.toMatchObject({ status: 400 });
+    await expect(updateAlertRule(rule.id, { onCallUserIds: [officer, local] }, customer)).resolves.toMatchObject({ onCallUserIds: [officer, local] });
+    await updateAlertRule(rule.id, { onCallUserIds: [] }, customer);
+    await expect(updateAlertRule(rule.id, { onCallUserIds: [officer] }, customer)).rejects.toMatchObject({ status: 400 });
+    await expect(updateAlertRule(rule.id, { onCallUserIds: [officer, local] }, all)).resolves.toMatchObject({ onCallUserIds: [officer, local] });
   });
 
   it("rolls back the opening and job together, then queues once per binding and opening under concurrent retries", async () => {

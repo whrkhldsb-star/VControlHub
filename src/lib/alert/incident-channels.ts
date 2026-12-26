@@ -12,7 +12,8 @@ import { claimInboxReceipt, currentDeliveryChannels, intentKey, type DeliveryRou
 const logger = createLogger("alert:incidents");
 
 /** Platform administrators, and the accounts of that customer. */
-const accountsOf = (teamId: string | null | undefined) => (teamId ? { OR: [PLATFORM_ADMIN_WHERE, { teamMembership: { is: { teamId } } }] } : PLATFORM_ADMIN_WHERE);
+export const alertAccountsWhere = (teamId: string | null | undefined) =>
+  teamId ? { OR: [PLATFORM_ADMIN_WHERE, { teamMembership: { is: { teamId } } }] } : PLATFORM_ADMIN_WHERE;
 
 /** Not an account this server was taken away from. */
 const readersOf = (serverId: string | null | undefined) =>
@@ -30,7 +31,7 @@ async function resolveNotifyUserIds(
       where: {
         id: { in: preferred },
         status: { not: "DISABLED" },
-        AND: [accountsOf(teamId), hostAccess],
+        AND: [alertAccountsWhere(teamId), hostAccess],
       },
       select: { id: true },
       take: 50,
@@ -74,7 +75,7 @@ export async function alertRecipients({ onCallUserIds, teamId, serverId, also = 
   const server = others.length && serverId ? await prisma.server.findUnique({ where: { id: serverId }, select: { teamId: true } }) : null;
   if (!server) return audience;
   const readers = await prisma.user.findMany({
-    where: { id: { in: others }, status: { not: "DISABLED" }, AND: [accountsOf(server.teamId), readersOf(serverId)] },
+    where: { id: { in: others }, status: { not: "DISABLED" }, AND: [alertAccountsWhere(server.teamId), readersOf(serverId)] },
     select: { id: true },
     take: 50,
   });
