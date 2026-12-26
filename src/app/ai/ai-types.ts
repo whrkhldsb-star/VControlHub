@@ -86,21 +86,7 @@ export interface ConversationPage {
   hasMore: boolean;
 }
 
-export interface ModelInfo {
-  id: string;
-  name: string;
-  owned_by?: string;
-  vision?: boolean;
-  context_length?: number;
-  capabilities?: ModelCapabilities;
-}
-
-export interface ModelCapabilities {
-  vision: boolean;
-  document: boolean;
-  video: boolean;
-  audio: boolean;
-}
+export type { AiModelInfo as ModelInfo, ModelCapabilities } from "@/lib/ai/model-policy";
 
 export interface FileAttachment {
   name: string;

@@ -9,7 +9,7 @@
  */
 import { useMemo } from "react";
 import type { ModelCapabilities, ModelInfo } from "../ai-types";
-import { detectCapabilities } from "../ai-file-helpers";
+import { detectModelCapabilities } from "@/lib/ai/model-policy";
 
 const EMPTY_CAPS: ModelCapabilities = {
   vision: false,
@@ -18,8 +18,6 @@ const EMPTY_CAPS: ModelCapabilities = {
   audio: false,
 };
 
-const VISION_NAME_HINT = /gpt-4o|claude-(?:3|opus|sonnet|haiku|fable|mythos)|gemini|qwen-vl/i;
-
 export function useModelCapabilities(
   modelId: string | null | undefined,
   modelList: ModelInfo[]
@@ -27,8 +25,7 @@ export function useModelCapabilities(
   return useMemo(() => {
     if (!modelId) return { caps: EMPTY_CAPS, supportsVision: false };
     const serverModel = modelList.find((m) => m.id === modelId);
-    const caps = serverModel?.capabilities ?? detectCapabilities(modelId);
-    const supportsVision = !!caps.vision || VISION_NAME_HINT.test(modelId);
-    return { caps, supportsVision };
+    const caps = serverModel?.capabilities ?? detectModelCapabilities(modelId);
+    return { caps, supportsVision: caps.vision };
   }, [modelId, modelList]);
 }

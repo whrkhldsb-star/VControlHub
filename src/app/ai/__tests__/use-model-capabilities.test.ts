@@ -2,15 +2,7 @@
  * ai-client 拆分 - useModelCapabilities 纯逻辑单测
  */
 import { renderHook } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
-
-vi.mock("../ai-file-helpers", () => ({
-  detectCapabilities: (id: string) => {
-    if (id.includes("vision") || id.includes("gpt-4o") || id.includes("claude-3") || id.includes("gemini") || id.includes("qwen-vl"))
-      return { vision: true, document: false, video: false, audio: false };
-    return { vision: false, document: false, video: false, audio: false };
-  },
-}));
+import { describe, expect, it } from "vitest";
 
 import { useModelCapabilities } from "../hooks/use-model-capabilities";
 
@@ -33,10 +25,16 @@ describe("useModelCapabilities", () => {
     expect(result.current.supportsVision).toBe(true);
   });
 
-  it("falls back to client-side detectCapabilities when server list lacks the model", () => {
+  it("falls back to shared capability detection when server list lacks the model", () => {
     const { result } = renderHook(() => useModelCapabilities("gpt-4o", []));
     expect(result.current.caps.vision).toBe(true);
     expect(result.current.supportsVision).toBe(true);
+  });
+
+  it("keeps an explicit text-only capability even for a familiar model name", () => {
+    const capabilities = { ...SERVER_MODEL.capabilities, vision: false };
+    const { result } = renderHook(() => useModelCapabilities(SERVER_MODEL.id, [{ ...SERVER_MODEL, capabilities }]));
+    expect(result.current).toEqual({ caps: capabilities, supportsVision: false });
   });
 
   it("supportsVision stays false for plain text models", () => {

@@ -90,37 +90,3 @@ export function buildAcceptString(caps: ModelCapabilities): string {
   if (caps.document) parts.push(".pdf");
   return parts.join(",");
 }
-
-/** Client-side model capability detection (mirrors server logic) */
-export function detectCapabilities(modelId: string): ModelCapabilities {
-  const v = modelId.toLowerCase();
-  const isO1Vision = v.includes("o1") && !v.includes("o1-mini") && !v.includes("o1-preview") && v.includes("o1-");
-  const isO3Vision = v.includes("o3") && !v.includes("o3-mini");
-  const isO4Vision = v.includes("o4");
-  // Same rule as the server (detectModelCapabilities): every Claude since 3.
-  const modernClaude = /claude-(?:3|opus|sonnet|haiku|fable|mythos)/.test(v);
-  const vision =
-    modernClaude ||
-    v.includes("vision") || v.includes("gpt-4o") || v.includes("gpt-4-turbo") ||
-    v.includes("gpt4-turbo") || v.includes("gpt-4e") || v.includes("claude-3") ||
-    v.includes("claude-3.5") || v.includes("claude-4") || v.includes("gemini") ||
-    v.includes("qwen-vl") || v.includes("qwen2-vl") || v.includes("qwen2.5-vl") ||
-    v.includes("glm-4v") || v.includes("llava") || v.includes("internvl") ||
-    v.includes("cogvlm") || v.includes("minicpm-v") || v.includes("pixtral") ||
-    isO1Vision || isO3Vision || isO4Vision ||
-    v.includes("deepseek-vl") || v.includes("yi-vision");
-  const document =
-    (modernClaude && !/claude-3-(?:opus|sonnet|haiku)/.test(v)) ||
-    v.includes("gemini-1.5") || v.includes("gemini-2") || v.includes("gemini-pro") ||
-    v.includes("claude-3.5-sonnet") || v.includes("claude-3.5-haiku") ||
-    v.includes("claude-4") || v.includes("gpt-4o") || isO1Vision ||
-    isO3Vision || isO4Vision;
-  const video =
-    v.includes("gemini-1.5") || v.includes("gemini-2") || v.includes("gemini-pro") ||
-    v.includes("qwen2-vl") || v.includes("qwen2.5-vl") || v.includes("gpt-4o") ||
-    v.includes("claude-4");
-  const audio =
-    v.includes("gemini-2") || v.includes("gpt-4o-audio") || v.includes("gpt-4o-realtime") ||
-    isO4Vision;
-  return { vision, document, video, audio };
-}

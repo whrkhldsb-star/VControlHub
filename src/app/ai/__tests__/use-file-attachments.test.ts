@@ -27,7 +27,6 @@ vi.mock("../ai-file-helpers", async (original) => ({
   formatAllowedTypes: () => "image, text",
   isTextFile: (file: File) => file.type.startsWith("text/") || file.name.endsWith(".txt"),
   buildAcceptString: () => "",
-  detectCapabilities: () => ({ vision: false, document: false, video: false, audio: false }),
 }));
 
 import { useFileAttachments } from "../hooks/use-file-attachments";

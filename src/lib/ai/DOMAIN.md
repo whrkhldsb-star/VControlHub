@@ -25,7 +25,7 @@ The chat assistant: provider configuration and requests, the streamed chat turn 
 | `command-outcomes.ts` | Projects completed commands onto cards and catches up after an interruption. `../composition/command-outcomes.ts` registers the handler with the command domain. |
 | `hosted-disclosure.ts` | Who may see an action's output; the source record of each reply |
 | `execution-mode.ts`, `execution-mode-rules.ts`, `execution-mode-limits.ts`, `turn-budget.ts`, `hosted-policy.ts` | Automation modes and ceilings (the rules and limits in two browser-safe modules the page imports too), the auto-run decision, per-turn budgets, per-customer/tag policy |
-| `service-runtime.ts`, `provider-http.ts`, `chat-stream.ts`, `chat-generation.ts`, `chat-messages.ts` | Provider requests, SSE parsing, the generation lease and the writes that claim it (a question, a continuation) |
+| `service-runtime.ts`, `model-policy.ts`, `provider-http.ts`, `chat-stream.ts`, `chat-generation.ts`, `chat-messages.ts` | Provider requests, SSE parsing, the generation lease and the writes that claim it (a question, a continuation) |
 | `chat-message-payload.ts` | History replayed to the provider and tool-call redaction |
 | `service-crud.ts`, `schema.ts` | Provider and conversation CRUD; zod request schemas. `service.ts` names the public exports for server callers |
 
@@ -66,7 +66,7 @@ The chat assistant: provider configuration and requests, the streamed chat turn 
 9. **Audit logs record `commandSha256` and the command's length, never the raw command.**
 10. **AI Ops retains completed jobs per type and tenant.** Each `(type, teamId)` has its own history, including a separate `NULL` team bucket for each type. Planning and deletion rank all completions by newest `updatedAt`, then highest ID, keeping 50 for `health.sample` and `traffic.sample` and 200 for other types. Deletion rechecks the ranking and removes only reviewed IDs that are still completed and strictly older than the reviewed cutoff.
 
-Provider rules live in `service-runtime.ts` (o-series and GPT-5 take `max_completion_tokens`; Anthropic sampling parameters depend on the model version) and `provider-http.ts` (plain HTTP only for listed private hosts).
+`model-policy.ts` owns capability detection and provider request fields. The chat page uses the server’s capabilities when present and the same name-based rules when a model is missing from the list. `provider-http.ts` allows plain HTTP only for listed private hosts.
 
 ## Tests
 
@@ -77,5 +77,4 @@ Provider rules live in `service-runtime.ts` (o-series and GPT-5 take `max_comple
 
 ## Known debt (do not copy)
 
-- **Production files over 500 lines** are capped by `size.oversizedFiles` in `scripts/arch-check-baseline.json` (`npm run arch:check -- --verbose` lists them).
-- `service-runtime.ts` infers capabilities and sampling options from model names in `detectModelCapabilities` and `anthropicSamplingParams`. `sendChatRequestToProvider` also checks the provider and model name when choosing request fields.
+- Provider model lists can contain just IDs. `model-policy.ts` still needs name-based defaults for capabilities and sampling when no authoritative metadata is available.
