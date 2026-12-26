@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 
 import { api } from "@/lib/http/api-client";
 import { useToast } from "@/components/toast-provider";
@@ -14,11 +14,16 @@ type TFn = (key: string, vars?: Record<string, string | number>) => string;
 
 function useBatchSelection(images: ImageItem[], page: number, search: string, showAll: boolean) {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  // Clear batch selection when page/filter changes so counts stay page-scoped.
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- a selection belongs to the page it was made on
+  const scope = JSON.stringify([page, search.trim(), showAll]);
+  const [previousScope, setPreviousScope] = useState(scope);
+  if (scope !== previousScope) {
+    setPreviousScope(scope);
     setSelectedIds(new Set());
-  }, [page, search, showAll]);
+  } else if (selectedIds.size) {
+    // An upload or a deletion can change the rows without changing the page number.
+    const retained = new Set(images.filter(image => selectedIds.has(image.id)).map(image => image.id));
+    if (retained.size !== selectedIds.size) setSelectedIds(retained);
+  }
   const [batchMode, setBatchMode] = useState(false);
   const toggleSelect = useCallback((id: string) => {
     setSelectedIds((prev) => {
@@ -79,7 +84,9 @@ export function useImageBedActions({
   const [batchBusy, setBatchBusy] = useState(false);
   const [pendingPublic, setPendingPublic] = useState<{ images: ImageItem[]; copy: boolean } | null>(null);
   const selectedPrivate = images.filter(image => selectedIds.has(image.id) && !image.isPublic);
-  const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
+  const [stagedDelete, setPendingDelete] = useState<PendingDelete | null>(null);
+  // Each selection change replaces the set. A different set needs its own confirmation, even at the same count.
+  const pendingDelete = stagedDelete?.type === "batch" && stagedDelete.ids !== selectedIds ? null : stagedDelete;
   const batchBusyRef = useRef(false);
   // Global toast system (root ToastProvider) — same surface every other page
   // uses, instead of a page-local floating toast with its own timer.
@@ -110,8 +117,8 @@ export function useImageBedActions({
       showToast(t("imageBed.toast.selectFirst"), "alert");
       return;
     }
-    setPendingDelete({ type: "batch", count: selectedIds.size });
-  }, [selectedIds.size, showToast, t]);
+    setPendingDelete({ type: "batch", ids: selectedIds });
+  }, [selectedIds, showToast, t]);
 
   const copyText = useCallback(async (text: string, successKey: string) => {
     if (await copyToClipboard(text)) showToast(t(successKey));

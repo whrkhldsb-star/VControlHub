@@ -29,6 +29,6 @@ export type ImageStats = {
 
 export type PendingDelete =
   | { type: "single"; id: string; filename: string }
-  | { type: "batch"; count: number };
+  | { type: "batch"; ids: ReadonlySet<string> };
 
 export { getErrorMessage } from "@/lib/http/error-message";

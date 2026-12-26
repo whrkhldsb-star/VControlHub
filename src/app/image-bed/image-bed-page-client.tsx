@@ -93,6 +93,8 @@ export default function ImageBedPage({ canWrite, canUpload = canWrite, canDelete
 
   const openPublishModal = () => setShowPublishModal(true);
   const publishAndCopy = canWrite ? (image: ImageItem) => setPendingPublic({ images: [image], copy: true }) : undefined;
+  const listReady = !loading && listError === null;
+  const batchLocked = !listReady || batchBusy || images.length === 0;
 
   return (
     <PageShell>
@@ -102,9 +104,9 @@ export default function ImageBedPage({ canWrite, canUpload = canWrite, canDelete
         {canUpload && <ActionButton type="button" variant="secondary" aria-expanded={showUpload} aria-controls="image-bed-upload" onClick={() => setShowUpload(!showUpload)}><Plus size={16} aria-hidden />{t("imageBedPage.legacy.title")}</ActionButton>}
       </PageHeader>
       <StatGrid cols={3}>
-        <StatCard label={t("imageBedPage.stat.total")} value={total} />
-        <StatCard label={t("imageBedPage.stat.traceable")} value={images.filter((img) => img.storageNodeId && img.relativePath).length} />
-        <StatCard label={t("imageBedPage.stat.publicOnPage")} value={images.filter((img) => img.isPublic).length} />
+        <StatCard label={t("imageBedPage.stat.total")} value={listReady ? total : "—"} />
+        <StatCard label={t("imageBedPage.stat.traceable")} value={listReady ? images.filter((img) => img.storageNodeId && img.relativePath).length : "—"} />
+        <StatCard label={t("imageBedPage.stat.publicOnPage")} value={listReady ? images.filter((img) => img.isPublic).length : "—"} />
       </StatGrid>
 
       <ImageBedToolbar canWrite={canWrite} canListAll={canListAll} list={list} actions={actions} />
@@ -119,18 +121,18 @@ export default function ImageBedPage({ canWrite, canUpload = canWrite, canDelete
           className="sticky bottom-16 z-30 mt-3 md:bottom-3"
           >
           <span className="text-xs text-[var(--text-muted)]">{t("imageBedPage.batch.selected", { count: selectedIds.size })}</span>
-          <ActionButton type="button" variant="secondary" onClick={selectAll}>
-            {selectedIds.size === images.length ? t("imageBedPage.batch.deselectAll") : t("imageBedPage.batch.selectAll")}
+          <ActionButton type="button" variant="secondary" onClick={selectAll} disabled={batchLocked}>
+            {images.length > 0 && selectedIds.size === images.length ? t("imageBedPage.batch.deselectAll") : t("imageBedPage.batch.selectAll")}
           </ActionButton>
           {canDelete && (
-            <ActionButton type="button" variant="danger" onClick={requestBatchDelete} disabled={batchBusy || selectedIds.size === 0}><Trash2 size={16} aria-hidden />{t("imageBedPage.batch.delete")}</ActionButton>
+            <ActionButton type="button" variant="danger" onClick={requestBatchDelete} disabled={batchLocked || selectedIds.size === 0}><Trash2 size={16} aria-hidden />{t("imageBedPage.batch.delete")}</ActionButton>
           )}
           <div className="flex items-center gap-1">
             <input type="text" value={batchAlbum} aria-label={t("imageBedPage.batch.albumLabel")} onChange={(e) => setBatchAlbum(e.target.value)} placeholder={t("imageBedPage.batch.albumPlaceholder")} disabled={batchBusy} className={cn(UI_INPUT, "min-h-11 w-28 px-2 py-1 text-xs")} />
-            <ActionButton size="sm" type="button" variant="ghost" onClick={() => runBatchAction("moveAlbum")} disabled={batchBusy || selectedIds.size === 0 || !batchAlbum}><Folder size={16} aria-hidden />{t("imageBedPage.batch.move")}</ActionButton>
+            <ActionButton size="sm" type="button" variant="ghost" onClick={() => runBatchAction("moveAlbum")} disabled={batchLocked || selectedIds.size === 0 || !batchAlbum}><Folder size={16} aria-hidden />{t("imageBedPage.batch.move")}</ActionButton>
           </div>
-          <ActionButton type="button" variant="secondary" onClick={() => runBatchAction("setPrivate")} disabled={batchBusy || !images.some(image => image.isPublic && selectedIds.has(image.id))}>{t("imageBedPage.batch.setPrivate")}</ActionButton>
-          <ActionButton type="button" variant="success" onClick={() => setPendingPublic({ images: selectedPrivate, copy: false })} disabled={batchBusy || !selectedPrivate.length}><Share2 size={16} aria-hidden />{t("imageBedPage.batch.setPublic")}</ActionButton>
+          <ActionButton type="button" variant="secondary" onClick={() => runBatchAction("setPrivate")} disabled={batchLocked || !images.some(image => image.isPublic && selectedIds.has(image.id))}>{t("imageBedPage.batch.setPrivate")}</ActionButton>
+          <ActionButton type="button" variant="success" onClick={() => setPendingPublic({ images: selectedPrivate, copy: false })} disabled={batchLocked || !selectedPrivate.length}><Share2 size={16} aria-hidden />{t("imageBedPage.batch.setPublic")}</ActionButton>
         </div>
       )}
 
@@ -185,7 +187,7 @@ export default function ImageBedPage({ canWrite, canUpload = canWrite, canDelete
       ) : (
         <ImageGrid
           images={images}
-          loading={loading}
+          loading={loading || batchBusy}
           batchMode={batchMode}
           selectedIds={selectedIds}
           canDelete={canDelete}
@@ -200,7 +202,7 @@ export default function ImageBedPage({ canWrite, canUpload = canWrite, canDelete
       )}
 
       {/* Pagination */}
-      <Pagination page={page} pageSize={IMAGE_PAGE_SIZE} totalItems={total} loading={loading} onPageChange={showPage} />
+      {listError === null && <Pagination page={page} pageSize={IMAGE_PAGE_SIZE} totalItems={total} loading={loading} onPageChange={showPage} />}
 
       {/* Preview Modal — mount the dynamic chunk only when a preview is open */}
       {previewImage && (

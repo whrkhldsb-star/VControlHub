@@ -154,6 +154,32 @@ describe("useImageBedActions", () => {
       expect(result.current.pendingDelete).toBeNull();
     });
 
+    it("requires a new confirmation when a refresh removes a selected image", async () => {
+      const { args } = setup();
+      const image = (id: string) => ({
+        id, filename: id + ".png", publicUrl: "/i/" + id, album: null, mimeType: "image/png",
+        isPublic: false, createdAt: "2026-01-01T00:00:00Z", sizeBytes: 32,
+      });
+      const { result, rerender } = renderHook(
+        (ids: string[]) => useImageBedActions({ ...args, images: ids.map(image) }),
+        { initialProps: ["old", "kept"] },
+      );
+      act(() => result.current.selectAll());
+      act(() => result.current.requestBatchDelete());
+      expect(result.current.pendingDelete?.type).toBe("batch");
+      rerender(["kept", "old"]);
+      expect(result.current.pendingDelete?.type).toBe("batch");
+      rerender(["new", "kept"]);
+      expect(result.current.pendingDelete).toBeNull();
+      await act(async () => result.current.confirmDelete());
+      expect(mocks.post).not.toHaveBeenCalled();
+      rerender(["old", "kept"]);
+      expect([...result.current.selectedIds]).toEqual(["kept"]);
+      act(() => result.current.requestBatchDelete());
+      await act(async () => result.current.confirmDelete());
+      expect(mocks.post).toHaveBeenCalledExactlyOnceWith("/api/images/batch", { action: "delete", ids: ["kept"] });
+    });
+
     it("retains the batch confirmation and selection after a failed request so it can be retried", async () => {
       mocks.post.mockRejectedValueOnce(new Error("unavailable")).mockResolvedValue({ deleted: 1 });
       const { args } = setup();
@@ -161,7 +187,7 @@ describe("useImageBedActions", () => {
       act(() => { result.current.toggleSelect("img_1"); });
       act(() => { result.current.requestBatchDelete(); });
       await act(async () => { await result.current.confirmDelete(); });
-      expect(result.current.pendingDelete).toMatchObject({ type: "batch", count: 1 });
+      expect(result.current.pendingDelete).toEqual({ type: "batch", ids: new Set(["img_1"]) });
       expect(result.current.selectedIds.has("img_1")).toBe(true);
       expect(mocks.addToast).toHaveBeenCalledWith("error", "imageBed.toast.batchError: unavailable");
       await act(async () => { await result.current.confirmDelete(); });

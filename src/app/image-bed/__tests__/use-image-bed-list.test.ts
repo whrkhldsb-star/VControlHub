@@ -72,6 +72,19 @@ describe("useImageBedList", () => {
     expect(result.current.showAll).toBe(true);
   });
 
+  it("starts at page one when returning to a previously paged scope", async () => {
+    const { result } = renderHook(() => useImageBedList());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    getMock.mockResolvedValueOnce(listing({ total: 90, page: 3 }));
+    act(() => result.current.showPage(3));
+    await waitFor(() => expect(result.current.page).toBe(3));
+    act(() => result.current.setShowAll(true));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    act(() => result.current.setShowAll(false));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(asked(3).get("page")).toBe("1");
+  });
+
   it("keeps the reason a read was refused with, and reads the page on screen again on request", async () => {
     getMock.mockRejectedValueOnce(new Error("缺少权限: image:read"));
     const { result } = renderHook(() => useImageBedList());

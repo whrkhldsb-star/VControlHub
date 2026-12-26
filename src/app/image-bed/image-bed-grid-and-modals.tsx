@@ -69,10 +69,11 @@ export function ImageGrid({
 }) {
   const { t, locale } = useI18n();
   return (
-    <div
+    <fieldset
       data-testid="image-bed-grid"
+      disabled={loading}
       aria-busy={loading || undefined}
-      className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
+      className="mt-6 grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
     >
       {images.map((img) => (
         <Card key={img.id}>
@@ -92,7 +93,7 @@ export function ImageGrid({
               <div
                 data-testid="image-card-overlay"
                 onClick={(event) => {
-                  if (event.target === event.currentTarget) setPreviewImage(img);
+                  if (!loading && event.target === event.currentTarget) setPreviewImage(img);
                 }}
                 className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-1 bg-[var(--surface)] p-2 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
               >
@@ -154,7 +155,7 @@ export function ImageGrid({
           </div>
         </Card>
       ))}
-    </div>
+    </fieldset>
   );
 }
 
@@ -316,7 +317,7 @@ export function DeleteImageDialog({
       open
       ariaLabel={pendingDelete.type === "single" ? t("imageBedPage.delete.ariaLabel.single") : t("imageBedPage.delete.ariaLabel.batch")}
       title={pendingDelete.type === "single" ? t("imageBedPage.delete.title.single") : t("imageBedPage.delete.title.batch")}
-      description={pendingDelete.type === "single" ? t("imageBedPage.delete.desc.singleWithName", { filename: pendingDelete.filename }) : t("imageBedPage.delete.desc.batchWithCount", { count: pendingDelete.count })}
+      description={pendingDelete.type === "single" ? t("imageBedPage.delete.desc.singleWithName", { filename: pendingDelete.filename }) : t("imageBedPage.delete.desc.batchWithCount", { count: pendingDelete.ids.size })}
       cancelLabel={t("imageBedPage.delete.cancel")}
       confirmLabel={t("common.confirmDelete")}
       busyLabel={t("imageBedPage.delete.deleting")}
