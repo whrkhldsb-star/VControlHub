@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useCallback, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { api } from "@/lib/http/api-client";
 import { useToast } from "@/components/toast-provider";
@@ -8,10 +8,11 @@ import { useI18n } from "@/lib/i18n/use-locale";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { SnippetEditModal } from "./snippet-edit-modal";
 import { CreateSnippetModal } from "./create-snippet-modal";
+import type { SnippetFormValue } from "./snippet-modal";
 import { Search, Plus } from "@/components/icons";
 import { EmptyState, ListPanel, PageHeader, Toolbar } from "@/components/page-shell";
 import { PageGuide } from "@/components/page-guide";
-import { copyText } from "@/lib/ui/clipboard";
+import { useClipboardWriter } from "@/lib/hooks/use-copy-feedback";
 import { ActionButton, ButtonLink } from "@/components/action-button";
 import { RowActions } from "@/components/row-actions-menu";
 import { UI_INPUT } from "@/lib/ui/classes";
@@ -22,34 +23,26 @@ import { directCommandHref } from "@/lib/ui/deep-links";
 import { StarterShelf } from "./starter-shelf";
 import type { SnippetOsDialectValue } from "@/lib/snippet/schema";
 
-interface Snippet {
-  id: string;
-  title: string;
+type Snippet = Omit<SnippetFormValue, "content"> & {
   content?: string;
   contentPreview?: string;
   contentLength?: number;
-  language: string;
-  osDialect?: SnippetOsDialectValue;
-  description: string | null;
-  tags: string[];
-  isPrivate: boolean;
   /** The server lets this reader change the snippet (its author, or a platform administrator). */
   canEdit?: boolean;
-}
+};
 
 type FullSnippet = Snippet & { content: string };
+type SnippetAction = "copy" | "edit" | "delete";
 
 type SnippetCardProps = {
   canRun: boolean;
   snippet: Snippet;
   t: (k: string, vars?: Record<string, string | number>) => string;
-  onCopy: (snippet: Snippet) => void;
-  onEdit: (snippet: Snippet) => void;
-  onDelete: (snippet: Snippet) => void;
+  onAction: (snippet: Snippet, action: SnippetAction) => void;
 };
 
-const SnippetCard = memo(function SnippetCard({ snippet: s, t, onCopy, onEdit, onDelete, canRun }: SnippetCardProps) {
-  const copy = { label: t("snippetsPage.action.copy"), onSelect: () => onCopy(s) };
+const SnippetCard = memo(function SnippetCard({ snippet: s, t, onAction, canRun }: SnippetCardProps) {
+  const copy = { label: t("snippetsPage.action.copy"), onSelect: () => onAction(s, "copy") };
   return (
     <div data-card className="group p-4 transition hover:bg-[var(--surface-elevated)]">
       <div className="flex items-start justify-between gap-2">
@@ -77,8 +70,8 @@ const SnippetCard = memo(function SnippetCard({ snippet: s, t, onCopy, onEdit, o
             primary={canRun ? { label: t("snippetsPage.run"), href: directCommandHref({ snippetId: s.id }) } : copy}
             items={[
               canRun && copy,
-              s.canEdit !== false && { label: t("snippetsPage.action.edit"), onSelect: () => onEdit(s) },
-              s.canEdit !== false && { label: t("snippetsPage.action.delete"), onSelect: () => onDelete(s), danger: true },
+              s.canEdit !== false && { label: t("snippetsPage.action.edit"), onSelect: () => onAction(s, "edit") },
+              s.canEdit !== false && { label: t("snippetsPage.action.delete"), onSelect: () => onAction(s, "delete"), danger: true },
             ]}
           />
         </div>
@@ -148,64 +141,75 @@ function useSnippetList({ snippets: initial, canManage = true, osDialect }: Snip
     });
   }, [searchableItems, bodyQuery, langFilter, bodySearch.data, osDialect]);
 
+  // A late detail must not replace a saved body, open a second dialog or overwrite a newer copy.
+  const detailRequest = useRef<AbortController | null>(null);
+  const writeClipboard = useClipboardWriter();
+  useEffect(() => () => detailRequest.current?.abort(), [bodyQuery, langFilter, osDialect, canManage]);
+
+  const handleAction = useCallback(async (snippet: Snippet, action: SnippetAction) => {
+    detailRequest.current?.abort();
+    if (action === "delete") {
+      setPendingDelete(snippet);
+      return;
+    }
+    const controller = new AbortController();
+    detailRequest.current = controller;
+    const { signal } = controller;
+    const failed = () => addToast("error", t(action === "copy" ? "snippetsPage.toast.copyFailed" : "snippetsPage.toast.loadFailed"));
+    try {
+      const full = snippet.content !== undefined
+        ? { ...snippet, content: snippet.content }
+        : (await api.get<{ snippet: FullSnippet }>(`/api/snippets?id=${encodeURIComponent(snippet.id)}`, { signal })).snippet;
+      if (signal.aborted) return;
+      if (!full.content) return failed();
+      if (snippet.content === undefined) {
+        setItems(rows => rows.map(row => row.id === snippet.id ? { ...row, ...full } : row));
+      }
+      if (action === "edit") {
+        setEditing(full);
+        return;
+      }
+      const copied = await writeClipboard(full.content, () => !signal.aborted);
+      if (signal.aborted) return;
+      if (copied) addToast("success", t("snippetsPage.toast.copied"));
+      else failed();
+    } catch {
+      if (!signal.aborted) failed();
+    }
+  }, [t, addToast, writeClipboard]);
+
+  const startCreate = () => {
+    detailRequest.current?.abort();
+    setCreating(true);
+  };
+
+  const invalidateDetails = (id: string) => {
+    detailRequest.current?.abort();
+    if (!bodyQuery) return;
+    // The old matching preview otherwise hides the saved body until the search succeeds again.
+    bodySearch.setData(rows => rows?.filter(row => row.id !== id) ?? null);
+    void bodySearch.reload();
+  };
   const handleDelete = async () => {
     if (!pendingDelete) return;
     await api.delete(`/api/snippets?id=${encodeURIComponent(pendingDelete.id)}`);
-    setItems((prev) => prev.filter((s) => s.id !== pendingDelete.id));
-    bodySearch.setData(rows => rows?.filter(row => row.id !== pendingDelete.id) ?? null);
-    if (bodyQuery) void bodySearch.reload();
+    invalidateDetails(pendingDelete.id);
+    setItems(rows => rows.filter(row => row.id !== pendingDelete.id));
     setPendingDelete(null);
     addToast("success", t("snippetsPage.toast.deleted"));
   };
-
-  const fetchFullSnippet = useCallback(async (snippet: Snippet): Promise<FullSnippet> => {
-    if (snippet.content !== undefined) return snippet as FullSnippet;
-    const data = await api.get<{ snippet: FullSnippet }>(`/api/snippets?id=${encodeURIComponent(snippet.id)}`);
-    setItems((prev) => prev.map((s) => (s.id === snippet.id ? { ...s, ...data.snippet } : s)));
-    return { ...snippet, ...data.snippet };
-  }, []);
-
-  const handleCopy = useCallback(async (snippet: Snippet) => {
-    try {
-      const full = await fetchFullSnippet(snippet);
-      if (!(await copyText(full.content ?? ""))) throw new Error("copy");
-      // The copy may be chosen from the row's menu, which closes: the toast says it worked.
-      addToast("success", t("snippetsPage.toast.copied"));
-    } catch {
-      // The snippet could not be read or copied: say so.
-      addToast("error", t("snippetsPage.toast.copyFailed"));
-    }
-  }, [fetchFullSnippet, t, addToast]);
-
-  // Only the latest "edit" click may open the editor: an earlier one whose
-  // details arrive late used to swap the open editor's record underneath it,
-  // and B's content was saved into A.
-  const editRequestRef = useRef(0);
-  const handleEdit = useCallback((snippet: Snippet) => {
-    const request = ++editRequestRef.current;
-    void fetchFullSnippet(snippet)
-      .then((full) => {
-        if (request !== editRequestRef.current) return;
-        if (!full.content) {
-          addToast("error", t("snippetsPage.toast.loadFailed"));
-          return;
-        }
-        setEditing(full);
-      })
-      .catch(() => addToast("error", t("snippetsPage.toast.loadFailed")));
-  }, [fetchFullSnippet, addToast, t]);
-  const handleDeleteClick = useCallback((snippet: Snippet) => setPendingDelete(snippet), []);
-
-  // Merged: what the list knew of the row (whether it may be changed) stays unless the answer says otherwise.
-  const handleSaved = (updated: Snippet) => {
-    setItems((prev) => prev.map((s) => (s.id === updated.id ? { ...s, ...updated } : s)));
-    if (bodyQuery) void bodySearch.reload();
+  const handleSaved = (updated: FullSnippet) => {
+    invalidateDetails(updated.id);
+    // A full-text match can fall outside the initial page.
+    setItems(rows => rows.some(row => row.id === updated.id)
+      ? rows.map(row => row.id === updated.id ? { ...row, ...updated } : row)
+      : [updated, ...rows]);
   };
 
   return {
     t, addToast, items, setItems, editing, setEditing, pendingDelete, setPendingDelete, creating,
     setCreating, setFilter, search, langFilter, bodySearch, fullTextFailed, languages, filtered,
-    handleDelete, handleCopy, editRequestRef, handleEdit, handleDeleteClick, handleSaved, canManage,
+    handleDelete, handleAction, startCreate, handleSaved, canManage,
     osDialect,
   };
 }
@@ -215,7 +219,7 @@ export function SnippetList(props: SnippetListProps) {
   const {
     t, addToast, items, setItems, editing, setEditing, pendingDelete, setPendingDelete, creating,
     setCreating, setFilter, search, langFilter, bodySearch, fullTextFailed, languages, filtered,
-    handleDelete, handleCopy, editRequestRef, handleEdit, handleDeleteClick, handleSaved, canManage,
+    handleDelete, handleAction, startCreate, handleSaved, canManage,
     osDialect,
   } = useSnippetList(props);
 
@@ -228,7 +232,7 @@ export function SnippetList(props: SnippetListProps) {
               {t("snippetsPage.openTemplates")}
             </ButtonLink>
           ) : null}
-          {canManage && <ActionButton variant="primary" icon={<Plus size={16} aria-hidden />} onClick={() => setCreating(true)}>
+          {canManage && <ActionButton variant="primary" icon={<Plus size={16} aria-hidden />} onClick={startCreate}>
             {t("snippetsPage.new")}
           </ActionButton>}
         </PageHeader>
@@ -305,7 +309,7 @@ export function SnippetList(props: SnippetListProps) {
             <EmptyState
               title={t("snippetsPage.empty")}
               action={
-                <ActionButton size="sm" variant="primary" icon={<Plus size={14} aria-hidden />} onClick={() => setCreating(true)}>
+                <ActionButton size="sm" variant="primary" icon={<Plus size={14} aria-hidden />} onClick={startCreate}>
                   {t("snippetsPage.new")}
                 </ActionButton>
               }
@@ -319,7 +323,7 @@ export function SnippetList(props: SnippetListProps) {
         <PaginatedList pageSize={20} resetKey={`${search}\u0000${langFilter}`}>
           {filtered.map((s) => (
             <div key={s.id} className="mb-2.5 last:mb-0">
-              <SnippetCard canRun={canRun} snippet={s} t={t} onCopy={handleCopy} onEdit={handleEdit} onDelete={handleDeleteClick} />
+              <SnippetCard canRun={canRun} snippet={s} t={t} onAction={handleAction} />
             </div>
           ))}
         </PaginatedList>
@@ -342,7 +346,7 @@ export function SnippetList(props: SnippetListProps) {
           // One editor per record: its fields and the id it saves to always match.
           key={editing.id}
           snippet={editing}
-          onClose={() => { editRequestRef.current += 1; setEditing(null); }}
+          onClose={() => setEditing(null)}
           onSaved={handleSaved}
         />
       )}

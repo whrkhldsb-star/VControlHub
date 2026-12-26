@@ -1,9 +1,10 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import type { ComponentProps } from "react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "@/lib/http/api-client";
-import { ToastProvider } from "@/components/toast-provider";
+import { copyText } from "@/lib/ui/clipboard";
 import { SnippetList } from "../snippet-list-client";
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 import { isTouchTarget } from "@/test/ui-assertions";
@@ -14,6 +15,7 @@ vi.mock("next/navigation", async (importOriginal) => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
 }));
 vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn(), patch: vi.fn(), post: vi.fn(), delete: vi.fn() } }));
+vi.mock("@/lib/ui/clipboard", () => ({ copyText: vi.fn() }));
 
 const snippets = [
   {
@@ -27,12 +29,17 @@ const snippets = [
   },
 ];
 
-function renderList() {
-  return render(
-    <ToastProvider>
-      <SnippetList snippets={snippets} header={{ title: "代码片段库" }} />
-    </ToastProvider>,
-  );
+const previewA = { id: "snip-a", title: "Original A", language: "bash", description: "", tags: [], isPrivate: false };
+const previewB = { ...previewA, id: "snip-b", title: "Original B" };
+const previews = [previewA, previewB];
+
+function copyButton(title: string) {
+  const card = screen.getByRole("heading", { name: title }).closest<HTMLElement>("[data-card]")!;
+  return within(card).getByRole("button", { name: "复制" });
+}
+
+function renderList(rows: ComponentProps<typeof SnippetList>["snippets"] = snippets) {
+  return render(<SnippetList snippets={rows} header={{ title: "代码片段库" }} />);
 }
 
 /** A row's actions open from its "⋯" button, named after the row. */
@@ -51,34 +58,11 @@ describe("SnippetList", () => {
     expect(within(card).getByRole("link", { name: "Run on servers…" })).toHaveAttribute("href", "/commands?snippetId=starter%3Awindows-disk-usage");
     expect(api.post).not.toHaveBeenCalled();
   });
-  let clipboardRestore: (() => void) | null = null;
   beforeEach(() => {
     window.history.replaceState({}, "", "/snippets");
     vi.resetAllMocks();
     vi.mocked(api.get).mockResolvedValue({});
-    try {
-      Object.defineProperty(navigator, "clipboard", {
-        configurable: true,
-        value: { writeText: vi.fn() },
-      });
-      clipboardRestore = () => {
-        try {
-          Object.defineProperty(navigator, "clipboard", {
-            configurable: true,
-            value: undefined,
-          });
-        } catch {
-          // ignore restore errors
-        }
-      };
-    } catch {
-      // some jsdom builds expose clipboard as a non-configurable getter;
-      // skip the stub and rely on default navigator.clipboard behaviour.
-    }
-  });
-  afterEach(() => {
-    clipboardRestore?.();
-    clipboardRestore = null;
+    vi.mocked(copyText).mockResolvedValue(true);
   });
 
   it("shows a visible label for snippet search and filters by label-based input", async () => {
@@ -215,11 +199,7 @@ describe("SnippetList", () => {
     const long = { id: "snip-long", title: "Long plain note", contentPreview: `${"A".repeat(240)}…`, contentLength: 400, language: "text", description: null, tags: [], isPrivate: false };
     vi.mocked(api.get).mockImplementation(async (url: unknown) =>
       (String(url).startsWith("/api/snippets?q=needle_after_preview") ? { snippets: [{ id: "snip-long" }] } : {}));
-    render(
-      <ToastProvider>
-        <SnippetList snippets={[...snippets, long] as never} />
-      </ToastProvider>,
-    );
+    renderList([...snippets, long]);
     await userEvent.type(screen.getByRole("searchbox", { name: "搜索代码片段" }), "needle_after_preview");
     expect(await screen.findByText("Long plain note")).toBeInTheDocument();
     expect(screen.queryByText("部署脚本")).not.toBeInTheDocument();
@@ -235,11 +215,7 @@ describe("SnippetList", () => {
       if (fail) throw new Error("search unavailable");
       return { snippets: [{ id: "snip-long" }] };
     });
-    render(
-      <ToastProvider>
-        <SnippetList snippets={[...snippets, long] as never} />
-      </ToastProvider>,
-    );
+    renderList([...snippets, long]);
     await userEvent.type(screen.getByRole("searchbox", { name: "搜索代码片段" }), "needle_after_preview");
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("全文搜索失败");
@@ -281,26 +257,125 @@ describe("SnippetList", () => {
     // A's details arrived after B's editor opened and swapped the record
     // under it: B's text was then saved into A.
     const user = userEvent.setup();
-    const previews = [
-      { id: "snip-a", title: "Original A", language: "bash", description: "", tags: [], isPrivate: false },
-      { id: "snip-b", title: "Original B", language: "bash", description: "", tags: [], isPrivate: false },
-    ];
-    let releaseA: () => void = () => undefined;
-    vi.mocked(api.patch).mockResolvedValue({ snippet: { ...previews[1], content: "b body" } });
-    vi.mocked(api.get).mockImplementation((url) => {
-      if (url.includes("snip-a")) return new Promise((resolve) => { releaseA = () => resolve({ snippet: { ...previews[0], content: "a body" } }); });
-      if (url.includes("snip-b")) return Promise.resolve({ snippet: { ...previews[1], content: "b body" } });
-      return Promise.resolve({});
-    });
-    render(<ToastProvider><SnippetList snippets={previews as never} /></ToastProvider>);
+    const first = Promise.withResolvers<unknown>();
+    const second = { snippet: { ...previewB, content: "b body" } };
+    vi.mocked(api.patch).mockResolvedValue(second);
+    vi.mocked(api.get).mockReturnValueOnce(first.promise).mockResolvedValueOnce(second);
+    renderList(previews);
 
     await chooseRowAction(user, "Original A", "编辑");
     await chooseRowAction(user, "Original B", "编辑");
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByDisplayValue("Original B")).toBeInTheDocument();
-    releaseA();
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await act(async () => first.resolve({ snippet: { ...previewA, content: "a body" } }));
+    expect(screen.queryByText("a body")).not.toBeInTheDocument();
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "保存" }));
     expect(api.patch).toHaveBeenCalledWith("/api/snippets", expect.objectContaining({ id: "snip-b", title: "Original B" }));
+  });
+
+  it("copies only the latest selection and reuses its full body", async () => {
+    const first = Promise.withResolvers<unknown>();
+    vi.mocked(api.get).mockReturnValueOnce(first.promise).mockResolvedValueOnce({ snippet: { ...previewB, content: "b body" } });
+    renderList(previews);
+    await userEvent.click(copyButton(previewA.title));
+    await userEvent.click(copyButton(previewB.title));
+    await act(async () => first.resolve({ snippet: { ...previewA, content: "old body" } }));
+    expect(copyText).toHaveBeenCalledExactlyOnceWith("b body");
+    expect(screen.getByText("已复制到剪贴板")).toBeInTheDocument();
+    expect(screen.queryByText("old body")).not.toBeInTheDocument();
+    await userEvent.click(copyButton(previewB.title));
+    expect(api.get).toHaveBeenCalledTimes(2);
+    expect(copyText).toHaveBeenCalledTimes(2);
+    expect(copyText).toHaveBeenLastCalledWith("b body");
+  });
+
+  it("never restores an old body over a saved edit when a copy finishes late", async () => {
+    const first = Promise.withResolvers<unknown>();
+    vi.mocked(api.get).mockReturnValueOnce(first.promise).mockResolvedValueOnce({ snippet: { ...previewA, content: "old" } });
+    vi.mocked(api.patch).mockResolvedValueOnce({ snippet: { ...previewA, content: "new" } });
+    renderList([previewA]);
+    await userEvent.click(screen.getByRole("button", { name: "复制" }));
+    await chooseRowAction(userEvent, previewA.title, "编辑");
+    const field = await screen.findByLabelText("内容");
+    await userEvent.clear(field);
+    await userEvent.type(field, "new");
+    await userEvent.click(screen.getByRole("button", { name: "保存" }));
+    await screen.findByText("new");
+    await act(async () => first.resolve({ snippet: { ...previewA, content: "old" } }));
+    expect(copyText).not.toHaveBeenCalled();
+    await chooseRowAction(userEvent, previewA.title, "编辑");
+    expect(await screen.findByLabelText("内容")).toHaveValue("new");
+  });
+
+  it("ignores an edit request that returns after the row was deleted", async () => {
+    const first = Promise.withResolvers<unknown>();
+    vi.mocked(api.get).mockReturnValueOnce(first.promise);
+    renderList(previews);
+    await chooseRowAction(userEvent, "Original A", "编辑");
+    await chooseRowAction(userEvent, "Original A", "删除");
+    await userEvent.click(screen.getByRole("button", { name: "确认删除" }));
+    await screen.findByText("代码片段已删除");
+    await act(async () => first.resolve({ snippet: { ...previewA, content: "old" } }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("ignores stale read errors when a new form takes over", async () => {
+    const first = Promise.withResolvers<unknown>();
+    vi.mocked(api.get).mockReturnValueOnce(first.promise);
+    renderList(previews);
+    await chooseRowAction(userEvent, "Original A", "编辑");
+    await userEvent.click(screen.getByRole("button", { name: "新建片段" }));
+    await act(async () => first.reject(new Error("late")));
+    expect(screen.getByRole("dialog", { name: "新建代码片段" })).toBeInTheDocument();
+    expect(screen.queryByText("加载代码片段失败")).not.toBeInTheDocument();
+  });
+
+  it("abandons a pending copy when leaving the page", async () => {
+    const first = Promise.withResolvers<unknown>();
+    vi.mocked(api.get).mockReturnValueOnce(first.promise);
+    const view = renderList([previewA]);
+    await userEvent.click(screen.getByRole("button", { name: "复制" }));
+    view.unmount();
+    expect(vi.mocked(api.get).mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+    await act(async () => first.resolve({ snippet: { ...previewA, content: "old" } }));
+    expect(copyText).not.toHaveBeenCalled();
+  });
+
+  it("reports a refused copy only for the current request", async () => {
+    const first = Promise.withResolvers<boolean>();
+    vi.mocked(copyText).mockReturnValueOnce(first.promise).mockResolvedValueOnce(false);
+    renderList(previews.map(row => ({ ...row, content: row.title })));
+    await userEvent.click(copyButton(previewA.title));
+    // A second click is still waiting to write when the reader chooses B.
+    await userEvent.click(copyButton(previewA.title));
+    await userEvent.click(copyButton(previewB.title));
+    expect(copyText).toHaveBeenCalledExactlyOnceWith("Original A");
+    await act(async () => first.resolve(true));
+    expect(copyText).toHaveBeenCalledTimes(2);
+    expect(copyText).toHaveBeenLastCalledWith("Original B");
+    expect(await screen.findByText("复制失败，请手动复制")).toBeInTheDocument();
+    expect(screen.queryByText("已复制到剪贴板")).not.toBeInTheDocument();
+  });
+
+  it("keeps a saved search-only row current when refreshing full-text matches fails", async () => {
+    const match = { ...previewA, title: "Other page", contentPreview: "match before" };
+    vi.mocked(api.get)
+      .mockResolvedValueOnce({ snippets: [match] })
+      .mockResolvedValueOnce({ snippet: { ...match, content: "match before" } })
+      .mockRejectedValueOnce(new Error("search unavailable"));
+    vi.mocked(api.patch).mockResolvedValueOnce({ snippet: { ...match, content: "match after" } });
+    renderList();
+    const search = screen.getByRole("searchbox", { name: "搜索代码片段" });
+    fireEvent.change(search, { target: { value: "match" } });
+    await screen.findByText("Other page");
+    await chooseRowAction(userEvent, match.title, "编辑");
+    const field = await screen.findByLabelText("内容");
+    await userEvent.clear(field);
+    await userEvent.type(field, "match after");
+    await userEvent.click(screen.getByRole("button", { name: "保存" }));
+    await screen.findByText("全文搜索失败", { exact: false });
+    expect(screen.getByText("match after")).toBeInTheDocument();
+    await userEvent.clear(search);
+    expect(screen.getByText("match after")).toBeInTheDocument();
   });
 });
