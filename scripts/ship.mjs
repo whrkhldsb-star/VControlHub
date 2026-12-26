@@ -13,7 +13,7 @@ import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { dirname } from "node:path/posix";
 import { setTimeout as delay } from "node:timers/promises";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { DOCUMENT, gateBranch, runsOnGate } from "./ci-scope.mjs";
 
 const hereOnly = process.argv.includes("--here");
@@ -36,7 +36,7 @@ const ask = async (path) => JSON.parse(await gh("api", path));
 /** What this machine has not finished by then is left to GitHub, which checks everything anyway. */
 const PATIENCE_MS = 100_000;
 
-/** Ends a shell command with everything it started. */
+/** Ends the command with everything it started. */
 function stop(child) {
   if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
   else process.kill(-child.pid, "SIGTERM");
@@ -46,10 +46,14 @@ function stop(child) {
  * Runs a command and resolves to whether it passed; shows what it printed when it did not. `blameless` tells from the
  * output that the machine failed, not the change.
  */
-function here(title, command, blameless = () => false) {
+export function here(title, command, blameless = () => false) {
   const from = Date.now();
   return new Promise((resolve) => {
-    const child = spawn(command, { shell: true, detached: process.platform !== "win32" });
+    const detached = process.platform !== "win32";
+    // Pass Node arguments directly: even 143 test paths can exceed cmd.exe's 8191-character limit.
+    const child = Array.isArray(command)
+      ? spawn(process.execPath, command, { detached })
+      : spawn(command, { shell: true, detached });
     let output = "", left = false;
     const patience = hereOnly ? undefined : setTimeout(() => { left = true; stop(child); }, PATIENCE_MS);
     for (const stream of [child.stdout, child.stderr]) stream.on("data", (chunk) => { output += chunk; });
@@ -70,8 +74,18 @@ const workerNeverStarted = (output) => /Timeout (waiting for worker|starting)/.t
 
 /** The tests that were changed and those that stand beside a changed file, in its folder or in `__tests__` there. */
 export function testsBeside(changed, tests) {
-  const folders = new Set(changed.map((file) => dirname(file)));
-  return tests.filter((file) => changed.includes(file) || folders.has(dirname(file).replace(/\/__tests__$/, "")));
+  const named = new Set(changed);
+  const folders = new Set();
+  for (const file of changed) {
+    const folder = dirname(file);
+    // A fixture in __tests__ can affect any sibling. A single test there runs on its own.
+    if (folder.endsWith("/__tests__") && /\.test\.tsx?$/.test(file)) continue;
+    folders.add(folder);
+  }
+  return tests.filter((file) => {
+    const folder = dirname(file);
+    return named.has(file) || folders.has(folder) || folders.has(folder.replace(/\/__tests__$/, ""));
+  });
 }
 
 /**
@@ -85,7 +99,8 @@ async function nearbyTests(changed) {
     console.log(`  ${files.length} test files stand beside what changed: they run on GitHub`);
     return true;
   }
-  return here(`${files.length} test files beside what changed`, `npx vitest run ${files.map((file) => `"${file}"`).join(" ")} --maxWorkers=75%`, workerNeverStarted);
+  const vitest = fileURLToPath(new URL("vitest.mjs", import.meta.resolve("vitest/package.json")));
+  return here(`${files.length} test files beside what changed`, [vitest, "run", ...files, "--maxWorkers=75%"], workerNeverStarted);
 }
 
 /** The lines of a job's log that say why it failed. */

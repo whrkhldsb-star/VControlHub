@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import { gateBranch, runsOnGate } from "../ci-scope.mjs";
-import { endedBadly, runToFollow, testsBeside, waitingFor } from "../ship.mjs";
+import { endedBadly, here, runToFollow, testsBeside, waitingFor } from "../ship.mjs";
 
 const run = (id: number, status: string, conclusion: string | null = null) => ({ id, status, conclusion });
 
@@ -46,5 +46,18 @@ describe("shipping a commit", () => {
     const tests = ["src/lib/a/__tests__/one.test.ts", "src/lib/a/two.test.ts", "src/lib/a/deeper/__tests__/three.test.ts", "src/lib/b/__tests__/four.test.ts"];
     expect(testsBeside(["src/lib/a/service.ts"], tests)).toEqual(tests.slice(0, 2));
     expect(testsBeside(["src/lib/b/__tests__/four.test.ts"], tests)).toEqual([tests[3]]);
+  });
+
+  it("runs siblings of a changed fixture but keeps a single changed test focused", () => {
+    const tests = ["src/a/__tests__/one.test.ts", "src/a/__tests__/two.test.tsx", "src/b/__tests__/three.test.ts"];
+    expect(testsBeside(["src/a/__tests__/fixture.tsx"], tests)).toEqual(tests.slice(0, 2));
+    expect(testsBeside([tests[1]!], tests)).toEqual([tests[1]]);
+  });
+
+  it("passes long lists of file names to Node intact beyond the Windows shell limit", async () => {
+    const files = Array.from({ length: 143 }, (_, i) => `src/lib/storage/__tests__/copy and move files on remote storage ${i}.test.ts`);
+    expect(files.join(" ").length).toBeGreaterThan(8191);
+    const check = `require("node:assert/strict").deepEqual(process.argv.slice(1), ${JSON.stringify(files)})`;
+    expect(await here("check argument list", ["-e", check, ...files])).toBe(true);
   });
 });
