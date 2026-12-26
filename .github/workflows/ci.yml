@@ -143,8 +143,9 @@ jobs:
       NEXT_TELEMETRY_DISABLED: 1
       NODE_ENV: test
       RUN_DATABASE_INTEGRATION_TESTS: "1"
-    services: &postgres-service
-      postgres:
+      TEST_REDIS_URL: redis://127.0.0.1:6379
+    services: &database-test-services
+      postgres: &postgres-service
         image: postgres:16-alpine
         env:
           POSTGRES_DB: vcontrolhub_ci_test
@@ -154,6 +155,15 @@ jobs:
           - 5432:5432
         options: >-
           --health-cmd="pg_isready -h 127.0.0.1 -U postgres -d vcontrolhub_ci_test"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+      redis:
+        image: redis:8-alpine
+        ports:
+          - "127.0.0.1:6379:6379"
+        options: >-
+          --health-cmd="redis-cli ping"
           --health-interval=5s
           --health-timeout=5s
           --health-retries=20
@@ -304,7 +314,8 @@ jobs:
       # Specs write the metric rows they assert on. The fleet sampler would
       # replace them with its own probe of the fixture hosts within a run.
       HEALTH_SAMPLE_INTERVAL_MINUTES: "60"
-    services: *postgres-service
+    services:
+      postgres: *postgres-service
     steps:
       - *checkout
       - *setup-node
@@ -482,7 +493,8 @@ jobs:
       AUTH_SESSION_SECRET: ci-dast-session-secret-at-least-32-bytes
       ENCRYPTION_KEY: fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210
       ADMIN_INITIAL_PASSWORD: ci-dast-admin-initial-password
-    services: *postgres-service
+    services:
+      postgres: *postgres-service
     steps:
       - *checkout
       - *setup-node
@@ -523,7 +535,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env: *database-tests-env
-    services: *postgres-service
+    services: *database-test-services
     steps:
       - *checkout
       - *setup-node

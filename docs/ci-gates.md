@@ -26,6 +26,10 @@ checked and ends after a few seconds.
 | `browser` on Firefox and WebKit, `windows`, `unit-tests-windows`, `dast-baseline` | every night, by hand, a change to the CI pipeline or browser groups, an incomplete change list, and a version that is not released yet |
 | `coverage`, every page in every size and theme, `turbopack-smoke`, `known-vulnerabilities` | every night (02:23 UTC), and by hand: `gh workflow run ci.yml -f nightly=true` |
 
+Both `pg-integration` and `coverage` start Redis alongside PostgreSQL. To run the login lockout and
+security challenge tests locally, set `TEST_REDIS_URL` to a disposable loopback Redis instance
+and run `npx vitest run redis.integration`.
+
 All jobs of a run start together, so one run tells everything that is wrong. The job `CI` waits
 for all of them and is the one check `main` asks for. Keep a suite that takes more than a few
 minutes in a job of its own. Add every new job to both the `needs` of `CI` and the required jobs
