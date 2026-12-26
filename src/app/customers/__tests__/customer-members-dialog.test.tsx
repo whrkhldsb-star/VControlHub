@@ -10,7 +10,7 @@ import { ApiError } from "@/lib/http/api-client-error";
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 import { CustomerMembersDialog } from "../customer-members-dialog";
 
-vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn(), delete: vi.fn() } }));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn(), patch: vi.fn(), delete: vi.fn() } }));
 vi.mock("@/lib/auth/use-gate-route", () => ({ useGateRoute: () => ({ can: () => false }) }));
 
 const template = { id: "identity:viewer", name: "Viewer", isBuiltin: false };
@@ -36,6 +36,34 @@ async function open(onChanged = vi.fn()) {
 }
 
 beforeEach(() => vi.clearAllMocks());
+
+it("offers to retry a failed roster without claiming there are no members or unassigned accounts", async () => {
+  backend();
+  vi.mocked(api.get).mockRejectedValueOnce(new Error("Directory unavailable"));
+  renderWithI18n(<CustomerMembersDialog customer={customer} onClose={vi.fn()} onChanged={vi.fn()} />, { locale: "en" });
+  expect(await screen.findByRole("alert")).toHaveTextContent("Directory unavailable");
+  expect(screen.queryByText("This customer has no accounts yet.")).not.toBeInTheDocument();
+  expect(screen.queryByText("No accounts without a customer.")).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(await screen.findByText("Alice Chen")).toBeVisible();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+it("keeps both close buttons disabled until the member change finishes", async () => {
+  backend();
+  const update = Promise.withResolvers<unknown>();
+  vi.mocked(api.patch).mockReturnValueOnce(update.promise);
+  const onChanged = await open();
+  fireEvent.change(screen.getByLabelText("Identity template"), { target: { value: "custom" } });
+  fireEvent.click(screen.getByRole("button", { name: /Apply .*@alice/ }));
+  const closeButtons = screen.getAllByRole("button", { name: "Close" });
+  expect(closeButtons).toHaveLength(2);
+  for (const button of closeButtons) expect(button).toBeDisabled();
+  await act(async () => { update.resolve({}); });
+  expect(onChanged).toHaveBeenCalledOnce();
+  for (const button of closeButtons) expect(button).toBeEnabled();
+});
 
 it("shows the selected template's customer grants and base access before applying it", async () => {
   backend();

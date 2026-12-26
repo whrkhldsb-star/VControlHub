@@ -12,7 +12,6 @@ import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { api } from "@/lib/http/api-client";
 import { identityTemplateName } from "@/lib/auth/identity-templates";
 import { useGateRoute } from "@/lib/auth/use-gate-route";
-import { getErrorMessage } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
@@ -70,14 +69,11 @@ export function CustomerMembersDialog({ customer, onClose, onChanged }: { custom
       const free: UnassignedAccount[] = directory.filter((user) => user.accountType === "customer" && !user.customer);
       return { members: memberData.members, templates: templateData.templates, unassigned: free };
     },
-    keepPreviousData: true,
     onSuccess: ({ unassigned: free }) => setAddUserId((current) => free.some((user) => user.id === current) ? current : (free[0]?.id ?? "")),
-    onError: (error) => setMessage({ tone: "danger", text: getErrorMessage(error, t("customersPage.error.members")) }),
   });
-  // A roster that could not be read shows no members, next to the reason.
-  const members = roster.error !== null ? [] : roster.data?.members ?? null;
-  const templates = roster.data?.templates ?? [];
-  const unassigned = roster.data?.unassigned ?? [];
+  // The roster and the accounts available for assignment must belong to the same successful read.
+  const current = roster.loading || roster.error ? null : roster.data;
+  const { members, templates, unassigned } = current ?? { members: [], templates: [], unassigned: [] };
   const load = roster.reload;
 
   async function run(action: () => Promise<unknown>, success: string) {
@@ -118,11 +114,13 @@ export function CustomerMembersDialog({ customer, onClose, onChanged }: { custom
       title={t("customersPage.membersTitle")}
       description={t("customersPage.membersHint")}
       closeLabel={t("common.close")}
-      footer={<ActionButton variant="secondary" onClick={onClose}>{t("common.close")}</ActionButton>}
+      footer={<ActionButton variant="secondary" onClick={onClose} disabled={busy}>{t("common.close")}</ActionButton>}
     >
       <div className="space-y-5">
         {message && <Notice tone={message.tone} compact>{message.text}</Notice>}
-        {members === null ? <InlineLoading label={t("common.loading")} /> : members.length === 0 ? (
+        {roster.error ? (
+          <Notice tone="danger" action={{ label: t("common.retry"), onClick: load }}>{roster.error}</Notice>
+        ) : !current ? <InlineLoading label={t("common.loading")} /> : members.length === 0 ? (
           <EmptyState>{t("customersPage.noMembers")}</EmptyState>
         ) : (
           <ul className="divide-y divide-[var(--border-subtle)]">
@@ -177,16 +175,16 @@ export function CustomerMembersDialog({ customer, onClose, onChanged }: { custom
           </ul>
         )}
 
-        <section data-inset className="space-y-3 p-4">
+        {current && <section data-inset className="space-y-3 p-4">
           <h4 className="ui-title-group">{t("customersPage.addMember")}</h4>
           {unassigned.length === 0 ? (
             <p className="text-xs text-[var(--text-muted)]">{t("customersPage.noUnassigned")}</p>
           ) : (
             <div className="flex flex-wrap items-center gap-2">
-              <select aria-label={t("customersPage.addMemberAccount")} value={addUserId} onChange={(e) => setAddUserId(e.target.value)} className={cn(UI_INPUT, "w-auto min-h-9 text-sm")}>
+              <select aria-label={t("customersPage.addMemberAccount")} value={addUserId} disabled={busy} onChange={(e) => setAddUserId(e.target.value)} className={cn(UI_INPUT, "w-auto min-h-9 text-sm")}>
                 {unassigned.map((user) => <option key={user.id} value={user.id}>{user.displayName ?? user.username} (@{user.username})</option>)}
               </select>
-              <select aria-label={t("usersPerm.account.template")} value={addTemplateId} onChange={(e) => setAddTemplateId(e.target.value)} className={cn(UI_INPUT, "w-auto min-h-9 text-sm")}>
+              <select aria-label={t("usersPerm.account.template")} value={addTemplateId} disabled={busy} onChange={(e) => setAddTemplateId(e.target.value)} className={cn(UI_INPUT, "w-auto min-h-9 text-sm")}>
                 {templates.map((template) => <option key={template.id} value={template.id}>{identityTemplateName(template, t)}</option>)}
               </select>
               <ActionButton size="sm" variant="primary" disabled={busy || !addUserId} onClick={() => void run(
@@ -199,7 +197,7 @@ export function CustomerMembersDialog({ customer, onClose, onChanged }: { custom
           {canManageUsers ? (
             <ButtonLink href={userCreateHref(customer.id)} size="sm" variant="secondary">{t("customersPage.createAccount")}</ButtonLink>
           ) : null}
-        </section>
+        </section>}
       </div>
       <ConfirmDialog
         open={removeTarget !== null}
