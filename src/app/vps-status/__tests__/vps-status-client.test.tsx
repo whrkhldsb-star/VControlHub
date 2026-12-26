@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -191,12 +191,16 @@ describe("VpsStatusClient (split fleet surface)", () => {
   });
 
   it("honours the Settings refresh interval", async () => {
+    vi.useFakeTimers();
     window.localStorage.setItem("vps-preferences", JSON.stringify({ autoRefreshInterval: 60 }));
-    // The next read is due that long after one has answered.
-    const setTimeoutSpy = vi.spyOn(window, "setTimeout");
     renderVps();
-    expect((await screen.findAllByText("HK Prod")).length).toBeGreaterThan(0);
-    await waitFor(() => expect(setTimeoutSpy).toHaveBeenCalledWith(expect.any(Function), 60_000));
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(screen.getAllByText("HK Prod").length).toBeGreaterThan(0);
+    await act(async () => { await vi.advanceTimersByTimeAsync(59_999); });
+    expect(api.get).toHaveBeenCalledTimes(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(api.get).toHaveBeenCalledTimes(2);
+    expect(api.get).toHaveBeenLastCalledWith("/api/health");
   });
 
   it("uses 44px touch targets on the refresh control", async () => {

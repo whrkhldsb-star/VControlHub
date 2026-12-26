@@ -280,7 +280,7 @@ describe("useResourcePolling — interval polling", () => {
     renderHook(() => useResourcePolling({ key: "k", fetcher, intervalSeconds: 2 }));
     await advance(0);
     visibility.mockReturnValue("hidden");
-    document.dispatchEvent(new Event("visibilitychange"));
+    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
     await advance(10_000);
     expect(fetcher).toHaveBeenCalledOnce();
     visibility.mockReturnValue("visible");
