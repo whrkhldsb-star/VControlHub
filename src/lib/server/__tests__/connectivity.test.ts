@@ -1,14 +1,13 @@
 import net from "node:net";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { tcpProbe } from "../connectivity";
 
 /**
  * Unit tests for `tcpProbe`. We use a real localhost listener for the success
- * path so we exercise the actual socket state machine; the failure paths are
- * covered by deterministic network conditions (closed port → ECONNREFUSED,
- * unrouted IP → timeout, invalid host → ENOTFOUND).
+ * path and a closed port for refusal. Drive the timeout and DNS error on
+ * real sockets without leaving a native resolver pending after the probe.
  */
 describe("tcpProbe", () => {
   let server: net.Server | null = null;
@@ -26,6 +25,7 @@ describe("tcpProbe", () => {
   });
 
   afterEach(async () => {
+    vi.restoreAllMocks();
     if (server) {
       await new Promise<void>((resolve) => server!.close(() => resolve()));
       server = null;
@@ -50,30 +50,21 @@ describe("tcpProbe", () => {
     expect(result.error).toMatch(/ECONNREFUSED|connect/i);
   });
 
-  it("reports ok=false with a timeout error when the host does not respond", async ({ skip }) => {
-    // RFC 5737 documentation prefix — unroutable on a normal host. Some
-    // corporate/VPN networks route it anyway (observed on a dev box where
-    // 192.0.2.x answers within milliseconds); when the environment
-    // actually reaches the address, this test cannot observe a timeout —
-    // skip rather than fail on a network property, not a code property.
-    const reachable = await tcpProbe("192.0.2.1", 22, 250);
-    if (reachable.ok) return skip("192.0.2.1 is routed on this network");
-    expect(reachable.ok).toBe(false);
-    expect(reachable.error).toBeDefined();
+  it("reports the configured timeout and destroys a socket that never connected", async () => {
+    const connect = vi.spyOn(net.Socket.prototype, "connect").mockReturnThis();
+    expect(await tcpProbe("unresponsive.invalid", 22, 250)).toEqual({
+      ok: false, error: "Connection timeout (250ms)",
+    });
+    expect(connect.mock.contexts[0]).toMatchObject({ destroyed: true });
   });
 
   it("reports a resolution error when the hostname cannot be resolved", async () => {
-    const result = await tcpProbe(
-      "definitely-not-a-real-host-9f8a7b6c.invalid",
-      22,
-      1_000,
-    );
-    expect(result.ok).toBe(false);
-    // .invalid must NXDOMAIN, but VPN DNS resolvers have been observed to
-    // black-hole the lookup instead of answering — the probe then resolves
-    // via its timeout. Both are failure modes of name resolution; the
-    // property under test is ok=false with a surfaced error.
-    expect(result.error ?? "").toMatch(/ENOTFOUND|EAI_AGAIN|resolve|not.found|timeout/i);
+    vi.spyOn(net.Socket.prototype, "connect").mockImplementationOnce(function (this: net.Socket) {
+      const error = Object.assign(new Error("DNS lookup failed"), { code: "ENOTFOUND" });
+      queueMicrotask(() => this.emit("error", error));
+      return this;
+    });
+    expect(await tcpProbe("unknown.invalid", 22)).toEqual({ ok: false, error: "ENOTFOUND" });
   });
 
   it("never throws and always resolves within roughly the configured timeout", async () => {
