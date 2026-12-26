@@ -99,55 +99,7 @@ export async function GET(
 
       const transport = findStorageDriverCapabilities(node.driver)?.transport;
       if (transport === "filesystem") {
-        let handle: Awaited<ReturnType<typeof openManagedLocalFile>> | undefined;
-        let streamed = false;
-        try {
-          handle = await openManagedLocalFile(
-            node.basePath,
-            normalizedRelative.path,
-          );
-          const fileStat = await handle.stat();
-          if (!fileStat.isFile()) {
-            await handle.close();
-            handle = undefined;
-            return apiError({
-              code: "VALIDATION_FAILED",
-              message: apiCopy("apiCopy.target.is.not.a.playable.file.a829624f"),
-              status: 400,
-            });
-          }
-          const range = parseStorageRange(
-            request.headers.get("range"),
-            fileStat.size,
-          );
-          if (range instanceof Response) {
-            await handle.close();
-            handle = undefined;
-            return range;
-          }
-          const stream = handle.createReadStream({
-            start: range.start,
-            end: range.end,
-            autoClose: true,
-          });
-          streamed = true;
-          return storageStreamResponse({
-            stream,
-            range,
-            contentType: item.mimeType,
-            fileName: item.name,
-            fileSize: fileStat.size,
-            download,
-          });
-        } catch (error) {
-          if (handle && !streamed) await handle.close().catch(() => undefined);
-          logger.error("read local media stream failed", error, { id });
-          return apiError({
-            code: "NOT_FOUND",
-            message: apiCopy("apiCopy.file.not.found.or.temporarily.cannot.be.read.3cc644d2"),
-            status: 404,
-          });
-        }
+        return streamLocalMedia(request, item, node.basePath, normalizedRelative.path, download);
       }
 
       if (transport === "webdav" || transport === "file-agent") {
@@ -270,4 +222,59 @@ export async function GET(
       }
     },
   );
+}
+
+async function streamLocalMedia(
+  request: Request,
+  item: Pick<NonNullable<Awaited<ReturnType<typeof getMediaItem>>>, "id" | "mimeType" | "name">,
+  basePath: string,
+  relativePath: string,
+  download: boolean,
+) {
+  let handle: Awaited<ReturnType<typeof openManagedLocalFile>> | undefined;
+  let streamed = false;
+  try {
+    handle = await openManagedLocalFile(basePath, relativePath);
+    const fileStat = await handle.stat();
+    if (!fileStat.isFile()) {
+      await handle.close();
+      handle = undefined;
+      return apiError({
+        code: "VALIDATION_FAILED",
+        message: apiCopy("apiCopy.target.is.not.a.playable.file.a829624f"),
+        status: 400,
+      });
+    }
+    const range = parseStorageRange(
+      request.headers.get("range"),
+      fileStat.size,
+    );
+    if (range instanceof Response) {
+      await handle.close();
+      handle = undefined;
+      return range;
+    }
+    const stream = handle.createReadStream({
+      start: range.start,
+      end: range.end,
+      autoClose: true,
+    });
+    streamed = true;
+    return storageStreamResponse({
+      stream,
+      range,
+      contentType: item.mimeType,
+      fileName: item.name,
+      fileSize: fileStat.size,
+      download,
+    });
+  } catch (error) {
+    if (handle && !streamed) await handle.close().catch(() => undefined);
+    logger.error("read local media stream failed", error, { id: item.id });
+    return apiError({
+      code: "NOT_FOUND",
+      message: apiCopy("apiCopy.file.not.found.or.temporarily.cannot.be.read.3cc644d2"),
+      status: 404,
+    });
+  }
 }
