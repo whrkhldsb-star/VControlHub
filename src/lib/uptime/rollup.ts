@@ -16,6 +16,7 @@ import { appTimeZoneDateKey, shiftAppTimeZoneDay, startOfDayInAppTimeZone } from
 export { SAMPLE_SPAN_CAP_INTERVALS } from "./coverage";
 
 const logger = createLogger("uptime-rollup");
+const ROLLUP_BATCH_SIZE = 500;
 
 type DayRow = {
   serverId: string;
@@ -25,8 +26,17 @@ type DayRow = {
   offline_s: number | null;
 };
 
-function count(value: bigint | number): number {
-  return typeof value === "bigint" ? Number(value) : value;
+function dailySummary(row: DayRow, dayMinutes: number) {
+  const online = Number(row.online);
+  const checkCount = online + Number(row.offline);
+  const onlineSeconds = Math.max(0, row.online_s ?? 0);
+  const offlineSeconds = Math.max(0, row.offline_s ?? 0);
+  const onlineMinutes = Math.min(dayMinutes, Math.round(onlineSeconds / 60));
+  const offlineMinutes = Math.min(dayMinutes - onlineMinutes, Math.round(offlineSeconds / 60));
+  const coveredSeconds = onlineSeconds + offlineSeconds;
+  // A sample from yesterday may cover time today even when today's check count is zero.
+  const share = coveredSeconds > 0 ? onlineSeconds / coveredSeconds : online / checkCount;
+  return { serverId: row.serverId, uptimePercent: Math.round(share * 10000) / 100, onlineMinutes, offlineMinutes, checkCount };
 }
 
 /**
@@ -49,6 +59,8 @@ export async function rollupServerUptimeForDay(
   const dayEnd = shiftAppTimeZoneDay(dayStart, 1);
   const now = new Date();
   const coverEnd = now < dayEnd ? now : dayEnd;
+  claim?.signal.throwIfAborted();
+  if (coverEnd <= dayStart) return { upserted: 0 };
   const dayMinutes = dayCoverageMinutes(dayStart, now);
   const rows = await prisma.$queryRaw<DayRow[]>`
     SELECT "serverId",
@@ -63,56 +75,28 @@ export async function rollupServerUptimeForDay(
   let upserted = 0;
   let sampleTotal = 0;
 
-  for (const row of rows) {
+  for (let offset = 0; offset < rows.length; offset += ROLLUP_BATCH_SIZE) {
     claim?.signal.throwIfAborted();
-    const online = count(row.online);
-    const offline = count(row.offline);
-    const checkCount = online + offline;
-    sampleTotal += checkCount;
-
-    const onlineSeconds = Math.max(0, row.online_s ?? 0);
-    const offlineSeconds = Math.max(0, row.offline_s ?? 0);
-    const onlineMinutes = Math.min(dayMinutes, Math.round(onlineSeconds / 60));
-    const offlineMinutes = Math.min(dayMinutes - onlineMinutes, Math.round(offlineSeconds / 60));
-    const coveredSeconds = onlineSeconds + offlineSeconds;
-    // Same-instant samples cover no time; fall back to the sample share.
-    const uptimePercent = coveredSeconds > 0
-      ? Math.round((onlineSeconds / coveredSeconds) * 10000) / 100
-      : Math.round((online / checkCount) * 10000) / 100;
-
-    // A day's samples only grow while its raw rows are kept. Fewer than the
-    // stored summary counted means retention pruned part of the day: the
-    // stored figure is the complete one (a short retention rewrote a finished
-    // 50% day as 100% from its surviving half).
-    const stored = await prisma.serverUptimeSnapshot.findUnique({
-      where: { serverId_date: { serverId: row.serverId, date: dayStart } },
-      select: { checkCount: true },
-    });
-    if (stored && stored.checkCount > checkCount) continue;
-
-    await withSamplingClaim(claim, (tx) => tx.serverUptimeSnapshot.upsert({
-      where: {
-        serverId_date: {
-          serverId: row.serverId,
-          date: dayStart,
-        },
-      },
-      create: {
-        serverId: row.serverId,
-        date: dayStart,
-        uptimePercent,
-        onlineMinutes,
-        offlineMinutes,
-        checkCount,
-      },
-      update: {
-        uptimePercent,
-        onlineMinutes,
-        offlineMinutes,
-        checkCount,
-      },
-    }));
-    upserted += 1;
+    const batch = rows.slice(offset, offset + ROLLUP_BATCH_SIZE).map(row => dailySummary(row, dayMinutes));
+    for (const row of batch) sampleTotal += row.checkCount;
+    // Compare check counts first, then covered minutes. Losing yesterday's last sample can shrink
+    // today's coverage without changing today's check count. A later reading may still extend it.
+    upserted += await withSamplingClaim(claim, tx => tx.$executeRaw`
+      INSERT INTO server_uptime_snapshots AS stored
+        (id, date, "serverId", "uptimePercent", "onlineMinutes", "offlineMinutes", "checkCount")
+      SELECT gen_random_uuid()::text, ${dayStart}::timestamp, summary.*
+      FROM jsonb_to_recordset(${JSON.stringify(batch)}::jsonb) AS summary(
+        "serverId" text, "uptimePercent" float8, "onlineMinutes" int, "offlineMinutes" int, "checkCount" int)
+      JOIN servers s ON s.id = summary."serverId" AND s.enabled
+      ORDER BY s.id FOR SHARE OF s
+      ON CONFLICT ("serverId", date) DO UPDATE SET
+        "uptimePercent" = EXCLUDED."uptimePercent", "onlineMinutes" = EXCLUDED."onlineMinutes",
+        "offlineMinutes" = EXCLUDED."offlineMinutes", "checkCount" = EXCLUDED."checkCount"
+      WHERE (stored."checkCount", stored."onlineMinutes" + stored."offlineMinutes")
+         <= (EXCLUDED."checkCount", EXCLUDED."onlineMinutes" + EXCLUDED."offlineMinutes")
+        AND (stored."checkCount", stored."uptimePercent", stored."onlineMinutes", stored."offlineMinutes")
+        IS DISTINCT FROM (EXCLUDED."checkCount", EXCLUDED."uptimePercent", EXCLUDED."onlineMinutes", EXCLUDED."offlineMinutes")
+    `);
   }
 
   if (upserted > 0) {

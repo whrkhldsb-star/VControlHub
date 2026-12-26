@@ -77,8 +77,14 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("health hist
     expect(await queryCoverage(serverId, midnight, at(10))).toMatchObject({ onlineCovered: 240, covered: 600, samples: 1 });
     expect(await queryCoverage(serverId, midnight, at(2))).toMatchObject({ onlineCovered: 120, covered: 120, samples: 0 });
     await rollupServerUptimeForDay(midnight);
-    expect(await prisma.serverUptimeSnapshot.findUniqueOrThrow({ where: { serverId_date: { serverId, date: midnight } } }))
-      .toMatchObject({ onlineMinutes: 4, offlineMinutes: 10, checkCount: 1 });
+    const where = { serverId_date: { serverId, date: midnight } };
+    const complete = await prisma.serverUptimeSnapshot.findUniqueOrThrow({ where });
+    expect(complete).toMatchObject({ onlineMinutes: 4, offlineMinutes: 10, checkCount: 1 });
+
+    // The previous day's last reading expires first. Its coverage counted, but its check did not.
+    await prisma.metricSnapshot.deleteMany({ where: { serverId, createdAt: { lt: midnight } } });
+    await rollupServerUptimeForDay(midnight);
+    expect(await prisma.serverUptimeSnapshot.findUniqueOrThrow({ where })).toEqual(complete);
   });
 
   it("keeps a finished day's uptime when retention prunes part of its samples", async () => {

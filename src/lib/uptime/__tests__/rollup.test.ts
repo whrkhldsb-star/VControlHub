@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { startOfDayInAppTimeZone } from "@/lib/datetime/time-zone";
 
 const prismaMock = vi.hoisted(() => ({
   $queryRaw: vi.fn(),
-  serverUptimeSnapshot: { upsert: vi.fn(), findUnique: vi.fn(async () => null) },
+  $executeRaw: vi.fn(async (_sql: TemplateStringsArray, _day: Date, data: string) => (JSON.parse(data) as unknown[]).length),
 }));
 
 vi.mock("@/lib/db", () => ({ prisma: prismaMock }));
@@ -17,10 +18,14 @@ vi.mock("@/lib/logging", () => ({
 
 import { rollupServerUptimeForDay } from "../rollup";
 
+function writtenBatch() {
+  const [, date, data] = prismaMock.$executeRaw.mock.lastCall!;
+  return { date, rows: JSON.parse(data) as unknown[] };
+}
+
 describe("rollupServerUptimeForDay", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    prismaMock.serverUptimeSnapshot.upsert.mockResolvedValue({});
   });
 
   it("turns covered sample time into daily uptime rows", async () => {
@@ -32,22 +37,43 @@ describe("rollupServerUptimeForDay", () => {
 
     const result = await rollupServerUptimeForDay(new Date("2026-07-19T12:00:00Z"));
     expect(result.upserted).toBe(2);
-    expect(prismaMock.serverUptimeSnapshot.upsert).toHaveBeenCalledTimes(2);
-    expect(prismaMock.serverUptimeSnapshot.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { serverId_date: { serverId: "s1", date: new Date("2026-07-18T16:00:00.000Z") } },
-        create: expect.objectContaining({ serverId: "s1", uptimePercent: 66.67, onlineMinutes: 10, offlineMinutes: 5, checkCount: 3 }),
-      }),
-    );
+    expect(prismaMock.$executeRaw).toHaveBeenCalledOnce();
+    expect(writtenBatch()).toEqual({
+      date: startOfDayInAppTimeZone(new Date("2026-07-19T12:00:00Z")),
+      rows: [
+        { serverId: "s1", uptimePercent: 66.67, onlineMinutes: 10, offlineMinutes: 5, checkCount: 3 },
+        { serverId: "s2", uptimePercent: 0, onlineMinutes: 0, offlineMinutes: 5, checkCount: 1 },
+      ],
+    });
   });
 
   it("weights by time, not by sample count, when the interval changed during the day", async () => {
     // 12 one-minute online samples (12 min) and one 30-minute offline sample.
     prismaMock.$queryRaw.mockResolvedValueOnce([{ serverId: "s1", online: 12, offline: 1, online_s: 720, offline_s: 1800 }]);
     await rollupServerUptimeForDay(new Date("2026-07-19T12:00:00Z"));
-    expect(prismaMock.serverUptimeSnapshot.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({ create: expect.objectContaining({ uptimePercent: 28.57, onlineMinutes: 12, offlineMinutes: 30, checkCount: 13 }) }),
-    );
+    expect(writtenBatch().rows).toEqual([{ serverId: "s1", uptimePercent: 28.57, onlineMinutes: 12, offlineMinutes: 30, checkCount: 13 }]);
+  });
+
+  it("handles time covered by a previous day and zero-duration samples", async () => {
+    prismaMock.$queryRaw.mockResolvedValueOnce([
+      { serverId: "carry", online: 0, offline: 0, online_s: 240, offline_s: null },
+      { serverId: "instant", online: 1, offline: 1, online_s: 0, offline_s: 0 },
+    ]);
+    await rollupServerUptimeForDay(new Date("2026-07-19T12:00:00Z"));
+    expect(writtenBatch().rows).toEqual([
+      { serverId: "carry", uptimePercent: 100, onlineMinutes: 4, offlineMinutes: 0, checkCount: 0 },
+      { serverId: "instant", uptimePercent: 50, onlineMinutes: 0, offlineMinutes: 0, checkCount: 2 },
+    ]);
+  });
+
+  it("bounds each write and counts only rows the database changed", async () => {
+    prismaMock.$queryRaw.mockResolvedValueOnce(Array.from({ length: 501 }, (_, index) => ({
+      serverId: String(index), online: 1, offline: 0, online_s: 60, offline_s: null,
+    })));
+    prismaMock.$executeRaw.mockResolvedValueOnce(2);
+    expect(await rollupServerUptimeForDay(new Date("2026-07-19T12:00:00Z"))).toEqual({ upserted: 3 });
+    expect(prismaMock.$executeRaw).toHaveBeenCalledTimes(2);
+    expect(writtenBatch().rows).toHaveLength(1);
   });
 
   it.each([["2025-03-09T05:00:00Z", 1380], ["2025-11-02T04:00:00Z", 1500]] as const)("uses both local midnights for the DST day starting %s", async (start, minutes) => {
@@ -60,9 +86,7 @@ describe("rollupServerUptimeForDay", () => {
       expect(dayCoverageMinutes(midnight, new Date("2026-01-01"))).toBe(minutes);
       prismaMock.$queryRaw.mockResolvedValueOnce([{ serverId: "s", online: 1, offline: 0, online_s: minutes * 60, offline_s: 0 }]);
       await rollup(midnight);
-      expect(prismaMock.serverUptimeSnapshot.upsert).toHaveBeenLastCalledWith(expect.objectContaining({
-        create: expect.objectContaining({ date: midnight, onlineMinutes: minutes, uptimePercent: 100 }),
-      }));
+      expect(writtenBatch()).toMatchObject({ date: midnight, rows: [{ onlineMinutes: minutes, uptimePercent: 100 }] });
     } finally {
       vi.unstubAllEnvs();
       vi.resetModules();
@@ -73,6 +97,11 @@ describe("rollupServerUptimeForDay", () => {
     prismaMock.$queryRaw.mockResolvedValueOnce([]);
     const result = await rollupServerUptimeForDay(new Date("2026-07-19T12:00:00Z"));
     expect(result.upserted).toBe(0);
-    expect(prismaMock.serverUptimeSnapshot.upsert).not.toHaveBeenCalled();
+    expect(prismaMock.$executeRaw).not.toHaveBeenCalled();
+  });
+
+  it("skips future days before reading any samples", async () => {
+    expect(await rollupServerUptimeForDay(new Date(Date.now() + 3 * 86_400_000))).toEqual({ upserted: 0 });
+    expect(prismaMock.$queryRaw).not.toHaveBeenCalled();
   });
 });
