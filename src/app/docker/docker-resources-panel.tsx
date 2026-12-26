@@ -47,7 +47,7 @@ export function DockerResourcesPanel(props: HostProps) {
   return <HostResources key={props.serverId || ""} {...props} />;
 }
 
-function HostResources({ serverId, serverLabel, canManage = true }: HostProps) {
+function useHostResources(serverId?: string) {
   const { t } = useI18n();
   const [activeType, setActiveType] = useState<ResourceType>("networks");
   const [name, setName] = useState("");
@@ -190,6 +190,21 @@ function HostResources({ serverId, serverLabel, canManage = true }: HostProps) {
       setBusyKey(null);
     }
   }
+  return {
+    resourceKind, inspectResource, busyKey, setDeleteError, setPendingDelete, fetchResources, loading,
+    error, loadError, networks, volumes, activeType, setActiveType, setDriver, name, setName, driver,
+    defaultDriver, createResource, pendingDelete, deleteError, confirmDeleteResource, detail, setDetail,
+  };
+}
+
+function HostResources({ serverId, serverLabel, canManage = true }: HostProps) {
+  const { t } = useI18n();
+  const {
+    resourceKind, inspectResource, busyKey, setDeleteError, setPendingDelete, fetchResources, loading,
+    error, loadError, networks, volumes, activeType, setActiveType, setDriver, name, setName, driver,
+    defaultDriver, createResource, pendingDelete, deleteError, confirmDeleteResource, detail, setDetail,
+  } = useHostResources(serverId);
+
   function renderList(
     type: ResourceType,
     items: Array<DockerNetwork | DockerVolume>,

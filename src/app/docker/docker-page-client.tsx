@@ -26,6 +26,69 @@ import { DockerDisruptionDialog, DockerRemovalDialog, DockerLogsDialog } from ".
 import { getContainerName } from "./docker-helpers";
 import { useDockerPage } from "./use-docker-page";
 
+function DockerDialogs({ docker }: { docker: ReturnType<typeof useDockerPage> }) {
+  const { t } = useI18n();
+  const {
+    pendingRemoval, dialogError, busyContainers, removeCancelButtonRef, closeRemovalDialog, confirmRemoval,
+    pendingDisruption, projectActionLoading, cancelDisruption, confirmDisruption, pendingProjectDown,
+    setPendingProjectDown, confirmProjectDown, projectStatus, setProjectStatus, logsId, containers,
+    logTail, fetchLogs, logs, logsCloseButtonRef, closeLogsDialog,
+  } = docker;
+  return (
+    <>
+      <DockerRemovalDialog
+        pendingRemoval={pendingRemoval} error={dialogError}
+        t={t}
+        busyContainers={busyContainers}
+        removeCancelButtonRef={removeCancelButtonRef}
+        closeRemovalDialog={closeRemovalDialog}
+        confirmRemoval={confirmRemoval}
+      />
+
+      <DockerDisruptionDialog
+        pending={pendingDisruption} error={dialogError}
+        t={t}
+        busy={pendingDisruption !== null && (pendingDisruption.kind === "container"
+          ? busyContainers.has(pendingDisruption.container.Id)
+          : projectActionLoading === `${pendingDisruption.project}:${pendingDisruption.action}`)}
+        onCancel={cancelDisruption}
+        onConfirm={confirmDisruption}
+      />
+
+      <ConfirmDialog
+        open={pendingProjectDown !== null} error={dialogError}
+        title={t("dockerPage.project.downTitle")}
+        description={t("dockerPage.project.downConfirm", { project: pendingProjectDown ?? "" })}
+        cancelLabel={t("common.cancel")}
+        confirmLabel={t("dockerPage.project.downConfirmBtn")}
+        onCancel={() => setPendingProjectDown(null)}
+        onConfirm={confirmProjectDown}
+        busy={pendingProjectDown !== null && projectActionLoading === `${pendingProjectDown}:down`}
+        closeOnBackdrop={false}
+      />
+
+      {projectStatus && (
+        <Dialog
+          open
+          size="xl"
+          title={`${projectStatus.project} · ${t("dockerPage.project.ps")}`}
+          closeLabel={t("common.close")}
+          onClose={() => setProjectStatus(null)}
+        >
+          <pre data-inset className="max-h-[65vh] overflow-auto p-3 font-mono text-xs">{projectStatus.output}</pre>
+        </Dialog>
+      )}
+      <DockerLogsDialog
+        logsId={logsId} name={containers.filter(c => c.Id === logsId).map(c => getContainerName(t, c))[0]} tail={logTail} fetchLogs={fetchLogs}
+        logs={logs}
+        t={t}
+        logsCloseButtonRef={logsCloseButtonRef}
+        closeLogsDialog={closeLogsDialog}
+      />
+    </>
+  );
+}
+
 export default function DockerPage({
   initialServers,
   canReadDeployments = false,
@@ -39,55 +102,13 @@ export default function DockerPage({
   noTargetReason?: "noLinux" | "noAccess";
 }) {
   const { t } = useI18n();
+  const docker = useDockerPage(initialServers, canManageHubHost);
   const {
-    containers,
-    loading,
-    setLoading,
-    error,
-    listFailed,
-    sshFailed,
-    clearError,
-    logsId,
-    logs,
-    busyContainers,
-    pendingDisruption,
-    requestContainerAction,
-    confirmDisruption,
-    cancelDisruption,
-    projectActionLoading,
-    projectStatus,
-    setProjectStatus,
-    dialogError,
-    logTail,
-    stats,
-    statsAutoRefresh,
-    setStatsAutoRefresh,
-    pendingRemoval,
-    pendingProjectDown,
-    setPendingProjectDown,
-    refreshIntervalSeconds,
-    dockerScope,
-    invalidTarget,
-    serverList,
-    selectedServerId,
-    setSelectedServerId,
-    closeRemovalDialog,
-    closeLogsDialog,
-    removeCancelButtonRef,
-    logsCloseButtonRef,
-    grouped,
-    ungrouped,
-    fetchContainers,
-    handleAction,
-    requestRemoval,
-    confirmRemoval,
-    handleProjectAction,
-    confirmProjectDown,
-    fetchLogs,
-    fetchStats,
-    runningContainers,
-    projectCount,
-  } = useDockerPage(initialServers, canManageHubHost);
+    containers, loading, setLoading, error, listFailed, sshFailed, clearError, busyContainers, requestContainerAction,
+    projectActionLoading, stats, statsAutoRefresh, setStatsAutoRefresh, refreshIntervalSeconds, dockerScope,
+    invalidTarget, serverList, selectedServerId, setSelectedServerId, grouped, ungrouped, fetchContainers,
+    handleAction, requestRemoval, handleProjectAction, fetchLogs, fetchStats, runningContainers, projectCount,
+  } = docker;
 
   const refreshLabel = getRefreshIntervalLabel(refreshIntervalSeconds, t);
   const defaultSocket = t("dockerPage.scope.defaultSocket");
@@ -225,55 +246,7 @@ export default function DockerPage({
         </div>
       ) : null}
 
-      <DockerRemovalDialog
-        pendingRemoval={pendingRemoval} error={dialogError}
-        t={t}
-        busyContainers={busyContainers}
-        removeCancelButtonRef={removeCancelButtonRef}
-        closeRemovalDialog={closeRemovalDialog}
-        confirmRemoval={confirmRemoval}
-      />
-
-      <DockerDisruptionDialog
-        pending={pendingDisruption} error={dialogError}
-        t={t}
-        busy={pendingDisruption !== null && (pendingDisruption.kind === "container"
-          ? busyContainers.has(pendingDisruption.container.Id)
-          : projectActionLoading === `${pendingDisruption.project}:${pendingDisruption.action}`)}
-        onCancel={cancelDisruption}
-        onConfirm={confirmDisruption}
-      />
-
-      <ConfirmDialog
-        open={pendingProjectDown !== null} error={dialogError}
-        title={t("dockerPage.project.downTitle")}
-        description={t("dockerPage.project.downConfirm", { project: pendingProjectDown ?? "" })}
-        cancelLabel={t("common.cancel")}
-        confirmLabel={t("dockerPage.project.downConfirmBtn")}
-        onCancel={() => setPendingProjectDown(null)}
-        onConfirm={confirmProjectDown}
-        busy={pendingProjectDown !== null && projectActionLoading === `${pendingProjectDown}:down`}
-        closeOnBackdrop={false}
-      />
-
-      {projectStatus && (
-        <Dialog
-          open
-          size="xl"
-          title={`${projectStatus.project} · ${t("dockerPage.project.ps")}`}
-          closeLabel={t("common.close")}
-          onClose={() => setProjectStatus(null)}
-        >
-          <pre data-inset className="max-h-[65vh] overflow-auto p-3 font-mono text-xs">{projectStatus.output}</pre>
-        </Dialog>
-      )}
-      <DockerLogsDialog
-        logsId={logsId} name={containers.filter(c => c.Id === logsId).map(c => getContainerName(t, c))[0]} tail={logTail} fetchLogs={fetchLogs}
-        logs={logs}
-        t={t}
-        logsCloseButtonRef={logsCloseButtonRef}
-        closeLogsDialog={closeLogsDialog}
-      />
+      <DockerDialogs docker={docker} />
     </PageShell>
   );
 }
