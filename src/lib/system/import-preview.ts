@@ -138,7 +138,6 @@ export async function previewImport(
   const issues: ImportIssue[] = [];
   const applied = { servers: new Set<string>(), users: new Set<string>(), sshKeys: new Set<string>(), aiProviders: new Set<string>(),
     storageNodes: new Set<string>(), settings: new Set<string>() };
-  let totalRecords = 0;
 
   // The import refuses a package whose resources name customers it cannot find.
   if ((await findMissingTeamIds(prisma, t, options.overwriteExisting)).length > 0) warnings.push(W.missingCustomers);
@@ -147,47 +146,17 @@ export async function previewImport(
   if (await previewServerKeysMissing(t, options)) warnings.push(W.serverKeysMissing);
   if (await previewStorageServersMissing(t, options)) warnings.push(W.storageServersMissing);
 
-  // ── Roles ──
-  {
-    const r = await previewRoles(t, options);
-    summary[T.roles] = r;
-    totalRecords += r.create + r.update;
+  summary[T.roles] = await previewRoles(t, options);
+  summary[T.teams] = await previewTeams(t, options);
+  summary[T.identityTemplates] = await previewIdentityTemplates(t, options);
+  if (options.importUsers) {
+    summary[T.users] = await previewUsers(t, options, applied.users);
+  } else {
+    summary[T.users] = { create: 0, update: 0, skip: t.users.length };
+    warnings.push(W.usersSkipped);
   }
-
-  // ── Customers and identity templates ──
-  for (const [label, r] of [
-    [T.teams, await previewTeams(t, options)],
-    [T.identityTemplates, await previewIdentityTemplates(t, options)],
-  ] as const) {
-    summary[label] = r;
-    totalRecords += r.create + r.update;
-  }
-
-  // ── Users ──
-  {
-    if (options.importUsers) {
-      const r = await previewUsers(t, options, applied.users);
-      summary[T.users] = r;
-      totalRecords += r.create + r.update;
-    } else {
-      summary[T.users] = { create: 0, update: 0, skip: t.users.length };
-      warnings.push(W.usersSkipped);
-    }
-  }
-
-  // ── UserRoles ──
-  {
-    const r = await previewUserRoles(t, options);
-    summary[T.userRoles] = r;
-    totalRecords += r.create;
-  }
-
-  // ── Customer memberships ──
-  {
-    const r = await previewTeamMembers(t, options);
-    summary[T.teamMembers] = r;
-    totalRecords += r.create + r.update;
-  }
+  summary[T.userRoles] = await previewUserRoles(t, options);
+  summary[T.teamMembers] = await previewTeamMembers(t, options);
 
   // ── Administrators ── The import rolls back when no administrator could
   // sign in afterwards (a restored second factor sealed under another
@@ -196,114 +165,35 @@ export async function previewImport(
     issues.push({ table: "users", id: "admin", reason: "backend.user.cannotRemoveLastAdmin", blocking: true });
   }
 
-  // ── SshKeys ──
-  {
-    const r = await previewSshKeys(t, options, issues, applied.sshKeys);
-    summary[T.sshKeys] = r;
-    totalRecords += r.create + r.update;
-  }
+  summary[T.sshKeys] = await previewSshKeys(t, options, issues, applied.sshKeys);
+  summary[T.servers] = await previewServers(t, options, issues, applied.servers);
+  summary[T.serverAccess] = await previewUserServerAccess(t, options);
+  summary[T.storageNodes] = await previewStorageNodes(t, options, issues, applied.storageNodes);
+  summary[T.storageAccess] = await previewUserStorageAccess(t, options, issues);
 
-  // ── Servers ──
-  {
-    const r = await previewServers(t, options, issues, applied.servers);
-    summary[T.servers] = r;
-    totalRecords += r.create + r.update;
-  }
+  summary[T.commandTemplates] = await previewCommandTemplates(t, options, issues);
+  summary[T.quickServices] = await previewQuickServices(t, options);
+  summary[T.playbooks] = await previewPlaybooks(t, options, issues);
+  summary[T.alertRules] = await previewAlertRules(t, options, file.exportMode, issues);
 
-  // ── Per-server permissions ──
-  {
-    const r = await previewUserServerAccess(t, options);
-    summary[T.serverAccess] = r;
-    totalRecords += r.create + r.update;
-  }
-
-  // ── StorageNodes ──
-  {
-    const r = await previewStorageNodes(t, options, issues, applied.storageNodes);
-    summary[T.storageNodes] = r;
-    totalRecords += r.create + r.update;
-  }
-
-  // ── UserStorageAccess ──
-  {
-    const r = await previewUserStorageAccess(t, options, issues);
-    summary[T.storageAccess] = r;
-    totalRecords += r.create + r.update;
-  }
-
-  // ── CommandTemplates ──
-  {
-    const r = await previewCommandTemplates(t, options, issues);
-    summary[T.commandTemplates] = r;
-    totalRecords += r.create + r.update;
-  }
-
-  // ── QuickServices ──
-  {
-    const r = await previewQuickServices(t, options);
-    summary[T.quickServices] = r;
-    totalRecords += r.create + r.update;
-  }
-
-  // ── Playbooks ──
-  {
-    const r = await previewPlaybooks(t, options, issues);
-    summary[T.playbooks] = r;
-    totalRecords += r.create + r.update;
-  }
-
-  // ── AlertRules ──
-  {
-    const r = await previewAlertRules(t, options, file.exportMode, issues);
-    summary[T.alertRules] = r;
-    totalRecords += r.create + r.update;
-  }
-
-  // ── Settings ──
-  {
-    if (options.importSettings) {
-      const r = await previewSettings(t, options, file.exportMode, issues, applied.settings);
-      summary[T.settings] = r;
-      totalRecords += r.create + r.update;
-      // The same Turnstile preflight the settings page and the import run: a
-      // secret Cloudflare rejects would refuse every password login.
-      const turnstile = await plannedTurnstileSettings(prisma, t.settings, options, file.exportMode);
-      if (turnstile && await turnstileConfigRejected(turnstile)) {
-        issues.push({ table: "settings", id: TURNSTILE_SECRET_KEY_SETTING, reason: "backend.settings.turnstileSecretRejected", blocking: true });
-      }
-    } else {
-      summary[T.settings] = { create: 0, update: 0, skip: t.settings.length };
-      warnings.push(W.settingsSkipped);
+  if (options.importSettings) {
+    summary[T.settings] = await previewSettings(t, options, file.exportMode, issues, applied.settings);
+    // The same Turnstile preflight the settings page and the import run: a
+    // secret Cloudflare rejects would refuse every password login.
+    const turnstile = await plannedTurnstileSettings(prisma, t.settings, options, file.exportMode);
+    if (turnstile && await turnstileConfigRejected(turnstile)) {
+      issues.push({ table: "settings", id: TURNSTILE_SECRET_KEY_SETTING, reason: "backend.settings.turnstileSecretRejected", blocking: true });
     }
+  } else {
+    summary[T.settings] = { create: 0, update: 0, skip: t.settings.length };
+    warnings.push(W.settingsSkipped);
   }
-
-  // ── ApprovalPolicyOverrides ──
   if ((t.approvalPolicyOverrides ?? []).length > 0) {
-    const r = await previewApprovalPolicyOverrides(t, options, issues);
-    summary[T.approvalPolicyOverrides] = r;
-    totalRecords += r.create + r.update;
+    summary[T.approvalPolicyOverrides] = await previewApprovalPolicyOverrides(t, options, issues);
   }
-
-  // ── AiProviders ──
-  {
-    const r = await previewAiProviders(t, options, issues, applied.aiProviders);
-    summary[T.aiProviders] = r;
-    totalRecords += r.create + r.update;
-  }
-
-  // ── Announcements ──
-  {
-    const r = await previewAnnouncements(t, options, issues);
-    summary[T.announcements] = r;
-    totalRecords += r.create + r.update;
-  }
-
-  // ── Snippets ──
-  {
-    const r = await previewSnippets(t, options);
-    summary[T.snippets] = r;
-    totalRecords += r.create + r.update;
-  }
+  summary[T.aiProviders] = await previewAiProviders(t, options, issues, applied.aiProviders);
+  summary[T.announcements] = await previewAnnouncements(t, options, issues);
+  summary[T.snippets] = await previewSnippets(t, options);
 
   // 安全警告 — only show for standard mode (full mode includes secrets)
   const isFullMode = file.exportMode === "full";
@@ -343,7 +233,11 @@ export async function previewImport(
       counts.skip += counts.create + counts.update;
       counts.create = counts.update = 0;
     }
-    totalRecords = 0;
   }
+  // User-role memberships are insert-only. A blocked preview has already converted all writes to skips.
+  const totalRecords = Object.entries(summary).reduce(
+    (total, [table, counts]) => total + counts.create + (table === T.userRoles ? 0 : counts.update),
+    0,
+  );
   return { summary, warnings, totalRecords, ...(issues.length ? { issues } : {}) };
 }
