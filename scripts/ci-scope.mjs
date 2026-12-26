@@ -12,25 +12,35 @@ import { pathToFileURL } from "node:url";
 
 export const DOCUMENT = /^(docs\/|LICENSE$)|\.md$/;
 const WORKFLOW = /^\.github\/workflows\//;
+const PIPELINE = /^(?:\.github\/workflows\/ci\.yml|scripts\/(?:ci-scope|ci-gate|run-browser-groups)\.mjs|e2e\/groups\.json)$/;
 const AGENT = /^agent-files\//;
-const IMAGE = /^(Dockerfile|\.dockerignore|docker|package(-lock)?\.json$|prisma(\/|\.config\.ts$)|deploy\/check-upgrade-migrations\.mjs$|scripts\/(docker-smoke|release-migrate|seal-stored-secrets|check-app-ready|check-ssh-gateway|(backup|restore)\.mjs$|lib\/[\w-]+\.mjs$))/;
 const PACKAGES = /^package(-lock)?\.json$/;
+const IMAGE_INPUTS = [
+  PACKAGES,
+  /^(Dockerfile|\.dockerignore|docker|prisma(\/|\.config\.ts$)|next\.config\.ts$)/,
+  /^deploy\/(check-upgrade-migrations|runtime-assets)\.mjs$/,
+  /^scripts\/(docker-smoke|release-migrate|check-app-ready|check-ssh-gateway|backup|restore|run-tool|lib\/[\w-]+)\.mjs$/,
+  /^scripts\/(patch-minimatch-legacy|run-with-build-memory|guard-live-next-build)\.mjs$/,
+  /^scripts\/(seal-stored-secrets|upload-recovery(-backup)?|reset-password|reset-2fa|admin-consistency-check)\.ts$/,
+  /^src\/(server|worker|ssh-ws-proxy)\.ts$/,
+];
 
 const pages = (browser) => ({ name: `pages, ${browser}`, browser, groups: "public authenticated" });
 const site = (browser) => ({ name: `site, ${browser}`, browser, groups: "ui" });
-const chromium = (name, groups, shard) => ({ name, browser: "chromium", groups, ...(shard && { shard }) });
+const chromium = (name, groups) => ({ name, browser: "chromium", groups });
 
 /**
  * The browser jobs: every page and journey on Chromium, and in a full run the pages on the other two engines. The groups
  * (e2e/groups.json) are cut so that no job has more than about four minutes of tests: move a spec when one has.
  */
-function browserJobs({ full, nightly }) {
+export function browserJobs({ full, nightly }) {
   return [
-    pages("chromium"), site("chromium"),
-    chromium("layout 1/2", "layout", "1/2"), chromium("layout 2/2", "layout", "2/2"),
-    chromium("journeys 1", "journeys-1"), chromium("journeys 2", "journeys-2"), chromium("journeys 3", "journeys-3"),
-    ...(full ? ["firefox", "webkit"].flatMap((browser) => [pages(browser), site(browser)]) : []),
     ...(nightly ? [chromium("every page and view", "matrix")] : []),
+    ...(full ? [site("webkit"), site("firefox")] : []),
+    chromium("journeys 3", "journeys-3"), chromium("journeys 2", "journeys-2"), chromium("journeys 1", "journeys-1"),
+    site("chromium"), chromium("layout", "layout"),
+    ...(full ? [pages("webkit"), pages("firefox")] : []),
+    pages("chromium"),
   ];
 }
 
@@ -39,7 +49,7 @@ function browserJobs({ full, nightly }) {
  * @param {{ byHand: boolean, nightly: boolean, verified: boolean, released: boolean, files: string[] | null }} run
  */
 export function scopeOf({ byHand, nightly, verified, released, files }) {
-  const full = nightly || byHand || !released || files === null;
+  const full = nightly || byHand || !released || files === null || files.some(file => PIPELINE.test(file));
   const touches = (pattern) => full || files.some((file) => pattern.test(file) || WORKFLOW.test(file));
   const code = full || files.some((file) => !DOCUMENT.test(file) && !AGENT.test(file));
   const run = !verified;
@@ -47,7 +57,7 @@ export function scopeOf({ byHand, nightly, verified, released, files }) {
     run,
     code: run && code,
     agent: run && touches(AGENT),
-    image: run && touches(IMAGE),
+    image: run && IMAGE_INPUTS.some(touches),
     packages: run && touches(PACKAGES),
     full: run && full,
     nightly: run && nightly,
@@ -71,8 +81,8 @@ async function main() {
 
   const { version } = JSON.parse(readFileSync("package.json", "utf8"));
   const verified = event === "push" && ref === "refs/heads/main" && await orElse(false, async () => {
-    const { workflow_runs: runs } = await ask(`actions/workflows/ci.yml/runs?head_sha=${sha}&status=success`);
-    return runs.some((run) => String(run.id) !== runId);
+    const { workflow_runs: runs } = await ask(`actions/workflows/ci.yml/runs?head_sha=${sha}&event=push&status=success`);
+    return runs.some((run) => String(run.id) !== runId && run.head_branch === `gate/${sha.slice(0, 12)}`);
   });
   const released = await orElse(false, async () => (await ask(`git/ref/tags/v${version}`)) !== null);
   // A comparison lists at most 300 files.

@@ -29,8 +29,13 @@ const nextConfig: NextConfig = {
   },
   // Next asks for it beside a `webpack` setting: `next dev` and `build:turbopack` do without that one.
   turbopack: {},
-  // The build checks the application, not its tests (see the file).
-  typescript: { tsconfigPath: "tsconfig.build.json" },
+  // Only the disposable browser and DAST copies on Actions reuse the same commit's mandatory Next build type gate.
+  typescript: {
+    tsconfigPath: "tsconfig.build.json",
+    ignoreBuildErrors: process.env.GITHUB_ACTIONS === "true"
+      && (process.env.GITHUB_JOB === "browser" || process.env.GITHUB_JOB === "dast-baseline")
+      && process.env.VCONTROLHUB_CI_BROWSER_BUILD === "1",
+  },
   // Do not announce the framework in every response ("X-Powered-By: Next.js").
   poweredByHeader: false,
   // Disable streaming metadata for this SSR-heavy admin console

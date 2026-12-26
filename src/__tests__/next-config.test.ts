@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import nextConfig from "../../next.config";
 import { CHAT_REQUEST_MAX_BODY_BYTES } from "@/lib/ai/schema";
@@ -12,6 +12,27 @@ import { MAX_CHUNK_SIZE, MAX_IMAGE_UPLOAD_BYTES } from "@/lib/upload/types";
 const require = createRequire(import.meta.url);
 
 describe("Next.js production config", () => {
+  it("only omits the duplicate type pass in disposable browser and DAST builds on Actions", async () => {
+    async function skipTypes(job: string, actions: string, disposable: string) {
+      vi.stubEnv("GITHUB_JOB", job);
+      vi.stubEnv("GITHUB_ACTIONS", actions);
+      vi.stubEnv("VCONTROLHUB_CI_BROWSER_BUILD", disposable);
+      vi.resetModules();
+      return (await import("../../next.config")).default.typescript?.ignoreBuildErrors;
+    }
+    try {
+      for (const job of ["build", "windows", "release", "docker", ""]) expect(await skipTypes(job, "true", "1")).toBe(false);
+      for (const job of ["browser", "dast-baseline"]) {
+        expect(await skipTypes(job, "false", "1")).toBe(false);
+        expect(await skipTypes(job, "true", "")).toBe(false);
+        expect(await skipTypes(job, "true", "1")).toBe(true);
+      }
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
+  });
+
   it("does not enable standalone output while the custom server owns production startup", () => {
     expect(nextConfig).not.toHaveProperty("output", "standalone");
   });

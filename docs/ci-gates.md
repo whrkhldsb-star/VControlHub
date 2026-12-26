@@ -22,13 +22,14 @@ checked and ends after a few seconds.
 | `checks` (`npm run check:static`: layers, permissions, texts, documents, generated files; then types and lint), `unit-tests` (four runners) | every change: some tests read documents, others the Agent's sources |
 | `build`, `pg-integration`, `browser` on Chromium (pages, site, layout, journeys) | a change to anything but documents and the Agent |
 | `go-agent`, `pg-integration` | `agent-files/` |
-| `docker` | the image, the packages, the migrations |
-| `browser` on Firefox and WebKit, `windows`, `unit-tests-windows`, `dast-baseline` | every night, and a version that is not released yet |
+| `docker` | the image, its install and runtime scripts, the packages, the migrations |
+| `browser` on Firefox and WebKit, `windows`, `unit-tests-windows`, `dast-baseline` | every night, by hand, a change to the CI pipeline or browser groups, an incomplete change list, and a version that is not released yet |
 | `coverage`, every page in every size and theme, `turbopack-smoke`, `known-vulnerabilities` | every night (02:23 UTC), and by hand: `gh workflow run ci.yml -f nightly=true` |
 
 All jobs of a run start together, so one run tells everything that is wrong. The job `CI` waits
 for all of them and is the one check `main` asks for. Keep a suite that takes more than a few
-minutes in a job of its own, and name every new job under the `needs` of `CI`.
+minutes in a job of its own. Add every new job to both the `needs` of `CI` and the required jobs
+in `scripts/ci-gate.mjs`. The gate rejects a missing or skipped required job and incomplete scope outputs.
 
 `known-vulnerabilities` looks through the production packages (`npm audit`) and the native Agent,
 standard library included (`govulncheck`), and keeps one GitHub issue about what it finds: a
@@ -223,6 +224,12 @@ JSON
 | A response header set in `src/proxy.ts` | Next keeps the proxy's value and drops the route's own for the same name, so a policy set there replaces what the route chose (this is how the `sandbox` policy on user files was lost) |
 
 ## E2E / DAST build strategy
+
+The independent `build` job checks the production application including generated route types.
+`checks` also type-checks the tests and scripts. Only the disposable browser and DAST build steps
+on Actions omit the repeated Next type pass. The final gate requires both checks for these runs.
+Layout tests share one build and database with two Playwright workers using separate browser contexts.
+Journeys that write to the database keep their isolated jobs and one Playwright worker per job.
 
 E2E and DAST jobs **build in their own runner** (not via cross-job `.next`
 artifacts). Rationale, in order of importance:

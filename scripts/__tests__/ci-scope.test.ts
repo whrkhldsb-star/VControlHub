@@ -12,7 +12,8 @@ describe("what a CI run checks", () => {
   it("runs the code's checks for code, on Chromium alone", () => {
     const scope = change(["src/lib/files/service.ts", "docs/ci-gates.md"]);
     expect(scope).toMatchObject({ run: true, code: true, agent: false, image: false, packages: false, full: false });
-    expect(browsers(scope)).toEqual(["pages, chromium", "site, chromium", "layout 1/2", "layout 2/2", "journeys 1", "journeys 2", "journeys 3"]);
+    expect(browsers(scope).sort()).toEqual(["journeys 1", "journeys 2", "journeys 3", "layout", "pages, chromium", "site, chromium"]);
+    expect(scope.browsers.find(job => job.name === "layout")).toEqual({ name: "layout", browser: "chromium", groups: "layout" });
   });
 
   it("leaves the build, the database and the browsers out for documents", () => {
@@ -30,15 +31,19 @@ describe("what a CI run checks", () => {
   });
 
   it("builds the image when a file changed that is copied into it", () => {
-    const copied = [...readFileSync(join(__dirname, "../../Dockerfile"), "utf8").matchAll(/^COPY --from=builder (.+) \S+$/gm)].flatMap(([, files]) => files!.split(" "))
+    const copied = [...readFileSync(join(__dirname, "../../Dockerfile"), "utf8").matchAll(/^COPY (.+) \S+$/gm)]
+      .flatMap(([, files]) => files!.split(/\s+/)).filter(file => !file.startsWith("--") && file !== ".")
       .map((file) => file.replace("/app/", "")).filter((file) => !/^(\.next|dist|node_modules|public|src\/generated)(\/|$)/.test(file))
       .flatMap((file) => file.includes("*") ? globSync(file, { cwd: join(__dirname, "../..") }).map((one) => one.replaceAll("\\", "/")) : [file]);
     expect(copied.length).toBeGreaterThan(10);
+    expect(copied).toContain("scripts/patch-minimatch-legacy.mjs");
     expect(copied.filter((file) => !change([file === "prisma/migrations" ? "prisma/migrations/x/migration.sql" : file]).image)).toEqual([]);
   });
 
   it("checks every part of the pipeline when the pipeline itself changed", () => {
-    expect(change([".github/workflows/ci.yml"])).toMatchObject({ code: true, agent: true, image: true, packages: true, full: false });
+    for (const file of [".github/workflows/ci.yml", "scripts/ci-scope.mjs", "scripts/ci-gate.mjs", "scripts/run-browser-groups.mjs", "e2e/groups.json"]) {
+      expect(change([file])).toMatchObject({ code: true, agent: true, image: true, packages: true, full: true });
+    }
   });
 
   it("runs everything for a version that is not released yet, at night, by hand, and when the change is not known", () => {
@@ -59,17 +64,48 @@ describe("the CI check that main asks for", () => {
   const workflow = (name: string) => load(readFileSync(join(__dirname, "../../.github/workflows", name), "utf8")) as { jobs: Record<string, { name?: string; if?: string; needs?: string[]; steps: Array<{ name?: string; run?: string; shell?: string }> }> };
   const { jobs } = workflow("ci.yml");
 
-  it("is red when nothing said what the commit needs, although every job was left out", () => {
-    const results = (scope: object, others: Record<string, string> = {}) => ({
-      scope: { result: "success", ...scope },
-      ...Object.fromEntries(Object.keys(jobs).filter((job) => job !== "scope" && job !== "ci").map((job) => [job, { result: others[job] ?? "skipped" }])),
-    });
-    expect(notPassed(results({ outputs: {} }))).toEqual(["scope, which did not say what this commit needs"]);
-    expect(notPassed(results({ outputs: { run: "true" } }))).toEqual(["checks", "unit-tests"]);
-    expect(notPassed(results({ outputs: { run: "true" } }, { checks: "success", "unit-tests": "success", browser: "failure", docker: "cancelled" }))).toEqual(["docker", "browser"]);
-    expect(notPassed(results({ outputs: { run: "true" } }, { checks: "success", "unit-tests": "success" }))).toEqual([]);
-    expect(notPassed(results({ outputs: { run: "false" } }))).toEqual([]);
-    expect(notPassed(results({ result: "failure", outputs: {} }))).toContain("scope");
+  function results(scope: ReturnType<typeof change>, passed: string[]) {
+    const outputs = Object.fromEntries(Object.entries(scope).map(([key, value]) => [key, JSON.stringify(value)]));
+    return {
+      scope: { result: "success", outputs },
+      ...Object.fromEntries(Object.keys(jobs).filter(job => job !== "scope" && job !== "ci")
+        .map(job => [job, { result: passed.includes(job) ? "success" : "skipped" }])),
+    };
+  }
+
+  it("rejects incomplete scope outputs, a truncated browser matrix and unexpected failures", () => {
+    const docs = results(change(["README.md"]), ["checks", "unit-tests"]);
+    expect(notPassed(docs)).toEqual([]);
+    expect(notPassed({ ...docs, scope: { result: "success", outputs: {} } })).toHaveLength(1);
+    expect(notPassed({ ...docs, scope: { result: "failure" } })).toContain("scope");
+    expect(notPassed({ ...docs, browser: { result: "failure" }, docker: { result: "cancelled" } })).toEqual(["docker", "browser"]);
+    delete docs.scope.outputs.code;
+    expect(notPassed(docs)).toHaveLength(1);
+    const full = results(change(null), Object.keys(jobs));
+    full.scope.outputs.browsers = "[]";
+    expect(notPassed(full)).toHaveLength(1);
+  });
+
+  it("allows skipping only jobs outside the scope, including when an expected result disappears", () => {
+    const basic = ["checks", "unit-tests"];
+    const app = [...basic, "build", "browser", "pg-integration"];
+    const full = [...app, "go-agent", "docker", "windows", "unit-tests-windows", "dast-baseline"];
+    const verify = (scope: ReturnType<typeof change>, passed: string[]) => {
+      const needs = results(scope, passed);
+      expect(notPassed(needs)).toEqual([]);
+      for (const job of passed) {
+        expect(notPassed({ ...needs, [job]: { result: "skipped" } })).toEqual([job]);
+        expect(notPassed(Object.fromEntries(Object.entries(needs).filter(([key]) => key !== job)))).toEqual([job]);
+      }
+    };
+    verify(change(null, { verified: true }), []);
+    verify(change(["README.md"]), basic);
+    verify(change(["agent-files/main.go"]), [...basic, "go-agent", "pg-integration"]);
+    verify(change(["src/lib/files/service.ts"]), app);
+    verify(change(["src/server.ts"]), [...app, "docker"]);
+    verify(change(["prisma/schema.prisma"]), [...app, "docker"]);
+    verify(change(null), full);
+    verify(change(null, { nightly: true }), [...full, "coverage", "turbopack-smoke", "known-vulnerabilities"]);
   });
 
   it("loses no failure in a pipe", () => {

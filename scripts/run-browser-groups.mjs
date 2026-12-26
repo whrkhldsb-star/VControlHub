@@ -21,8 +21,8 @@ if (!names.length || unknown.length) {
 const playwright = createRequire(import.meta.url).resolve("@playwright/test/cli");
 const failed = names.filter((name) => {
   const specs = (name === "matrix" ? ["ui-site"] : groups[name]).map((spec) => `e2e/${spec}.spec.ts`);
-  // The pages of the site only read, so two may load at once. The journeys share one account and its settings.
-  const workers = name === "ui" || name === "matrix" ? 2 : 1;
+  // Layout widths use separate browser contexts on the same read-only fixture. Journeys change account settings.
+  const workers = ["ui", "matrix", "layout"].includes(name) ? 2 : 1;
   console.log(`\n== ${name}: ${specs.length} files`);
   const { status } = spawnSync(process.execPath, [playwright, "test", ...specs, `--workers=${workers}`, ...playwrightArgs], {
     stdio: "inherit",
