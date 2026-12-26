@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { openOrRefreshAlertIncident } from "../incidents";
-import { createAlertRule, ensureDefaultAlertRules, toggleAlertRule, updateAlertRule } from "../service";
+import { createAlertRule, ensureDefaultAlertRules, listAlertRuleOptions, toggleAlertRule, updateAlertRule } from "../service";
 import { verifiedRuleChannels } from "../channel-grants";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
@@ -49,6 +49,16 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("alert trans
       steps: [{ id: "notify", name: "notify", type: "send_notification", config: { recipientUserId: owner, subject: "alert", body: "alert" } }],
     } });
     await prisma.alertRule.create({ data: { ...config, id: ruleId, teamId, playbookIds: [playbookId, playbookId] } });
+  });
+
+  it("loads only permitted picker fields and customer records", async () => {
+    const options = await listAlertRuleOptions(all);
+    expect(options).toEqual({
+      servers: [{ id: serverId, name: serverId, teamId }],
+      playbooks: [{ id: playbookId, name: playbookId, teamId, enabled: expect.any(Boolean) }],
+    });
+    expect(await listAlertRuleOptions({ ...customer, permissions: ["server:read"] })).toEqual({ servers: options.servers, playbooks: [] });
+    expect(await listAlertRuleOptions({ ...admin, currentTeamId: defaultsTeam })).toEqual({ servers: [], playbooks: [] });
   });
 
   it("accepts only eligible on-call accounts when creating or editing a customer rule", async () => {

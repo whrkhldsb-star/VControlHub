@@ -36,13 +36,8 @@ vi.mock("@/lib/alert/service", () => ({
     createdAt: new Date("2026-01-01T00:00:00Z"),
   }]),
   listPlatformRulesBehind: vi.fn(async () => []),
+  listAlertRuleOptions: vi.fn(async () => ({ servers: [], playbooks: [] })),
   ensureDefaultAlertRules: vi.fn(async () => ({ created: 0, skipped: true })),
-}));
-vi.mock("@/lib/server/service", () => ({
-  listServerProfiles: vi.fn(async () => []),
-}));
-vi.mock("@/lib/playbook/service", () => ({
-  listPlaybooks: vi.fn(async () => []),
 }));
 vi.mock("@/lib/i18n/translations", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/i18n/translations")>();
@@ -425,7 +420,8 @@ describe("alert rules client", () => {
   });
 
   describe("a server a rule leaves out", () => {
-    const servers = [{ id: "s1", name: "web" }, { id: "s2", name: "build" }, { id: "s3", name: "db" }, { id: "s4", name: "mail" }];
+    const servers = [{ id: "s1", name: "web" }, { id: "s2", name: "build" }, { id: "s3", name: "db" }, { id: "s4", name: "mail" }]
+      .map(server => ({ ...server, teamId: "a" }));
     const rule = {
       id: "rule1", name: "CPU", metric: "cpu_usage", operator: "gte", threshold: 90, durationSeconds: 0, serverIds: [] as string[], excludedServerIds: [] as string[],
       notifyChannels: ["in_app", "email"], webhookConfigured: false, cooldownMinutes: 10, playbookIds: [], escalationMinutes: 30, onCallUserIds: [],
@@ -438,6 +434,20 @@ describe("alert rules client", () => {
     const page = (props: Partial<React.ComponentProps<typeof AlertRuleListClient>> = {}) =>
       render(wrap(<AlertRuleListClient header={header} defaultEscalationMinutes={30} rules={[rule]} servers={servers} canManage {...props} />));
     const answer = (rules: unknown[] = [rule]) => vi.mocked(api.get).mockImplementation(async (url) => String(url).startsWith("/api/alert-incidents") ? { incidents: [incident] } : { rules });
+
+    it.each(["a", null])("limits editor choices to the owner of an existing rule (%s)", async teamId => {
+      const user = userEvent.setup();
+      page({
+        rules: [{ ...rule, teamId }],
+        servers: [...servers, { id: "s5", name: "foreign-host", teamId: "b" }],
+        playbooks: ["a", "b"].map(id => ({ id, name: "playbook-" + id, teamId: id, enabled: true })),
+      });
+      await user.click(screen.getByRole("button", { name: "编辑" }));
+      expect(screen.getByRole("button", { name: "web" })).toBeVisible();
+      expect(screen.getByRole("button", { name: "playbook-a" })).toBeVisible();
+      expect(Boolean(screen.queryByRole("button", { name: "foreign-host" }))).toBe(teamId === null);
+      expect(Boolean(screen.queryByRole("button", { name: "playbook-b" }))).toBe(teamId === null);
+    });
 
     it("is named on the rule while there are few, and counted beyond that or where names may not be read", () => {
       const coverage = (excludedServerIds: string[], known = servers) => {

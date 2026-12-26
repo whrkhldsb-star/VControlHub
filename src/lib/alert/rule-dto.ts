@@ -8,6 +8,8 @@
  */
 export type AlertRuleDto = {
   id: string;
+  /** A platform rule can choose targets across customers. */
+  teamId?: string | null;
   name: string;
   metric: string;
   operator: string;
@@ -31,6 +33,7 @@ export type AlertRuleDto = {
 
 export type AlertRuleRow = {
   id: string;
+  teamId: string | null;
   name: string;
   metric: string;
   operator: string;
@@ -53,6 +56,7 @@ export type AlertRuleRow = {
 export function toAlertRuleDto(rule: AlertRuleRow): AlertRuleDto {
   return {
     id: rule.id,
+    teamId: rule.teamId,
     name: rule.name,
     metric: rule.metric,
     operator: rule.operator,

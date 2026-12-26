@@ -3,12 +3,10 @@ import { requireSession } from "@/lib/auth/require-session";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { isGlobalTeamManager } from "@/lib/auth/team-scope";
 import { hasAlertOnCallDuty } from "@/lib/alert/incidents";
-import { ensureDefaultAlertRules, listAlertRules, listPlatformRulesBehind } from "@/lib/alert/service";
+import { ensureDefaultAlertRules, listAlertRuleOptions, listAlertRules, listPlatformRulesBehind } from "@/lib/alert/service";
 import { defaultAlertEscalationMinutes } from "@/lib/alert/rule-defaults";
 import { toAlertRuleDto } from "@/lib/alert/rule-dto";
 import { firstSearchParam } from "@/lib/http/first-search-param";
-import { listServerProfiles } from "@/lib/server/service";
-import { listPlaybooks } from "@/lib/playbook/service";
 import { getServerLocale, t } from "@/lib/i18n/translations";
 import { withServerActionLocale } from "@/lib/i18n/server-locale";
 
@@ -44,36 +42,32 @@ export default async function AlertRulesPage({ searchParams }: AlertRulesPagePro
     await withServerActionLocale(() => ensureDefaultAlertRules(session));
   }
 
-  const [rules, servers, playbooks, defaultEscalationMinutes, platformRules] = canManage
+  const [rules, options, defaultEscalationMinutes, platformRules] = canManage
     ? await Promise.all([
         listAlertRules(session),
-        canReadServers ? listServerProfiles(session) : Promise.resolve([]),
-        canReadPlaybooks ? listPlaybooks(session) : Promise.resolve([]),
+        listAlertRuleOptions(session),
         defaultAlertEscalationMinutes(),
         listPlatformRulesBehind(session),
       ])
-    : [[], [], [], 0, []];
+    : [[], { servers: [], playbooks: [] }, 0, []];
 
   // The same shape the API answers with, so that a list refreshed from the API is the list rendered here.
   const serialized = rules.map(toAlertRuleDto);
 
-  const serverOptions = servers.map((s) => ({ id: s.id, name: s.name }));
-  const playbookOptions = playbooks.map((p) => ({ id: p.id, name: p.name, enabled: p.enabled }));
-
   return (
     <PageShell>
       <AlertRuleListClient
-        key={focusIncidentId ?? "list"}
+        key={JSON.stringify([session.userId, session.currentTeamId, canManage, canReadServers, canReadPlaybooks, focusIncidentId])}
         header={{
           eyebrow: t("alertRulesPage.eyebrow", locale),
           title: t("alertRulesPage.title", locale),
           description: t(canManage ? "alertRulesPage.desc" : "alertRulesPage.onCall.desc", locale),
         }}
         rules={serialized}
-        servers={serverOptions}
+        servers={options.servers}
         platformRules={platformRules.map(toAlertRuleDto)}
         defaultEscalationMinutes={defaultEscalationMinutes}
-        playbooks={playbookOptions}
+        playbooks={options.playbooks}
         canManage={canManage}
         onCallOnly={onCallOnly}
         canUsePlatformChannels={isGlobalTeamManager(session)}

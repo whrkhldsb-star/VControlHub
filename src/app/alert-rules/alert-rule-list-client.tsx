@@ -146,8 +146,8 @@ export function AlertRuleListClient({
           <Card title={editingRule ? `${t("alertRulesPage.editForm.title")}: ${editingRule.name}` : t("alertRulesPage.createForm.title")} padding="lg">
             <CreateRuleForm
               key={editingRule?.id ?? "new"}
-              servers={servers}
-              playbooks={playbooks}
+              servers={editingRule?.teamId ? servers.filter(server => server.teamId === editingRule.teamId) : servers}
+              playbooks={editingRule?.teamId ? playbooks.filter(book => book.teamId === editingRule.teamId) : playbooks}
               initialRule={editingRule ?? undefined}
               defaultEscalationMinutes={defaultEscalationMinutes}
               canUsePlatformChannels={canUsePlatformChannels}

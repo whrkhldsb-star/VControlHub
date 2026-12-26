@@ -15,8 +15,8 @@ export type TestDelivery = {
 /** A test send as the page shows it: each channel's answer, and what they amounted to as the API decided. */
 export type TestResult = { ruleName: string; deliveries: TestDelivery[]; outcome: AlertRuleTestOutcome };
 
-export type ServerOption = { id: string; name: string };
-export type PlaybookOption = { id: string; name: string; enabled: boolean };
+export type ServerOption = { id: string; name: string; teamId: string | null };
+export type PlaybookOption = { id: string; name: string; teamId: string | null; enabled: boolean };
 
 export function metricLabel(t: (key: string, vars?: Record<string, string | number>) => string, metric: string): string {
   return labelOr(t, `alertRulesPage.metric.${metric}`, metric);

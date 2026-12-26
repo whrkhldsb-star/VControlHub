@@ -120,7 +120,8 @@ describe("CreateRuleForm", () => {
   });
 
   describe("servers a rule leaves out", () => {
-    const servers = [{ id: "s1", name: "web" }, { id: "s2", name: "build" }, { id: "s3", name: "db" }];
+    const servers = [{ id: "s1", name: "web" }, { id: "s2", name: "build" }, { id: "s3", name: "db" }]
+      .map(server => ({ ...server, teamId: "a" }));
     const saved = () => vi.mocked(api.patch).mock.calls.at(-1)?.[1];
 
     it("leaves one out of a rule for all of them, and takes it back", async () => {
