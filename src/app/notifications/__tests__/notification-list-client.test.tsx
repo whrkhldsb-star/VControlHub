@@ -61,6 +61,36 @@ describe("NotificationListClient", () => {
     expect(header.getByText("所有通知已读")).toBeInTheDocument();
   });
 
+  it.each(["markAllAsRead", "deleteRead"])("continues paging after %s without restoring the old page", async (action) => {
+    const user = userEvent.setup();
+    const oldPage = Promise.withResolvers<unknown>();
+    const older = { ...unreadNotification, id: "n_2", title: "更早的通知", isRead: action === "deleteRead" };
+    const fresh = action === "deleteRead" ? [] : [{ ...older, isRead: true }];
+    vi.mocked(api.get).mockReturnValueOnce(oldPage.promise).mockResolvedValue({ notifications: fresh, hasMore: false });
+    vi.mocked(api.patch).mockResolvedValue({ deleted: 1 });
+    render(<NotificationListClient initialNotifications={[unreadNotification]} initialHasMore initialUnreadCount={older.isRead ? 1 : 2} initialNow={INITIAL_NOW} />);
+
+    await user.click(screen.getByRole("button", { name: "加载更多" }));
+    if (action === "deleteRead") {
+      await user.click(screen.getByRole("button", { name: "清除已读" }));
+      await user.click(screen.getByRole("button", { name: "删除已读通知" }));
+    } else {
+      await user.click(screen.getByRole("button", { name: "全部标记已读" }));
+    }
+    await act(async () => { oldPage.resolve({ notifications: [older], hasMore: false }); });
+
+    if (action === "deleteRead") {
+      expect(screen.queryByText(older.title)).not.toBeInTheDocument();
+      expect(screen.getByText("1 条未读通知")).toBeInTheDocument();
+    } else {
+      expect(await screen.findByText(older.title)).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "标为已读" })).not.toBeInTheDocument();
+    }
+    const reads = vi.mocked(api.get).mock.calls;
+    expect(reads).toHaveLength(2);
+    expect(reads[1]?.[0]).toBe(reads[0]?.[0]);
+  });
+
   it("names the selected notification and sends no delete request on cancel", async () => {
     const user = userEvent.setup();
     render(<NotificationListClient initialNotifications={[unreadNotification]} initialUnreadCount={1} initialNow={INITIAL_NOW} />);

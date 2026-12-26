@@ -179,8 +179,8 @@ export function NotificationListClient({ initialNotifications, initialUnreadCoun
   const [info, setInfo] = useState<string | null>(null);
   const [confirmClearRead, setConfirmClearRead] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<NotificationItem | null>(null);
-  const { run: runClearRead, busyKey: clearingKey } = useAsyncAction();
-  const clearingRead = clearingKey !== null;
+  const { run: runBulk, busyKey } = useAsyncAction();
+  const bulkBusy = busyKey !== null;
   // The boundary belongs to the server page even when the last displayed row is deleted.
   const [cursor, setCursor] = useState(() => (initialHasMore ?? initialNotifications.length >= 50) ? initialNotifications.at(-1) : undefined);
   const hasMore = Boolean(cursor);
@@ -193,17 +193,14 @@ export function NotificationListClient({ initialNotifications, initialUnreadCoun
   const canManageAlerts = gate.can("notification:manage");
   const canManageSettings = gate.can("user:manage");
 
-  const messageFromError = (err: unknown, fallback: string) => (getErrorMessage(err, fallback));
-
-  const markAllRead = useCallback(async () => {
+  async function markAllRead() {
     setError(null);
-    try {
+    setInfo(null);
+    await runBulk("mark-all", async () => {
       await api.patch("/api/notifications", { action: "markAllAsRead" });
       setView((view) => ({ notifications: view.notifications.map((n) => ({ ...n, isRead: true })), unreadCount: 0 }));
-    } catch (err) {
-      setError(messageFromError(err, t("notificationsPage.error.markAllFailed")));
-    }
-  }, [t]);
+    }, { fallback: t("notificationsPage.error.markAllFailed"), onError: setError });
+  }
 
   const markOneRead = useCallback(async (id: string) => {
     setError(null);
@@ -219,7 +216,7 @@ export function NotificationListClient({ initialNotifications, initialUnreadCoun
         };
       });
     } catch (err) {
-      setError(messageFromError(err, t("notificationsPage.error.markOneFailed")));
+      setError(getErrorMessage(err, t("notificationsPage.error.markOneFailed")));
     }
   }, [t]);
 
@@ -256,11 +253,11 @@ export function NotificationListClient({ initialNotifications, initialUnreadCoun
   }
 
   /** Delete every read notification at once: they could only go one by one. Unread ones stay. */
-  const clearRead = useCallback(async () => {
+  async function clearRead() {
     setError(null);
     setInfo(null);
     // A refusal is said on the page; the dialog closes either way.
-    await runClearRead("clear-read", async () => {
+    await runBulk("clear-read", async () => {
       const result = await api.patch<{ deleted?: number }>("/api/notifications", { action: "deleteRead" });
       setView((view) => ({ ...view, notifications: view.notifications.filter((n) => !n.isRead) }));
       setInfo(t("notificationsPage.clearRead.done", { count: result?.deleted ?? 0 }));
@@ -272,13 +269,14 @@ export function NotificationListClient({ initialNotifications, initialUnreadCoun
         setConfirmClearRead(false);
       },
     });
-  }, [runClearRead, t]);
+  }
 
   // When deletion empties the page, continue from the last server cursor even if its row is gone.
   const next = requested ?? (notifications.length === 0 && !error ? cursor : undefined);
   const query = next && new URLSearchParams({ limit: "50", cursorCreatedAt: next.createdAt, cursorId: next.id });
   const { loading: loadingMore } = useApiResource({
-    key: query?.toString() ?? null,
+    // Bulk writes also affect unloaded rows. Cancel the old read and resume from the same cursor afterwards.
+    key: bulkBusy ? null : query?.toString() ?? null,
     fetcher: (signal) => api.get<{ notifications: NotificationItem[]; hasMore: boolean }>(`/api/notifications?${query}`, { signal }),
     onSuccess: (data) => {
       setRequested(undefined);
@@ -291,7 +289,7 @@ export function NotificationListClient({ initialNotifications, initialUnreadCoun
     },
     onError: (err) => {
       setRequested(undefined);
-      setError(messageFromError(err, t("notificationsPage.error.loadMoreFailed")));
+      setError(getErrorMessage(err, t("notificationsPage.error.loadMoreFailed")));
     },
   });
 
@@ -330,13 +328,13 @@ export function NotificationListClient({ initialNotifications, initialUnreadCoun
         </ToggleChip>
         <div className="flex flex-wrap items-center gap-2">
           {unreadCount > 0 && (
-            <ActionButton size="sm" variant="ghost" onClick={markAllRead}>
+            <ActionButton size="sm" variant="ghost" onClick={markAllRead} loading={busyKey === "mark-all"} disabled={bulkBusy}>
               {t("notificationsPage.action.markAll")}
             </ActionButton>
           )}
           {/* Also when the read ones are further down: the server clears them all. */}
           {notifications.some((n) => n.isRead) || hasMore ? (
-            <ActionButton size="sm" variant="ghost" onClick={() => setConfirmClearRead(true)} className="hover:text-[var(--danger)]">
+            <ActionButton size="sm" variant="ghost" onClick={() => setConfirmClearRead(true)} disabled={bulkBusy} className="hover:text-[var(--danger)]">
               {t("notificationsPage.action.clearRead")}
             </ActionButton>
           ) : null}
@@ -358,8 +356,8 @@ export function NotificationListClient({ initialNotifications, initialUnreadCoun
         description={t("notificationsPage.clearRead.desc")}
         cancelLabel={t("common.cancel")}
         confirmLabel={t("notificationsPage.clearRead.confirm")}
-        busy={clearingRead}
-        onCancel={() => { if (!clearingRead) setConfirmClearRead(false); }}
+        busy={bulkBusy}
+        onCancel={() => { if (!bulkBusy) setConfirmClearRead(false); }}
         onConfirm={() => void clearRead()}
       />
       {unreadOnly && visible.length === 0 ? (
@@ -394,7 +392,7 @@ export function NotificationListClient({ initialNotifications, initialUnreadCoun
         <div className="flex justify-center pt-2">
           <ActionButton size="sm" variant="secondary"
             onClick={() => { setError(null); setRequested(cursor); }}
-            disabled={loadingMore}>
+            disabled={loadingMore || bulkBusy}>
             {loadingMore ? t("notificationsPage.loadingMore") : t("notificationsPage.loadMore")}
           </ActionButton>
         </div>
