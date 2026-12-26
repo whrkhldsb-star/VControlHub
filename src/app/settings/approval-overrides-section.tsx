@@ -40,25 +40,7 @@ export { matchPreviewServers, type PolicyPreviewServer } from "./approval-overri
  */
 const MAX_MODES: MaxAiAutomationMode[] = ["confirm", "auto", "full_auto"];
 
-/**
- * Layered approval & AI policy overrides, for platform administrators only.
- *
- * A rule targets a customer (`team:<id>`), a server policy tag (`tag:<t>`) or both (`team:<id>|tag:<t>`) and
- * sets any of the five policy fields; a field left empty inherits the platform default. Precedence per server:
- * customer + tag > tag > customer > platform, strictest-wins across the servers of one request. The page marks
- * every field a rule RELAXES below the platform default; the AI ceiling fields can only tighten (an AI ceiling
- * above the platform's has no effect, and critical actions in full auto can never be re-allowed), and a tag
- * rule never relaxes deployment approval. Saving an edit sends the version it started from: a rule changed
- * meanwhile is refused (409). The edit stays in the form, beside the values saved since, until the administrator
- * keeps it (the next save overwrites) or takes the latest values: the draft used to be thrown away.
- *
- * "Preview effective policy" asks the server which rules apply to chosen servers and what results; servers are
- * picked by name, customer or tag (the preview used to ask for raw server ids).
- */
-export function ApprovalOverridesSection({ serverOptions = [], savedSettings }: {
-  serverOptions?: PolicyPreviewServer[];
-  savedSettings?: Record<string, string>;
-} = {}) {
+function useOverrideEditor(savedSettings?: Record<string, string>) {
   const { t } = useI18n();
   const formId = useId();
   const overrides = useApprovalOverrides(savedSettings);
@@ -93,6 +75,184 @@ export function ApprovalOverridesSection({ serverOptions = [], savedSettings }: 
 
   const relaxed = draft && platform ? draftRelaxes(draft, platform) : [];
   const ceilingLocked = Boolean(data && !data.canManageAiCeilings);
+
+  return {
+    t, formId, overrides, load, data, platform, draft, setDraft, conflictLatest, listLocked,
+    optionLabel, ceilingLabel, scopeLabel, ruleLabel, fieldValue, relaxed, ceilingLocked,
+  };
+}
+
+function OverrideFields({ model }: { model: ReturnType<typeof useOverrideEditor> }) {
+  const {
+    t, formId, overrides, data, platform, draft, setDraft, optionLabel, ceilingLabel, relaxed,
+    ceilingLocked,
+  } = model;
+  if (!draft || !platform || !data) return null;
+  return (
+    <>
+      <FormGrid columns={3}>
+        <FormField label={t("settingsPage.approvalOverrides.scope.label")} htmlFor={`${formId}-scope`}>
+          <select
+            id={`${formId}-scope`}
+            className={UI_INPUT}
+            value={draft.scope}
+            disabled={Boolean(draft.id) || overrides.saving}
+            onChange={(event) => {
+              const nextScope = event.target.value as Scope;
+              const platformDeploy = concretePlatformValue(platform, "deployApprovalPolicy");
+              const resetDeploy =
+                nextScope === "tag" &&
+                draft.deployApprovalPolicy !== "" &&
+                STRICTNESS[draft.deployApprovalPolicy] < STRICTNESS[platformDeploy];
+              setDraft({
+                ...draft,
+                scope: nextScope,
+                ...(resetDeploy ? { deployApprovalPolicy: "" } : {}),
+              });
+            }}
+          >
+            <option value="customer">{t("settingsPage.approvalOverrides.scope.customer")}</option>
+            <option value="tag">{t("settingsPage.approvalOverrides.scope.tag")}</option>
+            <option value="customer_tag">{t("settingsPage.approvalOverrides.scope.customerTag")}</option>
+          </select>
+        </FormField>
+        {draft.scope !== "tag" ? (
+          <FormField label={t("settingsPage.approvalOverrides.customer")} htmlFor={`${formId}-customer`}>
+            <select
+              id={`${formId}-customer`}
+              className={UI_INPUT}
+              value={draft.teamId}
+              disabled={overrides.saving}
+              onChange={(event) => setDraft({ ...draft, teamId: event.target.value })}
+            >
+              <option value="">{t("settingsPage.approvalOverrides.customerPlaceholder")}</option>
+              {data.customers.filter((customer) => !customer.deleted || customer.id === draft.teamId).map((customer) => (
+                <option key={customer.id} value={customer.id}>{customer.name}</option>
+              ))}
+            </select>
+          </FormField>
+        ) : null}
+        {draft.scope !== "customer" ? (
+          <FormField label={t("settingsPage.approvalOverrides.tag")} htmlFor={`${formId}-tag`}>
+            <input
+              id={`${formId}-tag`}
+              className={cn(UI_INPUT, "font-mono")}
+              value={draft.serverTag}
+              disabled={overrides.saving}
+              list={`${formId}-tags`}
+              maxLength={64}
+              placeholder="prod"
+              onChange={(event) => setDraft({ ...draft, serverTag: event.target.value })}
+            />
+            <datalist id={`${formId}-tags`}>
+              {data.knownPolicyTags.map((tag) => <option key={tag} value={tag} />)}
+            </datalist>
+          </FormField>
+        ) : null}
+      </FormGrid>
+
+      <FormGrid>
+        {APPROVAL_FIELDS.map(({ field, labelKey }) => {
+          const platformValue = concretePlatformValue(platform, field);
+          // A tag rule may not relax deployment approval below the platform's.
+          const lockRelax = field === "deployApprovalPolicy" && draft.scope === "tag";
+          return (
+            <FormField key={field} label={t(labelKey)} htmlFor={`${formId}-${field}`}
+              mark={relaxed.includes(field) ? <Badge tone="warning" data-relaxes={field}>{t("settingsPage.approvalOverrides.relaxesBadge")}</Badge> : null}
+              hint={lockRelax ? t("settingsPage.approvalOverrides.tagNoDeployRelax") : undefined}>
+              <select
+                id={`${formId}-${field}`}
+                className={UI_INPUT}
+                value={draft[field]}
+                disabled={overrides.saving}
+                onChange={(event) => setDraft({ ...draft, [field]: event.target.value as ApprovalPolicyMode | "" })}
+              >
+                <option value="">{t("settingsPage.approvalOverrides.inheritWithValue", { value: optionLabel(platformValue) })}</option>
+                {POLICY_MODES.map((mode) => (
+                  <option key={mode} value={mode} disabled={lockRelax && STRICTNESS[mode] < STRICTNESS[platformValue]}>
+                    {optionLabel(mode)}
+                  </option>
+                ))}
+              </select>
+            </FormField>
+          );
+        })}
+        <FormField label={t("settingsClient.field.ai.maxAutomationMode.label")} htmlFor={`${formId}-ceiling`} hint={t("settingsPage.approvalOverrides.tightenOnly")}>
+          <select
+            id={`${formId}-ceiling`}
+            className={UI_INPUT}
+            value={draft.aiMaxAutomationMode}
+            disabled={ceilingLocked || overrides.saving}
+            onChange={(event) => setDraft({ ...draft, aiMaxAutomationMode: event.target.value as MaxAiAutomationMode | "" })}
+          >
+            <option value="">{t("settingsPage.approvalOverrides.inheritWithValue", { value: ceilingLabel(platform.aiMaxAutomationMode) })}</option>
+            {/* A legacy plan ceiling stays selectable while the rule holds it; new rules pick one of three tiers. */}
+            {(draft.aiMaxAutomationMode === "plan" ? (["plan", ...MAX_MODES] as MaxAiAutomationMode[]) : MAX_MODES).map((mode) => (
+              // Tighten-only: a ceiling above the platform's would have no effect.
+              <option key={mode} value={mode} disabled={MAX_MODE_RANK[mode] > MAX_MODE_RANK[platform.aiMaxAutomationMode]}>
+                {ceilingLabel(mode)}
+              </option>
+            ))}
+          </select>
+        </FormField>
+        <FormField label={t("settingsClient.field.ai.fullAutoAllowCritical.label")} htmlFor={`${formId}-critical`} hint={t("settingsPage.approvalOverrides.criticalNeverRelaxed")}>
+          <select
+            id={`${formId}-critical`}
+            className={UI_INPUT}
+            value={draft.aiFullAutoAllowCritical}
+            disabled={ceilingLocked || overrides.saving}
+            onChange={(event) => setDraft({ ...draft, aiFullAutoAllowCritical: event.target.value as "" | "false" })}
+          >
+            <option value="">{t("settingsPage.approvalOverrides.inheritWithValue", { value: optionLabel(String(platform.aiFullAutoAllowCritical)) })}</option>
+            <option value="false">{t("settingsPage.approvalOverrides.neverAllowCritical")}</option>
+          </select>
+        </FormField>
+      </FormGrid>
+      {ceilingLocked ? <p className="text-xs text-[var(--text-muted)]">{t("settingsPage.approvalOverrides.ceilingLocked")}</p> : null}
+
+      <FormGrid>
+        <FormField label={t("settingsPage.approvalOverrides.descriptionLabel")} htmlFor={`${formId}-note`}>
+          <input
+            id={`${formId}-note`}
+            className={UI_INPUT}
+            value={draft.description}
+            disabled={overrides.saving}
+            maxLength={200}
+            onChange={(event) => setDraft({ ...draft, description: event.target.value })}
+          />
+        </FormField>
+        <CheckboxField className="md:self-end md:pb-2" label={t("settingsPage.approvalOverrides.enabled")} checked={draft.enabled}
+          disabled={overrides.saving}
+          onChange={(event) => setDraft({ ...draft, enabled: event.target.checked })} />
+      </FormGrid>
+    </>
+  );
+}
+
+/**
+ * Layered approval & AI policy overrides, for platform administrators only.
+ *
+ * A rule targets a customer (`team:<id>`), a server policy tag (`tag:<t>`) or both (`team:<id>|tag:<t>`) and
+ * sets any of the five policy fields; a field left empty inherits the platform default. Precedence per server:
+ * customer + tag > tag > customer > platform, strictest-wins across the servers of one request. The page marks
+ * every field a rule RELAXES below the platform default; the AI ceiling fields can only tighten (an AI ceiling
+ * above the platform's has no effect, and critical actions in full auto can never be re-allowed), and a tag
+ * rule never relaxes deployment approval. Saving an edit sends the version it started from: a rule changed
+ * meanwhile is refused (409). The edit stays in the form, beside the values saved since, until the administrator
+ * keeps it (the next save overwrites) or takes the latest values: the draft used to be thrown away.
+ *
+ * "Preview effective policy" asks the server which rules apply to chosen servers and what results; servers are
+ * picked by name, customer or tag (the preview used to ask for raw server ids).
+ */
+export function ApprovalOverridesSection({ serverOptions = [], savedSettings }: {
+  serverOptions?: PolicyPreviewServer[];
+  savedSettings?: Record<string, string>;
+} = {}) {
+  const model = useOverrideEditor(savedSettings);
+  const {
+    t, formId, overrides, load, data, platform, draft, conflictLatest, listLocked, optionLabel,
+    ceilingLabel, scopeLabel, ruleLabel, fieldValue, relaxed,
+  } = model;
 
   return (
     <Card as="section" id="approval-overrides" padding="lg" title={t("settingsPage.approvalOverrides.title")} description={t("settingsPage.approvalOverrides.description")}
@@ -168,141 +328,7 @@ export function ApprovalOverridesSection({ serverOptions = [], savedSettings }: 
                 )}
               </Notice>
             ) : null}
-            <FormGrid columns={3}>
-              <FormField label={t("settingsPage.approvalOverrides.scope.label")} htmlFor={`${formId}-scope`}>
-                <select
-                  id={`${formId}-scope`}
-                  className={UI_INPUT}
-                  value={draft.scope}
-                  disabled={Boolean(draft.id) || overrides.saving}
-                  onChange={(event) => {
-                    const nextScope = event.target.value as Scope;
-                    const platformDeploy = concretePlatformValue(platform, "deployApprovalPolicy");
-                    const resetDeploy =
-                      nextScope === "tag" &&
-                      draft.deployApprovalPolicy !== "" &&
-                      STRICTNESS[draft.deployApprovalPolicy] < STRICTNESS[platformDeploy];
-                    setDraft({
-                      ...draft,
-                      scope: nextScope,
-                      ...(resetDeploy ? { deployApprovalPolicy: "" } : {}),
-                    });
-                  }}
-                >
-                  <option value="customer">{t("settingsPage.approvalOverrides.scope.customer")}</option>
-                  <option value="tag">{t("settingsPage.approvalOverrides.scope.tag")}</option>
-                  <option value="customer_tag">{t("settingsPage.approvalOverrides.scope.customerTag")}</option>
-                </select>
-              </FormField>
-              {draft.scope !== "tag" ? (
-                <FormField label={t("settingsPage.approvalOverrides.customer")} htmlFor={`${formId}-customer`}>
-                  <select
-                    id={`${formId}-customer`}
-                    className={UI_INPUT}
-                    value={draft.teamId}
-                    disabled={overrides.saving}
-                    onChange={(event) => setDraft({ ...draft, teamId: event.target.value })}
-                  >
-                    <option value="">{t("settingsPage.approvalOverrides.customerPlaceholder")}</option>
-                    {data.customers.filter((customer) => !customer.deleted || customer.id === draft.teamId).map((customer) => (
-                      <option key={customer.id} value={customer.id}>{customer.name}</option>
-                    ))}
-                  </select>
-                </FormField>
-              ) : null}
-              {draft.scope !== "customer" ? (
-                <FormField label={t("settingsPage.approvalOverrides.tag")} htmlFor={`${formId}-tag`}>
-                  <input
-                    id={`${formId}-tag`}
-                    className={cn(UI_INPUT, "font-mono")}
-                    value={draft.serverTag}
-                    disabled={overrides.saving}
-                    list={`${formId}-tags`}
-                    maxLength={64}
-                    placeholder="prod"
-                    onChange={(event) => setDraft({ ...draft, serverTag: event.target.value })}
-                  />
-                  <datalist id={`${formId}-tags`}>
-                    {data.knownPolicyTags.map((tag) => <option key={tag} value={tag} />)}
-                  </datalist>
-                </FormField>
-              ) : null}
-            </FormGrid>
-
-            <FormGrid>
-              {APPROVAL_FIELDS.map(({ field, labelKey }) => {
-                const platformValue = concretePlatformValue(platform, field);
-                // A tag rule may not relax deployment approval below the platform's.
-                const lockRelax = field === "deployApprovalPolicy" && draft.scope === "tag";
-                return (
-                  <FormField key={field} label={t(labelKey)} htmlFor={`${formId}-${field}`}
-                    mark={relaxed.includes(field) ? <Badge tone="warning" data-relaxes={field}>{t("settingsPage.approvalOverrides.relaxesBadge")}</Badge> : null}
-                    hint={lockRelax ? t("settingsPage.approvalOverrides.tagNoDeployRelax") : undefined}>
-                    <select
-                      id={`${formId}-${field}`}
-                      className={UI_INPUT}
-                      value={draft[field]}
-                      disabled={overrides.saving}
-                      onChange={(event) => setDraft({ ...draft, [field]: event.target.value as ApprovalPolicyMode | "" })}
-                    >
-                      <option value="">{t("settingsPage.approvalOverrides.inheritWithValue", { value: optionLabel(platformValue) })}</option>
-                      {POLICY_MODES.map((mode) => (
-                        <option key={mode} value={mode} disabled={lockRelax && STRICTNESS[mode] < STRICTNESS[platformValue]}>
-                          {optionLabel(mode)}
-                        </option>
-                      ))}
-                    </select>
-                  </FormField>
-                );
-              })}
-              <FormField label={t("settingsClient.field.ai.maxAutomationMode.label")} htmlFor={`${formId}-ceiling`} hint={t("settingsPage.approvalOverrides.tightenOnly")}>
-                <select
-                  id={`${formId}-ceiling`}
-                  className={UI_INPUT}
-                  value={draft.aiMaxAutomationMode}
-                  disabled={ceilingLocked || overrides.saving}
-                  onChange={(event) => setDraft({ ...draft, aiMaxAutomationMode: event.target.value as MaxAiAutomationMode | "" })}
-                >
-                  <option value="">{t("settingsPage.approvalOverrides.inheritWithValue", { value: ceilingLabel(platform.aiMaxAutomationMode) })}</option>
-                  {/* A legacy plan ceiling stays selectable while the rule holds it; new rules pick one of three tiers. */}
-                  {(draft.aiMaxAutomationMode === "plan" ? (["plan", ...MAX_MODES] as MaxAiAutomationMode[]) : MAX_MODES).map((mode) => (
-                    // Tighten-only: a ceiling above the platform's would have no effect.
-                    <option key={mode} value={mode} disabled={MAX_MODE_RANK[mode] > MAX_MODE_RANK[platform.aiMaxAutomationMode]}>
-                      {ceilingLabel(mode)}
-                    </option>
-                  ))}
-                </select>
-              </FormField>
-              <FormField label={t("settingsClient.field.ai.fullAutoAllowCritical.label")} htmlFor={`${formId}-critical`} hint={t("settingsPage.approvalOverrides.criticalNeverRelaxed")}>
-                <select
-                  id={`${formId}-critical`}
-                  className={UI_INPUT}
-                  value={draft.aiFullAutoAllowCritical}
-                  disabled={ceilingLocked || overrides.saving}
-                  onChange={(event) => setDraft({ ...draft, aiFullAutoAllowCritical: event.target.value as "" | "false" })}
-                >
-                  <option value="">{t("settingsPage.approvalOverrides.inheritWithValue", { value: optionLabel(String(platform.aiFullAutoAllowCritical)) })}</option>
-                  <option value="false">{t("settingsPage.approvalOverrides.neverAllowCritical")}</option>
-                </select>
-              </FormField>
-            </FormGrid>
-            {ceilingLocked ? <p className="text-xs text-[var(--text-muted)]">{t("settingsPage.approvalOverrides.ceilingLocked")}</p> : null}
-
-            <FormGrid>
-              <FormField label={t("settingsPage.approvalOverrides.descriptionLabel")} htmlFor={`${formId}-note`}>
-                <input
-                  id={`${formId}-note`}
-                  className={UI_INPUT}
-                  value={draft.description}
-                  disabled={overrides.saving}
-                  maxLength={200}
-                  onChange={(event) => setDraft({ ...draft, description: event.target.value })}
-                />
-              </FormField>
-              <CheckboxField className="md:self-end md:pb-2" label={t("settingsPage.approvalOverrides.enabled")} checked={draft.enabled}
-                disabled={overrides.saving}
-                onChange={(event) => setDraft({ ...draft, enabled: event.target.checked })} />
-            </FormGrid>
+            <OverrideFields model={model} />
 
             {relaxed.length > 0 ? (
               <Notice tone="warning" title={t("settingsPage.approvalOverrides.relaxTitle")}>

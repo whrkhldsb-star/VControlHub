@@ -25,6 +25,89 @@ export function previewTotals(preview: Pick<ImportPreview, "summary">): { create
   );
 }
 
+function ConfigExportPanel({ settings, isPlatformAdmin }: {
+  settings: ReturnType<typeof useConfigExport>;
+  isPlatformAdmin: boolean;
+}) {
+  const { t } = useI18n();
+  const {
+    exporting, exportError, exportMode, setExportMode, exportScope, setExportScope,
+    pendingFullExport, setPendingFullExport, stepUpPassword, setStepUpPassword, stepUpBusy,
+    stepUpError, setStepUpError, handleExport, confirmFullExport,
+  } = settings;
+
+  // A choice of the export, as a tile: the radio, what it is and what it means.
+  const choice = (name: string, checked: boolean, select: () => void, label: string, hint: string) => (
+    <label data-tile data-selected={checked ? "" : undefined} className="flex cursor-pointer items-start gap-3 px-3 py-2 transition">
+      <input type="radio" name={name} checked={checked} onChange={select} className="mt-0.5 h-4 w-4 shrink-0" />
+      <span className="min-w-0">
+        <span className="block text-sm font-medium text-[var(--text-primary)]">{label}</span>
+        <span className="mt-0.5 block text-xs leading-5 text-[var(--text-muted)]">{hint}</span>
+      </span>
+    </label>
+  );
+
+  return (
+    <Card as="section" id="system-config" padding="lg" title={t("systemConfig.export.title")} description={t("systemConfig.export.hint")}
+      footer={<>
+        {exportError ? <Notice tone="danger" compact className="w-full">{exportError}</Notice> : null}
+        <ActionButton type="button" variant="primary" onClick={handleExport} disabled={exporting}>
+          {exporting ? t("systemConfig.export.exporting") : t("systemConfig.export.button")}
+        </ActionButton>
+      </>}>
+      <div className="space-y-3">
+        {/* The current customer, or the whole platform (administrators). */}
+        <div className="grid gap-3 sm:grid-cols-2">
+          {choice("exportScope", exportScope === "team", () => setExportScope("team"), t("systemConfig.export.scopeTeam"), t("systemConfig.export.scopeTeamHint"))}
+          {isPlatformAdmin && choice("exportScope", exportScope === "global", () => setExportScope("global"), t("systemConfig.export.scopeGlobal"), t("systemConfig.export.scopeGlobalHint"))}
+        </div>
+        {/* With or without secrets: administrators only; everybody else exports the standard file. */}
+        {isPlatformAdmin && (
+          <div className="grid gap-3 sm:grid-cols-2">
+            {choice("exportMode", exportMode === "standard", () => setExportMode("standard"), t("systemConfig.export.modeStandard"), t("systemConfig.export.modeStandardHint"))}
+            {choice("exportMode", exportMode === "full", () => setExportMode("full"), t("systemConfig.export.modeFull"), t("systemConfig.export.modeFullHint"))}
+          </div>
+        )}
+        {exportMode === "full" && <Notice tone="warning" compact>{t("systemConfig.export.fullWarning")}</Notice>}
+      </div>
+      <Dialog
+        open={pendingFullExport !== null}
+        onClose={() => { if (!stepUpBusy) setPendingFullExport(null); }}
+        busy={stepUpBusy}
+        closeOnBackdrop={false}
+        title={t("systemConfig.export.stepUp.title")}
+        description={t("systemConfig.export.stepUp.desc")}
+        footer={<>
+          <ActionButton type="button" variant="secondary" disabled={stepUpBusy} onClick={() => setPendingFullExport(null)}>
+            {t("common.cancel")}
+          </ActionButton>
+          <ActionButton type="button" variant="warning" loading={stepUpBusy} disabled={!stepUpPassword || stepUpBusy} onClick={() => void confirmFullExport()}>
+            {t("systemConfig.export.stepUp.confirm")}
+          </ActionButton>
+        </>}
+      >
+        <form
+          className="space-y-3"
+          onSubmit={(event) => { event.preventDefault(); void confirmFullExport(); }}
+        >
+          <FormField label={t("systemConfig.export.stepUp.password")} htmlFor="system-export-step-up-password">
+            <input
+              id="system-export-step-up-password"
+              type="password"
+              autoComplete="current-password"
+              autoFocus
+              value={stepUpPassword}
+              onChange={(event) => { setStepUpPassword(event.target.value); setStepUpError(null); }}
+              className={UI_INPUT}
+            />
+          </FormField>
+          {stepUpError ? <Notice tone="danger" compact>{stepUpError}</Notice> : null}
+        </form>
+      </Dialog>
+    </Card>
+  );
+}
+
 export function SystemConfigSection({
   isPlatformAdmin = false,
   pendingSettings = 0,
@@ -40,12 +123,8 @@ export function SystemConfigSection({
   onSettingsImported?: () => void;
 }) {
   const { t } = useI18n();
-  const {
-    exporting, exportError, backupState, setBackupState, backupError, setBackupError,
-    exportMode, setExportMode, exportScope, setExportScope,
-    pendingFullExport, setPendingFullExport, stepUpPassword, setStepUpPassword, stepUpBusy, stepUpError, setStepUpError,
-    handleBackupExport, handleExport, confirmFullExport,
-  } = useConfigExport();
+  const settings = useConfigExport();
+  const { backupState, setBackupState, backupError, setBackupError, handleBackupExport } = settings;
   const {
     selectedFile, fileError,
     overwrite, setOverwrite, importUsers, setImportUsers, importSettings, setImportSettings,
@@ -53,77 +132,11 @@ export function SystemConfigSection({
     invalidatePreview, stageLabel, handleFileSelect, handlePreview, handleExecute,
   } = useConfigImport({ onSettingsImported, onPreviewed: () => setBackupState("idle") });
 
-  // A choice of the export, as a tile: the radio, what it is and what it means.
-  const choice = (name: string, checked: boolean, select: () => void, label: string, hint: string) => (
-    <label data-tile data-selected={checked ? "" : undefined} className="flex cursor-pointer items-start gap-3 px-3 py-2 transition">
-      <input type="radio" name={name} checked={checked} onChange={select} className="mt-0.5 h-4 w-4 shrink-0" />
-      <span className="min-w-0">
-        <span className="block text-sm font-medium text-[var(--text-primary)]">{label}</span>
-        <span className="mt-0.5 block text-xs leading-5 text-[var(--text-muted)]">{hint}</span>
-      </span>
-    </label>
-  );
   const canPreview = Boolean(selectedFile && !fileError);
 
   return (
     <>
-      <Card as="section" id="system-config" padding="lg" title={t("systemConfig.export.title")} description={t("systemConfig.export.hint")}
-        footer={<>
-          {exportError ? <Notice tone="danger" compact className="w-full">{exportError}</Notice> : null}
-          <ActionButton type="button" variant="primary" onClick={handleExport} disabled={exporting}>
-            {exporting ? t("systemConfig.export.exporting") : t("systemConfig.export.button")}
-          </ActionButton>
-        </>}>
-        <div className="space-y-3">
-          {/* The current customer, or the whole platform (administrators). */}
-          <div className="grid gap-3 sm:grid-cols-2">
-            {choice("exportScope", exportScope === "team", () => setExportScope("team"), t("systemConfig.export.scopeTeam"), t("systemConfig.export.scopeTeamHint"))}
-            {isPlatformAdmin && choice("exportScope", exportScope === "global", () => setExportScope("global"), t("systemConfig.export.scopeGlobal"), t("systemConfig.export.scopeGlobalHint"))}
-          </div>
-          {/* With or without secrets: administrators only; everybody else exports the standard file. */}
-          {isPlatformAdmin && (
-            <div className="grid gap-3 sm:grid-cols-2">
-              {choice("exportMode", exportMode === "standard", () => setExportMode("standard"), t("systemConfig.export.modeStandard"), t("systemConfig.export.modeStandardHint"))}
-              {choice("exportMode", exportMode === "full", () => setExportMode("full"), t("systemConfig.export.modeFull"), t("systemConfig.export.modeFullHint"))}
-            </div>
-          )}
-          {exportMode === "full" && <Notice tone="warning" compact>{t("systemConfig.export.fullWarning")}</Notice>}
-        </div>
-        <Dialog
-          open={pendingFullExport !== null}
-          onClose={() => { if (!stepUpBusy) setPendingFullExport(null); }}
-          busy={stepUpBusy}
-          closeOnBackdrop={false}
-          title={t("systemConfig.export.stepUp.title")}
-          description={t("systemConfig.export.stepUp.desc")}
-          footer={<>
-            <ActionButton type="button" variant="secondary" disabled={stepUpBusy} onClick={() => setPendingFullExport(null)}>
-              {t("common.cancel")}
-            </ActionButton>
-            <ActionButton type="button" variant="warning" loading={stepUpBusy} disabled={!stepUpPassword || stepUpBusy} onClick={() => void confirmFullExport()}>
-              {t("systemConfig.export.stepUp.confirm")}
-            </ActionButton>
-          </>}
-        >
-          <form
-            className="space-y-3"
-            onSubmit={(event) => { event.preventDefault(); void confirmFullExport(); }}
-          >
-            <FormField label={t("systemConfig.export.stepUp.password")} htmlFor="system-export-step-up-password">
-              <input
-                id="system-export-step-up-password"
-                type="password"
-                autoComplete="current-password"
-                autoFocus
-                value={stepUpPassword}
-                onChange={(event) => { setStepUpPassword(event.target.value); setStepUpError(null); }}
-                className={UI_INPUT}
-              />
-            </FormField>
-            {stepUpError ? <Notice tone="danger" compact>{stepUpError}</Notice> : null}
-          </form>
-        </Dialog>
-      </Card>
+      <ConfigExportPanel settings={settings} isPlatformAdmin={isPlatformAdmin} />
 
       {/* Import writes the global RBAC catalog, so it is platform-admin only and the API refuses everyone else. */}
       {isPlatformAdmin && (
