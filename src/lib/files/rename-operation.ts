@@ -25,6 +25,66 @@ import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select
 import type { SessionPayload } from "@/lib/auth/session";
 import type { TFn } from "@/lib/i18n/core";
 
+async function resolveRenameSource(session: SessionPayload, fileEntryId: string, normalizedNewName: string, t: TFn) {
+  const entry = await prisma.fileEntry.findFirst({
+    where: {
+      id: fileEntryId,
+      isDeleted: false,
+      storageNode: activeCustomerTeamWhere(session),
+    },
+    select: {
+      id: true,
+      name: true,
+      entryType: true,
+      updatedAt: true,
+      size: true,
+      relativePath: true,
+      storageNodeId: true,
+      storageNode: {
+        select: {
+          id: true,
+          driver: true,
+          basePath: true,
+          // The WebDAV backend reads its connection from the node row.
+          webdavConfigEncrypted: true,
+          host: true,
+          port: true,
+          username: true,
+          teamId: true,
+          hostKeySha256: true,
+          server: { select: SSH_CONNECTION_SERVER_SELECT },
+        },
+      },
+    },
+  });
+
+  if (!entry) {
+    throw new NotFoundError(t("storagePage.action.fileEntryNotFound"));
+  }
+
+  const lastSlashIndex = entry.relativePath.lastIndexOf("/");
+  const newRelativePath =
+    lastSlashIndex >= 0
+      ? entry.relativePath.substring(0, lastSlashIndex + 1) + normalizedNewName
+      : normalizedNewName;
+
+  // Grant-level path ACL (activeCustomerTeamWhere alone is insufficient for restricted prefixes).
+  // Require write on BOTH source and destination — same model as moveFileAction /
+  // sftp-ops rename — so a grant on one prefix cannot rename out of another.
+  const sourceRead = await assertStorageAccess({ session, storageNodeId: entry.storageNodeId, relativePath: entry.relativePath, operation: "read" });
+  if (!sourceRead.allowed) throw new ForbiddenError(storageAccessDeniedCopy(sourceRead.reason));
+  const sourceAccess = await assertStorageAccess({
+    session,
+    storageNodeId: entry.storageNodeId,
+    relativePath: entry.relativePath,
+    operation: "write",
+  });
+  if (!sourceAccess.allowed) {
+    throw new ForbiddenError(storageAccessDeniedCopy(sourceAccess.reason));
+  }
+  return { entry, newRelativePath };
+}
+
 export async function renameFileEntry(session: SessionPayload, input: { fileEntryId: string; newName: string }, t: TFn) {
   try {
     const fileEntryId = input.fileEntryId.trim();
@@ -42,62 +102,7 @@ export async function renameFileEntry(session: SessionPayload, input: { fileEntr
     }
     const normalizedNewName = nameResult.path;
 
-    const entry = await prisma.fileEntry.findFirst({
-      where: {
-        id: fileEntryId,
-        isDeleted: false,
-        storageNode: activeCustomerTeamWhere(session),
-      },
-      select: {
-        id: true,
-        name: true,
-        entryType: true,
-        updatedAt: true,
-        size: true,
-        relativePath: true,
-        storageNodeId: true,
-        storageNode: {
-          select: {
-            id: true,
-            driver: true,
-            basePath: true,
-            // The WebDAV backend reads its connection from the node row.
-            webdavConfigEncrypted: true,
-            host: true,
-            port: true,
-            username: true,
-            teamId: true,
-            hostKeySha256: true,
-            server: { select: SSH_CONNECTION_SERVER_SELECT },
-          },
-        },
-      },
-    });
-
-    if (!entry) {
-      throw new NotFoundError(t("storagePage.action.fileEntryNotFound"));
-    }
-
-    const lastSlashIndex = entry.relativePath.lastIndexOf("/");
-    const newRelativePath =
-      lastSlashIndex >= 0
-        ? entry.relativePath.substring(0, lastSlashIndex + 1) + normalizedNewName
-        : normalizedNewName;
-
-    // Grant-level path ACL (activeCustomerTeamWhere alone is insufficient for restricted prefixes).
-    // Require write on BOTH source and destination — same model as moveFileAction /
-    // sftp-ops rename — so a grant on one prefix cannot rename out of another.
-    const sourceRead = await assertStorageAccess({ session, storageNodeId: entry.storageNodeId, relativePath: entry.relativePath, operation: "read" });
-    if (!sourceRead.allowed) throw new ForbiddenError(storageAccessDeniedCopy(sourceRead.reason));
-    const sourceAccess = await assertStorageAccess({
-      session,
-      storageNodeId: entry.storageNodeId,
-      relativePath: entry.relativePath,
-      operation: "write",
-    });
-    if (!sourceAccess.allowed) {
-      throw new ForbiddenError(storageAccessDeniedCopy(sourceAccess.reason));
-    }
+    const { entry, newRelativePath } = await resolveRenameSource(session, fileEntryId, normalizedNewName, t);
 
     // Serialize quota admission, operation lock, and path overwrite locks on
     // ONE connection so a rename never deadlocks on separate lock pools.
