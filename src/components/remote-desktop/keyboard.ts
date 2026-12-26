@@ -70,9 +70,10 @@ function attachDesktopClipboard(
     reader.onend = () => {
       if (text === null || !active()) return;
       if (!navigator.clipboard) { setClipboardError("rdp.error.clipboardWrite"); return; }
+      // A clipboard permission prompt can outlive this desktop or its focus.
       void navigator.clipboard.writeText(text).then(
-        () => setClipboardError(null),
-        () => setClipboardError("rdp.error.clipboardWrite"),
+        () => { if (active()) setClipboardError(null); },
+        () => { if (active()) setClipboardError("rdp.error.clipboardWrite"); },
       );
     };
   };

@@ -252,6 +252,25 @@ it("acknowledges each incoming blob and synchronizes multi-chunk and empty clipb
   await waitFor(() => expect(writeText).toHaveBeenCalledWith(""));
 });
 
+it.each(["resolved", "rejected"])("ignores a %s clipboard write after the desktop lost focus", async outcome => {
+  const { socket, input } = await connectedDesktop();
+  const pending = Promise.withResolvers<void>();
+  const writeText = vi.fn(() => pending.promise);
+  vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+  act(() => socket.onmessage?.({ data: instruction("clipboard", "7", "text/plain") + instruction("end", "7") }));
+  await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
+  fireEvent.blur(window);
+  fireEvent.paste(input, { clipboardData: { getData: () => "x".repeat(262145) } });
+  expect(screen.getByText("rdp.error.clipboardSize")).toBeVisible();
+  await act(async () => {
+    if (outcome === "resolved") pending.resolve();
+    else pending.reject(new Error("permission denied"));
+    await pending.promise.catch(() => undefined);
+  });
+  expect(screen.getByText("rdp.error.clipboardSize")).toBeVisible();
+});
+
 it("offers the on-screen keyboard and the pointer mode only on touch screens", async () => {
   vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(pointer: coarse)", media: query, addEventListener() {}, removeEventListener() {} }));
   const { input } = await connectedDesktop();
