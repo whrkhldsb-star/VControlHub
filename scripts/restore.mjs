@@ -50,7 +50,6 @@ import {
 } from "./lib/backup-archive.mjs";
 import {
   applicationSchema,
-  fileVersionDir,
   findBinary,
   parseEnvFile,
   makeLogger,
@@ -69,16 +68,13 @@ import { restoreDumpChecks, triggerFunctions } from "./lib/dump-filter.mjs";
 import { psqlSupportsRestrict } from "./lib/dump-lines.mjs";
 import { acquireRestoreLock } from "./lib/restore-lock.mjs";
 
-import { applyFileOverlays } from "./lib/restore-file-overlay.mjs";
+import { applyStagedFiles, pathExists, targetEnvPath } from "./lib/restore-file-overlay.mjs";
 
 const { log } = makeLogger("restore");
 function fail(message) { throw new Error(message); }
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const APP_DIR = process.env.APP_DIR?.trim() || path.resolve(SCRIPT_DIR, "..");
 
-function targetEnvPath(appDir) {
-  return path.resolve(appDir, process.env.ENV_FILE?.trim() || ".env.local");
-}
 const runtimeEnvPath = appDir => path.resolve(appDir, process.env.RUNTIME_ENV_FILE?.trim() || ".env.runtime");
 
 /** Unlike backup, a missing explicitly named env file is fatal; without ENV_FILE, an explicit process DATABASE_URL is accepted (e.g. Compose recovery container). */
@@ -533,31 +529,6 @@ async function stageFiles(archive, appDir, parent, plan, installKey = false) {
   return staging;
 }
 
-/**
- * Overlay the staged files onto appDir. This merges: files created after the
- * backup are kept, files in the backup overwrite their current versions.
- */
-async function applyStagedFiles(staging, appDir) {
-  const versions = `${staging}-file-versions`;
-  const overlays = [{ source: staging, destination: appDir }];
-  const installRoot = stableInstallRoot(appDir);
-  const rootEnvDir = `${staging}-install-root-env`;
-  if (installRoot !== path.resolve(appDir) && await pathExists(path.join(rootEnvDir, ".env.local"))) {
-    overlays.push({ source: rootEnvDir, destination: installRoot });
-  }
-  let historyTarget;
-  if (await pathExists(versions)) {
-    const envFile = (await readEnvFile(targetEnvPath(appDir))) ?? {};
-    historyTarget = fileVersionDir({ ...process.env, ...envFile, APP_DIR: appDir });
-    overlays.push({ source: versions, destination: historyTarget });
-  }
-  await applyFileOverlays(overlays);
-  if (historyTarget) {
-    log(`File history restored to ${historyTarget}`);
-  }
-  log(`Files restored to ${appDir}`);
-}
-
 async function restoreFiles(archive, appDir, databaseTarget, plan) {
   const parent = await fs.mkdtemp(path.join(os.tmpdir(), "vch-restore-files-"));
   try {
@@ -568,10 +539,6 @@ async function restoreFiles(archive, appDir, databaseTarget, plan) {
   } finally {
     await fs.rm(parent, { recursive: true, force: true });
   }
-}
-
-async function pathExists(target) {
-  try { await fs.access(target); return true; } catch { return false; }
 }
 
 /**

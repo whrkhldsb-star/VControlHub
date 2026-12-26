@@ -4,6 +4,9 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { ENV_MEMBERS } from "./backup-archive.mjs";
+import { fileVersionDir, makeLogger, readEnvFile, stableInstallRoot } from "./backup-common.mjs";
+
+const { log } = makeLogger("restore");
 
 async function existing(target) {
   return fs.lstat(target).catch((error) => {
@@ -81,4 +84,36 @@ export async function applyFileOverlays(overlays) {
   }
   for (const { saved } of changes) if (saved) await fs.unlink(saved);
   return changes.map(({ target }) => target);
+}
+
+export function targetEnvPath(appDir) {
+  return path.resolve(appDir, process.env.ENV_FILE?.trim() || ".env.local");
+}
+export async function pathExists(target) {
+  try { await fs.access(target); return true; } catch { return false; }
+}
+
+/**
+ * Overlay the staged files onto appDir. This merges: files created after the
+ * backup are kept, files in the backup overwrite their current versions.
+ */
+export async function applyStagedFiles(staging, appDir) {
+  const versions = `${staging}-file-versions`;
+  const overlays = [{ source: staging, destination: appDir }];
+  const installRoot = stableInstallRoot(appDir);
+  const rootEnvDir = `${staging}-install-root-env`;
+  if (installRoot !== path.resolve(appDir) && await pathExists(path.join(rootEnvDir, ".env.local"))) {
+    overlays.push({ source: rootEnvDir, destination: installRoot });
+  }
+  let historyTarget;
+  if (await pathExists(versions)) {
+    const envFile = (await readEnvFile(targetEnvPath(appDir))) ?? {};
+    historyTarget = fileVersionDir({ ...process.env, ...envFile, APP_DIR: appDir });
+    overlays.push({ source: versions, destination: historyTarget });
+  }
+  await applyFileOverlays(overlays);
+  if (historyTarget) {
+    log(`File history restored to ${historyTarget}`);
+  }
+  log(`Files restored to ${appDir}`);
 }
