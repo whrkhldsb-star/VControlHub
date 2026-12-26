@@ -37,10 +37,7 @@ import {
 
 const webdavLogger = createLogger("webdav:handler");
 
-export async function handleWebDavMove(
-  ctx: WebDavContext,
-  request: Request,
-): Promise<Response> {
+async function resolveMovePaths(ctx: WebDavContext, request: Request) {
   if (!ctx.relativePath)
     throw new ValidationError(t("backend.webdav.cannotMoveCollectionRoot"));
   await requireAccess(
@@ -74,6 +71,14 @@ export async function handleWebDavMove(
   }
   const admittedEntry = await findEntry(ctx.storageNodeId, ctx.relativePath, caseInsensitive);
   if (!admittedEntry) throw new NotFoundError(t("backend.webdav.resourceNotFound"));
+  return { node, destPath, caseInsensitive, admittedEntry };
+}
+
+export async function handleWebDavMove(
+  ctx: WebDavContext,
+  request: Request,
+): Promise<Response> {
+  const { node, destPath, caseInsensitive, admittedEntry } = await resolveMovePaths(ctx, request);
   const movedBytes = admittedEntry.size ?? BigInt(0);
   const destinationAccess = await lockStorageWriteAccess({
     session: ctx.session,
