@@ -123,6 +123,77 @@ function DetailValue({ action, name, value }: { action: string; name: string; va
   return <>{describeAuditDetailValue({ action, t }, name, value)}</>;
 }
 
+function AuditDetailsDialog({ openLog, onClose, filterByActor, setChainCommandId }: {
+  openLog: AuditLog | null;
+  onClose: () => void;
+  filterByActor: (log: AuditLog) => void;
+  setChainCommandId: (id: string) => void;
+}) {
+  const { t, locale } = useI18n();
+  return (
+    <Dialog
+      size="lg"
+      open={openLog !== null}
+      onClose={onClose}
+      title={openLog ? formatAction(openLog.action, t) : ""}
+      description={openLog ? formatDateTime(openLog.createdAt, locale) : undefined}
+      footer={
+        openLog && (openLog.actorId || extractCommandRequestId(openLog.detail)) ? (
+          <>
+            {openLog.actorId ? (
+              // From one entry to everything the same account did: the list had no way to narrow to an actor.
+              <ActionButton variant="secondary" onClick={() => filterByActor(openLog)}>
+                {t("audit.filter.onlyThisActor")}
+              </ActionButton>
+            ) : null}
+            {extractCommandRequestId(openLog.detail) ? (
+              <ActionButton
+                variant="secondary"
+                onClick={() => {
+                  const targetId = extractCommandRequestId(openLog.detail);
+                  onClose();
+                  if (targetId) setChainCommandId(targetId);
+                }}
+              >
+                {t("audit.chain.openButton")}
+              </ActionButton>
+            ) : null}
+          </>
+        ) : undefined
+      }
+    >
+      {openLog ? (
+        <div className="flex flex-col gap-4">
+          <KeyValueList
+            columns={2}
+            items={[
+              { label: t("audit.header.level"), value: <StatusBadge tone={severityTone(openLog.severity)} size="sm">{enumLabel(t, "audit.severity", openLog.severity)}</StatusBadge> },
+              { label: t("audit.source"), value: enumLabel(t, "audit.actorType", openLog.actorType) },
+              { label: t("audit.header.actor"), value: openLog.actor ? (openLog.actor.displayName ?? openLog.actor.username) : null },
+              { label: t("audit.record.action"), value: openLog.action, mono: true },
+            ]}
+          />
+          <section aria-label={t("audit.details")}>
+            <h3 className="ui-title-caption mb-2">{t("audit.details")}</h3>
+            {Object.keys(openLog.detail ?? {}).length === 0 ? (
+              <p className="text-sm text-[var(--text-muted)]">{t("audit.record.noDetail")}</p>
+            ) : (
+              <div data-inset className="p-3">
+                <KeyValueList
+                  items={Object.entries(openLog.detail).map(([key, value]) => ({ key, label: detailLabel(key, t),
+                    value: key === "jobId" && typeof value === "string" && openLog.action === "ai.ops.recommendation.execute.autonomous"
+                      ? <Link className="underline" href={operationTaskHref(`job:${value}`)}>{value}</Link>
+                      : <DetailValue action={openLog.action} name={key} value={value} />, mono: key !== "changes", wide: true }))}
+                />
+              </div>
+            )}
+          </section>
+        </div>
+      ) : null}
+    </Dialog>
+  );
+}
+
 export function AuditResults({
   data, loading, error, fetchLogs, invalidWindow, hasFilters, clearFilters,
   sortColumn, sortDir, toggleSort, onFilterByActor, markPlatformRecords = false,
@@ -293,66 +364,12 @@ export function AuditResults({
         )}
       </div>
 
-      <Dialog
-        size="lg"
-        open={openLog !== null}
+      <AuditDetailsDialog
+        openLog={openLog}
         onClose={() => setOpenLog(null)}
-        title={openLog ? formatAction(openLog.action, t) : ""}
-        description={openLog ? formatDateTime(openLog.createdAt, locale) : undefined}
-        footer={
-          openLog && (openLog.actorId || extractCommandRequestId(openLog.detail)) ? (
-            <>
-              {openLog.actorId ? (
-                // From one entry to everything the same account did: the list had no way to narrow to an actor.
-                <ActionButton variant="secondary" onClick={() => filterByActor(openLog)}>
-                  {t("audit.filter.onlyThisActor")}
-                </ActionButton>
-              ) : null}
-              {extractCommandRequestId(openLog.detail) ? (
-                <ActionButton
-                  variant="secondary"
-                  onClick={() => {
-                    const targetId = extractCommandRequestId(openLog.detail);
-                    setOpenLog(null);
-                    if (targetId) setChainCommandId(targetId);
-                  }}
-                >
-                  {t("audit.chain.openButton")}
-                </ActionButton>
-              ) : null}
-            </>
-          ) : undefined
-        }
-      >
-        {openLog ? (
-          <div className="flex flex-col gap-4">
-            <KeyValueList
-              columns={2}
-              items={[
-                { label: t("audit.header.level"), value: <StatusBadge tone={severityTone(openLog.severity)} size="sm">{enumLabel(t, "audit.severity", openLog.severity)}</StatusBadge> },
-                { label: t("audit.source"), value: enumLabel(t, "audit.actorType", openLog.actorType) },
-                { label: t("audit.header.actor"), value: openLog.actor ? (openLog.actor.displayName ?? openLog.actor.username) : null },
-                { label: t("audit.record.action"), value: openLog.action, mono: true },
-              ]}
-            />
-            <section aria-label={t("audit.details")}>
-              <h3 className="ui-title-caption mb-2">{t("audit.details")}</h3>
-              {Object.keys(openLog.detail ?? {}).length === 0 ? (
-                <p className="text-sm text-[var(--text-muted)]">{t("audit.record.noDetail")}</p>
-              ) : (
-                <div data-inset className="p-3">
-                  <KeyValueList
-                    items={Object.entries(openLog.detail).map(([key, value]) => ({ key, label: detailLabel(key, t),
-                      value: key === "jobId" && typeof value === "string" && openLog.action === "ai.ops.recommendation.execute.autonomous"
-                        ? <Link className="underline" href={operationTaskHref(`job:${value}`)}>{value}</Link>
-                        : <DetailValue action={openLog.action} name={key} value={value} />, mono: key !== "changes", wide: true }))}
-                  />
-                </div>
-              )}
-            </section>
-          </div>
-        ) : null}
-      </Dialog>
+        filterByActor={filterByActor}
+        setChainCommandId={setChainCommandId}
+      />
 
       <AuditChainDrawer
         commandRequestId={chainCommandId}

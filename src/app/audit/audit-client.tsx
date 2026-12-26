@@ -111,7 +111,7 @@ function ActorScope({ scope }: { scope: CustomerScope }) {
   );
 }
 
-export function AuditLogClient({ customerScope }: { customerScope?: CustomerScope } = {}) {
+function useAuditQuery() {
   const { t, locale } = useI18n();
   const { state: urlState, setField: setUrlField, patch: patchUrl } = useUrlQueryState({
     page: "1",
@@ -150,7 +150,7 @@ export function AuditLogClient({ customerScope }: { customerScope?: CustomerScop
   };
   const sortColumn: SortColumn =
     urlState.sort === "actor" || urlState.sort === "action" ? urlState.sort : "time";
-  const sortDir = urlState.dir === "asc" ? "asc" : "desc";
+  const sortDir: "asc" | "desc" = urlState.dir === "asc" ? "asc" : "desc";
   const toggleSort = (column: SortColumn) => {
     patchUrl({
       sort: column,
@@ -225,171 +225,203 @@ export function AuditLogClient({ customerScope }: { customerScope?: CustomerScop
     }
   };
 
+  return {
+    results: { data, error, fetchLogs, loading, invalidWindow, hasFilters, clearFilters, sortColumn, sortDir, toggleSort },
+    page, setPage, patchUrl,
+    filters: {
+      searchQuery, setSearchQuery, setDebouncedSearch, fromFilter, toFilter, bounds,
+      severityFilter, setSeverityFilter, actorType, actorIdFilter, actorNameFilter, actionFilter, setActionFilter,
+    },
+    exporting, exportNotice, handleExport, exportCap,
+  };
+}
+
+function AuditToolbar({ query, customerScope }: {
+  query: ReturnType<typeof useAuditQuery>;
+  customerScope?: CustomerScope;
+}) {
+  const { t } = useI18n();
+  const { patchUrl, exporting, exportNotice, handleExport, exportCap } = query;
+  const { invalidWindow, hasFilters, clearFilters, sortColumn, sortDir, fetchLogs } = query.results;
+  const {
+    searchQuery, setSearchQuery, setDebouncedSearch, fromFilter, toFilter, bounds,
+    severityFilter, setSeverityFilter, actorType, actorIdFilter, actorNameFilter, actionFilter, setActionFilter,
+  } = query.filters;
   return (
-    <div>
-      <Toolbar className="mb-4 flex-col items-stretch gap-3 sm:items-stretch">
-        <div className="flex flex-wrap gap-2">
-          <input
-            type="search"
-            data-input
-            value={searchQuery}
-            aria-label={t("audit.search-placeholder")}
-            onChange={(e) => {
-              setSearchQuery(e.target.value);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !invalidWindow && !isImeComposition(e)) {
-                setDebouncedSearch(searchQuery);
-                fetchLogs();
-              }
-            }}
-            placeholder={t("audit.search-placeholder")}
-            className={`${UI_INPUT} min-w-[240px] flex-1`}
-          />
-          <ActionButton variant="secondary"
-            disabled={invalidWindow}
-            onClick={() => {
-              // Explicit search skips the debounce window.
+    <Toolbar className="mb-4 flex-col items-stretch gap-3 sm:items-stretch">
+      <div className="flex flex-wrap gap-2">
+        <input
+          type="search"
+          data-input
+          value={searchQuery}
+          aria-label={t("audit.search-placeholder")}
+          onChange={(e) => {
+            setSearchQuery(e.target.value);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !invalidWindow && !isImeComposition(e)) {
               setDebouncedSearch(searchQuery);
               fetchLogs();
-            }}>
-            {t("audit.search")}
-          </ActionButton>
-          {hasFilters ? (
-            <ActionButton
-              variant="secondary"
-              onClick={clearFilters}
-            >
-              {t("common.clear")}
-            </ActionButton>
-          ) : null}
-        </div>
-        {searchQuery.trim() && !fromFilter ? (
-          <p className="text-xs text-[var(--text-muted)]">{t("audit.search.window", { days: AUDIT_SEARCH_DEFAULT_DAYS })}</p>
-        ) : null}
-        <div className="flex flex-wrap gap-3">
-          <select
-            value={severityFilter}
-            onChange={(e) => {
-              setSeverityFilter(e.target.value);
-            }}
-            aria-label={t("audit.filterBySeverity")}
-            className={cn(UI_INPUT, "w-auto min-w-[10rem]")}
-          >
-            <option value="">{t("audit.all-severities")}</option>
-            <option value="INFO">{enumLabel(t, "audit.severity", "INFO")}</option>
-            <option value="WARNING">{enumLabel(t, "audit.severity", "WARNING")}</option>
-            <option value="CRITICAL">{enumLabel(t, "audit.severity", "CRITICAL")}</option>
-            <option value={AUDIT_ELEVATED_SEVERITY}>{t("audit.severity.elevated")}</option>
-          </select>
-          <select
-            aria-label={t("audit.source")}
-            className={cn(UI_INPUT, "w-auto min-w-[10rem]")}
-            value={actorType}
-            onChange={event => patchUrl({ actorType: event.target.value, actorId: "", actorName: "", page: "1" })}
-          >
-            <option value="">{t("audit.allSources")}</option>
-            {["USER", "SYSTEM", "ASSISTANT"].map(value =>
-              <option key={value} value={value}>{enumLabel(t, "audit.actorType", value)}</option>)}
-          </select>
-          <select
-            value={actionFilter}
-            onChange={(e) => {
-              setActionFilter(e.target.value);
-            }}
-            aria-label={t("audit.filterByAction")}
-            className={cn(UI_INPUT, "w-auto min-w-[10rem]")}
-          >
-            <option value="">{t("audit.all-types")}</option>
-            {KNOWN_ACTION_OPTIONS.map((action) => (
-              <option key={action} value={action}>{formatAction(action, t)}</option>
-            ))}
-            {/* An action from a link or the chips below that the list above lacks: show it, not "all types". */}
-            {actionFilter && !KNOWN_ACTION_OPTIONS.includes(actionFilter) ? <option value={actionFilter}>{formatAction(actionFilter, t)}</option> : null}
-          </select>
-          <ActionButton variant="secondary"
-            disabled={invalidWindow}
-            onClick={fetchLogs}>
-            {t("audit.refresh")}
-          </ActionButton>
+            }
+          }}
+          placeholder={t("audit.search-placeholder")}
+          className={`${UI_INPUT} min-w-[240px] flex-1`}
+        />
+        <ActionButton variant="secondary"
+          disabled={invalidWindow}
+          onClick={() => {
+            // Explicit search skips the debounce window.
+            setDebouncedSearch(searchQuery);
+            fetchLogs();
+          }}>
+          {t("audit.search")}
+        </ActionButton>
+        {hasFilters ? (
           <ActionButton
             variant="secondary"
-            icon={<Download aria-hidden />}
-            loading={exporting}
-            disabled={exporting || invalidWindow}
-            aria-describedby="audit-export-cap"
-            onClick={() => void handleExport()}
+            onClick={clearFilters}
           >
-            {exporting ? t("audit.export.busy") : t("audit.exportCsv")}
+            {t("common.clear")}
           </ActionButton>
-        </div>
-        <div className="flex flex-wrap items-end gap-3">
-          <label className="ui-label grid gap-1 xl:hidden">{t("ux.sortField")}
-            <select className={UI_INPUT} value={sortColumn} onChange={e => patchUrl({ sort: e.target.value, dir: sortDir, page: "1" })}>
-              <option value="time">{t("audit.header.time")}</option><option value="action">{t("audit.header.type")}</option><option value="actor">{t("audit.header.actor")}</option>
-            </select></label>
-          <label className="ui-label grid gap-1 xl:hidden">{t("ux.sortDirection")}
-            <select className={UI_INPUT} value={sortDir} onChange={e => patchUrl({ dir: e.target.value, page: "1" })}>
-              <option value="asc">{t("ux.ascending")}</option><option value="desc">{t("ux.descending")}</option>
-            </select></label>
-          <label className="ui-label grid gap-1">
-            {t("audit.filter.from")}
-            <input
-              type="datetime-local"
-              value={fromFilter}
-              aria-invalid={bounds.invalidFrom || undefined}
-              aria-describedby={bounds.invalidFrom ? "audit-filter-zone audit-filter-from-error" : "audit-filter-zone"}
-              max={toFilter || undefined}
-              onChange={(e) => patchUrl({ from: e.target.value, page: "1" })}
-              className={cn(UI_INPUT, "w-auto")}
-            />
-          </label>
-          <label className="ui-label grid gap-1">
-            {t("audit.filter.to")}
-            <input
-              type="datetime-local"
-              value={toFilter}
-              aria-invalid={bounds.invalidTo || undefined}
-              aria-describedby={bounds.invalidTo ? "audit-filter-zone audit-filter-to-error" : "audit-filter-zone"}
-              min={fromFilter || undefined}
-              onChange={(e) => patchUrl({ to: e.target.value, page: "1" })}
-              className={cn(UI_INPUT, "w-auto")}
-            />
-          </label>
-          <span id="audit-filter-zone" className="text-xs text-[var(--text-muted)]">{t("audit.filter.timeZone", { zone: APP_TIME_ZONE })}</span>
-          {actorIdFilter ? (
-            <Chip
-              selected
-              icon={<X size={12} aria-hidden />}
-              aria-label={t("audit.filter.clearActor", { name: actorNameFilter || actorIdFilter })}
-              title={t("audit.filter.clearActor", { name: actorNameFilter || actorIdFilter })}
-              onClick={() => patchUrl({ actorId: "", actorName: "", page: "1" })}
-            >
-              {t("audit.filter.actor", { name: actorNameFilter || actorIdFilter })}
-            </Chip>
-          ) : null}
-        </div>
-        {actorIdFilter && customerScope && <ActorScope scope={customerScope} />}
-        {bounds.invalidFrom && <Notice id="audit-filter-from-error" tone="danger" compact>{t("audit.filter.invalidTime", { field: t("audit.filter.from"), zone: APP_TIME_ZONE })}</Notice>}
-        {bounds.invalidTo && <Notice id="audit-filter-to-error" tone="danger" compact>{t("audit.filter.invalidTime", { field: t("audit.filter.to"), zone: APP_TIME_ZONE })}</Notice>}
-        <p id="audit-export-cap" className="text-xs text-[var(--text-muted)]">{t("audit.export.capHint", { max: exportCap })}</p>
-        {exportNotice ? (
-          <Notice tone={exportNotice.tone} compact data-testid="audit-export-notice">{exportNotice.text}</Notice>
         ) : null}
-        <div className="flex flex-wrap gap-2">
-          {["auth.login_password_ok","command.execute","storage.file_delete","server.delete","api_token.create"].map((action) => (
-            <Chip
-              key={action}
-              selected={actionFilter === action}
-              onClick={() => {
-                setActionFilter(action);
-              }}
-            >
-              {formatAction(action, t)}
-            </Chip>
+      </div>
+      {searchQuery.trim() && !fromFilter ? (
+        <p className="text-xs text-[var(--text-muted)]">{t("audit.search.window", { days: AUDIT_SEARCH_DEFAULT_DAYS })}</p>
+      ) : null}
+      <div className="flex flex-wrap gap-3">
+        <select
+          value={severityFilter}
+          onChange={(e) => {
+            setSeverityFilter(e.target.value);
+          }}
+          aria-label={t("audit.filterBySeverity")}
+          className={cn(UI_INPUT, "w-auto min-w-[10rem]")}
+        >
+          <option value="">{t("audit.all-severities")}</option>
+          <option value="INFO">{enumLabel(t, "audit.severity", "INFO")}</option>
+          <option value="WARNING">{enumLabel(t, "audit.severity", "WARNING")}</option>
+          <option value="CRITICAL">{enumLabel(t, "audit.severity", "CRITICAL")}</option>
+          <option value={AUDIT_ELEVATED_SEVERITY}>{t("audit.severity.elevated")}</option>
+        </select>
+        <select
+          aria-label={t("audit.source")}
+          className={cn(UI_INPUT, "w-auto min-w-[10rem]")}
+          value={actorType}
+          onChange={event => patchUrl({ actorType: event.target.value, actorId: "", actorName: "", page: "1" })}
+        >
+          <option value="">{t("audit.allSources")}</option>
+          {["USER", "SYSTEM", "ASSISTANT"].map(value =>
+            <option key={value} value={value}>{enumLabel(t, "audit.actorType", value)}</option>)}
+        </select>
+        <select
+          value={actionFilter}
+          onChange={(e) => {
+            setActionFilter(e.target.value);
+          }}
+          aria-label={t("audit.filterByAction")}
+          className={cn(UI_INPUT, "w-auto min-w-[10rem]")}
+        >
+          <option value="">{t("audit.all-types")}</option>
+          {KNOWN_ACTION_OPTIONS.map((action) => (
+            <option key={action} value={action}>{formatAction(action, t)}</option>
           ))}
-        </div>
-      </Toolbar>
+          {/* An action from a link or the chips below that the list above lacks: show it, not "all types". */}
+          {actionFilter && !KNOWN_ACTION_OPTIONS.includes(actionFilter) ? <option value={actionFilter}>{formatAction(actionFilter, t)}</option> : null}
+        </select>
+        <ActionButton variant="secondary"
+          disabled={invalidWindow}
+          onClick={fetchLogs}>
+          {t("audit.refresh")}
+        </ActionButton>
+        <ActionButton
+          variant="secondary"
+          icon={<Download aria-hidden />}
+          loading={exporting}
+          disabled={exporting || invalidWindow}
+          aria-describedby="audit-export-cap"
+          onClick={() => void handleExport()}
+        >
+          {exporting ? t("audit.export.busy") : t("audit.exportCsv")}
+        </ActionButton>
+      </div>
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="ui-label grid gap-1 xl:hidden">{t("ux.sortField")}
+          <select className={UI_INPUT} value={sortColumn} onChange={e => patchUrl({ sort: e.target.value, dir: sortDir, page: "1" })}>
+            <option value="time">{t("audit.header.time")}</option><option value="action">{t("audit.header.type")}</option><option value="actor">{t("audit.header.actor")}</option>
+          </select></label>
+        <label className="ui-label grid gap-1 xl:hidden">{t("ux.sortDirection")}
+          <select className={UI_INPUT} value={sortDir} onChange={e => patchUrl({ dir: e.target.value, page: "1" })}>
+            <option value="asc">{t("ux.ascending")}</option><option value="desc">{t("ux.descending")}</option>
+          </select></label>
+        <label className="ui-label grid gap-1">
+          {t("audit.filter.from")}
+          <input
+            type="datetime-local"
+            value={fromFilter}
+            aria-invalid={bounds.invalidFrom || undefined}
+            aria-describedby={bounds.invalidFrom ? "audit-filter-zone audit-filter-from-error" : "audit-filter-zone"}
+            max={toFilter || undefined}
+            onChange={(e) => patchUrl({ from: e.target.value, page: "1" })}
+            className={cn(UI_INPUT, "w-auto")}
+          />
+        </label>
+        <label className="ui-label grid gap-1">
+          {t("audit.filter.to")}
+          <input
+            type="datetime-local"
+            value={toFilter}
+            aria-invalid={bounds.invalidTo || undefined}
+            aria-describedby={bounds.invalidTo ? "audit-filter-zone audit-filter-to-error" : "audit-filter-zone"}
+            min={fromFilter || undefined}
+            onChange={(e) => patchUrl({ to: e.target.value, page: "1" })}
+            className={cn(UI_INPUT, "w-auto")}
+          />
+        </label>
+        <span id="audit-filter-zone" className="text-xs text-[var(--text-muted)]">{t("audit.filter.timeZone", { zone: APP_TIME_ZONE })}</span>
+        {actorIdFilter ? (
+          <Chip
+            selected
+            icon={<X size={12} aria-hidden />}
+            aria-label={t("audit.filter.clearActor", { name: actorNameFilter || actorIdFilter })}
+            title={t("audit.filter.clearActor", { name: actorNameFilter || actorIdFilter })}
+            onClick={() => patchUrl({ actorId: "", actorName: "", page: "1" })}
+          >
+            {t("audit.filter.actor", { name: actorNameFilter || actorIdFilter })}
+          </Chip>
+        ) : null}
+      </div>
+      {actorIdFilter && customerScope && <ActorScope scope={customerScope} />}
+      {bounds.invalidFrom && <Notice id="audit-filter-from-error" tone="danger" compact>{t("audit.filter.invalidTime", { field: t("audit.filter.from"), zone: APP_TIME_ZONE })}</Notice>}
+      {bounds.invalidTo && <Notice id="audit-filter-to-error" tone="danger" compact>{t("audit.filter.invalidTime", { field: t("audit.filter.to"), zone: APP_TIME_ZONE })}</Notice>}
+      <p id="audit-export-cap" className="text-xs text-[var(--text-muted)]">{t("audit.export.capHint", { max: exportCap })}</p>
+      {exportNotice ? (
+        <Notice tone={exportNotice.tone} compact data-testid="audit-export-notice">{exportNotice.text}</Notice>
+      ) : null}
+      <div className="flex flex-wrap gap-2">
+        {["auth.login_password_ok","command.execute","storage.file_delete","server.delete","api_token.create"].map((action) => (
+          <Chip
+            key={action}
+            selected={actionFilter === action}
+            onClick={() => {
+              setActionFilter(action);
+            }}
+          >
+            {formatAction(action, t)}
+          </Chip>
+        ))}
+      </div>
+    </Toolbar>
+  );
+}
+
+export function AuditLogClient({ customerScope }: { customerScope?: CustomerScope } = {}) {
+  const { t } = useI18n();
+  const query = useAuditQuery();
+  const { page, setPage, patchUrl } = query;
+  const { invalidWindow, data, error, fetchLogs, loading } = query.results;
+  return (
+    <div>
+      <AuditToolbar query={query} customerScope={customerScope} />
 
       {/* A refresh that failed over a list already shown; a first load that failed says so inside the list. */}
       {!invalidWindow && error && data ? (
@@ -397,16 +429,7 @@ export function AuditLogClient({ customerScope }: { customerScope?: CustomerScop
       ) : null}
 
       <AuditResults
-        data={data}
-        loading={loading}
-        error={error}
-        fetchLogs={fetchLogs}
-        invalidWindow={invalidWindow}
-        hasFilters={hasFilters}
-        clearFilters={clearFilters}
-        sortColumn={sortColumn}
-        sortDir={sortDir}
-        toggleSort={toggleSort}
+        {...query.results}
         onFilterByActor={(actorId, actorName) => patchUrl({ actorId, actorName, page: "1" })}
         markPlatformRecords={customerScope === "selected"}
       />
