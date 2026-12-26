@@ -44,18 +44,8 @@ type Props = {
   publicBaseUrl: string;
 };
 
-export function ItsmPageClient({
-  header,
-  initialConnections,
-  initialEvents,
-  initialAttention = [],
-  canManage,
-  publicBaseUrl,
-}: Props) {
-  // Without a configured address the browser's own origin is shown; it is read after hydration, not during render.
-  const browserOrigin = useBrowserOrigin();
-  const baseUrlForInbound = publicBaseUrl || browserOrigin;
-  const { t, locale } = useI18n();
+function useItsmDeliveries({ initialConnections, initialEvents, initialAttention = [] }: Props) {
+  const { t } = useI18n();
   const { addToast } = useToast();
   const [connections, setConnections] = useState(initialConnections);
   const [events, setEvents] = useState(initialEvents);
@@ -74,45 +64,7 @@ export function ItsmPageClient({
     setAttention([...attention, ...data.events.filter(event => !seen.has(event.id))]);
     setHasMore(data.hasMore);
   }, { fallback: t("itsmPage.toast.error"), onError: message => addToast("error", message) });
-  const [editing, setEditing] = useState<ItsmConnectionRecord | null>(null);
   const [settlingId, setSettlingId] = useState<string | null>(null);
-  // A delete or a switch at a time; a refused delete is said in the dialog that asked.
-  const rowAction = useAsyncAction();
-  const busy = rowAction.busyKey !== null;
-  const deleteError = rowAction.error;
-  const testing = useAsyncAction();
-  const testingId = testing.busyKey;
-  const [copiedId, setCopiedId] = useState<string | null>(null);
-  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [pendingDelete, setPendingDelete] = useState<ItsmConnectionRecord | null>(null);
-  // The form opens from the header (or the empty list) right under it; the connections come first otherwise.
-  const [creating, setCreating] = useState(false);
-  const panelRef = useRef<HTMLDivElement>(null);
-  const closeForm = useCallback(() => setCreating(false), []);
-  const openForm = canManage && !creating ? () => setCreating(true) : undefined;
-
-  useEffect(() => {
-    if (creating) panelRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
-  }, [creating]);
-
-  useEffect(() => () => {
-    if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
-  }, []);
-
-  const copyInboundUrl = useCallback(async (id: string) => {
-    const url = `${baseUrlForInbound}/api/itsm/inbound/${id}`;
-    if (!(await copyText(url))) {
-      addToast("error", t("itsmPage.toast.copyFailed"));
-      return;
-    }
-    setCopiedId(id);
-    if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
-    copiedTimerRef.current = setTimeout(() => {
-      copiedTimerRef.current = null;
-      setCopiedId(null);
-    }, 2000);
-  }, [addToast, baseUrlForInbound, t]);
-
   const reload = useCallback(async () => {
     const version = ++revision.current;
     try {
@@ -152,6 +104,16 @@ export function ItsmPageClient({
     }
   };
 
+  return { connections, events, attention, hasMore, more, loadMore, settlingId, settle, reload };
+}
+
+function ItsmEventFeed({ deliveries, canManage }: {
+  deliveries: ReturnType<typeof useItsmDeliveries>;
+  canManage: boolean;
+}) {
+  const { t, locale } = useI18n();
+  const { connections, events, attention, hasMore, more, loadMore, settlingId, settle } = deliveries;
+
   // An event behind another unsettled one of its stream cannot be settled first: the API refuses it.
   const unsettledIds = new Set([...attention, ...events].filter(isSettleableEvent).map((event) => event.id));
   const waitsOnEarlier = (event: ItsmEventRecord) =>
@@ -184,6 +146,111 @@ export function ItsmPageClient({
     );
   };
 
+  return (
+    <>
+      {attention.length > 0 ? (
+        <section id="itsm-attention" className="scroll-mt-24 space-y-3">
+          <Notice tone="warning" title={t("itsmPage.attention.title", { count: hasMore ? `${attention.length}+` : attention.length })}>
+            {t("itsmPage.attention.body")}
+          </Notice>
+          <ListPanel title={t("itsmPage.attention.listTitle")} count={hasMore ? undefined : attention.length}>
+            {attention.map((ev) => (
+              <ListRow key={ev.id} className="text-sm">
+                <div className="flex flex-wrap justify-between gap-2">
+                  <span>
+                    {connectionName(ev.connectionId)} · {eventLabel(t, "itsmPage.eventType", ev.eventType)} · {eventLabel(t, "itsmPage.eventStatus", ev.status)}
+                  </span>
+                  <span className="text-xs text-[var(--text-muted)]">{formatDateTime(ev.createdAt, locale)}</span>
+                </div>
+                {ev.ticketId && (
+                  <div className="text-xs text-[var(--text-muted)]">
+                    {t("itsmPage.events.ticket")}{t("common.colon")}
+                    <Link href={`/tickets/${ev.ticketId}`} className="text-[var(--accent)] underline-offset-2 hover:underline">{ev.ticketId}</Link>
+                  </div>
+                )}
+                {ev.errorMessage && <div className="break-words text-xs text-[var(--danger)]">{ev.errorMessage}</div>}
+                {receipt(ev)}
+                {settleActions(ev)}
+              </ListRow>
+            ))}
+          </ListPanel>
+          {hasMore && <ActionButton loading={more.busyKey !== null} onClick={() => void loadMore()}>{t("common.loadMore")}</ActionButton>}
+        </section>
+      ) : null}
+
+      <ListPanel
+        title={t("itsmPage.events.title")}
+        empty={events.length === 0 ? <EmptyState icon={<Activity size={20} />} title={t("itsmPage.events.empty")} /> : undefined}
+        bodyClassName={events.length === 0 ? undefined : "max-h-96 overflow-auto"}
+      >
+        {events.map((ev) => (
+          <ListRow key={ev.id} className="text-sm">
+            <div className="flex flex-wrap justify-between gap-2">
+              <span>
+                {connectionName(ev.connectionId)} · {t(`itsmPage.direction.${ev.direction}`)} · {eventLabel(t, "itsmPage.eventType", ev.eventType)} · {eventLabel(t, "itsmPage.eventStatus", ev.status)}
+              </span>
+              <span className="text-xs text-[var(--text-muted)]">
+                {formatDateTime(ev.createdAt, locale)}
+              </span>
+            </div>
+            {ev.ticketId && (
+              <div className="text-xs text-[var(--text-muted)]">{t("itsmPage.events.ticket")}{t("common.colon")}{ev.ticketId}</div>
+            )}
+            {ev.errorMessage && (
+              <div className="text-xs text-[var(--danger)]">{ev.errorMessage}</div>
+            )}
+            {receipt(ev)}
+          </ListRow>
+        ))}
+      </ListPanel>
+    </>
+  );
+}
+
+function useConnectionActions({ canManage, publicBaseUrl }: Props, reload: () => Promise<void>) {
+  // Without a configured address the browser's own origin is shown; it is read after hydration, not during render.
+  const browserOrigin = useBrowserOrigin();
+  const baseUrlForInbound = publicBaseUrl || browserOrigin;
+  const { t } = useI18n();
+  const { addToast } = useToast();
+  const [editing, setEditing] = useState<ItsmConnectionRecord | null>(null);
+  // A delete or a switch at a time; a refused delete is said in the dialog that asked.
+  const rowAction = useAsyncAction();
+  const busy = rowAction.busyKey !== null;
+  const deleteError = rowAction.error;
+  const testing = useAsyncAction();
+  const testingId = testing.busyKey;
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<ItsmConnectionRecord | null>(null);
+  // The form opens from the header (or the empty list) right under it; the connections come first otherwise.
+  const [creating, setCreating] = useState(false);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const closeForm = useCallback(() => setCreating(false), []);
+  const openForm = canManage && !creating ? () => setCreating(true) : undefined;
+
+  useEffect(() => {
+    if (creating) panelRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+  }, [creating]);
+
+  useEffect(() => () => {
+    if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+  }, []);
+
+  const copyInboundUrl = useCallback(async (id: string) => {
+    const url = `${baseUrlForInbound}/api/itsm/inbound/${id}`;
+    if (!(await copyText(url))) {
+      addToast("error", t("itsmPage.toast.copyFailed"));
+      return;
+    }
+    setCopiedId(id);
+    if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+    copiedTimerRef.current = setTimeout(() => {
+      copiedTimerRef.current = null;
+      setCopiedId(null);
+    }, 2000);
+  }, [addToast, baseUrlForInbound, t]);
+
   const toastFailure = (message: string) => addToast("error", message);
   const remove = (row: ItsmConnectionRecord) => rowAction.run("delete", async () => {
     await api.delete(`/api/itsm/connections/${row.id}`);
@@ -206,6 +273,22 @@ export function ItsmPageClient({
       addToast("warning", t("itsmPage.toast.reviewBacklog"));
     }
   }, { fallback: t("itsmPage.toast.error"), onError: toastFailure });
+
+  return {
+    openForm, creating, panelRef, closeForm, busy, editing, setEditing, toggleEnabled, testingId, test,
+    rowAction, pendingDelete, setPendingDelete, deleteError, remove, baseUrlForInbound, copiedId, copyInboundUrl,
+  };
+}
+
+export function ItsmPageClient(props: Props) {
+  const { header, canManage } = props;
+  const { t } = useI18n();
+  const deliveries = useItsmDeliveries(props);
+  const { connections, reload } = deliveries;
+  const {
+    openForm, creating, panelRef, closeForm, busy, editing, setEditing, toggleEnabled, testingId, test,
+    rowAction, pendingDelete, setPendingDelete, deleteError, remove, baseUrlForInbound, copiedId, copyInboundUrl,
+  } = useConnectionActions(props, reload);
 
   return (
     <div className="space-y-6">
@@ -334,61 +417,7 @@ export function ItsmPageClient({
         ))}
       </ListPanel>
 
-      {attention.length > 0 ? (
-        <section id="itsm-attention" className="scroll-mt-24 space-y-3">
-          <Notice tone="warning" title={t("itsmPage.attention.title", { count: hasMore ? `${attention.length}+` : attention.length })}>
-            {t("itsmPage.attention.body")}
-          </Notice>
-          <ListPanel title={t("itsmPage.attention.listTitle")} count={hasMore ? undefined : attention.length}>
-            {attention.map((ev) => (
-              <ListRow key={ev.id} className="text-sm">
-                <div className="flex flex-wrap justify-between gap-2">
-                  <span>
-                    {connectionName(ev.connectionId)} · {eventLabel(t, "itsmPage.eventType", ev.eventType)} · {eventLabel(t, "itsmPage.eventStatus", ev.status)}
-                  </span>
-                  <span className="text-xs text-[var(--text-muted)]">{formatDateTime(ev.createdAt, locale)}</span>
-                </div>
-                {ev.ticketId && (
-                  <div className="text-xs text-[var(--text-muted)]">
-                    {t("itsmPage.events.ticket")}{t("common.colon")}
-                    <Link href={`/tickets/${ev.ticketId}`} className="text-[var(--accent)] underline-offset-2 hover:underline">{ev.ticketId}</Link>
-                  </div>
-                )}
-                {ev.errorMessage && <div className="break-words text-xs text-[var(--danger)]">{ev.errorMessage}</div>}
-                {receipt(ev)}
-                {settleActions(ev)}
-              </ListRow>
-            ))}
-          </ListPanel>
-          {hasMore && <ActionButton loading={more.busyKey !== null} onClick={() => void loadMore()}>{t("common.loadMore")}</ActionButton>}
-        </section>
-      ) : null}
-
-      <ListPanel
-        title={t("itsmPage.events.title")}
-        empty={events.length === 0 ? <EmptyState icon={<Activity size={20} />} title={t("itsmPage.events.empty")} /> : undefined}
-        bodyClassName={events.length === 0 ? undefined : "max-h-96 overflow-auto"}
-      >
-        {events.map((ev) => (
-          <ListRow key={ev.id} className="text-sm">
-            <div className="flex flex-wrap justify-between gap-2">
-              <span>
-                {connectionName(ev.connectionId)} · {t(`itsmPage.direction.${ev.direction}`)} · {eventLabel(t, "itsmPage.eventType", ev.eventType)} · {eventLabel(t, "itsmPage.eventStatus", ev.status)}
-              </span>
-              <span className="text-xs text-[var(--text-muted)]">
-                {formatDateTime(ev.createdAt, locale)}
-              </span>
-            </div>
-            {ev.ticketId && (
-              <div className="text-xs text-[var(--text-muted)]">{t("itsmPage.events.ticket")}{t("common.colon")}{ev.ticketId}</div>
-            )}
-            {ev.errorMessage && (
-              <div className="text-xs text-[var(--danger)]">{ev.errorMessage}</div>
-            )}
-            {receipt(ev)}
-          </ListRow>
-        ))}
-      </ListPanel>
+      <ItsmEventFeed deliveries={deliveries} canManage={canManage} />
 
       {editing && <ItsmConnectionForm key={editing.id} connection={editing} onCreated={reload} onClose={() => setEditing(null)} />}
 
