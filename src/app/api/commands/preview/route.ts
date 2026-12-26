@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { verifiedBearerTokenId } from "@/lib/auth/bearer-token";
 import { rolloutConcurrencySchema } from "@/lib/command/schema";
-import { previewCommandSubmission } from "@/lib/command/service";
+import { previewCommandSubmission } from "@/lib/command/preview";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
 import { apiCopy } from "@/lib/i18n/api-copy";

@@ -19,7 +19,7 @@ export { listRequestsRequiringIndividualReview, reviewCommandRequest } from "./r
 export { cancelCommandRequest } from "./request-cancellation";
 export type { CommandConfigReviewPreview } from "./request-config-review";
 export { createCommandRequest } from "./request-creation";
-export { previewCommandSubmission, type CommandSessionScope, type CreateCommandInternalOptions } from "./request-submission";
+export type { CommandSessionScope, CreateCommandInternalOptions } from "./request-submission";
 export { deriveApprovalReason, type CommandApprovalReason } from "./request-view";
 export { commandRiskAckKind, type CommandRiskAckKind } from "./risk-ack";
 

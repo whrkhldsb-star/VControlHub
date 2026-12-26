@@ -9,7 +9,9 @@ Running shell commands on managed servers under change control. A `CommandReques
 | File | Owns |
 |---|---|
 | `service-requests.ts` | Public request API, scoped list and detail queries, pagination and output tails |
-| `request-submission.ts` | Submission scope, target checks, origin selection, internal options and approval preview |
+| `request-submission.ts` | Submission scope, target checks, origin selection and internal options |
+| `preview.ts` | Public `@/lib/command/preview` entry for approval and risk previews, sharing submission scope and target checks without loading execution or recovery |
+| `outcome-hooks.ts` | Public registration and handler contract for command outcomes. Both the web and worker entry points load `../composition/command-outcomes.ts` before handling work. |
 | `request-creation.ts` | Idempotent replay, approval decision, transactional guards, review digest verification and endpoint receipts |
 | `request-approval.ts`, `request-cancellation.ts` | Individual and batch review checks, locked approval, rejection, withdrawal and cancellation |
 | `request-view.ts`, `request-config-review.ts` | Request DTOs, approval reasons, title redaction and masked config previews |

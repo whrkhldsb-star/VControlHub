@@ -29,10 +29,10 @@ vi.mock("@/lib/rate-limit", async (original) => ({
 }));
 vi.mock("@/lib/server/inventory", () => ({ getServerInventory: mocks.getServerInventory }));
 vi.mock("@/lib/command/direct-channel", () => ({ runDirectServerCommand: mocks.runDirectServerCommand }));
+vi.mock("@/lib/command/preview", () => ({ previewCommandSubmission: vi.fn() }));
 vi.mock("@/lib/command/service", () => ({
   createCommandRequest: mocks.createCommandRequest,
   cancelCommandRequest: vi.fn(),
-  previewCommandSubmission: vi.fn(),
   getCommandRequestForViewer: mocks.getCommandRequestForViewer,
   getCommandRequestDetailForViewer: mocks.getCommandRequestDetailForViewer,
   listCommandTargetOptions: mocks.listCommandTargetOptions,

@@ -13,7 +13,7 @@ vi.mock("@/lib/auth/require-api-permission", () => ({ requireApiPermission: mock
 vi.mock("@/lib/db", () => ({ prisma: { server: { findFirst: mocks.findFirst }, serverServiceWatch: { findMany: vi.fn(async () => []), updateMany: vi.fn(async () => ({ count: 0 })) } } }));
 vi.mock("@/lib/command/direct-channel", () => ({ runDirectServerCommand: mocks.runDirectServerCommand }));
 vi.mock("@/lib/command/person-submission", () => ({ submitPersonCommand: mocks.submitPersonCommand }));
-vi.mock("@/lib/command/service", () => ({ previewCommandSubmission: mocks.previewCommandSubmission }));
+vi.mock("@/lib/command/preview", () => ({ previewCommandSubmission: mocks.previewCommandSubmission }));
 
 const route = await import("../route");
 const logRoute = await import("../log/route");

@@ -1,19 +1,15 @@
 import type { CommandOrigin, Prisma } from "@prisma/client";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { RoleKey } from "@/lib/auth/rbac";
-import { isGlobalTeamManager, serverTeamWhere, teamCreateDataForServers, type TeamSession } from "@/lib/auth/team-scope";
+import { serverTeamWhere, teamCreateDataForServers, type TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { createLogger } from "@/lib/logging";
 import { isUnmanageable } from "@/lib/monitoring/manageability";
-import { decideCommandApproval, resolveEffectivePolicyForOrigin, type CommandDecisionSource } from "./approval-policy";
-import { getScopedApprovalPolicies } from "./approval-policy-settings";
+import type { CommandDecisionSource } from "./approval-policy";
 import type { CommandReview } from "./reviewed-content";
-import { classifyCommandRiskForTargets } from "./risk-classifier";
-import { clampRolloutConcurrency } from "./schema";
 import { OPERATION_TARGET_SELECT, operationTargetAvailability } from "./target-availability";
-import { commandRefusal } from "./windows-command-line";
 
 export const commandLogger = createLogger("command-requests");
 
@@ -188,95 +184,3 @@ export type CreateCommandInternalOptions = {
    */
   skipPendingNotification?: () => boolean;
 };
-
-export async function previewCommandSubmission(
-  input: {
-    command: string;
-    serverIds?: string[];
-    approvalRequired?: boolean;
-    canaryFirst?: boolean;
-    maxConcurrency?: number;
-    stopOnFailure?: boolean;
-    viaToken?: boolean;
-  },
-  session: CommandSessionScope,
-) {
-  const serverIds = Array.from(new Set((input.serverIds ?? []).map((id) => id.trim()).filter(Boolean)));
-  const teamId = await resolveCommandTeamId(undefined, session, serverIds);
-  const targets = serverIds.length > 0
-    ? await assertCommandTargetServersInScope(serverIds, session, teamId)
-    : [];
-  const assessment = classifyCommandRiskForTargets(
-    input.command,
-    targets.map((target) => target.operatingSystem),
-  );
-  const resolution = await getScopedApprovalPolicies({
-    targets: targets.map((target) => ({
-      serverId: target.id,
-      teamId: target.teamId,
-      policyTags: target.policyTags,
-    })),
-  });
-  const policies = resolution.policies;
-  const origin: CommandOrigin = input.viaToken ? "API" : "USER_UI";
-  const submitterMayExecute = sessionHasPermission(session, "command:execute");
-  const decision = decideCommandApproval({
-    policies,
-    origin,
-    riskLevel: assessment.level,
-    denylisted: assessment.denylisted,
-    submitterMayExecute,
-    requestedReview: input.approvalRequired === true,
-  });
-  const directCheck = decideCommandApproval({
-    policies,
-    origin,
-    riskLevel: assessment.level,
-    denylisted: assessment.denylisted,
-    submitterMayExecute,
-    requestedReview: false,
-  });
-  const platformPolicy = resolveEffectivePolicyForOrigin(resolution.platform, origin);
-  const isGlobalAdmin = isGlobalTeamManager(session);
-  const canManageUsers = sessionHasPermission(session, "user:manage");
-  const strictestTargetIds = resolution.perTarget
-    .filter((target) => target.command === decision.effectivePolicy)
-    .map((target) => target.serverId);
-
-  const effectiveRollout = {
-    canaryFirst: Boolean(input.canaryFirst),
-    maxConcurrency: clampRolloutConcurrency(input.maxConcurrency),
-    stopOnFailure: Boolean(input.stopOnFailure),
-  };
-
-  return {
-    origin,
-    refusal: commandRefusal(input.command, targets),
-    riskLevel: assessment.level,
-    riskReasons: assessment.reasons,
-    denylisted: assessment.denylisted,
-    sensitivePath: assessment.sensitivePath,
-    classifierVersion: assessment.version,
-    requiresApproval: decision.requiresApproval,
-    reason: decision.reason,
-    effectivePolicy: decision.effectivePolicy,
-    canBypassApproval: !directCheck.requiresApproval,
-    submitterMayExecute,
-    effectiveRollout,
-    policy: {
-      overridden: resolution.overridden,
-      degraded: resolution.degraded,
-      platformPolicy,
-      matchedRules: resolution.matchedRules.map((rule) => ({
-        id: rule.id,
-        scope: rule.scope,
-        customer: rule.teamId !== null,
-        serverTag: isGlobalAdmin ? rule.serverTag : null,
-        fields: rule.fields,
-        serverIds: rule.serverIds,
-        ...(canManageUsers ? { description: rule.description ?? null } : {}),
-      })),
-      strictestTargetIds,
-    },
-  };
-}

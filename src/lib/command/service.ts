@@ -15,7 +15,6 @@ export {
   listCommandRequestPage,
   listCommandRequests,
   listRequestsRequiringIndividualReview,
-  previewCommandSubmission,
   reviewCommandRequest,
   type CommandApprovalReason,
   type CommandRiskAckKind,

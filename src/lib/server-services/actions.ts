@@ -11,7 +11,7 @@ import type { SessionPayload } from "@/lib/auth/session";
 import { serverTeamWhere } from "@/lib/auth/team-scope";
 import { submitPersonCommand } from "@/lib/command/person-submission";
 import { isHighOrCriticalRisk } from "@/lib/command/risk-level";
-import { previewCommandSubmission } from "@/lib/command/service";
+import { previewCommandSubmission } from "@/lib/command/preview";
 import { prisma } from "@/lib/db";
 import { AppError, ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import { apiCopy } from "@/lib/i18n/api-copy";
