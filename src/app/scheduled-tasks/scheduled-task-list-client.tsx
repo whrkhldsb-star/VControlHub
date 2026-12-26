@@ -77,7 +77,7 @@ function matchesTask(task: Task, query: string) {
     .some((value) => String(value).toLowerCase().includes(needle));
 }
 
-export function ScheduledTaskListClient({ header, tasks: initialTasks, initialHasMore = false, servers, templates = [], canCreate, canManage, canApprove = false, canReadServers = false, canReadPlaybooks = false }: Props) {
+function useScheduledTasks({ tasks: initialTasks, initialHasMore = false, canCreate, canManage }: Props) {
   const canOperate = (task: { approvalRequired?: boolean }) => canCreate && (canManage || task.approvalRequired !== false);
   const { t, locale } = useI18n();
   const [tasks, setTasks] = useState(initialTasks);
@@ -152,66 +152,22 @@ export function ScheduledTaskListClient({ header, tasks: initialTasks, initialHa
     void refresh();
   }, { fallback: t("scheduledTasks.deleteFailed") }), [addToast, refresh, runTaskAction, t]);
 
+  return {
+    canOperate, t, locale, tasks, hasMore, loading, formOpen, editing, panelRef, openNew, openEdit,
+    closeForm, taskPendingDelete, setTaskPendingDelete, runStatusLabel, busyId, deleteError,
+    clearDeleteError, setFilter, searchQuery, refresh, filteredTasks, toggleTask, runNow,
+    runNowDialog, deleteTask, canCreate,
+  };
+}
+
+function ScheduledTasks({ list }: { list: ReturnType<typeof useScheduledTasks> }) {
+  const {
+    canOperate, t, locale, tasks, formOpen, openNew, openEdit, taskPendingDelete,
+    setTaskPendingDelete, runStatusLabel, busyId, clearDeleteError, setFilter, searchQuery,
+    filteredTasks, toggleTask, runNow, canCreate,
+  } = list;
   return (
-    <div className="space-y-6">
-      {header ? (
-        <PageHeader eyebrow={header.eyebrow} title={header.title} description={header.description} className="">
-          {canReadPlaybooks ? (
-            <ButtonLink href="/playbooks" size="sm" variant="secondary">
-              {t("scheduledTasksPage.openPlaybooks")}
-            </ButtonLink>
-          ) : null}
-          {canCreate && !formOpen ? (
-            <ActionButton id={NEW_ENTRY_BUTTON} icon={<Plus size={16} aria-hidden />} variant="primary" onClick={openNew}>
-              {t("scheduledTasksPage.create")}
-            </ActionButton>
-          ) : null}
-        </PageHeader>
-      ) : null}
-      <PageGuide
-        title={t("scheduledTasksPage.guide.title")}
-        summary={t("scheduledTasksPage.guide.summary")}
-        steps={[
-          t("scheduledTasksPage.guide.step1"),
-          t("scheduledTasksPage.guide.step2"),
-          t("scheduledTasksPage.guide.step3"),
-        ]}
-        links={[
-          { label: t("scheduledTasks.template"), href: "/templates" },
-          ...(canReadPlaybooks ? [{ label: t("scheduledTasksPage.openPlaybooks"), href: "/playbooks" }] : []),
-        ]}
-      />
-      {/* Nothing to search until there is a task. */}
-      {tasks.length > 0 ? (
-        <Toolbar>
-          <label htmlFor="scheduled-task-log-search" className="sr-only">{t("scheduledTasksPage.search.label")}</label>
-          <input
-            id="scheduled-task-log-search"
-            type="search"
-            value={searchQuery}
-            onChange={(e) => setFilter("q", e.target.value)}
-            placeholder={t("scheduledTasks.searchPlaceholder")} className={cn(UI_INPUT, "w-full sm:w-96")}
-          />
-        </Toolbar>
-      ) : null}
-
-      {formOpen && (
-        <div ref={panelRef} className="mb-1 scroll-mt-24">
-          <SurfacePanel title={editing ? t("scheduledTasksPage.editTitle", { name: editing.name }) : t("scheduledTasksPage.create")}>
-            {/* Keyed by what is edited: opening another task starts from its own values. */}
-            <TaskForm
-              key={editing?.id ?? "new"}
-              task={editing ?? undefined}
-              servers={servers}
-              templates={templates}
-              canApprove={canApprove && canManage}
-              canReadServers={canReadServers}
-              onClose={() => { closeForm(); void refresh(); }}
-            />
-          </SurfacePanel>
-        </div>
-      )}
-
+    <>
       {/* While the first task is being written the form is the page: no "nothing matches" under it. */}
       {tasks.length === 0 && formOpen ? null : tasks.length === 0 ? (
         <EmptyState
@@ -369,6 +325,80 @@ export function ScheduledTaskListClient({ header, tasks: initialTasks, initialHa
           ))}
         </PaginatedList>
       )}
+    </>
+  );
+}
+
+export function ScheduledTaskListClient(props: Props) {
+  const { header, servers, canManage, templates = [], canApprove = false, canReadServers = false, canReadPlaybooks = false } = props;
+  const list = useScheduledTasks(props);
+  const {
+    t, tasks, hasMore, loading, formOpen, editing, panelRef, openNew, closeForm, taskPendingDelete,
+    setTaskPendingDelete, busyId, deleteError, setFilter, searchQuery, refresh, runNowDialog,
+    deleteTask, canCreate,
+  } = list;
+
+  return (
+    <div className="space-y-6">
+      {header ? (
+        <PageHeader eyebrow={header.eyebrow} title={header.title} description={header.description} className="">
+          {canReadPlaybooks ? (
+            <ButtonLink href="/playbooks" size="sm" variant="secondary">
+              {t("scheduledTasksPage.openPlaybooks")}
+            </ButtonLink>
+          ) : null}
+          {canCreate && !formOpen ? (
+            <ActionButton id={NEW_ENTRY_BUTTON} icon={<Plus size={16} aria-hidden />} variant="primary" onClick={openNew}>
+              {t("scheduledTasksPage.create")}
+            </ActionButton>
+          ) : null}
+        </PageHeader>
+      ) : null}
+      <PageGuide
+        title={t("scheduledTasksPage.guide.title")}
+        summary={t("scheduledTasksPage.guide.summary")}
+        steps={[
+          t("scheduledTasksPage.guide.step1"),
+          t("scheduledTasksPage.guide.step2"),
+          t("scheduledTasksPage.guide.step3"),
+        ]}
+        links={[
+          { label: t("scheduledTasks.template"), href: "/templates" },
+          ...(canReadPlaybooks ? [{ label: t("scheduledTasksPage.openPlaybooks"), href: "/playbooks" }] : []),
+        ]}
+      />
+      {/* Nothing to search until there is a task. */}
+      {tasks.length > 0 ? (
+        <Toolbar>
+          <label htmlFor="scheduled-task-log-search" className="sr-only">{t("scheduledTasksPage.search.label")}</label>
+          <input
+            id="scheduled-task-log-search"
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setFilter("q", e.target.value)}
+            placeholder={t("scheduledTasks.searchPlaceholder")} className={cn(UI_INPUT, "w-full sm:w-96")}
+          />
+        </Toolbar>
+      ) : null}
+
+      {formOpen && (
+        <div ref={panelRef} className="mb-1 scroll-mt-24">
+          <SurfacePanel title={editing ? t("scheduledTasksPage.editTitle", { name: editing.name }) : t("scheduledTasksPage.create")}>
+            {/* Keyed by what is edited: opening another task starts from its own values. */}
+            <TaskForm
+              key={editing?.id ?? "new"}
+              task={editing ?? undefined}
+              servers={servers}
+              templates={templates}
+              canApprove={canApprove && canManage}
+              canReadServers={canReadServers}
+              onClose={() => { closeForm(); void refresh(); }}
+            />
+          </SurfacePanel>
+        </div>
+      )}
+
+      <ScheduledTasks list={list} />
       {hasMore && <ActionButton loading={loading} disabled={loading} onClick={() => void refresh(true)}>
         {t("scheduledTasks.loadMore")}
       </ActionButton>}

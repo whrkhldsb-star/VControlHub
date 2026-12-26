@@ -34,13 +34,16 @@ function describeCronPreview(expr: string, t: (key: string, vars?: Record<string
   return describeCron(expr, t) ?? t("scheduledTasks.cron.custom");
 }
 
-/* ── Task form ────────────────────────────────────────────── */
+type TaskFormProps = {
+  task?: Task;
+  servers: ServerOption[];
+  templates: TemplateOption[];
+  canApprove: boolean;
+  canReadServers?: boolean;
+  onClose: () => void;
+};
 
-/**
- * A new task, or the changes to one (`task`): the same fields either way, sent as a POST or as a PATCH. A task
- * could not be changed once created: fixing a command meant deleting the task and making it again.
- */
-export function TaskForm({ task, servers, templates, canApprove, canReadServers = false, onClose }: { task?: Task; servers: ServerOption[]; templates: TemplateOption[]; canApprove: boolean; canReadServers?: boolean; onClose: () => void }) {
+function useTaskForm({ task, servers, templates, canApprove, onClose }: TaskFormProps) {
   const { t } = useI18n();
   const { addToast } = useToast();
   const editing = task !== undefined;
@@ -53,7 +56,6 @@ export function TaskForm({ task, servers, templates, canApprove, canReadServers 
   const [templateId, setTemplateId] = useState<string | null>(task?.templateId ? null : "");
   const [variables, setVariables] = useState<Record<string, string>>({});
   const [command, setCommand] = useState(task?.command ?? "");
-  const commandEditor = useRef<HTMLTextAreaElement>(null);
   const [reason, setReason] = useState(task?.reason ?? "");
   const [plan, setPlan] = useState(task?.plan ?? "");
   const [verificationCommand, setVerificationCommand] = useState(task?.verificationCommand ?? "");
@@ -154,48 +156,27 @@ export function TaskForm({ task, servers, templates, canApprove, canReadServers 
   const targetOs = homogeneousTargetOs(servers.filter(s => selectedServerIds.has(s.id)), selectedServerIds.size);
   const allEnabledSelected = enabledServers.length > 0 && enabledServers.every((s) => selectedServerIds.has(s.id));
 
+  return {
+    t, editing, name, setName, scheduleType, setScheduleType, cronExpression, setCron, runAt,
+    setRunAt, templateId, setTemplateId, variables, setVariables, command, setCommand, reason,
+    setReason, plan, setPlan, verificationCommand, setVerificationCommand, setRollbackCommand,
+    approvalRequired, setApprovalRequired, selectedServerIds, setSelectedServerIds, error,
+    submitting, severe, setSevere, setDirty, requestDiscard, discardDialog, whatRunsLocked,
+    cronPreview, selectedTemplate, renderedCommand, renderedRollback, toggleServer, handleSubmit,
+    presetCrons, enabledServers, listedServers, targetOs, allEnabledSelected, task, templates,
+    canApprove,
+  };
+}
+
+function TaskCommandFields({ form }: { form: ReturnType<typeof useTaskForm> }) {
+  const commandEditor = useRef<HTMLTextAreaElement>(null);
+  const {
+    t, templateId, setTemplateId, variables, setVariables, command, setCommand, plan, setPlan,
+    verificationCommand, setVerificationCommand, setRollbackCommand, setDirty, whatRunsLocked,
+    selectedTemplate, renderedCommand, renderedRollback, targetOs, task, templates,
+  } = form;
   return (
-    // The panel around it has the title: the form was a second card under a second "创建定时任务".
-    <form onSubmit={handleSubmit} onChangeCapture={() => setDirty(true)} className="space-y-4">
-      {error && <Notice tone="danger">{error}</Notice>}
-
-      <SegmentedControl
-        block
-        ariaLabel={t("scheduledTasks.schedule.typeLabel")}
-        value={scheduleType}
-        onChange={(next) => { setDirty(true); setScheduleType(next); }}
-        options={[
-          { value: "CRON", label: t("scheduledTasks.schedule.recurring") },
-          { value: "ONCE", label: t("scheduledTasks.schedule.once") },
-        ]}
-      />
-
-      <div className="space-y-1.5">
-        <label htmlFor="scheduled-task-name" className={fieldLabelClass}>{t("scheduledTasksPage.name")}</label>
-        <input id="scheduled-task-name" value={name} onChange={(e) => setName(e.target.value)} required placeholder={t("scheduledTasks.namePlaceholder")} className={fieldInputClass} />
-      </div>
-      {scheduleType === "CRON" ? (
-        <div className="space-y-1.5">
-          <label htmlFor="scheduled-task-cron" className={fieldLabelClass}>{t("scheduledTasksPage.cron")}</label>
-          <input id="scheduled-task-cron" value={cronExpression} onChange={(e) => setCron(e.target.value)} required placeholder="0 3 * * *" className={monoFieldInputClass} />
-          <Notice tone="info" compact>{t("scheduledTasksPage.preview.label", { value: cronPreview })}</Notice>
-          <p className="text-xs text-[var(--text-muted)]">{t("scheduledTasks.timezoneApp", { timezone: APP_TIME_ZONE })}</p>
-          <div className="flex flex-wrap gap-1.5">
-            {presetCrons.map((p) => (
-              <Chip key={p.expr} selected={cronExpression === p.expr} onClick={() => { setDirty(true); setCron(p.expr); }}>
-                {p.label}
-              </Chip>
-            ))}
-          </div>
-        </div>
-      ) : (
-        <div className="space-y-1.5">
-          <label htmlFor="scheduled-task-run-at" className={fieldLabelClass}>{t("scheduledTasks.runAtLabel")}</label>
-          <input id="scheduled-task-run-at" type="datetime-local" value={runAt} onChange={(e) => setRunAt(e.target.value)} required className={fieldInputClass} />
-          <p className="text-xs text-[var(--text-muted)]">{t("scheduledTasks.timezoneApp", { timezone: APP_TIME_ZONE })}</p>
-        </div>
-      )}
-
+    <>
       <div className="space-y-1.5">
         <label htmlFor="scheduled-task-template" className={fieldLabelClass}>{t("scheduledTasks.template")}</label>
         <select
@@ -268,6 +249,68 @@ export function TaskForm({ task, servers, templates, canApprove, canReadServers 
           />
         </div>
       </div>
+    </>
+  );
+}
+
+/**
+ * A new task, or the changes to one (`task`): the same fields either way, sent as a POST or as a PATCH. A task
+ * could not be changed once created: fixing a command meant deleting the task and making it again.
+ */
+export function TaskForm(props: TaskFormProps) {
+  const { canReadServers = false } = props;
+  const form = useTaskForm(props);
+  const {
+    t, editing, name, setName, scheduleType, setScheduleType, cronExpression, setCron, runAt,
+    setRunAt, reason, setReason, approvalRequired, setApprovalRequired, selectedServerIds,
+    setSelectedServerIds, error, submitting, severe, setSevere, setDirty, requestDiscard,
+    discardDialog, whatRunsLocked, cronPreview, toggleServer, handleSubmit, presetCrons,
+    enabledServers, listedServers, allEnabledSelected, canApprove,
+  } = form;
+
+  return (
+    // The panel around it has the title: the form was a second card under a second "创建定时任务".
+    <form onSubmit={handleSubmit} onChangeCapture={() => setDirty(true)} className="space-y-4">
+      {error && <Notice tone="danger">{error}</Notice>}
+
+      <SegmentedControl
+        block
+        ariaLabel={t("scheduledTasks.schedule.typeLabel")}
+        value={scheduleType}
+        onChange={(next) => { setDirty(true); setScheduleType(next); }}
+        options={[
+          { value: "CRON", label: t("scheduledTasks.schedule.recurring") },
+          { value: "ONCE", label: t("scheduledTasks.schedule.once") },
+        ]}
+      />
+
+      <div className="space-y-1.5">
+        <label htmlFor="scheduled-task-name" className={fieldLabelClass}>{t("scheduledTasksPage.name")}</label>
+        <input id="scheduled-task-name" value={name} onChange={(e) => setName(e.target.value)} required placeholder={t("scheduledTasks.namePlaceholder")} className={fieldInputClass} />
+      </div>
+      {scheduleType === "CRON" ? (
+        <div className="space-y-1.5">
+          <label htmlFor="scheduled-task-cron" className={fieldLabelClass}>{t("scheduledTasksPage.cron")}</label>
+          <input id="scheduled-task-cron" value={cronExpression} onChange={(e) => setCron(e.target.value)} required placeholder="0 3 * * *" className={monoFieldInputClass} />
+          <Notice tone="info" compact>{t("scheduledTasksPage.preview.label", { value: cronPreview })}</Notice>
+          <p className="text-xs text-[var(--text-muted)]">{t("scheduledTasks.timezoneApp", { timezone: APP_TIME_ZONE })}</p>
+          <div className="flex flex-wrap gap-1.5">
+            {presetCrons.map((p) => (
+              <Chip key={p.expr} selected={cronExpression === p.expr} onClick={() => { setDirty(true); setCron(p.expr); }}>
+                {p.label}
+              </Chip>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-1.5">
+          <label htmlFor="scheduled-task-run-at" className={fieldLabelClass}>{t("scheduledTasks.runAtLabel")}</label>
+          <input id="scheduled-task-run-at" type="datetime-local" value={runAt} onChange={(e) => setRunAt(e.target.value)} required className={fieldInputClass} />
+          <p className="text-xs text-[var(--text-muted)]">{t("scheduledTasks.timezoneApp", { timezone: APP_TIME_ZONE })}</p>
+        </div>
+      )}
+
+      <TaskCommandFields form={form} />
       <div className="flex flex-wrap items-center gap-2">
         <input
           id="scheduled-task-approval"
