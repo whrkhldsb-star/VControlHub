@@ -156,18 +156,8 @@ const NotificationRow = memo(function NotificationRow({
   );
 });
 
-export function NotificationListClient({ initialNotifications, initialUnreadCount, initialHasMore, initialNow }: Props) {
-  const { t, locale } = useI18n();
-  // "5 minutes ago" moves on while the page stays open: it stayed at the time the server rendered it.
-  // The first value is the server's, so the hydrated page reads as the rendered one.
-  const [nowMs, setNowMs] = useState(() => {
-    const parsedNow = Date.parse(initialNow);
-    return Number.isFinite(parsedNow) ? parsedNow : 0;
-  });
-  useEffect(() => {
-    const timer = window.setInterval(() => setNowMs(Date.now()), 60_000);
-    return () => window.clearInterval(timer);
-  }, []);
+function useNotificationFeed({ initialNotifications, initialUnreadCount, initialHasMore }: Props) {
+  const { t } = useI18n();
   // The list and the unread count change together, in one update: deciding
   // the count from a stale copy of the list let a delete and a mark-read
   // that finished together both subtract the same notification.
@@ -185,13 +175,6 @@ export function NotificationListClient({ initialNotifications, initialUnreadCoun
   const [cursor, setCursor] = useState(() => (initialHasMore ?? initialNotifications.length >= 50) ? initialNotifications.at(-1) : undefined);
   const hasMore = Boolean(cursor);
   const [requested, setRequested] = useState<NotificationItem>();
-  // Unread-only view: with hundreds of read notifications, finding the new
-  // ones meant scrolling past all history.
-  const [unreadOnly, setUnreadOnly] = useState(false);
-  const { showCustomer, wouldSwitch, onOpen, switchDialog } = useNotificationLink();
-  const gate = useGateRoute();
-  const canManageAlerts = gate.can("notification:manage");
-  const canManageSettings = gate.can("user:manage");
 
   async function markAllRead() {
     setError(null);
@@ -293,6 +276,44 @@ export function NotificationListClient({ initialNotifications, initialUnreadCoun
     },
   });
 
+  function loadMore() {
+    setError(null);
+    setRequested(cursor);
+  }
+
+  return {
+    notifications, unreadCount, error, setError, info, setInfo, confirmClearRead,
+    setConfirmClearRead, pendingDelete, setPendingDelete, busyKey, bulkBusy, hasMore, markAllRead,
+    markOneRead, markOpenedRead, deleteOne, clearRead, loadingMore, loadMore,
+  };
+}
+
+export function NotificationListClient(props: Props) {
+  const { initialNow } = props;
+  const { t, locale } = useI18n();
+  // "5 minutes ago" moves on while the page stays open: it stayed at the time the server rendered it.
+  // The first value is the server's, so the hydrated page reads as the rendered one.
+  const [nowMs, setNowMs] = useState(() => {
+    const parsedNow = Date.parse(initialNow);
+    return Number.isFinite(parsedNow) ? parsedNow : 0;
+  });
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const {
+    notifications, unreadCount, error, setError, info, setInfo, confirmClearRead,
+    setConfirmClearRead, pendingDelete, setPendingDelete, busyKey, bulkBusy, hasMore, markAllRead,
+    markOneRead, markOpenedRead, deleteOne, clearRead, loadingMore, loadMore,
+  } = useNotificationFeed(props);
+  // Unread-only view: with hundreds of read notifications, finding the new
+  // ones meant scrolling past all history.
+  const [unreadOnly, setUnreadOnly] = useState(false);
+  const { showCustomer, wouldSwitch, onOpen, switchDialog } = useNotificationLink();
+  const gate = useGateRoute();
+  const canManageAlerts = gate.can("notification:manage");
+  const canManageSettings = gate.can("user:manage");
+
   const description = unreadCount > 0 ? t("notificationsPage.unread", { count: unreadCount })
     : unreadOnly ? undefined : t("notificationsPage.allRead");
   const header = (
@@ -391,7 +412,7 @@ export function NotificationListClient({ initialNotifications, initialUnreadCoun
       {hasMore ? (
         <div className="flex justify-center pt-2">
           <ActionButton size="sm" variant="secondary"
-            onClick={() => { setError(null); setRequested(cursor); }}
+            onClick={loadMore}
             disabled={loadingMore || bulkBusy}>
             {loadingMore ? t("notificationsPage.loadingMore") : t("notificationsPage.loadMore")}
           </ActionButton>
