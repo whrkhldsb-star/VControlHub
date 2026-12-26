@@ -72,9 +72,9 @@ import {
   enqueueSftpStaleInventorySweepIfIdle,
   parseSftpStaleInventoryJobPayload,
   runSftpStaleInventoryJobWorkerOnce,
-  SFTP_STALE_INVENTORY_JOB_TYPE,
   stopSftpStaleInventoryWorkerForTests,
 } from "../sftp-stale-inventory-job";
+import { SFTP_STALE_INVENTORY_JOB_TYPE } from "../sftp-job-scope";
 
 const actor = { userId: "admin", roles: ["admin"], currentTeamId: "team_a", permissions: ["storage:manage-node"] };
 const periodicJob = { title: "SFTP stale inventory sweep (all nodes)", createdBy: null, teamId: null, payload: { reason: "interval" } };

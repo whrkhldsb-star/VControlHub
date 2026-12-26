@@ -7,7 +7,7 @@ import { defineJob, type JobContext } from "@/lib/job/runner";
 import { ForbiddenError } from "@/lib/errors";
 import { assertStorageAccess } from "./access-control";
 import { storageDirectoryListing } from "./drivers/capabilities";
-import { assertSftpJobTargets, readSftpJobScope, requireSftpJobActor, type SftpJob } from "./sftp-job-scope";
+import { SFTP_SYNC_JOB_TYPE, assertSftpJobTargets, readSftpJobScope, requireSftpJobActor, type SftpJob } from "./sftp-job-scope";
 import { normalizeRemoteRelativePath } from "./remote-path";
 import { createLogger } from "@/lib/logging";
 import { getSftpSyncNode, syncSftpDirectoryEntries, type SftpSyncResult } from "./sftp-sync";
@@ -17,7 +17,6 @@ import { isRecord } from "@/lib/type-guards";
 
 const logger = createLogger("sftp-sync-job-worker");
 
-export const SFTP_SYNC_JOB_TYPE = "storage.sftp-sync";
 const SFTP_SYNC_WORKER_INTERVAL_MS = 15_000;
 // 跨 worker lease 公式统一。computeLeaseMs 默认返 preset (= SFTP_SYNC_WORKER_LEASE_MS 等同原值)。
 const SFTP_SYNC_WORKER_LEASE_MS = computeLeaseMs("sftp-sync");

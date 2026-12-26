@@ -109,14 +109,9 @@ export { listSftpDirectory } from "./sftp-list";
 export { runSftpOperation } from "./sftp-operations";
 export { linkedSftpVersion } from "./linked-sftp-version";
 export { getSftpSyncNode, syncSftpDirectoryEntries } from "./sftp-sync";
-export { sftpJobScope } from "./sftp-job-scope";
-export { SFTP_SYNC_JOB_TYPE, startSftpSyncJobWorker, stopSftpSyncJobWorkerForTests } from "./sftp-sync-job";
+export { sftpJobScope, SFTP_SYNC_JOB_TYPE, SFTP_STALE_INVENTORY_JOB_TYPE } from "./sftp-job-scope";
 export { detectAndPruneSftpStaleInventory, findSftpNodeForStaleInventory, listSftpNodesForStaleInventory } from "./sftp-stale-inventory";
-export {
-  SFTP_STALE_INVENTORY_JOB_TYPE,
-  startSftpStaleInventoryWorker,
-  stopSftpStaleInventoryWorkerForTests,
-} from "./sftp-stale-inventory-job";
+export { sftpSyncWorker, sftpStaleInventoryWorker } from "./sftp-workers";
 export { respondWithStorageThumbnail } from "./thumbnail-response";
 export { WebDavHttpError } from "./webdav-client";
 

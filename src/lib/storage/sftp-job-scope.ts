@@ -10,6 +10,9 @@ import { seesAllCustomers } from "@/lib/auth/team-scope";
 import { ForbiddenError } from "@/lib/errors";
 import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 
+export const SFTP_SYNC_JOB_TYPE = "storage.sftp-sync";
+export const SFTP_STALE_INVENTORY_JOB_TYPE = "storage.sftp-stale-inventory";
+
 export type SftpJob = Pick<Job, "id" | "payload" | "createdBy" | "teamId">;
 type SftpPermission = "storage:write" | "storage:manage-node";
 type Target = { id: string; teamId: string | null };

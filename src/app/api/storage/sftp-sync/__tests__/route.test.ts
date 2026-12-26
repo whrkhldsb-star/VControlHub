@@ -23,10 +23,6 @@ vi.mock("@/lib/job/service", () => ({
   enqueueJob: enqueueJobMock,
 }));
 
-vi.mock("@/lib/storage/sftp-sync-job", () => ({
-  SFTP_SYNC_JOB_TYPE: "storage.sftp-sync",
-}));
-
 vi.mock("@/lib/storage/access-control", () => ({
   assertStorageAccess: assertStorageAccessMock,
   releaseStorageQuotaGuard: vi.fn(async () => undefined),

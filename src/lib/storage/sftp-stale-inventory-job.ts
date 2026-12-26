@@ -23,7 +23,7 @@ import { defineJob, type JobContext } from "@/lib/job/runner";
 import { enqueueJob } from "@/lib/job/service";
 import { ForbiddenError } from "@/lib/errors";
 import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
-import { assertSftpJobTargets, readSftpJobScope, requireSftpJobActor, type SftpJob } from "./sftp-job-scope";
+import { SFTP_STALE_INVENTORY_JOB_TYPE, assertSftpJobTargets, readSftpJobScope, requireSftpJobActor, type SftpJob } from "./sftp-job-scope";
 import { createLogger } from "@/lib/logging";
 
 import {
@@ -36,8 +36,6 @@ import { toJsonValue } from "@/lib/db/json";
 import { isRecord } from "@/lib/type-guards";
 
 const logger = createLogger("sftp-stale-inventory-job-worker");
-
-export const SFTP_STALE_INVENTORY_JOB_TYPE = "storage.sftp-stale-inventory";
 
 const SFTP_STALE_INVENTORY_INTERVAL_MS = 30 * 60_000; // 30 min
 // 跨 worker lease 公式统一。full-tree 扫描大目录可能要 1-2 min。

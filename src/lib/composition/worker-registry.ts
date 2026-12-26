@@ -16,12 +16,7 @@ import { startQuickServiceJobWorker, stopQuickServiceJobWorkerForTests } from "@
 import { startScheduledTaskWorker, stopScheduledTaskWorkerForTests } from "@/lib/scheduled-task/worker";
 import { startPlaybookRunWorker, stopPlaybookRunWorkerForTests } from "@/lib/playbook/worker";
 import { startPlaybookTriggerWorker, stopPlaybookTriggerWorkerForTests } from "@/lib/playbook/trigger-worker";
-import {
-  startSftpStaleInventoryWorker,
-  startSftpSyncJobWorker,
-  stopSftpStaleInventoryWorkerForTests,
-  stopSftpSyncJobWorkerForTests,
-} from "@/lib/storage";
+import { sftpStaleInventoryWorker, sftpSyncWorker } from "@/lib/storage";
 import { startFileOperationWorker, stopFileOperationWorker } from "@/lib/files/operation-job";
 import { startSyncScheduleWorker, stopSyncScheduleWorkerForTests } from "@/lib/sync/sync-schedule-worker";
 import { startOperationTaskRetentionWorker, stopOperationTaskRetentionWorkerForTests } from "@/lib/operation-task/retention-worker";
@@ -103,18 +98,12 @@ const lifecycles: Record<WorkerId, Lifecycle> = {
     start: () => startScheduledTaskWorker(),
     stop: () => stopScheduledTaskWorkerForTests(),
   },
-  "sftp-sync": {
-    start: () => startSftpSyncJobWorker(),
-    stop: () => stopSftpSyncJobWorkerForTests(),
-  },
+  "sftp-sync": sftpSyncWorker,
   "file-operations": {
     start: () => startFileOperationWorker(),
     stop: () => stopFileOperationWorker(),
   },
-  "sftp-stale-inventory": {
-    start: () => startSftpStaleInventoryWorker(),
-    stop: () => stopSftpStaleInventoryWorkerForTests(),
-  },
+  "sftp-stale-inventory": sftpStaleInventoryWorker,
   "sync-schedule": {
     start: () => startSyncScheduleWorker(),
     stop: () => stopSyncScheduleWorkerForTests(),

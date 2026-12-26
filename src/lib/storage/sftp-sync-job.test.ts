@@ -50,8 +50,8 @@ vi.mock("./sftp-sync", () => ({
 import {
   parseSftpSyncJobPayload,
   runSftpSyncJobWorkerOnce,
-  SFTP_SYNC_JOB_TYPE,
 } from "./sftp-sync-job";
+import { SFTP_SYNC_JOB_TYPE } from "./sftp-job-scope";
 
 /** The runner also passes the claimed attempt; these tests pin the job, worker and outcome. */
 const settledWith = (mock: ReturnType<typeof vi.fn>) => (...args: unknown[]) =>
