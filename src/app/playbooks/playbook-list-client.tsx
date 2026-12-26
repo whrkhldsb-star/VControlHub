@@ -61,29 +61,7 @@ type Props = {
   canManageAlerts?: boolean;
 };
 
-export function PlaybookListClient({
-  header,
-  playbooks: initial,
-  runsByPlaybook: initialRuns,
-  servers,
-  canManage,
-  canRun,
-  canReadCommands = false,
-  canManageAlerts = false,
-}: Props) {
-  const { t } = useI18n();
-  const router = useRouter();
-  const playbooks = initial;
-  const [runsByPlaybook, setRunsByPlaybook] = useState(initialRuns);
-  const [shownRuns, setShownRuns] = useState(initialRuns);
-  if (shownRuns !== initialRuns) {
-    setShownRuns(initialRuns);
-    setRunsByPlaybook(initialRuns);
-  }
-  const { open: formOpen, editing, panelRef, openNew, openEdit, close: closeForm } = useListEditor<SerializedPlaybook>();
-  const [pendingDelete, setPendingDelete] = useState<SerializedPlaybook | null>(null);
-  const [pendingRun, setPendingRun] = useState<SerializedPlaybook | null>(null);
-  const [pendingCancel, setPendingCancel] = useState<{ playbook: SerializedPlaybook; run: RunSummary } | null>(null);
+function usePlaybookSearch(playbooks: Props["playbooks"]) {
   // The search box and the playbook a search link points at (`?q=…&highlight=<id>`) live in the address: the
   // global search opens the list filtered to its hit, scrolled to it and marked.
   const { state: listQuery, patch: patchListQuery } = useUrlQueryState({ q: "", highlight: "" });
@@ -103,6 +81,21 @@ export function PlaybookListClient({
     scrolledTo.current = highlightedId;
     document.getElementById(playbookCardId(highlightedId))?.scrollIntoView?.({ behavior: "smooth", block: "center" });
   }, [highlightedId]);
+
+  return { patchListQuery, searchQuery, highlightId, setSearchQuery, filteredPlaybooks, highlightedId };
+}
+
+function usePlaybookRunActions(initialRuns: Props["runsByPlaybook"]) {
+  const router = useRouter();
+  const [runsByPlaybook, setRunsByPlaybook] = useState(initialRuns);
+  const [shownRuns, setShownRuns] = useState(initialRuns);
+  if (shownRuns !== initialRuns) {
+    setShownRuns(initialRuns);
+    setRunsByPlaybook(initialRuns);
+  }
+  const [pendingDelete, setPendingDelete] = useState<SerializedPlaybook | null>(null);
+  const [pendingRun, setPendingRun] = useState<SerializedPlaybook | null>(null);
+  const [pendingCancel, setPendingCancel] = useState<{ playbook: SerializedPlaybook; run: RunSummary } | null>(null);
 
   const refreshRuns = useCallback(async (playbookId: string) => {
     const data = await api.get<{ runs: RunSummary[] }>(`/api/playbooks/${playbookId}/runs`);
@@ -126,6 +119,92 @@ export function PlaybookListClient({
   const requestCancelRun = useCallback((playbook: SerializedPlaybook, run: RunSummary) => {
     setPendingCancel({ playbook, run });
   }, []);
+
+  return {
+    runsByPlaybook, pendingDelete, setPendingDelete, pendingRun, setPendingRun, pendingCancel,
+    setPendingCancel, refresh, busyAction, startedRuns, deleteError, setDeleteError, handleTrigger,
+    handleCancelRun, handleClaim, handleToggle, handleDelete, requestCancelRun,
+  };
+}
+
+function PlaybookConfirmations({ actions }: { actions: ReturnType<typeof usePlaybookRunActions> }) {
+  const { t } = useI18n();
+  const {
+    runsByPlaybook, pendingDelete, setPendingDelete, pendingRun, setPendingRun, pendingCancel,
+    setPendingCancel, busyAction, deleteError, setDeleteError, handleTrigger, handleCancelRun,
+    handleDelete,
+  } = actions;
+  return (
+    <>
+      <ConfirmDialog
+        open={pendingRun !== null}
+        title={t("playbooksPage.runConfirm.title", { name: pendingRun?.name ?? "" })}
+        description={pendingRun ? <>
+          {t("playbooksPage.runConfirm.desc", { name: pendingRun.name, count: pendingRun.steps.length })}
+          {runsByPlaybook[pendingRun.id]?.some((run) => isActiveRunStatus(run.status)) ? <strong className="mt-2 block">{t("playbooksPage.runConfirm.beside")}</strong> : null}
+        </> : undefined}
+        cancelLabel={t("common.cancel")}
+        confirmLabel={t("playbooksPage.action.run")}
+        confirmVariant="primary"
+        busy={pendingRun ? busyAction === `run:${pendingRun.id}` : false}
+        onCancel={() => setPendingRun(null)}
+        onConfirm={() => {
+          if (!pendingRun) return;
+          const targetId = pendingRun.id;
+          setPendingRun(null);
+          void handleTrigger(targetId, "run");
+        }}
+      />
+
+      <ConfirmDialog
+        open={pendingCancel !== null}
+        title={t("playbooksPage.stopConfirm.title", { name: pendingCancel?.playbook.name ?? "" })}
+        description={t("playbooksPage.stopConfirm.desc")}
+        cancelLabel={t("common.cancel")}
+        confirmLabel={t("playbooksPage.action.stopRun")}
+        confirmVariant="danger-solid"
+        busy={pendingCancel ? busyAction === `cancel-run:${pendingCancel.run.id}` : false}
+        onCancel={() => setPendingCancel(null)}
+        onConfirm={() => {
+          if (!pendingCancel) return;
+          const target = pendingCancel;
+          setPendingCancel(null);
+          void handleCancelRun(target.playbook, target.run);
+        }}
+      />
+
+      <PlaybookDeleteDialog
+        playbook={pendingDelete}
+        busy={pendingDelete ? busyAction === `delete:${pendingDelete.id}` : false}
+        error={deleteError}
+        onCancel={() => { setPendingDelete(null); setDeleteError(null); }}
+        onConfirm={() => pendingDelete && handleDelete(pendingDelete)}
+      />
+    </>
+  );
+}
+
+export function PlaybookListClient({
+  header,
+  playbooks: initial,
+  runsByPlaybook: initialRuns,
+  servers,
+  canManage,
+  canRun,
+  canReadCommands = false,
+  canManageAlerts = false,
+}: Props) {
+  const { t } = useI18n();
+  const playbooks = initial;
+  const { open: formOpen, editing, panelRef, openNew, openEdit, close: closeForm } = useListEditor<SerializedPlaybook>();
+  const {
+    patchListQuery, searchQuery, highlightId, setSearchQuery, filteredPlaybooks, highlightedId,
+  } = usePlaybookSearch(playbooks);
+  const actions = usePlaybookRunActions(initialRuns);
+  const {
+    runsByPlaybook, setPendingDelete, setPendingRun, refresh, busyAction, startedRuns,
+    setDeleteError, handleTrigger, handleClaim, handleToggle, requestCancelRun,
+  } = actions;
 
   return (
     <div className="space-y-6">
@@ -268,50 +347,7 @@ export function PlaybookListClient({
         </PaginatedList>
       </ListPanel>
 
-      <ConfirmDialog
-        open={pendingRun !== null}
-        title={t("playbooksPage.runConfirm.title", { name: pendingRun?.name ?? "" })}
-        description={pendingRun ? <>
-          {t("playbooksPage.runConfirm.desc", { name: pendingRun.name, count: pendingRun.steps.length })}
-          {runsByPlaybook[pendingRun.id]?.some((run) => isActiveRunStatus(run.status)) ? <strong className="mt-2 block">{t("playbooksPage.runConfirm.beside")}</strong> : null}
-        </> : undefined}
-        cancelLabel={t("common.cancel")}
-        confirmLabel={t("playbooksPage.action.run")}
-        confirmVariant="primary"
-        busy={pendingRun ? busyAction === `run:${pendingRun.id}` : false}
-        onCancel={() => setPendingRun(null)}
-        onConfirm={() => {
-          if (!pendingRun) return;
-          const targetId = pendingRun.id;
-          setPendingRun(null);
-          void handleTrigger(targetId, "run");
-        }}
-      />
-
-      <ConfirmDialog
-        open={pendingCancel !== null}
-        title={t("playbooksPage.stopConfirm.title", { name: pendingCancel?.playbook.name ?? "" })}
-        description={t("playbooksPage.stopConfirm.desc")}
-        cancelLabel={t("common.cancel")}
-        confirmLabel={t("playbooksPage.action.stopRun")}
-        confirmVariant="danger-solid"
-        busy={pendingCancel ? busyAction === `cancel-run:${pendingCancel.run.id}` : false}
-        onCancel={() => setPendingCancel(null)}
-        onConfirm={() => {
-          if (!pendingCancel) return;
-          const target = pendingCancel;
-          setPendingCancel(null);
-          void handleCancelRun(target.playbook, target.run);
-        }}
-      />
-
-      <PlaybookDeleteDialog
-        playbook={pendingDelete}
-        busy={pendingDelete ? busyAction === `delete:${pendingDelete.id}` : false}
-        error={deleteError}
-        onCancel={() => { setPendingDelete(null); setDeleteError(null); }}
-        onConfirm={() => pendingDelete && handleDelete(pendingDelete)}
-      />
+      <PlaybookConfirmations actions={actions} />
     </div>
   );
 }

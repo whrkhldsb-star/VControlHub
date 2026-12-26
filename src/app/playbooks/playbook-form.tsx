@@ -35,24 +35,16 @@ function triggerValue(playbook: SerializedPlaybook | undefined, key: string, fal
   return typeof value === "string" || typeof value === "number" ? String(value) : fallback;
 }
 
-/**
- * A new playbook, or the changes to one (`playbook`): the same fields either way, sent as a POST or as a PATCH of
- * that playbook. Editing used to mean deleting the playbook and building it again.
- */
-export function PlaybookForm({
-  playbook,
-  onClose,
-  onSaved,
-  servers,
-  canRun = true,
-}: {
+type PlaybookFormProps = {
   playbook?: SerializedPlaybook;
   onClose: () => void;
   onSaved?: () => void | Promise<void>;
   servers: ServerOption[];
   /** playbook:run, which changing when a saved playbook runs takes. */
   canRun?: boolean;
-}) {
+};
+
+function usePlaybookDraft({ playbook, onClose, onSaved, canRun = true }: PlaybookFormProps) {
   const { t } = useI18n();
   const { addToast } = useToast();
   const editing = playbook !== undefined;
@@ -179,54 +171,24 @@ export function PlaybookForm({
     }
   };
 
+  return {
+    t, editing, scheduleLocked, stepsRedacted, name, setName, description, setDescription,
+    triggerType, setTriggerType, cronExpression, setCronExpression, metricName, setMetricName,
+    metricOperator, setMetricOperator, metricThreshold, setMetricThreshold, chainRetry,
+    setChainRetry, enabled, setEnabled, steps, submitting, error, setDirty, requestDiscard,
+    discardDialog, cronProblemText, addStep, removeStep, updateStep, updateStepConfig, sensors,
+    handleStepDragEnd, handleSubmit,
+  };
+}
+
+function PlaybookTriggerFields({ draft }: { draft: ReturnType<typeof usePlaybookDraft> }) {
+  const {
+    t, scheduleLocked, triggerType, setTriggerType, cronExpression, setCronExpression, metricName,
+    setMetricName, metricOperator, setMetricOperator, metricThreshold, setMetricThreshold, setDirty,
+    cronProblemText,
+  } = draft;
   return (
-    <form onSubmit={handleSubmit}
-      onChangeCapture={() => setDirty(true)} className="space-y-4">
-      <div className="grid gap-4 md:grid-cols-2">
-        <div className="space-y-1.5">
-          <label htmlFor="playbook-name" className={fieldLabelClass}>
-            {t("playbooksPage.createForm.name")}
-          </label>
-          <input
-            id="playbook-name"
-            autoFocus
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            required
-            placeholder={t("playbooksPage.createForm.namePlaceholder")}
-            className={fieldInputClass}
-          />
-        </div>
-        <div className="space-y-1.5">
-          <label htmlFor="playbook-chain-retry" className={fieldLabelClass}>
-            {t("playbooksPage.createForm.chainRetry")}
-          </label>
-          <input
-            id="playbook-chain-retry"
-            type="number"
-            min={0}
-            max={5}
-            value={chainRetry}
-            onChange={(e) => setChainRetry(e.target.value)}
-            disabled={scheduleLocked}
-            className={fieldInputClass}
-          />
-        </div>
-      </div>
-
-      <div className="space-y-1.5">
-        <label htmlFor="playbook-description" className={fieldLabelClass}>
-          {t("playbooksPage.createForm.description")}
-        </label>
-        <textarea
-          id="playbook-description"
-          value={description}
-          onChange={(e) => setDescription(e.target.value)}
-          rows={2}
-          className={`${fieldInputClass} resize-y`}
-        />
-      </div>
-
+    <>
       <div className="space-y-1.5">
         <div id="playbook-trigger-type-label" className={fieldLabelClass}>
           {t("playbooksPage.createForm.triggerType")}
@@ -357,6 +319,73 @@ export function PlaybookForm({
           <p className="text-xs text-[var(--text-muted)]">{t("playbooksPage.createForm.metricHint")}</p>
         </div>
       )}
+    </>
+  );
+}
+
+/**
+ * A new playbook, or the changes to one (`playbook`): the same fields either way, sent as a POST or as a PATCH of
+ * that playbook. Editing used to mean deleting the playbook and building it again.
+ */
+export function PlaybookForm(props: PlaybookFormProps) {
+  const { servers } = props;
+  const draft = usePlaybookDraft(props);
+  const {
+    t, editing, scheduleLocked, stepsRedacted, name, setName, description, setDescription,
+    chainRetry, setChainRetry, enabled, setEnabled, steps, submitting, error, setDirty,
+    requestDiscard, discardDialog, addStep, removeStep, updateStep, updateStepConfig, sensors,
+    handleStepDragEnd, handleSubmit,
+  } = draft;
+
+  return (
+    <form onSubmit={handleSubmit}
+      onChangeCapture={() => setDirty(true)} className="space-y-4">
+      <div className="grid gap-4 md:grid-cols-2">
+        <div className="space-y-1.5">
+          <label htmlFor="playbook-name" className={fieldLabelClass}>
+            {t("playbooksPage.createForm.name")}
+          </label>
+          <input
+            id="playbook-name"
+            autoFocus
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            required
+            placeholder={t("playbooksPage.createForm.namePlaceholder")}
+            className={fieldInputClass}
+          />
+        </div>
+        <div className="space-y-1.5">
+          <label htmlFor="playbook-chain-retry" className={fieldLabelClass}>
+            {t("playbooksPage.createForm.chainRetry")}
+          </label>
+          <input
+            id="playbook-chain-retry"
+            type="number"
+            min={0}
+            max={5}
+            value={chainRetry}
+            onChange={(e) => setChainRetry(e.target.value)}
+            disabled={scheduleLocked}
+            className={fieldInputClass}
+          />
+        </div>
+      </div>
+
+      <div className="space-y-1.5">
+        <label htmlFor="playbook-description" className={fieldLabelClass}>
+          {t("playbooksPage.createForm.description")}
+        </label>
+        <textarea
+          id="playbook-description"
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          rows={2}
+          className={`${fieldInputClass} resize-y`}
+        />
+      </div>
+
+      <PlaybookTriggerFields draft={draft} />
 
       {stepsRedacted ? (
         <ol aria-label={t("playbooksPage.createForm.stepsTitle")}>
