@@ -18,7 +18,7 @@ export default async function UsersPage() {
   return (
     <PageShell>
       <UserManagementClient
-        key={session.currentTeamId}
+        key={JSON.stringify([session.userId, session.currentTeamId, canManage])}
         currentTeamId={session.currentTeamId}
         header={{
           eyebrow: t("usersPage.eyebrow", locale),

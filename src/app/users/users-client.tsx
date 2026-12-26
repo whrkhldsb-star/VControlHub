@@ -7,6 +7,7 @@ import { useTeamDirectory } from "@/lib/hooks/use-team-directory";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { useUrlQueryState } from "@/lib/hooks/use-url-query-state";
 import { api } from "@/lib/http/api-client";
+import { pageCount } from "@/lib/http/pagination";
 import { EmptyState, ListPanel, PageHeader, Toolbar } from "@/components/page-shell";
 import { Pagination } from "@/components/pagination";
 import { SkeletonList } from "@/components/skeleton";
@@ -104,8 +105,11 @@ export function UserManagementClient({ header, canManage = false, currentUserId 
       const list = Array.isArray(data) ? data : data.users ?? [];
       return { users: list, total: Array.isArray(data) ? data.length : data.total ?? list.length };
     },
-    onSuccess: ({ users: list }) => {
+    onSuccess: ({ users: list, total }) => {
       if (list.length > 0) setSeenAccounts(true);
+      // A saved link or a status change can leave the current page past the end.
+      const lastPage = Number(pageCount(total, USER_PAGE_SIZE));
+      if (list.length === 0 && page > lastPage) setPage(lastPage);
     },
     onError: (err) => addToast("error", getErrorMessage(err, t("usersPage.error.loadFailed"))),
   });

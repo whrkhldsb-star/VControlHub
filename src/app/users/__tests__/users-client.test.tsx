@@ -1,14 +1,19 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { UserManagementClient } from "../users-client";
+import UsersPage from "../page";
 import { BUILTIN_IDENTITY_TEMPLATES } from "@/lib/auth/identity-templates";
 import { api } from "@/lib/http/api-client";
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 import { MORE_ACTIONS, openRowMenuItem } from "@/test/row-actions";
 
 vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn(), post: vi.fn(), patch: vi.fn() } }));
+const canManage = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/auth/authorization", () => ({ sessionHasPermission: canManage }));
+vi.mock("@/lib/auth/page-guard", () => ({ requirePagePermission: async () => ({ userId: "admin_1", currentTeamId: "team_a" }) }));
+vi.mock("@/lib/auth/password-policy", () => ({ loadPasswordPolicy: async () => undefined }));
 
 // The query the page was opened with (`?create=1&teamId=…` opens the create form); the form's
 // unsaved-changes guard navigates with the router.
@@ -138,6 +143,35 @@ describe("UserManagementClient", () => {
     expect(await screen.findByText("Alice")).toBeInTheDocument();
     expect(screen.getByText("@alice")).toBeInTheDocument();
     expect(screen.queryByText("用户列表加载失败，请稍后重试。")).not.toBeInTheDocument();
+  });
+
+  it("returns an out-of-range directory link to the last page with the same filters", async () => {
+    navigation.search = "page=5&status=ACTIVE";
+    vi.mocked(api.get).mockImplementation(async (url) => ({
+      users: url.includes("page=2&") ? [user] : [],
+      total: 51,
+    }));
+    render(<UserManagementClient />);
+
+    expect(await screen.findByText("Alice")).toBeInTheDocument();
+    expect(listReads()).toEqual(["/api/users?page=5&pageSize=50&status=ACTIVE", "/api/users?page=2&pageSize=50&status=ACTIVE"]);
+    expect(window.location.search).toBe("?page=2&status=ACTIVE");
+  });
+
+  it("closes administrative dialogs and reloads the directory when the page becomes read-only", async () => {
+    const actor = userEvent.setup();
+    directory();
+    canManage.mockReturnValueOnce(true).mockReturnValueOnce(false);
+    const page = render(await UsersPage());
+    await screen.findByText("Alice");
+    await actor.click(await openRowMenuItem(actor, "重置密码"));
+    expect(await screen.findByLabelText("新密码")).toBeInTheDocument();
+
+    directory([]);
+    page.rerender(await UsersPage());
+    expect(screen.queryByLabelText("新密码")).not.toBeInTheDocument();
+    expect(await screen.findByText("还没有用户")).toBeInTheDocument();
+    expect(screen.queryByText("Alice")).not.toBeInTheDocument();
   });
 
   it("shows an error when disabling a user fails and keeps the user visible", async () => {
@@ -416,8 +450,8 @@ describe("UserManagementClient", () => {
 
     // The list reloads once the create has succeeded.
     const before = listReads().length;
-    finish({ id: "u_alice" });
-    await vi.waitFor(() => expect(listReads().length).toBeGreaterThan(before));
+    await act(async () => { finish({ id: "u_alice" }); });
+    await waitFor(() => expect(listReads().length).toBeGreaterThan(before));
     expect(screen.getByLabelText("用户名 *")).toHaveValue("bob");
   });
 });
