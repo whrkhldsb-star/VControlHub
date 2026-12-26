@@ -171,6 +171,23 @@ it("honors pre-upgrade SSH evidence without a new dispatch marker and fences the
   expect(mocks.enqueue).not.toHaveBeenCalled(); expect(f.dispatched).toEqual([]);
 });
 
+it.each([
+  { canaryFirst: true, stopOnFailure: false },
+  { canaryFirst: false, stopOnFailure: true },
+])("preserves a confirmed cancellation during rollout recovery with %o", async rollout => {
+  const f = fixture(2, rollout);
+  f.req.status = "CANCELLING";
+  Object.assign(f.targets[0]!, { status: "CANCELLING", executionChannel: "AGENT", outcomeUnknown: true });
+  Object.assign(f.targets[1]!, { status: "CANCELLED", exitCode: 130 });
+  mocks.db.serverAgentJob.findMany.mockResolvedValue([{
+    id: "job-0", commandTargetId: "t0", status: "CANCELLED", exitCode: 130, claimedAt: new Date(0), completedAt: new Date(),
+  }]);
+  expect(await recoverStaleRunningCommandRequests()).toEqual({ recovered: 1 });
+  expect(f.targets[0]).toMatchObject({ status: "CANCELLED", outcomeUnknown: false });
+  expect(f.req).toMatchObject({ status: "CANCELLED", haltReason: null });
+  expect(mocks.enqueue).not.toHaveBeenCalled();
+});
+
 it("reconciles completed Agent receipts even when the claimed target had outcomeUnknown=true", async () => {
   const f = fixture(2);
   Object.assign(f.targets[0]!, { status: "RUNNING", executionChannel: "AGENT", outcomeUnknown: true, sshDispatchedAt: null });

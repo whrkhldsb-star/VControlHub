@@ -243,6 +243,9 @@ async function reconcileActiveTarget(pass: RecoveryPass, target: FreshTarget, re
 
 /** Check canary / stopOnFailure outcomes across reconciled targets. */
 function applyRolloutHalts(pass: RecoveryPass, freshTargets: FreshTarget[]) {
+  // Cancellation already closes admission. Its acknowledgements are not rollout failures;
+  // settlement still accounts for failed targets, unknown outcomes and previously latched halts.
+  if (pass.isCancelling) return;
   const { request, resolved } = pass;
   if (request.canaryFirst && freshTargets.length > 1) {
     const canary = freshTargets[0]!;
