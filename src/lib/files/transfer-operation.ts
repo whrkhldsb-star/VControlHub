@@ -3,6 +3,8 @@
  * as a copy within a node (`copy-operation.ts`, `copy-items.ts`), with each file read from the source node
  * (`transfer-items.ts`). A move recycles its source only after everything arrived and was compared.
  */
+import { createHash, randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { auditUserAction } from "@/lib/auth/audit-log";
 import type { SessionPayload } from "@/lib/auth/session";
 import { activeCustomerTeamWhere } from "@/lib/auth/team-scope";
@@ -14,32 +16,38 @@ import type { Locale } from "@/lib/i18n/core";
 import type { Claim } from "@/lib/job/claim-context";
 import {
   assertNotRecycled,
+  checkStorageNodeHealth,
   FileOperationUncertainError,
   getStorageAccessCapabilities,
   getStorageAccessCapabilityKey,
   getStorageDriver,
+  getStorageFileNode,
   indexStorageTree,
   isCaseInsensitiveStorageNode,
-  lockStorageMove,
   lockStorageOperation,
+  lockStorageTransfer,
   normalizeStorageRelativePath,
   normalizeStorageTargetDirectory,
+  sessionHasQuotaGrantsOnNode,
   statBackingObject,
   storageAccessDeniedCopy,
   storageFileNodeSelect,
+  transferRootIdentity,
 } from "@/lib/storage";
 import { copyItems, type ConflictPolicy, type CopyDestination } from "./copy-items";
 import { assertEntryUnchanged, chooseCopyRoot, copyCandidateName, probeRoot, type CopyPlan } from "./copy-operation";
 import { assertCopyFits, captureMoveSource, collectCopyItems, ensureAccessBatched } from "./copy-source";
 import { executeDeleteFile } from "./delete-operation";
 import { FileOperationBusyError } from "./operation-schema";
-import { transferFileWriter, type TransferBytes } from "./transfer-items";
+import { transferFileWriter, verifyTransferBytes, verifyTransferDestination, type TransferBytes, type TransferReceipts } from "./transfer-items";
 import { moveAfterCopy, transferLockOrder } from "./transfer-plan";
 
 export type TransferInput = {
   session: SessionPayload;
   claim?: Claim;
   fileEntryId: string;
+  /** The path the user selected, when the job recorded it. */
+  sourcePath?: string;
   targetNodeId: string;
   targetDir: string;
   policy: ConflictPolicy;
@@ -50,12 +58,12 @@ export type TransferInput = {
   bytes: TransferBytes;
   onProgress?: (done: number, total: number) => Promise<void>;
   /** Called with the destination under the locks, before the first byte is written: a takeover continues there. */
-  onRoot?: (root: string) => Promise<void>;
+  onRoot?: (root: string, moveBinding?: string) => Promise<void>;
   /** The bytes this entry will bring, once its files are known. */
   onPlanned?: (bytes: number) => void;
   /** Called when all of a move has arrived, before its source goes to the recycle bin. */
-  onArrived?: () => Promise<void>;
-  resume?: { root: string; since: Date; arrived?: boolean };
+  onArrived?: (deleteBatchId: string) => Promise<void>;
+  resume?: { root: string; since: Date; moveBinding?: string; arrived?: boolean; deleteBatchId?: string };
 };
 
 /** `copied` is unknown when an earlier attempt had finished the move without being able to say so. */
@@ -91,7 +99,11 @@ async function planTransfer(input: TransferInput) {
     where: { id: input.fileEntryId, isDeleted: false, storageNode: scope },
     include: { storageNode: { select: storageFileNodeSelect } },
   });
+  if (!entry && input.move && input.resume?.arrived) throw new FileOperationUncertainError(apiCopy("apiCopy.files.op.missing"));
   if (!entry) throw new Error(apiCopy("apiCopy.files.op.missing"));
+  if (entry.storageNodeId === input.targetNodeId || (input.move && input.sourcePath && entry.relativePath !== input.sourcePath)) {
+    throw new FileOperationUncertainError(apiCopy("apiCopy.files.op.changed"));
+  }
   const targetNode = await prisma.storageNode.findFirst({ where: { id: input.targetNodeId, ...scope }, select: storageFileNodeSelect });
   if (!targetNode) throw new Error(apiCopy("apiCopy.files.transfer.targetMissing"));
   const target = normalizeStorageTargetDirectory(input.targetDir);
@@ -111,7 +123,7 @@ async function planTransfer(input: TransferInput) {
   return { entry, sourcePlan: plan(entry.storageNode), targetPlan: plan(targetNode) };
 }
 
-type Locks = { release: () => Promise<void>; source?: Awaited<ReturnType<typeof lockStorageMove>> };
+type Locks = { release: () => Promise<void>; source?: CopyPlan["moveLock"]; target?: CopyPlan["moveLock"] };
 
 /** Both operation locks, in one order for every pair of nodes (`transferLockOrder`). */
 async function lockBoth(input: TransferInput, sourcePlan: CopyPlan, targetPlan: CopyPlan, root: string): Promise<Locks> {
@@ -119,18 +131,15 @@ async function lockBoth(input: TransferInput, sourcePlan: CopyPlan, targetPlan: 
   const release = async () => {
     for (const give of taken.reverse()) await give().catch(() => undefined);
   };
-  let source: Locks["source"];
-  const ends = transferLockOrder(
-    { nodeId: sourcePlan.node.id, path: sourcePlan.sourcePath, side: "source" as const },
-    { nodeId: targetPlan.node.id, path: root, side: "target" as const },
-  );
+  const source = { nodeId: sourcePlan.node.id, path: sourcePlan.sourcePath };
+  const target = { nodeId: targetPlan.node.id, path: root };
   try {
-    for (const end of ends) {
-      if (end.side === "source" && input.move) {
-        source = await lockStorageMove(end.nodeId, end.path, end.path, { withQuota: false, operationWaitMs: input.lockWaitMs });
-        taken.push(source.release);
-        continue;
-      }
+    if (input.move) {
+      return await lockStorageTransfer(source, target, {
+        withQuota: await sessionHasQuotaGrantsOnNode(input.session, target.nodeId), operationWaitMs: input.lockWaitMs,
+      });
+    }
+    for (const end of transferLockOrder(source, target)) {
       const lock = await lockStorageOperation(end.nodeId, end.path, { waitMs: input.lockWaitMs });
       if (!lock) throw new FileOperationBusyError(apiCopy("apiCopy.files.op.busy"));
       taken.push(lock);
@@ -140,7 +149,33 @@ async function lockBoth(input: TransferInput, sourcePlan: CopyPlan, targetPlan: 
     if (error instanceof AdvisoryLockBusyError) throw new FileOperationBusyError(apiCopy("apiCopy.files.op.busy"));
     throw error;
   }
-  return { release, source };
+  return { release };
+}
+
+async function captureTransferRoots(source: CopyPlan, target: CopyPlan, initialTargetPath?: string) {
+  const roots = [];
+  for (const plan of [source, target]) {
+    const { node, session, signal } = plan;
+    signal?.throwIfAborted();
+    if (!isDeepStrictEqual(node, await getStorageFileNode(node.id, session))) {
+      throw new FileOperationUncertainError(apiCopy("apiCopy.files.op.changed"));
+    }
+    let identity = await transferRootIdentity(node);
+    if (!identity && plan === target && initialTargetPath) {
+      // Only the local driver's health probe can bootstrap an empty, never-used customer root.
+      await ensureAccessBatched(target, [{ path: initialTargetPath, operation: "write" }]);
+      signal?.throwIfAborted();
+      await checkStorageNodeHealth(node.id, session);
+      identity = await transferRootIdentity(node);
+    }
+    if (!identity) {
+      const message = apiCopy(plan === target ? "apiCopy.files.transfer.targetMissing" : "apiCopy.files.op.missing");
+      if (initialTargetPath) throw new BusinessError(message);
+      throw new FileOperationUncertainError(message);
+    }
+    roots.push(identity);
+  }
+  return JSON.stringify(roots);
 }
 
 /** A move recycles what it copied: the person needs delete on the source, known before a byte is written. */
@@ -157,7 +192,11 @@ function arrivedSentence(copied: number, total: number, root: string, move: bool
 }
 
 async function transferUnderLocks(input: TransferInput, plans: Awaited<ReturnType<typeof planTransfer>>, lockedRoot: string, locks: Locks) {
-  const { entry, sourcePlan, targetPlan } = plans;
+  const { entry } = plans;
+  const signal = locks.source && input.signal ? AbortSignal.any([locks.source.signal, input.signal]) : locks.source?.signal ?? input.signal;
+  const sourcePlan = { ...plans.sourcePlan, signal };
+  const targetPlan = { ...plans.targetPlan, signal, moveLock: locks.target };
+  const roots = locks.source ? await captureTransferRoots(sourcePlan, targetPlan, input.resume ? undefined : lockedRoot) : undefined;
   await assertEntryUnchanged(sourcePlan);
   const items = await collectCopyItems(sourcePlan, entry.entryType === "DIRECTORY");
   const target = targetPlan.node;
@@ -171,14 +210,24 @@ async function transferUnderLocks(input: TransferInput, plans: Awaited<ReturnTyp
   await ensureAccessBatched(targetPlan, [{ path: root, operation: "write" }]);
   assertCopyFits(sourcePlan.sourcePath, root, items);
   if (input.move) await assertSourceDeletable(sourcePlan);
-  await assertNotRecycled(target.id, root, "create", target.driver, targetPlan.caseInsensitive);
-  await input.onRoot?.(root);
+  const binding = roots ? createHash("sha256").update(roots).update(JSON.stringify(root)) : undefined;
+  const receipts: TransferReceipts | undefined = locks.source ? new Map() : undefined;
+  const verifySource = binding && receipts && signal ? await captureMoveSource(sourcePlan, items, {
+    binding,
+    verifyUnversioned: path => verifyTransferBytes(sourcePlan.node, path, receipts.get(path), signal),
+  }) : undefined;
+  const moveBinding = binding?.digest("hex");
+  if (input.resume?.moveBinding && input.resume.moveBinding !== moveBinding) {
+    throw new FileOperationUncertainError(apiCopy("apiCopy.files.op.changed"));
+  }
+  signal?.throwIfAborted();
+  await assertNotRecycled(target.id, root, "create", target.driver, targetPlan.caseInsensitive, locks.target?.assertHeld);
+  await input.onRoot?.(root, moveBinding);
   input.onPlanned?.(await plannedBytes(sourcePlan, items));
-  const verifySource = locks.source ? await captureMoveSource(sourcePlan, items) : undefined;
   const destination: CopyDestination = { root, local: targetCapabilities.transport === "filesystem", physicalExists };
   const writer = transferFileWriter({
     source: { context: sourcePlan, capabilities: getStorageDriver(entry.storageNode).capabilities },
-    targetCapabilities, policy: input.policy, bytes: input.bytes,
+    targetCapabilities, policy: input.policy, bytes: input.bytes, receipts,
     ...(input.resume && { resume: { since: input.resume.since } }),
   });
   // A resumed attempt merges into the folders this job already made; its files are compared, not trusted.
@@ -193,11 +242,20 @@ async function transferUnderLocks(input: TransferInput, plans: Awaited<ReturnTyp
       }
     },
     async () => {
-      if (!locks.source || !verifySource) return undefined;
-      await input.onArrived?.();
+      if (!locks.source || !verifySource || !receipts || !signal) return undefined;
+      signal.throwIfAborted();
+      const deleteBatchId = randomUUID();
+      await input.onArrived?.(deleteBatchId);
+      try {
+        await verifyTransferDestination(targetPlan, root, items, receipts, signal);
+        if (roots !== await captureTransferRoots(sourcePlan, targetPlan)) throw new Error(apiCopy("apiCopy.files.op.changed"));
+        signal.throwIfAborted();
+      } catch (error) {
+        return { error: error instanceof Error ? error.message : String(error) };
+      }
       return executeDeleteFile(input.session, { fileEntryId: entry.id }, input.locale, {
-        attempt: input.claim && input.signal ? { claim: input.claim, signal: input.signal } : undefined,
-        replacement: { target: { entry }, lock: locks.source, signal: locks.source.signal, verifySource },
+        attempt: input.claim && { claim: input.claim, signal },
+        replacement: { target: { entry }, lock: locks.source, signal, verifySource, deleteBatchId },
       }).catch((error: unknown) => {
         // A refusal recycled nothing: everything arrived and the source is kept.
         if (error instanceof AppError) return { error: error.message };
@@ -220,14 +278,17 @@ async function transferUnderLocks(input: TransferInput, plans: Awaited<ReturnTyp
   return { path: root, skipped: false, copied: progress.copied };
 }
 
-/** A move that an earlier attempt finished: everything had arrived, and the source is in the recycle bin. */
+/** Only this job's recycle transaction can complete the move, even if the source is already in the bin. */
 async function finishedMove(input: TransferInput): Promise<TransferOutcome | null> {
   if (!input.move || !input.resume?.arrived) return null;
   const recycled = await prisma.fileEntry.findFirst({
     where: { id: input.fileEntryId, isDeleted: true, storageNode: activeCustomerTeamWhere(input.session) },
-    select: { storageNodeId: true, relativePath: true, storageNode: { select: { teamId: true } } },
+    select: { storageNodeId: true, relativePath: true, deleteBatchId: true, storageNode: { select: { teamId: true } } },
   });
   if (!recycled) return null;
+  if (!input.resume.deleteBatchId || input.resume.deleteBatchId !== recycled.deleteBatchId) {
+    throw new FileOperationUncertainError(apiCopy("apiCopy.files.op.changed"));
+  }
   await auditUserAction(input.session.userId, "storage.file_move", {
     sourceNodeId: recycled.storageNodeId, sourcePath: recycled.relativePath, targetNodeId: input.targetNodeId, targetPath: input.resume.root, status: "completed",
   }, "INFO", recycled.storageNode.teamId);

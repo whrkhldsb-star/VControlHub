@@ -6,13 +6,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// The common setup clears DB_POOL_SIZE; both nodes' locks and each file's write lock hold a connection at once.
-vi.hoisted(() => { vi.stubEnv("DB_POOL_SIZE", "6"); });
+// Exercise transfers with the minimum storage lock pool, including concurrent moves in opposite directions.
+vi.hoisted(() => { vi.stubEnv("DB_POOL_SIZE", "2"); });
 afterAll(() => vi.unstubAllEnvs());
 
 import type { SessionPayload } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
-import { syncLocalDirectoryEntries } from "@/lib/storage";
+import { FileOperationUncertainError, syncLocalDirectoryEntries, tenantStorageBasePath } from "@/lib/storage";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 import { FILE_OPERATION_JOB_TYPE } from "../operation-schema";
 import { runFileOperationWorkerOnce } from "../operation-job";
@@ -42,6 +42,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("copy and mo
   beforeEach(async () => {
     assertDisposableTestDatabase();
     roots = { source: await mkdtemp(join(tmpdir(), "w9l-src-")), target: await mkdtemp(join(tmpdir(), "w9l-dst-")) };
+    vi.stubEnv("STORAGE_ROOT", roots.target);
     await mkdir(join(roots.source, "docs/sub"), { recursive: true });
     await writeFile(join(roots.source, "docs/a.txt"), "alpha");
     await writeFile(join(roots.source, "docs/sub/b.txt"), "bravo-bravo");
@@ -80,6 +81,11 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("copy and mo
   });
   const liveSource = () => prisma.fileEntry.count({ where: { storageNodeId: source, isDeleted: false } });
   const targetRows = () => prisma.fileEntry.findMany({ where: { storageNodeId: target }, orderBy: { relativePath: "asc" } });
+  async function useDefaultTarget() {
+    const basePath = tenantStorageBasePath(id);
+    await prisma.storageNode.update({ where: { id: target }, data: { basePath, isDefault: true } });
+    return basePath;
+  }
 
   it("copies a folder with everything in it, each file compared and indexed with its checksum", async () => {
     let bytes = 0;
@@ -113,6 +119,33 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("copy and mo
     expect(await readFile(join(roots.target, "a.txt"), "utf8")).toBe("alpha");
     expect((await targetRows()).map(row => row.checksumSha256)).toEqual([sha("alpha"), sha("alpha")]);
     expect((await prisma.fileEntry.findUniqueOrThrow({ where: { id: file.id } })).isDeleted).toBe(true);
+  });
+
+  it.each(["docs", "docs/a.txt"])("initializes a new default customer root before binding a move of %s", async relativePath => {
+    const basePath = await useDefaultTarget();
+    const entry = await prisma.fileEntry.findFirstOrThrow({ where: { storageNodeId: source, relativePath } });
+    await transfer({ move: true, fileEntryId: entry.id });
+    expect(await readFile(join(basePath, relativePath === "docs" ? "docs/a.txt" : "a.txt"), "utf8")).toBe("alpha");
+    expect(await liveSource()).toBe(relativePath === "docs" ? 0 : 3);
+  });
+
+  it("refuses a missing previously healthy target before writing the first folder", async () => {
+    const basePath = await useDefaultTarget();
+    // Changing the root resets its health evidence in PostgreSQL. Record the probe on the new root.
+    await prisma.storageNode.update({ where: { id: target }, data: { lastHealthyAt: new Date() } });
+    const onRoot = vi.fn();
+    await expect(transfer({ move: true, onRoot })).rejects.toThrow();
+    expect(onRoot).not.toHaveBeenCalled();
+    await expect(readdir(basePath)).rejects.toMatchObject({ code: "ENOENT" });
+    expect(await liveSource()).toBe(4);
+  });
+
+  it.each([true, false])("never bootstraps a missing root on takeover (legacy checkpoint: %s)", async legacy => {
+    const basePath = await useDefaultTarget();
+    const resume = { root: "docs", since: new Date(0), moveBinding: legacy ? undefined : "previous binding" };
+    await expect(transfer({ move: true, resume })).rejects.toBeInstanceOf(FileOperationUncertainError);
+    await expect(readdir(basePath)).rejects.toMatchObject({ code: "ENOENT" });
+    expect(await liveSource()).toBe(4);
   });
 
   it("moves a folder: the source goes to the recycle bin only once everything arrived, and its bytes stay", async () => {
@@ -149,13 +182,69 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("copy and mo
   });
 
   it("settles a move whose worker ended after the source was recycled and before it could say so", async () => {
-    let arrived = false;
-    const moved = await transfer({ move: true, onArrived: async () => { arrived = true; } });
-    expect(arrived).toBe(true);
+    let deleteBatchId: string | undefined;
+    const moved = await transfer({ move: true, onArrived: async batch => { deleteBatchId = batch; } });
+    expect(deleteBatchId).toBeTruthy();
     const since = new Date(Date.now() - 1_000);
-    expect(await transfer({ move: true, resume: { root: moved.path, since, arrived: true } })).toMatchObject({ path: "docs", skipped: false });
-    // Without that mark the source may have been deleted by a person before everything had arrived.
-    await expect(transfer({ move: true, resume: { root: moved.path, since } })).rejects.toThrow();
+    const resume = { root: moved.path, since, arrived: true };
+    expect(await transfer({ move: true, resume: { ...resume, deleteBatchId } })).toMatchObject({ path: "docs", skipped: false });
+    // A legacy mark or another operation's deletion does not prove this job committed.
+    await expect(transfer({ move: true, resume })).rejects.toBeInstanceOf(FileOperationUncertainError);
+    await expect(transfer({ move: true, resume: { ...resume, deleteBatchId: randomUUID() } })).rejects.toBeInstanceOf(FileOperationUncertainError);
+  });
+
+  it.each(["file", "directory"])("keeps the source if a destination changes to another %s after progress", async kind => {
+    const replaced = join(roots.target, "docs/a.txt");
+    await expect(transfer({ move: true, onProgress: async (done, total) => {
+      if (done === total) {
+        await rm(replaced);
+        if (kind === "directory") await mkdir(replaced);
+        else await writeFile(replaced, "other");
+      }
+    } })).rejects.toBeInstanceOf(FileOperationUncertainError);
+    expect(await liveSource()).toBe(4);
+    if (kind === "file") expect(await readFile(replaced, "utf8")).toBe("other");
+    else expect(await readdir(replaced)).toEqual([]);
+  });
+
+  it("keeps the source if the target binding changes outside the path locks", async () => {
+    await expect(transfer({ move: true, onArrived: async () => {
+      await prisma.storageNode.update({ where: { id: target }, data: { basePath: join(roots.target, "new-root") } });
+    } })).rejects.toBeInstanceOf(FileOperationUncertainError);
+    expect(await liveSource()).toBe(4);
+  });
+
+  it("honours cancellation after the last file and releases both locks for the next move", async () => {
+    const stop = new AbortController();
+    await expect(transfer({ move: true, signal: stop.signal, onArrived: async () => stop.abort() }))
+      .rejects.toBeInstanceOf(FileOperationUncertainError);
+    expect(await liveSource()).toBe(4);
+    expect(await transfer({ move: true })).toMatchObject({ path: "docs (1)", copied: 4 });
+  });
+
+  it("moves in opposite directions concurrently without waiting for a second storage connection", async () => {
+    await writeFile(join(roots.target, "incoming.txt"), "inbound");
+    await syncLocalDirectoryEntries({ node: { id: target, driver: "LOCAL", basePath: roots.target }, relativePath: "" });
+    const inbound = await prisma.fileEntry.findFirstOrThrow({ where: { storageNodeId: target, relativePath: "incoming.txt" } });
+    const [out, back] = await Promise.all([
+      transfer({ move: true }),
+      transfer({ fileEntryId: inbound.id, targetNodeId: source, move: true }),
+    ]);
+    expect([out.path, back.path]).toEqual(["docs", "incoming.txt"]);
+    expect(await readFile(join(roots.source, "incoming.txt"), "utf8")).toBe("inbound");
+  });
+
+  it("refuses to resume a move with a changed source tree", async () => {
+    let moveBinding: string | undefined;
+    const stop = new AbortController();
+    await transfer({ move: true, signal: stop.signal, onRoot: async (_, binding) => { moveBinding = binding; },
+      onProgress: async done => { if (done === 2) stop.abort(); },
+    }).catch(() => undefined);
+    expect(moveBinding).toBeTruthy();
+    await writeFile(join(roots.source, "docs/sub/b.txt"), "changed");
+    await expect(transfer({ move: true, resume: { root: "docs", since: new Date(0), moveBinding } }))
+      .rejects.toBeInstanceOf(FileOperationUncertainError);
+    expect(await liveSource()).toBe(4);
   });
 
   it("moves a folder with a file the index does not know yet, indexing it first so it goes to the bin too", async () => {
@@ -234,18 +323,22 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("copy and mo
     expect(await liveSource()).toBe(4);
   });
 
-  it("is taken over by a second worker, which compares what arrived instead of writing it twice", async () => {
+  it.each([true, false])("compares what arrived on takeover (legacy checkpoint: %s)", async legacy => {
     // The first worker stopped after a.txt; its saved progress names the destination it chose.
     const since = new Date(Date.now() - 1_000).toISOString();
     const stop = new AbortController();
-    await transfer({ move: true, signal: stop.signal, onProgress: async done => { if (done === 2) stop.abort(); } }).catch(() => undefined);
+    let moveBinding: string | undefined;
+    await transfer({ move: true, signal: stop.signal, onRoot: async (_, binding) => { moveBinding = binding; },
+      onProgress: async done => { if (done === 2) stop.abort(); },
+    }).catch(() => undefined);
+    expect(moveBinding).toBeTruthy();
     const arrived = await prisma.fileEntry.findFirstOrThrow({ where: { storageNodeId: target, relativePath: "docs/a.txt" } });
     const requestId = randomUUID();
     await prisma.job.create({ data: {
       id: requestId, type: FILE_OPERATION_JOB_TYPE, title: "move 1", createdBy: id, teamId: id, status: "RUNNING",
       attempts: 1, maxAttempts: 3, workerId: "crashed", leaseExpiresAt: new Date(Date.now() - 60_000),
       payload: { requestId, action: "move", fileEntryIds: [folderId], requestedFileEntryIds: [folderId], targetDir: ".", targetNodeId: target, policy: "rename", locale: "en" },
-      result: { items: [{ id: folderId, state: "running", path: "docs", since }] },
+      result: { items: [{ id: folderId, state: "running", path: "docs", since, ...(!legacy && { moveBinding }) }] },
     } });
     expect(await runFileOperationWorkerOnce("test")).toBeTruthy();
     const job = await prisma.job.findUniqueOrThrow({ where: { id: requestId } });

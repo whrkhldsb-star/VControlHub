@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   latest: vi.fn(),
   checkpoint: vi.fn(),
   copy: vi.fn(),
+  transfer: vi.fn(),
   move: vi.fn(),
   remove: vi.fn(),
 }));
@@ -33,6 +34,7 @@ vi.mock("@/lib/auth/authorization", () => ({
   sessionHasPermission: mocks.permission,
 }));
 vi.mock("../copy-operation", () => ({ copyFileEntry: mocks.copy }));
+vi.mock("../transfer-operation", () => ({ leavesNode: async () => true, transferFileEntry: mocks.transfer }));
 vi.mock("../move-operation", () => ({ executeMoveFile: mocks.move }));
 vi.mock("../delete-operation", () => ({ executeDeleteFile: mocks.remove }));
 import { FILE_OPERATION_CONCURRENCY, runFileOperationWorkerOnce } from "../operation-job";
@@ -198,6 +200,45 @@ describe("durable file operation worker", () => {
     expect(mocks.copy).not.toHaveBeenCalled();
     expect(mocks.complete).not.toHaveBeenCalled();
     expect(mocks.fail).not.toHaveBeenCalled();
+  });
+  it.each(["lease loss", "cancellation"])("keeps later receipts when a resumed move stops on %s", async (stop) => {
+    const request = { ...payload, action: "move", fileEntryIds: ["a", "b", "c"], targetNodeId: "target" };
+    const since = "2026-01-01T00:00:00.000Z";
+    const a = { id: "a", state: "running", since, path: "destination/a" };
+    const b = { id: "b", state: "success", path: "destination/b" };
+    const c = { id: "c", state: "running", since, path: "destination/c", moveBinding: "tree", arrived: true, deleteBatchId: "batch" };
+    const job = { id: "job", payload: request, createdBy: "user", teamId: "original-team" };
+    mocks.claim.mockResolvedValue({ ...job, attempts: 2, result: { items: [{ ...a, error: "uncertain" }, b, c] } });
+    mocks.latest.mockResolvedValueOnce({ payload: request }).mockResolvedValue({
+      payload: { ...request, cancelRequested: stop === "cancellation" },
+    });
+    const saved: Array<{ progress: string; result: unknown }> = [];
+    mocks.checkpoint.mockImplementation(async ({ data, where }) => {
+      if (stop === "lease loss" && where.attempts === 2 && saved.length === 1) return { count: 0 };
+      saved.push(structuredClone(data));
+      return { count: 1 };
+    });
+    mocks.transfer.mockImplementation(async ({ fileEntryId, onProgress, resume }) => {
+      if (fileEntryId === "a") await onProgress(1, 2);
+      return { path: resume.root, skipped: false };
+    });
+    await runFileOperationWorkerOnce();
+    expect(saved[0]).toMatchObject({ progress: "1/3 0/0B", result: { items: [a, b, c] } });
+    expect(mocks.heartbeat.mock.calls[1]![2].progress).toBe("1/3 (1/2) 0/0B");
+    expect(mocks.complete).not.toHaveBeenCalled();
+    if (stop === "cancellation") {
+      expect(mocks.cancel).toHaveBeenCalledOnce();
+      expect(saved.at(-1)).toMatchObject({ progress: "2/3 0/0B", result: { items: [{ ...a, state: "success" }, b, c] } });
+      return;
+    }
+    mocks.claim.mockResolvedValue({ ...job, attempts: 3, result: saved[0]!.result });
+    await runFileOperationWorkerOnce();
+    expect(mocks.transfer.mock.calls.map(([input]) => input.fileEntryId)).toEqual(["a", "a", "c"]);
+    expect(mocks.transfer.mock.calls.at(-1)![0].resume).toEqual({
+      root: c.path, since: new Date(since), moveBinding: "tree", arrived: true, deleteBatchId: "batch",
+    });
+    expect(saved.at(-1)?.progress).toBe("3/3 0/0B");
+    expect(mocks.complete.mock.calls[0]![2].items).toMatchObject([{ ...a, state: "success" }, b, { ...c, state: "success" }]);
   });
   it("stops the batch if the item result can no longer be saved by this attempt", async () => {
     mocks.checkpoint.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 });

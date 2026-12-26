@@ -92,13 +92,18 @@ const worker = defineJob({
     (job.payload as Record<string, unknown>)?.locale === "zh" ? "zh" : "en",
     async () => {
       const input = fileOperationSchema.parse(job.payload);
-      const results: FileOperationResult[] = [];
-      // A worker that takes a copy to another node over keeps what was settled and goes on with the running entry.
-      const earlier = new Map(((job.result as { items?: FileOperationResult[] } | null)?.items ?? []).map(item => [item.id, item]));
+      // An uncertain item may precede successful moves or pending recycle receipts.
+      // Every checkpoint must preserve those later entries, even if this attempt stops early.
+      const previous = (job.result as { items?: FileOperationResult[] } | null)?.items ?? [];
+      const byId = new Map(previous.map(item => [item.id, item]));
+      const orderedResults = () => input.fileEntryIds.map(id => byId.get(id)).filter(item => item !== undefined);
+      let processed = orderedResults().filter(item => item.state !== "running").length;
       const bytes = { done: 0, total: 0 };
       const stop = new AbortController();
-      const withBytes = (text: string) => input.targetNodeId ? `${text} ${bytes.done}/${bytes.total}B` : text;
-      let progress = withBytes(`0/${input.fileEntryIds.length}`);
+      const progress = (detail = "") => {
+        const text = `${processed}/${input.fileEntryIds.length}${detail}`;
+        return input.targetNodeId ? `${text} ${bytes.done}/${bytes.total}B` : text;
+      };
       const liveAttempt = () => ({ ...claim, status: "RUNNING" as const, leaseExpiresAt: { gt: new Date() } });
       const cancel = (session: SessionPayload) => ({ settle: () => cancelJob(job.id, session, liveAttempt()) });
       async function cancellationRequested() {
@@ -112,7 +117,7 @@ const worker = defineJob({
         signal.throwIfAborted();
         const saved = await prisma.job.updateMany({
           where: liveAttempt(),
-          data: { result: { items: results }, progress },
+          data: { result: { items: orderedResults() }, progress: progress() },
         });
         if (!saved.count) throw new LeaseLostError(job.id);
         signal.throwIfAborted();
@@ -120,7 +125,7 @@ const worker = defineJob({
       let itemProgress = "";
       const onProgress = (done: number, total: number) => {
         itemProgress = ` (${done}/${total})`;
-        return reportProgress(withBytes(`${results.length - 1}/${input.fileEntryIds.length}${itemProgress}`), null);
+        return reportProgress(progress(itemProgress), null);
       };
       let polled = 0;
       // Every second of a long file: the bytes so far, and whether the person asked to stop.
@@ -130,7 +135,7 @@ const worker = defineJob({
         polled = Date.now();
         void cancellationRequested().then(cancelled => {
           if (cancelled) stop.abort(new Error(encodeStructuredMessage({ code: "apiCopy.files.transfer.stopped" })));
-          return reportProgress(withBytes(`${results.length - 1}/${input.fileEntryIds.length}${itemProgress}`), null);
+          return reportProgress(progress(itemProgress), null);
         }).catch(() => undefined);
       };
 
@@ -155,42 +160,50 @@ const worker = defineJob({
       const names = payload.names as Record<string, string> | undefined;
       const locale = payload.locale === "zh" ? "zh" : "en";
       for (const id of input.fileEntryIds) {
-        const settled = earlier.get(id);
-        if (settled && settled.state !== "running") {
-          results.push(settled);
-          continue;
-        }
+        const settled = byId.get(id);
+        if (settled && settled.state !== "running") continue;
         const cancelled = await cancellationRequested();
         let session = await requireOwner();
         if (cancelled) return cancel(session);
 
-        const result: FileOperationResult = { id, name: names?.[id], state: "running", ...(settled?.since && { path: settled.path, since: settled.since, arrived: settled.arrived }) };
-        results.push(result);
+        const result: FileOperationResult = {
+          id, name: names?.[id] ?? settled?.name, state: "running",
+          ...(settled?.since && {
+            path: settled.path, since: settled.since, moveBinding: settled.moveBinding,
+            arrived: settled.arrived, deleteBatchId: settled.deleteBatchId,
+          }),
+        };
+        byId.set(id, result);
         await saveProgress();
-        const transfer = input.action !== "delete" && input.targetNodeId ? await leavesNode(id, input.targetNodeId) : false;
+        const transfer = input.action !== "delete" && input.targetNodeId && (result.since || await leavesNode(id, input.targetNodeId));
         // The entry joins the byte total once its files are known; a takeover counts what arrived before again.
         const before = { done: bytes.done, total: bytes.total };
         const busySince = Date.now();
         for (;;) try {
           if (transfer && input.targetNodeId) {
             const moved = await transferFileEntry({
-              session, claim, fileEntryId: id, targetNodeId: input.targetNodeId, targetDir: input.targetDir, policy: input.policy,
+              session, claim, fileEntryId: id, sourcePath: result.name, targetNodeId: input.targetNodeId, targetDir: input.targetDir, policy: input.policy,
               move: input.action === "move", locale, signal: AbortSignal.any([signal, stop.signal]),
               lockWaitMs: STORAGE_OPERATION_JOB_WAIT_MS, onProgress, bytes: { add: addBytes },
               onPlanned(planned) {
                 bytes.done = before.done;
                 bytes.total = before.total + planned;
               },
-              async onRoot(root) {
+              async onRoot(root, moveBinding) {
                 result.path = root;
+                result.moveBinding = moveBinding;
                 result.since ??= new Date().toISOString();
                 await saveProgress();
               },
-              async onArrived() {
+              async onArrived(deleteBatchId) {
                 result.arrived = true;
+                result.deleteBatchId = deleteBatchId;
                 await saveProgress();
               },
-              resume: result.path && result.since ? { root: result.path, since: new Date(result.since), arrived: result.arrived } : undefined,
+              resume: result.path && result.since ? {
+                root: result.path, since: new Date(result.since), moveBinding: result.moveBinding,
+                arrived: result.arrived, deleteBatchId: result.deleteBatchId,
+              } : undefined,
             });
             result.state = moved.skipped ? "skipped" : "success";
             result.path = moved.path;
@@ -251,10 +264,12 @@ const worker = defineJob({
           result.error = limitStoredMessage(error instanceof Error ? error.message : String(error), 1000);
           break;
         }
-        progress = withBytes(`${results.length}/${input.fileEntryIds.length}`);
+        processed++;
+        itemProgress = "";
         await saveProgress();
         if (stop.signal.aborted) return cancel(session);
       }
+      const results = orderedResults();
       const unsettled = results.filter((item) => item.state === "error" || item.state === "running").length;
       const failed = encodeStructuredMessage({ code: "apiCopy.files.op.failedCount", params: { v0: unsettled } });
       // A copy to another node may be taken over after a crash, never repeated because an entry failed.

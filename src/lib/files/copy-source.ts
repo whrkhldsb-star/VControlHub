@@ -2,6 +2,7 @@
  * The read side of a copy: the source entry and everything inside it, listed
  * per driver and authorized before anything is queued.
  */
+import type { Hash } from "node:crypto";
 import { readdir } from "node:fs/promises";
 import { prisma } from "@/lib/db";
 import { ValidationError } from "@/lib/errors";
@@ -31,7 +32,10 @@ import type { CopyContext, CopyItem } from "./copy-items";
 type IndexedSource = { id: string; relativePath: string; entryType: string; updatedAt: Date };
 
 /** Only recycle the exact tree that was copied. Every physical member needs an index row for purge. */
-export async function captureMoveSource(context: CopyContext, items: CopyItem[]) {
+export async function captureMoveSource(context: CopyContext, items: CopyItem[], transfer?: {
+  binding: Hash;
+  verifyUnversioned: (path: string) => Promise<void>;
+}) {
   const { node, sourcePath, caseInsensitive, keyOf, signal } = context;
   const directory = items[0]!.directory;
   const changed = () => new Error(apiCopy("apiCopy.files.op.changed"));
@@ -51,12 +55,13 @@ export async function captureMoveSource(context: CopyContext, items: CopyItem[])
     throw changed();
   }
   const physical = new Map<string, { directory: boolean; version: string }>();
-  async function version(item: CopyItem) {
+  async function version(item: CopyItem, verifying = false) {
     const identity = await copyVersion(node, item.path);
     if (identity) return identity;
     // SFTP and WebDAV without an ETag expose only weak metadata.
     const stat = await statBackingObject({ storageNode: node, relativePath: item.path });
     if (!stat || stat.isDirectory !== item.directory) throw changed();
+    if (verifying && !item.directory) await transfer?.verifyUnversioned(item.path);
     return `${stat.size}:${stat.lastModifiedMs}`;
   }
   for (const item of items) {
@@ -66,6 +71,14 @@ export async function captureMoveSource(context: CopyContext, items: CopyItem[])
   if (physical.size !== items.length || indexed.some(row =>
     physical.get(keyOf(row.relativePath))?.directory !== (row.entryType === "DIRECTORY")
   )) throw changed();
+
+  // A takeover may enumerate the same tree in a different order.
+  if (transfer) {
+    for (const id of [...originals.keys()].sort()) {
+      const row = originals.get(id)!;
+      transfer.binding.update(JSON.stringify([id, row.relativePath, row.entryType, row.updatedAt, physical.get(keyOf(row.relativePath))!.version]));
+    }
+  }
 
   return async (members: IndexedSource[], versions: Map<string, string>) => {
     if (members.length !== originals.size) throw changed();
@@ -83,7 +96,7 @@ export async function captureMoveSource(context: CopyContext, items: CopyItem[])
       const key = keyOf(item.path);
       const before = physical.get(key);
       if (!before || before.directory !== item.directory ||
-        before.version !== (currentVersions.get(key) ?? await version(item))) throw changed();
+        before.version !== (currentVersions.get(key) ?? await version(item, true))) throw changed();
     }
   };
 }

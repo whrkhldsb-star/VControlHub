@@ -5,7 +5,7 @@
  */
 import { createHash, randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { mkdir, rm } from "node:fs/promises";
+import { lstat, mkdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -18,10 +18,11 @@ import { uploadTmpDir } from "@/lib/runtime/work-dirs";
 import { AGENT_FILE_MAX_BYTES } from "@/lib/ssh/client";
 import {
   assertStorageAccess,
+  copyVersion,
   FileOperationUncertainError,
   freeBytesOn,
   indexPublishedFile,
-  lockStorageWriteAccess,
+  localObjectVersion,
   MediaUploadError,
   releaseStorageQuotaGuard,
   reserveUploadAssembly,
@@ -36,11 +37,14 @@ import {
   type StorageFileNode,
 } from "@/lib/storage";
 import { TRANSFER_STAGING_PREFIX } from "@/lib/storage/staging-paths";
-import { assertOverwriteType, indexCopy, type ConflictPolicy, type CopyContext, type CopyFileWriter, type Occupant } from "./copy-items";
+import { acquireCopyWrite, assertOverwriteType, indexCopy, type ConflictPolicy, type CopyContext, type CopyFileWriter, type CopyItem, type Occupant } from "./copy-items";
 import { transferMatches, transferStaging } from "./transfer-plan";
 
 /** Bytes moved so far; `add` runs for every chunk and must not wait. */
 export type TransferBytes = { add: (bytes: number) => void };
+type Receipt = { size: number; checksum: string; identity: string | null };
+/** Source path to the bytes read and the corresponding destination identity. */
+export type TransferReceipts = Map<string, Receipt>;
 
 export type TransferSource = {
   context: CopyContext;
@@ -55,6 +59,7 @@ type WriterInput = {
   bytes: TransferBytes;
   /** A worker that takes the job over: files this job indexed since then are compared again, not written twice. */
   resume?: { since: Date };
+  receipts?: TransferReceipts;
 };
 
 type Staged = { file: string; release?: () => void };
@@ -140,7 +145,32 @@ async function arrivedBefore(input: WriterInput, occupant: Occupant, target: Sto
   if (!transferMatches({ size, checksum: row.checksumSha256 }, source)) return false;
   // A program outside the hub can replace the target without updating the index, even with a file of the same size.
   const actual = await readSource(target, occupant.relativePath, signal, null, () => undefined);
-  return transferMatches(source, actual);
+  return transferMatches(source, actual) && source;
+}
+
+/** A weak timestamp cannot distinguish an in-place edit of the same size on either end. */
+export async function verifyTransferBytes(node: StorageFileNode, path: string, receipt: Receipt | undefined, signal: AbortSignal) {
+  if (!receipt || !transferMatches(receipt, await readSource(node, path, signal, null, () => undefined))) {
+    throw new Error(apiCopy("apiCopy.files.op.changed"));
+  }
+}
+
+/** Check the complete destination after the last progress callback, before recycling anything. */
+export async function verifyTransferDestination(
+  context: CopyContext, root: string, items: CopyItem[], receipts: TransferReceipts, signal: AbortSignal,
+) {
+  const changed = () => new Error(apiCopy("apiCopy.files.op.changed"));
+  for (const item of items) {
+    signal.throwIfAborted();
+    const destination = root + item.path.slice(context.sourcePath.length);
+    const current = await statBackingObject({ storageNode: context.node, relativePath: destination });
+    if (!current || current.isDirectory !== item.directory) throw changed();
+    if (item.directory) continue;
+    const receipt = receipts.get(item.path);
+    if (!receipt || current.size !== receipt.size) throw changed();
+    if (receipt.identity && await copyVersion(context.node, destination) === receipt.identity) continue;
+    await verifyTransferBytes(context.node, destination, receipt, signal);
+  }
 }
 
 /** The file writer `copyItems` calls for each file when the copy goes to another node. */
@@ -151,7 +181,10 @@ export function transferFileWriter(input: WriterInput): CopyFileWriter {
     const sourceStat = await statBackingObject({ storageNode: sourceNode, relativePath: item.path });
     if (!sourceStat || sourceStat.isDirectory) throw new Error(apiCopy("apiCopy.files.op.sourceMissing", { v0: item.path }));
     const jobSignal = context.signal ?? new AbortController().signal;
-    if (occupant && physical && await arrivedBefore(input, occupant, target, item.path, sourceStat.size, jobSignal)) {
+    const previousIdentity = input.receipts && input.resume && physical ? await copyVersion(target, destination) : null;
+    const arrived = occupant && physical && await arrivedBefore(input, occupant, target, item.path, sourceStat.size, jobSignal);
+    if (arrived) {
+      input.receipts?.set(item.path, { size: arrived.size, checksum: arrived.checksum, identity: previousIdentity });
       input.bytes.add(sourceStat.size);
       return;
     }
@@ -162,12 +195,11 @@ export function transferFileWriter(input: WriterInput): CopyFileWriter {
     const request = {
       session: context.session, storageNodeId: target.id, relativePath: destination, operation: "write" as const, writeBytes: sourceStat.size,
     };
-    // Admitted before the bytes travel. The quota lock is node-wide: it is held again, and checked again, only from
-    // the comparison to the index row, not while a large file crosses a slow link.
-    const admitted = await assertStorageAccess(request);
+    // A copy releases its initial admission while bytes travel. A move already holds the destination lock.
+    const admitted = await assertStorageAccess({ ...request, quotaLock: context.moveLock });
     await releaseStorageQuotaGuard(admitted);
     if (!admitted.allowed) throw new BusinessError(storageAccessDeniedCopy(admitted.reason));
-    let access: Awaited<ReturnType<typeof lockStorageWriteAccess>> | undefined;
+    let access: Awaited<ReturnType<typeof acquireCopyWrite>> | undefined;
     let staged: Staged | undefined;
     let publishAttempted = false;
     let written = -1;
@@ -182,7 +214,7 @@ export function transferFileWriter(input: WriterInput): CopyFileWriter {
       const read = await readSource(sourceNode, item.path, jobSignal, staged?.file ?? null, input.bytes.add);
       if (found && !transferMatches({ size: read.size, checksum: read.checksum }, found)) throw new Error(apiCopy("apiCopy.files.op.exists", { v0: destination }));
       written = read.size;
-      access = await lockStorageWriteAccess(request);
+      access = await acquireCopyWrite(request, context.moveLock);
       if (!access.allowed) throw new BusinessError(storageAccessDeniedCopy(access.reason));
       const held = access;
       const signal = AbortSignal.any([jobSignal, held.signal]);
@@ -209,7 +241,11 @@ export function transferFileWriter(input: WriterInput): CopyFileWriter {
         await snapshotFileVersionBeforeOverwrite({ fileEntryId: occupant.id, userId: context.session.userId, reason: "UPLOAD", assertHeld });
       }
       assertHeld();
+      let identity = previousIdentity;
       if (staged) {
+        // The LOCAL stage follows the bytes through rename or link. Other drivers return an ETag where available.
+        const local = input.targetCapabilities.versionStrength === "object-identity";
+        if (input.receipts && local) identity = localObjectVersion(await lstat(staged.file, { bigint: true }));
         publishAttempted = true;
         await writeStorageFileFromLocalPath(target, destination, staged.file, {
           guard: { signal, assertHeld },
@@ -222,6 +258,7 @@ export function transferFileWriter(input: WriterInput): CopyFileWriter {
           },
           onVersion: published => { version = published; },
         });
+        if (!local) identity = version;
       }
       const published = await statBackingObject({ storageNode: target, relativePath: destination });
       if (!published || published.isDirectory || published.size !== read.size) {
@@ -238,6 +275,7 @@ export function transferFileWriter(input: WriterInput): CopyFileWriter {
         });
         assertHeld();
       });
+      input.receipts?.set(item.path, { size: read.size, checksum: read.checksum, identity });
     } catch (error) {
       if (publishAttempted && !(error instanceof FileOperationUncertainError)) {
         // A publication whose answer was lost may still have put the file there: a file of its size at the name, or a

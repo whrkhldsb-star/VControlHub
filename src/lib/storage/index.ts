@@ -104,7 +104,8 @@ export { respondWithStorageThumbnail } from "./thumbnail-response";
 export { WebDavHttpError } from "./webdav-client";
 
 export { lockStorageFileOverwrite } from "./file-overwrite-lock";
-export { lockStorageMove, lockStorageWrite } from "./mutation-lock";
+export { lockStorageMove, lockStorageTransfer, lockStorageWrite } from "./mutation-lock";
+export { transferRootIdentity } from "./transfer-root";
 export { lockStorageOperation, STORAGE_OPERATION_JOB_WAIT_MS } from "./operation-lock";
 export { FileOperationUncertainError, storageResult } from "./operation-result";
 export { copyVersion, rollbackPublishedCopy } from "./copy-rollback";

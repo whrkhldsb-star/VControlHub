@@ -10,7 +10,7 @@ Use each process's own settings. In [env.ts](../config/env.ts), `S = DB_POOL_SIZ
 | --- | --- | ---: | --- |
 | Prisma (`P`) · [index.ts](index.ts), [pg-adapter.ts](pg-adapter.ts) | `min(pool_max ?? S, connection_limit ?? C)` | 10 | Ordinary queries, interactive transactions and `pg_notify` |
 | Named locks (`A`) · [lock-pools.ts](lock-pools.ts), used by [advisory-lock.ts](../concurrency/advisory-lock.ts) | `max(4, min(S, 12))` | 10 | One checked-out client per acquisition, including waits, through unlock |
-| Storage changes (`M`) · [lock-pools.ts](lock-pools.ts), used by [mutation-lock.ts](../storage/mutation-lock.ts) | `max(2, min(S, 10))` | 10 | One client per move, write or published download, from checkout through rollback and release; two while a move to another node publishes a file |
+| Storage changes (`M`) · [lock-pools.ts](lock-pools.ts), used by [mutation-lock.ts](../storage/mutation-lock.ts) | `max(2, min(S, 10))` | 10 | One client per move, write or published download, from checkout through rollback and release. A cross-node move holds both subtrees on that client. |
 
 The URL parameters in `DATABASE_URL` override their respective Prisma inputs independently. Both sizes must be positive safe integers. `pool_idle_timeout` overrides the Prisma idle timeout in milliseconds and accepts zero. Both lock pools use the environment idle timeout and a 10 s connection timeout, and leave all three URL parameters out. Reducing `DB_CONNECTION_LIMIT` alone affects only Prisma. Lowering `DB_POOL_SIZE` below four still leaves four slots for named locks, and two for storage changes.
 

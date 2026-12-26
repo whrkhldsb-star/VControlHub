@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -9,6 +9,7 @@ vi.hoisted(() => { vi.stubEnv("DB_POOL_SIZE", "6"); });
 
 import type { SessionPayload } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
+import { FileOperationUncertainError } from "@/lib/storage";
 import { closeSshPool } from "@/lib/ssh/client";
 import { encryptServerPassword } from "@/lib/ssh/ssh-key-crypto";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
@@ -108,5 +109,20 @@ describe.skipIf(!enabled)("copy and move between a LOCAL node and an SFTP node",
       .rejects.toThrow(/2 of 4 items arrived/);
     expect(readdirSync(join(sandbox, "remote/docs"))).toEqual(["a.txt"]);
     expect(await prisma.fileEntry.count({ where: { storageNodeId: local, isDeleted: false } })).toBe(4);
+  });
+
+  it("keeps an SFTP source changed after arrival even at the same size and modification time", async () => {
+    const file = join(sandbox, "remote/inbox/c.txt");
+    const original = statSync(file);
+    await expect(transfer({
+      fileEntryId: `${id}-inbox`, targetNodeId: local, move: true,
+      onArrived: async () => {
+        writeFileSync(file, "changed");
+        utimesSync(file, original.atime, original.mtime);
+      },
+    })).rejects.toBeInstanceOf(FileOperationUncertainError);
+    expect(readFileSync(join(sandbox, "local/inbox/c.txt"), "utf8")).toBe("charlie");
+    expect(readFileSync(file, "utf8")).toBe("changed");
+    expect(await prisma.fileEntry.count({ where: { storageNodeId: sftp, isDeleted: true } })).toBe(0);
   });
 });

@@ -294,33 +294,26 @@ async function recoverFailedFileWrite(context: CopyContext, destination: string,
   }
 }
 
-async function copyFileItem(
-  context: CopyContext,
-  destinationRoot: CopyDestination,
-  item: CopyItem,
-  destination: string,
-  occupant: Occupant | undefined,
-  physical: boolean,
-) {
+/** A move already holds the destination subtree and any required quota lock on its own session. */
+export async function acquireCopyWrite(request: Parameters<typeof lockStorageWriteAccess>[0], moveLock?: CopyContext["moveLock"]) {
+  if (!moveLock) return lockStorageWriteAccess(request);
+  return {
+    ...await assertStorageAccess({ ...request, quotaLock: moveLock }),
+    signal: moveLock.signal, assertHeld: moveLock.assertHeld,
+  };
+}
+
+const copyFileItem: CopyFileWriter = async (context, destinationRoot, item, destination, occupant, physical) => {
   const { node } = context;
   if ((occupant || physical) && context.policy !== "overwrite") {
     throw new Error(apiCopy("apiCopy.files.op.exists", { v0: destination }));
   }
   const sourceStat = await statBackingObject({ storageNode: node, relativePath: item.path });
   if (!sourceStat) throw new Error(apiCopy("apiCopy.files.op.sourceMissing", { v0: item.path }));
-  const request = {
-    session: context.session,
-    storageNodeId: node.id,
-    relativePath: destination,
-    operation: "write" as const,
-    writeBytes: sourceStat.size,
-  };
-  // A replacement already holds both subtrees and any required quota lock.
-  const { moveLock } = context;
-  const access = moveLock ? {
-    ...await assertStorageAccess({ ...request, quotaLock: moveLock }),
-    signal: moveLock.signal, assertHeld: moveLock.assertHeld,
-  } : await lockStorageWriteAccess(request);
+  const access = await acquireCopyWrite({
+    session: context.session, storageNodeId: node.id, relativePath: destination,
+    operation: "write", writeBytes: sourceStat.size,
+  }, context.moveLock);
   if (!access.allowed)
     throw new Error(storageAccessDeniedCopy(access.reason));
   const signal = context.signal ? AbortSignal.any([context.signal, access.signal]) : access.signal;
@@ -355,7 +348,7 @@ async function copyFileItem(
         }),
       );
     });
-}
+};
 
 /**
  * Copy every item under the chosen root; `progress.copied` counts what is already written. `context.node` is the
@@ -381,7 +374,7 @@ export async function copyItems(
     const destination = destinations[index]!;
     let occupant = occupantsByPath.get(keyOf(destination));
     // The same for a stale row on something inside the copied folder.
-    if (occupant?.isDeleted && await releaseStaleRecycleHold(node.id, destination, caseInsensitive)) {
+    if (occupant?.isDeleted && await releaseStaleRecycleHold(node.id, destination, caseInsensitive, context.moveLock?.assertHeld)) {
       occupant = await prisma.fileEntry.findFirst({
         where: { storageNodeId: node.id, relativePath: pathEquals(destination, caseInsensitive) },
         select: OCCUPANT_SELECT,

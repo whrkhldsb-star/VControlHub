@@ -25,6 +25,9 @@ export type FileOperationResult = {
   path?: string;
   /** When a copy to another node started this entry: a worker that takes the job over continues into `path`. */
   since?: string;
-  /** All of a move had arrived and its source was about to be recycled: a takeover that finds it in the bin is done. */
+  /** A cross-node move can continue only with the same source tree and storage roots. */
+  moveBinding?: string;
+  /** The arrival checkpoint precedes recycling. Only a matching batch proves the recycle committed. */
   arrived?: boolean;
+  deleteBatchId?: string;
 };

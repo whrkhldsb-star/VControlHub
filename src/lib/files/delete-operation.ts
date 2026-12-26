@@ -47,6 +47,8 @@ type DeleteFileOptions = {
   replacement?: Pick<LockedMove, "lock" | "signal"> & {
     target: { entry: Pick<LockedMove["target"]["entry"], "id" | "storageNodeId" | "relativePath" | "entryType"> };
     verifySource: Awaited<ReturnType<typeof captureMoveSource>>;
+    /** A transfer saves this id with the job before recycling, so a takeover can identify this deletion. */
+    deleteBatchId?: string;
   };
   /** Runs under the path locks once the entry is read again, before anything changes: a WebDAV If-Match. */
   beforeDelete?: () => Promise<void>;
@@ -173,7 +175,7 @@ export async function executeDeleteFile(
       replacement.signal.throwIfAborted();
       replacement.lock.assertHeld();
     }
-    const deleted = { isDeleted: true, deleteBatchId: crypto.randomUUID(), deletedAgentRoot };
+    const deleted = { isDeleted: true, deleteBatchId: replacement?.deleteBatchId ?? crypto.randomUUID(), deletedAgentRoot };
     const storageNodeId = entry.storageNodeId;
     const deleteWrites = (db: Pick<Prisma.TransactionClient, "fileEntry" | "shareLink">) => {
       const children: Prisma.PrismaPromise<unknown>[] = [];

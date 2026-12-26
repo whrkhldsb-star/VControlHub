@@ -29,15 +29,37 @@ export type StorageMutationLockHandle = StorageMutationGuard & {
   release: () => Promise<void>;
 };
 
+type TransferEnd = { nodeId: string; path: string };
+
+async function lockPaths(
+  client: PoolClient, namespace: "storage-file-operation" | "storage-editable", paths: ReturnType<typeof storagePathLockIds>,
+) {
+  const key = (id: string) => getLockKeys(namespace, id).k2;
+  const domain = getLockKeys(namespace, paths.resourceId).k1;
+  const exclusive = new Set([key(paths.resourceId)]);
+  if (paths.additionalResourceId !== undefined) exclusive.add(key(paths.additionalResourceId));
+  const keys = new Set([...exclusive, ...paths.sharedResourceIds.map(key)]);
+  for (const path of [...keys].sort((a, b) => a - b)) {
+    await client.query(exclusive.has(path) ? "SELECT pg_advisory_xact_lock($1, $2)" : "SELECT pg_advisory_xact_lock_shared($1, $2)", [domain, path]);
+  }
+}
+
 /** All locks are transaction-scoped on one dedicated session, separate from metadata queries. */
 async function lockStorageMutation(
   nodeId: string,
   destination: string,
   moveSource?: string,
   options: StorageMutationLockOptions = {},
+  transferSource?: TransferEnd,
 ): Promise<StorageMutationLockHandle> {
   const withQuota = options.withQuota !== false;
-  const effectiveSource = options.sourcePath ?? moveSource;
+  const ends = [{ nodeId, destination, effectiveSource: options.sourcePath ?? moveSource }];
+  if (transferSource) {
+    const source = { nodeId: transferSource.nodeId, destination: transferSource.path, effectiveSource: undefined };
+    // Match transferLockOrder for copies. Acquire both operation locks before quota or editable locks.
+    if (source.nodeId < nodeId) ends.unshift(source);
+    else ends.push(source);
+  }
   const withOperationLock = options.withOperationLock ?? (moveSource !== undefined);
   let client: PoolClient;
   try {
@@ -81,18 +103,12 @@ async function lockStorageMutation(
       // rewrites exclusively, the folders above them shared. A change in
       // another folder is not held up by a long copy, and one that
       // does overlap waits a moment for it before it answers "busy".
-      const ids = storageOperationLockIds(nodeId, destination, effectiveSource);
-      const operationKey = (id: string) => getLockKeys("storage-file-operation", id).k2;
-      const operationNamespace = getLockKeys("storage-file-operation", ids.resourceId).k1;
-      const rewritten = new Set([operationKey(ids.resourceId)]);
-      if (ids.additionalResourceId !== undefined) rewritten.add(operationKey(ids.additionalResourceId));
-      const operationKeys = new Set([...rewritten, ...ids.sharedResourceIds.map(operationKey)]);
       // Interpolated into SET (which takes no parameters): keep it a whole number.
       const waitMs = Math.max(1, Math.floor(options.operationWaitMs ?? STORAGE_OPERATION_WAIT_MS));
       await client.query(`SET LOCAL lock_timeout = '${waitMs}ms'`);
       try {
-        for (const key of [...operationKeys].sort((a, b) => a - b)) {
-          await client.query(rewritten.has(key) ? "SELECT pg_advisory_xact_lock($1, $2)" : "SELECT pg_advisory_xact_lock_shared($1, $2)", [operationNamespace, key]);
+        for (const { nodeId, destination, effectiveSource } of ends) {
+          await lockPaths(client, "storage-file-operation", storageOperationLockIds(nodeId, destination, effectiveSource));
         }
       } catch (error) {
         if ((error as { code?: string }).code === "55P03") throw new AdvisoryLockBusyError("storage-file-operation", "held", error);
@@ -104,14 +120,8 @@ async function lockStorageMutation(
       const quota = getLockKeys("storage-quota", nodeId);
       await client.query("SELECT pg_advisory_xact_lock($1, $2)", [quota.k1, quota.k2]);
     }
-    const paths = storagePathLockIds(nodeId, destination, effectiveSource);
-    const key = (id: string) => getLockKeys("storage-editable", id).k2;
-    const namespace = getLockKeys("storage-editable", paths.resourceId).k1;
-    const exclusive = new Set([key(paths.resourceId)]);
-    if (paths.additionalResourceId !== undefined) exclusive.add(key(paths.additionalResourceId));
-    const keys = new Set([...exclusive, ...paths.sharedResourceIds.map(key)]);
-    for (const path of [...keys].sort((a, b) => a - b)) {
-      await client.query(exclusive.has(path) ? "SELECT pg_advisory_xact_lock($1, $2)" : "SELECT pg_advisory_xact_lock_shared($1, $2)", [namespace, path]);
+    for (const { nodeId, destination, effectiveSource } of ends) {
+      await lockPaths(client, "storage-editable", storagePathLockIds(nodeId, destination, effectiveSource));
     }
     assertHeld();
     return { nodeId, hasQuotaLock: withQuota, signal: loss.signal, assertHeld, release };
@@ -121,6 +131,14 @@ async function lockStorageMutation(
     if ((error as { code?: string }).code === "55P03") throw new AdvisoryLockBusyError("storage-editable", "held", error);
     throw error;
   }
+}
+
+/** One checkout even in the smallest storage pool. Only the destination incurs a quota charge. */
+export async function lockStorageTransfer(
+  source: TransferEnd, destination: TransferEnd, options: Pick<StorageMutationLockOptions, "withQuota" | "operationWaitMs">,
+) {
+  const target = await lockStorageMutation(destination.nodeId, destination.path, undefined, { ...options, withOperationLock: true }, source);
+  return { source: { ...target, nodeId: source.nodeId, hasQuotaLock: false }, target, release: target.release };
 }
 
 export function lockStorageMove(nodeId: string, source: string, destination: string, options: StorageMutationLockOptions = {}) {
