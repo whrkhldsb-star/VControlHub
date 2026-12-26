@@ -35,25 +35,7 @@ function renderQuickKeyLabel(label: string) {
   ));
 }
 
-export function SshTerminalSidePanel({
-  serverId,
-  operatingSystem,
-  connected,
-  touch,
-  t,
-  shortcuts: {
-    favoriteCommands, newFavorite, setNewFavorite, addFavorite, removeFavorite, commandHistory, clearCommandHistory,
-    customQuickKeys, addQuickKeyPreset, resetQuickKeyPresets,
-  },
-  sendCommand,
-  sendKeys,
-  fontSize,
-  onFontSizeChange,
-  keepAlive,
-  keepAliveMinutes,
-  onKeepAliveChange,
-  onResetTerminal,
-}: {
+type SidePanelProps = {
   serverId: string;
   operatingSystem: SshTerminalOperatingSystem;
   connected: boolean;
@@ -73,70 +55,95 @@ export function SshTerminalSidePanel({
   onKeepAliveChange: (value: boolean) => void;
   /** Clear modes a crashed program left on (mouse reports, hidden cursor, alternate screen). */
   onResetTerminal: () => void;
-}) {
+};
+
+function FavoriteCommands({ serverId, t, shortcuts, sendCommand }: Pick<SidePanelProps, "serverId" | "t" | "shortcuts" | "sendCommand">) {
+  const { favoriteCommands, newFavorite, setNewFavorite, addFavorite, removeFavorite } = shortcuts;
+  return (
+    <section data-inset className="light:border-[var(--border)] light:bg-[var(--surface)] p-3">
+      <h4 className="ui-title-caption mb-2">
+        {t("sshTerminalModal.favoritesTitle")}
+      </h4>
+      <div className="mb-2 flex gap-1.5">
+        <label htmlFor={`ssh-fav-${serverId}`} className="sr-only">
+          {t("sshTerminalModal.favoritesLabel")}
+        </label>
+        <input
+          id={`ssh-fav-${serverId}`}
+          value={newFavorite}
+          onChange={(e) => setNewFavorite(e.target.value)}
+          onKeyDown={(e) => {
+            if (isImeComposition(e)) return;
+            if (e.key === "Enter") {
+              e.preventDefault();
+              addFavorite();
+            }
+          }}
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          placeholder={t("sshTerminalModal.favoritesPlaceholder")}
+          className={cn(
+            UI_INPUT,"min-h-11 min-w-0 flex-1 py-1 font-mono text-[13px] placeholder:text-[var(--text-muted)]/20",
+          )}
+        />
+        <ActionButton variant="outline"
+          onClick={addFavorite}
+          aria-label={t("sshTerminalModal.favoritesAdd")}
+          data-tone="accent" className="min-h-11 min-w-11 shrink-0 !px-2 !py-1 !text-[13px]"
+        >
+          +
+        </ActionButton>
+      </div>
+      {favoriteCommands.length === 0 ? (
+        <p className="text-xs text-[var(--text-muted)]">
+          {t("sshTerminalModal.favoritesEmpty")}
+        </p>
+      ) : (
+        <div className="space-y-1">
+          {favoriteCommands.map((cmd) => (
+            <div key={cmd} className="group flex items-center gap-1">
+              <ActionButton variant="ghost"
+                onClick={() => sendCommand(cmd)} className="!min-h-11 !min-w-0 !flex-1 !truncate !rounded-lg !px-3 !py-1 !text-left !text-[12px] !font-mono"
+                title={cmd}
+              >
+                {cmd}
+              </ActionButton>
+              <ActionButton variant="ghost"
+                onClick={() => removeFavorite(cmd)}
+                aria-label={t("sshTerminalModal.favoritesRemove", { cmd })} className="!min-h-11 !min-w-11 !shrink-0 !rounded-lg !px-1 !text-[12px] text-[var(--danger)] group-hover:opacity-100"
+              >
+                <X size={16} aria-hidden />
+              </ActionButton>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+export function SshTerminalSidePanel({
+  serverId,
+  operatingSystem,
+  connected,
+  touch,
+  t,
+  shortcuts,
+  sendCommand,
+  sendKeys,
+  fontSize,
+  onFontSizeChange,
+  keepAlive,
+  keepAliveMinutes,
+  onKeepAliveChange,
+  onResetTerminal,
+}: SidePanelProps) {
+  const { commandHistory, clearCommandHistory, customQuickKeys, addQuickKeyPreset, resetQuickKeyPresets } = shortcuts;
   return (
     <div className="flex max-h-[50vh] w-full shrink-0 flex-col gap-3 overflow-y-auto lg:ml-3 lg:max-h-none lg:w-56">
       <TerminalDraft key={serverId} os={operatingSystem} connected={connected} t={t} send={sendCommand} />
-      <section data-inset className="light:border-[var(--border)] light:bg-[var(--surface)] p-3">
-        <h4 className="ui-title-caption mb-2">
-          {t("sshTerminalModal.favoritesTitle")}
-        </h4>
-        <div className="mb-2 flex gap-1.5">
-          <label htmlFor={`ssh-fav-${serverId}`} className="sr-only">
-            {t("sshTerminalModal.favoritesLabel")}
-          </label>
-          <input
-            id={`ssh-fav-${serverId}`}
-            value={newFavorite}
-            onChange={(e) => setNewFavorite(e.target.value)}
-            onKeyDown={(e) => {
-              if (isImeComposition(e)) return;
-              if (e.key === "Enter") {
-                e.preventDefault();
-                addFavorite();
-              }
-            }}
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
-            placeholder={t("sshTerminalModal.favoritesPlaceholder")}
-            className={cn(
-              UI_INPUT,"min-h-11 min-w-0 flex-1 py-1 font-mono text-[13px] placeholder:text-[var(--text-muted)]/20",
-            )}
-          />
-          <ActionButton variant="outline"
-            onClick={addFavorite}
-            aria-label={t("sshTerminalModal.favoritesAdd")}
-            data-tone="accent" className="min-h-11 min-w-11 shrink-0 !px-2 !py-1 !text-[13px]"
-          >
-            +
-          </ActionButton>
-        </div>
-        {favoriteCommands.length === 0 ? (
-          <p className="text-xs text-[var(--text-muted)]">
-            {t("sshTerminalModal.favoritesEmpty")}
-          </p>
-        ) : (
-          <div className="space-y-1">
-            {favoriteCommands.map((cmd) => (
-              <div key={cmd} className="group flex items-center gap-1">
-                <ActionButton variant="ghost"
-                  onClick={() => sendCommand(cmd)} className="!min-h-11 !min-w-0 !flex-1 !truncate !rounded-lg !px-3 !py-1 !text-left !text-[12px] !font-mono"
-                  title={cmd}
-                >
-                  {cmd}
-                </ActionButton>
-                <ActionButton variant="ghost"
-                  onClick={() => removeFavorite(cmd)}
-                  aria-label={t("sshTerminalModal.favoritesRemove", { cmd })} className="!min-h-11 !min-w-11 !shrink-0 !rounded-lg !px-1 !text-[12px] text-[var(--danger)] group-hover:opacity-100"
-                >
-                  <X size={16} aria-hidden />
-                </ActionButton>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
+      <FavoriteCommands serverId={serverId} t={t} shortcuts={shortcuts} sendCommand={sendCommand} />
       <section data-inset className="light:border-[var(--border)] light:bg-[var(--surface)] p-3">
         <h4 className="ui-title-caption mb-2">
           {t("sshTerminalModal.quickKeysTitle")}

@@ -25,22 +25,18 @@ export type SshFileManagerProps = {
   serverId: string;
 };
 
-export function SshFileManager({ serverId }: SshFileManagerProps) {
+function useSshDirectory(serverId: string) {
   const { t } = useI18n();
   const [currentPath, setCurrentPath] = useState("");
   const [entries, setEntries] = useState<DirEntry[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [uploads, setUploads] = useState<Array<UploadProgress & { id: string }>>([]);
-  const [dragOver, setDragOver] = useState(false);
   const [selectedEntry, setSelectedEntry] = useState<string | null>(null);
   const [showMkdir, setShowMkdir] = useState(false);
   const [mkdirName, setMkdirName] = useState("");
   const [renameTarget, setRenameTarget] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [pendingDeleteEntry, setPendingDeleteEntry] = useState<DirEntry | null>(null);
-  const { run, busyKey } = useAsyncAction();
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const listAbortRef = useRef<AbortController | null>(null);
   const requestedPathRef = useRef("");
   const displayedPathRef = useRef("");
@@ -129,6 +125,26 @@ export function SshFileManager({ serverId }: SshFileManagerProps) {
 
   const canGoUp = currentPath.replace(/\/+$/, "") !== "" && currentPath !== "/";
 
+  return {
+    t, currentPath, entries, loading, error, setError, selectedEntry, setSelectedEntry, showMkdir,
+    setShowMkdir, mkdirName, setMkdirName, renameTarget, setRenameTarget, renameValue,
+    setRenameValue, pendingDeleteEntry, setPendingDeleteEntry, requestedPathRef, loadDir,
+    breadcrumbs, navigateToBreadcrumb, navigateInto, navigateUp, canGoUp,
+  };
+}
+
+export function SshFileManager({ serverId }: SshFileManagerProps) {
+  const {
+    t, currentPath, entries, loading, error, setError, selectedEntry, setSelectedEntry, showMkdir,
+    setShowMkdir, mkdirName, setMkdirName, renameTarget, setRenameTarget, renameValue,
+    setRenameValue, pendingDeleteEntry, setPendingDeleteEntry, requestedPathRef, loadDir,
+    breadcrumbs, navigateToBreadcrumb, navigateInto, navigateUp, canGoUp,
+  } = useSshDirectory(serverId);
+  const [uploads, setUploads] = useState<Array<UploadProgress & { id: string }>>([]);
+  const [dragOver, setDragOver] = useState(false);
+  const { run, busyKey } = useAsyncAction();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
   const handleUpload = useCallback(
     async (files: FileList) => {
       if (loading || !currentPath) return;
@@ -168,7 +184,7 @@ export function SshFileManager({ serverId }: SshFileManagerProps) {
       // from must stay visible (this list is the only error surface).
       setTimeout(() => setUploads((prev) => prev.filter((u) => !batchIds.has(u.id) || u.status !== "done")), 3000);
     },
-    [currentPath, loading, serverId, loadDir, t],
+    [currentPath, loading, serverId, requestedPathRef, loadDir, t],
   );
 
   function handleDownload(entry: DirEntry) {
@@ -309,4 +325,3 @@ function uploadViaXhr(
     xhr.send(formData);
   });
 }
-
