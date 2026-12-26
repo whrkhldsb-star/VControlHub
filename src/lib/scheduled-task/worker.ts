@@ -35,7 +35,7 @@ class PreviousRunActiveError extends Error {
   }
 }
 
-async function dispatchDueTask(task: {
+type DueTask = {
   id: string;
   name: string;
   command: string;
@@ -52,7 +52,10 @@ async function dispatchDueTask(task: {
   approvalRequired: boolean;
   /** Propagate parent ScheduledTask.teamId so the spawned CommandRequest is not global (null = shared). */
   teamId: string | null;
-}, signal?: AbortSignal): Promise<boolean> {
+};
+
+/** A recovered or skipped occurrence already has its dispatch outcome. Only a new occurrence needs a claim. */
+async function prepareDueTask(task: DueTask) {
   const expected = { definitionVersion: task.definitionVersion, updatedAt: task.updatedAt, approvalRequired: task.approvalRequired, nextRunAt: task.nextRunAt, claimedOccurrenceAt: task.claimedOccurrenceAt ?? null };
   const occurrence = task.claimedOccurrenceAt ?? task.nextRunAt;
   const idempotencyKey = `scheduled-task:${task.id}:${occurrence?.toISOString() ?? "manual"}`;
@@ -111,29 +114,35 @@ async function dispatchDueTask(task: {
     return false;
   }
 
-  {
-    const { assertScheduledTaskOperatingSystem } = await import("./service");
-    try {
-      await assertScheduledTaskOperatingSystem(task);
-    } catch (osError) {
-      // The validator's business errors are positive identity/OS mismatches. A failed query proves nothing.
-      if (!(osError instanceof BusinessError)) throw new ScheduledLookupError({ cause: osError });
-      const reason = osError instanceof Error ? osError.message : "target OS mismatch";
-      await recordTaskRun(
-        task.id,
-        encodeStructuredMessage({ code: "backend.scheduled-task.skippedTargetOsMismatch", params: { reason } }),
-        "failed",
-        expected,
-      );
-      logger.warn("Scheduled task skipped: target identity or operating system mismatch", {
-        taskId: task.id,
-        taskName: task.name,
-        expectedOperatingSystem: task.expectedOperatingSystem ?? null,
-        reason: localizeStoredSentence(reason, "en"),
-      });
-      return false;
-    }
+  const { assertScheduledTaskOperatingSystem } = await import("./service");
+  try {
+    await assertScheduledTaskOperatingSystem(task);
+  } catch (osError) {
+    // The validator's business errors are positive identity/OS mismatches. A failed query proves nothing.
+    if (!(osError instanceof BusinessError)) throw new ScheduledLookupError({ cause: osError });
+    const reason = osError instanceof Error ? osError.message : "target OS mismatch";
+    await recordTaskRun(
+      task.id,
+      encodeStructuredMessage({ code: "backend.scheduled-task.skippedTargetOsMismatch", params: { reason } }),
+      "failed",
+      expected,
+    );
+    logger.warn("Scheduled task skipped: target identity or operating system mismatch", {
+      taskId: task.id,
+      taskName: task.name,
+      expectedOperatingSystem: task.expectedOperatingSystem ?? null,
+      reason: localizeStoredSentence(reason, "en"),
+    });
+    return false;
   }
+
+  return { expected, occurrence, idempotencyKey, createdById: task.createdById };
+}
+
+async function dispatchDueTask(task: DueTask, signal?: AbortSignal): Promise<boolean> {
+  const prepared = await prepareDueTask(task);
+  if (typeof prepared === "boolean") return prepared;
+  const { expected, occurrence, idempotencyKey, createdById } = prepared;
 
   // The schedule's previous run is approved or still executing: this occurrence does not start a second copy
   // next to it (a late approval of an old request used to do exactly that). The occurrence is recorded as
@@ -195,7 +204,6 @@ async function dispatchDueTask(task: {
     // Unapproved requests of earlier occurrences, expired by this one (at most one stays open per schedule).
     let superseded: string[] = [];
     const claim = { occurrence, lease: claimLease, definitionVersion: task.definitionVersion };
-    const createdById = task.createdById;
     const result = await createCommandRequest({
       title: commandRequestTitle("Scheduled task: ", task.name),
       command: task.command,
