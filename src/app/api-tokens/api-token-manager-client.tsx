@@ -204,42 +204,14 @@ function ApiTokenCreateForm({ allowedScopes, currentCustomerName, onCreated, onC
   );
 }
 
-export function ApiTokenManagerClient({ header, initialPage, pageSize, allowedScopes, currentCustomerName, publicOrigin }: Props) {
-  const { t, locale } = useI18n();
-  const canReadTasks = useSessionGate().permissions.includes("task:read");
-  const [query, setQuery] = useState<TokenQuery>({ status: "all", cursors: [] });
-  const { status, cursors } = query;
-  // The server rendered the first page of every token. A filter or a page change reads its own page: the read for
-  // it supersedes any earlier one, whose late answer never lands.
-  const tokens = useApiResource({
-    key: JSON.stringify(query),
-    initialData: initialPage,
-    keepPreviousData: true,
-    fetcher: (signal) => {
-      const cursor = cursors.at(-1);
-      const params = { status, pageSize: String(pageSize), ...(cursor ? { cursor } : {}) };
-      return api.get<TokenPage>("/api/api-tokens", { params, signal });
-    },
-    errorFallback: t("apiTokensPage.list.failed"),
-  });
-  const page = tokens.data ?? initialPage;
-  const { loading, reload } = tokens;
-  // Mutations can move rows across both filters and cursor boundaries: the filter's first page is read again.
-  const refresh = useCallback(() => {
-    if (cursors.length) setQuery({ status, cursors: [] });
-    else void reload();
-  }, [cursors.length, status, reload]);
-
+function useTokenCreation(refresh: () => void) {
   const [creating, setCreating] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
-  const [revokingId, setRevokingId] = useState<string | null>(null);
+
   const [createdPlaintext, setCreatedPlaintext] = useState<string | null>(null);
   const [createdScopes, setCreatedScopes] = useState<string[]>([]);
   // The plaintext is shown once: whether the copy worked has to be said.
   const [copyOutcome, setCopyOutcome] = useState<"copied" | "failed" | null>(null);
-  // A refused revoke is explained in its dialog: on the page it was covered by the dialog.
-  const [revokeError, setRevokeError] = useState<string | null>(null);
-  const [tokenPendingRevoke, setTokenPendingRevoke] = useState<SafeApiToken | null>(null);
 
   const closeForm = useCallback(() => setCreating(false), []);
   const openForm = !creating ? () => {
@@ -273,6 +245,46 @@ export function ApiTokenManagerClient({ header, initialPage, pageSize, allowedSc
     setCopyOutcome(null);
     if (close) setCreating(false);
   }, [refresh]);
+
+  return { creating, panelRef, createdPlaintext, setCreatedPlaintext, createdScopes, copyOutcome,
+    setCopyOutcome, closeForm, openForm, handleCreated,
+  };
+}
+
+export function ApiTokenManagerClient({ header, initialPage, pageSize, allowedScopes, currentCustomerName, publicOrigin }: Props) {
+  const { t, locale } = useI18n();
+  const canReadTasks = useSessionGate().permissions.includes("task:read");
+  const [query, setQuery] = useState<TokenQuery>({ status: "all", cursors: [] });
+  const { status, cursors } = query;
+  // The server rendered the first page of every token. A filter or a page change reads its own page: the read for
+  // it supersedes any earlier one, whose late answer never lands.
+  const tokens = useApiResource({
+    key: JSON.stringify(query),
+    initialData: initialPage,
+    keepPreviousData: true,
+    fetcher: (signal) => {
+      const cursor = cursors.at(-1);
+      const params = { status, pageSize: String(pageSize), ...(cursor ? { cursor } : {}) };
+      return api.get<TokenPage>("/api/api-tokens", { params, signal });
+    },
+    errorFallback: t("apiTokensPage.list.failed"),
+  });
+  const page = tokens.data ?? initialPage;
+  const { loading, reload } = tokens;
+  // Mutations can move rows across both filters and cursor boundaries: the filter's first page is read again.
+  const refresh = useCallback(() => {
+    if (cursors.length) setQuery({ status, cursors: [] });
+    else void reload();
+  }, [cursors.length, status, reload]);
+
+  const { creating, panelRef, createdPlaintext, setCreatedPlaintext, createdScopes, copyOutcome,
+    setCopyOutcome, closeForm, openForm, handleCreated,
+  } = useTokenCreation(refresh);
+  const [revokingId, setRevokingId] = useState<string | null>(null);
+  // A refused revoke is explained in its dialog: on the page it was covered by the dialog.
+  const [revokeError, setRevokeError] = useState<string | null>(null);
+  const [tokenPendingRevoke, setTokenPendingRevoke] = useState<SafeApiToken | null>(null);
+
 
   const revokeToken = async (token: SafeApiToken) => {
     setRevokingId(token.id);
