@@ -19,6 +19,7 @@ describe("restore lock and dst dates", () => {
     const script = pkg.files["deploy.sh"];
     expect(script).toContain('printf "%s\\n" "$$" > "$DEPLOY_LOCK"');
     expect(script).toContain("$RESTORE_LOCK/owner");
+    expect(script).toContain('[ -e "$APP_DIR/.restore-files.jsonl" ]');
 
     // America/Santiago springs forward from 00:00 -> 01:00 on 2026-09-06 (midnight does not exist)
     const instant = startOfDayInAppTimeZone(new Date("2026-09-06T15:00:00Z"), "America/Santiago");

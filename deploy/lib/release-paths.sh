@@ -160,6 +160,11 @@ verify_build_artifacts() {
   done
 }
 
+# A failed rollback can leave a journal after the runner has released its PID lock.
+restore_pending() {
+  [[ -e ${APP_DIR}/.restore.lock || -e ${APP_DIR}/.restore-files.jsonl ]]
+}
+
 # The lock inode remains stable across releases. Restore also consults the PID
 # while the deployment owns the lock, including recovery after an interrupted stop.
 begin_deployment() {
@@ -178,7 +183,10 @@ begin_deployment() {
   trap finish_deployment EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM HUP
-  [[ ! -e ${APP_DIR}/.restore.lock ]] || { warn "An installation restore is in progress or stopped unfinished: ${APP_DIR}/.restore.lock"; exit 75; }
+  if restore_pending; then
+    warn "An installation restore is in progress or stopped unfinished in ${APP_DIR}"
+    exit 75
+  fi
 }
 
 remember_units() {

@@ -68,6 +68,7 @@ async function reinstall({ prebuilt = false, failAt = "" } = {}) {
     '}',
     buildApp,
     'if [[ $FAIL_AT == restore ]]; then touch "$APP_DIR/.restore.lock"; fi',
+    'if [[ $FAIL_AT == interrupted ]]; then touch "$APP_DIR/.restore-files.jsonl"; fi',
     'begin_deployment "$SERVICE_PREFIX"',
     'install_source=$APP_DIR',
     'INSTANCE_STATE_DIR=$ROOT',
@@ -127,7 +128,7 @@ describe("install.sh over an installation whose services are running", () => {
     expect(result.live).toBe("new");
   });
 
-  it.each(["locked", "restore"])("refuses to start when a concurrent operation is %s", async failAt => {
+  it.each(["locked", "restore", "interrupted"])("refuses to start when a concurrent operation is %s", async failAt => {
     const result = await reinstall({ failAt });
     expect(result.status, result.output).toBe(75);
     expect(result.calls).toEqual([]);

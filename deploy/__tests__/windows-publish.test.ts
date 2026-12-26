@@ -111,8 +111,9 @@ catch { $failure = $_.ToString() }
 `;
 
 describe.skipIf(process.platform !== "win32" && !process.env.TEST_PWSH)("Windows staged installer", () => {
-  it.each(["build", "runtime", "migration", "register", "start", "health", "success", "fresh"])("handles %s and preserves the role definitions and runtime on failure", async phase => {
+  it.each(["restore", "build", "runtime", "migration", "register", "start", "health", "success", "fresh"])("handles %s and preserves the role definitions and runtime on failure", async phase => {
     const app = await fixture();
+    if (phase === "restore") await writeFile(path.join(app, ".restore-files.jsonl"), "");
     if (phase === "fresh") {
       for (const dir of ["node_modules", ".next", "dist"]) await rm(path.join(app, dir), { recursive: true });
     }
@@ -137,7 +138,7 @@ describe.skipIf(process.platform !== "win32" && !process.env.TEST_PWSH)("Windows
     }
     // Every phase after the build migrates through the release migration, into the installation's backups.
     const migrations = (await readFile(path.join(app, "migrations.log"), "utf8").catch(() => "")).trim().split("\n").filter(Boolean).map(line => JSON.parse(line));
-    expect(migrations).toEqual(["build", "runtime"].includes(phase) ? [] : [{
+    expect(migrations).toEqual(["restore", "build", "runtime"].includes(phase) ? [] : [{
       args: ["--pre-migrate-backup", "--backup-dir", path.join(app, "backups"), "--snapshot-record", expect.stringMatching(/pre-migrate-snapshot\.txt$/)],
       cwd: expect.stringContaining(".vch-upgrade-"),
     }]);
@@ -145,7 +146,7 @@ describe.skipIf(process.platform !== "win32" && !process.env.TEST_PWSH)("Windows
       expect(result.failure).toBeNull();
       for (const role of roles) expect(result.tasks[role]).toMatchObject({ Xml: "new", State: "Running" });
     } else {
-      expect(result.failure).toMatch(({ build: /Next.js build failed/, runtime: /Missing production runtime artifacts/, migration: /Release migration failed/, register: /register failure/, start: /start failure/, health: /did not become ready/ })[phase]!);
+      expect(result.failure).toMatch(({ restore: /offline restore/, build: /Next.js build failed/, runtime: /Missing production runtime artifacts/, migration: /Release migration failed/, register: /register failure/, start: /start failure/, health: /did not become ready/ })[phase]!);
       expect(result.tasks[roles[0]!]).toMatchObject({ Xml: "old-web", State: "Running" });
       expect(result.tasks[roles[1]!]).toMatchObject({ Xml: "old-worker", State: "Ready" });
       expect(result.tasks[roles[2]!]).toBeUndefined();

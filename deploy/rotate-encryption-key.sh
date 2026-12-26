@@ -102,7 +102,7 @@ main() {
   trap 'exit 130' INT
   trap 'exit 143' TERM HUP
   printf '%s\n' "$$" > "${lock}"
-  [[ ! -e ${APP_DIR}/.restore.lock ]] || busy "Finish the offline restore first"
+  if restore_pending; then busy "Finish the offline restore first"; fi
   require_release_source "${APP_DIR}"
   require_maintenance_path "${state}"
   [[ -s ${APP_DIR}/dist/seal-stored-secrets.js && -f ${APP_DIR}/scripts/release-migrate.mjs ]] || fail "Missing installed release tools"

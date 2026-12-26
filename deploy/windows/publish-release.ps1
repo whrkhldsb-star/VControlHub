@@ -26,7 +26,12 @@ $manifest = '.vch-program-files'
 $stateDirs = @('storage', 'uploads', 'downloads', 'backups', 'logs', 'tmp')
 
 $lock = [IO.File]::Open((Join-Path $appDir '.windows-deploy.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
-foreach ($restoreLockDir in @((Join-Path $appDir '.restore.lock'), (Join-Path $published '.restore.lock'))) {
+foreach ($restoreRoot in @($appDir, $published)) {
+  if (Test-Path -LiteralPath (Join-Path $restoreRoot '.restore-files.jsonl')) {
+    $lock.Dispose()
+    throw "Finish the interrupted offline restore in $restoreRoot before publishing."
+  }
+  $restoreLockDir = Join-Path $restoreRoot '.restore.lock'
   if (Test-Path -LiteralPath $restoreLockDir -PathType Container) {
     $ownerFile = Join-Path $restoreLockDir 'owner'
     $ownerText = if (Test-Path -LiteralPath $ownerFile -PathType Leaf) { Get-Content -LiteralPath $ownerFile -Raw -ErrorAction SilentlyContinue } else { '' }

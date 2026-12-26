@@ -158,6 +158,9 @@ it("refuses other maintenance or conflicting installed keys before touching eith
   await mkdir(installed(".restore.lock"));
   expect(run().status).toBe(75);
   await rm(installed(".restore.lock"), { recursive: true });
+  await writeFile(installed(".restore-files.jsonl"), "");
+  expect(run().status).toBe(75);
+  await rm(installed(".restore-files.jsonl"));
   await writeFile(installed(".env.runtime"), runtime.replace(oldKey, "unrelated"));
   expect(run().output).toContain("keys differ");
   expect(await read(".env.local")).toBe(original);
