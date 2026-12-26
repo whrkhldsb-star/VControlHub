@@ -15,6 +15,7 @@ import { prisma } from "@/lib/db";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { createdBeforeCursor } from "@/lib/http/page-cursor";
 import { defaultAlertEscalationMinutes } from "./rule-defaults";
+import { ruleWatches } from "./rule-targets";
 import { SERVICE_DOWN_COOLDOWN_MINUTES, starterRuleId } from "./service-down-rule";
 import { isPlatformChannel } from "@/lib/notification/channel-names";
 import { configuredPlatformChannels } from "@/lib/notification/platform-channels";
@@ -301,6 +302,22 @@ async function updateScopedAlertRule(
     throw new ConflictError(t("backend.alert.ruleChanged"));
   }
   throw new NotFoundError(t("backend.alert.ruleNotFound"));
+}
+
+/** The lock must check the exact snapshot from which we derived the replacement list. */
+export async function excludeAlertServer(rule: AlertRule, serverId: string, session: TeamSession) {
+  const paused = rule.serverIds.length === 1 && rule.serverIds[0] === serverId;
+  if (!ruleWatches(rule, serverId) || (paused && !rule.enabled)) {
+    if (!(await visibleRuleTargets([rule], session)).length) throw new NotFoundError(t("backend.alert.ruleNotFound"));
+    await assertServerIdsInTeam([serverId], session);
+    return { rule, paused: false };
+  }
+  // Removing the last named server would make the rule watch every server.
+  const change = paused ? { enabled: false }
+    : rule.serverIds.length ? { serverIds: rule.serverIds.filter(id => id !== serverId) }
+    : { excludedServerIds: [...rule.excludedServerIds, serverId] };
+  const changed = await updateScopedAlertRule(rule.id, session, rule, change, change);
+  return { rule: changed, paused };
 }
 
 type AlertCondition = Pick<AlertRule, "metric" | "operator" | "threshold">;

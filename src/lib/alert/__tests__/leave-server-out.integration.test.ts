@@ -4,7 +4,7 @@
  * host, database name containing audit/test/_ci).
  */
 import { randomUUID } from "node:crypto";
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
@@ -40,6 +40,18 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("a server ta
   });
   beforeEach(() => prisma.alertRule.deleteMany({ where: { id: { startsWith: prefix } } }));
 
+  it("does not restore a server another editor just excluded", async ({ onTestFinished }) => {
+    const id = await openRule("concurrent", []);
+    const snapshot = await prisma.alertRule.findUniqueOrThrow({ where: { id } });
+    await prisma.alertRule.update({ where: { id }, data: { excludedServerIds: [calm] } });
+    // The incident action saw the rule just before a second editor saved it.
+    const read = vi.spyOn(prisma.alertRule, "findFirst").mockResolvedValueOnce(snapshot);
+    onTestFinished(() => { read.mockRestore(); });
+    await expect(leaveServerOut(id, busy, session)).rejects.toMatchObject({ status: 409 });
+    expect(await prisma.alertRule.findUniqueOrThrow({ where: { id } })).toMatchObject({ excludedServerIds: [calm] });
+    expect(await statusOf(id, busy)).toBe("OPEN");
+  });
+
   it("treats an out-of-range timestamp as an empty page and still accepts an id cursor", async () => {
     const id = await openRule("page", [busy]);
     await expect(listAlertRules(all, { after: "9999999999999999.boundary", take: 10 })).resolves.toEqual([]);
@@ -61,6 +73,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("a server ta
     await prisma.user.create({ data: { id: userId, username: userId, passwordHash: "unused" } });
     await prisma.userServerAccess.create({ data: { userId, serverId: busy, canRead: false } });
     const id = await openRule("restricted", [busy]);
+    await expect(leaveServerOut(id, calm, operator)).rejects.toMatchObject({ status: 404 });
     await expect(updateAlertRule(id, { serverIds: [calm] }, operator)).rejects.toMatchObject({ status: 400 });
     await expect(deleteAlertRule(id, operator)).rejects.toMatchObject({ status: 400 });
     await prisma.alertRule.update({ where: { id }, data: { serverIds: [], enabled: false } });
