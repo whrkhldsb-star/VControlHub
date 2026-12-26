@@ -344,10 +344,7 @@ async function prepareDatabaseRestore(appDir, { importing = false } = {}) {
 async function restoreDatabase(backupFile, { psql, connArgs, childEnv, schema, appDir }) {
   log(`Restoring ${backupFile} into configured database`);
   const functions = await triggerFunctions(path.join(appDir, "prisma", "migrations"));
-  // --single-transaction (with `-f -`, which psql requires for it to apply to
-  // stdin) makes the dump all-or-nothing. ON_ERROR_STOP alone stops at the
-  // first error but leaves every DROP/CREATE/COPY before it committed, i.e. a
-  // half-restored database.
+  // psql needs -f - to apply --single-transaction to stdin. ON_ERROR_STOP alone would leave earlier changes committed.
   const versionProbe = await runBinary(psql, ["--version"], { env: childEnv }).catch(() => ({ stdout: "" }));
   if (!psqlSupportsRestrict(versionProbe.stdout)) {
     fail(
@@ -369,10 +366,6 @@ async function restoreDatabase(backupFile, { psql, connArgs, childEnv, schema, a
   const source = createReadStream(backupFile);
   const gunzip = backupFile.endsWith(".gz") ? createGunzip() : null;
   const completed = new Promise((resolve, reject) => {
-    // ON_ERROR_STOP: without it psql continues past SQL errors and exits 0, so
-    // a truncated/corrupt dump would "restore" as a half-dropped half-restored
-    // database while this tool reports success — the worst failure mode during
-    // incident recovery.
     let stderr = "";
     child.stderr.on("data", (chunk) => {
       stderr = (stderr + String(chunk)).slice(-16 * 1024);
@@ -397,6 +390,10 @@ async function restoreDatabase(backupFile, { psql, connArgs, childEnv, schema, a
         child.stdin,
       ),
     ]);
+  } catch (error) {
+    // psql may close stdin before we receive the transaction error on stderr.
+    if (["EPIPE", "ECONNRESET", "ERR_STREAM_PREMATURE_CLOSE"].includes(error.code)) await completed;
+    throw error;
   } finally {
     source.destroy();
     gunzip?.destroy();

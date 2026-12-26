@@ -357,7 +357,10 @@ describe.skipIf(!enabled)("restore.mjs atomicity against PostgreSQL", () => {
     mkdirSync(appDir);
     const goodDump = join(work, "good.sql.gz");
     const dump = spawnSync("pg_dump", [url, "--no-owner", "--no-privileges", "--clean", "--if-exists"], { encoding: "utf8" });
-    writeFileSync(goodDump, gzipSync(dump.stdout.replace("live-data", "from-good-dump")));
+    expect(dump.status, dump.stderr).toBe(0);
+    // Keep the pipe busy when psql rejects the import, so a broken pipe can race its diagnostic.
+    const payload = "x".repeat(2 * 1024 * 1024);
+    writeFileSync(goodDump, gzipSync(dump.stdout.replace("live-data", `from-good-dump\n2\t${payload}`)));
     // A running web/worker process holds a pooled connection like this one.
     const app = new Client({ connectionString: url });
     await app.connect();
@@ -365,7 +368,7 @@ describe.skipIf(!enabled)("restore.mjs atomicity against PostgreSQL", () => {
       const result = runRestore(["database", goodDump], appDir);
       expect(result.status).not.toBe(0);
       expect(result.stderr).toMatch(/OFFLINE RESTORE REQUIRED: 1 other client connection/);
-      expect(psql(url, "SELECT v FROM probe WHERE id = 1")).toBe("live-data");
+      expect(psql(url, "SELECT v FROM probe")).toBe("live-data");
     } finally {
       await app.end();
     }
@@ -373,6 +376,7 @@ describe.skipIf(!enabled)("restore.mjs atomicity against PostgreSQL", () => {
     const result = runRestore(["database", goodDump], appDir);
     expect(result.status, result.stderr).toBe(0);
     expect(psql(url, "SELECT v FROM probe WHERE id = 1")).toBe("from-good-dump");
+    expect(psql(url, "SELECT length(v) FROM probe WHERE id = 2")).toBe(String(payload.length));
   });
 
   it("makes a client that connects during the import wait and see only restored data", async () => {
