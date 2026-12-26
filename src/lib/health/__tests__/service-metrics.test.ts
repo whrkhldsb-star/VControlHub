@@ -3,16 +3,21 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ServerHealth } from "@/lib/monitoring";
 
 const createMany = vi.fn();
+const deleteMany = vi.fn();
+const checkClaim = vi.fn();
+const transaction = vi.fn((run: (tx: unknown) => Promise<unknown>) =>
+  run({ $queryRaw: checkClaim, metricSnapshot: { deleteMany } }));
 const serverFindMany = vi.fn();
 const writeLatestMetrics = vi.fn();
 
 vi.mock("@/lib/db", () => ({
   prisma: {
+    $transaction: transaction,
     metricSnapshot: {
       createMany,
       create: vi.fn(),
       findMany: vi.fn(),
-      deleteMany: vi.fn(),
+      deleteMany,
     },
     server: {
       findMany: serverFindMany,
@@ -22,7 +27,17 @@ vi.mock("@/lib/db", () => ({
 }));
 vi.mock("@/lib/public-status/latest-writer", () => ({ writeLatestMetrics }));
 
-const { latestMetricInput, snapshotHealthOverview } = await import("../service-metrics");
+const { latestMetricInput, pruneMetricSnapshots, snapshotHealthOverview } = await import("../service-metrics");
+
+it("commits each metric cleanup batch separately and stops before deleting under a lost lease", async () => {
+  const cutoff = new Date("2026-10-01T00:00:00Z");
+  const claim = { jobId: "sampler", workerId: "worker", attempts: 1, signal: new AbortController().signal };
+  checkClaim.mockResolvedValueOnce([{ id: claim.jobId }]).mockResolvedValueOnce([{ id: claim.jobId }]).mockResolvedValueOnce([]);
+  deleteMany.mockResolvedValueOnce({ count: 2_000 });
+  await expect(pruneMetricSnapshots(cutoff, claim)).rejects.toThrow("lease lost");
+  expect(transaction).toHaveBeenCalledTimes(2);
+  expect(deleteMany).toHaveBeenCalledExactlyOnceWith({ where: { createdAt: { lt: cutoff } }, limit: 2_000 });
+});
 
 const overview = (servers: ServerHealth[]) => ({ total: servers.length, online: 0, warning: 0, critical: 0, offline: 0, servers });
 

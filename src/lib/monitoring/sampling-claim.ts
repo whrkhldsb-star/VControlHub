@@ -29,3 +29,21 @@ export function withSamplingClaim<T>(claim: SamplingClaim | undefined, write: (t
     return result;
   }, { timeout: 30_000 });
 }
+
+const PRUNE_BATCH_SIZE = 2_000;
+const MAX_PRUNE_BATCHES = 10;
+
+/** Each batch releases the claim row for heartbeats. The next tick resumes from the rows still past the cutoff. */
+export async function pruneSampleBatches(
+  claim: SamplingClaim | undefined,
+  remove: (tx: Prisma.TransactionClient, limit: number) => Promise<{ count: number }>,
+) {
+  let count = 0;
+  for (let batch = 0; batch < MAX_PRUNE_BATCHES; batch++) {
+    claim?.signal.throwIfAborted();
+    const removed = await withSamplingClaim(claim, tx => remove(tx, PRUNE_BATCH_SIZE));
+    count += removed.count;
+    if (removed.count < PRUNE_BATCH_SIZE) break;
+  }
+  return { count };
+}

@@ -118,10 +118,31 @@ describe("traffic sampling worker", () => {
       const { startOfMonthInAppTimeZone } = await import("@/lib/datetime/time-zone");
       expect(mocks.trafficSnapshotDeleteMany).toHaveBeenCalledWith({
         where: { sampledAt: { lt: startOfMonthInAppTimeZone(new Date("2026-10-20T09:00:00Z")) } },
+        limit: 2_000,
       });
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("bounds a month-end backlog and resumes cleanup after a worker restart", async () => {
+    let expired = 20_003;
+    mocks.trafficSnapshotDeleteMany.mockImplementation(async ({ limit }: { limit: number }) => {
+      const count = Math.min(expired, limit);
+      expired -= count;
+      return { count };
+    });
+    await runTrafficSamplingWorkerOnce("test");
+    expect(mocks.trafficSnapshotDeleteMany).toHaveBeenCalledTimes(10);
+    expect(mocks.completeJob).toHaveBeenCalledWith("job1", expect.any(String), expect.objectContaining({ prunedSnapshots: 20_000 }), 1);
+    expect(expired).toBe(3);
+
+    stopTrafficSamplingWorkerForTests();
+    mocks.claimNextJob.mockResolvedValueOnce({ id: "job2", payload: {}, attempts: 1, maxAttempts: 2 });
+    await runTrafficSamplingWorkerOnce("test");
+    expect(mocks.trafficSnapshotDeleteMany).toHaveBeenCalledTimes(11);
+    expect(mocks.completeJob).toHaveBeenCalledWith("job2", expect.any(String), expect.objectContaining({ prunedSnapshots: 3 }), 1);
+    expect(expired).toBe(0);
   });
 
   it("finishes sampling without pruning when the retention policy is unavailable", async () => {

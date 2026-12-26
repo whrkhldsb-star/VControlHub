@@ -1,5 +1,5 @@
 import { sampledEndpoint, sampledServerScope } from "@/lib/monitoring";
-import { sampleId, withSamplingClaim, type SamplingClaim } from "@/lib/monitoring/sampling-claim";
+import { pruneSampleBatches, sampleId, withSamplingClaim, type SamplingClaim } from "@/lib/monitoring/sampling-claim";
 import { Prisma } from "@prisma/client";
 import { rawServerScope, type TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
@@ -146,7 +146,7 @@ export async function snapshotHealthOverview(
 }
 
 export async function pruneMetricSnapshots(olderThan: Date, claim?: SamplingClaim) {
-  return withSamplingClaim(claim, (tx) => tx.metricSnapshot.deleteMany({ where: { createdAt: { lt: olderThan } } }));
+  return pruneSampleBatches(claim, (tx, limit) => tx.metricSnapshot.deleteMany({ where: { createdAt: { lt: olderThan } }, limit }));
 }
 
 export type MetricHistoryPoint = {

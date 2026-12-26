@@ -25,7 +25,7 @@ import { computeLeaseMs } from "@/lib/job/lease";
 import { defineJob } from "@/lib/job/runner";
 import { createLogger } from "@/lib/logging";
 import { readLocalNetworkDeviceStats } from "@/lib/monitoring/local-network";
-import { withSamplingClaim, type SamplingClaim } from "@/lib/monitoring/sampling-claim";
+import { pruneSampleBatches, type SamplingClaim } from "@/lib/monitoring/sampling-claim";
 import {
   calculateTrafficRate,
   persistTrafficSample,
@@ -84,9 +84,8 @@ async function pruneOldTrafficSnapshots(claim: SamplingClaim) {
     return null;
   });
   if (retentionDays === null) return { count: 0 };
-  return withSamplingClaim(claim, (tx) => tx.trafficSnapshot.deleteMany({
-    where: { sampledAt: { lt: trafficSnapshotPruneCutoff(new Date(), retentionDays) } },
-  }));
+  const cutoff = trafficSnapshotPruneCutoff(new Date(), retentionDays);
+  return pruneSampleBatches(claim, (tx, limit) => tx.trafficSnapshot.deleteMany({ where: { sampledAt: { lt: cutoff } }, limit }));
 }
 
 export function enqueueTrafficSampleIfIdle(reason: string) {

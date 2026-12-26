@@ -1191,6 +1191,7 @@ model TrafficSnapshot {
 
   @@index([source, iface, sampledAt])
   @@index([serverId, iface, sampledAt])
+  @@index([sampledAt])
   @@map("traffic_snapshots")
 }
 
