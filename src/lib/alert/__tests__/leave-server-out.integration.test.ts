@@ -40,6 +40,12 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("a server ta
   });
   beforeEach(() => prisma.alertRule.deleteMany({ where: { id: { startsWith: prefix } } }));
 
+  it("treats an out-of-range timestamp as an empty page and still accepts an id cursor", async () => {
+    const id = await openRule("page", [busy]);
+    await expect(listAlertRules(all, { after: "9999999999999999.boundary", take: 10 })).resolves.toEqual([]);
+    expect(await listAlertRules(all, { after: id + ".z", take: 10 })).toContainEqual(expect.objectContaining({ id }));
+  });
+
   it.each(["serverIds", "excludedServerIds"])("keeps %s inside the rule's customer in the all-customers view", async (field) => {
     const id = await openRule("scoped", [busy]);
     await expect(updateAlertRule(id, { [field]: [foreign] }, all)).rejects.toMatchObject({ status: 400 });

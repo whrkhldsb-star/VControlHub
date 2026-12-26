@@ -12,6 +12,7 @@ import { PLAYBOOK_RUN_PERMISSION } from "@/lib/playbook/permissions";
 import { isGlobalTeamManager, activeCustomerTeamWhere, seesAllCustomers, serverTeamWhere, teamCreateData, type TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
+import { createdBeforeCursor } from "@/lib/http/page-cursor";
 import { defaultAlertEscalationMinutes } from "./rule-defaults";
 import { SERVICE_DOWN_COOLDOWN_MINUTES, starterRuleId } from "./service-down-rule";
 import { isPlatformChannel } from "@/lib/notification/channel-names";
@@ -114,16 +115,7 @@ export function formatAlertRuleCursor(rule: { createdAt: Date | string; id: stri
 
 function parseAlertRuleCursor(after?: string): Prisma.AlertRuleWhereInput | null {
   if (!after) return null;
-  const dot = after.indexOf(".");
-  if (dot > 0) {
-    const ms = Number(after.slice(0, dot));
-    const id = after.slice(dot + 1);
-    if (Number.isFinite(ms) && id) {
-      const createdAt = new Date(ms);
-      return { OR: [{ createdAt: { lt: createdAt } }, { createdAt, id: { lt: id } }] };
-    }
-  }
-  return { id: { lt: after } };
+  return /^\d+\./.test(after) ? createdBeforeCursor(after) : { id: { lt: after } };
 }
 
 export async function listAlertRules(session?: TeamSession | null, page?: { after?: string; take: number }) {
