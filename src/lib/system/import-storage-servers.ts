@@ -1,5 +1,5 @@
 import { ValidationError } from "@/lib/errors";
-import { supportsStorageServerMode, usesFileShareBinding } from "@/lib/storage/drivers/capabilities";
+import { supportsStorageServerMode, usesFileShareBinding } from "@/lib/storage/client";
 import { byId, loadImportReferences } from "./import-reference-scope";
 import { planUniqueImport } from "./import-unique-rows";
 import type { ExportFile, ImportIssue } from "./config-schema";
@@ -8,17 +8,12 @@ import type { Tx } from "./import-executors-helpers";
 type NodeRow = ExportFile["tables"]["storageNodes"][number];
 type ServerProfile = { teamId: string | null; managementMode: string };
 
-export async function loadStorageServers(db: Pick<Tx, "server">, nodes: NodeRow[]) {
-  const ids = [...new Set(nodes.flatMap(node => node.serverId ? [node.serverId] : []))];
-  const servers = new Map<string, ServerProfile>();
-  for (let i = 0; i < ids.length; i += 1000) {
-    const rows = await db.server.findMany({
-      where: { id: { in: ids.slice(i, i + 1000) } },
-      select: { id: true, teamId: true, managementMode: true },
-    });
-    for (const row of rows) servers.set(row.id, row);
-  }
-  return servers;
+export async function loadStorageServers(db: Pick<Tx, "server">, nodes: NodeRow[]): Promise<Map<string, ServerProfile>> {
+  const ids = nodes.flatMap(node => node.serverId ? [node.serverId] : []);
+  return byId(await loadImportReferences(ids, chunk => db.server.findMany({
+    where: { id: { in: chunk } },
+    select: { id: true, teamId: true, managementMode: true },
+  })));
 }
 
 export function canBindStorageServer(node: NodeRow, server: ServerProfile | undefined): boolean {

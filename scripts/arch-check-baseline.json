@@ -46,7 +46,7 @@
     "layers.privateDomainImports": {
       "title": "imports bypassing declared domain entry points (per caller and target)",
       "gate": "capped",
-      "value": 238,
+      "value": 235,
       "items": {
         "src/app/api/agent/v1/files/route.ts -> src/lib/storage/agent-file-queue.ts": 1,
         "src/app/api/files/[id]/route.ts -> src/lib/storage/operation-result.ts": 1,
@@ -272,11 +272,8 @@
         "src/lib/sync/service-crud.ts -> src/lib/storage/drivers/capabilities.ts": 1,
         "src/lib/sync/service-crud.ts -> src/lib/storage/path-utils.ts": 1,
         "src/lib/sync/service-crud.ts -> src/lib/storage/remote-containment.ts": 1,
-        "src/lib/system/customer-storage-root.ts -> src/lib/storage/drivers/capabilities.ts": 1,
         "src/lib/system/customer-storage-root.ts -> src/lib/storage/path-utils.ts": 1,
-        "src/lib/system/import-executors-infrastructure.ts -> src/lib/storage/drivers/capabilities.ts": 1,
         "src/lib/system/import-executors-infrastructure.ts -> src/lib/storage/path-utils.ts": 1,
-        "src/lib/system/import-storage-servers.ts -> src/lib/storage/drivers/capabilities.ts": 1,
         "src/lib/team/service.ts -> src/lib/storage/path-utils.ts": 1,
         "src/lib/upload/finalization-lease.ts -> src/lib/storage/upload-lease.ts": 1,
         "src/lib/upload/schema.ts -> src/lib/storage/path-utils.ts": 1,

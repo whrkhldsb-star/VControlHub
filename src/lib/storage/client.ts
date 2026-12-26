@@ -6,6 +6,9 @@ export {
   storageDirectoryListing,
   storageDriverCapabilities,
   supportsLinkedStorageCopy,
+  supportsStorageServerMode,
+  usesFileShareBinding,
+  usesLocalStorageRoot,
   type StorageDriverName,
 } from "./drivers/capabilities";
 export { pickPreferredStorageNode } from "./preferred-node";

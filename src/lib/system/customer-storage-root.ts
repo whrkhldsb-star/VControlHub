@@ -1,4 +1,4 @@
-import { usesLocalStorageRoot } from "@/lib/storage/drivers/capabilities";
+import { usesLocalStorageRoot } from "@/lib/storage/client";
 import { expandStorageBasePath, tenantStorageBasePath } from "@/lib/storage/path-utils";
 
 export function portableCustomerPath(value: string) {
