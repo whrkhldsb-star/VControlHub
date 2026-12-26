@@ -62,6 +62,17 @@ describe("docker-entrypoint.sh start-time release migration", () => {
     expect(started, result.stderr).toBe(true);
   });
 
+  it.skipIf(process.platform !== "linux")("refuses an interrupted file overlay before migrations or services start", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "vch-compose-backups-"));
+    roots.push(dir);
+    await writeFile(path.join(dir, ".restore-files.jsonl"), "");
+    const { result, args, started } = await start({ VCH_RESTORE_LOCK_DIR: dir });
+    expect(result.status, result.stderr).toBe(75);
+    expect(result.stderr).toContain("interrupted offline restore");
+    expect(args).toBeNull();
+    expect(started).toBe(false);
+  });
+
   withShell("does not start a replica whose release migration failed", async () => {
     const { result, args, started } = await start({ MIGRATE_EXIT: "1" });
     expect(args).toEqual(["--pre-migrate-backup", "--seed"]);

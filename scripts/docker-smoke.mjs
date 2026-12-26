@@ -32,6 +32,7 @@ try {
     SSH_WS_HOST: "127.0.0.1", SSH_WS_ALLOWED_ORIGINS: "http://127.0.0.1:3000",
     APP_BASE_URL: "http://127.0.0.1:3000", TRUSTED_PROXY_HOPS: "0",
     DOCKER_HOST: "unix:///tmp/no-host-docker.sock", SEED_DEMO_DATA: "false",
+    VCH_RESTORE_LOCK_DIR: "/app/backups",
   };
   await writeFile(appEnv, Object.entries(values).map(([key, value]) => `${key}=${value}`).join("\n") + "\n", { mode: 0o600 });
   await docker("network", "create", network);
@@ -73,6 +74,10 @@ try {
   }
   await docker("exec", app, "node", "-e", "require('prisma/config'); require('dotenv'); if(require('node:fs').existsSync('node_modules/tsx')) process.exit(1);");
   await docker("exec", app, "node", "scripts/check-ssh-gateway.mjs");
+  // The live service holds a shared lock. An exclusive restore must wait for it to stop.
+  const restoreBlocked = await docker("exec", app, "flock", "-nx", "-E", "75", "/app/backups/.restore.flock", "true")
+    .then(() => false, error => error.code === 75);
+  if (!restoreBlocked) throw new Error("The running application did not exclude offline restore");
   // As the platform starts it: scripts/backup.mjs → pg_dump, inside the image.
   await docker("exec", app, "node", "scripts/backup.mjs", "/app/backups/docker-smoke.sql.gz");
   await docker("exec", app, "sh", "-c", "test -s /app/backups/docker-smoke.sql.gz && gzip -t /app/backups/docker-smoke.sql.gz && psql --version | grep -q ' 16\\.'");

@@ -15,6 +15,20 @@ if [ "$#" -gt 0 ]; then
   exec "$@"
 fi
 
+# Recovery and service containers share the backup volume, even when their PIDs are unrelated.
+# Keep a shared lock until the services stop. A one-off restore above takes it exclusively.
+if [ -n "${VCH_RESTORE_LOCK_DIR:-}" ]; then
+  exec 8>>"$VCH_RESTORE_LOCK_DIR/.restore.flock"
+  if ! flock -sn 8; then
+    echo "entrypoint: cannot take the shared lock during an offline restore" >&2
+    exit 75
+  fi
+  if [ -e "$VCH_RESTORE_LOCK_DIR/.restore-files.jsonl" ]; then
+    echo "entrypoint: finish the interrupted offline restore before starting services" >&2
+    exit 75
+  fi
+fi
+
 # Start-time database work goes through the same release migration as the
 # native installers (scripts/release-migrate.mjs), so a container reaches the
 # same data state as an upgraded host. Under a bounded PostgreSQL advisory lock
