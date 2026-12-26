@@ -1,10 +1,11 @@
-import { configure, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() }));
 vi.mock("@/lib/http/api-client", () => ({ api }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
 import { ApiError } from "@/lib/http/api-client-error";
 import { ApprovalOverridesSection, draftRelaxes, type ApprovalOverridesList } from "../approval-overrides-section";
@@ -34,9 +35,6 @@ function list(overrides: Partial<ApprovalOverridesList> = {}): ApprovalOverrides
     ...overrides,
   };
 }
-
-// Each answer is resolved again after a change: on a busy machine that takes longer than one second.
-configure({ asyncUtilTimeout: 5_000 });
 
 describe("ApprovalOverridesSection", () => {
   beforeEach(() => {
@@ -151,6 +149,48 @@ describe("ApprovalOverridesSection", () => {
     fireEvent.click(within(screen.getByRole("form", { name: "Edit approval policy rule" })).getByRole("button", { name: "Cancel" }));
     fireEvent.click(await screen.findByRole("button", { name: "Discard changes" }));
     await waitFor(() => expect(screen.queryByRole("form", { name: "Edit approval policy rule" })).not.toBeInTheDocument());
+  });
+
+  it("protects a draft on navigation and freezes the submitted values until the save settles", async () => {
+    const save = Promise.withResolvers<void>();
+    api.patch.mockReturnValueOnce(save.promise);
+    render(<ApprovalOverridesSection />);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    const note = screen.getByLabelText("Note (optional)");
+    const mayLeave = () => window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    expect(mayLeave()).toBe(true);
+    fireEvent.change(note, { target: { value: "Draft" } });
+    expect(mayLeave()).toBe(false);
+    expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Save rule" }));
+    expect(note).toBeDisabled();
+    fireEvent.submit(screen.getByRole("form", { name: "Edit approval policy rule" }));
+    expect(api.patch).toHaveBeenCalledOnce();
+    await act(async () => save.resolve());
+    expect(mayLeave()).toBe(true);
+  });
+
+  it("discards a pending deletion when a reload replaces the rule with a newer version", async () => {
+    render(<ApprovalOverridesSection />);
+    fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
+    api.get.mockResolvedValue(list({ overrides: [{ ...list().overrides[0]!, version: 4, description: "Updated elsewhere" }] }));
+    fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+    await screen.findByText("Updated elsewhere");
+    expect(screen.queryByRole("button", { name: "Confirm delete" })).toBeNull();
+    expect(api.delete).not.toHaveBeenCalled();
+  });
+
+  it("shows a refusal at the rule being deleted and keeps the confirmation available to retry", async () => {
+    api.delete.mockRejectedValueOnce(new Error("Deletion refused"));
+    render(<ApprovalOverridesSection />);
+    fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
+    const row = screen.getByText("Customer: Acme").closest("li")!;
+    fireEvent.click(within(row).getByRole("button", { name: "Confirm delete" }));
+    expect(await within(row).findByRole("alert")).toHaveTextContent("Deletion refused");
+    expect(api.delete).toHaveBeenCalledOnce();
+    expect(within(row).getByRole("button", { name: "Confirm delete" })).toBeEnabled();
+    fireEvent.click(within(row).getByRole("button", { name: "Cancel" }));
+    expect(within(row).queryByRole("alert")).toBeNull();
   });
 
   it("deletes with the expected version after an explicit confirmation", async () => {

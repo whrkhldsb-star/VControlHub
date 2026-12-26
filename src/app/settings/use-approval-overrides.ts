@@ -1,11 +1,13 @@
 import { useState } from "react";
 
+import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { useApiResource } from "@/lib/hooks/use-api-resource";
+import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { api } from "@/lib/http/api-client";
 import { APPROVAL_OVERRIDE_CONFLICT, POLICY_TAG_REGEX } from "@/lib/command/approval-policy";
 import { APPROVAL_POLICY_SETTING_KEYS } from "@/lib/settings/command-policy";
 import { ApiError } from "@/lib/http/api-client-error";
-import { getErrorMessage, refusalSentence } from "@/lib/http/error-message";
+import { refusalSentence } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
 import {
   concretePlatformValue,
@@ -40,14 +42,17 @@ export function useApprovalOverrides(savedSettings: Record<string, string> = {})
   const [draft, setDraft] = useState<Draft | null>(null);
   // What the form started from: a Cancel with changes asks before throwing them away.
   const [initialDraft, setInitialDraft] = useState<Draft | null>(null);
-  const [confirmDiscard, setConfirmDiscard] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
+  const { run, busyKey, error, setError } = useAsyncAction();
   const [conflict, setConflict] = useState(false);
   // The rule an edit was refused for (409): the draft stays, shown beside the latest saved values.
   const [conflictRuleId, setConflictRuleId] = useState<string | null>(null);
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
+  // Confirmation belongs to the exact row the administrator saw. A new list needs a new decision.
+  const [deleteTarget, setDeleteTarget] = useState<ApprovalOverrideRow | null>(null);
+
+  const requestDelete = (row: ApprovalOverrideRow | null) => {
+    setError(null);
+    setDeleteTarget(row);
+  };
 
   const reload = () => void list.reload();
 
@@ -55,7 +60,7 @@ export function useApprovalOverrides(savedSettings: Record<string, string> = {})
   const platform = data?.platform ?? null;
 
   const openDraft = (next: Draft) => {
-    setFormError(null);
+    requestDelete(null);
     setConflict(false);
     setConflictRuleId(null);
     setDraft(next);
@@ -70,14 +75,18 @@ export function useApprovalOverrides(savedSettings: Record<string, string> = {})
     setDraft(null);
     setInitialDraft(null);
     setConflictRuleId(null);
-    setConfirmDiscard(false);
   };
 
-  /** Cancel: a draft with changes is only thrown away once confirmed. */
-  const requestCancel = () => {
-    if (draft && initialDraft && draftChanged(draft, initialDraft)) setConfirmDiscard(true);
-    else closeDraft();
-  };
+  const { requestDiscard, discardDialog } = useUnsavedChangesGuard({
+    dirty: Boolean(draft && initialDraft && draftChanged(draft, initialDraft)),
+    onDiscard: closeDraft,
+    copy: {
+      title: t("settingsPage.approvalOverrides.discardTitle"),
+      description: t("settingsPage.approvalOverrides.discardBody"),
+      stay: t("settingsPage.approvalOverrides.keepEditing"),
+      discard: t("settingsPage.approvalOverrides.discardConfirm"),
+    },
+  });
 
   const validationError = (value: Draft): string | null => {
     if (value.scope !== "tag" && !value.teamId) return t("settingsPage.approvalOverrides.error.customerRequired");
@@ -99,24 +108,14 @@ export function useApprovalOverrides(savedSettings: Record<string, string> = {})
     return null;
   };
 
-  /** A delete refused because the rule changed meanwhile: the list is read again. */
-  const handleConflict = () => {
-    setConflict(true);
-    closeDraft();
-    reload();
-  };
-
-  const save = async () => {
-    if (!draft) return;
+  const save = () => run("save", async () => {
     // Decide about the values saved meanwhile first: the same version would be refused again.
-    if (conflictRuleId) return;
+    if (!draft || conflictRuleId) return;
     const problem = validationError(draft);
     if (problem) {
-      setFormError(problem);
+      setError(problem);
       return;
     }
-    setSaving(true);
-    setFormError(null);
     try {
       const body = draftBody(draft);
       if (draft.id) {
@@ -132,40 +131,30 @@ export function useApprovalOverrides(savedSettings: Record<string, string> = {})
       setConflict(false);
       reload();
     } catch (error) {
-      const conflict = error instanceof ApiError && error.status === 409;
-      if (conflict && draft.id && refusalSentence(error.body) !== APPROVAL_OVERRIDE_CONFLICT.scope) {
+      if (!(error instanceof ApiError && error.status === 409)) throw error;
+      if (draft.id && refusalSentence(error.body) !== APPROVAL_OVERRIDE_CONFLICT.scope) {
         // Someone saved this rule since the form opened: keep the draft and show what they saved beside it.
         setConflictRuleId(draft.id);
         reload();
-      } else if (conflict) {
-        setFormError(t("settingsPage.approvalOverrides.error.scopeExists"));
       } else {
-        setFormError(getErrorMessage(error, t("settingsPage.approvalOverrides.saveFailed")));
+        setError(t("settingsPage.approvalOverrides.error.scopeExists"));
       }
-    } finally {
-      setSaving(false);
     }
-  };
+  }, { fallback: t("settingsPage.approvalOverrides.saveFailed") });
 
-  const remove = async (row: ApprovalOverrideRow) => {
-    setDeletingId(row.id);
+  const remove = () => run("delete", async () => {
+    if (!deleteTarget || !data?.overrides.includes(deleteTarget)) return;
     try {
-      await api.delete(`/api/settings/approval-overrides/${row.id}`, {
-        body: JSON.stringify({ expectedVersion: row.version }),
+      await api.delete(`/api/settings/approval-overrides/${deleteTarget.id}`, {
+        body: JSON.stringify({ expectedVersion: deleteTarget.version }),
       });
-      setConfirmDeleteId(null);
-      reload();
     } catch (error) {
-      if (error instanceof ApiError && error.status === 409) {
-        setConfirmDeleteId(null);
-        handleConflict();
-      } else {
-        setFormError(getErrorMessage(error, t("settingsPage.approvalOverrides.deleteFailed")));
-      }
-    } finally {
-      setDeletingId(null);
+      if (!(error instanceof ApiError && error.status === 409)) throw error;
+      setConflict(true);
     }
-  };
+    setDeleteTarget(null);
+    reload();
+  }, { fallback: t("settingsPage.approvalOverrides.deleteFailed") });
 
   // The rule as saved by someone else since the edit began (null once it was deleted meanwhile).
   const conflictLatest = conflictRuleId && data ? data.overrides.find((row) => row.id === conflictRuleId) ?? null : null;
@@ -173,6 +162,7 @@ export function useApprovalOverrides(savedSettings: Record<string, string> = {})
   const keepDraft = () => {
     if (!draft) return;
     setDraft(conflictLatest ? { ...draft, version: conflictLatest.version } : { ...draft, id: null, version: null });
+    setInitialDraft(conflictLatest ? draftFromRow(conflictLatest) : EMPTY_DRAFT);
     setConflictRuleId(null);
   };
 
@@ -185,21 +175,19 @@ export function useApprovalOverrides(savedSettings: Record<string, string> = {})
     setDraft,
     startCreate,
     startEdit,
-    closeDraft,
-    requestCancel,
-    confirmDiscard,
-    setConfirmDiscard,
-    saving,
+    requestCancel: requestDiscard,
+    discardDialog,
+    saving: busyKey === "save",
     save,
-    formError,
+    error,
     conflict,
     setConflict,
     conflictRuleId,
     conflictLatest,
     keepDraft,
-    confirmDeleteId,
-    setConfirmDeleteId,
-    deletingId,
+    deleteTarget,
+    requestDelete,
+    deleting: busyKey === "delete",
     remove,
   };
 }

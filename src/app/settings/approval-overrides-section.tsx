@@ -3,7 +3,6 @@
 import { useId, useMemo } from "react";
 
 import { ActionButton } from "@/components/action-button";
-import { ConfirmDialog } from "@/components/confirm-dialog";
 import { AlertTriangle, Pencil, Plus, RefreshCw, Trash2 } from "@/components/icons";
 import { Card } from "@/components/page-shell";
 import { Badge, CheckboxField, FormField, FormGrid, Notice } from "@/components/ui-primitives";
@@ -64,6 +63,7 @@ export function ApprovalOverridesSection({ serverOptions = [], savedSettings }: 
   const formId = useId();
   const overrides = useApprovalOverrides(savedSettings);
   const { load, data, platform, draft, setDraft, conflictLatest } = overrides;
+  const listLocked = Boolean(draft) || overrides.deleting;
   const { optionLabel, ceilingLabel } = approvalLabels(t);
   const customersById = useMemo(() => new Map((data?.customers ?? []).map((customer) => [customer.id, customer])), [data]);
   const inheritLabel = t("settingsPage.approvalOverrides.inherit");
@@ -97,10 +97,10 @@ export function ApprovalOverridesSection({ serverOptions = [], savedSettings }: 
   return (
     <Card as="section" id="approval-overrides" padding="lg" title={t("settingsPage.approvalOverrides.title")} description={t("settingsPage.approvalOverrides.description")}
       actions={<>
-        <ActionButton size="sm" variant="ghost" icon={<RefreshCw size={14} aria-hidden />} onClick={overrides.reload} disabled={load.status === "loading"}>
+        <ActionButton size="sm" variant="ghost" icon={<RefreshCw size={14} aria-hidden />} onClick={overrides.reload} disabled={load.status === "loading" || overrides.saving || overrides.deleting}>
           {t("settingsPage.approvalOverrides.reload")}
         </ActionButton>
-        <ActionButton size="sm" variant="secondary" icon={<Plus size={14} aria-hidden />} onClick={overrides.startCreate} disabled={!data || Boolean(draft)}>
+        <ActionButton size="sm" variant="secondary" icon={<Plus size={14} aria-hidden />} onClick={overrides.startCreate} disabled={!data || listLocked}>
           {t("settingsPage.approvalOverrides.add")}
         </ActionButton>
       </>}>
@@ -174,7 +174,7 @@ export function ApprovalOverridesSection({ serverOptions = [], savedSettings }: 
                   id={`${formId}-scope`}
                   className={UI_INPUT}
                   value={draft.scope}
-                  disabled={Boolean(draft.id)}
+                  disabled={Boolean(draft.id) || overrides.saving}
                   onChange={(event) => {
                     const nextScope = event.target.value as Scope;
                     const platformDeploy = concretePlatformValue(platform, "deployApprovalPolicy");
@@ -200,6 +200,7 @@ export function ApprovalOverridesSection({ serverOptions = [], savedSettings }: 
                     id={`${formId}-customer`}
                     className={UI_INPUT}
                     value={draft.teamId}
+                    disabled={overrides.saving}
                     onChange={(event) => setDraft({ ...draft, teamId: event.target.value })}
                   >
                     <option value="">{t("settingsPage.approvalOverrides.customerPlaceholder")}</option>
@@ -215,6 +216,7 @@ export function ApprovalOverridesSection({ serverOptions = [], savedSettings }: 
                     id={`${formId}-tag`}
                     className={cn(UI_INPUT, "font-mono")}
                     value={draft.serverTag}
+                    disabled={overrides.saving}
                     list={`${formId}-tags`}
                     maxLength={64}
                     placeholder="prod"
@@ -240,6 +242,7 @@ export function ApprovalOverridesSection({ serverOptions = [], savedSettings }: 
                       id={`${formId}-${field}`}
                       className={UI_INPUT}
                       value={draft[field]}
+                      disabled={overrides.saving}
                       onChange={(event) => setDraft({ ...draft, [field]: event.target.value as ApprovalPolicyMode | "" })}
                     >
                       <option value="">{t("settingsPage.approvalOverrides.inheritWithValue", { value: optionLabel(platformValue) })}</option>
@@ -257,7 +260,7 @@ export function ApprovalOverridesSection({ serverOptions = [], savedSettings }: 
                   id={`${formId}-ceiling`}
                   className={UI_INPUT}
                   value={draft.aiMaxAutomationMode}
-                  disabled={ceilingLocked}
+                  disabled={ceilingLocked || overrides.saving}
                   onChange={(event) => setDraft({ ...draft, aiMaxAutomationMode: event.target.value as MaxAiAutomationMode | "" })}
                 >
                   <option value="">{t("settingsPage.approvalOverrides.inheritWithValue", { value: ceilingLabel(platform.aiMaxAutomationMode) })}</option>
@@ -275,7 +278,7 @@ export function ApprovalOverridesSection({ serverOptions = [], savedSettings }: 
                   id={`${formId}-critical`}
                   className={UI_INPUT}
                   value={draft.aiFullAutoAllowCritical}
-                  disabled={ceilingLocked}
+                  disabled={ceilingLocked || overrides.saving}
                   onChange={(event) => setDraft({ ...draft, aiFullAutoAllowCritical: event.target.value as "" | "false" })}
                 >
                   <option value="">{t("settingsPage.approvalOverrides.inheritWithValue", { value: optionLabel(String(platform.aiFullAutoAllowCritical)) })}</option>
@@ -291,11 +294,13 @@ export function ApprovalOverridesSection({ serverOptions = [], savedSettings }: 
                   id={`${formId}-note`}
                   className={UI_INPUT}
                   value={draft.description}
+                  disabled={overrides.saving}
                   maxLength={200}
                   onChange={(event) => setDraft({ ...draft, description: event.target.value })}
                 />
               </FormField>
               <CheckboxField className="md:self-end md:pb-2" label={t("settingsPage.approvalOverrides.enabled")} checked={draft.enabled}
+                disabled={overrides.saving}
                 onChange={(event) => setDraft({ ...draft, enabled: event.target.checked })} />
             </FormGrid>
 
@@ -304,7 +309,7 @@ export function ApprovalOverridesSection({ serverOptions = [], savedSettings }: 
                 {t("settingsPage.approvalOverrides.relaxBody", { fields: relaxed.map((field) => t(`settingsPage.approvalOverrides.field.${field}`)).join(t("common.listSeparator")) })}
               </Notice>
             ) : null}
-            {overrides.formError ? <Notice tone="danger">{overrides.formError}</Notice> : null}
+            {overrides.error ? <Notice tone="danger">{overrides.error}</Notice> : null}
 
             <div className="flex flex-wrap justify-end gap-2">
               <ActionButton size="sm" variant="ghost" onClick={overrides.requestCancel} disabled={overrides.saving}>
@@ -316,15 +321,7 @@ export function ApprovalOverridesSection({ serverOptions = [], savedSettings }: 
             </div>
           </form>
         ) : null}
-        <ConfirmDialog
-          open={overrides.confirmDiscard}
-          title={t("settingsPage.approvalOverrides.discardTitle")}
-          description={t("settingsPage.approvalOverrides.discardBody")}
-          cancelLabel={t("settingsPage.approvalOverrides.keepEditing")}
-          confirmLabel={t("settingsPage.approvalOverrides.discardConfirm")}
-          onCancel={() => overrides.setConfirmDiscard(false)}
-          onConfirm={overrides.closeDraft}
-        />
+        {overrides.discardDialog}
 
         {data ? (
           data.overrides.length === 0 ? (
@@ -344,25 +341,26 @@ export function ApprovalOverridesSection({ serverOptions = [], savedSettings }: 
                       </Badge>
                     ) : null}
                     <span className="ml-auto flex flex-wrap gap-2">
-                      <ActionButton size="xs" variant="ghost" icon={<Pencil size={12} aria-hidden />} onClick={() => overrides.startEdit(row)} disabled={Boolean(draft)}>
+                      <ActionButton size="xs" variant="ghost" icon={<Pencil size={12} aria-hidden />} onClick={() => overrides.startEdit(row)} disabled={listLocked}>
                         {t("settingsPage.approvalOverrides.edit")}
                       </ActionButton>
-                      {overrides.confirmDeleteId === row.id ? (
+                      {overrides.deleteTarget === row ? (
                         <>
-                          <ActionButton size="xs" variant="danger-solid" loading={overrides.deletingId === row.id} onClick={() => void overrides.remove(row)}>
+                          <ActionButton size="xs" variant="danger-solid" loading={overrides.deleting} onClick={() => void overrides.remove()}>
                             {t("settingsPage.approvalOverrides.confirmDelete")}
                           </ActionButton>
-                          <ActionButton size="xs" variant="ghost" onClick={() => overrides.setConfirmDeleteId(null)}>
+                          <ActionButton size="xs" variant="ghost" disabled={overrides.deleting} onClick={() => overrides.requestDelete(null)}>
                             {t("common.cancel")}
                           </ActionButton>
                         </>
                       ) : (
-                        <ActionButton size="xs" variant="danger" icon={<Trash2 size={12} aria-hidden />} onClick={() => overrides.setConfirmDeleteId(row.id)}>
+                        <ActionButton size="xs" variant="danger" icon={<Trash2 size={12} aria-hidden />} disabled={listLocked} onClick={() => overrides.requestDelete(row)}>
                           {t("settingsPage.approvalOverrides.delete")}
                         </ActionButton>
                       )}
                     </span>
                   </div>
+                  {overrides.deleteTarget === row && overrides.error && <Notice tone="danger">{overrides.error}</Notice>}
                   {row.description ? <p className="mt-1 text-[var(--text-secondary)]">{row.description}</p> : null}
                   <dl className="mt-2 grid gap-x-4 gap-y-1 sm:grid-cols-2">
                     {(["commandApprovalPolicy", "aiCommandApprovalPolicy", "deployApprovalPolicy", "aiMaxAutomationMode", "aiFullAutoAllowCritical"] as const).map((field) => (
