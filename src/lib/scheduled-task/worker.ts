@@ -29,6 +29,12 @@ const SCHEDULED_TASK_INTERVAL_MS = 60_000;
 const SCHEDULED_TASK_CLAIM_LEASE_MS = 10 * 60_000;
 const WORKER_ID = `${config.app.hostname || "vcontrolhub"}:scheduled-task:${process.pid}`;
 
+class PreviousRunActiveError extends Error {
+  constructor(readonly commandRequestId: string) {
+    super(`Previous scheduled command ${commandRequestId} is still active`);
+  }
+}
+
 async function dispatchDueTask(task: {
   id: string;
   name: string;
@@ -132,27 +138,23 @@ async function dispatchDueTask(task: {
   // The schedule's previous run is approved or still executing: this occurrence does not start a second copy
   // next to it (a late approval of an old request used to do exactly that). The occurrence is recorded as
   // skipped and the schedule moves on to its next time.
-  const inFlight = await findInFlightScheduledRun(task.id);
-  if (inFlight) {
+  async function skipWhileActive(commandRequestId: string, guard: typeof expected) {
     await recordTaskRun(
       task.id,
-      encodeStructuredMessage({ code: "backend.scheduled-task.skippedPreviousRunActive", params: { id: inFlight.commandRequestId } }),
-      "skipped", expected,
+      encodeStructuredMessage({ code: "backend.scheduled-task.skippedPreviousRunActive", params: { id: commandRequestId } }),
+      "skipped", guard,
     );
     logger.info("Scheduled task skipped: its previous run has not finished", {
       taskId: task.id,
       taskName: task.name,
-      commandRequestId: inFlight.commandRequestId,
+      commandRequestId,
     });
     return false;
   }
 
-  // New-B (2026-06-15): row-level CAS so two workers that both observed
-  // the same `dueTasks` list (via findMany) cannot both call
-  // createCommandRequest for the same ScheduledTask. We race an
-  // updateMany with the original `nextRunAt` pinned — the loser sees
-  // count === 0 and bails.
-  //
+  const inFlight = await findInFlightScheduledRun(task.id);
+  if (inFlight) return skipWhileActive(inFlight.commandRequestId, expected);
+
   // The claim keeps the occurrence in claimedOccurrenceAt and turns nextRunAt
   // into a short lease. If this worker dies before recordTaskDispatch, the
   // row becomes due again when the lease expires and the next worker
@@ -210,6 +212,10 @@ async function dispatchDueTask(task: {
       // Same transaction as the new request: either both happen or neither, so the queue never holds two
       // waiting requests of one schedule, and never none because the old one expired without a successor.
       superseded = await supersedePendingScheduledRequests(tx, task.id, requestId);
+      // Approval can win after the first check or while we expire the old request. After that CAS,
+      // the predecessor is either no longer approvable or its winning approval is visible here.
+      const active = await findInFlightScheduledRun(task.id, tx, requestId);
+      if (active) throw new PreviousRunActiveError(active.commandRequestId);
     }, {
       origin: "SCHEDULED_TASK",
       // The approvers were told when the request this one replaces was filed; every occurrence telling them
@@ -255,6 +261,12 @@ async function dispatchDueTask(task: {
     }
     return true;
   } catch (error) {
+    if (error instanceof PreviousRunActiveError) {
+      // The new command and its link rolled back. Advance only the claim we still hold.
+      return skipWhileActive(error.commandRequestId, {
+        ...expected, nextRunAt: claimLease, claimedOccurrenceAt: occurrence, updatedAt: claimRevision,
+      });
+    }
     // We claimed the row (so no one else will dispatch it this tick),
     // but createCommandRequest still failed. Roll our claim back so a
     // future tick or operator can retry, and let the outer dispatch

@@ -36,7 +36,8 @@ export async function supersedePendingScheduledRequests(
       commandRequest: { status: "PENDING_APPROVAL" },
     },
     select: { commandRequestId: true },
-    orderBy: { dispatchedAt: "asc" },
+    // The newest request is the one a reviewer can still approve, even on a schedule with a legacy backlog.
+    orderBy: { dispatchedAt: "desc" },
     take: 100,
   });
   const expired: string[] = [];
@@ -47,12 +48,17 @@ export async function supersedePendingScheduledRequests(
 }
 
 /** The schedule's own run that is approved or executing right now, if any (its next occurrence waits for it). */
-export async function findInFlightScheduledRun(scheduledTaskId: string): Promise<{ commandRequestId: string } | null> {
-  return prisma.scheduledTaskRun.findFirst({
+export async function findInFlightScheduledRun(
+  scheduledTaskId: string,
+  db: Prisma.TransactionClient = prisma,
+  excludeRequestId?: string,
+): Promise<{ commandRequestId: string } | null> {
+  return db.scheduledTaskRun.findFirst({
     where: {
       scheduledTaskId,
       manual: false,
       status: "DISPATCHED",
+      ...(excludeRequestId && { commandRequestId: { not: excludeRequestId } }),
       commandRequest: { status: { in: IN_FLIGHT_COMMAND_STATUSES } },
     },
     select: { commandRequestId: true },

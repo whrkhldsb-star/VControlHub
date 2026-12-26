@@ -18,6 +18,7 @@ vi.mock("@/lib/auth/command-execution-authz", () => ({
 
 import { BusinessError } from "@/lib/errors";
 import { prisma } from "@/lib/db";
+import { createCommandRequest as submitCommand } from "@/lib/command/service-requests";
 import { dispatchDueScheduledTasks } from "../worker";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
@@ -32,7 +33,10 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("scheduled-t
     assertDisposableTestDatabase();
     await prisma.team.create({ data: { id: teamId, name: teamId, slug: teamId } });
     await prisma.user.create({ data: { id: prefix, username: prefix, currentTeamId: teamId, passwordHash: "not-a-login-hash" } });
-    await prisma.server.create({ data: { id: serverId, name: serverId, teamId, host: "fixture.invalid", username: "test", operatingSystem: "LINUX" } });
+    await prisma.server.create({ data: {
+      id: serverId, name: serverId, teamId, host: "fixture.invalid", username: "test", operatingSystem: "LINUX",
+      connectionType: "PASSWORD", password: "fixture", hostKeySha256: "SHA256:fixture",
+    } });
   });
   beforeEach(() => {
     authorize.mockReset();
@@ -114,6 +118,40 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("scheduled-t
     expect(await prisma.scheduledTask.findUniqueOrThrow({ where: { id: task.id } }))
       .toMatchObject({ status: "DISABLED", nextRunAt: null, claimedOccurrenceAt: null, runCount: 1 });
     expect(await prisma.scheduledTaskRun.count({ where: { scheduledTaskId: task.id } })).toBe(1);
+  });
+
+  it.each([true, false])("runs only one occurrence when approval wins after the worker's first check=%s", async (approved) => {
+    const due = new Date(Date.now() - 60_000);
+    const previous = await createRequest({ idempotencyKey: randomUUID() });
+    const task = await prisma.scheduledTask.create({ data: {
+      ...scope, name: prefix, scheduleType: "ONCE", runAt: due, nextRunAt: due, cronExpression: "", command: "uptime", approvalRequired: false,
+      runs: { create: { commandRequestId: previous.id, dispatchedAt: new Date(due.getTime() - 300_000) } },
+    } });
+    createCommandRequest.mockImplementationOnce(async (...args: Parameters<typeof submitCommand>) => {
+      if (approved) await prisma.commandRequest.update({ where: { id: previous.id }, data: { status: "APPROVED" } });
+      return submitCommand(...args);
+    });
+
+    expect(await dispatchDueScheduledTasks("late-approval")).toEqual({ dispatched: approved ? 0 : 1 });
+    expect(createCommandRequest).toHaveBeenCalledOnce();
+    const saved = await prisma.scheduledTask.findUniqueOrThrow({
+      where: { id: task.id }, include: { runs: { orderBy: { dispatchedAt: "asc" } } },
+    });
+    expect(saved).toMatchObject({
+      status: "DISABLED", nextRunAt: null, claimedOccurrenceAt: null, consecutiveFailures: 0, runCount: 1,
+    });
+    const successor = await prisma.commandRequest.findFirst({ where: { idempotencyKey: `scheduled-task:${task.id}:${due.toISOString()}` } });
+    if (approved) {
+      expect(successor).toBeNull();
+      expect(saved.lastResult).toContain(previous.id);
+      expect(saved.runs).toMatchObject([{ commandRequestId: previous.id, status: "DISPATCHED" }]);
+    } else {
+      expect(successor?.status).toBe("RUNNING");
+      expect(saved.runs).toMatchObject([
+        { commandRequestId: previous.id, status: "SUPERSEDED" },
+        { commandRequestId: successor?.id, status: "DISPATCHED" },
+      ]);
+    }
   });
 
   it("still closes a ONCE task that nobody edited", async () => {
