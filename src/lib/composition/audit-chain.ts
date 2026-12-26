@@ -55,10 +55,7 @@ function ticketParticipantWhere(session: SessionPayload): Record<string, unknown
   return { OR: [{ createdBy: session.userId }, { assigneeId: session.userId }] };
 }
 
-export async function getAuditEvidenceChain(
-  commandRequestId: string,
-  session: SessionPayload,
-): Promise<AuditEvidenceChainDTO> {
+async function loadAuditEvidence(commandRequestId: string, session: SessionPayload) {
   const crId = commandRequestId.trim();
   if (!crId || crId.length > 64) {
     throw new NotFoundError(t("backend.command.commandRequestNotFound"));
@@ -224,6 +221,20 @@ export async function getAuditEvidenceChain(
   const aiOrigin = await projectAuditAction(aiAction, session, request.teamId, visibleServerIds, bodyReadable);
 
   const approvalsVisible = canApprove || (canReadCommands && request.requesterId === session.userId);
+  return {
+    request, aiOrigin, approvalsVisible, isGlobalAdmin, bodyReadable, visibleServerIds, visibleTargets, hiddenTargetCount,
+    visibleCommandLogs, targetTails, auditRows, deploymentRuns, deploymentRollbacks, ticketRows,
+  };
+}
+
+export async function getAuditEvidenceChain(
+  commandRequestId: string,
+  session: SessionPayload,
+): Promise<AuditEvidenceChainDTO> {
+  const {
+    request, aiOrigin, approvalsVisible, isGlobalAdmin, bodyReadable, visibleServerIds, visibleTargets, hiddenTargetCount,
+    visibleCommandLogs, targetTails, auditRows, deploymentRuns, deploymentRollbacks, ticketRows,
+  } = await loadAuditEvidence(commandRequestId, session);
   const origin = request.origin;
   const riskReasons = Array.isArray(request.riskReasons)
     ? request.riskReasons.filter((r): r is string => typeof r === "string")
