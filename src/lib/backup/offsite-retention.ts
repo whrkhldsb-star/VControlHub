@@ -89,6 +89,162 @@ function sameObject(intent: { sizeBytes: bigint | null; etag: string | null; las
   return intent.sizeBytes === BigInt(object.size) && intent.etag === object.etag && intent.lastModified?.getTime() === Date.parse(object.lastModified);
 }
 
+type RetentionRun = {
+  client: S3Client;
+  target: string;
+  destination: string;
+  prefix: string;
+  cutoff: Date;
+  maxDeletes: number;
+  signal?: AbortSignal;
+  protectedObjects: Awaited<ReturnType<typeof newestOffsiteObjects>>;
+  warn: (message: string, key: string, error: unknown) => void;
+};
+
+/** Retire expired versions first, retaining the receipts for objects that need a listing and an identity check. */
+async function pruneVersions(run: RetentionRun, { receipts, sizes }: Awaited<ReturnType<typeof platformReceipts>>) {
+  const { client, target, destination, prefix, cutoff, maxDeletes, signal, protectedObjects, warn } = run;
+  let deleted = 0;
+  const skippedKeys = new Set<string>();
+  const managedKeys = new Map<string, { uploadedAt: Date; size?: string | null; etag?: string | null; modifiedAt?: Date | null }>();
+  // The references to an object are expired in one committed transaction together with a durable intent. S3 is
+  // called only after the commit, and the intent survives a failed or unacknowledged delete for the next run.
+  const recordVersionIntent = (tx: Prisma.TransactionClient, key: string, versionId: string, backupRecordId: string) => {
+    const intentKey = intentKeyFor(target, key, versionId);
+    return tx.offsiteBackupPendingDeletion.upsert({
+      where: { intentKey },
+      create: { destination: target, intentKey, backupRecordId, objectKey: key, versionId },
+      update: {},
+      select: { id: true },
+    });
+  };
+  const deleteVersion = async (intentId: string, key: string, versionId: string) => {
+    signal?.throwIfAborted();
+    const outcome = await client.deleteObject(key, versionId);
+    await prisma.offsiteBackupPendingDeletion.deleteMany({ where: { id: intentId } });
+    if (outcome === "deleted") deleted++;
+  };
+
+  // Finish version deletions whose references an earlier run expired before S3 failed or lost its answer.
+  let afterVersion = "";
+  while (deleted < maxDeletes) {
+    const pending = await prisma.offsiteBackupPendingDeletion.findMany({
+      where: { destination: target, versionId: { not: null }, intentKey: { gt: afterVersion } },
+      select: { id: true, intentKey: true, objectKey: true, versionId: true }, orderBy: { intentKey: "asc" }, take: 100,
+    });
+    for (const intent of pending) {
+      signal?.throwIfAborted();
+      if (deleted >= maxDeletes) break;
+      const key = intent.objectKey;
+      const versionId = intent.versionId;
+      // A key outside today's prefix waits for it to be configured again: nothing outside it is ever deleted.
+      if (!key.startsWith(prefix) || versionId === null) continue;
+      try {
+        if (intent.intentKey !== intentKeyFor(target, key, versionId)) continue;
+        assertDeletableObjectKey(key);
+        if (protectedObjects.unversioned.has(key) || protectedObjects.versions.get(key)?.has(versionId)) {
+          await prisma.offsiteBackupPendingDeletion.deleteMany({ where: { id: intent.id } });
+        } else await deleteVersion(intent.id, key, versionId);
+      } catch (error) { warn("pending offsite version prune failed", key, error); }
+    }
+    if (pending.length < 100) break;
+    afterVersion = pending[pending.length - 1]!.intentKey;
+  }
+
+  const versionedKeys = new Set<string>();
+  const plainReceipts = new Map<string, Receipt[]>();
+  for (const receipt of receipts) {
+    signal?.throwIfAborted();
+    const { key, versionId } = receipt;
+    if (!versionId) {
+      const uploadedAt = new Date(receipt.uploadedAt);
+      if (uploadedAt < cutoff) managedKeys.set(key, { uploadedAt, size: sizes.get(receipt.id), etag: receipt.etag, modifiedAt: receipt.modifiedAt ? new Date(receipt.modifiedAt) : null });
+      else skippedKeys.add(key);
+      const entries = plainReceipts.get(key) ?? [];
+      entries.push(receipt);
+      plainReceipts.set(key, entries);
+      continue;
+    }
+    if (!key.startsWith(prefix) || protectedObjects.unversioned.has(key) || protectedObjects.versions.get(key)?.has(versionId)) continue;
+    versionedKeys.add(key);
+    if (deleted >= maxDeletes || new Date(receipt.uploadedAt) >= cutoff) continue;
+    try {
+      assertDeletableObjectKey(key);
+      const intent = await prisma.$transaction(async (tx) =>
+        await expireReceipt(tx, receipt) ? recordVersionIntent(tx, key, versionId, receipt.id) : null);
+      if (intent) await deleteVersion(intent.id, key, versionId);
+    } catch (error) { warn("platform backup version prune failed", key, error); }
+  }
+  let cursor: string | undefined;
+  while (deleted < maxDeletes) {
+    const rows: Array<{ id: string; offsiteKey: string | null; offsiteVersionId: string | null; offsiteUploadedAt: Date | null; offsiteSize: string | null; offsiteEtag: string | null; offsiteModifiedAt: Date | null }> = await prisma.vpsBackupRecord.findMany({
+      where: { offsiteDestination: destination, offsiteKey: { startsWith: escapeLikeLiteral(prefix) }, offsiteUploadedAt: { lt: cutoff } },
+      select: { id: true, offsiteKey: true, offsiteVersionId: true, offsiteUploadedAt: true, offsiteSize: true, offsiteEtag: true, offsiteModifiedAt: true }, orderBy: { id: "asc" }, take: 200,
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+    });
+    for (const row of rows) {
+      signal?.throwIfAborted();
+      const key = row.offsiteKey;
+      const version = row.offsiteVersionId;
+      if (key && !version && row.offsiteUploadedAt) managedKeys.set(key, { uploadedAt: row.offsiteUploadedAt, size: row.offsiteSize, etag: row.offsiteEtag, modifiedAt: row.offsiteModifiedAt });
+      if (!key || !version || protectedObjects.unversioned.has(key) || protectedObjects.versions.get(key)?.has(version) || deleted >= maxDeletes) continue;
+      versionedKeys.add(key);
+      try {
+        assertDeletableObjectKey(key);
+        if (!key.startsWith(prefix)) throw new Error("Object key outside the listed prefix");
+        const intent = await prisma.$transaction(async tx => {
+          const result = await tx.vpsBackupRecord.updateMany({
+            where: { id: row.id, offsiteKey: key, offsiteVersionId: version, offsiteDestination: destination, offsiteUploadedAt: { lt: cutoff } },
+            data: { offsiteKey: null, offsiteUploadedAt: null, offsiteVersionId: null, offsiteEtag: null, offsiteModifiedAt: null },
+          });
+          return result.count ? recordVersionIntent(tx, key, version, row.id) : null;
+        });
+        if (intent) await deleteVersion(intent.id, key, version);
+      } catch (error) { warn("offsite version prune failed", key, error); }
+    }
+    if (rows.length < 200) break;
+    cursor = rows[rows.length - 1]!.id;
+  }
+  return { deletedVersions: deleted, versionedKeys, skippedKeys, plainReceipts, managedKeys };
+}
+
+async function verifyPendingDeletions(run: RetentionRun, skippedKeys: Set<string>, deleted: number) {
+  const { target, prefix, cutoff, maxDeletes, signal, client, protectedObjects, warn } = run;
+  const verifiedIntents = new Set<string>();
+  // Resume even if S3 no longer lists an object after an interrupted delete.
+  // Page by intent (including past failed ones), rather than starving later keys.
+  let after = "";
+  while (deleted < maxDeletes) {
+    const pending = await prisma.offsiteBackupPendingDeletion.findMany({
+      where: { destination: target, versionId: null, intentKey: { gt: after } },
+      select: { id: true, intentKey: true, objectKey: true, sizeBytes: true, etag: true, lastModified: true },
+      orderBy: { intentKey: "asc" }, take: 100,
+    });
+    for (const row of pending) {
+      signal?.throwIfAborted();
+      const key = row.objectKey;
+      try {
+        if (row.intentKey !== intentKeyFor(target, key, null) || !key.startsWith(prefix)) continue;
+        skippedKeys.add(key);
+        // An intent without the object's identity cannot authorize a retry.
+        const current = row.etag === null ? null : await client.headObject(key);
+        if (!current || !sameObject(row, current) || Date.parse(current.lastModified) >= +cutoff ||
+            protectedObjects.unversioned.has(key) || protectedObjects.versions.has(key)) {
+          await prisma.offsiteBackupPendingDeletion.deleteMany({ where: { id: row.id } });
+        } else {
+          skippedKeys.delete(key);
+          verifiedIntents.add(key);
+        }
+        // Matching intents still go through normal retention, including newest recovery protection.
+      } catch (error) { warn("pending offsite prune failed", key, error); }
+      if (deleted >= maxDeletes) break;
+    }
+    if (pending.length < 100) break;
+    after = pending[pending.length - 1]!.intentKey;
+  }
+  return verifiedIntents;
+}
+
 export async function pruneOffsiteObjects(options?: {
   now?: Date;
   maxDeletes?: number;
@@ -137,11 +293,9 @@ export async function pruneOffsiteObjects(options?: {
   // have been failing for longer than the window, age alone removed the last
   // copy there was.
   const destination = offsiteDestination(config);
-  const { receipts, unbound, sizes } = await platformReceipts(platformOffsiteDestination(config));
-  const protectedObjects = await newestOffsiteObjects(destination, receipts, unbound);
+  const platform = await platformReceipts(platformOffsiteDestination(config));
+  const protectedObjects = await newestOffsiteObjects(destination, platform.receipts, platform.unbound);
   let listed = 0;
-  let deleted = 0;
-  let deletedVersions = 0;
   let hiddenCurrent = 0;
   const errors: string[] = [];
   let errorCount = 0;
@@ -158,107 +312,9 @@ export async function pruneOffsiteObjects(options?: {
   const recovery: S3Object[] = [];
 
   const target = digest(destination);
-  const skippedKeys = new Set<string>();
-  const managedKeys = new Map<string, { uploadedAt: Date; size?: string | null; etag?: string | null; modifiedAt?: Date | null }>();
-  const verifiedIntents = new Set<string>();
-  // The references to an object are expired in one committed transaction together with a durable intent. S3 is
-  // called only after the commit, and the intent survives a failed or unacknowledged delete for the next run.
-  const recordVersionIntent = (tx: Prisma.TransactionClient, key: string, versionId: string, backupRecordId: string) => {
-    const intentKey = intentKeyFor(target, key, versionId);
-    return tx.offsiteBackupPendingDeletion.upsert({
-      where: { intentKey },
-      create: { destination: target, intentKey, backupRecordId, objectKey: key, versionId },
-      update: {},
-      select: { id: true },
-    });
-  };
-  const deleteVersion = async (intentId: string, key: string, versionId: string) => {
-    options?.signal?.throwIfAborted();
-    const outcome = await client.deleteObject(key, versionId);
-    await prisma.offsiteBackupPendingDeletion.deleteMany({ where: { id: intentId } });
-    if (outcome === "deleted") { deleted++; deletedVersions++; }
-  };
-
-  // Finish version deletions whose references an earlier run expired before S3 failed or lost its answer.
-  let afterVersion = "";
-  while (deleted < maxDeletes) {
-    const pending = await prisma.offsiteBackupPendingDeletion.findMany({
-      where: { destination: target, versionId: { not: null }, intentKey: { gt: afterVersion } },
-      select: { id: true, intentKey: true, objectKey: true, versionId: true }, orderBy: { intentKey: "asc" }, take: 100,
-    });
-    for (const intent of pending) {
-      options?.signal?.throwIfAborted();
-      if (deleted >= maxDeletes) break;
-      const key = intent.objectKey;
-      const versionId = intent.versionId;
-      // A key outside today's prefix waits for it to be configured again: nothing outside it is ever deleted.
-      if (!key.startsWith(prefix) || versionId === null) continue;
-      try {
-        if (intent.intentKey !== intentKeyFor(target, key, versionId)) continue;
-        assertDeletableObjectKey(key);
-        if (protectedObjects.unversioned.has(key) || protectedObjects.versions.get(key)?.has(versionId)) {
-          await prisma.offsiteBackupPendingDeletion.deleteMany({ where: { id: intent.id } });
-        } else await deleteVersion(intent.id, key, versionId);
-      } catch (error) { warn("pending offsite version prune failed", key, error); }
-    }
-    if (pending.length < 100) break;
-    afterVersion = pending[pending.length - 1]!.intentKey;
-  }
-
-  const versionedKeys = new Set<string>();
-  const plainReceipts = new Map<string, Receipt[]>();
-  for (const receipt of receipts) {
-    options?.signal?.throwIfAborted();
-    const { key, versionId } = receipt;
-    if (!versionId) {
-      const uploadedAt = new Date(receipt.uploadedAt);
-      if (uploadedAt < cutoff) managedKeys.set(key, { uploadedAt, size: sizes.get(receipt.id), etag: receipt.etag, modifiedAt: receipt.modifiedAt ? new Date(receipt.modifiedAt) : null });
-      else skippedKeys.add(key);
-      const entries = plainReceipts.get(key) ?? [];
-      entries.push(receipt);
-      plainReceipts.set(key, entries);
-      continue;
-    }
-    if (!key.startsWith(prefix) || protectedObjects.unversioned.has(key) || protectedObjects.versions.get(key)?.has(versionId)) continue;
-    versionedKeys.add(key);
-    if (deleted >= maxDeletes || new Date(receipt.uploadedAt) >= cutoff) continue;
-    try {
-      assertDeletableObjectKey(key);
-      const intent = await prisma.$transaction(async (tx) =>
-        await expireReceipt(tx, receipt) ? recordVersionIntent(tx, key, versionId, receipt.id) : null);
-      if (intent) await deleteVersion(intent.id, key, versionId);
-    } catch (error) { warn("platform backup version prune failed", key, error); }
-  }
-  let cursor: string | undefined;
-  while (deleted < maxDeletes) {
-    const rows: Array<{ id: string; offsiteKey: string | null; offsiteVersionId: string | null; offsiteUploadedAt: Date | null; offsiteSize: string | null; offsiteEtag: string | null; offsiteModifiedAt: Date | null }> = await prisma.vpsBackupRecord.findMany({
-      where: { offsiteDestination: destination, offsiteKey: { startsWith: escapeLikeLiteral(prefix) }, offsiteUploadedAt: { lt: cutoff } },
-      select: { id: true, offsiteKey: true, offsiteVersionId: true, offsiteUploadedAt: true, offsiteSize: true, offsiteEtag: true, offsiteModifiedAt: true }, orderBy: { id: "asc" }, take: 200,
-      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-    });
-    for (const row of rows) {
-      options?.signal?.throwIfAborted();
-      const key = row.offsiteKey;
-      const version = row.offsiteVersionId;
-      if (key && !version && row.offsiteUploadedAt) managedKeys.set(key, { uploadedAt: row.offsiteUploadedAt, size: row.offsiteSize, etag: row.offsiteEtag, modifiedAt: row.offsiteModifiedAt });
-      if (!key || !version || protectedObjects.unversioned.has(key) || protectedObjects.versions.get(key)?.has(version) || deleted >= maxDeletes) continue;
-      versionedKeys.add(key);
-      try {
-        assertDeletableObjectKey(key);
-        if (!key.startsWith(prefix)) throw new Error("Object key outside the listed prefix");
-        const intent = await prisma.$transaction(async tx => {
-          const result = await tx.vpsBackupRecord.updateMany({
-            where: { id: row.id, offsiteKey: key, offsiteVersionId: version, offsiteDestination: destination, offsiteUploadedAt: { lt: cutoff } },
-            data: { offsiteKey: null, offsiteUploadedAt: null, offsiteVersionId: null, offsiteEtag: null, offsiteModifiedAt: null },
-          });
-          return result.count ? recordVersionIntent(tx, key, version, row.id) : null;
-        });
-        if (intent) await deleteVersion(intent.id, key, version);
-      } catch (error) { warn("offsite version prune failed", key, error); }
-    }
-    if (rows.length < 200) break;
-    cursor = rows[rows.length - 1]!.id;
-  }
+  const run = { client, target, destination, prefix, cutoff, maxDeletes, signal: options?.signal, protectedObjects, warn };
+  const { deletedVersions, versionedKeys, skippedKeys, plainReceipts, managedKeys } = await pruneVersions(run, platform);
+  let deleted = deletedVersions;
 
   const finish = async (object: S3Object, intentId: string) => {
     const { key, etag } = object;
@@ -271,37 +327,7 @@ export async function pruneOffsiteObjects(options?: {
     if (outcome !== "absent") deleted++;
     return outcome !== "absent";
   };
-  // Resume even if S3 no longer lists an object after an interrupted delete.
-  // Page by intent (including past failed ones), rather than starving later keys.
-  let after = "";
-  while (deleted < maxDeletes) {
-    const pending = await prisma.offsiteBackupPendingDeletion.findMany({
-      where: { destination: target, versionId: null, intentKey: { gt: after } },
-      select: { id: true, intentKey: true, objectKey: true, sizeBytes: true, etag: true, lastModified: true },
-      orderBy: { intentKey: "asc" }, take: 100,
-    });
-    for (const row of pending) {
-      options?.signal?.throwIfAborted();
-      const key = row.objectKey;
-      try {
-        if (row.intentKey !== intentKeyFor(target, key, null) || !key.startsWith(prefix)) continue;
-        skippedKeys.add(key);
-        // An intent without the object's identity cannot authorize a retry.
-        const current = row.etag === null ? null : await client.headObject(key);
-        if (!current || !sameObject(row, current) || Date.parse(current.lastModified) >= +cutoff ||
-            protectedObjects.unversioned.has(key) || protectedObjects.versions.has(key)) {
-          await prisma.offsiteBackupPendingDeletion.deleteMany({ where: { id: row.id } });
-        } else {
-          skippedKeys.delete(key);
-          verifiedIntents.add(key);
-        }
-        // Matching intents still go through normal retention, including newest recovery protection.
-      } catch (error) { warn("pending offsite prune failed", key, error); }
-      if (deleted >= maxDeletes) break;
-    }
-    if (pending.length < 100) break;
-    after = pending[pending.length - 1]!.intentKey;
-  }
+  const verifiedIntents = await verifyPendingDeletions(run, skippedKeys, deleted);
 
   const remove = async (object: S3Object): Promise<boolean> => {
     const { key, size } = object;
