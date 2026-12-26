@@ -3,21 +3,18 @@
 import { useState } from "react";
 
 import { ActionButton } from "@/components/action-button";
-import { CheckboxField, Chip, FormField, Notice } from "@/components/ui-primitives";
+import { Chip, FormField, Notice } from "@/components/ui-primitives";
 import { NumberInput } from "@/components/ui/number-input";
 import { parseUserIds } from "@/lib/hooks/use-user-directory";
-import { UserDirectoryField } from "@/components/user-directory-field";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
-import { ALERT_CHANNELS, isPlatformChannel, PLATFORM_CHANNELS } from "@/lib/notification/channel-names";
 import { UI_INPUT } from "@/lib/ui/classes";
-import { cn } from "@/lib/ui/cn";
 
 import { isCapacityMetric, type PlaybookOption, type ServerOption, type AlertRule } from "./alert-rule-types";
 import { RuleTargetsField, type RuleTargets } from "./rule-targets-field";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
-import { APP_TIME_ZONE } from "@/lib/datetime/time-zone";
+import { RuleNotificationFields, useRuleNotifications } from "./rule-notification-fields";
 
 const selectClass = UI_INPUT;
 
@@ -29,29 +26,7 @@ const selectClass = UI_INPUT;
 export const CAPACITY_RULE_DEFAULTS = { operator: "lte", threshold: 14 } as const;
 export const USAGE_RULE_DEFAULTS = { operator: "gte", threshold: 85 } as const;
 
-export function CreateRuleForm({
-  servers,
-  playbooks,
-  onClose,
-  initialRule,
-  defaultEscalationMinutes,
-  canUsePlatformChannels = true,
-}: {
-  servers: ServerOption[];
-  playbooks: PlaybookOption[];
-  onClose: () => void;
-  /** The escalation window a new rule starts with (the platform setting). */
-  defaultEscalationMinutes: number;
-  /** Editing an existing rule: the same form, saved through PATCH so incidents keep their rule. */
-  initialRule?: AlertRule;
-  /**
-   * A platform administrator may route a rule to mail, Telegram, WeChat and QQ. For a customer the server refuses
-   * them, so their tiles are not offered; a rule an administrator already routed there still shows them.
-   */
-  canUsePlatformChannels?: boolean;
-}) {
-  const { t } = useI18n();
-  const [name, setName] = useState(initialRule?.name ?? "");
+function useRuleCondition(initialRule?: AlertRule) {
   const [metric, setMetric] = useState(initialRule?.metric ?? "cpu_usage");
   const [operator, setOperator] = useState(initialRule?.operator ?? "gte");
   const [threshold, setThreshold] = useState(initialRule?.threshold ?? 85);
@@ -65,126 +40,30 @@ export function CreateRuleForm({
   ]);
   const thresholdMax = percentMetrics.has(metric) ? 100 : 100_000;
   const [targets, setTargets] = useState<RuleTargets>({ serverIds: initialRule?.serverIds ?? [], excludedServerIds: initialRule?.excludedServerIds ?? [] });
-  const [selectedPlaybookIds, setSelectedPlaybookIds] = useState<string[]>(initialRule?.playbookIds ?? []);
-  const [cooldown, setCooldown] = useState(initialRule?.cooldownMinutes ?? 30);
-  const [escalationMinutes, setEscalationMinutes] = useState(initialRule?.escalationMinutes ?? defaultEscalationMinutes);
-  const [onCallUserIdsText, setOnCallUserIdsText] = useState((initialRule?.onCallUserIds ?? []).join("\n"));
-  const [silenceWindowsText, setSilenceWindowsText] = useState((initialRule?.silenceWindows ?? []).join("\n"));
-  const [channels, setChannels] = useState<string[]>(initialRule?.notifyChannels ?? ["in_app"]);
-  const [webhookUrl, setWebhookUrl] = useState("");
-  const { run, busyKey, error, setError } = useAsyncAction();
-  const submitting = busyKey !== null;
-
-  const [dirty, setDirty] = useState(false);
-  const { requestDiscard, discardDialog } = useUnsavedChangesGuard({
-    dirty,
-    onDiscard: onClose,
-  });
-
-  // Channels a customer cannot pick, but that an administrator put on this rule. The server refuses a
-  // customer's save that carries them, so they can be taken off here (and not put back), and the form says so.
-  const grantedPlatformChannels: readonly string[] = canUsePlatformChannels
-    ? []
-    : PLATFORM_CHANNELS.filter((channel) => initialRule?.notifyChannels.includes(channel));
-  const heldPlatformChannels = grantedPlatformChannels.filter((channel) => channels.includes(channel));
-  const channelTiles = ALERT_CHANNELS
-    .filter((key) => canUsePlatformChannels || !isPlatformChannel(key) || grantedPlatformChannels.includes(key))
-    .map((key) => ({ key, i18nKey: `alertRulesPage.channel.${key}` }));
   const isOfflineMetric = metric === "server_offline";
   // Offline, or a watched service that does not run: there is nothing to compare.
   const yesOrNoMetric = isOfflineMetric || metric === "service_down";
   const capacityMetric = isCapacityMetric(metric);
   const invertedCapacityRule = capacityMetric && (operator === "gt" || operator === "gte");
-
-  const toggleChannel = (ch: string) => {
-    setDirty(true);
-    setChannels((prev) => {
-      if (prev.includes(ch)) {
-        // Keep at least one channel so POST never sends notifyChannels:[].
-        if (prev.length <= 1) return prev;
-        return prev.filter((c) => c !== ch);
-      }
-      return [...prev, ch];
-    });
+  return {
+    metric, setMetric, operator, setOperator, threshold, setThreshold, durationSeconds, setDurationSeconds,
+    targets, setTargets, percentMetrics, thresholdMax, isOfflineMetric, yesOrNoMetric, capacityMetric,
+    invertedCapacityRule,
   };
-  const togglePlaybook = (playbookId: string) => {
-    setDirty(true);
-    setSelectedPlaybookIds((prev) =>
-      prev.includes(playbookId)
-        ? prev.filter((id) => id !== playbookId)
-        : [...prev, playbookId],
-    );
-  };
+}
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const silenceWindows = silenceWindowsText
-      .split(/[\n,，]+/)
-      .map((item) => item.trim())
-      .filter(Boolean);
-    const invalidWindow = silenceWindows.find((win) => {
-      const match = /^(\d{2}):(\d{2})-(\d{2}):(\d{2})$/.exec(win);
-      if (!match) return true;
-      const [, sh, sm, eh, em] = match;
-      const startH = Number(sh);
-      const startM = Number(sm);
-      const endH = Number(eh);
-      const endM = Number(em);
-      if (startH > 23 || startM > 59 || endH > 23 || endM > 59) return true;
-      return startH === endH && startM === endM;
-    });
-    if (invalidWindow) {
-      setError(t("alertRulesPage.createForm.silenceWindowInvalid", { value: invalidWindow }));
-      return;
-    }
-    if (channels.length === 0) {
-      setError(t("alertRulesPage.createForm.error"));
-      return;
-    }
-    await run("save", async () => {
-      // Offline rules compare value 1/0; hidden UI defaults (gte/85) would never fire.
-      const resolvedOperator = isOfflineMetric ? "eq" : operator;
-      const resolvedThreshold = isOfflineMetric ? 1 : Math.min(threshold, thresholdMax);
-      const payload = {
-        ...(initialRule ? { id: initialRule.id } : {}),
-        name,
-        metric,
-        operator: resolvedOperator,
-        threshold: resolvedThreshold,
-        durationSeconds,
-        serverIds: targets.serverIds,
-        excludedServerIds: targets.serverIds.length > 0 ? [] : targets.excludedServerIds,
-        playbookIds: selectedPlaybookIds,
-        notifyChannels: channels,
-        cooldownMinutes: cooldown,
-        escalationMinutes,
-        onCallUserIds: parseUserIds(onCallUserIdsText),
-        silenceWindows,
-        webhookUrl:
-          channels.includes("webhook") && webhookUrl.trim()
-            ? webhookUrl.trim()
-            : undefined,
-      };
-      if (initialRule) await api.patch("/api/alert-rules", payload);
-      else await api.post("/api/alert-rules", payload);
-      setDirty(false);
-      onClose();
-    }, { fallback: t("alertRulesPage.createForm.error") });
-  };
-
-  const fields = (
-    <fieldset disabled={submitting} className="min-w-0 space-y-4">
-      <FormField label={t("alertRulesPage.createForm.name")} htmlFor="alertRuleName">
-        <input
-          id="alertRuleName"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          required
-          placeholder={t("alertRulesPage.createForm.namePlaceholder")}
-          className={UI_INPUT}
-        />
-      </FormField>
-
+function RuleConditionFields({ condition, servers, setDirty }: {
+  condition: ReturnType<typeof useRuleCondition>;
+  servers: ServerOption[];
+  setDirty: (dirty: boolean) => void;
+}) {
+  const { t } = useI18n();
+  const {
+    metric, setMetric, operator, setOperator, threshold, setThreshold, durationSeconds, setDurationSeconds,
+    targets, setTargets, percentMetrics, thresholdMax, yesOrNoMetric, capacityMetric, invertedCapacityRule,
+  } = condition;
+  return (
+    <>
       <div className="grid gap-3 sm:grid-cols-3">
         <FormField label={t("alertRulesPage.createForm.metric")} htmlFor="alertRuleMetric">
           <select
@@ -283,6 +162,126 @@ export function CreateRuleForm({
         </FormField>
         <RuleTargetsField servers={servers} value={targets} onChange={(next) => { setDirty(true); setTargets(next); }} />
       </div>
+    </>
+  );
+}
+
+export function CreateRuleForm({
+  servers,
+  playbooks,
+  onClose,
+  initialRule,
+  defaultEscalationMinutes,
+  canUsePlatformChannels = true,
+}: {
+  servers: ServerOption[];
+  playbooks: PlaybookOption[];
+  onClose: () => void;
+  /** The escalation window a new rule starts with (the platform setting). */
+  defaultEscalationMinutes: number;
+  /** Editing an existing rule: the same form, saved through PATCH so incidents keep their rule. */
+  initialRule?: AlertRule;
+  /**
+   * A platform administrator may route a rule to mail, Telegram, WeChat and QQ. For a customer the server refuses
+   * them, so their tiles are not offered; a rule an administrator already routed there still shows them.
+   */
+  canUsePlatformChannels?: boolean;
+}) {
+  const { t } = useI18n();
+  const [name, setName] = useState(initialRule?.name ?? "");
+  const condition = useRuleCondition(initialRule);
+  const { metric, operator, threshold, durationSeconds, thresholdMax, isOfflineMetric, targets } = condition;
+  const [selectedPlaybookIds, setSelectedPlaybookIds] = useState<string[]>(initialRule?.playbookIds ?? []);
+  const notifications = useRuleNotifications(initialRule, defaultEscalationMinutes);
+  const { cooldown, escalationMinutes, onCallUserIdsText, silenceWindowsText, channels, webhookUrl } = notifications;
+  const { run, busyKey, error, setError } = useAsyncAction();
+  const submitting = busyKey !== null;
+
+  const [dirty, setDirty] = useState(false);
+  const { requestDiscard, discardDialog } = useUnsavedChangesGuard({
+    dirty,
+    onDiscard: onClose,
+  });
+
+  const togglePlaybook = (playbookId: string) => {
+    setDirty(true);
+    setSelectedPlaybookIds((prev) =>
+      prev.includes(playbookId)
+        ? prev.filter((id) => id !== playbookId)
+        : [...prev, playbookId],
+    );
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const silenceWindows = silenceWindowsText
+      .split(/[\n,，]+/)
+      .map((item) => item.trim())
+      .filter(Boolean);
+    const invalidWindow = silenceWindows.find((win) => {
+      const match = /^(\d{2}):(\d{2})-(\d{2}):(\d{2})$/.exec(win);
+      if (!match) return true;
+      const [, sh, sm, eh, em] = match;
+      const startH = Number(sh);
+      const startM = Number(sm);
+      const endH = Number(eh);
+      const endM = Number(em);
+      if (startH > 23 || startM > 59 || endH > 23 || endM > 59) return true;
+      return startH === endH && startM === endM;
+    });
+    if (invalidWindow) {
+      setError(t("alertRulesPage.createForm.silenceWindowInvalid", { value: invalidWindow }));
+      return;
+    }
+    if (channels.length === 0) {
+      setError(t("alertRulesPage.createForm.error"));
+      return;
+    }
+    await run("save", async () => {
+      // Offline rules compare value 1/0; hidden UI defaults (gte/85) would never fire.
+      const resolvedOperator = isOfflineMetric ? "eq" : operator;
+      const resolvedThreshold = isOfflineMetric ? 1 : Math.min(threshold, thresholdMax);
+      const payload = {
+        ...(initialRule ? { id: initialRule.id } : {}),
+        name,
+        metric,
+        operator: resolvedOperator,
+        threshold: resolvedThreshold,
+        durationSeconds,
+        serverIds: targets.serverIds,
+        excludedServerIds: targets.serverIds.length > 0 ? [] : targets.excludedServerIds,
+        playbookIds: selectedPlaybookIds,
+        notifyChannels: channels,
+        cooldownMinutes: cooldown,
+        escalationMinutes,
+        onCallUserIds: parseUserIds(onCallUserIdsText),
+        silenceWindows,
+        webhookUrl:
+          channels.includes("webhook") && webhookUrl.trim()
+            ? webhookUrl.trim()
+            : undefined,
+      };
+      if (initialRule) await api.patch("/api/alert-rules", payload);
+      else await api.post("/api/alert-rules", payload);
+      setDirty(false);
+      onClose();
+    }, { fallback: t("alertRulesPage.createForm.error") });
+  };
+
+  const fields = (
+    <fieldset disabled={submitting} className="min-w-0 space-y-4">
+      <FormField label={t("alertRulesPage.createForm.name")} htmlFor="alertRuleName">
+        <input
+          id="alertRuleName"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          required
+          placeholder={t("alertRulesPage.createForm.namePlaceholder")}
+          className={UI_INPUT}
+        />
+      </FormField>
+
+      <RuleConditionFields condition={condition} servers={servers} setDirty={setDirty} />
 
       <div data-tile className="space-y-1.5 p-3">
         <label className="ui-label">
@@ -314,105 +313,12 @@ export function CreateRuleForm({
         </div>
       </div>
 
-      <div className="space-y-1.5">
-        <label className="ui-label">
-          {t("alertRulesPage.createForm.channels")}
-        </label>
-        <div className="flex flex-wrap gap-2">
-          {channelTiles.map(({ key, i18nKey }) => (
-            <CheckboxField
-              key={key}
-              checked={channels.includes(key)}
-              // Taken off, a platform channel cannot be put back by a customer.
-              disabled={grantedPlatformChannels.includes(key) && !channels.includes(key)}
-              onChange={() => toggleChannel(key)}
-              label={t(i18nKey)}
-              variant="tile"
-            />
-          ))}
-        </div>
-        {!canUsePlatformChannels && (
-          <p className="text-xs text-[var(--text-muted)]">{t("alertRulesPage.createForm.platformChannelsHint")}</p>
-        )}
-        {heldPlatformChannels.length > 0 && (
-          <Notice tone="warning" compact data-testid="platform-channels-warning">
-            {t("alertRulesPage.createForm.platformChannelsGranted", {
-              channels: heldPlatformChannels.map((channel) => t(`alertRulesPage.channel.${channel}`)).join(t("common.listSeparator")),
-            })}
-          </Notice>
-        )}
-      </div>
-
-      {channels.includes("webhook") && (
-        <FormField
-          label={t("alertRulesPage.createForm.webhookUrl")}
-          htmlFor="alertRuleWebhookUrl"
-          // The stored address is not sent to the page (it usually carries a token): an empty field on
-          // a rule that has one means "keep it", and the form says so.
-          hint={initialRule?.webhookConfigured ? t("alertRulesPage.createForm.webhookUrlKeepHint") : undefined}
-        >
-          <input
-            id="alertRuleWebhookUrl"
-            type="url"
-            required={!initialRule?.webhookConfigured}
-            inputMode="url"
-            value={webhookUrl}
-            onChange={(e) => setWebhookUrl(e.target.value)}
-            placeholder={initialRule?.webhookConfigured ? t("alertRulesPage.createForm.webhookUrlKeepPlaceholder") : "https://"}
-            className={cn(UI_INPUT, "font-mono")}
-          />
-        </FormField>
-      )}
-
-      <FormField label={t("alertRulesPage.createForm.cooldown")} htmlFor="alertRuleCooldown">
-        <NumberInput
-          id="alertRuleCooldown"
-          value={cooldown}
-          onValueChange={setCooldown}
-          min={1}
-          integer
-          className="w-32 font-mono"
-        />
-      </FormField>
-      <FormField label={t("alertRulesPage.createForm.escalation")} htmlFor="alertRuleEscalation" hint={t("alertRulesPage.createForm.escalationHint")}>
-        <NumberInput
-          id="alertRuleEscalation"
-          value={escalationMinutes}
-          onValueChange={setEscalationMinutes}
-          min={1}
-          max={10080}
-          integer
-          className="w-32 font-mono"
-        />
-      </FormField>
-
-      <FormField label={t("alertRulesPage.createForm.onCall")} htmlFor="alertRuleOnCall">
-        <UserDirectoryField
-          id="alertRuleOnCall"
-          label={t("alertRulesPage.createForm.onCall")}
-          placeholder={t("alertRulesPage.createForm.onCallPlaceholder")}
-          value={onCallUserIdsText}
-          onChange={setOnCallUserIdsText}
-          maxSelected={50}
-        />
-        <p className="mt-1 text-xs text-[var(--text-muted)]">{t("alertRulesPage.createForm.onCallHint")}</p>
-      </FormField>
-
-
-      <FormField
-        label={t("alertRulesPage.createForm.silenceWindows")}
-        htmlFor="alertSilenceWindows"
-        hint={t("alertRulesPage.createForm.silenceWindowsHint", { zone: APP_TIME_ZONE })}
-      >
-        <textarea
-          id="alertSilenceWindows"
-          value={silenceWindowsText}
-          onChange={(e) => setSilenceWindowsText(e.target.value)}
-          rows={2}
-          placeholder={t("alertRulesPage.createForm.silenceWindowsPlaceholder")}
-          className={cn(UI_INPUT, "font-mono")}
-        />
-      </FormField>
+      <RuleNotificationFields
+        notifications={notifications}
+        canUsePlatformChannels={canUsePlatformChannels}
+        initialRule={initialRule}
+        setDirty={setDirty}
+      />
 
       {/* By the button that was pressed: the form is several screens long. */}
       {error && <Notice tone="danger" compact onDismiss={() => setError(null)} dismissLabel={t("common.close")}>{error}</Notice>}
