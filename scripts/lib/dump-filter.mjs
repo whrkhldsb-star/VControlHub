@@ -253,12 +253,14 @@ export function createPsqlMetaCommandFilter({ targetSchema, functions = new Map(
 
     for await (const chunk of chunks) {
       const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-      const text = carry + buf.toString("latin1");
+      // Search only the new bytes. Rescanning an unfinished COPY row at every chunk is quadratic.
+      const text = buf.toString("latin1");
       let start = 0;
       let nl = text.indexOf("\n", start);
       let out = "";
       while (nl !== -1) {
-        const rawLine = text.slice(start, nl);
+        const rawLine = carry + text.slice(start, nl);
+        carry = "";
         out += inspectLine(rawLine) + "\n";
         start = nl + 1;
         nl = text.indexOf("\n", start);
@@ -268,7 +270,7 @@ export function createPsqlMetaCommandFilter({ targetSchema, functions = new Map(
       if (out.length > 0) {
         yield Buffer.from(out, "latin1");
       }
-      carry = text.slice(start);
+      carry += text.slice(start);
     }
     if (carry.length > 0) {
       yield Buffer.from(inspectLine(carry), "latin1");
