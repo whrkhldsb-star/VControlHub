@@ -5,25 +5,27 @@ import { readAllPages, teamScopedWhere, type ExportDb } from "./export-pages";
 import { redactPlaybookWebhooks } from "./playbook-webhooks";
 
 export async function exportCommandTemplates(scope: ExportScope, teamId: string | null, db: ExportDb = prisma) {
-  const rows = await readAllPages(async (page) => db.commandTemplate.findMany({
-    where: scope === "team" && teamId ? teamScopedWhere(teamId) : {},
-    orderBy: [{ name: "asc" }, { id: "asc" }],
-    ...page,
-  }));
-  return rows.map((r) => ({
-    // The local catalog is seeded by name. Its database ids differ by installation.
-    id: r.isBuiltin ? `builtin:${r.name}` : r.id,
-    name: r.name,
-    description: r.description,
-    command: r.command,
-    rollbackCommand: r.rollbackCommand,
-    variables: r.variables,
-    tags: r.tags,
-    isBuiltin: r.isBuiltin,
-    createdById: r.createdById,
-    teamId: r.teamId ?? null,
-    createdAt: dateToISO(r.createdAt),
-  }));
+  return readAllPages(
+    async (page) => db.commandTemplate.findMany({
+      where: scope === "team" && teamId ? teamScopedWhere(teamId) : {},
+      orderBy: [{ name: "asc" }, { id: "asc" }],
+      ...page,
+    }),
+    (page) => page.map((r) => ({
+      // The local catalog is seeded by name. Its database ids differ by installation.
+      id: r.isBuiltin ? `builtin:${r.name}` : r.id,
+      name: r.name,
+      description: r.description,
+      command: r.command,
+      rollbackCommand: r.rollbackCommand,
+      variables: r.variables,
+      tags: r.tags,
+      isBuiltin: r.isBuiltin,
+      createdById: r.createdById,
+      teamId: r.teamId ?? null,
+      createdAt: dateToISO(r.createdAt),
+    })),
+  );
 }
 
 export async function exportQuickServices(
@@ -163,13 +165,15 @@ export async function exportSnippets(
   db: ExportDb = prisma,
 ) {
   if (scope === "team" && !teamId) return [];
-  const rows = await readAllPages(async (page) => db.snippet.findMany({
-    // The customer a snippet was created for owns it, even after its author transfers.
-    ...(scope === "team" && teamId ? { where: teamScopedWhere(teamId) } : {}),
-    orderBy: [{ title: "asc" }, { id: "asc" }],
-    ...page,
-  }));
-  return rows.map(mapSnippet);
+  return readAllPages(
+    async (page) => db.snippet.findMany({
+      // The customer a snippet was created for owns it, even after its author transfers.
+      ...(scope === "team" && teamId ? { where: teamScopedWhere(teamId) } : {}),
+      orderBy: [{ title: "asc" }, { id: "asc" }],
+      ...page,
+    }),
+    (page) => page.map(mapSnippet),
+  );
 }
 
 function mapSnippet(r: {

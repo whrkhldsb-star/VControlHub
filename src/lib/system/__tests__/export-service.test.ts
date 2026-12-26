@@ -252,10 +252,6 @@ describe("export-service multi-tenant scope", () => {
 
   it("team export queries snippets owned by the customer, never by today's member list", async () => {
     const { prisma } = await import("@/lib/db");
-    vi.mocked(prisma.teamMember.findMany).mockResolvedValueOnce([
-      { userId: "u1" },
-      { userId: "u2" },
-    ] as never);
 
     await buildExportFile({
       sourceDomain: "test.example.com",
@@ -301,14 +297,13 @@ describe("export-service multi-tenant scope", () => {
     // settings empty on team scope
     expect(result.tables.settings).toEqual([]);
     expect(result.tables.aiProviders).toEqual([]);
-    expect(prisma.teamMember.findMany).toHaveBeenCalled();
+    expect(prisma.user.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { teamMembership: { is: { teamId: "team_a" } } },
+    }));
   });
 
   it("scopes storage grants to the team's own members, not just its nodes", async () => {
     const { prisma } = await import("@/lib/db");
-    vi.mocked(prisma.teamMember.findMany).mockResolvedValueOnce([
-      { userId: "u1" },
-    ] as never);
     vi.mocked(prisma.storageNode.findMany).mockResolvedValueOnce([
       { id: "n1", name: "n", teamId: "team_a", createdAt: new Date("2025-01-01") },
     ] as never);

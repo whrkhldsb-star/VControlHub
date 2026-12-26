@@ -48,9 +48,9 @@ function chargeExportBudget(page: unknown[]): void {
 export type ExportDb = Prisma.TransactionClient;
 
 function paginate<Row, Cursor>(cursorFor: (row: Row) => Cursor) {
-  return async function readPages<T extends Row, R = T>(
+  return async function readPages<T extends Row, R>(
     fetchPage: (page: { take: number; skip: number; cursor?: Cursor }) => PromiseLike<T[]>,
-    projectPage?: (page: T[]) => R[],
+    projectPage: (page: T[]) => R[],
   ): Promise<R[]> {
     const rows: R[] = [];
     let cursor: Cursor | undefined;
@@ -58,7 +58,7 @@ function paginate<Row, Cursor>(cursorFor: (row: Row) => Cursor) {
       const budget = exportBudgetStorage.getStore();
       if (budget?.exceeded) throw new ExportTooLargeError(budget.maxBytes);
       const page = await fetchPage({ take: EXPORT_PAGE_SIZE, skip: cursor ? 1 : 0, cursor });
-      const projected = projectPage ? projectPage(page) : (page as unknown as R[]);
+      const projected = projectPage(page);
       chargeExportBudget(projected);
       rows.push(...projected);
       if (page.length < EXPORT_PAGE_SIZE) return rows;

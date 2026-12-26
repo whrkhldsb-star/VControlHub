@@ -1,7 +1,20 @@
 import { describe, expect, it, vi } from "vitest";
-import { exportQuickServices, exportSettings, withExportByteBudget } from "@/lib/system/export-collectors";
+import { exportQuickServices, exportServers, exportSettings, ExportTooLargeError, withExportByteBudget } from "@/lib/system/export-collectors";
 
 describe("export projected row budget", () => {
+  it("charges only the server fields carried by the selected scope", async () => {
+    const policyTags = Array.from({ length: 50 }, (_, i) => "platform-policy-tag-" + i);
+    const db = {
+      server: { findMany: async () => [{ id: "s1", teamId: "t1", createdAt: new Date(), policyTags }] },
+    };
+    const collect = (scope: "team" | "global") => withExportByteBudget(512, () =>
+      exportServers("standard", scope, scope === "team" ? "t1" : null, db as never));
+
+    const [server] = await collect("team");
+    expect(server).not.toHaveProperty("policyTags");
+    await expect(collect("global")).rejects.toBeInstanceOf(ExportTooLargeError);
+  });
+
   it("standard-mode export budget counts projected rows so huge omitted secrets do not trigger false 413", async () => {
     const hugeSecret = "S".repeat(8192);
     const fakeDb = {

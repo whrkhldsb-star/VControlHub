@@ -26,81 +26,87 @@ export async function exportSettings(mode: ExportMode, scope: ExportScope, db: E
 
 export async function exportAiProviders(mode: ExportMode, scope: ExportScope, db: ExportDb = prisma) {
   if (scope === "team") return [];
-  const rows = await readAllPages(async (page) => db.aiProvider.findMany({
-    orderBy: [{ name: "asc" }, { id: "asc" }],
-    select: {
-      id: true,
-      name: true,
-      type: true,
-      baseUrl: true,
-      defaultModel: true,
-      availableModels: true,
-      isDefault: true,
-      enabled: true,
-      settings: true,
-      createdBy: true,
-      createdAt: true,
-      apiKey: mode === "full",
-    },
-    ...page,
-  }));
-  return rows.map((r) => ({
-    id: r.id,
-    name: r.name,
-    type: r.type,
-    apiKey: exportSecret(mode, r.apiKey, null),
-    baseUrl: r.baseUrl,
-    defaultModel: r.defaultModel,
-    availableModels: r.availableModels,
-    isDefault: r.isDefault,
-    enabled: r.enabled,
-    settings: r.settings,
-    createdBy: r.createdBy,
-    createdAt: dateToISO(r.createdAt),
-  }));
+  return readAllPages(
+    async (page) => db.aiProvider.findMany({
+      orderBy: [{ name: "asc" }, { id: "asc" }],
+      select: {
+        id: true,
+        name: true,
+        type: true,
+        baseUrl: true,
+        defaultModel: true,
+        availableModels: true,
+        isDefault: true,
+        enabled: true,
+        settings: true,
+        createdBy: true,
+        createdAt: true,
+        apiKey: mode === "full",
+      },
+      ...page,
+    }),
+    (page) => page.map((r) => ({
+      id: r.id,
+      name: r.name,
+      type: r.type,
+      apiKey: exportSecret(mode, r.apiKey, null),
+      baseUrl: r.baseUrl,
+      defaultModel: r.defaultModel,
+      availableModels: r.availableModels,
+      isDefault: r.isDefault,
+      enabled: r.enabled,
+      settings: r.settings,
+      createdBy: r.createdBy,
+      createdAt: dateToISO(r.createdAt),
+    })),
+  );
 }
 
 export async function exportAnnouncements(scope: ExportScope, db: ExportDb = prisma) {
   if (scope === "team") return [];
-  const rows = await readAllPages(async (page) => db.announcement.findMany({
-    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    ...page,
-  }));
-  return rows.map((r) => ({
-    id: r.id,
-    title: r.title,
-    body: r.body,
-    level: r.level,
-    pinned: r.pinned,
-    published: r.published,
-    startsAt: dateToISO(r.startsAt),
-    expiresAt: dateToISO(r.expiresAt),
-    createdBy: r.createdBy,
-    createdAt: dateToISO(r.createdAt),
-  }));
+  return readAllPages(
+    async (page) => db.announcement.findMany({
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      ...page,
+    }),
+    (page) => page.map((r) => ({
+      id: r.id,
+      title: r.title,
+      body: r.body,
+      level: r.level,
+      pinned: r.pinned,
+      published: r.published,
+      startsAt: dateToISO(r.startsAt),
+      expiresAt: dateToISO(r.expiresAt),
+      createdBy: r.createdBy,
+      createdAt: dateToISO(r.createdAt),
+    })),
+  );
 }
 
 export async function exportApprovalPolicyOverrides(scope: ExportScope, db: ExportDb = prisma) {
   if (scope === "team") return [];
-  const rows = await readAllPages(async (page) => db.approvalPolicyOverride.findMany({
-    orderBy: [{ scopeKey: "asc" }, { id: "asc" }],
-    ...page,
-  }));
-  return rows.map((r) => ({
-    id: r.id,
-    scopeKey: r.scopeKey,
-    teamId: r.teamId,
-    serverTag: r.serverTag,
-    commandApprovalPolicy: r.commandApprovalPolicy as "always" | "high_risk" | "never" | null,
-    aiCommandApprovalPolicy: r.aiCommandApprovalPolicy as "always" | "high_risk" | "never" | null,
-    deployApprovalPolicy: r.deployApprovalPolicy as "always" | "high_risk" | "never" | null,
-    aiMaxAutomationMode: r.aiMaxAutomationMode as "plan" | "confirm" | "auto" | "full_auto" | null,
-    aiFullAutoAllowCritical: r.aiFullAutoAllowCritical === false ? false as const : null,
-    description: r.description,
-    enabled: r.enabled,
-    version: r.version,
-    createdById: r.createdById,
-    updatedById: r.updatedById,
-    createdAt: dateToISO(r.createdAt),
-  }));
+  return readAllPages(
+    async (page) => db.approvalPolicyOverride.findMany({
+      orderBy: [{ scopeKey: "asc" }, { id: "asc" }],
+      ...page,
+    }),
+    (page) => page.map((r) => ({
+      id: r.id,
+      scopeKey: r.scopeKey,
+      teamId: r.teamId,
+      serverTag: r.serverTag,
+      commandApprovalPolicy: r.commandApprovalPolicy as "always" | "high_risk" | "never" | null,
+      aiCommandApprovalPolicy: r.aiCommandApprovalPolicy as "always" | "high_risk" | "never" | null,
+      deployApprovalPolicy: r.deployApprovalPolicy as "always" | "high_risk" | "never" | null,
+      aiMaxAutomationMode: r.aiMaxAutomationMode as "plan" | "confirm" | "auto" | "full_auto" | null,
+      aiFullAutoAllowCritical: r.aiFullAutoAllowCritical === false ? false as const : null,
+      description: r.description,
+      enabled: r.enabled,
+      version: r.version,
+      createdById: r.createdById,
+      updatedById: r.updatedById,
+      createdAt: dateToISO(r.createdAt),
+    })),
+  );
 }
