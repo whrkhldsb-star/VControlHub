@@ -7579,6 +7579,7 @@
   "sshTerminalModal.fullscreen": "Fullscreen",
   "sshTerminalModal.fullscreenExit": "Exit fullscreen",
   "sshTerminalModal.errTokenFetchFailed": "Could not get a terminal connection token. Check your network or access permissions.",
+  "sshTerminalModal.errInitialize": "The terminal could not load. Select Reconnect to try again or refresh the page.",
   "sshTerminalModal.gatewayMissing": "The SSH gateway is not configured. Ask the platform administrator to set SSH_WS_SECRET, then select Reconnect.",
   "sshTerminalModal.sessionExpired": "Your session expired. Sign in again to connect to the SSH terminal.",
   "sshTerminalModal.errTokenEmpty": "SSH WebSocket token is empty. Please check the service configuration.",

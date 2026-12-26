@@ -27,9 +27,12 @@ import { useI18n } from "@/lib/i18n/use-locale";
 import type { TerminalStatus } from "@/components/ssh-terminal-types";
 import { writeLocalStorageValue } from "@/lib/browser-storage";
 import { useBrowserStorageSnapshot } from "@/lib/hooks/use-browser-storage-snapshot";
+import { loadTerminalRuntime } from "./ssh-terminal-runtime";
 import type { SshTerminalPanelProps } from "./ssh-terminal-panel";
 
-function useTerminalSurface(serverId: string, visible: boolean) {
+const CONNECTING: SshConnectionState = { status: "connecting", message: "", retryAt: null, waitingForUser: false };
+
+function useTerminalSurface(serverId: string, visible: boolean, onFailure: () => void) {
   const termRef = useRef<HTMLDivElement>(null);
   const terminalRef = useRef<import("@xterm/xterm").Terminal | null>(null);
   const fitAddonRef = useRef<import("@xterm/addon-fit").FitAddon | null>(null);
@@ -47,6 +50,7 @@ function useTerminalSurface(serverId: string, visible: boolean) {
   const fontSizeRef = useRef(fontSize);
   /** Bumped once the terminal exists, so the connection effect can wait for it. */
   const [terminalGeneration, setTerminalGeneration] = useState(0);
+  const [attempt, setAttempt] = useState(0);
   const [selectHint, setSelectHint] = useState(false);
 
   /** Size the grid to the surface and tell the remote PTY; a no-op before the terminal exists. */
@@ -85,55 +89,26 @@ function useTerminalSurface(serverId: string, visible: boolean) {
     if (!surface) return;
 
     let disposed = false;
-    let cleanup: (() => void) | undefined;
+    // Register each teardown as soon as its resource exists. Opening or fitting
+    // xterm can fail after it has already attached elements and listeners.
+    const cleanups: Array<() => void> = [];
+    function dispose() {
+      if (disposed) return;
+      disposed = true;
+      for (const cleanup of cleanups.splice(0).reverse()) {
+        try { cleanup(); } catch { /* Keep releasing the rest of a partially opened terminal. */ }
+      }
+    }
 
     async function create() {
-      const [{ Terminal }, { FitAddon }, { SearchAddon }] = await Promise.all([
-        import("@xterm/xterm"),
-        import("@xterm/addon-fit"),
-        import("@xterm/addon-search"),
-      ]);
-      await import("@xterm/xterm/css/xterm.css");
+      const { createTerminal, FitAddon, SearchAddon } = await loadTerminalRuntime();
       if (disposed || !surface) return;
 
-      const term = new Terminal({
-        cursorBlink: true,
-        fontSize: fontSizeRef.current,
-        fontFamily: "'JetBrains Mono', 'Fira Code', 'Cascadia Code', Menlo, Monaco, 'Courier New', monospace",
-        // Plenty of history to scroll back through after long commands.
-        scrollback: 5000,
-        theme: {
-          background: "#0a0e1a",
-          foreground: "#e2e8f0",
-          cursor: "#22d3ee",
-          cursorAccent: "#0a0e1a",
-          selectionBackground: "#164e63",
-          black: "#1e293b",
-          red: "#f87171",
-          green: "#4ade80",
-          yellow: "#facc15",
-          blue: "#60a5fa",
-          magenta: "#c084fc",
-          cyan: "#22d3ee",
-          white: "#e2e8f0",
-          brightBlack: "#475569",
-          brightRed: "#fca5a5",
-          brightGreen: "#86efac",
-          brightYellow: "#fde68a",
-          brightBlue: "#93c5fd",
-          brightMagenta: "#d8b4fe",
-          brightCyan: "#67e8f9",
-          brightWhite: "#f8fafc",
-        },
-        allowProposedApi: true,
-        // While a program reports the mouse, Shift-drag selects (Windows,
-        // Linux); this gives Mac the usual Option-drag.
-        macOptionClickForcesSelection: true,
-      });
-
+      const term = createTerminal(fontSizeRef.current);
+      cleanups.push(() => surface.replaceChildren(), () => term.dispose());
       const fitAddon = new FitAddon();
-      const searchAddon = new SearchAddon();
       term.loadAddon(fitAddon);
+      const searchAddon = new SearchAddon();
       term.loadAddon(searchAddon);
       term.open(surface);
       // Key handler chain: IME forwarding runs first (mobile punctuation),
@@ -142,21 +117,17 @@ function useTerminalSurface(serverId: string, visible: boolean) {
       const copyPasteHandler = chainSshTerminalCopyPaste(term, () => true, (copied) => {
         if (!disposed) setClipboardError(!copied);
       });
-      const removeIme = installSshTerminalIme(term, copyPasteHandler);
+      cleanups.push(installSshTerminalIme(term, copyPasteHandler));
       fitAddon.fit();
 
-      terminalRef.current = term;
-      fitAddonRef.current = fitAddon;
-      searchAddonRef.current = searchAddon;
-
-      const removeTouchScroll = installSshTerminalTouchScroll(term, surface);
-      const removeContextMenuCopy = installSshTerminalContextMenuCopy(term, surface, () => {
+      cleanups.push(installSshTerminalTouchScroll(term, surface));
+      cleanups.push(installSshTerminalContextMenuCopy(term, surface, () => {
         if (!disposed) setSelectHint(true);
-      });
+      }));
 
       term.onData((data: string) => {
         // Ctrl latched in the key row turns the next typed character into its control code.
-        if (!connectionRef.current?.send(ctrlApplyRef.current(data))) return;
+        if (disposed || !connectionRef.current?.send(ctrlApplyRef.current(data))) return;
         setInputError("");
       });
 
@@ -166,38 +137,39 @@ function useTerminalSurface(serverId: string, visible: boolean) {
       // a hidden tab (0 × 0) waits for the `visible` refit instead.
       let pendingFrame = 0;
       const refitSurface = () => {
-        if (pendingFrame) return;
+        if (disposed || pendingFrame) return;
         pendingFrame = requestAnimationFrame(() => {
           pendingFrame = 0;
           if (surface.clientHeight > 0) fitTerminal();
         });
       };
       const observer = typeof ResizeObserver === "function" ? new ResizeObserver(refitSurface) : null;
-      if (observer) observer.observe(surface);
-      else window.addEventListener("resize", refitSurface);
-
-      cleanup = () => {
-        removeIme();
-        removeTouchScroll();
-        removeContextMenuCopy();
+      cleanups.push(() => {
         observer?.disconnect();
         window.removeEventListener("resize", refitSurface);
         if (pendingFrame) cancelAnimationFrame(pendingFrame);
-        try { term.dispose(); } catch {}
-        if (terminalRef.current === term) terminalRef.current = null;
+      });
+      if (observer) observer.observe(surface);
+      else window.addEventListener("resize", refitSurface);
+
+      terminalRef.current = term;
+      fitAddonRef.current = fitAddon;
+      searchAddonRef.current = searchAddon;
+      cleanups.push(() => {
+        terminalRef.current = null;
         fitAddonRef.current = null;
         searchAddonRef.current = null;
-      };
+      });
       setTerminalGeneration((generation) => generation + 1);
     }
 
-    void create();
-
-    return () => {
-      disposed = true;
-      cleanup?.();
-    };
-  }, [serverId, fitTerminal]);
+    void create().catch(() => {
+      if (disposed) return;
+      dispose();
+      onFailure();
+    });
+    return dispose;
+  }, [serverId, fitTerminal, attempt, onFailure]);
 
   useEffect(() => {
     if (!selectHint) return;
@@ -207,6 +179,7 @@ function useTerminalSurface(serverId: string, visible: boolean) {
 
   return {
     termRef, terminalRef, fitAddonRef, searchAddonRef, connectionRef, terminalGeneration,
+    retry: () => setAttempt((previous) => previous + 1),
     inputError, setInputError, clipboardError, selectHint, ctrl, fontSize,
   };
 }
@@ -218,12 +191,7 @@ export function useSshTerminalSession({
   // Switching locale must not tear down live terminals.
   const tRef = useRef(t);
   useEffect(() => { tRef.current = t; }, [t]);
-  const [connectionState, setConnectionState] = useState<SshConnectionState>({
-    status: "connecting",
-    message: "",
-    retryAt: null,
-    waitingForUser: false,
-  });
+  const [connectionState, setConnectionState] = useState(CONNECTING);
   const status: TerminalStatus = connectionState.status;
   const errorMsg = connectionState.message;
   const shortcuts = useTerminalShortcuts();
@@ -239,7 +207,12 @@ export function useSshTerminalSession({
     onStatusChange?.(status);
   }, [status, onStatusChange]);
 
-  const surface = useTerminalSurface(serverId, visible);
+  const onSurfaceFailure = useCallback(() => {
+    setConnectionState({
+      status: "error", message: tRef.current("sshTerminalModal.errInitialize"), retryAt: null, waitingForUser: true,
+    });
+  }, []);
+  const surface = useTerminalSurface(serverId, visible, onSurfaceFailure);
   const { terminalRef, fitAddonRef, connectionRef, terminalGeneration, setInputError } = surface;
 
   // One connection controller per terminal: it fetches handshake tokens,
@@ -336,7 +309,12 @@ export function useSshTerminalSession({
 
   const handleReconnect = () => {
     setInputError("");
-    connectionRef.current?.reconnect();
+    if (connectionRef.current) {
+      connectionRef.current.reconnect();
+    } else {
+      setConnectionState(CONNECTING);
+      surface.retry();
+    }
   };
 
   /** Undo modes a crashed program left on (mouse reports, hidden cursor…); local only. */
