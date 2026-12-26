@@ -4,116 +4,144 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { ENV_MEMBERS } from "./backup-archive.mjs";
-import { fileVersionDir, makeLogger, readEnvFile, stableInstallRoot } from "./backup-common.mjs";
+import { fileVersionDir, isComposeRestore, makeLogger, readEnvFile, stableInstallRoot } from "./backup-common.mjs";
+import { existing, finishJournal, identity, journalPath, temporaryNames } from "./restore-file-journal.mjs";
 
 const { log } = makeLogger("restore");
-
-async function existing(target) {
-  return fs.lstat(target).catch((error) => {
-    if (error.code === "ENOENT") return null;
-    throw error;
-  });
-}
-
-export async function applyFileOverlays(overlays) {
-  const changes = [];
-  // On a protected install, the checkout and env files belong to root but the
-  // data roots belong to the service user. Keep each target's access boundary
-  // inside the rollback window; never trust account IDs from the archive.
-  async function setMetadata(target, previous, directory) {
-    if (typeof process.getuid !== "function") return;
-    const parent = await fs.stat(path.dirname(target));
-    const owner = previous ?? parent;
-    const mode = previous ? previous.mode & (ENV_MEMBERS.includes(path.basename(target)) ? 0o640 : 0o777)
-      : directory ? parent.mode & 0o770 : null;
-    const handle = await fs.open(target, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
-    try {
-      if (process.getuid() === 0) await handle.chown(owner.uid, owner.gid);
-      if (mode !== null) await handle.chmod(mode);
-    } finally { await handle.close(); }
-  }
-  async function ensureDirectory(target) {
-    const info = await existing(target);
-    if (info?.isDirectory()) return;
-    if (info) throw new Error(`Restore target is not a directory: ${target}`);
-    await ensureDirectory(path.dirname(target));
-    await fs.mkdir(target, { mode: 0o700 });
-    changes.push({ target, directory: true });
-    await setMetadata(target, null, true);
-  }
-
-  async function copyDirectory(source, destination) {
-    await ensureDirectory(destination);
-    for (const entry of await fs.readdir(source, { withFileTypes: true })) {
-      const file = path.join(source, entry.name);
-      const target = path.join(destination, entry.name);
-      if (entry.isDirectory()) {
-        await copyDirectory(file, target);
-        continue;
-      }
-      const previous = await existing(target);
-      if (!entry.isFile() || (previous && !previous.isFile())) throw new Error(`Cannot overwrite a non-regular restore target: ${target}`);
-      let saved = null;
-      if (previous) {
-        saved = path.join(destination, `.vch-restore-${randomUUID()}`);
-        await fs.rename(target, saved);
-      }
-      changes.push({ target, saved });
-      await fs.copyFile(file, target, fs.constants.COPYFILE_EXCL);
-      await setMetadata(target, previous, false);
-    }
-  }
-
-  try {
-    for (const { source, destination } of overlays) await copyDirectory(source, destination);
-  } catch (error) {
-    const failures = [];
-    for (const { target, saved, directory } of changes.reverse()) {
-      try {
-        if (directory) await fs.rmdir(target);
-        else {
-          await fs.rm(target, { force: true });
-          if (saved) await fs.rename(saved, target);
-        }
-      } catch (rollbackError) {
-        failures.push(`${target}: ${rollbackError.message}`);
-      }
-    }
-    if (failures.length) throw new Error(`File rollback incomplete after ${error.message}: ${failures.join(", ")}`);
-    throw error;
-  }
-  for (const { saved } of changes) if (saved) await fs.unlink(saved);
-  return changes.map(({ target }) => target);
-}
 
 export function targetEnvPath(appDir) {
   return path.resolve(appDir, process.env.ENV_FILE?.trim() || ".env.local");
 }
+
 export async function pathExists(target) {
   try { await fs.access(target); return true; } catch { return false; }
 }
 
+function controlDirectory(appDir) {
+  return isComposeRestore() ? process.env.VCH_RESTORE_LOCK_DIR : stableInstallRoot(appDir);
+}
+
+async function destinations(appDir) {
+  const env = await readEnvFile(targetEnvPath(appDir));
+  return {
+    app: path.resolve(appDir), install: stableInstallRoot(appDir),
+    history: fileVersionDir({ ...process.env, ...env, APP_DIR: appDir }),
+  };
+}
+
 /**
- * Overlay the staged files onto appDir. This merges: files created after the
- * backup are kept, files in the backup overwrite their current versions.
+ * Called with the offline lock held, before reading the target key or starting a new database import.
+ * @param {string} appDir
+ * @param {{ journalDir?: string, verifyOffline?: () => Promise<void> }} options
  */
-export async function applyStagedFiles(staging, appDir) {
-  const versions = `${staging}-file-versions`;
-  const overlays = [{ source: staging, destination: appDir }];
-  const installRoot = stableInstallRoot(appDir);
-  const rootEnvDir = `${staging}-install-root-env`;
-  if (installRoot !== path.resolve(appDir) && await pathExists(path.join(rootEnvDir, ".env.local"))) {
-    overlays.push({ source: rootEnvDir, destination: installRoot });
+export async function recoverFileOverlays(appDir, { journalDir = controlDirectory(appDir), verifyOffline } = {}) {
+  const file = journalPath(journalDir);
+  const journal = await existing(file);
+  if (!journal) return;
+  if (!journal.isFile()) throw new Error("Unsafe restore journal: " + file);
+  await verifyOffline?.();
+  await finishJournal(file, await destinations(appDir));
+  log("Recovered a previous file overlay");
+}
+
+// Preserve the ownership of this installation. The archive never chooses a user or group.
+async function setMetadata(target, previous, directory, environment = false) {
+  if (typeof process.getuid !== "function") return;
+  const owner = previous ?? await fs.stat(path.dirname(target));
+  const mode = previous ? Number(previous.mode) & (environment ? 0o640 : 0o777)
+    : directory ? owner.mode & 0o770 : environment ? 0o600 : null;
+  const handle = await fs.open(target, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+  try {
+    if (process.getuid() === 0) await handle.chown(Number(owner.uid), Number(owner.gid));
+    if (mode !== null) await handle.chmod(mode);
+  } finally { await handle.close(); }
+}
+
+async function saveOriginal(target, saved, previous) {
+  try {
+    await fs.link(target, saved);
+  } catch (error) {
+    if (!["EPERM", "ENOTSUP", "EOPNOTSUPP", "EMLINK", "ENOSYS"].includes(error.code)) throw error;
+    // Some removable volumes do not implement hard links.
+    await fs.copyFile(target, saved, fs.constants.COPYFILE_EXCL);
+    await setMetadata(saved, previous, false);
   }
-  let historyTarget;
-  if (await pathExists(versions)) {
-    const envFile = (await readEnvFile(targetEnvPath(appDir))) ?? {};
-    historyTarget = fileVersionDir({ ...process.env, ...envFile, APP_DIR: appDir });
-    overlays.push({ source: versions, destination: historyTarget });
+  return identity(await existing(saved));
+}
+
+async function replaceFile(file, target, location, record) {
+  const previous = await existing(target);
+  if (previous && !previous.isFile()) throw new Error("Cannot overwrite a non-regular restore target: " + target);
+  const token = randomUUID();
+  const before = identity(previous);
+  const { staged, saved } = temporaryNames(target, token);
+  await record({ ...location, token, before });
+  await fs.copyFile(file, staged, fs.constants.COPYFILE_EXCL);
+  await setMetadata(staged, previous, false, ENV_MEMBERS.includes(path.basename(target)));
+  const backup = previous ? await saveOriginal(target, saved, previous) : null;
+  const after = identity(await existing(staged));
+  if (!after || identity(await existing(target)) !== before) throw new Error("Restore target changed: " + target);
+  await record({ token, after, saved: backup });
+  // A process death leaves the complete old file or the complete replacement at its public name.
+  await fs.rename(staged, target);
+}
+
+async function copyDirectory(source, root, area, name, record) {
+  const destination = path.join(root, name);
+  const info = await existing(destination);
+  if (info && !info.isDirectory()) throw new Error("Restore target is not a directory: " + destination);
+  if (!info) {
+    if (!name) await fs.mkdir(path.dirname(root), { recursive: true, mode: 0o700 });
+    await fs.mkdir(destination, { mode: 0o700 });
+    await record({ area, root, name, directory: identity(await existing(destination)) });
+    await setMetadata(destination, null, true);
   }
-  await applyFileOverlays(overlays);
-  if (historyTarget) {
-    log(`File history restored to ${historyTarget}`);
+
+  for (const entry of await fs.readdir(source, { withFileTypes: true })) {
+    const file = path.join(source, entry.name);
+    const member = path.join(name, entry.name);
+    if (entry.isDirectory()) {
+      await copyDirectory(file, root, area, member, record);
+    } else if (entry.isFile()) {
+      await replaceFile(file, path.join(root, member), { area, root, name: member }, record);
+    } else {
+      throw new Error("Cannot restore a non-regular file: " + file);
+    }
   }
-  log(`Files restored to ${appDir}`);
+}
+
+/** Merge files into the installation, leaving unrelated files alone. */
+export async function applyStagedFiles(staging, appDir, journalDir = controlDirectory(appDir)) {
+  const roots = await destinations(appDir);
+  const versions = staging + "-file-versions";
+  const rootEnvDir = staging + "-install-root-env";
+  const restoreHistory = await existing(versions);
+  const file = journalPath(journalDir);
+  const journal = await fs.open(file, "wx", 0o600);
+  const record = change => journal.writeFile(JSON.stringify(change) + "\n");
+  try {
+    await copyDirectory(staging, roots.app, "app", "", record);
+    if (roots.install !== roots.app && await existing(path.join(rootEnvDir, ".env.local"))) {
+      await copyDirectory(rootEnvDir, roots.install, "install", "", record);
+    }
+    if (restoreHistory) await copyDirectory(versions, roots.history, "history", "", record);
+    await record({ commit: true });
+  } catch (error) {
+    await journal.close();
+    try {
+      await finishJournal(file, roots);
+    } catch (rollbackError) {
+      throw new Error(error.message + ". " + rollbackError.message, { cause: error });
+    }
+    throw error;
+  }
+  // Publication is committed. Cleanup can be retried without skipping the database upgrade.
+  try {
+    await journal.close();
+    await finishJournal(file, roots);
+  } catch (error) {
+    console.warn("[restore] Files committed. Cleanup pending: " + error.message);
+  }
+  if (restoreHistory) log("File history restored to " + roots.history);
+  log("Files restored to " + appDir);
 }

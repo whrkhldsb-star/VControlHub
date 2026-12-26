@@ -51,6 +51,7 @@ import {
 import {
   applicationSchema,
   findBinary,
+  isComposeRestore,
   parseEnvFile,
   makeLogger,
   pgConnection,
@@ -68,7 +69,7 @@ import { restoreDumpChecks, triggerFunctions } from "./lib/dump-filter.mjs";
 import { psqlSupportsRestrict } from "./lib/dump-lines.mjs";
 import { acquireRestoreLock } from "./lib/restore-lock.mjs";
 
-import { applyStagedFiles, pathExists, targetEnvPath } from "./lib/restore-file-overlay.mjs";
+import { applyStagedFiles, pathExists, recoverFileOverlays, targetEnvPath } from "./lib/restore-file-overlay.mjs";
 
 const { log } = makeLogger("restore");
 function fail(message) { throw new Error(message); }
@@ -571,8 +572,6 @@ async function upgradeRestoredDatabase({ childEnv, appDir, appUser }) {
   }
 }
 
-const isComposeRestore = () => process.env.VCONTROLHUB_DEPLOY_MODE?.toLowerCase() === "compose";
-
 // flock operates on the inherited open file description. The parent retains
 // the descriptor until the restore ends; SIGKILL/container exit releases it.
 // Never unlink the inode: every recovery container must lock the same file.
@@ -610,6 +609,9 @@ async function main() {
   }
   const startedAt = new Date().toISOString();
   try {
+    await recoverFileOverlays(targetDir, {
+      verifyOffline: async () => assertNoOtherDatabaseClients(await prepareDatabaseRestore(targetDir)),
+    });
     await runRestore(component, archive, componentArg, targetDir);
     await appendRestoreHistory(archive, { component, which: componentArg ?? null, status: "COMPLETED", startedAt });
   } catch (error) {

@@ -6,6 +6,7 @@ import path from "node:path";
 /** Not imported: Next's trace of the app would follow tmpdir() and homedir() into the folders of the building host. */
 export const runtimeOs = () => process.getBuiltinModule("node:os");
 export const IS_WINDOWS = process.platform === "win32";
+export const isComposeRestore = () => process.env.VCONTROLHUB_DEPLOY_MODE?.toLowerCase() === "compose";
 
 /** Unit names rendered by the systemd installer, shared with the offline runbook. */
 export function restoreServiceUnits(prefix = "vcontrolhub") {
