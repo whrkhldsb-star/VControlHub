@@ -37,6 +37,46 @@ function periodToSince(periodRaw: unknown): { since: Date; period: string } {
   return { since: new Date(now - 24 * 3600_000), period: "today" };
 }
 
+async function searchHostedKnowledge(
+  params: Record<string, unknown>,
+  scope: NonNullable<TeamScope>,
+  budget?: KnowledgeBudget,
+): Promise<SafeActionResult> {
+  const query = typeof params.query === "string" ? params.query : "";
+  const knowledgeBaseId =
+    typeof params.knowledgeBaseId === "string" ? params.knowledgeBaseId : undefined;
+  const limitRaw = params.limit;
+  const limit =
+    typeof limitRaw === "number"
+      ? limitRaw
+      : typeof limitRaw === "string"
+        ? Number(limitRaw)
+        : 5;
+  const { searchKnowledge } = await import("./knowledge");
+  const hits = await searchKnowledge({
+    query,
+    budget,
+    knowledgeBaseId,
+    limit: Number.isFinite(limit) ? Math.max(1, Math.min(8, Math.trunc(limit))) : 5,
+    session: scope,
+  });
+  return {
+    success: true,
+    data: {
+      hits: hits.map((h) => ({
+        // Recorded so a replay of this result can re-check that the viewer may still read the knowledge base.
+        knowledgeBaseId: h.knowledgeBaseId,
+        knowledgeBase: h.knowledgeBaseName,
+        document: h.documentTitle,
+        chunkIndex: h.chunkIndex,
+        score: h.score,
+        excerpt: Array.from(h.content).slice(0, 1200).join(""),
+      })),
+      count: hits.length,
+    },
+  };
+}
+
 /**
  * Handle a serverless query action. Returns null when the actionType is not
  * one of the serverless queries (caller falls through to SSH execution).
@@ -49,39 +89,7 @@ export async function executeServerlessQuery(
 ): Promise<SafeActionResult | null> {
   if (action.actionType === "search_knowledge") {
     if (!scope) return scopeRequired(locale);
-    const query = typeof action.params.query === "string" ? action.params.query : "";
-    const knowledgeBaseId =
-      typeof action.params.knowledgeBaseId === "string" ? action.params.knowledgeBaseId : undefined;
-    const limitRaw = action.params.limit;
-    const limit =
-      typeof limitRaw === "number"
-        ? limitRaw
-        : typeof limitRaw === "string"
-          ? Number(limitRaw)
-          : 5;
-    const { searchKnowledge } = await import("./knowledge");
-    const hits = await searchKnowledge({
-      query,
-      budget,
-      knowledgeBaseId,
-      limit: Number.isFinite(limit) ? Math.max(1, Math.min(8, Math.trunc(limit))) : 5,
-      session: scope,
-    });
-    return {
-      success: true,
-      data: {
-        hits: hits.map((h) => ({
-          // Recorded so a replay of this result can re-check that the viewer may still read the knowledge base.
-          knowledgeBaseId: h.knowledgeBaseId,
-          knowledgeBase: h.knowledgeBaseName,
-          document: h.documentTitle,
-          chunkIndex: h.chunkIndex,
-          score: h.score,
-          excerpt: Array.from(h.content).slice(0, 1200).join(""),
-        })),
-        count: hits.length,
-      },
-    };
+    return searchHostedKnowledge(action.params, scope, budget);
   }
 
   if (action.actionType === "list_servers") {

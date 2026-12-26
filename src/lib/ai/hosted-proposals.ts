@@ -57,7 +57,7 @@ const FROZEN_TASK_SELECT = {
 
 // ── 创建托管操作记录 ──────────────────────────────────────
 
-export async function createHostedAction(input: {
+type HostedActionInput = {
   conversationId: string;
   messageId: string;
   userMessageId?: string;
@@ -69,11 +69,10 @@ export async function createHostedAction(input: {
   revalidate?: () => Promise<void>;
   signal?: AbortSignal;
   session: HostedActionSession;
-}) {
-  const { conversationId, messageId, tool, userId, session } = input;
-  input.signal?.throwIfAborted();
-  const missing = missingHostedPermission(session, tool.actionType);
-  if (missing) throw markNonDisclosingError(new ForbiddenError(t("backend.ai.permissionDenied.required", { permission: missing })));
+};
+
+async function prepareHostedProposal(input: HostedActionInput) {
+  const { tool, session } = input;
   // The tool as the model called it: two tools can share an action type (modify_config / patch_config), and each
   // is checked against its own parameters.
   const definition = HOSTED_TOOLS.find((entry) => entry.name === tool.name && entry.kind !== "page_only") ??
@@ -192,6 +191,17 @@ export async function createHostedAction(input: {
       ...(prepared.patchAfterSha256 ? { patchAfterSha256: prepared.patchAfterSha256 } : {}),
     };
   }
+  return { callArgs, automation, playbookProposal, serverId, resolvedServer, multiTargets, teamId, snapshot, params };
+}
+
+export async function createHostedAction(input: HostedActionInput) {
+  const { conversationId, messageId, tool, userId, session } = input;
+  input.signal?.throwIfAborted();
+  const missing = missingHostedPermission(session, tool.actionType);
+  if (missing) throw markNonDisclosingError(new ForbiddenError(t("backend.ai.permissionDenied.required", { permission: missing })));
+  const proposal = await prepareHostedProposal(input);
+  const { callArgs, automation, playbookProposal, serverId, resolvedServer, multiTargets, teamId, snapshot } = proposal;
+  let { params } = proposal;
   let effectiveRisk: CommandRiskLevel = tool.riskLevel;
   let riskReasons: string[] = [];
   let denylisted = false;

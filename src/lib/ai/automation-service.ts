@@ -96,12 +96,7 @@ function validateBuiltinVariables(
   }
 }
 
-export async function materializeAutomationProposal(
-  raw: Record<string, unknown>,
-  actor: HostedActionSession,
-  confirmedTeamId?: string | null,
-) {
-  const t = await serviceT();
+function validateAutomationProposal(raw: Record<string, unknown>, actor: HostedActionSession, t: Awaited<ReturnType<typeof serviceT>>) {
   const parsedRaw = automationProposalSchema.safeParse(raw);
   if (!parsedRaw.success) throw markNonDisclosingError(parsedRaw.error);
   const input = parsedRaw.data;
@@ -109,19 +104,27 @@ export async function materializeAutomationProposal(
   if (!input.templateId && !input.templateName && !input.command) throw markNonDisclosingError(new ValidationError(t("backend.ai.automationTemplateOrCommandRequired")));
   if (input.executionMode === "once" && !input.runAt) throw markNonDisclosingError(new ValidationError(t("backend.ai.automationRunAtRequired")));
   if (input.executionMode === "daily" && !input.dailyTime) throw markNonDisclosingError(new ValidationError(t("backend.ai.automationDailyTimeRequired")));
-  const session = { ...actor, currentTeamId: actor.currentTeamId ?? null };
   if (!sessionHasPermission(actor, "command:create")) {
     throw markNonDisclosingError(new ForbiddenError(t("backend.ai.missingPermissionCommandCreate")));
   }
   if (!sessionHasPermission(actor, "server:ssh")) {
     throw markNonDisclosingError(new ForbiddenError(t("backend.ai.missingPermissionServerSsh")));
   }
-  if (input.approvalMode === "approve_once" && !sessionHasPermission(actor, "command:approve")) {
+  if (input.approvalMode === "approve_once" &&
+      (!sessionHasPermission(actor, "command:approve") || !sessionHasPermission(actor, "command:execute"))) {
     throw markNonDisclosingError(new ForbiddenError(t("backend.ai.automationUnattendedRequiresApprove")));
   }
-  if (input.approvalMode === "approve_once" && !sessionHasPermission(actor, "command:execute")) {
-    throw markNonDisclosingError(new ForbiddenError(t("backend.ai.automationUnattendedRequiresApprove")));
-  }
+  return input;
+}
+
+export async function materializeAutomationProposal(
+  raw: Record<string, unknown>,
+  actor: HostedActionSession,
+  confirmedTeamId?: string | null,
+) {
+  const t = await serviceT();
+  const input = validateAutomationProposal(raw, actor, t);
+  const session = { ...actor, currentTeamId: actor.currentTeamId ?? null };
 
   // Fixed here, as an absolute instant, so the plan that is confirmed and the task that is created agree.
   let runAt: string | undefined;

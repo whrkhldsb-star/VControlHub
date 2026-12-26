@@ -121,6 +121,78 @@ async function noteRollback(tx: Prisma.TransactionClient, conversationId: string
   await tx.aiMessage.updateMany({ where, data: { content: JSON.stringify({ ...storedRecord(reply.content), rolledBack: { at: at.toISOString(), restoredSha256: rollback.restoredSha256 } }) } });
 }
 
+async function loadProjectableCommand(commandRequestId: string) {
+  const command = await prisma.commandRequest.findUnique({
+    where: { id: commandRequestId },
+    select: {
+      id: true,
+      status: true,
+      command: true,
+      teamId: true,
+      requesterId: true,
+      idempotencyKey: true,
+      riskReasons: true,
+      canaryFirst: true,
+      maxConcurrency: true,
+      stopOnFailure: true,
+      haltReason: true,
+      haltedAt: true,
+      approvals: {
+        orderBy: { createdAt: "desc" },
+        take: 1,
+        select: { approved: true, comment: true },
+      },
+    },
+  });
+  if (!command) return null;
+
+  const mappedStatus = mapTerminalStatus(command.status);
+  if (!mappedStatus) return null;
+
+  // Locate linked AiHostedAction FIRST with a lightweight query so ordinary non-AI
+  // commands never load commandTarget stdout/stderr a second time. Every hand-off links its card in the
+  // transaction that files the request.
+  const action = await prisma.aiHostedAction.findFirst({
+    where: { commandRequestId: command.id, teamId: command.teamId },
+    select: {
+      id: true,
+      conversationId: true,
+      toolCallId: true,
+      requesterId: true,
+      teamId: true,
+      status: true,
+      riskReasons: true,
+      commandRequestId: true,
+      completedAt: true,
+      actionType: true,
+      params: true,
+      createdAt: true,
+    },
+  });
+  if (!action) return null;
+  // Never overwrite a card that is already terminal with its final result projected.
+  if (!NON_TERMINAL_ACTION_STATUSES.includes(action.status)) return null;
+
+  const commandTargets = await prisma.commandTarget.findMany({
+    where: { commandRequestId: command.id },
+    orderBy: [{ dispatchOrder: "asc" }, { id: "asc" }],
+    select: {
+      id: true,
+      serverId: true,
+      status: true,
+      exitCode: true,
+      stdout: true,
+      stderr: true,
+      finishedAt: true,
+      outcomeUnknown: true,
+      dispatchOrder: true,
+      skipReason: true,
+      server: { select: { id: true, name: true, host: true, teamId: true } },
+    },
+  });
+  return { command, action, mappedStatus, commandTargets };
+}
+
 /**
  * Project a terminal CommandRequest outcome back onto its linked AiHostedAction
  * and tool AiMessage. Idempotent and forward-only: never overwrites an already
@@ -128,74 +200,9 @@ async function noteRollback(tx: Prisma.TransactionClient, conversationId: string
  */
 export async function projectCommandOutcomeToHostedAction(commandRequestId: string): Promise<boolean> {
   try {
-    const command = await prisma.commandRequest.findUnique({
-      where: { id: commandRequestId },
-      select: {
-        id: true,
-        status: true,
-        command: true,
-        teamId: true,
-        requesterId: true,
-        idempotencyKey: true,
-        riskReasons: true,
-        canaryFirst: true,
-        maxConcurrency: true,
-        stopOnFailure: true,
-        haltReason: true,
-        haltedAt: true,
-        approvals: {
-          orderBy: { createdAt: "desc" },
-          take: 1,
-          select: { approved: true, comment: true },
-        },
-      },
-    });
-    if (!command) return false;
-
-    const mappedStatus = mapTerminalStatus(command.status);
-    if (!mappedStatus) return false;
-
-    // Locate linked AiHostedAction FIRST with a lightweight query so ordinary non-AI
-    // commands never load commandTarget stdout/stderr a second time. Every hand-off links its card in the
-    // transaction that files the request.
-    const action = await prisma.aiHostedAction.findFirst({
-      where: { commandRequestId: command.id, teamId: command.teamId },
-      select: {
-        id: true,
-        conversationId: true,
-        toolCallId: true,
-        requesterId: true,
-        teamId: true,
-        status: true,
-        riskReasons: true,
-        commandRequestId: true,
-        completedAt: true,
-        actionType: true,
-        params: true,
-        createdAt: true,
-      },
-    });
-    if (!action) return false;
-    // Never overwrite a card that is already terminal with its final result projected.
-    if (!NON_TERMINAL_ACTION_STATUSES.includes(action.status)) return false;
-
-    const commandTargets = await prisma.commandTarget.findMany({
-      where: { commandRequestId: command.id },
-      orderBy: [{ dispatchOrder: "asc" }, { id: "asc" }],
-      select: {
-        id: true,
-        serverId: true,
-        status: true,
-        exitCode: true,
-        stdout: true,
-        stderr: true,
-        finishedAt: true,
-        outcomeUnknown: true,
-        dispatchOrder: true,
-        skipReason: true,
-        server: { select: { id: true, name: true, host: true, teamId: true } },
-      },
-    });
+    const projection = await loadProjectableCommand(commandRequestId);
+    if (!projection) return false;
+    const { command, action, mappedStatus, commandTargets } = projection;
 
     // Re-check live requester authorization and sensitive-path policy before exposing output to the model.
     const combinedRiskReasons = [
