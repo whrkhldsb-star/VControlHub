@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { installDirectSession } from "./helpers/direct-session";
 import { startScriptedSshServer } from "./helpers/scripted-ssh-server";
 import { GuacParser, instruction } from "../src/lib/rdp/protocol";
@@ -54,6 +54,17 @@ async function recordSshInput(page: Page) {
     return terminalInput;
 }
 
+async function expectMatchingConnectionControls(container: Locator) {
+  const rdp = container.locator('[data-server-connection="rdp"]');
+  const ssh = container.locator('[data-server-connection="ssh"]');
+  await expect(rdp).toBeVisible();
+  await expect(ssh).toBeVisible();
+  const rdpBox = await rdp.boundingBox();
+  const sshBox = await ssh.boundingBox();
+  expect(rdpBox!.height).toBe(sshBox!.height);
+  expect(rdpBox!.width).toBe(sshBox!.width);
+}
+
 test("Linux/Windows connection control dimensions and SSH keyboard input", async ({ page, prefix }, testInfo) => {
     test.setTimeout(90_000);
     const terminalInput = await recordSshInput(page);
@@ -62,25 +73,17 @@ test("Linux/Windows connection control dimensions and SSH keyboard input", async
     await expect(cards).toHaveCount(2);
     for (const width of [390, 1440]) {
       await page.setViewportSize({ width, height: 900 });
-      const rdp = cards.locator('[data-server-connection="rdp"]');
-      const ssh = cards.locator('[data-server-connection="ssh"]');
-      await expect(rdp).toBeVisible();
-      await expect(ssh).toBeVisible();
-      const a = await rdp.boundingBox(), b = await ssh.boundingBox();
-      expect(a!.height).toBe(b!.height);
-      expect(a!.width).toBe(b!.width);
+      await expectMatchingConnectionControls(cards);
       await page.screenshot({ path: testInfo.outputPath(`connection-controls-${width}.png`) });
     }
     const windows = cards.filter({ hasText: prefix + "WINDOWS" });
     await windows.getByRole("button", { name: /查看详情|View details/i }).click();
     const dialog = page.getByRole("dialog", { name: prefix + "WINDOWS" });
-    const rdp = dialog.locator('[data-server-connection="rdp"]');
-    const ssh = dialog.locator('[data-server-connection="ssh"]');
-    await expect(rdp).toBeVisible();
-    await expect(ssh).toBeVisible();
-    const a = await rdp.boundingBox(), b = await ssh.boundingBox();
-    expect(a!.height).toBe(b!.height);
-    expect(a!.width).toBe(b!.width);
+    // The dialog scales in. Measuring on different animation frames gives identical buttons different sizes.
+    await dialog.evaluate(async panel => {
+      await Promise.all(panel.getAnimations().map(animation => animation.finished));
+    });
+    await expectMatchingConnectionControls(dialog);
     await page.keyboard.press("Escape");
 
     await cards.filter({ hasText: prefix + "LINUX" }).locator('[data-server-connection="ssh"]').click();
