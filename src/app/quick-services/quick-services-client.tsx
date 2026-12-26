@@ -30,16 +30,7 @@ import { IconBadgeCheck, IconBlocks, IconGlobe, IconShield } from "@/components/
 /** A failed install a notification pointed at (`?failed=<slug>&task=job:<id>`). */
 export type FailedInstallLink = { slug: string; taskId: string | null };
 
-export function QuickServicesClient({
-  requestedServer,
-  reveal,
-  canManage,
-  canManageHubHost,
-  canReadServers: propsCanReadServers = true,
-  canReadTasks = true,
-  failedInstall = null,
-  jobStateReader: providedReader,
-}: {
+type QuickServicesProps = {
   requestedServer?: string;
   reveal?: { token: string; slug: string } | null;
   canManage: boolean;
@@ -51,7 +42,16 @@ export function QuickServicesClient({
   failedInstall?: FailedInstallLink | null;
   /** Reads where queued jobs stand; the default reader uses the active customer. */
   jobStateReader?: UseQuickServiceActionsInput["fetchJobStates"];
-}) {
+};
+
+function useQuickServicesPage({
+  requestedServer,
+  canManageHubHost,
+  canReadServers: propsCanReadServers = true,
+  canReadTasks = true,
+  failedInstall = null,
+  jobStateReader: providedReader,
+}: QuickServicesProps) {
   const { t, locale } = useI18n();
   const sourceDraft = useSourceDraft();
   const categoryLabels = buildCategoryLabels(t);
@@ -135,6 +135,161 @@ export function QuickServicesClient({
   }, [catalog, remoteCatalog, search, tab, pendingJobs]);
   const failedName = failure ? ([...catalog, ...remoteCatalog].find((item) => item.slug === failure.slug)?.name ?? failure.slug) : "";
   const categoryCounts = Object.fromEntries(CATEGORY_ORDER.map((category) => [category, grouped[category]?.length ?? 0]));
+  const blocked = dockerStatus?.available === false;
+
+  return {
+    t, sourceDraft, categoryLabels, sources, usedPorts, dockerStatus, servers,
+    selectedServerId, setSelectedServerId, loading, error, sourcesError, hostName, fetchCatalog,
+    fetchSources, dockerHref, tab, search, setSearch, categoryFilter, setCategoryFilter, selectTab,
+    actions, setNotice, failure, dialogs, installedOn, setInstalledOn, selectedTargetLabel,
+    openInstallDialog, requestUpdate, requestUninstall, requestDeleteSource, manageInstalled,
+    quickServiceAccessHost, quickServiceAccessProtocol, pendingJobs, installed, localAvailable,
+    remoteAvailable, summary, grouped, recommendedItems, runningItems, errorItems, failedName,
+    categoryCounts, blocked, canReadTasks, canManageHubHost,
+  };
+}
+
+function ServiceCatalog({ catalog }: { catalog: ReturnType<typeof useQuickServicesPage> }) {
+  const {
+    t, sourceDraft, categoryLabels, sources, dockerHref, tab, search, setSearch, categoryFilter,
+    setCategoryFilter, selectTab, actions, openInstallDialog, requestUpdate, requestUninstall,
+    requestDeleteSource, manageInstalled, quickServiceAccessHost, quickServiceAccessProtocol,
+    pendingJobs, installed, localAvailable, remoteAvailable, grouped, recommendedItems,
+    categoryCounts, blocked, canReadTasks, canManageHubHost,
+  } = catalog;
+  const renderServiceCard = (item: CatalogItem, cardTab: Tab, keyPrefix = "") => {
+    const pendingJob = pendingJobs.find((job) => job.slug === item.slug);
+    return (
+      <ServiceCard
+        key={`${keyPrefix}${item.slug}`}
+        item={item}
+        tab={cardTab === "community" ? "store" : cardTab}
+        busy={actions.isBusy(item.slug)}
+        installBlocked={blocked}
+        pendingTaskHref={pendingJob && canReadTasks ? operationTaskHref(pendingJob.taskId) : undefined}
+        onInstall={() => openInstallDialog(item)}
+        onStart={() => actions.doAction(item.slug, "start", item.name)}
+        onStop={() => actions.doAction(item.slug, "stop", item.name)}
+        onUpdate={() => requestUpdate(item)}
+        onSync={() => actions.doAction(item.slug, "sync", item.name)}
+        onUninstall={() => requestUninstall(item)}
+        onResetCredentials={() => void actions.doAction(item.slug, "reset_credentials", item.name)}
+        onManage={() => manageInstalled(item)}
+        dockerHref={dockerHref}
+        accessHost={quickServiceAccessHost}
+        accessProtocol={quickServiceAccessProtocol}
+      />
+    );
+  };
+
+  return (
+    <>
+      <Toolbar className="flex-col items-stretch gap-3 sm:flex-row sm:items-end">
+        <div className="min-w-0 flex-1 space-y-1.5">
+          <label htmlFor="quick-service-search" className="ui-label block">
+            {t("qsPage.searchLabel")}
+          </label>
+          <div className="relative">
+            <input
+              id="quick-service-search"
+              type="search"
+              data-input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={t("qsPage.searchPlaceholder")}
+              className={`${UI_INPUT} pr-9`}
+            />
+            {search ? (
+              <button type="button" aria-label={t("common.clear")} title={t("common.clear")} onClick={() => setSearch("")} className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)]">
+                <X size={16} aria-hidden />
+              </button>
+            ) : null}
+          </div>
+        </div>
+        {tab !== "sources" ? (
+          <label className="ui-label space-y-1.5">
+            <span className="block">{t("qsPage.categoryFilter")}</span>
+            <select value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)} className={`${UI_INPUT} min-w-40`}>
+              <option value="all">{t("qsPage.categoryAll")}</option>
+              {CATEGORY_ORDER.filter((category) => (categoryCounts[category] ?? 0) > 0).map((category) => (
+                <option key={category} value={category}>{categoryLabels[category]} ({categoryCounts[category]})</option>
+              ))}
+            </select>
+          </label>
+        ) : null}
+      </Toolbar>
+
+      {tab ==="store" && !search && recommendedItems.length > 0 && (
+        <section className="space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h2 className="ui-title-section">{t("qsPage.recommendedHeader")}</h2>
+              <p className="mt-1 text-xs text-[var(--text-muted)]">{t("qsPage.recommendedSubheader")}</p>
+            </div>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {recommendedItems.map((item) => renderServiceCard(item, "store", "recommended-"))}
+          </div>
+        </section>
+      )}
+
+      {/* Sources management tab */}
+      {canManageHubHost && tab === "sources" && (
+        <SourcesPanel
+          draft={sourceDraft} sources={sources}
+          actions={{
+            doSync: actions.doSync,
+            doToggleSource: actions.doToggleSource,
+            doAddSource: actions.doAddSource,
+            syncing: actions.syncing,
+          }}
+          onRequestDeleteSource={requestDeleteSource}
+        />
+      )}
+
+      {/* Store / Community / Installed content */}
+      {tab !=="sources" && CATEGORY_ORDER.filter((cat) => categoryFilter === "all" || categoryFilter === cat).map((cat) => {
+        const items = grouped[cat]!;
+        if (items.length === 0) return null;
+        return (
+          <div key={cat} className="space-y-3">
+            <h2 className="ui-title-section">{categoryLabels[cat] ?? cat}</h2>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {items.map((item) => renderServiceCard(item, tab))}
+            </div>
+          </div>
+        );
+      })}
+
+      {tab ==="installed" && installed.length === 0 && (
+        <EmptyState icon={<IconBlocks />} variant="boxed" action={<ActionButton onClick={() => { setSearch(""); selectTab("store"); }}>{t("qsPage.browseCatalog")}</ActionButton>}>
+          {t("qsPage.emptyInstalled")}
+        </EmptyState>
+      )}
+      {tab ==="store" && localAvailable.length === 0 && (
+        <EmptyState icon={<IconBadgeCheck />} variant="boxed">
+          {t("qsPage.emptyStore")}
+        </EmptyState>
+      )}
+      {tab ==="community" && remoteAvailable.length === 0 && (
+        <EmptyState icon={<IconGlobe size={20} />} variant="boxed">
+          {sources.some((s) => s.enabled) ? t("qsPage.emptyCommunityAllInstalled") : t("qsPage.emptyCommunityHint")}
+        </EmptyState>
+      )}
+    </>
+  );
+}
+
+export function QuickServicesClient(props: QuickServicesProps) {
+  const { reveal, requestedServer, canManage } = props;
+  const catalog = useQuickServicesPage(props);
+  const {
+    t, sources, usedPorts, dockerStatus, servers, selectedServerId, setSelectedServerId,
+    loading, error, sourcesError, hostName, fetchCatalog, fetchSources, dockerHref, tab, selectTab,
+    setNotice, failure, dialogs, installedOn, setInstalledOn, selectedTargetLabel,
+    quickServiceAccessHost, quickServiceAccessProtocol, installed, localAvailable, remoteAvailable,
+    summary, runningItems, errorItems, failedName, blocked, canReadTasks, canManageHubHost,
+  } = catalog;
 
   const targetSelect = (
     <select
@@ -186,7 +341,6 @@ export function QuickServicesClient({
     path: item.path,
   });
   const accessHostLabel = quickServiceAccessHost || hostName || t("qsPage.currentHost");
-  const blocked = dockerStatus?.available === false;
   const staleSources = sources.filter((source) => source.enabled && source.lastSyncStatus !=="success");
   const lastSyncedSource = sources
     .filter((source) => source.lastSyncAt)
@@ -196,30 +350,6 @@ export function QuickServicesClient({
     : runningItems.length > 0
       ? { label: t("qsPage.manageRunningServices"), tab:"installed" as Tab, tone:"success" }
       : { label: t(blocked ? "qsPage.browseCatalog" : "qsPage.installRecommendedServices"), tab:"store" as Tab, tone:"accent" };
-  const renderServiceCard = (item: CatalogItem, cardTab: Tab, keyPrefix = "") => {
-    const pendingJob = pendingJobs.find((job) => job.slug === item.slug);
-    return (
-      <ServiceCard
-        key={`${keyPrefix}${item.slug}`}
-        item={item}
-        tab={cardTab === "community" ? "store" : cardTab}
-        busy={actions.isBusy(item.slug)}
-        installBlocked={blocked}
-        pendingTaskHref={pendingJob && canReadTasks ? operationTaskHref(pendingJob.taskId) : undefined}
-        onInstall={() => openInstallDialog(item)}
-        onStart={() => actions.doAction(item.slug, "start", item.name)}
-        onStop={() => actions.doAction(item.slug, "stop", item.name)}
-        onUpdate={() => requestUpdate(item)}
-        onSync={() => actions.doAction(item.slug, "sync", item.name)}
-        onUninstall={() => requestUninstall(item)}
-        onResetCredentials={() => void actions.doAction(item.slug, "reset_credentials", item.name)}
-        onManage={() => manageInstalled(item)}
-        dockerHref={dockerHref}
-        accessHost={quickServiceAccessHost}
-        accessProtocol={quickServiceAccessProtocol}
-      />
-    );
-  };
 
   return withReveal(
     <div className="space-y-6">
@@ -239,7 +369,7 @@ export function QuickServicesClient({
       ) : null}
       {installedOn === selectedServerId && dockerHref && <Notice tone="success" onDismiss={() => setInstalledOn(null)} dismissLabel={t("common.close")}><ButtonLink href={dockerHref}>{t("qsPage.inspectContainers")}</ButtonLink></Notice>}
       {sourcesError ? <Notice tone="danger" action={{ label: t("common.retry"), onClick: () => void fetchSources() }}>{sourcesError}</Notice> : null}
-      {blocked ? (
+      {blocked && dockerStatus ? (
         <div id="docker-status" className="scroll-mt-24">
           <Notice tone="warning" title={t("qsPage.dockerNotReadyTitle")}>
             <p>{dockerStatus.message}</p>
@@ -340,98 +470,7 @@ export function QuickServicesClient({
         </Disclosure>}
       </section>
 
-      <Toolbar className="flex-col items-stretch gap-3 sm:flex-row sm:items-end">
-        <div className="min-w-0 flex-1 space-y-1.5">
-          <label htmlFor="quick-service-search" className="ui-label block">
-            {t("qsPage.searchLabel")}
-          </label>
-          <div className="relative">
-            <input
-              id="quick-service-search"
-              type="search"
-              data-input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={t("qsPage.searchPlaceholder")}
-              className={`${UI_INPUT} pr-9`}
-            />
-            {search ? (
-              <button type="button" aria-label={t("common.clear")} title={t("common.clear")} onClick={() => setSearch("")} className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)]">
-                <X size={16} aria-hidden />
-              </button>
-            ) : null}
-          </div>
-        </div>
-        {tab !== "sources" ? (
-          <label className="ui-label space-y-1.5">
-            <span className="block">{t("qsPage.categoryFilter")}</span>
-            <select value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)} className={`${UI_INPUT} min-w-40`}>
-              <option value="all">{t("qsPage.categoryAll")}</option>
-              {CATEGORY_ORDER.filter((category) => (categoryCounts[category] ?? 0) > 0).map((category) => (
-                <option key={category} value={category}>{categoryLabels[category]} ({categoryCounts[category]})</option>
-              ))}
-            </select>
-          </label>
-        ) : null}
-      </Toolbar>
-
-      {tab ==="store" && !search && recommendedItems.length > 0 && (
-        <section className="space-y-3">
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <h2 className="ui-title-section">{t("qsPage.recommendedHeader")}</h2>
-              <p className="mt-1 text-xs text-[var(--text-muted)]">{t("qsPage.recommendedSubheader")}</p>
-            </div>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {recommendedItems.map((item) => renderServiceCard(item, "store", "recommended-"))}
-          </div>
-        </section>
-      )}
-
-      {/* Sources management tab */}
-      {canManageHubHost && tab === "sources" && (
-        <SourcesPanel
-          draft={sourceDraft} sources={sources}
-          actions={{
-            doSync: actions.doSync,
-            doToggleSource: actions.doToggleSource,
-            doAddSource: actions.doAddSource,
-            syncing: actions.syncing,
-          }}
-          onRequestDeleteSource={requestDeleteSource}
-        />
-      )}
-
-      {/* Store / Community / Installed content */}
-      {tab !=="sources" && CATEGORY_ORDER.filter((cat) => categoryFilter === "all" || categoryFilter === cat).map((cat) => {
-        const items = grouped[cat]!;
-        if (items.length === 0) return null;
-        return (
-          <div key={cat} className="space-y-3">
-            <h2 className="ui-title-section">{categoryLabels[cat] ?? cat}</h2>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {items.map((item) => renderServiceCard(item, tab))}
-            </div>
-          </div>
-        );
-      })}
-
-      {tab ==="installed" && installed.length === 0 && (
-        <EmptyState icon={<IconBlocks />} variant="boxed" action={<ActionButton onClick={() => { setSearch(""); selectTab("store"); }}>{t("qsPage.browseCatalog")}</ActionButton>}>
-          {t("qsPage.emptyInstalled")}
-        </EmptyState>
-      )}
-      {tab ==="store" && localAvailable.length === 0 && (
-        <EmptyState icon={<IconBadgeCheck />} variant="boxed">
-          {t("qsPage.emptyStore")}
-        </EmptyState>
-      )}
-      {tab ==="community" && remoteAvailable.length === 0 && (
-        <EmptyState icon={<IconGlobe size={20} />} variant="boxed">
-          {sources.some((s) => s.enabled) ? t("qsPage.emptyCommunityAllInstalled") : t("qsPage.emptyCommunityHint")}
-        </EmptyState>
-      )}
+      <ServiceCatalog catalog={catalog} />
 
       {dialogs}
     </div>

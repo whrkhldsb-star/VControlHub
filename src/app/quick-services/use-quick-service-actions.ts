@@ -37,48 +37,14 @@ function queuedJob(data: QuickServiceActionResult): { jobId: string; taskId: str
   return { jobId, taskId: data.taskId ?? `job:${jobId}` };
 }
 
-/**
- * Action handlers + transient UI state for the Quick Services page.
- *
- * Centralises the install / lifecycle / source CRUD flow that previously
- * lived inline in quick-services-client.tsx. The component still owns
- * catalog data, form state and dialog state; this hook owns everything
- * that talks to `/api/quick-services` and `/api/app-sources` and the
- * "current action in flight" indicators (`isBusy`, `syncing`).
- *
- * Results are said in a toast (`showMessage`). They used to be a notice at
- * the top of the page that went away after four seconds: with the cards and
- * the sources tab further down, a failed stop, update or uninstall — and its
- * reason — never came into view.
- *
- * A queued job is followed until it finishes (`pendingJobs`): the catalog used to be refreshed 1.5, 4 and 8
- * seconds after queueing and never again, so a job the worker picked up later left the card as it was, and a
- * failed install went back to "available" without a word. The card stays busy meanwhile, and the end of the
- * job is said — a failure with its reason and a link to the task.
- */
-export function useQuickServiceActions({
-  fetchCatalog,
-  fetchSources,
-  selectedServerId = "",
-  canReadTasks = true,
-  fetchJobStates,
-}: UseQuickServiceActionsInput): UseQuickServiceActionsResult {
+function useServiceJobs(
+  { fetchCatalog, selectedServerId = "", fetchJobStates }: UseQuickServiceActionsInput,
+  showMessage: UseQuickServiceActionsResult["showMessage"],
+) {
   const { t } = useI18n();
   const router = useRouter();
-  const { addToast } = useToast();
-  const [busySlugs, setBusySlugs] = useState<string[]>([]);
-  const busyRef = useRef(new Set<string>());
-  const [syncing, setSyncing] = useState<string | null>(null);
   const [trackedJobs, setTrackedJobs] = useState<QuickServiceTrackedJob[]>([]);
   const trackedRef = useRef(new Map<string, QuickServiceTrackedJob>());
-
-  const showMessage = useCallback((msg: QuickServiceMessage) => {
-    addToast(msg.type === "ok" ? "success" : msg.type === "info" ? "info" : "error", msg.text, {
-      // A failure carries its reason (a Docker error can be long): time to read it.
-      duration: msg.type === "err" ? 10_000 : undefined,
-      action: canReadTasks && msg.taskId ? { label: t("qsPage.viewTaskCenter"), href: operationTaskHref(msg.taskId) } : undefined,
-    });
-  }, [addToast, canReadTasks, t]);
 
   const actionLabel = useCallback((action: string) => labelOr(t, `qsActions.jobAction.${action}`, t("qsActions.jobAction.other")), [t]);
 
@@ -186,6 +152,145 @@ export function useQuickServiceActions({
     () => trackedJobs.filter((job) => job.serverId === selectedServerId),
     [trackedJobs, selectedServerId],
   );
+
+  return { trackJob, pendingJobs };
+}
+
+function useSourceActions(
+  { fetchCatalog, fetchSources }: UseQuickServiceActionsInput,
+  showMessage: UseQuickServiceActionsResult["showMessage"],
+) {
+  const { t } = useI18n();
+  const [syncing, setSyncing] = useState<string | null>(null);
+
+  const doSync = useCallback(
+    async (sourceId?: string) => {
+      setSyncing(sourceId ?? "all");
+      try {
+        type Receipt = { synced: number; errors: number };
+        const data = await api.patch<{ result?: Receipt; results?: Receipt[] }>("/api/app-sources", { action: "sync", sourceId });
+        const receipts = data.result ? [data.result] : data.results ?? [];
+        const errors = receipts.reduce((sum, row) => sum + row.errors, 0);
+        const synced = receipts.reduce((sum, row) => sum + row.synced, 0);
+        if (errors || !receipts.length) {
+          const partial = synced > 0 || receipts.some(row => row.errors === 0);
+          showMessage({ type: "err", text: partial ? t("qsActions.syncPartial", { synced, errors }) : t("qsActions.syncFailed") });
+        } else {
+          showMessage({ type: "ok", text: t("qsActions.syncDone") });
+        }
+        await fetchSources();
+        await fetchCatalog();
+      } catch (err) {
+        void fetchSources();
+        showMessage({
+          type: "err",
+          text: getErrorMessage(err, t("qsActions.syncFailed")),
+        });
+      } finally {
+        setSyncing(null);
+      }
+    },
+    [fetchCatalog, fetchSources, t, showMessage],
+  );
+
+  const doToggleSource = useCallback(
+    async (sourceId: string, enabled: boolean) => {
+      try {
+        await api.patch("/api/app-sources", { action: "toggle", sourceId, enabled });
+        fetchSources();
+        // Both ways: re-enabling a synced source brings its apps back to the
+        // catalog (only disabling used to refresh it, so they stayed hidden).
+        fetchCatalog();
+      } catch (err) {
+        showMessage({ type: "err", text: getErrorMessage(err, t("qsActions.opFailed")) });
+      }
+    },
+    [fetchCatalog, fetchSources, t, showMessage],
+  );
+
+  const doDeleteSource = useCallback(
+    async (id: string) => {
+      try {
+        await api.delete(`/api/app-sources?sourceId=${encodeURIComponent(id)}`);
+        showMessage({ type: "ok", text: t("qsActions.sourceDeleted") });
+        await fetchSources();
+        await fetchCatalog();
+      } catch (err) {
+        showMessage({
+          type: "err",
+          text: getErrorMessage(err, t("qsActions.deleteFailed")),
+        });
+      }
+    },
+    [fetchCatalog, fetchSources, t, showMessage],
+  );
+
+  const doAddSource = useCallback(
+    async (input: AddSourceInput) => {
+      if (!input.name.trim() || !input.displayName.trim() || !input.url.trim()) {
+        showMessage({ type: "err", text: t("qsActions.addSourceEmpty") });
+        return false;
+      }
+      try {
+        await api.post("/api/app-sources", {
+          name: input.name.trim(),
+          displayName: input.displayName.trim(),
+          url: input.url.trim(),
+          type: input.type,
+        });
+        showMessage({ type: "ok", text: t("qsActions.addSourceDone") });
+        await fetchSources();
+        return true;
+      } catch (err) {
+        showMessage({
+          type: "err",
+          text: getErrorMessage(err, t("qsActions.addSourceFailed")),
+        });
+        return false;
+      }
+    },
+    [fetchSources, t, showMessage],
+  );
+
+  return { syncing, doSync, doToggleSource, doDeleteSource, doAddSource };
+}
+
+/**
+ * Action handlers + transient UI state for the Quick Services page.
+ *
+ * Centralises the install / lifecycle / source CRUD flow that previously
+ * lived inline in quick-services-client.tsx. The component still owns
+ * catalog data, form state and dialog state; this hook owns everything
+ * that talks to `/api/quick-services` and `/api/app-sources` and the
+ * "current action in flight" indicators (`isBusy`, `syncing`).
+ *
+ * Results are said in a toast (`showMessage`). They used to be a notice at
+ * the top of the page that went away after four seconds: with the cards and
+ * the sources tab further down, a failed stop, update or uninstall — and its
+ * reason — never came into view.
+ *
+ * A queued job is followed until it finishes (`pendingJobs`): the catalog used to be refreshed 1.5, 4 and 8
+ * seconds after queueing and never again, so a job the worker picked up later left the card as it was, and a
+ * failed install went back to "available" without a word. The card stays busy meanwhile, and the end of the
+ * job is said — a failure with its reason and a link to the task.
+ */
+export function useQuickServiceActions(input: UseQuickServiceActionsInput): UseQuickServiceActionsResult {
+  const { fetchCatalog, selectedServerId = "", canReadTasks = true } = input;
+  const { t } = useI18n();
+  const { addToast } = useToast();
+  const [busySlugs, setBusySlugs] = useState<string[]>([]);
+  const busyRef = useRef(new Set<string>());
+
+  const showMessage = useCallback((msg: QuickServiceMessage) => {
+    addToast(msg.type === "ok" ? "success" : msg.type === "info" ? "info" : "error", msg.text, {
+      // A failure carries its reason (a Docker error can be long): time to read it.
+      duration: msg.type === "err" ? 10_000 : undefined,
+      action: canReadTasks && msg.taskId ? { label: t("qsPage.viewTaskCenter"), href: operationTaskHref(msg.taskId) } : undefined,
+    });
+  }, [addToast, canReadTasks, t]);
+
+  const { trackJob, pendingJobs } = useServiceJobs(input, showMessage);
+  const sources = useSourceActions(input, showMessage);
   const isBusy = useCallback(
     (slug: string) => busySlugs.includes(slug) || pendingJobs.some((job) => job.slug === slug),
     [busySlugs, pendingJobs],
@@ -315,106 +420,13 @@ export function useQuickServiceActions({
     [fetchCatalog, trackJob, selectedServerId, t, showMessage, runOn],
   );
 
-  const doSync = useCallback(
-    async (sourceId?: string) => {
-      setSyncing(sourceId ?? "all");
-      try {
-        type Receipt = { synced: number; errors: number };
-        const data = await api.patch<{ result?: Receipt; results?: Receipt[] }>("/api/app-sources", { action: "sync", sourceId });
-        const receipts = data.result ? [data.result] : data.results ?? [];
-        const errors = receipts.reduce((sum, row) => sum + row.errors, 0);
-        const synced = receipts.reduce((sum, row) => sum + row.synced, 0);
-        if (errors || !receipts.length) {
-          const partial = synced > 0 || receipts.some(row => row.errors === 0);
-          showMessage({ type: "err", text: partial ? t("qsActions.syncPartial", { synced, errors }) : t("qsActions.syncFailed") });
-        } else {
-          showMessage({ type: "ok", text: t("qsActions.syncDone") });
-        }
-        await fetchSources();
-        await fetchCatalog();
-      } catch (err) {
-        void fetchSources();
-        showMessage({
-          type: "err",
-          text: getErrorMessage(err, t("qsActions.syncFailed")),
-        });
-      } finally {
-        setSyncing(null);
-      }
-    },
-    [fetchCatalog, fetchSources, t, showMessage],
-  );
-
-  const doToggleSource = useCallback(
-    async (sourceId: string, enabled: boolean) => {
-      try {
-        await api.patch("/api/app-sources", { action: "toggle", sourceId, enabled });
-        fetchSources();
-        // Both ways: re-enabling a synced source brings its apps back to the
-        // catalog (only disabling used to refresh it, so they stayed hidden).
-        fetchCatalog();
-      } catch (err) {
-        showMessage({ type: "err", text: getErrorMessage(err, t("qsActions.opFailed")) });
-      }
-    },
-    [fetchCatalog, fetchSources, t, showMessage],
-  );
-
-  const doDeleteSource = useCallback(
-    async (id: string) => {
-      try {
-        await api.delete(`/api/app-sources?sourceId=${encodeURIComponent(id)}`);
-        showMessage({ type: "ok", text: t("qsActions.sourceDeleted") });
-        await fetchSources();
-        await fetchCatalog();
-      } catch (err) {
-        showMessage({
-          type: "err",
-          text: getErrorMessage(err, t("qsActions.deleteFailed")),
-        });
-      }
-    },
-    [fetchCatalog, fetchSources, t, showMessage],
-  );
-
-  const doAddSource = useCallback(
-    async (input: AddSourceInput) => {
-      if (!input.name.trim() || !input.displayName.trim() || !input.url.trim()) {
-        showMessage({ type: "err", text: t("qsActions.addSourceEmpty") });
-        return false;
-      }
-      try {
-        await api.post("/api/app-sources", {
-          name: input.name.trim(),
-          displayName: input.displayName.trim(),
-          url: input.url.trim(),
-          type: input.type,
-        });
-        showMessage({ type: "ok", text: t("qsActions.addSourceDone") });
-        await fetchSources();
-        return true;
-      } catch (err) {
-        showMessage({
-          type: "err",
-          text: getErrorMessage(err, t("qsActions.addSourceFailed")),
-        });
-        return false;
-      }
-    },
-    [fetchSources, t, showMessage],
-  );
-
   return {
-    syncing,
+    ...sources,
     pendingJobs,
     isBusy,
     showMessage,
     doInstall,
     doAction,
     doUninstall,
-    doSync,
-    doToggleSource,
-    doDeleteSource,
-    doAddSource,
   };
 }
