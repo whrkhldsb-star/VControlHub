@@ -67,21 +67,7 @@ type Props = {
   canReadPlaybooks?: boolean;
 };
 
-export function AiOpsPageClient({
-  header,
-  initialSummary,
-  initialLogs,
-  initialTotal,
-  initialHasMore,
-  initialSettings,
-  providerOptions = [],
-  storedProvider = null,
-  canManage,
-  canChatAi = false,
-  canManageAi = false,
-  canManageAlerts = false,
-  canReadPlaybooks = false,
-}: Props) {
+function useOpsLogBrowser({ initialLogs, initialTotal, initialHasMore, initialSummary, canManage }: Props) {
   const { t } = useI18n();
   const { addToast } = useToast();
 
@@ -91,18 +77,12 @@ export function AiOpsPageClient({
   const [hasMoreLogs, setHasMoreLogs] = useState(initialHasMore);
   const [targetPage, setTargetPage] = useState(0);
   const [summary, setSummary] = useState<AiOpsSummary>(initialSummary);
-  const [settings, setSettings] = useState<AiOpsSettings>(initialSettings);
   const [modeFilter, setModeFilter] = useState<"all" | AiOpsMode>("all");
   const [statusFilter, setStatusFilter] = useState<"all" | AiOpsStatus>("all");
   const [triggerFilter, setTriggerFilter] = useState<"all" | AiOpsTriggerType>(
     "all",
   );
   const [scanning, setScanning] = useState(false);
-  const [savingSettings, setSavingSettings] = useState(false);
-  const [editingProvider, setEditingProvider] = useState(
-    initialSettings.providerId ?? "",
-  );
-  const [analysisPaused, setAnalysisPaused] = useState(storedProvider?.approved === false);
   const [selectedLogId, setSelectedLogId] = useState<string | null>(
     initialLogs[0]?.id ?? null,
   );
@@ -116,7 +96,7 @@ export function AiOpsPageClient({
     if (finishedId === id) setFinishedId(null);
     requestAnimationFrame(() => document.getElementById("ai-ops-detail")?.scrollIntoView?.({ block: "start" }));
   };
-  const [executing, setExecuting] = useState<string | null>(null);
+
   const params = new URLSearchParams();
   if (modeFilter !== "all") params.set("mode", modeFilter);
   if (statusFilter !== "all") params.set("status", statusFilter);
@@ -236,6 +216,33 @@ export function AiOpsPageClient({
     }
   }, [canManage, addToast, t, watchForScanResult, reload]);
 
+  return {
+    logs, setLogs, summary, totalLogs, hasMoreLogs, logsPage, targetPage, loadingLogs, reload, browse,
+    modeFilter, setModeFilter, statusFilter, setStatusFilter, triggerFilter, setTriggerFilter,
+    selectedLogId, selectLog, focusedId, setFocusedId, finishedId, setFinishedId, scanning, triggerScan,
+  };
+}
+
+export function AiOpsPageClient(props: Props) {
+  const {
+    header, initialSettings, providerOptions = [], storedProvider = null, canManage, canChatAi = false,
+    canManageAi = false, canManageAlerts = false, canReadPlaybooks = false,
+  } = props;
+  const { t } = useI18n();
+  const { addToast } = useToast();
+  const {
+    logs, setLogs, summary, totalLogs, hasMoreLogs, logsPage, targetPage, loadingLogs, reload, browse,
+    modeFilter, setModeFilter, statusFilter, setStatusFilter, triggerFilter, setTriggerFilter,
+    selectedLogId, selectLog, focusedId, setFocusedId, finishedId, setFinishedId, scanning, triggerScan,
+  } = useOpsLogBrowser(props);
+  const [settings, setSettings] = useState<AiOpsSettings>(initialSettings);
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [editingProvider, setEditingProvider] = useState(
+    initialSettings.providerId ?? "",
+  );
+  const [analysisPaused, setAnalysisPaused] = useState(storedProvider?.approved === false);
+  const [executing, setExecuting] = useState<string | null>(null);
+
   const saveSettings = useCallback(async (reauthorize = false) => {
     if (!canManage) return;
     setSavingSettings(true);
@@ -304,7 +311,7 @@ export function AiOpsPageClient({
         setExecuting(null);
       }
     },
-    [canManage, addToast, t, reloadSelection, setExtra],
+    [canManage, addToast, t, reloadSelection, setExtra, setLogs],
   );
 
   useResourcePolling({
