@@ -12,7 +12,7 @@
  * removes the corresponding DB rows.
  */
 import { encodeStructuredMessage, limitStoredMessage } from "@/lib/i18n/structured-message";
-import { rm, stat } from "node:fs/promises";
+import { stat } from "node:fs/promises";
 import { createReadStream } from "node:fs";
 import { createHash } from "node:crypto";
 import { shellQuote } from "@/lib/shell-quote";
