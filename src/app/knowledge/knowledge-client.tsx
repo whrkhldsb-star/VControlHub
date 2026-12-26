@@ -22,16 +22,14 @@ export { KNOWLEDGE_UPLOAD_EXTENSIONS, KNOWLEDGE_DOCUMENT_MAX_CHARS, isKnowledgeU
 
 type CustomerOption = { id: string; name: string };
 
-export function KnowledgeClient({
-  canManage,
-  needsCustomer = false,
-  customers = [],
-}: {
+type KnowledgeClientProps = {
   canManage: boolean;
   /** No customer is selected (an account working across all customers): a new base needs one chosen. */
   needsCustomer?: boolean;
   customers?: CustomerOption[];
-}) {
+};
+
+function useKnowledgeWorkspace({ canManage, needsCustomer = false }: KnowledgeClientProps) {
   const { t } = useI18n();
   const { addToast } = useToast();
   const [customerId, setCustomerId] = useState("");
@@ -127,6 +125,139 @@ export function KnowledgeClient({
     }, { fallback: t("knowledgePage.error"), onError: setDeleteError });
   }
 
+  return {
+    library, actions, panelErrorHandler, panelNotice, setPanelError, error, setError, busy,
+    customerId, setCustomerId, name, setName, description, setDescription, createBase, bases, selectedId, selectBase,
+    baseEdit, setBaseEdit, saveBase, toggleBase, openDocument, editorDialog, deleteError, setDeleteError,
+    basePendingDelete, setBasePendingDelete, removeBase, documentPendingDelete, setDocumentPendingDelete, removeDoc,
+  };
+}
+
+function KnowledgeBaseDirectory({ workspace, canManage, customers = [], needsCustomer = false }: KnowledgeClientProps & {
+  workspace: ReturnType<typeof useKnowledgeWorkspace>;
+}) {
+  const { t } = useI18n();
+  const {
+    baseEdit, panelNotice, customerId, setCustomerId, name, setName, description, setDescription,
+    busy, createBase, bases, selectedId, selectBase, setPanelError, setBaseEdit, toggleBase,
+    setDeleteError, setBasePendingDelete,
+  } = workspace;
+  return (
+    <SurfacePanel
+      title={t("knowledgePage.basesTitle")}
+      description={t("knowledgePage.basesDescription")}
+    >
+      <div className="space-y-3">
+        {!baseEdit && panelNotice("bases")}
+        {canManage && needsCustomer && (
+          // No customer selected: say whose base this will be, instead of failing when it is created.
+          customers.length > 0 ? (
+            <FormField label={t("knowledgePage.customerLabel")} htmlFor="knowledge-base-customer" hint={t("knowledgePage.customerHint")}>
+              <select id="knowledge-base-customer" data-input className={UI_INPUT} value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
+                <option value="">{t("knowledgePage.customerPlaceholder")}</option>
+                {customers.map((customer) => <option key={customer.id} value={customer.id}>{customer.name}</option>)}
+              </select>
+            </FormField>
+          ) : (
+            <Notice tone="info" compact>{t("knowledgePage.customerRequired")}</Notice>
+          )
+        )}
+        {canManage && (
+          <div className="grid gap-3">
+            <FormField label={t("knowledgePage.namePlaceholder")} htmlFor="knowledge-base-name">
+              <input
+                id="knowledge-base-name"
+                className={UI_INPUT}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+              />
+            </FormField>
+            <FormField label={t("knowledgePage.descPlaceholder")} htmlFor="knowledge-base-description">
+              <input
+                id="knowledge-base-description"
+                className={UI_INPUT}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+              />
+            </FormField>
+            <ActionButton variant="outline" className="w-fit"
+              disabled={!name.trim() || busy !== null || (needsCustomer && !customerId)}
+              onClick={() => void createBase()}>
+              {busy === "create" ? t("knowledgePage.working") : t("knowledgePage.create")}
+            </ActionButton>
+          </div>
+        )}
+        {bases.length === 0 ? (
+          <EmptyState text={t(canManage ? "knowledgePage.emptyBases" : "knowledgePage.emptyBasesReadOnly")} />
+        ) : (
+          <ul className="space-y-2">
+            {bases.map((b) => (
+              <li key={b.id} className="flex items-stretch gap-2">
+                <button
+                  type="button"
+                  data-tile=""
+                  aria-pressed={selectedId === b.id}
+                  onClick={() => selectBase(b.id)}
+                  className="min-w-0 flex-1 px-3 py-2 text-left text-xs text-[var(--text-secondary)]"
+                >
+                  <div className="flex flex-wrap items-center gap-1.5 font-semibold">
+                  <span>{baseLabel(b)}</span>
+                    {b.isActive === false ? <Badge tone="warning">{t("knowledgePage.disabledBadge")}</Badge> : null}
+                  </div>
+                  {b.description ? <div className="mt-0.5 text-xs opacity-80">{b.description}</div> : null}
+                  <div className="mt-0.5 text-xs opacity-80">
+                    {t("knowledgePage.baseMeta", { docs: b.documentCount, chunks: b.chunkCount })}
+                  </div>
+                </button>
+                {canManage && (
+                  <ActionButton
+                    variant="outline"
+                      aria-label={t("knowledgePage.editBaseAria", { name: baseLabel(b) })}
+                    disabled={busy !== null}
+                    onClick={() => { setPanelError(null); setBaseEdit({ id: b.id, name: b.name, description: b.description ?? "" }); }}>
+                    {t("knowledgePage.edit")}
+                  </ActionButton>
+                )}
+                {canManage && (
+                  <ActionButton
+                    variant={b.isActive === false ? "success" : "warning"}
+                      aria-label={t(b.isActive === false ? "knowledgePage.enableBaseAria" : "knowledgePage.disableBaseAria", { name: baseLabel(b) })}
+                    disabled={busy !== null}
+                    onClick={() => void toggleBase(b)}>
+                    {t(b.isActive === false ? "knowledgePage.enable" : "knowledgePage.disable")}
+                  </ActionButton>
+                )}
+                {canManage && (
+                  <ActionButton
+                    variant="danger"
+                      aria-label={t("knowledgePage.deleteBaseAria", { name: baseLabel(b) })}
+                    disabled={busy !== null}
+                    onClick={() => {
+                      setDeleteError(null);
+                      setBasePendingDelete(b);
+                    }}>
+                    {t("knowledgePage.delete")}
+                  </ActionButton>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </SurfacePanel>
+  );
+}
+
+export function KnowledgeClient(props: KnowledgeClientProps) {
+  const { t } = useI18n();
+  const { canManage } = props;
+  const workspace = useKnowledgeWorkspace(props);
+  const {
+    library, actions, panelErrorHandler, panelNotice, setPanelError, error, setError, busy,
+    baseEdit, setBaseEdit, saveBase, openDocument, editorDialog, deleteError, setDeleteError,
+    basePendingDelete, setBasePendingDelete, removeBase, documentPendingDelete, setDocumentPendingDelete, removeDoc,
+  } = workspace;
+
   return (
     <PageShell>
       <PageHeader
@@ -152,108 +283,7 @@ export function KnowledgeClient({
       {error && <Notice tone="danger" compact className="mb-5" onDismiss={() => setError(null)} dismissLabel={t("common.close")}>{error}</Notice>}
 
       <div className="mb-5 grid gap-5 lg:grid-cols-2">
-        <SurfacePanel
-          title={t("knowledgePage.basesTitle")}
-          description={t("knowledgePage.basesDescription")}
-        >
-          <div className="space-y-3">
-            {!baseEdit && panelNotice("bases")}
-            {canManage && needsCustomer && (
-              // No customer selected: say whose base this will be, instead of failing when it is created.
-              customers.length > 0 ? (
-                <FormField label={t("knowledgePage.customerLabel")} htmlFor="knowledge-base-customer" hint={t("knowledgePage.customerHint")}>
-                  <select id="knowledge-base-customer" data-input className={UI_INPUT} value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
-                    <option value="">{t("knowledgePage.customerPlaceholder")}</option>
-                    {customers.map((customer) => <option key={customer.id} value={customer.id}>{customer.name}</option>)}
-                  </select>
-                </FormField>
-              ) : (
-                <Notice tone="info" compact>{t("knowledgePage.customerRequired")}</Notice>
-              )
-            )}
-            {canManage && (
-              <div className="grid gap-3">
-                <FormField label={t("knowledgePage.namePlaceholder")} htmlFor="knowledge-base-name">
-                  <input
-                    id="knowledge-base-name"
-                    className={UI_INPUT}
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                  />
-                </FormField>
-                <FormField label={t("knowledgePage.descPlaceholder")} htmlFor="knowledge-base-description">
-                  <input
-                    id="knowledge-base-description"
-                    className={UI_INPUT}
-                    value={description}
-                    onChange={(e) => setDescription(e.target.value)}
-                  />
-                </FormField>
-                <ActionButton variant="outline" className="w-fit"
-                  disabled={!name.trim() || busy !== null || (needsCustomer && !customerId)}
-                  onClick={() => void createBase()}>
-                  {busy === "create" ? t("knowledgePage.working") : t("knowledgePage.create")}
-                </ActionButton>
-              </div>
-            )}
-            {bases.length === 0 ? (
-              <EmptyState text={t(canManage ? "knowledgePage.emptyBases" : "knowledgePage.emptyBasesReadOnly")} />
-            ) : (
-              <ul className="space-y-2">
-                {bases.map((b) => (
-                  <li key={b.id} className="flex items-stretch gap-2">
-                    <button
-                      type="button"
-                      data-tile=""
-                      aria-pressed={selectedId === b.id}
-                      onClick={() => selectBase(b.id)}
-                      className="min-w-0 flex-1 px-3 py-2 text-left text-xs text-[var(--text-secondary)]"
-                    >
-                      <div className="flex flex-wrap items-center gap-1.5 font-semibold">
-                      <span>{baseLabel(b)}</span>
-                        {b.isActive === false ? <Badge tone="warning">{t("knowledgePage.disabledBadge")}</Badge> : null}
-                      </div>
-                      {b.description ? <div className="mt-0.5 text-xs opacity-80">{b.description}</div> : null}
-                      <div className="mt-0.5 text-xs opacity-80">
-                        {t("knowledgePage.baseMeta", { docs: b.documentCount, chunks: b.chunkCount })}
-                      </div>
-                    </button>
-                    {canManage && (
-                      <ActionButton
-                        variant="outline"
-                          aria-label={t("knowledgePage.editBaseAria", { name: baseLabel(b) })}
-                        disabled={busy !== null}
-                        onClick={() => { setPanelError(null); setBaseEdit({ id: b.id, name: b.name, description: b.description ?? "" }); }}>
-                        {t("knowledgePage.edit")}
-                      </ActionButton>
-                    )}
-                    {canManage && (
-                      <ActionButton
-                        variant={b.isActive === false ? "success" : "warning"}
-                          aria-label={t(b.isActive === false ? "knowledgePage.enableBaseAria" : "knowledgePage.disableBaseAria", { name: baseLabel(b) })}
-                        disabled={busy !== null}
-                        onClick={() => void toggleBase(b)}>
-                        {t(b.isActive === false ? "knowledgePage.enable" : "knowledgePage.disable")}
-                      </ActionButton>
-                    )}
-                    {canManage && (
-                      <ActionButton
-                        variant="danger"
-                          aria-label={t("knowledgePage.deleteBaseAria", { name: baseLabel(b) })}
-                        disabled={busy !== null}
-                        onClick={() => {
-                          setDeleteError(null);
-                          setBasePendingDelete(b);
-                        }}>
-                        {t("knowledgePage.delete")}
-                      </ActionButton>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        </SurfacePanel>
+        <KnowledgeBaseDirectory {...props} workspace={workspace} />
 
         <KnowledgeDocuments
           canManage={canManage}
