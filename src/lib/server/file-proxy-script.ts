@@ -11,37 +11,7 @@ export function sanitizeFileProxyOrigin(value: string | null) {
   }
 }
 
-export function buildFileProxyScript(input: {
-  accessToken: string;
-  expiresAtMs: number;
-  serveDir: string;
-  port: number;
-  allowedOrigin: string;
-}) {
-  // Generated on the target VPS. Keep all untrusted values JSON-quoted so paths,
-  // tokens, and origins cannot break out of the Python source.
-  return `
-import hashlib
-import hmac
-import http.server
-import os
-import posixpath
-import re
-import stat
-import sys
-import time
-import urllib.parse
-
-TOKEN = ${pythonStringLiteral(input.accessToken)}
-EXPIRES_AT_MS = ${input.expiresAtMs}
-SERVE_DIR = ${pythonStringLiteral(input.serveDir)}
-CANONICAL_ROOT = os.path.realpath(SERVE_DIR)
-ALLOWED_ORIGIN = ${pythonStringLiteral(input.allowedOrigin)}
-DIRECTORY_FLAGS = getattr(os, "O_RDONLY", 0) | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
-FILE_FLAGS = getattr(os, "O_RDONLY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
-ROOT_FD = None
-
-class AuthHandler(http.server.SimpleHTTPRequestHandler):
+const FILE_PROXY_HANDLER = `class AuthHandler(http.server.SimpleHTTPRequestHandler):
     server_version = "VControlHubFileProxy/2.0"
 
     def _send_plain(self, code, message):
@@ -209,7 +179,39 @@ class AuthHandler(http.server.SimpleHTTPRequestHandler):
         if not self._origin_allowed():
             return self._send_plain(403, "Forbidden: origin not allowed")
         self.send_response(204)
-        self.end_headers()
+        self.end_headers()`;
+
+export function buildFileProxyScript(input: {
+  accessToken: string;
+  expiresAtMs: number;
+  serveDir: string;
+  port: number;
+  allowedOrigin: string;
+}) {
+  // Generated on the target VPS. Keep all untrusted values JSON-quoted so paths,
+  // tokens, and origins cannot break out of the Python source.
+  return `
+import hashlib
+import hmac
+import http.server
+import os
+import posixpath
+import re
+import stat
+import sys
+import time
+import urllib.parse
+
+TOKEN = ${pythonStringLiteral(input.accessToken)}
+EXPIRES_AT_MS = ${input.expiresAtMs}
+SERVE_DIR = ${pythonStringLiteral(input.serveDir)}
+CANONICAL_ROOT = os.path.realpath(SERVE_DIR)
+ALLOWED_ORIGIN = ${pythonStringLiteral(input.allowedOrigin)}
+DIRECTORY_FLAGS = getattr(os, "O_RDONLY", 0) | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+FILE_FLAGS = getattr(os, "O_RDONLY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+ROOT_FD = None
+
+${FILE_PROXY_HANDLER}
 
 # The hub records our PID before allowing the token to serve any files.
 if len(sys.argv) == 2:
