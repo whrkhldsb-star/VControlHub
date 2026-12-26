@@ -227,7 +227,10 @@ restore_path() {
 }
 
 recover_deployment() {
-  if (( !cutover )); then restore_release; return; fi
+  if (( !cutover )); then
+    restore_release || return 1
+    return 0
+  fi
   warn "Deployment failed. Restoring previous code and service state. Database migrations are retained." \
     "If a snapshot was taken, use the location reported in the migration log."
   if (( started_new )) && ! systemctl stop "${managed_units[@]}"; then
