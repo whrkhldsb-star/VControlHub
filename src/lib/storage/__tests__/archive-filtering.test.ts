@@ -56,12 +56,17 @@ it.each(process.platform === "win32" ? ["LOCAL", "pinned LOCAL"] : ["LOCAL", "pi
       await mkdir(stagedDirectory);
       await writeFile(path.join(stagedDirectory, "private.txt"), "removed bytes");
       await writeFile(path.join(directory, ".vch-backup-abcd"), "old bytes");
-      const uploadStages = [".vch-upload-ab.tmp", ".vch-upload-12345678-0123-abcd-abcd-0123456789af", ".vch-upload-r4x_1we8"];
-      for (const stage of uploadStages) {
+      const uuid = "12345678-0123-abcd-abcd-0123456789af";
+      const stages = [
+        ".vch-upload-ab.tmp", ".vch-upload-" + uuid, ".vch-upload-r4x_1we8",
+        ".vch-restore-" + uuid + ".new", ".vch-restore-" + uuid + ".old",
+      ];
+      for (const stage of stages) {
         expect(isStorageStagingPath("active/" + stage)).toBe(true);
         await writeFile(path.join(directory, "active", stage), "uploading");
       }
       const ordinary = ".vch-upload-notes.txt";
+      expect(isStorageStagingPath(".vch-restore-notes.old")).toBe(false);
       expect(isStorageStagingPath(ordinary)).toBe(false);
       await writeFile(path.join(directory, ordinary), "notes");
       await writeFile(path.join(directory, "d.txt"), "keep wildcard match");
@@ -97,7 +102,7 @@ it.each(process.platform === "win32" ? ["LOCAL", "pinned LOCAL"] : ["LOCAL", "pi
       expect(listing).not.toContain("[draft].txt");
       expect(listing).not.toContain(stageName);
       expect(listing).not.toContain(".vch-backup-abcd");
-      for (const stage of uploadStages) expect(listing).not.toContain(stage);
+      for (const stage of stages) expect(listing).not.toContain(stage);
       expect(listing).toContain(ordinary);
       expect(listing).toContain("active/deleted/keep.txt");
       expect(listing).toContain(name + "/d.txt");

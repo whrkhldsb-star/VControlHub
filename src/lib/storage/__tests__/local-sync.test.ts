@@ -50,7 +50,11 @@ describe("local storage directory sync", () => {
 
   it("removes the stages writers left that nothing touched for a day, and keeps what a replacement set aside", async () => {
     const left = [`.vch-transfers-${"a".repeat(32)}`, ".vch-copy-0f.tmp", ".vch-copy-1e", ".vch-upload-2d.tmp", ".vch-edit-3c.tmp", ".vch-write-4b.tmp", ".vch-extract-5a.tmp"];
-    const kept = [".vch-backup-6f", ".vcontrolhub-webdav-7e.staged", ".vcontrolhub-recycled-8d", `.vch-transfers-${"b".repeat(32)}`];
+    const restore = ".vch-restore-12345678-0123-abcd-abcd-0123456789af";
+    const kept = [
+      ".vch-backup-6f", ".vcontrolhub-webdav-7e.staged", ".vcontrolhub-recycled-8d", `.vch-transfers-${"b".repeat(32)}`,
+      restore + ".old", restore + ".new",
+    ];
     for (const name of [...left, ...kept]) await writeFile(path.join(root, name), "bytes");
     // The clock moves on a day: a time stamp can be set back, a file's change time cannot.
     vi.useFakeTimers({ toFake: ["Date"] });

@@ -19,6 +19,8 @@ export const storageStagingPatterns = [
   // What a replacement set aside (perhaps the only copy of the old bytes), recycled objects, the file Agent's stages.
   `${WEBDAV_STAGE_PREFIX}*.staged`, `${RECYCLED_PARKING_PREFIX}*`, ".vch-backup-*", ".vch-publish-*",
   ".vch-upload-" + uploadUuid, ".vch-upload-" + "[a-z0-9_]".repeat(8),
+  // Only the offline restore journal can decide which copy to keep after a crash.
+  ".vch-restore-" + uploadUuid + ".old", ".vch-restore-" + uploadUuid + ".new",
 ];
 
 // Keep bracket classes intact when making bsdtar's case-sensitive patterns match Windows names.
