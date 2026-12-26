@@ -3,7 +3,7 @@
  * and are written once it answers again, with the time they are about. What cannot be written for good is counted, and
  * the audit log itself says that something is missing from it.
  */
-import { isPrismaValidationError, prismaErrorCode } from "@/lib/errors/adapters";
+import { isPrismaValidationError, isRetryableDatabaseRequest, prismaErrorCode } from "@/lib/errors/adapters";
 import { createLogger } from "@/lib/logging";
 import type { AuditRecord } from "./audit-log";
 
@@ -13,9 +13,6 @@ const logger = createLogger("audit");
 const MOST_WAITING = 1_000;
 const FIRST_RETRY_MS = 5_000;
 const LAST_RETRY_MS = 60_000;
-
-/** No free connection, a deadlock, a transaction cut short: answers about the moment that say nothing about the record. */
-const PASSING = new Set(["P2024", "P2028", "P2034", "P2037"]);
 
 type Gap = { count: number; from: Date; to: Date };
 type Write = (record: AuditRecord) => Promise<void>;
@@ -134,7 +131,7 @@ async function attempt(record: AuditRecord, write: Write): Promise<"written" | "
   } catch (error) {
     const code = prismaErrorCode(error);
     if (code === "P2003") return "orphan";
-    return isPrismaValidationError(error) || (code?.startsWith("P2") && !PASSING.has(code)) ? "refused" : "later";
+    return isPrismaValidationError(error) || (code?.startsWith("P2") && !isRetryableDatabaseRequest(error)) ? "refused" : "later";
   }
 }
 

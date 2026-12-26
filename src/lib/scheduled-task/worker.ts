@@ -9,7 +9,7 @@ import { serverTeamWhere } from "@/lib/auth/team-scope";
 import { config } from "@/lib/config/env";
 import { formatDateTime } from "@/lib/datetime/format";
 import { isMissedRun, plannedRunGraceMs } from "@/lib/datetime/missed-run";
-import { isPrismaInitializationError, prismaErrorCode } from "@/lib/errors/adapters";
+import { isPrismaInitializationError, isRetryableDatabaseRequest, prismaErrorCode } from "@/lib/errors/adapters";
 import { AppError, BusinessError } from "@/lib/errors";
 import { enqueueTickIfIdle } from "@/lib/job/active-job";
 import { computeLeaseMs } from "@/lib/job/lease";
@@ -318,9 +318,7 @@ async function dispatchDueTask(task: DueTask, signal?: AbortSignal): Promise<boo
 export function isTransientDispatchError(error: unknown): boolean {
   if (error instanceof ScheduledLookupError) return true;
   if (error instanceof AppError) return false;
-  const code = prismaErrorCode(error);
-  // P1xxx: cannot reach / authenticate to the database; P2024: pool timeout; P2034: transaction conflict.
-  if (code?.startsWith("P1") || code === "P2024" || code === "P2034" || isPrismaInitializationError(error)) return true;
+  if (isRetryableDatabaseRequest(error) || isPrismaInitializationError(error) || prismaErrorCode(error)?.startsWith("P1")) return true;
   const message = error instanceof Error ? error.message : String(error);
   return /\b(ECONNREFUSED|ECONNRESET|ETIMEDOUT|EPIPE)\b|Can't reach database server|Connection terminated/i.test(message);
 }

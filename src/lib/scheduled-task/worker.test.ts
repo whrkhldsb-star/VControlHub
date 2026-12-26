@@ -524,23 +524,26 @@ describe("scheduled-task durable job worker", () => {
     );
   });
 
-  it("hands a database blip's claim back without recording a failure, so a ONCE task is not disabled by it", async () => {
-    claimNextJobMock.mockResolvedValueOnce(makeJob());
-    scheduledTaskFindManyMock.mockResolvedValueOnce([makeTask({ id: "db-blip" })]);
-    scheduledTaskUpdateManyMock.mockResolvedValueOnce({ count: 1 });
-    scheduledTaskUpdateManyMock.mockResolvedValueOnce({ count: 1 });
-    createCommandRequestMock.mockRejectedValueOnce(Object.assign(new Error("Can't reach database server at 127.0.0.1:5432"), { code: "P1001" }));
+  it.each([
+    ["database unavailable", { code: "P1001" }],
+    ["transaction expired", { code: "P2028" }],
+    ["connection limit", { code: "P2037" }],
+    ["pool checkout timed out", new Error("timeout exceeded when trying to connect")],
+    ["driver serialization failure", { code: "P2010", meta: { code: "40001" } }],
+  ] as const)("retries the same ONCE occurrence after %s", async (_reason, error) => {
+    const task = makeTask({ id: "db-blip", scheduleType: "ONCE" });
+    scheduledTaskFindManyMock.mockResolvedValue([task]);
+    createCommandRequestMock.mockRejectedValueOnce(error);
 
-    await startScheduledTaskWorker();
-    await vi.runOnlyPendingTimersAsync();
-    await Promise.resolve();
-    await Promise.resolve();
-    await Promise.resolve();
-
+    await expect(dispatchDueScheduledTasks("first")).resolves.toEqual({ dispatched: 0 });
     expect(scheduledTaskUpdateManyMock).toHaveBeenLastCalledWith(expect.objectContaining({
-      data: { nextRunAt: new Date("2026-01-01T00:00:00Z"), claimedOccurrenceAt: null },
+      data: { nextRunAt: task.nextRunAt, claimedOccurrenceAt: null },
     }));
     expect(recordTaskRunMock).not.toHaveBeenCalled();
+    await expect(dispatchDueScheduledTasks("retry")).resolves.toEqual({ dispatched: 1 });
+    const key = "scheduled-task:db-blip:2026-01-01T00:00:00.000Z";
+    expect(createCommandRequestMock.mock.calls.map(([request]) => request.idempotencyKey)).toEqual([key, key]);
+    expect(recordTaskDispatchMock).toHaveBeenCalledOnce();
   });
 
   it("tells transient infrastructure errors from refusals", async () => {

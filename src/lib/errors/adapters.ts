@@ -70,3 +70,15 @@ const PG_POOL_CHECKOUT_TIMEOUT = "timeout exceeded when trying to connect";
 export function isPgPoolTimeout(error: unknown): boolean {
   return error instanceof Error && !("code" in error) && error.message === PG_POOL_CHECKOUT_TIMEOUT;
 }
+
+// Pool exhaustion, an interrupted transaction, serialization failure or deadlock.
+// A raw query can wrap the PostgreSQL code in Prisma's generic P2010.
+const RETRYABLE_PRISMA_REQUESTS = new Set(["P2024", "P2028", "P2034", "P2037"]);
+const RETRYABLE_POSTGRES_REQUESTS = new Set(["40001", "40P01", "53300"]);
+
+/** Only replay an operation that already has an idempotency or transaction boundary. */
+export function isRetryableDatabaseRequest(error: unknown): boolean {
+  return isPgPoolTimeout(error)
+    || RETRYABLE_PRISMA_REQUESTS.has(prismaErrorCode(error) ?? "")
+    || RETRYABLE_POSTGRES_REQUESTS.has(postgresErrorCode(error) ?? "");
+}
